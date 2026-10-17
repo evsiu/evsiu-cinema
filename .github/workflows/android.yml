@@ -80,7 +80,20 @@ jobs:
             echo "EVSIU_KEY_PASSWORD=$KEY_PASSWORD"
           } >> "$GITHUB_ENV"
       - name: Unit tests (:core), Android lint, debug + release APKs
-        run: ./gradlew --no-daemon --stacktrace :core:test :app:lintDebug :app:assembleDebug :app:assembleRelease
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon --stacktrace --continue :core:test :app:lintDebug :app:assembleDebug :app:assembleRelease 2>&1 | tee "$RUNNER_TEMP/gradle.log"
+      - name: Surface build errors as annotations
+        if: failure()
+        run: |
+          # job logs live in blob storage some viewers can't reach; annotations are readable through the API
+          grep -nE '^e: |error:|What went wrong|FAILED|Execution failed|Could not|Unresolved|> ' "$RUNNER_TEMP/gradle.log" | grep -v '^.*> Task .* UP-TO-DATE' | head -120 > "$RUNNER_TEMP/err.txt" || true
+          split -l 12 "$RUNNER_TEMP/err.txt" "$RUNNER_TEMP/errpart."
+          for f in "$RUNNER_TEMP"/errpart.*; do
+            [ -s "$f" ] || continue
+            msg=$(sed -e 's/%/%25/g' "$f" | awk '{printf "%s%%0A", $0}')
+            echo "::error title=gradle::${msg}"
+          done
       - name: Collect APKs
         run: |
           mkdir -p "$GITHUB_WORKSPACE/out"
