@@ -17,6 +17,7 @@ import type { TitleDetail, TitleKind } from '../../../../shared/types';
 import { proc } from '../../art/procedural';
 import { NETFLIX_SNAPSHOT as NF } from './netflix-snapshot';
 import { POPULAR, POPULAR_SNAPSHOT_AS_OF } from './popular-snapshot';
+import { COLLECTION_LISTS } from './collections-snapshot';
 
 const WEEK_LABEL = 'Oct 4, 2026';
 
@@ -189,7 +190,19 @@ function build() {
     all.set(e.candidate.key, e);
     popular.push(e);
   }
-  return { all, usFilms, usTv, globalLists, popular };
+  // the curated collections' titles (collections-snapshot.ts): in the catalog (title pages, search), but not in the
+  // category / popularity lists above — those keep exactly the rows they had
+  const collections = new Map<string, RealEntry[]>();
+  for (const [id, rows] of Object.entries(COLLECTION_LISTS)) {
+    collections.set(id, rows.map((row) => {
+      const e = popularEntry(row);
+      const prev = all.get(e.candidate.key);
+      if (prev) return prev;
+      all.set(e.candidate.key, e);
+      return e;
+    }));
+  }
+  return { all, usFilms, usTv, globalLists, popular, collections };
 }
 
 export const REAL = build();
@@ -237,6 +250,11 @@ export class SnapshotBackend implements CatalogBackend<TitleDetail> {
     });
     const page = Math.max(1, q.page ?? 1);
     return hits.slice((page - 1) * PAGE, page * PAGE).map((e) => e.candidate);
+  }
+  /** a curated collection's titles (collections-snapshot.ts); null when the snapshot has none */
+  async curated(id: string): Promise<Candidate<TitleDetail>[] | null> {
+    const list = REAL.collections.get(id);
+    return list?.length ? list.map((e) => e.candidate) : null;
   }
   async trending(): Promise<Candidate<TitleDetail>[]> {
     // Netflix's global English lists are the closest thing to "trending" in a snapshot (labelled as such: trendingLabel)

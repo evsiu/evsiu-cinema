@@ -12,7 +12,8 @@ import { Focusable, FocusSection, getCurrentFocusKey, setFocus } from '../nav/sp
 import { badgeLine, playPath, titlePath } from './cards';
 import { Icon } from './Icon';
 import { Art, AvailabilityMark } from './ui';
-import { previewsAllowed, TrailerPreview } from './Preview';
+import { previewsAllowed, TrailerPreview, usePreviewSound } from './Preview';
+import { VolumeControl } from './Volume';
 
 let heroVisible = true;
 let lastKeyAt = 0;
@@ -27,9 +28,9 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   // the preview layer stays mounted (for its fade-out) once it has started for this title
   const [pvFor, setPvFor] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
-  const [sound, setSound] = useState(false);
   const nav = useNavigate();
   const { source, toast, settings } = useApp();
+  const { sound, toggle: toggleSound, onBlocked: soundBlocked, volume: pvVolume, setVolume: setPvVolume } = usePreviewSound(pvFor);
   const root = useRef<HTMLElement>(null);
   const art = useRef<HTMLDivElement>(null);
   const previewTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -37,7 +38,6 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   const go = (d: number) => {
     setPreview(false);
     setPvFor(null);
-    setSound(false);
     setPrev(i);
     setI((x) => (x + d + n) % n);
   };
@@ -166,7 +166,7 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
       <div className="hero-art" aria-hidden="true" ref={art}>
         {prev !== null && prev !== i && <Art key={`p${items[prev]?.id}`} image={items[prev]?.backdrop} className="hero-img out" eager />}
         <Art key={t.id} image={t.backdrop} className="hero-img in kenburns" eager fb="backdrop" />
-        {pvFor === t.id && <TrailerPreview key={`v${t.id}`} t={t} active={preview} muted={!sound} onPlaying={setPlaying} onActivate={() => (noteTitle(t), nav(titlePath(t)))} className="hero-preview" testId="hero-preview" />}
+        {pvFor === t.id && <TrailerPreview key={`v${t.id}`} t={t} active={preview} sound={sound} volume={pvVolume} onSoundBlocked={soundBlocked} onPlaying={setPlaying} onActivate={() => (noteTitle(t), nav(titlePath(t)))} className="hero-preview" testId="hero-preview" />}
         <div className="scrim-left" />
         <div className="scrim-bottom" />
       </div>
@@ -203,7 +203,11 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
             onArrow={upToTabs}
             testId="hero-list"
             onEnter={async () => {
-              await source.setMyList(t, !listed);
+              try {
+                await source.setMyList(t, !listed);
+              } catch (e) {
+                return toast(`Couldn’t update My List — ${(e as Error).message || 'try again'}`, 'err');
+              }
               setInList((m) => ({ ...m, [t.id]: !listed }));
               toast(listed ? `Removed ${t.title} from My List` : `Added ${t.title} to My List`, 'ok');
             }}
@@ -214,9 +218,18 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
             <Icon name="info" size={22} />
           </Focusable>
           {playing && (
-            <Focusable className="btn btn-circle hero-sound" focusKey={`${focusKey}-sound`} label={sound ? 'Mute preview' : 'Unmute preview'} onEnter={() => setSound((x) => !x)} onArrow={(d) => upToTabs(d) && nextOnRight(d)} selected={sound} testId="hero-sound">
-              <Icon name={sound ? 'audio' : 'mute'} size={22} />
-            </Focusable>
+            <VolumeControl
+              testId="hero-volume"
+              buttonTestId="hero-sound"
+              className="hero-sound"
+              focusKey={`${focusKey}-sound`}
+              labels={['Mute preview', 'Unmute preview']}
+              value={pvVolume}
+              muted={!sound}
+              onToggleMute={toggleSound}
+              onChange={setPvVolume}
+              onArrowOut={(d) => upToTabs(d) && nextOnRight(d)}
+            />
           )}
         </div>
       </FocusSection>

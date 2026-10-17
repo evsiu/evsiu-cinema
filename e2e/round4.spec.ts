@@ -73,7 +73,7 @@ test('player: Down opens the tab strip (Info · InSight · Episodes · Subtitles
   await expect(page.getByTestId('player-strip')).toHaveCount(0);
 });
 
-test('hero: a muted preview fades in after 3 s of focus', async ({ page }) => {
+test('hero: a preview fades in after 3 s of focus (sound ramped in after the reveal)', async ({ page }) => {
   await signIn(page);
   await page.goto('/?glass=full'); // previews are off on glass-lite (TVs / this low-core sandbox)
   await expect(page.getByTestId('hero-play')).toHaveAttribute('data-focused', 'true');
@@ -81,8 +81,10 @@ test('hero: a muted preview fades in after 3 s of focus', async ({ page }) => {
   await page.keyboard.press('ArrowLeft'); // hero focus (fresh) → 3 s → preview
   await expect(page.getByTestId('hero-preview')).toHaveCount(0);
   await expect(page.getByTestId('hero-preview')).toBeVisible({ timeout: 6000 });
-  expect(await page.getByTestId('hero-preview').locator('video').evaluate((v) => (v as HTMLVideoElement).muted)).toBe(true);
   await expect(page.getByTestId('hero-preview')).toHaveAttribute('data-phase', 'on', { timeout: 6000 }); // round 9: shown once it really plays
+  // round 10: Preview sound (on by default) after the reveal — the key presses were the user activation — ramped to 0.6
+  await expect.poll(() => page.getByTestId('hero-preview').locator('video').evaluate((v) => [(v as HTMLVideoElement).muted, Math.round((v as HTMLVideoElement).volume * 10) / 10]), { timeout: 3000 }).toEqual([false, 0.6]);
+  await expect(page.getByTestId('hero-sound')).toHaveAttribute('aria-label', 'Mute preview');
   await page.keyboard.press('ArrowDown'); // focus leaves the hero → preview stops
   await expect(page.getByTestId('hero-preview')).toHaveCount(0);
 });

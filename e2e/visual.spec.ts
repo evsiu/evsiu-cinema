@@ -6,15 +6,19 @@
 import { expect, test, type Page } from '@playwright/test';
 
 const FROZEN = new Date('2026-10-13T20:10:00-07:00');
+const NEUTRAL_DATE = '2026-07-15';
 const SHOT = { maxDiffPixelRatio: 0.02, animations: 'disabled' as const, timeout: 15_000 };
 
 test.describe.configure({ mode: 'serial' });
 
 async function start(page: Page, layout: 'tv' | 'web' = 'tv') {
   await page.clock.setFixedTime(FROZEN);
-  await page.goto(`/profiles?mockSpeed=6&layout=${layout}`);
-  await page.evaluate(() => localStorage.clear());
-  await page.goto(`/profiles?mockSpeed=6&layout=${layout}`);
+  // round 10: seasonal sections follow the calendar (Halloween Oct 1 – Nov 2): the shots pin a neutral "today" for
+  // the collections code (?date= is remembered for the tab), independent of the frozen clock above
+  await page.goto(`/profiles?mockSpeed=6&layout=${layout}&date=${NEUTRAL_DATE}`);
+  // (the date is remembered for the tab once a page with collections reads it — the profile picker doesn't, so set it)
+  await page.evaluate((d) => (localStorage.clear(), sessionStorage.setItem('evsiu.collections.date', d)), NEUTRAL_DATE);
+  await page.goto(`/profiles?mockSpeed=6&layout=${layout}&date=${NEUTRAL_DATE}`);
   await page.waitForTimeout(400);
 }
 async function signIn(page: Page, layout: 'tv' | 'web' = 'tv') {

@@ -19,7 +19,7 @@ Coverage is counted at the bottom.
 | 1.4 | Next Up (next episodes) | u rows › "next up row"; c bff › "series without an episode id plays Next Up" | ✔ |
 | 1.5 | Top 10 (fused across services) + official Netflix Top 10 | u catalog › RRF / official charts tests; c round4 › "fetches Netflix's TSVs…"; e2e live › home rows | ✔ |
 | 1.6 | Trending, New, Because you watched X, genre rows, collections | u rows › "new on evsiu…", "because you watched…", "genre rows…", "collections…"; c round4 › "Apple TV app row order and badges" | ✔ |
-| 1.7 | Leaving soon (Maintainerr) | u rows › "leaving soon within 14 days" | ◐ mock + logic; live needs Maintainerr's API (README Known gaps) |
+| 1.7 | Leaving soon (Maintainerr) | u rows › "leaving soon within 14 days"; c c8-arr › "home gets a Leaving Soon row…", "kids never see…" | ◐ live wired (round 8) and contract-tested against a fake; a real Maintainerr is unverified |
 | 1.8 | Requested by you / Preparing in Up Next | u prewarm › "in-progress, then next episodes, then ready requests…" | ✔ |
 | 1.9 | Merged popularity: per-service discover, RRF k = 60, weights, freshness, penalties, ≤ 2 rows per title, diversity | u catalog › 14 property + rule tests; c round4 › 13 tests validated against seerr-api.yml | ✔ |
 | 1.10 | Provider badges ("Popular on Max · Hulu", "#3 on Netflix") and attribution | u catalog › "providers and official ranks are carried for badges"; c round4 › "attribution lines…"; e2e round4 › "Popular On" | ✔ |
@@ -156,7 +156,22 @@ Coverage is counted at the bottom.
 | 10.3 | Samsung Tizen package (Chromium 85 compat, file://, LAN BFF) | u compat › 5 tests; e2e tizen › packaged bundle | ✔ (package; a run on a real S95 is on the go-live checklist) |
 | 10.4 | Single-file demo incl. sandboxed iframes and blob: URLs | e2e demo, e2e preview | ✔ |
 | 10.5 | Downloads for offline | e2e features › "download a movie → Downloads page" (mock) | ◐ simulated; live needs a native shell |
-| 10.6 | Notifications ("Ready to watch") | e2e features › "a background request that finishes shows a Ready toast" | ◐ local only; live push not wired |
+| 10.6 | Notifications ("Ready to watch") | e2e features › "a background request that finishes shows a Ready toast"; c c8-arr › "watch → ready → a notification … and an encrypted push"; u c8-webpush | ◐ in-app + Web Push wired (round 8); delivery through a real push service unverified |
+
+## 11. Round 10: sessions, previews, volume, per-episode Get, full flow audit
+
+| # | Feature | Proved by | Status |
+|---|---|---|---|
+| 11.1 | Sessions survive an update / restart (state DB; Jellyfin token AES-GCM-sealed under the install secret, AAD = session id; ids and play tokens stored only as hashes); idle expiry and revocation (logout, profile delete, password change) persist; play tokens keep streaming | c r10-sessions (7: restart, encryption at rest, logout, password change, profile delete, idle expiry, foreign install secret); e2e r10-session › "a BFF restart mid-browse…", "a restart while a film plays…" | ✔ |
+| 11.2 | "Session ended" is never a dead end: silent re-sign-in for profiles without a PIN, an inline PIN / password sheet over the current page otherwise (route kept), "Switch profile" → Who's watching; background requests (progress, notifications, typeahead index) and anything while the film is on screen never open the sheet | e2e r10-session › 4 tests | ✔ |
+| 11.3 | GETs ride out a BFF restart (connection refused / 503 retried ≈ 10 s); a chunk of an older build is a real 404 and the app reloads itself once into the new build | e2e r10-session › restart; e2e r10-episodes › "a hashed asset from an older build is a 404" | ◐ the reload-into-new-build path itself is not driven by a test |
+| 11.4 | YouTube previews start 3 s early and show only after ≥ 3 s of PLAYING (YouTube's centred play/pause chrome); BUFFERING / PAUSED hide at once, back only after 3 s of continuous play; 1.08 cover scale | e2e r10-preview › "starts 3 s early…" (stubbed IFrame API) | ◐ real YouTube timing needs a browser that can reach YouTube |
+| 11.5 | Preview sound (Settings, on by default): after a user activation (TVs: always), ramped in / out over 400 ms; refused → muted with the toggle kept, one click enables it and is saved; expanded tiles get sound after 2 s of focus, muted when focus moves | e2e r10-preview › 4 sound tests + tile test; e2e round4 › hero | ✔ (stubbed API) |
+| 11.6 | Volume sliders (web / desktop): preview (hero + title page, "Preview volume", default 60) and player (transport bar: hover-expand, ↑/↓, wheel, fill, ramped, persisted in localStorage + the profile); phones and TVs: Mute only | e2e r10-volume (2), e2e r10-preview › slider; flow audit (TV / phone: no slider) | ✔ |
+| 11.7 | Per-episode Get: an On-demand episode opens Get this episode / Get and play / Get season; progress on that tile | e2e r10-episodes; flow audit (mock + live-fake, web / TV / phone) | ✔ |
+| 11.8 | Rows and collection lanes never show a bare header: skeleton cards until a row mounts / a lane loads; an empty lane renders nothing (no ornament) | e2e r10-lanes (2, real scrolling on a Halloween date) | ✔ |
+| 11.9 | Expanded-tile preview survives the scroll that D-pad focus causes, and a resting mouse's synthetic pointermove no longer cancels it | e2e r10-preview › tile test; flow audit | ✔ |
+| 11.10 | People without a photo get a procedural portrait (search, person page, cast) | flow audit screenshots | ◐ visual only |
 
 ## Coverage
 
@@ -164,10 +179,11 @@ Counted from the tables above (one row = one feature):
 
 | Status | Rows |
 |---|---:|
-| ✔ tested | 88 |
-| ◐ partial | 6 |
+| ✔ tested | 95 |
+| ◐ partial | 9 |
 | ✖ not testable here | 5 |
-| **Total** | **99** |
+| **Total** | **109** |
 
-**Automated coverage: 88 / 99 = 88.9 % fully, 94 / 99 = 94.9 % at least partly.** Every ✖ row is on TESTING.md's
+**Automated coverage: 95 / 109 = 87.2 % fully, 104 / 109 = 95.4 % at least partly** (rounds 1–6 and 10; rounds 7–9 are
+traced in TESTING.md). Every ✖ row is on TESTING.md's
 go-live checklist.

@@ -6,6 +6,7 @@ import { ErrorNote } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { CatalogSkeleton, CatalogView, useSkeleton } from './Home';
 import { pageKeys } from '../data/pages';
+import { CollectionLanes } from '../components/SeasonalRows';
 
 /** Movies / TV Shows: the merged catalog for one media type, then your NAS. */
 export function KindPage({ kind }: { kind: TitleKind }) {
@@ -18,7 +19,7 @@ export function KindPage({ kind }: { kind: TitleKind }) {
   if (!data) return <CatalogSkeleton />;
   const label = kind === 'movie' ? 'Movies' : 'TV Shows';
   return (
-    <CatalogView data={data} kicker={label} heroKey={`HERO-${kind}`} testId={`page-${kind}`} enter={!skel}>
+    <CatalogView data={data} kicker={label} heroKey={`HERO-${kind}`} testId={`page-${kind}`} enter={!skel} tail={<CollectionLanes page={kind} pageRows={data.rows} />}>
       <FocusSection focusKey={`KIND-${kind}-actions`} className="kind-actions" row>
         <Focusable className="btn btn-pill" onEnter={() => nav(`/browse?kind=${kind}`)} testId="browse-all">
           <Icon name="grid" size={18} /> Browse all {label.toLowerCase()}

@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { availabilityLabel } from '../../../shared/availability';
 import type { Availability } from '../../../shared/types';
@@ -6,7 +6,7 @@ import { useApp } from '../app/context';
 import { friendlyError } from '../app/errors';
 
 export { friendlyError };
-import { Focusable, FocusSection, useBackHandler, useInitialFocus } from '../nav/spatial';
+import { Focusable, FocusSection, getCurrentFocusKey, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
 
 export { Art } from './art';
 
@@ -98,15 +98,17 @@ function StateActions({ prefix, primary }: { prefix: string; primary?: { label: 
 }
 
 export function ErrorNote({ error, retry }: { error: Error; retry?: () => void }) {
-  const { profile } = useApp();
+  const { profile, setProfile, source } = useApp();
   const f = friendlyError(error, !!profile?.isKids);
-  const canRetry = retry && f.kind !== 'blocked' && f.kind !== 'missing';
+  const canRetry = retry && f.kind !== 'blocked' && f.kind !== 'missing' && f.kind !== 'session';
+  // round 10: a session that really ended (the inline sign-in was declined) still leads somewhere: Who's watching
+  const session = f.kind === 'session' ? { label: 'Choose profile', onEnter: () => (source.logout(), setProfile(null)), testId: 'error-profiles' } : undefined;
   return (
     <div className={`page state-page error-note state-${f.kind}`} role="alert" data-testid="error-note" data-error-kind={f.kind}>
       <span className="state-mark" aria-hidden="true" />
       <h1 className="state-title">{f.title}</h1>
       <p className="state-body">{f.body}</p>
-      <StateActions prefix="ERR" primary={canRetry ? { label: 'Try again', onEnter: retry, testId: 'error-retry' } : undefined} />
+      <StateActions prefix="ERR" primary={session ?? (canRetry ? { label: 'Try again', onEnter: retry, testId: 'error-retry' } : undefined)} />
     </div>
   );
 }
@@ -135,11 +137,34 @@ export function Modal({ open, onClose, children, title, className = '', focusKey
       document.body.style.overflow = prev;
     };
   }, [open]);
+  // round 10 (TV audit): a sheet takes the D-pad focus when it opens (unless its own code already put focus inside),
+  // and gives it back to where it was when it closes — the invite sheet used to leave focus on the page underneath
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const before = getCurrentFocusKey();
+    const t = setTimeout(() => {
+      const inside = box.current?.querySelector('[data-focused="true"]');
+      if (!inside && box.current?.querySelector('[data-fk]')) {
+        // a text field the sheet focused itself (password, name) keeps the caret; the D-pad ring goes to its buttons
+        const typing = document.activeElement instanceof HTMLInputElement && box.current.contains(document.activeElement) ? document.activeElement : null;
+        setFocus(focusKey);
+        if (typing) requestAnimationFrame(() => setTimeout(() => typing.isConnected && typing.focus({ preventScroll: true }), 30));
+      }
+    }, 60);
+    return () => {
+      clearTimeout(t);
+      // closing: back to the control that opened it (if it is still there and nothing else took focus meanwhile)
+      setTimeout(() => {
+        if (before && document.querySelector(`[data-fk="${before}"]`) && !document.querySelector('[data-focused="true"]')) setFocus(before);
+      }, 30);
+    };
+  }, [open, focusKey]);
   if (!open) return null;
   return (
     <div className="modal-scrim" role="dialog" aria-modal="true" aria-label={title} onClick={onClose}>
       <FocusSection focusKey={focusKey} boundary className={`modal glass glass-dark ${className}`}>
-        <div onClick={(e) => e.stopPropagation()}>
+        <div onClick={(e) => e.stopPropagation()} ref={box}>
           {title && <h2 className="modal-title">{title}</h2>}
           {children}
         </div>

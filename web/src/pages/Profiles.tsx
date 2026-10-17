@@ -130,6 +130,13 @@ export function ProfilesPage() {
               e.preventDefault();
               if (pinFor && pw) void enter(pinFor, pw);
             }}
+            onKeyDown={(e) => {
+              // OK / Enter in either field signs in (two fields and no submit button: no implicit form submission)
+              if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') {
+                e.preventDefault();
+                if (pinFor && pw) void enter(pinFor, pw);
+              }
+            }}
           >
             <input
               type="password"

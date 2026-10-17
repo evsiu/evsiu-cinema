@@ -295,8 +295,8 @@ test('browse with filters', async ({ page }) => {
   await expect(page).toHaveURL(/where=nas/);
   // the grid re-renders when the fetch for the new filter lands: poll until every card is on the NAS
   const labels = () => page.locator('.title-grid [data-availability]').evaluateAll((els) => els.map((e) => e.getAttribute('data-availability')));
-  await expect.poll(async () => (await labels()).every((l) => l === 'ready' || l === 'partial')).toBe(true);
-  expect((await labels()).length).toBeGreaterThan(5);
+  // (an empty grid between the two fetches is "every card on the NAS" too: wait for the new cards themselves)
+  await expect.poll(async () => { const l = await labels(); return l.length > 5 && l.every((x) => x === 'ready' || x === 'partial'); }).toBe(true);
   await page.mouse.move(10, 10);
   await shot(page, '18-browse-filters-1080');
   await page.goto('/genre/scifi');

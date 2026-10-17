@@ -28,7 +28,8 @@ import type { Config } from './config';
 import { JellyfinAdapter, resolveCaps, type ClientCaps } from './jellyfin';
 import { TmdbIndex } from './tmdbindex';
 import { Warmer, warmConfigFromEnv, type WarmStatus } from './warm';
-import { TokenStore } from './security';
+import { loadSecret } from './security';
+import { PlayTokenStore, SessionStore } from './sessions';
 import { PrewarmLedger } from './prewarm-ledger';
 import type { ClientClass } from '../../shared/quality/caps';
 import { baseLayerRange, describeQualityPath, planFromJellyfin, planPlayback } from '../../shared/quality/path';
@@ -38,6 +39,7 @@ import {
   tmdbTitleId, tracksFrom, sourceInfoFrom,
 } from './map';
 import { CERT_BUDGET_MS, MergedCatalog, type PlanBounds, type SeerrMedia } from './merged';
+import { CollectionsService } from './collections';
 import { envNum, Snapshots, withTimeout, type SnapshotValue } from './speed';
 import { EpisodeGetter, episodeGetConfigFromEnv, parseTmdbEpisode, type EpisodeState } from './episodeget';
 import { arrStatusConfigFromEnv } from './arrstatus';
@@ -112,7 +114,8 @@ export { HttpError };
 const isMediaResult = (r: SeerrResult): r is SeerrMovieResult | SeerrTvResult => r.mediaType === 'movie' || r.mediaType === 'tv';
 
 export class LiveCatalog {
-  readonly sessions = new Map<string, Session>();
+  /** sign-in sessions, durable in the state DB (sessions.ts): a restart or an update signs nobody out */
+  readonly sessions: SessionStore<Session>;
   private index: { at: number; idx: TmdbIndex } | null = null;
   private indexMap: Map<string, IndexedItem[]> | null = null;
   /** the write-back pass started by the last index refresh (tests await it) */
@@ -124,7 +127,7 @@ export class LiveCatalog {
   readonly warmer: Warmer;
   private warmOwners = new Map<string, string>();
   /** opaque stream tokens: /api/stream/<token>/… (8 h sliding), bound to a user, an item and a play session */
-  readonly playTokens = new TokenStore<PlayToken>(8 * 3600_000);
+  readonly playTokens: PlayTokenStore<PlayToken>;
 
   /** stale-while-revalidate cache for upstream reads (TTL per source; see shared/swr.ts) */
   readonly cache = new SwrCache();
@@ -146,6 +149,21 @@ export class LiveCatalog {
     this.merged = seerr ? new MergedCatalog(seerr, this.cache, cfg.catalog, fetchImpl) : null;
     this.warmer = warmer ?? new Warmer(warmConfigFromEnv());
     this.state = state ?? new StateDb(cfg.stateFile);
+    const secret = loadSecret(cfg.cacheDir);
+    this.sessions = new SessionStore<Session>(this.state.db, secret, () => cfg.sessionIdleDays * 86_400_000);
+    this.playTokens = new PlayTokenStore<PlayToken>(this.state.db, secret, 8 * 3600_000);
+    this.playTokens.hydrate = (t) => ({ ...t, est: new ThroughputEstimator() });
+    // a session read back after a restart whose Seerr user id wasn't known yet: look it up again (non-blocking)
+    this.sessions.hydrate = (st) => {
+      const s = st as Session;
+      if (s.seerrUserId === undefined && this.seerr) void this.seerrUserFor(s.username).then((v) => {
+        if (v !== undefined) {
+          s.seerrUserId = v;
+          this.sessions.save(s);
+        }
+      }).catch(() => undefined);
+      return s;
+    };
     this.progress = new ProgressService(jf, this.state.ledger, cfg.jellyfinApiKey);
     // round 8: page-cache-first head store + the elastic memory controller (the warmer follows its prefetch switch)
     const hs = cfg.headStore.enabled ? createHeadStore(cfg, (p) => this.warmer.localPath(p)) : null;
@@ -209,8 +227,13 @@ export class LiveCatalog {
     const seerrP = this.seerrUserFor(u.Name);
     const pending = Symbol('pending');
     const id = await withTimeout<number | undefined | typeof pending>(seerrP, this.speed.loginSeerrMs, pending);
-    if (id === pending) void seerrP.then((v) => (s.seerrUserId = v)).catch(() => undefined);
+    if (id === pending)
+      void seerrP.then((v) => {
+        s.seerrUserId = v;
+        if (this.sessions.get(s.id) === s) this.sessions.save(s);
+      }).catch(() => undefined);
     else s.seerrUserId = id;
+    s.createdAt = s.lastSeen = Date.now();
     this.sessions.set(s.id, s);
     // ledger: pick up what other clients (Swiftfin, Jellyfin TV apps, Infuse) recorded since last time
     void this.progress.importFromJellyfin(s.userId, s.token).catch(() => 0);
@@ -565,6 +588,23 @@ export class LiveCatalog {
     const hero = pickHero((heroRow?.items ?? []).map((i) => i.title).filter((t) => t.backdrop.kind === 'url'), 5);
     const nf = rows.some((r) => r.id.includes('netflix'));
     return { rows, hero, attribution: [ATTRIBUTION.tmdb, ATTRIBUTION.justwatch, ...(nf ? [ATTRIBUTION.netflix] : [])], partial };
+  }
+
+  /** curated collections (shared/catalog/collections.ts): Home / Movies / Shows load their rows lazily, on scroll */
+  private collectionsSvc: CollectionsService | null = null;
+  get collections(): CollectionsService | null {
+    if (!this.collectionsSvc && this.seerr) this.collectionsSvc = new CollectionsService(this.seerr, this.merged, this.cfg.catalog.region);
+    return this.collectionsSvc;
+  }
+
+  /** one collection's row for this profile (kids: certifications checked like every catalog row); null = hidden */
+  async collectionRow(s: Session, id: string, o: { kind?: 'movie' | 'tv'; date?: Date; limit?: number } = {}): Promise<{ row: Row | null; partial: boolean }> {
+    const svc = this.collections;
+    if (!svc) return { row: null, partial: false };
+    const deadline = Date.now() + this.speed.homeBudgetMs;
+    const r = await this.mergedRows(s, (b) => svc.row(id, { kids: s.profile.isKids, kidsMaxCert: s.profile.maxCert, kind: o.kind, date: o.date, limit: o.limit, ...b }).then((x) => (x ? [x] : [])), deadline);
+    const row = r.rows[0];
+    return { row: row ? { ...row, seeAll: `/collections/${id}` } : null, partial: r.partial };
   }
 
   /** "Requested by You": the user's open requests (pending/processing), resolved to titles. */

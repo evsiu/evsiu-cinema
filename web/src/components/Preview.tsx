@@ -5,14 +5,20 @@
 // never on glass-lite TVs except Fire TV / Android WebView, and never with reduced motion or "Autoplay previews" off.
 //
 // Seamless rules (both players):
-//   • invisible (opacity 0) until the player reports PLAYING and a first frame has rendered — YouTube's title bar,
-//     spinner and "tap to unmute" never show — then a 600 ms crossfade;
-//   • fades out ~2.5 s before the end (no end screen / "More videos"), on PAUSED / ENDED / error, after > 800 ms of
-//     BUFFERING, and when focus moves, the page changes or playback starts (the caller sets active = false / unmounts);
+//   • invisible (opacity 0) until it really plays — a NAS trailer: PLAYING and a first frame; YouTube: started 3 s
+//     early and shown only once getCurrentTime() ≥ start + 3 with the state still PLAYING (polled every 250 ms), so its
+//     title bar, spinner and the centred play/pause chrome (which lingers ~2–3 s, controls=0 too) never show — then a
+//     600 ms crossfade;
+//   • YouTube BUFFERING / PAUSED: hidden at once, shown again only after 3 s of continuous playing (the chrome comes
+//     back after a stall); a NAS trailer fades out after > 800 ms of buffering or on pause;
+//   • fades out ~2.5 s before the end (no end screen / "More videos"), on ENDED / error, and when focus moves, the
+//     page changes or playback starts (the caller sets active = false / unmounts);
 //   • a player that hasn't reached PLAYING within 4 s is given up silently (the still backdrop stays);
 //   • no interaction: the frame is inert, aria-hidden, the iframe has tabindex -1 and pointer-events none; a transparent
-//     shield above it takes clicks; it is cover-fitted and scaled 1.05 inside an overflow-hidden box, so letterboxing and
-//     edge chrome never show. Sound is our own toggle (mute / unMute through the API).
+//     shield above it takes clicks; it is cover-fitted and scaled 1.08 inside an overflow-hidden box, so letterboxing and
+//     edge chrome never show.
+// Sound (Settings → Preview sound, on by default): after the reveal, ramped over 400 ms, when the page has had a user
+// activation (TVs: always); refused → muted, and the toggle stays so one click enables it (saved as the setting).
 import { useEffect, useRef, useState } from 'react';
 import type { CinemaSource, TitleSummary, TrailerRef } from '../../../shared/types';
 import { useApp } from '../app/context';
@@ -23,7 +29,14 @@ export type PreviewSrc = { kind: 'file'; url: string } | { kind: 'local' } | { k
 const REVEAL_TIMEOUT_MS = 4000;
 const END_FADE_S = 2.5;
 const BUFFER_GIVEUP_MS = 800;
-export const YT_START_S = 6;
+/** YouTube starts here, hidden… */
+export const YT_START_S = 3;
+/** …and shows from here: ≥ 3 s of continuous playing first (its centred play/pause chrome fades only after ~2–3 s) */
+export const YT_LEAD_S = 3;
+export const YT_REVEAL_S = YT_START_S + YT_LEAD_S;
+const YT_POLL_MS = 250;
+/** preview sound is ramped in / out over 400 ms (to Settings → Preview volume, default 60) */
+const SOUND_RAMP_MS = 400;
 
 const reduceMotion = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const lite = () => document.documentElement.classList.contains('glass-lite');
@@ -61,7 +74,7 @@ export async function resolvePreview(source: CinemaSource, t: TitleSummary): Pro
 }
 
 // ---------- YouTube IFrame API (loaded on the first dwell only) ----------
-type YTPlayer = { mute(): void; unMute(): void; playVideo(): void; getCurrentTime(): number; getDuration(): number; destroy(): void; getIframe?(): HTMLIFrameElement };
+type YTPlayer = { mute(): void; unMute(): void; isMuted?(): boolean; setVolume?(v: number): void; playVideo(): void; getCurrentTime(): number; getDuration(): number; destroy(): void; getIframe?(): HTMLIFrameElement };
 type YTNs = { Player: new (el: HTMLElement, o: unknown) => YTPlayer; PlayerState: { PLAYING: number; PAUSED: number; ENDED: number; BUFFERING: number } };
 let ytLoad: Promise<YTNs> | null = null;
 export function loadYouTubeApi(): Promise<YTNs> {
@@ -97,13 +110,43 @@ function cover(box: HTMLElement, el: HTMLElement) {
   el.style.top = `${Math.round((r.height - h) / 2)}px`;
 }
 
-type Phase = 'loading' | 'on' | 'out';
+type Phase = 'loading' | 'on' | 'hidden' | 'out';
+
+/** Sound needs a user activation on the web; on a TV (Tizen, webOS, Fire TV / Android TV WebView) a remote was used. */
+export function soundAllowedNow(): boolean {
+  if (/Tizen|Web0S|webOS/i.test(navigator.userAgent) || androidWebView() || document.documentElement.classList.contains('layout-tv')) return true;
+  // e2e hook: headless Chromium reports a sticky activation on every page, so tests force "none yet"
+  if ((window as unknown as { __evsiuNoActivation?: boolean }).__evsiuNoActivation) return false;
+  const ua = (navigator as unknown as { userActivation?: { hasBeenActive?: boolean } }).userActivation;
+  return ua ? !!ua.hasBeenActive : false;
+}
+
+/** step a volume from → to over `ms` (never a pop); returns a cancel */
+function ramp(from: number, to: number, ms: number, set: (v: number) => void, done?: () => void): () => void {
+  const steps = Math.max(1, Math.round(ms / 50));
+  let i = 0;
+  set(from);
+  const k = setInterval(() => {
+    i++;
+    set(from + ((to - from) * i) / steps);
+    if (i >= steps) {
+      clearInterval(k);
+      done?.();
+    }
+  }, 50);
+  return () => clearInterval(k);
+}
 
 /**
  * A preview layer for a title. Mount it with `active` once the dwell has passed; set `active` false (or unmount) to
- * fade it out. `onPlaying(true)` once it is visible (the hero then offers its sound toggle).
+ * fade it out. `onPlaying(true)` once it is visible (the hero / title page then offer the sound toggle).
+ *
+ * `sound`: the person wants sound (Settings → Preview sound, or the toggle). It is applied after the reveal, ramped in
+ * over 400 ms (YouTube volume 60, a NAS trailer 0.6) — only when the page has had a user activation (or on a TV). If the
+ * browser refuses (the player pauses, or stays muted), the preview carries on muted and `onSoundBlocked` is called so
+ * the toggle stays on screen: one click on it is the activation that lets sound through.
  */
-export function TrailerPreview({ t, active, muted = true, onPlaying, onActivate, className = '', testId }: { t: TitleSummary; active: boolean; muted?: boolean; onPlaying?: (on: boolean) => void; onActivate?: () => void; className?: string; testId?: string }) {
+export function TrailerPreview({ t, active, sound = false, volume = 60, onPlaying, onSoundBlocked, onActivate, className = '', testId }: { t: TitleSummary; active: boolean; sound?: boolean; volume?: number; onPlaying?: (on: boolean) => void; onSoundBlocked?: () => void; onActivate?: () => void; className?: string; testId?: string }) {
   const { source } = useApp();
   const [src, setSrc] = useState<PreviewSrc | null>(null);
   const [phase, setPhase] = useState<Phase>('loading');
@@ -113,6 +156,8 @@ export function TrailerPreview({ t, active, muted = true, onPlaying, onActivate,
   const yt = useRef<YTPlayer | null>(null);
   const cb = useRef(onPlaying);
   cb.current = onPlaying;
+  const blockedCb = useRef(onSoundBlocked);
+  blockedCb.current = onSoundBlocked;
 
   // resolve the source on activation only (no trailer lookups or YouTube script for titles merely passed over)
   useEffect(() => {
@@ -136,12 +181,103 @@ export function TrailerPreview({ t, active, muted = true, onPlaying, onActivate,
   }, [phase]);
   useEffect(() => () => cb.current?.(false), []);
 
-  // give up silently when nothing plays within 4 s
+  // give up silently when nothing plays within 4 s (YouTube: within 4 s of its 3 s of hidden lead-in)
   useEffect(() => {
     if (!src || phase !== 'loading') return;
-    const k = setTimeout(out, REVEAL_TIMEOUT_MS);
+    const k = setTimeout(out, REVEAL_TIMEOUT_MS + (src.kind === 'youtube' ? YT_LEAD_S * 1000 : 0));
     return () => clearTimeout(k);
   }, [src, phase]);
+  // hidden after a stall / pause and not back within 4 s: give up
+  useEffect(() => {
+    if (phase !== 'hidden') return;
+    const k = setTimeout(out, REVEAL_TIMEOUT_MS + YT_LEAD_S * 1000);
+    return () => clearTimeout(k);
+  }, [phase]);
+
+  // ---- sound: ramped in after the reveal, out when the preview leaves or sound is turned off
+  const unmutedAt = useRef(0);
+  const audible = useRef(false);
+  /** the level the sound is at / ramping to (0–1); Settings → Preview volume */
+  const target = Math.max(0, Math.min(100, volume)) / 100;
+  const level = useRef(0);
+  const targetRef = useRef(target);
+  targetRef.current = target;
+  const stopRamp = useRef<(() => void) | null>(null);
+  const setVol = (v: number) => {
+    level.current = v;
+    const p = yt.current;
+    if (p) {
+      try {
+        p.setVolume?.(Math.round(v * 100));
+      } catch {
+        /* not ready */
+      }
+    }
+    const el = video.current;
+    if (el) el.volume = Math.max(0, Math.min(1, v));
+  };
+  const muteNow = () => {
+    audible.current = false;
+    try {
+      yt.current?.mute();
+    } catch {
+      /* not ready */
+    }
+    if (video.current) video.current.muted = true;
+  };
+  const blocked = () => {
+    stopRamp.current?.();
+    muteNow();
+    unmutedAt.current = 0;
+    blockedCb.current?.();
+  };
+  useEffect(() => {
+    const want = sound && phase === 'on';
+    if (want && !audible.current) {
+      if (!soundAllowedNow()) return blocked();
+      stopRamp.current?.();
+      audible.current = true;
+      unmutedAt.current = Date.now();
+      const p = yt.current;
+      const el = video.current;
+      try {
+        p?.setVolume?.(0);
+        p?.unMute();
+      } catch {
+        /* not ready */
+      }
+      if (el) {
+        el.volume = 0;
+        el.muted = false;
+        // a refused unmuted play pauses the element (onPause below) or rejects here
+        if (el.paused) void el.play().catch(blocked);
+      }
+      stopRamp.current = ramp(0, targetRef.current, SOUND_RAMP_MS, setVol);
+      // YouTube may keep the player muted without saying so: check once the ramp has run
+      const k = setTimeout(() => {
+        try {
+          if (audible.current && yt.current?.isMuted?.()) blocked();
+        } catch {
+          /* gone */
+        }
+      }, SOUND_RAMP_MS + 300);
+      return () => clearTimeout(k);
+    }
+    if (!want && audible.current) {
+      stopRamp.current?.();
+      audible.current = false;
+      stopRamp.current = ramp(level.current, 0, SOUND_RAMP_MS, setVol, muteNow);
+    }
+  }, [sound, phase]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the volume slider moved while sound is on: glide to the new level (no steps you can hear)
+  useEffect(() => {
+    if (!audible.current) return;
+    stopRamp.current?.();
+    stopRamp.current = ramp(level.current, target, 150, setVol);
+  }, [target]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => stopRamp.current?.(), []);
+  /** a pause right after unmuting is the browser refusing sound, not the trailer pausing */
+  const refusedSound = () => unmutedAt.current > 0 && Date.now() - unmutedAt.current < 1500;
 
   // ---- <video>: the mock's file or a NAS trailer through the stream proxy
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
@@ -171,10 +307,6 @@ export function TrailerPreview({ t, active, muted = true, onPlaying, onActivate,
       hls?.destroy();
     };
   }, [src]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    const v = video.current;
-    if (v) v.muted = muted;
-  }, [muted, phase]);
   const onVideoTime = () => {
     const v = video.current;
     if (!v) return;
@@ -190,18 +322,23 @@ export function TrailerPreview({ t, active, muted = true, onPlaying, onActivate,
     if (!src || src.kind !== 'youtube') return;
     let alive = true;
     let poll: ReturnType<typeof setInterval> | undefined;
-    let buf: ReturnType<typeof setTimeout> | undefined;
     loadYouTubeApi()
       .then((YT) => {
         if (!alive || !ytHost.current || !box.current) return;
         const host = document.createElement('div');
         ytHost.current.appendChild(host);
-        let firstAt = -1;
+        /**
+         * Media time from which 3 s of continuous PLAYING are needed before the frame may show: YouTube's centred
+         * play/pause chrome stays up ~2–3 s after playback starts (controls=0 too) and comes back after every stall.
+         */
+        let revealAt = YT_REVEAL_S;
+        let playing = false;
         const p = new YT.Player(host, {
           host: 'https://www.youtube-nocookie.com',
           videoId: src.key,
           width: '100%',
           height: '100%',
+          // starts 3 s early, hidden: the visible part begins at YT_REVEAL_S, past the chrome
           playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, playsinline: 1, rel: 0, mute: 1, start: YT_START_S, modestbranding: 1, cc_load_policy: 0, origin: location.origin },
           events: {
             onReady: (e: { target: YTPlayer }) => {
@@ -211,6 +348,7 @@ export function TrailerPreview({ t, active, muted = true, onPlaying, onActivate,
                 f.setAttribute('aria-hidden', 'true');
                 f.setAttribute('title', '');
                 f.style.pointerEvents = 'none';
+                // autoplay delegation: a page with a user activation may let the frame play with sound
                 f.setAttribute('allow', 'autoplay; encrypted-media');
                 if (box.current) cover(box.current, f);
               }
@@ -218,20 +356,42 @@ export function TrailerPreview({ t, active, muted = true, onPlaying, onActivate,
               e.target.playVideo();
             },
             onStateChange: (e: { data: number }) => {
-              clearTimeout(buf);
               if (e.data === YT.PlayerState.PLAYING) {
-                // reveal only once a frame has really advanced (YouTube reports PLAYING a beat before pixels arrive)
+                if (!playing) {
+                  playing = true;
+                  // (re)start the count: 3 s of playing from here, and never before the planned reveal point
+                  let cur = YT_START_S;
+                  try {
+                    cur = p.getCurrentTime();
+                  } catch {
+                    /* not ready */
+                  }
+                  revealAt = Math.max(YT_REVEAL_S, cur + YT_LEAD_S);
+                }
                 clearInterval(poll);
                 poll = setInterval(() => {
+                  if (!playing) return;
                   const cur = p.getCurrentTime();
-                  if (firstAt < 0) firstAt = cur;
-                  else if (cur - firstAt > 0.15) setPhase((ph) => (ph === 'loading' ? 'on' : ph));
+                  if (cur >= revealAt) setPhase((ph) => (ph === 'loading' || ph === 'hidden' ? 'on' : ph));
                   const d = p.getDuration();
                   if (d && d - cur < END_FADE_S) out();
-                }, 100);
-              } else if (e.data === YT.PlayerState.BUFFERING) {
-                buf = setTimeout(out, BUFFER_GIVEUP_MS);
-              } else if (e.data === YT.PlayerState.PAUSED || e.data === YT.PlayerState.ENDED) out();
+                }, YT_POLL_MS);
+              } else if (e.data === YT.PlayerState.BUFFERING || e.data === YT.PlayerState.PAUSED) {
+                if (e.data === YT.PlayerState.PAUSED && refusedSound()) {
+                  // the browser refused unmuted playback: carry on muted, keep the picture
+                  blocked();
+                  try {
+                    p.playVideo();
+                  } catch {
+                    /* gone */
+                  }
+                  return;
+                }
+                playing = false;
+                clearInterval(poll);
+                // gone at once; it comes back only after 3 s of continuous playing again
+                setPhase((ph) => (ph === 'on' ? 'hidden' : ph));
+              } else if (e.data === YT.PlayerState.ENDED) out();
             },
             onError: out,
           },
@@ -242,7 +402,6 @@ export function TrailerPreview({ t, active, muted = true, onPlaying, onActivate,
     return () => {
       alive = false;
       clearInterval(poll);
-      clearTimeout(buf);
       try {
         yt.current?.destroy();
       } catch {
@@ -251,16 +410,6 @@ export function TrailerPreview({ t, active, muted = true, onPlaying, onActivate,
       yt.current = null;
     };
   }, [src]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    const p = yt.current;
-    if (!p) return;
-    try {
-      if (muted) p.mute();
-      else p.unMute();
-    } catch {
-      /* not ready */
-    }
-  }, [muted, phase]);
 
   if (gone || !src) return null;
   return (
@@ -285,7 +434,14 @@ export function TrailerPreview({ t, active, muted = true, onPlaying, onActivate,
               clearTimeout(buffering.current);
               buffering.current = setTimeout(out, BUFFER_GIVEUP_MS);
             }}
-            onPause={() => phase === 'on' && out()}
+            onPause={() => {
+              if (refusedSound()) {
+                blocked();
+                void video.current?.play().catch(out);
+                return;
+              }
+              if (phase === 'on') out();
+            }}
             onEnded={out}
             onError={out}
           />
@@ -295,6 +451,32 @@ export function TrailerPreview({ t, active, muted = true, onPlaying, onActivate,
       <div className="tp-shield" onClick={onActivate} data-testid={testId ? `${testId}-shield` : undefined} />
     </div>
   );
+}
+
+// ---------- preview sound (hero, title page) ----------
+/**
+ * The sound toggle's state: on when Settings → Preview sound is on and the browser hasn't refused it for this preview.
+ * A click on the toggle is saved as the setting (and is itself the user activation that lets sound through).
+ */
+export function usePreviewSound(resetKey: unknown): { sound: boolean; toggle: () => void; onBlocked: () => void; volume: number; setVolume: (v: number) => void } {
+  const { settings, setSettings } = useApp();
+  const [refused, setRefused] = useState(false);
+  useEffect(() => setRefused(false), [resetKey]);
+  const sound = settings.previewSound && !refused;
+  return {
+    sound,
+    toggle: () => {
+      setRefused(false);
+      setSettings({ ...settings, previewSound: !sound });
+    },
+    onBlocked: () => setRefused(true),
+    volume: settings.previewVolume ?? 60,
+    // moving the slider is a choice for sound: it turns Preview sound on (and is the activation that allows it)
+    setVolume: (v: number) => {
+      setRefused(false);
+      setSettings({ ...settings, previewVolume: v, previewSound: v > 0 ? true : settings.previewSound });
+    },
+  };
 }
 
 // ---------- focus dwell (hero, title page) ----------
@@ -336,36 +518,82 @@ export function useFocusDwell(root: { current: HTMLElement | null }, ms: number,
 }
 
 // ---------- expanded-tile preview (Netflix / Apple TV): the focused card grows into a 16:9 panel ----------
-type Tile = { t: TitleSummary; el: HTMLElement };
+type Tile = { t: TitleSummary; el: HTMLElement; since: number; byFocus: boolean };
 let tileNow: Tile | null = null;
 let tilePending: string | null = null;
+/** the pending dwell came from focus (D-pad / Tab): the scroll that focus causes must not cancel it */
+let tilePendingFocus = false;
 let tileTimer: ReturnType<typeof setTimeout> | undefined;
 const tileSubs = new Set<(x: Tile | null) => void>();
 export const TILE_DWELL_MS = 2200;
+/** tile previews get sound (when Preview sound is on) only after the card has had focus this long (Apple TV) */
+export const TILE_SOUND_MS = 2000;
+/** where the card was when its panel opened */
+let tileAt: { top: number; left: number } | null = null;
 const emitTile = (x: Tile | null) => {
   tileNow = x;
+  tileAt = x ? (({ top, left }) => ({ top, left }))(x.el.getBoundingClientRect()) : null;
   tileSubs.forEach((f) => f(x));
 };
 /** a card got focus / the pointer: after a dwell it expands into the preview panel */
-export function tileDwell(el: HTMLElement | null, t: TitleSummary): void {
+export function tileDwell(el: HTMLElement | null, t: TitleSummary, byFocus = false): void {
   if (!el) return;
+  // the browser's synthetic pointermove after a scroll (the mouse resting while the D-pad scrolls the rows) is not a
+  // hover: it must not replace the focused card's dwell
+  if (!byFocus && !pointerReallyMoved) return;
   if (tileNow?.t.id === t.id || tilePending === t.id) return;
   tileHide();
   tilePending = t.id;
+  tilePendingFocus = byFocus;
+  const since = Date.now();
   tileTimer = setTimeout(() => {
     tilePending = null;
-    if (el.isConnected) emitTile({ t, el });
+    if (el.isConnected) emitTile({ t, el, since, byFocus });
   }, TILE_DWELL_MS);
 }
 export function tileHide(): void {
   clearTimeout(tileTimer);
   tilePending = null;
+  tilePendingFocus = false;
   if (tileNow) emitTile(null);
+}
+/**
+ * The pointer left a card: ends a hover dwell / panel, never one that keyboard / D-pad focus opened (a resting mouse
+ * gets enter / leave events as the rows scroll under it)
+ */
+export function tilePointerLeave(): void {
+  if (tileNow ? tileNow.byFocus : tilePending && tilePendingFocus) return;
+  tileHide();
+}
+/**
+ * A scroll closes an open panel when its card really moved (the person scrolled) — not for the small scroll-anchoring
+ * nudges while lazy rows load around it; it cancels a pending pointer dwell (the card moved under the mouse), never
+ * a focus dwell (focus itself scrolled the row into view).
+ */
+function tileScroll(): void {
+  if (tilePending && tilePendingFocus && !tileNow) return;
+  if (tileNow && tileAt) {
+    const r = tileNow.el.getBoundingClientRect();
+    if (tileNow.el.isConnected && Math.abs(r.top - tileAt.top) < 24 && Math.abs(r.left - tileAt.left) < 24) return;
+  }
+  tileHide();
+}
+let lastPointer = { x: -1, y: -1 };
+let pointerReallyMoved = false;
+if (typeof window !== 'undefined') {
+  window.addEventListener(
+    'pointermove',
+    (e) => {
+      pointerReallyMoved = e.clientX !== lastPointer.x || e.clientY !== lastPointer.y;
+      lastPointer = { x: e.clientX, y: e.clientY };
+    },
+    { capture: true, passive: true },
+  );
 }
 if (typeof window !== 'undefined') {
   // any key, scroll, page change or click ends the panel at once (the move it caused proceeds as usual)
   window.addEventListener('keydown', tileHide, true);
-  window.addEventListener('scroll', tileHide, { capture: true, passive: true });
+  window.addEventListener('scroll', tileScroll, { capture: true, passive: true });
   window.addEventListener('pointerdown', tileHide, true);
   window.addEventListener('popstate', tileHide);
 }
@@ -374,6 +602,14 @@ if (typeof window !== 'undefined') {
 export function TilePreviewLayer() {
   const { settings, source } = useApp();
   const [tile, setTile] = useState<Tile | null>(tileNow);
+  // sound only after 2 s of focus on the card; any key / pointer ends the panel (and ramps the sound out)
+  const [tileSound, setTileSound] = useState(false);
+  useEffect(() => {
+    setTileSound(false);
+    if (!tile || !settings.previewSound) return;
+    const k = setTimeout(() => setTileSound(true), Math.max(0, TILE_SOUND_MS - (Date.now() - tile.since)));
+    return () => clearTimeout(k);
+  }, [tile, settings.previewSound]);
   const [shown, setShown] = useState<Tile | null>(null);
   const [ok, setOk] = useState(false);
   useEffect(() => {
@@ -392,7 +628,8 @@ export function TilePreviewLayer() {
         alive = false;
       };
     }
-    const k = setTimeout(() => setShown(null), 220);
+    // the panel fades in 220 ms; it stays mounted (invisible) a little longer so the sound ramps out (400 ms)
+    const k = setTimeout(() => setShown(null), 450);
     return () => clearTimeout(k);
   }, [tile]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!shown || !previewsAllowed(settings.autoplayPreviews) || (!ok && !!tile)) return null;
@@ -413,7 +650,7 @@ export function TilePreviewLayer() {
     <div className={`tile-preview${tile ? ' in' : ' out'}`} style={{ left, top, width: w, transformOrigin: origin, ['--s0' as string]: String(s0) }} aria-hidden="true" data-testid="tile-preview">
       <div className="tile-preview-media">
         <Art image={t.backdrop} eager className="tile-still" />
-        <TrailerPreview t={t} active={!!tile} className="tile-trailer" testId="tile-trailer" />
+        <TrailerPreview t={t} active={!!tile} sound={tileSound && !!tile} volume={settings.previewVolume} className="tile-trailer" testId="tile-trailer" />
       </div>
       <div className="tile-preview-text">
         <span className="tile-preview-title">{t.title}</span>

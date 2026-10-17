@@ -176,6 +176,8 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still' }:
     };
   }, [raw]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // a person without a photo: their own procedural portrait (seeded by the name), never an empty circle
+  if (!raw && fb === 'person' && alt) return <Art image={{ kind: 'proc', seed: alt, label: alt, variant: 'person' }} alt={alt} className={className} />;
   if (!raw || (failed && fb === 'none')) return <div className={`art art-empty ${className}`} aria-hidden="true" />;
   if (failed && fb === 'text') return <span className={`art art-text ${className}`}>{alt}</span>;
   if (failed) return <Art image={{ kind: 'proc', seed: String(hash(raw)), label: alt, variant: fb as Exclude<Fallback, 'text' | 'none'> }} alt={alt} className={className} />;

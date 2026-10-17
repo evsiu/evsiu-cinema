@@ -8,12 +8,14 @@ import { PageBackdrop } from './components/PageBackdrop';
 import { TilePreviewLayer } from './components/Preview';
 import { sidebar } from './nav/sidebar';
 import { Spinner, Toasts } from './components/ui';
+import { ReauthSheet } from './components/ReauthSheet';
 import { isBackKey, runBackStack } from './nav/spatial';
 import { ProfilesPage } from './pages/Profiles';
 import { HomePage } from './pages/Home';
 import { KindPage } from './pages/Kind';
 import { ServicePageView } from './pages/Service';
 import { registerChunk } from './data/pages';
+import { recoverFromStaleChunk } from './app/updateCheck';
 
 // Code-split everything that isn't on the first-paint path (Home / Movies / TV / service pages and the profile
 // picker stay in the entry chunk). Round 9: every split route is a `route()` — once its chunk has loaded (idle prefetch
@@ -31,6 +33,8 @@ function route<P extends object>(load: Loader, name: string): ComponentType<P> &
       return { default: mod };
     }, (e) => {
       p = undefined; // a failed fetch (offline) may be retried on the next visit
+      // round 10: a chunk of an older build (opened before an update) → reload into the new build, once
+      recoverFromStaleChunk();
       throw e;
     }));
   const Lazy = lazy(preload);
@@ -55,6 +59,9 @@ const TitlePage = route(loadTitle, 'TitlePage');
 const BrowsePage = route(loadBrowse, 'BrowsePage');
 const PersonPage = route(loadPerson, 'PersonPage');
 const GenrePage = route(loadMisc, 'GenrePage');
+const loadCollections = () => import('./components/SeasonalHub');
+const CollectionsHubPage = route(loadCollections, 'CollectionsHubPage');
+const CuratedCollectionPage = route(loadCollections, 'CuratedCollectionPage');
 const MyListPage = route(loadMisc, 'MyListPage');
 const SportsPage = route(loadMisc, 'SportsPage');
 const DownloadsPage = route(loadMisc, 'DownloadsPage');
@@ -179,12 +186,15 @@ function Shell() {
             <Route path="/multiview" element={<MultiviewPage />} />
             <Route path="/remote" element={<RemotePage />} />
             <Route path="/collection/:id" element={<CollectionPage />} />
+            <Route path="/collections" element={<CollectionsHubPage />} />
+            <Route path="/collections/:id" element={<CuratedCollectionPage />} />
             <Route path="/service/:id" element={<ServicePageView />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>
       </main>
       <Toasts toasts={toasts} />
+      <ReauthSheet />
     </div>
   );
 }

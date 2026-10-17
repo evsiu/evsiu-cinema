@@ -22,6 +22,7 @@ const P: Record<string, string> = {
   next: '<path d="M5 5l10 7-10 7zM18 5v14"/>',
   subtitles: '<rect x="3" y="5" width="18" height="14"/><path d="M7 11h4M13 11h4M7 15h7M16 15h1"/>',
   audio: '<path d="M4 9.5h4l5-4v13l-5-4H4zM16.5 9a4 4 0 010 6M19 6.5a7.5 7.5 0 010 11"/>',
+  eq: '<path d="M6 4v16M12 4v16M18 4v16"/><path d="M3.5 9h5M9.5 15h5M15.5 7h5"/>',
   mute: '<path d="M4 9.5h4l5-4v13l-5-4H4zM16 9.5l5 5M21 9.5l-5 5"/>',
   speed: '<path d="M4 17a8 8 0 1116 0"/><path d="M12 17l4-6"/>',
   info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v6M12 7.5v1"/>',

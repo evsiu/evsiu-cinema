@@ -40,6 +40,8 @@ import { buildCatalog, buildPeople, buildSports, NOW } from './catalog';
 import { isRealTitleId, REAL, SnapshotBackend } from './realtitles';
 import type { Merged } from '../../../../shared/catalog/merge';
 import { planHome, planService, type PageRow } from '../../../../shared/catalog/plan';
+import { planCollection } from '../../../../shared/catalog/collections-plan';
+import { parseDateOverride } from '../../../../shared/catalog/collections';
 import { ATTRIBUTION, serviceById, type ServiceId } from '../../../../shared/catalog/services';
 import { TmdbClient } from '../tmdb/client';
 import { getTmdbKey, parseTmdbId, setTmdbKey, summaryFromTmdb, TmdbCatalog, type TmdbMedia } from '../tmdb/catalog';
@@ -449,6 +451,27 @@ export class MockSource implements CinemaSource {
     if (!svc) throw new Error('Unknown service');
     const disc = await this.discovery({ service: svc.id });
     return { service: { id: svc.id, label: svc.label }, hero: withPreview(disc.hero), rows: filterRowsForProfile(disc.rows, this.profile), attribution: disc.attribution, unavailable: disc.rows.length ? undefined : disc.unavailable };
+  }
+
+  /**
+   * A curated collection's row (shared/catalog/collections.ts) from the bundled snapshot of real titles
+   * (collections-snapshot.ts) — the same planner as the BFF (seasonal window, kids gating, ≥ 4 titles). `date` is the
+   * ?date=YYYY-MM-DD override for trying seasons.
+   */
+  async getCuratedCollection(id: string, o: { kind?: TitleKind; date?: string; limit?: number } = {}): Promise<{ id: string; row: Row | null }> {
+    await this.lat(40, 140);
+    const snap = new SnapshotBackend('all');
+    if (!(await snap.curated(id))) return { id, row: null };
+    const kids = !!this.profile?.isKids;
+    const planned = await planCollection(snap, id, { now: parseDateOverride(o.date, new Date()), kind: o.kind ? (o.kind === 'movie' ? 'movie' : 'tv') : undefined, kids, kidsMaxCert: this.profile?.maxCert, limit: o.limit ?? 20 });
+    if (!planned) return { id, row: null };
+    const items: { title: TitleSummary }[] = [];
+    for (const m of planned.items) {
+      const base = this.registerMerged(m);
+      if (base && this.allowed(base)) items.push({ title: this.withUser(base) });
+    }
+    if (items.length < 4) return { id, row: null };
+    return { id, row: { id: planned.id, title: planned.title, layout: 'poster', items, note: planned.note, seeAll: `/collections/${id}` } };
   }
 
   /** Browse pages through everything (40 per page, like the live BFF's discover pages); Kids only see rated titles. */

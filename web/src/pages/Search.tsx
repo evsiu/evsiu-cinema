@@ -6,7 +6,7 @@ import { PosterCard, titlePath } from '../components/cards';
 import { Icon } from '../components/Icon';
 import { Art, AvailabilityMark, Spinner } from '../components/ui';
 import { cachedSearch, SEARCH_DEBOUNCE_MS, typeaheadNow, warmTypeahead } from '../data/typeahead';
-import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
+import { Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
 
 const KEYS = 'abcdefghijklmnopqrstuvwxyz1234567890'.split('');
 const SUGGESTIONS = ['90s sci-fi', 'short comedies', 'movies with Hana Morikawa', 'directed by Mara Okonkwo-Reyes', '4K thrillers on my NAS', 'westerns'];
@@ -206,7 +206,7 @@ export default function SearchPage() {
               {res.top.type === 'person' && (
                 <Focusable as="div" className="card top-hit-card person-hit" onEnter={() => (remember(), nav(`/person/${encodeURIComponent(res.top!.type === 'person' ? res.top!.person.id : '')}`))} testId="top-hit">
                   <span className="person-photo big">
-                    <Art image={res.top.person.photo} />
+                    <Art image={res.top.person.photo} alt={res.top.person.name} fb="person" />
                   </span>
                   <div className="top-hit-meta">
                     <span className="top-hit-title">{res.top.person.name}</span>
@@ -231,7 +231,7 @@ export default function SearchPage() {
                 {res.people.map((p, i) => (
                   <Focusable key={p.id} as="div" focusKey={`S-PEOPLE-${i}`} className="card person-card" onEnter={() => (remember(), nav(`/person/${encodeURIComponent(p.id)}`))} testId={`result-person-${p.id}`}>
                     <span className="person-photo">
-                      <Art image={p.photo} />
+                      <Art image={p.photo} alt={p.name} fb="person" />
                     </span>
                     <span className="card-title">{p.name}</span>
                     <span className="card-caption">{p.knownFor === 'Directing' ? 'Director' : 'Actor'}</span>
@@ -263,21 +263,31 @@ export default function SearchPage() {
 // tvOS-style single-row keyboard: a–z, 0–9, space, delete, mic in one line across the top (memoised: typing
 // re-renders the results, not the keys)
 const LinearKeyboard = memo(function LinearKeyboard({ setQ, voice, listening }: { setQ: (f: (x: string) => string) => void; voice?: () => void; listening: boolean }) {
+  // round 10 (TV audit): Left / Right step key by key in order. Geometry alone skipped narrow keys (the focused key's
+  // scale overlapped its neighbour, so "H" could never be reached from "I" or "G")
+  const order = [...KEYS.map((k) => `KEY-${k}`), 'KEY-space', 'KEY-del', ...(voice ? ['KEY-mic'] : [])];
+  const step = (key: string) => (dir: string) => {
+    if (dir !== 'left' && dir !== 'right') return true;
+    const i = order.indexOf(key) + (dir === 'right' ? 1 : -1);
+    if (i < 0 || i >= order.length) return false;
+    setFocus(order[i]);
+    return false;
+  };
   return (
     <FocusSection focusKey="OSK" className="osk-linear" ariaLabel="Keyboard" row testId="search-keyboard">
       {KEYS.map((k, i) => (
-        <Focusable key={k} focusKey={`KEY-${k}`} className={`lk-key${i === 26 ? ' gap' : ''}`} onEnter={() => setQ((x) => x + k)} label={k} testId={`kb-${k}`}>
+        <Focusable key={k} focusKey={`KEY-${k}`} className={`lk-key${i === 26 ? ' gap' : ''}`} onEnter={() => setQ((x) => x + k)} onArrow={step(`KEY-${k}`)} label={k} testId={`kb-${k}`}>
           {k}
         </Focusable>
       ))}
-      <Focusable className="lk-key wide gap" onEnter={() => setQ((x) => x + ' ')} label="Space" testId="kb-space">
+      <Focusable className="lk-key wide gap" focusKey="KEY-space" onEnter={() => setQ((x) => x + ' ')} onArrow={step('KEY-space')} label="Space" testId="kb-space">
         <Icon name="space" size={22} />
       </Focusable>
-      <Focusable className="lk-key wide" onEnter={() => setQ((x) => x.slice(0, -1))} label="Delete" testId="kb-delete">
+      <Focusable className="lk-key wide" focusKey="KEY-del" onEnter={() => setQ((x) => x.slice(0, -1))} onArrow={step('KEY-del')} label="Delete" testId="kb-delete">
         <Icon name="backspace" size={22} />
       </Focusable>
       {voice && (
-        <Focusable className={`lk-key wide${listening ? ' listening' : ''}`} onEnter={voice} label="Voice search" testId="kb-mic">
+        <Focusable className={`lk-key wide${listening ? ' listening' : ''}`} focusKey="KEY-mic" onEnter={voice} onArrow={step('KEY-mic')} label="Voice search" testId="kb-mic">
           <Icon name="mic" size={22} />
         </Focusable>
       )}

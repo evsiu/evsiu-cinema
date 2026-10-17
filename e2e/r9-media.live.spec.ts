@@ -97,8 +97,13 @@ test('YouTube preview: invisible until PLAYING, fades out on PAUSED, never focus
   });
   await expect(pv).toHaveAttribute('data-phase', 'on');
   await expect.poll(() => pv.evaluate((e) => getComputedStyle(e).opacity), { timeout: 3000 }).toBe('1');
-  expect(await page.evaluate(() => (window as unknown as { __ytMuted?: boolean }).__ytMuted)).toBe(true);
-  // PAUSED → fades out and goes
+  // round 10: Preview sound is on by default and the page has an activation → unmuted after the reveal (ramped in)
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __ytMuted?: boolean }).__ytMuted), { timeout: 2000 }).toBe(false);
+  // (a pause within 1.5 s of unmuting reads as the browser refusing sound — the preview then plays on muted)
+  await page.waitForTimeout(1700);
+  // PAUSED → hidden at once (round 10: YouTube's play/pause chrome reappears after a stall; it comes back only after 3 s
+  // of continuous playing, or is given up)
   await page.evaluate(() => (window as unknown as { __yt: { fire: (s: number) => void } }).__yt.fire(2));
-  await expect(pv).toHaveCount(0, { timeout: 3000 });
+  await expect(pv).toHaveAttribute('data-phase', 'hidden', { timeout: 500 });
+  await expect.poll(() => pv.evaluate((e) => getComputedStyle(e).opacity), { timeout: 1000 }).toBe('0');
 });

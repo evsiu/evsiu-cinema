@@ -1,4 +1,5 @@
 // Fastify BFF: serves the built SPA and /api/*. Secrets (Jellyfin API key, Seerr API key, user tokens) never leave here.
+import { registerCollectionRoutes } from './collections';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import fastifyCompress from '@fastify/compress';
@@ -171,6 +172,9 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
     });
     app.setNotFoundHandler((req, reply) => {
       if (req.url.startsWith('/api/')) return reply.code(404).send({ error: 'Not found' });
+      // a hashed chunk from an older build (the page was loaded before an update): a real 404, never index.html — the
+      // app reloads itself into the new build (web/src/app/updateCheck.ts recoverFromStaleChunk)
+      if (req.url.startsWith('/assets/')) return reply.code(404).header('Cache-Control', 'no-store').type('text/plain').send('Not found');
       return reply.type('text/html').header('Cache-Control', 'no-cache').sendFile('index.html');
     });
   }
@@ -199,13 +203,17 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   const session = (req: FastifyRequest): Session => {
     const id = req.headers[SESSION_HEADER] as string | undefined;
     const s = id ? catalog.sessions.get(id) : undefined;
-    if (!s) throw new HttpError(401, 'Not signed in');
+    // code `session_ended`: the client signs in again in place (silently for a profile without a PIN) — distinct
+    // from `mfa_required`, which is also a 401
+    if (!s) throw new HttpError(401, 'Not signed in', undefined, 'session_ended');
     const now = Date.now();
     if (now - (s.lastSeen ?? s.createdAt ?? now) > idleMs) {
       catalog.sessions.delete(s.id);
-      throw new HttpError(401, 'Session expired');
+      catalog.playTokens.revokeSession(s.id);
+      throw new HttpError(401, 'Session expired', undefined, 'session_ended');
     }
     s.lastSeen = now;
+    catalog.sessions.touch(s);
     s.ip = ip(req);
     s.remote = networkOf(s.ip, cfg.lanCidrs) !== 'lan';
     return s;
@@ -301,7 +309,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const id = req.headers[SESSION_HEADER] as string | undefined;
     if (id) {
       catalog.sessions.delete(id);
-      catalog.playTokens.revoke((t) => t.sid === id);
+      catalog.playTokens.revokeSession(id);
     }
     return { ok: true };
   });
@@ -342,6 +350,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     return catalog.browse(session(req), f);
   });
   app.get(API.genres, async (req) => (session(req), catalog.genres()));
+  registerCollectionRoutes(app, catalog, session);
   app.get<{ Params: { id: string } }>('/api/genre/:id', async (req) => catalog.genre(session(req), req.params.id));
   app.get<{ Params: { kind: TitleKind; id: string } }>('/api/title/:kind/:id', async (req) => {
     const s = session(req);
