@@ -4,7 +4,7 @@
 # Idempotent: re-running rebuilds the image from the newest source tarball and redeploys the app.
 # It never prints a secret. Keys go into /mnt/apps/appdata/evsiu-cinema/app.env (0600, owner apps 568).
 set -euo pipefail
-echo "evsiu Cinema installer r3 (2026-10-17)"
+echo "evsiu Cinema installer r4 (2026-10-17)"
 
 BASE=/mnt/apps/appdata/evsiu-cinema
 INCOMING=/mnt/tank/backups/incoming
@@ -72,8 +72,85 @@ fi
 chown 568:568 "$ENVF"; chmod 600 "$ENVF"
 
 say "4/6 Install / update the TrueNAS app '$APP'"
-COMPOSE=$BASE/src/deploy/truenas/compose.yml
-[ -f "$COMPOSE" ] || die "missing $COMPOSE in the source tarball"
+# the compose file travels inside this script (so only install.sh has to be copied for a fix)
+COMPOSE=$BASE/compose.yml
+cat > "$COMPOSE" <<'COMPOSE_EOF'
+# evsiu Cinema as a TrueNAS SCALE (25.10) Custom App, next to the apps Edison already runs there
+# (Jellyfin, Seerr, Radarr, Sonarr, Sportarr, NPM, AdGuard, Tailscale, Cloudflared …).
+# TrueNAS owns the iGPU and most of the RAM on this NAS, so the app runs here instead of a Proxmox LXC.
+#
+# Install: Apps → Discover → ⋮ → Install via YAML, name "evsiu-cinema", paste this file with the values from
+# /mnt/apps/appdata/evsiu-cinema/app.env substituted (deploy/truenas/install.sh does exactly that via midclt).
+# Image: built on the NAS from the private repo (deploy/truenas/install.sh) — no registry login needed.
+services:
+  evsiu-cinema:
+    image: evsiu-cinema:local
+    pull_policy: never
+    container_name: evsiu-cinema
+    restart: unless-stopped
+    user: "568:568"
+    env_file:
+      - /mnt/apps/appdata/evsiu-cinema/app.env
+    environment:
+      MODE: live
+      PORT: "8080"
+      TZ: America/Phoenix
+      # the other apps are separate TrueNAS projects (own networks) → reach them on the host's LAN address
+      JELLYFIN_URL: http://192.168.12.90:8096
+      SEERR_URL: http://192.168.12.90:5055
+      RADARR_URL: http://192.168.12.90:7878
+      SONARR_URL: http://192.168.12.90:8989
+      STATE_DIR: /config
+      STATE_BACKUP_DIR: /backups
+      STATE_BACKUP_AT: "03:30"
+      STATE_BACKUP_KEEP: "30"
+      CACHE_DIR: /cache
+      # head store on the NVMe apps pool. ZFS caches it in ARC (elastic: ARC shrinks under memory pressure),
+      # so the page-cache controller is kept conservative here.
+      HEADSTORE_DIR: /heads
+      HEADSTORE_GB: "150"
+      HEADSTORE_PINNED_DIR: /heads-pinned
+      HEADSTORE_PINNED_GB: "2"
+      MEM_FLOOR_GB: "6"
+      MEM_MEMINFO: /proc/meminfo
+      MEM_CGROUP_DIR: /sys/fs/cgroup
+      MEM_PSI: /proc/pressure/memory
+      ANDROID_APK_DIR: /apk
+      LIBRARY_4K_PATHS: /media/movies-4k,/media/tv-4k
+      WARM_ROOTS: /media
+      PUBLIC_URL: https://cinema.evsiu.com
+      SERVER_NAME: evsiu
+      TRUSTED_PROXIES: 192.168.12.90/32,172.16.0.0/12,127.0.0.0/8
+      LAN_CIDRS: 192.168.12.0/24
+      REQUIRE_ADMIN_2FA: "true"
+      TUNNEL_STREAMING: block
+      REQUIRE_ACCESS_ON_TUNNEL: "true"
+      DEFAULT_MAX_STREAMS: "2"
+      DEFAULT_REMOTE_MBPS: "8"
+      LINE_MBPS: "223"
+    tmpfs:
+      - /heads-pinned:size=2g,mode=1777
+    volumes:
+      - /mnt/apps/appdata/evsiu-cinema/config:/config
+      - /mnt/apps/appdata/evsiu-cinema/cache:/cache
+      - /mnt/apps/appdata/evsiu-cinema/heads:/heads
+      - /mnt/apps/appdata/evsiu-cinema/apk:/apk:ro
+      - /mnt/tank/backups/evsiu-cinema:/backups
+      - /mnt/tank/media:/media:ro
+    ports:
+      - "__EVSIU_PORT__:8080"   # install.sh picks a free host port (8095 is qBittorrent here); default 8473
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    mem_limit: 24g
+    mem_reservation: 512m
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+COMPOSE_EOF
 in_use() { ss -Hltn "sport = :$1" | grep -q . ; }
 current=$(docker inspect -f '{{range $p, $b := .HostConfig.PortBindings}}{{(index $b 0).HostPort}}{{end}}' evsiu-cinema 2>/dev/null || true)
 for p in $current 8473 8474 8475 8490 9473; do
@@ -95,7 +172,11 @@ if midclt call app.query "[[\"name\",\"=\",\"$APP\"]]" | grep -q "\"name\": *\"$
   midclt call -j app.redeploy "$APP" > /dev/null || true
   echo "app updated"
 else
-  midclt call -j app.create "{\"app_name\": \"$APP\", \"custom_app\": true, \"custom_compose_config_string\": $compose_json}" > /dev/null
+  if ! midclt call -j app.create "{\"app_name\": \"$APP\", \"custom_app\": true, \"custom_compose_config_string\": $compose_json}" > /dev/null 2>"$BASE/create.err"; then
+    echo "--- why Docker refused (from /var/log/app_lifecycle.log) ---"
+    tail -n 1 /var/log/app_lifecycle.log | sed 's/\\n/\n/g' | grep -E 'Error|error|invalid|denied|failed' | cut -c1-500
+    die "app create failed"
+  fi
   echo "app created"
 fi
 
