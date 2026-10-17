@@ -53,7 +53,7 @@ const fmt = (v, u) => (v === undefined || v === null ? '—' : `${v}${u && typeo
 const delta = (a, b) => (typeof a === 'number' && typeof b === 'number' && a ? `${b <= a ? '−' : '+'}${Math.round((Math.abs(b - a) / a) * 100)}%` : '');
 const budgetCell = (k, v) => {
   const b = BUDGETS[k];
-  if (MEDIAN_JUDGED.includes(k)) return 'median, below';
+  if (MEDIAN_JUDGED.includes(k)) return 'median of 7 runs (above)';
   if (b === undefined) return '';
   return typeof v === 'number' ? `< ${b} ${v <= b ? '✅' : '❌'}` : `< ${b}`;
 };
@@ -70,11 +70,13 @@ against the fake Jellyfin/Seerr, serving realistic noisy artwork through the ima
 - Round 4 / 3 numbers are in \`bench-results/round4.json\` / \`round3.json\`, round 1 (\`${before.label}\`) in \`bench-results/baseline.json\`.
 
 **How to read this file.** One run of a key-latency p95 on this shared 2-vCPU sandbox swings ±25 % for the same build,
-so since round 6 the key-latency and typeahead budgets are judged on the **median of 7 interleaved runs** (next section,
+so since round 6 the key-latency and typeahead budgets are judged on the **median of 7 interleaved runs** (section below,
 \`npm run bench:keys\`), with the round-3 release measured in the same session as a control for machine drift. The
 single-run tables further down are kept for the other metrics and for history; the rows judged by median say so in
 the Budget column. Time to first frame before → after the round-6 start-path changes is measured the same way
-(\`npm run bench:ttff\`).
+(\`npm run bench:ttff\`). During the round-6 runs this sandbox was shared with unrelated workloads (a JVM build, large
+git fetches), so single-run figures in the tables below moved by up to ±30 % between runs of the same build; read
+their Change column as indicative only.
 
 `;
 const cols = (grp, k, u, g2 = grp) => `${fmt(mid[grp]?.[k], u)} | ${fmt(after[g2]?.[k], u)} | ${delta(mid[grp]?.[k], after[g2]?.[k])}`;
@@ -85,7 +87,10 @@ if (kb?.summary) {
   md += `## Key latency and typeahead: medians of ${kb.runs} interleaved runs (\`scripts/keybench.mjs\`)
 
 Median (p25–p75) of each run's p95 over 200 D-pad presses, and of the 5,000-title typeahead; measured ${kb.at.slice(0, 10)}.
-Every repetition runs all variants in a rotating order, so drift of the shared machine hits them equally.
+Every repetition runs all variants in a rotating order, so drift of the shared machine hits them equally. Load was
+high during the final session (load average ≈ 3 on 2 vCPUs; a session at load ≈ 5 that read the control at 160 ms is
+kept in \`bench-results/keybench-loaded.json\` and not used). The cleanest session of the day (round 6 before the
+key-path fix) measured 52.1 (48.8–56.5) / 56.5 (54.8–63) / 78 (76–112) ms against round 3's 47.9 / 47.3 / 86 ms.
 
 | Build | TV key p95 | Desktop 4× CPU key p95 | TV typeahead 5k |
 |---|---:|---:|---:|

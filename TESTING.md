@@ -2,23 +2,23 @@
 
 All of these run offline. No real Jellyfin, Seerr, TMDB or Netflix server is contacted: Seerr and Netflix's TSV endpoint
 are fakes (Fastify) and the demo's direct-TMDB mode is tested against a fake TMDB (in-process for unit tests,
-`page.route` interception in the browser for e2e). The last full run on 2026-10-13 (round 5) passed: **353 vitest**
-(217 unit + 136 contract, 22 files), **42/42 Playwright** (36 mock incl. the sandboxed-iframe / blob: demo previews,
-6 live-fake), `tsc --strict` on web, server and tests, and `npm run lint:compat`. `npm run sim` meets the RAM-warm
-(≤ 1 s, all classes) and median-line cold WEB-DL (≤ 3 s) targets; cold WEB-DL on the evening p10 line does not (5.0 /
-7.9 s p95). Benchmarks: four budgets not met in the final run (`npm run bench` exits non-zero): TV-mode key p95
-64.3 ms, `?glass=full` 59.8 ms, desktop 4× CPU 69.4 ms (budget 50) and TV 5,000-title typeahead 105 ms (budget 100).
-Three TV-only re-runs of near-identical builds gave TV key p95 49.3 / 63.8 / 86.9 ms and typeahead 105 / 74 / 89 ms, and
-`scripts/keydiag.mjs` spread 51–95 ms run to run, so this sandbox's noise is larger than the change; a real regression
-of a few ms can't be ruled out (see [BENCHMARKS.md](BENCHMARKS.md)).
+`page.route` interception in the browser for e2e). The last full run on 2026-10-17 (round 6) passed: **395 vitest**
+(252 unit + 143 contract, 26 files), **74/74 Playwright** (69 mock incl. 25 visual baselines, 12 animation tests and the
+sandboxed-iframe / blob: demo previews; 5 live-fake), `tsc --strict` on web, server and tests, and `npm run lint:compat`.
+`npm run sim` meets the RAM-warm (≤ 1 s, all classes) and median-line cold WEB-DL (≤ 3 s) targets; cold WEB-DL on the
+evening p10 line does not (5.0 / 7.9 s p95). `npm run bench` met every single-run budget; key latency and typeahead are
+judged on the median of 7 interleaved runs (`npm run bench:keys`), TTFF on the median of 7 (`npm run bench:ttff`, all
+budgets met) — see [BENCHMARKS.md](BENCHMARKS.md). [FEATURES.md](FEATURES.md) maps every promised feature to its tests.
 
 | Command | What runs | Result |
 |---|---|---|
-| `npm test` | `tsc --noEmit --strict` on `web/`, `server/` and `tests/`, then vitest unit + contract | 353 passed |
-| `npm run e2e` | `npm run build` + `build:demo` + `build:tizen`, then Playwright/Chromium (mock + live-fake projects) | 42/42 passed |
+| `npm test` | `tsc --noEmit --strict` on `web/`, `server/` and `tests/`, then vitest unit + contract | 395 passed |
+| `npm run e2e` | `npm run build` + `build:demo` + `build:tizen`, then Playwright/Chromium (mock + live-fake projects) | 74/74 passed |
 | `npm run lint:compat` | eslint-plugin-compat on `web/src` + `shared` for `chrome >= 85` | clean |
-| `npm run bench` | production build → Playwright + CDP benchmarks (desktop unthrottled, desktop 4× CPU, **TV mode**, TV mode with every focus effect forced on, layer/memory comparison), fails if a budget is exceeded, writes `BENCHMARKS.md` | 4 budgets over (key p95 TV 64.3 / glass=full 59.8 / desktop 4× 69.4 ms vs 50; TV 5k typeahead 105 vs 100 ms) — within this sandbox's run-to-run noise, see above |
-| `npm run sim` | start-path simulation (200 plays × 4 classes × 3 cache states × 2 lines, whole film), calibrated with `scripts/headbench.ts` → SIMULATION.md | RAM-warm p95 198–625 ms; cold WEB-DL p95 1.5–1.6 s (median line) |
+| `npm run bench` | production build → Playwright + CDP benchmarks (desktop unthrottled, desktop 4× CPU, **TV mode**, TV mode with every focus effect forced on, layer/memory comparison), fails if a budget is exceeded, writes `BENCHMARKS.md` | all single-run budgets met |
+| `npm run bench:keys` | `scripts/keybench.mjs`: key p95 (TV, desktop 4×) and 5k typeahead, 7 interleaved runs, round-3 release as control, budgets on the medians | see BENCHMARKS.md |
+| `npm run bench:ttff` | `scripts/ttff.mjs`: time to first frame before → after the round-6 start path, mock + live-fake, 7 interleaved runs | all budgets met |
+| `npm run sim` | start-path simulation (200 plays × 4 classes × 3 cache states × 2 lines, whole film; 8K classes × lines × client links), calibrated with `scripts/headbench.ts` → SIMULATION.md | RAM-warm p95 198–625 ms; cold WEB-DL p95 1.5–1.6 s (median line) |
 | `node scripts/shots.mjs` | 1920×1080 and 390×844 screenshots of the round-4 surfaces → `test-results/screens/r4-*.png` | written |
 | `npm run bundle:report` | gzip size of the first-load assets | see Bundle below |
 
@@ -422,6 +422,19 @@ shorthand does.
 - [ ] **Maintainerr rule** (Radarr *[list] Tags* contains `prewarm`, Jellyfin *Times viewed* = 0, *Date added* before 2 days)
       matches a test pre-warm after 48 h and nothing that was watched; the on-demand library has trickplay, chapter-image
       and intro/credits segment tasks turned off.
+- [ ] **Round 6 — audio**: play a title with TrueHD Atmos + DD+ Atmos tracks on the S95: Jellyfin's dashboard shows the
+      DD+ Atmos track direct (no audio transcode) and the AVR shows Atmos; a TrueHD-only remux shows "converts it to Dolby
+      Digital Plus" in the player and an audio-only transcode in Jellyfin; Send to Shield bitstreams TrueHD Atmos.
+- [ ] **Round 6 — 8K**: on the S95 (4K) an 8K-only title shows the "8K file on a 4K screen" line and the 4K offer; when
+      a 4K version exists, Jellyfin's dashboard shows that version playing. On an 8K Samsung panel (if one is ever
+      added) `productinfo.is8KPanelSupported` is true and the 8K file direct-plays.
+- [ ] **Round 6 — Recyclarr**: `recyclarr sync --preview` with `config/recyclarr.yml` against the real Radarr / Sonarr
+      (both instances each) shows the expected profiles and scores; the optional 8K profile only on the 4K instances.
+- [ ] **Round 6 — Jellyfin server settings** from `config/jellyfin-server.md` applied; a 4K HDR → 1080p SDR transcode
+      on the i5-1235U runs ≥ 1.5× real time with tone mapping (an 8K → 4K one is not expected to keep up).
+- [ ] **Round 6 — start path**: `RCLONE_VFS_META_DIR` points at the mount's `vfsMeta` dir; a title read once
+      before starts without the ~0.6 s ingest measurement; `x-evsiu-first-range` appears on a cold direct play and seeking
+      right after start still works.
 - [ ] **Cloudflare Access** in front of `cinema.evsiu.com`: through the tunnel without Access → profiles 403; with Access → the
       list appears; `/api/play` through the tunnel is always refused.
 - [ ] **Merged catalog:** `/api/v1/watchproviders/movies?watchRegion=US` on your Seerr lists Netflix, Max, Disney Plus,

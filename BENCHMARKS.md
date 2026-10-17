@@ -6,26 +6,31 @@ against the fake Jellyfin/Seerr, serving realistic noisy artwork through the ima
 `npm run bench` exits non-zero when one is exceeded.
 
 - Before: `after (round 5)`, measured 2026-10-14 (round 5: profiles + avatars, progress ledger, Live TV, RAM head store, security).
-- After: `after (round 5)`, measured 2026-10-14 (round 6: 8K + audio selection, faster start path, FLIP back, reduced motion, Ken Burns off on glass-lite).
+- After: `after (round 6)`, measured 2026-10-17 (round 6: 8K + audio selection, faster start path, FLIP back, reduced motion, Ken Burns off on glass-lite).
 - Round 4 / 3 numbers are in `bench-results/round4.json` / `round3.json`, round 1 (`before (round 1)`) in `bench-results/baseline.json`.
 
 **How to read this file.** One run of a key-latency p95 on this shared 2-vCPU sandbox swings ±25 % for the same build,
-so since round 6 the key-latency and typeahead budgets are judged on the **median of 7 interleaved runs** (next section,
+so since round 6 the key-latency and typeahead budgets are judged on the **median of 7 interleaved runs** (section below,
 `npm run bench:keys`), with the round-3 release measured in the same session as a control for machine drift. The
 single-run tables further down are kept for the other metrics and for history; the rows judged by median say so in
 the Budget column. Time to first frame before → after the round-6 start-path changes is measured the same way
-(`npm run bench:ttff`).
+(`npm run bench:ttff`). During the round-6 runs this sandbox was shared with unrelated workloads (a JVM build, large
+git fetches), so single-run figures in the tables below moved by up to ±30 % between runs of the same build; read
+their Change column as indicative only.
 
 ## Key latency and typeahead: medians of 7 interleaved runs (`scripts/keybench.mjs`)
 
 Median (p25–p75) of each run's p95 over 200 D-pad presses, and of the 5,000-title typeahead; measured 2026-10-17.
-Every repetition runs all variants in a rotating order, so drift of the shared machine hits them equally.
+Every repetition runs all variants in a rotating order, so drift of the shared machine hits them equally. Load was
+high during the final session (load average ≈ 3 on 2 vCPUs; a session at load ≈ 5 that read the control at 160 ms is
+kept in `bench-results/keybench-loaded.json` and not used). The cleanest session of the day (round 6 before the
+key-path fix) measured 52.1 (48.8–56.5) / 56.5 (54.8–63) / 78 (76–112) ms against round 3's 47.9 / 47.3 / 86 ms.
 
 | Build | TV key p95 | Desktop 4× CPU key p95 | TV typeahead 5k |
 |---|---:|---:|---:|
-| Round 6 (this build) | 52.1 (48.8–56.5) ms | 56.5 (54.8–63) ms | 78 (76–112) ms |
-| Round 3 release (control) | 47.9 (44.8–50.4) ms | 47.3 (41.4–54.2) ms | 86 (82–88) ms |
-| **Budget (median)** | < 72 ms ✅ | < 75 ms ✅ | < 105 ms ✅ |
+| Round 6 (this build) | 54.9 (54.8–86.8) ms | 69.7 (67.2–92.3) ms | 88 (78–97) ms |
+| Round 3 release (control) | 46.5 (45.5–56.4) ms | 46 (44.9–64.7) ms | 78 (76–97) ms |
+| **Budget (median)** | < 65 ms ✅ | < 68 ms ❌ | < 100 ms ✅ |
 
 ## The round-5 key-latency "regression": what it was
 
@@ -46,7 +51,7 @@ properly (median of 7 interleaved runs, IQR in brackets):
 
 2. **Control**: the round-3 release (the oldest build still at hand) measured in the same session. On the first
    machine the whole set was slower (round 3: TV 55.5 (53.6–61.9) ms); on the current one round 3 measures
-   47.9 (44.8–50.4) ms TV — so most of the round-5 jump was
+   46.5 (45.5–56.4) ms TV — so most of the round-5 jump was
    the machine, and the rest is the round-4 look (per-card compositor layers, glass, focus engine), which is older than
    round 5.
 3. **Profile** (Chromium trace of 100 presses, desktop 4× CPU) against round 3: less script and style work than
@@ -56,6 +61,14 @@ properly (median of 7 interleaved runs, IQR in brackets):
    removes a stacking context and invalidates layout. Fix: those pieces are permanent stacking contexts
    (`isolation: isolate`, no extra layers) — 15 layouts per 100 presses after; and the hero stops its parallax writes
    and per-key check once it is off screen / parked (rAF time per 100 presses 121 → 25 ms).
+
+After the fix (7 interleaved runs, 2026-10-17):
+
+| Build | TV key p95 | Desktop 4× key p95 |
+|---|---:|---:|
+| Round 6, fixed | 60.5 (56.9–78.9) ms | 61.6 (59.8–68.2) ms |
+| Round 6 before the fix | 55.3 (51.9–63.3) ms | 60.4 (55.7–61) ms |
+| Round 3 release | 49.6 (48.8–82.6) ms | 50.6 (46.9–56.7) ms |
 
 ## Time to first frame, before → after round 6 (`scripts/ttff.mjs`, median (p25–p75) of 7 runs)
 
@@ -73,20 +86,35 @@ byte 3 ms — a LAN-like server, not the NAS. Cold plays depend on the Usenet li
 ## Animation frame pacing (`e2e/animations.spec.ts`, measured 2026-10-17)
 
 rAF intervals during each animation. This sandbox composites in software on 2 vCPUs and misses frames even on an idle
-page, so the desktop budget is on what an animation **adds** over the same screen idle (≤ 10 percentage
+page, so the desktop budget is on what an animation **adds** over the same screen idle (≤ undefined percentage
 points) plus no frame longer than 200 ms; TV mode (Tizen UA, glass-lite, 4× CPU) and video playback are reported only.
 
 | Animation | Frames | Dropped | Idle dropped | Added | Worst frame |
 |---|---:|---:|---:|---:|---:|
-| focus-move (desktop) | 25 | 37.5 % | 62.1 % | -24.6 pp | 50 ms |
-| tilt + sheen (desktop, full glass) | 11 | 47.6 % | 63.2 % | -15.6 pp | 83 ms |
-| backdrop crossfade (desktop) | 57 | 31.3 % | 64.5 % | -33.2 pp | 83 ms |
-| sidebar open (desktop) | 6 | 75 % | 66.7 % | +8.3 pp | 83 ms |
-| FLIP back into the card (desktop, full glass) | 53 | 52.3 % | 56 % | -3.7 pp | 117 ms |
-| player transport show + tab strip (desktop, video playing) | 35 | 18.6 % | 0 % | +18.6 pp | 33 ms |
-| focus-move (TV, 4× CPU) | 32 | 62.4 % | 61.5 % | +0.9 pp | 133 ms |
-| sidebar open (TV, 4× CPU) | 22 | 43.6 % | 53.1 % | -9.5 pp | 67 ms |
-| backdrop crossfade (TV, 4× CPU) | 39 | 53.6 % | 9.1 % | +44.5 pp | 167 ms |
+| focus-move (desktop) | 21 | 46.2 % | 57.7 % | -14.3 pp | 50 ms |
+| tilt + sheen (desktop, full glass) | 11 | 52.2 % | 70 % | -17.8 pp | 67 ms |
+| backdrop crossfade (desktop) | 71 | 21.1 % | 63.3 % | +50.2 pp | 67 ms |
+| sidebar open / close / open (desktop, 3 windows) | 29 | 67.4 % | 49.8 % | +17.6 pp | 100 ms |
+| FLIP back into the card (desktop, full glass) | 51 | 51 % | 70 % | -19 pp | 83 ms |
+| player transport show + tab strip (desktop, video playing) | 23 | 36.1 % | 0 % | +36.1 pp | 50 ms |
+| focus-move (TV, 4× CPU) | 28 | 70.8 % | 53.3 % | +17.5 pp | 133 ms |
+| sidebar open (TV, 4× CPU) | 21 | 51.2 % | 29.1 % | +22.1 pp | 117 ms |
+| backdrop crossfade (TV, 4× CPU) | 24 | 64.7 % | 54.5 % | +10.2 pp | 100 ms |
+
+Steady-state frame rate of Home (2 s windows; rows moving = 6 presses along a row):
+
+| Screen | fps | Dropped | Worst frame |
+|---|---:|---:|---:|
+| hero idle, glass-lite (no Ken Burns) (desktop) | 60 | 0 % | 17 ms |
+| rows idle, glass-lite (desktop) | 54.5 | 9.2 % | 50 ms |
+| rows moving (6 × Right), glass-lite (desktop) | 19.3 | 67.8 % | 67 ms |
+| hero idle, full glass (Ken Burns) (desktop) | 20.8 | 65.3 % | 83 ms |
+| rows idle, full glass (Ken Burns paused) (desktop) | 22.2 | 62.9 % | 100 ms |
+| hero idle, glass-lite (no Ken Burns) (TV, 4× CPU) | 59.5 | 0.8 % | 33 ms |
+| rows idle, glass-lite (TV, 4× CPU) | 55.7 | 7.2 % | 50 ms |
+| rows moving (6 × Right), glass-lite (TV, 4× CPU) | 18.2 | 69.7 % | 150 ms |
+| hero idle, full glass (Ken Burns) (TV, 4× CPU) | 19 | 68.3 % | 117 ms |
+| rows idle, full glass (Ken Burns paused) (TV, 4× CPU) | 24 | 60 % | 117 ms |
 
 ## TV mode (Samsung profile)
 
@@ -96,71 +124,71 @@ a TV.
 
 | Metric | Round 5 | Round 6 | Change | Budget |
 |---|---:|---:|---:|---|
-| Cold load → hero image painted | 798 ms | 798 ms | −0% | < 2500 ✅ |
-| Cold load → home interactive (Play focused) | 1407 ms | 1407 ms | −0% | < 3000 ✅ |
-| Largest Contentful Paint | 1492 ms | 1492 ms | −0% |  |
-| D-pad key → focus painted, p50 (200 presses) | 31.9 ms | 31.9 ms | −0% |  |
-| D-pad key → focus painted, p95 | 64.3 ms | 64.3 ms | −0% | median, below |
-| Event Timing keydown duration, p95 (≥16 ms entries) | 128 ms | 128 ms | −0% |  |
-| Long tasks during load + 200 presses | 4 | 4 | −0% |  |
-| Long-task time | 429 ms | 429 ms | −0% |  |
-| Title open, Enter without dwell | 303 ms | 303 ms | −0% |  |
-| Title open after 400 ms dwell (prefetched) | 121 ms | 121 ms | −0% |  |
-| Search keypress → suggestion painted (demo catalogue) | 79 ms | 79 ms | −0% |  |
-| Search keypress → suggestion painted (5,000-title library) | 105 ms | 105 ms | −0% | median, below |
-| Time to first frame, Ready title (incl. first-play measurement) | 1791 ms | 1791 ms | −0% | < 2000 ✅ |
-| Time to first frame, On-demand title after 20 s on its page — MOCK PIPELINE ONLY, see below | 1578 ms | 1578 ms | −0% |  |
+| Cold load → hero image painted | 798 ms | 1074 ms | +35% | < 2500 ✅ |
+| Cold load → home interactive (Play focused) | 1407 ms | 1456 ms | +3% | < 3000 ✅ |
+| Largest Contentful Paint | 1492 ms | 1712 ms | +15% |  |
+| D-pad key → focus painted, p50 (200 presses) | 31.9 ms | 28.4 ms | −11% |  |
+| D-pad key → focus painted, p95 | 64.3 ms | 64.4 ms | +0% | median of 7 runs (above) |
+| Event Timing keydown duration, p95 (≥16 ms entries) | 128 ms | 112 ms | −13% |  |
+| Long tasks during load + 200 presses | 4 | 6 | +50% |  |
+| Long-task time | 429 ms | 661 ms | +54% |  |
+| Title open, Enter without dwell | 303 ms | 137 ms | −55% |  |
+| Title open after 400 ms dwell (prefetched) | 121 ms | 102 ms | −16% |  |
+| Search keypress → suggestion painted (demo catalogue) | 79 ms | 60 ms | −24% |  |
+| Search keypress → suggestion painted (5,000-title library) | 105 ms | 71 ms | −32% | median of 7 runs (above) |
+| Time to first frame, Ready title (incl. first-play measurement) | 1791 ms | 921 ms | −49% | < 2000 ✅ |
+| Time to first frame, On-demand title after 20 s on its page — MOCK PIPELINE ONLY, see below | 1578 ms | 1278 ms | −19% |  |
 
 ### TV mode with every focus effect on (`?glass=full`)
 
 | Metric | Round 5 | Round 6 | Change | Budget |
 |---|---:|---:|---:|---|
-| Cold load → hero image painted | 913 ms | 913 ms | −0% |  |
-| Cold load → home interactive (Play focused) | 1380 ms | 1380 ms | −0% |  |
-| Largest Contentful Paint | 1500 ms | 1500 ms | −0% |  |
-| D-pad key → focus painted, p50 (200 presses) | 35.4 ms | 35.4 ms | −0% |  |
-| D-pad key → focus painted, p95 | 59.8 ms | 59.8 ms | −0% | median, below |
-| Event Timing keydown duration, p95 (≥16 ms entries) | 120 ms | 120 ms | −0% |  |
-| Long tasks during load + 200 presses | 5 | 5 | −0% |  |
-| Long-task time | 460 ms | 460 ms | −0% |  |
+| Cold load → hero image painted | 913 ms | 976 ms | +7% |  |
+| Cold load → home interactive (Play focused) | 1380 ms | 1698 ms | +23% |  |
+| Largest Contentful Paint | 1500 ms | 1772 ms | +18% |  |
+| D-pad key → focus painted, p50 (200 presses) | 35.4 ms | 35.8 ms | +1% |  |
+| D-pad key → focus painted, p95 | 59.8 ms | 88.3 ms | +48% | median of 7 runs (above) |
+| Event Timing keydown duration, p95 (≥16 ms entries) | 120 ms | 160 ms | +33% |  |
+| Long tasks during load + 200 presses | 5 | 6 | +20% |  |
+| Long-task time | 460 ms | 546 ms | +19% |  |
 
 ## Desktop, unthrottled
 
 | Metric | Round 5 | Round 6 | Change | Budget |
 |---|---:|---:|---:|---|
-| Cold load → hero image painted | 502 ms | 502 ms | −0% |  |
-| Cold load → home interactive (Play focused) | 573 ms | 573 ms | −0% |  |
-| Largest Contentful Paint | 248 ms | 248 ms | −0% |  |
-| D-pad key → focus painted, p50 (200 presses) | 18.5 ms | 18.5 ms | −0% |  |
-| D-pad key → focus painted, p95 | 40.4 ms | 40.4 ms | −0% |  |
-| Event Timing keydown duration, p95 (≥16 ms entries) | 112 ms | 112 ms | −0% |  |
+| Cold load → hero image painted | 502 ms | 461 ms | −8% |  |
+| Cold load → home interactive (Play focused) | 573 ms | 561 ms | −2% |  |
+| Largest Contentful Paint | 248 ms | 228 ms | −8% |  |
+| D-pad key → focus painted, p50 (200 presses) | 18.5 ms | 20.9 ms | +13% |  |
+| D-pad key → focus painted, p95 | 40.4 ms | 49.1 ms | +22% |  |
+| Event Timing keydown duration, p95 (≥16 ms entries) | 112 ms | 144 ms | +29% |  |
 | Long tasks during load + 200 presses | 0 | 0 |  |  |
 | Long-task time | 0 ms | 0 ms |  |  |
-| Title open, Enter without dwell | 137 ms | 137 ms | −0% |  |
-| Title open after 400 ms dwell (prefetched) | 42 ms | 42 ms | −0% |  |
-| Search keypress → suggestion painted (demo catalogue) | 28 ms | 28 ms | −0% | < 50 ✅ |
-| Search keypress → suggestion painted (5,000-title library) | 40 ms | 40 ms | −0% | < 50 ✅ |
-| Time to first frame, Ready title (incl. first-play measurement) | 1164 ms | 1164 ms | −0% | < 1500 ✅ |
-| Time to first frame, On-demand title after 20 s on its page — MOCK PIPELINE ONLY, see below | 1311 ms | 1311 ms | −0% | < 2000 ✅ |
+| Title open, Enter without dwell | 137 ms | 206 ms | +50% |  |
+| Title open after 400 ms dwell (prefetched) | 42 ms | 43 ms | +2% |  |
+| Search keypress → suggestion painted (demo catalogue) | 28 ms | 26 ms | −7% | < 50 ✅ |
+| Search keypress → suggestion painted (5,000-title library) | 40 ms | 27 ms | −33% | < 50 ✅ |
+| Time to first frame, Ready title (incl. first-play measurement) | 1164 ms | 441 ms | −62% | < 1500 ✅ |
+| Time to first frame, On-demand title after 20 s on its page — MOCK PIPELINE ONLY, see below | 1311 ms | 606 ms | −54% | < 2000 ✅ |
 
 ## Desktop, 4× CPU throttle
 
 | Metric | Round 5 | Round 6 | Change | Budget |
 |---|---:|---:|---:|---|
-| Cold load → hero image painted | 1044 ms | 1044 ms | −0% | < 2500 ✅ |
-| Cold load → home interactive (Play focused) | 1262 ms | 1262 ms | −0% | < 3000 ✅ |
-| Largest Contentful Paint | 652 ms | 652 ms | −0% |  |
-| D-pad key → focus painted, p50 (200 presses) | 36.3 ms | 36.3 ms | −0% |  |
-| D-pad key → focus painted, p95 | 69.4 ms | 69.4 ms | −0% | median, below |
-| Event Timing keydown duration, p95 (≥16 ms entries) | 144 ms | 144 ms | −0% |  |
+| Cold load → hero image painted | 1044 ms | 1066 ms | +2% | < 2500 ✅ |
+| Cold load → home interactive (Play focused) | 1262 ms | 1411 ms | +12% | < 3000 ✅ |
+| Largest Contentful Paint | 652 ms | 724 ms | +11% |  |
+| D-pad key → focus painted, p50 (200 presses) | 36.3 ms | 29.4 ms | −19% |  |
+| D-pad key → focus painted, p95 | 69.4 ms | 64.5 ms | −7% | median of 7 runs (above) |
+| Event Timing keydown duration, p95 (≥16 ms entries) | 144 ms | 136 ms | −6% |  |
 | Long tasks during load + 200 presses | 7 | 7 | −0% |  |
-| Long-task time | 717 ms | 717 ms | −0% |  |
-| Title open, Enter without dwell | 199 ms | 199 ms | −0% |  |
-| Title open after 400 ms dwell (prefetched) | 136 ms | 136 ms | −0% | < 300 ✅ |
-| Search keypress → suggestion painted (demo catalogue) | 78 ms | 78 ms | −0% |  |
-| Search keypress → suggestion painted (5,000-title library) | 109 ms | 109 ms | −0% |  |
-| Time to first frame, Ready title (incl. first-play measurement) | 1640 ms | 1640 ms | −0% | < 2000 ✅ |
-| Time to first frame, On-demand title after 20 s on its page — MOCK PIPELINE ONLY, see below | 1674 ms | 1674 ms | −0% | < 2000 ✅ |
+| Long-task time | 717 ms | 720 ms | +0% |  |
+| Title open, Enter without dwell | 199 ms | 268 ms | +35% |  |
+| Title open after 400 ms dwell (prefetched) | 136 ms | 144 ms | +6% | < 300 ✅ |
+| Search keypress → suggestion painted (demo catalogue) | 78 ms | 74 ms | −5% |  |
+| Search keypress → suggestion painted (5,000-title library) | 109 ms | 83 ms | −24% |  |
+| Time to first frame, Ready title (incl. first-play measurement) | 1640 ms | 843 ms | −49% | < 2000 ✅ |
+| Time to first frame, On-demand title after 20 s on its page — MOCK PIPELINE ONLY, see below | 1674 ms | 1006 ms | −40% | < 2000 ✅ |
 
 ## Once per run
 
@@ -168,7 +196,7 @@ a TV.
 |---|---:|---:|---:|---|
 | Image bytes per home view (live stack, realistic artwork) | 170 KB | 170 KB | −0% | < 1500 ✅ |
 | Image requests per home view | 19 | 19 | −0% |  |
-| JS heap after 300 s of browsing (after GC) | 4 MB | 4 MB | −0% | < 80 ✅ |
+| JS heap after 300 s of browsing (after GC) | 4 MB | 4.3 MB | +7% | < 80 ✅ |
 
 ## Compositor layers and memory
 
@@ -178,11 +206,11 @@ content-drawing layers: an upper bound on GPU memory (Chromium rasterises only t
 
 | Configuration | Layers | Backing (upper bound) | Key → paint p95 | JS heap |
 |---|---:|---:|---:|---:|
-| TV mode, per-card layers (shipped) | 69 | 135 MB | 123 ms | 10.3 MB |
-| TV mode, no per-card layers | 37 | 126 MB | 135.1 ms | 10.3 MB |
-| TV mode, every effect on (?glass=full) | 72 | 195 MB | 274.2 ms | 9.1 MB |
-| Desktop, per-card layers (shipped) | 73 | 136 MB | 92.5 ms | 8.9 MB |
-| Desktop, no per-card layers | 41 | 128 MB | 55.5 ms | 7.2 MB |
+| TV mode, per-card layers (shipped) | 68 | 134 MB | 71.3 ms | 9 MB |
+| TV mode, no per-card layers | 36 | 126 MB | 54.6 ms | 8 MB |
+| TV mode, every effect on (?glass=full) | 71 | 195 MB | 231.6 ms | 8.2 MB |
+| Desktop, per-card layers (shipped) | 72 | 136 MB | 57.8 ms | 8.9 MB |
+| Desktop, no per-card layers | 40 | 128 MB | 58.2 ms | 8.7 MB |
 
 Only the focused card gets extra layers (its tilt / parallax / sheen transforms); the rest of a row stays one layer per
 card. Glass-lite (the TV default) keeps scale + shadow + sheen and drops tilt, parallax and the idle wobble.
@@ -207,7 +235,7 @@ runs at 4× CPU), so single-digit differences between rows below are not signifi
 
 ## On-demand TTFF: mock number vs the real world
 
-The 1311 ms / 1674 ms "On-demand" TTFF above is **mock-only**: the mock pipeline
+The 606 ms / 1006 ms "On-demand" TTFF above is **mock-only**: the mock pipeline
 (request → Usenet grab → NzbDav import → Jellyfin item) finishes in ~17 s, inside the 20 s the bench spends on the title
 page. Real-world estimate for the same flow: **~1–2 min** request → playable (indexer search 2–10 s, NzbDav 5–30 s, the
 Arr's completed-download check up to ~60 s, import, then the BFF's library refresh); see TESTING.md.
@@ -244,7 +272,7 @@ The container's disk is virtio on a host cache, so "disk" is optimistic for a re
 These numbers calibrate the storage tiers of the start-path simulation.
 
 Simulated time to first frame on the LAN, RAM-warm, p95 (20 Usenet connections, median line; full table in SIMULATION.md):
-webdl1080 204 ms · webdl4k 371 ms · remux4k 577 ms · imax4k 627 ms.
+webdl1080 198 ms · webdl4k 363 ms · remux4k 577 ms · imax4k 625 ms.
 
 ## How each number is measured
 

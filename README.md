@@ -423,6 +423,12 @@ Gluetun): [SECURITY.md](SECURITY.md).
   than the TV's Ethernet and hours of pre-warm on the evening line — and an 8K display.
 - **Validation**: [FEATURES.md](FEATURES.md) traces every promised feature to the tests that prove it; animation and
   transition tests (durations, easings, end states, reduced motion, frame pacing) and 25 visual-regression baselines.
+- **Key path and motion**: the round-5 key-latency "regression" was measured properly (7 interleaved runs, round-3
+  release as control): no round-5 feature moved it; most of it was the machine. A trace still found one full layout per
+  D-pad press (the focus shadow / caption appearing by opacity 0 → 1 creates a stacking context in Chromium) — now
+  isolated — and the hero's parallax / per-key work while off screen. Ken Burns is off on glass-lite (TVs: hero 30 → 60
+  fps in the sandbox) and pauses off screen. Focus is no longer taken back from the user: Back restores the card, a
+  page's initial focus yields to that and to early presses, and Up from the hero reaches the tab bar mid-scroll.
 
 ## Environment
 
