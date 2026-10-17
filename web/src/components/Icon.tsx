@@ -1,0 +1,73 @@
+// Inline icons: 24-grid, 1.5px stroke, square caps + miter joins (Taliesin icon rules).
+import type { CSSProperties } from 'react';
+
+const P: Record<string, string> = {
+  sidebar: '<rect x="3" y="4" width="18" height="16"/><path d="M9 4v16M5 8h2M5 11h2M5 14h2"/>',
+  search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>',
+  home: '<path d="M2 10.5h20M5 10.5L12 6l7 4.5M5 10.5V19h14v-8.5M10 19v-4.5h4V19"/>',
+  movies: '<rect x="3" y="5" width="18" height="14"/><path d="M3 9h18M3 15h18M8 5v4M16 5v4M8 15v4M16 15v4"/>',
+  shows: '<rect x="3" y="5" width="18" height="12"/><path d="M8 21h8M12 17v4"/>',
+  sports: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17M3.5 12h17"/>',
+  live: '<circle cx="12" cy="12" r="2.5"/><path d="M7.5 7.5a6.4 6.4 0 000 9M16.5 7.5a6.4 6.4 0 010 9M4.6 4.6a10.5 10.5 0 000 14.8M19.4 4.6a10.5 10.5 0 010 14.8"/>',
+  list: '<path d="M4 6h16M4 12h16M4 18h10M18 15v6M15 18h6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  play: '<path d="M7 4.5l13 7.5-13 7.5z" fill="currentColor"/>',
+  pause: '<rect x="6" y="5" width="4" height="14" fill="currentColor"/><rect x="14" y="5" width="4" height="14" fill="currentColor"/>',
+  restart: '<path d="M4 12a8 8 0 108-8H8M8 1v6h6" />',
+  back: '<path d="M15 5l-7 7 7 7"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  fwd10: '<path d="M20 12a8 8 0 11-8-8h4M16 1v6h-6"/><path d="M9 10v5M12 10h2.5v5H12z"/>',
+  back10: '<path d="M4 12a8 8 0 108-8H8M8 1v6h6"/><path d="M9.5 10v5M12.5 10H15v5h-2.5z"/>',
+  next: '<path d="M5 5l10 7-10 7zM18 5v14"/>',
+  subtitles: '<rect x="3" y="5" width="18" height="14"/><path d="M7 11h4M13 11h4M7 15h7M16 15h1"/>',
+  audio: '<path d="M4 9.5h4l5-4v13l-5-4H4zM16.5 9a4 4 0 010 6M19 6.5a7.5 7.5 0 010 11"/>',
+  speed: '<path d="M4 17a8 8 0 1116 0"/><path d="M12 17l4-6"/>',
+  info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v6M12 7.5v1"/>',
+  trailer: '<rect x="3" y="6" width="13" height="12"/><path d="M16 10l5-3v10l-5-3"/>',
+  share: '<path d="M12 3v12M7.5 7.5L12 3l4.5 4.5M5 12v8h14v-8"/>',
+  thumbUp: '<path d="M7 11v9H4v-9zM7 11l4-7c1.5 0 2.5 1 2 3l-1 3h6.5l-2 10H7"/>',
+  thumbDown: '<path d="M7 13V4H4v9zM7 13l4 7c1.5 0 2.5-1 2-3l-1-3h6.5l-2-10H7"/>',
+  love: '<path d="M7 11v9H4v-9zM7 11l4-7c1.5 0 2.5 1 2 3l-1 3h6.5l-2 10H7"/><path d="M15 3.5l1.2-1.2M19 6l1.5-.6M17.5 4.2l.6-1.6"/>',
+  download: '<path d="M12 3v12M7.5 10.5L12 15l4.5-4.5M4 20h16"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
+  bell: '<path d="M6 16V11a6 6 0 0112 0v5l2 2H4zM10 20.5h4"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="0"/><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21"/>',
+  grid: '<rect x="4" y="4" width="7" height="7"/><rect x="13" y="4" width="7" height="7"/><rect x="4" y="13" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/>',
+  filter: '<path d="M3 6h18M7 12h10M10 18h4"/>',
+  chevronRight: '<path d="M9 5l7 7-7 7"/>',
+  chevronDown: '<path d="M5 9l7 7 7-7"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  lock: '<rect x="5" y="10.5" width="14" height="10"/><path d="M8 10.5V7a4 4 0 018 0v3.5"/>',
+  backspace: '<path d="M8 5h13v14H8l-6-7z"/><path d="M12 9l6 6M18 9l-6 6"/>',
+  space: '<path d="M4 10v4h16v-4"/>',
+  ring: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4"/>',
+  eye: '<path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  moon: '<path d="M20 14.5A8.5 8.5 0 019.5 4a8.5 8.5 0 1010.5 10.5z"/>',
+  pip: '<rect x="3" y="5" width="18" height="14"/><rect x="12" y="11" width="7" height="6" fill="currentColor"/>',
+  airplay: '<path d="M5 17H3V4h18v13h-2"/><path d="M12 14l5 6H7z"/>',
+  people: '<circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6M15 14.5c2.8 0 6 1.5 6 5"/>',
+  rewindSub: '<path d="M4 12a8 8 0 108-8H8M8 1v6h6"/><path d="M8 13h3M13 13h3M8 16h6"/>',
+  remote: '<rect x="7" y="2.5" width="10" height="19"/><circle cx="12" cy="8" r="2"/><path d="M10 14h4M10 17h4"/>',
+  grid4: '<rect x="3" y="4" width="8" height="7"/><rect x="13" y="4" width="8" height="7"/><rect x="3" y="13" width="8" height="7"/><rect x="13" y="13" width="8" height="7"/>',
+  wifi: '<path d="M2.5 9a14 14 0 0119 0M5.5 12.5a9.5 9.5 0 0113 0M8.5 16a5 5 0 017 0"/><rect x="11" y="18.5" width="2" height="2" fill="currentColor"/>',
+};
+
+export function Icon({ name, size = 24, style, className }: { name: keyof typeof P | string; size?: number; style?: CSSProperties; className?: string }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="square"
+      strokeLinejoin="miter"
+      aria-hidden="true"
+      className={className}
+      style={style}
+      dangerouslySetInnerHTML={{ __html: P[name] ?? P.info }}
+    />
+  );
+}

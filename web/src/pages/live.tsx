@@ -1,0 +1,445 @@
+// Live TV (code-split): the full guide grid (24 h, half-hour columns, a now line; virtualised in both directions so a
+// TV only renders what is on screen), the channels list with now / next, recordings, favourites, and Multiview.
+// Source-agnostic: whatever Jellyfin's Live TV has — antenna channels through an HDHomeRun, free streaming channels
+// from an M3U playlist — with its XMLTV / Schedules Direct guide and DVR timers.
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { guideWindow, moveFocus, programBox, programIndexAt, programsBetween, SLOT_MS, visibleRows, type GuideFocus } from '../../../shared/live/guide';
+import { multiviewMax } from '../../../shared/quality/caps';
+import type { LiveChannel, LiveProgram, RecordingsData } from '../../../shared/types';
+import { useApp, useData } from '../app/context';
+import { proc } from '../art/procedural';
+import { Icon } from '../components/Icon';
+import { Art, ErrorNote, Modal, ProgressBar, Spinner } from '../components/ui';
+import { Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
+import '../styles/round5.css';
+
+const hhmm = (t: number | string) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+const isTv = () => typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv');
+const isPhone = () => typeof matchMedia !== 'undefined' && matchMedia('(max-width: 760px)').matches;
+
+const TABS = [
+  { id: 'guide', label: 'Guide' },
+  { id: 'channels', label: 'Channels' },
+  { id: 'recordings', label: 'Recordings' },
+] as const;
+
+export function LivePage() {
+  const { tab = 'guide' } = useParams();
+  const { source, version, bump } = useApp();
+  const nav = useNavigate();
+  const [favOnly, setFavOnly] = useState(false);
+  const { data, error, reload } = useData(() => source.getLiveGuide({ hours: 24 }), [version]);
+  const [sheet, setSheet] = useState<{ ch: LiveChannel; p: LiveProgram } | null>(null);
+  const channels = useMemo(() => (data ? (favOnly ? data.filter((c) => c.favorite) : data) : []), [data, favOnly]);
+  useInitialFocus(data ? (tab === 'guide' ? 'GUIDE' : tab === 'channels' ? 'CHT-0' : 'LIVE-TAB-recordings') : null, [!!data, tab]);
+  const max = multiviewMax(source.caps().cls);
+  const mvIds = (data ?? []).filter((c) => c.favorite).slice(0, max);
+  const mvList = (mvIds.length >= 2 ? mvIds : (data ?? []).filter((c) => c.programs.some((p) => p.isSports && Date.parse(p.start) <= Date.now() && Date.parse(p.end) > Date.now())).concat(data ?? []).filter((c, i, a) => a.indexOf(c) === i).slice(0, max)).map((c) => c.id);
+  return (
+    <div className="page live-page" data-testid="live-page">
+      <header className="live-head">
+        <h1 className="page-title">Live TV</h1>
+        <p className="muted page-sub">
+          <span className="src-mark antenna" /> Antenna <span className="src-mark streaming" /> Free streaming channels · guide for the next 24 hours · recordings go to your NAS
+        </p>
+        <FocusSection focusKey="LIVE-TABS" className="page-tools" row>
+          {TABS.map((t) => (
+            <Focusable key={t.id} focusKey={`LIVE-TAB-${t.id}`} className={`chip${tab === t.id ? ' on' : ''}`} selected={tab === t.id} onEnter={() => nav(t.id === 'guide' ? '/live' : `/live/${t.id}`, { replace: true })} testId={`live-tab-${t.id}`}>
+              {t.label}
+            </Focusable>
+          ))}
+          <Focusable className={`chip${favOnly ? ' on' : ''}`} selected={favOnly} onEnter={() => setFavOnly((x) => !x)} testId="live-fav-only">
+            ★ Favourites
+          </Focusable>
+          {mvList.length >= 2 && (
+            <Focusable className="chip" onEnter={() => nav(`/multiview?ids=${mvList.map(encodeURIComponent).join(',')}`)} testId="live-multiview">
+              <Icon name="grid4" size={16} /> Multiview
+            </Focusable>
+          )}
+        </FocusSection>
+      </header>
+      {error && <ErrorNote error={error} retry={reload} />}
+      {!data && !error && <Spinner />}
+      {data && data.length === 0 && <p className="empty">No channels yet. Add an HDHomeRun or an M3U playlist in Jellyfin → Live TV, with an XMLTV or Schedules Direct guide.</p>}
+      {data && data.length > 0 && tab === 'guide' && <GuideGrid channels={channels} onOpen={(ch, p) => setSheet({ ch, p })} />}
+      {data && tab === 'channels' && <ChannelsView channels={channels} />}
+      {tab === 'recordings' && <RecordingsView version={version} onChanged={bump} />}
+      <ProgramSheet
+        sel={sheet}
+        onClose={() => setSheet(null)}
+        onChanged={() => {
+          bump();
+          setSheet(null);
+        }}
+      />
+    </div>
+  );
+}
+
+// ---------- the guide grid ----------
+interface Geo {
+  rowH: number;
+  slotPx: number;
+  chW: number;
+  headH: number;
+}
+const geo = (): Geo => (isPhone() ? { rowH: 64, slotPx: 168, chW: 92, headH: 36 } : isTv() ? { rowH: 86, slotPx: 300, chW: 260, headH: 44 } : { rowH: 76, slotPx: 260, chW: 230, headH: 42 });
+
+export const GuideGrid = memo(function GuideGrid({ channels, onOpen }: { channels: LiveChannel[]; onOpen: (ch: LiveChannel, p: LiveProgram) => void }) {
+  const g = useMemo(geo, []);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+  const win = useMemo(() => guideWindow(now, 24), [Math.floor(now / SLOT_MS)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const scroller = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState({ top: 0, left: 0, w: 1400, h: 700 });
+  const [focus, setFocusState] = useState<GuideFocus>({ row: 0, t: now });
+  const [active, setActive] = useState(false);
+  const raf = useRef(0);
+  const width = ((win.end - win.start) / SLOT_MS) * g.slotPx;
+  const height = channels.length * g.rowH;
+  const xOf = (t: number) => ((t - win.start) / SLOT_MS) * g.slotPx;
+
+  const measure = useCallback(() => {
+    const el = scroller.current;
+    if (!el) return;
+    cancelAnimationFrame(raf.current);
+    raf.current = requestAnimationFrame(() => setView({ top: el.scrollTop, left: el.scrollLeft, w: el.clientWidth, h: el.clientHeight }));
+  }, []);
+  useEffect(() => {
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [measure]);
+  // start with "now" near the left edge
+  useEffect(() => {
+    const el = scroller.current;
+    if (el) el.scrollLeft = Math.max(0, xOf(Math.floor(Date.now() / SLOT_MS) * SLOT_MS) - g.slotPx * 0.5);
+    measure();
+  }, [channels.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const focused = channels[focus.row] ? channels[focus.row].programs[programIndexAt(channels[focus.row].programs, focus.t)] : undefined;
+
+  /** keep the focused programme in view */
+  const reveal = useCallback(
+    (f: GuideFocus) => {
+      const el = scroller.current;
+      const ch = channels[f.row];
+      if (!el || !ch) return;
+      const p = ch.programs[programIndexAt(ch.programs, f.t)];
+      const top = f.row * g.rowH;
+      if (top < el.scrollTop) el.scrollTop = top;
+      else if (top + g.rowH > el.scrollTop + el.clientHeight - g.headH) el.scrollTop = top + g.rowH - el.clientHeight + g.headH;
+      if (p) {
+        const x = Math.max(xOf(Math.max(win.start, Date.parse(p.start))), xOf(f.t) - g.slotPx);
+        const visibleW = el.clientWidth - g.chW;
+        if (x < el.scrollLeft + 4) el.scrollLeft = Math.max(0, x - 4);
+        else if (x > el.scrollLeft + visibleW - g.slotPx * 0.8) el.scrollLeft = x - visibleW + g.slotPx * 1.2;
+      }
+      measure();
+    },
+    [channels, g, win.start, measure], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
+  const rows = visibleRows(view.top, view.h, g.rowH, channels.length, 2);
+  const tFrom = win.start + ((view.left - g.slotPx) / g.slotPx) * SLOT_MS;
+  const tTo = win.start + ((view.left + view.w + g.slotPx) / g.slotPx) * SLOT_MS;
+  const slots: number[] = [];
+  for (let t = Math.max(win.start, Math.floor(tFrom / SLOT_MS) * SLOT_MS); t < Math.min(win.end, tTo); t += SLOT_MS) slots.push(t);
+
+  return (
+    <Focusable
+      as="div"
+      focusKey="GUIDE"
+      className={`guide2${active ? ' active' : ''}`}
+      label={focused ? `${channels[focus.row].number} ${channels[focus.row].name}: ${focused.title}, ${hhmm(focused.start)} to ${hhmm(focused.end)}` : 'TV guide'}
+      testId="guide-grid"
+      onFocused={() => {
+        setActive(true);
+        reveal(focus);
+      }}
+      onEnter={() => focused && onOpen(channels[focus.row], focused)}
+      onArrow={(dir) => {
+        const next = moveFocus(focus, dir as 'left' | 'right' | 'up' | 'down', channels, win);
+        if (!next) {
+          setActive(false);
+          return true; // edge: the sidebar (left) or the tabs (up) take focus
+        }
+        setFocusState(next);
+        reveal(next);
+        return false;
+      }}
+    >
+      <div className="guide2-scroll" ref={scroller} onScroll={measure} style={{ ['--row-h' as string]: `${g.rowH}px`, ['--ch-w' as string]: `${g.chW}px`, ['--head-h' as string]: `${g.headH}px` }}>
+        <div className="guide2-canvas" style={{ width: width + g.chW, height: height + g.headH }}>
+          <div className="guide2-times" style={{ width: width + g.chW }}>
+            <span className="guide2-corner">{new Date(Math.max(win.start, tFrom)).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</span>
+            {slots.map((t) => (
+              <span key={t} className="guide2-slot mono" style={{ transform: `translateX(${g.chW + xOf(t)}px)`, width: g.slotPx }}>
+                {hhmm(t)}
+              </span>
+            ))}
+            <span className="guide2-nowchip mono" style={{ transform: `translateX(${g.chW + xOf(now)}px)` }}>
+              {hhmm(now)}
+            </span>
+          </div>
+          <div className="guide2-chans" style={{ height }}>
+            {channels.slice(rows.first, rows.last + 1).map((c, i) => {
+              const r = rows.first + i;
+              return (
+                <div key={c.id} className={`guide2-ch${r === focus.row && active ? ' row-on' : ''}`} style={{ transform: `translateY(${r * g.rowH}px)` }} data-testid={`guide-ch-${c.id}`}>
+                  <span className={`src-mark ${c.source ?? 'streaming'}`} title={c.source === 'antenna' ? 'Antenna (HDHomeRun)' : 'Free streaming (M3U)'} />
+                  <span className="ch-num mono">{c.number}</span>
+                  <span className="ch-name">{c.name}</span>
+                  {c.favorite && <span className="ch-fav">★</span>}
+                </div>
+              );
+            })}
+          </div>
+          <div className="guide2-progs" style={{ left: g.chW, width, height }}>
+            {channels.slice(rows.first, rows.last + 1).map((c, i) => {
+              const r = rows.first + i;
+              return (
+                <div key={c.id} className="guide2-row" style={{ transform: `translateY(${r * g.rowH}px)` }}>
+                  {programsBetween(c.programs, Math.max(win.start, tFrom), Math.min(win.end, tTo)).map((p) => {
+                    const { x, w } = programBox(p, win.start, win.end, g.slotPx);
+                    const on = active && r === focus.row && focused?.id === p.id;
+                    const airing = Date.parse(p.start) <= now && Date.parse(p.end) > now;
+                    return (
+                      <div
+                        key={p.id}
+                        className={`gp${on ? ' focused' : ''}${airing ? ' airing' : ''}${p.isSports ? ' sports' : ''}${p.timerId ? ' rec' : ''}`}
+                        // a programme that began left of the view keeps its title readable next to the channel column
+                        style={{ transform: `translateX(${x}px)`, width: Math.max(0, w - 4), paddingLeft: x < view.left ? `calc(0.75rem + ${Math.min(view.left - x, Math.max(0, w - 96))}px)` : undefined }}
+                        data-testid={`prog-${p.id}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const f = { row: r, t: Math.max(win.start, Date.parse(p.start)) };
+                          setFocusState(f);
+                          setActive(true);
+                          setFocus('GUIDE');
+                          onOpen(c, p);
+                        }}
+                      >
+                        <span className="gp-title">
+                          {p.timerId && <span className="rec-dot" aria-label="Recording" />}
+                          {p.seriesTimerId && <span className="rec-dot series" aria-label="Series recording" />}
+                          {p.title}
+                        </span>
+                        <span className="gp-sub">{p.episode ?? `${hhmm(p.start)} – ${hhmm(p.end)}`}</span>
+                        {airing && <span className="gp-bar" style={{ transform: `scaleX(${(now - Date.parse(p.start)) / (Date.parse(p.end) - Date.parse(p.start))})` }} />}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
+            <span className="guide2-now" style={{ transform: `translateX(${xOf(now)}px)`, height }} aria-hidden="true" />
+          </div>
+        </div>
+      </div>
+      {focused && active && (
+        <div className="guide2-detail glass glass-dark" aria-live="polite">
+          <span className="gd-title">{focused.title}</span>
+          <span className="muted mono">
+            {channels[focus.row].number} {channels[focus.row].name} · {hhmm(focused.start)} – {hhmm(focused.end)}
+            {focused.episode ? ` · ${focused.episode}` : ''}
+          </span>
+          {focused.overview && <span className="gd-ov">{focused.overview}</span>}
+        </div>
+      )}
+    </Focusable>
+  );
+});
+
+// ---------- programme sheet ----------
+function ProgramSheet({ sel, onClose, onChanged }: { sel: { ch: LiveChannel; p: LiveProgram } | null; onClose: () => void; onChanged: () => void }) {
+  const { source, toast, profile } = useApp();
+  const nav = useNavigate();
+  const [rec, setRec] = useState<RecordingsData | null>(null);
+  useEffect(() => {
+    if (sel) void source.getRecordings().then(setRec).catch(() => setRec(null));
+  }, [sel, source]);
+  useInitialFocus(sel ? 'SHEET-first' : null, [sel?.p.id]);
+  if (!sel) return null;
+  const { ch, p } = sel;
+  const now = Date.now();
+  const airing = Date.parse(p.start) <= now && Date.parse(p.end) > now;
+  const past = Date.parse(p.end) <= now;
+  const recording = rec?.recordings.find((r) => r.programId === p.id);
+  const timer = rec?.scheduled.find((t) => t.programId === p.id);
+  const act = async (fn: () => Promise<unknown>, msg: string) => {
+    try {
+      await fn();
+      toast(msg, 'ok');
+      onChanged();
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    }
+  };
+  const first = airing ? 'watch' : recording ? 'play-rec' : 'record';
+  return (
+    <Modal open onClose={onClose} title={p.title} focusKey="SHEET" className="program-sheet">
+      <p className="muted mono" data-testid="sheet-when">
+        {ch.number} · {ch.name} · {new Date(p.start).toLocaleDateString('en-US', { weekday: 'short' })} {hhmm(p.start)} – {hhmm(p.end)}
+        {p.isNew ? ' · New' : ''}
+      </p>
+      {p.episode && <p>{p.episode}</p>}
+      {p.overview && <p className="muted">{p.overview}</p>}
+      <FocusSection focusKey="SHEET-ACT" className="sheet-actions">
+        {airing && (
+          <Focusable focusKey={first === 'watch' ? 'SHEET-first' : undefined} className="btn btn-pill btn-primary" onEnter={() => nav(`/play/${encodeURIComponent(ch.id)}?channel=1`)} testId="sheet-watch">
+            <Icon name="play" size={16} /> Watch live
+          </Focusable>
+        )}
+        {recording && (
+          <Focusable focusKey={first === 'play-rec' ? 'SHEET-first' : undefined} className="btn btn-pill" onEnter={() => nav(`/play/${encodeURIComponent(recording.id)}?restart=1`)} testId="sheet-startover">
+            <Icon name="restart" size={16} /> {airing ? 'Start over' : 'Play recording'}
+          </Focusable>
+        )}
+        {!past && !profile?.isKids && !p.timerId && !timer && !recording && (
+          <Focusable focusKey={first === 'record' ? 'SHEET-first' : undefined} className="btn btn-pill" onEnter={() => act(() => source.record(p.id), `Recording ${p.title}`)} testId="sheet-record">
+            <span className="rec-dot" /> Record
+          </Focusable>
+        )}
+        {!past && !profile?.isKids && p.seriesId && !p.seriesTimerId && (
+          <Focusable className="btn btn-pill" onEnter={() => act(() => source.record(p.id, true), `Recording every new ${p.title}`)} testId="sheet-series">
+            <span className="rec-dot series" /> Record series
+          </Focusable>
+        )}
+        {(timer || (p.timerId && !p.timerId.startsWith('auto-'))) && (
+          <Focusable className="btn btn-pill" onEnter={() => act(() => source.cancelRecording(timer?.id ?? p.timerId!), 'Recording cancelled')} testId="sheet-cancel">
+            Cancel recording
+          </Focusable>
+        )}
+        <Focusable className="btn btn-pill" onEnter={() => act(() => source.setChannelFavorite(ch.id, !ch.favorite), ch.favorite ? `${ch.name} removed from favourites` : `${ch.name} added to favourites`)} testId="sheet-fav">
+          {ch.favorite ? '★ Favourite' : '☆ Add channel to favourites'}
+        </Focusable>
+      </FocusSection>
+    </Modal>
+  );
+}
+
+// ---------- channels: now / next ----------
+function ChannelsView({ channels }: { channels: LiveChannel[] }) {
+  const nav = useNavigate();
+  const now = Date.now();
+  return (
+    <FocusSection focusKey="CHT" className="channel-tiles" testId="channel-tiles">
+      {channels.map((c, i) => {
+        const k = programIndexAt(c.programs, now);
+        const p = k >= 0 ? c.programs[k] : undefined;
+        const n = k >= 0 ? c.programs[k + 1] : undefined;
+        return (
+          <Focusable key={c.id} as="div" focusKey={`CHT-${i}`} className="channel-tile" onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} label={`${c.number} ${c.name}${p ? `, now ${p.title}` : ''}`} testId={`chtile-${c.id}`}>
+            <div className="ct-art">
+              <Art image={c.logo ?? proc(c.logoSeed, c.name, 'logo')} w={240} />
+              <span className="ct-num mono">{c.number}</span>
+              {c.favorite && <span className="ch-fav">★</span>}
+            </div>
+            <div className="ct-meta">
+              <span className="ct-name">
+                <span className={`src-mark ${c.source ?? 'streaming'}`} /> {c.name}
+              </span>
+              {p && (
+                <>
+                  <span className="ct-now">{p.title}</span>
+                  <ProgressBar value={(now - Date.parse(p.start)) / (Date.parse(p.end) - Date.parse(p.start))} />
+                </>
+              )}
+              {n && (
+                <span className="ct-next muted">
+                  {hhmm(n.start)} {n.title}
+                </span>
+              )}
+            </div>
+          </Focusable>
+        );
+      })}
+    </FocusSection>
+  );
+}
+
+// ---------- recordings ----------
+function RecordingsView({ version, onChanged }: { version: number; onChanged: () => void }) {
+  const { source, toast } = useApp();
+  const nav = useNavigate();
+  const { data, error } = useData(() => source.getRecordings(), [version]);
+  if (error) return <ErrorNote error={error} />;
+  if (!data) return <Spinner />;
+  const cancel = async (id: string, series?: boolean) => {
+    await source.cancelRecording(id, series);
+    toast(series ? 'Series recording cancelled' : 'Recording cancelled', 'info');
+    onChanged();
+  };
+  return (
+    <div className="recordings" data-testid="recordings">
+      {data.recordings.length === 0 && data.scheduled.length === 0 && data.series.length === 0 && <p className="empty">Nothing recorded yet. Open a programme in the guide and choose Record.</p>}
+      {data.recordings.length > 0 && (
+        <FocusSection focusKey="REC" className="row" row>
+          <div className="row-head">
+            <h2 className="row-title">Recordings</h2>
+          </div>
+          <div className="row-track">
+            {data.recordings.map((r, i) => (
+              <Focusable key={r.id} as="div" focusKey={`REC-${i}`} className="card land-card rec-card" onEnter={() => nav(`/play/${encodeURIComponent(r.id)}?restart=1`)} testId={`rec-${r.programId ?? r.id}`} label={`${r.title}, ${r.status === 'recording' ? 'recording now' : 'recorded'}`}>
+                <div className="card-art land">
+                  <Art image={r.image ?? proc(r.id, r.title, 'still')} w={400} />
+                  <div className="land-scrim" />
+                  {r.status === 'recording' && <span className="live-pill rec">● REC</span>}
+                </div>
+                <div className="card-meta">
+                  <span className="card-title">{r.title}</span>
+                  <span className="card-caption">
+                    {r.channelName} · {new Date(r.start).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}
+                    {r.status === 'recording' ? ' · recording' : ''}
+                  </span>
+                </div>
+              </Focusable>
+            ))}
+          </div>
+        </FocusSection>
+      )}
+      {data.scheduled.length > 0 && (
+        <section className="rec-list">
+          <h2 className="row-title">Scheduled</h2>
+          <FocusSection focusKey="SCHED">
+            {data.scheduled.map((t) => (
+              <div key={t.id} className="rec-item" data-testid={`sched-${t.programId}`}>
+                <span className="mono">{new Date(t.start).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</span>
+                <span>{t.title}</span>
+                <span className="muted">{t.channelName}</span>
+                {!t.id.startsWith('auto-') && (
+                  <Focusable className="btn btn-pill small" onEnter={() => cancel(t.id)}>
+                    Cancel
+                  </Focusable>
+                )}
+              </div>
+            ))}
+          </FocusSection>
+        </section>
+      )}
+      {data.series.length > 0 && (
+        <section className="rec-list">
+          <h2 className="row-title">Series recordings</h2>
+          <FocusSection focusKey="SERIES">
+            {data.series.map((s) => (
+              <div key={s.id} className="rec-item">
+                <span>{s.title}</span>
+                <span className="muted">
+                  {s.channelName ?? 'Any channel'} · {s.newOnly ? 'new episodes' : 'all airings'}
+                </span>
+                <Focusable className="btn btn-pill small" onEnter={() => cancel(s.id, true)}>
+                  Stop
+                </Focusable>
+              </div>
+            ))}
+          </FocusSection>
+        </section>
+      )}
+    </div>
+  );
+}

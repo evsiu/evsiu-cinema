@@ -1,0 +1,176 @@
+import { lazy, Suspense, useEffect, useRef } from 'react';
+import { BrowserRouter, HashRouter, MemoryRouter, Navigate, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
+import { flipBack } from './nav/flip';
+import { useApp } from './app/context';
+import { TabBar } from './components/TabBar';
+import { activeSidebarKey, Sidebar } from './components/Sidebar';
+import { PageBackdrop } from './components/PageBackdrop';
+import { sidebar } from './nav/sidebar';
+import { Spinner, Toasts } from './components/ui';
+import { isBackKey, runBackStack } from './nav/spatial';
+import { ProfilesPage } from './pages/Profiles';
+import { HomePage } from './pages/Home';
+import { KindPage } from './pages/Kind';
+import { TitlePage } from './pages/Title';
+import { BrowsePage } from './pages/Browse';
+import { PersonPage } from './pages/Person';
+import { DownloadsPage, GenrePage, MyListPage, SportsPage } from './pages/misc';
+import { ServicePageView } from './pages/Service';
+
+// Code-split everything that isn't on the first-paint path: the player (hls.js), search, settings and the
+// Apple-TV-parity extras. Each chunk is prefetched at idle after the home page settles (see main.tsx).
+const loadPlayer = () => import('./player/Player');
+const loadSearch = () => import('./pages/Search');
+const loadSettings = () => import('./pages/Settings');
+const loadExtras = () => import('./pages/extras');
+const PlayerPage = lazy(loadPlayer);
+const SearchPage = lazy(loadSearch);
+const SettingsPage = lazy(loadSettings);
+const MultiviewPage = lazy(() => loadExtras().then((m) => ({ default: m.MultiviewPage })));
+const RemotePage = lazy(() => loadExtras().then((m) => ({ default: m.RemotePage })));
+const CollectionPage = lazy(() => loadExtras().then((m) => ({ default: m.CollectionPage })));
+// round 5: profiles / invites / settings sections and Live TV are their own chunks
+const loadProfiles5 = () => import('./pages/profiles5');
+const loadLive = () => import('./pages/live');
+const ProfileEditorPage = lazy(() => loadProfiles5().then((m) => ({ default: m.ProfileEditorPage })));
+const ManageProfilesPage = lazy(() => loadProfiles5().then((m) => ({ default: m.ManageProfilesPage })));
+const InvitePage = lazy(() => loadProfiles5().then((m) => ({ default: m.InvitePage })));
+const LivePage = lazy(() => loadLive().then((m) => ({ default: m.LivePage })));
+
+export function prefetchChunks(): void {
+  void loadPlayer();
+  void loadSearch();
+  void loadSettings();
+  // Live TV and the profile/invite screens load on demand (small chunks, rarely the next screen)
+}
+
+const TOP_LEVEL = ['/', '/movies', '/shows', '/sports', '/live', '/mylist', '/search'];
+
+function useHashRouter(): boolean {
+  return import.meta.env.VITE_DEMO === '1' || import.meta.env.VITE_ROUTER === 'hash' || (typeof location !== 'undefined' && location.protocol === 'file:');
+}
+
+function Shell() {
+  const { profile, toasts } = useApp();
+  const loc = useLocation();
+  const nav = useNavigate();
+  const bare = loc.pathname.startsWith('/play') || loc.pathname.startsWith('/profiles') || loc.pathname.startsWith('/multiview') || loc.pathname.startsWith('/invite');
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!isBackKey(e)) return;
+      e.preventDefault();
+      if (runBackStack()) return;
+      if (sidebar.isOpen()) return sidebar.close();
+      if (loc.pathname === '/profiles') return;
+      if (loc.pathname.startsWith('/profiles/') || loc.pathname.startsWith('/invite')) {
+        if (window.history.length > 1) nav(-1);
+        else nav('/profiles');
+        return;
+      }
+      // top-level pages: Back opens the sidebar (tvOS TV app); deeper pages go back
+      const top = TOP_LEVEL.includes(loc.pathname) || loc.pathname.startsWith('/service/');
+      const phone = typeof matchMedia !== 'undefined' && matchMedia('(max-width: 760px)').matches;
+      if (top) {
+        if (!phone) sidebar.open(activeSidebarKey(loc.pathname));
+        return;
+      }
+      if (window.history.length > 1) nav(-1);
+      else nav('/');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [loc.pathname, nav]);
+
+  // Back from a title page: the poster zooms back into its card (nav/flip.ts)
+  const navType = useNavigationType();
+  const prevPath = useRef(loc.pathname);
+  const returning = useRef(false);
+  useEffect(() => {
+    returning.current = navType === 'POP' && prevPath.current.startsWith('/title/') && !loc.pathname.startsWith('/title/') && flipBack();
+    prevPath.current = loc.pathname;
+  }, [loc.pathname, navType]);
+
+  useEffect(() => {
+    // Back restores focus to the card (nav/flip.ts), which scrolls it into view; anything else starts at the top
+    if (!loc.pathname.startsWith('/play') && !returning.current) window.scrollTo(0, 0);
+    if (sidebar.isOpen()) sidebar.close(false);
+  }, [loc.pathname]);
+
+  if (!profile && !loc.pathname.startsWith('/profiles') && !loc.pathname.startsWith('/invite')) return <Navigate to="/profiles" replace />;
+  return (
+    <div className={`app${bare ? ' bare' : ''}`}>
+      {!bare && <TabBar />}
+      {!bare && <Sidebar />}
+      {!bare && <PageBackdrop />}
+      <div className="sidebar-scrim" aria-hidden="true" onClick={() => sidebar.close()} />
+      <main className="main" id="main">
+        <Suspense fallback={<Spinner />}>
+          <Routes>
+            <Route path="/profiles" element={<ProfilesPage />} />
+            <Route path="/profiles/new" element={<ProfileEditorPage />} />
+            <Route path="/profiles/edit/:id" element={<ProfileEditorPage />} />
+            <Route path="/profiles/manage" element={<ManageProfilesPage />} />
+            <Route path="/invite" element={<InvitePage />} />
+            <Route path="/invite/:code" element={<InvitePage />} />
+            <Route path="/" element={<HomePage />} />
+            <Route path="/movies" element={<KindPage kind="movie" />} />
+            <Route path="/shows" element={<KindPage kind="show" />} />
+            <Route path="/sports" element={<SportsPage />} />
+            <Route path="/live" element={<LivePage />} />
+            <Route path="/live/:tab" element={<LivePage />} />
+            <Route path="/mylist" element={<MyListPage />} />
+            <Route path="/search" element={<SearchPage />} />
+            <Route path="/browse" element={<BrowsePage />} />
+            <Route path="/genre/:id" element={<GenrePage />} />
+            <Route path="/title/:type/:id" element={<TitlePage />} />
+            <Route path="/person/:id" element={<PersonPage />} />
+            <Route path="/play/:id" element={<PlayerPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/downloads" element={<DownloadsPage />} />
+            <Route path="/multiview" element={<MultiviewPage />} />
+            <Route path="/remote" element={<RemotePage />} />
+            <Route path="/collection/:id" element={<CollectionPage />} />
+            <Route path="/service/:id" element={<ServicePageView />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
+      </main>
+      <Toasts toasts={toasts} />
+    </div>
+  );
+}
+
+/**
+ * Previews (chat file viewers, sandboxed iframes, about:srcdoc, blob:/data: URLs) have an opaque origin where the
+ * History API throws and URL building fails. Detect that once and fall back to an in-memory router so the app
+ * still works there; real deployments (http/https, the Tizen file:// package) keep URL routing.
+ */
+function canUseUrlHistory(): boolean {
+  if (typeof location === 'undefined' || typeof history === 'undefined') return false;
+  const proto = location.protocol;
+  if (proto === 'about:' || proto === 'blob:' || proto === 'data:') return false;
+  try {
+    history.replaceState(history.state, '', location.href);
+    new URL(location.href);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function App() {
+  if (!canUseUrlHistory()) {
+    return (
+      <MemoryRouter initialEntries={['/']}>
+        <Shell />
+      </MemoryRouter>
+    );
+  }
+  const Router = useHashRouter() ? HashRouter : BrowserRouter;
+  return (
+    <Router basename={useHashRouter() ? undefined : import.meta.env.BASE_URL.replace(/\/$/, '') || undefined}>
+      <Shell />
+    </Router>
+  );
+}

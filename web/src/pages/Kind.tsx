@@ -1,0 +1,36 @@
+import { useNavigate } from 'react-router-dom';
+import type { TitleKind } from '../../../shared/types';
+import { useApp, useData } from '../app/context';
+import { Icon } from '../components/Icon';
+import { ErrorNote, Spinner } from '../components/ui';
+import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
+import { CatalogView } from './Home';
+
+/** Movies / TV Shows: the merged catalog for one media type, then your NAS. */
+export function KindPage({ kind }: { kind: TitleKind }) {
+  const { source, profile } = useApp();
+  const nav = useNavigate();
+  const { data, error, reload } = useData(() => source.getKindHome(kind), [kind, profile?.id]);
+  useInitialFocus(data ? `HERO-${kind}-play` : null, [kind, data === undefined]);
+  if (error) return <ErrorNote error={error} retry={reload} />;
+  if (!data) return <Spinner />;
+  const label = kind === 'movie' ? 'Movies' : 'TV Shows';
+  return (
+    <CatalogView data={data} kicker={label} heroKey={`HERO-${kind}`} testId={`page-${kind}`}>
+      <FocusSection focusKey={`KIND-${kind}-actions`} className="kind-actions" row>
+        <Focusable className="btn btn-pill" onEnter={() => nav(`/browse?kind=${kind}`)} testId="browse-all">
+          <Icon name="grid" size={18} /> Browse all {label.toLowerCase()}
+        </Focusable>
+        <Focusable className="btn btn-pill" onEnter={() => nav(`/browse?kind=${kind}&where=nas`)}>
+          <span className="avail avail-ready">
+            <span className="avail-mark" />
+          </span>{' '}
+          On your NAS
+        </Focusable>
+        <Focusable className="btn btn-pill" onEnter={() => nav(`/browse?kind=${kind}&is4k=1`)}>
+          4K
+        </Focusable>
+      </FocusSection>
+    </CatalogView>
+  );
+}

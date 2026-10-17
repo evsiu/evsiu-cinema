@@ -1,0 +1,56 @@
+# tvOS client (clients/apple-tv): generate the Xcode project from project.yml (XcodeGen) and build it for the tvOS
+# simulator without signing — proves it compiles. Distribution (Xcode sideload / TestFlight) is manual: APPLE-TV.md.
+name: Apple TV app
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - clients/apple-tv/**
+      - .github/workflows/apple-tv.yml
+  pull_request:
+    paths:
+      - clients/apple-tv/**
+      - .github/workflows/apple-tv.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-tv-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: clients/apple-tv
+    steps:
+      - uses: actions/checkout@v6
+      - name: XcodeGen
+        run: brew install xcodegen
+      - name: Generate EvsiuCinemaTV.xcodeproj
+        run: xcodegen generate
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i tvos
+      - name: Build for the tvOS simulator (no signing)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project EvsiuCinemaTV.xcodeproj \
+            -scheme EvsiuCinemaTV \
+            -destination 'generic/platform=tvOS Simulator' \
+            -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO \
+            | tee "$RUNNER_TEMP/xcodebuild.log"
+      - name: Build log
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: xcodebuild-log
+          path: ${{ runner.temp }}/xcodebuild.log

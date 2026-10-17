@@ -1,0 +1,27 @@
+// evsiu Cinema for Android TV / Google TV / Fire TV / NVIDIA Shield.
+//   :app  — the Android app (WebView shell for the web UI + native Media3 player)
+//   :core — plain Kotlin/JVM: capability mapping, remote keys, frame-rate matching, server check, bridge payloads
+pluginManagement {
+    repositories {
+        google {
+            content {
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("com\\.google.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = "evsiu-cinema-android-tv"
+include(":app", ":core")

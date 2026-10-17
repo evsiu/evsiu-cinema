@@ -1,0 +1,20 @@
+# Pinned 2026-10-17. Sources: developer.android.com/build/releases/gradle-plugin (AGP 9.4.0, Sept 2026: Gradle ≥ 9.6.0,
+# JDK 17, API ≤ 37), github.com/JetBrains/kotlin/releases (Kotlin 2.4.10, 14 Jul 2026 — "Latest" on the release page),
+# github.com/androidx/media/releases (Media3 1.11.1, 11 Sep 2026), Gradle 9.6.1 (git tag v9.6.1 on gradle/gradle).
+[versions]
+agp = "9.4.0"
+kotlin = "2.4.10"
+media3 = "1.11.1"
+junit = "5.13.4"
+
+[libraries]
+media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3" }
+media3-exoplayer-hls = { module = "androidx.media3:media3-exoplayer-hls", version.ref = "media3" }
+media3-ui = { module = "androidx.media3:media3-ui", version.ref = "media3" }
+kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
+junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }

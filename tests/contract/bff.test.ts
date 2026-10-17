@@ -1,0 +1,388 @@
+// Contract (c): BFF integration against fake Jellyfin + Seerr upstreams. Asserts the exact paths, query params,
+// headers and bodies the BFF sends upstream for each user-facing flow, and that every upstream call exists in
+// @jellyfin/sdk (Jellyfin) or seerr-api.yml (Seerr).
+import { readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { StatusResponse } from '../../shared/api';
+import type { HomeData, PlaybackSession, Profile, SearchResults, TitleDetail } from '../../shared/types';
+import { buildApp } from '../../server/src/app';
+import { loadConfig } from '../../server/src/config';
+import { loadSecret, Signer } from '../../server/src/security';
+import { IDS } from '../fixtures/jellyfin';
+import { startFakes, type Call } from './fakes';
+import { matchOperation, validateQuery, validateRequestBody } from './seerr-spec';
+
+process.env.NODE_ENV = 'test';
+
+let fakes: Awaited<ReturnType<typeof startFakes>>;
+let app: FastifyInstance;
+let sid = '';
+const H = () => ({ 'x-evsiu-session': sid });
+const since = (n: number) => fakes.calls.slice(n);
+const find = (calls: Call[], server: Call['server'], method: string, path: string | RegExp) =>
+  calls.filter((c) => c.server === server && c.method === method && (typeof path === 'string' ? c.path === path : path.test(c.path)));
+
+let signer: Signer;
+/** proxied image URL as the BFF hands it out (signed: the image proxy is not an open proxy) */
+const img = (src: string, extra = '') => `/api/img?src=${encodeURIComponent(src)}&sig=${signer.sign(src)}${extra}`;
+
+beforeAll(async () => {
+  fakes = await startFakes();
+  const cfg = loadConfig({
+    MODE: 'live', JELLYFIN_URL: fakes.jfUrl, JELLYFIN_API_KEY: 'jf-api-key', SEERR_URL: fakes.seerrUrl, SEERR_API_KEY: 'seerr-key',
+    TMDB_IMAGE_BASE: `${fakes.seerrUrl}/t/p`, CACHE_DIR: mkdtempSync(join(tmpdir(), 'evsiu-img-')), WEB_DIR: '/nonexistent', APP_VERSION: '9.9.9',
+  });
+  signer = new Signer(loadSecret(cfg.cacheDir));
+  ({ app } = await buildApp(cfg));
+  await app.ready();
+});
+
+afterAll(async () => {
+  await app?.close();
+  await fakes?.close();
+});
+
+describe('login', () => {
+  it('lists Jellyfin users as profiles with the server API key', async () => {
+    const n = fakes.calls.length;
+    const r = await app.inject({ method: 'GET', url: '/api/profiles' });
+    expect(r.statusCode).toBe(200);
+    const profiles = r.json() as Profile[];
+    expect(profiles.map((p) => [p.name, p.isAdmin, p.isKids, p.hasPin, p.maxCert])).toEqual([
+      ['Edison', true, false, true, undefined],
+      ['Kids', false, true, false, 'PG'],
+    ]);
+    const [c] = find(since(n), 'jellyfin', 'GET', '/Users');
+    expect(c.query).toEqual({ isHidden: 'false', isDisabled: 'false' });
+    expect(c.headers.authorization).toBe('MediaBrowser Client="evsiu-cinema", Device="evsiu%20Cinema", DeviceId="evsiu-cinema-bff", Version="9.9.9", Token="jf-api-key"');
+  });
+
+  it('wrong PIN → 401', async () => {
+    const r = await app.inject({ method: 'POST', url: '/api/login', payload: { profileId: IDS.edison, pin: '0000' } });
+    expect(r.statusCode).toBe(401);
+  });
+
+  it('AuthenticateByName with Username/Pw, no token; maps to Seerr user via /user?q=', async () => {
+    const n = fakes.calls.length;
+    const r = await app.inject({ method: 'POST', url: '/api/login', payload: { profileId: IDS.edison, pin: '1234' } });
+    expect(r.statusCode).toBe(200);
+    sid = r.json().session;
+    expect(sid.length).toBeGreaterThan(20);
+    const [auth] = find(since(n), 'jellyfin', 'POST', '/Users/AuthenticateByName');
+    expect(auth.body).toEqual({ Username: 'Edison', Pw: '1234' });
+    // each login gets its own Jellyfin device id, so every TV/phone is a separate session (reporting, SyncPlay, remote)
+    expect(auth.headers.authorization).toMatch(/^MediaBrowser Client="evsiu-cinema", Device="evsiu%20Cinema", DeviceId="evsiu-cinema-bff-[0-9a-f]{10}", Version="9.9.9", Token=""$/);
+    expect(auth.headers['content-type']).toMatch(/application\/json/);
+    const [u] = find(since(n), 'seerr', 'GET', '/api/v1/user');
+    expect(u.query).toEqual({ q: 'Edison', take: '50' });
+    expect(u.headers['x-api-key']).toBe('seerr-key');
+    expect(u.headers['x-api-user']).toBeUndefined();
+  });
+
+  it('API requires a session', async () => {
+    expect((await app.inject({ method: 'GET', url: '/api/home' })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'GET', url: '/api/home', headers: { 'x-evsiu-session': 'nope' } })).statusCode).toBe(401);
+  });
+});
+
+describe('home rows', () => {
+  let home: HomeData;
+  let calls: Call[];
+  beforeAll(async () => {
+    const n = fakes.calls.length;
+    const r = await app.inject({ method: 'GET', url: '/api/home', headers: H() });
+    expect(r.statusCode).toBe(200);
+    home = r.json();
+    calls = since(n);
+  });
+  it('calls Jellyfin resume / next up / favourites as the user', () => {
+    const token = 'Token="user-token-edison"';
+    const [resume] = find(calls, 'jellyfin', 'GET', '/UserItems/Resume');
+    expect(resume.query).toMatchObject({ userId: IDS.edison, limit: '20', mediaTypes: 'Video', enableUserData: 'true' });
+    expect(resume.headers.authorization).toContain(token);
+    const [next] = find(calls, 'jellyfin', 'GET', '/Shows/NextUp');
+    expect(next.query).toMatchObject({ userId: IDS.edison, limit: '20', enableResumable: 'false' });
+    const favs = find(calls, 'jellyfin', 'GET', '/Items').find((c) => c.query.isFavorite === 'true')!;
+    expect(favs.query).toMatchObject({ userId: IDS.edison, recursive: 'true', includeItemTypes: 'Movie,Series' });
+  });
+  it('builds the TMDB→Jellyfin index with HasTmdbId + Fields=ProviderIds using the API key', () => {
+    const idx = find(calls, 'jellyfin', 'GET', '/Items').find((c) => c.query.hasTmdbId === 'true')!;
+    // Path tells the 4K-server library apart (LIBRARY_4K_PATHS) when Seerr has no 4K pointer
+    expect(idx.query).toMatchObject({ recursive: 'true', hasTmdbId: 'true', fields: 'ProviderIds,Path', enableImages: 'false', includeItemTypes: 'Movie,Series', limit: '500', startIndex: '0' });
+    expect(idx.headers.authorization).toContain('Token="jf-api-key"');
+  });
+  it('discovery (merged catalog) is shared across users — no X-Api-User, one cache; personal rows act as the user', () => {
+    const disc = [...find(calls, 'seerr', 'GET', '/api/v1/discover/trending'), ...find(calls, 'seerr', 'GET', '/api/v1/discover/movies'), ...find(calls, 'seerr', 'GET', '/api/v1/discover/tv')];
+    expect(disc.length).toBeGreaterThan(10);
+    for (const c of disc) expect(c.headers['x-api-user']).toBeUndefined();
+    expect(find(calls, 'seerr', 'GET', '/api/v1/discover/trending')[0].query).toEqual({ page: '1' });
+    expect(find(calls, 'seerr', 'GET', '/api/v1/movie/900001/recommendations')[0].headers['x-api-user']).toBe('1');
+  });
+  it('rows in Apple TV app order with correct availability mapping', () => {
+    const ids = home.rows.map((r) => r.id);
+    expect(ids.slice(0, 3)).toEqual(['upnext', 'top10-all', 'trending']);
+    expect(ids).toEqual(expect.arrayContaining(['new', 'cat-action', 'svc-netflix', 'byw-900001', 'mylist']));
+    expect(home.rows.length).toBeGreaterThanOrEqual(8);
+    const trending = home.rows.find((r) => r.id === 'trending')!.items.map((i) => [i.title.title, i.title.availability.state]);
+    expect(trending).toEqual(expect.arrayContaining([['The Long Meridian', 'ready'], ['Ashfall', 'ondemand'], ['Low Tide', 'ready']]));
+    const up = home.rows[0].items;
+    expect(up.slice(0, 2).map((i) => i.title.id)).toEqual(['tmdb-tv-900101', 'tmdb-movie-900001']); // most recent first
+    expect(up[0].episode).toMatchObject({ season: 1, number: 3, title: 'Low Water' });
+    expect(up[1].title.backdrop).toEqual({ kind: 'url', url: img(`jf:${IDS.meridian}:Backdrop:b1:1920`) });
+    expect(home.hero.length).toBeGreaterThan(0);
+  });
+});
+
+describe('search', () => {
+  it('plain query: Seerr /search + Jellyfin searchTerm, grouped with Top hit', async () => {
+    const n = fakes.calls.length;
+    const r = (await app.inject({ method: 'GET', url: '/api/search?q=low%20tide', headers: H() })).json() as SearchResults;
+    const calls = since(n);
+    expect(find(calls, 'seerr', 'GET', '/api/v1/search')[0].query).toEqual({ query: 'low tide', page: '1' });
+    expect(find(calls, 'jellyfin', 'GET', '/Items').find((c) => c.query.searchTerm)!.query).toMatchObject({ searchTerm: 'low tide', recursive: 'true', limit: '30' });
+    expect(r.top).toMatchObject({ type: 'title', title: { id: 'tmdb-tv-900101', availability: { state: 'ready' } } });
+  });
+  it('“movies with Hana Morikawa” → person search → combined credits filmography', async () => {
+    const n = fakes.calls.length;
+    const r = (await app.inject({ method: 'GET', url: `/api/search?q=${encodeURIComponent('movies with Hana Morikawa')}`, headers: H() })).json() as SearchResults;
+    const calls = since(n);
+    expect(find(calls, 'seerr', 'GET', '/api/v1/search')[0].query.query).toBe('hana morikawa');
+    expect(find(calls, 'seerr', 'GET', '/api/v1/person/800004')).toHaveLength(1);
+    expect(find(calls, 'seerr', 'GET', '/api/v1/person/800004/combined_credits')).toHaveLength(1);
+    expect(r.top).toMatchObject({ type: 'person', person: { name: 'Hana Morikawa' } });
+    expect(r.movies.map((m) => [m.title, m.availability.state])).toEqual([['The Long Meridian', 'ready'], ['Ashfall', 'ondemand']]);
+    expect(r.interpretation).toBe('Movies · With Hana Morikawa');
+  });
+  it('“90s sci-fi” → Seerr discover with genre + release-date window', async () => {
+    const n = fakes.calls.length;
+    await app.inject({ method: 'GET', url: `/api/search?q=${encodeURIComponent('90s sci-fi')}`, headers: H() });
+    const qs = find(since(n), 'seerr', 'GET', /^\/api\/v1\/discover\/(movies|tv)$/).map((c) => c.query);
+    expect(qs).toContainEqual({ genre: '878', primaryReleaseDateGte: '1990-01-01', primaryReleaseDateLte: '1999-12-31', sortBy: 'popularity.desc' });
+    expect(qs).toContainEqual({ genre: '10765', firstAirDateGte: '1990-01-01', firstAirDateLte: '1999-12-31', sortBy: 'popularity.desc' });
+  });
+});
+
+describe('request → poll until available', () => {
+  it('POST /request with exact body as the user', async () => {
+    const n = fakes.calls.length;
+    const r = await app.inject({ method: 'POST', url: '/api/request', headers: H(), payload: { titleId: 'tmdb-movie-900002' } });
+    expect(r.statusCode).toBe(200);
+    const [req] = find(since(n), 'seerr', 'POST', '/api/v1/request');
+    expect(req.body).toEqual({ mediaType: 'movie', mediaId: 900002, is4k: false });
+    expect(req.headers['x-api-user']).toBe('1');
+    expect((r.json() as StatusResponse).event.step).toBe('requested');
+  });
+  it('steps advance: searching → found (Usenet) → mounted (NzbDav) → ready, then flips to Ready via name+year fallback', async () => {
+    const steps: string[] = [];
+    let last: StatusResponse | undefined;
+    for (let i = 0; i < 6 && last?.event.step !== 'ready'; i++) {
+      const n = fakes.calls.length;
+      last = (await app.inject({ method: 'GET', url: '/api/status/tmdb-movie-900002', headers: H() })).json() as StatusResponse;
+      steps.push(last.event.step);
+      if (last.event.step === 'ready') {
+        const byName = find(since(n), 'jellyfin', 'GET', '/Items').find((c) => c.query.searchTerm === 'Ashfall');
+        expect(byName?.query).toMatchObject({ searchTerm: 'Ashfall', years: '2023,2024,2025', includeItemTypes: 'Movie' });
+      }
+    }
+    expect(steps).toEqual(['searching', 'found', 'mounted', 'ready']);
+    expect(last!.jellyfinId).toBe(IDS.ashfall);
+    expect(last!.availability).toEqual({ state: 'ready' });
+  });
+});
+
+describe('play', () => {
+  let session: PlaybackSession;
+  it('PlaybackInfo with device profile + resume ticks → direct play URL via the stream proxy', async () => {
+    const n = fakes.calls.length;
+    const r = await app.inject({ method: 'POST', url: '/api/play/tmdb-movie-900001', headers: H(), payload: { caps: { h264: true, aac: true, vp9: true, opus: true } } });
+    expect(r.statusCode).toBe(200);
+    session = r.json();
+    const calls = since(n);
+    const [pi] = find(calls, 'jellyfin', 'POST', `/Items/${IDS.meridian}/PlaybackInfo`);
+    const body = pi.body as Record<string, unknown> & { DeviceProfile: { DirectPlayProfiles: { Container: string; VideoCodec: string }[]; TranscodingProfiles: { Protocol: string }[] } };
+    expect(body).toMatchObject({ UserId: IDS.edison, StartTimeTicks: 18_000_000_000, EnableDirectPlay: true, EnableDirectStream: true, EnableTranscoding: true, AutoOpenLiveStream: true });
+    expect(body.DeviceProfile.DirectPlayProfiles[0]).toMatchObject({ Container: 'mp4', VideoCodec: 'h264,vp9', AudioCodec: 'aac,mp3,opus' });
+    expect(body.DeviceProfile.TranscodingProfiles[0]).toMatchObject({ Container: 'mp4', AudioCodec: 'aac,opus', SegmentLength: 3 });
+    expect(body.DeviceProfile.TranscodingProfiles[0].Protocol).toBe('hls');
+    expect(pi.headers.authorization).toContain('Token="user-token-edison"');
+    expect(find(calls, 'jellyfin', 'GET', `/MediaSegments/${IDS.meridian}`)).toHaveLength(1);
+    expect(session.protocol).toBe('direct');
+    expect(session.qualityPath?.line).toBe('Direct play · 2160p HEVC Dolby Vision (HDR10 base) · TrueHD Atmos');
+    expect(session.source).toMatchObject({ container: 'mp4', video: { codec: 'hevc', width: 3840, range: 'DOVIWithHDR10' }, audio: { codec: 'truehd', atmos: true } });
+    expect(session.cast?.[0]).toMatchObject({ name: 'Hana Morikawa', role: 'Ren' });
+    // opaque play token in the URL — never the session id or a Jellyfin token
+    const tok = session.url.split('/')[3];
+    expect(tok).toMatch(/^[\w-]{20,}$/);
+    expect(tok).not.toBe(sid);
+    expect(session.url).toBe(`/api/stream/${tok}/Videos/${IDS.meridian}/stream?static=true&mediaSourceId=ms1&playSessionId=ps-1&container=mp4`);
+    expect(JSON.stringify(session)).not.toContain(sid);
+    expect(session.segments).toEqual([{ type: 'Intro', startSec: 30, endSec: 95 }, { type: 'Outro', startSec: 7800, endSec: 8040 }]);
+    expect(session.startSec).toBe(1800);
+    expect(session.trickplay).toMatchObject({ width: 320, height: 180, tileCols: 10, tileRows: 10, intervalSec: 10, count: 804 });
+    expect(session.trickplay!.urlTemplate).toBe(`/api/stream/${tok}/Videos/${IDS.meridian}/Trickplay/320/{index}.jpg?mediaSourceId=ms1`);
+    expect(session.audioTracks.map((a) => a.index)).toEqual([1, 2]);
+    expect(session.subtitleTracks[0].url).toBe(`/api/stream/${tok}/Videos/${IDS.meridian}/ms1/Subtitles/3/0/Stream.vtt`); // ApiKey stripped
+    // no subtitle unless the person picks one (-1): Jellyfin must never burn a default image track into a direct play
+    expect(body.SubtitleStreamIndex).toBe(-1);
+    expect(JSON.stringify(session)).not.toContain('SECRET');
+    expect(JSON.stringify(session)).not.toContain('user-token');
+  });
+  it('stream proxy forwards Range with the user token in a header (never in the URL)', async () => {
+    const n = fakes.calls.length;
+    const r = await app.inject({ method: 'GET', url: session.url, headers: { range: 'bytes=0-99' } });
+    expect(r.statusCode).toBe(206);
+    expect(r.headers['content-range']).toBe('bytes 0-99/1000');
+    expect(r.rawPayload.length).toBe(100);
+    const [c] = find(since(n), 'jellyfin', 'GET', `/Videos/${IDS.meridian}/stream`);
+    expect(c.headers.range).toBe('bytes=0-99');
+    expect(c.headers.authorization).toContain('Token="user-token-edison"');
+    expect(c.query).toEqual({ static: 'true', mediaSourceId: 'ms1', playSessionId: 'ps-1', container: 'mp4' });
+  });
+  it('stream proxy rejects unknown tokens, the session id, other items and non-media paths', async () => {
+    const tok = session.url.split('/')[3];
+    expect((await app.inject({ method: 'GET', url: `/api/stream/bogus/Videos/x/stream` })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'GET', url: `/api/stream/${sid}/Videos/${IDS.meridian}/stream` })).statusCode).toBe(401); // session ids don't work in URLs
+    expect((await app.inject({ method: 'GET', url: `/api/stream/${tok}/Users` })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'GET', url: `/api/stream/${tok}/Videos/${IDS.ashfall}/stream` })).statusCode).toBe(400); // token is bound to one item
+  });
+  it('transcode path → HLS master playlist URL (ApiKey removed) that resolves through the proxy', async () => {
+    const r = await app.inject({ method: 'POST', url: '/api/play/tmdb-movie-900002', headers: H(), payload: { caps: { h264: true, aac: true } } });
+    const s = r.json() as PlaybackSession;
+    expect(s.protocol).toBe('hls');
+    expect(s.url).toBe(`/api/stream/${s.url.split('/')[3]}/videos/${IDS.ashfall}/master.m3u8?DeviceId=evsiu-cinema-bff&MediaSourceId=ms3&PlaySessionId=ps-2&VideoCodec=h264&AudioCodec=aac`);
+    const m = await app.inject({ method: 'GET', url: s.url });
+    expect(m.statusCode).toBe(200);
+    expect(m.body).toContain('#EXTM3U');
+  });
+  it('series without an episode id plays Next Up and offers the next episode', async () => {
+    const s = (await app.inject({ method: 'POST', url: '/api/play/tmdb-tv-900101', headers: H(), payload: {} })).json() as PlaybackSession;
+    expect(s.itemId).toBe(IDS.ep3);
+    expect(s.subtitle).toBe('S1 · E3  Low Water');
+    expect(s.startSec).toBe(600);
+  });
+  it('progress reporting: start / progress / stop bodies in ticks', async () => {
+    const n = fakes.calls.length;
+    for (const [event, pos] of [['start', 1800], ['progress', 1810], ['pause', 1812.5], ['stop', 1820]] as const) {
+      const r = await app.inject({ method: 'POST', url: '/api/playback/report', headers: H(), payload: { itemId: session.itemId, mediaSourceId: session.mediaSourceId, playSessionId: session.playSessionId, positionSec: pos, event } });
+      expect(r.statusCode).toBe(200);
+    }
+    const calls = since(n);
+    expect(find(calls, 'jellyfin', 'POST', '/Sessions/Playing')[0].body).toEqual({ ItemId: IDS.meridian, MediaSourceId: 'ms1', PlaySessionId: 'ps-1', PositionTicks: 18_000_000_000, CanSeek: true, IsPaused: false });
+    const prog = find(calls, 'jellyfin', 'POST', '/Sessions/Playing/Progress').map((c) => c.body as { PositionTicks: number; IsPaused: boolean });
+    expect(prog.map((p) => [p.PositionTicks, p.IsPaused])).toEqual([[18_100_000_000, false], [18_125_000_000, true]]);
+    expect(find(calls, 'jellyfin', 'POST', '/Sessions/Playing/Stopped')[0].body).toEqual({ ItemId: IDS.meridian, MediaSourceId: 'ms1', PlaySessionId: 'ps-1', PositionTicks: 18_200_000_000 });
+  });
+});
+
+describe('My List', () => {
+  it('owned title → Jellyfin favourite toggle', async () => {
+    const n = fakes.calls.length;
+    const on = await app.inject({ method: 'POST', url: '/api/mylist', headers: H(), payload: { titleId: 'tmdb-movie-900001', on: true } });
+    expect(on.json()).toEqual({ ok: true, via: 'jellyfin' });
+    expect((await app.inject({ method: 'POST', url: '/api/mylist', headers: H(), payload: { titleId: 'tmdb-movie-900001', on: false } })).json()).toEqual({ ok: true, via: 'jellyfin' });
+    const calls = since(n);
+    expect(find(calls, 'jellyfin', 'POST', `/UserFavoriteItems/${IDS.meridian}`)[0].query).toEqual({ userId: IDS.edison });
+    expect(find(calls, 'jellyfin', 'DELETE', `/UserFavoriteItems/${IDS.meridian}`)[0].query).toEqual({ userId: IDS.edison });
+  });
+  it('not-owned title → Seerr watchlist add/remove as the user', async () => {
+    const n = fakes.calls.length;
+    expect((await app.inject({ method: 'POST', url: '/api/mylist', headers: H(), payload: { titleId: 'tmdb-movie-900003', on: true } })).json()).toEqual({ ok: true, via: 'seerr' });
+    expect((await app.inject({ method: 'POST', url: '/api/mylist', headers: H(), payload: { titleId: 'tmdb-movie-900003', on: false } })).json()).toEqual({ ok: true, via: 'seerr' });
+    const calls = since(n);
+    const [add] = find(calls, 'seerr', 'POST', '/api/v1/watchlist');
+    expect(add.body).toEqual({ tmdbId: 900003, mediaType: 'movie' });
+    expect(add.headers['x-api-user']).toBe('1');
+    const [del] = find(calls, 'seerr', 'DELETE', '/api/v1/watchlist/900003');
+    expect(del.query).toEqual({ mediaType: 'movie' });
+  });
+  it('GET /api/mylist merges favourites + watchlist', async () => {
+    const list = (await app.inject({ method: 'GET', url: '/api/mylist', headers: H() })).json() as { id: string }[];
+    expect(list.map((t) => t.id)).toEqual(['tmdb-movie-900001', 'tmdb-movie-900002']);
+  });
+});
+
+describe('details, people, images, kids', () => {
+  it('title detail for an owned show includes Jellyfin seasons/episodes + Seerr credits', async () => {
+    const n = fakes.calls.length;
+    const r = await app.inject({ method: 'GET', url: '/api/title/show/tmdb-tv-900101', headers: H() });
+    expect(r.statusCode).toBe(200);
+    const t = r.json() as TitleDetail;
+    expect(t).toMatchObject({ kind: 'show', title: 'Low Tide', cert: 'TV-MA', availability: { state: 'ready' }, jellyfinId: IDS.lowtide });
+    expect(t.seasons?.[0].episodes.map((e) => [e.number, e.user?.played])).toEqual([[1, true], [2, true], [3, false]]);
+    expect(t.nextEpisodeId).toBe(`jfep-${IDS.ep3}`);
+    expect(t.cast[0]).toMatchObject({ name: 'Priya Venkataraman', role: 'DI Asha Rao', personId: 'tmdb-p-800003' });
+    const calls = since(n);
+    expect(find(calls, 'jellyfin', 'GET', `/Shows/${IDS.lowtide}/Seasons`)[0].query).toMatchObject({ userId: IDS.edison });
+    expect(find(calls, 'jellyfin', 'GET', `/Shows/${IDS.lowtide}/Episodes`)[0].query).toMatchObject({ userId: IDS.edison, enableUserData: 'true' });
+  });
+  it('unknown upstream title surfaces the upstream status', async () => {
+    expect((await app.inject({ method: 'GET', url: '/api/title/show/tmdb-tv-424242', headers: H() })).statusCode).toBe(404);
+  });
+  it('movie detail merges Seerr metadata with Jellyfin media info', async () => {
+    const t = (await app.inject({ method: 'GET', url: '/api/title/movie/tmdb-movie-900001', headers: H() })).json() as TitleDetail;
+    expect(t.availability.state).toBe('ready');
+    expect(t.badges).toEqual(expect.arrayContaining(['4K', 'Dolby Vision', 'Atmos']));
+    expect(t.source?.path).toContain('The Long Meridian');
+    expect(t.cert).toBe('R'); // from Seerr releases (fixture)
+  });
+  it('person page (TMDB person) splits filmography by availability', async () => {
+    const p = (await app.inject({ method: 'GET', url: '/api/person/tmdb-p-800004', headers: H() })).json();
+    expect(p.name).toBe('Hana Morikawa');
+    expect(p.credits.map((c: { title: { availability: { state: string } } }) => c.title.availability.state)).toEqual(['ready', 'ready']); // Ashfall landed earlier in this run
+  });
+  it('image proxy: TMDB and Jellyfin sources, cached; arbitrary URLs refused', async () => {
+    const n = fakes.calls.length;
+    const a = await app.inject({ method: 'GET', url: img('tmdb:w500:/ashfall.jpg') });
+    expect(a.statusCode).toBe(200);
+    expect(a.headers['content-type']).toBe('image/png');
+    expect(a.headers['x-content-type-options']).toBe('nosniff');
+    expect(a.headers['content-security-policy']).toMatch(/sandbox/);
+    await app.inject({ method: 'GET', url: img('tmdb:w500:/ashfall.jpg') });
+    expect(find(since(n), 'tmdb', 'GET', '/t/p/w500/ashfall.jpg')).toHaveLength(1); // second hit served from cache
+    // not an open proxy: unsigned or wrongly signed URLs are refused before any upstream fetch
+    expect((await app.inject({ method: 'GET', url: `/api/img?src=${encodeURIComponent('tmdb:w500:/ashfall.jpg')}` })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'GET', url: `/api/img?src=${encodeURIComponent('tmdb:w500:/other.jpg')}&sig=${signer.sign('tmdb:w500:/ashfall.jpg')}` })).statusCode).toBe(403);
+    const j = await app.inject({ method: 'GET', url: img(`jf:${IDS.meridian}:Primary:p1:500`) });
+    expect(j.statusCode).toBe(200);
+    const [jc] = find(since(n), 'jellyfin', 'GET', `/Items/${IDS.meridian}/Images/Primary`);
+    expect(jc.query).toEqual({ tag: 'p1', maxWidth: '500', quality: '90' });
+    expect(jc.headers.authorization).toContain('Token="jf-api-key"');
+    // even a correctly signed URL must parse as a TMDB/Jellyfin source
+    expect((await app.inject({ method: 'GET', url: img('http://169.254.169.254/latest') })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'GET', url: img('tmdb:w500:/../../etc/passwd') })).statusCode).toBe(404);
+  });
+  it('kids profile: passwordless login, R-rated title refused', async () => {
+    const k = await app.inject({ method: 'POST', url: '/api/login', payload: { profileId: IDS.kids } });
+    expect(k.statusCode).toBe(200);
+    const ks = k.json().session as string;
+    const r = await app.inject({ method: 'GET', url: '/api/title/movie/tmdb-movie-900001', headers: { 'x-evsiu-session': ks } });
+    expect(r.statusCode).toBe(403);
+  });
+});
+
+describe('every upstream call matches the real API surface', () => {
+  it('Jellyfin paths all exist in @jellyfin/sdk generated clients (except server-issued TranscodingUrl)', () => {
+    const dir = new URL('../../node_modules/@jellyfin/sdk/lib/generated-client/api/', import.meta.url).pathname;
+    const templates = new Set<string>();
+    for (const f of readdirSync(dir).filter((x) => x.endsWith('.js'))) for (const m of readFileSync(join(dir, f), 'utf8').matchAll(/localVarPath = `([^`]+)`/g)) templates.add(m[1]);
+    const res = [...templates].map((t) => new RegExp('^' + t.replace(/\{[^}]+\}/g, '[^/]+').replace(/\./g, '\\.') + '$'));
+    const jfCalls = fakes.calls.filter((c) => c.server === 'jellyfin');
+    expect(jfCalls.length).toBeGreaterThan(30);
+    const unknown = jfCalls.filter((c) => !res.some((r) => r.test(c.path))).map((c) => `${c.method} ${c.path}`);
+    expect([...new Set(unknown)]).toEqual([`GET /videos/${IDS.ashfall}/master.m3u8`]);
+  });
+  it('Seerr calls all exist in seerr-api.yml with declared query params and valid bodies', () => {
+    const seerrCalls = fakes.calls.filter((c) => c.server === 'seerr');
+    expect(seerrCalls.length).toBeGreaterThan(15);
+    for (const c of seerrCalls) {
+      const m = matchOperation(c.method, c.path.replace(/^\/api\/v1/, ''));
+      expect(m, `${c.method} ${c.path}`).not.toBeNull();
+      expect(validateQuery(m!, c.query), `${c.method} ${c.path}`).toEqual([]);
+      if (c.body && c.method !== 'GET') expect(validateRequestBody(c.method, m!.template, c.body)).toEqual([]);
+    }
+  });
+});

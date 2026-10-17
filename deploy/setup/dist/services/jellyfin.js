@@ -1,0 +1,317 @@
+// Jellyfin 12.2 (validated against the OpenAPI document that ships with @jellyfin/sdk 1.0.1, x-jellyfin-version 12.2.0).
+import { change, note, envOrThrow } from '../framework.js';
+import { subsetDiff, deepEqual } from '../diff.js';
+import { get, setAndPersist } from '../env.js';
+const AUTH_BASE = 'MediaBrowser Client="evsiu-setup", Device="evsiu-setup", DeviceId="evsiu-setup-cli", Version="1.0.0"';
+export function encodingOptions() {
+    return {
+        HardwareAccelerationType: 'qsv',
+        QsvDevice: '/dev/dri/renderD128',
+        VaapiDevice: '/dev/dri/renderD128',
+        HardwareDecodingCodecs: ['h264', 'hevc', 'mpeg2video', 'vc1', 'vp8', 'vp9', 'av1'],
+        EnableDecodingColorDepth10Hevc: true,
+        EnableDecodingColorDepth10Vp9: true,
+        EnableDecodingColorDepth10HevcRext: true,
+        EnableDecodingColorDepth12HevcRext: false,
+        PreferSystemNativeHwDecoder: true, // Jellyfin docs (Intel): required for Dolby Vision tone mapping
+        EnableHardwareEncoding: true,
+        EnableIntelLowPowerH264HwEncoder: true,
+        EnableIntelLowPowerHevcHwEncoder: true,
+        AllowHevcEncoding: true,
+        AllowAv1Encoding: false,
+        EnableVppTonemapping: true,
+        EnableTonemapping: true,
+        TonemappingAlgorithm: 'bt2390',
+        TonemappingMode: 'auto',
+        TonemappingRange: 'auto',
+        TranscodingTempPath: '/transcode',
+        EnableThrottling: true,
+        ThrottleDelaySeconds: 180,
+        EnableSegmentDeletion: true,
+        SegmentKeepSeconds: 720,
+        EncoderPreset: 'auto',
+        H264Crf: 23,
+        H265Crf: 28,
+        MaxMuxingQueueSize: 2048,
+        DeinterlaceMethod: 'bwdif',
+        DeinterlaceDoubleRate: true,
+        EnableSubtitleExtraction: true,
+        DownMixAudioBoost: 1,
+        DownMixStereoAlgorithm: 'Dave750',
+        EncodingThreadCount: -1,
+    };
+}
+export function serverConfiguration(ctx) {
+    const j = ctx.desired.jellyfin;
+    return {
+        ServerName: j.serverName,
+        PreferredMetadataLanguage: j.metadataLanguage,
+        MetadataCountryCode: j.metadataCountry,
+        MinResumePct: 5,
+        MaxResumePct: 90,
+        MinResumeDurationSeconds: 300,
+        RemoteClientBitrateLimit: j.remoteBitrateMbps * 1_000_000,
+        QuickConnectAvailable: true,
+        EnableMetrics: false,
+        EnableSlowResponseWarning: true,
+        SlowResponseThresholdMs: 500,
+        ActivityLogRetentionDays: 30,
+        LogFileRetentionDays: 7,
+        ParallelImageEncodingLimit: 2,
+        TrickplayOptions: {
+            EnableHwAcceleration: true,
+            EnableHwEncoding: true,
+            EnableKeyFrameOnlyExtraction: true,
+            ScanBehavior: 'NonBlocking',
+            ProcessPriority: 'BelowNormal',
+            Interval: 10000,
+            WidthResolutions: [320],
+            TileWidth: 10,
+            TileHeight: 10,
+            Qscale: 4,
+            JpegQuality: 90,
+            ProcessThreads: 1,
+        },
+    };
+}
+export function libraryOptions(ctx, profile) {
+    const j = ctx.desired.jellyfin;
+    const keep = profile === 'keep';
+    return {
+        Enabled: true,
+        // On-demand libraries live on Usenet behind the rclone mount: anything that reads whole files would download
+        // them (trickplay, chapter images, LUFS loudness scan, intro fingerprinting). Real-time monitoring does not work on
+        // NFS/FUSE anyway; Radarr/Sonarr/Sportarr "Connect → Jellyfin" refreshes after each import instead.
+        EnableRealtimeMonitor: false,
+        EnableLUFSScan: false,
+        EnableTrickplayImageExtraction: keep,
+        ExtractTrickplayImagesDuringLibraryScan: keep,
+        EnableChapterImageExtraction: keep,
+        ExtractChapterImagesDuringLibraryScan: false,
+        SaveTrickplayWithMedia: false,
+        SaveLocalMetadata: false,
+        EnableInternetProviders: true,
+        EnableEmbeddedTitles: false,
+        EnableEmbeddedExtrasTitles: false,
+        EnableEmbeddedEpisodeInfos: false,
+        AutomaticRefreshIntervalDays: 0,
+        PreferredMetadataLanguage: j.metadataLanguage,
+        MetadataCountryCode: j.metadataCountry,
+        SkipSubtitlesIfEmbeddedSubtitlesPresent: true,
+        SkipSubtitlesIfAudioTrackMatches: true,
+        SaveSubtitlesWithMedia: true,
+        AllowEmbeddedSubtitles: 'AllowAll',
+        DisabledMediaSegmentProviders: keep ? [] : ['Intro Skipper'],
+    };
+}
+/** VirtualFolderInfo.ItemId comes back in .NET "N" form (32 hex); the DTO declares format uuid — send the dashed form */
+export function dashedGuid(id) {
+    return /^[0-9a-f]{32}$/i.test(id) ? `${id.slice(0, 8)}-${id.slice(8, 12)}-${id.slice(12, 16)}-${id.slice(16, 20)}-${id.slice(20)}` : id;
+}
+async function authenticate(ctx, c) {
+    const r = await c.post('/Users/AuthenticateByName', {
+        json: { Username: envOrThrow(ctx, 'JELLYFIN_ADMIN_USER'), Pw: envOrThrow(ctx, 'JELLYFIN_ADMIN_PASSWORD') },
+    });
+    return { token: r.body.AccessToken, userId: r.body.User.Id };
+}
+export const jellyfinService = {
+    name: 'jellyfin',
+    async plan(ctx) {
+        const j = ctx.desired.jellyfin;
+        const c = ctx.clientFactory('jellyfin', j.url, { Authorization: AUTH_BASE });
+        const changes = [];
+        const info = (await c.get('/System/Info/Public')).body;
+        if (!info.StartupWizardCompleted) {
+            const user = envOrThrow(ctx, 'JELLYFIN_ADMIN_USER');
+            envOrThrow(ctx, 'JELLYFIN_ADMIN_PASSWORD');
+            changes.push(change('jellyfin', 'startup wizard', 'call', [`server name: ${j.serverName}`, `admin user: ${user}`, 'remote access: on (LAN + Tailscale; NPM in front)', 'then: API keys, encoding, libraries, Live TV, plugins'], async () => {
+                await c.post('/Startup/Configuration', { json: { ServerName: j.serverName, UICulture: j.uiCulture, MetadataCountryCode: j.metadataCountry, PreferredMetadataLanguage: j.metadataLanguage } });
+                await c.get('/Startup/User');
+                await c.post('/Startup/User', { json: { Name: user, Password: envOrThrow(ctx, 'JELLYFIN_ADMIN_PASSWORD') } });
+                await c.post('/Startup/RemoteAccess', { json: { EnableRemoteAccess: true } });
+                await c.post('/Startup/Complete');
+            }));
+            return changes; // the rest needs an authenticated session; apply re-plans after the wizard
+        }
+        const auth = await authenticate(ctx, c);
+        c.headers.Authorization = `${AUTH_BASE}, Token="${auth.token}"`;
+        ctx.state.jellyfin.adminUserId = auth.userId;
+        ctx.state.jellyfin.ready = true;
+        // API keys, one per consumer, written back to .env (never printed)
+        const keys = (await c.get('/Auth/Keys')).body.Items ?? [];
+        for (const k of j.apiKeys) {
+            const have = get(ctx.env, k.env);
+            if (have && keys.some((x) => x.AccessToken === have))
+                continue;
+            const existing = keys.find((x) => x.AppName === k.app);
+            if (existing) {
+                changes.push(change('jellyfin', `API key ${k.app}`, 'write-env', [`${k.env} ← existing key "${k.app}"`], async () => {
+                    setAndPersist(ctx.env, k.env, existing.AccessToken);
+                }));
+            }
+            else {
+                changes.push(change('jellyfin', `API key ${k.app}`, 'create', [`app: ${k.app}`, `stored in .env as ${k.env}`], async () => {
+                    await c.post('/Auth/Keys', { query: { app: k.app } });
+                    const after = (await c.get('/Auth/Keys')).body.Items ?? [];
+                    const created = after.filter((x) => x.AppName === k.app).pop();
+                    if (!created)
+                        throw new Error(`jellyfin: API key ${k.app} not found after creating it`);
+                    setAndPersist(ctx.env, k.env, created.AccessToken);
+                }));
+            }
+        }
+        // server configuration
+        const sc = (await c.get('/System/Configuration')).body;
+        const wantSc = serverConfiguration(ctx);
+        const scDiff = subsetDiff(sc, wantSc);
+        if (scDiff.length)
+            changes.push(change('jellyfin', 'server configuration', 'update', scDiff, async () => {
+                const merged = { ...sc, ...wantSc, TrickplayOptions: { ...(sc.TrickplayOptions ?? {}), ...wantSc.TrickplayOptions } };
+                await c.post('/System/Configuration', { json: merged });
+            }));
+        // transcoding (QSV, low-power encoders, VPP tone mapping, tmpfs /transcode)
+        const enc = (await c.get('/System/Configuration/encoding')).body;
+        const wantEnc = encodingOptions();
+        const encDiff = subsetDiff(enc, wantEnc, { unorderedArrays: true });
+        if (encDiff.length)
+            changes.push(change('jellyfin', 'transcoding (encoding options)', 'update', encDiff, async () => {
+                await c.post('/System/Configuration/encoding', { json: { ...enc, ...wantEnc } });
+            }));
+        // libraries
+        const folders = (await c.get('/Library/VirtualFolders')).body;
+        ctx.state.jellyfin.libraries = [];
+        for (const lib of j.libraries) {
+            const want = libraryOptions(ctx, lib.profile);
+            const f = folders.find((x) => x.Name === lib.name);
+            if (!f) {
+                changes.push(change('jellyfin', `library "${lib.name}"`, 'create', [`type: ${lib.type}`, `paths: ${lib.paths.join(', ')}`, `profile: ${lib.profile}`], async () => {
+                    await c.post('/Library/VirtualFolders', {
+                        query: { name: lib.name, collectionType: lib.type, paths: lib.paths, refreshLibrary: false },
+                        json: { LibraryOptions: { ...want, PathInfos: lib.paths.map((p) => ({ Path: p })) } },
+                    });
+                }));
+                continue;
+            }
+            ctx.state.jellyfin.libraries.push({ name: lib.name, id: f.ItemId, paths: f.Locations, type: lib.type, profile: lib.profile });
+            const missing = lib.paths.filter((p) => !f.Locations.includes(p));
+            for (const p of missing) {
+                changes.push(change('jellyfin', `library "${lib.name}" path`, 'update', [`add path ${p}`], async () => {
+                    await c.post('/Library/VirtualFolders/Paths', { query: { refreshLibrary: false }, json: { Name: lib.name, PathInfo: { Path: p } } });
+                }));
+            }
+            const optDiff = subsetDiff(f.LibraryOptions ?? {}, want, { unorderedArrays: true });
+            if (optDiff.length)
+                changes.push(change('jellyfin', `library "${lib.name}" options`, 'update', optDiff, async () => {
+                    await c.post('/Library/VirtualFolders/LibraryOptions', { json: { Id: dashedGuid(f.ItemId), LibraryOptions: { ...(f.LibraryOptions ?? {}), ...want } } });
+                }));
+        }
+        // Live TV: recording path + padding; tuners and guide only when configured in .env (placeholders otherwise)
+        const ltv = (await c.get('/System/Configuration/livetv')).body;
+        const wantLtv = { RecordingPath: j.liveTv.recordingPath, PrePaddingSeconds: j.liveTv.prePaddingSeconds, PostPaddingSeconds: j.liveTv.postPaddingSeconds, SaveRecordingNFO: true, SaveRecordingImages: true, GuideDays: j.liveTv.guideDays };
+        const ltvDiff = subsetDiff(ltv, wantLtv);
+        if (ltvDiff.length)
+            changes.push(change('jellyfin', 'Live TV / DVR options', 'update', ltvDiff, async () => {
+                const fresh = (await c.get('/System/Configuration/livetv')).body;
+                await c.post('/System/Configuration/livetv', { json: { ...fresh, ...wantLtv } });
+            }));
+        const tuners = ltv.TunerHosts ?? [];
+        const hdhr = get(ctx.env, 'HDHOMERUN_URL');
+        if (hdhr && !tuners.some((t) => t.Url === hdhr)) {
+            changes.push(change('jellyfin', 'tuner HDHomeRun', 'create', [`url: ${hdhr}`, 'hardware transcoding: on'], async () => {
+                await c.post('/LiveTv/TunerHosts', { json: { Type: 'hdhomerun', Url: hdhr, ImportFavoritesOnly: false, AllowHWTranscoding: true, AllowStreamSharing: true, AllowFmp4TranscodingContainer: false, TunerCount: 0 } });
+            }));
+        }
+        else if (!hdhr)
+            note(ctx, 'jellyfin', 'manual', 'Live TV: set HDHOMERUN_URL=http://<tuner-ip> in .env (Docker bridge networking cannot auto-discover an HDHomeRun by broadcast)');
+        const m3u = get(ctx.env, 'FAST_M3U_URL');
+        if (m3u && !tuners.some((t) => t.Url === m3u)) {
+            changes.push(change('jellyfin', 'tuner M3U (FAST channels)', 'create', [`url: ${m3u}`], async () => {
+                await c.post('/LiveTv/TunerHosts', { json: { Type: 'm3u', Url: m3u, ImportFavoritesOnly: false, AllowHWTranscoding: true, AllowStreamSharing: true, TunerCount: Number(get(ctx.env, 'FAST_M3U_TUNERS', '4')) } });
+            }));
+        }
+        const providers = ltv.ListingProviders ?? [];
+        const xmltv = get(ctx.env, 'XMLTV_URL');
+        if (xmltv && !providers.some((p) => p.Type === 'xmltv' && p.Path === xmltv)) {
+            changes.push(change('jellyfin', 'guide XMLTV', 'create', [`path: ${xmltv}`], async () => {
+                await c.post('/LiveTv/ListingProviders', { json: { Type: 'xmltv', Path: xmltv, EnableAllTuners: true } });
+            }));
+        }
+        const sdUser = get(ctx.env, 'SCHEDULES_DIRECT_USER');
+        const sdLineup = get(ctx.env, 'SCHEDULES_DIRECT_LINEUP');
+        if (sdUser && sdLineup && !providers.some((p) => p.Type === 'SchedulesDirect')) {
+            changes.push(change('jellyfin', 'guide Schedules Direct', 'create', [`user: ${sdUser}`, `lineup: ${sdLineup}`], async () => {
+                await c.post('/LiveTv/ListingProviders', {
+                    query: { pw: envOrThrow(ctx, 'SCHEDULES_DIRECT_PASSWORD'), validateListings: true, validateLogin: true },
+                    json: { Type: 'SchedulesDirect', Username: sdUser, ListingsId: sdLineup, ZipCode: get(ctx.env, 'SCHEDULES_DIRECT_ZIP', ''), Country: 'USA', EnableAllTuners: true },
+                });
+            }));
+        }
+        else if (!xmltv && !sdUser)
+            note(ctx, 'jellyfin', 'manual', 'Live TV guide: set SCHEDULES_DIRECT_USER/PASSWORD/LINEUP (paid, best for OTA) or XMLTV_URL (FastChannels exports one) in .env');
+        // plugins: repository + package (needs a Jellyfin restart to load)
+        const repos = (await c.get('/Repositories')).body;
+        const plugins = (await c.get('/Plugins')).body;
+        const sysInfo = (await c.get('/System/Info')).body;
+        for (const p of j.plugins) {
+            if (!repos.some((r) => r.Url === p.repositoryUrl)) {
+                changes.push(change('jellyfin', `plugin repository ${p.repositoryName}`, 'create', [`url: ${p.repositoryUrl}`], async () => {
+                    const fresh = (await c.get('/Repositories')).body;
+                    await c.post('/Repositories', { json: [...fresh, { Name: p.repositoryName, Url: p.repositoryUrl, Enabled: true }] });
+                }));
+            }
+            if (plugins.some((x) => x.Name === p.name))
+                continue;
+            if (sysInfo.HasPendingRestart) {
+                note(ctx, 'jellyfin', 'manual', `restart Jellyfin to load pending plugin installs (${p.name}): docker compose restart jellyfin`);
+                continue;
+            }
+            changes.push(change('jellyfin', `plugin ${p.name}`, 'create', ['install from repository; restart Jellyfin afterwards'], async () => {
+                const pkgs = (await c.get('/Packages')).body;
+                const pkg = pkgs.find((x) => x.name === p.name);
+                if (!pkg) {
+                    note(ctx, 'jellyfin', 'warn', `package "${p.name}" not offered by the configured repositories (Jellyfin 12 build not published yet?) — install it later from Dashboard → Plugins → Catalog`);
+                    return;
+                }
+                await c.post(`/Packages/Installed/${encodeURIComponent(p.name)}`, { query: { assemblyGuid: pkg.guid, repositoryUrl: p.repositoryUrl } });
+                note(ctx, 'jellyfin', 'manual', `restart Jellyfin to load ${p.name}: docker compose restart jellyfin`);
+            }));
+        }
+        // extra profiles (passwords from .env); evsiu Cinema's own "Add profile" flow is the usual way
+        const users = (await c.get('/Users')).body;
+        ctx.state.jellyfin.users = users.map((u) => ({ id: u.Id, name: u.Name }));
+        for (const u of j.users) {
+            const wantPolicy = {
+                IsAdministrator: false,
+                EnableContentDeletion: false,
+                EnableLiveTvAccess: u.liveTv ?? true,
+                EnableLiveTvManagement: false,
+                EnableRemoteAccess: true,
+                RemoteClientBitrateLimit: (u.remoteMbps ?? 8) * 1_000_000,
+                MaxActiveSessions: u.maxSessions ?? 2,
+                ...(u.maxParentalRating !== undefined ? { MaxParentalRating: u.maxParentalRating } : {}),
+            };
+            const existing = users.find((x) => x.Name === u.name);
+            if (!existing) {
+                if (!get(ctx.env, u.passwordEnv)) {
+                    note(ctx, 'jellyfin', 'warn', `user ${u.name} skipped: ${u.passwordEnv} not set`);
+                    continue;
+                }
+                changes.push(change('jellyfin', `user ${u.name}`, 'create', Object.entries(wantPolicy).map(([k, v]) => `policy.${k}: ${JSON.stringify(v)}`), async () => {
+                    const created = (await c.post('/Users/New', { json: { Name: u.name, Password: envOrThrow(ctx, u.passwordEnv) } })).body;
+                    await c.post(`/Users/${created.Id}/Policy`, { json: { ...created.Policy, ...wantPolicy } });
+                }));
+            }
+            else {
+                const d = subsetDiff(existing.Policy ?? {}, wantPolicy);
+                if (d.length)
+                    changes.push(change('jellyfin', `user ${u.name} policy`, 'update', d, async () => {
+                        const fresh = (await c.get(`/Users/${existing.Id}`)).body;
+                        await c.post(`/Users/${existing.Id}/Policy`, { json: { ...fresh.Policy, ...wantPolicy } });
+                    }));
+            }
+        }
+        if (!deepEqual(info.Version?.split('.')[0], '12'))
+            note(ctx, 'jellyfin', 'warn', `server reports ${info.Version}; this bundle is validated against 12.2`);
+        return changes;
+    },
+};

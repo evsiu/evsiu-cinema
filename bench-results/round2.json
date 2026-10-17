@@ -1,0 +1,43 @@
+{
+  "unthrottled": {
+    "coldHeroMs": 328,
+    "homeInteractiveMs": 396,
+    "lcpMs": 180,
+    "keyP50": 15.9,
+    "keyP95": 27.1,
+    "keySamples": 200,
+    "eventTimingP95": 72,
+    "longTasks": 0,
+    "longTaskMs": 0,
+    "titleOpenNoDwellMs": 138,
+    "titleOpenDwellMs": 73,
+    "typeaheadMs": 25,
+    "ttffReadyMs": 567,
+    "ttffPrewarmMs": 510
+  },
+  "cpu4x": {
+    "coldHeroMs": 637,
+    "homeInteractiveMs": 791,
+    "lcpMs": 364,
+    "keyP50": 24.2,
+    "keyP95": 52.9,
+    "keySamples": 200,
+    "eventTimingP95": 96,
+    "longTasks": 4,
+    "longTaskMs": 271,
+    "titleOpenNoDwellMs": 158,
+    "titleOpenDwellMs": 143,
+    "typeaheadMs": 69,
+    "ttffReadyMs": 841,
+    "ttffPrewarmMs": 1028
+  },
+  "once": {
+    "imageKBHome": 147,
+    "imageRequestsHome": 10,
+    "heapMB": 3.4
+  },
+  "label": "after (round 2)",
+  "at": "2026-10-13T17:49:48.379Z",
+  "browseSec": 300,
+  "chromium": "141.0.7390.37"
+}

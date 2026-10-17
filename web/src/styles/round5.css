@@ -1,0 +1,824 @@
+/* Round 5: profile editor, avatar picker, invite onboarding, settings sections, Live TV guide. Taliesin tokens. */
+
+/* ---------- avatar picker ---------- */
+.avatar-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(6.4rem, 1fr));
+  gap: 1.1rem 0.9rem;
+  max-width: 62rem;
+}
+.avatar-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--ink2);
+  font-size: 0.82rem;
+  background: none;
+  padding: 0.3rem;
+  border-radius: 1rem;
+}
+.avatar-choice .avatar-tile {
+  width: 5.4rem;
+  height: 5.4rem;
+  border-radius: 30%;
+  transition: transform var(--t-focus) var(--ease), box-shadow var(--t-focus);
+  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.3));
+}
+.avatar-choice .avatar-name {
+  white-space: nowrap;
+  max-width: 6.6rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.avatar-choice.selected .avatar-tile {
+  box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--accent, var(--seal));
+}
+.avatar-choice.selected .avatar-name {
+  color: var(--ink);
+}
+html.kbd .avatar-choice.is-focused .avatar-tile,
+.avatar-choice:hover .avatar-tile {
+  transform: scale(1.12);
+  box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--ink);
+}
+html.kbd .avatar-choice.is-focused .avatar-name {
+  color: var(--ink);
+}
+.upload-tile {
+  display: grid !important;
+  place-items: center;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 2px var(--line2);
+  color: var(--ink2);
+}
+
+/* ---------- profile editor ---------- */
+.profile-editor {
+  display: grid;
+  grid-template-columns: 22rem 1fr;
+  gap: 3.5rem;
+  padding: 4rem var(--gutter) 6rem;
+  min-height: 100vh;
+  background: radial-gradient(ellipse at 15% 0%, var(--surface), var(--bg) 55%);
+}
+.pe-preview {
+  position: sticky;
+  top: 4rem;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.8rem;
+}
+.pe-avatar {
+  width: 15rem;
+  height: 15rem;
+  filter: drop-shadow(0 26px 40px rgba(0, 0, 0, 0.45));
+}
+.pe-name {
+  font-family: var(--font-display);
+  font-weight: 300;
+  font-size: 2.4rem;
+  color: var(--ink);
+}
+.pe-form {
+  display: flex;
+  flex-direction: column;
+  gap: 2.2rem;
+  max-width: 64rem;
+}
+.pe-section .row-title {
+  margin-bottom: 0.9rem;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin-bottom: 1rem;
+}
+.field-label {
+  color: var(--ink2);
+  font-size: 0.92rem;
+}
+.chip.on {
+  background: var(--well);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 2px var(--seal);
+}
+.pe-actions,
+.modal-actions {
+  display: flex;
+  gap: 0.9rem;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 1rem;
+}
+.modal-actions {
+  justify-content: center;
+}
+.btn-danger {
+  color: var(--err);
+}
+html.kbd .btn-danger.is-focused {
+  background: var(--err);
+  color: #fff;
+}
+
+/* name field: an input for phones / keyboards, a grid keyboard for the remote */
+.name-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+.name-input,
+.code-input {
+  font-family: var(--font-display);
+  font-size: 1.6rem;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius);
+  padding: 0.7rem 1.1rem;
+  max-width: 34rem;
+  width: 100%;
+}
+.name-input:focus,
+.code-input:focus {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--seal);
+}
+.grid-kb {
+  display: none;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+html.layout-tv .grid-kb {
+  display: flex;
+}
+.grid-kb-row {
+  display: flex;
+  gap: 0.35rem;
+}
+.gk-key {
+  width: 3rem;
+  height: 3rem;
+  border-radius: 0.7rem;
+  background: var(--surface);
+  color: var(--ink1);
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  display: grid;
+  place-items: center;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.gk-key.wide {
+  width: 6.4rem;
+}
+.gk-key.xwide {
+  width: 13rem;
+}
+.gk-key.on {
+  box-shadow: inset 0 0 0 2px var(--seal);
+}
+html.kbd .gk-key.is-focused {
+  background: var(--ink);
+  color: var(--on-ink);
+  transform: scale(1.12);
+}
+
+/* ---------- 2FA / code pad, cropper ---------- */
+.code-modal .code-input {
+  text-align: center;
+  letter-spacing: 0.4em;
+  margin: 0.6rem auto;
+  display: block;
+  max-width: 16rem;
+}
+.code-input.wide {
+  max-width: 22rem;
+  letter-spacing: 0.18em;
+  text-align: center;
+  margin: 1rem auto;
+  display: block;
+}
+.pin-dots.six span {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+.center {
+  text-align: center;
+}
+.crop-canvas {
+  display: block;
+  margin: 0.5rem auto;
+  width: 20rem;
+  height: 20rem;
+  touch-action: none;
+  cursor: grab;
+  background: repeating-conic-gradient(var(--surface) 0 25%, var(--well) 0 50%) 0 0 / 1.2rem 1.2rem;
+  border-radius: 1rem;
+}
+.crop-tools {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.8rem;
+}
+.crop-tools input[type='range'] {
+  width: 12rem;
+  accent-color: var(--seal);
+}
+
+/* ---------- invite onboarding ---------- */
+.invite-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 3rem var(--gutter);
+  background:
+    radial-gradient(ellipse at 50% 115%, rgba(219, 134, 117, 0.16), transparent 55%),
+    radial-gradient(ellipse at 50% -10%, var(--surface), var(--bg) 60%);
+}
+.invite-card {
+  width: min(70rem, 100%);
+  border-radius: 2rem;
+  padding: 2.6rem 3rem 2.4rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.1rem;
+}
+.invite-title {
+  font-family: var(--font-display);
+  font-weight: 300;
+  font-size: 2.6rem;
+  color: var(--ink);
+  text-align: center;
+}
+.invite-steps {
+  display: flex;
+  gap: 2.2rem;
+  list-style: none;
+  padding: 0;
+  margin: 0.4rem 0 0.6rem;
+  color: var(--ink3);
+  font-size: 0.95rem;
+}
+.invite-steps li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.invite-steps .ring {
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px var(--line2);
+}
+.invite-steps li.on {
+  color: var(--ink);
+}
+.invite-steps li.on .ring {
+  box-shadow: inset 0 0 0 2px var(--seal), 0 0 0 4px rgba(219, 134, 117, 0.18);
+}
+.invite-steps li.done .ring {
+  background: var(--seal);
+  box-shadow: none;
+}
+.invite-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  width: 100%;
+}
+.invite-avatar {
+  width: 9rem;
+  height: 9rem;
+  filter: drop-shadow(0 18px 28px rgba(0, 0, 0, 0.4));
+}
+
+/* ---------- settings sections ---------- */
+.share-profiles {
+  display: flex;
+  gap: 1.4rem;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 1rem 0;
+}
+.share-profile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+  background: none;
+  color: var(--ink1);
+  font-size: 0.9rem;
+}
+.share-profile .avatar-tile {
+  width: 4.6rem;
+  height: 4.6rem;
+  transition: transform var(--t-focus) var(--ease);
+}
+html.kbd .share-profile.is-focused .avatar-tile {
+  transform: scale(1.12);
+  box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--ink);
+  border-radius: 30%;
+}
+.invite-list,
+.protected-list {
+  list-style: none;
+  padding: 0;
+  margin: 0.6rem 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+.invite-list li,
+.protected-list li {
+  display: flex;
+  gap: 1rem;
+  align-items: baseline;
+  flex-wrap: wrap;
+  padding: 0.55rem 0.9rem;
+  border-radius: 0.8rem;
+  background: var(--surface);
+}
+.invite-list li.active {
+  box-shadow: inset 3px 0 0 var(--ok);
+}
+.pt-title {
+  font-family: var(--font-display);
+  color: var(--ink);
+  min-width: 14rem;
+}
+.invite-made {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+}
+.invite-code {
+  font-size: 2.2rem;
+  letter-spacing: 0.12em;
+  color: var(--ink);
+}
+.invite-url {
+  word-break: break-all;
+  color: var(--ink2);
+  text-align: center;
+}
+.qr {
+  width: 12rem;
+  height: 12rem;
+  padding: 0.4rem;
+  border-radius: 1rem;
+  background: #efe6d2;
+}
+.qr svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.totp-setup {
+  display: flex;
+  gap: 1.6rem;
+  align-items: center;
+  margin: 1rem 0;
+}
+.totp-setup .secret {
+  font-size: 1.1rem;
+  letter-spacing: 0.06em;
+  color: var(--ink);
+}
+table.audit {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 0.8rem;
+  font-size: 0.9rem;
+}
+table.audit td {
+  padding: 0.4rem 0.6rem;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink1);
+}
+table.audit tr.fail td {
+  color: var(--err);
+}
+
+/* ---------- Live TV: the guide ---------- */
+.live-head {
+  margin-bottom: 1.2rem;
+}
+.src-mark {
+  display: inline-block;
+  width: 0.62rem;
+  height: 0.62rem;
+  margin: 0 0.3rem 0 0.6rem;
+  vertical-align: 0.05em;
+}
+.src-mark.antenna {
+  background: var(--wood);
+  transform: rotate(45deg);
+}
+.src-mark.streaming {
+  border-radius: 50%;
+  background: var(--media);
+}
+.guide2 {
+  position: relative;
+  display: block;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: var(--bg2);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.guide2:focus-visible {
+  outline: none;
+}
+.guide2-scroll {
+  position: relative;
+  height: calc(100vh - 21rem);
+  min-height: 22rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+html.layout-tv .guide2-scroll {
+  overflow: hidden;
+}
+.guide2-scroll::-webkit-scrollbar {
+  display: none;
+}
+.guide2-canvas {
+  position: relative;
+}
+.guide2-times {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  height: var(--head-h);
+  background: var(--bg2);
+  border-bottom: 1px solid var(--line);
+}
+.guide2-corner {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  width: var(--ch-w);
+  height: 100%;
+  padding-left: 1rem;
+  background: var(--bg2);
+  color: var(--ink2);
+  font-size: 0.85rem;
+}
+.guide2-slot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  padding-left: 0.7rem;
+  color: var(--ink2);
+  font-size: 0.85rem;
+  border-left: 1px solid var(--line);
+  will-change: transform;
+}
+.guide2-nowchip {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  margin: -0.7rem 0 0 -2.2rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 0.4rem;
+  background: var(--seal);
+  color: var(--on-ink);
+  font-size: 0.78rem;
+}
+.guide2-chans {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  width: var(--ch-w);
+  float: left;
+  background: var(--bg2);
+  box-shadow: 1px 0 0 var(--line);
+}
+.guide2-ch {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: var(--row-h);
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0 0.8rem 0 0.4rem;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink1);
+  will-change: transform;
+}
+.guide2-ch.row-on {
+  background: var(--surface);
+}
+.guide2-ch .ch-num {
+  min-width: 3.1rem;
+  color: var(--ink);
+}
+.guide2-ch .ch-name {
+  font-family: var(--font-display);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ch-fav {
+  color: var(--wait);
+  margin-left: auto;
+}
+.guide2-progs {
+  position: absolute;
+  top: var(--head-h);
+}
+.guide2-row {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: var(--row-h);
+  border-bottom: 1px solid var(--line);
+  will-change: transform;
+}
+.gp {
+  position: absolute;
+  top: 0.32rem;
+  left: 0;
+  bottom: 0.32rem;
+  border-radius: 0.7rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  overflow: hidden;
+  cursor: pointer;
+  will-change: transform;
+}
+.gp.airing {
+  background: var(--well);
+}
+.gp.sports {
+  box-shadow: inset 3px 0 0 var(--media), inset 0 0 0 1px var(--line);
+}
+.gp-title {
+  color: var(--ink);
+  font-size: 0.98rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gp-sub {
+  color: var(--ink2);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gp-bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 3px;
+  background: var(--seal);
+  transform-origin: left;
+}
+.gp.focused {
+  background: var(--ink);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
+  z-index: 2;
+}
+.gp.focused .gp-title,
+.gp.focused .gp-sub {
+  color: var(--on-ink);
+}
+.guide2-now {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 2px;
+  background: var(--seal);
+  box-shadow: 0 0 10px rgba(219, 134, 117, 0.6);
+  z-index: 1;
+  pointer-events: none;
+}
+.guide2-detail {
+  position: absolute;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 4;
+  max-width: 34rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.9rem 1.1rem;
+  border-radius: var(--radius);
+  pointer-events: none;
+}
+.gd-title {
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  color: var(--ink);
+}
+.gd-ov {
+  color: var(--ink1);
+  font-size: 0.9rem;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* channels: now / next */
+.channel-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(21rem, 1fr));
+  gap: 1.2rem;
+}
+.channel-tile {
+  display: flex;
+  gap: 1rem;
+  padding: 0.8rem;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: transform var(--t-focus) var(--ease);
+}
+html.kbd .channel-tile.is-focused,
+.channel-tile:hover {
+  transform: scale(1.04);
+  box-shadow: 0 0 0 3px var(--ink), var(--shadow-deep);
+}
+.ct-art {
+  position: relative;
+  width: 7.5rem;
+  height: 5rem;
+  border-radius: 0.8rem;
+  overflow: hidden;
+  flex: none;
+}
+.ct-num {
+  position: absolute;
+  left: 0.4rem;
+  bottom: 0.3rem;
+  font-size: 1.1rem;
+  color: #fff;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+}
+.ct-art .ch-fav {
+  position: absolute;
+  right: 0.4rem;
+  top: 0.2rem;
+}
+.ct-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+  flex: 1;
+}
+.ct-name {
+  font-family: var(--font-display);
+  color: var(--ink);
+}
+.ct-now {
+  color: var(--ink1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ct-next {
+  font-size: 0.85rem;
+}
+
+/* recordings */
+.recordings {
+  display: flex;
+  flex-direction: column;
+  gap: 1.6rem;
+}
+.rec-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.rec-item {
+  display: flex;
+  gap: 1.2rem;
+  align-items: center;
+  padding: 0.6rem 1rem;
+  border-radius: 0.8rem;
+  background: var(--surface);
+}
+.btn.small {
+  height: 2.2rem;
+  padding: 0 0.9rem;
+  margin-left: auto;
+}
+.live-pill.rec {
+  background: var(--err);
+}
+.program-sheet .sheet-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  margin-top: 1.2rem;
+}
+
+@media (max-width: 760px) {
+  .profile-editor {
+    grid-template-columns: 1fr;
+    padding: 2rem 1rem 6rem;
+    gap: 1.6rem;
+  }
+  .pe-preview {
+    position: static;
+  }
+  .pe-avatar {
+    width: 9rem;
+    height: 9rem;
+  }
+  .avatar-grid {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0.8rem 0.4rem;
+  }
+  .avatar-choice .avatar-tile {
+    width: 4.2rem;
+    height: 4.2rem;
+  }
+  .invite-card {
+    padding: 1.6rem 1rem;
+  }
+  .invite-steps {
+    gap: 1rem;
+    font-size: 0.8rem;
+  }
+  .guide2-scroll {
+    height: calc(100vh - 15rem);
+  }
+  .guide2-ch .ch-name {
+    display: none;
+  }
+  .guide2-detail {
+    display: none;
+  }
+  .channel-tiles {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0 0.6rem; /* room for the focus lift's scale */
+  }
+}
+
+/* the LIVE pill inside the player's channel banner sits in the flow (the sports-card pill is absolutely placed) */
+.live-bar .live-pill {
+  position: static;
+  order: 3;
+  border-radius: 0.35rem;
+  margin-top: 0.35rem;
+}
+
+/* the programme sheet never wider than the screen (the mono "when" line used to force it wider on phones) */
+.modal.program-sheet {
+  width: min(30rem, calc(100vw - 2rem));
+}
+.program-sheet [data-testid='sheet-when'] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* the Guide / Channels / Recordings / Favourites / Multiview chips wrap on narrow screens (no page-wide scroll) */
+.live-page .page-tools {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.channel-tile,
+.channel-tile > * {
+  min-width: 0;
+}
+
+/* round 6: an 8K file on a 4K screen — the player offers the 4K version */
+.vp-offer {
+  margin: 0 auto;
+  align-self: center;
+  border: 0;
+  border-radius: 999px;
+  padding: 0.35rem 0.9rem;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}

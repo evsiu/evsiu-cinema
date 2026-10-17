@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- First run (same copy and rules as the Tizen package's ServerSetup) -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg"
+    android:gravity="center_vertical"
+    android:orientation="vertical"
+    android:paddingStart="@dimen/gutter"
+    android:paddingEnd="@dimen/gutter">
+
+    <TextView
+        style="@style/Evsiu.Title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/setup_title" />
+
+    <TextView
+        style="@style/Evsiu.Body"
+        android:layout_width="480dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="@string/setup_body" />
+
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="20dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <EditText
+            android:id="@+id/server"
+            android:layout_width="360dp"
+            android:layout_height="40dp"
+            android:autofillHints=""
+            android:background="@drawable/field"
+            android:hint="@string/setup_hint"
+            android:imeOptions="actionGo"
+            android:inputType="textUri"
+            android:nextFocusRight="@id/connect"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:singleLine="true"
+            android:textColor="@color/ink"
+            android:textColorHint="@color/ink3"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/connect"
+            style="@style/Evsiu.Capsule"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:nextFocusLeft="@id/server"
+            android:text="@string/setup_connect" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/status"
+        style="@style/Evsiu.Body"
+        android:layout_width="480dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:accessibilityLiveRegion="polite"
+        android:textColor="@color/err"
+        android:visibility="gone" />
+</LinearLayout>

@@ -1,0 +1,273 @@
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import type { SearchResults } from '../../../shared/types';
+import { useApp } from '../app/context';
+import { PosterCard, titlePath } from '../components/cards';
+import { Icon } from '../components/Icon';
+import { Art, AvailabilityMark, Spinner } from '../components/ui';
+import { cachedSearch, SEARCH_DEBOUNCE_MS, typeaheadNow, warmTypeahead } from '../data/typeahead';
+import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
+
+const KEYS = 'abcdefghijklmnopqrstuvwxyz1234567890'.split('');
+const SUGGESTIONS = ['90s sci-fi', 'short comedies', 'movies with Hana Morikawa', 'directed by Mara Okonkwo-Reyes', '4K thrillers on my NAS', 'westerns'];
+
+type SpeechRec = { lang: string; interimResults: boolean; onresult: (e: { results: { 0: { transcript: string } }[] }) => void; onend: () => void; start: () => void };
+
+export default function SearchPage() {
+  const { source } = useApp();
+  const nav = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const [q, setQ] = useState(params.get('q') ?? '');
+  const [res, setRes] = useState<SearchResults | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [recent, setRecent] = useState(source.recentSearches());
+  const [listening, setListening] = useState(false);
+  const seq = useRef(0);
+  const [indexReady, setIndexReady] = useState(() => typeaheadNow('a') !== null);
+  useInitialFocus('KEY-a', []);
+  useEffect(() => {
+    if (!indexReady) void warmTypeahead(source).then(() => setIndexReady(true));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // instant, synchronous suggestions from the local index (same frame as the keypress)
+  const suggestions = useMemo(() => (q.trim().length >= 1 && indexReady ? typeaheadNow(q, 6) ?? [] : []), [q, indexReady]);
+  const openEntry = (e: { id: string; kind: string }) => {
+    remember();
+    if (e.kind === 'person') nav(`/person/${encodeURIComponent(e.id)}`);
+    else if (e.kind === 'genre') nav(`/genre/${encodeURIComponent(e.id)}`);
+    else nav(titlePath({ id: e.id, kind: e.kind as 'movie' | 'show' }));
+  };
+
+  useEffect(() => {
+    const query = q.trim();
+    setParams(query ? { q: query } : {}, { replace: true });
+    if (!query) {
+      setRes(null);
+      return;
+    }
+    const n = ++seq.current;
+    setLoading(true);
+    const t = setTimeout(async () => {
+      try {
+        const r = await cachedSearch(source, query);
+        if (n === seq.current) setRes(r);
+      } finally {
+        if (n === seq.current) setLoading(false);
+      }
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(t);
+  }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const remember = () => {
+    if (q.trim().length > 1) {
+      source.addRecentSearch(q);
+      setRecent(source.recentSearches());
+    }
+  };
+  const SR = (window as unknown as { SpeechRecognition?: new () => SpeechRec; webkitSpeechRecognition?: new () => SpeechRec }).SpeechRecognition ??
+    (window as unknown as { webkitSpeechRecognition?: new () => SpeechRec }).webkitSpeechRecognition;
+  const voice = useCallback(() => {
+    if (!SR) return;
+    const r = new SR();
+    r.lang = 'en-US';
+    r.interimResults = true;
+    r.onresult = (e) => setQ(Array.from(e.results).map((x) => x[0].transcript).join(' '));
+    r.onend = () => setListening(false);
+    setListening(true);
+    r.start();
+  }, [SR]);
+
+  const empty = res && !res.top && !res.people.length && !res.movies.length && !res.shows.length && !res.genres.length;
+  return (
+    <div className="page search-page" data-testid="search-page">
+      <div className="search-top">
+        <label className="search-box">
+          <Icon name="search" size={26} />
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && remember()}
+            placeholder="Shows, Movies, People, “90s sci-fi”"
+            aria-label="Search"
+            data-testid="search-input"
+            autoComplete="off"
+            spellCheck={false}
+          />
+          {q && (
+            <button className="clear" aria-label="Clear search" onClick={() => setQ('')}>
+              <Icon name="close" size={18} />
+            </button>
+          )}
+        </label>
+        <LinearKeyboard setQ={setQ} voice={SR ? voice : undefined} listening={listening} />
+      </div>
+      <div className="search-layout">
+        {!q && (
+          <FocusSection focusKey="RECENT" className="search-recent" row>
+            {recent.length > 0 && (
+              <div className="search-chips-group">
+                <h3 className="side-h">
+                  Recent searches
+                  <button className="link" onClick={() => (source.clearRecentSearches(), setRecent([]))}>
+                    Clear
+                  </button>
+                </h3>
+                <div className="chips">
+                  {recent.map((r) => (
+                    <Focusable key={r} className="chip" onEnter={() => setQ(r)} testId={`recent-${r}`}>
+                      {r}
+                    </Focusable>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="search-chips-group">
+              <h3 className="side-h">Try</h3>
+              <div className="chips">
+                {SUGGESTIONS.map((s) => (
+                  <Focusable key={s} className="chip" onEnter={() => setQ(s)}>
+                    {s}
+                  </Focusable>
+                ))}
+              </div>
+            </div>
+          </FocusSection>
+        )}
+        <section className="search-results" aria-live="polite" onClickCapture={remember} data-ta-q={suggestions.length ? q : undefined}>
+          {suggestions.length > 0 && (
+            <FocusSection focusKey="S-TYPE" className="typeahead" testId="typeahead">
+              {suggestions.map((e, i) => (
+                <Focusable key={e.id} focusKey={`S-TYPE-${i}`} className="typeahead-item" onEnter={() => openEntry(e)} testId={`ta-${e.id}`}>
+                  <Icon name={e.kind === 'person' ? 'people' : e.kind === 'show' ? 'shows' : 'movies'} size={18} />
+                  <span className="ta-label">{e.label}</span>
+                  {e.sub && <span className="ta-sub">{e.sub}</span>}
+                  {e.ready && <span className="ta-ready">On your NAS</span>}
+                </Focusable>
+              ))}
+            </FocusSection>
+          )}
+          {loading && !res && !suggestions.length && <Spinner />}
+          {res?.interpretation && (
+            <p className="interpretation" data-testid="interpretation">
+              <span className="muted">Showing</span> {res.interpretation}
+            </p>
+          )}
+          {res?.corrected && (
+            <p className="interpretation">
+              <span className="muted">Showing results for</span> “{res.corrected}”
+            </p>
+          )}
+          {empty && <p className="empty">No matches for “{q}”. Try a person, a genre or a decade.</p>}
+          {res?.top && (
+            <FocusSection focusKey="S-TOP" className="top-hit" row>
+              <h2 className="row-title">Top Results</h2>
+              {res.top.type === 'title' && (
+                <Focusable as="div" className="card top-hit-card" onEnter={() => (remember(), nav(titlePath(res.top!.type === 'title' ? res.top!.title : (null as never))))} testId="top-hit">
+                  <div className="card-art land">
+                    <Art image={res.top.title.backdrop} />
+                    <div className="land-scrim" />
+                  </div>
+                  <div className="top-hit-meta">
+                    <span className="top-hit-title">{res.top.title.title}</span>
+                    <span className="card-caption">
+                      {res.top.title.kind === 'movie' ? 'Movie' : 'Series'} · {res.top.title.year} · {res.top.title.genres.slice(0, 2).join(', ')}
+                    </span>
+                    <AvailabilityMark a={res.top.title.availability} />
+                  </div>
+                </Focusable>
+              )}
+              {res.top.type === 'person' && (
+                <Focusable as="div" className="card top-hit-card person-hit" onEnter={() => (remember(), nav(`/person/${encodeURIComponent(res.top!.type === 'person' ? res.top!.person.id : '')}`))} testId="top-hit">
+                  <span className="person-photo big">
+                    <Art image={res.top.person.photo} />
+                  </span>
+                  <div className="top-hit-meta">
+                    <span className="top-hit-title">{res.top.person.name}</span>
+                    <span className="card-caption">{res.top.person.knownFor === 'Directing' ? 'Director' : 'Actor'} · {res.top.person.credits.length} titles</span>
+                  </div>
+                </Focusable>
+              )}
+              {res.top.type === 'genre' && (
+                <Focusable as="div" className="card top-hit-card" onEnter={() => nav(`/genre/${res.top!.type === 'genre' ? res.top!.genre.id : ''}`)} testId="top-hit">
+                  <div className="top-hit-meta">
+                    <span className="top-hit-title">{res.top.genre.name}</span>
+                    <span className="card-caption">Genre</span>
+                  </div>
+                </Focusable>
+              )}
+            </FocusSection>
+          )}
+          {res && res.people.length > 0 && (
+            <FocusSection focusKey="S-PEOPLE" className="result-group" row>
+              <h2 className="row-title">Cast &amp; Crew</h2>
+              <div className="row-track flat">
+                {res.people.map((p, i) => (
+                  <Focusable key={p.id} as="div" focusKey={`S-PEOPLE-${i}`} className="card person-card" onEnter={() => (remember(), nav(`/person/${encodeURIComponent(p.id)}`))} testId={`result-person-${p.id}`}>
+                    <span className="person-photo">
+                      <Art image={p.photo} />
+                    </span>
+                    <span className="card-title">{p.name}</span>
+                    <span className="card-caption">{p.knownFor === 'Directing' ? 'Director' : 'Actor'}</span>
+                  </Focusable>
+                ))}
+              </div>
+            </FocusSection>
+          )}
+          {res && res.movies.length > 0 && <Group title="Movies" items={res.movies} k="S-MOVIES" />}
+          {res && res.shows.length > 0 && <Group title="TV Shows" items={res.shows} k="S-SHOWS" />}
+          {res && res.genres.length > 0 && (
+            <FocusSection focusKey="S-GENRES" className="result-group" row>
+              <h2 className="row-title">Categories</h2>
+              <div className="chips">
+                {res.genres.map((g) => (
+                  <Focusable key={g.id} className="chip" onEnter={() => nav(`/genre/${g.id}`)}>
+                    {g.name}
+                  </Focusable>
+                ))}
+              </div>
+            </FocusSection>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+// tvOS-style single-row keyboard: a–z, 0–9, space, delete, mic in one line across the top (memoised: typing
+// re-renders the results, not the keys)
+const LinearKeyboard = memo(function LinearKeyboard({ setQ, voice, listening }: { setQ: (f: (x: string) => string) => void; voice?: () => void; listening: boolean }) {
+  return (
+    <FocusSection focusKey="OSK" className="osk-linear" ariaLabel="Keyboard" row testId="search-keyboard">
+      {KEYS.map((k, i) => (
+        <Focusable key={k} focusKey={`KEY-${k}`} className={`lk-key${i === 26 ? ' gap' : ''}`} onEnter={() => setQ((x) => x + k)} label={k} testId={`kb-${k}`}>
+          {k}
+        </Focusable>
+      ))}
+      <Focusable className="lk-key wide gap" onEnter={() => setQ((x) => x + ' ')} label="Space" testId="kb-space">
+        <Icon name="space" size={22} />
+      </Focusable>
+      <Focusable className="lk-key wide" onEnter={() => setQ((x) => x.slice(0, -1))} label="Delete" testId="kb-delete">
+        <Icon name="backspace" size={22} />
+      </Focusable>
+      {voice && (
+        <Focusable className={`lk-key wide${listening ? ' listening' : ''}`} onEnter={voice} label="Voice search" testId="kb-mic">
+          <Icon name="mic" size={22} />
+        </Focusable>
+      )}
+    </FocusSection>
+  );
+});
+
+function Group({ title, items, k }: { title: string; items: SearchResults['movies']; k: string }) {
+  return (
+    <FocusSection focusKey={k} className="result-group" row>
+      <h2 className="row-title">
+        {title} <span className="count">{items.length}</span>
+      </h2>
+      <div className="row-track flat">
+        {items.map((t, i) => (
+          <PosterCard key={t.id} t={t} focusKey={`${k}-${i}`} />
+        ))}
+      </div>
+    </FocusSection>
+  );
+}

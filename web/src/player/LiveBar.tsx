@@ -1,0 +1,113 @@
+// Live channel playback: the channel banner (number, name, now / next with progress), Start over (when a recording of
+// the current programme exists), Record, and channel up / down (Tizen ChannelUp/Down, PageUp/PageDown, +/−).
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import type { LiveChannel, LiveInfo } from '../../../shared/types';
+import { useApp } from '../app/context';
+import { Icon } from '../components/Icon';
+import { Focusable, FocusSection } from '../nav/spatial';
+
+let lineup: { at: number; p: Promise<LiveChannel[]> } | null = null;
+/** the channel list for zapping (refreshed every 5 min) */
+export function liveLineup(load: () => Promise<LiveChannel[]>): Promise<LiveChannel[]> {
+  if (!lineup || Date.now() - lineup.at > 5 * 60_000) lineup = { at: Date.now(), p: load().catch(() => []) };
+  return lineup.p;
+}
+
+const hhmm = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '');
+
+export function isChannelKey(e: KeyboardEvent): -1 | 1 | 0 {
+  if (e.key === 'ChannelUp' || e.keyCode === 427 || e.key === 'PageUp' || e.key === '+') return -1;
+  if (e.key === 'ChannelDown' || e.keyCode === 428 || e.key === 'PageDown' || e.key === '-') return 1;
+  return 0;
+}
+
+export function LiveBar({ live, onZap }: { live: LiveInfo; onZap: (dir: -1 | 1) => void }) {
+  const { source, toast } = useApp();
+  const nav = useNavigate();
+  const [now, setNow] = useState(Date.now());
+  const [recording, setRecording] = useState(!!live.now?.timerId);
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(t);
+  }, []);
+  const p = live.now;
+  const pct = p ? Math.min(1, Math.max(0, (now - Date.parse(p.start)) / (Date.parse(p.end) - Date.parse(p.start)))) : 0;
+  return (
+    <div className="live-bar glass glass-dark" data-testid="live-bar">
+      <div className="live-chan">
+        <span className="live-num mono">{live.number}</span>
+        <span className="live-name">{live.name}</span>
+        <span className="live-pill">LIVE</span>
+      </div>
+      {p && (
+        <div className="live-now">
+          <span className="live-title" data-testid="live-now">
+            {p.title}
+          </span>
+          <span className="live-time mono">
+            {hhmm(p.start)} – {hhmm(p.end)}
+          </span>
+          <span className="live-progress" aria-hidden="true">
+            <span style={{ transform: `scaleX(${pct})` }} />
+          </span>
+        </div>
+      )}
+      {live.next && (
+        <div className="live-next muted">
+          Next {hhmm(live.next.start)} · {live.next.title}
+        </div>
+      )}
+      <FocusSection focusKey="LIVE-ACT" className="live-actions" row>
+        <Focusable className="vp-btn" label="Channel up" onEnter={() => onZap(-1)} testId="live-chup">
+          <Icon name="chevronDown" size={18} />
+        </Focusable>
+        <Focusable className="vp-btn" label="Channel down" onEnter={() => onZap(1)} testId="live-chdown">
+          <Icon name="chevronDown" size={18} />
+        </Focusable>
+        {live.startOverId && (
+          <Focusable className="btn btn-pill" onEnter={() => nav(`/play/${encodeURIComponent(live.startOverId!)}?restart=1`, { replace: true })} testId="live-startover">
+            <Icon name="restart" size={16} /> Start over
+          </Focusable>
+        )}
+        {p && (
+          <Focusable
+            className={`btn btn-pill${recording ? ' on' : ''}`}
+            testId="live-record"
+            onEnter={async () => {
+              if (recording) return;
+              try {
+                await source.record(p.id);
+                setRecording(true);
+                toast(`Recording ${p.title}`, 'ok');
+              } catch (e) {
+                toast((e as Error).message, 'err');
+              }
+            }}
+          >
+            <span className="rec-dot" aria-hidden="true" /> {recording ? 'Recording' : 'Record'}
+          </Focusable>
+        )}
+      </FocusSection>
+    </div>
+  );
+}
+
+/** channel up / down for a live session */
+export function useZap(live: LiveInfo | undefined): (dir: -1 | 1) => void {
+  const { source } = useApp();
+  const nav = useNavigate();
+  const [list, setList] = useState<LiveChannel[]>([]);
+  useEffect(() => {
+    if (live) void liveLineup(() => source.getLiveGuide({ hours: 3 })).then(setList);
+  }, [live, source]);
+  return useMemo(
+    () => (dir: -1 | 1) => {
+      if (!live || !list.length) return;
+      const i = list.findIndex((c) => c.id === live.channelId);
+      const next = list[(i + dir + list.length) % list.length];
+      if (next) nav(`/play/${encodeURIComponent(next.id)}?channel=1`, { replace: true });
+    },
+    [live, list, nav],
+  );
+}

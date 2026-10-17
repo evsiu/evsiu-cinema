@@ -1,0 +1,51 @@
+# XcodeGen spec (github.com/yonaskolb/XcodeGen) — the Xcode project is generated, never committed:
+#   brew install xcodegen && cd clients/apple-tv && xcodegen generate && open EvsiuCinemaTV.xcodeproj
+name: EvsiuCinemaTV
+options:
+  bundleIdPrefix: com.evsiu
+  deploymentTarget:
+    tvOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+targets:
+  EvsiuCinemaTV:
+    type: application
+    platform: tvOS
+    # a shared scheme, so CI can `xcodebuild -scheme EvsiuCinemaTV`
+    scheme: {}
+    sources:
+      - path: EvsiuCinemaTV
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.evsiu.cinema.tv
+        PRODUCT_NAME: EvsiuCinema
+        TARGETED_DEVICE_FAMILY: "3"
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: EvsiuCinemaTV/Info.plist
+        ENABLE_PREVIEWS: YES
+    info:
+      path: EvsiuCinemaTV/Info.plist
+      properties:
+        CFBundleDisplayName: evsiu Cinema
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIRequiredDeviceCapabilities: [arm64]
+        UIUserInterfaceStyle: Dark
+        UIAppFonts:
+          - jost_medium.ttf
+          - jost_regular.ttf
+          - ibm_plex_sans_regular.ttf
+          - ibm_plex_sans_semibold.ttf
+        # the BFF is plain HTTP on the LAN (http://<nas>:8095); HTTPS for cinema.evsiu.com via split-horizon DNS
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSAllowsArbitraryLoads: true
+        NSLocalNetworkUsageDescription: evsiu Cinema connects to your evsiu Cinema server on your home network.

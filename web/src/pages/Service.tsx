@@ -1,0 +1,55 @@
+// A service page (sidebar → Services): that service's hero, its Top 10, what's new on it and its categories —
+// everything still playable here through the NAS (Ready / On demand). Plain-text service name, monogram tile, no logos.
+import { useNavigate, useParams } from 'react-router-dom';
+import { serviceById } from '../../../shared/catalog/services';
+import { useApp, useData } from '../app/context';
+import { ErrorNote, Spinner } from '../components/ui';
+import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
+import { CatalogView } from './Home';
+
+export function ServicePageView() {
+  const { id = '' } = useParams();
+  const { source, profile } = useApp();
+  const nav = useNavigate();
+  const { data, error, reload } = useData(() => source.getService(id), [id, profile?.id]);
+  const svc = serviceById(id);
+  useInitialFocus(data ? (data.hero.length ? 'HERO-svc-play' : 'SVC-empty-0') : null, [id, data === undefined]);
+  if (error) return <ErrorNote error={error} retry={reload} />;
+  if (!data) return <Spinner />;
+  const header = (
+    <header className="svc-header" data-testid="service-header">
+      <span className="sb-mono big" aria-hidden="true">
+        {svc?.mono}
+      </span>
+      <h1 className="svc-name">{data.service.label}</h1>
+      <span className="svc-sub">Popular on {data.service.label} · plays here from your NAS or on demand</span>
+    </header>
+  );
+  if (!data.rows.length) {
+    return (
+      <div className="page service-page empty" data-testid="service-page" data-service={id}>
+        {header}
+        <p className="svc-unavailable" data-testid="service-unavailable">
+          {data.unavailable ?? `Nothing from ${data.service.label} right now.`}
+        </p>
+        <FocusSection focusKey="SVC-empty" className="kind-actions" row>
+          {source.mode === 'mock' && (
+            <Focusable className="btn btn-capsule" focusKey="SVC-empty-0" onEnter={() => nav('/settings#tmdb')} testId="service-connect-tmdb">
+              Connect TMDB in Settings
+            </Focusable>
+          )}
+          <Focusable className="btn btn-pill" focusKey={source.mode === 'mock' ? undefined : 'SVC-empty-0'} onEnter={() => nav('/service/netflix')}>
+            See Netflix’s Top 10
+          </Focusable>
+        </FocusSection>
+      </div>
+    );
+  }
+  return (
+    <div className="service-page" data-testid="service-page" data-service={id}>
+      <CatalogView data={data} kicker={`On ${data.service.label}`} heroKey="HERO-svc" testId={`service-${id}`}>
+        {header}
+      </CatalogView>
+    </div>
+  );
+}

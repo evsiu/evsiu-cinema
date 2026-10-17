@@ -1,0 +1,73 @@
+// Resume math. Jellyfin stores positions in ticks (1 tick = 100 ns).
+
+export const TICKS_PER_SECOND = 10_000_000;
+
+export const secToTicks = (s: number): number => Math.round(s * TICKS_PER_SECOND);
+export const ticksToSec = (t: number | null | undefined): number => (t ? t / TICKS_PER_SECOND : 0);
+
+export interface ResumeConfig {
+  /** below this percentage we start from the beginning (Jellyfin default MinResumePct = 5) */
+  minResumePct: number;
+  /** at/above this percentage the item counts as played (Jellyfin default MaxResumePct = 90) */
+  maxResumePct: number;
+  /** items shorter than this never resume (Jellyfin default MinResumeDurationSeconds = 300) */
+  minResumeDurationSec: number;
+}
+
+export const JELLYFIN_RESUME_DEFAULTS: ResumeConfig = { minResumePct: 5, maxResumePct: 90, minResumeDurationSec: 300 };
+
+export type ResumeDecision = 'start' | 'resume' | 'played';
+
+export function resumeDecision(positionSec: number, durationSec: number, cfg: ResumeConfig = JELLYFIN_RESUME_DEFAULTS): ResumeDecision {
+  if (!durationSec || durationSec <= 0) return 'start';
+  if (durationSec < cfg.minResumeDurationSec) return positionSec >= durationSec * (cfg.maxResumePct / 100) ? 'played' : 'start';
+  const pct = (positionSec / durationSec) * 100;
+  if (pct >= cfg.maxResumePct) return 'played';
+  if (pct < cfg.minResumePct) return 'start';
+  return 'resume';
+}
+
+export function progressFraction(positionSec: number, durationSec: number): number {
+  if (!durationSec) return 0;
+  return Math.max(0, Math.min(1, positionSec / durationSec));
+}
+
+export function formatClock(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+}
+
+export function formatRuntime(min?: number): string {
+  if (!min) return '';
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return h ? (m ? `${h}h ${m}m` : `${h}h`) : `${m}m`;
+}
+
+export function remainingLabel(positionSec: number, durationSec: number): string {
+  const left = Math.max(0, Math.round((durationSec - positionSec) / 60));
+  if (left < 1) return 'Less than a minute left';
+  return `${formatRuntime(left)} left`;
+}
+
+/** Progress is reported every `intervalSec` (10 s) while playing. */
+export function progressReportDue(lastReportAtMs: number | null, nowMs: number, intervalSec = 10): boolean {
+  return lastReportAtMs === null || nowMs - lastReportAtMs >= intervalSec * 1000;
+}
+
+/** Which media segment (if any) the playhead is in, for Skip Intro / Skip Credits. */
+export function activeSegment<T extends { startSec: number; endSec: number }>(segments: T[], positionSec: number): T | undefined {
+  return segments.find((s) => positionSec >= s.startSec && positionSec < s.endSec - 0.5);
+}
+
+/** Trickplay: which sprite sheet and which tile within it for a scrub position. */
+export function trickplayTile(positionSec: number, tp: { intervalSec: number; tileCols: number; tileRows: number; count: number }): { sheet: number; col: number; row: number } {
+  const idx = Math.max(0, Math.min(tp.count - 1, Math.floor(positionSec / tp.intervalSec)));
+  const perSheet = tp.tileCols * tp.tileRows;
+  const sheet = Math.floor(idx / perSheet);
+  const within = idx % perSheet;
+  return { sheet, col: within % tp.tileCols, row: Math.floor(within / tp.tileCols) };
+}

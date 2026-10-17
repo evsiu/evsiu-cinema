@@ -1,0 +1,104 @@
+import { describe, expect, it, vi } from 'vitest';
+import { Prewarmer, PREWARM_TTL_MS } from '../../shared/prewarm';
+import { SwrCache } from '../../shared/swr';
+import { upNextRow } from '../../shared/upnext';
+import { LocalIndex } from '../../shared/search/local-index';
+import { T } from './fixtures';
+
+describe('Prewarmer', () => {
+  it('dedupes per title/season/episode within 48 h', () => {
+    let now = 0;
+    const send = vi.fn();
+    const p = new Prewarmer(send, { now: () => now });
+    expect(p.request('m1', 'title-open')).toBe('sent');
+    expect(p.request('m1', 'play-focus')).toBe('duplicate');
+    expect(p.request('s1', 'next-episode', { season: 2 })).toBe('sent');
+    expect(p.request('s1', 'next-episode', { season: 3 })).toBe('sent');
+    now = PREWARM_TTL_MS + 1;
+    expect(p.request('m1', 'title-open')).toBe('sent');
+    expect(send).toHaveBeenCalledTimes(4);
+    expect(send).toHaveBeenNthCalledWith(2, 's1', { season: 2, reason: 'next-episode' });
+  });
+  it('rate-limits bursts (token bucket) and refills over time', () => {
+    let now = 0;
+    const p = new Prewarmer(() => {}, { now: () => now, burst: 3, perMinute: 6 });
+    const r = ['a', 'b', 'c', 'd', 'e'].map((id) => p.request(id, 'title-open'));
+    expect(r).toEqual(['sent', 'sent', 'sent', 'rate-limited', 'rate-limited']);
+    now = 10_000; // +1 token
+    expect(p.request('d', 'title-open')).toBe('sent');
+    expect(p.request('e', 'title-open')).toBe('rate-limited');
+  });
+  it('honours the setting toggle and retries after a failed send', async () => {
+    let on = false;
+    const send = vi.fn().mockRejectedValueOnce(new Error('seerr down')).mockResolvedValue(undefined);
+    const p = new Prewarmer(send, { enabled: () => on });
+    expect(p.request('m1', 'title-open')).toBe('disabled');
+    on = true;
+    expect(p.request('m1', 'title-open')).toBe('sent');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(p.request('m1', 'title-open')).toBe('sent'); // failure cleared the dedupe entry
+  });
+});
+
+describe('SwrCache', () => {
+  it('fresh → hit, stale → stale value + background refresh, miss → shared in-flight load', async () => {
+    let now = 0;
+    const c = new SwrCache(() => now);
+    let n = 0;
+    const load = vi.fn(async () => ++n);
+    const [a, b] = await Promise.all([c.get('k', 1000, load), c.get('k', 1000, load)]);
+    expect([a, b]).toEqual([1, 1]);
+    expect(load).toHaveBeenCalledTimes(1);
+    now = 500;
+    expect(await c.get('k', 1000, load)).toBe(1);
+    now = 1500;
+    expect(await c.get('k', 1000, load)).toBe(1); // stale served immediately
+    await new Promise((r) => setTimeout(r, 0));
+    expect(await c.get('k', 1000, load)).toBe(2); // refreshed in background
+    expect(c.hits).toBe(2);
+    expect(c.stale).toBe(1);
+    expect(await c.get('nocache', 0, load)).toBe(3); // ttl 0 always loads (Jellyfin resume)
+  });
+});
+
+describe('Up Next', () => {
+  it('in-progress, then next episodes, then ready requests, then ready My List; deduped', () => {
+    const ep = { id: 'e4', showId: 's1', season: 1, number: 4, title: 'x', overview: '', runtimeMin: 50, still: T.lowtide.poster, availability: { state: 'ready' as const } };
+    const r = upNextRow({
+      inProgress: [{ title: T.meridian, progress: 0.4, lastPlayed: '2026-10-12' }, { title: T.vector, progress: 0.99, lastPlayed: '2026-10-13' }],
+      nextEpisodes: [{ title: T.lowtide, episode: ep }],
+      readyRequests: [T.fennel, T.ashfall],
+      myList: [T.meridian, T.sundial, T.halcyon],
+    })!;
+    expect(r.items.map((i) => [i.title.id, i.caption])).toEqual([
+      ['m1', 'Resume'], ['s1', 'Next · S1 · E4'], ['m5', 'Just arrived'], ['m6', 'From My List'],
+    ]);
+    expect(upNextRow({ inProgress: [], nextEpisodes: [], readyRequests: [], myList: [] })).toBeNull();
+  });
+});
+
+describe('LocalIndex typeahead', () => {
+  const idx = new LocalIndex([
+    { id: 's2', label: 'Paper Lanterns', kind: 'show', weight: 810, ready: true },
+    { id: 'p', label: 'Priya Venkataraman', kind: 'person' },
+    { id: 'm1', label: 'The Long Meridian', kind: 'movie', weight: 980, ready: true },
+    { id: 'm9', label: 'Meridian: First Light', kind: 'movie', weight: 360 },
+  ]);
+  it('prefix-matches any word, all query words must match, ranks label-prefix first', () => {
+    expect(idx.query('pap').map((e) => e.id)).toEqual(['s2']);
+    expect(idx.query('meri').map((e) => e.id)).toEqual(['m9', 'm1']);
+    expect(idx.query('long meri').map((e) => e.id)).toEqual(['m1']);
+    expect(idx.query('venka').map((e) => e.id)).toEqual(['p']);
+    expect(idx.query('zzz')).toEqual([]);
+  });
+  it('tolerates one typo in longer words', () => {
+    expect(idx.query('lantren').map((e) => e.id)).toEqual(['s2']);
+    expect(idx.query('papre').map((e) => e.id)).toEqual(['s2']);
+  });
+  it('answers in well under 50 ms over 5,000 entries', () => {
+    const big = new LocalIndex(Array.from({ length: 5000 }, (_, i) => ({ id: `x${i}`, label: `Title Number ${i} Of The Library`, kind: 'movie' as const })));
+    const t0 = performance.now();
+    for (let i = 0; i < 20; i++) big.query(`title num ${i}`);
+    expect((performance.now() - t0) / 20).toBeLessThan(50);
+  });
+});

@@ -1,0 +1,12 @@
+{
+  "name": "evsiu-cinema-webos",
+  "private": true,
+  "description": "LG webOS packaging for evsiu Cinema (ares-package from @webos-tools/cli)",
+  "type": "module",
+  "scripts": {
+    "build": "node build-webos.mjs"
+  },
+  "devDependencies": {
+    "@webos-tools/cli": "3.2.6"
+  }
+}

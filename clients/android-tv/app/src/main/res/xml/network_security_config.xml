@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The evsiu Cinema BFF is plain HTTP on the LAN (http://<nas>:8095) unless split-horizon DNS points
+     https://cinema.evsiu.com at NPM. Android can't scope cleartext to private IP ranges, so cleartext is allowed and
+     the app itself only ever talks to the one server chosen on first run (MainActivity refuses other origins). -->
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <base-config cleartextTrafficPermitted="true" tools:ignore="InsecureBaseConfiguration">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

@@ -1,0 +1,231 @@
+package com.evsiu.cinema.tv
+
+import android.annotation.SuppressLint
+import android.annotation.TargetApi
+import android.app.AlertDialog
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.View
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.TextView
+import com.evsiu.cinema.core.Json
+import com.evsiu.cinema.core.ServerCheck
+
+/**
+ * Hosts the evsiu Cinema web UI (served by the BFF on the LAN) in a WebView — the same React app the browser and the
+ * Samsung TV run — and exposes `window.evsiuNative` so playback goes to the native Media3 player.
+ *
+ * - The WebView only loads the server chosen on first run; any other origin is refused (the bridge stays private).
+ * - The page is laid out at 1920 CSS px wide (the web app's 10-foot layout), whatever the box's UI density.
+ * - Back: on the profile picker it leaves the app; elsewhere it becomes an Escape key for the web app's own back stack.
+ * - While the native player is in front the WebView keeps running JavaScript, so progress events reach the BFF.
+ */
+class MainActivity : TvActivity() {
+    private lateinit var web: WebView
+    private lateinit var offline: View
+    private lateinit var prefs: Prefs
+    private var bridge: NativeBridge? = null
+    private var base: String = ""
+    private var lastBack = 0L
+    private val events: (String) -> Unit = { json -> deliver(json) }
+
+    /** HDMI hot-plug (TV / soundbar / AVR changed): capabilities must be measured again */
+    private val hdmi = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            bridge?.invalidate()
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefs = Prefs(this)
+        val server = prefs.server
+        if (server == null) {
+            startActivity(Intent(this, SetupActivity::class.java))
+            finish()
+            return
+        }
+        base = server
+        setContentView(R.layout.activity_main)
+        web = findViewById(R.id.web)
+        offline = findViewById(R.id.offline)
+        findViewById<Button>(R.id.retry).setOnClickListener { load() }
+        findViewById<Button>(R.id.change_server).setOnClickListener { changeServer() }
+        setUpWebView()
+        PlayerHub.attach(events)
+        registerHdmiReceiver()
+        if (savedInstanceState == null) load() else web.restoreState(savedInstanceState)
+    }
+
+    // ACTION_HDMI_AUDIO_PLUG is a protected system broadcast; the exported/not-exported flag only exists on API 33+
+    @SuppressLint("UnspecifiedRegisterReceiverFlag")
+    private fun registerHdmiReceiver() {
+        val filter = IntentFilter(AudioManager.ACTION_HDMI_AUDIO_PLUG)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(hdmi, filter, Context.RECEIVER_NOT_EXPORTED) else registerReceiver(hdmi, filter)
+    }
+
+    @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
+    private fun setUpWebView() {
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            setSupportZoom(false)
+            builtInZoomControls = false
+            displayZoomControls = false
+            allowFileAccess = false
+            allowContentAccess = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            // "AFT" already marks Fire TV models for the web app's TV detection; this names the app and its version
+            userAgentString = "$userAgentString evsiuCinemaTV/${BuildConfig.VERSION_NAME}"
+        }
+        web.setBackgroundColor(getColor(R.color.bg))
+        val b = NativeBridge(this)
+        bridge = b
+        web.addJavascriptInterface(b, "evsiuNative")
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val url = request.url.toString()
+                if (ServerCheck.sameOrigin(base, url)) return false
+                // links out (TMDB, JustWatch attribution, …) can't open on a TV; never load another origin with the bridge
+                return true
+            }
+
+            override fun onPageCommitVisible(view: WebView, url: String) {
+                // 10-foot layout at 1920 CSS px: the web app's TV design is drawn for 1920×1080
+                view.evaluateJavascript(VIEWPORT_JS, null)
+            }
+
+            override fun onPageFinished(view: WebView, url: String) {
+                view.evaluateJavascript(VIEWPORT_JS, null)
+            }
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (request.isForMainFrame) showOffline("${getString(R.string.offline_body)} (${error.description})")
+            }
+
+            @TargetApi(26)
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                // low-memory kill on a 1–2 GB stick: rebuild instead of crashing the app
+                recreate()
+                return true
+            }
+        }
+    }
+
+    private fun load() {
+        offline.visibility = View.GONE
+        web.visibility = View.VISIBLE
+        // ?layout=tv: the web app remembers it, so Google TV / Shield (whose UA it doesn't know) get the 10-foot layout
+        web.loadUrl("$base/?layout=tv")
+        web.requestFocus()
+    }
+
+    private fun showOffline(detail: String) {
+        findViewById<TextView>(R.id.offline_detail).text = detail
+        offline.visibility = View.VISIBLE
+        web.visibility = View.INVISIBLE
+        findViewById<Button>(R.id.retry).requestFocus()
+    }
+
+    fun changeServer() {
+        prefs.server = null
+        startActivity(Intent(this, SetupActivity::class.java))
+        finish()
+    }
+
+    /** native player event → web app (`window.__evsiuNativeEvent`), which reports to the BFF */
+    private fun deliver(json: String) {
+        if (!::web.isInitialized) return
+        val lit = Json.stringify(json) // a JS string literal (U+2028/2029 escaped)
+        web.evaluateJavascript("window.__evsiuNativeEvent&&window.__evsiuNativeEvent($lit)", null)
+    }
+
+    /** Menu (☰) on the profile picker: change the server (the web Settings page only offers it in packaged builds) */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_MENU && event.action == KeyEvent.ACTION_UP && ::web.isInitialized) {
+            val path = web.url?.let { Uri.parse(it).path } ?: "/"
+            if (path == "/profiles") {
+                AlertDialog.Builder(this)
+                    .setTitle(R.string.change_server)
+                    .setMessage(getString(R.string.change_server_body, base))
+                    .setPositiveButton(R.string.change_server) { _, _ -> changeServer() }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onBack() {
+        if (offline.visibility == View.VISIBLE) return finish()
+        val path = web.url?.let { Uri.parse(it).path } ?: "/"
+        if (path == "/profiles" || path == "/server-setup") return finish()
+        // the web app's own back stack (panels, pages, sidebar) listens for Escape; a quick double Back on a top-level
+        // page (where Back opens the sidebar) leaves the app like the tvOS TV app does from its sidebar
+        val now = SystemClock.uptimeMillis()
+        if (now - lastBack < 350 && path in TOP_LEVEL) return finish()
+        lastBack = now
+        web.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE))
+        web.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE))
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::web.isInitialized) {
+            web.onResume()
+            web.resumeTimers()
+        }
+        PlayerHub.playing = false
+    }
+
+    override fun onPause() {
+        // keep JavaScript alive while the native player runs (it reports progress through the page)
+        if (::web.isInitialized && !PlayerHub.playing) web.onPause()
+        super.onPause()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (::web.isInitialized) web.saveState(outState)
+    }
+
+    override fun onDestroy() {
+        PlayerHub.detach(events)
+        if (::web.isInitialized) {
+            try {
+                unregisterReceiver(hdmi)
+            } catch (_: IllegalArgumentException) {
+                // not registered
+            }
+            web.destroy()
+        }
+        super.onDestroy()
+    }
+
+    private companion object {
+        val TOP_LEVEL = setOf("/", "/movies", "/shows", "/sports", "/live", "/mylist", "/search")
+        const val VIEWPORT_JS = "(function(){var m=document.querySelector('meta[name=viewport]');" +
+            "if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}" +
+            "if(m.content!=='width=1920, user-scalable=no'){m.content='width=1920, user-scalable=no';}" +
+            "document.documentElement.classList.add('native-tv');})()"
+    }
+}

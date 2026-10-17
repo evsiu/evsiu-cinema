@@ -1,0 +1,539 @@
+// Tiny fake Jellyfin + Seerr upstreams that record every request the BFF makes.
+import { Readable } from 'node:stream';
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
+import { readFileSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import * as J from '../fixtures/jellyfin';
+
+export interface Call {
+  server: 'jellyfin' | 'seerr' | 'tmdb' | 'netflix';
+  method: string;
+  path: string;
+  query: Record<string, string>;
+  rawQuery: string;
+  headers: Record<string, string>;
+  body: unknown;
+}
+
+export const seerrFixture = (name: string): unknown => JSON.parse(readFileSync(new URL(`../fixtures/seerr/${name}.json`, import.meta.url), 'utf8'));
+
+/** Photographic-ish artwork at a requested width (real TMDB/Jellyfin honour size params) for realistic byte counts. */
+const artCache = new Map<string, Promise<Buffer>>();
+export function fakeArt(width: number, aspect: number, seed = 1): Promise<Buffer> {
+  const key = `${width}x${aspect}:${seed % 7}`;
+  let p = artCache.get(key);
+  if (!p) {
+    p = (async () => {
+      const { default: sharp } = await import('sharp');
+      const w = Math.max(16, Math.min(3840, Math.round(width)));
+      const h = Math.round(w * aspect);
+      const hue = (seed * 47) % 360;
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><defs><radialGradient id="g" cx="0.3" cy="0.3" r="0.9"><stop offset="0" stop-color="hsl(${hue},45%,55%)"/><stop offset="1" stop-color="hsl(${(hue + 120) % 360},40%,12%)"/></radialGradient></defs><rect width="100%" height="100%" fill="url(#g)"/><circle cx="${w * 0.6}" cy="${h * 0.45}" r="${w * 0.25}" fill="hsl(${(hue + 200) % 360},50%,60%)" opacity="0.6"/></svg>`;
+      const noise = await sharp({ create: { width: w, height: h, channels: 3, background: '#808080', noise: { type: 'gaussian', mean: 128, sigma: 22 } } }).png().toBuffer();
+      return sharp(Buffer.from(svg)).composite([{ input: noise, blend: 'overlay' }]).jpeg({ quality: 88 }).toBuffer();
+    })();
+    artCache.set(key, p);
+  }
+  return p;
+}
+
+const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360f8cf00000301010018dd8db40000000049454e44ae426082', 'hex');
+
+function record(calls: Call[], server: Call['server'], req: FastifyRequest) {
+  const url = new URL(req.url, 'http://x');
+  const query: Record<string, string> = {};
+  // repeated keys (axios array serialisation) are joined with commas for easy assertions
+  for (const [k, v] of url.searchParams) query[k] = k in query ? `${query[k]},${v}` : v;
+  calls.push({ server, method: req.method, path: url.pathname, query, rawQuery: url.search, headers: req.headers as Record<string, string>, body: req.body });
+}
+
+/** Real Jellyfin/Seerr accept empty POST bodies (e.g. POST /UserFavoriteItems/{id}); Fastify's defaults would 400/415. */
+function lenientBodies(app: FastifyInstance) {
+  app.removeAllContentTypeParsers();
+  app.addContentTypeParser('*', { parseAs: 'string' }, (_req, body, done) => {
+    try {
+      done(null, body ? JSON.parse(body as string) : undefined);
+    } catch {
+      done(null, body);
+    }
+  });
+}
+
+export interface FakeState {
+  ashfallInLibrary: boolean;
+  ashfallPolls: string[]; // fixture names returned by successive GET /movie/900002
+  requested: boolean;
+  /** Netflix's TSV endpoint answers 503 */
+  netflixDown?: boolean;
+  // ---------- round 5 ----------
+  /** Jellyfin user data per user → item (what POST /UserItems/{id}/UserData wrote) */
+  userData: Map<string, Map<string, { PlaybackPositionTicks?: number | null; Played?: boolean | null; LastPlayedDate?: string | null }>>;
+  /** Quiet Harbor: on the NAS → evicted by Maintainerr → requested → re-imported under a new item id */
+  harbor: { state: 'present' | 'evicted' | 'requested'; generation: number; polls: number };
+  users: import('@jellyfin/sdk/lib/generated-client/models/index.js').UserDto[];
+  userImages: Map<string, number>;
+  timers: { Id: string; ProgramId: string; ChannelId: string; Name: string; StartDate: string; EndDate: string; SeriesTimerId?: string }[];
+  seriesTimers: { Id: string; Name: string; ChannelId: string; RecordNewOnly: boolean }[];
+  closedLiveStreams: string[];
+  seerrUsers: { id: number; jellyfinUserId: string; username: string; settings?: Record<string, unknown> }[];
+  passwords: Map<string, string>;
+}
+
+export interface FakeOptions {
+  /** serve this file for /Videos/{id}/stream (live-mode browser tests); default: 1000 bytes of 0x07 */
+  media?: { body: Buffer; type: string };
+  /** serve HLS from this directory for /videos/{id}/master.m3u8 and its segments */
+  hlsDir?: string;
+  jfPort?: number;
+  seerrPort?: number;
+  /** serve real-sized JPEG artwork (benchmarks) instead of a 1×1 PNG */
+  realisticImages?: boolean;
+  /** report this local file as the Play-now copy's MediaSource.Path/Size (server-side warming tests) */
+  warmFile?: { path: string; size: number };
+  /** leave out the second (4K-server) item for The Long Meridian */
+  no4kItem?: boolean;
+  /** serve /Videos/{id}/stream at this rate (Mbps) instead of all at once */
+  mediaRateMbps?: number;
+  /** Quiet Harbor's file (path + size as Jellyfin reports it) — the live stack points it at the remote test reel */
+  harborFile?: { path: string; size: number };
+  /**
+   * Jellyfin response latency (ms) for TTFF measurements (scripts/ttff.mjs): PlaybackInfo (real median ≈ 160 ms),
+   * the first byte of a stream (rclone VFS / NzbDav), and every other API call
+   */
+  latency?: { playbackInfo?: number; stream?: number; api?: number };
+}
+
+// ---------- round 4: merged catalog ----------
+const NF_DIR = new URL('../fixtures/netflix/', import.meta.url);
+const NF_SNAPSHOT = JSON.parse(readFileSync(new URL('netflix-top10-2026-10-04.json', NF_DIR), 'utf8')) as { us: { films: string[]; tv: [string, string][] }; global: Record<string, string[]> };
+/** provider list with made-up ids (the BFF must resolve them by name — real TMDB ids would hide hardcoding) */
+export const FAKE_PROVIDERS = [
+  { id: 1008, name: 'Netflix', logoPath: '/n.png', displayPriority: 1 },
+  { id: 2899, name: 'Max', logoPath: '/m.png', displayPriority: 2 },
+  { id: 1337, name: 'Disney Plus', logoPath: '/d.png', displayPriority: 3 },
+  { id: 1009, name: 'Amazon Prime Video', logoPath: '/p.png', displayPriority: 4 },
+  { id: 1350, name: 'Apple TV Plus', logoPath: '/a.png', displayPriority: 5 },
+  { id: 2, name: 'Apple TV', logoPath: '/a2.png', displayPriority: 6 },
+  { id: 1015, name: 'Hulu', logoPath: '/h.png', displayPriority: 7 },
+  { id: 1531, name: 'Paramount Plus', logoPath: '/pp.png', displayPriority: 8 },
+  { id: 1386, name: 'Peacock Premium', logoPath: '/pk.png', displayPriority: 9 },
+  { id: 77, name: 'Some Rental Store', logoPath: '/r.png', displayPriority: 50 },
+];
+const h32 = (s: string) => {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return h >>> 0;
+};
+/** Deterministic discover pages: a pool of 60 placeholder titles per media type, so services overlap (badges) */
+export function fakeDiscover(kind: 'movie' | 'tv', q: Record<string, string>) {
+  const page = Number(q.page ?? 1);
+  const offset = h32(`${q.watchProviders ?? ''}|${q.genre ?? ''}|${q.keywords ?? ''}|${q.primaryReleaseDateGte ?? q.firstAirDateGte ?? ''}`) % 60;
+  const results = Array.from({ length: 20 }, (_, i) => {
+    const n = (offset + i * 7 + (page - 1) * 3) % 60;
+    const id = (kind === 'movie' ? 960000 : 970000) + n;
+    const genre = Number((q.genre ?? '18').split('|')[0]);
+    const common = { id, overview: 'Placeholder fixture title.', posterPath: `/fx${id}.jpg`, backdropPath: `/fxb${id}.jpg`, genreIds: [genre], popularity: 500 - i * 10 - n, voteAverage: 7.1, voteCount: 400 + n * 10, originalLanguage: n % 9 === 0 ? 'ko' : 'en', mediaInfo: undefined };
+    return kind === 'movie'
+      ? { ...common, mediaType: 'movie', title: `Fixture Film ${n}`, originalTitle: `Fixture Film ${n}`, releaseDate: q.primaryReleaseDateGte ?? '2024-03-01', adult: false, video: false }
+      : { ...common, mediaType: 'tv', name: `Fixture Series ${n}`, originalName: `Fixture Series ${n}`, firstAirDate: q.firstAirDateGte ?? '2023-09-01', originCountry: ['US'] };
+  });
+  return { page, totalPages: 5, totalResults: 100, results };
+}
+/** search results for the Netflix chart titles (exact title + a decoy with the same words, so matching must be exact) */
+function fakeChartSearch(query: string) {
+  const films = new Set([...NF_SNAPSHOT.us.films, ...NF_SNAPSHOT.global.films_non_en]);
+  const tv = new Set([...NF_SNAPSHOT.us.tv.map(([t]) => t), ...NF_SNAPSHOT.global.tv_non_en]);
+  const isFilm = films.has(query);
+  const isTv = tv.has(query);
+  if (!isFilm && !isTv) return null;
+  const id = 980000 + (h32(query) % 9000);
+  const base = { overview: 'Matched chart title (fixture).', posterPath: `/nf${id}.jpg`, backdropPath: `/nfb${id}.jpg`, genreIds: [isFilm ? 28 : 18], popularity: 300, voteAverage: 7, voteCount: 900, originalLanguage: 'en' };
+  const hit = isFilm ? { ...base, id, mediaType: 'movie', title: query, releaseDate: '2026-09-20' } : { ...base, id, mediaType: 'tv', name: query, firstAirDate: '2026-09-20' };
+  const decoy = isFilm ? { ...base, id: id + 1, mediaType: 'movie', title: `${query} 2`, popularity: 999, releaseDate: '2020-01-01' } : { ...base, id: id + 1, mediaType: 'tv', name: `${query} Returns`, popularity: 999, firstAirDate: '2020-01-01' };
+  return { page: 1, totalPages: 1, totalResults: 2, results: [decoy, hit] };
+}
+
+export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: FastifyInstance; seerr: FastifyInstance; jfUrl: string; seerrUrl: string; calls: Call[]; state: FakeState; close: () => Promise<void> }> {
+  const calls: Call[] = [];
+  const state: FakeState = {
+    ashfallInLibrary: false,
+    ashfallPolls: ['movie-ashfall-pending', 'movie-ashfall-processing', 'movie-ashfall-downloading', 'movie-ashfall-mounted', 'movie-ashfall-available'],
+    requested: false,
+    userData: new Map(),
+    harbor: { state: 'present', generation: 1, polls: 0 },
+    users: J.users.map((u) => ({ ...u, Policy: u.Policy ? { ...u.Policy } : undefined })),
+    userImages: new Map(),
+    timers: [],
+    seriesTimers: [],
+    closedLiveStreams: [],
+    seerrUsers: [{ id: 1, jellyfinUserId: J.IDS.edison, username: 'Edison' }, { id: 3, jellyfinUserId: J.IDS.kids, username: 'Kids' }],
+    passwords: new Map(),
+  };
+
+  // ---------------- Jellyfin ----------------
+  const jf = Fastify({ forceCloseConnections: true });
+  if (opts.latency) {
+    const L = opts.latency;
+    jf.addHook('onRequest', async (req) => {
+      const path = req.url.split('?')[0];
+      const ms = path.endsWith('/PlaybackInfo') ? L.playbackInfo : /^\/Videos\/[^/]+\/stream/.test(path) ? L.stream : L.api;
+      if (ms) await new Promise((r) => setTimeout(r, ms));
+    });
+  }
+  lenientBodies(jf);
+  jf.addHook('onRequest', async (req) => record(calls, 'jellyfin', req));
+  jf.addHook('preHandler', async (req) => {
+    const c = calls.findLast((x) => x.server === 'jellyfin' && x.path === new URL(req.url, 'http://x').pathname);
+    if (c) c.body = req.body;
+  });
+  const harbor = () => (stateRef.harbor.state === 'present' ? [J.harborItem(stateRef.harbor.generation, opts.harborFile?.path, opts.harborFile?.size)] : []);
+  const all = () => [J.meridian, ...(opts.no4kItem ? [] : [J.meridian4k]), J.lowtide, ...(J.episodes), ...(stateRef.ashfallInLibrary ? [J.ashfallItem] : []), ...harbor(), ...J.channels];
+  const stateRef = state;
+  /** an item with the requesting user's stored user data on top */
+  const withUd = (it: import('@jellyfin/sdk/lib/generated-client/models/index.js').BaseItemDto, userId?: string | null) => {
+    const ud = userId ? state.userData.get(userId)?.get(it.Id!) : undefined;
+    return ud ? { ...it, UserData: { ...it.UserData, ...ud, ItemId: it.Id } } : it;
+  };
+  jf.get('/Users', async () => state.users);
+  jf.get('/Users/Public', async () => state.users);
+  jf.post<{ Body: { Username: string; Pw: string } }>('/Users/AuthenticateByName', async (req, reply) => {
+    if (req.body.Username === 'Edison' && req.body.Pw === '1234') return J.authResult;
+    if (req.body.Username === 'Kids' && !req.body.Pw) return { ...J.authResult, AccessToken: 'user-token-kids', User: J.users[1] };
+    // profiles created through the admin API
+    const u = state.users.find((x) => x.Name === req.body.Username && x.Id !== J.IDS.edison && x.Id !== J.IDS.kids);
+    if (u && (state.passwords.get(u.Id!) ?? '') === (req.body.Pw ?? '')) return { ...J.authResult, AccessToken: `user-token-${u.Id}`, User: u };
+    return reply.code(401).send('Invalid username or password');
+  });
+  jf.get('/UserItems/Resume', async () => J.resume);
+  jf.get('/Shows/NextUp', async () => J.nextUp);
+  jf.get('/Items/Latest', async () => J.latest);
+  jf.get<{ Querystring: Record<string, string> }>('/Items', async (req) => {
+    const q = new URL(req.url, 'http://x').searchParams;
+    if (q.get('isFavorite') === 'true') return J.favorites;
+    const ids = q.getAll('ids').flatMap((x) => x.split(','));
+    if (ids.length) {
+      const hit = all().filter((i) => ids.includes(i.Id!)).map((i) => withUd(i, q.get('userId')));
+      return { Items: hit, TotalRecordCount: hit.length, StartIndex: 0 };
+    }
+    const filters = q.getAll('filters').flatMap((x) => x.split(','));
+    if (filters.includes('IsResumable') || filters.includes('IsPlayed')) {
+      const mine = state.userData.get(q.get('userId') ?? '') ?? new Map();
+      const hit = all()
+        .filter((i) => i.Type === 'Movie' || i.Type === 'Episode')
+        .map((i) => withUd(i, q.get('userId')))
+        .filter((i) => mine.has(i.Id!) && (filters.includes('IsPlayed') ? i.UserData?.Played : (i.UserData?.PlaybackPositionTicks ?? 0) > 0 && !i.UserData?.Played));
+      return { Items: hit, TotalRecordCount: hit.length, StartIndex: 0 };
+    }
+    let items = all().filter((i) => i.Type === 'Movie' || i.Type === 'Series');
+    if (q.get('hasTmdbId') === 'true') items = items.filter((i) => i.ProviderIds?.Tmdb);
+    const term = q.get('searchTerm');
+    if (term) items = items.filter((i) => i.Name?.toLowerCase().includes(term.toLowerCase()));
+    return { Items: items, TotalRecordCount: items.length, StartIndex: Number(q.get('startIndex') ?? 0) };
+  });
+  jf.get<{ Params: { id: string }; Querystring: { userId?: string } }>('/Items/:id', async (req, reply) => {
+    const it = all().find((i) => i.Id === req.params.id);
+    return it ? withUd(it, req.query.userId) : reply.code(404).send();
+  });
+  jf.get('/Shows/:id/Seasons', async () => J.seasons);
+  jf.get('/Shows/:id/Episodes', async (req) => {
+    const start = new URL(req.url, 'http://x').searchParams.get('startItemId');
+    const eps = start ? J.episodes.slice(J.episodes.findIndex((e) => e.Id === start)) : J.episodes;
+    return { Items: eps, TotalRecordCount: eps.length, StartIndex: 0 };
+  });
+  jf.post<{ Params: { id: string } }>('/Items/:id/PlaybackInfo', async (req) => {
+    if (req.params.id === J.IDS.ashfall) return J.playbackInfoTranscode;
+    const h = harbor()[0];
+    if (h && req.params.id === h.Id) return { PlaySessionId: `ps-h${state.harbor.generation}-${state.closedLiveStreams.length}-${Date.now()}`, MediaSources: h.MediaSources!.map((m) => ({ ...m, SupportsDirectPlay: true, SupportsDirectStream: true, SupportsTranscoding: true, MediaStreams: h.MediaStreams })) };
+    const ch = J.channels.find((c) => c.Id === req.params.id);
+    if (ch) return { PlaySessionId: `ps-live-${ch.ChannelNumber}`, MediaSources: [{ Id: `live-${ch.Id}`, Container: 'ts', IsInfiniteStream: true, LiveStreamId: `ls-${ch.ChannelNumber}`, SupportsDirectPlay: false, SupportsDirectStream: false, SupportsTranscoding: true, TranscodingUrl: `/videos/${ch.Id}/master.m3u8?LiveStreamId=ls-${ch.ChannelNumber}&PlaySessionId=ps-live`, MediaStreams: [{ Type: 'Video', Index: 0, Codec: 'mpeg2video', Width: 1920, Height: 1080 }, { Type: 'Audio', Index: 1, Codec: 'ac3', Channels: 6, IsDefault: true }] }] };
+    if (req.params.id === J.IDS.meridian4k) return J.playbackInfoDirect4k;
+    const base = J.playbackInfoDirect;
+    return opts.warmFile ? { ...base, MediaSources: base.MediaSources!.map((m) => ({ ...m, Path: opts.warmFile!.path, Size: opts.warmFile!.size, Bitrate: 18_000_000 })) } : base;
+  });
+  // round 3: library roots + per-library refresh (scan after Radarr/Sonarr import)
+  jf.get('/Library/VirtualFolders', async () => [
+    { Name: 'Movies', CollectionType: 'movies', ItemId: 'lib-movies', Locations: ['/mnt/media/movies'] },
+    { Name: 'Movies 4K', CollectionType: 'movies', ItemId: 'lib-movies-4k', Locations: ['/mnt/media/movies-4k'] },
+    { Name: 'Shows', CollectionType: 'tvshows', ItemId: 'lib-shows', Locations: ['/mnt/media/tv'] },
+  ]);
+  jf.post('/Items/:id/Refresh', async (_req, reply) => reply.code(204).send());
+  jf.get<{ Params: { id: string } }>('/MediaSegments/:id', async (req) => (req.params.id === J.IDS.meridian ? J.segments : { Items: [], TotalRecordCount: 0, StartIndex: 0 }));
+  for (const p of ['/Sessions/Playing', '/Sessions/Playing/Progress', '/Sessions/Playing/Stopped']) jf.post(p, async (_req, reply) => reply.code(204).send());
+  jf.post<{ Params: { id: string } }>('/UserFavoriteItems/:id', async (req) => ({ IsFavorite: true, Played: false, Key: 'k', ItemId: req.params.id }));
+  jf.delete<{ Params: { id: string } }>('/UserFavoriteItems/:id', async (req) => ({ IsFavorite: false, Played: false, Key: 'k', ItemId: req.params.id }));
+  // round 2: played state, remote-control sessions, SyncPlay
+  jf.post<{ Params: { id: string } }>('/UserPlayedItems/:id', async (req) => ({ Played: true, Key: 'k', ItemId: req.params.id }));
+  jf.delete<{ Params: { id: string } }>('/UserPlayedItems/:id', async (req) => ({ Played: false, Key: 'k', ItemId: req.params.id }));
+  jf.get('/Sessions', async () => [
+    { Id: 'sess-tv', DeviceId: 'evsiu-cinema-bff-tv', DeviceName: 'Living Room S95', Client: 'evsiu Cinema', SupportsRemoteControl: true, NowPlayingItem: { Name: 'The Long Meridian' } },
+    { Id: 'sess-shield', DeviceId: 'shield-1', DeviceName: 'SHIELD Android TV', Client: 'Jellyfin Android TV', SupportsRemoteControl: true },
+    { Id: 'sess-web', DeviceId: 'web-1', DeviceName: 'Chrome', Client: 'Jellyfin Web', SupportsRemoteControl: false },
+  ]);
+  jf.post('/Sessions/:id/Playing/:command', async (_req, reply) => reply.code(204).send());
+  jf.post('/Sessions/:id/Playing', async (_req, reply) => reply.code(204).send());
+  jf.get('/SyncPlay/List', async () => [{ GroupId: 'g1', GroupName: 'Movie night', State: 'Idle', Participants: ['Edison'], LastUpdatedAt: '2026-10-13T10:00:00Z' }]);
+  jf.post('/SyncPlay/New', async (_req, reply) => reply.code(204).send());
+  for (const p of ['/SyncPlay/Join', '/SyncPlay/Leave', '/SyncPlay/Pause', '/SyncPlay/Unpause', '/SyncPlay/Seek', '/SyncPlay/SetNewQueue']) jf.post(p, async (_req, reply) => reply.code(204).send());
+  // user data: GET/POST /UserItems/{itemId}/UserData?userId= (stored per user, overlaid on items)
+  jf.get<{ Params: { id: string }; Querystring: { userId?: string } }>('/UserItems/:id/UserData', async (req) => {
+    const it = all().find((i) => i.Id === req.params.id);
+    return { ...(it ? withUd(it, req.query.userId).UserData : {}), Key: 'k', ItemId: req.params.id };
+  });
+  jf.post<{ Params: { id: string }; Querystring: { userId?: string }; Body: Record<string, unknown> }>('/UserItems/:id/UserData', async (req) => {
+    const u = req.query.userId ?? 'anon';
+    const m = state.userData.get(u) ?? new Map();
+    m.set(req.params.id, { ...(m.get(req.params.id) ?? {}), ...(req.body as object) });
+    state.userData.set(u, m);
+    return { ...m.get(req.params.id), Key: 'k', ItemId: req.params.id };
+  });
+  // playback reports also move the user's position (like Jellyfin)
+  jf.addHook('preHandler', async (req) => {
+    if (!req.url.startsWith('/Sessions/Playing')) return;
+    const b = req.body as { ItemId?: string; PositionTicks?: number } | undefined;
+    const auth = String(req.headers.authorization ?? '');
+    const tok = auth.match(/user-token-([0-9a-f]{32})/);
+    const user = auth.includes('user-token-kids') ? J.IDS.kids : tok ? tok[1] : J.IDS.edison;
+    if (!b?.ItemId) return;
+    const m = state.userData.get(user) ?? new Map();
+    m.set(b.ItemId, { ...(m.get(b.ItemId) ?? {}), PlaybackPositionTicks: b.PositionTicks ?? 0, LastPlayedDate: new Date().toISOString() });
+    state.userData.set(user, m);
+  });
+  // ---------- users (admin API) ----------
+  jf.post<{ Body: { Name: string; Password?: string } }>('/Users/New', async (req, reply) => {
+    if (state.users.some((u) => u.Name?.toLowerCase() === req.body.Name.toLowerCase())) return reply.code(400).send('A user with the same name already exists.');
+    const id = `dddd0000bbbbccccddddeeee${String(state.users.length).padStart(8, '0')}`;
+    const u = { Id: id, Name: req.body.Name, HasPassword: !!req.body.Password, HasConfiguredPassword: !!req.body.Password, Policy: { IsAdministrator: false, AuthenticationProviderId: 'Jellyfin.Server.Implementations.Users.DefaultAuthenticationProvider', PasswordResetProviderId: 'Jellyfin.Server.Implementations.Users.DefaultPasswordResetProvider' } };
+    state.users.push(u);
+    state.passwords.set(id, req.body.Password ?? '');
+    return u;
+  });
+  jf.get<{ Params: { id: string } }>('/Users/:id', async (req, reply) => state.users.find((u) => u.Id === req.params.id) ?? reply.code(404).send());
+  // 10.11: POST /Users?userId= (the SDK's updateUser; the old /Users/{id} route is gone)
+  jf.post<{ Querystring: { userId?: string }; Body: { Name?: string } }>('/Users', async (req, reply) => {
+    const u = state.users.find((x) => x.Id === req.query.userId);
+    if (!u) return reply.code(404).send();
+    u.Name = req.body.Name ?? u.Name;
+    return reply.code(204).send();
+  });
+  jf.post<{ Params: { id: string }; Body: Record<string, unknown> }>('/Users/:id/Policy', async (req, reply) => {
+    const u = state.users.find((x) => x.Id === req.params.id);
+    if (!u) return reply.code(404).send();
+    u.Policy = req.body as unknown as typeof u.Policy;
+    return reply.code(204).send();
+  });
+  jf.post<{ Querystring: { userId?: string }; Body: { NewPw?: string; ResetPassword?: boolean } }>('/Users/Password', async (req, reply) => {
+    const u = state.users.find((x) => x.Id === req.query.userId);
+    if (!u) return reply.code(404).send();
+    u.HasPassword = !req.body.ResetPassword && !!req.body.NewPw;
+    state.passwords.set(u.Id!, req.body.ResetPassword ? '' : req.body.NewPw ?? '');
+    return reply.code(204).send();
+  });
+  jf.delete<{ Params: { id: string } }>('/Users/:id', async (req, reply) => {
+    state.users = state.users.filter((u) => u.Id !== req.params.id);
+    return reply.code(204).send();
+  });
+  jf.post<{ Querystring: { userId?: string }; Body: string }>('/UserImage', async (req, reply) => {
+    const body = typeof req.body === 'string' ? req.body : '';
+    // Jellyfin reads the body as base64 image data
+    const bytes = Buffer.from(body, 'base64');
+    if (!req.query.userId || bytes.length < 8 || bytes.readUInt32BE(0) !== 0x89504e47) return reply.code(400).send('expected base64 PNG');
+    state.userImages.set(req.query.userId, bytes.length);
+    const u = state.users.find((x) => x.Id === req.query.userId);
+    if (u) u.PrimaryImageTag = `img${bytes.length}`;
+    return reply.code(204).send();
+  });
+  jf.delete<{ Querystring: { userId?: string } }>('/UserImage', async (req, reply) => {
+    if (req.query.userId) state.userImages.delete(req.query.userId);
+    return reply.code(204).send();
+  });
+  // ---------- Live TV ----------
+  jf.get<{ Querystring: { userId?: string } }>('/LiveTv/Channels', async (req) => {
+    const items = J.channels.map((c) => withUd(c, req.query.userId));
+    return { Items: items, TotalRecordCount: items.length, StartIndex: 0 };
+  });
+  const programsNow = () =>
+    J.programs(Date.now()).map((p) => {
+      const t = state.timers.find((x) => x.ProgramId === p.Id);
+      const st = state.seriesTimers.find((x) => x.Id === `st-${p.SeriesId}`);
+      return { ...p, TimerId: t?.Id, SeriesTimerId: st?.Id };
+    });
+  jf.post<{ Body: { ChannelIds?: string[]; MinEndDate?: string; MaxStartDate?: string } }>('/LiveTv/Programs', async (req) => {
+    const b = req.body ?? {};
+    const items = programsNow().filter((p) => (!b.ChannelIds || b.ChannelIds.includes(p.ChannelId!)) && (!b.MinEndDate || p.EndDate! > b.MinEndDate) && (!b.MaxStartDate || p.StartDate! < b.MaxStartDate));
+    return { Items: items, TotalRecordCount: items.length, StartIndex: 0 };
+  });
+  jf.get<{ Querystring: { programId: string } }>('/LiveTv/Timers/Defaults', async (req, reply) => {
+    const p = programsNow().find((x) => x.Id === req.query.programId);
+    if (!p) return reply.code(404).send();
+    return { ProgramId: p.Id, ChannelId: p.ChannelId, ChannelName: J.channels.find((c) => c.Id === p.ChannelId)?.Name, Name: p.Name, StartDate: p.StartDate, EndDate: p.EndDate, PrePaddingSeconds: 60, PostPaddingSeconds: 300, RecordNewOnly: false, RecordAnyChannel: false, Days: [], KeepUpTo: 0 };
+  });
+  jf.post<{ Body: { ProgramId: string; ChannelId: string; Name: string; StartDate: string; EndDate: string } }>('/LiveTv/Timers', async (req, reply) => {
+    state.timers.push({ Id: `tm${state.timers.length + 1}`, ProgramId: req.body.ProgramId, ChannelId: req.body.ChannelId, Name: req.body.Name, StartDate: req.body.StartDate, EndDate: req.body.EndDate });
+    return reply.code(204).send();
+  });
+  jf.delete<{ Params: { id: string } }>('/LiveTv/Timers/:id', async (req, reply) => {
+    state.timers = state.timers.filter((t) => t.Id !== req.params.id);
+    return reply.code(204).send();
+  });
+  jf.get('/LiveTv/Timers', async () => ({ Items: state.timers.map((t) => ({ ...t, Status: Date.parse(t.StartDate) <= Date.now() ? 'InProgress' : 'New', ChannelName: J.channels.find((c) => c.Id === t.ChannelId)?.Name })), TotalRecordCount: state.timers.length, StartIndex: 0 }));
+  jf.post<{ Body: { ProgramId: string; ChannelId: string; Name: string; RecordNewOnly?: boolean } }>('/LiveTv/SeriesTimers', async (req, reply) => {
+    const p = programsNow().find((x) => x.Id === req.body.ProgramId);
+    state.seriesTimers.push({ Id: `st-${p?.SeriesId ?? req.body.ProgramId}`, Name: req.body.Name, ChannelId: req.body.ChannelId, RecordNewOnly: !!req.body.RecordNewOnly });
+    return reply.code(204).send();
+  });
+  jf.get('/LiveTv/SeriesTimers', async () => ({ Items: state.seriesTimers, TotalRecordCount: state.seriesTimers.length, StartIndex: 0 }));
+  jf.delete<{ Params: { id: string } }>('/LiveTv/SeriesTimers/:id', async (req, reply) => {
+    state.seriesTimers = state.seriesTimers.filter((t) => t.Id !== req.params.id);
+    return reply.code(204).send();
+  });
+  jf.get('/LiveTv/Recordings', async () => {
+    const items = state.timers
+      .filter((t) => Date.parse(t.StartDate) <= Date.now())
+      .map((t) => ({ Id: `eeee0000bbbbccccddddeeee${t.Id.padStart(8, '0')}`, Name: t.Name, Type: 'Recording', ChannelId: t.ChannelId, ChannelName: J.channels.find((c) => c.Id === t.ChannelId)?.Name, StartDate: t.StartDate, EndDate: t.EndDate, Status: Date.parse(t.EndDate) > Date.now() ? 'InProgress' : 'Completed', ProgramId: t.ProgramId, ImageTags: {} }));
+    return { Items: items, TotalRecordCount: items.length, StartIndex: 0 };
+  });
+  jf.post<{ Querystring: { liveStreamId?: string } }>('/LiveStreams/Close', async (req, reply) => {
+    if (req.query.liveStreamId) state.closedLiveStreams.push(req.query.liveStreamId);
+    return reply.code(204).send();
+  });
+  jf.post<{ Params: { id: string } }>('/UserItems/:id/Rating', async (req) => ({ Likes: true, Played: false, Key: 'k', ItemId: req.params.id }));
+  jf.get('/Videos/:id/stream', async (req, reply) => {
+    const body = opts.media?.body ?? Buffer.alloc(1000, 7);
+    const type = opts.media?.type ?? 'video/mp4';
+    const total = body.length;
+    const range = req.headers.range?.match(/bytes=(\d+)-(\d*)/);
+    const paced = (buf: Buffer) => {
+      if (!opts.mediaRateMbps) return buf;
+      const chunk = 256 * 1024;
+      let off = 0;
+      return new Readable({
+        read() {
+          if (off >= buf.length) return void this.push(null);
+          const part = buf.subarray(off, off + chunk);
+          off += part.length;
+          setTimeout(() => this.push(part), (part.length * 8) / (opts.mediaRateMbps! * 1e6) * 1000);
+        },
+      });
+    };
+    if (range) {
+      const a = Number(range[1]);
+      const b = range[2] ? Math.min(Number(range[2]), total - 1) : total - 1;
+      return reply.code(206).header('content-type', type).header('accept-ranges', 'bytes').header('content-range', `bytes ${a}-${b}/${total}`).send(paced(body.subarray(a, b + 1)));
+    }
+    return reply.header('content-type', type).header('accept-ranges', 'bytes').send(body);
+  });
+  jf.get('/videos/:id/master.m3u8', async (_req, reply) => {
+    if (opts.hlsDir) return reply.type('application/vnd.apple.mpegurl').send(readFileSync(`${opts.hlsDir}/reel.m3u8`));
+    return reply.type('application/vnd.apple.mpegurl').send('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=8000000\nmain.m3u8?PlaySessionId=ps-2\n');
+  });
+  jf.get<{ Params: { id: string; file: string } }>('/videos/:id/:file', async (req, reply) => {
+    if (!opts.hlsDir || !/^[\w.-]+\.(m4s|mp4|ts)$/.test(req.params.file)) return reply.code(404).send();
+    return reply.type(req.params.file.endsWith('ts') ? 'video/mp2t' : 'video/mp4').send(readFileSync(`${opts.hlsDir}/${req.params.file}`));
+  });
+  jf.get<{ Params: { id: string; type: string }; Querystring: { maxWidth?: string; fillWidth?: string } }>('/Items/:id/Images/:type', async (req, reply) => {
+    if (!opts.realisticImages) return reply.type('image/png').send(PNG);
+    const w = Number(req.query.fillWidth ?? req.query.maxWidth ?? 1000);
+    return reply.type('image/jpeg').send(await fakeArt(w, req.params.type === 'Primary' ? 1.5 : 0.5625, req.params.id.length + w));
+  });
+
+  // ---------------- Seerr ----------------
+  const se = Fastify({ forceCloseConnections: true });
+  lenientBodies(se);
+  se.addHook('onRequest', async (req, reply) => {
+    record(calls, req.url.startsWith('/t/p/') ? 'tmdb' : req.url.startsWith('/tudum/') ? 'netflix' : 'seerr', req);
+    if (!req.url.startsWith('/t/p/') && !req.url.startsWith('/tudum/') && req.headers['x-api-key'] !== 'seerr-key') return reply.code(401).send({ message: 'bad key' });
+  });
+  se.addHook('preHandler', async (req) => {
+    const c = calls.findLast((x) => x.path === new URL(req.url, 'http://x').pathname);
+    if (c) c.body = req.body;
+  });
+  const f = seerrFixture;
+  se.get('/api/v1/user', async () => f('users'));
+  // round 5: users for new profiles, quotas
+  se.post<{ Body: { jellyfinUserIds?: string[] } }>('/api/v1/user/import-from-jellyfin', async (req, reply) => {
+    const created = (req.body?.jellyfinUserIds ?? []).map((jid) => {
+      const u = { id: 100 + state.seerrUsers.length, jellyfinUserId: jid, username: state.users.find((x) => x.Id === jid)?.Name ?? 'user' };
+      state.seerrUsers.push(u);
+      return { id: u.id, email: `${u.username.toLowerCase()}@example.invalid`, username: u.username, jellyfinUsername: u.username, jellyfinUserId: jid, userType: 3, permissions: 32, avatar: '/a.png', createdAt: '2026-10-13T00:00:00.000Z', updatedAt: '2026-10-13T00:00:00.000Z', requestCount: 0 };
+    });
+    return reply.code(201).send(created);
+  });
+  se.get<{ Params: { jid: string } }>('/api/v1/user/jellyfin/:jid', async (req, reply) => {
+    const u = state.seerrUsers.find((x) => x.jellyfinUserId === req.params.jid);
+    return u ? { id: u.id, username: u.username, jellyfinUserId: u.jellyfinUserId, email: 'x@example.invalid', permissions: 32, avatar: '/a.png', createdAt: '2026-10-13T00:00:00.000Z', updatedAt: '2026-10-13T00:00:00.000Z', requestCount: 0 } : reply.code(404).send({ message: 'User not found' });
+  });
+  se.post<{ Params: { id: string }; Body: Record<string, unknown> }>('/api/v1/user/:id/settings/main', async (req) => {
+    const u = state.seerrUsers.find((x) => String(x.id) === req.params.id);
+    if (u) u.settings = { ...u.settings, ...req.body };
+    return { ...(u?.settings ?? {}), username: u?.username };
+  });
+  se.delete<{ Params: { id: string } }>('/api/v1/user/:id', async (req) => {
+    const u = state.seerrUsers.find((x) => String(x.id) === req.params.id);
+    state.seerrUsers = state.seerrUsers.filter((x) => x !== u);
+    return { id: Number(req.params.id), email: 'x@example.invalid', permissions: 32, avatar: '/a.png', createdAt: '2026-10-13T00:00:00.000Z', updatedAt: '2026-10-13T00:00:00.000Z', requestCount: 0 };
+  });
+  se.get('/api/v1/discover/trending', async () => f('trending'));
+  se.get<{ Querystring: Record<string, string> }>('/api/v1/discover/movies', async (req) => (req.query.watchProviders ? fakeDiscover('movie', req.query) : f('discover-movies')));
+  se.get<{ Querystring: Record<string, string> }>('/api/v1/discover/tv', async (req) => (req.query.watchProviders ? fakeDiscover('tv', req.query) : f('discover-tv')));
+  se.get('/api/v1/watchproviders/movies', async () => FAKE_PROVIDERS);
+  se.get('/api/v1/watchproviders/tv', async () => FAKE_PROVIDERS.filter((p) => p.id !== 77));
+  // Netflix's Tudum TSVs (another host in reality; any URL works since the BFF takes them from config)
+  se.get('/tudum/top10/data/all-weeks-countries.tsv', async (_req, reply) => (state.netflixDown ? reply.code(503).send('down') : reply.type('text/tab-separated-values').send(readFileSync(new URL('all-weeks-countries.tsv', NF_DIR)))));
+  se.get('/tudum/top10/data/all-weeks-global.tsv', async (_req, reply) => (state.netflixDown ? reply.code(503).send('down') : reply.type('text/tab-separated-values').send(readFileSync(new URL('all-weeks-global.tsv', NF_DIR)))));
+  se.get('/api/v1/discover/movies/upcoming', async () => f('upcoming'));
+  se.get<{ Querystring: { query: string } }>('/api/v1/search', async (req) => fakeChartSearch(req.query.query) ?? (/hana/i.test(req.query.query) ? f('search-person') : f('search')));
+  se.get<{ Params: { id: string } }>('/api/v1/movie/:id', async (req) => {
+    if (req.params.id === String(J.HARBOR_TMDB)) {
+      const h = state.harbor;
+      // re-requested after eviction: two polls of "processing", then the import lands under a NEW item id
+      if (h.state === 'requested' && ++h.polls >= 3) {
+        h.generation++;
+        h.state = 'present';
+      }
+      const base = { ...(f('movie-ashfall-unknown') as object), id: J.HARBOR_TMDB, title: 'Quiet Harbor', runtime: 1, releaseDate: '2025-02-01', posterPath: '/harbor.jpg', backdropPath: '/harborB.jpg' };
+      if (h.state === 'present') return { ...base, mediaInfo: { id: 33, tmdbId: J.HARBOR_TMDB, status: 5, jellyfinMediaId: J.harborId(h.generation) } };
+      if (h.state === 'requested') return { ...base, mediaInfo: { id: 33, tmdbId: J.HARBOR_TMDB, status: 3, downloadStatus: [{ externalId: 1, estimatedCompletionTime: '2026-10-13T00:00:10Z', mediaType: 'movie', size: 1, sizeLeft: 0, status: 'downloading', timeLeft: '0', title: 'Quiet Harbor' }] } };
+      return { ...base, mediaInfo: { id: 33, tmdbId: J.HARBOR_TMDB, status: 1 } };
+    }
+    if (req.params.id === '900002') {
+      if (!state.requested) return f('movie-ashfall-unknown');
+      const name = state.ashfallPolls.length > 1 ? state.ashfallPolls.shift()! : state.ashfallPolls[0];
+      if (name === 'movie-ashfall-available') state.ashfallInLibrary = true;
+      return f(name);
+    }
+    return { ...(f('movie-ashfall-unknown') as object), id: Number(req.params.id), title: 'The Long Meridian', mediaInfo: { id: 11, tmdbId: 900001, status: 5, status4k: opts.no4kItem ? 1 : 5, jellyfinMediaId: J.IDS.meridian, ...(opts.no4kItem ? {} : { jellyfinMediaId4k: J.IDS.meridian4k }) } };
+  });
+  se.get<{ Params: { id: string } }>('/api/v1/tv/:id', async (req, reply) => (req.params.id === '900101' ? f('tv-lowtide') : reply.code(404).send({ message: 'Unable to retrieve series.' })));
+  se.get('/api/v1/movie/:id/recommendations', async () => f('recommendations'));
+  se.get('/api/v1/person/:id', async () => f('person'));
+  se.get('/api/v1/person/:id/combined_credits', async () => f('combined-credits'));
+  se.get('/api/v1/request', async () => f('requests'));
+  se.post<{ Body: { mediaId?: number } }>('/api/v1/request', async (req, reply) => {
+    if (req.body?.mediaId === J.HARBOR_TMDB && state.harbor.state === 'evicted') {
+      state.harbor.state = 'requested';
+      state.harbor.polls = 0;
+      return reply.code(201).send(f('request-created'));
+    }
+    state.requested = true;
+    return reply.code(201).send(f('request-created'));
+  });
+  se.get('/api/v1/user/:id/watchlist', async () => f('watchlist'));
+  se.post('/api/v1/watchlist', async (_req, reply) => reply.code(201).send(f('watchlist-created')));
+  se.delete('/api/v1/watchlist/:id', async (_req, reply) => reply.code(204).send());
+  se.get<{ Params: { '*': string } }>('/t/p/*', async (req, reply) => {
+    // a hostile SVG (script + external reference): the proxy must never pass SVG through
+    if (req.params['*'].endsWith('.svg'))
+      return reply.type('image/svg+xml').send('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><script>alert(1)</script><rect width="40" height="20" fill="#c33"/></svg>');
+    if (!opts.realisticImages) return reply.type('image/png').send(PNG);
+    const [size, file] = req.params['*'].split('/');
+    const w = size === 'original' ? 2000 : Number(size.slice(1)) || 500;
+    const poster = /poster|\/[a-z]+\.jpg$/i.test(file) && !/B\.jpg|Backdrop/i.test(file);
+    return reply.type('image/jpeg').send(await fakeArt(size.startsWith('h') ? w / 1.5 : w, poster ? 1.5 : 0.5625, file.length));
+  });
+
+  await jf.listen({ port: opts.jfPort ?? 0, host: '127.0.0.1' });
+  await se.listen({ port: opts.seerrPort ?? 0, host: '127.0.0.1' });
+  const jfUrl = `http://127.0.0.1:${(jf.server.address() as AddressInfo).port}`;
+  const seerrUrl = `http://127.0.0.1:${(se.server.address() as AddressInfo).port}`;
+  return { jellyfin: jf, seerr: se, jfUrl, seerrUrl, calls, state, close: async () => void (await Promise.all([jf.close(), se.close()])) };
+}

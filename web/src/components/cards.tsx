@@ -1,0 +1,396 @@
+import React, { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { providerBadge } from '../../../shared/catalog/merge';
+import { serviceById } from '../../../shared/catalog/services';
+import { flipFrom } from '../nav/flip';
+import { pointerLeave, pointerTilt } from '../nav/focusfx';
+import { focusBackdrop } from './PageBackdrop';
+import { dwellPrefetch } from '../data/prefetch';
+import { useNavigate } from 'react-router-dom';
+import { formatRuntime, remainingLabel } from '../../../shared/resume';
+import type { Episode, Genre, ImageRef, Row, RowItem, TitleSummary } from '../../../shared/types';
+import { proc } from '../art/procedural';
+import { Focusable, FocusSection } from '../nav/spatial';
+import { Icon } from './Icon';
+import { Art, AvailabilityMark, Modal, ProgressBar } from './ui';
+import { useApp } from '../app/context';
+
+export const titlePath = (t: Pick<TitleSummary, 'kind' | 'id'>) => `/title/${t.kind}/${encodeURIComponent(t.id)}`;
+export const playPath = (t: Pick<TitleSummary, 'id'>, episodeId?: string, opts: { restart?: boolean; lane?: 'now' | 'best' } = {}) => {
+  const q = new URLSearchParams();
+  if (episodeId) q.set('episode', episodeId);
+  if (opts.restart) q.set('restart', '1');
+  if (opts.lane === 'best') q.set('lane', 'best');
+  const s = q.toString();
+  return `/play/${encodeURIComponent(t.id)}${s ? `?${s}` : ''}`;
+};
+
+/** Service chip text for a card corner ("MAX"): the service it is most popular on. */
+function serviceChip(t: TitleSummary): string | undefined {
+  const id = t.providers?.[0];
+  return id ? serviceById(id)?.chip : undefined;
+}
+
+/**
+ * The layered artwork of a focusable card (focus engine): lift wrapper (scale + lift + shadow) → idle wobble →
+ * tilt (3D, from --rx/--ry) → artwork layer and title/logo layer that parallax against the tilt, plus the sheen.
+ * Placeholder posters draw their title as a separate Jost layer, so it floats above the art like a real logo layer.
+ */
+export function FxArt({ image, title, logo, variant, w, children }: { image: ImageRef; title: string; logo?: ImageRef; variant: 'poster' | 'land'; w: number; children?: ReactNode }) {
+  const placeholder = image.kind === 'proc' && image.variant === 'poster';
+  const art: ImageRef = placeholder ? { ...image, variant: 'cover' } : image;
+  return (
+    <div className="fx-lift">
+      <div className="fx-shadow" aria-hidden="true" />
+      <div className="fx-breathe">
+        <div className={`fx-tilt card-art ${variant === 'poster' ? 'poster' : 'land'}`}>
+          <div className="fx-art">
+            <Art image={art} alt="" w={w} />
+          </div>
+          {placeholder && (
+            <div className="fx-logo poster-type" aria-hidden="true">
+              <span>{title}</span>
+            </div>
+          )}
+          {!placeholder && logo && (
+            <div className="fx-logo land-logo" aria-hidden="true">
+              <Art image={logo} alt="" w={240} />
+            </div>
+          )}
+          {children}
+          <div className="fx-sheen" aria-hidden="true" />
+          <div className="fx-edge" aria-hidden="true" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function PosterCard({ t, focusKey, caption, onOpen, onFocused }: { t: TitleSummary; focusKey?: string; caption?: string; onOpen?: () => void; onFocused?: () => void }) {
+  const nav = useNavigate();
+  const { source } = useApp();
+  const ref = useRef<HTMLDivElement>(null);
+  const chip = serviceChip(t);
+  return (
+    <Focusable
+      as="div"
+      focusKey={focusKey}
+      className="card poster-card fx"
+      onEnter={
+        onOpen ??
+        (() => {
+          flipFrom(ref.current?.parentElement ?? null);
+          nav(titlePath(t));
+        })
+      }
+      onFocused={() => {
+        dwellPrefetch(source, t.kind, t.id);
+        focusBackdrop(t.backdrop);
+        onFocused?.();
+      }}
+      onPointerMove={pointerTilt}
+      onPointerLeave={pointerLeave}
+      label={`${t.title}${t.year ? `, ${t.year}` : ''}`}
+      testId={`card-${t.id}`}
+    >
+      <FxArt image={t.poster} title={t.title} variant="poster" w={220}>
+        {chip && <span className="poster-chip">{chip}</span>}
+        <span className="poster-avail">
+          <AvailabilityMark a={t.availability} compact />
+        </span>
+        {t.user?.progress ? <ProgressBar value={t.user.progress} className="on-art" /> : null}
+      </FxArt>
+      <div className="card-meta" ref={ref}>
+        <span className="card-title">{t.title}</span>
+        <span className="card-caption">{caption ?? badgeLine(t)}</span>
+      </div>
+    </Focusable>
+  );
+}
+
+/** "#3 on Netflix" / "Popular on Max · Hulu" / year · genre */
+export function badgeLine(t: TitleSummary): string {
+  return providerBadge(t, (id) => serviceById(id)?.label ?? id) ?? [t.year || '', t.genres[0] ?? ''].filter(Boolean).join(' · ');
+}
+
+export function Top10Card({ t, rank, focusKey, onFocused }: { t: TitleSummary; rank: number; focusKey?: string; onFocused?: () => void }) {
+  const nav = useNavigate();
+  const { source } = useApp();
+  const ref = useRef<HTMLDivElement>(null);
+  return (
+    <Focusable
+      as="div"
+      focusKey={focusKey}
+      className="card top10-card fx"
+      onEnter={() => {
+        flipFrom(ref.current?.parentElement ?? null);
+        nav(titlePath(t));
+      }}
+      label={`Number ${rank}: ${t.title}`}
+      testId={`top10-${rank}`}
+      onFocused={() => (dwellPrefetch(source, t.kind, t.id), focusBackdrop(t.backdrop), onFocused?.())}
+      onPointerMove={pointerTilt}
+      onPointerLeave={pointerLeave}
+    >
+      <span className="top10-num" aria-hidden="true" data-n={rank}>
+        {rank}
+      </span>
+      <FxArt image={t.poster} title={t.title} variant="poster" w={220} />
+      <div className="card-meta" ref={ref}>
+        <span className="card-title">{t.title}</span>
+        <span className="card-caption">{badgeLine(t)}</span>
+      </div>
+    </Focusable>
+  );
+}
+
+export function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused, testPrefix = 'continue' }: { item: RowItem; focusKey?: string; removable?: boolean; onRemoved?: () => void; onFocused?: () => void; testPrefix?: string }) {
+  const nav = useNavigate();
+  const { source, toast } = useApp();
+  const [menu, setMenu] = useState(false);
+  const t = item.title;
+  const ep = item.episode;
+  const progress = ep?.user?.progress ?? t.user?.progress ?? 0;
+  const runtime = (ep?.runtimeMin ?? t.runtimeMin ?? 0) * 60;
+  const play = () => nav(playPath(t, ep?.id));
+  // Apple TV app: "Resume · 23 min left" / "Next · S1, E4" / "Just arrived"
+  const left = progress > 0.02 && runtime ? remainingLabel(progress * runtime, runtime) : '';
+  // the progress ledger keeps titles the NAS no longer has (Maintainerr evicted them): Play requests them again and
+  // resumes at the same place
+  const av = (ep?.availability ?? t.availability).state;
+  const onDemand = av !== 'ready' && av !== 'partial';
+  const caption = (progress > 0.02 ? `Resume${left ? ` · ${left}` : ''}` : item.caption ?? '') + (onDemand ? ' · On demand' : '');
+  return (
+    <>
+      <Focusable
+        as="div"
+        focusKey={focusKey}
+        className="card land-card fx"
+        onEnter={play}
+        onKeyDown={(e) => {
+          // options: ContextMenu / "i" / Tizen red key (403)
+          if (removable && (e.key === 'ContextMenu' || e.key === 'i' || e.keyCode === 403)) setMenu(true);
+        }}
+        label={`${t.title}${ep ? `, ${item.caption}` : ''}, ${Math.round(progress * 100)}% watched`}
+        testId={`${testPrefix}-${t.id}`}
+        onFocused={() => (focusBackdrop(t.backdrop), dwellPrefetch(source, t.kind, t.id, 300, ep?.id), onFocused?.())}
+        onPointerMove={pointerTilt}
+        onPointerLeave={pointerLeave}
+      >
+        <FxArt image={ep?.still ?? t.backdrop} title={t.title} logo={t.logo} variant="land" w={400}>
+          <div className="land-scrim" />
+          <span className="land-title" aria-hidden="true">{t.title}</span>
+          {progress > 0.02 ? <ProgressBar value={progress} className="on-art" /> : null}
+        </FxArt>
+        <div className="card-meta">
+          <span className="card-title">{ep ? `S${ep.season}, E${ep.number} · ${ep.title}` : t.title}</span>
+          <span className="card-caption">{caption}</span>
+        </div>
+        {removable && (
+          <button
+            className="card-more"
+            aria-label={`Options for ${t.title}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              setMenu(true);
+            }}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            ⋯
+          </button>
+        )}
+      </Focusable>
+      <Modal open={menu} onClose={() => setMenu(false)} title={t.title} focusKey={`MENU-${t.id}`}>
+        <div className="menu-list">
+          <Focusable className="btn btn-wide" onEnter={play} focusKey={`MENU-${t.id}-play`}>
+            <Icon name="play" size={18} /> {progress ? 'Resume' : 'Play'}
+          </Focusable>
+          <Focusable className="btn btn-wide" onEnter={() => nav(titlePath(t))}>
+            <Icon name="info" size={18} /> Go to {t.kind === 'show' ? 'show' : 'movie'}
+          </Focusable>
+          <Focusable
+            className="btn btn-wide"
+            testId="remove-continue"
+            onEnter={async () => {
+              setMenu(false);
+              await source.removeFromContinue(t.id);
+              toast(`Removed ${t.title} from Up Next`, 'info');
+              onRemoved?.();
+            }}
+          >
+            <Icon name="close" size={18} /> Remove from Up Next
+          </Focusable>
+        </div>
+      </Modal>
+    </>
+  );
+}
+
+export function EpisodeCard({ t, ep, focusKey, onEnter, onFocused }: { t: TitleSummary; ep: Episode; focusKey?: string; onEnter?: () => void; onFocused?: () => void }) {
+  const nav = useNavigate();
+  return (
+    <Focusable as="div" focusKey={focusKey} className="card land-card episode-card" onEnter={onEnter ?? (() => nav(playPath(t, ep.id)))} label={`${t.title}, season ${ep.season} episode ${ep.number}, ${ep.title}`} testId={`ep-${ep.id}`} onFocused={onFocused}>
+      <div className="card-art land">
+        <Art image={ep.still} alt="" w={380} />
+        <div className="land-scrim" />
+        {ep.user?.progress ? <ProgressBar value={ep.user.progress} className="on-art" /> : null}
+      </div>
+      <div className="card-meta">
+        <span className="card-title">{t.title}</span>
+        <span className="card-caption">
+          S{ep.season} · E{ep.number} {ep.title}
+        </span>
+      </div>
+    </Focusable>
+  );
+}
+
+export function GenreTile({ g, focusKey, onFocused }: { g: Genre; focusKey?: string; onFocused?: () => void }) {
+  const nav = useNavigate();
+  return (
+    <Focusable as="div" focusKey={focusKey} className="card genre-tile" onEnter={() => nav(`/genre/${g.id}`)} label={g.name} testId={`genre-${g.id}`} onFocused={onFocused}>
+      <div className="card-art land">
+        <Art image={proc(g.seed, g.name, 'still')} alt="" />
+        <span className="genre-name">{g.name}</span>
+      </div>
+    </Focusable>
+  );
+}
+
+const idle = (fn: () => void) => {
+  const ric = (window as unknown as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+  if (ric) ric(fn, { timeout: 400 });
+  else setTimeout(fn, 50);
+};
+
+const MPoster = memo(PosterCard);
+const MTop10 = memo(Top10Card);
+const MLandscape = memo(LandscapeCard);
+const MEpisode = memo(EpisodeCard);
+const MGenre = memo(GenreTile);
+
+/** Cards ahead of the focused one that stay mounted (spec: ±6), and rows mounted around the viewport (±1 screen). */
+const CARD_AHEAD = 6;
+const CARD_MIN = 8;
+
+export function RowView({ row, index, onChanged }: { row: Row; index: number; onChanged?: () => void }) {
+  const nav = useNavigate();
+  const key = `ROW-${row.id}`;
+  const ref = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(index < 3);
+  const [limit, setLimit] = useState(CARD_MIN);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return setNear(true);
+    // mount within one screen of the viewport; unmount only after the row has stayed away for a few seconds, so
+    // moving up and down through rows never mounts/unmounts the same row on consecutive key presses
+    let drop: ReturnType<typeof setTimeout> | undefined;
+    const io = new IntersectionObserver(([e]) => {
+      clearTimeout(drop);
+      if (e.isIntersecting) setNear(true);
+      else drop = setTimeout(() => setNear(false), 4000);
+    }, { rootMargin: '100% 0px 100% 0px' });
+    io.observe(el);
+    return () => (io.disconnect(), clearTimeout(drop));
+  }, []);
+  const total = row.items.length + (row.genres?.length ?? 0);
+  // grow in chunks so moving right re-renders the row once every few cards, not on every press
+  // the mount itself is deferred to idle time (there are always ≥ CARD_AHEAD cards mounted ahead of focus), so a key
+  // press never pays for mounting new cards
+  const limitRef = useRef(CARD_MIN);
+  limitRef.current = limit;
+  const grow = useCallback((i: number) => {
+    if (i + 1 + CARD_AHEAD <= limitRef.current) return;
+    const next = i + 1 + CARD_AHEAD * 2;
+    limitRef.current = next;
+    idle(() => setLimit((l) => Math.max(l, next)));
+  }, []);
+  // stable per-index focus callbacks keep the memoised cards from re-rendering when the row does
+  const cbs = useRef(new Map<number, () => void>());
+  const onFocusAt = (i: number) => {
+    let f = cbs.current.get(i);
+    if (!f) cbs.current.set(i, (f = () => grow(i)));
+    return f;
+  };
+  // pointer/touch scrolling: one measurement per frame at most
+  const scrollPending = useRef(false);
+  const onScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    if (scrollPending.current) return;
+    scrollPending.current = true;
+    const el = e.currentTarget;
+    requestAnimationFrame(() => {
+      scrollPending.current = false;
+      const card = el.firstElementChild as HTMLElement | null;
+      if (card) grow(Math.ceil((el.scrollLeft + el.clientWidth) / (card.offsetWidth + 28)));
+    });
+  };
+  return (
+    <div ref={ref} className={`row-shell row-shell-${row.layout}`} data-row-id={row.id}>
+      {!near ? (
+        <section className={`row row-${row.layout} row-placeholder`} aria-label={row.title} data-testid={`row-${row.id}`}>
+          <div className="row-head">
+            <h2 className="row-title">{row.title}</h2>
+            {row.note && <span className="row-note">{row.note}</span>}
+          </div>
+        </section>
+      ) : (
+        <FocusSection as="section" focusKey={key} className={`row row-${row.layout}`} row testId={`row-${row.id}`} ariaLabel={row.title}>
+          <div className="row-head">
+            <h2 className="row-title">
+              {row.seeAll ? (
+                <button className="row-title-link" onClick={() => nav(row.seeAll!)} aria-label={`${row.title}, see all`}>
+                  {row.title}
+                  <span className="row-chev" aria-hidden="true">›</span>
+                </button>
+              ) : (
+                row.title
+              )}
+            </h2>
+            {row.note && <span className="row-note">{row.note}</span>}
+          </div>
+          <div className="row-track" onScroll={total > limit ? onScroll : undefined} style={{ ['--rise-delay' as string]: `${Math.min(index, 6) * 40}ms` }}>
+            {row.layout === 'genre' && row.genres?.slice(0, limit).map((g, i) => <MGenre key={g.id} g={g} focusKey={`${key}-${i}`} onFocused={onFocusAt(i)} />)}
+            {row.items.slice(0, limit).map((it, i) => {
+              const fk = `${key}-${i}`;
+              const f = onFocusAt(i);
+              switch (row.layout) {
+                case 'landscape':
+                  return <MLandscape key={it.title.id + (it.episode?.id ?? '')} item={it} focusKey={fk} removable={row.removable} onRemoved={onChanged} onFocused={f} testPrefix={row.id === 'continue' || row.id === 'upnext' ? 'continue' : row.id} />;
+                case 'episode':
+                  return <MEpisode key={it.episode!.id} t={it.title} ep={it.episode!} focusKey={fk} onFocused={f} />;
+                case 'top10':
+                  return <MTop10 key={it.title.id} t={it.title} rank={i + 1} focusKey={fk} onFocused={f} />;
+                default:
+                  return <MPoster key={it.title.id} t={it.title} focusKey={fk} caption={it.caption} onFocused={f} />;
+              }
+            })}
+            {total > limit && <span className="row-more" aria-hidden="true" />}
+          </div>
+        </FocusSection>
+      )}
+    </div>
+  );
+}
+
+export function TitleGrid({ items, focusPrefix = 'GRID', empty }: { items: TitleSummary[]; focusPrefix?: string; empty?: string }) {
+  if (!items.length) return <p className="empty">{empty ?? 'Nothing here yet.'}</p>;
+  return (
+    <FocusSection focusKey={focusPrefix} className="title-grid">
+      {items.map((t, i) => (
+        <PosterCard key={t.id} t={t} focusKey={`${focusPrefix}-${i}`} />
+      ))}
+    </FocusSection>
+  );
+}
+
+export function MetaLine({ t }: { t: TitleSummary }) {
+  return (
+    <div className="meta-line">
+      <span>{t.year}</span>
+      {t.cert && <span className="cert">{t.cert}</span>}
+      {t.kind === 'movie' && t.runtimeMin ? <span>{formatRuntime(t.runtimeMin)}</span> : null}
+      {t.genres.slice(0, 3).map((g) => (
+        <span key={g}>{g}</span>
+      ))}
+    </div>
+  );
+}

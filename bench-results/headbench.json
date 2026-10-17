@@ -1,0 +1,33 @@
+{
+  "at": "2026-10-14T02:18:45.815Z",
+  "host": {
+    "cpus": 2,
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "memGB": 8,
+    "node": "v22.22.0"
+  },
+  "headMB": 512,
+  "ram": {
+    "firstByteMs": 0.037666,
+    "gbps": 5.94416603299575,
+    "dropped": true,
+    "where": "/dev/shm"
+  },
+  "diskCold": {
+    "firstByteMs": 0.247203,
+    "gbps": 4.251943209271662,
+    "dropped": true,
+    "where": "/home/claude/evsiu-cinema/.headbench",
+    "note": "posix_fadvise(DONTNEED) after fsync; a virtio disk may still be served from the host cache"
+  },
+  "diskDirect": {
+    "firstByteMs": 0.2729070001805667,
+    "gbps": 4.171201928485075,
+    "note": "O_DIRECT, no page cache"
+  },
+  "diskWarmPageCache": {
+    "firstByteMs": 0.03958,
+    "gbps": 7.827290381016079,
+    "dropped": true
+  }
+}

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 10-foot layout: dp on a 1920×1080 UI (density 2 on Fire TV / Google TV → 960×540 dp). The web app's 4rem gutter
+     at 1080p = 64 px = 32 dp. -->
+<resources>
+    <dimen name="gutter">32dp</dimen>
+    <dimen name="radius">7dp</dimen>
+    <dimen name="radius_lg">11dp</dimen>
+    <dimen name="capsule">22dp</dimen>
+    <dimen name="text_title">22sp</dimen>
+    <dimen name="text_body">12sp</dimen>
+    <dimen name="text_small">10sp</dimen>
+    <dimen name="text_time">11sp</dimen>
+    <dimen name="track_h">5dp</dimen>
+    <dimen name="btn_h">32dp</dimen>
+</resources>

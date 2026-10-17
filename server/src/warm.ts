@@ -1,0 +1,323 @@
+// Server-side pre-buffering ("warming").
+//
+// Files that live on the rclone/NzbDav mount are streamed from Usenet on first read. A browser or TV can only buffer
+// tens of MB, so instead the BFF — which mounts the same /mnt/remote read-only — reads the file sequentially from the
+// play position ahead of playback. With rclone `--vfs-cache-mode full` every byte read lands in rclone's disk cache,
+// so when Jellyfin (and the client) get there it is a local read. The read rate of these warming reads is the
+// ingest rate (Usenet → NzbDav → rclone) that smart start plans against, and the bytes actually warmed drive the
+// "Start in m:ss" countdown. While warming, ffprobe reads packet sizes of the part already cached (read_intervals)
+// so the plan uses the file's real VBR instead of an invented peak.
+//
+// Bounded: at most `maxJobs` files are warmed at once (others queue), a job never runs more than `cacheMaxBytes`
+// ahead of the play position (it waits for progress reports), and stop/cancel aborts the reads.
+import { execFile } from 'node:child_process';
+import { open, realpath } from 'node:fs/promises';
+import { binPackets, planStart, ThroughputEstimator, type PlanDecision } from '../../shared/quality/smartstart';
+import { usenetIngestMbps } from '../../shared/sim/startpath';
+
+export interface WarmConfig {
+  /** local roots the BFF may read (the read-only mount of the remote media), e.g. /mnt/remote */
+  roots: string[];
+  /** Jellyfin path prefix → local path prefix, when the containers mount it at different places */
+  pathMap: [string, string][];
+  maxJobs: number;
+  chunkBytes: number;
+  /** keep warming at most this far ahead of playback (≈ rclone --vfs-cache-max-size minus headroom) */
+  cacheMaxBytes: number;
+  /** ffprobe binary, or null to skip VBR probing */
+  ffprobe: string | null;
+  binSec: number;
+  /**
+   * prior for the Usenet ingest rate before the first measurement (Mbps), from the start-path model
+   * (shared/sim/startpath.ts usenetIngestMbps for LINE_MBPS and USENET_CONNECTIONS); used when the head is local
+   */
+  priorMbps?: number;
+}
+
+export function warmConfigFromEnv(env: NodeJS.ProcessEnv = process.env): WarmConfig {
+  return {
+    roots: (env.WARM_ROOTS ?? '/mnt/remote').split(',').map((s) => s.trim()).filter(Boolean),
+    pathMap: (env.WARM_PATH_MAP ?? '').split(',').map((p) => p.split('=').map((x) => x.trim()) as [string, string]).filter((p) => p.length === 2 && p[0] && p[1]),
+    maxJobs: Number(env.WARM_MAX_JOBS ?? 2),
+    chunkBytes: Number(env.WARM_CHUNK_MB ?? 8) * 1024 * 1024,
+    cacheMaxBytes: Number(env.VFS_CACHE_MAX_GB ?? 200) * 1e9 * 0.8,
+    ffprobe: env.FFPROBE === 'off' ? null : env.FFPROBE ?? 'ffprobe',
+    binSec: 2,
+    priorMbps: usenetIngestMbps(Number(env.LINE_MBPS ?? 223) * 0.8, { conns: Number(env.USENET_CONNECTIONS ?? 20) }),
+  };
+}
+
+export type WarmState = 'local' | 'queued' | 'warming' | 'done' | 'error' | 'cancelled';
+
+export interface WarmJobInput {
+  /** the file path as Jellyfin reports it (MediaSource.Path) */
+  path: string;
+  sizeBytes: number;
+  durationSec: number;
+  startSec: number;
+  avgMbps: number;
+  /** client link (Mbps) and link-layer cap, for the plan */
+  rClient?: number;
+  capMbps?: number;
+  clientBufferBytes?: number;
+  /** bytes from the start position that are already local (RAM head store) */
+  localBytes?: number;
+}
+
+export interface WarmStatus {
+  id: string;
+  state: WarmState;
+  sizeBytes: number;
+  startByte: number;
+  /** contiguous bytes read ahead of the play start */
+  warmedBytes: number;
+  ingestMbps: number | null;
+  bins: number[];
+  binSec: number;
+  /** null while the ingest rate is still being measured */
+  plan: PlanDecision | null;
+  /** seconds until the head start is in the cache at the current rate */
+  etaSec: number | null;
+  ready: boolean;
+  error?: string;
+}
+
+interface Job {
+  id: string;
+  input: WarmJobInput;
+  local?: string;
+  state: WarmState;
+  startByte: number;
+  offset: number;
+  playedByte: number;
+  est: ThroughputEstimator;
+  bins: number[];
+  probedToSec: number;
+  probing: boolean;
+  abort: AbortController;
+  error?: string;
+  startedAt: number;
+}
+
+type Reader = (path: string, offset: number, length: number, signal: AbortSignal) => Promise<number>;
+type Prober = (path: string, fromSec: number, durSec: number) => Promise<{ t: number; bytes: number }[]>;
+
+export class Warmer {
+  private jobs = new Map<string, Job>();
+  /** last measured ingest rate (any job), used as the starting estimate for the next play for 10 min */
+  private recent: { mbps: number; at: number } | null = null;
+  private running = 0;
+  private queue: Job[] = [];
+
+  constructor(private cfg: WarmConfig, private deps: { read?: Reader; probe?: Prober; now?: () => number } = {}) {}
+
+  /** Map a Jellyfin path to the local mount; null when the file isn't on a remote root (nothing to warm). */
+  async localPath(path: string): Promise<string | null> {
+    let p = path;
+    for (const [from, to] of this.cfg.pathMap) if (p.startsWith(from)) p = to + p.slice(from.length);
+    if (p.includes('\0') || p.split('/').includes('..')) return null;
+    let real: string;
+    try {
+      real = await realpath(p);
+    } catch {
+      return null;
+    }
+    return this.cfg.roots.some((r) => real === r || real.startsWith(r.endsWith('/') ? r : `${r}/`)) ? real : null;
+  }
+
+  async start(id: string, input: WarmJobInput): Promise<WarmStatus> {
+    this.stop(id);
+    const startByte = Math.max(0, Math.floor(input.sizeBytes * (input.startSec / Math.max(1, input.durationSec)) - input.sizeBytes * 0.005));
+    // bytes already local (RAM head store) are not read again: warming starts where they end
+    const localEnd = startByte + Math.max(0, input.localBytes ?? 0);
+    const job: Job = {
+      id, input, state: 'queued', startByte, offset: Math.min(input.sizeBytes, localEnd), playedByte: startByte, est: new ThroughputEstimator(0.35, 256 * 1024),
+      bins: [], probedToSec: input.startSec, probing: false, abort: new AbortController(), startedAt: this.now(),
+    };
+    this.jobs.set(id, job);
+    const local = await this.localPath(input.path);
+    if (!local) job.state = 'local';
+    else {
+      job.local = local;
+      this.queue.push(job);
+      this.pump();
+    }
+    return this.status(id)!;
+  }
+
+  private now(): number {
+    return this.deps.now?.() ?? Date.now();
+  }
+
+  private pump() {
+    while (this.running < this.cfg.maxJobs && this.queue.length) {
+      const job = this.queue.shift()!;
+      if (job.state !== 'queued') continue;
+      this.running++;
+      job.state = 'warming';
+      void this.run(job).finally(() => {
+        this.running--;
+        this.pump();
+      });
+    }
+  }
+
+  private async run(job: Job): Promise<void> {
+    const read: Reader = this.deps.read ?? defaultRead;
+    try {
+      while (job.offset < job.input.sizeBytes && !job.abort.signal.aborted) {
+        // don't run further ahead of playback than the cache can hold
+        if (job.offset - job.playedByte > this.cfg.cacheMaxBytes) {
+          await sleep(1000, job.abort.signal);
+          continue;
+        }
+        const len = Math.min(this.cfg.chunkBytes, job.input.sizeBytes - job.offset);
+        const t0 = this.now();
+        const n = await read(job.local!, job.offset, len, job.abort.signal);
+        job.est.add(n, Math.max(1, this.now() - t0));
+        if (job.est.count >= 2 && job.est.mbps) this.recent = { mbps: job.est.mbps, at: this.now() };
+        if (n <= 0) break;
+        job.offset += n;
+        void this.maybeProbe(job);
+      }
+      if (job.state === 'warming') job.state = job.abort.signal.aborted ? 'cancelled' : 'done';
+    } catch (e) {
+      if (job.abort.signal.aborted) job.state = 'cancelled';
+      else {
+        job.state = 'error';
+        job.error = (e as Error).message;
+      }
+    }
+  }
+
+  /** Probe packet sizes for the newly cached stretch (≥ 60 s of content at a time). */
+  private async maybeProbe(job: Job): Promise<void> {
+    const prober = this.deps.probe ?? (this.cfg.ffprobe ? ffprobePackets(this.cfg.ffprobe) : null);
+    if (!prober || job.probing) return;
+    const bytesPerSec = Math.max(1, (job.input.avgMbps * 1e6) / 8);
+    const cachedToSec = job.offset >= job.input.sizeBytes ? job.input.durationSec : Math.min(job.input.durationSec, job.input.startSec + (job.offset - job.startByte) / bytesPerSec);
+    const span = Math.floor((cachedToSec - job.probedToSec) / this.cfg.binSec) * this.cfg.binSec;
+    if (span < 60 && cachedToSec < job.input.durationSec) return;
+    if (span <= 0) return;
+    job.probing = true;
+    try {
+      const from = job.probedToSec;
+      const pk = await prober(job.local!, from, span);
+      job.bins.push(...binPackets(pk, from, this.cfg.binSec, from + span));
+      job.probedToSec = from + span;
+    } catch {
+      /* ffprobe missing or failed: the plan keeps using the average */
+    } finally {
+      job.probing = false;
+    }
+  }
+
+  /** Progress reports move the play position (warming may then run further ahead). */
+  position(id: string, positionSec: number): void {
+    const j = this.jobs.get(id);
+    if (!j) return;
+    j.playedByte = Math.max(j.startByte, Math.floor(j.input.sizeBytes * (positionSec / Math.max(1, j.input.durationSec))));
+  }
+
+  /** Update the client link estimate (the client measures passively and sends it with status polls). */
+  client(id: string, rClient?: number): void {
+    const j = this.jobs.get(id);
+    if (j && rClient && rClient > 0) j.input.rClient = rClient;
+  }
+
+  stop(id: string): void {
+    const j = this.jobs.get(id);
+    if (!j) return;
+    j.abort.abort();
+    if (j.state === 'queued' || j.state === 'warming') j.state = 'cancelled';
+    this.queue = this.queue.filter((x) => x !== j);
+    this.jobs.delete(id);
+  }
+
+  stopAll(): void {
+    for (const id of [...this.jobs.keys()]) this.stop(id);
+  }
+
+  status(id: string): WarmStatus | undefined {
+    const j = this.jobs.get(id);
+    if (!j) return undefined;
+    const warmed = j.offset - j.startByte;
+    const prior = this.recent && this.now() - this.recent.at < 10 * 60_000 ? this.recent.mbps : undefined;
+    // with the head already local there is time to measure while playing: plan at once from the model's prior
+    const modelPrior = j.input.localBytes ? this.cfg.priorMbps : undefined;
+    const ingest = j.state === 'local' ? undefined : j.est.count >= 2 || j.state === 'done' ? j.est.mbps ?? undefined : prior ?? modelPrior;
+    const measuring = j.state !== 'local' && j.state !== 'done' && ingest === undefined;
+    const plan = measuring
+      ? null
+      : planStart({
+          rIngest: j.state === 'done' ? undefined : ingest, rClient: j.input.rClient, capMbps: j.input.capMbps, bins: j.bins, binSec: this.cfg.binSec, avgMbps: j.input.avgMbps,
+          durationSec: j.input.durationSec, startSec: j.input.startSec, serverCacheBytes: this.cfg.cacheMaxBytes, clientBufferBytes: j.input.clientBufferBytes,
+          localBytes: j.input.localBytes,
+        });
+    // the countdown is bytes in the cache vs bytes the plan needs (ingest-limited); a client-limited plan is a time wait
+    const needBytes = plan && plan.bottleneck === 'ingest' ? plan.headBytes : 0;
+    // what the warmer itself has read beyond the local head is what counts against the plan's head start
+    const ingested = Math.max(0, warmed - Math.max(0, j.input.localBytes ?? 0));
+    const ready = !!plan && (plan.mode === 'now' || (plan.bottleneck === 'ingest' ? ingested >= needBytes : false));
+    const eta = plan && ingest ? Math.max(0, ((needBytes - ingested) * 8) / (ingest * 1e6)) : plan?.bottleneck === 'client' ? plan.waitSec : null;
+    return {
+      id: j.id, state: j.state, sizeBytes: j.input.sizeBytes, startByte: j.startByte, warmedBytes: warmed, ingestMbps: ingest ?? null, bins: j.bins.slice(0, 900), binSec: this.cfg.binSec,
+      plan, etaSec: eta === null ? null : Math.ceil(eta), ready, error: j.error,
+    };
+  }
+
+  get activeJobs(): number {
+    return this.running;
+  }
+}
+
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const t = setTimeout(resolve, ms);
+    signal.addEventListener('abort', () => (clearTimeout(t), resolve()), { once: true });
+  });
+}
+
+/** Sequential read of one chunk (data discarded: the point is that rclone caches it). */
+const defaultRead: Reader = async (path, offset, length, signal) => {
+  const fh = await open(path, 'r');
+  try {
+    const buf = Buffer.allocUnsafe(Math.min(length, 1024 * 1024));
+    let done = 0;
+    while (done < length && !signal.aborted) {
+      const { bytesRead } = await fh.read(buf, 0, Math.min(buf.length, length - done), offset + done);
+      if (!bytesRead) break;
+      done += bytesRead;
+    }
+    return done;
+  } finally {
+    await fh.close();
+  }
+};
+
+/** ffprobe packet sizes (all streams) for [fromSec, fromSec+durSec): `-read_intervals from%+dur`. */
+export function ffprobePackets(bin: string): Prober {
+  return (path, fromSec, durSec) =>
+    new Promise((resolve, reject) => {
+      execFile(
+        bin,
+        ['-v', 'error', '-read_intervals', `${fromSec.toFixed(3)}%+${durSec.toFixed(3)}`, '-show_entries', 'packet=pts_time,size', '-of', 'csv=p=0', path],
+        { maxBuffer: 64 * 1024 * 1024, timeout: 60_000 },
+        (err, stdout) => {
+          if (err) return reject(err);
+          resolve(parsePacketCsv(stdout));
+        },
+      );
+    });
+}
+
+export function parsePacketCsv(csv: string): { t: number; bytes: number }[] {
+  const out: { t: number; bytes: number }[] = [];
+  for (const line of csv.split('\n')) {
+    const [t, size] = line.split(',');
+    const tt = Number(t);
+    const b = Number(size);
+    if (Number.isFinite(tt) && Number.isFinite(b) && t !== '' && t !== 'N/A') out.push({ t: tt, bytes: b });
+  }
+  return out;
+}

@@ -1,0 +1,30 @@
+package com.evsiu.cinema.tv
+
+import android.content.Context
+import android.content.SharedPreferences
+
+/** Small persistent settings (server address, player options). */
+class Prefs(context: Context) {
+    private val sp: SharedPreferences = context.applicationContext.getSharedPreferences("evsiu", Context.MODE_PRIVATE)
+
+    var server: String?
+        get() = sp.getString(KEY_SERVER, null)
+        set(v) = sp.edit().apply { if (v == null) remove(KEY_SERVER) else putString(KEY_SERVER, v) }.apply()
+
+    /** Tunneled playback: the video goes from the decoder straight to the display path, A/V sync in hardware.
+     *  Best on the Shield; off by default because some Fire OS 7 firmware drops subtitles with it. */
+    var tunneling: Boolean
+        get() = sp.getBoolean(KEY_TUNNELING, false)
+        set(v) = sp.edit().putBoolean(KEY_TUNNELING, v).apply()
+
+    /** Match the display's refresh rate to the film (23.976 → 23.976 Hz). */
+    var frameRateMatching: Boolean
+        get() = sp.getBoolean(KEY_AFR, true)
+        set(v) = sp.edit().putBoolean(KEY_AFR, v).apply()
+
+    private companion object {
+        const val KEY_SERVER = "server"
+        const val KEY_TUNNELING = "tunneling"
+        const val KEY_AFR = "afr"
+    }
+}

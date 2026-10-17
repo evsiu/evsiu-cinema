@@ -1,0 +1,350 @@
+// Jellyfin 10.11 adapter built on the official @jellyfin/sdk generated clients, so every path and DTO
+// comes from the SDK (no hand-written endpoint strings). tsc --strict checks our use of the SDK models.
+import { Jellyfin, type Api } from '@jellyfin/sdk';
+import { getAuthenticationApi } from '@jellyfin/sdk/lib/utils/api/authentication-api.js';
+import { getLibraryApi } from '@jellyfin/sdk/lib/utils/api/library-api.js';
+import { getMediaInfoApi } from '@jellyfin/sdk/lib/utils/api/media-info-api.js';
+import { getMediaSegmentApi } from '@jellyfin/sdk/lib/utils/api/media-segment-api.js';
+import { getSessionApi } from '@jellyfin/sdk/lib/utils/api/session-api.js';
+import { getShowApi } from '@jellyfin/sdk/lib/utils/api/show-api.js';
+import { getUserApi } from '@jellyfin/sdk/lib/utils/api/user-api.js';
+import { getUserDataApi } from '@jellyfin/sdk/lib/utils/api/user-data-api.js';
+import { getSyncPlayApi } from '@jellyfin/sdk/lib/utils/api/sync-play-api.js';
+import { getLibraryStructureApi } from '@jellyfin/sdk/lib/utils/api/library-structure-api.js';
+import { getImageApi } from '@jellyfin/sdk/lib/utils/api/image-api.js';
+import { getLiveTvApi } from '@jellyfin/sdk/lib/utils/api/live-tv-api.js';
+import type {
+  BaseItemDto, BaseItemDtoQueryResult, DeviceProfile, MediaSegmentDto, PlaybackInfoResponse, UpdateUserItemDataDto, UserDto, UserItemDataDto, UserPolicy,
+} from '@jellyfin/sdk/lib/generated-client/models/index.js';
+import { BaseItemKind, ItemFields, ItemFilter, ItemSortBy, MediaType, MetadataRefreshMode, PlayCommand, SortOrder, type PlaystateCommand } from '@jellyfin/sdk/lib/generated-client/models/index.js';
+import axios, { type AxiosInstance } from 'axios';
+import { capsFromProbe, type ClientClass, type MediaCaps, type ProbeResults } from '../../shared/quality/caps';
+import { buildDeviceProfile as buildSharedProfile } from '../../shared/quality/profile';
+import type { Config } from './config';
+import type { IndexedItem } from './tmdbindex';
+
+export type { BaseItemDto, UserDto, MediaSegmentDto, PlaybackInfoResponse, UserItemDataDto, UserPolicy };
+
+export const DETAIL_FIELDS: ItemFields[] = [
+  ItemFields.Overview, ItemFields.Genres, ItemFields.ProviderIds, ItemFields.People, ItemFields.MediaStreams, ItemFields.MediaSources,
+  ItemFields.Chapters, ItemFields.Taglines, ItemFields.Studios, ItemFields.DateCreated, ItemFields.Trickplay, ItemFields.PrimaryImageAspectRatio,
+];
+export const LIST_FIELDS: ItemFields[] = [ItemFields.Overview, ItemFields.Genres, ItemFields.ProviderIds, ItemFields.DateCreated, ItemFields.MediaStreams];
+
+/** Capabilities from the client: full MediaCaps (current LiveSource) or flat probe results (older clients). */
+export type ClientCaps = MediaCaps | (ProbeResults & { cls?: undefined; maxBitrate?: number });
+
+export function resolveCaps(c: ClientCaps | undefined, cls: ClientClass = 'chromium'): MediaCaps {
+  if (c && 'cls' in c && c.cls) return c as MediaCaps;
+  return capsFromProbe(cls, (c as ProbeResults) ?? { h264: true, aac: true });
+}
+
+/** The shared per-class profile builder, typed as the SDK's DeviceProfile (tsc proves the shapes agree). */
+export function deviceProfileFor(caps: MediaCaps, maxBitrate?: number, burnInSubtitles = false): DeviceProfile {
+  const p: DeviceProfile = buildSharedProfile(caps, { maxBitrate, burnInSubtitles });
+  return p;
+}
+
+export class JellyfinAdapter {
+  private jf: Jellyfin;
+  private http: AxiosInstance;
+
+  constructor(private cfg: Config, http?: AxiosInstance) {
+    this.jf = new Jellyfin({
+      clientInfo: { name: 'evsiu-cinema', version: cfg.version },
+      deviceInfo: { name: 'evsiu Cinema', id: cfg.deviceId },
+    });
+    // LAN services: never route through an outbound HTTP proxy from the environment
+    this.http = http ?? axios.create({ proxy: false, timeout: 20000 });
+  }
+
+  /** Api bound to a token (user access token or the server API key). */
+  /** per-login device ids so each TV/phone is its own Jellyfin session (playback reporting, SyncPlay, remote control) */
+  private devices = new Map<string, string>();
+  bindDevice(token: string, deviceId: string): void {
+    this.devices.set(token, deviceId);
+  }
+
+  api(token?: string, deviceId?: string): Api {
+    const a = this.jf.createApi(this.cfg.jellyfinUrl, token, this.http);
+    const dev = deviceId ?? (token ? this.devices.get(token) : undefined);
+    if (dev) a.update({ deviceInfo: { name: 'evsiu Cinema', id: dev } });
+    return a;
+  }
+
+  serverApi(): Api {
+    return this.api(this.cfg.jellyfinApiKey);
+  }
+
+  authHeader(token?: string): string {
+    return this.api(token).authorizationHeader;
+  }
+
+  async listUsers(): Promise<UserDto[]> {
+    if (this.cfg.jellyfinApiKey) return (await getUserApi(this.serverApi()).getUsers({ isHidden: false, isDisabled: false })).data;
+    return (await getUserApi(this.api()).getPublicUsers()).data;
+  }
+
+  async login(username: string, password: string, deviceId?: string): Promise<{ token: string; user: UserDto }> {
+    const res = await getAuthenticationApi(this.api(undefined, deviceId)).authenticateUserByName({ authenticateUserByName: { Username: username, Pw: password } });
+    if (!res.data.AccessToken || !res.data.User) throw new Error('Jellyfin login failed');
+    if (deviceId) this.bindDevice(res.data.AccessToken, deviceId);
+    return { token: res.data.AccessToken, user: res.data.User };
+  }
+
+  async resume(token: string, userId: string, limit = 20): Promise<BaseItemDto[]> {
+    const r = await getLibraryApi(this.api(token)).getResumeItems({ userId, limit, mediaTypes: [MediaType.Video], fields: LIST_FIELDS, enableUserData: true, imageTypeLimit: 1 });
+    return r.data.Items ?? [];
+  }
+
+  async nextUp(token: string, userId: string, limit = 20): Promise<BaseItemDto[]> {
+    const r = await getShowApi(this.api(token)).getNextUp({ userId, limit, fields: LIST_FIELDS, enableUserData: true, enableResumable: false });
+    return r.data.Items ?? [];
+  }
+
+  async latest(token: string, userId: string, limit = 24): Promise<BaseItemDto[]> {
+    const r = await getLibraryApi(this.api(token)).getLatestMedia({ userId, limit, fields: LIST_FIELDS, includeItemTypes: [BaseItemKind.Movie, BaseItemKind.Series], enableUserData: true, groupItems: true });
+    return r.data;
+  }
+
+  async favorites(token: string, userId: string): Promise<BaseItemDto[]> {
+    const r = await getLibraryApi(this.api(token)).getItems({ userId, isFavorite: true, recursive: true, includeItemTypes: [BaseItemKind.Movie, BaseItemKind.Series], fields: LIST_FIELDS, enableUserData: true, sortBy: [ItemSortBy.DateCreated], sortOrder: [SortOrder.Descending] });
+    return r.data.Items ?? [];
+  }
+
+  async items(token: string, userId: string, q: { parentId?: string; searchTerm?: string; genres?: string[]; years?: number[]; is4K?: boolean; kinds?: BaseItemKind[]; limit?: number; sortBy?: ItemSortBy[]; personIds?: string[]; ids?: string[] }): Promise<BaseItemDto[]> {
+    const r = await getLibraryApi(this.api(token)).getItems({
+      userId, recursive: true, parentId: q.parentId, searchTerm: q.searchTerm, genres: q.genres, years: q.years, is4K: q.is4K, personIds: q.personIds, ids: q.ids,
+      includeItemTypes: q.kinds ?? [BaseItemKind.Movie, BaseItemKind.Series], limit: q.limit ?? 60, fields: LIST_FIELDS, enableUserData: true,
+      sortBy: q.sortBy ?? [ItemSortBy.SortName], sortOrder: [SortOrder.Ascending],
+    });
+    return r.data.Items ?? [];
+  }
+
+  /**
+   * TMDB → Jellyfin index. 10.11's /Items has no AnyProviderIdEquals filter (it was removed), so we page through
+   * everything with HasTmdbId=true + Fields=ProviderIds once and keep a map. Cheap: no images, no user data.
+   */
+  async tmdbIndex(): Promise<Map<string, IndexedItem[]>> {
+    const map = new Map<string, IndexedItem[]>();
+    const lib = getLibraryApi(this.serverApi());
+    let start = 0;
+    const page = 500;
+    for (;;) {
+      const r: { data: BaseItemDtoQueryResult } = await lib.getItems({
+        recursive: true, hasTmdbId: true, includeItemTypes: [BaseItemKind.Movie, BaseItemKind.Series], fields: [ItemFields.ProviderIds, ItemFields.Path],
+        enableImages: false, enableUserData: false, startIndex: start, limit: page, enableTotalRecordCount: true,
+      });
+      for (const it of r.data.Items ?? []) {
+        const tmdb = it.ProviderIds?.Tmdb ?? it.ProviderIds?.tmdb;
+        if (!tmdb || !it.Id) continue;
+        // one TMDB id can be several items (Seerr's 4K server imports into its own library)
+        const key = `${it.Type === BaseItemKind.Series ? 'tv' : 'movie'}:${tmdb}`;
+        map.set(key, [...(map.get(key) ?? []), { id: it.Id, path: it.Path ?? undefined }]);
+      }
+      start += page;
+      if (!r.data.Items?.length || start >= (r.data.TotalRecordCount ?? 0)) break;
+    }
+    return map;
+  }
+
+  /** Fallback when the index misses: name + year search, then match provider ids. */
+  async findByNameYear(token: string, userId: string, name: string, year: number | undefined, kind: 'movie' | 'tv', tmdbId?: number): Promise<BaseItemDto | undefined> {
+    const items = await this.items(token, userId, { searchTerm: name, years: year ? [year - 1, year, year + 1] : undefined, kinds: [kind === 'tv' ? BaseItemKind.Series : BaseItemKind.Movie], limit: 10 });
+    const byId = tmdbId ? items.find((i) => String(i.ProviderIds?.Tmdb ?? '') === String(tmdbId)) : undefined;
+    return byId ?? items.find((i) => i.Name?.toLowerCase() === name.toLowerCase() && (!year || Math.abs((i.ProductionYear ?? year) - year) <= 1));
+  }
+
+  async item(token: string, userId: string, itemId: string): Promise<BaseItemDto> {
+    return (await getLibraryApi(this.api(token)).getItem({ itemId, userId })).data;
+  }
+
+  async similar(token: string, userId: string, itemId: string): Promise<BaseItemDto[]> {
+    return (await getLibraryApi(this.api(token)).getSimilarItems({ itemId, userId, limit: 16, fields: LIST_FIELDS })).data.Items ?? [];
+  }
+
+  async seasons(token: string, userId: string, seriesId: string): Promise<BaseItemDto[]> {
+    return (await getShowApi(this.api(token)).getSeasons({ seriesId, userId, enableUserData: true })).data.Items ?? [];
+  }
+
+  async episodes(token: string, userId: string, seriesId: string, opts: { seasonId?: string; startItemId?: string; limit?: number } = {}): Promise<BaseItemDto[]> {
+    return (await getShowApi(this.api(token)).getEpisodes({ seriesId, userId, seasonId: opts.seasonId, startItemId: opts.startItemId, limit: opts.limit, fields: [ItemFields.Overview, ItemFields.MediaStreams], enableUserData: true })).data.Items ?? [];
+  }
+
+  async playbackInfo(token: string, userId: string, itemId: string, o: { startSec?: number; audioIndex?: number; subtitleIndex?: number; caps: MediaCaps; maxBitrate?: number; mediaSourceId?: string; burnInSubtitles?: boolean }): Promise<PlaybackInfoResponse> {
+    const profile = deviceProfileFor(o.caps, o.maxBitrate, o.burnInSubtitles);
+    const r = await getMediaInfoApi(this.api(token)).getPostedPlaybackInfo({
+      itemId,
+      playbackInfoDto: {
+        UserId: userId,
+        StartTimeTicks: o.startSec ? Math.round(o.startSec * 10_000_000) : undefined,
+        AudioStreamIndex: o.audioIndex,
+        SubtitleStreamIndex: o.subtitleIndex,
+        MaxStreamingBitrate: profile.MaxStreamingBitrate,
+        MediaSourceId: o.mediaSourceId,
+        DeviceProfile: profile,
+        EnableDirectPlay: true,
+        EnableDirectStream: true,
+        EnableTranscoding: true,
+        AllowVideoStreamCopy: true,
+        AllowAudioStreamCopy: true,
+        AutoOpenLiveStream: true,
+      },
+    });
+    return r.data;
+  }
+
+  async segments(token: string, itemId: string): Promise<MediaSegmentDto[]> {
+    try {
+      return (await getMediaSegmentApi(this.api(token)).getItemSegments({ itemId })).data.Items ?? [];
+    } catch {
+      return []; // no segment provider installed (intro-skipper plugin) → no skip buttons
+    }
+  }
+
+  async report(token: string, event: 'start' | 'progress' | 'pause' | 'stop', p: { itemId: string; mediaSourceId: string; playSessionId: string; positionSec: number; audioIndex?: number; subtitleIndex?: number }): Promise<void> {
+    const s = getSessionApi(this.api(token));
+    const PositionTicks = Math.round(p.positionSec * 10_000_000);
+    const base = { ItemId: p.itemId, MediaSourceId: p.mediaSourceId, PlaySessionId: p.playSessionId, PositionTicks };
+    if (event === 'start') await s.reportPlaybackStart({ playbackStartInfo: { ...base, CanSeek: true, IsPaused: false, AudioStreamIndex: p.audioIndex, SubtitleStreamIndex: p.subtitleIndex } });
+    else if (event === 'stop') await s.reportPlaybackStopped({ playbackStopInfo: base });
+    else await s.reportPlaybackProgress({ playbackProgressInfo: { ...base, CanSeek: true, IsPaused: event === 'pause', AudioStreamIndex: p.audioIndex, SubtitleStreamIndex: p.subtitleIndex } });
+  }
+
+  async setFavorite(token: string, userId: string, itemId: string, on: boolean): Promise<void> {
+    const ud = getUserDataApi(this.api(token));
+    if (on) await ud.markFavoriteItem({ itemId, userId });
+    else await ud.unmarkFavoriteItem({ itemId, userId });
+  }
+
+  async rate(token: string, userId: string, itemId: string, likes: boolean | null): Promise<void> {
+    const ud = getUserDataApi(this.api(token));
+    if (likes === null) await ud.deleteUserItemRating({ itemId, userId });
+    else await ud.updateUserItemRating({ itemId, userId, likes });
+  }
+
+  async setPlayed(token: string, userId: string, itemId: string, played: boolean): Promise<void> {
+    const ud = getUserDataApi(this.api(token));
+    if (played) await ud.markPlayedItem({ itemId, userId });
+    else await ud.markUnplayedItem({ itemId, userId });
+  }
+
+  async sessions(token: string, userId: string) {
+    return (await getSessionApi(this.api(token)).getSessions({ controllableByUserId: userId, activeWithinSeconds: 960 })).data;
+  }
+
+  async remoteCommand(token: string, sessionId: string, command: PlaystateCommand, seekSec?: number): Promise<void> {
+    await getSessionApi(this.api(token)).sendPlaystateCommand({ sessionId, command, seekPositionTicks: seekSec !== undefined ? Math.round(seekSec * 10_000_000) : undefined });
+  }
+
+  async remotePlay(token: string, sessionId: string, itemId: string, startSec?: number, mediaSourceId?: string): Promise<void> {
+    await getSessionApi(this.api(token)).play({ sessionId, playCommand: PlayCommand.PlayNow, itemIds: [itemId], startPositionTicks: startSec ? Math.round(startSec * 10_000_000) : undefined, mediaSourceId });
+  }
+
+  syncPlay(token: string) {
+    return getSyncPlayApi(this.api(token));
+  }
+
+  /**
+   * Scan the movie or show libraries now (POST /Items/{libraryId}/Refresh on each matching library root). Real-time
+   * monitoring does not see files appearing on an rclone FUSE mount, and the scheduled scan runs every 12 h, so after
+   * Radarr/Sonarr import an on-demand title we ask for the scan instead of waiting.
+   */
+  async refreshLibraries(kind: 'movie' | 'tv'): Promise<number> {
+    const folders = (await getLibraryStructureApi(this.serverApi()).getVirtualFolders()).data;
+    const want = kind === 'movie' ? 'movies' : 'tvshows';
+    const ids = folders.filter((f) => f.CollectionType === want && f.ItemId).map((f) => f.ItemId!);
+    for (const itemId of ids) await getLibraryApi(this.serverApi()).refreshItem({ itemId, metadataRefreshMode: MetadataRefreshMode.Default, imageRefreshMode: MetadataRefreshMode.Default });
+    return ids.length;
+  }
+
+  /** "Remove from Continue Watching": reset the resume position. */
+  async clearResume(token: string, userId: string, itemId: string): Promise<void> {
+    await getUserDataApi(this.api(token)).updateItemUserData({ itemId, userId, updateUserItemDataDto: { PlaybackPositionTicks: 0 } });
+  }
+
+  // ---------- round 5: progress ledger ----------
+  /** GET /UserItems/{itemId}/UserData */
+  async userData(token: string, userId: string, itemId: string): Promise<UserItemDataDto> {
+    return (await getUserDataApi(this.api(token)).getItemUserData({ itemId, userId })).data;
+  }
+
+  /** POST /UserItems/{itemId}/UserData — write the ledger's state into Jellyfin (every client then sees it) */
+  async writeUserData(token: string, userId: string, itemId: string, d: UpdateUserItemDataDto): Promise<UserItemDataDto> {
+    return (await getUserDataApi(this.api(token)).updateItemUserData({ itemId, userId, updateUserItemDataDto: d })).data;
+  }
+
+  /** a user's resumable or played movies/episodes (ledger import on login) */
+  async progressItems(token: string, userId: string, filter: 'resumable' | 'played', limit = 2000): Promise<BaseItemDto[]> {
+    const r = await getLibraryApi(this.api(token)).getItems({
+      userId, recursive: true, includeItemTypes: [BaseItemKind.Movie, BaseItemKind.Episode], filters: [filter === 'resumable' ? ItemFilter.IsResumable : ItemFilter.IsPlayed],
+      fields: [ItemFields.ProviderIds], enableUserData: true, enableImages: false, limit, sortBy: [ItemSortBy.DatePlayed], sortOrder: [SortOrder.Descending],
+    });
+    return r.data.Items ?? [];
+  }
+
+  /** provider ids for a set of items (series of the episodes above) */
+  async providerIds(token: string, userId: string, ids: string[]): Promise<Map<string, { tmdb?: number; tvdb?: number; name?: string }>> {
+    const out = new Map<string, { tmdb?: number; tvdb?: number; name?: string }>();
+    for (let i = 0; i < ids.length; i += 100) {
+      const r = await getLibraryApi(this.api(token)).getItems({ userId, ids: ids.slice(i, i + 100), fields: [ItemFields.ProviderIds], enableImages: false, enableUserData: false });
+      for (const it of r.data.Items ?? []) if (it.Id) out.set(it.Id, { tmdb: Number(it.ProviderIds?.Tmdb ?? 0) || undefined, tvdb: Number(it.ProviderIds?.Tvdb ?? 0) || undefined, name: it.Name ?? undefined });
+    }
+    return out;
+  }
+
+  /** the episode S/E of a series (after a re-import every episode has a new id) */
+  async episodeBySE(token: string, userId: string, seriesId: string, season: number, episode: number): Promise<BaseItemDto | undefined> {
+    const eps = await this.episodes(token, userId, seriesId);
+    return eps.find((e) => (e.ParentIndexNumber ?? 1) === season && e.IndexNumber === episode);
+  }
+
+  /** items with their media sources (path, size, bitrate, container) — head store candidates */
+  async mediaSources(token: string, userId: string, ids: string[]): Promise<BaseItemDto[]> {
+    if (!ids.length) return [];
+    const r = await getLibraryApi(this.api(token)).getItems({ userId, ids, fields: [ItemFields.MediaSources], enableImages: false, enableUserData: false });
+    return r.data.Items ?? [];
+  }
+
+  // ---------- round 5: profiles (server API key; Jellyfin admin API) ----------
+  async getUser(userId: string): Promise<UserDto> {
+    return (await getUserApi(this.serverApi()).getUserById({ userId })).data;
+  }
+  /** POST /Users/New */
+  async createUser(name: string, password: string): Promise<UserDto> {
+    return (await getUserApi(this.serverApi()).createUserByName({ createUserByName: { Name: name, Password: password } })).data;
+  }
+  /** POST /Users?userId= (10.11; full DTO; used for renames) */
+  async updateUser(userId: string, dto: UserDto): Promise<void> {
+    await getUserApi(this.serverApi()).updateUser({ userId, userDto: dto });
+  }
+  /** POST /Users/{userId}/Policy */
+  async updatePolicy(userId: string, policy: UserPolicy): Promise<void> {
+    await getUserApi(this.serverApi()).updateUserPolicy({ userId, userPolicy: policy });
+  }
+  /** POST /Users/Password?userId= — an admin may set it without the current one; null resets it (no PIN) */
+  async setPassword(userId: string, password: string | null): Promise<void> {
+    await getUserApi(this.serverApi()).updateUserPassword({ userId, updateUserPassword: password === null ? { ResetPassword: true } : { NewPw: password, ResetPassword: false } });
+  }
+  /** DELETE /Users/{userId} */
+  async deleteUser(userId: string): Promise<void> {
+    await getUserApi(this.serverApi()).deleteUser({ userId });
+  }
+  /** POST /UserImage?userId= — Jellyfin reads the request body as base64 image data */
+  async setUserImage(userId: string, png: Buffer): Promise<void> {
+    await getImageApi(this.serverApi()).postUserImage({ userId, body: png.toString('base64') as unknown as File }, { headers: { 'Content-Type': 'image/png' } });
+  }
+  /** DELETE /UserImage?userId= */
+  async deleteUserImage(userId: string): Promise<void> {
+    await getImageApi(this.serverApi()).deleteUserImage({ userId });
+  }
+
+  // ---------- round 5: Live TV ----------
+  liveTv(token: string) {
+    return getLiveTvApi(this.api(token));
+  }
+  /** POST /LiveStreams/Close */
+  async closeLiveStream(token: string, liveStreamId: string): Promise<void> {
+    await getMediaInfoApi(this.api(token)).closeLiveStream({ liveStreamId });
+  }
+}

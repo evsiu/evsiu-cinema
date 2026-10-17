@@ -1,0 +1,81 @@
+import '@fontsource/jost/latin-300.css';
+import '@fontsource/jost/latin-400.css';
+import '@fontsource/jost/latin-500.css';
+import '@fontsource/ibm-plex-sans/latin-400.css';
+import '@fontsource/ibm-plex-sans/latin-500.css';
+import '@fontsource/ibm-plex-sans/latin-600.css';
+import '@fontsource/ibm-plex-mono/latin-400.css';
+import './styles/tokens.css';
+import './styles/app.css';
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { App, prefetchChunks } from './App';
+import { warmTypeahead } from './data/typeahead';
+import { linkSampler } from './data/link';
+import { AppProvider, createSource } from './app/context';
+import { ServerSetup } from './app/ServerSetup';
+import { LiveSource } from './data/live/LiveSource';
+import type { CinemaSource } from '../../shared/types';
+import { initSpatialNav } from './nav/spatial';
+import { detectCaps } from './quality/detect';
+import { applyGlassMode } from './app/glass';
+import { applyLayout, glassOverride } from './app/layout';
+import './styles/apple.css';
+
+initSpatialNav();
+applyLayout();
+
+// Samsung Tizen: media/colour keys are only delivered to the app after registration (Back/arrows/Enter are always on).
+type TizenInput = { tvinputdevice?: { registerKey: (k: string) => void } };
+const tizen = (window as unknown as { tizen?: TizenInput }).tizen;
+if (tizen?.tvinputdevice) {
+  for (const k of ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaFastForward', 'MediaRewind', 'ColorF0Red', 'Info', 'ChannelUp', 'ChannelDown', 'MediaRecord']) {
+    try {
+      tizen.tvinputdevice.registerKey(k);
+    } catch {
+      /* key not supported on this model */
+    }
+  }
+}
+
+function start(source: CinemaSource) {
+  applyGlassMode(glassOverride() ?? source.getSettings().glass);
+  (window as unknown as { __evsiu: unknown }).__evsiu = { mode: source.mode, build: __BUILD_TIME__ };
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <AppProvider source={source}>
+        <App />
+      </AppProvider>
+    </StrictMode>,
+  );
+  // passive client-link sampling from real traffic starts right away (no speed test on app start)
+  linkSampler.start();
+  // after the home page settles: prefetch the code-split chunks and build the typeahead index
+  const idle = (fn: () => void) => ((window as unknown as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => void }).requestIdleCallback ?? ((f: () => void) => setTimeout(f, 0)))(fn, { timeout: 4000 });
+  setTimeout(() => idle(() => {
+    prefetchChunks();
+    idle(() => void warmTypeahead(source));
+  }), 2500);
+}
+
+Promise.all([createSource(), detectCaps().catch(() => null)]).then(([source]) => {
+  if (source) return start(source);
+  // packaged TV app, first run: ask for the home-network server address
+  const root = createRoot(document.getElementById('root')!);
+  root.render(
+    <ServerSetup
+      suggested={import.meta.env.VITE_API_BASE ?? 'http://'}
+      onDone={(base) => {
+        root.unmount();
+        start(new LiveSource(base));
+      }}
+    />,
+  );
+});
+
+// PWA: cache the shell for offline start / install. Not in the single-file demo or file:// (no SW scope there).
+if ('serviceWorker' in navigator && import.meta.env.PROD && import.meta.env.VITE_DEMO !== '1' && location.protocol.startsWith('http')) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {});
+  });
+}

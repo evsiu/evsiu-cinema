@@ -1,0 +1,231 @@
+// Settings (code-split: not needed for first paint).
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { ATTRIBUTION } from '../../../shared/catalog/services';
+import type { MockSource } from '../data/mock/MockSource';
+import { useNavigate } from 'react-router-dom';
+import { LINE_PROFILES, type LineProfile } from '../../../shared/quality/smartstart';
+import type { Settings } from '../../../shared/types';
+import { useApp } from '../app/context';
+import { applyGlassMode } from '../app/glass';
+import { forgetServer, savedServer } from '../app/ServerSetup';
+import { Icon } from '../components/Icon';
+import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
+// the round-5 sections (sharing / invites, history, security) are their own chunk, loaded when Settings opens
+const Round5Sections = lazy(() =>
+  import('./profiles5').then((m) => ({
+    default: () => (
+      <>
+        <m.SharingSection />
+        <m.HistorySection />
+        <m.SecuritySection />
+      </>
+    ),
+  })),
+);
+
+const SETTING_OPTS: { key: keyof Settings; label: string; opts: { v: Settings[keyof Settings]; label: string }[] }[] = [
+  { key: 'theme', label: 'Appearance', opts: [{ v: 'night', label: 'Night (Midnight)' }, { v: 'day', label: 'Day' }, { v: 'system', label: 'Match system' }] },
+  { key: 'quality', label: 'Streaming quality', opts: [{ v: 'auto', label: 'Auto (Direct Play first)' }, { v: 'original', label: 'Original' }, { v: '1080p', label: '1080p' }, { v: '720p', label: '720p' }] },
+  { key: 'autoplayNext', label: 'Autoplay next episode', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
+  { key: 'autoplayPreviews', label: 'Rotate featured titles', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
+  { key: 'stillWatchingAfter', label: '“Still watching?” after', opts: [{ v: 2, label: '2 episodes' }, { v: 3, label: '3 episodes' }, { v: 5, label: '5 episodes' }, { v: 99, label: 'Never' }] },
+  { key: 'defaultSubtitleLang', label: 'Subtitles', opts: [{ v: 'off', label: 'Off' }, { v: 'en', label: 'English' }, { v: 'es', label: 'Spanish' }] },
+  { key: 'subtitleSize', label: 'Subtitle size', opts: [{ v: 'small', label: 'Small' }, { v: 'medium', label: 'Medium' }, { v: 'large', label: 'Large' }] },
+  { key: 'subtitleStyle', label: 'Subtitle style', opts: [{ v: 'plain', label: 'Plain' }, { v: 'shadow', label: 'Drop shadow' }, { v: 'box', label: 'Boxed' }] },
+  { key: 'defaultLane', label: 'Default version', opts: [{ v: 'now', label: 'Play now (fast start)' }, { v: 'best', label: 'Best quality (when available)' }] },
+  { key: 'prewarm', label: 'Get titles ready while I browse', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
+  { key: 'glass', label: 'Glass effects', opts: [{ v: 'auto', label: 'Automatic' }, { v: 'full', label: 'Full (live blur)' }, { v: 'lite', label: 'Lite (faster on TVs)' }] },
+  { key: 'spoilerFree', label: 'Sports scores', opts: [{ v: true, label: 'Hidden (spoiler-free)' }, { v: false, label: 'Shown' }] },
+];
+
+const MOCK_OPTS: typeof SETTING_OPTS = [
+  { key: 'mockLine', label: 'Simulated connection', opts: (Object.keys(LINE_PROFILES) as LineProfile[]).map((k) => ({ v: k, label: LINE_PROFILES[k].label })) },
+];
+
+export default function SettingsPage() {
+  const { settings, setSettings, profile, source, setProfile } = useApp();
+  const nav = useNavigate();
+  useInitialFocus('SET-theme', []);
+  const notes = source.notifications();
+  const caps = source.caps();
+  useEffect(() => () => source.markNotificationsRead(), [source]);
+  return (
+    <div className="page settings-page" data-testid="settings-page">
+      <h1 className="page-title">Settings</h1>
+      <FocusSection focusKey="SETTINGS" className="settings-list">
+        {[...SETTING_OPTS, ...(source.mode === 'mock' ? MOCK_OPTS : [])].map((s) => {
+          const i = s.opts.findIndex((o) => o.v === settings[s.key]);
+          const cur = s.opts[Math.max(0, i)];
+          return (
+            <Focusable
+              key={s.key}
+              focusKey={`SET-${s.key}`}
+              className="setting"
+              onEnter={() => {
+                const v = s.opts[(i + 1) % s.opts.length].v;
+                setSettings({ ...settings, [s.key]: v });
+                if (s.key === 'glass') applyGlassMode(v as Settings['glass']);
+              }}
+              testId={`setting-${s.key}`}
+              label={`${s.label}: ${cur.label}`}
+            >
+              <span>{s.label}</span>
+              <span className="setting-val">
+                {cur.label} <Icon name="chevronRight" size={16} />
+              </span>
+            </Focusable>
+          );
+        })}
+        <Focusable className="setting" onEnter={() => nav('/downloads')}>
+          <span>Downloads</span>
+          <span className="setting-val">
+            {source.getDownloads().length} <Icon name="chevronRight" size={16} />
+          </span>
+        </Focusable>
+        {import.meta.env.VITE_SERVER_SETUP === '1' && (
+          <Focusable
+            className="setting"
+            onEnter={() => {
+              forgetServer();
+              location.reload();
+            }}
+            testId="change-server"
+          >
+            <span>Server address</span>
+            <span className="setting-val">{savedServer() ?? '—'}</span>
+          </Focusable>
+        )}
+        <Focusable className="setting" onEnter={() => nav('/remote')} testId="open-remote">
+          <span>Use as a remote / send to TV</span>
+          <Icon name="remote" size={16} />
+        </Focusable>
+        <Focusable className="setting" onEnter={() => nav('/browse')}>
+          <span>Browse categories</span>
+          <Icon name="chevronRight" size={16} />
+        </Focusable>
+        <Focusable
+          className="setting"
+          onEnter={() => {
+            source.logout();
+            setProfile(null);
+            nav('/profiles');
+          }}
+          testId="switch-profile"
+        >
+          <span>Switch profile</span>
+          <span className="setting-val">{profile?.name}</span>
+        </Focusable>
+      </FocusSection>
+      <Suspense fallback={null}>
+        <Round5Sections />
+      </Suspense>
+      {source.mode === 'mock' && <ConnectTmdb />}
+      <section className="settings-section" id="notifications">
+        <h2 className="row-title">Notifications</h2>
+        {notes.length === 0 && <p className="muted">Nothing yet. You’ll hear here when a requested title is ready.</p>}
+        <ul className="notes">
+          {notes.map((n) => (
+            <li key={n.id} className={n.read ? '' : 'unread'}>
+              <span className="avail avail-ready">
+                <span className="avail-mark" />
+              </span>
+              <button className="link" onClick={() => nav(`/title/${n.titleId.startsWith('s-') || n.titleId.includes('tv') ? 'show' : 'movie'}/${encodeURIComponent(n.titleId)}`)}>
+                {n.message}
+              </button>
+              <span className="muted"> · {new Date(n.at).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section className="settings-section mono muted">
+        <p>
+          Source: {source.mode === 'mock' ? 'MockSource (simulated, in-browser)' : 'Live (Jellyfin + Seerr via BFF)'} · Profile: {profile?.name}
+          {profile?.maxCert ? ` · up to ${profile.maxCert}` : ''}
+        </p>
+        <p>
+          Device: {caps.cls} · {caps.hdr.dv ? 'Dolby Vision' : caps.hdr.hdr10 ? 'HDR10' : 'SDR'}
+          {caps.hdr.hdr10plus ? ' · HDR10+' : ''} · audio {caps.passthrough ? 'passthrough' : 'decoded'}
+          {caps.networkCapMbps ? ` · Ethernet cap ${caps.networkCapMbps} Mbps` : ''} · glass {document.documentElement.dataset.glass ?? 'full'}
+        </p>
+        <p>Build {__BUILD_TIME__}</p>
+      </section>
+    </div>
+  );
+}
+
+
+/**
+ * Settings → Connect TMDB (demo only): paste a TMDB API key (v3) or read-access token (v4). The demo then calls TMDB
+ * directly from this browser and every row, title page, person and search becomes real. The key is stored only in
+ * this browser's localStorage; it is never part of the built file.
+ */
+function ConnectTmdb() {
+  const { source, bump, toast } = useApp();
+  const mock = source as unknown as MockSource;
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [connected, setConnected] = useState(!!mock.tmdbConnected);
+  return (
+    <section className="settings-section tmdb-connect" id="tmdb" data-testid="tmdb-connect">
+      <h2 className="row-title">Connect TMDB (optional)</h2>
+      <p className="muted">
+        The demo’s rows use Netflix’s official weekly Top 10 (real titles, generated artwork). With your own free TMDB key it shows what’s popular on every service right now — Netflix, Max, Disney+, Prime Video, Apple TV+, Hulu, Paramount+, Peacock — with real posters, logos, cast and trailers. The key stays in this browser only.
+      </p>
+      {connected ? (
+        <FocusSection focusKey="TMDB" className="tmdb-row" row>
+          <span className="avail avail-ready">
+            <span className="avail-mark" />
+            <span className="avail-word">Connected — rows come from TMDB</span>
+          </span>
+          <Focusable
+            className="btn btn-pill"
+            testId="tmdb-disconnect"
+            onEnter={() => {
+              mock.disconnectTmdb();
+              setConnected(false);
+              bump();
+              toast('Disconnected from TMDB', 'info');
+            }}
+          >
+            Disconnect
+          </Focusable>
+        </FocusSection>
+      ) : (
+        <FocusSection focusKey="TMDB" className="tmdb-row" row>
+          <input className="tmdb-key mono" value={key} onChange={(e) => setKey(e.target.value)} placeholder="TMDB API key (v3) or read access token (v4)" aria-label="TMDB API key or read access token" data-testid="tmdb-key" autoComplete="off" spellCheck={false} />
+          <Focusable
+            className="btn btn-pill"
+            testId="tmdb-connect-btn"
+            disabled={busy || !key.trim()}
+            onEnter={async () => {
+              setBusy(true);
+              setErr('');
+              try {
+                await mock.connectTmdb(key);
+                setConnected(true);
+                setKey('');
+                bump();
+                toast('Connected to TMDB', 'ok');
+              } catch (e) {
+                setErr((e as Error).message);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {busy ? 'Checking…' : 'Connect'}
+          </Focusable>
+        </FocusSection>
+      )}
+      {err && (
+        <p className="warn" role="alert" data-testid="tmdb-error">
+          {err}
+        </p>
+      )}
+      <p className="small muted attribution-inline">
+        {ATTRIBUTION.tmdb}. {ATTRIBUTION.justwatch}.
+      </p>
+    </section>
+  );
+}

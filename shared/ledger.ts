@@ -1,0 +1,205 @@
+// The progress ledger: one row per profile per *stable* title/episode key, so resume points and watched state
+// survive Maintainerr evicting a title and Jellyfin re-importing it under a new item id.
+//
+// Keys never use Jellyfin item ids:
+//   movie:tmdb:<tmdbId>
+//   ep:tmdb:<seriesTmdbId>:s<season>e<episode>     (ep:tvdb:<seriesTvdbId>:… when the series has no TMDB id)
+//
+// Conflict rules (pure, property-tested in tests/unit/ledger.test.ts):
+//   1. Position/duration: the event with the latest timestamp wins; an equal timestamp keeps what is stored
+//      (idempotent re-delivery, and Jellyfin's import never overrides a report made at the same instant).
+//   2. "Played" is sticky: once any source says played, later position updates (a rewatch) don't clear it.
+//      Only an explicit "mark unplayed" from a person, newer than the played mark, clears it.
+//   3. Finishing (≥ 90 %, the resume rules in shared/resume.ts) marks played and resets the position to 0.
+
+export type LedgerKind = 'movie' | 'episode';
+export type LedgerSource = 'report' | 'jellyfin' | 'import' | 'manual';
+
+export interface LedgerRow {
+  profile: string;
+  key: string;
+  kind: LedgerKind;
+  tmdb?: number;
+  tvdb?: number;
+  season?: number;
+  episode?: number;
+  title?: string;
+  episodeTitle?: string;
+  positionSec: number;
+  durationSec?: number;
+  played: boolean;
+  /** ms epoch of the event that set played */
+  playedAt?: number;
+  /** ms epoch of the event that last changed the position */
+  updatedAt: number;
+  /** last Jellyfin item id seen for this key (changes after eviction + re-import) */
+  itemId?: string;
+  /** when the state was last written back into / confirmed in Jellyfin */
+  syncedAt?: number;
+  source: LedgerSource;
+  /** removed from Continue Watching by the person (cleared by the next real progress) */
+  hidden: boolean;
+}
+
+export interface LedgerEvent {
+  key: string;
+  kind: LedgerKind;
+  tmdb?: number;
+  tvdb?: number;
+  season?: number;
+  episode?: number;
+  title?: string;
+  episodeTitle?: string;
+  positionSec?: number;
+  durationSec?: number;
+  /** true = finished; false with `explicit` = the person marked it unplayed */
+  played?: boolean;
+  explicit?: boolean;
+  /** event time, ms epoch */
+  at: number;
+  itemId?: string;
+  source: LedgerSource;
+  hide?: boolean;
+}
+
+export const movieKey = (tmdb: number): string => `movie:tmdb:${tmdb}`;
+export function episodeKey(series: { tmdb?: number; tvdb?: number }, season: number, episode: number): string | null {
+  if (series.tmdb) return `ep:tmdb:${series.tmdb}:s${season}e${episode}`;
+  if (series.tvdb) return `ep:tvdb:${series.tvdb}:s${season}e${episode}`;
+  return null;
+}
+/** every key an episode may be stored under (TMDB first, TVDB as an alias) */
+export function episodeKeys(series: { tmdb?: number; tvdb?: number }, season: number, episode: number): string[] {
+  const out: string[] = [];
+  if (series.tmdb) out.push(`ep:tmdb:${series.tmdb}:s${season}e${episode}`);
+  if (series.tvdb) out.push(`ep:tvdb:${series.tvdb}:s${season}e${episode}`);
+  return out;
+}
+
+export interface ParsedKey {
+  kind: LedgerKind;
+  db: 'tmdb' | 'tvdb';
+  id: number;
+  season?: number;
+  episode?: number;
+}
+export function parseKey(key: string): ParsedKey | null {
+  let m = key.match(/^movie:tmdb:(\d+)$/);
+  if (m) return { kind: 'movie', db: 'tmdb', id: Number(m[1]) };
+  m = key.match(/^ep:(tmdb|tvdb):(\d+):s(\d+)e(\d+)$/);
+  if (m) return { kind: 'episode', db: m[1] as 'tmdb' | 'tvdb', id: Number(m[2]), season: Number(m[3]), episode: Number(m[4]) };
+  return null;
+}
+/** the series part of an episode key ("ep:tmdb:123"), or the movie key itself */
+export const titleKeyOf = (key: string): string => key.replace(/:s\d+e\d+$/, '');
+
+/** Same thresholds as Jellyfin's defaults (shared/resume.ts): < 5 % = not started, > 90 % = finished. */
+export const LEDGER_RESUME = { minPct: 0.05, maxPct: 0.9, minDurationSec: 300 };
+
+export function finished(positionSec: number, durationSec: number | undefined, rules = LEDGER_RESUME): boolean {
+  return !!durationSec && durationSec >= rules.minDurationSec && positionSec / durationSec > rules.maxPct;
+}
+
+/** Apply one event to the stored row (or create it). Pure. */
+export function mergeProgress(prev: LedgerRow | undefined, profile: string, ev: LedgerEvent, rules = LEDGER_RESUME): LedgerRow {
+  const base: LedgerRow = prev ?? { profile, key: ev.key, kind: ev.kind, positionSec: 0, played: false, updatedAt: 0, source: ev.source, hidden: false };
+  const row: LedgerRow = {
+    ...base,
+    tmdb: base.tmdb ?? ev.tmdb,
+    tvdb: base.tvdb ?? ev.tvdb,
+    season: base.season ?? ev.season,
+    episode: base.episode ?? ev.episode,
+    title: ev.title ?? base.title,
+    episodeTitle: ev.episodeTitle ?? base.episodeTitle,
+    durationSec: ev.durationSec && ev.durationSec > 0 ? ev.durationSec : base.durationSec,
+    itemId: ev.itemId ?? base.itemId,
+  };
+  // 1. latest timestamp wins for the position
+  const newer = ev.at > base.updatedAt;
+  if (ev.positionSec !== undefined && newer) {
+    row.positionSec = Math.max(0, ev.positionSec);
+    row.updatedAt = ev.at;
+    row.source = ev.source;
+    // real progress brings a title back to Continue Watching
+    if (ev.positionSec > 0) row.hidden = false;
+  }
+  // 3. finishing marks played and resets the position
+  const done = ev.played === true || (ev.positionSec !== undefined && newer && finished(ev.positionSec, row.durationSec, rules));
+  if (done) {
+    if (!row.played || (row.playedAt ?? 0) < ev.at) row.playedAt = ev.at;
+    row.played = true;
+    if (newer || ev.at >= base.updatedAt) {
+      row.positionSec = 0;
+      row.updatedAt = Math.max(row.updatedAt, ev.at);
+    }
+  } else if (ev.played === false && ev.explicit && ev.at >= (row.playedAt ?? 0)) {
+    // 2. sticky played: only an explicit, newer "unplayed" clears it
+    row.played = false;
+    row.playedAt = undefined;
+    if (newer) row.updatedAt = ev.at;
+  }
+  if (ev.hide !== undefined && ev.at >= base.updatedAt) row.hidden = ev.hide;
+  return row;
+}
+
+/** Fraction watched, for cards (0 when finished or unknown duration). */
+export function rowProgress(r: Pick<LedgerRow, 'positionSec' | 'durationSec'>): number {
+  return r.durationSec ? Math.min(1, r.positionSec / r.durationSec) : 0;
+}
+
+/** In the resume window (5 %..90 %) and not hidden. */
+export function resumable(r: LedgerRow, rules = LEDGER_RESUME): boolean {
+  if (r.hidden || !r.durationSec || r.positionSec <= 0) return false;
+  const p = r.positionSec / r.durationSec;
+  return p >= rules.minPct && p <= rules.maxPct;
+}
+
+/** "Resume S2 · E4 · 31 min left · On demand" */
+export function resumeCaption(r: Pick<LedgerRow, 'season' | 'episode' | 'positionSec' | 'durationSec'>, onNas: boolean): string {
+  const parts = ['Resume'];
+  if (r.season !== undefined && r.episode !== undefined) parts.push(`S${r.season} · E${r.episode}`);
+  if (r.durationSec) parts.push(`${Math.max(1, Math.round((r.durationSec - r.positionSec) / 60))} min left`);
+  if (!onNas) parts.push('On demand');
+  return parts.join(' · ');
+}
+
+export interface LedgerExport {
+  format: 'evsiu-ledger';
+  version: 1;
+  profile: string;
+  profileName?: string;
+  exportedAt: string;
+  rows: Omit<LedgerRow, 'profile'>[];
+}
+
+export function exportRows(profile: string, rows: LedgerRow[], profileName?: string, now = Date.now()): LedgerExport {
+  return { format: 'evsiu-ledger', version: 1, profile, profileName, exportedAt: new Date(now).toISOString(), rows: rows.map(({ profile: _p, ...r }) => r) };
+}
+
+/** Validate an export file and turn its rows into events (merging uses the normal conflict rules). */
+export function importEvents(data: unknown): LedgerEvent[] {
+  const d = data as Partial<LedgerExport> | null;
+  if (!d || d.format !== 'evsiu-ledger' || d.version !== 1 || !Array.isArray(d.rows)) throw new Error('Not an evsiu ledger export (format "evsiu-ledger", version 1)');
+  const out: LedgerEvent[] = [];
+  for (const r of d.rows) {
+    if (!r || typeof r.key !== 'string' || !parseKey(r.key) || typeof r.updatedAt !== 'number') continue;
+    out.push({
+      key: r.key, kind: r.kind === 'episode' ? 'episode' : 'movie', tmdb: r.tmdb, tvdb: r.tvdb, season: r.season, episode: r.episode, title: r.title, episodeTitle: r.episodeTitle,
+      positionSec: Number(r.positionSec) || 0, durationSec: r.durationSec, at: r.updatedAt, source: 'import', hide: !!r.hidden,
+    });
+    if (r.played) out.push({ key: r.key, kind: r.kind === 'episode' ? 'episode' : 'movie', played: true, at: r.playedAt ?? r.updatedAt, source: 'import' });
+  }
+  return out;
+}
+
+/** Jellyfin user data written back when an item (re)appears. */
+export function userDataFor(r: LedgerRow): { PlaybackPositionTicks: number; Played: boolean; LastPlayedDate: string } {
+  return { PlaybackPositionTicks: Math.round(r.positionSec * 10_000_000), Played: r.played, LastPlayedDate: new Date(Math.max(r.updatedAt, r.playedAt ?? 0)).toISOString() };
+}
+
+/** Does Jellyfin's copy need the ledger's state? (different position by > 5 s, or played differs) */
+export function needsWriteBack(r: LedgerRow, jf: { positionSec?: number; played?: boolean } | undefined): boolean {
+  if (!jf) return true;
+  if (!!jf.played !== r.played) return true;
+  return Math.abs((jf.positionSec ?? 0) - r.positionSec) > 5;
+}

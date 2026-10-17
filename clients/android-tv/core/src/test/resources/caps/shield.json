@@ -1,0 +1,56 @@
+{
+  "cls": "generic",
+  "video": {
+    "h264": true,
+    "hevc": true,
+    "hevcMain10": true,
+    "av1": false,
+    "vp9": true,
+    "maxWidth": 3840,
+    "h264Level": 52,
+    "hevcLevel": 153
+  },
+  "hdr": {
+    "hdr10": true,
+    "hdr10plus": false,
+    "hlg": true,
+    "dv": true,
+    "dvRequiresFallback": false
+  },
+  "audio": {
+    "aac": true,
+    "opus": true,
+    "flac": true,
+    "ac3": true,
+    "eac3": true,
+    "eac3Atmos": true,
+    "truehd": true,
+    "dts": true,
+    "maxChannels": 8,
+    "ac4": false,
+    "lpcm": true,
+    "dtsHd": true
+  },
+  "passthrough": true,
+  "losslessBitstream": true,
+  "nativeHls": true,
+  "containers": [
+    "mkv",
+    "mp4",
+    "m4v",
+    "ts",
+    "mov",
+    "webm"
+  ],
+  "native": {
+    "platform": "android-tv",
+    "appVersion": "0.1.0",
+    "manufacturer": "NVIDIA",
+    "model": "SHIELD Android TV",
+    "sdkInt": 30,
+    "fireTv": false,
+    "deviceClass": "shield",
+    "tunneling": true,
+    "frameRateMatching": "surface"
+  }
+}

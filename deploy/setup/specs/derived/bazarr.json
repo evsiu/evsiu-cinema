@@ -1,0 +1,209 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Bazarr API (derived from source)",
+    "version": "1.6.2",
+    "x-derived-from": "morpheus65535/bazarr@bfe4593b04caa16eb4a09c2a233777b0bd7723b6: bazarr/api/system/settings.py (POST form: \"settings-<section>-<key>\", languages-enabled, languages-profiles JSON, notifications-providers; the route is @hide-den from Bazarr's runtime Swagger), bazarr/api/system/languages_profiles.py, bazarr/api/utils.py (X-API-KEY), bazarr/app/config.py (validators)."
+  },
+  "paths": {
+    "/api/system/settings": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "general"
+                  ],
+                  "properties": {
+                    "general": {
+                      "type": "object"
+                    },
+                    "radarr": {
+                      "type": "object"
+                    },
+                    "sonarr": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "minProperties": 1,
+                "additionalProperties": false,
+                "patternProperties": {
+                  "^settings-(general|radarr|sonarr|opensubtitlescom|podnapisi|auth|subsync|translator|proxy|analytics|backup)-[a-z0-9_]+$": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    ]
+                  }
+                },
+                "properties": {
+                  "languages-enabled": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z]{2,3}$"
+                    }
+                  },
+                  "languages-profiles": {
+                    "type": "string",
+                    "x-json-content": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "profileId",
+                          "name",
+                          "items",
+                          "mustContain",
+                          "mustNotContain"
+                        ],
+                        "properties": {
+                          "profileId": {
+                            "type": "integer"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "cutoff": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "id",
+                                "language"
+                              ],
+                              "properties": {
+                                "id": {
+                                  "type": "integer"
+                                },
+                                "language": {
+                                  "type": "string",
+                                  "pattern": "^[a-z]{2,3}$"
+                                },
+                                "audio_exclude": {
+                                  "type": "string",
+                                  "enum": [
+                                    "True",
+                                    "False"
+                                  ]
+                                },
+                                "audio_only_include": {
+                                  "type": "string",
+                                  "enum": [
+                                    "True",
+                                    "False"
+                                  ]
+                                },
+                                "hi": {
+                                  "type": "string",
+                                  "enum": [
+                                    "True",
+                                    "False"
+                                  ]
+                                },
+                                "forced": {
+                                  "type": "string",
+                                  "enum": [
+                                    "True",
+                                    "False"
+                                  ]
+                                }
+                              }
+                            }
+                          },
+                          "mustContain": {
+                            "type": "array"
+                          },
+                          "mustNotContain": {
+                            "type": "array"
+                          },
+                          "originalFormat": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "tag": {
+                            "type": "string",
+                            "nullable": true
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "notifications-providers": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "saved"
+          }
+        }
+      }
+    },
+    "/api/system/languages/profiles": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "profileId",
+                      "name"
+                    ],
+                    "properties": {
+                      "profileId": {
+                        "type": "integer"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

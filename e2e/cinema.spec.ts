@@ -1,0 +1,385 @@
+// End-to-end against the production build + BFF in MODE=mock (MockSource in the browser), Chromium.
+import { expect, test, type Page } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+
+const SHOTS = 'test-results/screens';
+mkdirSync(SHOTS, { recursive: true });
+const shot = (page: Page, name: string) => page.screenshot({ path: `${SHOTS}/${name}.png` });
+
+async function signIn(page: Page, who: 'edison' | 'guest' | 'kids' = 'edison', speed = 6) {
+  await page.goto(`/profiles?mockSpeed=${speed}`);
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`/profiles?mockSpeed=${speed}`);
+  await expect(page.getByTestId(`profile-${who}`)).toBeVisible();
+  if (who === 'edison') {
+    // D-pad: Edison is focused first; Enter opens the PIN pad
+    await expect(page.getByTestId('profile-edison')).toHaveAttribute('data-focused', 'true');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('pin-dots')).toBeVisible();
+    for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
+  } else {
+    await page.getByTestId(`profile-${who}`).click();
+  }
+  await expect(page.getByTestId('home')).toBeVisible();
+}
+
+const video = (page: Page) => page.evaluate(() => {
+  const v = (window as unknown as { __evsiuPlayer?: { video: HTMLVideoElement } }).__evsiuPlayer?.video;
+  return v ? { t: v.currentTime, paused: v.paused, ready: v.readyState, src: v.currentSrc } : null;
+});
+
+async function waitPlaying(page: Page, minT = 0.5) {
+  await expect.poll(async () => (await video(page))?.t ?? 0, { timeout: 30_000 }).toBeGreaterThan(minT);
+}
+
+// the spatial-nav focus (data-focused) moves in the key's frame; DOM focus follows right after that frame
+const focusedRow = (page: Page) => page.evaluate(() => (document.querySelector('[data-focused="true"]')?.closest('[data-row]') as HTMLElement | null)?.dataset.testid ?? null);
+
+test.describe.configure({ mode: 'serial' });
+
+test('profiles → PIN → home with hero and ≥8 rows', async ({ page }) => {
+  await page.goto('/profiles?mockSpeed=6');
+  await page.evaluate(() => localStorage.clear());
+  await page.goto('/profiles');
+  await expect(page.getByText('Who’s watching?')).toBeVisible();
+  await expect(page.getByTestId('profile-kids')).toBeVisible();
+  await page.keyboard.press('ArrowRight'); // show focus ring (D-pad mode)
+  await page.keyboard.press('ArrowLeft');
+  await shot(page, '01-profiles-1080');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('pin-dots')).toBeVisible();
+  await page.getByTestId('pin-1').click();
+  await page.getByTestId('pin-2').click();
+  await shot(page, '02-pin-1080');
+  await page.getByTestId('pin-3').click();
+  await page.getByTestId('pin-4').click();
+  await expect(page.getByTestId('home')).toBeVisible();
+  await expect(page.getByTestId('hero')).toBeVisible();
+  await expect(page.locator('[data-testid^="row-"]')).toHaveCount(await page.locator('[data-testid^="row-"]').count());
+  expect(await page.locator('[data-testid^="row-"]').count()).toBeGreaterThanOrEqual(8);
+  // Apple TV app order: Up Next, Netflix's official charts (real titles), trending, categories, then your NAS rows
+  for (const id of ['upnext', 'netflix-top10-movie', 'netflix-top10-tv', 'trending', 'cat-action', 'nas', 'mylist', 'preparing', 'leaving']) await expect(page.getByTestId(`row-${id}`)).toBeVisible();
+  await expect(page.getByTestId('row-netflix-top10-movie')).toContainText('UNABOMBER');
+  await expect(page.getByTestId('attribution')).toContainText('Netflix');
+  await expect(page.getByTestId('hero-play')).toHaveAttribute('data-focused', 'true');
+  await page.waitForTimeout(700);
+  await shot(page, '03-home-1080');
+});
+
+test('D-pad: arrows move focus across rows; Enter opens a title; Backspace goes back', async ({ page }) => {
+  await signIn(page);
+  await page.keyboard.press('ArrowDown');
+  expect(await focusedRow(page)).toBe('row-upnext'); // Apple-TV-style Up Next queue comes first
+  await page.keyboard.press('ArrowDown');
+  expect(await focusedRow(page)).toBe('row-netflix-top10-movie');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  const focused = await page.evaluate(() => document.querySelector('[data-focused="true"]')?.getAttribute('data-testid'));
+  // …and DOM focus (screen readers) lands on the same element right after the frame
+  await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe(focused);
+  expect(focused).toBe('top10-3');
+  await page.waitForTimeout(500);
+  await shot(page, '04-home-dpad-top10-1080');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/title\//);
+  await expect(page.getByTestId('title-play')).toHaveAttribute('data-focused', 'true');
+  await page.keyboard.press('Backspace');
+  await expect(page.getByTestId('home')).toBeVisible();
+  // focus is restored to where we were (Top 10); going up through the rows and the hero reaches the glass tab bar
+  const active = () => page.evaluate(() => document.querySelector('[data-focused="true"]')?.getAttribute('data-testid') ?? '');
+  await expect.poll(active).not.toBe('');
+  for (let i = 0; i < 10 && !(await active()).startsWith('tab-'); i++) await page.keyboard.press('ArrowUp');
+  expect((await active()).startsWith('tab-')).toBe(true);
+});
+
+test('sidebar (tvOS 17.2+): Left at the first column opens it on the current page, Right closes it and restores focus; Back on a top-level page opens it; services open service pages', async ({ page }) => {
+  await signIn(page);
+  await page.keyboard.press('ArrowDown'); // Up Next
+  const before = await page.evaluate(() => document.querySelector('[data-focused="true"]')?.getAttribute('data-testid'));
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByTestId('sidebar')).toHaveAttribute('data-open', 'true');
+  await expect(page.getByTestId('sb-home')).toHaveAttribute('data-focused', 'true');
+  await expect(page.locator('html')).toHaveClass(/sidebar-open/);
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByTestId('sidebar')).toHaveAttribute('data-open', 'false');
+  await expect.poll(() => page.evaluate(() => document.querySelector('[data-focused="true"]')?.getAttribute('data-testid'))).toBe(before);
+  // Back on Home opens it; Down walks to the services; Enter opens the Netflix page
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('sidebar')).toHaveAttribute('data-open', 'true');
+  for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowDown');
+  await expect(page.getByTestId('sb-service-netflix')).toHaveAttribute('data-focused', 'true');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('service-page')).toHaveAttribute('data-service', 'netflix');
+  await expect(page.getByTestId('sidebar')).toHaveAttribute('data-open', 'false');
+  await expect(page.getByTestId('row-netflix-top10')).toContainText('UNABOMBER');
+  // a service the demo has no data for explains how to get it
+  await page.getByTestId('sidebar-toggle').click();
+  await page.getByTestId('sb-service-max').click();
+  await expect(page.getByTestId('service-unavailable')).toContainText('Connect TMDB');
+});
+
+test('focus engine: the focused poster lifts, tilts toward the move and relaxes; titles only under the focused poster; backdrop follows focus', async ({ page }) => {
+  await signIn(page);
+  await page.evaluate(() => {
+    document.documentElement.classList.remove('glass-lite');
+  });
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowRight');
+  const card = page.locator('.fx.is-focused').first();
+  await expect(card).toBeVisible();
+  // tilt toward the move (rotateY > 0 moving right), then flat again after the 600 ms relax
+  expect(Number(await card.evaluate((el) => (el as HTMLElement).style.getPropertyValue('--ry')))).toBeGreaterThan(0);
+  await expect.poll(() => card.evaluate((el) => Number((el as HTMLElement).style.getPropertyValue('--ry'))), { timeout: 3000 }).toBe(0);
+  const lift = await card.locator('.fx-lift').evaluate((el) => getComputedStyle(el).transform);
+  expect(lift).not.toBe('none');
+  await expect(card.locator('.card-meta')).toHaveCSS('opacity', '1');
+  await expect(page.locator('.top10-card:not(.is-focused) .card-meta').first()).toHaveCSS('opacity', '0');
+  await expect.poll(() => page.locator('.page-backdrop .pb-layer.on img').count(), { timeout: 3000 }).toBeGreaterThan(0);
+});
+
+test('play a Ready title: resume-free start, skip intro, scrub with trickplay, back → Continue Watching', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/title/movie/m-meridian');
+  await expect(page.getByTestId('title-page')).toBeVisible();
+  await expect(page.getByText('On your NAS').first()).toBeVisible();
+  await page.waitForTimeout(500);
+  await shot(page, '05-title-ready-1080');
+  await page.keyboard.press('Enter'); // Play is focused
+  await expect(page.getByTestId('video-player')).toBeVisible();
+  await waitPlaying(page);
+  // movies use HLS through hls.js (MSE blob URL) in Chromium
+  expect((await video(page))!.src).toMatch(/^blob:/);
+  expect(await page.evaluate(() => (window as unknown as { __evsiuHls?: boolean; __evsiuPlayer: { session: { url: string } } }).__evsiuPlayer.session.url)).toContain('reel.m3u8');
+  // Intro segment 4–16 s → Skip Intro appears and takes focus
+  const skip = page.getByTestId('skip-segment');
+  await expect(skip).toBeVisible({ timeout: 20_000 });
+  await expect(skip).toHaveText(/Skip Intro/);
+  await shot(page, '06-player-skip-intro-1080');
+  await expect(skip).toHaveAttribute('data-focused', 'true');
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await video(page))!.t).toBeGreaterThanOrEqual(15.5);
+  // after the skip button goes away focus parks on the scrubber; Right → trickplay thumbnail + seek +10 s
+  await expect(page.getByTestId('scrubber')).toHaveAttribute('data-focused', 'true');
+  const before = (await video(page))!.t;
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByTestId('trickplay')).toBeVisible();
+  await shot(page, '07-player-trickplay-1080');
+  await expect.poll(async () => (await video(page))!.t, { timeout: 5_000 }).toBeGreaterThan(before + 8);
+  // tracks panel
+  await page.getByTestId('vp-tracks').click();
+  await expect(page.getByTestId('tracks-panel')).toBeVisible();
+  await page.getByTestId('sub-en').click();
+  await shot(page, '08-player-tracks-1080');
+  await page.keyboard.press('Escape'); // closes panel
+  await expect(page.getByTestId('tracks-panel')).toHaveCount(0);
+  const pos = (await video(page))!.t;
+  expect(pos).toBeGreaterThan(25);
+  await page.keyboard.press('Escape'); // leaves player (reports stop)
+  await expect(page.getByTestId('title-page')).toBeVisible();
+  await page.goto('/');
+  const card = page.getByTestId('continue-m-meridian');
+  await expect(card).toBeVisible();
+  const pct = Number(await card.getByRole('progressbar').getAttribute('aria-valuenow'));
+  expect(pct).toBeGreaterThan(30);
+  await card.scrollIntoViewIfNeeded();
+  await shot(page, '09-continue-watching-1080');
+  // resume prompt on next play
+  await page.goto('/play/m-meridian');
+  await expect(page.getByTestId('resume-prompt')).toBeVisible();
+  await shot(page, '10-resume-prompt-1080');
+  await page.getByTestId('resume-yes').click();
+  await expect.poll(async () => (await video(page))!.t).toBeGreaterThan(pos - 2);
+});
+
+test('episodes: next-episode card with countdown at the credits', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/title/show/s-lowtide');
+  await expect(page.getByTestId('section-episodes')).toBeVisible();
+  await page.waitForTimeout(400);
+  await shot(page, '11-title-show-episodes-1080');
+  await page.goto('/play/s-lowtide?episode=s-lowtide-s1e4');
+  await waitPlaying(page);
+  expect((await video(page))!.src).toMatch(/reel.*\.(webm|mp4)/); // episodes: direct play
+  await page.evaluate(() => {
+    (window as unknown as { __evsiuPlayer: { video: HTMLVideoElement } }).__evsiuPlayer.video.currentTime = 52.5;
+  });
+  await expect(page.getByTestId('next-card')).toBeVisible();
+  await expect(page.getByTestId('next-card')).toContainText('Next episode in');
+  await shot(page, '12-player-next-episode-1080');
+  await page.getByTestId('next-play').click();
+  await expect(page).toHaveURL(/episode=s-lowtide-s1e5/);
+});
+
+test('search "hana morikawa" → person → On-demand title → Play → Preparing steps → plays', async ({ page }) => {
+  await signIn(page, 'edison', 6);
+  await page.goto('/search');
+  await page.getByTestId('search-input').fill('hana morikawa');
+  await expect(page.getByTestId('top-hit')).toContainText('Hana Morikawa');
+  await shot(page, '13-search-person-1080');
+  await page.getByTestId('top-hit').click();
+  await expect(page.getByTestId('person-page')).toBeVisible();
+  await expect(page.getByTestId('credits-P-OD')).toContainText('Ashfall');
+  await page.waitForTimeout(400);
+  await shot(page, '14-person-1080');
+  await page.getByTestId('credits-P-OD').getByTestId('card-m-ashfall').click();
+  await expect(page.getByTestId('title-page')).toBeVisible();
+  await expect(page.getByText(/On demand · ~1 min/).first()).toBeVisible();
+  await shot(page, '15-title-ondemand-1080');
+  await page.getByTestId('title-play').click();
+  const prep = page.getByTestId('prepare');
+  await expect(prep).toBeVisible();
+  const seen = new Set<string>();
+  const pcts: number[] = [];
+  for (let i = 0; i < 60; i++) {
+    // read without auto-waiting: the prepare view disappears when playback starts
+    const snap = await page.evaluate(() => {
+      const el = document.querySelector('[data-testid="prepare"]');
+      return el ? { step: el.getAttribute('data-step')!, pct: Number(document.querySelector('[data-testid="prepare-pct"]')?.textContent?.replace('%', '') ?? 0) } : null;
+    });
+    if (!snap) break;
+    const step = snap.step;
+    seen.add(step);
+    pcts.push(snap.pct);
+    if (step === 'mounted' && !seen.has('shot')) {
+      seen.add('shot');
+      await shot(page, '16-preparing-1080');
+    }
+    await page.waitForTimeout(150);
+  }
+  // 'requested' usually happened before Play was pressed: opening the title pre-warms it (round 2)
+  expect([...seen]).toEqual(expect.arrayContaining(['searching', 'found', 'mounted']));
+  expect(pcts.filter(Boolean)).toEqual([...pcts.filter(Boolean)].sort((a, b) => a - b)); // monotonic
+  await waitPlaying(page);
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('On your NAS').first()).toBeVisible(); // flipped to Ready
+});
+
+test('My List add/remove from the title page', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/title/movie/m-lemon');
+  const btn = page.getByTestId('title-mylist');
+  await expect(btn).toHaveAttribute('aria-pressed', 'false');
+  await btn.click();
+  await expect(btn).toHaveAttribute('aria-pressed', 'true');
+  await page.goto('/mylist');
+  await expect(page.getByTestId('card-m-lemon')).toBeVisible();
+  await shot(page, '17-mylist-1080');
+  await page.goto('/title/movie/m-lemon');
+  await page.getByTestId('title-mylist').click();
+  await expect(page.getByTestId('title-mylist')).toHaveAttribute('aria-pressed', 'false');
+  await page.goto('/mylist');
+  await expect(page.getByTestId('mylist-page')).toBeVisible();
+  await expect(page.getByTestId('card-m-lemon')).toHaveCount(0);
+});
+
+test('browse with filters', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/browse');
+  const count = page.getByTestId('result-count');
+  await expect(count).toHaveText(/\d+ titles/);
+  const all = Number((await count.textContent())!.split(' ')[0]);
+  await page.getByTestId('filter-kind').click(); // All → Movies
+  await page.getByTestId('filter-decade').click(); // Any → 2020s
+  await expect(page).toHaveURL(/kind=movie/);
+  await expect(page).toHaveURL(/decade=2020/);
+  await expect.poll(async () => Number((await count.textContent())!.split(' ')[0])).toBeLessThan(all);
+  await page.getByTestId('filter-reset').click();
+  await expect.poll(async () => Number((await count.textContent())!.split(' ')[0])).toBe(all);
+  await page.getByTestId('filter-kind').click();
+  await page.getByTestId('filter-where').click(); // On your NAS
+  await expect(page).toHaveURL(/where=nas/);
+  // the grid re-renders when the fetch for the new filter lands: poll until every card is on the NAS
+  const labels = () => page.locator('.title-grid [data-availability]').evaluateAll((els) => els.map((e) => e.getAttribute('data-availability')));
+  await expect.poll(async () => (await labels()).every((l) => l === 'ready' || l === 'partial')).toBe(true);
+  expect((await labels()).length).toBeGreaterThan(5);
+  await page.mouse.move(10, 10);
+  await shot(page, '18-browse-filters-1080');
+  await page.goto('/genre/scifi');
+  await expect(page.getByTestId('genre-page')).toBeVisible();
+  await page.waitForTimeout(400);
+  await shot(page, '19-genre-1080');
+});
+
+test('kids profile hides R-rated titles everywhere', async ({ page }) => {
+  await signIn(page, 'kids');
+  await page.waitForTimeout(500);
+  await shot(page, '20-kids-home-1080');
+  const cards = await page.locator('[data-testid^="card-"], [data-testid^="top10-"]').count();
+  expect(cards).toBeGreaterThan(5);
+  for (const r of ['m-ashfall', 'm-copper', 'm-marrow', 'm-kiln', 'm-glasshouse', 's-lowtide']) await expect(page.getByTestId(`card-${r}`)).toHaveCount(0);
+  await page.goto('/search');
+  await page.getByTestId('search-input').fill('ashfall');
+  await expect(page.getByText(/No matches/)).toBeVisible();
+  await page.getByTestId('search-input').fill('bolt');
+  await expect(page.getByTestId('top-hit')).toContainText('Bolt & Fern');
+  await page.goto('/title/movie/m-ashfall');
+  await expect(page.getByText('not available on this profile')).toBeVisible();
+});
+
+test('other screens render: shows, live guide, sports, settings', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/shows');
+  await expect(page.getByTestId('page-show')).toBeVisible();
+  await page.waitForTimeout(500);
+  await shot(page, '21-shows-1080');
+  await page.goto('/live');
+  await expect(page.getByTestId('live-page')).toBeVisible();
+  await page.waitForTimeout(600);
+  await shot(page, '22-live-guide-1080');
+  await page.goto('/sports');
+  await expect(page.getByTestId('event-e-nightrace')).toBeVisible();
+  await page.waitForTimeout(600);
+  await shot(page, '23-sports-1080');
+  await page.goto('/settings');
+  await page.getByTestId('setting-theme').click(); // Night → Day
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'day');
+  await page.goto('/');
+  await page.waitForTimeout(600);
+  await shot(page, '24-home-day-theme-1080');
+});
+
+test.describe('phone 390×844 (touch)', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  test('home / search / title / player at phone width', async ({ page }) => {
+    await signIn(page, 'guest');
+    const noHScroll = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+    await expect(page.locator('.phonebar')).toBeVisible();
+    await expect(page.getByTestId('tabbar').locator('.tabbar')).toBeHidden();
+    expect(await noHScroll()).toBe(true);
+    await page.waitForTimeout(500);
+    await shot(page, '30-phone-home');
+    await page.getByTestId('ptab-search').tap();
+    await page.getByTestId('search-input').fill('90s sci-fi');
+    await expect(page.getByTestId('interpretation')).toContainText('1990s · Sci-Fi');
+    expect(await noHScroll()).toBe(true);
+    await shot(page, '31-phone-search');
+    await page.getByTestId('top-hit').tap();
+    await expect(page.getByTestId('title-page')).toBeVisible();
+    expect(await noHScroll()).toBe(true);
+    await page.waitForTimeout(400);
+    await shot(page, '32-phone-title');
+    await page.goto('/title/show/s-lanterns');
+    await page.getByTestId('section-episodes').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    await shot(page, '33-phone-episodes');
+    await page.goto('/play/m-tessellate');
+    await waitPlaying(page);
+    await page.locator('.vp').tap();
+    await shot(page, '34-phone-player');
+  });
+});
+
+test('PWA: manifest, icons and service worker are served', async ({ request }) => {
+  const m = await request.get('/manifest.webmanifest');
+  expect(m.ok()).toBe(true);
+  const manifest = await m.json();
+  expect(manifest.name).toBe('evsiu Cinema');
+  expect(manifest.display).toBe('standalone');
+  for (const i of manifest.icons) expect((await request.get(`/${i.src}`)).ok()).toBe(true);
+  const sw = await request.get('/sw.js');
+  expect(sw.ok()).toBe(true);
+  expect(await sw.text()).toContain('evsiu-cinema-v1');
+  const cfg = await (await request.get('/api/config')).json();
+  expect(cfg.mode).toBe('mock');
+});

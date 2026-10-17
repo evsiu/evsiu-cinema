@@ -1,0 +1,773 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Cleanuparr API (derived from source)",
+    "version": "2.10.11",
+    "x-derived-from": "Cleanuparr/Cleanuparr@9f324ead2a732f3a5ed1ddc36448c661d6b98263 (v2.10.11): code/backend/Cleanuparr.Api/Features/Auth/Controllers/AuthController.cs + Contracts/Requests/{CreateAccount,Login}Request.cs; Features/Arr/Controllers/ArrConfigController.cs + Contracts/Requests/ArrInstanceRequest.cs; Features/DownloadClient/Controllers/DownloadClientController.cs + CreateDownloadClientRequest.cs; Features/QueueCleaner/Controllers/QueueCleanerConfigController.cs + UpdateQueueCleanerConfigRequest.cs; Auth/ApiKeyAuthenticationDefaults.cs; Json/CleanuparrJsonConfiguration.cs (JsonStringEnumConverter); frontend arr-app-meta.ts (version options)."
+  },
+  "paths": {
+    "/api/auth/status": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "setupCompleted"
+                  ],
+                  "properties": {
+                    "setupCompleted": {
+                      "type": "boolean"
+                    },
+                    "plexLinked": {
+                      "type": "boolean"
+                    },
+                    "authBypassActive": {
+                      "type": "boolean"
+                    },
+                    "oidcEnabled": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/setup/account": {
+      "post": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "username",
+                  "password"
+                ],
+                "properties": {
+                  "username": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 50
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 128
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "201": {
+            "description": "Created"
+          }
+        }
+      }
+    },
+    "/api/auth/setup/complete": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "username",
+                  "password"
+                ],
+                "properties": {
+                  "username": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "requiresTwoFactor"
+                  ],
+                  "properties": {
+                    "requiresTwoFactor": {
+                      "type": "boolean"
+                    },
+                    "loginToken": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "tokens": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "accessToken": {
+                          "type": "string"
+                        },
+                        "refreshToken": {
+                          "type": "string"
+                        },
+                        "expiresIn": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/configuration/{kind}": {
+      "get": {
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "radarr",
+                "sonarr",
+                "sportarr",
+                "lidarr",
+                "readarr",
+                "whisparr"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "instances"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    },
+                    "failedImportMaxStrikes": {
+                      "type": "integer"
+                    },
+                    "instances": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "name",
+                          "url"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "version": {
+                            "type": "number"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          },
+                          "apiKey": {
+                            "type": "string"
+                          },
+                          "externalUrl": {
+                            "type": "string",
+                            "nullable": true
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/configuration/{kind}/instances": {
+      "post": {
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "radarr",
+                "sonarr",
+                "sportarr",
+                "lidarr",
+                "readarr",
+                "whisparr"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "url",
+                  "apiKey",
+                  "version"
+                ],
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "url": {
+                    "type": "string",
+                    "pattern": "^https?://"
+                  },
+                  "apiKey": {
+                    "type": "string",
+                    "minLength": 1,
+                    "not": {
+                      "pattern": "••••••••"
+                    }
+                  },
+                  "version": {
+                    "type": "number",
+                    "enum": [
+                      6,
+                      4,
+                      3,
+                      2,
+                      0.4,
+                      1
+                    ]
+                  },
+                  "externalUrl": {
+                    "type": "string",
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "201": {
+            "description": "Created"
+          }
+        }
+      }
+    },
+    "/api/configuration/{kind}/instances/{id}": {
+      "put": {
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "radarr",
+                "sonarr",
+                "sportarr",
+                "lidarr",
+                "readarr",
+                "whisparr"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "url",
+                  "apiKey",
+                  "version"
+                ],
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "url": {
+                    "type": "string",
+                    "pattern": "^https?://"
+                  },
+                  "apiKey": {
+                    "type": "string",
+                    "minLength": 1,
+                    "not": {
+                      "pattern": "••••••••"
+                    }
+                  },
+                  "version": {
+                    "type": "number",
+                    "enum": [
+                      6,
+                      4,
+                      3,
+                      2,
+                      0.4,
+                      1
+                    ]
+                  },
+                  "externalUrl": {
+                    "type": "string",
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/configuration/download_client": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "clients"
+                  ],
+                  "properties": {
+                    "clients": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "name",
+                          "typeName"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "typeName": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string"
+                          },
+                          "host": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "username": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "password": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "apiKey": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "urlBase": {
+                            "type": "string",
+                            "nullable": true
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "typeName",
+                  "host"
+                ],
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "typeName": {
+                    "type": "string",
+                    "enum": [
+                      "qBittorrent",
+                      "Deluge",
+                      "Transmission",
+                      "uTorrent",
+                      "rTorrent",
+                      "Sabnzbd"
+                    ]
+                  },
+                  "host": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "username": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "password": {
+                    "type": "string",
+                    "nullable": true,
+                    "not": {
+                      "pattern": "••••••••"
+                    }
+                  },
+                  "apiKey": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "urlBase": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "externalUrl": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "downloadDirectorySource": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "downloadDirectoryTarget": {
+                    "type": "string",
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "201": {
+            "description": "Created"
+          }
+        }
+      }
+    },
+    "/api/configuration/download_client/{id}": {
+      "put": {
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "typeName",
+                  "host"
+                ],
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "typeName": {
+                    "type": "string",
+                    "enum": [
+                      "qBittorrent",
+                      "Deluge",
+                      "Transmission",
+                      "uTorrent",
+                      "rTorrent",
+                      "Sabnzbd"
+                    ]
+                  },
+                  "host": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "username": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "password": {
+                    "type": "string",
+                    "nullable": true,
+                    "not": {
+                      "pattern": "••••••••"
+                    }
+                  },
+                  "apiKey": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "urlBase": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "externalUrl": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "downloadDirectorySource": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "downloadDirectoryTarget": {
+                    "type": "string",
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/configuration/queue_cleaner": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "cronExpression": {
+                    "type": "string"
+                  },
+                  "useAdvancedScheduling": {
+                    "type": "boolean"
+                  },
+                  "failedImport": {
+                    "type": "object",
+                    "properties": {
+                      "maxStrikes": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 65535
+                      },
+                      "ignorePrivate": {
+                        "type": "boolean"
+                      },
+                      "deletePrivate": {
+                        "type": "boolean"
+                      },
+                      "changeCategory": {
+                        "type": "boolean"
+                      },
+                      "skipIfNotFoundInClient": {
+                        "type": "boolean"
+                      },
+                      "patterns": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "patternMode": {
+                        "type": "string"
+                      },
+                      "forceImport": {
+                        "type": "boolean"
+                      },
+                      "forceImportMaxTries": {
+                        "type": "integer"
+                      }
+                    }
+                  },
+                  "downloadingMetadataMaxStrikes": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "errored": {
+                    "type": "object",
+                    "properties": {
+                      "maxStrikes": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 65535
+                      },
+                      "ignorePrivate": {
+                        "type": "boolean"
+                      },
+                      "deletePrivate": {
+                        "type": "boolean"
+                      },
+                      "changeCategory": {
+                        "type": "boolean"
+                      },
+                      "skipIfNotFoundInClient": {
+                        "type": "boolean"
+                      },
+                      "patterns": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "patternMode": {
+                        "type": "string"
+                      },
+                      "forceImport": {
+                        "type": "boolean"
+                      },
+                      "forceImportMaxTries": {
+                        "type": "integer"
+                      }
+                    }
+                  },
+                  "processNoContentId": {
+                    "type": "boolean"
+                  },
+                  "ignoredDownloads": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    }
+  }
+}

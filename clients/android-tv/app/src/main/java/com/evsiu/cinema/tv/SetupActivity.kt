@@ -1,0 +1,102 @@
+package com.evsiu.cinema.tv
+
+import android.app.Activity
+import android.content.Intent
+import android.os.Bundle
+import android.view.KeyEvent
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.widget.Button
+import android.widget.EditText
+import android.widget.TextView
+import com.evsiu.cinema.core.ServerCheck
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+
+/**
+ * First run: ask for the home-network server address and check it like the Tizen package does (live mode, not via
+ * the Cloudflare tunnel). The address is saved and MainActivity loads the web UI from it.
+ */
+class SetupActivity : Activity() {
+    private val io = Executors.newSingleThreadExecutor()
+    private lateinit var field: EditText
+    private lateinit var connect: Button
+    private lateinit var status: TextView
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_setup)
+        field = findViewById(R.id.server)
+        connect = findViewById(R.id.connect)
+        status = findViewById(R.id.status)
+        val prefs = Prefs(this)
+        field.setText(prefs.server ?: BuildConfig.DEFAULT_SERVER.ifEmpty { "http://" })
+        field.setSelection(field.text.length)
+        connect.setOnClickListener { submit() }
+        field.setOnEditorActionListener { _, actionId, event ->
+            if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE || event?.keyCode == KeyEvent.KEYCODE_ENTER) {
+                submit()
+                true
+            } else {
+                false
+            }
+        }
+        field.requestFocus()
+    }
+
+    private fun show(msg: String?) {
+        status.text = msg ?: ""
+        status.visibility = if (msg == null) View.GONE else View.VISIBLE
+    }
+
+    private fun submit() {
+        val base = ServerCheck.normalize(field.text.toString())
+        if (base == null) {
+            show(getString(R.string.setup_bad_address))
+            return
+        }
+        connect.isEnabled = false
+        connect.setText(R.string.setup_checking)
+        show(null)
+        io.execute {
+            val result = check(base)
+            runOnUiThread {
+                connect.isEnabled = true
+                connect.setText(R.string.setup_connect)
+                when (result) {
+                    is ServerCheck.Result.Ok -> {
+                        Prefs(this).server = result.base
+                        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
+                        finish()
+                    }
+                    is ServerCheck.Result.Refused -> show(result.message)
+                }
+            }
+        }
+    }
+
+    private fun check(base: String): ServerCheck.Result {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL("$base/api/config").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 5000
+                readTimeout = 5000
+                instanceFollowRedirects = true
+                setRequestProperty("Accept", "application/json")
+            }
+            val code = conn.responseCode
+            val body = if (code == 200) conn.inputStream.bufferedReader().use { it.readText() } else null
+            ServerCheck.interpret(base, code, body)
+        } catch (_: Exception) {
+            ServerCheck.Result.Refused(getString(R.string.setup_unreachable))
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    override fun onDestroy() {
+        io.shutdownNow()
+        super.onDestroy()
+    }
+}

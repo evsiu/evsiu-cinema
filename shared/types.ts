@@ -1,0 +1,769 @@
+// Domain model shared by the SPA (MockSource / LiveSource) and the BFF.
+// Everything the UI renders is expressed in these types; the BFF maps Jellyfin + Seerr DTOs into them.
+
+import type { MediaCaps } from './quality/caps';
+import type { QualityPath, SourceInfo } from './quality/path';
+import type { LineProfile } from './quality/smartstart';
+import type { PrewarmReason, PrewarmResult } from './prewarm';
+import type { IndexEntry } from './search/local-index';
+
+export type TitleKind = 'movie' | 'show';
+export type Lane = 'now' | 'best';
+
+/** One of the two quality lanes: "Play now" (4K WEB-DL, E-AC-3 Atmos) or "Best quality" (4K remux, lossless audio via the 4K server). */
+export interface QualityLane {
+  lane: Lane;
+  label: string;
+  availability: Availability;
+  video: string;
+  audio: string;
+  container?: string;
+  sizeGb?: number;
+  bitrateMbps?: number;
+  peakMbps?: number;
+  /** lossless object audio (TrueHD Atmos / DTS-HD MA) */
+  lossless: boolean;
+  source?: SourceInfo;
+}
+
+export interface RemoteDevice {
+  id: string;
+  name: string;
+  client: string;
+  /** this browser/TV */
+  isSelf?: boolean;
+  /** can bitstream TrueHD/DTS-HD (e.g. NVIDIA Shield with the Jellyfin Android TV app) */
+  lossless?: boolean;
+  nowPlaying?: string;
+  supportsRemoteControl: boolean;
+}
+
+export type RemoteCommand = 'PlayPause' | 'Pause' | 'Unpause' | 'Stop' | 'NextTrack' | 'PreviousTrack' | 'Seek' | 'Rewind' | 'FastForward';
+
+export interface WatchGroup {
+  id: string;
+  name: string;
+  participants: string[];
+  state: 'Idle' | 'Waiting' | 'Paused' | 'Playing';
+}
+
+export interface WatchTogether {
+  list(): Promise<WatchGroup[]>;
+  create(name: string): Promise<WatchGroup>;
+  join(groupId: string): Promise<WatchGroup>;
+  leave(): Promise<void>;
+  /** queue the current item for the group */
+  setQueue(itemId: string, startSec: number): Promise<void>;
+  pause(): Promise<void>;
+  unpause(): Promise<void>;
+  seek(positionSec: number): Promise<void>;
+  /** group state changes + commands from other members */
+  subscribe(cb: (e: { type: 'pause' | 'unpause' | 'seek' | 'group'; positionSec?: number; group?: WatchGroup; from?: string }) => void): () => void;
+}
+
+/** Where a title stands relative to the NAS. Always rendered as mark + word, never color alone. */
+export type AvailabilityState =
+  | 'ready' // on the NAS (Jellyfin has it)
+  | 'partial' // show with some seasons/episodes on the NAS
+  | 'ondemand' // in TMDB, not on NAS, can be requested
+  | 'requested' // request exists, awaiting approval / not yet grabbed
+  | 'preparing' // being fetched (NzbDav mount / torrent download)
+  | 'unavailable'; // blocklisted / declined / failed
+
+export interface Availability {
+  state: AvailabilityState;
+  /** 0..1 progress while preparing */
+  progress?: number;
+  /** estimated seconds until playable */
+  etaSec?: number;
+  /** Tier 0 = Usenet via NzbDav (fast), Tier 1 = torrent (slow) */
+  tier?: 'usenet' | 'torrent';
+  /** optional extra wording, e.g. "Declined" */
+  note?: string;
+}
+
+export type ImageRef =
+  | { kind: 'proc'; seed: string; label: string; variant: 'poster' | 'cover' | 'backdrop' | 'person' | 'still' | 'logo' }
+  | { kind: 'url'; url: string; blurhash?: string };
+
+export interface UserState {
+  /** 0..1 */
+  progress?: number;
+  positionSec?: number;
+  played?: boolean;
+  inMyList?: boolean;
+  rating?: Rating;
+}
+
+export type Rating = 'down' | 'up' | 'love';
+
+export interface TitleSummary {
+  /** stable id inside evsiu Cinema: `tmdb-<n>` for TMDB-backed titles, `jf-<guid>` for library-only items, mock ids otherwise */
+  id: string;
+  kind: TitleKind;
+  tmdbId?: number;
+  jellyfinId?: string;
+  title: string;
+  year: number;
+  genres: string[];
+  /** certification, e.g. PG-13, TV-MA */
+  cert?: string;
+  runtimeMin?: number;
+  /** 0..10 */
+  score?: number;
+  popularity?: number;
+  overview: string;
+  poster: ImageRef;
+  backdrop: ImageRef;
+  availability: Availability;
+  /** 4K, HDR10+, Dolby Vision, Atmos, CC, AD */
+  badges?: string[];
+  user?: UserState;
+  /** ISO date Maintainerr will evict this title */
+  leavingOn?: string;
+  addedOn?: string;
+  language?: string;
+  collection?: string;
+  studio?: string;
+  /** title logo art (TMDB logos); the UI falls back to the title in Jost Light */
+  logo?: ImageRef;
+  /** services where it is popular / available (service ids, best first) — "Popular on Max · Hulu" */
+  providers?: string[];
+  /** official chart positions, e.g. { netflix: 3 } — "#3 on Netflix" */
+  official?: Record<string, number>;
+  /** a local preview / trailer the hero may fade in, muted, after 3 s of focus (never a YouTube embed) */
+  preview?: string;
+}
+
+export interface Credit {
+  personId: string;
+  name: string;
+  role: string; // character or job
+  department: 'Acting' | 'Directing' | 'Writing' | 'Production' | 'Other';
+  photo: ImageRef;
+}
+
+export type { PrewarmReason, PrewarmResult, IndexEntry, MediaCaps, QualityPath, SourceInfo };
+
+export interface Episode {
+  id: string;
+  showId: string;
+  season: number;
+  number: number;
+  title: string;
+  overview: string;
+  runtimeMin: number;
+  still: ImageRef;
+  availability: Availability;
+  user?: UserState;
+  airDate?: string;
+  jellyfinId?: string;
+}
+
+export interface Season {
+  number: number;
+  name: string;
+  episodes: Episode[];
+  availability: Availability;
+}
+
+export interface TitleDetail extends TitleSummary {
+  tagline?: string;
+  cast: Credit[];
+  crew: Credit[];
+  seasons?: Season[];
+  audioLanguages: string[];
+  subtitleLanguages: string[];
+  source?: { container: string; video: string; audio: string; sizeGb?: number; bitrateMbps?: number; path?: string };
+  extras: { id: string; title: string; kind: 'Trailer' | 'Featurette' | 'Behind the scenes' | 'Version'; runtimeMin: number }[];
+  /** the episode Play/Resume would start for a show */
+  nextEpisodeId?: string;
+  lanes?: QualityLane[];
+  collectionId?: string;
+}
+
+export interface PersonCredit {
+  title: TitleSummary;
+  role: string;
+  department: Credit['department'];
+}
+
+export interface Person {
+  id: string;
+  tmdbId?: number;
+  name: string;
+  knownFor: string;
+  bio: string;
+  born?: string;
+  photo: ImageRef;
+  credits: PersonCredit[];
+}
+
+export interface Profile {
+  id: string;
+  name: string;
+  avatarSeed: string;
+  /** one of the 28 built-in art-glass avatars (shared/avatars.ts); falls back to one derived from the name */
+  avatar?: string;
+  /** an uploaded picture (stored as the Jellyfin user image) */
+  image?: ImageRef;
+  isAdmin: boolean;
+  isKids: boolean;
+  /** highest allowed certification, e.g. 'PG' */
+  maxCert?: string;
+  hasPin: boolean;
+}
+
+// ---------- round 5: profiles & sharing ----------
+export interface ProfileLimits {
+  /** simultaneous streams (Jellyfin MaxActiveSessions; also enforced by the BFF) */
+  maxStreams?: number;
+  /** cap for streams outside the home network (Tailscale / remote), Mbps — the home upload is 18 Mbps in total */
+  remoteMbps?: number;
+  /** Seerr request quotas: requests per `quotaDays` */
+  movieQuota?: number;
+  tvQuota?: number;
+  quotaDays?: number;
+}
+
+export interface AdminProfile extends Profile {
+  limits: ProfileLimits;
+  createdAt?: string;
+  createdBy?: string;
+  /** created by redeeming this invite */
+  inviteId?: string;
+  seerrUserId?: number;
+  /** has 2FA enrolled (admins) */
+  twoFactor?: boolean;
+}
+
+export interface NewProfileInput {
+  name: string;
+  /** 4–8 digits; empty = no PIN */
+  pin?: string;
+  avatar?: string;
+  /** a kids profile: highest certification allowed (G, PG, PG-13, TV-Y, TV-Y7, TV-G, TV-PG, TV-14) */
+  kidsMax?: string | null;
+  limits?: ProfileLimits;
+}
+
+export interface ProfilePatch {
+  name?: string;
+  /** a new PIN; null removes it */
+  pin?: string | null;
+  avatar?: string;
+  kidsMax?: string | null;
+  limits?: ProfileLimits;
+}
+
+export interface Invite {
+  id: string;
+  label?: string;
+  createdAt: string;
+  expiresAt: string;
+  maxUses: number;
+  uses: number;
+  revoked: boolean;
+  kidsMax?: string;
+  limits?: ProfileLimits;
+  /** active = can still be redeemed */
+  active: boolean;
+}
+
+export interface CreatedInvite {
+  invite: Invite;
+  /** shown once: XXXX-XXXX-XXXX */
+  code: string;
+  url: string;
+  /** QR code of the link (server-rendered SVG), absent in the demo */
+  qrSvg?: string;
+}
+
+/** what an invitee sees before redeeming (no secrets) */
+export interface InvitePublic {
+  valid: boolean;
+  reason?: string;
+  label?: string;
+  serverName: string;
+  expiresAt?: string;
+  kids?: boolean;
+}
+
+export interface RedeemInput {
+  name: string;
+  pin?: string;
+  avatar?: string;
+}
+
+export interface AuditEntry {
+  id: number;
+  at: string;
+  actor?: string;
+  actorName?: string;
+  action: string;
+  target?: string;
+  ip?: string;
+  ok: boolean;
+  detail?: Record<string, unknown>;
+}
+
+export interface TwoFactorStatus {
+  /** an authenticator app is set up */
+  enrolled: boolean;
+  /** this session passed a code recently (admin actions are allowed) */
+  verified: boolean;
+  /** admin actions need 2FA (enrolled, or REQUIRE_ADMIN_2FA) */
+  required: boolean;
+}
+
+export interface TwoFactorSetup {
+  secret: string;
+  uri: string;
+  /** QR code of `uri` as an SVG string (server-rendered), absent in the demo */
+  qrSvg?: string;
+}
+
+export interface ProtectedTitleView {
+  titleId?: string;
+  title: string;
+  kind: 'movie' | 'series';
+  reason: string;
+  viewers: { profile: string; name: string; state: 'watching' | 'finished' | 'abandoned'; lastActivity: string; place?: string }[];
+  keepEpisodes: { season: number; episode: number; assumed?: boolean }[];
+  protectedUntil: string;
+}
+
+export type RowLayout = 'landscape' | 'poster' | 'top10' | 'episode' | 'genre' | 'event';
+
+export interface RowItem {
+  title: TitleSummary;
+  /** for Next Up / episode rows */
+  episode?: Episode;
+  caption?: string;
+}
+
+export interface Row {
+  id: string;
+  title: string;
+  layout: RowLayout;
+  items: RowItem[];
+  /** optional: genre tiles */
+  genres?: Genre[];
+  /** removable rows (Continue Watching) allow per-item removal */
+  removable?: boolean;
+  seeAll?: string;
+  /** small line under the row title (e.g. "Official · US · week of 2026-10-04") */
+  note?: string;
+  /** the service a row speaks for */
+  service?: string;
+}
+
+export interface HomeData {
+  hero: TitleSummary[];
+  rows: Row[];
+  /** data-source attribution lines shown at the foot of the page (TMDB / JustWatch / Netflix) */
+  attribution?: string[];
+}
+
+export interface ServicePage extends HomeData {
+  service: { id: string; label: string };
+  /** the service could not be resolved / has no data source here (demo without TMDB) */
+  unavailable?: string;
+}
+
+export interface Genre {
+  id: string;
+  name: string;
+  tmdbMovieId?: number;
+  tmdbTvId?: number;
+  seed: string;
+}
+
+export interface BrowseFilters {
+  kind?: TitleKind | 'all';
+  genre?: string;
+  decade?: number; // 1990
+  minScore?: number;
+  maxRuntime?: number;
+  minRuntime?: number;
+  is4k?: boolean;
+  language?: string;
+  where?: 'all' | 'nas' | 'ondemand';
+  sort?: 'popular' | 'newest' | 'oldest' | 'az' | 'score' | 'added';
+  page?: number;
+}
+
+export interface SearchResults {
+  query: string;
+  interpretation?: string; // "90s · Sci-Fi"
+  corrected?: string; // typo correction actually used
+  top?: SearchHit;
+  people: Person[];
+  movies: TitleSummary[];
+  shows: TitleSummary[];
+  genres: Genre[];
+}
+
+export type SearchHit = { type: 'title'; title: TitleSummary } | { type: 'person'; person: Person } | { type: 'genre'; genre: Genre };
+
+export interface SportsEvent {
+  id: string;
+  league: string;
+  title: string;
+  startsAt: string;
+  status: 'live' | 'upcoming' | 'replay';
+  /** airing on a live channel (Sportarr event matched to the guide) */
+  channel?: { id: string; number: number | string; name: string; live: boolean; programId?: string };
+  /** final or current score; hidden while spoiler-free is on */
+  score?: string;
+  art: ImageRef;
+  availability: Availability;
+  titleId?: string;
+}
+
+export interface LiveProgram {
+  id: string;
+  title: string;
+  start: string;
+  end: string;
+  genre?: string;
+  /** "S3 · E12 · The Long Night" */
+  episode?: string;
+  overview?: string;
+  isSports?: boolean;
+  isNews?: boolean;
+  isKids?: boolean;
+  isMovie?: boolean;
+  /** first airing (not a rerun) */
+  isNew?: boolean;
+  /** recurring series (series recordings) */
+  seriesId?: string;
+  /** a recording is scheduled / running for this airing */
+  timerId?: string;
+  seriesTimerId?: string;
+}
+
+export interface LiveChannel {
+  id: string;
+  /** "7.1" for antenna sub-channels, "1004" for streaming (M3U) channels */
+  number: number | string;
+  name: string;
+  logoSeed: string;
+  logo?: ImageRef;
+  /** where it comes from: an antenna through the HDHomeRun, or a free streaming (FAST) playlist */
+  source?: 'antenna' | 'streaming' | 'iptv';
+  favorite?: boolean;
+  hd?: boolean;
+  programs: LiveProgram[];
+}
+
+export interface Recording {
+  /** a playable title id */
+  id: string;
+  title: string;
+  episode?: string;
+  channelId: string;
+  channelName: string;
+  start: string;
+  end: string;
+  status: 'recording' | 'completed' | 'failed';
+  programId?: string;
+  seriesTimerId?: string;
+  image?: ImageRef;
+  /** seconds watched / total */
+  progress?: number;
+}
+
+export interface Timer {
+  id: string;
+  programId: string;
+  channelId: string;
+  channelName: string;
+  title: string;
+  start: string;
+  end: string;
+  status: 'scheduled' | 'recording' | 'conflict';
+  seriesTimerId?: string;
+}
+
+export interface SeriesTimer {
+  id: string;
+  title: string;
+  channelId?: string;
+  channelName?: string;
+  /** record only new airings */
+  newOnly: boolean;
+  anyChannel: boolean;
+}
+
+export interface RecordingsData {
+  recordings: Recording[];
+  scheduled: Timer[];
+  series: SeriesTimer[];
+}
+
+/** what a live-channel play session knows about the channel (overlay, channel up/down, Start over, Record) */
+export interface LiveInfo {
+  channelId: string;
+  number: number | string;
+  name: string;
+  now?: LiveProgram;
+  next?: LiveProgram;
+  /** a recording of the current programme exists: Start over plays it from the beginning */
+  startOverId?: string;
+}
+
+export interface MediaSegment {
+  type: 'Intro' | 'Outro' | 'Recap' | 'Preview' | 'Commercial';
+  startSec: number;
+  endSec: number;
+}
+
+export interface Track {
+  index: number;
+  label: string;
+  language: string;
+  codec?: string;
+  isDefault?: boolean;
+  url?: string; // external subtitle url (vtt / ass / sup)
+  /** how the player renders it: WebVTT track, libass (ASS/SSA), canvas (PGS); 'burn-in' = only by re-encoding video */
+  format?: 'vtt' | 'ass' | 'pgs' | 'burn-in';
+}
+
+export interface Trickplay {
+  url: (index: number) => string;
+  /** serialisable template, `{index}` replaced */
+  urlTemplate: string;
+  width: number;
+  height: number;
+  tileCols: number;
+  tileRows: number;
+  intervalSec: number;
+  count: number;
+}
+
+export interface PlaybackSession {
+  itemId: string;
+  titleId: string;
+  playSessionId: string;
+  mediaSourceId: string;
+  url: string;
+  protocol: 'hls' | 'direct';
+  startSec: number;
+  durationSec: number;
+  title: string;
+  subtitle?: string;
+  segments: MediaSegment[];
+  chapters: { name: string; startSec: number }[];
+  audioTracks: Track[];
+  subtitleTracks: Track[];
+  trickplay?: Omit<Trickplay, 'url'>;
+  next?: { titleId: string; episodeId: string; label: string; still: ImageRef };
+  quality: string;
+  /** trailers, extras, live channels: no resume/progress reporting */
+  ephemeral?: boolean;
+  lane?: Lane;
+  /** what reaches the screen and speakers, in words, plus why */
+  qualityPath?: QualityPath;
+  /** the audio track the BFF chose (sent to Jellyfin as AudioStreamIndex) and why */
+  audioChoice?: { index: number; reason: string; mode: 'bitstream' | 'decode' | 'convert' };
+  source?: SourceInfo;
+  audioOut?: { codec: string; channels: number; passthrough: boolean };
+  bitrateMbps?: number;
+  peakMbps?: number;
+  /** "Who's on screen" */
+  cast?: Credit[];
+  /** server-side pre-buffer (BFF warming the rclone cache); local = the file is on the NAS's own disks */
+  warm?: { id: string; local: boolean };
+  /** subtitles burned into the picture (explicit choice; the video is re-encoded) */
+  burnedInSubtitles?: boolean;
+  /** live channel playback */
+  live?: LiveInfo;
+  /** the start of the file was served from the NAS's RAM head store */
+  headCached?: boolean;
+}
+
+/** Status of a server-side warm-up (GET /api/warm/:id). */
+export interface WarmInfo {
+  state: 'local' | 'queued' | 'warming' | 'done' | 'error' | 'cancelled';
+  warmedBytes: number;
+  ingestMbps: number | null;
+  plan: { mode: 'now' | 'prebuffer' | 'choice'; waitSec: number; headBytes: number; R: number; bottleneck: 'ingest' | 'client' | 'none'; probedShare: number; fallbackMbps: number; label: string; reason?: string } | null;
+  etaSec: number | null;
+  ready: boolean;
+}
+
+export type PrepareStep = 'requested' | 'searching' | 'found' | 'mounted' | 'downloading' | 'library' | 'ready' | 'failed';
+
+export interface PrepareEvent {
+  step: PrepareStep;
+  /** 0..1 */
+  progress: number;
+  message: string;
+  tier?: 'usenet' | 'torrent';
+  etaSec?: number;
+}
+
+export interface Settings {
+  quality: 'auto' | 'original' | '1080p' | '720p';
+  autoplayNext: boolean;
+  autoplayPreviews: boolean;
+  stillWatchingAfter: number; // episodes
+  subtitleSize: 'small' | 'medium' | 'large';
+  subtitleStyle: 'plain' | 'shadow' | 'box';
+  theme: 'night' | 'day' | 'system';
+  defaultSubtitleLang: string;
+  defaultAudioLang: string;
+  /** request On-demand titles in the background when you look at them */
+  prewarm: boolean;
+  /** Liquid Glass with live blur, or the pre-blurred "lite" version for TVs/low-end devices */
+  glass: 'auto' | 'full' | 'lite';
+  spoilerFree: boolean;
+  /** MockSource only: simulated connection */
+  mockLine: LineProfile;
+  defaultLane: Lane;
+}
+
+export interface Download {
+  titleId: string;
+  episodeId?: string;
+  label: string;
+  sizeMb: number;
+  progress: number;
+  state: 'queued' | 'downloading' | 'done';
+}
+
+export interface AppNotification {
+  id: string;
+  titleId: string;
+  message: string;
+  at: string;
+  read: boolean;
+}
+
+/** The single data interface the UI talks to. MockSource runs in the browser; LiveSource talks to the BFF. */
+export interface CinemaSource {
+  readonly mode: 'mock' | 'live';
+  listProfiles(): Promise<Profile[]>;
+  login(profileId: string, pin?: string): Promise<Profile>;
+  currentProfile(): Profile | null;
+  logout(): void;
+
+  getHome(): Promise<HomeData>;
+  /** Movies / TV Shows pages: the merged catalog filtered by media type */
+  getKindHome(kind: TitleKind): Promise<HomeData>;
+  /** a service page (sidebar → Services): its Top 10, what's new and its categories */
+  getService(id: string): Promise<ServicePage>;
+  browse(filters: BrowseFilters): Promise<{ items: TitleSummary[]; total: number }>;
+  getGenres(): Promise<Genre[]>;
+  getGenre(id: string): Promise<{ genre: Genre; rows: Row[] }>;
+  getTitle(kind: TitleKind, id: string): Promise<TitleDetail>;
+  getMoreLikeThis(kind: TitleKind, id: string): Promise<TitleSummary[]>;
+  getPerson(id: string): Promise<Person>;
+  search(query: string): Promise<SearchResults>;
+  getSports(): Promise<SportsEvent[]>;
+  /** channels with their guide (default: from 30 min ago, 24 h) */
+  getLiveGuide(opts?: { hours?: number }): Promise<LiveChannel[]>;
+  setChannelFavorite(channelId: string, on: boolean): Promise<void>;
+  /** record one airing, or every airing of its series */
+  record(programId: string, series?: boolean): Promise<Timer | SeriesTimer>;
+  cancelRecording(timerId: string, series?: boolean): Promise<void>;
+  getRecordings(): Promise<RecordingsData>;
+
+  // ---------- round 5: profiles, sharing, progress, security ----------
+  adminProfiles(): Promise<AdminProfile[]>;
+  createProfile(p: NewProfileInput): Promise<AdminProfile>;
+  updateProfile(id: string, patch: ProfilePatch): Promise<AdminProfile>;
+  /** deletes the profile; returns its progress ledger (offered as a download first) */
+  deleteProfile(id: string): Promise<LedgerExportFile>;
+  /** a cropped squircle PNG (data URL) as the profile picture; null removes it */
+  setProfileImage(id: string, pngDataUrl: string | null): Promise<Profile>;
+  createInvite(o: { label?: string; hours: number; maxUses: number; kidsMax?: string | null; limits?: ProfileLimits }): Promise<CreatedInvite>;
+  listInvites(): Promise<Invite[]>;
+  revokeInvite(id: string): Promise<void>;
+  inviteInfo(code: string): Promise<InvitePublic>;
+  redeemInvite(code: string, input: RedeemInput): Promise<Profile>;
+  exportProgress(): Promise<LedgerExportFile>;
+  importProgress(data: unknown): Promise<{ applied: number }>;
+  protectedTitles(): Promise<ProtectedTitleView[]>;
+  auditLog(): Promise<AuditEntry[]>;
+  twoFactorStatus(): Promise<TwoFactorStatus>;
+  startTwoFactor(): Promise<TwoFactorSetup>;
+  confirmTwoFactor(code: string): Promise<TwoFactorStatus>;
+  verifyTwoFactor(code: string): Promise<TwoFactorStatus>;
+  disableTwoFactor(code: string): Promise<TwoFactorStatus>;
+  /** 300 ms dwell on a title: warm its head/tail in the NAS's RAM and its PlaybackInfo (live mode) */
+  hintPlay?(titleId: string, episodeId?: string): void;
+  /** the BFF's origin when it differs from the page's (packaged TV app): the player preconnects to it on the Play dwell */
+  readonly streamOrigin?: string;
+
+  getMyList(): Promise<TitleSummary[]>;
+  setMyList(title: TitleSummary, on: boolean): Promise<void>;
+  rate(title: TitleSummary, rating: Rating | null): Promise<void>;
+  removeFromContinue(titleId: string): Promise<void>;
+
+  /** Request (if needed) and resolve when playable. Emits pipeline steps. Returns a cancel function. */
+  prepare(title: TitleSummary, onEvent: (e: PrepareEvent) => void, opts?: { episodeId?: string; season?: number; lane?: Lane }): () => void;
+
+  startPlayback(titleId: string, opts?: { episodeId?: string; startSec?: number; audioIndex?: number; subtitleIndex?: number; burnInSubtitles?: boolean; extra?: string; lane?: Lane; maxBitrateMbps?: number; rClientMbps?: number }): Promise<PlaybackSession>;
+  reportPlayback(session: PlaybackSession, positionSec: number, event: 'start' | 'progress' | 'pause' | 'stop'): Promise<void>;
+
+  recentSearches(): string[];
+  addRecentSearch(q: string): void;
+  clearRecentSearches(): void;
+
+  getSettings(): Settings;
+  saveSettings(s: Settings): void;
+
+  /** what this device can decode / pass through (detected once at startup) */
+  caps(): MediaCaps;
+  /** client link estimate in Mbps (passive sampling of real traffic; a small probe only if `probe` and nothing is known) */
+  clientLinkMbps(opts?: { probe?: boolean }): Promise<number | null>;
+  /** server-side pre-buffer status for a play session (bytes warmed into the NAS cache, ingest rate, plan) */
+  warmStatus(warmId: string, rClientMbps?: number): Promise<WarmInfo>;
+  /** background Play-now request for an On-demand title (deduped + rate-limited) */
+  prewarm(title: TitleSummary, reason: PrewarmReason, opts?: { episodeId?: string; season?: number }): PrewarmResult;
+  /** instant typeahead entries (library + people + recent TMDB results) */
+  typeaheadEntries(): Promise<IndexEntry[]>;
+  markWatched(title: TitleSummary, watched: boolean, episodeId?: string): Promise<void>;
+  getCollection(id: string): Promise<{ id: string; name: string; overview: string; backdrop: ImageRef; items: TitleSummary[] }>;
+  remoteDevices(): Promise<RemoteDevice[]>;
+  remoteCommand(deviceId: string, command: RemoteCommand, seekSec?: number): Promise<void>;
+  /** hand playback over to another device (phone → TV, TV → Shield) */
+  handoff(deviceId: string, titleId: string, opts?: { episodeId?: string; startSec?: number; lane?: Lane }): Promise<void>;
+  watchTogether(): WatchTogether;
+
+  getDownloads(): Download[];
+  queueDownload(d: Omit<Download, 'progress' | 'state'>): void;
+  removeDownload(titleId: string, episodeId?: string): void;
+
+  notifications(): AppNotification[];
+  markNotificationsRead(): void;
+}
+
+/** a progress-ledger export (shared/ledger.ts LedgerExport) */
+export interface LedgerExportFile {
+  format: 'evsiu-ledger';
+  version: 1;
+  profile: string;
+  profileName?: string;
+  exportedAt: string;
+  rows: unknown[];
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  quality: 'auto',
+  autoplayNext: true,
+  autoplayPreviews: true,
+  stillWatchingAfter: 3,
+  subtitleSize: 'medium',
+  subtitleStyle: 'shadow',
+  theme: 'night',
+  defaultSubtitleLang: 'off',
+  defaultAudioLang: 'en',
+  prewarm: true,
+  glass: 'auto',
+  spoilerFree: true,
+  mockLine: 'median',
+  defaultLane: 'now',
+};

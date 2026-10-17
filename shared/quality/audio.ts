@@ -1,0 +1,193 @@
+// Best-available audio track per device. Jellyfin picks the default/first track unless AudioStreamIndex is sent, so
+// the BFF chooses explicitly:
+//   1. language preference wins first (the profile's audio language, then the item's original language), and
+//      commentary / descriptive tracks are never chosen automatically;
+//   2. among the tracks in that language, the best one this device can play WITHOUT conversion, ranked
+//        object audio  TrueHD Atmos > DTS:X > DD+ Atmos (E-AC-3 JOC)
+//        lossless      DTS-HD MA ≈ TrueHD ≈ FLAC ≈ LPCM (7.1 before 5.1)
+//        lossy         DTS-HD HRA > DTS > E-AC-3 > AC-4 > AC-3 > Opus > AAC > MP3
+//      (an Atmos track on a device that only plays the bed, e.g. DD+ Atmos on Chrome's plain E-AC-3, counts as its bed);
+//   3. if nothing in that language plays directly, the track that converts best (Jellyfin transcodes it to E-AC-3 5.1
+//      on passthrough devices, AAC elsewhere — more channels and a lossless source are better inputs).
+// Pure and unit-tested (tests/unit/audio.test.ts).
+import type { MediaCaps } from './caps';
+
+export type AudioFormat =
+  | 'truehd-atmos' | 'dtsx' | 'eac3-atmos' | 'truehd' | 'dts-hd-ma' | 'flac' | 'lpcm' | 'dts-hd-hra' | 'dts' | 'eac3' | 'ac4' | 'ac3' | 'opus' | 'aac' | 'mp3' | 'other';
+
+export interface AudioTrackInfo {
+  /** Jellyfin MediaStream.Index (what AudioStreamIndex refers to) */
+  index: number;
+  codec: string;
+  /** Jellyfin MediaStream.Profile, e.g. "Dolby TrueHD + Dolby Atmos", "DTS-HD MA + DTS:X", "Dolby Digital Plus + Dolby Atmos" */
+  profile?: string;
+  channels: number;
+  language?: string;
+  title?: string;
+  isDefault?: boolean;
+}
+
+/** ISO 639-2 language of a track, lower-case ('eng'); 'und' when unknown. */
+const lang3 = (l?: string) => {
+  const x = (l ?? '').toLowerCase();
+  const two: Record<string, string> = { en: 'eng', es: 'spa', fr: 'fre', de: 'ger', it: 'ita', ja: 'jpn', ko: 'kor', zh: 'chi', pt: 'por', fra: 'fre', deu: 'ger', zho: 'chi' };
+  return two[x] ?? (x || 'und');
+};
+
+export function classifyAudio(t: Pick<AudioTrackInfo, 'codec' | 'profile' | 'title'>): AudioFormat {
+  const c = t.codec.toLowerCase();
+  const p = `${t.profile ?? ''} ${t.title ?? ''}`.toLowerCase();
+  const atmos = /atmos/.test(p);
+  if (c === 'truehd' || c === 'mlp') return atmos ? 'truehd-atmos' : 'truehd';
+  if (c === 'dts' || c === 'dca' || c.startsWith('dts')) {
+    if (/dts:x|dts-x|dtsx/.test(p)) return 'dtsx';
+    if (/hd ma|hd-ma|master audio|dts-hd ma/.test(p)) return 'dts-hd-ma';
+    if (/hra|high res/.test(p)) return 'dts-hd-hra';
+    return 'dts';
+  }
+  if (c === 'eac3' || c === 'ec-3' || c === 'ec3') return atmos || /joc/.test(p) ? 'eac3-atmos' : 'eac3';
+  if (c === 'ac4' || c === 'ac-4') return 'ac4';
+  if (c === 'ac3' || c === 'ac-3') return 'ac3';
+  if (c === 'flac' || c === 'alac') return 'flac';
+  if (c.startsWith('pcm') || c === 'lpcm') return 'lpcm';
+  if (c === 'opus') return 'opus';
+  if (c === 'aac') return 'aac';
+  if (c === 'mp3' || c === 'mp2') return 'mp3';
+  return 'other';
+}
+
+/** Quality rank (higher is better). Object audio > lossless > lossy; lossless formats are equal by design. */
+export const AUDIO_RANK: Record<AudioFormat, number> = {
+  'truehd-atmos': 100,
+  dtsx: 96,
+  'eac3-atmos': 90,
+  truehd: 80,
+  'dts-hd-ma': 80,
+  flac: 80,
+  lpcm: 80,
+  'dts-hd-hra': 62,
+  dts: 58,
+  eac3: 52,
+  ac4: 50,
+  ac3: 46,
+  opus: 40,
+  aac: 36,
+  mp3: 20,
+  other: 10,
+};
+
+export const AUDIO_LABEL: Record<AudioFormat, string> = {
+  'truehd-atmos': 'TrueHD Atmos', dtsx: 'DTS:X', 'eac3-atmos': 'Dolby Digital Plus Atmos', truehd: 'TrueHD', 'dts-hd-ma': 'DTS-HD MA', flac: 'FLAC', lpcm: 'LPCM',
+  'dts-hd-hra': 'DTS-HD HRA', dts: 'DTS', eac3: 'Dolby Digital Plus', ac4: 'AC-4', ac3: 'Dolby Digital', opus: 'Opus', aac: 'AAC', mp3: 'MP3', other: 'Audio',
+};
+
+/**
+ * What this device does with a format, as it is in the file: 'bitstream' (sent compressed to the TV/AVR, which decodes
+ * it — keeps Atmos/DTS:X objects), 'decode' (decoded in the device), or null (Jellyfin must convert it).
+ * The returned `as` is what is actually heard: DTS:X on a DTS-only (core) device plays as DTS; DD+ Atmos on a device
+ * without Atmos plays as its 5.1/7.1 bed.
+ */
+export function deviceHandles(caps: MediaCaps, f: AudioFormat, channels = 6): { mode: 'bitstream' | 'decode'; as: AudioFormat } | null {
+  const a = caps.audio;
+  const how = (ok: boolean, as: AudioFormat = f) => (ok ? { mode: caps.passthrough || caps.losslessBitstream ? ('bitstream' as const) : ('decode' as const), as } : null);
+  switch (f) {
+    case 'truehd-atmos':
+      return a.truehd ? { mode: caps.losslessBitstream ? 'bitstream' : 'decode', as: caps.losslessBitstream ? 'truehd-atmos' : 'truehd' } : null;
+    case 'truehd':
+      return a.truehd ? { mode: caps.losslessBitstream ? 'bitstream' : 'decode', as: 'truehd' } : null;
+    case 'dtsx':
+      if (a.dtsHd && caps.losslessBitstream) return { mode: 'bitstream', as: 'dtsx' };
+      return a.dts ? how(true, 'dts') : null; // the DTS core inside
+    case 'dts-hd-ma':
+    case 'dts-hd-hra':
+      if (a.dtsHd && caps.losslessBitstream) return { mode: 'bitstream', as: f };
+      return a.dts ? how(true, 'dts') : null;
+    case 'dts':
+      return a.dts ? how(true) : null;
+    case 'eac3-atmos':
+      return a.eac3 ? how(true, a.eac3Atmos ? 'eac3-atmos' : 'eac3') : null;
+    case 'eac3':
+      return a.eac3 ? how(true) : null;
+    case 'ac4':
+      return a.ac4 ? how(true) : null;
+    case 'ac3':
+      return a.ac3 ? how(true) : null;
+    case 'flac':
+      return a.flac && channels <= Math.max(2, a.maxChannels) ? { mode: 'decode', as: 'flac' } : null;
+    case 'lpcm':
+      return a.lpcm && channels <= Math.max(2, a.maxChannels) ? { mode: 'decode', as: 'lpcm' } : null;
+    case 'opus':
+      return a.opus ? { mode: 'decode', as: 'opus' } : null;
+    case 'aac':
+      return a.aac ? { mode: 'decode', as: 'aac' } : null;
+    case 'mp3':
+      return { mode: 'decode', as: 'mp3' };
+    default:
+      return null;
+  }
+}
+
+const isCommentary = (t: AudioTrackInfo) => /commentary|descriptive|audio description|\bad\b|isolated score|kommentar/i.test(t.title ?? '');
+
+export interface AudioPick {
+  index: number;
+  format: AudioFormat;
+  /** what is heard after the device's handling ('as' of deviceHandles), or the format Jellyfin converts to */
+  heard: AudioFormat;
+  mode: 'bitstream' | 'decode' | 'convert';
+  reason: string;
+}
+
+/**
+ * Choose the audio track. `languages`: preference order (ISO 639-1/2), e.g. the profile's audio language then the
+ * original language. Returns undefined when the item has no audio.
+ */
+export function pickAudioTrack(tracks: AudioTrackInfo[], caps: MediaCaps, o: { languages?: string[] } = {}): AudioPick | undefined {
+  if (!tracks.length) return undefined;
+  const prefs = (o.languages ?? []).map(lang3).filter((l) => l !== 'und');
+  const main = tracks.filter((t) => !isCommentary(t));
+  const pool0 = main.length ? main : tracks;
+  // 1. language: the first preferred language that has a track; else the default track's language; else everything
+  let pool: AudioTrackInfo[] | null = null;
+  for (const l of prefs) {
+    const xs = pool0.filter((t) => lang3(t.language) === l);
+    if (xs.length) {
+      pool = xs;
+      break;
+    }
+  }
+  // no preference matched (or none set): the default track's language — never a better-sounding track in another
+  // language (a Spanish AAC is not "better" than the English original that needs converting)
+  if (!pool) {
+    const def = pool0.find((t) => t.isDefault) ?? pool0[0];
+    pool = pool0.filter((t) => lang3(t.language) === lang3(def.language));
+  }
+  // 2. best directly playable
+  const scored = pool.map((t) => {
+    const f = classifyAudio(t);
+    const h = deviceHandles(caps, f, t.channels);
+    return { t, f, h, score: h ? AUDIO_RANK[h.as] * 100 + Math.min(16, t.channels) + (t.isDefault ? 0.5 : 0) : -1 };
+  });
+  const playable = scored.filter((x) => x.h).sort((a, b) => b.score - a.score || a.t.index - b.t.index);
+  if (playable.length) {
+    const b = playable[0];
+    const lost = AUDIO_RANK[b.f] > AUDIO_RANK[b.h!.as];
+    return {
+      index: b.t.index, format: b.f, heard: b.h!.as, mode: b.h!.mode,
+      reason: `${AUDIO_LABEL[b.f]} ${channelsLabel(b.t.channels)}${b.h!.mode === 'bitstream' ? ' bitstreamed to the TV / receiver' : ' decoded on this device'}${lost ? ` (heard as ${AUDIO_LABEL[b.h!.as]})` : ''}`,
+    };
+  }
+  // 3. nothing plays as is: the best source for Jellyfin's conversion (lossless/object first, then channels)
+  const conv = scored.sort((a, b) => AUDIO_RANK[b.f] * 100 + Math.min(16, b.t.channels) - (AUDIO_RANK[a.f] * 100 + Math.min(16, a.t.channels)) || a.t.index - b.t.index)[0];
+  const to: AudioFormat = caps.audio.eac3 ? 'eac3' : 'aac';
+  return { index: conv.t.index, format: conv.f, heard: to, mode: 'convert', reason: `${AUDIO_LABEL[conv.f]} isn't playable here, so Jellyfin converts it to ${AUDIO_LABEL[to]} ${to === 'eac3' ? '5.1' : caps.audio.maxChannels >= 6 ? '5.1' : 'stereo'}` };
+}
+
+export const channelsLabel = (ch: number) => (ch >= 8 ? '7.1' : ch >= 6 ? '5.1' : ch === 2 ? '2.0' : ch === 1 ? 'mono' : `${ch}ch`);
+
+/** Jellyfin MediaStreams → AudioTrackInfo[] */
+export function audioTracksFromStreams(streams: { Type?: string | null; Index?: number; Codec?: string | null; Profile?: string | null; Channels?: number | null; Language?: string | null; Title?: string | null; DisplayTitle?: string | null; IsDefault?: boolean }[]): AudioTrackInfo[] {
+  return streams
+    .filter((s) => s.Type === 'Audio' && typeof s.Index === 'number')
+    .map((s) => ({ index: s.Index!, codec: s.Codec ?? '', profile: s.Profile ?? undefined, channels: s.Channels ?? 2, language: s.Language ?? undefined, title: [s.Title, s.DisplayTitle].filter(Boolean).join(' ') || undefined, isDefault: !!s.IsDefault }));
+}

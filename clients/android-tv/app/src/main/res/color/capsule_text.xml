@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- focused capsule = ink fill with dark text (tvOS-style lift), otherwise ink text on glass -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="@color/on_ink" android:state_focused="true" />
+    <item android:color="@color/ink" />
+</selector>

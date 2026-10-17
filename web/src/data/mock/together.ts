@@ -1,0 +1,79 @@
+// Mock "Watch Together": SyncPlay semantics over BroadcastChannel, so two tabs of the demo really stay in sync.
+import type { WatchGroup, WatchTogether } from '../../../../shared/types';
+import { load, save } from '../store';
+
+type Msg = { type: 'pause' | 'unpause' | 'seek' | 'group'; positionSec?: number; group?: WatchGroup; from?: string };
+
+export class MockTogether implements WatchTogether {
+  private ch: BroadcastChannel | null = (() => {
+    // opaque-origin previews can refuse BroadcastChannel; Watch Together then works within this tab only
+    try {
+      return typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('evsiu-together') : null;
+    } catch {
+      return null;
+    }
+  })();
+  private group: WatchGroup | null = null;
+  private listeners = new Set<(e: Msg) => void>();
+
+  constructor(private me: () => string) {
+    if (this.ch) this.ch.onmessage = (m: MessageEvent<Msg>) => this.receive(m.data);
+  }
+
+  private receive(e: Msg) {
+    if (e.type === 'group' && e.group) {
+      const groups = load<WatchGroup[]>('together.groups', []).filter((g) => g.id !== e.group!.id);
+      save('together.groups', [...groups, e.group]);
+      if (this.group?.id === e.group.id) this.group = e.group;
+    }
+    if (this.group && (e.type !== 'group' || e.group?.id === this.group.id)) for (const l of this.listeners) l(e);
+  }
+
+  private send(e: Msg) {
+    this.ch?.postMessage({ ...e, from: this.me() });
+  }
+
+  async list(): Promise<WatchGroup[]> {
+    return load<WatchGroup[]>('together.groups', []);
+  }
+  async create(name: string): Promise<WatchGroup> {
+    const g: WatchGroup = { id: `g-${Math.random().toString(36).slice(2, 8)}`, name, participants: [this.me()], state: 'Idle' };
+    this.group = g;
+    save('together.groups', [...(await this.list()), g]);
+    this.send({ type: 'group', group: g });
+    return g;
+  }
+  async join(groupId: string): Promise<WatchGroup> {
+    const g = (await this.list()).find((x) => x.id === groupId);
+    if (!g) throw new Error('Group not found');
+    this.group = { ...g, participants: [...new Set([...g.participants, this.me()])] };
+    this.receive({ type: 'group', group: this.group });
+    this.send({ type: 'group', group: this.group });
+    return this.group;
+  }
+  async leave(): Promise<void> {
+    if (!this.group) return;
+    const g = { ...this.group, participants: this.group.participants.filter((p) => p !== this.me()) };
+    this.send({ type: 'group', group: g });
+    this.group = null;
+  }
+  async setQueue(_itemId: string, startSec: number): Promise<void> {
+    this.send({ type: 'seek', positionSec: startSec });
+  }
+  async pause(): Promise<void> {
+    this.send({ type: 'pause' });
+  }
+  async unpause(): Promise<void> {
+    this.send({ type: 'unpause' });
+  }
+  async seek(positionSec: number): Promise<void> {
+    this.send({ type: 'seek', positionSec });
+  }
+  subscribe(cb: (e: Msg) => void): () => void {
+    this.listeners.add(cb);
+    return () => this.listeners.delete(cb);
+  }
+  current(): WatchGroup | null {
+    return this.group;
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "evsiu Cinema BFF (derived from source)",
+    "version": "round 7",
+    "x-derived-from": "server/src/app.ts in this repository (GET /healthz)"
+  },
+  "paths": {
+    "/healthz": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    }
+  }
+}

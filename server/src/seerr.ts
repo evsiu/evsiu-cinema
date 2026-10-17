@@ -1,0 +1,298 @@
+// Seerr (Overseerr-compatible API v1) client. Every path/param/body used here is checked against
+// contracts/seerr-api.yml by tests/contract/seerr-spec.test.ts. Auth: X-Api-Key + X-Api-User (act as that user;
+// supported by server/middleware/auth.ts but missing from the OpenAPI spec).
+import type { SeerrMediaInfoLike } from '../../shared/availability';
+
+export interface SeerrMediaInfo extends SeerrMediaInfoLike {
+  id?: number;
+  tmdbId?: number;
+  tvdbId?: number | null;
+  mediaType?: 'movie' | 'tv';
+  /** present in real responses (server/entity/Media.ts) though not in the OpenAPI schema */
+  jellyfinMediaId?: string | null;
+  jellyfinMediaId4k?: string | null;
+  downloadStatus4k?: SeerrMediaInfoLike['downloadStatus'];
+}
+
+export interface SeerrMovieResult {
+  id: number;
+  mediaType: 'movie';
+  title: string;
+  originalTitle?: string;
+  releaseDate?: string;
+  overview?: string;
+  posterPath?: string | null;
+  backdropPath?: string | null;
+  genreIds?: number[];
+  popularity?: number;
+  voteAverage?: number;
+  voteCount?: number;
+  originalLanguage?: string;
+  adult?: boolean;
+  mediaInfo?: SeerrMediaInfo;
+}
+
+export interface SeerrTvResult {
+  id: number;
+  mediaType: 'tv';
+  name: string;
+  originalName?: string;
+  firstAirDate?: string;
+  overview?: string;
+  posterPath?: string | null;
+  backdropPath?: string | null;
+  genreIds?: number[];
+  popularity?: number;
+  voteAverage?: number;
+  originalLanguage?: string;
+  mediaInfo?: SeerrMediaInfo;
+}
+
+export interface SeerrPersonResult {
+  id: number;
+  mediaType: 'person';
+  name: string;
+  profilePath?: string | null;
+  popularity?: number;
+  knownFor?: (SeerrMovieResult | SeerrTvResult)[];
+}
+
+export type SeerrResult = SeerrMovieResult | SeerrTvResult | SeerrPersonResult;
+
+export interface SeerrPage<T> {
+  page: number;
+  totalPages: number;
+  totalResults: number;
+  results: T[];
+}
+
+export interface SeerrCast {
+  id: number;
+  name: string;
+  character?: string;
+  profilePath?: string | null;
+  order?: number;
+}
+export interface SeerrCrew {
+  id: number;
+  name: string;
+  job?: string;
+  department?: string;
+  profilePath?: string | null;
+}
+
+export interface SeerrMovieDetails {
+  id: number;
+  title: string;
+  overview?: string;
+  tagline?: string;
+  releaseDate?: string;
+  runtime?: number;
+  posterPath?: string | null;
+  backdropPath?: string | null;
+  genres?: { id: number; name: string }[];
+  voteAverage?: number;
+  popularity?: number;
+  originalLanguage?: string;
+  releases?: { results?: { iso_3166_1?: string; release_dates?: { certification?: string }[] }[] };
+  credits?: { cast?: SeerrCast[]; crew?: SeerrCrew[] };
+  collection?: { id: number; name: string } | null;
+  externalIds?: { imdbId?: string; tvdbId?: number };
+  mediaInfo?: SeerrMediaInfo;
+}
+
+export interface SeerrSeason {
+  id?: number;
+  seasonNumber: number;
+  name?: string;
+  overview?: string;
+  episodeCount?: number;
+  airDate?: string | null;
+  posterPath?: string | null;
+  episodes?: { id: number; episodeNumber: number; seasonNumber: number; name: string; overview?: string; stillPath?: string | null; airDate?: string | null }[];
+}
+
+export interface SeerrTvDetails {
+  id: number;
+  name: string;
+  overview?: string;
+  tagline?: string;
+  firstAirDate?: string;
+  episodeRunTime?: number[];
+  posterPath?: string | null;
+  backdropPath?: string | null;
+  genres?: { id: number; name: string }[];
+  voteAverage?: number;
+  popularity?: number;
+  originalLanguage?: string;
+  contentRatings?: { results?: { iso_3166_1?: string; rating?: string }[] };
+  seasons?: SeerrSeason[];
+  credits?: { cast?: SeerrCast[]; crew?: SeerrCrew[] };
+  createdBy?: { id: number; name: string; profilePath?: string | null }[];
+  externalIds?: { tvdbId?: number };
+  mediaInfo?: SeerrMediaInfo;
+}
+
+export interface SeerrPersonDetails {
+  id: number;
+  name: string;
+  biography?: string;
+  birthday?: string;
+  placeOfBirth?: string;
+  knownForDepartment?: string;
+  profilePath?: string | null;
+}
+
+export interface SeerrCredit {
+  id: number;
+  mediaType: 'movie' | 'tv';
+  title?: string;
+  name?: string;
+  releaseDate?: string;
+  firstAirDate?: string;
+  posterPath?: string | null;
+  backdropPath?: string | null;
+  genreIds?: number[];
+  overview?: string;
+  popularity?: number;
+  voteAverage?: number;
+  character?: string;
+  job?: string;
+  department?: string;
+  mediaInfo?: SeerrMediaInfo;
+}
+
+export interface SeerrRequest {
+  id: number;
+  status: number;
+  media?: SeerrMediaInfo;
+  createdAt?: string;
+}
+
+export interface SeerrUser {
+  id: number;
+  username?: string;
+  email?: string;
+  displayName?: string;
+  /** present in real responses, not in the OpenAPI User schema */
+  jellyfinUsername?: string;
+  jellyfinUserId?: string;
+}
+
+export interface SeerrWatchlistItem {
+  tmdbId: number;
+  /** code returns `mediaType`; the OpenAPI schema says `type` */
+  mediaType?: 'movie' | 'tv';
+  type?: string;
+  title?: string;
+}
+
+export class SeerrError extends Error {
+  constructor(public status: number, public path: string, message: string) {
+    super(message);
+  }
+}
+
+export interface SeerrCall {
+  method: 'GET' | 'POST' | 'DELETE';
+  path: string;
+  query?: Record<string, string | number | undefined>;
+  body?: unknown;
+  userId?: number;
+}
+
+export class SeerrClient {
+  constructor(private base: string, private apiKey: string, private fetchImpl: typeof fetch = fetch) {}
+
+  async call<T>({ method, path, query, body, userId }: SeerrCall): Promise<T> {
+    const url = new URL(`${this.base}/api/v1${path}`);
+    for (const [k, v] of Object.entries(query ?? {})) if (v !== undefined && v !== '') url.searchParams.set(k, String(v));
+    const headers: Record<string, string> = { 'X-Api-Key': this.apiKey, Accept: 'application/json' };
+    if (userId !== undefined) headers['X-Api-User'] = String(userId);
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    const res = await this.fetchImpl(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    if (!res.ok) throw new SeerrError(res.status, path, `Seerr ${method} ${path} → ${res.status} ${await res.text().catch(() => '')}`.trim());
+    if (res.status === 204) return undefined as T;
+    const text = await res.text();
+    return (text ? JSON.parse(text) : undefined) as T;
+  }
+
+  search(query: string, userId?: number, page = 1) {
+    // Seerr's own docs: the query must be URL-encoded; URLSearchParams handles it
+    return this.call<SeerrPage<SeerrResult>>({ method: 'GET', path: '/search', query: { query, page }, userId });
+  }
+  trending(userId?: number, page = 1) {
+    return this.call<SeerrPage<SeerrResult>>({ method: 'GET', path: '/discover/trending', query: { page }, userId });
+  }
+  discoverMovies(params: Record<string, string | number>, userId?: number) {
+    return this.call<SeerrPage<SeerrMovieResult>>({ method: 'GET', path: '/discover/movies', query: params, userId });
+  }
+  discoverTv(params: Record<string, string | number>, userId?: number) {
+    return this.call<SeerrPage<SeerrTvResult>>({ method: 'GET', path: '/discover/tv', query: params, userId });
+  }
+  upcomingMovies(userId?: number) {
+    return this.call<SeerrPage<SeerrMovieResult>>({ method: 'GET', path: '/discover/movies/upcoming', userId });
+  }
+  /** watch providers for a region (TMDB data powered by JustWatch): resolve service ids by name, never hardcode them */
+  watchProviders(kind: 'movie' | 'tv', watchRegion: string) {
+    return this.call<{ id: number; name: string; logoPath?: string; displayPriority?: number }[]>({ method: 'GET', path: `/watchproviders/${kind === 'movie' ? 'movies' : 'tv'}`, query: { watchRegion } });
+  }
+  movie(id: number, userId?: number) {
+    return this.call<SeerrMovieDetails>({ method: 'GET', path: `/movie/${id}`, userId });
+  }
+  tv(id: number, userId?: number) {
+    return this.call<SeerrTvDetails>({ method: 'GET', path: `/tv/${id}`, userId });
+  }
+  season(tvId: number, n: number, userId?: number) {
+    return this.call<SeerrSeason>({ method: 'GET', path: `/tv/${tvId}/season/${n}`, userId });
+  }
+  recommendations(kind: 'movie' | 'tv', id: number, userId?: number) {
+    return this.call<SeerrPage<SeerrMovieResult | SeerrTvResult>>({ method: 'GET', path: `/${kind}/${id}/recommendations`, userId });
+  }
+  similar(kind: 'movie' | 'tv', id: number, userId?: number) {
+    return this.call<SeerrPage<SeerrMovieResult | SeerrTvResult>>({ method: 'GET', path: `/${kind}/${id}/similar`, userId });
+  }
+  person(id: number, userId?: number) {
+    return this.call<SeerrPersonDetails>({ method: 'GET', path: `/person/${id}`, userId });
+  }
+  combinedCredits(id: number, userId?: number) {
+    return this.call<{ id: number; cast: SeerrCredit[]; crew: SeerrCredit[] }>({ method: 'GET', path: `/person/${id}/combined_credits`, userId });
+  }
+  /** `tags` (Radarr/Sonarr tag ids) is read by Seerr's MediaRequest.request() but missing from the OpenAPI spec */
+  createRequest(body: { mediaType: 'movie' | 'tv'; mediaId: number; seasons?: number[] | 'all'; is4k?: boolean; tvdbId?: number; tags?: number[] }, userId?: number) {
+    return this.call<SeerrRequest>({ method: 'POST', path: '/request', body, userId });
+  }
+  requests(query: { take?: number; filter?: string; requestedBy?: number; sort?: string }, userId?: number) {
+    return this.call<{ pageInfo?: unknown; results: SeerrRequest[] }>({ method: 'GET', path: '/request', query, userId });
+  }
+  users(q: string) {
+    return this.call<{ pageInfo?: unknown; results: SeerrUser[] }>({ method: 'GET', path: '/user', query: { q, take: 50 } });
+  }
+  watchlist(userId: number, page = 1) {
+    return this.call<SeerrPage<SeerrWatchlistItem>>({ method: 'GET', path: `/user/${userId}/watchlist`, query: { page }, userId });
+  }
+  addToWatchlist(body: { tmdbId: number; mediaType: 'movie' | 'tv'; title?: string }, userId?: number) {
+    return this.call<unknown>({ method: 'POST', path: '/watchlist', body, userId });
+  }
+  removeFromWatchlist(tmdbId: number, mediaType: 'movie' | 'tv', userId?: number) {
+    return this.call<void>({ method: 'DELETE', path: `/watchlist/${tmdbId}`, query: { mediaType }, userId });
+  }
+
+  // ---------- round 5: profiles ----------
+  /** POST /user/import-from-jellyfin — create Seerr users for these Jellyfin users (returns the new users) */
+  importFromJellyfin(jellyfinUserIds: string[]) {
+    return this.call<SeerrUser[]>({ method: 'POST', path: '/user/import-from-jellyfin', body: { jellyfinUserIds } });
+  }
+  /** GET /user/jellyfin/{jellyfinUserId} */
+  userByJellyfinId(jellyfinUserId: string) {
+    return this.call<SeerrUser>({ method: 'GET', path: `/user/jellyfin/${jellyfinUserId}` });
+  }
+  /** POST /user/{userId}/settings/main — request quotas (null = Seerr's global default) */
+  setQuotas(userId: number, q: { movieQuotaLimit?: number | null; movieQuotaDays?: number | null; tvQuotaLimit?: number | null; tvQuotaDays?: number | null }) {
+    return this.call<unknown>({ method: 'POST', path: `/user/${userId}/settings/main`, body: q });
+  }
+  /** DELETE /user/{userId} */
+  deleteUser(userId: number) {
+    return this.call<unknown>({ method: 'DELETE', path: `/user/${userId}` });
+  }
+}

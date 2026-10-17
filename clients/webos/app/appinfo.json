@@ -1,0 +1,18 @@
+{
+  "id": "com.evsiu.cinema",
+  "version": "0.1.0",
+  "vendor": "evsiu",
+  "type": "web",
+  "main": "index.html",
+  "title": "evsiu Cinema",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "splashBackground": "splash.png",
+  "bgColor": "#0E0F14",
+  "iconColor": "#0E0F14",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true,
+  "handlesRelaunch": false,
+  "requiredMemory": 400,
+  "requiredACG": []
+}

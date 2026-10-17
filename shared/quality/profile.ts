@@ -1,0 +1,152 @@
+// Jellyfin DeviceProfile per client class. Types mirror @jellyfin/sdk's DeviceProfile (string-literal enums), and
+// tests/contract/profile-sdk.test.ts assigns the output to the SDK type so tsc proves the shape matches.
+import type { MediaCaps } from './caps';
+
+type DlnaType = 'Audio' | 'Video';
+type CondType = 'Equals' | 'NotEquals' | 'LessThanEqual' | 'GreaterThanEqual' | 'EqualsAny';
+type CondProp = 'AudioChannels' | 'Width' | 'Height' | 'VideoBitDepth' | 'VideoRangeType' | 'VideoProfile' | 'VideoLevel' | 'VideoBitrate' | 'IsSecondaryAudio' | 'AudioProfile';
+
+export interface ProfileCondition { Condition: CondType; Property: CondProp; Value: string; IsRequired: boolean }
+export interface DirectPlayProfile { Container: string; Type: DlnaType; VideoCodec?: string; AudioCodec?: string }
+export interface TranscodingProfile {
+  Container: string; Type: DlnaType; VideoCodec: string; AudioCodec: string; Protocol: 'hls' | 'http'; Context: 'Streaming' | 'Static';
+  MaxAudioChannels: string; MinSegments: number; SegmentLength: number; BreakOnNonKeyFrames: boolean; CopyTimestamps?: boolean; EnableSubtitlesInManifest?: boolean;
+}
+export interface CodecProfile { Type: 'Video' | 'VideoAudio' | 'Audio'; Codec: string; Conditions: ProfileCondition[]; ApplyConditions?: ProfileCondition[] }
+export interface SubtitleProfile { Format: string; Method: 'Encode' | 'Embed' | 'External' | 'Hls' | 'Drop' }
+export interface DeviceProfileOut {
+  Name: string;
+  MaxStreamingBitrate: number;
+  MaxStaticBitrate: number;
+  MusicStreamingTranscodingBitrate: number;
+  DirectPlayProfiles: DirectPlayProfile[];
+  TranscodingProfiles: TranscodingProfile[];
+  CodecProfiles: CodecProfile[];
+  SubtitleProfiles: SubtitleProfile[];
+}
+
+/** Jellyfin VideoRangeType values (10.11). */
+export const RANGES = {
+  sdr: ['SDR'],
+  hdr10: ['HDR10'],
+  hdr10plus: ['HDR10Plus'],
+  hlg: ['HLG'],
+  dvWithFallback: ['DOVIWithHDR10', 'DOVIWithHDR10Plus', 'DOVIWithHLG', 'DOVIWithSDR', 'DOVIWithEL', 'DOVIWithELHDR10Plus'],
+  dvOnly: ['DOVI'], // profile 5: no backward-compatible layer → green/purple pictures if decoded as HDR10
+} as const;
+
+/**
+ * Ranges a client direct-plays, following jellyfin-web's browserDeviceProfile.js (10.11):
+ * - Samsung (Tizen ≥ 3) has no Dolby Vision decoder but safely shows the base layer, so DV with an HDR10/HDR10+/HLG/SDR
+ *   base — and profile 7 (EL) / "DOVIInvalid" streams, whose base layer is HDR10 — are advertised to avoid a remux.
+ * - Other HDR10 clients without DV get no DOVI* ranges (Jellyfin strips the DV layer while remuxing).
+ * - DV-capable clients: profile 8.x always; profile 5 (DOVI) only without `dvRequiresFallback`.
+ */
+export function allowedRanges(c: MediaCaps): string[] {
+  const tizen = c.cls === 'tizen';
+  const r: string[] = [...RANGES.sdr];
+  if (tizen) r.push('DOVIWithSDR');
+  if (c.hdr.hdr10) {
+    r.push('HDR10', 'HDR10Plus'); // HDR10+ plays as HDR10 on HDR10-only displays
+    if (tizen) r.push('DOVIWithHDR10', 'DOVIWithHDR10Plus', 'DOVIWithEL', 'DOVIWithELHDR10Plus', 'DOVIInvalid');
+  }
+  if (c.hdr.hlg) {
+    r.push('HLG');
+    if (tizen) r.push('DOVIWithHLG');
+  }
+  if (c.hdr.dv) {
+    if (!c.hdr.dvRequiresFallback) r.push('DOVI');
+    r.push('DOVIWithHDR10', 'DOVIWithHLG', 'DOVIWithSDR', 'DOVIWithHDR10Plus');
+  }
+  return [...new Set(r)];
+}
+
+const join = (xs: (string | false | undefined)[]) => xs.filter(Boolean).join(',');
+
+export function videoCodecs(c: MediaCaps): string {
+  return join(['h264', c.video.hevc && 'hevc', c.video.av1 && 'av1', c.video.vp9 && 'vp9']);
+}
+
+export function directAudioCodecs(c: MediaCaps): string {
+  return join([
+    'aac', 'mp3', c.audio.ac3 && 'ac3', c.audio.eac3 && 'eac3', c.audio.ac4 && 'ac4', c.audio.opus && 'opus', c.audio.flac && 'flac',
+    c.audio.lpcm && 'pcm_s16le', c.audio.lpcm && 'pcm_s24le', c.audio.lpcm && 'pcm_bluray',
+    c.audio.truehd && 'truehd', c.audio.dts && 'dts', c.audio.dts && 'dca',
+  ]);
+}
+
+/** Audio codec Jellyfin should convert unsupported audio to: E-AC-3 5.1 where it passes through (keeps it surround), else AAC. */
+export function transcodeAudioTarget(c: MediaCaps): { codec: 'eac3' | 'aac'; channels: number } {
+  if (c.audio.eac3) return { codec: 'eac3', channels: 6 };
+  return { codec: 'aac', channels: c.cls === 'chromium' || c.cls === 'generic' ? 6 : 2 };
+}
+
+export function buildDeviceProfile(c: MediaCaps, opts: { maxBitrate?: number; name?: string; burnInSubtitles?: boolean } = {}): DeviceProfileOut {
+  // Only an explicit choice ("Play now at lower quality") lowers the bitrate. The TV's 100 Mbps port is NOT a
+  // MaxStreamingBitrate: Jellyfin would answer a 65 Mbps remux with a full video transcode. Smart start handles it.
+  const cap = opts.maxBitrate ?? 200_000_000;
+  const vc = videoCodecs(c);
+  const ac = directAudioCodecs(c);
+  const target = transcodeAudioTarget(c);
+  const ranges = allowedRanges(c).join('|');
+  const direct: DirectPlayProfile[] = c.containers.map((container) => ({ Container: container, Type: 'Video' as const, VideoCodec: container === 'webm' ? join(['vp8', c.video.vp9 && 'vp9', c.video.av1 && 'av1']) : vc, AudioCodec: container === 'webm' ? 'vorbis,opus' : ac }));
+  // Transcode/remux target: HLS. fMP4 segments (Apple, Chrome via hls.js) or TS (Tizen AVPlay). The audio list comes
+  // first-choice-first, so TrueHD/DTS → E-AC-3 5.1 on Tizen/Apple and → AAC on Chrome, with the video stream copied.
+  const hlsVideo = join([c.video.hevc && 'hevc', 'h264']);
+  const hlsAudio = target.codec === 'eac3' ? join(['eac3', c.audio.ac3 && 'ac3', 'aac']) : join(['aac', c.audio.opus && c.cls === 'chromium' && 'opus']);
+  const transcoding: TranscodingProfile[] = [
+    {
+      Container: c.cls === 'tizen' ? 'ts' : 'mp4', Type: 'Video', VideoCodec: hlsVideo, AudioCodec: hlsAudio, Protocol: 'hls', Context: 'Streaming',
+      // as jellyfin-web: segments may break on non-keyframes only for Apple and for hls.js (no native HLS); Tizen's
+      // native player needs keyframe-aligned segments when the video is copied
+      MaxAudioChannels: String(target.channels), MinSegments: c.cls === 'apple' ? 2 : 1, SegmentLength: 3, BreakOnNonKeyFrames: c.cls === 'apple' || !c.nativeHls, CopyTimestamps: false, EnableSubtitlesInManifest: false,
+    },
+  ];
+  const videoCond = (codec: string, extra: ProfileCondition[] = []): CodecProfile => ({
+    Type: 'Video', Codec: codec,
+    Conditions: [
+      { Condition: 'LessThanEqual', Property: 'Width', Value: String(c.video.maxWidth), IsRequired: false },
+      // 8K (7680×4320) only when the device decodes it; a 4K panel never gets an 8K direct play
+      { Condition: 'LessThanEqual', Property: 'Height', Value: String(Math.round((c.video.maxWidth * 9) / 16)), IsRequired: false },
+      { Condition: 'EqualsAny', Property: 'VideoRangeType', Value: ranges, IsRequired: false },
+      ...extra,
+    ],
+  });
+  const codecProfiles: CodecProfile[] = [
+    videoCond('h264', [
+      { Condition: 'EqualsAny', Property: 'VideoProfile', Value: 'high|main|baseline|constrained baseline', IsRequired: false },
+      { Condition: 'LessThanEqual', Property: 'VideoLevel', Value: String(c.video.h264Level), IsRequired: false },
+      { Condition: 'LessThanEqual', Property: 'VideoBitDepth', Value: '8', IsRequired: false },
+    ]),
+  ];
+  if (c.video.hevc)
+    codecProfiles.push(videoCond('hevc', [
+      { Condition: 'EqualsAny', Property: 'VideoProfile', Value: c.video.hevcMain10 ? 'main|main 10' : 'main', IsRequired: false },
+      { Condition: 'LessThanEqual', Property: 'VideoLevel', Value: String(c.video.hevcLevel), IsRequired: false },
+      { Condition: 'LessThanEqual', Property: 'VideoBitDepth', Value: c.video.hevcMain10 ? '10' : '8', IsRequired: false },
+    ]));
+  if (c.video.av1) codecProfiles.push(videoCond('av1'));
+  if (c.video.vp9) codecProfiles.push(videoCond('vp9'));
+  codecProfiles.push({ Type: 'VideoAudio', Codec: 'aac', Conditions: [{ Condition: 'LessThanEqual', Property: 'AudioChannels', Value: String(Math.max(target.codec === 'aac' ? target.channels : 6, 2)), IsRequired: false }] });
+  if (c.audio.eac3) codecProfiles.push({ Type: 'VideoAudio', Codec: 'eac3', Conditions: [{ Condition: 'LessThanEqual', Property: 'AudioChannels', Value: String(c.audio.maxChannels), IsRequired: false }] });
+  // Subtitles are rendered in the player: text → WebVTT, ASS/SSA → libass (wasm), PGS → canvas (shared/subs/pgs.ts).
+  // Nothing is burned in unless the person explicitly asks (then every format is Encode for this one play).
+  const subs: SubtitleProfile[] = opts.burnInSubtitles
+    ? ['vtt', 'srt', 'subrip', 'ass', 'ssa', 'pgssub', 'dvdsub', 'dvbsub'].map((Format) => ({ Format, Method: 'Encode' as const }))
+    : [
+        { Format: 'vtt', Method: 'External' },
+        { Format: 'ass', Method: 'External' },
+        { Format: 'ssa', Method: 'External' },
+        { Format: 'pgssub', Method: 'External' },
+      ];
+  return {
+    Name: opts.name ?? `evsiu Cinema (${c.cls})`,
+    MaxStreamingBitrate: cap,
+    MaxStaticBitrate: cap,
+    MusicStreamingTranscodingBitrate: 384_000,
+    DirectPlayProfiles: direct,
+    TranscodingProfiles: transcoding,
+    CodecProfiles: codecProfiles,
+    SubtitleProfiles: subs,
+  };
+}

@@ -1,0 +1,161 @@
+{
+  "at": "2026-10-17T08:35:34.610Z",
+  "budgetWorstFrameMs": 200,
+  "results": {
+    "focus-move (desktop)": {
+      "frames": 21,
+      "fps": 45,
+      "droppedPct": 46.2,
+      "worstMs": 50,
+      "idleDroppedPct": 57.7,
+      "addedPct": -14.3,
+      "addedEachPct": [
+        -11.5,
+        -14.3,
+        -34.5
+      ],
+      "worstEachMs": [
+        67,
+        50,
+        50
+      ]
+    },
+    "tilt + sheen (desktop, full glass)": {
+      "frames": 11,
+      "fps": 38.8,
+      "droppedPct": 52.2,
+      "worstMs": 67,
+      "idleDroppedPct": 70,
+      "addedPct": -17.8
+    },
+    "backdrop crossfade (desktop)": {
+      "frames": 71,
+      "fps": 78.9,
+      "droppedPct": 21.1,
+      "worstMs": 67,
+      "idleDroppedPct": 63.3,
+      "addedPct": 50.2,
+      "addedEachPct": [
+        -42.2,
+        65.7,
+        50.2
+      ],
+      "worstEachMs": [
+        67,
+        117,
+        67
+      ]
+    },
+    "sidebar open / close / open (desktop, 3 windows)": {
+      "frames": 29,
+      "droppedPct": 67.4,
+      "idleDroppedPct": 49.8,
+      "addedPct": 17.6,
+      "worstMs": 100,
+      "worstEachMs": [
+        83,
+        100,
+        100
+      ]
+    },
+    "FLIP back into the card (desktop, full glass)": {
+      "frames": 51,
+      "droppedPct": 51,
+      "worstMs": 83,
+      "idleDroppedPct": 70,
+      "addedPct": -19
+    },
+    "player transport show + tab strip (desktop, video playing)": {
+      "frames": 23,
+      "fps": 57.5,
+      "droppedPct": 36.1,
+      "worstMs": 50,
+      "idleDroppedPct": 0,
+      "addedPct": 36.1
+    },
+    "focus-move (TV, 4× CPU)": {
+      "frames": 28,
+      "fps": 17.5,
+      "droppedPct": 70.8,
+      "worstMs": 133,
+      "idleDroppedPct": 53.3,
+      "addedPct": 17.5
+    },
+    "sidebar open (TV, 4× CPU)": {
+      "frames": 21,
+      "fps": 29.3,
+      "droppedPct": 51.2,
+      "worstMs": 117,
+      "idleDroppedPct": 29.1,
+      "addedPct": 22.1
+    },
+    "backdrop crossfade (TV, 4× CPU)": {
+      "frames": 24,
+      "fps": 21.2,
+      "droppedPct": 64.7,
+      "worstMs": 100,
+      "idleDroppedPct": 54.5,
+      "addedPct": 10.2
+    },
+    "hero idle, glass-lite (no Ken Burns) (desktop)": {
+      "fps": 60,
+      "droppedPct": 0,
+      "worstMs": 17,
+      "frames": 120
+    },
+    "rows idle, glass-lite (desktop)": {
+      "fps": 54.5,
+      "droppedPct": 9.2,
+      "worstMs": 50,
+      "frames": 109
+    },
+    "rows moving (6 × Right), glass-lite (desktop)": {
+      "fps": 19.3,
+      "droppedPct": 67.8,
+      "worstMs": 67,
+      "frames": 28
+    },
+    "hero idle, full glass (Ken Burns) (desktop)": {
+      "fps": 20.8,
+      "droppedPct": 65.3,
+      "worstMs": 83,
+      "frames": 41
+    },
+    "rows idle, full glass (Ken Burns paused) (desktop)": {
+      "fps": 22.2,
+      "droppedPct": 62.9,
+      "worstMs": 100,
+      "frames": 43
+    },
+    "hero idle, glass-lite (no Ken Burns) (TV, 4× CPU)": {
+      "fps": 59.5,
+      "droppedPct": 0.8,
+      "worstMs": 33,
+      "frames": 122
+    },
+    "rows idle, glass-lite (TV, 4× CPU)": {
+      "fps": 55.7,
+      "droppedPct": 7.2,
+      "worstMs": 50,
+      "frames": 116
+    },
+    "rows moving (6 × Right), glass-lite (TV, 4× CPU)": {
+      "fps": 18.2,
+      "droppedPct": 69.7,
+      "worstMs": 150,
+      "frames": 37
+    },
+    "hero idle, full glass (Ken Burns) (TV, 4× CPU)": {
+      "fps": 19,
+      "droppedPct": 68.3,
+      "worstMs": 117,
+      "frames": 38
+    },
+    "rows idle, full glass (Ken Burns paused) (TV, 4× CPU)": {
+      "fps": 24,
+      "droppedPct": 60,
+      "worstMs": 117,
+      "frames": 50
+    }
+  }
+}

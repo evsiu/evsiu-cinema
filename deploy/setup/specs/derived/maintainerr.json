@@ -1,0 +1,637 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Maintainerr API (derived from source)",
+    "version": "3.30.1",
+    "x-derived-from": "Maintainerr/Maintainerr@ad3911b8745813e9125c5578fb4375ff641d7b84 (3.30.1): apps/server/src/modules/settings/settings.controller.ts, rules/rules.controller.ts, rules/dtos/{rule,ruleGroup}.dto.ts, rules/constants/rules.constants.ts; packages/contracts/src/settings/{settings.ts,serviceUrl.ts,servarr/*.ts,seerr/*.ts}, media-server/jellyfin/jellyfinSetting.ts, rules/constants.ts, collections/servarr-action.ts. Zod objects strip unknown keys (not an error)."
+  },
+  "paths": {
+    "/api/settings": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/settings/jellyfin": {
+      "post": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "jellyfin_url",
+                  "jellyfin_api_key"
+                ],
+                "properties": {
+                  "jellyfin_url": {
+                    "type": "string",
+                    "pattern": "^https?://"
+                  },
+                  "jellyfin_api_key": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "jellyfin_user_id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "201": {
+            "description": "Created"
+          }
+        }
+      }
+    },
+    "/api/settings/seerr": {
+      "post": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "url",
+                  "api_key"
+                ],
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "pattern": "^https?://"
+                  },
+                  "api_key": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "201": {
+            "description": "Created"
+          }
+        }
+      }
+    },
+    "/api/settings/{kind}": {
+      "get": {
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "radarr",
+                "sonarr",
+                "sportarr"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "serverName",
+                      "url"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "integer"
+                      },
+                      "serverName": {
+                        "type": "string"
+                      },
+                      "url": {
+                        "type": "string"
+                      },
+                      "apiKey": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "radarr",
+                "sonarr",
+                "sportarr"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "serverName",
+                  "url",
+                  "apiKey"
+                ],
+                "properties": {
+                  "serverName": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "url": {
+                    "type": "string",
+                    "pattern": "^https?://"
+                  },
+                  "apiKey": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "tagExclusions": {
+                    "type": "boolean"
+                  },
+                  "exclusionTag": {
+                    "type": "string"
+                  },
+                  "untagOnUnexclude": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "201": {
+            "description": "Created"
+          }
+        }
+      }
+    },
+    "/api/settings/{kind}/{id}": {
+      "put": {
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "radarr",
+                "sonarr",
+                "sportarr"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "serverName",
+                  "url",
+                  "apiKey"
+                ],
+                "properties": {
+                  "serverName": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "url": {
+                    "type": "string",
+                    "pattern": "^https?://"
+                  },
+                  "apiKey": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "tagExclusions": {
+                    "type": "boolean"
+                  },
+                  "exclusionTag": {
+                    "type": "string"
+                  },
+                  "untagOnUnexclude": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/rules": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "name",
+                      "libraryId"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "integer"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "libraryId": {
+                        "type": "string"
+                      },
+                      "isActive": {
+                        "type": "boolean"
+                      },
+                      "rules": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "integer"
+                            },
+                            "ruleJson": {
+                              "type": "string"
+                            },
+                            "section": {
+                              "type": "integer"
+                            },
+                            "ruleGroupId": {
+                              "type": "integer"
+                            },
+                            "isActive": {
+                              "type": "boolean"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleGroup"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "201": {
+            "description": "Created"
+          }
+        }
+      },
+      "put": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/RuleGroup"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "id"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "SettingsUpdate": {
+        "type": "object",
+        "properties": {
+          "media_server_type": {
+            "type": "string",
+            "enum": [
+              "plex",
+              "jellyfin",
+              "emby"
+            ],
+            "nullable": true
+          },
+          "jellyfin_url": {
+            "type": "string",
+            "pattern": "^https?://"
+          },
+          "jellyfin_api_key": {
+            "type": "string"
+          },
+          "jellyfin_user_id": {
+            "type": "string"
+          },
+          "seerr_url": {
+            "type": "string",
+            "pattern": "^https?://"
+          },
+          "seerr_api_key": {
+            "type": "string"
+          },
+          "applicationUrl": {
+            "type": "string"
+          },
+          "applicationTitle": {
+            "type": "string"
+          },
+          "collection_handler_job_cron": {
+            "type": "string"
+          },
+          "rules_handler_job_cron": {
+            "type": "string"
+          }
+        }
+      },
+      "Rule": {
+        "type": "object",
+        "required": [
+          "action",
+          "firstVal",
+          "section"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "operator": {
+            "type": "integer",
+            "enum": [
+              0,
+              1,
+              null
+            ],
+            "nullable": true
+          },
+          "action": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 19
+          },
+          "firstVal": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "lastVal": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "customVal": {
+            "type": "object",
+            "required": [
+              "ruleTypeId",
+              "value"
+            ],
+            "properties": {
+              "ruleTypeId": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4
+              },
+              "value": {
+                "type": "string"
+              }
+            }
+          },
+          "arrDiskPath": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "section": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "RuleGroup": {
+        "type": "object",
+        "required": [
+          "libraryId",
+          "name",
+          "description",
+          "rules",
+          "dataType"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "libraryId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "arrAction": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 7
+          },
+          "useRules": {
+            "type": "boolean"
+          },
+          "ruleHandlerCronSchedule": {
+            "type": "string",
+            "nullable": true
+          },
+          "listExclusions": {
+            "type": "boolean"
+          },
+          "cleanupLeftoverFolders": {
+            "type": "boolean"
+          },
+          "forceSeerr": {
+            "type": "boolean"
+          },
+          "forceOmbi": {
+            "type": "boolean"
+          },
+          "dataType": {
+            "type": "string",
+            "enum": [
+              "movie",
+              "show",
+              "season",
+              "episode"
+            ]
+          },
+          "radarrSettingsId": {
+            "type": "integer"
+          },
+          "sonarrSettingsId": {
+            "type": "integer"
+          },
+          "sportarrSettingsId": {
+            "type": "integer"
+          },
+          "tagInArr": {
+            "type": "boolean"
+          },
+          "keepInMaintainerrOnly": {
+            "type": "boolean"
+          },
+          "collection": {
+            "type": "object",
+            "properties": {
+              "visibleOnHome": {
+                "type": "boolean"
+              },
+              "visibleOnRecommended": {
+                "type": "boolean"
+              },
+              "deleteAfterDays": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "manualCollection": {
+                "type": "boolean"
+              },
+              "manualCollectionName": {
+                "type": "string"
+              },
+              "keepLogsForMonths": {
+                "type": "integer"
+              }
+            }
+          },
+          "rules": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/Rule"
+            }
+          }
+        }
+      }
+    }
+  }
+}

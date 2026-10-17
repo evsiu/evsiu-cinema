@@ -1,0 +1,273 @@
+// Round 2: quality lanes, smart start, pre-warming, typeahead and the Apple TV parity features (MockSource, Chromium).
+import { expect, test, type Page } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+
+const SHOTS = 'test-results/screens';
+mkdirSync(SHOTS, { recursive: true });
+const shot = (page: Page, name: string) => page.screenshot({ path: `${SHOTS}/${name}.png` });
+
+async function signIn(page: Page, speed = 6) {
+  await page.addInitScript(() => {
+    (window as unknown as { __evsiuPrewarm: unknown[] }).__evsiuPrewarm = [];
+  });
+  await page.goto(`/profiles?mockSpeed=${speed}`);
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`/profiles?mockSpeed=${speed}`);
+  await page.getByTestId('profile-edison').click();
+  for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
+  await expect(page.getByTestId('home')).toBeVisible();
+}
+
+const video = (page: Page) =>
+  page.evaluate(() => {
+    const v = (window as unknown as { __evsiuPlayer?: { video: HTMLVideoElement } }).__evsiuPlayer?.video;
+    return v ? { t: v.currentTime, paused: v.paused, rate: v.playbackRate, showing: Array.from(v.textTracks).filter((x) => x.mode === 'showing').length } : null;
+  });
+const waitPlaying = (page: Page, minT = 0.5) => expect.poll(async () => (await video(page))?.t ?? 0, { timeout: 30_000 }).toBeGreaterThan(minT);
+const remoteLog = (page: Page) => page.evaluate(() => ((window as unknown as { __evsiuRemote?: { deviceId: string; action: string }[] }).__evsiuRemote ?? []).map((x) => `${x.deviceId}:${x.action}`));
+
+test.describe.configure({ mode: 'serial' });
+
+test('title page: Play now / Best quality lanes with sizes; Best on a non-lossless device explains and hands off to the Shield', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/title/movie/m-meridian');
+  const lanes = page.getByTestId('lanes');
+  await expect(lanes).toBeVisible();
+  await expect(page.getByTestId('lane-now')).toContainText('Play now');
+  await expect(page.getByTestId('lane-now')).toContainText(/GB/);
+  await expect(page.getByTestId('lane-best')).toContainText(/TrueHD|DTS/);
+  await expect(page.getByTestId('lane-best')).toContainText('Lossless audio needs a player like a Shield');
+  await shot(page, '20-title-lanes-1080');
+  await page.getByTestId('lane-best').click();
+  const ex = page.getByTestId('best-explainer');
+  await expect(ex).toContainText('Lossless audio');
+  await expect(ex).toContainText(/you'll get/);
+  await shot(page, '21-best-explainer-1080');
+  await page.getByTestId('send-to-shield').click();
+  await expect.poll(() => remoteLog(page)).toContainEqual(expect.stringMatching(/^dev-shield:handoff:m-meridian@\d+:best$/));
+  // collection link
+  await page.getByTestId('collection-link').click();
+  await expect(page.getByTestId('collection-page')).toContainText('Meridian Cycle');
+  await expect(page.getByTestId('collection-page').locator('[data-testid^="card-"]')).toHaveCount(2);
+});
+
+test('player: quality-path line + “Why?”, What did they say?, chapters, speed, audio effects, sleep timer, who’s on screen', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/play/m-meridian?restart=1');
+  await waitPlaying(page);
+  await expect(page.getByTestId('quality-path-top')).not.toBeEmpty();
+  await page.getByTestId('vp-info').click();
+  await expect(page.getByTestId('quality-path')).toHaveText(/·/);
+  await page.getByTestId('quality-why').click();
+  await expect(page.getByTestId('quality-why-list').locator('li').first()).toBeVisible();
+  await shot(page, '22-player-quality-why-1080');
+  await page.keyboard.press('Escape');
+
+  await page.getByTestId('vp-chapters').click();
+  await page.getByTestId('chapter-3').click(); // "Act two" at 34 s
+  await expect.poll(async () => (await video(page))!.t).toBeGreaterThan(33.5);
+  const before = (await video(page))!.t;
+  await page.getByTestId('vp-wdts').click();
+  await expect(page.getByTestId('wdts-status')).toBeVisible();
+  const after = (await video(page))!;
+  expect(after.t).toBeLessThan(before - 8);
+  await expect.poll(async () => (await video(page))!.showing).toBe(1);
+
+  await page.getByTestId('vp-speed').click();
+  await page.getByTestId('speed-1.5').click();
+  await expect.poll(async () => (await video(page))!.rate).toBe(1.5);
+  await page.keyboard.press('Escape');
+
+  await page.getByTestId('vp-audiofx').click();
+  await expect(page.getByTestId('audiofx-panel')).toBeVisible();
+  await page.getByTestId('fx-dialogue').click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __evsiuAudio?: { dialogue: boolean; peakGainDb: number } }).__evsiuAudio)).toMatchObject({ dialogue: true, peakGainDb: 7 });
+  await page.keyboard.press('Escape');
+
+  await page.getByTestId('vp-sleep').click();
+  await page.getByTestId('sleep-15').click();
+  await expect(page.getByTestId('sleep-status')).toContainText('Sleep in 1');
+
+  await page.getByTestId('vp-cast').click();
+  await expect(page.getByTestId('cast-panel')).toContainText('Who’s on screen');
+  await expect(page.getByTestId('cast-0')).toBeVisible();
+  await shot(page, '23-player-whos-on-screen-1080');
+});
+
+test('smart start: VBR-aware plans — WEB-DL plays at once on 22 Mbps, remux gets a byte-counted head start, slow client gets a choice', async ({ page }) => {
+  await signIn(page, 30);
+  await page.goto('/settings');
+  // Simulated connection: Typical → Evening (22 Mbps Usenet ingest)
+  await page.getByTestId('setting-mockLine').click();
+  await expect(page.getByTestId('setting-mockLine')).toContainText('22 Mbps');
+  // regression: the 18 Mbps 4K WEB-DL on a 22 Mbps line used to be pushed to a transcode (1.6× invented peak)
+  await page.goto('/play/m-meridian?restart=1');
+  await waitPlaying(page);
+  expect(await page.evaluate(() => (window as unknown as { __evsiuSmart: { mode: string; bottleneck: string } }).__evsiuSmart)).toMatchObject({ mode: 'now', bottleneck: 'ingest' });
+
+  // the 58 Mbps remux (Best quality) over the same line needs a real head start, counted in bytes cached on the NAS
+  await page.goto('/play/m-meridian?restart=1&lane=best');
+  const card = page.getByTestId('smart-start');
+  await expect(card).toBeVisible();
+  await expect(card).toHaveAttribute('data-bottleneck', 'ingest');
+  await expect(page.getByTestId('smart-detail')).toContainText('Arriving from Usenet at 22 Mbps');
+  await expect(page.getByTestId('smart-full')).toHaveText(/Start in [\d:]+ at full quality/);
+  await expect(page.getByTestId('smart-lower')).toContainText('Play now at lower quality');
+  await shot(page, '24-smart-start-1080');
+  await page.getByTestId('smart-full').click();
+  await expect(page.getByTestId('player')).toHaveAttribute('data-phase', 'buffering');
+  await expect(page.getByTestId('smart-detail')).toContainText(/\d+ of \d+ MB cached on the NAS/);
+  const w1 = await page.evaluate(() => (window as unknown as { __evsiuWarm: { warmedBytes: number } }).__evsiuWarm.warmedBytes);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __evsiuWarm: { warmedBytes: number } }).__evsiuWarm.warmedBytes)).toBeGreaterThan(w1);
+  await page.getByTestId('smart-now-anyway').click();
+  await waitPlaying(page);
+
+  // Away from home (8 Mbps to this device): the film can't fit this device's buffer → choice, never an automatic transcode
+  await page.goto('/settings');
+  for (let i = 0; i < 2; i++) await page.getByTestId('setting-mockLine').click();
+  await expect(page.getByTestId('setting-mockLine')).toContainText('8 Mbps');
+  await page.goto('/play/m-meridian?restart=1');
+  await expect(page.getByTestId('smart-start')).toHaveAttribute('data-mode', 'choice');
+  await expect(page.getByTestId('smart-start')).toHaveAttribute('data-bottleneck', 'client');
+  await page.getByTestId('smart-lower').click();
+  await waitPlaying(page);
+  const line = await page.evaluate(() => (window as unknown as { __evsiuPlayer: { session: { qualityPath?: { line: string } } } }).__evsiuPlayer.session.qualityPath?.line);
+  expect(line).toMatch(/^Transcoding/);
+});
+
+test('subtitles: PGS drawn on a canvas, ASS through libass (wasm), image formats only burned in after a warning', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/play/m-meridian?restart=1');
+  await waitPlaying(page);
+  await page.getByTestId('vp-tracks').click();
+  await page.getByTestId('sub-en-pgs').click();
+  const canvas = page.locator('[data-testid="pgs-canvas"]');
+  await expect(canvas).toHaveCount(1);
+  // the cue at 2–14 s is painted (non-transparent pixels where the bitmap is)
+  await expect.poll(() => canvas.evaluate((c: HTMLCanvasElement) => c.dataset.cue ?? ''), { timeout: 15_000 }).not.toBe('');
+  const painted = await canvas.evaluate((c: HTMLCanvasElement) => {
+    const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++;
+    return n;
+  });
+  expect(painted).toBeGreaterThan(1000);
+  await shot(page, '27-player-pgs-1080');
+  // ASS: libass worker + wasm from /libass/, rendering into its own canvas
+  await page.getByTestId('sub-en-ass').click();
+  await expect(canvas).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => !!(window as unknown as { __evsiuAss?: boolean }).__evsiuAss)).toBe(true);
+  await expect.poll(() => page.locator('canvas.libassjs-canvas').count(), { timeout: 15_000 }).toBeGreaterThan(0);
+  // an image (DVD) track asks before burning in, and says what it costs
+  await page.getByTestId('sub-fr-burn-in').click();
+  await expect(page.getByTestId('burn-in-confirm')).toContainText('re-encodes the whole video');
+  await page.getByTestId('burn-in-yes').click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __evsiuPlayer: { session: { burnedInSubtitles?: boolean; qualityPath?: { line: string } } } }).__evsiuPlayer.session.qualityPath?.line)).toMatch(/subtitles burned in$/);
+});
+
+test('pre-warming: opening an On-demand title and dwelling on Play request it in the background (deduped)', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/title/movie/m-ashfall');
+  await expect(page.getByTestId('title-play')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __evsiuPrewarm: { titleId: string; reason: string; result: string }[] }).__evsiuPrewarm)).toContainEqual({ titleId: 'm-ashfall', reason: 'title-open', result: 'sent' });
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowLeft'); // Play focused again
+  await page.waitForTimeout(800);
+  const log = await page.evaluate(() => (window as unknown as { __evsiuPrewarm: { titleId: string; reason: string; result: string }[] }).__evsiuPrewarm);
+  expect(log.filter((x) => x.titleId === 'm-ashfall' && x.result === 'sent')).toHaveLength(1);
+  // the background request is running: without pressing anything, the title's own mark moves from On demand to preparing
+  await expect(page.getByTestId('title-page').locator('[data-availability]').first()).toHaveAttribute('data-availability', /preparing|ready/, { timeout: 20_000 });
+});
+
+test('search: instant local typeahead, then full results', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/search');
+  const input = page.getByTestId('search-input');
+  await input.click();
+  const t0 = Date.now();
+  await input.pressSequentially('pap');
+  await expect(page.getByTestId('typeahead')).toContainText('Paper Lanterns');
+  expect(Date.now() - t0).toBeLessThan(2000);
+  await input.fill('lantren'); // typo
+  await expect(page.getByTestId('typeahead')).toContainText('Paper Lanterns');
+  await shot(page, '25-search-typeahead-1080');
+  await page.getByTestId('ta-s-lanterns').click();
+  await expect(page).toHaveURL(/\/title\/show\/s-lanterns/);
+});
+
+test('sports: spoiler-free scores toggle and Multiview with audio following the selected tile', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/sports');
+  const score = page.locator('[data-testid^="score-"]').first();
+  await expect(score).toHaveText('Score hidden');
+  await page.getByTestId('spoiler-toggle').click();
+  await expect(score).not.toHaveText('Score hidden');
+  await page.getByTestId('multiview-open').click();
+  const mv = page.getByTestId('multiview');
+  await expect(mv).toBeVisible();
+  const tiles = mv.locator('[data-testid^="mv-tile-"]');
+  const asked = new URL(page.url()).searchParams.get('ids')!.split(',').length;
+  expect(asked).toBeGreaterThanOrEqual(2);
+  await expect(mv).toHaveAttribute('data-max', '4'); // desktop Chromium
+  await expect(tiles).toHaveCount(Math.min(4, asked));
+  const muted = () => page.locator('[data-testid="mv-video"]').evaluateAll((vs) => (vs as HTMLVideoElement[]).map((v) => v.muted));
+  await expect.poll(muted).toEqual([false, ...Array((await tiles.count()) - 1).fill(true)]);
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(muted).toEqual([true, false, ...Array((await tiles.count()) - 2).fill(true)]);
+  await shot(page, '26-multiview-1080');
+});
+
+test('Multiview on a Samsung TV starts with one decoded tile + stills, upgrades to two after the decoder check', async ({ browser }) => {
+  const ctx = await browser.newContext({ userAgent: 'Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.5 TV Safari/537.36', viewport: { width: 1920, height: 1080 } });
+  const page = await ctx.newPage();
+  await signIn(page);
+  await page.goto('/sports');
+  await page.getByTestId('multiview-open').click();
+  const mv = page.getByTestId('multiview');
+  await expect(mv).toHaveAttribute('data-max', '2');
+  await expect(mv).toHaveAttribute('data-decoders', '1');
+  await expect(page.getByTestId('mv-video')).toHaveCount(1);
+  await expect(page.getByTestId('mv-still')).toHaveCount(1);
+  // the runtime check plays two muted videos at once; Chromium can, so the TV mode upgrades to two live tiles
+  await expect(mv).toHaveAttribute('data-decoders', '2', { timeout: 10_000 });
+  await expect(page.getByTestId('mv-video')).toHaveCount(2);
+  await ctx.close();
+});
+
+test('phone as remote + handoff, Watch Together across two tabs, glass lite toggle, mark watched', async ({ page, context }) => {
+  await signIn(page);
+  await page.goto('/remote');
+  await page.getByTestId('remote-dev-dev-s95').click();
+  await page.getByTestId('remote-cmd-PlayPause').click();
+  await expect.poll(() => remoteLog(page)).toContain('dev-s95:PlayPause');
+
+  // watch party: tab A starts it, tab B joins, A pauses → B pauses
+  await page.goto('/play/m-meridian?restart=1');
+  await waitPlaying(page);
+  await page.getByTestId('vp-together').click();
+  await page.getByTestId('together-create').click();
+  await expect(page.getByTestId('together-status')).toBeVisible();
+  const b = await context.newPage();
+  await b.goto('/play/m-meridian?restart=1');
+  await waitPlaying(b);
+  await b.getByTestId('vp-together').click();
+  await b.locator('[data-testid^="together-join-"]').first().click();
+  await expect(b.getByTestId('together-status')).toContainText('watch party');
+  await page.getByTestId('vp-playpause').click();
+  await expect.poll(async () => (await video(b))!.paused).toBe(true);
+  await b.close();
+
+  // send to TV from the player
+  await page.getByTestId('vp-send').click();
+  await page.getByTestId('send-dev-s95').click();
+  await expect.poll(() => remoteLog(page)).toContainEqual(expect.stringMatching(/^dev-s95:handoff:m-meridian@\d+:now$/));
+
+  await page.goto('/settings');
+  await page.getByTestId('setting-glass').click(); // auto → full
+  await page.getByTestId('setting-glass').click(); // full → lite
+  await expect(page.locator('html')).toHaveClass(/glass-lite/);
+
+  await page.goto('/title/movie/m-temple');
+  await page.getByTestId('title-watched').click();
+  await expect(page.getByTestId('title-watched')).toHaveAttribute('aria-label', 'Mark as unwatched');
+});

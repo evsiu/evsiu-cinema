@@ -1,0 +1,67 @@
+{
+ "id": 900002,
+ "title": "Ashfall",
+ "overview": "When a volcano wakes above a mining town...",
+ "tagline": "The mountain kept the receipts.",
+ "releaseDate": "2024-05-10",
+ "runtime": 118,
+ "posterPath": "/ashfall.jpg",
+ "backdropPath": "/ashfallB.jpg",
+ "genres": [
+  {
+   "id": 53,
+   "name": "Thriller"
+  },
+  {
+   "id": 18,
+   "name": "Drama"
+  }
+ ],
+ "voteAverage": 7.9,
+ "popularity": 640,
+ "originalLanguage": "en",
+ "adult": false,
+ "video": false,
+ "status": "Released",
+ "releases": {
+  "results": [
+   {
+    "iso_3166_1": "US",
+    "release_dates": [
+     {
+      "certification": "R",
+      "type": 3,
+      "release_date": "2024-05-10T00:00:00.000Z"
+     }
+    ]
+   }
+  ]
+ },
+ "credits": {
+  "cast": [
+   {
+    "id": 800004,
+    "castId": 1,
+    "character": "Akiko Sato",
+    "creditId": "c1",
+    "gender": 1,
+    "name": "Hana Morikawa",
+    "order": 0,
+    "profilePath": "/hana.jpg"
+   }
+  ],
+  "crew": [
+   {
+    "id": 800001,
+    "creditId": "c2",
+    "department": "Directing",
+    "job": "Director",
+    "name": "Mara Okonkwo-Reyes",
+    "profilePath": "/mara.jpg"
+   }
+  ]
+ },
+ "externalIds": {
+  "imdbId": "tt0000002"
+ }
+}

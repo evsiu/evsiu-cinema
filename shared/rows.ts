@@ -1,0 +1,126 @@
+// Home-row builders. Pure; MockSource composes them over its catalog and the BFF over Jellyfin + Seerr data.
+import { allowedForProfile, isOnNas } from './filters';
+import { GENRES } from './genres';
+import type { Episode, Profile, Row, RowItem, TitleSummary } from './types';
+
+const item = (title: TitleSummary, extra: Partial<RowItem> = {}): RowItem => ({ title, ...extra });
+
+export interface ContinueEntry {
+  title: TitleSummary;
+  episode?: Episode;
+  progress: number;
+  lastPlayed: string; // ISO
+}
+
+/** In-progress items (2%..95%), most recent first. */
+export function continueWatchingRow(entries: ContinueEntry[], hidden: Set<string> = new Set()): Row | null {
+  const items = entries
+    .filter((e) => e.progress > 0.02 && e.progress < 0.95 && !hidden.has(e.title.id))
+    .sort((a, b) => b.lastPlayed.localeCompare(a.lastPlayed))
+    .map((e) =>
+      item({ ...e.title, user: { ...e.title.user, progress: e.progress } }, {
+        episode: e.episode,
+        caption: e.episode ? `S${e.episode.season} · E${e.episode.number}  ${e.episode.title}` : undefined,
+      }),
+    );
+  return items.length ? { id: 'continue', title: 'Continue Watching', layout: 'landscape', items, removable: true } : null;
+}
+
+export function nextUpRow(next: { title: TitleSummary; episode: Episode }[]): Row | null {
+  if (!next.length) return null;
+  return {
+    id: 'nextup',
+    title: 'Next Up',
+    layout: 'episode',
+    items: next.map((n) => item(n.title, { episode: n.episode, caption: `S${n.episode.season} · E${n.episode.number}  ${n.episode.title}` })),
+  };
+}
+
+export function top10Row(titles: TitleSummary[], label = 'Top 10 on evsiu Today'): Row | null {
+  const items = [...titles].sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0)).slice(0, 10).map((t) => item(t));
+  return items.length >= 3 ? { id: 'top10', title: label, layout: 'top10', items } : null;
+}
+
+export function trendingRow(titles: TitleSummary[]): Row | null {
+  const items = [...titles].sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0)).slice(0, 20).map((t) => item(t));
+  return items.length ? { id: 'trending', title: 'Trending Everywhere', layout: 'poster', items, seeAll: '/browse?sort=popular' } : null;
+}
+
+export function newOnEvsiuRow(titles: TitleSummary[]): Row | null {
+  const items = titles
+    .filter((t) => isOnNas(t) && t.addedOn)
+    .sort((a, b) => (b.addedOn ?? '').localeCompare(a.addedOn ?? ''))
+    .slice(0, 20)
+    .map((t) => item(t));
+  return items.length ? { id: 'new', title: 'New on evsiu', layout: 'poster', items, seeAll: '/browse?where=nas&sort=added' } : null;
+}
+
+/** Overlap score on genres, ties broken by popularity. */
+export function similarTitles(seed: TitleSummary, candidates: TitleSummary[], n = 12): TitleSummary[] {
+  return candidates
+    .filter((c) => c.id !== seed.id)
+    .map((c) => ({ c, s: c.genres.filter((g) => seed.genres.includes(g)).length + (c.kind === seed.kind ? 0.5 : 0) + (c.collection && c.collection === seed.collection ? 2 : 0) }))
+    .filter((x) => x.s >= 1)
+    .sort((a, b) => b.s - a.s || (b.c.popularity ?? 0) - (a.c.popularity ?? 0))
+    .slice(0, n)
+    .map((x) => x.c);
+}
+
+export function becauseYouWatchedRow(seed: TitleSummary | undefined, candidates: TitleSummary[]): Row | null {
+  if (!seed) return null;
+  const items = similarTitles(seed, candidates).map((t) => item(t));
+  return items.length >= 3 ? { id: `byw-${seed.id}`, title: `Because you watched ${seed.title}`, layout: 'poster', items } : null;
+}
+
+export function genreRows(titles: TitleSummary[], genreIds: string[], minItems = 4): Row[] {
+  const rows: Row[] = [];
+  for (const id of genreIds) {
+    const g = GENRES.find((x) => x.id === id);
+    if (!g) continue;
+    const items = titles.filter((t) => t.genres.includes(g.name)).sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0)).map((t) => item(t));
+    if (items.length >= minItems) rows.push({ id: `genre-${id}`, title: g.name, layout: 'poster', items, seeAll: `/genre/${id}` });
+  }
+  return rows;
+}
+
+export function leavingSoonRow(titles: TitleSummary[], now: Date, days = 14): Row | null {
+  const limit = new Date(now.getTime() + days * 86400_000).toISOString();
+  const nowIso = now.toISOString();
+  const items = titles
+    .filter((t) => t.leavingOn && t.leavingOn >= nowIso && t.leavingOn <= limit)
+    .sort((a, b) => (a.leavingOn ?? '').localeCompare(b.leavingOn ?? ''))
+    .map((t) => item(t, { caption: `Leaving ${new Date(t.leavingOn!).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` }));
+  return items.length ? { id: 'leaving', title: 'Leaving Soon', layout: 'poster', items } : null;
+}
+
+export function preparingRow(titles: TitleSummary[]): Row | null {
+  const items = titles.filter((t) => t.availability.state === 'preparing' || t.availability.state === 'requested').map((t) => item(t));
+  return items.length ? { id: 'preparing', title: 'Requested by You', layout: 'poster', items } : null;
+}
+
+export function collectionRows(titles: TitleSummary[]): Row[] {
+  const by = new Map<string, TitleSummary[]>();
+  for (const t of titles) if (t.collection) by.set(t.collection, [...(by.get(t.collection) ?? []), t]);
+  return [...by.entries()]
+    .filter(([, ts]) => ts.length >= 2)
+    .map(([name, ts]) => ({ id: `col-${name}`, title: name, layout: 'poster' as const, items: ts.sort((a, b) => a.year - b.year).map((t) => item(t)) }));
+}
+
+export function myListRow(titles: TitleSummary[]): Row | null {
+  return titles.length ? { id: 'mylist', title: 'My List', layout: 'poster', items: titles.map((t) => item(t)), seeAll: '/mylist' } : null;
+}
+
+/** Kids/parental filter applied to every row; empty rows dropped. */
+export function filterRowsForProfile(rows: (Row | null)[], profile: Profile | null): Row[] {
+  return rows
+    .filter((r): r is Row => !!r)
+    .map((r) => ({ ...r, items: r.items.filter((i) => allowedForProfile(i.title, profile)) }))
+    .filter((r) => r.items.length > 0 || (r.genres?.length ?? 0) > 0);
+}
+
+/** Hero picks: the most popular titles that have backdrops, Ready first. */
+export function pickHero(titles: TitleSummary[], n = 5): TitleSummary[] {
+  return [...titles]
+    .sort((a, b) => Number(isOnNas(b)) - Number(isOnNas(a)) || (b.popularity ?? 0) - (a.popularity ?? 0))
+    .slice(0, n);
+}

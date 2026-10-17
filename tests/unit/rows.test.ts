@@ -1,0 +1,114 @@
+import { describe, expect, it } from 'vitest';
+import { allowedForProfile, applyFilters, certLevel } from '../../shared/filters';
+import {
+  becauseYouWatchedRow, collectionRows, continueWatchingRow, filterRowsForProfile, genreRows, leavingSoonRow, newOnEvsiuRow, nextUpRow, pickHero, top10Row,
+} from '../../shared/rows';
+import type { Episode } from '../../shared/types';
+import { ALL, T, title } from './fixtures';
+
+const ep = (n: number): Episode => ({ id: `e${n}`, showId: 's1', season: 1, number: n, title: `Ep ${n}`, overview: '', runtimeMin: 50, still: { kind: 'url', url: '' }, availability: { state: 'ready' } });
+
+describe('row builders', () => {
+  it('continue watching keeps 2–95 %, newest first, honours hidden', () => {
+    const r = continueWatchingRow([
+      { title: T.meridian, progress: 0.5, lastPlayed: '2026-10-01' },
+      { title: T.lowtide, episode: ep(3), progress: 0.3, lastPlayed: '2026-10-05' },
+      { title: T.vector, progress: 0.99, lastPlayed: '2026-10-06' },
+      { title: T.fennel, progress: 0.01, lastPlayed: '2026-10-07' },
+      { title: T.sundial, progress: 0.4, lastPlayed: '2026-10-08' },
+    ], new Set(['m6']))!;
+    expect(r.items.map((i) => i.title.id)).toEqual(['s1', 'm1']);
+    expect(r.items[0].caption).toBe('S1 · E3  Ep 3');
+    expect(r.items[1].title.user?.progress).toBe(0.5);
+    expect(r.layout).toBe('landscape');
+    expect(r.removable).toBe(true);
+  });
+  it('empty continue watching → null', () => {
+    expect(continueWatchingRow([])).toBeNull();
+  });
+  it('next up row', () => {
+    expect(nextUpRow([{ title: T.lowtide, episode: ep(4) }])!.items[0].caption).toBe('S1 · E4  Ep 4');
+    expect(nextUpRow([])).toBeNull();
+  });
+  it('top 10 sorts by popularity and caps at 10', () => {
+    const many = Array.from({ length: 14 }, (_, i) => title({ id: `x${i}`, title: `X${i}`, popularity: i }));
+    const r = top10Row(many)!;
+    expect(r.items).toHaveLength(10);
+    expect(r.items[0].title.id).toBe('x13');
+    expect(r.layout).toBe('top10');
+    expect(top10Row(many.slice(0, 2))).toBeNull();
+  });
+  it('new on evsiu: only on-NAS with addedOn, newest first', () => {
+    const r = newOnEvsiuRow([
+      { ...T.meridian, addedOn: '2026-10-01' },
+      { ...T.fennel, addedOn: '2026-10-10' },
+      { ...T.ashfall, addedOn: '2026-10-12' },
+      T.vector,
+    ])!;
+    expect(r.items.map((i) => i.title.id)).toEqual(['m5', 'm1']);
+  });
+  it('because you watched uses genre overlap', () => {
+    const r = becauseYouWatchedRow(T.halcyon, ALL)!;
+    expect(r.title).toBe('Because you watched Halcyon Drift');
+    expect(r.items[0].title.genres).toContain('Sci-Fi');
+    expect(r.items.find((i) => i.title.id === 'm3')).toBeUndefined();
+  });
+  it('genre rows need a minimum count', () => {
+    const rows = genreRows(ALL, ['comedy', 'western'], 2);
+    expect(rows.map((r) => r.id)).toEqual(['genre-comedy']);
+    expect(rows[0].seeAll).toBe('/genre/comedy');
+  });
+  it('leaving soon within 14 days, soonest first', () => {
+    const now = new Date('2026-10-13T00:00:00Z');
+    const r = leavingSoonRow([
+      { ...T.meridian, leavingOn: '2026-10-20T00:00:00Z' },
+      { ...T.fennel, leavingOn: '2026-10-15T00:00:00Z' },
+      { ...T.vector, leavingOn: '2026-12-01T00:00:00Z' },
+    ], now)!;
+    expect(r.items.map((i) => i.title.id)).toEqual(['m5', 'm1']);
+    expect(r.items[0].caption).toMatch(/^Leaving Oct 1[45]/);
+  });
+  it('collections need ≥2 titles', () => {
+    const rows = collectionRows([{ ...T.meridian, collection: 'Meridian' }, { ...T.vector, collection: 'Meridian', year: 2019 }, { ...T.fennel, collection: 'Solo' }]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].items.map((i) => i.title.id)).toEqual(['m4', 'm1']);
+  });
+  it('hero prefers on-NAS titles', () => {
+    expect(pickHero([T.ashfall, T.vector], 1)[0].id).toBe('m4');
+  });
+});
+
+describe('parental filtering', () => {
+  const kids = { maxCert: 'PG' };
+  it('cert levels across movie and TV scales', () => {
+    expect(certLevel('G')).toBe(0);
+    expect(certLevel('TV-Y7')).toBe(0);
+    expect(certLevel('TV-PG')).toBe(1);
+    expect(certLevel('PG-13')).toBe(2);
+    expect(certLevel('TV-MA')).toBe(3);
+    expect(certLevel('R')).toBe(3);
+    expect(certLevel(undefined)).toBe(2);
+  });
+  it('kids (PG) profile hides PG-13, R, TV-MA and unrated', () => {
+    const ok = ALL.filter((t) => allowedForProfile(t, kids)).map((t) => t.id).sort();
+    expect(ok).toEqual(['m5', 'm7']);
+    expect(allowedForProfile({ cert: undefined }, kids)).toBe(false);
+    expect(allowedForProfile(T.ashfall, null)).toBe(true);
+  });
+  it('filterRowsForProfile drops empty rows', () => {
+    const rows = filterRowsForProfile([top10Row(ALL), { id: 'r', title: 'R only', layout: 'poster', items: [{ title: T.ashfall }] }, null], { id: 'k', name: 'Kids', avatarSeed: '', isAdmin: false, isKids: true, maxCert: 'PG', hasPin: false });
+    expect(rows.map((r) => r.id)).toEqual(['top10']);
+    expect(rows[0].items.every((i) => ['G', 'PG'].includes(i.title.cert!))).toBe(true);
+  });
+});
+
+describe('browse filters', () => {
+  it('combines kind, genre, decade, runtime, 4K, where and sort', () => {
+    expect(applyFilters(ALL, { kind: 'show' }).map((t) => t.id)).toEqual(['s1', 's2']);
+    expect(applyFilters(ALL, { genre: 'scifi', decade: 1990, sort: 'oldest' }).map((t) => t.id)).toEqual(['m4', 'm3']);
+    expect(applyFilters(ALL, { maxRuntime: 90, sort: 'az' }).map((t) => t.id)).toEqual(['m7', 'm5']);
+    expect(applyFilters(ALL, { is4k: true }).map((t) => t.id)).toEqual(['m1']);
+    expect(applyFilters(ALL, { where: 'ondemand', sort: 'newest' }).map((t) => t.id)).toEqual(['m2', 'm3']);
+    expect(applyFilters(ALL, { minScore: 9 })).toEqual([]);
+  });
+});

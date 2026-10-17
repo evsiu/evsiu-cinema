@@ -1,0 +1,42 @@
+{
+  "unthrottled": {
+    "coldHeroMs": 454,
+    "homeInteractiveMs": 728,
+    "lcpMs": 216,
+    "keyP50": 19.7,
+    "keyP95": 41,
+    "keySamples": 200,
+    "eventTimingP95": 112,
+    "longTasks": 3,
+    "longTaskMs": 214,
+    "titleOpenNoDwellMs": 199,
+    "titleOpenDwellMs": 114,
+    "typeaheadMs": 355,
+    "ttffReadyMs": 667,
+    "ttffPrewarmMs": 19392
+  },
+  "cpu4x": {
+    "coldHeroMs": 1093,
+    "homeInteractiveMs": 2236,
+    "lcpMs": 392,
+    "keyP50": 48.7,
+    "keyP95": 166.7,
+    "keySamples": 200,
+    "eventTimingP95": 224,
+    "longTasks": 19,
+    "longTaskMs": 1904,
+    "titleOpenNoDwellMs": 265,
+    "titleOpenDwellMs": 246,
+    "typeaheadMs": 340,
+    "ttffReadyMs": 1495,
+    "ttffPrewarmMs": 19855
+  },
+  "once": {
+    "imageKBHome": 1873,
+    "imageRequestsHome": 11,
+    "heapMB": 4.4
+  },
+  "label": "before (round 1)",
+  "at": "2026-10-13T15:48:46.315Z",
+  "browseSec": 300
+}

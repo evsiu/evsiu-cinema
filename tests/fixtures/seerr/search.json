@@ -1,0 +1,126 @@
+{
+ "page": 1,
+ "totalPages": 1,
+ "totalResults": 4,
+ "results": [
+  {
+   "id": 900001,
+   "mediaType": "movie",
+   "title": "The Long Meridian",
+   "originalTitle": "The Long Meridian",
+   "releaseDate": "2026-03-01",
+   "overview": "The Long Meridian overview.",
+   "posterPath": "/meridianPoster.jpg",
+   "backdropPath": "/meridianBackdrop.jpg",
+   "genreIds": [
+    18,
+    878
+   ],
+   "popularity": 980,
+   "voteAverage": 7.8,
+   "voteCount": 900,
+   "originalLanguage": "en",
+   "adult": false,
+   "video": false,
+   "mediaInfo": {
+    "id": 11,
+    "tmdbId": 900001,
+    "status": 5,
+    "mediaType": "movie",
+    "jellyfinMediaId": "aaaaaaaabbbbccccddddeeeeeeee0001",
+    "requests": [],
+    "downloadStatus": [],
+    "createdAt": "2026-10-01T10:00:00.000Z",
+    "updatedAt": "2026-10-10T10:00:00.000Z"
+   }
+  },
+  {
+   "id": 900002,
+   "mediaType": "movie",
+   "title": "Ashfall",
+   "originalTitle": "Ashfall",
+   "releaseDate": "2024-05-10",
+   "overview": "Ashfall overview.",
+   "posterPath": "/ashfall.jpg",
+   "backdropPath": "/ashfallB.jpg",
+   "genreIds": [
+    53,
+    18
+   ],
+   "popularity": 640,
+   "voteAverage": 7.8,
+   "voteCount": 900,
+   "originalLanguage": "en",
+   "adult": false,
+   "video": false
+  },
+  {
+   "id": 800004,
+   "mediaType": "person",
+   "name": "Hana Morikawa",
+   "profilePath": "/hana.jpg",
+   "adult": false,
+   "knownFor": [
+    {
+     "id": 900001,
+     "mediaType": "movie",
+     "title": "The Long Meridian",
+     "originalTitle": "The Long Meridian",
+     "releaseDate": "2026-03-01",
+     "overview": "The Long Meridian overview.",
+     "posterPath": "/meridianPoster.jpg",
+     "backdropPath": "/meridianBackdrop.jpg",
+     "genreIds": [
+      18,
+      878
+     ],
+     "popularity": 980,
+     "voteAverage": 7.8,
+     "voteCount": 900,
+     "originalLanguage": "en",
+     "adult": false,
+     "video": false,
+     "mediaInfo": {
+      "id": 11,
+      "tmdbId": 900001,
+      "status": 5,
+      "mediaType": "movie",
+      "jellyfinMediaId": "aaaaaaaabbbbccccddddeeeeeeee0001",
+      "requests": [],
+      "downloadStatus": [],
+      "createdAt": "2026-10-01T10:00:00.000Z",
+      "updatedAt": "2026-10-10T10:00:00.000Z"
+     }
+    }
+   ]
+  },
+  {
+   "id": 900101,
+   "mediaType": "tv",
+   "name": "Low Tide",
+   "originalName": "Low Tide",
+   "firstAirDate": "2024-01-12",
+   "overview": "Low Tide overview.",
+   "posterPath": "/lowTidePoster.jpg",
+   "backdropPath": "/lowTideBackdrop.jpg",
+   "genreIds": [
+    80,
+    18
+   ],
+   "popularity": 870,
+   "voteAverage": 8.4,
+   "voteCount": 400,
+   "originalLanguage": "en",
+   "originCountry": [
+    "GB"
+   ],
+   "mediaInfo": {
+    "id": 12,
+    "tmdbId": 900101,
+    "status": 5,
+    "mediaType": "tv",
+    "jellyfinMediaId": "aaaaaaaabbbbccccddddeeeeeeee0101"
+   }
+  }
+ ]
+}

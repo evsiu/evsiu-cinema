@@ -1,0 +1,102 @@
+{
+ "id": 900101,
+ "name": "Low Tide",
+ "originalName": "Low Tide",
+ "overview": "In a fishing town where the tide goes out further every year...",
+ "tagline": "",
+ "firstAirDate": "2024-01-12",
+ "lastAirDate": "2025-03-01",
+ "episodeRunTime": [
+  52
+ ],
+ "posterPath": "/lowTidePoster.jpg",
+ "backdropPath": "/lowTideBackdrop.jpg",
+ "genres": [
+  {
+   "id": 80,
+   "name": "Crime"
+  },
+  {
+   "id": 18,
+   "name": "Drama"
+  }
+ ],
+ "voteAverage": 8.4,
+ "voteCount": 400,
+ "popularity": 870,
+ "originalLanguage": "en",
+ "inProduction": true,
+ "languages": [
+  "en"
+ ],
+ "numberOfEpisodes": 12,
+ "numberOfSeason": 2,
+ "originCountry": [
+  "GB"
+ ],
+ "status": "Returning Series",
+ "type": "Scripted",
+ "contentRatings": {
+  "results": [
+   {
+    "iso_3166_1": "US",
+    "rating": "TV-MA"
+   }
+  ]
+ },
+ "createdBy": [
+  {
+   "id": 800010,
+   "name": "Henrik Lund-Castillo",
+   "gender": 2,
+   "profilePath": "/henrik.jpg"
+  }
+ ],
+ "seasons": [
+  {
+   "id": 1,
+   "airDate": "2024-01-12",
+   "episodeCount": 6,
+   "name": "Season 1",
+   "overview": "",
+   "posterPath": "/s1.jpg",
+   "seasonNumber": 1
+  },
+  {
+   "id": 2,
+   "airDate": "2025-01-10",
+   "episodeCount": 6,
+   "name": "Season 2",
+   "overview": "",
+   "posterPath": "/s2.jpg",
+   "seasonNumber": 2
+  }
+ ],
+ "credits": {
+  "cast": [
+   {
+    "id": 800003,
+    "castId": 1,
+    "character": "DI Asha Rao",
+    "creditId": "t1",
+    "gender": 1,
+    "name": "Priya Venkataraman",
+    "order": 0,
+    "profilePath": "/priya.jpg"
+   }
+  ],
+  "crew": []
+ },
+ "externalIds": {
+  "tvdbId": 990101
+ },
+ "mediaInfo": {
+  "id": 12,
+  "tmdbId": 900101,
+  "tvdbId": 990101,
+  "status": 5,
+  "requests": [],
+  "createdAt": "2026-01-01T00:00:00.000Z",
+  "updatedAt": "2026-01-01T00:00:00.000Z"
+ }
+}

@@ -1,0 +1,32 @@
+{
+  "source": "jellyfin/jellyfin@1fbd8739292cce610231be93daf43368733edf63 MediaBrowser.Model/Session/TranscodeReason.cs (v10.11.11)",
+  "names": [
+    "ContainerNotSupported",
+    "VideoCodecNotSupported",
+    "AudioCodecNotSupported",
+    "SubtitleCodecNotSupported",
+    "AudioIsExternal",
+    "SecondaryAudioNotSupported",
+    "StreamCountExceedsLimit",
+    "VideoProfileNotSupported",
+    "VideoRangeTypeNotSupported",
+    "VideoCodecTagNotSupported",
+    "VideoLevelNotSupported",
+    "VideoResolutionNotSupported",
+    "VideoBitDepthNotSupported",
+    "VideoFramerateNotSupported",
+    "RefFramesNotSupported",
+    "AnamorphicVideoNotSupported",
+    "InterlacedVideoNotSupported",
+    "AudioChannelsNotSupported",
+    "AudioProfileNotSupported",
+    "AudioSampleRateNotSupported",
+    "AudioBitDepthNotSupported",
+    "ContainerBitrateExceedsLimit",
+    "VideoBitrateNotSupported",
+    "AudioBitrateNotSupported",
+    "UnknownVideoStreamInfo",
+    "UnknownAudioStreamInfo",
+    "DirectPlayError"
+  ]
+}

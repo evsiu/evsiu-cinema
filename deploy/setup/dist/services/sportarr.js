@@ -1,0 +1,90 @@
+// Sportarr (native /api, no published OpenAPI document; requests are checked against a schema derived from
+// Sportarr/Sportarr@66bbf979 src/Endpoints/*.cs + src/Sportarr.Data/Models — see specs/derived/sportarr.json).
+import { change, note, readKeyFromFile } from '../framework.js';
+import { subsetDiff } from '../diff.js';
+import { get, setAndPersist } from '../env.js';
+import { nzbdavHost } from './servarr.js';
+// Sportarr.Data/Models/Download.cs: enum DownloadClientType (serialised as a number)
+const TYPE_QBITTORRENT = 0;
+const TYPE_NZBDAV = 9;
+export function resolveSportarrKey(ctx) {
+    const fromEnv = get(ctx.env, 'SPORTARR_API_KEY');
+    if (fromEnv)
+        return fromEnv;
+    const fromFile = readKeyFromFile(ctx, 'sportarr/config.xml', 'xml', 'ApiKey');
+    if (fromFile && ctx.mode === 'apply')
+        setAndPersist(ctx.env, 'SPORTARR_API_KEY', fromFile);
+    else if (fromFile)
+        ctx.env.values.set('SPORTARR_API_KEY', fromFile);
+    return fromFile ?? '';
+}
+export const sportarrService = {
+    name: 'sportarr',
+    async plan(ctx) {
+        const d = ctx.desired.sportarr;
+        const key = resolveSportarrKey(ctx);
+        if (!key)
+            throw new Error('sportarr: SPORTARR_API_KEY not in .env and sportarr/config.xml not readable under the appdata mount');
+        const c = ctx.clientFactory('sportarr', d.url, { 'X-Api-Key': key });
+        const changes = [];
+        const status = (await c.get('/api/system/status')).body;
+        if (status.appName && status.appName !== 'Sportarr')
+            note(ctx, 'sportarr', 'warn', `unexpected appName ${status.appName}`);
+        const roots = (await c.get('/api/rootfolder')).body;
+        if (!roots.some((r) => r.path.replace(/\/+$/, '') === d.rootFolder)) {
+            changes.push(change('sportarr', `root folder ${d.rootFolder}`, 'create', [`path: ${d.rootFolder}`], async () => {
+                await c.post('/api/rootfolder', { json: { path: d.rootFolder } });
+            }));
+        }
+        const clients = (await c.get('/api/downloadclient')).body;
+        const qbUrl = new URL(ctx.desired.qbittorrent.url);
+        const wanted = [
+            { name: 'NzbDav', type: TYPE_NZBDAV, host: nzbdavHost(ctx), port: ctx.desired.nzbdav.port, apiKey: get(ctx.env, 'NZBDAV_API_KEY'), urlBase: '', category: d.category, useSsl: false, enabled: true, priority: 1, removeCompletedDownloads: true, removeFailedDownloads: true },
+            { name: 'qBittorrent (Mullvad)', type: TYPE_QBITTORRENT, host: qbUrl.hostname, port: Number(qbUrl.port), username: get(ctx.env, 'QBIT_USER'), password: get(ctx.env, 'QBIT_PASSWORD'), urlBase: '', category: d.category, useSsl: false, enabled: true, priority: 2, removeCompletedDownloads: true, removeFailedDownloads: true },
+        ];
+        for (const w of wanted) {
+            const existing = clients.find((x) => x.name === w.name);
+            if (!existing) {
+                changes.push(change('sportarr', `download client ${w.name}`, 'create', [`type: ${w.type === TYPE_NZBDAV ? 'NZBdav' : 'QBittorrent'}`, `priority: ${w.priority}`, `category: ${d.category}`], async () => {
+                    await c.post('/api/downloadclient', { json: w });
+                }));
+            }
+            else {
+                const diffs = subsetDiff(existing, w, { forceSecrets: ctx.forceSecrets });
+                if (diffs.length)
+                    changes.push(change('sportarr', `download client ${w.name}`, 'update', diffs, async () => {
+                        await c.put(`/api/downloadclient/${existing.id}`, { json: { ...existing, ...w } });
+                    }));
+            }
+        }
+        const jfKey = get(ctx.env, 'JELLYFIN_API_KEY_ARR');
+        const notifications = (await c.get('/api/notification')).body;
+        const wantCfg = { host: ctx.desired.jellyfin.url, apiKey: jfKey, onDownload: true, onUpgrade: true, onRename: true, onEventFileDelete: true };
+        const existingJf = notifications.find((n) => n.implementation === 'Jellyfin');
+        if (!jfKey) {
+            if (!existingJf && ctx.mode === 'plan')
+                changes.push(change('sportarr', 'connect Jellyfin', 'create', ['after the Jellyfin step creates its "arr-connect" API key'], async () => { }));
+        }
+        else if (!existingJf) {
+            changes.push(change('sportarr', 'connect Jellyfin', 'create', ['implementation: Jellyfin', 'onDownload/onUpgrade/onRename: true'], async () => {
+                await c.post('/api/notification', { json: { name: 'Jellyfin', implementation: 'Jellyfin', enabled: true, configJson: JSON.stringify(wantCfg), tags: [] } });
+            }));
+        }
+        else {
+            let cur = {};
+            try {
+                cur = JSON.parse(existingJf.configJson || '{}');
+            }
+            catch {
+                cur = {};
+            }
+            const diffs = [...subsetDiff(cur, wantCfg, { forceSecrets: ctx.forceSecrets }), ...subsetDiff(existingJf, { enabled: true })];
+            if (diffs.length)
+                changes.push(change('sportarr', 'connect Jellyfin', 'update', diffs, async () => {
+                    await c.put(`/api/notification/${existingJf.id}`, { json: { ...existingJf, enabled: true, configJson: JSON.stringify({ ...cur, ...wantCfg }) } });
+                }));
+        }
+        note(ctx, 'sportarr', 'manual', 'pick leagues/teams to follow in Sportarr (Leagues → Add); quality profiles are Sportarr-native (TRaSH sync under Settings → TRaSH Guides)');
+        return changes;
+    },
+};

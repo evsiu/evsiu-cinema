@@ -1,0 +1,110 @@
+// Short install links for the Android TV / Fire TV app, served by the evsiu Cinema BFF on the LAN:
+//
+//   GET /get/firetv   → 302 → /get/<newest>.apk     (type this into Downloader on the Fire TV)
+//   GET /get/android  → 302 → /get/<newest>.apk     (Google TV / Shield: any browser or "Send Files to TV")
+//   GET /get/<newest>.apk → the APK (application/vnd.android.package-archive)
+//
+// The APK comes from ANDROID_APK_PATH (one file) or ANDROID_APK_DIR (newest *.apk by modification time), or the
+// routes redirect to ANDROID_APK_URL (e.g. a public GitHub release asset). Requests that arrive through the Cloudflare
+// tunnel are refused (Downloader at home uses the LAN address; keeps binaries off the tunnel).
+//
+// Not registered by default. To enable, in server/src/app.ts (buildApp, before the static/notFound handlers):
+//   import { registerApkRoutes } from '../../clients/server/apk-routes';
+//   registerApkRoutes(app);
+import { createReadStream, readdirSync, statSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+
+export interface ApkRoutesOptions {
+  /** a single APK file */
+  apkPath?: string;
+  /** a directory of APKs: the newest *.apk (by mtime) is served */
+  apkDir?: string;
+  /** redirect target instead of serving a file */
+  apkUrl?: string;
+  /** refuse requests that came through the Cloudflare tunnel (default true) */
+  blockTunnel?: boolean;
+}
+
+export function apkOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): ApkRoutesOptions {
+  return {
+    apkPath: env.ANDROID_APK_PATH || undefined,
+    apkDir: env.ANDROID_APK_DIR || undefined,
+    apkUrl: env.ANDROID_APK_URL || undefined,
+    blockTunnel: env.APK_VIA_TUNNEL !== 'allow',
+  };
+}
+
+interface Apk {
+  path: string;
+  name: string;
+  size: number;
+}
+
+const SAFE = /^[A-Za-z0-9._-]+\.apk$/;
+
+/** the APK to serve right now (re-read on every request so a new CI build dropped into the folder is picked up) */
+export function currentApk(o: ApkRoutesOptions): Apk | null {
+  try {
+    if (o.apkPath) {
+      const st = statSync(o.apkPath);
+      if (!st.isFile()) return null;
+      const name = basename(o.apkPath);
+      return { path: o.apkPath, name: SAFE.test(name) ? name : 'evsiu-cinema.apk', size: st.size };
+    }
+    if (o.apkDir) {
+      let best: (Apk & { mtime: number }) | null = null;
+      for (const f of readdirSync(o.apkDir)) {
+        if (!SAFE.test(f)) continue;
+        const p = join(o.apkDir, f);
+        const st = statSync(p);
+        if (st.isFile() && (!best || st.mtimeMs > best.mtime)) best = { path: p, name: f, size: st.size, mtime: st.mtimeMs };
+      }
+      return best ? { path: best.path, name: best.name, size: best.size } : null;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+const viaTunnel = (req: FastifyRequest) => !!(req.headers['cf-ray'] || req.headers['cf-connecting-ip']);
+
+const NOT_CONFIGURED =
+  'No Android TV APK is published on this server yet.\n' +
+  'Set ANDROID_APK_PATH (one file) or ANDROID_APK_DIR (a folder with the CI-built APKs) on the evsiu Cinema container,\n' +
+  'or ANDROID_APK_URL to redirect to a download elsewhere. See clients/android-tv/INSTALL-FIRETV.md.\n';
+
+export function registerApkRoutes(app: FastifyInstance, opts: ApkRoutesOptions = apkOptionsFromEnv()): void {
+  const block = opts.blockTunnel !== false;
+  const guard = (req: FastifyRequest, reply: FastifyReply): boolean => {
+    if (block && viaTunnel(req)) {
+      void reply.code(403).type('text/plain; charset=utf-8').send('Install the app from home: use the LAN address (e.g. http://192.168.1.20:8095/get/firetv).\n');
+      return false;
+    }
+    return true;
+  };
+  const latest = async (req: FastifyRequest, reply: FastifyReply) => {
+    if (!guard(req, reply)) return reply;
+    if (opts.apkUrl) return reply.code(302).header('cache-control', 'no-store').redirect(opts.apkUrl);
+    const apk = currentApk(opts);
+    if (!apk) return reply.code(404).type('text/plain; charset=utf-8').send(NOT_CONFIGURED);
+    return reply.code(302).header('cache-control', 'no-store').redirect(`/get/${encodeURIComponent(apk.name)}`);
+  };
+  app.get('/get/firetv', latest);
+  app.get('/get/android', latest);
+  app.get<{ Params: { file: string } }>('/get/:file', async (req, reply) => {
+    if (!guard(req, reply)) return reply;
+    const apk = currentApk(opts);
+    if (!apk) return reply.code(404).type('text/plain; charset=utf-8').send(NOT_CONFIGURED);
+    // only ever the current APK, whatever name was asked for (no paths, no other files)
+    if (req.params.file !== apk.name) return reply.code(302).header('cache-control', 'no-store').redirect(`/get/${encodeURIComponent(apk.name)}`);
+    return reply
+      .header('content-type', 'application/vnd.android.package-archive')
+      .header('content-length', String(apk.size))
+      .header('content-disposition', `attachment; filename="${apk.name}"`)
+      .header('cache-control', 'no-cache')
+      .header('x-content-type-options', 'nosniff')
+      .send(createReadStream(apk.path));
+  });
+}

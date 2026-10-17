@@ -1,0 +1,44 @@
+package com.evsiu.cinema.tv
+
+import android.app.Activity
+import android.os.Build
+import android.os.Bundle
+import android.view.KeyEvent
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
+
+/**
+ * Back handling that works on Fire OS 6/7/8 (API 25–30) and on Android 13+ with predictive back
+ * (`android:enableOnBackInvokedCallback="true"` in the manifest): API 33+ gets an OnBackInvokedCallback, older
+ * versions the BACK key event.
+ */
+abstract class TvActivity : Activity() {
+    private var backCallback: Any? = null
+
+    /** Back was pressed. */
+    protected abstract fun onBack()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 33) {
+            val cb = OnBackInvokedCallback { onBack() }
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
+            backCallback = cb
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) onBack()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onDestroy() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            (backCallback as? OnBackInvokedCallback)?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
+        }
+        super.onDestroy()
+    }
+}

@@ -1,0 +1,57 @@
+{
+  "cls": "generic",
+  "video": {
+    "h264": true,
+    "hevc": true,
+    "hevcMain10": true,
+    "av1": true,
+    "vp9": true,
+    "maxWidth": 3840,
+    "h264Level": 52,
+    "hevcLevel": 183
+  },
+  "hdr": {
+    "hdr10": false,
+    "hdr10plus": false,
+    "hlg": false,
+    "dv": false,
+    "dvRequiresFallback": false
+  },
+  "audio": {
+    "aac": true,
+    "opus": true,
+    "flac": true,
+    "ac3": true,
+    "eac3": true,
+    "eac3Atmos": false,
+    "truehd": false,
+    "dts": false,
+    "maxChannels": 2,
+    "ac4": false,
+    "lpcm": true,
+    "dtsHd": false
+  },
+  "passthrough": false,
+  "losslessBitstream": false,
+  "nativeHls": true,
+  "containers": [
+    "mkv",
+    "mp4",
+    "m4v",
+    "ts",
+    "mov",
+    "webm"
+  ],
+  "networkCapMbps": 94,
+  "native": {
+    "platform": "android-tv",
+    "appVersion": "0.1.0",
+    "manufacturer": "Amazon",
+    "model": "AFTGAZL",
+    "sdkInt": 30,
+    "fireTv": true,
+    "deviceClass": "firetv-cube",
+    "tunneling": false,
+    "frameRateMatching": "surface"
+  }
+}

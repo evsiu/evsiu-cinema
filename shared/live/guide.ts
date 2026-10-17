@@ -1,0 +1,128 @@
+// Guide grid geometry and navigation (pure; used by the virtualised grid and the tests), plus the sports → live
+// channel matching. Times are ms epoch; a grid column is half an hour.
+import type { LiveChannel, LiveProgram, SportsEvent } from '../types';
+
+export const SLOT_MS = 30 * 60_000;
+
+/** the grid's time window: from the half hour before the current one, `hours` long */
+export function guideWindow(now: number, hours = 24): { start: number; end: number } {
+  const start = Math.floor(now / SLOT_MS) * SLOT_MS - SLOT_MS;
+  return { start, end: start + hours * 3600_000 };
+}
+
+const t0 = (p: LiveProgram) => Date.parse(p.start);
+const t1 = (p: LiveProgram) => Date.parse(p.end);
+
+/** index of the programme airing at `t` (programmes sorted by start), or -1 */
+export function programIndexAt(programs: LiveProgram[], t: number): number {
+  let lo = 0;
+  let hi = programs.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (t1(programs[mid]) <= t) lo = mid + 1;
+    else if (t0(programs[mid]) > t) hi = mid - 1;
+    else return mid;
+  }
+  return -1;
+}
+
+/** programmes overlapping [from, to) — binary search to the first one ending after `from` */
+export function programsBetween(programs: LiveProgram[], from: number, to: number): LiveProgram[] {
+  let lo = 0;
+  let hi = programs.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (t1(programs[mid]) <= from) lo = mid + 1;
+    else hi = mid;
+  }
+  const out: LiveProgram[] = [];
+  for (let i = lo; i < programs.length && t0(programs[i]) < to; i++) out.push(programs[i]);
+  return out;
+}
+
+/** rows (channels) to render for a scroll position: the visible ones plus `overscan` above and below */
+export function visibleRows(scrollTop: number, viewport: number, rowH: number, count: number, overscan = 3): { first: number; last: number } {
+  const first = Math.max(0, Math.floor(scrollTop / rowH) - overscan);
+  const last = Math.min(count - 1, Math.ceil((scrollTop + viewport) / rowH) + overscan);
+  return { first, last };
+}
+
+export interface GuideFocus {
+  /** channel row */
+  row: number;
+  /** the time the focus is anchored to (Up/Down keep it, so moving through channels stays at "now") */
+  t: number;
+}
+
+/**
+ * D-pad in the guide. Left/Right move to the previous/next programme in the row (the anchor becomes its start, never
+ * before the window); Up/Down move to the programme airing at the anchor in the neighbouring channel. Returns null
+ * at an edge (the caller hands focus to the sidebar / the tool bar).
+ */
+export function moveFocus(f: GuideFocus, dir: 'left' | 'right' | 'up' | 'down', channels: LiveChannel[], win: { start: number; end: number }): GuideFocus | null {
+  if (dir === 'up' || dir === 'down') {
+    const row = f.row + (dir === 'up' ? -1 : 1);
+    if (row < 0 || row >= channels.length) return null;
+    return { row, t: f.t };
+  }
+  const progs = channels[f.row]?.programs ?? [];
+  const i = programIndexAt(progs, f.t);
+  if (dir === 'right') {
+    const next = i >= 0 ? progs[i + 1] : progs.find((p) => t0(p) > f.t);
+    if (!next || t0(next) >= win.end) return null;
+    return { row: f.row, t: Math.max(win.start, t0(next)) };
+  }
+  // left: the previous programme (clipped to the window's start)
+  const prev = i > 0 ? progs[i - 1] : i < 0 ? [...progs].reverse().find((p) => t1(p) <= f.t) : undefined;
+  if (!prev || t1(prev) <= win.start) return null;
+  return { row: f.row, t: Math.max(win.start, t0(prev)) };
+}
+
+/** x offset and width (px) of a programme in a grid of `slotPx` per half hour starting at `start` */
+export function programBox(p: LiveProgram, start: number, end: number, slotPx: number): { x: number; w: number } {
+  const a = Math.max(start, t0(p));
+  const b = Math.min(end, t1(p));
+  return { x: ((a - start) / SLOT_MS) * slotPx, w: Math.max(0, ((b - a) / SLOT_MS) * slotPx) };
+}
+
+// ---------- sports events → the channel airing them ----------
+const STOP = new Set(['the', 'a', 'at', 'vs', 'v', 'and', 'of', 'live', 'game', 'match', 'on', 'in', 'versus', 'final', 'stage', 'race']);
+export function tokens(s: string): Set<string> {
+  return new Set(
+    s
+      .toLowerCase()
+      .normalize('NFKD')
+      .replace(/[̀-ͯ]/g, '')
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length > 1 && !STOP.has(w)),
+  );
+}
+function overlap(a: Set<string>, b: Set<string>): number {
+  if (!a.size || !b.size) return 0;
+  let n = 0;
+  for (const x of a) if (b.has(x)) n++;
+  return n / Math.min(a.size, b.size);
+}
+
+/**
+ * Attach `channel` to events that air on a live channel: a sports programme whose title shares most of its words with
+ * the event (or its league) and that is on at the event's start time (±45 min).
+ */
+export function linkSportsToGuide(events: SportsEvent[], channels: LiveChannel[], now: number): SportsEvent[] {
+  return events.map((e) => {
+    if (e.status === 'replay') return e;
+    const et = tokens(e.title);
+    const lt = tokens(e.league);
+    const at = Date.parse(e.startsAt);
+    let best: { score: number; ch: LiveChannel; p: LiveProgram } | null = null;
+    for (const ch of channels)
+      for (const p of programsBetween(ch.programs, at - 45 * 60_000, at + 45 * 60_000)) {
+        const pt = tokens(`${p.title} ${p.episode ?? ''}`);
+        const score = Math.max(overlap(et, pt), overlap(lt, pt) * 0.8) + (p.isSports ? 0.15 : 0);
+        if (score >= 0.6 && (!best || score > best.score)) best = { score, ch, p };
+      }
+    if (!best) return e;
+    const live = Date.parse(best.p.start) <= now && Date.parse(best.p.end) > now;
+    return { ...e, channel: { id: best.ch.id, number: best.ch.number, name: best.ch.name, live, programId: best.p.id } };
+  });
+}

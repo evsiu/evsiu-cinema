@@ -1,0 +1,178 @@
+// Netflix's official weekly Top 10 (Tudum): TSV parsing, picking the latest week for a country, and matching the
+// titles (Netflix publishes titles only) to TMDB entries by normalized title.
+// Formats (header rows, tab-separated), as published at https://www.netflix.com/tudum/top10/data/:
+//   all-weeks-countries.tsv: country_name, country_iso2, week, category[Films|TV], weekly_rank, show_title, season_title, cumulative_weeks_in_top_10
+//   all-weeks-global.tsv:    week, category[Films (English)|Films (Non-English)|TV (English)|TV (Non-English)], weekly_rank, show_title, season_title, weekly_hours_viewed, runtime, weekly_views, cumulative_weeks_in_top_10
+//   most-popular.tsv:        category, rank, show_title, season_title, hours_viewed_first_91_days, runtime, views_first_91_days
+
+export const NETFLIX_TSV = {
+  countries: 'https://www.netflix.com/tudum/top10/data/all-weeks-countries.tsv',
+  global: 'https://www.netflix.com/tudum/top10/data/all-weeks-global.tsv',
+  mostPopular: 'https://www.netflix.com/tudum/top10/data/most-popular.tsv',
+} as const;
+
+export interface NetflixEntry {
+  rank: number;
+  title: string;
+  season?: string;
+  kind: 'movie' | 'tv';
+  /** English / Non-English (global lists only) */
+  english?: boolean;
+  weeksInTop10?: number;
+  views?: number;
+}
+
+export interface NetflixWeek {
+  week: string;
+  country?: string;
+  films: NetflixEntry[];
+  tv: NetflixEntry[];
+}
+
+export interface NetflixGlobalWeek {
+  week: string;
+  filmsEn: NetflixEntry[];
+  filmsNonEn: NetflixEntry[];
+  tvEn: NetflixEntry[];
+  tvNonEn: NetflixEntry[];
+}
+
+export class TsvFormatError extends Error {}
+
+/** Split a TSV into header-keyed rows. Tolerates CRLF, a BOM, trailing blank lines and quoted fields without tabs. */
+export function parseTsv(text: string, required: string[]): Record<string, string>[] {
+  const lines = text.replace(/^﻿/, '').split(/\r?\n/).filter((l) => l.trim() !== '');
+  if (!lines.length) throw new TsvFormatError('empty TSV');
+  const header = lines[0].split('\t').map((h) => h.trim().toLowerCase());
+  const missing = required.filter((r) => !header.includes(r));
+  if (missing.length) throw new TsvFormatError(`TSV header missing ${missing.join(', ')} (got ${header.join(', ')})`);
+  const rows: Record<string, string>[] = [];
+  for (let i = 1; i < lines.length; i++) {
+    const cells = lines[i].split('\t');
+    const row: Record<string, string> = {};
+    header.forEach((h, j) => (row[h] = unquote(cells[j] ?? '')));
+    rows.push(row);
+  }
+  return rows;
+}
+
+const unquote = (s: string) => {
+  const t = s.trim();
+  return t.length >= 2 && t.startsWith('"') && t.endsWith('"') ? t.slice(1, -1).replace(/""/g, '"') : t;
+};
+
+const num = (s: string | undefined) => {
+  const n = Number(String(s ?? '').replace(/,/g, ''));
+  return Number.isFinite(n) ? n : undefined;
+};
+const season = (s: string | undefined) => {
+  const t = (s ?? '').trim();
+  return t && t.toUpperCase() !== 'N/A' ? t : undefined;
+};
+
+/** all-weeks-countries.tsv → the latest week for one country (ISO2), ranks sorted. */
+export function parseCountriesTsv(text: string, iso2 = 'US', week?: string): NetflixWeek {
+  const rows = parseTsv(text, ['country_iso2', 'week', 'category', 'weekly_rank', 'show_title', 'season_title']).filter((r) => r.country_iso2.toUpperCase() === iso2.toUpperCase());
+  const w = week ?? latest(rows.map((r) => r.week));
+  const inWeek = rows.filter((r) => r.week === w);
+  const entry = (r: Record<string, string>, kind: 'movie' | 'tv'): NetflixEntry => ({ rank: num(r.weekly_rank) ?? 99, title: r.show_title, season: season(r.season_title), kind, weeksInTop10: num(r.cumulative_weeks_in_top_10) });
+  return {
+    week: w,
+    country: iso2.toUpperCase(),
+    films: inWeek.filter((r) => /^films$/i.test(r.category)).map((r) => entry(r, 'movie')).sort(byRank),
+    tv: inWeek.filter((r) => /^tv$/i.test(r.category)).map((r) => entry(r, 'tv')).sort(byRank),
+  };
+}
+
+/** all-weeks-global.tsv → the latest week's four lists. */
+export function parseGlobalTsv(text: string, week?: string): NetflixGlobalWeek {
+  const rows = parseTsv(text, ['week', 'category', 'weekly_rank', 'show_title', 'season_title']);
+  const w = week ?? latest(rows.map((r) => r.week));
+  const inWeek = rows.filter((r) => r.week === w);
+  const pick = (cat: RegExp, kind: 'movie' | 'tv', english: boolean) =>
+    inWeek
+      .filter((r) => cat.test(r.category))
+      .map((r) => ({ rank: num(r.weekly_rank) ?? 99, title: r.show_title, season: season(r.season_title), kind, english, weeksInTop10: num(r.cumulative_weeks_in_top_10), views: num(r.weekly_views) }))
+      .sort(byRank);
+  return {
+    week: w,
+    filmsEn: pick(/^films \(english\)$/i, 'movie', true),
+    filmsNonEn: pick(/^films \(non-english\)$/i, 'movie', false),
+    tvEn: pick(/^tv \(english\)$/i, 'tv', true),
+    tvNonEn: pick(/^tv \(non-english\)$/i, 'tv', false),
+  };
+}
+
+/** most-popular.tsv (all-time, first 91 days) → entries per category. */
+export function parseMostPopularTsv(text: string): Record<string, NetflixEntry[]> {
+  const rows = parseTsv(text, ['category', 'rank', 'show_title', 'season_title']);
+  const out: Record<string, NetflixEntry[]> = {};
+  for (const r of rows) {
+    const kind = /^tv/i.test(r.category) ? 'tv' : 'movie';
+    (out[r.category] ??= []).push({ rank: num(r.rank) ?? 99, title: r.show_title, season: season(r.season_title), kind, english: !/non-english/i.test(r.category), views: num(r.views_first_91_days) });
+  }
+  for (const k of Object.keys(out)) out[k].sort(byRank);
+  return out;
+}
+
+const byRank = (a: NetflixEntry, b: NetflixEntry) => a.rank - b.rank;
+const latest = (weeks: string[]) => weeks.reduce((m, w) => (w > m ? w : m), '');
+
+/** The next Netflix publication after `from` (Tuesdays; refresh at 18:00 UTC), for the weekly cache. */
+export function nextNetflixRefresh(from: Date): Date {
+  const d = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate(), 18, 0, 0));
+  const add = (2 - d.getUTCDay() + 7) % 7; // Tuesday = 2
+  d.setUTCDate(d.getUTCDate() + add);
+  if (d.getTime() <= from.getTime()) d.setUTCDate(d.getUTCDate() + 7);
+  return d;
+}
+
+// ---------- title matching ----------
+
+/** Normalize a title for matching: case, diacritics, punctuation, "&"/"and", curly quotes, a leading article. */
+export function normTitle(s: string): string {
+  return s
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[‘’‛′]/g, "'")
+    .replace(/[“”]/g, '"')
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/'/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/^(the|a|an) /, '')
+    .trim();
+}
+
+/** Netflix's global TV list folds the season into the title ("The Gentlemen (S2)"); split it off. */
+export function splitSeason(title: string): { title: string; season?: string } {
+  const m = title.match(/^(.*?)\s*\((?:S|Season\s*)(\d+)\)\s*$/i);
+  if (m) return { title: m[1], season: `Season ${Number(m[2])}` };
+  const l = title.match(/^(.*?):\s*(Limited Series|Season \d+|Part \d+)$/i);
+  if (l) return { title: l[1], season: l[2] };
+  return { title };
+}
+
+export interface MatchCandidate {
+  id: number;
+  kind: 'movie' | 'tv';
+  title: string;
+  originalTitle?: string;
+  date?: string;
+  popularity?: number;
+}
+
+/**
+ * Pick the TMDB entry for a Netflix title: same media type, exact normalized title (or original title), highest
+ * popularity among those; for films a year in the query string is not available, so popularity decides. Returns
+ * undefined rather than guessing when nothing matches exactly.
+ */
+export function matchTitle(e: Pick<NetflixEntry, 'title' | 'kind'>, results: MatchCandidate[]): MatchCandidate | undefined {
+  const want = normTitle(splitSeason(e.title).title);
+  if (!want) return undefined;
+  const same = results.filter((r) => r.kind === e.kind && (normTitle(r.title) === want || (r.originalTitle !== undefined && normTitle(r.originalTitle) === want)));
+  if (!same.length) return undefined;
+  return [...same].sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0) || a.id - b.id)[0];
+}
+
+export const netflixKey = (e: Pick<NetflixEntry, 'title' | 'kind'>) => `t:${e.kind}:${normTitle(splitSeason(e.title).title)}`;

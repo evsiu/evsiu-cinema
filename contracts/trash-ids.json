@@ -1,0 +1,362 @@
+{
+ "source": "https://github.com/TRaSH-Guides/Guides",
+ "commit": "14a4166673996301e588a4f70d03b9cfb760b50f",
+ "date": "2026-10-12",
+ "customFormats": {
+  "radarr": {
+   "truehd-atmos": {
+    "id": "496f355514737f7d83bf7aa4d24f8169",
+    "name": "TrueHD ATMOS",
+    "default": 5000
+   },
+   "dts-x": {
+    "id": "2f22d89048b01681dde8afe203bf2e95",
+    "name": "DTS X",
+    "default": 4500
+   },
+   "atmos-undefined": {
+    "id": "417804f7f2c4308c1f4c5d380d4c4475",
+    "name": "ATMOS (undefined)",
+    "default": 3000
+   },
+   "ddplus-atmos": {
+    "id": "1af239278386be2919e1bcee0bde047e",
+    "name": "DD+ ATMOS",
+    "default": 3000
+   },
+   "truehd": {
+    "id": "3cafb66171b47f226146a0770576870f",
+    "name": "TrueHD",
+    "default": 2750
+   },
+   "dts-hd-ma": {
+    "id": "dcf3ec6938fa32445f590a4da84256cd",
+    "name": "DTS-HD MA",
+    "default": 2500
+   },
+   "flac": {
+    "id": "a570d4a0e56a2874b64e5bfa55202a1b",
+    "name": "FLAC",
+    "default": 2250
+   },
+   "pcm": {
+    "id": "e7c2fcae07cbada050a0af3357491d7b",
+    "name": "PCM",
+    "default": 2250
+   },
+   "dts-hd-hra": {
+    "id": "8e109e50e0a0b83a5098b056e13bf6db",
+    "name": "DTS-HD HRA",
+    "default": 2000
+   },
+   "ddplus": {
+    "id": "185f1dd7264c4562b9022d963ac37424",
+    "name": "DD+",
+    "default": 1750
+   },
+   "dts-es": {
+    "id": "f9f847ac70a0af62ea4a08280b859636",
+    "name": "DTS-ES",
+    "default": 1500
+   },
+   "dts": {
+    "id": "1c1a4c5e823891c75bc50380a6866f73",
+    "name": "DTS",
+    "default": 1250
+   },
+   "aac": {
+    "id": "240770601cc226190c367ef59aba7463",
+    "name": "AAC",
+    "default": 1000
+   },
+   "dd": {
+    "id": "c2998bd0d90ed5621d8df281e839436e",
+    "name": "DD",
+    "default": 750
+   },
+   "hdr10plus-boost": {
+    "id": "caa37d0df9c348912df1fb1d88f9273a",
+    "name": "HDR10+ Boost",
+    "default": 100
+   },
+   "dv-wo-hdr-fallback": {
+    "id": "923b6abef9b17f937fab56cfcf89e1f1",
+    "name": "DV (w/o HDR fallback)",
+    "default": -10000
+   },
+   "br-disk": {
+    "id": "ed38b889b31be83fda192888e2286d83",
+    "name": "BR-DISK",
+    "default": -10000
+   },
+   "lq": {
+    "id": "90a6f9a284dff5103f6346090e6280c8",
+    "name": "LQ",
+    "default": -10000
+   },
+   "lq-release-title": {
+    "id": "e204b80c87be9497a8a6eaff48f72905",
+    "name": "LQ (Release Title)",
+    "default": -10000
+   },
+   "3d": {
+    "id": "b8cd450cbfa689c0259a01d9e29ba3d6",
+    "name": "3D",
+    "default": -10000
+   },
+   "upscaled": {
+    "id": "bfd8eb01832d646a0a89c4deb46f8564",
+    "name": "Upscaled",
+    "default": -10000
+   },
+   "extras": {
+    "id": "0a3f082873eb454bde444150b70253cc",
+    "name": "Extras",
+    "default": -10000
+   },
+   "bad-dual-groups": {
+    "id": "b6832f586342ef70d9c128d40c07b872",
+    "name": "Bad Dual Groups",
+    "default": -10000
+   },
+   "no-rlsgroup": {
+    "id": "ae9b7c9ebde1f3bd336a8cbd1ec4c5e5",
+    "name": "No-RlsGroup",
+    "default": -10000
+   },
+   "obfuscated": {
+    "id": "7357cf5161efbf8c4d5d0c30b4815ee2",
+    "name": "Obfuscated",
+    "default": -10000
+   },
+   "retags": {
+    "id": "5c44f52a8714fdd79bb4d98e2673be1f",
+    "name": "Retags",
+    "default": -10000
+   },
+   "scene": {
+    "id": "f537cf427b64c38c8e36298f657e4828",
+    "name": "Scene",
+    "default": -10000
+   },
+   "imax-enhanced": {
+    "id": "9f6cbff8cfe4ebbc1bde14c7b7bec0de",
+    "name": "IMAX Enhanced",
+    "default": 800
+   },
+   "imax": {
+    "id": "eecf3a857724171f968a66cb5719e152",
+    "name": "IMAX",
+    "default": 800
+   },
+   "x265-hd": {
+    "id": "dc98083864ea246d05a42df0d05f81cc",
+    "name": "x265 (HD)",
+    "default": -10000
+   },
+   "av1": {
+    "id": "cae4ca30163749b891686f95532519bd",
+    "name": "AV1",
+    "default": -10000
+   },
+   "sdr": {
+    "id": "9c38ebb7384dada637be8899efa68e6f",
+    "name": "SDR",
+    "default": -10000
+   },
+   "dv-boost": {
+    "id": "b337d6812e06c200ec9a2d3cfa9d20a7",
+    "name": "DV Boost",
+    "default": 1000
+   }
+  },
+  "sonarr": {
+   "truehd-atmos": {
+    "id": "0d7824bb924701997f874e7ff7d4844a",
+    "name": "TrueHD ATMOS",
+    "default": 5000
+   },
+   "dts-x": {
+    "id": "9d00418ba386a083fbf4d58235fc37ef",
+    "name": "DTS X",
+    "default": 4500
+   },
+   "atmos-undefined": {
+    "id": "b6fbafa7942952a13e17e2b1152b539a",
+    "name": "ATMOS (undefined)",
+    "default": 3000
+   },
+   "ddplus-atmos": {
+    "id": "4232a509ce60c4e208d13825b7c06264",
+    "name": "DD+ ATMOS",
+    "default": 3000
+   },
+   "truehd": {
+    "id": "1808e4b9cee74e064dfae3f1db99dbfe",
+    "name": "TrueHD",
+    "default": 2750
+   },
+   "dts-hd-ma": {
+    "id": "c429417a57ea8c41d57e6990a8b0033f",
+    "name": "DTS-HD MA",
+    "default": 2500
+   },
+   "flac": {
+    "id": "851bd64e04c9374c51102be3dd9ae4cc",
+    "name": "FLAC",
+    "default": 2250
+   },
+   "pcm": {
+    "id": "30f70576671ca933adbdcfc736a69718",
+    "name": "PCM",
+    "default": 2250
+   },
+   "dts-hd-hra": {
+    "id": "cfa5fbd8f02a86fc55d8d223d06a5e1f",
+    "name": "DTS-HD HRA",
+    "default": 2000
+   },
+   "ddplus": {
+    "id": "63487786a8b01b7f20dd2bc90dd4a477",
+    "name": "DD+",
+    "default": 1750
+   },
+   "dts-es": {
+    "id": "c1a25cd67b5d2e08287c957b1eb903ec",
+    "name": "DTS-ES",
+    "default": 1500
+   },
+   "dts": {
+    "id": "5964f2a8b3be407d083498e4459d05d0",
+    "name": "DTS",
+    "default": 1250
+   },
+   "aac": {
+    "id": "a50b8a0c62274a7c38b09a9619ba9d86",
+    "name": "AAC",
+    "default": 1000
+   },
+   "dd": {
+    "id": "dbe00161b08a25ac6154c55f95e6318d",
+    "name": "DD",
+    "default": 750
+   },
+   "hdr10plus-boost": {
+    "id": "0c4b99df9206d2cfac3c05ab897dd62a",
+    "name": "HDR10+ Boost",
+    "default": 100
+   },
+   "dv-wo-hdr-fallback": {
+    "id": "9b27ab6498ec0f31a3353992e19434ca",
+    "name": "DV (w/o HDR fallback)",
+    "default": -10000
+   },
+   "br-disk": {
+    "id": "85c61753df5da1fb2aab6f2a47426b09",
+    "name": "BR-DISK",
+    "default": -10000
+   },
+   "lq": {
+    "id": "9c11cd3f07101cdba90a2d81cf0e56b4",
+    "name": "LQ",
+    "default": -10000
+   },
+   "lq-release-title": {
+    "id": "e2315f990da2e2cbfc9fa5b7a6fcfe48",
+    "name": "LQ (Release Title)",
+    "default": -10000
+   },
+   "upscaled": {
+    "id": "23297a736ca77c0fc8e70f8edd7ee56c",
+    "name": "Upscaled",
+    "default": -10000
+   },
+   "extras": {
+    "id": "fbcb31d8dabd2a319072b84fc0b7249c",
+    "name": "Extras",
+    "default": -10000
+   },
+   "bad-dual-groups": {
+    "id": "32b367365729d530ca1c124a0b180c64",
+    "name": "Bad Dual Groups",
+    "default": -10000
+   },
+   "no-rlsgroup": {
+    "id": "82d40da2bc6923f41e14394075dd4b03",
+    "name": "No-RlsGroup",
+    "default": -10000
+   },
+   "obfuscated": {
+    "id": "e1a997ddb54e3ecbfe06341ad323c458",
+    "name": "Obfuscated",
+    "default": -10000
+   },
+   "retags": {
+    "id": "06d66ab109d4d2eddb2794d21526d140",
+    "name": "Retags",
+    "default": -10000
+   },
+   "scene": {
+    "id": "1b3994c551cbb92a2c781af061f4ab44",
+    "name": "Scene",
+    "default": -10000
+   },
+   "x265-hd": {
+    "id": "47435ece6b99a0b477caf360e79ba0bb",
+    "name": "x265 (HD)",
+    "default": -10000
+   },
+   "av1": {
+    "id": "15a05bc7c1a36e2b57fd628f8977e2fc",
+    "name": "AV1",
+    "default": -10000
+   },
+   "sdr": {
+    "id": "2016d1676f5ee13a5b7257ff86ac9a93",
+    "name": "SDR",
+    "default": -10000
+   },
+   "dv-boost": {
+    "id": "7c3a61a9c6cb04f52f1544be6d44a026",
+    "name": "DV Boost",
+    "default": 1000
+   }
+  }
+ },
+ "qualityProfiles": {
+  "radarr": {
+   "web-2160p": {
+    "id": "0537bd27bcf8da604f30a862343b1742",
+    "name": "WEB 2160p",
+    "qualities": [
+     "WEB 2160p"
+    ]
+   },
+   "remux-web-2160p": {
+    "id": "fd161a61e3ab826d3a22d53f935696dd",
+    "name": "Remux + WEB 2160p",
+    "qualities": [
+     "Remux-2160p",
+     "WEB 2160p"
+    ]
+   }
+  },
+  "sonarr": {
+   "web-2160p": {
+    "id": "d1498e7d189fbe6c7110ceaabb7473e6",
+    "name": "WEB-2160p",
+    "qualities": [
+     "WEB 2160p"
+    ]
+   },
+   "remux-web-2160p": {
+    "id": "76a5053bdb2d1e4a8f16a69a37d46c12",
+    "name": "Remux + WEB 2160p",
+    "qualities": [
+     "Bluray-2160p Remux",
+     "WEB 2160p"
+    ]
+   }
+  }
+ }
+}

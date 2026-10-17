@@ -1,0 +1,234 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Native player: Media3 PlayerView (surface + subtitles only) under the app's own glass transport, laid out like
+     the web player's floating transport (web/src/player/Player.tsx): title top-left, skip capsule bottom-right,
+     a glass panel at the bottom with the scrubber, times and the control capsules. No trickplay thumbnails. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@android:color/black">
+
+    <androidx.media3.ui.PlayerView
+        android:id="@+id/player_view"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:focusable="false"
+        app:use_controller="false"
+        app:shutter_background_color="@android:color/black"
+        app:surface_type="surface_view" />
+
+    <ProgressBar
+        android:id="@+id/buffering"
+        style="@android:style/Widget.DeviceDefault.ProgressBar.Large"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:layout_gravity="center"
+        android:indeterminateTint="@color/ink"
+        android:visibility="gone" />
+
+    <Button
+        android:id="@+id/skip"
+        style="@style/Evsiu.Capsule"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="@dimen/gutter"
+        android:layout_marginBottom="128dp"
+        android:visibility="gone" />
+
+    <FrameLayout
+        android:id="@+id/controls"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="220dp"
+            android:layout_gravity="bottom"
+            android:background="@drawable/scrim_bottom" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|start"
+            android:orientation="vertical"
+            android:paddingStart="@dimen/gutter"
+            android:paddingTop="24dp"
+            android:paddingEnd="@dimen/gutter">
+
+            <TextView
+                android:id="@+id/title"
+                style="@style/Evsiu.Title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:shadowColor="#99000000"
+                android:shadowRadius="8" />
+
+            <TextView
+                android:id="@+id/subtitle"
+                style="@style/Evsiu.Body"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:shadowColor="#99000000"
+                android:shadowRadius="6" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/transport"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom"
+            android:layout_marginStart="@dimen/gutter"
+            android:layout_marginEnd="@dimen/gutter"
+            android:layout_marginBottom="24dp"
+            android:background="@drawable/glass_panel"
+            android:orientation="vertical"
+            android:padding="14dp">
+
+            <com.evsiu.cinema.tv.ScrubBar
+                android:id="@+id/scrub"
+                android:layout_width="match_parent"
+                android:layout_height="18dp"
+                android:focusable="true"
+                android:nextFocusDown="@id/btn_play" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/elapsed"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:fontFeatureSettings="tnum"
+                    android:textColor="@color/ink1"
+                    android:textSize="@dimen/text_time" />
+
+                <TextView
+                    android:id="@+id/quality"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:layout_marginEnd="12dp"
+                    android:ellipsize="end"
+                    android:maxWidth="520dp"
+                    android:singleLine="true"
+                    android:textColor="@color/ink2"
+                    android:textSize="@dimen/text_small" />
+
+                <TextView
+                    android:id="@+id/remaining"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:fontFeatureSettings="tnum"
+                    android:gravity="end"
+                    android:textColor="@color/ink1"
+                    android:textSize="@dimen/text_time" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="10dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageButton
+                    android:id="@+id/btn_back10"
+                    android:nextFocusUp="@id/scrub"
+                    style="@style/Evsiu.IconButton"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:contentDescription="@string/back_10"
+                    android:src="@drawable/ic_back10" />
+
+                <ImageButton
+                    android:id="@+id/btn_play"
+                    android:nextFocusUp="@id/scrub"
+                    style="@style/Evsiu.IconButton"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="12dp"
+                    android:layout_marginEnd="12dp"
+                    android:contentDescription="@string/pause"
+                    android:src="@drawable/ic_pause" />
+
+                <ImageButton
+                    android:id="@+id/btn_fwd10"
+                    android:nextFocusUp="@id/scrub"
+                    style="@style/Evsiu.IconButton"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:contentDescription="@string/forward_10"
+                    android:src="@drawable/ic_forward10" />
+
+                <Space
+                    android:layout_width="28dp"
+                    android:layout_height="1dp" />
+
+                <ImageButton
+                    android:id="@+id/btn_subs"
+                    android:nextFocusUp="@id/scrub"
+                    style="@style/Evsiu.IconButton"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:contentDescription="@string/subtitles"
+                    android:src="@drawable/ic_subtitles" />
+
+                <ImageButton
+                    android:id="@+id/btn_audio"
+                    android:nextFocusUp="@id/scrub"
+                    style="@style/Evsiu.IconButton"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="10dp"
+                    android:contentDescription="@string/audio"
+                    android:src="@drawable/ic_audio" />
+
+                <ImageButton
+                    android:id="@+id/btn_info"
+                    android:nextFocusUp="@id/scrub"
+                    style="@style/Evsiu.IconButton"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="10dp"
+                    android:contentDescription="@string/info"
+                    android:src="@drawable/ic_info" />
+            </LinearLayout>
+        </LinearLayout>
+    </FrameLayout>
+
+    <!-- a list panel (subtitles / audio / info / resume) floating above the transport -->
+    <LinearLayout
+        android:id="@+id/panel"
+        android:layout_width="360dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="@dimen/gutter"
+        android:layout_marginBottom="150dp"
+        android:background="@drawable/glass_panel"
+        android:orientation="vertical"
+        android:padding="12dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/panel_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:fontFamily="sans-serif-medium"
+            android:textColor="@color/ink2"
+            android:textSize="@dimen/text_small" />
+
+        <LinearLayout
+            android:id="@+id/panel_items"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+    </LinearLayout>
+</FrameLayout>

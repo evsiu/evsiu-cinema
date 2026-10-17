@@ -1,0 +1,1859 @@
+/* =================== Round 4: Apple TV app look & feel, kept Taliesin ===================
+   Left glass sidebar, full-bleed hero with Ken Burns + logo art, vertical 2:3 posters, Up Next tiles, the focus engine
+   (scale / lift / shadow / tilt / layered parallax / sheen / idle wobble), backdrop crossfade, Apple-structured title
+   page, linear search keyboard, floating player transport + tab strip. Wright: Midnight palette, Jost/Plex, seal,
+   came lines, Coonley rings, a wood-slat sidebar edge. Chromium 85: no :is/:where/:has, no inset shorthand in new
+   rules' output (postcss-compat rewrites), aspect-ratio always with an explicit-height fallback. */
+
+:root {
+  --poster-w: 13.75rem; /* 220 px at 1920 → ~7.5 posters per screen */
+  --poster-h: 20.625rem;
+  --land-w: 25rem; /* Up Next tiles, 400 px */
+  --land-h: 14.0625rem;
+  --row-gap: 1.75rem; /* 28 px */
+  --gutter: 5rem; /* 80 px content margin, Apple TV */
+  --sidebar-w: 22rem;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --t-focus-in: 300ms;
+  --t-focus-out: 200ms;
+}
+@media (max-width: 760px) {
+  :root {
+    --poster-w: 7.6rem;
+    --poster-h: 11.4rem;
+    --land-w: 16rem;
+    --land-h: 9rem;
+    --row-gap: 0.75rem;
+    --gutter: 16px;
+  }
+}
+@media (min-width: 761px) and (max-width: 1279px) {
+  :root {
+    --gutter: 2.5rem;
+    --poster-w: 11rem;
+    --poster-h: 16.5rem;
+    --land-w: 20rem;
+    --land-h: 11.25rem;
+    --row-gap: 1.25rem;
+  }
+}
+
+/* ---------- page push: 220 ms crossfade + content scale .98 → 1 ---------- */
+.page {
+  animation: page-push 220ms var(--ease-out) both;
+}
+@keyframes page-push {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+html.glass-lite .page {
+  animation-name: page-in;
+}
+
+/* ---------- the TV layout: no top bar, the sidebar is the navigation ---------- */
+html.layout-tv .tabbar-wrap {
+  display: none;
+}
+.sb-toggle {
+  margin-right: 1rem;
+}
+@media (max-width: 1279px) {
+  .sb-toggle {
+    display: none;
+  }
+}
+.tabbar-wrap {
+  grid-template-columns: auto 1fr auto 1fr;
+}
+.tabbar-wrap .brand {
+  grid-column: 2;
+}
+.tabbar-wrap .tabbar {
+  grid-column: 3;
+}
+.tabbar-wrap .top-right {
+  grid-column: 4;
+}
+
+/* ---------- Sidebar ---------- */
+.sidebar {
+  position: fixed;
+  z-index: 70;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--sidebar-w);
+  transform: translate3d(-100%, 0, 0);
+  transition: transform 260ms var(--ease-out), visibility 0s linear 260ms;
+  visibility: hidden;
+  will-change: transform;
+}
+.sidebar.open {
+  transform: none;
+  visibility: visible;
+  transition: transform 260ms var(--ease-out), visibility 0s;
+}
+/* hidden-but-focusable: a closed sidebar must still be reachable by Left (spatial navigation measures rects) */
+html.kbd .sidebar {
+  visibility: visible;
+}
+.sb-glass {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: rgba(19, 20, 26, 0.72);
+  -webkit-backdrop-filter: blur(40px) saturate(170%);
+  backdrop-filter: blur(40px) saturate(170%);
+  box-shadow: 24px 0 60px rgba(0, 0, 0, 0.45), inset -1px 0 0 rgba(255, 255, 255, 0.12);
+}
+:root[data-theme='day'] .sb-glass {
+  background: rgba(248, 245, 239, 0.82);
+}
+html.glass-lite .sb-glass {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: rgba(19, 20, 26, 0.96);
+}
+/* Taliesin: a wood-slat edge (2 px slats, 30 % opacity) */
+.sb-slats {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 10px;
+  opacity: 0.3;
+  background: repeating-linear-gradient(90deg, var(--wood) 0 2px, transparent 2px 4px);
+}
+.sb-inner {
+  position: relative;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 2.4rem 1.6rem 2rem 2.2rem;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.sb-inner::-webkit-scrollbar {
+  display: none;
+}
+.sb-profile {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.5rem;
+  margin: 0 0 1.4rem -0.5rem;
+  border-radius: 999px;
+  text-align: left;
+  transition: transform var(--t-focus-out) var(--ease-out), background var(--t-focus-out);
+}
+.sb-avatar {
+  width: 3.2rem;
+  height: 3.2rem;
+  border-radius: 50%;
+  overflow: hidden;
+  flex: none;
+}
+.sb-profile-text {
+  display: flex;
+  flex-direction: column;
+}
+.sb-name {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 1.2rem;
+  color: var(--ink);
+}
+.sb-clock {
+  font-size: 0.85rem;
+  color: var(--ink2);
+}
+.sb-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+.sb-item {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  height: 3.1rem;
+  padding: 0 1.1rem;
+  border-radius: 14px;
+  color: var(--ink1);
+  font-size: 1.15rem;
+  font-weight: 500;
+  text-align: left;
+  transition: transform var(--t-focus-out) var(--ease-out), background var(--t-focus-out), color var(--t-focus-out);
+}
+.sb-item.active {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.1);
+}
+.sb-item.active::before {
+  content: '';
+  position: absolute;
+  left: -0.9rem;
+  width: 4px;
+  height: 1.4rem;
+  background: var(--seal);
+}
+.sb-item {
+  position: relative;
+}
+html.kbd .sb-item.is-focused,
+html.kbd .sb-profile.is-focused,
+.sb-item:hover {
+  background: var(--ink);
+  color: var(--on-ink);
+  transform: scale(1.04);
+  transition-duration: var(--t-focus-in);
+}
+.sb-heading {
+  margin: 1.6rem 0 0.6rem 1.1rem;
+  font-family: var(--font-display);
+  font-size: 0.8rem;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--ink3);
+}
+/* came line: a hairline rule with a small square, after the art-glass cames */
+.came {
+  position: relative;
+  padding-top: 0.9rem;
+}
+.came::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 1rem;
+  height: 1px;
+  background: var(--line2);
+}
+.came::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: 0;
+  width: 7px;
+  height: 7px;
+  background: var(--line2);
+}
+.sb-mono {
+  width: 2.1rem;
+  height: 2.1rem;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 0.95rem;
+  letter-spacing: 0.02em;
+  color: var(--ink);
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--line2), inset 0 -3px 0 rgba(177, 100, 86, 0.35);
+}
+.sb-mono.big {
+  width: 3.4rem;
+  height: 3.4rem;
+  font-size: 1.4rem;
+  border-radius: 12px;
+}
+html.kbd .sb-profile.is-focused .sb-name,
+html.kbd .sb-profile.is-focused .sb-clock {
+  color: inherit;
+}
+.sb-item:focus-visible,
+.sb-profile:focus-visible {
+  outline: none;
+}
+html.kbd .sb-item.is-focused .sb-mono {
+  background: var(--on-ink);
+  color: var(--ink);
+}
+.sb-services .sb-item {
+  height: 2.85rem;
+  font-size: 1.05rem;
+}
+.sb-spacer {
+  flex: 1;
+  min-height: 1.5rem;
+}
+/* content dims 40 % and shifts 24 px while the sidebar is open */
+.sidebar-scrim {
+  position: fixed;
+  z-index: 60;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: rgba(8, 9, 12, 0.4);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 260ms var(--ease-out);
+}
+html.sidebar-open .sidebar-scrim {
+  opacity: 1;
+  pointer-events: auto;
+}
+.main {
+  transition: transform 260ms var(--ease-out);
+}
+html.sidebar-open .main {
+  transform: translate3d(24px, 0, 0);
+}
+html.glass-lite.sidebar-open .main {
+  transform: none;
+}
+@media (max-width: 760px) {
+  .sidebar,
+  .sidebar-scrim {
+    display: none;
+  }
+}
+
+/* ---------- page backdrop (focused title, blurred + darkened) ---------- */
+.page-backdrop {
+  position: fixed;
+  z-index: 0;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: hidden;
+}
+.pb-layer {
+  position: absolute;
+  top: -60px;
+  left: -60px;
+  right: -60px;
+  bottom: -60px;
+  opacity: 0;
+  transition: opacity 600ms var(--ease);
+  will-change: opacity; /* the blur is rasterised once; the crossfade runs on the compositor */
+}
+.pb-layer.on {
+  opacity: 0.55;
+}
+.pb-layer .art {
+  filter: blur(30px) saturate(120%);
+  background: transparent;
+}
+html.glass-lite .pb-layer .art {
+  filter: none;
+}
+html.glass-lite .pb-layer.on {
+  opacity: 0.22;
+}
+.pb-scrim {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(180deg, rgba(var(--scrim), 0.55) 0%, rgba(var(--scrim), 0.82) 55%, rgba(var(--scrim), 0.92) 100%);
+}
+.main {
+  position: relative;
+  z-index: 1;
+}
+.app.bare .page-backdrop {
+  display: none;
+}
+
+/* ---------- Hero (≈1920×1000) ---------- */
+.catalog .hero,
+.home .hero {
+  height: 92.6vh;
+  min-height: 36rem;
+  padding: 0 var(--gutter) 10.5rem;
+  overflow: hidden;
+}
+.hero-art {
+  will-change: transform;
+}
+.hero-img.kenburns {
+  animation: hero-in var(--t-hero) var(--ease) both, kenburns 12s ease-in-out 0.6s infinite alternate;
+  transform-origin: 60% 40%;
+}
+.hero.idle .hero-img.kenburns,
+.hero.offscreen .hero-img.kenburns {
+  animation-play-state: paused;
+}
+/* round 6: no Ken Burns on glass-lite (TVs / low-end): scaling a full-screen image every frame cost two thirds of the
+   frame rate on a software-composited low-core device (29 → 61 fps without it, e2e/animations.spec.ts); the hero
+   keeps its crossfade */
+html.glass-lite .hero-img.kenburns {
+  animation: hero-in var(--t-hero) var(--ease) both;
+}
+@keyframes kenburns {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.06);
+  }
+}
+.hero-preview {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  animation: preview-in 800ms var(--ease) both;
+}
+@keyframes preview-in {
+  from {
+    opacity: 0;
+  }
+}
+.hero .scrim-left {
+  background: linear-gradient(90deg, rgba(var(--scrim), 0.85) 0%, rgba(var(--scrim), 0.45) 30%, rgba(var(--scrim), 0) 58%);
+}
+.hero .scrim-bottom {
+  background: linear-gradient(0deg, rgba(var(--scrim), 1) 0%, rgba(var(--scrim), 0.55) 16%, rgba(var(--scrim), 0) 42%);
+}
+.hero-content {
+  max-width: 40rem;
+}
+.hero-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 1.9rem;
+  padding: 0 0.85rem;
+  margin-bottom: 1.1rem;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.12);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+.hero-logo {
+  margin-bottom: 1.3rem;
+  width: 30rem;
+  max-width: 100%;
+  height: 9rem;
+}
+.hero-logo .art {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: left bottom;
+  background: transparent;
+}
+.hero .hero-title {
+  font-size: 5rem;
+  font-weight: 300;
+  line-height: 0.98;
+  letter-spacing: 0.005em;
+  margin-bottom: 1.1rem;
+  max-width: 36rem;
+}
+.hero-meta {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  font-size: 1.02rem;
+  color: var(--ink1);
+  margin-bottom: 0.9rem;
+}
+.hero .hero-overview {
+  -webkit-line-clamp: 2;
+  font-size: 1.08rem;
+  color: var(--ink2);
+  margin-bottom: 1.7rem;
+  max-width: 36rem;
+}
+.hero-dots {
+  left: auto;
+  right: var(--gutter);
+  bottom: 11.4rem;
+}
+.hero-dots button {
+  transition: width 300ms var(--ease-out), background 300ms;
+}
+
+/* capsule / circle buttons (Liquid Glass unfocused, solid ink focused) */
+.btn-capsule {
+  height: 3.6rem;
+  min-width: 14rem;
+  padding: 0 2.2rem;
+  font-size: 1.2rem;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+.btn-circle {
+  width: 3.6rem;
+  height: 3.6rem;
+  padding: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+.btn-pill {
+  height: 2.8rem;
+  font-size: 0.98rem;
+}
+html.kbd .btn-capsule.is-focused,
+html.kbd .btn-circle.is-focused {
+  background: var(--ink);
+  color: var(--on-ink);
+  transform: scale(1.08);
+  transition-duration: var(--t-focus-in);
+  transition-timing-function: var(--ease-out);
+}
+@media (hover: hover) {
+  .btn-capsule:hover,
+  .btn-circle:hover {
+    background: rgba(255, 255, 255, 0.28);
+  }
+}
+:root[data-theme='day'] .btn-capsule,
+:root[data-theme='day'] .btn-circle {
+  background: rgba(42, 43, 48, 0.08);
+}
+
+/* ---------- Rows ---------- */
+.catalog .rows,
+.home .rows {
+  margin-top: -8rem;
+}
+.row {
+  margin-bottom: 1.4rem;
+}
+.row-head {
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: 1.2rem;
+  margin-bottom: 0.2rem;
+}
+.row-title {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 2rem; /* Jost Medium 32 */
+  letter-spacing: 0.005em;
+  line-height: 1.2;
+}
+.row-title-link {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  font: inherit;
+  color: inherit;
+}
+.row-chev {
+  font-weight: 300;
+  color: var(--ink2);
+  transform: translateY(0.02em);
+}
+.row-note {
+  font-size: 0.88rem;
+  color: var(--ink3);
+  letter-spacing: 0.02em;
+}
+/* room for scale 1.10 + lift + shadow without clipping (overflow-x scrolling clips vertically). The negative
+   bottom margin must stay smaller than the row margin: spatial navigation measures section boxes, and overlapping
+   rows make Down skip a row. */
+.row-track {
+  gap: var(--row-gap);
+  padding: 2.2rem var(--gutter) 2rem;
+  margin: -1.4rem 0 -1.2rem;
+}
+.card-meta {
+  margin-top: 0.8rem;
+}
+
+/* ---------- Focus engine ---------- */
+.fx {
+  --rx: 0;
+  --ry: 0;
+}
+.fx .card-art {
+  will-change: auto; /* the lift wrapper is the card's compositor layer */
+  box-shadow: none;
+}
+.fx .card-art::after {
+  display: none; /* no ring: focus is scale + motion (tvOS) */
+}
+.fx-lift {
+  position: relative;
+  will-change: transform; /* one compositor layer per card (row virtualisation bounds the count) */
+  transition: transform var(--t-focus-out) var(--ease-out);
+}
+html.kbd .fx.is-focused .fx-lift,
+.fx:focus-visible .fx-lift {
+  transform: translateY(-8px) scale(1.1);
+  transition-duration: var(--t-focus-in);
+}
+html.kbd .land-card.fx.is-focused .fx-lift {
+  transform: translateY(-8px) scale(1.08);
+}
+@media (hover: hover) {
+  .fx:hover .fx-lift {
+    transform: translateY(-6px) scale(1.06);
+    transition-duration: var(--t-focus-in);
+  }
+}
+/* the drop shadow (≈ 0 30px 50px rgba(0,0,0,.55)) is drawn as a soft radial gradient instead of a blurred
+   box-shadow: rasterising a 50 px blur on every focus move costs a TV more than the whole move. It appears with the
+   focus (inside the card's own layer) rather than fading: a fading child repaints that layer every frame. */
+.fx-shadow {
+  position: absolute;
+  left: -4%;
+  right: -4%;
+  top: 30%;
+  bottom: -12%;
+  background: radial-gradient(ellipse 50% 50% at 50% 50%, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.32) 45%, rgba(0, 0, 0, 0) 100%);
+  opacity: 0;
+}
+html.kbd .fx.is-focused .fx-shadow,
+.fx:hover .fx-shadow {
+  opacity: 1;
+}
+.fx-breathe {
+  transform-style: flat;
+}
+html.kbd .fx.is-focused .fx-breathe {
+  animation: breathe 4s ease-in-out 1.2s infinite alternate;
+}
+/* 3D transforms only on the focused / hovered card: a 3D transform makes a compositor layer, and one per card for
+   every inner piece would multiply the layer count (measured: 302 layers / 257 MB vs 79 / 139 MB) */
+@keyframes breathe {
+  0% {
+    transform: perspective(800px) rotateY(-0.6deg) rotateX(0.3deg);
+  }
+  100% {
+    transform: perspective(800px) rotateY(0.6deg) rotateX(-0.3deg);
+  }
+}
+.fx-tilt {
+  transition: transform var(--t-focus-in) var(--ease-out);
+}
+html.kbd .fx.is-focused .fx-tilt,
+.fx:hover .fx-tilt {
+  transform: perspective(800px) rotateX(calc(var(--rx) * 1deg)) rotateY(calc(var(--ry) * 1deg));
+}
+.fx.fx-relax .fx-tilt {
+  transition-duration: 600ms;
+}
+.fx-art {
+  position: absolute;
+  top: -10px;
+  left: -10px;
+  right: -10px;
+  bottom: -10px;
+}
+html.kbd .fx.is-focused .fx-art,
+.fx:hover .fx-art {
+  transform: translate(calc(var(--ry) * -1.5px), calc(var(--rx) * 1.5px));
+}
+
+.fx-logo {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  pointer-events: none;
+}
+html.kbd .fx.is-focused .fx-logo,
+.fx:hover .fx-logo {
+  transform: translate(calc(var(--ry) * 2.5px), calc(var(--rx) * -2.5px));
+}
+/* placeholder posters: the title in Jost on the Wright field, as a floating layer */
+.poster-type {
+  padding: 0 1.1rem 1.25rem;
+  background: linear-gradient(0deg, rgba(14, 15, 20, 0.82) 0%, rgba(14, 15, 20, 0.6) 60%, rgba(14, 15, 20, 0) 100%);
+}
+.poster-type span {
+  display: block;
+  padding-top: 0.75rem;
+  border-top: 1px solid rgba(245, 241, 234, 0.35);
+  font-family: var(--font-display);
+  font-weight: 300;
+  font-size: 1.32rem;
+  line-height: 1.12;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #f5f1ea;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  word-break: break-word;
+}
+.land-logo {
+  left: 1rem;
+  right: auto;
+  bottom: 1rem;
+  width: 45%;
+  height: 28%;
+}
+.land-logo .art {
+  object-fit: contain;
+  object-position: left bottom;
+  background: transparent;
+}
+.fx-sheen {
+  position: absolute;
+  top: -25%;
+  left: -25%;
+  width: 150%;
+  height: 150%;
+  background: radial-gradient(circle at 50% 40%, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.08) 24%, rgba(255, 255, 255, 0) 50%);
+  opacity: 0;
+  transform: translate(calc(var(--ry) * 5%), calc(var(--rx) * -5%));
+  pointer-events: none;
+  z-index: 4;
+}
+.fx-edge {
+  position: absolute;
+  top: 0;
+  left: 8%;
+  right: 8%;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0));
+  opacity: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+/* Round 6: pieces that appear with the focus by going opacity 0 → 1 are made permanent stacking contexts. In Chromium
+   an opacity change that crosses 1 creates / removes a stacking context, and that costs a full layout of the frame —
+   one per D-pad press (key-latency trace: 115 layouts per 100 presses, 12 in round 3). The sheen and edge already are
+   (z-index on a positioned box). isolation adds no compositor layer and changes nothing visible. */
+.fx-shadow,
+.poster-card .card-meta,
+.top10-card .card-meta,
+.land-play,
+.card-more,
+.top10-num::after,
+.card-art::after {
+  isolation: isolate;
+}
+/* sheen + edge highlight switch on with the focus (no fade: they live in the card's layer) */
+html.kbd .fx.is-focused .fx-sheen,
+html.kbd .fx.is-focused .fx-edge,
+.fx:hover .fx-sheen,
+.fx:hover .fx-edge {
+  opacity: 1;
+}
+/* glass-lite (TVs, low-end): keep scale + shadow + sheen, drop tilt / parallax / wobble */
+html.glass-lite .fx-tilt,
+html.glass-lite .fx-art,
+html.glass-lite .fx-logo,
+html.glass-lite .fx-sheen {
+  transform: none !important;
+}
+html.glass-lite .fx-breathe {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-tilt,
+  .fx-art,
+  .fx-logo,
+  .fx-sheen {
+    transform: none !important;
+  }
+  .fx-breathe {
+    animation: none !important;
+  }
+}
+/* reduced motion (round 6, e2e/animations.spec.ts): nothing moves — focus, sidebar, hero, strip and page changes are
+   instant; only opacity changes remain (crossfades), the HIG's "replace motion with a dissolve" */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --t-focus-in: 0ms;
+    --t-focus-out: 0ms;
+  }
+  .page {
+    animation: page-in 180ms ease both;
+  }
+  .sidebar,
+  .sidebar.open,
+  .main,
+  .vp-top,
+  .vp-bottom {
+    transition-property: opacity, visibility;
+  }
+  .hero-img.kenburns {
+    animation: hero-in var(--t-hero) var(--ease) both;
+  }
+  .vp-strip {
+    animation: none;
+  }
+  .flip-ghost {
+    display: none;
+  }
+}
+
+/* posters: clean art; title + caption only under the focused poster (Apple style). No fade: the caption lives in the
+   row's own layer, and a fading caption would repaint the whole row every frame */
+.poster-card .card-meta,
+.top10-card .card-meta {
+  opacity: 0;
+  max-width: calc(var(--poster-w) + 1rem);
+}
+html.kbd .poster-card.is-focused .card-meta,
+html.kbd .top10-card.is-focused .card-meta,
+.poster-card:hover .card-meta {
+  opacity: 1;
+}
+html:not(.kbd) .poster-card .card-meta {
+  opacity: 1;
+}
+@media (hover: none) {
+  .poster-card .card-meta {
+    opacity: 1;
+  }
+}
+.poster-chip {
+  position: absolute;
+  top: 0.55rem;
+  left: 0.55rem;
+  z-index: 3;
+  height: 1.3rem;
+  padding: 0 0.45rem;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 5px;
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: #f5f1ea;
+  background: rgba(14, 15, 20, 0.78); /* no backdrop blur: one blur per poster would be a render surface per card */
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+.poster-avail {
+  position: absolute;
+  top: 0.55rem;
+  right: 0.55rem;
+  z-index: 3;
+}
+.poster-avail .avail {
+  height: 1.3rem;
+  padding: 0 0.45rem;
+  border-radius: 5px;
+  background: rgba(14, 15, 20, 0.62);
+  font-size: 0.66rem;
+}
+.poster-avail .avail-word {
+  display: none;
+}
+.card-art.poster {
+  height: var(--poster-h);
+}
+.card-art.land {
+  height: var(--land-h);
+}
+
+/* Top 10 across your services: giant Jost numerals behind 2:3 posters */
+.top10-card {
+  padding-left: 3.4rem;
+  align-items: flex-start;
+  flex-direction: column;
+}
+.top10-num {
+  position: absolute;
+  left: -0.4rem;
+  bottom: 2.6rem;
+  font-size: 15rem;
+  line-height: 0.74;
+  -webkit-text-stroke: 2px rgba(245, 241, 234, 0.42);
+  margin: 0;
+  z-index: 0;
+}
+.top10-card .fx-lift {
+  z-index: 1;
+}
+.top10-card .card-meta {
+  margin-left: 0;
+}
+.row-top10 .row-track {
+  gap: 1.1rem;
+}
+
+/* Up Next: 16:9 tiles, title + "Resume · 23 min left" under the tile, progress on the art */
+.land-card .card-meta {
+  max-width: var(--land-w);
+}
+.land-title {
+  position: absolute;
+  left: 1rem;
+  bottom: 1.1rem;
+  right: 1rem;
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 1.2rem;
+  color: #f5f1ea;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.5);
+  z-index: 2;
+}
+.land-card .progress.on-art {
+  z-index: 3;
+}
+.land-card .land-play {
+  display: none;
+}
+
+/* attribution (TMDB / JustWatch / Netflix) */
+.attribution {
+  padding: 2rem var(--gutter) 3rem;
+  margin-top: 1rem;
+  font-size: 0.8rem;
+  color: var(--ink3);
+  border-top: 1px solid var(--line);
+  margin-left: var(--gutter);
+  margin-right: var(--gutter);
+  padding-left: 0;
+  padding-right: 0;
+}
+.attribution p + p {
+  margin-top: 0.3rem;
+}
+
+/* service page header */
+.service-page {
+  position: relative;
+}
+.svc-header {
+  position: absolute;
+  z-index: 3;
+  top: 2.6rem;
+  left: var(--gutter);
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 1rem;
+  align-items: center;
+}
+.svc-header .sb-mono {
+  grid-row: 1 / span 2;
+}
+.svc-name {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 2rem;
+  color: var(--ink);
+}
+.svc-sub {
+  font-size: 0.95rem;
+  color: var(--ink2);
+}
+.service-page.empty {
+  padding: 2.6rem var(--gutter);
+  min-height: 70vh;
+}
+.service-page.empty .svc-header {
+  position: static;
+  margin-bottom: 2.4rem;
+}
+.svc-unavailable {
+  max-width: 44rem;
+  font-size: 1.15rem;
+  line-height: 1.5;
+  color: var(--ink1);
+  margin-bottom: 1.6rem;
+}
+html.layout-web .svc-header {
+  top: 6.5rem;
+}
+
+/* FLIP ghost (poster → title) */
+.flip-ghost {
+  position: fixed;
+  z-index: 200;
+  pointer-events: none;
+  transform-origin: 0 0;
+  border-radius: var(--radius);
+  overflow: hidden;
+  transition: transform 380ms var(--ease-out), opacity 260ms ease-in 140ms;
+  will-change: transform, opacity;
+}
+.flip-ghost img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.flip-ghost.go {
+  opacity: 0;
+}
+/* reverse on Back: shrink into the card first, fade only at the end */
+.flip-ghost.back {
+  transition: transform 380ms var(--ease-out), opacity 160ms ease-in 320ms;
+}
+
+/* phone: posters stay compact; the bottom glass tab bar stays */
+@media (max-width: 760px) {
+  .catalog .hero,
+  .home .hero {
+    height: 72vh;
+    min-height: 26rem;
+    padding-bottom: 6.5rem;
+  }
+  .hero .hero-title {
+    font-size: 2.6rem;
+  }
+  .hero-logo {
+    width: 16rem;
+    height: 5rem;
+  }
+  .btn-capsule {
+    min-width: 0;
+    height: 3rem;
+    padding: 0 1.6rem;
+    font-size: 1.05rem;
+  }
+  .btn-circle {
+    width: 3rem;
+    height: 3rem;
+  }
+  .row-title {
+    font-size: 1.3rem;
+  }
+  .row-track {
+    padding: 1rem var(--gutter) 1.4rem;
+    margin: -0.6rem 0 -1rem;
+  }
+  .top10-card {
+    padding-left: 2.2rem;
+  }
+  .top10-num {
+    font-size: 8.5rem;
+    bottom: 2.4rem;
+  }
+  .poster-type span {
+    font-size: 0.82rem;
+  }
+  .catalog .rows,
+  .home .rows {
+    margin-top: -4.5rem;
+  }
+  .svc-header {
+    top: 1rem;
+  }
+  .hero-dots {
+    bottom: 5rem;
+  }
+}
+
+/* =================== Title page (Apple structure) =================== */
+.title-page .title-backdrop {
+  height: 100vh;
+}
+.title-page .title-backdrop .art {
+  animation: kenburns 14s ease-in-out 0.4s infinite alternate;
+  transform-origin: 60% 35%;
+}
+html.glass-lite .title-page .title-backdrop .art {
+  animation: none;
+}
+.title-page .title-backdrop .scrim-left {
+  background: linear-gradient(90deg, rgba(var(--scrim), 0.9) 0%, rgba(var(--scrim), 0.55) 34%, rgba(var(--scrim), 0) 64%);
+}
+.title-page .title-backdrop .scrim-bottom {
+  background: linear-gradient(0deg, rgba(var(--scrim), 1) 0%, rgba(var(--scrim), 0.75) 22%, rgba(var(--scrim), 0) 55%);
+}
+.title-page .title-hero {
+  min-height: 92vh;
+  padding: 6rem var(--gutter) 3rem;
+  max-width: 72rem;
+  gap: 0;
+}
+.title-page .title-name {
+  font-size: 5.2rem;
+  font-weight: 300;
+  margin-bottom: 1rem;
+  max-width: 44rem;
+}
+.title-logo {
+  width: 34rem;
+  max-width: 100%;
+  height: 10rem;
+  margin-bottom: 1.2rem;
+}
+.title-logo .art {
+  object-fit: contain;
+  object-position: left bottom;
+  background: transparent;
+}
+.title-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 0.9rem;
+  margin-bottom: 1.5rem;
+  font-size: 1.02rem;
+  color: var(--ink1);
+}
+.tm-bit + .tm-bit::before {
+  content: '·';
+  margin-right: 0.9rem;
+  color: var(--ink3);
+}
+.title-meta .badge {
+  height: 1.45rem;
+  font-size: 0.72rem;
+  box-shadow: inset 0 0 0 1.5px rgba(245, 241, 234, 0.55);
+  color: var(--ink);
+}
+.title-page .title-actions {
+  gap: 0.9rem;
+  margin-bottom: 1.6rem;
+}
+.btn-play-wide {
+  min-width: 19rem;
+  flex-direction: column;
+  gap: 0.25rem;
+  height: auto;
+  min-height: 3.6rem;
+  padding: 0.55rem 2.4rem;
+}
+.play-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+.play-progress {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+  opacity: 0.8;
+}
+.play-progress .progress {
+  width: 7rem;
+  height: 3px;
+}
+.btn-play-wide .btn-sub {
+  margin: 0;
+  font-size: 0.78rem;
+}
+.title-desc {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.8rem;
+  max-width: 46rem;
+  margin-bottom: 0.7rem;
+}
+.title-page .title-overview {
+  margin: 0;
+  font-size: 1.1rem;
+  line-height: 1.5;
+  color: var(--ink1);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.btn-text {
+  flex: none;
+  font-weight: 600;
+  font-size: 1rem;
+  color: var(--ink);
+  padding: 0.2rem 0.7rem;
+  border-radius: 8px;
+  transition: background var(--t-focus-out), color var(--t-focus-out), transform var(--t-focus-out) var(--ease-out);
+}
+html.kbd .btn-text.is-focused,
+.btn-text:hover {
+  background: var(--ink);
+  color: var(--on-ink);
+  transform: scale(1.06);
+}
+.title-page .title-credits {
+  color: var(--ink2);
+  margin: 0;
+}
+.title-sections {
+  position: relative;
+  padding-bottom: 4rem;
+}
+.title-section {
+  margin-bottom: 2.2rem;
+}
+.section-title {
+  margin: 0 var(--gutter) 0.4rem;
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 1.75rem;
+  color: var(--ink);
+  padding-top: 1.1rem;
+}
+.title-section .lanes,
+.title-section .title-collection,
+.title-section .season-picker {
+  margin-left: var(--gutter);
+  margin-right: var(--gutter);
+  padding-left: 0;
+  padding-right: 0;
+}
+.title-section .lanes {
+  margin-top: 0.9rem;
+}
+.title-section .season-picker {
+  margin-top: 0.9rem;
+  padding-bottom: 0;
+}
+.season-picker .chip {
+  height: 2.5rem;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+.season-picker .chip.active {
+  background: rgba(255, 255, 255, 0.2);
+  color: var(--ink);
+}
+.episodes-track .episode-tile .card-art.land,
+.episodes-track .card-art.land {
+  width: var(--land-w);
+}
+.ep-meta {
+  max-width: var(--land-w);
+}
+.ep-num {
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink3);
+}
+.ep-overview {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 0.88rem;
+  color: var(--ink2);
+}
+.cast-track .person-card {
+  width: 10rem;
+}
+.cast-track .person-photo {
+  width: 8.75rem;
+  height: 8.75rem;
+}
+.popular-on {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 0.9rem var(--gutter) 0;
+}
+.popon-chip {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.75rem 1.2rem 0.75rem 0.8rem;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: transform var(--t-focus-out) var(--ease-out), background var(--t-focus-out);
+  cursor: pointer;
+}
+html.kbd .popon-chip.is-focused,
+.popon-chip:hover {
+  transform: scale(1.05);
+  background: rgba(255, 255, 255, 0.14);
+}
+.popon-text {
+  display: flex;
+  flex-direction: column;
+}
+.popon-label {
+  font-weight: 600;
+  color: var(--ink);
+}
+.popon-rank {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  color: var(--ink2);
+}
+.popon-rank .seal {
+  transform: scale(0.72);
+  transform-origin: left center;
+  margin-right: -0.5rem;
+}
+.info-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.3fr);
+  gap: 2rem;
+  padding: 1rem var(--gutter) 0;
+}
+.info-pair + .info-pair {
+  margin-top: 1rem;
+}
+.info-grid h3 {
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink3);
+  margin-bottom: 0.25rem;
+}
+.info-grid p {
+  font-size: 0.98rem;
+  color: var(--ink1);
+  line-height: 1.45;
+}
+.source-col p {
+  font-size: 0.82rem;
+}
+.about-sheet {
+  max-width: 44rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  font-size: 1.1rem;
+  line-height: 1.55;
+}
+@media (max-width: 760px) {
+  .title-page .title-hero {
+    min-height: 0;
+    padding: 46vh var(--gutter) 1.6rem;
+  }
+  .title-page .title-backdrop {
+    height: 70vh;
+  }
+  .title-page .title-name {
+    font-size: 2.4rem;
+  }
+  .title-logo {
+    height: 5rem;
+    width: 18rem;
+  }
+  .btn-play-wide {
+    min-width: 0;
+    flex: 1 1 100%;
+  }
+  .info-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 1.2rem;
+  }
+  .section-title {
+    font-size: 1.3rem;
+  }
+}
+
+/* =================== Search: tvOS single-row keyboard =================== */
+.search-page {
+  padding-top: 2.6rem;
+}
+html.layout-web .search-page {
+  padding-top: 7rem;
+}
+.search-top {
+  padding: 0 var(--gutter);
+  margin-bottom: 1.6rem;
+}
+.search-top .search-box {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  height: 4.4rem;
+  padding: 0 0.3rem;
+  border-bottom: 1px solid var(--line2);
+  margin-bottom: 1.4rem;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+}
+.search-top .search-box input {
+  flex: 1;
+  font-family: var(--font-display);
+  font-weight: 300;
+  font-size: 2.6rem;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  outline: none;
+}
+.search-top .search-box input::placeholder {
+  color: var(--ink3);
+}
+.osk-linear {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.5rem 0.6rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px var(--line);
+  overflow: hidden;
+}
+.lk-key {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 3rem;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 400;
+  text-transform: uppercase;
+  color: var(--ink1);
+  transition: transform var(--t-focus-out) var(--ease-out), background var(--t-focus-out), color var(--t-focus-out);
+}
+.lk-key.wide {
+  flex: 1.8 1 0;
+}
+.lk-key.gap {
+  margin-left: 0.6rem;
+}
+html.kbd .lk-key.is-focused,
+.lk-key:hover {
+  background: var(--ink);
+  color: var(--on-ink);
+  transform: scale(1.25);
+  transition-duration: var(--t-focus-in);
+}
+.lk-key.listening {
+  color: var(--seal);
+}
+.search-page .search-layout {
+  display: block;
+  padding: 0;
+}
+.search-recent {
+  display: flex;
+  gap: 3rem;
+  padding: 0.6rem var(--gutter);
+}
+.search-chips-group .side-h {
+  display: flex;
+  gap: 1rem;
+  align-items: baseline;
+  margin-bottom: 0.8rem;
+}
+.search-page .search-results {
+  padding: 0;
+}
+.search-page .search-results > .typeahead,
+.search-page .interpretation,
+.search-page .search-results > .empty {
+  margin-left: var(--gutter);
+  margin-right: var(--gutter);
+}
+.search-page .top-hit,
+.search-page .result-group {
+  padding: 0 var(--gutter);
+  margin-bottom: 1.6rem;
+}
+.search-page .search-results .result-group .row-track {
+  margin-left: calc(-1 * var(--gutter));
+  margin-right: calc(-1 * var(--gutter));
+  padding-left: var(--gutter);
+  padding-right: var(--gutter);
+}
+.search-page .row-title .count {
+  font-size: 1rem;
+}
+@media (max-width: 760px) {
+  .osk-linear {
+    display: none;
+  }
+  .search-page {
+    padding-top: 1rem;
+  }
+  .search-top .search-box input {
+    font-size: 1.5rem;
+  }
+  .search-recent {
+    flex-direction: column;
+    gap: 1rem;
+  }
+}
+
+/* =================== Player: floating transport + tab strip =================== */
+.vp-bottom {
+  left: calc(var(--gutter) + 2rem);
+  right: calc(var(--gutter) + 2rem);
+  bottom: 2.6rem;
+  border-radius: 30px;
+  padding: 1.1rem 1.8rem 0.9rem;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+.vp-ttl {
+  display: flex;
+  align-items: baseline;
+  gap: 1rem;
+  margin-bottom: 0.7rem;
+}
+.vp-ttl-title {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 1.45rem;
+  color: #f5f1ea;
+}
+.vp-ttl-sub {
+  color: #afa99b;
+  font-size: 1rem;
+}
+.vp-top .vp-titles {
+  display: none;
+}
+.vp-top {
+  align-items: flex-start;
+}
+.vp-top .vp-qpath {
+  display: none;
+}
+.vp-strip {
+  position: absolute;
+  z-index: 8;
+  top: 2.2rem;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 0.3rem;
+  padding: 0.4rem;
+  border-radius: 999px;
+  animation: strip-in 260ms var(--ease-out) both;
+}
+@keyframes strip-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -12px);
+  }
+}
+.vp-strip-tab {
+  height: 2.8rem;
+  padding: 0 1.4rem;
+  border-radius: 999px;
+  font-weight: 500;
+  font-size: 1.02rem;
+  color: #e6e1d7;
+  transition: background var(--t-focus-out), color var(--t-focus-out), transform var(--t-focus-out) var(--ease-out);
+}
+.vp-strip-tab.on {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+html.kbd .vp-strip-tab.is-focused,
+.vp-strip-tab:hover {
+  background: #f5f1ea;
+  color: #0e0f14;
+  transform: scale(1.06);
+}
+.vp.strip-open .vp-panel {
+  top: 6.4rem;
+  bottom: auto;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  max-height: 60vh;
+}
+.vp.strip-open .vp-top {
+  opacity: 0;
+}
+.vp-panel.wide {
+  width: min(84rem, calc(100vw - 2 * var(--gutter)));
+}
+.vp-episodes {
+  display: flex;
+  gap: 1rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 0.6rem 0.3rem 0.8rem;
+}
+.vp-ep {
+  flex: none;
+  width: 15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  cursor: pointer;
+  border-radius: 12px;
+  transition: transform var(--t-focus-out) var(--ease-out);
+}
+.vp-ep-art {
+  width: 15rem;
+  height: 8.4375rem;
+  border-radius: 12px;
+}
+html.kbd .vp-ep.is-focused {
+  transform: scale(1.06);
+}
+.vp-ep.on .vp-ep-num {
+  color: var(--seal);
+}
+.vp-ep-num {
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #afa99b;
+}
+.vp-ep-title {
+  font-size: 0.95rem;
+  color: #f5f1ea;
+}
+.vp-skip {
+  height: 3.2rem;
+  padding: 0 1.8rem;
+  border-radius: 999px;
+}
+@media (max-width: 760px) {
+  .vp-bottom {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+  }
+  .vp-strip {
+    max-width: calc(100vw - 24px);
+    overflow-x: auto;
+  }
+}
+
+/* settings: Connect TMDB */
+.tmdb-connect p {
+  max-width: 52rem;
+  margin-bottom: 0.9rem;
+  line-height: 1.5;
+}
+.tmdb-row {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 0.8rem;
+}
+.tmdb-key {
+  width: 34rem;
+  max-width: 100%;
+  height: 2.8rem;
+  padding: 0 1rem;
+  border-radius: 12px;
+  border: 1px solid var(--line2);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.95rem;
+}
+.warn {
+  color: var(--wait);
+}
+
+.vp-strip-tab:focus-visible,
+.lk-key:focus-visible,
+.btn-text:focus-visible,
+.popon-chip:focus-visible {
+  outline: none;
+}
+.hero-chip {
+  align-self: flex-start;
+}
+
+@media (max-width: 760px) {
+  .row-head {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .row-note {
+    flex-basis: 100%;
+    font-size: 0.75rem;
+  }
+  .title-page .btn-circle {
+    width: 2.55rem;
+    height: 2.55rem;
+  }
+  .title-page .title-actions {
+    gap: 0.45rem;
+  }
+}
+
+/* a soft key light over generated / dark artwork, so heroes read as lit scenes rather than flat graphics */
+.hero-art::after,
+.title-backdrop::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(ellipse 60% 55% at 72% 34%, rgba(227, 178, 112, 0.1), rgba(227, 178, 112, 0) 70%);
+  pointer-events: none;
+}
+
+/* ---------- round 5: art-glass avatars on the profile picker ---------- */
+.avatar-tile {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.avatar-tile svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.avatar-img {
+  object-fit: cover;
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'><path d='M48,0 C9,0 0,9 0,48 C0,87 9,96 48,96 C87,96 96,87 96,48 C96,9 87,0 48,0 Z'/></svg>") center / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'><path d='M48,0 C9,0 0,9 0,48 C0,87 9,96 48,96 C87,96 96,87 96,48 C96,9 87,0 48,0 Z'/></svg>") center / 100% 100% no-repeat;
+}
+.profiles-page .profile-avatar {
+  border-radius: 30%;
+  overflow: visible;
+  background: none;
+  box-shadow: none;
+  filter: drop-shadow(0 14px 26px rgba(0, 0, 0, 0.35));
+}
+html.kbd .profile.is-focused .profile-avatar,
+.profile:hover .profile-avatar,
+.profile:focus-visible .profile-avatar {
+  transform: scale(1.1);
+  box-shadow: 0 0 0 5px var(--bg), 0 0 0 9px var(--ink);
+  filter: drop-shadow(0 22px 34px rgba(0, 0, 0, 0.5));
+}
+.profile .profile-busy {
+  border-radius: 30%;
+}
+.profile.add .add-tile,
+.share-profile .add-tile {
+  display: grid;
+  place-items: center;
+  border-radius: 30%;
+  color: var(--ink2);
+  background: repeating-linear-gradient(90deg, transparent 0 22%, rgba(255, 255, 255, 0.04) 22% 23%), var(--surface);
+  box-shadow: inset 0 0 0 2px var(--line2);
+}
+.profile.editing .edit-badge {
+  position: absolute;
+  right: -0.4rem;
+  bottom: -0.4rem;
+  width: 2.6rem;
+  height: 2.6rem;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-size: 1.2rem;
+  box-shadow: var(--shadow);
+}
+.profiles-foot {
+  display: flex;
+  gap: 1rem;
+  justify-content: center;
+}
+.sb-avatar.avatar-tile,
+.sb-profile .avatar-tile {
+  width: 2.6rem;
+  height: 2.6rem;
+}
+
+/* ---------- round 5: live channel banner in the player ---------- */
+.live-bar {
+  position: absolute;
+  left: var(--gutter);
+  bottom: 13.5rem;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.35rem 1.2rem;
+  padding: 1rem 1.3rem;
+  border-radius: var(--radius-lg);
+  max-width: min(46rem, 80vw);
+  opacity: 0;
+  transform: translateY(0.6rem);
+  transition: opacity 240ms var(--ease), transform 240ms var(--ease);
+  pointer-events: none;
+}
+.vp.show .live-bar {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+.live-chan {
+  grid-row: span 3;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  padding-right: 1.1rem;
+  border-right: 1px solid var(--line2);
+}
+.live-num {
+  font-size: 2.1rem;
+  line-height: 1;
+  color: var(--ink);
+}
+.live-name {
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  color: var(--ink1);
+}
+.live-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.8rem;
+}
+.live-title {
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  color: var(--ink);
+}
+.live-time {
+  color: var(--ink2);
+  font-size: 0.9rem;
+}
+.live-progress {
+  flex-basis: 100%;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+.live-progress span {
+  display: block;
+  height: 100%;
+  background: var(--seal);
+  transform-origin: left;
+}
+.live-next {
+  font-size: 0.92rem;
+}
+.live-actions {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  margin-top: 0.4rem;
+}
+.live-actions [data-testid='live-chup'] svg {
+  transform: rotate(180deg);
+}
+.rec-dot {
+  display: inline-block;
+  width: 0.62em;
+  height: 0.62em;
+  border-radius: 50%;
+  background: var(--err);
+  margin-right: 0.35em;
+  vertical-align: 0.05em;
+}
+.rec-dot.series {
+  box-shadow: 0.42em 0 0 var(--err);
+  margin-right: 0.75em;
+}
+.vp.is-live .vp-scrub-row,
+.vp.is-live .vp-times {
+  display: none;
+}
+.live-link {
+  color: var(--ink1);
+}
+.live-link.on {
+  color: var(--seal);
+}

@@ -1,0 +1,1285 @@
+// MockSource: the whole product running in the browser with no server.
+// Simulates latency, the request → index → NzbDav mount → library pipeline, playback reporting and persistence.
+import reelMp4 from '../../assets/media/reel.mp4?url';
+import reelWebm from '../../assets/media/reel.webm?url';
+import trickSprite from '../../assets/media/trickplay-0.jpg?url';
+import vttEn from '../../assets/media/reel.en.vtt?url';
+import vttEs from '../../assets/media/reel.es.vtt?url';
+import supEn from '../../assets/media/reel.en.sup?url';
+import assEn from '../../assets/media/reel.en.ass?url';
+import { allowedForProfile, applyFilters, isOnNas } from '../../../../shared/filters';
+import { GENRES, genreById } from '../../../../shared/genres';
+import { resumeDecision } from '../../../../shared/resume';
+import { becauseYouWatchedRow, collectionRows, filterRowsForProfile, leavingSoonRow, myListRow, pickHero, preparingRow, similarTitles, type ContinueEntry } from '../../../../shared/rows';
+import { correctQuery } from '../../../../shared/search/fuzzy';
+import { parseQuery } from '../../../../shared/search/parse';
+import { rankAndGroup } from '../../../../shared/search/rank';
+import {
+  DEFAULT_SETTINGS, type AppNotification, type Availability, type BrowseFilters, type CinemaSource, type Download, type Episode, type Genre,
+  type HomeData, type LiveChannel, type PlaybackSession, type Person, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults,
+  type ServicePage, type Settings, type SportsEvent, type TitleDetail, type TitleKind, type TitleSummary, type Lane, type QualityLane, type RemoteCommand, type RemoteDevice, type WatchTogether, type WarmInfo,
+  type AdminProfile, type AuditEntry, type CreatedInvite, type Invite, type InvitePublic, type LedgerExportFile, type NewProfileInput, type ProfileLimits, type ProfilePatch, type ProtectedTitleView,
+  type RecordingsData, type RedeemInput, type SeriesTimer, type Timer, type TwoFactorSetup, type TwoFactorStatus, type LiveInfo,
+} from '../../../../shared/types';
+import { MockAdmin, CodedError } from './admin';
+import { buildGuide, KIDS_CHANNELS, MockDvr } from './livetv';
+import { linkSportsToGuide, programIndexAt } from '../../../../shared/live/guide';
+import { protectedTitles } from '../../../../shared/protect';
+import { episodeKey, exportRows, importEvents, movieKey, parseKey, type LedgerRow } from '../../../../shared/ledger';
+import { delay, load, save } from '../store';
+import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../../../shared/prewarm';
+import type { IndexEntry } from '../../../../shared/search/local-index';
+import { describeQualityPath, planPlayback, audioLabel, codecLabel, rangeLabel, resLabel, type SourceInfo } from '../../../../shared/quality/path';
+import { LINE_PROFILES, planStart, syntheticTrace, type LineProfile } from '../../../../shared/quality/smartstart';
+import type { MediaCaps } from '../../../../shared/quality/caps';
+import { currentCaps } from '../../quality/detect';
+import { MockTogether } from './together';
+import { upNextRow } from '../../../../shared/upnext';
+import { pickAudioTrack } from '../../../../shared/quality/audio';
+import { buildCatalog, buildPeople, buildSports, NOW } from './catalog';
+import { REAL, SnapshotBackend } from './realtitles';
+import type { Merged } from '../../../../shared/catalog/merge';
+import { planHome, planService, type PageRow } from '../../../../shared/catalog/plan';
+import { ATTRIBUTION, serviceById, type ServiceId } from '../../../../shared/catalog/services';
+import { TmdbClient } from '../tmdb/client';
+import { getTmdbKey, parseTmdbId, setTmdbKey, summaryFromTmdb, TmdbCatalog, type TmdbMedia } from '../tmdb/catalog';
+
+const DEMO = import.meta.env.VITE_DEMO === '1';
+/** Pick the reel the browser can decode: H.264/AAC where available, else VP9/Opus (open-source Chromium, some TVs). */
+function canH264(): boolean {
+  try {
+    if (typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported('video/mp4; codecs="avc1.4D401E"')) return true;
+    return !!document.createElement('video').canPlayType('video/mp4; codecs="avc1.4D401E, mp4a.40.2"');
+  } catch {
+    return false;
+  }
+}
+const H264 = canH264();
+const REEL = H264 ? reelMp4 : reelWebm;
+const HLS_URL = `${import.meta.env.BASE_URL}media/hls/${H264 ? 'h264' : 'vp9'}/reel.m3u8`;
+/** the mock reel is 60 s; Jellyfin's 300 s minimum would never resume it, so the mock scales thresholds down */
+const MOCK_RESUME = { minResumePct: 5, maxResumePct: 90, minResumeDurationSec: 10 };
+const REEL_SEC = 60;
+
+interface ResumeEntry {
+  titleId: string;
+  episodeId?: string;
+  positionSec: number;
+  durationSec: number;
+  lastPlayed: string;
+}
+
+interface ProfileState {
+  resume: Record<string, ResumeEntry>; // key = episodeId ?? titleId
+  played: string[];
+  myList: string[];
+  ratings: Record<string, Rating>;
+  hiddenContinue: string[];
+  recent: string[];
+  downloads: Download[];
+  notifications: AppNotification[];
+  settings: Settings;
+}
+
+interface Job {
+  titleId: string;
+  events: PrepareEvent[];
+  listeners: Set<(e: PrepareEvent) => void>;
+  done: boolean;
+}
+
+function speedFactor(): number {
+  try {
+    const q = new URLSearchParams(globalThis.location?.search ?? '').get('mockSpeed');
+    if (q) {
+      save('mockSpeed', Number(q));
+      return Number(q) || 1;
+    }
+  } catch {
+    /* no location */
+  }
+  return load<number>('mockSpeed', 1) || 1;
+}
+
+/** `?library=5000` (remembered): pad the typeahead index with synthetic titles, to benchmark a realistic library size. */
+function mockLibrarySize(): number {
+  try {
+    const q = new URLSearchParams(globalThis.location?.search ?? '').get('library');
+    if (q) save('mockLibrary', Number(q) || 0);
+  } catch {
+    /* no location */
+  }
+  return load<number>('mockLibrary', 0) || 0;
+}
+
+const WORDS = ['silver', 'harbor', 'midnight', 'orchard', 'signal', 'paper', 'glass', 'river', 'winter', 'atlas', 'ember', 'quiet', 'north', 'velvet', 'hollow', 'echo', 'copper', 'lantern', 'garden', 'static', 'summit', 'cinder', 'meadow', 'tide'];
+function syntheticLibrary(n: number): IndexEntry[] {
+  const out: IndexEntry[] = [];
+  let s = 7;
+  const r = () => (s = (s * 1103515245 + 12345) >>> 0) % WORDS.length;
+  for (let i = 0; i < n; i++) {
+    const label = `${WORDS[r()][0].toUpperCase()}${WORDS[r()].slice(1)} ${WORDS[r()]} ${i}`;
+    out.push({ id: `lib-${i}`, label, kind: i % 3 ? 'movie' : 'show', sub: `Library · ${1960 + (i % 64)}`, weight: 10, ready: true });
+  }
+  return out;
+}
+
+const withRemovable = (r: Row | null): Row | null => (r ? { ...r, removable: true } : r);
+/** the demo's hero preview is the test reel (muted, after 3 s of focus); live mode uses local trailers only */
+const withPreview = (ts: TitleSummary[]): TitleSummary[] => ts.map((t) => ({ ...t, preview: REEL }));
+
+function hashSeed(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
+
+export class MockSource implements CinemaSource {
+  readonly mode = 'mock' as const;
+  private catalog = buildCatalog();
+  private people: Person[] = buildPeople(this.catalog);
+  private profile: Profile | null = null;
+  private st!: ProfileState;
+  private jobs = new Map<string, Job>();
+  private speed = speedFactor();
+  /** mock-only: how much faster than real time simulated waits run (?mockSpeed=) */
+  get timeScale(): number {
+    return this.speed;
+  }
+  private overrides = load<Record<string, Availability>>('availability', {});
+
+  /** Settings → Connect TMDB: live TMDB data straight from the browser (key in guarded localStorage only) */
+  private tmdb: TmdbCatalog | null = null;
+
+  constructor() {
+    // the demo's discovery rows are real titles (Netflix's official Top 10 snapshot); they live in the same catalog so
+    // they can be opened, requested and "played" (the mock pipeline) like everything else
+    for (const e of REAL.all.values()) if (!this.catalog.has(e.detail.id)) this.catalog.set(e.detail.id, { ...e.detail });
+    const key = getTmdbKey();
+    if (key) this.tmdb = new TmdbCatalog(new TmdbClient(key));
+    for (const [id, av] of Object.entries(this.overrides)) this.applyAvailability(id, av, false);
+    const last = load<string | null>('profile', null);
+    const p = this.admin.list().find((x) => x.id === last);
+    if (p) this.useProfile(p);
+    // resume any simulated "preparing" titles (e.g. Lighthouse Protocol) so they finish on their own
+    for (const t of this.catalog.values()) if (t.availability.state === 'preparing') this.startJob(t, t.availability.progress ?? 0.2);
+  }
+
+  private lat(min = 60, max = 220): Promise<void> {
+    return delay((min + Math.random() * (max - min)) / Math.max(1, this.speed / 2));
+  }
+
+  // ---------- profiles ----------
+  /** profiles, invites, audit trail, 2FA (browser storage) */
+  readonly admin = new MockAdmin();
+  private dvr = new MockDvr();
+
+  async listProfiles(): Promise<Profile[]> {
+    await this.lat();
+    return this.admin.list();
+  }
+
+  async login(profileId: string, pin?: string): Promise<Profile> {
+    await this.lat(150, 300);
+    const stored = this.admin.find(profileId);
+    if (!stored) throw new Error('Unknown profile');
+    if (!this.admin.checkPin(stored, pin)) {
+      this.admin.log(null, 'login', profileId, false, { reason: 'wrong PIN' });
+      throw new Error('Wrong PIN');
+    }
+    const p = this.admin.list().find((x) => x.id === profileId)!;
+    this.useProfile(p);
+    save('profile', p.id);
+    this.admin.log(p, 'login');
+    return p;
+  }
+
+  currentProfile(): Profile | null {
+    return this.profile;
+  }
+
+  logout(): void {
+    this.profile = null;
+    save('profile', null);
+  }
+
+  private useProfile(p: Profile) {
+    this.profile = p;
+    const fresh: ProfileState = {
+      resume: {}, played: [], myList: [], ratings: {}, hiddenContinue: [], recent: [], downloads: [], notifications: [], settings: { ...DEFAULT_SETTINGS },
+    };
+    const st = load<ProfileState | null>(`state.${p.id}`, null);
+    this.st = st ? { ...fresh, ...st, settings: { ...DEFAULT_SETTINGS, ...st.settings } } : this.seedState(p, fresh);
+  }
+
+  private seedState(p: Profile, st: ProfileState): ProfileState {
+    // a lived-in starting point so Continue Watching / Next Up / My List have content
+    const ago = (h: number) => new Date(NOW.getTime() - h * 3600_000).toISOString();
+    if (!p.isKids) {
+      st.resume['s-lowtide-s1e3'] = { titleId: 's-lowtide', episodeId: 's-lowtide-s1e3', positionSec: 24, durationSec: REEL_SEC, lastPlayed: ago(5) };
+      st.played.push('s-lowtide-s1e1', 's-lowtide-s1e2', 's-lanterns-s1e1');
+      st.resume['m-glasshouse'] = { titleId: 'm-glasshouse', positionSec: 37, durationSec: REEL_SEC, lastPlayed: ago(30) };
+      st.myList = ['m-tessellate', 's-highcountry', 'm-ashfall', 'm-tangram'];
+      st.resume['s-orbit-s2e6'] = { titleId: 's-orbit', episodeId: 's-orbit-s2e6', positionSec: 40, durationSec: REEL_SEC, lastPlayed: ago(48) };
+      // evicted from the NAS by Maintainerr after a month away; the progress ledger still has the place
+      st.resume['s-ceiling-s1e4'] = { titleId: 's-ceiling', episodeId: 's-ceiling-s1e4', positionSec: 19 * 60, durationSec: 50 * 60, lastPlayed: ago(9) };
+      st.played.push('s-ceiling-s1e1', 's-ceiling-s1e2', 's-ceiling-s1e3');
+      st.resume['m-tangram'] = { titleId: 'm-tangram', positionSec: Math.round(141 * 60 * 0.4), durationSec: 141 * 60, lastPlayed: ago(70) };
+      st.recent = ['low tide', '90s sci-fi'];
+    } else {
+      st.resume['m-bolt'] = { titleId: 'm-bolt', positionSec: 20, durationSec: REEL_SEC, lastPlayed: ago(2) };
+      st.myList = ['s-fernway', 'm-pinwheel'];
+    }
+    st.notifications.push({ id: 'n-seed', titleId: 'm-fennel', message: 'Fennel & Frost is ready to watch', at: ago(20), read: false });
+    this.persist(st, p);
+    return st;
+  }
+
+  private persist(st = this.st, p = this.profile) {
+    if (p) save(`state.${p.id}`, st);
+  }
+
+  // ---------- catalog helpers ----------
+  private allowed = (t: TitleSummary) => allowedForProfile(t, this.profile);
+
+  private withUser<T extends TitleSummary>(t: T): T {
+    if (!this.st) return t;
+    const r = this.st.resume[t.id] ?? Object.values(this.st.resume).filter((x) => x.titleId === t.id).sort((a, b) => b.lastPlayed.localeCompare(a.lastPlayed))[0];
+    return {
+      ...t,
+      user: {
+        progress: r ? r.positionSec / r.durationSec : undefined,
+        positionSec: r?.positionSec,
+        played: this.st.played.includes(t.id),
+        inMyList: this.st.myList.includes(t.id),
+        rating: this.st.ratings[t.id],
+      },
+    };
+  }
+
+  private summaries(): TitleSummary[] {
+    return [...this.catalog.values()].filter(this.allowed).map((t) => this.withUser(t));
+  }
+
+  private get(id: string): TitleDetail {
+    const t = this.catalog.get(id);
+    if (!t) throw new Error(`Title ${id} not found`);
+    return t;
+  }
+
+  private findEpisode(episodeId: string): { show: TitleDetail; ep: Episode } | undefined {
+    for (const t of this.catalog.values()) for (const s of t.seasons ?? []) for (const ep of s.episodes) if (ep.id === episodeId) return { show: t, ep };
+    return undefined;
+  }
+
+  private nextEpisode(show: TitleDetail, ep: Episode): Episode | undefined {
+    const eps = (show.seasons ?? []).flatMap((s) => s.episodes);
+    const i = eps.findIndex((e) => e.id === ep.id);
+    return eps[i + 1];
+  }
+
+  private applyAvailability(id: string, av: Availability, persist = true) {
+    const t = this.catalog.get(id);
+    if (!t) return;
+    t.availability = av;
+    if (av.state === 'ready') {
+      t.addedOn = new Date().toISOString();
+      t.source = { ...(t.source ?? { container: 'MKV', video: '', audio: '' }), path: `/mnt/nzbdav/${t.kind === 'movie' ? 'movies' : 'tv'}/${t.title} (${t.year})` };
+      for (const s of t.seasons ?? []) {
+        s.availability = av;
+        for (const e of s.episodes) e.availability = av;
+      }
+    }
+    if (persist) {
+      this.overrides[id] = av;
+      save('availability', this.overrides);
+    }
+  }
+
+  // ---------- TMDB (optional) ----------
+  get tmdbConnected(): boolean {
+    return !!this.tmdb;
+  }
+  /** validate and store a TMDB v3 key / v4 read token; switches discovery rows, title pages, people and search to TMDB */
+  async connectTmdb(key: string, fetchImpl?: typeof fetch): Promise<void> {
+    const c = new TmdbClient(key, fetchImpl);
+    await c.verify();
+    setTmdbKey(key);
+    this.tmdb = new TmdbCatalog(c);
+  }
+  disconnectTmdb(): void {
+    setTmdbKey(null);
+    this.tmdb = null;
+  }
+
+  /** Merged discovery rows: TMDB when connected, else the bundled Netflix snapshot (real titles, placeholder art). */
+  private async discovery(page: { kind?: 'movie' | 'tv'; service?: ServiceId }): Promise<{ rows: Row[]; hero: TitleSummary[]; attribution: string[]; unavailable?: string }> {
+    const kids = !!this.profile?.isKids;
+    let pageRows: PageRow<unknown>[] = [];
+    let unavailable: string | undefined;
+    if (this.tmdb) {
+      try {
+        pageRows = page.service ? await this.tmdb.service(page.service, { kids }) : await this.tmdb.home({ kids, kind: page.kind });
+      } catch (e) {
+        unavailable = `TMDB didn’t answer (${(e as Error).message}). Showing the bundled Netflix chart instead.`;
+      }
+    }
+    if (!this.tmdb || unavailable) {
+      const snap = new SnapshotBackend();
+      if (page.service && page.service !== 'netflix') {
+        const label = serviceById(page.service)?.label ?? page.service;
+        return { rows: [], hero: [], attribution: [], unavailable: unavailable ?? `The demo has no ${label} data of its own. Connect TMDB in Settings to see what’s popular on ${label} right now (TMDB watch providers, US).` };
+      }
+      pageRows = page.service ? await planService(snap, { netflix: [8] }, 'netflix', { now: new Date(), kids }) : await planHome(snap, { netflix: [8] }, { now: new Date(), kind: page.kind, kids });
+    }
+    const map = (m: Merged<unknown>): TitleSummary | null => {
+      const base = this.registerMerged(m);
+      if (!base || !this.allowed(base)) return null;
+      return this.withUser({ ...base, providers: m.providers.length ? m.providers : base.providers, official: Object.keys(m.official).length ? m.official : undefined });
+    };
+    const rows: Row[] = [];
+    for (const r of pageRows) {
+      const items = r.items.map(map).filter((t): t is TitleSummary => !!t).map((title) => ({ title }));
+      if (items.length < 4) continue;
+      rows.push({ id: r.id, title: r.title, layout: r.layout, items, note: r.note, service: r.service, seeAll: r.category && genreById(r.category) ? `/genre/${r.category}` : r.id.startsWith('svc-') ? `/service/${r.service}` : undefined });
+    }
+    const top = rows.filter((r) => r.layout === 'top10').flatMap((r) => r.items.slice(0, 3).map((i) => i.title));
+    let hero = [...new Map(top.map((t) => [t.id, t])).values()].slice(0, 4);
+    if (this.tmdb && !unavailable) hero = await Promise.all(hero.map((t) => this.tmdb!.withLogo(t).catch(() => t)));
+    const attribution = this.tmdb && !unavailable ? [ATTRIBUTION.tmdb, ATTRIBUTION.justwatch, ATTRIBUTION.netflix] : [ATTRIBUTION.netflix + ' — week of Oct 4, 2026 (bundled snapshot). Artwork is generated; connect TMDB in Settings for real artwork and every service.'];
+    return { rows, hero, attribution, unavailable };
+  }
+
+  /** put a merged row item in the catalog (TMDB titles are added on first sight) and return its summary */
+  private registerMerged(m: Merged<unknown>): TitleSummary | null {
+    const d = m.data as TitleDetail | TmdbMedia | undefined;
+    if (!d) return null;
+    if ('availability' in d) return this.catalog.get(d.id) ?? d;
+    const s = summaryFromTmdb(m.kind === 'tv' ? ({ ...(d as object), media_type: 'tv' } as TmdbMedia) : (d as TmdbMedia));
+    if (!this.catalog.has(s.id)) this.catalog.set(s.id, { ...s, cast: [], crew: [], audioLanguages: [], subtitleLanguages: [], extras: [] });
+    const t = this.catalog.get(s.id)!;
+    return { ...s, availability: t.availability };
+  }
+
+  // ---------- home & browse ----------
+  /** Apple TV app order: Up Next · Top 10s · Trending · New · categories · Popular on <service> · your NAS · Because you watched · My List · Leaving soon. */
+  async getHome(): Promise<HomeData> {
+    await this.lat(120, 320);
+    const library = this.summaries().filter((t) => !t.id.startsWith('nf-') && !t.id.startsWith('tmdb-'));
+    const entries: ContinueEntry[] = Object.values(this.st.resume)
+      .map((r): ContinueEntry | null => {
+        const title = this.catalog.get(r.titleId);
+        if (!title) return null;
+        const ep = r.episodeId ? this.findEpisode(r.episodeId)?.ep : undefined;
+        return { title: this.withUser(title), episode: ep, progress: r.positionSec / r.durationSec, lastPlayed: r.lastPlayed };
+      })
+      .filter((x): x is ContinueEntry => !!x && this.allowed(x.title) && !this.st.hiddenContinue.includes(x.title.id));
+    // next up: for shows with a played episode and nothing in progress, the following episode
+    const next: { title: TitleSummary; episode: Episode }[] = [];
+    for (const t of this.catalog.values()) {
+      if (t.kind !== 'show' || !this.allowed(t)) continue;
+      const eps = (t.seasons ?? []).flatMap((s) => s.episodes);
+      const lastPlayed = eps.map((e, i) => (this.st.played.includes(e.id) ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
+      const inProgress = eps.some((e) => this.st.resume[e.id]);
+      if (lastPlayed >= 0 && !inProgress && eps[lastPlayed + 1]) next.push({ title: this.withUser(t), episode: eps[lastPlayed + 1] });
+    }
+    const lastWatched = [...entries].sort((a, b) => b.lastPlayed.localeCompare(a.lastPlayed))[0]?.title;
+    this.prewarmContinue(entries);
+    const recentReady = Object.keys(this.overrides).map((id) => this.catalog.get(id)).filter((t): t is TitleDetail => !!t && t.availability.state === 'ready').map((t) => this.withUser(t));
+    const myList = this.st.myList.map((id) => this.catalog.get(id)).filter((t): t is TitleDetail => !!t).map((t) => this.withUser(t));
+    const disc = await this.discovery({});
+    const nas = library.filter(isOnNas);
+    const rows: (Row | null)[] = [
+      withRemovable(upNextRow({ inProgress: entries, nextEpisodes: next, readyRequests: recentReady, myList, limit: 16 })),
+      ...disc.rows,
+      nas.length >= 4 ? { id: 'nas', title: 'On Your NAS', layout: 'poster', items: nas.map((title) => ({ title })), seeAll: '/browse?where=nas', note: 'Plays instantly' } : null,
+      becauseYouWatchedRow(lastWatched, library),
+      myListRow(myList),
+      preparingRow(this.summaries()),
+      leavingSoonRow(library, new Date()),
+      ...collectionRows(library),
+    ];
+    const libHero = pickHero(library.filter(isOnNas), 2);
+    return { hero: withPreview([...disc.hero, ...libHero].slice(0, 6)), rows: filterRowsForProfile(rows, this.profile), attribution: disc.attribution };
+  }
+
+  async getKindHome(kind: TitleKind): Promise<HomeData> {
+    await this.lat(100, 260);
+    const library = this.summaries().filter((t) => t.kind === kind && !t.id.startsWith('nf-') && !t.id.startsWith('tmdb-'));
+    const disc = await this.discovery({ kind: kind === 'movie' ? 'movie' : 'tv' });
+    const label = kind === 'movie' ? 'Movies' : 'Shows';
+    const rows: (Row | null)[] = [
+      ...disc.rows,
+      { id: `${kind}-nas`, title: `${label} on Your NAS`, layout: 'poster', items: library.filter(isOnNas).map((title) => ({ title })), seeAll: `/browse?kind=${kind}&where=nas` },
+      { id: `${kind}-od`, title: 'On Demand · plays in about a minute', layout: 'poster', items: library.filter((t) => !isOnNas(t)).map((title) => ({ title })), seeAll: `/browse?kind=${kind}&where=ondemand` },
+    ];
+    return { hero: withPreview([...disc.hero, ...pickHero(library.filter(isOnNas), 2)].slice(0, 5)), rows: filterRowsForProfile(rows.filter((r) => !!r && r.items.length > 0), this.profile), attribution: disc.attribution };
+  }
+
+  async getService(id: string): Promise<ServicePage> {
+    await this.lat(100, 260);
+    const svc = serviceById(id);
+    if (!svc) throw new Error('Unknown service');
+    const disc = await this.discovery({ service: svc.id });
+    return { service: { id: svc.id, label: svc.label }, hero: withPreview(disc.hero), rows: filterRowsForProfile(disc.rows, this.profile), attribution: disc.attribution, unavailable: disc.rows.length ? undefined : disc.unavailable };
+  }
+
+  async browse(f: BrowseFilters): Promise<{ items: TitleSummary[]; total: number }> {
+    await this.lat();
+    const items = applyFilters(this.summaries(), f);
+    return { items, total: items.length };
+  }
+
+  async getGenres(): Promise<Genre[]> {
+    await this.lat(20, 60);
+    return GENRES.map(({ synonyms: _s, ...g }) => g);
+  }
+
+  async getGenre(id: string): Promise<{ genre: Genre; rows: Row[] }> {
+    await this.lat();
+    const g = genreById(id);
+    if (!g) throw new Error('Unknown genre');
+    const all = this.summaries().filter((t) => t.genres.includes(g.name));
+    const rows: (Row | null)[] = [
+      { id: 'g-nas', title: 'On your NAS', layout: 'poster', items: all.filter(isOnNas).map((title) => ({ title })) },
+      { id: 'g-movies', title: `${g.name} Movies`, layout: 'poster', items: all.filter((t) => t.kind === 'movie').map((title) => ({ title })) },
+      { id: 'g-shows', title: `${g.name} Shows`, layout: 'poster', items: all.filter((t) => t.kind === 'show').map((title) => ({ title })) },
+      { id: 'g-od', title: 'On demand', layout: 'poster', items: all.filter((t) => !isOnNas(t)).map((title) => ({ title })) },
+    ];
+    const { synonyms: _s, ...genre } = g;
+    return { genre, rows: filterRowsForProfile(rows, this.profile) };
+  }
+
+  async getTitle(_kind: TitleKind, id: string): Promise<TitleDetail> {
+    await this.lat();
+    if (parseTmdbId(id)) {
+      if (!this.tmdb) throw new Error('This title comes from TMDB — connect TMDB in Settings to open it.');
+      const d = await this.tmdb.title(id);
+      const prev = this.catalog.get(id);
+      this.catalog.set(id, { ...d, availability: prev?.availability ?? d.availability, providers: prev?.providers ?? d.providers });
+    }
+    const t = this.get(id);
+    if (!this.allowed(t)) throw new Error('This title is not available on this profile');
+    const withUser = this.withUser(t);
+    const seasons = t.seasons?.map((s) => ({
+      ...s,
+      episodes: s.episodes.map((e) => {
+        const r = this.st.resume[e.id];
+        return { ...e, user: { progress: r ? r.positionSec / r.durationSec : undefined, positionSec: r?.positionSec, played: this.st.played.includes(e.id) } };
+      }),
+    }));
+    // Play/Resume target for shows: in-progress episode, else first unplayed
+    let nextEpisodeId = t.nextEpisodeId;
+    if (seasons) {
+      const eps = seasons.flatMap((s) => s.episodes);
+      nextEpisodeId = (eps.find((e) => e.user?.progress) ?? eps.find((e) => !e.user?.played && e.availability.state === 'ready') ?? eps[0])?.id;
+    }
+    return { ...t, ...withUser, seasons, nextEpisodeId, lanes: t.kind === 'movie' ? this.lanes(t) : undefined, collectionId: t.collection ? `col-${t.collection}` : undefined };
+  }
+
+  async getMoreLikeThis(_kind: TitleKind, id: string): Promise<TitleSummary[]> {
+    await this.lat();
+    if (parseTmdbId(id) && this.tmdb) {
+      const xs = await this.tmdb.similar(id).catch(() => []);
+      return xs.map((x) => this.registerSummary(x)).filter(this.allowed).map((t) => this.withUser(t));
+    }
+    const t = this.get(id);
+    // real chart titles: other titles from the same charts (no TMDB metadata to compare genres)
+    const pool = t.id.startsWith('nf-') ? this.summaries().filter((x) => x.id.startsWith('nf-') && x.kind === t.kind && x.genres.some((g) => t.genres.includes(g))) : this.summaries().filter((x) => !x.id.startsWith('nf-'));
+    return similarTitles(t, pool, 16);
+  }
+
+  private registerSummary(s: TitleSummary): TitleSummary {
+    if (!this.catalog.has(s.id)) this.catalog.set(s.id, { ...s, cast: [], crew: [], audioLanguages: [], subtitleLanguages: [], extras: [] });
+    return { ...s, availability: this.catalog.get(s.id)!.availability };
+  }
+
+  async getPerson(id: string): Promise<Person> {
+    await this.lat();
+    if (id.startsWith('tmdb-p-')) {
+      if (!this.tmdb) throw new Error('Connect TMDB in Settings to open people from TMDB.');
+      const p = await this.tmdb.person(id);
+      return { ...p, credits: p.credits.map((c) => ({ ...c, title: this.withUser(this.registerSummary(c.title)) })).filter((c) => this.allowed(c.title)) };
+    }
+    const p = this.people.find((x) => x.id === id);
+    if (!p) throw new Error('Person not found');
+    return { ...p, credits: p.credits.filter((c) => this.allowed(c.title)).map((c) => ({ ...c, title: this.withUser(this.get(c.title.id)) })) };
+  }
+
+  async search(query: string): Promise<SearchResults> {
+    await this.lat(80, 200);
+    const titles = this.summaries();
+    const people = this.people.map((p) => ({ ...p, credits: p.credits.filter((c) => this.allowed(c.title)) }));
+    const parsed = parseQuery(query, { people: people.map((p) => p.name) });
+    let res = rankAndGroup({ query, parsed, titles, people });
+    if (!res.top && !res.movies.length && !res.shows.length && !res.people.length) {
+      // typo tolerance: correct against the vocabulary of titles, people and genres
+      const vocab = [...titles.map((t) => t.title), ...people.map((p) => p.name), ...GENRES.flatMap((g) => [g.name, ...g.synonyms])];
+      const c = correctQuery(query, vocab);
+      if (c.changed) {
+        const p2 = parseQuery(c.text, { people: people.map((p) => p.name) });
+        res = { ...rankAndGroup({ query, parsed: p2, titles, people, corrected: c.text }), corrected: c.text };
+      }
+    }
+    if (this.tmdb && query.trim().length > 1) {
+      const t = await this.tmdb.search(query).catch(() => null);
+      if (t) {
+        const seen = new Set([...res.movies, ...res.shows].map((x) => x.id));
+        const add = (xs: TitleSummary[]) => xs.filter((x) => !seen.has(x.id)).map((x) => this.withUser(this.registerSummary(x))).filter(this.allowed);
+        res = {
+          ...res,
+          movies: [...res.movies, ...add(t.movies)],
+          shows: [...res.shows, ...add(t.shows)],
+          people: [...res.people, ...t.people.filter((p) => !res.people.some((q) => q.name === p.name))],
+          top: res.top ?? (t.movies[0] ? { type: 'title', title: this.withUser(this.registerSummary(t.movies[0])) } : t.people[0] ? { type: 'person', person: t.people[0] } : undefined),
+        };
+      }
+    }
+    return res;
+  }
+
+  async getSports(): Promise<SportsEvent[]> {
+    await this.lat();
+    if (this.profile?.isKids) return [];
+    const events = buildSports().map((e, i) => ({ ...e, score: e.status === 'upcoming' ? undefined : ['P1 Okafor-Lind · +4.2 s', '2 – 1', '6–4 3–6 7–5', 'Stage win: Halvorsen', 'Pole: Ferrante 1:31.204'][i % 5] }));
+    // Sportarr events → the live channel airing them (the guide's sports programmes)
+    return linkSportsToGuide(events, this.guide(), Date.now());
+  }
+
+  /** the demo lineup (antenna + free streaming), 26 h of guide, with this profile's favourites and DVR timers */
+  private guide(): LiveChannel[] {
+    const fav = this.profile ? this.dvr.favorites(this.profile.id) : new Set<string>();
+    const g = this.dvr.annotate(buildGuide(Date.now())).map((c) => ({ ...c, favorite: fav.has(c.id) }));
+    return this.profile?.isKids ? g.filter((c) => KIDS_CHANNELS.has(c.name)) : g;
+  }
+
+  async getLiveGuide(opts: { hours?: number } = {}): Promise<LiveChannel[]> {
+    await this.lat();
+    const now = Date.now();
+    const from = Math.floor(now / 1800_000) * 1800_000 - 1800_000;
+    const to = from + (opts.hours ?? 24) * 3600_000;
+    return this.guide().map((c) => ({ ...c, programs: c.programs.filter((p) => Date.parse(p.end) > from && Date.parse(p.start) < to) }));
+  }
+
+  async setChannelFavorite(channelId: string, on: boolean): Promise<void> {
+    await this.lat(40, 100);
+    if (this.profile) this.dvr.setFavorite(this.profile.id, channelId, on);
+  }
+
+  async record(programId: string, series = false): Promise<Timer | SeriesTimer> {
+    await this.lat(80, 160);
+    if (this.profile?.isKids) throw new Error('Kids profiles can’t schedule recordings');
+    const r = this.dvr.record(this.profile?.id ?? 'anon', buildGuide(Date.now()), programId, series);
+    this.admin.log(this.profile, series ? 'live.record.series' : 'live.record', programId);
+    return r;
+  }
+
+  async cancelRecording(timerId: string, series = false): Promise<void> {
+    await this.lat(40, 100);
+    this.dvr.cancel(timerId, series);
+  }
+
+  async getRecordings(): Promise<RecordingsData> {
+    await this.lat();
+    const d = this.dvr.recordings(buildGuide(Date.now()), Date.now());
+    return this.profile?.isKids ? { recordings: d.recordings.filter((r) => KIDS_CHANNELS.has(r.channelName)), scheduled: [], series: [] } : d;
+  }
+
+  /** now / next and Start over for a channel */
+  private liveInfo(channelId: string): LiveInfo | undefined {
+    const ch = this.guide().find((c) => c.id === channelId);
+    if (!ch) return undefined;
+    const i = programIndexAt(ch.programs, Date.now());
+    const now = i >= 0 ? ch.programs[i] : undefined;
+    const rec = now ? this.dvr.recordings(buildGuide(Date.now()), Date.now()).recordings.find((r) => r.programId === now.id) : undefined;
+    return { channelId: ch.id, number: ch.number, name: ch.name, now, next: i >= 0 ? ch.programs[i + 1] : undefined, startOverId: rec?.id };
+  }
+
+  // ---------- my list, ratings ----------
+  async getMyList(): Promise<TitleSummary[]> {
+    await this.lat();
+    return this.st.myList.map((id) => this.catalog.get(id)).filter((t): t is TitleDetail => !!t && this.allowed(t)).map((t) => this.withUser(t));
+  }
+
+  async setMyList(title: TitleSummary, on: boolean): Promise<void> {
+    await this.lat(40, 120);
+    this.st.myList = this.st.myList.filter((x) => x !== title.id);
+    if (on) this.st.myList.unshift(title.id);
+    this.persist();
+  }
+
+  async rate(title: TitleSummary, rating: Rating | null): Promise<void> {
+    await this.lat(40, 100);
+    if (rating) this.st.ratings[title.id] = rating;
+    else delete this.st.ratings[title.id];
+    this.persist();
+  }
+
+  async removeFromContinue(titleId: string): Promise<void> {
+    await this.lat(40, 100);
+    this.st.hiddenContinue.push(titleId);
+    for (const [k, r] of Object.entries(this.st.resume)) if (r.titleId === titleId) delete this.st.resume[k];
+    this.persist();
+  }
+
+  // ---------- the simulated acquisition pipeline ----------
+  prepare(title: TitleSummary, onEvent: (e: PrepareEvent) => void, opts: { lane?: Lane } = {}): () => void {
+    const t = this.get(title.id);
+    if (opts.lane === 'best') {
+      if (this.bestReady(t)) {
+        onEvent({ step: 'ready', progress: 1, message: 'Ready' });
+        return () => {};
+      }
+      const job = this.jobs.get(`${t.id}#best`) ?? this.startJob(t, 0, 'best');
+      job.events.forEach(onEvent);
+      job.listeners.add(onEvent);
+      return () => job.listeners.delete(onEvent);
+    }
+    if (t.availability.state === 'ready' || (t.availability.state === 'partial' && t.kind === 'show' && !t.seasons?.some((s) => s.availability.state !== 'ready'))) {
+      onEvent({ step: 'ready', progress: 1, message: 'Ready' });
+      return () => {};
+    }
+    const job = this.jobs.get(t.id) ?? this.startJob(t, 0);
+    job.events.forEach(onEvent);
+    job.listeners.add(onEvent);
+    return () => job.listeners.delete(onEvent);
+  }
+
+  private startJob(t: TitleDetail, from: number, lane: Lane = 'now'): Job {
+    const job: Job = { titleId: t.id, events: [], listeners: new Set(), done: false };
+    const key = lane === 'best' ? `${t.id}#best` : t.id;
+    this.jobs.set(key, job);
+    // the Best-quality lane is the 4K server (Radarr 4K): remuxes are big, so it's the slow path
+    const torrent = lane === 'best' || (t.availability.tier ?? 'usenet') === 'torrent';
+    const quality = lane === 'best' ? '2160p Remux · TrueHD Atmos (4K server)' : (t.badges ?? []).includes('4K') ? '2160p WEB-DL HDR' : '1080p WEB-DL';
+    const size = t.source?.sizeGb ?? 12;
+    type Stage = [number, PrepareEvent];
+    const stages: Stage[] = torrent
+      ? [
+          [0, { step: 'requested', progress: 0.04, message: 'Requested · approved automatically', tier: 'torrent', etaSec: 600 }],
+          [2500, { step: 'searching', progress: 0.1, message: 'Searching indexers (Prowlarr) · 14 indexers', tier: 'torrent' }],
+          [7000, { step: 'found', progress: 0.2, message: `No Usenet release · torrent found · ${quality} · ${size} GB · 31 seeders`, tier: 'torrent', etaSec: 300 }],
+          ...[0.3, 0.42, 0.55, 0.67, 0.78, 0.88].map((p, i): Stage => [10000 + i * 3500, { step: 'downloading', progress: p, message: `Downloading via qBittorrent · ${Math.round(((p - 0.2) / 0.7) * 100)}%`, tier: 'torrent', etaSec: Math.round((6 - i) * 25) }]),
+          [32000, { step: 'library', progress: 0.95, message: 'Imported · Jellyfin library scan', tier: 'torrent', etaSec: 5 }],
+          [35000, { step: 'ready', progress: 1, message: 'Ready', tier: 'torrent' }],
+        ]
+      : [
+          [0, { step: 'requested', progress: 0.05, message: 'Requested · approved automatically', tier: 'usenet', etaSec: 20 }],
+          [2500, { step: 'searching', progress: 0.18, message: 'Searching indexers (Prowlarr) · 9 Usenet indexers', tier: 'usenet', etaSec: 17 }],
+          [6500, { step: 'found', progress: 0.38, message: `Release found (Usenet) · ${quality} · ${size} GB`, tier: 'usenet', etaSec: 12 }],
+          [11500, { step: 'mounted', progress: 0.7, message: 'Mounted via NzbDav · streaming, no download needed', tier: 'usenet', etaSec: 6 }],
+          [15500, { step: 'library', progress: 0.9, message: 'Added to Jellyfin library', tier: 'usenet', etaSec: 2 }],
+          [18500, { step: 'ready', progress: 1, message: 'Ready', tier: 'usenet' }],
+        ];
+    const startAt = stages.findIndex(([, e]) => e.progress >= from);
+    const base = stages[Math.max(0, startAt)][0];
+    const emit = (e: PrepareEvent) => {
+      job.events.push(e);
+      if (e.step !== 'ready' && lane === 'now') this.applyAvailability(t.id, { state: 'preparing', progress: e.progress, tier: e.tier, etaSec: e.etaSec }, false);
+      for (const l of job.listeners) l(e);
+    };
+    for (const [ms, e] of stages.slice(Math.max(0, startAt))) {
+      setTimeout(() => {
+        if (e.step === 'ready') {
+          if (lane === 'best') {
+            this.bestReadyIds.add(t.id);
+            save('best.ready', [...this.bestReadyIds]);
+          } else this.applyAvailability(t.id, { state: 'ready' });
+          job.done = true;
+          this.jobs.delete(key);
+          if (this.st) {
+            this.st.notifications.unshift({ id: `n-${Date.now()}`, titleId: t.id, message: `${t.title} is ready to watch`, at: new Date().toISOString(), read: false });
+            this.persist();
+          }
+        }
+        emit(e);
+      }, (ms - base) / this.speed);
+    }
+    return job;
+  }
+
+  // ---------- playback ----------
+  async startPlayback(titleId: string, opts: { episodeId?: string; startSec?: number; extra?: string; lane?: Lane; maxBitrateMbps?: number; subtitleIndex?: number; burnInSubtitles?: boolean; rClientMbps?: number } = {}): Promise<PlaybackSession> {
+    // BFF + Jellyfin PlaybackInfo; a RAM-warm title's PlaybackInfo is already cached in the BFF
+    const cache = this.cacheState(titleId);
+    if (cache === 'ram' && !opts.extra) await this.lat(20, 60);
+    else await this.lat(150, 350);
+    if (opts.extra || !this.catalog.has(titleId)) return this.adHocSession(titleId, opts.extra, opts.startSec);
+    const t = this.get(titleId);
+    if (!this.allowed(t)) throw new Error('Not allowed on this profile');
+    let label = t.title;
+    let subtitle: string | undefined;
+    let next: PlaybackSession['next'];
+    let key = t.id;
+    if (opts.lane === 'best' && this.bestReady(t) === false) throw new Error('The Best-quality version is not on the NAS yet');
+    if (t.kind === 'show' && !t.seasons?.length) {
+      // a chart show without episode data (Netflix publishes the season, not episodes): play it as one item
+      if (t.availability.state !== 'ready') throw new Error('Title not ready');
+      subtitle = t.tagline;
+    } else if (t.kind === 'show') {
+      const epId = opts.episodeId ?? (await this.getTitle('show', t.id)).nextEpisodeId!;
+      const found = this.findEpisode(epId);
+      if (!found) throw new Error('Episode not found');
+      if (found.ep.availability.state !== 'ready') throw new Error('Episode not ready');
+      key = found.ep.id;
+      subtitle = `S${found.ep.season} · E${found.ep.number}  ${found.ep.title}`;
+      const n = this.nextEpisode(t, found.ep);
+      if (n) next = { titleId: t.id, episodeId: n.id, label: `S${n.season} · E${n.number}  ${n.title}`, still: n.still };
+    } else if (t.availability.state !== 'ready') {
+      throw new Error('Title not ready');
+    }
+    const r = this.st.resume[key];
+    // ledger positions of real-length titles map proportionally onto the 60 s test reel (40 % stays 40 %)
+    const scaled = r ? (r.durationSec === REEL_SEC ? r.positionSec : (r.positionSec / r.durationSec) * REEL_SEC) : 0;
+    const startSec = opts.startSec ?? (r && resumeDecision(scaled, REEL_SEC, MOCK_RESUME) === 'resume' ? scaled : 0);
+    const useHls = !DEMO && t.kind === 'movie';
+    // an Atmos title carries a UHD Blu-ray-like set of tracks: TrueHD Atmos 7.1 (default), DD+ Atmos 5.1, a Spanish dub
+    const atmosT = (t.badges ?? []).includes('Atmos');
+    const mockAudio = atmosT
+      ? [
+          { index: 1, label: 'English · TrueHD Atmos 7.1', language: 'en', codec: 'truehd', profile: 'Dolby TrueHD + Dolby Atmos', channels: 8, isDefault: true },
+          { index: 8, label: 'English · Dolby Digital Plus Atmos 5.1', language: 'en', codec: 'eac3', profile: 'Dolby Digital Plus + Dolby Atmos', channels: 6, isDefault: false },
+          { index: 2, label: 'Spanish · Stereo', language: 'es', codec: 'aac', profile: undefined, channels: 2, isDefault: false },
+        ]
+      : [
+          { index: 1, label: 'English · 5.1', language: 'en', codec: 'eac3', profile: undefined, channels: 6, isDefault: true },
+          { index: 2, label: 'Spanish · Stereo', language: 'es', codec: 'aac', profile: undefined, channels: 2, isDefault: false },
+        ];
+    const playSessionId = `mock-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    // the mock NAS keeps everything on the NzbDav/rclone mount (as in this homelab), so every play warms the cache
+    const q = this.qualityFor(t, opts.lane ?? 'now', opts.maxBitrateMbps, opts.burnInSubtitles);
+    const runtime = (t.runtimeMin ?? 100) * 60;
+    const avg = q.bitrateMbps ?? 8;
+    this.warmJobs.set(playSessionId, { at: Date.now(), avg, durationSec: runtime, trace: syntheticTrace(avg, runtime, hashSeed(t.id), opts.lane === 'best' ? 0.4 : 1) /* remuxes swing less than WEB-DLs */, sizeBytes: Math.round((avg * 1e6 * runtime) / 8), local: !!opts.maxBitrateMbps || !!opts.burnInSubtitles, headLocal: cache === 'ram' || (cache === 'nvme' && this.nvmeMetaKnown()), measureSec: cache === 'cold' ? 1.2 : 0.6 });
+    if (this.warmJobs.size > 20) this.warmJobs.delete(this.warmJobs.keys().next().value as string);
+    return {
+      itemId: key,
+      titleId: t.id,
+      playSessionId,
+      warm: { id: playSessionId, local: !!opts.maxBitrateMbps || !!opts.burnInSubtitles },
+      headCached: cache === 'ram',
+      mediaSourceId: `ms-${key}`,
+      url: useHls ? HLS_URL : REEL,
+      protocol: useHls ? 'hls' : 'direct',
+      startSec,
+      durationSec: REEL_SEC,
+      title: label,
+      subtitle,
+      segments: [
+        { type: 'Intro', startSec: 4, endSec: 16 },
+        { type: 'Outro', startSec: 52, endSec: 60 },
+      ],
+      chapters: [
+        { name: 'Opening', startSec: 0 },
+        { name: 'Title sequence', startSec: 4 },
+        { name: 'Act one', startSec: 16 },
+        { name: 'Act two', startSec: 34 },
+        { name: 'End credits', startSec: 52 },
+      ],
+      audioTracks: mockAudio.map(({ index, label, language, codec, isDefault }) => ({ index, label, language, codec, isDefault })),
+      // the same choice the BFF makes (shared/quality/audio.ts): language first, then object > lossless > lossy among
+      // what this device plays as is
+      audioChoice: (() => {
+        const pick = pickAudioTrack(mockAudio.map((a) => ({ index: a.index, codec: a.codec, profile: a.profile, channels: a.channels, language: a.language, isDefault: a.isDefault })), this.caps(), { languages: ['en'] });
+        return pick ? { index: pick.index, reason: pick.reason, mode: pick.mode } : undefined;
+      })(),
+      subtitleTracks: [
+        { index: 3, label: 'English', language: 'en', url: vttEn, format: 'vtt' },
+        { index: 4, label: 'Spanish', language: 'es', url: vttEs, format: 'vtt' },
+        { index: 5, label: 'English · Blu-ray (PGS)', language: 'en', url: supEn, format: 'pgs', codec: 'pgssub' },
+        ...(DEMO ? [] : [{ index: 6, label: 'English · styled (ASS)', language: 'en', url: assEn, format: 'ass' as const, codec: 'ass' }]),
+        { index: 7, label: 'Français · DVD (image)', language: 'fr', format: 'burn-in', codec: 'dvdsub' },
+      ],
+      burnedInSubtitles: !!opts.burnInSubtitles,
+      trickplay: { urlTemplate: trickSprite, width: 160, height: 90, tileCols: 10, tileRows: 6, intervalSec: 1, count: 60 },
+      next,
+      quality: `${useHls ? 'Mock HLS' : 'Direct Play'} · ${H264 ? 'H.264/AAC' : 'VP9/Opus'} 480×270 (test reel)`,
+      ...q,
+      cast: t.cast.slice(0, 12),
+    };
+  }
+
+  /** trailers / extras / sports events / live channels: the reel, no resume tracking */
+  private adHocSession(id: string, extra?: string, startSec = 0): PlaybackSession {
+    const t = this.catalog.get(id);
+    const ev = buildSports().find((e) => e.id === id);
+    const live = id.startsWith('ch-') ? this.liveInfo(id) : undefined;
+    const rec = id.startsWith('rec-') ? this.dvr.recordings(buildGuide(Date.now()), Date.now()).recordings.find((r) => r.id === id) : undefined;
+    if (!t && !ev && !live && !rec) throw new Error('Not found');
+    if (live) {
+      // a live channel joins "now": the reel loops, offset by how far into the programme we are
+      const into = live.now ? (Date.now() - Date.parse(live.now.start)) / 1000 : 0;
+      startSec = into % (REEL_SEC - 1);
+    }
+    const title = t ? t.title : ev ? ev.title : live ? `${live.number} · ${live.name}` : rec!.title;
+    const subtitle = t ? (extra === 'trailer' ? 'Official Trailer' : extra ? `Extra · ${extra}` : undefined) : ev ? ev.league : live ? live.now?.title ?? 'Live' : `Recorded ${new Date(rec!.start).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })} · ${rec!.channelName}`;
+    return {
+      itemId: `${id}:${extra ?? 'live'}`, titleId: id, playSessionId: `mock-${Date.now()}`, mediaSourceId: 'ms-adhoc', url: REEL, protocol: 'direct',
+      startSec, durationSec: REEL_SEC, title, subtitle, segments: [], chapters: [], audioTracks: [{ index: 1, label: 'English · Stereo', language: 'en', isDefault: true }],
+      subtitleTracks: [{ index: 3, label: 'English', language: 'en', url: vttEn }], trickplay: { urlTemplate: trickSprite, width: 160, height: 90, tileCols: 10, tileRows: 6, intervalSec: 1, count: 60 },
+      quality: 'Direct Play · test reel', ephemeral: true, live,
+    };
+  }
+
+  async reportPlayback(s: PlaybackSession, positionSec: number, event: 'start' | 'progress' | 'pause' | 'stop'): Promise<void> {
+    if (!this.st || s.ephemeral) return;
+    const ep = s.itemId !== s.titleId ? s.itemId : undefined;
+    const decision = resumeDecision(positionSec, s.durationSec, MOCK_RESUME);
+    if (decision === 'played' && (event === 'stop' || event === 'progress')) {
+      delete this.st.resume[s.itemId];
+      if (!this.st.played.includes(s.itemId)) this.st.played.push(s.itemId);
+    } else if (positionSec > 1) {
+      this.st.resume[s.itemId] = { titleId: s.titleId, episodeId: ep, positionSec, durationSec: s.durationSec, lastPlayed: new Date().toISOString() };
+      this.st.hiddenContinue = this.st.hiddenContinue.filter((x) => x !== s.titleId);
+    }
+    this.persist();
+    (globalThis as { __evsiuReports?: unknown[] }).__evsiuReports?.push({ event, positionSec, itemId: s.itemId });
+  }
+
+
+  // ---------- round 2: quality, smart start, pre-warming, parity features ----------
+  private bestReadyIds = new Set(load<string[]>('best.ready', ['m-meridian', 'm-temple']));
+
+  private bestReady(t: TitleDetail): boolean {
+    return this.bestReadyIds.has(t.id);
+  }
+
+  /** Mock source files per lane: Play now = 4K WEB-DL (E-AC-3 Atmos), Best = 4K remux (TrueHD Atmos / DTS-HD MA). */
+  sourceFor(t: TitleDetail, lane: Lane): SourceInfo {
+    const b = t.badges ?? [];
+    const uhd = b.includes('4K');
+    const range = b.includes('Dolby Vision') ? 'DOVIWithHDR10' : b.includes('HDR10+') ? 'HDR10Plus' : uhd ? 'HDR10' : 'SDR';
+    const atmos = b.includes('Atmos');
+    // a title whose Best version on the NAS is an 8K remux only (round 6: a 4K TV is told, and offered the 4K version)
+    if (lane === 'best' && b.includes('8K')) return { container: 'mkv', video: { codec: 'hevc', width: 7680, height: 4320, range: range === 'SDR' ? 'HDR10' : range, bitDepth: 10 }, audio: { codec: 'truehd', channels: 8, atmos: true }, bitrateMbps: 130 };
+    if (lane === 'best') return { container: 'mkv', video: { codec: 'hevc', width: 3840, height: 2160, range: range === 'SDR' ? 'HDR10' : range, bitDepth: 10 }, audio: atmos ? { codec: 'truehd', channels: 8, atmos: true } : { codec: 'dts', channels: 6 }, bitrateMbps: 58 };
+    if (uhd) return { container: 'mkv', video: { codec: 'hevc', width: 3840, height: 2160, range, bitDepth: 10 }, audio: { codec: 'eac3', channels: 6, atmos }, bitrateMbps: 18 };
+    return { container: 'mp4', video: { codec: 'h264', width: 1920, height: 1080, range: 'SDR', bitDepth: 8 }, audio: { codec: 'eac3', channels: 6 }, bitrateMbps: 8 };
+  }
+
+  private lanes(t: TitleDetail): QualityLane[] {
+    const mk = (lane: Lane, label: string, av: QualityLane['availability']): QualityLane => {
+      const src = this.sourceFor(t, lane);
+      return {
+        lane, label, availability: av, source: src, container: src.container.toUpperCase(),
+        video: `${resLabel(src.video.width)} ${codecLabel(src.video.codec)} ${rangeLabel(src.video.range)}`.trim(),
+        audio: audioLabel(src.audio.codec, src.audio.channels, src.audio.atmos),
+        bitrateMbps: src.bitrateMbps,
+        sizeGb: Math.round(((src.bitrateMbps ?? 0) * (t.runtimeMin ?? 100) * 60) / 8 / 1000),
+        lossless: ['truehd', 'dts'].includes(src.audio.codec),
+      };
+    };
+    const bestAv: QualityLane['availability'] = this.bestReady(t) ? { state: 'ready' } : this.jobs.has(`${t.id}#best`) ? { state: 'preparing', progress: 0.3, tier: 'torrent' } : { state: 'ondemand', tier: 'torrent', etaSec: 1800, note: '4K server · ~30 min' };
+    return [mk('now', 'Play now', t.availability), mk('best', 'Best quality', bestAv)];
+  }
+
+  private qualityFor(t: TitleDetail, lane: Lane, maxBitrateMbps?: number, burnIn?: boolean): Partial<PlaybackSession> {
+    const src = this.sourceFor(t, lane);
+    const caps = this.caps();
+    const plan = planPlayback(src, caps, maxBitrateMbps ?? Infinity);
+    if (burnIn) {
+      // burned-in subtitles = the video is re-encoded (what Jellyfin reports as SubtitleCodecNotSupported)
+      plan.decision = 'transcode';
+      plan.reasons = [...plan.reasons, 'SubtitleCodecNotSupported'];
+      plan.videoOut = { codec: caps.video.hevc ? 'hevc' : 'h264', width: Math.min(src.video.width, caps.video.maxWidth), range: 'SDR' };
+    }
+    return { lane, source: src, audioOut: plan.audioOut, bitrateMbps: maxBitrateMbps ? Math.min(maxBitrateMbps, src.bitrateMbps ?? Infinity) : src.bitrateMbps, qualityPath: describeQualityPath(src, plan, caps) };
+  }
+
+  caps(): MediaCaps {
+    return currentCaps();
+  }
+
+  /**
+   * Simulated network. Ingest = the home line that Usenet downloads arrive on (NzbDav → rclone on the NAS); client =
+   * the player's own link to the NAS. "TV Ethernet" caps the client at 94 Mbps; "away from home" is a slow client.
+   */
+  private mockNet(): { ingest: number; client: number } {
+    const k = (this.getSettings().mockLine ?? 'median') as LineProfile;
+    if (k === 'evening') return { ingest: LINE_PROFILES.evening.mbps, client: 500 };
+    if (k === 'tvEthernet') return { ingest: LINE_PROFILES.median.mbps, client: 94 };
+    if (k === 'remote') return { ingest: LINE_PROFILES.median.mbps, client: LINE_PROFILES.remote.mbps };
+    return { ingest: LINE_PROFILES.median.mbps, client: 500 };
+  }
+
+  async clientLinkMbps(): Promise<number | null> {
+    return Math.min(this.mockNet().client, this.caps().networkCapMbps ?? Infinity);
+  }
+
+  /** mock warm jobs: bytes "read through the rclone cache" grow at the ingest rate (scaled by ?mockSpeed) */
+  private warmJobs = new Map<string, { at: number; avg: number; durationSec: number; trace: number[]; sizeBytes: number; local: boolean; headLocal?: boolean; measureSec?: number }>();
+
+  async warmStatus(id: string, rClientMbps?: number): Promise<WarmInfo> {
+    await delay(20);
+    const j = this.warmJobs.get(id);
+    if (!j) throw new Error('Unknown play session');
+    const net = this.mockNet();
+    const elapsed = ((Date.now() - j.at) / 1000) * this.speed;
+    // a head in the RAM store lets the planner use the model prior at once (server/src/warm.ts); otherwise the first
+    // ingest measurement takes ~0.6 s (NVMe-warm) or longer (cold: the first Usenet articles)
+    const measuring = !j.local && !j.headLocal && elapsed < (j.measureSec ?? 0.6);
+    const warmedBytes = j.local ? j.sizeBytes : Math.min(j.sizeBytes, Math.floor((net.ingest * 1e6 * elapsed) / 8));
+    // what ffprobe would have binned so far: the seconds of film already in the cache
+    const cachedSec = Math.floor(warmedBytes / ((j.avg * 1e6) / 8));
+    const bins: number[] = [];
+    for (let k = 0; k + 2 <= Math.min(cachedSec, j.trace.length); k += 2) bins.push((j.trace[k] + j.trace[k + 1]) / 2);
+    const plan = measuring
+      ? null
+      : planStart({ rIngest: j.local || warmedBytes >= j.sizeBytes ? undefined : net.ingest, rClient: rClientMbps ?? net.client, capMbps: this.caps().networkCapMbps, bins, binSec: 2, avgMbps: j.avg, durationSec: j.durationSec, serverCacheBytes: 160e9 });
+    const ready = !!plan && (plan.mode === 'now' || (plan.bottleneck === 'ingest' && warmedBytes >= plan.headBytes));
+    const etaSec = plan ? (plan.bottleneck === 'ingest' ? Math.max(0, Math.ceil(((plan.headBytes - warmedBytes) * 8) / (net.ingest * 1e6))) : plan.waitSec) : null;
+    return { state: j.local ? 'local' : warmedBytes >= j.sizeBytes ? 'done' : 'warming', warmedBytes, ingestMbps: j.local || measuring ? null : net.ingest, plan, etaSec, ready };
+  }
+
+  private prewarmer = new Prewarmer(
+    (titleId, o) => {
+      const t = this.catalog.get(titleId);
+      if (!t) return;
+      if (t.kind === 'show' && o.season !== undefined) {
+        const season = t.seasons?.find((x) => x.number === o.season);
+        if (season && season.availability.state !== 'ready' && !this.jobs.has(t.id)) this.startJob(t, 0);
+        return;
+      }
+      if (t.availability.state === 'ondemand' && !this.jobs.has(t.id)) this.startJob(t, 0);
+    },
+    { enabled: () => this.getSettings().prewarm },
+  );
+
+  prewarm(title: TitleSummary, reason: PrewarmReason, opts: { episodeId?: string; season?: number } = {}): PrewarmResult {
+    const t = this.catalog.get(title.id);
+    const needed = t && (t.availability.state === 'ondemand' || (t.kind === 'show' && opts.season !== undefined && t.seasons?.find((x) => x.number === opts.season)?.availability.state !== 'ready'));
+    if (!needed) return 'duplicate';
+    const r = this.prewarmer.request(title.id, reason, opts);
+    (globalThis as { __evsiuPrewarm?: unknown[] }).__evsiuPrewarm?.push({ titleId: title.id, reason, result: r });
+    return r;
+  }
+
+  async typeaheadEntries(): Promise<IndexEntry[]> {
+    const titles = [...this.catalog.values()].filter(this.allowed);
+    return [
+      ...syntheticLibrary(mockLibrarySize()),
+      ...titles.map((t) => ({ id: t.id, label: t.title, kind: t.kind, sub: `${t.kind === 'movie' ? 'Movie' : 'Series'} · ${t.year}`, weight: t.popularity, ready: t.availability.state === 'ready' })),
+      ...this.people.map((p) => ({ id: p.id, label: p.name, kind: 'person' as const, sub: p.knownFor === 'Directing' ? 'Director' : 'Actor', weight: 300 })),
+    ];
+  }
+
+  async markWatched(title: TitleSummary, watched: boolean, episodeId?: string): Promise<void> {
+    await this.lat(40, 100);
+    const key = episodeId ?? title.id;
+    this.st.played = this.st.played.filter((x) => x !== key);
+    if (watched) {
+      this.st.played.push(key);
+      for (const [k, r] of Object.entries(this.st.resume)) if (k === key || (!episodeId && r.titleId === title.id)) delete this.st.resume[k];
+    }
+    this.persist();
+  }
+
+  async getCollection(id: string) {
+    await this.lat();
+    const name = id.replace(/^col-/, '');
+    const items = [...this.catalog.values()].filter((t) => t.collection === name && this.allowed(t)).sort((a, b) => a.year - b.year).map((t) => this.withUser(t));
+    if (!items.length) throw new Error('Collection not found');
+    return { id, name, overview: `Every ${name} film, in release order.`, backdrop: items[0].backdrop, items };
+  }
+
+  private devices: RemoteDevice[] = [
+    { id: 'dev-s95', name: 'Living Room S95', client: 'evsiu Cinema (Tizen)', supportsRemoteControl: true, nowPlaying: undefined },
+    { id: 'dev-shield', name: 'SHIELD Android TV', client: 'Jellyfin Android TV', lossless: true, supportsRemoteControl: true },
+    { id: 'dev-iphone', name: 'Edison’s iPhone', client: 'evsiu Cinema (Safari)', supportsRemoteControl: true },
+  ];
+  readonly remoteLog: { deviceId: string; action: string }[] = [];
+
+  async remoteDevices(): Promise<RemoteDevice[]> {
+    await this.lat(60, 140);
+    const self = this.caps().cls === 'tizen' ? 'dev-s95' : 'dev-iphone';
+    return this.devices.map((d) => ({ ...d, isSelf: d.id === self }));
+  }
+
+  async remoteCommand(deviceId: string, command: RemoteCommand, seekSec?: number): Promise<void> {
+    await this.lat(40, 90);
+    this.remoteLog.push({ deviceId, action: seekSec !== undefined ? `${command}:${seekSec}` : command });
+    const d = this.devices.find((x) => x.id === deviceId);
+    if (d && command === 'Stop') d.nowPlaying = undefined;
+    (globalThis as { __evsiuRemote?: unknown }).__evsiuRemote = this.remoteLog;
+  }
+
+  async handoff(deviceId: string, titleId: string, opts: { episodeId?: string; startSec?: number; lane?: Lane } = {}): Promise<void> {
+    await this.lat(80, 160);
+    const d = this.devices.find((x) => x.id === deviceId);
+    const t = this.catalog.get(titleId);
+    if (d && t) d.nowPlaying = `${t.title}${opts.lane === 'best' ? ' (Best quality)' : ''}`;
+    this.remoteLog.push({ deviceId, action: `handoff:${titleId}@${Math.round(opts.startSec ?? 0)}:${opts.lane ?? 'now'}` });
+    (globalThis as { __evsiuRemote?: unknown }).__evsiuRemote = this.remoteLog;
+  }
+
+  private together: MockTogether | null = null;
+  watchTogether(): WatchTogether {
+    return (this.together ??= new MockTogether(() => this.profile?.name ?? 'Guest'));
+  }
+
+  /** Continue Watching: pre-warm the next episode of every show in progress (e.g. a new season that isn't on the NAS yet). */
+  private prewarmContinue(entries: ContinueEntry[]) {
+    for (const e of entries) {
+      if (!e.episode) continue;
+      const show = this.catalog.get(e.title.id);
+      const next = show && this.nextEpisode(show, e.episode);
+      if (next && next.availability.state !== 'ready') this.prewarm(show!, 'continue-watching', { episodeId: next.id, season: next.season });
+    }
+  }
+
+  // ---------- local-only conveniences ----------
+  recentSearches(): string[] {
+    return this.st?.recent ?? [];
+  }
+  addRecentSearch(q: string): void {
+    const v = q.trim();
+    if (!v || !this.st) return;
+    this.st.recent = [v, ...this.st.recent.filter((x) => x.toLowerCase() !== v.toLowerCase())].slice(0, 8);
+    this.persist();
+  }
+  clearRecentSearches(): void {
+    if (!this.st) return;
+    this.st.recent = [];
+    this.persist();
+  }
+  getSettings(): Settings {
+    return this.st?.settings ?? load<Settings>('settings.anon', DEFAULT_SETTINGS);
+  }
+  saveSettings(s: Settings): void {
+    if (this.st) {
+      this.st.settings = s;
+      this.persist();
+    } else save('settings.anon', s);
+  }
+  getDownloads(): Download[] {
+    return this.st?.downloads ?? [];
+  }
+  queueDownload(d: Omit<Download, 'progress' | 'state'>): void {
+    if (!this.st || this.st.downloads.some((x) => x.titleId === d.titleId && x.episodeId === d.episodeId)) return;
+    const item: Download = { ...d, progress: 0, state: 'downloading' };
+    this.st.downloads.push(item);
+    this.persist();
+    const tick = () => {
+      item.progress = Math.min(1, item.progress + 0.2);
+      item.state = item.progress >= 1 ? 'done' : 'downloading';
+      this.persist();
+      if (item.progress < 1) setTimeout(tick, 600 / this.speed);
+    };
+    setTimeout(tick, 600 / this.speed);
+  }
+  removeDownload(titleId: string, episodeId?: string): void {
+    if (!this.st) return;
+    this.st.downloads = this.st.downloads.filter((d) => !(d.titleId === titleId && d.episodeId === episodeId));
+    this.persist();
+  }
+  notifications(): AppNotification[] {
+    return this.st?.notifications ?? [];
+  }
+  markNotificationsRead(): void {
+    if (!this.st) return;
+    this.st.notifications = this.st.notifications.map((n) => ({ ...n, read: true }));
+    this.persist();
+  }
+
+  // ---------- round 5: profiles, invites, progress ledger, security ----------
+  async adminProfiles(): Promise<AdminProfile[]> {
+    await this.lat();
+    this.admin.requireAdmin(this.profile);
+    return this.admin.adminList();
+  }
+  async createProfile(p: NewProfileInput): Promise<AdminProfile> {
+    await this.lat(200, 400);
+    return this.admin.create(this.admin.requireAdmin(this.profile), p);
+  }
+  async updateProfile(id: string, patch: ProfilePatch): Promise<AdminProfile> {
+    await this.lat(120, 250);
+    const r = this.admin.update(this.admin.requireAdmin(this.profile), id, patch);
+    if (this.profile?.id === id) this.profile = { ...this.profile, ...this.admin.list().find((x) => x.id === id)! };
+    return r;
+  }
+  async deleteProfile(id: string): Promise<LedgerExportFile> {
+    await this.lat(200, 400);
+    const me = this.admin.requireAdmin(this.profile);
+    const st = load<ProfileState | null>(`state.${id}`, null);
+    const victim = this.admin.find(id);
+    const exp = exportRows(id, st ? this.ledgerRows(id, st) : [], victim?.name);
+    this.admin.remove(me, id);
+    save(`state.${id}`, null);
+    return exp;
+  }
+  async setProfileImage(id: string, pngDataUrl: string | null): Promise<Profile> {
+    await this.lat(150, 300);
+    const me = this.profile;
+    if (!me) throw new Error('Not signed in');
+    if (me.id !== id) this.admin.requireAdmin(me);
+    const p = this.admin.setImage(me, id, pngDataUrl);
+    if (me.id === id) this.profile = { ...me, image: p.image };
+    return p;
+  }
+  private baseUrl(): string {
+    try {
+      const href = globalThis.location?.href ?? '';
+      if (href.includes('#') || DEMO || location.protocol === 'file:') return `${href.split('#')[0]}#/`;
+      return `${location.origin}${import.meta.env.BASE_URL}`;
+    } catch {
+      return '/';
+    }
+  }
+  async createInvite(o: { label?: string; hours: number; maxUses: number; kidsMax?: string | null; limits?: ProfileLimits }): Promise<CreatedInvite> {
+    await this.lat();
+    return this.admin.createInvite(this.admin.requireAdmin(this.profile), o, this.baseUrl());
+  }
+  async listInvites(): Promise<Invite[]> {
+    await this.lat();
+    this.admin.requireAdmin(this.profile);
+    return this.admin.listInvites();
+  }
+  async revokeInvite(id: string): Promise<void> {
+    await this.lat();
+    this.admin.revokeInvite(this.admin.requireAdmin(this.profile), id);
+  }
+  async inviteInfo(code: string): Promise<InvitePublic> {
+    await this.lat();
+    return this.admin.inviteInfo(code);
+  }
+  async redeemInvite(code: string, input: RedeemInput): Promise<Profile> {
+    await this.lat(300, 600);
+    const p = this.admin.redeem(code, input);
+    return this.admin.list().find((x) => x.id === p.id)!;
+  }
+
+  /** the mock's resume / played state as progress-ledger rows (stable TMDB keys, like the BFF) */
+  private ledgerRows(profile: string, st: ProfileState): LedgerRow[] {
+    const rows = new Map<string, LedgerRow>();
+    const keyFor = (titleId: string, episodeId?: string) => {
+      const t = this.catalog.get(titleId);
+      if (!t?.tmdbId) return null;
+      if (!episodeId) return { key: movieKey(t.tmdbId), kind: 'movie' as const, t };
+      const ep = this.findEpisode(episodeId)?.ep;
+      const k = ep ? episodeKey({ tmdb: t.tmdbId }, ep.season, ep.number) : null;
+      return k && ep ? { key: k, kind: 'episode' as const, t, ep } : null;
+    };
+    for (const r of Object.values(st.resume)) {
+      const k = keyFor(r.titleId, r.episodeId);
+      if (!k) continue;
+      rows.set(k.key, { profile, key: k.key, kind: k.kind, tmdb: k.t.tmdbId, season: k.ep?.season, episode: k.ep?.number, title: k.t.title, episodeTitle: k.ep?.title, positionSec: r.positionSec, durationSec: r.durationSec, played: false, updatedAt: Date.parse(r.lastPlayed) || Date.now(), source: 'report', hidden: st.hiddenContinue.includes(r.titleId) });
+    }
+    for (const id of st.played) {
+      const ep = this.findEpisode(id);
+      const k = ep ? keyFor(ep.show.id, id) : keyFor(id);
+      if (!k) continue;
+      const prev = rows.get(k.key);
+      const at = Date.now() - 86_400_000;
+      rows.set(k.key, { ...(prev ?? { profile, key: k.key, kind: k.kind, tmdb: k.t.tmdbId, season: k.ep?.season, episode: k.ep?.number, title: k.t.title, episodeTitle: k.ep?.title, positionSec: 0, updatedAt: at, source: 'report', hidden: false }), played: true, playedAt: at });
+    }
+    return [...rows.values()];
+  }
+
+  async exportProgress(): Promise<LedgerExportFile> {
+    await this.lat();
+    if (!this.profile) throw new Error('Not signed in');
+    this.admin.log(this.profile, 'ledger.export', this.profile.id);
+    return exportRows(this.profile.id, this.ledgerRows(this.profile.id, this.st), this.profile.name);
+  }
+
+  async importProgress(data: unknown): Promise<{ applied: number }> {
+    await this.lat();
+    if (!this.profile) throw new Error('Not signed in');
+    const evs = importEvents(data);
+    let applied = 0;
+    for (const ev of evs) {
+      const pk = parseKey(ev.key);
+      if (!pk || pk.db !== 'tmdb') continue;
+      const t = [...this.catalog.values()].find((x) => x.tmdbId === pk.id);
+      if (!t) continue;
+      const ep = pk.kind === 'episode' ? t.seasons?.flatMap((q) => q.episodes).find((e) => e.season === pk.season && e.number === pk.episode) : undefined;
+      if (pk.kind === 'episode' && !ep) continue;
+      const k = ep?.id ?? t.id;
+      if (ev.played) {
+        if (!this.st.played.includes(k)) this.st.played.push(k);
+        delete this.st.resume[k];
+      } else if (ev.positionSec && ev.durationSec) {
+        const cur = this.st.resume[k];
+        if (!cur || Date.parse(cur.lastPlayed) < ev.at) this.st.resume[k] = { titleId: t.id, episodeId: ep?.id, positionSec: ev.positionSec, durationSec: ev.durationSec, lastPlayed: new Date(ev.at).toISOString() };
+      }
+      applied++;
+    }
+    this.persist();
+    this.admin.log(this.profile, 'ledger.import', this.profile.id, true, { applied });
+    return { applied };
+  }
+
+  async protectedTitles(): Promise<ProtectedTitleView[]> {
+    await this.lat();
+    this.admin.requireAdmin(this.profile);
+    const profiles = this.admin.list();
+    const rows: LedgerRow[] = [];
+    for (const p of profiles) {
+      const st = p.id === this.profile?.id ? this.st : load<ProfileState | null>(`state.${p.id}`, null);
+      if (st) rows.push(...this.ledgerRows(p.id, st));
+    }
+    const counts: Record<string, Record<number, number>> = {};
+    for (const t of this.catalog.values()) if (t.kind === 'show' && t.tmdbId && t.seasons) counts[`ep:tmdb:${t.tmdbId}`] = Object.fromEntries(t.seasons.map((q) => [q.number, q.episodes.length]));
+    const names = new Map(profiles.map((p) => [p.id, p.name]));
+    return protectedTitles(rows, { now: Date.now(), episodeCounts: counts }).map((x) => {
+      const t = [...this.catalog.values()].find((c) => c.tmdbId === x.id);
+      return { titleId: t?.id, title: t?.title ?? x.title ?? x.titleKey, kind: x.kind, reason: x.reason, keepEpisodes: x.keepEpisodes, protectedUntil: x.protectedUntil, viewers: x.viewers.map((v) => ({ ...v, name: names.get(v.profile) ?? 'Removed profile' })) };
+    });
+  }
+
+  async auditLog(): Promise<AuditEntry[]> {
+    await this.lat();
+    this.admin.requireAdmin(this.profile);
+    return this.admin.auditLog();
+  }
+
+  async twoFactorStatus(): Promise<TwoFactorStatus> {
+    return this.admin.twoFactor(this.profile);
+  }
+  async startTwoFactor(): Promise<TwoFactorSetup> {
+    await this.lat();
+    if (!this.profile?.isAdmin) throw new CodedError('Two-factor authentication is for the admin profile', undefined, 403);
+    const secret = 'EVSIUDEMOEVSIUDEMOEVSIUDEMO2345';
+    return { secret, uri: `otpauth://totp/evsiu%20Cinema:${encodeURIComponent(this.profile.name)}?secret=${secret}&issuer=evsiu%20Cinema&algorithm=SHA1&digits=6&period=30` };
+  }
+  async confirmTwoFactor(code: string): Promise<TwoFactorStatus> {
+    await this.lat();
+    if (!this.profile) throw new Error('Not signed in');
+    return this.admin.enrolTotp(this.profile, code);
+  }
+  async verifyTwoFactor(code: string): Promise<TwoFactorStatus> {
+    await this.lat();
+    if (!this.profile) throw new Error('Not signed in');
+    return this.admin.verifyTotp(this.profile, code);
+  }
+  async disableTwoFactor(code: string): Promise<TwoFactorStatus> {
+    await this.lat();
+    if (!this.profile) throw new Error('Not signed in');
+    return this.admin.disableTotp(this.profile, code);
+  }
+  /** the demo has no head store; e2e tests read the hints */
+  hintPlay(titleId: string, episodeId?: string): void {
+    ((globalThis as { __evsiuHints?: unknown[] }).__evsiuHints ??= []).push({ titleId, episodeId });
+    // the BFF would now copy the head + tail into its RAM store and cache PlaybackInfo (server/src/headstore.ts)
+    this.ramWarm.add(titleId);
+  }
+
+  /** titles whose head is "in the NAS's RAM head store": hinted (dwell), or in Up Next / Continue Watching */
+  private ramWarm = new Set<string>();
+  /**
+   * Round 6: the BFF reads rclone's VFS cache metadata, so a head already on the NVMe cache plans at once like a RAM
+   * head (server/src/vfscache.ts). Off only when scripts/ttff.mjs injects __evsiuFastLoad = false (the round-5 "before" arm).
+   */
+  private nvmeMetaKnown(): boolean {
+    return (globalThis as { __evsiuFastLoad?: boolean }).__evsiuFastLoad !== false;
+  }
+
+  /** ?cache=cold|nvme|ram forces the simulated cache state of every play (TTFF measurements) */
+  private cacheState(titleId: string): 'cold' | 'nvme' | 'ram' {
+    const g = (globalThis as { __evsiuMockCache?: string }).__evsiuMockCache;
+    const q = g ?? (typeof location !== 'undefined' ? new URLSearchParams(location.search).get('cache') : null);
+    if (q === 'cold' || q === 'nvme' || q === 'ram') return q;
+    if (this.ramWarm.has(titleId) || Object.values(this.st.resume).some((r) => r.titleId === titleId)) return 'ram';
+    return 'nvme';
+  }
+}

@@ -1,0 +1,47 @@
+{
+ "page": 1,
+ "totalPages": 1,
+ "totalResults": 1,
+ "results": [
+  {
+   "id": 800004,
+   "mediaType": "person",
+   "name": "Hana Morikawa",
+   "profilePath": "/hana.jpg",
+   "adult": false,
+   "knownFor": [
+    {
+     "id": 900001,
+     "mediaType": "movie",
+     "title": "The Long Meridian",
+     "originalTitle": "The Long Meridian",
+     "releaseDate": "2026-03-01",
+     "overview": "The Long Meridian overview.",
+     "posterPath": "/meridianPoster.jpg",
+     "backdropPath": "/meridianBackdrop.jpg",
+     "genreIds": [
+      18,
+      878
+     ],
+     "popularity": 980,
+     "voteAverage": 7.8,
+     "voteCount": 900,
+     "originalLanguage": "en",
+     "adult": false,
+     "video": false,
+     "mediaInfo": {
+      "id": 11,
+      "tmdbId": 900001,
+      "status": 5,
+      "mediaType": "movie",
+      "jellyfinMediaId": "aaaaaaaabbbbccccddddeeeeeeee0001",
+      "requests": [],
+      "downloadStatus": [],
+      "createdAt": "2026-10-01T10:00:00.000Z",
+      "updatedAt": "2026-10-10T10:00:00.000Z"
+     }
+    }
+   ]
+  }
+ ]
+}

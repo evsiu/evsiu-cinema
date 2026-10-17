@@ -1,0 +1,28 @@
+{
+ "page": 1,
+ "totalPages": 1,
+ "totalResults": 1,
+ "results": [
+  {
+   "id": 900101,
+   "mediaType": "tv",
+   "name": "Low Tide",
+   "originalName": "Low Tide",
+   "firstAirDate": "2024-01-12",
+   "overview": "Low Tide overview.",
+   "posterPath": "/lowTidePoster.jpg",
+   "backdropPath": "/lowTideBackdrop.jpg",
+   "genreIds": [
+    80,
+    18
+   ],
+   "popularity": 870,
+   "voteAverage": 8.4,
+   "voteCount": 400,
+   "originalLanguage": "en",
+   "originCountry": [
+    "GB"
+   ]
+  }
+ ]
+}

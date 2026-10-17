@@ -1,0 +1,537 @@
+import { useEffect, useRef, useState } from 'react';
+import { getTitleCached, invalidateTitles } from '../data/prefetch';
+import { PLAY_FOCUS_DWELL_MS } from '../../../shared/prewarm';
+import { fastLoad, preloadHls, warmPlay } from '../player/warmup';
+import { Modal } from '../components/ui';
+import { useNavigate, useParams } from 'react-router-dom';
+import { isPlayable } from '../../../shared/availability';
+import { formatRuntime, remainingLabel } from '../../../shared/resume';
+import type { Credit, Rating, TitleDetail, TitleKind, TitleSummary } from '../../../shared/types';
+import { useApp, useData } from '../app/context';
+import { proc } from '../art/procedural';
+import { FxArt, PosterCard, playPath } from '../components/cards';
+import { providerBadge } from '../../../shared/catalog/merge';
+import { serviceById } from '../../../shared/catalog/services';
+import { pointerLeave, pointerTilt } from '../nav/focusfx';
+import { Icon } from '../components/Icon';
+import { Art, AvailabilityMark, Badge, ErrorNote, ProgressBar, Seal, Spinner } from '../components/ui';
+import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
+
+
+export function TitlePage() {
+  const { type, id } = useParams();
+  const kind = (type === 'show' ? 'show' : 'movie') as TitleKind;
+  const { source } = useApp();
+  const { data, error, reload } = useData(() => getTitleCached(source, kind, id!), [kind, id]);
+  // while a request (or a background pre-warm) is under way, keep the availability mark live
+  const state = data?.availability.state;
+  useEffect(() => {
+    if (state !== 'ondemand' && state !== 'requested' && state !== 'preparing') return;
+    const t = setInterval(() => {
+      invalidateTitles();
+      reload();
+    }, 3000);
+    return () => clearInterval(t);
+  }, [state, reload]);
+  if (error) return <ErrorNote error={error} retry={reload} />;
+  if (!data) return <Spinner />;
+  return <TitleView t={data} key={data.id} />;
+}
+
+function TitleView({ t }: { t: TitleDetail }) {
+  const nav = useNavigate();
+  const { source, toast, profile } = useApp();
+  const [sheet, setSheet] = useState(false);
+  const [listed, setListed] = useState(!!t.user?.inMyList);
+  const [rating, setRating] = useState<Rating | undefined>(t.user?.rating);
+  const [season, setSeason] = useState(() => {
+    const ep = t.seasons?.flatMap((s) => s.episodes).find((e) => e.id === t.nextEpisodeId);
+    return ep?.season ?? 1;
+  });
+  const more = useData(() => source.getMoreLikeThis(t.kind, t.id), [t.id]);
+  useInitialFocus('TITLE-play', [t.id]);
+
+  const nextEp = t.seasons?.flatMap((s) => s.episodes).find((e) => e.id === t.nextEpisodeId);
+  const progress = nextEp?.user?.progress ?? (t.kind === 'movie' ? t.user?.progress : undefined);
+  const resumable = !!progress && progress > 0.02 && progress < 0.95;
+  const playable = isPlayable(t.availability) && (!nextEp || nextEp.availability.state === 'ready');
+  let playLabel = resumable ? 'Resume' : 'Play';
+  if (t.kind === 'show' && nextEp) playLabel += ` S${nextEp.season} E${nextEp.number}`;
+  const runtimeSec = (nextEp?.runtimeMin ?? t.runtimeMin ?? 0) * 60;
+
+  // Pre-warm: an On-demand title page is a strong hint — request the Play-now version in the background
+  useEffect(() => {
+    // one thing only: the film, or the first season of a show (never "all seasons")
+    if (t.availability.state === 'ondemand') source.prewarm(t, 'title-open', t.kind === 'show' ? { season: t.seasons?.find((x) => x.number > 0)?.number ?? 1 } : {});
+  }, [t.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const playFocusTimer = useRef<ReturnType<typeof setTimeout>>();
+  const [watched, setWatched] = useState(!!t.user?.played);
+  const [bestInfo, setBestInfo] = useState(false);
+  const caps = source.caps();
+
+  const toggleList = async () => {
+    await source.setMyList(t, !listed);
+    setListed(!listed);
+    toast(listed ? 'Removed from My List' : 'Added to My List', 'ok');
+  };
+  const rate = async (r: Rating) => {
+    const next = rating === r ? undefined : r;
+    await source.rate(t, next ?? null);
+    setRating(next);
+    toast(next ? { up: 'Rated: I like this', down: 'Rated: Not for me', love: 'Rated: Love this!' }[next] : 'Rating removed', 'ok');
+  };
+  const share = async () => {
+    const url = location.href;
+    try {
+      if (navigator.share) await navigator.share({ title: t.title, url });
+      else {
+        await navigator.clipboard.writeText(url);
+        toast('Link copied', 'ok');
+      }
+    } catch {
+      toast('Link: ' + url, 'info');
+    }
+  };
+
+  const directors = t.crew.filter((c) => c.department === 'Directing');
+  const chip = providerBadge(t, (id) => serviceById(id)?.label ?? id);
+  const badges = (t.badges ?? []).map((b) => (b === 'Atmos' ? 'Dolby Atmos' : b));
+  const metaBits = [t.year ? String(t.year) : '', t.genres.slice(0, 2).join(', '), t.kind === 'movie' && t.runtimeMin ? formatRuntime(t.runtimeMin) : t.kind === 'show' && t.seasons?.length ? `${t.seasons.length} Season${t.seasons.length > 1 ? 's' : ''}` : ''].filter(Boolean);
+  const popularOn = (t.providers ?? []).map((id) => ({ id, label: serviceById(id)?.label ?? id, rank: t.official?.[id] }));
+  return (
+    <div className="page title-page" data-testid="title-page" data-title-id={t.id}>
+      <div className="title-backdrop" aria-hidden="true">
+        <Art image={t.backdrop} eager />
+        <div className="scrim-left" />
+        <div className="scrim-bottom" />
+      </div>
+      <section className="title-hero" data-row="" data-top="">
+        {chip && <span className="hero-chip">{chip}</span>}
+        {t.logo ? (
+          <h1 className="title-logo">
+            <Art image={t.logo} alt={t.title} eager w={600} />
+          </h1>
+        ) : (
+          <h1 className="title-name">{t.title}</h1>
+        )}
+        <div className="title-meta">
+          <AvailabilityMark a={t.availability} long />
+          {metaBits.map((m) => (
+            <span key={m} className="tm-bit">
+              {m}
+            </span>
+          ))}
+          {t.cert && <Badge>{t.cert}</Badge>}
+          {badges.map((b) => (
+            <Badge key={b}>{b}</Badge>
+          ))}
+          {t.leavingOn && <span className="leaving">Leaving {new Date(t.leavingOn).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>}
+        </div>
+        <FocusSection focusKey="TITLE-actions" className="title-actions" row top>
+          <Focusable
+            className="btn btn-capsule btn-play-wide"
+            focusKey="TITLE-play"
+            onEnter={() => {
+              // chunks only: a hint now would race /api/play into a second PlaybackInfo
+              if (fastLoad()) preloadHls();
+              nav(playPath(t, nextEp?.id));
+            }}
+            testId="title-play"
+            onFocused={() => {
+              clearTimeout(playFocusTimer.current);
+              // Play focused ≥ 600 ms = intent → pre-warm (also the next episode's season for shows)
+              playFocusTimer.current = setTimeout(() => {
+                if (!document.activeElement?.closest('[data-testid="title-play"]')) return;
+                if (t.availability.state === 'ondemand') source.prewarm(t, 'play-focus', t.kind === 'show' ? { season: nextEp?.season ?? t.seasons?.find((x) => x.number > 0)?.number ?? 1, episodeId: nextEp?.id } : {});
+                else if (nextEp && nextEp.availability.state !== 'ready') source.prewarm(t, 'play-focus', { episodeId: nextEp.id, season: nextEp.season });
+                // a Ready title: head + PlaybackInfo into the BFF's RAM, player + hls.js chunks loaded (player/warmup.ts)
+                else warmPlay(source, t.id, nextEp?.id);
+              }, PLAY_FOCUS_DWELL_MS);
+            }}
+          >
+            <span className="play-main">
+              <Icon name="play" size={22} /> {playLabel}
+            </span>
+            {resumable ? (
+              <span className="play-progress">
+                <ProgressBar value={progress!} />
+                <span>{remainingLabel(progress! * runtimeSec, runtimeSec)}</span>
+              </span>
+            ) : (
+              !playable && <span className="btn-sub">{t.availability.state === 'preparing' ? 'Preparing' : 'On demand · plays in about a minute'}</span>
+            )}
+          </Focusable>
+          {resumable && (
+            <Focusable className="btn btn-circle" label="Play from beginning" onEnter={() => nav(playPath(t, nextEp?.id, { restart: true }))} testId="title-restart">
+              <Icon name="restart" size={22} />
+            </Focusable>
+          )}
+          <Focusable className="btn btn-circle" label={listed ? 'Remove from My List' : 'Add to My List'} onEnter={toggleList} testId="title-mylist" selected={listed}>
+            <Icon name={listed ? 'check' : 'plus'} size={24} />
+          </Focusable>
+          <Focusable className="btn btn-circle" label="Trailer" onEnter={() => nav(`/play/${encodeURIComponent(t.id)}?extra=trailer`)} testId="title-trailer">
+            <Icon name="trailer" size={22} />
+          </Focusable>
+          {(['down', 'up', 'love'] as Rating[]).map((r) => (
+            <Focusable key={r} className={`btn btn-circle rate${rating === r ? ' on' : ''}`} label={{ down: 'Not for me', up: 'I like this', love: 'Love this!' }[r]} onEnter={() => rate(r)} selected={rating === r} testId={`rate-${r}`}>
+              <Icon name={r === 'down' ? 'thumbDown' : r === 'up' ? 'thumbUp' : 'love'} size={21} />
+            </Focusable>
+          ))}
+          <Focusable
+            className={`btn btn-circle${watched ? ' on' : ''}`}
+            label={watched ? 'Mark as unwatched' : 'Mark as watched'}
+            selected={watched}
+            testId="title-watched"
+            onEnter={async () => {
+              await source.markWatched(t, !watched);
+              setWatched(!watched);
+              invalidateTitles();
+              toast(watched ? 'Marked as unwatched' : 'Marked as watched', 'ok');
+            }}
+          >
+            <Icon name="eye" size={21} />
+          </Focusable>
+          <Focusable className="btn btn-circle" label="Share" onEnter={share} testId="title-share">
+            <Icon name="share" size={21} />
+          </Focusable>
+          {t.kind === 'movie' && isPlayable(t.availability) && (
+            <Focusable
+              className="btn btn-circle only-touch"
+              testId="title-download"
+              label="Download"
+              onEnter={() => {
+                source.queueDownload({ titleId: t.id, label: t.title, sizeMb: Math.round((t.source?.sizeGb ?? 4) * 120) });
+                toast('Downloading for offline', 'ok');
+              }}
+            >
+              <Icon name="download" size={21} />
+            </Focusable>
+          )}
+        </FocusSection>
+        <FocusSection focusKey="TITLE-desc" className="title-desc" row>
+          <p className="title-overview">{t.overview}</p>
+          <Focusable className="btn-text" onEnter={() => setSheet(true)} testId="title-more" label="More about this title">
+            More
+          </Focusable>
+        </FocusSection>
+        <p className="title-credits">
+          {t.cast.length > 0 && (
+            <>
+              <span className="muted">Starring </span>
+              {t.cast.slice(0, 3).map((c) => c.name).join(', ')}
+            </>
+          )}
+          {directors.length > 0 && (
+            <>
+              <span className="muted">{t.cast.length ? '  ·  ' : ''}{t.kind === 'show' ? 'Created by' : 'Director'} </span>
+              {directors.map((d) => d.name).join(', ')}
+            </>
+          )}
+        </p>
+      </section>
+
+      <div className="title-sections">
+        {t.kind === 'show' && t.seasons && t.seasons.length > 0 && (
+          <TitleSection title="Episodes" id="episodes">
+            <Episodes t={t} season={season} setSeason={setSeason} />
+          </TitleSection>
+        )}
+        {t.lanes && (
+          <TitleSection title="How to Watch" id="lanes">
+            <FocusSection focusKey="TITLE-lanes" className="lanes" row testId="lanes">
+              {t.lanes.map((l) => (
+                <Focusable
+                  key={l.lane}
+                  as="div"
+                  className={`lane lane-${l.lane}`}
+                  testId={`lane-${l.lane}`}
+                  label={`${l.label}: ${l.video}, ${l.audio}`}
+                  onEnter={() => {
+                    if (l.lane === 'best' && l.lossless && !caps.losslessBitstream) setBestInfo(true);
+                    else nav(playPath(t, undefined, { lane: l.lane }));
+                  }}
+                >
+                  <span className="lane-head">
+                    <span className="lane-label">{l.label}</span>
+                    <AvailabilityMark a={l.availability} compact />
+                  </span>
+                  <span className="lane-spec">{l.video}</span>
+                  <span className="lane-spec">{l.audio}</span>
+                  <span className="lane-meta mono">
+                    {[l.container, l.sizeGb ? `${l.sizeGb} GB` : '', l.bitrateMbps ? `~${l.bitrateMbps} Mb/s avg${l.peakMbps ? ` · peaks ${l.peakMbps}` : ''}` : ''].filter(Boolean).join(' · ')}
+                  </span>
+                  {l.lane === 'best' && l.lossless && !caps.losslessBitstream && <span className="lane-note">Lossless audio needs a player like a Shield</span>}
+                </Focusable>
+              ))}
+            </FocusSection>
+            {t.collectionId && t.collection && (
+              <p className="title-collection">
+                <button className="link" onClick={() => nav(`/collection/${encodeURIComponent(t.collectionId!)}`)} data-testid="collection-link">
+                  Part of the {t.collection} collection →
+                </button>
+              </p>
+            )}
+          </TitleSection>
+        )}
+        {t.extras.length > 0 && (
+          <TitleSection title="Trailers & Extras" id="extras">
+            <FocusSection focusKey="EXTRAS" className="row-track flat" row>
+              {t.extras.map((x, i) => (
+                <Focusable key={x.id} as="div" focusKey={`EXTRAS-${i}`} className="card land-card fx" onEnter={() => nav(`/play/${encodeURIComponent(t.id)}?extra=${encodeURIComponent(x.kind.toLowerCase())}`)} onPointerMove={pointerTilt} onPointerLeave={pointerLeave}>
+                  <FxArt image={proc(x.id, x.title, 'still')} title={x.title} variant="land" w={400}>
+                    <div className="land-scrim" />
+                    <span className="land-title">{x.title}</span>
+                  </FxArt>
+                  <div className="card-meta">
+                    <span className="card-title">{x.title}</span>
+                    <span className="card-caption">
+                      {x.kind}
+                      {x.runtimeMin ? ` · ${formatRuntime(x.runtimeMin)}` : ''}
+                    </span>
+                  </div>
+                </Focusable>
+              ))}
+            </FocusSection>
+          </TitleSection>
+        )}
+        {t.cast.length + t.crew.length > 0 && (
+          <TitleSection title="Cast & Crew" id="cast">
+            <CastRow credits={[...t.cast, ...t.crew]} />
+          </TitleSection>
+        )}
+        <TitleSection title="You Might Also Like" id="more">
+          {more.data ? more.data.length ? <Shelf items={more.data} focusKey="MORE" /> : <p className="empty">Nothing similar yet.</p> : <Spinner />}
+        </TitleSection>
+        {popularOn.length > 0 && (
+          <TitleSection title="Popular On" id="popular-on">
+            <FocusSection focusKey="POPON" className="popular-on" row testId="popular-on">
+              {popularOn.map((p) => (
+                <Focusable key={p.id} as="div" className="popon-chip" onEnter={() => nav(`/service/${p.id}`)} label={`Popular on ${p.label}`}>
+                  <span className="sb-mono" aria-hidden="true">{serviceById(p.id)?.mono}</span>
+                  <span className="popon-text">
+                    <span className="popon-label">{p.label}</span>
+                    <span className="popon-rank">{p.rank ? (p.rank <= 10 ? <><Seal title="Top 10"><small>TOP</small>10</Seal> #{p.rank} this week</> : `#${p.rank} this week`) : 'Popular now'}</span>
+                  </span>
+                </Focusable>
+              ))}
+            </FocusSection>
+          </TitleSection>
+        )}
+        <TitleSection title="Info" id="details">
+          <Details t={t} profileKids={!!profile?.isKids} />
+        </TitleSection>
+      </div>
+      <BestQualityExplainer open={bestInfo} onClose={() => setBestInfo(false)} t={t} />
+      <Modal open={sheet} onClose={() => setSheet(false)} title={t.title} focusKey="SHEET">
+        <div className="about-sheet" data-testid="about-sheet">
+          {t.tagline && <p className="tagline">{t.tagline}</p>}
+          <p>{t.overview}</p>
+          {t.cast.length > 0 && <p className="muted small">Starring {t.cast.slice(0, 8).map((c) => c.name).join(', ')}</p>}
+          <Focusable className="btn btn-wide" focusKey="SHEET-close" onEnter={() => setSheet(false)}>
+            Close
+          </Focusable>
+        </div>
+      </Modal>
+    </div>
+  );
+}
+
+function TitleSection({ title, id, children }: { title: string; id: string; children: React.ReactNode }) {
+  return (
+    <section className="title-section" data-testid={`section-${id}`} aria-label={title}>
+      <h2 className="section-title came">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function Episodes({ t, season, setSeason }: { t: TitleDetail; season: number; setSeason: (n: number) => void }) {
+  const nav = useNavigate();
+  const { source, toast } = useApp();
+  const s = t.seasons!.find((x) => x.number === season) ?? t.seasons![0];
+  useEffect(() => {
+    // keep the row scrolled to the start when switching seasons
+    document.querySelector('.episodes-track')?.scrollTo({ left: 0 });
+  }, [season]);
+  return (
+    <div className="episodes">
+      <FocusSection focusKey="SEASONS" className="season-picker" row>
+        {t.seasons!.map((x) => (
+          <Focusable key={x.number} className={`chip${x.number === season ? ' active' : ''}`} onEnter={() => setSeason(x.number)} onFocused={() => setSeason(x.number)} testId={`season-${x.number}`} selected={x.number === season}>
+            {x.name}
+            {x.availability.state !== 'ready' && <AvailabilityMark a={x.availability} compact />}
+          </Focusable>
+        ))}
+      </FocusSection>
+      <FocusSection focusKey={`EPISODES-${season}`} className="row-track episodes-track" row>
+        {s.episodes.map((e, i) => (
+          <Focusable key={e.id} as="div" focusKey={`EP-${i}`} className="card episode-tile" onEnter={() => nav(playPath(t, e.id))} testId={`episode-${e.season}-${e.number}`} label={`Episode ${e.number}, ${e.title}`}>
+            <div className="card-art land">
+              <Art image={e.still} />
+              <div className="land-scrim" />
+              {e.user?.played && <span className="watched-mark">Watched</span>}
+              {e.user?.progress ? <ProgressBar value={e.user.progress} className="on-art" /> : null}
+            </div>
+            <div className="ep-meta">
+              <span className="ep-num">Episode {e.number}</span>
+              <span className="card-title">{e.title}</span>
+              <span className="card-caption">{formatRuntime(e.runtimeMin)}</span>
+              <p className="ep-overview">{e.overview}</p>
+              {e.availability.state !== 'ready' ? (
+                <AvailabilityMark a={e.availability} compact />
+              ) : (
+                <button
+                  className="ep-download only-touch"
+                  onClick={(ev) => {
+                    ev.stopPropagation();
+                    source.queueDownload({ titleId: t.id, episodeId: e.id, label: `${t.title} S${e.season}E${e.number}`, sizeMb: 900 });
+                    toast(`Downloading S${e.season}E${e.number}`, 'ok');
+                  }}
+                >
+                  <Icon name="download" size={16} /> Download
+                </button>
+              )}
+            </div>
+          </Focusable>
+        ))}
+      </FocusSection>
+    </div>
+  );
+}
+
+function CastRow({ credits }: { credits: Credit[] }) {
+  const nav = useNavigate();
+  return (
+    <FocusSection focusKey="CAST" className="row-track flat cast-track" row>
+      {credits.map((c, i) => (
+        <Focusable key={c.personId + c.role} as="div" focusKey={`CAST-${i}`} className="card person-card" onEnter={() => nav(`/person/${encodeURIComponent(c.personId)}`)} testId={`person-${c.personId}`} label={`${c.name}, ${c.role}`}>
+          <span className="person-photo">
+            <Art image={c.photo} />
+          </span>
+          <span className="card-title">{c.name}</span>
+          <span className="card-caption">{c.role}</span>
+        </Focusable>
+      ))}
+    </FocusSection>
+  );
+}
+
+export function Shelf({ items, focusKey }: { items: TitleSummary[]; focusKey: string }) {
+  return (
+    <FocusSection focusKey={focusKey} className="row-track flat" row>
+      {items.map((x, i) => (
+        <PosterCard key={x.id} t={x} focusKey={`${focusKey}-${i}`} />
+      ))}
+    </FocusSection>
+  );
+}
+
+/** Apple's Info block: three columns of label/value pairs, then where the file is (NAS / on demand). */
+function Details({ t, profileKids }: { t: TitleDetail; profileKids: boolean }) {
+  const access = (t.badges ?? []).filter((b) => b === 'CC' || b === 'SDH' || b === 'AD').map((b) => (b === 'CC' ? 'Closed Captions (CC)' : b === 'SDH' ? 'Subtitles for the Deaf and Hard of Hearing (SDH)' : 'Audio Description (AD)'));
+  const cols: [string, string | undefined][][] = [
+    [
+      ['Released', t.year ? String(t.year) : undefined],
+      ['Studio', t.studio],
+      ['Rated', t.cert ? `${t.cert}${profileKids ? ' · allowed on this profile' : ''}` : 'Not rated'],
+    ],
+    [
+      ['Runtime', t.kind === 'movie' ? (t.runtimeMin ? formatRuntime(t.runtimeMin) : undefined) : t.runtimeMin ? `${formatRuntime(t.runtimeMin)} per episode` : undefined],
+      ['Languages', t.audioLanguages.join(', ') || undefined],
+      ['Subtitles', t.subtitleLanguages.join(', ') || undefined],
+    ],
+    [
+      ['Accessibility', access.join(', ') || undefined],
+      ['Collection', t.collection],
+      ['Genres', t.genres.join(', ') || undefined],
+    ],
+  ];
+  return (
+    <FocusSection focusKey="DETAILS" className="details-grid info-grid" row>
+      {cols.map((c, i) => (
+        <Focusable key={i} as="div" className="details-col" focusKey={`DETAILS-${i}`}>
+          {c.filter(([, v]) => v).map(([k, v]) => (
+            <div key={k} className="info-pair">
+              <h3>{k}</h3>
+              <p>{v}</p>
+            </div>
+          ))}
+        </Focusable>
+      ))}
+      <Focusable as="div" className="details-col mono source-col" focusKey="DETAILS-3">
+        <h3>On your NAS</h3>
+        {t.source ? (
+          <>
+            <p>{t.source.container}</p>
+            <p>{t.source.video}</p>
+            <p>{t.source.audio}</p>
+            {t.source.sizeGb ? <p>{t.source.sizeGb} GB · {t.source.bitrateMbps} Mb/s</p> : null}
+            {t.source.path && <p className="path">{t.source.path}</p>}
+          </>
+        ) : (
+          <p>Not on the NAS yet. Pressing Play requests it and streams as soon as it lands.</p>
+        )}
+        <p>
+          <AvailabilityMark a={t.availability} long />
+        </p>
+      </Focusable>
+    </FocusSection>
+  );
+}
+
+/** Best quality on a device that can't bitstream lossless audio: explain, offer handoff to a lossless-capable player. */
+function BestQualityExplainer({ open, onClose, t }: { open: boolean; onClose: () => void; t: TitleDetail }) {
+  const { source, toast } = useApp();
+  const nav = useNavigate();
+  const [devices, setDevices] = useState<import('../../../shared/types').RemoteDevice[]>([]);
+  useEffect(() => {
+    if (open) void source.remoteDevices().then(setDevices).catch(() => setDevices([]));
+  }, [open, source]);
+  const shield = devices.find((d) => d.lossless && !d.isSelf);
+  const caps = source.caps();
+  const where = caps.cls === 'tizen' ? 'this TV' : 'this browser';
+  return (
+    <Modal open={open} onClose={onClose} title="Best quality" focusKey="BEST">
+      <div className="explainer" data-testid="best-explainer">
+        <p>
+          Lossless audio (TrueHD Atmos, DTS-HD MA) needs a player like a Shield; on {where} you'll get{' '}
+          <strong>{caps.audio.eac3 ? 'E-AC-3 Atmos' : 'AAC 5.1'}</strong>
+          {caps.audio.eac3 ? ' (the Play-now version already has it)' : ''}.
+        </p>
+        <p className="muted small">
+          {caps.cls === 'tizen'
+            ? 'Samsung TV apps can’t bitstream TrueHD and Samsung has no DTS, so Jellyfin would convert the remux’s audio to E-AC-3 5.1 (no Atmos objects). The 4K picture stays untouched.'
+            : 'Browsers can’t bitstream lossless audio to a receiver, so Jellyfin converts it.'}
+        </p>
+        <div className="menu-list">
+          {shield && (
+            <Focusable
+              className="btn btn-primary btn-wide"
+              focusKey="BEST-send"
+              testId="send-to-shield"
+              onEnter={async () => {
+                await source.handoff(shield.id, t.id, { lane: 'best', startSec: t.user?.positionSec });
+                toast(`Playing on ${shield.name}`, 'ok');
+                onClose();
+              }}
+            >
+              <Icon name="share" size={18} /> Send to {shield.name}
+            </Focusable>
+          )}
+          <Focusable className="btn btn-wide" onEnter={() => (onClose(), nav(playPath(t, undefined, { lane: 'best' })))} testId="best-play-here">
+            <Icon name="play" size={18} /> Play here anyway
+          </Focusable>
+          <Focusable className="btn btn-wide" onEnter={() => (onClose(), nav(playPath(t)))}>
+            Play now version (E-AC-3 Atmos)
+          </Focusable>
+        </div>
+      </div>
+      <BestFocus open={open} hasShield={!!shield} />
+    </Modal>
+  );
+}
+
+function BestFocus({ open, hasShield }: { open: boolean; hasShield: boolean }) {
+  useInitialFocus(open ? (hasShield ? 'BEST-send' : 'BEST') : null, [open, hasShield]);
+  return null;
+}

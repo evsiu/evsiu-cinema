@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">evsiu Cinema</string>
+    <string name="setup_title">Connect to your evsiu Cinema server</string>
+    <string name="setup_body">Use the address on your home network, e.g. http://192.168.1.20:8095, or https://cinema.evsiu.com if your router’s DNS points it at the NAS (split-horizon). The Cloudflare tunnel address won’t stream video.</string>
+    <string name="setup_hint">Server address</string>
+    <string name="setup_connect">Connect</string>
+    <string name="setup_checking">Checking…</string>
+    <string name="setup_bad_address">That doesn’t look like an address. Try http://192.168.1.20:8095.</string>
+    <string name="setup_unreachable">No evsiu Cinema server answered at that address.</string>
+    <string name="offline_title">Can’t reach your evsiu Cinema server</string>
+    <string name="offline_body">Check that the NAS is on and this TV is on your home network.</string>
+    <string name="retry">Try again</string>
+    <string name="change_server">Change server</string>
+    <string name="change_server_body">This TV uses %1$s. Forget it and enter another address?</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="back_10">Back 10 seconds</string>
+    <string name="forward_10">Forward 10 seconds</string>
+    <string name="subtitles">Subtitles</string>
+    <string name="audio">Audio</string>
+    <string name="info">Info</string>
+    <string name="options">Options</string>
+    <string name="subtitles_off">Off</string>
+    <string name="resume_from">Resume from %1$s</string>
+    <string name="start_over">Start from the beginning</string>
+    <string name="tunneling">Tunneled playback</string>
+    <string name="tunneling_body">Decoder → display with hardware A/V sync. Applies from the next play.</string>
+    <string name="afr">Match frame rate</string>
+    <string name="afr_body">Switch the TV to the film’s rate (23.976 Hz for most films).</string>
+    <string name="on">On</string>
+    <string name="off">Off</string>
+    <string name="playback_error">Couldn’t play this: %1$s</string>
+    <string name="press_back_again">Press Back again to exit</string>
+</resources>

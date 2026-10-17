@@ -1,0 +1,438 @@
+// LiveSource: the same CinemaSource interface backed by the BFF (server/), which talks to Jellyfin + Seerr.
+import { API, SESSION_HEADER, type LoginResponse, type StatusResponse } from '../../../../shared/api';
+import {
+  DEFAULT_SETTINGS, type AppNotification, type BrowseFilters, type CinemaSource, type Download, type Genre, type HomeData, type LiveChannel,
+  type PlaybackSession, type Person, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults, type Settings, type SportsEvent,
+  type TitleDetail, type TitleKind, type TitleSummary,
+} from '../../../../shared/types';
+import { load, remove, save } from '../store';
+import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../../../shared/prewarm';
+import type { IndexEntry } from '../../../../shared/search/local-index';
+import type { MediaCaps } from '../../../../shared/quality/caps';
+import type {
+  AdminProfile, AuditEntry, CreatedInvite, Invite, InvitePublic, Lane, LedgerExportFile, NewProfileInput, ProfileLimits, ProfilePatch, ProtectedTitleView, RecordingsData, RedeemInput, RemoteCommand,
+  RemoteDevice, SeriesTimer, ServicePage, Timer, TwoFactorSetup, TwoFactorStatus, WarmInfo, WatchGroup, WatchTogether,
+} from '../../../../shared/types';
+import { linkSampler } from '../link';
+import { currentCaps } from '../../quality/detect';
+
+/** What this browser can decode, so Jellyfin picks Direct Play when possible (sent with every play request). */
+export function detectCaps(): Record<string, boolean> {
+  const v = document.createElement('video');
+  const mse = (t: string) => {
+    try {
+      return typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported(t);
+    } catch {
+      return false;
+    }
+  };
+  const can = (t: string) => mse(t) || v.canPlayType(t) === 'probably';
+  return {
+    h264: can('video/mp4; codecs="avc1.640028"'),
+    hevc: can('video/mp4; codecs="hvc1.2.4.L153.B0"'),
+    vp9: can('video/webm; codecs="vp9"'),
+    av1: can('video/mp4; codecs="av01.0.08M.08"'),
+    aac: can('audio/mp4; codecs="mp4a.40.2"'),
+    ac3: can('audio/mp4; codecs="ac-3"'),
+    eac3: can('audio/mp4; codecs="ec-3"'),
+    opus: can('audio/webm; codecs="opus"'),
+    flac: can('audio/mp4; codecs="flac"'),
+    nativeHls: !!v.canPlayType('application/vnd.apple.mpegurl'),
+  };
+}
+
+export class HttpError extends Error {
+  constructor(public status: number, message: string, public code?: string) {
+    super(message);
+  }
+}
+
+export class LiveSource implements CinemaSource {
+  readonly mode = 'live' as const;
+  private session: string | null = load<string | null>('live.session', null);
+  private profile: Profile | null = load<Profile | null>('live.profile', null);
+
+  constructor(private base = '') {}
+
+  get streamOrigin(): string | undefined {
+    try {
+      const o = new URL(this.base, location.href).origin;
+      return o !== location.origin && o !== 'null' ? o : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async call<T>(path: string, init: RequestInit & { query?: Record<string, unknown> } = {}): Promise<T> {
+    let url = this.base + path;
+    if (init.query) {
+      const qs = new URLSearchParams();
+      for (const [k, v] of Object.entries(init.query)) if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+      const s = qs.toString();
+      if (s) url += `?${s}`;
+    }
+    const headers: Record<string, string> = { accept: 'application/json' };
+    if (init.body) headers['content-type'] = 'application/json';
+    if (this.session) headers[SESSION_HEADER] = this.session;
+    const res = await fetch(url, { ...init, headers: { ...headers, ...(init.headers as Record<string, string>) } });
+    if (res.status === 401 && this.session) {
+      this.logout();
+      throw new HttpError(401, 'Session expired');
+    }
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      let msg = text || res.statusText;
+      let code: string | undefined;
+      try {
+        const j = JSON.parse(text) as { error?: string; code?: string };
+        msg = j.error ?? msg;
+        code = j.code;
+      } catch {
+        /* plain text */
+      }
+      throw new HttpError(res.status, msg, code);
+    }
+    if (res.status === 204) return undefined as T;
+    return this.abs((await res.json()) as T);
+  }
+
+  listProfiles(): Promise<Profile[]> {
+    return this.call<Profile[]>(API.profiles);
+  }
+
+  async login(profileId: string, pin?: string): Promise<Profile> {
+    const r = await this.call<LoginResponse>(API.login, { method: 'POST', body: JSON.stringify({ profileId, pin }) });
+    this.session = r.session;
+    this.profile = r.profile;
+    save('live.session', r.session);
+    save('live.profile', r.profile);
+    return r.profile;
+  }
+
+  currentProfile(): Profile | null {
+    return this.profile;
+  }
+
+  logout(): void {
+    if (this.session) void fetch(this.base + API.logout, { method: 'POST', headers: { [SESSION_HEADER]: this.session } }).catch(() => {});
+    this.session = null;
+    this.profile = null;
+    remove('live.session');
+    remove('live.profile');
+  }
+
+  /** BFF returns same-origin paths (/api/img, /api/stream); packaged apps need them absolute. */
+  private abs<T>(data: T): T {
+    if (!this.base) return data;
+    return JSON.parse(JSON.stringify(data).replace(/"\/api\//g, `"${this.base}/api/`)) as T;
+  }
+
+  getHome(): Promise<HomeData> {
+    return this.call<HomeData>(API.home);
+  }
+  getKindHome(kind: TitleKind): Promise<HomeData> {
+    return this.call<HomeData>(API.kindHome(kind));
+  }
+  getService(id: string): Promise<ServicePage> {
+    return this.call<ServicePage>(API.service(id));
+  }
+  browse(f: BrowseFilters): Promise<{ items: TitleSummary[]; total: number }> {
+    return this.call(API.browse, { query: f as Record<string, unknown> });
+  }
+  getGenres(): Promise<Genre[]> {
+    return this.call(API.genres);
+  }
+  getGenre(id: string): Promise<{ genre: Genre; rows: Row[] }> {
+    return this.call(API.genre(id));
+  }
+  getTitle(kind: TitleKind, id: string): Promise<TitleDetail> {
+    return this.call(API.title(kind, id));
+  }
+  getMoreLikeThis(kind: TitleKind, id: string): Promise<TitleSummary[]> {
+    return this.call(API.similar(kind, id));
+  }
+  getPerson(id: string): Promise<Person> {
+    return this.call(API.person(id));
+  }
+  search(q: string): Promise<SearchResults> {
+    return this.call(API.search, { query: { q } });
+  }
+  getSports(): Promise<SportsEvent[]> {
+    return this.call(API.sports);
+  }
+  getLiveGuide(opts: { hours?: number } = {}): Promise<LiveChannel[]> {
+    return this.call(API.live, { query: { hours: opts.hours } });
+  }
+  async setChannelFavorite(channelId: string, on: boolean): Promise<void> {
+    await this.call(API.liveFavorite, { method: 'POST', body: JSON.stringify({ channelId, on }) });
+  }
+  record(programId: string, series = false): Promise<Timer | SeriesTimer> {
+    return this.call(API.liveRecord, { method: 'POST', body: JSON.stringify({ programId, series }) });
+  }
+  async cancelRecording(timerId: string, series = false): Promise<void> {
+    await this.call(API.liveTimer(timerId), { method: 'DELETE', query: { series: series ? 1 : undefined } });
+  }
+  getRecordings(): Promise<RecordingsData> {
+    return this.call(API.liveRecordings);
+  }
+
+  // ---------- round 5: profiles, invites, progress, security ----------
+  adminProfiles(): Promise<AdminProfile[]> {
+    return this.call(API.adminProfiles);
+  }
+  createProfile(p: NewProfileInput): Promise<AdminProfile> {
+    return this.call(API.adminProfiles, { method: 'POST', body: JSON.stringify(p) });
+  }
+  updateProfile(id: string, patch: ProfilePatch): Promise<AdminProfile> {
+    return this.call(API.adminProfile(id), { method: 'PATCH', body: JSON.stringify(patch) });
+  }
+  deleteProfile(id: string): Promise<LedgerExportFile> {
+    return this.call(API.adminProfile(id), { method: 'DELETE' });
+  }
+  async setProfileImage(id: string, pngDataUrl: string | null): Promise<Profile> {
+    const p = await this.call<Profile>(API.profileImage(id), { method: 'POST', body: JSON.stringify({ image: pngDataUrl }) });
+    if (this.profile?.id === id) {
+      this.profile = { ...this.profile, image: p.image };
+      save('live.profile', this.profile);
+    }
+    return p;
+  }
+  createInvite(o: { label?: string; hours: number; maxUses: number; kidsMax?: string | null; limits?: ProfileLimits }): Promise<CreatedInvite> {
+    return this.call(API.adminInvites, { method: 'POST', body: JSON.stringify(o) });
+  }
+  listInvites(): Promise<Invite[]> {
+    return this.call(API.adminInvites);
+  }
+  async revokeInvite(id: string): Promise<void> {
+    await this.call(API.adminInvite(id), { method: 'DELETE' });
+  }
+  inviteInfo(code: string): Promise<InvitePublic> {
+    return this.call(API.invite(code));
+  }
+  redeemInvite(code: string, input: RedeemInput): Promise<Profile> {
+    return this.call(API.inviteRedeem(code), { method: 'POST', body: JSON.stringify(input) });
+  }
+  exportProgress(): Promise<LedgerExportFile> {
+    return this.call(API.ledgerExport);
+  }
+  importProgress(data: unknown): Promise<{ applied: number }> {
+    return this.call(API.ledgerImport, { method: 'POST', body: JSON.stringify(data) });
+  }
+  protectedTitles(): Promise<ProtectedTitleView[]> {
+    return this.call(API.adminProtected);
+  }
+  auditLog(): Promise<AuditEntry[]> {
+    return this.call(API.adminAudit);
+  }
+  twoFactorStatus(): Promise<TwoFactorStatus> {
+    return this.call(API.twoFactor);
+  }
+  startTwoFactor(): Promise<TwoFactorSetup> {
+    return this.call(API.twoFactorSetup, { method: 'POST' });
+  }
+  confirmTwoFactor(code: string): Promise<TwoFactorStatus> {
+    return this.call(API.twoFactorConfirm, { method: 'POST', body: JSON.stringify({ code }) });
+  }
+  verifyTwoFactor(code: string): Promise<TwoFactorStatus> {
+    return this.call(API.twoFactorVerify, { method: 'POST', body: JSON.stringify({ code }) });
+  }
+  disableTwoFactor(code: string): Promise<TwoFactorStatus> {
+    return this.call(API.twoFactorDisable, { method: 'POST', body: JSON.stringify({ code }) });
+  }
+  /** 300 ms dwell on a title: the BFF puts its head + tail in RAM and pre-computes PlaybackInfo */
+  hintPlay(titleId: string, episodeId?: string): void {
+    if (!this.session) return;
+    void this.call(API.hint, { method: 'POST', body: JSON.stringify({ titleId, episodeId }) }).catch(() => undefined);
+  }
+  getMyList(): Promise<TitleSummary[]> {
+    return this.call(API.myList);
+  }
+  async setMyList(title: TitleSummary, on: boolean): Promise<void> {
+    await this.call(API.myList, { method: 'POST', body: JSON.stringify({ titleId: title.id, on }) });
+  }
+  async rate(title: TitleSummary, rating: Rating | null): Promise<void> {
+    await this.call(API.rate, { method: 'POST', body: JSON.stringify({ titleId: title.id, rating }) });
+  }
+  async removeFromContinue(titleId: string): Promise<void> {
+    await this.call(API.continueItem(titleId), { method: 'DELETE' });
+  }
+
+  prepare(title: TitleSummary, onEvent: (e: PrepareEvent) => void, opts: { season?: number; lane?: Lane } = {}): () => void {
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let interval = 2000;
+    const poll = async () => {
+      if (stopped) return;
+      try {
+        const s = await this.call<StatusResponse>(API.status(title.id), { query: { lane: opts.lane } });
+        onEvent(s.event);
+        if (s.event.step === 'ready' || s.event.step === 'failed') return;
+      } catch (e) {
+        onEvent({ step: 'failed', progress: 0, message: (e as Error).message });
+        return;
+      }
+      interval = Math.min(10000, interval * 1.25);
+      timer = setTimeout(poll, interval);
+    };
+    (async () => {
+      try {
+        if (opts.lane === 'best' || title.availability.state === 'ondemand' || title.availability.state === 'partial') {
+          onEvent({ step: 'requested', progress: 0.03, message: opts.lane === 'best' ? 'Requesting the Best-quality version (4K server)…' : 'Sending request…' });
+          await this.call(API.request, { method: 'POST', body: JSON.stringify({ titleId: title.id, seasons: opts.season ? [opts.season] : undefined, lane: opts.lane }) });
+        }
+        await poll();
+      } catch (e) {
+        onEvent({ step: 'failed', progress: 0, message: (e as Error).message });
+      }
+    })();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }
+
+  startPlayback(titleId: string, opts: { episodeId?: string; startSec?: number; audioIndex?: number; subtitleIndex?: number; burnInSubtitles?: boolean; extra?: string; lane?: Lane; maxBitrateMbps?: number; rClientMbps?: number } = {}): Promise<PlaybackSession> {
+    // full capability profile (codecs, HDR, passthrough, network cap) → the BFF builds the Jellyfin DeviceProfile from it
+    return this.call(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...opts, rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps: currentCaps() }) });
+  }
+
+  warmStatus(warmId: string, rClientMbps?: number): Promise<WarmInfo> {
+    return this.call<WarmInfo>(API.warm(warmId), { query: { rClient: rClientMbps } });
+  }
+
+  async reportPlayback(s: PlaybackSession, positionSec: number, event: 'start' | 'progress' | 'pause' | 'stop'): Promise<void> {
+    if (s.ephemeral) return;
+    const body = JSON.stringify({ itemId: s.itemId, mediaSourceId: s.mediaSourceId, playSessionId: s.playSessionId, positionSec, event });
+    if (event === 'stop' && this.session) {
+      // the page may be unloading: keepalive fetch (unlike sendBeacon) can carry the session header, so no id in URLs
+      void fetch(`${this.base}${API.report}`, { method: 'POST', keepalive: true, body, headers: { 'content-type': 'application/json', [SESSION_HEADER]: this.session } }).catch(() => {});
+      return;
+    }
+    await this.call(API.report, { method: 'POST', body });
+  }
+
+
+  // ---------- round 2 ----------
+  caps(): MediaCaps {
+    return currentCaps();
+  }
+
+  /** Throughput: the BFF's rolling estimate from real playback; otherwise a 2 s probe (cached 10 min). */
+  /** Passive estimate from real traffic; a small (≤ 1 s, ≤ 4 MB) probe only when asked and nothing is known. */
+  async clientLinkMbps(opts: { probe?: boolean } = {}): Promise<number | null> {
+    linkSampler.start();
+    const known = linkSampler.mbps;
+    const cap = this.caps().networkCapMbps ?? Infinity;
+    if (known !== null || !opts.probe || !this.session) return known === null ? null : Math.min(known, cap);
+    const r = await linkSampler.probe(`${this.base}${API.probe}?ms=1000`, { [SESSION_HEADER]: this.session });
+    return r === null ? null : Math.min(r, cap);
+  }
+
+  private prewarmer = new Prewarmer((titleId, o) => this.call(API.prewarm, { method: 'POST', body: JSON.stringify({ titleId, reason: o.reason, season: o.season, episodeId: o.episodeId }) }), {
+    enabled: () => this.getSettings().prewarm,
+  });
+  prewarm(title: TitleSummary, reason: PrewarmReason, opts: { episodeId?: string; season?: number } = {}): PrewarmResult {
+    if (title.availability.state === 'ready' && opts.season === undefined) return 'duplicate';
+    return this.prewarmer.request(title.id, reason, opts);
+  }
+
+  async typeaheadEntries(): Promise<IndexEntry[]> {
+    return this.call<IndexEntry[]>(API.index);
+  }
+  async markWatched(title: TitleSummary, watched: boolean, episodeId?: string): Promise<void> {
+    await this.call(API.watched, { method: 'POST', body: JSON.stringify({ titleId: title.id, watched, episodeId }) });
+  }
+  getCollection(id: string) {
+    return this.call<{ id: string; name: string; overview: string; backdrop: TitleSummary['backdrop']; items: TitleSummary[] }>(API.collection(id));
+  }
+  remoteDevices(): Promise<RemoteDevice[]> {
+    return this.call(API.remoteDevices);
+  }
+  async remoteCommand(deviceId: string, command: RemoteCommand, seekSec?: number): Promise<void> {
+    await this.call(API.remoteCommand(deviceId), { method: 'POST', body: JSON.stringify({ command, seekSec }) });
+  }
+  async handoff(deviceId: string, titleId: string, opts: { episodeId?: string; startSec?: number; lane?: Lane } = {}): Promise<void> {
+    await this.call(API.handoff(deviceId), { method: 'POST', body: JSON.stringify({ titleId, ...opts }) });
+  }
+  watchTogether(): WatchTogether {
+    const call = this.call.bind(this);
+    const base = this.base;
+    let current: WatchGroup | null = null;
+    return {
+      list: () => call<WatchGroup[]>(API.together),
+      create: async (name) => (current = await call<WatchGroup>(API.together, { method: 'POST', body: JSON.stringify({ name }) })),
+      join: async (id) => {
+        await call(API.togetherJoin(id), { method: 'POST' });
+        current = (await call<WatchGroup[]>(API.together)).find((g) => g.id === id) ?? { id, name: 'Watch together', participants: [], state: 'Idle' };
+        return current;
+      },
+      leave: async () => void (await call(API.togetherCommand, { method: 'POST', body: JSON.stringify({ cmd: 'leave' }) })),
+      setQueue: async (itemId, startSec) => void (await call(API.togetherCommand, { method: 'POST', body: JSON.stringify({ cmd: 'queue', itemId, positionSec: startSec }) })),
+      pause: async () => void (await call(API.togetherCommand, { method: 'POST', body: JSON.stringify({ cmd: 'pause' }) })),
+      unpause: async () => void (await call(API.togetherCommand, { method: 'POST', body: JSON.stringify({ cmd: 'unpause' }) })),
+      seek: async (positionSec) => void (await call(API.togetherCommand, { method: 'POST', body: JSON.stringify({ cmd: 'seek', positionSec }) })),
+      subscribe: (cb) => {
+        // EventSource can't send headers: trade the session for a single-use 60 s token first
+        let es: EventSource | null = null;
+        let closed = false;
+        void call<{ token: string }>(API.togetherToken, { method: 'POST' }).then(({ token }) => {
+          if (closed) return;
+          es = new EventSource(`${base}${API.togetherEvents}?t=${encodeURIComponent(token)}`);
+          wire(es);
+        });
+        const wire = (es: EventSource) => {
+        es.addEventListener('SyncPlayCommand', (m) => {
+          const d = JSON.parse((m as MessageEvent).data) as { Command?: string; PositionTicks?: number };
+          const positionSec = (d.PositionTicks ?? 0) / 1e7;
+          if (d.Command === 'Pause') cb({ type: 'pause', positionSec });
+          else if (d.Command === 'Unpause') cb({ type: 'unpause', positionSec });
+          else if (d.Command === 'Seek') cb({ type: 'seek', positionSec });
+        });
+        es.addEventListener('SyncPlayGroupUpdate', () => cb({ type: 'group', group: current ?? undefined }));
+        };
+        return () => {
+          closed = true;
+          es?.close();
+        };
+      },
+    };
+  }
+
+  // client-side conveniences, per profile
+  private key(k: string) {
+    return `live.${this.profile?.id ?? 'anon'}.${k}`;
+  }
+  recentSearches(): string[] {
+    return load<string[]>(this.key('recent'), []);
+  }
+  addRecentSearch(q: string): void {
+    const v = q.trim();
+    if (!v) return;
+    save(this.key('recent'), [v, ...this.recentSearches().filter((x) => x.toLowerCase() !== v.toLowerCase())].slice(0, 8));
+  }
+  clearRecentSearches(): void {
+    save(this.key('recent'), []);
+  }
+  getSettings(): Settings {
+    return { ...DEFAULT_SETTINGS, ...load<Partial<Settings>>(this.key('settings'), {}) };
+  }
+  saveSettings(s: Settings): void {
+    save(this.key('settings'), s);
+  }
+  getDownloads(): Download[] {
+    return load<Download[]>(this.key('downloads'), []);
+  }
+  queueDownload(d: Omit<Download, 'progress' | 'state'>): void {
+    // Offline downloads need the native shell (iOS/Android) or a Cache Storage based downloader; tracked as a known gap.
+    save(this.key('downloads'), [...this.getDownloads(), { ...d, progress: 0, state: 'queued' }]);
+  }
+  removeDownload(titleId: string, episodeId?: string): void {
+    save(this.key('downloads'), this.getDownloads().filter((x) => !(x.titleId === titleId && x.episodeId === episodeId)));
+  }
+  notifications(): AppNotification[] {
+    return load<AppNotification[]>(this.key('notifications'), []);
+  }
+  markNotificationsRead(): void {
+    save(this.key('notifications'), this.notifications().map((n) => ({ ...n, read: true })));
+  }
+}

@@ -1,0 +1,38 @@
+// Title-detail prefetch on focus dwell (300 ms): by the time Enter is pressed the page data is usually in hand.
+import type { CinemaSource, TitleDetail, TitleKind } from '../../../shared/types';
+
+const TTL = 60_000;
+const cache = new Map<string, { p: Promise<TitleDetail>; at: number; v: number }>();
+let version = 0;
+let timer: ReturnType<typeof setTimeout> | undefined;
+
+export function invalidateTitles(): void {
+  version++;
+}
+
+export function getTitleCached(source: CinemaSource, kind: TitleKind, id: string): Promise<TitleDetail> {
+  const key = `${kind}:${id}`;
+  const hit = cache.get(key);
+  if (hit && hit.v === version && Date.now() - hit.at < TTL) return hit.p;
+  const p = source.getTitle(kind, id);
+  p.catch(() => cache.delete(key));
+  cache.set(key, { p, at: Date.now(), v: version });
+  if (cache.size > 60) cache.delete(cache.keys().next().value as string);
+  return p;
+}
+
+/**
+ * Call on every focus; only the title still focused after `ms` is fetched. The same dwell tells the BFF to put the
+ * title's head + tail into the NAS's RAM head store and pre-compute its PlaybackInfo (so Play starts from RAM).
+ */
+export function dwellPrefetch(source: CinemaSource, kind: TitleKind, id: string, ms = 300, episodeId?: string): void {
+  clearTimeout(timer);
+  timer = setTimeout(() => {
+    void getTitleCached(source, kind, id).catch(() => {});
+    source.hintPlay?.(id, episodeId);
+  }, ms);
+}
+
+export function cancelDwell(): void {
+  clearTimeout(timer);
+}

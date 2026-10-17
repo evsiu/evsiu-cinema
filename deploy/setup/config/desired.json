@@ -1,0 +1,19 @@
+{
+  "//": "Non-secret choices for evsiu-setup, deep-merged over src/desired.ts DEFAULTS (arrays replace). Secrets live in ../.env only.",
+  "jellyfin": {
+    "serverName": "evsiu",
+    "remoteBitrateMbps": 16,
+    "users": [
+      { "name": "Guest", "passwordEnv": "JELLYFIN_GUEST_PASSWORD", "remoteMbps": 8, "maxSessions": 2, "liveTv": true }
+    ]
+  },
+  "seerr": {
+    "applicationUrl": "https://requests.evsiu.com",
+    "defaultRole": "family",
+    "//roles": "Jellyfin user name → admin | family | kids | guest. Unlisted users get defaultRole.",
+    "roles": { "Kids": "kids", "Guest": "guest" },
+    "quotas": { "movie": { "limit": 10, "days": 7 }, "tv": { "limit": 4, "days": 7 } }
+  },
+  "maintainerr": { "onDemandDeleteAfterDays": 30, "prewarmUnwatchedDays": 2 },
+  "bazarr": { "languages": ["en"] }
+}

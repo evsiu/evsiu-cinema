@@ -1,0 +1,10 @@
+seerr-team/seerr@f88515baa00119643144faaf0acda8764d7f4a31 seerr-api.yml
+Radarr/Radarr branch develop, src/Radarr.Api.V3/openapi.json (fetched 2026-10-13, sha256 95ea9062485118d6) -> radarr-openapi.json
+Sonarr/Sonarr branch v5-develop, src/Sonarr.Api.V3/openapi.json (fetched 2026-10-13, sha256 4e09e24d327b2713) -> sonarr-openapi.json
+
+Round 6
+- contracts/trash-ids.json: trash_ids + names + default scores of the TRaSH custom formats and quality profiles used by
+  config/recyclarr.yml, extracted from https://github.com/TRaSH-Guides/Guides at 14a4166673996301e588a4f70d03b9cfb760b50f
+  (2026-10-12), docs/json/{radarr,sonarr}/{cf,quality-profiles}/*.json.
+- contracts/recyclarr-schema/: Recyclarr's YAML config JSON schema (schemas/config-schema.json + schemas/config/*.json)
+  from https://github.com/recyclarr/recyclarr at f381ee0f02acbe3620286b59cfe2c898180ff6e1 (2026-10-14).

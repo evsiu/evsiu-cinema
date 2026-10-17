@@ -1,0 +1,176 @@
+// The BFF HTTP contract between LiveSource (browser) and server/ (Node). All paths are under /api.
+import type { Availability, PrepareEvent, PrepareStep, Profile } from './types';
+
+export const API = {
+  config: '/api/config',
+  profiles: '/api/profiles',
+  login: '/api/login',
+  logout: '/api/logout',
+  home: '/api/home',
+  kindHome: (kind: 'movie' | 'show') => `/api/home/${kind}`,
+  service: (id: string) => `/api/service/${encodeURIComponent(id)}`,
+  browse: '/api/browse',
+  genres: '/api/genres',
+  genre: (id: string) => `/api/genre/${encodeURIComponent(id)}`,
+  title: (kind: string, id: string) => `/api/title/${kind}/${encodeURIComponent(id)}`,
+  similar: (kind: string, id: string) => `/api/title/${kind}/${encodeURIComponent(id)}/similar`,
+  person: (id: string) => `/api/person/${encodeURIComponent(id)}`,
+  search: '/api/search',
+  sports: '/api/sports',
+  live: '/api/live',
+  myList: '/api/mylist',
+  rate: '/api/rate',
+  continueItem: (titleId: string) => `/api/continue/${encodeURIComponent(titleId)}`,
+  request: '/api/request',
+  status: (titleId: string) => `/api/status/${encodeURIComponent(titleId)}`,
+  play: (titleId: string) => `/api/play/${encodeURIComponent(titleId)}`,
+  report: '/api/playback/report',
+  image: '/api/img',
+  stream: '/api/stream',
+  prewarm: '/api/prewarm',
+  watched: '/api/watched',
+  collection: (id: string) => `/api/collection/${encodeURIComponent(id)}`,
+  index: '/api/index',
+  probe: '/api/probe',
+  throughput: '/api/throughput',
+  remoteDevices: '/api/remote/devices',
+  remoteCommand: (id: string) => `/api/remote/${encodeURIComponent(id)}/command`,
+  handoff: (id: string) => `/api/remote/${encodeURIComponent(id)}/handoff`,
+  together: '/api/together',
+  togetherJoin: (id: string) => `/api/together/${encodeURIComponent(id)}/join`,
+  togetherCommand: '/api/together/command',
+  togetherEvents: '/api/together/events',
+  togetherToken: '/api/together/token',
+  warm: (id: string) => `/api/warm/${encodeURIComponent(id)}`,
+  // ---------- round 5 ----------
+  hint: '/api/hint',
+  ledgerExport: '/api/ledger/export',
+  ledgerImport: '/api/ledger/import',
+  liveFavorite: '/api/live/favorite',
+  liveRecord: '/api/live/record',
+  liveTimer: (id: string) => `/api/live/timer/${encodeURIComponent(id)}`,
+  liveRecordings: '/api/live/recordings',
+  adminProfiles: '/api/admin/profiles',
+  adminProfile: (id: string) => `/api/admin/profiles/${encodeURIComponent(id)}`,
+  profileImage: (id: string) => `/api/profiles/${encodeURIComponent(id)}/image`,
+  adminInvites: '/api/admin/invites',
+  adminInvite: (id: string) => `/api/admin/invites/${encodeURIComponent(id)}`,
+  invite: (code: string) => `/api/invite/${encodeURIComponent(code)}`,
+  inviteRedeem: (code: string) => `/api/invite/${encodeURIComponent(code)}/redeem`,
+  adminProtected: '/api/admin/protected',
+  adminProtectedSync: '/api/admin/protected/sync',
+  adminAudit: '/api/admin/audit',
+  adminHeadStore: '/api/admin/headstore',
+  adminBackup: '/api/admin/backup',
+  twoFactor: '/api/2fa',
+  twoFactorSetup: '/api/2fa/setup',
+  twoFactorConfirm: '/api/2fa/confirm',
+  twoFactorVerify: '/api/2fa/verify',
+  twoFactorDisable: '/api/2fa/disable',
+} as const;
+
+/** error codes in `{ error, code }` bodies the client acts on */
+export type ApiErrorCode = 'mfa_required' | 'mfa_enrol' | 'stream_limit' | 'rate_limited';
+
+export const SESSION_HEADER = 'x-evsiu-session';
+
+export interface ConfigResponse {
+  mode: 'mock' | 'live';
+  serverName: string;
+  version: string;
+  seerr: boolean;
+  /** how this request reached the BFF: home network / Tailscale, or the Cloudflare tunnel */
+  via?: 'lan' | 'tunnel';
+  /** false when video may not stream over this path (tunnel) */
+  streaming?: boolean;
+}
+
+export interface LoginRequest {
+  profileId: string;
+  /** Jellyfin password (or PIN for passwordless users configured with an app PIN) */
+  pin?: string;
+}
+
+export interface LoginResponse {
+  session: string;
+  profile: Profile;
+}
+
+export interface MyListRequest {
+  titleId: string;
+  on: boolean;
+}
+
+export interface RequestBody {
+  titleId: string;
+  seasons?: number[];
+  lane?: 'now' | 'best';
+}
+
+export interface PrewarmBody {
+  titleId: string;
+  reason: 'title-open' | 'play-focus' | 'next-episode' | 'continue-watching';
+  season?: number;
+  episodeId?: string;
+}
+
+export interface StatusResponse {
+  titleId: string;
+  availability: Availability;
+  event: PrepareEvent;
+  jellyfinId?: string;
+}
+
+export interface ReportBody {
+  itemId: string;
+  mediaSourceId: string;
+  playSessionId: string;
+  positionSec: number;
+  event: 'start' | 'progress' | 'pause' | 'stop';
+  audioIndex?: number;
+  subtitleIndex?: number;
+}
+
+/**
+ * Derive a pipeline step from what Seerr + Jellyfin tell us while polling.
+ * NzbDav "downloads" complete almost instantly (the release is mounted, not downloaded), so a PROCESSING item whose
+ * download is already at 100% is reported as `mounted`.
+ */
+export function prepareEventFrom(av: Availability, hasDownload: boolean, tierHint?: 'usenet' | 'torrent'): PrepareEvent {
+  const tier = av.tier ?? tierHint;
+  const pct = Math.round((av.progress ?? 0) * 100);
+  let step: PrepareStep;
+  let message: string;
+  let progress: number;
+  switch (av.state) {
+    case 'ready':
+    case 'partial':
+      return { step: 'ready', progress: 1, message: 'Ready', tier };
+    case 'requested':
+      return { step: 'requested', progress: 0.05, message: 'Requested · waiting for approval', tier };
+    case 'unavailable':
+      return { step: 'failed', progress: 0, message: av.note ?? 'Unavailable', tier };
+    case 'ondemand':
+      return { step: av.note ? 'failed' : 'requested', progress: 0.02, message: av.note ?? 'Requesting…', tier };
+    case 'preparing':
+    default:
+      if (av.note === 'Adding to library') {
+        step = 'library';
+        message = 'Adding to Jellyfin library';
+        progress = 0.92;
+      } else if (!hasDownload) {
+        step = 'searching';
+        message = 'Searching indexers';
+        progress = 0.18;
+      } else if ((av.progress ?? 0) >= 0.99) {
+        step = 'mounted';
+        message = 'Mounted via NzbDav · streaming, no download needed';
+        progress = 0.75;
+      } else {
+        step = tier === 'torrent' ? 'downloading' : 'found';
+        message = tier === 'torrent' ? `Downloading · ${pct}%` : tier === 'usenet' ? `Release found (Usenet) · ${pct}%` : `Release found · ${pct}%`;
+        progress = 0.3 + (av.progress ?? 0) * 0.55;
+      }
+      return { step, progress, message, tier, etaSec: av.etaSec };
+  }
+}

@@ -1,0 +1,158 @@
+// Smaller pages: Genre, My List, Sports, Live guide, Downloads.
+import { useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { useApp, useData } from '../app/context';
+import { proc } from '../art/procedural';
+import { RowView, TitleGrid } from '../components/cards';
+import { Icon } from '../components/Icon';
+import { Art, AvailabilityMark, ErrorNote, ProgressBar, Spinner } from '../components/ui';
+import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
+
+export function GenrePage() {
+  const { id } = useParams();
+  const { source } = useApp();
+  const { data, error, reload } = useData(() => source.getGenre(id!), [id]);
+  useInitialFocus(data?.rows[0] ? `ROW-${data.rows[0].id}-0` : null, [id, !!data]);
+  if (error) return <ErrorNote error={error} retry={reload} />;
+  if (!data) return <Spinner />;
+  return (
+    <div className="page genre-page" data-testid="genre-page">
+      <header className="genre-head">
+        <Art image={proc(data.genre.seed, data.genre.name, 'backdrop')} className="genre-bg" eager />
+        <div className="scrim-bottom" />
+        <h1 className="page-title">{data.genre.name}</h1>
+      </header>
+      <div className="rows">
+        {data.rows.map((r, i) => (
+          <RowView key={r.id} row={r} index={i} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function MyListPage() {
+  const { source, profile } = useApp();
+  const { data } = useData(() => source.getMyList(), [profile?.id]);
+  useInitialFocus(data?.length ? 'MYLIST-0' : null, [!!data]);
+  return (
+    <div className="page mylist-page" data-testid="mylist-page">
+      <h1 className="page-title">My List</h1>
+      <p className="muted page-sub">Titles on your NAS are saved as Jellyfin favourites; on-demand titles go to your Seerr watchlist.</p>
+      {data ? <TitleGrid items={data} focusPrefix="MYLIST" empty="Add titles with + and they will wait for you here." /> : <Spinner />}
+    </div>
+  );
+}
+
+export function SportsPage() {
+  const { source, settings, setSettings } = useApp();
+  const nav = useNavigate();
+  const { data } = useData(() => source.getSports(), []);
+  useInitialFocus(data?.length ? 'SPORT-0' : null, [!!data]);
+  if (!data) return <Spinner />;
+  const groups = [
+    { k: 'live', label: 'Live now' },
+    { k: 'upcoming', label: 'Upcoming' },
+    { k: 'replay', label: 'Replays' },
+  ];
+  let idx = 0;
+  return (
+    <div className="page sports-page" data-testid="sports-page">
+      <h1 className="page-title">Sports</h1>
+      <p className="muted page-sub">Events come from Sportarr leagues you follow. Replays and upcoming events play on demand.</p>
+      <FocusSection focusKey="SPORTS-tools" className="page-tools" row>
+        <Focusable className="chip" onEnter={() => setSettings({ ...settings, spoilerFree: !settings.spoilerFree })} testId="spoiler-toggle" selected={!settings.spoilerFree}>
+          <Icon name="eye" size={16} /> Scores {settings.spoilerFree ? 'hidden' : 'shown'}
+        </Focusable>
+        {data.filter((e) => e.status !== 'upcoming').length > 1 && (
+          <Focusable
+            className="chip"
+            onEnter={() => nav(`/multiview?ids=${data.filter((e) => e.status !== 'upcoming').map((e) => encodeURIComponent(e.id)).join(',')}`)}
+            testId="multiview-open"
+          >
+            <Icon name="grid4" size={16} /> Multiview
+          </Focusable>
+        )}
+      </FocusSection>
+      {!data.length && <p className="empty">No sports on this profile.</p>}
+      {groups.map((g) => {
+        const items = data.filter((e) => e.status === g.k);
+        if (!items.length) return null;
+        return (
+          <FocusSection key={g.k} focusKey={`SPORTS-${g.k}`} className="row" row>
+            <div className="row-head">
+              <h2 className="row-title">{g.label}</h2>
+            </div>
+            <div className="row-track">
+              {items.map((e) => {
+                const i = idx++;
+                return (
+                  <Focusable key={e.id} as="div" focusKey={`SPORT-${i}`} className="card land-card event-card" onEnter={() => nav(e.channel?.live ? `/play/${encodeURIComponent(e.channel.id)}?channel=1` : `/play/${e.id}?event=1`)} testId={`event-${e.id}`}>
+                    <div className="card-art land">
+                      <Art image={e.art} />
+                      <div className="land-scrim" />
+                      {e.status === 'live' && <span className="live-pill">LIVE</span>}
+                    </div>
+                    <div className="card-meta">
+                      <span className="card-caption">{e.league}</span>
+                      <span className="card-title">{e.title}</span>
+                      <span className="card-caption">
+                        {new Date(e.startsAt).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}
+                      </span>
+                      {e.channel && (
+                        <span className={`card-caption live-link${e.channel.live ? ' on' : ''}`} data-testid={`event-channel-${e.id}`}>
+                          {e.channel.live ? '● Live on' : 'Airs on'} {e.channel.number} · {e.channel.name}
+                        </span>
+                      )}
+                      {e.score && (
+                        <span className={`card-caption score${settings.spoilerFree ? ' hidden' : ''}`} data-testid={`score-${e.id}`}>
+                          {settings.spoilerFree ? 'Score hidden' : e.score}
+                        </span>
+                      )}
+                      <AvailabilityMark a={e.availability} compact />
+                    </div>
+                  </Focusable>
+                );
+              })}
+            </div>
+          </FocusSection>
+        );
+      })}
+    </div>
+  );
+}
+
+export function DownloadsPage() {
+  const { source } = useApp();
+  const nav = useNavigate();
+  const [list, setList] = useState(source.getDownloads());
+  useEffect(() => {
+    const t = setInterval(() => setList([...source.getDownloads()]), 500);
+    return () => clearInterval(t);
+  }, [source]);
+  useInitialFocus(list.length ? 'DL-0' : null, [list.length > 0]);
+  return (
+    <div className="page downloads-page" data-testid="downloads-page">
+      <h1 className="page-title">Downloads</h1>
+      <p className="muted page-sub">For phones and tablets: watch offline, progress syncs back when you reconnect.</p>
+      {list.length === 0 && <p className="empty">Nothing downloaded. Use the download button on a movie or episode.</p>}
+      <FocusSection focusKey="DOWNLOADS" className="downloads">
+        {list.map((d, i) => (
+          <div key={d.titleId + (d.episodeId ?? '')} className="download">
+            <Focusable as="div" focusKey={`DL-${i}`} className="download-main" onEnter={() => d.state === 'done' && nav(`/play/${d.titleId}${d.episodeId ? `?episode=${d.episodeId}` : ''}`)}>
+              <span className="card-title">{d.label}</span>
+              <span className="card-caption">
+                {d.sizeMb} MB · {d.state === 'done' ? 'Downloaded' : d.state === 'queued' ? 'Queued' : `${Math.round(d.progress * 100)}%`}
+              </span>
+              {d.state !== 'done' && <ProgressBar value={d.progress} />}
+            </Focusable>
+            <Focusable className="btn btn-icon" label="Delete download" onEnter={() => (source.removeDownload(d.titleId, d.episodeId), setList([...source.getDownloads()]))}>
+              <Icon name="trash" size={18} />
+            </Focusable>
+          </div>
+        ))}
+      </FocusSection>
+      {list.some((d) => d.state === 'done') && <p className="muted">Downloaded titles stay playable offline.</p>}
+    </div>
+  );
+}

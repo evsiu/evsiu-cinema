@@ -1,0 +1,230 @@
+// Progress ledger ↔ Jellyfin. Jellyfin keeps per-user state keyed by its own item id, which changes when Maintainerr
+// evicts a title and it is re-requested later. The ledger (state.ts, keyed by TMDB/TVDB ids) is the durable copy:
+//   • every progress/stop report is recorded (latest timestamp wins, "played" is sticky — shared/ledger.ts);
+//   • on login, the user's resumable/played items are imported from Jellyfin (other clients: Swiftfin, Infuse…);
+//   • when an item (re)appears under a new id, the ledger's state is written back into Jellyfin's UserData
+//     (POST /UserItems/{itemId}/UserData), so every client resumes at the right place;
+//   • Continue Watching / Up Next include titles that are NOT on the NAS any more ("On demand").
+import type { BaseItemDto } from './jellyfin';
+import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/index.js';
+import { episodeKey, episodeKeys, movieKey, needsWriteBack, parseKey, resumable, titleKeyOf, userDataFor, type LedgerEvent, type LedgerRow } from '../../shared/ledger';
+import type { JellyfinAdapter } from './jellyfin';
+import type { ProgressLedger } from './state';
+import type { IndexedItem } from './tmdbindex';
+
+export interface PlayMeta {
+  key: string;
+  keys: string[];
+  kind: 'movie' | 'episode';
+  tmdb?: number;
+  tvdb?: number;
+  season?: number;
+  episode?: number;
+  title?: string;
+  episodeTitle?: string;
+  durationSec?: number;
+}
+
+interface ActivePlay extends PlayMeta {
+  profile: string;
+  itemId: string;
+}
+
+const ticks = (sec: number) => Math.round(sec * 10_000_000);
+const secs = (t?: number | null) => (t ? t / 10_000_000 : 0);
+const num = (v: unknown) => Number(v ?? 0) || undefined;
+
+export class ProgressService {
+  private active = new Map<string, ActivePlay>();
+  private imported = new Map<string, number>();
+  /** write-backs done (for tests and the admin page) */
+  readonly log: { at: number; profile: string; key: string; itemId: string; positionSec: number; played: boolean }[] = [];
+
+  constructor(private jf: JellyfinAdapter, readonly ledger: ProgressLedger, private serverKey: string | undefined, private now: () => number = Date.now) {}
+
+  /** the token used to read/write another user's data: the server API key when configured */
+  private tok(userToken?: string): string {
+    return this.serverKey ?? userToken ?? '';
+  }
+
+  /** Stable ledger key for a Jellyfin movie or episode (the series supplies TMDB/TVDB ids for episodes). */
+  metaFor(item: BaseItemDto, series?: BaseItemDto | { tmdb?: number; tvdb?: number; name?: string }): PlayMeta | null {
+    const durationSec = secs(item.RunTimeTicks) || undefined;
+    if (item.Type === BaseItemKind.Movie) {
+      const tmdb = num(item.ProviderIds?.Tmdb);
+      if (!tmdb) return null;
+      const key = movieKey(tmdb);
+      return { key, keys: [key], kind: 'movie', tmdb, title: item.Name ?? undefined, durationSec };
+    }
+    if (item.Type === BaseItemKind.Episode) {
+      const ids = series ? ('Id' in series || 'ProviderIds' in series ? { tmdb: num((series as BaseItemDto).ProviderIds?.Tmdb), tvdb: num((series as BaseItemDto).ProviderIds?.Tvdb), name: (series as BaseItemDto).Name ?? undefined } : (series as { tmdb?: number; tvdb?: number; name?: string })) : {};
+      const s = item.ParentIndexNumber ?? 1;
+      const e = item.IndexNumber;
+      if (e === undefined || e === null) return null;
+      const key = episodeKey(ids, s, e);
+      if (!key) return null;
+      return { key, keys: episodeKeys(ids, s, e), kind: 'episode', tmdb: ids.tmdb, tvdb: ids.tvdb, season: s, episode: e, title: ids.name ?? item.SeriesName ?? undefined, episodeTitle: item.Name ?? undefined, durationSec };
+    }
+    return null;
+  }
+
+  /**
+   * Before a play: reconcile the ledger with Jellyfin's copy for this item and return where to start.
+   * Ledger newer (or the item id changed: a re-import) → write back into Jellyfin. Jellyfin newer (another client)
+   * → record it in the ledger. Returns the resume position in seconds, 0 for "start over", undefined = no opinion.
+   */
+  async beforePlay(profile: string, userToken: string, meta: PlayMeta, item: BaseItemDto): Promise<number | undefined> {
+    let row = this.ledger.find(profile, meta.keys);
+    const ud = item.UserData;
+    const jf = { positionSec: secs(ud?.PlaybackPositionTicks), played: !!ud?.Played };
+    const jfAt = Date.parse(ud?.LastPlayedDate ?? '') || 0;
+    if (!row) {
+      if (jf.positionSec > 0 || jf.played) row = this.ledger.record(profile, { ...this.ev(meta, jfAt || this.now(), 'jellyfin'), positionSec: jf.positionSec, played: jf.played || undefined, itemId: item.Id ?? undefined });
+      return row && resumable(row) ? row.positionSec : undefined;
+    }
+    const differs = needsWriteBack(row, jf);
+    if (differs && (row.updatedAt >= jfAt || row.itemId !== item.Id)) {
+      await this.writeBack(profile, userToken, row, item.Id!);
+    } else if (differs && jfAt > row.updatedAt) {
+      row = this.ledger.record(profile, { ...this.ev(meta, jfAt, 'jellyfin'), positionSec: jf.positionSec, played: jf.played || undefined, itemId: item.Id ?? undefined });
+    } else if (row.itemId !== item.Id && item.Id) this.ledger.markSynced(profile, row.key, item.Id, this.now());
+    return resumable(row) ? row.positionSec : row.played && row.positionSec === 0 ? 0 : undefined;
+  }
+
+  private ev(meta: PlayMeta, at: number, source: LedgerEvent['source']): LedgerEvent {
+    return { key: meta.key, kind: meta.kind, tmdb: meta.tmdb, tvdb: meta.tvdb, season: meta.season, episode: meta.episode, title: meta.title, episodeTitle: meta.episodeTitle, durationSec: meta.durationSec, at, source };
+  }
+
+  async writeBack(profile: string, userToken: string | undefined, row: LedgerRow, itemId: string): Promise<void> {
+    await this.jf.writeUserData(this.tok(userToken), profile, itemId, userDataFor(row));
+    this.ledger.markSynced(profile, row.key, itemId, this.now());
+    this.log.push({ at: this.now(), profile, key: row.key, itemId, positionSec: row.positionSec, played: row.played });
+    if (this.log.length > 500) this.log.shift();
+  }
+
+  begin(playSessionId: string, profile: string, itemId: string, meta: PlayMeta): void {
+    this.active.set(playSessionId, { ...meta, profile, itemId });
+    if (this.active.size > 2000) this.active.delete(this.active.keys().next().value as string);
+  }
+
+  /** progress / pause / stop reports from our player */
+  report(profile: string, playSessionId: string, positionSec: number, event: 'start' | 'progress' | 'pause' | 'stop'): LedgerRow | null {
+    const a = this.active.get(playSessionId);
+    if (!a || a.profile !== profile) return null;
+    if (event === 'stop') this.active.delete(playSessionId);
+    if (event === 'start' && positionSec <= 0) return null;
+    const row = this.ledger.record(profile, { ...this.ev(a, this.now(), 'report'), positionSec, itemId: a.itemId });
+    // Jellyfin gets the same report from us, so its copy matches
+    this.ledger.markSynced(profile, row.key, a.itemId, this.now());
+    return row;
+  }
+
+  /** explicit watched / unwatched from the app */
+  mark(profile: string, meta: PlayMeta, played: boolean, itemId?: string): LedgerRow {
+    return this.ledger.record(profile, { ...this.ev(meta, this.now(), 'manual'), played, explicit: true, itemId });
+  }
+
+  /** Pull the user's resumable + played items from Jellyfin into the ledger (at most every 6 h per profile). */
+  async importFromJellyfin(profile: string, userToken: string, force = false): Promise<number> {
+    const last = this.imported.get(profile) ?? 0;
+    if (!force && this.now() - last < 6 * 3600_000) return 0;
+    this.imported.set(profile, this.now());
+    const [res, played] = await Promise.all([this.jf.progressItems(userToken, profile, 'resumable', 500), this.jf.progressItems(userToken, profile, 'played', 5000)]);
+    const seriesIds = [...new Set([...res, ...played].filter((i) => i.Type === BaseItemKind.Episode && i.SeriesId).map((i) => i.SeriesId!))];
+    const series = seriesIds.length ? await this.jf.providerIds(userToken, profile, seriesIds) : new Map();
+    const evs: LedgerEvent[] = [];
+    const seen = new Map<string, string>();
+    for (const it of [...res, ...played]) {
+      const meta = this.metaFor(it, it.SeriesId ? series.get(it.SeriesId) : undefined);
+      if (!meta || !it.Id) continue;
+      const ud = it.UserData;
+      const at = Date.parse(ud?.LastPlayedDate ?? '') || 0;
+      if (!at) continue;
+      const pos = secs(ud?.PlaybackPositionTicks);
+      if (pos > 0) evs.push({ ...this.ev(meta, at, 'jellyfin'), positionSec: pos, itemId: it.Id });
+      if (ud?.Played) evs.push({ ...this.ev(meta, at, 'jellyfin'), played: true, itemId: it.Id });
+      seen.set(meta.key, it.Id);
+    }
+    const n = this.ledger.recordMany(profile, evs);
+    for (const [key, itemId] of seen) this.ledger.markSynced(profile, key, itemId, this.now());
+    return n;
+  }
+
+  /**
+   * The TMDB→Jellyfin index changed (new items, or an existing TMDB id now points at a different item: evicted and
+   * re-imported). For every ledger title affected, write the ledger's state into the new item(s) for every profile.
+   * `prev` null = first index since start (reconcile everything the ledger knows).
+   */
+  async onIndexChange(prev: Map<string, IndexedItem[]> | null, next: Map<string, IndexedItem[]>): Promise<number> {
+    let n = 0;
+    const titles = new Set(this.ledger.all().map((r) => titleKeyOf(r.key)));
+    for (const tk of titles) {
+      const pk = parseKey(tk);
+      if (!pk || pk.db !== 'tmdb') continue;
+      const ixKey = `${pk.kind === 'movie' ? 'movie' : 'tv'}:${pk.id}`;
+      const now = next.get(ixKey);
+      if (!now?.length) continue;
+      const before = prev?.get(ixKey);
+      if (prev && before && before.map((x) => x.id).join() === now.map((x) => x.id).join()) continue;
+      n += await this.reconcileTitle(tk, now[0].id).catch(() => 0);
+    }
+    return n;
+  }
+
+  /** write the ledger rows of one title into the given Jellyfin item (movie) or its episodes (series) */
+  async reconcileTitle(titleKey: string, itemId: string): Promise<number> {
+    const pk = parseKey(titleKey);
+    if (!pk) return 0;
+    const rows = this.ledger.byTitle(titleKey);
+    let n = 0;
+    if (pk.kind === 'movie') {
+      for (const r of rows) {
+        if (r.itemId === itemId && r.syncedAt && r.syncedAt >= r.updatedAt) continue;
+        const ud = await this.jf.userData(this.tok(), r.profile, itemId).catch(() => undefined);
+        if (needsWriteBack(r, ud ? { positionSec: secs(ud.PlaybackPositionTicks), played: !!ud.Played } : undefined)) {
+          await this.writeBack(r.profile, undefined, r, itemId);
+          n++;
+        } else this.ledger.markSynced(r.profile, r.key, itemId, this.now());
+      }
+      return n;
+    }
+    const byProfile = new Map<string, LedgerRow[]>();
+    for (const r of rows) byProfile.set(r.profile, [...(byProfile.get(r.profile) ?? []), r]);
+    for (const [profile, rs] of byProfile) {
+      const eps = await this.jf.episodes(this.tok(), profile, itemId).catch(() => [] as BaseItemDto[]);
+      for (const r of rs) {
+        const ep = eps.find((e) => (e.ParentIndexNumber ?? 1) === r.season && e.IndexNumber === r.episode);
+        if (!ep?.Id || (r.itemId === ep.Id && r.syncedAt && r.syncedAt >= r.updatedAt)) continue;
+        const ud = ep.UserData;
+        if (needsWriteBack(r, ud ? { positionSec: secs(ud.PlaybackPositionTicks), played: !!ud.Played } : undefined)) {
+          await this.writeBack(profile, undefined, r, ep.Id);
+          n++;
+        } else this.ledger.markSynced(profile, r.key, ep.Id, this.now());
+      }
+    }
+    return n;
+  }
+
+  /** ledger rows worth showing in Continue Watching (in the resume window, not hidden), most recent first */
+  continueRows(profile: string, sinceDays = 120): LedgerRow[] {
+    return this.ledger.list(profile, { since: this.now() - sinceDays * 86_400_000, limit: 300 }).filter((r) => resumable(r));
+  }
+
+  /** series where the profile finished an episode and has nothing in progress: the episode after it */
+  nextUpRows(profile: string, sinceDays = 60): { last: LedgerRow; season: number; episode: number }[] {
+    const rows = this.ledger.list(profile, { since: this.now() - sinceDays * 86_400_000, limit: 1000 }).filter((r) => r.kind === 'episode');
+    const bySeries = new Map<string, LedgerRow[]>();
+    for (const r of rows) bySeries.set(titleKeyOf(r.key), [...(bySeries.get(titleKeyOf(r.key)) ?? []), r]);
+    const out: { last: LedgerRow; season: number; episode: number }[] = [];
+    for (const rs of bySeries.values()) {
+      if (rs.some((r) => resumable(r))) continue;
+      const played = rs.filter((r) => r.played && r.season !== undefined && r.episode !== undefined).sort((a, b) => b.season! - a.season! || b.episode! - a.episode!);
+      if (!played.length || played[0].hidden) continue;
+      out.push({ last: played[0], season: played[0].season!, episode: played[0].episode! + 1 });
+    }
+    return out;
+  }
+
+  /** the Jellyfin user data equivalent for tests / diagnostics */
+  static ticks = ticks;
+}

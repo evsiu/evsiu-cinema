@@ -1,0 +1,43 @@
+import { defineConfig, devices } from '@playwright/test';
+
+const PORT = Number(process.env.E2E_PORT ?? 4318);
+const LIVE_PORT = Number(process.env.E2E_LIVE_PORT ?? 4319);
+
+// E2E runs the production build served by the real BFF in MODE=mock, so the SPA falls back to MockSource
+// (exactly what `docker run -e MODE=mock` does). Chromium only; the preinstalled browser lives in /opt/pw-browsers.
+export default defineConfig({
+  testDir: 'e2e',
+  outputDir: 'test-results/artifacts',
+  timeout: 90_000,
+  expect: { timeout: 15_000 },
+  fullyParallel: false,
+  workers: 1,
+  reporter: [['list'], ['html', { outputFolder: 'test-results/report', open: 'never' }]],
+  use: {
+    baseURL: `http://127.0.0.1:${PORT}`,
+    viewport: { width: 1920, height: 1080 },
+    serviceWorkers: 'block',
+    trace: 'retain-on-failure',
+    launchOptions: { args: ['--autoplay-policy=no-user-gesture-required'] },
+  },
+  projects: [
+    { name: 'mock', testIgnore: /(live|tizen)\.spec/, use: { ...devices['Desktop Chrome'], viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 } },
+    { name: 'live-fake', testMatch: /(live|tizen)\.spec/, use: { ...devices['Desktop Chrome'], viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1, baseURL: `http://127.0.0.1:${LIVE_PORT}` } },
+  ],
+  webServer: [
+    {
+      // production build served by the real BFF in MODE=mock (browser falls back to MockSource)
+      command: `npm run build && npm run build:demo && npm run build:tizen && MODE=mock PORT=${PORT} HOST=127.0.0.1 WEB_DIR=dist/web node server/dist/index.js`,
+      url: `http://127.0.0.1:${PORT}/healthz`,
+      timeout: 240_000,
+      reuseExistingServer: !process.env.CI,
+    },
+    {
+      // the same build behind the BFF in MODE=live, talking to fake Jellyfin + Seerr
+      command: `LIVE_PORT=${LIVE_PORT} NODE_ENV=test npx tsx tests/live-fake/run.ts`,
+      url: `http://127.0.0.1:${LIVE_PORT}/healthz`,
+      timeout: 120_000,
+      reuseExistingServer: false,
+    },
+  ],
+});

@@ -1,0 +1,114 @@
+{
+  "unthrottled": {
+    "coldHeroMs": 396,
+    "homeInteractiveMs": 496,
+    "lcpMs": 284,
+    "keyP50": 18.4,
+    "keyP95": 38.3,
+    "keySamples": 200,
+    "eventTimingP95": 104,
+    "longTasks": 0,
+    "longTaskMs": 0,
+    "glass": "lite",
+    "titleOpenNoDwellMs": 119,
+    "titleOpenDwellMs": 55,
+    "typeaheadMs": 23,
+    "typeahead5kMs": 23,
+    "ttffReadyMs": 1224,
+    "ttffPrewarmMs": 1254
+  },
+  "cpu4x": {
+    "coldHeroMs": 792,
+    "homeInteractiveMs": 1047,
+    "lcpMs": 596,
+    "keyP50": 30.3,
+    "keyP95": 50.2,
+    "keySamples": 200,
+    "eventTimingP95": 112,
+    "longTasks": 6,
+    "longTaskMs": 518,
+    "glass": "lite",
+    "titleOpenNoDwellMs": 195,
+    "titleOpenDwellMs": 109,
+    "typeaheadMs": 78,
+    "typeahead5kMs": 78,
+    "ttffReadyMs": 1540,
+    "ttffPrewarmMs": 1487
+  },
+  "tv": {
+    "coldHeroMs": 773,
+    "homeInteractiveMs": 1337,
+    "lcpMs": 1436,
+    "keyP50": 28,
+    "keyP95": 48.6,
+    "keySamples": 200,
+    "eventTimingP95": 120,
+    "longTasks": 4,
+    "longTaskMs": 445,
+    "glass": "lite",
+    "titleOpenNoDwellMs": 253,
+    "titleOpenDwellMs": 81,
+    "typeaheadMs": 83,
+    "typeahead5kMs": 78,
+    "ttffReadyMs": 1604,
+    "ttffPrewarmMs": 1560
+  },
+  "tvFull": {
+    "coldHeroMs": 850,
+    "homeInteractiveMs": 1329,
+    "lcpMs": 1424,
+    "keyP50": 34,
+    "keyP95": 61.2,
+    "keySamples": 200,
+    "eventTimingP95": 120,
+    "longTasks": 5,
+    "longTaskMs": 451,
+    "glass": "full"
+  },
+  "layers": {
+    "tvCardLayers": {
+      "layers": 67,
+      "layerMB": 133,
+      "keyP95": 81.5,
+      "heapMB": 10.6,
+      "glass": "lite"
+    },
+    "tvNoCardLayers": {
+      "layers": 37,
+      "layerMB": 125,
+      "keyP95": 113.3,
+      "heapMB": 9.9,
+      "glass": "lite"
+    },
+    "tvFullEffects": {
+      "layers": 70,
+      "layerMB": 193,
+      "keyP95": 195.1,
+      "heapMB": 7.2,
+      "glass": "full"
+    },
+    "desktopCardLayers": {
+      "layers": 71,
+      "layerMB": 134,
+      "keyP95": 44,
+      "heapMB": 7.2,
+      "glass": "lite"
+    },
+    "desktopNoCardLayers": {
+      "layers": 41,
+      "layerMB": 127,
+      "keyP95": 47.2,
+      "heapMB": 9.9,
+      "glass": "lite"
+    }
+  },
+  "once": {
+    "imageKBHome": 171,
+    "imageRequestsHome": 19,
+    "heapMB": 3.9
+  },
+  "label": "after (round 4)",
+  "at": "2026-10-14T00:52:06.361Z",
+  "browseSec": 300,
+  "chromium": "141.0.7390.37"
+}

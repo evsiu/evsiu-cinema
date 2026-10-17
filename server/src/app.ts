@@ -1,0 +1,446 @@
+// Fastify BFF: serves the built SPA and /api/*. Secrets (Jellyfin API key, Seerr API key, user tokens) never leave here.
+import { createHash, randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import fastifyCompress from '@fastify/compress';
+import { Readable } from 'node:stream';
+import fastifyStatic from '@fastify/static';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import { API, SESSION_HEADER, type ConfigResponse, type LoginRequest, type MyListRequest, type ReportBody, type RequestBody } from '../../shared/api';
+import type { BrowseFilters, Rating, TitleKind } from '../../shared/types';
+import { HttpError, LiveCatalog, type PlayOptions, type Session } from './catalog';
+import { LoginGuard, Signer, TokenStore, loadSecret, signImageUrls, viaTunnel } from './security';
+import type { Config } from './config';
+import { annotateBlurhash, ImageCache, pickFormat } from './images';
+import { ThroughputEstimator } from '../../shared/quality/smartstart';
+import type { PrewarmBody } from '../../shared/api';
+import type { Lane, RemoteCommand } from '../../shared/types';
+import { JellyfinAdapter } from './jellyfin';
+import { Warmer, warmConfigFromEnv } from './warm';
+import { SeerrClient } from './seerr';
+import { clientIp, inAny, networkOf, RateLimiter } from './ratelimit';
+import { ProfileAdmin } from './profiles';
+import { KeepTagSync } from './keeptag';
+import { SecretBox } from './totp';
+import { registerRound5 } from './routes5';
+import { parseRange } from './headstore';
+import { execFile } from 'node:child_process';
+
+export interface AppDeps {
+  fetchImpl?: typeof fetch;
+  warmer?: Warmer;
+}
+
+export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: FastifyInstance; catalog: LiveCatalog | null }> {
+  // forwarding headers are believed only from the configured proxies (NPM / cloudflared on the Docker network)
+  const app = Fastify({ logger: process.env.NODE_ENV === 'test' ? false : { level: process.env.LOG_LEVEL ?? 'info' }, trustProxy: (addr: string) => inAny(addr, cfg.trustedProxies), forceCloseConnections: true });
+  const fetchImpl = deps.fetchImpl ?? fetch;
+
+  if (cfg.corsOrigins.length) {
+    app.addHook('onRequest', async (req, reply) => {
+      const origin = req.headers.origin;
+      if (!origin || !(cfg.corsOrigins.includes('*') || cfg.corsOrigins.includes(origin))) return;
+      reply.header('Access-Control-Allow-Origin', origin).header('Vary', 'Origin');
+      reply.header('Access-Control-Allow-Headers', `content-type, ${SESSION_HEADER}, range`).header('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+      reply.header('Access-Control-Expose-Headers', 'content-range, accept-ranges, content-length');
+      if (req.method === 'OPTIONS') return reply.code(204).send();
+    });
+  }
+
+  // HTTP compression for JSON/HTML/JS (media and images are already compressed)
+  await app.register(fastifyCompress, { global: true, threshold: 1024, encodings: ['br', 'gzip'], customTypes: /^(application\/json|text\/|application\/javascript)/ });
+  app.get(API.config, async (req): Promise<ConfigResponse> => {
+    const viaT = viaTunnel(req.headers, cfg.tunnelHosts);
+    return { mode: cfg.mode, serverName: cfg.serverName, version: cfg.version, seerr: !!cfg.seerrUrl, via: viaT ? 'tunnel' : 'lan', streaming: !viaT || cfg.tunnelStreaming === 'allow' };
+  });
+  app.get('/healthz', async () => ({ ok: true, mode: cfg.mode }));
+
+  let catalog: LiveCatalog | null = null;
+  if (cfg.mode === 'live') {
+    const jf = new JellyfinAdapter(cfg);
+    const seerr = cfg.seerrUrl && cfg.seerrApiKey ? new SeerrClient(cfg.seerrUrl, cfg.seerrApiKey, fetchImpl) : null;
+    catalog = new LiveCatalog(cfg, jf, seerr, deps.warmer ?? new Warmer(warmConfigFromEnv()), fetchImpl);
+    const cat = catalog;
+    // nightly backup of the state file (ledger, profiles, invites, audit) to the backup dir (tank), then an optional hook
+    const stopBackup = cat.state.scheduleNightly(cfg.backup.dir, cfg.backup.at, cfg.backup.keep, (path, err) => {
+      cat.state.audit.add({ action: 'state.backup.nightly', target: path ?? undefined, ok: !err, detail: err ? { error: err.message } : undefined });
+      cat.state.audit.prune(400);
+      if (path && cfg.backup.cmd) execFile('/bin/sh', ['-c', cfg.backup.cmd], { env: { ...process.env, EVSIU_BACKUP: path }, timeout: 10 * 60_000 }, () => undefined);
+    });
+    // the RAM head store's candidates (Up Next of every active profile, …) every 5 minutes
+    const headTick = setInterval(() => void cat.refreshHeads().catch(() => 0), 5 * 60_000);
+    headTick.unref();
+    app.addHook('onClose', async () => {
+      cat.warmer.stopAll();
+      stopBackup();
+      clearInterval(headTick);
+      cat.state.close();
+    });
+    registerLive(app, cfg, catalog, new ImageCache(cfg, fetchImpl, () => jf.authHeader(cfg.jellyfinApiKey)), fetchImpl, new Signer(loadSecret(cfg.cacheDir)));
+  } else {
+    app.all('/api/*', async (_req, reply) => reply.code(404).send({ error: 'MODE=mock: the browser runs MockSource; no live API' }));
+  }
+
+  // ETags on API JSON (registered last so it hashes the final payload, after BlurHash annotation): unchanged home/title payloads cost a 304, not a re-download
+  app.addHook('onSend', async (req, reply, payload) => {
+    if (req.method !== 'GET' || typeof payload !== 'string' || !req.url.startsWith('/api/') || reply.statusCode !== 200) return payload;
+    const tag = `W/"${createHash('sha1').update(payload).digest('base64url').slice(0, 27)}"`;
+    reply.header('ETag', tag).header('Cache-Control', 'private, no-cache');
+    if (req.headers['if-none-match'] === tag) {
+      reply.code(304);
+      return '';
+    }
+    return payload;
+  });
+
+
+  // SPA (built web app). Hashed assets are immutable; index.html is not cached.
+  if (existsSync(cfg.webDir)) {
+    await app.register(fastifyStatic, {
+      root: cfg.webDir,
+      wildcard: false,
+      setHeaders: (res, path) => {
+        if (/\/assets\//.test(path)) res.header('Cache-Control', 'public, max-age=31536000, immutable');
+        else res.header('Cache-Control', 'no-cache');
+      },
+    });
+    app.setNotFoundHandler((req, reply) => {
+      if (req.url.startsWith('/api/')) return reply.code(404).send({ error: 'Not found' });
+      return reply.type('text/html').header('Cache-Control', 'no-cache').sendFile('index.html');
+    });
+  }
+  return { app, catalog };
+}
+
+function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, images: ImageCache, fetchImpl: typeof fetch, signer: Signer) {
+  const guard = new LoginGuard();
+  const sseTokens = new TokenStore<string>(60_000);
+  const limiter = new RateLimiter();
+  /** the real client address (CF-Connecting-IP / X-Forwarded-For only from trusted proxies) */
+  const ip = (req: FastifyRequest) => clientIp(req.socket.remoteAddress ?? req.ip, req.headers, cfg.trustedProxies);
+  // per-profile (else per-IP) budget for every API call
+  app.addHook('onRequest', async (req, reply) => {
+    if (!req.url.startsWith('/api/') || req.url.startsWith('/api/img') || req.url.startsWith('/api/stream/')) return;
+    const sid = req.headers[SESSION_HEADER] as string | undefined;
+    const who = (sid && catalog.sessions.get(sid)?.userId) || `ip:${ip(req)}`;
+    const wait = limiter.take('api', who) || (req.method === 'POST' && (req.url.startsWith(API.request) || req.url.startsWith(API.prewarm)) ? limiter.take('request', who) : 0) || (req.method === 'POST' && req.url.startsWith('/api/play/') ? limiter.take('play', who) : 0);
+    if (wait) return reply.code(429).header('Retry-After', String(wait)).send({ error: 'Too many requests — slow down a little.', code: 'rate_limited' });
+  });
+  const idleMs = cfg.sessionIdleDays * 86_400_000;
+  const tunnel = (req: FastifyRequest) => viaTunnel(req.headers, cfg.tunnelHosts);
+
+  /** API session: header only (never a URL), expires after `SESSION_IDLE_DAYS` without use. */
+  const session = (req: FastifyRequest): Session => {
+    const id = req.headers[SESSION_HEADER] as string | undefined;
+    const s = id ? catalog.sessions.get(id) : undefined;
+    if (!s) throw new HttpError(401, 'Not signed in');
+    const now = Date.now();
+    if (now - (s.lastSeen ?? s.createdAt ?? now) > idleMs) {
+      catalog.sessions.delete(s.id);
+      throw new HttpError(401, 'Session expired');
+    }
+    s.lastSeen = now;
+    s.ip = ip(req);
+    s.remote = networkOf(s.ip, cfg.lanCidrs) !== 'lan';
+    return s;
+  };
+  /** Profile list and sign-in through the Cloudflare tunnel only behind Cloudflare Access. */
+  const gate = (req: FastifyRequest) => {
+    if (cfg.requireAccessOnTunnel && tunnel(req) && !req.headers['cf-access-authenticated-user-email'])
+      throw new HttpError(403, 'Outside your home network evsiu Cinema is only reachable through Cloudflare Access (or Tailscale).');
+  };
+
+  app.setErrorHandler((err: Error, _req, reply) => {
+    const status = err instanceof HttpError ? err.status : (err as { status?: number }).status ?? (err as { response?: { status?: number } }).response?.status ?? 500;
+    if (status >= 500) app.log.error(err);
+    if (err instanceof HttpError && err.retryAfter) reply.header('Retry-After', String(err.retryAfter));
+    reply.code(status >= 400 && status < 600 ? status : 500).send({ error: err.message, ...(err instanceof HttpError && err.code ? { code: err.code } : {}) });
+  });
+
+  app.get(API.profiles, async (req) => (gate(req), catalog.profiles()));
+  app.post<{ Body: LoginRequest }>(API.login, async (req) => {
+    gate(req);
+    const wait = guard.checkIp(ip(req));
+    if (wait) throw new HttpError(429, 'Too many sign-in attempts. Try again in a minute.', wait);
+    const locked = guard.lockedFor(req.body.profileId);
+    if (locked) throw new HttpError(429, `Too many wrong PINs. This profile is locked for ${Math.ceil(locked / 60)} min.`, locked);
+    try {
+      const s = await catalog.login(req.body.profileId, req.body.pin);
+      guard.success(req.body.profileId);
+      s.createdAt = s.lastSeen = Date.now();
+      s.ip = ip(req);
+      s.remote = networkOf(s.ip, cfg.lanCidrs) !== 'lan';
+      catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'login', ip: s.ip, ok: true, detail: { remote: s.remote } });
+      catalog.scheduleHeads();
+      return { session: s.id, profile: s.profile };
+    } catch (e) {
+      if (e instanceof HttpError && e.status === 401) {
+        guard.failure(req.body.profileId);
+        catalog.state.audit.add({ action: 'login', target: req.body.profileId, ip: ip(req), ok: false, detail: { reason: 'wrong PIN' } });
+      }
+      throw e;
+    }
+  });
+  app.post(API.logout, async (req) => {
+    const id = req.headers[SESSION_HEADER] as string | undefined;
+    if (id) {
+      catalog.sessions.delete(id);
+      catalog.playTokens.revoke((t) => t.sid === id);
+    }
+    return { ok: true };
+  });
+  app.get(API.home, async (req) => catalog.home(session(req)));
+  app.get<{ Params: { kind: string } }>('/api/home/:kind', async (req) => {
+    if (req.params.kind !== 'movie' && req.params.kind !== 'show') throw new HttpError(404, 'Unknown page');
+    return catalog.kindHome(session(req), req.params.kind);
+  });
+  app.get<{ Params: { id: string } }>('/api/service/:id', async (req) => catalog.servicePage(session(req), req.params.id));
+  app.get<{ Querystring: Record<string, string> }>(API.browse, async (req) => {
+    const q = req.query;
+    const f: BrowseFilters = {
+      kind: (q.kind as BrowseFilters['kind']) ?? 'all', genre: q.genre, decade: q.decade ? Number(q.decade) : undefined, minScore: q.minScore ? Number(q.minScore) : undefined,
+      maxRuntime: q.maxRuntime ? Number(q.maxRuntime) : undefined, is4k: q.is4k === 'true' || q.is4k === '1' || undefined, language: q.language, where: (q.where as BrowseFilters['where']) ?? 'all',
+      sort: (q.sort as BrowseFilters['sort']) ?? 'popular',
+    };
+    return catalog.browse(session(req), f);
+  });
+  app.get(API.genres, async (req) => (session(req), catalog.genres()));
+  app.get<{ Params: { id: string } }>('/api/genre/:id', async (req) => catalog.genre(session(req), req.params.id));
+  app.get<{ Params: { kind: TitleKind; id: string } }>('/api/title/:kind/:id', async (req) => catalog.title(session(req), req.params.kind, req.params.id));
+  app.get<{ Params: { kind: TitleKind; id: string } }>('/api/title/:kind/:id/similar', async (req) => catalog.similar(session(req), req.params.kind, req.params.id));
+  app.get<{ Params: { id: string } }>('/api/person/:id', async (req) => catalog.person(session(req), req.params.id));
+  app.get<{ Querystring: { q?: string } }>(API.search, async (req) => catalog.search(session(req), (req.query.q ?? '').slice(0, 200)));
+  app.get(API.sports, async (req) => catalog.sports(session(req)));
+  app.get<{ Querystring: { hours?: string } }>(API.live, async (req) => catalog.live(session(req), Math.min(48, Math.max(1, Number(req.query.hours ?? 24)))));
+  app.get(API.myList, async (req) => catalog.myList(session(req)));
+  app.post<{ Body: MyListRequest }>(API.myList, async (req) => ({ ok: true, via: await catalog.setMyList(session(req), req.body.titleId, !!req.body.on) }));
+  app.post<{ Body: { titleId: string; rating: Rating | null } }>(API.rate, async (req) => (await catalog.rate(session(req), req.body.titleId, req.body.rating), { ok: true }));
+  app.delete<{ Params: { id: string } }>('/api/continue/:id', async (req, reply) => {
+    await catalog.clearContinue(session(req), req.params.id);
+    return reply.code(204).send();
+  });
+  app.post<{ Body: RequestBody }>(API.request, async (req) => catalog.request(session(req), req.body.titleId, req.body.seasons, req.body.lane));
+  app.get<{ Params: { id: string }; Querystring: { lane?: Lane } }>('/api/status/:id', async (req) => catalog.status(session(req), req.params.id, req.query.lane === 'best' ? 'best' : 'now'));
+  app.post<{ Body: PrewarmBody }>(API.prewarm, async (req) => ({ result: await catalog.prewarm(session(req), req.body.titleId, req.body.reason, req.body.season, req.body.episodeId) }));
+  app.post<{ Body: { titleId: string; watched: boolean; episodeId?: string } }>(API.watched, async (req) => (await catalog.markWatched(session(req), req.body.titleId, !!req.body.watched, req.body.episodeId), { ok: true }));
+  app.get<{ Params: { id: string } }>('/api/collection/:id', async (req) => catalog.collection(session(req), req.params.id));
+  app.get(API.index, async (req) => catalog.typeaheadIndex(session(req)));
+  app.get(API.remoteDevices, async (req) => catalog.remoteDevices(session(req)));
+  app.post<{ Params: { id: string }; Body: { command: RemoteCommand; seekSec?: number } }>('/api/remote/:id/command', async (req) => (await catalog.remoteCommand(session(req), req.params.id, req.body.command, req.body.seekSec), { ok: true }));
+  app.post<{ Params: { id: string }; Body: { titleId: string; episodeId?: string; startSec?: number; lane?: Lane } }>('/api/remote/:id/handoff', async (req) => (await catalog.handoff(session(req), req.params.id, req.body.titleId, req.body), { ok: true }));
+  app.get(API.together, async (req) => catalog.syncList(session(req)));
+  app.post<{ Body: { name: string } }>(API.together, async (req) => catalog.syncCreate(session(req), req.body.name || 'Watch together'));
+  app.post<{ Params: { id: string } }>('/api/together/:id/join', async (req) => (await catalog.syncJoin(session(req), req.params.id), { ok: true }));
+  app.post<{ Body: { cmd: 'pause' | 'unpause' | 'seek' | 'leave' | 'queue'; positionSec?: number; itemId?: string } }>(API.togetherCommand, async (req) => (await catalog.syncCommand(session(req), req.body.cmd, req.body), { ok: true }));
+  // EventSource can't send headers: it gets a single-use 60 s token instead of the session id
+  app.post(API.togetherToken, async (req) => ({ token: sseTokens.issue(session(req).id) }));
+  // SyncPlay group updates/commands arrive on the user's Jellyfin WebSocket; relay them to the browser as SSE
+  app.get<{ Querystring: { t?: string } }>(API.togetherEvents, async (req, reply) => {
+    const sid = req.query.t ? sseTokens.take(req.query.t) : undefined;
+    const s = sid ? catalog.sessions.get(sid) : undefined;
+    if (!s) throw new HttpError(401, 'Not signed in');
+    reply.raw.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
+    let ws: WebSocket | null = null;
+    try {
+      ws = new WebSocket(`${cfg.jellyfinUrl.replace(/^http/, 'ws')}/socket?deviceId=${encodeURIComponent(s.deviceId ?? cfg.deviceId)}`, { headers: { Authorization: catalog.jf.authHeader(s.token) } } as unknown as string[]);
+      ws.onmessage = (m) => {
+        try {
+          const msg = JSON.parse(String(m.data)) as { MessageType?: string; Data?: unknown };
+          if (msg.MessageType === 'SyncPlayGroupUpdate' || msg.MessageType === 'SyncPlayCommand') reply.raw.write(`event: ${msg.MessageType}\ndata: ${JSON.stringify(msg.Data)}\n\n`);
+          if (msg.MessageType === 'ForceKeepAlive' || msg.MessageType === 'KeepAlive') ws?.send(JSON.stringify({ MessageType: 'KeepAlive' }));
+        } catch {
+          /* ignore non-JSON */
+        }
+      };
+    } catch {
+      reply.raw.write('event: error\ndata: "socket unavailable"\n\n');
+    }
+    const ping = setInterval(() => reply.raw.write(': ping\n\n'), 25_000);
+    req.raw.on('close', () => {
+      clearInterval(ping);
+      ws?.close();
+    });
+    return reply;
+  });
+  // Small on-demand client-link probe (≤ 1 s / 4 MB). The client samples passively from real traffic first and only
+  // probes when it has no estimate and a big file is about to play.
+  app.get<{ Querystring: { ms?: string } }>(API.probe, async (req, reply) => {
+    session(req);
+    const ms = Math.min(1000, Math.max(200, Number(req.query.ms ?? 1000)));
+    const maxBytes = 4 * 1024 * 1024;
+    const chunk = randomBytes(256 * 1024);
+    const until = Date.now() + ms;
+    let sent = 0;
+    const body = new Readable({
+      read() {
+        if (Date.now() >= until || sent >= maxBytes) this.push(null);
+        else {
+          sent += chunk.length;
+          this.push(chunk);
+        }
+      },
+    });
+    return reply.header('content-type', 'application/octet-stream').header('cache-control', 'no-store').header('content-encoding', 'identity').send(body);
+  });
+  app.get(API.throughput, async (req) => ({ mbps: session(req).throughput?.mbps ?? null, samples: session(req).throughput?.count ?? 0 }));
+  app.post<{ Params: { id: string }; Body: PlayOptions }>('/api/play/:id', async (req) => {
+    const s = session(req);
+    if (tunnel(req) && cfg.tunnelStreaming === 'block')
+      throw new HttpError(403, 'Video doesn’t stream through the Cloudflare tunnel (it would ride your home upload and breaks Cloudflare’s terms). Use home Wi-Fi/Ethernet or Tailscale.');
+    return catalog.play(s, req.params.id, req.body ?? {});
+  });
+  app.get<{ Params: { id: string }; Querystring: { rClient?: string } }>('/api/warm/:id', async (req) => catalog.warmStatus(session(req), req.params.id, req.query.rClient ? Number(req.query.rClient) : undefined));
+  app.post<{ Body: ReportBody }>(API.report, async (req) => {
+    const body = typeof req.body === 'string' ? (JSON.parse(req.body) as ReportBody) : req.body;
+    await catalog.report(session(req), body);
+    return { ok: true };
+  });
+
+  // round 5: ledger, hints, Live TV, profiles & invites, keep-while-watching, audit, 2FA
+  const secret = loadSecret(cfg.cacheDir);
+  registerRound5(app, cfg, catalog, {
+    session: (req) => session(req),
+    ip,
+    admin: new ProfileAdmin(cfg, catalog.jf, catalog.seerr, catalog.state),
+    keep: new KeepTagSync(cfg.keepTag, fetchImpl),
+    limiter,
+    box: new SecretBox(secret),
+    gate,
+  });
+
+  // Images: strictly-parsed sources, signed URLs only (not an open proxy), whitelisted widths, never raw SVG
+  app.get<{ Querystring: { src?: string; w?: string; sig?: string; f?: string } }>(API.image, async (req, reply) => {
+    const src = req.query.src;
+    if (!src || !signer.verify(src, req.query.sig)) return reply.code(403).send({ error: 'unsigned image URL' });
+    const forced = req.query.f === 'webp' || req.query.f === 'jpeg' || req.query.f === 'avif' ? req.query.f : undefined;
+    const img = await images.get(src, { w: req.query.w ? Number(req.query.w) : undefined, format: forced ?? pickFormat(req.headers.accept) }).catch(() => null);
+    if (!img) return reply.code(404).send({ error: 'image not found' });
+    // URLs are content-addressed (TMDB path / Jellyfin image tag + width), so they never change
+    return reply
+      .header('Cache-Control', 'public, max-age=31536000, immutable')
+      .header('Vary', 'Accept')
+      .header('X-Content-Type-Options', 'nosniff')
+      .header('Content-Security-Policy', "sandbox; default-src 'none'")
+      .type(img.contentType)
+      .send(img.body);
+  });
+  // Sign proxied image URLs in API JSON, then attach BlurHash placeholders once known
+  app.addHook('onSend', async (req, _reply, payload) => (typeof payload === 'string' && req.url.startsWith('/api/') && payload.includes('/api/img?src=') ? annotateBlurhash(signImageUrls(payload, signer), (src) => images.blurhash(src)) : payload));
+
+  // Media: /api/stream/<play token>/Videos/<item>/... → Jellyfin with the user's token in the Authorization header.
+  // The play token is opaque, expires (8 h sliding) and is bound to one item; no session id or Jellyfin token in URLs.
+  const proxy = async (req: FastifyRequest<{ Params: { tok: string; '*': string } }>, reply: FastifyReply) => {
+    const pt = catalog.playTokens.get(req.params.tok, true);
+    const s = pt ? catalog.sessions.get(pt.sid) : undefined;
+    if (!pt || !s) return reply.code(401).send({ error: 'Stream link expired' });
+    if (tunnel(req) && cfg.tunnelStreaming === 'block') return reply.code(403).send({ error: 'No video through the Cloudflare tunnel' });
+    const rest = req.params['*'];
+    const item = pt.itemId.replace(/-/g, '').toLowerCase();
+    const m = rest.match(/^(?:videos|Videos)\/([0-9a-fA-F-]{32,36})\//);
+    if (!m || m[1].replace(/-/g, '').toLowerCase() !== item || rest.includes('..')) return reply.code(400).send({ error: 'path not allowed' });
+    const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+    // RAM head store: a direct-play range starting in the head (or the tail) is answered from tmpfs, the rest spliced
+    // from Jellyfin in the same response
+    const he = pt.head && req.method === 'GET' && /\/stream(\?|$)/.test(rest + qs) ? catalog.heads?.byId(pt.head) : undefined;
+    if (he) {
+      const r = parseRange(req.headers.range, he.sizeBytes);
+      const up = async (from: number, to: number) => {
+        const res = await fetchImpl(`${cfg.jellyfinUrl}/${rest}${qs}`, { headers: { Authorization: catalog.jf.authHeader(s.token), Range: `bytes=${from}-${to}` } });
+        return res.ok && res.body ? Readable.fromWeb(res.body as import('node:stream/web').ReadableStream) : null;
+      };
+      const served = r ? catalog.heads!.serve(he, r, up) : null;
+      if (served) {
+        const started = Date.now();
+        let bytes = 0;
+        let counted = false;
+        const count = () => {
+          if (counted) return;
+          counted = true;
+          pt.est.add(bytes, Date.now() - started);
+          (s.throughput ??= new ThroughputEstimator()).add(bytes, Date.now() - started);
+        };
+        served.body.on('data', (c: Buffer) => (bytes += c.length));
+        served.body.on('end', count);
+        reply.raw.on('close', () => {
+          count();
+          if (!served.body.destroyed) served.body.destroy();
+        });
+        return reply
+          .code(206)
+          .header('content-type', he.contentType)
+          .header('accept-ranges', 'bytes')
+          .header('content-range', `bytes ${served.start}-${served.end}/${he.sizeBytes}`)
+          .header('content-length', String(served.end - served.start + 1))
+          .header('x-evsiu-head', `ram;${served.fromRam}`)
+          .send(served.body);
+      }
+    }
+    const headers: Record<string, string> = { Authorization: catalog.jf.authHeader(s.token) };
+    if (req.headers.range) headers.Range = req.headers.range;
+    const url = `${cfg.jellyfinUrl}/${rest}${qs}`;
+    // Small first, then large: a cold direct play opens with `Range: bytes=0-`. Asking Jellyfin (→ rclone → NzbDav)
+    // for the whole file makes the mount start a whole-file read; asking for the first 2 MB first gets the container
+    // header and first frames back after one small chunk. The rest is requested once half of that has arrived, so it
+    // is already flowing when the first part ends. The browser still sees one 206 for the whole file.
+    const N = cfg.firstRangeBytes;
+    const split = N > 0 && req.method === 'GET' && /^bytes=0-$/.test(req.headers.range ?? '') && /\/stream(\?|$)/.test(rest + qs);
+    const upstream = await fetchImpl(url, { method: req.method === 'HEAD' ? 'HEAD' : 'GET', headers: split ? { ...headers, Range: `bytes=0-${N - 1}` } : headers });
+    const total = split && upstream.status === 206 ? Number((upstream.headers.get('content-range') ?? '').split('/')[1]) : NaN;
+    // (a file no larger than the first range, or an unknown size: the first answer is the whole answer)
+    reply.code(upstream.status);
+    for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges', 'cache-control', 'etag', 'last-modified']) {
+      const v = upstream.headers.get(h);
+      if (v) reply.header(h, v);
+    }
+    if (!upstream.body || req.method === 'HEAD') return reply.send();
+    let source: Readable = Readable.fromWeb(upstream.body as import('node:stream/web').ReadableStream);
+    if (split && upstream.status === 206 && Number.isFinite(total) && total > N) {
+      reply.header('content-range', `bytes 0-${total - 1}/${total}`).header('content-length', String(total)).header('x-evsiu-first-range', String(N));
+      const first = source;
+      let second: Promise<Response> | null = null;
+      const startSecond = () => (second ??= fetchImpl(url, { headers: { ...headers, Range: `bytes=${N}-` } }));
+      source = Readable.from(
+        (async function* () {
+          let got = 0;
+          let r2: Response | undefined;
+          try {
+            for await (const c of first) {
+              got += (c as Buffer).length;
+              if (got >= N / 2) void startSecond();
+              yield c as Buffer;
+            }
+            r2 = await startSecond();
+            if (r2.status !== 206 || !r2.body || !(r2.headers.get('content-range') ?? '').startsWith(`bytes ${N}-`)) throw new Error(`upstream refused the second range (${r2.status})`);
+            yield* Readable.fromWeb(r2.body as import('node:stream/web').ReadableStream);
+          } finally {
+            // the player went away (seek / stop) before or while the second range flowed: stop pulling it from Jellyfin
+            const pending = second as Promise<Response> | null;
+            if (pending && !r2?.body?.locked) void pending.then((r) => r.body?.cancel().catch(() => {})).catch(() => {});
+          }
+        })(),
+        { objectMode: false },
+      );
+    }
+    // client-link throughput for this play: bytes delivered per wall-clock second, counted for completed AND
+    // aborted transfers (a seek cancels a range request half-way; those bytes still measure the link)
+    const started = Date.now();
+    let bytes = 0;
+    let counted = false;
+    const count = () => {
+      if (counted) return;
+      counted = true;
+      pt.est.add(bytes, Date.now() - started);
+      (s.throughput ??= new ThroughputEstimator()).add(bytes, Date.now() - started);
+    };
+    const body = source;
+    body.on('data', (c: Buffer) => (bytes += c.length));
+    body.on('end', count);
+    body.on('close', count);
+    // the player abandoned the range (seek / stop): count what arrived and stop pulling from Jellyfin
+    reply.raw.on('close', () => {
+      count();
+      if (!body.destroyed) body.destroy();
+    });
+    return reply.send(body);
+  };
+  app.get('/api/stream/:tok/*', proxy);
+}

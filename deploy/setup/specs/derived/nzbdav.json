@@ -1,0 +1,421 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "NzbDav backend API (derived from source)",
+    "version": "0.6.4",
+    "x-derived-from": "nzbdav-dev/nzbdav@0c7d8e215e0602fa4bfb3fa358ee46cecc6ba76d (v0.6.4): backend/Api/Controllers/{IsOnboarding,CreateAccount,GetConfig,UpdateConfig}/*.cs, BaseApiController.cs (x-api-key = FRONTEND_BACKEND_API_KEY), backend/Config/{ConfigManager,UsenetProviderConfig,ArrConfig}.cs (System.Text.Json defaults: PascalCase, case-sensitive), frontend/server/app.ts (port 3000 proxies /api to the backend)."
+  },
+  "paths": {
+    "/api/is-onboarding": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "isOnboarding"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "boolean"
+                    },
+                    "isOnboarding": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/create-account": {
+      "post": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "username",
+                  "password",
+                  "type"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "username": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "admin",
+                      "Admin",
+                      "webdav",
+                      "WebDav"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/get-config": {
+      "post": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "config-keys"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "config-keys": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "api.categories",
+                        "api.completed-downloads-dir",
+                        "api.download-file-blocklist",
+                        "api.duplicate-nzb-behavior",
+                        "api.ensure-article-existence-categories",
+                        "api.ensure-importable-video",
+                        "api.ignore-history-limit",
+                        "api.import-strategy",
+                        "api.key",
+                        "api.manual-category",
+                        "api.nzb-backup-enabled",
+                        "api.nzb-backup-location",
+                        "api.strm-key",
+                        "api.user-agent",
+                        "arr.instances",
+                        "db.is-startup-vacuum-enabled",
+                        "general.base-url",
+                        "maintenance.remove-orphaned-schedule-enabled",
+                        "maintenance.remove-orphaned-schedule-time",
+                        "media.library-dir",
+                        "rclone.host",
+                        "rclone.mount-dir",
+                        "rclone.pass",
+                        "rclone.rc-enabled",
+                        "rclone.user",
+                        "repair.enable",
+                        "usenet.article-buffer-size",
+                        "usenet.max-download-connections",
+                        "usenet.providers",
+                        "usenet.streaming-priority",
+                        "webdav.enforce-readonly",
+                        "webdav.pass",
+                        "webdav.preview-par2-files",
+                        "webdav.show-hidden-files",
+                        "webdav.user"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "boolean"
+                    },
+                    "configItems": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "configName",
+                          "configValue"
+                        ],
+                        "properties": {
+                          "configName": {
+                            "type": "string"
+                          },
+                          "configValue": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/update-config": {
+      "post": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "minProperties": 1,
+                "propertyNames": {
+                  "enum": [
+                    "api.categories",
+                    "api.completed-downloads-dir",
+                    "api.download-file-blocklist",
+                    "api.duplicate-nzb-behavior",
+                    "api.ensure-article-existence-categories",
+                    "api.ensure-importable-video",
+                    "api.ignore-history-limit",
+                    "api.import-strategy",
+                    "api.key",
+                    "api.manual-category",
+                    "api.nzb-backup-enabled",
+                    "api.nzb-backup-location",
+                    "api.strm-key",
+                    "api.user-agent",
+                    "arr.instances",
+                    "db.is-startup-vacuum-enabled",
+                    "general.base-url",
+                    "maintenance.remove-orphaned-schedule-enabled",
+                    "maintenance.remove-orphaned-schedule-time",
+                    "media.library-dir",
+                    "rclone.host",
+                    "rclone.mount-dir",
+                    "rclone.pass",
+                    "rclone.rc-enabled",
+                    "rclone.user",
+                    "repair.enable",
+                    "usenet.article-buffer-size",
+                    "usenet.max-download-connections",
+                    "usenet.providers",
+                    "usenet.streaming-priority",
+                    "webdav.enforce-readonly",
+                    "webdav.pass",
+                    "webdav.preview-par2-files",
+                    "webdav.show-hidden-files",
+                    "webdav.user"
+                  ]
+                },
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "properties": {
+                  "usenet.providers": {
+                    "type": "string",
+                    "x-json-content": {
+                      "$ref": "#/components/schemas/UsenetProviderConfig"
+                    }
+                  },
+                  "arr.instances": {
+                    "type": "string",
+                    "x-json-content": {
+                      "$ref": "#/components/schemas/ArrConfig"
+                    }
+                  },
+                  "api.import-strategy": {
+                    "type": "string",
+                    "enum": [
+                      "symlinks",
+                      "strm"
+                    ]
+                  },
+                  "repair.enable": {
+                    "type": "string",
+                    "enum": [
+                      "true",
+                      "false"
+                    ]
+                  },
+                  "webdav.enforce-readonly": {
+                    "type": "string",
+                    "enum": [
+                      "true",
+                      "false"
+                    ]
+                  },
+                  "usenet.max-download-connections": {
+                    "type": "string",
+                    "pattern": "^[0-9]+$"
+                  },
+                  "usenet.streaming-priority": {
+                    "type": "string",
+                    "pattern": "^[0-9]+$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "UsenetProviderConfig": {
+        "type": "object",
+        "required": [
+          "Providers"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "Providers": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "Type",
+                "Host",
+                "Port",
+                "UseSsl",
+                "User",
+                "Pass",
+                "MaxConnections"
+              ],
+              "properties": {
+                "Type": {
+                  "type": "integer",
+                  "enum": [
+                    0,
+                    1,
+                    2,
+                    3
+                  ]
+                },
+                "Host": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "Port": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                },
+                "UseSsl": {
+                  "type": "boolean"
+                },
+                "User": {
+                  "type": "string"
+                },
+                "Pass": {
+                  "type": "string"
+                },
+                "MaxConnections": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        }
+      },
+      "ArrConfig": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "RadarrInstances": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "Host",
+                "ApiKey"
+              ],
+              "properties": {
+                "Host": {
+                  "type": "string",
+                  "pattern": "^https?://"
+                },
+                "ApiKey": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "SonarrInstances": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "Host",
+                "ApiKey"
+              ],
+              "properties": {
+                "Host": {
+                  "type": "string",
+                  "pattern": "^https?://"
+                },
+                "ApiKey": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "QueueRules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "Message",
+                "Action"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "Message": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "Action": {
+                  "type": "integer",
+                  "enum": [
+                    0,
+                    1,
+                    2,
+                    3
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

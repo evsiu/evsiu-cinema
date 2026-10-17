@@ -1,0 +1,106 @@
+import { useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { useApp } from '../app/context';
+import { Focusable, FocusSection } from '../nav/spatial';
+import { Icon } from './Icon';
+import { ProfileAvatar } from './Avatar';
+import { sidebar } from '../nav/sidebar';
+import { activeSidebarKey } from './Sidebar';
+
+export const TABS = [
+  { path: '/search', label: 'Search', icon: 'search', iconOnly: true },
+  { path: '/', label: 'Home', icon: 'home' },
+  { path: '/movies', label: 'Movies', icon: 'movies' },
+  { path: '/shows', label: 'Shows', icon: 'shows' },
+  { path: '/sports', label: 'Sports', icon: 'sports' },
+  { path: '/live', label: 'Live', icon: 'live' },
+  { path: '/mylist', label: 'My List', icon: 'list' },
+];
+
+const PHONE_TABS = ['/', '/movies', '/shows', '/live', '/search', '/mylist'];
+
+export function TabBar() {
+  const loc = useLocation();
+  const nav = useNavigate();
+  const { profile, source, toast } = useApp();
+  const [scrolled, setScrolled] = useState(false);
+  const [, tick] = useState(0);
+  const seen = useRef<string | null>(null);
+  const unread = source.notifications().filter((n) => !n.read).length;
+  const unreadRef = useRef(unread);
+  unreadRef.current = unread;
+  // "Ready to watch": surface new notifications (e.g. a title that finished preparing in the background)
+  useEffect(() => {
+    seen.current = source.notifications()[0]?.id ?? null;
+    const t = setInterval(() => {
+      const newest = source.notifications()[0];
+      if (newest && newest.id !== seen.current) {
+        seen.current = newest.id;
+        if (!newest.read) toast(newest.message, 'ok');
+      }
+      // re-render only when the unread badge would change
+      const n = source.notifications().filter((x) => !x.read).length;
+      if (n !== unreadRef.current) tick((x) => x + 1);
+    }, 3000);
+    return () => clearInterval(t);
+  }, [source, toast]);
+  useEffect(() => {
+    // a 40 px sentinel at the top of the document instead of a scroll listener: reading scrollY on every scroll event
+    // forces layout in the middle of D-pad scrolling
+    const s = document.createElement('div');
+    s.setAttribute('aria-hidden', 'true');
+    s.style.cssText = 'position:absolute;top:0;left:0;width:1px;height:40px;pointer-events:none;visibility:hidden';
+    document.body.prepend(s);
+    if (typeof IntersectionObserver === 'undefined') return () => s.remove();
+    const io = new IntersectionObserver(([e]) => setScrolled(!e.isIntersecting));
+    io.observe(s);
+    return () => (io.disconnect(), s.remove());
+  }, []);
+  const active = (p: string) => (p === '/' ? loc.pathname === '/' : loc.pathname.startsWith(p));
+  return (
+    <>
+      <header className={`tabbar-wrap${scrolled ? ' scrolled' : ''}`} data-testid="tabbar">
+        <button className="icon-btn glass sb-toggle" aria-label="Open sidebar" data-testid="sidebar-toggle" onClick={() => sidebar.open(activeSidebarKey(loc.pathname))}>
+          <Icon name="sidebar" size={20} />
+        </button>
+        <div className="brand" aria-label="evsiu Cinema">
+          <span className="brand-seal" aria-hidden="true" />
+          <span className="brand-word">evsiu</span>
+          <span className="brand-sub">Cinema</span>
+        </div>
+        <FocusSection as="nav" focusKey="TABS" className="tabbar glass" ariaLabel="Main">
+          {TABS.map((t) => (
+            <Focusable
+              key={t.path}
+              focusKey={`TAB-${t.label}`}
+              className={`tab${active(t.path) ? ' active' : ''}${t.iconOnly ? ' tab-icon' : ''}`}
+              onEnter={() => nav(t.path)}
+              label={t.label}
+              testId={`tab-${t.label.toLowerCase().replace(' ', '')}`}
+              onArrow={(dir) => dir !== 'up'}
+            >
+              {t.iconOnly ? <Icon name={t.icon} size={22} /> : t.label}
+            </Focusable>
+          ))}
+        </FocusSection>
+        <FocusSection focusKey="TOPRIGHT" className="top-right">
+          <Focusable className="icon-btn glass" focusKey="TOP-bell" label={`Notifications${unread ? `, ${unread} unread` : ''}`} onEnter={() => nav('/settings#notifications')}>
+            <Icon name="bell" size={20} />
+            {unread > 0 && <span className="dot-seal" aria-hidden="true" />}
+          </Focusable>
+          <Focusable className="avatar-btn" focusKey="TOP-avatar" label={`Profile ${profile?.name ?? ''}, switch profile`} onEnter={() => nav('/profiles')} testId="avatar">
+            {profile ? <ProfileAvatar p={profile} className="tb-avatar" /> : null}
+          </Focusable>
+        </FocusSection>
+      </header>
+      <nav className="phonebar glass" aria-label="Main">
+        {TABS.filter((t) => PHONE_TABS.includes(t.path)).map((t) => (
+          <button key={t.path} className={`phonetab${active(t.path) ? ' active' : ''}`} onClick={() => nav(t.path)} data-testid={`ptab-${t.label.toLowerCase().replace(' ', '')}`}>
+            <Icon name={t.icon} size={22} />
+            <span>{t.label}</span>
+          </button>
+        ))}
+      </nav>
+    </>
+  );
+}

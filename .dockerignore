@@ -1,0 +1,8 @@
+node_modules
+dist
+dist-demo
+server/dist
+test-results
+playwright-report
+.git
+*.log

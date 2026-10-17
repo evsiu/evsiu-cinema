@@ -1,0 +1,304 @@
+// Page plans: which ranked lists feed which row, for Home, Movies / TV Shows and each service page. Runs against any
+// CatalogBackend — the BFF's (Seerr, which proxies TMDB) or the demo's (TMDB directly from the browser) — and returns
+// fused, deduped, diversity-capped rows of candidates; the caller maps them to TitleSummary with its own availability.
+import { chart, fuse, PagePlanner, type Candidate, type MediaKind, type Merged, type SourceList } from './merge';
+import { CATEGORIES, FLOORS, SERVICES, WEIGHTS, type CategoryDef, type ServiceId } from './services';
+
+export interface DiscoverQuery {
+  kind: MediaKind;
+  /** TMDB provider ids, OR-ed */
+  providers?: number[];
+  /** TMDB genre ids, pipe = OR */
+  genres?: string;
+  keywords?: string;
+  sortBy: 'popularity.desc';
+  voteCountGte?: number;
+  /** release / first-air date window (ISO yyyy-mm-dd) */
+  dateGte?: string;
+  dateLte?: string;
+  /** kids: US certification ceiling (movies PG, TV TV-PG) */
+  certLte?: string;
+  page?: number;
+  region: string;
+}
+
+export interface OfficialLists<D = unknown> {
+  week: string;
+  /** country chart, e.g. US */
+  films: Candidate<D>[];
+  tv: Candidate<D>[];
+  /** global non-English lists (International row) */
+  nonEnglish?: Candidate<D>[];
+}
+
+export interface CatalogBackend<D = unknown> {
+  discover(q: DiscoverQuery): Promise<Candidate<D>[]>;
+  trending(): Promise<Candidate<D>[]>;
+  /** Netflix official Top 10 (matched to TMDB where possible); null when unavailable */
+  netflix(): Promise<OfficialLists<D> | null>;
+}
+
+export type ProviderMap = Partial<Record<ServiceId, number[]>>;
+
+export interface PlanOptions {
+  now: Date;
+  region?: string;
+  /** Movies / TV Shows pages */
+  kind?: MediaKind;
+  kids?: boolean;
+  /** rows per category list (TMDB pages fetched per query; 1 = 20 titles) */
+  pages?: number;
+}
+
+export interface PageRow<D = unknown> {
+  id: string;
+  title: string;
+  layout: 'top10' | 'poster';
+  items: Merged<D>[];
+  service?: ServiceId;
+  category?: string;
+  /** shown under the row title, e.g. the chart week */
+  note?: string;
+}
+
+const iso = (d: Date) => d.toISOString().slice(0, 10);
+const kindsFor = (o: PlanOptions): MediaKind[] => (o.kind ? [o.kind] : ['movie', 'tv']);
+const KIDS_CATS = new Set(['animation', 'family']);
+
+/** Calls to the backend never fail a page: a failed list is an empty list. */
+async function safe<D>(p: Promise<Candidate<D>[]>): Promise<Candidate<D>[]> {
+  try {
+    return (await p) ?? [];
+  } catch {
+    return [];
+  }
+}
+
+/** Small concurrency limiter so a cold page doesn't open 40 upstream requests at once. */
+export function limiter(n: number) {
+  let active = 0;
+  const q: (() => void)[] = [];
+  return <T>(fn: () => Promise<T>): Promise<T> =>
+    new Promise<T>((res, rej) => {
+      const run = () => {
+        active++;
+        fn().then(res, rej).finally(() => {
+          active--;
+          q.shift()?.();
+        });
+      };
+      if (active < n) run();
+      else q.push(run);
+    });
+}
+
+class Planner<D> {
+  private lim = limiter(6);
+  private memo = new Map<string, Promise<Candidate<D>[]>>();
+  constructor(private b: CatalogBackend<D>, private providers: ProviderMap, private o: PlanOptions) {}
+
+  private q(q: Omit<DiscoverQuery, 'region' | 'sortBy'>): Promise<Candidate<D>[]> {
+    const full: DiscoverQuery = { sortBy: 'popularity.desc', region: this.o.region ?? 'US', ...q, ...(this.o.kids ? { certLte: q.kind === 'movie' ? 'PG' : 'TV-PG' } : {}) };
+    const key = JSON.stringify(full);
+    let p = this.memo.get(key);
+    if (!p) this.memo.set(key, (p = safe(this.lim(() => this.b.discover(full)))));
+    return p;
+  }
+  private pages(q: Omit<DiscoverQuery, 'region' | 'sortBy' | 'page'>): Promise<Candidate<D>[]> {
+    const n = Math.max(1, this.o.pages ?? 1);
+    return Promise.all(Array.from({ length: n }, (_, i) => this.q({ ...q, page: i + 1 }))).then((xs) => xs.flat());
+  }
+  allIds(): number[] {
+    return [...new Set(Object.values(this.providers).flat() as number[])].sort((a, b) => a - b);
+  }
+  services(): ServiceId[] {
+    return SERVICES.map((s) => s.id).filter((id) => this.providers[id]?.length);
+  }
+  /** "Popular on <service>" lists, per kind */
+  /** two pages (40 titles), so a service's row still has depth after earlier rows took their share of its titles */
+  servicePopular(id: ServiceId, kind: MediaKind) {
+    const q = { kind, providers: this.providers[id], voteCountGte: kind === 'movie' ? FLOORS.movie : FLOORS.tv };
+    return Promise.all([this.q({ ...q, page: 1 }), this.q({ ...q, page: 2 })]).then(([a, b]) => [...a, ...b]);
+  }
+  serviceNew(id: ServiceId | undefined, kind: MediaKind) {
+    const since = new Date(this.o.now.getTime() - 30 * 86_400_000);
+    return this.q({ kind, providers: id ? this.providers[id] : this.allIds(), dateGte: iso(since), dateLte: iso(this.o.now), voteCountGte: kind === 'movie' ? FLOORS.newMovie : FLOORS.newTv });
+  }
+  category(c: CategoryDef, kind: MediaKind, providers?: number[]) {
+    const genres = kind === 'movie' ? c.movieGenres : c.tvGenres;
+    if (!genres && !c.international) return Promise.resolve([] as Candidate<D>[]);
+    return this.pages({ kind, providers: providers ?? this.allIds(), genres, keywords: c.keywords, voteCountGte: kind === 'movie' ? FLOORS.movie : FLOORS.tv });
+  }
+  trending = (): Promise<Candidate<D>[]> => {
+    const k = 'trending';
+    let p = this.memo.get(k);
+    if (!p) this.memo.set(k, (p = safe(this.lim(() => this.b.trending()))));
+    return p;
+  };
+  private nf: Promise<OfficialLists<D> | null> | null = null;
+  netflix(): Promise<OfficialLists<D> | null> {
+    return (this.nf ??= this.b.netflix().catch(() => null));
+  }
+}
+
+const opts = (o: PlanOptions, extra: Partial<Parameters<typeof fuse>[1]> = {}) => ({ now: o.now, floors: { movie: FLOORS.movie, tv: FLOORS.tv }, ...extra });
+const ofKind = (o: PlanOptions) => (c: Candidate) => !o.kind || c.kind === o.kind;
+const inCategory = (cat: CategoryDef) => (c: Candidate) => {
+  if (cat.international) return !!c.language && c.language !== 'en';
+  if (!c.genreIds?.length || !cat.genreIds) return false;
+  if (cat.id === 'anime' && c.language && c.language !== 'ja') return false;
+  return c.genreIds.some((g) => cat.genreIds!.includes(g));
+};
+
+/** Provider membership for badges ("Popular on Max · Hulu"), from every service's popular lists. */
+async function providerIndex<D>(p: Planner<D>, kinds: MediaKind[]): Promise<Map<string, { services: [string, number][] }>> {
+  const idx = new Map<string, { services: [string, number][] }>();
+  await Promise.all(
+    p.services().flatMap((s) =>
+      kinds.map(async (k) => {
+        const xs = await p.servicePopular(s, k);
+        xs.forEach((c, i) => {
+          const e = idx.get(c.key) ?? { services: [] };
+          e.services.push([s, i + 1]);
+          idx.set(c.key, e);
+        });
+      }),
+    ),
+  );
+  return idx;
+}
+
+function withProviders<D>(rows: Merged<D>[], idx: Map<string, { services: [string, number][] }>): Merged<D>[] {
+  return rows.map((m) => {
+    const extra = (idx.get(m.key)?.services ?? []).slice().sort((a, b) => a[1] - b[1]).map(([s]) => s);
+    const providers = [...new Set([...m.providers, ...extra])];
+    return providers.length === m.providers.length ? m : { ...m, providers };
+  });
+}
+
+function officialLists<D>(nf: OfficialLists<D> | null, kinds: MediaKind[]): SourceList<D>[] {
+  if (!nf) return [];
+  const out: SourceList<D>[] = [];
+  if (kinds.includes('movie') && nf.films.length) out.push({ source: 'netflix-top10-films', weight: WEIGHTS.official, service: 'netflix', official: true, items: nf.films });
+  if (kinds.includes('tv') && nf.tv.length) out.push({ source: 'netflix-top10-tv', weight: WEIGHTS.official, service: 'netflix', official: true, items: nf.tv });
+  return out;
+}
+
+/** Home (or, with `kind`, the Movies / TV Shows page). */
+export async function planHome<D>(b: CatalogBackend<D>, providers: ProviderMap, o: PlanOptions): Promise<PageRow<D>[]> {
+  const p = new Planner(b, providers, o);
+  const kinds = kindsFor(o);
+  const label = o.kind === 'movie' ? 'Movies' : o.kind === 'tv' ? 'Shows' : '';
+  const page = new PagePlanner(2, 4);
+  const rows: PageRow<D>[] = [];
+  const push = (r: Omit<PageRow<D>, 'items'>, items: Merged<D>[], limit: number, group?: string) => {
+    const kept = page.take(items, limit, group);
+    if (kept) rows.push({ ...r, items: kept });
+  };
+  const [nf, trending, idx] = await Promise.all([p.netflix(), p.trending(), providerIndex(p, kinds)]);
+  const svcLists = async (k: MediaKind) =>
+    Promise.all(p.services().map(async (s) => ({ source: `svc:${s}:${k}`, weight: WEIGHTS.service, service: s, items: await p.servicePopular(s, k) } as SourceList<D>)));
+  const perService = (await Promise.all(kinds.map(svcLists))).flat();
+  const official = officialLists(nf, kinds);
+  const trend: SourceList<D> = { source: 'trending', weight: WEIGHTS.trending, items: trending };
+  const kidsOk = (c: Candidate) => !o.kids || !!c.genreIds?.some((g) => g === 16 || g === 10751 || g === 10762);
+
+  // 1. Top 10 across your services (fused): every service's popular list + Netflix's official chart + trending
+  // (only when it really fuses ≥ 2 services; with one service it would just repeat that service's chart)
+  if (p.services().length >= 2) {
+    push({ id: 'top10-all', title: label ? `Top 10 ${label} across your services` : 'Top 10 across your services', layout: 'top10' },
+      withProviders(fuse([...perService, ...official, trend], opts(o, { filter: (c) => ofKind(o)(c) && kidsOk(c), limit: 30 })), idx), 10, 'top10');
+  }
+  // 2. Netflix's official Top 10 (country chart)
+  if (nf && !o.kids) {
+    for (const k of kinds) {
+      const list = k === 'movie' ? nf.films : nf.tv;
+      if (!list.length) continue;
+      push(
+        { id: `netflix-top10-${k}`, title: `Top 10 ${k === 'movie' ? 'Films' : 'Shows'} on Netflix`, layout: 'top10', service: 'netflix', note: `Official · US · week of ${nf.week}` },
+        withProviders(chart(`netflix-top10-${k}`, 'netflix', list), idx),
+        10,
+        'top10',
+      );
+    }
+  }
+  // 3. Trending now
+  push({ id: 'trending', title: 'Trending Now', layout: 'poster' }, withProviders(fuse([trend], opts(o, { filter: (c) => ofKind(o)(c) && kidsOk(c) })), idx), 20);
+  // 4. New this month (lower vote floors)
+  const fresh = (await Promise.all(kinds.map(async (k) => ({ source: `new:${k}`, weight: WEIGHTS.service, items: await p.serviceNew(undefined, k) } as SourceList<D>)))).filter((l) => l.items.length);
+  if (fresh.length) push({ id: 'new', title: 'New This Month', layout: 'poster' }, withProviders(fuse(fresh, opts(o, { floors: { movie: FLOORS.newMovie, tv: FLOORS.newTv }, freshBoost: 1 })), idx), 20);
+  // 5. Categories
+  for (const cat of CATEGORIES) {
+    if (o.kids && !KIDS_CATS.has(cat.id)) continue;
+    const lists: SourceList<D>[] = [];
+    if (cat.international) {
+      for (const l of perService) lists.push({ ...l, source: `${l.source}:intl`, items: l.items.filter(inCategory(cat)) });
+      if (nf?.nonEnglish?.length && (!o.kind || nf.nonEnglish.some((c) => c.kind === o.kind)))
+        lists.push({ source: 'netflix-global-non-english', weight: WEIGHTS.official, service: 'netflix', items: nf.nonEnglish.filter(ofKind(o)) });
+    } else {
+      for (const k of kinds) {
+        const items = await p.category(cat, k);
+        if (items.length) lists.push({ source: `cat:${cat.id}:${k}`, weight: WEIGHTS.category, items });
+      }
+      if (!lists.length) continue;
+      lists.push({ source: 'trending', weight: WEIGHTS.trending, items: trending.filter((c) => ofKind(o)(c) && inCategory(cat)(c)) });
+      for (const l of official) lists.push({ ...l, items: l.items.filter(inCategory(cat)) });
+    }
+    if (!lists.some((l) => l.items.length)) continue;
+    push(
+      { id: `cat-${cat.id}`, title: cat.title, layout: 'poster', category: cat.id },
+      withProviders(fuse(lists, opts(o, { international: !!cat.international, filter: ofKind(o), limit: 40 })), idx),
+      20,
+    );
+  }
+  // 6. Popular on <service>
+  for (const s of p.services()) {
+    if (o.kids) break;
+    const lists = perService.filter((l) => l.service === s);
+    const off = s === 'netflix' ? official : [];
+    const kept = page.takeFresh(withProviders(fuse([...lists, ...off], opts(o, { filter: ofKind(o) })), idx), 20);
+    if (kept) rows.push({ id: `svc-${s}`, title: `Popular on ${SERVICES.find((x) => x.id === s)!.label}`, layout: 'poster', service: s, items: kept });
+  }
+  return rows;
+}
+
+/** A service page: its Top 10, what's new on it, then its categories. */
+export async function planService<D>(b: CatalogBackend<D>, providers: ProviderMap, service: ServiceId, o: PlanOptions): Promise<PageRow<D>[]> {
+  const ids = providers[service];
+  if (!ids?.length) return [];
+  const p = new Planner(b, providers, o);
+  const kinds = kindsFor(o);
+  const label = SERVICES.find((s) => s.id === service)!.label;
+  const page = new PagePlanner(2, 4);
+  const rows: PageRow<D>[] = [];
+  const push = (r: Omit<PageRow<D>, 'items'>, items: Merged<D>[], limit: number, group?: string) => {
+    const kept = page.take(items, limit, group);
+    if (kept) rows.push({ ...r, items: kept });
+  };
+  const nf = service === 'netflix' ? await p.netflix() : null;
+  const official = officialLists(nf, kinds);
+  const pop = await Promise.all(kinds.map(async (k) => ({ source: `svc:${service}:${k}`, weight: WEIGHTS.service, service, items: await p.servicePopular(service, k) } as SourceList<D>)));
+  push({ id: `${service}-top10`, title: `Top 10 on ${label}`, layout: 'top10', service, note: nf ? `Official chart · week of ${nf.week}` : 'By popularity · TMDB watch providers' }, fuse([...pop, ...official], opts(o, { limit: 20 })), 10, 'top10');
+  const fresh = await Promise.all(kinds.map(async (k) => ({ source: `new:${service}:${k}`, weight: WEIGHTS.service, service, items: await p.serviceNew(service, k) } as SourceList<D>)));
+  push({ id: `${service}-new`, title: `New on ${label}`, layout: 'poster', service }, fuse(fresh, opts(o, { floors: { movie: FLOORS.newMovie, tv: FLOORS.newTv }, freshBoost: 1 })), 20);
+  for (const k of kinds) {
+    const l = pop.find((x) => x.source.endsWith(`:${k}`));
+    if (l?.items.length) push({ id: `${service}-popular-${k}`, title: `Popular ${k === 'movie' ? 'Movies' : 'Shows'}`, layout: 'poster', service }, fuse([l], opts(o)), 20);
+  }
+  for (const cat of CATEGORIES) {
+    if (o.kids && !KIDS_CATS.has(cat.id)) continue;
+    if (cat.international) {
+      const intl = pop.map((l) => ({ ...l, source: `${l.source}:intl`, items: l.items.filter(inCategory(cat)) }));
+      push({ id: `${service}-cat-${cat.id}`, title: cat.title, layout: 'poster', service, category: cat.id }, fuse(intl, opts(o, { international: true })), 20);
+      continue;
+    }
+    const lists: SourceList<D>[] = [];
+    for (const k of kinds) {
+      const items = await p.category(cat, k, ids);
+      if (items.length) lists.push({ source: `${service}:cat:${cat.id}:${k}`, weight: WEIGHTS.category, service, items });
+    }
+    if (lists.length) push({ id: `${service}-cat-${cat.id}`, title: cat.title, layout: 'poster', service, category: cat.id }, fuse(lists, opts(o)), 20);
+  }
+  return rows;
+}
+

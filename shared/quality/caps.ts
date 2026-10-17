@@ -1,0 +1,147 @@
+// What a client can decode / pass through. Detection results are gathered in the browser
+// (web/src/quality/detect.ts: MediaCapabilities.decodingInfo + canPlayType + Tizen hints) into a flat ProbeResults
+// record; everything from there on is pure and unit-tested.
+
+export type ClientClass = 'tizen' | 'apple' | 'chromium' | 'generic';
+
+/** 8K = 7680×4320; everything else here is capped at the panel (UHD 3840, or 1920 on FHD screens). */
+export const WIDTH_8K = 7680;
+export const WIDTH_4K = 3840;
+
+export interface MediaCaps {
+  cls: ClientClass;
+  video: {
+    h264: boolean; hevc: boolean; hevcMain10: boolean; av1: boolean; vp9: boolean; maxWidth: number;
+    /** H.264 / HEVC levels ×10 or Jellyfin's HEVC level number (e.g. 153 = L5.1, 183 = L6.1) */
+    h264Level: number; hevcLevel: number;
+  };
+  hdr: { hdr10: boolean; hdr10plus: boolean; hlg: boolean; dv: boolean; /** DV only with a backward-compatible base layer (P7/8.1/8.4) */ dvRequiresFallback: boolean };
+  audio: {
+    aac: boolean; opus: boolean; flac: boolean; ac3: boolean; eac3: boolean; eac3Atmos: boolean; truehd: boolean; dts: boolean; maxChannels: number;
+    /** AC-4 (ATSC 3.0, Samsung) */
+    ac4?: boolean;
+    /** multichannel LPCM in the container */
+    lpcm?: boolean;
+    /** DTS-HD MA / HRA / DTS:X bitstreamed whole (not just the DTS core) */
+    dtsHd?: boolean;
+  };
+  /** compressed audio is bitstreamed to the TV/soundbar rather than decoded (Tizen); Safari decodes E-AC-3 itself */
+  passthrough: boolean;
+  /** lossless object audio (TrueHD Atmos / DTS-HD MA) can be bitstreamed */
+  losslessBitstream: boolean;
+  nativeHls: boolean;
+  containers: string[];
+  /** link-layer cap, e.g. Samsung TV Fast Ethernet ≈ 94 Mbps of goodput — a smart-start input only, never sent to Jellyfin */
+  networkCapMbps?: number;
+}
+
+/** Named probe results (true = supported / smooth). */
+export type ProbeResults = Partial<Record<
+  | 'h264' | 'hevc' | 'hevcMain10' | 'av1' | 'vp9' | 'hdr10' | 'hdr10plus' | 'hlg' | 'dv'
+  | 'aac' | 'opus' | 'flac' | 'ac3' | 'eac3' | 'eac3Atmos' | 'truehd' | 'dts' | 'nativeHls' | 'uhd' | 'ethernet' | 'wifi'
+  | 'hevcMain8' | 'hevcL183' | 'h264L52' | 'h264L51'
+  /** decodes 7680×4320 (MediaCapabilities, or Samsung productinfo 8K panel) */
+  | 'uhd8k' | 'ac4' | 'lpcm',
+  boolean
+>>;
+
+export function classifyClient(ua: string, hints: { tizen?: boolean; webkitPlaybackTarget?: boolean } = {}): ClientClass {
+  if (hints.tizen || /Tizen|SMART-TV.*Samsung/i.test(ua)) return 'tizen';
+  const apple = /(Macintosh|iPhone|iPad|AppleTV)/.test(ua) && /Safari/.test(ua) && !/(Chrome|Chromium|CriOS|Edg|Firefox|FxiOS)/.test(ua);
+  if (apple || hints.webkitPlaybackTarget) return 'apple';
+  if (/(Chrome|Chromium|Edg|CriOS)\//.test(ua)) return 'chromium';
+  return 'generic';
+}
+
+/**
+ * Turn probe results + client class into capabilities. Class rules encode facts the probes can't see:
+ * - Samsung (Tizen): no Dolby Vision (only its HDR10 base layer plays → DV P5 must be rejected), no DTS of any kind,
+ *   apps cannot bitstream TrueHD; E-AC-3 / AC-3 (incl. DD+ Atmos) pass through over eARC; HEVC Main10 4K, HDR10, HDR10+.
+ *   TV Ethernet is 100 Mbps.
+ * - Apple Safari: HEVC, HDR10, DV 8.1/5, E-AC-3 Atmos; no TrueHD/DTS; native HLS (fMP4).
+ * - Chrome/Edge/Android: only what the probes say; AC-3/E-AC-3 only when canPlayType says so; never DV/TrueHD/DTS.
+ */
+export function capsFromProbe(cls: ClientClass, p: ProbeResults): MediaCaps {
+  const base: MediaCaps = {
+    cls,
+    video: {
+      h264: p.h264 ?? true, hevc: !!(p.hevc || p.hevcMain8), hevcMain10: !!((p.hevc || p.hevcMain8) && p.hevcMain10), av1: !!p.av1, vp9: !!p.vp9, maxWidth: p.uhd8k ? WIDTH_8K : p.uhd === false ? 1920 : WIDTH_4K,
+      h264Level: p.h264L52 ? 52 : p.h264L51 ? 51 : 42, hevcLevel: p.hevcL183 ? 183 : p.hevcMain10 || p.hevc ? 153 : 120,
+    },
+    hdr: { hdr10: !!p.hdr10, hdr10plus: !!p.hdr10plus, hlg: !!p.hlg, dv: !!p.dv, dvRequiresFallback: false },
+    audio: { aac: p.aac ?? true, opus: !!p.opus, flac: !!p.flac, ac3: !!p.ac3, eac3: !!p.eac3, eac3Atmos: !!p.eac3Atmos, truehd: false, dts: false, maxChannels: 6, ac4: !!p.ac4, lpcm: !!p.lpcm, dtsHd: false },
+    passthrough: false,
+    losslessBitstream: false,
+    nativeHls: !!p.nativeHls,
+    containers: ['mp4', 'm4v'],
+  };
+  switch (cls) {
+    case 'tizen':
+      return {
+        ...base,
+        // UHD Samsung models decode HEVC/AV1 up to 4096×2160; only 8K models decode 7680×4320 (2025 TV video spec)
+        video: { h264: true, hevc: true, hevcMain10: true, av1: p.av1 ?? true, vp9: p.vp9 ?? true, maxWidth: p.uhd8k ? WIDTH_8K : WIDTH_4K, h264Level: 51, hevcLevel: p.uhd8k ? 186 : 183 },
+        hdr: { hdr10: true, hdr10plus: true, hlg: true, dv: false, dvRequiresFallback: true },
+        // Samsung 2025 audio list: AC3, LPCM, AAC, HE-AAC, DD+, AC-4, Opus (MPEG-H Korea only); no TrueHD, no DTS, no FLAC
+        audio: { aac: true, opus: p.opus ?? true, flac: false, ac3: true, eac3: true, eac3Atmos: true, truehd: false, dts: false, maxChannels: 8, ac4: p.ac4 ?? true, lpcm: true, dtsHd: false },
+        passthrough: true,
+        losslessBitstream: false,
+        nativeHls: true,
+        containers: ['mkv', 'mp4', 'm4v', 'ts', 'mov'],
+        // the 100 Mbps port only matters on Ethernet (webapis.network.getActiveConnectionType() === ETHERNET)
+        networkCapMbps: p.ethernet ? 94 : undefined,
+      };
+    case 'apple':
+      return {
+        ...base,
+        video: { ...base.video, h264: true, hevc: p.hevc ?? true, hevcMain10: p.hevcMain10 ?? true, h264Level: 51, hevcLevel: p.hevcL183 ? 183 : 153 },
+        hdr: { hdr10: p.hdr10 ?? true, hdr10plus: false, hlg: p.hlg ?? true, dv: p.dv ?? true, dvRequiresFallback: false },
+        audio: { aac: true, opus: !!p.opus, flac: p.flac ?? true, ac3: p.ac3 ?? true, eac3: p.eac3 ?? true, eac3Atmos: p.eac3Atmos ?? !!(p.eac3 ?? true), truehd: false, dts: false, maxChannels: 8, ac4: false, lpcm: p.lpcm ?? true, dtsHd: false },
+        // Safari decodes E-AC-3 / AC-3 to PCM itself (Atmos only as spatial audio on AirPods/Apple TV), so Web Audio
+        // effects work on it; it does not bitstream to an AVR
+        passthrough: false,
+        nativeHls: true,
+        containers: ['mp4', 'm4v', 'mov'],
+      };
+    case 'chromium':
+      return {
+        ...base,
+        hdr: { ...base.hdr, dv: false, hdr10plus: false },
+        audio: { ...base.audio, ac3: !!p.ac3, eac3: !!p.eac3, eac3Atmos: false, truehd: false, dts: false, maxChannels: 6, ac4: false, dtsHd: false },
+        containers: ['mp4', 'm4v', 'webm'],
+      };
+    default:
+      return { ...base, hdr: { hdr10: false, hdr10plus: false, hlg: false, dv: false, dvRequiresFallback: false }, audio: { ...base.audio, ac3: false, eac3: false, eac3Atmos: false }, containers: ['mp4', 'm4v'] };
+  }
+}
+
+/**
+ * The Shield-class player we hand off to for lossless audio (Jellyfin for Android TV / Kodi on an NVIDIA Shield, HDMI
+ * to an AVR or eARC soundbar): bitstreams TrueHD (Atmos) and DTS-HD MA / DTS:X untouched, plus everything lossy.
+ * Not a client of this app — used to explain "Send to Shield" and in the selection tests.
+ */
+export function shieldCaps(o: { uhd8k?: boolean } = {}): MediaCaps {
+  return {
+    cls: 'generic',
+    video: { h264: true, hevc: true, hevcMain10: true, av1: false, vp9: true, maxWidth: o.uhd8k ? WIDTH_8K : WIDTH_4K, h264Level: 52, hevcLevel: 153 },
+    hdr: { hdr10: true, hdr10plus: true, hlg: true, dv: true, dvRequiresFallback: false },
+    audio: { aac: true, opus: true, flac: true, ac3: true, eac3: true, eac3Atmos: true, truehd: true, dts: true, maxChannels: 8, ac4: false, lpcm: true, dtsHd: true },
+    passthrough: true,
+    losslessBitstream: true,
+    nativeHls: false,
+    containers: ['mkv', 'mp4', 'm4v', 'ts', 'mov'],
+  };
+}
+
+/** How many simultaneous video decodes Multiview may use. */
+export function multiviewMax(cls: ClientClass): number {
+  return cls === 'tizen' ? 2 : 4;
+}
+
+/** Audio effects (Enhance Dialogue, Reduce Loud Sounds) need decoded PCM in the page; passthrough bypasses Web Audio. */
+export function audioEffectsAvailable(caps: MediaCaps, audioCodec: string | undefined, decision: 'direct' | 'remux' | 'audio-transcode' | 'transcode'): { ok: boolean; reason?: string } {
+  const c = (audioCodec ?? '').toLowerCase();
+  const bitstreamed = caps.passthrough && ['eac3', 'ac3', 'truehd', 'dts'].includes(c) && decision !== 'transcode';
+  if (bitstreamed) return { ok: false, reason: `The ${c === 'eac3' ? 'E-AC-3' : c.toUpperCase()} track goes to your soundbar untouched (passthrough), so the app can't adjust dialogue or loudness. Your soundbar's own dialogue/night modes still work.` };
+  return { ok: true };
+}

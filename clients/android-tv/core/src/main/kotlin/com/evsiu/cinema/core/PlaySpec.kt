@@ -1,0 +1,194 @@
+package com.evsiu.cinema.core
+
+/**
+ * What the web app hands the native player (`window.evsiuNative.play(json)`), built by web/src/native/bridge.ts from
+ * the BFF's PlaybackSession (shared/types.ts). URLs are already absolute (the BFF's opaque /api/stream/<token>/… links;
+ * no session id or Jellyfin token is in them, so ExoPlayer needs no headers).
+ */
+data class TrackSpec(
+    val index: Int,
+    val label: String,
+    val language: String,
+    val codec: String?,
+    val isDefault: Boolean,
+    val url: String?,
+    /** vtt | ass | pgs | burn-in (web semantics) */
+    val format: String?,
+)
+
+data class SegmentSpec(val type: String, val startSec: Double, val endSec: Double)
+
+data class NextSpec(val titleId: String, val episodeId: String, val label: String)
+
+data class PlaySpec(
+    val version: Int,
+    val url: String,
+    val protocol: String,
+    val itemId: String,
+    val titleId: String,
+    val playSessionId: String,
+    val mediaSourceId: String,
+    val startSec: Double,
+    val durationSec: Double,
+    val title: String,
+    val subtitle: String?,
+    val quality: String,
+    val qualityLine: String?,
+    val qualityWhy: List<String>,
+    val audioTracks: List<TrackSpec>,
+    val subtitleTracks: List<TrackSpec>,
+    val audioIndex: Int?,
+    val subtitleIndex: Int,
+    val segments: List<SegmentSpec>,
+    val next: NextSpec?,
+    /** ask "Resume / Start over" before playing (the web player's resume prompt) */
+    val resumePrompt: Boolean,
+    /** passthrough audio expected (the BFF's audioOut.passthrough) */
+    val passthroughExpected: Boolean,
+) {
+    val isHls: Boolean get() = protocol == "hls" || url.contains(".m3u8")
+
+    companion object {
+        fun parse(json: String): PlaySpec {
+            val o = Json.parse(json).obj() ?: throw IllegalArgumentException("play spec must be an object")
+            val url = o.str("url") ?: throw IllegalArgumentException("url missing")
+            if (!url.startsWith("http://") && !url.startsWith("https://")) throw IllegalArgumentException("url must be absolute")
+            fun tracks(k: String) = o[k].list().mapNotNull { t ->
+                val m = t.obj() ?: return@mapNotNull null
+                TrackSpec(
+                    index = m.num("index")?.toInt() ?: return@mapNotNull null,
+                    label = m.str("label") ?: "",
+                    language = m.str("language") ?: "und",
+                    codec = m.str("codec"),
+                    isDefault = m.bool("isDefault") ?: false,
+                    url = m.str("url")?.takeIf { it.startsWith("http://") || it.startsWith("https://") },
+                    format = m.str("format"),
+                )
+            }
+            val qp = o["qualityPath"].obj()
+            val next = o["next"].obj()?.let { n ->
+                val tid = n.str("titleId")
+                val eid = n.str("episodeId")
+                if (tid != null && eid != null) NextSpec(tid, eid, n.str("label") ?: "") else null
+            }
+            return PlaySpec(
+                version = o.num("v")?.toInt() ?: 1,
+                url = url,
+                protocol = o.str("protocol") ?: "direct",
+                itemId = o.str("itemId") ?: "",
+                titleId = o.str("titleId") ?: "",
+                playSessionId = o.str("playSessionId") ?: "",
+                mediaSourceId = o.str("mediaSourceId") ?: "",
+                startSec = o.num("startSec") ?: 0.0,
+                durationSec = o.num("durationSec") ?: 0.0,
+                title = o.str("title") ?: "",
+                subtitle = o.str("subtitle"),
+                quality = o.str("quality") ?: "",
+                qualityLine = qp?.str("line"),
+                qualityWhy = qp?.get("why").list().mapNotNull { it as? String },
+                audioTracks = tracks("audioTracks"),
+                subtitleTracks = tracks("subtitleTracks"),
+                audioIndex = o.num("audioIndex")?.toInt(),
+                subtitleIndex = o.num("subtitleIndex")?.toInt() ?: -1,
+                segments = o["segments"].list().mapNotNull { s ->
+                    val m = s.obj() ?: return@mapNotNull null
+                    val a = m.num("startSec") ?: return@mapNotNull null
+                    val b = m.num("endSec") ?: return@mapNotNull null
+                    if (b > a) SegmentSpec(m.str("type") ?: "Intro", a, b) else null
+                },
+                next = next,
+                resumePrompt = o.bool("resumePrompt") ?: false,
+                passthroughExpected = o["audioOut"].obj()?.bool("passthrough") ?: false,
+            )
+        }
+    }
+}
+
+/** Events the native player sends back to the web app (`window.__evsiuNativeEvent(json)`). */
+object PlayerEvents {
+    const val START = "start"
+    const val PROGRESS = "progress"
+    const val PAUSE = "pause"
+    const val STOP = "stop"
+    const val ENDED = "ended"
+    const val ERROR = "error"
+    const val CLOSED = "closed"
+
+    fun json(type: String, playSessionId: String, positionSec: Double, extra: Map<String, Any?> = emptyMap()): String {
+        val m = LinkedHashMap<String, Any?>()
+        m["type"] = type
+        m["playSessionId"] = playSessionId
+        m["positionSec"] = Math.round(positionSec * 10.0) / 10.0
+        m.putAll(extra)
+        return Json.stringify(m)
+    }
+}
+
+/** Progress-reporting cadence (same as the web player: start, every 10 s while playing, pause, stop). */
+class ProgressClock(private val everyMs: Long = 10_000) {
+    private var last: Long? = null
+    fun due(nowMs: Long, playing: Boolean): Boolean {
+        if (!playing) return false
+        val l = last
+        if (l == null || nowMs - l >= everyMs) {
+            last = nowMs
+            return true
+        }
+        return false
+    }
+    fun reset(nowMs: Long) {
+        last = nowMs
+    }
+}
+
+object Segments {
+    /** the skippable segment the position is in (skip buttons: "Skip Intro", "Skip Recap", "Next episode" in credits) */
+    fun active(segments: List<SegmentSpec>, positionSec: Double): SegmentSpec? =
+        segments.firstOrNull { positionSec >= it.startSec && positionSec < it.endSec - 1.0 }
+
+    fun label(s: SegmentSpec, hasNext: Boolean): String = when (s.type) {
+        "Intro" -> "Skip Intro"
+        "Recap" -> "Skip Recap"
+        "Preview" -> "Skip Preview"
+        "Commercial" -> "Skip"
+        "Outro" -> if (hasNext) "Next Episode" else "Skip Credits"
+        else -> "Skip"
+    }
+
+    /** a position this close to the end counts as watched (the BFF / ledger treat > 90 % as played) */
+    fun finished(positionSec: Double, durationSec: Double): Boolean = durationSec > 0 && positionSec >= durationSec * 0.9
+}
+
+/** Subtitle choice: the web index → which ExoPlayer text track (by language + order among same-language tracks). */
+object SubtitlePick {
+    /**
+     * Embedded tracks in a direct-played MKV keep their file order; Jellyfin's subtitle indexes follow the same order.
+     * We pick the n-th embedded text track of the wanted language, where n is the wanted track's rank among the
+     * session's subtitle tracks with that language and no external URL.
+     */
+    fun ordinalInLanguage(tracks: List<TrackSpec>, wantedIndex: Int): Pair<String, Int>? {
+        val t = tracks.firstOrNull { it.index == wantedIndex } ?: return null
+        val same = tracks.filter { it.language == t.language && it.url == null }
+        val n = same.indexOfFirst { it.index == wantedIndex }
+        return if (n < 0) null else t.language to n
+    }
+
+    /** ISO 639-2/B ↔ 639-1 for matching ExoPlayer's normalised language tags against Jellyfin's 3-letter codes */
+    fun sameLanguage(a: String?, b: String?): Boolean {
+        val x = norm(a)
+        val y = norm(b)
+        return x != null && x == y
+    }
+
+    private val TWO = mapOf(
+        "eng" to "en", "spa" to "es", "fre" to "fr", "fra" to "fr", "ger" to "de", "deu" to "de", "ita" to "it", "jpn" to "ja", "kor" to "ko",
+        "chi" to "zh", "zho" to "zh", "por" to "pt", "rus" to "ru", "dut" to "nl", "nld" to "nl", "swe" to "sv", "nor" to "no", "dan" to "da",
+        "fin" to "fi", "pol" to "pl", "tur" to "tr", "ara" to "ar", "heb" to "he", "hin" to "hi", "tha" to "th", "vie" to "vi", "ind" to "id",
+        "gre" to "el", "ell" to "el", "cze" to "cs", "ces" to "cs", "hun" to "hu", "ukr" to "uk",
+    )
+
+    fun norm(l: String?): String? {
+        val s = l?.lowercase()?.substringBefore('-')?.substringBefore('_')?.takeIf { it.isNotEmpty() && it != "und" } ?: return null
+        return TWO[s] ?: s
+    }
+}

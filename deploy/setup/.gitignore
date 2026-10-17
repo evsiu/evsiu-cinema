@@ -1,0 +1,4 @@
+node_modules/
+test-results/
+# the built CLI ships with the bundle (the NAS runs it with plain node, no npm install)
+!dist/

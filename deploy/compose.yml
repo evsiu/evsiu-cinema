@@ -1,0 +1,650 @@
+# evsiu Cinema — the whole media stack, for the unprivileged "media" LXC on Proxmox (deploy/proxmox/).
+#   cp .env.example .env && chmod 600 .env        # fill the YOU values
+#   ./seed.sh                                     # generate secrets, pre-write qBittorrent.conf (before any compose command)
+#   docker compose up -d
+#   docker compose run --rm recyclarr sync        # quality profiles (config/recyclarr.yml, round 6)
+#   docker compose run --rm setup plan            # then: … setup apply
+# Validated against the compose-spec JSON schema and `docker compose config` (deploy/setup/test/compose.test.ts).
+# Everything that streams goes over the LAN / Tailscale; only qBittorrent (and optionally NzbDav) uses Mullvad.
+
+name: evsiu-media
+
+x-logging: &logging
+  driver: local                     # compressed, rotated per container (docker "local" log driver)
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-base: &base
+  restart: unless-stopped
+  logging: *logging
+  init: true
+
+x-linuxserver-env: &lsio-env
+  PUID: ${PUID:-568}
+  PGID: ${PGID:-568}
+  TZ: ${TZ:-America/Phoenix}
+  UMASK: "002"
+
+# the rclone FUSE mount, as seen by every consumer: read-only, rslave so a remount propagates into running containers
+x-remote-ro: &remote-ro
+  type: bind
+  source: ${REMOTE:-/mnt/remote}
+  target: /mnt/remote
+  read_only: true
+  bind:
+    propagation: rslave
+
+x-media-rw: &media-rw
+  type: bind
+  source: ${MEDIA:-/mnt/media}
+  target: /mnt/media
+
+x-after-mount: &after-mount
+  rclone:
+    condition: service_healthy
+    restart: true
+
+services:
+  # ------------------------------------------------------------------ VPN (Mullvad, WireGuard) — torrents only
+  gluetun:
+    <<: *base
+    networks: [media]
+    image: qmcgaw/gluetun:${GLUETUN_TAG:?set GLUETUN_TAG}
+    container_name: gluetun
+    init: false                     # gluetun is its own init
+    cap_add: [NET_ADMIN]
+    devices: ["/dev/net/tun:/dev/net/tun"]
+    environment:
+      TZ: ${TZ:-America/Phoenix}
+      VPN_SERVICE_PROVIDER: mullvad
+      VPN_TYPE: wireguard
+      WIREGUARD_PRIVATE_KEY: ${MULLVAD_WG_PRIVATE_KEY:?set MULLVAD_WG_PRIVATE_KEY}
+      WIREGUARD_ADDRESSES: ${MULLVAD_WG_ADDRESSES:?set MULLVAD_WG_ADDRESSES}
+      SERVER_CITIES: ${MULLVAD_CITIES:-Phoenix AZ}
+      VPN_INTERFACE: tun0           # qBittorrent binds to it (kill switch #2)
+      FIREWALL_OUTBOUND_SUBNETS: ${LAN_SUBNET:-192.168.12.0/24},${MEDIA_SUBNET:-172.30.0.0/24}
+      HEALTH_VPN_DURATION_INITIAL: 20s
+      UPDATER_PERIOD: 24h
+    ports:
+      - "8080:8080"                 # qBittorrent WebUI (network_mode: service:gluetun)
+    mem_limit: 256m
+    mem_reservation: 64m
+
+  qbittorrent:
+    <<: *base
+    image: lscr.io/linuxserver/qbittorrent:${QBITTORRENT_TAG:?set QBITTORRENT_TAG}
+    container_name: qbittorrent
+    init: false                     # s6-overlay
+    network_mode: "service:gluetun" # no tunnel → no network at all
+    depends_on:
+      gluetun:
+        condition: service_healthy
+        restart: true
+    environment:
+      <<: *lsio-env
+      WEBUI_PORT: "8080"
+      TORRENTING_PORT: "6881"
+    volumes:
+      - ${APPDATA:-/srv/appdata}/qbittorrent:/config
+      - *media-rw
+    healthcheck:
+      # 403 = WebUI up but not signed in; that is all a liveness probe needs
+      test: ["CMD-SHELL", "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/v2/app/version | grep -qE '^(200|403)$'"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    mem_limit: 2g
+    mem_reservation: 256m
+
+  # ------------------------------------------------------------------ Usenet: NzbDav (+ rclone mount of its WebDAV)
+  nzbdav:
+    <<: *base
+    networks: [media]
+    profiles: [usenet-direct]
+    image: nzbdav/nzbdav:${NZBDAV_TAG:?set NZBDAV_TAG}
+    container_name: nzbdav
+    init: false
+    environment: &nzbdav-env
+      PUID: ${PUID:-568}
+      PGID: ${PGID:-568}
+      TZ: ${TZ:-America/Phoenix}
+      FRONTEND_BACKEND_API_KEY: ${NZBDAV_BACKEND_API_KEY:?run ./seed.sh first}
+    volumes: &nzbdav-volumes
+      - ${APPDATA:-/srv/appdata}/nzbdav:/config
+      - *media-rw
+      - *remote-ro
+    ports:
+      - "3000:3000"
+    healthcheck: &nzbdav-health
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/health >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    mem_limit: 2g
+    mem_reservation: 512m
+
+  gluetun-usenet:                   # optional: NzbDav through its own Mullvad device (SECURITY.md)
+    <<: *base
+    networks: [media]
+    profiles: [usenet-vpn]
+    image: qmcgaw/gluetun:${GLUETUN_TAG:?set GLUETUN_TAG}
+    container_name: gluetun-usenet
+    init: false
+    cap_add: [NET_ADMIN]
+    devices: ["/dev/net/tun:/dev/net/tun"]
+    environment:
+      TZ: ${TZ:-America/Phoenix}
+      VPN_SERVICE_PROVIDER: mullvad
+      VPN_TYPE: wireguard
+      WIREGUARD_PRIVATE_KEY: ${MULLVAD_USENET_WG_PRIVATE_KEY:-}
+      WIREGUARD_ADDRESSES: ${MULLVAD_USENET_WG_ADDRESSES:-}
+      SERVER_CITIES: ${MULLVAD_CITIES:-Phoenix AZ}
+      FIREWALL_OUTBOUND_SUBNETS: ${LAN_SUBNET:-192.168.12.0/24},${MEDIA_SUBNET:-172.30.0.0/24}
+      DOT: "off"
+    ports:
+      - "3000:3000"                 # NzbDav UI + WebDAV (network_mode: service:gluetun-usenet)
+    mem_limit: 256m
+    mem_reservation: 64m
+
+  nzbdav-vpn:
+    <<: *base
+    profiles: [usenet-vpn]
+    image: nzbdav/nzbdav:${NZBDAV_TAG:?set NZBDAV_TAG}
+    container_name: nzbdav-vpn
+    init: false
+    network_mode: "service:gluetun-usenet"
+    depends_on:
+      gluetun-usenet:
+        condition: service_healthy
+        restart: true
+    environment: *nzbdav-env
+    volumes: *nzbdav-volumes
+    healthcheck: *nzbdav-health
+    mem_limit: 2g
+    mem_reservation: 512m
+
+  rclone:
+    <<: *base
+    networks: [media]
+    image: rclone/rclone:${RCLONE_TAG:?set RCLONE_TAG}
+    container_name: rclone
+    init: false
+    depends_on:
+      nzbdav:
+        condition: service_healthy
+        restart: true
+        required: false
+      nzbdav-vpn:
+        condition: service_healthy
+        restart: true
+        required: false
+    cap_add: [SYS_ADMIN]
+    devices: ["/dev/fuse:/dev/fuse"]
+    security_opt: ["apparmor:unconfined"]
+    environment:
+      TZ: ${TZ:-America/Phoenix}
+      RCLONE_CONFIG_NZBDAV_TYPE: webdav
+      RCLONE_CONFIG_NZBDAV_URL: http://${NZBDAV_HOST:-nzbdav}:3000/
+      RCLONE_CONFIG_NZBDAV_VENDOR: other
+      RCLONE_CONFIG_NZBDAV_USER: ${NZBDAV_WEBDAV_USER:-rclone}
+      RCLONE_CONFIG_NZBDAV_PASS: ${RCLONE_NZBDAV_PASS_OBSCURED:?run ./seed.sh first}
+    volumes:
+      - type: bind
+        source: ${REMOTE:-/mnt/remote}
+        target: /mnt/remote
+        bind:
+          propagation: rshared      # the mount made here must reach the host side (the LXC) and every rslave consumer
+      - ${CACHE:-/srv/cache}/rclone:/cache
+    # a crashed previous run leaves "Transport endpoint is not connected": lazily unmount first, then mount.
+    # Flags: README "Server-side pre-buffering" (VFS cache on NVMe, 32M chunks, 256M read-ahead) + NzbDav's required
+    # --links (symlinks) and --use-cookies (no re-auth per request).
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        mkdir -p /mnt/remote/nzbdav;
+        fusermount3 -uz /mnt/remote/nzbdav 2>/dev/null || fusermount -uz /mnt/remote/nzbdav 2>/dev/null || true;
+        exec rclone mount nzbdav: /mnt/remote/nzbdav
+        --allow-other --links --use-cookies
+        --uid ${PUID:-568} --gid ${PGID:-568} --umask 002
+        --vfs-cache-mode full --cache-dir /cache
+        --vfs-cache-max-size ${VFS_CACHE_MAX_GB:-200}G --vfs-cache-max-age 48h --vfs-cache-min-free-space 20G
+        --vfs-read-chunk-size 32M --vfs-read-chunk-size-limit 32M
+        --buffer-size 64M --vfs-read-ahead 256M
+        --dir-cache-time 30s --poll-interval 0
+        --log-level INFO
+    healthcheck:
+      test: ["CMD-SHELL", "grep -q ' /mnt/remote/nzbdav fuse.rclone ' /proc/mounts && ls /mnt/remote/nzbdav >/dev/null"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    stop_grace_period: 30s
+    mem_limit: 2g                   # --buffer-size 64M × open files + page cache of the VFS cache files
+    mem_reservation: 128m
+
+  # ------------------------------------------------------------------ media server
+  jellyfin:
+    <<: *base
+    networks: [media]
+    image: jellyfin/jellyfin:${JELLYFIN_TAG:?set JELLYFIN_TAG}
+    container_name: jellyfin
+    user: "${PUID:-568}:${PGID:-568}"
+    group_add: ["${RENDER_GID:-104}"]
+    devices: ["/dev/dri/renderD128:/dev/dri/renderD128"]
+    depends_on: *after-mount
+    environment:
+      TZ: ${TZ:-America/Phoenix}
+      JELLYFIN_PublishedServerUrl: ${JELLYFIN_PUBLIC_URL:-https://jellyfin.evsiu.com}
+    tmpfs:
+      - /transcode:size=${TRANSCODE_TMPFS:-2g},mode=1777
+    volumes:
+      - ${APPDATA:-/srv/appdata}/jellyfin/config:/config
+      - ${CACHE:-/srv/cache}/jellyfin:/cache
+      - *media-rw
+      - *remote-ro
+    ports:
+      - "8096:8096"
+      - "7359:7359/udp"             # client auto-discovery on the LAN
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8096/health | grep -q Healthy"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    mem_limit: ${JELLYFIN_MEM_LIMIT:-8g}
+    mem_reservation: 1g
+
+  # ------------------------------------------------------------------ requests
+  seerr:
+    <<: *base
+    networks: [media]
+    image: ghcr.io/seerr-team/seerr:${SEERR_TAG:?set SEERR_TAG}
+    container_name: seerr
+    user: "${PUID:-568}:${PGID:-568}"
+    depends_on:
+      jellyfin:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ:-America/Phoenix}
+      LOG_LEVEL: info
+      PORT: "5055"
+    volumes:
+      - ${APPDATA:-/srv/appdata}/seerr:/app/config
+    ports:
+      - "5055:5055"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:5055/api/v1/status || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    mem_limit: 1g
+    mem_reservation: 256m
+
+  # ------------------------------------------------------------------ *arr: Play now (regular) + Best quality (4K)
+  radarr: &radarr
+    <<: *base
+    networks: [media]
+    image: lscr.io/linuxserver/radarr:${RADARR_TAG:?set RADARR_TAG}
+    container_name: radarr
+    init: false
+    depends_on: *after-mount
+    environment:
+      <<: *lsio-env
+      RADARR__AUTH__APIKEY: ${RADARR_API_KEY:?run ./seed.sh first}
+      RADARR__AUTH__METHOD: Forms
+      RADARR__AUTH__REQUIRED: DisabledForLocalAddresses
+    volumes:
+      - ${APPDATA:-/srv/appdata}/radarr:/config
+      - *media-rw
+      - *remote-ro
+    ports:
+      - "7878:7878"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:7878/ping >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    mem_limit: 1g
+    mem_reservation: 256m
+
+  radarr-4k:
+    <<: *radarr
+    container_name: radarr-4k
+    environment:
+      <<: *lsio-env
+      RADARR__AUTH__APIKEY: ${RADARR_4K_API_KEY:?run ./seed.sh first}
+      RADARR__AUTH__METHOD: Forms
+      RADARR__AUTH__REQUIRED: DisabledForLocalAddresses
+    volumes:
+      - ${APPDATA:-/srv/appdata}/radarr-4k:/config
+      - *media-rw
+      - *remote-ro
+    ports:
+      - "7879:7878"
+
+  sonarr: &sonarr
+    <<: *base
+    networks: [media]
+    image: lscr.io/linuxserver/sonarr:${SONARR_TAG:?set SONARR_TAG}
+    container_name: sonarr
+    init: false
+    depends_on: *after-mount
+    environment:
+      <<: *lsio-env
+      SONARR__AUTH__APIKEY: ${SONARR_API_KEY:?run ./seed.sh first}
+      SONARR__AUTH__METHOD: Forms
+      SONARR__AUTH__REQUIRED: DisabledForLocalAddresses
+    volumes:
+      - ${APPDATA:-/srv/appdata}/sonarr:/config
+      - *media-rw
+      - *remote-ro
+    ports:
+      - "8989:8989"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8989/ping >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    mem_limit: 1g
+    mem_reservation: 256m
+
+  sonarr-4k:
+    <<: *sonarr
+    container_name: sonarr-4k
+    environment:
+      <<: *lsio-env
+      SONARR__AUTH__APIKEY: ${SONARR_4K_API_KEY:?run ./seed.sh first}
+      SONARR__AUTH__METHOD: Forms
+      SONARR__AUTH__REQUIRED: DisabledForLocalAddresses
+    volumes:
+      - ${APPDATA:-/srv/appdata}/sonarr-4k:/config
+      - *media-rw
+      - *remote-ro
+    ports:
+      - "8990:8989"
+
+  sportarr:
+    <<: *base
+    networks: [media]
+    image: sportarr/sportarr:${SPORTARR_TAG:?set SPORTARR_TAG}
+    container_name: sportarr
+    init: false
+    depends_on: *after-mount
+    environment: *lsio-env
+    volumes:
+      - ${APPDATA:-/srv/appdata}/sportarr:/config
+      - *media-rw
+      - *remote-ro
+    ports:
+      - "1867:1867"
+    mem_limit: 1g                   # image HEALTHCHECK: curl /ping
+    mem_reservation: 256m
+
+  prowlarr:
+    <<: *base
+    networks: [media]
+    image: lscr.io/linuxserver/prowlarr:${PROWLARR_TAG:?set PROWLARR_TAG}
+    container_name: prowlarr
+    init: false
+    environment:
+      <<: *lsio-env
+      PROWLARR__AUTH__APIKEY: ${PROWLARR_API_KEY:?run ./seed.sh first}
+      PROWLARR__AUTH__METHOD: Forms
+      PROWLARR__AUTH__REQUIRED: DisabledForLocalAddresses
+    volumes:
+      - ${APPDATA:-/srv/appdata}/prowlarr:/config
+    ports:
+      - "9696:9696"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9696/ping >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    mem_limit: 512m
+    mem_reservation: 128m
+
+  flaresolverr:
+    <<: *base
+    networks: [media]
+    image: ghcr.io/flaresolverr/flaresolverr:${FLARESOLVERR_TAG:?set FLARESOLVERR_TAG}
+    container_name: flaresolverr
+    environment:
+      TZ: ${TZ:-America/Phoenix}
+      LOG_LEVEL: info
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8191/health >/dev/null || exit 1"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    mem_limit: 1g                   # headless Chromium
+    mem_reservation: 128m
+
+  bazarr:
+    <<: *base
+    networks: [media]
+    image: lscr.io/linuxserver/bazarr:${BAZARR_TAG:?set BAZARR_TAG}
+    container_name: bazarr
+    init: false
+    depends_on: *after-mount
+    environment: *lsio-env
+    volumes:
+      - ${APPDATA:-/srv/appdata}/bazarr:/config
+      - *media-rw
+      - *remote-ro
+    ports:
+      - "6767:6767"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:6767/api/system/ping >/dev/null || exit 1"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    mem_limit: 512m
+    mem_reservation: 128m
+
+  recyclarr:
+    <<: *base
+    networks: [media]
+    image: ghcr.io/recyclarr/recyclarr:${RECYCLARR_TAG:?set RECYCLARR_TAG}
+    container_name: recyclarr
+    init: false                     # tini
+    user: "${PUID:-568}:${PGID:-568}"
+    depends_on:
+      radarr: { condition: service_healthy }
+      radarr-4k: { condition: service_healthy }
+      sonarr: { condition: service_healthy }
+      sonarr-4k: { condition: service_healthy }
+    environment:
+      TZ: ${TZ:-America/Phoenix}
+      CRON_SCHEDULE: "@daily"
+      RADARR_URL: http://radarr:7878
+      RADARR_API_KEY: ${RADARR_API_KEY:?run ./seed.sh first}
+      RADARR_4K_URL: http://radarr-4k:7878
+      RADARR_4K_API_KEY: ${RADARR_4K_API_KEY:?run ./seed.sh first}
+      SONARR_URL: http://sonarr:8989
+      SONARR_API_KEY: ${SONARR_API_KEY:?run ./seed.sh first}
+      SONARR_4K_URL: http://sonarr-4k:8989
+      SONARR_4K_API_KEY: ${SONARR_4K_API_KEY:?run ./seed.sh first}
+    volumes:
+      - ${APPDATA:-/srv/appdata}/recyclarr:/config
+      - ${RECYCLARR_CONFIG:-../config/recyclarr.yml}:/config/recyclarr.yml:ro
+    mem_limit: 256m
+    mem_reservation: 32m
+
+  cleanuparr:
+    <<: *base
+    networks: [media]
+    image: ghcr.io/cleanuparr/cleanuparr:${CLEANUPARR_TAG:?set CLEANUPARR_TAG}
+    container_name: cleanuparr
+    init: false
+    environment: *lsio-env
+    volumes:
+      - ${APPDATA:-/srv/appdata}/cleanuparr:/config
+      - *media-rw
+    ports:
+      - "11011:11011"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:11011/health >/dev/null || exit 1"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    mem_limit: 512m
+    mem_reservation: 128m
+
+  maintainerr:
+    <<: *base
+    networks: [media]
+    image: ghcr.io/maintainerr/maintainerr:${MAINTAINERR_TAG:?set MAINTAINERR_TAG}
+    container_name: maintainerr
+    user: "${PUID:-568}:${PGID:-568}"
+    environment:
+      TZ: ${TZ:-America/Phoenix}
+    volumes:
+      - ${APPDATA:-/srv/appdata}/maintainerr:/opt/data
+    ports:
+      - "6246:6246"
+    mem_limit: 512m                 # image HEALTHCHECK: docker/healthcheck.sh
+    mem_reservation: 128m
+
+  # ------------------------------------------------------------------ the app
+  evsiu-cinema:
+    <<: *base
+    networks: [media]
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: evsiu-cinema:${EVSIU_TAG:-local}
+    container_name: evsiu-cinema
+    user: "${PUID:-568}:${PGID:-568}"
+    depends_on:
+      rclone: { condition: service_healthy, restart: true }
+      jellyfin: { condition: service_healthy }
+      seerr: { condition: service_healthy }
+    environment:
+      MODE: live
+      PORT: "8080"
+      TZ: ${TZ:-America/Phoenix}
+      JELLYFIN_URL: http://jellyfin:8096
+      JELLYFIN_API_KEY: ${JELLYFIN_API_KEY:-}
+      SEERR_URL: http://seerr:5055
+      SEERR_API_KEY: ${SEERR_API_KEY:-}
+      RADARR_URL: http://radarr:7878
+      RADARR_API_KEY: ${RADARR_API_KEY:-}
+      SONARR_URL: http://sonarr:8989
+      SONARR_API_KEY: ${SONARR_API_KEY:-}
+      PREWARM_TAG_RADARR: ${PREWARM_TAG_RADARR:-}
+      PREWARM_TAG_SONARR: ${PREWARM_TAG_SONARR:-}
+      KEEP_TAG: evsiu-keep
+      LIBRARY_4K_PATHS: /mnt/media/movies-4k,/mnt/media/tv-4k
+      WARM_ROOTS: /mnt/remote
+      WARM_MAX_JOBS: "2"
+      VFS_CACHE_MAX_GB: ${VFS_CACHE_MAX_GB:-200}
+      RCLONE_VFS_META_DIR: /rclone-meta
+      RCLONE_MOUNT_ROOT: /mnt/remote/nzbdav
+      # round 7 head store: page-cache-first files on NVMe + a small pinned tmpfs tier (deploy/MEMORY.md)
+      HEADSTORE_DIR: /heads
+      HEADSTORE_GB: ${HEADSTORE_GB:-200}
+      HEADSTORE_PINNED_DIR: /heads-pinned
+      HEADSTORE_PINNED_GB: ${HEADSTORE_PINNED_GB:-2}
+      MEM_FLOOR_GB: ${MEM_FLOOR_GB:-12}
+      MEM_MEMINFO: /host/meminfo                # the LXC's lxcfs view (its limit, its usage)
+      MEM_HOST_MEMINFO: /host-stats/meminfo     # whole-host MemAvailable, written by evsiu-hoststats on Proxmox
+      MEM_CGROUP_DIR: /host-cgroup              # the LXC's cgroup: memory.current / memory.high / memory.pressure (PSI)
+      MEM_PSI: /host-cgroup/memory.pressure
+      STATE_DIR: /config
+      STATE_BACKUP_DIR: /backups
+      STATE_BACKUP_AT: "03:30"
+      CACHE_DIR: /cache
+      PUBLIC_URL: https://cinema.evsiu.com
+      SERVER_NAME: evsiu
+      TRUSTED_PROXIES: ${NPM_IP:-192.168.12.90}/32,127.0.0.0/8
+      LAN_CIDRS: ${LAN_SUBNET:-192.168.12.0/24}
+      REQUIRE_ADMIN_2FA: "true"
+      TUNNEL_STREAMING: block
+      REQUIRE_ACCESS_ON_TUNNEL: "true"
+      DEFAULT_MAX_STREAMS: "2"
+      DEFAULT_REMOTE_MBPS: "8"
+      LINE_MBPS: "223"
+      USENET_CONNECTIONS: ${USENET_CONNECTIONS:-20}
+    tmpfs:
+      - /heads-pinned:size=${HEADSTORE_PINNED_GB:-2}g,mode=0700,uid=${PUID:-568},gid=${PGID:-568}
+    volumes:
+      - ${APPDATA:-/srv/appdata}/evsiu-cinema/config:/config
+      - ${APPDATA:-/srv/appdata}/evsiu-cinema/cache:/cache
+      - ${BACKUPS:-/mnt/backups}/evsiu-cinema:/backups
+      - ${CACHE:-/srv/cache}/heads:/heads
+      - ${CACHE:-/srv/cache}/rclone/vfsMeta/nzbdav:/rclone-meta:ro
+      - ${CACHE:-/srv/cache}/host:/host-stats:ro
+      - /proc/meminfo:/host/meminfo:ro
+      - /sys/fs/cgroup:/host-cgroup:ro
+      - *remote-ro
+    ports:
+      - "8095:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    mem_limit: ${EVSIU_MEM_LIMIT:-48g}
+    mem_reservation: 512m
+
+  # ------------------------------------------------------------------ Live TV helper (optional)
+  fastchannels:
+    <<: *base
+    networks: [media]
+    profiles: [fast]
+    image: ghcr.io/kineticman/fastchannels:${FASTCHANNELS_TAG:?set FASTCHANNELS_TAG}
+    container_name: fastchannels
+    environment:
+      TZ: ${TZ:-America/Phoenix}
+    volumes:
+      - ${APPDATA:-/srv/appdata}/fastchannels/data:/data
+      - ${APPDATA:-/srv/appdata}/fastchannels/adb:/root/.android
+    ports:
+      - "5523:5523"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:5523/ || exit 1"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    mem_limit: 1g
+    mem_reservation: 128m
+
+  # ------------------------------------------------------------------ the configurator (deploy/setup)
+  setup:
+    profiles: [setup]
+    image: node:${NODE_TAG:-22.22.0-alpine}
+    container_name: evsiu-setup
+    networks: [media]
+    user: "0:0"                     # reads the root-owned .env (mode 600) and chowns what seed writes to PUID:PGID
+    working_dir: /work
+    entrypoint: ["node", "/work/setup/dist/cli.js"]
+    command: ["plan"]
+    environment:
+      EVSIU_ENV: /work/.env
+      EVSIU_APPDATA: /appdata
+      PUID: ${PUID:-568}
+      PGID: ${PGID:-568}
+    volumes:
+      - .:/work                     # deploy/ (setup/dist + .env; .env is rewritten atomically in place)
+      - ${APPDATA:-/srv/appdata}:/appdata
+    logging: *logging
+
+networks:
+  media:
+    name: evsiu-media
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${MEDIA_SUBNET:-172.30.0.0/24}

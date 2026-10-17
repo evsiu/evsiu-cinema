@@ -1,0 +1,97 @@
+# evsiu Cinema service snippet. Add to the stack that already runs Jellyfin / Seerr, or run on its own.
+# Reverse proxy: Nginx Proxy Manager → cinema.evsiu.com → http://evsiu-cinema:8080 (all subdomains go through NPM,
+# never a direct Cloudflare Tunnel route). Secrets live in .env next to this file, never in the image or the browser.
+services:
+  evsiu-cinema:
+    image: evsiu-cinema:latest          # docker build -t evsiu-cinema:latest .
+    container_name: evsiu-cinema
+    restart: unless-stopped
+    user: "568:568"                     # TrueNAS apps PUID/PGID
+    environment:
+      MODE: live                        # "mock" = demo catalog in the browser, no upstreams needed
+      PORT: "8080"
+      JELLYFIN_URL: http://jellyfin:8096          # service name on the shared network (or http://<truenas-ip>:8096)
+      JELLYFIN_API_KEY: ${JELLYFIN_API_KEY}       # Jellyfin Dashboard → API Keys → "evsiu-cinema"
+      # JELLYFIN_USER / JELLYFIN_PASSWORD: fallback if you don't want an API key (lists public users only)
+      SEERR_URL: http://seerr:5055
+      SEERR_API_KEY: ${SEERR_API_KEY}             # Seerr Settings → General → API Key
+      SEERR_USER_MAP: ""                          # optional "Edison:1,Kids:3" if Seerr usernames differ from Jellyfin
+      KIDS_MAX_CERT: PG
+      CORS_ORIGINS: "null"                        # only needed for the packaged Samsung TV app (file:// origin)
+      # --- server-side pre-buffering (round 3) ---
+      # The BFF reads files ahead of playback through the same rclone mount Jellyfin uses, so slow Usenet ingest
+      # lands in rclone's VFS cache before the player needs it. Paths must look the same as in Jellyfin's container
+      # (or map them: WARM_PATH_MAP="/data/remote=/mnt/remote").
+      WARM_ROOTS: /mnt/remote
+      WARM_MAX_JOBS: "2"                          # files warmed at once (each is one sequential reader)
+      VFS_CACHE_MAX_GB: "200"                     # = rclone --vfs-cache-max-size; warming stays ≤ 80 % of it ahead of playback
+      LIBRARY_4K_PATHS: /mnt/media/movies-4k,/mnt/media/tv-4k   # where Seerr's 4K server (Radarr-4K/Sonarr-4K) imports
+      # --- pre-warming (round 3) ---
+      PREWARM_DAILY_BUDGET: "20"                  # background requests per day, all users together
+      PREWARM_TAG_RADARR: ""                      # Radarr tag id for "prewarm" (Settings → Tags), so Maintainerr can evict
+      PREWARM_TAG_SONARR: ""                      # Sonarr tag id for "prewarm"
+      # --- exposure (round 3) ---
+      TUNNEL_STREAMING: block                     # no video through the Cloudflare tunnel (ToS + home upload)
+      REQUIRE_ACCESS_ON_TUNNEL: "true"            # profiles/sign-in via the tunnel only behind Cloudflare Access
+      SESSION_IDLE_DAYS: "30"
+      IMAGE_CACHE_MAX_MB: "2048"
+      # --- round 5: profiles, progress ledger, security ---
+      STATE_DIR: /config                          # SQLite: progress ledger, profile settings, invites, audit log, 2FA
+      STATE_BACKUP_DIR: /backups                  # nightly VACUUM INTO copy (on tank), 14 kept
+      STATE_BACKUP_AT: "03:30"
+      PUBLIC_URL: https://cinema.evsiu.com        # used in invite links / QR codes
+      SERVER_NAME: evsiu
+      TRUSTED_PROXIES: 172.16.0.0/12              # only NPM's / cloudflared's docker network may set CF-Connecting-IP / X-Forwarded-For
+      LAN_CIDRS: 192.168.1.0/24                   # "home" for per-profile remote bitrate caps (Tailscale 100.64/10 counts as remote)
+      REQUIRE_ADMIN_2FA: "true"                   # admin actions (profiles, invites, audit) need a TOTP code every 12 h
+      DEFAULT_MAX_STREAMS: "2"
+      DEFAULT_REMOTE_MBPS: "8"                    # the home upload is 18 Mbps for everyone together
+      # Maintainerr protection: the BFF tags titles any profile is in the middle of (+ the next 2 episodes)
+      RADARR_URL: http://radarr:7878
+      RADARR_API_KEY: ${RADARR_API_KEY}
+      SONARR_URL: http://sonarr:8989
+      SONARR_API_KEY: ${SONARR_API_KEY}
+      KEEP_TAG: evsiu-keep
+      KEEP_TAG_EVERY_MIN: "60"
+      # --- round 5: RAM head store (heads ≈ 45 s at peak bitrate + 32 MB tails, read through the rclone mount) ---
+      HEADSTORE_DIR: /heads                       # the tmpfs below
+      HEADSTORE_GB: "24"                          # ONE number to change when the AI VM needs RAM (see RAM-CACHE.md)
+      HEADSTORE_HEAD_SEC: "45"
+      HEADSTORE_TAIL_MB: "32"
+      # --- round 6: NVMe-warm detection from rclone's VFS cache metadata (read-only) ---
+      RCLONE_VFS_META_DIR: /rclone-meta           # = <rclone --cache-dir>/vfsMeta/<remote name>
+      RCLONE_MOUNT_ROOT: /mnt/remote
+      TZ: America/Phoenix
+    tmpfs:
+      # RAM tier for the head store; size ≥ HEADSTORE_GB + 1 (Docker's default /dev/shm is only 64 MB)
+      - /heads:size=25g,mode=0700,uid=568,gid=568
+    volumes:
+      - /mnt/nvme/appdata/evsiu-cinema/config:/config # SQLite state on the NVMe config volume (fsync-heavy, small)
+      - /mnt/tank/backups/evsiu-cinema:/backups       # nightly ledger backups
+      - /mnt/tank/appdata/evsiu-cinema/cache:/cache   # image cache (TMDB + Jellyfin artwork), URL-signing secret, pre-warm ledger
+      - /mnt/nvme/rclone-cache/vfsMeta/nzbdav:/rclone-meta:ro   # which byte ranges rclone already has on NVMe
+      # the rclone/NzbDav mount, read-only, with mount propagation so the FUSE mount is visible inside the container
+      - type: bind
+        source: /mnt/remote
+        target: /mnt/remote
+        read_only: true
+        bind:
+          propagation: rslave
+    ports:
+      - "8095:8080"                     # optional LAN port (8080 on the host is Scrutiny)
+    networks: [proxy]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+# rclone mount (the NzbDav WebDAV) needs a full VFS cache that is big and long-lived enough for warmed data to still
+# be there when playback reaches it:
+#   rclone mount nzbdav: /mnt/remote --allow-other --vfs-cache-mode full \
+#     --vfs-cache-max-size 200G --vfs-cache-max-age 48h --vfs-cache-min-free-space 20G \
+#     --vfs-read-chunk-size 32M --vfs-read-chunk-size-limit 32M --buffer-size 64M --vfs-read-ahead 256M \
+#     --dir-cache-time 30s --poll-interval 0
+networks:
+  proxy:
+    external: true                      # the network NPM, Jellyfin and Seerr already share

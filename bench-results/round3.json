@@ -1,0 +1,92 @@
+{
+  "unthrottled": {
+    "coldHeroMs": 356,
+    "homeInteractiveMs": 477,
+    "lcpMs": 168,
+    "keyP50": 16,
+    "keyP95": 32.1,
+    "keySamples": 200,
+    "eventTimingP95": 88,
+    "longTasks": 0,
+    "longTaskMs": 0,
+    "titleOpenNoDwellMs": 251,
+    "titleOpenDwellMs": 59,
+    "typeaheadMs": 23,
+    "typeahead5kMs": 28,
+    "ttffReadyMs": 1220,
+    "ttffPrewarmMs": 1296
+  },
+  "cpu4x": {
+    "coldHeroMs": 749,
+    "homeInteractiveMs": 942,
+    "lcpMs": 484,
+    "keyP50": 25.5,
+    "keyP95": 51.7,
+    "keySamples": 200,
+    "eventTimingP95": 88,
+    "longTasks": 5,
+    "longTaskMs": 395,
+    "titleOpenNoDwellMs": 166,
+    "titleOpenDwellMs": 136,
+    "typeaheadMs": 78,
+    "typeahead5kMs": 76,
+    "ttffReadyMs": 1515,
+    "ttffPrewarmMs": 1898
+  },
+  "tv": {
+    "coldHeroMs": 861,
+    "homeInteractiveMs": 1051,
+    "lcpMs": 536,
+    "keyP50": 23.9,
+    "keyP95": 50.8,
+    "keySamples": 200,
+    "eventTimingP95": 96,
+    "longTasks": 5,
+    "longTaskMs": 427,
+    "titleOpenNoDwellMs": 260,
+    "titleOpenDwellMs": 166,
+    "typeaheadMs": 85,
+    "typeahead5kMs": 90,
+    "ttffReadyMs": 1599,
+    "ttffPrewarmMs": 1601
+  },
+  "layers": {
+    "tvCardLayers": {
+      "layers": 99,
+      "layerMB": 131,
+      "keyP95": 35.8,
+      "heapMB": 7.7,
+      "glass": "lite"
+    },
+    "tvNoCardLayers": {
+      "layers": 22,
+      "layerMB": 108,
+      "keyP95": 49.7,
+      "heapMB": 7.1,
+      "glass": "lite"
+    },
+    "desktopCardLayers": {
+      "layers": 99,
+      "layerMB": 131,
+      "keyP95": 22,
+      "heapMB": 7.8,
+      "glass": "lite"
+    },
+    "desktopNoCardLayers": {
+      "layers": 22,
+      "layerMB": 108,
+      "keyP95": 23.3,
+      "heapMB": 6.8,
+      "glass": "lite"
+    }
+  },
+  "once": {
+    "imageKBHome": 154,
+    "imageRequestsHome": 10,
+    "heapMB": 3.5
+  },
+  "label": "after (round 3)",
+  "at": "2026-10-13T19:08:57.608Z",
+  "browseSec": 300,
+  "chromium": "141.0.7390.37"
+}

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- API 26+: the web app's typefaces (Jost display, IBM Plex Sans UI), converted from the bundled @fontsource files -->
+<resources>
+    <style name="Theme.Evsiu" parent="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:colorBackground">@color/bg</item>
+        <item name="android:colorAccent">@color/media</item>
+        <item name="android:textColor">@color/ink</item>
+        <item name="android:textColorPrimary">@color/ink</item>
+        <item name="android:textColorSecondary">@color/ink2</item>
+        <item name="android:fontFamily">@font/ibm_plex_sans_regular</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+    </style>
+
+    <style name="Evsiu.Title">
+        <item name="android:fontFamily">@font/jost_medium</item>
+        <item name="android:textColor">@color/ink</item>
+        <item name="android:textSize">@dimen/text_title</item>
+    </style>
+
+    <style name="Evsiu.Body">
+        <item name="android:fontFamily">@font/ibm_plex_sans_regular</item>
+        <item name="android:textColor">@color/ink2</item>
+        <item name="android:textSize">@dimen/text_body</item>
+    </style>
+
+    <style name="Evsiu.Capsule">
+        <item name="android:background">@drawable/capsule</item>
+        <item name="android:fontFamily">@font/ibm_plex_sans_semibold</item>
+        <item name="android:textColor">@color/capsule_text</item>
+        <item name="android:textSize">@dimen/text_body</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:minHeight">@dimen/btn_h</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:focusable">true</item>
+        <item name="android:stateListAnimator">@null</item>
+    </style>
+</resources>

@@ -1,0 +1,121 @@
+// LiveSource in a real browser against the real BFF (MODE=live) and fake Jellyfin/Seerr upstreams.
+// Proves the live wiring end to end: profiles from Jellyfin, PIN login, home rows, search, My List → Seerr
+// watchlist, request → poll → hls.js playback through the stream proxy, and progress reporting.
+import { expect, test, type Page } from '@playwright/test';
+
+type Call = { server: string; method: string; path: string; query: Record<string, string>; body: unknown };
+const calls = async (page: Page): Promise<Call[]> => (await page.request.get('/__fake/calls')).json();
+const video = (page: Page) => page.evaluate(() => (window as unknown as { __evsiuPlayer?: { video: HTMLVideoElement } }).__evsiuPlayer?.video.currentTime ?? 0);
+
+test.describe.configure({ mode: 'serial' });
+
+test('live: Jellyfin profiles → PIN login → home rows from Jellyfin + Seerr', async ({ page }) => {
+  await page.goto('/profiles');
+  expect(await page.evaluate(() => (window as unknown as { __evsiu: { mode: string } }).__evsiu.mode)).toBe('live');
+  await page.getByTestId('profile-edison').click();
+  for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
+  await expect(page.getByTestId('home')).toBeVisible();
+  // merged catalog through the BFF: fused Top 10, Netflix's official chart (fake TSV endpoint, real titles), categories, services
+  for (const id of ['upnext', 'top10-all', 'netflix-top10-movie', 'trending', 'cat-action', 'svc-netflix', 'mylist']) await expect(page.getByTestId(`row-${id}`)).toBeVisible();
+  await expect(page.getByTestId('row-netflix-top10-movie')).toContainText('UNABOMBER');
+  await expect(page.getByTestId('continue-tmdb-movie-900001')).toBeVisible();
+  await expect(page.getByTestId('attribution')).toContainText('JustWatch');
+  // a service page through the BFF
+  await page.goto('/service/max');
+  await expect(page.getByTestId('row-max-top10')).toBeVisible();
+  await page.screenshot({ path: 'test-results/screens/50-live-home-1080.png' });
+});
+
+test('live: play a Ready title through the stream proxy and report progress', async ({ page }) => {
+  await page.goto('/profiles');
+  await page.getByTestId('profile-edison').click();
+  for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
+  await expect(page.getByTestId('home')).toBeVisible();
+  await page.goto('/title/movie/tmdb-movie-900001');
+  await expect(page.getByTestId('title-page')).toBeVisible();
+  await page.getByTestId('title-play').click();
+  await expect(page.getByTestId('resume-prompt')).toBeVisible(); // Jellyfin UserData position 30:00
+  await page.getByTestId('resume-restart').click();
+  await expect.poll(() => video(page), { timeout: 20_000 }).toBeGreaterThan(1);
+  const src = await page.evaluate(() => (window as unknown as { __evsiuPlayer: { session: { url: string } } }).__evsiuPlayer.session.url);
+  expect(src).toMatch(/^\/api\/stream\/[\w-]+\/Videos\/aaaaaaaabbbbccccddddeeeeeeee0001\/stream\?static=true/);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('title-page')).toBeVisible();
+  await expect.poll(async () => (await calls(page)).filter((c) => c.path === '/Sessions/Playing/Stopped').length).toBeGreaterThan(0);
+  const all = await calls(page);
+  expect(all.some((c) => c.path === '/Sessions/Playing')).toBe(true);
+  expect(all.some((c) => c.path.endsWith('/PlaybackInfo') && c.method === 'POST')).toBe(true);
+  expect(all.some((c) => c.path.startsWith('/Videos/') && c.path.endsWith('/stream'))).toBe(true);
+});
+
+test('live: search a person, add an on-demand title to My List (Seerr watchlist), request → poll → HLS playback', async ({ page }) => {
+  await page.goto('/profiles');
+  await page.getByTestId('profile-edison').click();
+  for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
+  await expect(page.getByTestId('home')).toBeVisible();
+  await page.goto('/search');
+  await page.getByTestId('search-input').fill('movies with hana morikawa');
+  await expect(page.getByTestId('top-hit')).toContainText('Hana Morikawa');
+  await page.screenshot({ path: 'test-results/screens/51-live-search-1080.png' });
+  await page.goto('/title/movie/tmdb-movie-900002');
+  await expect(page.getByText(/On demand/).first()).toBeVisible();
+  await page.getByTestId('title-mylist').click();
+  await expect.poll(async () => (await calls(page)).some((c) => c.method === 'POST' && c.path === '/api/v1/watchlist')).toBe(true);
+  await page.getByTestId('title-play').click();
+  await expect(page.getByTestId('prepare')).toBeVisible();
+  await expect.poll(async () => (await calls(page)).some((c) => c.method === 'POST' && c.path === '/api/v1/request')).toBe(true);
+  await expect.poll(() => page.getByTestId('prepare').getAttribute('data-step').catch(() => 'gone'), { timeout: 30_000 }).toMatch(/found|mounted|library|ready|gone/);
+  await page.screenshot({ path: 'test-results/screens/52-live-preparing-1080.png' });
+  await expect.poll(() => video(page), { timeout: 45_000 }).toBeGreaterThan(1);
+  const session = await page.evaluate(() => (window as unknown as { __evsiuPlayer: { session: { url: string; protocol: string } } }).__evsiuPlayer.session);
+  expect(session.protocol).toBe('hls');
+  expect(session.url).toContain('/master.m3u8');
+  expect(session.url).not.toMatch(/ApiKey|api_key/i);
+  const segs = (await calls(page)).filter((c) => /\/videos\/.+\.(m4s|mp4)$/.test(c.path));
+  expect(segs.length).toBeGreaterThan(0); // hls.js fetched segments through /api/stream
+});
+
+test('live: progress ledger — watch 40 % → Maintainerr evicts → still in Up Next (On demand) → re-request → new item id → resumes at 40 %', async ({ page }) => {
+  await page.goto('/profiles');
+  await page.getByTestId('profile-edison').click();
+  for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
+  await expect(page.getByTestId('home')).toBeVisible();
+  // 1. watch Quiet Harbor (60 s) to 24 s
+  await page.goto('/title/movie/tmdb-movie-900033');
+  await expect(page.getByTestId('title-page')).toBeVisible();
+  await page.getByTestId('title-play').click();
+  await expect.poll(() => video(page), { timeout: 20_000 }).toBeGreaterThan(0.5);
+  const first = await page.evaluate(() => (window as unknown as { __evsiuPlayer: { session: { itemId: string } } }).__evsiuPlayer.session.itemId);
+  expect(first).toBe('aaaaaaaabbbbccccddddeeeeee010003');
+  await page.evaluate(() => {
+    const v = (window as unknown as { __evsiuPlayer: { video: HTMLVideoElement } }).__evsiuPlayer.video;
+    v.currentTime = 24;
+    v.pause();
+  });
+  await expect.poll(() => video(page)).toBeGreaterThan(23.5);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('title-page')).toBeVisible();
+  await expect.poll(async () => (await calls(page)).some((c) => c.path === '/Sessions/Playing/Stopped' && Math.round(Number((c.body as { PositionTicks?: number })?.PositionTicks ?? 0) / 1e7) === 24)).toBe(true);
+  // 2. evicted: gone from Jellyfin, still in Up Next with the ledger's position, labelled On demand
+  await page.request.post('/__fake/evict');
+  await page.goto('/');
+  await expect(page.getByTestId('home')).toBeVisible();
+  const card = page.getByTestId('continue-tmdb-movie-900033');
+  await expect(card).toBeVisible();
+  await expect(card).toContainText('On demand');
+  await page.screenshot({ path: 'test-results/screens/53-live-continue-ondemand-1080.png' });
+  // 3. re-request from the title page → poll → the import lands under a NEW item id → resumes at 24 s
+  await page.goto('/title/movie/tmdb-movie-900033');
+  await page.getByTestId('title-play').click();
+  await expect.poll(async () => (await calls(page)).some((c) => c.method === 'POST' && c.path === '/api/v1/request' && (c.body as { mediaId?: number })?.mediaId === 900033)).toBe(true);
+  const resume = page.getByTestId('resume-yes');
+  await expect.poll(async () => (await resume.isVisible().catch(() => false)) || (await video(page)) > 20, { timeout: 45_000 }).toBe(true);
+  if (await resume.isVisible().catch(() => false)) await resume.click();
+  await expect.poll(() => video(page), { timeout: 30_000 }).toBeGreaterThan(23);
+  const second = await page.evaluate(() => (window as unknown as { __evsiuPlayer: { session: { itemId: string; startSec?: number } } }).__evsiuPlayer.session);
+  expect(second.itemId).toBe('aaaaaaaabbbbccccddddeeeeee020003');
+  // the ledger wrote the position back into Jellyfin's UserData for the new item
+  const wb = (await calls(page)).filter((c) => c.method === 'POST' && c.path === '/UserItems/aaaaaaaabbbbccccddddeeeeee020003/UserData');
+  expect(wb.length).toBeGreaterThan(0);
+  expect((wb[0].body as { PlaybackPositionTicks: number }).PlaybackPositionTicks).toBe(24 * 10_000_000);
+});

@@ -1,0 +1,212 @@
+// Jellyfin + Seerr DTOs → evsiu domain model (shared/types.ts).
+import type { BaseItemDto, MediaSegmentDto, UserDto } from '@jellyfin/sdk/lib/generated-client/models/index.js';
+import { availabilityFromSeerr } from '../../shared/availability';
+import { canonicalGenreNames, genresFromTmdb } from '../../shared/genres';
+import { ticksToSec } from '../../shared/resume';
+import type { Availability, Credit, Episode, ImageRef, MediaSegment, Profile, TitleKind, TitleSummary, Track } from '../../shared/types';
+import type { SeerrCredit, SeerrMediaInfo, SeerrMovieResult, SeerrTvResult } from './seerr';
+
+// ---------- ids ----------
+export type ParsedId = { src: 'tmdb'; kind: 'movie' | 'tv'; tmdbId: number } | { src: 'jf'; itemId: string };
+
+export const tmdbTitleId = (kind: 'movie' | 'tv', id: number) => `tmdb-${kind}-${id}`;
+export const jfTitleId = (itemId: string) => `jf-${itemId}`;
+export const tmdbPersonId = (id: number) => `tmdb-p-${id}`;
+export const jfPersonId = (id: string) => `jf-p-${id}`;
+
+export function parseTitleId(id: string): ParsedId | null {
+  let m = id.match(/^tmdb-(movie|tv)-(\d+)$/);
+  if (m) return { src: 'tmdb', kind: m[1] as 'movie' | 'tv', tmdbId: Number(m[2]) };
+  m = id.match(/^jf-([0-9a-f-]{32,36})$/i);
+  if (m) return { src: 'jf', itemId: m[1] };
+  return null;
+}
+
+export function parsePersonId(id: string): { src: 'tmdb'; tmdbId: number } | { src: 'jf'; itemId: string } | null {
+  let m = id.match(/^tmdb-p-(\d+)$/);
+  if (m) return { src: 'tmdb', tmdbId: Number(m[1]) };
+  m = id.match(/^jf-p-([0-9a-f-]{32,36})$/i);
+  if (m) return { src: 'jf', itemId: m[1] };
+  return null;
+}
+
+// ---------- images (always via the BFF proxy) ----------
+export const tmdbImg = (size: 'w342' | 'w500' | 'w780' | 'w1280' | 'original' | 'w185' | 'h632', path?: string | null): ImageRef | undefined =>
+  path ? { kind: 'url', url: `/api/img?src=${encodeURIComponent(`tmdb:${size}:${path}`)}` } : undefined;
+
+export const jfImg = (itemId: string | undefined, type: 'Primary' | 'Backdrop' | 'Thumb' | 'Logo', tag?: string | null, maxWidth = 800): ImageRef | undefined =>
+  itemId && tag ? { kind: 'url', url: `/api/img?src=${encodeURIComponent(`jf:${itemId}:${type}:${tag}:${maxWidth}`)}` } : undefined;
+
+const fallback = (seed: string, label: string, variant: 'poster' | 'backdrop' | 'person' | 'still'): ImageRef => ({ kind: 'proc', seed, label, variant });
+
+// ---------- Seerr → TitleSummary ----------
+const year = (d?: string | null) => (d ? Number(d.slice(0, 4)) || 0 : 0);
+
+export function fromSeerr(r: SeerrMovieResult | SeerrTvResult | SeerrCredit, inLibrary: string | undefined): TitleSummary {
+  const kind: TitleKind = r.mediaType === 'tv' ? 'show' : 'movie';
+  const name = ('title' in r && r.title) || ('name' in r && r.name) || 'Untitled';
+  const date = ('releaseDate' in r && r.releaseDate) || ('firstAirDate' in r && r.firstAirDate) || undefined;
+  const mi: SeerrMediaInfo | undefined = r.mediaInfo;
+  const jfId = inLibrary ?? (mi?.jellyfinMediaId && (mi.status === 4 || mi.status === 5) ? mi.jellyfinMediaId : undefined);
+  const id = tmdbTitleId(r.mediaType === 'tv' ? 'tv' : 'movie', r.id);
+  return {
+    id,
+    kind,
+    tmdbId: r.id,
+    jellyfinId: jfId ?? undefined,
+    title: name,
+    year: year(date),
+    genres: genresFromTmdb(r.genreIds ?? []),
+    score: r.voteAverage,
+    popularity: r.popularity,
+    overview: r.overview ?? '',
+    poster: tmdbImg('w500', r.posterPath) ?? fallback(id, name, 'poster'),
+    backdrop: tmdbImg('w1280', r.backdropPath) ?? fallback(id, name, 'backdrop'),
+    availability: availabilityFromSeerr(mi, !!jfId, kind),
+    language: 'originalLanguage' in r ? r.originalLanguage : undefined,
+  };
+}
+
+// ---------- Jellyfin → TitleSummary ----------
+export function badgesFor(it: BaseItemDto): string[] {
+  const b = new Set<string>();
+  const streams = it.MediaStreams ?? it.MediaSources?.[0]?.MediaStreams ?? [];
+  for (const s of streams) {
+    if (s.Type === 'Video') {
+      if ((s.Width ?? 0) >= 3800) b.add('4K');
+      const range = String(s.VideoRangeType ?? '');
+      if (/DOVI/i.test(range)) b.add('Dolby Vision');
+      if (/HDR10Plus/i.test(range)) b.add('HDR10+');
+      else if (/HDR10|HLG/i.test(range) && !/DOVI/i.test(range)) b.add('HDR10');
+    }
+    if (s.Type === 'Audio' && /atmos/i.test(`${s.Profile ?? ''} ${s.DisplayTitle ?? ''}`)) b.add('Atmos');
+    if (s.Type === 'Subtitle') b.add('CC');
+  }
+  if ((it.Width ?? 0) >= 3800) b.add('4K');
+  return [...b];
+}
+
+export function fromJellyfin(it: BaseItemDto): TitleSummary {
+  const kind: TitleKind = it.Type === 'Series' ? 'show' : 'movie';
+  const tmdb = Number(it.ProviderIds?.Tmdb ?? 0) || undefined;
+  const id = tmdb ? tmdbTitleId(kind === 'show' ? 'tv' : 'movie', tmdb) : jfTitleId(it.Id!);
+  const name = it.Name ?? 'Untitled';
+  const played = it.UserData?.PlayedPercentage;
+  return {
+    id,
+    kind,
+    tmdbId: tmdb,
+    jellyfinId: it.Id,
+    title: name,
+    year: it.ProductionYear ?? year(it.PremiereDate),
+    genres: canonicalGenreNames(it.Genres ?? []),
+    cert: it.OfficialRating ?? undefined,
+    runtimeMin: it.RunTimeTicks ? Math.round(ticksToSec(it.RunTimeTicks) / 60) : undefined,
+    score: it.CommunityRating ?? undefined,
+    overview: it.Overview ?? '',
+    poster: jfImg(it.Id, 'Primary', it.ImageTags?.Primary, 500) ?? fallback(id, name, 'poster'),
+    backdrop: jfImg(it.Id, 'Backdrop', it.BackdropImageTags?.[0], 1920) ?? jfImg(it.Id, 'Thumb', it.ImageTags?.Thumb, 1280) ?? fallback(id, name, 'backdrop'),
+    availability: { state: 'ready' },
+    badges: badgesFor(it),
+    user: {
+      progress: played ? played / 100 : undefined,
+      positionSec: ticksToSec(it.UserData?.PlaybackPositionTicks),
+      played: it.UserData?.Played ?? false,
+      inMyList: it.UserData?.IsFavorite ?? false,
+      rating: it.UserData?.Likes === true ? 'up' : it.UserData?.Likes === false ? 'down' : undefined,
+    },
+    addedOn: it.DateCreated ?? undefined,
+  };
+}
+
+export function episodeFrom(ep: BaseItemDto, showId: string): Episode {
+  const name = ep.Name ?? `Episode ${ep.IndexNumber ?? ''}`;
+  return {
+    id: `jfep-${ep.Id}`,
+    jellyfinId: ep.Id,
+    showId,
+    season: ep.ParentIndexNumber ?? 1,
+    number: ep.IndexNumber ?? 0,
+    title: name,
+    overview: ep.Overview ?? '',
+    runtimeMin: ep.RunTimeTicks ? Math.round(ticksToSec(ep.RunTimeTicks) / 60) : 0,
+    still: jfImg(ep.Id, 'Primary', ep.ImageTags?.Primary, 640) ?? fallback(ep.Id ?? name, name, 'still'),
+    availability: { state: ep.LocationType === 'Virtual' ? 'ondemand' : 'ready' },
+    user: { progress: ep.UserData?.PlayedPercentage ? ep.UserData.PlayedPercentage / 100 : undefined, positionSec: ticksToSec(ep.UserData?.PlaybackPositionTicks), played: ep.UserData?.Played ?? false },
+    airDate: ep.PremiereDate ?? undefined,
+  };
+}
+
+export function creditsFromJellyfin(it: BaseItemDto): { cast: Credit[]; crew: Credit[] } {
+  const cast: Credit[] = [];
+  const crew: Credit[] = [];
+  for (const p of it.People ?? []) {
+    const c: Credit = {
+      // BaseItemPerson carries no provider ids in 10.11, so library people get Jellyfin person ids
+      personId: jfPersonId(p.Id!),
+      name: p.Name ?? '',
+      role: p.Role || p.Type || '',
+      department: p.Type === 'Actor' || p.Type === 'GuestStar' ? 'Acting' : p.Type === 'Director' ? 'Directing' : p.Type === 'Writer' ? 'Writing' : p.Type === 'Producer' ? 'Production' : 'Other',
+      photo: jfImg(p.Id, 'Primary', p.PrimaryImageTag, 300) ?? fallback(p.Id ?? p.Name ?? 'p', p.Name ?? '', 'person'),
+    };
+    (c.department === 'Acting' ? cast : crew).push(c);
+  }
+  return { cast, crew };
+}
+
+export function segmentsFrom(s: MediaSegmentDto[]): MediaSegment[] {
+  return s
+    .filter((x) => x.Type && x.Type !== 'Unknown')
+    .map((x) => ({ type: x.Type as MediaSegment['type'], startSec: ticksToSec(x.StartTicks), endSec: ticksToSec(x.EndTicks) }));
+}
+
+export function tracksFrom(it: BaseItemDto | undefined, streams: NonNullable<BaseItemDto['MediaStreams']>, streamUrl: (deliveryUrl: string) => string, msId?: string): { audio: Track[]; subs: Track[] } {
+  const audio: Track[] = [];
+  const subs: Track[] = [];
+  for (const s of streams) {
+    if (s.Type === 'Audio') audio.push({ index: s.Index ?? 0, label: s.DisplayTitle ?? s.Language ?? 'Audio', language: s.Language ?? 'und', codec: s.Codec ?? undefined, isDefault: s.IsDefault ?? false });
+    if (s.Type === 'Subtitle') {
+      const codec = (s.Codec ?? '').toLowerCase();
+      const format: Track['format'] = codec === 'pgssub' || codec === 'pgs' ? 'pgs' : codec === 'ass' || codec === 'ssa' ? 'ass' : s.IsTextSubtitleStream === false ? 'burn-in' : 'vtt';
+      // Jellyfin only fills DeliveryUrl for the track the profile delivers External; others get the per-track URL
+      // pattern so the player can switch tracks without a new PlaybackInfo
+      const ext = format === 'pgs' ? 'pgssub' : format === 'ass' ? codec : 'vtt'; // StreamInfo.cs: Stream.{profile Format}
+      const url = s.DeliveryUrl ? streamUrl(s.DeliveryUrl) : format !== 'burn-in' && it?.Id && msId ? streamUrl(`/Videos/${it.Id}/${msId}/Subtitles/${s.Index ?? 0}/0/Stream.${ext}`) : undefined;
+      subs.push({ index: s.Index ?? 0, label: s.DisplayTitle ?? s.Language ?? 'Subtitles', language: s.Language ?? 'und', codec: s.Codec ?? undefined, isDefault: s.IsDefault ?? false, url, format });
+    }
+  }
+  return { audio, subs };
+}
+
+// ---------- users → profiles ----------
+export function profileFrom(u: UserDto, kidsMaxCert: string): Profile {
+  const limited = u.Policy?.MaxParentalRating !== undefined && u.Policy?.MaxParentalRating !== null;
+  const isKids = limited || /kid|child/i.test(u.Name ?? '');
+  return {
+    id: u.Id!,
+    name: u.Name ?? 'User',
+    avatarSeed: u.Name ?? u.Id ?? 'u',
+    isAdmin: !!u.Policy?.IsAdministrator,
+    isKids,
+    maxCert: isKids ? kidsMaxCert : undefined,
+    hasPin: !!u.HasPassword,
+  };
+}
+
+export const ready: Availability = { state: 'ready' };
+
+// ---------- quality ----------
+import type { SourceInfo } from '../../shared/quality/path';
+
+export function sourceInfoFrom(streams: NonNullable<BaseItemDto['MediaStreams']>, container?: string | null, bitrate?: number | null): SourceInfo | undefined {
+  const v = streams.find((x) => x.Type === 'Video');
+  const a = streams.find((x) => x.Type === 'Audio' && x.IsDefault) ?? streams.find((x) => x.Type === 'Audio');
+  if (!v) return undefined;
+  const atmos = /atmos/i.test(`${a?.Profile ?? ''} ${a?.DisplayTitle ?? ''} ${a?.Title ?? ''}`);
+  return {
+    container: (container ?? 'mkv').split(',')[0].toLowerCase(),
+    video: { codec: (v.Codec ?? 'h264').toLowerCase(), width: v.Width ?? 1920, height: v.Height ?? undefined, range: String(v.VideoRangeType ?? 'SDR'), bitDepth: v.BitDepth ?? undefined },
+    audio: { codec: (a?.Codec ?? 'aac').toLowerCase(), channels: a?.Channels ?? 2, atmos, title: a?.DisplayTitle ?? undefined },
+    bitrateMbps: bitrate ? Math.round(bitrate / 1e5) / 10 : undefined,
+  };
+}

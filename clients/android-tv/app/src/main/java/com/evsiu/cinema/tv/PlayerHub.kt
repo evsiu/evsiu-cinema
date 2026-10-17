@@ -1,0 +1,40 @@
+package com.evsiu.cinema.tv
+
+import android.os.Handler
+import android.os.Looper
+
+/**
+ * Hands player events from [PlayerActivity] to the WebView in [MainActivity] (which forwards them to the web app as
+ * `window.__evsiuNativeEvent(json)` so the web app reports progress to the BFF exactly as its own player does).
+ * Events raised while no WebView listens are queued and delivered in order when it attaches.
+ */
+object PlayerHub {
+    private val main = Handler(Looper.getMainLooper())
+    private val pending = ArrayDeque<String>()
+    private var listener: ((String) -> Unit)? = null
+
+    /** true while the native player is in front: the WebView must keep running JavaScript (no onPause/pauseTimers) */
+    @Volatile
+    var playing: Boolean = false
+
+    fun attach(l: (String) -> Unit) {
+        main.post {
+            listener = l
+            while (pending.isNotEmpty()) l(pending.removeFirst())
+        }
+    }
+
+    fun detach(l: (String) -> Unit) {
+        main.post { if (listener === l) listener = null }
+    }
+
+    fun emit(json: String) {
+        main.post {
+            val l = listener
+            if (l != null) l(json) else {
+                if (pending.size > 64) pending.removeFirst()
+                pending.addLast(json)
+            }
+        }
+    }
+}

@@ -1,0 +1,16 @@
+node_modules/
+dist/
+server/dist/
+test-results/
+playwright-report/
+*.log
+.env
+# dist-demo/ is kept: it is a deliverable (single-file click-through demo)
+**/build/
+.gradle/
+clients/**/.gradle/
+*.ipk
+*.wgt
+*.apk
+clients/webos/dist/
+.DS_Store

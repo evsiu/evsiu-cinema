@@ -1,0 +1,96 @@
+/* Taliesin tokens for evsiu Cinema (exact values from the brief). Night is the default. */
+:root,
+:root[data-theme='night'] {
+  --bg: #0e0f14;
+  --bg2: #13141a;
+  --surface: #1b1c23;
+  --well: #24252d;
+  --line: #2d2e37;
+  --line2: #404149;
+  --ink: #f5f1ea;
+  --ink1: #e6e1d7;
+  --ink2: #afa99b;
+  --ink3: #6e6f77;
+  --seal: #db8675;
+  --media: #4da6b5;
+  --wood: #b16456;
+  --ok: #9da073;
+  --wait: #e3b270;
+  --info: #95afb7;
+  --err: #cb484c;
+  --on-ink: #0e0f14;
+  --scrim: 14, 15, 20; /* rgb of bg for scrims */
+  --glass-bg: rgba(255, 255, 255, 0.12);
+  --glass-dark: rgba(14, 15, 20, 0.42);
+  --glass-line-a: rgba(255, 255, 255, 0.45);
+  --glass-line-b: rgba(255, 255, 255, 0.06);
+  --glass-line-c: rgba(255, 255, 255, 0.22);
+  --shadow: 0 12px 40px rgba(0, 0, 0, 0.28);
+  --shadow-deep: 0 24px 60px rgba(0, 0, 0, 0.6);
+  color-scheme: dark;
+}
+
+:root[data-theme='day'] {
+  --bg: #efe9e0;
+  --bg2: #e9e2d8;
+  --surface: #f8f5ef;
+  --well: #e5ded4;
+  --line: #d5cdc1;
+  --line2: #c4bbae;
+  --ink: #2a2b30;
+  --ink1: #3a3b41;
+  --ink2: #5b5c63;
+  --ink3: #8e8f97;
+  --seal: #94493e;
+  --media: #168da2;
+  --wood: #94493e;
+  --ok: #76846b;
+  --wait: #7e6420;
+  --info: #326ead;
+  --err: #cb484c;
+  --on-ink: #efe9e0;
+  --scrim: 239, 233, 224;
+  --glass-bg: rgba(255, 255, 255, 0.55);
+  --glass-dark: rgba(248, 245, 239, 0.62);
+  --glass-line-a: rgba(255, 255, 255, 0.9);
+  --glass-line-b: rgba(42, 43, 48, 0.08);
+  --glass-line-c: rgba(255, 255, 255, 0.6);
+  --shadow: 0 12px 40px rgba(42, 43, 48, 0.16);
+  --shadow-deep: 0 24px 60px rgba(42, 43, 48, 0.28);
+  color-scheme: light;
+}
+
+:root {
+  --font-display: 'Jost', 'Futura', 'Avenir Next', sans-serif;
+  --font-ui: 'IBM Plex Sans', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --gutter: 4rem; /* "ma": 64px at 1080p */
+  --radius: 14px;
+  --radius-lg: 22px;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --t-focus: 180ms;
+  --t-hero: 600ms;
+  --t-rise: 400ms;
+  --tab-h: 4.5rem;
+  --poster-w: 11.6rem;
+  --land-w: 22rem;
+  font-size: clamp(14px, calc(0.4vw + 8.4px), 22px);
+}
+
+@media (max-width: 760px) {
+  :root {
+    --gutter: 16px;
+    --poster-w: 7.4rem;
+    --land-w: 15.5rem;
+    --tab-h: 0px;
+    font-size: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --t-focus: 0ms;
+    --t-hero: 0ms;
+    --t-rise: 0ms;
+  }
+}

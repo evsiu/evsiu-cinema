@@ -1,0 +1,2199 @@
+{
+  "at": "2026-10-14T05:03:01.014Z",
+  "runs": 12,
+  "leadRuns": 6,
+  "host": {
+    "cpus": 2,
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+  },
+  "calibration": {
+    "ramGBps": 5.94416603299575,
+    "ramFirstByteMs": 0.037666,
+    "nvmeGBps": 1.6,
+    "nvmeFirstByteMs": 0.2729070001805667,
+    "fuseMs": 0.35,
+    "source": "bench-results/headbench.json (2026-10-14T02:18:45.815Z, Intel(R) Xeon(R) Processor @ 2.10GHz)"
+  },
+  "headbench": {
+    "at": "2026-10-14T02:18:45.815Z",
+    "host": {
+      "cpus": 2,
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "memGB": 8,
+      "node": "v22.22.0"
+    },
+    "headMB": 512,
+    "ram": {
+      "firstByteMs": 0.037666,
+      "gbps": 5.94416603299575,
+      "dropped": true,
+      "where": "/dev/shm"
+    },
+    "diskCold": {
+      "firstByteMs": 0.247203,
+      "gbps": 4.251943209271662,
+      "dropped": true,
+      "where": "/home/claude/evsiu-cinema/.headbench",
+      "note": "posix_fadvise(DONTNEED) after fsync; a virtio disk may still be served from the host cache"
+    },
+    "diskDirect": {
+      "firstByteMs": 0.2729070001805667,
+      "gbps": 4.171201928485075,
+      "note": "O_DIRECT, no page cache"
+    },
+    "diskWarmPageCache": {
+      "firstByteMs": 0.03958,
+      "gbps": 7.827290381016079,
+      "dropped": true
+    }
+  },
+  "params": {
+    "usenet": {
+      "conns": 20,
+      "rttMs": 46,
+      "serverMedMs": 25,
+      "serverSigma": 0.8,
+      "slowP": 0.01,
+      "slowMs": 600,
+      "articleBytes": 716800,
+      "perConnMbps": 60,
+      "adaptiveStart": true
+    },
+    "player": {
+      "headerBytes": 1048576,
+      "tailReadBytes": 2097152,
+      "startBufferSec": 2.5,
+      "rebufferSec": 2,
+      "clientMbps": 940
+    },
+    "control": {
+      "lanRttMs": 1,
+      "bffMs": 18,
+      "playbackInfoMedMs": 160,
+      "playbackInfoSigma": 0.45,
+      "playbackInfoCachedMs": 1.5,
+      "proxyMs": 1
+    },
+    "headSec": 45,
+    "tailBytes": 33554432,
+    "classes": [
+      {
+        "id": "webdl1080",
+        "label": "1080p WEB-DL",
+        "avgMbps": 8,
+        "peakMbps": 20,
+        "durationSec": 7200,
+        "spread": 0.45,
+        "cuesAtEnd": true,
+        "decodeMs": 60,
+        "audioMs": 40,
+        "audio": "E-AC-3 5.1"
+      },
+      {
+        "id": "webdl4k",
+        "label": "4K WEB-DL",
+        "avgMbps": 18,
+        "peakMbps": 45,
+        "durationSec": 7200,
+        "spread": 0.5,
+        "cuesAtEnd": true,
+        "decodeMs": 140,
+        "audioMs": 60,
+        "audio": "E-AC-3 Atmos"
+      },
+      {
+        "id": "remux4k",
+        "label": "4K remux",
+        "avgMbps": 55,
+        "peakMbps": 85,
+        "durationSec": 7200,
+        "spread": 0.25,
+        "cuesAtEnd": true,
+        "decodeMs": 150,
+        "audioMs": 150,
+        "audio": "TrueHD Atmos"
+      },
+      {
+        "id": "imax4k",
+        "label": "4K IMAX remux",
+        "avgMbps": 70.58823529411764,
+        "peakMbps": 100,
+        "durationSec": 10200,
+        "spread": 0.16,
+        "cuesAtEnd": true,
+        "decodeMs": 160,
+        "audioMs": 150,
+        "audio": "TrueHD 7.1 Atmos"
+      }
+    ],
+    "lines": [
+      {
+        "id": "median",
+        "label": "Median 223 Mbps",
+        "mbps": 223,
+        "sigma": 0.15
+      },
+      {
+        "id": "evening",
+        "label": "Evening p10 22 Mbps",
+        "mbps": 22,
+        "sigma": 0.3
+      }
+    ]
+  },
+  "ingest": [
+    {
+      "line": "median",
+      "mbps": 223,
+      "byConns": {
+        "10": 167.0707208857398,
+        "20": 191.02572309411192,
+        "50": 209.00643019991435
+      }
+    },
+    {
+      "line": "evening",
+      "mbps": 22,
+      "byConns": {
+        "10": 21.29665549551924,
+        "20": 21.642614910517093,
+        "50": 21.855638895858068
+      }
+    }
+  ],
+  "cells": [
+    {
+      "cls": "webdl1080",
+      "state": "cold",
+      "line": "median",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 1043.4329578401382,
+      "ttffP95": 1291.251341882245,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 180.5626740132046,
+        "header": 325.9480323766769,
+        "tail": 421.2637743361696,
+        "startBuffer": 47.63210184489105,
+        "decode": 99.99999999999999
+      }
+    },
+    {
+      "cls": "webdl1080",
+      "state": "nvme",
+      "line": "median",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 328.6913789510287,
+      "ttffP95": 400.1593793882991,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 180.5626740132046,
+        "header": 10.546958064010354,
+        "tail": 19.471009127840137,
+        "startBuffer": 28.35076123193496,
+        "decode": 99.99999999999999
+      }
+    },
+    {
+      "cls": "webdl1080",
+      "state": "ram",
+      "line": "median",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 172.89643700783438,
+      "ttffP95": 203.79645843946102,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 21.500000000000004,
+        "header": 9.961717063829788,
+        "tail": 18.885768127659578,
+        "startBuffer": 27.765520231754387,
+        "decode": 99.99999999999999
+      }
+    },
+    {
+      "cls": "webdl4k",
+      "state": "cold",
+      "line": "median",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 1187.6420584214818,
+      "ttffP95": 1524.9709868678483,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 180.5626740132046,
+        "header": 325.9480323766769,
+        "tail": 421.2637743361696,
+        "startBuffer": 95.3517316680875,
+        "decode": 199.99999999999997
+      }
+    },
+    {
+      "cls": "webdl4k",
+      "state": "nvme",
+      "line": "median",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 469.3547873949466,
+      "ttffP95": 553.5568163921031,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 180.5626740132046,
+        "header": 10.546958064010354,
+        "tail": 19.471009127840137,
+        "startBuffer": 62.28554278704386,
+        "decode": 199.99999999999997
+      }
+    },
+    {
+      "cls": "webdl4k",
+      "state": "ram",
+      "line": "median",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 299.8355757502871,
+      "ttffP95": 371.0660022553192,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 21.500000000000004,
+        "header": 9.961717063829788,
+        "tail": 18.885768127659578,
+        "startBuffer": 61.7003017868633,
+        "decode": 199.99999999999997
+      }
+    },
+    {
+      "cls": "remux4k",
+      "state": "cold",
+      "line": "median",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 1728.0164881263245,
+      "ttffP95": 2123.74749352234,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 180.5626740132046,
+        "header": 325.9480323766769,
+        "tail": 421.2637743361696,
+        "startBuffer": 443.49109683082844,
+        "decode": 300
+      }
+    },
+    {
+      "cls": "remux4k",
+      "state": "nvme",
+      "line": "median",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 672.8174596030422,
+      "ttffP95": 763.3398151037035,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 180.5626740132046,
+        "header": 10.546958064010354,
+        "tail": 19.471009127840137,
+        "startBuffer": 163.2269047084984,
+        "decode": 300
+      }
+    },
+    {
+      "cls": "remux4k",
+      "state": "ram",
+      "line": "median",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 501.0445332582863,
+      "ttffP95": 577.4489809787234,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 21.500000000000004,
+        "header": 9.961717063829788,
+        "tail": 18.885768127659578,
+        "startBuffer": 162.64166370831788,
+        "decode": 300
+      }
+    },
+    {
+      "cls": "imax4k",
+      "state": "cold",
+      "line": "median",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 1809.4472283877114,
+      "ttffP95": 2090.41093898559,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 179.52602648349844,
+        "header": 260.7737405568591,
+        "tail": 464.73542688478085,
+        "startBuffer": 581.5845420076818,
+        "decode": 310
+      }
+    },
+    {
+      "cls": "imax4k",
+      "state": "nvme",
+      "line": "median",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 725.206377788384,
+      "ttffP95": 860.7320725255403,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 179.52602648349844,
+        "header": 10.546958064010354,
+        "tail": 19.471009127840137,
+        "startBuffer": 202.9070544240702,
+        "decode": 310
+      }
+    },
+    {
+      "cls": "imax4k",
+      "state": "ram",
+      "line": "median",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 552.0210963857012,
+      "ttffP95": 627.2926710301216,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 21.500000000000004,
+        "header": 9.961717063829788,
+        "tail": 18.885768127659578,
+        "startBuffer": 202.3218134238896,
+        "decode": 310
+      }
+    },
+    {
+      "cls": "webdl1080",
+      "state": "cold",
+      "line": "evening",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 4052.557556658363,
+      "ttffP95": 5191.50563035655,
+      "stallPct": 8.333333333333332,
+      "meanStallSec": 0.25,
+      "parts": {
+        "control": 193.6389101001221,
+        "header": 908.4534867066956,
+        "tail": 2645.4084902444,
+        "startBuffer": 243.48095525900288,
+        "decode": 99.99999999999999
+      }
+    },
+    {
+      "cls": "webdl1080",
+      "state": "nvme",
+      "line": "evening",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 340.1784040627233,
+      "ttffP95": 471.183741870545,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 193.6389101001221,
+        "header": 10.546958064010354,
+        "tail": 19.471009127840137,
+        "startBuffer": 28.35076123193496,
+        "decode": 99.99999999999999
+      }
+    },
+    {
+      "cls": "webdl1080",
+      "state": "ram",
+      "line": "evening",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 172.89643700783438,
+      "ttffP95": 203.79645843946102,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 21.500000000000004,
+        "header": 9.961717063829788,
+        "tail": 18.885768127659578,
+        "startBuffer": 27.765520231754387,
+        "decode": 99.99999999999999
+      }
+    },
+    {
+      "cls": "webdl4k",
+      "state": "cold",
+      "line": "evening",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 5591.886588591284,
+      "ttffP95": 8782.973904986688,
+      "stallPct": 58.333333333333336,
+      "meanStallSec": 13,
+      "parts": {
+        "control": 193.6389101001221,
+        "header": 908.4534867066956,
+        "tail": 2645.4084902444,
+        "startBuffer": 1770.928564369948,
+        "decode": 199.99999999999997
+      }
+    },
+    {
+      "cls": "webdl4k",
+      "state": "nvme",
+      "line": "evening",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 470.56655429799133,
+      "ttffP95": 633.4886263848757,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 193.6389101001221,
+        "header": 10.546958064010354,
+        "tail": 19.471009127840137,
+        "startBuffer": 62.28554278704386,
+        "decode": 199.99999999999997
+      }
+    },
+    {
+      "cls": "webdl4k",
+      "state": "ram",
+      "line": "evening",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 299.8355757502871,
+      "ttffP95": 371.0660022553192,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 21.500000000000004,
+        "header": 9.961717063829788,
+        "tail": 18.885768127659578,
+        "startBuffer": 61.7003017868633,
+        "decode": 199.99999999999997
+      }
+    },
+    {
+      "cls": "remux4k",
+      "state": "cold",
+      "line": "evening",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 10956.044040568584,
+      "ttffP95": 14515.256816810299,
+      "stallPct": 100,
+      "meanStallSec": 11093,
+      "parts": {
+        "control": 193.6389101001221,
+        "header": 908.4534867066956,
+        "tail": 2645.4084902444,
+        "startBuffer": 6742.812501604646,
+        "decode": 300
+      }
+    },
+    {
+      "cls": "remux4k",
+      "state": "nvme",
+      "line": "evening",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 673.749073414672,
+      "ttffP95": 839.8716051082799,
+      "stallPct": 100,
+      "meanStallSec": 10926.333333333334,
+      "parts": {
+        "control": 193.6389101001221,
+        "header": 10.546958064010354,
+        "tail": 19.471009127840137,
+        "startBuffer": 163.2269047084984,
+        "decode": 300
+      }
+    },
+    {
+      "cls": "remux4k",
+      "state": "ram",
+      "line": "evening",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 501.0445332582863,
+      "ttffP95": 577.4489809787234,
+      "stallPct": 100,
+      "meanStallSec": 10926.25,
+      "parts": {
+        "control": 21.500000000000004,
+        "header": 9.961717063829788,
+        "tail": 18.885768127659578,
+        "startBuffer": 162.64166370831788,
+        "decode": 300
+      }
+    },
+    {
+      "cls": "imax4k",
+      "state": "cold",
+      "line": "evening",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 12834.223919730528,
+      "ttffP95": 16627.82222860517,
+      "stallPct": 100,
+      "meanStallSec": 21182.416666666668,
+      "parts": {
+        "control": 195.16339950563258,
+        "header": 968.9508066027266,
+        "tail": 2578.6410004031754,
+        "startBuffer": 8782.005194677608,
+        "decode": 310
+      }
+    },
+    {
+      "cls": "imax4k",
+      "state": "nvme",
+      "line": "evening",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 742.6733725670174,
+      "ttffP95": 838.8655888952703,
+      "stallPct": 100,
+      "meanStallSec": 21127.416666666668,
+      "parts": {
+        "control": 195.16339950563258,
+        "header": 10.546958064010354,
+        "tail": 19.471009127840137,
+        "startBuffer": 202.9070544240702,
+        "decode": 310
+      }
+    },
+    {
+      "cls": "imax4k",
+      "state": "ram",
+      "line": "evening",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 552.0210963857012,
+      "ttffP95": 627.2926710301216,
+      "stallPct": 100,
+      "meanStallSec": 21127.5,
+      "parts": {
+        "control": 21.500000000000004,
+        "header": 9.961717063829788,
+        "tail": 18.885768127659578,
+        "startBuffer": 202.3218134238896,
+        "decode": 310
+      }
+    }
+  ],
+  "connCells": [
+    {
+      "cls": "webdl1080",
+      "state": "cold",
+      "line": "median",
+      "conns": 10,
+      "runs": 12,
+      "ttffP50": 999.9256979621092,
+      "ttffP95": 1385.4263337729935,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 200.01352404904225,
+        "header": 262.4551506659225,
+        "tail": 444.4778747386556,
+        "startBuffer": 52.939657121357996,
+        "decode": 99.99999999999999
+      }
+    },
+    {
+      "cls": "webdl1080",
+      "state": "cold",
+      "line": "median",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 999.9256979621092,
+      "ttffP95": 1385.4263337729935,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 200.01352404904225,
+        "header": 262.4551506659225,
+        "tail": 444.4778747386556,
+        "startBuffer": 52.939657121357996,
+        "decode": 99.99999999999999
+      }
+    },
+    {
+      "cls": "webdl1080",
+      "state": "cold",
+      "line": "median",
+      "conns": 50,
+      "runs": 12,
+      "ttffP50": 999.9256979621092,
+      "ttffP95": 1385.4263337729935,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 200.01352404904225,
+        "header": 262.4551506659225,
+        "tail": 444.4778747386556,
+        "startBuffer": 52.939657121357996,
+        "decode": 99.99999999999999
+      }
+    },
+    {
+      "cls": "webdl4k",
+      "state": "cold",
+      "line": "median",
+      "conns": 10,
+      "runs": 12,
+      "ttffP50": 1128.6253473531037,
+      "ttffP95": 1490.6211529552259,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 200.01352404904225,
+        "header": 262.4551506659225,
+        "tail": 444.4778747386556,
+        "startBuffer": 72.46515887600609,
+        "decode": 199.99999999999997
+      }
+    },
+    {
+      "cls": "webdl4k",
+      "state": "cold",
+      "line": "median",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 1128.6253473531037,
+      "ttffP95": 1490.6211529552259,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 200.01352404904225,
+        "header": 262.4551506659225,
+        "tail": 444.4778747386556,
+        "startBuffer": 72.46515887600609,
+        "decode": 199.99999999999997
+      }
+    },
+    {
+      "cls": "webdl4k",
+      "state": "cold",
+      "line": "median",
+      "conns": 50,
+      "runs": 12,
+      "ttffP50": 1128.6253473531037,
+      "ttffP95": 1490.6211529552259,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 200.01352404904225,
+        "header": 262.4551506659225,
+        "tail": 444.4778747386556,
+        "startBuffer": 72.46515887600609,
+        "decode": 199.99999999999997
+      }
+    },
+    {
+      "cls": "remux4k",
+      "state": "cold",
+      "line": "median",
+      "conns": 10,
+      "runs": 12,
+      "ttffP50": 1567.5405084387367,
+      "ttffP95": 1776.3655438798564,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 200.01352404904225,
+        "header": 262.4551506659225,
+        "tail": 444.4778747386556,
+        "startBuffer": 318.3270904740512,
+        "decode": 300
+      }
+    },
+    {
+      "cls": "remux4k",
+      "state": "cold",
+      "line": "median",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 1567.5405084387367,
+      "ttffP95": 1776.3655438798564,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 200.01352404904225,
+        "header": 262.4551506659225,
+        "tail": 444.4778747386556,
+        "startBuffer": 318.3270904740512,
+        "decode": 300
+      }
+    },
+    {
+      "cls": "remux4k",
+      "state": "cold",
+      "line": "median",
+      "conns": 50,
+      "runs": 12,
+      "ttffP50": 1567.5405084387367,
+      "ttffP95": 1776.3655438798564,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 200.01352404904225,
+        "header": 262.4551506659225,
+        "tail": 444.4778747386556,
+        "startBuffer": 318.3270904740512,
+        "decode": 300
+      }
+    },
+    {
+      "cls": "imax4k",
+      "state": "cold",
+      "line": "median",
+      "conns": 10,
+      "runs": 12,
+      "ttffP50": 1685.652712734862,
+      "ttffP95": 2134.9250436108446,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 193.04979562532685,
+        "header": 284.3609154942659,
+        "tail": 415.75951871284883,
+        "startBuffer": 530.0834358197344,
+        "decode": 310
+      }
+    },
+    {
+      "cls": "imax4k",
+      "state": "cold",
+      "line": "median",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 1685.652712734862,
+      "ttffP95": 2134.9250436108446,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 193.04979562532685,
+        "header": 284.3609154942659,
+        "tail": 415.75951871284883,
+        "startBuffer": 530.0834358197344,
+        "decode": 310
+      }
+    },
+    {
+      "cls": "imax4k",
+      "state": "cold",
+      "line": "median",
+      "conns": 50,
+      "runs": 12,
+      "ttffP50": 1685.652712734862,
+      "ttffP95": 2134.9250436108446,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 193.04979562532685,
+        "header": 284.3609154942659,
+        "tail": 415.75951871284883,
+        "startBuffer": 530.0834358197344,
+        "decode": 310
+      }
+    },
+    {
+      "cls": "webdl1080",
+      "state": "cold",
+      "line": "evening",
+      "conns": 10,
+      "runs": 12,
+      "ttffP50": 4027.2715017432733,
+      "ttffP95": 4844.448953707644,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 195.45824791262345,
+        "header": 924.5507932071448,
+        "tail": 2651.1632816009037,
+        "startBuffer": 88.29971991321037,
+        "decode": 99.99999999999999
+      }
+    },
+    {
+      "cls": "webdl1080",
+      "state": "cold",
+      "line": "evening",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 4027.2715017432733,
+      "ttffP95": 4844.448953707644,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 195.45824791262345,
+        "header": 924.5507932071448,
+        "tail": 2651.1632816009037,
+        "startBuffer": 88.29971991321037,
+        "decode": 99.99999999999999
+      }
+    },
+    {
+      "cls": "webdl1080",
+      "state": "cold",
+      "line": "evening",
+      "conns": 50,
+      "runs": 12,
+      "ttffP50": 4027.2715017432733,
+      "ttffP95": 4844.448953707644,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 195.45824791262345,
+        "header": 924.5507932071448,
+        "tail": 2651.1632816009037,
+        "startBuffer": 88.29971991321037,
+        "decode": 99.99999999999999
+      }
+    },
+    {
+      "cls": "webdl4k",
+      "state": "cold",
+      "line": "evening",
+      "conns": 10,
+      "runs": 12,
+      "ttffP50": 4963.006261092818,
+      "ttffP95": 6429.516379732142,
+      "stallPct": 75,
+      "meanStallSec": 31.333333333333332,
+      "parts": {
+        "control": 195.45824791262345,
+        "header": 924.5507932071448,
+        "tail": 2651.1632816009037,
+        "startBuffer": 1073.2792178815364,
+        "decode": 199.99999999999997
+      }
+    },
+    {
+      "cls": "webdl4k",
+      "state": "cold",
+      "line": "evening",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 4963.006261092818,
+      "ttffP95": 6429.516379732142,
+      "stallPct": 75,
+      "meanStallSec": 27.583333333333332,
+      "parts": {
+        "control": 195.45824791262345,
+        "header": 924.5507932071448,
+        "tail": 2651.1632816009037,
+        "startBuffer": 1073.2792178815364,
+        "decode": 199.99999999999997
+      }
+    },
+    {
+      "cls": "webdl4k",
+      "state": "cold",
+      "line": "evening",
+      "conns": 50,
+      "runs": 12,
+      "ttffP50": 4963.006261092818,
+      "ttffP95": 6429.516379732142,
+      "stallPct": 75,
+      "meanStallSec": 25.916666666666668,
+      "parts": {
+        "control": 195.45824791262345,
+        "header": 924.5507932071448,
+        "tail": 2651.1632816009037,
+        "startBuffer": 1073.2792178815364,
+        "decode": 199.99999999999997
+      }
+    },
+    {
+      "cls": "remux4k",
+      "state": "cold",
+      "line": "evening",
+      "conns": 10,
+      "runs": 12,
+      "ttffP50": 10177.29573883931,
+      "ttffP95": 12902.05129819726,
+      "stallPct": 100,
+      "meanStallSec": 11492.416666666666,
+      "parts": {
+        "control": 195.45824791262345,
+        "header": 924.5507932071448,
+        "tail": 2651.1632816009037,
+        "startBuffer": 6116.285201787289,
+        "decode": 300
+      }
+    },
+    {
+      "cls": "remux4k",
+      "state": "cold",
+      "line": "evening",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 10177.29573883931,
+      "ttffP95": 12902.05129819726,
+      "stallPct": 100,
+      "meanStallSec": 11170.666666666666,
+      "parts": {
+        "control": 195.45824791262345,
+        "header": 924.5507932071448,
+        "tail": 2651.1632816009037,
+        "startBuffer": 6116.285201787289,
+        "decode": 300
+      }
+    },
+    {
+      "cls": "remux4k",
+      "state": "cold",
+      "line": "evening",
+      "conns": 50,
+      "runs": 12,
+      "ttffP50": 10177.29573883931,
+      "ttffP95": 12902.05129819726,
+      "stallPct": 100,
+      "meanStallSec": 10975.25,
+      "parts": {
+        "control": 195.45824791262345,
+        "header": 924.5507932071448,
+        "tail": 2651.1632816009037,
+        "startBuffer": 6116.285201787289,
+        "decode": 300
+      }
+    },
+    {
+      "cls": "imax4k",
+      "state": "cold",
+      "line": "evening",
+      "conns": 10,
+      "runs": 12,
+      "ttffP50": 12229.2111850987,
+      "ttffP95": 15298.133639352198,
+      "stallPct": 100,
+      "meanStallSec": 21400.333333333332,
+      "parts": {
+        "control": 190.30030827010822,
+        "header": 952.555907826328,
+        "tail": 2726.7123312588315,
+        "startBuffer": 8111.4252298496785,
+        "decode": 310
+      }
+    },
+    {
+      "cls": "imax4k",
+      "state": "cold",
+      "line": "evening",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 12229.2111850987,
+      "ttffP95": 15298.133639352198,
+      "stallPct": 100,
+      "meanStallSec": 21236.5,
+      "parts": {
+        "control": 190.30030827010822,
+        "header": 952.555907826328,
+        "tail": 2726.7123312588315,
+        "startBuffer": 8111.4252298496785,
+        "decode": 310
+      }
+    },
+    {
+      "cls": "imax4k",
+      "state": "cold",
+      "line": "evening",
+      "conns": 50,
+      "runs": 12,
+      "ttffP50": 12229.2111850987,
+      "ttffP95": 15298.133639352198,
+      "stallPct": 100,
+      "meanStallSec": 21139.583333333332,
+      "parts": {
+        "control": 190.30030827010822,
+        "header": 952.555907826328,
+        "tail": 2726.7123312588315,
+        "startBuffer": 8111.4252298496785,
+        "decode": 310
+      }
+    }
+  ],
+  "fixedCells": [
+    {
+      "cls": "webdl1080",
+      "state": "cold",
+      "line": "median",
+      "conns": 10,
+      "runs": 12,
+      "ttffP50": 1081.258156427692,
+      "ttffP95": 1227.5676184511879,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 200.01352404904225,
+        "header": 312.36926601953036,
+        "tail": 458.90395169696035,
+        "startBuffer": 21.038375282653703,
+        "decode": 99.99999999999999
+      }
+    },
+    {
+      "cls": "webdl1080",
+      "state": "cold",
+      "line": "median",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 1620.7543173617369,
+      "ttffP95": 2015.7700239647922,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 200.01352404904225,
+        "header": 569.3313059139895,
+        "tail": 782.6362810275783,
+        "startBuffer": 21.038375282653703,
+        "decode": 99.99999999999999
+      }
+    },
+    {
+      "cls": "webdl1080",
+      "state": "cold",
+      "line": "median",
+      "conns": 50,
+      "runs": 12,
+      "ttffP50": 3235.7448237717845,
+      "ttffP95": 4135.438857085449,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 200.01352404904225,
+        "header": 1369.370053838812,
+        "tail": 1672.4071933309967,
+        "startBuffer": 21.038375282653703,
+        "decode": 99.99999999999999
+      }
+    },
+    {
+      "cls": "webdl4k",
+      "state": "cold",
+      "line": "median",
+      "conns": 10,
+      "runs": 12,
+      "ttffP50": 1232.5651014464515,
+      "ttffP95": 1350.2420624699816,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 200.01352404904225,
+        "header": 312.36926601953036,
+        "tail": 458.90395169696035,
+        "startBuffer": 60.8784094823284,
+        "decode": 199.99999999999997
+      }
+    },
+    {
+      "cls": "webdl4k",
+      "state": "cold",
+      "line": "median",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 1736.4585402633772,
+      "ttffP95": 2135.6358262449976,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 200.01352404904225,
+        "header": 569.3313059139895,
+        "tail": 782.6362810275783,
+        "startBuffer": 46.03831722475778,
+        "decode": 199.99999999999997
+      }
+    },
+    {
+      "cls": "webdl4k",
+      "state": "cold",
+      "line": "median",
+      "conns": 50,
+      "runs": 12,
+      "ttffP50": 3369.7262004309623,
+      "ttffP95": 4256.299663090923,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 200.01352404904225,
+        "header": 1369.370053838812,
+        "tail": 1672.4071933309967,
+        "startBuffer": 46.03831722475778,
+        "decode": 199.99999999999997
+      }
+    },
+    {
+      "cls": "remux4k",
+      "state": "cold",
+      "line": "median",
+      "conns": 10,
+      "runs": 12,
+      "ttffP50": 1536.6524331927772,
+      "ttffP95": 1814.2935854387188,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 200.01352404904225,
+        "header": 312.36926601953036,
+        "tail": 458.90395169696035,
+        "startBuffer": 265.49815265588745,
+        "decode": 300
+      }
+    },
+    {
+      "cls": "remux4k",
+      "state": "cold",
+      "line": "median",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 1930.840040343953,
+      "ttffP95": 2322.141421306411,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 200.01352404904225,
+        "header": 569.3313059139895,
+        "tail": 782.6362810275783,
+        "startBuffer": 143.2521448615948,
+        "decode": 300
+      }
+    },
+    {
+      "cls": "remux4k",
+      "state": "cold",
+      "line": "median",
+      "conns": 50,
+      "runs": 12,
+      "ttffP50": 3572.2780392461564,
+      "ttffP95": 4453.107859881554,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 200.01352404904225,
+        "header": 1369.370053838812,
+        "tail": 1672.4071933309967,
+        "startBuffer": 143.2521448615948,
+        "decode": 300
+      }
+    },
+    {
+      "cls": "imax4k",
+      "state": "cold",
+      "line": "median",
+      "conns": 10,
+      "runs": 12,
+      "ttffP50": 1695.2080391563854,
+      "ttffP95": 2243.7220582186,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 193.04979562532685,
+        "header": 329.6147769863644,
+        "tail": 433.4817413059843,
+        "startBuffer": 519.3485790592803,
+        "decode": 310
+      }
+    },
+    {
+      "cls": "imax4k",
+      "state": "cold",
+      "line": "median",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 2054.6500901795325,
+      "ttffP95": 2596.1598813628775,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 193.04979562532685,
+        "header": 568.4795423552263,
+        "tail": 884.587047523925,
+        "startBuffer": 185.3525228018975,
+        "decode": 310
+      }
+    },
+    {
+      "cls": "imax4k",
+      "state": "cold",
+      "line": "median",
+      "conns": 50,
+      "runs": 12,
+      "ttffP50": 3635.0103424411036,
+      "ttffP95": 4958.015761098876,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 193.04979562532685,
+        "header": 1365.72485284089,
+        "tail": 1762.1119916860787,
+        "startBuffer": 185.3525228018975,
+        "decode": 310
+      }
+    },
+    {
+      "cls": "webdl1080",
+      "state": "cold",
+      "line": "evening",
+      "conns": 10,
+      "runs": 12,
+      "ttffP50": 10027.110405160556,
+      "ttffP95": 11039.005235542478,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 195.45824791262345,
+        "header": 3031.28452233718,
+        "tail": 5746.879473723733,
+        "startBuffer": 21.038375282653703,
+        "decode": 99.99999999999999
+      }
+    },
+    {
+      "cls": "webdl1080",
+      "state": "cold",
+      "line": "evening",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 17424.975356431278,
+      "ttffP95": 21896.84906755763,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 195.45824791262345,
+        "header": 6366.8282567522365,
+        "tail": 9838.055741078198,
+        "startBuffer": 21.038375282653703,
+        "decode": 99.99999999999999
+      }
+    },
+    {
+      "cls": "webdl1080",
+      "state": "cold",
+      "line": "evening",
+      "conns": 50,
+      "runs": 12,
+      "ttffP50": 32031.84999543044,
+      "ttffP95": 42580.63049619784,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 195.45824791262345,
+        "header": 15571.721039341972,
+        "tail": 16972.852221167344,
+        "startBuffer": 21.038375282653703,
+        "decode": 99.99999999999999
+      }
+    },
+    {
+      "cls": "webdl4k",
+      "state": "cold",
+      "line": "evening",
+      "conns": 10,
+      "runs": 12,
+      "ttffP50": 10142.814628062197,
+      "ttffP95": 11157.610797464638,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 195.45824791262345,
+        "header": 3031.28452233718,
+        "tail": 5746.879473723733,
+        "startBuffer": 46.03831722475778,
+        "decode": 199.99999999999997
+      }
+    },
+    {
+      "cls": "webdl4k",
+      "state": "cold",
+      "line": "evening",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 17540.679579332922,
+      "ttffP95": 22027.42403109193,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 195.45824791262345,
+        "header": 6366.8282567522365,
+        "tail": 9838.055741078198,
+        "startBuffer": 46.03831722475778,
+        "decode": 199.99999999999997
+      }
+    },
+    {
+      "cls": "webdl4k",
+      "state": "cold",
+      "line": "evening",
+      "conns": 50,
+      "runs": 12,
+      "ttffP50": 32164.44888556385,
+      "ttffP95": 42709.97282155682,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 195.45824791262345,
+        "header": 15571.721039341972,
+        "tail": 16972.852221167344,
+        "startBuffer": 46.03831722475778,
+        "decode": 199.99999999999997
+      }
+    },
+    {
+      "cls": "remux4k",
+      "state": "cold",
+      "line": "evening",
+      "conns": 10,
+      "runs": 12,
+      "ttffP50": 11463.860698166169,
+      "ttffP95": 15042.869785954346,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 195.45824791262345,
+        "header": 3031.28452233718,
+        "tail": 5746.879473723733,
+        "startBuffer": 2368.70076389286,
+        "decode": 300
+      }
+    },
+    {
+      "cls": "remux4k",
+      "state": "cold",
+      "line": "evening",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 17735.061079413495,
+      "ttffP95": 22229.988544052634,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 195.45824791262345,
+        "header": 6366.8282567522365,
+        "tail": 9838.055741078198,
+        "startBuffer": 171.11425463679106,
+        "decode": 300
+      }
+    },
+    {
+      "cls": "remux4k",
+      "state": "cold",
+      "line": "evening",
+      "conns": 50,
+      "runs": 12,
+      "ttffP50": 32370.298785031875,
+      "ttffP95": 42911.39648108198,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 195.45824791262345,
+        "header": 15571.721039341972,
+        "tail": 16972.852221167344,
+        "startBuffer": 143.2521448615948,
+        "decode": 300
+      }
+    },
+    {
+      "cls": "imax4k",
+      "state": "cold",
+      "line": "evening",
+      "conns": 10,
+      "runs": 12,
+      "ttffP50": 13616.44880653068,
+      "ttffP95": 15460.0506837747,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 190.30030827010822,
+        "header": 3056.2373715813214,
+        "tail": 6397.374527129965,
+        "startBuffer": 2934.9055915673684,
+        "decode": 310
+      }
+    },
+    {
+      "cls": "imax4k",
+      "state": "cold",
+      "line": "evening",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 14690.719105124042,
+      "ttffP95": 21599.99747029007,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 190.30030827010822,
+        "header": 6414.155864720614,
+        "tail": 8906.436067056386,
+        "startBuffer": 185.3525228018975,
+        "decode": 310
+      }
+    },
+    {
+      "cls": "imax4k",
+      "state": "cold",
+      "line": "evening",
+      "conns": 50,
+      "runs": 12,
+      "ttffP50": 32215.19088807734,
+      "ttffP95": 44575.55043993818,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 190.30030827010822,
+        "header": 15617.35346868797,
+        "tail": 17731.65632930399,
+        "startBuffer": 185.3525228018975,
+        "decode": 310
+      }
+    }
+  ],
+  "leads": [
+    {
+      "cls": "webdl1080",
+      "state": "cold",
+      "line": "median",
+      "leadSec": 0
+    },
+    {
+      "cls": "webdl1080",
+      "state": "nvme",
+      "line": "median",
+      "leadSec": 0
+    },
+    {
+      "cls": "webdl1080",
+      "state": "ram",
+      "line": "median",
+      "leadSec": 0
+    },
+    {
+      "cls": "webdl4k",
+      "state": "cold",
+      "line": "median",
+      "leadSec": 0
+    },
+    {
+      "cls": "webdl4k",
+      "state": "nvme",
+      "line": "median",
+      "leadSec": 0
+    },
+    {
+      "cls": "webdl4k",
+      "state": "ram",
+      "line": "median",
+      "leadSec": 0
+    },
+    {
+      "cls": "remux4k",
+      "state": "cold",
+      "line": "median",
+      "leadSec": 0
+    },
+    {
+      "cls": "remux4k",
+      "state": "nvme",
+      "line": "median",
+      "leadSec": 0
+    },
+    {
+      "cls": "remux4k",
+      "state": "ram",
+      "line": "median",
+      "leadSec": 0
+    },
+    {
+      "cls": "imax4k",
+      "state": "cold",
+      "line": "median",
+      "leadSec": 0
+    },
+    {
+      "cls": "imax4k",
+      "state": "nvme",
+      "line": "median",
+      "leadSec": 0
+    },
+    {
+      "cls": "imax4k",
+      "state": "ram",
+      "line": "median",
+      "leadSec": 0
+    },
+    {
+      "cls": "webdl1080",
+      "state": "cold",
+      "line": "evening",
+      "leadSec": 14
+    },
+    {
+      "cls": "webdl1080",
+      "state": "nvme",
+      "line": "evening",
+      "leadSec": 0
+    },
+    {
+      "cls": "webdl1080",
+      "state": "ram",
+      "line": "evening",
+      "leadSec": 0
+    },
+    {
+      "cls": "webdl4k",
+      "state": "cold",
+      "line": "evening",
+      "leadSec": 164
+    },
+    {
+      "cls": "webdl4k",
+      "state": "nvme",
+      "line": "evening",
+      "leadSec": 80
+    },
+    {
+      "cls": "webdl4k",
+      "state": "ram",
+      "line": "evening",
+      "leadSec": 80
+    },
+    {
+      "cls": "remux4k",
+      "state": "cold",
+      "line": "evening",
+      "leadSec": 11475
+    },
+    {
+      "cls": "remux4k",
+      "state": "nvme",
+      "line": "evening",
+      "leadSec": 11307
+    },
+    {
+      "cls": "remux4k",
+      "state": "ram",
+      "line": "evening",
+      "leadSec": 11307
+    },
+    {
+      "cls": "imax4k",
+      "state": "cold",
+      "line": "evening",
+      "leadSec": 23625
+    },
+    {
+      "cls": "imax4k",
+      "state": "nvme",
+      "line": "evening",
+      "leadSec": 23288
+    },
+    {
+      "cls": "imax4k",
+      "state": "ram",
+      "line": "evening",
+      "leadSec": 23288
+    }
+  ],
+  "tvCells": [
+    {
+      "cls": "webdl1080",
+      "state": "ram",
+      "line": "median",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 646.3656774950875,
+      "ttffP95": 768.0626372378414,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 21.500000000000004,
+        "header": 90.2781766382979,
+        "tail": 179.51868727659567,
+        "startBuffer": 252.09107453815315,
+        "decode": 99.99999999999999
+      }
+    },
+    {
+      "cls": "webdl4k",
+      "state": "ram",
+      "line": "median",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 1076.0234703463511,
+      "ttffP95": 1368.8575083214994,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 21.500000000000004,
+        "header": 90.2781766382979,
+        "tail": 179.51868727659567,
+        "startBuffer": 573.845500579822,
+        "decode": 199.99999999999997
+      }
+    },
+    {
+      "cls": "remux4k",
+      "state": "ram",
+      "line": "median",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 2206.9906129897836,
+      "ttffP95": 2745.8075267356558,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 21.500000000000004,
+        "header": 90.2781766382979,
+        "tail": 179.51868727659567,
+        "startBuffer": 1621.295776820598,
+        "decode": 300
+      }
+    },
+    {
+      "cls": "imax4k",
+      "state": "ram",
+      "line": "median",
+      "conns": 20,
+      "runs": 12,
+      "ttffP50": 2607.2573470729976,
+      "ttffP95": 3078.6414666144024,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 21.500000000000004,
+        "header": 90.2781766382979,
+        "tail": 179.51868727659567,
+        "startBuffer": 2008.1377595109188,
+        "decode": 310
+      }
+    }
+  ],
+  "k8": [
+    {
+      "cls": "webdl8k",
+      "state": "cold",
+      "line": "median",
+      "conns": 20,
+      "runs": 20,
+      "ttffP50": 1634.0981333419631,
+      "ttffP95": 2220.7069357543173,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 187.75456708077564,
+        "header": 303.3249692386822,
+        "tail": 381.9839994640784,
+        "startBuffer": 501.43767663293585,
+        "decode": 280
+      },
+      "link": "lan"
+    },
+    {
+      "cls": "webdl8k",
+      "state": "ram",
+      "line": "median",
+      "conns": 20,
+      "runs": 20,
+      "ttffP50": 484.5274150632466,
+      "ttffP95": 544.1511086382978,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 21.499999999999993,
+        "header": 9.961717063829788,
+        "tail": 18.885768127659574,
+        "startBuffer": 173.10186966950437,
+        "decode": 280
+      },
+      "link": "lan",
+      "leadSec": 0
+    },
+    {
+      "cls": "webdl8k",
+      "state": "cold",
+      "line": "median",
+      "conns": 20,
+      "runs": 20,
+      "ttffP50": 1698.9626494532886,
+      "ttffP95": 2220.7069357543173,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 187.75456708077564,
+        "header": 303.3249692386822,
+        "tail": 381.9839994640784,
+        "startBuffer": 562.5092433705663,
+        "decode": 280
+      },
+      "link": "wifi6"
+    },
+    {
+      "cls": "webdl8k",
+      "state": "ram",
+      "line": "median",
+      "conns": 20,
+      "runs": 20,
+      "ttffP50": 787.8117181127195,
+      "ttffP95": 947.9439237142857,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 21.499999999999993,
+        "header": 25.005117428571427,
+        "tail": 48.97256885714285,
+        "startBuffer": 463.1529558552401,
+        "decode": 280
+      },
+      "link": "wifi6",
+      "leadSec": 0
+    },
+    {
+      "cls": "webdl8k",
+      "state": "cold",
+      "line": "median",
+      "conns": 20,
+      "runs": 20,
+      "ttffP50": 2719.3582854984224,
+      "ttffP95": 3407.123184211613,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 187.75456708077564,
+        "header": 303.3249692386822,
+        "tail": 381.9839994640784,
+        "startBuffer": 1721.6420366950435,
+        "decode": 280
+      },
+      "link": "tv-eth"
+    },
+    {
+      "cls": "webdl8k",
+      "state": "ram",
+      "line": "median",
+      "conns": 20,
+      "runs": 20,
+      "ttffP50": 2103.7571686324663,
+      "ttffP95": 2699.9941043829785,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 21.499999999999993,
+        "header": 90.27817663829782,
+        "tail": 179.5186872765958,
+        "startBuffer": 1721.6797026950433,
+        "decode": 280
+      },
+      "link": "tv-eth",
+      "leadSec": 0
+    },
+    {
+      "cls": "webdl8k",
+      "state": "cold",
+      "line": "evening",
+      "conns": 20,
+      "runs": 20,
+      "ttffP50": 10248.242373803107,
+      "ttffP95": 14504.789536094639,
+      "stallPct": 100,
+      "meanStallSec": 13351.25,
+      "parts": {
+        "control": 191.18483738478375,
+        "header": 920.745380309303,
+        "tail": 1782.7867043690194,
+        "startBuffer": 7351.1630191210215,
+        "decode": 280
+      },
+      "link": "lan"
+    },
+    {
+      "cls": "webdl8k",
+      "state": "ram",
+      "line": "evening",
+      "conns": 20,
+      "runs": 20,
+      "ttffP50": 484.5274150632466,
+      "ttffP95": 544.1511086382978,
+      "stallPct": 100,
+      "meanStallSec": 13191.8,
+      "parts": {
+        "control": 21.499999999999993,
+        "header": 9.961717063829788,
+        "tail": 18.885768127659574,
+        "startBuffer": 173.10186966950437,
+        "decode": 280
+      },
+      "link": "lan",
+      "leadSec": 13500
+    },
+    {
+      "cls": "webdl8k",
+      "state": "cold",
+      "line": "evening",
+      "conns": 20,
+      "runs": 20,
+      "ttffP50": 10248.242373803107,
+      "ttffP95": 14504.789536094639,
+      "stallPct": 100,
+      "meanStallSec": 13351.25,
+      "parts": {
+        "control": 191.18483738478375,
+        "header": 920.745380309303,
+        "tail": 1782.7867043690194,
+        "startBuffer": 7351.1630191210215,
+        "decode": 280
+      },
+      "link": "wifi6"
+    },
+    {
+      "cls": "webdl8k",
+      "state": "ram",
+      "line": "evening",
+      "conns": 20,
+      "runs": 20,
+      "ttffP50": 787.8117181127195,
+      "ttffP95": 947.9439237142857,
+      "stallPct": 100,
+      "meanStallSec": 13191.55,
+      "parts": {
+        "control": 21.499999999999993,
+        "header": 25.005117428571427,
+        "tail": 48.97256885714285,
+        "startBuffer": 463.1529558552401,
+        "decode": 280
+      },
+      "link": "wifi6",
+      "leadSec": 13500
+    },
+    {
+      "cls": "webdl8k",
+      "state": "cold",
+      "line": "evening",
+      "conns": 20,
+      "runs": 20,
+      "ttffP50": 10248.242373803107,
+      "ttffP95": 14504.789536094639,
+      "stallPct": 100,
+      "meanStallSec": 13351.25,
+      "parts": {
+        "control": 191.18483738478375,
+        "header": 920.745380309303,
+        "tail": 1782.7867043690194,
+        "startBuffer": 7351.1630191210215,
+        "decode": 280
+      },
+      "link": "tv-eth"
+    },
+    {
+      "cls": "webdl8k",
+      "state": "ram",
+      "line": "evening",
+      "conns": 20,
+      "runs": 20,
+      "ttffP50": 2103.7571686324663,
+      "ttffP95": 2699.9941043829785,
+      "stallPct": 100,
+      "meanStallSec": 13190.15,
+      "parts": {
+        "control": 21.499999999999993,
+        "header": 90.27817663829782,
+        "tail": 179.5186872765958,
+        "startBuffer": 1721.6797026950433,
+        "decode": 280
+      },
+      "link": "tv-eth",
+      "leadSec": 13500
+    },
+    {
+      "cls": "remux8k",
+      "state": "cold",
+      "line": "median",
+      "conns": 20,
+      "runs": 20,
+      "ttffP50": 2473.1518797267518,
+      "ttffP95": 3082.791427669822,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 195.7434656824755,
+        "header": 321.93542665162005,
+        "tail": 434.2431759880111,
+        "startBuffer": 1245.905283091515,
+        "decode": 390
+      },
+      "link": "lan"
+    },
+    {
+      "cls": "remux8k",
+      "state": "ram",
+      "line": "median",
+      "conns": 20,
+      "runs": 20,
+      "ttffP50": 766.8730095108181,
+      "ttffP95": 840.3213214042553,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 21.499999999999993,
+        "header": 9.961717063829788,
+        "tail": 18.885768127659574,
+        "startBuffer": 348.63164436410017,
+        "decode": 390
+      },
+      "link": "lan",
+      "leadSec": 0
+    },
+    {
+      "cls": "remux8k",
+      "state": "cold",
+      "line": "median",
+      "conns": 20,
+      "runs": 20,
+      "ttffP50": 2497.7951770920185,
+      "ttffP95": 3082.791427669822,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 195.7434656824755,
+        "header": 321.93542665162005,
+        "tail": 434.2431759880111,
+        "startBuffer": 1262.8632300294798,
+        "decode": 390
+      },
+      "link": "wifi6"
+    },
+    {
+      "cls": "remux8k",
+      "state": "ram",
+      "line": "median",
+      "conns": 20,
+      "runs": 20,
+      "ttffP50": 1360.6827432004827,
+      "ttffP95": 1557.9439237142856,
+      "stallPct": 0,
+      "meanStallSec": 0,
+      "parts": {
+        "control": 21.499999999999993,
+        "header": 25.005117428571427,
+        "tail": 48.97256885714285,
+        "startBuffer": 934.5757793207262,
+        "decode": 390
+      },
+      "link": "wifi6",
+      "leadSec": 0
+    },
+    {
+      "cls": "remux8k",
+      "state": "cold",
+      "line": "median",
+      "conns": 20,
+      "runs": 20,
+      "ttffP50": 4642.657198208564,
+      "ttffP95": 5413.37130617921,
+      "stallPct": 100,
+      "meanStallSec": 2803.4,
+      "parts": {
+        "control": 195.7434656824755,
+        "header": 321.93542665162005,
+        "tail": 434.2431759880111,
+        "startBuffer": 3476.9397836410026,
+        "decode": 390
+      },
+      "link": "tv-eth"
+    },
+    {
+      "cls": "remux8k",
+      "state": "ram",
+      "line": "median",
+      "conns": 20,
+      "runs": 20,
+      "ttffP50": 3937.213113108181,
+      "ttffP95": 4671.696232042554,
+      "stallPct": 100,
+      "meanStallSec": 2803.4,
+      "parts": {
+        "control": 21.499999999999993,
+        "header": 90.27817663829782,
+        "tail": 179.5186872765958,
+        "startBuffer": 3476.9774496410023,
+        "decode": 390
+      },
+      "link": "tv-eth",
+      "leadSec": null
+    },
+    {
+      "cls": "remux8k",
+      "state": "cold",
+      "line": "evening",
+      "conns": 20,
+      "runs": 20,
+      "ttffP50": 18991.127810801503,
+      "ttffP95": 25624.565643395395,
+      "stallPct": 100,
+      "meanStallSec": 19438.25,
+      "parts": {
+        "control": 201.78816466554414,
+        "header": 905.8325092180946,
+        "tail": 2511.7330665764043,
+        "startBuffer": 15239.09752443792,
+        "decode": 390
+      },
+      "link": "lan"
+    },
+    {
+      "cls": "remux8k",
+      "state": "ram",
+      "line": "evening",
+      "conns": 20,
+      "runs": 20,
+      "ttffP50": 766.8730095108181,
+      "ttffP95": 840.3213214042553,
+      "stallPct": 100,
+      "meanStallSec": 19405.15,
+      "parts": {
+        "control": 21.499999999999993,
+        "header": 9.961717063829788,
+        "tail": 18.885768127659574,
+        "startBuffer": 348.63164436410017,
+        "decode": 390
+      },
+      "link": "lan",
+      "leadSec": 38475
+    },
+    {
+      "cls": "remux8k",
+      "state": "cold",
+      "line": "evening",
+      "conns": 20,
+      "runs": 20,
+      "ttffP50": 18991.127810801503,
+      "ttffP95": 25624.565643395395,
+      "stallPct": 100,
+      "meanStallSec": 19438.25,
+      "parts": {
+        "control": 201.78816466554414,
+        "header": 905.8325092180946,
+        "tail": 2511.7330665764043,
+        "startBuffer": 15239.09752443792,
+        "decode": 390
+      },
+      "link": "wifi6"
+    },
+    {
+      "cls": "remux8k",
+      "state": "ram",
+      "line": "evening",
+      "conns": 20,
+      "runs": 20,
+      "ttffP50": 1360.6827432004827,
+      "ttffP95": 1557.9439237142856,
+      "stallPct": 100,
+      "meanStallSec": 19404.1,
+      "parts": {
+        "control": 21.499999999999993,
+        "header": 25.005117428571427,
+        "tail": 48.97256885714285,
+        "startBuffer": 934.5757793207262,
+        "decode": 390
+      },
+      "link": "wifi6",
+      "leadSec": 38475
+    },
+    {
+      "cls": "remux8k",
+      "state": "cold",
+      "line": "evening",
+      "conns": 20,
+      "runs": 20,
+      "ttffP50": 18991.127810801503,
+      "ttffP95": 25624.565643395395,
+      "stallPct": 100,
+      "meanStallSec": 19438.25,
+      "parts": {
+        "control": 201.78816466554414,
+        "header": 905.8325092180946,
+        "tail": 2511.7330665764043,
+        "startBuffer": 15239.09752443792,
+        "decode": 390
+      },
+      "link": "tv-eth"
+    },
+    {
+      "cls": "remux8k",
+      "state": "ram",
+      "line": "evening",
+      "conns": 20,
+      "runs": 20,
+      "ttffP50": 3937.213113108181,
+      "ttffP95": 4671.696232042554,
+      "stallPct": 100,
+      "meanStallSec": 19401.65,
+      "parts": {
+        "control": 21.499999999999993,
+        "header": 90.27817663829782,
+        "tail": 179.5186872765958,
+        "startBuffer": 3476.9774496410023,
+        "decode": 390
+      },
+      "link": "tv-eth",
+      "leadSec": null
+    }
+  ],
+  "targets": [
+    {
+      "what": "RAM-warm 1080p WEB-DL TTFF p95 ≤ 1 s (LAN)",
+      "value": 203.79645843946102,
+      "pass": true
+    },
+    {
+      "what": "RAM-warm 4K WEB-DL TTFF p95 ≤ 1 s (LAN)",
+      "value": 371.0660022553192,
+      "pass": true
+    },
+    {
+      "what": "RAM-warm 4K remux TTFF p95 ≤ 1 s (LAN)",
+      "value": 577.4489809787234,
+      "pass": true
+    },
+    {
+      "what": "RAM-warm 4K IMAX remux TTFF p95 ≤ 1 s (LAN)",
+      "value": 627.2926710301216,
+      "pass": true
+    },
+    {
+      "what": "Cold 1080p WEB-DL TTFF p95 ≤ 3 s (median line)",
+      "value": 1291.251341882245,
+      "pass": true
+    },
+    {
+      "what": "Cold 4K WEB-DL TTFF p95 ≤ 3 s (median line)",
+      "value": 1524.9709868678483,
+      "pass": true
+    },
+    {
+      "what": "Cold 1080p WEB-DL TTFF p95 ≤ 3 s (evening p10 line)",
+      "value": 5191.50563035655,
+      "pass": false
+    },
+    {
+      "what": "Cold 4K WEB-DL TTFF p95 ≤ 3 s (evening p10 line)",
+      "value": 8782.973904986688,
+      "pass": false
+    }
+  ],
+  "seconds": 13.079
+}

@@ -1,0 +1,16 @@
+{
+ "id": 501,
+ "status": 2,
+ "media": {
+  "id": 21,
+  "tmdbId": 900002,
+  "status": 3,
+  "mediaType": "movie",
+  "requests": [],
+  "createdAt": "2026-10-13T10:00:00.000Z",
+  "updatedAt": "2026-10-13T10:00:00.000Z"
+ },
+ "createdAt": "2026-10-13T10:00:00.000Z",
+ "updatedAt": "2026-10-13T10:00:00.000Z",
+ "is4k": false
+}

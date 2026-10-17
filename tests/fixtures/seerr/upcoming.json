@@ -1,0 +1,27 @@
+{
+ "page": 1,
+ "totalPages": 1,
+ "totalResults": 1,
+ "results": [
+  {
+   "id": 900005,
+   "mediaType": "movie",
+   "title": "Tangram City",
+   "originalTitle": "Tangram City",
+   "releaseDate": "2026-12-01",
+   "overview": "Tangram City overview.",
+   "posterPath": "/tangram.jpg",
+   "backdropPath": "/tangramB.jpg",
+   "genreIds": [
+    28,
+    878
+   ],
+   "popularity": 900,
+   "voteAverage": 7.8,
+   "voteCount": 900,
+   "originalLanguage": "en",
+   "adult": false,
+   "video": false
+  }
+ ]
+}
