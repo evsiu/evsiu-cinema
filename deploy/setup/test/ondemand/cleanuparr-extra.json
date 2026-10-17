@@ -1,0 +1,388 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Cleanuparr API additions used by deploy/truenas/ondemand-install.sh (derived from source)",
+    "version": "2.10.11",
+    "x-derived-from": "Cleanuparr/Cleanuparr tag v2.10.11: code/backend/Cleanuparr.Api/Features/MalwareBlocker/Controllers/MalwareBlockerConfigController.cs + Contracts/Requests/UpdateMalwareBlockerConfigRequest.cs + Persistence/Models/Configuration/MalwareBlocker/BlocklistSettings.cs (enums as strings: Api/Json/CleanuparrJsonConfiguration.cs); Features/QueueCleaner/Controllers/QueueRulesController.cs + Contracts/Requests/{QueueRule,StallRule,SlowRule}Dto.cs"
+  },
+  "paths": {
+    "/api/configuration/malware_blocker": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "cronExpression": {
+                    "type": "string"
+                  },
+                  "useAdvancedScheduling": {
+                    "type": "boolean"
+                  },
+                  "ignorePrivate": {
+                    "type": "boolean"
+                  },
+                  "deletePrivate": {
+                    "type": "boolean"
+                  },
+                  "processNoContentId": {
+                    "type": "boolean"
+                  },
+                  "deleteIfAnyFileBlocked": {
+                    "type": "boolean"
+                  },
+                  "ignoredDownloads": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "sonarr": {
+                    "$ref": "#/components/schemas/BlocklistSettings"
+                  },
+                  "radarr": {
+                    "$ref": "#/components/schemas/BlocklistSettings"
+                  },
+                  "lidarr": {
+                    "$ref": "#/components/schemas/BlocklistSettings"
+                  },
+                  "readarr": {
+                    "$ref": "#/components/schemas/BlocklistSettings"
+                  },
+                  "whisparr": {
+                    "$ref": "#/components/schemas/BlocklistSettings"
+                  },
+                  "sportarr": {
+                    "$ref": "#/components/schemas/BlocklistSettings"
+                  },
+                  "lazyLibrarian": {
+                    "$ref": "#/components/schemas/BlocklistSettings"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/queue-rules/stall": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StallRule"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created"
+          },
+          "400": {
+            "description": "interval overlap / duplicate name"
+          }
+        }
+      }
+    },
+    "/api/queue-rules/stall/{id}": {
+      "put": {
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StallRule"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/queue-rules/slow": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlowRule"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created"
+          },
+          "400": {
+            "description": "interval overlap / duplicate name"
+          }
+        }
+      }
+    },
+    "/api/queue-rules/slow/{id}": {
+      "put": {
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlowRule"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "BlocklistSettings": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "blocklistType": {
+            "type": "string",
+            "enum": [
+              "Blacklist",
+              "Whitelist"
+            ]
+          },
+          "blocklistPath": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "StallRule": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "maxStrikes": {
+            "type": "integer",
+            "minimum": 3
+          },
+          "privacyType": {
+            "type": "string",
+            "enum": [
+              "Public",
+              "Private",
+              "Both"
+            ]
+          },
+          "minCompletionPercentage": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "maxCompletionPercentage": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "deletePrivateTorrentsFromClient": {
+            "type": "boolean"
+          },
+          "changeCategory": {
+            "type": "boolean"
+          },
+          "resetStrikesOnProgress": {
+            "type": "boolean"
+          },
+          "minimumProgress": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "SlowRule": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "maxStrikes": {
+            "type": "integer",
+            "minimum": 3
+          },
+          "privacyType": {
+            "type": "string",
+            "enum": [
+              "Public",
+              "Private",
+              "Both"
+            ]
+          },
+          "minCompletionPercentage": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "maxCompletionPercentage": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "deletePrivateTorrentsFromClient": {
+            "type": "boolean"
+          },
+          "changeCategory": {
+            "type": "boolean"
+          },
+          "resetStrikesOnProgress": {
+            "type": "boolean"
+          },
+          "minSpeed": {
+            "type": "string"
+          },
+          "maxTimeHours": {
+            "type": "number",
+            "minimum": 0
+          },
+          "ignoreAboveSize": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ignoreWhileAltSpeedActive": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  }
+}

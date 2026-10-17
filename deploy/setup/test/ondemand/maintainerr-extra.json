@@ -1,0 +1,109 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Maintainerr API additions used by deploy/truenas/ondemand-install.sh (derived from source)",
+    "version": "3.30.1",
+    "x-derived-from": "Maintainerr/Maintainerr tag v3.30.1: apps/server/src/modules/rules/rules.controller.ts (POST /:id/execute, GET /execute/status), packages/contracts/src/rules/execute.ts (RuleExecuteStatusDto), apps/server/src/modules/collections/collections.controller.ts (GET /media/?collectionId)"
+  },
+  "paths": {
+    "/api/rules/{id}/execute": {
+      "post": {
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "201": {
+            "description": "Created"
+          },
+          "409": {
+            "description": "inactive / no library / already queued"
+          }
+        }
+      }
+    },
+    "/api/rules/execute/status": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "processingQueue",
+                    "executingRuleGroupId",
+                    "pendingRuleGroupIds",
+                    "queue"
+                  ],
+                  "properties": {
+                    "processingQueue": {
+                      "type": "boolean"
+                    },
+                    "executingRuleGroupId": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "pendingRuleGroupIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      }
+                    },
+                    "queue": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/collections/media/": {
+      "get": {
+        "parameters": [
+          {
+            "name": "collectionId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

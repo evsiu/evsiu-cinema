@@ -40,7 +40,14 @@ services:
       MEM_PSI: /proc/pressure/memory
       ANDROID_APK_DIR: /apk
       LIBRARY_4K_PATHS: /media/movies-4k,/media/tv-4k
-      WARM_ROOTS: /media
+      # on-demand layer (ondemand-install.sh): library entries are symlinks into the rclone mount of AltMount's WebDAV,
+      # visible here at the same absolute path; warming follows the symlink (realpath) into the mount
+      WARM_ROOTS: /mnt/apps/appdata/evsiu-ondemand/mount,/media
+      RCLONE_MOUNT_ROOT: /mnt/apps/appdata/evsiu-ondemand/mount
+      RCLONE_VFS_META_DIR: /rclone-meta
+      VFS_CACHE_MAX_GB: "200"
+      MAINTAINERR_URL: http://192.168.12.90:6246
+      SPORTARR_URL: http://192.168.12.90:1867
       PUBLIC_URL: https://cinema.evsiu.com
       SERVER_NAME: evsiu
       TRUSTED_PROXIES: 192.168.12.90/32,172.16.0.0/12,127.0.0.0/8
@@ -60,6 +67,13 @@ services:
       - /mnt/apps/appdata/evsiu-cinema/apk:/apk:ro
       - /mnt/tank/backups/evsiu-cinema:/backups
       - /mnt/tank/media:/media:ro
+      - type: bind                        # the rclone mount (evsiu-ondemand app); rslave: a remount reaches us
+        source: /mnt/apps/appdata/evsiu-ondemand/mount
+        target: /mnt/apps/appdata/evsiu-ondemand/mount
+        read_only: true
+        bind:
+          propagation: rslave
+      - /mnt/apps/appdata/evsiu-ondemand/rclone-cache/vfsMeta/usenet:/rclone-meta:ro
     ports:
       - "__EVSIU_PORT__:8080"   # install.sh picks a free host port (8095 is qBittorrent here); default 8473
     healthcheck:

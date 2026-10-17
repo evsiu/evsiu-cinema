@@ -4,7 +4,7 @@
 # Idempotent: re-running rebuilds the image from the newest source tarball and redeploys the app.
 # It never prints a secret. Keys go into /mnt/apps/appdata/evsiu-cinema/app.env (0600, owner apps 568).
 set -euo pipefail
-echo "evsiu Cinema installer r5 (2026-10-17)"
+echo "evsiu Cinema installer r6 (2026-10-17)"
 
 BASE=/mnt/apps/appdata/evsiu-cinema
 INCOMING=/mnt/tank/backups/incoming
@@ -17,7 +17,7 @@ say() { printf '\n\033[1;36m== %s\033[0m\n' "$*"; }
 die() { printf '\n\033[1;31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
 
 [ "$(id -u)" = 0 ] || die "run as root (sudo -i first)"
-mkdir -p "$BASE"/{config,cache,heads,apk} /mnt/tank/backups/evsiu-cinema
+mkdir -p "$BASE"/{config,cache,heads,apk} /mnt/tank/backups/evsiu-cinema /mnt/apps/appdata/evsiu-ondemand/rclone-cache/vfsMeta/usenet
 chown -R 568:568 "$BASE"/{config,cache,heads,apk} /mnt/tank/backups/evsiu-cinema
 
 say "1/6 Source"
@@ -119,7 +119,14 @@ services:
       MEM_PSI: /proc/pressure/memory
       ANDROID_APK_DIR: /apk
       LIBRARY_4K_PATHS: /media/movies-4k,/media/tv-4k
-      WARM_ROOTS: /media
+      # on-demand layer (ondemand-install.sh): library entries are symlinks into the rclone mount of AltMount's WebDAV,
+      # visible here at the same absolute path; warming follows the symlink (realpath) into the mount
+      WARM_ROOTS: /mnt/apps/appdata/evsiu-ondemand/mount,/media
+      RCLONE_MOUNT_ROOT: /mnt/apps/appdata/evsiu-ondemand/mount
+      RCLONE_VFS_META_DIR: /rclone-meta
+      VFS_CACHE_MAX_GB: "200"
+      MAINTAINERR_URL: http://192.168.12.90:6246
+      SPORTARR_URL: http://192.168.12.90:1867
       PUBLIC_URL: https://cinema.evsiu.com
       SERVER_NAME: evsiu
       TRUSTED_PROXIES: 192.168.12.90/32,172.16.0.0/12,127.0.0.0/8
@@ -139,6 +146,13 @@ services:
       - /mnt/apps/appdata/evsiu-cinema/apk:/apk:ro
       - /mnt/tank/backups/evsiu-cinema:/backups
       - /mnt/tank/media:/media:ro
+      - type: bind                        # the rclone mount (evsiu-ondemand app); rslave: a remount reaches us
+        source: /mnt/apps/appdata/evsiu-ondemand/mount
+        target: /mnt/apps/appdata/evsiu-ondemand/mount
+        read_only: true
+        bind:
+          propagation: rslave
+      - /mnt/apps/appdata/evsiu-ondemand/rclone-cache/vfsMeta/usenet:/rclone-meta:ro
     ports:
       - "__EVSIU_PORT__:8080"   # install.sh picks a free host port (8095 is qBittorrent here); default 8473
     healthcheck:
@@ -162,8 +176,12 @@ done
 echo "host port: $PORT"
 payload=$(python3 - "$COMPOSE" "$APP" "$PORT" <<'PY'
 import json, sys
-import re
+import os, re
 text = open(sys.argv[1]).read().replace("__EVSIU_PORT__", sys.argv[3])
+# the on-demand mount only exists after ondemand-install.sh; without it, drop the binds (rslave needs a live shared mount)
+if not os.path.ismount("/mnt/apps/appdata/evsiu-ondemand/mount"):
+    text = re.sub(r"\n\s*- type: bind[^\n]*\n(?:\s{8,}[^\n]*\n)*?\s*propagation: rslave", "", text)
+    text = re.sub(r"\n\s*- /mnt/apps/appdata/evsiu-ondemand/rclone-cache[^\n]*", "", text)
 text = re.sub(r'-\s*"\d+:8080"', '- "%s:8080"' % sys.argv[3], text)   # older source tarballs hard-coded 8190
 print(json.dumps({"compose": text, "name": sys.argv[2]}))
 PY
