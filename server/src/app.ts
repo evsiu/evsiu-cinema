@@ -21,6 +21,7 @@ import { clientIp, inAny, networkOf, RateLimiter } from './ratelimit';
 import { ProfileAdmin } from './profiles';
 import { KeepTagSync } from './keeptag';
 import { SecretBox } from './totp';
+import { PIN_RE, PinVault } from './pinvault';
 import { registerRound5 } from './routes5';
 import { registerRound8, type Round8 } from './routes8';
 import { parseRange } from './headstore';
@@ -118,6 +119,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
 
 function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, images: ImageCache, fetchImpl: typeof fetch, signer: Signer) {
   const guard = new LoginGuard();
+  const pins = new PinVault(catalog.state, loadSecret(cfg.cacheDir));
   const sseTokens = new TokenStore<string>(60_000);
   const limiter = new RateLimiter();
   /** the real client address (CF-Connecting-IP / X-Forwarded-For only from trusted proxies) */
@@ -161,7 +163,36 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     reply.code(status >= 400 && status < 600 ? status : 500).send({ error: err.message, ...(err instanceof HttpError && err.code ? { code: err.code } : {}) });
   });
 
-  app.get(API.profiles, async (req) => (gate(req), catalog.profiles()));
+  app.get(API.profiles, async (req) => {
+    gate(req);
+    const withPin = pins.profiles();
+    return (await catalog.profiles()).map((p) => (withPin.has(p.id) ? { ...p, hasPin: true, pinKind: 'pin' as const } : { ...p, pinKind: p.hasPin ? ('password' as const) : ('none' as const) }));
+  });
+  /** set / clear an app PIN: proves the Jellyfin password once, then the short PIN unlocks it */
+  app.post<{ Params: { id: string }; Body: { password?: string; pin?: string } }>('/api/profiles/:id/app-pin', async (req) => {
+    gate(req);
+    const id = req.params.id;
+    const wait = guard.checkIp(ip(req));
+    if (wait) throw new HttpError(429, 'Too many sign-in attempts. Try again in a minute.', wait);
+    const locked = guard.lockedFor(id);
+    if (locked) throw new HttpError(429, `Too many wrong attempts. This profile is locked for ${Math.ceil(locked / 60)} min.`, locked);
+    const password = req.body?.password ?? '';
+    const pin = req.body?.pin ?? '';
+    if (pin && !PIN_RE.test(pin)) throw new HttpError(400, 'A PIN is 4 to 8 digits.');
+    let s;
+    try {
+      s = await catalog.login(id, password);
+    } catch (e) {
+      if (e instanceof HttpError && e.status === 401) guard.failure(id);
+      throw e;
+    }
+    catalog.sessions.delete(s.id);
+    guard.success(id);
+    if (pin) pins.set(id, pin, password);
+    else pins.clear(id);
+    catalog.state.audit.add({ actor: id, action: pin ? 'app-pin.set' : 'app-pin.clear', ip: ip(req), ok: true });
+    return { ok: true, pinKind: pin ? 'pin' : 'password' };
+  });
   app.post<{ Body: LoginRequest }>(API.login, async (req) => {
     gate(req);
     const wait = guard.checkIp(ip(req));
@@ -169,7 +200,26 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const locked = guard.lockedFor(req.body.profileId);
     if (locked) throw new HttpError(429, `Too many wrong PINs. This profile is locked for ${Math.ceil(locked / 60)} min.`, locked);
     try {
-      const s = await catalog.login(req.body.profileId, req.body.pin);
+      // an app PIN unlocks the sealed Jellyfin password; anything else is tried as the Jellyfin password itself
+      let secret = req.body.pin ?? '';
+      if (pins.has(req.body.profileId)) {
+        let unlocked: string | null = null;
+        try {
+          unlocked = pins.unlock(req.body.profileId, secret);
+        } catch {
+          pins.clear(req.body.profileId); // sealed with another install secret: ask for the password again
+        }
+        // not the PIN: still try it as the Jellyfin password (a password can be all digits too)
+        if (unlocked !== null) secret = unlocked;
+      }
+      let s;
+      try {
+        s = await catalog.login(req.body.profileId, secret);
+      } catch (e) {
+        // the Jellyfin password changed since the PIN was set: drop the stale PIN so the password works again
+        if (e instanceof HttpError && e.status === 401 && secret !== (req.body.pin ?? '')) pins.clear(req.body.profileId);
+        throw e;
+      }
       guard.success(req.body.profileId);
       s.createdAt = s.lastSeen = Date.now();
       s.ip = ip(req);
