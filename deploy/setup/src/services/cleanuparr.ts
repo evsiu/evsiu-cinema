@@ -83,7 +83,7 @@ export const cleanuparrService: Service = {
     }
 
     const qc = (await c.get<Record<string, unknown> & { failedImport?: Record<string, unknown>; errored?: Record<string, unknown> }>('/api/configuration/queue_cleaner')).body;
-    const wantQc = { enabled: true, cronExpression: '0 0/5 * * * ?', failedImport: { maxStrikes: cl.maxStrikes, ignorePrivate: true, deletePrivate: false }, errored: { maxStrikes: cl.maxStrikes, ignorePrivate: true, deletePrivate: false }, downloadingMetadataMaxStrikes: cl.maxStrikes };
+    const wantQc = { enabled: true, cronExpression: '0 0/5 * * * ?', failedImport: { maxStrikes: cl.maxStrikes, ignorePrivate: true, deletePrivate: false, patterns: [], patternMode: 'Exclude' }, errored: { maxStrikes: cl.maxStrikes, ignorePrivate: true, deletePrivate: false }, downloadingMetadataMaxStrikes: cl.maxStrikes };
     const qd = subsetDiff(qc, wantQc);
     if (qd.length) changes.push(change('cleanuparr', 'queue cleaner', 'update', qd, async () => {
       await c.put('/api/configuration/queue_cleaner', { json: { ...qc, ...wantQc, failedImport: { ...(qc.failedImport ?? {}), ...wantQc.failedImport }, errored: { ...(qc.errored ?? {}), ...wantQc.errored } } });
