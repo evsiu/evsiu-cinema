@@ -130,22 +130,24 @@ export class TmdbCatalog {
   private async matchNetflix(): Promise<OfficialLists<TmdbMedia>> {
     const cache = load<Record<string, { id: number; at: number } | null>>('tmdbMatch', {});
     const fresh = (e: { at: number } | null | undefined) => e !== undefined && (!e || Date.now() - e.at < 30 * 86_400_000);
-    const one = async (title: string, kind: 'movie' | 'tv'): Promise<Candidate<TmdbMedia> | null> => {
-      const key = netflixKey({ title, kind });
+    const one = async (title: string, kind: 'movie' | 'tv', season?: string, rank?: number): Promise<Candidate<TmdbMedia> | null> => {
+      const key = `${netflixKey({ title, kind })}|${season ?? ''}`;
       const q = splitSeason(title).title;
       const r = kind === 'movie' ? await this.client.searchMovie(q).catch(() => null) : await this.client.searchTv(q).catch(() => null);
       const results = (r?.results ?? []) as TmdbMedia[];
       const hit = fresh(cache[key]) && cache[key]
         ? results.find((x) => x.id === cache[key]!.id)
         : (() => {
-            const m = matchTitle({ title, kind }, results.map((x) => ({ id: x.id, kind, title: isTv(x) ? x.name : (x as Movie).title, originalTitle: isTv(x) ? x.original_name : (x as Movie).original_title, popularity: x.popularity })));
+            // the season label and chart week pick the right namesake ("East of Eden: Limited Series" is the new one)
+            const m = matchTitle({ title, kind, season, week: NF.week }, results.map((x) => ({ id: x.id, kind, title: isTv(x) ? x.name : (x as Movie).title, originalTitle: isTv(x) ? x.original_name : (x as Movie).original_title, date: (isTv(x) ? x.first_air_date : (x as Movie).release_date) || undefined, popularity: x.popularity })));
             cache[key] = m ? { id: m.id, at: Date.now() } : null;
             return m ? results.find((x) => x.id === m.id) : undefined;
           })();
-      return hit ? candidateFromTmdb(hit, kind) : null;
+      return hit ? { ...candidateFromTmdb(hit, kind), ...(rank ? { chartRank: rank } : {}) } : null;
     };
-    const all = async (titles: string[], kind: 'movie' | 'tv') => (await Promise.all(titles.map((t) => one(t, kind)))).filter((x): x is Candidate<TmdbMedia> => !!x);
-    const [films, tv, nonEnF, nonEnT] = await Promise.all([all([...NF.us.films], 'movie'), all(NF.us.tv.map(([t]) => t), 'tv'), all([...NF.global.films_non_en], 'movie'), all([...NF.global.tv_non_en], 'tv')]);
+    const all = async (titles: (string | readonly [string, string])[], kind: 'movie' | 'tv', ranked = false) =>
+      (await Promise.all(titles.map((t, i) => (typeof t === 'string' ? one(t, kind, undefined, ranked ? i + 1 : undefined) : one(t[0], kind, t[1], ranked ? i + 1 : undefined))))).filter((x): x is Candidate<TmdbMedia> => !!x);
+    const [films, tv, nonEnF, nonEnT] = await Promise.all([all([...NF.us.films], 'movie', true), all([...NF.us.tv], 'tv', true), all([...NF.global.films_non_en], 'movie'), all([...NF.global.tv_non_en], 'tv')]);
     save('tmdbMatch', cache);
     return { week: NF.week, films, tv, nonEnglish: [...nonEnF, ...nonEnT] };
   }

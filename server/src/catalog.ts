@@ -12,7 +12,7 @@ import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/inde
 import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/index.js';
 import { API, prepareEventFrom, type ReportBody, type StatusResponse } from '../../shared/api';
 import { availabilityFromSeerr } from '../../shared/availability';
-import { allowedForProfile, applyFilters } from '../../shared/filters';
+import { allowedForProfile, applyFilters, certLevel } from '../../shared/filters';
 import { GENRES, genreById } from '../../shared/genres';
 import { filterRowsForProfile, myListRow, pickHero } from '../../shared/rows';
 import { upNextRow } from '../../shared/upnext';
@@ -21,7 +21,7 @@ import { discoverParams, discoverParamsFromQuery } from '../../shared/search/dis
 import { parseQuery } from '../../shared/search/parse';
 import { rankAndGroup } from '../../shared/search/rank';
 import type {
-  BrowseFilters, Credit, Episode, Genre, Lane, QualityLane, RemoteCommand, RemoteDevice, ServicePage, WatchGroup, HomeData, LiveChannel, PlaybackSession, Person, PersonCredit, Profile, Rating, Row, SearchResults, Season,
+  BrowseFilters, BrowseResult, Credit, Episode, Genre, Lane, QualityLane, RemoteCommand, RemoteDevice, ServicePage, WatchGroup, HomeData, LiveChannel, PlaybackSession, Person, PersonCredit, Profile, Rating, Row, RowItem, SearchResults, Season,
   SportsEvent, TitleDetail, TitleKind, TitleSummary,
 } from '../../shared/types';
 import type { Config } from './config';
@@ -44,7 +44,7 @@ import { ATTRIBUTION, serviceById, type ServiceId } from '../../shared/catalog/s
 import { SeerrClient, type SeerrMediaInfo, type SeerrTvDetails, type SeerrCredit, type SeerrMovieResult, type SeerrResult, type SeerrTvResult } from './seerr';
 import { StateDb } from './state';
 import { HttpError } from './errors';
-import { HeadStore, PlaybackInfoCache, type HeadCandidate, type HeadReason } from './headstore';
+import { createHeadStore, HeadStore, PlaybackInfoCache, type HeadCandidate, type HeadReason } from './headstore';
 import { LiveTvService } from './livetv';
 import type { PlaybackInfoResponse } from './jellyfin';
 import type { MediaCaps } from '../../shared/quality/caps';
@@ -141,7 +141,10 @@ export class LiveCatalog {
     this.warmer = warmer ?? new Warmer(warmConfigFromEnv());
     this.state = state ?? new StateDb(cfg.stateFile);
     this.progress = new ProgressService(jf, this.state.ledger, cfg.jellyfinApiKey);
-    this.heads = cfg.headStore.enabled ? new HeadStore({ dir: cfg.headStore.dir, maxBytes: cfg.headStore.maxGb * 1e9, headSec: cfg.headStore.headSec, tailBytes: cfg.headStore.tailMb * 1024 * 1024 }, { localPath: (p) => this.warmer.localPath(p) }) : null;
+    // round 8: page-cache-first head store + the elastic memory controller (the warmer follows its prefetch switch)
+    const hs = cfg.headStore.enabled ? createHeadStore(cfg, (p) => this.warmer.localPath(p)) : null;
+    this.heads = hs?.heads ?? null;
+    if (hs) this.warmer.setMemory(hs.mem);
     this.liveTv = new LiveTvService(jf, this.cache);
   }
 
@@ -255,18 +258,46 @@ export class LiveCatalog {
     return this.cfg.library4kPaths.length ? xs[0]?.Id ?? undefined : undefined;
   }
 
-  private async mapSeerr(results: (SeerrResult | SeerrCredit)[], s: Session): Promise<TitleSummary[]> {
+  private async mapSeerr(results: (SeerrResult | SeerrCredit)[], _s: Session): Promise<TitleSummary[]> {
     const idx = await this.tmdbIndex();
     return results
       .filter((r): r is SeerrMovieResult | SeerrTvResult | SeerrCredit => r.mediaType === 'movie' || r.mediaType === 'tv')
-      .map((r) => fromSeerr(r, idx.get(`${r.mediaType}:${r.id}`)))
-      .filter((t) => allowedForProfile(t, s.profile.isKids ? s.profile : null) || !s.profile.isKids);
+      .map((r) => fromSeerr(r, idx.get(`${r.mediaType}:${r.id}`)));
   }
 
-  /** Kids profiles: Seerr results carry no certification, so only Family/Animation/Kids genres are shown. */
-  private kidsSafe(s: Session, ts: TitleSummary[]): TitleSummary[] {
+  /**
+   * Kids profiles: a title is shown only with a KNOWN US certification within the profile's ceiling. Seerr's list
+   * results carry no certification, so it is looked up from Seerr's movie / TV detail (release_dates /
+   * content_ratings, cached 30 days); a title whose certification isn't known within the page's time budget is
+   * hidden (fail closed) while the lookup finishes in the background. No genre is "safe" by itself — adult animation
+   * and anime are Animation too.
+   */
+  private async kidsSafe(s: Session, ts: TitleSummary[]): Promise<TitleSummary[]> {
     if (!s.profile.isKids) return ts;
-    return ts.filter((t) => (t.cert ? allowedForProfile(t, s.profile) : t.genres.some((g) => g === 'Family' || g === 'Animation')));
+    const need: { kind: 'movie' | 'tv'; tmdbId: number }[] = [];
+    for (const t of ts) {
+      if (t.cert) continue;
+      const pid = parseTitleId(t.id);
+      if (pid?.src === 'tmdb') need.push({ kind: pid.kind, tmdbId: pid.tmdbId });
+    }
+    const certs = need.length && this.merged ? await this.merged.certifications(need) : new Map<string, string>();
+    const out: TitleSummary[] = [];
+    for (const t of ts) {
+      const pid = t.cert ? null : parseTitleId(t.id);
+      const cert = t.cert || (pid?.src === 'tmdb' ? certs.get(`${pid.kind}:${pid.tmdbId}`) : undefined) || undefined;
+      const withCert = cert ? { ...t, cert } : t;
+      if (allowedForProfile(withCert, s.profile)) out.push(withCert);
+    }
+    return out;
+  }
+
+  /** Seerr discover params that make TMDB apply the kids ceiling upstream too (the detail check above still runs). */
+  private kidsParams(s: Session, kind: TitleKind): Record<string, string> {
+    if (!s.profile.isKids) return {};
+    const max = s.profile.maxCert ?? 'PG';
+    const lvl = certLevel(max);
+    const cert = kind === 'movie' ? (['G', 'PG', 'PG-13', 'R'][lvl] ?? 'PG') : (['TV-G', 'TV-PG', 'TV-14', 'TV-MA'][lvl] ?? 'TV-PG');
+    return { certificationLte: cert, certificationCountry: this.cfg.catalog.region, certificationMode: 'range' };
   }
 
   // ---------- home ----------
@@ -300,7 +331,7 @@ export class LiveCatalog {
       }),
     );
     const myList = favs.map(fromJellyfin);
-    const [merged, fromLedger] = await Promise.all([this.mergedRows(s, () => this.merged!.home({ kids: s.profile.isKids })), this.ledgerUpNext(s, resumeEntries.map((e) => e.title.id))]);
+    const [merged, fromLedger] = await Promise.all([this.mergedRows(s, () => this.merged!.home({ kids: s.profile.isKids, kidsMaxCert: s.profile.maxCert })), this.ledgerUpNext(s, resumeEntries.map((e) => e.title.id))]);
     const rows: (Row | null)[] = [
       upNextRow({ inProgress: [...resumeEntries, ...fromLedger.inProgress], nextEpisodes: [...nextItems, ...fromLedger.next], readyRequests: [], myList, limit: 16 }),
       ...merged.rows,
@@ -326,7 +357,7 @@ export class LiveCatalog {
 
   /** Movies / TV Shows pages: the merged catalog for one media type, with deeper category rows. */
   async kindHome(s: Session, kind: TitleKind): Promise<HomeData> {
-    const merged = await this.mergedRows(s, () => this.merged!.home({ kids: s.profile.isKids, kind: kind === 'movie' ? 'movie' : 'tv' }));
+    const merged = await this.mergedRows(s, () => this.merged!.home({ kids: s.profile.isKids, kidsMaxCert: s.profile.maxCert, kind: kind === 'movie' ? 'movie' : 'tv' }));
     return { hero: merged.hero, rows: filterRowsForProfile(merged.rows, s.profile.isKids ? s.profile : null), attribution: merged.attribution };
   }
 
@@ -337,7 +368,7 @@ export class LiveCatalog {
     if (!this.merged) return { service: { id: svc.id, label: svc.label }, hero: [], rows: [], unavailable: 'Seerr is not configured, so there is no streaming-service data.' };
     const providers = await this.merged.providers().catch(() => ({}) as Record<string, number[]>);
     if (!(providers as Record<string, number[]>)[svc.id]?.length) return { service: { id: svc.id, label: svc.label }, hero: [], rows: [], unavailable: `${svc.label} is not in TMDB's provider list for ${this.cfg.catalog.region}.` };
-    const merged = await this.mergedRows(s, () => this.merged!.service(svc.id as ServiceId, { kids: s.profile.isKids }));
+    const merged = await this.mergedRows(s, () => this.merged!.service(svc.id as ServiceId, { kids: s.profile.isKids, kidsMaxCert: s.profile.maxCert }));
     return { service: { id: svc.id, label: svc.label }, hero: merged.hero, rows: filterRowsForProfile(merged.rows, s.profile.isKids ? s.profile : null), attribution: merged.attribution };
   }
 
@@ -353,8 +384,19 @@ export class LiveCatalog {
     const rows: Row[] = [];
     for (const r of pageRows) for (const m of r.items) if (m.data && (m.providers.length || Object.keys(m.official).length)) this.providerHints.set(tmdbTitleId(m.data.mediaType === 'tv' ? 'tv' : 'movie', m.data.id), { providers: m.providers, official: m.official });
     if (this.providerHints.size > 5000) this.providerHints.clear();
+    // kids: certifications for every title on the page in one batch (shared cache, one time budget)
+    const shown = new Map((await this.kidsSafe(s, pageRows.flatMap((r) => r.items.map(map).filter((t): t is TitleSummary => !!t)))).map((t) => [t.id, t]));
     for (const r of pageRows) {
-      const items = this.kidsSafe(s, r.items.map(map).filter((t): t is TitleSummary => !!t)).map((title) => ({ title }));
+      const official = r.layout === 'top10' && !!r.service && /top10-(movie|tv)$/.test(r.id);
+      const items: RowItem[] = [];
+      for (const m of r.items) {
+        const t = map(m);
+        const title = t && shown.get(t.id);
+        if (!title) continue;
+        // an official chart keeps its published numbers even when an entry couldn't be matched or shown
+        const rank = official ? m.official[r.service!] : undefined;
+        items.push(rank ? { title, rank } : { title });
+      }
       if (items.length < 4) continue;
       rows.push({ id: r.id, title: r.title, layout: r.layout, items, note: r.note, service: r.service, seeAll: r.category && genreById(r.category) ? `/genre/${r.category}` : r.id.startsWith('svc-') ? `/service/${r.service}` : undefined });
     }
@@ -386,7 +428,7 @@ export class LiveCatalog {
     const tmdb = Number(it.ProviderIds?.Tmdb);
     const rec = await this.cs!.recommendations('movie', tmdb, s.seerrUserId).catch(() => null);
     if (!rec?.results.length) return null;
-    return { id: `byw-${tmdb}`, title: `Because you watched ${it.Name}`, layout: 'poster', items: this.kidsSafe(s, await this.mapSeerr(rec.results, s)).map((title) => ({ title })) };
+    return { id: `byw-${tmdb}`, title: `Because you watched ${it.Name}`, layout: 'poster', items: (await this.kidsSafe(s, await this.mapSeerr(rec.results, s))).map((title) => ({ title })) };
   }
 
   genres(): Genre[] {
@@ -397,25 +439,39 @@ export class LiveCatalog {
     const g = genreById(id);
     if (!g) throw new HttpError(404, 'Unknown genre');
     const [movies, tv, local] = await Promise.all([
-      this.cs && g.tmdbMovieId ? this.cs.discoverMovies(discoverParams('movie', { genre: id }), s.seerrUserId).catch(() => null) : null,
-      this.cs && g.tmdbTvId ? this.cs.discoverTv(discoverParams('show', { genre: id }), s.seerrUserId).catch(() => null) : null,
+      this.cs && g.tmdbMovieId ? this.cs.discoverMovies({ ...discoverParams('movie', { genre: id }), ...this.kidsParams(s, 'movie') }, s.seerrUserId).catch(() => null) : null,
+      this.cs && g.tmdbTvId ? this.cs.discoverTv({ ...discoverParams('show', { genre: id }), ...this.kidsParams(s, 'show') }, s.seerrUserId).catch(() => null) : null,
       this.jf.items(s.token, s.userId, { genres: [g.name === 'Sci-Fi' ? 'Science Fiction' : g.name], limit: 40 }).catch(() => []),
     ]);
+    const [nas, ms, ts] = await Promise.all([
+      this.kidsSafe(s, local.map(fromJellyfin)),
+      movies ? this.kidsSafe(s, await this.mapSeerr(movies.results, s)) : [],
+      tv ? this.kidsSafe(s, await this.mapSeerr(tv.results, s)) : [],
+    ]);
+    // the genre rows are the first page of TMDB's discover; "See all" pages through the rest in Browse
     const rows: Row[] = [
-      { id: 'g-nas', title: 'On your NAS', layout: 'poster', items: local.map(fromJellyfin).map((title) => ({ title })) },
-      { id: 'g-movies', title: `${g.name} Movies`, layout: 'poster', items: movies ? (this.kidsSafe(s, await this.mapSeerr(movies.results, s))).map((title) => ({ title })) : [] },
-      { id: 'g-shows', title: `${g.name} Shows`, layout: 'poster', items: tv ? (this.kidsSafe(s, await this.mapSeerr(tv.results, s))).map((title) => ({ title })) : [] },
+      { id: 'g-nas', title: 'On your NAS', layout: 'poster', items: nas.map((title) => ({ title })), seeAll: `/browse?genre=${id}&where=nas` },
+      { id: 'g-movies', title: `${g.name} Movies`, layout: 'poster', items: ms.map((title) => ({ title })), seeAll: `/browse?genre=${id}&kind=movie` },
+      { id: 'g-shows', title: `${g.name} Shows`, layout: 'poster', items: ts.map((title) => ({ title })), seeAll: `/browse?genre=${id}&kind=show` },
     ];
     const { synonyms: _s, ...genre } = g;
     return { genre, rows: rows.filter((r) => r.items.length) };
   }
 
-  async browse(s: Session, f: BrowseFilters): Promise<{ items: TitleSummary[]; total: number }> {
+  /**
+   * Browse: one page at a time through Seerr's discover (the whole TMDB catalog, filtered upstream by genre, decade,
+   * rating, runtime, language and — for kids — certification), `hasMore` while TMDB has further pages. The NAS view
+   * lists the library (≤ 200 per page) from Jellyfin.
+   */
+  async browse(s: Session, f: BrowseFilters): Promise<BrowseResult> {
     const kinds: TitleKind[] = f.kind === 'movie' ? ['movie'] : f.kind === 'show' ? ['show'] : ['movie', 'show'];
+    const page = Math.max(1, Math.min(500, Math.floor(f.page ?? 1)));
     let items: TitleSummary[] = [];
+    let total = 0;
+    let hasMore = false;
     if (f.where === 'nas' || !this.seerr) {
       const g = f.genre ? genreById(f.genre) : undefined;
-      const local = await this.jf.items(s.token, s.userId, {
+      const local = page > 1 ? [] : await this.jf.items(s.token, s.userId, {
         genres: g ? [g.name === 'Sci-Fi' ? 'Science Fiction' : g.name] : undefined,
         years: f.decade ? Array.from({ length: 10 }, (_, i) => f.decade! + i) : undefined,
         is4K: f.is4k || undefined,
@@ -424,13 +480,19 @@ export class LiveCatalog {
       });
       items = local.map(fromJellyfin);
     } else {
-      const seerr = this.seerr;
-      const pages = await Promise.all(kinds.map((k) => (k === 'movie' ? this.cs!.discoverMovies(discoverParams('movie', f), s.seerrUserId) : this.cs!.discoverTv(discoverParams('show', f), s.seerrUserId)).catch(() => null)));
-      void seerr;
-      for (const p of pages) if (p) items.push(...(await this.mapSeerr(p.results, s)));
+      const q = { ...f, page };
+      const pages = await Promise.all(kinds.map((k) => (k === 'movie' ? this.cs!.discoverMovies({ ...discoverParams('movie', q), ...this.kidsParams(s, 'movie') }, s.seerrUserId) : this.cs!.discoverTv({ ...discoverParams('show', q), ...this.kidsParams(s, 'show') }, s.seerrUserId)).catch(() => null)));
+      for (const p of pages) {
+        if (!p) continue;
+        items.push(...(await this.mapSeerr(p.results, s)));
+        total += p.totalResults ?? 0;
+        if ((p.totalPages ?? 0) > page) hasMore = true;
+      }
+      // both media types on one page: interleave by popularity so a page isn't all films then all shows
+      if (kinds.length > 1 && (f.sort ?? 'popular') === 'popular') items.sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0));
     }
-    items = this.kidsSafe(s, applyFilters(items, { ...f, genre: f.where === 'nas' ? undefined : f.genre, decade: f.where === 'nas' ? undefined : f.decade }));
-    return { items, total: items.length };
+    items = await this.kidsSafe(s, applyFilters(items, { ...f, sort: f.where === 'nas' ? f.sort : kinds.length > 1 ? f.sort : undefined, genre: f.where === 'nas' ? undefined : f.genre, decade: f.where === 'nas' ? undefined : f.decade }));
+    return { items, total: Math.max(total, items.length), page, hasMore };
   }
 
   // ---------- title ----------
@@ -557,7 +619,7 @@ export class LiveCatalog {
     if (!pid) throw new HttpError(400, 'Bad title id');
     if (pid.src === 'tmdb' && this.seerr) {
       const r = await this.cs!.recommendations(pid.kind, pid.tmdbId, s.seerrUserId).catch(() => null);
-      return this.kidsSafe(s, r ? await this.mapSeerr(r.results, s) : []);
+      return await this.kidsSafe(s, r ? await this.mapSeerr(r.results, s) : []);
     }
     if (pid.src === 'jf') return (await this.jf.similar(s.token, s.userId, pid.itemId)).map(fromJellyfin);
     return [];
@@ -577,9 +639,13 @@ export class LiveCatalog {
         if (c.mediaType !== 'movie' && c.mediaType !== 'tv') continue;
         const t = fromSeerr(c, idx.get(`${c.mediaType}:${c.id}`));
         const key = t.id + (c.job ?? 'cast');
-        if (seen.has(key) || (s.profile.isKids && !this.kidsSafe(s, [t]).length)) continue;
+        if (seen.has(key)) continue;
         seen.add(key);
         all.push({ title: t, role: c.character || c.job || '', department: c.job === 'Director' ? 'Directing' : c.department === 'Writing' ? 'Writing' : c.job ? 'Production' : 'Acting' });
+      }
+      if (s.profile.isKids) {
+        const ok = new Map((await this.kidsSafe(s, all.map((c) => c.title))).map((t) => [t.id, t]));
+        all.splice(0, all.length, ...all.filter((c) => ok.has(c.title.id)).map((c) => ({ ...c, title: ok.get(c.title.id)! })));
       }
       all.sort((a, b) => b.title.year - a.title.year);
       return { id, tmdbId: pid.tmdbId, name: p.name, knownFor: p.knownForDepartment ?? 'Acting', bio: p.biography ?? '', born: [p.birthday, p.placeOfBirth].filter(Boolean).join(', ') || undefined, photo: tmdbImg('h632', p.profilePath) ?? { kind: 'proc', seed: id, label: p.name, variant: 'person' }, credits: all };
@@ -629,7 +695,7 @@ export class LiveCatalog {
           credits: (p.knownFor ?? []).map((k) => ({ title: fromSeerr(k, undefined), role: '', department: 'Acting' as const })),
         }));
     }
-    titles = this.kidsSafe(s, titles);
+    titles = await this.kidsSafe(s, titles);
     let res = rankAndGroup({ query: q, parsed, titles, people, personTitles });
     if (!res.top && !res.movies.length && !res.shows.length && !res.people.length && !parsed.isNatural) {
       const idx = await this.jf.items(s.token, s.userId, { limit: 400 }).catch(() => []);
@@ -917,6 +983,8 @@ export class LiveCatalog {
         path: src.Path, sizeBytes: src.Size, durationSec, startSec, avgMbps,
         // what is already local: the RAM head, else what rclone's VFS cache (NVMe) holds from the start position
         rClient: o.rClientMbps, capMbps: caps.networkCapMbps, localBytes: head ? Math.max(0, head.headBytes - startByte) : await vfsCachedBytes(this.vfsCfg, src.Path, startByte),
+        // round 8: a cold play's Cues (end of the file) are read at once, in parallel with the header — unless the head store has the tail
+        tailLocal: !!head && head.tailBytes > 0,
       });
       // keep this file's head/tail for the next time (resume, rewatch, another profile)
       if (this.heads && direct) void this.heads.consider([...this.headCandidates.values(), { path: src.Path, sizeBytes: src.Size, durationSec, avgMbps, container: src.Container ?? undefined, reason: 'playing', itemId, title: item.Name ?? undefined }]).catch(() => undefined);
@@ -959,7 +1027,7 @@ export class LiveCatalog {
   }
 
   // ---------- round 5: stream limits, head store, PlaybackInfo cache ----------
-  /** RAM head store (tmpfs), null when HEADSTORE=off */
+  /** head store (NVMe files warmed into the page cache + pinned tier), null when HEADSTORE=off */
   readonly heads: HeadStore | null;
   readonly pbCache = new PlaybackInfoCache<PlaybackInfoResponse>();
   /** rclone's VFS cache metadata (NVMe tier), for "how much of this file is local already" */

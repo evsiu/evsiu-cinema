@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import type { SearchResults } from '../../../shared/types';
+import type { SearchResults, TitleSummary } from '../../../shared/types';
 import { useApp } from '../app/context';
 import { PosterCard, titlePath } from '../components/cards';
 import { Icon } from '../components/Icon';
@@ -18,6 +18,24 @@ export default function SearchPage() {
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState(params.get('q') ?? '');
+  // round 8: an empty search screen shows what's popular (the TV app's "Top Searches"), not a blank field
+  const [popular, setPopular] = useState<TitleSummary[]>([]);
+  useEffect(() => {
+    let alive = true;
+    source
+      .getHome()
+      .then((h) => {
+        const seen = new Set<string>();
+        const out: TitleSummary[] = [];
+        for (const r of h.rows) {
+          if (!/top|popular|trending/i.test(`${r.id} ${r.title}`)) continue;
+          for (const it of r.items) if (!seen.has(it.title.id) && out.length < 12) (seen.add(it.title.id), out.push(it.title));
+        }
+        if (alive) setPopular(out);
+      })
+      .catch(() => undefined);
+    return () => void (alive = false);
+  }, [source]);
   const [res, setRes] = useState<SearchResults | null>(null);
   const [loading, setLoading] = useState(false);
   const [recent, setRecent] = useState(source.recentSearches());
@@ -129,6 +147,16 @@ export default function SearchPage() {
                   </Focusable>
                 ))}
               </div>
+            </div>
+          </FocusSection>
+        )}
+        {!q && popular.length > 0 && (
+          <FocusSection focusKey="S-POPULAR" className="search-popular row" row testId="search-popular">
+            <h2 className="row-title">Popular right now</h2>
+            <div className="row-track">
+              {popular.map((t, i) => (
+                <PosterCard key={t.id} t={t} focusKey={`S-POPULAR-${i}`} />
+              ))}
             </div>
           </FocusSection>
         )}

@@ -125,13 +125,18 @@ describe('BFF /api/home with the merged catalog', () => {
     expect(at('new')).toBeLessThan(firstCat);
     expect(firstCat).toBeLessThan(firstSvc);
     expect(ids).toContain('cat-anime');
-    // every service keeps its "Popular on" row (not capped by the page diversity rule)
-    expect(ids.filter((i) => i.startsWith('svc-')).sort()).toEqual(['svc-appletv', 'svc-disney', 'svc-hulu', 'svc-max', 'svc-netflix', 'svc-paramount', 'svc-peacock', 'svc-prime']);
+    // a "Popular on" row only when it brings ≥ 4 titles not shown yet on the page (round 8: no 20/20 repeats)
+    const svcRows = home.rows.filter((r) => r.id.startsWith('svc-'));
+    expect(svcRows.length).toBeGreaterThan(0);
+    for (const r of svcRows) {
+      const before = new Set(home.rows.slice(0, home.rows.indexOf(r)).flatMap((x) => x.items.map((i) => i.title.id)));
+      expect(r.items.filter((i) => !before.has(i.title.id)).length, r.id).toBeGreaterThanOrEqual(4);
+    }
     const withProviders = home.rows.flatMap((r) => r.items).filter((i) => (i.title.providers ?? []).length >= 2);
     expect(withProviders.length).toBeGreaterThan(0); // overlapping services → "Popular on X · Y"
     const groups = new Map<string, Set<string>>();
     for (const r of home.rows) for (const it of r.items) {
-      if (r.id === 'upnext' || r.id === 'mylist' || r.id === 'preparing' || r.id.startsWith('byw-') || r.id.startsWith('svc-')) continue;
+      if (r.id === 'upnext' || r.id === 'mylist' || r.id === 'preparing' || r.id.startsWith('byw-')) continue;
       groups.set(it.title.id, (groups.get(it.title.id) ?? new Set()).add(r.layout === 'top10' ? 'top10' : r.id));
     }
     for (const g of groups.values()) expect(g.size).toBeLessThanOrEqual(2);
@@ -159,7 +164,7 @@ describe('Movies / TV pages, service pages, kids', () => {
   it('/api/service/max: only Max’s provider id; unknown service is a 404', async () => {
     const n = fakes.calls.length;
     const r = (await app.inject({ method: 'GET', url: '/api/service/max', headers: H() })).json() as ServicePage;
-    expect(r.service).toEqual({ id: 'max', label: 'Max' });
+    expect(r.service).toEqual({ id: 'max', label: 'HBO Max' }); // renamed back from "Max" in July 2025
     expect(r.rows[0]).toMatchObject({ id: 'max-top10', layout: 'top10' });
     const disc = fakes.calls.slice(n).filter((c) => c.path.includes('/discover/'));
     expect(disc.length).toBeGreaterThan(0);

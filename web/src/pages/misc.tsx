@@ -5,7 +5,7 @@ import { useApp, useData } from '../app/context';
 import { proc } from '../art/procedural';
 import { RowView, TitleGrid } from '../components/cards';
 import { Icon } from '../components/Icon';
-import { Art, AvailabilityMark, ErrorNote, ProgressBar, Spinner } from '../components/ui';
+import { Art, AvailabilityMark, EmptyState, ErrorNote, ProgressBar, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 
 export function GenrePage() {
@@ -38,7 +38,7 @@ export function MyListPage() {
   return (
     <div className="page mylist-page" data-testid="mylist-page">
       <h1 className="page-title">My List</h1>
-      <p className="muted page-sub">Titles on your NAS are saved as Jellyfin favourites; on-demand titles go to your Seerr watchlist.</p>
+      <p className="muted page-sub">Titles on your NAS are saved as Jellyfin favorites; on-demand titles go to your Seerr watchlist.</p>
       {data ? <TitleGrid items={data} focusPrefix="MYLIST" empty="Add titles with + and they will wait for you here." /> : <Spinner />}
     </div>
   );
@@ -135,7 +135,7 @@ export function DownloadsPage() {
     <div className="page downloads-page" data-testid="downloads-page">
       <h1 className="page-title">Downloads</h1>
       <p className="muted page-sub">For phones and tablets: watch offline, progress syncs back when you reconnect.</p>
-      {list.length === 0 && <p className="empty">Nothing downloaded. Use the download button on a movie or episode.</p>}
+      {list.length === 0 && <EmptyState title="Nothing downloaded yet" body="On a phone or tablet, use the download button on a movie or episode to watch it offline." testId="downloads-empty" />}
       <FocusSection focusKey="DOWNLOADS" className="downloads">
         {list.map((d, i) => (
           <div key={d.titleId + (d.episodeId ?? '')} className="download">

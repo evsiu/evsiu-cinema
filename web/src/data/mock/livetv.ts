@@ -98,7 +98,7 @@ export function buildGuide(now: number, from = Math.floor(now / SLOT) * SLOT - 2
       programs.push({
         id: `pg-${ci}-${t}`, title: s.t, start: new Date(t).toISOString(), end: new Date(t + len).toISOString(), genre: s.sports ? 'Sports' : s.news ? 'News' : s.kids ? 'Kids' : s.movie ? 'Movie' : c.kind === 'docs' ? 'Documentary' : undefined,
         episode: s.ep ? `S${1 + (epN % 4)} · E${epN}` : undefined, isSports: !!s.sports, isNews: !!s.news, isKids: !!s.kids || c.kind === 'kids', isMovie: !!s.movie, isNew: !!s.ep && r() < 0.25, seriesId: s.ep || s.news ? `series-${hash(s.t)}` : undefined,
-        overview: s.movie ? 'A film from the classics library, presented uncut with limited interruptions.' : s.sports ? 'Live coverage with pre- and post-game analysis.' : s.news ? 'The latest headlines, weather and traffic.' : 'An episode of a long-running favourite.',
+        overview: s.movie ? 'A film from the classics library, presented uncut with limited interruptions.' : s.sports ? 'Live coverage with pre- and post-game analysis.' : s.news ? 'The latest headlines, weather and traffic.' : 'An episode of a long-running favorite.',
       });
       t += len;
       i++;

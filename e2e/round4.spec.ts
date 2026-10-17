@@ -107,7 +107,9 @@ async function fakeTmdb(route: Route) {
     const prov = Number((url.searchParams.get('with_watch_providers') ?? '0').split('|')[0]);
     const g = Number((url.searchParams.get('with_genres') ?? '0').split('|')[0]);
     const pg = Number(url.searchParams.get('page') ?? 1);
-    const n = (i: number) => (prov + g * 3 + pg * 20 + i * 7) % 300;
+    // a service's plain popularity list draws from a wider pool than the genre lists (as real catalogs do), so its
+    // "Popular on" row has titles the categories didn't already show (round 8 diversity cap)
+    const n = (i: number) => (prov + g * 3 + pg * 20 + i * 7) % (g ? 300 : 600);
     return route.fulfill({ json: page1(Array.from({ length: 20 }, (_, i) => (p === '/discover/movie' ? movie(10000 + n(i), `Fake Film ${n(i)}`, g || 28) : tv(20000 + n(i), `Fake Series ${n(i)}`, g || 18)))) });
   }
   if (p === '/search/movie' || p === '/search/tv' || p === '/search/multi') {

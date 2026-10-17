@@ -194,7 +194,8 @@ function TitleView({ t }: { t: TitleDetail }) {
           <Focusable className="btn btn-circle" label="Share" onEnter={share} testId="title-share">
             <Icon name="share" size={21} />
           </Focusable>
-          {t.kind === 'movie' && isPlayable(t.availability) && (
+          {/* offline downloads exist in the demo only; live mode has no downloader yet (FEATURES.md: known gap) */}
+          {t.kind === 'movie' && isPlayable(t.availability) && source.mode === 'mock' && (
             <Focusable
               className="btn btn-circle only-touch"
               testId="title-download"
@@ -379,7 +380,7 @@ function Episodes({ t, season, setSeason }: { t: TitleDetail; season: number; se
               <p className="ep-overview">{e.overview}</p>
               {e.availability.state !== 'ready' ? (
                 <AvailabilityMark a={e.availability} compact />
-              ) : (
+              ) : source.mode !== 'mock' ? null : (
                 <button
                   className="ep-download only-touch"
                   onClick={(ev) => {

@@ -3,6 +3,7 @@
 // fused, deduped, diversity-capped rows of candidates; the caller maps them to TitleSummary with its own availability.
 import { chart, fuse, PagePlanner, type Candidate, type MediaKind, type Merged, type SourceList } from './merge';
 import { CATEGORIES, FLOORS, SERVICES, WEIGHTS, type CategoryDef, type ServiceId } from './services';
+import { certLevel } from '../filters';
 
 export interface DiscoverQuery {
   kind: MediaKind;
@@ -36,6 +37,10 @@ export interface CatalogBackend<D = unknown> {
   trending(): Promise<Candidate<D>[]>;
   /** Netflix official Top 10 (matched to TMDB where possible); null when unavailable */
   netflix(): Promise<OfficialLists<D> | null>;
+  /** what the trending list really is, when it isn't TMDB's trending (the demo's snapshot: Netflix's global lists) */
+  trendingLabel?: { title: string; note?: string };
+  /** how a service's popularity ranking is made (shown under "Top 10 on <service>") */
+  popularityNote?: string;
 }
 
 export type ProviderMap = Partial<Record<ServiceId, number[]>>;
@@ -46,6 +51,8 @@ export interface PlanOptions {
   /** Movies / TV Shows pages */
   kind?: MediaKind;
   kids?: boolean;
+  /** kids: the profile's certification ceiling (default PG / TV-PG) */
+  kidsMaxCert?: string;
   /** rows per category list (TMDB pages fetched per query; 1 = 20 titles) */
   pages?: number;
 }
@@ -141,6 +148,13 @@ class Planner<D> {
   }
 }
 
+/** kids: a candidate from an un-filtered list (trending, official charts) needs a known US certification within the ceiling */
+export function kidsCertOk(o: Pick<PlanOptions, 'kids' | 'kidsMaxCert'>): (c: Candidate) => boolean {
+  if (!o.kids) return () => true;
+  const ceiling = certLevel(o.kidsMaxCert ?? 'PG');
+  return (c) => !!c.cert && certLevel(c.cert) <= ceiling;
+}
+
 const opts = (o: PlanOptions, extra: Partial<Parameters<typeof fuse>[1]> = {}) => ({ now: o.now, floors: { movie: FLOORS.movie, tv: FLOORS.tv }, ...extra });
 const ofKind = (o: PlanOptions) => (c: Candidate) => !o.kind || c.kind === o.kind;
 const inCategory = (cat: CategoryDef) => (c: Candidate) => {
@@ -195,12 +209,17 @@ export async function planHome<D>(b: CatalogBackend<D>, providers: ProviderMap, 
     const kept = page.take(items, limit, group);
     if (kept) rows.push({ ...r, items: kept });
   };
-  const [nf, trending, idx] = await Promise.all([p.netflix(), p.trending(), providerIndex(p, kinds)]);
+  // kids: the official charts carry no certification, so they aren't even fetched
+  const [nf, trending, idx] = await Promise.all([o.kids ? Promise.resolve(null) : p.netflix(), p.trending(), providerIndex(p, kinds)]);
   const svcLists = async (k: MediaKind) =>
     Promise.all(p.services().map(async (s) => ({ source: `svc:${s}:${k}`, weight: WEIGHTS.service, service: s, items: await p.servicePopular(s, k) } as SourceList<D>)));
   const perService = (await Promise.all(kinds.map(svcLists))).flat();
-  const official = officialLists(nf, kinds);
-  const trend: SourceList<D> = { source: 'trending', weight: WEIGHTS.trending, items: trending };
+  // Kids: discover queries carry the certification ceiling, but trending and the official charts don't — a title from
+  // those lists only counts when its US certification is known and within the ceiling (no cert → not for kids).
+  const certOk = kidsCertOk(o);
+  const official = officialLists(nf, kinds).map((l) => ({ ...l, items: l.items.filter(certOk) }));
+  const trendItems = trending.filter(certOk);
+  const trend: SourceList<D> = { source: 'trending', weight: WEIGHTS.trending, items: trendItems };
   const kidsOk = (c: Candidate) => !o.kids || !!c.genreIds?.some((g) => g === 16 || g === 10751 || g === 10762);
 
   // 1. Top 10 across your services (fused): every service's popular list + Netflix's official chart + trending
@@ -223,7 +242,7 @@ export async function planHome<D>(b: CatalogBackend<D>, providers: ProviderMap, 
     }
   }
   // 3. Trending now
-  push({ id: 'trending', title: 'Trending Now', layout: 'poster' }, withProviders(fuse([trend], opts(o, { filter: (c) => ofKind(o)(c) && kidsOk(c) })), idx), 20);
+  push({ id: 'trending', title: b.trendingLabel?.title ?? 'Trending Now', layout: 'poster', ...(b.trendingLabel?.note ? { note: b.trendingLabel.note } : {}) }, withProviders(fuse([trend], opts(o, { filter: (c) => ofKind(o)(c) && kidsOk(c) })), idx), 20);
   // 4. New this month (lower vote floors)
   const fresh = (await Promise.all(kinds.map(async (k) => ({ source: `new:${k}`, weight: WEIGHTS.service, items: await p.serviceNew(undefined, k) } as SourceList<D>)))).filter((l) => l.items.length);
   if (fresh.length) push({ id: 'new', title: 'New This Month', layout: 'poster' }, withProviders(fuse(fresh, opts(o, { floors: { movie: FLOORS.newMovie, tv: FLOORS.newTv }, freshBoost: 1 })), idx), 20);
@@ -241,7 +260,7 @@ export async function planHome<D>(b: CatalogBackend<D>, providers: ProviderMap, 
         if (items.length) lists.push({ source: `cat:${cat.id}:${k}`, weight: WEIGHTS.category, items });
       }
       if (!lists.length) continue;
-      lists.push({ source: 'trending', weight: WEIGHTS.trending, items: trending.filter((c) => ofKind(o)(c) && inCategory(cat)(c)) });
+      lists.push({ source: 'trending', weight: WEIGHTS.trending, items: trendItems.filter((c) => ofKind(o)(c) && inCategory(cat)(c)) });
       for (const l of official) lists.push({ ...l, items: l.items.filter(inCategory(cat)) });
     }
     if (!lists.some((l) => l.items.length)) continue;
@@ -275,10 +294,17 @@ export async function planService<D>(b: CatalogBackend<D>, providers: ProviderMa
     const kept = page.take(items, limit, group);
     if (kept) rows.push({ ...r, items: kept });
   };
-  const nf = service === 'netflix' ? await p.netflix() : null;
-  const official = officialLists(nf, kinds);
+  // kids never see the official charts (titles there carry no certification)
+  const nf = service === 'netflix' && !o.kids ? await p.netflix() : null;
   const pop = await Promise.all(kinds.map(async (k) => ({ source: `svc:${service}:${k}`, weight: WEIGHTS.service, service, items: await p.servicePopular(service, k) } as SourceList<D>)));
-  push({ id: `${service}-top10`, title: `Top 10 on ${label}`, layout: 'top10', service, note: nf ? `Official chart · week of ${nf.week}` : 'By popularity · TMDB watch providers' }, fuse([...pop, ...official], opts(o, { limit: 20 })), 10, 'top10');
+  // Netflix: its official charts exactly as published, films and shows separately (never fused into one "official"
+  // list); every other service: a popularity ranking, labelled as such
+  const charted = nf ? kinds.filter((k) => (k === 'movie' ? nf.films : nf.tv).length) : [];
+  for (const k of charted) {
+    const list = k === 'movie' ? nf!.films : nf!.tv;
+    push({ id: `${service}-top10-${k}`, title: `Top 10 ${k === 'movie' ? 'Films' : 'Shows'} on ${label}`, layout: 'top10', service, note: `Official · US · week of ${nf!.week}` }, chart(`netflix-top10-${k}`, 'netflix', list), 10, 'top10');
+  }
+  if (!charted.length) push({ id: `${service}-top10`, title: `Top 10 on ${label}`, layout: 'top10', service, note: b.popularityNote ?? 'Ranked by popularity · TMDB watch providers' }, fuse(pop, opts(o, { limit: 20 })), 10, 'top10');
   const fresh = await Promise.all(kinds.map(async (k) => ({ source: `new:${service}:${k}`, weight: WEIGHTS.service, service, items: await p.serviceNew(service, k) } as SourceList<D>)));
   push({ id: `${service}-new`, title: `New on ${label}`, layout: 'poster', service }, fuse(fresh, opts(o, { floors: { movie: FLOORS.newMovie, tv: FLOORS.newTv }, freshBoost: 1 })), 20);
   for (const k of kinds) {

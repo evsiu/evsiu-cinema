@@ -340,6 +340,8 @@ export interface RowItem {
   /** for Next Up / episode rows */
   episode?: Episode;
   caption?: string;
+  /** Top 10 rows from an official chart: the published position (else the row position is the rank) */
+  rank?: number;
 }
 
 export interface Row {
@@ -391,6 +393,15 @@ export interface BrowseFilters {
   where?: 'all' | 'nas' | 'ondemand';
   sort?: 'popular' | 'newest' | 'oldest' | 'az' | 'score' | 'added';
   page?: number;
+}
+
+/** One page of Browse results; `hasMore` → ask for `page + 1` (Seerr discover pages through the whole catalog). */
+export interface BrowseResult {
+  items: TitleSummary[];
+  /** total matching titles upstream (approximate for discover: TMDB's count before local filters) */
+  total: number;
+  page?: number;
+  hasMore?: boolean;
 }
 
 export interface SearchResults {
@@ -602,7 +613,16 @@ export interface PrepareEvent {
   message: string;
   tier?: 'usenet' | 'torrent';
   etaSec?: number;
+  /** round 8: what Radarr/Sonarr report right now (shared/prepare-stage.ts) */
+  stage?: PrepareStage;
+  /** round 8: nothing is moving and waiting alone won't fix it (no releases, indexers or download client down) */
+  stalled?: boolean;
 }
+
+/** the honest state of a request inside Radarr/Sonarr (queue + history + search command + health) */
+export type PrepareStage =
+  | 'searching' | 'grabbed' | 'queued' | 'delayed' | 'downloading' | 'importing' | 'import-blocked'
+  | 'failed-download' | 'no-releases' | 'indexers-down' | 'downloader-down';
 
 export interface Settings {
   quality: 'auto' | 'original' | '1080p' | '720p';
@@ -654,7 +674,7 @@ export interface CinemaSource {
   getKindHome(kind: TitleKind): Promise<HomeData>;
   /** a service page (sidebar → Services): its Top 10, what's new and its categories */
   getService(id: string): Promise<ServicePage>;
-  browse(filters: BrowseFilters): Promise<{ items: TitleSummary[]; total: number }>;
+  browse(filters: BrowseFilters): Promise<BrowseResult>;
   getGenres(): Promise<Genre[]>;
   getGenre(id: string): Promise<{ genre: Genre; rows: Row[] }>;
   getTitle(kind: TitleKind, id: string): Promise<TitleDetail>;

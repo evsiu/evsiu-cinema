@@ -1,6 +1,7 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { GENRES } from '../../../shared/genres';
-import type { BrowseFilters } from '../../../shared/types';
+import type { BrowseFilters, TitleSummary } from '../../../shared/types';
 import { useApp, useData } from '../app/context';
 import { GenreTile, TitleGrid } from '../components/cards';
 import { Icon } from '../components/Icon';
@@ -41,6 +42,44 @@ export function BrowsePage() {
   const f = parseFilters(params);
   const key = params.toString();
   const { data } = useData(() => source.browse(f), [key, profile?.id]);
+  // the whole catalog, a page at a time: page 1 from useData, further pages appended by "Load more" (focus it with the
+  // D-pad, click it, or just scroll near it — the sentinel loads the next page ahead of time)
+  const [list, setList] = useState<{ items: TitleSummary[]; page: number; hasMore: boolean } | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState(false);
+  const keyRef = useRef(key);
+  keyRef.current = key;
+  useEffect(() => {
+    if (data) setList({ items: data.items, page: data.page ?? 1, hasMore: !!data.hasMore });
+    setMoreError(false);
+  }, [data]);
+  const loadMore = useCallback(async () => {
+    if (!list?.hasMore || loadingMore) return;
+    const forKey = keyRef.current;
+    setLoadingMore(true);
+    setMoreError(false);
+    try {
+      const r = await source.browse({ ...f, page: list.page + 1 });
+      if (keyRef.current !== forKey) return;
+      setList((l) => {
+        if (!l) return l;
+        const seen = new Set(l.items.map((t) => t.id));
+        return { items: [...l.items, ...r.items.filter((t) => !seen.has(t.id))], page: r.page ?? l.page + 1, hasMore: !!r.hasMore && r.items.length > 0 };
+      });
+    } catch {
+      if (keyRef.current === forKey) setMoreError(true);
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [list, loadingMore, source, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sentinel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el || !list?.hasMore || moreError || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && void loadMore(), { rootMargin: '800px 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [list, loadMore, moreError]);
   useInitialFocus('FILTER-kind', []);
   const current = (k: string) => params.get(k) ?? FILTERS.find((x) => x.key === k)!.opts[0].v;
   const cycle = (k: string, dir = 1) => {
@@ -94,7 +133,15 @@ export function BrowsePage() {
       <p className="result-count" data-testid="result-count">
         {data ? `${data.total} titles` : ' '}
       </p>
-      {data ? <TitleGrid items={data.items} focusPrefix="BROWSE" empty="No titles match these filters." /> : <Spinner />}
+      {data && list ? <TitleGrid items={list.items} focusPrefix="BROWSE" empty="No titles match these filters." /> : <Spinner />}
+      {list?.hasMore && (
+        <FocusSection focusKey="BROWSE-more" className="browse-more" row style={{ display: 'flex', justifyContent: 'center', padding: '1.5rem var(--gutter) 3rem' }}>
+          <div ref={sentinel} aria-hidden="true" />
+          <Focusable className="btn btn-pill" focusKey="BROWSE-more-btn" onEnter={() => void loadMore()} onFocused={() => void loadMore()} testId="browse-load-more" label={moreError ? 'Couldn’t load more titles. Press to try again' : `Load more titles (${list.items.length} shown)`}>
+            {loadingMore ? 'Loading…' : moreError ? 'Couldn’t load more — try again' : 'Load more'}
+          </Focusable>
+        </FocusSection>
+      )}
     </div>
   );
 }

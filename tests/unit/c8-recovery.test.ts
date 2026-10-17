@@ -1,0 +1,67 @@
+// Round 8 (8C) · player recovery policy (shared/player-recovery.ts)
+import { describe, expect, it } from 'vitest';
+import { backoffMs, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, RecoveryPolicy } from '../../shared/player-recovery';
+
+describe('player recovery policy', () => {
+  it('hls network errors: startLoad with backoff 3×, then a new session', () => {
+    const p = new RecoveryPolicy('hls');
+    const steps = [1, 2, 3, 4].map(() => p.decide({ kind: 'network', fatal: true }));
+    expect(steps.map((s) => s.step)).toEqual(['startLoad', 'startLoad', 'startLoad', 'resession']);
+    expect(steps.map((s) => s.delayMs)).toEqual([500, 1000, 2000, 500]);
+  });
+
+  it('expired stream link (401/403) and Jellyfin restart (404/410) go straight to a new session', () => {
+    for (const status of [401, 403, 404, 410]) {
+      const p = new RecoveryPolicy('hls');
+      expect(p.decide({ kind: 'network', status, fatal: true }).step).toBe('resession');
+    }
+    expect(faultFromStatus(401)).toBe('auth');
+    expect(faultFromStatus(404)).toBe('gone');
+    expect(faultFromStatus(503)).toBeNull();
+  });
+
+  it('hls media errors: recoverMediaError, then swapAudioCodec, then a new session', () => {
+    const p = new RecoveryPolicy('hls');
+    expect([1, 2, 3].map(() => p.decide({ kind: 'media', fatal: true }).step)).toEqual(['recoverMedia', 'swapAudio', 'resession']);
+  });
+
+  it('non-fatal hls errors are left to hls.js', () => {
+    expect(new RecoveryPolicy('hls').decide({ kind: 'network', fatal: false }).step).toBe('ignore');
+  });
+
+  it('direct play: every element error is a new session at the position; a stall too', () => {
+    const p = new RecoveryPolicy('direct');
+    expect(p.decide(faultFromMediaError(2)!).step).toBe('resession');
+    expect(p.decide(faultFromMediaError(4)!).step).toBe('resession');
+    expect(p.decide({ kind: 'stall' }).step).toBe('resession');
+    expect(faultFromMediaError(1)).toBeNull();
+  });
+
+  it('hls stall: startLoad first, then a new session', () => {
+    const p = new RecoveryPolicy('hls');
+    expect(p.decide({ kind: 'stall' }).step).toBe('startLoad');
+    expect(p.decide({ kind: 'stall' }).step).toBe('resession');
+  });
+
+  it('gives up after maxResessions without healthy playback; healthy() resets', () => {
+    const p = new RecoveryPolicy('direct', { ...DEFAULT_RECOVERY, maxResessions: 3 });
+    expect([1, 2, 3, 4].map(() => p.decide({ kind: 'network' }).step)).toEqual(['resession', 'resession', 'resession', 'give-up']);
+    p.healthy();
+    expect(p.decide({ kind: 'network' }).step).toBe('resession');
+    // the count survives a protocol change (the page re-creates the policy with the count so far)
+    const q = new RecoveryPolicy('hls', { ...DEFAULT_RECOVERY, maxResessions: 3 }, 3);
+    expect(q.decide({ kind: 'auth', status: 401 }).step).toBe('give-up');
+  });
+
+  it('long pause thresholds: 30 min for hls (transcode reaped), 4 h for direct', () => {
+    expect(new RecoveryPolicy('hls').longPause(29 * 60_000)).toBe(false);
+    expect(new RecoveryPolicy('hls').longPause(31 * 60_000)).toBe(true);
+    expect(new RecoveryPolicy('direct').longPause(3 * 3600_000)).toBe(false);
+    expect(new RecoveryPolicy('direct').longPause(5 * 3600_000)).toBe(true);
+    expect(new RecoveryPolicy('hls').decide({ kind: 'long-pause' }).step).toBe('resession');
+  });
+
+  it('backoff is capped at 15 s', () => {
+    expect([0, 1, 2, 3, 4, 5, 9].map(backoffMs)).toEqual([500, 1000, 2000, 4000, 8000, 15000, 15000]);
+  });
+});

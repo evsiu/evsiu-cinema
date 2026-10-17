@@ -1,0 +1,150 @@
+// Player recovery policy (pure, unit-tested in tests/unit/c8-recovery.test.ts). The web player feeds it what went
+// wrong — a <video> error, an hls.js ERROR, a stall, a resume after a long pause — and gets back what to do:
+//
+//   hls.js network error (5xx / timeout / offline)   → startLoad() with backoff, up to 3 times, then a new session
+//   hls.js media error                                → recoverMediaError(), then swapAudioCodec()+recover, then new session
+//   401 / 403 (play token expired: 8 h sliding, BFF restarted) or 404 / 410 (Jellyfin restarted, transcode gone)
+//                                                     → a new session: POST /api/play again at the current position
+//   direct play <video> error (network / src / decode) → a new session at the current position
+//   stalled > stallMs with no progress                → hls: startLoad(); again → new session. direct: new session
+//   resumed after a long pause                        → a new session (transcode reaped, token may be stale)
+//
+// Backoff 0.5 → 1 → 2 → 4 → 8 → 15 s. After `maxResessions` new sessions without `healthyMs` of good playback in
+// between, it gives up (the player shows "Can't play this right now" with Try again).
+
+export type FaultKind = 'network' | 'media' | 'auth' | 'gone' | 'stall' | 'long-pause' | 'decode' | 'unsupported' | 'offline';
+
+export interface Fault {
+  kind: FaultKind;
+  /** HTTP status when known (hls.js response code) */
+  status?: number;
+  /** hls.js `fatal` — a non-fatal error is only acted on when it is an auth/gone status */
+  fatal?: boolean;
+}
+
+export type RecoveryStep = 'ignore' | 'startLoad' | 'recoverMedia' | 'swapAudio' | 'resession' | 'give-up';
+
+export interface RecoveryAction {
+  step: RecoveryStep;
+  delayMs: number;
+  /** a short line for logs / the e2e log */
+  reason: string;
+}
+
+export interface RecoveryOptions {
+  maxNetworkRetries: number;
+  maxResessions: number;
+  /** playback that ran this long resets every counter */
+  healthyMs: number;
+  /** no progress while not paused this long = a stall */
+  stallMs: number;
+  /** resuming after a pause longer than this re-creates the session (hls) */
+  longPauseHlsMs: number;
+  /** … and for direct play (the play token is 8 h sliding) */
+  longPauseDirectMs: number;
+}
+
+export const DEFAULT_RECOVERY: RecoveryOptions = {
+  maxNetworkRetries: 3,
+  maxResessions: 6,
+  healthyMs: 15_000,
+  stallMs: 20_000,
+  longPauseHlsMs: 30 * 60_000,
+  longPauseDirectMs: 4 * 3600_000,
+};
+
+const BACKOFF = [500, 1000, 2000, 4000, 8000, 15000];
+export const backoffMs = (n: number): number => BACKOFF[Math.max(0, Math.min(BACKOFF.length - 1, n))];
+
+/** 401/403: the stream link (play token) or the BFF session expired; 404/410: the upstream item/transcode is gone */
+export function faultFromStatus(status: number | undefined): FaultKind | null {
+  if (status === 401 || status === 403) return 'auth';
+  if (status === 404 || status === 410) return 'gone';
+  return null;
+}
+
+export class RecoveryPolicy {
+  private network = 0;
+  private media = 0;
+  private stalls = 0;
+  private resessions = 0;
+  constructor(readonly protocol: 'hls' | 'direct', readonly opts: RecoveryOptions = DEFAULT_RECOVERY, resessionsSoFar = 0) {
+    this.resessions = resessionsSoFar;
+  }
+
+  /** how many new sessions this play has needed since it last played well */
+  get resessionCount(): number {
+    return this.resessions;
+  }
+
+  /** playback has been fine for `healthyMs`: start counting from zero again */
+  healthy(): void {
+    this.network = this.media = this.stalls = this.resessions = 0;
+  }
+
+  private resession(reason: string): RecoveryAction {
+    if (this.resessions >= this.opts.maxResessions) return { step: 'give-up', delayMs: 0, reason: `${reason}; gave up after ${this.resessions} new sessions` };
+    const delayMs = backoffMs(this.resessions);
+    this.resessions++;
+    return { step: 'resession', delayMs, reason };
+  }
+
+  decide(f: Fault): RecoveryAction {
+    const st = faultFromStatus(f.status);
+    const kind = st ?? f.kind;
+    if (kind === 'auth') return this.resession(`stream link refused (${f.status ?? 'auth'})`);
+    if (kind === 'gone') return this.resession(`stream gone upstream (${f.status ?? 404})`);
+    if (kind === 'long-pause') return this.resession('resumed after a long pause');
+    if (this.protocol === 'hls') {
+      if (f.fatal === false) return { step: 'ignore', delayMs: 0, reason: 'non-fatal' };
+      switch (kind) {
+        case 'network':
+        case 'offline':
+          if (this.network < this.opts.maxNetworkRetries) {
+            const delayMs = backoffMs(this.network);
+            this.network++;
+            return { step: 'startLoad', delayMs, reason: `network error, retry ${this.network}/${this.opts.maxNetworkRetries}` };
+          }
+          return this.resession('network kept failing');
+        case 'media':
+        case 'decode':
+          this.media++;
+          if (this.media === 1) return { step: 'recoverMedia', delayMs: 0, reason: 'media error' };
+          if (this.media === 2) return { step: 'swapAudio', delayMs: 0, reason: 'media error again' };
+          return this.resession('media errors kept coming');
+        case 'stall':
+          this.stalls++;
+          if (this.stalls === 1) return { step: 'startLoad', delayMs: 0, reason: 'stalled' };
+          return this.resession('stalled again');
+        default:
+          return this.resession(kind);
+      }
+    }
+    // direct play: the browser owns the HTTP requests; the only lever is a fresh session (new token, new URL)
+    if (kind === 'stall') {
+      this.stalls++;
+      return this.resession('stalled');
+    }
+    return this.resession(kind === 'decode' ? 'decode error' : kind === 'unsupported' ? 'source refused' : 'network error');
+  }
+
+  /** was this pause long enough that the session should be re-created before playing on? */
+  longPause(pausedMs: number): boolean {
+    return pausedMs >= (this.protocol === 'hls' ? this.opts.longPauseHlsMs : this.opts.longPauseDirectMs);
+  }
+}
+
+/** MediaError.code → fault (1 = aborted by the user agent: not a fault) */
+export function faultFromMediaError(code: number | undefined): Fault | null {
+  switch (code) {
+    case 2:
+      return { kind: 'network', fatal: true };
+    case 3:
+      return { kind: 'decode', fatal: true };
+    case 4:
+      // MEDIA_ERR_SRC_NOT_SUPPORTED is also what a 401/404 on the src looks like from the page
+      return { kind: 'unsupported', fatal: true };
+    default:
+      return null;
+  }
+}

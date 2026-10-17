@@ -6,6 +6,10 @@
 //   tv.keyP95       Tizen UA, 4× CPU, --disable-gpu-rasterization --num-raster-threads=1, 200 D-pad presses on Home
 //   cpu4x.keyP95    desktop, 4× CPU, 200 presses
 //   tv.typeahead5k  Tizen UA, 4× CPU, keypress → suggestion painted with a 5,000-title library
+//   tv.slowV50/95   round 8: Tizen UA, 4× CPU, 24 vertical D-pad presses on Home at a human 450 ms cadence (the 60 ms
+//                   cadence above never lets the 250 ms-debounced backdrop crossfade run); key → next frame p50 / p95
+//   tv.slowVLong    … and the share of frames > 25 ms during those presses (%)
+// --metrics picks a subset (e.g. --metrics tvSlowV50,tvSlowV95,tvSlowVLong); --server <file> runs another BFF bundle.
 // Variants run in a rotating order inside every repetition, so slow drift of this shared machine hits all of them.
 // Reports median and IQR (p25–p75) of each metric over the runs. Needs `npm run build` first.
 import { chromium } from '@playwright/test';
@@ -16,7 +20,8 @@ const args = Object.fromEntries(process.argv.slice(2).map((a, i, all) => (a.star
 const RUNS = Number(args.runs ?? 7);
 const VARIANTS = String(args.variants ?? 'base').split(',').map((s) => s.trim()).filter(Boolean);
 const OUT = args.out ?? 'bench-results/keybench.json';
-const METRICS = String(args.metrics ?? 'tvKeyP95,cpu4xKeyP95,tvTypeahead5k').split(',');
+const METRICS = String(args.metrics ?? 'tvKeyP95,cpu4xKeyP95,tvTypeahead5k,tvSlowV50,tvSlowV95,tvSlowVLong').split(',');
+const SERVER = args.server ?? 'server/dist/index.js';
 const PORT = Number(args.port ?? 4356);
 // a variant "web=<dir>" serves another build's dist/web (e.g. the round-3 release) from a second mock BFF: the control
 // for "did the machine get slower, or the app?"
@@ -26,7 +31,7 @@ async function baseFor(dir) {
   if (servers.has(dir)) return servers.get(dir).base;
   const port = PORT + servers.size;
   const base = `http://127.0.0.1:${port}`;
-  const p = spawn('node', ['--disable-warning=ExperimentalWarning', 'server/dist/index.js'], { env: { ...process.env, MODE: 'mock', PORT: String(port), HOST: '127.0.0.1', WEB_DIR: dir, LOG_LEVEL: 'warn' }, stdio: 'ignore' });
+  const p = spawn('node', ['--disable-warning=ExperimentalWarning', SERVER], { env: { ...process.env, MODE: 'mock', PORT: String(port), HOST: '127.0.0.1', WEB_DIR: dir, LOG_LEVEL: 'warn' }, stdio: 'ignore' });
   servers.set(dir, { base, p });
   for (let i = 0; i < 100; i++) {
     try {
@@ -94,6 +99,36 @@ async function keys(browser, tv, bis, BASE) {
   return p95(ks);
 }
 
+// human-paced vertical moves: every press lands after the backdrop debounce, so each one also crossfades the page
+// backdrop and slides the rows — the cost the fast cadence above hides
+async function slowVertical(browser, bis, BASE) {
+  const { ctx, p } = await page(browser, true, bis);
+  await p.goto(`${BASE}/`);
+  await p.waitForFunction(() => document.querySelector('[data-testid="hero-play"][data-focused="true"]'), null, { timeout: 30_000 });
+  await p.waitForTimeout(2500);
+  await p.evaluate(() => {
+    window.__keys = [];
+    window.__frames = [];
+    let last = performance.now();
+    window.__on = true;
+    const tick = (t) => {
+      window.__frames.push(t - last);
+      last = t;
+      if (window.__on) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  const pattern = ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowUp'];
+  for (let i = 0; i < 24; i++) {
+    await p.keyboard.press(pattern[i % pattern.length]);
+    await p.waitForTimeout(450);
+  }
+  await p.waitForTimeout(700);
+  const { ks, fs } = await p.evaluate(() => ((window.__on = false), { ks: window.__keys, fs: window.__frames.slice(2) }));
+  await ctx.close();
+  return { p50: Math.round(q(ks, 0.5) * 10) / 10, p95: p95(ks), long: Math.round((1000 * fs.filter((x) => x > 25).length) / Math.max(1, fs.length)) / 10 };
+}
+
 async function typeahead(browser, bis, BASE) {
   const { ctx, p } = await page(browser, true, bis);
   await p.goto(`${BASE}/search?library=5000`);
@@ -113,7 +148,7 @@ async function typeahead(browser, bis, BASE) {
   return Math.round(t1 - t0);
 }
 
-const res = Object.fromEntries(VARIANTS.map((v) => [v, { tvKeyP95: [], cpu4xKeyP95: [], tvTypeahead5k: [] }]));
+const res = Object.fromEntries(VARIANTS.map((v) => [v, { tvKeyP95: [], cpu4xKeyP95: [], tvTypeahead5k: [], tvSlowV50: [], tvSlowV95: [], tvSlowVLong: [] }]));
 for (let r = 0; r < RUNS; r++) {
   const order = VARIANTS.map((_, i) => VARIANTS[(i + r) % VARIANTS.length]);
   for (const v of order) {
@@ -122,7 +157,13 @@ for (let r = 0; r < RUNS; r++) {
     if (METRICS.includes('tvKeyP95')) res[v].tvKeyP95.push(await keys(tvBrowser, true, bis, BASE));
     if (METRICS.includes('cpu4xKeyP95')) res[v].cpu4xKeyP95.push(await keys(desktop, false, bis, BASE));
     if (METRICS.includes('tvTypeahead5k')) res[v].tvTypeahead5k.push(await typeahead(tvBrowser, bis, BASE));
-    console.log(`run ${r + 1}/${RUNS} ${v}: tv ${res[v].tvKeyP95.at(-1) ?? '—'} · cpu4x ${res[v].cpu4xKeyP95.at(-1) ?? '—'} · typeahead ${res[v].tvTypeahead5k.at(-1) ?? '—'}`);
+    if (METRICS.some((m) => m.startsWith('tvSlowV'))) {
+      const sv = await slowVertical(tvBrowser, bis, BASE);
+      res[v].tvSlowV50.push(sv.p50);
+      res[v].tvSlowV95.push(sv.p95);
+      res[v].tvSlowVLong.push(sv.long);
+    }
+    console.log(`run ${r + 1}/${RUNS} ${v}: tv ${res[v].tvKeyP95.at(-1) ?? '—'} · cpu4x ${res[v].cpu4xKeyP95.at(-1) ?? '—'} · typeahead ${res[v].tvTypeahead5k.at(-1) ?? '—'} · slow-v p50/p95/long ${res[v].tvSlowV50.at(-1) ?? '—'}/${res[v].tvSlowV95.at(-1) ?? '—'}/${res[v].tvSlowVLong.at(-1) ?? '—'}%`);
   }
 }
 const summary = {};

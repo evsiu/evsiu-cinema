@@ -170,7 +170,7 @@ function ConnectTmdb() {
     <section className="settings-section tmdb-connect" id="tmdb" data-testid="tmdb-connect">
       <h2 className="row-title">Connect TMDB (optional)</h2>
       <p className="muted">
-        The demo’s rows use Netflix’s official weekly Top 10 (real titles, generated artwork). With your own free TMDB key it shows what’s popular on every service right now — Netflix, Max, Disney+, Prime Video, Apple TV+, Hulu, Paramount+, Peacock — with real posters, logos, cast and trailers. The key stays in this browser only.
+        The demo’s rows use Netflix’s official weekly Top 10 (real titles, generated artwork). With your own free TMDB key it shows what’s popular on every service right now — Netflix, HBO Max, Disney+, Prime Video, Apple TV, Hulu, Paramount+, Peacock — with real posters, logos, cast and trailers. The key stays in this browser only.
       </p>
       {connected ? (
         <FocusSection focusKey="TMDB" className="tmdb-row" row>

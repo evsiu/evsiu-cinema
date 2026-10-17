@@ -1,5 +1,6 @@
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { memConfigFromEnv, type MemConfig } from './memctl';
 import { mergedConfigFromEnv } from './merged';
 
 // Runtime configuration from the environment. Secrets stay on the server; the browser never sees them.
@@ -58,8 +59,13 @@ export interface Config {
   requireAdmin2fa: boolean;
   /** keep-while-watching tag synced to Radarr/Sonarr for Maintainerr (optional) */
   keepTag: { label: string; radarr?: { url: string; apiKey: string }; sonarr?: { url: string; apiKey: string }; everyMin: number };
-  /** RAM head store (tmpfs directory) */
-  headStore: { dir: string; maxGb: number; headSec: number; tailMb: number; enabled: boolean };
+  /**
+   * Head store v2 (page-cache-first): head/tail files on the NVMe cache volume (dir, disk budget maxGb), warmed into the
+   * page cache as far as the memory controller allows, plus a small pinned tmpfs tier for now-playing + next.
+   */
+  headStore: { dir: string; maxGb: number; headSec: number; tailMb: number; enabled: boolean; pinnedDir?: string; pinnedGb: number; concurrency: number; playingDelaySec: number; advisor: string; rewarmMin: number };
+  /** elastic memory controller (server/src/memctl.ts): MemAvailable + PSI → warm budget, prefetch on/off */
+  mem: MemConfig;
   /** a cold direct play's opening `bytes=0-` is fetched upstream as a small range first, then the rest (0 = off) */
   firstRangeBytes: number;
 }
@@ -117,7 +123,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       everyMin: Number(env.KEEP_TAG_EVERY_MIN ?? 60),
     },
     firstRangeBytes: Math.max(0, Math.round(Number(env.FIRST_RANGE_MB ?? 2) * 1024 * 1024)),
-    headStore: { dir: env.HEADSTORE_DIR ?? '/dev/shm/evsiu-heads', maxGb: Number(env.HEADSTORE_GB ?? 24), headSec: Number(env.HEADSTORE_HEAD_SEC ?? 45), tailMb: Number(env.HEADSTORE_TAIL_MB ?? 32), enabled: env.HEADSTORE !== 'off' },
+    headStore: {
+      // a directory on disk (the NVMe cache volume), never /dev/shm: page cache is reclaimable, tmpfs is not
+      dir: env.HEADSTORE_DIR ?? join(env.CACHE_DIR ?? '/tmp/evsiu-cinema-cache', 'heads'),
+      maxGb: Number(env.HEADSTORE_GB ?? 64),
+      headSec: Number(env.HEADSTORE_HEAD_SEC ?? 45),
+      tailMb: Number(env.HEADSTORE_TAIL_MB ?? 32),
+      enabled: env.HEADSTORE !== 'off',
+      pinnedDir: env.HEADSTORE_PINNED_DIR || undefined,
+      pinnedGb: Number(env.HEADSTORE_PINNED_GB ?? 2),
+      concurrency: Number(env.HEADSTORE_FILLS ?? 2),
+      playingDelaySec: Number(env.HEADSTORE_PLAYING_DELAY_SEC ?? 20),
+      advisor: env.HEADSTORE_ADVISOR ?? 'auto',
+      rewarmMin: Number(env.HEADSTORE_REWARM_MIN ?? 10),
+    },
+    mem: memConfigFromEnv(env, Number(env.HEADSTORE_GB ?? 64) * 1e9),
   };
   if (mode === 'live') {
     if (!cfg.jellyfinApiKey && !cfg.jellyfinUser) throw new Error('MODE=live needs JELLYFIN_API_KEY (recommended) or JELLYFIN_USER/JELLYFIN_PASSWORD');

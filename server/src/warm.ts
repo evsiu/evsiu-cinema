@@ -9,7 +9,13 @@
 // so the plan uses the file's real VBR instead of an invented peak.
 //
 // Bounded: at most `maxJobs` files are warmed at once (others queue), a job never runs more than `cacheMaxBytes`
-// ahead of the play position (it waits for progress reports), and stop/cancel aborts the reads.
+// ahead of the play position (it waits for progress reports), and stop/cancel aborts the reads. Under memory pressure
+// (the memory controller's prefetch switch is off: PSI some ≥ 5 % or below the floor) read-ahead shrinks to
+// `pressureAheadSec` of content — enough to keep playing, nothing more.
+//
+// Round 8, cold start: when a play starts and the end of the file is not local, the last `tailBytes` (MKV Cues + Tags)
+// are read at once, in parallel with the sequential read from the start. The player asks for the Cues right after the
+// header; without this the Cues fetch only begins then (one more Usenet round trip in series). See SIMULATION.md.
 import { execFile } from 'node:child_process';
 import { open, realpath } from 'node:fs/promises';
 import { binPackets, planStart, ThroughputEstimator, type PlanDecision } from '../../shared/quality/smartstart';
@@ -27,6 +33,10 @@ export interface WarmConfig {
   /** ffprobe binary, or null to skip VBR probing */
   ffprobe: string | null;
   binSec: number;
+  /** cold plays: read this many bytes at the end of the file in parallel with the start (0 = off) */
+  tailBytes?: number;
+  /** read-ahead limit while the memory controller says "no prefetch", in seconds of content */
+  pressureAheadSec?: number;
   /**
    * prior for the Usenet ingest rate before the first measurement (Mbps), from the start-path model
    * (shared/sim/startpath.ts usenetIngestMbps for LINE_MBPS and USENET_CONNECTIONS); used when the head is local
@@ -43,6 +53,8 @@ export function warmConfigFromEnv(env: NodeJS.ProcessEnv = process.env): WarmCon
     cacheMaxBytes: Number(env.VFS_CACHE_MAX_GB ?? 200) * 1e9 * 0.8,
     ffprobe: env.FFPROBE === 'off' ? null : env.FFPROBE ?? 'ffprobe',
     binSec: 2,
+    tailBytes: Number(env.WARM_TAIL_MB ?? 2) * 1024 * 1024,
+    pressureAheadSec: Number(env.WARM_PRESSURE_AHEAD_SEC ?? 120),
     priorMbps: usenetIngestMbps(Number(env.LINE_MBPS ?? 223) * 0.8, { conns: Number(env.USENET_CONNECTIONS ?? 20) }),
   };
 }
@@ -62,6 +74,8 @@ export interface WarmJobInput {
   clientBufferBytes?: number;
   /** bytes from the start position that are already local (RAM head store) */
   localBytes?: number;
+  /** the end of the file is local (head store tail): no parallel Cues read */
+  tailLocal?: boolean;
 }
 
 export interface WarmStatus {
@@ -80,6 +94,8 @@ export interface WarmStatus {
   etaSec: number | null;
   ready: boolean;
   error?: string;
+  /** the parallel Cues read of a cold play: ms it took, or null while running / not done */
+  tailWarmMs?: number | null;
 }
 
 interface Job {
@@ -97,6 +113,7 @@ interface Job {
   abort: AbortController;
   error?: string;
   startedAt: number;
+  tailWarmMs?: number | null;
 }
 
 type Reader = (path: string, offset: number, length: number, signal: AbortSignal) => Promise<number>;
@@ -108,8 +125,14 @@ export class Warmer {
   private recent: { mbps: number; at: number } | null = null;
   private running = 0;
   private queue: Job[] = [];
+  private mem: { readonly prefetch: boolean } | null = null;
 
   constructor(private cfg: WarmConfig, private deps: { read?: Reader; probe?: Prober; now?: () => number } = {}) {}
+
+  /** follow the memory controller's prefetch switch (server/src/memctl.ts) */
+  setMemory(mem: { readonly prefetch: boolean } | null): void {
+    this.mem = mem;
+  }
 
   /** Map a Jellyfin path to the local mount; null when the file isn't on a remote root (nothing to warm). */
   async localPath(path: string): Promise<string | null> {
@@ -139,6 +162,9 @@ export class Warmer {
     if (!local) job.state = 'local';
     else {
       job.local = local;
+      // the Cues: not subject to the job queue — the player blocks on them right after the header
+      const tail = Math.min(this.cfg.tailBytes ?? 0, Math.max(0, input.sizeBytes - localEnd));
+      if (tail > 0 && !input.tailLocal) void this.readTail(job, tail);
       this.queue.push(job);
       this.pump();
     }
@@ -162,12 +188,30 @@ export class Warmer {
     }
   }
 
+  private async readTail(job: Job, bytes: number): Promise<void> {
+    const read: Reader = this.deps.read ?? defaultRead;
+    const t0 = this.now();
+    job.tailWarmMs = null;
+    try {
+      await read(job.local!, job.input.sizeBytes - bytes, bytes, job.abort.signal);
+      if (!job.abort.signal.aborted) job.tailWarmMs = this.now() - t0;
+    } catch {
+      /* the player's own read fetches it */
+    }
+  }
+
+  /** how far ahead of playback a job may read right now */
+  private aheadLimit(job: Job): number {
+    if (this.mem && !this.mem.prefetch) return Math.min(this.cfg.cacheMaxBytes, ((job.input.avgMbps * 1e6) / 8) * (this.cfg.pressureAheadSec ?? 120));
+    return this.cfg.cacheMaxBytes;
+  }
+
   private async run(job: Job): Promise<void> {
     const read: Reader = this.deps.read ?? defaultRead;
     try {
       while (job.offset < job.input.sizeBytes && !job.abort.signal.aborted) {
         // don't run further ahead of playback than the cache can hold
-        if (job.offset - job.playedByte > this.cfg.cacheMaxBytes) {
+        if (job.offset - job.playedByte > this.aheadLimit(job)) {
           await sleep(1000, job.abort.signal);
           continue;
         }
@@ -262,7 +306,7 @@ export class Warmer {
     const eta = plan && ingest ? Math.max(0, ((needBytes - ingested) * 8) / (ingest * 1e6)) : plan?.bottleneck === 'client' ? plan.waitSec : null;
     return {
       id: j.id, state: j.state, sizeBytes: j.input.sizeBytes, startByte: j.startByte, warmedBytes: warmed, ingestMbps: ingest ?? null, bins: j.bins.slice(0, 900), binSec: this.cfg.binSec,
-      plan, etaSec: eta === null ? null : Math.ceil(eta), ready, error: j.error,
+      plan, etaSec: eta === null ? null : Math.ceil(eta), ready, error: j.error, tailWarmMs: j.tailWarmMs,
     };
   }
 

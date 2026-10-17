@@ -22,8 +22,10 @@ import { ProfileAdmin } from './profiles';
 import { KeepTagSync } from './keeptag';
 import { SecretBox } from './totp';
 import { registerRound5 } from './routes5';
+import { registerRound8, type Round8 } from './routes8';
 import { parseRange } from './headstore';
 import { execFile } from 'node:child_process';
+import { registerApkRoutes } from '../../clients/server/apk-routes';
 
 export interface AppDeps {
   fetchImpl?: typeof fetch;
@@ -52,7 +54,8 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
     const viaT = viaTunnel(req.headers, cfg.tunnelHosts);
     return { mode: cfg.mode, serverName: cfg.serverName, version: cfg.version, seerr: !!cfg.seerrUrl, via: viaT ? 'tunnel' : 'lan', streaming: !viaT || cfg.tunnelStreaming === 'allow' };
   });
-  app.get('/healthz', async () => ({ ok: true, mode: cfg.mode }));
+  // round 8: memory status (warm/pinned bytes, controller budget, PSI) when the head store runs
+  app.get('/healthz', async () => ({ ok: true, mode: cfg.mode, ...(catalog?.heads ? { memory: catalog.heads.health() } : {}) }));
 
   let catalog: LiveCatalog | null = null;
   if (cfg.mode === 'live') {
@@ -92,6 +95,8 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
     return payload;
   });
 
+  // Android TV / Fire TV install links (/get/firetv, /get/android, /get/<apk>) — ANDROID_APK_DIR / _PATH / _URL
+  registerApkRoutes(app);
 
   // SPA (built web app). Hashed assets are immutable; index.html is not cached.
   if (existsSync(cfg.webDir)) {
@@ -188,7 +193,13 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     }
     return { ok: true };
   });
-  app.get(API.home, async (req) => catalog.home(session(req)));
+  // round 8 (routes8.ts): Leaving Soon (Maintainerr), Sportarr fixtures, persisted ratings, Radarr/Sonarr prepare states
+  let r8: Round8 | null = null;
+  app.get(API.home, async (req) => {
+    const s = session(req);
+    const h = await catalog.home(s);
+    return r8 ? r8.home(s, h) : h;
+  });
   app.get<{ Params: { kind: string } }>('/api/home/:kind', async (req) => {
     if (req.params.kind !== 'movie' && req.params.kind !== 'show') throw new HttpError(404, 'Unknown page');
     return catalog.kindHome(session(req), req.params.kind);
@@ -200,26 +211,44 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       kind: (q.kind as BrowseFilters['kind']) ?? 'all', genre: q.genre, decade: q.decade ? Number(q.decade) : undefined, minScore: q.minScore ? Number(q.minScore) : undefined,
       maxRuntime: q.maxRuntime ? Number(q.maxRuntime) : undefined, is4k: q.is4k === 'true' || q.is4k === '1' || undefined, language: q.language, where: (q.where as BrowseFilters['where']) ?? 'all',
       sort: (q.sort as BrowseFilters['sort']) ?? 'popular',
+      page: q.page ? Math.max(1, Math.min(500, Number(q.page) || 1)) : undefined,
     };
     return catalog.browse(session(req), f);
   });
   app.get(API.genres, async (req) => (session(req), catalog.genres()));
   app.get<{ Params: { id: string } }>('/api/genre/:id', async (req) => catalog.genre(session(req), req.params.id));
-  app.get<{ Params: { kind: TitleKind; id: string } }>('/api/title/:kind/:id', async (req) => catalog.title(session(req), req.params.kind, req.params.id));
+  app.get<{ Params: { kind: TitleKind; id: string } }>('/api/title/:kind/:id', async (req) => {
+    const s = session(req);
+    const t = await catalog.title(s, req.params.kind, req.params.id);
+    return r8 ? r8.title(s, t) : t;
+  });
   app.get<{ Params: { kind: TitleKind; id: string } }>('/api/title/:kind/:id/similar', async (req) => catalog.similar(session(req), req.params.kind, req.params.id));
   app.get<{ Params: { id: string } }>('/api/person/:id', async (req) => catalog.person(session(req), req.params.id));
   app.get<{ Querystring: { q?: string } }>(API.search, async (req) => catalog.search(session(req), (req.query.q ?? '').slice(0, 200)));
-  app.get(API.sports, async (req) => catalog.sports(session(req)));
+  app.get(API.sports, async (req) => {
+    const s = session(req);
+    const ev = await catalog.sports(s);
+    return r8 ? r8.sports(s, ev) : ev;
+  });
   app.get<{ Querystring: { hours?: string } }>(API.live, async (req) => catalog.live(session(req), Math.min(48, Math.max(1, Number(req.query.hours ?? 24)))));
   app.get(API.myList, async (req) => catalog.myList(session(req)));
   app.post<{ Body: MyListRequest }>(API.myList, async (req) => ({ ok: true, via: await catalog.setMyList(session(req), req.body.titleId, !!req.body.on) }));
-  app.post<{ Body: { titleId: string; rating: Rating | null } }>(API.rate, async (req) => (await catalog.rate(session(req), req.body.titleId, req.body.rating), { ok: true }));
+  app.post<{ Body: { titleId: string; rating: Rating | null } }>(API.rate, async (req) => {
+    const s = session(req);
+    const rating = req.body?.rating === 'up' || req.body?.rating === 'down' || req.body?.rating === 'love' ? req.body.rating : null;
+    await (r8 ? r8.rate(s, req.body.titleId, rating) : catalog.rate(s, req.body.titleId, rating));
+    return { ok: true };
+  });
   app.delete<{ Params: { id: string } }>('/api/continue/:id', async (req, reply) => {
     await catalog.clearContinue(session(req), req.params.id);
     return reply.code(204).send();
   });
   app.post<{ Body: RequestBody }>(API.request, async (req) => catalog.request(session(req), req.body.titleId, req.body.seasons, req.body.lane));
-  app.get<{ Params: { id: string }; Querystring: { lane?: Lane } }>('/api/status/:id', async (req) => catalog.status(session(req), req.params.id, req.query.lane === 'best' ? 'best' : 'now'));
+  app.get<{ Params: { id: string }; Querystring: { lane?: Lane } }>('/api/status/:id', async (req) => {
+    const s = session(req);
+    const lane = req.query.lane === 'best' ? 'best' : 'now';
+    return r8 ? r8.status(s, req.params.id, lane) : catalog.status(s, req.params.id, lane);
+  });
   app.post<{ Body: PrewarmBody }>(API.prewarm, async (req) => ({ result: await catalog.prewarm(session(req), req.body.titleId, req.body.reason, req.body.season, req.body.episodeId) }));
   app.post<{ Body: { titleId: string; watched: boolean; episodeId?: string } }>(API.watched, async (req) => (await catalog.markWatched(session(req), req.body.titleId, !!req.body.watched, req.body.episodeId), { ok: true }));
   app.get<{ Params: { id: string } }>('/api/collection/:id', async (req) => catalog.collection(session(req), req.params.id));
@@ -306,6 +335,10 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     box: new SecretBox(secret),
     gate,
   });
+  r8 = registerRound8(app, cfg, catalog, { session: (req) => session(req), fetchImpl });
+  // tests and ops scripts reach the watcher etc. as app.round8
+  app.decorate('round8', r8);
+  app.addHook('onClose', async () => r8?.stop());
 
   // Images: strictly-parsed sources, signed URLs only (not an open proxy), whitelisted widths, never raw SVG
   app.get<{ Querystring: { src?: string; w?: string; sig?: string; f?: string } }>(API.image, async (req, reply) => {
@@ -442,5 +475,20 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     });
     return reply.send(body);
   };
+  // Google Cast receivers load HLS with XHR from Google's receiver origin: answer CORS for /api/stream/* to those origins
+  // (the play token in the path is the only credential; no cookies). CAST_CORS=off disables, CAST_CORS_ORIGINS adds.
+  const castOrigins = (process.env.CAST_CORS_ORIGINS ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  const castCors = process.env.CAST_CORS !== 'off';
+  app.addHook('onRequest', async (req, reply) => {
+    const o = req.headers.origin;
+    if (!castCors || !o || !req.url.startsWith('/api/stream/') || !(castReceiverOrigin(o) || castOrigins.includes(o))) return;
+    reply.header('Access-Control-Allow-Origin', o).header('Vary', 'Origin').header('Access-Control-Allow-Headers', 'range, content-type').header('Access-Control-Expose-Headers', 'content-range, accept-ranges, content-length');
+    if (req.method === 'OPTIONS') return reply.code(204).header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS').send();
+  });
   app.get('/api/stream/:tok/*', proxy);
+}
+
+/** origins Google Cast receiver apps run on (the Default Media Receiver and CAF receivers are served from Google) */
+export function castReceiverOrigin(origin: string): boolean {
+  return /^https:\/\/([a-z0-9-]+\.)*(gstatic\.com|googleusercontent\.com|google\.com|googleapis\.com)$/i.test(origin);
 }

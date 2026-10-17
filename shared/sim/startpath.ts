@@ -4,7 +4,9 @@
 //      → player GET bytes=0- (MKV header) → GET tail (Cues — at the END of most remuxes) → GET first cluster (the
 //        start buffer: 2.5 s of video) → decoder init → first frame
 //   each byte read is served by one tier:
-//      RAM head store (tmpfs)  — the BFF's head (≈45 s of peak bitrate) + tail (32 MB) copies
+//      head store, page-cache-warm — the BFF's head (≈45 s of peak bitrate) + tail (32 MB) files on NVMe, in RAM
+//                                    (round 8: page cache, elastic; the pinned tmpfs tier reads the same)
+//      head store, evicted     — the same files after the kernel reclaimed their pages: one NVMe read, no FUSE
 //      NVMe rclone VFS cache   — anything read before (vfs-cache-mode full)
 //      Usenet via NzbDav       — ~700 KB articles, N connections, RTT + server time + transfer, sharing the line
 //   after the first frame, playback consumes a VBR bitrate trace while the BFF's warmer reads ahead from Usenet at
@@ -68,11 +70,17 @@ export const LINES: LineProfile[] = [
   { id: 'evening', label: 'Evening p10 22 Mbps', mbps: 22, sigma: 0.3 },
 ];
 
-export type CacheState = 'cold' | 'nvme' | 'ram';
+/**
+ * cold: nothing local. nvme: head/tail in rclone's VFS cache (FUSE). evicted (round 8): the head store's files exist on
+ * the NVMe cache volume but the kernel dropped their pages under memory pressure. ram: the head store's files are in
+ * the page cache (or the pinned tmpfs tier) — "RAM-warm".
+ */
+export type CacheState = 'cold' | 'nvme' | 'evicted' | 'ram';
 export const CACHE_STATES: { id: CacheState; label: string }[] = [
   { id: 'cold', label: 'Cold (Usenet)' },
-  { id: 'nvme', label: 'NVMe-warm' },
-  { id: 'ram', label: 'RAM-warm' },
+  { id: 'nvme', label: 'NVMe-warm (rclone)' },
+  { id: 'evicted', label: 'Head store, evicted' },
+  { id: 'ram', label: 'RAM-warm (page cache)' },
 ];
 
 /** storage tiers; calibrated by scripts/headbench.ts (RAM = tmpfs read in this container) */
@@ -106,6 +114,8 @@ export interface UsenetParams {
    * player is waiting for are not slowed by a wide read-ahead sharing a thin line; the full pool afterwards
    */
   adaptiveStart: boolean;
+  /** articles in flight per reader (a per-stream connection cap in the mount/NzbDav); unset = no cap */
+  perStream?: number;
 }
 
 export const DEFAULT_USENET: UsenetParams = { conns: 20, rttMs: 46, serverMedMs: 25, serverSigma: 0.8, slowP: 0.01, slowMs: 600, articleBytes: 716_800, perConnMbps: 60, adaptiveStart: true };
@@ -271,6 +281,12 @@ export class UsenetPipe {
     this.streams = this.streams.filter((x) => x !== s);
   }
 
+  private inFlight(s: Stream): number {
+    let n = 0;
+    for (const x of this.xfers) if (x.stream === s) n++;
+    return n;
+  }
+
   private serverDelay(): number {
     const base = this.rng.logNormal(this.u.serverMedMs, this.u.serverSigma);
     return (this.u.rttMs + base + (this.rng.next() < this.u.slowP ? this.u.slowMs : 0)) / 1000;
@@ -278,8 +294,13 @@ export class UsenetPipe {
 
   private fill(): void {
     while (this.xfers.length < Math.min(this.u.conns, this.maxInFlight)) {
-      const s = this.streams.filter((x) => x.next <= x.last).sort((a, b) => b.priority - a.priority)[0];
-      if (!s) return;
+      const cap = this.u.perStream ?? Infinity;
+      const open = this.streams.filter((x) => x.next <= x.last && (cap === Infinity || this.inFlight(x) < cap));
+      if (!open.length) return;
+      const top = Math.max(...open.map((x) => x.priority));
+      // equal priority: the stream with the fewest articles in flight (round robin), else the first opened
+      const tied = open.filter((x) => x.priority === top);
+      const s = tied.length === 1 ? tied[0] : tied.reduce((a, b) => (this.inFlight(b) < this.inFlight(a) ? b : a));
       this.xfers.push({ stream: s, article: s.next++, readyAt: this.t + this.serverDelay(), bitsLeft: this.u.articleBytes * 8 });
     }
   }
@@ -346,6 +367,11 @@ export interface RunInput {
   full?: boolean;
   /** with the RAM head store, the BFF also has PlaybackInfo cached; NVMe-warm doesn't */
   playbackInfoCached?: boolean;
+  /**
+   * round 8: a cold play reads the Cues (tail) in parallel with the header from /api/play on (default true). false =
+   * the round-7 path: the tail read starts only when the player asks for it, after the header arrived.
+   */
+  tailWarm?: boolean;
 }
 
 export interface RunResult {
@@ -374,8 +400,10 @@ export function simulatePlay(i: RunInput): RunResult {
   const size = (i.cls.avgMbps * 1e6 * i.cls.durationSec) / 8;
   const headBytes = i.state === 'cold' ? 0 : Math.min(size, headBytesFor(i.cls.peakMbps));
   const nvme = { gbps: cal.nvmeGBps, first: cal.nvmeFirstByteMs, extra: cal.fuseMs + cp.proxyMs };
-  const tier = i.state === 'ram' ? { gbps: cal.ramGBps, first: cal.ramFirstByteMs, extra: cp.proxyMs } : nvme;
-  const piCached = i.playbackInfoCached ?? i.state === 'ram';
+  // evicted head-store files: a plain NVMe read by the BFF (no FUSE)
+  const tier = i.state === 'ram' ? { gbps: cal.ramGBps, first: cal.ramFirstByteMs, extra: cp.proxyMs } : i.state === 'evicted' ? { gbps: cal.nvmeGBps, first: cal.nvmeFirstByteMs, extra: cp.proxyMs } : nvme;
+  const piCached = i.playbackInfoCached ?? (i.state === 'ram' || i.state === 'evicted');
+  const tailWarm = i.tailWarm ?? true;
 
   // 0. a pre-warm `lead` seconds before Play (title opened, Up Next focused): the BFF reads the tail (32 MB) and then
   //    sequentially from the end of the local head, at the Usenet rate the line gives (fluid; lands on the NVMe cache)
@@ -402,16 +430,34 @@ export function simulatePlay(i: RunInput): RunResult {
   const pipe = new UsenetPipe(u, line, rng, control / 1000, L);
   if (u.adaptiveStart) pipe.maxInFlight = startConns(i.line.mbps, u);
   let seqStream: Stream | null = null;
-  if (local < size) seqStream = pipe.open(local, size, 1);
+  // round 8: the tail is requested by the BFF together with the start (header first, then Cues, then read-ahead)
+  const parallelTail = tailWarm && i.cls.cuesAtEnd && !tailLocal;
+  let hdrStream: Stream | null = null;
+  let tailStream: Stream | null = null;
+  // the read-ahead continues at the article after the header's last one (no article fetched twice)
+  const seqStart = (Math.floor((pl.headerBytes - 1) / u.articleBytes) + 1) * u.articleBytes;
+  if (parallelTail && local < pl.headerBytes) {
+    hdrStream = pipe.open(local, pl.headerBytes, 3);
+    tailStream = pipe.open(size - pl.tailReadBytes, size, 2);
+    seqStream = pipe.open(seqStart, size, 1);
+  } else {
+    if (parallelTail) tailStream = pipe.open(size - pl.tailReadBytes, size, 2);
+    if (local < size) seqStream = pipe.open(local, size, 1);
+  }
   if (local >= pl.headerBytes) header = readLocal(0, pl.headerBytes);
   else {
-    const at = pipe.availableBy(seqStream!, 0, pl.headerBytes);
+    const at = hdrStream ? pipe.availableBy(hdrStream, local, pl.headerBytes) : pipe.availableBy(seqStream!, 0, pl.headerBytes);
     header = Math.max(at * 1000 - tMs, (pl.headerBytes * 8) / (pl.clientMbps * 1e3)) + cp.proxyMs;
   }
   tMs += header;
   if (i.cls.cuesAtEnd) {
     if (tailLocal) tail = tierRead(pl.tailReadBytes, tier.gbps, tier.first, pl.clientMbps, tier.extra);
-    else {
+    else if (tailStream) {
+      // the player's Cues request finds them on the NVMe cache, or waits for the rest of the BFF's read
+      const at = pipe.availableBy(tailStream, size - pl.tailReadBytes, size);
+      pipe.close(tailStream);
+      tail = Math.max(0, at * 1000 - tMs) + tierRead(pl.tailReadBytes, nvme.gbps, nvme.first, pl.clientMbps, nvme.extra) + cp.lanRttMs;
+    } else {
       pipe.runUntil(() => false, Math.max(0, tMs / 1000 - pipe.t));
       const ts = pipe.open(size - pl.tailReadBytes, size, 2);
       const at = pipe.availableBy(ts, size - pl.tailReadBytes, size);
@@ -423,7 +469,7 @@ export function simulatePlay(i: RunInput): RunResult {
   if (local >= needEnd) startBuffer = readLocal(pl.headerBytes, startBufBytes);
   else {
     pipe.runUntil(() => false, Math.max(0, tMs / 1000 - pipe.t));
-    const at = pipe.availableBy(seqStream!, Math.max(local, pl.headerBytes), needEnd);
+    const at = pipe.availableBy(seqStream!, Math.max(local, hdrStream ? seqStart : pl.headerBytes), needEnd);
     startBuffer = Math.max(at * 1000 - tMs, (startBufBytes * 8) / (pl.clientMbps * 1e3)) + cp.proxyMs;
   }
   tMs += startBuffer;
@@ -437,7 +483,7 @@ export function simulatePlay(i: RunInput): RunResult {
   const t0 = tMs / 1000;
   let frontier = local;
   if (seqStream) {
-    let k = Math.floor(local / u.articleBytes);
+    let k = Math.floor((hdrStream ? Math.max(local, seqStart) : local) / u.articleBytes);
     if (pipe.t < t0) pipe.runUntil(() => false, t0 - pipe.t);
     while (seqStream.done.has(k)) k++;
     frontier = Math.max(local, k * u.articleBytes);
@@ -503,13 +549,13 @@ export function quantile(xs: number[], q: number): number {
   return s[lo] + (s[hi] - s[lo]) * (pos - lo);
 }
 
-export function runCell(o: { cls: ContentClass; state: CacheState; line: LineProfile; conns: number; runs: number; full: boolean; cal?: Calibration; leadSec?: number; seed0?: number; player?: Partial<PlayerParams>; usenet?: Partial<UsenetParams> }): CellStats {
+export function runCell(o: { cls: ContentClass; state: CacheState; line: LineProfile; conns: number; runs: number; full: boolean; cal?: Calibration; leadSec?: number; seed0?: number; player?: Partial<PlayerParams>; usenet?: Partial<UsenetParams>; tailWarm?: boolean }): CellStats {
   const tt: number[] = [];
   let stalled = 0;
   let stallSec = 0;
   const parts = { control: 0, header: 0, tail: 0, startBuffer: 0, decode: 0 };
   for (let r = 0; r < o.runs; r++) {
-    const x = simulatePlay({ cls: o.cls, state: o.state, line: o.line, usenet: { ...o.usenet, conns: o.conns }, cal: o.cal, seed: (o.seed0 ?? 1) + r, full: o.full, leadSec: o.leadSec, player: o.player });
+    const x = simulatePlay({ cls: o.cls, state: o.state, line: o.line, usenet: { ...o.usenet, conns: o.conns }, cal: o.cal, seed: (o.seed0 ?? 1) + r, full: o.full, leadSec: o.leadSec, player: o.player, tailWarm: o.tailWarm });
     tt.push(x.ttffMs);
     if (x.stalls > 0) stalled++;
     stallSec += x.stallSec;
@@ -532,4 +578,34 @@ export function leadForNoStalls(o: { cls: ContentClass; state: CacheState; line:
     else lo = mid;
   }
   return Math.ceil(hi);
+}
+
+// ---------- head store fill (dwell → ready) ----------
+/**
+ * Time to fill one head-store entry (head = 45 s × peak, tail = 32 MB) from Usenet through the mount, with the
+ * round-7 order (tail, then head) or round 8's parallel fill. Returns seconds until both parts are complete and until
+ * the tail alone is (the part a Play right after the dwell needs second).
+ */
+export function fillTime(o: { cls: ContentClass; line: LineProfile; parallel: boolean; seed: number; usenet?: Partial<UsenetParams>; tailBytes?: number }): { readySec: number; tailSec: number; headSec: number } {
+  const u: UsenetParams = { ...DEFAULT_USENET, ...o.usenet, adaptiveStart: false };
+  const size = (o.cls.avgMbps * 1e6 * o.cls.durationSec) / 8;
+  const head = Math.min(size, headBytesFor(o.cls.peakMbps));
+  const tailB = o.tailBytes ?? TAIL_BYTES;
+  const rng = new Rng(o.seed * 31337 + 11);
+  const line = lineTrace(o.line, new Rng(o.seed * 7727 + 5), 4 * 3600);
+  const pipe = new UsenetPipe(u, line, rng, 0);
+  if (o.parallel) {
+    // two sequential readers sharing the pool: tail and head interleave article by article
+    const ts = pipe.open(size - tailB, size, 1);
+    const hs = pipe.open(0, head, 1);
+    const tailSec = pipe.availableBy(ts, size - tailB, size);
+    const headSec = pipe.availableBy(hs, 0, head);
+    return { readySec: Math.max(tailSec, headSec), tailSec, headSec };
+  }
+  const ts = pipe.open(size - tailB, size, 2);
+  const tailSec = pipe.availableBy(ts, size - tailB, size);
+  pipe.close(ts);
+  const hs = pipe.open(0, head, 1);
+  const headSec = pipe.availableBy(hs, 0, head);
+  return { readySec: Math.max(tailSec, headSec), tailSec, headSec };
 }

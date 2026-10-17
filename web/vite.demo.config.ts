@@ -4,6 +4,7 @@ import { viteSingleFile } from 'vite-plugin-singlefile';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import compat from './postcss-compat.mjs';
+import { resolveAliases } from './vite.config';
 
 // Single self-contained HTML (MockSource only, hash router, media + fonts inlined) for a click-through demo.
 export default defineConfig({
@@ -28,6 +29,7 @@ export default defineConfig({
     __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
   },
   publicDir: false,
+  resolve: { alias: resolveAliases },
   css: { postcss: { plugins: [compat()] } },
   build: {
     outDir: fileURLToPath(new URL('../dist-demo', import.meta.url)),

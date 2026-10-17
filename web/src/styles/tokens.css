@@ -10,7 +10,7 @@
   --ink: #f5f1ea;
   --ink1: #e6e1d7;
   --ink2: #afa99b;
-  --ink3: #6e6f77;
+  --ink3: #8f9098; /* round 8: was #6e6f77 (3.8:1) — now ≥ 4.5:1 on bg, surface and well */
   --seal: #db8675;
   --media: #4da6b5;
   --wood: #b16456;
@@ -40,14 +40,14 @@
   --ink: #2a2b30;
   --ink1: #3a3b41;
   --ink2: #5b5c63;
-  --ink3: #8e8f97;
+  --ink3: #5f6068; /* round 8: was #8e8f97 (2.7:1 on sand) */
   --seal: #94493e;
-  --media: #168da2;
+  --media: #0f6f80; /* round 8: 4.8:1 on sand (was 3.2) */
   --wood: #94493e;
-  --ok: #76846b;
-  --wait: #7e6420;
-  --info: #326ead;
-  --err: #cb484c;
+  --ok: #5c6a52;
+  --wait: #6b5419;
+  --info: #2d6aa8;
+  --err: #a93a3e;
   --on-ink: #efe9e0;
   --scrim: 239, 233, 224;
   --glass-bg: rgba(255, 255, 255, 0.55);

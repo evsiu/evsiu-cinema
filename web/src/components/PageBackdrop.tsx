@@ -1,9 +1,16 @@
 // The page backdrop behind rows: crossfades (600 ms) to the focused title's backdrop, blurred and darkened under a
-// Midnight scrim, debounced 250 ms so moving quickly along a row doesn't thrash it. A small rendition of the image is
-// used (it's blurred anyway): cheap to decode on a TV. Glass-lite skips the blur filter and leans on the scrim.
+// Midnight scrim, debounced 250 ms so moving quickly along a row doesn't thrash it.
+// Round 8: the whole look is precomputed. The backdrop is drawn once into a tiny canvas — page colour, the image at
+// the layer's opacity, the scrim gradient on top — kept as a 48×27 PNG and shown full-screen by the compositor
+// (bilinear upscaling of a tiny image *is* a blur). The old path stacked three full-screen layers (two image layers,
+// one under `filter: blur(30px)`, and a gradient scrim): every new backdrop re-rasterised the blur, and every frame of
+// a vertical move composited three 2040×1200 quads — on a software-composited TV that was the cost keybench's
+// human-cadence case (tvSlowV*) exposed. Now: one opaque quad at rest, two during a crossfade, no filter. If a
+// backdrop can't be read back (a cross-origin image without CORS) the old filtered <img> + scrim is used for it.
 import { useEffect, useState } from 'react';
 import type { ImageRef } from '../../../shared/types';
-import { Art } from './ui';
+import { imageUrl } from '../art/procedural';
+import { Art, sizedUrl } from './art';
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 let current: ImageRef | undefined;
@@ -27,17 +34,99 @@ export function focusBackdrop(img: ImageRef | undefined, immediate = false): voi
   else timer = setTimeout(apply, 250);
 }
 
+const SW = 48;
+const SH = 27;
+const soft = new Map<string, Promise<string | null>>();
+
+/** What the soft image bakes in: page colour, image opacity (0.55, 0.22 on glass-lite) and the scrim stops. */
+function look(): { bg: string; alpha: number; scrim: string } {
+  const cs = getComputedStyle(document.documentElement);
+  const lite = document.documentElement.classList.contains('glass-lite');
+  return { bg: cs.getPropertyValue('--bg').trim() || '#0e0f14', alpha: lite ? 0.22 : 0.55, scrim: cs.getPropertyValue('--scrim').trim() || '14, 15, 20' };
+}
+
+/** A tiny pre-blurred, pre-scrimmed PNG of an image (data URL), or null when its pixels can't be read back. */
+export function softBackdrop(src: string): Promise<string | null> {
+  if (typeof document === 'undefined') return Promise.resolve(null);
+  const lk = look();
+  const key = `${lk.bg}|${lk.alpha}|${src}`;
+  const hit = soft.get(key);
+  if (hit) return hit;
+  const p = new Promise<string | null>((resolve) => {
+    const img = new Image();
+    if (!src.startsWith('data:') && !src.startsWith('/') && !src.startsWith(location.origin)) img.crossOrigin = 'anonymous';
+    // proc art is SVG: give it a small intrinsic size so it rasterises at 192×108, not 1600×900
+    img.width = SW * 4;
+    img.height = SH * 4;
+    img.onload = () => {
+      try {
+        // step 1: 4× the target, cover-cropped to 16:9; step 2: the target with a small blur where canvas filters exist
+        const mid = document.createElement('canvas');
+        mid.width = SW * 4;
+        mid.height = SH * 4;
+        const m = mid.getContext('2d')!;
+        const iw = img.naturalWidth || mid.width;
+        const ih = img.naturalHeight || mid.height;
+        let sw = iw;
+        let sh = ih;
+        if (iw / ih > 16 / 9) sw = ih * (16 / 9);
+        else sh = iw / (16 / 9);
+        m.drawImage(img, (iw - sw) / 2, (ih - sh) / 2, sw, sh, 0, 0, mid.width, mid.height);
+        const out = document.createElement('canvas');
+        out.width = SW;
+        out.height = SH;
+        const o = out.getContext('2d')!;
+        o.fillStyle = lk.bg;
+        o.fillRect(0, 0, SW, SH);
+        o.globalAlpha = lk.alpha;
+        if ('filter' in o) o.filter = 'blur(1.2px) saturate(1.2)';
+        o.drawImage(mid, -2, -2, SW + 4, SH + 4);
+        o.globalAlpha = 1;
+        if ('filter' in o) o.filter = 'none';
+        // the scrim (.pb-scrim's gradient), baked in
+        const g = o.createLinearGradient(0, 0, 0, SH);
+        g.addColorStop(0, `rgba(${lk.scrim}, 0.55)`);
+        g.addColorStop(0.55, `rgba(${lk.scrim}, 0.82)`);
+        g.addColorStop(1, `rgba(${lk.scrim}, 0.92)`);
+        o.fillStyle = g;
+        o.fillRect(0, 0, SW, SH);
+        resolve(out.toDataURL('image/png'));
+      } catch {
+        resolve(null); // tainted (cross-origin without CORS): fall back to the filtered image
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+  soft.set(key, p);
+  return p;
+}
+
+type Layer = { img?: ImageRef; soft?: string | null };
+
 export function PageBackdrop() {
-  const [layers, setLayers] = useState<{ a?: ImageRef; b?: ImageRef; top: 'a' | 'b' }>({ top: 'a' });
+  const [layers, setLayers] = useState<{ a: Layer; b: Layer; top: 'a' | 'b' }>({ a: {}, b: {}, top: 'a' });
   useEffect(() => {
-    const f = (img: ImageRef | undefined) => setLayers((l) => (l.top === 'a' ? { ...l, b: smallVariant(img), top: 'b' } : { ...l, a: smallVariant(img), top: 'a' }));
+    let seq = 0;
+    const show = (l: Layer) => setLayers((s) => (s.top === 'a' ? { ...s, b: l, top: 'b' } : { ...s, a: l, top: 'a' }));
+    const f = (raw: ImageRef | undefined) => {
+      const n = ++seq;
+      const img = smallVariant(raw);
+      const url = imageUrl(img);
+      if (!img || !url) return show({});
+      // the proxied BFF image at a small width is plenty for a 48 px wide source
+      void softBackdrop(img.kind === 'url' ? sizedUrl(url, 192) : url).then((s) => n === seq && show({ img, soft: s }));
+    };
     subs.add(f);
     return () => void subs.delete(f);
   }, []);
+  const render = (l: Layer) =>
+    l.soft ? <img className="art pb-soft" src={l.soft} alt="" draggable={false} /> : l.img ? <Art image={l.img} eager w={320} /> : null;
+  const top = layers.top === 'a' ? layers.a : layers.b;
   return (
-    <div className="page-backdrop" aria-hidden="true" data-testid="page-backdrop">
-      <div className={`pb-layer${layers.top === 'a' ? ' on' : ''}`}>{layers.a && <Art image={layers.a} eager w={320} />}</div>
-      <div className={`pb-layer${layers.top === 'b' ? ' on' : ''}`}>{layers.b && <Art image={layers.b} eager w={320} />}</div>
+    <div className={`page-backdrop${top.soft ? ' baked' : ''}`} aria-hidden="true" data-testid="page-backdrop">
+      <div className={`pb-layer${layers.top === 'a' ? ' on' : ''}${layers.a.soft ? ' soft' : ''}`}>{render(layers.a)}</div>
+      <div className={`pb-layer${layers.top === 'b' ? ' on' : ''}${layers.b.soft ? ' soft' : ''}`}>{render(layers.b)}</div>
       <div className="pb-scrim" />
     </div>
   );

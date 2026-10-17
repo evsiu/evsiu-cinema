@@ -2,7 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
-import type { Plugin } from 'vite';
+import type { AliasOptions, Plugin } from 'vite';
 import compat from './postcss-compat.mjs';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
@@ -28,11 +28,52 @@ export function libassAssets(): Plugin {
   };
 }
 
+// Round 8 bundle diet, shared by the main, demo and Tizen builds:
+//  - lodash-es → web/src/vendor/lodash-lite.ts: norigin-spatial-navigation imports 12 lodash functions, and the real
+//    sortBy/filter/findKey pull lodash's whole iteratee machinery (112 KB of the entry chunk)
+//  - hls.js → hls.js/light: no EME (no DRM here), no CMCD, no in-manifest subtitle/CEA-608 tracks (subtitles are
+//    delivered External and drawn by the app: <track> VTT, libass, PGS canvas), no alternate-audio renditions (Jellyfin
+//    muxes one audio track; Player.switchAudio falls back to a new PlaybackInfo session when hls.audioTracks is empty)
+export const resolveAliases: AliasOptions = [
+  { find: /^lodash-es$/, replacement: fileURLToPath(new URL('./src/vendor/lodash-lite.ts', import.meta.url)) },
+  { find: /^hls\.js$/, replacement: 'hls.js/light' },
+];
+
+// <link rel=preload> for the fonts the first screen sets (hero title Jost 300, rows Jost 500, UI Plex Sans 400) and a
+// low-priority modulepreload of the Player chunk (the code a Play press waits for). Main build only: the Tizen package
+// loads from local files and the single-file demo inlines everything.
+export function preloadHints(): Plugin {
+  const FONTS = [/jost-latin-300-normal-[\w-]+\.woff2$/, /jost-latin-500-normal-[\w-]+\.woff2$/, /ibm-plex-sans-latin-400-normal-[\w-]+\.woff2$/];
+  let base = '/';
+  return {
+    name: 'evsiu-preload-hints',
+    apply: 'build',
+    configResolved(c) {
+      base = c.base;
+    },
+    transformIndexHtml: {
+      order: 'post',
+      handler(_html, ctx) {
+        const files = Object.keys(ctx.bundle ?? {});
+        const tags = [];
+        for (const re of FONTS) {
+          const f = files.find((x) => re.test(x));
+          if (f) tags.push({ tag: 'link', attrs: { rel: 'preload', as: 'font', type: 'font/woff2', href: base + f, crossorigin: '' }, injectTo: 'head' as const });
+        }
+        const player = files.find((x) => /^assets\/Player-[\w-]+\.js$/.test(x));
+        if (player) tags.push({ tag: 'link', attrs: { rel: 'modulepreload', href: base + player, fetchpriority: 'low' }, injectTo: 'head' as const });
+        return tags;
+      },
+    },
+  };
+}
+
 // Main build: served by the BFF (server/) or any static host. BASE can be overridden for sub-path hosting.
 export default defineConfig({
   root,
   base: process.env.BASE ?? '/',
-  plugins: [react(), libassAssets()],
+  plugins: [react(), libassAssets(), preloadHints()],
+  resolve: { alias: resolveAliases },
   // Tizen 6.5 ≈ Chromium 85 is the oldest engine we ship to (see postcss-compat.mjs and tests/unit/compat.test.ts)
   css: { postcss: { plugins: [compat()] } },
   define: { __BUILD_TIME__: JSON.stringify(new Date().toISOString()) },
@@ -45,7 +86,7 @@ export default defineConfig({
     assetsInlineLimit: 0,
     rollupOptions: {
       output: {
-        manualChunks: { hls: ['hls.js'] },
+        manualChunks: { hls: ['hls.js/light'] },
       },
     },
   },

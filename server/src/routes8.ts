@@ -1,0 +1,291 @@
+// Round 8 live features that used to be mock-only, plus honest "Preparing":
+//   - Preparing states from Radarr/Sonarr (arrstatus.ts + shared/prepare-stage.ts) on GET /api/status/:id
+//   - "Notify me when it's ready": a per-profile watch kept in the state DB; the BFF checks it every minute and, when
+//     the title is playable, adds an in-app notification (GET /api/notifications) and sends a Web Push (webpush.ts)
+//     to every browser the profile subscribed (secure contexts only)
+//   - ratings for titles that aren't on the NAS persisted in the state DB (the progress ledger's database) instead
+//     of BFF memory; read back on the title page
+//   - Leaving Soon from Maintainerr (maintainerr.ts) as a home row
+//   - Sports fixtures from Sportarr (sportarr.ts) merged into /api/sports
+import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/index.js';
+import type { DatabaseSync } from 'node:sqlite';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { randomUUID } from 'node:crypto';
+import type { StatusResponse } from '../../shared/api';
+import { linkSportsToGuide } from '../../shared/live/guide';
+import { stageFromArr, withStage } from '../../shared/prepare-stage';
+import type { AppNotification, HomeData, Lane, Rating, Row, SportsEvent, TitleDetail, TitleSummary } from '../../shared/types';
+import { ArrStatus, arrStatusConfigFromEnv } from './arrstatus';
+import type { LiveCatalog, Session } from './catalog';
+import type { Config } from './config';
+import { HttpError } from './errors';
+import { MaintainerrClient } from './maintainerr';
+import { fromJellyfin, parseTitleId } from './map';
+import { SportarrClient, mergeSports, sportsFromSportarr } from './sportarr';
+import { allowedPushEndpoint, loadVapid, sendPush, type PushSubscriptionJson, type VapidKeys } from './webpush';
+
+export const API8 = {
+  notify: '/api/notify',
+  notifyTitle: (id: string) => `/api/notify/${encodeURIComponent(id)}`,
+  notifications: '/api/notifications',
+  notificationsRead: '/api/notifications/read',
+  pushKey: '/api/push/key',
+  pushSubscribe: '/api/push/subscribe',
+} as const;
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS c8_ratings (profile TEXT NOT NULL, title_id TEXT NOT NULL, rating TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (profile, title_id));
+CREATE TABLE IF NOT EXISTS c8_watch (profile TEXT NOT NULL, title_id TEXT NOT NULL, lane TEXT NOT NULL DEFAULT 'now', season INTEGER, episode_id TEXT, name TEXT, seerr_user INTEGER, created_at INTEGER NOT NULL, notified_at INTEGER, PRIMARY KEY (profile, title_id, lane));
+CREATE TABLE IF NOT EXISTS c8_notifications (id TEXT PRIMARY KEY, profile TEXT NOT NULL, title_id TEXT NOT NULL, message TEXT NOT NULL, at INTEGER NOT NULL, read INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS c8_notifications_profile ON c8_notifications (profile, at);
+CREATE TABLE IF NOT EXISTS c8_push (endpoint TEXT PRIMARY KEY, profile TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, created_at INTEGER NOT NULL);
+`;
+
+type Rec = Record<string, string | number | bigint | null | Uint8Array>;
+
+export interface Watch {
+  profile: string;
+  titleId: string;
+  lane: Lane;
+  season?: number;
+  episodeId?: string;
+  name?: string;
+  seerrUser?: number;
+  createdAt: number;
+  notifiedAt?: number;
+}
+
+/** ratings, ready-watches, notifications and push subscriptions in the state DB (backed up nightly with the ledger) */
+export class Live8Store {
+  constructor(readonly db: DatabaseSync) {
+    db.exec(SCHEMA);
+  }
+  rating(profile: string, titleId: string): Rating | undefined {
+    const r = this.db.prepare('SELECT rating FROM c8_ratings WHERE profile = ? AND title_id = ?').get(profile, titleId) as Rec | undefined;
+    return r ? (String(r.rating) as Rating) : undefined;
+  }
+  setRating(profile: string, titleId: string, rating: Rating | null, at = Date.now()): void {
+    if (rating) this.db.prepare('INSERT INTO c8_ratings (profile, title_id, rating, at) VALUES (?,?,?,?) ON CONFLICT(profile, title_id) DO UPDATE SET rating = excluded.rating, at = excluded.at').run(profile, titleId, rating, at);
+    else this.db.prepare('DELETE FROM c8_ratings WHERE profile = ? AND title_id = ?').run(profile, titleId);
+  }
+  addWatch(w: Watch): void {
+    this.db
+      .prepare('INSERT INTO c8_watch (profile, title_id, lane, season, episode_id, name, seerr_user, created_at, notified_at) VALUES (?,?,?,?,?,?,?,?,NULL) ON CONFLICT(profile, title_id, lane) DO UPDATE SET season = excluded.season, episode_id = excluded.episode_id, name = excluded.name, seerr_user = excluded.seerr_user, created_at = excluded.created_at, notified_at = NULL')
+      .run(w.profile, w.titleId, w.lane, w.season ?? null, w.episodeId ?? null, w.name ?? null, w.seerrUser ?? null, w.createdAt);
+  }
+  removeWatch(profile: string, titleId: string): void {
+    this.db.prepare('DELETE FROM c8_watch WHERE profile = ? AND title_id = ?').run(profile, titleId);
+  }
+  pendingWatches(): Watch[] {
+    return (this.db.prepare('SELECT * FROM c8_watch WHERE notified_at IS NULL ORDER BY created_at').all() as Rec[]).map((r) => ({
+      profile: String(r.profile), titleId: String(r.title_id), lane: (r.lane === 'best' ? 'best' : 'now') as Lane, season: r.season == null ? undefined : Number(r.season), episodeId: r.episode_id == null ? undefined : String(r.episode_id),
+      name: r.name == null ? undefined : String(r.name), seerrUser: r.seerr_user == null ? undefined : Number(r.seerr_user), createdAt: Number(r.created_at),
+    }));
+  }
+  watching(profile: string, titleId: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM c8_watch WHERE profile = ? AND title_id = ? AND notified_at IS NULL').get(profile, titleId);
+  }
+  markNotified(w: Watch, at = Date.now()): void {
+    this.db.prepare('UPDATE c8_watch SET notified_at = ? WHERE profile = ? AND title_id = ? AND lane = ?').run(at, w.profile, w.titleId, w.lane);
+  }
+  /** drop finished watches after 30 days and unfinished ones after 60 */
+  prune(now = Date.now()): void {
+    this.db.prepare('DELETE FROM c8_watch WHERE (notified_at IS NOT NULL AND notified_at < ?) OR created_at < ?').run(now - 30 * 86_400_000, now - 60 * 86_400_000);
+    this.db.prepare('DELETE FROM c8_notifications WHERE at < ?').run(now - 60 * 86_400_000);
+  }
+  addNotification(profile: string, titleId: string, message: string, at = Date.now()): AppNotification {
+    const id = randomUUID();
+    this.db.prepare('INSERT INTO c8_notifications (id, profile, title_id, message, at, read) VALUES (?,?,?,?,?,0)').run(id, profile, titleId, message, at);
+    return { id, titleId, message, at: new Date(at).toISOString(), read: false };
+  }
+  notifications(profile: string, limit = 50): AppNotification[] {
+    return (this.db.prepare('SELECT * FROM c8_notifications WHERE profile = ? ORDER BY at DESC LIMIT ?').all(profile, limit) as Rec[]).map((r) => ({ id: String(r.id), titleId: String(r.title_id), message: String(r.message), at: new Date(Number(r.at)).toISOString(), read: !!Number(r.read) }));
+  }
+  markRead(profile: string): void {
+    this.db.prepare('UPDATE c8_notifications SET read = 1 WHERE profile = ?').run(profile);
+  }
+  addPush(profile: string, sub: PushSubscriptionJson, at = Date.now()): void {
+    this.db.prepare('INSERT INTO c8_push (endpoint, profile, p256dh, auth, created_at) VALUES (?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET profile = excluded.profile, p256dh = excluded.p256dh, auth = excluded.auth').run(sub.endpoint, profile, sub.keys.p256dh, sub.keys.auth, at);
+  }
+  removePush(endpoint: string, profile?: string): void {
+    if (profile) this.db.prepare('DELETE FROM c8_push WHERE endpoint = ? AND profile = ?').run(endpoint, profile);
+    else this.db.prepare('DELETE FROM c8_push WHERE endpoint = ?').run(endpoint);
+  }
+  pushFor(profile: string): PushSubscriptionJson[] {
+    return (this.db.prepare('SELECT * FROM c8_push WHERE profile = ?').all(profile) as Rec[]).map((r) => ({ endpoint: String(r.endpoint), keys: { p256dh: String(r.p256dh), auth: String(r.auth) } }));
+  }
+}
+
+/** certifications a kids profile may see in rows the catalog didn't build itself (Leaving Soon) */
+const KIDS_SAFE = new Set(['G', 'TV-Y', 'TV-Y7', 'TV-Y7-FV', 'TV-G', 'PG', 'TV-PG', 'U', 'UC', '0', 'FSK 0', 'FSK 6', 'ALL']);
+
+export interface Round8Deps {
+  session: (req: FastifyRequest) => Session;
+  fetchImpl: typeof fetch;
+  env?: NodeJS.ProcessEnv;
+}
+
+export interface Round8 {
+  store: Live8Store;
+  arr: ArrStatus;
+  /** /api/status/:id with Radarr/Sonarr detail */
+  status(s: Session, titleId: string, lane: Lane): Promise<StatusResponse>;
+  rate(s: Session, titleId: string, rating: Rating | null): Promise<void>;
+  title(s: Session, t: TitleDetail): TitleDetail;
+  home(s: Session, h: HomeData): Promise<HomeData>;
+  sports(s: Session, jf: SportsEvent[]): Promise<SportsEvent[]>;
+  /** one pass over the pending watches (also run every NOTIFY_EVERY_SEC) */
+  checkWatches(): Promise<number>;
+  stop(): void;
+}
+
+export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, d: Round8Deps): Round8 {
+  const env = d.env ?? process.env;
+  const store = new Live8Store(catalog.state.db);
+  const fromEnv = arrStatusConfigFromEnv(env);
+  // the standard servers are the keep tag's (loadConfig); the Best-quality (4K) ones are optional extras
+  const arr = new ArrStatus({ ...fromEnv, radarr: cfg.keepTag.radarr ?? fromEnv.radarr, sonarr: cfg.keepTag.sonarr ?? fromEnv.sonarr }, d.fetchImpl);
+  const maintainerr = MaintainerrClient.fromEnv(env, d.fetchImpl);
+  const sportarr = SportarrClient.fromEnv(env, d.fetchImpl);
+  const pushOn = env.WEB_PUSH !== 'off';
+  let vapid: VapidKeys | null = null;
+  const keys = () => (vapid ??= loadVapid(cfg.cacheDir, env));
+  const subject = env.VAPID_SUBJECT || 'mailto:admin@evsiu.invalid';
+  const pushHosts = (env.WEB_PUSH_HOSTS ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+
+  const status = async (s: Session, titleId: string, lane: Lane): Promise<StatusResponse> => {
+    const r = await catalog.status(s, titleId, lane);
+    const pid = parseTitleId(titleId);
+    if (!arr.enabled || !pid || pid.src !== 'tmdb' || r.event.step === 'ready' || r.event.step === 'failed') return r;
+    const snap = await arr.snapshot(pid.kind === 'movie' ? 'movie' : 'tv', pid.tmdbId, lane).catch(() => null);
+    return snap ? { ...r, event: withStage(r.event, stageFromArr(snap)) } : r;
+  };
+
+  const notifyReady = async (w: Watch): Promise<void> => {
+    const name = w.name || 'Your title';
+    const n = store.addNotification(w.profile, w.titleId, `${name} is ready to watch${w.lane === 'best' ? ' in Best quality' : ''}`);
+    store.markNotified(w);
+    catalog.state.audit.add({ actor: w.profile, action: 'notify.ready', target: w.titleId, ok: true });
+    if (!pushOn) return;
+    const pid = parseTitleId(w.titleId);
+    const url = `/title/${pid?.src === 'tmdb' && pid.kind === 'tv' ? 'show' : 'movie'}/${encodeURIComponent(w.titleId)}`;
+    for (const sub of store.pushFor(w.profile)) {
+      const r = await sendPush(sub, { title: 'Ready to watch', body: n.message, url, tag: w.titleId, id: n.id }, keys(), subject, d.fetchImpl).catch(() => null);
+      if (r?.gone) store.removePush(sub.endpoint);
+    }
+  };
+
+  const checkWatches = async (): Promise<number> => {
+    let done = 0;
+    for (const w of store.pendingWatches()) {
+      // a live session of that profile if there is one; else the server's key on the profile's behalf (status only
+      // reads Seerr / the TMDB index — nothing is requested or played)
+      const live = [...catalog.sessions.values()].find((x) => x.userId === w.profile);
+      const s: Session = live ?? ({ id: `watch:${w.profile}`, token: cfg.jellyfinApiKey, userId: w.profile, profile: { id: w.profile, name: '', avatarSeed: w.profile, isAdmin: false, isKids: false, hasPin: false }, seerrUserId: w.seerrUser, username: '' } as Session);
+      try {
+        const st = await catalog.status(s, w.titleId, w.lane);
+        if (st.event.step === 'ready') {
+          await notifyReady(w);
+          done++;
+        }
+      } catch {
+        /* Seerr / Jellyfin briefly unreachable: next tick */
+      }
+    }
+    store.prune();
+    return done;
+  };
+  const every = Math.max(10, Number(env.NOTIFY_EVERY_SEC ?? 60)) * 1000;
+  const tick = setInterval(() => void checkWatches().catch(() => 0), every);
+  tick.unref();
+
+  // ---------- routes ----------
+  app.post<{ Body: { titleId?: string; lane?: Lane; season?: number; episodeId?: string; title?: string } }>(API8.notify, async (req) => {
+    const s = d.session(req);
+    const b = req.body ?? {};
+    if (!b.titleId || !parseTitleId(b.titleId)) throw new HttpError(400, 'Bad title id');
+    store.addWatch({ profile: s.userId, titleId: b.titleId, lane: b.lane === 'best' ? 'best' : 'now', season: Number.isInteger(b.season) ? b.season : undefined, episodeId: typeof b.episodeId === 'string' ? b.episodeId.slice(0, 120) : undefined, name: typeof b.title === 'string' ? b.title.slice(0, 200) : undefined, seerrUser: s.seerrUserId, createdAt: Date.now() });
+    return { ok: true, push: pushOn };
+  });
+  app.delete<{ Params: { id: string } }>('/api/notify/:id', async (req) => (store.removeWatch(d.session(req).userId, req.params.id), { ok: true }));
+  app.get(API8.notifications, async (req) => store.notifications(d.session(req).userId));
+  app.post(API8.notificationsRead, async (req) => (store.markRead(d.session(req).userId), { ok: true }));
+  app.get(API8.pushKey, async (req, reply) => {
+    d.session(req);
+    if (!pushOn) return reply.code(404).send({ error: 'Web Push is off (WEB_PUSH=off)' });
+    return { publicKey: keys().publicKey };
+  });
+  app.post<{ Body: PushSubscriptionJson }>(API8.pushSubscribe, async (req) => {
+    const s = d.session(req);
+    const b = req.body;
+    if (!pushOn) throw new HttpError(404, 'Web Push is off');
+    if (!b?.endpoint || !b.keys?.p256dh || !b.keys?.auth || b.endpoint.length > 1000 || b.keys.p256dh.length > 200 || b.keys.auth.length > 100) throw new HttpError(400, 'Bad push subscription');
+    if (!allowedPushEndpoint(b.endpoint, pushHosts)) throw new HttpError(400, 'Push endpoint is not a known browser push service');
+    store.addPush(s.userId, { endpoint: b.endpoint, keys: { p256dh: b.keys.p256dh, auth: b.keys.auth } });
+    return { ok: true };
+  });
+  app.delete<{ Body: { endpoint?: string } }>(API8.pushSubscribe, async (req) => {
+    const s = d.session(req);
+    if (req.body?.endpoint) store.removePush(req.body.endpoint, s.userId);
+    return { ok: true };
+  });
+
+  const leavingRow = async (s: Session): Promise<Row | null> => {
+    if (!maintainerr) return null;
+    const items = await maintainerr.leaving(14).catch(() => []);
+    if (!items.length) return null;
+    const byId = new Map(items.map((i) => [i.mediaServerId.replace(/-/g, '').toLowerCase(), i]));
+    const found = await catalog.jf.items(s.token, s.userId, { ids: items.map((i) => i.mediaServerId).slice(0, 100), kinds: [BaseItemKind.Movie, BaseItemKind.Series, BaseItemKind.Season, BaseItemKind.Episode], limit: 100 }).catch(() => []);
+    // a season / episode collection leaves part of a show: list the show, dated by its earliest leaving part
+    const seriesFor = new Map<string, string>();
+    for (const it of found) if ((it.Type === BaseItemKind.Season || it.Type === BaseItemKind.Episode) && it.SeriesId) seriesFor.set(it.Id!, it.SeriesId);
+    const series = seriesFor.size ? await catalog.jf.items(s.token, s.userId, { ids: [...new Set(seriesFor.values())], kinds: [BaseItemKind.Series], limit: 100 }).catch(() => []) : [];
+    const seriesById = new Map(series.map((x) => [x.Id!, x]));
+    const out = new Map<string, { t: TitleSummary; at: string; part: boolean }>();
+    for (const it of found) {
+      const li = byId.get((it.Id ?? '').replace(/-/g, '').toLowerCase());
+      if (!li) continue;
+      const top = seriesFor.has(it.Id!) ? seriesById.get(seriesFor.get(it.Id!)!) : it;
+      if (!top) continue;
+      const t = fromJellyfin(top);
+      if (s.profile.isKids && !KIDS_SAFE.has((top.OfficialRating ?? '').toUpperCase())) continue;
+      const prev = out.get(t.id);
+      if (!prev || li.leavingOn < prev.at) out.set(t.id, { t: { ...t, leavingOn: li.leavingOn }, at: li.leavingOn, part: top !== it });
+    }
+    const list = [...out.values()].sort((a, b) => a.at.localeCompare(b.at));
+    if (!list.length) return null;
+    const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    return { id: 'leaving', title: 'Leaving Soon', layout: 'poster', note: 'Removed from your NAS by Maintainerr on the date shown', items: list.map((x) => ({ title: x.t, caption: `${x.part ? 'Part leaving' : 'Leaving'} ${day(x.at)}` })) };
+  };
+
+  return {
+    store,
+    arr,
+    status,
+    async rate(s, titleId, rating) {
+      // Jellyfin keeps the rating of anything on the NAS (likes); everything else — and a copy of everything — lives here
+      await catalog.rate(s, titleId, rating);
+      store.setRating(s.userId, titleId, rating);
+    },
+    title(s, t) {
+      const r = store.rating(s.userId, t.id);
+      return r && !t.user?.rating ? { ...t, user: { ...t.user, rating: r } } : t;
+    },
+    async home(s, h) {
+      const row = await leavingRow(s).catch(() => null);
+      if (!row) return h;
+      const rows = h.rows.filter((r) => r.id !== 'leaving');
+      return { ...h, rows: [...rows, row] };
+    },
+    async sports(s, jf) {
+      if (!sportarr || s.profile.isKids) return jf;
+      const fx = await sportarr.calendar(7).then((e) => sportsFromSportarr(e, Date.now())).catch(() => [] as SportsEvent[]);
+      if (!fx.length) return jf;
+      const guide = await catalog.live(s, 24).catch(() => []);
+      return linkSportsToGuide(mergeSports(jf, fx), guide, Date.now());
+    },
+    checkWatches,
+    stop: () => clearInterval(tick),
+  };
+}
+

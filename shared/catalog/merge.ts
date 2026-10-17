@@ -21,6 +21,10 @@ export interface Candidate<D = unknown> {
   /** collection / franchise id for the diversity cap */
   collection?: string;
   genreIds?: number[];
+  /** US certification when the source knows it (G…NC-17 / TV-Y…TV-MA); kids rows require it for un-filtered lists */
+  cert?: string;
+  /** position on a published chart (kept when unmatched entries are left out, so "No. 4" stays No. 4) */
+  chartRank?: number;
   /** opaque payload carried through (the upstream result, for mapping to a TitleSummary) */
   data?: D;
 }
@@ -133,7 +137,9 @@ export function fuse<D>(lists: SourceList<D>[], o: MergeOptions): Merged<D>[] {
 /** Keep the richer record of two views of the same title (one with a poster / more fields wins). */
 function richer<D>(a: Candidate<D>, b: Candidate<D>): Candidate<D> {
   const score = (c: Candidate<D>) => (c.hasPoster ? 4 : 0) + (c.tmdbId ? 2 : 0) + (c.voteCount !== undefined ? 1 : 0) + (c.data !== undefined ? 1 : 0);
-  return score(b) > score(a) ? { ...b, collection: b.collection ?? a.collection, genreIds: b.genreIds ?? a.genreIds } : { ...a, collection: a.collection ?? b.collection, genreIds: a.genreIds ?? b.genreIds };
+  return score(b) > score(a)
+    ? { ...b, collection: b.collection ?? a.collection, genreIds: b.genreIds ?? a.genreIds, cert: b.cert ?? a.cert }
+    : { ...a, collection: a.collection ?? b.collection, genreIds: a.genreIds ?? b.genreIds, cert: a.cert ?? b.cert };
 }
 
 /** ≤ `perCollection` titles from one collection/franchise per row; order preserved; at most `limit` items. */
@@ -181,15 +187,17 @@ export class PagePlanner {
     return out;
   }
   /**
-   * Per-service rows ("Popular on Max") are a different axis from the Top 10 + category rows the cap is about, and a
-   * service's most popular titles are exactly the ones the categories already used — so they aren't capped (a capped
-   * service row could vanish), but titles not shown yet on the page come first. Order is otherwise kept.
+   * Per-service rows ("Popular on Netflix") are capped like every other row (a title in at most `maxRows` row groups),
+   * titles not shown yet on the page come first, and the row is hidden unless it brings at least `minFresh` titles
+   * that are new to the page — a service row that only repeats the categories above it is noise.
    */
-  takeFresh<T extends { key: string }>(xs: T[], limit = 20): T[] | null {
+  takeFresh<T extends { key: string }>(xs: T[], limit = 20, minFresh = this.minPerRow): T[] | null {
     const seen = new Set<string>();
     const uniq = xs.filter((x) => !seen.has(x.key) && seen.add(x.key));
-    const out = [...uniq.filter((x) => !this.uses.has(x.key)), ...uniq.filter((x) => this.uses.has(x.key))].slice(0, limit);
-    return out.length < this.minPerRow ? null : out;
+    const fresh = uniq.filter((x) => !this.uses.has(x.key));
+    if (fresh.length < minFresh) return null;
+    const used = uniq.filter((x) => this.uses.has(x.key) && this.uses.get(x.key)!.size < this.maxRows);
+    return this.take([...fresh, ...used], limit);
   }
   /** number of row groups a key appears in */
   count(key: string): number {
@@ -204,7 +212,7 @@ export function chart<D>(source: string, service: string, items: Candidate<D>[])
   for (const c of items) {
     if (!c || c.adult || seen.has(c.key)) continue;
     seen.add(c.key);
-    const rank = out.length + 1;
+    const rank = c.chartRank ?? out.length + 1;
     out.push({ ...c, score: 1 / rank, providers: [service], ranks: { [source]: rank }, official: { [service]: rank } });
   }
   return out;
