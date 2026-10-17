@@ -4,6 +4,7 @@
 # Idempotent: re-running rebuilds the image from the newest source tarball and redeploys the app.
 # It never prints a secret. Keys go into /mnt/apps/appdata/evsiu-cinema/app.env (0600, owner apps 568).
 set -euo pipefail
+echo "evsiu Cinema installer r3 (2026-10-17)"
 
 BASE=/mnt/apps/appdata/evsiu-cinema
 INCOMING=/mnt/tank/backups/incoming
@@ -82,7 +83,10 @@ done
 echo "host port: $PORT"
 payload=$(python3 - "$COMPOSE" "$APP" "$PORT" <<'PY'
 import json, sys
-print(json.dumps({"compose": open(sys.argv[1]).read().replace("__EVSIU_PORT__", sys.argv[3]), "name": sys.argv[2]}))
+import re
+text = open(sys.argv[1]).read().replace("__EVSIU_PORT__", sys.argv[3])
+text = re.sub(r'-\s*"\d+:8080"', '- "%s:8080"' % sys.argv[3], text)   # older source tarballs hard-coded 8190
+print(json.dumps({"compose": text, "name": sys.argv[2]}))
 PY
 )
 compose_json=$(python3 -c 'import json,sys; print(json.dumps(json.loads(sys.argv[1])["compose"]))' "$payload")
