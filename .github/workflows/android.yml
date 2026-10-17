@@ -147,6 +147,19 @@ jobs:
           # packages first, the checksum file last: a reader in between sees old sums → mismatch → keeps its old copy
           gh release upload "$tag" rolling/evsiu-cinema-androidtv.apk rolling/evsiu-cinema-androidtv-debug.apk --clobber
           gh release upload "$tag" rolling/SHA256SUMS-android --clobber
+      - name: Publish the rolling APK to the dist-apk branch (reachable with plain git)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        working-directory: ${{ github.workspace }}/rolling
+        env:
+          VERSION: ${{ steps.version.outputs.name }}
+        run: |
+          git init -q -b dist-apk
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          printf 'Android TV / Fire TV APK, main %s, version %s\n' "${GITHUB_SHA::7}" "$VERSION" > README.txt
+          git add -A
+          git commit -q -m "APK ${VERSION} (${GITHUB_SHA::7})"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" dist-apk
       - name: GitHub Release (version tag)
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
