@@ -9,7 +9,7 @@ BASE=/mnt/apps/appdata/evsiu-cinema
 INCOMING=/mnt/tank/backups/incoming
 TARBALL=$INCOMING/evsiu-cinema-src.tar.gz
 APP=evsiu-cinema
-PORT=8190
+PORT=""
 
 say() { printf '\n\033[1;36m== %s\033[0m\n' "$*"; }
 die() { printf '\n\033[1;31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
@@ -73,9 +73,16 @@ chown 568:568 "$ENVF"; chmod 600 "$ENVF"
 say "4/6 Install / update the TrueNAS app '$APP'"
 COMPOSE=$BASE/src/deploy/truenas/compose.yml
 [ -f "$COMPOSE" ] || die "missing $COMPOSE in the source tarball"
-payload=$(python3 - "$COMPOSE" "$APP" <<'PY'
+in_use() { ss -Hltn "sport = :$1" | grep -q . ; }
+current=$(docker inspect -f '{{range $p, $b := .HostConfig.PortBindings}}{{(index $b 0).HostPort}}{{end}}' evsiu-cinema 2>/dev/null || true)
+for p in $current 8473 8474 8475 8490 9473; do
+  if [ "$p" = "$current" ] || ! in_use "$p"; then PORT=$p; break; fi
+done
+[ -n "$PORT" ] || die "no free port among 8473-8475, 8490, 9473"
+echo "host port: $PORT"
+payload=$(python3 - "$COMPOSE" "$APP" "$PORT" <<'PY'
 import json, sys
-print(json.dumps({"compose": open(sys.argv[1]).read(), "name": sys.argv[2]}))
+print(json.dumps({"compose": open(sys.argv[1]).read().replace("__EVSIU_PORT__", sys.argv[3]), "name": sys.argv[2]}))
 PY
 )
 compose_json=$(python3 -c 'import json,sys; print(json.dumps(json.loads(sys.argv[1])["compose"]))' "$payload")

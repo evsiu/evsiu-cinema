@@ -61,7 +61,7 @@ services:
       - /mnt/tank/backups/evsiu-cinema:/backups
       - /mnt/tank/media:/media:ro
     ports:
-      - "8190:8080"   # 8095 is taken by qBittorrent's web UI (gluetun) on this host
+      - "__EVSIU_PORT__:8080"   # install.sh picks a free host port (8095 is qBittorrent here); default 8473
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
       interval: 30s
