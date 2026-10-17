@@ -57,8 +57,14 @@ Jellyfin needs an API key for evsiu Cinema:
 EOF
   read -rsp 'Jellyfin API key: ' jk; echo
   jk=$(printf '%s' "$jk" | tr -d '[:space:]')
-  code=$(curl -s -o /dev/null -w '%{http_code}' -H "X-Emby-Token: $jk" http://127.0.0.1:8096/System/Info)
-  [ "$code" = 200 ] || die "Jellyfin rejected that key (HTTP $code) — copy the key itself, then re-run this script"
+  # Jellyfin 12 dropped the legacy X-Emby-Token header: use the Authorization scheme the app itself uses
+  code=$(curl -s -o /dev/null -w '%{http_code}' \
+    -H "Authorization: MediaBrowser Client=\"evsiu-cinema-setup\", Device=\"truenas\", DeviceId=\"evsiu-setup\", Version=\"1\", Token=\"$jk\"" \
+    http://127.0.0.1:8096/System/Info)
+  if [ "$code" != 200 ]; then
+    echo "Jellyfin answered HTTP $code for a ${#jk}-character key (Jellyfin keys are 32 characters)."
+    die "key not accepted — in Jellyfin → Dashboard → API Keys, copy the long key (not the app name), then re-run"
+  fi
   setkey JELLYFIN_API_KEY "$jk"; unset jk
   echo "Jellyfin key: verified"
 fi
