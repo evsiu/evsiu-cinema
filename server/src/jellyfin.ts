@@ -81,7 +81,12 @@ export class JellyfinAdapter {
   }
 
   async listUsers(): Promise<UserDto[]> {
-    if (this.cfg.jellyfinApiKey) return (await getUserApi(this.serverApi()).getUsers({ isHidden: false, isDisabled: false })).data;
+    // Jellyfin's "hide this user from login screens" is about Jellyfin's own login page; evsiu Cinema has its own
+    // profile picker (PIN-protected), so hidden users are listed unless PROFILES_SHOW_HIDDEN=false.
+    if (this.cfg.jellyfinApiKey) {
+      const showHidden = (process.env.PROFILES_SHOW_HIDDEN ?? 'true') !== 'false';
+      return (await getUserApi(this.serverApi()).getUsers({ isDisabled: false, ...(showHidden ? {} : { isHidden: false }) })).data;
+    }
     return (await getUserApi(this.api()).getPublicUsers()).data;
   }
 

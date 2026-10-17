@@ -57,7 +57,7 @@ describe('login', () => {
       ['Kids', false, true, false, 'PG'],
     ]);
     const [c] = find(since(n), 'jellyfin', 'GET', '/Users');
-    expect(c.query).toEqual({ isHidden: 'false', isDisabled: 'false' });
+    expect(c.query).toEqual({ isDisabled: 'false' }); // hidden-from-login-screen users are profiles too (PROFILES_SHOW_HIDDEN)
     expect(c.headers.authorization).toBe('MediaBrowser Client="evsiu-cinema", Device="evsiu%20Cinema", DeviceId="evsiu-cinema-bff", Version="9.9.9", Token="jf-api-key"');
   });
 
