@@ -44,7 +44,7 @@ export function parseEnvFile(text) {
 
 export function testEnv() {
   const env = parseEnvFile(readFileSync(join(deploy, '.env.example'), 'utf8'));
-  const placeholders = ['MULLVAD_WG_PRIVATE_KEY', 'MULLVAD_WG_ADDRESSES', 'RADARR_API_KEY', 'RADARR_4K_API_KEY', 'SONARR_API_KEY', 'SONARR_4K_API_KEY', 'PROWLARR_API_KEY', 'NZBDAV_BACKEND_API_KEY', 'RCLONE_NZBDAV_PASS_OBSCURED', 'NZBDAV_WEBDAV_USER'];
+  const placeholders = ['MULLVAD_WG_PRIVATE_KEY', 'MULLVAD_WG_ADDRESSES', 'RADARR_API_KEY', 'RADARR_4K_API_KEY', 'SONARR_API_KEY', 'SONARR_4K_API_KEY', 'PROWLARR_API_KEY', 'NZBDAV_BACKEND_API_KEY', 'USENET_DAV_PASS_OBSCURED', 'NZBDAV_WEBDAV_USER', 'ALTMOUNT_JWT_SECRET'];
   for (const k of placeholders) if (!env[k]) env[k] = `placeholder-${k.toLowerCase()}`;
   return env;
 }
@@ -140,7 +140,7 @@ export function dockerComposeConfig(env, profiles) {
 // the raw .env.example (comments and all) through docker compose's own dotenv parser: inline comments, spaces
 export function rawEnvCheck() {
   const dir = mkdtempSync(join(tmpdir(), 'compose-rawenv-'));
-  const required = ['MULLVAD_WG_PRIVATE_KEY', 'MULLVAD_WG_ADDRESSES', 'RADARR_API_KEY', 'RADARR_4K_API_KEY', 'SONARR_API_KEY', 'SONARR_4K_API_KEY', 'PROWLARR_API_KEY', 'NZBDAV_BACKEND_API_KEY', 'RCLONE_NZBDAV_PASS_OBSCURED'];
+  const required = ['MULLVAD_WG_PRIVATE_KEY', 'MULLVAD_WG_ADDRESSES', 'RADARR_API_KEY', 'RADARR_4K_API_KEY', 'SONARR_API_KEY', 'SONARR_4K_API_KEY', 'PROWLARR_API_KEY', 'NZBDAV_BACKEND_API_KEY', 'USENET_DAV_PASS_OBSCURED', 'ALTMOUNT_JWT_SECRET'];
   let text = readFileSync(join(deploy, '.env.example'), 'utf8');
   for (const k of required) text = text.replace(new RegExp(`^${k}=.*$`, 'm'), `${k}=placeholder`);
   const envFile = join(dir, '.env');
@@ -152,7 +152,10 @@ export function rawEnvCheck() {
     const problems = [];
     if (m.services.gluetun.environment.SERVER_CITIES !== want.MULLVAD_CITIES) problems.push(`SERVER_CITIES parsed as ${m.services.gluetun.environment.SERVER_CITIES}`);
     if (m.services.jellyfin.image !== `jellyfin/jellyfin:${want.JELLYFIN_TAG}`) problems.push(`jellyfin image ${m.services.jellyfin.image}`);
-    if (m.services['evsiu-cinema'].environment.JELLYFIN_API_KEY !== '') problems.push('an empty "KEY=   # comment" line did not parse as empty');
+    if (m.services['evsiu-cinema'].environment.JELLYFIN_API_KEY !== '') problems.push('an empty "KEY=" line did not parse as empty');
+    // docker compose's dotenv reads "KEY=   # text" as the value "# text": no empty key may carry an inline comment
+    for (const line of text.split('\n')) if (/^[A-Z0-9_]+=\s+#/.test(line)) problems.push(`.env.example: "${line.slice(0, 40)}…" — compose would read the comment as the value`);
+    for (const [svc, s] of Object.entries(m.services)) for (const [k, v] of Object.entries(s.environment ?? {})) if (typeof v === 'string' && v.startsWith('# ')) problems.push(`${svc}.${k} = "${v.slice(0, 30)}…" (a comment parsed as a value)`);
     return { ok: problems.length === 0, problems, services: Object.keys(m.services).length };
   } catch (e) {
     const msg = String(e.stderr || e.message);
@@ -166,7 +169,7 @@ export function run() {
   const { model, errors } = loadCompose(env);
   const schemaErrors = schemaValidate(model);
   const rules = houseRules(model, env);
-  const profileSets = ['usenet-direct,fast', 'usenet-vpn', 'usenet-direct,fast,setup'];
+  const profileSets = ['usenet-direct,fast', 'usenet-vpn', 'usenet-direct,fast,setup', 'altmount,fast'];
   const cli = profileSets.map((p) => ({ profiles: p, ...dockerComposeConfig(env, p) }));
   return { services: Object.keys(model.services).length, interpolationErrors: errors, schemaErrors, rules, cli, rawEnv: rawEnvCheck() };
 }

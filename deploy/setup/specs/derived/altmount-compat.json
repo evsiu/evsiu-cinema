@@ -1,0 +1,89 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "AltMount health + SABnzbd-compatible API (derived from source)",
+    "version": "0.3.2",
+    "x-derived-from": "javi11/altmount@14ad0f52656469a26aedb25412ab495fa91bfdec (v0.3.2): cmd/altmount/cmd/setup.go (GET /live), internal/api/server.go (app.Use(\"/sabnzbd\")), internal/api/sabnzbd_handlers.go (handleSABnzbd, handleSABnzbdVersion, handleSABnzbdGetConfig), internal/api/parsers.go (validateAPIKey)."
+  },
+  "paths": {
+    "/live": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/sabnzbd/api": {
+      "get": {
+        "parameters": [
+          {
+            "name": "mode",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "addfile",
+                "addurl",
+                "queue",
+                "pause",
+                "resume",
+                "switch",
+                "history",
+                "status",
+                "get_config",
+                "version"
+              ]
+            }
+          },
+          {
+            "name": "apikey",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 32,
+              "maxLength": 32
+            }
+          },
+          {
+            "name": "output",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "json"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "boolean"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

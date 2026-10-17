@@ -1,0 +1,179 @@
+// AltMount (USENET_BACKEND=altmount) — the maintained alternative to NzbDav. Validated against AltMount's PUBLISHED
+// OpenAPI document for /api/* (docs/static/openapi.yaml at javi11/altmount v0.3.2 → specs/published/altmount-openapi.yaml)
+// plus a schema derived from source for the two routes outside it (GET /live, GET /sabnzbd/api —
+// specs/derived/altmount-compat.json).
+//
+// How it plugs in (same contract the bundle relied on with NzbDav):
+//   - the *arrs and Sportarr add it as a SABnzbd download client: host altmount, port 8080, urlBase /sabnzbd, API key =
+//     api.key_override (ALTMOUNT_API_KEY, exactly 32 chars — internal/api/parsers.go ignores any other length);
+//   - rclone mounts its WebDAV (http://altmount:8080/webdav/, webdav.user/password) at /mnt/remote/altmount;
+//   - import strategy SYMLINK: completed jobs become symlinks under import_dir (on tank/media, visible to the *arrs at
+//     the same path) that point into mount_path (the rclone mount) — the same shape as NzbDav's completed-symlinks.
+// seed writes /config/config.yaml once (with the secrets: provider password, WebDAV password, key_override);
+// plan/apply then keeps the non-secret settings in line through the REST API (JWT cookie from /api/auth/login).
+import { change, note, envOrThrow } from '../framework.js';
+import { subsetDiff } from '../diff.js';
+import { get } from '../env.js';
+import { HttpError } from '../http.js';
+const CATEGORY_TYPE = { movies: 'radarr', 'movies-4k': 'radarr', tv: 'sonarr', 'tv-4k': 'sonarr', sports: '' };
+export function altmountCategories(d) {
+    // "Default" is AltMount's system category (name cannot be changed, config.sample.yaml); ours follow in NzbDav's order
+    return [{ name: 'Default', order: 0, priority: 0, dir: 'complete', type: '' }, ...d.nzbdav.categories.map((name, i) => ({ name, order: i + 1, priority: 0, dir: name, type: CATEGORY_TYPE[name] ?? '' }))];
+}
+function arrInstances(d, env, kind) {
+    return d.arr.filter((a) => a.kind === kind).map((a) => ({ name: a.key, url: a.url, api_key: get(env, a.apiKeyEnv), category: a.category, enabled: true }));
+}
+/** the non-secret settings plan/apply owns, keyed by the PATCH /api/config/{section} section name */
+export function altmountDesiredSections(d, env) {
+    return {
+        sabnzbd: { sabnzbd: { enabled: true, complete_dir: '/', categories: altmountCategories(d) } },
+        import: { import: { import_strategy: 'SYMLINK', import_dir: d.altmount.importDir } },
+        mount_path: { mount_path: d.altmount.mountDir, mount_type: 'none' },
+        health: { health: { enabled: true, library_dir: d.altmount.libraryDir } },
+        webdav: { webdav: { user: get(env, 'ALTMOUNT_WEBDAV_USER', 'rclone') } },
+        auth: { auth: { login_required: true } },
+        arrs: { arrs: { enabled: true, queue_cleanup_enabled: true, radarr_instances: arrInstances(d, env, 'radarr'), sonarr_instances: arrInstances(d, env, 'sonarr') } },
+    };
+}
+/** the whole first-run config.yaml (secrets included), written by seed only when the file does not exist */
+export function altmountConfig(d, env) {
+    const s = altmountDesiredSections(d, env);
+    return {
+        webdav: { port: 8080, user: get(env, 'ALTMOUNT_WEBDAV_USER', 'rclone'), password: get(env, 'ALTMOUNT_WEBDAV_PASSWORD') },
+        api: { prefix: '/api', key_override: get(env, 'ALTMOUNT_API_KEY') },
+        auth: { login_required: true },
+        database: { path: '/config/altmount.db' },
+        metadata: { root_path: '/config/metadata' },
+        log: { level: 'info' },
+        mount_type: 'none', // rclone runs in its own container (compose service "rclone"); AltMount's own mount stays off
+        mount_path: d.altmount.mountDir,
+        import: { ...s.import.import, max_processor_workers: 2 },
+        health: s.health.health,
+        sabnzbd: s.sabnzbd.sabnzbd,
+        arrs: s.arrs.arrs,
+        providers: get(env, 'USENET_HOST')
+            ? [{ id: 'primary', name: 'primary', host: get(env, 'USENET_HOST'), port: Number(get(env, 'USENET_PORT', '563')), username: get(env, 'USENET_USER'), password: get(env, 'USENET_PASS'), max_connections: Number(get(env, 'USENET_CONNECTIONS', String(d.altmount.connections))), tls: get(env, 'USENET_SSL', 'true') !== 'false', enabled: true }]
+            : [],
+    };
+}
+// YAML 1.2 is a superset of JSON: every scalar is written as a JSON string/number/bool, so no escaping rules of our own
+export function toYaml(v, indent = 0) {
+    const pad = ' '.repeat(indent);
+    const scalar = (x) => (x === null || x === undefined ? 'null' : typeof x === 'string' ? JSON.stringify(x) : String(x));
+    if (Array.isArray(v)) {
+        if (!v.length)
+            return '[]';
+        return v
+            .map((item) => {
+            if (item && typeof item === 'object') {
+                const body = toYaml(item, indent + 2).replace(/^\s+/, '');
+                return `${pad}- ${body}`;
+            }
+            return `${pad}- ${scalar(item)}`;
+        })
+            .join('\n');
+    }
+    if (v && typeof v === 'object') {
+        const entries = Object.entries(v).filter(([, x]) => x !== undefined);
+        if (!entries.length)
+            return '{}';
+        return entries
+            .map(([k, x]) => {
+            if (x && typeof x === 'object' && (Array.isArray(x) ? x.length : Object.keys(x).length))
+                return `${pad}${k}:\n${toYaml(x, indent + 2)}`;
+            return `${pad}${k}: ${Array.isArray(x) ? '[]' : x && typeof x === 'object' ? '{}' : scalar(x)}`;
+        })
+            .join('\n');
+    }
+    return scalar(v);
+}
+const project = (cats) => (Array.isArray(cats) ? cats.map((c) => ({ name: c.name, dir: c.dir, type: c.type ?? '' })) : cats);
+const instKey = (list) => (Array.isArray(list) ? list.map((i) => `${i.name}|${i.url}|${i.api_key_set || i.api_key ? 'key' : 'nokey'}`).sort() : []);
+export const altmountService = {
+    name: 'altmount',
+    async plan(ctx) {
+        const d = ctx.desired.altmount;
+        const c = ctx.clientFactory('altmount', d.url);
+        const changes = [];
+        await c.get('/live');
+        const user = envOrThrow(ctx, 'ALTMOUNT_ADMIN_USER');
+        const password = envOrThrow(ctx, 'ALTMOUNT_ADMIN_PASSWORD');
+        const reg = (await c.get('/api/auth/registration-status')).body;
+        if (reg.data?.registration_enabled) {
+            changes.push(change('altmount', 'admin account', 'create', [`username: ${user}`, 'password: ‹secret›'], async () => {
+                await c.post('/api/auth/register', { json: { username: user, password } });
+            }));
+            note(ctx, 'altmount', 'info', 'the admin account does not exist yet: settings are compared after apply creates it');
+            return changes;
+        }
+        try {
+            await c.post('/api/auth/login', { json: { username: user, password } });
+        }
+        catch (e) {
+            if (e instanceof HttpError && e.status === 401)
+                throw new Error('altmount: ALTMOUNT_ADMIN_USER / ALTMOUNT_ADMIN_PASSWORD do not match the AltMount account (reset it in the AltMount UI or with POST /api/auth/reset-admin-password)');
+            throw e;
+        }
+        const cfg = ((await c.get('/api/config')).body.data ?? {});
+        for (const [section, body] of Object.entries(altmountDesiredSections(ctx.desired, ctx.env))) {
+            const want = structuredClone(body);
+            const cur = structuredClone(cfg);
+            // compare what can be compared: categories by name/dir/type, *arr instances by name/url/key-present
+            if (section === 'sabnzbd') {
+                want.sabnzbd.categories = project(want.sabnzbd.categories);
+                if (cur.sabnzbd)
+                    cur.sabnzbd.categories = project(cur.sabnzbd.categories);
+            }
+            if (section === 'arrs') {
+                for (const k of ['radarr_instances', 'sonarr_instances']) {
+                    want.arrs[k] = instKey(want.arrs[k]);
+                    if (cur.arrs)
+                        cur.arrs[k] = instKey(cur.arrs[k]);
+                }
+            }
+            const diffs = subsetDiff(cur, want, { forceSecrets: ctx.forceSecrets });
+            if (!diffs.length)
+                continue;
+            changes.push(change('altmount', `config ${section}`, 'update', diffs, async () => {
+                await c.patch(`/api/config/${section}`, { json: body });
+            }));
+        }
+        // key_override is the SABnzbd API key the *arrs hold: it must be exactly ALTMOUNT_API_KEY
+        const key = envOrThrow(ctx, 'ALTMOUNT_API_KEY');
+        if (key.length !== 32)
+            throw new Error('altmount: ALTMOUNT_API_KEY must be exactly 32 characters (AltMount ignores api.key_override otherwise)');
+        const curKey = cfg.api?.key_override ?? '';
+        if (curKey !== key && (ctx.forceSecrets || !/^\*+$/.test(curKey))) {
+            changes.push(change('altmount', 'config api', 'update', [`api.key_override: ${curKey ? '‹secret›' : '(unset)'} → ‹secret›`], async () => {
+                await c.patch('/api/config/api', { json: { api: { prefix: '/api', key_override: key } } });
+            }));
+        }
+        // the Usenet provider (its password is write-only: POST /api/providers, PUT /api/providers/{id})
+        const host = envOrThrow(ctx, 'USENET_HOST');
+        const wantProv = { host, port: Number(get(ctx.env, 'USENET_PORT', '563')), username: envOrThrow(ctx, 'USENET_USER'), max_connections: Number(get(ctx.env, 'USENET_CONNECTIONS', String(d.connections))), tls: get(ctx.env, 'USENET_SSL', 'true') !== 'false', enabled: true };
+        const providers = cfg.providers ?? [];
+        const existing = providers.find((p) => p.host === host);
+        if (!existing) {
+            changes.push(change('altmount', `provider ${host}`, 'create', [`port: ${wantProv.port}`, `tls: ${wantProv.tls}`, `max_connections: ${wantProv.max_connections}`, 'username/password: ‹secret›'], async () => {
+                await c.post('/api/providers', { json: { ...wantProv, password: envOrThrow(ctx, 'USENET_PASS') } });
+            }));
+        }
+        else {
+            const diffs = subsetDiff(existing, wantProv);
+            if (diffs.length || ctx.forceSecrets || existing.password_set === false) {
+                changes.push(change('altmount', `provider ${host}`, 'update', diffs.length ? diffs : ['password: ‹secret›'], async () => {
+                    await c.put(`/api/providers/${existing.id}`, { json: { ...wantProv, password: envOrThrow(ctx, 'USENET_PASS') } });
+                }));
+            }
+        }
+        // the SABnzbd-compatible API the *arrs will call, with the key they will use
+        if (!changes.length) {
+            const sab = ctx.clientFactory('altmount', d.url);
+            const v = (await sab.get('/sabnzbd/api', { query: { mode: 'version', output: 'json', apikey: key } })).body;
+            if (!v || v.status === false || !v.version)
+                note(ctx, 'altmount', 'warn', 'GET /sabnzbd/api?mode=version did not answer with a version: check sabnzbd.enabled and the API key');
+        }
+        note(ctx, 'altmount', 'info', `rclone mounts ${d.url}/webdav/ at ${d.mountDir}; the *arrs add it as SABnzbd ${new URL(d.url).hostname}:${new URL(d.url).port || 80} urlBase /sabnzbd`);
+        return changes;
+    },
+};

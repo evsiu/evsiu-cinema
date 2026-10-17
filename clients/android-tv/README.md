@@ -105,10 +105,16 @@ base64 -w0 evsiu-release.jks   # → ANDROID_KEYSTORE_BASE64
 `clients/server/apk-routes.ts` adds the short links to the BFF. Once registered (see the hook-up in
 `clients/README.md`), set one of these on the container:
 
-- `ANDROID_APK_DIR=/data/apk`: serves the newest `*.apk` in the folder;
-- `ANDROID_APK_PATH=/data/apk/evsiu-cinema-androidtv.apk`: serves one file;
+- `ANDROID_APK_DIR=/apk`: serves the newest `*.apk` in the folder — what `deploy/compose.yml` sets; its `apk-fetch`
+  service fills the folder from the `android-latest` prerelease (and version tags) with a read-only token, checking
+  `SHA256SUMS-android` first (deploy/RUNBOOK.md §11);
+- `ANDROID_APK_PATH=/apk/evsiu-cinema-androidtv.apk`: serves one file;
 - `ANDROID_APK_URL=https://…`: redirects to a download elsewhere. A GitHub Release asset only works for a public
-  repo, because Downloader can't log in.
+  repo, because Downloader can't log in — which is why the NAS fetches the private release instead.
+
+CI publishing (`.github/workflows/android.yml`): every push to `main` moves the `android-latest` prerelease to that
+commit with `evsiu-cinema-androidtv.apk`, `evsiu-cinema-androidtv-debug.apk` and `SHA256SUMS-android` (uploaded last);
+`v*` / `android-v*` tags make a versioned release with `evsiu-cinema-androidtv-<version>[-debug].apk`.
 
 Requests through the Cloudflare tunnel get a 403 (`APK_VIA_TUNNEL=allow` turns that off).
 

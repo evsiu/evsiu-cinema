@@ -2,6 +2,7 @@ import { change, note, envOrThrow, hostPort } from '../framework.js';
 import { subsetDiff, fieldsDiff, applyFields } from '../diff.js';
 import { get } from '../env.js';
 import { TRASH_NAMING } from './trash-naming.js';
+import { backend } from '../backend.js';
 const KEEP_TAGS = ['prewarm', 'evsiu-keep'];
 export function nzbdavHost(ctx) {
     return get(ctx.env, 'NZBDAV_HOST', 'nzbdav');
@@ -34,18 +35,25 @@ export function servarrService(inst) {
                     await c.post('/api/v3/rootfolder', { json: { path: inst.rootFolder } });
                 }));
             }
-            // download clients: NzbDav (SABnzbd API) first, qBittorrent behind Mullvad second
+            // download clients: the Usenet backend (NzbDav or AltMount, both SABnzbd API) first, qBittorrent behind Mullvad
+            // second; the other backend's client is removed when USENET_BACKEND changes
             const clients = (await c.get('/api/v3/downloadclient')).body;
             const schema = (await c.get('/api/v3/downloadclient/schema')).body;
             const catField = isRadarr ? 'movieCategory' : 'tvCategory';
-            const nz = hostPort(`http://${nzbdavHost(ctx)}:${ctx.desired.nzbdav.port}`);
+            const be = backend(ctx.env, ctx.desired);
             const qb = hostPort(ctx.desired.qbittorrent.url);
+            const stale = clients.find((x) => x.name === be.otherLabel);
+            if (stale) {
+                changes.push(change(svc, `download client ${be.otherLabel}`, 'delete', [`USENET_BACKEND=${be.name}: ${be.otherLabel} is no longer used`], async () => {
+                    await c.delete(`/api/v3/downloadclient/${stale.id}`);
+                }));
+            }
             const wanted = [
                 {
-                    name: 'NzbDav',
+                    name: be.label,
                     implementation: 'Sabnzbd',
                     priority: 1,
-                    fields: { host: nz.host, port: nz.port, useSsl: false, urlBase: '', apiKey: envOrThrow(ctx, 'NZBDAV_API_KEY'), [catField]: inst.category },
+                    fields: { host: be.host, port: be.port, useSsl: false, urlBase: be.urlBase, apiKey: envOrThrow(ctx, be.apiKeyEnv), [catField]: inst.category },
                 },
                 {
                     name: 'qBittorrent (Mullvad)',

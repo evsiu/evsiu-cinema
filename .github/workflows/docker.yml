@@ -1,4 +1,6 @@
-# Builds the existing Dockerfile (SPA + BFF) and pushes ghcr.io/evsiu/evsiu-cinema on main and version tags.
+# Builds the existing Dockerfile (SPA + BFF) and pushes ghcr.io/evsiu/evsiu-cinema on main and version tags:
+# tags main + latest (default branch), sha-<short>, <version> and <major>.<minor> (v* tags). The job summary prints the
+# digest; deploy/app-update.sh pins digests in the NAS's .env (RUNBOOK "Updating the app").
 # Pull requests build without pushing. amd64 only (the NAS is x86-64).
 name: Docker image
 
@@ -50,7 +52,8 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=sha,format=short
-      - uses: docker/build-push-action@v6
+      - id: build
+        uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/amd64
@@ -59,3 +62,17 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Digest to pin (deploy/app-update.sh pull pins it on the NAS)
+        if: github.event_name != 'pull_request'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          {
+            echo "### ${IMAGE}@${DIGEST}"
+            echo
+            echo "Tags:"
+            while IFS= read -r t; do [ -n "$t" ] && echo "- $t"; done <<< "$TAGS"
+            echo
+            echo "On the NAS: \`./app-update.sh pull ${IMAGE}@${DIGEST}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

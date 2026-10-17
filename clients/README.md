@@ -42,6 +42,12 @@ eARC. Fire TV settings first: *Match Original Frame Rate* **On**, *Dynamic Range
 
 ## Hook-ups for the coordinator (web/ and server/)
 
+**Applied in round 8** (all three, exactly as below): `detectCaps()` returns the shell's `nativeCaps()`, the player
+hands sessions to `handOffToNative()` (and doesn't pre-buffer under the shell), and `buildApp()` calls
+`registerApkRoutes(app)`. Covered by `tests/contract/c8-apk.test.ts` (`/get/firetv` → 302 → APK through the real BFF,
+tunnel refused) and `e2e/c8-player.live.spec.ts` (an injected fake `window.evsiuNative`: its caps reach `/api/play`,
+the spec it receives, event reporting, `closed` → back). Deploy side still needs `ANDROID_APK_DIR` (or `_PATH` / `_URL`).
+
 The clients work without these. Without them, though, the Android app plays in the WebView's `<video>` (no
 passthrough or HDR switching) and the `/get/…` links don't exist. All three were applied to a scratch copy of the
 repo: `tsc` for web and server, `npm run lint:compat` and the server bundle all passed, and `/get/firetv` was served
@@ -69,7 +75,8 @@ over HTTP.
    // in buildApp(), just before "// SPA (built web app)…" (before the static/notFound handlers):
    registerApkRoutes(app);
    ```
-   Deploy side: mount a folder with the APKs and set `ANDROID_APK_DIR` (or `ANDROID_APK_PATH`, or `ANDROID_APK_URL`).
+   Deploy side: done in `deploy/compose.yml` — `ANDROID_APK_DIR=/apk`, filled by the `apk-fetch` service from the
+   `android-latest` GitHub prerelease (SHA256SUMS-verified; deploy/RUNBOOK.md §11).
 4. Optional, for `npm test` coverage: move `clients/server/apk-routes.check.ts` into a vitest under `tests/` (it is a
    plain assert script today, run by CI via `npx tsx`).
 

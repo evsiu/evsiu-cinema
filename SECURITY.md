@@ -9,14 +9,17 @@ behind Cloudflare Access; Mullvad (Gluetun) is for BitTorrent; Usenet is TLS to 
 | Traffic | Path | Encryption | Who can see what |
 |---|---|---|---|
 | Viewer at home → app + video | LAN: split-horizon DNS `cinema.evsiu.com` → NPM (LAN IP) → evsiu-cinema → Jellyfin | TLS at NPM (DNS-01 cert) | nothing leaves the house |
-| Viewer away → app + video | **Tailscale** (WireGuard) to the media VM / subnet router → NPM → evsiu-cinema | WireGuard end to end | T-Mobile and the viewer's network see WireGuard packets only |
+| Viewer away → app + video | **Tailscale** (WireGuard) to the home subnet router → NPM → evsiu-cinema; Tailscale split DNS sends `*.evsiu.com` lookups to the home AdGuard, so the same name resolves to NPM's LAN address (deploy/RUNBOOK.md §8.5) | WireGuard end to end, then TLS at NPM | T-Mobile and the viewer's network see WireGuard packets only |
 | Browser away without Tailscale → app UI, Seerr | Cloudflare Tunnel → NPM → evsiu-cinema, **behind Cloudflare Access** | TLS to Cloudflare, tunnel to cloudflared | Cloudflare terminates TLS. Video is **blocked** on this path (`TUNNEL_STREAMING=block`): Cloudflare's terms and the 18 Mbps upload |
 | evsiu-cinema → Jellyfin, Seerr, Radarr, Sonarr | Docker network `proxy` | plain HTTP inside the host | API keys live only in the BFF's environment, never in the browser |
-| NzbDav → Usenet provider | direct, NNTPS port 563 (or 443) | **TLS** to the provider | ISP: "encrypted traffic to a Usenet host". Provider: your IP + what you fetch |
+| NzbDav or AltMount (`USENET_BACKEND`) → Usenet provider | direct, NNTPS port 563 (or 443) | **TLS** to the provider | ISP: "encrypted traffic to a Usenet host". Provider: your IP + what you fetch |
 | NzbDav → Usenet provider (optional) | through **Gluetun** (Mullvad WireGuard) — compose variant below | WireGuard + TLS | Provider sees a Mullvad IP. Costs some throughput and ~10–30 ms RTT |
 | Prowlarr → indexers (optional) | through Gluetun | WireGuard + HTTPS | indexer sees a Mullvad IP |
 | qBittorrent → peers | **Gluetun** only (Mullvad WireGuard, kill switch on tun0) | WireGuard | peers see a Mullvad IP; if the tunnel drops, traffic stops |
 | Live TV tuner → Jellyfin | LAN (HDHomeRun HTTP) | none needed (LAN) | — |
+| apk-fetch → GitHub Releases | HTTPS to api.github.com; assets via the 302 to GitHub's storage host **without** the token | TLS | GitHub: a fine-grained, read-only token (this repo, Contents: read). Every file is checked against the release's SHA256SUMS before the app can serve it |
+| watchdog, Diun → ntfy; Uptime Kuma pushes | HTTPS to ntfy.sh (or your server); LAN to Uptime Kuma | TLS | ntfy sees container names, disk percentages, "backup stale" — no secrets, no titles. On ntfy.sh the topic name is the password: make it long and random |
+| Diun → registries | HTTPS (Docker Hub, GHCR, lscr.io) | TLS | registries see which images you run (they already do when you pull) |
 
 Why not Mullvad for viewers: it adds a hop and a second encryption layer for nothing — Tailscale already encrypts
 end to end, and the video never touches a third party. Why Mullvad for torrents: BitTorrent publishes your IP to every
@@ -136,7 +139,7 @@ services:
     restart: unless-stopped
 
   nzbdav:
-    image: nzbdav/nzbdav:latest                 # pin the version you run today
+    image: nzbdav/nzbdav:0.6.4                  # deploy/compose.yml ships this variant as the usenet-vpn profile
     network_mode: "service:gluetun-usenet"      # all of NzbDav's traffic leaves through Mullvad; no tunnel = no traffic
     volumes:
       - /mnt/nvme/appdata/nzbdav:/config
@@ -149,6 +152,26 @@ services:
 
 Expect somewhat less throughput and a higher RTT to the provider; to see the effect on cold starts, raise `rttMs` in
 `DEFAULT_USENET` (shared/sim/startpath.ts) by the extra latency and re-run `npm run sim`.
+
+## Ops containers and tokens (round 8)
+
+- **`GITHUB_RELEASE_TOKEN`** (apk-fetch): fine-grained PAT, resource owner `evsiu`, *only* the `evsiu-cinema`
+  repository, **Contents: Read-only** (+ the automatic Metadata: read). It can read code and releases of that one repo,
+  nothing else; expiry ≤ 1 year (the container turns unhealthy when it expires → watchdog alert). It is never logged
+  and never sent to the storage host the asset API redirects to.
+- **`GHCR_TOKEN`** (docker login, Diun): GHCR only takes *classic* PATs — scope **`read:packages` only**. Stored in
+  `.env` (mode 600) and in `/root/.docker/config.json` of the LXC after `docker login`.
+- **Docker socket** in `watchdog` and `diun` (`/var/run/docker.sock:ro`). `:ro` does not limit the API: whoever controls
+  those containers controls Docker in the media LXC. Both run pinned upstream images, publish no ports, and the
+  watchdog only calls `docker ps`. If you want a hard limit, put `tecnativa/docker-socket-proxy` (`CONTAINERS=1`, nothing
+  else) in between and point `DOCKER_HOST` of both at it.
+- **AltMount** (`USENET_BACKEND=altmount`): login required (admin created by `setup apply`, JWT secret from `.env`);
+  the SABnzbd API key is `api.key_override` (32 random hex characters); WebDAV has its own user/password. Like NzbDav,
+  keep its UI (host port 3000) off the tunnel.
+- **Ledger backups** on tank/backups contain the progress ledger, profile metadata, invite hashes, the audit log and
+  the **encrypted** 2FA secrets (AES-256-GCM, key derived from the install secret — `URL_SIGNING_SECRET` or
+  `appdata/evsiu-cinema/cache/.url-secret` — which is not in the backup; restoring onto a rebuilt box without that file
+  means the admin enrolls 2FA again).
 
 ## Outside this app (open items from the audit)
 

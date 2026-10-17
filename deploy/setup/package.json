@@ -16,7 +16,7 @@
     "test": "npm run build && npm run typecheck && vitest run && node scripts/contracts-md.mjs",
     "validate:compose": "node scripts/validate-compose.mjs",
     "derive:specs": "node scripts/derive-qbittorrent-spec.mjs && node scripts/build-derived-specs.mjs",
-    "shellcheck": "shellcheck -x -S style ../proxmox/*.sh ../check-tags.sh ../seed.sh"
+    "shellcheck": "shellcheck -x -S style ../proxmox/*.sh ../check-tags.sh ../seed.sh ../app-update.sh ../ledger-restore.sh ../watchdog/watchdog.sh"
   },
   "devDependencies": {
     "@types/node": "^22.18.6",

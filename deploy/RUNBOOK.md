@@ -15,10 +15,11 @@ Where the TrueNAS web shell is mentioned: it corrupts pastes over ~5 KB, so copy
 | 5 | Seed, check tags, pull, start | 5 min | 15 min |
 | 6 | Recyclarr + `evsiu-setup apply` | 5 min | 10 min |
 | 7 | The few things only a person can do | 30 min | 40 min |
-| 8 | NPM, AdGuard, Cloudflare Access, Tailscale | 20 min | 25 min |
+| 8 | NPM (HTTPS for the LAN name), AdGuard, Cloudflare Access, Tailscale split DNS | 35 min | 45 min |
 | 9 | Verification (iGPU, test title, request → play) | 20 min | 30 min |
 | 10 | Devices: S95, Vizio, Shield | 30 min | 40 min |
-| | **Total** | **≈ 2 h 50 min** | **≈ 4 h 15 min** |
+| 11 | Operations: alerts, image updates, ledger backups, TV-app downloads | 25 min | 30 min |
+| | **Total** | **≈ 3 h 30 min** | **≈ 5 h** |
 
 ESTIMATES-SETUP.md has the same for other starting points (migrating the existing TrueNAS containers, a rebuild from
 backups, a re-run).
@@ -100,8 +101,12 @@ Verify: `grep -cE '^[A-Z_]+=$' .env` lists only the generated/optional keys.
 ./check-tags.sh                          # every pinned tag exists (fix a "v" prefix in .env if one is MISSING)
 ./seed.sh                                # API keys, passwords, rclone obscured pass, qBittorrent.conf — printed: names only
                                          # (plain docker run: compose.yml refuses to interpolate until these exist)
-docker compose build evsiu-cinema        # the app image (≈ 3 min)
-docker compose pull                      # ≈ 6 GB: 4–6 min at 223 Mbps
+# the app image CI publishes is private: log in to GHCR once with a classic PAT that has ONLY read:packages
+# (GitHub → Settings → Developer settings → Tokens (classic); GHCR does not accept fine-grained tokens). Put the same
+# user/token into .env as GHCR_USER / GHCR_TOKEN for Diun (phase 11).
+echo "$GHCR_TOKEN" | docker login ghcr.io -u <github-user> --password-stdin
+docker compose pull                      # ≈ 6 GB incl. ghcr.io/evsiu/evsiu-cinema:main: 4–6 min at 223 Mbps
+./app-update.sh pull                     # pins the app's digest in .env (EVSIU_IMAGE=…@sha256:…) — rollback = one command
 docker compose up -d
 docker compose ps                        # all "healthy" within ~2 min; jellyfin/arrs wait for rclone healthy
 ```
@@ -112,6 +117,8 @@ docker exec gluetun wget -qO- https://am.i.mullvad.net/connected     # "You are 
 docker exec qbittorrent curl -s ifconfig.me ; echo                     # a Mullvad IP, not T-Mobile's
 docker compose stop gluetun; docker exec qbittorrent curl -m 5 -s ifconfig.me || echo "kill switch OK"; docker compose start gluetun
 ```
+No GHCR access yet? `EVSIU_IMAGE=evsiu-cinema:local` in `.env` and `docker compose build evsiu-cinema` (≈ 3 min) builds
+this checkout instead.
 Rollback: `docker compose down` (data stays in `/srv/appdata`); to start over: `docker compose down && rm -rf /srv/appdata/*`.
 
 ## 6. Recyclarr + `evsiu-setup apply` — 5 min hands-on, 10 min wall clock
@@ -137,13 +144,70 @@ The "Notes" block lists the manual items of phase 7. Rollback per service: each 
 - **Cleanuparr / Seerr / NzbDav / Maintainerr**: nothing (CLI-configured); change the generated admin passwords if
   you prefer your own (then update `.env`).
 
-## 8. NPM, AdGuard, Cloudflare Access, Tailscale — 20 min hands-on
-NPM (TrueNAS) proxy hosts → `http://192.168.12.91:<port>`: `cinema.evsiu.com` → 8095 (with README's
-`/api/stream/` no-buffering block), `jellyfin.evsiu.com` → 8096, `requests.evsiu.com` → 5055. AdGuard → DNS rewrites
-for the three names → NPM's LAN IP. Cloudflare: tunnel routes go to NPM only; an Access application per hostname.
-Tailscale: the existing node (or `tailscale up --advertise-routes=192.168.12.0/24` on the host) — check
-`tailscale netcheck` from a phone on cellular.
-Verify: `curl -s https://cinema.evsiu.com/api/config` from the LAN → `"mode":"live","via":"lan"`.
+## 8. NPM, AdGuard, Cloudflare Access, Tailscale — 35 min hands-on
+Goal: **one name, `https://cinema.evsiu.com`, that takes the fast LAN path at home and over Tailscale**, and only
+falls back to the Cloudflare tunnel (browse/request, no video — ACCESS.md) when Tailscale is off. HTTPS matters: the
+PWA install and the service worker only work in a secure context, and `http://192.168.12.91:8095` is not one.
+
+**8.1 A real certificate for the LAN name (NPM, DNS-01).** Cloudflare dashboard → My Profile → API Tokens → Create
+token → template *Edit zone DNS* → Zone Resources: *Include · Specific zone · evsiu.com* → create, copy. NPM (TrueNAS)
+→ SSL Certificates → Add SSL Certificate → Let's Encrypt → Domain names `evsiu.com` and `*.evsiu.com` → **Use a DNS
+Challenge** → DNS provider *Cloudflare* → credentials `dns_cloudflare_api_token = <token>` → Save. No port has to be
+open: the challenge is a TXT record, and NPM renews it by itself.
+
+**8.2 Proxy hosts** (NPM → Hosts → Proxy Hosts) → `http://192.168.12.91:<port>`, each with that certificate, *Force
+SSL*, *HTTP/2*, *Websockets support*: `cinema.evsiu.com` → 8095 (plus README's `/api/stream/` no-buffering block under
+*Advanced*), `jellyfin.evsiu.com` → 8096, `requests.evsiu.com` → 5055.
+
+**8.3 AdGuard Home** (TrueNAS) → Filters → DNS rewrites: `cinema.evsiu.com`, `jellyfin.evsiu.com`,
+`requests.evsiu.com` → `192.168.12.90` (NPM). The Nighthawk hands out AdGuard as the LAN's DNS server (DHCP → DNS).
+
+**8.4 Cloudflare**: tunnel routes go to NPM only (hard-won lesson: a route that bypasses NPM breaks the name); an
+Access application per hostname (email one-time PIN). The app refuses video that arrives through the tunnel
+(`TUNNEL_STREAMING=block`).
+
+**8.5 Tailscale: subnet router + split DNS** (this is what makes the same name take the LAN path away from home).
+1. Subnet router for the home LAN, on an always-on box — preferably **the TrueNAS host itself** (the TrueNAS Tailscale
+   app, or the node that already has 100.76.102.67), else the Proxmox host
+   (`curl -fsSL https://tailscale.com/install.sh | sh`):
+   `tailscale set --advertise-routes=192.168.12.0/24` → admin console → Machines → that machine → *Edit route
+   settings* → approve `192.168.12.0/24`. Phones, Fire TV, Android TV and Apple TV accept subnet routes automatically
+   (Linux clients need `--accept-routes`).
+2. **Split DNS**: admin console → **DNS** → Nameservers → *Add nameserver* → *Custom* → `192.168.12.90` (AdGuard) →
+   turn on **Restrict to domain** → `evsiu.com` → Save. Now a tailnet device asks AdGuard (over the subnet route) for
+   every `*.evsiu.com` name, gets the NPM LAN address, and talks to NPM through WireGuard — same certificate, same
+   URL, video allowed. Other names keep resolving normally (MagicDNS can stay on).
+3. **Who the app sees** (it caps remote streams, so it must know a Tailscale client is not on the sofa). Tailscale
+   clients have `100.64.0.0/10` addresses; the app counts those as remote. But a subnet router **source-NATs** by
+   default, so NPM may see the router's LAN IP instead. Check once: phone on cellular + Tailscale → open the app →
+   NPM → the proxy host's access log (`/data/logs/proxy-host-*_access.log` on the NPM app) shows the client address.
+   - `100.x.y.z` → nothing to do (typical when the subnet router runs on the same host as NPM).
+   - `192.168.12.N` (the router's IP) → either list the LAN *without* that address in `.env` and recreate the app, e.g.
+     for N = 89: `LAN_CIDRS=192.168.12.0/26,192.168.12.64/28,192.168.12.80/29,192.168.12.88/32,192.168.12.90/31,192.168.12.92/30,192.168.12.96/27,192.168.12.128/25`
+     → `docker compose up -d evsiu-cinema`; or (Linux subnet router only) `tailscale set --snat-subnet-routes=false`
+     plus a static route `100.64.0.0/10 → 192.168.12.N` on the Nighthawk (Advanced → Advanced Setup → Static Routes —
+     **V**, verify the menu on your firmware) so replies find their way back.
+
+**8.6 The Sausalito house (TVs without a Tailscale client).** Best: a Fire TV / Shield / Apple TV with Tailscale on
+each TV that matters (ACCESS.md) — nothing else to run. For the Samsung/LG apps themselves, add a **site-to-site
+subnet router** at Sausalito (Tailscale's "site-to-site networking" recipe): a small always-on Linux box there
+(Raspberry Pi 5, N100 mini PC, or a GL.iNet travel router with Tailscale built in) with
+`tailscale set --advertise-routes=<Sausalito LAN> --accept-routes --snat-subnet-routes=false` and IP forwarding on;
+approve its route; on the Sausalito router a static route `192.168.12.0/24 → <that box>`; in Phoenix the Linux subnet
+router also needs `--snat-subnet-routes=false` and the Nighthawk the reverse route (`<Sausalito LAN> → 192.168.12.N`).
+DNS for those TVs: point the Sausalito router's DNS at `192.168.12.90` (reachable now) or give the TVs that DNS
+server manually. **The two LANs must not overlap** — if Sausalito is also a T-Mobile gateway on `192.168.12.0/24`,
+renumber the Sausalito LAN first (e.g. `192.168.20.0/24`). These Sausalito clients arrive as their own LAN addresses:
+leave them out of `LAN_CIDRS` so the remote cap (about 8 Mbps per stream, the home upload) applies.
+
+Verify:
+```sh
+curl -s https://cinema.evsiu.com/api/config                      # from the LAN: "mode":"live","via":"lan"
+# phone on cellular, Tailscale on:   https://cinema.evsiu.com   → plays video; Safari shows the padlock
+# phone on cellular, Tailscale off:  the Cloudflare Access login, then "browse and request only"
+dig +short cinema.evsiu.com @192.168.12.90                        # 192.168.12.90
+```
+Rollback: delete the nameserver in Tailscale → DNS; un-approve the route; the tunnel path is unaffected.
 
 ## 9. Verification — 20 min hands-on
 ```sh
@@ -169,6 +233,70 @@ Atmos (TrueHD)**.
 ## 10. Devices — 30 min hands-on
 SETTINGS.md §2, row by row: S95 picture + sound, Vizio, Shield display + audio, the Jellyfin/evsiu apps.
 
+## 11. Operations — 25 min hands-on
+**Alerts on the phone (ntfy).** Install the ntfy app (iOS/Android) → subscribe to a long random topic on `ntfy.sh`
+(`evsiu-` + 32 random characters; anyone who knows the topic can read it) or to your own ntfy server (then also
+`NTFY_URL` and an access token `NTFY_TOKEN`). Put it in `.env` as `NTFY_TOPIC` → `docker compose up -d watchdog diun`.
+Test: `docker compose exec watchdog sh -c 'wget -qO- --post-data "test from evsiu" "$NTFY_URL/$NTFY_TOPIC"'` (or just
+`docker compose stop rclone` for two minutes: an "unhealthy" alert for every mount consumer, then "resolved").
+- **watchdog** (`watchdog/watchdog.sh`): every minute — any container Docker reports *unhealthy* or *restarting*
+  (rclone, NzbDav/AltMount, Jellyfin, … every service has a healthcheck), any of appdata / NVMe cache / tank/media /
+  tank/backups above `DISK_ALERT_PCT` (90 %), and the newest nightly ledger backup older than `BACKUP_MAX_AGE_H`
+  (26 h). One alert when it breaks, a reminder every 6 h while it stays broken, one "resolved".
+- **Diun**: a new release of any image this stack runs → a low-priority ntfy message. It never updates anything:
+  bump the tag in `.env`, `./check-tags.sh`, `docker compose up -d <svc>`. `GHCR_USER`/`GHCR_TOKEN` let it watch the
+  private app image. (What's Up Docker can do the same with a UI; Diun was picked for its single env-only container.)
+
+**Uptime Kuma** (already on TrueNAS): it has no REST API for creating monitors (only its Socket.IO UI protocol),
+so `docker compose run --rm setup monitors` prints the exact list — HTTP checks for every service, a keyword check of
+`https://cinema.evsiu.com/api/config` through NPM (catches an expired certificate), a DNS check of AdGuard, and two
+**Push** monitors. Settings → Notifications → Setup Notification → *Ntfy* (same topic) → apply to all. Copy the two
+push URLs into `.env` (`KUMA_PUSH_WATCHDOG`, `KUMA_PUSH_BACKUP`) → `docker compose up -d watchdog`. Kuma then also
+alerts when the whole media LXC is gone (the watchdog heartbeat stops) — the case the watchdog cannot report itself.
+
+**Updating the app** (CI pushes `ghcr.io/evsiu/evsiu-cinema:main` on every main commit; the Actions run summary shows
+the digest):
+```sh
+./app-update.sh status          # what .env pins, what runs
+./app-update.sh pull            # pull :main (or: ./app-update.sh pull ghcr.io/evsiu/evsiu-cinema:1.4), pin the digest,
+                                # recreate, wait for healthy — rolls itself back if the new one is not healthy
+./app-update.sh rollback        # back to the previous pin (history in .evsiu-image-history)
+```
+Other services: Diun tells you; change the tag in `.env`, `./check-tags.sh`, `docker compose up -d <svc>`; rollback =
+the previous tag.
+
+**Ledger backups and restore.** The app copies its state file (progress ledger, profiles, invites, audit, 2FA) every
+night at 03:30 with SQLite `VACUUM INTO` to `tank/backups/evsiu-cinema/evsiu-state-<UTC time>.db` and keeps 30
+(`STATE_BACKUP_KEEP`). Restore (tested end to end in `setup/test/ops-scripts.test.ts`):
+```sh
+./ledger-restore.sh --list      # every backup, integrity-checked, with its row counts
+./ledger-restore.sh             # newest: verify → stop app → install (current file kept as *.before-restore-*) → start → healthy
+./ledger-restore.sh evsiu-state-20261016-033000.db   # a specific night
+```
+Progress that also lives in Jellyfin (played state, resume points written back) comes back from Jellyfin by itself.
+On a rebuilt box, also restore `/srv/appdata/evsiu-cinema/cache/.url-secret` (the install secret) or the admin's 2FA
+must be enrolled again — the backup holds the 2FA secrets only encrypted with it.
+
+**TV apps from GitHub Releases (apk-fetch).** CI publishes a rolling prerelease on every main push —
+`android-latest` (Android TV / Fire TV APK) and `tv-latest` (Samsung `.wgt`, LG `.ipk`) — each with `SHA256SUMS-*`;
+version tags get versioned releases. The `apk-fetch` service downloads them every 6 h into
+`/srv/appdata/evsiu-cinema/apk`, installs only files whose SHA-256 matches, and the app serves the newest APK at
+`/get/firetv` and `/get/android`. Token: GitHub → Settings → Developer settings → Fine-grained tokens → Generate →
+Resource owner *evsiu* → *Only select repositories*: `evsiu-cinema` → Repository permissions → **Contents: Read-only**
+(Metadata: read-only is added automatically) → expiry ≤ 1 year → into `.env` as `GITHUB_RELEASE_TOKEN` →
+`docker compose up -d apk-fetch`. Check: `docker compose logs apk-fetch` ("SHA256 verified"), then
+`curl -sI http://192.168.12.91:8095/get/firetv` → `302` to `/get/evsiu-cinema-androidtv.apk`. Token expired → the
+container turns unhealthy → the watchdog tells you.
+
+**Usenet backend: NzbDav ↔ AltMount** (README "Usenet backend"). In `.env`: `USENET_BACKEND=altmount` and
+`altmount` instead of `usenet-direct` in `COMPOSE_PROFILES` → `./seed.sh` (re-points rclone, writes AltMount's
+first-run config) → `docker compose up -d --remove-orphans` → `docker compose run --rm setup apply` (creates the
+AltMount admin, replaces the *NzbDav* download client with *AltMount* in Radarr ×2, Sonarr ×2 and Sportarr) →
+`docker compose run --rm setup plan --detailed-exitcode` exits 0. Titles imported through NzbDav are symlinks into
+`/mnt/remote/nzbdav`: AltMount v0.3.2 has an NzbDav importer (`POST /api/import/nzbdav` + `migrate-symlinks`, in its
+web UI's import section — **V**, not exercised here), or let Maintainerr rotate them out and re-request what you still
+want. Back: the same three edits in reverse.
+
 ---
 
 ## Rollback / recovery quick reference
@@ -177,7 +305,11 @@ SETTINGS.md §2, row by row: S95 picture + sound, Vizio, Shield display + audio,
 | A container is unhealthy | `docker compose logs --tail 100 <svc>`; `docker compose up -d <svc>` |
 | `Transport endpoint is not connected` on /mnt/remote | `docker compose restart rclone` (it lazily unmounts first); consumers recover via rslave |
 | Wrong settings after hand edits | `docker compose run --rm setup plan` shows the drift, `apply` puts it back |
-| Bad image update | set the previous tag in `.env`, `docker compose up -d <svc>` |
+| Bad app update | `./app-update.sh rollback` |
+| Bad image update (other services) | set the previous tag in `.env`, `docker compose up -d <svc>` |
+| Progress / profiles lost or damaged | `./ledger-restore.sh --list`, then `./ledger-restore.sh [file]` |
+| No video away from home | Tailscale on? `dig +short cinema.evsiu.com` on the device's network must be `192.168.12.90` (§8.5) |
+| `/get/firetv` says "no APK published" | `docker compose logs apk-fetch` — token missing/expired, or CI has not published `android-latest` yet |
 | CT won't start (hook waits for NFS) | TrueNAS VM up? `showmount -e 192.168.12.90`; `EVSIU_NFS_TIMEOUT` default 600 s |
 | Memory pressure | MEMORY.md "What happens in each pressure scenario"; `cat /sys/fs/cgroup/lxc/120/memory.{current,high,pressure}` |
 | Back out of the LXC entirely | `pct stop 120`; the old TrueNAS containers are untouched until you remove them |

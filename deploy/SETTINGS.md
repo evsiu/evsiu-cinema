@@ -149,7 +149,7 @@ if not.
 | Setting | Value | F/J | Reason |
 |---|---|---|---|
 | Quality profiles | Recyclarr, round-6 `config/recyclarr.yml`: *Play now (WEB 2160p)* (HDR10+ boost, DD+ Atmos), *Best quality (Remux 2160p)* (TrueHD Atmos > DTS:X > …), *8K (optional)* | F | TRaSH ids checked by the app's unit tests (contracts/trash-ids.json) |
-| Download client 1 | **NzbDav** as SABnzbd, `nzbdav:3000`, priority **1**, category movies / movies-4k / tv / tv-4k | F | NzbDav's setup guide; Usenet is the fast lane |
+| Download client 1 | **NzbDav** as SABnzbd, `nzbdav:3000`, priority **1**, category movies / movies-4k / tv / tv-4k — or **AltMount** as SABnzbd, `altmount:8080`, URL base `/sabnzbd` when `USENET_BACKEND=altmount` | F | NzbDav's setup guide; AltMount v0.3.2 source (`app.Use("/sabnzbd")`); Usenet is the fast lane |
 | Download client 2 | **qBittorrent** at `gluetun:8080`, priority **2**, same categories | J | fallback when Usenet has nothing |
 | Delay profile | Usenet preferred, Usenet delay 0, torrent delay **10 min** (regular) / **60 min** (4K), bypass if highest quality | J | give Usenet a head start without making "Play now" wait long; remuxes are pre-warmed hours ahead anyway |
 | Media management | hardlinks on, propers/repacks *prefer and upgrade*, media info on, import extras (srt,ass,ssa,sub,idx,sup), delete empty folders, no recycle bin, rescan after refresh *after manual*, no chmod | J | hardlinks keep kept torrents seeding without a 2nd copy (same NFS export); no Repack/Proper custom formats in the round-6 config, so "prefer and upgrade" is the right switch (TRaSH: set "do not prefer" only when those CFs are used); NzbDav imports are symlinks, a recycle bin would only collect symlinks |

@@ -86,7 +86,7 @@ describe('seed helpers', () => {
     expect(conf).toContain('Session\\Interface=tun0');
   });
   it('generates every secret the stack needs', () => {
-    expect(Object.keys(GENERATED).sort()).toEqual(['CLEANUPARR_PASSWORD', 'JELLYFIN_ADMIN_PASSWORD', 'NZBDAV_ADMIN_PASSWORD', 'NZBDAV_API_KEY', 'NZBDAV_BACKEND_API_KEY', 'NZBDAV_WEBDAV_PASSWORD', 'PROWLARR_API_KEY', 'QBIT_PASSWORD', 'RADARR_4K_API_KEY', 'RADARR_API_KEY', 'SONARR_4K_API_KEY', 'SONARR_API_KEY']);
+    expect(Object.keys(GENERATED).sort()).toEqual(['ALTMOUNT_ADMIN_PASSWORD', 'ALTMOUNT_API_KEY', 'ALTMOUNT_JWT_SECRET', 'ALTMOUNT_WEBDAV_PASSWORD', 'CLEANUPARR_PASSWORD', 'JELLYFIN_ADMIN_PASSWORD', 'NZBDAV_ADMIN_PASSWORD', 'NZBDAV_API_KEY', 'NZBDAV_BACKEND_API_KEY', 'NZBDAV_WEBDAV_PASSWORD', 'PROWLARR_API_KEY', 'QBIT_PASSWORD', 'RADARR_4K_API_KEY', 'RADARR_API_KEY', 'SONARR_4K_API_KEY', 'SONARR_API_KEY']);
     for (const g of Object.values(GENERATED)) expect(g().length).toBeGreaterThanOrEqual(24);
   });
 });

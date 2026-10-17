@@ -6,6 +6,9 @@ import { existsSync, mkdirSync, writeFileSync, readFileSync, chownSync } from 'n
 import { dirname } from 'node:path';
 import { get, setAndPersist } from './env.js';
 import { out } from './log.js';
+import { DEFAULTS } from './desired.js';
+import { backend, profileMismatch } from './backend.js';
+import { altmountConfig, toYaml } from './services/altmount.js';
 const HEX32 = () => randomBytes(16).toString('hex');
 const HEX64 = () => randomBytes(32).toString('hex');
 const PASSWORD = () => randomBytes(18).toString('base64url');
@@ -22,6 +25,11 @@ export const GENERATED = {
     QBIT_PASSWORD: PASSWORD,
     JELLYFIN_ADMIN_PASSWORD: PASSWORD,
     CLEANUPARR_PASSWORD: PASSWORD,
+    // AltMount (USENET_BACKEND=altmount): generated for both backends so a switch is one .env edit
+    ALTMOUNT_API_KEY: HEX32, // api.key_override: AltMount honours it only at exactly 32 characters
+    ALTMOUNT_JWT_SECRET: HEX64,
+    ALTMOUNT_ADMIN_PASSWORD: PASSWORD, // ≥ 12 characters (handleRegister)
+    ALTMOUNT_WEBDAV_PASSWORD: PASSWORD,
 };
 // rclone fs/config/obscure/obscure.go (v1.75.2): AES-256-CTR with this fixed key, random IV, base64 RawURL
 const RCLONE_KEY = Buffer.from([
@@ -75,7 +83,17 @@ export function qbitConf(user, hash, savePath, iface) {
         '',
     ].join('\n');
 }
+function chownTo(env, paths) {
+    // the setup container runs as root; the services run as PUID:PGID
+    if (process.getuid?.() !== 0)
+        return;
+    const uid = Number(get(env, 'PUID', '568'));
+    const gid = Number(get(env, 'PGID', '568'));
+    for (const p of paths)
+        chownSync(p, uid, gid);
+}
 export function seed(env, appdataDir, opts) {
+    const desired = opts.desired ?? DEFAULTS;
     const res = { generated: [], wrote: [], notes: [] };
     for (const [k, gen] of Object.entries(GENERATED)) {
         if (!get(env, k)) {
@@ -83,12 +101,29 @@ export function seed(env, appdataDir, opts) {
             res.generated.push(k);
         }
     }
-    if (!get(env, 'NZBDAV_WEBDAV_USER')) {
-        setAndPersist(env, 'NZBDAV_WEBDAV_USER', 'rclone');
-        res.generated.push('NZBDAV_WEBDAV_USER');
+    for (const k of ['NZBDAV_WEBDAV_USER', 'ALTMOUNT_WEBDAV_USER']) {
+        if (!get(env, k)) {
+            setAndPersist(env, k, 'rclone');
+            res.generated.push(k);
+        }
     }
-    const pass = get(env, 'NZBDAV_WEBDAV_PASSWORD');
-    const obs = get(env, 'RCLONE_NZBDAV_PASS_OBSCURED');
+    if (!get(env, 'ALTMOUNT_ADMIN_USER'))
+        setAndPersist(env, 'ALTMOUNT_ADMIN_USER', get(env, 'JELLYFIN_ADMIN_USER', 'edison'));
+    // the rclone remote "usenet:" for the selected backend (compose reads USENET_DAV_* and USENET_MOUNT)
+    const be = backend(env, desired);
+    const derived = [
+        ['USENET_DAV_URL', be.davUrl],
+        ['USENET_DAV_USER', get(env, be.davUserEnv)],
+        ['USENET_MOUNT', be.mountDir],
+    ];
+    for (const [k, v] of derived) {
+        if (get(env, k) !== v) {
+            setAndPersist(env, k, v);
+            res.generated.push(k);
+        }
+    }
+    const pass = get(env, be.davPassEnv);
+    const obs = get(env, 'USENET_DAV_PASS_OBSCURED');
     let ok = false;
     try {
         ok = !!obs && rcloneReveal(obs) === pass;
@@ -97,23 +132,44 @@ export function seed(env, appdataDir, opts) {
         ok = false;
     }
     if (!ok) {
-        setAndPersist(env, 'RCLONE_NZBDAV_PASS_OBSCURED', rcloneObscure(pass));
-        res.generated.push('RCLONE_NZBDAV_PASS_OBSCURED');
+        setAndPersist(env, 'USENET_DAV_PASS_OBSCURED', rcloneObscure(pass));
+        res.generated.push('USENET_DAV_PASS_OBSCURED');
     }
-    const conf = `${appdataDir.replace(/\/+$/, '')}/qbittorrent/qBittorrent/qBittorrent.conf`;
+    const mismatch = profileMismatch(env, be);
+    if (mismatch)
+        res.notes.push(mismatch);
+    // docker compose's dotenv parser reads "KEY=   # text" as the value "# text" (this CLI reads it as empty)
+    const commented = env.lines.map((l) => /^\s*([A-Za-z_][A-Za-z0-9_]*)=\s+#/.exec(l)?.[1]).filter((k) => !!k);
+    if (commented.length)
+        res.notes.push(`.env: ${commented.join(', ')} — docker compose reads "KEY=   # comment" as the value "# comment": move those comments to their own line`);
+    const root = appdataDir.replace(/\/+$/, '');
+    // folders the unprivileged ops containers write to (apk-fetch → the app's /apk, watchdog state)
+    for (const dir of [`${root}/evsiu-cinema/apk`, `${root}/watchdog`]) {
+        if (!existsSync(dir)) {
+            mkdirSync(dir, { recursive: true });
+            chownTo(env, [dir]);
+            res.wrote.push(dir);
+        }
+    }
+    // AltMount's first-run config (never overwritten: AltMount rewrites it itself; `setup apply` reconciles via its API)
+    if (be.name === 'altmount') {
+        const file = `${root}/altmount/config.yaml`;
+        if (!existsSync(file)) {
+            mkdirSync(dirname(file), { recursive: true });
+            writeFileSync(file, `# written once by evsiu-setup seed (deploy/setup/src/services/altmount.ts); AltMount owns it from now on\n${toYaml(altmountConfig(desired, env))}\n`, { mode: 0o600 });
+            chownTo(env, [dirname(file), file]);
+            res.wrote.push(file);
+        }
+    }
+    const conf = `${root}/qbittorrent/qBittorrent/qBittorrent.conf`;
     const user = get(env, 'QBIT_USER', 'evsiu');
     if (!get(env, 'QBIT_USER'))
         setAndPersist(env, 'QBIT_USER', user);
     if (!existsSync(conf)) {
         mkdirSync(dirname(conf), { recursive: true });
         writeFileSync(conf, qbitConf(user, qbitPasswordHash(get(env, 'QBIT_PASSWORD')), opts.savePath, opts.iface), { mode: 0o600 });
-        // the setup container runs as root; qBittorrent (linuxserver) runs as PUID:PGID
-        if (process.getuid?.() === 0) {
-            const uid = Number(get(env, 'PUID', '568'));
-            const gid = Number(get(env, 'PGID', '568'));
-            for (const p of [dirname(dirname(conf)), dirname(conf), conf])
-                chownSync(p, uid, gid);
-        }
+        // qBittorrent (linuxserver) runs as PUID:PGID
+        chownTo(env, [dirname(dirname(conf)), dirname(conf), conf]);
         res.wrote.push(conf);
     }
     else {

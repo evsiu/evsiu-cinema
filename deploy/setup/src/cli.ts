@@ -3,6 +3,9 @@
 //   evsiu-setup seed   [--env .env] [--appdata DIR]       first run only, before `docker compose up`
 //   evsiu-setup plan   [--env .env] [--only a,b] [--skip a,b] [--detailed-exitcode] [--json]
 //   evsiu-setup apply  [--env .env] [--only a,b] [--skip a,b] [--force-secrets]
+//   evsiu-setup fetch-apk [--loop|--check]                 TV packages from GitHub Releases (env only, no .env needed)
+//   evsiu-setup ledger-restore [--list|--from latest|FILE --yes]   put a nightly state backup back (app stopped)
+//   evsiu-setup monitors [--json]                          the Uptime Kuma monitor list for this stack
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { existsSync } from 'node:fs';
@@ -12,6 +15,10 @@ import { newState, defaultClientFactory, type Ctx } from './framework.js';
 import { runAll, allServices, printNotes, type ServiceReport } from './runner.js';
 import { seed } from './seed.js';
 import { out, redact } from './log.js';
+import { backend, profileMismatch } from './backend.js';
+import { note } from './framework.js';
+import { fetchApkMain } from './fetch-apk.js';
+import { monitorsMain } from './monitors.js';
 
 interface Args {
   cmd: string;
@@ -65,12 +72,24 @@ const HELP = `evsiu-setup — idempotent configuration for the evsiu Cinema stac
           (run once before the first "docker compose up")
   plan    show what apply would change (read-only: GETs and sign-ins only)
   apply   make the changes, service by service, re-planning until each one reports no diff
+  fetch-apk        download the TV packages from GitHub Releases, SHA256SUMS-verified (--loop, --check)
+  ledger-restore   list / verify / restore the BFF's nightly state backups (--list, --from latest --yes)
+  monitors         print the Uptime Kuma monitor list (--json)
 
 options: --env FILE  --config desired.json  --appdata DIR  --only a,b  --skip a,b
          --force-secrets (re-send secrets the services mask)  --json  --detailed-exitcode (plan: 2 = changes)
-services: nzbdav qbittorrent jellyfin radarr radarr-4k sonarr sonarr-4k sportarr prowlarr bazarr cleanuparr seerr maintainerr evsiu-cinema`;
+services: nzbdav|altmount (USENET_BACKEND) qbittorrent jellyfin radarr radarr-4k sonarr sonarr-4k sportarr prowlarr bazarr cleanuparr seerr maintainerr evsiu-cinema`;
 
 export async function main(argv: string[]): Promise<number> {
+  // commands with their own options that work from the process environment alone (compose services)
+  if (argv[0] === 'fetch-apk') return fetchApkMain(argv.slice(1));
+  // node:sqlite is loaded only here (Node 22 prints an ExperimentalWarning on import)
+  if (argv[0] === 'ledger-restore') return (await import('./ledger.js')).ledgerMain(argv.slice(1));
+  if (argv[0] === 'monitors') {
+    const rest = argv.slice(1).filter((a) => a !== '--json');
+    const args = parseArgs(['monitors', ...rest]);
+    return monitorsMain(loadEnv(existsSync(args.env) ? args.env : null), argv);
+  }
   const args = parseArgs(argv);
   if (args.cmd === 'help' || args.cmd === '--help' || args.cmd === '-h') {
     out(HELP);
@@ -84,7 +103,7 @@ export async function main(argv: string[]): Promise<number> {
   const desired = loadDesired(existsSync(args.config) ? args.config : null);
   if (args.cmd === 'seed') {
     out(`seed (${args.env})`);
-    seed(env, args.appdata, { savePath: desired.qbittorrent.savePath, iface: desired.qbittorrent.interface });
+    seed(env, args.appdata, { savePath: desired.qbittorrent.savePath, iface: desired.qbittorrent.interface, desired });
     return 0;
   }
   if (args.cmd !== 'plan' && args.cmd !== 'apply') {
@@ -101,7 +120,9 @@ export async function main(argv: string[]): Promise<number> {
     appdataDir: args.appdata,
     clientFactory: defaultClientFactory,
   };
-  let services = allServices(desired);
+  const mismatch = profileMismatch(env, backend(env, desired));
+  if (mismatch) note(ctx, 'compose', 'warn', mismatch);
+  let services = allServices(desired, env);
   if (args.only.length) services = services.filter((s) => args.only.includes(s.name));
   if (args.skip.length) services = services.filter((s) => !args.skip.includes(s.name));
   out(`${args.cmd} — ${services.length} services`);

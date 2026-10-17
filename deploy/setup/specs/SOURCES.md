@@ -1,4 +1,4 @@
-# Where each API document came from (fetched 2026-10-17)
+# Where each API document came from (fetched 2026-10-17; AltMount added in round 8)
 
 ## Published (validated against as-is)
 | File | Source | sha256 (first 16) |
@@ -8,6 +8,7 @@
 | `published/sonarr-openapi.json` | Sonarr/Sonarr branch main @bc54afbd `src/Sonarr.Api.V3/openapi.json` (v4 line, matches the pinned linuxserver `main` image) | 03108f7f6b20300b |
 | `published/prowlarr-openapi.json` | Prowlarr/Prowlarr branch develop @b8d04898 `src/Prowlarr.Api.V1/openapi.json` | efe3dfb9a928658d |
 | `published/seerr-api.yml` | seerr-team/seerr tag v3.5.0 `seerr-api.yml` (identical to `contracts/seerr-api.yml`) | 9533fc4ce04a5e68 |
+| `published/altmount-openapi.yaml` | javi11/altmount (now kipsilabs/altmount) tag v0.3.2 @14ad0f52 `docs/static/openapi.yaml` (OpenAPI 3.0, server url `/api`) | 4ad2b37e453f9868 |
 | `compose-spec.json` | compose-spec/compose-spec @de284328 `schema/compose-spec.json` (draft 2020-12) | d61cc3df8c6e6a72 |
 
 Validator adaptations (test/contract/validator.ts): OAS 3.0 `nullable` without `type` (Servarr `Field.value`, Jellyfin
@@ -23,6 +24,7 @@ names the repository, commit and files read.
 | `derived/sportarr.json` | Sportarr/Sportarr @66bbf979 (v4.1.10) |
 | `derived/qbittorrent.json` | qbittorrent/qBittorrent.wiki @31ea4278 — `sources/qbittorrent-WebUI-API-5.0.md` |
 | `derived/nzbdav.json` | nzbdav-dev/nzbdav @0c7d8e21 (v0.6.4) |
+| `derived/altmount-compat.json` | javi11/altmount @14ad0f52 (v0.3.2) — only `GET /live` and `GET /sabnzbd/api`, the routes outside its published `/api` document |
 | `derived/maintainerr.json` | Maintainerr/Maintainerr @ad3911b8 (3.30.1) |
 | `derived/bazarr.json` | morpheus65535/bazarr @bfe4593b |
 | `derived/cleanuparr.json` | Cleanuparr/Cleanuparr @9f324ead (v2.10.11) |

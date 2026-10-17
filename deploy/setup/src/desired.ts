@@ -58,6 +58,8 @@ export interface Desired {
   sportarr: { url: string; rootFolder: string; category: string };
   prowlarr: { url: string; flaresolverrUrl: string; sportarrSyncCategories: number[] };
   nzbdav: { port: number; mountDir: string; libraryDir: string; categories: string[]; connections: number; streamingPriority: number };
+  /** AltMount (USENET_BACKEND=altmount): SABnzbd API at url + /sabnzbd, WebDAV at url + /webdav/ */
+  altmount: { url: string; mountDir: string; importDir: string; libraryDir: string; connections: number };
   qbittorrent: {
     url: string;
     interface: string;
@@ -121,6 +123,7 @@ export const DEFAULTS: Desired = {
   sportarr: { url: 'http://sportarr:1867', rootFolder: '/mnt/media/sports', category: 'sports' },
   prowlarr: { url: 'http://prowlarr:9696', flaresolverrUrl: 'http://flaresolverr:8191/', sportarrSyncCategories: [5000, 5040, 5045, 5060] },
   nzbdav: { port: 3000, mountDir: '/mnt/remote/nzbdav', libraryDir: '/mnt/media', categories: ['movies', 'movies-4k', 'tv', 'tv-4k', 'sports'], connections: 20, streamingPriority: 80 },
+  altmount: { url: 'http://altmount:8080', mountDir: '/mnt/remote/altmount', importDir: '/mnt/media/.altmount/completed', libraryDir: '/mnt/media', connections: 20 },
   qbittorrent: {
     url: 'http://gluetun:8080',
     interface: 'tun0',

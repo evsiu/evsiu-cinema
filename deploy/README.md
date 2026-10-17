@@ -12,22 +12,28 @@ the NAS**: the sandbox that built it cannot reach 192.168.12.x, Docker Hub or GH
 | [SETTINGS.md](SETTINGS.md) | every setting for picture, audio, speed, efficiency — per service and device, fact vs judgment, sources |
 | [MEMORY.md](MEMORY.md) | the shared 96 GB: why an LXC, page cache vs tmpfs (measured), the RAM table with the AI VM on/off |
 | [proxmox/](proxmox/README.md) | `host-tuning.sh`, `create-lxc.sh`, hookscripts, `lxc-bootstrap.sh` (`--dry-run`, shellcheck-clean) |
-| [compose.yml](compose.yml) + [.env.example](.env.example) | the whole stack, 22 services, pinned tags |
+| [compose.yml](compose.yml) + [.env.example](.env.example) | the whole stack, 26 services, pinned tags |
 | [check-tags.sh](check-tags.sh) | verifies every pinned tag exists in its registry (run first on the NAS) |
 | [seed.sh](seed.sh) | runs `evsiu-setup seed` with plain `docker run` (compose refuses to start until the generated secrets exist) |
-| [setup/](setup/) | `evsiu-setup` — Node 22 TypeScript CLI: `seed`, `plan`, `apply`; specs, fakes, contract tests ([CONTRACTS.md](setup/CONTRACTS.md)) |
+| [app-update.sh](app-update.sh) | pull the app image CI publishes, pin its digest in `.env`, recreate, auto-rollback if unhealthy; `rollback` |
+| [ledger-restore.sh](ledger-restore.sh) | list / verify / restore the app's nightly state backups (stop → restore → start → healthy) |
+| [watchdog/watchdog.sh](watchdog/watchdog.sh) | the `watchdog` service: unhealthy containers, disk > 90 %, stale backup → ntfy; Uptime Kuma pushes |
+| [setup/](setup/) | `evsiu-setup` — Node TypeScript CLI: `seed`, `plan`, `apply`, `fetch-apk`, `ledger-restore`, `monitors`; specs, fakes, contract tests ([CONTRACTS.md](setup/CONTRACTS.md)) |
 
 ## The stack (compose.yml)
 
 `gluetun` (Mullvad WireGuard, kill switch) → `qbittorrent` (network_mode `service:gluetun`, bound to `tun0`) ·
-`nzbdav` (profile `usenet-direct`) or `gluetun-usenet` + `nzbdav-vpn` (profile `usenet-vpn`) · `rclone` (FUSE mount of
-NzbDav's WebDAV at `/mnt/remote/nzbdav`; healthy only when the mount is up — Jellyfin, the *arrs, Bazarr and the app
-wait for it with `service_healthy` + `restart: true`) · `jellyfin` (`/dev/dri/renderD128`, 2 GB tmpfs `/transcode`,
+the Usenet backend: `nzbdav` (profile `usenet-direct`), `gluetun-usenet` + `nzbdav-vpn` (profile `usenet-vpn`) or
+`altmount` (profile `altmount`) · `rclone` (FUSE mount of the backend's WebDAV — remote `usenet:` — at
+`/mnt/remote/nzbdav` or `/mnt/remote/altmount`; healthy only when the mount is up — Jellyfin, the *arrs, Bazarr and the
+app wait for it with `service_healthy` + `restart: true`) · `jellyfin` (`/dev/dri/renderD128`, 2 GB tmpfs `/transcode`,
 cache on NVMe) · `seerr` · `radarr`, `radarr-4k`, `sonarr`, `sonarr-4k`, `sportarr` · `prowlarr`, `flaresolverr` ·
 `bazarr` · `recyclarr` (daily cron, round-6 `config/recyclarr.yml`) · `cleanuparr` · `maintainerr` · `evsiu-cinema`
-(built from this repo; `/mnt/remote` read-only, NVMe head files + 2 GB pinned tmpfs, PSI / cgroup / host-meminfo
-mounts) · `fastchannels` (profile `fast`, FAST-channel M3U + XMLTV for Jellyfin Live TV) · `setup` (profile `setup`, runs
-the CLI on the stack's network). Every service: pinned tag from `.env`, `mem_limit` + `mem_reservation`, healthcheck
+(`ghcr.io/evsiu/evsiu-cinema`, the image CI publishes — digest-pinned by `app-update.sh`, or built locally;
+`/mnt/remote` read-only, NVMe head files + 2 GB pinned tmpfs, PSI / cgroup / host-meminfo mounts, the TV packages at
+`/apk`) · `fastchannels` (profile `fast`, FAST-channel M3U + XMLTV for Jellyfin Live TV) · `apk-fetch` (TV packages from
+the GitHub Releases, SHA256SUMS-verified) · `watchdog` (→ ntfy) · `diun` (new image releases → ntfy) · `setup` (profile
+`setup`, runs the CLI on the stack's network). Every service: pinned tag from `.env`, `mem_limit` + `mem_reservation`, healthcheck
 (or the image's own), `restart: unless-stopped`, compressed rotated logs (local driver, 10 MB × 5).
 
 HDHomeRun note: Docker bridge networking can't receive the tuner's UDP discovery broadcast, so it is added by IP
@@ -43,7 +49,8 @@ git tag; **`./check-tags.sh` confirms them against the registries on the NAS**.
 |---|---|---|---|
 | Gluetun | `qmcgaw/gluetun` | `v3.41.3` | qdm12/gluetun v3.41.3 |
 | qBittorrent | `lscr.io/linuxserver/qbittorrent` | `5.2.4_v2.0.15-ls480` | qBittorrent 5.2.4 / libtorrent 2.0.15 |
-| NzbDav | `nzbdav/nzbdav` | `0.6.4` | v0.6.4 (version.txt) |
+| NzbDav | `nzbdav/nzbdav` (`NZBDAV_IMAGE`) | `0.6.4` | v0.6.4 (version.txt); nzbdav-dev/nzbdav's release job pushes the same tags to Docker Hub `nzbdav/nzbdav` and `ghcr.io/nzbdav-dev/nzbdav` — both names are right |
+| AltMount | `ghcr.io/javi11/altmount` (`ALTMOUNT_IMAGE`) | `v0.3.2` | v0.3.2 (2026-07-18), newest tag; repo now `kipsilabs/altmount` (README image `ghcr.io/kipsilabs/altmount`); release job also pushes `laris11/altmount` |
 | rclone | `rclone/rclone` | `1.75.2` | v1.75.2 |
 | Jellyfin | `jellyfin/jellyfin` | `12.2.0` | v12.2 (OpenAPI x-jellyfin-version 12.2.0; @jellyfin/sdk 1.0.x targets 12.x, the app uses sdk 1.0.0) |
 | Seerr | `ghcr.io/seerr-team/seerr` | `v3.5.0` | v3.5.0 |
@@ -57,18 +64,53 @@ git tag; **`./check-tags.sh` confirms them against the registries on the NAS**.
 | Cleanuparr | `ghcr.io/cleanuparr/cleanuparr` | `2.10.11` | v2.10.11 |
 | Maintainerr | `ghcr.io/maintainerr/maintainerr` | `3.30.1` | v3.30.1 |
 | FastChannels | `ghcr.io/kineticman/fastchannels` | `v5.6.0` | v5.6.0 |
-| Node (setup CLI) | `node` | `22.22.0-alpine` | Node 22 LTS |
-| evsiu-cinema | built locally | `local` | this repo |
+| Node (setup CLI, apk-fetch) | `node` | `22.22.0-alpine` | Node 22 LTS (see "node:sqlite" below) |
+| Docker CLI (watchdog) | `docker` | `29.9.1-cli` | docker-library `docker` 29.9.1 (Alpine 3.24) |
+| Diun | `crazymax/diun` | `4.33.0` | crazy-max/diun v4.33.0 |
+| evsiu-cinema | `ghcr.io/evsiu/evsiu-cinema` (`EVSIU_IMAGE`) | `main` → pinned digest | this repo's docker.yml (tags `main`, `latest`, `sha-<short>`, `<version>`) |
 
-### NzbDav is unmaintained — read this
-`nzbdav-dev/nzbdav`'s README now says *"This project is no longer maintained"* and points to community forks
-(`infinidysk/infinidysk` v1.6.2, `qooode/nzbdavex` v1.2.0) and similar projects (`javi11/altmount` v0.3.2,
-`sirrobot01/decypharr`). v0.6.4 is pinned because the whole design (and RAM-CACHE.md's measurements) is built on it, and
-because it contains the fix for the auth bypass reported on 2026-03-17 (affected 0.2.46–0.6.1). Keep NzbDav off the
-tunnel (it is: LAN/Tailscale only). Before relying on it long-term, evaluate a fork that keeps NzbDav's SABnzbd API and
-WebDAV layout — the bundle only depends on: the SABnzbd-compatible API, `/api/get-config` + `/api/update-config`, the
-`.ids` / `completed-symlinks` layout and symlink imports. The CLI's NzbDav step is isolated in
-`setup/src/services/nzbdav.ts` with its own derived spec.
+### Usenet backend: NzbDav (unmaintained) or AltMount
+`nzbdav-dev/nzbdav`'s README says *"This project is no longer maintained"* (last commit 2026-09-03) and points to forks
+(`infinidysk/infinidysk` v1.6.2, `qooode/nzbdavex` v1.2.0) and similar projects (`javi11/altmount`, `sirrobot01/decypharr`).
+v0.6.4 stays the default because RAM-CACHE.md's measurements are built on it and it has the fix for the 2026-03-17 auth
+bypass (0.2.46–0.6.1). Keep it off the tunnel (it is: LAN/Tailscale only).
+
+**AltMount is the tested alternative, one `.env` switch away** (`USENET_BACKEND=altmount` + profile `altmount`;
+RUNBOOK §11). Why AltMount over a fork: actively maintained (commits through 2026-10-16), and it publishes an OpenAPI
+3.0 document, so the CLI's AltMount step is validated against a **published** spec (`setup/specs/published/
+altmount-openapi.yaml`, v0.3.2) rather than a reading of source. Checked against its v0.3.2 source (14ad0f52) for the
+parts the stack depends on:
+- **Sonarr/Radarr SABnzbd API**: `app.Use("/sabnzbd")` → the *arrs use urlBase `/sabnzbd` (they call `<urlBase>/api`);
+  modes `addfile addurl queue history get_config version status pause resume switch`; `version` answers 4.5.0, so the
+  *arrs take the SABnzbd ≥ 2 path (`get_config` → `misc.complete_dir`, which AltMount returns as an absolute path, so
+  `fullstatus` — not implemented — is never needed). `retry` is not implemented (only used for manual retries of failed
+  jobs). Auth: `apikey` = `api.key_override`, honoured **only at exactly 32 characters** (`internal/api/parsers.go`;
+  its sample config says 33 — wrong), so seed generates 32 hex characters.
+- **Sportarr**: download-client type 5 (`Sabnzbd`) instead of 9 (`NZBdav`), same urlBase/key.
+- **rclone WebDAV**: `/webdav/` on port 8080 with `webdav.user`/`password` → rclone mounts it at `/mnt/remote/altmount`;
+  AltMount's own FUSE/rclone mount stays off (`mount_type: none`).
+- **Symlink imports**: `import_strategy: SYMLINK`, `import_dir: /mnt/media/.altmount/completed` (on tank/media, same
+  path in every container), targets under `mount_path: /mnt/remote/altmount` — the shape of NzbDav's completed-symlinks.
+- **Setup**: seed writes `appdata/altmount/config.yaml` once (provider + password, WebDAV password, key_override, JWT
+  secret via env); `setup apply` creates the admin (`/api/auth/register`, first user only, password ≥ 12), logs in (JWT
+  cookie) and keeps `sabnzbd`, `import`, `mount_path`, `health`, `webdav`, `auth`, `arrs` and the provider in line with
+  `PATCH /api/config/{section}` / `POST|PUT /api/providers`. Spec drift found: `POST /auth/register` is documented 201,
+  the handler answers 200 (`RespondSuccess`) — the CLI accepts both.
+- **Not verified here**: real streaming performance vs NzbDav (RAM-CACHE.md numbers are NzbDav's), the GHCR namespace
+  for v0.3.2 after the repo moved (→ `check-tags.sh`; fallbacks in `.env.example`), AltMount's NzbDav importer.
+
+### node:sqlite (the app's state file) — status and the Node pin
+Read from nodejs/node's `doc/api/sqlite.md` at each line's newest tag (2026-10-17): **Node 22.23.3** — *Stability 1.1,
+Active development*, no flag since 22.13 but every import prints an `ExperimentalWarning` (the Dockerfile hides it);
+**Node 24.22.0** — *Stability 1.2, Release candidate* since v24.15.0 (still listed as an experimental module, so the
+warning stays); Node 26 the same. Release schedule: 22 is maintenance LTS until 2027-04-30; 24 becomes maintenance
+LTS on 2026-10-20 and is supported until 2028-04-30. The API the app uses (`DatabaseSync`, `prepare`, `exec`,
+`VACUUM INTO`, `readOnly`) is the same on both. **Recommendation: build the app on `node:24.22.0-alpine`** (both
+Dockerfile stages; the coordinator owns the Dockerfile) — the release-candidate line with two more years of support —
+and keep `NODE_TAG=22.22.0-alpine` for the CLI until then (the CLI only touches node:sqlite in `ledger-restore`, loaded
+lazily). The alternative if node:sqlite ever regresses: `better-sqlite3` (stable, synchronous like `DatabaseSync`,
+prebuilt musl binaries, but a native addon to keep in step with the Node ABI). The restore path does not depend on the
+choice: backups are plain SQLite files.
 
 ## evsiu-setup (the CLI)
 
@@ -77,8 +119,15 @@ WebDAV layout — the bundle only depends on: the SABnzbd-compatible API, `/api/
 docker compose run --rm setup plan        # read-only diff (GETs + sign-ins); secrets shown as ‹secret›
 docker compose run --rm setup apply       # service by service, re-planning until each one reports no diff
 docker compose run --rm setup plan --only jellyfin,seerr --detailed-exitcode   # exit 2 = changes pending
+docker compose run --rm setup monitors    # the Uptime Kuma monitor list for this stack (--json)
+docker compose run --rm setup ledger-restore --list    # the nightly state backups, integrity-checked (ledger-restore.sh)
 ```
-Order: NzbDav → qBittorrent → Jellyfin (wizard, admin, 4 API keys written to `.env`, encoding, 8 libraries, Live TV,
+`apk-fetch` runs the same CLI (`fetch-apk --loop`) as its own service. `seed` also derives the rclone remote for the
+selected backend (`USENET_DAV_URL`, `USENET_DAV_USER`, `USENET_DAV_PASS_OBSCURED`, `USENET_MOUNT`), writes AltMount's
+first-run config when that backend is selected, creates the folders the unprivileged ops containers write to, and warns
+when `COMPOSE_PROFILES` does not match `USENET_BACKEND` or when a `.env` line has `KEY=   # comment` (docker compose
+reads that comment as the value — measured, Compose v5.5.1).
+Order: NzbDav or AltMount (USENET_BACKEND) → qBittorrent → Jellyfin (wizard, admin, 4 API keys written to `.env`, encoding, 8 libraries, Live TV,
 Intro Skipper, profiles) → Radarr ×2, Sonarr ×2 (tags, root folders, NzbDav prio 1 + qBittorrent prio 2, Usenet-first
 delay profile, media management, TRaSH Jellyfin naming, completed download handling, Connect → Jellyfin) → Sportarr →
 Prowlarr (FlareSolverr proxy, app sync ×5) → Bazarr → Cleanuparr → Seerr (Jellyfin auth, library sync, regular + 4K
@@ -92,18 +141,22 @@ API keys that only exist in config files (Sportarr `config.xml`, Bazarr `config.
 
 | Check | Result |
 |---|---|
-| `compose.yml` against the official **compose-spec JSON schema** (compose-spec/compose-spec@de284328, draft 2020-12) | **valid** (22 services, interpolated with `.env.example`) |
-| **`docker compose config`** (Docker Compose v5.5.1, preinstalled in the sandbox — the GitHub release binary was not needed) for profiles `usenet-direct,fast` / `usenet-vpn` / `+setup` | **ok** — 19 / 19 / 20 services resolved |
+| `compose.yml` against the official **compose-spec JSON schema** (compose-spec/compose-spec@de284328, draft 2020-12) | **valid** (26 services, interpolated with `.env.example`) |
+| **`docker compose config`** (Docker Compose v5.5.1, preinstalled in the sandbox — the GitHub release binary was not needed) for profiles `usenet-direct,fast` / `usenet-vpn` / `+setup` / `altmount,fast` | **ok** — 22 / 22 / 23 / 22 services resolved; plus a **filled + seeded `.env`** for both backends (`test/ops-compose.test.ts`: rclone remote, `/apk`, GHCR image, ops services, no unresolved `${…}`) |
 | House rules (pinned tags, limits, healthchecks, log rotation, restart, networks, mount ordering) | **0 problems** |
-| The raw `.env.example` through docker compose's own dotenv parser (inline comments, `KEY=   # comment`) | **ok** — values parse as intended |
-| **shellcheck** 0.11.0 (`-x -S style`, all severities) on 7 scripts | **clean**; `--dry-run` of host-tuning and create-lxc completes; lib.sh helpers proven idempotent (2nd run: 0 changes) |
-| **Contract tests** (vitest, `npm test` in setup/) | **35 tests passed** (unit 17, end-to-end 10, validators 8). 1 303 requests in the end-to-end runs, **0 invalid**: 138 distinct operations validated against **published** OpenAPI documents (Jellyfin 12.2, Radarr, Sonarr, Prowlarr, Seerr v3.5.0), 45 against schemas **derived from source**; fake responses also spec-valid |
-| Idempotence | seed → plan → apply → **plan = no changes** (after the one Jellyfin restart for the plugin); a drift run (25 hand edits across all services) → plan shows them → apply → plan clean |
+| The raw `.env.example` through docker compose's own dotenv parser | **ok** — and found a real bug: Compose reads `KEY=   # comment` as the value `# comment` (10 existing lines; the one compose interpolates, `MULLVAD_USENET_WG_PRIVATE_KEY`, would have handed gluetun-usenet a comment as its WireGuard key — the CLI itself read them as empty). Comments moved above their keys; the validator now fails on any such line or any env value starting `# ` |
+| **shellcheck** 0.11.0 (`-x -S style`, all severities) on 10 scripts | **clean**; `--dry-run` of host-tuning and create-lxc completes; lib.sh helpers proven idempotent (2nd run: 0 changes); watchdog, app-update and ledger-restore run for real against a stub `docker` |
+| **actionlint** (all 5 workflows, with shellcheck) | **clean** |
+| **Contract tests** (vitest, `npm test` in setup/) | **60 tests passed** (unit 17, end-to-end 10, validators 8, AltMount e2e + backend switch 9, fetch-apk 8, ledger/watchdog/wrappers 6, filled-env compose 2). 1 927 requests, **0 invalid**: 145 distinct operations validated against **published** OpenAPI documents (Jellyfin 12.2, Radarr, Sonarr, Prowlarr, Seerr v3.5.0, AltMount v0.3.2), 47 against schemas **derived from source**; fake responses also spec-valid |
+| Idempotence | seed → plan → apply → **plan = no changes** (after the one Jellyfin restart for the plugin); a drift run (25 hand edits across all services) → plan shows them → apply → plan clean; the same for the AltMount backend, and NzbDav → AltMount switch (old clients deleted, plan clean) |
+| Ledger restore | the app's own `StateDb.backup()` → rows deleted → `ledger-restore` → all 25 rows back, replaced file kept; refuses a truncated/non-SQLite backup and a live (non-empty WAL) database |
+| fetch-apk | fake GitHub API with 302 → storage (token never sent there); checksum mismatch / unlisted asset / no SHA256SUMS / 401 / 404 → nothing installed, old file kept; healthcheck goes unhealthy after missed passes |
 | No secret in output | every generated/stored secret checked absent from seed/plan/apply/`--json` output |
 | Page cache vs tmpfs under a cgroup limit | measured (MEMORY.md): cache reclaimed, no OOM; anonymous and tmpfs → OOM kill |
 
 ### Calls with no published spec (validated against derived schemas only)
-- **Sportarr**: `GET /api/system/status`, `GET/POST /api/rootfolder`, `GET/POST/PUT /api/downloadclient[/{id}]`, `GET/POST/PUT /api/notification[/{id}]`
+- **Sportarr**: `GET /api/system/status`, `GET/POST /api/rootfolder`, `GET/POST/PUT/DELETE /api/downloadclient[/{id}]`, `GET/POST/PUT /api/notification[/{id}]`
+- **AltMount** (outside its published /api document): `GET /live`, `GET /sabnzbd/api`
 - **qBittorrent**: `POST /api/v2/auth/login`, `GET /api/v2/app/preferences`, `POST /api/v2/app/setPreferences`, `GET /api/v2/torrents/categories`, `POST /api/v2/torrents/createCategory`, `POST /api/v2/torrents/editCategory` (schema generated from the official wiki's preferences table)
 - **NzbDav**: `POST /api/is-onboarding`, `/api/create-account`, `/api/get-config`, `/api/update-config`
 - **Maintainerr**: `GET/PATCH /api/settings`, `POST /api/settings/jellyfin`, `POST /api/settings/seerr`, `GET/POST /api/settings/{radarr|sonarr|sportarr}`, `PUT /api/settings/{kind}/{id}`, `GET/POST/PUT /api/rules` (its Swagger exists only at runtime)
@@ -118,7 +171,13 @@ behaviour beyond what the specs and source say; Docker-in-LXC overlay2 on this Z
 Gluetun (`MULLVAD_CITIES`); the S95/Vizio/Shield menu names (SETTINGS.md marks them **V**); whether an Intro Skipper build
 for Jellyfin 12 exists in its repository.
 
-## Notes for the app (round-7 BFF)
+## Notes for the app (round-7 BFF, round-8 additions)
+Round 8: `ANDROID_APK_DIR=/apk` (kept current by apk-fetch: `evsiu-cinema-androidtv.apk` from `android-latest`,
+`evsiu-cinema-androidtv-<version>.apk` from version tags; debug builds are not fetched; `.ipk`/`.wgt` sit next to them;
+`.evsiu-releases.json` + `.fetch-status.json` are its manifest/status), `ANDROID_APK_PATH` / `ANDROID_APK_URL` passed
+through (empty = unset), `STATE_BACKUP_KEEP=30`, `RCLONE_MOUNT_ROOT=${USENET_MOUNT}`, `LAN_CIDRS=${LAN_CIDRS}`,
+image `${EVSIU_IMAGE}`. The rclone VFS metadata mount moved to `${CACHE}/rclone/vfsMeta/usenet` (remote renamed
+`nzbdav:` → `usenet:`).
 `compose.yml` passes the memory-controller inputs as `MEM_MEMINFO`, `MEM_HOST_MEMINFO`, `MEM_CGROUP_DIR`, `MEM_PSI`,
 `MEM_FLOOR_GB`, and the head store as `HEADSTORE_DIR` (NVMe, page cache) / `HEADSTORE_PINNED_DIR` +
 `HEADSTORE_PINNED_GB` (tmpfs) — MEMORY.md, last section. Rename in compose.yml if the BFF uses other names. Also corrected
@@ -127,7 +186,7 @@ versus `compose.example.yml`: `TRUSTED_PROXIES` = NPM on TrueNAS (192.168.12.90/
 
 ## Developing the bundle
 ```sh
-cd deploy/setup && npm ci && npm test       # build, typecheck, 35 tests, regenerate CONTRACTS.md
+cd deploy/setup && npm ci && npm test       # build, typecheck, 60 tests, regenerate CONTRACTS.md
 npm run validate:compose                    # schema + docker compose config + house rules
 npm run shellcheck
 npm run derive:specs                        # regenerate specs/derived/*.json (qBittorrent from the stored wiki page)

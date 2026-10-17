@@ -12,7 +12,12 @@ npm ci && npm ci --prefix clients/webos      # root deps + @webos-tools/cli 3.2.
 node clients/webos/build-webos.mjs           # → dist/webos/ and dist/webos-ipk/com.evsiu.cinema_<version>_all.ipk
 ```
 
-CI builds the same thing (`.github/workflows/tizen-webos.yml`, artifact `webos-ipk`; attached to `v*` releases).
+CI builds the same thing (`.github/workflows/tizen-webos.yml`, artifact `webos-ipk`): every push to `main` refreshes the
+`tv-latest` prerelease (`.ipk` + Samsung `.wgt` + `SHA256SUMS-tv`), `v*` tags attach them to the versioned release. The
+NAS's `apk-fetch` keeps a verified copy in `/srv/appdata/evsiu-cinema/apk` too.
+
+Away from home: webOS has no Tailscale app. Use a Fire TV/Shield with Tailscale on that TV, or the site-to-site subnet
+router in deploy/RUNBOOK.md §8.6.
 
 ## Install on the TV (Developer Mode)
 

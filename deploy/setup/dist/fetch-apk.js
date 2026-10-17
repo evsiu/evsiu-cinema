@@ -1,0 +1,237 @@
+// `evsiu-setup fetch-apk` — keeps the TV packages that /get/firetv (and friends) serve in step with CI.
+// Downloads the assets of this PRIVATE repository's GitHub Releases (the rolling prereleases `android-latest` /
+// `tv-latest` that android.yml and tizen-webos.yml publish on every main push, or "latest" = newest versioned release)
+// with a fine-grained read-only token, verifies every file against the release's SHA256SUMS, and drops it into APK_DIR
+// atomically (".part" then rename, so the app never sees half a file and never serves an unverified one).
+//   fetch-apk            one pass (exit 1 on any problem)
+//   fetch-apk --loop     a pass every APK_FETCH_INTERVAL (compose service "apk-fetch")
+//   fetch-apk --check    healthcheck: 0 when disabled (no token) or the last good pass is recent enough
+// Env: GITHUB_RELEASE_TOKEN, GITHUB_RELEASE_REPO (owner/name), APK_RELEASE_TAGS (comma list), APK_DIR,
+//      APK_FETCH_INTERVAL (6h, 30m, 3600), APK_INCLUDE_DEBUG (true → also *-debug.apk), GITHUB_API_URL (tests).
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { out, registerSecret } from './log.js';
+const MANIFEST = '.evsiu-releases.json';
+const STATUS = '.fetch-status.json';
+const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const PACKAGE = /\.(apk|ipk|wgt)$/i;
+const SUMS_NAME = /^SHA256SUMS(-[a-z0-9]+)?$/;
+export function optionsFromEnv(env = process.env) {
+    return {
+        token: env.GITHUB_RELEASE_TOKEN ?? '',
+        repo: env.GITHUB_RELEASE_REPO || 'evsiu/evsiu-cinema',
+        tags: (env.APK_RELEASE_TAGS || 'android-latest,tv-latest').split(',').map((s) => s.trim()).filter(Boolean),
+        dir: env.APK_DIR || '/apk',
+        apiUrl: (env.GITHUB_API_URL || 'https://api.github.com').replace(/\/+$/, ''),
+        includeDebug: env.APK_INCLUDE_DEBUG === 'true',
+        intervalMs: parseInterval(env.APK_FETCH_INTERVAL || '6h'),
+    };
+}
+export function parseInterval(s) {
+    const m = /^(\d+)\s*(s|m|h|d)?$/.exec(s.trim());
+    if (!m)
+        throw new Error(`APK_FETCH_INTERVAL: cannot parse "${s}" (use e.g. 6h, 30m, 3600)`);
+    const n = Number(m[1]);
+    const unit = { s: 1, m: 60, h: 3600, d: 86400 }[(m[2] ?? 's')];
+    return Math.max(60, n * unit) * 1000;
+}
+export function parseSums(text) {
+    const sums = new Map();
+    for (const line of text.split(/\r?\n/)) {
+        const m = /^([a-f0-9]{64})\s+\*?(?:\.\/)?(\S.*)$/i.exec(line.trim());
+        if (m)
+            sums.set(m[2].trim(), m[1].toLowerCase());
+    }
+    return sums;
+}
+const sha256 = (b) => createHash('sha256').update(b).digest('hex');
+function readJson(path, fallback) {
+    try {
+        return JSON.parse(readFileSync(path, 'utf8'));
+    }
+    catch {
+        return fallback;
+    }
+}
+function writeAtomic(path, data, mode = 0o644) {
+    const tmp = `${path}.part`;
+    writeFileSync(tmp, data, { mode });
+    renameSync(tmp, path);
+}
+export async function fetchReleases(o) {
+    const rep = { ok: true, disabled: false, downloaded: [], unchanged: [], removed: [], problems: [] };
+    mkdirSync(o.dir, { recursive: true });
+    if (!o.token) {
+        rep.disabled = true;
+        writeStatus(o.dir, rep);
+        return rep;
+    }
+    registerSecret(o.token);
+    const f = o.fetchImpl ?? fetch;
+    const auth = { Authorization: `Bearer ${o.token}`, 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'evsiu-apk-fetch' };
+    const download = async (asset) => {
+        // the asset API answers 302 to a short-lived storage URL: follow it WITHOUT the token
+        let res = await f(asset.url, { headers: { ...auth, Accept: 'application/octet-stream' }, redirect: 'manual', signal: AbortSignal.timeout(10 * 60_000) });
+        if ([301, 302, 303, 307, 308].includes(res.status)) {
+            const loc = res.headers.get('location');
+            if (!loc)
+                throw new Error(`${asset.name}: redirect without Location`);
+            res = await f(loc, { headers: { 'User-Agent': 'evsiu-apk-fetch' }, signal: AbortSignal.timeout(10 * 60_000) });
+        }
+        if (!res.ok)
+            throw new Error(`${asset.name}: HTTP ${res.status}`);
+        return Buffer.from(await res.arrayBuffer());
+    };
+    const manifestPath = join(o.dir, MANIFEST);
+    const manifest = readJson(manifestPath, {});
+    for (const tag of o.tags) {
+        const path = tag === 'latest' ? `/repos/${o.repo}/releases/latest` : `/repos/${o.repo}/releases/tags/${encodeURIComponent(tag)}`;
+        let release;
+        try {
+            const res = await f(`${o.apiUrl}${path}`, { headers: { ...auth, Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(60_000) });
+            if (res.status === 404)
+                throw new Error(`release "${tag}" not found (CI has not published it yet, or the token cannot read ${o.repo})`);
+            if (res.status === 401 || res.status === 403)
+                throw new Error(`release "${tag}": HTTP ${res.status} — GITHUB_RELEASE_TOKEN expired or lacks Contents: read on ${o.repo}`);
+            if (!res.ok)
+                throw new Error(`release "${tag}": HTTP ${res.status}`);
+            release = (await res.json());
+        }
+        catch (e) {
+            rep.problems.push(e.message);
+            continue;
+        }
+        // SHA256SUMS, or one per workflow on a shared versioned release (SHA256SUMS-android, SHA256SUMS-tv)
+        const sumsAssets = release.assets.filter((a) => SUMS_NAME.test(a.name));
+        if (!sumsAssets.length) {
+            rep.problems.push(`release "${tag}" has no SHA256SUMS asset: nothing is installed without a checksum`);
+            continue;
+        }
+        const sums = new Map();
+        let sumsOk = true;
+        for (const sa of sumsAssets) {
+            try {
+                for (const [k, v] of parseSums((await download(sa)).toString('utf8')))
+                    sums.set(k, v);
+            }
+            catch (e) {
+                rep.problems.push(`release "${tag}": ${sa.name}: ${e.message}`);
+                sumsOk = false;
+            }
+        }
+        if (!sumsOk)
+            continue;
+        const files = [];
+        let tagOk = true;
+        for (const a of release.assets) {
+            if (!PACKAGE.test(a.name))
+                continue;
+            if (!o.includeDebug && /-debug\.apk$/i.test(a.name))
+                continue;
+            if (!SAFE_NAME.test(a.name)) {
+                rep.problems.push(`release "${tag}": refusing asset name ${JSON.stringify(a.name)}`);
+                tagOk = false;
+                continue;
+            }
+            const want = sums.get(a.name);
+            if (!want) {
+                rep.problems.push(`release "${tag}": ${a.name} is not listed in SHA256SUMS — skipped`);
+                tagOk = false;
+                continue;
+            }
+            const dest = join(o.dir, a.name);
+            if (existsSync(dest) && sha256(readFileSync(dest)) === want) {
+                rep.unchanged.push(a.name);
+                files.push({ name: a.name, sha256: want, size: a.size ?? 0 });
+                continue;
+            }
+            try {
+                const body = await download(a);
+                const got = sha256(body);
+                if (got !== want) {
+                    rep.problems.push(`release "${tag}": ${a.name} checksum mismatch (got ${got.slice(0, 12)}…, SHA256SUMS says ${want.slice(0, 12)}…) — not installed`);
+                    tagOk = false;
+                    continue;
+                }
+                writeAtomic(dest, body);
+                rep.downloaded.push(a.name);
+                files.push({ name: a.name, sha256: want, size: body.length });
+            }
+            catch (e) {
+                rep.problems.push(`release "${tag}": ${e.message}`);
+                tagOk = false;
+            }
+        }
+        if (!files.length) {
+            rep.problems.push(`release "${tag}" has no installable package (.apk/.ipk/.wgt) listed in SHA256SUMS`);
+            continue;
+        }
+        // files this tag delivered last time but not any more (e.g. a renamed asset) are removed — never other files
+        if (tagOk) {
+            const keep = new Set([...files.map((x) => x.name), ...Object.entries(manifest).filter(([t]) => t !== tag).flatMap(([, m]) => m.files.map((x) => x.name))]);
+            for (const old of manifest[tag]?.files ?? []) {
+                if (!keep.has(old.name) && SAFE_NAME.test(old.name) && existsSync(join(o.dir, old.name))) {
+                    unlinkSync(join(o.dir, old.name));
+                    rep.removed.push(old.name);
+                }
+            }
+        }
+        manifest[tag] = { release: release.tag_name, published_at: release.published_at, files };
+    }
+    writeAtomic(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
+    rep.ok = rep.problems.length === 0;
+    writeStatus(o.dir, rep);
+    return rep;
+}
+function writeStatus(dir, rep) {
+    const prev = readJson(join(dir, STATUS), {});
+    const now = new Date().toISOString();
+    writeAtomic(join(dir, STATUS), JSON.stringify({ lastRun: now, lastOk: rep.ok && !rep.disabled ? now : prev.lastOk ?? null, disabled: rep.disabled, problems: rep.problems }, null, 2) + '\n');
+}
+/** healthcheck: healthy when disabled, or when the last good pass is within two intervals + 1 h */
+export function checkStatus(dir, intervalMs, now = Date.now()) {
+    const s = readJson(join(dir, STATUS), {});
+    if (!s.lastRun)
+        return { healthy: true, reason: 'no pass yet' };
+    if (s.disabled)
+        return { healthy: true, reason: 'disabled (GITHUB_RELEASE_TOKEN not set)' };
+    const age = s.lastOk ? now - Date.parse(s.lastOk) : Infinity;
+    if (age <= 2 * intervalMs + 3600_000)
+        return { healthy: true, reason: `last good pass ${Math.round(age / 60_000)} min ago` };
+    return { healthy: false, reason: `no good pass for ${s.lastOk ? Math.round(age / 3600_000) + ' h' : 'ever'}: ${(s.problems ?? []).join('; ')}` };
+}
+export function printReport(rep) {
+    if (rep.disabled) {
+        out('fetch-apk: GITHUB_RELEASE_TOKEN not set — nothing to do (RUNBOOK §11 "TV apps")');
+        return;
+    }
+    for (const n of rep.downloaded)
+        out(`  + ${n} (SHA256 verified)`);
+    for (const n of rep.removed)
+        out(`  - ${n} (no longer in its release)`);
+    if (rep.unchanged.length)
+        out(`  = ${rep.unchanged.length} unchanged: ${rep.unchanged.join(', ')}`);
+    for (const p of rep.problems)
+        out(`  ! ${p}`);
+}
+export async function fetchApkMain(argv, env = process.env) {
+    const o = optionsFromEnv(env);
+    if (argv.includes('--check')) {
+        const r = checkStatus(o.dir, o.intervalMs);
+        out(`fetch-apk: ${r.healthy ? 'healthy' : 'UNHEALTHY'} — ${r.reason}`);
+        return r.healthy ? 0 : 1;
+    }
+    const once = async () => {
+        const rep = await fetchReleases(o).catch((e) => ({ ok: false, disabled: false, downloaded: [], unchanged: [], removed: [], problems: [e.message] }));
+        out(`fetch-apk ${new Date().toISOString()} — ${o.repo} [${o.tags.join(', ')}] → ${o.dir}`);
+        printReport(rep);
+        return rep;
+    };
+    if (!argv.includes('--loop'))
+        return (await once()).ok ? 0 : 1;
+    for (;;) {
+        await once();
+        await new Promise((r) => setTimeout(r, o.intervalMs));
+    }
+}

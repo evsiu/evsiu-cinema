@@ -12,10 +12,12 @@ import { maintainerrService } from './services/maintainerr.js';
 import { bazarrService } from './services/bazarr.js';
 import { cleanuparrService } from './services/cleanuparr.js';
 import { evsiuService } from './services/evsiu.js';
+import { backendName } from './backend.js';
+import { altmountService } from './services/altmount.js';
 /** dependency order: download clients → media server → *arr → indexers → helpers → requests → eviction → app env */
-export function allServices(d) {
+export function allServices(d, env) {
     return [
-        nzbdavService,
+        env && backendName(env) === 'altmount' ? altmountService : nzbdavService,
         qbittorrentService,
         jellyfinService,
         ...d.arr.map(servarrService),

@@ -53,11 +53,16 @@ export class FakeServer {
   auth: ((req: FakeReq) => boolean) | null = null;
   public = new Set<string>();
 
-  constructor(readonly name: string, readonly spec: SpecValidator) {}
+  /** a service documented by more than one document (AltMount: published /api spec + derived /live, /sabnzbd) */
+  readonly specs: SpecValidator[];
+
+  constructor(readonly name: string, readonly spec: SpecValidator, extra: SpecValidator[] = []) {
+    this.specs = [spec, ...extra];
+  }
 
   on(method: string, template: string, h: Handler): this {
     const key = `${method.toUpperCase()} ${template}`;
-    if (!this.spec.ops.some((o) => o.key === key)) throw new Error(`fake ${this.name}: ${key} is not in the spec — fakes may only implement documented operations`);
+    if (!this.specs.some((sp) => sp.ops.some((o) => o.key === key))) throw new Error(`fake ${this.name}: ${key} is not in the spec — fakes may only implement documented operations`);
     this.routes.set(key, h);
     return this;
   }
@@ -86,19 +91,20 @@ export class FakeServer {
     const u = new URL(req.url ?? '/', 'http://x');
     const method = (req.method ?? 'GET').toUpperCase();
     const contentType = String(req.headers['content-type'] ?? '');
-    const v = this.spec.validateRequest({ method, path: u.pathname, query: u.searchParams, contentType, bodyText });
-    const rec: CallRecord = { service: this.name, spec: this.spec.kind, method, path: u.pathname, operation: v.operation, status: 0, requestErrors: v.errors, undocumented: v.undocumented, responseErrors: [] };
+    const spec = this.specs.find((sp) => sp.match(method, u.pathname)) ?? this.spec;
+    const v = spec.validateRequest({ method, path: u.pathname, query: u.searchParams, contentType, bodyText });
+    const rec: CallRecord = { service: spec === this.spec ? this.name : spec.name, spec: spec.kind, method, path: u.pathname, operation: v.operation, status: 0, requestErrors: v.errors, undocumented: v.undocumented, responseErrors: [] };
     this.calls.push(rec);
     const send = (status: number, body: unknown, headers: Record<string, string | string[]> = {}, raw?: string) => {
       rec.status = status;
       const isJson = raw === undefined && body !== undefined;
       const text = raw ?? (body === undefined ? '' : JSON.stringify(body));
-      if (rec.operation && status < 300) rec.responseErrors = this.spec.validateResponse(rec.operation, status, isJson ? 'application/json' : 'text/plain', isJson ? body : undefined);
+      if (rec.operation && status < 300) rec.responseErrors = spec.validateResponse(rec.operation, status, isJson ? 'application/json' : 'text/plain', isJson ? body : undefined);
       res.writeHead(status, { 'content-type': isJson ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8', ...headers });
       res.end(text);
     };
     if (v.errors.length) return send(400, { contractViolation: v.errors });
-    const m = this.spec.match(method, u.pathname)!;
+    const m = spec.match(method, u.pathname)!;
     const handler = this.routes.get(m.op.key);
     if (!handler) return send(501, { error: `fake ${this.name} does not implement ${m.op.key}` });
     const cookies = Object.fromEntries(String(req.headers.cookie ?? '').split(';').map((s) => s.trim()).filter(Boolean).map((s) => [s.slice(0, s.indexOf('=')), s.slice(s.indexOf('=') + 1)]));
@@ -108,8 +114,8 @@ export class FakeServer {
     if (this.auth && !this.public.has(m.op.key) && !this.auth(fr)) return send(401, { error: 'unauthorized' });
     try {
       const out = await handler(fr);
-      if (out.text !== undefined) return send(out.status ?? this.spec.successStatus(m.op.key, true), undefined, out.headers, out.text);
-      return send(out.status ?? this.spec.successStatus(m.op.key, out.json !== undefined), out.json, out.headers);
+      if (out.text !== undefined) return send(out.status ?? spec.successStatus(m.op.key, true), undefined, out.headers, out.text);
+      return send(out.status ?? spec.successStatus(m.op.key, out.json !== undefined), out.json, out.headers);
     } catch (e) {
       if (e instanceof HttpStatus) return send(e.status, e.body);
       rec.requestErrors.push(`fake handler error: ${(e as Error).stack?.split('\n').slice(0, 3).join(' ')}`);

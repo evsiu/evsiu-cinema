@@ -1,4 +1,4 @@
-// Writes specs/derived/{sportarr,nzbdav,maintainerr,bazarr,cleanuparr,evsiu}.json: OpenAPI 3.0 documents
+// Writes specs/derived/{sportarr,nzbdav,altmount-compat,maintainerr,bazarr,cleanuparr,evsiu}.json: OpenAPI 3.0 documents
 // hand-derived from each project's SOURCE at the pinned commit (they publish no OpenAPI file). Every schema cites
 // the files it was read from. These are weaker than a published spec: they are only as right as this reading.
 import { writeFileSync } from 'node:fs';
@@ -33,7 +33,11 @@ out('sportarr', {
       get: { responses: ok({ type: 'array', items: { $ref: '#/components/schemas/DownloadClient' } }) },
       post: { requestBody: json({ $ref: '#/components/schemas/DownloadClient' }), responses: created },
     },
-    '/api/downloadclient/{id}': { put: { parameters: idPath(), requestBody: json({ $ref: '#/components/schemas/DownloadClient' }), responses: ok() } },
+    '/api/downloadclient/{id}': {
+      put: { parameters: idPath(), requestBody: json({ $ref: '#/components/schemas/DownloadClient' }), responses: ok() },
+      // DownloadClientEndpoints.cs:129 MapDelete → Results.NoContent() (used when USENET_BACKEND changes)
+      delete: { parameters: idPath(), responses: { 204: { description: 'No Content' } } },
+    },
     '/api/notification': {
       get: { responses: ok({ type: 'array', items: { $ref: '#/components/schemas/Notification' } }) },
       post: { requestBody: json({ $ref: '#/components/schemas/Notification' }), responses: created },
@@ -58,6 +62,30 @@ out('sportarr', {
         type: 'object',
         required: ['name', 'implementation'],
         properties: { id: int, name: str, implementation: str, enabled: bool, configJson: { type: 'string', 'x-json-content': { type: 'object' } }, tags: { type: 'array', items: int }, created: str, lastModified: str, lastNotificationSucceeded: { type: 'boolean', nullable: true }, lastNotificationError: nstr, lastNotificationAt: nstr },
+      },
+    },
+  },
+});
+
+// ---------------------------------------------------------------- AltMount: the routes outside its published /api spec
+// (specs/published/altmount-openapi.yaml covers /api/*). Read from javi11/altmount@v0.3.2 (14ad0f52):
+// cmd/altmount/cmd/setup.go:304 app.Get("/live", handleFiberHealth); internal/api/server.go:167 app.Use("/sabnzbd",
+// handleSABnzbd) — the *arrs call <urlBase>/api, so /sabnzbd/api; internal/api/sabnzbd_handlers.go:64-140 (apikey or
+// ma_username+ma_password; modes addfile addurl queue pause resume switch history status get_config version; version
+// answers {"status":true,"version":"4.5.0"}); internal/api/parsers.go:89 (api.key_override counts only at exactly 32 chars).
+out('altmount-compat', {
+  openapi: '3.0.3',
+  info: info('AltMount health + SABnzbd-compatible API', '0.3.2', 'javi11/altmount@14ad0f52656469a26aedb25412ab495fa91bfdec (v0.3.2): cmd/altmount/cmd/setup.go (GET /live), internal/api/server.go (app.Use("/sabnzbd")), internal/api/sabnzbd_handlers.go (handleSABnzbd, handleSABnzbdVersion, handleSABnzbdGetConfig), internal/api/parsers.go (validateAPIKey).'),
+  paths: {
+    '/live': { get: { responses: { 200: { description: 'OK' } } } },
+    '/sabnzbd/api': {
+      get: {
+        parameters: [
+          { name: 'mode', in: 'query', required: true, schema: { type: 'string', enum: ['addfile', 'addurl', 'queue', 'pause', 'resume', 'switch', 'history', 'status', 'get_config', 'version'] } },
+          { name: 'apikey', in: 'query', required: false, schema: { type: 'string', minLength: 32, maxLength: 32 } },
+          { name: 'output', in: 'query', required: false, schema: { type: 'string', enum: ['json'] } },
+        ],
+        responses: ok({ type: 'object', properties: { status: bool, version: str, error: str } }),
       },
     },
   },

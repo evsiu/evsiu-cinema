@@ -3,15 +3,18 @@
 One address everywhere: **`https://cinema.evsiu.com`**.
 
 - **At home:** AdGuard points that name at the NAS, so everything stays on your network.
-- **Away:** turn on **Tailscale** first, and the same address reaches home over WireGuard.
+- **Away:** turn on **Tailscale** first, and the same address reaches home over WireGuard. Tailscale's split DNS asks the home AdGuard for every `evsiu.com` name, so it's the same fast path as on the sofa ([RUNBOOK §8.5](deploy/RUNBOOK.md)).
+- **HTTPS everywhere:** the name has a real certificate (Let's Encrypt through NPM), so *Add to Home Screen*, *Install app* and offline downloads work at home and on Tailscale.
 - **Without Tailscale:** the address still opens the app through the Cloudflare tunnel, behind Cloudflare Access (email code). You can browse, request titles and manage profiles, but **video is blocked on that path**: Cloudflare's terms don't allow it, and T-Mobile's ~18 Mbps upload couldn't carry it anyway.
 
-The direct LAN fallback is `http://192.168.12.91:8095`. It works at home even if DNS is down.
+The direct LAN fallback is `http://192.168.12.91:8095`. It works at home even if DNS is down, but it is plain HTTP: browsers won't install the app or keep offline downloads from it.
 
 | Where you are | What to do first | Video? |
 |---|---|---|
 | Home Wi-Fi or Ethernet | nothing | yes, full quality (remuxes, Atmos) |
 | Away, on Tailscale | open the Tailscale app → Connect | yes, capped at about 8 Mbps per stream by the home upload (two at once) |
+| Sausalito house, TV with a streaming box | Tailscale on the box (Fire TV, Shield, Apple TV) | yes, same cap |
+| Sausalito house, Samsung/LG app | needs the site-to-site router there ([RUNBOOK §8.6](deploy/RUNBOOK.md)) | yes, same cap |
 | Away, no Tailscale | sign in with Cloudflare Access | browse and request only |
 
 Guests: an admin creates an invite in **Settings → Profiles & sharing → Invite someone**. The guest opens the link, picks a name, avatar and PIN, and gets their own profile, My List and Continue Watching. For video from outside your home, share the NAS node with them in Tailscale (admin console → Machines → Share).
@@ -24,7 +27,7 @@ The evsiu Cinema Android TV app has the native player: 4K HDR10, HDR10+ and Dolb
 
 1. **Settings → My Fire TV → About.** Click the device name 7 times to unlock **Developer options**.
 2. **Settings → My Fire TV → Developer options → Install unknown apps → Downloader: On.** First install **Downloader** (by AFTVnews) from the Appstore.
-3. Open Downloader and enter **`http://192.168.12.91:8095/get/firetv`**. It installs the latest build. Open it.
+3. Open Downloader and enter **`http://192.168.12.91:8095/get/firetv`**. It installs the latest build (the NAS fetches every new CI build and checks its SHA-256 first). Open it.
 4. First run: the app finds the server on the LAN, or you enter `http://192.168.12.91:8095`. Pick your profile.
 5. Best picture and sound, under **Settings → Display & Sounds**:
    - Display → **Match Original Frame Rate: On**
@@ -32,7 +35,7 @@ The evsiu Cinema Android TV app has the native player: 4K HDR10, HDR10+ and Dolb
    - Color Format → **Auto**
    - Audio → Surround Sound → **Best Available**
    - **Dolby Atmos Processing: On**
-6. Away from home: install **Tailscale** from the Amazon Appstore and sign in.
+6. Away from home: install **Tailscale** from the Amazon Appstore and sign in. The app keeps using `https://cinema.evsiu.com`; nothing to change.
 
 Limits: Fire TV can't pass through lossless TrueHD or DTS-HD. Those films play the file's DD+ Atmos track when it has one, otherwise 5.1. The **Fire TV Stick 4K Select** runs Vega OS and can't install apps outside the Appstore.
 
@@ -50,7 +53,7 @@ Same app (`/get/android`).
 
 ## Samsung TV (your S95)
 
-Packaged Tizen app (`tizen/`). Install it once from a computer with the Tizen extension for VS Code ([README.md](README.md), section "Samsung TV"). Steps:
+Packaged Tizen app (`tizen/`). Install it once from a computer with the Tizen extension for VS Code ([README.md](README.md), section "Samsung TV"). CI also attaches the `.wgt` to the `tv-latest` GitHub release (signed only when the Samsung certificates are in the repository secrets). Steps:
 
 1. Enable Developer Mode on the TV: Apps → type 1 2 3 4 5 → On, and enter the computer's IP.
 2. Run `npm run build:tizen`.
@@ -62,11 +65,15 @@ S95 settings:
 
 Limits: Samsung has no Dolby Vision (the TV shows HDR10 or HDR10+), and Tizen apps can't pass through TrueHD or DTS. The TV's Ethernet port tops out around 94 Mbps, so use Wi-Fi 6 for big remuxes. For lossless audio on the S95, use a Shield.
 
+Away from home: Samsung TVs have no Tailscale app. At another house, plug in a Fire TV or Shield with Tailscale, or set up the site-to-site router ([RUNBOOK §8.6](deploy/RUNBOOK.md)).
+
 ## LG TV (webOS 22 and newer)
 
 1. Install **Developer Mode** from the LG Content Store and sign in.
 2. Turn on Dev Mode Status and Key Server.
-3. On a computer: `ares-setup-device`, then `ares-install com.evsiu.cinema_*.ipk`. Get the `.ipk` from the GitHub build ([clients/webos/README.md](clients/webos/README.md)).
+3. On a computer: `ares-setup-device`, then `ares-install com.evsiu.cinema_*.ipk`. Get the `.ipk` from the `tv-latest` GitHub release (or the newest Actions run, [clients/webos/README.md](clients/webos/README.md)).
+
+LG TVs have no Tailscale app either: away from home, same answer as Samsung.
 
 LG's Developer Mode session expires after 50 hours unless you extend it in the app (*Extend*). Browser-based apps on webOS get HDR10 but no Dolby Vision, Atmos passthrough or frame-rate matching. For those, put a Fire TV Cube or Shield on the LG.
 
@@ -86,7 +93,7 @@ Zero-effort alternative today: **Swiftfin** (free) or **Infuse** (best audio and
 
 Settings → Video and Audio → **Match Content: Range and Frame Rate On**. Apple TV converts TrueHD and DTS to multichannel PCM or DD+, so there's no lossless bitstream.
 
-Away from home: Tailscale is in the tvOS App Store.
+Away from home: Tailscale is in the tvOS App Store (tvOS 17 or later). Sign in once; the app and Swiftfin/Infuse then reach home through it.
 
 ## iPhone and iPad
 
@@ -114,8 +121,10 @@ Profiles, avatars and PINs, My List, Continue Watching with resume points, reque
 
 | Symptom | Fix |
 |---|---|
-| "Goes through the Cloudflare tunnel" / no video away from home | Turn on Tailscale. |
+| "Goes through the Cloudflare tunnel" / no video away from home | Turn on Tailscale. Still the tunnel with Tailscale on? The split-DNS entry for `evsiu.com` is missing or the subnet route isn't approved ([RUNBOOK §8.5](deploy/RUNBOOK.md)). |
+| No *Install app* / *Add to Home Screen*, downloads vanish | You're on `http://192.168.12.91:8095`. Use `https://cinema.evsiu.com`. |
 | App can't find the server | Use `http://192.168.12.91:8095`. Check the media container is up: `pct status 120` on the Proxmox host. |
 | Fire TV app won't install | Unknown apps must be allowed for Downloader. A Vega OS stick can't sideload. |
+| Downloader gets a text page "No Android TV APK is published" | The NAS hasn't fetched a build yet: `docker compose logs apk-fetch` (RUNBOOK §11, "TV apps"). |
 | No Atmos on the soundbar | Soundbar on the TV's eARC port, TV audio set to Pass-Through or Auto, Fire TV Surround **Best Available**. |
 | Picture judders at 24 fps | Turn on frame-rate matching on the device (see above). |

@@ -11,10 +11,12 @@ Covers the **Fire TV Stick 4K** (1st gen 2018, 4K Max, 4K 2nd gen; Fire OS 6/7/8
 
 - The NAS must be serving evsiu Cinema on the LAN, for example `http://192.168.1.20:8095`, or
   `https://cinema.evsiu.com` with the AdGuard split-horizon rewrite.
-- The server must publish the APK. Set `ANDROID_APK_DIR=/data/apk` (a folder with the CI-built APKs) or
-  `ANDROID_APK_PATH=/data/apk/evsiu-cinema-androidtv.apk` on the evsiu Cinema container. To check, open
-  `http://<nas>:8095/get/firetv` in a browser on your computer. It should download `evsiu-cinema-androidtv-….apk`.
-  Get the APK from the **Android TV app** workflow run (artifact `android-tv-apk`) or from a GitHub Release.
+- The server must publish the APK. With `deploy/compose.yml` this is automatic: CI publishes every main build as the
+  `android-latest` prerelease, the `apk-fetch` service downloads it into `/srv/appdata/evsiu-cinema/apk` after checking
+  its SHA-256, and the app serves it (`ANDROID_APK_DIR=/apk`). It only needs `GITHUB_RELEASE_TOKEN` in `.env`
+  (deploy/RUNBOOK.md §11, "TV apps"). To check, open `http://<nas>:8095/get/firetv` in a browser on your computer: it
+  should download `evsiu-cinema-androidtv.apk`. Without compose: put the APK from the **Android TV app** workflow run
+  (artifact `android-tv-apk`) or a release into a folder and set `ANDROID_APK_DIR` (or `ANDROID_APK_PATH`).
 - The Fire TV must be on the **home network**. The `/get/…` links refuse requests that come through the Cloudflare
   tunnel, and so does video.
 

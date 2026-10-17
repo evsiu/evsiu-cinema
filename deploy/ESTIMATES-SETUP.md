@@ -10,7 +10,7 @@ sandbox). Phase numbers refer to RUNBOOK.md.
 |---|---|---|
 | Image downloads | ≈ 6 GB for 19 images (Jellyfin ~1.3 GB, FlareSolverr ~0.7, the *arr images ~0.2 each, NzbDav ~0.4, Node ~0.06) | image sizes as published for these lines (approximate) |
 | Line | 223 Mbps median → ≈ 27 MB/s; evening p10 ≈ 22 Mbps | round-6 measurements (RAM-CACHE.md) |
-| `docker compose build evsiu-cinema` | ≈ 3 min (npm ci + Vite build on 8 cores) | the repo's Dockerfile; local build time scaled to the i5-1235U |
+| app image | ≈ 20 s to pull `ghcr.io/evsiu/evsiu-cinema` (part of `docker compose pull`); ≈ 3 min if built locally instead (`docker compose build evsiu-cinema`, npm ci + Vite build on 8 cores) | CI publishes the image (docker.yml); local build time scaled to the i5-1235U |
 | `evsiu-setup apply` | ≈ 1 300 API calls end to end in the contract test, < 5 s against in-process fakes; on the NAS dominated by Jellyfin's library creation and Seerr's library sync: ≈ 1–2 min | `npm test` in deploy/setup |
 | Recyclarr first sync | ≈ 1 min (4 instances, ~60 custom formats each) | Recyclarr behaviour; TRaSH ids in config/recyclarr.yml |
 | Proxmox reboot | ≈ 3 min to web UI; TrueNAS VM boot ≈ 2 min | Edison's notes: wait 3 min undisturbed after a power cycle |

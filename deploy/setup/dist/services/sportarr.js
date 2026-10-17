@@ -3,10 +3,10 @@
 import { change, note, readKeyFromFile } from '../framework.js';
 import { subsetDiff } from '../diff.js';
 import { get, setAndPersist } from '../env.js';
-import { nzbdavHost } from './servarr.js';
+import { backend } from '../backend.js';
 // Sportarr.Data/Models/Download.cs: enum DownloadClientType (serialised as a number)
 const TYPE_QBITTORRENT = 0;
-const TYPE_NZBDAV = 9;
+const TYPE_NAMES = { 0: 'QBittorrent', 5: 'Sabnzbd', 9: 'NZBdav' };
 export function resolveSportarrKey(ctx) {
     const fromEnv = get(ctx.env, 'SPORTARR_API_KEY');
     if (fromEnv)
@@ -38,14 +38,21 @@ export const sportarrService = {
         }
         const clients = (await c.get('/api/downloadclient')).body;
         const qbUrl = new URL(ctx.desired.qbittorrent.url);
+        const be = backend(ctx.env, ctx.desired);
+        const stale = clients.find((x) => x.name === be.otherLabel);
+        if (stale) {
+            changes.push(change('sportarr', `download client ${be.otherLabel}`, 'delete', [`USENET_BACKEND=${be.name}: ${be.otherLabel} is no longer used`], async () => {
+                await c.delete(`/api/downloadclient/${stale.id}`);
+            }));
+        }
         const wanted = [
-            { name: 'NzbDav', type: TYPE_NZBDAV, host: nzbdavHost(ctx), port: ctx.desired.nzbdav.port, apiKey: get(ctx.env, 'NZBDAV_API_KEY'), urlBase: '', category: d.category, useSsl: false, enabled: true, priority: 1, removeCompletedDownloads: true, removeFailedDownloads: true },
+            { name: be.label, type: be.sportarrType, host: be.host, port: be.port, apiKey: get(ctx.env, be.apiKeyEnv), urlBase: be.urlBase, category: d.category, useSsl: false, enabled: true, priority: 1, removeCompletedDownloads: true, removeFailedDownloads: true },
             { name: 'qBittorrent (Mullvad)', type: TYPE_QBITTORRENT, host: qbUrl.hostname, port: Number(qbUrl.port), username: get(ctx.env, 'QBIT_USER'), password: get(ctx.env, 'QBIT_PASSWORD'), urlBase: '', category: d.category, useSsl: false, enabled: true, priority: 2, removeCompletedDownloads: true, removeFailedDownloads: true },
         ];
         for (const w of wanted) {
             const existing = clients.find((x) => x.name === w.name);
             if (!existing) {
-                changes.push(change('sportarr', `download client ${w.name}`, 'create', [`type: ${w.type === TYPE_NZBDAV ? 'NZBdav' : 'QBittorrent'}`, `priority: ${w.priority}`, `category: ${d.category}`], async () => {
+                changes.push(change('sportarr', `download client ${w.name}`, 'create', [`type: ${TYPE_NAMES[w.type] ?? w.type}`, `priority: ${w.priority}`, `category: ${d.category}`], async () => {
                     await c.post('/api/downloadclient', { json: w });
                 }));
             }

@@ -25,7 +25,7 @@ export function parseEnv(text) {
                 value = value.replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\\\/g, '\\');
         }
         else if (value.startsWith('#')) {
-            value = ''; // "KEY=   # comment" is an empty value (same as docker compose's dotenv parser)
+            value = ''; // "KEY=   # comment": empty here — but docker compose reads "# comment" as the value (seed warns)
         }
         else {
             // strip inline comments only when preceded by whitespace (a # inside a value stays)

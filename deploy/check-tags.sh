@@ -18,11 +18,14 @@ done
 [ -f "$ENV_FILE" ] || ENV_FILE=$(dirname "$0")/.env.example
 
 val() { grep -E "^$1=" "$ENV_FILE" | head -1 | cut -d= -f2- | sed -E 's/[[:space:]]+#.*$//; s/^"//; s/"$//'; }
+# KEY with a default when .env leaves it empty (image names that can be overridden)
+vald() { local v; v=$(val "$1"); echo "${v:-$2}"; }
 
 images=(
   "qmcgaw/gluetun:$(val GLUETUN_TAG)"
   "lscr.io/linuxserver/qbittorrent:$(val QBITTORRENT_TAG)"
-  "nzbdav/nzbdav:$(val NZBDAV_TAG)"
+  "$(vald NZBDAV_IMAGE nzbdav/nzbdav):$(val NZBDAV_TAG)"          # also ghcr.io/nzbdav-dev/nzbdav (same release job)
+  "$(vald ALTMOUNT_IMAGE ghcr.io/javi11/altmount):$(val ALTMOUNT_TAG)"   # fallbacks: ghcr.io/kipsilabs/altmount, laris11/altmount
   "rclone/rclone:$(val RCLONE_TAG)"
   "jellyfin/jellyfin:$(val JELLYFIN_TAG)"
   "ghcr.io/seerr-team/seerr:$(val SEERR_TAG)"
@@ -37,7 +40,11 @@ images=(
   "ghcr.io/maintainerr/maintainerr:$(val MAINTAINERR_TAG)"
   "ghcr.io/kineticman/fastchannels:$(val FASTCHANNELS_TAG)"
   "node:$(val NODE_TAG)"
+  "docker:$(val DOCKER_CLI_TAG)"
+  "crazymax/diun:$(val DIUN_TAG)"
 )
+# the app image CI publishes (private: needs `docker login ghcr.io` first, RUNBOOK §5)
+images+=("$(vald EVSIU_IMAGE ghcr.io/evsiu/evsiu-cinema:main)")
 missing=0
 for img in "${images[@]}"; do
   if [ "$DRY_RUN" = 1 ]; then echo "    $img"; continue; fi

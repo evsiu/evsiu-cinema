@@ -1,6 +1,10 @@
 # Android TV / Google TV / Fire TV / Shield app (clients/android-tv): unit tests (pure-Kotlin :core), Android lint,
 # debug + release APKs. Release is signed with the keystore from repository secrets when present, else with the
-# debug key (still installs; see INSTALL-FIRETV.md). Tags (v* or android-v*) attach the APK to a GitHub Release.
+# debug key (still installs; see INSTALL-FIRETV.md).
+# Publishing (consumed by the NAS's apk-fetch service, deploy/setup/src/fetch-apk.ts, which verifies SHA256SUMS*):
+#   - every push to main → the rolling prerelease "android-latest" (tag moved to the commit; stable asset names
+#     evsiu-cinema-androidtv.apk, evsiu-cinema-androidtv-debug.apk, SHA256SUMS-android — uploaded last);
+#   - tags v* / android-v* → a versioned release with evsiu-cinema-androidtv-<version>[-debug].apk + SHA256SUMS-android.
 #
 # Secrets (optional): ANDROID_KEYSTORE_BASE64 (base64 of the .jks), ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS,
 # ANDROID_KEY_PASSWORD.
@@ -54,7 +58,7 @@ jobs:
             name="${GITHUB_REF_NAME#android-}"
             name="${name#v}"
           else
-            name="0.1.0"
+            name="0.1.0-main.${GITHUB_RUN_NUMBER}"
           fi
           echo "name=$name" >> "$GITHUB_OUTPUT"
           {
@@ -98,11 +102,18 @@ jobs:
             echo "::error title=gradle::${msg}"
           done
       - name: Collect APKs
+        env:
+          VERSION: ${{ steps.version.outputs.name }}
         run: |
-          mkdir -p "$GITHUB_WORKSPACE/out"
-          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/out/evsiu-cinema-androidtv-${{ steps.version.outputs.name }}.apk"
-          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/out/evsiu-cinema-androidtv-${{ steps.version.outputs.name }}-debug.apk"
-          (cd "$GITHUB_WORKSPACE/out" && sha256sum ./*.apk | tee SHA256SUMS)
+          out="$GITHUB_WORKSPACE/out"
+          rolling="$GITHUB_WORKSPACE/rolling"
+          mkdir -p "$out" "$rolling"
+          cp app/build/outputs/apk/release/app-release.apk "$out/evsiu-cinema-androidtv-$VERSION.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$out/evsiu-cinema-androidtv-$VERSION-debug.apk"
+          (cd "$out" && sha256sum -- *.apk | tee SHA256SUMS-android)
+          cp app/build/outputs/apk/release/app-release.apk "$rolling/evsiu-cinema-androidtv.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$rolling/evsiu-cinema-androidtv-debug.apk"
+          (cd "$rolling" && sha256sum -- *.apk > SHA256SUMS-android)
       - uses: actions/upload-artifact@v6
         with:
           name: android-tv-apk
@@ -117,10 +128,29 @@ jobs:
             clients/android-tv/app/build/reports/
             clients/android-tv/core/build/reports/tests/
           retention-days: 14
-      - name: GitHub Release
+      - name: Rolling prerelease android-latest (main)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        working-directory: ${{ github.workspace }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.name }}
+        run: |
+          tag=android-latest
+          notes="Rolling build of main: ${GITHUB_SHA::7}, run ${GITHUB_RUN_NUMBER}, version ${VERSION}. Install: http://<NAS>:8095/get/firetv (apk-fetch keeps the NAS copy current)."
+          git tag -f "$tag" "$GITHUB_SHA"
+          git push -f origin "refs/tags/$tag"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release edit "$tag" --prerelease --title "Android TV · latest main" --notes "$notes"
+          else
+            gh release create "$tag" --prerelease --title "Android TV · latest main" --notes "$notes" --verify-tag
+          fi
+          # packages first, the checksum file last: a reader in between sees old sums → mismatch → keeps its old copy
+          gh release upload "$tag" rolling/evsiu-cinema-androidtv.apk rolling/evsiu-cinema-androidtv-debug.apk --clobber
+          gh release upload "$tag" rolling/SHA256SUMS-android --clobber
+      - name: GitHub Release (version tag)
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           files: |
             out/*.apk
-            out/SHA256SUMS
+            out/SHA256SUMS-android

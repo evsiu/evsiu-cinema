@@ -4,7 +4,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startStack, SECRETS, type Stack } from './harness.js';
+import { startStack, SECRETS, summarise, type Stack } from './harness.js';
 import { main } from '../src/cli.js';
 import { setSink } from '../src/log.js';
 import { parseEnv } from '../src/env.js';
@@ -217,19 +217,3 @@ describe('ordering guards', () => {
     }
   }, 120_000);
 });
-
-export function summarise(calls: CallRecord[]) {
-  const byService: Record<string, { spec: string; requests: number; operations: string[]; invalid: number; undocumented: string[] }> = {};
-  for (const c of calls) {
-    const s = (byService[c.service] ??= { spec: c.spec, requests: 0, operations: [], invalid: 0, undocumented: [] });
-    s.requests++;
-    if (c.operation && !s.operations.includes(c.operation)) s.operations.push(c.operation);
-    if (c.requestErrors.length) s.invalid++;
-    for (const u of c.undocumented) {
-      const tag = `${c.operation}: ${u}`;
-      if (!s.undocumented.includes(tag)) s.undocumented.push(tag);
-    }
-  }
-  for (const s of Object.values(byService)) s.operations.sort();
-  return { generatedAt: new Date().toISOString(), totals: { requests: calls.length, operations: Object.values(byService).reduce((n, s) => n + s.operations.length, 0), invalid: calls.filter((c) => c.requestErrors.length).length }, byService };
-}

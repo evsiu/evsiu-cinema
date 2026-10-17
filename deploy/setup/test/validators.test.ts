@@ -46,7 +46,8 @@ describe('shell scripts', () => {
   it.runIf(has('shellcheck', ['--version']))('pass shellcheck (all severities)', () => {
     const out = (() => {
       try {
-        return execFileSync('shellcheck', ['-x', '-S', 'style', ...scripts], { encoding: 'utf8' });
+        // + the round-8 ops scripts (no --dry-run: they are tested with a stub docker in ops-scripts.test.ts)
+        return execFileSync('shellcheck', ['-x', '-S', 'style', ...scripts, join(deploy, 'app-update.sh'), join(deploy, 'ledger-restore.sh'), join(deploy, 'watchdog/watchdog.sh')], { encoding: 'utf8' });
       } catch (e) {
         return String((e as { stdout?: string }).stdout ?? e);
       }

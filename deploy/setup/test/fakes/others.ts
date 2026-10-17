@@ -1,10 +1,12 @@
 // Fakes for the services without a published OpenAPI document (validated against specs/derived/*.json):
-// Sportarr, qBittorrent, NzbDav, Maintainerr, Bazarr, Cleanuparr, and the evsiu BFF's /healthz.
+// Sportarr, qBittorrent, NzbDav, Maintainerr, Bazarr, Cleanuparr, and the evsiu BFF's /healthz — plus AltMount
+// (published /api spec + derived /live and /sabnzbd/api).
 import { randomBytes, randomUUID, createHash } from 'node:crypto';
 import { readFileSync, existsSync } from 'node:fs';
 import { FakeServer, HttpStatus, id, type FakeReq } from './server.js';
 import type { SpecValidator } from '../contract/validator.js';
 import { qbitVerify } from '../../src/seed.js';
+import YAML from 'yaml';
 
 export function sportarrFake(spec: SpecValidator, apiKey: string) {
   const s = new FakeServer('sportarr', spec);
@@ -30,6 +32,14 @@ export function sportarrFake(spec: SpecValidator, apiKey: string) {
       (list as any[])[i] = { ...r.json, id: (list as any[])[i].id };
       return { json: (list as any[])[i] };
     });
+    if (path === '/api/downloadclient') {
+      s.on('DELETE', `${path}/{id}`, (r) => {
+        const i = (list as any[]).findIndex((x) => String(x.id) === r.params.id);
+        if (i < 0) throw new HttpStatus(404);
+        (list as any[]).splice(i, 1);
+        return { status: 204, text: '' };
+      });
+    }
   }
   return { server: s, state };
 }
@@ -221,4 +231,91 @@ export function evsiuFake(spec: SpecValidator) {
   const s = new FakeServer('evsiu-cinema', spec);
   s.on('GET', '/healthz', () => ({ json: { ok: true, mode: 'live' } }));
   return { server: s };
+}
+
+// AltMount v0.3.2: /api/* against its published OpenAPI document, /live + /sabnzbd/api against the derived one.
+// Like the real server it starts from /config/config.yaml (written by `seed`) when that file exists.
+export function altmountFake(spec: SpecValidator, compat: SpecValidator, configPath: string) {
+  const s = new FakeServer('altmount', spec, [compat]);
+  // DefaultConfig() (internal/config/manager.go) for the parts the CLI touches, then the file over it
+  const defaults: Record<string, any> = {
+    webdav: { port: 8080, user: 'usenet', password: 'usenet', host: '' },
+    api: { prefix: '/api', key_override: '' },
+    auth: { login_required: true },
+    mount_path: '',
+    mount_type: 'none',
+    import: { import_strategy: 'NONE', max_processor_workers: 2, queue_processing_interval_seconds: 5, segment_sample_percentage: 1 },
+    health: { enabled: false, library_dir: '' },
+    sabnzbd: { enabled: false, complete_dir: '/', categories: [{ name: 'Default', order: 0, priority: 0, dir: 'complete' }, { name: 'movies', order: 1, priority: 0, dir: 'movies' }, { name: 'tv', order: 2, priority: 0, dir: 'tv' }] },
+    arrs: { enabled: false, radarr_instances: [], sonarr_instances: [] },
+    providers: [],
+  };
+  const merge = (a: any, b: any): any => {
+    if (!b || typeof b !== 'object' || Array.isArray(b) || !a || typeof a !== 'object' || Array.isArray(a)) return b === undefined ? a : b;
+    const out = { ...a };
+    for (const [k, v] of Object.entries(b)) out[k] = merge(a[k], v);
+    return out;
+  };
+  // the file is read when the "container starts" = the first request (seed may run after the fake was created)
+  let cfg: Record<string, any> | null = null;
+  const state = {
+    users: [] as { username: string; password: string }[],
+    tokens: new Set<string>(),
+    patches: [] as string[],
+    get config(): Record<string, any> {
+      cfg ??= merge(defaults, existsSync(configPath) ? YAML.parse(readFileSync(configPath, 'utf8')) : {});
+      return cfg!;
+    },
+    set config(v: Record<string, any>) {
+      cfg = v;
+    },
+  };
+  const providerApi = (p: any) => ({ id: String(p.id), host: p.host, port: p.port, username: p.username, max_connections: p.max_connections, tls: !!p.tls, insecure_tls: !!p.insecure_tls, enabled: p.enabled !== false, password_set: !!p.password });
+  const configApi = () => {
+    const c = structuredClone(state.config);
+    return { ...c, webdav: { ...c.webdav, password: c.webdav.password ? '********' : '' }, providers: c.providers.map(providerApi), api_key: 'user-api-key-from-db' };
+  };
+  s.auth = (r) => state.tokens.has(r.cookies.JWT ?? '');
+  for (const k of ['GET /live', 'GET /auth/registration-status', 'POST /auth/register', 'POST /auth/login', 'GET /sabnzbd/api']) s.public.add(k);
+  s.on('GET', '/live', () => ({ text: 'OK' }));
+  s.on('GET', '/auth/registration-status', () => ({ json: { success: true, data: { registration_enabled: state.users.length === 0, user_count: state.users.length } } }));
+  s.on('POST', '/auth/register', (r) => {
+    if (state.users.length) throw new HttpStatus(403, { success: false, error: { message: 'User registration is disabled' } });
+    if (String(r.json.password ?? '').length < 12) throw new HttpStatus(400, { success: false, error: { message: 'Password must be at least 12 characters' } });
+    state.users.push({ username: r.json.username, password: r.json.password });
+    return { json: { success: true, data: { message: 'Registration successful. API key generated automatically.', user: { id: '1', name: r.json.username, is_admin: true } } } };
+  });
+  s.on('POST', '/auth/login', (r) => {
+    const u = state.users.find((x) => x.username === r.json.username && x.password === r.json.password);
+    if (!u) throw new HttpStatus(401, { success: false, error: { message: 'Invalid credentials' } });
+    const t = randomBytes(16).toString('hex');
+    state.tokens.add(t);
+    return { json: { success: true, data: { message: 'Login successful', user: { id: '1', name: u.username, is_admin: true } } }, headers: { 'set-cookie': `JWT=${t}; HttpOnly; Path=/` } };
+  });
+  s.on('GET', '/config', () => ({ json: { success: true, data: configApi() } }));
+  s.on('PATCH', '/config/{section}', (r) => {
+    state.patches.push(r.params.section!);
+    const body = structuredClone(r.json);
+    if (body.webdav && body.webdav.password === '') delete body.webdav.password; // "empty = keep" (handlePatchConfigSection)
+    state.config = merge(state.config, body);
+    return { json: { success: true, data: configApi() } };
+  });
+  s.on('POST', '/providers', (r) => {
+    const p = { ...r.json, id: randomUUID() };
+    state.config.providers.push(p);
+    return { status: 201, json: { success: true, data: providerApi(p) } };
+  });
+  s.on('PUT', '/providers/{id}', (r) => {
+    const i = state.config.providers.findIndex((p: any) => String(p.id) === r.params.id);
+    if (i < 0) throw new HttpStatus(404, { success: false });
+    state.config.providers[i] = { ...state.config.providers[i], ...r.json, password: r.json.password || state.config.providers[i].password };
+    return { json: { success: true, data: providerApi(state.config.providers[i]) } };
+  });
+  s.on('GET', '/sabnzbd/api', (r) => {
+    if (!state.config.sabnzbd.enabled) throw new HttpStatus(404, 'Not Found');
+    const key = String(state.config.api.key_override ?? '');
+    if (key.length !== 32 || r.query.get('apikey') !== key) return { json: { status: false, error: 'Invalid API key' } };
+    return { json: { status: true, version: '4.5.0' } };
+  });
+  return { server: s, state };
 }

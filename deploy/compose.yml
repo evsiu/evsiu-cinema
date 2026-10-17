@@ -6,6 +6,9 @@
 #   docker compose run --rm setup plan            # then: … setup apply
 # Validated against the compose-spec JSON schema and `docker compose config` (deploy/setup/test/compose.test.ts).
 # Everything that streams goes over the LAN / Tailscale; only qBittorrent (and optionally NzbDav) uses Mullvad.
+# Usenet backend: USENET_BACKEND=nzbdav (profile usenet-direct or usenet-vpn) or altmount (profile altmount) — README
+# "Usenet backend". Ops: watchdog (unhealthy/disk/backup → ntfy), diun (image updates → ntfy), apk-fetch (TV apps from
+# the GitHub Releases), all in RUNBOOK §11.
 
 name: evsiu-media
 
@@ -103,7 +106,7 @@ services:
     <<: *base
     networks: [media]
     profiles: [usenet-direct]
-    image: nzbdav/nzbdav:${NZBDAV_TAG:?set NZBDAV_TAG}
+    image: ${NZBDAV_IMAGE:-nzbdav/nzbdav}:${NZBDAV_TAG:?set NZBDAV_TAG}
     container_name: nzbdav
     init: false
     environment: &nzbdav-env
@@ -152,7 +155,7 @@ services:
   nzbdav-vpn:
     <<: *base
     profiles: [usenet-vpn]
-    image: nzbdav/nzbdav:${NZBDAV_TAG:?set NZBDAV_TAG}
+    image: ${NZBDAV_IMAGE:-nzbdav/nzbdav}:${NZBDAV_TAG:?set NZBDAV_TAG}
     container_name: nzbdav-vpn
     init: false
     network_mode: "service:gluetun-usenet"
@@ -165,6 +168,38 @@ services:
     healthcheck: *nzbdav-health
     mem_limit: 2g
     mem_reservation: 512m
+
+  # AltMount (maintained NzbDav alternative, javi11/altmount → kipsilabs/altmount): profile altmount,
+  # USENET_BACKEND=altmount. Same SABnzbd API for the *arrs (urlBase /sabnzbd), WebDAV at /webdav/ for rclone; its
+  # own FUSE/rclone mount stays off (the rclone service below mounts it). seed writes /config/config.yaml once;
+  # `setup apply` keeps it in line through the REST API (setup/src/services/altmount.ts).
+  altmount:
+    <<: *base
+    networks: [media]
+    profiles: [altmount]
+    image: ${ALTMOUNT_IMAGE:-ghcr.io/javi11/altmount}:${ALTMOUNT_TAG:?set ALTMOUNT_TAG}
+    container_name: altmount
+    init: false                     # s6-overlay
+    environment:
+      PUID: ${PUID:-568}
+      PGID: ${PGID:-568}
+      TZ: ${TZ:-America/Phoenix}
+      PORT: "8080"
+      JWT_SECRET: ${ALTMOUNT_JWT_SECRET:?run ./seed.sh first}
+    volumes:
+      - ${APPDATA:-/srv/appdata}/altmount:/config
+      - *media-rw                   # import_dir (completed symlinks) + health library_dir live on tank/media
+      - *remote-ro
+    ports:
+      - "3000:8080"                 # same host port as NzbDav: one Usenet UI at :3000 whichever backend runs
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8080/live || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    mem_limit: 2g
+    mem_reservation: 256m
 
   rclone:
     <<: *base
@@ -181,16 +216,21 @@ services:
         condition: service_healthy
         restart: true
         required: false
+      altmount:
+        condition: service_healthy
+        restart: true
+        required: false
     cap_add: [SYS_ADMIN]
     devices: ["/dev/fuse:/dev/fuse"]
     security_opt: ["apparmor:unconfined"]
     environment:
       TZ: ${TZ:-America/Phoenix}
-      RCLONE_CONFIG_NZBDAV_TYPE: webdav
-      RCLONE_CONFIG_NZBDAV_URL: http://${NZBDAV_HOST:-nzbdav}:3000/
-      RCLONE_CONFIG_NZBDAV_VENDOR: other
-      RCLONE_CONFIG_NZBDAV_USER: ${NZBDAV_WEBDAV_USER:-rclone}
-      RCLONE_CONFIG_NZBDAV_PASS: ${RCLONE_NZBDAV_PASS_OBSCURED:?run ./seed.sh first}
+      # the remote "usenet:" — seed writes USENET_DAV_* for the backend in USENET_BACKEND (NzbDav or AltMount)
+      RCLONE_CONFIG_USENET_TYPE: webdav
+      RCLONE_CONFIG_USENET_URL: ${USENET_DAV_URL:-http://nzbdav:3000/}
+      RCLONE_CONFIG_USENET_VENDOR: other
+      RCLONE_CONFIG_USENET_USER: ${USENET_DAV_USER:-rclone}
+      RCLONE_CONFIG_USENET_PASS: ${USENET_DAV_PASS_OBSCURED:?run ./seed.sh first}
     volumes:
       - type: bind
         source: ${REMOTE:-/mnt/remote}
@@ -200,13 +240,13 @@ services:
       - ${CACHE:-/srv/cache}/rclone:/cache
     # a crashed previous run leaves "Transport endpoint is not connected": lazily unmount first, then mount.
     # Flags: README "Server-side pre-buffering" (VFS cache on NVMe, 32M chunks, 256M read-ahead) + NzbDav's required
-    # --links (symlinks) and --use-cookies (no re-auth per request).
+    # --links (symlinks) and --use-cookies (no re-auth per request); both are harmless against AltMount's WebDAV.
     entrypoint: ["/bin/sh", "-c"]
     command:
       - >-
-        mkdir -p /mnt/remote/nzbdav;
-        fusermount3 -uz /mnt/remote/nzbdav 2>/dev/null || fusermount -uz /mnt/remote/nzbdav 2>/dev/null || true;
-        exec rclone mount nzbdav: /mnt/remote/nzbdav
+        mkdir -p ${USENET_MOUNT:-/mnt/remote/nzbdav};
+        fusermount3 -uz ${USENET_MOUNT:-/mnt/remote/nzbdav} 2>/dev/null || fusermount -uz ${USENET_MOUNT:-/mnt/remote/nzbdav} 2>/dev/null || true;
+        exec rclone mount usenet: ${USENET_MOUNT:-/mnt/remote/nzbdav}
         --allow-other --links --use-cookies
         --uid ${PUID:-568} --gid ${PGID:-568} --umask 002
         --vfs-cache-mode full --cache-dir /cache
@@ -216,7 +256,7 @@ services:
         --dir-cache-time 30s --poll-interval 0
         --log-level INFO
     healthcheck:
-      test: ["CMD-SHELL", "grep -q ' /mnt/remote/nzbdav fuse.rclone ' /proc/mounts && ls /mnt/remote/nzbdav >/dev/null"]
+      test: ["CMD-SHELL", "grep -q ' ${USENET_MOUNT:-/mnt/remote/nzbdav} fuse.rclone ' /proc/mounts && ls ${USENET_MOUNT:-/mnt/remote/nzbdav} >/dev/null"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -519,10 +559,13 @@ services:
   evsiu-cinema:
     <<: *base
     networks: [media]
+    # the image CI publishes (docker.yml): ghcr.io/evsiu/evsiu-cinema — a tag (main, latest, 1.4, 1.4.2, sha-abc1234)
+    # or a digest pin (EVSIU_IMAGE=ghcr.io/evsiu/evsiu-cinema@sha256:…). Private package: `docker login ghcr.io` once
+    # (RUNBOOK §5). `docker compose build evsiu-cinema` still builds this repo locally under the same name.
     build:
       context: ..
       dockerfile: Dockerfile
-    image: evsiu-cinema:${EVSIU_TAG:-local}
+    image: ${EVSIU_IMAGE:-ghcr.io/evsiu/evsiu-cinema:main}
     container_name: evsiu-cinema
     user: "${PUID:-568}:${PGID:-568}"
     depends_on:
@@ -549,7 +592,7 @@ services:
       WARM_MAX_JOBS: "2"
       VFS_CACHE_MAX_GB: ${VFS_CACHE_MAX_GB:-200}
       RCLONE_VFS_META_DIR: /rclone-meta
-      RCLONE_MOUNT_ROOT: /mnt/remote/nzbdav
+      RCLONE_MOUNT_ROOT: ${USENET_MOUNT:-/mnt/remote/nzbdav}
       # round 7 head store: page-cache-first files on NVMe + a small pinned tmpfs tier (deploy/MEMORY.md)
       HEADSTORE_DIR: /heads
       HEADSTORE_GB: ${HEADSTORE_GB:-200}
@@ -563,11 +606,16 @@ services:
       STATE_DIR: /config
       STATE_BACKUP_DIR: /backups
       STATE_BACKUP_AT: "03:30"
+      STATE_BACKUP_KEEP: ${STATE_BACKUP_KEEP:-30}  # nightly VACUUM INTO tank/backups, 30 days (deploy/ledger-restore.sh)
+      # Android TV / Fire TV / webOS / Tizen packages, kept current by apk-fetch: /get/firetv serves the newest *.apk
+      ANDROID_APK_DIR: /apk
+      ANDROID_APK_PATH: ${ANDROID_APK_PATH:-}
+      ANDROID_APK_URL: ${ANDROID_APK_URL:-}
       CACHE_DIR: /cache
       PUBLIC_URL: https://cinema.evsiu.com
       SERVER_NAME: evsiu
       TRUSTED_PROXIES: ${NPM_IP:-192.168.12.90}/32,127.0.0.0/8
-      LAN_CIDRS: ${LAN_SUBNET:-192.168.12.0/24}
+      LAN_CIDRS: ${LAN_CIDRS:-192.168.12.0/24}   # who counts as "at home" (RUNBOOK §8: the Tailscale subnet router)
       REQUIRE_ADMIN_2FA: "true"
       TUNNEL_STREAMING: block
       REQUIRE_ACCESS_ON_TUNNEL: "true"
@@ -582,7 +630,8 @@ services:
       - ${APPDATA:-/srv/appdata}/evsiu-cinema/cache:/cache
       - ${BACKUPS:-/mnt/backups}/evsiu-cinema:/backups
       - ${CACHE:-/srv/cache}/heads:/heads
-      - ${CACHE:-/srv/cache}/rclone/vfsMeta/nzbdav:/rclone-meta:ro
+      - ${CACHE:-/srv/cache}/rclone/vfsMeta/usenet:/rclone-meta:ro
+      - ${APPDATA:-/srv/appdata}/evsiu-cinema/apk:/apk:ro
       - ${CACHE:-/srv/cache}/host:/host-stats:ro
       - /proc/meminfo:/host/meminfo:ro
       - /sys/fs/cgroup:/host-cgroup:ro
@@ -621,6 +670,117 @@ services:
     mem_limit: 1g
     mem_reservation: 128m
 
+  # ------------------------------------------------------------------ ops (RUNBOOK §11)
+  # TV packages from this private repo's GitHub Releases (android-latest / tv-latest), SHA256SUMS-verified, into
+  # appdata/evsiu-cinema/apk (the app serves /get/firetv from there). Needs GITHUB_RELEASE_TOKEN (fine-grained,
+  # this repo only, Contents: read); without it the job idles and reports "disabled".
+  apk-fetch:
+    <<: *base
+    networks: [media]
+    image: node:${NODE_TAG:?set NODE_TAG}
+    container_name: apk-fetch
+    user: "${PUID:-568}:${PGID:-568}"
+    working_dir: /work
+    entrypoint: ["node", "/work/setup/dist/cli.js", "fetch-apk", "--loop"]
+    environment:
+      TZ: ${TZ:-America/Phoenix}
+      GITHUB_RELEASE_TOKEN: ${GITHUB_RELEASE_TOKEN:-}
+      GITHUB_RELEASE_REPO: ${GITHUB_RELEASE_REPO:-evsiu/evsiu-cinema}
+      APK_RELEASE_TAGS: ${APK_RELEASE_TAGS:-android-latest,tv-latest}
+      APK_FETCH_INTERVAL: ${APK_FETCH_INTERVAL:-6h}
+      APK_DIR: /apk
+    volumes:
+      - ./setup:/work/setup:ro         # dist/ + package.json ("type": "module")
+      - ${APPDATA:-/srv/appdata}/evsiu-cinema/apk:/apk
+    healthcheck:
+      test: ["CMD", "node", "/work/setup/dist/cli.js", "fetch-apk", "--check"]
+      interval: 5m
+      timeout: 10s
+      retries: 2
+      start_period: 2m
+    mem_limit: 256m
+    mem_reservation: 32m
+
+  # Watchdog: unhealthy containers (rclone, NzbDav/AltMount, everything with a healthcheck), disk > 90 %, a missing or
+  # stale nightly ledger backup → ntfy push; optional Uptime Kuma push heartbeats (deploy/watchdog/watchdog.sh).
+  watchdog:
+    <<: *base
+    networks: [media]
+    image: docker:${DOCKER_CLI_TAG:?set DOCKER_CLI_TAG}
+    container_name: watchdog
+    entrypoint: ["/bin/sh", "/watchdog/watchdog.sh"]
+    environment:
+      TZ: ${TZ:-America/Phoenix}
+      NTFY_URL: ${NTFY_URL:-https://ntfy.sh}
+      NTFY_TOPIC: ${NTFY_TOPIC:-}
+      NTFY_TOKEN: ${NTFY_TOKEN:-}
+      WATCH_INTERVAL: ${WATCH_INTERVAL:-60}
+      DISK_ALERT_PCT: ${DISK_ALERT_PCT:-90}
+      DISK_PATHS: /watch/appdata /watch/cache /watch/media /watch/backups
+      BACKUP_DIR: /watch/backups/evsiu-cinema
+      BACKUP_MAX_AGE_H: ${BACKUP_MAX_AGE_H:-26}
+      REMIND_EVERY_MIN: ${REMIND_EVERY_MIN:-360}
+      KUMA_PUSH_WATCHDOG: ${KUMA_PUSH_WATCHDOG:-}
+      KUMA_PUSH_BACKUP: ${KUMA_PUSH_BACKUP:-}
+      STATE_FILE: /state/watchdog.state
+    volumes:
+      - ./watchdog/watchdog.sh:/watchdog/watchdog.sh:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro   # `docker ps` health only; see SECURITY.md "Ops containers"
+      - ${APPDATA:-/srv/appdata}:/watch/appdata:ro
+      - ${CACHE:-/srv/cache}:/watch/cache:ro
+      - ${MEDIA:-/mnt/media}:/watch/media:ro
+      - ${BACKUPS:-/mnt/backups}:/watch/backups:ro
+      - ${APPDATA:-/srv/appdata}/watchdog:/state
+    healthcheck:
+      test: ["CMD-SHELL", "find /state/heartbeat -mmin -5 | grep -q ."]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 2m
+    mem_limit: 64m
+    mem_reservation: 16m
+
+  # Diun: a new release of any pinned image → ntfy (it only reports; updating stays a deliberate .env edit).
+  diun:
+    <<: *base
+    networks: [media]
+    image: crazymax/diun:${DIUN_TAG:?set DIUN_TAG}
+    container_name: diun
+    init: false
+    command: serve
+    environment:
+      TZ: ${TZ:-America/Phoenix}
+      LOG_LEVEL: info
+      DIUN_WATCH_SCHEDULE: "0 */6 * * *"
+      DIUN_WATCH_JITTER: 30s
+      DIUN_WATCH_FIRSTCHECKNOTIF: "false"
+      DIUN_PROVIDERS_DOCKER: "true"
+      DIUN_PROVIDERS_DOCKER_WATCHBYDEFAULT: "true"
+      DIUN_DEFAULTS_WATCHREPO: "true"
+      DIUN_DEFAULTS_NOTIFYON: new
+      DIUN_DEFAULTS_SORTTAGS: semver
+      DIUN_DEFAULTS_MAXTAGS: "5"
+      DIUN_DEFAULTS_EXCLUDETAGS: "^(latest|dev|develop|nightly|edge|alpha|beta|main)$$"
+      DIUN_NOTIF_NTFY_ENDPOINT: ${NTFY_URL:-https://ntfy.sh}
+      DIUN_NOTIF_NTFY_TOPIC: ${NTFY_TOPIC:-}
+      DIUN_NOTIF_NTFY_TOKEN: ${NTFY_TOKEN:-}
+      DIUN_NOTIF_NTFY_PRIORITY: "2"
+      DIUN_REGOPTS_0_NAME: ghcr.io/evsiu
+      DIUN_REGOPTS_0_SELECTOR: image
+      DIUN_REGOPTS_0_USERNAME: ${GHCR_USER:-}
+      DIUN_REGOPTS_0_PASSWORD: ${GHCR_TOKEN:-}
+    volumes:
+      - ${APPDATA:-/srv/appdata}/diun:/data
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep diun >/dev/null || exit 1"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    mem_limit: 128m
+    mem_reservation: 32m
+
   # ------------------------------------------------------------------ the configurator (deploy/setup)
   setup:
     profiles: [setup]
@@ -639,6 +799,7 @@ services:
     volumes:
       - .:/work                     # deploy/ (setup/dist + .env; .env is rewritten atomically in place)
       - ${APPDATA:-/srv/appdata}:/appdata
+      - ${BACKUPS:-/mnt/backups}/evsiu-cinema:/backups:ro   # ledger-restore reads the nightly backups
     logging: *logging
 
 networks:

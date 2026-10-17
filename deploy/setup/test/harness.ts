@@ -7,7 +7,7 @@ import { SpecValidator } from './contract/validator.js';
 import { servarrFake } from './fakes/servarr.js';
 import { jellyfinFake } from './fakes/jellyfin.js';
 import { seerrFake } from './fakes/seerr.js';
-import { sportarrFake, qbitFake, nzbdavFake, maintainerrFake, bazarrFake, cleanuparrFake, evsiuFake } from './fakes/others.js';
+import { sportarrFake, qbitFake, nzbdavFake, maintainerrFake, bazarrFake, cleanuparrFake, evsiuFake, altmountFake } from './fakes/others.js';
 import type { FakeServer, CallRecord } from './fakes/server.js';
 import { main } from '../src/cli.js';
 import { setSink } from '../src/log.js';
@@ -27,6 +27,8 @@ export function loadSpecs() {
     sportarr: SpecValidator.load('sportarr', d('sportarr.json'), 'derived'),
     qbittorrent: SpecValidator.load('qbittorrent', d('qbittorrent.json'), 'derived'),
     nzbdav: SpecValidator.load('nzbdav', d('nzbdav.json'), 'derived'),
+    altmount: SpecValidator.load('altmount', p('altmount-openapi.yaml'), 'published'),
+    altmountCompat: SpecValidator.load('altmount-compat', d('altmount-compat.json'), 'derived'),
     maintainerr: SpecValidator.load('maintainerr', d('maintainerr.json'), 'derived'),
     bazarr: SpecValidator.load('bazarr', d('bazarr.json'), 'derived'),
     cleanuparr: SpecValidator.load('cleanuparr', d('cleanuparr.json'), 'derived'),
@@ -63,6 +65,7 @@ export interface Stack {
     sportarr: ReturnType<typeof sportarrFake>;
     qbittorrent: ReturnType<typeof qbitFake>;
     nzbdav: ReturnType<typeof nzbdavFake>;
+    altmount: ReturnType<typeof altmountFake>;
     maintainerr: ReturnType<typeof maintainerrFake>;
     bazarr: ReturnType<typeof bazarrFake>;
     cleanuparr: ReturnType<typeof cleanuparrFake>;
@@ -73,7 +76,7 @@ export interface Stack {
 }
 
 /** start fakes; seeded .env (generated secrets) must already be written by `seed`, so arr fakes read keys lazily */
-export async function startStack(opts: { recyclarrRan?: boolean } = {}): Promise<Stack> {
+export async function startStack(opts: { recyclarrRan?: boolean; backend?: 'nzbdav' | 'altmount' } = {}): Promise<Stack> {
   const specs = loadSpecs();
   const dir = mkdtempSync(join(tmpdir(), 'evsiu-setup-'));
   const appdata = join(dir, 'appdata');
@@ -94,7 +97,9 @@ export async function startStack(opts: { recyclarrRan?: boolean } = {}): Promise
     })
     .join('\n');
   const envPath = join(dir, '.env');
-  writeFileSync(envPath, setLine(setLine(envText, 'NZBDAV_HOST', '127.0.0.1'), 'JELLYFIN_GUEST_PASSWORD', 'guest-pw-5521'), { mode: 0o600 });
+  let text = setLine(setLine(envText, 'NZBDAV_HOST', '127.0.0.1'), 'JELLYFIN_GUEST_PASSWORD', 'guest-pw-5521');
+  if (opts.backend === 'altmount') text = setLine(setLine(text, 'USENET_BACKEND', 'altmount'), 'COMPOSE_PROFILES', 'altmount,fast');
+  writeFileSync(envPath, text, { mode: 0o600 });
   // `seed` first, exactly as on the NAS: generated keys, rclone obscured password, qBittorrent.conf
   const lines: string[] = [];
   setSink({ write: (l) => lines.push(l) });
@@ -122,6 +127,10 @@ function envValue(envPath: string, key: string): string {
   return m ? m[1]!.replace(/^"|"$/g, '') : '';
 }
 
+export function setEnvLine(envPath: string, key: string, value: string): void {
+  writeFileSync(envPath, setLine(readFileSync(envPath, 'utf8'), key, value), { mode: 0o600 });
+}
+
 async function bootFakes(specs: ReturnType<typeof loadSpecs>, envPath: string, appdata: string, dir: string, opts: { recyclarrRan?: boolean }) {
   // the arr fakes need the API keys `seed` generates: read them from the .env at boot time (seed runs first)
   const key = (k: string) => envValue(envPath, k);
@@ -143,6 +152,7 @@ async function bootFakes(specs: ReturnType<typeof loadSpecs>, envPath: string, a
     sportarr: sportarrFake(specs.sportarr, SECRETS.SPORTARR_KEY_IN_CONFIG),
     qbittorrent: qbitFake(specs.qbittorrent, join(appdata, 'qbittorrent/qBittorrent/qBittorrent.conf')),
     nzbdav: nzbdavFake(specs.nzbdav, key('NZBDAV_BACKEND_API_KEY')),
+    altmount: altmountFake(specs.altmount, specs.altmountCompat, join(appdata, 'altmount/config.yaml')),
     maintainerr: maintainerrFake(specs.maintainerr),
     bazarr: bazarrFake(specs.bazarr, SECRETS.BAZARR_KEY_IN_CONFIG),
     cleanuparr: cleanuparrFake(specs.cleanuparr),
@@ -168,6 +178,7 @@ async function bootFakes(specs: ReturnType<typeof loadSpecs>, envPath: string, a
     sportarr: { url: urls.sportarr },
     prowlarr: { url: urls.prowlarr },
     nzbdav: { port: port(urls.nzbdav!) },
+    altmount: { url: urls.altmount },
     qbittorrent: { url: urls.qbittorrent },
     seerr: { url: urls.seerr, roles: { Guest: 'guest' } },
     maintainerr: { url: urls.maintainerr },
@@ -187,4 +198,21 @@ async function bootFakes(specs: ReturnType<typeof loadSpecs>, envPath: string, a
       for (const f of Object.values(fakes)) await f.close();
     },
   };
+}
+
+/** per-service summary of the recorded calls (test-results/contract-report*.json → CONTRACTS.md) */
+export function summarise(calls: CallRecord[]) {
+  const byService: Record<string, { spec: string; requests: number; operations: string[]; invalid: number; undocumented: string[] }> = {};
+  for (const c of calls) {
+    const s = (byService[c.service] ??= { spec: c.spec, requests: 0, operations: [], invalid: 0, undocumented: [] });
+    s.requests++;
+    if (c.operation && !s.operations.includes(c.operation)) s.operations.push(c.operation);
+    if (c.requestErrors.length) s.invalid++;
+    for (const u of c.undocumented) {
+      const tag = `${c.operation}: ${u}`;
+      if (!s.undocumented.includes(tag)) s.undocumented.push(tag);
+    }
+  }
+  for (const s of Object.values(byService)) s.operations.sort();
+  return { generatedAt: new Date().toISOString(), totals: { requests: calls.length, operations: Object.values(byService).reduce((n, s) => n + s.operations.length, 0), invalid: calls.filter((c) => c.requestErrors.length).length }, byService };
 }
