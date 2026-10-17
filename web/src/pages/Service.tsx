@@ -26,21 +26,32 @@ export function ServicePageView() {
     </header>
   );
   if (!data.rows.length) {
+    // Kids: no setup offers and no detours to another service's chart — just say so and offer the way back.
+    const kids = !!profile?.isKids;
     return (
       <div className="page service-page empty" data-testid="service-page" data-service={id}>
         {header}
         <p className="svc-unavailable" data-testid="service-unavailable">
-          {data.unavailable ?? `Nothing from ${data.service.label} right now.`}
+          {kids ? `Nothing from ${data.service.label} for this profile right now. Everything here is checked against its age rating, so some services stay empty.` : data.unavailable ?? `Nothing from ${data.service.label} right now.`}
         </p>
-        <FocusSection focusKey="SVC-empty" className="kind-actions" row>
-          {source.mode === 'mock' && (
-            <Focusable className="btn btn-capsule" focusKey="SVC-empty-0" onEnter={() => nav('/settings#tmdb')} testId="service-connect-tmdb">
-              Connect TMDB in Settings
+        {/* not .kind-actions: that one is pulled up over a hero (negative margin) and covered this text when focused */}
+        <FocusSection focusKey="SVC-empty" className="svc-empty-actions" row style={{ display: 'flex', flexWrap: 'wrap', gap: '0.8rem', marginTop: '2rem' }}>
+          {kids ? (
+            <Focusable className="btn btn-capsule" focusKey="SVC-empty-0" onEnter={() => nav('/')} testId="service-back-home">
+              Back to Home
             </Focusable>
+          ) : (
+            <>
+              {source.mode === 'mock' && (
+                <Focusable className="btn btn-capsule" focusKey="SVC-empty-0" onEnter={() => nav('/settings#tmdb')} testId="service-connect-tmdb">
+                  Connect TMDB in Settings
+                </Focusable>
+              )}
+              <Focusable className="btn btn-pill" focusKey={source.mode === 'mock' ? undefined : 'SVC-empty-0'} onEnter={() => nav('/service/netflix')}>
+                See Netflix’s Top 10
+              </Focusable>
+            </>
           )}
-          <Focusable className="btn btn-pill" focusKey={source.mode === 'mock' ? undefined : 'SVC-empty-0'} onEnter={() => nav('/service/netflix')}>
-            See Netflix’s Top 10
-          </Focusable>
         </FocusSection>
       </div>
     );

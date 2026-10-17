@@ -207,7 +207,7 @@ describe('scoring rules', () => {
     const m1 = out.find((m) => m.key === 'movie:1')!;
     expect(m1.providers).toEqual(['max', 'hulu']);
     const label = (id: string) => SERVICES.find((s) => s.id === id)!.label;
-    expect(providerBadge(m1, label)).toBe('Popular on Max · Hulu');
+    expect(providerBadge(m1, label)).toBe('Popular on HBO Max · Hulu');
     expect(providerBadge(out.find((m) => m.key === 'movie:3')!, label)).toBe('#3 on Netflix');
   });
   it('official charts keep their published order', () => {
@@ -225,8 +225,9 @@ describe('scoring rules', () => {
     expect(p.take(xs, 10)?.length).toBe(4); // a category
     expect(p.take(xs, 10)).toBeNull(); // a second category would repeat them → nothing left
     expect(p.count('k1')).toBe(2);
-    // service rows: not capped, unseen titles first, order otherwise kept
-    expect(p.takeFresh([{ key: 'k1' }, { key: 'n1' }, { key: 'k2' }, { key: 'n2' }], 10)?.map((x) => x.key)).toEqual(['n1', 'n2', 'k1', 'k2']);
+    // service rows (round 8): capped like every row, unseen titles first; hidden unless ≥ minFresh titles are new
+    expect(p.takeFresh([{ key: 'k1' }, { key: 'n1' }, { key: 'k2' }, { key: 'n2' }], 10)?.map((x) => x.key)).toEqual(['n1', 'n2']);
+    expect(p.takeFresh([{ key: 'k3' }, { key: 'n9' }], 10)).toBeNull(); // one fresh title < 2 → no row
   });
 });
 
@@ -264,7 +265,6 @@ describe('page plans', () => {
     expect(rows.find((r) => r.id === 'netflix-top10-movie')!.items.map((m) => m.title)).toEqual(snapshot.us.films);
     const groups = new Map<string, Set<string>>();
     for (const r of rows) {
-      if (r.id.startsWith('svc-')) continue; // service rows: a different axis, not capped (see takeFresh)
       for (const m of r.items) {
         const g = r.layout === 'top10' ? 'top10' : r.id;
         groups.set(m.key, (groups.get(m.key) ?? new Set()).add(g));
@@ -272,8 +272,12 @@ describe('page plans', () => {
     }
     for (const g of groups.values()) expect(g.size).toBeLessThanOrEqual(2);
     expect(rows.find((r) => r.id === 'top10-all')!.items.length).toBe(10);
-    // every resolved service keeps its row, with titles not shown yet first
-    expect(rows.filter((r) => r.id.startsWith('svc-')).map((r) => r.id)).toEqual(['svc-netflix', 'svc-max', 'svc-hulu']);
+    // a service row only when it brings ≥ 4 titles not shown yet on the page (round 8 diversity cap)
+    const svc = rows.filter((r) => r.id.startsWith('svc-'));
+    for (const r of svc) {
+      const before = new Set(rows.slice(0, rows.indexOf(r)).flatMap((x) => x.items.map((m) => m.key)));
+      expect(r.items.filter((m) => !before.has(m.key)).length).toBeGreaterThanOrEqual(4);
+    }
     // every per-service and category query carries the region, popularity sort and a quality floor
     for (const q of b.calls) {
       expect(q).toMatchObject({ region: 'US', sortBy: 'popularity.desc' });

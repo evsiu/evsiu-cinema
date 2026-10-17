@@ -50,7 +50,7 @@ export function LivePage() {
             </Focusable>
           ))}
           <Focusable className={`chip${favOnly ? ' on' : ''}`} selected={favOnly} onEnter={() => setFavOnly((x) => !x)} testId="live-fav-only">
-            ★ Favourites
+            ★ Favorites
           </Focusable>
           {mvList.length >= 2 && (
             <Focusable className="chip" onEnter={() => nav(`/multiview?ids=${mvList.map(encodeURIComponent).join(',')}`)} testId="live-multiview">
@@ -315,8 +315,8 @@ function ProgramSheet({ sel, onClose, onChanged }: { sel: { ch: LiveChannel; p: 
             Cancel recording
           </Focusable>
         )}
-        <Focusable className="btn btn-pill" onEnter={() => act(() => source.setChannelFavorite(ch.id, !ch.favorite), ch.favorite ? `${ch.name} removed from favourites` : `${ch.name} added to favourites`)} testId="sheet-fav">
-          {ch.favorite ? '★ Favourite' : '☆ Add channel to favourites'}
+        <Focusable className="btn btn-pill" onEnter={() => act(() => source.setChannelFavorite(ch.id, !ch.favorite), ch.favorite ? `${ch.name} removed from favorites` : `${ch.name} added to favorites`)} testId="sheet-fav">
+          {ch.favorite ? '★ Favorite' : '☆ Add channel to favorites'}
         </Focusable>
       </FocusSection>
     </Modal>

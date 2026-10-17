@@ -16,7 +16,7 @@ import { parseQuery } from '../../../../shared/search/parse';
 import { rankAndGroup } from '../../../../shared/search/rank';
 import {
   DEFAULT_SETTINGS, type AppNotification, type Availability, type BrowseFilters, type CinemaSource, type Download, type Episode, type Genre,
-  type HomeData, type LiveChannel, type PlaybackSession, type Person, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults,
+  type BrowseResult, type HomeData, type LiveChannel, type PlaybackSession, type Person, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults,
   type ServicePage, type Settings, type SportsEvent, type TitleDetail, type TitleKind, type TitleSummary, type Lane, type QualityLane, type RemoteCommand, type RemoteDevice, type WatchTogether, type WarmInfo,
   type AdminProfile, type AuditEntry, type CreatedInvite, type Invite, type InvitePublic, type LedgerExportFile, type NewProfileInput, type ProfileLimits, type ProfilePatch, type ProtectedTitleView,
   type RecordingsData, type RedeemInput, type SeriesTimer, type Timer, type TwoFactorSetup, type TwoFactorStatus, type LiveInfo,
@@ -37,7 +37,7 @@ import { MockTogether } from './together';
 import { upNextRow } from '../../../../shared/upnext';
 import { pickAudioTrack } from '../../../../shared/quality/audio';
 import { buildCatalog, buildPeople, buildSports, NOW } from './catalog';
-import { REAL, SnapshotBackend } from './realtitles';
+import { isRealTitleId, REAL, SnapshotBackend } from './realtitles';
 import type { Merged } from '../../../../shared/catalog/merge';
 import { planHome, planService, type PageRow } from '../../../../shared/catalog/plan';
 import { ATTRIBUTION, serviceById, type ServiceId } from '../../../../shared/catalog/services';
@@ -45,6 +45,10 @@ import { TmdbClient } from '../tmdb/client';
 import { getTmdbKey, parseTmdbId, setTmdbKey, summaryFromTmdb, TmdbCatalog, type TmdbMedia } from '../tmdb/catalog';
 
 const DEMO = import.meta.env.VITE_DEMO === '1';
+/** browse page size (the live BFF returns one TMDB discover page per media type: 20 + 20) */
+const BROWSE_PAGE = 40;
+/** marks rows of the demo's NAS library, whose titles are invented placeholders */
+const LIBRARY_NOTE = 'Demo library · placeholder titles';
 /** Pick the reel the browser can decode: H.264/AAC where available, else VP9/Opus (open-source Chromium, some TVs). */
 function canH264(): boolean {
   try {
@@ -215,7 +219,8 @@ export class MockSource implements CinemaSource {
   private seedState(p: Profile, st: ProfileState): ProfileState {
     // a lived-in starting point so Continue Watching / Next Up / My List have content
     const ago = (h: number) => new Date(NOW.getTime() - h * 3600_000).toISOString();
-    if (!p.isKids) {
+    // each seeded profile has its own history (a new profile starts empty, like a new Jellyfin user)
+    if (p.id === 'u-edison') {
       st.resume['s-lowtide-s1e3'] = { titleId: 's-lowtide', episodeId: 's-lowtide-s1e3', positionSec: 24, durationSec: REEL_SEC, lastPlayed: ago(5) };
       st.played.push('s-lowtide-s1e1', 's-lowtide-s1e2', 's-lanterns-s1e1');
       st.resume['m-glasshouse'] = { titleId: 'm-glasshouse', positionSec: 37, durationSec: REEL_SEC, lastPlayed: ago(30) };
@@ -226,7 +231,13 @@ export class MockSource implements CinemaSource {
       st.played.push('s-ceiling-s1e1', 's-ceiling-s1e2', 's-ceiling-s1e3');
       st.resume['m-tangram'] = { titleId: 'm-tangram', positionSec: Math.round(141 * 60 * 0.4), durationSec: 141 * 60, lastPlayed: ago(70) };
       st.recent = ['low tide', '90s sci-fi'];
-    } else {
+    } else if (p.id === 'u-guest') {
+      st.resume['m-lemon'] = { titleId: 'm-lemon', positionSec: 31, durationSec: REEL_SEC, lastPlayed: ago(3) };
+      st.resume['s-lanterns-s1e2'] = { titleId: 's-lanterns', episodeId: 's-lanterns-s1e2', positionSec: 18, durationSec: REEL_SEC, lastPlayed: ago(26) };
+      st.played.push('s-lanterns-s1e1', 's-neon-s1e1');
+      st.myList = ['m-cedar', 'm-polaris', 's-saltwater', 'm-sundial'];
+      st.recent = ['paper lanterns'];
+    } else if (p.isKids) {
       st.resume['m-bolt'] = { titleId: 'm-bolt', positionSec: 20, durationSec: REEL_SEC, lastPlayed: ago(2) };
       st.myList = ['s-fernway', 'm-pinwheel'];
     }
@@ -320,17 +331,19 @@ export class MockSource implements CinemaSource {
     if (this.tmdb) {
       try {
         pageRows = page.service ? await this.tmdb.service(page.service, { kids }) : await this.tmdb.home({ kids, kind: page.kind });
+        // TMDB list results carry no certification: a Kids profile only sees titles whose US rating is known (title page)
       } catch (e) {
         unavailable = `TMDB didn’t answer (${(e as Error).message}). Showing the bundled Netflix chart instead.`;
       }
     }
     if (!this.tmdb || unavailable) {
-      const snap = new SnapshotBackend();
+      const snap = new SnapshotBackend(page.service ? 'netflix' : 'all');
       if (page.service && page.service !== 'netflix') {
         const label = serviceById(page.service)?.label ?? page.service;
         return { rows: [], hero: [], attribution: [], unavailable: unavailable ?? `The demo has no ${label} data of its own. Connect TMDB in Settings to see what’s popular on ${label} right now (TMDB watch providers, US).` };
       }
-      pageRows = page.service ? await planService(snap, { netflix: [8] }, 'netflix', { now: new Date(), kids }) : await planHome(snap, { netflix: [8] }, { now: new Date(), kind: page.kind, kids });
+      const kidsMaxCert = this.profile?.maxCert;
+      pageRows = page.service ? await planService(snap, { netflix: [8] }, 'netflix', { now: new Date(), kids, kidsMaxCert }) : await planHome(snap, { netflix: [8] }, { now: new Date(), kind: page.kind, kids, kidsMaxCert });
     }
     const map = (m: Merged<unknown>): TitleSummary | null => {
       const base = this.registerMerged(m);
@@ -339,14 +352,27 @@ export class MockSource implements CinemaSource {
     };
     const rows: Row[] = [];
     for (const r of pageRows) {
-      const items = r.items.map(map).filter((t): t is TitleSummary => !!t).map((title) => ({ title }));
+      // an official chart keeps its published numbers
+      const official = r.layout === 'top10' && !!r.service && /top10-(movie|tv)$/.test(r.id);
+      const items = r.items
+        .map((m) => {
+          const title = map(m);
+          const rank = official ? m.official[r.service!] : undefined;
+          return title ? (rank ? { title, rank } : { title }) : null;
+        })
+        .filter((x): x is { title: TitleSummary; rank?: number } => !!x);
       if (items.length < 4) continue;
       rows.push({ id: r.id, title: r.title, layout: r.layout, items, note: r.note, service: r.service, seeAll: r.category && genreById(r.category) ? `/genre/${r.category}` : r.id.startsWith('svc-') ? `/service/${r.service}` : undefined });
     }
     const top = rows.filter((r) => r.layout === 'top10').flatMap((r) => r.items.slice(0, 3).map((i) => i.title));
     let hero = [...new Map(top.map((t) => [t.id, t])).values()].slice(0, 4);
     if (this.tmdb && !unavailable) hero = await Promise.all(hero.map((t) => this.tmdb!.withLogo(t).catch(() => t)));
-    const attribution = this.tmdb && !unavailable ? [ATTRIBUTION.tmdb, ATTRIBUTION.justwatch, ATTRIBUTION.netflix] : [ATTRIBUTION.netflix + ' — week of Oct 4, 2026 (bundled snapshot). Artwork is generated; connect TMDB in Settings for real artwork and every service.'];
+    const attribution = this.tmdb && !unavailable
+      ? [ATTRIBUTION.tmdb, ATTRIBUTION.justwatch, ATTRIBUTION.netflix]
+      : [
+          ATTRIBUTION.netflix + ' — week of Oct 4, 2026 (bundled snapshot).',
+          'Category rows: a bundled snapshot of widely known real titles (title, year, genres, US rating); order is approximate popularity, not a live chart. Artwork is generated; connect TMDB in Settings for real artwork and every service.',
+        ];
     return { rows, hero, attribution, unavailable };
   }
 
@@ -365,7 +391,7 @@ export class MockSource implements CinemaSource {
   /** Apple TV app order: Up Next · Top 10s · Trending · New · categories · Popular on <service> · your NAS · Because you watched · My List · Leaving soon. */
   async getHome(): Promise<HomeData> {
     await this.lat(120, 320);
-    const library = this.summaries().filter((t) => !t.id.startsWith('nf-') && !t.id.startsWith('tmdb-'));
+    const library = this.library();
     const entries: ContinueEntry[] = Object.values(this.st.resume)
       .map((r): ContinueEntry | null => {
         const title = this.catalog.get(r.titleId);
@@ -392,7 +418,7 @@ export class MockSource implements CinemaSource {
     const rows: (Row | null)[] = [
       withRemovable(upNextRow({ inProgress: entries, nextEpisodes: next, readyRequests: recentReady, myList, limit: 16 })),
       ...disc.rows,
-      nas.length >= 4 ? { id: 'nas', title: 'On Your NAS', layout: 'poster', items: nas.map((title) => ({ title })), seeAll: '/browse?where=nas', note: 'Plays instantly' } : null,
+      nas.length >= 4 ? { id: 'nas', title: 'On Your NAS', layout: 'poster', items: nas.map((title) => ({ title })), seeAll: '/browse?where=nas', note: `Plays instantly · ${LIBRARY_NOTE}` } : null,
       becauseYouWatchedRow(lastWatched, library),
       myListRow(myList),
       preparingRow(this.summaries()),
@@ -405,13 +431,13 @@ export class MockSource implements CinemaSource {
 
   async getKindHome(kind: TitleKind): Promise<HomeData> {
     await this.lat(100, 260);
-    const library = this.summaries().filter((t) => t.kind === kind && !t.id.startsWith('nf-') && !t.id.startsWith('tmdb-'));
+    const library = this.library().filter((t) => t.kind === kind);
     const disc = await this.discovery({ kind: kind === 'movie' ? 'movie' : 'tv' });
     const label = kind === 'movie' ? 'Movies' : 'Shows';
     const rows: (Row | null)[] = [
       ...disc.rows,
-      { id: `${kind}-nas`, title: `${label} on Your NAS`, layout: 'poster', items: library.filter(isOnNas).map((title) => ({ title })), seeAll: `/browse?kind=${kind}&where=nas` },
-      { id: `${kind}-od`, title: 'On Demand · plays in about a minute', layout: 'poster', items: library.filter((t) => !isOnNas(t)).map((title) => ({ title })), seeAll: `/browse?kind=${kind}&where=ondemand` },
+      { id: `${kind}-nas`, title: `${label} on Your NAS`, layout: 'poster', items: library.filter(isOnNas).map((title) => ({ title })), seeAll: `/browse?kind=${kind}&where=nas`, note: LIBRARY_NOTE },
+      { id: `${kind}-od`, title: 'On Demand · plays in about a minute', layout: 'poster', items: library.filter((t) => !isOnNas(t)).map((title) => ({ title })), seeAll: `/browse?kind=${kind}&where=ondemand`, note: LIBRARY_NOTE },
     ];
     return { hero: withPreview([...disc.hero, ...pickHero(library.filter(isOnNas), 2)].slice(0, 5)), rows: filterRowsForProfile(rows.filter((r) => !!r && r.items.length > 0), this.profile), attribution: disc.attribution };
   }
@@ -424,10 +450,18 @@ export class MockSource implements CinemaSource {
     return { service: { id: svc.id, label: svc.label }, hero: withPreview(disc.hero), rows: filterRowsForProfile(disc.rows, this.profile), attribution: disc.attribution, unavailable: disc.rows.length ? undefined : disc.unavailable };
   }
 
-  async browse(f: BrowseFilters): Promise<{ items: TitleSummary[]; total: number }> {
+  /** Browse pages through everything (40 per page, like the live BFF's discover pages); Kids only see rated titles. */
+  async browse(f: BrowseFilters): Promise<BrowseResult> {
     await this.lat();
-    const items = applyFilters(this.summaries(), f);
-    return { items, total: items.length };
+    const all = applyFilters(this.summaries(), f).filter(this.allowed);
+    const page = Math.max(1, f.page ?? 1);
+    const items = all.slice((page - 1) * BROWSE_PAGE, page * BROWSE_PAGE);
+    return { items, total: all.length, page, hasMore: page * BROWSE_PAGE < all.length };
+  }
+
+  /** The demo's NAS library: the fictional placeholder titles (catalog.ts), never the real discovery titles. */
+  private library(): TitleSummary[] {
+    return this.summaries().filter((t) => !isRealTitleId(t.id) && !t.id.startsWith('tmdb-'));
   }
 
   async getGenres(): Promise<Genre[]> {
@@ -439,12 +473,16 @@ export class MockSource implements CinemaSource {
     await this.lat();
     const g = genreById(id);
     if (!g) throw new Error('Unknown genre');
-    const all = this.summaries().filter((t) => t.genres.includes(g.name));
+    const has = (t: TitleSummary) => t.genres.includes(g.name);
+    // the NAS library (fictional placeholders) and the real titles are separate rows: popularity / category rows only
+    // ever hold real titles
+    const lib = this.library().filter(has);
+    const real = this.summaries().filter((t) => isRealTitleId(t.id) && has(t) && t.year > 0);
     const rows: (Row | null)[] = [
-      { id: 'g-nas', title: 'On your NAS', layout: 'poster', items: all.filter(isOnNas).map((title) => ({ title })) },
-      { id: 'g-movies', title: `${g.name} Movies`, layout: 'poster', items: all.filter((t) => t.kind === 'movie').map((title) => ({ title })) },
-      { id: 'g-shows', title: `${g.name} Shows`, layout: 'poster', items: all.filter((t) => t.kind === 'show').map((title) => ({ title })) },
-      { id: 'g-od', title: 'On demand', layout: 'poster', items: all.filter((t) => !isOnNas(t)).map((title) => ({ title })) },
+      { id: 'g-nas', title: 'On your NAS', layout: 'poster', items: lib.filter(isOnNas).map((title) => ({ title })), note: LIBRARY_NOTE, seeAll: `/browse?genre=${id}&where=nas` },
+      { id: 'g-movies', title: `${g.name} Movies`, layout: 'poster', items: real.filter((t) => t.kind === 'movie').map((title) => ({ title })), seeAll: `/browse?genre=${id}&kind=movie` },
+      { id: 'g-shows', title: `${g.name} Shows`, layout: 'poster', items: real.filter((t) => t.kind === 'show').map((title) => ({ title })), seeAll: `/browse?genre=${id}&kind=show` },
+      { id: 'g-od', title: 'On demand from your library', layout: 'poster', items: lib.filter((t) => !isOnNas(t)).map((title) => ({ title })), note: LIBRARY_NOTE },
     ];
     const { synonyms: _s, ...genre } = g;
     return { genre, rows: filterRowsForProfile(rows, this.profile) };
@@ -485,7 +523,7 @@ export class MockSource implements CinemaSource {
     }
     const t = this.get(id);
     // real chart titles: other titles from the same charts (no TMDB metadata to compare genres)
-    const pool = t.id.startsWith('nf-') ? this.summaries().filter((x) => x.id.startsWith('nf-') && x.kind === t.kind && x.genres.some((g) => t.genres.includes(g))) : this.summaries().filter((x) => !x.id.startsWith('nf-'));
+    const pool = isRealTitleId(t.id) ? this.summaries().filter((x) => isRealTitleId(x.id) && x.kind === t.kind && x.genres.some((g) => t.genres.includes(g))) : this.summaries().filter((x) => !isRealTitleId(x.id) && !x.id.startsWith('tmdb-'));
     return similarTitles(t, pool, 16);
   }
 

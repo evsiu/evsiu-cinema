@@ -15,6 +15,17 @@ import type {
 } from '../../../../shared/types';
 import { linkSampler } from '../link';
 import { currentCaps } from '../../quality/detect';
+import { CAST_CAPS } from '../../player/cast';
+import { pollBackoffMs, transientPollError, DEFAULT_BUDGET } from '../../../../shared/prepare-budget';
+
+/** round 8 BFF routes (server/src/routes8.ts) */
+const API8 = {
+  notify: '/api/notify',
+  notifications: '/api/notifications',
+  notificationsRead: '/api/notifications/read',
+  pushKey: '/api/push/key',
+  pushSubscribe: '/api/push/subscribe',
+} as const;
 
 /** What this browser can decode, so Jellyfin picks Direct Play when possible (sent with every play request). */
 export function detectCaps(): Record<string, boolean> {
@@ -52,7 +63,9 @@ export class LiveSource implements CinemaSource {
   private session: string | null = load<string | null>('live.session', null);
   private profile: Profile | null = load<Profile | null>('live.profile', null);
 
-  constructor(private base = '') {}
+  constructor(private base = '') {
+    if (this.session) queueMicrotask(() => this.startNotificationSync());
+  }
 
   get streamOrigin(): string | undefined {
     try {
@@ -106,6 +119,7 @@ export class LiveSource implements CinemaSource {
     this.profile = r.profile;
     save('live.session', r.session);
     save('live.profile', r.profile);
+    this.startNotificationSync();
     return r.profile;
   }
 
@@ -257,18 +271,39 @@ export class LiveSource implements CinemaSource {
     await this.call(API.continueItem(titleId), { method: 'DELETE' });
   }
 
+  /**
+   * Request (if needed) and poll /api/status until ready. Transient poll errors (network, 408/429/5xx) are retried
+   * with backoff and never end the wait on their own; `maxPollErrors` in a row (≈ 2 min) does, as does a real answer
+   * (400/401/403/404). The page applies the time budget (shared/prepare-budget.ts) to what arrives here.
+   */
   prepare(title: TitleSummary, onEvent: (e: PrepareEvent) => void, opts: { season?: number; lane?: Lane } = {}): () => void {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let interval = 2000;
+    let errors = 0;
+    let last: PrepareEvent | null = null;
+    const emit = (e: PrepareEvent) => {
+      last = e;
+      onEvent(e);
+    };
     const poll = async () => {
       if (stopped) return;
       try {
         const s = await this.call<StatusResponse>(API.status(title.id), { query: { lane: opts.lane } });
-        onEvent(s.event);
+        if (stopped) return;
+        errors = 0;
+        emit(s.event);
         if (s.event.step === 'ready' || s.event.step === 'failed') return;
       } catch (e) {
-        onEvent({ step: 'failed', progress: 0, message: (e as Error).message });
+        if (stopped) return;
+        const status = (e as HttpError).status;
+        if (!transientPollError(status) || ++errors >= DEFAULT_BUDGET.maxPollErrors) {
+          emit({ step: 'failed', progress: 0, message: errors >= DEFAULT_BUDGET.maxPollErrors ? 'Lost contact with the server while preparing. It keeps going on the NAS — try again in a minute.' : (e as Error).message });
+          return;
+        }
+        // keep showing where it was, say that we're reconnecting (the NAS keeps working meanwhile)
+        if (last) onEvent({ ...last, message: `${last.message} · reconnecting to the server…` });
+        timer = setTimeout(poll, pollBackoffMs(errors));
         return;
       }
       interval = Math.min(10000, interval * 1.25);
@@ -277,12 +312,12 @@ export class LiveSource implements CinemaSource {
     (async () => {
       try {
         if (opts.lane === 'best' || title.availability.state === 'ondemand' || title.availability.state === 'partial') {
-          onEvent({ step: 'requested', progress: 0.03, message: opts.lane === 'best' ? 'Requesting the Best-quality version (4K server)…' : 'Sending request…' });
+          emit({ step: 'requested', progress: 0.03, message: opts.lane === 'best' ? 'Requesting the Best-quality version (4K server)…' : 'Sending request…' });
           await this.call(API.request, { method: 'POST', body: JSON.stringify({ titleId: title.id, seasons: opts.season ? [opts.season] : undefined, lane: opts.lane }) });
         }
         await poll();
       } catch (e) {
-        onEvent({ step: 'failed', progress: 0, message: (e as Error).message });
+        emit({ step: 'failed', progress: 0, message: (e as Error).message });
       }
     })();
     return () => {
@@ -291,9 +326,58 @@ export class LiveSource implements CinemaSource {
     };
   }
 
+  /**
+   * "Notify me when it's ready": the BFF keeps watching (every minute) and posts an in-app notification; on a secure
+   * origin with notifications allowed it also sends a Web Push to this browser. Returns how the user will hear.
+   */
+  async notifyWhenReady(title: TitleSummary, opts: { lane?: Lane; season?: number; episodeId?: string } = {}): Promise<'push' | 'in-app'> {
+    const r = await this.call<{ ok: boolean; push: boolean }>(API8.notify, { method: 'POST', body: JSON.stringify({ titleId: title.id, title: title.title, lane: opts.lane, season: opts.season, episodeId: opts.episodeId }) });
+    if (!r.push) return 'in-app';
+    return (await this.subscribePush().catch(() => false)) ? 'push' : 'in-app';
+  }
+
+  /** Web Push subscription for this browser (needs a secure context, a service worker and the user's permission) */
+  private async subscribePush(): Promise<boolean> {
+    if (!window.isSecureContext || !('serviceWorker' in navigator) || !('PushManager' in window) || typeof Notification === 'undefined') return false;
+    const perm = Notification.permission === 'default' ? await Promise.race([Notification.requestPermission(), new Promise<NotificationPermission>((r) => setTimeout(() => r('default'), 15_000))]) : Notification.permission;
+    if (perm !== 'granted') return false;
+    // no service worker (http://IP, blocked, still installing): in-app only
+    const reg = await Promise.race([navigator.serviceWorker.ready, new Promise<null>((r) => setTimeout(() => r(null), 3000))]);
+    if (!reg) return false;
+    const { publicKey } = await this.call<{ publicKey: string }>(API8.pushKey);
+    const key = Uint8Array.from(atob(publicKey.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (publicKey.length % 4)) % 4)), (c) => c.charCodeAt(0));
+    const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
+    await this.call(API8.pushSubscribe, { method: 'POST', body: JSON.stringify(sub.toJSON()) });
+    return true;
+  }
+
+  /** pull this profile's notifications from the BFF into the local list the tab bar watches (it toasts new ones) */
+  private notifyTimer: ReturnType<typeof setInterval> | null = null;
+  private async syncNotifications(): Promise<void> {
+    if (!this.session) return;
+    const remote = await this.call<AppNotification[]>(API8.notifications).catch(() => null);
+    if (!remote) return;
+    const local = this.notifications();
+    const known = new Set(local.map((n) => n.id));
+    const fresh = remote.filter((n) => !known.has(n.id));
+    if (!fresh.length) return;
+    save(this.key('notifications'), [...fresh, ...local].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 50));
+  }
+  private startNotificationSync(): void {
+    if (this.notifyTimer || typeof window === 'undefined') return;
+    void this.syncNotifications();
+    this.notifyTimer = setInterval(() => void this.syncNotifications(), 60_000);
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void this.syncNotifications());
+  }
+
   startPlayback(titleId: string, opts: { episodeId?: string; startSec?: number; audioIndex?: number; subtitleIndex?: number; burnInSubtitles?: boolean; extra?: string; lane?: Lane; maxBitrateMbps?: number; rClientMbps?: number } = {}): Promise<PlaybackSession> {
     // full capability profile (codecs, HDR, passthrough, network cap) → the BFF builds the Jellyfin DeviceProfile from it
     return this.call(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...opts, rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps: currentCaps() }) });
+  }
+
+  /** a session for a Google Cast receiver (H.264 + AAC, MP4/HLS): the BFF transcodes whatever it can't decode */
+  startCastPlayback(titleId: string, opts: { episodeId?: string; startSec?: number; lane?: Lane } = {}): Promise<PlaybackSession> {
+    return this.call(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...opts, caps: CAST_CAPS }) });
   }
 
   warmStatus(warmId: string, rClientMbps?: number): Promise<WarmInfo> {
@@ -419,12 +503,13 @@ export class LiveSource implements CinemaSource {
   saveSettings(s: Settings): void {
     save(this.key('settings'), s);
   }
+  // Offline downloads need a native shell (iOS/Android) or a Cache Storage downloader: a known gap in live mode, so
+  // nothing pretends to queue (the Download buttons are demo-only; an old "queued" entry from before is dropped).
   getDownloads(): Download[] {
-    return load<Download[]>(this.key('downloads'), []);
+    return load<Download[]>(this.key('downloads'), []).filter((d) => d.state === 'done');
   }
-  queueDownload(d: Omit<Download, 'progress' | 'state'>): void {
-    // Offline downloads need the native shell (iOS/Android) or a Cache Storage based downloader; tracked as a known gap.
-    save(this.key('downloads'), [...this.getDownloads(), { ...d, progress: 0, state: 'queued' }]);
+  queueDownload(_d: Omit<Download, 'progress' | 'state'>): void {
+    /* not available in live mode */
   }
   removeDownload(titleId: string, episodeId?: string): void {
     save(this.key('downloads'), this.getDownloads().filter((x) => !(x.titleId === titleId && x.episodeId === episodeId)));
@@ -434,5 +519,6 @@ export class LiveSource implements CinemaSource {
   }
   markNotificationsRead(): void {
     save(this.key('notifications'), this.notifications().map((n) => ({ ...n, read: true })));
+    if (this.session) void this.call(API8.notificationsRead, { method: 'POST' }).catch(() => undefined);
   }
 }

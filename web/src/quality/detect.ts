@@ -1,6 +1,7 @@
 // Capability detection: MediaCapabilities.decodingInfo (codec + HDR transfer/gamut) with canPlayType fallbacks and
 // Tizen hints. Produces ProbeResults → capsFromProbe (pure, unit-tested in tests/unit/quality.test.ts).
 import { capsFromProbe, classifyClient, type MediaCaps, type ProbeResults } from '../../../shared/quality/caps';
+import { nativeCaps } from '../native/bridge';
 
 let detected: MediaCaps | null = null;
 
@@ -30,6 +31,9 @@ async function decodes(cfg: DecodeCfg, kind: 'video' | 'audio'): Promise<boolean
 
 export async function detectCaps(): Promise<MediaCaps> {
   if (detected) return detected;
+  // inside the Android TV / Fire TV shell: the device's measured decode / HDR / passthrough abilities
+  const nc = nativeCaps();
+  if (nc) return (detected = nc);
   const tizen = !!(window as unknown as { tizen?: unknown }).tizen || /Tizen/i.test(navigator.userAgent);
   const cls = classifyClient(navigator.userAgent, { tizen, webkitPlaybackTarget: 'WebKitPlaybackTargetAvailabilityEvent' in window });
   const hevc = 'video/mp4; codecs="hvc1.2.4.L153.B0"';

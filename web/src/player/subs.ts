@@ -91,3 +91,52 @@ export async function attachAss(video: HTMLVideoElement, url: string): Promise<D
     }
   };
 }
+
+/** WebVTT cue timing → seconds ("01:02:03.456" or "02:03.456") */
+function vttTime(s: string): number {
+  const p = s.trim().split(':').map(Number);
+  return p.length === 3 ? p[0] * 3600 + p[1] * 60 + p[2] : p[0] * 60 + p[1];
+}
+
+export interface VttCue {
+  start: number;
+  end: number;
+  text: string;
+}
+
+/** Minimal WebVTT parser: timings + text (tags stripped). Enough for the AVPlay path, which has no <track>. */
+export function parseVtt(src: string): VttCue[] {
+  const out: VttCue[] = [];
+  for (const block of src.replace(/\r/g, '').split(/\n\n+/)) {
+    const lines = block.split('\n');
+    const i = lines.findIndex((l) => l.includes('-->'));
+    if (i < 0) continue;
+    const [a, b] = lines[i].split('-->');
+    const text = lines.slice(i + 1).join('\n').replace(/<[^>]+>/g, '').trim();
+    if (text) out.push({ start: vttTime(a), end: vttTime(b.trim().split(/\s+/)[0]), text });
+  }
+  return out;
+}
+
+/**
+ * WebVTT drawn as text over a media element that has no <track> support (Samsung AVPlay renders on the video plane;
+ * the page draws the subtitles on top).
+ */
+export async function attachVttOverlay(media: { currentTime: number }, host: HTMLElement, url: string): Promise<Dispose> {
+  const cues = parseVtt(await (await fetch(url)).text());
+  const box = document.createElement('div');
+  box.className = 'vp-avsub';
+  box.dataset.testid = 'avplay-subs';
+  box.style.cssText = 'position:absolute;left:10%;right:10%;bottom:9%;text-align:center;font-size:2.4rem;line-height:1.3;color:#fff;text-shadow:0 0 6px #000,0 2px 3px #000;white-space:pre-line;pointer-events:none;z-index:2';
+  host.appendChild(box);
+  let shown = '';
+  const id = setInterval(() => {
+    const t = media.currentTime;
+    const text = cues.filter((c) => c.start <= t && t < c.end).map((c) => c.text).join('\n');
+    if (text !== shown) box.textContent = shown = text;
+  }, 200);
+  return () => {
+    clearInterval(id);
+    box.remove();
+  };
+}

@@ -1,0 +1,182 @@
+// Honest "Preparing" states from Radarr / Sonarr (pure; unit + contract tested in tests/unit/c8-prepare.test.ts and
+// tests/contract/c8-arr.test.ts). Seerr only says "processing" with a download percentage; Radarr/Sonarr know more:
+//
+//   queue      GET /api/v3/queue?movieIds= | seriesIds=   status, trackedDownloadState, sizeleft/size, timeleft
+//   history    GET /api/v3/history/movie?movieId= | /history/series?seriesId=   grabbed / downloadFailed / imported
+//   search     GET /api/v3/command   the latest MoviesSearch / SeriesSearch / EpisodeSearch / SeasonSearch for it:
+//              "Completed search for 1 movies. 0 reports downloaded." (MovieSearchService) = no releases found
+//   health     GET /api/v3/health    IndexerStatusCheck / IndexerLongTermStatusCheck / IndexerSearchCheck (error),
+//              DownloadClientCheck / DownloadClientStatusCheck (error)
+//
+// Field names and enums are the published OpenAPI specs' (contracts/radarr-openapi.json, sonarr-openapi.json).
+import type { PrepareEvent, PrepareStage, PrepareStep } from './types';
+import { parseTimeLeft } from './availability';
+
+export interface ArrQueueItem {
+  status?: string | null;
+  trackedDownloadState?: string | null;
+  trackedDownloadStatus?: string | null;
+  size?: number;
+  sizeleft?: number;
+  timeleft?: string | null;
+  protocol?: string | null;
+  errorMessage?: string | null;
+  statusMessages?: { title?: string | null; messages?: string[] | null }[] | null;
+  title?: string | null;
+}
+
+export interface ArrHistoryItem {
+  eventType?: string | null;
+  date?: string;
+  sourceTitle?: string | null;
+}
+
+export interface ArrCommand {
+  name?: string | null;
+  status?: string | null;
+  message?: string | null;
+  queued?: string;
+  started?: string | null;
+  ended?: string | null;
+}
+
+export interface ArrHealth {
+  source?: string | null;
+  type?: string | null;
+  message?: string | null;
+}
+
+export interface ArrSnapshot {
+  app: 'radarr' | 'sonarr';
+  /** the movie / series exists in Radarr / Sonarr (Seerr has sent it) */
+  known: boolean;
+  hasFile?: boolean;
+  queue: ArrQueueItem[];
+  history: ArrHistoryItem[];
+  /** the latest search command that covers this movie / series */
+  search?: ArrCommand;
+  health: ArrHealth[];
+  now: number;
+}
+
+export interface StageResult {
+  stage: PrepareStage;
+  message: string;
+  progress?: number;
+  etaSec?: number;
+  stalled: boolean;
+  tier?: 'usenet' | 'torrent';
+}
+
+const t = (s?: string | null) => (s ? Date.parse(s) || 0 : 0);
+const RANK: Record<string, number> = { importing: 6, importPending: 6, imported: 6, importBlocked: 5, downloading: 3, failedPending: 1, failed: 1, ignored: 0 };
+
+/** "Completed search for 1 movies. 0 reports downloaded." / "Episode search completed. 0 reports downloaded." */
+export function reportsDownloaded(message?: string | null): number | null {
+  const m = /(\d+)\s+reports?\s+downloaded/i.exec(message ?? '');
+  return m ? Number(m[1]) : null;
+}
+
+/** "Searching indexers for [Title]. 3 active indexers" */
+export function activeIndexers(message?: string | null): number | null {
+  const m = /(\d+)\s+active indexers?/i.exec(message ?? '');
+  return m ? Number(m[1]) : null;
+}
+
+const INDEXER_DOWN = /^(IndexerStatusCheck|IndexerLongTermStatusCheck|IndexerSearchCheck|IndexerRssCheck)$/;
+const CLIENT_DOWN = /^(DownloadClientCheck|DownloadClientStatusCheck)$/;
+
+export function indexersDown(health: ArrHealth[]): ArrHealth | undefined {
+  // "warning" = some indexers failing (others still search); "error" = all of them, or none can search
+  return health.find((h) => INDEXER_DOWN.test(h.source ?? '') && (h.type === 'error' || /all indexers/i.test(h.message ?? '')));
+}
+export function clientDown(health: ArrHealth[]): ArrHealth | undefined {
+  return health.find((h) => CLIENT_DOWN.test(h.source ?? '') && (h.type === 'error' || /all download clients/i.test(h.message ?? '')));
+}
+
+/** .NET TimeSpan as Radarr/Sonarr send `timeleft`: "00:12:30", or with days "1.02:03:04" */
+export function arrTimeLeft(s?: string | null): number | undefined {
+  const d = /^(\d+)\.(\d+):(\d+):(\d+)/.exec(s ?? '');
+  if (d) return Number(d[1]) * 86400 + Number(d[2]) * 3600 + Number(d[3]) * 60 + Number(d[4]);
+  return parseTimeLeft((s ?? undefined)?.replace(/\.\d+$/, ''));
+}
+
+const tierOf = (p?: string | null): 'usenet' | 'torrent' | undefined => (p === 'usenet' ? 'usenet' : p === 'torrent' ? 'torrent' : undefined);
+const app = (s: ArrSnapshot) => (s.app === 'radarr' ? 'Radarr' : 'Sonarr');
+
+export function stageFromArr(s: ArrSnapshot): StageResult | null {
+  if (!s.known) return null;
+  // ---- something is in the download queue: the most advanced item speaks ----
+  const q = [...s.queue].sort((a, b) => (RANK[b.trackedDownloadState ?? ''] ?? 2) - (RANK[a.trackedDownloadState ?? ''] ?? 2))[0];
+  if (q) {
+    const tier = tierOf(q.protocol);
+    const st = q.trackedDownloadState ?? '';
+    const why = q.statusMessages?.flatMap((m) => m.messages ?? []).find(Boolean) ?? q.errorMessage ?? '';
+    if (st === 'importing' || st === 'importPending' || st === 'imported') return { stage: 'importing', message: 'Downloaded · importing into the library', progress: 0.9, stalled: false, tier };
+    if (st === 'importBlocked') return { stage: 'import-blocked', message: `Downloaded, but ${app(s)} can’t import it${why ? `: ${why}` : ''}`, progress: 0.88, stalled: true, tier };
+    if (st === 'failedPending' || st === 'failed' || q.status === 'failed')
+      return { stage: 'failed-download', message: `That release failed${why ? ` (${why})` : ''} · ${app(s)} is trying another`, progress: 0.3, stalled: false, tier };
+    if (q.status === 'downloadClientUnavailable') return { stage: 'downloader-down', message: 'The download client isn’t answering (NzbDav / qBittorrent) · it resumes when it’s back', progress: 0.3, stalled: true, tier };
+    if (q.status === 'delay') return { stage: 'delayed', message: 'Waiting a little for a better release (delay profile)', progress: 0.25, stalled: false, tier };
+    if (q.status === 'queued' || q.status === 'paused') return { stage: 'queued', message: q.status === 'paused' ? 'Release found · paused in the download client' : 'Release found · queued in the download client', progress: 0.3, stalled: q.status === 'paused', tier };
+    const size = q.size ?? 0;
+    const pct = size > 0 ? Math.max(0, Math.min(1, 1 - (q.sizeleft ?? size) / size)) : 0;
+    const eta = arrTimeLeft(q.timeleft);
+    return {
+      stage: 'downloading',
+      message: `${tier === 'usenet' ? 'Fetching from Usenet' : tier === 'torrent' ? 'Downloading (torrent)' : 'Downloading'} · ${Math.round(pct * 100)}%${q.status === 'warning' && why ? ` · ${why}` : ''}`,
+      progress: 0.3 + pct * 0.55,
+      etaSec: eta,
+      stalled: false,
+      tier,
+    };
+  }
+  const since = Math.max(t(s.search?.queued), t(s.search?.started)) || s.now - 15 * 60_000;
+  const grabbed = s.history.filter((h) => h.eventType === 'grabbed' && t(h.date) >= since - 60_000).sort((a, b) => t(b.date) - t(a.date))[0];
+  const failed = s.history.find((h) => h.eventType === 'downloadFailed' && t(h.date) >= since - 60_000);
+  // grabbed, not in the queue yet (the download client is taking it)
+  if (grabbed && (!failed || t(failed.date) < t(grabbed.date))) return { stage: 'grabbed', message: 'Release grabbed · handing it to the download client', progress: 0.28, stalled: false };
+  // ---- nothing downloading: why? ----
+  const down = indexersDown(s.health);
+  if (down) return { stage: 'indexers-down', message: `Your indexers aren’t answering, so nothing can be found right now${down.message ? ` (${down.message})` : ''}`, progress: 0.18, stalled: true };
+  const dc = clientDown(s.health);
+  if (dc) return { stage: 'downloader-down', message: `The download client isn’t answering${dc.message ? ` (${dc.message})` : ''}`, progress: 0.18, stalled: true };
+  const c = s.search;
+  if (c && (c.status === 'queued' || c.status === 'started')) {
+    const n = activeIndexers(c.message);
+    if (n === 0) return { stage: 'indexers-down', message: 'No indexer is enabled for searching', progress: 0.15, stalled: true };
+    return { stage: 'searching', message: n ? `Searching ${n} indexer${n === 1 ? '' : 's'}` : 'Searching indexers', progress: 0.18, stalled: false };
+  }
+  if (c && c.status === 'completed' && reportsDownloaded(c.message) === 0)
+    return { stage: 'no-releases', message: `No release found on your indexers yet · ${app(s)} keeps checking new uploads`, progress: 0.18, stalled: true };
+  if (c && (c.status === 'failed' || c.status === 'aborted')) return { stage: 'no-releases', message: `The search didn’t finish (${c.message ?? c.status}) · ${app(s)} retries on its schedule`, progress: 0.18, stalled: true };
+  return { stage: 'searching', message: 'Searching indexers', progress: 0.18, stalled: false };
+}
+
+const RANK_STEP: Record<PrepareStep, number> = { requested: 0, searching: 1, found: 2, mounted: 3, downloading: 3, library: 4, ready: 5, failed: 5 };
+
+const STEP: Record<PrepareStage, PrepareStep | null> = {
+  searching: 'searching',
+  grabbed: 'found',
+  queued: 'found',
+  delayed: 'searching',
+  downloading: 'downloading',
+  importing: 'library',
+  'import-blocked': 'library',
+  'failed-download': null,
+  'no-releases': 'searching',
+  'indexers-down': 'searching',
+  'downloader-down': null,
+};
+
+/** Overlay the arr stage on the event Seerr + Jellyfin produced (never downgrades a ready/failed/requested event). */
+export function withStage(ev: PrepareEvent, st: StageResult | null): PrepareEvent {
+  if (!st || ev.step === 'ready' || ev.step === 'failed' || ev.step === 'requested') return ev;
+  const tier = st.tier ?? ev.tier;
+  let step = STEP[st.stage] ?? ev.step;
+  // NzbDav: a "download" is the release being mounted; a usenet item at ~100 % is streamable already
+  if (st.stage === 'downloading') step = tier === 'usenet' ? ((st.progress ?? 0) >= 0.84 ? 'mounted' : 'found') : 'downloading';
+  // never step backwards: Seerr already saw a download / the library scan (Radarr's queue can lag or be cleared)
+  if (RANK_STEP[step] < RANK_STEP[ev.step]) return ev;
+  return { ...ev, step, stage: st.stage, stalled: st.stalled, message: st.message, progress: Math.max(ev.progress, st.progress ?? 0), etaSec: st.etaSec ?? ev.etaSec, tier };
+}

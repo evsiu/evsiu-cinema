@@ -21,6 +21,7 @@ import { detectCaps } from './quality/detect';
 import { applyGlassMode } from './app/glass';
 import { applyLayout, glassOverride } from './app/layout';
 import './styles/apple.css';
+import './styles/round8.css';
 
 initSpatialNav();
 applyLayout();

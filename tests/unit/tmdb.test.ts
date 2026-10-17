@@ -129,7 +129,15 @@ describe('TmdbCatalog (engine on TMDB)', () => {
     const rows = await cat.home();
     const ids = rows.map((r) => r.id);
     expect(ids[0], ids.join(',')).toBe('top10-all');
-    expect(ids).toEqual(expect.arrayContaining(['netflix-top10-movie', 'netflix-top10-tv', 'trending', 'svc-netflix', 'svc-hulu', 'svc-appletv']));
+    expect(ids).toEqual(expect.arrayContaining(['netflix-top10-movie', 'netflix-top10-tv', 'trending']));
+    // round 8: a "Popular on" row only when it brings ≥ 4 titles not shown earlier on the page (here Netflix's list is
+    // used up by the fused Top 10, its chart and the categories, so only Hulu and Apple TV keep a row)
+    const svc = rows.filter((r) => r.id.startsWith('svc-'));
+    expect(svc.length).toBeGreaterThanOrEqual(2);
+    for (const r of svc) {
+      const before = new Set(rows.slice(0, rows.indexOf(r)).flatMap((x) => x.items.map((m) => m.key)));
+      expect(r.items.filter((m) => !before.has(m.key)).length).toBeGreaterThanOrEqual(4);
+    }
     // Netflix chart: every title matched by exact title (the more popular "… Returns" decoy loses)
     expect(rows.find((r) => r.id === 'netflix-top10-movie')!.items.map((m) => m.title)).toEqual([...NETFLIX_SNAPSHOT.us.films]);
     const disc = t.reqs.filter((r) => r.url.pathname.startsWith('/3/discover/'));

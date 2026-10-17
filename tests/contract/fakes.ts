@@ -124,12 +124,51 @@ const h32 = (s: string) => {
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
   return h >>> 0;
 };
+// ---------- round 8: certification fixtures (kids) ----------
+/**
+ * Real-world shapes of the round-7 audit's kids leak: adult animation / anime that reaches discovery lists (trending,
+ * Animation discover pages) WITHOUT a certification on the list result — only Seerr's movie / TV detail carries it.
+ * Titles are placeholders named after the leak pattern; certifications are what the detail endpoints return.
+ */
+export const CERT_FIXTURES: { id: number; kind: 'movie' | 'tv'; title: string; genreIds: number[]; cert: string; lang?: string }[] = [
+  { id: 990001, kind: 'tv', title: 'Adult Animated Sitcom (TV-MA)', genreIds: [16, 35], cert: 'TV-MA' },
+  { id: 990002, kind: 'tv', title: 'Adult Animated Superhero (TV-MA)', genreIds: [16, 10759], cert: 'TV-MA' },
+  { id: 990003, kind: 'tv', title: 'Animated Family Satire (TV-14)', genreIds: [16, 35, 10751], cert: 'TV-14' },
+  { id: 990004, kind: 'movie', title: 'Anime Feature (R)', genreIds: [16, 28], cert: 'R', lang: 'ja' },
+  { id: 990005, kind: 'tv', title: 'Preschool Cartoon (TV-Y)', genreIds: [16, 10762], cert: 'TV-Y' },
+  { id: 990006, kind: 'movie', title: 'Family Animated Feature (PG)', genreIds: [16, 10751], cert: 'PG' },
+  { id: 990007, kind: 'tv', title: 'Unrated Anime Series', genreIds: [16], cert: '', lang: 'ja' },
+  { id: 990008, kind: 'movie', title: 'Family Feature Without US Rating', genreIds: [10751, 16], cert: '' },
+  { id: 990009, kind: 'movie', title: 'Family Animated Feature 2 (G)', genreIds: [16, 10751], cert: 'G' },
+  { id: 990010, kind: 'movie', title: 'Family Animated Feature 3 (PG)', genreIds: [16, 10751, 35], cert: 'PG' },
+  { id: 990011, kind: 'movie', title: 'Family Animated Feature 4 (G)', genreIds: [16, 10751], cert: 'G' },
+  { id: 990012, kind: 'tv', title: 'Preschool Cartoon 2 (TV-Y7)', genreIds: [16, 10762], cert: 'TV-Y7' },
+  { id: 990013, kind: 'tv', title: 'Preschool Cartoon 3 (TV-G)', genreIds: [16, 10762, 10751], cert: 'TV-G' },
+  { id: 990014, kind: 'tv', title: 'Preschool Cartoon 4 (TV-Y)', genreIds: [16, 10762], cert: 'TV-Y' },
+];
+const certFixture = (kind: 'movie' | 'tv', id: number) => CERT_FIXTURES.find((c) => c.kind === kind && c.id === id);
+function certListItem(c: (typeof CERT_FIXTURES)[number]) {
+  const common = { id: c.id, overview: 'Certification fixture.', posterPath: `/cf${c.id}.jpg`, backdropPath: `/cfb${c.id}.jpg`, genreIds: c.genreIds, popularity: 900, voteAverage: 7.5, voteCount: 2000, originalLanguage: c.lang ?? 'en', mediaInfo: undefined };
+  return c.kind === 'movie'
+    ? { ...common, mediaType: 'movie', title: c.title, originalTitle: c.title, releaseDate: '2025-06-01', adult: false, video: false }
+    : { ...common, mediaType: 'tv', name: c.title, originalName: c.title, firstAirDate: '2021-03-01', originCountry: ['US'] };
+}
+function certDetail(c: (typeof CERT_FIXTURES)[number]) {
+  const base = { id: c.id, overview: 'Certification fixture.', posterPath: `/cf${c.id}.jpg`, backdropPath: `/cfb${c.id}.jpg`, genres: c.genreIds.map((id) => ({ id, name: String(id) })), voteAverage: 7.5, popularity: 900, originalLanguage: c.lang ?? 'en' };
+  return c.kind === 'movie'
+    ? { ...base, title: c.title, releaseDate: '2025-06-01', runtime: 100, adult: false, video: false, status: 'Released', releases: { results: [{ iso_3166_1: 'GB', release_dates: [{ certification: '12A', type: 3 }] }, ...(c.cert ? [{ iso_3166_1: 'US', release_dates: [{ certification: '', type: 1 }, { certification: c.cert, type: 3 }] }] : [])] }, credits: { cast: [], crew: [] } }
+    : { ...base, name: c.title, firstAirDate: '2021-03-01', episodeRunTime: [22], numberOfSeasons: 1, seasons: [], status: 'Returning Series', contentRatings: { results: [{ iso_3166_1: 'DE', rating: '12' }, ...(c.cert ? [{ iso_3166_1: 'US', rating: c.cert }] : [])] }, credits: { cast: [], crew: [] } };
+}
+
 /** Deterministic discover pages: a pool of 60 placeholder titles per media type, so services overlap (badges) */
 export function fakeDiscover(kind: 'movie' | 'tv', q: Record<string, string>) {
   const page = Number(q.page ?? 1);
-  const offset = h32(`${q.watchProviders ?? ''}|${q.genre ?? ''}|${q.keywords ?? ''}|${q.primaryReleaseDateGte ?? q.firstAirDateGte ?? ''}`) % 60;
+  // a service's plain popularity list draws from a wider pool (120) than the genre lists (60), like real catalogs where
+  // a service's most popular titles aren't all in the category rows — so "Popular on" rows have fresh titles
+  const size = q.genre || q.keywords || q.primaryReleaseDateGte || q.firstAirDateGte ? 60 : 120;
+  const offset = h32(`${q.watchProviders ?? ''}|${q.genre ?? ''}|${q.keywords ?? ''}|${q.primaryReleaseDateGte ?? q.firstAirDateGte ?? ''}`) % size;
   const results = Array.from({ length: 20 }, (_, i) => {
-    const n = (offset + i * 7 + (page - 1) * 3) % 60;
+    const n = (offset + i * 7 + (page - 1) * 3) % size;
     const id = (kind === 'movie' ? 960000 : 970000) + n;
     const genre = Number((q.genre ?? '18').split('|')[0]);
     const common = { id, overview: 'Placeholder fixture title.', posterPath: `/fx${id}.jpg`, backdropPath: `/fxb${id}.jpg`, genreIds: [genre], popularity: 500 - i * 10 - n, voteAverage: 7.1, voteCount: 400 + n * 10, originalLanguage: n % 9 === 0 ? 'ko' : 'en', mediaInfo: undefined };
@@ -137,6 +176,13 @@ export function fakeDiscover(kind: 'movie' | 'tv', q: Record<string, string>) {
       ? { ...common, mediaType: 'movie', title: `Fixture Film ${n}`, originalTitle: `Fixture Film ${n}`, releaseDate: q.primaryReleaseDateGte ?? '2024-03-01', adult: false, video: false }
       : { ...common, mediaType: 'tv', name: `Fixture Series ${n}`, originalName: `Fixture Series ${n}`, firstAirDate: q.firstAirDateGte ?? '2023-09-01', originCountry: ['US'] };
   });
+  // Animation / family / kids pages lead with the certification fixtures — even when a certification ceiling was asked
+  // for (TMDB's filter doesn't reach every title), so the BFF's own detail check is what keeps kids safe
+  const genres = (q.genre ?? '').split(/[|,]/).map(Number);
+  if (page === 1 && genres.some((g) => g === 16 || g === 10751 || g === 10762)) {
+    const extra = CERT_FIXTURES.filter((c) => c.kind === kind && c.genreIds.some((g) => genres.includes(g))).map(certListItem);
+    results.splice(0, extra.length, ...(extra as typeof results));
+  }
   return { page, totalPages: 5, totalResults: 100, results };
 }
 /** search results for the Netflix chart titles (exact title + a decoy with the same words, so matching must be exact) */
@@ -472,9 +518,15 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     state.seerrUsers = state.seerrUsers.filter((x) => x !== u);
     return { id: Number(req.params.id), email: 'x@example.invalid', permissions: 32, avatar: '/a.png', createdAt: '2026-10-13T00:00:00.000Z', updatedAt: '2026-10-13T00:00:00.000Z', requestCount: 0 };
   });
-  se.get('/api/v1/discover/trending', async () => f('trending'));
-  se.get<{ Querystring: Record<string, string> }>('/api/v1/discover/movies', async (req) => (req.query.watchProviders ? fakeDiscover('movie', req.query) : f('discover-movies')));
-  se.get<{ Querystring: Record<string, string> }>('/api/v1/discover/tv', async (req) => (req.query.watchProviders ? fakeDiscover('tv', req.query) : f('discover-tv')));
+  se.get('/api/v1/discover/trending', async () => {
+    const t = f('trending') as { results: unknown[] };
+    // trending carries no certification either: adult animation / anime trend next to family titles
+    return { ...t, results: [...t.results, ...CERT_FIXTURES.map(certListItem)] };
+  });
+  // merged-catalog queries (watchProviders) and paged / genre Browse queries get the deterministic 5-page pool
+  const pooled = (q: Record<string, string>) => !!(q.watchProviders || q.genre || q.page);
+  se.get<{ Querystring: Record<string, string> }>('/api/v1/discover/movies', async (req) => (pooled(req.query) ? fakeDiscover('movie', req.query) : f('discover-movies')));
+  se.get<{ Querystring: Record<string, string> }>('/api/v1/discover/tv', async (req) => (pooled(req.query) ? fakeDiscover('tv', req.query) : f('discover-tv')));
   se.get('/api/v1/watchproviders/movies', async () => FAKE_PROVIDERS);
   se.get('/api/v1/watchproviders/tv', async () => FAKE_PROVIDERS.filter((p) => p.id !== 77));
   // Netflix's Tudum TSVs (another host in reality; any URL works since the BFF takes them from config)
@@ -483,6 +535,8 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
   se.get('/api/v1/discover/movies/upcoming', async () => f('upcoming'));
   se.get<{ Querystring: { query: string } }>('/api/v1/search', async (req) => fakeChartSearch(req.query.query) ?? (/hana/i.test(req.query.query) ? f('search-person') : f('search')));
   se.get<{ Params: { id: string } }>('/api/v1/movie/:id', async (req) => {
+    const cf = certFixture('movie', Number(req.params.id));
+    if (cf) return certDetail(cf);
     if (req.params.id === String(J.HARBOR_TMDB)) {
       const h = state.harbor;
       // re-requested after eviction: two polls of "processing", then the import lands under a NEW item id
@@ -503,7 +557,11 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     }
     return { ...(f('movie-ashfall-unknown') as object), id: Number(req.params.id), title: 'The Long Meridian', mediaInfo: { id: 11, tmdbId: 900001, status: 5, status4k: opts.no4kItem ? 1 : 5, jellyfinMediaId: J.IDS.meridian, ...(opts.no4kItem ? {} : { jellyfinMediaId4k: J.IDS.meridian4k }) } };
   });
-  se.get<{ Params: { id: string } }>('/api/v1/tv/:id', async (req, reply) => (req.params.id === '900101' ? f('tv-lowtide') : reply.code(404).send({ message: 'Unable to retrieve series.' })));
+  se.get<{ Params: { id: string } }>('/api/v1/tv/:id', async (req, reply) => {
+    const cf = certFixture('tv', Number(req.params.id));
+    if (cf) return certDetail(cf);
+    return req.params.id === '900101' ? f('tv-lowtide') : reply.code(404).send({ message: 'Unable to retrieve series.' });
+  });
   se.get('/api/v1/movie/:id/recommendations', async () => f('recommendations'));
   se.get('/api/v1/person/:id', async () => f('person'));
   se.get('/api/v1/person/:id/combined_credits', async () => f('combined-credits'));

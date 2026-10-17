@@ -22,7 +22,8 @@
     "sim": "tsx scripts/sim.ts",
     "lint:compat": "eslint --quiet --no-config-lookup -c eslint.compat.config.mjs web/src shared",
     "bench:keys": "npm run build:web && node scripts/keybench.mjs --runs 7 --budgets --out bench-results/keybench.json",
-    "bench:ttff": "npm run build && node scripts/ttff.mjs --runs 7 --budgets"
+    "bench:ttff": "npm run build && node scripts/ttff.mjs --runs 7 --budgets",
+    "validate:catalog": "VALIDATE_REPORT=1 vitest run tests/unit/round8-catalog-rows.test.ts"
   },
   "dependencies": {
     "@fastify/compress": "^9.2.2",

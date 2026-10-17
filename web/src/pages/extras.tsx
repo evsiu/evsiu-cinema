@@ -7,7 +7,7 @@ import { load, save } from '../data/store';
 import { useApp, useData } from '../app/context';
 import { TitleGrid } from '../components/cards';
 import { Icon } from '../components/Icon';
-import { Art, ErrorNote, Spinner } from '../components/ui';
+import { Art, EmptyState, ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useBackHandler, useInitialFocus } from '../nav/spatial';
 
 /**
@@ -61,6 +61,12 @@ export function MultiviewPage() {
   }, [cls, sessions]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (err) return <ErrorNote error={err} />;
+  if (!ids.length)
+    return (
+      <div className="page">
+        <EmptyState title="No games picked" body="Choose two or more live games in Sports or the Live guide to watch them side by side." primary={{ label: 'Open Live TV', onEnter: () => nav('/live'), testId: 'mv-open-live' }} testId="mv-empty" />
+      </div>
+    );
   if (!sessions.length) return <Spinner label="Starting games" />;
   // which tiles decode video: the selected one first, then the next ones up to the decoder budget
   const live = new Set<number>([sel, ...sessions.map((_, i) => i).filter((i) => i !== sel)].slice(0, decoders));

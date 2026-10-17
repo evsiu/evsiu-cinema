@@ -7,8 +7,9 @@ import { SwrCache } from '../../shared/swr';
 import type { Candidate } from '../../shared/catalog/merge';
 import { matchTitle, netflixKey, nextNetflixRefresh, NETFLIX_TSV, parseCountriesTsv, parseGlobalTsv, splitSeason, type NetflixEntry } from '../../shared/catalog/netflix';
 import { planHome, planService, type CatalogBackend, type DiscoverQuery, type OfficialLists, type PageRow, type ProviderMap } from '../../shared/catalog/plan';
-import { resolveProviders, type ServiceId } from '../../shared/catalog/services';
-import type { SeerrClient, SeerrMovieResult, SeerrResult, SeerrTvResult } from './seerr';
+import { FLOORS, resolveProviders, type ServiceId } from '../../shared/catalog/services';
+import { limiter } from '../../shared/catalog/plan';
+import { SeerrError, type SeerrClient, type SeerrMovieDetails, type SeerrMovieResult, type SeerrResult, type SeerrTvDetails, type SeerrTvResult } from './seerr';
 
 export type SeerrMedia = SeerrMovieResult | SeerrTvResult;
 
@@ -17,7 +18,12 @@ export const CATALOG_TTL = {
   servicePopularity: 6 * 3600_000,
   trending: 3600_000,
   titleMatch: 30 * 24 * 3600_000,
+  /** US certifications (movie release_dates / TV content_ratings) change rarely */
+  certification: 30 * 24 * 3600_000,
 } as const;
+
+/** How long a kids page waits for certifications it doesn't know yet; the rest are hidden (fail closed) and keep loading. */
+export const CERT_BUDGET_MS = 3500;
 
 export interface MergedConfig {
   region: string;
@@ -79,6 +85,15 @@ export function seerrDiscoverParams(q: DiscoverQuery): Record<string, string | n
 
 const isMedia = (r: SeerrResult): r is SeerrMedia => r.mediaType === 'movie' || r.mediaType === 'tv';
 
+/** The US certification in a Seerr movie / TV detail ('' when the title has none for the US). */
+export function usCertification(kind: 'movie' | 'tv', d: Pick<SeerrMovieDetails, 'releases'> | Pick<SeerrTvDetails, 'contentRatings'>): string {
+  if (kind === 'movie') {
+    const us = (d as Pick<SeerrMovieDetails, 'releases'>).releases?.results?.find((r) => r.iso_3166_1 === 'US');
+    return us?.release_dates?.map((x) => (x.certification ?? '').trim()).find((c) => !!c) ?? '';
+  }
+  return ((d as Pick<SeerrTvDetails, 'contentRatings'>).contentRatings?.results?.find((r) => r.iso_3166_1 === 'US')?.rating ?? '').trim();
+}
+
 export class MergedCatalog {
   private providerMap: Promise<ProviderMap> | null = null;
   private providersAt = 0;
@@ -86,6 +101,9 @@ export class MergedCatalog {
   private nfLoading: Promise<OfficialLists<SeerrMedia> | null> | null = null;
   /** for tests / ops: last Netflix fetch error */
   netflixError?: string;
+  /** certifications have their own long-lived cache (thousands of titles; never evicts the page caches) */
+  private certCache: SwrCache;
+  private certLimit = limiter(8);
 
   constructor(
     private seerr: SeerrClient,
@@ -93,7 +111,43 @@ export class MergedCatalog {
     private cfg: MergedConfig,
     private fetchImpl: typeof fetch = fetch,
     private now: () => Date = () => new Date(),
-  ) {}
+  ) {
+    this.certCache = new SwrCache(() => this.now().getTime(), 20_000);
+  }
+
+  /**
+   * US certification of a TMDB title from Seerr's movie / TV detail (release_dates / content_ratings), cached 30 days.
+   * '' = TMDB has no US certification for it. Errors are not cached.
+   */
+  certification(kind: 'movie' | 'tv', tmdbId: number): Promise<string> {
+    return this.certCache.get(`cert:${kind}:${tmdbId}`, CATALOG_TTL.certification, () =>
+      this.certLimit(async () => {
+        try {
+          return usCertification(kind, kind === 'movie' ? await this.seerr.movie(tmdbId) : await this.seerr.tv(tmdbId));
+        } catch (e) {
+          // TMDB doesn't know the title: no certification (cached); anything else (Seerr down, 5xx) is retried next time
+          if (e instanceof SeerrError && e.status === 404) return '';
+          throw e;
+        }
+      }),
+    );
+  }
+
+  /** Certifications for many titles, waiting at most `budgetMs`; titles still loading are simply absent (fail closed). */
+  async certifications(titles: { kind: 'movie' | 'tv'; tmdbId: number }[], budgetMs = CERT_BUDGET_MS): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    const all = Promise.all(
+      titles.map((t) =>
+        this.certification(t.kind, t.tmdbId)
+          .then((c) => void out.set(`${t.kind}:${t.tmdbId}`, c))
+          .catch(() => undefined),
+      ),
+    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([all, new Promise<void>((r) => (timer = setTimeout(r, budgetMs)))]);
+    if (timer) clearTimeout(timer);
+    return new Map(out);
+  }
 
   /** Service → TMDB provider ids, resolved by name from Seerr's /watchproviders lists (refreshed daily). */
   providers(): Promise<ProviderMap> {
@@ -158,31 +212,60 @@ export class MergedCatalog {
     const week = parseCountriesTsv(countries, this.cfg.region);
     if (!week.films.length && !week.tv.length) throw new Error(`Netflix Top 10: no ${this.cfg.region} rows`);
     const g = global ? parseGlobalTsv(global) : null;
-    const match = (es: NetflixEntry[]) => Promise.all(es.map((e) => this.match(e)));
-    const [films, tv, nonEn] = await Promise.all([match(week.films), match(week.tv), g ? match([...g.filmsNonEn, ...g.tvNonEn]) : Promise.resolve([])]);
+    const onNetflix = await this.netflixPopularKeys().catch(() => new Set<string>());
+    const match = (es: NetflixEntry[], ranked = true) =>
+      Promise.all(es.map(async (e) => {
+        const c = await this.match(e, week.week, onNetflix);
+        return c && ranked ? { ...c, chartRank: e.rank } : c;
+      }));
+    const [films, tv, nonEn] = await Promise.all([match(week.films), match(week.tv), g ? match([...g.filmsNonEn, ...g.tvNonEn], false) : Promise.resolve([])]);
     const keep = (xs: (Candidate<SeerrMedia> | null)[]) => xs.filter((x): x is Candidate<SeerrMedia> => !!x);
     return { week: week.week, films: keep(films), tv: keep(tv), nonEnglish: keep(nonEn) };
   }
 
-  /** Netflix publishes titles only: search TMDB (via Seerr) and keep an exact normalized match; cached 30 days. */
-  match(e: NetflixEntry): Promise<Candidate<SeerrMedia> | null> {
-    return this.cache.get(`cat:match:${netflixKey(e)}`, CATALOG_TTL.titleMatch, async () => {
+  /** TMDB keys of what's popular on Netflix right now (its watch-provider discover pages): a match hint. */
+  private async netflixPopularKeys(): Promise<Set<string>> {
+    const ids = (await this.providers()).netflix;
+    if (!ids?.length) return new Set();
+    const pages = await Promise.all(
+      (['movie', 'tv'] as const).flatMap((kind) => [1, 2].map((page) => this.backend.discover({ kind, providers: ids, sortBy: 'popularity.desc', region: this.cfg.region, voteCountGte: kind === 'movie' ? FLOORS.movie : FLOORS.tv, page }).catch(() => []))),
+    );
+    return new Set(pages.flat().map((c) => c.key));
+  }
+
+  /**
+   * Netflix publishes titles only: search TMDB (via Seerr) and keep an exact normalized match of the same media type,
+   * preferring one that's on Netflix and whose date fits the season label and chart week; cached 30 days.
+   */
+  match(e: NetflixEntry, week?: string, onService: Set<string> = new Set()): Promise<Candidate<SeerrMedia> | null> {
+    return this.cache.get(`cat:match:${netflixKey(e)}|${e.season ?? ''}`, CATALOG_TTL.titleMatch, async () => {
       const q = splitSeason(e.title).title;
       const page = await this.seerr.search(q).catch(() => null);
       const results = (page?.results ?? []).filter(isMedia);
-      const hit = matchTitle(e, results.map((r) => ({ id: r.id, kind: r.mediaType, title: r.mediaType === 'tv' ? r.name : r.title, originalTitle: r.mediaType === 'tv' ? r.originalName : r.originalTitle, popularity: r.popularity })));
+      const hit = matchTitle(
+        { ...e, week },
+        results.map((r) => ({
+          id: r.id,
+          kind: r.mediaType,
+          title: r.mediaType === 'tv' ? r.name : r.title,
+          originalTitle: r.mediaType === 'tv' ? r.originalName : r.originalTitle,
+          date: (r.mediaType === 'tv' ? r.firstAirDate : r.releaseDate) || undefined,
+          popularity: r.popularity,
+          onService: onService.has(`${r.mediaType}:${r.id}`),
+        })),
+      );
       const r = hit && results.find((x) => x.id === hit.id && x.mediaType === hit.kind);
       return r ? candidateFromSeerr(r) : null;
     });
   }
 
-  async home(o: { kids?: boolean; kind?: 'movie' | 'tv' } = {}): Promise<PageRow<SeerrMedia>[]> {
+  async home(o: { kids?: boolean; kidsMaxCert?: string; kind?: 'movie' | 'tv' } = {}): Promise<PageRow<SeerrMedia>[]> {
     const providers = await this.providers();
-    return planHome(this.backend, providers, { now: this.now(), region: this.cfg.region, kids: o.kids, kind: o.kind, pages: o.kind ? 2 : 1 });
+    return planHome(this.backend, providers, { now: this.now(), region: this.cfg.region, kids: o.kids, kidsMaxCert: o.kidsMaxCert, kind: o.kind, pages: o.kind ? 2 : 1 });
   }
 
-  async service(id: ServiceId, o: { kids?: boolean } = {}): Promise<PageRow<SeerrMedia>[]> {
+  async service(id: ServiceId, o: { kids?: boolean; kidsMaxCert?: string } = {}): Promise<PageRow<SeerrMedia>[]> {
     const providers = await this.providers();
-    return planService(this.backend, providers, id, { now: this.now(), region: this.cfg.region, kids: o.kids });
+    return planService(this.backend, providers, id, { now: this.now(), region: this.cfg.region, kids: o.kids, kidsMaxCert: o.kidsMaxCert });
   }
 }

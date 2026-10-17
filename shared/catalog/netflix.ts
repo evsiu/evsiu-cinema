@@ -158,21 +158,50 @@ export interface MatchCandidate {
   kind: 'movie' | 'tv';
   title: string;
   originalTitle?: string;
+  /** release / first-air date (ISO) */
   date?: string;
   popularity?: number;
+  /** the candidate is known to stream on the chart's service (e.g. it is in that service's TMDB watch-provider list) */
+  onService?: boolean;
 }
 
+/** What a chart entry says about the title beyond its name. */
+export interface MatchHints {
+  /** "Season 3", "Limited Series", "Collection 14", "September 28, 2026" … */
+  season?: string;
+  /** chart week (ISO yyyy-mm-dd) */
+  week?: string;
+}
+
+const yearOf = (d?: string) => (d && /^\d{4}/.test(d) ? Number(d.slice(0, 4)) : undefined);
+
 /**
- * Pick the TMDB entry for a Netflix title: same media type, exact normalized title (or original title), highest
- * popularity among those; for films a year in the query string is not available, so popularity decides. Returns
- * undefined rather than guessing when nothing matches exactly.
+ * Pick the TMDB entry for a Netflix title. Netflix publishes the title, the media type and a season label only, so:
+ * same media type and an exact normalized title (or original title) are required; among those, a candidate known to
+ * be on the service wins, then one whose date fits the chart (a film or a first season / limited series charting now
+ * is almost always recent — "East of Eden: Limited Series" is the new series, not the 1981 one; a "Season 4" show
+ * premiered at least three years earlier), then popularity. Returns undefined rather than guessing when nothing
+ * matches exactly.
  */
-export function matchTitle(e: Pick<NetflixEntry, 'title' | 'kind'>, results: MatchCandidate[]): MatchCandidate | undefined {
-  const want = normTitle(splitSeason(e.title).title);
+export function matchTitle(e: Pick<NetflixEntry, 'title' | 'kind'> & MatchHints, results: MatchCandidate[]): MatchCandidate | undefined {
+  const split = splitSeason(e.title);
+  const want = normTitle(split.title);
   if (!want) return undefined;
   const same = results.filter((r) => r.kind === e.kind && (normTitle(r.title) === want || (r.originalTitle !== undefined && normTitle(r.originalTitle) === want)));
   if (!same.length) return undefined;
-  return [...same].sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0) || a.id - b.id)[0];
+  const season = e.season ?? split.season;
+  const weekYear = yearOf(e.week);
+  const n = season?.match(/^season (\d+)$/i) ? Number(season.match(/(\d+)/)![1]) : undefined;
+  const fresh = e.kind === 'movie' || !season || n === 1 || /limited series|miniseries/i.test(season);
+  const fits = (r: MatchCandidate): number => {
+    const y = yearOf(r.date);
+    if (weekYear === undefined || y === undefined) return 0;
+    if (fresh) return y >= weekYear - 2 && y <= weekYear ? 1 : 0;
+    if (n !== undefined) return y <= weekYear - (n - 1) + 1 ? 1 : 0;
+    return 0;
+  };
+  const score = (r: MatchCandidate) => (r.onService ? 4 : 0) + fits(r) * 2;
+  return [...same].sort((a, b) => score(b) - score(a) || (b.popularity ?? 0) - (a.popularity ?? 0) || a.id - b.id)[0];
 }
 
 export const netflixKey = (e: Pick<NetflixEntry, 'title' | 'kind'>) => `t:${e.kind}:${normTitle(splitSeason(e.title).title)}`;

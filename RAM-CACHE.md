@@ -1,129 +1,156 @@
 # RAM hot cache and the start path (96 GB host)
 
-Where the time goes when someone presses Play, what the RAM tier changes, and how to lay out the host's 96 GB. The
-numbers come from the start-path simulation ([SIMULATION.md](SIMULATION.md), `npm run sim`) calibrated with a local
-tmpfs-vs-disk microbenchmark (`scripts/headbench.ts`).
+Where the time goes when someone presses Play, what the RAM tier changes, and how the head store shares the host's
+96 GB with everything else. The numbers come from the start-path simulation ([SIMULATION.md](SIMULATION.md),
+`npm run sim`) calibrated with a local page-cache / tmpfs / disk microbenchmark (`scripts/headbench.ts`); time and scale
+estimates built on them are in [ESTIMATES.md](ESTIMATES.md); the host/LXC half of the memory design (budget table, hook,
+host tuning) is [deploy/MEMORY.md](deploy/MEMORY.md).
+
+**Round 8 changed the design: no tmpfs cache.** The round-5 plan kept a 24 GB head store in `/dev/shm` inside a 40 GB
+media VM. tmpfs is shared memory: the kernel can only swap it, never drop it, so it held 24 GB whether or not anyone
+was watching and was the first thing to get OOM-killed when the AI VM or a burst needed RAM. The head store is now
+**files on the NVMe cache volume kept warm in the page cache**, steered by an elastic memory controller, with a 2 GB
+pinned tier for the title playing now and the next one.
 
 ## The start path
 
 ```
 Play ─► BFF /api/play ─► Jellyfin PlaybackInfo ─► session ─► player
-                         (cached in the BFF for                │
-                          RAM-warm titles)                     ├─ GET bytes=0-        MKV header (EBML, Tracks)      ~1 MB
-                                                               ├─ GET bytes=-N        Cues / seek index at the END  ~2 MB
+          │              (cached in the BFF for                │
+          │               head-store titles)                   ├─ GET bytes=0-        MKV header (EBML, Tracks)      ~1 MB
+          │                                                    ├─ GET bytes=-N        Cues / seek index at the END  ~2 MB
+          └─ cold file: reads the last 2 MiB now ──────────────┘   (round 8: already local when the player asks)
                                                                └─ GET first cluster   2.5 s of picture to start      3–30 MB
 each byte is served by the first tier that has it:
-  1. RAM head store (tmpfs, the BFF)   head ≈ 45 s × peak bitrate + last 32 MB          ~0.04 ms + 6 GB/s
-  2. rclone VFS cache (NVMe)           anything read before (--vfs-cache-mode full)     ~0.3 ms + FUSE
-  3. NzbDav → Usenet                   ~700 KB articles, RTT 46 ms + server time each   0.1 s … several s
+  1. head store, pinned (tmpfs, 2 GB)   now playing + the next one                        ~0.04 ms + 6 GB/s
+  2. head store, page cache             head ≈ 45 s × peak bitrate + last 32 MB, as files   ~0.04 ms + 6–8 GB/s
+     (files on NVMe, warm in RAM)       on NVMe; RAM while the controller allows it
+  3. head store, evicted                the same files after the kernel took the pages     ~0.3 ms + NVMe (no FUSE)
+  4. rclone VFS cache (NVMe)            anything read before (--vfs-cache-mode full)       ~0.3 ms + FUSE
+  5. NzbDav → Usenet                    ~700 KB articles, RTT 46 ms + server time each     0.1 s … several s
 ```
 
-For a 90 GB 4K IMAX remux the head is 45 s × 100 Mbps ≈ 563 MB; with the 32 MB tail that is ~0.6 GB of RAM per title.
-A 1080p WEB-DL head is ~113 MB.
+For a 90 GB 4K IMAX remux the head is 45 s × 100 Mbps ≈ 563 MB; with the 32 MB tail that is ~0.6 GB per title.
+A 1080p WEB-DL head is ~113 MB. The library mix in ESTIMATES.md averages ≈ 236 MB per entry.
 
-What the simulation says (20 Usenet connections, p50 / p95 time to first frame on the LAN):
+What the simulation says (20 Usenet connections, p50 / p95 time to first frame on the LAN, `npm run sim` round 8):
 
-| | Cold (Usenet) | NVMe-warm | RAM-warm |
-|---|---|---|---|
-| 1080p WEB-DL, 223 Mbps | 1.05 / 1.49 s | 338 / 496 ms | **170 / 198 ms** |
-| 4K IMAX remux, 223 Mbps | 1.75 / 2.17 s | 714 / 886 ms | **540 / 625 ms** |
-| 4K IMAX remux, 22 Mbps evening | 10.8 / 15.9 s | 714 / 868 ms | **540 / 625 ms** |
+| | Cold (Usenet) | rclone NVMe-warm | Head store, evicted | **RAM-warm (page cache)** |
+|---|---|---|---|---|
+| 1080p WEB-DL, 223 Mbps | 736 ms / 1.20 s (round 7: 1.05 / 1.49 s) | 338 / 496 ms | 170 / 198 ms | **170 / 198 ms** |
+| 4K IMAX remux, 223 Mbps | 1.74 / 2.17 s | 714 / 886 ms | 540 / 626 ms | **540 / 625 ms** |
+| 4K IMAX remux, 22 Mbps evening | 10.8 / 15.9 s | 714 / 868 ms | 540 / 626 ms | **540 / 625 ms** |
+
+Cold WEB-DL got faster in round 8 because `/api/play` now fetches the Cues in parallel with the header (−294 ms p50 on
+the median line for 1080p, −232 ms for 4K WEB-DL; remuxes and the evening line are bandwidth-bound and unchanged —
+SIMULATION.md has the full before/after table).
 
 RAM-warm meets "≤ 1 s for every class" with room to spare; most of what is left is decoder/audio init (TrueHD
-passthrough) and the player's own buffering, not storage. NVMe-warm is close behind — the RAM tier's main win over NVMe
-is that it also skips the FUSE layer and Jellyfin's PlaybackInfo round trip. **Neither tier fixes the evening line for
-remuxes**: 22 Mbps cannot feed a 55–71 Mbps average. Those need hours of pre-warm (or the "Play now" lane's WEB-DL).
+passthrough) and the player's own buffering, not storage. **An evicted head (pages dropped under memory pressure) starts
+almost exactly as fast** — a 30 MB start buffer is ~20 ms from NVMe — so the RAM budget decides how many starts are a
+few ms faster, not whether anything waits for Usenet. rclone's NVMe cache is ~0.2 s behind (FUSE + Jellyfin's
+PlaybackInfo round trip). **No tier fixes the evening line for remuxes**: 22 Mbps cannot feed a 55–71 Mbps average.
+Those need hours of pre-warm (or the "Play now" lane's WEB-DL).
 
-## The head store (BFF)
+## The head store (BFF, round 8)
 
-`server/src/headstore.ts`, enabled by default in `MODE=live`.
+`server/src/headstore.ts` + `server/src/memctl.ts`, enabled by default in `MODE=live`.
 
 - **What is kept**: for each candidate title, the first `HEADSTORE_HEAD_SEC` (45) seconds at the file's peak bitrate
   (from Jellyfin's media info; 1.6 × the average when unknown, capped at 120 Mbps) and the last `HEADSTORE_TAIL_MB`
-  (32) MB, copied by reading through the same rclone mount Jellyfin uses.
+  (32) MB, copied by reading through the same rclone mount Jellyfin uses. **Head and tail are filled in parallel**,
+  written to `<id>.head.part` / `.tail.part`, fsynced, renamed.
+- **Where**: `HEADSTORE_DIR` (`/heads` → `/srv/cache/heads` on the NVMe XFS cache volume; default `$CACHE_DIR/heads`,
+  never `/dev/shm`), disk budget `HEADSTORE_GB` (200 in deploy/compose.yml, default 64). Files **survive restarts** and
+  are re-adopted when the same file is a candidate again (partial `.part` files are deleted at start).
 - **Candidates** (score, half-life 6 h): playing now (never evicted), Up Next / Continue Watching for every profile,
   the next episode after the one in progress, the top of My List, the hero items on the home screen, and a title
-  focused for 300 ms (`/api/hint`, sent by the client's dwell prefetch).
-- **Eviction**: LRU by score × recency when the store exceeds `HEADSTORE_GB`.
-- **Serving**: the stream proxy answers a range from RAM when it lies inside the head or tail and splices RAM +
-  upstream Jellyfin in one 206 response when it straddles the edge (`x-evsiu-head: ram;<bytes from RAM>` header).
-- **PlaybackInfo cache**: direct-play PlaybackInfo responses are cached per item + device-capability key (10 min, LRU);
-  every play still gets its own PlaySessionId.
+  focused for 300 ms (`/api/hint`, sent by the client's dwell prefetch). A cold play's own file is filled
+  `HEADSTORE_PLAYING_DELAY_SEC` (20) after Play, from rclone's cache, so it never competes with the first frame.
+- **RAM tiers**:
+  - *warm* (page cache, elastic): the highest-priority ready entries whose sizes fit the controller's budget. Warming =
+    reading the file through one reusable 1 MiB buffer (no anonymous memory grows with the cache). Leaving the budget =
+    `posix_fadvise(DONTNEED)` through GNU `dd iflag=nocache count=0` (verified here: drops 511 of 512 MiB), or
+    `vmtouch -e`; without either (Alpine's busybox `dd`) the drop is left to the kernel's LRU — still safe, only less
+    targeted. The image should `apk add coreutils` (reported to the Dockerfile owner). Every
+    `HEADSTORE_REWARM_MIN` (10) minutes, when calm, the warm set is re-read (the kernel may have taken pages quietly).
+  - *pinned* (`HEADSTORE_PINNED_DIR` tmpfs, `HEADSTORE_PINNED_GB` = 2): copies of the playing title(s) and the very
+    next one (next episode / focused / continue), so a pressure spike mid-film cannot push them out. Under PSI ≥ 5 %
+    only the playing title stays pinned. Off when `HEADSTORE_PINNED_DIR` is unset.
+- **Eviction (disk)**: leftovers from before a restart first (oldest), then LRU by score × recency.
+- **Serving**: the stream proxy answers a range from the store when it lies inside the head or tail and splices
+  store + upstream Jellyfin in one 206 response when it straddles the edge (`x-evsiu-head: ram;<bytes>`); the pinned
+  copy is used when there is one.
+- **PlaybackInfo cache**: direct-play PlaybackInfo responses are cached per item + device-capability key (10 min, LRU).
 - **Smart start**: the planner (`shared/quality/smartstart.ts`) receives `localBytes` (what the head store holds), so a
-  RAM-warm remux needs no head-start wait even when the line could not keep up on its own; the BFF's warmer begins
-  reading after the local head.
+  head-store remux needs no head-start wait even when the line could not keep up on its own.
+- **Cold plays**: `/api/play` starts reading the last `WARM_TAIL_MB` (2) MiB of the file in parallel with the start
+  (`server/src/warm.ts`), unless the head store has the tail. Saves ≈ 0.3–0.4 s at p50 on cold WEB-DL starts on the
+  median line (SIMULATION.md "the cold-start Cues read").
 
-## RAM layout for the 96 GB host
+## The elastic memory controller
 
-| Consumer | RAM | Notes |
-|---|---:|---|
-| Proxmox host | 4 GB | ZFS on the host only for the boot pool |
-| TrueNAS VM | 22 GB | ARC for `tank`: kept 4K files' heads stay in ARC after the first play |
-| Media VM (Docker: Jellyfin, NzbDav, rclone, *arr, evsiu-cinema) | 40 GB | ≈ 26 GB of it is the hot cache (see below) |
-| AI VM (later, RTX 3090) | 24 GB | model weights live in VRAM; system RAM for the runtime and context |
-| Headroom | 6 GB | |
+`server/src/memctl.ts` (decision function `step` in `shared/sim/memctl.ts`, shared with the pressure simulation).
+Every `MEM_INTERVAL_MS` (2 000) it reads:
 
-Inside the media VM (40 GB):
+| Source | Env (deploy/compose.yml) | Used as |
+|---|---|---|
+| the LXC's `/proc/meminfo` (lxcfs) | `MEM_MEMINFO=/host/meminfo` | MemAvailable − 2 GB margin (− the 12 GB floor when there is no host view) |
+| the whole host's meminfo | `MEM_HOST_MEMINFO=/host-stats/meminfo` | MemAvailable − `MEM_FLOOR_GB` (12) |
+| cgroup memory files | `MEM_CGROUP_DIR=/host-cgroup` (+ the container's own `/sys/fs/cgroup`, `MEM_SELF_CGROUP_DIR`) | `min(memory.high, memory.max)` − usage + reclaimable file cache − 2 GB (cgroup v1 files too) |
+| PSI | `MEM_PSI=/host-cgroup/memory.pressure` (default: the cgroup's, else `/proc/pressure/memory`) | "some" avg10 and the rate over the last interval from `total` |
 
-| Use | Size | How |
-|---|---:|---|
-| evsiu head store | 24 GB | tmpfs `/heads` in the evsiu-cinema container (`HEADSTORE_GB=24`) |
-| Jellyfin transcode temp | 2 GB | tmpfs for audio-only conversions (TrueHD → E-AC-3 for the TV) and remote transcodes |
-| zram swap | 4 GB | zstd, so a burst of transcodes doesn't OOM-kill anything |
-| Containers + page cache | ~10 GB | Jellyfin (~2 GB), NzbDav, rclone (buffers: `--buffer-size 64M` × open files), *arr, Seerr |
+**headroom** = the smallest of those. MemAvailable already counts our page cache as available, so headroom is "what
+the head store may hold while everyone else still has the floor".
 
-**One number to change**: when the AI VM needs more RAM, lower `HEADSTORE_GB` (and the tmpfs size) and give the
-difference to the AI VM. At 16 GB the store still holds the heads of ~25 4K remuxes or ~140 WEB-DL episodes — more
-than every profile's Up Next together.
+| Condition (checked every tick) | Action |
+|---|---|
+| PSI now ≥ 5 % (`MEM_PSI_STOP`) | budget × 0.6 (at most the headroom), **prefetch off**: no new fills except the playing title, no warming, the warmer's read-ahead shrinks to 120 s of content |
+| headroom < 0 (below the floor) | budget = headroom (→ 0), prefetch off — our pages are advised out first, at once |
+| PSI now ≥ 0.5 % (`MEM_PSI_SHRINK`) | budget × 0.6 (at most the headroom) |
+| avg10 still ≥ 5 % from a spike that is over | prefetch off, no further shrinking |
+| budget > headroom, no pressure | follow the headroom down |
+| avg10 < 0.1 % for 10 s and no pressure for 30 s | grow by half the gap to the headroom (burst), at least 256 MB |
+| after a pressure shrink | for 10 min growth stops at the last level that drew no pressure (no AIMD sawtooth) |
 
-### Proxmox
+The first reading after a start counts as calm, so the store bursts into idle RAM right away. Tested
+(`tests/unit/mem-controller.test.ts`, fast-check): always within [0, headroom]; pressure acts in the same tick; no
+growth inside the hold window; one-directional convergence under constant input within 40 ticks; at most one
+pressure episode per 10 min against a plant that pushes back at a threshold; monotone convergence against a plant
+whose MemAvailable falls as the cache grows.
 
-```sh
-# /etc/pve/qemu-server/<media-vm-id>.conf (or the GUI): 40 GB, no ballooning for the media VM (tmpfs must not be
-# squeezed out by the balloon driver)
-memory: 40960
-balloon: 0
-# TrueNAS: fixed 22 GB so ARC sizing is predictable
-#   qm set <truenas-id> --memory 22528 --balloon 0
-```
+Status: `/healthz` → `memory` (warm/pinned/disk bytes, budget, prefetch, mode, PSI, headroom); `/api/admin/headstore`
+→ the full snapshot incl. every source the controller read.
 
-### Media VM (Debian/Ubuntu guest)
+## Under pressure (simulated and measured)
 
-```sh
-# zram swap: 4 GB compressed
-apt install zram-tools
-printf 'ALGO=zstd\nSIZE=4096\nPRIORITY=100\n' > /etc/default/zramswap && systemctl restart zramswap
-# keep swapping as the last resort
-sysctl -w vm.swappiness=10 && echo 'vm.swappiness=10' > /etc/sysctl.d/90-swappiness.conf
-```
+- **Pressure simulation** (SIMULATION.md "Memory pressure", `shared/sim/memory.ts`): Immich ML +6 GB, a Nextcloud
+  preview burst, the AI VM pinning 24 GB (with the hook as written, with a stepped hook, without it), ZFS ARC growth,
+  and all at once. **No OOM kill with the page-cache store in any scenario**; the round-5 tmpfs store gets an OOM kill
+  when everything happens at once. The controller is never in the way when a burst lands (or gets out within 8 s
+  when the AI-VM hook is missing — an uncontrolled store keeps re-warming for minutes), and the kernel reclaims less
+  than half as much as with an uncontrolled store.
+- **Real cgroup experiment** (`scripts/sim-memexp.ts`, run by `npm run sim` as root): a real HeadStore +
+  MemController in a 1 GiB memory cgroup kept 719 MiB of heads warm; a 640 MiB anonymous balloon in the same cgroup
+  ran to completion with **0 OOM kills** — the controller cut its budget within one tick (0.5 s at the experiment's
+  500 ms tick), advised the heads out (warm 719 → 0 MiB), and re-warmed them 2.3 s after the balloon exited; all 7 heads
+  still served byte-identical data. The same heads as 640 MiB of tmpfs: the balloon was **OOM-killed**. (cgroup v1 here;
+  v1 has no per-cgroup PSI, so that run steers on headroom only.)
+- **AI-VM hook**: one write of memory.high 52 → 34 GB makes the kernel reclaim ~20 GB inside the LXC at once and
+  throttles every task there (simulated PSI ≈ 20 %); stepping it down at ≈ 2 GB/s keeps PSI < 0.5 %.
 
-### Docker compose
+## The host side
 
-```yaml
-services:
-  evsiu-cinema:
-    environment:
-      HEADSTORE_DIR: /heads
-      HEADSTORE_GB: "24"
-    tmpfs:
-      - /heads:size=25g,mode=0700,uid=568,gid=568     # Docker's default /dev/shm is only 64 MB
-    volumes:
-      - type: bind                                     # the same rclone mount Jellyfin reads
-        source: /mnt/remote
-        target: /mnt/remote
-        read_only: true
-        bind: { propagation: rslave }
+The host recipe (unprivileged LXC instead of a media VM, ZFS ARC cap, zram, LXC `memory.high`/`memory.max`, the
+AI-VM hook, `evsiu-hoststats`) and the 96 GB budget table with the AI VM on and off are in
+[deploy/MEMORY.md](deploy/MEMORY.md). In short: pinned VMs (TrueNAS 20 GB, AI VM 24 GB while on) are fixed; the
+media LXC is a cgroup limit (56 GB, 38 with the AI VM); inside it the containers use 6–10 GB of anonymous memory and the
+rest is elastic page cache — the head store's share of it is what this controller steers.
 
-  jellyfin:
-    tmpfs:
-      - /transcode:size=2g,mode=1777                   # Dashboard → Playback → Transcode path = /transcode
-    volumes:
-      - /mnt/nvme/appdata/jellyfin/config:/config      # metadata + SQLite DB on NVMe
-      - /mnt/nvme/appdata/jellyfin/cache:/cache        # image cache warm on NVMe
-```
-
-Jellyfin settings: **Transcode path** `/transcode` (RAM). Keep trickplay off for
-on-demand libraries (trickplay generation would download the whole file from Usenet).
+- **Jellyfin `/transcode`** stays a 2 GB tmpfs (segments are written once and deleted; disk would be slower and wear
+  the NVMe). It counts toward Jellyfin's own container limit.
+- **`evsiu-cinema` `mem_limit` (48 GB)**: page cache is charged to the container that first reads a file, so this limit
+  is also the ceiling of the warm head store; the controller reads it from the container's own cgroup.
 
 ### rclone (NVMe second tier)
 
@@ -135,8 +162,9 @@ rclone mount nzbdav: /mnt/remote --allow-other --vfs-cache-mode full \
   --dir-cache-time 30s --poll-interval 0
 ```
 
-The VFS cache lives on the NVMe mirror, not in RAM: it has to hold whole films that are being pre-warmed (a remux
-needs hours of evening lead time), which RAM cannot. The head store sits in front of it for the first seconds.
+The VFS cache lives on NVMe, not in RAM: it has to hold whole films that are being pre-warmed (a remux needs hours of
+evening lead time), which RAM cannot. The head store sits in front of it for the first seconds. (deploy/compose.yml is
+authoritative for the flags actually deployed.)
 
 ### NzbDav
 
@@ -148,8 +176,8 @@ needs hours of evening lead time), which RAM cannot. The head store sits in fron
 
 ### ZFS ARC (kept library on `tank`)
 
-TrueNAS with 22 GB gives ARC ~16–18 GB. Heads of kept 4K files read once (by a play or the BFF) stay in ARC; no extra
-tuning is needed beyond leaving L2ARC on the 500 GB NVMe for metadata + MFU data.
+TrueNAS's ARC lives inside its pinned 20 GB VM: heads of kept 4K files read once stay in ARC there; nothing to tune for
+the head store. The Proxmox host's own ARC is capped at 4 GB (deploy/MEMORY.md).
 
 ## Precompute at import (status)
 
@@ -158,7 +186,7 @@ tuning is needed beyond leaving L2ARC on the 500 GB NVMe for metadata + MFU data
 | PlaybackInfo / media probe | Jellyfin probes at import; the BFF caches PlaybackInfo responses (RAM, 10 min) |
 | Head + tail of candidates | BFF head store (this document) |
 | Trickplay | off for on-demand (it would read the whole file); on for kept libraries |
-| Keyframe index / chapters | from Jellyfin's probe (chapters) and the MKV Cues (read from the RAM tail); no separate index is built |
+| Keyframe index / chapters | from Jellyfin's probe (chapters) and the MKV Cues (read from the head store's tail); no separate index is built |
 
 ## The client side of the start path (round 6)
 
@@ -167,10 +195,10 @@ What happens between pressing Play and the first frame, after the round-6 pass (
 
 | Step | Before (round 5) | Now |
 |---|---|---|
-| Play focused ≥ 600 ms on the title page | pre-warm request for On-demand titles only | also a **hint** for Ready titles (head + tail into the RAM store, PlaybackInfo computed for this device), and the player and **hls.js** chunks are loaded |
+| Play focused ≥ 600 ms on the title page | pre-warm request for On-demand titles only | also a **hint** for Ready titles (head + tail into the head store, PlaybackInfo computed for this device), and the player and **hls.js** chunks are loaded |
 | Play pressed | player chunk → `/api/play` → only then `import('hls.js')` | hls.js already loading in parallel with `/api/play` |
 | `/api/play` in the BFF | ledger check → PlaybackInfo → media segments, one after the other | PlaybackInfo, the ledger check, media segments (and the live channel's now/next) **in parallel**; a direct play never waits for the ledger; still exactly one PlaybackInfo per Play (contract-tested) |
-| Is the start of the file local? | only the RAM head store counted | RAM head store, else **rclone's VFS cache metadata** (`RCLONE_VFS_META_DIR`) — an NVMe-warm head plans at once instead of waiting ~0.6 s for the first ingest measurement |
+| Is the start of the file local? | only the RAM head store counted | the head store, else **rclone's VFS cache metadata** (`RCLONE_VFS_META_DIR`) — an NVMe-warm head plans at once instead of waiting ~0.6 s for the first ingest measurement |
 | While the NAS measures | nothing on the client | the `<video>` element already opens the stream (header, first cluster, decoder init) hidden, and simply starts playing |
 | Local file / lower-quality choice | one warm-status round trip | none |
 | First bytes of a cold direct play | `bytes=0-` passed to Jellyfin as is (rclone opens a whole-file read) | the BFF asks for **0–2 MB first**, then the rest as soon as half of it has arrived; the browser still sees one 206 (`FIRST_RANGE_MB`, contract-tested byte-exact) |
@@ -179,7 +207,7 @@ What happens between pressing Play and the first frame, after the round-6 pass (
 
 Direct play stays first everywhere: Chrome/Safari get the progressive file (no playlist/segment round trips); HLS
 (fMP4, or TS for Tizen) only when Jellyfin has to remux or transcode. The stream proxy is same-origin with the app, so
-the browser's connection to it is already warm (keep-alive); the RAM head store answers the first ranges. Upstream,
+the browser's connection to it is already warm (keep-alive); the head store answers the first ranges. Upstream,
 the BFF's `fetch` (undici) keeps its connections to Jellyfin alive between requests. A seek or stop cancels both
 upstream ranges.
 

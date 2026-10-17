@@ -8,10 +8,10 @@ import { dwellPrefetch } from '../data/prefetch';
 import { useNavigate } from 'react-router-dom';
 import { formatRuntime, remainingLabel } from '../../../shared/resume';
 import type { Episode, Genre, ImageRef, Row, RowItem, TitleSummary } from '../../../shared/types';
-import { proc } from '../art/procedural';
+import { proc, typeStyleFor } from '../art/procedural';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { Icon } from './Icon';
-import { Art, AvailabilityMark, Modal, ProgressBar } from './ui';
+import { Art, AvailabilityMark, EmptyState, Modal, ProgressBar } from './ui';
 import { useApp } from '../app/context';
 
 export const titlePath = (t: Pick<TitleSummary, 'kind' | 'id'>) => `/title/${t.kind}/${encodeURIComponent(t.id)}`;
@@ -47,7 +47,7 @@ export function FxArt({ image, title, logo, variant, w, children }: { image: Ima
             <Art image={art} alt="" w={w} />
           </div>
           {placeholder && (
-            <div className="fx-logo poster-type" aria-hidden="true">
+            <div className={`fx-logo poster-type pt-${typeStyleFor(image.seed)}`} aria-hidden="true">
               <span>{title}</span>
             </div>
           )}
@@ -120,7 +120,7 @@ export function Top10Card({ t, rank, focusKey, onFocused }: { t: TitleSummary; r
     <Focusable
       as="div"
       focusKey={focusKey}
-      className="card top10-card fx"
+      className={`card top10-card fx${rank > 9 ? ' two' : ''}`}
       onEnter={() => {
         flipFrom(ref.current?.parentElement ?? null);
         nav(titlePath(t));
@@ -358,7 +358,7 @@ export function RowView({ row, index, onChanged }: { row: Row; index: number; on
                 case 'episode':
                   return <MEpisode key={it.episode!.id} t={it.title} ep={it.episode!} focusKey={fk} onFocused={f} />;
                 case 'top10':
-                  return <MTop10 key={it.title.id} t={it.title} rank={i + 1} focusKey={fk} onFocused={f} />;
+                  return <MTop10 key={it.title.id} t={it.title} rank={it.rank ?? i + 1} focusKey={fk} onFocused={f} />;
                 default:
                   return <MPoster key={it.title.id} t={it.title} focusKey={fk} caption={it.caption} onFocused={f} />;
               }
@@ -372,7 +372,7 @@ export function RowView({ row, index, onChanged }: { row: Row; index: number; on
 }
 
 export function TitleGrid({ items, focusPrefix = 'GRID', empty }: { items: TitleSummary[]; focusPrefix?: string; empty?: string }) {
-  if (!items.length) return <p className="empty">{empty ?? 'Nothing here yet.'}</p>;
+  if (!items.length) return <EmptyState title={empty ?? 'Nothing here yet.'} />;
   return (
     <FocusSection focusKey={focusPrefix} className="title-grid">
       {items.map((t, i) => (

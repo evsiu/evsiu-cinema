@@ -111,7 +111,7 @@ test('sidebar (tvOS 17.2+): Left at the first column opens it on the current pag
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('service-page')).toHaveAttribute('data-service', 'netflix');
   await expect(page.getByTestId('sidebar')).toHaveAttribute('data-open', 'false');
-  await expect(page.getByTestId('row-netflix-top10')).toContainText('UNABOMBER');
+  await expect(page.getByTestId('row-netflix-top10-movie')).toContainText('UNABOMBER'); // official films chart (shows: its own row)
   // a service the demo has no data for explains how to get it
   await page.getByTestId('sidebar-toggle').click();
   await page.getByTestId('sb-service-max').click();

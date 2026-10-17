@@ -1,0 +1,688 @@
+/* =====================================================================================================================
+   Round 8 (Oct 2026): readability + polish pass, loaded after app.css and apple.css.
+   - Day theme meets WCAG AA (4.5:1 text, 3:1 large text / UI) everywhere, measured on screenshots in tv/web/phone ×
+     day/night (scratchpad round8-shots, contrast script): solid ink Play capsule, a real day scrim behind hero text,
+     light glass that stays light on glass-lite, theme-aware live-guide popup and badges.
+   - 10-ft type scale (layout-tv): notes / clock / player times ≥ 20 px at 1080p, badges ≥ 16 px; phone tab labels and
+     poster chips ≥ 11.5 px.
+   - Apple-TV-style Top 10 numerals (solid, beside the poster), varied placeholder title typography, empty / error
+     states with Back + Home, the Movies / Shows chip bar no longer overlapping the first row on phones.
+   ===================================================================================================================== */
+
+/* ---------- Day theme: hero & title backdrop scrims ---------- */
+/* Night keeps the Apple look (light text over darkened art). Day lays a sand scrim under the text column that is
+   ≥ 0.88 opaque wherever text sits, so even a black backdrop gives ink ≥ 8:1, and fades out over the art. */
+:root[data-theme='day'] .hero .scrim-left {
+  background: linear-gradient(90deg, rgba(var(--scrim), 0.96) 0%, rgba(var(--scrim), 0.9) 30%, rgba(var(--scrim), 0.55) 44%, rgba(var(--scrim), 0) 66%);
+}
+:root[data-theme='day'] .hero .scrim-bottom {
+  background: linear-gradient(0deg, rgba(var(--scrim), 1) 0%, rgba(var(--scrim), 0.82) 14%, rgba(var(--scrim), 0.3) 32%, rgba(var(--scrim), 0) 46%);
+}
+/* the top bar / brand sits over the top of the hero: a short sand fade so it never lands on dark art */
+:root[data-theme='day'] .hero-art::before,
+:root[data-theme='day'] .title-backdrop::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 9rem;
+  z-index: 1;
+  background: linear-gradient(180deg, rgba(var(--scrim), 0.92) 0%, rgba(var(--scrim), 0.6) 45%, rgba(var(--scrim), 0) 100%);
+  pointer-events: none;
+}
+:root[data-theme='day'] .hero-art::after,
+:root[data-theme='day'] .title-backdrop::after {
+  background: radial-gradient(ellipse 60% 55% at 72% 34%, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 70%);
+}
+:root[data-theme='day'] .title-page .title-backdrop .scrim-left {
+  background: linear-gradient(90deg, rgba(var(--scrim), 0.96) 0%, rgba(var(--scrim), 0.9) 32%, rgba(var(--scrim), 0.5) 46%, rgba(var(--scrim), 0) 68%);
+}
+:root[data-theme='day'] .title-page .title-backdrop .scrim-bottom {
+  background: linear-gradient(0deg, rgba(var(--scrim), 1) 0%, rgba(var(--scrim), 0.88) 24%, rgba(var(--scrim), 0) 58%);
+}
+/* night: a touch more scrim under the overview so grey copy over bright art keeps 4.5:1 */
+.hero .scrim-left {
+  background: linear-gradient(90deg, rgba(var(--scrim), 0.9) 0%, rgba(var(--scrim), 0.74) 30%, rgba(var(--scrim), 0.28) 46%, rgba(var(--scrim), 0) 62%);
+}
+.hero .hero-overview {
+  color: var(--ink1);
+}
+:root[data-theme='day'] .hero .hero-title,
+:root[data-theme='day'] .title-page .title-name {
+  color: var(--ink);
+}
+:root[data-theme='day'] .hero-chip {
+  background: rgba(42, 43, 48, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(42, 43, 48, 0.22);
+  color: var(--ink);
+}
+
+/* ---------- Buttons: the primary action is solid ink in day (never translucent ink-on-sand) ---------- */
+:root[data-theme='day'] .btn-capsule,
+:root[data-theme='day'] .btn-play-wide,
+:root[data-theme='day'] .btn-solid {
+  background: var(--ink);
+  color: var(--on-ink);
+  box-shadow: 0 6px 18px rgba(42, 43, 48, 0.18);
+}
+/* focus on a solid capsule: lift + a halo ring (colour can't change, it is already the strongest pair) */
+:root[data-theme='day'].kbd .btn-capsule.is-focused,
+:root[data-theme='day'].kbd .btn-play-wide.is-focused,
+:root[data-theme='day'].kbd .btn-solid.is-focused {
+  background: var(--ink);
+  color: var(--on-ink);
+  box-shadow: 0 0 0 3px var(--bg), 0 0 0 5.5px var(--ink), 0 16px 34px rgba(42, 43, 48, 0.3);
+}
+@media (hover: hover) {
+  :root[data-theme='day'] .btn-capsule:hover,
+  :root[data-theme='day'] .btn-play-wide:hover {
+    background: #3a3b41;
+  }
+}
+:root[data-theme='day'] .btn-circle {
+  background: rgba(248, 245, 239, 0.86);
+  box-shadow: inset 0 0 0 1px rgba(42, 43, 48, 0.22);
+  color: var(--ink);
+}
+:root[data-theme='day'].kbd .btn-circle.is-focused {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+/* night: the unfocused glass capsule over bright art gets a darker base so its white label keeps contrast */
+:root:not([data-theme='day']) .hero .btn-capsule:not(.is-focused) {
+  background: rgba(14, 15, 20, 0.42);
+}
+.btn-solid {
+  background: rgba(245, 241, 234, 0.94);
+  color: var(--on-ink);
+}
+:root[data-theme='day'] .btn {
+  color: var(--ink);
+}
+:root[data-theme='day'] .btn.btn-solid,
+:root[data-theme='day'] .btn.btn-capsule {
+  color: var(--on-ink);
+}
+
+/* ---------- Glass stays theme-true on glass-lite (TVs / low-end): no dark slab under ink text in day ---------- */
+:root[data-theme='day'].glass-lite .glass {
+  background: rgba(248, 245, 239, 0.95);
+}
+:root[data-theme='day'].glass-lite .glass-dark {
+  background: rgba(248, 245, 239, 0.95);
+}
+:root[data-theme='day'] .glass-dark {
+  background: rgba(248, 245, 239, 0.9);
+}
+:root[data-theme='day'] .toast {
+  color: var(--ink);
+}
+
+/* ---------- Live guide: detail popup + cells, theme-aware ---------- */
+.live-page .guide2-detail {
+  background: rgba(14, 15, 20, 0.92);
+  color: #f5f1ea;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.live-page .guide2-detail .gd-title {
+  color: #f5f1ea;
+}
+.live-page .guide2-detail .gd-ov,
+.live-page .guide2-detail .muted {
+  color: #d6d0c4;
+}
+:root[data-theme='day'] .live-page .guide2-detail {
+  background: rgba(248, 245, 239, 0.97);
+  color: var(--ink);
+  box-shadow: 0 18px 40px rgba(42, 43, 48, 0.22), inset 0 0 0 1px rgba(42, 43, 48, 0.14);
+}
+:root[data-theme='day'] .live-page .guide2-detail .gd-title {
+  color: var(--ink);
+}
+:root[data-theme='day'] .live-page .guide2-detail .gd-ov,
+:root[data-theme='day'] .live-page .guide2-detail .muted {
+  color: var(--ink1);
+}
+.live-page .gp-sub {
+  color: var(--ink2);
+}
+.live-page .gp.focused .gp-title,
+.live-page .gp.focused .gp-sub {
+  color: var(--on-ink);
+}
+.live-page .guide2-nowchip {
+  color: #fff;
+  background: #a4473b; /* white on the seal tone at 5.6:1 (the lighter night seal was 2.7:1) */
+}
+
+/* ---------- Badges & chips ---------- */
+.title-meta .badge {
+  color: var(--ink);
+}
+:root[data-theme='day'] .title-meta .badge,
+:root[data-theme='day'] .badge {
+  box-shadow: inset 0 0 0 1.5px rgba(42, 43, 48, 0.55);
+  color: var(--ink);
+}
+.badge {
+  box-shadow: inset 0 0 0 1.5px var(--ink2);
+}
+.row-note {
+  color: var(--ink2);
+}
+.row-title .count {
+  color: var(--ink2);
+}
+:root[data-theme='day'] .chip.on,
+:root[data-theme='day'] .chip.active {
+  color: var(--ink);
+}
+.chip.is-focused .muted {
+  color: inherit;
+  opacity: 0.78;
+}
+/* separate rule: Chromium 85 (Tizen 6.5) drops a whole selector list containing :focus-visible */
+.chip:focus-visible .muted {
+  color: inherit;
+  opacity: 0.78;
+}
+.brand-sub {
+  color: var(--ink2);
+}
+
+/* ---------- Top 10: Apple TV numerals beside the poster ---------- */
+/* A solid Jost numeral to the left of each poster, the poster overlapping its right edge — legible at a glance, the
+   way the TV app draws its charts. Focus swaps in a brighter pre-rendered copy (opacity only, no repaint of the glyph). */
+.row-top10 .top10-card {
+  padding-left: 5.2rem;
+}
+.row-top10 .top10-card.two {
+  padding-left: 8.4rem;
+}
+.top10-card .top10-num {
+  left: -0.2rem;
+  bottom: 3rem;
+  font-size: 11.5rem;
+  font-weight: 500;
+  line-height: 0.74;
+  letter-spacing: -0.07em;
+  color: var(--ink2);
+  -webkit-text-stroke: 0;
+  text-shadow: none;
+}
+.top10-card .top10-num::after {
+  -webkit-text-stroke: 0;
+  color: var(--ink);
+}
+:root[data-theme='day'] .top10-card .top10-num {
+  color: #7a756c;
+}
+:root[data-theme='day'] .top10-card .top10-num::after {
+  color: var(--ink);
+}
+/* the poster casts a soft edge onto the numeral so the overlap reads as depth */
+.top10-card .fx-lift::before {
+  content: '';
+  position: absolute;
+  top: 6%;
+  bottom: 6%;
+  left: -1.2rem;
+  width: 1.2rem;
+  background: linear-gradient(90deg, rgba(var(--scrim), 0), rgba(var(--scrim), 0.55));
+  pointer-events: none;
+}
+@media (max-width: 760px) {
+  .row-top10 .top10-card {
+    padding-left: 3.1rem;
+  }
+  .row-top10 .top10-card.two {
+    padding-left: 5.2rem;
+  }
+  .top10-card .top10-num {
+    font-size: 7rem;
+    bottom: 2.6rem;
+  }
+}
+
+/* ---------- Placeholder posters: four title treatments, theme-aware ---------- */
+.poster-type.pt-1 span {
+  text-transform: none;
+  font-weight: 500;
+  letter-spacing: 0.005em;
+  font-size: 1.45rem;
+  line-height: 1.08;
+  border-top: 0;
+  padding-top: 0;
+}
+.poster-type.pt-2 {
+  text-align: center;
+}
+.poster-type.pt-2 span {
+  font-size: 1.05rem;
+  letter-spacing: 0.24em;
+  border-bottom: 1px solid rgba(245, 241, 234, 0.35);
+  padding-bottom: 0.65rem;
+}
+.poster-type.pt-3 span {
+  text-transform: none;
+  font-weight: 300;
+  font-size: 1.75rem;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  border-top: 0;
+  padding-top: 0;
+}
+:root[data-theme='day'] .poster-type {
+  background: linear-gradient(0deg, rgba(248, 245, 239, 0.9) 0%, rgba(248, 245, 239, 0.7) 60%, rgba(248, 245, 239, 0) 100%);
+}
+:root[data-theme='day'] .poster-type span {
+  color: var(--ink);
+  border-color: rgba(42, 43, 48, 0.3);
+}
+@media (max-width: 760px) {
+  .poster-type {
+    padding: 0 0.6rem 0.8rem;
+  }
+  .poster-type span {
+    font-size: 0.74rem;
+    letter-spacing: 0.05em;
+  }
+  .poster-type.pt-1 span {
+    font-size: 0.95rem;
+  }
+  .poster-type.pt-2 span {
+    font-size: 0.72rem;
+  }
+  .poster-type.pt-3 span {
+    font-size: 1.1rem;
+  }
+}
+/* Up Next tiles in day: the caption band is sand, not a black smear across light art */
+:root[data-theme='day'] .land-scrim {
+  background: linear-gradient(0deg, rgba(248, 245, 239, 0.88), rgba(248, 245, 239, 0) 50%);
+}
+:root[data-theme='day'] .land-title {
+  color: var(--ink);
+  text-shadow: none;
+}
+:root[data-theme='day'] .poster-chip {
+  color: var(--ink);
+  background: rgba(248, 245, 239, 0.92);
+  box-shadow: inset 0 0 0 1px rgba(42, 43, 48, 0.2);
+}
+:root[data-theme='day'] .poster-avail .avail {
+  background: rgba(248, 245, 239, 0.88);
+}
+
+/* ---------- Movies / Shows chip bar: its own band under the hero, never over the first row ---------- */
+.catalog .kind-actions + .rows {
+  margin-top: 0;
+}
+.catalog .kind-actions {
+  margin: -6.5rem 0 2.4rem;
+  padding-top: 0.4rem;
+  padding-bottom: 0.4rem;
+}
+@media (max-width: 760px) {
+  .catalog .kind-actions {
+    margin: -3.2rem 0 1.2rem;
+    padding: 0.4rem var(--gutter);
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .catalog .kind-actions::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* ---------- Error / empty states: a sentence and a way out (Back, Home), first action focused ---------- */
+.state-page {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.9rem;
+  max-width: 46rem;
+  padding: calc(var(--tab-h) + 5rem) var(--gutter) 4rem;
+}
+.empty-state {
+  padding: 1.4rem 0 2rem;
+}
+.page > .empty-state,
+.downloads-page .empty-state,
+.mylist-page .empty-state {
+  padding-left: var(--gutter);
+  padding-right: var(--gutter);
+}
+.service-page.empty .empty-state {
+  padding-left: 0;
+}
+.state-mark {
+  width: 2.6rem;
+  height: 2.6rem;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px var(--line2);
+  background: radial-gradient(circle, var(--seal) 0 22%, transparent 23%);
+}
+.state-blocked .state-mark {
+  background: radial-gradient(circle, var(--wait) 0 22%, transparent 23%);
+}
+.state-title {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 2.4rem;
+  line-height: 1.1;
+  color: var(--ink);
+}
+.empty-state .state-title {
+  font-size: 1.7rem;
+}
+.state-body {
+  font-size: 1.15rem;
+  line-height: 1.5;
+  color: var(--ink1);
+  max-width: 40rem;
+}
+.state-actions {
+  display: flex;
+  gap: 0.8rem;
+  margin-top: 0.8rem;
+  flex-wrap: wrap;
+  padding: 0.4rem 0.2rem;
+}
+.state-actions .btn-capsule {
+  min-width: 11rem;
+}
+
+/* ---------- 10-ft type scale (TV layout, 1080p: 1rem ≈ 16 px) ---------- */
+html.layout-tv .row-note,
+html.layout-tv .sb-clock,
+html.layout-tv .vp-times,
+html.layout-tv .vp-chapter-name,
+html.layout-tv .card-caption,
+html.layout-tv .avail,
+html.layout-tv .guide2-slot,
+html.layout-tv .guide2-corner,
+html.layout-tv .guide2-nowchip,
+html.layout-tv .gp-sub,
+html.layout-tv .lane-meta,
+html.layout-tv .lane-note,
+html.layout-tv .lane-spec,
+html.layout-tv .muted,
+html.layout-tv .page-sub,
+html.layout-tv .profile-tag,
+html.layout-tv .ta-sub,
+html.layout-tv .btn-sub,
+html.layout-tv .title-credits,
+html.layout-tv .svc-sub,
+html.layout-tv .kicker {
+  font-size: 1.25rem;
+}
+html.layout-tv .card-title,
+html.layout-tv .gp-title,
+html.layout-tv .chip,
+html.layout-tv .btn-pill,
+html.layout-tv .filter-chip,
+html.layout-tv .link,
+html.layout-tv .btn-text,
+html.layout-tv .tm-bit,
+html.layout-tv .setting-val,
+html.layout-tv .row-title .count {
+  font-size: 1.25rem;
+}
+html.layout-tv .hero .hero-overview,
+html.layout-tv .title-page .title-overview,
+html.layout-tv .person-bio,
+html.layout-tv .svc-unavailable,
+html.layout-tv .state-body {
+  font-size: 1.35rem;
+}
+html.layout-tv .hero-meta {
+  font-size: 1.25rem;
+}
+html.layout-tv .badge,
+html.layout-tv .title-meta .badge {
+  font-size: 1rem;
+  height: 1.9rem;
+  padding: 0 0.6rem;
+}
+html.layout-tv .poster-chip,
+html.layout-tv .hero-chip {
+  font-size: 1rem;
+}
+html.layout-tv .poster-chip {
+  height: 1.7rem;
+  padding: 0 0.55rem;
+}
+html.layout-tv .sb-heading {
+  font-size: 1rem;
+}
+html.layout-tv .gp {
+  padding-top: 0.3rem;
+}
+html.layout-tv .ch-name,
+html.layout-tv .ch-num {
+  font-size: 1.15rem;
+}
+html.layout-tv .gd-title {
+  font-size: 1.6rem;
+}
+html.layout-tv .gd-ov {
+  font-size: 1.25rem;
+}
+html.layout-tv .lk-key {
+  font-size: 1.6rem;
+}
+/* captions only show under the focused poster: keep them to one line inside the poster width */
+html.layout-tv .poster-card .card-meta,
+html.layout-tv .top10-card .card-meta {
+  max-width: calc(var(--poster-w) + 3rem);
+}
+
+/* ---------- Phone: legible tab labels and chips ---------- */
+@media (max-width: 760px) {
+  .phonetab {
+    font-size: 0.82rem;
+    font-weight: 500;
+  }
+  .poster-chip {
+    font-size: 0.82rem;
+    height: 1.45rem;
+  }
+  .badge,
+  .title-meta .badge {
+    font-size: 0.82rem;
+    height: 1.55rem;
+  }
+  .row-note {
+    font-size: 0.82rem;
+  }
+  .btn-sub,
+  .watched-mark,
+  .guide2-nowchip {
+    font-size: 0.82rem;
+  }
+  .state-page {
+    padding-top: 5rem;
+  }
+  .state-title {
+    font-size: 1.8rem;
+  }
+}
+
+/* ---------- The player is always a dark room: night tokens inside it, whatever the app theme ---------- */
+:root[data-theme='day'] .vp {
+  --bg: #0e0f14;
+  --bg2: #13141a;
+  --surface: #1b1c23;
+  --well: #24252d;
+  --line: #2d2e37;
+  --line2: #404149;
+  --ink: #f5f1ea;
+  --ink1: #e6e1d7;
+  --ink2: #afa99b;
+  --ink3: #8f9098;
+  --on-ink: #0e0f14;
+  --scrim: 14, 15, 20;
+  --glass-bg: rgba(255, 255, 255, 0.12);
+  --glass-dark: rgba(14, 15, 20, 0.42);
+  --glass-line-a: rgba(255, 255, 255, 0.45);
+  --glass-line-b: rgba(255, 255, 255, 0.06);
+  --glass-line-c: rgba(255, 255, 255, 0.22);
+  color-scheme: dark;
+}
+:root[data-theme='day'] .vp .glass-dark {
+  background: var(--glass-dark);
+}
+:root[data-theme='day'].glass-lite .vp .glass-dark {
+  background: rgba(14, 15, 20, 0.88);
+}
+:root[data-theme='day'].glass-lite .vp .glass {
+  background: rgba(27, 28, 35, 0.92);
+}
+:root[data-theme='day'] .vp .btn {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+:root[data-theme='day'].kbd .vp .btn.is-focused {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+:root[data-theme='day'] .vp .btn:focus-visible {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+/* ---------- Browse category tiles in day: a sand caption band with ink type over the light art ---------- */
+:root[data-theme='day'] .genre-name {
+  color: var(--ink);
+  background: linear-gradient(0deg, rgba(248, 245, 239, 0.94) 0%, rgba(248, 245, 239, 0.75) 60%, rgba(248, 245, 239, 0));
+}
+
+/* ---------- Profile picker: the focused avatar's ring and shadow no longer sit on its name ---------- */
+.profiles-page .profile {
+  gap: 1.5rem;
+}
+html.kbd .profiles-page .profile.is-focused .profile-name {
+  color: var(--ink);
+}
+.card-more {
+  background: rgba(14, 15, 20, 0.82);
+  color: #f5f1ea;
+}
+
+/* service pages: the name and "Popular on …" sit over the top of the hero art — give them their own scrim */
+:root[data-theme] .service-page .hero-art::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 16rem;
+  z-index: 1;
+  background: linear-gradient(180deg, rgba(var(--scrim), 0.9) 0%, rgba(var(--scrim), 0.65) 50%, rgba(var(--scrim), 0) 100%);
+  pointer-events: none;
+}
+.poster-chip {
+  background: rgba(14, 15, 20, 0.9);
+}
+.genre-name {
+  background: linear-gradient(0deg, rgba(14, 15, 20, 0.92) 0%, rgba(14, 15, 20, 0.7) 65%, rgba(14, 15, 20, 0));
+}
+@media (max-width: 760px) {
+  :root[data-theme] .service-page .hero-art::before {
+    height: 22rem;
+    background: linear-gradient(180deg, rgba(var(--scrim), 0.95) 0%, rgba(var(--scrim), 0.85) 55%, rgba(var(--scrim), 0) 100%);
+  }
+}
+
+/* ---------- Page backdrop: one pre-blurred, pre-scrimmed 48×27 image scaled by the compositor ---------- */
+.pb-layer .art.pb-soft,
+html.glass-lite .pb-layer .art.pb-soft {
+  filter: none;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: transparent;
+}
+/* the soft image already carries the layer opacity and the scrim: it is drawn opaque, the scrim layer is dropped */
+.pb-layer.soft.on,
+html.glass-lite .pb-layer.soft.on {
+  opacity: 1;
+}
+.page-backdrop.baked .pb-scrim {
+  display: none;
+}
+/* the incoming layer fades in on top; the outgoing one stays opaque underneath until then (no dip to the page colour
+   halfway through a crossfade between two opaque images) */
+.pb-layer.on {
+  z-index: 1;
+}
+.pb-scrim {
+  z-index: 2;
+}
+.page-backdrop.baked .pb-layer:not(.on) {
+  transition-delay: 0.6s;
+}
+
+/* ---------- Player chrome over bright video: a denser glass, lighter secondary text ---------- */
+.vp-bottom,
+:root[data-theme='day'] .vp .vp-bottom {
+  --glass-dark: rgba(14, 15, 20, 0.62);
+}
+.vp-chapter-name {
+  color: #d6d0c4;
+}
+.vp-times {
+  color: #f5f1ea;
+}
+
+/* ---------- Phone hero: the text column spans the full width, so the scrim rises from the bottom instead ---------- */
+@media (max-width: 760px) {
+  .hero .scrim-bottom,
+  :root[data-theme='day'] .hero .scrim-bottom {
+    background: linear-gradient(0deg, rgba(var(--scrim), 1) 0%, rgba(var(--scrim), 0.9) 30%, rgba(var(--scrim), 0.62) 52%, rgba(var(--scrim), 0) 74%);
+  }
+}
+
+.vp-skip {
+  --glass-bg: rgba(14, 15, 20, 0.74);
+  background: rgba(14, 15, 20, 0.74);
+}
+html.kbd .vp-skip.is-focused {
+  background: #f5f1ea;
+  color: #0e0f14;
+}
+.live-page .guide2-corner {
+  color: var(--ink1);
+}
+
+/* a full-page error sits in the middle of the screen, not in the top corner */
+.page.state-page {
+  min-height: 78vh;
+  justify-content: center;
+  padding-top: calc(var(--tab-h) + 2rem);
+}
+/* phone: toasts float above the bottom tab bar, not on it */
+@media (max-width: 760px) {
+  .toasts {
+    bottom: calc(5.4rem + env(safe-area-inset-bottom));
+    width: calc(100% - 32px);
+  }
+  .toast {
+    border-radius: 18px;
+  }
+}
+
+/* search: "Popular right now" under the suggestion chips while the field is empty */
+.search-popular {
+  margin-top: 2.2rem;
+}
+.search-popular .row-title {
+  padding: 0 var(--gutter);
+}

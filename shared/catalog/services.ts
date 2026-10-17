@@ -2,6 +2,11 @@
 // Provider ids are NEVER hardcoded: they are resolved by name from Seerr's (or TMDB's) watch-provider list at startup,
 // because TMDB ids change when services rebrand (HBO Max → Max → HBO Max, "Apple TV Plus" → "Apple TV").
 // Labels are plain text; the UI draws neutral monogram tiles — no brand logos or brand colours.
+// Current names (verified Oct 2026): "Max" became "HBO Max" again on July 9, 2025
+// (https://www.hollywoodreporter.com/tv/tv-news/why-hbo-is-rebranding-everything-max-cinemax-1236361365,
+// https://www.mactrast.com/2025/07/the-hbo-max-name-makes-a-return-after-two-years/); "Apple TV+" became "Apple TV" in
+// October 2025 (https://www.gsmarena.com/apple_tv_rebranded_to_apple_tv-news-69901.php). The ids ('max', 'appletv')
+// stay as they were so saved links and settings keep working.
 
 export type ServiceId = 'netflix' | 'max' | 'disney' | 'prime' | 'appletv' | 'hulu' | 'paramount' | 'peacock';
 
@@ -21,11 +26,11 @@ export interface ServiceDef {
 
 export const SERVICES: ServiceDef[] = [
   { id: 'netflix', label: 'Netflix', chip: 'NETFLIX', mono: 'N', names: [['Netflix', 'Netflix Standard with Ads', 'Netflix basic with Ads']] },
-  { id: 'max', label: 'Max', chip: 'MAX', mono: 'M', names: [['Max', 'HBO Max', 'Max Amazon Channel', 'HBO Max Amazon Channel'], ['HBO Now', 'HBO Go']] },
+  { id: 'max', label: 'HBO Max', chip: 'HBO MAX', mono: 'M', names: [['HBO Max', 'Max', 'HBO Max Amazon Channel', 'Max Amazon Channel'], ['HBO Now', 'HBO Go']] },
   { id: 'disney', label: 'Disney+', chip: 'DISNEY+', mono: 'D', names: [['Disney Plus', 'Disney+']] },
   { id: 'prime', label: 'Prime Video', chip: 'PRIME', mono: 'P', names: [['Amazon Prime Video', 'Amazon Prime Video with Ads', 'Prime Video']] },
   // "Apple TV" alone is also the name of the store (rent/buy) on some TMDB snapshots, so it is a fallback only
-  { id: 'appletv', label: 'Apple TV+', chip: 'TV+', mono: 'A', names: [['Apple TV Plus', 'Apple TV+'], ['Apple TV']] },
+  { id: 'appletv', label: 'Apple TV', chip: 'APPLE TV', mono: 'A', names: [['Apple TV Plus', 'Apple TV+'], ['Apple TV']] },
   { id: 'hulu', label: 'Hulu', chip: 'HULU', mono: 'H', names: [['Hulu']] },
   { id: 'paramount', label: 'Paramount+', chip: 'PARAMOUNT+', mono: 'P+', names: [['Paramount Plus', 'Paramount+', 'Paramount+ with Showtime', 'Paramount Plus Premium', 'Paramount Plus Essential']] },
   { id: 'peacock', label: 'Peacock', chip: 'PEACOCK', mono: 'Pk', names: [['Peacock Premium', 'Peacock Premium Plus', 'Peacock']] },

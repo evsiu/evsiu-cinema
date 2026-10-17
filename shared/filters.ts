@@ -16,8 +16,13 @@ export function certLevel(cert?: string): number {
   return 2;
 }
 
+/**
+ * A limited (kids) profile sees a title only when its US certification is KNOWN and within the ceiling. An unknown
+ * certification is never "probably fine": adult animation and anime often reach discovery lists without one.
+ */
 export function allowedForProfile(t: Pick<TitleSummary, 'cert'>, profile: Pick<Profile, 'maxCert'> | null | undefined): boolean {
   if (!profile?.maxCert) return true;
+  if (!t.cert || !t.cert.trim()) return false;
   return certLevel(t.cert) <= certLevel(profile.maxCert);
 }
 

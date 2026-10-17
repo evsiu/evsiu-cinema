@@ -6,7 +6,7 @@ import { audioEffectsAvailable } from '../../../shared/quality/caps';
 
 import { activeSegment, formatClock, progressReportDue, trickplayTile } from '../../../shared/resume';
 import type { Lane, MediaSegment, PlaybackSession, PrepareEvent, RemoteDevice, TitleDetail, WarmInfo, WatchGroup } from '../../../shared/types';
-import { attachAss, attachPgs, type Dispose } from './subs';
+import { attachAss, attachPgs, attachVttOverlay, type Dispose } from './subs';
 import { useApp } from '../app/context';
 import { Icon } from '../components/Icon';
 import { Art, CoonleyRing, Modal } from '../components/ui';
@@ -14,8 +14,14 @@ import { getTitleCached, invalidateTitles } from '../data/prefetch';
 import { doesFocusableExist, Focusable, FocusSection, getCurrentFocusKey, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
 import { applyAudioFx } from './audioFx';
 import { PrepareView } from './PrepareView';
+import type { Stamped } from '../../../shared/prepare-budget';
 import { isChannelKey, LiveBar, useZap } from './LiveBar';
 import { fastLoad, preloadHls } from './warmup';
+import { handOffToNative, hasNativePlayer } from '../native/bridge';
+import { backoffMs, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, RecoveryPolicy, type RecoveryAction, type RecoveryOptions } from '../../../shared/player-recovery';
+import { AvPlayElement, avplayAvailable, preferAvPlay, setPreferAvPlay } from './avplay';
+import { castAvailable, castSession } from './cast';
+import { initTizenVoice, setVoicePlayer } from '../native/voice';
 
 // consecutive autoplayed episodes, for "Still watching?"
 let autoplayStreak = 0;
@@ -33,7 +39,7 @@ export default function PlayerPage() {
   const episodeId = qs.get('episode') ?? undefined;
   const restart = qs.get('restart') === '1';
   const extra = qs.get('extra') ?? (qs.get('event') ? 'event' : qs.get('channel') ? 'live' : undefined);
-  const { source, settings } = useApp();
+  const { source, settings, toast } = useApp();
   const lane: Lane = (qs.get('lane') as Lane | null) ?? settings.defaultLane ?? 'now';
   const nav = useNavigate();
   const [phase, setPhase] = useState<Phase>('loading');
@@ -41,15 +47,94 @@ export default function PlayerPage() {
   const [session, setSession] = useState<PlaybackSession | null>(null);
   const [error, setError] = useState('');
   const [events, setEvents] = useState<PrepareEvent[]>([]);
+  const [stamps, setStamps] = useState<Stamped[]>([]);
   const [warm, setWarm] = useState<WarmInfo | null>(null);
   const [bufferLeft, setBufferLeft] = useState(0);
   const alive = useRef(true);
   useEffect(() => () => void (alive.current = false), []);
+  // ---- recovery (shared/player-recovery.ts): one policy per play, surviving the re-created sessions ----
+  const [reconnecting, setReconnecting] = useState<string | null>(null);
+  const [retryAt, setRetryAt] = useState<number | null>(null);
+  const [signInAgain, setSignInAgain] = useState(false);
+  const policy = useRef<RecoveryPolicy | null>(null);
+  const resessioning = useRef(false);
+  const policyFor = (protocol: 'hls' | 'direct'): RecoveryPolicy => {
+    const opts: RecoveryOptions = { ...DEFAULT_RECOVERY, ...((w.__evsiuRecoveryOpts as Partial<RecoveryOptions> | undefined) ?? {}) };
+    if (!policy.current || policy.current.protocol !== protocol) policy.current = new RecoveryPolicy(protocol, opts, policy.current?.resessionCount ?? 0);
+    return policy.current;
+  };
 
   const afterStart = useCallback((s: PlaybackSession) => {
+    // Android TV / Fire TV shell: the native Media3 player takes the session (passthrough, HDR/frame-rate switching)
+    if (handOffToNative(s, source, nav)) return setPhase('loading');
     setSession(s);
     setPhase(s.startSec > 5 && !restart && !s.ephemeral ? 'resume' : 'playing');
-  }, [restart]);
+  }, [restart, source, nav]);
+
+  /**
+   * A new session at `pos`: POST /api/play again (fresh play token, fresh Jellyfin PlaybackInfo/transcode). Used when
+   * the stream link expired (401), Jellyfin restarted (404), the proxy dropped, or after a long pause.
+   */
+  const resession = useCallback(
+    async (pos: number, reason: string, giveUp = false, played = true) => {
+      // (the VideoPlayer already logged the decision; this logs the outcome: new-session / error)
+      if (giveUp) {
+        setReconnecting(null);
+        // nothing played yet: Try again starts over (with the resume prompt); else it carries on from `pos`
+        setRetryAt(played ? pos : null);
+        setError('Lost the connection to the NAS. Check the network, then try again.');
+        setPhase('error');
+        return;
+      }
+      if (resessioning.current) return;
+      resessioning.current = true;
+      setReconnecting(reason);
+      try {
+        for (let attempt = 0; ; attempt++) {
+          if (!alive.current) return;
+          try {
+            const s = await source.startPlayback(id!, { episodeId, startSec: pos, extra: extra === 'event' || extra === 'live' ? undefined : extra, lane });
+            if (!alive.current) return;
+            recoveryLog({ step: 'new-session', reason, pos });
+            setSession({ ...s, startSec: pos });
+            // still at the resume prompt (the link failed before Play): keep asking; otherwise play on
+            setPhase((p) => (p === 'resume' ? 'resume' : 'playing'));
+            return;
+          } catch (e) {
+            const status = (e as { status?: number }).status;
+            // the BFF session itself expired (LiveSource signed out): only signing in again helps
+            if (status === 401) {
+              setReconnecting(null);
+              setSignInAgain(true);
+              setError('Your sign-in expired while this was paused. Sign in again to carry on from where you were.');
+              setRetryAt(pos);
+              setPhase('error');
+              return;
+            }
+            // a real answer (403 tunnel, 404/409 not on the NAS any more, 429 stream limit): show it
+            if (status && status !== 429 && status < 500) {
+              setReconnecting(null);
+              setError((e as Error).message);
+              setRetryAt(pos);
+              setPhase('error');
+              return;
+            }
+            if (attempt >= 5) {
+              setReconnecting(null);
+              setRetryAt(pos);
+              setError(`Couldn’t reach the NAS (${(e as Error).message}). Try again in a moment.`);
+              setPhase('error');
+              return;
+            }
+            await waitOnline(backoffMs(attempt + 1));
+          }
+        }
+      } finally {
+        resessioning.current = false;
+      }
+    },
+    [source, id, episodeId, extra, lane],
+  );
 
   /**
    * Start a play. Big files wait for the server's measurement of how fast the file is arriving (warming through the
@@ -104,6 +189,7 @@ export default function PlayerPage() {
     let alive = true;
     setPhase('loading');
     setEvents([]);
+    setStamps([]);
     setWarm(null);
     (async () => {
       if (extra) return begin();
@@ -125,7 +211,13 @@ export default function PlayerPage() {
         setPhase('preparing');
         cancel = source.prepare(t, (e) => {
           if (!alive) return;
-          setEvents((xs) => (xs.some((x) => x.step === e.step && x.progress === e.progress) ? xs : [...xs, e]));
+          // every poll is stamped (the time budget needs "nothing changed for N minutes"); the visible list only grows
+          // when something changed (step, stage, progress or wording)
+          setStamps((xs) => [...xs.slice(-200), { e, at: Date.now() }]);
+          setEvents((xs) => {
+            const l = xs[xs.length - 1];
+            return l && l.step === e.step && l.progress === e.progress && l.message === e.message && l.stage === e.stage && l.stalled === e.stalled ? xs : [...xs.slice(-100), e];
+          });
           if (e.step === 'ready') {
             invalidateTitles();
             setTimeout(() => alive && begin(), 400);
@@ -175,8 +267,23 @@ export default function PlayerPage() {
   const back = () => nav(-1);
   useBackHandler(() => back(), phase !== 'playing');
   // while the NAS measures how fast the file arrives, the <video> element already opens the stream (header, first
-  // cluster, decoder init) behind the scenes; the same element then just starts playing
-  const prebufferEarly = fastLoad() && session?.protocol === 'direct';
+  // cluster, decoder init) behind the scenes; the same element then just starts playing (not under the native shell:
+  // its own player opens the stream)
+  const prebufferEarly = fastLoad() && !hasNativePlayer() && session?.protocol === 'direct';
+  const retry = () => {
+    setError('');
+    setSignInAgain(false);
+    policy.current?.healthy();
+    if (retryAt !== null) {
+      const at = retryAt;
+      setRetryAt(null);
+      setPhase('loading');
+      void resession(at, 'try again');
+    } else {
+      setPhase('loading');
+      void begin();
+    }
+  };
 
   return (
     <div className="player-page" data-testid="player" data-phase={phase} data-lane={lane}>
@@ -185,7 +292,26 @@ export default function PlayerPage() {
           <CoonleyRing progress={0.25} size={72} label="Loading" />
         </div>
       )}
-      {phase === 'preparing' && title && <PrepareView title={title} events={events} onLeave={back} />}
+      {phase === 'preparing' && title && (
+        <PrepareView
+          title={title}
+          events={events}
+          stamps={stamps}
+          onLeave={back}
+          onNotify={
+            'notifyWhenReady' in source
+              ? () => {
+                  const ep = episodeId ? title.seasons?.flatMap((x) => x.episodes).find((e) => e.id === episodeId) : undefined;
+                  void (source as unknown as { notifyWhenReady: (t: TitleDetail, o: { lane?: Lane; season?: number; episodeId?: string }) => Promise<'push' | 'in-app'> })
+                    .notifyWhenReady(title, { lane, season: ep?.season, episodeId })
+                    .then((how) => toast(how === 'push' ? `We’ll notify this device when ${title.title} is ready` : `We’ll let you know in the app when ${title.title} is ready`, 'ok'))
+                    .catch((e: Error) => toast(`Couldn’t set the reminder: ${e.message}`));
+                  back();
+                }
+              : undefined
+          }
+        />
+      )}
       {phase === 'measuring' && (
         <div className="player-center" data-testid="smart-measuring">
           <CoonleyRing progress={0.4} size={72} label="Checking" />
@@ -244,9 +370,18 @@ export default function PlayerPage() {
             <span className="avail-mark" />
             <span className="avail-word">Can’t play this right now</span>
           </span>
-          <p>{error}</p>
-          <FocusSection focusKey="ERR">
-            <Focusable className="btn btn-primary" focusKey="ERR-back" onEnter={back}>
+          <p data-testid="player-error-msg">{error}</p>
+          <FocusSection focusKey="ERR" row>
+            {signInAgain ? (
+              <Focusable className="btn btn-primary" focusKey="ERR-retry" onEnter={() => nav('/profiles')} testId="player-signin">
+                Sign in again
+              </Focusable>
+            ) : (
+              <Focusable className="btn btn-primary" focusKey="ERR-retry" onEnter={retry} testId="player-retry">
+                Try again
+              </Focusable>
+            )}
+            <Focusable className="btn" focusKey="ERR-back" onEnter={back} testId="player-back">
               Back
             </Focusable>
           </FocusSection>
@@ -262,6 +397,10 @@ export default function PlayerPage() {
             paused={phase !== 'playing'}
             onExit={back}
             onSession={setSession}
+            policy={policyFor(session.protocol === 'hls' ? 'hls' : 'direct')}
+            onFault={(pos, reason, giveUp, played) => void resession(pos, reason, giveUp, played)}
+            onReconnecting={(reason) => (recoveryLog({ step: 'reconnecting', reason, pos: -1 }), setReconnecting(reason))}
+            onRecovered={() => setReconnecting(null)}
             resumePrompt={
               phase === 'resume'
                 ? {
@@ -277,13 +416,42 @@ export default function PlayerPage() {
           />
         </div>
       )}
+      {reconnecting && (phase === 'playing' || phase === 'loading' || phase === 'resume') && (
+        <div className="toasts vp-reconnect" style={{ top: '5.5rem', bottom: 'auto' }}>
+          <div className="toast glass glass-dark" role="status" aria-live="polite" data-testid="reconnecting" title={reconnecting}>
+            <span className="avail-mark mark-info" aria-hidden="true" />
+            Reconnecting…
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
 function ErrFocus() {
-  useInitialFocus('ERR-back', []);
+  useInitialFocus('ERR-retry', []);
   return null;
+}
+
+type RecoveryLogEntry = { step: string; reason: string; pos: number; at?: number };
+/** what the recovery did, for the e2e fault-injection tests and for "Stream info" */
+function recoveryLog(e: RecoveryLogEntry) {
+  const r = ((w.__evsiuRecovery as { log: RecoveryLogEntry[] } | undefined) ??= { log: [] }) as { log: RecoveryLogEntry[] };
+  r.log.push({ ...e, at: Date.now() });
+  if (r.log.length > 50) r.log.shift();
+}
+
+/** wait `ms`, or less if the device comes back online meanwhile */
+function waitOnline(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(t);
+      window.removeEventListener('online', done);
+      resolve();
+    };
+    const t = setTimeout(done, ms);
+    window.addEventListener('online', done);
+  });
 }
 function SmartFocus() {
   useInitialFocus('SMART-full', []);
@@ -309,12 +477,21 @@ interface VPProps {
   onExit: () => void;
   onSession: (s: PlaybackSession) => void;
   resumePrompt?: { at: number; resume: () => void; restart: () => void };
+  /** recovery policy for this play (owned by the page so it survives re-created sessions) */
+  policy: RecoveryPolicy;
+  /** a new session is needed at `pos` (or, with giveUp, recovery is exhausted) */
+  onFault: (pos: number, reason: string, giveUp?: boolean, played?: boolean) => void;
+  onReconnecting: (reason: string) => void;
+  onRecovered: () => void;
 }
 
-function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, resumePrompt }: VPProps) {
+function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, resumePrompt, policy, onFault, onReconnecting, onRecovered }: VPProps) {
   const { source, settings, toast } = useApp();
   const nav = useNavigate();
-  const video = useRef<HTMLVideoElement>(null);
+  /** the media element: the page's <video>, or on a Samsung TV (opted in) the AVPlay shim with the same surface */
+  const video = useRef<HTMLVideoElement | null>(null);
+  const avObject = useRef<HTMLObjectElement>(null);
+  const [useAvPlay] = useState(() => !session.live && !session.ephemeral && avplayAvailable() && preferAvPlay());
   const hls = useRef<Hls | null>(null);
   const lastReport = useRef<number | null>(null);
   const started = useRef(false);
@@ -345,16 +522,88 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   const remoteEcho = useRef(0);
   const caps = source.caps();
   const decision = session.qualityPath?.decision ?? (session.protocol === 'hls' ? 'transcode' : 'direct');
-  const fxAvail = audioEffectsAvailable(caps, session.audioOut?.codec ?? session.audioTracks.find((a) => a.index === audio)?.codec, decision);
+  const fxAvail = useAvPlay
+    ? { ok: false, reason: 'Samsung AVPlay sends the sound straight to the TV or soundbar; switch to the web player for these effects.' }
+    : audioEffectsAvailable(caps, session.audioOut?.codec ?? session.audioTracks.find((a) => a.index === audio)?.codec, decision);
+
+  // ---- recovery: what went wrong → what to do (shared/player-recovery.ts) ----
+  const lastPos = useRef(session.startSec);
+  const pending = useRef<{ t: ReturnType<typeof setTimeout>; run: () => void } | null>(null);
+  const schedule = (run: () => void, ms: number) => {
+    if (pending.current) clearTimeout(pending.current.t);
+    const p = { run, t: setTimeout(() => ((pending.current = null), run()), ms) };
+    pending.current = p;
+  };
+  /** position when an in-place reconnect (startLoad) began: cleared by the next loaded fragment or 10 s of playback */
+  const reconnectFrom = useRef<number | null>(null);
+  const reconnected = () => {
+    if (reconnectFrom.current === null) return;
+    reconnectFrom.current = null;
+    recoveryLog({ step: 'reconnected', reason: 'loading again', pos: video.current?.currentTime ?? 0 });
+    onRecovered();
+  };
+  const act = useRef<(a: RecoveryAction) => void>(() => undefined);
+  act.current = (a: RecoveryAction) => {
+    const pos = video.current && video.current.currentTime > 0 ? video.current.currentTime : lastPos.current;
+    recoveryLog({ step: a.step, reason: a.reason, pos });
+    switch (a.step) {
+      case 'ignore':
+        return;
+      case 'startLoad':
+        onReconnecting(a.reason);
+        reconnectFrom.current = pos;
+        schedule(() => hls.current?.startLoad(Math.max(0, pos - 1)), a.delayMs);
+        return;
+      case 'recoverMedia':
+        hls.current?.recoverMediaError();
+        return;
+      case 'swapAudio':
+        hls.current?.swapAudioCodec();
+        hls.current?.recoverMediaError();
+        return;
+      case 'resession':
+        onReconnecting(a.reason);
+        schedule(() => onFault(pos, a.reason), a.delayMs);
+        return;
+      case 'give-up':
+        onFault(pos, a.reason, true, started.current);
+    }
+  };
+  // back online while a retry is waiting: retry now
+  useEffect(() => {
+    const now = () => {
+      const p = pending.current;
+      if (!p) return;
+      clearTimeout(p.t);
+      pending.current = null;
+      p.run();
+    };
+    window.addEventListener('online', now);
+    return () => {
+      window.removeEventListener('online', now);
+      if (pending.current) clearTimeout(pending.current.t);
+    };
+  }, []);
 
   // ---- attach media: direct play first; hls.js only when the browser can't play HLS natively ----
   useEffect(() => {
+    if (useAvPlay && avObject.current) video.current = new AvPlayElement(avObject.current) as unknown as HTMLVideoElement;
     const v = video.current!;
     let destroyed = false;
     const start = () => {
       if (session.startSec) v.currentTime = session.startSec;
     };
-    if (session.protocol === 'hls' && !v.canPlayType('application/vnd.apple.mpegurl')) {
+    // direct play (and native HLS): the element's own error. With hls.js attached, hls.js reports media errors itself.
+    const onError = () => {
+      if (hls.current || destroyed) return;
+      const f = faultFromMediaError(v.error?.code);
+      if (f) act.current(policy.decide(f));
+    };
+    v.addEventListener('error', onError);
+    if (useAvPlay) {
+      v.src = new URL(session.url, location.href).href;
+      v.addEventListener('loadedmetadata', start, { once: true });
+    } else if (session.protocol === 'hls' && !v.canPlayType('application/vnd.apple.mpegurl')) {
       // the single-file demo never streams HLS; the constant check lets the bundler drop hls.js from it
       (import.meta.env.VITE_DEMO === '1' ? Promise.reject(new Error('no HLS in demo')) : import('hls.js')).then(({ default: HlsCtor }) => {
         if (destroyed) return;
@@ -373,6 +622,16 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
           backBufferLength: 20,
         });
         hls.current = h;
+        h.on(HlsCtor.Events.ERROR, (_ev, data) => {
+          if (destroyed) return;
+          const status = data.response?.code;
+          // only fatal errors need us; hls.js handles the rest (a 4xx is never retried by hls.js, so it arrives fatal)
+          if (!data.fatal) return;
+          const kind = data.type === HlsCtor.ErrorTypes.MEDIA_ERROR ? 'media' : data.type === HlsCtor.ErrorTypes.NETWORK_ERROR ? (navigator.onLine === false ? 'offline' : 'network') : 'media';
+          act.current(policy.decide({ kind: faultFromStatus(status) ?? kind, status, fatal: true }));
+        });
+        h.on(HlsCtor.Events.FRAG_LOADED, () => reconnected());
+        w.__evsiuHlsInstance = h;
         h.loadSource(session.url);
         h.attachMedia(v);
         w.__evsiuHls = { maxBufferLength: h.config.maxBufferLength, maxBufferSize: h.config.maxBufferSize };
@@ -381,11 +640,57 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
       v.src = session.url;
       v.addEventListener('loadedmetadata', start, { once: true });
     }
-    w.__evsiuPlayer = { video: v, session };
+    w.__evsiuPlayer = { video: v, session, engine: useAvPlay ? 'avplay' : session.protocol === 'hls' && !v.canPlayType('application/vnd.apple.mpegurl') ? 'hls.js' : 'html5' };
     return () => {
       destroyed = true;
+      v.removeEventListener('error', onError);
       hls.current?.destroy();
       hls.current = null;
+      if (useAvPlay) (v as unknown as AvPlayElement).destroy();
+    };
+  }, [session]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- stall watchdog + "healthy again": no progress for stallMs while playing → recover; healthyMs of good
+  //      playback → reset the counters and drop the Reconnecting toast ----
+  const progressAt = useRef(Date.now());
+  const healthySince = useRef<number | null>(null);
+  useEffect(() => {
+    const id = setInterval(() => {
+      const v = video.current;
+      if (!v || holdPaused || !started.current) return;
+      const now = Date.now();
+      if (v.paused || v.ended) {
+        progressAt.current = now;
+        return;
+      }
+      if (now - progressAt.current > policy.opts.stallMs) {
+        progressAt.current = now;
+        act.current(policy.decide({ kind: 'stall' }));
+      }
+      if (healthySince.current !== null && now - healthySince.current > policy.opts.healthyMs) {
+        healthySince.current = null;
+        policy.healthy();
+      }
+    }, 1000);
+    return () => clearInterval(id);
+  }, [holdPaused, policy]);
+  const pausedAt = useRef<number | null>(null);
+  const media = useRef({
+    timeupdate: (_v: HTMLVideoElement) => undefined as void,
+    durationchange: (_v: HTMLVideoElement) => undefined as void,
+    play: (_v: HTMLVideoElement) => undefined as void,
+    playing: (_v: HTMLVideoElement) => undefined as void,
+    pause: (_v: HTMLVideoElement) => undefined as void,
+    ended: (_v: HTMLVideoElement) => undefined as void,
+  });
+  useEffect(() => {
+    const v = video.current;
+    if (!v) return;
+    const names = Object.keys(media.current) as (keyof typeof media.current)[];
+    const fns = names.map((n) => [n, () => media.current[n](v)] as const);
+    for (const [n, f] of fns) v.addEventListener(n, f);
+    return () => {
+      for (const [n, f] of fns) v.removeEventListener(n, f);
     };
   }, [session]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -404,10 +709,14 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
       tt.mode = tt.id === `sub-${sub}` ? 'showing' : 'disabled';
     }
     const t = session.subtitleTracks.find((x) => x.index === sub);
-    if (!t?.url || (t.format !== 'pgs' && t.format !== 'ass')) return;
+    if (useAvPlay && t?.url && (t.format ?? 'vtt') !== 'vtt') {
+      toast('These subtitles need the web player (Stream info → Playback engine)');
+      return;
+    }
+    if (!t?.url || (!useAvPlay && t.format !== 'pgs' && t.format !== 'ass')) return;
     let dispose: Dispose | undefined;
     let stop = false;
-    (t.format === 'pgs' ? attachPgs(v, t.url) : attachAss(v, t.url))
+    (useAvPlay ? attachVttOverlay(v, avObject.current!.parentElement!, t.url) : t.format === 'pgs' ? attachPgs(v, t.url) : attachAss(v, t.url))
       .then((d) => (stop ? d() : (dispose = d)))
       .catch((e: Error) => toast(`Couldn’t show these subtitles: ${e.message}`));
     return () => {
@@ -422,7 +731,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
 
   // ---- Enhance Dialogue / Reduce Loud Sounds ----
   useEffect(() => {
-    if (!video.current || !fxAvail.ok) return;
+    if (!video.current || !fxAvail.ok || useAvPlay) return;
     if (!applyAudioFx(video.current, fx) && (fx.dialogue || fx.night)) toast('Audio effects aren’t available in this browser');
   }, [fx, fxAvail.ok]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -588,6 +897,22 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     groupSend('seek', v.currentTime);
   };
 
+  // Samsung voice remote ("pause", "skip forward 30 seconds", "next episode", "subtitles on") — native/voice.ts
+  const voiceRef = useRef({ seekTo, playNext, setSub, subs: session.subtitleTracks, lang: settings.defaultSubtitleLang });
+  voiceRef.current = { seekTo, playNext, setSub, subs: session.subtitleTracks, lang: settings.defaultSubtitleLang };
+  useEffect(() => {
+    if (!initTizenVoice()) return;
+    setVoicePlayer({
+      play: () => void video.current?.play(),
+      pause: () => video.current?.pause(),
+      seekBy: (d) => voiceRef.current.seekTo((video.current?.currentTime ?? 0) + d),
+      seekTo: (t) => voiceRef.current.seekTo(t),
+      next: () => voiceRef.current.playNext(false),
+      subtitles: (on) => voiceRef.current.setSub(on ? voiceRef.current.subs.find((x) => x.language === (voiceRef.current.lang || 'en'))?.index ?? voiceRef.current.subs[0]?.index ?? -1 : -1),
+    });
+    return () => setVoicePlayer(null);
+  }, []);
+
   // "What did they say?": back 10 s with subtitles on for 15 s, then back to how it was
   const wdtsTimer = useRef<ReturnType<typeof setTimeout>>();
   const whatDidTheySay = () => {
@@ -648,6 +973,31 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     }
   };
 
+  // Google Cast (Chrome on a phone / laptop over HTTPS): the receiver plays a session started for its capabilities
+  const castOk = !useAvPlay && source.mode === 'live' && !session.live && castAvailable();
+  const [casting, setCasting] = useState(false);
+  const castToChromecast = async () => {
+    if (casting) return;
+    setCasting(true);
+    const pos = video.current?.currentTime ?? 0;
+    try {
+      const name = await castSession(source, session, pos, title?.backdrop?.kind === 'url' ? title.backdrop.url : undefined);
+      video.current?.pause();
+      toast(`Casting to ${name} from ${formatClock(pos)}`);
+    } catch (e) {
+      const m = (e as Error).message ?? '';
+      // closing the device picker is not an error
+      if (!/cancel/i.test(m)) toast(`Couldn’t cast: ${m}`);
+    } finally {
+      setCasting(false);
+    }
+  };
+  const switchEngine = (avplay: boolean) => {
+    setPreferAvPlay(avplay);
+    setPanel(null);
+    onFault(video.current?.currentTime ?? lastPos.current, avplay ? 'switching to Samsung AVPlay' : 'switching to the web player');
+  };
+
   const handoff = async (d: RemoteDevice) => {
     const pos = video.current?.currentTime ?? 0;
     try {
@@ -679,54 +1029,87 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   const chapterNow = [...session.chapters].reverse().find((c) => c.startSec <= scrubPos);
   const sleepLabel = !sleep ? 'Off' : sleep.kind === 'episode' ? 'End of episode' : `${sleep.minutes} min`;
 
+  media.current = {
+    timeupdate: (v) => {
+      setT(v.currentTime);
+      if (reconnectFrom.current !== null && v.currentTime - reconnectFrom.current > 10) reconnected();
+      if (v.currentTime > 0 && v.currentTime !== lastPos.current) {
+        lastPos.current = v.currentTime;
+        progressAt.current = Date.now();
+      }
+      if (started.current && !v.paused && progressReportDue(lastReport.current, Date.now(), 10)) report('progress');
+    },
+    durationchange: (v) => {
+      if (isFinite(v.duration)) setDur(v.duration);
+    },
+    play: (v) => {
+      // back after a long pause (overnight): the transcode was reaped / the stream link may be stale — re-create the
+      // session at this position before playing on, instead of failing a few seconds in
+      if (pausedAt.current !== null && !session.live && policy.longPause(Date.now() - pausedAt.current)) {
+        pausedAt.current = null;
+        v.pause();
+        act.current(policy.decide({ kind: 'long-pause' }));
+        return;
+      }
+      pausedAt.current = null;
+      setPlaying(true);
+      showControls();
+      groupSend('unpause');
+      if (!started.current) {
+        started.current = true;
+        w.__evsiuFirstFrame = performance.now();
+        report('start');
+      }
+    },
+    playing: () => {
+      progressAt.current = Date.now();
+      healthySince.current ??= Date.now();
+      reconnectFrom.current = null;
+      onRecovered();
+    },
+    pause: () => {
+      setPlaying(false);
+      setControls(true);
+      groupSend('pause');
+      healthySince.current = null;
+      if (started.current) {
+        pausedAt.current = Date.now();
+        report('pause');
+      }
+    },
+    ended: () => {
+      report('stop');
+      if (sleep?.kind === 'episode') {
+        setSleep(null);
+        return onExit();
+      }
+      if (session.next && settings.autoplayNext) playNext(true);
+      else onExit();
+    },
+  };
+
   return (
     <div className={`vp${controls || !playing || panel || strip ? ' show' : ''}${strip ? ' strip-open' : ''}${session.live ? ' is-live' : ''}`} onClick={showControls} data-testid="video-player">
-      <video
-        ref={video}
-        className={`vp-video subs-${settings.subtitleSize} subs-${settings.subtitleStyle}`}
-        playsInline
-        crossOrigin="anonymous"
-        preload="auto"
-        loop={!!session.live}
-        data-testid="video"
-        onTimeUpdate={(e) => {
-          const v = e.currentTarget;
-          setT(v.currentTime);
-          if (started.current && !v.paused && progressReportDue(lastReport.current, Date.now(), 10)) report('progress');
-        }}
-        onDurationChange={(e) => isFinite(e.currentTarget.duration) && setDur(e.currentTarget.duration)}
-        onPlay={() => {
-          setPlaying(true);
-          showControls();
-          groupSend('unpause');
-          if (!started.current) {
-            started.current = true;
-            w.__evsiuFirstFrame = performance.now();
-            report('start');
-          }
-        }}
-        onPause={() => {
-          setPlaying(false);
-          setControls(true);
-          groupSend('pause');
-          if (started.current) report('pause');
-        }}
-        onEnded={() => {
-          report('stop');
-          if (sleep?.kind === 'episode') {
-            setSleep(null);
-            return onExit();
-          }
-          if (session.next && settings.autoplayNext) playNext(true);
-          else onExit();
-        }}
-      >
-        {session.subtitleTracks
-          .filter((s) => s.url && (s.format ?? 'vtt') === 'vtt')
-          .map((s) => (
-            <track key={s.index} id={`sub-${s.index}`} kind="subtitles" src={s.url} srcLang={s.language} label={s.label} />
-          ))}
-      </video>
+      {useAvPlay ? (
+        // Samsung AVPlay renders on the TV's video plane under the page; this element marks where (hole-punched)
+        <object ref={avObject} type="application/avplayer" className="vp-video vp-avplay" data-testid="avplayer" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />
+      ) : (
+        <video
+          ref={video}
+          className={`vp-video subs-${settings.subtitleSize} subs-${settings.subtitleStyle}`}
+          playsInline
+          crossOrigin="anonymous"
+          preload="auto"
+          loop={!!session.live}
+          data-testid="video"
+        >
+          {session.subtitleTracks
+            .filter((s) => s.url && (s.format ?? 'vtt') === 'vtt')
+            .map((s) => (
+              <track key={s.index} id={`sub-${s.index}`} kind="subtitles" src={s.url} srcLang={s.language} label={s.label} />
+            ))}
+        </video>
+      )}
 
       {session.live && <LiveBar live={session.live} onZap={zap} />}
       <div className="vp-top">
@@ -945,14 +1328,19 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
           <Focusable className={`vp-btn${sleep ? ' on' : ''}`} label={`Sleep timer: ${sleepLabel}`} onEnter={() => openPanel('sleep')} testId="vp-sleep">
             <Icon name="moon" size={22} />
           </Focusable>
-          {pipOk && (
+          {pipOk && !useAvPlay && (
             <Focusable className="vp-btn" label="Picture in Picture" onEnter={togglePip} testId="vp-pip">
               <Icon name="pip" size={24} />
             </Focusable>
           )}
-          {airplayOk && (
+          {airplayOk && !useAvPlay && (
             <Focusable className="vp-btn" label="AirPlay or cast" onEnter={castTo} testId="vp-airplay">
               <Icon name="airplay" size={24} />
+            </Focusable>
+          )}
+          {castOk && (
+            <Focusable className={`vp-btn${casting ? ' on' : ''}`} label="Cast to a Chromecast or Google TV" onEnter={castToChromecast} testId="vp-chromecast">
+              <Icon name="remote" size={22} />
             </Focusable>
           )}
           {!session.ephemeral && (
@@ -1221,10 +1609,21 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
                 Audio: {session.audioChoice.reason}
               </p>
             )}
+            {avplayAvailable() && !session.live && !session.ephemeral && (
+              <>
+                <h3>Playback engine</h3>
+                <Focusable className={`vp-opt${useAvPlay ? ' on' : ''}`} selected={useAvPlay} onEnter={() => !useAvPlay && switchEngine(true)} testId="engine-avplay">
+                  <Icon name={useAvPlay ? 'check' : 'ring'} size={16} /> Samsung AVPlay (HDR10+, Atmos passthrough)
+                </Focusable>
+                <Focusable className={`vp-opt${!useAvPlay ? ' on' : ''}`} selected={!useAvPlay} onEnter={() => useAvPlay && switchEngine(false)} testId="engine-html5">
+                  <Icon name={!useAvPlay ? 'check' : 'ring'} size={16} /> Web player
+                </Focusable>
+              </>
+            )}
             <p className="mono vp-meta">
               {session.lane === 'best' ? 'Best quality lane' : 'Play now lane'} · {session.bitrateMbps ? `${session.bitrateMbps} Mbps` : session.quality}
               <br />
-              {session.protocol === 'hls' ? 'HLS (hls.js / native)' : 'Direct file'} · source {session.mediaSourceId}
+              {session.protocol === 'hls' ? 'HLS (hls.js / native)' : 'Direct file'}{useAvPlay ? ' · Samsung AVPlay' : ''} · source {session.mediaSourceId}
               <br />
               Session {session.playSessionId}
             </p>

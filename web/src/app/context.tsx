@@ -1,14 +1,20 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CinemaSource, Profile, Settings } from '../../../shared/types';
-import { MockSource } from '../data/mock/MockSource';
 import { LiveSource } from '../data/live/LiveSource';
 import { API, type ConfigResponse } from '../../../shared/api';
 import { invalidateTitles } from '../data/prefetch';
 import { savedServer } from './ServerSetup';
+import { setArtTheme } from '../art/procedural';
+
+const systemTheme = (): 'day' | 'night' => (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'day' : 'night');
+
+// MockSource + the demo catalogue (≈ 15 % of the entry chunk) load only when the BFF says mock or there is no BFF:
+// a live install never downloads them.
+const mockSource = (): Promise<CinemaSource> => import('../data/mock/MockSource').then((m) => new m.MockSource());
 
 export async function createSource(): Promise<CinemaSource | null> {
   const want = import.meta.env.VITE_SOURCE ?? 'auto';
-  if (want === 'mock') return new MockSource();
+  if (want === 'mock') return mockSource();
   // packaged TV app: the server address is chosen on first run (home-network address, never the tunnel)
   if (import.meta.env.VITE_SERVER_SETUP === '1') {
     const saved = savedServer();
@@ -19,7 +25,7 @@ export async function createSource(): Promise<CinemaSource | null> {
   if (apiBase) return new LiveSource(apiBase);
   if (want === 'live') return new LiveSource();
   // auto: ask the BFF which mode it runs in; no BFF (static hosting, file://) → mock
-  if (typeof location !== 'undefined' && location.protocol === 'file:') return new MockSource();
+  if (typeof location !== 'undefined' && location.protocol === 'file:') return mockSource();
   try {
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), 2500);
@@ -32,7 +38,7 @@ export async function createSource(): Promise<CinemaSource | null> {
   } catch {
     /* fall through to mock */
   }
-  return new MockSource();
+  return mockSource();
 }
 
 interface Toast {
@@ -52,6 +58,8 @@ interface AppCtx {
   /** bump to make pages refetch (e.g. after My List / playback changes) */
   version: number;
   bump: () => void;
+  /** the resolved theme (settings.theme with 'system' applied) */
+  theme: 'day' | 'night';
 }
 
 const Ctx = createContext<AppCtx | null>(null);
@@ -87,20 +95,23 @@ export function AppProvider({ source, children }: { source: CinemaSource; childr
     setVersion((v) => v + 1);
   }, []);
 
+  // the theme is resolved during render (not in an effect) so placeholder art drawn in this render already uses the
+  // day or night palettes; a system light/dark switch re-renders through `sys`
+  const [sys, setSys] = useState<'day' | 'night'>(systemTheme);
+  const theme: 'day' | 'night' = settings.theme === 'system' ? sys : settings.theme === 'day' ? 'day' : 'night';
+  setArtTheme(theme);
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'day' ? '#EFE9E0' : '#0E0F14');
+  }, [theme]);
   useEffect(() => {
-    const apply = () => {
-      const sys = window.matchMedia('(prefers-color-scheme: light)').matches ? 'day' : 'night';
-      const theme = settings.theme === 'system' ? sys : settings.theme;
-      document.documentElement.dataset.theme = theme;
-      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'day' ? '#EFE9E0' : '#0E0F14');
-    };
-    apply();
     const mq = window.matchMedia('(prefers-color-scheme: light)');
-    mq.addEventListener?.('change', apply);
-    return () => mq.removeEventListener?.('change', apply);
-  }, [settings.theme]);
+    const f = () => setSys(systemTheme());
+    mq.addEventListener?.('change', f);
+    return () => mq.removeEventListener?.('change', f);
+  }, []);
 
-  const value = useMemo(() => ({ source, profile, setProfile, settings, setSettings, toast, toasts, version, bump }), [source, profile, setProfile, settings, setSettings, toast, toasts, version, bump]);
+  const value = useMemo(() => ({ source, profile, setProfile, settings, setSettings, toast, toasts, version, bump, theme }), [source, profile, setProfile, settings, setSettings, toast, toasts, version, bump, theme]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

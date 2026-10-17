@@ -1,0 +1,71 @@
+// "Preparing" time budget (pure; tests/unit/c8-prepare.test.ts). The page polls /api/status; this decides when to
+// stop pretending it's about to start:
+//
+//   ok     progress is moving, or it's early
+//   slow   nothing changed for longer than the stage normally takes → "Taking longer than usual" + Notify me
+//   stuck  the server says nothing will move on its own (no releases / indexers / download client down) → say so,
+//          offer Notify me (the BFF keeps watching and tells every device when it's ready)
+//
+// Transient poll errors (network, 5xx, 429) are retried with backoff and never end the wait by themselves; only
+// `maxPollErrors` in a row (≈ 2 minutes) does.
+import type { PrepareEvent } from './types';
+
+export interface BudgetOptions {
+  /** searching / requested with no change */
+  searchMs: number;
+  /** downloading / found with no progress change */
+  downloadMs: number;
+  /** adding to the library (import + Jellyfin scan) */
+  libraryMs: number;
+  maxPollErrors: number;
+}
+
+export const DEFAULT_BUDGET: BudgetOptions = { searchMs: 3 * 60_000, downloadMs: 5 * 60_000, libraryMs: 4 * 60_000, maxPollErrors: 8 };
+
+export interface Stamped {
+  e: PrepareEvent;
+  at: number;
+}
+
+export type Verdict = { state: 'ok' } | { state: 'slow' | 'stuck'; reason: string };
+
+/** the time of the last real change (step, stage, or ≥ 1 % progress) */
+export function lastChange(events: Stamped[]): number {
+  let at = events[0]?.at ?? 0;
+  for (let i = 1; i < events.length; i++) {
+    const a = events[i - 1].e;
+    const b = events[i].e;
+    if (a.step !== b.step || a.stage !== b.stage || Math.abs(b.progress - a.progress) >= 0.01) at = events[i].at;
+  }
+  return at;
+}
+
+export function prepareVerdict(events: Stamped[], now: number, o: BudgetOptions = DEFAULT_BUDGET): Verdict {
+  const last = events[events.length - 1]?.e;
+  if (!last || last.step === 'ready' || last.step === 'failed') return { state: 'ok' };
+  if (last.stalled) return { state: 'stuck', reason: last.message };
+  const idle = now - lastChange(events);
+  const budget = last.step === 'library' ? o.libraryMs : last.step === 'searching' || last.step === 'requested' ? o.searchMs : o.downloadMs;
+  if (idle > budget) {
+    const min = Math.round(idle / 60_000);
+    return {
+      state: 'slow',
+      reason:
+        last.step === 'requested'
+          ? `Still waiting for the request to be approved (${min} min).`
+          : last.step === 'searching'
+            ? `No release has turned up in ${min} min. It may take a while.`
+            : last.step === 'library'
+              ? 'It’s downloaded; the library scan is taking longer than usual.'
+              : `No progress for ${min} min.`,
+    };
+  }
+  return { state: 'ok' };
+}
+
+/** transient = worth retrying: network failure (no status), 408, 429, 5xx */
+export function transientPollError(status: number | undefined): boolean {
+  return status === undefined || status === 0 || status === 408 || status === 429 || status >= 500;
+}
+
+export const pollBackoffMs = (n: number): number => Math.min(30_000, 2000 * 2 ** Math.max(0, n - 1));

@@ -1,7 +1,12 @@
 import { useEffect, type ReactNode } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { availabilityLabel } from '../../../shared/availability';
 import type { Availability } from '../../../shared/types';
-import { FocusSection, useBackHandler } from '../nav/spatial';
+import { useApp } from '../app/context';
+import { friendlyError } from '../app/errors';
+
+export { friendlyError };
+import { Focusable, FocusSection, useBackHandler, useInitialFocus } from '../nav/spatial';
 
 export { Art } from './art';
 
@@ -69,19 +74,51 @@ export function Spinner({ label = 'Loading' }: { label?: string }) {
   );
 }
 
-export function ErrorNote({ error, retry }: { error: Error; retry?: () => void }) {
+/** Back (history) and Home actions every dead-end state offers; the first action takes focus on arrival (TV). */
+function StateActions({ prefix, primary }: { prefix: string; primary?: { label: string; onEnter: () => void; testId?: string } }) {
+  const nav = useNavigate();
+  const first = primary ? `${prefix}-primary` : `${prefix}-back`;
+  useInitialFocus(first, [first]);
+  const back = () => (window.history.length > 1 ? nav(-1) : nav('/'));
   return (
-    <div className="error-note" role="alert">
-      <span className="avail avail-unavailable">
-        <span className="avail-mark" aria-hidden="true" />
-        <span className="avail-word">Something went wrong</span>
-      </span>
-      <p>{error.message}</p>
-      {retry && (
-        <button className="btn" onClick={retry}>
-          Try again
-        </button>
+    <FocusSection focusKey={prefix} className="state-actions" row>
+      {primary && (
+        <Focusable className="btn btn-capsule btn-solid" focusKey={`${prefix}-primary`} onEnter={primary.onEnter} testId={primary.testId}>
+          {primary.label}
+        </Focusable>
       )}
+      <Focusable className={`btn btn-pill${primary ? '' : ' btn-solid'}`} focusKey={`${prefix}-back`} onEnter={back} testId={`${prefix.toLowerCase()}-back`}>
+        Back
+      </Focusable>
+      <Focusable className="btn btn-pill" focusKey={`${prefix}-home`} onEnter={() => nav('/')} testId={`${prefix.toLowerCase()}-home`}>
+        Home
+      </Focusable>
+    </FocusSection>
+  );
+}
+
+export function ErrorNote({ error, retry }: { error: Error; retry?: () => void }) {
+  const { profile } = useApp();
+  const f = friendlyError(error, !!profile?.isKids);
+  const canRetry = retry && f.kind !== 'blocked' && f.kind !== 'missing';
+  return (
+    <div className={`page state-page error-note state-${f.kind}`} role="alert" data-testid="error-note" data-error-kind={f.kind}>
+      <span className="state-mark" aria-hidden="true" />
+      <h1 className="state-title">{f.title}</h1>
+      <p className="state-body">{f.body}</p>
+      <StateActions prefix="ERR" primary={canRetry ? { label: 'Try again', onEnter: retry, testId: 'error-retry' } : undefined} />
+    </div>
+  );
+}
+
+/** An empty page (nothing downloaded, nothing to show): a sentence, then actions that always lead somewhere. */
+export function EmptyState({ title, body, primary, testId = 'empty-state' }: { title: string; body?: string; primary?: { label: string; onEnter: () => void; testId?: string }; testId?: string }) {
+  return (
+    <div className="state-page empty-state" data-testid={testId}>
+      <span className="state-mark" aria-hidden="true" />
+      <h2 className="state-title">{title}</h2>
+      {body && <p className="state-body">{body}</p>}
+      <StateActions prefix="EMPTY" primary={primary} />
     </div>
   );
 }
