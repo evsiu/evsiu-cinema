@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- API 25 (Fire OS 6) has no font resources: system sans here, Jost / IBM Plex from values-v26 -->
+    <style name="Evsiu" />
     <style name="Theme.Evsiu" parent="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:colorBackground">@color/bg</item>
