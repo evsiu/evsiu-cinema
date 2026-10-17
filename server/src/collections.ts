@@ -1,0 +1,163 @@
+// Collections on the BFF: the Seerr-backed CollectionBackend (discover with the collection params, keyword / company
+// ids resolved BY NAME through /search/keyword and /search/company, seed titles' TMDB collection or network read from
+// their detail, curated titles matched by exact title + year), each lookup cached, and a per-row cache so Home's lazy
+// collection rows are served warm. Every path and param is checked against contracts/seerr-api.yml by
+// tests/contract/collections.test.ts.
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { SwrCache } from '../../shared/swr';
+import type { Candidate, MediaKind } from '../../shared/catalog/merge';
+import type { DiscoverQuery, PageRow } from '../../shared/catalog/plan';
+import { normName } from '../../shared/catalog/services';
+import { normTitle } from '../../shared/catalog/netflix';
+import { collectionById, dayKey, localDay, parseDateOverride, type Seed, type TitleRef } from '../../shared/catalog/collections';
+import { planCollection, type CollectionBackend, type SeedResult } from '../../shared/catalog/collections-plan';
+import type { Row } from '../../shared/types';
+import { candidateFromSeerr, seerrDiscoverParams, type MergedCatalog, type PlanBounds, type SeerrMedia } from './merged';
+import type { SeerrClient, SeerrMovieDetails, SeerrMovieResult, SeerrPage, SeerrResult, SeerrTvDetails } from './seerr';
+
+export const COLLECTION_TTL = {
+  discover: 6 * 3600_000,
+  /** keyword / company / seed / title-match ids barely ever change */
+  resolve: 30 * 24 * 3600_000,
+  /** a built row (the page-level answer) */
+  row: 30 * 60_000,
+} as const;
+
+/** Seerr discover params for a collection query (the merged catalog's params + studio / network / runtime / votes / language). */
+export function collectionDiscoverParams(q: DiscoverQuery): Record<string, string | number> {
+  const p = seerrDiscoverParams(q);
+  if (!q.providers?.length) delete p.watchRegion;
+  if (q.company !== undefined && q.kind === 'movie') p.studio = q.company;
+  if (q.network !== undefined && q.kind === 'tv') p.network = q.network;
+  // Seerr documents excludeKeywords as comma-separated
+  if (q.excludeKeywords) p.excludeKeywords = q.excludeKeywords.split('|').join(',');
+  if (q.runtimeGte !== undefined) p.withRuntimeGte = q.runtimeGte;
+  if (q.runtimeLte !== undefined) p.withRuntimeLte = q.runtimeLte;
+  if (q.voteAverageGte !== undefined) p.voteAverageGte = q.voteAverageGte;
+  if (q.voteCountLte !== undefined) p.voteCountLte = q.voteCountLte;
+  // Seerr passes `language` on as TMDB's with_original_language (its Discover "Original Language" filter); the
+  // planner also checks every result's original language, so a Seerr that ignored it would only show fewer titles
+  if (q.language) p.language = q.language;
+  return p;
+}
+
+const isMedia = (r: SeerrResult): r is SeerrMedia => r.mediaType === 'movie' || r.mediaType === 'tv';
+const yearOf = (r: SeerrMedia) => Number(((r.mediaType === 'tv' ? r.firstAirDate : r.releaseDate) ?? '').slice(0, 4)) || 0;
+const titleOf = (r: SeerrMedia) => (r.mediaType === 'tv' ? r.name : r.title);
+
+/** the search hit for a title + year: exact normalised title, same media type, year within ±1 (TMDB dates vary by region) */
+export function pickTitle(results: SeerrResult[], kind: MediaKind, title: string, year: number): SeerrMedia | null {
+  const want = normTitle(title);
+  const hits = results.filter(isMedia).filter((r) => r.mediaType === kind && normTitle(titleOf(r)) === want && Math.abs(yearOf(r) - year) <= 1);
+  return hits.sort((a, b) => Math.abs(yearOf(a) - year) - Math.abs(yearOf(b) - year))[0] ?? null;
+}
+
+export class CollectionsService {
+  /** collection discovers and id resolutions: their own cache, so 100+ collections never evict the page caches */
+  readonly cache: SwrCache;
+  private rows: SwrCache;
+  /** Seerr lookups made (tests / bench) */
+  lookups = 0;
+
+  constructor(private seerr: SeerrClient, private merged: MergedCatalog | null, private region = 'US', private now: () => Date = () => new Date()) {
+    this.cache = new SwrCache(() => this.now().getTime(), 6000);
+    this.rows = new SwrCache(() => this.now().getTime(), 1500);
+  }
+
+  private async searchByName(kind: 'keyword' | 'company', name: string): Promise<number | null> {
+    return this.cache.get(`col:${kind}:${normName(name)}`, COLLECTION_TTL.resolve, async () => {
+      this.lookups++;
+      const page = await this.seerr.call<SeerrPage<{ id: number; name: string }>>({ method: 'GET', path: `/search/${kind}`, query: { query: name, page: 1 } });
+      const want = normName(name);
+      return (page?.results ?? []).find((r) => typeof r?.id === 'number' && typeof r.name === 'string' && normName(r.name) === want)?.id ?? null;
+    });
+  }
+
+  private search(title: string): Promise<SeerrResult[]> {
+    return this.cache.get(`col:search:${normTitle(title)}`, COLLECTION_TTL.resolve, async () => {
+      this.lookups++;
+      return (await this.seerr.search(title)).results ?? [];
+    });
+  }
+
+  readonly backend: CollectionBackend<SeerrMedia> = {
+    discover: (q) =>
+      this.cache.get(`col:discover:${JSON.stringify(q)}`, COLLECTION_TTL.discover, async () => {
+        this.lookups++;
+        const params = collectionDiscoverParams(q);
+        const page = q.kind === 'movie' ? await this.seerr.discoverMovies(params) : await this.seerr.discoverTv(params);
+        return (page.results ?? []).map((r) => candidateFromSeerr({ ...r, mediaType: q.kind } as SeerrMedia));
+      }),
+    trending: () => this.merged?.backend.trending() ?? Promise.resolve([]),
+    netflix: async () => null,
+    keyword: (name) => this.searchByName('keyword', name),
+    company: (name) => this.searchByName('company', name),
+    seed: (s: Seed) =>
+      this.cache.get(`col:seed:${s.kind}:${normTitle(s.title)}:${s.year}:${s.take}`, COLLECTION_TTL.resolve, async (): Promise<SeedResult<SeerrMedia> | null> => {
+        const hit = pickTitle(await this.search(s.title), s.kind, s.title, s.year);
+        if (!hit) return null;
+        this.lookups++;
+        if (s.take === 'network') {
+          const d = (await this.seerr.tv(hit.id)) as SeerrTvDetails & { networks?: { id: number; name?: string }[] };
+          const n = d.networks?.find((x) => typeof x?.id === 'number');
+          return n ? { network: n.id } : null;
+        }
+        const d = (await this.seerr.movie(hit.id)) as SeerrMovieDetails;
+        if (!d.collection?.id) return null;
+        this.lookups++;
+        const col = await this.seerr.call<{ id: number; name?: string; parts?: SeerrMovieResult[] }>({ method: 'GET', path: `/collection/${d.collection.id}` });
+        return { parts: (col.parts ?? []).map((p) => candidateFromSeerr({ ...p, mediaType: 'movie' })) };
+      }),
+    titles: async (list: readonly TitleRef[]) => {
+      const out = await Promise.all(
+        list.map(([k, title, year]) =>
+          this.cache.get(`col:title:${k}:${normTitle(title)}:${year}`, COLLECTION_TTL.resolve, async () => {
+            const hit = pickTitle(await this.search(title), k === 'm' ? 'movie' : 'tv', title, year);
+            return hit ? candidateFromSeerr(hit) : null;
+          }).catch(() => null),
+        ),
+      );
+      return out.filter((c): c is Candidate<SeerrMedia> => !!c);
+    },
+  };
+
+  /**
+   * One collection's row, cached per (collection, kind, kids ceiling, Phoenix day) for 30 min (stale-while-revalidate):
+   * the first visit pays the upstream calls, every later one — any profile — is a cache hit.
+   */
+  row(id: string, o: { kids?: boolean; kidsMaxCert?: string; kind?: MediaKind; date?: Date; limit?: number } & PlanBounds = {}): Promise<PageRow<SeerrMedia> | null> {
+    const def = collectionById(id);
+    if (!def) return Promise.resolve(null);
+    const at = o.date ?? this.now();
+    const limit = Math.min(40, Math.max(4, o.limit ?? 20));
+    const key = `row:${id}|${o.kind ?? 'all'}|${o.kids ? `kids:${o.kidsMaxCert ?? 'PG'}` : 'all'}|${dayKey(localDay(at))}|${limit}`;
+    return this.rows
+      .get(key, COLLECTION_TTL.row, () => planCollection(this.backend, def, { now: at, region: this.region, kind: o.kind, kids: o.kids, kidsMaxCert: o.kidsMaxCert, limit, pages: limit > 20 ? 2 : 1, concurrency: o.concurrency ?? 4 }))
+      .then((r) => {
+        // an empty answer isn't kept (Seerr may have been down); the lookups behind it are cached, so asking again is cheap
+        if (!r) this.rows.invalidate(key);
+        return r;
+      });
+  }
+}
+
+/** what the route needs from the catalog (LiveCatalog.collectionRow) */
+export interface CollectionRowSource<S> {
+  collectionRow(s: S, id: string, o: { kind?: MediaKind; date?: Date; limit?: number }): Promise<{ row: Row | null; partial: boolean }>;
+}
+
+/** GET /api/collections/:id?kind=movie|show&limit=&date=YYYY-MM-DD → { id, row, partial } */
+export function registerCollectionRoutes<S>(app: FastifyInstance, catalog: CollectionRowSource<S>, session: (req: FastifyRequest) => S): void {
+  app.get<{ Params: { id: string }; Querystring: Record<string, string> }>('/api/collections/:id', async (req, reply) => {
+    const s = session(req);
+    const { id } = req.params;
+    if (!collectionById(id)) return reply.code(404).send({ error: 'Unknown collection' });
+    const k = req.query.kind;
+    const kind: MediaKind | undefined = k === 'movie' ? 'movie' : k === 'show' || k === 'tv' ? 'tv' : undefined;
+    const limit = req.query.limit ? Number(req.query.limit) || undefined : undefined;
+    const date = parseDateOverride(req.query.date, new Date());
+    const r = await catalog.collectionRow(s, id, { kind, date, limit });
+    if (r.partial) reply.header('x-evsiu-partial', '1');
+    return { id, row: r.row, partial: r.partial };
+  });
+}

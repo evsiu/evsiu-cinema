@@ -22,6 +22,9 @@ import { backoffMs, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, Reco
 import { AvPlayElement, avplayAvailable, preferAvPlay, setPreferAvPlay } from './avplay';
 import { castAvailable, castSession } from './cast';
 import { initTizenVoice, setVoicePlayer } from '../native/voice';
+import { clampVol, rampVolume, VolumeControl, volumeSliderAllowed } from '../components/Volume';
+import { load, save } from '../data/store';
+import { reauth } from '../app/reauth';
 
 // consecutive autoplayed episodes, for "Still watching?"
 let autoplayStreak = 0;
@@ -514,7 +517,7 @@ interface VPProps {
 }
 
 function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, resumePrompt, policy, onFault, onReconnecting, onRecovered }: VPProps) {
-  const { source, settings, toast } = useApp();
+  const { source, settings, setSettings, toast } = useApp();
   const nav = useNavigate();
   /** the media element: the page's <video>, or on a Samsung TV (opted in) the AVPlay shim with the same surface */
   const video = useRef<HTMLVideoElement | null>(null);
@@ -544,6 +547,30 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   const [group, setGroup] = useState<WatchGroup | null>(null);
   const [wdts, setWdts] = useState(false);
   const [burnAsk, setBurnAsk] = useState<number | null>(null);
+  // ---- volume (web / desktop slider; phones and TVs keep the hardware / remote volume and only get Mute) ----
+  // this device's last level (localStorage) first, else the profile setting
+  const [vol, setVol] = useState<{ v: number; muted: boolean }>(() => load<{ v: number; muted: boolean } | null>('player.volume', null) ?? { v: clampVol(settings.playerVolume ?? 100), muted: !!settings.playerMuted });
+  const volRef = useRef(vol);
+  volRef.current = vol;
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const volSave = useRef<ReturnType<typeof setTimeout>>();
+  const changeVolume = useCallback(
+    (next: { v: number; muted: boolean }) => {
+      setVol(next);
+      save('player.volume', next);
+      // the profile setting: written once the slider settles
+      clearTimeout(volSave.current);
+      volSave.current = setTimeout(() => setSettings({ ...settingsRef.current, playerVolume: next.v, playerMuted: next.muted }), 400);
+    },
+    [setSettings],
+  );
+  useEffect(() => () => clearTimeout(volSave.current), []);
+  // round 10: while the film is on screen, background requests never open the sign-in sheet (app/reauth.ts)
+  useEffect(() => {
+    reauth.playerOpen(true);
+    return () => reauth.playerOpen(false);
+  }, []);
   const hideTimer = useRef<ReturnType<typeof setTimeout>>();
   const dismissedNext = useRef(false);
   const prewarmedNext = useRef(false);
@@ -783,6 +810,24 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     }, 4000);
   }, []);
 
+  // the element follows the level smoothly (no clicks); a new session / element starts at it directly
+  const volApplied = useRef<HTMLVideoElement | null>(null);
+  useEffect(() => {
+    const v = video.current;
+    if (!v || useAvPlay) return;
+    const target = vol.muted ? 0 : vol.v / 100;
+    if (volApplied.current !== v) {
+      volApplied.current = v;
+      v.volume = target;
+      v.muted = vol.muted;
+      return;
+    }
+    if (!vol.muted) v.muted = false;
+    return rampVolume(v, target, 160, () => {
+      if (volRef.current.muted) v.muted = true;
+    });
+  }, [vol, session, useAvPlay, playing]);
+
   const zap = useZap(session.live);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -797,6 +842,8 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
         zap(z);
         return;
       }
+      // the volume slider has focus: ↑ / ↓ are its keys
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && document.querySelector('.vp-buttons .vol-track-wrap[data-focused="true"]')) return;
       if (e.key === 'ArrowDown' && !document.querySelector('.vp-panel, .vp-strip, .modal') && (wasHidden || document.querySelector('.vp-buttons [data-focused="true"]'))) {
         e.preventDefault();
         setStrip(true);
@@ -1286,10 +1333,14 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
                 window.addEventListener('pointerup', up);
               }}
             >
-              {session.segments.map((s) => (
-                <span key={s.type + s.startSec} className={`vp-seg seg-${s.type.toLowerCase()}`} style={{ left: `${(s.startSec / dur) * 100}%`, width: `${((s.endSec - s.startSec) / dur) * 100}%` }} />
-              ))}
-              {session.chapters.map((c) => (
+              {session.segments.map((s) => {
+                // clamp to the track: metadata can describe credits past the real end (or a start beyond it)
+                const a = Math.max(0, Math.min(dur, s.startSec));
+                const b = Math.max(a, Math.min(dur, s.endSec));
+                if (!dur || b <= a) return null;
+                return <span key={s.type + s.startSec} className={`vp-seg seg-${s.type.toLowerCase()}`} style={{ left: `${(a / dur) * 100}%`, width: `${((b - a) / dur) * 100}%` }} />;
+              })}
+              {session.chapters.filter((c) => dur > 0 && c.startSec > 0 && c.startSec < dur).map((c) => (
                 <span key={c.startSec} className="vp-chapter" style={{ left: `${(c.startSec / dur) * 100}%` }} title={c.name} />
               ))}
               <span className="vp-fill" style={{ transform: `scaleX(${dur ? t / dur : 0})` }} />
@@ -1330,6 +1381,19 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
           <Focusable className="vp-btn" label="What did they say? Back 10 seconds with subtitles" onEnter={whatDidTheySay} testId="vp-wdts">
             <Icon name="rewindSub" size={24} />
           </Focusable>
+          {!useAvPlay && (
+            <VolumeControl
+              testId="vp-volume"
+              buttonTestId="vp-mute"
+              buttonClass="vp-btn"
+              keys="upDown"
+              slider={volumeSliderAllowed()}
+              value={vol.v}
+              muted={vol.muted}
+              onToggleMute={() => changeVolume({ v: vol.muted && vol.v === 0 ? 50 : vol.v, muted: !vol.muted })}
+              onChange={(v) => changeVolume({ v, muted: v === 0 })}
+            />
+          )}
           <span className="vp-spacer" />
           {session.next && (
             <Focusable className="vp-btn" label="Next episode" onEnter={() => playNext(false)} testId="vp-next">
@@ -1340,7 +1404,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
             <Icon name="subtitles" size={24} />
           </Focusable>
           <Focusable className="vp-btn" label="Dialogue and loudness" onEnter={() => openPanel('audiofx')} testId="vp-audiofx">
-            <Icon name="audio" size={24} />
+            <Icon name="eq" size={24} />
           </Focusable>
           {session.chapters.length > 0 && (
             <Focusable className="vp-btn" label="Chapters" onEnter={() => openPanel('chapters')} testId="vp-chapters">

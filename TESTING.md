@@ -22,6 +22,22 @@ budgets met) — see [BENCHMARKS.md](BENCHMARKS.md). [FEATURES.md](FEATURES.md) 
 | `node scripts/shots.mjs` | 1920×1080 and 390×844 screenshots of the round-4 surfaces → `test-results/screens/r4-*.png` | written |
 | `npm run bundle:report` | gzip size of the first-load assets | see Bundle below |
 
+## Round 10: durable sessions, previews, volume, full flow audit
+
+| Area | Tests |
+|---|---|
+| Sessions survive a restart | `tests/contract/r10-sessions.test.ts` (7): a second `buildApp` on the same STATE_DIR / CACHE_DIR still knows the session and the play token (the stream proxy sends the user's Jellyfin token); the DB file holds neither the Jellyfin token, the session id nor the play token in the clear (AES-256-GCM, AAD = session id; ids stored as SHA-256); logout, a password change (other devices only) and a profile delete stay revoked across a restart; idle expiry deletes the row; a new install secret can't open old rows |
+| Re-sign-in in place | `e2e/r10-session.live.spec.ts` (6): BFF restart mid-browse (in-app navigation and a reload) → no error page, no sheet; restart while a film plays → it keeps playing after a seek; Kids (no PIN) → silent; Edison (password) → inline sheet over the page, wrong password says so, the page carries on; "Switch profile" → Who's watching; a session ended while the film plays → no sheet over the film, the next page asks |
+| Previews | `e2e/r10-preview.live.spec.ts` (8, stubbed YouTube IFrame API): start=3, reveal only at ≥ 6 s of PLAYING (polled 250 ms), 600 ms crossfade, BUFFERING / PAUSED hidden at once and back only after 3 s of continuous play, scale 1.08; sound ramped in after a user activation (setVolume steps 0 → 60), the toggle ramps out + saves the setting; no activation / YouTube staying muted → muted with the toggle offered; expanded tile gets sound after 2 s of focus and ramps out; the volume slider; hero, title page and tile previews with the trailer **only** from `GET /api/trailer` |
+| Volume | `e2e/r10-volume.spec.ts` (2): player slider hover-expands, click / ↑↓ / wheel set `video.volume` (ramped), fill, mute, persists across a reload (localStorage + profile setting); phone: Mute only |
+| TV (D-pad only) | `e2e/r10-tv.live.spec.ts` (5): a password profile signs in with OK; sheets take focus and give it back; the search keyboard reaches every key; Down from the season picker reaches the episodes; Up never lands on the hidden top bar and Right from Get reaches Play |
+| Episodes, lanes | `e2e/r10-episodes.spec.ts` (2): per-episode Get sheet + per-tile progress; an old build's chunk is a 404. `e2e/r10-lanes.spec.ts` (2): every seasonal / collection lane fills when really scrolled into view, empty lanes render nothing, skeleton cards instead of bare headers |
+| Flow audit | `scratchpad/r10/audit.mjs` (not part of `npm run e2e`): 32 flows × {mock, live-fake} × {3440×1440 web, 1920 TV D-pad only, 390 phone}, screenshot + console errors + failed requests per flow; the round-10 report has the table |
+
+**Not verified here:** real YouTube player chrome timing and its unmute behaviour (the IFrame API is stubbed), autoplay-with-sound
+policies on Tizen / webOS / Fire TV WebView, a real container restart on the NAS (the restart test rebuilds the app on the same
+state dir in-process).
+
 ## Round 6: 8K, audio, start path, every feature / animation / screen validated
 
 | Area | Tests |

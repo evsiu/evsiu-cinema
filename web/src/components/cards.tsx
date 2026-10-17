@@ -6,7 +6,7 @@ import { pointerLeave, pointerTilt } from '../nav/focusfx';
 import { focusBackdrop } from './PageBackdrop';
 import { dwellPrefetch } from '../data/prefetch';
 import { noteTitle } from '../data/pages';
-import { tileDwell, tileHide } from './Preview';
+import { tileDwell, tilePointerLeave } from './Preview';
 import { useNavigate } from 'react-router-dom';
 import { formatRuntime, remainingLabel } from '../../../shared/resume';
 import type { Episode, Genre, ImageRef, Row, RowItem, TitleSummary } from '../../../shared/types';
@@ -89,11 +89,11 @@ export function PosterCard({ t, focusKey, caption, onOpen, onFocused }: { t: Tit
         noteTitle(t);
         dwellPrefetch(source, t.kind, t.id);
         focusBackdrop(t.backdrop);
-        tileDwell(ref.current?.parentElement ?? null, t);
+        tileDwell(ref.current?.parentElement ?? null, t, true);
         onFocused?.();
       }}
       onPointerMove={(e) => (pointerTilt(e), tileDwell(ref.current?.parentElement ?? null, t))}
-      onPointerLeave={(e) => (pointerLeave(e), tileHide())}
+      onPointerLeave={(e) => (pointerLeave(e), tilePointerLeave())}
       label={`${t.title}${t.year ? `, ${t.year}` : ''}`}
       testId={`card-${t.id}`}
     >
@@ -133,9 +133,9 @@ export function Top10Card({ t, rank, focusKey, onFocused }: { t: TitleSummary; r
       }}
       label={`Number ${rank}: ${t.title}`}
       testId={`top10-${rank}`}
-      onFocused={() => (noteTitle(t), dwellPrefetch(source, t.kind, t.id), focusBackdrop(t.backdrop), tileDwell(ref.current?.parentElement ?? null, t), onFocused?.())}
+      onFocused={() => (noteTitle(t), dwellPrefetch(source, t.kind, t.id), focusBackdrop(t.backdrop), tileDwell(ref.current?.parentElement ?? null, t, true), onFocused?.())}
       onPointerMove={(e) => (pointerTilt(e), tileDwell(ref.current?.parentElement ?? null, t))}
-      onPointerLeave={(e) => (pointerLeave(e), tileHide())}
+      onPointerLeave={(e) => (pointerLeave(e), tilePointerLeave())}
     >
       <span className="top10-num" aria-hidden="true" data-n={rank}>
         {rank}
@@ -332,11 +332,13 @@ export function RowView({ row, index, onChanged }: { row: Row; index: number; on
   return (
     <div ref={ref} className={`row-shell row-shell-${row.layout}`} data-row-id={row.id}>
       {!near ? (
-        <section className={`row row-${row.layout} row-placeholder`} aria-label={row.title} data-testid={`row-${row.id}`}>
+        <section className={`row row-${row.layout} row-placeholder`} aria-label={row.title} aria-busy="true" data-testid={`row-${row.id}`}>
           <div className="row-head">
             <h2 className="row-title">{row.title}</h2>
             {row.note && <span className="row-note">{row.note}</span>}
           </div>
+          {/* round 10: never a bare header — card-shaped blocks at their final size until the row mounts */}
+          <SkeletonTrack layout={row.layout} />
         </section>
       ) : (
         <FocusSection as="section" focusKey={key} className={`row row-${row.layout}`} row testId={`row-${row.id}`} ariaLabel={row.title}>
@@ -396,6 +398,20 @@ export function MetaLine({ t }: { t: TitleSummary }) {
       {t.kind === 'movie' && t.runtimeMin ? <span>{formatRuntime(t.runtimeMin)}</span> : null}
       {t.genres.slice(0, 3).map((g) => (
         <span key={g}>{g}</span>
+      ))}
+    </div>
+  );
+}
+
+/** card-shaped placeholders at the final card size (a row that hasn't mounted yet, a collection lane loading) */
+export function SkeletonTrack({ layout, n = 8 }: { layout: string; n?: number }) {
+  const land = layout !== 'poster' && layout !== 'top10';
+  return (
+    <div className="row-track sk-track" aria-hidden="true" data-testid="row-skeleton">
+      {Array.from({ length: n }, (_, j) => (
+        <div key={j} className={`card ${land ? 'land-card' : 'poster-card'}`}>
+          <div className={`card-art ${land ? 'land' : 'poster'} skeleton`} />
+        </div>
       ))}
     </div>
   );

@@ -642,6 +642,13 @@ export interface Settings {
   quality: 'auto' | 'original' | '1080p' | '720p';
   autoplayNext: boolean;
   autoplayPreviews: boolean;
+  /** previews play with sound (after a user activation on the web; ramped in, muted again when focus moves on) */
+  previewSound: boolean;
+  /** preview volume 0–100 (web / desktop slider next to the sound toggle) */
+  previewVolume: number;
+  /** player volume 0–100 and mute (web / desktop; also kept in localStorage for the next session) */
+  playerVolume: number;
+  playerMuted: boolean;
   stillWatchingAfter: number; // episodes
   subtitleSize: 'small' | 'medium' | 'large';
   subtitleStyle: 'plain' | 'shadow' | 'box';
@@ -661,6 +668,8 @@ export interface Settings {
   /** MockSource only: simulated connection */
   mockLine: LineProfile;
   defaultLane: Lane;
+  /** seasonal row ornaments, accents and the faint ambient backdrop (Halloween, Christmas …); default on */
+  seasonalDecor?: boolean;
 }
 
 export interface Download {
@@ -770,6 +779,8 @@ export interface CinemaSource {
   typeaheadEntries(): Promise<IndexEntry[]>;
   markWatched(title: TitleSummary, watched: boolean, episodeId?: string): Promise<void>;
   getCollection(id: string): Promise<{ id: string; name: string; overview: string; backdrop: ImageRef; items: TitleSummary[] }>;
+  /** a curated collection's row (shared/catalog/collections.ts) — Home / Movies / Shows load these lazily; `date` = ?date= override */
+  getCuratedCollection?(id: string, o?: { kind?: TitleKind; date?: string; limit?: number }): Promise<{ id: string; row: Row | null; partial?: boolean }>;
   remoteDevices(): Promise<RemoteDevice[]>;
   remoteCommand(deviceId: string, command: RemoteCommand, seekSec?: number): Promise<void>;
   /** hand playback over to another device (phone → TV, TV → Shield) */
@@ -798,6 +809,10 @@ export const DEFAULT_SETTINGS: Settings = {
   quality: 'auto',
   autoplayNext: true,
   autoplayPreviews: true,
+  previewSound: true,
+  previewVolume: 60,
+  playerVolume: 100,
+  playerMuted: false,
   stillWatchingAfter: 3,
   subtitleSize: 'medium',
   subtitleStyle: 'shadow',
@@ -810,4 +825,5 @@ export const DEFAULT_SETTINGS: Settings = {
   spoilerFree: true,
   mockLine: 'median',
   defaultLane: 'now',
+  seasonalDecor: true,
 };

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { Fragment, useEffect, useRef } from 'react';
 import type { HomeData } from '../../../shared/types';
 import { useApp, useData } from '../app/context';
 import { RowView } from '../components/cards';
@@ -7,9 +7,10 @@ import { focusBackdrop } from '../components/PageBackdrop';
 import { ErrorNote } from '../components/ui';
 import { useInitialFocus } from '../nav/spatial';
 import { pageKeys } from '../data/pages';
+import { CollectionLanes, SeasonalSection } from '../components/SeasonalRows';
 
 /** Hero + rows + data attribution: Home, Movies, TV Shows and the service pages share it. */
-export function CatalogView({ data, kicker, heroKey = 'HERO', testId, onChanged, children, enter = true }: { data: HomeData; kicker?: string; heroKey?: string; testId: string; onChanged?: () => void; children?: React.ReactNode; enter?: boolean }) {
+export function CatalogView({ data, kicker, heroKey = 'HERO', testId, onChanged, children, enter = true, slot, slotAt = 2, tail }: { data: HomeData; kicker?: string; heroKey?: string; testId: string; onChanged?: () => void; children?: React.ReactNode; enter?: boolean; /** rendered before row `slotAt` (Home's seasonal rows) */ slot?: React.ReactNode; slotAt?: number; /** rendered after the rows (lazy collection rows) */ tail?: React.ReactNode }) {
   useEffect(() => focusBackdrop(undefined, true), []);
   return (
     <div className={`page catalog${enter ? '' : ' after-skeleton'}`} data-testid={testId}>
@@ -17,8 +18,13 @@ export function CatalogView({ data, kicker, heroKey = 'HERO', testId, onChanged,
       {children}
       <div className="rows">
         {data.rows.map((r, i) => (
-          <RowView key={r.id} row={r} index={i} onChanged={onChanged} />
+          <Fragment key={r.id}>
+            {i === slotAt && slot}
+            <RowView row={r} index={i} onChanged={onChanged} />
+          </Fragment>
         ))}
+        {slotAt >= data.rows.length && slot}
+        {tail}
       </div>
       {data.attribution?.length ? (
         <footer className="attribution" data-testid="attribution">
@@ -86,5 +92,5 @@ export function HomePage() {
   const skel = useSkeleton(!data && !error);
   if (error) return <ErrorNote error={error} retry={reload} />;
   if (!data) return <CatalogSkeleton />;
-  return <CatalogView data={data} kicker={profile?.isKids ? 'For Kids' : 'Featured'} testId="home" onChanged={bump} enter={!skel} />;
+  return <CatalogView data={data} kicker={profile?.isKids ? 'For Kids' : 'Featured'} testId="home" onChanged={bump} enter={!skel} slot={<SeasonalSection pageRows={data.rows} />} tail={<CollectionLanes page="home" pageRows={data.rows} />} />;
 }

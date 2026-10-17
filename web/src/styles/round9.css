@@ -109,6 +109,11 @@ html.kbd .fx.is-focused .fx-breathe {
   opacity: 0;
   transition-duration: 500ms;
 }
+/* BUFFERING / PAUSED: gone at once (YouTube's centred play/pause chrome reappears after a stall) */
+.trailer-preview.tp-hidden {
+  opacity: 0;
+  transition-duration: 150ms;
+}
 .tp-player {
   position: absolute;
   top: 0;
@@ -116,7 +121,7 @@ html.kbd .fx.is-focused .fx-breathe {
   width: 100%;
   height: 100%;
   pointer-events: none;
-  transform: scale(1.05); /* edges of the player stay outside the frame */
+  transform: scale(1.08); /* edges of the player (and YouTube's edge chrome) stay outside the frame */
 }
 .tp-player iframe,
 .tp-yt iframe {
@@ -147,6 +152,7 @@ html.kbd .fx.is-focused .fx-breathe {
   pointer-events: auto;
 }
 .trailer-preview.tp-loading .tp-shield,
+.trailer-preview.tp-hidden .tp-shield,
 .trailer-preview.tp-out .tp-shield {
   pointer-events: none;
 }

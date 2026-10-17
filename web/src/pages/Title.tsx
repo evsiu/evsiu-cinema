@@ -6,7 +6,7 @@ import { Modal } from '../components/ui';
 import { useNavigate, useParams } from 'react-router-dom';
 import { isPlayable } from '../../../shared/availability';
 import { formatRuntime, remainingLabel } from '../../../shared/resume';
-import type { Credit, PrepareEvent, Rating, TitleDetail, TitleKind, TitleSummary } from '../../../shared/types';
+import type { Credit, Episode, PrepareEvent, Rating, TitleDetail, TitleKind, TitleSummary } from '../../../shared/types';
 import { useApp, useData } from '../app/context';
 import { proc } from '../art/procedural';
 import { FxArt, PosterCard, playPath } from '../components/cards';
@@ -15,8 +15,9 @@ import { serviceById } from '../../../shared/catalog/services';
 import { pointerLeave, pointerTilt } from '../nav/focusfx';
 import { Icon } from '../components/Icon';
 import { Art, AvailabilityMark, Badge, ErrorNote, ProgressBar, Seal, Spinner } from '../components/ui';
-import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
-import { previewsAllowed, TrailerPreview, useFocusDwell } from '../components/Preview';
+import { Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
+import { previewsAllowed, TrailerPreview, useFocusDwell, usePreviewSound } from '../components/Preview';
+import { VolumeControl } from '../components/Volume';
 import { pageKeys, peekTitle } from '../data/pages';
 
 
@@ -130,6 +131,8 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   const pvOn = useFocusDwell(heroRef, 3000, previewsAllowed(settings.autoplayPreviews));
   const [pvStarted, setPvStarted] = useState(false);
   useEffect(() => void (pvOn && setPvStarted(true)), [pvOn]);
+  const [pvPlaying, setPvPlaying] = useState(false);
+  const pvSound = usePreviewSound(t.id);
   const [getting, setGetting] = useState<{ what: 'item' | 'season'; e?: PrepareEvent } | null>(null);
   const cancelGet = useRef<(() => void) | null>(null);
   useEffect(() => () => cancelGet.current?.(), []);
@@ -160,14 +163,24 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   const [bestInfo, setBestInfo] = useState(false);
   const caps = source.caps();
 
+  // round 10 (flow audit): a failed write says so instead of an unhandled rejection with nothing on screen
+  const failed = (what: string) => (e: unknown) => toast(`Couldn’t ${what} — ${(e as Error).message || 'try again'}`, 'err');
   const toggleList = async () => {
-    await source.setMyList(t, !listed);
+    try {
+      await source.setMyList(t, !listed);
+    } catch (e) {
+      return failed(listed ? 'remove it from My List' : 'add it to My List')(e);
+    }
     setListed(!listed);
     toast(listed ? 'Removed from My List' : 'Added to My List', 'ok');
   };
   const rate = async (r: Rating) => {
     const next = rating === r ? undefined : r;
-    await source.rate(t, next ?? null);
+    try {
+      await source.rate(t, next ?? null);
+    } catch (e) {
+      return failed('save the rating')(e);
+    }
     setRating(next);
     toast(next ? { up: 'Rated: I like this', down: 'Rated: Not for me', love: 'Rated: Love this!' }[next] : 'Rating removed', 'ok');
   };
@@ -193,7 +206,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
     <div className={`page title-page${enter ? '' : ' no-enter'}`} data-testid="title-page" data-title-id={t.id}>
       <div className="title-backdrop" aria-hidden="true">
         <Art image={t.backdrop} eager fb="backdrop" />
-        {pvStarted && <TrailerPreview t={t} active={pvOn} className="title-preview" testId="title-preview" />}
+        {pvStarted && <TrailerPreview t={t} active={pvOn} sound={pvSound.sound} volume={pvSound.volume} onSoundBlocked={pvSound.onBlocked} onPlaying={setPvPlaying} className="title-preview" testId="title-preview" />}
         <div className="scrim-left" />
         <div className="scrim-bottom" />
       </div>
@@ -289,7 +302,11 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
             selected={watched}
             testId="title-watched"
             onEnter={async () => {
-              await source.markWatched(t, !watched);
+              try {
+                await source.markWatched(t, !watched);
+              } catch (e) {
+                return failed('mark it')(e);
+              }
               setWatched(!watched);
               invalidateTitles();
               toast(watched ? 'Marked as unwatched' : 'Marked as watched', 'ok');
@@ -300,6 +317,18 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
           <Focusable className="btn btn-circle" label="Share" onEnter={share} testId="title-share">
             <Icon name="share" size={21} />
           </Focusable>
+          {pvPlaying && (
+            <VolumeControl
+              testId="title-volume"
+              buttonTestId="title-sound"
+              className="title-sound"
+              labels={['Mute preview', 'Unmute preview']}
+              value={pvSound.volume}
+              muted={!pvSound.sound}
+              onToggleMute={pvSound.toggle}
+              onChange={pvSound.setVolume}
+            />
+          )}
           {/* offline downloads exist in the demo only; live mode has no downloader yet (FEATURES.md: known gap) */}
           {t.kind === 'movie' && isPlayable(t.availability) && source.mode === 'mock' && (
             <Focusable
@@ -454,56 +483,143 @@ function TitleSection({ title, id, children }: { title: string; id: string; chil
 
 function Episodes({ t, season, setSeason }: { t: TitleDetail; season: number; setSeason: (n: number) => void }) {
   const nav = useNavigate();
-  const { source, toast } = useApp();
+  const { source, toast, bump } = useApp();
   const s = t.seasons!.find((x) => x.number === season) ?? t.seasons![0];
   useEffect(() => {
     // keep the row scrolled to the start when switching seasons
     document.querySelector('.episodes-track')?.scrollTo({ left: 0 });
   }, [season]);
+  // round 10: per-episode Get — an On-demand episode opens a small sheet: Play (asks once in the player), Get this
+  // episode, Get the whole season. Each Get shows its own progress on the tile.
+  const [sheetFor, setSheetFor] = useState<Episode | null>(null);
+  const [gets, setGets] = useState<Record<string, PrepareEvent | null>>({});
+  const cancels = useRef<(() => void)[]>([]);
+  useEffect(() => () => cancels.current.forEach((c) => c()), []);
+  const getEpisodes = (eps: Episode[], opts: { episodeId?: string; season: number }) => {
+    setGets((g) => ({ ...g, ...Object.fromEntries(eps.map((e) => [e.id, null])) }));
+    cancels.current.push(
+      source.prepare(
+        t,
+        (ev) => {
+          setGets((g) => ({ ...g, ...Object.fromEntries(eps.map((e) => [e.id, ev])) }));
+          if (ev.step === 'ready') {
+            invalidateTitles();
+            toast(opts.episodeId ? `S${eps[0].season} E${eps[0].number} is ready to play` : `Season ${opts.season} is ready`, 'ok');
+            bump();
+          }
+          if (ev.step === 'failed') {
+            toast(ev.message, 'err');
+            setGets((g) => {
+              const n = { ...g };
+              for (const e of eps) delete n[e.id];
+              return n;
+            });
+          }
+        },
+        { ...opts, lane: 'now' },
+      ),
+    );
+  };
+  const status = (e: Episode): string | null => {
+    if (!(e.id in gets)) return null;
+    const ev = gets[e.id];
+    if (!ev) return 'Asking your indexers…';
+    if (ev.step === 'ready') return 'Ready';
+    return `${ev.message}${ev.progress > 0 && ev.progress < 1 ? ` · ${Math.round(ev.progress * 100)}%` : ''}`;
+  };
+  const onDemand = (e: Episode) => e.availability.state === 'ondemand' && !(e.id in gets);
   return (
     <div className="episodes">
       <FocusSection focusKey="SEASONS" className="season-picker" row>
         {t.seasons!.map((x) => (
-          <Focusable key={x.number} className={`chip${x.number === season ? ' active' : ''}`} onEnter={() => setSeason(x.number)} onFocused={() => setSeason(x.number)} testId={`season-${x.number}`} selected={x.number === season}>
+          <Focusable
+            key={x.number}
+            className={`chip${x.number === season ? ' active' : ''}`}
+            onEnter={() => setSeason(x.number)}
+            onFocused={() => setSeason(x.number)}
+            // round 10 (TV audit): Down from the season picker goes to this season's episodes (geometry alone jumped
+            // over the episode row to the sections below it)
+            onArrow={(dir) => {
+              if (dir !== 'down') return true;
+              setFocus(`EP-${x.number}-0`);
+              return false;
+            }}
+            testId={`season-${x.number}`}
+            selected={x.number === season}
+          >
             {x.name}
             {x.availability.state !== 'ready' && <AvailabilityMark a={x.availability} compact />}
           </Focusable>
         ))}
       </FocusSection>
       <FocusSection focusKey={`EPISODES-${season}`} className="row-track episodes-track" row>
-        {s.episodes.map((e, i) => (
-          <Focusable key={e.id} as="div" focusKey={`EP-${i}`} className="card episode-tile" onEnter={() => nav(playPath(t, e.id))} testId={`episode-${e.season}-${e.number}`} label={`Episode ${e.number}, ${e.title}`}>
-            <div className="card-art land">
-              <Art image={e.still} />
-              <div className="land-scrim" />
-              {e.user?.played && <span className="watched-mark">Watched</span>}
-              {e.user?.progress ? <ProgressBar value={e.user.progress} className="on-art" /> : null}
-            </div>
-            <div className="ep-meta">
-              <span className="ep-num">Episode {e.number}</span>
-              <span className="card-title">{e.title}</span>
-              <span className="card-caption">{formatRuntime(e.runtimeMin)}</span>
-              <p className="ep-overview">{e.overview}</p>
-              {e.availability.state !== 'ready' ? (
-                <AvailabilityMark a={e.availability} compact />
-              ) : source.mode !== 'mock' ? null : (
-                <button
-                  className="ep-download only-touch"
-                  onClick={(ev) => {
-                    ev.stopPropagation();
-                    source.queueDownload({ titleId: t.id, episodeId: e.id, label: `${t.title} S${e.season}E${e.number}`, sizeMb: 900 });
-                    toast(`Downloading S${e.season}E${e.number}`, 'ok');
-                  }}
-                >
-                  <Icon name="download" size={16} /> Download
-                </button>
-              )}
-            </div>
-          </Focusable>
-        ))}
+        {s.episodes.map((e, i) => {
+          const st = status(e);
+          return (
+            <Focusable key={e.id} as="div" focusKey={`EP-${s.number}-${i}`} onArrow={(dir) => (dir === 'up' ? (setFocus('SEASONS'), false) : true)} className="card episode-tile" onEnter={() => (onDemand(e) ? setSheetFor(e) : nav(playPath(t, e.id)))} testId={`episode-${e.season}-${e.number}`} label={`Episode ${e.number}, ${e.title}${onDemand(e) ? ', on demand' : ''}`}>
+              <div className="card-art land">
+                <Art image={e.still} />
+                <div className="land-scrim" />
+                {e.user?.played && <span className="watched-mark">Watched</span>}
+                {e.user?.progress ? <ProgressBar value={e.user.progress} className="on-art" /> : null}
+              </div>
+              <div className="ep-meta">
+                <span className="ep-num">Episode {e.number}</span>
+                <span className="card-title">{e.title}</span>
+                <span className="card-caption">{formatRuntime(e.runtimeMin)}</span>
+                <p className="ep-overview">{e.overview}</p>
+                {st ? (
+                  <span className="ep-status" data-testid={`episode-status-${e.season}-${e.number}`} role="status">
+                    <span className="avail-mark mark-wait" aria-hidden="true" /> {st}
+                  </span>
+                ) : e.availability.state !== 'ready' ? (
+                  <AvailabilityMark a={e.availability} compact />
+                ) : source.mode !== 'mock' ? null : (
+                  <button
+                    className="ep-download only-touch"
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      source.queueDownload({ titleId: t.id, episodeId: e.id, label: `${t.title} S${e.season}E${e.number}`, sizeMb: 900 });
+                      toast(`Downloading S${e.season}E${e.number}`, 'ok');
+                    }}
+                  >
+                    <Icon name="download" size={16} /> Download
+                  </button>
+                )}
+              </div>
+            </Focusable>
+          );
+        })}
       </FocusSection>
+      <Modal open={!!sheetFor} onClose={() => setSheetFor(null)} title={sheetFor ? `S${sheetFor.season} E${sheetFor.number} · ${sheetFor.title}` : ''} focusKey="EPSHEET">
+        {sheetFor && (
+          <div className="ep-sheet" data-testid="episode-sheet">
+            <p className="muted">Not on your NAS yet. Get it now (about a minute), or play and it’s fetched first.</p>
+            <FocusSection focusKey="EPSHEET-actions" className="ep-sheet-actions">
+              <Focusable className="btn btn-capsule" focusKey="EPSHEET-get" onEnter={() => (getEpisodes([sheetFor], { episodeId: sheetFor.id, season: sheetFor.season }), setSheetFor(null))} testId="episode-get">
+                <Icon name="download" size={20} /> Get this episode
+              </Focusable>
+              <Focusable className="btn btn-pill" onEnter={() => (setSheetFor(null), nav(playPath(t, sheetFor.id)))} testId="episode-play">
+                <Icon name="play" size={20} /> Get and play
+              </Focusable>
+              <Focusable className="btn btn-pill" onEnter={() => (getEpisodes(s.episodes.filter(onDemand), { season: sheetFor.season }), setSheetFor(null))} testId="episode-get-season">
+                Get season {sheetFor.season}
+              </Focusable>
+              <Focusable className="btn-text" onEnter={() => setSheetFor(null)} testId="episode-cancel">
+                Cancel
+              </Focusable>
+            </FocusSection>
+          </div>
+        )}
+      </Modal>
+      <EpSheetFocus open={!!sheetFor} />
     </div>
   );
+}
+
+function EpSheetFocus({ open }: { open: boolean }) {
+  useInitialFocus(open ? 'EPSHEET-get' : null, [open]);
+  return null;
 }
 
 function CastRow({ credits }: { credits: Credit[] }) {
@@ -513,7 +629,7 @@ function CastRow({ credits }: { credits: Credit[] }) {
       {credits.map((c, i) => (
         <Focusable key={c.personId + c.role} as="div" focusKey={`CAST-${i}`} className="card person-card" onEnter={() => nav(`/person/${encodeURIComponent(c.personId)}`)} testId={`person-${c.personId}`} label={`${c.name}, ${c.role}`}>
           <span className="person-photo">
-            <Art image={c.photo} fb="person" />
+            <Art image={c.photo} alt={c.name} fb="person" />
           </span>
           <span className="card-title">{c.name}</span>
           <span className="card-caption">{c.role}</span>

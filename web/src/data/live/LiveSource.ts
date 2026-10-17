@@ -6,6 +6,7 @@ import {
   type TitleDetail, type TitleKind, type TitleSummary,
 } from '../../../../shared/types';
 import { load, remove, save } from '../store';
+import { reauth } from '../../app/reauth';
 import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../../../shared/prewarm';
 import type { IndexEntry } from '../../../../shared/search/local-index';
 import type { MediaCaps } from '../../../../shared/quality/caps';
@@ -53,6 +54,9 @@ export function detectCaps(): Record<string, boolean> {
   };
 }
 
+/** back-off for GETs while the BFF restarts (≈ 10 s in all) */
+const RESTART_RETRY_MS = [250, 500, 750, 1000, 1500, 2000, 2000, 2000];
+
 export class HttpError extends Error {
   constructor(public status: number, message: string, public code?: string) {
     super(message);
@@ -77,7 +81,68 @@ export class LiveSource implements CinemaSource {
     }
   }
 
-  private async call<T>(path: string, init: RequestInit & { query?: Record<string, unknown> } = {}): Promise<T> {
+  /** a sign-in in progress after a "session ended" answer: every request waits for it, then carries the new session */
+  private resuming: Promise<boolean> | null = null;
+  /** called when the person gave up re-signing in (the app goes to the profile picker) */
+  onSignedOut: (() => void) | null = null;
+
+  /**
+   * Sign the same profile in again after a 401 `session_ended`: silently for a profile without a PIN / password,
+   * else through the inline sheet (app/reauth.ts). Background requests only try the silent path.
+   */
+  private async resume(background: boolean): Promise<boolean> {
+    if (this.resuming) {
+      const ok = await this.resuming;
+      // a quiet attempt (background request) could not ask: a foreground request asks now
+      if (ok || background || !this.resumingWasQuiet) return ok;
+    }
+    return this.startResume(background);
+  }
+  private resumingWasQuiet = false;
+  private startResume(background: boolean): Promise<boolean> {
+    this.resumingWasQuiet = background;
+    const p = this.profile;
+    if (!p) return Promise.resolve(false);
+    const run = (async () => {
+      // the stale session stays until a new one replaces it: a background request that can't ask leaves it, so the
+      // next foreground request finds it ended again and asks then
+      let kind = p.pinKind ?? (p.hasPin ? 'password' : 'none');
+      try {
+        const list = await this.call<Profile[]>(API.profiles, { noResume: true });
+        const now = list.find((x) => x.id === p.id);
+        if (!now) return false; // the profile was deleted
+        kind = now.pinKind ?? (now.hasPin ? 'password' : 'none');
+      } catch {
+        /* offline: try with what we knew */
+      }
+      if (kind === 'none') {
+        try {
+          await this.signIn(p.id);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+      if (background) return false;
+      let error: string | undefined;
+      for (;;) {
+        const secret = await reauth.ask(p, kind === 'pin' ? 'pin' : 'password', error);
+        if (secret === null) return false;
+        try {
+          await this.signIn(p.id, secret);
+          return true;
+        } catch (e) {
+          error = (e as Error).message || 'That didn’t work. Try again.';
+        }
+      }
+    })();
+    this.resuming = run.finally(() => (this.resuming = null));
+    return this.resuming;
+  }
+
+  private async call<T>(path: string, init: RequestInit & { query?: Record<string, unknown>; noResume?: boolean; background?: boolean; interactive?: boolean; retried?: boolean } = {}): Promise<T> {
+    // a re-sign-in is running: wait for it (this request then carries the new session)
+    if (this.resuming && !init.noResume) await this.resuming.catch(() => false);
     let url = this.base + path;
     if (init.query) {
       const qs = new URLSearchParams();
@@ -88,10 +153,39 @@ export class LiveSource implements CinemaSource {
     const headers: Record<string, string> = { accept: 'application/json' };
     if (init.body) headers['content-type'] = 'application/json';
     if (this.session) headers[SESSION_HEADER] = this.session;
-    const res = await fetch(url, { ...init, headers: { ...headers, ...(init.headers as Record<string, string>) } });
-    if (res.status === 401 && this.session) {
-      this.logout();
-      throw new HttpError(401, 'Session expired');
+    // round 10: a GET while the BFF restarts (an update: the container is down for a few seconds) waits for it to come
+    // back instead of showing "Can't reach your cinema": connection refused / 503, retried for up to ~10 s
+    const get = !init.method || init.method.toUpperCase() === 'GET';
+    let res: Response;
+    for (let i = 0; ; i++) {
+      try {
+        res = await fetch(url, { ...init, headers: { ...headers, ...(init.headers as Record<string, string>) } });
+        if (!(get && res.status === 503 && i < RESTART_RETRY_MS.length)) break;
+      } catch (e) {
+        if (!get || i >= RESTART_RETRY_MS.length || (e as Error).name === 'AbortError') throw e;
+      }
+      await new Promise((r) => setTimeout(r, RESTART_RETRY_MS[i]));
+    }
+    if (res.status === 401 && this.session && !init.noResume) {
+      let code: string | undefined;
+      let msg = 'Session expired';
+      try {
+        const j = (await res.clone().json()) as { code?: string; error?: string };
+        code = j.code;
+        msg = j.error ?? msg;
+      } catch {
+        /* not JSON */
+      }
+      // a 401 that isn't about the session (2FA step-up) is the page's to handle
+      if (code && code !== 'session_ended') throw new HttpError(401, msg, code);
+      const quiet = !!init.background || (reauth.playing && !init.interactive);
+      if (!init.retried && (await this.resume(quiet))) return this.call<T>(path, { ...init, retried: true });
+      if (!quiet) {
+        // gave up (Switch profile) or couldn't sign in: back to Who's watching
+        this.logout();
+        this.onSignedOut?.();
+      }
+      throw new HttpError(401, 'Session expired', 'session_ended');
     }
     if (!res.ok) {
       const text = await res.text().catch(() => '');
@@ -119,7 +213,12 @@ export class LiveSource implements CinemaSource {
   }
 
   async login(profileId: string, pin?: string): Promise<Profile> {
-    const r = await this.call<LoginResponse>(API.login, { method: 'POST', body: JSON.stringify({ profileId, pin }) });
+    reauth.close();
+    return this.signIn(profileId, pin);
+  }
+
+  private async signIn(profileId: string, pin?: string): Promise<Profile> {
+    const r = await this.call<LoginResponse>(API.login, { method: 'POST', body: JSON.stringify({ profileId, pin }), noResume: true });
     this.session = r.session;
     this.profile = r.profile;
     save('live.session', r.session);
@@ -152,6 +251,9 @@ export class LiveSource implements CinemaSource {
 
   getHome(): Promise<HomeData> {
     return this.call<HomeData>(API.home);
+  }
+  getCuratedCollection(id: string, o: { kind?: TitleKind; date?: string; limit?: number } = {}): Promise<{ id: string; row: Row | null; partial?: boolean }> {
+    return this.call(`/api/collections/${encodeURIComponent(id)}`, { query: { ...(o.kind ? { kind: o.kind } : {}), ...(o.date ? { date: o.date } : {}), ...(o.limit ? { limit: o.limit } : {}) } });
   }
   getKindHome(kind: TitleKind): Promise<HomeData> {
     return this.call<HomeData>(API.kindHome(kind));
@@ -377,7 +479,7 @@ export class LiveSource implements CinemaSource {
   private notifyTimer: ReturnType<typeof setInterval> | null = null;
   private async syncNotifications(): Promise<void> {
     if (!this.session) return;
-    const remote = await this.call<AppNotification[]>(API8.notifications).catch(() => null);
+    const remote = await this.call<AppNotification[]>(API8.notifications, { background: true }).catch(() => null);
     if (!remote) return;
     const local = this.notifications();
     const known = new Set(local.map((n) => n.id));
@@ -394,7 +496,7 @@ export class LiveSource implements CinemaSource {
 
   startPlayback(titleId: string, opts: { episodeId?: string; startSec?: number; audioIndex?: number; subtitleIndex?: number; burnInSubtitles?: boolean; extra?: string; lane?: Lane; maxBitrateMbps?: number; rClientMbps?: number } = {}): Promise<PlaybackSession> {
     // full capability profile (codecs, HDR, passthrough, network cap) → the BFF builds the Jellyfin DeviceProfile from it
-    return this.call(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...opts, rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps: currentCaps() }) });
+    return this.call(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...opts, rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps: currentCaps() }), interactive: true });
   }
 
   /** a session for a Google Cast receiver (H.264 + AAC, MP4/HLS): the BFF transcodes whatever it can't decode */
@@ -414,7 +516,7 @@ export class LiveSource implements CinemaSource {
       void fetch(`${this.base}${API.report}`, { method: 'POST', keepalive: true, body, headers: { 'content-type': 'application/json', [SESSION_HEADER]: this.session } }).catch(() => {});
       return;
     }
-    await this.call(API.report, { method: 'POST', body });
+    await this.call(API.report, { method: 'POST', body, background: true });
   }
 
 
@@ -447,7 +549,7 @@ export class LiveSource implements CinemaSource {
   }
 
   async typeaheadEntries(): Promise<IndexEntry[]> {
-    return this.call<IndexEntry[]>(API.index);
+    return this.call<IndexEntry[]>(API.index, { background: true });
   }
   async markWatched(title: TitleSummary, watched: boolean, episodeId?: string): Promise<void> {
     await this.call(API.watched, { method: 'POST', body: JSON.stringify({ titleId: title.id, watched, episodeId }) });

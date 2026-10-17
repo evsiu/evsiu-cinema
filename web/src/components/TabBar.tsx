@@ -59,6 +59,9 @@ export function TabBar() {
     return () => (io.disconnect(), s.remove());
   }, []);
   const active = (p: string) => (p === '/' ? loc.pathname === '/' : loc.pathname.startsWith(p));
+  // round 10 (TV audit): the top bar is hidden in the 10-foot layout (sidebar only) — its controls must not be D-pad
+  // targets there (Up from a title's buttons used to land on an invisible tab and focus was lost)
+  const tv = typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv');
   return (
     <>
       <header className={`tabbar-wrap${scrolled ? ' scrolled' : ''}`} data-testid="tabbar">
@@ -70,7 +73,7 @@ export function TabBar() {
           <span className="brand-word">evsiu</span>
           <span className="brand-sub">Cinema</span>
         </div>
-        <FocusSection as="nav" focusKey="TABS" className="tabbar glass" ariaLabel="Main">
+        <FocusSection as="nav" focusKey="TABS" className="tabbar glass" ariaLabel="Main" focusable={!tv}>
           {TABS.map((t) => (
             <Focusable
               key={t.path}
@@ -82,18 +85,19 @@ export function TabBar() {
               label={t.label}
               testId={`tab-${t.label.toLowerCase().replace(' ', '')}`}
               onArrow={(dir) => dir !== 'up'}
+              focusable={!tv}
             >
               {t.iconOnly ? <Icon name={t.icon} size={22} /> : t.label}
             </Focusable>
           ))}
         </FocusSection>
-        <FocusSection focusKey="TOPRIGHT" className="top-right">
-          <TopSearch />
-          <Focusable className="icon-btn glass" focusKey="TOP-bell" label={`Notifications${unread ? `, ${unread} unread` : ''}`} onEnter={() => nav('/settings#notifications')}>
+        <FocusSection focusKey="TOPRIGHT" className="top-right" focusable={!tv}>
+          {!tv && <TopSearch />}
+          <Focusable className="icon-btn glass" focusKey="TOP-bell" focusable={!tv} label={`Notifications${unread ? `, ${unread} unread` : ''}`} onEnter={() => nav('/settings#notifications')}>
             <Icon name="bell" size={20} />
             {unread > 0 && <span className="dot-seal" aria-hidden="true" />}
           </Focusable>
-          <Focusable className="avatar-btn" focusKey="TOP-avatar" label={`Profile ${profile?.name ?? ''}, switch profile`} onEnter={() => nav('/profiles')} testId="avatar">
+          <Focusable className="avatar-btn" focusKey="TOP-avatar" focusable={!tv} label={`Profile ${profile?.name ?? ''}, switch profile`} onEnter={() => nav('/profiles')} testId="avatar">
             {profile ? <ProfileAvatar p={profile} className="tb-avatar" deferred /> : null}
           </Focusable>
         </FocusSection>

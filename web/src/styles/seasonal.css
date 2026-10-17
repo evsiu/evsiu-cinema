@@ -1,0 +1,165 @@
+/* Seasonal decorations + collections (SeasonalDecor / SeasonalRows / SeasonalHub). Taliesin: warm darks, geometric
+   ornament, restraint — an accent and a small mark, never a costume. Original art only. */
+
+/* ---------- season accents ---------- */
+.season-halloween { --season-a: #e0893a; --season-b: #a8502a; }
+.season-christmas { --season-a: #4f8f6a; --season-b: #d4b062; }
+.season-valentine { --season-a: #d0607a; --season-b: #f0b8c4; }
+.season-newyear { --season-a: #d4b062; --season-b: #95afb7; }
+.season-harvest { --season-a: #c98a4b; --season-b: #9da073; }
+.season-heritage { --season-a: #c9a14a; --season-b: #b16456; }
+.season-awards { --season-a: #d4b062; --season-b: #e6e1d7; }
+.season-spring { --season-a: #8fb57a; --season-b: #e7a6b8; }
+.season-pride { --season-a: #b38bd1; --season-b: #4da6b5; }
+.season-summer { --season-a: #e3b270; --season-b: #4da6b5; }
+.season-school { --season-a: #95afb7; --season-b: #db8675; }
+:root[data-theme='day'] .season-halloween { --season-a: #a85a1c; --season-b: #7a3a1c; }
+:root[data-theme='day'] .season-christmas { --season-a: #2f6b4f; --season-b: #9a7a2c; }
+:root[data-theme='day'] .season-valentine { --season-a: #a83a55; --season-b: #c97488; }
+:root[data-theme='day'] .season-newyear,
+:root[data-theme='day'] .season-awards { --season-a: #8a6a1c; --season-b: #2d6aa8; }
+
+.season-ornament { color: var(--season-a, var(--seal)); flex: none; --season-bg: var(--bg); }
+
+/* ---------- decorated rows ---------- */
+.collection-lane { position: relative; min-height: 1px; }
+.seasonal-row.decorated .row-ornament {
+  position: absolute;
+  left: var(--gutter);
+  top: -0.2rem;
+  width: 2rem;
+  height: 2rem;
+  pointer-events: none;
+  z-index: 1;
+}
+.seasonal-row.decorated .row-head { padding-left: calc(var(--gutter) + 2.7rem); }
+.seasonal-row.decorated .row-title,
+.seasonal-row.decorated .row-title-link { color: var(--season-a); }
+.seasonal-row.decorated .row-note { color: var(--ink2); }
+.seasonal-row.decorated .card.is-focused .card-art { box-shadow: 0 0 0 3px var(--season-a), var(--shadow); }
+
+/* ---------- the seasonal section on Home ---------- */
+.seasonal-section { position: relative; margin-bottom: 0.6rem; }
+.seasonal-hub-row { padding: 0 var(--gutter); margin-bottom: 1.6rem; }
+.seasonal-hub-tile {
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+  width: min(44rem, 100%);
+  padding: 0.9rem 1.3rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--line2);
+  background: linear-gradient(100deg, var(--surface), var(--bg2));
+  color: var(--ink);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: transform var(--t-focus) var(--ease), border-color var(--t-focus) var(--ease);
+}
+.seasonal-section.decorated .seasonal-hub-tile { border-color: var(--season-a); background: linear-gradient(100deg, var(--surface) 55%, color-mix(in srgb, var(--season-a) 14%, var(--surface))); }
+@supports not (background: color-mix(in srgb, red 10%, blue)) {
+  .seasonal-section.decorated .seasonal-hub-tile { background: linear-gradient(100deg, var(--surface), var(--bg2)); }
+}
+.seasonal-hub-tile.is-focused,
+.seasonal-hub-tile:hover { transform: scale(1.02); border-color: var(--ink); }
+.hub-text { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; flex: 1; }
+.hub-kicker { font-size: 0.72rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink2); }
+.hub-title { font-family: var(--font-display); font-size: 1.35rem; font-weight: 500; }
+.seasonal-section.decorated .hub-title { color: var(--season-a); }
+.hub-sub { color: var(--ink2); font-size: 0.85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hub-go { font-size: 1.8rem; color: var(--ink2); }
+
+/* ---------- ambient backdrop: a dozen motes, transform/opacity only ---------- */
+.seasonal-backdrop {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+  contain: strict;
+}
+.seasonal-backdrop .mote {
+  position: absolute;
+  top: 100%;
+  border-radius: 50%;
+  background: var(--season-a);
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: mote-rise 30s linear infinite;
+}
+.seasonal-backdrop.season-christmas .mote,
+.seasonal-backdrop.season-newyear .mote { top: -2%; background: var(--season-b); animation-name: mote-fall; }
+.seasonal-backdrop.season-christmas .mote { background: #e6e1d7; border-radius: 1px; }
+.seasonal-backdrop.season-valentine .mote,
+.seasonal-backdrop.season-spring .mote { top: -2%; border-radius: 1px 50%; background: var(--season-b); animation-name: mote-fall; }
+@keyframes mote-rise {
+  0% { transform: translate3d(0, 0, 0); opacity: 0; }
+  10% { opacity: 0.22; }
+  90% { opacity: 0.12; }
+  100% { transform: translate3d(3vw, -105vh, 0); opacity: 0; }
+}
+@keyframes mote-fall {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg); opacity: 0; }
+  10% { opacity: 0.22; }
+  90% { opacity: 0.14; }
+  100% { transform: translate3d(-4vw, 105vh, 0) rotate(180deg); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .seasonal-backdrop { display: none; }
+}
+html.glass-lite .seasonal-backdrop { display: none; }
+
+/* ---------- lanes footer ---------- */
+.collections-more { padding: 0 var(--gutter); margin: 0.4rem 0 2.6rem; }
+
+/* ---------- the hub ---------- */
+.collections-hub .hub-top { display: flex; gap: 1rem; align-items: center; padding: 0 var(--gutter); margin-bottom: 1rem; flex-wrap: wrap; }
+.collections-hub .hub-search { flex: 1; min-width: 14rem; max-width: 40rem; margin: 0; border: 1px solid var(--line2); border-radius: 999px; padding: 0.55rem 1.2rem; background: var(--surface); }
+.collections-hub .hub-search.is-focused { border-color: var(--ink); }
+.collections-hub .hub-search input { width: 100%; background: none; border: 0; color: var(--ink); font: inherit; outline: none; }
+.hub-group { margin-bottom: 2.2rem; }
+.hub-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: 0.9rem;
+  padding: 0 var(--gutter);
+}
+.collection-tile {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.8rem 0.9rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  min-width: 0;
+  transition: transform var(--t-focus) var(--ease), border-color var(--t-focus) var(--ease);
+}
+.collection-tile.is-focused,
+.collection-tile:hover { transform: scale(1.03); border-color: var(--ink2); }
+.collection-tile[class*='season-'] { border-color: var(--season-a); }
+.collection-tile svg { flex: none; }
+.tile-text { display: flex; flex-direction: column; min-width: 0; gap: 0.2rem; }
+.tile-title { font-family: var(--font-display); font-weight: 500; font-size: 1.05rem; }
+.tile-sub { font-size: 0.8rem; color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.collections-strip .row-track { gap: 0.9rem; }
+.group-tile { width: 17rem; flex: none; }
+.hub-empty { padding: 0 var(--gutter); }
+
+/* ---------- one collection ---------- */
+.curated-page { position: relative; }
+.curated-head { display: flex; align-items: center; gap: 1.2rem; padding: calc(var(--tab-h) + 3rem) var(--gutter) 1.4rem; position: relative; z-index: 1; }
+.curated-head .page-title { margin: 0; padding: 0; }
+.curated-head .kicker { text-transform: uppercase; letter-spacing: 0.14em; font-size: 0.75rem; color: var(--ink2); margin: 0 0 0.3rem; }
+.curated-page[class*='season-'] .page-title { color: var(--season-a); }
+.curated-empty { padding: 0 var(--gutter); }
+
+@media (max-width: 760px) {
+  .hub-grid { grid-template-columns: 1fr; }
+  .seasonal-hub-tile { width: 100%; }
+  .group-tile { width: 14rem; }
+  .seasonal-row.decorated .row-ornament { width: 1.5rem; height: 1.5rem; }
+  .seasonal-row.decorated .row-head { padding-left: calc(var(--gutter) + 2rem); }
+}

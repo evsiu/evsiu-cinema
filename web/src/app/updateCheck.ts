@@ -42,3 +42,28 @@ export function startUpdateCheck(opts: { everyMs?: number; isBusy?: () => boolea
   };
   void check();
 }
+
+/**
+ * A code-split chunk failed to load: almost always a page opened before an update asking for a chunk the new build no
+ * longer has. Reload the same URL once (into the new build) instead of leaving the route broken; a second failure
+ * within a minute is a real network problem and is left to the page's error state.
+ */
+export function recoverFromStaleChunk(): boolean {
+  if (location.protocol !== 'http:' && location.protocol !== 'https:') return false;
+  const KEY = 'evsiu.cinema.chunkReloadAt';
+  try {
+    const last = Number(sessionStorage.getItem(KEY) ?? 0);
+    if (Date.now() - last < 60_000) return false;
+    sessionStorage.setItem(KEY, String(Date.now()));
+  } catch {
+    return false;
+  }
+  // never in the middle of a film
+  if (document.querySelector('[data-testid="video-player"]')) return false;
+  location.reload();
+  return true;
+}
+
+if (typeof window !== 'undefined') window.addEventListener('vite:preloadError', (e) => {
+  if (recoverFromStaleChunk()) e.preventDefault();
+});

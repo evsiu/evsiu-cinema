@@ -1,0 +1,90 @@
+// Round 10: the player's volume slider (web / desktop): hover-expands from the speaker, a click / ↑ ↓ / the mouse wheel
+// change the media element's volume (ramped, no clicks), the level is a fill, and it persists across a reload
+// (localStorage + the profile setting). Phones keep Mute only (iOS has no page-controlled volume).
+import { expect, test, type Page } from '@playwright/test';
+
+async function signIn(page: Page) {
+  await page.goto('/profiles?mockSpeed=6');
+  await page.evaluate(() => localStorage.clear());
+  await page.goto('/profiles?mockSpeed=6');
+  await page.getByTestId('profile-edison').click();
+  for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
+  await expect(page.getByTestId('home')).toBeVisible();
+}
+const media = (page: Page) => page.evaluate(() => {
+  const v = (window as unknown as { __evsiuPlayer?: { video: HTMLVideoElement } }).__evsiuPlayer?.video;
+  return v ? { t: v.currentTime, vol: Math.round(v.volume * 100), muted: v.muted } : null;
+});
+const play = async (page: Page) => {
+  await page.goto('/play/m-meridian?restart=1');
+  await expect.poll(async () => (await media(page))?.t ?? 0, { timeout: 20_000 }).toBeGreaterThan(0.3);
+};
+
+test('player volume: hover expands the slider; click, ↑/↓ and the wheel set the volume; it persists after a reload', async ({ page }) => {
+  await signIn(page);
+  await play(page);
+  const vol = page.getByTestId('vp-volume');
+  await page.mouse.move(500, 500);
+  await expect(vol).toBeVisible();
+  const slider = page.getByTestId('vp-volume-slider');
+  expect(await slider.evaluate((e) => e.getBoundingClientRect().width)).toBeLessThan(4); // collapsed
+  await vol.hover();
+  await expect.poll(() => slider.evaluate((e) => e.getBoundingClientRect().width), { timeout: 2000 }).toBeGreaterThan(100);
+  await page.waitForTimeout(350); // the expand transition (220 ms) has settled
+  // a click at 30 % of the track
+  const track = slider.locator('.vol-track');
+  const box = (await track.boundingBox())!;
+  await page.mouse.click(box.x + box.width * 0.3, box.y + box.height / 2);
+  await expect(slider).toHaveAttribute('aria-valuenow', '30');
+  await expect.poll(async () => (await media(page))!.vol, { timeout: 2000 }).toBe(30);
+  // the fill shows it
+  expect(await page.getByTestId('vp-volume-fill').evaluate((e) => getComputedStyle(e).transform)).toMatch(/matrix\(0\.3, 0, 0, 1/);
+  // ↑ / ↓ while the slider has focus (5 % steps)
+  await slider.focus();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expect(slider).toHaveAttribute('aria-valuenow', '20');
+  await expect.poll(async () => (await media(page))!.vol, { timeout: 2000 }).toBe(20);
+  await expect(page.getByTestId('player-strip')).toHaveCount(0); // Down didn't open the tab strip
+  await page.keyboard.press('ArrowUp');
+  await expect(slider).toHaveAttribute('aria-valuenow', '25');
+  // the wheel over it
+  await vol.hover();
+  await page.mouse.wheel(0, -100);
+  await expect(slider).toHaveAttribute('aria-valuenow', '30');
+  await expect.poll(async () => (await media(page))!.vol, { timeout: 2000 }).toBe(30);
+  // smooth: a big jump passes through intermediate levels (no click)
+  const steps = await page.evaluate(async () => {
+    const v = (window as unknown as { __evsiuPlayer: { video: HTMLVideoElement } }).__evsiuPlayer.video;
+    const seen: number[] = [];
+    const k = setInterval(() => seen.push(Math.round(v.volume * 100)), 16);
+    (document.querySelector('[data-testid="vp-mute"]') as HTMLElement).click();
+    await new Promise((r) => setTimeout(r, 400));
+    clearInterval(k);
+    return seen;
+  });
+  expect(steps.some((x) => x > 0 && x < 30)).toBe(true);
+  expect((await media(page))!.muted).toBe(true);
+  await expect(page.getByTestId('vp-mute')).toHaveAttribute('aria-label', 'Unmute');
+  await page.getByTestId('vp-mute').click();
+  await expect.poll(async () => (await media(page))!, { timeout: 2000 }).toMatchObject({ vol: 30, muted: false });
+  // persists: this device (localStorage) and the profile setting
+  await page.waitForTimeout(600);
+  await page.reload();
+  await expect.poll(async () => (await media(page))?.t ?? 0, { timeout: 20_000 }).toBeGreaterThan(0.3);
+  expect((await media(page))!).toMatchObject({ vol: 30, muted: false });
+  await expect(page.getByTestId('vp-volume-slider')).toHaveAttribute('aria-valuenow', '30');
+  const prof = await page.evaluate(() => Object.entries(localStorage).find(([k, v]) => !k.endsWith('player.volume') && v.includes('playerVolume'))?.[1] ?? '');
+  expect(prof).toContain('"playerVolume":30');
+});
+
+test('player volume on a phone: Mute only, no slider', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
+  const page = await ctx.newPage();
+  await signIn(page);
+  await play(page);
+  await page.getByTestId('video-player').click();
+  await expect(page.getByTestId('vp-mute')).toBeVisible();
+  await expect(page.getByTestId('vp-volume-slider')).toHaveCount(0);
+  await ctx.close();
+});

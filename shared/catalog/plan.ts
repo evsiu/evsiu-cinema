@@ -12,8 +12,20 @@ export interface DiscoverQuery {
   /** TMDB genre ids, pipe = OR */
   genres?: string;
   keywords?: string;
-  sortBy: 'popularity.desc';
+  sortBy: 'popularity.desc' | 'vote_average.desc' | 'vote_count.desc';
   voteCountGte?: number;
+  // ---- collections (shared/catalog/collections.ts) ----
+  /** TMDB company id (films; Seerr's `studio` takes one) */
+  company?: number;
+  /** TMDB network id (series) */
+  network?: number;
+  excludeKeywords?: string;
+  runtimeGte?: number;
+  runtimeLte?: number;
+  voteAverageGte?: number;
+  voteCountLte?: number;
+  /** original language (ISO 639-1) */
+  language?: string;
   /** release / first-air date window (ISO yyyy-mm-dd) */
   dateGte?: string;
   dateLte?: string;

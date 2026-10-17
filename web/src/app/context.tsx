@@ -79,6 +79,13 @@ export function AppProvider({ source, children }: { source: CinemaSource; childr
     },
     [source],
   );
+  // round 10: the person gave up re-signing in after a "session ended" (Switch profile): back to Who's watching
+  useEffect(() => {
+    const s = source as CinemaSource & { onSignedOut?: (() => void) | null };
+    if (!('onSignedOut' in s)) return;
+    s.onSignedOut = () => setProfile(null);
+    return () => void (s.onSignedOut = null);
+  }, [source, setProfile]);
   const setSettings = useCallback(
     (s: Settings) => {
       source.saveSettings(s);

@@ -195,6 +195,17 @@ function certDetail(c: (typeof CERT_FIXTURES)[number]) {
     : { ...base, name: c.title, firstAirDate: '2021-03-01', episodeRunTime: [22], numberOfSeasons: 1, seasons: [], status: 'Returning Series', contentRatings: { results: [{ iso_3166_1: 'DE', rating: '12' }, ...(c.cert ? [{ iso_3166_1: 'US', rating: c.cert }] : [])] }, credits: { cast: [], crew: [] } };
 }
 
+/** a discover-pool series (not on the NAS): two seasons of four episodes */
+function fixtureSeries(id: number) {
+  const n = id - 970000;
+  return {
+    id, name: `Fixture Series ${n}`, originalName: `Fixture Series ${n}`, overview: 'Placeholder fixture title.', posterPath: `/fx${id}.jpg`, backdropPath: `/fxb${id}.jpg`, genres: [{ id: 18, name: 'Drama' }],
+    voteAverage: 7.1, popularity: 300, originalLanguage: 'en', firstAirDate: '2023-09-01', episodeRunTime: [45], numberOfSeasons: 2, status: 'Returning Series',
+    seasons: [1, 2].map((sn) => ({ id: 8000 + sn, airDate: '2024-01-01', episodeCount: 4, name: `Season ${sn}`, overview: '', posterPath: null, seasonNumber: sn })),
+    contentRatings: { results: [{ iso_3166_1: 'US', rating: 'TV-14' }] }, credits: { cast: [], crew: [] }, relatedVideos: [], mediaInfo: undefined,
+  };
+}
+
 /** Deterministic discover pages: a pool of 60 placeholder titles per media type, so services overlap (badges) */
 export function fakeDiscover(kind: 'movie' | 'tv', q: Record<string, string>) {
   const page = Number(q.page ?? 1);
@@ -489,6 +500,7 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     return reply.code(204).send();
   });
   jf.post<{ Params: { id: string } }>('/UserItems/:id/Rating', async (req) => ({ Likes: true, Played: false, Key: 'k', ItemId: req.params.id }));
+  jf.delete<{ Params: { id: string } }>('/UserItems/:id/Rating', async (req) => ({ Played: false, Key: 'k', ItemId: req.params.id }));
   jf.get('/Videos/:id/stream', async (req, reply) => {
     const body = opts.media?.body ?? Buffer.alloc(1000, 7);
     const type = opts.media?.type ?? 'video/mp4';
@@ -596,6 +608,11 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
   });
   // a season's episodes (Low Tide 900101: 6 per season, all aired) — the title page lists the ones not on the NAS
   se.get<{ Params: { id: string; n: string } }>('/api/v1/tv/:id/season/:n', async (req, reply) => {
+    const sid = Number(req.params.id);
+    if (sid >= 970000 && sid < 970120) {
+      const sn = Number(req.params.n);
+      return { id: 8000 + sn, seasonNumber: sn, name: `Season ${sn}`, airDate: '2024-01-01', episodes: Array.from({ length: 4 }, (_, i) => ({ id: sid * 10 + sn * 100 + i + 1, seasonNumber: sn, episodeNumber: i + 1, name: `Chapter ${sn}.${i + 1}`, overview: 'Fixture episode.', airDate: '2024-01-0' + (i + 1), stillPath: null })) };
+    }
     if (req.params.id !== '900101') return reply.code(404).send({ message: 'Unable to retrieve season.' });
     const n = Number(req.params.n);
     return { id: 7000 + n, seasonNumber: n, name: `Season ${n}`, airDate: '2025-01-01', episodes: Array.from({ length: 6 }, (_, i) => ({ id: 70000 + n * 100 + i + 1, seasonNumber: n, episodeNumber: i + 1, name: `Tide ${n}.${i + 1}`, overview: '', airDate: '2025-01-0' + (i + 1), stillPath: null })) };
@@ -626,7 +643,11 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
   se.get<{ Params: { id: string } }>('/api/v1/tv/:id', async (req, reply) => {
     const cf = certFixture('tv', Number(req.params.id));
     if (cf) return certDetail(cf);
-    return req.params.id === '900101' ? { ...(f('tv-lowtide') as object), relatedVideos: [{ url: 'https://www.youtube.com/watch?v=LowTide_T1', key: 'LowTide_T1', name: 'Season 1 Teaser', size: 1080, type: 'Teaser', site: 'YouTube' }] } : reply.code(404).send({ message: 'Unable to retrieve series.' });
+    if (req.params.id === '900101') return { ...(f('tv-lowtide') as object), relatedVideos: [{ url: 'https://www.youtube.com/watch?v=LowTide_T1', key: 'LowTide_T1', name: 'Season 1 Teaser', size: 1080, type: 'Teaser', site: 'YouTube' }] };
+    // round 10: the discover pool's "Fixture Series N" (970000–970119) open as real, not-on-the-NAS shows (2 seasons)
+    const id = Number(req.params.id);
+    if (id >= 970000 && id < 970120) return fixtureSeries(id);
+    return reply.code(404).send({ message: 'Unable to retrieve series.' });
   });
   se.get('/api/v1/movie/:id/recommendations', async () => f('recommendations'));
   se.get('/api/v1/person/:id', async () => f('person'));

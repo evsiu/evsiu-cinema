@@ -7,6 +7,7 @@ import { GenreTile, TitleGrid } from '../components/cards';
 import { Icon } from '../components/Icon';
 import { Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
+import { CollectionsStrip } from '../components/SeasonalHub';
 
 type Opt = { v: string; label: string };
 const FILTERS: { key: keyof BrowseFilters | 'is4k'; label: string; opts: Opt[] }[] = [
@@ -105,6 +106,7 @@ export function BrowsePage() {
           ))}
         </div>
       </FocusSection>
+      <CollectionsStrip />
       <FocusSection focusKey="FILTERS" className="filter-bar" row testId="filter-bar">
         <Icon name="filter" size={20} />
         {FILTERS.map((x) => {

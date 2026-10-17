@@ -35,6 +35,11 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
     const wait = limiter.take(cls, who);
     if (wait) throw new HttpError(429, 'Too many requests — slow down a little.', wait, 'rate_limited');
   };
+  /** sign a profile out everywhere (except `keep`): sessions and their stream links */
+  const revoke = (userId: string, keep?: string) => {
+    for (const x of [...catalog.sessions.values()]) if (x.userId === userId && x.id !== keep) catalog.playTokens.revokeSession(x.id);
+    catalog.sessions.revokeUser(userId, keep);
+  };
   const actorOf = (req: FastifyRequest, s: Session): Actor => ({ id: s.userId, name: s.profile.name, ip: ip(req) });
 
   const twoFactor = (s: Session): TwoFactorStatus => {
@@ -115,11 +120,16 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
   });
   app.patch<{ Params: { id: string }; Body: Record<string, unknown> }>('/api/admin/profiles/:id', async (req) => {
     const s = adminSession(req);
-    return admin.update(actorOf(req, s), req.params.id, req.body);
+    const p = await admin.update(actorOf(req, s), req.params.id, req.body);
+    // a new / removed PIN (the Jellyfin password): every other device signed in to that profile signs in again
+    if (req.body && 'pin' in req.body) revoke(req.params.id, s.id);
+    return p;
   });
   app.delete<{ Params: { id: string } }>('/api/admin/profiles/:id', async (req) => {
     const s = adminSession(req);
-    return admin.remove(actorOf(req, s), req.params.id);
+    const r = await admin.remove(actorOf(req, s), req.params.id);
+    revoke(req.params.id);
+    return r;
   });
   // a profile picture: the admin for anyone, everyone for themselves
   app.post<{ Params: { id: string }; Body: { image: string | null } }>('/api/profiles/:id/image', { bodyLimit: 6 * 1024 * 1024 }, async (req) => {
@@ -128,7 +138,10 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
     const acting = self ? s : adminSession(req);
     limit('admin', acting.userId);
     const p = await admin.setImage(actorOf(req, acting), req.params.id, req.body?.image ?? null);
-    if (self) s.profile = { ...s.profile, image: p.image };
+    if (self) {
+      s.profile = { ...s.profile, image: p.image };
+      catalog.sessions.save(s);
+    }
     return p;
   });
 
@@ -240,6 +253,7 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
     state.enableTotp(s.userId, step);
     pending.delete(s.userId);
     s.mfaAt = Date.now();
+    catalog.sessions.save(s);
     state.audit.add({ actor: s.userId, actorName: s.profile.name, action: '2fa.enrol', ip: ip(req), ok: true });
     return twoFactor(s);
   });
@@ -253,6 +267,7 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
     state.audit.add({ actor: s.userId, actorName: s.profile.name, action: '2fa.verify', ip: ip(req), ok });
     if (!ok) throw new HttpError(400, 'That code didn’t match (each code works once).');
     s.mfaAt = Date.now();
+    catalog.sessions.save(s);
     return twoFactor(s);
   });
   app.post<{ Body: { code: string } }>(API.twoFactorDisable, async (req) => {
@@ -264,6 +279,7 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
     if (step === null || !state.useTotpStep(s.userId, step)) throw new HttpError(400, 'That code didn’t match');
     state.clearTotp(s.userId);
     s.mfaAt = undefined;
+    catalog.sessions.save(s);
     state.audit.add({ actor: s.userId, actorName: s.profile.name, action: '2fa.disable', ip: ip(req), ok: true });
     return twoFactor(s);
   });

@@ -1,0 +1,274 @@
+// Round 10: trailer previews against the real BFF (MODE=live, fake Jellyfin + Seerr) with a stubbed YouTube IFrame API.
+//  1. reveal timing: YouTube starts 3 s early (start=3) and is shown only once getCurrentTime() ≥ start + 3 with the state
+//     still PLAYING (its centred play/pause chrome lingers ~2–3 s); BUFFERING / PAUSED hide it at once, and it comes
+//     back only after 3 s of continuous playing; the player box is scaled 1.08;
+//  2. sound (Settings → Preview sound, on by default): after a user activation, unMute + a setVolume ramp 0 → 60 over
+//     ~400 ms after the reveal; the toggle ramps it out and is saved as the setting; without an activation (or when
+//     YouTube stays muted) the preview stays muted and the toggle is there — one click enables sound;
+//  3. expanded-tile previews: sound only after 2 s of focus on the card; muted (ramped out) when focus moves on.
+import { expect, test, type Page } from '@playwright/test';
+
+async function signIn(page: Page) {
+  await page.goto('/profiles');
+  await page.getByTestId('profile-edison').click();
+  await page.getByTestId('pin-dots').waitFor();
+  if (await page.getByTestId('pin-password').count()) {
+    await page.getByTestId('pin-password').fill('1234');
+    await page.getByTestId('pin-password-go').click();
+  } else for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
+  await expect(page.getByTestId('home')).toBeVisible();
+}
+
+/** sign in through the API (no click or key on the page: the document has no user activation) */
+async function signInQuiet(page: Page) {
+  const r = await page.request.post('/api/login', { data: { profileId: (await (await page.request.get('/api/profiles')).json()).find((p: { name: string }) => p.name === 'Edison').id, pin: '1234' } });
+  const j = await r.json();
+  await page.addInitScript((x) => {
+    localStorage.setItem('evsiu.cinema.live.session', JSON.stringify(x.session));
+    localStorage.setItem('evsiu.cinema.live.profile', JSON.stringify(x.profile));
+  }, j);
+  // headless Chromium reports navigator.userActivation.hasBeenActive = true on every page: the app's e2e hook says
+  // "no activation yet" until the first real click / key
+  await page.addInitScript(() => {
+    const w = window as unknown as { __evsiuNoActivation?: boolean };
+    w.__evsiuNoActivation = true;
+    const clear = () => (w.__evsiuNoActivation = false);
+    addEventListener('pointerdown', clear, true);
+    addEventListener('keydown', clear, true);
+  });
+}
+
+// a scriptable YouTube player: state changes are fired by the test, the clock (`t`) advances only while "playing"
+const YT_STUB = `
+window.__ytLog = [];
+window.YT = { PlayerState: { ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3 }, Player: function (el, o) {
+  var f = document.createElement('iframe'); f.src = 'about:blank'; f.setAttribute('data-stub', 'yt');
+  el.parentNode.replaceChild(f, el);
+  var self = { t: o.playerVars.start, d: 120, muted: true, stickyMute: !!window.__ytStickyMute, vol: 100, playing: false,
+    getIframe: function () { return f; },
+    mute: function () { self.muted = true; window.__ytLog.push('mute'); },
+    unMute: function () { if (!self.stickyMute) self.muted = false; window.__ytLog.push('unMute'); },
+    isMuted: function () { return self.muted; },
+    setVolume: function (v) { self.vol = v; window.__ytLog.push('vol:' + v); },
+    playVideo: function () {}, getCurrentTime: function () { return self.t; }, getDuration: function () { return self.d; }, destroy: function () { f.remove(); } };
+  var tick = setInterval(function () { if (self.playing) self.t += 0.1; }, 100);
+  window.__yt = { p: self, o: o, fire: function (s) { self.playing = s === 1; o.events.onStateChange({ data: s }); } };
+  setTimeout(function () { o.events.onReady({ target: self }); }, 30);
+  return self;
+} };
+if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
+
+type W = { __yt?: { p: { t: number; muted: boolean; vol: number }; o: { playerVars: { start: number } }; fire: (s: number) => void }; __ytLog: string[] };
+
+async function stubYouTube(page: Page, opts: { stickyMute?: boolean } = {}) {
+  if (opts.stickyMute) await page.addInitScript(() => ((window as unknown as { __ytStickyMute: boolean }).__ytStickyMute = true));
+  await page.route('https://www.youtube.com/iframe_api', (r) => r.fulfill({ contentType: 'text/javascript', body: YT_STUB }));
+  await page.route(/\/api\/(title|trailer)\//, async (route) => {
+    const res = await route.fetch();
+    const j = await res.json();
+    const yt = { kind: 'youtube', key: 'stubKey123' };
+    if ('trailer' in j && !('id' in j)) return route.fulfill({ json: { trailer: yt } });
+    return route.fulfill({ json: { ...j, trailer: yt, preview: undefined } });
+  });
+}
+const yt = (page: Page) => page.evaluate(() => {
+  const w = window as unknown as W;
+  return w.__yt ? { t: w.__yt.p.t, muted: w.__yt.p.muted, vol: w.__yt.p.vol, start: w.__yt.o.playerVars.start, log: w.__ytLog } : null;
+});
+const fire = (page: Page, s: number) => page.evaluate((x) => (window as unknown as W).__yt!.fire(x), s);
+const openTitle = async (page: Page) => {
+  await page.goto('/title/movie/tmdb-movie-900001?glass=full');
+  await expect(page.getByTestId('title-page')).toBeVisible();
+  await expect.poll(() => yt(page).then((x) => !!x), { timeout: 8000 }).toBe(true);
+};
+
+test('YouTube preview: starts 3 s early, shows only after 3 s of PLAYING, hides at once on BUFFERING / PAUSED', async ({ page }) => {
+  await stubYouTube(page);
+  await signInQuiet(page);
+  await openTitle(page);
+  const pv = page.getByTestId('title-preview');
+  expect((await yt(page))!.start).toBe(3);
+  expect(await pv.locator('.tp-player').evaluate((e) => getComputedStyle(e).transform)).toBe('matrix(1.08, 0, 0, 1.08, 0, 0)');
+  await fire(page, 1); // PLAYING at t = 3
+  // at 3 + 2 s of playing it is still hidden (YouTube's chrome would still be up)
+  await expect.poll(async () => (await yt(page))!.t, { timeout: 5000 }).toBeGreaterThan(5);
+  await expect(pv).toHaveAttribute('data-phase', 'loading');
+  expect(await pv.evaluate((e) => getComputedStyle(e).opacity)).toBe('0');
+  // ≥ 6 s: shown (polled every 250 ms), crossfade 600 ms
+  await expect(pv).toHaveAttribute('data-phase', 'on', { timeout: 3000 });
+  expect((await yt(page))!.t).toBeGreaterThanOrEqual(6);
+  expect(await pv.evaluate((e) => getComputedStyle(e).transitionDuration)).toBe('0.6s');
+  // BUFFERING → hidden at once
+  await fire(page, 3);
+  await expect(pv).toHaveAttribute('data-phase', 'hidden', { timeout: 400 });
+  // playing again: not before 3 s of continuous playing
+  const resumedAt = (await yt(page))!.t;
+  await fire(page, 1);
+  await page.waitForTimeout(1500);
+  await expect(pv).toHaveAttribute('data-phase', 'hidden');
+  await expect(pv).toHaveAttribute('data-phase', 'on', { timeout: 3500 });
+  expect((await yt(page))!.t).toBeGreaterThanOrEqual(resumedAt + 3);
+  // PAUSED → hidden at once, too
+  await fire(page, 2);
+  await expect(pv).toHaveAttribute('data-phase', 'hidden', { timeout: 400 });
+});
+
+test('preview sound: after a user activation it is ramped in after the reveal; the toggle ramps it out and is saved', async ({ page }) => {
+  await stubYouTube(page);
+  await signIn(page);
+  await openTitle(page);
+  await page.keyboard.press('Shift'); // a user activation on this page (a remote press on a TV)
+  await page.evaluate(() => ((window as unknown as W).__yt!.p.t = 5.5));
+  await fire(page, 1);
+  await expect(page.getByTestId('title-preview')).toHaveAttribute('data-phase', 'on', { timeout: 4000 });
+  await expect.poll(async () => (await yt(page))!.vol, { timeout: 2000 }).toBe(60);
+  const s = (await yt(page))!;
+  expect(s.muted).toBe(false);
+  // a ramp, not a jump: several setVolume steps between 0 and 60, after the unMute
+  const vols = s.log.slice(s.log.indexOf('unMute')).filter((x) => x.startsWith('vol:')).map((x) => Number(x.slice(4)));
+  expect(vols[0]).toBe(0);
+  expect(vols.filter((v) => v > 0 && v < 60).length).toBeGreaterThanOrEqual(4);
+  // the toggle: ramp out, then mute; saved as the setting
+  await expect(page.getByTestId('title-sound')).toHaveAttribute('aria-label', 'Mute preview');
+  await page.getByTestId('title-sound').click();
+  await expect.poll(async () => (await yt(page))!.muted, { timeout: 2000 }).toBe(true);
+  expect((await yt(page))!.vol).toBe(0);
+  await expect(page.getByTestId('title-sound')).toHaveAttribute('aria-label', 'Unmute preview');
+  await page.goto('/settings');
+  await expect(page.getByText('Preview sound')).toBeVisible();
+  const saved = await page.evaluate(() => Object.keys(localStorage).map((k) => localStorage.getItem(k) ?? '').find((v) => v.includes('previewSound')));
+  expect(saved).toContain('"previewSound":false');
+});
+
+test('preview sound: no user activation → muted with the toggle visible; one click enables it', async ({ page }) => {
+  await stubYouTube(page);
+  await signInQuiet(page);
+  await openTitle(page); // no activation yet
+  await page.evaluate(() => ((window as unknown as W).__yt!.p.t = 5.5));
+  await fire(page, 1);
+  await expect(page.getByTestId('title-preview')).toHaveAttribute('data-phase', 'on', { timeout: 4000 });
+  await page.waitForTimeout(800);
+  expect((await yt(page))!.muted).toBe(true);
+  expect((await yt(page))!.log).not.toContain('unMute');
+  await expect(page.getByTestId('title-sound')).toHaveAttribute('aria-label', 'Unmute preview');
+  await page.getByTestId('title-sound').click(); // the click is the activation
+  await expect.poll(async () => (await yt(page))!.vol, { timeout: 2000 }).toBe(60);
+  expect((await yt(page))!.muted).toBe(false);
+});
+
+test('preview sound: YouTube stays muted (refused) → falls back to muted, toggle offered', async ({ page }) => {
+  await stubYouTube(page, { stickyMute: true });
+  await signIn(page);
+  await openTitle(page);
+  await page.keyboard.press('Shift');
+  await page.evaluate(() => ((window as unknown as W).__yt!.p.t = 5.5));
+  await fire(page, 1);
+  await expect(page.getByTestId('title-preview')).toHaveAttribute('data-phase', 'on', { timeout: 4000 });
+  await expect(page.getByTestId('title-sound')).toHaveAttribute('aria-label', 'Unmute preview', { timeout: 2500 });
+  const log = (await yt(page))!.log;
+  expect(log.lastIndexOf('mute')).toBeGreaterThan(log.indexOf('unMute'));
+  await expect(page.getByTestId('title-preview')).toHaveAttribute('data-phase', 'on'); // the picture carries on
+});
+
+test('expanded-tile preview: sound only after 2 s of focus on the card, ramped out when focus moves on', async ({ page }) => {
+  await stubYouTube(page);
+  await signIn(page);
+  await page.goto('/?glass=full');
+  await expect(page.getByTestId('hero-play')).toHaveAttribute('data-focused', 'true');
+  // down to a poster row (Up Next cards don't expand): a card has focus, and the page has an activation
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press('ArrowDown');
+    await page.waitForTimeout(150);
+    if (await page.locator('[data-focused="true"][data-testid^="card-"], [data-focused="true"][data-testid^="top10-"]').count()) break;
+  }
+  await expect(page.getByTestId('tile-preview')).toBeVisible({ timeout: 6000 });
+  await expect.poll(() => yt(page).then((x) => !!x), { timeout: 8000 }).toBe(true);
+  await page.evaluate(() => ((window as unknown as W).__yt!.p.t = 5.5));
+  await fire(page, 1);
+  await expect(page.getByTestId('tile-trailer')).toHaveAttribute('data-phase', 'on', { timeout: 4000 });
+  // focus has been on the card well over 2 s by now (2.2 s dwell + the hidden lead-in): sound on
+  await expect.poll(async () => (await yt(page))!.vol, { timeout: 2000 }).toBe(60);
+  expect((await yt(page))!.muted).toBe(false);
+  await page.keyboard.press('ArrowRight'); // focus moves on: the panel goes, the sound ramps out
+  await expect.poll(async () => { const s = await yt(page); return !s || s.muted || s.vol === 0; }, { timeout: 1500 }).toBe(true);
+});
+
+test('preview volume slider: hover expands it next to the sound toggle; the value drives setVolume and persists', async ({ page }) => {
+  await stubYouTube(page);
+  await signIn(page);
+  await openTitle(page);
+  await page.keyboard.press('Shift');
+  await page.evaluate(() => ((window as unknown as W).__yt!.p.t = 5.5));
+  await fire(page, 1);
+  await expect.poll(async () => (await yt(page))!.vol, { timeout: 4000 }).toBe(60); // default Preview volume
+  const vol = page.getByTestId('title-volume');
+  await vol.hover();
+  const slider = page.getByTestId('title-volume-slider');
+  await expect.poll(() => slider.evaluate((e) => e.getBoundingClientRect().width), { timeout: 2000 }).toBeGreaterThan(100);
+  await page.waitForTimeout(350); // the expand transition (220 ms) has settled
+  const box = (await slider.locator('.vol-track').boundingBox())!;
+  await page.mouse.click(box.x + box.width * 0.4, box.y + box.height / 2);
+  await expect(slider).toHaveAttribute('aria-valuenow', '40');
+  await expect.poll(async () => (await yt(page))!.vol, { timeout: 2000 }).toBe(40);
+  // ← / → while focused
+  await slider.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(slider).toHaveAttribute('aria-valuenow', '45');
+  await expect.poll(async () => (await yt(page))!.vol, { timeout: 2000 }).toBe(45);
+  // persists as Settings → Preview volume: after a reload the next reveal ramps to 45
+  await page.reload();
+  await expect.poll(() => yt(page).then((x) => !!x), { timeout: 8000 }).toBe(true);
+  await page.keyboard.press('Shift');
+  await page.evaluate(() => ((window as unknown as W).__yt!.p.t = 5.5));
+  await fire(page, 1);
+  await expect.poll(async () => (await yt(page))!.vol, { timeout: 4000 }).toBe(45);
+});
+
+// ---- previews whose trailer comes only from GET /api/trailer on dwell (no `trailer` field on the summary / detail)
+const YT_AUTOPLAY = YT_STUB.replace("setTimeout(function () { o.events.onReady({ target: self }); }, 30);", "setTimeout(function () { o.events.onReady({ target: self }); setTimeout(function () { window.__yt.fire(1); }, 50); }, 30);");
+async function trailerOnlyFromApi(page: Page) {
+  await page.route('https://www.youtube.com/iframe_api', (r) => r.fulfill({ contentType: 'text/javascript', body: YT_AUTOPLAY }));
+  const strip = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(strip);
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([k]) => k !== 'trailer' && k !== 'preview').map(([k, x]) => [k, strip(x)]));
+    return v;
+  };
+  const asked: string[] = [];
+  await page.route(/\/api\/(home|title)(\/|$|\?)/, async (route) => {
+    const res = await route.fetch();
+    return route.fulfill({ response: res, json: strip(await res.json()) });
+  });
+  await page.route(/\/api\/trailer\//, (route) => {
+    asked.push(new URL(route.request().url()).pathname);
+    return route.fulfill({ json: { trailer: { kind: 'youtube', key: 'apiOnlyKey' } } });
+  });
+  return asked;
+}
+
+test('hero preview: the trailer only from /api/trailer on dwell → the preview still appears after 3 s', async ({ page }) => {
+  const asked = await trailerOnlyFromApi(page);
+  await signIn(page);
+  await page.goto('/?glass=full');
+  await expect(page.getByTestId('hero-play')).toHaveAttribute('data-focused', 'true');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByTestId('hero-preview')).toHaveAttribute('data-phase', 'on', { timeout: 15_000 });
+  expect(asked.length).toBeGreaterThan(0);
+  expect(await page.evaluate(() => (window as unknown as W).__yt!.o as unknown as { videoId: string }).then((o) => o.videoId)).toBe('apiOnlyKey');
+});
+
+test('title page + expanded tile: trailer only from /api/trailer → both previews appear', async ({ page }) => {
+  const asked = await trailerOnlyFromApi(page);
+  await signIn(page);
+  await page.goto('/title/movie/tmdb-movie-900001?glass=full');
+  await expect(page.getByTestId('title-preview')).toHaveAttribute('data-phase', 'on', { timeout: 15_000 });
+  expect(asked.some((p) => p.includes('tmdb-movie-900001'))).toBe(true);
+  await page.goto('/?glass=full');
+  await expect(page.getByTestId('hero-play')).toHaveAttribute('data-focused', 'true');
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press('ArrowDown');
+    await page.waitForTimeout(150);
+    if (await page.locator('[data-focused="true"][data-testid^="card-"], [data-focused="true"][data-testid^="top10-"]').count()) break;
+  }
+  await expect(page.getByTestId('tile-trailer')).toHaveAttribute('data-phase', 'on', { timeout: 15_000 });
+});

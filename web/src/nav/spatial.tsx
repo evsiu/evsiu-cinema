@@ -12,7 +12,13 @@ export function initSpatialNav(): void {
   // DOM focus (for screen readers / TV accessibility services) is moved by Focusable right after the frame that shows
   // the new focus ring, not inside the key handler: element.focus() there forced a synchronous React flush + style
   // recalc before the frame (≈ 7 ms of the 4×-throttled key→paint p95).
-  init({ shouldFocusDOMNode: false, throttle: 0, throttleKeypresses: false, useGetBoundingClientRect: true });
+  init({
+    shouldFocusDOMNode: false, throttle: 0, throttleKeypresses: false, useGetBoundingClientRect: true,
+    // round 10 (TV audit): measure every focusable at its layout size around its on-screen centre. The focused
+    // element's own scale (1.06–1.10) made its rectangle overlap its neighbour, which then wasn't "to the right" any
+    // more: Right from Get never reached Play, "H" on the search keyboard was unreachable.
+    layoutAdapter: { measureLayout: async (component: { node: HTMLElement }) => ({ ...layoutRect(component.node), node: component.node }) } as never,
+  });
   // Show focus rings only once a remote/keyboard is used; pointer/touch hides them again.
   const html = document.documentElement;
   const isTV = /Tizen|Web0S|SMART-TV|SmartTV|AFT|BRAVIA/i.test(navigator.userAgent);
@@ -21,9 +27,40 @@ export function initSpatialNav(): void {
     if (e.key.startsWith('Arrow') || e.key === 'Enter' || e.key === 'Tab') html.classList.add('kbd');
   }, true);
   window.addEventListener('pointerdown', () => !isTV && html.classList.remove('kbd'), true);
+  // round 10 (TV audit): typing in a text field — OK / Enter submits its form, ←/→ move the caret — never reach the
+  // D-pad engine (it listens on window). Before, OK in the password sheet re-pressed the profile tile behind it and
+  // cleared the field, so a password profile couldn't sign in with a remote. ↑/↓ still leave the field.
+  document.addEventListener('keydown', (e) => {
+    const t = e.target as HTMLElement | null;
+    if (!t || !(t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) || t.type === 'checkbox' || t.type === 'radio' || t.type === 'range') return;
+    if (e.key === 'Enter' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') e.stopPropagation();
+  });
 }
 
 export { setFocus, getCurrentFocusKey, doesFocusableExist };
+
+/** the element's untransformed size, centred where it is drawn (scale / lift on focus don't change what is beside it) */
+function layoutRect(node: HTMLElement) {
+  const r = node.getBoundingClientRect();
+  const ow = node.offsetWidth;
+  const oh = node.offsetHeight;
+  // not scaled (or collapsed / not an HTMLElement box): exactly what is drawn — sub-pixel differences between the
+  // layout and the drawn size must not move an edge (the off-screen sidebar ends exactly where the content starts)
+  const scaled = r.width >= 1 && r.height >= 1 && ow > 0 && oh > 0 && (Math.abs(ow - r.width) > 1.5 || Math.abs(oh - r.height) > 1.5);
+  const w = scaled ? ow : r.width;
+  const h = scaled ? oh : r.height;
+  const left = r.left + r.width / 2 - w / 2;
+  const top = r.top + r.height / 2 - h / 2;
+  return {
+    x: left, y: top, width: w, height: h, left, top,
+    get right() {
+      return this.left + this.width;
+    },
+    get bottom() {
+      return this.top + this.height;
+    },
+  };
+}
 
 /** Keep the focused element visible TV-style: horizontal rows scroll to keep the card off the edge; the page keeps the row near the upper third. */
 const reduceMotion = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
@@ -61,7 +98,12 @@ function focusDomAfterPaint(el: HTMLElement | null): void {
   const token = ++domFocusToken;
   requestAnimationFrame(() =>
     setTimeout(() => {
-      if (token === domFocusToken && el?.isConnected && document.activeElement !== el) el.focus({ preventScroll: true });
+      if (token !== domFocusToken || !el?.isConnected || document.activeElement === el) return;
+      // round 10: a sheet's text field being typed in keeps the caret when the sheet puts the D-pad ring on its button
+      const a = document.activeElement;
+      // (nor does a late focus move for something behind the sheet take the caret out of it)
+      if ((a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement) && a.closest('.modal') && (a.closest('.modal') === el.closest('.modal') || !el.closest('.modal'))) return;
+      el.focus({ preventScroll: true });
     }, 0),
   );
 }
@@ -139,8 +181,10 @@ export function Focusable({ as = 'button', focusKey, className = '', style, chil
 }
 
 /** A navigation region (row, tab bar, grid). Remembers its last focused child. */
-export function FocusSection({ focusKey, className, children, boundary, style, as = 'div', row, top, testId, ariaLabel }: {
+export function FocusSection({ focusKey, className, children, boundary, style, as = 'div', row, top, testId, ariaLabel, focusable = true }: {
   focusKey?: string;
+  /** false: the section (and so everything in it) is not a D-pad target (e.g. hidden in this layout) */
+  focusable?: boolean;
   className?: string;
   children: ReactNode;
   boundary?: boolean;
@@ -151,7 +195,7 @@ export function FocusSection({ focusKey, className, children, boundary, style, a
   testId?: string;
   ariaLabel?: string;
 }) {
-  const { ref, focusKey: key } = useFocusable({ focusKey, trackChildren: true, saveLastFocusedChild: true, isFocusBoundary: boundary, focusable: true });
+  const { ref, focusKey: key } = useFocusable({ focusKey, trackChildren: true, saveLastFocusedChild: true, isFocusBoundary: boundary, focusable });
   return (
     <FocusContext.Provider value={key}>
       {createElement(as, { ref, className, style, 'data-row': row ? '' : undefined, 'data-top': top ? '' : undefined, 'data-testid': testId, 'aria-label': ariaLabel }, children)}

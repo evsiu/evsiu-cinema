@@ -19,7 +19,7 @@ export function PersonPage() {
     <div className="page person-page" data-testid="person-page">
       <header className="person-head">
         <span className="person-photo xl">
-          <Art image={p.photo} eager />
+          <Art image={p.photo} alt={p.name} eager fb="person" />
         </span>
         <div>
           <p className="kicker">{p.knownFor === 'Directing' ? 'Director' : 'Actor'}</p>
