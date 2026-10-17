@@ -9,7 +9,7 @@ import type { PersonCredit } from '../../../shared/types';
 export function PersonPage() {
   const { id } = useParams();
   const { source } = useApp();
-  const { data: p, error, reload } = useData(() => source.getPerson(id!), [id]);
+  const { data: p, error, reload } = useData(() => source.getPerson(id!), [id], `person:${id}`);
   useInitialFocus(p ? (p.credits.some((c) => isOnNas(c.title)) ? 'P-NAS-0' : 'P-OD-0') : null, [p?.id]);
   if (error) return <ErrorNote error={error} retry={reload} />;
   if (!p) return <Spinner />;

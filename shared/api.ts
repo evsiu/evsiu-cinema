@@ -104,6 +104,8 @@ export interface MyListRequest {
 export interface RequestBody {
   titleId: string;
   seasons?: number[];
+  /** round 9: "Get" one episode (tmdbep-<tmdb>-<season>-<episode>): Sonarr monitors and searches that episode only */
+  episodeId?: string;
   lane?: 'now' | 'best';
 }
 

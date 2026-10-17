@@ -1,0 +1,143 @@
+// Round 9 · availability from the truth. Seerr keeps saying "processing" for a film you removed / unmonitored in
+// Radarr, a series you deleted in Sonarr or a download you cancelled, so every "Preparing" / "Requested" the BFF shows
+// is checked against what Radarr / Sonarr actually do right now:
+//   GET /api/v3/movie   (Radarr: tmdbId, monitored, hasFile)            ┐ one call each, the index is rebuilt at
+//   GET /api/v3/series  (Sonarr: tmdbId, monitored, statistics)         │ most every 30 s (ARR_TRUTH_SEC) and only
+//   GET /api/v3/queue   (both: movieId / seriesId of what's downloading) ┘ while someone uses the app
+// Rules (Seerr DELETED / BLOCKLISTED / declined are already handled by availabilityFromSeerr):
+//   · not in the arr at all                          → "Get" again (removed / series deleted)
+//   · in the arr, nothing queued, nothing wanted     → "Get" again (unmonitored; queue item deleted and unmonitored)
+//     (film: not monitored and no file; show: no monitored episode without a file)
+//   · monitored and missing, or queued               → keep Seerr's preparing / requested
+// The arr wins over Seerr. When a title's verdict changes, `onChange` lets the BFF drop its cached pages.
+import type { Availability } from '../../shared/types';
+import type { ArrEndpoint } from './arrstatus';
+
+export type Verdict = 'active' | 'stopped' | 'unknown';
+
+interface MovieRow {
+  id: number;
+  tmdbId?: number;
+  monitored?: boolean;
+  hasFile?: boolean;
+}
+interface SeriesRow {
+  id: number;
+  tmdbId?: number;
+  monitored?: boolean;
+  statistics?: { episodeCount?: number; episodeFileCount?: number };
+}
+interface QueueRow {
+  movieId?: number;
+  seriesId?: number;
+}
+
+export interface TruthIndex {
+  at: number;
+  movies: Map<number, Verdict> | null;
+  shows: Map<number, Verdict> | null;
+}
+
+export class ArrTruth {
+  private idx: TruthIndex | null = null;
+  private loading: Promise<TruthIndex> | null = null;
+  /** titles whose verdict changed in the last rebuild ("movie:123") */
+  onChange?: (keys: string[]) => void;
+  rebuilds = 0;
+
+  constructor(private cfg: { radarr?: ArrEndpoint; sonarr?: ArrEndpoint }, private fetchImpl: typeof fetch = fetch, private ttlMs = 30_000, private now: () => number = Date.now) {}
+
+  get enabled(): boolean {
+    return !!(this.cfg.radarr || this.cfg.sonarr);
+  }
+
+  private async get<T>(e: ArrEndpoint, path: string, query: Record<string, string | number> = {}): Promise<T> {
+    const qs = new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)]));
+    const r = await this.fetchImpl(`${e.url}${path}${qs.size ? `?${qs}` : ''}`, { headers: { 'X-Api-Key': e.apiKey, accept: 'application/json' }, signal: AbortSignal.timeout(5000) });
+    if (!r.ok) throw new Error(`${path} → HTTP ${r.status}`);
+    return (await r.json()) as T;
+  }
+
+  private async queueIds(e: ArrEndpoint, field: 'movieId' | 'seriesId'): Promise<Set<number>> {
+    const q = await this.get<{ records?: QueueRow[] }>(e, '/api/v3/queue', { page: 1, pageSize: 500 });
+    return new Set((q.records ?? []).map((r) => r[field]).filter((x): x is number => typeof x === 'number'));
+  }
+
+  private async build(): Promise<TruthIndex> {
+    const movies = this.cfg.radarr
+      ? (async () => {
+          const e = this.cfg.radarr!;
+          const [list, queued] = await Promise.all([this.get<MovieRow[]>(e, '/api/v3/movie'), this.queueIds(e, 'movieId')]);
+          const m = new Map<number, Verdict>();
+          for (const x of list) if (x.tmdbId) m.set(x.tmdbId, x.hasFile || queued.has(x.id) || x.monitored ? 'active' : 'stopped');
+          return m;
+        })().catch(() => null)
+      : Promise.resolve(null);
+    const shows = this.cfg.sonarr
+      ? (async () => {
+          const e = this.cfg.sonarr!;
+          const [list, queued] = await Promise.all([this.get<SeriesRow[]>(e, '/api/v3/series'), this.queueIds(e, 'seriesId')]);
+          const m = new Map<number, Verdict>();
+          for (const x of list) {
+            if (!x.tmdbId) continue;
+            // statistics.episodeCount = monitored episodes (aired); minus those with files = still wanted
+            const wanted = (x.statistics?.episodeCount ?? 0) - (x.statistics?.episodeFileCount ?? 0);
+            m.set(x.tmdbId, queued.has(x.id) || (x.monitored !== false && wanted > 0) ? 'active' : 'stopped');
+          }
+          return m;
+        })().catch(() => null)
+      : Promise.resolve(null);
+    const [mv, sh] = await Promise.all([movies, shows]);
+    return { at: this.now(), movies: mv, shows: sh };
+  }
+
+  /** the index (rebuilt when older than the TTL; concurrent readers share one rebuild) */
+  async index(force = false): Promise<TruthIndex | null> {
+    if (!this.enabled) return null;
+    if (!force && this.idx && this.now() - this.idx.at < this.ttlMs) return this.idx;
+    this.loading ??= this.build()
+      .then((next) => {
+        this.rebuilds++;
+        const prev = this.idx;
+        // a failed read keeps the previous answer for that app
+        if (!next.movies && prev?.movies) next.movies = prev.movies;
+        if (!next.shows && prev?.shows) next.shows = prev.shows;
+        this.idx = next;
+        if (prev) {
+          const changed: string[] = [];
+          for (const [kind, a, b] of [['movie', prev.movies, next.movies], ['tv', prev.shows, next.shows]] as const) {
+            if (!a || !b) continue;
+            for (const k of new Set([...a.keys(), ...b.keys()])) if (a.get(k) !== b.get(k)) changed.push(`${kind}:${k}`);
+          }
+          if (changed.length) this.onChange?.(changed);
+        }
+        return next;
+      })
+      .finally(() => (this.loading = null));
+    return this.loading;
+  }
+
+  /** the last index without waiting (null before the first rebuild) */
+  peek(): TruthIndex | null {
+    return this.idx;
+  }
+
+  verdict(idx: TruthIndex | null, kind: 'movie' | 'tv', tmdbId: number): Verdict {
+    const m = kind === 'movie' ? idx?.movies : idx?.shows;
+    if (!m) return 'unknown'; // that app isn't configured / not reachable: Seerr's word stands
+    return m.get(tmdbId) ?? 'stopped';
+  }
+
+  /**
+   * Seerr-derived availability corrected by the arr: a "preparing" / "requested" title the arr isn't fetching any more
+   * becomes "Get" (ondemand) again. Ready / partial / ondemand / unavailable pass through.
+   */
+  correct(idx: TruthIndex | null, kind: 'movie' | 'tv', tmdbId: number, av: Availability): Availability {
+    if (av.state !== 'preparing' && av.state !== 'requested') return av;
+    // a request still waiting for approval isn't in the arr yet: that is expected
+    if (av.state === 'requested') return av;
+    // "Adding to library" = Seerr says available and Jellyfin hasn't scanned: not an arr question
+    if (av.note === 'Adding to library') return av;
+    return this.verdict(idx, kind, tmdbId) === 'stopped' ? { state: 'ondemand' } : av;
+  }
+}

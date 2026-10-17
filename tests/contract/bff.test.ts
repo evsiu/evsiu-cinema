@@ -349,7 +349,7 @@ describe('details, people, images, kids', () => {
     const j = await app.inject({ method: 'GET', url: img(`jf:${IDS.meridian}:Primary:p1:500`) });
     expect(j.statusCode).toBe(200);
     const [jc] = find(since(n), 'jellyfin', 'GET', `/Items/${IDS.meridian}/Images/Primary`);
-    expect(jc.query).toEqual({ tag: 'p1', maxWidth: '500', quality: '90' });
+    expect(jc.query).toEqual({ tag: 'p1', maxWidth: '500', quality: '96' }); // round 9: higher source quality
     expect(jc.headers.authorization).toContain('Token="jf-api-key"');
     // even a correctly signed URL must parse as a TMDB/Jellyfin source
     expect((await app.inject({ method: 'GET', url: img('http://169.254.169.254/latest') })).statusCode).toBe(404);

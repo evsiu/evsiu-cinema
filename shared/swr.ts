@@ -55,6 +55,25 @@ export class SwrCache {
     return p;
   }
 
+  /** put a value in as if it had been loaded at `at` (persisted snapshots after a restart) */
+  seed<T>(key: string, value: T, at: number): void {
+    const e = this.store.get(key);
+    if (e && e.at >= at) return;
+    if (this.store.size >= this.maxEntries && !e) this.store.delete(this.store.keys().next().value as string);
+    this.store.set(key, { value, at });
+  }
+
+  /** entries whose key starts with one of `prefixes` (for persisting across a restart) */
+  entries(prefixes: string[]): { key: string; value: unknown; at: number }[] {
+    const out: { key: string; value: unknown; at: number }[] = [];
+    for (const [key, e] of this.store) if (prefixes.some((p) => key.startsWith(p))) out.push({ key, value: e.value, at: e.at });
+    return out;
+  }
+
+  get size(): number {
+    return this.store.size;
+  }
+
   invalidate(prefix = ''): void {
     for (const k of [...this.store.keys()]) if (k.startsWith(prefix)) this.store.delete(k);
   }

@@ -2,13 +2,21 @@
 // Tizen hints. Produces ProbeResults → capsFromProbe (pure, unit-tested in tests/unit/quality.test.ts).
 import { capsFromProbe, classifyClient, type MediaCaps, type ProbeResults } from '../../../shared/quality/caps';
 import { nativeCaps } from '../native/bridge';
+import { hdrDirect, uhdCapable } from './display';
 
 let detected: MediaCaps | null = null;
 
 type DecodeCfg = { contentType: string; width?: number; height?: number; bitrate?: number; framerate?: number; transferFunction?: string; colorGamut?: string; hdrMetadataType?: string; channels?: string; spatialRendering?: boolean };
 
+type DecodeInfo = { supported: boolean; smooth: boolean; mc: boolean };
+
 async function decodes(cfg: DecodeCfg, kind: 'video' | 'audio'): Promise<boolean> {
-  const mc = (navigator as Navigator & { mediaCapabilities?: { decodingInfo(c: unknown): Promise<{ supported: boolean }> } }).mediaCapabilities;
+  return (await decodeInfo(cfg, kind)).supported;
+}
+
+/** MediaCapabilities answer (supported + smooth), or the canPlayType / MSE fallback (mc: false, smooth unknown). */
+async function decodeInfo(cfg: DecodeCfg, kind: 'video' | 'audio'): Promise<DecodeInfo> {
+  const mc = (navigator as Navigator & { mediaCapabilities?: { decodingInfo(c: unknown): Promise<{ supported: boolean; smooth?: boolean }> } }).mediaCapabilities;
   try {
     if (mc) {
       const r = await mc.decodingInfo(
@@ -16,16 +24,17 @@ async function decodes(cfg: DecodeCfg, kind: 'video' | 'audio'): Promise<boolean
           ? { type: 'media-source', video: { contentType: cfg.contentType, width: cfg.width ?? 3840, height: cfg.height ?? 2160, bitrate: cfg.bitrate ?? 20_000_000, framerate: cfg.framerate ?? 24, transferFunction: cfg.transferFunction, colorGamut: cfg.colorGamut, hdrMetadataType: cfg.hdrMetadataType } }
           : { type: 'media-source', audio: { contentType: cfg.contentType, channels: cfg.channels ?? '6', spatialRendering: cfg.spatialRendering } },
       );
-      if (r.supported) return true;
+      if (r.supported) return { supported: true, smooth: !!r.smooth, mc: true };
     }
   } catch {
     /* fall through to canPlayType */
   }
+  const fb = (ok: boolean): DecodeInfo => ({ supported: ok, smooth: false, mc: false });
   try {
-    if (typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported(cfg.contentType)) return !cfg.transferFunction; // MSE can't tell HDR
-    return document.createElement('video').canPlayType(cfg.contentType) === 'probably' && !cfg.transferFunction;
+    if (typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported(cfg.contentType)) return fb(!cfg.transferFunction); // MSE can't tell HDR
+    return fb(document.createElement('video').canPlayType(cfg.contentType) === 'probably' && !cfg.transferFunction);
   } catch {
-    return false;
+    return fb(false);
   }
 }
 
@@ -40,15 +49,24 @@ export async function detectCaps(): Promise<MediaCaps> {
   const hevcMain8 = 'video/mp4; codecs="hvc1.1.6.L153.B0"';
   const v = (contentType: string, extra: Partial<DecodeCfg> = {}) => decodes({ contentType, ...extra }, 'video');
   const a = (contentType: string, extra: Partial<DecodeCfg> = {}) => decodes({ contentType, ...extra }, 'audio');
+  const i = (contentType: string, extra: Partial<DecodeCfg> = {}) => decodeInfo({ contentType, ...extra }, 'video');
+  const pqCfg = { transferFunction: 'pq', colorGamut: 'rec2020', hdrMetadataType: 'smpteSt2086' };
+  const hlgCfg = { transferFunction: 'hlg', colorGamut: 'rec2020' };
+  const av1Main10 = 'video/mp4; codecs="av01.0.12M.10"';
+  const vp9p2 = 'video/webm; codecs="vp09.02.51.10"';
+  // 4K decode (3840×2160 is decodeInfo's default size): any codec reported smooth makes the client 4K-capable
+  const uhdInfo = Promise.all([i(hevc), i(av1Main10), i(vp9p2), i('video/mp4; codecs="avc1.640033"', { width: 3840, height: 2160 })]);
+  // HDR: PQ / HLG with any codec that direct-plays here (not only HEVC — an AV1-only GPU still decodes HDR10 AV1)
+  const hdrInfo = Promise.all([v(av1Main10, pqCfg), v(vp9p2, pqCfg), v(av1Main10, hlgCfg), v(vp9p2, hlgCfg)]);
   const [h264, hevcOk, hevc10, av1, vp9, hdr10, hlg, dv, aac, opus, flac, ac3, eac3, eac3Atmos, hevcL183, h264L51, h264L52, hevc8k, ac4, lpcm] = await Promise.all([
     v('video/mp4; codecs="avc1.640028"', { width: 1920, height: 1080 }),
     // HEVC Main (8-bit) and Main 10 are separate capabilities; a Main-only decoder must not get 10-bit direct play
     v(hevcMain8),
     v(hevc),
-    v('video/mp4; codecs="av01.0.12M.10"'),
-    v('video/webm; codecs="vp09.02.51.10"'),
-    v(hevc, { transferFunction: 'pq', colorGamut: 'rec2020', hdrMetadataType: 'smpteSt2086' }),
-    v(hevc, { transferFunction: 'hlg', colorGamut: 'rec2020' }),
+    v(av1Main10),
+    v(vp9p2),
+    v(hevc, pqCfg),
+    v(hevc, hlgCfg),
     v('video/mp4; codecs="dvh1.08.06"', { transferFunction: 'pq', colorGamut: 'rec2020' }),
     a('audio/mp4; codecs="mp4a.40.2"'),
     a('audio/webm; codecs="opus"'),
@@ -64,6 +82,17 @@ export async function detectCaps(): Promise<MediaCaps> {
     a('audio/mp4; codecs="ac-4"'),
     a('audio/wav; codecs="1"', { channels: '8' }),
   ]);
+  const u = await uhdInfo;
+  const [av1Pq, vp9Pq, av1Hlg, vp9Hlg] = await hdrInfo;
+  const screenPx = window.screen.width * (window.devicePixelRatio || 1);
+  const uhd = uhdCapable({ screenPx, tizen: cls === 'tizen', mediaCapabilities: u.some((x) => x.mc), smooth4k: u.some((x) => x.supported && x.smooth), supported4k: u.some((x) => x.supported) });
+  let hdrScreen: boolean | undefined;
+  try {
+    hdrScreen = window.matchMedia('(dynamic-range: high)').matches;
+  } catch {
+    hdrScreen = undefined;
+  }
+  const hdrOk = hdrDirect({ pq: hdr10 || av1Pq || vp9Pq, hlg: hlg || av1Hlg || vp9Hlg, hdrScreen });
   const conn = (navigator as Navigator & { connection?: { type?: string } }).connection;
   // Samsung: webapis.network.getActiveConnectionType() → 0 none, 1 Wi-Fi, 2 cellular, 3 Ethernet
   let tizenNet: number | undefined;
@@ -80,11 +109,12 @@ export async function detectCaps(): Promise<MediaCaps> {
     panel8k = false;
   }
   const probe: ProbeResults = {
-    h264, hevcMain8: hevcOk, hevc: hevcOk || hevc10, hevcMain10: hevc10, av1, vp9, hdr10, hdr10plus: false, hlg, dv, aac, opus, flac, ac3, eac3, eac3Atmos, hevcL183, h264L51, h264L52,
+    h264, hevcMain8: hevcOk, hevc: hevcOk || hevc10, hevcMain10: hevc10, av1, vp9, hdr10: hdrOk.hdr10, hdr10plus: false, hlg: hdrOk.hlg, dv, aac, opus, flac, ac3, eac3, eac3Atmos, hevcL183, h264L51, h264L52,
     nativeHls: !!document.createElement('video').canPlayType('application/vnd.apple.mpegurl'),
-    uhd: window.screen.width * (window.devicePixelRatio || 1) >= 3000 || cls === 'tizen',
+    // round 9: 4K follows the decoder (smooth 4K decode), not the screen size — a 1440p monitor downscales locally
+    uhd,
     // 8K needs both an 8K-capable decoder and a screen that shows it (else scaling 8K→4K on the client wastes bandwidth)
-    uhd8k: cls === 'tizen' ? panel8k : hevc8k && window.screen.width * (window.devicePixelRatio || 1) >= 7000,
+    uhd8k: cls === 'tizen' ? panel8k : hevc8k && screenPx >= 7000,
     ac4,
     lpcm,
     wifi: tizenNet === 1 || conn?.type === 'wifi' ? true : undefined,

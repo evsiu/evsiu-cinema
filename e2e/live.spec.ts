@@ -3,6 +3,24 @@
 // watchlist, request → poll → hls.js playback through the stream proxy, and progress reporting.
 import { expect, test, type Page } from '@playwright/test';
 
+/** Play on the title page; an On-demand title asks first (round 9: "Get and play now?") — answer Get & Play */
+async function playTitle(page: Page) {
+  await page.getByTestId('title-play').click();
+  const ask = page.getByTestId('get-play-confirm');
+  if (await ask.waitFor({ timeout: 2500 }).then(() => true, () => false)) await ask.click();
+}
+
+
+/** PIN pad, or the password form when the BFF asks for the Jellyfin password (round 9: both accepted) */
+async function enterPin(page: Page) {
+  await page.getByTestId('pin-dots').waitFor();
+  if (await page.getByTestId('pin-password').count()) {
+    await page.getByTestId('pin-password').fill('1234');
+    await page.getByTestId('pin-password-go').click();
+  } else for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
+}
+
+
 type Call = { server: string; method: string; path: string; query: Record<string, string>; body: unknown };
 const calls = async (page: Page): Promise<Call[]> => (await page.request.get('/__fake/calls')).json();
 const video = (page: Page) => page.evaluate(() => (window as unknown as { __evsiuPlayer?: { video: HTMLVideoElement } }).__evsiuPlayer?.video.currentTime ?? 0);
@@ -13,7 +31,7 @@ test('live: Jellyfin profiles → PIN login → home rows from Jellyfin + Seerr'
   await page.goto('/profiles');
   expect(await page.evaluate(() => (window as unknown as { __evsiu: { mode: string } }).__evsiu.mode)).toBe('live');
   await page.getByTestId('profile-edison').click();
-  for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
+  await enterPin(page);
   await expect(page.getByTestId('home')).toBeVisible();
   // merged catalog through the BFF: fused Top 10, Netflix's official chart (fake TSV endpoint, real titles), categories, services
   for (const id of ['upnext', 'top10-all', 'netflix-top10-movie', 'trending', 'cat-action', 'svc-netflix', 'mylist']) await expect(page.getByTestId(`row-${id}`)).toBeVisible();
@@ -29,11 +47,11 @@ test('live: Jellyfin profiles → PIN login → home rows from Jellyfin + Seerr'
 test('live: play a Ready title through the stream proxy and report progress', async ({ page }) => {
   await page.goto('/profiles');
   await page.getByTestId('profile-edison').click();
-  for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
+  await enterPin(page);
   await expect(page.getByTestId('home')).toBeVisible();
   await page.goto('/title/movie/tmdb-movie-900001');
   await expect(page.getByTestId('title-page')).toBeVisible();
-  await page.getByTestId('title-play').click();
+  await playTitle(page);
   await expect(page.getByTestId('resume-prompt')).toBeVisible(); // Jellyfin UserData position 30:00
   await page.getByTestId('resume-restart').click();
   await expect.poll(() => video(page), { timeout: 20_000 }).toBeGreaterThan(1);
@@ -51,7 +69,7 @@ test('live: play a Ready title through the stream proxy and report progress', as
 test('live: search a person, add an on-demand title to My List (Seerr watchlist), request → poll → HLS playback', async ({ page }) => {
   await page.goto('/profiles');
   await page.getByTestId('profile-edison').click();
-  for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
+  await enterPin(page);
   await expect(page.getByTestId('home')).toBeVisible();
   await page.goto('/search');
   await page.getByTestId('search-input').fill('movies with hana morikawa');
@@ -61,7 +79,7 @@ test('live: search a person, add an on-demand title to My List (Seerr watchlist)
   await expect(page.getByText(/On demand/).first()).toBeVisible();
   await page.getByTestId('title-mylist').click();
   await expect.poll(async () => (await calls(page)).some((c) => c.method === 'POST' && c.path === '/api/v1/watchlist')).toBe(true);
-  await page.getByTestId('title-play').click();
+  await playTitle(page);
   await expect(page.getByTestId('prepare')).toBeVisible();
   await expect.poll(async () => (await calls(page)).some((c) => c.method === 'POST' && c.path === '/api/v1/request')).toBe(true);
   await expect.poll(() => page.getByTestId('prepare').getAttribute('data-step').catch(() => 'gone'), { timeout: 30_000 }).toMatch(/found|mounted|library|ready|gone/);
@@ -78,12 +96,12 @@ test('live: search a person, add an on-demand title to My List (Seerr watchlist)
 test('live: progress ledger — watch 40 % → Maintainerr evicts → still in Up Next (On demand) → re-request → new item id → resumes at 40 %', async ({ page }) => {
   await page.goto('/profiles');
   await page.getByTestId('profile-edison').click();
-  for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
+  await enterPin(page);
   await expect(page.getByTestId('home')).toBeVisible();
   // 1. watch Quiet Harbor (60 s) to 24 s
   await page.goto('/title/movie/tmdb-movie-900033');
   await expect(page.getByTestId('title-page')).toBeVisible();
-  await page.getByTestId('title-play').click();
+  await playTitle(page);
   await expect.poll(() => video(page), { timeout: 20_000 }).toBeGreaterThan(0.5);
   const first = await page.evaluate(() => (window as unknown as { __evsiuPlayer: { session: { itemId: string } } }).__evsiuPlayer.session.itemId);
   expect(first).toBe('aaaaaaaabbbbccccddddeeeeee010003');
@@ -98,15 +116,21 @@ test('live: progress ledger — watch 40 % → Maintainerr evicts → still in U
   await expect.poll(async () => (await calls(page)).some((c) => c.path === '/Sessions/Playing/Stopped' && Math.round(Number((c.body as { PositionTicks?: number })?.PositionTicks ?? 0) / 1e7) === 24)).toBe(true);
   // 2. evicted: gone from Jellyfin, still in Up Next with the ledger's position, labelled On demand
   await page.request.post('/__fake/evict');
-  await page.goto('/');
-  await expect(page.getByTestId('home')).toBeVisible();
+  // Home is a stale-while-revalidate snapshot: the first visit after an eviction may still say Resume while the
+  // rebuild runs in the background; the next visit shows the ledger's On demand state
   const card = page.getByTestId('continue-tmdb-movie-900033');
-  await expect(card).toBeVisible();
-  await expect(card).toContainText('On demand');
+  await expect
+    .poll(async () => {
+      await page.goto('/');
+      await expect(page.getByTestId('home')).toBeVisible();
+      await page.waitForTimeout(1000);
+      return (await card.textContent().catch(() => '')) ?? '';
+    }, { timeout: 30_000, intervals: [500, 1000, 2000] })
+    .toContain('On demand');
   await page.screenshot({ path: 'test-results/screens/53-live-continue-ondemand-1080.png' });
   // 3. re-request from the title page → poll → the import lands under a NEW item id → resumes at 24 s
   await page.goto('/title/movie/tmdb-movie-900033');
-  await page.getByTestId('title-play').click();
+  await playTitle(page);
   await expect.poll(async () => (await calls(page)).some((c) => c.method === 'POST' && c.path === '/api/v1/request' && (c.body as { mediaId?: number })?.mediaId === 900033)).toBe(true);
   const resume = page.getByTestId('resume-yes');
   await expect.poll(async () => (await resume.isVisible().catch(() => false)) || (await video(page)) > 20, { timeout: 45_000 }).toBe(true);

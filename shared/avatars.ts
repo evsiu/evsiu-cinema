@@ -326,8 +326,45 @@ export const AVATARS: { id: string; name: string }[] = MOTIFS.map((m) => ({ id: 
 export const AVATAR_COUNT = MOTIFS.length;
 
 export function avatarById(id: string | undefined): Motif | undefined {
+  // round 9: library avatars ("<style>:<seed>") are valid ids; server-side renders (the Jellyfin user picture) draw a
+  // stand-in motif for them, the app draws the library art (web/src/art/libraryAvatars.ts)
+  if (isLibraryAvatar(id)) return MOTIFS[fnv(id!) % MOTIFS.length];
   const base = (id ?? '').replace(/-(night|day)$/, '');
   return MOTIFS.find((m) => m.id === base);
+}
+
+// ---------- round 9: avatars from existing open-source art (bundled, rendered locally, no network) ----------
+// DiceBear styles "notionists" (Zoish), "lorelei" (Lisa Wischofsky), "glass" and "shapes" (DiceBear) — all CC0 1.0;
+// Boring Avatars "bauhaus" and "marble" (MIT) in the Taliesin palette. Stored as "<style>:<seed>".
+export const AVATAR_STYLES = ['dicebear-notionists', 'dicebear-lorelei', 'dicebear-glass', 'dicebear-shapes', 'boring-bauhaus', 'boring-marble'] as const;
+export type AvatarStyle = (typeof AVATAR_STYLES)[number];
+export const AVATAR_STYLE_NAMES: Record<AvatarStyle, string> = {
+  'dicebear-notionists': 'Sketches',
+  'dicebear-lorelei': 'Portraits',
+  'dicebear-glass': 'Glass',
+  'dicebear-shapes': 'Shapes',
+  'boring-bauhaus': 'Bauhaus',
+  'boring-marble': 'Marble',
+};
+const LIB_RE = /^(dicebear-(notionists|lorelei|glass|shapes)|boring-(bauhaus|marble)):[a-z0-9-]{1,40}$/;
+export function isLibraryAvatar(id: string | undefined): boolean {
+  return !!id && LIB_RE.test(id);
+}
+const SEEDS = ['taliesin', 'robie', 'fallingwater', 'hollyhock', 'usonia', 'prairie', 'coonley', 'unity', 'ennis', 'darwin', 'martin', 'dana', 'imperial', 'storer', 'millard', 'freeman', 'larkin', 'midway', 'johnson', 'wingspread', 'kentuck', 'pope', 'zimmerman', 'gordon', 'jacobs', 'westcott', 'heurtley', 'winslow', 'cheney', 'thomas', 'hanna', 'walker', 'price', 'beth', 'marin', 'annunciation'];
+/** the 36 avatars the picker offers: six per style */
+export const CURATED_AVATARS: string[] = AVATAR_STYLES.flatMap((st, i) => SEEDS.slice(i * 6, i * 6 + 6).map((seed) => `${st}:${seed}`));
+
+function fnv(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
+
+/** what to draw for a profile: its library avatar, or (a legacy art-glass id / none) a stable curated default */
+export function libraryAvatarFor(id: string | undefined, name: string): string {
+  if (isLibraryAvatar(id)) return id!;
+  // defaults are characters (Sketches / Portraits), not the abstract styles
+  return CURATED_AVATARS[fnv(id ? `legacy:${id.replace(/-(night|day)$/, '')}` : `name:${name}`) % 12];
 }
 
 /** A deterministic default for profiles that never picked one (by name). */

@@ -81,7 +81,8 @@ test('hero: a muted preview fades in after 3 s of focus', async ({ page }) => {
   await page.keyboard.press('ArrowLeft'); // hero focus (fresh) → 3 s → preview
   await expect(page.getByTestId('hero-preview')).toHaveCount(0);
   await expect(page.getByTestId('hero-preview')).toBeVisible({ timeout: 6000 });
-  expect(await page.getByTestId('hero-preview').evaluate((v) => (v as HTMLVideoElement).muted)).toBe(true);
+  expect(await page.getByTestId('hero-preview').locator('video').evaluate((v) => (v as HTMLVideoElement).muted)).toBe(true);
+  await expect(page.getByTestId('hero-preview')).toHaveAttribute('data-phase', 'on', { timeout: 6000 }); // round 9: shown once it really plays
   await page.keyboard.press('ArrowDown'); // focus leaves the hero → preview stops
   await expect(page.getByTestId('hero-preview')).toHaveCount(0);
 });

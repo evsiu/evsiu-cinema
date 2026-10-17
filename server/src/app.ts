@@ -10,13 +10,13 @@ import type { BrowseFilters, Rating, TitleKind } from '../../shared/types';
 import { HttpError, LiveCatalog, type PlayOptions, type Session } from './catalog';
 import { LoginGuard, Signer, TokenStore, loadSecret, signImageUrls, viaTunnel } from './security';
 import type { Config } from './config';
-import { annotateBlurhash, ImageCache, pickFormat } from './images';
+import { annotateBlurhash, ImageCache, imageSelfTest, pickFormat, type ImageSelfTest } from './images';
 import { ThroughputEstimator } from '../../shared/quality/smartstart';
 import type { PrewarmBody } from '../../shared/api';
 import type { Lane, RemoteCommand } from '../../shared/types';
 import { JellyfinAdapter } from './jellyfin';
 import { Warmer, warmConfigFromEnv } from './warm';
-import { SeerrClient } from './seerr';
+import { SeerrClient, seerrOptionsFromEnv } from './seerr';
 import { clientIp, inAny, networkOf, RateLimiter } from './ratelimit';
 import { ProfileAdmin } from './profiles';
 import { KeepTagSync } from './keeptag';
@@ -27,6 +27,37 @@ import { registerRound8, type Round8 } from './routes8';
 import { parseRange } from './headstore';
 import { execFile } from 'node:child_process';
 import { registerApkRoutes } from '../../clients/server/apk-routes';
+import { brotliCompressSync, constants as zc, gzipSync } from 'node:zlib';
+
+/**
+ * Compressed API bodies by ETag (LRU): Home and page snapshots are identical for many requests, so brotli runs once
+ * per snapshot instead of once per request. br (quality 5) where accepted, else gzip; small or non-JSON bodies pass.
+ */
+export class CompressedCache {
+  private m = new Map<string, Buffer>();
+  hits = 0;
+  constructor(private max = 64) {}
+  encodingFor(accept: string | undefined, length: number, type: string): 'br' | 'gzip' | null {
+    if (this.max <= 0 || length < 1024 || !/^application\/json/.test(type) || !accept) return null;
+    if (/\bbr\b/.test(accept)) return 'br';
+    if (/\bgzip\b/.test(accept)) return 'gzip';
+    return null;
+  }
+  get(tag: string, enc: 'br' | 'gzip', payload: string): Buffer {
+    const key = `${enc}:${tag}`;
+    const hit = this.m.get(key);
+    if (hit) {
+      this.hits++;
+      this.m.delete(key);
+      this.m.set(key, hit);
+      return hit;
+    }
+    const body = enc === 'br' ? brotliCompressSync(payload, { params: { [zc.BROTLI_PARAM_QUALITY]: 5, [zc.BROTLI_PARAM_MODE]: zc.BROTLI_MODE_TEXT, [zc.BROTLI_PARAM_SIZE_HINT]: payload.length } }) : gzipSync(payload, { level: 6 });
+    if (this.m.size >= this.max) this.m.delete(this.m.keys().next().value as string);
+    this.m.set(key, body);
+    return body;
+  }
+}
 
 export interface AppDeps {
   fetchImpl?: typeof fetch;
@@ -44,11 +75,14 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       if (!origin || !(cfg.corsOrigins.includes('*') || cfg.corsOrigins.includes(origin))) return;
       reply.header('Access-Control-Allow-Origin', origin).header('Vary', 'Origin');
       reply.header('Access-Control-Allow-Headers', `content-type, ${SESSION_HEADER}, range`).header('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-      reply.header('Access-Control-Expose-Headers', 'content-range, accept-ranges, content-length');
+      reply.header('Access-Control-Expose-Headers', 'content-range, accept-ranges, content-length, x-evsiu-partial, x-evsiu-snapshot, server-timing');
       if (req.method === 'OPTIONS') return reply.code(204).send();
     });
   }
 
+  // round 9: Server-Timing on API answers (DevTools and scripts/live-timing.js show the BFF's own time per request)
+  const started = new WeakMap<object, bigint>();
+  app.addHook('onRequest', async (req) => void started.set(req.raw, process.hrtime.bigint()));
   // HTTP compression for JSON/HTML/JS (media and images are already compressed)
   await app.register(fastifyCompress, { global: true, threshold: 1024, encodings: ['br', 'gzip'], customTypes: /^(application\/json|text\/|application\/javascript)/ });
   app.get(API.config, async (req): Promise<ConfigResponse> => {
@@ -56,12 +90,19 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
     return { mode: cfg.mode, serverName: cfg.serverName, version: cfg.version, seerr: !!cfg.seerrUrl, via: viaT ? 'tunnel' : 'lan', streaming: !viaT || cfg.tunnelStreaming === 'allow' };
   });
   // round 8: memory status (warm/pinned bytes, controller budget, PSI) when the head store runs
-  app.get('/healthz', async () => ({ ok: true, mode: cfg.mode, ...(catalog?.heads ? { memory: catalog.heads.health() } : {}) }));
+  // round 9: the image pipeline (sharp on the alpine image) is checked once at startup and reported here
+  let images: ImageSelfTest | null = null;
+  const imagesTest = imageSelfTest().then((r) => {
+    images = r;
+    if (!r.sharp || r.formats.length < 3) app.log.error({ images: r }, 'image proxy degraded: sharp is missing or cannot encode — artwork is served unresized from the source');
+    return r;
+  });
+  app.get('/healthz', async () => ({ ok: true, mode: cfg.mode, images: images ?? (await imagesTest), ...(catalog?.heads ? { memory: catalog.heads.health() } : {}), ...(catalog ? { speed: catalog.speedStats() } : {}) }));
 
   let catalog: LiveCatalog | null = null;
   if (cfg.mode === 'live') {
     const jf = new JellyfinAdapter(cfg);
-    const seerr = cfg.seerrUrl && cfg.seerrApiKey ? new SeerrClient(cfg.seerrUrl, cfg.seerrApiKey, fetchImpl) : null;
+    const seerr = cfg.seerrUrl && cfg.seerrApiKey ? new SeerrClient(cfg.seerrUrl, cfg.seerrApiKey, fetchImpl, seerrOptionsFromEnv()) : null;
     catalog = new LiveCatalog(cfg, jf, seerr, deps.warmer ?? new Warmer(warmConfigFromEnv()), fetchImpl);
     const cat = catalog;
     // nightly backup of the state file (ledger, profiles, invites, audit) to the backup dir (tank), then an optional hook
@@ -73,18 +114,26 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
     // the RAM head store's candidates (Up Next of every active profile, …) every 5 minutes
     const headTick = setInterval(() => void cat.refreshHeads().catch(() => 0), 5 * 60_000);
     headTick.unref();
+    // round 9: warm the shared catalog caches as soon as the server listens, then every CATALOG_WARM_MIN
+    app.addHook('onReady', async () => {
+      cat.startWarming();
+      cat.startTruth();
+    });
     app.addHook('onClose', async () => {
       cat.warmer.stopAll();
       stopBackup();
       clearInterval(headTick);
+      await cat.stopWarming();
       cat.state.close();
     });
-    registerLive(app, cfg, catalog, new ImageCache(cfg, fetchImpl, () => jf.authHeader(cfg.jellyfinApiKey)), fetchImpl, new Signer(loadSecret(cfg.cacheDir)));
+    registerLive(app, cfg, catalog, new ImageCache(cfg, fetchImpl, () => jf.authHeader(cfg.jellyfinApiKey), (line) => app.log.warn(line)), fetchImpl, new Signer(loadSecret(cfg.cacheDir)));
   } else {
     app.all('/api/*', async (_req, reply) => reply.code(404).send({ error: 'MODE=mock: the browser runs MockSource; no live API' }));
   }
 
   // ETags on API JSON (registered last so it hashes the final payload, after BlurHash annotation): unchanged home/title payloads cost a 304, not a re-download
+  // round 9: the compressed body is cached by ETag, so a snapshot served to many requests is compressed once
+  const packed = new CompressedCache(cfg.mode === 'live' ? 64 : 0);
   app.addHook('onSend', async (req, reply, payload) => {
     if (req.method !== 'GET' || typeof payload !== 'string' || !req.url.startsWith('/api/') || reply.statusCode !== 200) return payload;
     const tag = `W/"${createHash('sha1').update(payload).digest('base64url').slice(0, 27)}"`;
@@ -93,6 +142,17 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       reply.code(304);
       return '';
     }
+    const enc = packed.encodingFor(req.headers['accept-encoding'], payload.length, String(reply.getHeader('content-type') ?? 'application/json'));
+    if (!enc) return payload;
+    const body = packed.get(tag, enc, payload);
+    reply.header('Content-Encoding', enc).header('Vary', 'Accept-Encoding').header('Content-Length', String(body.length));
+    return body;
+  });
+
+  // (Server-Timing last: it includes signing, BlurHash, ETag and compression)
+  app.addHook('onSend', async (req, reply, payload) => {
+    const t0 = started.get(req.raw);
+    if (t0 !== undefined && req.url.startsWith('/api/') && !req.url.startsWith('/api/stream/')) reply.header('Server-Timing', `app;dur=${(Number(process.hrtime.bigint() - t0) / 1e6).toFixed(1)}`);
     return payload;
   });
 
@@ -226,6 +286,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       s.remote = networkOf(s.ip, cfg.lanCidrs) !== 'lan';
       catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'login', ip: s.ip, ok: true, detail: { remote: s.remote } });
       catalog.scheduleHeads();
+      // build this profile's Home while the app switches screens (the Home request then shares it)
+      catalog.precomputeHome(s);
       return { session: s.id, profile: s.profile };
     } catch (e) {
       if (e instanceof HttpError && e.status === 401) {
@@ -245,16 +307,30 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   });
   // round 8 (routes8.ts): Leaving Soon (Maintainerr), Sportarr fixtures, persisted ratings, Radarr/Sonarr prepare states
   let r8: Round8 | null = null;
-  app.get(API.home, async (req) => {
-    const s = session(req);
-    const h = await catalog.home(s);
-    return r8 ? r8.home(s, h) : h;
+  /**
+   * Snapshot headers: `x-evsiu-snapshot: fresh|stale|built` and, when some upstream missed the page's deadline,
+   * `x-evsiu-partial: 1` (the rest is being filled in: asking again in ~2 s returns the complete page).
+   */
+  const snapHeaders = (reply: FastifyReply, r: { partial?: boolean; from: string }) => {
+    reply.header('x-evsiu-snapshot', r.from);
+    if (r.partial) reply.header('x-evsiu-partial', '1');
+  };
+  app.get(API.home, async (req, reply) => {
+    const r = await catalog.homeWithMeta(session(req));
+    snapHeaders(reply, r);
+    return r.value;
   });
-  app.get<{ Params: { kind: string } }>('/api/home/:kind', async (req) => {
+  app.get<{ Params: { kind: string } }>('/api/home/:kind', async (req, reply) => {
     if (req.params.kind !== 'movie' && req.params.kind !== 'show') throw new HttpError(404, 'Unknown page');
-    return catalog.kindHome(session(req), req.params.kind);
+    const r = await catalog.pageWithMeta(session(req), `kind:${req.params.kind}`);
+    snapHeaders(reply, r);
+    return r.value;
   });
-  app.get<{ Params: { id: string } }>('/api/service/:id', async (req) => catalog.servicePage(session(req), req.params.id));
+  app.get<{ Params: { id: string } }>('/api/service/:id', async (req, reply) => {
+    const r = await catalog.servicePageWithMeta(session(req), req.params.id);
+    snapHeaders(reply, r);
+    return r.value;
+  });
   app.get<{ Querystring: Record<string, string> }>(API.browse, async (req) => {
     const q = req.query;
     const f: BrowseFilters = {
@@ -272,6 +348,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const t = await catalog.title(s, req.params.kind, req.params.id);
     return r8 ? r8.title(s, t) : t;
   });
+  // round 9: trailer for a focused card (Netflix / Apple TV-style previews), cached 7 days
+  app.get<{ Params: { kind: string; id: string } }>('/api/trailer/:kind/:id', async (req) => catalog.trailer(session(req), req.params.kind, req.params.id));
   app.get<{ Params: { kind: TitleKind; id: string } }>('/api/title/:kind/:id/similar', async (req) => catalog.similar(session(req), req.params.kind, req.params.id));
   app.get<{ Params: { id: string } }>('/api/person/:id', async (req) => catalog.person(session(req), req.params.id));
   app.get<{ Querystring: { q?: string } }>(API.search, async (req) => catalog.search(session(req), (req.query.q ?? '').slice(0, 200)));
@@ -293,10 +371,12 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     await catalog.clearContinue(session(req), req.params.id);
     return reply.code(204).send();
   });
-  app.post<{ Body: RequestBody }>(API.request, async (req) => catalog.request(session(req), req.body.titleId, req.body.seasons, req.body.lane));
-  app.get<{ Params: { id: string }; Querystring: { lane?: Lane } }>('/api/status/:id', async (req) => {
+  app.post<{ Body: RequestBody }>(API.request, async (req) => catalog.request(session(req), req.body.titleId, req.body.seasons, req.body.lane, req.body.episodeId));
+  app.get<{ Params: { id: string }; Querystring: { lane?: Lane; episode?: string } }>('/api/status/:id', async (req) => {
     const s = session(req);
     const lane = req.query.lane === 'best' ? 'best' : 'now';
+    // round 9: one episode's state (Get → Searching → Adding to library → Ready)
+    if (req.query.episode) return catalog.episodeStatus(s, req.params.id, req.query.episode, lane);
     return r8 ? r8.status(s, req.params.id, lane) : catalog.status(s, req.params.id, lane);
   });
   app.post<{ Body: PrewarmBody }>(API.prewarm, async (req) => ({ result: await catalog.prewarm(session(req), req.body.titleId, req.body.reason, req.body.season, req.body.episodeId) }));
@@ -395,11 +475,16 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const src = req.query.src;
     if (!src || !signer.verify(src, req.query.sig)) return reply.code(403).send({ error: 'unsigned image URL' });
     const forced = req.query.f === 'webp' || req.query.f === 'jpeg' || req.query.f === 'avif' ? req.query.f : undefined;
-    const img = await images.get(src, { w: req.query.w ? Number(req.query.w) : undefined, format: forced ?? pickFormat(req.headers.accept) }).catch(() => null);
-    if (!img) return reply.code(404).send({ error: 'image not found' });
+    const img = await images.get(src, { w: req.query.w ? Number(req.query.w) : undefined, format: forced ?? pickFormat(req.headers.accept), webpOk: forced ? forced !== 'avif' || /image\/webp/.test(req.headers.accept ?? '') : /image\/webp/.test(req.headers.accept ?? '') }).catch(() => ({ failed: 'upstream-error' as const }));
+    // round 9: a failure answers at once (negative-cached server-side) and says why; the client retries once, then
+    // draws its procedural art for this title — never a hung <img>
+    if ('failed' in img) return reply.code(img.failed === 'missing' || img.failed === 'unsupported' ? 404 : 502).header('Cache-Control', 'no-store').header('x-evsiu-fallback', img.failed).send({ error: `image ${img.failed}`, fallback: 'proc' });
+    // a cold miss sends the upstream original (already sized ≥ the asked width) while the AVIF / WebP is made:
+    // cached briefly, so the browser picks up the optimized copy on a later visit
+    if (img.passthrough) reply.header('x-evsiu-image', 'original');
     // URLs are content-addressed (TMDB path / Jellyfin image tag + width), so they never change
     return reply
-      .header('Cache-Control', 'public, max-age=31536000, immutable')
+      .header('Cache-Control', img.passthrough ? 'public, max-age=600' : 'public, max-age=31536000, immutable')
       .header('Vary', 'Accept')
       .header('X-Content-Type-Options', 'nosniff')
       .header('Content-Security-Policy', "sandbox; default-src 'none'")

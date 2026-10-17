@@ -117,7 +117,8 @@ async function startArr() {
   arr.get('/radarr/api/v3/movie', async (req) => {
     const q = new URL(req.url, 'http://x').searchParams;
     const m = radarrState().movie;
-    return send('radarr', arrOf('radarr', 'MovieResource'), q.get('tmdbId') === String(m.tmdbId) ? [m] : []);
+    // (round 9: without ?tmdbId Radarr lists every movie — the BFF's availability truth index reads that)
+    return send('radarr', arrOf('radarr', 'MovieResource'), !q.get('tmdbId') || q.get('tmdbId') === String(m.tmdbId) ? [m] : []);
   });
   arr.get('/radarr/api/v3/queue', async () => {
     const records = radarrState().queue;

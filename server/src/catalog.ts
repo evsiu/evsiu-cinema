@@ -22,7 +22,7 @@ import { parseQuery } from '../../shared/search/parse';
 import { rankAndGroup } from '../../shared/search/rank';
 import type {
   BrowseFilters, BrowseResult, Credit, Episode, Genre, Lane, QualityLane, RemoteCommand, RemoteDevice, ServicePage, WatchGroup, HomeData, LiveChannel, PlaybackSession, Person, PersonCredit, Profile, Rating, Row, RowItem, SearchResults, Season,
-  SportsEvent, TitleDetail, TitleKind, TitleSummary,
+  SportsEvent, TitleDetail, TitleKind, TitleSummary, TrailerRef,
 } from '../../shared/types';
 import type { Config } from './config';
 import { JellyfinAdapter, resolveCaps, type ClientCaps } from './jellyfin';
@@ -34,14 +34,20 @@ import type { ClientClass } from '../../shared/quality/caps';
 import { baseLayerRange, describeQualityPath, planFromJellyfin, planPlayback } from '../../shared/quality/path';
 import { allowedRanges } from '../../shared/quality/profile';
 import {
-  creditsFromJellyfin, episodeFrom, fromJellyfin, fromSeerr, jfImg, parsePersonId, parseTitleId, profileFrom, segmentsFrom, tmdbImg, tmdbPersonId,
+  creditsFromJellyfin, episodeFrom, fromJellyfin, fromSeerr, jfImg, parsePersonId, parseTitleId, pickTrailer, profileFrom, segmentsFrom, tmdbImg, tmdbPersonId,
   tmdbTitleId, tracksFrom, sourceInfoFrom,
 } from './map';
-import { MergedCatalog, type SeerrMedia } from './merged';
+import { CERT_BUDGET_MS, MergedCatalog, type PlanBounds, type SeerrMedia } from './merged';
+import { envNum, Snapshots, withTimeout, type SnapshotValue } from './speed';
+import { EpisodeGetter, episodeGetConfigFromEnv, parseTmdbEpisode, type EpisodeState } from './episodeget';
+import { arrStatusConfigFromEnv } from './arrstatus';
+import { ArrTruth } from './arrtruth';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { withMeta } from './profiles';
 import type { PageRow } from '../../shared/catalog/plan';
 import { ATTRIBUTION, serviceById, type ServiceId } from '../../shared/catalog/services';
-import { SeerrClient, type SeerrMediaInfo, type SeerrTvDetails, type SeerrCredit, type SeerrMovieResult, type SeerrResult, type SeerrTvResult } from './seerr';
+import { SeerrClient, type SeerrMediaInfo, type SeerrMovieDetails, type SeerrTvDetails, type SeerrCredit, type SeerrMovieResult, type SeerrResult, type SeerrTvResult } from './seerr';
 import { StateDb } from './state';
 import { HttpError } from './errors';
 import { createHeadStore, HeadStore, PlaybackInfoCache, type HeadCandidate, type HeadReason } from './headstore';
@@ -146,7 +152,38 @@ export class LiveCatalog {
     this.heads = hs?.heads ?? null;
     if (hs) this.warmer.setMemory(hs.mem);
     this.liveTv = new LiveTvService(jf, this.cache);
+    // round 9: certifications and Seerr user ids survive a restart (state DB kv_cache)
+    if (this.merged) {
+      // every movie / TV detail the catalog reads (kids certifications too) carries its videos: remember the trailer
+      this.merged.onDetail = (kind, id, d) => this.noteTrailer(kind, id, d.relatedVideos);
+      const st = this.state;
+      this.merged.useCertStore({ load: () => st.kvAll('cert'), save: (k, v, at) => st.kvPut('cert', k, v, at) });
+    }
+    // round 9: single-episode "Get" straight through Sonarr (the keep-tag Sonarr; SONARR_4K_* for Best quality)
+    this.episodes = new EpisodeGetter(episodeGetConfigFromEnv(process.env, cfg.keepTag.sonarr, arrStatusConfigFromEnv().sonarr4k, cfg.prewarmTags.tv), fetchImpl);
+    // round 9: Preparing / Requested checked against what Radarr / Sonarr really do (≤ 30 s old)
+    this.truth = new ArrTruth({ radarr: cfg.keepTag.radarr, sonarr: cfg.keepTag.sonarr }, fetchImpl, envNum(process.env, 'ARR_TRUTH_SEC', 30) * 1000);
+    this.truth.onChange = (keys) => this.onTruthChange(keys);
+    for (const r of this.state.kvAll('seerrUser')) this.seerrUsers.set(r.key, r.value === '' ? undefined : Number(r.value));
+    this.homeSnaps = new Snapshots<HomeData>((key) => this.buildHome(key), { freshMs: this.speed.homeFreshMs, maxStaleMs: this.speed.homeMaxStaleMs, retryMs: 1500, retries: 8 });
+    this.pageSnaps = new Snapshots<HomeData | ServicePage>((key) => this.buildPage(key), { freshMs: this.speed.pageFreshMs, maxStaleMs: this.speed.homeMaxStaleMs, retryMs: 1500, retries: 8 });
   }
+
+  // ---------- round 9: speed (snapshots, deadlines, warming) ----------
+  /** HOME_BUDGET_MS etc.: how long a cold page waits for upstreams before answering with what it has */
+  readonly speed = speedConfigFromEnv();
+  /** per-profile Home, served at once and rebuilt in the background (see Snapshots) */
+  private homeSnaps: Snapshots<HomeData>;
+  /** Movies / Shows / service pages, per kids ceiling (they don't depend on anything else of the profile) */
+  private pageSnaps: Snapshots<HomeData | ServicePage>;
+  /** the latest session per profile / page key, for background rebuilds */
+  private snapSessions = new Map<string, Session>();
+  /** round 9: the arrs' word on what is really being fetched */
+  readonly truth: ArrTruth;
+  /** round 9: one episode at a time through Sonarr (never a whole season unless asked for) */
+  readonly episodes: EpisodeGetter;
+  /** extra Home rows computed alongside (round 8: Leaving Soon from Maintainerr) */
+  homeExtra: ((s: Session) => Promise<Row | null>) | null = null;
 
   // ---------- sessions ----------
   async profiles(): Promise<Profile[]> {
@@ -157,6 +194,8 @@ export class LiveCatalog {
     const users = await this.jf.listUsers();
     const u = users.find((x) => x.Id === profileId);
     if (!u?.Name) throw new HttpError(404, 'Unknown profile');
+    // start the Seerr user lookup now, alongside Jellyfin's password check
+    void this.seerrUserFor(u.Name).catch(() => undefined);
     let auth;
     const deviceId = `${this.cfg.deviceId}-${randomBytes(5).toString('hex')}`;
     try {
@@ -165,7 +204,13 @@ export class LiveCatalog {
       throw new HttpError(401, u.HasPassword ? 'Wrong PIN or password' : 'Login failed');
     }
     const s: Session = { id: randomBytes(24).toString('base64url'), token: auth.token, userId: auth.user.Id!, profile: withMeta(profileFrom(auth.user, this.cfg.kidsMaxCert), auth.user, this.state.meta(auth.user.Id!)), username: u.Name, deviceId, audioLanguage: auth.user.Configuration?.AudioLanguagePreference || undefined };
-    s.seerrUserId = await this.seerrUserFor(u.Name);
+    // the Seerr user id (known from before, else looked up while Jellyfin checked the password); a slow Seerr never
+    // holds up sign-in: the session gets the id when the lookup finishes
+    const seerrP = this.seerrUserFor(u.Name);
+    const pending = Symbol('pending');
+    const id = await withTimeout<number | undefined | typeof pending>(seerrP, this.speed.loginSeerrMs, pending);
+    if (id === pending) void seerrP.then((v) => (s.seerrUserId = v)).catch(() => undefined);
+    else s.seerrUserId = id;
     this.sessions.set(s.id, s);
     // ledger: pick up what other clients (Swiftfin, Jellyfin TV apps, Infuse) recorded since last time
     void this.progress.importFromJellyfin(s.userId, s.token).catch(() => 0);
@@ -178,16 +223,28 @@ export class LiveCatalog {
     if (key in this.cfg.seerrUserMap) return this.cfg.seerrUserMap[key];
     if (!this.seerr) return undefined;
     if (this.seerrUsers.has(key)) return this.seerrUsers.get(key);
-    let id: number | undefined;
-    try {
-      const r = await this.seerr.users(name);
-      id = r.results.find((x) => [x.jellyfinUsername, x.username, x.displayName].some((n) => n?.toLowerCase() === key))?.id;
-    } catch {
-      id = undefined;
-    }
-    this.seerrUsers.set(key, id);
-    return id;
+    const running = this.seerrUserLookups.get(key);
+    if (running) return running;
+    const p = (async () => {
+      let id: number | undefined;
+      try {
+        const r = await this.seerr!.users(name);
+        id = r.results.find((x) => [x.jellyfinUsername, x.username, x.displayName].some((n) => n?.toLowerCase() === key))?.id;
+      } catch {
+        return undefined; // Seerr unreachable: not remembered, asked again next sign-in
+      }
+      this.seerrUsers.set(key, id);
+      try {
+        this.state.kvPut('seerrUser', key, id === undefined ? '' : String(id));
+      } catch {
+        /* best-effort */
+      }
+      return id;
+    })().finally(() => this.seerrUserLookups.delete(key));
+    this.seerrUserLookups.set(key, p);
+    return p;
   }
+  private seerrUserLookups = new Map<string, Promise<number | undefined>>();
 
   /** forget the TMDB → Jellyfin index (next read rebuilds it; Maintainerr / imports changed the library) */
   invalidateIndex(): void {
@@ -198,6 +255,9 @@ export class LiveCatalog {
   async tmdbIndex(force = false): Promise<TmdbIndex> {
     const fresh = this.index && Date.now() - this.index.at < (force ? 5_000 : 60_000);
     if (fresh) return this.index!.idx;
+    // stale: page reads use the index they have and it is rebuilt in the background (only a forced read — a status
+    // poll that expects a new import — waits for the rebuild)
+    const stale = !force && this.index ? this.index.idx : null;
     if (!this.indexing) {
       this.indexing = this.jf
         .tmdbIndex()
@@ -214,6 +274,10 @@ export class LiveCatalog {
         })
         .catch(() => this.index?.idx ?? new TmdbIndex(new Map(), this.cfg.library4kPaths))
         .finally(() => (this.indexing = null));
+    }
+    if (stale) {
+      void this.indexing.catch(() => undefined);
+      return stale;
     }
     return this.indexing;
   }
@@ -262,7 +326,7 @@ export class LiveCatalog {
     const idx = await this.tmdbIndex();
     return results
       .filter((r): r is SeerrMovieResult | SeerrTvResult | SeerrCredit => r.mediaType === 'movie' || r.mediaType === 'tv')
-      .map((r) => fromSeerr(r, idx.get(`${r.mediaType}:${r.id}`)));
+      .map((r) => this.truthify(fromSeerr(r, idx.get(`${r.mediaType}:${r.id}`))));
   }
 
   /**
@@ -272,7 +336,7 @@ export class LiveCatalog {
    * hidden (fail closed) while the lookup finishes in the background. No genre is "safe" by itself — adult animation
    * and anime are Animation too.
    */
-  private async kidsSafe(s: Session, ts: TitleSummary[]): Promise<TitleSummary[]> {
+  private async kidsSafe(s: Session, ts: TitleSummary[], deadline?: number, onPartial?: () => void): Promise<TitleSummary[]> {
     if (!s.profile.isKids) return ts;
     const need: { kind: 'movie' | 'tv'; tmdbId: number }[] = [];
     for (const t of ts) {
@@ -280,7 +344,9 @@ export class LiveCatalog {
       const pid = parseTitleId(t.id);
       if (pid?.src === 'tmdb') need.push({ kind: pid.kind, tmdbId: pid.tmdbId });
     }
-    const certs = need.length && this.merged ? await this.merged.certifications(need) : new Map<string, string>();
+    const budget = deadline === undefined ? CERT_BUDGET_MS : Math.max(250, Math.min(CERT_BUDGET_MS, deadline - Date.now()));
+    const certs = need.length && this.merged ? await this.merged.certifications(need, budget) : new Map<string, string>();
+    if (this.merged && certs.size < new Set(need.map((n) => `${n.kind}:${n.tmdbId}`)).size) onPartial?.();
     const out: TitleSummary[] = [];
     for (const t of ts) {
       const pid = t.cert ? null : parseTitleId(t.id);
@@ -307,41 +373,103 @@ export class LiveCatalog {
    * from the merged catalog (shared/catalog): every service's popularity fused with Netflix's official chart.
    */
   async home(s: Session): Promise<HomeData> {
-    const [resume, next, favs] = await Promise.all([
-      this.jf.resume(s.token, s.userId).catch(() => []),
-      this.jf.nextUp(s.token, s.userId).catch(() => []),
-      this.jf.favorites(s.token, s.userId).catch(() => []),
-    ]);
-    const resumeEntries = await Promise.all(
-      resume.map(async (it) => {
-        const isEp = it.Type === BaseItemKind.Episode;
-        const series = isEp && it.SeriesId ? fromJellyfin(await this.jf.item(s.token, s.userId, it.SeriesId).catch(() => ({ ...it, Type: BaseItemKind.Series, Id: it.SeriesId ?? undefined }))) : fromJellyfin(it);
-        return {
-          title: series,
-          episode: isEp ? episodeFrom(it, series.id) : undefined,
-          progress: (it.UserData?.PlayedPercentage ?? 0) / 100,
-          lastPlayed: it.UserData?.LastPlayedDate ?? '',
-        };
-      }),
+    return (await this.homeWithMeta(s)).value;
+  }
+
+  /** Home from the per-profile snapshot: instant when one exists (rebuilt in the background when stale) */
+  async homeWithMeta(s: Session): Promise<SnapshotValue<HomeData> & { from: 'fresh' | 'stale' | 'built' }> {
+    this.snapSessions.set(`home:${s.userId}`, s);
+    const r = await this.homeSnaps.get(`home:${s.userId}`);
+    this.scheduleHeads();
+    return r;
+  }
+
+  /** build this profile's Home now (after sign-in: the picker → Home transition finds it ready) */
+  precomputeHome(s: Session): void {
+    this.snapSessions.set(`home:${s.userId}`, s);
+    if (!this.speed.precompute) return;
+    if (!this.homeSnaps.peek(`home:${s.userId}`)) void this.homeSnaps.refresh(`home:${s.userId}`).catch(() => undefined);
+  }
+
+  /**
+   * This profile's Up Next / My List / requests changed: its Home snapshot is dropped, so the next read can't show the
+   * old state. `rebuild` starts the new build at once (a play that stopped: the person is about to go back to Home);
+   * otherwise the next Home read builds it.
+   */
+  touchHome(userId: string, rebuild = false): void {
+    this.jf.invalidateUser(userId);
+    if (this.snapSessions.has(`home:${userId}`)) this.homeSnaps.invalidate(`home:${userId}`, rebuild);
+  }
+
+  private buildHome(key: string): Promise<SnapshotValue<HomeData>> {
+    const s = this.snapSessions.get(key);
+    if (!s) return Promise.reject(new HttpError(401, 'Not signed in'));
+    // the newest session of this profile (another device may have signed in since)
+    return this.computeHome(this.sessions.get(s.id) ?? s);
+  }
+
+  /**
+   * Home (Apple TV app order): Up Next · Top 10 across your services · Netflix's official Top 10 · Trending · New this
+   * month · categories · Popular on <service> · Because you watched · My List · Requested by You. Discovery rows come
+   * from the merged catalog (shared/catalog): every service's popularity fused with Netflix's official chart.
+   * Everything starts at once; whatever hasn't answered by HOME_BUDGET_MS is left out of this build (partial) and the
+   * snapshot is rebuilt as soon as the late upstream calls have filled the caches.
+   */
+  private async computeHome(s: Session): Promise<SnapshotValue<HomeData>> {
+    const deadline = Date.now() + this.speed.homeBudgetMs;
+    let partial = false;
+    const late = () => (partial = true);
+    const bounded = <T>(p: Promise<T>, fallback: T) => withTimeout(p.catch(() => fallback), Math.max(1, deadline - Date.now()), fallback, late);
+    const resumeP = bounded(this.jf.resume(s.token, s.userId), []);
+    const nextP = bounded(this.jf.nextUp(s.token, s.userId), []);
+    const favsP = bounded(this.jf.favorites(s.token, s.userId), []);
+    const resumeEntriesP = resumeP.then((resume) =>
+      Promise.all(
+        resume.map(async (it) => {
+          const isEp = it.Type === BaseItemKind.Episode;
+          const series = isEp && it.SeriesId ? fromJellyfin(await bounded(this.jf.item(s.token, s.userId, it.SeriesId), { ...it, Type: BaseItemKind.Series, Id: it.SeriesId ?? undefined })) : fromJellyfin(it);
+          return {
+            title: series,
+            episode: isEp ? episodeFrom(it, series.id) : undefined,
+            progress: (it.UserData?.PlayedPercentage ?? 0) / 100,
+            lastPlayed: it.UserData?.LastPlayedDate ?? '',
+          };
+        }),
+      ),
     );
-    const nextItems = await Promise.all(
-      next.map(async (ep) => {
-        const seriesTitle = fromJellyfin({ Id: ep.SeriesId ?? undefined, Name: ep.SeriesName, Type: BaseItemKind.Series, ImageTags: {}, ProviderIds: {} });
-        return { title: seriesTitle, episode: episodeFrom(ep, seriesTitle.id) };
-      }),
-    );
+    const mergedP = this.mergedRows(s, (b) => this.merged!.home({ kids: s.profile.isKids, kidsMaxCert: s.profile.maxCert, ...b }), deadline);
+    const ledgerP = resumeEntriesP.then((re) => bounded(this.ledgerUpNext(s, re.map((e) => e.title.id), deadline, late), { inProgress: [], next: [] }));
+    const bywP = resumeP.then((resume) => bounded(this.becauseYouWatched(s, resume.find((x) => x.Type === BaseItemKind.Movie && x.ProviderIds?.Tmdb), deadline, late), null));
+    const reqP = bounded(this.requestedRow(s), null);
+    const extraP = this.homeExtra ? bounded(this.homeExtra(s), null) : Promise.resolve(null);
+    const [next, favs, resumeEntries, merged, fromLedger, byw, requested, extra] = await Promise.all([nextP, favsP, resumeEntriesP, mergedP, ledgerP, bywP, reqP, extraP]);
+    const nextItems = next.map((ep) => {
+      const seriesTitle = fromJellyfin({ Id: ep.SeriesId ?? undefined, Name: ep.SeriesName, Type: BaseItemKind.Series, ImageTags: {}, ProviderIds: {} });
+      return { title: seriesTitle, episode: episodeFrom(ep, seriesTitle.id) };
+    });
     const myList = favs.map(fromJellyfin);
-    const [merged, fromLedger] = await Promise.all([this.mergedRows(s, () => this.merged!.home({ kids: s.profile.isKids, kidsMaxCert: s.profile.maxCert })), this.ledgerUpNext(s, resumeEntries.map((e) => e.title.id))]);
     const rows: (Row | null)[] = [
       upNextRow({ inProgress: [...resumeEntries, ...fromLedger.inProgress], nextEpisodes: [...nextItems, ...fromLedger.next], readyRequests: [], myList, limit: 16 }),
       ...merged.rows,
-      await this.becauseYouWatched(s, resume.find((x) => x.Type === BaseItemKind.Movie && x.ProviderIds?.Tmdb)),
+      byw,
       myListRow(myList),
-      await this.requestedRow(s),
+      requested,
     ];
     this.lastHero.set(s.userId, merged.hero.map((t) => t.jellyfinId).filter((x): x is string => !!x));
-    this.scheduleHeads();
-    return { hero: merged.hero, rows: filterRowsForProfile(rows, s.profile.isKids ? s.profile : null), attribution: merged.attribution };
+    // hero titles whose trailer isn't known yet: looked up in the background (the next snapshot carries them)
+    const unknown = merged.hero.filter((t) => !t.trailer && t.tmdbId);
+    if (unknown.length) void Promise.all(unknown.map((t) => this.trailer(s, t.kind, t.id).catch(() => null)));
+    let value: HomeData = { hero: merged.hero, rows: filterRowsForProfile(rows, s.profile.isKids ? s.profile : null), attribution: merged.attribution };
+    // round 8: Leaving Soon (Maintainerr) goes last
+    if (extra) value = { ...value, rows: [...value.rows.filter((r) => r.id !== extra.id), extra] };
+    // trailers already known (title pages, detail reads) on every row, not only the catalog rows — no upstream call
+    const withTrailer = (t: TitleSummary): TitleSummary => {
+      if (t.trailer || !t.tmdbId) return t;
+      const tr = this.knownTrailer(t.kind === 'show' ? 'tv' : 'movie', t.tmdbId, t.jellyfinId);
+      return tr ? { ...t, trailer: tr } : t;
+    };
+    value = { ...value, hero: value.hero.map(withTrailer), rows: value.rows.map((r) => ({ ...r, items: r.items.map((i) => ({ ...i, title: withTrailer(i.title) })) })) };
+    return { value, partial: partial || merged.partial };
   }
 
   private headTimer: ReturnType<typeof setTimeout> | null = null;
@@ -357,35 +485,68 @@ export class LiveCatalog {
 
   /** Movies / TV Shows pages: the merged catalog for one media type, with deeper category rows. */
   async kindHome(s: Session, kind: TitleKind): Promise<HomeData> {
-    const merged = await this.mergedRows(s, () => this.merged!.home({ kids: s.profile.isKids, kidsMaxCert: s.profile.maxCert, kind: kind === 'movie' ? 'movie' : 'tv' }));
-    return { hero: merged.hero, rows: filterRowsForProfile(merged.rows, s.profile.isKids ? s.profile : null), attribution: merged.attribution };
+    return (await this.pageWithMeta(s, `kind:${kind}`)).value as HomeData;
   }
 
   /** A service page: that service's Top 10 (Netflix: fused with its official chart), what's new on it, its categories. */
   async servicePage(s: Session, id: string): Promise<ServicePage> {
+    return (await this.servicePageWithMeta(s, id)).value as ServicePage;
+  }
+
+  servicePageWithMeta(s: Session, id: string) {
     const svc = serviceById(id);
     if (!svc) throw new HttpError(404, 'Unknown service');
-    if (!this.merged) return { service: { id: svc.id, label: svc.label }, hero: [], rows: [], unavailable: 'Seerr is not configured, so there is no streaming-service data.' };
+    return this.pageWithMeta(s, `svc:${svc.id}`);
+  }
+
+  /** Movies / Shows / service pages from snapshots keyed by page and kids ceiling (profile-independent otherwise) */
+  async pageWithMeta(s: Session, page: string): Promise<SnapshotValue<HomeData | ServicePage> & { from: 'fresh' | 'stale' | 'built' }> {
+    const key = `${page}|${s.profile.isKids ? `kids:${s.profile.maxCert ?? 'PG'}` : 'all'}`;
+    this.snapSessions.set(key, s);
+    return this.pageSnaps.get(key);
+  }
+
+  private async buildPage(key: string): Promise<SnapshotValue<HomeData | ServicePage>> {
+    const s0 = this.snapSessions.get(key);
+    if (!s0) throw new HttpError(401, 'Not signed in');
+    const s = this.sessions.get(s0.id) ?? s0;
+    const page = key.split('|')[0];
+    const deadline = Date.now() + this.speed.homeBudgetMs;
+    const kids = { kids: s.profile.isKids, kidsMaxCert: s.profile.maxCert };
+    if (page.startsWith('kind:')) {
+      const kind = page.slice(5) as TitleKind;
+      const merged = await this.mergedRows(s, (b) => this.merged!.home({ ...kids, kind: kind === 'movie' ? 'movie' : 'tv', ...b }), deadline);
+      return { value: { hero: merged.hero, rows: filterRowsForProfile(merged.rows, s.profile.isKids ? s.profile : null), attribution: merged.attribution }, partial: merged.partial };
+    }
+    const svc = serviceById(page.slice(4))!;
+    if (!this.merged) return { value: { service: { id: svc.id, label: svc.label }, hero: [], rows: [], unavailable: 'Seerr is not configured, so there is no streaming-service data.' } };
     const providers = await this.merged.providers().catch(() => ({}) as Record<string, number[]>);
-    if (!(providers as Record<string, number[]>)[svc.id]?.length) return { service: { id: svc.id, label: svc.label }, hero: [], rows: [], unavailable: `${svc.label} is not in TMDB's provider list for ${this.cfg.catalog.region}.` };
-    const merged = await this.mergedRows(s, () => this.merged!.service(svc.id as ServiceId, { kids: s.profile.isKids, kidsMaxCert: s.profile.maxCert }));
-    return { service: { id: svc.id, label: svc.label }, hero: merged.hero, rows: filterRowsForProfile(merged.rows, s.profile.isKids ? s.profile : null), attribution: merged.attribution };
+    if (!(providers as Record<string, number[]>)[svc.id]?.length) return { value: { service: { id: svc.id, label: svc.label }, hero: [], rows: [], unavailable: `${svc.label} is not in TMDB's provider list for ${this.cfg.catalog.region}.` }, partial: !Object.keys(providers).length };
+    const merged = await this.mergedRows(s, (b) => this.merged!.service(svc.id as ServiceId, { ...kids, ...b }), deadline);
+    return { value: { service: { id: svc.id, label: svc.label }, hero: merged.hero, rows: filterRowsForProfile(merged.rows, s.profile.isKids ? s.profile : null), attribution: merged.attribution }, partial: merged.partial };
   }
 
   /** Plan rows with the merged engine and map them to the evsiu model (availability from the Jellyfin index). */
-  private async mergedRows(s: Session, plan: () => Promise<PageRow<SeerrMedia>[]>): Promise<{ rows: Row[]; hero: TitleSummary[]; attribution: string[] }> {
-    if (!this.merged) return { rows: [], hero: [], attribution: [] };
-    const [pageRows, idx] = await Promise.all([plan().catch(() => [] as PageRow<SeerrMedia>[]), this.tmdbIndex()]);
+  private async mergedRows(s: Session, plan: (b: PlanBounds) => Promise<PageRow<SeerrMedia>[]>, deadline?: number): Promise<{ rows: Row[]; hero: TitleSummary[]; attribution: string[]; partial: boolean }> {
+    if (!this.merged) return { rows: [], hero: [], attribution: [], partial: false };
+    let partial = false;
+    const late = () => (partial = true);
+    const planned = plan({ deadline, onPartial: late, concurrency: this.speed.planConcurrency }).catch(() => {
+      partial = true;
+      return [] as PageRow<SeerrMedia>[];
+    });
+    const [pageRows, idx] = await Promise.all([deadline === undefined ? planned : withTimeout(planned, Math.max(1, deadline - Date.now()) + 250, [] as PageRow<SeerrMedia>[], late), this.tmdbIndex()]);
     const map = (m: PageRow<SeerrMedia>['items'][number]): TitleSummary | null => {
       if (!m.data) return null;
       const t = fromSeerr(m.data, idx.get(`${m.data.mediaType}:${m.data.id}`));
-      return { ...t, providers: m.providers.length ? m.providers : undefined, official: Object.keys(m.official).length ? m.official : undefined };
+      const trailer = this.knownTrailer(m.data.mediaType === 'tv' ? 'tv' : 'movie', m.data.id, t.jellyfinId);
+      return this.truthify({ ...t, providers: m.providers.length ? m.providers : undefined, official: Object.keys(m.official).length ? m.official : undefined, ...(trailer ? { trailer } : {}) });
     };
     const rows: Row[] = [];
     for (const r of pageRows) for (const m of r.items) if (m.data && (m.providers.length || Object.keys(m.official).length)) this.providerHints.set(tmdbTitleId(m.data.mediaType === 'tv' ? 'tv' : 'movie', m.data.id), { providers: m.providers, official: m.official });
     if (this.providerHints.size > 5000) this.providerHints.clear();
     // kids: certifications for every title on the page in one batch (shared cache, one time budget)
-    const shown = new Map((await this.kidsSafe(s, pageRows.flatMap((r) => r.items.map(map).filter((t): t is TitleSummary => !!t)))).map((t) => [t.id, t]));
+    const shown = new Map((await this.kidsSafe(s, pageRows.flatMap((r) => r.items.map(map).filter((t): t is TitleSummary => !!t)), deadline, late)).map((t) => [t.id, t]));
     for (const r of pageRows) {
       const official = r.layout === 'top10' && !!r.service && /top10-(movie|tv)$/.test(r.id);
       const items: RowItem[] = [];
@@ -403,13 +564,15 @@ export class LiveCatalog {
     const heroRow = rows.find((r) => r.layout === 'top10') ?? rows[0];
     const hero = pickHero((heroRow?.items ?? []).map((i) => i.title).filter((t) => t.backdrop.kind === 'url'), 5);
     const nf = rows.some((r) => r.id.includes('netflix'));
-    return { rows, hero, attribution: [ATTRIBUTION.tmdb, ATTRIBUTION.justwatch, ...(nf ? [ATTRIBUTION.netflix] : [])] };
+    return { rows, hero, attribution: [ATTRIBUTION.tmdb, ATTRIBUTION.justwatch, ...(nf ? [ATTRIBUTION.netflix] : [])], partial };
   }
 
   /** "Requested by You": the user's open requests (pending/processing), resolved to titles. */
   private async requestedRow(s: Session): Promise<Row | null> {
     if (!this.seerr || s.seerrUserId === undefined) return null;
-    const r = await this.seerr.requests({ take: 10, requestedBy: s.seerrUserId, sort: 'added', filter: 'unavailable' }, s.seerrUserId).catch(() => null);
+    // stale-while-revalidate (60 s): a slow Seerr can't hold up a Home rebuild; request() clears it
+    const uid = s.seerrUserId;
+    const r = await this.cache.get(`seerrreq:${uid}`, 60_000, () => this.seerr!.requests({ take: 10, requestedBy: uid, sort: 'added', filter: 'unavailable' }, uid)).catch(() => null);
     const open = (r?.results ?? []).filter((q) => q.media?.tmdbId && q.media.status !== 5);
     const titles = await Promise.all(
       open.map(async (q) => {
@@ -423,12 +586,12 @@ export class LiveCatalog {
     return items.length ? { id: 'preparing', title: 'Requested by You', layout: 'poster', items } : null;
   }
 
-  private async becauseYouWatched(s: Session, it: BaseItemDto | undefined): Promise<Row | null> {
+  private async becauseYouWatched(s: Session, it: BaseItemDto | undefined, deadline?: number, onPartial?: () => void): Promise<Row | null> {
     if (!it || !this.seerr) return null;
     const tmdb = Number(it.ProviderIds?.Tmdb);
     const rec = await this.cs!.recommendations('movie', tmdb, s.seerrUserId).catch(() => null);
     if (!rec?.results.length) return null;
-    return { id: `byw-${tmdb}`, title: `Because you watched ${it.Name}`, layout: 'poster', items: (await this.kidsSafe(s, await this.mapSeerr(rec.results, s))).map((title) => ({ title })) };
+    return { id: `byw-${tmdb}`, title: `Because you watched ${it.Name}`, layout: 'poster', items: (await this.kidsSafe(s, await this.mapSeerr(rec.results, s), deadline, onPartial)).map((title) => ({ title })) };
   }
 
   genres(): Genre[] {
@@ -508,12 +671,17 @@ export class LiveCatalog {
     let seerrSeasons: Season[] | undefined;
     let mediaInfo: SeerrMediaInfo | undefined;
     let collectionTmdb: number | undefined;
+    let trailerFromDetail: TrailerRef | undefined;
     if (pid.src === 'tmdb') {
       if (!this.seerr) throw new HttpError(503, 'Seerr is not configured');
+      // the Seerr detail and the library index together (they were one after the other)
+      const detailP: Promise<SeerrMovieDetails | SeerrTvDetails> = pid.kind === 'movie' ? this.cs!.movie(pid.tmdbId, s.seerrUserId) : this.cs!.tv(pid.tmdbId, s.seerrUserId);
+      void detailP.catch(() => undefined);
       const idx = await this.tmdbIndex();
       let jfId = idx.get(`${pid.kind}:${pid.tmdbId}`);
       if (pid.kind === 'movie') {
-        const d = await this.cs!.movie(pid.tmdbId, s.seerrUserId);
+        const d = (await detailP) as SeerrMovieDetails;
+        trailerFromDetail = this.noteTrailer('movie', pid.tmdbId, d.relatedVideos) ?? undefined;
         const cert = d.releases?.results?.find((r) => r.iso_3166_1 === 'US')?.release_dates?.find((x) => x.certification)?.certification;
         base = { ...fromSeerr({ ...d, mediaType: 'movie', genreIds: d.genres?.map((g) => g.id) }, jfId ?? d.mediaInfo?.jellyfinMediaId ?? undefined), cert: cert || undefined, runtimeMin: d.runtime };
         cast = (d.credits?.cast ?? []).slice(0, 20).map((c) => ({ personId: tmdbPersonId(c.id), name: c.name, role: c.character ?? '', department: 'Acting', photo: tmdbImg('w185', c.profilePath) ?? { kind: 'proc', seed: String(c.id), label: c.name, variant: 'person' } }));
@@ -526,7 +694,8 @@ export class LiveCatalog {
         if (idx.all(`movie:${pid.tmdbId}`).length > 1) jfId = idx.forLane(`movie:${pid.tmdbId}`, 'now', d.mediaInfo ?? {});
         base = { ...base, jellyfinId: jfId ?? base.jellyfinId };
       } else {
-        const d = await this.cs!.tv(pid.tmdbId, s.seerrUserId);
+        const d = (await detailP) as SeerrTvDetails;
+        trailerFromDetail = this.noteTrailer('tv', pid.tmdbId, d.relatedVideos) ?? undefined;
         const cert = d.contentRatings?.results?.find((r) => r.iso_3166_1 === 'US')?.rating;
         base = { ...fromSeerr({ ...d, mediaType: 'tv', genreIds: d.genres?.map((g) => g.id) }, jfId ?? d.mediaInfo?.jellyfinMediaId ?? undefined), cert, runtimeMin: d.episodeRunTime?.[0] };
         cast = (d.credits?.cast ?? []).slice(0, 20).map((c) => ({ personId: tmdbPersonId(c.id), name: c.name, role: c.character ?? '', department: 'Acting', photo: tmdbImg('w185', c.profilePath) ?? { kind: 'proc', seed: String(c.id), label: c.name, variant: 'person' } }));
@@ -546,9 +715,9 @@ export class LiveCatalog {
           }));
         }
       }
-      if (base.jellyfinId) jfItem = await this.jf.item(s.token, s.userId, base.jellyfinId).catch(() => undefined);
+      if (base.jellyfinId) jfItem = await this.jf.itemCached(s.token, s.userId, base.jellyfinId).catch(() => undefined);
     } else {
-      jfItem = await this.jf.item(s.token, s.userId, pid.itemId);
+      jfItem = await this.jf.itemCached(s.token, s.userId, pid.itemId);
       base = fromJellyfin(jfItem);
       ({ cast, crew } = creditsFromJellyfin(jfItem));
       tagline = jfItem.Taglines?.[0] ?? undefined;
@@ -558,6 +727,7 @@ export class LiveCatalog {
       base = { ...base, jellyfinId: jfItem.Id, availability: { state: 'ready' }, badges: local.badges, user: local.user, addedOn: local.addedOn, cert: base.cert ?? local.cert, runtimeMin: base.runtimeMin ?? local.runtimeMin };
       if (!cast.length) ({ cast, crew } = creditsFromJellyfin(jfItem));
     }
+    if (!jfItem && pid.src === 'tmdb') base = this.truthify(base, await this.truth.index().catch(() => null));
     if (s.profile.isKids && !allowedForProfile(base, s.profile)) throw new HttpError(403, 'This title is not available on this profile');
     // not on the NAS (never was, or evicted): the ledger still knows this profile's place
     if (!jfItem && pid.src === 'tmdb') {
@@ -575,18 +745,27 @@ export class LiveCatalog {
 
     let seasons: Season[] | undefined = seerrSeasons;
     let nextEpisodeId: string | undefined;
+    // round 9: per-episode state from Sonarr (only that episode is ever fetched): Get / Searching / Adding to library
+    const showTmdb = base.kind === 'show' ? (pid.src === 'tmdb' ? pid.tmdbId : Number(jfItem?.ProviderIds?.Tmdb) || undefined) : undefined;
+    const epStatesP = base.kind === 'show' && showTmdb ? this.episodeStates(s, showTmdb) : Promise.resolve(null);
     if (base.kind === 'show' && jfItem?.Id) {
+      const sid = jfItem.Id;
+      // per-user 30 s cache (a progress report / mark watched drops it): back-and-forth between a show and Home
       const [jfSeasons, eps, nextUp] = await Promise.all([
-        this.jf.seasons(s.token, s.userId, jfItem.Id),
-        this.jf.episodes(s.token, s.userId, jfItem.Id),
-        this.jf.nextUp(s.token, s.userId, 1).catch(() => []),
+        this.jf.userCached(s.userId, `seasons:${sid}`, () => this.jf.seasons(s.token, s.userId, sid)),
+        this.jf.userCached(s.userId, `episodes:${sid}`, () => this.jf.episodes(s.token, s.userId, sid)),
+        this.jf.userCached(s.userId, 'nextup1', () => this.jf.nextUp(s.token, s.userId, 1)).catch(() => []),
       ]);
       seasons = jfSeasons
         .filter((x) => (x.IndexNumber ?? 0) > 0)
         .map((x) => ({ number: x.IndexNumber ?? 0, name: x.Name ?? `Season ${x.IndexNumber}`, availability: { state: 'ready' as const }, episodes: eps.filter((e) => e.SeasonId === x.Id).map((e) => episodeFrom(e, base.id)) }));
       const n = nextUp.find((e) => e.SeriesId === jfItem!.Id);
       nextEpisodeId = n ? `jfep-${n.Id}` : seasons[0]?.episodes[0]?.id;
+      // episodes TMDB lists that aren't on the NAS: listed too, each with its own "Get" (only with Sonarr: that's what gets one)
+      if (showTmdb && this.episodes.enabled) seasons = await withTimeout(this.withMissingEpisodes(s, showTmdb, base.id, seasons, await epStatesP), this.speed.homeBudgetMs, seasons);
     } else if (seasons) {
+      const st = await epStatesP;
+      if (st) seasons = seasons.map((q) => ({ ...q, episodes: q.episodes.map((e) => ({ ...e, availability: episodeAvailability(st.get(`${e.season}:${e.number}`)?.state, e.availability) })) }));
       // on demand: resume the episode in progress, else the one after the last finished
       const eps = seasons.flatMap((q) => q.episodes);
       const lastPlayed = eps.map((e, i) => (e.user?.played ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
@@ -596,8 +775,11 @@ export class LiveCatalog {
     const streams = jfItem?.MediaStreams ?? src?.MediaStreams ?? [];
     const video = streams.find((x) => x.Type === 'Video');
     const audio = streams.filter((x) => x.Type === 'Audio');
+    const trailer: TrailerRef | undefined = (jfItem?.LocalTrailerCount ?? 0) > 0 ? { kind: 'local', name: 'Trailer' } : trailerFromDetail;
+    if (jfItem?.Id && (jfItem.LocalTrailerCount ?? 0) > 0) this.localTrailers.add(jfItem.Id);
     return {
       ...base,
+      ...(trailer ? { trailer } : {}),
       tagline,
       collection,
       cast,
@@ -631,8 +813,7 @@ export class LiveCatalog {
     if (!pid) throw new HttpError(400, 'Bad person id');
     if (pid.src === 'tmdb') {
       if (!this.seerr) throw new HttpError(503, 'Seerr is not configured');
-      const [p, credits] = await Promise.all([this.cs!.person(pid.tmdbId, s.seerrUserId), this.cs!.combinedCredits(pid.tmdbId, s.seerrUserId)]);
-      const idx = await this.tmdbIndex();
+      const [p, credits, idx] = await Promise.all([this.cs!.person(pid.tmdbId, s.seerrUserId), this.cs!.combinedCredits(pid.tmdbId, s.seerrUserId), this.tmdbIndex()]);
       const all: PersonCredit[] = [];
       const seen = new Set<string>();
       for (const c of [...credits.cast, ...credits.crew]) {
@@ -682,7 +863,7 @@ export class LiveCatalog {
       const g = parsed.genres[0] ? genreById(parsed.genres[0]) : undefined;
       titles = (await this.jf.items(s.token, s.userId, { genres: g ? [g.name === 'Sci-Fi' ? 'Science Fiction' : g.name] : undefined, years: parsed.decade ? Array.from({ length: 10 }, (_, i) => parsed.decade! + i) : undefined, is4K: parsed.is4k, limit: 100 })).map(fromJellyfin);
     } else {
-      const [remote, local] = await Promise.all([this.cs ? this.cs.search(q, s.seerrUserId).catch(() => null) : null, this.jf.items(s.token, s.userId, { searchTerm: q, limit: 30 }).catch(() => [])]);
+      const [remote, local] = await Promise.all([this.cs ? this.cs.search(q, s.seerrUserId).catch(() => null) : null, this.jf.userCached(s.userId, `search:${q.toLowerCase()}`, () => this.jf.items(s.token, s.userId, { searchTerm: q, limit: 30 })).catch(() => [])]);
       const localTitles = local.map(fromJellyfin);
       const remoteTitles = remote ? await this.mapSeerr(remote.results.filter(isMediaResult), s) : [];
       const byId = new Map<string, TitleSummary>();
@@ -757,11 +938,13 @@ export class LiveCatalog {
     const jfId = pid.src === 'jf' ? pid.itemId : (await this.tmdbIndex()).get(`${pid.kind}:${pid.tmdbId}`);
     if (jfId) {
       await this.jf.setFavorite(s.token, s.userId, jfId, on);
+      this.touchHome(s.userId);
       return 'jellyfin';
     }
     if (pid.src !== 'tmdb' || !this.seerr) throw new HttpError(503, 'Seerr is not configured');
     if (on) await this.seerr.addToWatchlist({ tmdbId: pid.tmdbId, mediaType: pid.kind }, s.seerrUserId);
     else await this.seerr.removeFromWatchlist(pid.tmdbId, pid.kind, s.seerrUserId);
+    this.touchHome(s.userId);
     return 'seerr';
   }
 
@@ -770,7 +953,10 @@ export class LiveCatalog {
     const pid = parseTitleId(titleId);
     if (!pid) throw new HttpError(400, 'Bad title id');
     const jfId = pid.src === 'jf' ? pid.itemId : (await this.tmdbIndex()).get(`${pid.kind}:${pid.tmdbId}`);
-    if (jfId) await this.jf.rate(s.token, s.userId, jfId, rating === null ? null : rating !== 'down');
+    if (jfId) {
+      await this.jf.rate(s.token, s.userId, jfId, rating === null ? null : rating !== 'down');
+      this.jf.invalidateUser(s.userId);
+    }
     else if (rating) this.localRatings.set(`${s.userId}:${titleId}`, rating);
     else this.localRatings.delete(`${s.userId}:${titleId}`);
   }
@@ -779,21 +965,27 @@ export class LiveCatalog {
     const pid = parseTitleId(titleId);
     if (!pid) throw new HttpError(400, 'Bad title id');
     if (pid.src === 'tmdb') this.state.ledger.hide(s.userId, pid.kind === 'movie' ? movieKey(pid.tmdbId) : `ep:tmdb:${pid.tmdbId}`);
+    this.touchHome(s.userId);
     const jfId = pid.src === 'jf' ? pid.itemId : (await this.tmdbIndex()).get(`${pid.kind}:${pid.tmdbId}`);
     if (!jfId) return;
     const resume = await this.jf.resume(s.token, s.userId, 50);
     for (const it of resume.filter((r) => r.Id === jfId || r.SeriesId === jfId)) await this.jf.clearResume(s.token, s.userId, it.Id!);
+    this.touchHome(s.userId);
   }
 
   // ---------- requests & polling ----------
-  async request(s: Session, titleId: string, seasons?: number[], lane: Lane = 'now'): Promise<StatusResponse> {
+  async request(s: Session, titleId: string, seasons?: number[], lane: Lane = 'now', episodeId?: string): Promise<StatusResponse> {
     const pid = parseTitleId(titleId);
     if (!pid || pid.src !== 'tmdb') throw new HttpError(400, 'Only TMDB titles can be requested');
+    // round 9: one episode → Sonarr, that episode only ("Get season" sends seasons and keeps the Seerr path)
+    if (episodeId) return this.getEpisode(s, titleId, episodeId, lane, 'get');
     if (!this.seerr) throw new HttpError(503, 'Seerr is not configured');
     try {
       // "Best quality" goes to Seerr's 4K server (radarr4k/sonarr4k: remux + lossless audio); "Play now" to the standard one
       await this.seerr.createRequest({ mediaType: pid.kind, mediaId: pid.tmdbId, ...(pid.kind === 'tv' ? { seasons: seasons?.length ? seasons : 'all' } : {}), is4k: lane === 'best' }, s.seerrUserId);
       this.cache.invalidate(`seerr:${pid.kind === 'movie' ? 'movie' : 'tv'}:`);
+      this.cache.invalidate(`seerrreq:${s.seerrUserId}`);
+      this.touchHome(s.userId);
     } catch (e) {
       // 409: already requested — fine, we just poll
       if (!(e instanceof Error && 'status' in e && (e as { status: number }).status === 409)) throw e;
@@ -833,7 +1025,10 @@ export class LiveCatalog {
       const av4k = availabilityFromSeerr(mi ? { status: mi.status4k, downloadStatus: mi.downloadStatus4k, requests: mi.requests } : undefined, !!jf4k, pid.kind === 'tv' ? 'show' : 'movie');
       return { titleId, availability: av4k, event: prepareEventFrom(av4k, !!mi?.downloadStatus4k?.length), jellyfinId: jf4k };
     }
-    const availability = availabilityFromSeerr(d?.mediaInfo, !!jfId, pid.kind === 'tv' ? 'show' : 'movie');
+    const seerrSays = availabilityFromSeerr(d?.mediaInfo, !!jfId, pid.kind === 'tv' ? 'show' : 'movie');
+    // the arr wins: Seerr still "processing" a title Radarr / Sonarr dropped (removed, unmonitored, queue item deleted)
+    const availability = this.truth.correct(await this.truth.index().catch(() => null), pid.kind === 'tv' ? 'tv' : 'movie', pid.tmdbId, seerrSays);
+    if (availability !== seerrSays) return { titleId, availability, event: { step: 'failed', progress: 0, message: `Not being fetched any more (${pid.kind === 'tv' ? 'Sonarr' : 'Radarr'}) · choose Get to try again` }, jellyfinId: jfId };
     return { titleId, availability, event: prepareEventFrom(availability, !!d?.mediaInfo?.downloadStatus?.length), jellyfinId: jfId };
   }
 
@@ -856,7 +1051,8 @@ export class LiveCatalog {
     const lane: Lane = o.lane === 'best' ? 'best' : 'now';
     let { itemId } = await this.itemFor(s, titleId, lane);
     if (!itemId) throw new HttpError(409, lane === 'best' ? 'The Best-quality version is not on the NAS yet' : 'Not on the NAS yet');
-    const top = await this.jf.item(s.token, s.userId, itemId);
+    // the title page / dwell hint usually fetched this item seconds ago (30 s per-user cache; reports invalidate it)
+    const top = await this.jf.itemCached(s.token, s.userId, itemId);
     let label = top.Name ?? '';
     let subtitle: string | undefined;
     let next: PlaybackSession['next'];
@@ -874,12 +1070,12 @@ export class LiveCatalog {
           : (await this.jf.nextUp(s.token, s.userId, 1).catch(() => [])).find((e) => e.SeriesId === top.Id)?.Id ?? (await this.jf.episodes(s.token, s.userId, top.Id!, { limit: 1 }))[0]?.Id;
       if (!epJf) throw new HttpError(404, 'No episodes on the NAS');
       itemId = epJf;
-      const [ep, after] = await Promise.all([this.jf.item(s.token, s.userId, epJf), this.jf.episodes(s.token, s.userId, top.Id!, { startItemId: epJf, limit: 2 })]);
+      const [ep, after] = await Promise.all([this.jf.itemCached(s.token, s.userId, epJf), this.jf.episodes(s.token, s.userId, top.Id!, { startItemId: epJf, limit: 2 })]);
       subtitle = `S${ep.ParentIndexNumber ?? 1} · E${ep.IndexNumber ?? 0}  ${ep.Name ?? ''}`;
       const n = after.find((x) => x.Id !== epJf);
       if (n) next = { titleId, episodeId: `jfep-${n.Id}`, label: `S${n.ParentIndexNumber ?? 1} · E${n.IndexNumber ?? 0}  ${n.Name ?? ''}`, still: jfImg(n.Id, 'Primary', n.ImageTags?.Primary, 640) ?? { kind: 'proc', seed: n.Id ?? '', label: n.Name ?? '', variant: 'still' } };
     }
-    const item = itemId === top.Id ? top : await this.jf.item(s.token, s.userId, itemId);
+    const item = itemId === top.Id ? top : await this.jf.itemCached(s.token, s.userId, itemId);
     // the ledger knows where this profile was even if the item is new (evicted, re-requested, re-imported)
     const meta = o.extra === 'trailer' ? null : this.progress.metaFor(item, top.Type === BaseItemKind.Series ? top : undefined);
     // the ledger check (and its write-back) runs in parallel with PlaybackInfo; Jellyfin only uses the start position
@@ -1066,12 +1262,14 @@ export class LiveCatalog {
     if (!pid) throw new HttpError(400, 'Bad title id');
     const { itemId } = await this.itemFor(s, titleId, 'now').catch(() => ({ itemId: undefined }));
     if (!itemId) return { state: 'not-on-nas' };
-    let it = await this.jf.item(s.token, s.userId, itemId);
+    let it = await this.jf.itemCached(s.token, s.userId, itemId);
     if (it.Type === BaseItemKind.Series) {
       const epId = episodeId?.startsWith('jfep-') ? episodeId.slice(5) : (await this.jf.nextUp(s.token, s.userId, 1).catch(() => [])).find((e) => e.SeriesId === it.Id)?.Id;
       if (!epId) return { state: 'no-episode' };
-      it = await this.jf.item(s.token, s.userId, epId);
+      it = await this.jf.itemCached(s.token, s.userId, epId);
     }
+    // the Play that usually follows: its media segments come from cache too
+    if (it.Id) void this.jf.segments(s.token, it.Id).catch(() => undefined);
     const ms = it.MediaSources?.[0];
     if (!ms?.Path || !ms.Size) return { state: 'no-source' };
     const e = await this.heads.ensure({ path: ms.Path, sizeBytes: ms.Size, durationSec: (ms.RunTimeTicks ?? it.RunTimeTicks ?? 0) / 1e7, avgMbps: ms.Bitrate ? ms.Bitrate / 1e6 : 20, container: ms.Container ?? undefined, reason: 'focus', itemId: it.Id ?? undefined, title: it.Name ?? undefined });
@@ -1142,7 +1340,7 @@ export class LiveCatalog {
     const bestId = key && idx ? idx.forLane(key, 'best', mi ?? {}) : undefined;
     let bestItem: BaseItemDto | undefined;
     let bestSourceId: string | undefined;
-    if (bestId && bestId !== nowItem?.Id) bestItem = await this.jf.item(s.token, s.userId, bestId).catch(() => undefined);
+    if (bestId && bestId !== nowItem?.Id) bestItem = await this.jf.itemCached(s.token, s.userId, bestId).catch(() => undefined);
     else if (nowItem && this.sourceForLane(nowItem, 'best')) {
       bestItem = nowItem; // one item with both versions, told apart by library root
       bestSourceId = this.sourceForLane(nowItem, 'best');
@@ -1177,27 +1375,44 @@ export class LiveCatalog {
    * user, capped by a global daily budget, and tagged (Radarr/Sonarr tag) so Maintainerr can evict unplayed ones.
    */
   async prewarm(s: Session, titleId: string, reason: PrewarmReason, season?: number, episodeId?: string): Promise<PrewarmResult> {
+    // round 9 (Edison: no automatic downloads): opening a title or focusing Play never fetches anything
+    if (reason === 'title-open' || reason === 'play-focus') throw new HttpError(400, `Pre-warm reason "${reason}" is no longer accepted: nothing is fetched until you choose Get.`);
     const pid = parseTitleId(titleId);
     if (!pid || pid.src !== 'tmdb' || !this.seerr) return 'skipped';
     const idx = await this.tmdbIndex();
     const onNas = idx.has(TmdbIndex.key(pid.kind, pid.tmdbId));
     let target: number | undefined;
     if (pid.kind === 'tv') {
-      const ep = episodeId?.match(/^tmdbep-\d+-(\d+)-\d+$/);
-      target = season ?? (ep ? Number(ep[1]) : undefined) ?? (onNas ? undefined : 1);
-      if (target === undefined) return 'skipped'; // show on the NAS and no specific season asked for
+      // a show is only ever pre-warmed one episode at a time (the next one, at 50 %), never a season
+      const ep = parseTmdbEpisode(episodeId);
+      if (!ep || ep.tmdb !== pid.tmdbId || !this.episodes.enabled) return 'skipped';
+      target = ep.season;
+      void season;
     } else if (onNas) return 'skipped';
     let p = this.prewarmers.get(s.userId);
     if (!p) {
       p = new Prewarmer(async (id, o) => {
         const q = parseTitleId(id);
         if (!q || q.src !== 'tmdb' || !this.seerr) return;
-        const key = `${id}${o.season !== undefined ? `:s${o.season}` : ''}`;
+        const key = `${id}${o.episodeId ? `:${o.episodeId}` : o.season !== undefined ? `:s${o.season}` : ''}`;
+        if (q.kind === 'tv') {
+          // the one episode, through Sonarr (budget / dedupe as for films)
+          const claim = (this.ledger ??= new PrewarmLedger(this.cfg.cacheDir, this.cfg.prewarmDailyBudget)).claim(key);
+          if (claim !== 'ok') throw Object.assign(new Error(claim), { prewarm: claim });
+          try {
+            await this.getEpisode(s, id, o.episodeId!, 'now', `prewarm:${o.reason}`);
+          } catch (e) {
+            this.ledger.release(key);
+            throw e;
+          }
+          return;
+        }
         const claim = (this.ledger ??= new PrewarmLedger(this.cfg.cacheDir, this.cfg.prewarmDailyBudget)).claim(key);
         if (claim !== 'ok') throw Object.assign(new Error(claim), { prewarm: claim });
-        const tags = q.kind === 'tv' ? this.cfg.prewarmTags.tv : this.cfg.prewarmTags.movie;
+        // films only from here (shows returned above: never a season request from a pre-warm)
+        const tags = this.cfg.prewarmTags.movie;
         try {
-          await this.seerr.createRequest({ mediaType: q.kind, mediaId: q.tmdbId, ...(q.kind === 'tv' ? { seasons: [o.season ?? 1] } : {}), is4k: false, ...(tags.length ? { tags } : {}) }, s.seerrUserId);
+          await this.seerr.createRequest({ mediaType: q.kind, mediaId: q.tmdbId, is4k: false, ...(tags.length ? { tags } : {}) }, s.seerrUserId);
         } catch (e) {
           if (!(e instanceof Error && 'status' in e && (e as { status: number }).status === 409)) {
             this.ledger.release(key);
@@ -1206,13 +1421,14 @@ export class LiveCatalog {
         }
         this.cache.invalidate('seerr:movie:');
         this.cache.invalidate('seerr:tv:');
+        this.cache.invalidate('seerrreq:');
       });
       this.prewarmers.set(s.userId, p);
     }
     const pre = (this.ledger ??= new PrewarmLedger(this.cfg.cacheDir, this.cfg.prewarmDailyBudget));
-    if (pre.has(`${titleId}${target !== undefined ? `:s${target}` : ''}`)) return 'duplicate';
+    if (pre.has(`${titleId}${pid.kind === 'tv' ? `:${episodeId}` : target !== undefined ? `:s${target}` : ''}`)) return 'duplicate';
     if (pre.usedToday >= this.cfg.prewarmDailyBudget) return 'over-budget';
-    return p.request(titleId, reason, { season: target });
+    return p.request(titleId, reason, pid.kind === 'tv' ? { season: target, episodeId } : { season: target });
   }
 
   // ---------- watched, collections, typeahead index ----------
@@ -1223,14 +1439,19 @@ export class LiveCatalog {
     if (tmdbEp) {
       // an episode that is not on the NAS: the ledger alone remembers it
       this.progress.mark(s.userId, { key: `ep:tmdb:${tmdbEp[1]}:s${tmdbEp[2]}e${tmdbEp[3]}`, keys: [`ep:tmdb:${tmdbEp[1]}:s${tmdbEp[2]}e${tmdbEp[3]}`], kind: 'episode', tmdb: Number(tmdbEp[1]), season: Number(tmdbEp[2]), episode: Number(tmdbEp[3]) }, watched);
+      this.touchHome(s.userId);
       return;
     }
     const jfId = episodeId?.startsWith('jfep-') ? episodeId.slice(5) : pid.src === 'jf' ? pid.itemId : (await this.tmdbIndex()).get(`${pid.kind}:${pid.tmdbId}`);
     if (!jfId) {
-      if (pid.src === 'tmdb' && pid.kind === 'movie') return void this.progress.mark(s.userId, { key: movieKey(pid.tmdbId), keys: [movieKey(pid.tmdbId)], kind: 'movie', tmdb: pid.tmdbId }, watched);
+      if (pid.src === 'tmdb' && pid.kind === 'movie') {
+        this.progress.mark(s.userId, { key: movieKey(pid.tmdbId), keys: [movieKey(pid.tmdbId)], kind: 'movie', tmdb: pid.tmdbId }, watched);
+        return void this.touchHome(s.userId);
+      }
       throw new HttpError(409, 'Only titles on the NAS can be marked watched');
     }
     await this.jf.setPlayed(s.token, s.userId, jfId, watched);
+    this.touchHome(s.userId);
     const it = await this.jf.item(s.token, s.userId, jfId).catch(() => undefined);
     const meta = it && (await this.metaForItem(s, it));
     if (meta) this.progress.mark(s.userId, meta, watched, jfId);
@@ -1312,7 +1533,7 @@ export class LiveCatalog {
    * Continue Watching / Up Next entries that only the ledger knows: titles evicted from the NAS (or not re-imported
    * yet) that this profile was in the middle of, and the next episode of series whose last episode they finished.
    */
-  async ledgerUpNext(s: Session, alreadyShown: string[]): Promise<{ inProgress: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string }[]; next: { title: TitleSummary; episode: Episode }[] }> {
+  async ledgerUpNext(s: Session, alreadyShown: string[], _deadline?: number, _onPartial?: () => void): Promise<{ inProgress: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string }[]; next: { title: TitleSummary; episode: Episode }[] }> {
     const empty = { inProgress: [], next: [] };
     if (!this.cs) return empty;
     const idx = await this.tmdbIndex();
@@ -1336,18 +1557,23 @@ export class LiveCatalog {
     });
     const rows = this.progress.continueRows(s.userId).slice(0, 24);
     const seenTitles = new Set<string>();
-    for (const r of rows) {
+    // every title's Seerr detail at once (they were fetched one after another), then assembled in ledger order
+    const firsts = rows.filter((r) => {
       const tk = titleKeyOf(r.key);
-      if (seenTitles.has(tk)) continue;
+      if (seenTitles.has(tk)) return false;
       seenTitles.add(tk);
-      const x = await titleOf(r);
+      return true;
+    });
+    const nextRows = this.progress.nextUpRows(s.userId).slice(0, 12).filter((n) => !seenTitles.has(titleKeyOf(n.last.key)));
+    const [details, nextDetails] = await Promise.all([Promise.all(firsts.map((r) => titleOf(r))), Promise.all(nextRows.map((n) => titleOf(n.last)))]);
+    for (const [i, r] of firsts.entries()) {
+      const x = details[i];
       if (!x) continue;
       const t = { ...x.t, user: { ...x.t.user, progress: rowProgress(r), positionSec: r.positionSec } };
       inProgress.push({ title: t, episode: r.kind === 'episode' ? epStub(t, r.tmdb!, r.season!, r.episode!, r) : undefined, progress: rowProgress(r), lastPlayed: new Date(r.updatedAt).toISOString() });
     }
-    for (const n of this.progress.nextUpRows(s.userId).slice(0, 12)) {
-      if (seenTitles.has(titleKeyOf(n.last.key))) continue;
-      const x = await titleOf(n.last);
+    for (const [i, n] of nextRows.entries()) {
+      const x = nextDetails[i];
       if (!x || x.t.availability.state === 'ready') continue; // on the NAS: Jellyfin's Next Up has it
       // roll over to the next season when this one is done (TMDB season data)
       const counts = Object.fromEntries((x.seasons ?? []).map((q) => [q.seasonNumber, (q as { episodeCount?: number }).episodeCount ?? 0]));
@@ -1364,8 +1590,317 @@ export class LiveCatalog {
     return { inProgress, next };
   }
 
+  // ---------- round 9: availability from the truth ----------
+  /** a title's Preparing that Radarr / Sonarr no longer back becomes "Get" (uses the last index; never waits) */
+  private truthify<T extends TitleSummary>(t: T, idx = this.truth.peek()): T {
+    if (!t.tmdbId || (t.availability.state !== 'preparing' && t.availability.state !== 'requested')) return t;
+    const av = this.truth.correct(idx, t.kind === 'show' ? 'tv' : 'movie', t.tmdbId, t.availability);
+    return av === t.availability ? t : { ...t, availability: av };
+  }
+
+  /** a title's arr state changed (removed, unmonitored, queue item deleted, or fetching again): drop what showed it */
+  private onTruthChange(keys: string[]): void {
+    for (const k of keys) {
+      const [kind, id] = k.split(':');
+      this.cache.invalidate(`seerr:${kind}:[${id},`);
+    }
+    this.cache.invalidate('seerrreq:');
+    for (const key of this.pageSnapKeys()) this.pageSnaps.invalidate(key, false);
+    for (const [key, sess] of this.snapSessions) if (key.startsWith('home:')) this.touchHome(sess.userId);
+  }
+
+  private pageSnapKeys(): string[] {
+    return this.pageSnaps.keys();
+  }
+
+  /** rebuild the truth index every ARR_TRUTH_SEC while anyone used the app in the last 10 min */
+  private truthTimer: ReturnType<typeof setInterval> | null = null;
+  startTruth(): void {
+    if (!this.truth.enabled || this.truthTimer) return;
+    this.truthTimer = setInterval(() => {
+      const active = [...this.sessions.values()].some((x) => Date.now() - (x.lastSeen ?? 0) < 10 * 60_000);
+      if (active) void this.truth.index().catch(() => null);
+    }, envNum(process.env, 'ARR_TRUTH_SEC', 30) * 1000);
+    this.truthTimer.unref?.();
+    void this.truth.index().catch(() => null);
+  }
+
+  // ---------- round 9: one episode at a time ----------
+  /** TVDB id of a TMDB show (Seerr's TV detail, cached) */
+  private async tvdbFor(s: Session, tmdbId: number): Promise<number | undefined> {
+    if (!this.cs) return undefined;
+    const d = await this.cs.tv(tmdbId, s.seerrUserId).catch(() => null);
+    return d?.externalIds?.tvdbId ?? undefined;
+  }
+
+  /** Sonarr's per-episode state for a show ("s:e" → get / searching / importing); null without Sonarr or in time */
+  private async episodeStates(s: Session, tmdbId: number): Promise<Map<string, { state: EpisodeState }> | null> {
+    if (!this.episodes.enabled) return null;
+    const run = async () => {
+      const tvdb = await this.tvdbFor(s, tmdbId);
+      return tvdb ? await this.cache.get(`sonarr:eps:${tvdb}`, 5000, () => this.episodes.episodeStates(tvdb)) : null;
+    };
+    return withTimeout(run().catch(() => null), 1500, null);
+  }
+
+  /** a NAS show's seasons plus TMDB's aired episodes that aren't on the NAS (tmdbep ids, each its own Get) */
+  private async withMissingEpisodes(s: Session, tmdbId: number, showId: string, seasons: Season[], states: Map<string, { state: EpisodeState }> | null): Promise<Season[]> {
+    if (!this.cs) return seasons;
+    const d = await this.cs.tv(tmdbId, s.seerrUserId).catch(() => null);
+    if (!d?.seasons?.length) return seasons;
+    const have = new Set(seasons.flatMap((q) => q.episodes.map((e) => `${e.season}:${e.number}`)));
+    const today = new Date().toISOString().slice(0, 10);
+    const wanted = d.seasons.filter((x) => x.seasonNumber > 0).slice(0, 30);
+    const full = await Promise.all(wanted.map((x) => this.cs!.season(tmdbId, x.seasonNumber, s.seerrUserId).catch(() => x)));
+    const out = new Map(seasons.map((q) => [q.number, { ...q, episodes: [...q.episodes] }]));
+    for (const x of full) {
+      const missing = (x.episodes ?? []).filter((e) => !have.has(`${e.seasonNumber}:${e.episodeNumber}`) && !!e.airDate && e.airDate <= today);
+      if (!missing.length) continue;
+      const q = out.get(x.seasonNumber) ?? { number: x.seasonNumber, name: x.name ?? `Season ${x.seasonNumber}`, availability: { state: 'ondemand' as const }, episodes: [] };
+      for (const e of missing)
+        q.episodes.push({
+          id: `tmdbep-${tmdbId}-${e.seasonNumber}-${e.episodeNumber}`, showId, season: e.seasonNumber, number: e.episodeNumber, title: e.name, overview: e.overview ?? '',
+          runtimeMin: d.episodeRunTime?.[0] ?? 0, still: tmdbImg('w500', e.stillPath) ?? { kind: 'proc', seed: `${showId}-${e.id}`, label: e.name, variant: 'still' },
+          availability: episodeAvailability(states?.get(`${e.seasonNumber}:${e.episodeNumber}`)?.state, { state: 'ondemand' }), airDate: e.airDate ?? undefined,
+        });
+      q.episodes.sort((a, b) => a.number - b.number);
+      if (q.availability.state === 'ready' && q.episodes.some((e) => e.availability.state !== 'ready')) q.availability = { state: 'partial' };
+      out.set(x.seasonNumber, q);
+    }
+    return [...out.values()].sort((a, b) => a.number - b.number);
+  }
+
+  /**
+   * Get exactly one episode (an explicit "Get", Play on an episode that isn't on the NAS, or the next-episode
+   * pre-warm): Sonarr monitors and searches that episode only. No Seerr request (Seerr always asks for whole
+   * seasons); attribution goes to the audit log.
+   */
+  async getEpisode(s: Session, titleId: string, episodeId: string, lane: Lane = 'now', reason = 'get'): Promise<StatusResponse> {
+    const ep = parseTmdbEpisode(episodeId);
+    const pid = parseTitleId(titleId);
+    if (!ep || !pid || pid.src !== 'tmdb' || pid.kind !== 'tv' || ep.tmdb !== pid.tmdbId) throw new HttpError(400, 'Not an episode of this show');
+    if (!this.episodes.enabled) throw new HttpError(503, 'Getting a single episode needs Sonarr (SONARR_URL / SONARR_API_KEY).');
+    const tvdb = await this.tvdbFor(s, pid.tmdbId);
+    if (!tvdb) throw new HttpError(404, 'This show has no TVDB id, so Sonarr can’t find it');
+    let r;
+    try {
+      r = await this.episodes.getEpisode(tvdb, ep.season, ep.episode, lane);
+    } catch (e) {
+      const st = (e as { status?: number }).status;
+      throw new HttpError(st === 404 || st === 503 ? st : 502, (e as Error).message);
+    }
+    this.cache.invalidate(`sonarr:eps:${tvdb}`);
+    this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'get.episode', target: episodeId, ok: true, detail: { reason, lane, tvdb, seriesId: r.seriesId, episodeId: r.episodeId, addedSeries: r.added } });
+    this.touchHome(s.userId);
+    return this.episodeStatus(s, titleId, episodeId, lane);
+  }
+
+  /** Prepare / status for one episode: on the NAS → ready; else Sonarr's state for that episode */
+  async episodeStatus(s: Session, titleId: string, episodeId: string, lane: Lane = 'now'): Promise<StatusResponse> {
+    const ep = parseTmdbEpisode(episodeId);
+    if (!ep) throw new HttpError(400, 'Bad episode id');
+    const seriesId = (await this.tmdbIndex()).get(`tv:${ep.tmdb}`);
+    if (seriesId) {
+      const it = await this.jf.episodeBySE(s.token, s.userId, seriesId, ep.season, ep.episode).catch(() => undefined);
+      if (it?.Id) return { titleId, availability: { state: 'ready' }, event: { step: 'ready', progress: 1, message: 'Ready' }, jellyfinId: seriesId };
+    }
+    const tvdb = await this.tvdbFor(s, ep.tmdb);
+    const st = tvdb && this.episodes.enabled ? (await this.episodes.episodeStates(tvdb, lane).catch(() => null))?.get(`${ep.season}:${ep.episode}`)?.state : undefined;
+    // a file Sonarr imported that Jellyfin hasn't scanned yet: scan now
+    if (st === 'importing') void this.triggerScan('tv');
+    const availability = episodeAvailability(st, { state: 'ondemand' });
+    return { titleId, availability, event: prepareEventFrom(availability, false) };
+  }
+
+  // ---------- round 9: trailers ----------
+  /** TMDB trailer per title (null = it has none), from every detail read; 7 days */
+  private trailers = new Map<string, { ref: TrailerRef | null; at: number }>();
+  /** Jellyfin items known to have a local trailer */
+  private localTrailers = new Set<string>();
+
+  private noteTrailer(kind: 'movie' | 'tv', tmdbId: number, videos: SeerrMovieDetails['relatedVideos']): TrailerRef | null {
+    if (videos === undefined) return this.trailers.get(`${kind}:${tmdbId}`)?.ref ?? null;
+    const ref = pickTrailer(videos) ?? null;
+    if (this.trailers.size >= 20_000) this.trailers.delete(this.trailers.keys().next().value as string);
+    this.trailers.set(`${kind}:${tmdbId}`, { ref, at: Date.now() });
+    return ref;
+  }
+
+  /** what is known without asking anyone (Home rows / hero): a local trailer first, else TMDB's */
+  private knownTrailer(kind: 'movie' | 'tv', tmdbId: number, jellyfinId?: string): TrailerRef | undefined {
+    if (jellyfinId && this.localTrailers.has(jellyfinId)) return { kind: 'local', name: 'Trailer' };
+    const e = this.trailers.get(`${kind}:${tmdbId}`);
+    return e && Date.now() - e.at < 7 * 86_400_000 ? e.ref ?? undefined : undefined;
+  }
+
+  /**
+   * GET /api/trailer/:kind/:id (on focus dwell): a Jellyfin local trailer when the title is on the NAS and has one,
+   * else the TMDB (YouTube) trailer from Seerr's detail — cached 7 days, shared by every profile.
+   */
+  async trailer(s: Session, kind: string, id: string): Promise<{ trailer: TrailerRef | null }> {
+    const pid = parseTitleId(id);
+    if (!pid) throw new HttpError(400, 'Bad title id');
+    let tmdb: { kind: 'movie' | 'tv'; id: number } | undefined;
+    let jfId: string | undefined;
+    if (pid.src === 'jf') jfId = pid.itemId;
+    else {
+      tmdb = { kind: pid.kind, id: pid.tmdbId };
+      jfId = (await this.tmdbIndex()).get(`${pid.kind}:${pid.tmdbId}`);
+    }
+    let ref: TrailerRef | null = null;
+    let cert: string | undefined;
+    if (jfId) {
+      const it = await this.jf.itemCached(s.token, s.userId, jfId).catch(() => undefined);
+      cert = it?.OfficialRating ?? undefined;
+      if ((it?.LocalTrailerCount ?? 0) > 0) {
+        this.localTrailers.add(jfId);
+        ref = { kind: 'local', name: 'Trailer' };
+      }
+      const t = Number(it?.ProviderIds?.Tmdb);
+      if (!tmdb && t) tmdb = { kind: it?.Type === BaseItemKind.Series || kind === 'show' || kind === 'tv' ? 'tv' : 'movie', id: t };
+    }
+    if (!ref && tmdb && this.seerr) {
+      const known = this.trailers.get(`${tmdb.kind}:${tmdb.id}`);
+      if (known && Date.now() - known.at < 7 * 86_400_000) ref = known.ref;
+      else {
+        const { kind: k, id: n } = tmdb;
+        ref = await this.cache.get(`trailer:${k}:${n}`, 7 * 86_400_000, async () => {
+          const d = k === 'movie' ? await this.seerr!.movie(n) : await this.seerr!.tv(n);
+          return this.noteTrailer(k, n, d.relatedVideos ?? []);
+        });
+      }
+    }
+    // a kid only gets trailers of titles their profile may see (known US certification within the ceiling)
+    if (ref && s.profile.isKids) {
+      if (!cert && tmdb && this.merged) cert = await this.merged.certification(tmdb.kind, tmdb.id).catch(() => '');
+      if (!allowedForProfile({ cert }, s.profile)) return { trailer: null };
+    }
+    return { trailer: ref };
+  }
+
+  // ---------- round 9: warming ----------
+  private warmTimer: ReturnType<typeof setInterval> | null = null;
+  private persistTimer: ReturnType<typeof setInterval> | null = null;
+  /** last catalog warm: when, how long, what it covered (healthz / tests) */
+  lastWarm: { at: number; ms: number; pages: number; certs: number; error?: string } | null = null;
+  private warming: Promise<void> | null = null;
+
+  /**
+   * Fill the shared caches every profile's pages read from, so nobody's first page waits on TMDB: the provider map,
+   * Netflix's chart (TSV + title matches), Home for adults and for each kids ceiling, the Movies / Shows pages, every
+   * service page, the library index and the kids certifications of everything those pages show. Phased so a person
+   * opening Home meanwhile shares the first phase's requests instead of queueing behind service pages.
+   */
+  warmCatalog(): Promise<void> {
+    if (this.warming) return this.warming;
+    const t0 = Date.now();
+    this.warming = (async () => {
+      let pages = 0;
+      let certs = 0;
+      try {
+        void this.tmdbIndex().catch(() => undefined);
+        if (!this.merged) return;
+        const merged = this.merged;
+        const providers = await merged.providers().catch(() => null);
+        const users = await this.jf.listUsers().catch(() => []);
+        const ceilings = [...new Set(users.map((u) => profileFrom(u, this.cfg.kidsMaxCert)).filter((p) => p.isKids).map((p) => p.maxCert ?? 'PG'))];
+        const kidsKeys = new Map<string, { kind: 'movie' | 'tv'; tmdbId: number }>();
+        const collect = (rows: PageRow<SeerrMedia>[]) => {
+          pages++;
+          for (const r of rows) for (const m of r.items) if (m.data) kidsKeys.set(`${m.data.mediaType}:${m.data.id}`, { kind: m.data.mediaType === 'tv' ? 'tv' : 'movie', tmdbId: m.data.id });
+        };
+        const plain = (rows: PageRow<SeerrMedia>[]) => void (pages++, rows);
+        // phase 1: Home (adults, every kids ceiling)
+        await Promise.all([merged.home({}).then(plain), ...ceilings.map((c) => merged.home({ kids: true, kidsMaxCert: c }).then(collect))].map((p) => p.catch(() => undefined)));
+        // phase 2: Movies / Shows (adults + kids) and the kids certifications seen so far
+        await Promise.all([
+          ...(['movie', 'tv'] as const).map((k) => merged.home({ kind: k }).then(plain)),
+          ...ceilings.flatMap((c) => (['movie', 'tv'] as const).map((k) => merged.home({ kids: true, kidsMaxCert: c, kind: k }).then(collect))),
+        ].map((p) => p.catch(() => undefined)));
+        // phase 3: service pages, two at a time
+        const ids = Object.keys(providers ?? {}).filter((id) => (providers as Record<string, number[]>)[id]?.length) as ServiceId[];
+        for (let i = 0; i < ids.length; i += 2) await Promise.all(ids.slice(i, i + 2).map((id) => merged.service(id).then(plain).catch(() => undefined)));
+        if (kidsKeys.size) certs = (await merged.certifications([...kidsKeys.values()], this.speed.warmCertBudgetMs)).size;
+      } catch (e) {
+        this.lastWarm = { at: t0, ms: Date.now() - t0, pages, certs, error: (e as Error).message };
+        return;
+      }
+      this.lastWarm = { at: t0, ms: Date.now() - t0, pages, certs };
+      void this.persistCaches().catch(() => undefined);
+    })().finally(() => (this.warming = null));
+    return this.warming;
+  }
+
+  /** warm now (after the listener is up) and every CATALOG_WARM_MIN; persist the caches every 10 min */
+  startWarming(): void {
+    if (this.speed.warmEveryMin <= 0) return;
+    void this.restoreCaches()
+      .catch(() => 0)
+      .then(() => this.warmCatalog());
+    this.warmTimer = setInterval(() => void this.warmCatalog(), this.speed.warmEveryMin * 60_000);
+    this.warmTimer.unref?.();
+    this.persistTimer = setInterval(() => void this.persistCaches().catch(() => undefined), 10 * 60_000);
+    this.persistTimer.unref?.();
+  }
+
+  async stopWarming(): Promise<void> {
+    if (this.truthTimer) clearInterval(this.truthTimer);
+    this.truthTimer = null;
+    if (this.warmTimer) clearInterval(this.warmTimer);
+    if (this.persistTimer) clearInterval(this.persistTimer);
+    this.warmTimer = this.persistTimer = null;
+    this.homeSnaps.stop();
+    this.pageSnaps.stop();
+    if (this.speed.warmEveryMin > 0) await this.persistCaches().catch(() => undefined);
+  }
+
+  /** the shared catalog caches (discover lists, trending, Netflix title matches, people) as of now, for a restart */
+  private static PERSIST = ['cat:', 'seerr:discover', 'seerr:trending', 'seerr:recommendations', 'seerr:person', 'seerr:combinedCredits', 'seerr:upcomingMovies'];
+  private get persistFile(): string {
+    return join(this.cfg.cacheDir, 'catalog-cache.json');
+  }
+  async persistCaches(): Promise<number> {
+    const entries = this.cache.entries(LiveCatalog.PERSIST);
+    if (!entries.length) return 0;
+    await mkdir(this.cfg.cacheDir, { recursive: true });
+    const tmp = `${this.persistFile}.${process.pid}.tmp`;
+    await writeFile(tmp, JSON.stringify({ v: 1, at: Date.now(), entries, netflix: this.merged?.netflixSnapshot() ?? null }));
+    await rename(tmp, this.persistFile);
+    return entries.length;
+  }
+
+  /** load the persisted caches (as stale entries: served at once, refreshed in the background) */
+  async restoreCaches(): Promise<number> {
+    const raw = await readFile(this.persistFile, 'utf8').catch(() => null);
+    if (!raw) return 0;
+    const j = JSON.parse(raw) as { v: number; entries: { key: string; value: unknown; at: number }[]; netflix?: unknown };
+    if (j.v !== 1) return 0;
+    const maxAge = 7 * 86_400_000;
+    let n = 0;
+    for (const e of j.entries) if (Date.now() - e.at < maxAge && LiveCatalog.PERSIST.some((p) => e.key.startsWith(p))) {
+      this.cache.seed(e.key, e.value, e.at);
+      n++;
+    }
+    if (j.netflix) this.merged?.restoreNetflix(j.netflix);
+    return n;
+  }
+
+  /** counters for /healthz and the bench */
+  speedStats() {
+    return {
+      home: { hits: this.homeSnaps.hits, stale: this.homeSnaps.stale, built: this.homeSnaps.misses },
+      pages: { hits: this.pageSnaps.hits, stale: this.pageSnaps.stale, built: this.pageSnaps.misses },
+      swr: { hits: this.cache.hits, stale: this.cache.stale, misses: this.cache.misses, entries: this.cache.size },
+      seerr: this.seerr?.breaker.snapshot() ?? null,
+      certLookups: this.merged?.certLookups ?? 0,
+      jellyfinShared: this.jf.inflight.shared,
+      lastWarm: this.lastWarm,
+    };
+  }
+
   async report(s: Session, b: ReportBody): Promise<void> {
     this.progress.report(s.userId, b.playSessionId, b.positionSec, b.event);
+    if (b.event === 'pause') this.jf.invalidateUser(s.userId);
     const plays = this.activeStreams.get(s.userId);
     if (plays) {
       if (b.event === 'stop') plays.delete(b.playSessionId);
@@ -1382,8 +1917,57 @@ export class LiveCatalog {
         this.warmOwners.delete(b.playSessionId);
       } else this.warmer.position(b.playSessionId, b.positionSec);
     }
-    await this.jf.report(s.token, b.event, b);
+    try {
+      await this.jf.report(s.token, b.event, b);
+    } finally {
+      // a play that stopped moved Up Next: rebuild this profile's Home now (after Jellyfin has the stop), so going back
+      // to Home shows the new place
+      if (b.event === 'stop') this.touchHome(s.userId, true);
+    }
   }
+}
+
+export interface SpeedConfig {
+  /** a cold Home / page answers after this long with what has arrived (the rest fills in on the next read) */
+  homeBudgetMs: number;
+  /** a Home snapshot younger than this is served without a rebuild */
+  homeFreshMs: number;
+  /** Movies / Shows / service page snapshots */
+  pageFreshMs: number;
+  /** older snapshots are rebuilt inline (younger stale ones are served and rebuilt in the background) */
+  homeMaxStaleMs: number;
+  /** discover calls in flight per page plan */
+  planConcurrency: number;
+  /** sign-in waits at most this long for the Seerr user id */
+  loginSeerrMs: number;
+  /** build a profile's Home right after sign-in (HOME_PRECOMPUTE=off: on first read) */
+  precompute: boolean;
+  /** catalog warm every … min (0 = off: no startup warm either) */
+  warmEveryMin: number;
+  warmCertBudgetMs: number;
+}
+
+export function speedConfigFromEnv(env: NodeJS.ProcessEnv = process.env): SpeedConfig {
+  return {
+    homeBudgetMs: envNum(env, 'HOME_BUDGET_MS', 1500),
+    homeFreshMs: envNum(env, 'HOME_FRESH_SEC', 20) * 1000,
+    pageFreshMs: envNum(env, 'PAGE_FRESH_SEC', 120) * 1000,
+    homeMaxStaleMs: envNum(env, 'HOME_MAX_STALE_MIN', 30) * 60_000,
+    planConcurrency: envNum(env, 'PLAN_CONCURRENCY', 10),
+    loginSeerrMs: envNum(env, 'LOGIN_SEERR_MS', 500),
+    // tests count upstream calls per request; they opt in (HOME_PRECOMPUTE=on)
+    precompute: env.HOME_PRECOMPUTE ? env.HOME_PRECOMPUTE !== 'off' : env.NODE_ENV !== 'test',
+    warmEveryMin: envNum(env, 'CATALOG_WARM_MIN', env.NODE_ENV === 'test' ? 0 : 30),
+    warmCertBudgetMs: envNum(env, 'WARM_CERT_BUDGET_MS', 60_000),
+  };
+}
+
+/** an episode's availability from Sonarr's state (undefined: keep what it was) */
+export function episodeAvailability(st: EpisodeState | undefined, fallback: import('../../shared/types').Availability): import('../../shared/types').Availability {
+  if (st === 'importing') return { state: 'preparing', progress: 0.95, note: 'Adding to library' };
+  if (st === 'searching') return { state: 'preparing', progress: 0.1, note: 'Searching' };
+  if (st === 'get') return { state: 'ondemand' };
+  return fallback;
 }
 
 export function kidsLabel(p: Profile): string {
@@ -1402,8 +1986,9 @@ export function cachedSeerr(seerr: SeerrClient, cache: SwrCache): SeerrClient {
     similar: TTL.seerrDiscover,
     person: TTL.seerrPerson,
     combinedCredits: TTL.seerrPerson,
-    movie: TTL.seerrDetails,
-    tv: TTL.seerrDetails,
+    // round 9: ≤ 30 s, so a request Seerr declined / deleted stops showing as Preparing on the next read
+    movie: 30_000,
+    tv: 30_000,
     season: TTL.seerrDetails,
     search: 10 * 60_000,
   };

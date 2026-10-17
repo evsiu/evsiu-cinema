@@ -41,7 +41,7 @@ export function BrowsePage() {
   const [params, setParams] = useSearchParams();
   const f = parseFilters(params);
   const key = params.toString();
-  const { data } = useData(() => source.browse(f), [key, profile?.id]);
+  const { data } = useData(() => source.browse(f), [key, profile?.id], `browse:${key}`);
   // the whole catalog, a page at a time: page 1 from useData, further pages appended by "Load more" (focus it with the
   // D-pad, click it, or just scroll near it — the sentinel loads the next page ahead of time)
   const [list, setList] = useState<{ items: TitleSummary[]; page: number; hasMore: boolean } | null>(null);

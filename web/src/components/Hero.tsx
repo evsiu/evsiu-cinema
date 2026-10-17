@@ -7,22 +7,27 @@ import { useNavigate } from 'react-router-dom';
 import { isPlayable } from '../../../shared/availability';
 import type { TitleSummary } from '../../../shared/types';
 import { useApp } from '../app/context';
-import { Focusable, FocusSection, setFocus } from '../nav/spatial';
+import { noteTitle, prefetchPage } from '../data/pages';
+import { Focusable, FocusSection, getCurrentFocusKey, setFocus } from '../nav/spatial';
 import { badgeLine, playPath, titlePath } from './cards';
 import { Icon } from './Icon';
 import { Art, AvailabilityMark } from './ui';
+import { previewsAllowed, TrailerPreview } from './Preview';
 
 let heroVisible = true;
 let lastKeyAt = 0;
 if (typeof window !== 'undefined') window.addEventListener('keydown', () => (lastKeyAt = performance.now()), { capture: true, passive: true });
 
-const lite = () => document.documentElement.classList.contains('glass-lite');
 
 export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary[]; kicker?: string; focusKey?: string }) {
   const [i, setI] = useState(0);
   const [prev, setPrev] = useState<number | null>(null);
   const [inList, setInList] = useState<Record<string, boolean>>({});
   const [preview, setPreview] = useState(false);
+  // the preview layer stays mounted (for its fade-out) once it has started for this title
+  const [pvFor, setPvFor] = useState<string | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [sound, setSound] = useState(false);
   const nav = useNavigate();
   const { source, toast, settings } = useApp();
   const root = useRef<HTMLElement>(null);
@@ -31,6 +36,8 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   const n = items.length;
   const go = (d: number) => {
     setPreview(false);
+    setPvFor(null);
+    setSound(false);
     setPrev(i);
     setI((x) => (x + d + n) % n);
   };
@@ -90,9 +97,14 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
     // focus is (back) in the hero: the drift resumes (the keydown check below only parks it)
     root.current?.classList.remove('idle');
     clearTimeout(previewTimer.current);
-    if (!settings.autoplayPreviews || !t?.preview || lite()) return;
+    // round 9: any title may preview (its trailer is looked up on activation: NAS trailer, else YouTube where allowed);
+    // still ≥ 3 s of focus first (HIG: interactive video never sooner than 0.5 s; Apple waits a few seconds)
+    if (!t || !previewsAllowed(settings.autoplayPreviews)) return;
     previewTimer.current = setTimeout(() => {
-      if (root.current?.querySelector('[data-focused="true"]')) setPreview(true);
+      if (root.current?.querySelector('[data-focused="true"]')) {
+        setPvFor(t.id);
+        setPreview(true);
+      }
     }, 3000);
   };
   useEffect(() => {
@@ -113,6 +125,11 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
     return () => (window.removeEventListener('keydown', onKey), clearTimeout(previewTimer.current));
   }, []);
 
+  // the sound toggle leaves with the preview: focus steps back to "More info"
+  useEffect(() => {
+    if (!playing && getCurrentFocusKey() === `${focusKey}-sound`) setFocus(`${focusKey}-info`);
+  }, [playing, focusKey]);
+
   if (!n || !t) return null;
   const listed = inList[t.id] ?? !!t.user?.inMyList;
   const resume = t.user?.progress && t.user.progress > 0.02;
@@ -124,7 +141,14 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   const upToTabs = (dir: string) => {
     if (dir !== 'up') return true;
     const bar = document.querySelector('[data-testid="tabbar"] .tabbar');
-    if (!bar || !bar.getClientRects().length || getComputedStyle(bar).visibility === 'hidden') return true;
+    if (!bar || !bar.getClientRects().length || getComputedStyle(bar).visibility === 'hidden') {
+      // TV (no top bar): Up goes to the Search capsule above the hero
+      if (document.documentElement.classList.contains('layout-tv') && focusKey === 'HERO') {
+        setFocus('HERO-search');
+        return false;
+      }
+      return true;
+    }
     setFocus('TABS');
     return false;
   };
@@ -138,19 +162,26 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   return (
     // The focus region is only the text/buttons block: the rows below rise into the hero's bottom scrim, and
     // spatial navigation measures regions, so a full-height region would make Down skip the first row.
-    <section className="hero" data-row="" data-top="" data-testid="hero" aria-label={kicker ?? 'Featured'} ref={root}>
+    <section className="hero" data-row="" data-top="" data-testid="hero" aria-label={kicker ?? 'Featured'} ref={root} data-rotated={prev !== null ? '' : undefined}>
       <div className="hero-art" aria-hidden="true" ref={art}>
         {prev !== null && prev !== i && <Art key={`p${items[prev]?.id}`} image={items[prev]?.backdrop} className="hero-img out" eager />}
-        <Art key={t.id} image={t.backdrop} className="hero-img in kenburns" eager />
-        {preview && t.preview && <video key={`v${t.id}`} className="hero-preview" src={t.preview} muted autoPlay loop playsInline data-testid="hero-preview" />}
+        <Art key={t.id} image={t.backdrop} className="hero-img in kenburns" eager fb="backdrop" />
+        {pvFor === t.id && <TrailerPreview key={`v${t.id}`} t={t} active={preview} muted={!sound} onPlaying={setPlaying} onActivate={() => (noteTitle(t), nav(titlePath(t)))} className="hero-preview" testId="hero-preview" />}
         <div className="scrim-left" />
         <div className="scrim-bottom" />
       </div>
+      {focusKey === 'HERO' && typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv') && (
+        <FocusSection focusKey="HERO-top" className="hero-top" row>
+          <Focusable className="btn btn-pill hero-search" focusKey="HERO-search" onEnter={() => nav('/search')} onFocused={() => prefetchPage(source, '/search', 0)} label="Search" testId="hero-search">
+            <Icon name="search" size={20} /> Search
+          </Focusable>
+        </FocusSection>
+      )}
       <FocusSection focusKey={focusKey} className="hero-content" key={`c${t.id}`}>
         {chip && <span className="hero-chip">{chip}</span>}
         {t.logo ? (
           <h1 className="hero-logo">
-            <Art image={t.logo} alt={t.title} eager w={560} />
+            <Art image={t.logo} alt={t.title} eager w={560} fb="text" />
           </h1>
         ) : (
           <h1 className="hero-title">{t.title}</h1>
@@ -179,9 +210,14 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
           >
             <Icon name={listed ? 'check' : 'plus'} size={24} />
           </Focusable>
-          <Focusable className="btn btn-circle" focusKey={`${focusKey}-info`} label="More info" onEnter={() => nav(titlePath(t))} onFocused={startPreviewTimer} onArrow={(d) => upToTabs(d) && nextOnRight(d)} testId="hero-info">
+          <Focusable className="btn btn-circle" focusKey={`${focusKey}-info`} label="More info" onEnter={() => (noteTitle(t), nav(titlePath(t)))} onFocused={startPreviewTimer} onArrow={(d) => upToTabs(d) && (playing || nextOnRight(d))} testId="hero-info">
             <Icon name="info" size={22} />
           </Focusable>
+          {playing && (
+            <Focusable className="btn btn-circle hero-sound" focusKey={`${focusKey}-sound`} label={sound ? 'Mute preview' : 'Unmute preview'} onEnter={() => setSound((x) => !x)} onArrow={(d) => upToTabs(d) && nextOnRight(d)} selected={sound} testId="hero-sound">
+              <Icon name={sound ? 'audio' : 'mute'} size={22} />
+            </Focusable>
+          )}
         </div>
       </FocusSection>
       {n > 1 && (

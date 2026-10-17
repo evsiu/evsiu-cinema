@@ -258,6 +258,9 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     return { id: 'leaving', title: 'Leaving Soon', layout: 'poster', note: 'Removed from your NAS by Maintainerr on the date shown', items: list.map((x) => ({ title: x.t, caption: `${x.part ? 'Part leaving' : 'Leaving'} ${day(x.at)}` })) };
   };
 
+  // Leaving Soon is built alongside the rest of Home (inside the Home snapshot), not after it
+  catalog.homeExtra = (s) => leavingRow(s).catch(() => null);
+
   return {
     store,
     arr,

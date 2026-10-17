@@ -1,47 +1,94 @@
-import { lazy, Suspense, useEffect, useRef } from 'react';
+import { createElement, lazy, Suspense, useEffect, useRef, type ComponentType } from 'react';
 import { BrowserRouter, HashRouter, MemoryRouter, Navigate, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { flipBack } from './nav/flip';
 import { useApp } from './app/context';
 import { TabBar } from './components/TabBar';
 import { activeSidebarKey, Sidebar } from './components/Sidebar';
 import { PageBackdrop } from './components/PageBackdrop';
+import { TilePreviewLayer } from './components/Preview';
 import { sidebar } from './nav/sidebar';
 import { Spinner, Toasts } from './components/ui';
 import { isBackKey, runBackStack } from './nav/spatial';
 import { ProfilesPage } from './pages/Profiles';
 import { HomePage } from './pages/Home';
 import { KindPage } from './pages/Kind';
-import { TitlePage } from './pages/Title';
-import { BrowsePage } from './pages/Browse';
-import { PersonPage } from './pages/Person';
-import { DownloadsPage, GenrePage, MyListPage, SportsPage } from './pages/misc';
 import { ServicePageView } from './pages/Service';
+import { registerChunk } from './data/pages';
 
-// Code-split everything that isn't on the first-paint path: the player (hls.js), search, settings and the
-// Apple-TV-parity extras. Each chunk is prefetched at idle after the home page settles (see main.tsx).
+// Code-split everything that isn't on the first-paint path (Home / Movies / TV / service pages and the profile
+// picker stay in the entry chunk). Round 9: every split route is a `route()` — once its chunk has loaded (idle prefetch
+// after Home settles, or a focus / hover dwell on the card, sidebar item or tab that leads there) it renders in the same
+// frame, without a Suspense fallback; and navigations run as transitions (router future flag below), so a route whose
+// chunk is still on the way keeps the previous page on screen instead of flashing a spinner.
+type Loader = () => Promise<Record<string, unknown>>;
+function route<P extends object>(load: Loader, name: string): ComponentType<P> & { preload: () => Promise<unknown> } {
+  let mod: ComponentType<P> | undefined;
+  let p: Promise<{ default: ComponentType<P> }> | undefined;
+  const preload = () =>
+    (p ??= load().then((m) => {
+      mod = m[name] as ComponentType<P>;
+      if (!mod) throw new Error(`route module has no export "${name}"`);
+      return { default: mod };
+    }, (e) => {
+      p = undefined; // a failed fetch (offline) may be retried on the next visit
+      throw e;
+    }));
+  const Lazy = lazy(preload);
+  const C = (props: P) => (mod ? createElement(mod, props) : createElement(Lazy as unknown as ComponentType<P>, props));
+  return Object.assign(C, { preload });
+}
 const loadPlayer = () => import('./player/Player');
 const loadSearch = () => import('./pages/Search');
 const loadSettings = () => import('./pages/Settings');
 const loadExtras = () => import('./pages/extras');
-const PlayerPage = lazy(loadPlayer);
-const SearchPage = lazy(loadSearch);
-const SettingsPage = lazy(loadSettings);
-const MultiviewPage = lazy(() => loadExtras().then((m) => ({ default: m.MultiviewPage })));
-const RemotePage = lazy(() => loadExtras().then((m) => ({ default: m.RemotePage })));
-const CollectionPage = lazy(() => loadExtras().then((m) => ({ default: m.CollectionPage })));
+const loadTitle = () => import('./pages/Title');
+const loadBrowse = () => import('./pages/Browse');
+const loadPerson = () => import('./pages/Person');
+const loadMisc = () => import('./pages/misc');
+const PlayerPage = route(loadPlayer, 'default');
+const SearchPage = route(loadSearch, 'default');
+const SettingsPage = route(loadSettings, 'default');
+const MultiviewPage = route(loadExtras, 'MultiviewPage');
+const RemotePage = route(loadExtras, 'RemotePage');
+const CollectionPage = route(loadExtras, 'CollectionPage');
+const TitlePage = route(loadTitle, 'TitlePage');
+const BrowsePage = route(loadBrowse, 'BrowsePage');
+const PersonPage = route(loadPerson, 'PersonPage');
+const GenrePage = route(loadMisc, 'GenrePage');
+const MyListPage = route(loadMisc, 'MyListPage');
+const SportsPage = route(loadMisc, 'SportsPage');
+const DownloadsPage = route(loadMisc, 'DownloadsPage');
 // round 5: profiles / invites / settings sections and Live TV are their own chunks
 const loadProfiles5 = () => import('./pages/profiles5');
 const loadLive = () => import('./pages/live');
-const ProfileEditorPage = lazy(() => loadProfiles5().then((m) => ({ default: m.ProfileEditorPage })));
-const ManageProfilesPage = lazy(() => loadProfiles5().then((m) => ({ default: m.ManageProfilesPage })));
-const InvitePage = lazy(() => loadProfiles5().then((m) => ({ default: m.InvitePage })));
-const LivePage = lazy(() => loadLive().then((m) => ({ default: m.LivePage })));
+const ProfileEditorPage = route(loadProfiles5, 'ProfileEditorPage');
+const ManageProfilesPage = route(loadProfiles5, 'ManageProfilesPage');
+const InvitePage = route(loadProfiles5, 'InvitePage');
+const LivePage = route(loadLive, 'LivePage');
+
+// focus / hover dwell on a sidebar item or tab (data/pages.ts prefetchPage) also warms the route's chunk
+registerChunk('/search', SearchPage.preload);
+registerChunk('/settings', SettingsPage.preload);
+registerChunk('/live', LivePage.preload);
+registerChunk('/mylist', MyListPage.preload);
+registerChunk('/sports', SportsPage.preload);
+registerChunk('/downloads', DownloadsPage.preload);
+registerChunk('/browse', BrowsePage.preload);
+registerChunk('/genre/', GenrePage.preload);
+registerChunk('/title/', TitlePage.preload);
+registerChunk('/person/', PersonPage.preload);
+registerChunk('/play/', PlayerPage.preload);
+registerChunk('/profiles/', ProfileEditorPage.preload);
+registerChunk('/multiview', MultiviewPage.preload);
 
 export function prefetchChunks(): void {
-  void loadPlayer();
-  void loadSearch();
-  void loadSettings();
-  // Live TV and the profile/invite screens load on demand (small chunks, rarely the next screen)
+  // the screens most often opened next: a title, the player, the misc pages (My List / Sports), search, settings
+  void TitlePage.preload().catch(() => {});
+  void PlayerPage.preload().catch(() => {});
+  void MyListPage.preload().catch(() => {});
+  void SearchPage.preload().catch(() => {});
+  void SettingsPage.preload().catch(() => {});
+  // Live TV, Browse, Person and the profile/invite screens load on a focus dwell or on demand (small chunks)
 }
 
 const TOP_LEVEL = ['/', '/movies', '/shows', '/sports', '/live', '/mylist', '/search'];
@@ -103,6 +150,7 @@ function Shell() {
       {!bare && <TabBar />}
       {!bare && <Sidebar />}
       {!bare && <PageBackdrop />}
+      {!bare && <TilePreviewLayer />}
       <div className="sidebar-scrim" aria-hidden="true" onClick={() => sidebar.close()} />
       <main className="main" id="main">
         <Suspense fallback={<Spinner />}>
@@ -159,17 +207,20 @@ function canUseUrlHistory(): boolean {
   }
 }
 
+// navigations as React transitions: a route still loading its chunk keeps the previous page up (no spinner flash)
+const ROUTER_FUTURE = { v7_startTransition: true, v7_relativeSplatPath: true };
+
 export function App() {
   if (!canUseUrlHistory()) {
     return (
-      <MemoryRouter initialEntries={['/']}>
+      <MemoryRouter initialEntries={['/']} future={ROUTER_FUTURE}>
         <Shell />
       </MemoryRouter>
     );
   }
   const Router = useHashRouter() ? HashRouter : BrowserRouter;
   return (
-    <Router basename={useHashRouter() ? undefined : import.meta.env.BASE_URL.replace(/\/$/, '') || undefined}>
+    <Router basename={useHashRouter() ? undefined : import.meta.env.BASE_URL.replace(/\/$/, '') || undefined} future={ROUTER_FUTURE}>
       <Shell />
     </Router>
   );

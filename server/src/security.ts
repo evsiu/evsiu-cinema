@@ -20,9 +20,16 @@ export function loadSecret(cacheDir: string, env: NodeJS.ProcessEnv = process.en
 }
 
 export class Signer {
+  /** a Home payload signs ~800 image URLs, mostly the same ones every time: memoized (bounded) */
+  private memo = new Map<string, string>();
   constructor(private secret: Buffer) {}
   sign(value: string): string {
-    return createHmac('sha256', this.secret).update(value).digest('base64url').slice(0, 22);
+    const hit = this.memo.get(value);
+    if (hit) return hit;
+    const sig = createHmac('sha256', this.secret).update(value).digest('base64url').slice(0, 22);
+    if (this.memo.size >= 20_000) this.memo.clear();
+    this.memo.set(value, sig);
+    return sig;
   }
   verify(value: string, sig: string | undefined): boolean {
     if (!sig) return false;

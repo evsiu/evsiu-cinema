@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { SERVICES } from '../../../shared/catalog/services';
 import { useApp } from '../app/context';
+import { prefetchPage } from '../data/pages';
 import { sidebar } from '../nav/sidebar';
 import { doesFocusableExist, Focusable, FocusSection, previousFocusKey, setFocus } from '../nav/spatial';
 import { Icon } from './Icon';
@@ -41,7 +42,7 @@ function Clock() {
 export function Sidebar() {
   const loc = useLocation();
   const nav = useNavigate();
-  const { profile } = useApp();
+  const { profile, source } = useApp();
   const [open, setOpen] = useState(sidebar.isOpen());
   useEffect(() => sidebar.subscribe(setOpen), []);
   const active = (path: string) => (path === '/' ? loc.pathname === '/' : loc.pathname.startsWith(path));
@@ -50,9 +51,12 @@ export function Sidebar() {
     nav(path);
   };
   const activeKey = activeSidebarKey(loc.pathname);
-  const common = (key: string) => ({
+  // a short dwell on an item (focus or pointer) loads that page's code and data, so Enter shows it at once
+  const common = (key: string, path?: string) => ({
     focusKey: key,
+    onPointerMove: path ? () => prefetchPage(source, path) : undefined,
     onFocused: () => {
+      if (path) prefetchPage(source, path);
       const wasOpen = sidebar.isOpen();
       sidebar.entered(previousFocusKey());
       // entering from the content lands on the page you're on, wherever Left happened to point
@@ -72,7 +76,7 @@ export function Sidebar() {
       <div className="sb-slats" aria-hidden="true" />
       <FocusSection focusKey="SIDEBAR" className="sb-inner" as="nav">
         <Focusable {...common('SB-profile')} className="sb-profile" onEnter={() => go('/profiles')} label={`${profile?.name ?? 'Profile'}, switch profile`} testId="sb-profile">
-          {profile ? <ProfileAvatar p={profile} className="sb-avatar" /> : null}
+          {profile ? <ProfileAvatar p={profile} className="sb-avatar" deferred /> : null}
           <span className="sb-profile-text">
             <span className="sb-name">{profile?.name}</span>
             <Clock />
@@ -80,7 +84,7 @@ export function Sidebar() {
         </Focusable>
         <div className="sb-group">
           {NAV.map((n) => (
-            <Focusable key={n.path} {...common(keyFor(n.path))} className={`sb-item${active(n.path) ? ' active' : ''}`} onEnter={() => go(n.path)} label={n.label} testId={`sb-${keyFor(n.path).slice(3)}`}>
+            <Focusable key={n.path} {...common(keyFor(n.path), n.path)} className={`sb-item${active(n.path) ? ' active' : ''}`} onEnter={() => go(n.path)} label={n.label} testId={`sb-${keyFor(n.path).slice(3)}`}>
               <Icon name={n.icon} size={24} />
               <span className="sb-label">{n.label}</span>
             </Focusable>
@@ -89,14 +93,14 @@ export function Sidebar() {
         <div className="sb-heading came">Services</div>
         <div className="sb-group sb-services">
           {SERVICES.map((s) => (
-            <Focusable key={s.id} {...common(keyFor(`/service/${s.id}`))} className={`sb-item sb-service${loc.pathname === `/service/${s.id}` ? ' active' : ''}`} onEnter={() => go(`/service/${s.id}`)} label={s.label} testId={`sb-service-${s.id}`}>
+            <Focusable key={s.id} {...common(keyFor(`/service/${s.id}`), `/service/${s.id}`)} className={`sb-item sb-service${loc.pathname === `/service/${s.id}` ? ' active' : ''}`} onEnter={() => go(`/service/${s.id}`)} label={s.label} testId={`sb-service-${s.id}`}>
               <span className="sb-mono" aria-hidden="true">{s.mono}</span>
               <span className="sb-label">{s.label}</span>
             </Focusable>
           ))}
         </div>
         <div className="sb-spacer" />
-        <Focusable {...common('SB-settings')} className={`sb-item${loc.pathname.startsWith('/settings') ? ' active' : ''}`} onEnter={() => go('/settings')} label="Settings" testId="sb-settings">
+        <Focusable {...common('SB-settings', '/settings')} className={`sb-item${loc.pathname.startsWith('/settings') ? ' active' : ''}`} onEnter={() => go('/settings')} label="Settings" testId="sb-settings">
           <Icon name="settings" size={24} />
           <span className="sb-label">Settings</span>
         </Focusable>

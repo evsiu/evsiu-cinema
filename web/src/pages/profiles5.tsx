@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { AVATARS, avatarAccent } from "../../../shared/avatars";
+import { AVATAR_STYLE_NAMES, CURATED_AVATARS, libraryAvatarFor, type AvatarStyle } from "../../../shared/avatars";
 import type {
   AdminProfile,
   AuditEntry,
@@ -307,24 +307,26 @@ export function AvatarPicker({
         ariaLabel="Profile pictures"
         testId="avatar-picker"
       >
-        {AVATARS.map((a) => (
-          <Focusable
-            key={a.id}
-            focusKey={`${focusPrefix}-${a.id}`}
-            className={`avatar-choice${value === a.id && !image ? " selected" : ""}`}
-            onEnter={() => {
-              onPick(a.id);
-              onImage?.(null);
-            }}
-            label={a.name}
-            selected={value === a.id && !image}
-            testId={`avatar-${a.id}`}
-            style={{ ["--accent" as string]: avatarAccent(a.id, theme) }}
-          >
-            <AvatarTile id={a.id} theme={theme} />
-            <span className="avatar-name">{a.name}</span>
-          </Focusable>
-        ))}
+        {CURATED_AVATARS.map((id, i) => {
+          const sel = libraryAvatarFor(value, "") === id && !image;
+          const style = AVATAR_STYLE_NAMES[id.split(":")[0] as AvatarStyle];
+          return (
+            <Focusable
+              key={id}
+              focusKey={`${focusPrefix}-${id}`}
+              className={`avatar-choice fx${sel ? " selected" : ""}`}
+              onEnter={() => {
+                onPick(id);
+                onImage?.(null);
+              }}
+              label={`${style} ${(i % 6) + 1}`}
+              selected={sel}
+              testId={`avatar-${id}`}
+            >
+              <AvatarTile id={id} theme={theme} />
+            </Focusable>
+          );
+        })}
         {onImage && !tv && (
           <Focusable
             focusKey={`${focusPrefix}-upload`}
@@ -647,7 +649,7 @@ function download(name: string, data: unknown) {
 // ---------- add / edit a profile ----------
 export function ProfileEditorPage() {
   const { id } = useParams();
-  const { source, toast, profile: me, bump } = useApp();
+  const { source, toast, profile: me, bump, setProfile: setMe } = useApp();
   const nav = useNavigate();
   const { run, prompt } = useAdminCall();
   const editing = !!id;
@@ -658,7 +660,7 @@ export function ProfileEditorPage() {
   const existing = useMemo(() => list?.find((p) => p.id === id), [list, id]);
   const [name, setName] = useState("");
   const [avatar, setAvatar] = useState(
-    AVATARS[Math.floor(Math.random() * AVATARS.length)].id,
+    CURATED_AVATARS[Math.floor(Math.random() * CURATED_AVATARS.length)],
   );
   const [image, setImage] = useState<string | null>(null);
   const [pin, setPin] = useState<string | null | undefined>(undefined);
@@ -677,7 +679,7 @@ export function ProfileEditorPage() {
   useEffect(() => {
     if (!existing) return;
     setName(existing.name);
-    setAvatar(existing.avatar ?? AVATARS[0].id);
+    setAvatar(libraryAvatarFor(existing.avatar, existing.name));
     setKids(existing.isKids ? (existing.maxCert ?? "PG") : null);
     setLimits({ ...limits, ...existing.limits });
     setImage(existing.image?.kind === "url" ? existing.image.url : null);
@@ -726,6 +728,8 @@ export function ProfileEditorPage() {
       if (wasUpload) await run(() => source.setProfileImage(saved.id, image));
       else if (editing && !image && existing?.image)
         await run(() => source.setProfileImage(saved.id, null));
+      // the signed-in profile was edited: the corner badge, sidebar and everything else update now (round 9)
+      if (saved.id === me?.id) setMe(source.currentProfile());
       toast(
         editing ? `Saved ${saved.name}` : `${saved.name} can now sign in`,
         "ok",
@@ -1030,7 +1034,7 @@ export function InvitePage() {
   >(param ? "name" : "code");
   const [name, setName] = useState("");
   const [avatar, setAvatar] = useState(
-    AVATARS[(Date.now() >> 8) % AVATARS.length].id,
+    CURATED_AVATARS[(Date.now() >> 8) % CURATED_AVATARS.length],
   );
   const [pin, setPin] = useState<string | null>(null);
   const [pinOpen, setPinOpen] = useState(false);

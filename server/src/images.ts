@@ -7,7 +7,9 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { availableParallelism } from 'node:os';
 import type { Config } from './config';
+import { envNum, Inflight, limiter, withTimeout } from './speed';
 
 export interface ImageResult {
   body: Buffer;
@@ -21,7 +23,19 @@ const JFU_RE = /^jfu:([0-9a-f-]{32,36}):([A-Za-z0-9]+)$/i;
 const TMDB_W = [92, 154, 185, 300, 342, 500, 780, 1280];
 
 /** The only widths the proxy renders (so a client can't fill the cache with arbitrary variants). */
-export const IMAGE_WIDTHS = [96, 160, 240, 320, 384, 480, 640, 800, 960, 1280, 1600, 1920, 2560] as const;
+export const IMAGE_WIDTHS = [96, 160, 240, 320, 384, 480, 640, 800, 960, 1280, 1600, 1920, 2560, 3200, 3840] as const;
+
+/**
+ * Encode settings (round 9: visually lossless on a 3440×1440 / 4K screen; the result is cached on disk, so encode time
+ * is paid once per image and width). Bump IMAGE_CACHE_VERSION when these change so old, softer files aren't served.
+ */
+export const ENCODE = { avif: { quality: 62, effort: 2 }, webp: { quality: 85, effort: 2 }, jpeg: { quality: 86, mozjpeg: true } } as const;
+/**
+ * AVIF only up to this width: a 2560-px AVIF takes ~1.3 s to encode (2-vCPU sandbox) against ~0.2 s for WebP at
+ * q85, and a hero's first view shouldn't wait for that. Wider art goes out as WebP when the client takes WebP.
+ */
+const AVIF_MAX_W = Number(process.env.IMAGE_AVIF_MAX_W ?? 1280);
+const IMAGE_CACHE_VERSION = 'v2';
 
 export function snapWidth(w: number | undefined): number | undefined {
   if (!w || !Number.isFinite(w)) return undefined;
@@ -39,10 +53,11 @@ export function resolveImage(src: string, cfg: Pick<Config, 'tmdbImageBase' | 'j
   m = src.match(JF_RE);
   if (m) {
     const width = w ?? Number(m[4]);
-    return { url: `${cfg.jellyfinUrl}/Items/${m[1]}/Images/${m[2]}?tag=${m[3]}&${w ? `fillWidth=${width}` : `maxWidth=${width}`}&quality=90`, jellyfin: true };
+    // maxWidth (not fillWidth): Jellyfin scales down to the asked width but never up — the original when it is smaller
+    return { url: `${cfg.jellyfinUrl}/Items/${m[1]}/Images/${m[2]}?tag=${m[3]}&maxWidth=${width}&quality=96`, jellyfin: true };
   }
   m = src.match(JFU_RE);
-  if (m) return { url: `${cfg.jellyfinUrl}/UserImage?userId=${m[1]}&tag=${m[2]}&fillWidth=${w ?? 320}&quality=90`, jellyfin: true };
+  if (m) return { url: `${cfg.jellyfinUrl}/UserImage?userId=${m[1]}&tag=${m[2]}&maxWidth=${w ?? 320}&quality=96`, jellyfin: true };
   return null;
 }
 
@@ -57,7 +72,63 @@ export function pickFormat(accept: string | undefined): ImageFormat {
 
 type Sharp = typeof import('sharp').default;
 let sharpMod: Promise<Sharp | null> | null = null;
-const loadSharp = () => (sharpMod ??= import('sharp').then((m) => (m.default ?? m) as unknown as Sharp).catch(() => null));
+let sharpError: string | undefined;
+const loadSharp = () =>
+  (sharpMod ??= import('sharp')
+    .then((m) => {
+      const sh = (m.default ?? m) as unknown as Sharp;
+      // libvips threads per image: a few small images in parallel beat one image on every core (libuv pool:
+      // UV_THREADPOOL_SIZE, set in server/src/env-first.ts)
+      sh.concurrency(Math.max(1, Number(process.env.SHARP_CONCURRENCY ?? 1)));
+      return sh;
+    })
+    .catch((e: Error) => {
+      sharpError = e.message;
+      return null;
+    }));
+
+export interface ImageSelfTest {
+  sharp: boolean;
+  version?: string;
+  libvips?: string;
+  /** formats that encoded a test image */
+  formats: string[];
+  error?: string;
+  ms: number;
+}
+
+/**
+ * Startup self-test: sharp loads (its linux-musl binary on the alpine image) and encodes AVIF, WebP and JPEG. Without
+ * it the proxy serves the upstream original (no resize, no AVIF/WebP) — reported in /healthz and logged.
+ */
+export async function imageSelfTest(): Promise<ImageSelfTest> {
+  const t0 = Date.now();
+  const sharp = await loadSharp();
+  if (!sharp) return { sharp: false, formats: [], error: sharpError ?? 'sharp did not load', ms: Date.now() - t0 };
+  const formats: string[] = [];
+  let error: string | undefined;
+  const img = () => sharp({ create: { width: 64, height: 36, channels: 3, background: { r: 40, g: 90, b: 160 } } });
+  for (const [f, run] of [['avif', () => img().avif(ENCODE.avif).toBuffer()], ['webp', () => img().webp(ENCODE.webp).toBuffer()], ['jpeg', () => img().jpeg(ENCODE.jpeg).toBuffer()]] as const) {
+    try {
+      if ((await run()).length > 0) formats.push(f);
+    } catch (e) {
+      error = `${f}: ${(e as Error).message}`;
+    }
+  }
+  const v = (sharp as unknown as { versions?: Record<string, string> }).versions;
+  return { sharp: true, version: v?.sharp, libvips: v?.vips, formats, error, ms: Date.now() - t0 };
+}
+
+/** why an image couldn't be served (the client then shows its procedural art) */
+export type ImageFailure = 'missing' | 'timeout' | 'upstream-error' | 'not-an-image' | 'unsupported';
+
+export interface ImageAnswer extends ImageResult {
+  /** the upstream original sent as is on a cold miss (the resized / re-encoded copy is made in the background) */
+  passthrough?: boolean;
+}
+
+/** one concise line per image failure (docker logs) */
+export type ImageLog = (line: Record<string, unknown>) => void;
 
 export class ImageCache {
   private mem = new Map<string, ImageResult>();
@@ -67,8 +138,30 @@ export class ImageCache {
   private disk = new Map<string, number>();
   private diskBytes = 0;
   private readonly maxDiskBytes: number;
+  /** a poster row asks for the same URL from several cards at once: one fetch + one encode */
+  readonly inflight = new Inflight();
+  /** background re-encodes (one per cache key) */
+  private encoding = new Inflight();
+  /** AVIF/WebP encodes at a time (libvips is multi-threaded already; this keeps a cold page from starving the API) */
+  /** a quarter of the CPUs (12-thread NAS: 3; 2-vCPU box: 1) — request handling must keep cores for itself */
+  private readonly encodeSlots = Math.max(1, envNum(process.env, 'IMAGE_ENCODE_CONCURRENCY', Math.floor(availableParallelism() / 4)));
+  private encodeLim = limiter(this.encodeSlots);
+  private encodesActive = 0;
+  /** originals of misses whose encode is still running (served as is meanwhile) */
+  private originals = new Map<string, ImageResult>();
+  /**
+   * Upstream fetches at a time, per source: TMDB's CDN takes a cold page's ~190 images fine at 96 in flight (a browser on HTTP/2 to image.tmdb.org opens as many streams)
+   * (190 × ~0.5 s / 96 ≈ 1 s); Jellyfin resizes on the NAS CPU, so it gets fewer.
+   */
+  private tmdbLim = limiter(Math.max(1, envNum(process.env, 'IMAGE_TMDB_CONCURRENCY', 96)));
+  private jfLim = limiter(Math.max(1, envNum(process.env, 'IMAGE_JELLYFIN_CONCURRENCY', 8)));
+  private readonly fetchTimeoutMs = envNum(process.env, 'IMAGE_FETCH_TIMEOUT_MS', 8000);
+  private readonly encodeWaitMs = envNum(process.env, 'IMAGE_ENCODE_WAIT_MS', 400);
+  /** failed sources: 404 for 10 min, timeouts / 5xx for 30 s — answered at once instead of asked again */
+  private negative = new Map<string, { until: number; reason: ImageFailure }>();
+  stats = { hits: 0, disk: 0, fetched: 0, passthrough: 0, encoded: 0, failed: 0, negativeHits: 0, retries: 0 };
 
-  constructor(private cfg: Config, private fetchImpl: typeof fetch = fetch, private authHeader?: () => string) {
+  constructor(private cfg: Config, private fetchImpl: typeof fetch = fetch, private authHeader?: () => string, private log: ImageLog = () => {}) {
     this.maxDiskBytes = (cfg.imageCacheMaxMb ?? 2048) * 1024 * 1024;
     this.ready = mkdir(cfg.cacheDir, { recursive: true })
       .then(() => this.scan())
@@ -113,22 +206,29 @@ export class ImageCache {
     return this.hashes.get(src);
   }
 
-  async get(src: string, opts: { w?: number; format?: ImageFormat } = {}): Promise<ImageResult | null> {
+  /** the image, or why not (never throws, never waits longer than ~2 × the fetch timeout) */
+  async get(src: string, opts: { w?: number; format?: ImageFormat; webpOk?: boolean } = {}): Promise<ImageAnswer | { failed: ImageFailure }> {
     const w = snapWidth(opts.w);
-    const fmt = opts.format ?? 'orig';
+    const fmt = opts.format === 'avif' && (w ?? 0) > AVIF_MAX_W && opts.webpOk !== false ? 'webp' : (opts.format ?? 'orig');
     const target = resolveImage(src, this.cfg, w);
-    if (!target) return null;
-    const key = createHash('sha1').update(`${src}|${w ?? ''}|${fmt}`).digest('hex');
+    if (!target) return { failed: 'unsupported' };
+    const key = createHash('sha1').update(`${IMAGE_CACHE_VERSION}|${src}|${w ?? ''}|${fmt}`).digest('hex');
     const hit = this.mem.get(key);
     if (hit) {
+      this.stats.hits++;
       this.touch(key);
       return hit;
     }
+    return this.inflight.run(key, () => this.load(src, key, target, w, fmt));
+  }
+
+  private async load(src: string, key: string, target: { url: string; jellyfin: boolean }, w: number | undefined, fmt: ImageFormat): Promise<ImageAnswer | { failed: ImageFailure }> {
     await this.ready;
     const file = join(this.cfg.cacheDir, key);
     try {
       const [body, meta] = await Promise.all([readFile(file), readFile(file + '.type', 'utf8')]);
       const r = { body, contentType: meta };
+      this.stats.disk++;
       this.remember(key, r);
       this.touch(key, body.length);
       if (!this.hashes.has(src)) void readFile(join(this.cfg.cacheDir, createHash('sha1').update(src).digest('hex') + '.bh'), 'utf8').then((h) => this.hashes.set(src, h)).catch(() => {});
@@ -136,32 +236,116 @@ export class ImageCache {
     } catch {
       /* miss */
     }
-    const res = await this.fetchImpl(target.url, { headers: target.jellyfin && this.authHeader ? { Authorization: this.authHeader() } : {} });
-    if (!res.ok) return null;
-    const original = { body: Buffer.from(await res.arrayBuffer()), contentType: res.headers.get('content-type') ?? 'image/jpeg' };
-    if (!original.contentType.startsWith('image/')) return null;
-    let out = original;
+    // encoding right now (a second card / the next page asked meanwhile): the original we already have
+    const pendingOriginal = this.originals.get(key);
+    if (pendingOriginal) {
+      this.stats.passthrough++;
+      return { ...pendingOriginal, passthrough: true };
+    }
+    const neg = this.negative.get(target.url);
+    if (neg && Date.now() < neg.until) {
+      this.stats.negativeHits++;
+      return { failed: neg.reason };
+    }
+    const got = await this.fetchOriginal(src, target);
+    if ('failed' in got) return got;
+    const original = got;
     const svg = original.contentType.includes('svg');
     const sharp = await loadSharp();
-    // SVG is never passed through (it can carry script); it is rasterised, or refused without sharp
-    if (svg && !sharp) return null;
-    if (sharp) {
+    // SVG is never passed through (it can carry script); it is rasterised inline, or refused without sharp
+    if (svg) {
+      if (!sharp) return { failed: 'unsupported' };
+      const out = await this.encode(src, key, file, original, w, 'webp', true).catch(() => null);
+      return out ?? { failed: 'not-an-image' };
+    }
+    if (!sharp) return original; // nothing to resize with: the original, as is
+    const wantsWork = !!w || fmt !== 'orig';
+    if (!wantsWork) {
+      void this.encode(src, key, file, original, w, fmt, false).catch(() => null);
+      return original;
+    }
+    // cold miss: the resized AVIF / WebP if it's ready within IMAGE_ENCODE_WAIT_MS (a poster: ~60–90 ms), else the
+    // upstream original right away (TMDB / Jellyfin already sized it ≥ the asked width) while the encode finishes in
+    // the background — the next request (and every one after) gets that. A busy cold page never queues on encodes.
+    // (only when the encode pool has room: on a busy cold page every miss goes out as the original at once)
+    const busy = this.encodesActive >= this.encodeSlots || this.encodeWaitMs <= 0;
+    this.originals.set(key, original);
+    const enc = this.encoding.run(key, () => this.encode(src, key, file, original, w, fmt, false).finally(() => this.originals.delete(key)));
+    const done = busy ? null : await withTimeout(enc.catch(() => null), this.encodeWaitMs, null);
+    if (done) return done;
+    this.stats.passthrough++;
+    return { ...original, passthrough: true };
+  }
+
+  /** fetch the upstream original: bounded concurrency, 8 s timeout, one retry with jitter on timeout / 5xx / network */
+  private async fetchOriginal(src: string, target: { url: string; jellyfin: boolean }): Promise<ImageResult | { failed: ImageFailure }> {
+    const lim = target.jellyfin ? this.jfLim : this.tmdbLim;
+    const t0 = Date.now();
+    let last: { reason: ImageFailure; status?: number; error?: string } = { reason: 'upstream-error' };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt) {
+        this.stats.retries++;
+        await new Promise((r) => setTimeout(r, 150 + Math.random() * 450));
+      }
       try {
-        let img = sharp(original.body, { failOn: 'none', density: svg ? 144 : undefined, limitInputPixels: 64e6 });
-        if (w) img = img.resize({ width: w, withoutEnlargement: !svg });
-        if (fmt === 'avif') out = { body: await img.avif({ quality: 50, effort: 2 }).toBuffer(), contentType: 'image/avif' };
-        else if (fmt === 'webp' || svg) out = { body: await img.webp({ quality: 74, effort: 3 }).toBuffer(), contentType: 'image/webp' };
-        else if (w || fmt === 'jpeg') out = { body: await img.jpeg({ quality: 80, mozjpeg: true }).toBuffer(), contentType: 'image/jpeg' };
-        if (!this.hashes.has(src)) void this.computeBlurhash(src, original.body, sharp);
-      } catch {
-        if (svg) return null;
-        out = original;
+        const r = await lim(async () => {
+          const res = await this.fetchImpl(target.url, { headers: target.jellyfin && this.authHeader ? { Authorization: this.authHeader() } : {}, signal: AbortSignal.timeout(this.fetchTimeoutMs) });
+          return { res, body: res.ok ? Buffer.from(await res.arrayBuffer()) : null };
+        });
+        if (r.res.ok && r.body) {
+          const contentType = r.res.headers.get('content-type') ?? 'image/jpeg';
+          if (!contentType.startsWith('image/')) {
+            last = { reason: 'not-an-image', status: r.res.status };
+            break;
+          }
+          this.stats.fetched++;
+          return { body: r.body, contentType };
+        }
+        last = { reason: r.res.status === 404 || r.res.status === 410 ? 'missing' : 'upstream-error', status: r.res.status };
+        await r.res.body?.cancel().catch(() => {});
+        if (last.reason === 'missing' || (r.res.status < 500 && r.res.status !== 429)) break;
+      } catch (e) {
+        const timedOut = (e as Error).name === 'TimeoutError' || (e as Error).name === 'AbortError';
+        last = { reason: timedOut ? 'timeout' : 'upstream-error', error: (e as Error).message };
       }
     }
+    this.stats.failed++;
+    this.negative.set(target.url, { until: Date.now() + (last.reason === 'missing' ? 10 * 60_000 : 30_000), reason: last.reason });
+    if (this.negative.size > 5000) for (const [k, v] of this.negative) if (Date.now() >= v.until) this.negative.delete(k);
+    this.log({ msg: 'image failed', src, reason: last.reason, status: last.status, error: last.error, ms: Date.now() - t0, source: target.jellyfin ? 'jellyfin' : 'tmdb' });
+    return { failed: last.reason };
+  }
+
+  /** resize / re-encode on the bounded pool, remember it (memory now, disk in the background) */
+  private async encode(src: string, key: string, file: string, original: ImageResult, w: number | undefined, fmt: ImageFormat, svg: boolean): Promise<ImageResult> {
+    const sharp = (await loadSharp())!;
+    let out: ImageResult = original;
+    try {
+      this.encodesActive++;
+      out = await this.encodeLim(async () => {
+        let img = sharp(original.body, { failOn: 'none', density: svg ? 144 : undefined, limitInputPixels: 64e6 });
+        if (w) img = img.resize({ width: w, withoutEnlargement: !svg });
+        if (fmt === 'avif') return { body: await img.avif(ENCODE.avif).toBuffer(), contentType: 'image/avif' };
+        if (fmt === 'webp' || svg) return { body: await img.webp(ENCODE.webp).toBuffer(), contentType: 'image/webp' };
+        if (w || fmt === 'jpeg') return { body: await img.jpeg(ENCODE.jpeg).toBuffer(), contentType: 'image/jpeg' };
+        return original;
+      }).finally(() => this.encodesActive--);
+      this.stats.encoded++;
+      if (!this.hashes.has(src)) void this.computeBlurhash(src, original.body, sharp);
+    } catch (e) {
+      if (svg) throw e;
+      this.log({ msg: 'image encode failed', src, error: (e as Error).message });
+      out = original;
+    }
     this.remember(key, out);
-    await Promise.all([writeFile(file, out.body), writeFile(file + '.type', out.contentType)]).catch(() => {});
-    this.touch(key, out.body.length);
-    await this.evict();
+    // the disk copy (and LRU eviction) follows in the background — the memory copy serves until then
+    const written = out;
+    void Promise.all([writeFile(file, written.body), writeFile(file + '.type', written.contentType)])
+      .then(() => {
+        this.touch(key, written.body.length);
+        return this.evict();
+      })
+      .catch(() => {});
     return out;
   }
 

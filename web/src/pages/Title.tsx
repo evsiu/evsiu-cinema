@@ -6,7 +6,7 @@ import { Modal } from '../components/ui';
 import { useNavigate, useParams } from 'react-router-dom';
 import { isPlayable } from '../../../shared/availability';
 import { formatRuntime, remainingLabel } from '../../../shared/resume';
-import type { Credit, Rating, TitleDetail, TitleKind, TitleSummary } from '../../../shared/types';
+import type { Credit, PrepareEvent, Rating, TitleDetail, TitleKind, TitleSummary } from '../../../shared/types';
 import { useApp, useData } from '../app/context';
 import { proc } from '../art/procedural';
 import { FxArt, PosterCard, playPath } from '../components/cards';
@@ -16,13 +16,15 @@ import { pointerLeave, pointerTilt } from '../nav/focusfx';
 import { Icon } from '../components/Icon';
 import { Art, AvailabilityMark, Badge, ErrorNote, ProgressBar, Seal, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
+import { previewsAllowed, TrailerPreview, useFocusDwell } from '../components/Preview';
+import { pageKeys, peekTitle } from '../data/pages';
 
 
 export function TitlePage() {
   const { type, id } = useParams();
   const kind = (type === 'show' ? 'show' : 'movie') as TitleKind;
   const { source } = useApp();
-  const { data, error, reload } = useData(() => getTitleCached(source, kind, id!), [kind, id]);
+  const { data, error, reload } = useData(() => getTitleCached(source, kind, id!), [kind, id], pageKeys.title(kind, id!));
   // while a request (or a background pre-warm) is under way, keep the availability mark live
   const state = data?.availability.state;
   useEffect(() => {
@@ -33,14 +35,73 @@ export function TitlePage() {
     }, 3000);
     return () => clearInterval(t);
   }, [state, reload]);
+  // round 9: the hero is drawn at once from the card's summary while the details load (same layout, so nothing moves
+  // when they arrive); without one (a deep link) the page waits on a plain spinner as before
+  const k = `${kind}:${id}`;
+  const peek = useRef<{ k: string; t?: TitleSummary }>({ k: '' });
+  if (peek.current.k !== k) peek.current = { k, t: data ? undefined : peekTitle(kind, id!) };
   if (error) return <ErrorNote error={error} retry={reload} />;
-  if (!data) return <Spinner />;
-  return <TitleView t={data} key={data.id} />;
+  if (!data) return peek.current.t ? <TitlePeek t={peek.current.t} /> : <Spinner />;
+  return <TitleView t={data} key={data.id} enter={!peek.current.t} />;
 }
 
-function TitleView({ t }: { t: TitleDetail }) {
+/** The title page's hero from a TitleSummary (backdrop, logo/name, meta, badges, overview) with inert action shapes. */
+function TitlePeek({ t }: { t: TitleSummary }) {
+  const chip = providerBadge(t, (id) => serviceById(id)?.label ?? id);
+  const badges = (t.badges ?? []).map((b) => (b === 'Atmos' ? 'Dolby Atmos' : b));
+  const metaBits = [t.year ? String(t.year) : '', t.genres.slice(0, 2).join(', '), t.kind === 'movie' && t.runtimeMin ? formatRuntime(t.runtimeMin) : ''].filter(Boolean);
+  const playable = isPlayable(t.availability);
+  return (
+    <div className="page title-page title-peek" data-testid="title-page-peek" aria-busy="true">
+      <div className="title-backdrop" aria-hidden="true">
+        <Art image={t.backdrop} eager fb="backdrop" />
+        <div className="scrim-left" />
+        <div className="scrim-bottom" />
+      </div>
+      <section className="title-hero">
+        {chip && <span className="hero-chip">{chip}</span>}
+        {t.logo ? (
+          <h1 className="title-logo">
+            <Art image={t.logo} alt={t.title} eager w={600} fb="text" />
+          </h1>
+        ) : (
+          <h1 className="title-name">{t.title}</h1>
+        )}
+        <div className="title-meta">
+          <AvailabilityMark a={t.availability} long />
+          {metaBits.map((m) => (
+            <span key={m} className="tm-bit">
+              {m}
+            </span>
+          ))}
+          {t.cert && <Badge>{t.cert}</Badge>}
+          {badges.map((b) => (
+            <Badge key={b}>{b}</Badge>
+          ))}
+        </div>
+        <div className="title-actions peek-actions" aria-hidden="true">
+          <span className="btn btn-capsule btn-play-wide">
+            <span className="play-main">
+              <Icon name="play" size={22} /> Play
+            </span>
+            {!playable && <span className="btn-sub">{t.availability.state === 'preparing' ? 'Preparing' : 'On demand · plays in about a minute'}</span>}
+          </span>
+          {[0, 1, 2, 3, 4, 5, 6].map((i) => (
+            <span key={i} className="btn btn-circle" />
+          ))}
+        </div>
+        <div className="title-desc">
+          <p className="title-overview">{t.overview}</p>
+        </div>
+        <p className="title-credits" />
+      </section>
+    </div>
+  );
+}
+
+function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   const nav = useNavigate();
-  const { source, toast, profile } = useApp();
+  const { source, toast, profile, bump } = useApp();
   const [sheet, setSheet] = useState(false);
   const [listed, setListed] = useState(!!t.user?.inMyList);
   const [rating, setRating] = useState<Rating | undefined>(t.user?.rating);
@@ -48,8 +109,7 @@ function TitleView({ t }: { t: TitleDetail }) {
     const ep = t.seasons?.flatMap((s) => s.episodes).find((e) => e.id === t.nextEpisodeId);
     return ep?.season ?? 1;
   });
-  const more = useData(() => source.getMoreLikeThis(t.kind, t.id), [t.id]);
-  useInitialFocus('TITLE-play', [t.id]);
+  const more = useData(() => source.getMoreLikeThis(t.kind, t.id), [t.id], `more:${t.kind}:${t.id}`);
 
   const nextEp = t.seasons?.flatMap((s) => s.episodes).find((e) => e.id === t.nextEpisodeId);
   const progress = nextEp?.user?.progress ?? (t.kind === 'movie' ? t.user?.progress : undefined);
@@ -59,11 +119,42 @@ function TitleView({ t }: { t: TitleDetail }) {
   if (t.kind === 'show' && nextEp) playLabel += ` S${nextEp.season} E${nextEp.number}`;
   const runtimeSec = (nextEp?.runtimeMin ?? t.runtimeMin ?? 0) * 60;
 
-  // Pre-warm: an On-demand title page is a strong hint — request the Play-now version in the background
-  useEffect(() => {
-    // one thing only: the film, or the first season of a show (never "all seasons")
-    if (t.availability.state === 'ondemand') source.prewarm(t, 'title-open', t.kind === 'show' ? { season: t.seasons?.find((x) => x.number > 0)?.number ?? 1 } : {});
-  }, [t.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Round 9 (Edison): opening or focusing a title never requests anything. Titles not on the NAS offer an explicit
+  // "Get" (the film / this episode; "Get season" for shows); Play on them asks once in the player ("Get and play now?").
+  const getTarget = t.kind === 'show' ? nextEp ?? t.seasons?.find((x) => x.number > 0)?.episodes[0] : undefined;
+  const needsGet = (getTarget?.availability ?? t.availability).state === 'ondemand';
+  useInitialFocus(needsGet ? 'TITLE-get' : 'TITLE-play', [t.id]);
+  // a muted trailer crossfades into the backdrop after 3 s with focus (or the pointer) in the hero; leaves with it
+  const heroRef = useRef<HTMLElement>(null);
+  const { settings } = useApp();
+  const pvOn = useFocusDwell(heroRef, 3000, previewsAllowed(settings.autoplayPreviews));
+  const [pvStarted, setPvStarted] = useState(false);
+  useEffect(() => void (pvOn && setPvStarted(true)), [pvOn]);
+  const [getting, setGetting] = useState<{ what: 'item' | 'season'; e?: PrepareEvent } | null>(null);
+  const cancelGet = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancelGet.current?.(), []);
+  const get = (what: 'item' | 'season') => {
+    if (getting) return;
+    setGetting({ what });
+    cancelGet.current = source.prepare(
+      t,
+      (e) => {
+        setGetting({ what, e });
+        if (e.step === 'ready') {
+          invalidateTitles();
+          toast(`${t.title} is ready to play`, 'ok');
+          bump();
+        }
+        // cancelled / unmonitored / failed: say so and offer Get again (no reload needed)
+        if (e.step === 'failed') {
+          toast(e.message, 'err');
+          setGetting(null);
+          invalidateTitles();
+        }
+      },
+      what === 'season' ? { season: getTarget?.season ?? 1, lane: 'now' } : { episodeId: getTarget?.id, season: getTarget?.season, lane: 'now' },
+    );
+  };
   const playFocusTimer = useRef<ReturnType<typeof setTimeout>>();
   const [watched, setWatched] = useState(!!t.user?.played);
   const [bestInfo, setBestInfo] = useState(false);
@@ -99,17 +190,18 @@ function TitleView({ t }: { t: TitleDetail }) {
   const metaBits = [t.year ? String(t.year) : '', t.genres.slice(0, 2).join(', '), t.kind === 'movie' && t.runtimeMin ? formatRuntime(t.runtimeMin) : t.kind === 'show' && t.seasons?.length ? `${t.seasons.length} Season${t.seasons.length > 1 ? 's' : ''}` : ''].filter(Boolean);
   const popularOn = (t.providers ?? []).map((id) => ({ id, label: serviceById(id)?.label ?? id, rank: t.official?.[id] }));
   return (
-    <div className="page title-page" data-testid="title-page" data-title-id={t.id}>
+    <div className={`page title-page${enter ? '' : ' no-enter'}`} data-testid="title-page" data-title-id={t.id}>
       <div className="title-backdrop" aria-hidden="true">
-        <Art image={t.backdrop} eager />
+        <Art image={t.backdrop} eager fb="backdrop" />
+        {pvStarted && <TrailerPreview t={t} active={pvOn} className="title-preview" testId="title-preview" />}
         <div className="scrim-left" />
         <div className="scrim-bottom" />
       </div>
-      <section className="title-hero" data-row="" data-top="">
+      <section className="title-hero" data-row="" data-top="" ref={heroRef}>
         {chip && <span className="hero-chip">{chip}</span>}
         {t.logo ? (
           <h1 className="title-logo">
-            <Art image={t.logo} alt={t.title} eager w={600} />
+            <Art image={t.logo} alt={t.title} eager w={600} fb="text" />
           </h1>
         ) : (
           <h1 className="title-name">{t.title}</h1>
@@ -128,8 +220,23 @@ function TitleView({ t }: { t: TitleDetail }) {
           {t.leavingOn && <span className="leaving">Leaving {new Date(t.leavingOn).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>}
         </div>
         <FocusSection focusKey="TITLE-actions" className="title-actions" row top>
+          {needsGet && (
+            <Focusable className="btn btn-capsule btn-play-wide btn-get" focusKey="TITLE-get" onEnter={() => get('item')} testId="title-get" label={getting ? 'Getting' : 'Get'}>
+              <span className="play-main">
+                <Icon name="download" size={22} /> {getting ? (getting.e?.step === 'ready' ? 'Ready' : 'Getting…') : t.kind === 'show' && getTarget ? `Get S${getTarget.season} E${getTarget.number}` : 'Get'}
+              </span>
+              <span className="btn-sub" data-testid="title-get-status">
+                {getting?.e ? `${getting.e.message}${getting.e.progress > 0 && getting.e.progress < 1 ? ` · ${Math.round(getting.e.progress * 100)}%` : ''}` : getting ? 'Asking your indexers…' : 'Downloads it to your NAS · about a minute'}
+              </span>
+            </Focusable>
+          )}
+          {needsGet && t.kind === 'show' && !getting && (
+            <Focusable className="btn btn-pill" focusKey="TITLE-getseason" onEnter={() => get('season')} testId="title-get-season">
+              Get season {getTarget?.season ?? 1}
+            </Focusable>
+          )}
           <Focusable
-            className="btn btn-capsule btn-play-wide"
+            className={`btn ${needsGet ? 'btn-capsule' : 'btn-capsule btn-play-wide'}`}
             focusKey="TITLE-play"
             onEnter={() => {
               // chunks only: a hint now would race /api/play into a second PlaybackInfo
@@ -142,10 +249,9 @@ function TitleView({ t }: { t: TitleDetail }) {
               // Play focused ≥ 600 ms = intent → pre-warm (also the next episode's season for shows)
               playFocusTimer.current = setTimeout(() => {
                 if (!document.activeElement?.closest('[data-testid="title-play"]')) return;
-                if (t.availability.state === 'ondemand') source.prewarm(t, 'play-focus', t.kind === 'show' ? { season: nextEp?.season ?? t.seasons?.find((x) => x.number > 0)?.number ?? 1, episodeId: nextEp?.id } : {});
-                else if (nextEp && nextEp.availability.state !== 'ready') source.prewarm(t, 'play-focus', { episodeId: nextEp.id, season: nextEp.season });
-                // a Ready title: head + PlaybackInfo into the BFF's RAM, player + hls.js chunks loaded (player/warmup.ts)
-                else warmPlay(source, t.id, nextEp?.id);
+                // a Ready title only: its head + PlaybackInfo into the BFF's RAM from the NAS's own disk, player + hls.js
+                // chunks loaded (player/warmup.ts). Never a request / download (round 9).
+                if (isPlayable(t.availability) && (!nextEp || nextEp.availability.state === 'ready')) warmPlay(source, t.id, nextEp?.id);
               }, PLAY_FOCUS_DWELL_MS);
             }}
           >
@@ -407,7 +513,7 @@ function CastRow({ credits }: { credits: Credit[] }) {
       {credits.map((c, i) => (
         <Focusable key={c.personId + c.role} as="div" focusKey={`CAST-${i}`} className="card person-card" onEnter={() => nav(`/person/${encodeURIComponent(c.personId)}`)} testId={`person-${c.personId}`} label={`${c.name}, ${c.role}`}>
           <span className="person-photo">
-            <Art image={c.photo} />
+            <Art image={c.photo} fb="person" />
           </span>
           <span className="card-title">{c.name}</span>
           <span className="card-caption">{c.role}</span>

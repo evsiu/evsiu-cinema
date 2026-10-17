@@ -94,6 +94,19 @@ export function usCertification(kind: 'movie' | 'tv', d: Pick<SeerrMovieDetails,
   return ((d as Pick<SeerrTvDetails, 'contentRatings'>).contentRatings?.results?.find((r) => r.iso_3166_1 === 'US')?.rating ?? '').trim();
 }
 
+/** where certifications survive a restart (the state DB's kv table) */
+export interface CertStore {
+  load(): { key: string; value: string; at: number }[];
+  save(key: string, value: string, at: number): void;
+}
+
+/** what a page plan may be bounded by (see PlanOptions) */
+export interface PlanBounds {
+  deadline?: number;
+  onPartial?: () => void;
+  concurrency?: number;
+}
+
 export class MergedCatalog {
   private providerMap: Promise<ProviderMap> | null = null;
   private providersAt = 0;
@@ -115,20 +128,48 @@ export class MergedCatalog {
     this.certCache = new SwrCache(() => this.now().getTime(), 20_000);
   }
 
+  private certStore?: CertStore;
+  /** every detail this catalog reads (the BFF keeps the trailer from it) */
+  onDetail?: (kind: 'movie' | 'tv', tmdbId: number, d: SeerrMovieDetails | SeerrTvDetails) => void;
+  /** lookups that went to Seerr (tests / bench: "kids cert lookups") */
+  certLookups = 0;
+  /** load the persisted certifications (30-day TTL from when each was looked up) and keep persisting new ones */
+  useCertStore(store: CertStore): number {
+    this.certStore = store;
+    let n = 0;
+    for (const r of store.load()) {
+      if (this.now().getTime() - r.at > CATALOG_TTL.certification * 2) continue;
+      this.certCache.seed(r.key, r.value, r.at);
+      n++;
+    }
+    return n;
+  }
+
   /**
    * US certification of a TMDB title from Seerr's movie / TV detail (release_dates / content_ratings), cached 30 days.
    * '' = TMDB has no US certification for it. Errors are not cached.
    */
   certification(kind: 'movie' | 'tv', tmdbId: number): Promise<string> {
-    return this.certCache.get(`cert:${kind}:${tmdbId}`, CATALOG_TTL.certification, () =>
+    const key = `cert:${kind}:${tmdbId}`;
+    return this.certCache.get(key, CATALOG_TTL.certification, () =>
       this.certLimit(async () => {
+        let c: string;
+        this.certLookups++;
         try {
-          return usCertification(kind, kind === 'movie' ? await this.seerr.movie(tmdbId) : await this.seerr.tv(tmdbId));
+          const d = kind === 'movie' ? await this.seerr.movie(tmdbId) : await this.seerr.tv(tmdbId);
+          this.onDetail?.(kind, tmdbId, d);
+          c = usCertification(kind, d);
         } catch (e) {
           // TMDB doesn't know the title: no certification (cached); anything else (Seerr down, 5xx) is retried next time
-          if (e instanceof SeerrError && e.status === 404) return '';
-          throw e;
+          if (!(e instanceof SeerrError && e.status === 404)) throw e;
+          c = '';
         }
+        try {
+          this.certStore?.save(key, c, this.now().getTime());
+        } catch {
+          /* persisting is best-effort */
+        }
+        return c;
       }),
     );
   }
@@ -201,6 +242,17 @@ export class MergedCatalog {
     return this.nfLoading;
   }
 
+  /** the matched chart for persisting across a restart */
+  netflixSnapshot(): { data: OfficialLists<SeerrMedia> | null; refreshAt: number } | null {
+    return this.nf?.data ? this.nf : null;
+  }
+
+  /** a persisted chart: used until its refresh time (Tuesday's new week), like a fetched one */
+  restoreNetflix(snap: unknown): void {
+    const n = snap as { data?: OfficialLists<SeerrMedia> | null; refreshAt?: number } | null;
+    if (!this.nf && n?.data && Array.isArray(n.data.films) && typeof n.refreshAt === 'number') this.nf = { data: n.data, refreshAt: n.refreshAt };
+  }
+
   private async tsv(url: string): Promise<string> {
     const res = await this.fetchImpl(url, { headers: { Accept: 'text/tab-separated-values, text/plain' } });
     if (!res.ok) throw new Error(`Netflix Top 10 ${url} → ${res.status}`);
@@ -259,13 +311,13 @@ export class MergedCatalog {
     });
   }
 
-  async home(o: { kids?: boolean; kidsMaxCert?: string; kind?: 'movie' | 'tv' } = {}): Promise<PageRow<SeerrMedia>[]> {
+  async home(o: { kids?: boolean; kidsMaxCert?: string; kind?: 'movie' | 'tv' } & PlanBounds = {}): Promise<PageRow<SeerrMedia>[]> {
     const providers = await this.providers();
-    return planHome(this.backend, providers, { now: this.now(), region: this.cfg.region, kids: o.kids, kidsMaxCert: o.kidsMaxCert, kind: o.kind, pages: o.kind ? 2 : 1 });
+    return planHome(this.backend, providers, { now: this.now(), region: this.cfg.region, kids: o.kids, kidsMaxCert: o.kidsMaxCert, kind: o.kind, pages: o.kind ? 2 : 1, deadline: o.deadline, onPartial: o.onPartial, concurrency: o.concurrency });
   }
 
-  async service(id: ServiceId, o: { kids?: boolean; kidsMaxCert?: string } = {}): Promise<PageRow<SeerrMedia>[]> {
+  async service(id: ServiceId, o: { kids?: boolean; kidsMaxCert?: string } & PlanBounds = {}): Promise<PageRow<SeerrMedia>[]> {
     const providers = await this.providers();
-    return planService(this.backend, providers, id, { now: this.now(), region: this.cfg.region, kids: o.kids, kidsMaxCert: o.kidsMaxCert });
+    return planService(this.backend, providers, id, { now: this.now(), region: this.cfg.region, kids: o.kids, kidsMaxCert: o.kidsMaxCert, deadline: o.deadline, onPartial: o.onPartial, concurrency: o.concurrency });
   }
 }

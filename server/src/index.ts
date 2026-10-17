@@ -1,3 +1,4 @@
+import './env-first';
 import { buildApp } from './app';
 import { loadConfig } from './config';
 

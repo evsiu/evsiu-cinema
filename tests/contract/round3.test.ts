@@ -158,30 +158,30 @@ describe('H5 · subtitles', () => {
 });
 
 describe('H6 · pre-warm scope, budget, persistence, tags', () => {
-  it('a show on its title page requests season 1 only (never "all"), tagged for Maintainerr', async () => {
+  it('round 9: opening a show requests nothing (title-open is refused; a show is never pre-warmed by season)', async () => {
     const n = fakes.calls.length;
-    expect((await app.inject({ method: 'POST', url: '/api/prewarm', headers: H(), payload: { titleId: 'tmdb-tv-900777', reason: 'title-open' } })).json().result).toBe('sent');
+    expect((await app.inject({ method: 'POST', url: '/api/prewarm', headers: H(), payload: { titleId: 'tmdb-tv-900777', reason: 'title-open' } })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'POST', url: '/api/prewarm', headers: H(), payload: { titleId: 'tmdb-tv-900777', reason: 'continue-watching' } })).json().result).toBe('skipped');
     await sleep(80);
-    const [req] = find(since(n), 'seerr', 'POST', '/api/v1/request');
-    expect(req.body).toEqual({ mediaType: 'tv', mediaId: 900777, seasons: [1], is4k: false, tags: [8] });
-    expect(validateRequestBody('POST', '/request', req.body)).toEqual([]);
+    expect(find(since(n), 'seerr', 'POST', '/api/v1/request')).toEqual([]);
+    expect(validateRequestBody('POST', '/request', { mediaType: 'movie', mediaId: 1, is4k: false, tags: [7] })).toEqual([]);
   });
   it('a show already on the NAS with no season asked for is skipped; a film gets the Radarr tag', async () => {
-    expect((await app.inject({ method: 'POST', url: '/api/prewarm', headers: H(), payload: { titleId: 'tmdb-tv-900101', reason: 'title-open' } })).json().result).toBe('skipped');
+    expect((await app.inject({ method: 'POST', url: '/api/prewarm', headers: H(), payload: { titleId: 'tmdb-tv-900101', reason: 'continue-watching' } })).json().result).toBe('skipped');
     const n = fakes.calls.length;
-    expect((await app.inject({ method: 'POST', url: '/api/prewarm', headers: H(), payload: { titleId: 'tmdb-movie-900555', reason: 'title-open' } })).json().result).toBe('sent');
+    expect((await app.inject({ method: 'POST', url: '/api/prewarm', headers: H(), payload: { titleId: 'tmdb-movie-900555', reason: 'continue-watching' } })).json().result).toBe('sent');
     await sleep(80);
     expect(find(since(n), 'seerr', 'POST', '/api/v1/request')[0].body).toEqual({ mediaType: 'movie', mediaId: 900555, is4k: false, tags: [7] });
   });
   it('the global daily budget caps pre-warms; dedupe survives a restart (persisted in the cache dir)', async () => {
-    // budget 4: two used above, two more fit
+    // budget 4: one used above (round 9: shows no longer pre-warm), three more fit
     const r = [];
-    for (const id of [900561, 900562, 900563]) r.push((await app.inject({ method: 'POST', url: '/api/prewarm', headers: H(), payload: { titleId: `tmdb-movie-${id}`, reason: 'title-open' } })).json().result);
+    for (const id of [900561, 900562, 900563, 900564]) r.push((await app.inject({ method: 'POST', url: '/api/prewarm', headers: H(), payload: { titleId: `tmdb-movie-${id}`, reason: 'continue-watching' } })).json().result);
     await sleep(100);
-    expect(r).toEqual(['sent', 'sent', 'over-budget']);
+    expect(r).toEqual(['sent', 'sent', 'sent', 'over-budget']);
     const { app: again } = await buildApp(env({ PREWARM_DAILY_BUDGET: '100' }), { warmer });
     const s2 = (await again.inject({ method: 'POST', url: '/api/login', payload: { profileId: IDS.edison, pin: '1234' } })).json().session;
-    expect((await again.inject({ method: 'POST', url: '/api/prewarm', headers: { 'x-evsiu-session': s2 }, payload: { titleId: 'tmdb-movie-900555', reason: 'title-open' } })).json().result).toBe('duplicate');
+    expect((await again.inject({ method: 'POST', url: '/api/prewarm', headers: { 'x-evsiu-session': s2 }, payload: { titleId: 'tmdb-movie-900555', reason: 'continue-watching' } })).json().result).toBe('duplicate');
     await again.close();
   });
 });

@@ -18,6 +18,72 @@ the Budget column. Time to first frame before → after the round-6 start-path c
 git fetches), so single-run figures in the tables below moved by up to ±30 % between runs of the same build; read
 their Change column as indicative only.
 
+## Server (BFF) latency, before → after round 9 (`scripts/serverbench.ts`, `scripts/imagebench.ts`)
+
+The real BFF (`MODE=live`) against the contract fakes with injected, seeded upstream latency: Jellyfin 15–40 ms,
+Seerr-local calls 60–250 ms, TMDB-through-Seerr (discover, trending, search, details, people, providers) and the
+Netflix TSVs 150–600 ms, the TMDB image CDN 40–120 ms, PlaybackInfo 160 ms. 3 fresh boots × 15 warm repeats, milliseconds,
+measured 2026-10-17 on the shared 2-vCPU sandbox. "Before" is the round-8 server (`--root` pointing at a copy of it), run
+by the same harness. Raw: `bench-results/server-before.json`, `server-after.json`, `imagebench.json`.
+
+- **Cold** = the first request after boot. After round 9 the catalog warm starts at boot and Home is built at sign-in,
+  so a cold page shares that work; a page whose upstreams aren't all back by `HOME_BUDGET_MS` (1.5 s) answers with what
+  it has (`x-evsiu-partial: 1`) and is complete on the next read. The upstream-call column counts every fake call
+  during the request, so after round 9 it includes the startup warm running alongside.
+- **Warm** = the same request again: Home / Movies / Shows / service pages are snapshots (instant, rebuilt in the
+  background when older than 20 s / 2 min; a stopped play, My List, mark-watched or a request drops the profile's Home).
+
+| Endpoint | Cold before | Cold after | Warm p50 before | Warm p50 after | Warm p95 before | Warm p95 after | Upstream calls in the cold request (before → after) |
+|---|---:|---:|---:|---:|---:|---:|---|
+| GET /api/profiles | 22.9 | 99.4 | 30.7 | 1.3 | 42.9 | 5.6 | 1 → 4 |
+| POST /api/login | 184 | 144 | 56.9 | 28.6 | 72.5 | 46.5 | 3 → 3 |
+| GET /api/home | 12,123 | 1,382 | 288 | 3.6 | 398 | 8.8 | 118 → 48 |
+| GET /api/home → 304 | 298 | 2.3 | 240 | 2.0 | 356 | 8.6 | – |
+| GET /api/home/movie | 5,384 | 1,510 | 16.2 | 3.2 | 51.5 | 12.8 | 16 → 50 |
+| GET /api/home/show | 3,983 | 1,522 | 13.7 | 4.3 | 51.9 | 14.2 | 11 → 48 |
+| GET /api/service/netflix | 9,343 | 1,508 | 13.5 | 3.1 | 79.9 | 8.6 | 25 → 48 |
+| GET /api/service/max | 8,684 | 1,513 | 10.8 | 3.5 | 43.0 | 23.2 | 25 → 39 |
+| GET /api/browse page 1 | 522 | 192 | 1.4 | 1.2 | 6.6 | 4.3 | 2 → 2 |
+| GET /api/browse page 2 | 489 | 511 | 2.5 | 1.5 | 6.5 | 6.0 | 2 → 23 |
+| GET /api/title (TMDB film) | 570 | 287 | 66.3 | 1.1 | 78.5 | 5.5 | 3 → 10 |
+| GET /api/title (TMDB show) | 336 | 304 | 70.5 | 1.4 | 115 | 5.4 | 5 → 15 |
+| GET /api/title (NAS film) | 37.3 | 3.8 | 29.7 | 1.4 | 42.5 | 6.5 | 1 → 0 |
+| GET /api/person | 484 | 526 | 1.4 | 1.2 | 2.4 | 4.3 | 2 → 8 |
+| GET /api/search | 521 | 548 | 41.6 | 2.8 | 51.4 | 15.1 | 2 → 15 |
+| POST /api/play | 234 | 183 | 73.6 | 26.0 | 132 | 104 | 3 → 8 |
+| /api/play → stream first byte (head store) | – | – | 66.9 | 42.4 | 90.5 | 57.2 | – |
+| /api/stream first byte | – | – | 2.6 | 2.4 | 5.5 | 8.6 | – |
+| GET /api/img AVIF w=342 | 151 | 143 | 1.3 | 1.8 | 6.3 | 11.2 | – |
+| GET /api/img WebP w=342 | 87.4 | 70.4 | 1.0 | 0.9 | 1.5 | 2.5 | – |
+| GET /api/home (kids) | 7,983 | 1,497 | 234 | 1.2 | 310 | 4.3 | 102 → 42 |
+
+| Scenario | Before | After |
+|---|---:|---:|
+| Kids: certification lookups on first load | 47.0 | 34.0 |
+| Kids Home right after a restart (ms) | 8,564 | 672 |
+| Kids: certification lookups after a restart | 47.0 | 5.0 |
+| Home, nothing warmed (no startup warm, no precompute) — first answer (ms) | 14,737 | 1,518 |
+| … until Home is complete (ms) | 15,056 | 4,383 |
+| Seerr hanging: Home after a play stopped (ms) | 8,274 | 79.2 |
+| Seerr hanging: a title seen before (ms) | 39.8 | 48.3 |
+| Seerr hanging: sign-in (ms) | 8,333 | 626 |
+| Seerr hanging: first Home after boot (ms) | > 30,000 (client gave up) | 1,746 |
+
+**Images under load** (cold cache, a title page's 40 images + a Home's 150, TMDB 200–800 ms with 2 % failures):
+
+| Load | Images | All resolved | p50 | p95 | Max | Real image | Fallback (fast 502 → proc art) | Warm repeat, all |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| all at once (HTTP/2) | 190 | 2,922 ms | 1119 ms | 1800 ms | 2880 ms | 190 | 0 | 394 ms |
+| 6 connections (HTTP/1.1) | 190 | 17,123 ms | 509 ms | 796 ms | 1951 ms | 190 | 0 | 429 ms |
+
+
+Every image resolves (real, or a fast `502 x-evsiu-fallback` the client turns into its procedural art) within 3 s when
+the browser can have many requests in flight (HTTP/2 through NPM / Cloudflare). Through 6 HTTP/1.1 connections
+(`http://192.168.12.90:8095` directly) the browser's own connection cap makes 190 × ~0.5 s of TMDB latency take ~17 s;
+lazy loading (only on-screen art) or HTTP/2 is what fixes that, not the server. p95 per image all-at-once is 1.5–2.0 s
+on this 2-vCPU box (it shares the cores with the fake CDN and the client); `IMAGE_ENCODE_CONCURRENCY` defaults to a
+quarter of the CPUs, so the NAS (12 threads) encodes 3 at a time.
+
 ## Key latency and typeahead: medians of 7 interleaved runs (`scripts/keybench.mjs`)
 
 Median (p25–p75) of each run's p95 over 200 D-pad presses, and of the 5,000-title typeahead; measured 2026-10-17.

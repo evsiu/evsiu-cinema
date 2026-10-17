@@ -10,6 +10,7 @@ import { applyGlassMode } from '../app/glass';
 import { forgetServer, savedServer } from '../app/ServerSetup';
 import { Icon } from '../components/Icon';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
+import { AVATAR_CREDITS } from '../art/avatarCredits';
 // the round-5 sections (sharing / invites, history, security) are their own chunk, loaded when Settings opens
 const Round5Sections = lazy(() =>
   import('./profiles5').then((m) => ({
@@ -27,13 +28,14 @@ const SETTING_OPTS: { key: keyof Settings; label: string; opts: { v: Settings[ke
   { key: 'theme', label: 'Appearance', opts: [{ v: 'night', label: 'Night (Midnight)' }, { v: 'day', label: 'Day' }, { v: 'system', label: 'Match system' }] },
   { key: 'quality', label: 'Streaming quality', opts: [{ v: 'auto', label: 'Auto (Direct Play first)' }, { v: 'original', label: 'Original' }, { v: '1080p', label: '1080p' }, { v: '720p', label: '720p' }] },
   { key: 'autoplayNext', label: 'Autoplay next episode', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
-  { key: 'autoplayPreviews', label: 'Rotate featured titles', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
+  { key: 'autoplayPreviews', label: 'Autoplay previews (trailers, rotating featured titles)', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'stillWatchingAfter', label: '“Still watching?” after', opts: [{ v: 2, label: '2 episodes' }, { v: 3, label: '3 episodes' }, { v: 5, label: '5 episodes' }, { v: 99, label: 'Never' }] },
   { key: 'defaultSubtitleLang', label: 'Subtitles', opts: [{ v: 'off', label: 'Off' }, { v: 'en', label: 'English' }, { v: 'es', label: 'Spanish' }] },
   { key: 'subtitleSize', label: 'Subtitle size', opts: [{ v: 'small', label: 'Small' }, { v: 'medium', label: 'Medium' }, { v: 'large', label: 'Large' }] },
   { key: 'subtitleStyle', label: 'Subtitle style', opts: [{ v: 'plain', label: 'Plain' }, { v: 'shadow', label: 'Drop shadow' }, { v: 'box', label: 'Boxed' }] },
   { key: 'defaultLane', label: 'Default version', opts: [{ v: 'now', label: 'Play now (fast start)' }, { v: 'best', label: 'Best quality (when available)' }] },
-  { key: 'prewarm', label: 'Get titles ready while I browse', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
+  { key: 'prepareNext', label: 'Prepare the next episode while I watch (downloads one episode)', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
+  { key: 'prewarm', label: 'Download titles in the background from Continue Watching (uses your indexers)', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
   { key: 'glass', label: 'Glass effects', opts: [{ v: 'auto', label: 'Automatic' }, { v: 'full', label: 'Full (live blur)' }, { v: 'lite', label: 'Lite (faster on TVs)' }] },
   { key: 'spoilerFree', label: 'Sports scores', opts: [{ v: true, label: 'Hidden (spoiler-free)' }, { v: false, label: 'Shown' }] },
 ];
@@ -133,6 +135,17 @@ export default function SettingsPage() {
                 {n.message}
               </button>
               <span className="muted"> · {new Date(n.at).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section className="settings-section about-credits" id="about" data-testid="avatar-credits">
+        <h2 className="row-title">About</h2>
+        <p className="small muted">Avatar art: DiceBear, Boring Avatars — bundled with the app, drawn on this device.</p>
+        <ul className="small muted">
+          {AVATAR_CREDITS.map((c) => (
+            <li key={c.name}>
+              {c.name} · <a href={c.url} target="_blank" rel="noreferrer">{c.license}</a>
             </li>
           ))}
         </ul>

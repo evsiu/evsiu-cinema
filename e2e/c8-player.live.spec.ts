@@ -11,6 +11,24 @@
 // e2e/live.spec.ts afterwards — is not changed.
 import { expect, test, type Page } from '@playwright/test';
 
+/** Play on the title page; an On-demand title asks first (round 9: "Get and play now?") — answer Get & Play */
+async function playTitle(page: Page) {
+  await page.getByTestId('title-play').click();
+  const ask = page.getByTestId('get-play-confirm');
+  if (await ask.waitFor({ timeout: 2500 }).then(() => true, () => false)) await ask.click();
+}
+
+
+/** PIN pad, or the password form when the BFF asks for the Jellyfin password (round 9: both accepted) */
+async function enterPin(page: Page) {
+  await page.getByTestId('pin-dots').waitFor();
+  if (await page.getByTestId('pin-password').count()) {
+    await page.getByTestId('pin-password').fill('1234');
+    await page.getByTestId('pin-password-go').click();
+  } else for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
+}
+
+
 type W = Record<string, unknown>;
 const video = (page: Page) => page.evaluate(() => ((window as unknown as W).__evsiuPlayer as { video?: HTMLVideoElement } | undefined)?.video?.currentTime ?? 0);
 const recovery = (page: Page) => page.evaluate(() => (((window as unknown as W).__evsiuRecovery as { log: { step: string; reason: string; pos: number }[] } | undefined)?.log ?? []).map((x) => ({ step: x.step, reason: x.reason, pos: x.pos })));
@@ -20,7 +38,7 @@ async function signIn(page: Page) {
   await page.route('**/api/playback/report', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }));
   await page.goto('/profiles');
   await page.getByTestId('profile-edison').click();
-  for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
+  await enterPin(page);
   await expect(page.getByTestId('home')).toBeVisible();
 }
 
@@ -50,7 +68,7 @@ test('Android TV bridge: native caps → /api/play, hand-off to the native playe
   await page.goto('/title/movie/tmdb-movie-900001');
   await expect(page.getByTestId('title-page')).toBeVisible();
   const play = page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/api/play/'));
-  await page.getByTestId('title-play').click();
+  await playTitle(page);
   const body = (await play).postDataJSON() as { caps: { cls: string; passthrough: boolean; audio: { truehd: boolean } } };
   // the shell's measured capabilities, not the browser's probe
   expect(body.caps).toMatchObject({ cls: 'generic', passthrough: true, audio: { truehd: true } });
@@ -89,7 +107,7 @@ test('recovery: the stream link answers 401 → Reconnecting… → a new /api/p
   const plays: { startSec?: number }[] = [];
   page.on('request', (r) => r.method() === 'POST' && r.url().includes('/api/play/') && plays.push(r.postDataJSON() as { startSec?: number }));
   await page.goto('/title/movie/tmdb-movie-900001');
-  await page.getByTestId('title-play').click();
+  await playTitle(page);
   await expect(page.getByTestId('reconnecting')).toBeVisible();
   await page.screenshot({ path: 'test-results/screens/c8-reconnecting-1080.png' });
   // a second session was started at the resume position; the prompt is still asked
@@ -112,7 +130,7 @@ test('recovery gives up honestly when the NAS keeps refusing, and Try again reco
   let block = true;
   await page.route('**/api/stream/**', (r) => (block ? r.fulfill({ status: 404, body: 'gone' }) : r.continue()));
   await page.goto('/title/movie/tmdb-movie-900001');
-  await page.getByTestId('title-play').click();
+  await playTitle(page);
   await expect(page.getByTestId('player')).toHaveAttribute('data-phase', 'error', { timeout: 20_000 });
   await expect(page.getByTestId('player-error-msg')).toContainText('Lost the connection');
   await expect(page.getByTestId('player-retry')).toHaveAttribute('data-focused', 'true');
@@ -157,7 +175,7 @@ test('Samsung AVPlay engine (mocked webapis.avplay): opted in, plays the BFF URL
   });
   await signIn(page);
   await page.goto('/title/movie/tmdb-movie-900001');
-  await page.getByTestId('title-play').click();
+  await playTitle(page);
   await page.getByTestId('resume-restart').click();
   await expect(page.getByTestId('avplayer')).toBeAttached();
   await expect(page.getByTestId('video')).toHaveCount(0);
@@ -208,7 +226,7 @@ test('Google Cast: fake cast_sender.js loaded only on tap; a receiver-compatible
   await page.addInitScript(() => ((window as unknown as W).chrome ??= {}));
   await signIn(page);
   await page.goto('/title/movie/tmdb-movie-900001');
-  await page.getByTestId('title-play').click();
+  await playTitle(page);
   await page.getByTestId('resume-restart').click();
   await expect.poll(() => video(page), { timeout: 20_000 }).toBeGreaterThan(1);
   expect(sdkLoads).toBe(0); // nothing loaded until the user taps Cast
@@ -247,7 +265,7 @@ test('Preparing: transient poll errors are retried, a stalled state says so, Not
     return r.fulfill({ json: { titleId: 'tmdb-movie-960005', availability: { state: 'preparing' }, event: { step: 'searching', progress: 0.18, message: 'No release found on your indexers yet · Radarr keeps checking new uploads', stage: 'no-releases', stalled: true } } });
   });
   await page.goto('/title/movie/tmdb-movie-960005');
-  await page.getByTestId('title-play').click();
+  await playTitle(page);
   await expect(page.getByTestId('prepare')).toBeVisible();
   await expect.poll(() => polls, { timeout: 40_000 }).toBeGreaterThan(3);
   // not failed by the transient errors; the honest stalled state is shown

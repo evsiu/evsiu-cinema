@@ -1,0 +1,664 @@
+/* =================== Round 9: navigation polish, motion audit, placement ===================
+   Loaded last (main.tsx). Chromium 85 rules as in apple.css: no :is/:where/:has, no inset shorthand in new rules. */
+
+/* ---------- page entry: one animation per page change ----------
+   The page push (apple.css, 220 ms opacity + scale .98 → 1) is the page's entry. The rows and the hero text used to
+   run their own 400 ms "rise" at the same moment (and again every time a virtualised row re-mounted while scrolling):
+   five or six layers animating at once on a TV, for one visible effect. Now: rows appear with the page; the hero text
+   rises only when the hero rotates to another title (Hero.tsx sets data-rotated). */
+.row {
+  animation: none;
+}
+.hero-content {
+  animation: none;
+}
+.hero[data-rotated] .hero-content {
+  animation: rise var(--t-rise) var(--ease) both;
+}
+/* content replacing its own skeleton / peek: a short fade over it, not a second push */
+.page.after-skeleton {
+  animation: page-in 180ms var(--ease) both;
+}
+.page.no-enter {
+  animation: none;
+}
+
+/* ---------- catalog skeleton (first visit only; later visits render from the page cache) ---------- */
+.catalog-skeleton .hero-art {
+  background: var(--bg2);
+}
+.skeleton {
+  display: block;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 10px;
+}
+:root[data-theme='day'] .skeleton {
+  background: rgba(42, 43, 48, 0.07);
+}
+.catalog-skeleton .sk-title {
+  width: 26rem;
+  max-width: 70vw;
+  height: 4.6rem;
+  margin-bottom: 1.2rem;
+}
+.catalog-skeleton .sk-line {
+  width: 18rem;
+  max-width: 50vw;
+  height: 1.1rem;
+  margin-bottom: 1.8rem;
+}
+.catalog-skeleton .skeleton-btn,
+.peek-actions .btn {
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink2);
+}
+:root[data-theme='day'] .catalog-skeleton .skeleton-btn,
+:root[data-theme='day'] .peek-actions .btn {
+  background: rgba(42, 43, 48, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(42, 43, 48, 0.1);
+}
+.catalog-skeleton .sk-rowtitle {
+  width: 14rem;
+  height: 1.9rem;
+  margin: 0.2rem 0 0.6rem;
+}
+.catalog-skeleton .row-track {
+  overflow: hidden;
+}
+.catalog-skeleton .card-art.skeleton {
+  width: var(--poster-w);
+  border-radius: var(--radius);
+  box-shadow: none;
+}
+
+/* ---------- title page: the peek (summary hero while details load) has the real page's geometry ---------- */
+.title-page .title-credits {
+  min-height: 1.5em; /* the credits line keeps its height even when empty, so the hero above never shifts */
+}
+.title-peek .title-overview:empty {
+  min-height: 3.3em;
+}
+
+/* ---------- idle wobble: bounded ----------
+   Measured (scripts/.fps bisect, full glass, a focused Up Next tile, 2 s idle): the endless ±0.6° breathing cost
+   ≈ 650 ms of CPU per second on the desktop profile and ≈ 700 ms/s on the TV profile (software compositing re-draws the
+   3D-transformed card every frame), against ≈ 35 ms/s without it. It now breathes once (there and back, 8 s) after a
+   1.2 s dwell and comes to rest — the tvOS feel of "the focused card is alive" without a permanent per-frame cost. */
+html.kbd .fx.is-focused .fx-breathe {
+  animation: breathe 4s ease-in-out 1.2s 2 alternate;
+}
+
+/* ---------- trailer previews (components/Preview.tsx) ---------- */
+.trailer-preview {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 600ms var(--ease);
+  pointer-events: none;
+}
+.trailer-preview.tp-on {
+  opacity: 1;
+}
+.trailer-preview.tp-out {
+  opacity: 0;
+  transition-duration: 500ms;
+}
+.tp-player {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  transform: scale(1.05); /* edges of the player stay outside the frame */
+}
+.tp-player iframe,
+.tp-yt iframe {
+  position: absolute;
+  border: 0;
+  pointer-events: none;
+}
+.tp-yt {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+.tp-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+.tp-shield {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  pointer-events: auto;
+}
+.trailer-preview.tp-loading .tp-shield,
+.trailer-preview.tp-out .tp-shield {
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .trailer-preview {
+    display: none;
+  }
+}
+
+/* expanded-tile preview: the focused card grows into a 16:9 panel (transform/opacity only) */
+.tile-preview {
+  position: fixed;
+  z-index: 40;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: var(--surface);
+  box-shadow: 0 30px 60px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  pointer-events: none;
+  animation: tile-grow 260ms var(--ease-out) both;
+}
+.tile-preview.out {
+  animation: tile-shrink 200ms var(--ease-out) both;
+}
+@keyframes tile-grow {
+  from {
+    opacity: 0;
+    transform: scale(var(--s0, 0.6));
+  }
+}
+@keyframes tile-shrink {
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+.tile-preview-media {
+  position: relative;
+  width: 100%;
+  padding-top: 56.25%;
+  overflow: hidden;
+}
+.tile-preview-media .tile-still {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.tile-preview-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.9rem 1.2rem 1rem;
+  min-height: 92px;
+  box-sizing: border-box;
+}
+.tile-preview-title {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 1.35rem;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tile-preview-meta {
+  font-size: 0.95rem;
+  color: var(--ink2);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tile-preview {
+    display: none;
+  }
+}
+
+/* ---------- "Get and play now?" (player) ---------- */
+.get-confirm {
+  flex-direction: column;
+  gap: 1rem;
+  text-align: center;
+  padding: 0 var(--gutter);
+}
+.get-confirm-title {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 2.6rem;
+  color: var(--ink);
+  margin: 0;
+}
+.get-confirm-body {
+  max-width: 38rem;
+  color: var(--ink1);
+  font-size: 1.1rem;
+  line-height: 1.5;
+  margin: 0;
+}
+.get-confirm-actions {
+  display: flex;
+  gap: 1rem;
+  justify-content: center;
+  margin-top: 0.8rem;
+}
+
+/* a logo that couldn't load: its title in Jost, where the logo would have been */
+.art-text {
+  display: flex;
+  align-items: flex-end;
+  font-family: var(--font-display);
+  font-weight: 300;
+  font-size: 3.4rem;
+  line-height: 1;
+  color: var(--ink);
+  background: transparent;
+}
+
+/* ---------- "Who's watching?" like tvOS 26: large round avatars, focus lift, soft ambient light ---------- */
+.profiles-page {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+/* two soft pools of Taliesin light drifting very slowly behind the avatars (transform only; still on glass-lite and with
+   reduced motion) */
+.profiles-page::before,
+.profiles-page::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  width: 70vmax;
+  height: 70vmax;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0.55;
+  will-change: transform;
+}
+.profiles-page::before {
+  left: -20vmax;
+  top: -30vmax;
+  background: radial-gradient(circle, rgba(219, 134, 117, 0.22) 0%, rgba(219, 134, 117, 0) 62%);
+  animation: ambient-a 38s ease-in-out infinite alternate;
+}
+.profiles-page::after {
+  right: -25vmax;
+  bottom: -35vmax;
+  background: radial-gradient(circle, rgba(77, 166, 181, 0.2) 0%, rgba(77, 166, 181, 0) 62%);
+  animation: ambient-b 46s ease-in-out infinite alternate;
+}
+@keyframes ambient-a {
+  to {
+    transform: translate3d(14vmax, 10vmax, 0);
+  }
+}
+@keyframes ambient-b {
+  to {
+    transform: translate3d(-12vmax, -8vmax, 0);
+  }
+}
+html.glass-lite .profiles-page::before,
+html.glass-lite .profiles-page::after {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .profiles-page::before,
+  .profiles-page::after {
+    animation: none;
+  }
+}
+.profiles-title {
+  font-weight: 300;
+  letter-spacing: 0.01em;
+}
+.profiles-grid {
+  gap: 3.4rem;
+}
+.profiles-page .profile-avatar {
+  width: 12.5rem;
+  height: 12.5rem;
+  border-radius: 50%;
+  overflow: hidden;
+  filter: none;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.38);
+  transition: transform var(--t-focus-out) var(--ease-out);
+  will-change: transform;
+}
+.profiles-page .profile-avatar .avatar-tile {
+  border-radius: 50%;
+}
+html.kbd .profile.is-focused .profile-avatar,
+.profile:hover .profile-avatar,
+.profile:focus-visible .profile-avatar {
+  transform: translateY(-10px) scale(1.12);
+  box-shadow: 0 0 0 5px var(--bg), 0 0 0 9px var(--ink), 0 30px 50px rgba(0, 0, 0, 0.5);
+  filter: none;
+  transition-duration: var(--t-focus-in);
+}
+.profiles-page .profile-name {
+  transition: transform var(--t-focus-out) var(--ease-out);
+}
+html.kbd .profile.is-focused .profile-name {
+  transform: translateY(6px);
+  color: var(--ink);
+}
+@media (max-width: 760px) {
+  .profiles-page .profile-avatar {
+    width: 6.8rem;
+    height: 6.8rem;
+  }
+  .profiles-grid {
+    gap: 1.6rem;
+  }
+}
+
+/* round avatars everywhere (library art is square; the circle is the frame) */
+.avatar-tile,
+.avatar-img {
+  border-radius: 50%;
+  -webkit-mask: none;
+  mask: none;
+  object-fit: cover;
+}
+
+/* the avatar picker: large circles, focus lift, the chosen one ringed */
+.avatar-grid {
+  grid-template-columns: repeat(auto-fill, minmax(7.4rem, 1fr));
+  gap: 1.4rem 1.1rem;
+}
+.avatar-grid .avatar-choice .avatar-tile {
+  width: 6.4rem;
+  height: 6.4rem;
+  border-radius: 50%;
+  filter: none;
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.3);
+  transition: transform var(--t-focus-out) var(--ease-out);
+}
+html.kbd .avatar-grid .avatar-choice.is-focused .avatar-tile,
+.avatar-grid .avatar-choice:hover .avatar-tile {
+  transform: translateY(-6px) scale(1.14);
+  box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--ink), 0 20px 34px rgba(0, 0, 0, 0.45);
+  transition-duration: var(--t-focus-in);
+}
+.avatar-grid .avatar-choice.selected .avatar-tile {
+  box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--seal);
+}
+
+/* =================== Motion tokens (round 9, modelled on tvOS) ===================
+   One table of durations and easings; every transition / animation in the app uses these (tests/unit/r9-motion.test.ts
+   scans the stylesheets: no literal durations under 150 ms except press feedback, and the key transitions resolve to
+   the tokens in e2e/r9-motion.spec.ts).
+     focus in 300 ms / out 200 ms, ease-out (.2,.8,.2,1)   page push + crossfades 400 ms   hero crossfade 800 ms
+     backdrop crossfade 600 ms   sheets / sidebar / strips 400 ms, spring-like decel (.16,1,.3,1)   fades 300 ms
+     press feedback 120 ms */
+:root {
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
+  --t-focus-in: 300ms;
+  --t-focus-out: 200ms;
+  --t-focus: 200ms; /* legacy name = focus out; focus in is set on .is-focused below */
+  --t-page: 400ms;
+  --t-rise: 400ms;
+  --t-hero: 800ms;
+  --t-backdrop: 600ms;
+  --t-sheet: 400ms;
+  --t-fade: 300ms;
+  --t-press: 120ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --t-focus-in: 0ms;
+    --t-focus-out: 0ms;
+    --t-focus: 0ms;
+    --t-sheet: 0ms;
+    --t-rise: 0ms;
+    --t-hero: 0ms;
+  }
+}
+/* focus in: 300 ms on whatever the focused element animates (out stays at each rule's --t-focus / --t-focus-out) */
+html.kbd .focusable.is-focused {
+  transition-duration: var(--t-focus-in);
+  transition-timing-function: var(--ease-out);
+}
+
+/* page push and its variants */
+.page {
+  animation: page-push var(--t-page) var(--ease-out) both;
+}
+html.glass-lite .page {
+  animation-name: page-in;
+}
+.page.after-skeleton {
+  animation: page-in 350ms var(--ease-out) both;
+}
+.page.no-enter,
+.page.title-peek.no-enter {
+  animation: none;
+}
+
+/* sidebar = a sheet from the left: 400 ms spring-like decel; the content dims and shifts with it */
+.sidebar {
+  transition: transform var(--t-sheet) var(--ease-spring), visibility 0s linear var(--t-sheet);
+}
+.sidebar.open {
+  transition: transform var(--t-sheet) var(--ease-spring), visibility 0s;
+}
+.sidebar-scrim {
+  transition: opacity var(--t-sheet) var(--ease-out);
+}
+.main {
+  transition: transform var(--t-sheet) var(--ease-spring);
+}
+
+/* sheets and dialogs rise in (opacity + transform), the scrim fades */
+.modal-scrim {
+  animation: page-in var(--t-fade) var(--ease-out);
+}
+.modal {
+  animation: sheet-in var(--t-sheet) var(--ease-spring) both;
+}
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px) scale(0.98);
+  }
+}
+.vp-strip {
+  animation-duration: var(--t-sheet);
+  animation-timing-function: var(--ease-spring);
+}
+
+/* fades: transport, toasts, captions */
+.toast {
+  animation: rise var(--t-fade) var(--ease-out) both;
+}
+.vp-top,
+.vp-bottom {
+  transition: opacity var(--t-fade) var(--ease-out), transform var(--t-fade) var(--ease-out);
+}
+
+/* hero crossfade 800 ms (rotation and first paint): --t-hero above (the Ken Burns drift keeps its own 12 s) */
+
+/* backdrop crossfade */
+.pb-layer {
+  transition: opacity var(--t-backdrop) var(--ease);
+}
+
+/* no layout-property animation: the scrubber thickens by scaleY, the hero dots swap width instantly and fade */
+.vp-track {
+  transition: transform var(--t-focus-out) var(--ease-out);
+}
+html.kbd .vp-scrubber.is-focused .vp-track {
+  height: 6px;
+  transform: scaleY(1.67);
+  transition-duration: var(--t-focus-in);
+}
+.hero-dots button {
+  transition: background var(--t-fade), opacity var(--t-fade);
+}
+
+/* expanded tile: in with focus-in timing, out with focus-out */
+.tile-preview {
+  animation-duration: var(--t-focus-in);
+}
+.tile-preview.out {
+  animation-duration: var(--t-focus-out);
+}
+
+/* FLIP poster → title: 400 ms zoom (page token), fade after */
+.flip-ghost {
+  transition: transform var(--t-page) var(--ease-out), opacity 260ms ease-in 160ms;
+}
+.flip-ghost.back {
+  transition: transform var(--t-page) var(--ease-out), opacity 160ms ease-in 340ms;
+}
+/* reduced motion: dissolves only (the HIG's "replace motion with a dissolve") — these come after the token rules */
+@media (prefers-reduced-motion: reduce) {
+  .page,
+  .page.after-skeleton,
+  .modal,
+  .toast {
+    animation: page-in 200ms ease both;
+  }
+  .sidebar,
+  .sidebar.open,
+  .main {
+    transition-property: opacity, visibility;
+  }
+  .tile-preview {
+    display: none;
+  }
+}
+
+/* ---------- search on the main screens (components/TopSearch.tsx, Hero.tsx) ---------- */
+.top-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.top-search-field {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 2.6rem;
+  width: 15rem;
+  padding: 0 0.9rem;
+  border-radius: 999px;
+  color: var(--ink2);
+  transition: transform var(--t-focus-out) var(--ease-out);
+}
+.top-search-field:focus-within {
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1.5px var(--ink2);
+}
+.top-search-field input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.98rem;
+}
+.top-search-field input::placeholder {
+  color: var(--ink3);
+}
+.top-search-kbd {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--line2);
+  color: var(--ink3);
+}
+.top-search-sheet {
+  position: absolute;
+  z-index: 120;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  width: 26rem;
+  max-width: calc(100vw - 32px);
+  padding: 0.5rem;
+  border-radius: var(--radius-lg);
+  display: flex;
+  flex-direction: column;
+  animation: sheet-in var(--t-sheet) var(--ease-spring) both;
+}
+.ts-hit {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+  padding: 0.55rem 0.8rem;
+  border-radius: 12px;
+  text-align: left;
+  color: var(--ink1);
+}
+.ts-hit.on,
+.ts-hit:hover {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.ts-hit.on .ts-sub,
+.ts-hit:hover .ts-sub {
+  color: var(--on-ink);
+  opacity: 0.75;
+}
+.ts-label {
+  font-weight: 500;
+}
+.ts-sub {
+  font-size: 0.82rem;
+  color: var(--ink3);
+}
+.ts-all {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.2rem;
+  color: var(--ink2);
+}
+@media (max-width: 1100px) {
+  .top-search-field {
+    width: 10rem;
+  }
+  .top-search-kbd {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .top-search-field {
+    width: 8.5rem;
+    height: 2.4rem;
+  }
+}
+/* TV: a Search capsule above the hero, reached with Up */
+.hero-top {
+  position: absolute;
+  z-index: 3;
+  top: 2.4rem;
+  left: var(--gutter);
+}
+.hero-search {
+  gap: 0.6rem;
+}
+.profiles-page .profile.add .add-tile {
+  border-radius: 50%;
+}
+@media (max-width: 760px) {
+  .avatar-grid {
+    grid-template-columns: repeat(auto-fill, minmax(4.6rem, 1fr));
+    gap: 0.9rem 0.6rem;
+  }
+  .avatar-grid .avatar-choice .avatar-tile {
+    width: 4rem;
+    height: 4rem;
+  }
+}

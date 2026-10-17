@@ -1,0 +1,31 @@
+// Round 9 (Edison): nothing is fetched automatically from browsing. The only automatic fetch is the next single
+// episode while watching ("Prepare the next episode", default on); background downloads are an explicit opt-in.
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { DEFAULT_SETTINGS } from '../../shared/types';
+
+const src = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
+
+describe('fetch policy', () => {
+  it('defaults: background downloads Off, next episode On', () => {
+    expect(DEFAULT_SETTINGS.prewarm).toBe(false);
+    expect(DEFAULT_SETTINGS.prepareNext).toBe(true);
+  });
+  it('the title page, hero and cards never call prewarm or request (no title-open / play-focus triggers)', () => {
+    for (const f of ['web/src/pages/Title.tsx', 'web/src/components/Hero.tsx', 'web/src/components/cards.tsx', 'web/src/components/Preview.tsx', 'web/src/data/prefetch.ts']) {
+      const s = src(f);
+      expect(s, f).not.toMatch(/\.prewarm\(/);
+      expect(s, f).not.toMatch(/'title-open'|'play-focus'/);
+    }
+  });
+  it('the player prewarms only the next episode, and asks before getting an On-demand title', () => {
+    const s = src('web/src/player/Player.tsx');
+    const calls = s.match(/source\.prewarm\([^)]*\)/g) ?? [];
+    expect(calls.length).toBe(1);
+    expect(calls[0]).toContain("'next-episode'");
+    expect(s).toContain('Get and play now?');
+  });
+  it('both sources gate next-episode on prepareNext and everything else on the opt-in', () => {
+    for (const f of ['web/src/data/live/LiveSource.ts', 'web/src/data/mock/MockSource.ts']) expect(src(f), f).toMatch(/reason === 'next-episode' \? st\.prepareNext === false : !st\.prewarm/);
+  });
+});

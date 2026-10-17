@@ -29,7 +29,7 @@ export function LivePage() {
   const { source, version, bump } = useApp();
   const nav = useNavigate();
   const [favOnly, setFavOnly] = useState(false);
-  const { data, error, reload } = useData(() => source.getLiveGuide({ hours: 24 }), [version]);
+  const { data, error, reload } = useData(() => source.getLiveGuide({ hours: 24 }), [version], 'live:guide');
   const [sheet, setSheet] = useState<{ ch: LiveChannel; p: LiveProgram } | null>(null);
   const channels = useMemo(() => (data ? (favOnly ? data.filter((c) => c.favorite) : data) : []), [data, favOnly]);
   useInitialFocus(data ? (tab === 'guide' ? 'GUIDE' : tab === 'channels' ? 'CHT-0' : 'LIVE-TAB-recordings') : null, [!!data, tab]);
@@ -367,7 +367,7 @@ function ChannelsView({ channels }: { channels: LiveChannel[] }) {
 function RecordingsView({ version, onChanged }: { version: number; onChanged: () => void }) {
   const { source, toast } = useApp();
   const nav = useNavigate();
-  const { data, error } = useData(() => source.getRecordings(), [version]);
+  const { data, error } = useData(() => source.getRecordings(), [version], 'live:recordings');
   if (error) return <ErrorNote error={error} />;
   if (!data) return <Spinner />;
   const cancel = async (id: string, series?: boolean) => {

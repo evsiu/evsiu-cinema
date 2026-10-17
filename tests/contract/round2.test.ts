@@ -90,24 +90,32 @@ describe('quality lanes', () => {
 describe('pre-warming', () => {
   it('first look requests the Play-now lane once; repeats are deduped; on-NAS titles are skipped', async () => {
     const n = fakes.calls.length;
-    const a = await app.inject({ method: 'POST', url: '/api/prewarm', headers: H(), payload: { titleId: 'tmdb-movie-900004', reason: 'title-open' } });
-    const b = await app.inject({ method: 'POST', url: '/api/prewarm', headers: H(), payload: { titleId: 'tmdb-movie-900004', reason: 'play-focus' } });
-    const c = await app.inject({ method: 'POST', url: '/api/prewarm', headers: H(), payload: { titleId: 'tmdb-movie-900001', reason: 'title-open' } });
+    // round 9 (no automatic downloads): 'title-open' / 'play-focus' are refused; 'continue-watching' still pre-warms films
+    expect((await app.inject({ method: 'POST', url: '/api/prewarm', headers: H(), payload: { titleId: 'tmdb-movie-900004', reason: 'title-open' } })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'POST', url: '/api/prewarm', headers: H(), payload: { titleId: 'tmdb-movie-900004', reason: 'play-focus' } })).statusCode).toBe(400);
+    const a = await app.inject({ method: 'POST', url: '/api/prewarm', headers: H(), payload: { titleId: 'tmdb-movie-900004', reason: 'continue-watching' } });
+    const b = await app.inject({ method: 'POST', url: '/api/prewarm', headers: H(), payload: { titleId: 'tmdb-movie-900004', reason: 'continue-watching' } });
+    const c = await app.inject({ method: 'POST', url: '/api/prewarm', headers: H(), payload: { titleId: 'tmdb-movie-900001', reason: 'continue-watching' } });
     expect([a.json().result, b.json().result, c.json().result]).toEqual(['sent', 'duplicate', 'skipped']); // 900001 is on the NAS
     await new Promise((r) => setTimeout(r, 50));
     const reqs = find(since(n), 'seerr', 'POST', '/api/v1/request');
     expect(reqs.map((x) => x.body)).toEqual([{ mediaType: 'movie', mediaId: 900004, is4k: false }]); // 900001 is already in Jellyfin
     expect(reqs[0].headers['x-api-user']).toBe('1');
   });
-  it('next-episode pre-request asks for that season only', async () => {
+  it('round 9: a show is never pre-warmed by season — without an episode (or without Sonarr) nothing is requested', async () => {
     const n = fakes.calls.length;
-    await app.inject({ method: 'POST', url: '/api/prewarm', headers: H(), payload: { titleId: 'tmdb-tv-900101', reason: 'next-episode', season: 2 } });
+    const r = await app.inject({ method: 'POST', url: '/api/prewarm', headers: H(), payload: { titleId: 'tmdb-tv-900101', reason: 'next-episode', season: 2 } });
+    expect(r.json().result).toBe('skipped');
     await new Promise((r) => setTimeout(r, 50));
-    expect(find(since(n), 'seerr', 'POST', '/api/v1/request')[0].body).toEqual({ mediaType: 'tv', mediaId: 900101, seasons: [2], is4k: false });
+    expect(find(since(n), 'seerr', 'POST', '/api/v1/request')).toEqual([]);
   });
   it('bursts are rate-limited', async () => {
     const results = [];
-    for (let i = 0; i < 6; i++) results.push((await app.inject({ method: 'POST', url: '/api/prewarm', headers: H(), payload: { titleId: `tmdb-movie-91000${i}`, reason: 'title-open' } })).json().result);
+    // the Prewarmer's own burst, or (round 9: the refused title-open calls above count too) the BFF's request budget (429)
+    for (let i = 0; i < 6; i++) {
+      const r = await app.inject({ method: 'POST', url: '/api/prewarm', headers: H(), payload: { titleId: `tmdb-movie-91000${i}`, reason: 'continue-watching' } });
+      results.push(r.statusCode === 429 ? 'rate-limited' : r.json().result);
+    }
     expect(results).toContain('rate-limited');
   });
 });

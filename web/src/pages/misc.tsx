@@ -7,11 +7,12 @@ import { RowView, TitleGrid } from '../components/cards';
 import { Icon } from '../components/Icon';
 import { Art, AvailabilityMark, EmptyState, ErrorNote, ProgressBar, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
+import { pageKeys } from '../data/pages';
 
 export function GenrePage() {
   const { id } = useParams();
   const { source } = useApp();
-  const { data, error, reload } = useData(() => source.getGenre(id!), [id]);
+  const { data, error, reload } = useData(() => source.getGenre(id!), [id], `genre:${id}`);
   useInitialFocus(data?.rows[0] ? `ROW-${data.rows[0].id}-0` : null, [id, !!data]);
   if (error) return <ErrorNote error={error} retry={reload} />;
   if (!data) return <Spinner />;
@@ -33,7 +34,7 @@ export function GenrePage() {
 
 export function MyListPage() {
   const { source, profile } = useApp();
-  const { data } = useData(() => source.getMyList(), [profile?.id]);
+  const { data } = useData(() => source.getMyList(), [profile?.id], pageKeys.mylist());
   useInitialFocus(data?.length ? 'MYLIST-0' : null, [!!data]);
   return (
     <div className="page mylist-page" data-testid="mylist-page">
@@ -47,7 +48,7 @@ export function MyListPage() {
 export function SportsPage() {
   const { source, settings, setSettings } = useApp();
   const nav = useNavigate();
-  const { data } = useData(() => source.getSports(), []);
+  const { data } = useData(() => source.getSports(), [], pageKeys.sports());
   useInitialFocus(data?.length ? 'SPORT-0' : null, [!!data]);
   if (!data) return <Spinner />;
   const groups = [

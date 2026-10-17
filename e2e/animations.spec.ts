@@ -181,7 +181,7 @@ test('full glass: tilt toward the move + parallax art + sheen, relaxing over 600
   expect((await styleOf(page, '.fx.is-focused .fx-tilt', ['transition-duration']))!['transition-duration']).toBe('0.6s');
   await page.waitForTimeout(1400);
   const breathe = await page.evaluate(() => (document.querySelector('.is-focused .fx-breathe') as HTMLElement).getAnimations().map((a) => ({ name: (a as CSSAnimation).animationName, d: a.effect?.getTiming().duration, it: a.effect?.getTiming().iterations, dir: a.effect?.getTiming().direction })));
-  expect(breathe).toEqual([{ name: 'breathe', d: 4000, it: Infinity, dir: 'alternate' }]);
+  expect(breathe).toEqual([{ name: 'breathe', d: 4000, it: 2, dir: 'alternate' }]);
 });
 
 test('glass-lite (TVs): scale + shadow + sheen only — no tilt, no parallax, no wobble', async ({ page }) => {
@@ -232,12 +232,12 @@ test('hero: Ken Burns (1.00 → 1.06 over 12 s, alternate) and the muted preview
   await expect(page.getByTestId('hero-preview')).toHaveCount(0); // not before 3 s (HIG: never < 0.5 s)
   await expect(page.getByTestId('hero-preview')).toHaveCount(1, { timeout: 6000 });
   expect(Date.now() - t0).toBeGreaterThanOrEqual(2500);
-  const pv = await page.evaluate(() => (document.querySelector('.hero-preview') as HTMLElement).getAnimations().map((a) => ({ name: (a as CSSAnimation).animationName, d: a.effect?.getTiming().duration })));
-  expect(pv.length === 0 || pv.some((a) => a.name === 'preview-in' && a.d === 800)).toBe(true);
-  expect(await page.evaluate(() => [getComputedStyle(document.querySelector('.hero-preview')!).animationName, getComputedStyle(document.querySelector('.hero-preview')!).animationDuration])).toEqual(['preview-in', '0.8s']);
+  // round 9: the preview layer is invisible until its player is really playing, then crossfades in over 600 ms
+  expect(await page.evaluate(() => [getComputedStyle(document.querySelector('.hero-preview')!).transitionProperty, getComputedStyle(document.querySelector('.hero-preview')!).transitionDuration])).toEqual(['opacity', '0.6s']);
+  await expect(page.locator('.hero-preview')).toHaveAttribute('data-phase', 'on', { timeout: 6000 });
 });
 
-test('sidebar open / close: 260 ms slide, content dims (scrim 40 %) and shifts 24 px; reverses on close', async ({ page }) => {
+test('sidebar open / close: 400 ms slide (sheet token), content dims (scrim 40 %) and shifts 24 px; reverses on close', async ({ page }) => {
   await signIn(page, '?glass=full'); // glass-lite keeps the content still (only the dim)
   await page.keyboard.press('ArrowDown');
   await page.waitForTimeout(300);
@@ -258,7 +258,7 @@ test('sidebar open / close: 260 ms slide, content dims (scrim 40 %) and shifts 2
   await expect(page.getByTestId('sidebar')).toHaveAttribute('data-open', 'true');
   // end state (polled: on a loaded machine the 260 ms slide may still be finishing when the pacing window closes)
   await expect.poll(async () => (await styleOf(page, '.sidebar.open', ['transform']))?.transform).toBe('none');
-  expect((await styleOf(page, '.sidebar-scrim', ['opacity', 'background-color', 'transition-duration']))).toEqual({ opacity: '1', 'background-color': 'rgba(8, 9, 12, 0.4)', 'transition-duration': '0.26s' });
+  expect((await styleOf(page, '.sidebar-scrim', ['opacity', 'background-color', 'transition-duration']))).toEqual({ opacity: '1', 'background-color': 'rgba(8, 9, 12, 0.4)', 'transition-duration': '0.4s' });
   await expect.poll(async () => (await styleOf(page, '.main', ['transform']))!.transform).toBe('matrix(1, 0, 0, 1, 24, 0)');
   await page.keyboard.press('ArrowRight');
   await page.waitForTimeout(400);
@@ -270,21 +270,21 @@ test('sidebar open / close: 260 ms slide, content dims (scrim 40 %) and shifts 2
   expect(r.frames).toBeGreaterThan(10);
 });
 
-test('FLIP poster → title (380 ms zoom, then fade) and the reverse zoom into the card on Back; page push 220 ms', async ({ page }) => {
+test('FLIP poster → title (400 ms zoom, then fade) and the reverse zoom into the card on Back; page push 400 ms', async ({ page }) => {
   await signIn(page, '?glass=full');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await page.waitForTimeout(500);
   await expect(page.locator('.poster-card.is-focused, .top10-card.is-focused')).toHaveCount(1);
   await page.keyboard.press('Enter');
-  await expect.poll(() => styleOf(page, '.flip-ghost', ['transition-duration', 'transition-property']), { intervals: [20] }).toEqual({ 'transition-duration': '0.38s, 0.26s', 'transition-property': 'transform, opacity' });
+  await expect.poll(() => styleOf(page, '.flip-ghost', ['transition-duration', 'transition-property']), { intervals: [20] }).toEqual({ 'transition-duration': '0.4s, 0.26s', 'transition-property': 'transform, opacity' });
   await page.waitForTimeout(600);
   await expect(page.locator('.flip-ghost')).toHaveCount(0); // removed after the zoom
   await expect(page.getByTestId('title-page')).toBeVisible();
   const push = await page.evaluate(() => (document.querySelector('.page') as HTMLElement).getAnimations().map((a) => ({ name: (a as CSSAnimation).animationName, d: a.effect?.getTiming().duration })));
-  expect(push.length === 0 || push.some((a) => a.name === 'page-push' && a.d === 220)).toBe(true);
+  expect(push.length === 0 || push.some((a) => a.name === 'page-push' && a.d === 400)).toBe(true);
   expect(await page.evaluate(() => getComputedStyle(document.querySelector('.page')!).animationName)).toBe('page-push');
-  expect(await page.evaluate(() => getComputedStyle(document.querySelector('.page')!).animationDuration)).toBe('0.22s');
+  expect(await page.evaluate(() => getComputedStyle(document.querySelector('.page')!).animationDuration)).toBe('0.4s');
   // Back: the poster shrinks back into its card (focus returns to the card it was opened from); frames are recorded
   // from the key press until the ghost is gone
   const idle = await frames(page, null, 500);
@@ -302,7 +302,7 @@ test('FLIP poster → title (380 ms zoom, then fade) and the reverse zoom into t
   await page.keyboard.press('Escape');
   await expect(page.locator('.flip-ghost.back')).toHaveCount(1, { timeout: 2500 });
   // the ghost is placed full-screen with transition:none, then released two frames later: poll for the released state
-  await expect.poll(() => styleOf(page, '.flip-ghost.back', ['transition-duration']), { intervals: [16] }).toEqual({ 'transition-duration': '0.38s, 0.16s' });
+  await expect.poll(() => styleOf(page, '.flip-ghost.back', ['transition-duration']), { intervals: [16] }).toEqual({ 'transition-duration': '0.4s, 0.16s' });
   await expect(page.locator('.flip-ghost')).toHaveCount(0, { timeout: 2000 });
   const ts = await page.evaluate(() => {
     const w = window as unknown as { __pace: number[]; __paceOn: boolean };
@@ -317,7 +317,7 @@ test('FLIP poster → title (380 ms zoom, then fade) and the reverse zoom into t
   expect(Math.max(0, ...iv), 'FLIP back: worst frame').toBeLessThanOrEqual(WORST_FRAME_BUDGET);
 });
 
-test('player: transport fades in/out (300 ms) and hides after 4 s; tab strip slides in (260 ms); toasts rise (240 ms); Preparing ring (600 ms per step)', async ({ page }) => {
+test('player: transport fades in/out (300 ms) and hides after 4 s; tab strip slides in (400 ms); toasts rise (300 ms); Preparing ring (600 ms per step)', async ({ page }) => {
   await signIn(page);
   await page.goto('/play/m-glasshouse?restart=1');
   await expect.poll(() => page.evaluate(() => (window as unknown as { __evsiuPlayer?: { video: HTMLVideoElement } }).__evsiuPlayer?.video.currentTime ?? 0), { timeout: 20_000 }).toBeGreaterThan(0.3);
@@ -330,15 +330,15 @@ test('player: transport fades in/out (300 ms) and hides after 4 s; tab strip sli
   await pace(page, 'player transport show + tab strip (desktop, video playing)', () => page.keyboard.press('ArrowDown'), 400, { budget: false });
   await expect(page.locator('.vp-strip')).toBeVisible();
   expect(await page.evaluate(() => getComputedStyle(document.querySelector('.vp-strip')!).animationName)).toBe('strip-in');
-  expect(await page.evaluate(() => getComputedStyle(document.querySelector('.vp-strip')!).animationDuration)).toBe('0.26s');
+  expect(await page.evaluate(() => getComputedStyle(document.querySelector('.vp-strip')!).animationDuration)).toBe('0.4s');
   // toasts
   await page.goto('/title/movie/m-glasshouse');
   await page.getByTestId('rate-up').click();
   const toast = page.locator('.toast').first();
   await expect(toast).toBeVisible();
-  expect(await toast.evaluate((el) => [getComputedStyle(el).animationName, getComputedStyle(el).animationDuration])).toEqual(['rise', '0.24s']);
+  expect(await toast.evaluate((el) => [getComputedStyle(el).animationName, getComputedStyle(el).animationDuration])).toEqual(['rise', '0.3s']);
   // Preparing ring: an On-demand title's pipeline steps advance the Coonley ring (stroke-dasharray, 600 ms)
-  await page.goto('/play/m-tangram?mockSpeed=2');
+  await page.goto('/play/m-tangram?mockSpeed=2&get=1'); // get=1: the Get was already confirmed (round 9)
   await expect(page.locator('.prepare-ring .cr-value').first()).toBeVisible({ timeout: 10_000 });
   expect(await styleOf(page, '.prepare-ring .cr-value', ['transition-duration', 'transition-property'])).toEqual({ 'transition-duration': '0.6s', 'transition-property': 'stroke-dasharray' });
   const d0 = await page.locator('.prepare-ring .cr-value').first().evaluate((el) => getComputedStyle(el).strokeDasharray);

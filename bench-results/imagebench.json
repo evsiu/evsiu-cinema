@@ -1,0 +1,42 @@
+{
+  "measuredAt": "2026-10-17T12:43:48.251Z",
+  "tmdbLatencyMs": [
+    200,
+    800
+  ],
+  "failRate": 0.02,
+  "results": [
+    {
+      "label": "h2",
+      "connections": 1000,
+      "images": 190,
+      "allResolvedMs": 2922,
+      "p50": 1119,
+      "p95": 1800,
+      "max": 2880,
+      "ok": 190,
+      "fallback": 0,
+      "original": 189,
+      "encoded": 1,
+      "unresolved": 0,
+      "warmAllMs": 394,
+      "warmP95": 349
+    },
+    {
+      "label": "h1",
+      "connections": 6,
+      "images": 190,
+      "allResolvedMs": 17123,
+      "p50": 509,
+      "p95": 796,
+      "max": 1951,
+      "ok": 190,
+      "fallback": 0,
+      "original": 182,
+      "encoded": 8,
+      "unresolved": 0,
+      "warmAllMs": 429,
+      "warmP95": 30
+    }
+  ]
+}

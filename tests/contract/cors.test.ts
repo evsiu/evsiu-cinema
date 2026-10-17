@@ -8,7 +8,7 @@ describe('BFF basics', () => {
   it('MODE=mock exposes /api/config + /healthz and 404s the live API', async () => {
     const { app } = await buildApp(loadConfig({ MODE: 'mock', WEB_DIR: '/nonexistent' }));
     expect((await app.inject('/api/config')).json()).toMatchObject({ mode: 'mock', seerr: false });
-    expect((await app.inject('/healthz')).json()).toEqual({ ok: true, mode: 'mock' });
+    expect((await app.inject('/healthz')).json()).toMatchObject({ ok: true, mode: 'mock' }); // round 9: + images self-test
     expect((await app.inject('/api/home')).statusCode).toBe(404);
     await app.close();
   });

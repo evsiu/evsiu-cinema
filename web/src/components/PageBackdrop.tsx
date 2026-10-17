@@ -115,7 +115,7 @@ export function PageBackdrop() {
       const url = imageUrl(img);
       if (!img || !url) return show({});
       // the proxied BFF image at a small width is plenty for a 48 px wide source
-      void softBackdrop(img.kind === 'url' ? sizedUrl(url, 192) : url).then((s) => n === seq && show({ img, soft: s }));
+      void softBackdrop(img.kind === 'url' ? sizedUrl(url, 240) : url).then((s) => n === seq && show({ img, soft: s }));
     };
     subs.add(f);
     return () => void subs.delete(f);

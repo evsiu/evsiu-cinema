@@ -26,7 +26,7 @@ import { initTizenVoice, setVoicePlayer } from '../native/voice';
 // consecutive autoplayed episodes, for "Still watching?"
 let autoplayStreak = 0;
 
-type Phase = 'loading' | 'preparing' | 'measuring' | 'smart' | 'buffering' | 'resume' | 'playing' | 'error';
+type Phase = 'loading' | 'confirm-get' | 'preparing' | 'measuring' | 'smart' | 'buffering' | 'resume' | 'playing' | 'error';
 
 const w = window as unknown as Record<string, unknown>;
 
@@ -43,6 +43,8 @@ export default function PlayerPage() {
   const lane: Lane = (qs.get('lane') as Lane | null) ?? settings.defaultLane ?? 'now';
   const nav = useNavigate();
   const [phase, setPhase] = useState<Phase>('loading');
+  const confirmGet = useRef<((ok: boolean) => void) | null>(null);
+  useInitialFocus(phase === 'confirm-get' ? 'GETCONFIRM-yes' : null, [phase]);
   const [title, setTitle] = useState<TitleDetail | null>(null);
   const [session, setSession] = useState<PlaybackSession | null>(null);
   const [error, setError] = useState('');
@@ -208,6 +210,16 @@ export default function PlayerPage() {
         setTitle(t);
         const { ep, ready } = readyIn(t);
         if (ready) return begin();
+        // round 9 (Edison): nothing is fetched without an explicit Get. Play on a title that isn't on the NAS asks once
+        // ("Get and play now?"); a title already requested / preparing just shows its progress
+        const state = (ep?.availability ?? t.availability).state;
+        if (state === 'ondemand' && new URLSearchParams(location.search).get('get') !== '1') {
+          setPhase('confirm-get');
+          const ok = await new Promise<boolean>((res) => (confirmGet.current = res));
+          confirmGet.current = null;
+          if (!alive) return;
+          if (!ok) return back();
+        }
         setPhase('preparing');
         cancel = source.prepare(t, (e) => {
           if (!alive) return;
@@ -290,6 +302,22 @@ export default function PlayerPage() {
       {phase === 'loading' && (
         <div className="player-center">
           <CoonleyRing progress={0.25} size={72} label="Loading" />
+        </div>
+      )}
+      {phase === 'confirm-get' && title && (
+        <div className="player-center get-confirm" data-testid="get-confirm" role="dialog" aria-label="Get and play now?">
+          <h2 className="get-confirm-title">Get and play now?</h2>
+          <p className="get-confirm-body">
+            {title.title} isn’t on your NAS yet. Getting it downloads {title.kind === 'show' ? 'this episode' : 'the film'} from your indexers and starts playing as soon as it’s ready (about a minute).
+          </p>
+          <FocusSection focusKey="GETCONFIRM" className="get-confirm-actions" row>
+            <Focusable className="btn btn-capsule btn-solid" focusKey="GETCONFIRM-yes" onEnter={() => confirmGet.current?.(true)} testId="get-play-confirm">
+              Get &amp; Play
+            </Focusable>
+            <Focusable className="btn btn-pill" focusKey="GETCONFIRM-no" onEnter={() => confirmGet.current?.(false)} testId="get-play-cancel">
+              Cancel
+            </Focusable>
+          </FocusSection>
         </div>
       )}
       {phase === 'preparing' && title && (

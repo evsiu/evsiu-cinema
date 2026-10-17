@@ -10,10 +10,11 @@ import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../../../s
 import type { IndexEntry } from '../../../../shared/search/local-index';
 import type { MediaCaps } from '../../../../shared/quality/caps';
 import type {
-  AdminProfile, AuditEntry, CreatedInvite, Invite, InvitePublic, Lane, LedgerExportFile, NewProfileInput, ProfileLimits, ProfilePatch, ProtectedTitleView, RecordingsData, RedeemInput, RemoteCommand,
+  AdminProfile, TrailerRef, AuditEntry, CreatedInvite, Invite, InvitePublic, Lane, LedgerExportFile, NewProfileInput, ProfileLimits, ProfilePatch, ProtectedTitleView, RecordingsData, RedeemInput, RemoteCommand,
   RemoteDevice, SeriesTimer, ServicePage, Timer, TwoFactorSetup, TwoFactorStatus, WarmInfo, WatchGroup, WatchTogether,
 } from '../../../../shared/types';
 import { linkSampler } from '../link';
+import { PARTIAL } from '../pages';
 import { currentCaps } from '../../quality/detect';
 import { CAST_CAPS } from '../../player/cast';
 import { pollBackoffMs, transientPollError, DEFAULT_BUDGET } from '../../../../shared/prepare-budget';
@@ -106,7 +107,11 @@ export class LiveSource implements CinemaSource {
       throw new HttpError(res.status, msg, code);
     }
     if (res.status === 204) return undefined as T;
-    return this.abs((await res.json()) as T);
+    const data = this.abs((await res.json()) as T);
+    // round 9: the BFF built this page inside its time budget and it isn't complete yet — the page cache refetches it
+    // ~2 s later and merges without a flash (data/pages.ts PARTIAL)
+    if (res.headers.get('x-evsiu-partial') === '1' && data && typeof data === 'object') Object.defineProperty(data, PARTIAL, { value: true, enumerable: false });
+    return data;
   }
 
   listProfiles(): Promise<Profile[]> {
@@ -169,6 +174,11 @@ export class LiveSource implements CinemaSource {
   getMoreLikeThis(kind: TitleKind, id: string): Promise<TitleSummary[]> {
     return this.call(API.similar(kind, id));
   }
+  /** round 9: trailer for a preview (cached 7 days by the BFF) */
+  async getTrailer(kind: TitleKind, id: string): Promise<TrailerRef | null> {
+    const r = await this.call<{ trailer: TrailerRef | null }>(`/api/trailer/${kind}/${encodeURIComponent(id)}`);
+    return r?.trailer ?? null;
+  }
   getPerson(id: string): Promise<Person> {
     return this.call(API.person(id));
   }
@@ -201,8 +211,14 @@ export class LiveSource implements CinemaSource {
   createProfile(p: NewProfileInput): Promise<AdminProfile> {
     return this.call(API.adminProfiles, { method: 'POST', body: JSON.stringify(p) });
   }
-  updateProfile(id: string, patch: ProfilePatch): Promise<AdminProfile> {
-    return this.call(API.adminProfile(id), { method: 'PATCH', body: JSON.stringify(patch) });
+  async updateProfile(id: string, patch: ProfilePatch): Promise<AdminProfile> {
+    const r = await this.call<AdminProfile>(API.adminProfile(id), { method: 'PATCH', body: JSON.stringify(patch) });
+    // round 9: the signed-in profile changed — every avatar / name in the app follows at once, and after a reload
+    if (this.profile?.id === id) {
+      this.profile = { ...this.profile, name: r.name ?? this.profile.name, avatar: r.avatar ?? patch.avatar ?? this.profile.avatar, image: r.image ?? this.profile.image };
+      save('live.profile', this.profile);
+    }
+    return r;
   }
   deleteProfile(id: string): Promise<LedgerExportFile> {
     return this.call(API.adminProfile(id), { method: 'DELETE' });
@@ -280,7 +296,7 @@ export class LiveSource implements CinemaSource {
    * with backoff and never end the wait on their own; `maxPollErrors` in a row (≈ 2 min) does, as does a real answer
    * (400/401/403/404). The page applies the time budget (shared/prepare-budget.ts) to what arrives here.
    */
-  prepare(title: TitleSummary, onEvent: (e: PrepareEvent) => void, opts: { season?: number; lane?: Lane } = {}): () => void {
+  prepare(title: TitleSummary, onEvent: (e: PrepareEvent) => void, opts: { season?: number; episodeId?: string; lane?: Lane } = {}): () => void {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let interval = 2000;
@@ -293,7 +309,8 @@ export class LiveSource implements CinemaSource {
     const poll = async () => {
       if (stopped) return;
       try {
-        const s = await this.call<StatusResponse>(API.status(title.id), { query: { lane: opts.lane } });
+        // round 9: an episode Get is polled per episode (searching → library → ready)
+        const s = await this.call<StatusResponse>(API.status(title.id), { query: { lane: opts.lane, episode: opts.episodeId?.startsWith('tmdbep-') ? opts.episodeId : undefined } });
         if (stopped) return;
         errors = 0;
         emit(s.event);
@@ -315,9 +332,10 @@ export class LiveSource implements CinemaSource {
     };
     (async () => {
       try {
-        if (opts.lane === 'best' || title.availability.state === 'ondemand' || title.availability.state === 'partial') {
+        const epGet = !!opts.episodeId?.startsWith('tmdbep-');
+        if (opts.lane === 'best' || epGet || title.availability.state === 'ondemand' || title.availability.state === 'partial') {
           emit({ step: 'requested', progress: 0.03, message: opts.lane === 'best' ? 'Requesting the Best-quality version (4K server)…' : 'Sending request…' });
-          await this.call(API.request, { method: 'POST', body: JSON.stringify({ titleId: title.id, seasons: opts.season ? [opts.season] : undefined, lane: opts.lane }) });
+          await this.call(API.request, { method: 'POST', body: JSON.stringify(epGet ? { titleId: title.id, episodeId: opts.episodeId, lane: opts.lane } : { titleId: title.id, seasons: opts.season ? [opts.season] : undefined, lane: opts.lane }) });
         }
         await poll();
       } catch (e) {
@@ -417,9 +435,13 @@ export class LiveSource implements CinemaSource {
   }
 
   private prewarmer = new Prewarmer((titleId, o) => this.call(API.prewarm, { method: 'POST', body: JSON.stringify({ titleId, reason: o.reason, season: o.season, episodeId: o.episodeId }) }), {
-    enabled: () => this.getSettings().prewarm,
+    enabled: () => true,
   });
   prewarm(title: TitleSummary, reason: PrewarmReason, opts: { episodeId?: string; season?: number } = {}): PrewarmResult {
+    // round 9: the next episode while watching follows "Prepare the next episode" (default on); anything else needs the
+    // explicit background-download opt-in (default off). Browsing (title-open / play-focus) never calls this.
+    const st = this.getSettings();
+    if (reason === 'next-episode' ? st.prepareNext === false : !st.prewarm) return 'disabled';
     if (title.availability.state === 'ready' && opts.season === undefined) return 'duplicate';
     return this.prewarmer.request(title.id, reason, opts);
   }
@@ -502,7 +524,11 @@ export class LiveSource implements CinemaSource {
     save(this.key('recent'), []);
   }
   getSettings(): Settings {
-    return { ...DEFAULT_SETTINGS, ...load<Partial<Settings>>(this.key('settings'), {}) };
+    const saved = load<Partial<Settings>>(this.key('settings'), {});
+    // round 9: settings saved before "prepareNext" existed carry the old prewarm default (On) — background downloads
+    // become an explicit opt-in, so they start Off
+    if (saved.prepareNext === undefined && saved.prewarm) saved.prewarm = false;
+    return { ...DEFAULT_SETTINGS, ...saved };
   }
   saveSettings(s: Settings): void {
     save(this.key('settings'), s);
