@@ -16,6 +16,9 @@ export function ProfilesPage() {
   const [next, setNext] = useState<string | null>(null);
   const [pin, setPin] = useState('');
   const [pinError, setPinError] = useState('');
+  /** Jellyfin passwords aren't always 4 digits: type the full password instead of using the PIN pad */
+  const [pwMode, setPwMode] = useState(false);
+  const [pw, setPw] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   useInitialFocus(data ? `PROFILE-${current?.id ?? data[0]?.id}` : null, [data]);
 
@@ -23,6 +26,8 @@ export function ProfilesPage() {
     if (p.hasPin && code === undefined && current?.id !== p.id) {
       setPin('');
       setPinError('');
+      setPw('');
+      setPwMode(false);
       setPinFor(p);
       return;
     }
@@ -115,6 +120,36 @@ export function ProfilesPage() {
         </div>
         {pinError && <p className="pin-error">{pinError}</p>}
         {source.mode === 'mock' && <p className="hint">Demo PIN: 1234</p>}
+        {pwMode ? (
+          <form
+            className="pin-password"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (pinFor && pw) void enter(pinFor, pw);
+            }}
+          >
+            <input
+              type="password"
+              autoFocus
+              autoComplete="current-password"
+              aria-label={`Password for ${pinFor?.name ?? ''}`}
+              placeholder="Jellyfin password"
+              value={pw}
+              onChange={(e) => setPw(e.target.value)}
+              data-testid="pin-password"
+              style={{ width: '100%', padding: '0.8rem 1rem', borderRadius: 12, border: '1px solid rgba(255,255,255,.25)', background: 'rgba(0,0,0,.35)', color: 'inherit', fontSize: '1.1rem' }}
+            />
+            <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', marginTop: '1rem' }}>
+              <Focusable className="btn btn-pill" onEnter={() => pinFor && pw && void enter(pinFor, pw)} testId="pin-password-go">
+                Sign in
+              </Focusable>
+              <Focusable className="btn btn-pill" onEnter={() => (setPwMode(false), setPw(''))} testId="pin-use-pad">
+                Use PIN pad
+              </Focusable>
+            </div>
+          </form>
+        ) : (
+        <>
         <div className="pinpad">
           {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'].map((k, i) =>
             k ? (
@@ -126,6 +161,13 @@ export function ProfilesPage() {
             ),
           )}
         </div>
+        <div style={{ display: 'flex', justifyContent: 'center', marginTop: '0.75rem' }}>
+          <Focusable className="btn btn-pill" onEnter={() => (setPwMode(true), setPin(''))} testId="pin-use-password">
+            Use password instead
+          </Focusable>
+        </div>
+        </>
+        )}
       </Modal>
       <PinFocus open={!!pinFor} />
     </div>
