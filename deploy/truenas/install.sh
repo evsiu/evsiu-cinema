@@ -4,7 +4,7 @@
 # Idempotent: re-running rebuilds the image from the newest source tarball and redeploys the app.
 # It never prints a secret. Keys go into /mnt/apps/appdata/evsiu-cinema/app.env (0600, owner apps 568).
 set -euo pipefail
-echo "evsiu Cinema installer r6 (2026-10-17)"
+echo "evsiu Cinema installer r7 (2026-10-17)"
 
 BASE=/mnt/apps/appdata/evsiu-cinema
 INCOMING=/mnt/tank/backups/incoming
@@ -29,6 +29,13 @@ if [ -n "$TARBALL" ] && [ -f "$TARBALL" ]; then
 fi
 [ -f "$BASE/src/Dockerfile" ] || die "no source: copy evsiu-cinema-src.tar.gz into \\\\192.168.12.90\\backups\\incoming"
 echo "source ok: $(sha256sum "$TARBALL" 2>/dev/null | cut -c1-12)"
+
+# Fire TV / Android TV app: the newest evsiu-cinema-firetv-*.apk dropped into incoming is served at /get/firetv
+APK=$(find "$INCOMING" -maxdepth 1 -name "evsiu-cinema-firetv-*.apk" -printf "%T@ %p\n" 2>/dev/null | sort -rn | head -1 | cut -d" " -f2-)
+if [ -n "$APK" ]; then
+  install -m 0644 -o 568 -g 568 "$APK" "$BASE/apk/evsiu-cinema-androidtv.apk"
+  echo "Fire TV app: $(basename "$APK") → served at /get/firetv"
+fi
 
 say "2/6 Build the image (3–6 min the first time)"
 docker build -t evsiu-cinema:local "$BASE/src" > "$BASE/build.log" 2>&1 || { tail -30 "$BASE/build.log"; die "build failed (log: $BASE/build.log)"; }
