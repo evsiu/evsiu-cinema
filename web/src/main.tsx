@@ -17,6 +17,7 @@ import { ServerSetup } from './app/ServerSetup';
 import { LiveSource } from './data/live/LiveSource';
 import type { CinemaSource } from '../../shared/types';
 import { initSpatialNav } from './nav/spatial';
+import { startUpdateCheck } from './app/updateCheck';
 import { detectCaps } from './quality/detect';
 import { applyGlassMode } from './app/glass';
 import { applyLayout, glassOverride } from './app/layout';
@@ -50,6 +51,8 @@ function start(source: CinemaSource) {
       </AppProvider>
     </StrictMode>,
   );
+  // a new server build reloads at the next route change (never mid-playback)
+  startUpdateCheck({ isBusy: () => location.pathname.startsWith('/play') || location.hash.startsWith('#/play') });
   // passive client-link sampling from real traffic starts right away (no speed test on app start)
   linkSampler.start();
   // after the home page settles: prefetch the code-split chunks and build the typeahead index
