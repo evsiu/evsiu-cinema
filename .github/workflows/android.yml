@@ -88,6 +88,9 @@ jobs:
         run: |
           # job logs live in blob storage some viewers can't reach; annotations are readable through the API
           grep -nE '^e: |error:|What went wrong|FAILED|Execution failed|Could not|Unresolved|> ' "$RUNNER_TEMP/gradle.log" | grep -v '^.*> Task .* UP-TO-DATE' | head -120 > "$RUNNER_TEMP/err.txt" || true
+          for r in app/build/reports/lint-results-debug.txt app/build/intermediates/lint_intermediate_text_report/debug/*/lint-results-debug.txt; do
+            [ -f "$r" ] && grep -E ': Error: ' -A3 "$r" | head -150 >> "$RUNNER_TEMP/err.txt" && break
+          done
           split -l 12 "$RUNNER_TEMP/err.txt" "$RUNNER_TEMP/errpart."
           for f in "$RUNNER_TEMP"/errpart.*; do
             [ -s "$f" ] || continue
