@@ -4,11 +4,12 @@
 # Idempotent: re-running rebuilds the image from the newest source tarball and redeploys the app.
 # It never prints a secret. Keys go into /mnt/apps/appdata/evsiu-cinema/app.env (0600, owner apps 568).
 set -euo pipefail
-echo "evsiu Cinema installer r4 (2026-10-17)"
+echo "evsiu Cinema installer r5 (2026-10-17)"
 
 BASE=/mnt/apps/appdata/evsiu-cinema
 INCOMING=/mnt/tank/backups/incoming
-TARBALL=$INCOMING/evsiu-cinema-src.tar.gz
+# newest source tarball dropped into incoming (any name starting evsiu-cinema-src)
+TARBALL=$(find "$INCOMING" -maxdepth 1 -name "evsiu-cinema-src*.tar.gz" -printf "%T@ %p\n" 2>/dev/null | sort -rn | head -1 | cut -d" " -f2-)
 APP=evsiu-cinema
 PORT=""
 
@@ -20,7 +21,8 @@ mkdir -p "$BASE"/{config,cache,heads,apk} /mnt/tank/backups/evsiu-cinema
 chown -R 568:568 "$BASE"/{config,cache,heads,apk} /mnt/tank/backups/evsiu-cinema
 
 say "1/6 Source"
-if [ -f "$TARBALL" ]; then
+if [ -n "$TARBALL" ] && [ -f "$TARBALL" ]; then
+  echo "using $(basename "$TARBALL")"
   rm -rf "$BASE/src.new" && mkdir "$BASE/src.new"
   tar -xzf "$TARBALL" -C "$BASE/src.new"
   rm -rf "$BASE/src" && mv "$BASE/src.new" "$BASE/src"
