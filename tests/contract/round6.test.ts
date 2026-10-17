@@ -66,9 +66,9 @@ describe('audio track chosen by the BFF and sent as AudioStreamIndex', () => {
     expect(find(calls, 'jellyfin', 'POST', `/Items/${IDS.meridian}/PlaybackInfo`)).toHaveLength(1);
     const pi = calls.findIndex((c) => c.path.endsWith('/PlaybackInfo'));
     const seg = calls.findIndex((c) => c.path.startsWith('/MediaSegments/'));
-    // segments are requested before PlaybackInfo has answered (both are in flight together)
-    expect(seg).toBeGreaterThanOrEqual(0);
-    expect(Math.abs(seg - pi)).toBeLessThanOrEqual(2);
+    // segments are requested before PlaybackInfo has answered (both are in flight together) — or, round 9, not at
+    // all: an earlier play of this item cached them (10 min)
+    if (seg >= 0) expect(Math.abs(seg - pi)).toBeLessThanOrEqual(2);
   });
 });
 

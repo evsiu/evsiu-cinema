@@ -55,6 +55,14 @@ export interface PlanOptions {
   kidsMaxCert?: string;
   /** rows per category list (TMDB pages fetched per query; 1 = 20 titles) */
   pages?: number;
+  /**
+   * epoch ms: a list that hasn't arrived by then counts as empty for this plan (the request keeps running and fills
+   * the cache for the next plan) and `onPartial` is called — a cold page is bounded instead of waiting for everything
+   */
+  deadline?: number;
+  onPartial?: () => void;
+  /** discover calls in flight for one plan (default 6) */
+  concurrency?: number;
 }
 
 export interface PageRow<D = unknown> {
@@ -100,15 +108,46 @@ export function limiter(n: number) {
 }
 
 class Planner<D> {
-  private lim = limiter(6);
+  private lim: ReturnType<typeof limiter>;
   private memo = new Map<string, Promise<Candidate<D>[]>>();
-  constructor(private b: CatalogBackend<D>, private providers: ProviderMap, private o: PlanOptions) {}
+  partial = false;
+  constructor(private b: CatalogBackend<D>, private providers: ProviderMap, private o: PlanOptions) {
+    this.lim = limiter(o.concurrency ?? 6);
+  }
+
+  /** past the plan's deadline a missing list is an empty one (the upstream call keeps going and fills the cache) */
+  private bounded<T>(p: Promise<T>, empty: T): Promise<T> {
+    if (this.o.deadline === undefined) return p;
+    let settled = false;
+    void p.then(() => (settled = true), () => (settled = true));
+    return new Promise<T>((res) => {
+      const t = setTimeout(() => {
+        if (settled) return;
+        if (!this.partial) {
+          this.partial = true;
+          this.o.onPartial?.();
+        }
+        res(empty);
+      }, Math.max(0, this.deadlineLeft()));
+      (t as { unref?: () => void }).unref?.();
+      p.then((v) => {
+        clearTimeout(t);
+        res(v);
+      }, () => {
+        clearTimeout(t);
+        res(empty);
+      });
+    });
+  }
+  private deadlineLeft(): number {
+    return (this.o.deadline ?? Infinity) - Date.now();
+  }
 
   private q(q: Omit<DiscoverQuery, 'region' | 'sortBy'>): Promise<Candidate<D>[]> {
     const full: DiscoverQuery = { sortBy: 'popularity.desc', region: this.o.region ?? 'US', ...q, ...(this.o.kids ? { certLte: q.kind === 'movie' ? 'PG' : 'TV-PG' } : {}) };
     const key = JSON.stringify(full);
     let p = this.memo.get(key);
-    if (!p) this.memo.set(key, (p = safe(this.lim(() => this.b.discover(full)))));
+    if (!p) this.memo.set(key, (p = this.bounded(safe(this.lim(() => this.b.discover(full))), [])));
     return p;
   }
   private pages(q: Omit<DiscoverQuery, 'region' | 'sortBy' | 'page'>): Promise<Candidate<D>[]> {
@@ -139,12 +178,35 @@ class Planner<D> {
   trending = (): Promise<Candidate<D>[]> => {
     const k = 'trending';
     let p = this.memo.get(k);
-    if (!p) this.memo.set(k, (p = safe(this.lim(() => this.b.trending()))));
+    if (!p) this.memo.set(k, (p = this.bounded(safe(this.lim(() => this.b.trending())), [])));
     return p;
   };
   private nf: Promise<OfficialLists<D> | null> | null = null;
   netflix(): Promise<OfficialLists<D> | null> {
-    return (this.nf ??= this.b.netflix().catch(() => null));
+    return (this.nf ??= this.bounded(this.b.netflix().catch(() => null), null));
+  }
+
+  /**
+   * Start every list a home page will read, most important first (the limiter is FIFO): the per-service popular lists,
+   * trending and the official chart, then New This Month, then the categories. Without this the categories were
+   * fetched one after another as the plan reached them — a cold home was a 20-step waterfall.
+   */
+  prefetchHome(kinds: MediaKind[]): void {
+    if (!this.o.kids) void this.netflix();
+    void this.trending();
+    for (const k of kinds) for (const s of this.services()) void this.servicePopular(s, k);
+    for (const k of kinds) void this.serviceNew(undefined, k);
+    for (const cat of CATEGORIES) {
+      if (cat.international || (this.o.kids && !KIDS_CATS.has(cat.id))) continue;
+      for (const k of kinds) void this.category(cat, k);
+    }
+  }
+
+  prefetchService(service: ServiceId, kinds: MediaKind[], cats: { cat: CategoryDef; ids: number[] }[]): void {
+    if (service === 'netflix' && !this.o.kids) void this.netflix();
+    for (const k of kinds) void this.servicePopular(service, k);
+    for (const k of kinds) void this.serviceNew(service, k);
+    for (const { cat, ids } of cats) for (const k of kinds) void this.category(cat, k, ids);
   }
 }
 
@@ -209,6 +271,7 @@ export async function planHome<D>(b: CatalogBackend<D>, providers: ProviderMap, 
     const kept = page.take(items, limit, group);
     if (kept) rows.push({ ...r, items: kept });
   };
+  p.prefetchHome(kinds);
   // kids: the official charts carry no certification, so they aren't even fetched
   const [nf, trending, idx] = await Promise.all([o.kids ? Promise.resolve(null) : p.netflix(), p.trending(), providerIndex(p, kinds)]);
   const svcLists = async (k: MediaKind) =>
@@ -294,6 +357,7 @@ export async function planService<D>(b: CatalogBackend<D>, providers: ProviderMa
     const kept = page.take(items, limit, group);
     if (kept) rows.push({ ...r, items: kept });
   };
+  p.prefetchService(service, kinds, CATEGORIES.filter((c) => !c.international && (!o.kids || KIDS_CATS.has(c.id))).map((cat) => ({ cat, ids })));
   // kids never see the official charts (titles there carry no certification)
   const nf = service === 'netflix' && !o.kids ? await p.netflix() : null;
   const pop = await Promise.all(kinds.map(async (k) => ({ source: `svc:${service}:${k}`, weight: WEIGHTS.service, service, items: await p.servicePopular(service, k) } as SourceList<D>)));

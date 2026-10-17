@@ -18,6 +18,9 @@ import type {
 } from '@jellyfin/sdk/lib/generated-client/models/index.js';
 import { BaseItemKind, ItemFields, ItemFilter, ItemSortBy, MediaType, MetadataRefreshMode, PlayCommand, SortOrder, type PlaystateCommand } from '@jellyfin/sdk/lib/generated-client/models/index.js';
 import axios, { type AxiosInstance } from 'axios';
+import { Agent as HttpAgent } from 'node:http';
+import { Agent as HttpsAgent } from 'node:https';
+import { envNum, Inflight } from './speed';
 import { capsFromProbe, type ClientClass, type MediaCaps, type ProbeResults } from '../../shared/quality/caps';
 import { buildDeviceProfile as buildSharedProfile } from '../../shared/quality/profile';
 import type { Config } from './config';
@@ -54,8 +57,37 @@ export class JellyfinAdapter {
       clientInfo: { name: 'evsiu-cinema', version: cfg.version },
       deviceInfo: { name: 'evsiu Cinema', id: cfg.deviceId },
     });
-    // LAN services: never route through an outbound HTTP proxy from the environment
-    this.http = http ?? axios.create({ proxy: false, timeout: 20000 });
+    // LAN services: never route through an outbound HTTP proxy from the environment. Keep-alive pool with a bounded
+    // socket count: repeated calls reuse warm connections, and a burst can't open hundreds of sockets to Jellyfin.
+    const maxSockets = envNum(process.env, 'JELLYFIN_MAX_SOCKETS', 32);
+    this.http =
+      http ??
+      axios.create({
+        proxy: false,
+        timeout: envNum(process.env, 'JELLYFIN_TIMEOUT_MS', 20000),
+        httpAgent: new HttpAgent({ keepAlive: true, keepAliveMsecs: 15_000, maxSockets, maxFreeSockets: 16 }),
+        httpsAgent: new HttpsAgent({ keepAlive: true, keepAliveMsecs: 15_000, maxSockets, maxFreeSockets: 16 }),
+      });
+  }
+
+  /** identical concurrent reads share one request (a home build and a head-store refresh asking at the same moment) */
+  readonly inflight = new Inflight();
+  private short = new Map<string, { at: number; v: unknown }>();
+  /** a read cached for `ms` (users list, media segments), shared while in flight */
+  private cached<T>(key: string, ms: number, load: () => Promise<T>): Promise<T> {
+    const e = this.short.get(key);
+    if (e && Date.now() - e.at < ms) return Promise.resolve(e.v as T);
+    return this.inflight.run(key, async () => {
+      const v = await load();
+      if (this.short.size > 2000) this.short.delete(this.short.keys().next().value as string);
+      this.short.set(key, { at: Date.now(), v });
+      return v;
+    });
+  }
+
+  /** forget cached reads (users after a profile change; everything with no argument) */
+  invalidate(prefix = ''): void {
+    for (const k of [...this.short.keys()]) if (k.startsWith(prefix)) this.short.delete(k);
   }
 
   /** Api bound to a token (user access token or the server API key). */
@@ -80,7 +112,12 @@ export class JellyfinAdapter {
     return this.api(token).authorizationHeader;
   }
 
-  async listUsers(): Promise<UserDto[]> {
+  /** users for the profile picker and sign-in (5 s: the picker → sign-in → home sequence asks once) */
+  listUsers(): Promise<UserDto[]> {
+    return this.cached('users', 5000, () => this.listUsersNow());
+  }
+
+  private async listUsersNow(): Promise<UserDto[]> {
     // Jellyfin's "hide this user from login screens" is about Jellyfin's own login page; evsiu Cinema has its own
     // profile picker (PIN-protected), so hidden users are listed unless PROFILES_SHOW_HIDDEN=false.
     if (this.cfg.jellyfinApiKey) {
@@ -97,14 +134,18 @@ export class JellyfinAdapter {
     return { token: res.data.AccessToken, user: res.data.User };
   }
 
-  async resume(token: string, userId: string, limit = 20): Promise<BaseItemDto[]> {
-    const r = await getLibraryApi(this.api(token)).getResumeItems({ userId, limit, mediaTypes: [MediaType.Video], fields: LIST_FIELDS, enableUserData: true, imageTypeLimit: 1 });
-    return r.data.Items ?? [];
+  resume(token: string, userId: string, limit = 20): Promise<BaseItemDto[]> {
+    return this.inflight.run(`resume:${token}:${userId}:${limit}`, async () => {
+      const r = await getLibraryApi(this.api(token)).getResumeItems({ userId, limit, mediaTypes: [MediaType.Video], fields: LIST_FIELDS, enableUserData: true, imageTypeLimit: 1 });
+      return r.data.Items ?? [];
+    });
   }
 
-  async nextUp(token: string, userId: string, limit = 20): Promise<BaseItemDto[]> {
-    const r = await getShowApi(this.api(token)).getNextUp({ userId, limit, fields: LIST_FIELDS, enableUserData: true, enableResumable: false });
-    return r.data.Items ?? [];
+  nextUp(token: string, userId: string, limit = 20): Promise<BaseItemDto[]> {
+    return this.inflight.run(`nextUp:${token}:${userId}:${limit}`, async () => {
+      const r = await getShowApi(this.api(token)).getNextUp({ userId, limit, fields: LIST_FIELDS, enableUserData: true, enableResumable: false });
+      return r.data.Items ?? [];
+    });
   }
 
   async latest(token: string, userId: string, limit = 24): Promise<BaseItemDto[]> {
@@ -112,9 +153,11 @@ export class JellyfinAdapter {
     return r.data;
   }
 
-  async favorites(token: string, userId: string): Promise<BaseItemDto[]> {
-    const r = await getLibraryApi(this.api(token)).getItems({ userId, isFavorite: true, recursive: true, includeItemTypes: [BaseItemKind.Movie, BaseItemKind.Series], fields: LIST_FIELDS, enableUserData: true, sortBy: [ItemSortBy.DateCreated], sortOrder: [SortOrder.Descending] });
-    return r.data.Items ?? [];
+  favorites(token: string, userId: string): Promise<BaseItemDto[]> {
+    return this.inflight.run(`favs:${token}:${userId}`, async () => {
+      const r = await getLibraryApi(this.api(token)).getItems({ userId, isFavorite: true, recursive: true, includeItemTypes: [BaseItemKind.Movie, BaseItemKind.Series], fields: LIST_FIELDS, enableUserData: true, sortBy: [ItemSortBy.DateCreated], sortOrder: [SortOrder.Descending] });
+      return r.data.Items ?? [];
+    });
   }
 
   async items(token: string, userId: string, q: { parentId?: string; searchTerm?: string; genres?: string[]; years?: number[]; is4K?: boolean; kinds?: BaseItemKind[]; limit?: number; sortBy?: ItemSortBy[]; personIds?: string[]; ids?: string[] }): Promise<BaseItemDto[]> {
@@ -160,8 +203,27 @@ export class JellyfinAdapter {
     return byId ?? items.find((i) => i.Name?.toLowerCase() === name.toLowerCase() && (!year || Math.abs((i.ProductionYear ?? year) - year) <= 1));
   }
 
-  async item(token: string, userId: string, itemId: string): Promise<BaseItemDto> {
-    return (await getLibraryApi(this.api(token)).getItem({ itemId, userId })).data;
+  item(token: string, userId: string, itemId: string): Promise<BaseItemDto> {
+    return this.inflight.run(`item:${token}:${userId}:${itemId}`, async () => {
+      return (await getLibraryApi(this.api(token)).getItem({ itemId, userId })).data;
+    });
+  }
+
+  /**
+   * The detail item through a 30 s per-user cache: the title page, the dwell hint and Play ask for the same item within
+   * seconds. Anything that changes the user's data for it (a progress report, mark watched) calls invalidateUser.
+   */
+  itemCached(token: string, userId: string, itemId: string, ms = 30_000): Promise<BaseItemDto> {
+    return this.cached(`itemc:${userId}:${itemId}`, ms, () => this.item(token, userId, itemId));
+  }
+
+  /** any per-user read, cached 30 s and dropped with invalidateUser (seasons / episodes / search on the title page) */
+  userCached<T>(userId: string, key: string, load: () => Promise<T>, ms = 30_000): Promise<T> {
+    return this.cached(`itemc:${userId}:${key}`, ms, load);
+  }
+
+  invalidateUser(userId: string): void {
+    this.invalidate(`itemc:${userId}:`);
   }
 
   async similar(token: string, userId: string, itemId: string): Promise<BaseItemDto[]> {
@@ -199,12 +261,15 @@ export class JellyfinAdapter {
     return r.data;
   }
 
-  async segments(token: string, itemId: string): Promise<MediaSegmentDto[]> {
-    try {
-      return (await getMediaSegmentApi(this.api(token)).getItemSegments({ itemId })).data.Items ?? [];
-    } catch {
-      return []; // no segment provider installed (intro-skipper plugin) → no skip buttons
-    }
+  /** intro / credits segments (cached 10 min per item: they only change when the segment provider re-scans) */
+  segments(token: string, itemId: string): Promise<MediaSegmentDto[]> {
+    return this.cached(`segments:${itemId}`, 10 * 60_000, async () => {
+      try {
+        return (await getMediaSegmentApi(this.api(token)).getItemSegments({ itemId })).data.Items ?? [];
+      } catch {
+        return []; // no segment provider installed (intro-skipper plugin) → no skip buttons
+      }
+    });
   }
 
   async report(token: string, event: 'start' | 'progress' | 'pause' | 'stop', p: { itemId: string; mediaSourceId: string; playSessionId: string; positionSec: number; audioIndex?: number; subtitleIndex?: number }): Promise<void> {
@@ -317,30 +382,37 @@ export class JellyfinAdapter {
   }
   /** POST /Users/New */
   async createUser(name: string, password: string): Promise<UserDto> {
+    this.invalidate('users');
     return (await getUserApi(this.serverApi()).createUserByName({ createUserByName: { Name: name, Password: password } })).data;
   }
   /** POST /Users?userId= (10.11; full DTO; used for renames) */
   async updateUser(userId: string, dto: UserDto): Promise<void> {
+    this.invalidate('users');
     await getUserApi(this.serverApi()).updateUser({ userId, userDto: dto });
   }
   /** POST /Users/{userId}/Policy */
   async updatePolicy(userId: string, policy: UserPolicy): Promise<void> {
+    this.invalidate('users');
     await getUserApi(this.serverApi()).updateUserPolicy({ userId, userPolicy: policy });
   }
   /** POST /Users/Password?userId= — an admin may set it without the current one; null resets it (no PIN) */
   async setPassword(userId: string, password: string | null): Promise<void> {
+    this.invalidate('users');
     await getUserApi(this.serverApi()).updateUserPassword({ userId, updateUserPassword: password === null ? { ResetPassword: true } : { NewPw: password, ResetPassword: false } });
   }
   /** DELETE /Users/{userId} */
   async deleteUser(userId: string): Promise<void> {
+    this.invalidate('users');
     await getUserApi(this.serverApi()).deleteUser({ userId });
   }
   /** POST /UserImage?userId= — Jellyfin reads the request body as base64 image data */
   async setUserImage(userId: string, png: Buffer): Promise<void> {
+    this.invalidate('users');
     await getImageApi(this.serverApi()).postUserImage({ userId, body: png.toString('base64') as unknown as File }, { headers: { 'Content-Type': 'image/png' } });
   }
   /** DELETE /UserImage?userId= */
   async deleteUserImage(userId: string): Promise<void> {
+    this.invalidate('users');
     await getImageApi(this.serverApi()).deleteUserImage({ userId });
   }
 

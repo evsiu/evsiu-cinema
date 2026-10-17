@@ -5,6 +5,8 @@ import { flipFrom } from '../nav/flip';
 import { pointerLeave, pointerTilt } from '../nav/focusfx';
 import { focusBackdrop } from './PageBackdrop';
 import { dwellPrefetch } from '../data/prefetch';
+import { noteTitle } from '../data/pages';
+import { tileDwell, tileHide } from './Preview';
 import { useNavigate } from 'react-router-dom';
 import { formatRuntime, remainingLabel } from '../../../shared/resume';
 import type { Episode, Genre, ImageRef, Row, RowItem, TitleSummary } from '../../../shared/types';
@@ -44,7 +46,7 @@ export function FxArt({ image, title, logo, variant, w, children }: { image: Ima
       <div className="fx-breathe">
         <div className={`fx-tilt card-art ${variant === 'poster' ? 'poster' : 'land'}`}>
           <div className="fx-art">
-            <Art image={art} alt="" w={w} />
+            <Art image={art} alt="" w={w} fb={variant === "poster" ? "cover" : "still"} />
           </div>
           {placeholder && (
             <div className={`fx-logo poster-type pt-${typeStyleFor(image.seed)}`} aria-hidden="true">
@@ -53,7 +55,7 @@ export function FxArt({ image, title, logo, variant, w, children }: { image: Ima
           )}
           {!placeholder && logo && (
             <div className="fx-logo land-logo" aria-hidden="true">
-              <Art image={logo} alt="" w={240} />
+              <Art image={logo} alt="" w={240} fb="none" />
             </div>
           )}
           {children}
@@ -78,17 +80,20 @@ export function PosterCard({ t, focusKey, caption, onOpen, onFocused }: { t: Tit
       onEnter={
         onOpen ??
         (() => {
+          noteTitle(t);
           flipFrom(ref.current?.parentElement ?? null);
           nav(titlePath(t));
         })
       }
       onFocused={() => {
+        noteTitle(t);
         dwellPrefetch(source, t.kind, t.id);
         focusBackdrop(t.backdrop);
+        tileDwell(ref.current?.parentElement ?? null, t);
         onFocused?.();
       }}
-      onPointerMove={pointerTilt}
-      onPointerLeave={pointerLeave}
+      onPointerMove={(e) => (pointerTilt(e), tileDwell(ref.current?.parentElement ?? null, t))}
+      onPointerLeave={(e) => (pointerLeave(e), tileHide())}
       label={`${t.title}${t.year ? `, ${t.year}` : ''}`}
       testId={`card-${t.id}`}
     >
@@ -122,14 +127,15 @@ export function Top10Card({ t, rank, focusKey, onFocused }: { t: TitleSummary; r
       focusKey={focusKey}
       className={`card top10-card fx${rank > 9 ? ' two' : ''}`}
       onEnter={() => {
+        noteTitle(t);
         flipFrom(ref.current?.parentElement ?? null);
         nav(titlePath(t));
       }}
       label={`Number ${rank}: ${t.title}`}
       testId={`top10-${rank}`}
-      onFocused={() => (dwellPrefetch(source, t.kind, t.id), focusBackdrop(t.backdrop), onFocused?.())}
-      onPointerMove={pointerTilt}
-      onPointerLeave={pointerLeave}
+      onFocused={() => (noteTitle(t), dwellPrefetch(source, t.kind, t.id), focusBackdrop(t.backdrop), tileDwell(ref.current?.parentElement ?? null, t), onFocused?.())}
+      onPointerMove={(e) => (pointerTilt(e), tileDwell(ref.current?.parentElement ?? null, t))}
+      onPointerLeave={(e) => (pointerLeave(e), tileHide())}
     >
       <span className="top10-num" aria-hidden="true" data-n={rank}>
         {rank}

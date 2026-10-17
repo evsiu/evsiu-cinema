@@ -410,7 +410,8 @@ export class MockSource implements CinemaSource {
       if (lastPlayed >= 0 && !inProgress && eps[lastPlayed + 1]) next.push({ title: this.withUser(t), episode: eps[lastPlayed + 1] });
     }
     const lastWatched = [...entries].sort((a, b) => b.lastPlayed.localeCompare(a.lastPlayed))[0]?.title;
-    this.prewarmContinue(entries);
+    // round 9: no automatic pre-warm from Continue Watching unless the background-download opt-in is on
+    if (this.getSettings().prewarm) this.prewarmContinue(entries);
     const recentReady = Object.keys(this.overrides).map((id) => this.catalog.get(id)).filter((t): t is TitleDetail => !!t && t.availability.state === 'ready').map((t) => this.withUser(t));
     const myList = this.st.myList.map((id) => this.catalog.get(id)).filter((t): t is TitleDetail => !!t).map((t) => this.withUser(t));
     const disc = await this.discovery({});
@@ -980,10 +981,16 @@ export class MockSource implements CinemaSource {
       }
       if (t.availability.state === 'ondemand' && !this.jobs.has(t.id)) this.startJob(t, 0);
     },
-    { enabled: () => this.getSettings().prewarm },
+    { enabled: () => true },
   );
 
   prewarm(title: TitleSummary, reason: PrewarmReason, opts: { episodeId?: string; season?: number } = {}): PrewarmResult {
+    // round 9: as LiveSource — next episode follows prepareNext, everything else the background-download opt-in
+    const st = this.getSettings();
+    if (reason === 'next-episode' ? st.prepareNext === false : !st.prewarm) {
+      (globalThis as { __evsiuPrewarm?: unknown[] }).__evsiuPrewarm?.push({ titleId: title.id, reason, result: 'disabled' });
+      return 'disabled';
+    }
     const t = this.catalog.get(title.id);
     const needed = t && (t.availability.state === 'ondemand' || (t.kind === 'show' && opts.season !== undefined && t.seasons?.find((x) => x.number === opts.season)?.availability.state !== 'ready'));
     if (!needed) return 'duplicate';
@@ -1081,7 +1088,9 @@ export class MockSource implements CinemaSource {
     this.persist();
   }
   getSettings(): Settings {
-    return this.st?.settings ?? load<Settings>('settings.anon', DEFAULT_SETTINGS);
+    const s = this.st?.settings ?? load<Settings>('settings.anon', DEFAULT_SETTINGS);
+    // round 9: as LiveSource — pre-round-9 saved settings had background downloads on by default
+    return s.prepareNext === undefined ? { ...DEFAULT_SETTINGS, ...s, prewarm: false, prepareNext: true } : { ...DEFAULT_SETTINGS, ...s };
   }
   saveSettings(s: Settings): void {
     if (this.st) {

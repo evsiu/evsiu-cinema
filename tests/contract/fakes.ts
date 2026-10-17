@@ -101,6 +101,41 @@ export interface FakeOptions {
    * the first byte of a stream (rclone VFS / NzbDav), and every other API call
    */
   latency?: { playbackInfo?: number; stream?: number; api?: number };
+  /**
+   * Server-speed bench (scripts/serverbench.ts): uniform random latency ranges [min, max] ms per upstream class.
+   * jellyfin: every Jellyfin API call (PlaybackInfo and streams keep `latency`); seerr: Seerr-local endpoints
+   * (users, requests, watchlist); tmdb: Seerr endpoints that go through to TMDB (discover, trending, search, details,
+   * people, providers) and the Netflix TSVs; images: TMDB CDN artwork. Seeded, so runs are reproducible.
+   */
+  latencyRange?: { jellyfin?: [number, number]; seerr?: [number, number]; tmdb?: [number, number]; images?: [number, number]; seed?: number };
+  /** fixed Seerr answers by path (e.g. '/api/v1/movie/900404' → a detail with mediaInfo.status 7) — checked first */
+  seerrOverrides?: Record<string, unknown>;
+  /** image bench: this share of TMDB image requests answers 500 (seeded) */
+  imageFailRate?: number;
+  /** Jellyfin items that report a local trailer (LocalTrailerCount 1) */
+  localTrailers?: string[];
+  /** test hook: a gate every Seerr request waits on (timeouts / slow-Seerr tests) */
+  seerrGate?: (path: string) => Promise<unknown> | void;
+}
+
+/** TMDB videos for The Long Meridian as Seerr maps them: a featurette, a teaser, an unofficial and an official trailer */
+export const FAKE_VIDEOS = [
+  { url: 'https://www.youtube.com/watch?v=Featurette1', key: 'Featurette1', name: 'Making of', size: 1080, type: 'Featurette', site: 'YouTube' },
+  { url: 'https://www.youtube.com/watch?v=TeaserAAAA1', key: 'TeaserAAAA1', name: 'Teaser', size: 1080, type: 'Teaser', site: 'YouTube' },
+  { url: 'https://www.youtube.com/watch?v=FanCut00001', key: 'FanCut00001', name: 'Trailer 2', size: 720, type: 'Trailer', site: 'YouTube' },
+  { url: 'https://www.youtube.com/watch?v=Official001', key: 'Official001', name: 'Official Trailer', size: 2160, type: 'Trailer', site: 'YouTube' },
+];
+
+/** mulberry32: a small seeded PRNG for reproducible fake latencies */
+function prng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
 // ---------- round 4: merged catalog ----------
@@ -226,6 +261,16 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
       if (ms) await new Promise((r) => setTimeout(r, ms));
     });
   }
+  const LR = opts.latencyRange;
+  const rnd = prng(LR?.seed ?? 42);
+  const wait = (r?: [number, number]) => (r ? new Promise((res) => setTimeout(res, r[0] + rnd() * (r[1] - r[0]))) : undefined);
+  if (LR?.jellyfin) {
+    jf.addHook('onRequest', async (req) => {
+      const path = req.url.split('?')[0];
+      if (path.endsWith('/PlaybackInfo') || /^\/[Vv]ideos\//.test(path) || /\/Images\//.test(path)) return;
+      await wait(LR.jellyfin);
+    });
+  }
   lenientBodies(jf);
   jf.addHook('onRequest', async (req) => record(calls, 'jellyfin', req));
   jf.addHook('preHandler', async (req) => {
@@ -278,6 +323,7 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
   });
   jf.get<{ Params: { id: string }; Querystring: { userId?: string } }>('/Items/:id', async (req, reply) => {
     const it = all().find((i) => i.Id === req.params.id);
+    if (it && opts.localTrailers?.includes(it.Id!)) return { ...withUd(it, req.query.userId), LocalTrailerCount: 1 };
     return it ? withUd(it, req.query.userId) : reply.code(404).send();
   });
   jf.get('/Shows/:id/Seasons', async () => J.seasons);
@@ -493,6 +539,16 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     const c = calls.findLast((x) => x.path === new URL(req.url, 'http://x').pathname);
     if (c) c.body = req.body;
   });
+  if (LR || opts.seerrGate) {
+    se.addHook('onRequest', async (req) => {
+      const path = req.url.split('?')[0];
+      if (opts.seerrGate && !path.startsWith('/t/p/')) await opts.seerrGate(path);
+      if (!LR) return;
+      if (path.startsWith('/t/p/')) return void (await wait(LR.images));
+      if (path.startsWith('/tudum/')) return void (await wait(LR.tmdb));
+      await wait(/^\/api\/v1\/(user|request|watchlist|settings|status)/.test(path) ? LR.seerr : LR.tmdb);
+    });
+  }
   const f = seerrFixture;
   se.get('/api/v1/user', async () => f('users'));
   // round 5: users for new profiles, quotas
@@ -534,6 +590,16 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
   se.get('/tudum/top10/data/all-weeks-global.tsv', async (_req, reply) => (state.netflixDown ? reply.code(503).send('down') : reply.type('text/tab-separated-values').send(readFileSync(new URL('all-weeks-global.tsv', NF_DIR)))));
   se.get('/api/v1/discover/movies/upcoming', async () => f('upcoming'));
   se.get<{ Querystring: { query: string } }>('/api/v1/search', async (req) => fakeChartSearch(req.query.query) ?? (/hana/i.test(req.query.query) ? f('search-person') : f('search')));
+  if (opts.seerrOverrides) se.addHook('preHandler', async (req, reply) => {
+    const o = opts.seerrOverrides![req.url.split('?')[0]];
+    if (o !== undefined && req.method === 'GET') return reply.send(typeof o === 'function' ? (o as () => unknown)() : o);
+  });
+  // a season's episodes (Low Tide 900101: 6 per season, all aired) — the title page lists the ones not on the NAS
+  se.get<{ Params: { id: string; n: string } }>('/api/v1/tv/:id/season/:n', async (req, reply) => {
+    if (req.params.id !== '900101') return reply.code(404).send({ message: 'Unable to retrieve season.' });
+    const n = Number(req.params.n);
+    return { id: 7000 + n, seasonNumber: n, name: `Season ${n}`, airDate: '2025-01-01', episodes: Array.from({ length: 6 }, (_, i) => ({ id: 70000 + n * 100 + i + 1, seasonNumber: n, episodeNumber: i + 1, name: `Tide ${n}.${i + 1}`, overview: '', airDate: '2025-01-0' + (i + 1), stillPath: null })) };
+  });
   se.get<{ Params: { id: string } }>('/api/v1/movie/:id', async (req) => {
     const cf = certFixture('movie', Number(req.params.id));
     if (cf) return certDetail(cf);
@@ -555,12 +621,12 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
       if (name === 'movie-ashfall-available') state.ashfallInLibrary = true;
       return f(name);
     }
-    return { ...(f('movie-ashfall-unknown') as object), id: Number(req.params.id), title: 'The Long Meridian', mediaInfo: { id: 11, tmdbId: 900001, status: 5, status4k: opts.no4kItem ? 1 : 5, jellyfinMediaId: J.IDS.meridian, ...(opts.no4kItem ? {} : { jellyfinMediaId4k: J.IDS.meridian4k }) } };
+    return { ...(f('movie-ashfall-unknown') as object), id: Number(req.params.id), title: 'The Long Meridian', relatedVideos: FAKE_VIDEOS, mediaInfo: { id: 11, tmdbId: 900001, status: 5, status4k: opts.no4kItem ? 1 : 5, jellyfinMediaId: J.IDS.meridian, ...(opts.no4kItem ? {} : { jellyfinMediaId4k: J.IDS.meridian4k }) } };
   });
   se.get<{ Params: { id: string } }>('/api/v1/tv/:id', async (req, reply) => {
     const cf = certFixture('tv', Number(req.params.id));
     if (cf) return certDetail(cf);
-    return req.params.id === '900101' ? f('tv-lowtide') : reply.code(404).send({ message: 'Unable to retrieve series.' });
+    return req.params.id === '900101' ? { ...(f('tv-lowtide') as object), relatedVideos: [{ url: 'https://www.youtube.com/watch?v=LowTide_T1', key: 'LowTide_T1', name: 'Season 1 Teaser', size: 1080, type: 'Teaser', site: 'YouTube' }] } : reply.code(404).send({ message: 'Unable to retrieve series.' });
   });
   se.get('/api/v1/movie/:id/recommendations', async () => f('recommendations'));
   se.get('/api/v1/person/:id', async () => f('person'));
@@ -582,6 +648,7 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     // a hostile SVG (script + external reference): the proxy must never pass SVG through
     if (req.params['*'].endsWith('.svg'))
       return reply.type('image/svg+xml').send('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><script>alert(1)</script><rect width="40" height="20" fill="#c33"/></svg>');
+    if (opts.imageFailRate && rnd() < opts.imageFailRate) return reply.code(500).send('upstream hiccup');
     if (!opts.realisticImages) return reply.type('image/png').send(PNG);
     const [size, file] = req.params['*'].split('/');
     const w = size === 'original' ? 2000 : Number(size.slice(1)) || 500;

@@ -1,0 +1,5688 @@
+{
+ "at": "2026-10-17T13:45:10.252Z",
+ "runs": 3,
+ "variants": [
+  "web=/tmp/claude-0/-home-claude/d0b6c76f-e45b-5bdc-9017-fa9c285a741e/scratchpad/r9/mine-web",
+  "web=/tmp/claude-0/-home-claude/d0b6c76f-e45b-5bdc-9017-fa9c285a741e/scratchpad/r9/control-src/dist/web"
+ ],
+ "summary": {
+  "desktop": {
+   "web=/tmp/claude-0/-home-claude/d0b6c76f-e45b-5bdc-9017-fa9c285a741e/scratchpad/r9/mine-web": {
+    "load": {
+     "n": 3,
+     "failed": 0,
+     "fcp": 312,
+     "lcp": 820,
+     "cls": 0,
+     "interactive": 670,
+     "jsKB": 369,
+     "cssKB": 21,
+     "fontKB": 105
+    },
+    "movies": {
+     "n": 3,
+     "failed": 0,
+     "first": 70.79999999981374,
+     "content": 266.19999999925494,
+     "settled": 1106.2000000001863,
+     "cls": 0,
+     "worst": 83,
+     "spinner": 3
+    },
+    "shows": {
+     "n": 3,
+     "failed": 0,
+     "first": 65.20000000018626,
+     "content": 320.90000000037253,
+     "settled": 1614.4000000003725,
+     "cls": 0,
+     "worst": 133,
+     "spinner": 3
+    },
+    "sports": {
+     "n": 3,
+     "failed": 0,
+     "first": 44,
+     "content": 183.70000000018626,
+     "settled": 607.2000000001863,
+     "cls": 0.063,
+     "worst": 33,
+     "spinner": 3
+    },
+    "live": {
+     "n": 3,
+     "failed": 0,
+     "first": 14.899999999441206,
+     "content": 265.5,
+     "settled": 957.0999999996275,
+     "cls": 0.008,
+     "worst": 117,
+     "spinner": 3
+    },
+    "mylist": {
+     "n": 3,
+     "failed": 0,
+     "first": 12.700000000186265,
+     "content": 130.5,
+     "settled": 428.90000000037253,
+     "cls": 0,
+     "worst": 33,
+     "spinner": 3
+    },
+    "search": {
+     "n": 3,
+     "failed": 0,
+     "first": 30.399999999441206,
+     "content": 34.40000000037253,
+     "settled": 434.40000000037253,
+     "cls": 0.063,
+     "worst": 50,
+     "spinner": 0
+    },
+    "settings": {
+     "n": 3,
+     "failed": 0,
+     "first": 17.399999999441206,
+     "content": 39,
+     "settled": 439.29999999981374,
+     "cls": 0.063,
+     "worst": 50,
+     "spinner": 0
+    },
+    "service": {
+     "n": 3,
+     "failed": 0,
+     "first": 21.899999999441206,
+     "content": 293.59999999962747,
+     "settled": 1186.4000000003725,
+     "cls": 0.063,
+     "worst": 117,
+     "spinner": 3
+    },
+    "home": {
+     "n": 3,
+     "failed": 0,
+     "first": 121.1000000005588,
+     "content": 124.70000000018626,
+     "settled": 947.2000000001863,
+     "cls": 0,
+     "worst": 100,
+     "spinner": 0
+    },
+    "movies-again": {
+     "n": 3,
+     "failed": 0,
+     "first": 131.69999999925494,
+     "content": 151.40000000037253,
+     "settled": 980.0999999996275,
+     "cls": 0,
+     "worst": 100,
+     "spinner": 0
+    },
+    "home-again": {
+     "n": 3,
+     "failed": 0,
+     "first": 39.700000000186265,
+     "content": 97.5,
+     "settled": 924,
+     "cls": 0,
+     "worst": 83,
+     "spinner": 0
+    },
+    "title": {
+     "n": 3,
+     "failed": 0,
+     "first": 90.90000000037253,
+     "content": 346.40000000037253,
+     "settled": 575.2000000001863,
+     "cls": 0,
+     "worst": 100,
+     "spinner": 3
+    },
+    "back-to-home": {
+     "n": 3,
+     "failed": 0,
+     "first": 78.79999999981374,
+     "content": 88.8999999994412,
+     "settled": 970.5999999996275,
+     "cls": 0,
+     "worst": 117,
+     "spinner": 0
+    },
+    "title-cast": {
+     "n": 3,
+     "failed": 0,
+     "first": 73,
+     "content": 339.8999999994412,
+     "settled": 852.2000000001863,
+     "cls": 0.063,
+     "worst": 117,
+     "spinner": 3
+    },
+    "person": {
+     "n": 3,
+     "failed": 0,
+     "first": 51.799999999813735,
+     "content": 229.29999999981374,
+     "settled": 1132.699999999255,
+     "cls": 0,
+     "worst": 50,
+     "spinner": 3
+    },
+    "back-to-title": {
+     "n": 3,
+     "failed": 0,
+     "first": 41.799999999813735,
+     "content": 82.79999999981374,
+     "settled": 490.3999999994412,
+     "cls": 0,
+     "worst": 67,
+     "spinner": 0
+    },
+    "back-to-list": {
+     "n": 3,
+     "failed": 0,
+     "first": 50.299999999813735,
+     "content": 50.39999999944121,
+     "settled": 976.8999999994412,
+     "cls": 0.063,
+     "worst": 50,
+     "spinner": 0
+    },
+    "browse": {
+     "n": 3,
+     "failed": 0,
+     "first": 66.5,
+     "content": 448.79999999981374,
+     "settled": 514.5999999996275,
+     "cls": 0.063,
+     "worst": 183,
+     "spinner": 3
+    },
+    "back-from-browse": {
+     "n": 3,
+     "failed": 0,
+     "first": 45.90000000037253,
+     "content": 94.1000000005588,
+     "settled": 903.6000000005588,
+     "cls": 0.063,
+     "worst": 83,
+     "spinner": 0
+    },
+    "player-open": {
+     "n": 3,
+     "failed": 0,
+     "first": 20.899999999441206,
+     "content": 21,
+     "settled": 420.5,
+     "cls": 0,
+     "worst": 17,
+     "spinner": 0
+    },
+    "player-close": {
+     "n": 3,
+     "failed": 0,
+     "first": 36.90000000037253,
+     "content": 92.19999999925494,
+     "settled": 910.7000000001863,
+     "cls": 0,
+     "worst": 83,
+     "spinner": 0
+    },
+    "profiles": {
+     "n": 3,
+     "failed": 0,
+     "first": 63.200000000186265,
+     "content": 177.20000000018626,
+     "settled": 486.90000000037253,
+     "cls": 0.001,
+     "worst": 33,
+     "spinner": 3
+    },
+    "profile-pick": {
+     "n": 3,
+     "failed": 0,
+     "first": 80.70000000018626,
+     "content": 85.3999999994412,
+     "settled": 980.5,
+     "cls": 0,
+     "worst": 100,
+     "spinner": 0
+    }
+   },
+   "web=/tmp/claude-0/-home-claude/d0b6c76f-e45b-5bdc-9017-fa9c285a741e/scratchpad/r9/control-src/dist/web": {
+    "load": {
+     "n": 3,
+     "failed": 0,
+     "fcp": 236,
+     "lcp": 804,
+     "cls": 0,
+     "interactive": 612,
+     "jsKB": 199,
+     "cssKB": 19,
+     "fontKB": 105
+    },
+    "movies": {
+     "n": 3,
+     "failed": 0,
+     "first": 57.59999999962747,
+     "content": 230.29999999981374,
+     "settled": 852,
+     "cls": 0,
+     "worst": 67,
+     "spinner": 3
+    },
+    "shows": {
+     "n": 3,
+     "failed": 0,
+     "first": 35.200000000186265,
+     "content": 35.200000000186265,
+     "settled": 1001.0999999996275,
+     "cls": 0,
+     "worst": 100,
+     "spinner": 0
+    },
+    "sports": {
+     "n": 3,
+     "failed": 0,
+     "first": 38.59999999962747,
+     "content": 266.5,
+     "settled": 687.0999999996275,
+     "cls": 0.063,
+     "worst": 50,
+     "spinner": 3
+    },
+    "live": {
+     "n": 3,
+     "failed": 0,
+     "first": 10.5,
+     "content": 281.1000000005588,
+     "settled": 336.5,
+     "cls": 0.133,
+     "worst": 100,
+     "spinner": 3
+    },
+    "mylist": {
+     "n": 3,
+     "failed": 0,
+     "first": 20.799999999813735,
+     "content": 151.29999999981374,
+     "settled": 1054.9000000003725,
+     "cls": 0,
+     "worst": 17,
+     "spinner": 3
+    },
+    "search": {
+     "n": 3,
+     "failed": 0,
+     "first": 30.600000000558794,
+     "content": 41.5,
+     "settled": 665.0999999996275,
+     "cls": 0.063,
+     "worst": 33,
+     "spinner": 2
+    },
+    "settings": {
+     "n": 3,
+     "failed": 0,
+     "first": 15.699999999254942,
+     "content": 46.69999999925494,
+     "settled": 316.20000000018626,
+     "cls": 0.063,
+     "worst": 33,
+     "spinner": 3
+    },
+    "service": {
+     "n": 3,
+     "failed": 0,
+     "first": 23.09999999962747,
+     "content": 268.90000000037253,
+     "settled": 913.2999999998137,
+     "cls": 0.063,
+     "worst": 67,
+     "spinner": 3
+    },
+    "home": {
+     "n": 3,
+     "failed": 0,
+     "first": 39.5,
+     "content": 368.80000000074506,
+     "settled": 968.6000000005588,
+     "cls": 0,
+     "worst": 67,
+     "spinner": 3
+    },
+    "movies-again": {
+     "n": 3,
+     "failed": 0,
+     "first": 52.5,
+     "content": 212.90000000037253,
+     "settled": 849.6000000005588,
+     "cls": 0,
+     "worst": 83,
+     "spinner": 3
+    },
+    "home-again": {
+     "n": 3,
+     "failed": 0,
+     "first": 46.59999999962747,
+     "content": 281.1000000005588,
+     "settled": 895.2000000001863,
+     "cls": 0,
+     "worst": 83,
+     "spinner": 3
+    },
+    "title": {
+     "n": 3,
+     "failed": 0,
+     "first": 29.700000000186265,
+     "content": 488.20000000018626,
+     "settled": 684.2999999998137,
+     "cls": 0,
+     "worst": 83,
+     "spinner": 3
+    },
+    "back-to-home": {
+     "n": 3,
+     "failed": 0,
+     "first": 48.09999999962747,
+     "content": 370,
+     "settled": 1277.5999999996275,
+     "cls": 0,
+     "worst": 83,
+     "spinner": 3
+    },
+    "title-cast": {
+     "n": 3,
+     "failed": 0,
+     "first": 126.29999999981374,
+     "content": 283.79999999981374,
+     "settled": 911,
+     "cls": 0.063,
+     "worst": 133,
+     "spinner": 3
+    },
+    "person": {
+     "n": 3,
+     "failed": 0,
+     "first": 26.5,
+     "content": 142.20000000018626,
+     "settled": 1068.0999999996275,
+     "cls": 0,
+     "worst": 50,
+     "spinner": 3
+    },
+    "back-to-title": {
+     "n": 3,
+     "failed": 0,
+     "first": 90.90000000037253,
+     "content": 203.09999999962747,
+     "settled": 423.5,
+     "cls": 0,
+     "worst": 83,
+     "spinner": 3
+    },
+    "back-to-list": {
+     "n": 3,
+     "failed": 0,
+     "first": 59.200000000186265,
+     "content": 203,
+     "settled": 1070.2000000001863,
+     "cls": 0.063,
+     "worst": 50,
+     "spinner": 3
+    },
+    "browse": {
+     "n": 3,
+     "failed": 0,
+     "first": 86.79999999981374,
+     "content": 285.5,
+     "settled": 492.40000000037253,
+     "cls": 0.063,
+     "worst": 83,
+     "spinner": 3
+    },
+    "back-from-browse": {
+     "n": 3,
+     "failed": 0,
+     "first": 35.90000000037253,
+     "content": 275.5,
+     "settled": 890.2000000001863,
+     "cls": 0.063,
+     "worst": 83,
+     "spinner": 3
+    },
+    "player-open": {
+     "n": 3,
+     "failed": 0,
+     "first": 32.40000000037253,
+     "content": 44.90000000037253,
+     "settled": 465.6000000005588,
+     "cls": 0,
+     "worst": 83,
+     "spinner": 1
+    },
+    "player-close": {
+     "n": 3,
+     "failed": 0,
+     "first": 58.40000000037253,
+     "content": 228.40000000037253,
+     "settled": 958.5,
+     "cls": 0,
+     "worst": 67,
+     "spinner": 3
+    },
+    "profiles": {
+     "n": 3,
+     "failed": 0,
+     "first": 69.8999999994412,
+     "content": 136.8999999994412,
+     "settled": 354.29999999981374,
+     "cls": 0.001,
+     "worst": 50,
+     "spinner": 3
+    },
+    "profile-pick": {
+     "n": 3,
+     "failed": 0,
+     "first": 14,
+     "content": 241.5,
+     "settled": 911.6000000005588,
+     "cls": 0,
+     "worst": 83,
+     "spinner": 3
+    }
+   }
+  },
+  "tv": {
+   "web=/tmp/claude-0/-home-claude/d0b6c76f-e45b-5bdc-9017-fa9c285a741e/scratchpad/r9/mine-web": {
+    "load": {
+     "n": 3,
+     "failed": 0,
+     "fcp": 708,
+     "lcp": 1528,
+     "cls": 0,
+     "interactive": 1375,
+     "jsKB": 369,
+     "cssKB": 21,
+     "fontKB": 105
+    },
+    "movies": {
+     "n": 3,
+     "failed": 0,
+     "first": 65.5,
+     "content": 456.20000000018626,
+     "settled": 1290.199999999255,
+     "cls": 0,
+     "worst": 167,
+     "spinner": 3
+    },
+    "shows": {
+     "n": 3,
+     "failed": 0,
+     "first": 28.699999999254942,
+     "content": 573.1999999992549,
+     "settled": 1385.3999999994412,
+     "cls": 0,
+     "worst": 233,
+     "spinner": 3
+    },
+    "sports": {
+     "n": 3,
+     "failed": 0,
+     "first": 25.40000000037253,
+     "content": 363.59999999962747,
+     "settled": 778.7999999998137,
+     "cls": 0.063,
+     "worst": 100,
+     "spinner": 3
+    },
+    "live": {
+     "n": 3,
+     "failed": 0,
+     "first": 18.700000000186265,
+     "content": 385.5,
+     "settled": 721.5999999996275,
+     "cls": 0.011,
+     "worst": 150,
+     "spinner": 3
+    },
+    "mylist": {
+     "n": 3,
+     "failed": 0,
+     "first": 31.100000000558794,
+     "content": 262.70000000018626,
+     "settled": 621,
+     "cls": 0,
+     "worst": 83,
+     "spinner": 3
+    },
+    "search": {
+     "n": 3,
+     "failed": 0,
+     "first": 38.60000000055879,
+     "content": 93.20000000018626,
+     "settled": 502.5,
+     "cls": 0.063,
+     "worst": 50,
+     "spinner": 0
+    },
+    "settings": {
+     "n": 3,
+     "failed": 0,
+     "first": 29,
+     "content": 75,
+     "settled": 494.59999999962747,
+     "cls": 0.063,
+     "worst": 33,
+     "spinner": 0
+    },
+    "service": {
+     "n": 3,
+     "failed": 0,
+     "first": 22,
+     "content": 288.29999999981374,
+     "settled": 1200.9000000003725,
+     "cls": 0.063,
+     "worst": 100,
+     "spinner": 3
+    },
+    "home": {
+     "n": 3,
+     "failed": 0,
+     "first": 23.59999999962747,
+     "content": 186.29999999981374,
+     "settled": 1062.2999999998137,
+     "cls": 0,
+     "worst": 117,
+     "spinner": 0
+    },
+    "movies-again": {
+     "n": 3,
+     "failed": 0,
+     "first": 20.200000000186265,
+     "content": 202.20000000018626,
+     "settled": 1055.0999999996275,
+     "cls": 0,
+     "worst": 83,
+     "spinner": 0
+    },
+    "home-again": {
+     "n": 3,
+     "failed": 0,
+     "first": 23.299999999813735,
+     "content": 169.79999999981374,
+     "settled": 1027.7999999998137,
+     "cls": 0,
+     "worst": 83,
+     "spinner": 0
+    },
+    "title": {
+     "n": 3,
+     "failed": 0,
+     "first": 25.399999999441206,
+     "content": 392.90000000037253,
+     "settled": 592.2000000001863,
+     "cls": 0,
+     "worst": 100,
+     "spinner": 3
+    },
+    "back-to-home": {
+     "n": 3,
+     "failed": 0,
+     "first": 43.39999999944121,
+     "content": 134.5,
+     "settled": 1185.0999999996275,
+     "cls": 0,
+     "worst": 100,
+     "spinner": 0
+    },
+    "title-cast": {
+     "n": 3,
+     "failed": 0,
+     "first": 121.69999999925494,
+     "content": 480.5,
+     "settled": 863.9000000003725,
+     "cls": 0.063,
+     "worst": 183,
+     "spinner": 3
+    },
+    "person": {
+     "n": 3,
+     "failed": 0,
+     "first": 20.700000000186265,
+     "content": 290.40000000037253,
+     "settled": 1235.4000000003725,
+     "cls": 0,
+     "worst": 100,
+     "spinner": 3
+    },
+    "back-to-title": {
+     "n": 3,
+     "failed": 0,
+     "first": 42.40000000037253,
+     "content": 160.90000000037253,
+     "settled": 672.3000000007451,
+     "cls": 0,
+     "worst": 100,
+     "spinner": 0
+    },
+    "back-to-list": {
+     "n": 3,
+     "failed": 0,
+     "first": 52.39999999944121,
+     "content": 53.799999999813735,
+     "settled": 460.19999999925494,
+     "cls": 0.063,
+     "worst": 33,
+     "spinner": 0
+    },
+    "browse": {
+     "n": 3,
+     "failed": 0,
+     "first": 170,
+     "content": 852.2999999998137,
+     "settled": 845.7999999998137,
+     "cls": 0.071,
+     "worst": 333,
+     "spinner": 3
+    },
+    "back-from-browse": {
+     "n": 3,
+     "failed": 0,
+     "first": 39.5,
+     "content": 143.5,
+     "settled": 1023.9000000003725,
+     "cls": 0.063,
+     "worst": 83,
+     "spinner": 0
+    },
+    "player-open": {
+     "n": 3,
+     "failed": 0,
+     "first": 60.299999999813735,
+     "content": 60.299999999813735,
+     "settled": 538.5,
+     "cls": 0,
+     "worst": 33,
+     "spinner": 0
+    },
+    "player-close": {
+     "n": 3,
+     "failed": 0,
+     "first": 46.200000000186265,
+     "content": 184,
+     "settled": 1044.3999999994412,
+     "cls": 0,
+     "worst": 83,
+     "spinner": 0
+    },
+    "profiles": {
+     "n": 3,
+     "failed": 0,
+     "first": 31.600000000558794,
+     "content": 200.6000000005588,
+     "settled": 537.6000000005588,
+     "cls": 0.001,
+     "worst": 83,
+     "spinner": 3
+    },
+    "profile-pick": {
+     "n": 3,
+     "failed": 0,
+     "first": 24.299999999813735,
+     "content": 162.29999999981374,
+     "settled": 1059.5,
+     "cls": 0,
+     "worst": 117,
+     "spinner": 0
+    }
+   },
+   "web=/tmp/claude-0/-home-claude/d0b6c76f-e45b-5bdc-9017-fa9c285a741e/scratchpad/r9/control-src/dist/web": {
+    "load": {
+     "n": 3,
+     "failed": 0,
+     "fcp": 644,
+     "lcp": 1472,
+     "cls": 0,
+     "interactive": 1391,
+     "jsKB": 199,
+     "cssKB": 19,
+     "fontKB": 105
+    },
+    "movies": {
+     "n": 3,
+     "failed": 0,
+     "first": 43.299999999813735,
+     "content": 445.3999999994412,
+     "settled": 1005.4000000003725,
+     "cls": 0,
+     "worst": 133,
+     "spinner": 3
+    },
+    "shows": {
+     "n": 3,
+     "failed": 0,
+     "first": 54.09999999962747,
+     "content": 54.69999999925494,
+     "settled": 1243.2999999998137,
+     "cls": 0,
+     "worst": 100,
+     "spinner": 0
+    },
+    "sports": {
+     "n": 3,
+     "failed": 0,
+     "first": 34.5,
+     "content": 300,
+     "settled": 682.7000000001863,
+     "cls": 0.063,
+     "worst": 50,
+     "spinner": 3
+    },
+    "live": {
+     "n": 3,
+     "failed": 0,
+     "first": 47.700000000186265,
+     "content": 413.40000000037253,
+     "settled": 501.1000000005588,
+     "cls": 0.137,
+     "worst": 167,
+     "spinner": 3
+    },
+    "mylist": {
+     "n": 3,
+     "failed": 0,
+     "first": 34.5,
+     "content": 242.29999999981374,
+     "settled": 586,
+     "cls": 0,
+     "worst": 50,
+     "spinner": 3
+    },
+    "search": {
+     "n": 3,
+     "failed": 0,
+     "first": 37.90000000037253,
+     "content": 80.3999999994412,
+     "settled": 819.1000000005588,
+     "cls": 0.063,
+     "worst": 50,
+     "spinner": 3
+    },
+    "settings": {
+     "n": 3,
+     "failed": 0,
+     "first": 29.399999999441206,
+     "content": 120.70000000018626,
+     "settled": 377.59999999962747,
+     "cls": 0.063,
+     "worst": 33,
+     "spinner": 3
+    },
+    "service": {
+     "n": 3,
+     "failed": 0,
+     "first": 36.799999999813735,
+     "content": 330,
+     "settled": 1065.199999999255,
+     "cls": 0.063,
+     "worst": 83,
+     "spinner": 3
+    },
+    "home": {
+     "n": 3,
+     "failed": 0,
+     "first": 44.10000000055879,
+     "content": 302.79999999981374,
+     "settled": 976.7999999998137,
+     "cls": 0,
+     "worst": 83,
+     "spinner": 3
+    },
+    "movies-again": {
+     "n": 3,
+     "failed": 0,
+     "first": 37.700000000186265,
+     "content": 389.40000000037253,
+     "settled": 1020.5999999996275,
+     "cls": 0,
+     "worst": 83,
+     "spinner": 3
+    },
+    "home-again": {
+     "n": 3,
+     "failed": 0,
+     "first": 28.59999999962747,
+     "content": 326.29999999981374,
+     "settled": 1016,
+     "cls": 0,
+     "worst": 83,
+     "spinner": 3
+    },
+    "title": {
+     "n": 3,
+     "failed": 0,
+     "first": 40.39999999944121,
+     "content": 496.29999999981374,
+     "settled": 706.1999999992549,
+     "cls": 0,
+     "worst": 83,
+     "spinner": 3
+    },
+    "back-to-home": {
+     "n": 3,
+     "failed": 0,
+     "first": 49.299999999813735,
+     "content": 348.59999999962747,
+     "settled": 1272.9000000003725,
+     "cls": 0,
+     "worst": 117,
+     "spinner": 3
+    },
+    "title-cast": {
+     "n": 3,
+     "failed": 0,
+     "first": 98.09999999962747,
+     "content": 473.8999999994412,
+     "settled": 910,
+     "cls": 0.063,
+     "worst": 233,
+     "spinner": 3
+    },
+    "person": {
+     "n": 3,
+     "failed": 0,
+     "first": 31.90000000037253,
+     "content": 269.09999999962747,
+     "settled": 1186.2999999998137,
+     "cls": 0,
+     "worst": 67,
+     "spinner": 3
+    },
+    "back-to-title": {
+     "n": 3,
+     "failed": 0,
+     "first": 90.29999999981374,
+     "content": 274.5,
+     "settled": 490.3999999994412,
+     "cls": 0,
+     "worst": 83,
+     "spinner": 3
+    },
+    "back-to-list": {
+     "n": 3,
+     "failed": 0,
+     "first": 35.39999999944121,
+     "content": 183.8999999994412,
+     "settled": 1065.7000000001863,
+     "cls": 0.063,
+     "worst": 50,
+     "spinner": 3
+    },
+    "browse": {
+     "n": 3,
+     "failed": 0,
+     "first": 130.90000000037253,
+     "content": 619.5999999996275,
+     "settled": 688.5,
+     "cls": 0.063,
+     "worst": 150,
+     "spinner": 3
+    },
+    "back-from-browse": {
+     "n": 3,
+     "failed": 0,
+     "first": 43.5,
+     "content": 352.80000000074506,
+     "settled": 1042.0999999996275,
+     "cls": 0.063,
+     "worst": 100,
+     "spinner": 3
+    },
+    "player-open": {
+     "n": 3,
+     "failed": 0,
+     "first": 34,
+     "content": 53,
+     "settled": 572.8999999994412,
+     "cls": 0,
+     "worst": 133,
+     "spinner": 3
+    },
+    "player-close": {
+     "n": 3,
+     "failed": 0,
+     "first": 78.79999999981374,
+     "content": 435.90000000037253,
+     "settled": 1136.6000000005588,
+     "cls": 0,
+     "worst": 133,
+     "spinner": 3
+    },
+    "profiles": {
+     "n": 3,
+     "failed": 0,
+     "first": 40.700000000186265,
+     "content": 278.40000000037253,
+     "settled": 513.7000000001863,
+     "cls": 0.001,
+     "worst": 50,
+     "spinner": 3
+    },
+    "profile-pick": {
+     "n": 3,
+     "failed": 0,
+     "first": 45.5,
+     "content": 336.8999999994412,
+     "settled": 1013.7000000001863,
+     "cls": 0,
+     "worst": 100,
+     "spinner": 3
+    }
+   }
+  },
+  "tvfull": {
+   "web=/tmp/claude-0/-home-claude/d0b6c76f-e45b-5bdc-9017-fa9c285a741e/scratchpad/r9/mine-web": {
+    "load": {
+     "n": 3,
+     "failed": 0,
+     "fcp": 660,
+     "lcp": 1504,
+     "cls": 0,
+     "interactive": 1369,
+     "jsKB": 369,
+     "cssKB": 21,
+     "fontKB": 105
+    },
+    "movies": {
+     "n": 3,
+     "failed": 0,
+     "first": 138.3999999994412,
+     "content": 527.1999999992549,
+     "settled": 1440.7999999998137,
+     "cls": 0,
+     "worst": 267,
+     "spinner": 3
+    },
+    "shows": {
+     "n": 3,
+     "failed": 0,
+     "first": 65.79999999981374,
+     "content": 545.3999999994412,
+     "settled": 1362.3999999994412,
+     "cls": 0,
+     "worst": 250,
+     "spinner": 3
+    },
+    "sports": {
+     "n": 3,
+     "failed": 0,
+     "first": 83.8999999994412,
+     "content": 329.29999999981374,
+     "settled": 749.0999999996275,
+     "cls": 0.063,
+     "worst": 83,
+     "spinner": 3
+    },
+    "live": {
+     "n": 3,
+     "failed": 0,
+     "first": 17.5,
+     "content": 384.5,
+     "settled": 789.7999999998137,
+     "cls": 0.011,
+     "worst": 167,
+     "spinner": 3
+    },
+    "mylist": {
+     "n": 3,
+     "failed": 0,
+     "first": 29,
+     "content": 254.5,
+     "settled": 601,
+     "cls": 0,
+     "worst": 50,
+     "spinner": 3
+    },
+    "search": {
+     "n": 3,
+     "failed": 0,
+     "first": 37.09999999962747,
+     "content": 65.5,
+     "settled": 495.3999999994412,
+     "cls": 0.063,
+     "worst": 83,
+     "spinner": 0
+    },
+    "settings": {
+     "n": 3,
+     "failed": 0,
+     "first": 25.899999999441206,
+     "content": 89.5,
+     "settled": 483.90000000037253,
+     "cls": 0.063,
+     "worst": 50,
+     "spinner": 0
+    },
+    "service": {
+     "n": 3,
+     "failed": 0,
+     "first": 22.799999999813735,
+     "content": 543.2999999998137,
+     "settled": 1341.1000000005588,
+     "cls": 0.063,
+     "worst": 217,
+     "spinner": 3
+    },
+    "home": {
+     "n": 3,
+     "failed": 0,
+     "first": 124.90000000037253,
+     "content": 263.5,
+     "settled": 1073.5999999996275,
+     "cls": 0,
+     "worst": 200,
+     "spinner": 0
+    },
+    "movies-again": {
+     "n": 3,
+     "failed": 0,
+     "first": 179.79999999981374,
+     "content": 324.29999999981374,
+     "settled": 1136.199999999255,
+     "cls": 0,
+     "worst": 217,
+     "spinner": 0
+    },
+    "home-again": {
+     "n": 3,
+     "failed": 0,
+     "first": 127.40000000037253,
+     "content": 241.1000000005588,
+     "settled": 1062.5,
+     "cls": 0,
+     "worst": 133,
+     "spinner": 0
+    },
+    "title": {
+     "n": 3,
+     "failed": 0,
+     "first": 76.09999999962747,
+     "content": 548.7999999998137,
+     "settled": 814.5999999996275,
+     "cls": 0,
+     "worst": 217,
+     "spinner": 3
+    },
+    "back-to-home": {
+     "n": 3,
+     "failed": 0,
+     "first": 122.90000000037253,
+     "content": 204.40000000037253,
+     "settled": 1275,
+     "cls": 0,
+     "worst": 150,
+     "spinner": 0
+    },
+    "title-cast": {
+     "n": 3,
+     "failed": 0,
+     "first": 115.5,
+     "content": 504.40000000037253,
+     "settled": 830.5,
+     "cls": 0.063,
+     "worst": 183,
+     "spinner": 3
+    },
+    "person": {
+     "n": 3,
+     "failed": 0,
+     "first": 52.60000000055879,
+     "content": 262.90000000037253,
+     "settled": 1174.7000000001863,
+     "cls": 0,
+     "worst": 67,
+     "spinner": 3
+    },
+    "back-to-title": {
+     "n": 3,
+     "failed": 0,
+     "first": 57.19999999925494,
+     "content": 177.6000000005588,
+     "settled": 689.6999999992549,
+     "cls": 0,
+     "worst": 117,
+     "spinner": 0
+    },
+    "back-to-list": {
+     "n": 3,
+     "failed": 0,
+     "first": 69.70000000018626,
+     "content": 91.29999999981374,
+     "settled": 1046.7999999998137,
+     "cls": 0.063,
+     "worst": 50,
+     "spinner": 0
+    },
+    "browse": {
+     "n": 3,
+     "failed": 0,
+     "first": 126.09999999962747,
+     "content": 875.0999999996275,
+     "settled": 848.5,
+     "cls": 0.063,
+     "worst": 317,
+     "spinner": 3
+    },
+    "back-from-browse": {
+     "n": 3,
+     "failed": 0,
+     "first": 40.89999999944121,
+     "content": 176.20000000018626,
+     "settled": 1029.9000000003725,
+     "cls": 0.063,
+     "worst": 83,
+     "spinner": 0
+    },
+    "player-open": {
+     "n": 3,
+     "failed": 0,
+     "first": 50.299999999813735,
+     "content": 50.40000000037253,
+     "settled": 502.8999999994412,
+     "cls": 0,
+     "worst": 33,
+     "spinner": 0
+    },
+    "player-close": {
+     "n": 3,
+     "failed": 0,
+     "first": 30.700000000186265,
+     "content": 180.09999999962747,
+     "settled": 1067.7000000001863,
+     "cls": 0,
+     "worst": 100,
+     "spinner": 0
+    },
+    "profiles": {
+     "n": 3,
+     "failed": 0,
+     "first": 134.6000000005588,
+     "content": 299.40000000037253,
+     "settled": 683,
+     "cls": 0.001,
+     "worst": 100,
+     "spinner": 3
+    },
+    "profile-pick": {
+     "n": 3,
+     "failed": 0,
+     "first": 45,
+     "content": 159.19999999925494,
+     "settled": 1071.300000000745,
+     "cls": 0,
+     "worst": 117,
+     "spinner": 0
+    }
+   },
+   "web=/tmp/claude-0/-home-claude/d0b6c76f-e45b-5bdc-9017-fa9c285a741e/scratchpad/r9/control-src/dist/web": {
+    "load": {
+     "n": 3,
+     "failed": 0,
+     "fcp": 628,
+     "lcp": 1548,
+     "cls": 0,
+     "interactive": 1431,
+     "jsKB": 199,
+     "cssKB": 19,
+     "fontKB": 105
+    },
+    "movies": {
+     "n": 3,
+     "failed": 0,
+     "first": 70.5,
+     "content": 435.59999999962747,
+     "settled": 1055.5999999996275,
+     "cls": 0,
+     "worst": 83,
+     "spinner": 3
+    },
+    "shows": {
+     "n": 3,
+     "failed": 0,
+     "first": 71.6000000005588,
+     "content": 71.6000000005588,
+     "settled": 1155.5,
+     "cls": 0,
+     "worst": 150,
+     "spinner": 0
+    },
+    "sports": {
+     "n": 3,
+     "failed": 0,
+     "first": 96.8999999994412,
+     "content": 333.79999999981374,
+     "settled": 722.5999999996275,
+     "cls": 0.063,
+     "worst": 67,
+     "spinner": 3
+    },
+    "live": {
+     "n": 3,
+     "failed": 0,
+     "first": 33.60000000055879,
+     "content": 438.79999999981374,
+     "settled": 854.5,
+     "cls": 0.137,
+     "worst": 117,
+     "spinner": 3
+    },
+    "mylist": {
+     "n": 3,
+     "failed": 0,
+     "first": 29.90000000037253,
+     "content": 149.6000000005588,
+     "settled": 503.09999999962747,
+     "cls": 0,
+     "worst": 33,
+     "spinner": 3
+    },
+    "search": {
+     "n": 3,
+     "failed": 0,
+     "first": 41.5,
+     "content": 90.40000000037253,
+     "settled": 867.2000000001863,
+     "cls": 0.063,
+     "worst": 50,
+     "spinner": 3
+    },
+    "settings": {
+     "n": 3,
+     "failed": 0,
+     "first": 24.299999999813735,
+     "content": 104.79999999981374,
+     "settled": 353.70000000018626,
+     "cls": 0.063,
+     "worst": 33,
+     "spinner": 3
+    },
+    "service": {
+     "n": 3,
+     "failed": 0,
+     "first": 29.699999999254942,
+     "content": 401.5,
+     "settled": 1122.0999999996275,
+     "cls": 0.063,
+     "worst": 167,
+     "spinner": 3
+    },
+    "home": {
+     "n": 3,
+     "failed": 0,
+     "first": 72,
+     "content": 375.70000000018626,
+     "settled": 1034.8999999994412,
+     "cls": 0,
+     "worst": 83,
+     "spinner": 3
+    },
+    "movies-again": {
+     "n": 3,
+     "failed": 0,
+     "first": 70.29999999981374,
+     "content": 376.09999999962747,
+     "settled": 966.5,
+     "cls": 0,
+     "worst": 100,
+     "spinner": 3
+    },
+    "home-again": {
+     "n": 3,
+     "failed": 0,
+     "first": 57.5,
+     "content": 347,
+     "settled": 1034.2999999998137,
+     "cls": 0,
+     "worst": 83,
+     "spinner": 3
+    },
+    "title": {
+     "n": 3,
+     "failed": 0,
+     "first": 100.20000000018626,
+     "content": 533.2000000001863,
+     "settled": 679.4000000003725,
+     "cls": 0,
+     "worst": 150,
+     "spinner": 3
+    },
+    "back-to-home": {
+     "n": 3,
+     "failed": 0,
+     "first": 90.1000000005588,
+     "content": 487.80000000074506,
+     "settled": 1435.5999999996275,
+     "cls": 0,
+     "worst": 100,
+     "spinner": 3
+    },
+    "title-cast": {
+     "n": 3,
+     "failed": 0,
+     "first": 84.1000000005588,
+     "content": 508.8999999994412,
+     "settled": 910.6000000005588,
+     "cls": 0.063,
+     "worst": 250,
+     "spinner": 3
+    },
+    "person": {
+     "n": 3,
+     "failed": 0,
+     "first": 50.90000000037253,
+     "content": 342.5,
+     "settled": 748,
+     "cls": 0,
+     "worst": 83,
+     "spinner": 3
+    },
+    "back-to-title": {
+     "n": 3,
+     "failed": 0,
+     "first": 230.79999999981374,
+     "content": 247,
+     "settled": 593.2000000001863,
+     "cls": 0,
+     "worst": 150,
+     "spinner": 3
+    },
+    "back-to-list": {
+     "n": 3,
+     "failed": 0,
+     "first": 62.59999999962747,
+     "content": 276.70000000018626,
+     "settled": 1169.7999999998137,
+     "cls": 0.063,
+     "worst": 50,
+     "spinner": 3
+    },
+    "browse": {
+     "n": 3,
+     "failed": 0,
+     "first": 201.5,
+     "content": 729.3000000007451,
+     "settled": 754.4000000003725,
+     "cls": 0.07,
+     "worst": 150,
+     "spinner": 3
+    },
+    "back-from-browse": {
+     "n": 3,
+     "failed": 0,
+     "first": 58.700000000186265,
+     "content": 331.3999999994412,
+     "settled": 975.2000000001863,
+     "cls": 0.063,
+     "worst": 117,
+     "spinner": 3
+    },
+    "player-open": {
+     "n": 3,
+     "failed": 0,
+     "first": 63.09999999962747,
+     "content": 69.30000000074506,
+     "settled": 6008.300000000745,
+     "cls": 0.001,
+     "worst": 150,
+     "spinner": 2
+    },
+    "player-close": {
+     "n": 3,
+     "failed": 0,
+     "first": 106.09999999962747,
+     "content": 454.5,
+     "settled": 1161.2999999998137,
+     "cls": 0,
+     "worst": 100,
+     "spinner": 3
+    },
+    "profiles": {
+     "n": 3,
+     "failed": 0,
+     "first": 90.59999999962747,
+     "content": 240,
+     "settled": 509.5,
+     "cls": 0.001,
+     "worst": 67,
+     "spinner": 3
+    },
+    "profile-pick": {
+     "n": 3,
+     "failed": 0,
+     "first": 42.5,
+     "content": 369.6000000005588,
+     "settled": 1033.7999999998137,
+     "cls": 0,
+     "worst": 83,
+     "spinner": 3
+    }
+   }
+  }
+ },
+ "raw": {
+  "desktop": {
+   "web=/tmp/claude-0/-home-claude/d0b6c76f-e45b-5bdc-9017-fa9c285a741e/scratchpad/r9/mine-web": {
+    "load": [
+     {
+      "fcp": 304,
+      "lcp": 744,
+      "cls": 0,
+      "interactive": 632,
+      "dcl": 102,
+      "jsKB": 369,
+      "cssKB": 21,
+      "fontKB": 105
+     },
+     {
+      "fcp": 316,
+      "lcp": 840,
+      "cls": 0,
+      "interactive": 681,
+      "dcl": 105,
+      "jsKB": 369,
+      "cssKB": 21,
+      "fontKB": 105
+     },
+     {
+      "fcp": 312,
+      "lcp": 820,
+      "cls": 0,
+      "interactive": 670,
+      "dcl": 105,
+      "jsKB": 369,
+      "cssKB": 21,
+      "fontKB": 105
+     }
+    ],
+    "movies": [
+     {
+      "name": "movies",
+      "first": 70.79999999981374,
+      "content": 266.19999999925494,
+      "settled": 1076.8999999994412,
+      "spinner": true,
+      "cls": 0,
+      "worst": 100
+     },
+     {
+      "name": "movies",
+      "first": 29.59999999962747,
+      "content": 299.20000000018626,
+      "settled": 1106.2000000001863,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "movies",
+      "first": 71.8999999994412,
+      "content": 249.29999999981374,
+      "settled": 1115.5,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     }
+    ],
+    "shows": [
+     {
+      "name": "shows",
+      "first": 99.79999999981374,
+      "content": 320.90000000037253,
+      "settled": 1653.9000000003725,
+      "spinner": true,
+      "cls": 0,
+      "worst": 133
+     },
+     {
+      "name": "shows",
+      "first": 55.80000000074506,
+      "content": 320.30000000074506,
+      "settled": 1611.1000000005588,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "shows",
+      "first": 65.20000000018626,
+      "content": 351.70000000018626,
+      "settled": 1614.4000000003725,
+      "spinner": true,
+      "cls": 0,
+      "worst": 183
+     }
+    ],
+    "sports": [
+     {
+      "name": "sports",
+      "first": 44,
+      "content": 183.70000000018626,
+      "settled": 598.1000000005588,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 33
+     },
+     {
+      "name": "sports",
+      "first": 20.59999999962747,
+      "content": 171.8999999994412,
+      "settled": 607.2000000001863,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 50
+     },
+     {
+      "name": "sports",
+      "first": 51.299999999813735,
+      "content": 238.09999999962747,
+      "settled": 633.3999999994412,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 33
+     }
+    ],
+    "live": [
+     {
+      "name": "live",
+      "first": 10,
+      "content": 265.5,
+      "settled": 977.7000000001863,
+      "spinner": true,
+      "cls": 0.008,
+      "worst": 100
+     },
+     {
+      "name": "live",
+      "first": 22.299999999813735,
+      "content": 239.79999999981374,
+      "settled": 957.0999999996275,
+      "spinner": true,
+      "cls": 0.008,
+      "worst": 117
+     },
+     {
+      "name": "live",
+      "first": 14.899999999441206,
+      "content": 380.19999999925494,
+      "settled": 931.3999999994412,
+      "spinner": true,
+      "cls": 0.011,
+      "worst": 133
+     }
+    ],
+    "mylist": [
+     {
+      "name": "mylist",
+      "first": 9.799999999813735,
+      "content": 115.1000000005588,
+      "settled": 420,
+      "spinner": true,
+      "cls": 0,
+      "worst": 17
+     },
+     {
+      "name": "mylist",
+      "first": 19.5,
+      "content": 251.29999999981374,
+      "settled": 561.9000000003725,
+      "spinner": true,
+      "cls": 0,
+      "worst": 33
+     },
+     {
+      "name": "mylist",
+      "first": 12.700000000186265,
+      "content": 130.5,
+      "settled": 428.90000000037253,
+      "spinner": true,
+      "cls": 0,
+      "worst": 50
+     }
+    ],
+    "search": [
+     {
+      "name": "search",
+      "first": 30.399999999441206,
+      "content": 30.399999999441206,
+      "settled": 433.19999999925494,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 50
+     },
+     {
+      "name": "search",
+      "first": 34.40000000037253,
+      "content": 34.40000000037253,
+      "settled": 434.40000000037253,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 50
+     },
+     {
+      "name": "search",
+      "first": 23.200000000186265,
+      "content": 40.700000000186265,
+      "settled": 439.29999999981374,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 33
+     }
+    ],
+    "settings": [
+     {
+      "name": "settings",
+      "first": 16.899999999441206,
+      "content": 39,
+      "settled": 446.59999999962747,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 33
+     },
+     {
+      "name": "settings",
+      "first": 24.600000000558794,
+      "content": 50.799999999813735,
+      "settled": 439.29999999981374,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 50
+     },
+     {
+      "name": "settings",
+      "first": 17.399999999441206,
+      "content": 30.699999999254942,
+      "settled": 426.09999999962747,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 50
+     }
+    ],
+    "service": [
+     {
+      "name": "service",
+      "first": 50.90000000037253,
+      "content": 308.70000000018626,
+      "settled": 1186.4000000003725,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 117
+     },
+     {
+      "name": "service",
+      "first": 21.899999999441206,
+      "content": 293.59999999962747,
+      "settled": 1118.2999999998137,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 100
+     },
+     {
+      "name": "service",
+      "first": 10.399999999441206,
+      "content": 232.09999999962747,
+      "settled": 1189.0999999996275,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 117
+     }
+    ],
+    "home": [
+     {
+      "name": "home",
+      "first": 39.59999999962747,
+      "content": 124.70000000018626,
+      "settled": 947.2000000001863,
+      "spinner": false,
+      "cls": 0,
+      "worst": 100
+     },
+     {
+      "name": "home",
+      "first": 121.1000000005588,
+      "content": 121.1000000005588,
+      "settled": 932.6000000005588,
+      "spinner": false,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "home",
+      "first": 153.40000000037253,
+      "content": 153.40000000037253,
+      "settled": 959.3000000007451,
+      "spinner": false,
+      "cls": 0,
+      "worst": 117
+     }
+    ],
+    "movies-again": [
+     {
+      "name": "movies-again",
+      "first": 176.70000000018626,
+      "content": 176.70000000018626,
+      "settled": 980.0999999996275,
+      "spinner": false,
+      "cls": 0,
+      "worst": 150
+     },
+     {
+      "name": "movies-again",
+      "first": 131.69999999925494,
+      "content": 131.79999999981374,
+      "settled": 953.8999999994412,
+      "spinner": false,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "movies-again",
+      "first": 76.40000000037253,
+      "content": 151.40000000037253,
+      "settled": 996.1000000005588,
+      "spinner": false,
+      "cls": 0,
+      "worst": 100
+     }
+    ],
+    "home-again": [
+     {
+      "name": "home-again",
+      "first": 28.5,
+      "content": 94,
+      "settled": 924,
+      "spinner": false,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "home-again",
+      "first": 39.700000000186265,
+      "content": 97.5,
+      "settled": 917,
+      "spinner": false,
+      "cls": 0,
+      "worst": 67
+     },
+     {
+      "name": "home-again",
+      "first": 120.30000000074506,
+      "content": 120.40000000037253,
+      "settled": 956.9000000003725,
+      "spinner": false,
+      "cls": 0,
+      "worst": 117
+     }
+    ],
+    "title": [
+     {
+      "name": "title",
+      "first": 85.1000000005588,
+      "content": 424.5,
+      "settled": 685.8000000007451,
+      "spinner": true,
+      "cls": 0,
+      "worst": 233
+     },
+     {
+      "name": "title",
+      "first": 90.90000000037253,
+      "content": 346.40000000037253,
+      "settled": 575.2000000001863,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "title",
+      "first": 100,
+      "content": 309.59999999962747,
+      "settled": 531.0999999996275,
+      "spinner": true,
+      "cls": 0,
+      "worst": 100
+     }
+    ],
+    "back-to-home": [
+     {
+      "name": "back-to-home",
+      "first": 88.8999999994412,
+      "content": 88.8999999994412,
+      "settled": 969.3999999994412,
+      "spinner": false,
+      "cls": 0,
+      "worst": 133
+     },
+     {
+      "name": "back-to-home",
+      "first": 78.79999999981374,
+      "content": 78.79999999981374,
+      "settled": 970.5999999996275,
+      "spinner": false,
+      "cls": 0,
+      "worst": 50
+     },
+     {
+      "name": "back-to-home",
+      "first": 44.700000000186265,
+      "content": 117.20000000018626,
+      "settled": 1079.4000000003725,
+      "spinner": false,
+      "cls": 0,
+      "worst": 117
+     }
+    ],
+    "title-cast": [
+     {
+      "name": "title-cast",
+      "first": 109.29999999981374,
+      "content": 339.8999999994412,
+      "settled": 838.2999999998137,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 117
+     },
+     {
+      "name": "title-cast",
+      "first": 36.700000000186265,
+      "content": 264,
+      "settled": 852.2000000001863,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 100
+     },
+     {
+      "name": "title-cast",
+      "first": 73,
+      "content": 668.5,
+      "settled": 1091.300000000745,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 567
+     }
+    ],
+    "person": [
+     {
+      "name": "person",
+      "first": 76,
+      "content": 262.20000000018626,
+      "settled": 1139.2000000001863,
+      "spinner": true,
+      "cls": 0,
+      "worst": 50
+     },
+     {
+      "name": "person",
+      "first": 44.30000000074506,
+      "content": 155.6000000005588,
+      "settled": 1008.9000000003725,
+      "spinner": true,
+      "cls": 0,
+      "worst": 50
+     },
+     {
+      "name": "person",
+      "first": 51.799999999813735,
+      "content": 229.29999999981374,
+      "settled": 1132.699999999255,
+      "spinner": true,
+      "cls": 0,
+      "worst": 50
+     }
+    ],
+    "back-to-title": [
+     {
+      "name": "back-to-title",
+      "first": 32.59999999962747,
+      "content": 82.79999999981374,
+      "settled": 490.3999999994412,
+      "spinner": false,
+      "cls": 0,
+      "worst": 67
+     },
+     {
+      "name": "back-to-title",
+      "first": 71.79999999981374,
+      "content": 71.79999999981374,
+      "settled": 473.19999999925494,
+      "spinner": false,
+      "cls": 0,
+      "worst": 67
+     },
+     {
+      "name": "back-to-title",
+      "first": 41.799999999813735,
+      "content": 143.59999999962747,
+      "settled": 573.2999999998137,
+      "spinner": false,
+      "cls": 0,
+      "worst": 117
+     }
+    ],
+    "back-to-list": [
+     {
+      "name": "back-to-list",
+      "first": 25.299999999813735,
+      "content": 25.299999999813735,
+      "settled": 953.6999999992549,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 50
+     },
+     {
+      "name": "back-to-list",
+      "first": 50.299999999813735,
+      "content": 50.39999999944121,
+      "settled": 976.8999999994412,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 50
+     },
+     {
+      "name": "back-to-list",
+      "first": 88.5,
+      "content": 88.59999999962747,
+      "settled": 1041.7999999998137,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 67
+     }
+    ],
+    "browse": [
+     {
+      "name": "browse",
+      "first": 58.40000000037253,
+      "content": 426.70000000018626,
+      "settled": 499.40000000037253,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 183
+     },
+     {
+      "name": "browse",
+      "first": 66.5,
+      "content": 448.79999999981374,
+      "settled": 514.5999999996275,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 117
+     },
+     {
+      "name": "browse",
+      "first": 179.29999999981374,
+      "content": 634,
+      "settled": 712.2999999998137,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 283
+     }
+    ],
+    "back-from-browse": [
+     {
+      "name": "back-from-browse",
+      "first": 34.299999999813735,
+      "content": 96,
+      "settled": 902,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 67
+     },
+     {
+      "name": "back-from-browse",
+      "first": 45.90000000037253,
+      "content": 94.1000000005588,
+      "settled": 903.6000000005588,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 83
+     },
+     {
+      "name": "back-from-browse",
+      "first": 87.70000000018626,
+      "content": 88,
+      "settled": 924.7999999998137,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 83
+     }
+    ],
+    "player-open": [
+     {
+      "name": "player-open",
+      "first": 12.400000000372529,
+      "content": 12.5,
+      "settled": 395.1000000005588,
+      "spinner": false,
+      "cls": 0,
+      "worst": 17
+     },
+     {
+      "name": "player-open",
+      "first": 43.60000000055879,
+      "content": 43.60000000055879,
+      "settled": 424.1000000005588,
+      "spinner": false,
+      "cls": 0,
+      "worst": 24
+     },
+     {
+      "name": "player-open",
+      "first": 20.899999999441206,
+      "content": 21,
+      "settled": 420.5,
+      "spinner": false,
+      "cls": 0,
+      "worst": 17
+     }
+    ],
+    "player-close": [
+     {
+      "name": "player-close",
+      "first": 92.19999999925494,
+      "content": 92.19999999925494,
+      "settled": 903.5,
+      "spinner": false,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "player-close",
+      "first": 34.799999999813735,
+      "content": 105.5,
+      "settled": 910.7000000001863,
+      "spinner": false,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "player-close",
+      "first": 36.90000000037253,
+      "content": 39.60000000055879,
+      "settled": 937.3000000007451,
+      "spinner": false,
+      "cls": 0,
+      "worst": 83
+     }
+    ],
+    "profiles": [
+     {
+      "name": "profiles",
+      "first": 58.200000000186265,
+      "content": 156.70000000018626,
+      "settled": 478.90000000037253,
+      "spinner": true,
+      "cls": 0.001,
+      "worst": 33
+     },
+     {
+      "name": "profiles",
+      "first": 67.59999999962747,
+      "content": 177.20000000018626,
+      "settled": 486.90000000037253,
+      "spinner": true,
+      "cls": 0.001,
+      "worst": 50
+     },
+     {
+      "name": "profiles",
+      "first": 63.200000000186265,
+      "content": 182.40000000037253,
+      "settled": 499.6000000005588,
+      "spinner": true,
+      "cls": 0.001,
+      "worst": 33
+     }
+    ],
+    "profile-pick": [
+     {
+      "name": "profile-pick",
+      "first": 98.5,
+      "content": 98.5,
+      "settled": 928.5999999996275,
+      "spinner": false,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "profile-pick",
+      "first": 39.700000000186265,
+      "content": 40.60000000055879,
+      "settled": 980.5,
+      "spinner": false,
+      "cls": 0,
+      "worst": 100
+     },
+     {
+      "name": "profile-pick",
+      "first": 80.70000000018626,
+      "content": 85.3999999994412,
+      "settled": 991.8999999994412,
+      "spinner": false,
+      "cls": 0,
+      "worst": 100
+     }
+    ]
+   },
+   "web=/tmp/claude-0/-home-claude/d0b6c76f-e45b-5bdc-9017-fa9c285a741e/scratchpad/r9/control-src/dist/web": {
+    "load": [
+     {
+      "fcp": 260,
+      "lcp": 804,
+      "cls": 0,
+      "interactive": 612,
+      "dcl": 95,
+      "jsKB": 199,
+      "cssKB": 19,
+      "fontKB": 105
+     },
+     {
+      "fcp": 236,
+      "lcp": 948,
+      "cls": 0,
+      "interactive": 725,
+      "dcl": 108,
+      "jsKB": 199,
+      "cssKB": 19,
+      "fontKB": 105
+     },
+     {
+      "fcp": 236,
+      "lcp": 764,
+      "cls": 0,
+      "interactive": 556,
+      "dcl": 87,
+      "jsKB": 199,
+      "cssKB": 19,
+      "fontKB": 105
+     }
+    ],
+    "movies": [
+     {
+      "name": "movies",
+      "first": 50.59999999962747,
+      "content": 215.70000000018626,
+      "settled": 852,
+      "spinner": true,
+      "cls": 0,
+      "worst": 67
+     },
+     {
+      "name": "movies",
+      "first": 57.59999999962747,
+      "content": 230.29999999981374,
+      "settled": 851.7999999998137,
+      "spinner": true,
+      "cls": 0,
+      "worst": 67
+     },
+     {
+      "name": "movies",
+      "first": 102.79999999981374,
+      "content": 241.1000000005588,
+      "settled": 893.1000000005588,
+      "spinner": true,
+      "cls": 0,
+      "worst": 67
+     }
+    ],
+    "shows": [
+     {
+      "name": "shows",
+      "first": 69.5,
+      "content": 69.5,
+      "settled": 1002.5999999996275,
+      "spinner": false,
+      "cls": 0,
+      "worst": 100
+     },
+     {
+      "name": "shows",
+      "first": 17.799999999813735,
+      "content": 17.799999999813735,
+      "settled": 1001.0999999996275,
+      "spinner": false,
+      "cls": 0,
+      "worst": 100
+     },
+     {
+      "name": "shows",
+      "first": 35.200000000186265,
+      "content": 35.200000000186265,
+      "settled": 920.2999999998137,
+      "spinner": false,
+      "cls": 0,
+      "worst": 150
+     }
+    ],
+    "sports": [
+     {
+      "name": "sports",
+      "first": 36.90000000037253,
+      "content": 266.5,
+      "settled": 669.9000000003725,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 50
+     },
+     {
+      "name": "sports",
+      "first": 48,
+      "content": 272.70000000018626,
+      "settled": 687.7999999998137,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 33
+     },
+     {
+      "name": "sports",
+      "first": 38.59999999962747,
+      "content": 255.09999999962747,
+      "settled": 687.0999999996275,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 50
+     }
+    ],
+    "live": [
+     {
+      "name": "live",
+      "first": 10.5,
+      "content": 281.1000000005588,
+      "settled": 336.5,
+      "spinner": true,
+      "cls": 0.133,
+      "worst": 83
+     },
+     {
+      "name": "live",
+      "first": 11.5,
+      "content": 336.29999999981374,
+      "settled": 330.90000000037253,
+      "spinner": true,
+      "cls": 0.133,
+      "worst": 117
+     },
+     {
+      "name": "live",
+      "first": 9.200000000186265,
+      "content": 262.8999999994412,
+      "settled": 375.79999999981374,
+      "spinner": true,
+      "cls": 0.133,
+      "worst": 100
+     }
+    ],
+    "mylist": [
+     {
+      "name": "mylist",
+      "first": 20.799999999813735,
+      "content": 186,
+      "settled": 1080,
+      "spinner": true,
+      "cls": 0,
+      "worst": 17
+     },
+     {
+      "name": "mylist",
+      "first": 27.299999999813735,
+      "content": 137,
+      "settled": 500.59999999962747,
+      "spinner": true,
+      "cls": 0,
+      "worst": 17
+     },
+     {
+      "name": "mylist",
+      "first": 7.1000000005587935,
+      "content": 151.29999999981374,
+      "settled": 1054.9000000003725,
+      "spinner": true,
+      "cls": 0,
+      "worst": 33
+     }
+    ],
+    "search": [
+     {
+      "name": "search",
+      "first": 31.200000000186265,
+      "content": 31.200000000186265,
+      "settled": 665.0999999996275,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 50
+     },
+     {
+      "name": "search",
+      "first": 29.600000000558794,
+      "content": 41.5,
+      "settled": 593.2999999998137,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 33
+     },
+     {
+      "name": "search",
+      "first": 30.600000000558794,
+      "content": 44.5,
+      "settled": 714.6000000005588,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 33
+     }
+    ],
+    "settings": [
+     {
+      "name": "settings",
+      "first": 15.699999999254942,
+      "content": 46.69999999925494,
+      "settled": 320,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 33
+     },
+     {
+      "name": "settings",
+      "first": 7.099999999627471,
+      "content": 55.700000000186265,
+      "settled": 316.20000000018626,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 33
+     },
+     {
+      "name": "settings",
+      "first": 36.5,
+      "content": 44.5,
+      "settled": 312.20000000018626,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 33
+     }
+    ],
+    "service": [
+     {
+      "name": "service",
+      "first": 6.900000000372529,
+      "content": 268.90000000037253,
+      "settled": 905.9000000003725,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 50
+     },
+     {
+      "name": "service",
+      "first": 23.09999999962747,
+      "content": 285.79999999981374,
+      "settled": 913.2999999998137,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 100
+     },
+     {
+      "name": "service",
+      "first": 23.200000000186265,
+      "content": 267.59999999962747,
+      "settled": 962.2999999998137,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 67
+     }
+    ],
+    "home": [
+     {
+      "name": "home",
+      "first": 39.5,
+      "content": 377.29999999981374,
+      "settled": 993.5999999996275,
+      "spinner": true,
+      "cls": 0,
+      "worst": 67
+     },
+     {
+      "name": "home",
+      "first": 25,
+      "content": 368.80000000074506,
+      "settled": 968.6000000005588,
+      "spinner": true,
+      "cls": 0,
+      "worst": 67
+     },
+     {
+      "name": "home",
+      "first": 72.3999999994412,
+      "content": 313.29999999981374,
+      "settled": 950.8999999994412,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     }
+    ],
+    "movies-again": [
+     {
+      "name": "movies-again",
+      "first": 61.60000000055879,
+      "content": 170.90000000037253,
+      "settled": 849.6000000005588,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "movies-again",
+      "first": 40.90000000037253,
+      "content": 299.09999999962747,
+      "settled": 905.5999999996275,
+      "spinner": true,
+      "cls": 0,
+      "worst": 117
+     },
+     {
+      "name": "movies-again",
+      "first": 52.5,
+      "content": 212.90000000037253,
+      "settled": 815.1000000005588,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     }
+    ],
+    "home-again": [
+     {
+      "name": "home-again",
+      "first": 52.89999999944121,
+      "content": 286.29999999981374,
+      "settled": 895.2000000001863,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "home-again",
+      "first": 27.100000000558794,
+      "content": 281.1000000005588,
+      "settled": 959.1000000005588,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "home-again",
+      "first": 46.59999999962747,
+      "content": 168.79999999981374,
+      "settled": 847.2000000001863,
+      "spinner": true,
+      "cls": 0,
+      "worst": 67
+     }
+    ],
+    "title": [
+     {
+      "name": "title",
+      "first": 29.700000000186265,
+      "content": 488.20000000018626,
+      "settled": 621.7999999998137,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "title",
+      "first": 25.699999999254942,
+      "content": 428.79999999981374,
+      "settled": 684.2999999998137,
+      "spinner": true,
+      "cls": 0,
+      "worst": 133
+     },
+     {
+      "name": "title",
+      "first": 55,
+      "content": 514.2999999998137,
+      "settled": 726.3999999994412,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     }
+    ],
+    "back-to-home": [
+     {
+      "name": "back-to-home",
+      "first": 50.89999999944121,
+      "content": 412.59999999962747,
+      "settled": 1298.0999999996275,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "back-to-home",
+      "first": 48.09999999962747,
+      "content": 370,
+      "settled": 1254.7999999998137,
+      "spinner": true,
+      "cls": 0,
+      "worst": 100
+     },
+     {
+      "name": "back-to-home",
+      "first": 22.799999999813735,
+      "content": 319.59999999962747,
+      "settled": 1277.5999999996275,
+      "spinner": true,
+      "cls": 0,
+      "worst": 67
+     }
+    ],
+    "title-cast": [
+     {
+      "name": "title-cast",
+      "first": 149,
+      "content": 283.79999999981374,
+      "settled": 911,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 133
+     },
+     {
+      "name": "title-cast",
+      "first": 125.8999999994412,
+      "content": 285.29999999981374,
+      "settled": 854.3999999994412,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 100
+     },
+     {
+      "name": "title-cast",
+      "first": 126.29999999981374,
+      "content": 252.40000000037253,
+      "settled": 926,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 133
+     }
+    ],
+    "person": [
+     {
+      "name": "person",
+      "first": 26.5,
+      "content": 133.8999999994412,
+      "settled": 1068.0999999996275,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "person",
+      "first": 33.40000000037253,
+      "content": 192.40000000037253,
+      "settled": 1090.7000000001863,
+      "spinner": true,
+      "cls": 0,
+      "worst": 50
+     },
+     {
+      "name": "person",
+      "first": 16.700000000186265,
+      "content": 142.20000000018626,
+      "settled": 536.1000000005588,
+      "spinner": true,
+      "cls": 0,
+      "worst": 50
+     }
+    ],
+    "back-to-title": [
+     {
+      "name": "back-to-title",
+      "first": 108.1000000005588,
+      "content": 180,
+      "settled": 423.5,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "back-to-title",
+      "first": 87.20000000018626,
+      "content": 203.09999999962747,
+      "settled": 399.90000000037253,
+      "spinner": true,
+      "cls": 0,
+      "worst": 67
+     },
+     {
+      "name": "back-to-title",
+      "first": 90.90000000037253,
+      "content": 288.59999999962747,
+      "settled": 516.2000000001863,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     }
+    ],
+    "back-to-list": [
+     {
+      "name": "back-to-list",
+      "first": 37.40000000037253,
+      "content": 203,
+      "settled": 1070.2000000001863,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 50
+     },
+     {
+      "name": "back-to-list",
+      "first": 65.5,
+      "content": 138.09999999962747,
+      "settled": 1016.0999999996275,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 50
+     },
+     {
+      "name": "back-to-list",
+      "first": 59.200000000186265,
+      "content": 250.90000000037253,
+      "settled": 1107.2999999998137,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 50
+     }
+    ],
+    "browse": [
+     {
+      "name": "browse",
+      "first": 86.79999999981374,
+      "content": 258.90000000037253,
+      "settled": 492.40000000037253,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 83
+     },
+     {
+      "name": "browse",
+      "first": 78.90000000037253,
+      "content": 285.5,
+      "settled": 479.29999999981374,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 83
+     },
+     {
+      "name": "browse",
+      "first": 117,
+      "content": 300.09999999962747,
+      "settled": 504.70000000018626,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 83
+     }
+    ],
+    "back-from-browse": [
+     {
+      "name": "back-from-browse",
+      "first": 33.200000000186265,
+      "content": 242.29999999981374,
+      "settled": 870.5999999996275,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 83
+     },
+     {
+      "name": "back-from-browse",
+      "first": 36.40000000037253,
+      "content": 275.5,
+      "settled": 890.2000000001863,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 83
+     },
+     {
+      "name": "back-from-browse",
+      "first": 35.90000000037253,
+      "content": 324.09999999962747,
+      "settled": 945.2000000001863,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 67
+     }
+    ],
+    "player-open": [
+     {
+      "name": "player-open",
+      "first": 29.200000000186265,
+      "content": 58.40000000037253,
+      "settled": 472.5,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "player-open",
+      "first": 32.40000000037253,
+      "content": 32.5,
+      "settled": 465.6000000005588,
+      "spinner": false,
+      "cls": 0,
+      "worst": 133
+     },
+     {
+      "name": "player-open",
+      "first": 44.90000000037253,
+      "content": 44.90000000037253,
+      "settled": 427.5,
+      "spinner": false,
+      "cls": 0,
+      "worst": 83
+     }
+    ],
+    "player-close": [
+     {
+      "name": "player-close",
+      "first": 70.90000000037253,
+      "content": 349.29999999981374,
+      "settled": 977.9000000003725,
+      "spinner": true,
+      "cls": 0,
+      "worst": 67
+     },
+     {
+      "name": "player-close",
+      "first": 50.799999999813735,
+      "content": 228.40000000037253,
+      "settled": 958.5,
+      "spinner": true,
+      "cls": 0,
+      "worst": 100
+     },
+     {
+      "name": "player-close",
+      "first": 58.40000000037253,
+      "content": 205.20000000018626,
+      "settled": 915.5,
+      "spinner": true,
+      "cls": 0,
+      "worst": 67
+     }
+    ],
+    "profiles": [
+     {
+      "name": "profiles",
+      "first": 54.299999999813735,
+      "content": 136.8999999994412,
+      "settled": 354.29999999981374,
+      "spinner": true,
+      "cls": 0.001,
+      "worst": 33
+     },
+     {
+      "name": "profiles",
+      "first": 69.8999999994412,
+      "content": 283.3999999994412,
+      "settled": 474,
+      "spinner": true,
+      "cls": 0.001,
+      "worst": 50
+     },
+     {
+      "name": "profiles",
+      "first": 74.5,
+      "content": 133.1000000005588,
+      "settled": 348.40000000037253,
+      "spinner": true,
+      "cls": 0.001,
+      "worst": 50
+     }
+    ],
+    "profile-pick": [
+     {
+      "name": "profile-pick",
+      "first": 14,
+      "content": 274.8999999994412,
+      "settled": 919.5,
+      "spinner": true,
+      "cls": 0,
+      "worst": 100
+     },
+     {
+      "name": "profile-pick",
+      "first": 9.900000000372529,
+      "content": 241.5,
+      "settled": 911.6000000005588,
+      "spinner": true,
+      "cls": 0,
+      "worst": 67
+     },
+     {
+      "name": "profile-pick",
+      "first": 23.09999999962747,
+      "content": 166.40000000037253,
+      "settled": 836.7999999998137,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     }
+    ]
+   }
+  },
+  "tv": {
+   "web=/tmp/claude-0/-home-claude/d0b6c76f-e45b-5bdc-9017-fa9c285a741e/scratchpad/r9/mine-web": {
+    "load": [
+     {
+      "fcp": 708,
+      "lcp": 1328,
+      "cls": 0,
+      "interactive": 1217,
+      "dcl": 231,
+      "jsKB": 369,
+      "cssKB": 21,
+      "fontKB": 105
+     },
+     {
+      "fcp": 772,
+      "lcp": 1528,
+      "cls": 0,
+      "interactive": 1375,
+      "dcl": 210,
+      "jsKB": 369,
+      "cssKB": 21,
+      "fontKB": 105
+     },
+     {
+      "fcp": 708,
+      "lcp": 1556,
+      "cls": 0,
+      "interactive": 1417,
+      "dcl": 256,
+      "jsKB": 369,
+      "cssKB": 21,
+      "fontKB": 105
+     }
+    ],
+    "movies": [
+     {
+      "name": "movies",
+      "first": 120.3999999994412,
+      "content": 481.69999999925494,
+      "settled": 1290.199999999255,
+      "spinner": true,
+      "cls": 0,
+      "worst": 250
+     },
+     {
+      "name": "movies",
+      "first": 30.90000000037253,
+      "content": 456.20000000018626,
+      "settled": 1335.800000000745,
+      "spinner": true,
+      "cls": 0,
+      "worst": 167
+     },
+     {
+      "name": "movies",
+      "first": 65.5,
+      "content": 372.09999999962747,
+      "settled": 1240.5999999996275,
+      "spinner": true,
+      "cls": 0,
+      "worst": 150
+     }
+    ],
+    "shows": [
+     {
+      "name": "shows",
+      "first": 22.300000000745058,
+      "content": 508.40000000037253,
+      "settled": 1370,
+      "spinner": true,
+      "cls": 0,
+      "worst": 233
+     },
+     {
+      "name": "shows",
+      "first": 28.699999999254942,
+      "content": 588.3999999994412,
+      "settled": 1385.3999999994412,
+      "spinner": true,
+      "cls": 0,
+      "worst": 383
+     },
+     {
+      "name": "shows",
+      "first": 32.299999999813735,
+      "content": 573.1999999992549,
+      "settled": 1470.2999999998137,
+      "spinner": true,
+      "cls": 0,
+      "worst": 233
+     }
+    ],
+    "sports": [
+     {
+      "name": "sports",
+      "first": 25.40000000037253,
+      "content": 359.09999999962747,
+      "settled": 781.7000000001863,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 83
+     },
+     {
+      "name": "sports",
+      "first": 22.299999999813735,
+      "content": 366.20000000018626,
+      "settled": 755.7999999998137,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 117
+     },
+     {
+      "name": "sports",
+      "first": 29.59999999962747,
+      "content": 363.59999999962747,
+      "settled": 778.7999999998137,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 100
+     }
+    ],
+    "live": [
+     {
+      "name": "live",
+      "first": 17.699999999254942,
+      "content": 320.79999999981374,
+      "settled": 825.1999999992549,
+      "spinner": true,
+      "cls": 0.008,
+      "worst": 100
+     },
+     {
+      "name": "live",
+      "first": 18.700000000186265,
+      "content": 405.90000000037253,
+      "settled": 716.9000000003725,
+      "spinner": true,
+      "cls": 0.011,
+      "worst": 217
+     },
+     {
+      "name": "live",
+      "first": 20.299999999813735,
+      "content": 385.5,
+      "settled": 721.5999999996275,
+      "spinner": true,
+      "cls": 0.011,
+      "worst": 150
+     }
+    ],
+    "mylist": [
+     {
+      "name": "mylist",
+      "first": 31.100000000558794,
+      "content": 297.1000000005588,
+      "settled": 621,
+      "spinner": true,
+      "cls": 0,
+      "worst": 50
+     },
+     {
+      "name": "mylist",
+      "first": 28.299999999813735,
+      "content": 262.70000000018626,
+      "settled": 1175.3999999994412,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "mylist",
+      "first": 36.799999999813735,
+      "content": 215.19999999925494,
+      "settled": 533,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     }
+    ],
+    "search": [
+     {
+      "name": "search",
+      "first": 39.700000000186265,
+      "content": 93.20000000018626,
+      "settled": 502.5,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 50
+     },
+     {
+      "name": "search",
+      "first": 34.700000000186265,
+      "content": 96,
+      "settled": 521.7000000001863,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 133
+     },
+     {
+      "name": "search",
+      "first": 38.60000000055879,
+      "content": 77.5,
+      "settled": 492.79999999981374,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 50
+     }
+    ],
+    "settings": [
+     {
+      "name": "settings",
+      "first": 29,
+      "content": 75,
+      "settled": 494.59999999962747,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 33
+     },
+     {
+      "name": "settings",
+      "first": 33.09999999962747,
+      "content": 67.3999999994412,
+      "settled": 503.3999999994412,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 50
+     },
+     {
+      "name": "settings",
+      "first": 26.5,
+      "content": 83.90000000037253,
+      "settled": 481.1000000005588,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 33
+     }
+    ],
+    "service": [
+     {
+      "name": "service",
+      "first": 21.199999999254942,
+      "content": 255.19999999925494,
+      "settled": 1064.8999999994412,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 100
+     },
+     {
+      "name": "service",
+      "first": 22,
+      "content": 288.29999999981374,
+      "settled": 1200.9000000003725,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 100
+     },
+     {
+      "name": "service",
+      "first": 30.799999999813735,
+      "content": 491.29999999981374,
+      "settled": 1319,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 217
+     }
+    ],
+    "home": [
+     {
+      "name": "home",
+      "first": 22.40000000037253,
+      "content": 244.79999999981374,
+      "settled": 1125,
+      "spinner": false,
+      "cls": 0,
+      "worst": 117
+     },
+     {
+      "name": "home",
+      "first": 23.59999999962747,
+      "content": 186.29999999981374,
+      "settled": 1058.0999999996275,
+      "spinner": false,
+      "cls": 0,
+      "worst": 133
+     },
+     {
+      "name": "home",
+      "first": 30.399999999441206,
+      "content": 162.79999999981374,
+      "settled": 1062.2999999998137,
+      "spinner": false,
+      "cls": 0,
+      "worst": 100
+     }
+    ],
+    "movies-again": [
+     {
+      "name": "movies-again",
+      "first": 14.199999999254942,
+      "content": 172.69999999925494,
+      "settled": 1055.0999999996275,
+      "spinner": false,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "movies-again",
+      "first": 20.90000000037253,
+      "content": 233.5,
+      "settled": 1106,
+      "spinner": false,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "movies-again",
+      "first": 20.200000000186265,
+      "content": 202.20000000018626,
+      "settled": 1042,
+      "spinner": false,
+      "cls": 0,
+      "worst": 100
+     }
+    ],
+    "home-again": [
+     {
+      "name": "home-again",
+      "first": 20.59999999962747,
+      "content": 119.09999999962747,
+      "settled": 987.5999999996275,
+      "spinner": false,
+      "cls": 0,
+      "worst": 50
+     },
+     {
+      "name": "home-again",
+      "first": 25,
+      "content": 169.79999999981374,
+      "settled": 1027.7999999998137,
+      "spinner": false,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "home-again",
+      "first": 23.299999999813735,
+      "content": 199,
+      "settled": 1075,
+      "spinner": false,
+      "cls": 0,
+      "worst": 117
+     }
+    ],
+    "title": [
+     {
+      "name": "title",
+      "first": 18.40000000037253,
+      "content": 392.90000000037253,
+      "settled": 592.2000000001863,
+      "spinner": true,
+      "cls": 0,
+      "worst": 100
+     },
+     {
+      "name": "title",
+      "first": 32.700000000186265,
+      "content": 471,
+      "settled": 683.9000000003725,
+      "spinner": true,
+      "cls": 0,
+      "worst": 100
+     },
+     {
+      "name": "title",
+      "first": 25.399999999441206,
+      "content": 361.79999999981374,
+      "settled": 574.6999999992549,
+      "spinner": true,
+      "cls": 0,
+      "worst": 67
+     }
+    ],
+    "back-to-home": [
+     {
+      "name": "back-to-home",
+      "first": 44.299999999813735,
+      "content": 211.8999999994412,
+      "settled": 1194.2999999998137,
+      "spinner": false,
+      "cls": 0,
+      "worst": 100
+     },
+     {
+      "name": "back-to-home",
+      "first": 31.100000000558794,
+      "content": 130.1000000005588,
+      "settled": 1123.7999999998137,
+      "spinner": false,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "back-to-home",
+      "first": 43.39999999944121,
+      "content": 134.5,
+      "settled": 1185.0999999996275,
+      "spinner": false,
+      "cls": 0,
+      "worst": 117
+     }
+    ],
+    "title-cast": [
+     {
+      "name": "title-cast",
+      "first": 147.29999999981374,
+      "content": 592.4000000003725,
+      "settled": 863.9000000003725,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 183
+     },
+     {
+      "name": "title-cast",
+      "first": 73.79999999981374,
+      "content": 471.79999999981374,
+      "settled": 854.2999999998137,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 167
+     },
+     {
+      "name": "title-cast",
+      "first": 121.69999999925494,
+      "content": 480.5,
+      "settled": 895,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 233
+     }
+    ],
+    "person": [
+     {
+      "name": "person",
+      "first": 24.299999999813735,
+      "content": 253.29999999981374,
+      "settled": 1198,
+      "spinner": true,
+      "cls": 0,
+      "worst": 100
+     },
+     {
+      "name": "person",
+      "first": 20.700000000186265,
+      "content": 365.70000000018626,
+      "settled": 1272.2000000001863,
+      "spinner": true,
+      "cls": 0,
+      "worst": 100
+     },
+     {
+      "name": "person",
+      "first": 6.800000000745058,
+      "content": 290.40000000037253,
+      "settled": 1235.4000000003725,
+      "spinner": true,
+      "cls": 0,
+      "worst": 67
+     }
+    ],
+    "back-to-title": [
+     {
+      "name": "back-to-title",
+      "first": 25.799999999813735,
+      "content": 124,
+      "settled": 598.7999999998137,
+      "spinner": false,
+      "cls": 0,
+      "worst": 100
+     },
+     {
+      "name": "back-to-title",
+      "first": 42.40000000037253,
+      "content": 160.90000000037253,
+      "settled": 672.3000000007451,
+      "spinner": false,
+      "cls": 0,
+      "worst": 150
+     },
+     {
+      "name": "back-to-title",
+      "first": 51.299999999813735,
+      "content": 307.8999999994412,
+      "settled": 807.3999999994412,
+      "spinner": false,
+      "cls": 0,
+      "worst": 83
+     }
+    ],
+    "back-to-list": [
+     {
+      "name": "back-to-list",
+      "first": 52.39999999944121,
+      "content": 53.799999999813735,
+      "settled": 444.69999999925494,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 33
+     },
+     {
+      "name": "back-to-list",
+      "first": 67.29999999981374,
+      "content": 68.29999999981374,
+      "settled": 460.19999999925494,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 33
+     },
+     {
+      "name": "back-to-list",
+      "first": 44.5,
+      "content": 47.89999999944121,
+      "settled": 967.8999999994412,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 50
+     }
+    ],
+    "browse": [
+     {
+      "name": "browse",
+      "first": 170,
+      "content": 786.5,
+      "settled": 774.2999999998137,
+      "spinner": true,
+      "cls": 0.071,
+      "worst": 333
+     },
+     {
+      "name": "browse",
+      "first": 206.09999999962747,
+      "content": 852.2999999998137,
+      "settled": 845.7999999998137,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 283
+     },
+     {
+      "name": "browse",
+      "first": 36.799999999813735,
+      "content": 926,
+      "settled": 865,
+      "spinner": true,
+      "cls": 0.071,
+      "worst": 350
+     }
+    ],
+    "back-from-browse": [
+     {
+      "name": "back-from-browse",
+      "first": 30.199999999254942,
+      "content": 113.29999999981374,
+      "settled": 974,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 67
+     },
+     {
+      "name": "back-from-browse",
+      "first": 39.5,
+      "content": 143.5,
+      "settled": 1030,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 83
+     },
+     {
+      "name": "back-from-browse",
+      "first": 51,
+      "content": 145.40000000037253,
+      "settled": 1023.9000000003725,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 83
+     }
+    ],
+    "player-open": [
+     {
+      "name": "player-open",
+      "first": 50.700000000186265,
+      "content": 50.700000000186265,
+      "settled": 538.5,
+      "spinner": false,
+      "cls": 0,
+      "worst": 33
+     },
+     {
+      "name": "player-open",
+      "first": 72.8999999994412,
+      "content": 73.09999999962747,
+      "settled": 602.5,
+      "spinner": false,
+      "cls": 0,
+      "worst": 33
+     },
+     {
+      "name": "player-open",
+      "first": 60.299999999813735,
+      "content": 60.299999999813735,
+      "settled": 468.69999999925494,
+      "spinner": false,
+      "cls": 0,
+      "worst": 33
+     }
+    ],
+    "player-close": [
+     {
+      "name": "player-close",
+      "first": 48.200000000186265,
+      "content": 152.1000000005588,
+      "settled": 1030.2000000001863,
+      "spinner": false,
+      "cls": 0,
+      "worst": 67
+     },
+     {
+      "name": "player-close",
+      "first": 46.200000000186265,
+      "content": 212.20000000018626,
+      "settled": 1078.4000000003725,
+      "spinner": false,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "player-close",
+      "first": 29.5,
+      "content": 184,
+      "settled": 1044.3999999994412,
+      "spinner": false,
+      "cls": 0,
+      "worst": 83
+     }
+    ],
+    "profiles": [
+     {
+      "name": "profiles",
+      "first": 31.600000000558794,
+      "content": 192.20000000018626,
+      "settled": 529.3000000007451,
+      "spinner": true,
+      "cls": 0.001,
+      "worst": 83
+     },
+     {
+      "name": "profiles",
+      "first": 20.300000000745058,
+      "content": 248.6000000005588,
+      "settled": 604.3000000007451,
+      "spinner": true,
+      "cls": 0.001,
+      "worst": 67
+     },
+     {
+      "name": "profiles",
+      "first": 32,
+      "content": 200.6000000005588,
+      "settled": 537.6000000005588,
+      "spinner": true,
+      "cls": 0.001,
+      "worst": 117
+     }
+    ],
+    "profile-pick": [
+     {
+      "name": "profile-pick",
+      "first": 24.299999999813735,
+      "content": 123,
+      "settled": 977.2999999998137,
+      "spinner": false,
+      "cls": 0,
+      "worst": 67
+     },
+     {
+      "name": "profile-pick",
+      "first": 24.299999999813735,
+      "content": 659.8999999994412,
+      "settled": 1505.8999999994412,
+      "spinner": false,
+      "cls": 0,
+      "worst": 533
+     },
+     {
+      "name": "profile-pick",
+      "first": 27.699999999254942,
+      "content": 162.29999999981374,
+      "settled": 1059.5,
+      "spinner": false,
+      "cls": 0,
+      "worst": 117
+     }
+    ]
+   },
+   "web=/tmp/claude-0/-home-claude/d0b6c76f-e45b-5bdc-9017-fa9c285a741e/scratchpad/r9/control-src/dist/web": {
+    "load": [
+     {
+      "fcp": 788,
+      "lcp": 1472,
+      "cls": 0,
+      "interactive": 1371,
+      "dcl": 295,
+      "jsKB": 199,
+      "cssKB": 19,
+      "fontKB": 105
+     },
+     {
+      "fcp": 644,
+      "lcp": 1624,
+      "cls": 0,
+      "interactive": 1512,
+      "dcl": 257,
+      "jsKB": 199,
+      "cssKB": 19,
+      "fontKB": 105
+     },
+     {
+      "fcp": 640,
+      "lcp": 1460,
+      "cls": 0,
+      "interactive": 1391,
+      "dcl": 213,
+      "jsKB": 199,
+      "cssKB": 19,
+      "fontKB": 105
+     }
+    ],
+    "movies": [
+     {
+      "name": "movies",
+      "first": 43.299999999813735,
+      "content": 445.3999999994412,
+      "settled": 998.7999999998137,
+      "spinner": true,
+      "cls": 0,
+      "worst": 183
+     },
+     {
+      "name": "movies",
+      "first": 38.59999999962747,
+      "content": 456.19999999925494,
+      "settled": 1036,
+      "spinner": true,
+      "cls": 0,
+      "worst": 133
+     },
+     {
+      "name": "movies",
+      "first": 65.40000000037253,
+      "content": 383.70000000018626,
+      "settled": 1005.4000000003725,
+      "spinner": true,
+      "cls": 0,
+      "worst": 100
+     }
+    ],
+    "shows": [
+     {
+      "name": "shows",
+      "first": 53.200000000186265,
+      "content": 53.299999999813735,
+      "settled": 956.2999999998137,
+      "spinner": false,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "shows",
+      "first": 54.09999999962747,
+      "content": 54.69999999925494,
+      "settled": 1243.2999999998137,
+      "spinner": false,
+      "cls": 0,
+      "worst": 100
+     },
+     {
+      "name": "shows",
+      "first": 71.79999999981374,
+      "content": 71.79999999981374,
+      "settled": 1355.5999999996275,
+      "spinner": false,
+      "cls": 0,
+      "worst": 117
+     }
+    ],
+    "sports": [
+     {
+      "name": "sports",
+      "first": 45.799999999813735,
+      "content": 356.90000000037253,
+      "settled": 738.1000000005588,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 50
+     },
+     {
+      "name": "sports",
+      "first": 34.5,
+      "content": 300,
+      "settled": 682.7000000001863,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 50
+     },
+     {
+      "name": "sports",
+      "first": 34,
+      "content": 207.20000000018626,
+      "settled": 610.7000000001863,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 50
+     }
+    ],
+    "live": [
+     {
+      "name": "live",
+      "first": 55.799999999813735,
+      "content": 459.90000000037253,
+      "settled": 501.1000000005588,
+      "spinner": true,
+      "cls": 0.137,
+      "worst": 167
+     },
+     {
+      "name": "live",
+      "first": 47.200000000186265,
+      "content": 413.40000000037253,
+      "settled": 983.6000000005588,
+      "spinner": true,
+      "cls": 0.137,
+      "worst": 167
+     },
+     {
+      "name": "live",
+      "first": 47.700000000186265,
+      "content": 343.5,
+      "settled": 426.09999999962747,
+      "spinner": true,
+      "cls": 0.133,
+      "worst": 67
+     }
+    ],
+    "mylist": [
+     {
+      "name": "mylist",
+      "first": 62.299999999813735,
+      "content": 242.29999999981374,
+      "settled": 586,
+      "spinner": true,
+      "cls": 0,
+      "worst": 67
+     },
+     {
+      "name": "mylist",
+      "first": 23.5,
+      "content": 292.59999999962747,
+      "settled": 621.5999999996275,
+      "spinner": true,
+      "cls": 0,
+      "worst": 33
+     },
+     {
+      "name": "mylist",
+      "first": 34.5,
+      "content": 195.19999999925494,
+      "settled": 552.0999999996275,
+      "spinner": true,
+      "cls": 0,
+      "worst": 50
+     }
+    ],
+    "search": [
+     {
+      "name": "search",
+      "first": 48.80000000074506,
+      "content": 72.1000000005588,
+      "settled": 819.1000000005588,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 67
+     },
+     {
+      "name": "search",
+      "first": 34.799999999813735,
+      "content": 80.3999999994412,
+      "settled": 845.3999999994412,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 50
+     },
+     {
+      "name": "search",
+      "first": 37.90000000037253,
+      "content": 110.09999999962747,
+      "settled": 696.0999999996275,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 50
+     }
+    ],
+    "settings": [
+     {
+      "name": "settings",
+      "first": 48.5,
+      "content": 143.20000000018626,
+      "settled": 389.5,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 33
+     },
+     {
+      "name": "settings",
+      "first": 24.799999999813735,
+      "content": 117.3999999994412,
+      "settled": 374.8999999994412,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 33
+     },
+     {
+      "name": "settings",
+      "first": 29.399999999441206,
+      "content": 120.70000000018626,
+      "settled": 377.59999999962747,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 33
+     }
+    ],
+    "service": [
+     {
+      "name": "service",
+      "first": 18.100000000558794,
+      "content": 297.40000000037253,
+      "settled": 974.5,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 100
+     },
+     {
+      "name": "service",
+      "first": 45.09999999962747,
+      "content": 330,
+      "settled": 1065.199999999255,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 83
+     },
+     {
+      "name": "service",
+      "first": 36.799999999813735,
+      "content": 360.09999999962747,
+      "settled": 1397.2999999998137,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 83
+     }
+    ],
+    "home": [
+     {
+      "name": "home",
+      "first": 45.10000000055879,
+      "content": 413.90000000037253,
+      "settled": 1069.4000000003725,
+      "spinner": true,
+      "cls": 0,
+      "worst": 150
+     },
+     {
+      "name": "home",
+      "first": 24.700000000186265,
+      "content": 302.79999999981374,
+      "settled": 976.7999999998137,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "home",
+      "first": 44.10000000055879,
+      "content": 298.5,
+      "settled": 932.9000000003725,
+      "spinner": true,
+      "cls": 0,
+      "worst": 67
+     }
+    ],
+    "movies-again": [
+     {
+      "name": "movies-again",
+      "first": 37.700000000186265,
+      "content": 336.5,
+      "settled": 931.9000000003725,
+      "spinner": true,
+      "cls": 0,
+      "worst": 84
+     },
+     {
+      "name": "movies-again",
+      "first": 39.299999999813735,
+      "content": 389.40000000037253,
+      "settled": 1029.5999999996275,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "movies-again",
+      "first": 26.200000000186265,
+      "content": 416.40000000037253,
+      "settled": 1020.5999999996275,
+      "spinner": true,
+      "cls": 0,
+      "worst": 67
+     }
+    ],
+    "home-again": [
+     {
+      "name": "home-again",
+      "first": 24.299999999813735,
+      "content": 305.90000000037253,
+      "settled": 982.7999999998137,
+      "spinner": true,
+      "cls": 0,
+      "worst": 67
+     },
+     {
+      "name": "home-again",
+      "first": 30,
+      "content": 542.2999999998137,
+      "settled": 1126.5,
+      "spinner": true,
+      "cls": 0,
+      "worst": 133
+     },
+     {
+      "name": "home-again",
+      "first": 28.59999999962747,
+      "content": 326.29999999981374,
+      "settled": 1016,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     }
+    ],
+    "title": [
+     {
+      "name": "title",
+      "first": 34.299999999813735,
+      "content": 471.1000000005588,
+      "settled": 671.1000000005588,
+      "spinner": true,
+      "cls": 0,
+      "worst": 50
+     },
+     {
+      "name": "title",
+      "first": 40.39999999944121,
+      "content": 496.29999999981374,
+      "settled": 706.1999999992549,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "title",
+      "first": 51.59999999962747,
+      "content": 505.09999999962747,
+      "settled": 785.7000000001863,
+      "spinner": true,
+      "cls": 0,
+      "worst": 100
+     }
+    ],
+    "back-to-home": [
+     {
+      "name": "back-to-home",
+      "first": 35.200000000186265,
+      "content": 277,
+      "settled": 1178.5,
+      "spinner": true,
+      "cls": 0,
+      "worst": 67
+     },
+     {
+      "name": "back-to-home",
+      "first": 49.299999999813735,
+      "content": 348.59999999962747,
+      "settled": 1272.9000000003725,
+      "spinner": true,
+      "cls": 0,
+      "worst": 117
+     },
+     {
+      "name": "back-to-home",
+      "first": 56.5,
+      "content": 581.7999999998137,
+      "settled": 1533.7000000001863,
+      "spinner": true,
+      "cls": 0,
+      "worst": 117
+     }
+    ],
+    "title-cast": [
+     {
+      "name": "title-cast",
+      "first": 98.09999999962747,
+      "content": 375.5,
+      "settled": 910,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 183
+     },
+     {
+      "name": "title-cast",
+      "first": 393.5,
+      "content": 551,
+      "settled": 953,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 283
+     },
+     {
+      "name": "title-cast",
+      "first": 78.19999999925494,
+      "content": 473.8999999994412,
+      "settled": 884.3999999994412,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 233
+     }
+    ],
+    "person": [
+     {
+      "name": "person",
+      "first": 36.39999999944121,
+      "content": 269.09999999962747,
+      "settled": 1186.2999999998137,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "person",
+      "first": 28.09999999962747,
+      "content": 265.5,
+      "settled": 1220,
+      "spinner": true,
+      "cls": 0,
+      "worst": 67
+     },
+     {
+      "name": "person",
+      "first": 31.90000000037253,
+      "content": 328.6000000005588,
+      "settled": 720.1000000005588,
+      "spinner": true,
+      "cls": 0,
+      "worst": 67
+     }
+    ],
+    "back-to-title": [
+     {
+      "name": "back-to-title",
+      "first": 76.29999999981374,
+      "content": 225.3999999994412,
+      "settled": 490.3999999994412,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "back-to-title",
+      "first": 90.29999999981374,
+      "content": 274.5,
+      "settled": 478.70000000018626,
+      "spinner": true,
+      "cls": 0,
+      "worst": 67
+     },
+     {
+      "name": "back-to-title",
+      "first": 313.20000000018626,
+      "content": 481.90000000037253,
+      "settled": 753,
+      "spinner": true,
+      "cls": 0,
+      "worst": 267
+     }
+    ],
+    "back-to-list": [
+     {
+      "name": "back-to-list",
+      "first": 35,
+      "content": 255.20000000018626,
+      "settled": 1110.6000000005588,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 50
+     },
+     {
+      "name": "back-to-list",
+      "first": 43.39999999944121,
+      "content": 183.8999999994412,
+      "settled": 1065.7000000001863,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 50
+     },
+     {
+      "name": "back-to-list",
+      "first": 35.39999999944121,
+      "content": 155.5,
+      "settled": 504.8999999994412,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 33
+     }
+    ],
+    "browse": [
+     {
+      "name": "browse",
+      "first": 182.20000000018626,
+      "content": 619.5999999996275,
+      "settled": 858.2000000001863,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 167
+     },
+     {
+      "name": "browse",
+      "first": 130.90000000037253,
+      "content": 578.5,
+      "settled": 581.9000000003725,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 133
+     },
+     {
+      "name": "browse",
+      "first": 97.6000000005588,
+      "content": 677.9000000003725,
+      "settled": 688.5,
+      "spinner": true,
+      "cls": 0.071,
+      "worst": 150
+     }
+    ],
+    "back-from-browse": [
+     {
+      "name": "back-from-browse",
+      "first": 57.59999999962747,
+      "content": 438.70000000018626,
+      "settled": 1089.0999999996275,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 150
+     },
+     {
+      "name": "back-from-browse",
+      "first": 43.5,
+      "content": 351.19999999925494,
+      "settled": 1042.0999999996275,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 83
+     },
+     {
+      "name": "back-from-browse",
+      "first": 40.60000000055879,
+      "content": 352.80000000074506,
+      "settled": 1040.1000000005588,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 100
+     }
+    ],
+    "player-open": [
+     {
+      "name": "player-open",
+      "first": 34.5,
+      "content": 63.80000000074506,
+      "settled": 6000,
+      "spinner": true,
+      "cls": 0.001,
+      "worst": 150
+     },
+     {
+      "name": "player-open",
+      "first": 34,
+      "content": 53,
+      "settled": 502.3999999994412,
+      "spinner": true,
+      "cls": 0,
+      "worst": 100
+     },
+     {
+      "name": "player-open",
+      "first": 11.5,
+      "content": 38.39999999944121,
+      "settled": 572.8999999994412,
+      "spinner": true,
+      "cls": 0,
+      "worst": 133
+     }
+    ],
+    "player-close": [
+     {
+      "name": "player-close",
+      "first": 206,
+      "content": 435.90000000037253,
+      "settled": 1136.6000000005588,
+      "spinner": true,
+      "cls": 0,
+      "worst": 133
+     },
+     {
+      "name": "player-close",
+      "first": 78.79999999981374,
+      "content": 465.20000000018626,
+      "settled": 1137.5,
+      "spinner": true,
+      "cls": 0,
+      "worst": 67
+     },
+     {
+      "name": "player-close",
+      "first": 70,
+      "content": 389.5,
+      "settled": 1004.6000000005588,
+      "spinner": true,
+      "cls": 0,
+      "worst": 150
+     }
+    ],
+    "profiles": [
+     {
+      "name": "profiles",
+      "first": 34.90000000037253,
+      "content": 278.6000000005588,
+      "settled": 513.7000000001863,
+      "spinner": true,
+      "cls": 0.001,
+      "worst": 67
+     },
+     {
+      "name": "profiles",
+      "first": 40.700000000186265,
+      "content": 278.40000000037253,
+      "settled": 535.1000000005588,
+      "spinner": true,
+      "cls": 0.001,
+      "worst": 33
+     },
+     {
+      "name": "profiles",
+      "first": 50.700000000186265,
+      "content": 206.40000000037253,
+      "settled": 484.80000000074506,
+      "spinner": true,
+      "cls": 0.001,
+      "worst": 50
+     }
+    ],
+    "profile-pick": [
+     {
+      "name": "profile-pick",
+      "first": 40,
+      "content": 321.09999999962747,
+      "settled": 1019.4000000003725,
+      "spinner": true,
+      "cls": 0,
+      "worst": 100
+     },
+     {
+      "name": "profile-pick",
+      "first": 48.200000000186265,
+      "content": 336.8999999994412,
+      "settled": 1013.7000000001863,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "profile-pick",
+      "first": 45.5,
+      "content": 346.40000000037253,
+      "settled": 1003.7000000001863,
+      "spinner": true,
+      "cls": 0,
+      "worst": 133
+     }
+    ]
+   }
+  },
+  "tvfull": {
+   "web=/tmp/claude-0/-home-claude/d0b6c76f-e45b-5bdc-9017-fa9c285a741e/scratchpad/r9/mine-web": {
+    "load": [
+     {
+      "fcp": 648,
+      "lcp": 1504,
+      "cls": 0,
+      "interactive": 1369,
+      "dcl": 241,
+      "jsKB": 369,
+      "cssKB": 21,
+      "fontKB": 105
+     },
+     {
+      "fcp": 952,
+      "lcp": 1752,
+      "cls": 0,
+      "interactive": 1624,
+      "dcl": 242,
+      "jsKB": 369,
+      "cssKB": 21,
+      "fontKB": 105
+     },
+     {
+      "fcp": 660,
+      "lcp": 1464,
+      "cls": 0,
+      "interactive": 1256,
+      "dcl": 200,
+      "jsKB": 369,
+      "cssKB": 21,
+      "fontKB": 105
+     }
+    ],
+    "movies": [
+     {
+      "name": "movies",
+      "first": 138.3999999994412,
+      "content": 676.7000000001863,
+      "settled": 1477,
+      "spinner": true,
+      "cls": 0,
+      "worst": 300
+     },
+     {
+      "name": "movies",
+      "first": 57.700000000186265,
+      "content": 505.70000000018626,
+      "settled": 1317.7999999998137,
+      "spinner": true,
+      "cls": 0,
+      "worst": 267
+     },
+     {
+      "name": "movies",
+      "first": 140.79999999981374,
+      "content": 527.1999999992549,
+      "settled": 1440.7999999998137,
+      "spinner": true,
+      "cls": 0,
+      "worst": 200
+     }
+    ],
+    "shows": [
+     {
+      "name": "shows",
+      "first": 65.79999999981374,
+      "content": 573.2999999998137,
+      "settled": 1362.3999999994412,
+      "spinner": true,
+      "cls": 0,
+      "worst": 233
+     },
+     {
+      "name": "shows",
+      "first": 61.89999999944121,
+      "content": 545.3999999994412,
+      "settled": 1373.199999999255,
+      "spinner": true,
+      "cls": 0,
+      "worst": 300
+     },
+     {
+      "name": "shows",
+      "first": 91.79999999981374,
+      "content": 398.3999999994412,
+      "settled": 1186.199999999255,
+      "spinner": true,
+      "cls": 0,
+      "worst": 250
+     }
+    ],
+    "sports": [
+     {
+      "name": "sports",
+      "first": 83.8999999994412,
+      "content": 345.8999999994412,
+      "settled": 755.3999999994412,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 83
+     },
+     {
+      "name": "sports",
+      "first": 94.19999999925494,
+      "content": 308.59999999962747,
+      "settled": 726.1999999992549,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 83
+     },
+     {
+      "name": "sports",
+      "first": 77.29999999981374,
+      "content": 329.29999999981374,
+      "settled": 749.0999999996275,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 83
+     }
+    ],
+    "live": [
+     {
+      "name": "live",
+      "first": 17.5,
+      "content": 316.79999999981374,
+      "settled": 801.1999999992549,
+      "spinner": true,
+      "cls": 0.008,
+      "worst": 133
+     },
+     {
+      "name": "live",
+      "first": 10.600000000558794,
+      "content": 501.1000000005588,
+      "settled": 789.7999999998137,
+      "spinner": true,
+      "cls": 0.011,
+      "worst": 217
+     },
+     {
+      "name": "live",
+      "first": 22.09999999962747,
+      "content": 384.5,
+      "settled": 768.5999999996275,
+      "spinner": true,
+      "cls": 0.011,
+      "worst": 167
+     }
+    ],
+    "mylist": [
+     {
+      "name": "mylist",
+      "first": 27.100000000558794,
+      "content": 214.79999999981374,
+      "settled": 569.2000000001863,
+      "spinner": true,
+      "cls": 0,
+      "worst": 33
+     },
+     {
+      "name": "mylist",
+      "first": 29,
+      "content": 309.79999999981374,
+      "settled": 645,
+      "spinner": true,
+      "cls": 0,
+      "worst": 50
+     },
+     {
+      "name": "mylist",
+      "first": 32.80000000074506,
+      "content": 254.5,
+      "settled": 601,
+      "spinner": true,
+      "cls": 0,
+      "worst": 100
+     }
+    ],
+    "search": [
+     {
+      "name": "search",
+      "first": 63.90000000037253,
+      "content": 65.5,
+      "settled": 481.80000000074506,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 83
+     },
+     {
+      "name": "search",
+      "first": 36.39999999944121,
+      "content": 65.09999999962747,
+      "settled": 510.19999999925494,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 100
+     },
+     {
+      "name": "search",
+      "first": 37.09999999962747,
+      "content": 90.3999999994412,
+      "settled": 495.3999999994412,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 50
+     }
+    ],
+    "settings": [
+     {
+      "name": "settings",
+      "first": 31.90000000037253,
+      "content": 73.80000000074506,
+      "settled": 483.90000000037253,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 50
+     },
+     {
+      "name": "settings",
+      "first": 25.899999999441206,
+      "content": 122,
+      "settled": 529.3999999994412,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 33
+     },
+     {
+      "name": "settings",
+      "first": 18.399999999441206,
+      "content": 89.5,
+      "settled": 474.79999999981374,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 50
+     }
+    ],
+    "service": [
+     {
+      "name": "service",
+      "first": 22.799999999813735,
+      "content": 543.2999999998137,
+      "settled": 1341.1000000005588,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 250
+     },
+     {
+      "name": "service",
+      "first": 42.799999999813735,
+      "content": 553.2000000001863,
+      "settled": 1377.2999999998137,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 217
+     },
+     {
+      "name": "service",
+      "first": 20.59999999962747,
+      "content": 506.79999999981374,
+      "settled": 1280.5999999996275,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 183
+     }
+    ],
+    "home": [
+     {
+      "name": "home",
+      "first": 124.90000000037253,
+      "content": 200.90000000037253,
+      "settled": 1035,
+      "spinner": false,
+      "cls": 0,
+      "worst": 150
+     },
+     {
+      "name": "home",
+      "first": 124.3999999994412,
+      "content": 263.5,
+      "settled": 1099.0999999996275,
+      "spinner": false,
+      "cls": 0,
+      "worst": 217
+     },
+     {
+      "name": "home",
+      "first": 133.79999999981374,
+      "content": 276.69999999925494,
+      "settled": 1073.5999999996275,
+      "spinner": false,
+      "cls": 0,
+      "worst": 200
+     }
+    ],
+    "movies-again": [
+     {
+      "name": "movies-again",
+      "first": 85.3999999994412,
+      "content": 308.09999999962747,
+      "settled": 1136.199999999255,
+      "spinner": false,
+      "cls": 0,
+      "worst": 150
+     },
+     {
+      "name": "movies-again",
+      "first": 179.79999999981374,
+      "content": 392.5,
+      "settled": 1199.0999999996275,
+      "spinner": false,
+      "cls": 0,
+      "worst": 217
+     },
+     {
+      "name": "movies-again",
+      "first": 230.70000000018626,
+      "content": 324.29999999981374,
+      "settled": 1113.6000000005588,
+      "spinner": false,
+      "cls": 0,
+      "worst": 267
+     }
+    ],
+    "home-again": [
+     {
+      "name": "home-again",
+      "first": 127.40000000037253,
+      "content": 206.90000000037253,
+      "settled": 1003.5,
+      "spinner": false,
+      "cls": 0,
+      "worst": 133
+     },
+     {
+      "name": "home-again",
+      "first": 134.1000000005588,
+      "content": 241.1000000005588,
+      "settled": 1062.5,
+      "spinner": false,
+      "cls": 0,
+      "worst": 167
+     },
+     {
+      "name": "home-again",
+      "first": 70.6000000005588,
+      "content": 258.29999999981374,
+      "settled": 1066.5,
+      "spinner": false,
+      "cls": 0,
+      "worst": 133
+     }
+    ],
+    "title": [
+     {
+      "name": "title",
+      "first": 51.700000000186265,
+      "content": 665.7999999998137,
+      "settled": 907.5999999996275,
+      "spinner": true,
+      "cls": 0,
+      "worst": 400
+     },
+     {
+      "name": "title",
+      "first": 76.09999999962747,
+      "content": 548.7999999998137,
+      "settled": 814.5999999996275,
+      "spinner": true,
+      "cls": 0,
+      "worst": 217
+     },
+     {
+      "name": "title",
+      "first": 164.79999999981374,
+      "content": 492.90000000037253,
+      "settled": 804.7000000001863,
+      "spinner": true,
+      "cls": 0,
+      "worst": 150
+     }
+    ],
+    "back-to-home": [
+     {
+      "name": "back-to-home",
+      "first": 56,
+      "content": 140.19999999925494,
+      "settled": 1808.5,
+      "spinner": false,
+      "cls": 0,
+      "worst": 150
+     },
+     {
+      "name": "back-to-home",
+      "first": 122.90000000037253,
+      "content": 204.40000000037253,
+      "settled": 1275,
+      "spinner": false,
+      "cls": 0,
+      "worst": 167
+     },
+     {
+      "name": "back-to-home",
+      "first": 145.90000000037253,
+      "content": 231,
+      "settled": 1217.7000000001863,
+      "spinner": false,
+      "cls": 0,
+      "worst": 133
+     }
+    ],
+    "title-cast": [
+     {
+      "name": "title-cast",
+      "first": 115.5,
+      "content": 504.40000000037253,
+      "settled": 830.5,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 183
+     },
+     {
+      "name": "title-cast",
+      "first": 98,
+      "content": 468.80000000074506,
+      "settled": 824.2000000001863,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 133
+     },
+     {
+      "name": "title-cast",
+      "first": 144.6000000005588,
+      "content": 612.6000000005588,
+      "settled": 988.9000000003725,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 300
+     }
+    ],
+    "person": [
+     {
+      "name": "person",
+      "first": 36.39999999944121,
+      "content": 263.20000000018626,
+      "settled": 1174.7000000001863,
+      "spinner": true,
+      "cls": 0,
+      "worst": 67
+     },
+     {
+      "name": "person",
+      "first": 61.299999999813735,
+      "content": 188.90000000037253,
+      "settled": 1137.9000000003725,
+      "spinner": true,
+      "cls": 0,
+      "worst": 67
+     },
+     {
+      "name": "person",
+      "first": 52.60000000055879,
+      "content": 262.90000000037253,
+      "settled": 1206.7999999998137,
+      "spinner": true,
+      "cls": 0,
+      "worst": 67
+     }
+    ],
+    "back-to-title": [
+     {
+      "name": "back-to-title",
+      "first": 57.19999999925494,
+      "content": 139.5,
+      "settled": 689.6999999992549,
+      "spinner": false,
+      "cls": 0,
+      "worst": 117
+     },
+     {
+      "name": "back-to-title",
+      "first": 47.90000000037253,
+      "content": 177.6000000005588,
+      "settled": 709.2000000001863,
+      "spinner": false,
+      "cls": 0,
+      "worst": 133
+     },
+     {
+      "name": "back-to-title",
+      "first": 62.10000000055879,
+      "content": 188.6000000005588,
+      "settled": 595,
+      "spinner": false,
+      "cls": 0,
+      "worst": 117
+     }
+    ],
+    "back-to-list": [
+     {
+      "name": "back-to-list",
+      "first": 69.70000000018626,
+      "content": 99.90000000037253,
+      "settled": 1041.5999999996275,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 50
+     },
+     {
+      "name": "back-to-list",
+      "first": 61.60000000055879,
+      "content": 90.29999999981374,
+      "settled": 1046.7999999998137,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 33
+     },
+     {
+      "name": "back-to-list",
+      "first": 89.90000000037253,
+      "content": 91.29999999981374,
+      "settled": 1054.9000000003725,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 83
+     }
+    ],
+    "browse": [
+     {
+      "name": "browse",
+      "first": 126.09999999962747,
+      "content": 875.0999999996275,
+      "settled": 815.4000000003725,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 350
+     },
+     {
+      "name": "browse",
+      "first": 62.200000000186265,
+      "content": 878.5,
+      "settled": 848.5,
+      "spinner": true,
+      "cls": 0.07,
+      "worst": 317
+     },
+     {
+      "name": "browse",
+      "first": 268.20000000018626,
+      "content": 662.3000000007451,
+      "settled": 881.8000000007451,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 233
+     }
+    ],
+    "back-from-browse": [
+     {
+      "name": "back-from-browse",
+      "first": 57.5,
+      "content": 96.70000000018626,
+      "settled": 977.2999999998137,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 50
+     },
+     {
+      "name": "back-from-browse",
+      "first": 40.89999999944121,
+      "content": 191,
+      "settled": 1134.0999999996275,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 83
+     },
+     {
+      "name": "back-from-browse",
+      "first": 32.799999999813735,
+      "content": 176.20000000018626,
+      "settled": 1029.9000000003725,
+      "spinner": false,
+      "cls": 0.063,
+      "worst": 83
+     }
+    ],
+    "player-open": [
+     {
+      "name": "player-open",
+      "first": 50.299999999813735,
+      "content": 50.40000000037253,
+      "settled": 487.09999999962747,
+      "spinner": false,
+      "cls": 0,
+      "worst": 33
+     },
+     {
+      "name": "player-open",
+      "first": 86.70000000018626,
+      "content": 86.70000000018626,
+      "settled": 502.8999999994412,
+      "spinner": false,
+      "cls": 0,
+      "worst": 50
+     },
+     {
+      "name": "player-open",
+      "first": 41.5,
+      "content": 41.5,
+      "settled": 523.7999999998137,
+      "spinner": false,
+      "cls": 0,
+      "worst": 22
+     }
+    ],
+    "player-close": [
+     {
+      "name": "player-close",
+      "first": 27,
+      "content": 127.5,
+      "settled": 1067.7000000001863,
+      "spinner": false,
+      "cls": 0,
+      "worst": 150
+     },
+     {
+      "name": "player-close",
+      "first": 30.700000000186265,
+      "content": 180.6000000005588,
+      "settled": 1034.6000000005588,
+      "spinner": false,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "player-close",
+      "first": 39.700000000186265,
+      "content": 180.09999999962747,
+      "settled": 1084.9000000003725,
+      "spinner": false,
+      "cls": 0,
+      "worst": 100
+     }
+    ],
+    "profiles": [
+     {
+      "name": "profiles",
+      "first": 153.79999999981374,
+      "content": 299.40000000037253,
+      "settled": 690,
+      "spinner": true,
+      "cls": 0.001,
+      "worst": 100
+     },
+     {
+      "name": "profiles",
+      "first": 134.6000000005588,
+      "content": 319.30000000074506,
+      "settled": 683,
+      "spinner": true,
+      "cls": 0.001,
+      "worst": 100
+     },
+     {
+      "name": "profiles",
+      "first": 91.09999999962747,
+      "content": 156.59999999962747,
+      "settled": 491.59999999962747,
+      "spinner": true,
+      "cls": 0.001,
+      "worst": 67
+     }
+    ],
+    "profile-pick": [
+     {
+      "name": "profile-pick",
+      "first": 45,
+      "content": 159.19999999925494,
+      "settled": 1027.5999999996275,
+      "spinner": false,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "profile-pick",
+      "first": 37.200000000186265,
+      "content": 259.30000000074506,
+      "settled": 1071.300000000745,
+      "spinner": false,
+      "cls": 0,
+      "worst": 167
+     },
+     {
+      "name": "profile-pick",
+      "first": 66.1000000005588,
+      "content": 157.6000000005588,
+      "settled": 1098.7000000001863,
+      "spinner": false,
+      "cls": 0,
+      "worst": 117
+     }
+    ]
+   },
+   "web=/tmp/claude-0/-home-claude/d0b6c76f-e45b-5bdc-9017-fa9c285a741e/scratchpad/r9/control-src/dist/web": {
+    "load": [
+     {
+      "fcp": 604,
+      "lcp": 1548,
+      "cls": 0,
+      "interactive": 1407,
+      "dcl": 232,
+      "jsKB": 199,
+      "cssKB": 19,
+      "fontKB": 105
+     },
+     {
+      "fcp": 708,
+      "lcp": 1724,
+      "cls": 0,
+      "interactive": 1615,
+      "dcl": 229,
+      "jsKB": 199,
+      "cssKB": 19,
+      "fontKB": 105
+     },
+     {
+      "fcp": 628,
+      "lcp": 1532,
+      "cls": 0,
+      "interactive": 1431,
+      "dcl": 229,
+      "jsKB": 199,
+      "cssKB": 19,
+      "fontKB": 105
+     }
+    ],
+    "movies": [
+     {
+      "name": "movies",
+      "first": 129.30000000074506,
+      "content": 404.90000000037253,
+      "settled": 1012.2000000001863,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "movies",
+      "first": 70.5,
+      "content": 435.59999999962747,
+      "settled": 1055.5999999996275,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "movies",
+      "first": 64.79999999981374,
+      "content": 496,
+      "settled": 1082.9000000003725,
+      "spinner": true,
+      "cls": 0,
+      "worst": 117
+     }
+    ],
+    "shows": [
+     {
+      "name": "shows",
+      "first": 57.299999999813735,
+      "content": 57.299999999813735,
+      "settled": 1267.4000000003725,
+      "spinner": false,
+      "cls": 0,
+      "worst": 117
+     },
+     {
+      "name": "shows",
+      "first": 336.3999999994412,
+      "content": 336.3999999994412,
+      "settled": 1139,
+      "spinner": false,
+      "cls": 0,
+      "worst": 233
+     },
+     {
+      "name": "shows",
+      "first": 71.6000000005588,
+      "content": 71.6000000005588,
+      "settled": 1155.5,
+      "spinner": false,
+      "cls": 0,
+      "worst": 150
+     }
+    ],
+    "sports": [
+     {
+      "name": "sports",
+      "first": 54.5,
+      "content": 313.6000000005588,
+      "settled": 691.9000000003725,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 83
+     },
+     {
+      "name": "sports",
+      "first": 96.8999999994412,
+      "content": 361.8999999994412,
+      "settled": 770.5999999996275,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 67
+     },
+     {
+      "name": "sports",
+      "first": 105.79999999981374,
+      "content": 333.79999999981374,
+      "settled": 722.5999999996275,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 67
+     }
+    ],
+    "live": [
+     {
+      "name": "live",
+      "first": 33.60000000055879,
+      "content": 438.79999999981374,
+      "settled": 907.7000000001863,
+      "spinner": true,
+      "cls": 0.137,
+      "worst": 117
+     },
+     {
+      "name": "live",
+      "first": 28.5,
+      "content": 483.29999999981374,
+      "settled": 824.5999999996275,
+      "spinner": true,
+      "cls": 0.137,
+      "worst": 200
+     },
+     {
+      "name": "live",
+      "first": 45.5,
+      "content": 391.5,
+      "settled": 854.5,
+      "spinner": true,
+      "cls": 0.133,
+      "worst": 100
+     }
+    ],
+    "mylist": [
+     {
+      "name": "mylist",
+      "first": 25,
+      "content": 149.6000000005588,
+      "settled": 501.79999999981374,
+      "spinner": true,
+      "cls": 0,
+      "worst": 33
+     },
+     {
+      "name": "mylist",
+      "first": 39.700000000186265,
+      "content": 301.20000000018626,
+      "settled": 652,
+      "spinner": true,
+      "cls": 0,
+      "worst": 33
+     },
+     {
+      "name": "mylist",
+      "first": 29.90000000037253,
+      "content": 137.90000000037253,
+      "settled": 503.09999999962747,
+      "spinner": true,
+      "cls": 0,
+      "worst": 33
+     }
+    ],
+    "search": [
+     {
+      "name": "search",
+      "first": 41.60000000055879,
+      "content": 51.5,
+      "settled": 681.5,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 50
+     },
+     {
+      "name": "search",
+      "first": 31.100000000558794,
+      "content": 95.1000000005588,
+      "settled": 885.2000000001863,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 50
+     },
+     {
+      "name": "search",
+      "first": 41.5,
+      "content": 90.40000000037253,
+      "settled": 867.2000000001863,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 50
+     }
+    ],
+    "settings": [
+     {
+      "name": "settings",
+      "first": 37.5,
+      "content": 113.70000000018626,
+      "settled": 353.70000000018626,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 33
+     },
+     {
+      "name": "settings",
+      "first": 21.299999999813735,
+      "content": 104.79999999981374,
+      "settled": 356.79999999981374,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 50
+     },
+     {
+      "name": "settings",
+      "first": 24.299999999813735,
+      "content": 68.8999999994412,
+      "settled": 327,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 33
+     }
+    ],
+    "service": [
+     {
+      "name": "service",
+      "first": 29.299999999813735,
+      "content": 450.90000000037253,
+      "settled": 1240.0999999996275,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 150
+     },
+     {
+      "name": "service",
+      "first": 33.5,
+      "content": 321.5,
+      "settled": 1109.7000000001863,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 167
+     },
+     {
+      "name": "service",
+      "first": 29.699999999254942,
+      "content": 401.5,
+      "settled": 1122.0999999996275,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 183
+     }
+    ],
+    "home": [
+     {
+      "name": "home",
+      "first": 72,
+      "content": 445.29999999981374,
+      "settled": 1127.8999999994412,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "home",
+      "first": 118.59999999962747,
+      "content": 327.59999999962747,
+      "settled": 989.5999999996275,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "home",
+      "first": 53.59999999962747,
+      "content": 375.70000000018626,
+      "settled": 1034.8999999994412,
+      "spinner": true,
+      "cls": 0,
+      "worst": 100
+     }
+    ],
+    "movies-again": [
+     {
+      "name": "movies-again",
+      "first": 59.69999999925494,
+      "content": 300,
+      "settled": 902.3999999994412,
+      "spinner": true,
+      "cls": 0,
+      "worst": 67
+     },
+     {
+      "name": "movies-again",
+      "first": 92.29999999981374,
+      "content": 376.09999999962747,
+      "settled": 966.5,
+      "spinner": true,
+      "cls": 0,
+      "worst": 200
+     },
+     {
+      "name": "movies-again",
+      "first": 70.29999999981374,
+      "content": 425.69999999925494,
+      "settled": 1082.3999999994412,
+      "spinner": true,
+      "cls": 0,
+      "worst": 100
+     }
+    ],
+    "home-again": [
+     {
+      "name": "home-again",
+      "first": 38.799999999813735,
+      "content": 397.09999999962747,
+      "settled": 1075.7999999998137,
+      "spinner": true,
+      "cls": 0,
+      "worst": 67
+     },
+     {
+      "name": "home-again",
+      "first": 64.3999999994412,
+      "content": 265.59999999962747,
+      "settled": 919.5,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     },
+     {
+      "name": "home-again",
+      "first": 57.5,
+      "content": 347,
+      "settled": 1034.2999999998137,
+      "spinner": true,
+      "cls": 0,
+      "worst": 100
+     }
+    ],
+    "title": [
+     {
+      "name": "title",
+      "first": 77.90000000037253,
+      "content": 533.2000000001863,
+      "settled": 852.1000000005588,
+      "spinner": true,
+      "cls": 0,
+      "worst": 250
+     },
+     {
+      "name": "title",
+      "first": 108.5,
+      "content": 414.5,
+      "settled": 647.7000000001863,
+      "spinner": true,
+      "cls": 0,
+      "worst": 117
+     },
+     {
+      "name": "title",
+      "first": 100.20000000018626,
+      "content": 615.9000000003725,
+      "settled": 679.4000000003725,
+      "spinner": true,
+      "cls": 0,
+      "worst": 150
+     }
+    ],
+    "back-to-home": [
+     {
+      "name": "back-to-home",
+      "first": 94.19999999925494,
+      "content": 498.79999999981374,
+      "settled": 1435.5999999996275,
+      "spinner": true,
+      "cls": 0,
+      "worst": 100
+     },
+     {
+      "name": "back-to-home",
+      "first": 79.1000000005588,
+      "content": 487.80000000074506,
+      "settled": 1472.2000000001863,
+      "spinner": true,
+      "cls": 0,
+      "worst": 117
+     },
+     {
+      "name": "back-to-home",
+      "first": 90.1000000005588,
+      "content": 352.1000000005588,
+      "settled": 1363.5,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     }
+    ],
+    "title-cast": [
+     {
+      "name": "title-cast",
+      "first": 84.1000000005588,
+      "content": 481.5,
+      "settled": 910.6000000005588,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 250
+     },
+     {
+      "name": "title-cast",
+      "first": 84.1000000005588,
+      "content": 567.3000000007451,
+      "settled": 948.1000000005588,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 283
+     },
+     {
+      "name": "title-cast",
+      "first": 72.8999999994412,
+      "content": 508.8999999994412,
+      "settled": 888.1999999992549,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 233
+     }
+    ],
+    "person": [
+     {
+      "name": "person",
+      "first": 42.09999999962747,
+      "content": 255,
+      "settled": 662.2000000001863,
+      "spinner": true,
+      "cls": 0,
+      "worst": 67
+     },
+     {
+      "name": "person",
+      "first": 50.90000000037253,
+      "content": 345.20000000018626,
+      "settled": 748,
+      "spinner": true,
+      "cls": 0,
+      "worst": 117
+     },
+     {
+      "name": "person",
+      "first": 55.19999999925494,
+      "content": 342.5,
+      "settled": 1257.3999999994412,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     }
+    ],
+    "back-to-title": [
+     {
+      "name": "back-to-title",
+      "first": 242.29999999981374,
+      "content": 247,
+      "settled": 600.5999999996275,
+      "spinner": true,
+      "cls": 0,
+      "worst": 200
+     },
+     {
+      "name": "back-to-title",
+      "first": 230.79999999981374,
+      "content": 511.20000000018626,
+      "settled": 593.2000000001863,
+      "spinner": true,
+      "cls": 0,
+      "worst": 150
+     },
+     {
+      "name": "back-to-title",
+      "first": 115.59999999962747,
+      "content": 238.3999999994412,
+      "settled": 508.8999999994412,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     }
+    ],
+    "back-to-list": [
+     {
+      "name": "back-to-list",
+      "first": 49.200000000186265,
+      "content": 207.5,
+      "settled": 1133.7999999998137,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 50
+     },
+     {
+      "name": "back-to-list",
+      "first": 62.59999999962747,
+      "content": 312.5,
+      "settled": 1216.8999999994412,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 50
+     },
+     {
+      "name": "back-to-list",
+      "first": 85.79999999981374,
+      "content": 276.70000000018626,
+      "settled": 1169.7999999998137,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 50
+     }
+    ],
+    "browse": [
+     {
+      "name": "browse",
+      "first": 203.30000000074506,
+      "content": 529.2000000001863,
+      "settled": 765.3000000007451,
+      "spinner": true,
+      "cls": 0.07,
+      "worst": 117
+     },
+     {
+      "name": "browse",
+      "first": 201.5,
+      "content": 729.3000000007451,
+      "settled": 744.8000000007451,
+      "spinner": true,
+      "cls": 0.071,
+      "worst": 150
+     },
+     {
+      "name": "browse",
+      "first": 153.40000000037253,
+      "content": 742.5,
+      "settled": 754.4000000003725,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 183
+     }
+    ],
+    "back-from-browse": [
+     {
+      "name": "back-from-browse",
+      "first": 41.700000000186265,
+      "content": 323,
+      "settled": 975.2000000001863,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 67
+     },
+     {
+      "name": "back-from-browse",
+      "first": 58.700000000186265,
+      "content": 331.3999999994412,
+      "settled": 959,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 117
+     },
+     {
+      "name": "back-from-browse",
+      "first": 68.8999999994412,
+      "content": 346.5,
+      "settled": 996,
+      "spinner": true,
+      "cls": 0.063,
+      "worst": 150
+     }
+    ],
+    "player-open": [
+     {
+      "name": "player-open",
+      "first": 69.1000000005588,
+      "content": 69.30000000074506,
+      "settled": 6008.300000000745,
+      "spinner": true,
+      "cls": 0.001,
+      "worst": 133
+     },
+     {
+      "name": "player-open",
+      "first": 60.09999999962747,
+      "content": 60.09999999962747,
+      "settled": 6023.5,
+      "spinner": false,
+      "cls": 0.001,
+      "worst": 150
+     },
+     {
+      "name": "player-open",
+      "first": 63.09999999962747,
+      "content": 85,
+      "settled": 5933.899999999441,
+      "spinner": true,
+      "cls": 0.001,
+      "worst": 167
+     }
+    ],
+    "player-close": [
+     {
+      "name": "player-close",
+      "first": 79,
+      "content": 336.40000000037253,
+      "settled": 1049.7000000001863,
+      "spinner": true,
+      "cls": 0,
+      "worst": 100
+     },
+     {
+      "name": "player-close",
+      "first": 141,
+      "content": 455.40000000037253,
+      "settled": 1161.2999999998137,
+      "spinner": true,
+      "cls": 0,
+      "worst": 117
+     },
+     {
+      "name": "player-close",
+      "first": 106.09999999962747,
+      "content": 454.5,
+      "settled": 1162.0999999996275,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     }
+    ],
+    "profiles": [
+     {
+      "name": "profiles",
+      "first": 90.5,
+      "content": 265,
+      "settled": 539.2999999998137,
+      "spinner": true,
+      "cls": 0.001,
+      "worst": 50
+     },
+     {
+      "name": "profiles",
+      "first": 90.59999999962747,
+      "content": 240,
+      "settled": 509.5,
+      "spinner": true,
+      "cls": 0.001,
+      "worst": 67
+     },
+     {
+      "name": "profiles",
+      "first": 94.29999999981374,
+      "content": 237.09999999962747,
+      "settled": 474,
+      "spinner": true,
+      "cls": 0.001,
+      "worst": 83
+     }
+    ],
+    "profile-pick": [
+     {
+      "name": "profile-pick",
+      "first": 36.90000000037253,
+      "content": 289.90000000037253,
+      "settled": 959.1000000005588,
+      "spinner": true,
+      "cls": 0,
+      "worst": 67
+     },
+     {
+      "name": "profile-pick",
+      "first": 42.5,
+      "content": 482.09999999962747,
+      "settled": 1155.699999999255,
+      "spinner": true,
+      "cls": 0,
+      "worst": 133
+     },
+     {
+      "name": "profile-pick",
+      "first": 42.799999999813735,
+      "content": 369.6000000005588,
+      "settled": 1033.7999999998137,
+      "spinner": true,
+      "cls": 0,
+      "worst": 83
+     }
+    ]
+   }
+  }
+ }
+}

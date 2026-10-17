@@ -33,10 +33,10 @@ test('add profile (admin): name, art-glass avatar picked with the D-pad, kids li
   await expect(page.getByTestId('name-input')).toHaveValue('B');
   await page.getByTestId('name-input').fill('Juniper');
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  // the picker: 28 tiles + upload; D-pad moves between tiles, Enter selects
-  await expect(page.getByTestId('avatar-picker').locator('.avatar-choice:not(.upload)')).toHaveCount(28); // (upload is offered on phones / web, not on the TV)
-  await page.getByTestId('avatar-butterfly').click();
-  await expect(page.getByTestId('avatar-butterfly')).toHaveClass(/selected/);
+  // the picker (round 9): 36 library avatars (DiceBear / Boring Avatars) + upload; D-pad moves between them, Enter selects
+  await expect(page.getByTestId('avatar-picker').locator('.avatar-choice:not(.upload)')).toHaveCount(36); // (upload is offered on phones / web, not on the TV)
+  await page.getByTestId('avatar-dicebear-lorelei:ennis').click();
+  await expect(page.getByTestId('avatar-dicebear-lorelei:ennis')).toHaveClass(/selected/);
   // D-pad from the name keyboard down into the picker, one tile right, Enter
   const focusedId = () => page.evaluate(() => document.querySelector('[data-focused="true"]')?.getAttribute('data-testid') ?? '');
   for (let i = 0; i < 10 && !(await focusedId()).startsWith('avatar-'); i++) await page.keyboard.press('ArrowDown');
@@ -90,7 +90,7 @@ test('invite: admin creates a one-time code (QR + link) → onboarding without a
   await page.getByTestId('name-input').fill('Rosa');
   await page.getByTestId('invite-next').click();
   await expect(page.getByTestId('avatar-picker')).toBeVisible();
-  await page.getByTestId('avatar-hummingbird').click();
+  await page.getByTestId('avatar-boring-bauhaus:jacobs').click();
   await shot(page, 'r5-invite');
   await page.getByTestId('invite-next').click();
   await page.getByTestId('invite-create-nopin').click();

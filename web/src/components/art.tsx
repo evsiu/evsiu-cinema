@@ -1,14 +1,16 @@
 // Artwork: procedural SVG (mock) or proxied images (live) at the exact display width, with a BlurHash placeholder,
 // lazy loading and a global cap on concurrent image downloads so a TV's network/decoder isn't flooded.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ImageRef } from '../../../shared/types';
-import { imageUrl } from '../art/procedural';
+import { hash, imageUrl } from '../art/procedural';
 import { currentCaps } from '../quality/detect';
+import { displayScale, requestWidth } from '../art/sizes';
 
 const MAX_CONCURRENT = 6;
 let active = 0;
 const queue: (() => void)[] = [];
-function acquire(start: () => void): () => void {
+/** a download slot; `urgent` (on screen now) jumps the queue ahead of the look-ahead images */
+function acquire(start: () => void, urgent = false): () => void {
   let released = false;
   let started = false;
   const run = () => {
@@ -17,6 +19,7 @@ function acquire(start: () => void): () => void {
     start();
   };
   if (active < MAX_CONCURRENT) run();
+  else if (urgent) queue.unshift(run);
   else queue.push(run);
   return () => {
     if (released) return;
@@ -53,60 +56,146 @@ async function blurhashUrl(hash: string): Promise<string | undefined> {
 }
 
 /**
- * Width hint (CSS px) → `w` query on BFF image URLs, scaled by DPR. Samsung TVs ask for WebP explicitly: their
- * Chromium 85-based engine has no AVIF decoder even if a server would offer it.
+ * The proxied URL at an exact width class (art/sizes.ts) and, on Samsung TVs, WebP explicitly: their Chromium
+ * 85-based engine has no AVIF decoder even if a server would offer it. `w` is in device pixels already.
  */
 export function sizedUrl(url: string, w?: number): string {
   if (!url.includes('/api/img?')) return url;
   const tv = currentCaps().cls === 'tizen' ? '&f=webp' : '';
   if (!w) return url + tv;
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  return `${url}&w=${Math.round(w * dpr)}${tv}`;
+  return `${url}&w=${w}${tv}`;
 }
 
-export function Art({ image, alt = '', className = '', eager, w }: { image?: ImageRef; alt?: string; className?: string; eager?: boolean; w?: number }) {
-  const [failed, setFailed] = useState(false);
+/** root font size → how a `w` hint written for the 16 px rem of a 1080p screen scales on this one */
+const remScale = () => (typeof document === 'undefined' ? 1 : (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16);
+
+/**
+ * Width to request for an <img> (round 9): its laid-out CSS width × DPR × the largest scale it is shown at, rounded up
+ * to a proxy size class. Before layout (or when hidden) the `hint` (CSS px at a 16 px rem) scaled to this screen's rem,
+ * and for full-bleed art without a hint the viewport width.
+ */
+export function measureWidth(img: HTMLElement | null, hint?: number): number {
+  const r = img ? img.getBoundingClientRect() : null;
+  let css = r && r.width > 1 ? r.width : hint ? hint * remScale() : typeof window !== 'undefined' ? window.innerWidth : 1920;
+  // a 16:9 backdrop cropped to cover a taller box (phone hero / title page) shows a slice of a wider image
+  if (r && r.width > 1 && img?.closest('.hero-art, .title-backdrop')) css = Math.max(css, (r.height * 16) / 9);
+  return requestWidth(css, typeof window !== 'undefined' ? window.devicePixelRatio : 1, displayScale(img));
+}
+
+/** how long an image may take before it is retried once (cache-busted), then replaced by procedural art */
+export const IMAGE_TIMEOUT_MS = 6000;
+
+type Fallback = Extract<ImageRef, { kind: 'proc' }>['variant'] | 'text' | 'none';
+
+/**
+ * Artwork. Remote images (round 9, after "most images never loaded" on a live show page):
+ *  - loading is driven by our own IntersectionObserver, with the row's horizontal scroller as the root and a margin
+ *    ahead of the scroll direction — the old native `loading=lazy` + download queue let off-screen images hold all 6
+ *    slots without ever loading, so everything queued behind them stayed on its BlurHash forever;
+ *  - on-screen images jump the queue; eager art (hero, backdrops, logos) goes first with fetchpriority=high;
+ *  - an image that errors or hasn't loaded after 6 s is retried once with a cache-busting parameter, then replaced by
+ *    procedural art (or the alt text for logos) — never a blank or stuck placeholder;
+ *  - the BlurHash shows while it loads; the request width is measured (never a small image upscaled).
+ */
+export function Art({ image, alt = '', className = '', eager, w, fb = 'still' }: { image?: ImageRef; alt?: string; className?: string; eager?: boolean; w?: number; fb?: Fallback }) {
   const raw = imageUrl(image);
   const remote = !!raw && image?.kind === 'url';
-  const [src, setSrc] = useState<string | undefined>(remote && !eager ? undefined : raw && sizedUrl(raw, w));
+  const [src, setSrc] = useState<string | undefined>(remote ? undefined : raw);
   const [loaded, setLoaded] = useState(!remote);
-  const [ph, setPh] = useState<string | undefined>();
+  const [failed, setFailed] = useState(false);
+  const [ph, setPh] = useState<string | undefined>(() => (remote && image?.kind === 'url' && image.blurhash ? hashCache.get(image.blurhash) : undefined));
   const release = useRef<() => void>();
+  const attempt = useRef(0);
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const el = useRef<HTMLImageElement>(null);
+
+  const start = (url: string) => {
+    clearTimeout(timer.current);
+    setSrc(url);
+    timer.current = setTimeout(() => fail(), IMAGE_TIMEOUT_MS);
+  };
+  const fail = () => {
+    clearTimeout(timer.current);
+    if (!raw) return;
+    if (attempt.current === 0) {
+      attempt.current = 1;
+      // once more, past any cached failure (proxy / CDN / browser)
+      const u = sizedUrl(raw, measureWidth(el.current, w));
+      start(`${u}${u.includes('?') ? '&' : '?'}r=${Date.now() % 100000}`);
+      return;
+    }
+    release.current?.();
+    setFailed(true);
+  };
+
+  // eager art (heroes, backdrops, logos) is measured and requested before the first paint
+  useLayoutEffect(() => {
+    if (!raw || !remote || !eager) return;
+    attempt.current = 0;
+    setFailed(false);
+    setLoaded(false);
+    start(sizedUrl(raw, measureWidth(el.current, w)));
+  }, [raw]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!raw || !remote) {
       setSrc(raw);
+      setFailed(false);
       return;
     }
+    if (image?.kind === 'url' && image.blurhash && !ph) void blurhashUrl(image.blurhash).then(setPh);
+    if (eager) return () => clearTimeout(timer.current);
+    attempt.current = 0;
+    setFailed(false);
     setLoaded(false);
-    if (image?.kind === 'url' && image.blurhash) void blurhashUrl(image.blurhash).then(setPh);
-    if (eager) {
-      setSrc(sizedUrl(raw, w));
-      return;
+    const img = el.current;
+    let io: IntersectionObserver | null = null;
+    const go = (urgent: boolean) => {
+      io?.disconnect();
+      release.current = acquire(() => start(sizedUrl(raw, measureWidth(el.current, w))), urgent);
+    };
+    if (!img || typeof IntersectionObserver === 'undefined') go(true);
+    else {
+      // the row's own scroller is the root: horizontally off-screen cards load one screen ahead, not never
+      const root = img.closest('.row-track, [data-scroll]') as HTMLElement | null;
+      io = new IntersectionObserver(
+        (es) => {
+          const e = es[es.length - 1];
+          if (!e.isIntersecting) return;
+          const r = e.boundingClientRect;
+          go(r.right > 0 && r.left < window.innerWidth && r.bottom > 0 && r.top < window.innerHeight);
+        },
+        { root, rootMargin: root ? '0px 100% 0px 50%' : '50% 0px 50% 0px' },
+      );
+      io.observe(img);
     }
-    release.current = acquire(() => setSrc(sizedUrl(raw, w)));
-    return () => release.current?.();
+    return () => {
+      io?.disconnect();
+      clearTimeout(timer.current);
+      release.current?.();
+    };
   }, [raw]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!raw || failed) return <div className={`art art-empty ${className}`} aria-hidden="true" />;
+  if (!raw || (failed && fb === 'none')) return <div className={`art art-empty ${className}`} aria-hidden="true" />;
+  if (failed && fb === 'text') return <span className={`art art-text ${className}`}>{alt}</span>;
+  if (failed) return <Art image={{ kind: 'proc', seed: String(hash(raw)), label: alt, variant: fb as Exclude<Fallback, 'text' | 'none'> }} alt={alt} className={className} />;
   const done = () => {
+    clearTimeout(timer.current);
     setLoaded(true);
     release.current?.();
   };
   return (
     <img
+      ref={el}
       className={`art ${className}${loaded ? '' : ' art-loading'}`}
       src={src}
       alt={alt}
-      loading={eager ? 'eager' : 'lazy'}
       decoding="async"
       draggable={false}
+      {...({ fetchpriority: eager ? 'high' : 'auto' } as Record<string, string>)}
       style={ph && !loaded ? { backgroundImage: `url(${ph})`, backgroundSize: 'cover' } : undefined}
-      onLoad={done}
-      onError={() => {
-        done();
-        setFailed(true);
-      }}
+      onLoad={src ? done : undefined}
+      onError={src ? fail : undefined}
     />
   );
 }

@@ -165,18 +165,22 @@ test('subtitles: PGS drawn on a canvas, ASS through libass (wasm), image formats
   await expect.poll(() => page.evaluate(() => (window as unknown as { __evsiuPlayer: { session: { burnedInSubtitles?: boolean; qualityPath?: { line: string } } } }).__evsiuPlayer.session.qualityPath?.line)).toMatch(/subtitles burned in$/);
 });
 
-test('pre-warming: opening an On-demand title and dwelling on Play request it in the background (deduped)', async ({ page }) => {
+test('no automatic fetch: opening an On-demand title and dwelling on Play request nothing; Get does, and shows Preparing inline (round 9)', async ({ page }) => {
   await signIn(page);
+  const hits: string[] = [];
+  page.on('request', (r) => /\/api\/(prewarm|request)\b/.test(r.url()) && hits.push(r.url()));
   await page.goto('/title/movie/m-ashfall');
-  await expect(page.getByTestId('title-play')).toBeVisible();
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __evsiuPrewarm: { titleId: string; reason: string; result: string }[] }).__evsiuPrewarm)).toContainEqual({ titleId: 'm-ashfall', reason: 'title-open', result: 'sent' });
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowLeft'); // Play focused again
-  await page.waitForTimeout(800);
-  const log = await page.evaluate(() => (window as unknown as { __evsiuPrewarm: { titleId: string; reason: string; result: string }[] }).__evsiuPrewarm);
-  expect(log.filter((x) => x.titleId === 'm-ashfall' && x.result === 'sent')).toHaveLength(1);
-  // the background request is running: without pressing anything, the title's own mark moves from On demand to preparing
-  await expect(page.getByTestId('title-page').locator('[data-availability]').first()).toHaveAttribute('data-availability', /preparing|ready/, { timeout: 20_000 });
+  await expect(page.getByTestId('title-get')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.querySelector('[data-focused="true"]')?.getAttribute('data-testid'))).toBe('title-get');
+  await page.keyboard.press('ArrowRight'); // Play focused (dwell)
+  await page.waitForTimeout(1500);
+  const log = await page.evaluate(() => (window as unknown as { __evsiuPrewarm?: { titleId: string; result: string }[] }).__evsiuPrewarm ?? []);
+  expect(log.filter((x) => x.titleId === 'm-ashfall' && x.result === 'sent')).toHaveLength(0);
+  expect(hits).toEqual([]);
+  await expect(page.getByTestId('title-page').locator('[data-availability]').first()).toHaveAttribute('data-availability', 'ondemand');
+  // the explicit Get: the request starts and its status shows inline
+  await page.getByTestId('title-get').click();
+  await expect(page.getByTestId('title-get-status')).not.toContainText('about a minute', { timeout: 10_000 });
 });
 
 test('search: instant local typeahead, then full results', async ({ page }) => {

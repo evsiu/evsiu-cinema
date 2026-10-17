@@ -23,7 +23,9 @@
     "lint:compat": "eslint --quiet --no-config-lookup -c eslint.compat.config.mjs web/src shared",
     "bench:keys": "npm run build:web && node scripts/keybench.mjs --runs 7 --budgets --out bench-results/keybench.json",
     "bench:ttff": "npm run build && node scripts/ttff.mjs --runs 7 --budgets",
-    "validate:catalog": "VALIDATE_REPORT=1 vitest run tests/unit/round8-catalog-rows.test.ts"
+    "validate:catalog": "VALIDATE_REPORT=1 vitest run tests/unit/round8-catalog-rows.test.ts",
+    "bench:server": "tsx scripts/serverbench.ts --out bench-results/server-after.json",
+    "bench:images": "tsx scripts/imagebench.ts"
   },
   "dependencies": {
     "@fastify/compress": "^9.2.2",
@@ -37,6 +39,11 @@
   },
   "devDependencies": {
     "@apidevtools/swagger-parser": "^13.1.0",
+    "@dicebear/core": "^9.4.3",
+    "@dicebear/glass": "^9.4.2",
+    "@dicebear/lorelei": "^9.4.2",
+    "@dicebear/notionists": "^9.4.2",
+    "@dicebear/shapes": "^9.4.2",
     "@fontsource/ibm-plex-mono": "^5.3.0",
     "@fontsource/ibm-plex-sans": "^5.3.0",
     "@fontsource/jost": "^5.3.0",
@@ -51,6 +58,7 @@
     "@vitejs/plugin-react": "^4.7.0",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
+    "boring-avatars": "^2.0.4",
     "browserslist": "^4.29.3",
     "esbuild": "^0.25.12",
     "eslint": "^9.39.5",

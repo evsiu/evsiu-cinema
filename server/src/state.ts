@@ -4,6 +4,7 @@
 //   invites       — one-time invite codes (only a SHA-256 of the code is stored)
 //   audit         — admin / profile actions (who, what, from where, when)
 //   totp          — admin 2FA secrets (AES-256-GCM, key derived from the install secret)
+//   kv_cache      — slow-to-rebuild lookups that should survive a restart (kids certifications, Seerr user ids)
 // A nightly `VACUUM INTO` copies the file to the backup directory (tank).
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, unlinkSync } from 'node:fs';
@@ -36,6 +37,7 @@ CREATE TABLE IF NOT EXISTS audit (
 CREATE INDEX IF NOT EXISTS audit_at ON audit(at);
 CREATE TABLE IF NOT EXISTS app_pins (profile TEXT PRIMARY KEY, pin_hash TEXT NOT NULL, pw_enc TEXT NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS totp (profile TEXT PRIMARY KEY, secret_enc TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, last_step INTEGER);
+CREATE TABLE IF NOT EXISTS kv_cache (ns TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (ns, key));
 `;
 
 type Rec = Record<string, SQLInputValue>;
@@ -176,6 +178,19 @@ export class StateDb {
   }
   clearTotp(profile: string): void {
     this.db.prepare('DELETE FROM totp WHERE profile = ?').run(profile);
+  }
+
+  /** every row of a kv_cache namespace */
+  kvAll(ns: string): { key: string; value: string; at: number }[] {
+    return (this.db.prepare('SELECT key, value, at FROM kv_cache WHERE ns = ?').all(ns) as Rec[]).map((r) => ({ key: String(r.key), value: String(r.value), at: Number(r.at) }));
+  }
+
+  kvPut(ns: string, key: string, value: string, at = Date.now()): void {
+    this.db.prepare('INSERT INTO kv_cache (ns, key, value, at) VALUES (?, ?, ?, ?) ON CONFLICT(ns, key) DO UPDATE SET value = excluded.value, at = excluded.at').run(ns, key, value, at);
+  }
+
+  kvPrune(ns: string, before: number): number {
+    return Number(this.db.prepare('DELETE FROM kv_cache WHERE ns = ? AND at < ?').run(ns, before).changes);
   }
 
   close(): void {

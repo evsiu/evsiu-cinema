@@ -3,19 +3,21 @@
 import { useNavigate, useParams } from 'react-router-dom';
 import { serviceById } from '../../../shared/catalog/services';
 import { useApp, useData } from '../app/context';
-import { ErrorNote, Spinner } from '../components/ui';
+import { ErrorNote } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
-import { CatalogView } from './Home';
+import { CatalogSkeleton, CatalogView, useSkeleton } from './Home';
+import { pageKeys } from '../data/pages';
 
 export function ServicePageView() {
   const { id = '' } = useParams();
   const { source, profile } = useApp();
   const nav = useNavigate();
-  const { data, error, reload } = useData(() => source.getService(id), [id, profile?.id]);
+  const { data, error, reload } = useData(() => source.getService(id), [id, profile?.id], pageKeys.service(id));
   const svc = serviceById(id);
   useInitialFocus(data ? (data.hero.length ? 'HERO-svc-play' : 'SVC-empty-0') : null, [id, data === undefined]);
+  const skel = useSkeleton(!data && !error);
   if (error) return <ErrorNote error={error} retry={reload} />;
-  if (!data) return <Spinner />;
+  if (!data) return <CatalogSkeleton />;
   const header = (
     <header className="svc-header" data-testid="service-header">
       <span className="sb-mono big" aria-hidden="true">
@@ -58,7 +60,7 @@ export function ServicePageView() {
   }
   return (
     <div className="service-page" data-testid="service-page" data-service={id}>
-      <CatalogView data={data} kicker={`On ${data.service.label}`} heroKey="HERO-svc" testId={`service-${id}`}>
+      <CatalogView data={data} kicker={`On ${data.service.label}`} heroKey="HERO-svc" testId={`service-${id}`} enter={!skel}>
         {header}
       </CatalogView>
     </div>

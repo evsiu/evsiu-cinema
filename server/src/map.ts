@@ -31,6 +31,19 @@ export function parsePersonId(id: string): { src: 'tmdb'; tmdbId: number } | { s
 }
 
 // ---------- images (always via the BFF proxy) ----------
+/**
+ * The trailer among TMDB's videos (as Seerr passes them on): YouTube only; a Trailer before a Teaser; then a name that
+ * says "Official", then the largest size. Seerr drops TMDB's language / official / published_at fields and asks TMDB in
+ * the user's language (falling back to English), so "official, English, newest" can only be approximated by name and
+ * TMDB's own order (which lists newest first within a type).
+ */
+export function pickTrailer(videos: { key?: string; name?: string; type?: string; site?: string; size?: number }[] | undefined): { kind: 'youtube'; key: string; name?: string } | undefined {
+  const yt = (videos ?? []).filter((v) => v.site === 'YouTube' && !!v.key && /^[A-Za-z0-9_-]{6,20}$/.test(v.key));
+  const rank = (v: (typeof yt)[number]) => (v.type === 'Trailer' ? 0 : v.type === 'Teaser' ? 1 : 9) * 10 + (/official/i.test(v.name ?? '') ? 0 : 1) * 2 + ((v.size ?? 0) >= 1080 ? 0 : 1);
+  const best = yt.filter((v) => v.type === 'Trailer' || v.type === 'Teaser').map((v, i) => ({ v, r: rank(v) * 100 + i })).sort((a, b) => a.r - b.r)[0]?.v;
+  return best ? { kind: 'youtube', key: best.key!, name: best.name || undefined } : undefined;
+}
+
 export const tmdbImg = (size: 'w342' | 'w500' | 'w780' | 'w1280' | 'original' | 'w185' | 'h632', path?: string | null): ImageRef | undefined =>
   path ? { kind: 'url', url: `/api/img?src=${encodeURIComponent(`tmdb:${size}:${path}`)}` } : undefined;
 

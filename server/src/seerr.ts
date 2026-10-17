@@ -2,6 +2,7 @@
 // contracts/seerr-api.yml by tests/contract/seerr-spec.test.ts. Auth: X-Api-Key + X-Api-User (act as that user;
 // supported by server/middleware/auth.ts but missing from the OpenAPI spec).
 import type { SeerrMediaInfoLike } from '../../shared/availability';
+import { CircuitBreaker, envNum, limiter } from './speed';
 
 export interface SeerrMediaInfo extends SeerrMediaInfoLike {
   id?: number;
@@ -81,7 +82,18 @@ export interface SeerrCrew {
   profilePath?: string | null;
 }
 
+/** TMDB videos as Seerr maps them (server/models/common.ts mapVideos): no language, "official" or date fields */
+export interface SeerrRelatedVideo {
+  url?: string;
+  key?: string;
+  name?: string;
+  size?: number;
+  type?: 'Clip' | 'Teaser' | 'Trailer' | 'Featurette' | 'Opening Credits' | 'Behind the Scenes' | 'Bloopers' | string;
+  site?: 'YouTube' | string;
+}
+
 export interface SeerrMovieDetails {
+  relatedVideos?: SeerrRelatedVideo[];
   id: number;
   title: string;
   overview?: string;
@@ -113,6 +125,8 @@ export interface SeerrSeason {
 }
 
 export interface SeerrTvDetails {
+  /** present in real responses (server/models/Tv.ts mapTvDetails) though not in the OpenAPI TvDetails schema */
+  relatedVideos?: SeerrRelatedVideo[];
   id: number;
   name: string;
   overview?: string;
@@ -201,8 +215,37 @@ export interface SeerrCall {
   userId?: number;
 }
 
+export interface SeerrClientOptions {
+  /** read timeout (ms): a TMDB-backed call normally answers in 150–600 ms; writes get `writeTimeoutMs` */
+  timeoutMs?: number;
+  writeTimeoutMs?: number;
+  /** at most this many Seerr calls in flight (Seerr → TMDB fan-out of a cold page) */
+  concurrency?: number;
+  /** consecutive failures (timeouts, network errors, 5xx) that open the circuit, and for how long */
+  breakerFailures?: number;
+  breakerOpenMs?: number;
+}
+
+export function seerrOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): SeerrClientOptions {
+  return {
+    timeoutMs: envNum(env, 'SEERR_TIMEOUT_MS', 6000),
+    writeTimeoutMs: envNum(env, 'SEERR_WRITE_TIMEOUT_MS', 20_000),
+    concurrency: envNum(env, 'SEERR_CONCURRENCY', 12),
+    breakerFailures: envNum(env, 'SEERR_BREAKER_FAILURES', 5),
+    breakerOpenMs: envNum(env, 'SEERR_BREAKER_OPEN_MS', 20_000),
+  };
+}
+
 export class SeerrClient {
-  constructor(private base: string, private apiKey: string, private fetchImpl: typeof fetch = fetch) {}
+  /** open after repeated timeouts / 5xx: calls fail at once and pages fall back to cached data */
+  readonly breaker: CircuitBreaker;
+  private lim: <T>(fn: () => Promise<T>) => Promise<T>;
+  private o: Required<SeerrClientOptions>;
+  constructor(private base: string, private apiKey: string, private fetchImpl: typeof fetch = fetch, o: SeerrClientOptions = {}) {
+    this.o = { timeoutMs: 6000, writeTimeoutMs: 20_000, concurrency: 12, breakerFailures: 5, breakerOpenMs: 20_000, ...o };
+    this.breaker = new CircuitBreaker('Seerr', this.o.breakerFailures, this.o.breakerOpenMs);
+    this.lim = limiter(Math.max(1, this.o.concurrency));
+  }
 
   async call<T>({ method, path, query, body, userId }: SeerrCall): Promise<T> {
     const url = new URL(`${this.base}/api/v1${path}`);
@@ -210,11 +253,25 @@ export class SeerrClient {
     const headers: Record<string, string> = { 'X-Api-Key': this.apiKey, Accept: 'application/json' };
     if (userId !== undefined) headers['X-Api-User'] = String(userId);
     if (body !== undefined) headers['Content-Type'] = 'application/json';
-    const res = await this.fetchImpl(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-    if (!res.ok) throw new SeerrError(res.status, path, `Seerr ${method} ${path} → ${res.status} ${await res.text().catch(() => '')}`.trim());
-    if (res.status === 204) return undefined as T;
-    const text = await res.text();
-    return (text ? JSON.parse(text) : undefined) as T;
+    this.breaker.before();
+    const timeout = method === 'GET' ? this.o.timeoutMs : this.o.writeTimeoutMs;
+    return this.lim(async () => {
+      let res: Response;
+      let text: string;
+      try {
+        res = await this.fetchImpl(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: timeout > 0 ? AbortSignal.timeout(timeout) : undefined });
+        text = await res.text();
+      } catch (e) {
+        this.breaker.failure();
+        const timedOut = (e as Error).name === 'TimeoutError' || (e as Error).name === 'AbortError';
+        throw new SeerrError(timedOut ? 504 : 502, path, timedOut ? `Seerr ${method} ${path} timed out after ${timeout} ms` : `Seerr ${method} ${path}: ${(e as Error).message}`);
+      }
+      if (res.status >= 500) this.breaker.failure();
+      else this.breaker.success();
+      if (!res.ok) throw new SeerrError(res.status, path, `Seerr ${method} ${path} → ${res.status} ${text}`.trim());
+      if (res.status === 204) return undefined as T;
+      return (text ? JSON.parse(text) : undefined) as T;
+    });
   }
 
   search(query: string, userId?: number, page = 1) {

@@ -184,27 +184,34 @@ export function useInitialFocus(key: string | null, deps: unknown[] = []): void 
   useEffect(() => {
     if (!key || done.current) return;
     let tries = 0;
-    const t = setInterval(() => {
+    // returns true when settled. Round 9: first try on the next task (after this commit's other effects — the Back
+    // restore in App's Shell registers there), then every 50 ms; the old poll-only version always waited ≥ 50 ms
+    const attempt = (): boolean => {
       tries++;
-      if (restoringKey) return; // wait for the restore to finish
+      if (restoringKey) return false; // wait for the restore to finish
       const cur = getCurrentFocusKey();
       if (arrowPresses !== presses.current && cur && doesFocusableExist(cur)) {
         done.current = true;
-        clearInterval(t);
-        return;
+        return true;
       }
       if (restoredKey && cur === restoredKey && doesFocusableExist(cur)) {
         // focus was given back to where the user was: leave it there
         restoredKey = null;
         done.current = true;
-        clearInterval(t);
-      } else if (doesFocusableExist(key)) {
+        return true;
+      }
+      if (doesFocusableExist(key)) {
         setFocus(key);
         done.current = true;
-        clearInterval(t);
-      } else if (tries > 40) clearInterval(t);
-    }, 50);
-    return () => clearInterval(t);
+        return true;
+      }
+      return tries > 40;
+    };
+    let t: ReturnType<typeof setInterval> | undefined;
+    const first = setTimeout(() => {
+      if (!attempt()) t = setInterval(() => attempt() && clearInterval(t), 50);
+    }, 0);
+    return () => (clearTimeout(first), clearInterval(t));
   });
 }
 

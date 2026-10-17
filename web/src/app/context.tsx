@@ -3,6 +3,7 @@ import type { CinemaSource, Profile, Settings } from '../../../shared/types';
 import { LiveSource } from '../data/live/LiveSource';
 import { API, type ConfigResponse } from '../../../shared/api';
 import { invalidateTitles } from '../data/prefetch';
+import { isPartial, loadPage, PARTIAL_REFETCH_MS, peekPage, sameData, setPageScope } from '../data/pages';
 import { savedServer } from './ServerSetup';
 import { setArtTheme } from '../art/procedural';
 
@@ -111,6 +112,8 @@ export function AppProvider({ source, children }: { source: CinemaSource; childr
     return () => mq.removeEventListener?.('change', f);
   }, []);
 
+  // the page cache is per profile; a bump marks every entry stale (refetched in the background on the next visit)
+  setPageScope(profile?.id, version);
   const value = useMemo(() => ({ source, profile, setProfile, settings, setSettings, toast, toasts, version, bump, theme }), [source, profile, setProfile, settings, setSettings, toast, toasts, version, bump, theme]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
@@ -121,13 +124,46 @@ export function useApp(): AppCtx {
   return c;
 }
 
-/** Fetch helper with loading/error state, refetching when deps or app version change. */
-export function useData<T>(fn: () => Promise<T>, deps: unknown[]): { data: T | undefined; error: Error | undefined; loading: boolean; reload: () => void } {
+/**
+ * Fetch helper with loading/error state, refetching when deps or app version change.
+ * With a `cacheKey` (round 9) the page shares the page-data cache (data/pages.ts): a page seen within the last minute
+ * renders at once without a request, an older one renders at once and refreshes in the background, and changing the
+ * key never shows the previous key's data (Movies → TV Shows used to flash the movie rows under the TV Shows route).
+ */
+export function useData<T>(fn: () => Promise<T>, deps: unknown[], cacheKey?: string): { data: T | undefined; error: Error | undefined; loading: boolean; reload: () => void } {
   const { version } = useApp();
-  const [state, setState] = useState<{ data?: T; error?: Error; loading: boolean }>({ loading: true });
+  const [state, setState] = useState<{ data?: T; error?: Error; loading: boolean; key?: string }>(() => {
+    const hit = cacheKey ? peekPage<T>(cacheKey) : undefined;
+    return hit ? { data: hit.data, loading: !hit.fresh, key: cacheKey } : { loading: true, key: cacheKey };
+  });
   const [n, setN] = useState(0);
+  const forced = useRef(0);
   useEffect(() => {
     let alive = true;
+    const force = forced.current !== n;
+    forced.current = n;
+    if (cacheKey) {
+      const hit = peekPage<T>(cacheKey);
+      if (hit?.fresh && !force) {
+        setState((s) => (s.key === cacheKey && s.data === hit.data && !s.loading ? s : { data: hit.data, loading: false, key: cacheKey }));
+        return;
+      }
+      // stale or missing: show what we have for THIS key (never the previous key's data), refresh quietly
+      setState((s) => (s.key === cacheKey && s.data !== undefined ? { ...s, loading: true } : { data: hit?.data, loading: true, key: cacheKey }));
+      let again: ReturnType<typeof setTimeout> | undefined;
+      let tries = 0;
+      const got = (data: T) => {
+        if (!alive) return;
+        setState((s) => (s.key === cacheKey && sameData(s.data, data) ? (s.loading ? { ...s, loading: false } : s) : { data, loading: false, key: cacheKey }));
+        // a partial page (BFF time budget): fetch it again shortly; only what changed re-renders
+        if (isPartial(data) && tries++ < 3) again = setTimeout(() => void loadPage(cacheKey, fn).then(got, () => {}), PARTIAL_REFETCH_MS);
+      };
+      loadPage(cacheKey, fn).then(got, (error: Error) => alive && setState((s) => (s.key === cacheKey && s.data !== undefined ? { ...s, loading: false } : { error, loading: false, key: cacheKey })));
+      return () => {
+        alive = false;
+        clearTimeout(again);
+      };
+    }
     setState((s) => ({ ...s, loading: true }));
     fn().then(
       (data) => alive && setState({ data, loading: false }),
@@ -136,7 +172,12 @@ export function useData<T>(fn: () => Promise<T>, deps: unknown[]): { data: T | u
     return () => {
       alive = false;
     };
-  }, [...deps, version, n]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [...deps, cacheKey, version, n]); // eslint-disable-line react-hooks/exhaustive-deps
   const reload = useCallback(() => setN((x) => x + 1), []);
+  // first render after a key change: the new key's cached data (or nothing), not the old key's
+  if (cacheKey && state.key !== cacheKey) {
+    const hit = peekPage<T>(cacheKey);
+    return { data: hit?.data, error: undefined, loading: !hit?.fresh, reload };
+  }
   return { data: state.data, error: state.error, loading: state.loading, reload };
 }

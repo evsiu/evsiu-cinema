@@ -133,6 +133,18 @@ export interface TitleSummary {
   official?: Record<string, number>;
   /** a local preview / trailer the hero may fade in, muted, after 3 s of focus (never a YouTube embed) */
   preview?: string;
+  /**
+   * round 9: the title's trailer for Netflix / Apple TV-style previews. `local` = a Jellyfin local trailer (play it
+   * with POST /api/play/:id { extra: 'trailer' }); `youtube` = TMDB's (via Seerr) YouTube video `key`. Present on the
+   * title page; on Home rows only when already known (the UI asks GET /api/trailer/:kind/:id on focus dwell).
+   */
+  trailer?: TrailerRef;
+}
+
+export interface TrailerRef {
+  kind: 'local' | 'youtube';
+  key?: string;
+  name?: string;
 }
 
 export interface Credit {
@@ -636,8 +648,13 @@ export interface Settings {
   theme: 'night' | 'day' | 'system';
   defaultSubtitleLang: string;
   defaultAudioLang: string;
-  /** request On-demand titles in the background when you look at them */
+  /**
+   * Download On-demand titles in the background. Round 9: Off by default, and nothing in browsing triggers it any more
+   * (opening / focusing a title never requests anything); kept for the Continue Watching next-episode case below.
+   */
   prewarm: boolean;
+  /** round 9: while you watch a show, get the next single episode at 50 % (the only automatic fetch). Default on. */
+  prepareNext?: boolean;
   /** Liquid Glass with live blur, or the pre-blurred "lite" version for TVs/low-end devices */
   glass: 'auto' | 'full' | 'lite';
   spoilerFree: boolean;
@@ -683,6 +700,8 @@ export interface CinemaSource {
   getGenre(id: string): Promise<{ genre: Genre; rows: Row[] }>;
   getTitle(kind: TitleKind, id: string): Promise<TitleDetail>;
   getMoreLikeThis(kind: TitleKind, id: string): Promise<TitleSummary[]>;
+  /** round 9 (UI): the title's trailer for previews (GET /api/trailer/:kind/:id); optional — absent = none */
+  getTrailer?(kind: TitleKind, id: string): Promise<TrailerRef | null>;
   getPerson(id: string): Promise<Person>;
   search(query: string): Promise<SearchResults>;
   getSports(): Promise<SportsEvent[]>;
@@ -785,7 +804,8 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'night',
   defaultSubtitleLang: 'off',
   defaultAudioLang: 'en',
-  prewarm: true,
+  prewarm: false,
+  prepareNext: true,
   glass: 'auto',
   spoilerFree: true,
   mockLine: 'median',

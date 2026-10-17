@@ -101,7 +101,8 @@ test('download a movie → Downloads page (simulated offline copy)', async ({ br
 
 test('a background request that finishes shows a Ready toast (notification)', async ({ page }) => {
   await signIn(page, 12);
-  await page.goto('/title/movie/m-tangram?mockSpeed=12'); // On demand: opening it pre-warms (requests) it
+  await page.goto('/title/movie/m-tangram?mockSpeed=12'); // On demand: round 9 — nothing is requested until Get
+  await page.getByTestId('title-get').click();
   await expect(page.locator('.toast').filter({ hasText: 'ready to watch' })).toBeVisible({ timeout: 45_000 });
 });
 
