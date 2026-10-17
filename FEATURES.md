@@ -110,11 +110,12 @@ Coverage is counted at the bottom.
 | 6.6 | FLIP poster → title (380 ms) and reverse on Back | e2e animations › "FLIP poster → title and back" | ✔ |
 | 6.7 | Page push crossfade 220 ms; toasts; player transport show/hide; tab strip; Preparing ring | e2e animations › one test each | ✔ |
 | 6.8 | Reduced motion: no movement, opacity only | e2e animations › "prefers-reduced-motion" | ✔ |
-| 6.9 | Frame pacing during animations | e2e animations › dropped-frame budget per animation (desktop); TV-mode figures reported (BENCHMARKS.md) | ◐ desktop budgeted; TV-mode reported, not budgeted |
+| 6.9 | Frame pacing during animations | e2e animations › long-frame budget (worst rAF interval ≤ 200 ms, median of 3 windows where repeatable) per desktop animation; dropped-frame %, TV-mode figures and steady-state hero / row fps reported (BENCHMARKS.md) | ◐ long frames budgeted; dropped % reported only (this sandbox's software compositor drops 50–70 % on an idle page) |
 | 6.10 | Visual regression of key states (TV, phone, day theme) | e2e visual › 25 baseline screenshots, pixel-diff threshold | ✔ |
 | 6.11 | Up Next queue, Multiview (2 on Samsung after a decoder check, 4 elsewhere), spoiler-free scores | e2e round2 › sports / Multiview tests; u quality › multiview limits | ✔ |
 | 6.12 | Phone as remote + handoff, Watch Together (SyncPlay), mark watched | e2e round2 › "phone as remote + handoff, Watch Together…"; c round2 › remote / SyncPlay | ✔ |
 | 6.13 | Top Shelf, true face-in-frame InSight | — (tvOS-only / needs a GPU job) | ✖ |
+| 6.14 | Focus is never taken back from the user: Back restores the card it was opened from; a page's initial focus yields to a restore and to arrow presses made while it loads; Up from the hero reaches the tab bar mid-scroll | e2e cinema › "D-pad: … Backspace goes back" (restored to Top 10, then Up to the tab bar); e2e animations › FLIP back + reduced motion | ✔ |
 
 ## 7. Profiles, progress, sharing (round 5)
 
