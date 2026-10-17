@@ -212,6 +212,8 @@ export interface Profile {
   /** highest allowed certification, e.g. 'PG' */
   maxCert?: string;
   hasPin: boolean;
+  /** how this profile unlocks: an app PIN (4–8 digits, kept by evsiu Cinema), the Jellyfin password, or nothing */
+  pinKind?: 'pin' | 'password' | 'none';
 }
 
 // ---------- round 5: profiles & sharing ----------
@@ -646,6 +648,8 @@ export interface CinemaSource {
   readonly mode: 'mock' | 'live';
   listProfiles(): Promise<Profile[]>;
   login(profileId: string, pin?: string): Promise<Profile>;
+  /** live only: set (pin) or clear (no pin) a short app PIN after proving the Jellyfin password */
+  setAppPin?(profileId: string, password: string, pin?: string): Promise<void>;
   currentProfile(): Profile | null;
   logout(): void;
 

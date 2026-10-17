@@ -19,6 +19,7 @@ export function ProfilesPage() {
   /** Jellyfin passwords aren't always 4 digits: type the full password instead of using the PIN pad */
   const [pwMode, setPwMode] = useState(false);
   const [pw, setPw] = useState('');
+  const [newPin, setNewPin] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   useInitialFocus(data ? `PROFILE-${current?.id ?? data[0]?.id}` : null, [data]);
 
@@ -27,13 +28,15 @@ export function ProfilesPage() {
       setPin('');
       setPinError('');
       setPw('');
-      setPwMode(false);
+      setNewPin('');
+      setPwMode(p.pinKind === 'password');
       setPinFor(p);
       return;
     }
     setBusy(p.id);
     try {
       const prof = current?.id === p.id && code === undefined ? current : await source.login(p.id, code);
+      if (pwMode && code && /^\d{4,8}$/.test(newPin) && source.setAppPin) await source.setAppPin(p.id, code, newPin);
       setProfile(prof);
       bump();
       setPinFor(null);
@@ -139,6 +142,21 @@ export function ProfilesPage() {
               data-testid="pin-password"
               style={{ width: '100%', padding: '0.8rem 1rem', borderRadius: 12, border: '1px solid rgba(255,255,255,.25)', background: 'rgba(0,0,0,.35)', color: 'inherit', fontSize: '1.1rem' }}
             />
+            {source.setAppPin && (
+              <input
+                type="password"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={8}
+                autoComplete="new-password"
+                aria-label="Optional: a 4–8 digit PIN for next time"
+                placeholder="Optional: set a 4–8 digit PIN for next time"
+                value={newPin}
+                onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ''))}
+                data-testid="pin-new"
+                style={{ width: '100%', marginTop: '0.75rem', padding: '0.8rem 1rem', borderRadius: 12, border: '1px solid rgba(255,255,255,.25)', background: 'rgba(0,0,0,.35)', color: 'inherit', fontSize: '1.1rem' }}
+              />
+            )}
             <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', marginTop: '1rem' }}>
               <Focusable className="btn btn-pill" onEnter={() => pinFor && pw && void enter(pinFor, pw)} testId="pin-password-go">
                 Sign in
