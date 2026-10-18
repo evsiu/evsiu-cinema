@@ -220,21 +220,20 @@ test('page backdrop: crossfade 600 ms, debounced 250 ms (fast moves don’t thra
   medianBudget('backdrop crossfade (desktop)', r, more);
 });
 
-test('hero: Ken Burns (1.00 → 1.06 over 12 s, alternate) and the muted preview ≥ 0.5 s after focus (3 s), fading in over 800 ms', async ({ page }) => {
-  await signIn(page, '?glass=full'); // previews are off on glass-lite
+test('hero: Ken Burns (1.00 → 1.06 over 12 s, alternate) and the muted preview on its own ~1.8 s after the hero shows, crossfading in over 350 ms', async ({ page }) => {
+  await signIn(page); // previews are off on glass-lite: the hero is checked on a fresh full-glass Home below
+  await page.goto('/?glass=full');
+  await expect(page.getByTestId('hero')).toBeVisible();
+  const t0 = Date.now();
   const kb = await page.evaluate(() => (document.querySelector('.hero-img.kenburns') as HTMLElement).getAnimations().map((a) => ({ name: (a as CSSAnimation).animationName, d: a.effect?.getTiming().duration, dir: a.effect?.getTiming().direction })));
   expect(kb).toContainEqual({ name: 'kenburns', d: 12000, dir: 'alternate' });
-  await expect(page.getByTestId('hero-play')).toHaveAttribute('data-focused', 'true');
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowLeft'); // fresh hero focus
-  const t0 = Date.now();
-  await page.waitForTimeout(1000);
-  await expect(page.getByTestId('hero-preview')).toHaveCount(0); // not before 3 s (HIG: never < 0.5 s)
-  await expect(page.getByTestId('hero-preview')).toHaveCount(1, { timeout: 6000 });
-  expect(Date.now() - t0).toBeGreaterThanOrEqual(2500);
-  // round 9: the preview layer is invisible until its player is really playing, then crossfades in over 600 ms
-  expect(await page.evaluate(() => [getComputedStyle(document.querySelector('.hero-preview')!).transitionProperty, getComputedStyle(document.querySelector('.hero-preview')!).transitionDuration])).toEqual(['opacity', '0.6s']);
-  await expect(page.locator('.hero-preview')).toHaveAttribute('data-phase', 'on', { timeout: 6000 });
+  await page.waitForTimeout(Math.max(0, 1000 - (Date.now() - t0)));
+  await expect(page.getByTestId('hero-preview')).toHaveCount(0); // not at 1 s (HIG: interactive video never < 0.5 s)
+  await expect(page.getByTestId('hero-preview')).toHaveCount(1, { timeout: 4000 });
+  expect(Date.now() - t0).toBeGreaterThanOrEqual(1700);
+  // round 11: the layer is invisible until the first decoded frame, then crossfades in over 350 ms
+  expect(await page.evaluate(() => [getComputedStyle(document.querySelector('.hero-preview')!).transitionProperty, getComputedStyle(document.querySelector('.hero-preview')!).transitionDuration])).toEqual(['opacity', '0.35s']);
+  await expect(page.locator('.hero-preview')).toHaveAttribute('data-phase', 'on', { timeout: 4000 });
 });
 
 test('sidebar open / close: 400 ms slide (sheet token), content dims (scrim 40 %) and shifts 24 px; reverses on close', async ({ page }) => {

@@ -10,13 +10,37 @@ RUN npm run build && npm prune --omit=dev
 
 FROM node:22-alpine
 # ffprobe: per-packet sizes of the cached head of a file (real VBR for smart start)
-RUN apk add --no-cache ffmpeg
+# ffmpeg: round 11 trailer previews (copy-mux of YouTube's H.264 + AAC into a fragmented MP4, no transcode)
+RUN apk add --no-cache ffmpeg ca-certificates
+# Round 11: yt-dlp resolves trailer URLs for the server-direct previews (server/src/previews.ts). A PINNED release,
+# verified against that release's SHA2-256SUMS *and* the hash pinned here — the build fails on any mismatch. The server
+# self-updates it daily into /cache/bin (verified the same way; PREVIEW_YTDLP_AUTOUPDATE=0 disables).
+ARG YTDLP_VERSION=2026.08.19
+ARG YTDLP_SHA256_AMD64=f3dec9cfeaf304cec98290fe41c6ad465d4b747d302473559643e7af24929722
+ARG YTDLP_SHA256_ARM64=17b164c4d258be92bb1ad146cb7c336b783aedb380814aabbcb7d52937f77e57
+ARG TARGETARCH
+RUN set -eu; \
+    case "${TARGETARCH:-amd64}" in \
+      arm64) asset=yt-dlp_musllinux_aarch64; pinned="$YTDLP_SHA256_ARM64" ;; \
+      *) asset=yt-dlp_musllinux; pinned="$YTDLP_SHA256_AMD64" ;; \
+    esac; \
+    base="https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}"; \
+    wget -qO /tmp/SHA2-256SUMS "$base/SHA2-256SUMS"; \
+    wget -qO /usr/local/bin/yt-dlp "$base/$asset"; \
+    listed="$(awk -v a="$asset" '$2 == a { print $1 }' /tmp/SHA2-256SUMS)"; \
+    [ -n "$listed" ] || { echo "yt-dlp: $asset not in SHA2-256SUMS" >&2; exit 1; }; \
+    [ "$listed" = "$pinned" ] || { echo "yt-dlp: SHA2-256SUMS ($listed) != pinned ($pinned)" >&2; exit 1; }; \
+    echo "$pinned  /usr/local/bin/yt-dlp" | sha256sum -c -; \
+    chmod 755 /usr/local/bin/yt-dlp; \
+    rm -f /tmp/SHA2-256SUMS; \
+    /usr/local/bin/yt-dlp --version
 ENV NODE_ENV=production \
     MODE=mock \
     PORT=8080 \
     HOST=0.0.0.0 \
     WEB_DIR=/app/dist/web \
-    CACHE_DIR=/cache
+    CACHE_DIR=/cache \
+    YTDLP_BIN=/usr/local/bin/yt-dlp
 WORKDIR /app
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules

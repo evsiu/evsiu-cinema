@@ -16,7 +16,7 @@ import { pointerLeave, pointerTilt } from '../nav/focusfx';
 import { Icon } from '../components/Icon';
 import { Art, AvailabilityMark, Badge, ErrorNote, ProgressBar, Seal, Spinner } from '../components/ui';
 import { Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
-import { previewsAllowed, TrailerPreview, useFocusDwell, usePreviewSound } from '../components/Preview';
+import { prefetchPreview, previewPosition, previewsAllowed, TITLE_DELAY_MS, TrailerPreview, useFocusDwell, usePreviewSound } from '../components/Preview';
 import { VolumeControl } from '../components/Volume';
 import { pageKeys, peekTitle } from '../data/pages';
 
@@ -125,10 +125,16 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   const getTarget = t.kind === 'show' ? nextEp ?? t.seasons?.find((x) => x.number > 0)?.episodes[0] : undefined;
   const needsGet = (getTarget?.availability ?? t.availability).state === 'ondemand';
   useInitialFocus(needsGet ? 'TITLE-get' : 'TITLE-play', [t.id]);
-  // a muted trailer crossfades into the backdrop after 3 s with focus (or the pointer) in the hero; leaves with it
+  // round 11: the trailer crossfades into the backdrop after 1 s with focus (or the pointer) in the hero — at once,
+  // continuing from the same moment, when the page was opened from a playing preview (Netflix); leaves with focus
   const heroRef = useRef<HTMLElement>(null);
   const { settings } = useApp();
-  const pvOn = useFocusDwell(heroRef, 3000, previewsAllowed(settings.autoplayPreviews));
+  const handoff = useRef<{ id: string; on: boolean }>({ id: '', on: false });
+  if (handoff.current.id !== t.id) handoff.current = { id: t.id, on: previewPosition(t.id, 5000) !== undefined };
+  const pvAllowed = previewsAllowed(settings.autoplayPreviews);
+  const pvOn = useFocusDwell(heroRef, handoff.current.on ? 0 : TITLE_DELAY_MS, pvAllowed);
+  // the decision and the server's pre-buffer while the 1 s runs
+  useEffect(() => void (pvAllowed && prefetchPreview(source, t, true)), [t.id, pvAllowed]); // eslint-disable-line react-hooks/exhaustive-deps
   const [pvStarted, setPvStarted] = useState(false);
   useEffect(() => void (pvOn && setPvStarted(true)), [pvOn]);
   const [pvPlaying, setPvPlaying] = useState(false);
@@ -206,7 +212,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
     <div className={`page title-page${enter ? '' : ' no-enter'}`} data-testid="title-page" data-title-id={t.id}>
       <div className="title-backdrop" aria-hidden="true">
         <Art image={t.backdrop} eager fb="backdrop" />
-        {pvStarted && <TrailerPreview t={t} active={pvOn} sound={pvSound.sound} volume={pvSound.volume} onSoundBlocked={pvSound.onBlocked} onPlaying={setPvPlaying} className="title-preview" testId="title-preview" />}
+        {pvStarted && <TrailerPreview key={t.id} t={t} active={pvOn} sound={pvSound.sound} volume={pvSound.volume} onSoundBlocked={pvSound.onBlocked} onPlaying={setPvPlaying} className="title-preview" testId="title-preview" />}
         <div className="scrim-left" />
         <div className="scrim-bottom" />
       </div>

@@ -99,7 +99,8 @@ html.kbd .fx.is-focused .fx-breathe {
   height: 100%;
   overflow: hidden;
   opacity: 0;
-  transition: opacity 600ms var(--ease);
+  /* round 11: revealed on the first decoded frame, 350 ms crossfade */
+  transition: opacity 350ms var(--ease);
   pointer-events: none;
 }
 .trailer-preview.tp-on {
@@ -121,7 +122,11 @@ html.kbd .fx.is-focused .fx-breathe {
   width: 100%;
   height: 100%;
   pointer-events: none;
-  transform: scale(1.08); /* edges of the player (and YouTube's edge chrome) stay outside the frame */
+  transform: scale(1.08); /* edges of the player stay outside the frame */
+}
+/* round 11: the YouTube fallback is cropped harder — its title bar (top) and logo (bottom right) fall outside the box */
+.tp-player.tp-yt-crop {
+  transform: scale(1.25);
 }
 .tp-player iframe,
 .tp-yt iframe {
@@ -151,6 +156,8 @@ html.kbd .fx.is-focused .fx-breathe {
   background: transparent;
   pointer-events: auto;
 }
+/* round 11: an expanded tile's panel never takes the pointer — the card under it keeps the hover */
+.tile-preview .tp-shield,
 .trailer-preview.tp-loading .tp-shield,
 .trailer-preview.tp-hidden .tp-shield,
 .trailer-preview.tp-out .tp-shield {

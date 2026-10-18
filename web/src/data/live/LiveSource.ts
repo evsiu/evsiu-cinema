@@ -11,7 +11,7 @@ import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../../../s
 import type { IndexEntry } from '../../../../shared/search/local-index';
 import type { MediaCaps } from '../../../../shared/quality/caps';
 import type {
-  AdminProfile, TrailerRef, AuditEntry, CreatedInvite, Invite, InvitePublic, Lane, LedgerExportFile, NewProfileInput, ProfileLimits, ProfilePatch, ProtectedTitleView, RecordingsData, RedeemInput, RemoteCommand,
+  AdminProfile, TrailerRef, PreviewStatus, AuditEntry, CreatedInvite, Invite, InvitePublic, Lane, LedgerExportFile, NewProfileInput, ProfileLimits, ProfilePatch, ProtectedTitleView, RecordingsData, RedeemInput, RemoteCommand,
   RemoteDevice, SeriesTimer, ServicePage, Timer, TwoFactorSetup, TwoFactorStatus, WarmInfo, WatchGroup, WatchTogether,
 } from '../../../../shared/types';
 import { linkSampler } from '../link';
@@ -281,6 +281,12 @@ export class LiveSource implements CinemaSource {
     const r = await this.call<{ trailer: TrailerRef | null }>(`/api/trailer/${kind}/${encodeURIComponent(id)}`);
     return r?.trailer ?? null;
   }
+  /** round 11: the server-direct preview clip (ready → a plain <video> on its URL; asking kicks its resolution) */
+  async getPreviewStatus(kind: TitleKind, id: string, opts: { prebuffer?: boolean } = {}): Promise<PreviewStatus | null> {
+    const r = await this.call<PreviewStatus>(`/api/preview/${kind}/${encodeURIComponent(id)}/status`, { query: { prebuffer: opts.prebuffer ? '1' : undefined }, background: true });
+    if (!r || typeof r.ready !== 'boolean') return null;
+    return r.url ? { ...r, url: this.base + r.url } : r;
+  }
   getPerson(id: string): Promise<Person> {
     return this.call(API.person(id));
   }
@@ -494,7 +500,7 @@ export class LiveSource implements CinemaSource {
     document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void this.syncNotifications());
   }
 
-  startPlayback(titleId: string, opts: { episodeId?: string; startSec?: number; audioIndex?: number; subtitleIndex?: number; burnInSubtitles?: boolean; extra?: string; lane?: Lane; maxBitrateMbps?: number; rClientMbps?: number } = {}): Promise<PlaybackSession> {
+  startPlayback(titleId: string, opts: { episodeId?: string; startSec?: number; audioIndex?: number; subtitleIndex?: number; burnInSubtitles?: boolean; extra?: string; lane?: Lane; maxBitrateMbps?: number; rClientMbps?: number; preview?: boolean } = {}): Promise<PlaybackSession> {
     // full capability profile (codecs, HDR, passthrough, network cap) → the BFF builds the Jellyfin DeviceProfile from it
     return this.call(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...opts, rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps: currentCaps() }), interactive: true });
   }

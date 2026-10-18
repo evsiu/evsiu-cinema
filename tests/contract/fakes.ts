@@ -332,6 +332,11 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     if (term) items = items.filter((i) => i.Name?.toLowerCase().includes(term.toLowerCase()));
     return { Items: items, TotalRecordCount: items.length, StartIndex: Number(q.get('startIndex') ?? 0) };
   });
+  // round 11: an item's local trailers (the item's own file stands in for its trailer)
+  jf.get<{ Params: { id: string } }>('/Items/:id/LocalTrailers', async (req) => {
+    const it = all().find((i) => i.Id === req.params.id);
+    return it && opts.localTrailers?.includes(it.Id!) ? [{ ...it, Name: `${it.Name} (Trailer)` }] : [];
+  });
   jf.get<{ Params: { id: string }; Querystring: { userId?: string } }>('/Items/:id', async (req, reply) => {
     const it = all().find((i) => i.Id === req.params.id);
     if (it && opts.localTrailers?.includes(it.Id!)) return { ...withUd(it, req.query.userId), LocalTrailerCount: 1 };
