@@ -7,7 +7,8 @@ const FILE = new URL('../dist-demo/index.html', import.meta.url);
 
 test('single-file demo runs MockSource from file:// (hash router, inlined media)', async ({ page }) => {
   expect(existsSync(FILE)).toBe(true);
-  expect(statSync(FILE).size).toBeLessThan(5 * 1024 * 1024);
+  // round 11: 257 Fluent Emoji avatars are inlined (~1.4 MB)
+  expect(statSync(FILE).size).toBeLessThan(6 * 1024 * 1024);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   const requests: string[] = [];
