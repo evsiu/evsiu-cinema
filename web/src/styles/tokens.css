@@ -101,8 +101,8 @@
 }
 
 :root {
-  --font-display: 'Jost', 'Futura', 'Avenir Next', sans-serif;
-  --font-ui: 'IBM Plex Sans', system-ui, sans-serif;
+  --font-display: 'Areal', Arial, 'Helvetica Neue', Helvetica, 'Liberation Sans', sans-serif;
+  --font-ui: 'Areal', Arial, 'Helvetica Neue', Helvetica, 'Liberation Sans', sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
   --gutter: 4rem; /* "ma": 64px at 1080p */
   --radius: 14px;
