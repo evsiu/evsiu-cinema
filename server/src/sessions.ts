@@ -170,6 +170,31 @@ export class SessionStore<S extends StoredSession> {
     return had || n > 0;
   }
 
+  /**
+   * A profile was edited (rename, kids limit): every session of it — in memory and stored — carries the new fields,
+   * so audit entries, "X is already watching" and the profile's own badge use the new name without a new sign-in.
+   * A rename is also the Jellyfin user name (Seerr look-ups, SyncPlay participants). Returns the stored rows updated.
+   */
+  refreshProfile(userId: string, patch: Partial<Profile>, username?: string): number {
+    for (const s of this.m.values()) {
+      if (s.userId !== userId) continue;
+      s.profile = { ...s.profile, ...patch };
+      if (username) s.username = username;
+    }
+    const rows = this.db.prepare('SELECT id_hash, profile FROM sessions WHERE user_id = ?').all(userId) as Rec[];
+    for (const r of rows) {
+      let p: Profile;
+      try {
+        p = { ...(JSON.parse(String(r.profile)) as Profile), ...patch };
+      } catch {
+        continue;
+      }
+      if (username) this.db.prepare('UPDATE sessions SET profile = ?, username = ? WHERE id_hash = ?').run(JSON.stringify(p), username, String(r.id_hash));
+      else this.db.prepare('UPDATE sessions SET profile = ? WHERE id_hash = ?').run(JSON.stringify(p), String(r.id_hash));
+    }
+    return rows.length;
+  }
+
   /** every session of a profile (profile deleted, password changed), except `keep`; returns the ids revoked in memory */
   revokeUser(userId: string, keep?: string): number {
     let n = 0;

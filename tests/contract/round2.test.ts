@@ -149,12 +149,20 @@ describe('Watch Together (SyncPlay)', () => {
     const n = fakes.calls.length;
     const list = (await app.inject({ method: 'GET', url: '/api/together', headers: H() })).json();
     expect(list).toEqual([{ id: 'g1', name: 'Movie night', participants: ['Edison'], state: 'Idle' }]);
-    await app.inject({ method: 'POST', url: '/api/together', headers: H(), payload: { name: 'Edison’s room' } });
+    // Jellyfin < 10.9 answers POST /SyncPlay/New with 204: the BFF finds the new group (named so, with us in it)
+    const made = (await app.inject({ method: 'POST', url: '/api/together', headers: H(), payload: { name: 'Edison’s room' } })).json();
+    expect(made).toEqual({ id: 'g2', name: 'Edison’s room', participants: ['Edison'], state: 'Idle' });
     await app.inject({ method: 'POST', url: '/api/together/g1/join', headers: H() });
-    for (const body of [{ cmd: 'queue', itemId: IDS.meridian, positionSec: 30 }, { cmd: 'pause' }, { cmd: 'unpause' }, { cmd: 'seek', positionSec: 120 }, { cmd: 'leave' }])
+    for (const body of [{ cmd: 'queue', itemId: IDS.meridian, positionSec: 30 }, { cmd: 'pause' }, { cmd: 'unpause' }, { cmd: 'seek', positionSec: 120 }, { cmd: 'buffering', positionSec: 120, isPlaying: true, playlistItemId: 'pl-1' }, { cmd: 'ready', positionSec: 121, isPlaying: true, playlistItemId: 'pl-1' }, { cmd: 'leave' }])
       expect((await app.inject({ method: 'POST', url: '/api/together/command', headers: H(), payload: body })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'POST', url: '/api/together/command', headers: H(), payload: { cmd: 'explode' } })).statusCode).toBe(400);
     const calls = since(n);
-    expect(find(calls, 'jellyfin', 'GET', '/SyncPlay/List')).toHaveLength(1);
+    expect(find(calls, 'jellyfin', 'GET', '/SyncPlay/List')).toHaveLength(2);
+    // SyncPlay readiness (ReadyRequestDto / BufferRequestDto): When, PositionTicks, IsPlaying, PlaylistItemId
+    expect(find(calls, 'jellyfin', 'POST', '/SyncPlay/Buffering')[0].body).toMatchObject({ PositionTicks: 1_200_000_000, IsPlaying: true, PlaylistItemId: 'pl-1' });
+    const ready = find(calls, 'jellyfin', 'POST', '/SyncPlay/Ready')[0].body as { When: string; PositionTicks: number; IsPlaying: boolean; PlaylistItemId: string };
+    expect(ready).toMatchObject({ PositionTicks: 1_210_000_000, IsPlaying: true, PlaylistItemId: 'pl-1' });
+    expect(Date.now() - Date.parse(ready.When)).toBeLessThan(10_000);
     expect(find(calls, 'jellyfin', 'POST', '/SyncPlay/New')[0].body).toEqual({ GroupName: 'Edison’s room' });
     expect(find(calls, 'jellyfin', 'POST', '/SyncPlay/Join')[0].body).toEqual({ GroupId: 'g1' });
     expect(find(calls, 'jellyfin', 'POST', '/SyncPlay/SetNewQueue')[0].body).toEqual({ PlayingQueue: [IDS.meridian], PlayingItemPosition: 0, StartPositionTicks: 300_000_000 });

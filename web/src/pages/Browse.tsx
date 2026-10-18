@@ -5,7 +5,7 @@ import type { BrowseFilters, TitleSummary } from '../../../shared/types';
 import { useApp, useData } from '../app/context';
 import { GenreTile, TitleGrid } from '../components/cards';
 import { Icon } from '../components/Icon';
-import { Spinner } from '../components/ui';
+import { ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { CollectionsStrip } from '../components/SeasonalHub';
 
@@ -42,7 +42,7 @@ export function BrowsePage() {
   const [params, setParams] = useSearchParams();
   const f = parseFilters(params);
   const key = params.toString();
-  const { data } = useData(() => source.browse(f), [key, profile?.id], `browse:${key}`);
+  const { data, error, reload } = useData(() => source.browse(f), [key, profile?.id], `browse:${key}`);
   // the whole catalog, a page at a time: page 1 from useData, further pages appended by "Load more" (focus it with the
   // D-pad, click it, or just scroll near it — the sentinel loads the next page ahead of time)
   const [list, setList] = useState<{ items: TitleSummary[]; page: number; hasMore: boolean } | null>(null);
@@ -135,7 +135,7 @@ export function BrowsePage() {
       <p className="result-count" data-testid="result-count">
         {data ? `${data.total} titles` : ' '}
       </p>
-      {data && list ? <TitleGrid items={list.items} focusPrefix="BROWSE" empty="No titles match these filters." /> : <Spinner />}
+      {data && list ? <TitleGrid items={list.items} focusPrefix="BROWSE" empty="No titles match these filters." /> : error ? <ErrorNote error={error} retry={reload} /> : <Spinner />}
       {list?.hasMore && (
         <FocusSection focusKey="BROWSE-more" className="browse-more" row style={{ display: 'flex', justifyContent: 'center', padding: '1.5rem var(--gutter) 3rem' }}>
           <div ref={sentinel} aria-hidden="true" />

@@ -8,6 +8,8 @@ import { Icon } from '../components/Icon';
 import { Art, AvailabilityMark, EmptyState, ErrorNote, ProgressBar, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { pageKeys } from '../data/pages';
+import { multiviewIdFor, sportsEventAction } from '../../../shared/live/guide';
+import type { SportsEvent } from '../../../shared/types';
 
 export function GenrePage() {
   const { id } = useParams();
@@ -34,23 +36,33 @@ export function GenrePage() {
 
 export function MyListPage() {
   const { source, profile } = useApp();
-  const { data } = useData(() => source.getMyList(), [profile?.id], pageKeys.mylist());
+  const { data, error, reload } = useData(() => source.getMyList(), [profile?.id], pageKeys.mylist());
   useInitialFocus(data?.length ? 'MYLIST-0' : null, [!!data]);
   return (
     <div className="page mylist-page" data-testid="mylist-page">
       <h1 className="page-title">My List</h1>
       <p className="muted page-sub">Titles on your NAS are saved as Jellyfin favorites; on-demand titles go to your Seerr watchlist.</p>
-      {data ? <TitleGrid items={data} focusPrefix="MYLIST" empty="Add titles with + and they will wait for you here." /> : <Spinner />}
+      {data ? <TitleGrid items={data} focusPrefix="MYLIST" empty="Add titles with + and they will wait for you here." /> : error ? <ErrorNote error={error} retry={reload} /> : <Spinner />}
     </div>
   );
 }
 
 export function SportsPage() {
-  const { source, settings, setSettings } = useApp();
+  const { source, settings, setSettings, toast } = useApp();
   const nav = useNavigate();
-  const { data } = useData(() => source.getSports(), [], pageKeys.sports());
+  const { data, error, reload } = useData(() => source.getSports(), [], pageKeys.sports());
   useInitialFocus(data?.length ? 'SPORT-0' : null, [!!data]);
+  if (error && !data) return <ErrorNote error={error} retry={reload} />;
   if (!data) return <Spinner />;
+  // a live game tunes its channel, a recording plays, a fixture that isn't on the NAS says when it airs (no 400/409)
+  const open = (e: SportsEvent) => {
+    const a = sportsEventAction(e);
+    if (a.kind === 'channel') nav(`/play/${encodeURIComponent(a.channelId)}?channel=1`);
+    else if (a.kind === 'play') nav(`/play/${encodeURIComponent(a.titleId)}?event=1`);
+    else toast(a.message, 'info');
+  };
+  // Multiview plays channel ids for live games and title ids for recordings — never a Sportarr fixture id
+  const mvIds = [...new Set(data.filter((e) => e.status !== 'upcoming').map((e) => multiviewIdFor(e)).filter((x): x is string => !!x))];
   const groups = [
     { k: 'live', label: 'Live now' },
     { k: 'upcoming', label: 'Upcoming' },
@@ -65,10 +77,10 @@ export function SportsPage() {
         <Focusable className="chip" onEnter={() => setSettings({ ...settings, spoilerFree: !settings.spoilerFree })} testId="spoiler-toggle" selected={!settings.spoilerFree}>
           <Icon name="eye" size={16} /> Scores {settings.spoilerFree ? 'hidden' : 'shown'}
         </Focusable>
-        {data.filter((e) => e.status !== 'upcoming').length > 1 && (
+        {mvIds.length > 1 && (
           <Focusable
             className="chip"
-            onEnter={() => nav(`/multiview?ids=${data.filter((e) => e.status !== 'upcoming').map((e) => encodeURIComponent(e.id)).join(',')}`)}
+            onEnter={() => nav(`/multiview?ids=${mvIds.map(encodeURIComponent).join(',')}`)}
             testId="multiview-open"
           >
             <Icon name="grid4" size={16} /> Multiview
@@ -88,7 +100,7 @@ export function SportsPage() {
               {items.map((e) => {
                 const i = idx++;
                 return (
-                  <Focusable key={e.id} as="div" focusKey={`SPORT-${i}`} className="card land-card event-card" onEnter={() => nav(e.channel?.live ? `/play/${encodeURIComponent(e.channel.id)}?channel=1` : `/play/${e.id}?event=1`)} testId={`event-${e.id}`}>
+                  <Focusable key={e.id} as="div" focusKey={`SPORT-${i}`} className="card land-card event-card" onEnter={() => open(e)} testId={`event-${e.id}`}>
                     <div className="card-art land">
                       <Art image={e.art} />
                       <div className="land-scrim" />
@@ -124,6 +136,26 @@ export function SportsPage() {
 }
 
 export function DownloadsPage() {
+  const { source } = useApp();
+  const nav = useNavigate();
+  // live mode has no offline downloader (FEATURES.md: known gap) — say what Get does instead of an empty list
+  if (source.mode === 'live') {
+    return (
+      <div className="page downloads-page" data-testid="downloads-page">
+        <h1 className="page-title">Downloads</h1>
+        <EmptyState
+          title="Offline downloads aren’t available here"
+          body="Titles you Get are saved to your NAS and play from there — they show as Preparing, then Ready, on their own pages and in My List."
+          primary={{ label: 'Open My List', onEnter: () => nav('/mylist'), testId: 'downloads-mylist' }}
+          testId="downloads-live"
+        />
+      </div>
+    );
+  }
+  return <DownloadsList />;
+}
+
+function DownloadsList() {
   const { source } = useApp();
   const nav = useNavigate();
   const [list, setList] = useState(source.getDownloads());

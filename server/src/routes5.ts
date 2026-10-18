@@ -133,6 +133,7 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
   app.patch<{ Params: { id: string }; Body: Record<string, unknown> }>('/api/admin/profiles/:id', async (req) => {
     const s = adminSession(req);
     const before = req.body && 'kidsMax' in req.body ? (await admin.list().catch(() => [] as AdminProfile[])).find((x) => x.id === req.params.id) : undefined;
+    const beforeName = [...catalog.sessions.values()].find((x) => x.userId === req.params.id)?.profile.name;
     const p = await admin.update(actorOf(req, s), req.params.id, req.body);
     syncSessions(p);
     const kidsChanged = !!req.body && 'kidsMax' in req.body && (!before || before.isKids !== p.isKids || (before.maxCert ?? null) !== (p.maxCert ?? null));
@@ -140,6 +141,9 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
     // Security review 2026-10: so does a changed kids limit — sessions carry the profile as it was at sign-in, and a
     // profile just made a kids profile must not keep browsing as an adult until its session expires
     if (req.body && ('pin' in req.body || kidsChanged)) revoke(req.params.id, s.id);
+    // audit fix: sessions of the edited profile used to keep the old name until they signed in again
+    const renamed = typeof req.body?.name === 'string' && p.name !== beforeName;
+    catalog.sessions.refreshProfile(req.params.id, { name: p.name, isKids: p.isKids, maxCert: p.maxCert }, renamed ? p.name : undefined);
     return p;
   });
   // round 11: name and picture — every profile for itself (`me` or its own id); the admin for anyone. PIN, limits and

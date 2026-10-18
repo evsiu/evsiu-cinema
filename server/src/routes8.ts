@@ -14,7 +14,7 @@ import { randomUUID } from 'node:crypto';
 import type { StatusResponse } from '../../shared/api';
 import { linkSportsToGuide } from '../../shared/live/guide';
 import { stageFromArr, withStage } from '../../shared/prepare-stage';
-import type { AppNotification, HomeData, Lane, Rating, Row, SportsEvent, TitleDetail, TitleSummary } from '../../shared/types';
+import type { AppNotification, HomeData, Lane, Rating, Row, SportsEvent, TitleDetail, TitleKind, TitleSummary } from '../../shared/types';
 import { ArrStatus, arrStatusConfigFromEnv } from './arrstatus';
 import type { LiveCatalog, Session } from './catalog';
 import type { Config } from './config';
@@ -50,15 +50,29 @@ export interface Watch {
   season?: number;
   episodeId?: string;
   name?: string;
+  /** the title's kind (from the client): notification links open /title/<kind>/<id> without guessing */
+  kind?: TitleKind;
   seerrUser?: number;
   createdAt: number;
   notifiedAt?: number;
+}
+
+/** a title's kind from the client, else what its id says (tmdb-tv-… is a show); jf-… ids can't tell */
+export function kindFor(titleId: string, given?: unknown): TitleKind | undefined {
+  if (given === 'movie' || given === 'show') return given;
+  const pid = parseTitleId(titleId);
+  return pid?.src === 'tmdb' ? (pid.kind === 'tv' ? 'show' : 'movie') : undefined;
 }
 
 /** ratings, ready-watches, notifications and push subscriptions in the state DB (backed up nightly with the ledger) */
 export class Live8Store {
   constructor(readonly db: DatabaseSync) {
     db.exec(SCHEMA);
+    // audit fix: the title's kind travels with the watch and its notification (older databases get the column)
+    for (const table of ['c8_watch', 'c8_notifications']) {
+      const cols = (db.prepare(`PRAGMA table_info(${table})`).all() as Rec[]).map((c) => String(c.name));
+      if (!cols.includes('kind')) db.exec(`ALTER TABLE ${table} ADD COLUMN kind TEXT`);
+    }
   }
   rating(profile: string, titleId: string): Rating | undefined {
     const r = this.db.prepare('SELECT rating FROM c8_ratings WHERE profile = ? AND title_id = ?').get(profile, titleId) as Rec | undefined;
@@ -70,8 +84,8 @@ export class Live8Store {
   }
   addWatch(w: Watch): void {
     this.db
-      .prepare('INSERT INTO c8_watch (profile, title_id, lane, season, episode_id, name, seerr_user, created_at, notified_at) VALUES (?,?,?,?,?,?,?,?,NULL) ON CONFLICT(profile, title_id, lane) DO UPDATE SET season = excluded.season, episode_id = excluded.episode_id, name = excluded.name, seerr_user = excluded.seerr_user, created_at = excluded.created_at, notified_at = NULL')
-      .run(w.profile, w.titleId, w.lane, w.season ?? null, w.episodeId ?? null, w.name ?? null, w.seerrUser ?? null, w.createdAt);
+      .prepare('INSERT INTO c8_watch (profile, title_id, lane, season, episode_id, name, seerr_user, created_at, notified_at, kind) VALUES (?,?,?,?,?,?,?,?,NULL,?) ON CONFLICT(profile, title_id, lane) DO UPDATE SET season = excluded.season, episode_id = excluded.episode_id, name = excluded.name, seerr_user = excluded.seerr_user, created_at = excluded.created_at, notified_at = NULL, kind = excluded.kind')
+      .run(w.profile, w.titleId, w.lane, w.season ?? null, w.episodeId ?? null, w.name ?? null, w.seerrUser ?? null, w.createdAt, w.kind ?? null);
   }
   removeWatch(profile: string, titleId: string): void {
     this.db.prepare('DELETE FROM c8_watch WHERE profile = ? AND title_id = ?').run(profile, titleId);
@@ -80,6 +94,7 @@ export class Live8Store {
     return (this.db.prepare('SELECT * FROM c8_watch WHERE notified_at IS NULL ORDER BY created_at').all() as Rec[]).map((r) => ({
       profile: String(r.profile), titleId: String(r.title_id), lane: (r.lane === 'best' ? 'best' : 'now') as Lane, season: r.season == null ? undefined : Number(r.season), episodeId: r.episode_id == null ? undefined : String(r.episode_id),
       name: r.name == null ? undefined : String(r.name), seerrUser: r.seerr_user == null ? undefined : Number(r.seerr_user), createdAt: Number(r.created_at),
+      kind: r.kind === 'movie' || r.kind === 'show' ? r.kind : undefined,
     }));
   }
   watching(profile: string, titleId: string): boolean {
@@ -93,13 +108,13 @@ export class Live8Store {
     this.db.prepare('DELETE FROM c8_watch WHERE (notified_at IS NOT NULL AND notified_at < ?) OR created_at < ?').run(now - 30 * 86_400_000, now - 60 * 86_400_000);
     this.db.prepare('DELETE FROM c8_notifications WHERE at < ?').run(now - 60 * 86_400_000);
   }
-  addNotification(profile: string, titleId: string, message: string, at = Date.now()): AppNotification {
+  addNotification(profile: string, titleId: string, message: string, at = Date.now(), kind?: TitleKind): AppNotification {
     const id = randomUUID();
-    this.db.prepare('INSERT INTO c8_notifications (id, profile, title_id, message, at, read) VALUES (?,?,?,?,?,0)').run(id, profile, titleId, message, at);
-    return { id, titleId, message, at: new Date(at).toISOString(), read: false };
+    this.db.prepare('INSERT INTO c8_notifications (id, profile, title_id, message, at, read, kind) VALUES (?,?,?,?,?,0,?)').run(id, profile, titleId, message, at, kind ?? null);
+    return { id, titleId, ...(kind ? { kind } : {}), message, at: new Date(at).toISOString(), read: false };
   }
   notifications(profile: string, limit = 50): AppNotification[] {
-    return (this.db.prepare('SELECT * FROM c8_notifications WHERE profile = ? ORDER BY at DESC LIMIT ?').all(profile, limit) as Rec[]).map((r) => ({ id: String(r.id), titleId: String(r.title_id), message: String(r.message), at: new Date(Number(r.at)).toISOString(), read: !!Number(r.read) }));
+    return (this.db.prepare('SELECT * FROM c8_notifications WHERE profile = ? ORDER BY at DESC LIMIT ?').all(profile, limit) as Rec[]).map((r) => ({ id: String(r.id), titleId: String(r.title_id), ...(r.kind === 'movie' || r.kind === 'show' ? { kind: r.kind as TitleKind } : {}), message: String(r.message), at: new Date(Number(r.at)).toISOString(), read: !!Number(r.read) }));
   }
   markRead(profile: string): void {
     this.db.prepare('UPDATE c8_notifications SET read = 1 WHERE profile = ?').run(profile);
@@ -163,12 +178,12 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
 
   const notifyReady = async (w: Watch): Promise<void> => {
     const name = w.name || 'Your title';
-    const n = store.addNotification(w.profile, w.titleId, `${name} is ready to watch${w.lane === 'best' ? ' in Best quality' : ''}`);
+    const kind = kindFor(w.titleId, w.kind);
+    const n = store.addNotification(w.profile, w.titleId, `${name} is ready to watch${w.lane === 'best' ? ' in Best quality' : ''}`, Date.now(), kind);
     store.markNotified(w);
     catalog.state.audit.add({ actor: w.profile, action: 'notify.ready', target: w.titleId, ok: true });
     if (!pushOn) return;
-    const pid = parseTitleId(w.titleId);
-    const url = `/title/${pid?.src === 'tmdb' && pid.kind === 'tv' ? 'show' : 'movie'}/${encodeURIComponent(w.titleId)}`;
+    const url = `/title/${kind ?? 'movie'}/${encodeURIComponent(w.titleId)}`;
     for (const sub of store.pushFor(w.profile)) {
       const r = await sendPush(sub, { title: 'Ready to watch', body: n.message, url, tag: w.titleId, id: n.id }, keys(), subject, d.fetchImpl).catch(() => null);
       if (r?.gone) store.removePush(sub.endpoint);
@@ -200,11 +215,11 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
   tick.unref();
 
   // ---------- routes ----------
-  app.post<{ Body: { titleId?: string; lane?: Lane; season?: number; episodeId?: string; title?: string } }>(API8.notify, async (req) => {
+  app.post<{ Body: { titleId?: string; lane?: Lane; season?: number; episodeId?: string; title?: string; kind?: TitleKind } }>(API8.notify, async (req) => {
     const s = d.session(req);
     const b = req.body ?? {};
     if (!b.titleId || !parseTitleId(b.titleId)) throw new HttpError(400, 'Bad title id');
-    store.addWatch({ profile: s.userId, titleId: b.titleId, lane: b.lane === 'best' ? 'best' : 'now', season: Number.isInteger(b.season) ? b.season : undefined, episodeId: typeof b.episodeId === 'string' ? b.episodeId.slice(0, 120) : undefined, name: typeof b.title === 'string' ? b.title.slice(0, 200) : undefined, seerrUser: s.seerrUserId, createdAt: Date.now() });
+    store.addWatch({ profile: s.userId, titleId: b.titleId, lane: b.lane === 'best' ? 'best' : 'now', season: Number.isInteger(b.season) ? b.season : undefined, episodeId: typeof b.episodeId === 'string' ? b.episodeId.slice(0, 120) : undefined, name: typeof b.title === 'string' ? b.title.slice(0, 200) : undefined, kind: kindFor(b.titleId, b.kind), seerrUser: s.seerrUserId, createdAt: Date.now() });
     return { ok: true, push: pushOn };
   });
   app.delete<{ Params: { id: string } }>('/api/notify/:id', async (req) => (store.removeWatch(d.session(req).userId, req.params.id), { ok: true }));
@@ -272,7 +287,9 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     },
     title(s, t) {
       const r = store.rating(s.userId, t.id);
-      return r && !t.user?.rating ? { ...t, user: { ...t.user, rating: r } } : t;
+      const rated = r && !t.user?.rating ? { ...t, user: { ...t.user, rating: r } } : t;
+      // a pending "Notify me": the title page offers Cancel (DELETE /api/notify/:id)
+      return store.watching(s.userId, t.id) ? { ...rated, user: { ...rated.user, notify: true } } : rated;
     },
     async home(s, h) {
       const row = await leavingRow(s).catch(() => null);

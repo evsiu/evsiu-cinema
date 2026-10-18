@@ -105,10 +105,17 @@ function useHashRouter(): boolean {
   return import.meta.env.VITE_DEMO === '1' || import.meta.env.VITE_ROUTER === 'hash' || (typeof location !== 'undefined' && location.protocol === 'file:');
 }
 
+/** the admin screens a scoped admin elevation (Who's watching → Manage / Add profile) is good for */
+export const ADMIN_SCOPE_RE = /^\/profiles\/(new|edit\/|manage)/;
+
 function Shell() {
-  const { profile, toasts } = useApp();
+  const { profile, toasts, source } = useApp();
   const loc = useLocation();
   const nav = useNavigate();
+  // leaving the manage screens ends the scoped admin session; the device's viewer was never replaced
+  useEffect(() => {
+    if (!ADMIN_SCOPE_RE.test(loc.pathname)) source.endAdmin?.();
+  }, [loc.pathname, source]);
   const bare = loc.pathname.startsWith('/play') || loc.pathname.startsWith('/profiles') || loc.pathname.startsWith('/multiview') || loc.pathname.startsWith('/invite');
 
   useEffect(() => {
