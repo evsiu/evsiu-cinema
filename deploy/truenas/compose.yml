@@ -53,6 +53,10 @@ services:
       TRUSTED_PROXIES: 192.168.12.90/32,172.16.0.0/12,127.0.0.0/8
       LAN_CIDRS: 192.168.12.0/24
       REQUIRE_ADMIN_2FA: "true"
+      # security review 2026-10 (docs/SECURITY-REVIEW-2026-10.md): verify the Cloudflare Access JWT on the tunnel
+      CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:-}   # e.g. evsiu  (evsiu.cloudflareaccess.com)
+      CF_ACCESS_AUD: ${CF_ACCESS_AUD:-}                   # the Access application's AUD tag
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}                   # extra host names besides PUBLIC_URL, IPs, *.ts.net (DNS-rebinding guard)
       TUNNEL_STREAMING: block
       REQUIRE_ACCESS_ON_TUNNEL: "true"
       DEFAULT_MAX_STREAMS: "2"

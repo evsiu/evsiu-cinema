@@ -122,7 +122,15 @@ export class ProfileAdmin {
       throw new HttpError(502, `Jellyfin didn't create the user: ${(e as Error).message}`);
     }
     const id = user.Id!;
-    await this.applyPolicy(id, user.Policy, { kidsMax: input.kidsMax ?? null, limits });
+    // security review 2026-10: a user Jellyfin made with its default policy (no rating limit, no stream limit) must not
+    // survive a failed policy write — the caller sees an error, and an invite gives its use back
+    try {
+      await this.applyPolicy(id, user.Policy, { kidsMax: input.kidsMax ?? null, limits });
+    } catch (e) {
+      await this.jf.deleteUser(id).catch(() => undefined);
+      this.audit(actor, 'profile.create', name, false, { error: (e as Error).message, invite: via?.inviteId, rolledBack: true });
+      throw new HttpError(502, 'Jellyfin didn’t accept the profile’s limits; nothing was created.');
+    }
     await this.setAvatar(id, avatar).catch(() => undefined);
     const seerrUser = await this.importSeerr(id, limits);
     const meta = this.state.setMeta(id, { avatar, hasImage: false, ...limits, seerrUser, createdBy: actor?.id ?? (via?.inviteId ? `invite:${via.inviteId}` : undefined), createdAt: this.now(), inviteId: via?.inviteId });

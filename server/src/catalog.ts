@@ -269,6 +269,33 @@ export class LiveCatalog {
   }
   private seerrUserLookups = new Map<string, Promise<number | undefined>>();
 
+  /**
+   * Security review 2026-10: Seerr writes (requests, watchlist) act as the profile's own Seerr user, whose quotas and
+   * 4K permission Seerr enforces. Without an id the API key would act as its owner — the admin — so a profile whose
+   * Seerr link isn't known (lookup timed out at sign-in, import failed) could request without limits. The admin may
+   * still act as the key's owner; everyone else waits for the link.
+   */
+  async seerrActor(s: Session): Promise<number | undefined> {
+    if (s.seerrUserId !== undefined) return s.seerrUserId;
+    const key = s.username.toLowerCase();
+    if (this.seerrUsers.has(key) && this.seerrUsers.get(key) === undefined) this.seerrUsers.delete(key);
+    const id = await this.seerrUserFor(s.username).catch(() => undefined);
+    if (id !== undefined) {
+      s.seerrUserId = id;
+      if (this.sessions.get(s.id) === s) this.sessions.save(s);
+      return id;
+    }
+    if (s.profile.isAdmin) return undefined;
+    throw new HttpError(403, 'This profile isn’t linked to a Seerr user yet, so it can’t request titles. Ask the admin to import it in Seerr.', undefined, 'seerr_user_missing');
+  }
+
+  /** kids: requests / Gets only for titles whose US certification is known and within the ceiling */
+  private async assertKidsRequestable(s: Session, kind: 'movie' | 'tv', tmdbId: number): Promise<void> {
+    if (!s.profile.isKids) return;
+    const cert = this.merged ? await this.merged.certification(kind, tmdbId).catch(() => '') : '';
+    if (!allowedForProfile({ cert }, s.profile)) throw new HttpError(403, 'This title is not available on this profile', undefined, 'kids_blocked');
+  }
+
   /** forget the TMDB → Jellyfin index (next read rebuilds it; Maintainerr / imports changed the library) */
   invalidateIndex(): void {
     this.index = null;
@@ -843,7 +870,7 @@ export class LiveCatalog {
       const r = await this.cs!.recommendations(pid.kind, pid.tmdbId, s.seerrUserId).catch(() => null);
       return await this.kidsSafe(s, r ? await this.mapSeerr(r.results, s) : []);
     }
-    if (pid.src === 'jf') return (await this.jf.similar(s.token, s.userId, pid.itemId)).map(fromJellyfin);
+    if (pid.src === 'jf') return this.kidsSafe(s, (await this.jf.similar(s.token, s.userId, pid.itemId)).map(fromJellyfin));
     return [];
   }
 
@@ -989,8 +1016,9 @@ export class LiveCatalog {
       return 'jellyfin';
     }
     if (pid.src !== 'tmdb' || !this.seerr) throw new HttpError(503, 'Seerr is not configured');
-    if (on) await this.seerr.addToWatchlist({ tmdbId: pid.tmdbId, mediaType: pid.kind }, s.seerrUserId);
-    else await this.seerr.removeFromWatchlist(pid.tmdbId, pid.kind, s.seerrUserId);
+    const actor = await this.seerrActor(s);
+    if (on) await this.seerr.addToWatchlist({ tmdbId: pid.tmdbId, mediaType: pid.kind }, actor);
+    else await this.seerr.removeFromWatchlist(pid.tmdbId, pid.kind, actor);
     this.touchHome(s.userId);
     return 'seerr';
   }
@@ -1027,15 +1055,20 @@ export class LiveCatalog {
     // round 9: one episode → Sonarr, that episode only ("Get season" sends seasons and keeps the Seerr path)
     if (episodeId) return this.getEpisode(s, titleId, episodeId, lane, 'get');
     if (!this.seerr) throw new HttpError(503, 'Seerr is not configured');
+    await this.assertKidsRequestable(s, pid.kind, pid.tmdbId);
+    const actor = await this.seerrActor(s);
     try {
       // "Best quality" goes to Seerr's 4K server (radarr4k/sonarr4k: remux + lossless audio); "Play now" to the standard one
-      await this.seerr.createRequest({ mediaType: pid.kind, mediaId: pid.tmdbId, ...(pid.kind === 'tv' ? { seasons: seasons?.length ? seasons : 'all' } : {}), is4k: lane === 'best' }, s.seerrUserId);
+      await this.seerr.createRequest({ mediaType: pid.kind, mediaId: pid.tmdbId, ...(pid.kind === 'tv' ? { seasons: seasons?.length ? seasons : 'all' } : {}), is4k: lane === 'best' }, actor);
       this.cache.invalidate(`seerr:${pid.kind === 'movie' ? 'movie' : 'tv'}:`);
       this.cache.invalidate(`seerrreq:${s.seerrUserId}`);
       this.touchHome(s.userId);
     } catch (e) {
+      const st = e instanceof Error && 'status' in e ? (e as { status: number }).status : 0;
+      // Seerr's own per-user checks (quota, 4K permission): a clear answer, not Seerr's raw error text
+      if (st === 403) throw new HttpError(403, lane === 'best' ? 'This profile can’t request the Best-quality (4K) version, or its request limit is used up.' : 'This profile’s request limit is used up for now.', undefined, 'request_budget');
       // 409: already requested — fine, we just poll
-      if (!(e instanceof Error && 'status' in e && (e as { status: number }).status === 409)) throw e;
+      if (st !== 409) throw e;
     }
     return this.status(s, titleId, lane);
   }
@@ -1100,6 +1133,8 @@ export class LiveCatalog {
     if (!itemId) throw new HttpError(409, lane === 'best' ? 'The Best-quality version is not on the NAS yet' : 'Not on the NAS yet');
     // the title page / dwell hint usually fetched this item seconds ago (30 s per-user cache; reports invalidate it)
     const top = await this.jf.itemCached(s.token, s.userId, itemId);
+    // (kids: before anything else — the trailer of a title a kid may not see is not played either)
+    if (s.profile.isKids) await this.assertKidsPlayable(s, top);
     let label = top.Name ?? '';
     let subtitle: string | undefined;
     let next: PlaybackSession['next'];
@@ -1123,6 +1158,10 @@ export class LiveCatalog {
       if (n) next = { titleId, episodeId: `jfep-${n.Id}`, label: `S${n.ParentIndexNumber ?? 1} · E${n.IndexNumber ?? 0}  ${n.Name ?? ''}`, still: jfImg(n.Id, 'Primary', n.ImageTags?.Primary, 640) ?? { kind: 'proc', seed: n.Id ?? '', label: n.Name ?? '', variant: 'still' } };
     }
     const item = itemId === top.Id ? top : await this.jf.itemCached(s.token, s.userId, itemId);
+    // security review 2026-10: kids playback is checked here too, not only by Jellyfin's parental rating (which lets
+    // unrated items through): the title's certification must be known and within the ceiling; a channel must be one
+    // of the profile's (kids) channels
+    if (s.profile.isKids && item !== top) await this.assertKidsPlayable(s, top, item);
     // the ledger knows where this profile was even if the item is new (evicted, re-requested, re-imported)
     const meta = o.extra === 'trailer' ? null : this.progress.metaFor(item, top.Type === BaseItemKind.Series ? top : undefined);
     // the ledger check (and its write-back) runs in parallel with PlaybackInfo; Jellyfin only uses the start position
@@ -1288,6 +1327,33 @@ export class LiveCatalog {
     this.activeStreams.set(s.userId, m);
   }
 
+  /** play sessions that reported `stop` (a trailing range request right after doesn't count as a screen again) */
+  private stoppedAt = new Map<string, number>();
+  /** the stream proxy saw bytes for this play: it counts as a screen whether or not its player sends reports */
+  streamActive(s: Session, playSessionId: string): void {
+    const stop = this.stoppedAt.get(playSessionId);
+    if (stop !== undefined && Date.now() - stop < 20_000) return;
+    this.stoppedAt.delete(playSessionId);
+    const m = this.activeStreams.get(s.userId) ?? new Map<string, number>();
+    m.set(playSessionId, Date.now());
+    this.activeStreams.set(s.userId, m);
+  }
+
+  /** kids: a title's certification must be known and within the ceiling; channels must be in the kids line-up */
+  private async assertKidsPlayable(s: Session, top: BaseItemDto, item?: BaseItemDto): Promise<void> {
+    const deny = () => new HttpError(403, 'This title is not available on this profile', undefined, 'kids_blocked');
+    if (top.Type === BaseItemKind.TvChannel) {
+      const guide = await this.liveTv.guide({ token: s.token, userId: s.userId, isKids: true }, 1).catch(() => []);
+      if (!guide.some((c) => c.id === `jf-${top.Id}`)) throw deny();
+      return;
+    }
+    let cert = top.OfficialRating ?? undefined;
+    const tmdb = Number(top.ProviderIds?.Tmdb);
+    if (!cert && tmdb && this.merged) cert = (await this.merged.certification(top.Type === BaseItemKind.Series ? 'tv' : 'movie', tmdb).catch(() => '')) || undefined;
+    if (!allowedForProfile({ cert }, s.profile)) throw deny();
+    if (item && item !== top && item.OfficialRating && !allowedForProfile({ cert: item.OfficialRating }, s.profile)) throw deny();
+  }
+
   /** at most `maxStreams` plays at once per profile (a play counts while it reported in the last 90 s) */
   private checkStreams(s: Session) {
     const max = this.state.meta(s.userId)?.maxStreams ?? (s.profile.isAdmin ? 0 : this.cfg.profileDefaults.maxStreams);
@@ -1426,6 +1492,7 @@ export class LiveCatalog {
     if (reason === 'title-open' || reason === 'play-focus') throw new HttpError(400, `Pre-warm reason "${reason}" is no longer accepted: nothing is fetched until you choose Get.`);
     const pid = parseTitleId(titleId);
     if (!pid || pid.src !== 'tmdb' || !this.seerr) return 'skipped';
+    if (s.profile.isKids && (await this.assertKidsRequestable(s, pid.kind, pid.tmdbId).then(() => false, () => true))) return 'skipped';
     const idx = await this.tmdbIndex();
     const onNas = idx.has(TmdbIndex.key(pid.kind, pid.tmdbId));
     let target: number | undefined;
@@ -1459,7 +1526,7 @@ export class LiveCatalog {
         // films only from here (shows returned above: never a season request from a pre-warm)
         const tags = this.cfg.prewarmTags.movie;
         try {
-          await this.seerr.createRequest({ mediaType: q.kind, mediaId: q.tmdbId, is4k: false, ...(tags.length ? { tags } : {}) }, s.seerrUserId);
+          await this.seerr.createRequest({ mediaType: q.kind, mediaId: q.tmdbId, is4k: false, ...(tags.length ? { tags } : {}) }, await this.seerrActor(s));
         } catch (e) {
           if (!(e instanceof Error && 'status' in e && (e as { status: number }).status === 409)) {
             this.ledger.release(key);
@@ -1509,14 +1576,15 @@ export class LiveCatalog {
     if (!m) throw new HttpError(404, 'Unknown collection');
     const box = await this.jf.item(s.token, s.userId, m[1]);
     const items = await this.jf.items(s.token, s.userId, { kinds: [BaseItemKind.Movie, BaseItemKind.Series], limit: 100, parentId: m[1] });
-    return { id, name: box.Name ?? 'Collection', overview: box.Overview ?? '', backdrop: jfImg(box.Id, 'Backdrop', box.BackdropImageTags?.[0], 1920) ?? { kind: 'proc', seed: id, label: box.Name ?? '', variant: 'backdrop' }, items: items.map(fromJellyfin) };
+    return { id, name: box.Name ?? 'Collection', overview: box.Overview ?? '', backdrop: jfImg(box.Id, 'Backdrop', box.BackdropImageTags?.[0], 1920) ?? { kind: 'proc', seed: id, label: box.Name ?? '', variant: 'backdrop' }, items: await this.kidsSafe(s, items.map(fromJellyfin)) };
   }
 
   /** Library titles for the instant typeahead (cached 10 min). */
   async typeaheadIndex(s: Session): Promise<IndexEntry[]> {
     return this.cache.get(`index:${s.userId}`, 10 * 60_000, async () => {
       const items = await this.jf.items(s.token, s.userId, { limit: 5000, sortBy: [] });
-      return items.map((i) => {
+      // kids: only titles with a known certification within the ceiling (Jellyfin lets unrated items through)
+      return items.filter((i) => !s.profile.isKids || allowedForProfile(fromJellyfin(i), s.profile)).map((i) => {
         const t = fromJellyfin(i);
         return { id: t.id, label: t.title, kind: t.kind, sub: String(t.year || ''), ready: true, weight: Math.round((t.score ?? 5) * 50) };
       });
@@ -1534,7 +1602,14 @@ export class LiveCatalog {
       }));
   }
 
+  /** security review 2026-10: only a session Jellyfin lists as controllable by this profile (not any session id) */
+  private async assertControllable(s: Session, deviceId: string): Promise<void> {
+    const list = await this.jf.sessions(s.token, s.userId);
+    if (!list.some((x) => x.Id === deviceId)) throw new HttpError(404, 'That device isn’t available to this profile');
+  }
+
   async remoteCommand(s: Session, deviceId: string, command: RemoteCommand, seekSec?: number): Promise<void> {
+    await this.assertControllable(s, deviceId);
     await this.jf.remoteCommand(s.token, deviceId, command, seekSec);
   }
 
@@ -1542,19 +1617,40 @@ export class LiveCatalog {
     const lane: Lane = o.lane === 'best' ? 'best' : 'now';
     const itemId = o.episodeId?.startsWith('jfep-') ? o.episodeId.slice(5) : (await this.itemFor(s, titleId, lane)).itemId;
     if (!itemId) throw new HttpError(409, lane === 'best' ? 'The Best-quality version is not on the NAS yet' : 'Not on the NAS yet');
+    await this.assertControllable(s, deviceId);
     const it = await this.jf.item(s.token, s.userId, itemId);
+    if (s.profile.isKids) await this.assertKidsPlayable(s, it);
     await this.jf.remotePlay(s.token, deviceId, itemId, o.startSec, this.sourceForLane(it, lane));
   }
 
   // ---------- Watch Together (Jellyfin SyncPlay) ----------
+  /**
+   * Security review 2026-10: Jellyfin's SyncPlay groups are server-wide — every user sees and may join every group.
+   * Here a profile sees (and joins) the groups of its own circle: the household (profiles the admin made) or, for a
+   * profile created from an invite, the people who came in on that same invite. The admin sees every group.
+   * WATCH_TOGETHER_SCOPE=all restores Jellyfin's behaviour.
+   */
+  private async visibleGroups(s: Session): Promise<WatchGroup[]> {
+    const groups = (await this.jf.syncPlay(s.token).syncPlayGetGroups()).data.map(groupFrom);
+    if (s.profile.isAdmin || process.env.WATCH_TOGETHER_SCOPE === 'all') return groups;
+    const users = await this.jf.listUsers().catch(() => []);
+    const circleOf = (id: string | undefined) => {
+      const inv = id ? this.state.meta(id)?.inviteId : undefined;
+      return inv ? `invite:${inv}` : 'home';
+    };
+    const byName = new Map(users.map((u) => [(u.Name ?? '').toLowerCase(), u.Id ?? undefined]));
+    const mine = circleOf(s.userId);
+    return groups.filter((g) => g.participants.some((n) => n.toLowerCase() === s.profile.name.toLowerCase() || (byName.has(n.toLowerCase()) && circleOf(byName.get(n.toLowerCase())) === mine)));
+  }
   async syncList(s: Session): Promise<WatchGroup[]> {
-    return (await this.jf.syncPlay(s.token).syncPlayGetGroups()).data.map(groupFrom);
+    return this.visibleGroups(s);
   }
   async syncCreate(s: Session, name: string): Promise<WatchGroup> {
     const g = (await this.jf.syncPlay(s.token).syncPlayCreateGroup({ newGroupRequestDto: { GroupName: name } })).data;
     return groupFrom(g ?? { GroupName: name });
   }
   async syncJoin(s: Session, groupId: string): Promise<void> {
+    if (!s.profile.isAdmin && process.env.WATCH_TOGETHER_SCOPE !== 'all' && !(await this.visibleGroups(s)).some((g) => g.id === groupId)) throw new HttpError(404, 'That Watch Together group isn’t available to this profile');
     await this.jf.syncPlay(s.token).syncPlayJoinGroup({ joinGroupRequestDto: { GroupId: groupId } });
   }
   async syncCommand(s: Session, cmd: 'pause' | 'unpause' | 'seek' | 'leave' | 'queue', o: { positionSec?: number; itemId?: string } = {}): Promise<void> {
@@ -1727,14 +1823,39 @@ export class LiveCatalog {
     const pid = parseTitleId(titleId);
     if (!ep || !pid || pid.src !== 'tmdb' || pid.kind !== 'tv' || ep.tmdb !== pid.tmdbId) throw new HttpError(400, 'Not an episode of this show');
     if (!this.episodes.enabled) throw new HttpError(503, 'Getting a single episode needs Sonarr (SONARR_URL / SONARR_API_KEY).');
-    const tvdb = await this.tvdbFor(s, pid.tmdbId);
-    if (!tvdb) throw new HttpError(404, 'This show has no TVDB id, so Sonarr can’t find it');
+    // security review 2026-10: Sonarr is driven with the server's key here (Seerr's quotas don't apply), so the BFF
+    // enforces them: kids only within their ceiling, the 4K Sonarr for the admin only (EPISODE_GET_4K=all opens it),
+    // and EPISODE_GET_DAILY episodes per profile per day (default 20; the admin is not limited)
+    await this.assertKidsRequestable(s, 'tv', pid.tmdbId);
+    if (!s.profile.isAdmin && lane === 'best' && process.env.EPISODE_GET_4K !== 'all') throw new HttpError(403, 'Best quality (4K) episodes are for the admin profile', undefined, 'lane_forbidden');
+    const day = new Date().toISOString().slice(0, 10);
+    const budget = Number(process.env.EPISODE_GET_DAILY ?? 20);
+    const usedKey = `${s.userId}:${day}`;
+    const limited = !s.profile.isAdmin && budget > 0;
+    const usedNow = () => Number(this.state.kvAll('epget').find((x) => x.key === usedKey)?.value ?? 0);
+    // reserved synchronously (parallel Gets can't all pass the check), given back if Sonarr doesn't take it
+    if (limited) {
+      const used = usedNow();
+      if (used >= budget) throw new HttpError(429, `${s.profile.name} has used today’s ${budget} episode Gets. Try again tomorrow.`, undefined, 'request_budget');
+      this.state.kvPut('epget', usedKey, String(used + 1));
+      this.state.kvPrune('epget', Date.now() - 3 * 86_400_000);
+    }
+    const giveBack = () => limited && this.state.kvPut('epget', usedKey, String(Math.max(0, usedNow() - 1)));
+    const tvdb = await this.tvdbFor(s, pid.tmdbId).catch((e) => {
+      giveBack();
+      throw e;
+    });
+    if (!tvdb) {
+      giveBack();
+      throw new HttpError(404, 'This show has no TVDB id, so Sonarr can’t find it');
+    }
     let r;
     try {
       r = await this.episodes.getEpisode(tvdb, ep.season, ep.episode, lane);
     } catch (e) {
+      giveBack();
       const st = (e as { status?: number }).status;
-      throw new HttpError(st === 404 || st === 503 ? st : 502, (e as Error).message);
+      throw new HttpError(st === 404 || st === 503 ? st : 502, st === 404 || st === 503 ? (e as Error).message : 'Sonarr didn’t take the request. Try again in a moment.');
     }
     this.cache.invalidate(`sonarr:eps:${tvdb}`);
     this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'get.episode', target: episodeId, ok: true, detail: { reason, lane, tvdb, seriesId: r.seriesId, episodeId: r.episodeId, addedSeries: r.added } });
@@ -1950,8 +2071,11 @@ export class LiveCatalog {
     if (b.event === 'pause') this.jf.invalidateUser(s.userId);
     const plays = this.activeStreams.get(s.userId);
     if (plays) {
-      if (b.event === 'stop') plays.delete(b.playSessionId);
-      else plays.set(b.playSessionId, Date.now());
+      if (b.event === 'stop') {
+        plays.delete(b.playSessionId);
+        this.stoppedAt.set(b.playSessionId, Date.now());
+        if (this.stoppedAt.size > 5000) this.stoppedAt.delete(this.stoppedAt.keys().next().value as string);
+      } else plays.set(b.playSessionId, Date.now());
     }
     const live = this.liveStreams.get(b.playSessionId);
     if (live && b.event === 'stop') {

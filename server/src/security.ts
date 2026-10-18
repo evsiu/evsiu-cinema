@@ -84,7 +84,7 @@ export class TokenStore<T> {
  */
 export class LoginGuard {
   private ip = new Map<string, { tokens: number; at: number }>();
-  private fails = new Map<string, { n: number; until: number; strikes: number }>();
+  private fails = new Map<string, { n: number; until: number; strikes: number; pending?: number }>();
   constructor(private o: { perMinute?: number; maxFails?: number; lockMs?: number; now?: () => number } = {}) {}
   private now() {
     return this.o.now?.() ?? Date.now();
@@ -107,6 +107,25 @@ export class LoginGuard {
   lockedFor(profileId: string): number {
     const f = this.fails.get(profileId);
     return f && f.until > this.now() ? Math.ceil((f.until - this.now()) / 1000) : 0;
+  }
+  /**
+   * Security review 2026-10: reserve one attempt synchronously, before the password check awaits. Wrong PINs in
+   * flight count against the budget, so parallel guesses can't all pass `lockedFor` before the first failure lands
+   * (5 per lockout, whatever the concurrency). Returns seconds to wait, or 0; call `release` when the attempt is over.
+   */
+  attempt(profileId: string): number {
+    const locked = this.lockedFor(profileId);
+    if (locked) return locked;
+    const f = this.fails.get(profileId) ?? { n: 0, until: 0, strikes: 0 };
+    const pending = f.pending ?? 0;
+    if (f.n + pending >= (this.o.maxFails ?? 5)) return 5;
+    f.pending = pending + 1;
+    this.fails.set(profileId, f);
+    return 0;
+  }
+  release(profileId: string): void {
+    const f = this.fails.get(profileId);
+    if (f?.pending) f.pending--;
   }
   failure(profileId: string): void {
     const f = this.fails.get(profileId) ?? { n: 0, until: 0, strikes: 0 };

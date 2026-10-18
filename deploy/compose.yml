@@ -619,6 +619,10 @@ services:
       REQUIRE_ADMIN_2FA: "true"
       TUNNEL_STREAMING: block
       REQUIRE_ACCESS_ON_TUNNEL: "true"
+      # security review 2026-10 (docs/SECURITY-REVIEW-2026-10.md): verify the Cloudflare Access JWT on the tunnel
+      CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:-}   # e.g. evsiu  (evsiu.cloudflareaccess.com)
+      CF_ACCESS_AUD: ${CF_ACCESS_AUD:-}                   # the Access application's AUD tag
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}                   # extra host names besides PUBLIC_URL, IPs, *.ts.net (DNS-rebinding guard)
       DEFAULT_MAX_STREAMS: "2"
       DEFAULT_REMOTE_MBPS: "8"
       LINE_MBPS: "223"
