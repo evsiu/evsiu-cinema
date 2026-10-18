@@ -16,6 +16,13 @@ const remoteFile = join(remote, 'reel.webm');
 copyFileSync(join(root, 'web/src/assets/media/reel.webm'), remoteFile);
 process.env.WARM_ROOTS = remote;
 process.env.FFPROBE = process.env.FFPROBE ?? 'ffprobe';
+// round 11: server-direct previews — a fake yt-dlp whose "googlevideo" URLs are the test reel served by this BFF.
+// Playwright's Chromium has no H.264 / AAC decoder, so the browser e2e serves the VP9 + Opus reel (ffmpeg copy-muxes
+// it into the same fragmented MP4); the contract test (tests/contract/r11-preview.test.ts) uses the H.264 + AAC one.
+process.env.YTDLP_BIN = join(root, 'tests/fixtures/fake-yt-dlp.mjs');
+process.env.FAKE_YTDLP_MEDIA = `http://127.0.0.1:${port}/__fake/yt/reel`;
+process.env.PREVIEW_YTDLP_AUTOUPDATE = '0';
+const reelMp4 = readFileSync(join(root, process.env.FAKE_YT_H264 === '1' ? 'web/src/assets/media/reel.mp4' : 'web/src/assets/media/reel.webm'));
 const fakes = await startFakes({
   warmFile: { path: remoteFile, size: statSync(remoteFile).size },
   // Quiet Harbor (round 5 eviction flow) is the same 60 s reel on the remote mount
@@ -51,6 +58,23 @@ async function start(): Promise<void> {
     return { ok: true, state: fakes.state.harbor };
   });
   app.get('/__fake/harbor', async () => fakes.state.harbor);
+  // round 11: the "googlevideo" CDN for the fake yt-dlp (H.264 + AAC test reel, Range-capable)
+  app.get('/__fake/yt/reel', async (req, reply) => {
+    const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? '');
+    const s = m ? Number(m[1]) : 0;
+    const e = m && m[2] ? Number(m[2]) : reelMp4.length - 1;
+    if (m) reply.code(206).header('content-range', `bytes ${s}-${e}/${reelMp4.length}`);
+    return reply.header('accept-ranges', 'bytes').type('application/octet-stream').send(reelMp4.subarray(s, e + 1));
+  });
+  // round 11: preview test hooks — resolution delay, forget resolutions / clips, the preview state
+  app.post<{ Querystring: { delayMs?: string } }>('/__fake/previews/reset', async (req) => {
+    process.env.FAKE_YTDLP_DELAY_MS = req.query.delayMs ?? '0';
+    const p = (app as unknown as { previews?: import('../../server/src/previews').PreviewService }).previews;
+    p?.resolver.clear();
+    p?.muxer.clips.delete('');
+    return { ok: true };
+  });
+  app.get('/__fake/previews', async () => (app as unknown as { previews?: { health(): unknown } }).previews?.health() ?? null);
   // test-only (round 10): restart the BFF process state (a container restart / an update), same state dir
   app.post('/__fake/restart', async () => {
     setTimeout(() => void restart(), 50);

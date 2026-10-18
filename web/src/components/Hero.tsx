@@ -1,7 +1,9 @@
 // Home / Movies / TV / service hero (Apple TV app): full-bleed backdrop with a slow Ken Burns drift, the title's
 // logo art (TMDB logos; else the title in Jost Light), one meta line, a Play capsule + "+" circle, a small service
-// badge and page dots. After 3 s of focus a muted local preview crossfades in (800 ms); pressing Down slides the hero
-// up with the backdrop at half scroll speed while the rows rise over the gradient.
+// badge and page dots. Round 11: 1.8 s after it shows, the trailer preview crossfades in (mouse hover and D-pad focus
+// both count; it stops when focus moves into the rows, the hero scrolls off-screen or the tab is hidden, and comes
+// back 1.2 s after you return); pressing Down slides the hero up with the backdrop at half scroll speed while the rows
+// rise over the gradient.
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { isPlayable } from '../../../shared/availability';
@@ -12,7 +14,7 @@ import { Focusable, FocusSection, getCurrentFocusKey, setFocus } from '../nav/sp
 import { badgeLine, playPath, titlePath } from './cards';
 import { Icon } from './Icon';
 import { Art, AvailabilityMark } from './ui';
-import { previewsAllowed, TrailerPreview, usePreviewSound } from './Preview';
+import { HERO_DELAY_MS, HERO_RETURN_MS, prefetchPreview, previewsAllowed, TrailerPreview, usePreviewSound } from './Preview';
 import { VolumeControl } from './Volume';
 
 let heroVisible = true;
@@ -34,6 +36,9 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   const root = useRef<HTMLElement>(null);
   const art = useRef<HTMLDivElement>(null);
   const previewTimer = useRef<ReturnType<typeof setTimeout>>();
+  /** this hero is (mostly) on screen */
+  const onScreen = useRef(true);
+  const pvStartedAt = useRef(0);
   const n = items.length;
   const go = (d: number) => {
     setPreview(false);
@@ -46,7 +51,9 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   useEffect(() => {
     if (n < 2 || !settings.autoplayPreviews) return;
     const t = setInterval(() => {
-      if (!document.activeElement?.closest?.('.hero') && !document.hidden && heroVisible && performance.now() - lastKeyAt > 4000) go(1);
+      // (not while its preview plays, or is about to)
+      const previewing = playing || (preview && performance.now() - pvStartedAt.current < 8000);
+      if (!previewing && !document.activeElement?.closest?.('.hero') && !document.hidden && heroVisible && performance.now() - lastKeyAt > 4000) go(1);
     }, 9000);
     return () => clearInterval(t);
   });
@@ -63,6 +70,11 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
         ([e]) => {
           heroVisible = e.intersectionRatio > 0.5;
           offscreen = e.intersectionRatio === 0;
+          // round 11: the preview pauses (fades out) once the hero is mostly scrolled away, and comes back after you return
+          const was = onScreen.current;
+          onScreen.current = e.intersectionRatio >= 0.25;
+          if (was && !onScreen.current) pvAway.current();
+          else if (!was && onScreen.current) pvBack.current();
           if (!offscreen) parkedAt = -1;
           // the Ken Burns drift stops once the hero is scrolled out of view (nothing to see, still a layer to composite)
           el.classList.toggle('offscreen', offscreen);
@@ -91,21 +103,57 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
     };
   }, []);
 
-  // muted preview after 3 s of focus on the hero; stops as soon as focus leaves it
+  // round 11: the preview starts on its own 1.8 s after the hero shows (no focus dwell needed), unless focus is down in
+  // the rows; hover / focus coming back restarts it after 1.2 s
   const t = items[i];
+  const tRef = useRef(t);
+  tRef.current = t;
+  const previewRef = useRef(preview);
+  previewRef.current = preview;
+  const schedule = (ms: number, byPointer = false) => {
+    clearTimeout(previewTimer.current);
+    previewTimer.current = undefined;
+    if (!tRef.current || !previewsAllowed(settings.autoplayPreviews)) return;
+    // the decision (server clip ready? NAS trailer?) and the server's pre-buffer while the delay runs
+    prefetchPreview(source, tRef.current, true);
+    previewTimer.current = setTimeout(() => {
+      previewTimer.current = undefined;
+      const cur = tRef.current;
+      const focused = document.querySelector('[data-focused="true"]');
+      const focusElsewhere = !!focused && !root.current?.contains(focused);
+      if (!cur || !onScreen.current || document.hidden || (focusElsewhere && !byPointer)) return;
+      pvStartedAt.current = performance.now();
+      setPvFor(cur.id);
+      setPreview(true);
+    }, ms);
+  };
+  const pvAway = useRef(() => undefined as void);
+  const pvBack = useRef(() => undefined as void);
+  pvAway.current = () => {
+    clearTimeout(previewTimer.current);
+    previewTimer.current = undefined;
+    setPreview(false);
+  };
+  pvBack.current = () => {
+    if (!previewRef.current) schedule(HERO_RETURN_MS);
+  };
+  useEffect(() => {
+    schedule(HERO_DELAY_MS);
+    return () => clearTimeout(previewTimer.current);
+  }, [t?.id, settings.autoplayPreviews]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the mouse over the hero counts as attention (web): back after 1.2 s
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const enter = () => !previewRef.current && !previewTimer.current && schedule(HERO_RETURN_MS, true);
+    el.addEventListener('pointerenter', enter);
+    return () => el.removeEventListener('pointerenter', enter);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
   const startPreviewTimer = () => {
     // focus is (back) in the hero: the drift resumes (the keydown check below only parks it)
     root.current?.classList.remove('idle');
-    clearTimeout(previewTimer.current);
-    // round 9: any title may preview (its trailer is looked up on activation: NAS trailer, else YouTube where allowed);
-    // still ≥ 3 s of focus first (HIG: interactive video never sooner than 0.5 s; Apple waits a few seconds)
-    if (!t || !previewsAllowed(settings.autoplayPreviews)) return;
-    previewTimer.current = setTimeout(() => {
-      if (root.current?.querySelector('[data-focused="true"]')) {
-        setPvFor(t.id);
-        setPreview(true);
-      }
-    }, 3000);
+    if (previewRef.current || previewTimer.current) return;
+    schedule(HERO_RETURN_MS);
   };
   useEffect(() => {
     // after a key: if focus left the hero, pause the drift and drop the preview. Once parked ('idle') nothing to do per
@@ -118,6 +166,7 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
         root.current?.classList.toggle('idle', !inHero);
         if (!inHero) {
           clearTimeout(previewTimer.current);
+          previewTimer.current = undefined;
           setPreview(false);
         }
       });

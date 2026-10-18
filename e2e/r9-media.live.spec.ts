@@ -54,7 +54,7 @@ const YT_STUB = `
 window.YT = { PlayerState: { ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3 }, Player: function (el, o) {
   var f = document.createElement('iframe'); f.src = 'about:blank'; f.setAttribute('data-stub', 'yt');
   el.parentNode.replaceChild(f, el);
-  var self = { t: 6, d: 120, getIframe: function () { return f; }, mute: function () { window.__ytMuted = true; }, unMute: function () { window.__ytMuted = false; },
+  var self = { t: 9, d: 120, getIframe: function () { return f; }, mute: function () { window.__ytMuted = true; }, unMute: function () { window.__ytMuted = false; },
     playVideo: function () {}, getCurrentTime: function () { return self.t; }, getDuration: function () { return self.d; }, destroy: function () { f.remove(); } };
   window.__yt = { p: self, o: o, fire: function (s) { o.events.onStateChange({ data: s }); } };
   setTimeout(function () { o.events.onReady({ target: self }); }, 30);
@@ -64,6 +64,8 @@ if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();`;
 
 test('YouTube preview: invisible until PLAYING, fades out on PAUSED, never focusable or clickable', async ({ page }) => {
   await page.route('https://www.youtube.com/iframe_api', (r) => r.fulfill({ contentType: 'text/javascript', body: YT_STUB }));
+  // round 11: the server's direct clip isn't ready → the YouTube fallback
+  await page.route(/\/api\/preview\/[^/]+\/[^/]+\/status/, (r) => r.fulfill({ json: { ready: false, kind: 'youtube', state: 'pending' } }));
   // the title (and the trailer lookup) answer with a YouTube trailer and no NAS trailer
   await page.route(/\/api\/(title|trailer)\//, async (route) => {
     const res = await route.fetch();
@@ -75,7 +77,7 @@ test('YouTube preview: invisible until PLAYING, fades out on PAUSED, never focus
   await signIn(page);
   await page.goto('/title/movie/tmdb-movie-900001?glass=full'); // YouTube previews: full glass (lite TVs: NAS trailers only)
   await expect(page.getByTestId('title-page')).toBeVisible();
-  // the dwell (3 s) creates the player; nothing shows yet
+  // the dwell (1 s) creates the player; nothing shows yet
   await expect.poll(() => page.evaluate(() => !!(window as unknown as { __yt?: unknown }).__yt), { timeout: 8000 }).toBe(true);
   const pv = page.getByTestId('title-preview');
   await expect(pv).toHaveAttribute('data-phase', 'loading');
@@ -101,8 +103,8 @@ test('YouTube preview: invisible until PLAYING, fades out on PAUSED, never focus
   await expect.poll(() => page.evaluate(() => (window as unknown as { __ytMuted?: boolean }).__ytMuted), { timeout: 2000 }).toBe(false);
   // (a pause within 1.5 s of unmuting reads as the browser refusing sound — the preview then plays on muted)
   await page.waitForTimeout(1700);
-  // PAUSED → hidden at once (round 10: YouTube's play/pause chrome reappears after a stall; it comes back only after 3 s
-  // of continuous playing, or is given up)
+  // PAUSED → hidden at once (round 10: YouTube's play/pause chrome reappears after a stall; it comes back only after
+  // 1.5 s of continuous playing — round 11 — or is given up)
   await page.evaluate(() => (window as unknown as { __yt: { fire: (s: number) => void } }).__yt.fire(2));
   await expect(pv).toHaveAttribute('data-phase', 'hidden', { timeout: 500 });
   await expect.poll(() => pv.evaluate((e) => getComputedStyle(e).opacity), { timeout: 1000 }).toBe('0');

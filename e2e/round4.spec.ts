@@ -73,20 +73,21 @@ test('player: Down opens the tab strip (Info · InSight · Episodes · Subtitles
   await expect(page.getByTestId('player-strip')).toHaveCount(0);
 });
 
-test('hero: a preview fades in after 3 s of focus (sound ramped in after the reveal)', async ({ page }) => {
+test('hero: a preview fades in on its own (~1.8 s), sound ramped in after the reveal; leaves with focus and comes back', async ({ page }) => {
   await signIn(page);
   await page.goto('/?glass=full'); // previews are off on glass-lite (TVs / this low-core sandbox)
   await expect(page.getByTestId('hero-play')).toHaveAttribute('data-focused', 'true');
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowLeft'); // hero focus (fresh) → 3 s → preview
-  await expect(page.getByTestId('hero-preview')).toHaveCount(0);
-  await expect(page.getByTestId('hero-preview')).toBeVisible({ timeout: 6000 });
-  await expect(page.getByTestId('hero-preview')).toHaveAttribute('data-phase', 'on', { timeout: 6000 }); // round 9: shown once it really plays
-  // round 10: Preview sound (on by default) after the reveal — the key presses were the user activation — ramped to 0.6
+  await page.keyboard.press('Shift'); // a user activation (a remote press on a TV) — sound may play
+  await expect(page.getByTestId('hero-preview')).toBeVisible({ timeout: 4000 });
+  await expect(page.getByTestId('hero-preview')).toHaveAttribute('data-phase', 'on', { timeout: 4000 }); // shown once it really plays
+  // round 10: Preview sound (on by default) after the reveal — the key press was the user activation — ramped to 0.6
   await expect.poll(() => page.getByTestId('hero-preview').locator('video').evaluate((v) => [(v as HTMLVideoElement).muted, Math.round((v as HTMLVideoElement).volume * 10) / 10]), { timeout: 3000 }).toEqual([false, 0.6]);
   await expect(page.getByTestId('hero-sound')).toHaveAttribute('aria-label', 'Mute preview');
   await page.keyboard.press('ArrowDown'); // focus leaves the hero → preview stops
   await expect(page.getByTestId('hero-preview')).toHaveCount(0);
+  // round 11: back in the hero → it plays again (round 10 played once and never came back)
+  await page.keyboard.press('ArrowUp');
+  await expect(page.getByTestId('hero-preview')).toHaveAttribute('data-phase', 'on', { timeout: 4000 });
 });
 
 // ---------- Settings → Connect TMDB, against a fake TMDB intercepted in the browser ----------

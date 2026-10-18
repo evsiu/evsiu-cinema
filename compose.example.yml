@@ -53,6 +53,11 @@ services:
       SONARR_API_KEY: ${SONARR_API_KEY}
       KEEP_TAG: evsiu-keep
       KEEP_TAG_EVERY_MIN: "60"
+      # --- round 11: server-direct trailer previews (yt-dlp resolves, ffmpeg copy-muxes 60 s clips; RAM only, no disk) ---
+      PREVIEW_RAM_MB: "160"                       # RAM LRU of complete clips (≈ 12 MB each at 1080p)
+      PREVIEW_RESOLVE_PER_HOUR: "120"             # yt-dlp resolutions per hour (YouTube's guest limit is ≈ 300 videos / h)
+      PREVIEW_YTDLP_AUTOUPDATE: "1"               # daily verified self-update into /cache/bin ("0" = keep the image's pinned one)
+      # PREVIEWS: "off"                           # the YouTube IFrame fallback only
       # --- round 5: RAM head store (heads ≈ 45 s at peak bitrate + 32 MB tails, read through the rclone mount) ---
       HEADSTORE_DIR: /heads                       # the tmpfs below
       HEADSTORE_GB: "24"                          # ONE number to change when the AI VM needs RAM (see RAM-CACHE.md)

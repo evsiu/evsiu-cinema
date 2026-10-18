@@ -1,47 +1,81 @@
-// Round 9: trailer previews (Netflix / Hulu / Apple TV app style) — muted, seamless, nothing to click.
+// Trailer previews (Netflix / Hulu / Apple TV app style) — muted, seamless, nothing to click.
 //
-// Source order: the mock's local preview file → a Jellyfin local trailer on the NAS (our own <video>, through the
-// BFF's stream proxy) → TMDB's YouTube trailer (youtube-nocookie IFrame API). YouTube is never loaded before the dwell,
-// never on glass-lite TVs except Fire TV / Android WebView, and never with reduced motion or "Autoplay previews" off.
+// Round 11 rebuild ("previews don't work consistently… way too long until they pop up, or they don't"):
 //
-// Seamless rules (both players):
-//   • invisible (opacity 0) until it really plays — a NAS trailer: PLAYING and a first frame; YouTube: started 3 s
-//     early and shown only once getCurrentTime() ≥ start + 3 with the state still PLAYING (polled every 250 ms), so its
-//     title bar, spinner and the centred play/pause chrome (which lingers ~2–3 s, controls=0 too) never show — then a
-//     600 ms crossfade;
-//   • YouTube BUFFERING / PAUSED: hidden at once, shown again only after 3 s of continuous playing (the chrome comes
-//     back after a stall); a NAS trailer fades out after > 800 ms of buffering or on pause;
-//   • fades out ~2.5 s before the end (no end screen / "More videos"), on ENDED / error, and when focus moves, the
-//     page changes or playback starts (the caller sets active = false / unmounts);
-//   • a player that hasn't reached PLAYING within 4 s is given up silently (the still backdrop stays);
-//   • no interaction: the frame is inert, aria-hidden, the iframe has tabindex -1 and pointer-events none; a transparent
-//     shield above it takes clicks; it is cover-fitted and scaled 1.08 inside an overflow-hidden box, so letterboxing and
-//     edge chrome never show.
+// Source order: the mock's local preview file → a Jellyfin local trailer on the NAS (our own <video> through /api/play,
+// flagged `preview` so it never counts as a screen) → the SERVER-DIRECT clip (GET /api/preview/:kind/:id: the BFF
+// resolves the YouTube trailer with yt-dlp and copy-muxes a 60 s fragmented MP4 — a native <video muted playsinline>,
+// no YouTube UI at all, works on Tizen / webOS / Fire TV) → the YouTube IFrame only when the server says "not ready yet"
+// (that ask also starts the server's resolution, so the next time is direct). YouTube is never loaded on glass-lite
+// TVs except Fire TV / Android WebView, never with reduced motion or "Autoplay previews" off.
+//
+// Timing (Netflix tech blog: the player is created and pre-buffered during the expand; NN/g / Baymard hover intent):
+//   • web hover cards: 150 ms hover intent → the preview status is fetched; 400 ms stationary hover → the panel
+//     expands and the player is created at once;
+//   • TV / keyboard focus: 600 ms settled focus → status + server pre-buffer; 1.2 s → the panel;
+//   • hero: 1.8 s after it shows (mouse hover and D-pad focus both count; stops when focus moves into the rows, when it
+//     scrolls off-screen or the tab is hidden, and comes back when you return);
+//   • title page: 1 s (at once, continuing from the same moment, when it was opened from a playing preview);
+//   • reveal on the first decoded frame (`playing` + requestVideoFrameCallback / timeupdate > 0) with a 350 ms
+//     crossfade; given up silently (back to the artwork, console.debug) when nothing shows within 2.5 s (TVs 4 s);
+//   • the YouTube fallback starts 8 s in (past the studio logos), is cropped (scale 1.25: its title bar and logo fall
+//     outside the box), pointer-events none, and is shown only after ≥ 1.5 s of continuous PLAYING.
 // Sound (Settings → Preview sound, on by default): after the reveal, ramped over 400 ms, when the page has had a user
 // activation (TVs: always); refused → muted, and the toggle stays so one click enables it (saved as the setting).
 import { useEffect, useRef, useState } from 'react';
-import type { CinemaSource, TitleSummary, TrailerRef } from '../../../shared/types';
+import type { CinemaSource, PreviewStatus, TitleSummary, TrailerRef } from '../../../shared/types';
 import { useApp } from '../app/context';
 import { Art } from './art';
 
-export type PreviewSrc = { kind: 'file'; url: string } | { kind: 'local' } | { kind: 'youtube'; key: string };
+export type PreviewSrc = { kind: 'file'; url: string } | { kind: 'local' } | { kind: 'direct'; url: string; startSec: number; height: number; clipSec: number } | { kind: 'youtube'; key: string };
 
-const REVEAL_TIMEOUT_MS = 4000;
-const END_FADE_S = 2.5;
-const BUFFER_GIVEUP_MS = 800;
-/** YouTube starts here, hidden… */
-export const YT_START_S = 3;
-/** …and shows from here: ≥ 3 s of continuous playing first (its centred play/pause chrome fades only after ~2–3 s) */
-export const YT_LEAD_S = 3;
+// ---------- timing (ms unless noted) ----------
+/** a pointer resting this long on a card starts fetching its preview status */
+export const HOVER_INTENT_MS = 150;
+/** stationary hover before a card expands into its preview panel (web) */
+export const TILE_HOVER_MS = 400;
+/** settled D-pad / keyboard focus before the panel (TV) … */
+export const TILE_FOCUS_MS = 1200;
+/** … with the status fetched and the server pre-buffering the clip from here */
+export const TILE_PREBUFFER_MS = 600;
+/** @deprecated round 10 name: the focus dwell */
+export const TILE_DWELL_MS = TILE_FOCUS_MS;
+/** tile previews get sound (when Preview sound is on) only after the card has had focus this long (Apple TV) */
+export const TILE_SOUND_MS = 2000;
+/** the hero's preview starts this long after the hero shows */
+export const HERO_DELAY_MS = 1800;
+/** … and this long after focus / the pointer comes back to it */
+export const HERO_RETURN_MS = 1200;
+/** the title page's preview */
+export const TITLE_DELAY_MS = 1000;
+/** nothing on screen within this (from the player's creation): give up, the artwork stays */
+export const GIVEUP_MS = 2500;
+export const GIVEUP_TV_MS = 4000;
+/** YouTube fallback: start (s) past the studio logos, and ≥ 1.5 s of continuous PLAYING before it shows */
+export const YT_START_S = 8;
+export const YT_LEAD_S = 1.5;
+/** @deprecated round 10 name */
 export const YT_REVEAL_S = YT_START_S + YT_LEAD_S;
+/** failed trailer lookups are asked again after this (never cached for the session) */
+export const TRAILER_RETRY_MS = 60_000;
+const END_FADE_S = 2.5;
+const BUFFER_GIVEUP_MS = 1200;
 const YT_POLL_MS = 250;
 /** preview sound is ramped in / out over 400 ms (to Settings → Preview volume, default 60) */
 const SOUND_RAMP_MS = 400;
 
 const reduceMotion = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const lite = () => document.documentElement.classList.contains('glass-lite');
+const tvLike = () => /Tizen|Web0S|webOS/i.test(navigator.userAgent) || document.documentElement.classList.contains('layout-tv');
 /** Fire TV / Android TV WebView: YouTube embeds play there even on the lite look */
 const androidWebView = () => /\bwv\)|; wv\b|AFT\w|Android.*Version\/[\d.]+.*Chrome/i.test(navigator.userAgent);
+const debug = (msg: string, detail?: Record<string, unknown>) => {
+  try {
+    console.debug(`[preview] ${msg}`, detail ?? '');
+  } catch {
+    /* no console */
+  }
+};
 
 export function previewsAllowed(enabled: boolean): boolean {
   return enabled && !reduceMotion();
@@ -50,30 +84,84 @@ export function youtubeAllowed(): boolean {
   return !lite() || androidWebView();
 }
 
-const trailerCache = new Map<string, Promise<TrailerRef | null>>();
-/** the trailer for a title: on the summary already, or asked once from the BFF (GET /api/trailer, cached) */
+// ---------- lookups (cached; failures retried after 60 s) ----------
+const trailerCache = new Map<string, { p: Promise<TrailerRef | null>; at: number; failed: boolean }>();
+/** the trailer for a title: on the summary already, or asked from the BFF (GET /api/trailer; an error is retried after 60 s) */
 export function trailerFor(source: CinemaSource, t: TitleSummary): Promise<TrailerRef | null> {
   if (t.trailer) return Promise.resolve(t.trailer);
   if (!source.getTrailer) return Promise.resolve(null);
   const k = `${t.kind}:${t.id}`;
-  let p = trailerCache.get(k);
-  if (!p) {
-    p = source.getTrailer(t.kind, t.id).catch(() => null);
-    trailerCache.set(k, p);
-  }
-  return p;
+  const hit = trailerCache.get(k);
+  if (hit && !(hit.failed && Date.now() - hit.at > TRAILER_RETRY_MS)) return hit.p;
+  const e = { p: Promise.resolve<TrailerRef | null>(null), at: Date.now(), failed: false };
+  e.p = source.getTrailer(t.kind, t.id).catch((err) => {
+    e.failed = true;
+    debug('trailer lookup failed (retried after 60 s)', { id: t.id, error: (err as Error)?.message });
+    return null;
+  });
+  trailerCache.set(k, e);
+  return e.p;
 }
 
-export async function resolvePreview(source: CinemaSource, t: TitleSummary): Promise<PreviewSrc | null> {
+const statusCache = new Map<string, { p: Promise<PreviewStatus | null>; at: number; ready?: boolean; prebuffer: boolean }>();
+/** the server-direct clip's status: a ready answer is reused for 60 s, a not-ready one for 3 s (the server is resolving) */
+export function previewStatusFor(source: CinemaSource, t: TitleSummary, prebuffer = false): Promise<PreviewStatus | null> {
+  if (!source.getPreviewStatus) return Promise.resolve(null);
+  const k = `${t.kind}:${t.id}`;
+  const hit = statusCache.get(k);
+  const age = hit ? Date.now() - hit.at : Infinity;
+  if (hit && (hit.ready === undefined || (hit.ready ? age < 60_000 : age < 3000)) && (!prebuffer || hit.prebuffer || hit.ready === false)) return hit.p;
+  const e: { p: Promise<PreviewStatus | null>; at: number; ready?: boolean; prebuffer: boolean } = { p: Promise.resolve(null), at: Date.now(), prebuffer };
+  e.p = source.getPreviewStatus(t.kind, t.id, { prebuffer }).then(
+    (st) => ((e.ready = !!st?.ready), st),
+    (err) => {
+      e.ready = false;
+      debug('preview status failed', { id: t.id, error: (err as Error)?.message });
+      return null;
+    },
+  );
+  statusCache.set(k, e);
+  if (statusCache.size > 500) statusCache.delete(statusCache.keys().next().value as string);
+  return e.p;
+}
+
+/** what plays for this title, in the source order above (null: nothing — the artwork stays) */
+export async function resolvePreview(source: CinemaSource, t: TitleSummary, prebuffer = false): Promise<PreviewSrc | null> {
   if (t.preview) return { kind: 'file', url: t.preview };
+  if (t.trailer?.kind === 'local') return { kind: 'local' };
+  const st = await previewStatusFor(source, t, prebuffer);
+  if (st) {
+    if (st.kind === 'local') return { kind: 'local' };
+    if (st.kind === 'none') return null;
+    if (st.ready && st.url) return { kind: 'direct', url: st.url, startSec: st.startSec ?? 0, height: st.height ?? 0, clipSec: st.clipSec ?? 60 };
+  }
+  // not ready on the server (or an older server / the mock): the trailer itself
   const tr = await trailerFor(source, t);
   if (!tr) return null;
   if (tr.kind === 'local') return { kind: 'local' };
   if (tr.kind === 'youtube' && tr.key && youtubeAllowed()) return { kind: 'youtube', key: tr.key };
   return null;
 }
+/** hover intent / settled focus: warm the caches so the decision is ready when the player is created */
+export function prefetchPreview(source: CinemaSource | null, t: TitleSummary, prebuffer = false): void {
+  if (!source) return;
+  void resolvePreview(source, t, prebuffer).catch(() => null);
+}
 
-// ---------- YouTube IFrame API (loaded on the first dwell only) ----------
+// ---------- where a preview was (the title page continues from the same moment) ----------
+const positions = new Map<string, { pos: number; at: number }>();
+/** the trailer time (s) a preview of this title showed within the last `withinMs` */
+export function previewPosition(id: string, withinMs = 15_000): number | undefined {
+  const p = positions.get(id);
+  return p && Date.now() - p.at < withinMs ? p.pos : undefined;
+}
+const notePosition = (id: string, pos: number) => {
+  if (!(pos > 0) || !isFinite(pos)) return;
+  positions.set(id, { pos, at: Date.now() });
+  if (positions.size > 200) positions.delete(positions.keys().next().value as string);
+};
+
+// ---------- YouTube IFrame API (fallback only; loaded on first use) ----------
 type YTPlayer = { mute(): void; unMute(): void; isMuted?(): boolean; setVolume?(v: number): void; playVideo(): void; getCurrentTime(): number; getDuration(): number; destroy(): void; getIframe?(): HTMLIFrameElement };
 type YTNs = { Player: new (el: HTMLElement, o: unknown) => YTPlayer; PlayerState: { PLAYING: number; PAUSED: number; ENDED: number; BUFFERING: number } };
 let ytLoad: Promise<YTNs> | null = null;
@@ -99,7 +187,7 @@ export function loadYouTubeApi(): Promise<YTNs> {
   return ytLoad;
 }
 
-/** size a 16:9 player to cover the box (and a little more: letterbox and edge chrome stay outside) */
+/** size a 16:9 player to cover the box (letterbox and edge chrome stay outside) */
 function cover(box: HTMLElement, el: HTMLElement) {
   const r = box.getBoundingClientRect();
   const w = Math.max(r.width, (r.height * 16) / 9);
@@ -137,16 +225,63 @@ function ramp(from: number, to: number, ms: number, set: (v: number) => void, do
   return () => clearInterval(k);
 }
 
+/** false while the tab is hidden (previews pause and come back) */
+export function usePageVisible(): boolean {
+  const [v, setV] = useState(() => typeof document === 'undefined' || !document.hidden);
+  useEffect(() => {
+    const f = () => setV(!document.hidden);
+    document.addEventListener('visibilitychange', f);
+    return () => document.removeEventListener('visibilitychange', f);
+  }, []);
+  return v;
+}
+
+type PreviewProps = {
+  t: TitleSummary;
+  active: boolean;
+  sound?: boolean;
+  volume?: number;
+  onPlaying?: (on: boolean) => void;
+  onSoundBlocked?: () => void;
+  onActivate?: () => void;
+  className?: string;
+  testId?: string;
+};
+
 /**
- * A preview layer for a title. Mount it with `active` once the dwell has passed; set `active` false (or unmount) to
- * fade it out. `onPlaying(true)` once it is visible (the hero / title page then offer the sound toggle).
+ * A preview layer for a title. Mount it and set `active` once the dwell has passed; set `active` false (or unmount) to
+ * fade it out. Every activation is a fresh run (round 11: a hero / title preview that stopped comes back when you
+ * return), continuing from where this title's last preview was when that was moments ago. `onPlaying(true)` once it
+ * is visible (the hero / title page then offer the sound toggle).
  *
  * `sound`: the person wants sound (Settings → Preview sound, or the toggle). It is applied after the reveal, ramped in
- * over 400 ms (YouTube volume 60, a NAS trailer 0.6) — only when the page has had a user activation (or on a TV). If the
+ * over 400 ms (YouTube volume 60, a <video> 0.6) — only when the page has had a user activation (or on a TV). If the
  * browser refuses (the player pauses, or stays muted), the preview carries on muted and `onSoundBlocked` is called so
  * the toggle stays on screen: one click on it is the activation that lets sound through.
  */
-export function TrailerPreview({ t, active, sound = false, volume = 60, onPlaying, onSoundBlocked, onActivate, className = '', testId }: { t: TitleSummary; active: boolean; sound?: boolean; volume?: number; onPlaying?: (on: boolean) => void; onSoundBlocked?: () => void; onActivate?: () => void; className?: string; testId?: string }) {
+export function TrailerPreview(props: PreviewProps) {
+  const visible = usePageVisible();
+  const on = props.active && visible;
+  const [run, setRun] = useState(0);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    if (on) {
+      setRun((r) => r + 1);
+      setMounted(true);
+      return;
+    }
+    // stays mounted for the fade-out (and the sound ramp-out)
+    const k = setTimeout(() => setMounted(false), 650);
+    return () => clearTimeout(k);
+  }, [on]);
+  const cb = useRef(props.onPlaying);
+  cb.current = props.onPlaying;
+  useEffect(() => () => cb.current?.(false), []);
+  if (!mounted || !run) return null;
+  return <PreviewRun key={run} {...props} active={on} />;
+}
+
+function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundBlocked, onActivate, className = '', testId }: PreviewProps) {
   const { source } = useApp();
   const [src, setSrc] = useState<PreviewSrc | null>(null);
   const [phase, setPhase] = useState<Phase>('loading');
@@ -158,41 +293,61 @@ export function TrailerPreview({ t, active, sound = false, volume = 60, onPlayin
   cb.current = onPlaying;
   const blockedCb = useRef(onSoundBlocked);
   blockedCb.current = onSoundBlocked;
+  const startedAt = useRef(performance.now());
+  /** where this run continues from (trailer time, s): the last preview of this title, moments ago */
+  const resumeAt = useRef(previewPosition(t.id));
+  const [ttff, setTtff] = useState<number | null>(null);
 
-  // resolve the source on activation only (no trailer lookups or YouTube script for titles merely passed over)
   useEffect(() => {
-    if (!active) return;
     let alive = true;
-    void resolvePreview(source, t).then((s) => alive && (s ? setSrc(s) : setGone(true)));
+    void resolvePreview(source, t).then(
+      (s) => {
+        if (!alive) return;
+        if (s) setSrc(s);
+        else setGone(true);
+      },
+      () => alive && setGone(true),
+    );
     return () => {
       alive = false;
     };
-  }, [active, t.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const out = () => setPhase((p) => (p === 'out' ? p : 'out'));
+  const giveUp = (why: string) => {
+    debug('gave up — the artwork stays', { title: t.title, kind: src?.kind, why, ms: Math.round(performance.now() - startedAt.current) });
+    out();
+  };
   useEffect(() => {
     if (!active) out();
   }, [active]);
   useEffect(() => {
     cb.current?.(phase === 'on');
+    if (phase === 'on' && ttff === null) {
+      const ms = Math.round(performance.now() - startedAt.current);
+      setTtff(ms);
+      debug('on screen', { title: t.title, kind: src?.kind, ms });
+    }
     if (phase !== 'out') return;
-    const k = setTimeout(() => setGone(true), 650);
+    const k = setTimeout(() => setGone(true), 550);
     return () => clearTimeout(k);
-  }, [phase]);
+  }, [phase]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => cb.current?.(false), []);
 
-  // give up silently when nothing plays within 4 s (YouTube: within 4 s of its 3 s of hidden lead-in)
+  // give up silently when nothing shows in time (YouTube: + its lead-in; a NAS trailer may need a transcode start)
   useEffect(() => {
     if (!src || phase !== 'loading') return;
-    const k = setTimeout(out, REVEAL_TIMEOUT_MS + (src.kind === 'youtube' ? YT_LEAD_S * 1000 : 0));
+    const base = tvLike() ? GIVEUP_TV_MS : GIVEUP_MS;
+    const ms = src.kind === 'youtube' ? base + YT_LEAD_S * 1000 + 2000 : src.kind === 'local' ? base + 3500 : base;
+    const k = setTimeout(() => giveUp(`nothing on screen within ${ms} ms`), Math.max(0, ms - (performance.now() - startedAt.current)));
     return () => clearTimeout(k);
-  }, [src, phase]);
+  }, [src, phase]); // eslint-disable-line react-hooks/exhaustive-deps
   // hidden after a stall / pause and not back within 4 s: give up
   useEffect(() => {
     if (phase !== 'hidden') return;
-    const k = setTimeout(out, REVEAL_TIMEOUT_MS + YT_LEAD_S * 1000);
+    const k = setTimeout(() => giveUp('stalled'), 4000);
     return () => clearTimeout(k);
-  }, [phase]);
+  }, [phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- sound: ramped in after the reveal, out when the preview leaves or sound is turned off
   const unmutedAt = useRef(0);
@@ -279,67 +434,123 @@ export function TrailerPreview({ t, active, sound = false, volume = 60, onPlayin
   /** a pause right after unmuting is the browser refusing sound, not the trailer pausing */
   const refusedSound = () => unmutedAt.current > 0 && Date.now() - unmutedAt.current < 1500;
 
-  // ---- <video>: the mock's file or a NAS trailer through the stream proxy
+  // ---- where in the trailer it is (the title page continues from there)
+  const trailerTime = (): number => {
+    if (src?.kind === 'youtube') {
+      try {
+        return yt.current?.getCurrentTime() ?? 0;
+      } catch {
+        return 0;
+      }
+    }
+    const v = video.current;
+    if (!v) return 0;
+    return (src?.kind === 'direct' ? src.startSec : 0) + v.currentTime;
+  };
+  const timeRef = useRef(trailerTime);
+  timeRef.current = trailerTime;
+  useEffect(() => {
+    if (phase !== 'on') return;
+    const k = setInterval(() => notePosition(t.id, timeRef.current()), 500);
+    return () => {
+      clearInterval(k);
+      notePosition(t.id, timeRef.current());
+    };
+  }, [phase, t.id]);
+
+  // ---- <video>: the mock's file, the server-direct clip, or a NAS trailer through the stream proxy
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   useEffect(() => {
     if (!src || src.kind === 'youtube') return;
-    if (src.kind === 'file') return setVideoUrl(src.url);
+    if (src.kind === 'file' || src.kind === 'direct') return setVideoUrl(src.url);
     let alive = true;
     let hls: { destroy(): void } | null = null;
     void source
-      .startPlayback(t.id, { extra: 'trailer', maxBitrateMbps: 12 })
+      .startPlayback(t.id, { extra: 'trailer', preview: true, maxBitrateMbps: 12 })
       .then(async (s) => {
         if (!alive || !video.current) return;
         const v = video.current;
         if (s.protocol === 'hls' && !v.canPlayType('application/vnd.apple.mpegurl')) {
           const { default: Hls } = await import('hls.js');
           if (!alive) return;
-          if (!Hls.isSupported()) return out();
+          if (!Hls.isSupported()) return giveUp('no HLS here');
           const h = new Hls({ maxBufferLength: 10, capLevelToPlayerSize: true });
           h.loadSource(s.url);
           h.attachMedia(v);
           hls = h;
         } else setVideoUrl(s.url);
       })
-      .catch(out);
+      .catch(() => giveUp('NAS trailer did not start'));
     return () => {
       alive = false;
       hls?.destroy();
     };
   }, [src]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** reveal on the first decoded frame: `playing`, then a painted frame (rVFC) or the clock moving */
+  const reveal = () => setPhase((p) => (p === 'loading' || p === 'hidden' ? 'on' : p));
+  const onVideoPlaying = () => {
+    clearTimeout(buffering.current);
+    const v = video.current as (HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number }) | null;
+    if (v?.requestVideoFrameCallback) v.requestVideoFrameCallback(() => !v.paused && reveal());
+  };
   const onVideoTime = () => {
     const v = video.current;
     if (!v) return;
-    if (phase === 'loading' && !v.paused && v.currentTime > 0.05) setPhase('on');
-    if (v.duration && isFinite(v.duration) && v.duration - v.currentTime < END_FADE_S) out();
+    if (!v.paused && v.currentTime > 0.05) reveal();
+    // the end: a streamed server clip only knows its length when it is complete — use the length the server gave
+    const len = src?.kind === 'direct' ? src.clipSec : v.duration;
+    if (len && isFinite(len) && len > END_FADE_S * 2 && len - v.currentTime < END_FADE_S) out();
+  };
+  const onMeta = () => {
+    const v = video.current;
+    const at = resumeAt.current;
+    if (!v || at === undefined || !src) return;
+    const off = src.kind === 'direct' ? at - src.startSec : src.kind === 'file' || src.kind === 'local' ? at : -1;
+    const len = src.kind === 'direct' ? src.clipSec : v.duration;
+    try {
+      if (off > 0.5 && (!isFinite(len) || off < len - 5)) v.currentTime = off;
+    } catch {
+      /* not seekable yet: from the start */
+    }
   };
   const buffering = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => () => clearTimeout(buffering.current), []);
+  const onVideoError = () => {
+    // the server clip failed (busy, URLs expired): the YouTube embed once, where allowed
+    if (src?.kind === 'direct' && youtubeAllowed()) {
+      void trailerFor(source, t).then((tr) => {
+        if (tr?.kind === 'youtube' && tr.key) {
+          debug('direct clip failed — YouTube fallback', { title: t.title });
+          setVideoUrl(null);
+          setSrc({ kind: 'youtube', key: tr.key });
+        } else giveUp('direct clip failed');
+      });
+      return;
+    }
+    giveUp('video error');
+  };
 
-  // ---- YouTube: the IFrame API on youtube-nocookie
+  // ---- YouTube (fallback): the IFrame API on youtube-nocookie, cropped, revealed after 1.5 s of PLAYING
   const ytHost = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!src || src.kind !== 'youtube') return;
     let alive = true;
     let poll: ReturnType<typeof setInterval> | undefined;
+    const startS = Math.max(YT_START_S, Math.floor((resumeAt.current ?? 0) - YT_LEAD_S));
     loadYouTubeApi()
       .then((YT) => {
         if (!alive || !ytHost.current || !box.current) return;
         const host = document.createElement('div');
         ytHost.current.appendChild(host);
-        /**
-         * Media time from which 3 s of continuous PLAYING are needed before the frame may show: YouTube's centred
-         * play/pause chrome stays up ~2–3 s after playback starts (controls=0 too) and comes back after every stall.
-         */
-        let revealAt = YT_REVEAL_S;
+        /** media time from which it may show: ≥ 1.5 s of continuous PLAYING (YouTube's centred chrome fades by then) */
+        let revealAt = startS + YT_LEAD_S;
         let playing = false;
         const p = new YT.Player(host, {
           host: 'https://www.youtube-nocookie.com',
           videoId: src.key,
           width: '100%',
           height: '100%',
-          // starts 3 s early, hidden: the visible part begins at YT_REVEAL_S, past the chrome
-          playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, playsinline: 1, rel: 0, mute: 1, start: YT_START_S, modestbranding: 1, cc_load_policy: 0, origin: location.origin },
+          playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, playsinline: 1, rel: 0, mute: 1, start: startS, modestbranding: 1, cc_load_policy: 0, origin: location.origin },
           events: {
             onReady: (e: { target: YTPlayer }) => {
               const f = e.target.getIframe?.();
@@ -359,20 +570,19 @@ export function TrailerPreview({ t, active, sound = false, volume = 60, onPlayin
               if (e.data === YT.PlayerState.PLAYING) {
                 if (!playing) {
                   playing = true;
-                  // (re)start the count: 3 s of playing from here, and never before the planned reveal point
-                  let cur = YT_START_S;
+                  let cur = startS;
                   try {
                     cur = p.getCurrentTime();
                   } catch {
                     /* not ready */
                   }
-                  revealAt = Math.max(YT_REVEAL_S, cur + YT_LEAD_S);
+                  revealAt = Math.max(startS + YT_LEAD_S, cur + YT_LEAD_S);
                 }
                 clearInterval(poll);
                 poll = setInterval(() => {
                   if (!playing) return;
                   const cur = p.getCurrentTime();
-                  if (cur >= revealAt) setPhase((ph) => (ph === 'loading' || ph === 'hidden' ? 'on' : ph));
+                  if (cur >= revealAt) reveal();
                   const d = p.getDuration();
                   if (d && d - cur < END_FADE_S) out();
                 }, YT_POLL_MS);
@@ -389,16 +599,16 @@ export function TrailerPreview({ t, active, sound = false, volume = 60, onPlayin
                 }
                 playing = false;
                 clearInterval(poll);
-                // gone at once; it comes back only after 3 s of continuous playing again
+                // gone at once; it comes back only after 1.5 s of continuous playing again
                 setPhase((ph) => (ph === 'on' ? 'hidden' : ph));
               } else if (e.data === YT.PlayerState.ENDED) out();
             },
-            onError: out,
+            onError: () => giveUp('YouTube error'),
           },
         });
         yt.current = p;
       })
-      .catch(out);
+      .catch(() => giveUp('YouTube API unavailable'));
     return () => {
       alive = false;
       clearInterval(poll);
@@ -413,10 +623,10 @@ export function TrailerPreview({ t, active, sound = false, volume = 60, onPlayin
 
   if (gone || !src) return null;
   return (
-    <div ref={box} className={`trailer-preview ${className} tp-${phase}`} aria-hidden="true" data-testid={testId} data-phase={phase} data-kind={src.kind}>
+    <div ref={box} className={`trailer-preview ${className} tp-${phase}`} aria-hidden="true" data-testid={testId} data-phase={phase} data-kind={src.kind} data-ttff={ttff ?? undefined}>
       {/* inert: nothing in the player can take focus or pointer input (Chromium ≥ 102; older engines rely on tabindex -1
           and pointer-events: none on the player) */}
-      <div className="tp-player" {...({ inert: '' } as Record<string, string>)}>
+      <div className={`tp-player${src.kind === 'youtube' ? ' tp-yt-crop' : ''}`} {...({ inert: '' } as Record<string, string>)}>
         {src.kind === 'youtube' ? (
           <div className="tp-yt" ref={ytHost} />
         ) : (
@@ -427,12 +637,16 @@ export function TrailerPreview({ t, active, sound = false, volume = 60, onPlayin
             muted
             autoPlay
             playsInline
+            preload="auto"
             tabIndex={-1}
+            disablePictureInPicture
+            controls={false}
+            onLoadedMetadata={onMeta}
             onTimeUpdate={onVideoTime}
-            onPlaying={() => clearTimeout(buffering.current)}
+            onPlaying={onVideoPlaying}
             onWaiting={() => {
               clearTimeout(buffering.current);
-              buffering.current = setTimeout(out, BUFFER_GIVEUP_MS);
+              buffering.current = setTimeout(() => (phase === 'on' ? giveUp('buffering') : undefined), BUFFER_GIVEUP_MS);
             }}
             onPause={() => {
               if (refusedSound()) {
@@ -443,7 +657,7 @@ export function TrailerPreview({ t, active, sound = false, volume = 60, onPlayin
               if (phase === 'on') out();
             }}
             onEnded={out}
-            onError={out}
+            onError={onVideoError}
           />
         )}
       </div>
@@ -479,10 +693,12 @@ export function usePreviewSound(resetKey: unknown): { sound: boolean; toggle: ()
   };
 }
 
-// ---------- focus dwell (hero, title page) ----------
+// ---------- focus dwell (title page) ----------
 /** true once focus (D-pad) or the pointer has stayed inside `root` for `ms`; false as soon as it leaves */
 export function useFocusDwell(root: { current: HTMLElement | null }, ms: number, enabled: boolean): boolean {
   const [on, setOn] = useState(false);
+  const msRef = useRef(ms);
+  msRef.current = ms;
   useEffect(() => {
     if (!enabled) return setOn(false);
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -494,7 +710,7 @@ export function useFocusDwell(root: { current: HTMLElement | null }, ms: number,
       if (now === inside) return;
       inside = now;
       clearTimeout(timer);
-      if (now) timer = setTimeout(() => setOn(true), ms);
+      if (now) timer = setTimeout(() => setOn(true), msRef.current);
       else setOn(false);
     };
     const onKey = () => requestAnimationFrame(check);
@@ -513,7 +729,7 @@ export function useFocusDwell(root: { current: HTMLElement | null }, ms: number,
       el?.removeEventListener('pointerenter', enter);
       el?.removeEventListener('pointerleave', leave);
     };
-  }, [enabled, ms]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [enabled]); // eslint-disable-line react-hooks/exhaustive-deps
   return on;
 }
 
@@ -524,10 +740,16 @@ let tilePending: string | null = null;
 /** the pending dwell came from focus (D-pad / Tab): the scroll that focus causes must not cancel it */
 let tilePendingFocus = false;
 let tileTimer: ReturnType<typeof setTimeout> | undefined;
+/** the card of the pending dwell and where it was (a scroll that didn't move it doesn't cancel the hover) */
+let tilePendingAt: { el: HTMLElement; top: number; left: number } | null = null;
+/** where the pointer was when the pending hover dwell (re)started */
+let tilePendingPtr: { x: number; y: number } | null = null;
+/** pointer travel (px) that restarts a hover dwell: 400 ms means 400 ms at rest */
+const HOVER_SLOP_PX = 6;
+let tileIntent: ReturnType<typeof setTimeout> | undefined;
+/** the app's data source (TilePreviewLayer registers it): hover intent prefetches the preview decision */
+let tileSource: CinemaSource | null = null;
 const tileSubs = new Set<(x: Tile | null) => void>();
-export const TILE_DWELL_MS = 2200;
-/** tile previews get sound (when Preview sound is on) only after the card has had focus this long (Apple TV) */
-export const TILE_SOUND_MS = 2000;
 /** where the card was when its panel opened */
 let tileAt: { top: number; left: number } | null = null;
 const emitTile = (x: Tile | null) => {
@@ -535,25 +757,49 @@ const emitTile = (x: Tile | null) => {
   tileAt = x ? (({ top, left }) => ({ top, left }))(x.el.getBoundingClientRect()) : null;
   tileSubs.forEach((f) => f(x));
 };
-/** a card got focus / the pointer: after a dwell it expands into the preview panel */
+/**
+ * A card got focus / the pointer: hover intent (150 ms; focus 600 ms + server pre-buffer) fetches the preview
+ * decision, then after the dwell (pointer 400 ms, focus 1.2 s) the card expands into the preview panel.
+ */
 export function tileDwell(el: HTMLElement | null, t: TitleSummary, byFocus = false): void {
   if (!el) return;
   // the browser's synthetic pointermove after a scroll (the mouse resting while the D-pad scrolls the rows) is not a
   // hover: it must not replace the focused card's dwell
   if (!byFocus && !pointerReallyMoved) return;
-  if (tileNow?.t.id === t.id || tilePending === t.id) return;
+  if (tileNow?.t.id === t.id) return;
+  if (tilePending === t.id) {
+    // a hover dwell counts stationary time: a pointer still travelling over the card starts it again
+    if (!tilePendingFocus && tilePendingPtr && Math.hypot(lastPointer.x - tilePendingPtr.x, lastPointer.y - tilePendingPtr.y) > HOVER_SLOP_PX) {
+      tilePendingPtr = { ...lastPointer };
+      clearTimeout(tileTimer);
+      clearTimeout(tileIntent);
+      armTile(el, t, false, Date.now());
+    }
+    return;
+  }
   tileHide();
   tilePending = t.id;
   tilePendingFocus = byFocus;
-  const since = Date.now();
+  const pr = el.getBoundingClientRect();
+  tilePendingAt = { el, top: pr.top, left: pr.left };
+  tilePendingPtr = byFocus ? null : { ...lastPointer };
+  armTile(el, t, byFocus, Date.now());
+}
+function armTile(el: HTMLElement, t: TitleSummary, byFocus: boolean, since: number) {
+  if (tileSource && previewsAllowed(tileAutoplay)) {
+    const src = tileSource;
+    tileIntent = setTimeout(() => prefetchPreview(src, t, byFocus), byFocus ? TILE_PREBUFFER_MS : HOVER_INTENT_MS);
+  }
   tileTimer = setTimeout(() => {
     tilePending = null;
     if (el.isConnected) emitTile({ t, el, since, byFocus });
-  }, TILE_DWELL_MS);
+  }, byFocus ? TILE_FOCUS_MS : TILE_HOVER_MS);
 }
 export function tileHide(): void {
   clearTimeout(tileTimer);
+  clearTimeout(tileIntent);
   tilePending = null;
+  tilePendingAt = null;
   tilePendingFocus = false;
   if (tileNow) emitTile(null);
 }
@@ -572,6 +818,10 @@ export function tilePointerLeave(): void {
  */
 function tileScroll(): void {
   if (tilePending && tilePendingFocus && !tileNow) return;
+  if (tilePending && !tileNow && tilePendingAt) {
+    const r = tilePendingAt.el.getBoundingClientRect();
+    if (Math.abs(r.top - tilePendingAt.top) < 24 && Math.abs(r.left - tilePendingAt.left) < 24) return;
+  }
   if (tileNow && tileAt) {
     const r = tileNow.el.getBoundingClientRect();
     if (tileNow.el.isConnected && Math.abs(r.top - tileAt.top) < 24 && Math.abs(r.left - tileAt.left) < 24) return;
@@ -580,6 +830,7 @@ function tileScroll(): void {
 }
 let lastPointer = { x: -1, y: -1 };
 let pointerReallyMoved = false;
+let tileAutoplay = true;
 if (typeof window !== 'undefined') {
   window.addEventListener(
     'pointermove',
@@ -589,18 +840,19 @@ if (typeof window !== 'undefined') {
     },
     { capture: true, passive: true },
   );
-}
-if (typeof window !== 'undefined') {
   // any key, scroll, page change or click ends the panel at once (the move it caused proceeds as usual)
   window.addEventListener('keydown', tileHide, true);
   window.addEventListener('scroll', tileScroll, { capture: true, passive: true });
   window.addEventListener('pointerdown', tileHide, true);
   window.addEventListener('popstate', tileHide);
+  document.addEventListener('visibilitychange', () => document.hidden && tileHide());
 }
 
 /** The panel layer (one per app; App's Shell mounts it). */
 export function TilePreviewLayer() {
   const { settings, source } = useApp();
+  tileSource = source;
+  tileAutoplay = settings.autoplayPreviews;
   const [tile, setTile] = useState<Tile | null>(tileNow);
   // sound only after 2 s of focus on the card; any key / pointer ends the panel (and ramps the sound out)
   const [tileSound, setTileSound] = useState(false);
@@ -619,7 +871,8 @@ export function TilePreviewLayer() {
   useEffect(() => {
     if (tile) {
       setShown(tile);
-      // glass-lite (TVs): only when there is a NAS trailer to show; full glass: the panel opens with its still at once
+      // glass-lite (TVs): only when there is something to play (a NAS trailer or the server-direct clip); full glass:
+      // the panel opens with its still at once
       if (!lite()) return setOk(true);
       let alive = true;
       setOk(false);
@@ -650,7 +903,7 @@ export function TilePreviewLayer() {
     <div className={`tile-preview${tile ? ' in' : ' out'}`} style={{ left, top, width: w, transformOrigin: origin, ['--s0' as string]: String(s0) }} aria-hidden="true" data-testid="tile-preview">
       <div className="tile-preview-media">
         <Art image={t.backdrop} eager className="tile-still" />
-        <TrailerPreview t={t} active={!!tile} sound={tileSound && !!tile} volume={settings.previewVolume} className="tile-trailer" testId="tile-trailer" />
+        <TrailerPreview key={t.id} t={t} active={!!tile} sound={tileSound && !!tile} volume={settings.previewVolume} className="tile-trailer" testId="tile-trailer" />
       </div>
       <div className="tile-preview-text">
         <span className="tile-preview-title">{t.title}</span>

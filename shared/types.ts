@@ -147,6 +147,27 @@ export interface TrailerRef {
   name?: string;
 }
 
+/**
+ * Round 11: GET /api/preview/:kind/:id/status — the server-direct preview of a title's YouTube trailer (the BFF resolves
+ * it with yt-dlp and copy-muxes a 60 s fragmented MP4: a plain <video>, no YouTube UI, works on every TV).
+ */
+export interface PreviewStatus {
+  ready: boolean;
+  /** youtube: a TMDB YouTube trailer (direct clip when ready, else the IFrame fallback); local: a NAS trailer; none */
+  kind: 'youtube' | 'local' | 'none';
+  state?: 'ready' | 'pending' | 'failed' | 'idle';
+  height?: number;
+  /** where in the trailer the clip starts (s) — past the studio logos */
+  startSec?: number;
+  durationSec?: number;
+  /** the clip's own length (s): ≤ 60, shorter for a short trailer (a streamed fMP4 doesn't say until it ends) */
+  clipSec?: number;
+  /** the clip URL (carries a short-lived preview token: a <video> can't send the session header) */
+  url?: string;
+  /** a complete clip is in the server's RAM (instant, seekable) */
+  cached?: boolean;
+}
+
 export interface Credit {
   personId: string;
   name: string;
@@ -715,6 +736,8 @@ export interface CinemaSource {
   getMoreLikeThis(kind: TitleKind, id: string): Promise<TitleSummary[]>;
   /** round 9 (UI): the title's trailer for previews (GET /api/trailer/:kind/:id); optional — absent = none */
   getTrailer?(kind: TitleKind, id: string): Promise<TrailerRef | null>;
+  /** round 11 (UI): is the server-direct preview clip ready? (GET /api/preview/:kind/:id/status; asking kicks its resolution) */
+  getPreviewStatus?(kind: TitleKind, id: string, opts?: { prebuffer?: boolean }): Promise<PreviewStatus | null>;
   getPerson(id: string): Promise<Person>;
   search(query: string): Promise<SearchResults>;
   getSports(): Promise<SportsEvent[]>;
@@ -765,7 +788,7 @@ export interface CinemaSource {
   /** Request (if needed) and resolve when playable. Emits pipeline steps. Returns a cancel function. */
   prepare(title: TitleSummary, onEvent: (e: PrepareEvent) => void, opts?: { episodeId?: string; season?: number; lane?: Lane }): () => void;
 
-  startPlayback(titleId: string, opts?: { episodeId?: string; startSec?: number; audioIndex?: number; subtitleIndex?: number; burnInSubtitles?: boolean; extra?: string; lane?: Lane; maxBitrateMbps?: number; rClientMbps?: number }): Promise<PlaybackSession>;
+  startPlayback(titleId: string, opts?: { episodeId?: string; startSec?: number; audioIndex?: number; subtitleIndex?: number; burnInSubtitles?: boolean; extra?: string; lane?: Lane; maxBitrateMbps?: number; rClientMbps?: number; preview?: boolean }): Promise<PlaybackSession>;
   reportPlayback(session: PlaybackSession, positionSec: number, event: 'start' | 'progress' | 'pause' | 'stop'): Promise<void>;
 
   recentSearches(): string[];

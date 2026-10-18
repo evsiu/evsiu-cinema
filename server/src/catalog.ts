@@ -107,6 +107,8 @@ export interface PlayOptions {
   maxBitrateMbps?: number;
   /** client link estimate (passive sampling / small probe) */
   rClientMbps?: number;
+  /** round 11: a muted trailer preview (with extra: 'trailer') — never counts as a screen against the stream limit */
+  preview?: boolean;
 }
 
 export { HttpError };
@@ -1185,7 +1187,9 @@ export class LiveCatalog {
     // remote clients (Tailscale / tunnel) get the profile's remote bitrate cap (the home upload is 18 Mbps in total)
     const remoteCap = s.remote ? this.state.meta(s.userId)?.remoteMbps ?? this.cfg.profileDefaults.remoteMbps : undefined;
     const maxBitrateMbps = remoteCap ? Math.min(o.maxBitrateMbps ?? Infinity, remoteCap) : o.maxBitrateMbps;
-    this.checkStreams(s);
+    // a trailer preview is not a screen (round 11: the hero / tile previews of NAS trailers)
+    const counts = !(o.extra === 'trailer' && o.preview);
+    if (counts) this.checkStreams(s);
     // PlaybackInfo: the BFF's RAM cache answers repeat direct plays (Jellyfin is the slowest upstream call on this path)
     const pbKey = `${s.userId}:${itemId}:${chosenSourceId ?? ''}:${capsKey(caps)}:${audioIndex ?? ''}:${o.subtitleIndex ?? -1}:${maxBitrateMbps ?? ''}:${o.burnInSubtitles ? 1 : 0}`;
     // PBINFO_CACHE=off: every Play asks Jellyfin (TTFF measurements of a first play)
@@ -1216,7 +1220,7 @@ export class LiveCatalog {
     const head = direct && src.Path && src.Size && !isLive ? this.heads?.lookup(src.Path, src.Size) : undefined;
     const token = this.playTokens.issue({ sid: s.id, itemId, playSessionId: info.PlaySessionId, est: new ThroughputEstimator(), head: head?.id });
     if (meta) this.progress.begin(info.PlaySessionId, s.userId, itemId, meta);
-    this.streamStarted(s, info.PlaySessionId);
+    if (counts) this.streamStarted(s, info.PlaySessionId);
     if (isLive && src.LiveStreamId) this.liveStreams.set(info.PlaySessionId, src.LiveStreamId);
     const streamBase = `${API.stream}/${token}`;
     const stream = (p: string) => `${streamBase}${p.startsWith('/') ? '' : '/'}${p.replace(/([?&])(api_key|ApiKey)=[^&]*&?/gi, '$1').replace(/[?&]$/, '')}`;

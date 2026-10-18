@@ -28,6 +28,7 @@ import { registerRound8, type Round8 } from './routes8';
 import { parseRange } from './headstore';
 import { execFile } from 'node:child_process';
 import { registerApkRoutes } from '../../clients/server/apk-routes';
+import { registerPreviews, type PreviewService } from './previews';
 import { brotliCompressSync, constants as zc, gzipSync } from 'node:zlib';
 import { AccessVerifier, accessConfigFromEnv, crossSiteWrite, hostAllowList, loggerOptions, securityHeaders, streamUpstreamUrl } from './hardening';
 
@@ -117,7 +118,9 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
     if (!r.sharp || r.formats.length < 3) app.log.error({ images: r }, 'image proxy degraded: sharp is missing or cannot encode — artwork is served unresized from the source');
     return r;
   });
-  app.get('/healthz', async () => ({ ok: true, mode: cfg.mode, images: images ?? (await imagesTest), ...(catalog?.heads ? { memory: catalog.heads.health() } : {}), ...(catalog ? { speed: catalog.speedStats() } : {}) }));
+  let previews: PreviewService | null = null;
+  // round 11: trailer previews (yt-dlp resolver, ffmpeg copy-mux, RAM clips) — counts and states, never keys or URLs
+  app.get('/healthz', async () => ({ ok: true, mode: cfg.mode, images: images ?? (await imagesTest), ...(catalog?.heads ? { memory: catalog.heads.health() } : {}), ...(catalog ? { speed: catalog.speedStats() } : {}), ...(previews ? { previews: previews.health() } : {}) }));
 
   let catalog: LiveCatalog | null = null;
   if (cfg.mode === 'live') {
@@ -146,7 +149,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       await cat.stopWarming();
       cat.state.close();
     });
-    registerLive(app, cfg, catalog, new ImageCache(cfg, fetchImpl, () => jf.authHeader(cfg.jellyfinApiKey), (line) => app.log.warn(line)), fetchImpl, new Signer(loadSecret(cfg.cacheDir)));
+    previews = registerLive(app, cfg, catalog, new ImageCache(cfg, fetchImpl, () => jf.authHeader(cfg.jellyfinApiKey), (line) => app.log.warn(line)), fetchImpl, new Signer(loadSecret(cfg.cacheDir)));
   } else {
     app.all('/api/*', async (_req, reply) => reply.code(404).send({ error: 'MODE=mock: the browser runs MockSource; no live API' }));
   }
@@ -200,7 +203,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   return { app, catalog };
 }
 
-function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, images: ImageCache, fetchImpl: typeof fetch, signer: Signer) {
+function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, images: ImageCache, fetchImpl: typeof fetch, signer: Signer): PreviewService {
   const guard = new LoginGuard();
   const pins = new PinVault(catalog.state, loadSecret(cfg.cacheDir));
   const sseTokens = new TokenStore<string>(60_000);
@@ -209,7 +212,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   const ip = (req: FastifyRequest) => clientIp(req.socket.remoteAddress ?? req.ip, req.headers, cfg.trustedProxies);
   // per-profile (else per-IP) budget for every API call
   app.addHook('onRequest', async (req, reply) => {
-    if (!req.url.startsWith('/api/') || req.url.startsWith('/api/img') || req.url.startsWith('/api/stream/')) return;
+    // (media: stream proxy and preview clips — a <video> makes many Range requests per play)
+    if (!req.url.startsWith('/api/') || req.url.startsWith('/api/img') || req.url.startsWith('/api/stream/') || /^\/api\/preview\/[^/]+\/[^/?]+(\?|$)/.test(req.url)) return;
     const sid = req.headers[SESSION_HEADER] as string | undefined;
     const who = (sid && catalog.sessions.get(sid)?.userId) || `ip:${ip(req)}`;
     const wait = limiter.take('api', who) || (req.method === 'POST' && (req.url.startsWith(API.request) || req.url.startsWith(API.prewarm)) ? limiter.take('request', who) : 0) || (req.method === 'POST' && req.url.startsWith('/api/play/') ? limiter.take('play', who) : 0);
@@ -217,6 +221,16 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   });
   const idleMs = cfg.sessionIdleDays * 86_400_000;
   const tunnel = (req: FastifyRequest) => viaTunnel(req.headers, cfg.tunnelHosts);
+  // round 11: server-direct trailer previews; pages warm the URL resolution of what they show first
+  // (`session` is defined below; it is only called per request)
+  const previews = registerPreviews(app, cfg, catalog, { session: (req) => session(req), ip, tunnel });
+  const warm = (s: Session, page: Parameters<PreviewService['warmPage']>[1]) => {
+    try {
+      previews.warmPage(s, page);
+    } catch {
+      /* never fails a page */
+    }
+  };
 
   /** API session: header only (never a URL), expires after `SESSION_IDLE_DAYS` without use. */
   const session = (req: FastifyRequest): Session => {
@@ -361,19 +375,25 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (r.partial) reply.header('x-evsiu-partial', '1');
   };
   app.get(API.home, async (req, reply) => {
-    const r = await catalog.homeWithMeta(session(req));
+    const s = session(req);
+    const r = await catalog.homeWithMeta(s);
     snapHeaders(reply, r);
+    warm(s, r.value);
     return r.value;
   });
   app.get<{ Params: { kind: string } }>('/api/home/:kind', async (req, reply) => {
     if (req.params.kind !== 'movie' && req.params.kind !== 'show') throw new HttpError(404, 'Unknown page');
-    const r = await catalog.pageWithMeta(session(req), `kind:${req.params.kind}`);
+    const s = session(req);
+    const r = await catalog.pageWithMeta(s, `kind:${req.params.kind}`);
     snapHeaders(reply, r);
+    warm(s, r.value);
     return r.value;
   });
   app.get<{ Params: { id: string } }>('/api/service/:id', async (req, reply) => {
-    const r = await catalog.servicePageWithMeta(session(req), req.params.id);
+    const s = session(req);
+    const r = await catalog.servicePageWithMeta(s, req.params.id);
     snapHeaders(reply, r);
+    warm(s, r.value);
     return r.value;
   });
   app.get<{ Querystring: Record<string, string> }>(API.browse, async (req) => {
@@ -392,6 +412,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.get<{ Params: { kind: TitleKind; id: string } }>('/api/title/:kind/:id', async (req) => {
     const s = session(req);
     const t = await catalog.title(s, req.params.kind, req.params.id);
+    // the title page previews after 1 s: resolve its trailer now (cheap when known; URL resolution only)
+    if (t.trailer?.kind === 'youtube' && t.trailer.key && /^[A-Za-z0-9_-]{11}$/.test(t.trailer.key)) void previews.resolver.resolve(t.trailer.key, 'high').catch(() => null);
     return r8 ? r8.title(s, t) : t;
   });
   // round 9: trailer for a focused card (Netflix / Apple TV-style previews), cached 7 days
@@ -696,6 +718,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (req.method === 'OPTIONS') return reply.code(204).header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS').send();
   });
   app.get('/api/stream/:tok/*', proxy);
+  return previews;
 }
 
 /** origins Google Cast receiver apps run on (the Default Media Receiver and CAF receivers are served from Google) */

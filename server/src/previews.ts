@@ -1,0 +1,913 @@
+// Round 11: server-direct trailer previews.
+//
+// The owner's complaint: "previews don't work consistently… it feels way too long until they pop up or they don't
+// sometimes". The YouTube IFrame path needed ~6.5–10 s to a first visible frame (3 s hidden lead-in + 3 s of PLAYING),
+// never ran on Tizen / webOS, and every visible frame risked YouTube chrome. Here the BFF does the YouTube part:
+//
+//   • Resolver — yt-dlp (never a shell; arg arrays only; keys validated /^[A-Za-z0-9_-]{11}$/) turns a TMDB trailer key
+//     into googlevideo URLs (1080p H.264 + AAC through the web_embedded client, else mweb's 360p itag 18). URLs are
+//     IP-bound to the NAS and expire (`expire=`): cached in memory until expire − 10 min. In-flight dedupe, ≤ 2 at a
+//     time, a token bucket (≤ 120 / hour — YouTube's guest limit is ≈ 300 videos / h), a 1 h negative cache on
+//     bot-check / unavailable. URL resolution only: nothing is downloaded by it.
+//   • Warmer — when Home / Movies / Shows / a service page / a title page is built, the hero titles, the first ~8 items
+//     of the first 2 rows and Up Next are resolved in the background (low priority, kids rules applied by the trailer
+//     lookup), so the first hover is already "ready".
+//   • Muxer — GET /api/preview/:kind/:id copy-muxes (ffmpeg -c copy, no transcode) a 60 s fragmented MP4 from the
+//     resolved URLs, starting min(10 s, 10 % of the trailer) in (past the studio logos), streamed as it is muxed. ≤ 3
+//     muxes at once (503 when busy), ffmpeg is killed when the client goes away, complete clips are kept in a RAM LRU
+//     (PREVIEW_RAM_MB, default 160) so repeats — and Range requests — are answered from memory. Never written to disk.
+//   • Updater — yt-dlp breaks when YouTube changes: the image ships a pinned, SHA-256-verified release; once a day the
+//     newest release is fetched from GitHub, verified against its SHA2-256SUMS and used when its --version is newer
+//     (PREVIEW_YTDLP_AUTOUPDATE=0 disables). Failures are logged and ignored.
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { HomeData, PreviewStatus, TitleKind, TitleSummary } from '../../shared/types';
+export type { PreviewStatus };
+import type { LiveCatalog, Session } from './catalog';
+import type { Config } from './config';
+import { parseRange } from './headstore';
+import { networkOf } from './ratelimit';
+import { TokenStore } from './security';
+
+export const YT_KEY_RE = /^[A-Za-z0-9_-]{11}$/;
+export const isYouTubeKey = (k: unknown): k is string => typeof k === 'string' && YT_KEY_RE.test(k);
+
+export interface PreviewVariant {
+  height: number;
+  videoUrl: string;
+  /** separate AAC track (DASH); absent = a progressive format (mweb itag 18) carrying both */
+  audioUrl?: string;
+}
+export interface ResolvedPreview {
+  key: string;
+  client: string;
+  durationSec: number;
+  /** best first; every variant ≤ 1080 */
+  variants: PreviewVariant[];
+  /** the HTTP headers yt-dlp says the media URLs want (User-Agent, …) */
+  headers: Record<string, string>;
+  expiresAt: number;
+  resolvedAt: number;
+  ms: number;
+}
+export type FailKind = 'bot' | 'unavailable' | 'error' | 'timeout' | 'limited';
+
+/** the player clients tried in order: web_embedded gives 1080p avc + AAC from this NAS's CGNAT IP; mweb only 360p */
+export const CLIENTS: { name: string; format: string }[] = [
+  { name: 'web_embedded', format: 'bv*[height<=1080][vcodec^=avc1]+ba[acodec^=mp4a]/b[height<=1080]' },
+  { name: 'mweb', format: '18/b[height<=360]' },
+];
+
+export function ytdlpArgs(key: string, client: { name: string; format: string }, cacheDir?: string): string[] {
+  if (!isYouTubeKey(key)) throw new Error('bad YouTube key');
+  // -j (one JSON line) instead of -g: the same format selection, plus the duration (start offset) and the 720p
+  // alternative for remote clients from the same call
+  return [
+    '--ignore-config', '--no-warnings', '--no-playlist', '--no-progress',
+    ...(cacheDir ? ['--cache-dir', cacheDir] : []),
+    '--js-runtimes', 'node',
+    '--extractor-args', `youtube:player_client=${client.name}`,
+    '-f', client.format, '-j', '--', `https://www.youtube.com/watch?v=${key}`,
+  ];
+}
+
+/** googlevideo URLs carry `expire=<unix s>` (query) or `/expire/<unix s>/` (path) */
+export function expireOf(url: string): number | undefined {
+  const m = /[?&/]expire[=/](\d{9,11})(?:[&/]|$)/.exec(url);
+  return m ? Number(m[1]) * 1000 : undefined;
+}
+
+const httpUrl = (u: unknown): u is string => typeof u === 'string' && /^https?:\/\/[^\s]+$/.test(u);
+type YtFormat = { format_id?: string; url?: string; height?: number | null; vcodec?: string; acodec?: string; protocol?: string; tbr?: number | null };
+
+/** yt-dlp -j output → what the muxer needs; null when it carries nothing playable */
+export function parseResolution(key: string, client: string, stdout: string, now = Date.now(), ms = 0): ResolvedPreview | null {
+  const line = stdout.split('\n').map((s) => s.trim()).filter((s) => s.startsWith('{')).pop();
+  if (!line) return null;
+  let j: YtFormat & { duration?: number; requested_formats?: YtFormat[]; formats?: YtFormat[]; http_headers?: Record<string, unknown> };
+  try {
+    j = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  const hasV = (f: YtFormat) => !!f.vcodec && f.vcodec !== 'none';
+  const hasA = (f: YtFormat) => !!f.acodec && f.acodec !== 'none';
+  let primary: PreviewVariant | null = null;
+  const req = Array.isArray(j.requested_formats) ? j.requested_formats : [];
+  if (req.length >= 2) {
+    const v = req.find(hasV);
+    const a = req.find((f) => hasA(f) && !hasV(f));
+    if (v && a && httpUrl(v.url) && httpUrl(a.url)) primary = { height: Number(v.height) || 0, videoUrl: v.url, audioUrl: a.url };
+  } else if (httpUrl(j.url)) primary = { height: Number(j.height) || 0, videoUrl: j.url };
+  if (!primary || primary.height > 1080) return null;
+  const variants = [primary];
+  // remote clients get ≤ 720: the best avc1 DASH video ≤ 720 with the same audio
+  if (primary.audioUrl && primary.height > 720) {
+    const alt = (j.formats ?? [])
+      .filter((f) => hasV(f) && !hasA(f) && /^avc1/.test(f.vcodec ?? '') && httpUrl(f.url) && !/m3u8/.test(f.protocol ?? '') && (f.height ?? 0) <= 720 && (f.height ?? 0) >= 360)
+      .sort((a, b) => (b.height ?? 0) - (a.height ?? 0) || (b.tbr ?? 0) - (a.tbr ?? 0))[0];
+    if (alt) variants.push({ height: alt.height ?? 720, videoUrl: alt.url!, audioUrl: primary.audioUrl });
+  }
+  const headers: Record<string, string> = {};
+  for (const [k, v] of Object.entries(j.http_headers ?? {})) if (typeof v === 'string' && /^[A-Za-z-]{1,40}$/.test(k) && !/[\r\n]/.test(v)) headers[k] = v;
+  const exp = variants.flatMap((v) => [v.videoUrl, v.audioUrl]).map((u) => (u ? expireOf(u) : undefined)).filter((x): x is number => !!x);
+  return { key, client, durationSec: Number(j.duration) || 0, variants, headers, expiresAt: exp.length ? Math.min(...exp) : now + 5 * 3600_000, resolvedAt: now, ms };
+}
+
+export function classifyFailure(stderr: string): FailKind {
+  if (/not a bot/i.test(stderr)) return 'bot';
+  if (/video unavailable|private video|has been removed|not available|members-only|confirm your age|age-restricted|playback on other websites|copyright|blocked it|no video formats|requested format is not available/i.test(stderr)) return 'unavailable';
+  return 'error';
+}
+
+/** a token bucket: `burst` tokens, refilled at `perHour - burst` per hour, so any hour sees at most `perHour` */
+export class TokenBucket {
+  private tokens: number;
+  private last: number;
+  readonly capacity: number;
+  private readonly perMs: number;
+  constructor(perHour: number, private now: () => number = Date.now) {
+    this.capacity = Math.max(1, Math.round(perHour * 0.2));
+    this.perMs = Math.max(0, perHour - this.capacity) / 3600_000;
+    this.tokens = this.capacity;
+    this.last = now();
+  }
+  private refill() {
+    const n = this.now();
+    this.tokens = Math.min(this.capacity, this.tokens + (n - this.last) * this.perMs);
+    this.last = n;
+  }
+  available(): number {
+    this.refill();
+    return this.tokens;
+  }
+  /** takes one token when at least `reserve` remain afterwards */
+  take(reserve = 0): boolean {
+    this.refill();
+    if (this.tokens - 1 < reserve) return false;
+    this.tokens -= 1;
+    return true;
+  }
+  msUntil(n: number): number {
+    this.refill();
+    return this.tokens >= n ? 0 : this.perMs > 0 ? Math.ceil((n - this.tokens) / this.perMs) : Infinity;
+  }
+}
+
+export type ExecResult = { code: number; stdout: string; stderr: string; timedOut?: boolean };
+export type Runner = (bin: string, args: string[], timeoutMs: number) => Promise<ExecResult>;
+export const execRunner: Runner = (bin, args, timeoutMs) =>
+  new Promise((resolve) => {
+    execFile(bin, args, { timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, windowsHide: true, killSignal: 'SIGKILL' }, (err, stdout, stderr) => {
+      const e = err as (NodeJS.ErrnoException & { code?: number | string; killed?: boolean }) | null;
+      resolve({ code: e ? (typeof e.code === 'number' ? e.code : 1) : 0, stdout: String(stdout ?? ''), stderr: String(stderr ?? '') || (e?.message ?? ''), timedOut: !!e?.killed });
+    });
+  });
+
+export interface ResolverOptions {
+  bin: () => string;
+  run?: Runner;
+  maxConcurrent?: number;
+  perHour?: number;
+  negativeMs?: number;
+  /** a transient failure (crash, timeout) is retried after this */
+  retryMs?: number;
+  timeoutMs?: number;
+  /** URLs are re-resolved this long before they expire */
+  marginMs?: number;
+  cacheDir?: string;
+  now?: () => number;
+  log?: (msg: string, detail?: Record<string, unknown>) => void;
+}
+type Job = { key: string; prio: 'high' | 'low'; done: (r: ResolvedPreview | null) => void };
+
+export class PreviewResolver {
+  private cache = new Map<string, ResolvedPreview>();
+  private negative = new Map<string, { kind: FailKind; until: number }>();
+  private inflight = new Map<string, Promise<ResolvedPreview | null>>();
+  private queue: Job[] = [];
+  private running = 0;
+  private wake: ReturnType<typeof setTimeout> | null = null;
+  readonly bucket: TokenBucket;
+  readonly stats = { resolutions: 0, ok: 0, failures: { bot: 0, unavailable: 0, error: 0, timeout: 0, limited: 0 } as Record<FailKind, number>, lastMs: 0, lastError: '' as string, lastErrorAt: 0, maxRunning: 0 };
+  private readonly o: Required<Omit<ResolverOptions, 'cacheDir' | 'log'>> & Pick<ResolverOptions, 'cacheDir' | 'log'>;
+  constructor(o: ResolverOptions) {
+    const given = Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as ResolverOptions;
+    this.o = { run: execRunner, maxConcurrent: 2, perHour: 120, negativeMs: 3600_000, retryMs: 5 * 60_000, timeoutMs: 45_000, marginMs: 10 * 60_000, now: Date.now, ...given };
+    this.bucket = new TokenBucket(this.o.perHour, this.o.now);
+  }
+  /** a usable resolution (not within 10 min of expiry) */
+  get(key: string): ResolvedPreview | undefined {
+    const e = this.cache.get(key);
+    if (!e) return undefined;
+    if (this.o.now() < e.expiresAt - this.o.marginMs) return e;
+    this.cache.delete(key);
+    return undefined;
+  }
+  failed(key: string): FailKind | undefined {
+    const n = this.negative.get(key);
+    if (!n) return undefined;
+    if (this.o.now() < n.until) return n.kind;
+    this.negative.delete(key);
+    return undefined;
+  }
+  state(key: string): 'ready' | 'pending' | 'failed' | 'idle' {
+    if (this.get(key)) return 'ready';
+    if (this.inflight.has(key)) return 'pending';
+    if (this.failed(key)) return 'failed';
+    return 'idle';
+  }
+  /** forget everything (tests / ops) */
+  clear(): void {
+    this.cache.clear();
+    this.negative.clear();
+  }
+  /** forget a resolution whose URLs stopped working (403 from googlevideo: expired / IP changed) */
+  invalidate(key: string): void {
+    this.cache.delete(key);
+  }
+  /** resolve (or join the resolution of) a key; null = not available (negative-cached, rate-limited, failed) */
+  resolve(key: string, prio: 'high' | 'low' = 'high'): Promise<ResolvedPreview | null> {
+    if (!isYouTubeKey(key)) return Promise.reject(new Error('bad YouTube key'));
+    const hit = this.get(key);
+    if (hit) return Promise.resolve(hit);
+    if (this.failed(key)) return Promise.resolve(null);
+    const running = this.inflight.get(key);
+    if (running) {
+      // someone is waiting for it now: a queued background job moves up
+      if (prio === 'high') for (const j of this.queue) if (j.key === key) j.prio = 'high';
+      if (prio === 'high') this.pump();
+      return running;
+    }
+    if (prio === 'low' && this.queue.filter((j) => j.prio === 'low').length >= 200) return Promise.resolve(null);
+    const p = new Promise<ResolvedPreview | null>((done) => this.queue.push({ key, prio, done })).finally(() => this.inflight.delete(key));
+    this.inflight.set(key, p);
+    this.pump();
+    return p;
+  }
+  private pump() {
+    if (this.wake) {
+      clearTimeout(this.wake);
+      this.wake = null;
+    }
+    while (this.running < this.o.maxConcurrent && this.queue.length) {
+      let i = this.queue.findIndex((j) => j.prio === 'high');
+      if (i < 0) i = 0;
+      const job = this.queue[i];
+      // background warming leaves a quarter of the bucket for people hovering right now
+      const reserve = job.prio === 'low' ? Math.ceil(this.bucket.capacity / 4) : 0;
+      if (!this.bucket.take(reserve)) {
+        if (job.prio === 'high') {
+          this.queue.splice(i, 1);
+          this.stats.failures.limited++;
+          job.done(null);
+          continue;
+        }
+        const ms = this.bucket.msUntil(reserve + 1);
+        if (Number.isFinite(ms)) {
+          this.wake = setTimeout(() => this.pump(), Math.max(1000, ms));
+          this.wake.unref?.();
+        }
+        return;
+      }
+      this.queue.splice(i, 1);
+      this.running++;
+      this.stats.maxRunning = Math.max(this.stats.maxRunning, this.running);
+      void this.run(job.key)
+        .catch(() => null)
+        .then((r) => job.done(r))
+        .finally(() => {
+          this.running--;
+          this.pump();
+        });
+    }
+  }
+  private async run(key: string): Promise<ResolvedPreview | null> {
+    const t0 = this.o.now();
+    this.stats.resolutions++;
+    const kinds: FailKind[] = [];
+    let lastErr = '';
+    for (const client of CLIENTS) {
+      const r = await this.o.run(this.o.bin(), ytdlpArgs(key, client, this.o.cacheDir), this.o.timeoutMs).catch((e: Error) => ({ code: 1, stdout: '', stderr: String(e?.message ?? e) }) as ExecResult);
+      if (r.code === 0) {
+        const res = parseResolution(key, client.name, r.stdout, this.o.now(), this.o.now() - t0);
+        if (res) {
+          this.cache.set(key, res);
+          if (this.cache.size > 2000) this.cache.delete(this.cache.keys().next().value as string);
+          this.negative.delete(key);
+          this.stats.ok++;
+          this.stats.lastMs = res.ms;
+          return res;
+        }
+        kinds.push('unavailable');
+        lastErr = 'no playable format';
+      } else {
+        const kind = r.timedOut ? 'timeout' : classifyFailure(r.stderr);
+        kinds.push(kind);
+        lastErr = (r.stderr.split('\n').find((l) => /ERROR/.test(l)) ?? r.stderr).slice(0, 300);
+      }
+    }
+    const kind: FailKind = kinds.includes('bot') ? 'bot' : kinds.includes('unavailable') ? 'unavailable' : kinds.includes('timeout') ? 'timeout' : 'error';
+    this.stats.failures[kind]++;
+    this.stats.lastError = `${kind}: ${lastErr}`;
+    this.stats.lastErrorAt = this.o.now();
+    this.negative.set(key, { kind, until: this.o.now() + (kind === 'bot' || kind === 'unavailable' ? this.o.negativeMs : this.o.retryMs) });
+    if (this.negative.size > 5000) this.negative.delete(this.negative.keys().next().value as string);
+    this.o.log?.('preview: yt-dlp could not resolve a trailer', { key, kind, error: lastErr });
+    return null;
+  }
+  health() {
+    return {
+      cached: [...this.cache.values()].filter((e) => this.o.now() < e.expiresAt - this.o.marginMs).length,
+      negative: this.negative.size,
+      inflight: this.inflight.size,
+      running: this.running,
+      queued: this.queue.length,
+      tokens: Math.floor(this.bucket.available()),
+      perHour: this.o.perHour,
+      ...this.stats,
+      failures: { ...this.stats.failures },
+    };
+  }
+}
+
+// ---------- RAM clip cache ----------
+export interface Clip {
+  body: Buffer;
+  height: number;
+  startSec: number;
+  at: number;
+}
+export class ClipCache {
+  private m = new Map<string, Clip>();
+  private bytes = 0;
+  hits = 0;
+  constructor(readonly maxBytes: number) {}
+  get(k: string): Clip | undefined {
+    const c = this.m.get(k);
+    if (!c) return undefined;
+    this.hits++;
+    this.m.delete(k);
+    this.m.set(k, c);
+    return c;
+  }
+  set(k: string, c: Clip): void {
+    if (c.body.length > this.maxBytes) return;
+    const old = this.m.get(k);
+    if (old) {
+      this.bytes -= old.body.length;
+      this.m.delete(k);
+    }
+    while (this.bytes + c.body.length > this.maxBytes && this.m.size) {
+      const [ok, ov] = this.m.entries().next().value as [string, Clip];
+      this.m.delete(ok);
+      this.bytes -= ov.body.length;
+    }
+    this.m.set(k, c);
+    this.bytes += c.body.length;
+  }
+  delete(prefix: string): void {
+    for (const [k, c] of this.m)
+      if (k.startsWith(prefix)) {
+        this.m.delete(k);
+        this.bytes -= c.body.length;
+      }
+  }
+  get size() {
+    return this.m.size;
+  }
+  get usedBytes() {
+    return this.bytes;
+  }
+}
+
+// ---------- ffmpeg copy-mux ----------
+export function previewStart(durationSec: number): number {
+  return Math.round(Math.min(10, durationSec > 0 ? durationSec * 0.1 : 10) * 10) / 10;
+}
+export function ffmpegArgs(v: PreviewVariant, headers: Record<string, string>, startSec: number, durSec: number): string[] {
+  const ua = Object.entries(headers).find(([k]) => k.toLowerCase() === 'user-agent')?.[1];
+  const extra = Object.entries(headers)
+    .filter(([k]) => k.toLowerCase() !== 'user-agent')
+    .map(([k, x]) => `${k}: ${x}\r\n`)
+    .join('');
+  const input = (url: string) => [...(ua ? ['-user_agent', ua] : []), ...(extra ? ['-headers', extra] : []), '-rw_timeout', '10000000', '-ss', String(startSec), '-i', url];
+  return [
+    '-hide_banner', '-loglevel', 'error', '-nostdin',
+    ...input(v.videoUrl),
+    ...(v.audioUrl ? input(v.audioUrl) : []),
+    '-map', '0:v:0', '-map', v.audioUrl ? '1:a:0' : '0:a:0?',
+    '-c', 'copy', '-t', String(durSec),
+    '-movflags', 'frag_keyframe+empty_moov+default_base_moof',
+    '-f', 'mp4', 'pipe:1',
+  ];
+}
+
+type Sub = { chunk: (b: Buffer) => void; end: (err?: Error) => void };
+/** one running ffmpeg mux; late joiners get what was muxed so far, then follow it live */
+class Mux {
+  chunks: Buffer[] = [];
+  bytes = 0;
+  done = false;
+  error: Error | null = null;
+  subs = new Set<Sub>();
+  /** a pre-buffer (no client yet): finishes into the RAM cache even with nobody watching */
+  keep: boolean;
+  proc: ChildProcess;
+  killed = false;
+  readonly startedAt = Date.now();
+  firstByteMs = -1;
+  constructor(bin: string, args: string[], keep: boolean, private maxBytes: number, onDone: (m: Mux) => void) {
+    this.keep = keep;
+    this.proc = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    let err = '';
+    this.proc.stderr!.on('data', (d: Buffer) => (err = (err + d.toString()).slice(-2000)));
+    this.proc.stdout!.on('data', (c: Buffer) => {
+      if (this.firstByteMs < 0) this.firstByteMs = Date.now() - this.startedAt;
+      this.bytes += c.length;
+      if (this.bytes <= this.maxBytes) this.chunks.push(c);
+      else this.chunks = [];
+      for (const s of this.subs) s.chunk(c);
+    });
+    const finish = (code: number | null, e?: Error) => {
+      if (this.done) return;
+      this.done = true;
+      if (code !== 0 || e) this.error = e ?? new Error(`ffmpeg exited ${code}${this.killed ? ' (killed)' : ''}: ${err.trim().slice(-300)}`);
+      // the RAM cache first, so a request right after the end is a hit
+      onDone(this);
+      for (const s of this.subs) s.end(this.error ?? undefined);
+      this.subs.clear();
+    };
+    this.proc.on('error', (e) => finish(null, e));
+    this.proc.on('close', (code) => finish(code));
+  }
+  subscribe(s: Sub): () => void {
+    for (const c of this.chunks) s.chunk(c);
+    if (this.done) {
+      s.end(this.error ?? undefined);
+      return () => undefined;
+    }
+    this.subs.add(s);
+    return () => {
+      this.subs.delete(s);
+      if (!this.subs.size && !this.keep && !this.done) this.kill();
+    };
+  }
+  kill() {
+    if (this.done || this.killed) return;
+    this.killed = true;
+    try {
+      this.proc.kill('SIGKILL');
+    } catch {
+      /* gone */
+    }
+  }
+  complete(): Buffer | null {
+    return this.done && !this.error && this.bytes > 0 && this.bytes <= this.maxBytes ? Buffer.concat(this.chunks) : null;
+  }
+}
+
+export interface MuxerOptions {
+  ffmpeg?: string;
+  maxMuxes?: number;
+  ramBytes?: number;
+  clipSec?: number;
+}
+export class PreviewMuxer {
+  readonly clips: ClipCache;
+  private running = new Map<string, Mux>();
+  readonly ffmpeg: string;
+  readonly maxMuxes: number;
+  readonly clipSec: number;
+  readonly stats = { muxes: 0, failed: 0, killed: 0, busy: 0, ramHits: 0, lastFirstByteMs: -1, lastMuxMs: -1 };
+  constructor(o: MuxerOptions = {}, private onFail?: (cacheKey: string, err: Error, bytes: number) => void) {
+    this.ffmpeg = o.ffmpeg ?? 'ffmpeg';
+    this.maxMuxes = o.maxMuxes ?? 3;
+    this.clipSec = o.clipSec ?? 60;
+    this.clips = new ClipCache(o.ramBytes ?? 160 * 1024 * 1024);
+  }
+  get active(): number {
+    return this.running.size;
+  }
+  /** pids of running muxes (tests: abort kills ffmpeg) */
+  pids(): number[] {
+    return [...this.running.values()].map((m) => m.proc.pid ?? -1);
+  }
+  inFlight(cacheKey: string): boolean {
+    return this.running.has(cacheKey);
+  }
+  /** join a running mux or start one; null = too many muxes running */
+  open(cacheKey: string, r: ResolvedPreview, v: PreviewVariant, keep = false): { mux: Mux; startSec: number } | null {
+    const startSec = previewStart(r.durationSec);
+    const cur = this.running.get(cacheKey);
+    if (cur) {
+      if (keep) cur.keep = true;
+      return { mux: cur, startSec };
+    }
+    if (this.running.size >= this.maxMuxes) {
+      this.stats.busy++;
+      return null;
+    }
+    this.stats.muxes++;
+    const m = new Mux(this.ffmpeg, ffmpegArgs(v, r.headers, startSec, this.clipSec), keep, Math.min(64 * 1024 * 1024, this.clips.maxBytes), (done) => {
+      this.running.delete(cacheKey);
+      this.stats.lastFirstByteMs = done.firstByteMs;
+      this.stats.lastMuxMs = Date.now() - done.startedAt;
+      const body = done.complete();
+      if (body) this.clips.set(cacheKey, { body, height: v.height, startSec, at: Date.now() });
+      else if (done.killed) this.stats.killed++;
+      else if (done.error) {
+        this.stats.failed++;
+        this.onFail?.(cacheKey, done.error, done.bytes);
+      }
+    });
+    this.running.set(cacheKey, m);
+    return { mux: m, startSec };
+  }
+  /** start muxing into RAM without a client (pre-buffer on settled focus); leaves one slot for real requests */
+  prebuffer(cacheKey: string, r: ResolvedPreview, v: PreviewVariant): boolean {
+    if (this.clips.get(cacheKey) || this.running.has(cacheKey)) return true;
+    if (this.running.size >= this.maxMuxes - 1) return false;
+    return !!this.open(cacheKey, r, v, true);
+  }
+  stopAll(): void {
+    for (const m of this.running.values()) m.kill();
+  }
+  health() {
+    return { active: this.running.size, max: this.maxMuxes, clips: this.clips.size, ramBytes: this.clips.usedBytes, ramMaxBytes: this.clips.maxBytes, ...this.stats, ramHits: this.clips.hits };
+  }
+}
+
+// ---------- yt-dlp binary: the pinned one from the image, or a newer verified self-update ----------
+/** "2026.08.19" / "2026.08.19.1" → comparable; null when it isn't a yt-dlp version */
+export function parseYtdlpVersion(v: string): number[] | null {
+  const m = /^(\d{4})\.(\d{2})\.(\d{2})(?:\.(\d+))?$/.exec(v.trim());
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4] ?? 0)] : null;
+}
+export function newerVersion(a: string, b: string): boolean {
+  const x = parseYtdlpVersion(a);
+  const y = parseYtdlpVersion(b);
+  if (!x) return false;
+  if (!y) return true;
+  for (let i = 0; i < 4; i++) if (x[i] !== y[i]) return x[i] > y[i];
+  return false;
+}
+export const binVersion = (bin: string, run: Runner = execRunner): Promise<string | null> =>
+  existsSync(bin) ? run(bin, ['--version'], 20_000).then((r) => (r.code === 0 && parseYtdlpVersion(r.stdout.trim()) ? r.stdout.trim() : null)) : Promise.resolve(null);
+
+export class YtdlpBinary {
+  current: string;
+  version: string | null = null;
+  updated: { at: number; version?: string; error?: string } | null = null;
+  constructor(readonly baseBin: string, readonly cachedBin: string, private run: Runner = execRunner) {
+    this.current = baseBin;
+  }
+  /** pick the newer of the image's binary and the self-updated one */
+  async refresh(): Promise<string> {
+    const [a, b] = await Promise.all([binVersion(this.baseBin, this.run), binVersion(this.cachedBin, this.run)]);
+    if (b && (!a || newerVersion(b, a))) {
+      this.current = this.cachedBin;
+      this.version = b;
+    } else {
+      this.current = this.baseBin;
+      this.version = a;
+    }
+    return this.current;
+  }
+}
+
+/** the release asset for this machine: musl (Alpine image) or glibc, x86_64 or aarch64 */
+export function ytdlpAssetName(): string {
+  const glibc = !!(process.report?.getReport() as { header?: { glibcVersionRuntime?: string } } | undefined)?.header?.glibcVersionRuntime;
+  const arm = process.arch === 'arm64';
+  return glibc ? (arm ? 'yt-dlp_linux_aarch64' : 'yt-dlp_linux') : arm ? 'yt-dlp_musllinux_aarch64' : 'yt-dlp_musllinux';
+}
+
+export function shaFromSums(sums: string, asset: string): string | null {
+  for (const line of sums.split('\n')) {
+    const m = /^([0-9a-f]{64})\s+\*?(\S+)\s*$/i.exec(line.trim());
+    if (m && m[2] === asset) return m[1].toLowerCase();
+  }
+  return null;
+}
+
+/**
+ * Fetch the newest yt-dlp release, verify it against that release's SHA2-256SUMS, install it at `dest` (755) when it
+ * is newer than `currentVersion` and runs. Returns what happened; never throws.
+ */
+export async function updateYtdlp(o: { dest: string; currentVersion: string | null; fetchImpl?: typeof fetch; asset?: string; run?: Runner }): Promise<{ ok: boolean; version?: string; skipped?: string; error?: string }> {
+  const f = o.fetchImpl ?? fetch;
+  const asset = o.asset ?? ytdlpAssetName();
+  const ua = { 'User-Agent': 'evsiu-cinema', Accept: 'application/vnd.github+json' };
+  try {
+    let tag: string | undefined;
+    let binUrl: string | undefined;
+    let sumsUrl: string | undefined;
+    try {
+      const r = await f('https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest', { headers: ua, signal: AbortSignal.timeout(20_000) });
+      if (r.ok) {
+        const j = (await r.json()) as { tag_name?: string; assets?: { name: string; browser_download_url: string }[] };
+        tag = j.tag_name;
+        binUrl = j.assets?.find((a) => a.name === asset)?.browser_download_url;
+        sumsUrl = j.assets?.find((a) => a.name === 'SHA2-256SUMS')?.browser_download_url;
+      }
+    } catch {
+      /* fall back to the release redirect */
+    }
+    if (!tag) {
+      // api.github.com rate-limits anonymous callers: /releases/latest/download/ redirects to the tagged asset
+      const r = await f('https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS', { headers: { 'User-Agent': 'evsiu-cinema' }, signal: AbortSignal.timeout(20_000) });
+      tag = /\/download\/([^/]+)\/SHA2-256SUMS/.exec(r.url)?.[1];
+    }
+    if (!tag || !parseYtdlpVersion(tag)) return { ok: false, error: `no usable release tag (${tag ?? 'none'})` };
+    if (o.currentVersion && !newerVersion(tag, o.currentVersion)) return { ok: true, skipped: `up to date (${o.currentVersion})`, version: o.currentVersion };
+    const base = `https://github.com/yt-dlp/yt-dlp/releases/download/${tag}`;
+    const sums = await f(sumsUrl ?? `${base}/SHA2-256SUMS`, { headers: { 'User-Agent': 'evsiu-cinema' }, signal: AbortSignal.timeout(30_000) });
+    if (!sums.ok) return { ok: false, error: `SHA2-256SUMS: HTTP ${sums.status}` };
+    const want = shaFromSums(await sums.text(), asset);
+    if (!want) return { ok: false, error: `${asset} not listed in SHA2-256SUMS` };
+    const bin = await f(binUrl ?? `${base}/${asset}`, { headers: { 'User-Agent': 'evsiu-cinema' }, signal: AbortSignal.timeout(180_000) });
+    if (!bin.ok) return { ok: false, error: `${asset}: HTTP ${bin.status}` };
+    const body = Buffer.from(await bin.arrayBuffer());
+    const got = createHash('sha256').update(body).digest('hex');
+    if (got !== want) return { ok: false, error: `checksum mismatch for ${asset} ${tag}` };
+    const dir = join(o.dest, '..');
+    mkdirSync(dir, { recursive: true });
+    const tmp = `${o.dest}.new`;
+    writeFileSync(tmp, body, { mode: 0o755 });
+    chmodSync(tmp, 0o755);
+    const v = await binVersion(tmp, o.run);
+    if (!v) {
+      rmSync(tmp, { force: true });
+      return { ok: false, error: `${asset} ${tag} does not run here` };
+    }
+    renameSync(tmp, o.dest);
+    return { ok: true, version: v };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+// ---------- the service + routes ----------
+export interface PreviewConfig {
+  bin: string;
+  cachedBin: string;
+  ffmpeg: string;
+  ramBytes: number;
+  maxMuxes: number;
+  maxResolves: number;
+  perHour: number;
+  autoUpdate: boolean;
+  clipSec: number;
+  enabled: boolean;
+}
+export function previewConfigFromEnv(cacheDir: string, env: NodeJS.ProcessEnv = process.env): PreviewConfig {
+  const num = (v: string | undefined, d: number) => (v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : d);
+  return {
+    bin: env.YTDLP_BIN || '/usr/local/bin/yt-dlp',
+    cachedBin: join(cacheDir, 'bin', 'yt-dlp'),
+    ffmpeg: env.FFMPEG || 'ffmpeg',
+    ramBytes: num(env.PREVIEW_RAM_MB, 160) * 1024 * 1024,
+    maxMuxes: Math.max(1, num(env.PREVIEW_MAX_MUXES, 3)),
+    maxResolves: Math.max(1, num(env.PREVIEW_MAX_RESOLVES, 2)),
+    perHour: Math.max(1, num(env.PREVIEW_RESOLVE_PER_HOUR, 120)),
+    autoUpdate: env.PREVIEW_YTDLP_AUTOUPDATE !== '0' && env.NODE_ENV !== 'test',
+    clipSec: Math.max(5, Math.min(120, num(env.PREVIEW_CLIP_SEC, 60))),
+    enabled: env.PREVIEWS !== 'off',
+  };
+}
+
+
+type Deps = { session: (req: FastifyRequest) => Session; ip: (req: FastifyRequest) => string; tunnel: (req: FastifyRequest) => boolean };
+
+export class PreviewService {
+  readonly resolver: PreviewResolver;
+  readonly muxer: PreviewMuxer;
+  readonly binary: YtdlpBinary;
+  readonly tokens = new TokenStore<{ sid: string; kind: string; id: string }>(15 * 60_000);
+  private tokenFor = new Map<string, string>();
+  /** title → YouTube key (from the trailer lookup), so a clip request doesn't re-ask per Range request */
+  private keys = new Map<string, { key: string | null; at: number }>();
+  private warmQueue: { s: Session; kind: TitleKind; id: string }[] = [];
+  private warmSeen = new Map<string, number>();
+  private warming = false;
+  private updateTimer: ReturnType<typeof setTimeout> | null = null;
+  readonly warmStats = { queued: 0, resolved: 0, skipped: 0 };
+  constructor(readonly cfg: PreviewConfig, private catalog: Pick<LiveCatalog, 'trailer'>, private log: (msg: string, detail?: Record<string, unknown>) => void = () => undefined, run?: Runner) {
+    this.binary = new YtdlpBinary(cfg.bin, cfg.cachedBin, run);
+    this.resolver = new PreviewResolver({ bin: () => this.binary.current, run, maxConcurrent: cfg.maxResolves, perHour: cfg.perHour, cacheDir: join(cfg.cachedBin, '..', '..', 'yt-dlp-cache'), log });
+    this.muxer = new PreviewMuxer({ ffmpeg: cfg.ffmpeg, maxMuxes: cfg.maxMuxes, ramBytes: cfg.ramBytes, clipSec: cfg.clipSec }, (ck, err, bytes) => {
+      // nothing came out: the URLs are probably dead (expired / 403) → resolve again next time
+      if (bytes === 0) {
+        const key = ck.split(':')[0];
+        this.resolver.invalidate(key);
+        this.muxer.clips.delete(`${key}:`);
+      }
+      this.log('preview: ffmpeg mux failed', { clip: ck, bytes, error: err.message.slice(0, 300) });
+    });
+  }
+  private started: Promise<void> | null = null;
+  /** finds the yt-dlp binary (once; every route awaits it) and schedules the daily self-update */
+  start(): Promise<void> {
+    return (this.started ??= (async () => {
+      await this.binary.refresh().catch(() => undefined);
+      if (!this.binary.version) this.log('preview: yt-dlp is not available — previews fall back to YouTube embeds', { bin: this.cfg.bin });
+      if (this.cfg.autoUpdate) this.scheduleUpdate(10 * 60_000);
+    })());
+  }
+  private scheduleUpdate(ms: number) {
+    this.updateTimer = setTimeout(async () => {
+      const r = await updateYtdlp({ dest: this.cfg.cachedBin, currentVersion: this.binary.version });
+      this.binary.updated = { at: Date.now(), version: r.version, error: r.error };
+      if (r.error) this.log('preview: yt-dlp self-update failed (ignored)', { error: r.error });
+      await this.binary.refresh().catch(() => undefined);
+      this.scheduleUpdate(24 * 3600_000);
+    }, ms);
+    this.updateTimer.unref?.();
+  }
+  stop(): void {
+    if (this.updateTimer) clearTimeout(this.updateTimer);
+    this.muxer.stopAll();
+  }
+  /** the title's YouTube key under this session's rules (kids certification ceiling) — null: none / a NAS trailer */
+  async trailerOf(s: Session, kind: string, id: string): Promise<{ kind: 'youtube' | 'local' | 'none'; key?: string }> {
+    const r = await this.catalog.trailer(s, kind, id);
+    const t = r.trailer;
+    if (!t) return { kind: 'none' };
+    if (t.kind === 'local') return { kind: 'local' };
+    return isYouTubeKey(t.key) ? { kind: 'youtube', key: t.key } : { kind: 'none' };
+  }
+  private keyCached(s: Session, kind: string, id: string): Promise<{ kind: 'youtube' | 'local' | 'none'; key?: string }> {
+    // per profile kind (kids rules differ); the trailer lookup itself is cached 7 days in the catalog
+    const k = `${s.profile.isKids ? `k${s.profile.maxCert ?? ''}` : 'a'}:${kind}:${id}`;
+    const hit = this.keys.get(k);
+    if (hit && Date.now() - hit.at < 10 * 60_000) return Promise.resolve(hit.key === null ? { kind: 'none' } : hit.key === '' ? { kind: 'local' } : { kind: 'youtube', key: hit.key });
+    return this.trailerOf(s, kind, id).then((r) => {
+      if (this.keys.size > 5000) this.keys.delete(this.keys.keys().next().value as string);
+      this.keys.set(k, { key: r.kind === 'youtube' ? r.key! : r.kind === 'local' ? '' : null, at: Date.now() });
+      return r;
+    });
+  }
+  private token(s: Session, kind: string, id: string): string {
+    const k = `${s.id}:${kind}:${id}`;
+    const t = this.tokenFor.get(k);
+    if (t && this.tokens.get(t, true)) return t;
+    const n = this.tokens.issue({ sid: s.id, kind, id });
+    if (this.tokenFor.size > 5000) this.tokenFor.clear();
+    this.tokenFor.set(k, n);
+    return n;
+  }
+  pickVariant(r: ResolvedPreview, maxHeight: number): PreviewVariant {
+    return r.variants.filter((v) => v.height <= maxHeight).sort((a, b) => b.height - a.height)[0] ?? r.variants.slice().sort((a, b) => a.height - b.height)[0];
+  }
+  async status(s: Session, kind: string, id: string, maxHeight: number, prebuffer = false): Promise<PreviewStatus> {
+    const t = await this.keyCached(s, kind, id);
+    if (t.kind !== 'youtube') return { ready: false, kind: t.kind };
+    const r = this.resolver.get(t.key!);
+    if (!r) {
+      // not ready: resolve now (the client falls back to the YouTube embed this time; direct next time)
+      void this.resolver.resolve(t.key!, 'high').catch(() => null);
+      return { ready: false, kind: 'youtube', state: this.resolver.state(t.key!) };
+    }
+    const v = this.pickVariant(r, maxHeight);
+    const ck = `${t.key}:${v.height}`;
+    if (prebuffer) this.muxer.prebuffer(ck, r, v);
+    return {
+      ready: true, kind: 'youtube', state: 'ready', height: v.height, startSec: previewStart(r.durationSec), durationSec: r.durationSec,
+      clipSec: r.durationSec > 0 ? Math.max(1, Math.min(this.cfg.clipSec, Math.floor(r.durationSec - previewStart(r.durationSec)))) : this.cfg.clipSec,
+      url: `/api/preview/${encodeURIComponent(kind)}/${encodeURIComponent(id)}?t=${this.token(s, kind, id)}`,
+      cached: !!this.muxer.clips.get(ck),
+    };
+  }
+  /** background URL resolution for what a page shows first (hero, first ~8 of the first 2 rows, Up Next) */
+  warmPage(s: Session, page: Pick<HomeData, 'hero' | 'rows'> | null | undefined): void {
+    if (!page || !this.cfg.enabled) return;
+    const titles: TitleSummary[] = [...(page.hero ?? [])];
+    const rows = page.rows ?? [];
+    const firstTwo = rows.filter((r) => r.layout !== 'genre' && r.items?.length).slice(0, 2);
+    for (const r of firstTwo) for (const it of r.items.slice(0, 8)) titles.push(it.title);
+    for (const r of rows) if (r.id === 'upnext' && !firstTwo.includes(r)) for (const it of r.items.slice(0, 8)) titles.push(it.title);
+    this.warmTitles(s, titles);
+  }
+  warmTitles(s: Session, titles: TitleSummary[]): void {
+    if (!this.cfg.enabled) return;
+    void this.start().then(() => this.enqueueWarm(s, titles));
+  }
+  private enqueueWarm(s: Session, titles: TitleSummary[]): void {
+    if (!this.binary.version) return;
+    const now = Date.now();
+    for (const t of titles) {
+      if (!t?.id || t.trailer?.kind === 'local' || (t.trailer?.kind === 'youtube' && t.trailer.key && this.resolver.get(t.trailer.key))) continue;
+      const k = `${s.profile.isKids ? 'k' : 'a'}:${t.kind}:${t.id}`;
+      if ((this.warmSeen.get(k) ?? 0) > now - 20 * 60_000) continue;
+      this.warmSeen.set(k, now);
+      if (this.warmSeen.size > 10_000) this.warmSeen.clear();
+      if (this.warmQueue.length >= 300) this.warmQueue.shift();
+      this.warmQueue.push({ s, kind: t.kind, id: t.id });
+      this.warmStats.queued++;
+    }
+    void this.drainWarm();
+  }
+  private async drainWarm() {
+    if (this.warming) return;
+    this.warming = true;
+    try {
+      while (this.warmQueue.length) {
+        const j = this.warmQueue.shift()!;
+        // the trailer lookup applies this profile's kids rules: a disallowed title has no trailer → skipped
+        const t = await this.keyCached(j.s, j.kind, j.id).catch(() => ({ kind: 'none' as const, key: undefined }));
+        if (t.kind !== 'youtube' || !t.key) {
+          this.warmStats.skipped++;
+          continue;
+        }
+        // URL resolution only (no media); low priority, it queues behind anything a person is waiting on
+        void this.resolver.resolve(t.key, 'low').then((r) => r && this.warmStats.resolved++).catch(() => null);
+      }
+    } finally {
+      this.warming = false;
+    }
+  }
+  health() {
+    return { enabled: this.cfg.enabled, ytdlp: { bin: this.binary.current, version: this.binary.version, updated: this.binary.updated, autoUpdate: this.cfg.autoUpdate }, resolver: this.resolver.health(), muxer: this.muxer.health(), warm: { ...this.warmStats, pending: this.warmQueue.length } };
+  }
+}
+
+/** GET /api/preview/:kind/:id(/status) — session auth (header), or the clip's preview token (?t=) for the <video> */
+export function registerPreviews(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, deps: Deps, opts: { run?: Runner; config?: PreviewConfig } = {}): PreviewService {
+  const pc = opts.config ?? previewConfigFromEnv(cfg.cacheDir);
+  const svc = new PreviewService(pc, catalog, (msg, d) => app.log.warn(d ?? {}, msg), opts.run);
+  app.addHook('onReady', async () => void svc.start());
+  // tests and ops scripts reach the resolver / muxer state as app.previews
+  app.decorate('previews', svc);
+  app.addHook('onClose', async () => svc.stop());
+  const lanOf = (req: FastifyRequest) => !deps.tunnel(req) && networkOf(deps.ip(req), cfg.lanCidrs) === 'lan';
+  const maxHeight = (req: FastifyRequest) => (lanOf(req) ? 1080 : 720);
+  const blocked = (req: FastifyRequest) => deps.tunnel(req) && cfg.tunnelStreaming === 'block';
+  const KIND = /^(movie|show|tv)$/;
+
+  app.get<{ Params: { kind: string; id: string }; Querystring: { prebuffer?: string } }>('/api/preview/:kind/:id/status', async (req): Promise<PreviewStatus> => {
+    const s = deps.session(req);
+    if (!KIND.test(req.params.kind)) return { ready: false, kind: 'none' };
+    await svc.start();
+    if (!pc.enabled || blocked(req) || !svc.binary.version) {
+      const t = await svc.trailerOf(s, req.params.kind, req.params.id);
+      return { ready: false, kind: t.kind };
+    }
+    return svc.status(s, req.params.kind, req.params.id, maxHeight(req), req.query.prebuffer === '1');
+  });
+
+  app.get<{ Params: { kind: string; id: string }; Querystring: { t?: string } }>('/api/preview/:kind/:id', async (req, reply) => {
+    const { kind, id } = req.params;
+    if (!KIND.test(kind)) return reply.code(404).send({ error: 'Unknown kind' });
+    let s: Session | undefined;
+    if (req.query.t) {
+      const tok = svc.tokens.get(req.query.t, true);
+      if (!tok || tok.kind !== kind || tok.id !== id) return reply.code(401).send({ error: 'Preview link expired' });
+      s = catalog.sessions.get(tok.sid);
+      if (!s) return reply.code(401).send({ error: 'Preview link expired' });
+    } else s = deps.session(req);
+    if (blocked(req)) return reply.code(403).send({ error: 'No video through the Cloudflare tunnel' });
+    if (!pc.enabled) return reply.code(404).send({ error: 'Previews are off' });
+    await svc.start();
+    const t = await svc.trailerOf(s, kind, id);
+    if (t.kind !== 'youtube') return reply.code(404).send({ error: 'No YouTube trailer for this title', kind: t.kind });
+    const r = svc.resolver.get(t.key!);
+    if (!r) {
+      void svc.resolver.resolve(t.key!, 'high').catch(() => null);
+      return reply.code(202).header('Cache-Control', 'no-store').header('Retry-After', '2').send({ ready: false, state: svc.resolver.state(t.key!) });
+    }
+    const v = svc.pickVariant(r, maxHeight(req));
+    const ck = `${t.key}:${v.height}`;
+    reply.header('x-evsiu-preview-height', String(v.height)).header('x-evsiu-preview-start', String(previewStart(r.durationSec)));
+    const clip = svc.muxer.clips.get(ck);
+    if (clip) return sendClip(req, reply, clip.body);
+    const opened = svc.muxer.open(ck, r, v);
+    if (!opened) return reply.code(503).header('Retry-After', '2').header('Cache-Control', 'no-store').send({ error: 'Previews are busy' });
+    const body = new PassThrough();
+    let unsub: () => void = () => undefined;
+    unsub = opened.mux.subscribe({
+      chunk: (c) => void (!body.destroyed && body.write(c)),
+      end: (err) => void (body.destroyed ? 0 : err ? body.destroy(err) : body.end()),
+    });
+    // the viewer moved on (or closed the page): stop ffmpeg (unless a pre-buffer keeps it for the RAM cache)
+    reply.raw.on('close', () => {
+      unsub();
+      if (!body.destroyed) body.destroy();
+    });
+    return reply.code(200).header('content-type', 'video/mp4').header('cache-control', 'private, max-age=300').header('x-evsiu-preview', opened.mux.chunks.length ? 'joined' : 'mux').header('content-encoding', 'identity').send(body);
+  });
+  return svc;
+}
+
+function sendClip(req: FastifyRequest, reply: FastifyReply, body: Buffer) {
+  const r = parseRange(req.headers.range, body.length);
+  reply.header('content-type', 'video/mp4').header('accept-ranges', 'bytes').header('cache-control', 'private, max-age=300').header('x-evsiu-preview', 'ram').header('content-encoding', 'identity');
+  if (!r) return reply.code(416).header('content-range', `bytes */${body.length}`).send();
+  const part = req.headers.range ? body.subarray(r.start, r.end + 1) : body;
+  if (req.headers.range) reply.code(206).header('content-range', `bytes ${r.start}-${r.end}/${body.length}`);
+  return reply.header('content-length', String(part.length)).send(part);
+}
