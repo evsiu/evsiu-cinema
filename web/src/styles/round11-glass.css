@@ -1,26 +1,14 @@
-/* =================== Round 11 r2: Apple TV chrome in Liquid Glass, Areal lettering with Wright's drafting caps ===================
-   Owner's direction: "mostly Liquid Glass and the Apple TV UI look — the Play button etc. simple Liquid Glass", and the
-   typeface is Areal (ABC Dinamo). So: every control is a clear glass capsule or circle (translucent body, a specular top
+/* =================== Round 11 r2: Apple TV chrome in Liquid Glass, Jost + Plex, Wright's drafting caps ===================
+   Owner's direction: "mostly Liquid Glass and the Apple TV UI look — the Play button etc. simple Liquid Glass", and the type
+   stays Jost (titles) + IBM Plex Sans (reading and UI). So: every control is a clear glass capsule or circle (translucent body, a specular top
    edge, a faint inner rim, a soft drop shadow); focus makes the glass brighter and lifts it (tvOS), never a solid slab.
-   Type: Areal throughout, in Apple TV's heavy-title / regular-body rhythm; Wright survives in the wide-tracked capitals
+   Wright survives in the wide-tracked capitals
    of eyebrows and labels (his drafting lettering), the red signature square before headings and the warm palette.
    Loaded last, so it wins over the earlier rounds. Chromium 85: no :is/:where/:has; backdrop-filter has a -webkit- twin;
    glass-lite TVs get the same look without blur. */
 
-/* Areal (ABC Dinamo, free license; a revival of the original web-era Arial) — the owner's pick. The files are added
-   by scripts/add-areal.mjs from the download Dinamo e-mails; until then Arial (its ancestor) / Helvetica stand in. */
-@font-face {
-  font-family: 'Areal';
-  src: local('Areal'), local('Areal Regular'); /* + url('../assets/fonts/areal-var.woff2') once the file is added */
-  font-weight: 400 700;
-  font-style: normal;
-  font-display: swap;
-}
-
 :root {
-  --font-display: 'Areal', Arial, 'Helvetica Neue', Helvetica, 'Liberation Sans', sans-serif;
-  --font-ui: 'Areal', Arial, 'Helvetica Neue', Helvetica, 'Liberation Sans', sans-serif;
-  --font-label: 'Areal', Arial, 'Helvetica Neue', Helvetica, 'Liberation Sans', sans-serif;
+  --font-label: 'IBM Plex Sans', system-ui, sans-serif;
   /* the glass recipe (night): body, edge light, rim, shadow */
   --lg-body: linear-gradient(180deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.07) 46%, rgba(255, 255, 255, 0.11) 100%);
   --lg-body-hi: linear-gradient(180deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0.12) 52%, rgba(255, 255, 255, 0.2) 100%);
@@ -61,9 +49,8 @@
 }
 :root .btn-capsule,
 :root .btn-play-wide {
-  font-family: var(--font-label);
-  font-weight: 700;
-  letter-spacing: 0.01em;
+  font-family: var(--font-ui);
+  font-weight: 600;
 }
 :root .btn-capsule .icon,
 :root .btn-play-wide .icon {
@@ -125,7 +112,7 @@ html.glass-lite .chip {
   backdrop-filter: none;
 }
 
-/* ---------------- Lettering: Areal, Apple TV weights; Wright's drafting caps for labels ---------------- */
+/* ---------------- Lettering: Jost titles, Plex text, Wright's drafting caps for labels ---------------- */
 .hero .hero-title,
 .title-page .title-name,
 .page-title,
@@ -134,13 +121,6 @@ html.glass-lite .chip {
 .section-title,
 .curated-head .page-title {
   font-family: var(--font-display);
-  font-weight: 700;
-  letter-spacing: -0.015em;
-}
-.hero .hero-title,
-.title-page .title-name {
-  line-height: 1.02;
-  letter-spacing: -0.025em;
 }
 /* drafting lettering: eyebrows, captions above titles, sidebar group headings, the hero chip, info-grid heads */
 .hero .hero-chip,
@@ -152,7 +132,7 @@ html.glass-lite .chip {
 .card-caption.eyebrow,
 .eyebrow {
   font-family: var(--font-label);
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.14em;
   text-transform: uppercase;
 }
@@ -161,6 +141,4 @@ html.glass-lite .chip {
 .brand,
 .profiles-brand {
   font-family: var(--font-display);
-  font-weight: 700;
-  letter-spacing: -0.01em;
 }
