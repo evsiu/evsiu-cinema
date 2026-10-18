@@ -42,7 +42,7 @@ const soft = new Map<string, Promise<string | null>>();
 function look(): { bg: string; alpha: number; scrim: string } {
   const cs = getComputedStyle(document.documentElement);
   const lite = document.documentElement.classList.contains('glass-lite');
-  return { bg: cs.getPropertyValue('--bg').trim() || '#16110d', alpha: lite ? 0.22 : 0.55, scrim: cs.getPropertyValue('--scrim').trim() || '22, 17, 13' };
+  return { bg: cs.getPropertyValue('--bg').trim() || '#0e0f14', alpha: lite ? 0.22 : 0.55, scrim: cs.getPropertyValue('--scrim').trim() || '14, 15, 20' };
 }
 
 /** A tiny pre-blurred, pre-scrimmed PNG of an image (data URL), or null when its pixels can't be read back. */

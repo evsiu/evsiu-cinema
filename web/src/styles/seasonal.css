@@ -1,30 +1,23 @@
 /* Seasonal decorations + collections (SeasonalDecor / SeasonalRows / SeasonalHub). Taliesin: warm darks, geometric
    ornament, restraint — an accent and a small mark, never a costume. Original art only. */
 
-/* ---------- season accents (round 11: drawn from Wright's palette — ochre, Cherokee, sage, oak, verdigris; `a` is
-   also a text colour on the page, so it stays >= 4.5:1 in both themes) ---------- */
-.season-halloween { --season-a: #df8a45; --season-b: #b0432b; }
-.season-christmas { --season-a: #a3ae80; --season-b: #d3a24e; }
-.season-valentine { --season-a: #e08a86; --season-b: #e9b9a6; }
-.season-newyear { --season-a: #d3a24e; --season-b: #a3c0b7; }
-.season-harvest { --season-a: #d39457; --season-b: #a9b083; }
-.season-heritage { --season-a: #d3a24e; --season-b: #c79a68; }
-.season-awards { --season-a: #d3a24e; --season-b: #e6dccb; }
-.season-spring { --season-a: #a9b083; --season-b: #e0a3a0; }
-.season-pride { --season-a: #bea3cf; --season-b: #74b3a1; }
-.season-summer { --season-a: #ddb066; --season-b: #74b3a1; }
-.season-school { --season-a: #a3c0b7; --season-b: #e07d60; }
-:root[data-theme='day'] .season-halloween { --season-a: #9a4a16; --season-b: #7e2e1c; }
-:root[data-theme='day'] .season-christmas,
-:root[data-theme='day'] .season-spring { --season-a: #4f5f39; --season-b: #8a6a1c; }
-:root[data-theme='day'] .season-valentine { --season-a: #9c3a44; --season-b: #b8686a; }
+/* ---------- season accents ---------- */
+.season-halloween { --season-a: #e0893a; --season-b: #a8502a; }
+.season-christmas { --season-a: #4f8f6a; --season-b: #d4b062; }
+.season-valentine { --season-a: #d0607a; --season-b: #f0b8c4; }
+.season-newyear { --season-a: #d4b062; --season-b: #95afb7; }
+.season-harvest { --season-a: #c98a4b; --season-b: #9da073; }
+.season-heritage { --season-a: #c9a14a; --season-b: #b16456; }
+.season-awards { --season-a: #d4b062; --season-b: #e6e1d7; }
+.season-spring { --season-a: #8fb57a; --season-b: #e7a6b8; }
+.season-pride { --season-a: #b38bd1; --season-b: #4da6b5; }
+.season-summer { --season-a: #e3b270; --season-b: #4da6b5; }
+.season-school { --season-a: #95afb7; --season-b: #db8675; }
+:root[data-theme='day'] .season-halloween { --season-a: #a85a1c; --season-b: #7a3a1c; }
+:root[data-theme='day'] .season-christmas { --season-a: #2f6b4f; --season-b: #9a7a2c; }
+:root[data-theme='day'] .season-valentine { --season-a: #a83a55; --season-b: #c97488; }
 :root[data-theme='day'] .season-newyear,
-:root[data-theme='day'] .season-awards,
-:root[data-theme='day'] .season-heritage,
-:root[data-theme='day'] .season-summer { --season-a: #7a5512; --season-b: #2b6659; }
-:root[data-theme='day'] .season-harvest { --season-a: #8a4f1c; --season-b: #4f5f39; }
-:root[data-theme='day'] .season-pride { --season-a: #66477f; --season-b: #2b6659; }
-:root[data-theme='day'] .season-school { --season-a: #2c5f70; --season-b: #9c3a24; }
+:root[data-theme='day'] .season-awards { --season-a: #8a6a1c; --season-b: #2d6aa8; }
 
 .season-ornament { color: var(--season-a, var(--seal)); flex: none; --season-bg: var(--bg); }
 
@@ -96,7 +89,7 @@
 }
 .seasonal-backdrop.season-christmas .mote,
 .seasonal-backdrop.season-newyear .mote { top: -2%; background: var(--season-b); animation-name: mote-fall; }
-.seasonal-backdrop.season-christmas .mote { background: #e6dccb; border-radius: 1px; }
+.seasonal-backdrop.season-christmas .mote { background: #e6e1d7; border-radius: 1px; }
 .seasonal-backdrop.season-valentine .mote,
 .seasonal-backdrop.season-spring .mote { top: -2%; border-radius: 1px 50%; background: var(--season-b); animation-name: mote-fall; }
 @keyframes mote-rise {

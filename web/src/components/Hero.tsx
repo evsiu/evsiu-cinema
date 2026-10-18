@@ -16,7 +16,6 @@ import { Icon } from './Icon';
 import { Art, AvailabilityMark } from './ui';
 import { HERO_DELAY_MS, HERO_RETURN_MS, prefetchPreview, previewsAllowed, TrailerPreview, usePreviewSound } from './Preview';
 import { VolumeControl } from './Volume';
-import { Cantilever } from './ArtGlass';
 
 let heroVisible = true;
 let lastKeyAt = 0;
@@ -220,7 +219,6 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
         <div className="scrim-left" />
         <div className="scrim-bottom" />
       </div>
-      <Cantilever className="hero-cantilever" />
       {focusKey === 'HERO' && typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv') && (
         <FocusSection focusKey="HERO-top" className="hero-top" row>
           <Focusable className="btn btn-pill hero-search" focusKey="HERO-search" onEnter={() => nav('/search')} onFocused={() => prefetchPage(source, '/search', 0)} label="Search" testId="hero-search">
