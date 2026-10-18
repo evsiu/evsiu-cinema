@@ -77,6 +77,8 @@ export interface FakeState {
   closedLiveStreams: string[];
   seerrUsers: { id: number; jellyfinUserId: string; username: string; settings?: Record<string, unknown> }[];
   passwords: Map<string, string>;
+  /** every Seerr request with its acting user (null = the API key's owner, i.e. the admin) */
+  seerrRequests?: { user: number | null; mediaId: number; is4k: boolean }[];
 }
 
 export interface FakeOptions {
@@ -562,7 +564,12 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     });
   }
   const f = seerrFixture;
-  se.get('/api/v1/user', async () => f('users'));
+  // like Seerr: every user, including the ones imported for new profiles (security review: request attribution)
+  se.get('/api/v1/user', async () => {
+    const base = f('users') as { pageInfo?: unknown; results: { id: number }[] };
+    const extra = state.seerrUsers.filter((u) => !base.results.some((r) => r.id === u.id)).map((u) => ({ id: u.id, username: u.username, jellyfinUsername: u.username, jellyfinUserId: u.jellyfinUserId, email: `${u.username.toLowerCase()}@example.invalid`, userType: 3, permissions: 32, requestCount: 0 }));
+    return { ...base, results: [...base.results, ...extra] };
+  });
   // round 5: users for new profiles, quotas
   se.post<{ Body: { jellyfinUserIds?: string[] } }>('/api/v1/user/import-from-jellyfin', async (req, reply) => {
     const created = (req.body?.jellyfinUserIds ?? []).map((jid) => {
@@ -653,7 +660,16 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
   se.get('/api/v1/person/:id', async () => f('person'));
   se.get('/api/v1/person/:id/combined_credits', async () => f('combined-credits'));
   se.get('/api/v1/request', async () => f('requests'));
-  se.post<{ Body: { mediaId?: number } }>('/api/v1/request', async (req, reply) => {
+  se.post<{ Body: { mediaId?: number; is4k?: boolean } }>('/api/v1/request', async (req, reply) => {
+    // Seerr's own checks for the acting user (X-Api-User): 4K permission and the movie quota (security review)
+    const actor = state.seerrUsers.find((u) => String(u.id) === String(req.headers['x-api-user'] ?? ''));
+    const quota = actor?.settings?.movieQuotaLimit;
+    if (actor && actor.id >= 100 && req.body?.is4k) return reply.code(403).send({ message: 'You do not have permission to request 4K movies.' });
+    if (actor && typeof quota === 'number') {
+      const used = (state.seerrRequests ??= []).filter((r) => r.user === actor.id).length;
+      if (used >= quota) return reply.code(403).send({ message: 'Quota exceeded.' });
+    }
+    (state.seerrRequests ??= []).push({ user: actor?.id ?? null, mediaId: req.body?.mediaId ?? 0, is4k: !!req.body?.is4k });
     if (req.body?.mediaId === J.HARBOR_TMDB && state.harbor.state === 'evicted') {
       state.harbor.state = 'requested';
       state.harbor.polls = 0;

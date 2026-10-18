@@ -23,7 +23,7 @@ export interface Round5Deps {
   limiter: RateLimiter;
   box: SecretBox;
   /** profile list / sign-in / invites through the tunnel only behind Cloudflare Access */
-  gate: (req: FastifyRequest) => void;
+  gate: (req: FastifyRequest) => void | Promise<void>;
 }
 
 const MFA_TTL = 12 * 3600_000;
@@ -103,6 +103,8 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
   });
   app.delete<{ Params: { id: string }; Querystring: { series?: string } }>('/api/live/timer/:id', async (req, reply) => {
     const s = session(req);
+    // security review 2026-10: kids can't manage recordings (record() already refused; cancel didn't)
+    if (s.profile.isKids) throw new HttpError(403, 'Kids profiles can’t manage recordings');
     await catalog.liveTv.cancel({ token: s.token, userId: s.userId }, req.params.id, req.query.series === '1');
     return reply.code(204).send();
   });
@@ -121,8 +123,10 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
   app.patch<{ Params: { id: string }; Body: Record<string, unknown> }>('/api/admin/profiles/:id', async (req) => {
     const s = adminSession(req);
     const p = await admin.update(actorOf(req, s), req.params.id, req.body);
-    // a new / removed PIN (the Jellyfin password): every other device signed in to that profile signs in again
-    if (req.body && 'pin' in req.body) revoke(req.params.id, s.id);
+    // a new / removed PIN (the Jellyfin password): every other device signed in to that profile signs in again.
+    // Security review 2026-10: so does a changed kids limit — sessions carry the profile as it was at sign-in, and a
+    // profile just made a kids profile must not keep browsing as an adult until its session expires
+    if (req.body && ('pin' in req.body || 'kidsMax' in req.body)) revoke(req.params.id, s.id);
     return p;
   });
   app.delete<{ Params: { id: string } }>('/api/admin/profiles/:id', async (req) => {
@@ -162,12 +166,12 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
   });
   // public (no session): look up / redeem an invite — rate-limited per IP; through the tunnel only behind Access
   app.get<{ Params: { code: string } }>('/api/invite/:code', async (req) => {
-    d.gate(req);
+    await d.gate(req);
     limit('invite', ip(req));
     return admin.inviteInfo(req.params.code);
   });
   app.post<{ Params: { code: string }; Body: { name: string; pin?: string; avatar?: string } }>('/api/invite/:code/redeem', async (req, reply) => {
-    d.gate(req);
+    await d.gate(req);
     limit('invite', ip(req));
     const p = await admin.redeem(req.params.code, req.body ?? { name: '' }, ip(req));
     return reply.code(201).send(p);

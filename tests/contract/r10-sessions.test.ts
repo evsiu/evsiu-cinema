@@ -87,8 +87,10 @@ describe('sessions survive a restart', () => {
   });
 
   it('a logged-out session stays revoked across a restart, with its stream links', async () => {
-    const out = await login(IDS.kids);
+    // (an adult profile: since the security review a kids profile can't play this PG-13 film any more)
+    const out = await login(IDS.edison, '1234');
     const r = await app.inject({ method: 'POST', url: '/api/play/tmdb-movie-900001', headers: H(out), payload: { caps: { h264: true, aac: true } } });
+    expect(r.statusCode).toBe(200);
     const url = (r.json() as PlaybackSession).url;
     await app.inject({ method: 'POST', url: '/api/logout', headers: H(out) });
     const gone = await probe(out);

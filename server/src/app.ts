@@ -29,6 +29,7 @@ import { parseRange } from './headstore';
 import { execFile } from 'node:child_process';
 import { registerApkRoutes } from '../../clients/server/apk-routes';
 import { brotliCompressSync, constants as zc, gzipSync } from 'node:zlib';
+import { AccessVerifier, accessConfigFromEnv, crossSiteWrite, hostAllowList, loggerOptions, securityHeaders, streamUpstreamUrl } from './hardening';
 
 /**
  * Compressed API bodies by ETag (LRU): Home and page snapshots are identical for many requests, so brotli runs once
@@ -67,8 +68,26 @@ export interface AppDeps {
 
 export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: FastifyInstance; catalog: LiveCatalog | null }> {
   // forwarding headers are believed only from the configured proxies (NPM / cloudflared on the Docker network)
-  const app = Fastify({ logger: process.env.NODE_ENV === 'test' ? false : { level: process.env.LOG_LEVEL ?? 'info' }, trustProxy: (addr: string) => inAny(addr, cfg.trustedProxies), forceCloseConnections: true });
+  // security review 2026-10: the request log never carries play tokens, invite codes or session headers
+  const app = Fastify({ logger: process.env.NODE_ENV === 'test' ? false : loggerOptions(process.env.LOG_LEVEL ?? 'info'), trustProxy: (addr: string) => inAny(addr, cfg.trustedProxies), forceCloseConnections: true });
   const fetchImpl = deps.fetchImpl ?? fetch;
+
+  // ---------- security review 2026-10 (server/src/hardening.ts) ----------
+  // DNS rebinding: the API answers only for host names we know (IP literals, PUBLIC_URL, TUNNEL_HOSTS, *.ts.net,
+  // ALLOWED_HOSTS); a cross-site browser write (foreign Origin / Sec-Fetch-Site: cross-site) is refused
+  const hostOk = hostAllowList({ publicUrl: cfg.publicUrl, tunnelHosts: cfg.tunnelHosts, corsOrigins: cfg.corsOrigins, extra: (process.env.ALLOWED_HOSTS ?? '').split(',').map((x) => x.trim()).filter(Boolean) });
+  app.addHook('onRequest', async (req, reply) => {
+    if (!req.url.startsWith('/api/')) return;
+    if (!hostOk(req.headers.host) || (req.headers['x-forwarded-host'] && !hostOk(String(req.headers['x-forwarded-host']).split(',')[0]))) return reply.code(421).send({ error: 'Unknown host name', code: 'bad_host' });
+    if (crossSiteWrite(req.headers, req.method, cfg.corsOrigins) && !req.url.startsWith('/api/stream/')) return reply.code(403).send({ error: 'Cross-site request refused', code: 'cross_site' });
+  });
+  // security headers: CSP / frame-ancestors on the app shell, nosniff + referrer policy everywhere, HSTS behind HTTPS
+  app.addHook('onSend', async (req, reply, payload) => {
+    const type = String(reply.getHeader('content-type') ?? '');
+    const h = securityHeaders({ https: req.protocol === 'https', html: /^text\/html/.test(type), api: req.url.startsWith('/api/') && !req.url.startsWith('/api/img') && !req.url.startsWith('/api/stream/'), csp: process.env.CSP });
+    for (const [k, v] of Object.entries(h)) if (!reply.hasHeader(k)) reply.header(k, v);
+    return payload;
+  });
 
   if (cfg.corsOrigins.length) {
     app.addHook('onRequest', async (req, reply) => {
@@ -218,41 +237,55 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     s.remote = networkOf(s.ip, cfg.lanCidrs) !== 'lan';
     return s;
   };
-  /** Profile list and sign-in through the Cloudflare tunnel only behind Cloudflare Access. */
-  const gate = (req: FastifyRequest) => {
-    if (cfg.requireAccessOnTunnel && tunnel(req) && !req.headers['cf-access-authenticated-user-email'])
-      throw new HttpError(403, 'Outside your home network evsiu Cinema is only reachable through Cloudflare Access (or Tailscale).');
+  /**
+   * Profile list and sign-in through the Cloudflare tunnel only behind Cloudflare Access. Security review 2026-10:
+   * with CF_ACCESS_TEAM_DOMAIN + CF_ACCESS_AUD the signed Cf-Access-Jwt-Assertion is verified (a client can send an
+   * email header itself when a hostname isn't actually behind Access); without them only the header's presence is
+   * checked, as before (logged once at startup).
+   */
+  const access = new AccessVerifier(accessConfigFromEnv(), fetchImpl);
+  if (cfg.requireAccessOnTunnel && !access.configured && process.env.NODE_ENV !== 'test')
+    app.log.warn('REQUIRE_ACCESS_ON_TUNNEL: set CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD so the Cloudflare Access assertion is verified, not just present');
+  const gate = async (req: FastifyRequest) => {
+    if (!cfg.requireAccessOnTunnel || !tunnel(req)) return;
+    const ok = access.configured ? !!(await access.verify(req.headers['cf-access-jwt-assertion'] as string | undefined)) : !!req.headers['cf-access-authenticated-user-email'];
+    if (!ok) throw new HttpError(403, 'Outside your home network evsiu Cinema is only reachable through Cloudflare Access (or Tailscale).');
   };
 
   app.setErrorHandler((err: Error, _req, reply) => {
-    const status = err instanceof HttpError ? err.status : (err as { status?: number }).status ?? (err as { response?: { status?: number } }).response?.status ?? 500;
+    const status = err instanceof HttpError ? err.status : (err as { status?: number }).status ?? (err as { response?: { status?: number } }).response?.status ?? (err as { statusCode?: number }).statusCode ?? 500;
     if (status >= 500) app.log.error(err);
     if (err instanceof HttpError && err.retryAfter) reply.header('Retry-After', String(err.retryAfter));
-    reply.code(status >= 400 && status < 600 ? status : 500).send({ error: err.message, ...(err instanceof HttpError && err.code ? { code: err.code } : {}) });
+    // security review 2026-10: an unexpected 5xx (upstream library error, TypeError, …) is logged, not echoed: its
+    // message can carry upstream URLs or internals. Our own HttpErrors keep their (user-facing) message.
+    const message = err instanceof HttpError || status < 500 ? err.message : 'Something went wrong on the server. Try again in a moment.';
+    reply.code(status >= 400 && status < 600 ? status : 500).send({ error: message, ...(err instanceof HttpError && err.code ? { code: err.code } : {}) });
   });
 
   app.get(API.profiles, async (req) => {
-    gate(req);
+    await gate(req);
     const withPin = pins.profiles();
     return (await catalog.profiles()).map((p) => (withPin.has(p.id) ? { ...p, hasPin: true, pinKind: 'pin' as const } : { ...p, pinKind: p.hasPin ? ('password' as const) : ('none' as const) }));
   });
   /** set / clear an app PIN: proves the Jellyfin password once, then the short PIN unlocks it */
   app.post<{ Params: { id: string }; Body: { password?: string; pin?: string } }>('/api/profiles/:id/app-pin', async (req) => {
-    gate(req);
+    await gate(req);
     const id = req.params.id;
     const wait = guard.checkIp(ip(req));
     if (wait) throw new HttpError(429, 'Too many sign-in attempts. Try again in a minute.', wait);
-    const locked = guard.lockedFor(id);
-    if (locked) throw new HttpError(429, `Too many wrong attempts. This profile is locked for ${Math.ceil(locked / 60)} min.`, locked);
-    const password = req.body?.password ?? '';
-    const pin = req.body?.pin ?? '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const pin = typeof req.body?.pin === 'string' ? req.body.pin : '';
     if (pin && !PIN_RE.test(pin)) throw new HttpError(400, 'A PIN is 4 to 8 digits.');
+    const locked = guard.attempt(id);
+    if (locked) throw new HttpError(429, `Too many wrong attempts. This profile is locked for ${Math.ceil(locked / 60)} min.`, locked);
     let s;
     try {
       s = await catalog.login(id, password);
     } catch (e) {
       if (e instanceof HttpError && e.status === 401) guard.failure(id);
       throw e;
+    } finally {
+      guard.release(id);
     }
     catalog.sessions.delete(s.id);
     guard.success(id);
@@ -262,10 +295,12 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     return { ok: true, pinKind: pin ? 'pin' : 'password' };
   });
   app.post<{ Body: LoginRequest }>(API.login, async (req) => {
-    gate(req);
+    await gate(req);
     const wait = guard.checkIp(ip(req));
     if (wait) throw new HttpError(429, 'Too many sign-in attempts. Try again in a minute.', wait);
-    const locked = guard.lockedFor(req.body.profileId);
+    if (!req.body || typeof req.body !== 'object' || typeof req.body.profileId !== 'string' || (req.body.pin !== undefined && req.body.pin !== null && typeof req.body.pin !== 'string')) throw new HttpError(400, 'Expected { profileId, pin }');
+    // reserved before the first await: parallel guesses count against the lockout too (security review 2026-10)
+    const locked = guard.attempt(req.body.profileId);
     if (locked) throw new HttpError(429, `Too many wrong PINs. This profile is locked for ${Math.ceil(locked / 60)} min.`, locked);
     try {
       // an app PIN unlocks the sealed Jellyfin password; anything else is tried as the Jellyfin password itself
@@ -303,6 +338,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         catalog.state.audit.add({ action: 'login', target: req.body.profileId, ip: ip(req), ok: false, detail: { reason: 'wrong PIN' } });
       }
       throw e;
+    } finally {
+      guard.release(req.body.profileId);
     }
   });
   app.post(API.logout, async (req) => {
@@ -505,23 +542,47 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
 
   // Media: /api/stream/<play token>/Videos/<item>/... → Jellyfin with the user's token in the Authorization header.
   // The play token is opaque, expires (8 h sliding) and is bound to one item; no session id or Jellyfin token in URLs.
+  // security review 2026-10: responses still flowing when their session is revoked (logout, profile deleted, PIN
+  // changed, expiry) are cut at once — a direct play is often one long range request
+  const flowing = new Map<string, Set<() => void>>();
+  catalog.playTokens.onRevokeSession = (sid) => {
+    for (const end of flowing.get(sid) ?? []) end();
+    flowing.delete(sid);
+  };
   const proxy = async (req: FastifyRequest<{ Params: { tok: string; '*': string } }>, reply: FastifyReply) => {
     const pt = catalog.playTokens.get(req.params.tok, true);
     const s = pt ? catalog.sessions.get(pt.sid) : undefined;
     if (!pt || !s) return reply.code(401).send({ error: 'Stream link expired' });
     if (tunnel(req) && cfg.tunnelStreaming === 'block') return reply.code(403).send({ error: 'No video through the Cloudflare tunnel' });
     const rest = req.params['*'];
-    const item = pt.itemId.replace(/-/g, '').toLowerCase();
-    const m = rest.match(/^(?:videos|Videos)\/([0-9a-fA-F-]{32,36})\//);
-    if (!m || m[1].replace(/-/g, '').toLowerCase() !== item || rest.includes('..')) return reply.code(400).send({ error: 'path not allowed' });
     const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+    // security review 2026-10: no encoded dot segments / backslashes / query smuggled into the path — the normalized
+    // upstream URL must stay under /Videos/<this token's item>/ (else any Jellyfin GET with the viewer's token)
+    const url = streamUpstreamUrl(cfg.jellyfinUrl, rest, qs, pt.itemId);
+    if (!url) return reply.code(400).send({ error: 'path not allowed' });
+    // a stream that is pulling bytes counts as a screen, whether or not its player sends progress reports
+    catalog.streamActive(s, pt.playSessionId);
+    const end = () => reply.raw.destroy();
+    const set = flowing.get(pt.sid) ?? new Set<() => void>();
+    set.add(end);
+    flowing.set(pt.sid, set);
+    reply.raw.on('close', () => {
+      set.delete(end);
+      if (!set.size && flowing.get(pt.sid) === set) flowing.delete(pt.sid);
+    });
+    let touched = Date.now();
+    const keepActive = () => {
+      if (Date.now() - touched < 30_000) return;
+      touched = Date.now();
+      catalog.streamActive(s, pt.playSessionId);
+    };
     // RAM head store: a direct-play range starting in the head (or the tail) is answered from tmpfs, the rest spliced
     // from Jellyfin in the same response
     const he = pt.head && req.method === 'GET' && /\/stream(\?|$)/.test(rest + qs) ? catalog.heads?.byId(pt.head) : undefined;
     if (he) {
       const r = parseRange(req.headers.range, he.sizeBytes);
       const up = async (from: number, to: number) => {
-        const res = await fetchImpl(`${cfg.jellyfinUrl}/${rest}${qs}`, { headers: { Authorization: catalog.jf.authHeader(s.token), Range: `bytes=${from}-${to}` } });
+        const res = await fetchImpl(url, { headers: { Authorization: catalog.jf.authHeader(s.token), Range: `bytes=${from}-${to}` } });
         return res.ok && res.body ? Readable.fromWeb(res.body as import('node:stream/web').ReadableStream) : null;
       };
       const served = r ? catalog.heads!.serve(he, r, up) : null;
@@ -535,7 +596,10 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
           pt.est.add(bytes, Date.now() - started);
           (s.throughput ??= new ThroughputEstimator()).add(bytes, Date.now() - started);
         };
-        served.body.on('data', (c: Buffer) => (bytes += c.length));
+        served.body.on('data', (c: Buffer) => {
+          bytes += c.length;
+          keepActive();
+        });
         served.body.on('end', count);
         reply.raw.on('close', () => {
           count();
@@ -552,8 +616,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       }
     }
     const headers: Record<string, string> = { Authorization: catalog.jf.authHeader(s.token) };
-    if (req.headers.range) headers.Range = req.headers.range;
-    const url = `${cfg.jellyfinUrl}/${rest}${qs}`;
+    if (typeof req.headers.range === 'string' && /^bytes=[\d,\s-]+$/.test(req.headers.range)) headers.Range = req.headers.range;
     // Small first, then large: a cold direct play opens with `Range: bytes=0-`. Asking Jellyfin (→ rclone → NzbDav)
     // for the whole file makes the mount start a whole-file read; asking for the first 2 MB first gets the container
     // header and first frames back after one small chunk. The rest is requested once half of that has arrived, so it
@@ -609,7 +672,10 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       (s.throughput ??= new ThroughputEstimator()).add(bytes, Date.now() - started);
     };
     const body = source;
-    body.on('data', (c: Buffer) => (bytes += c.length));
+    body.on('data', (c: Buffer) => {
+      bytes += c.length;
+      keepActive();
+    });
     body.on('end', count);
     body.on('close', count);
     // the player abandoned the range (seek / stop): count what arrived and stop pulling from Jellyfin

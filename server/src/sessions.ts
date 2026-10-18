@@ -272,10 +272,13 @@ export class PlayTokenStore<T extends StoredPlayToken> {
       this.db.prepare('DELETE FROM play_tokens WHERE tok_hash = ?').run(sha(k));
     }
   }
+  /** called after a session's tokens are revoked (the stream proxy ends that session's responses still flowing) */
+  onRevokeSession: ((sid: string) => void) | null = null;
   /** every token of a session (logout / revocation), in memory and on disk */
   revokeSession(sid: string): void {
     this.revoke((v) => v.sid === sid);
     this.db.prepare('DELETE FROM play_tokens WHERE sid_hash = ?').run(sha(sid));
+    this.onRevokeSession?.(sid);
   }
   sweep(): void {
     const n = this.now();
