@@ -361,6 +361,15 @@ describe('Leaving Soon (Maintainerr) and Sports fixtures (Sportarr)', () => {
   });
 });
 
+describe('Sports tab holds only real sports', () => {
+  it('lists items from the Sports library only — library movies/shows (even genre-tagged Sports) never appear', async () => {
+    const ev = (await app.inject({ method: 'GET', url: '/api/sports', headers: H() })).json() as SportsEvent[];
+    const jf = ev.filter((e) => e.id.startsWith('jf-'));
+    expect(jf.map((e) => e.id)).toEqual(['jf-sp-ep-1']);
+    expect(jf[0]).toMatchObject({ league: 'Coastal Football League', status: 'replay' });
+  });
+});
+
 describe('ratings persist in the state DB', () => {
   it('a rating for a title that is not on the NAS survives a BFF restart', async () => {
     // tmdb-movie-900077: not in the library, so Jellyfin can't hold it

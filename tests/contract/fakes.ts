@@ -326,6 +326,11 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
         .filter((i) => mine.has(i.Id!) && (filters.includes('IsPlayed') ? i.UserData?.Played : (i.UserData?.PlaybackPositionTicks ?? 0) > 0 && !i.UserData?.Played));
       return { Items: hit, TotalRecordCount: hit.length, StartIndex: 0 };
     }
+    // the Sports library (Sportarr's imports): one recorded match; every other parentId behaves as before
+    if (q.get('parentId') === 'lib-sports') {
+      const ev = { Id: 'sp-ep-1', Name: 'Harbour City vs Lakeshore', Type: 'Episode', SeriesName: 'Coastal Football League', PremiereDate: new Date(Date.now() - 86_400_000).toISOString(), LocationType: 'FileSystem', Genres: ['Sports'], ImageTags: {} };
+      return { Items: [ev], TotalRecordCount: 1, StartIndex: 0 };
+    }
     let items = all().filter((i) => i.Type === 'Movie' || i.Type === 'Series');
     if (q.get('hasTmdbId') === 'true') items = items.filter((i) => i.ProviderIds?.Tmdb);
     const term = q.get('searchTerm');
@@ -358,6 +363,7 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     { Name: 'Movies', CollectionType: 'movies', ItemId: 'lib-movies', Locations: ['/mnt/media/movies'] },
     { Name: 'Movies 4K', CollectionType: 'movies', ItemId: 'lib-movies-4k', Locations: ['/mnt/media/movies-4k'] },
     { Name: 'Shows', CollectionType: 'tvshows', ItemId: 'lib-shows', Locations: ['/mnt/media/tv'] },
+    { Name: 'Sports', CollectionType: 'tvshows', ItemId: 'lib-sports', Locations: ['/mnt/media/sports'] },
   ]);
   jf.post('/Items/:id/Refresh', async (_req, reply) => reply.code(204).send());
   jf.get<{ Params: { id: string } }>('/MediaSegments/:id', async (req) => (req.params.id === J.IDS.meridian ? J.segments : { Items: [], TotalRecordCount: 0, StartIndex: 0 }));

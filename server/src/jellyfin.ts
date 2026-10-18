@@ -328,6 +328,23 @@ export class JellyfinAdapter {
     return ids.length;
   }
 
+  private sportsLibCache: { at: number; ids: string[] } | null = null;
+  /**
+   * Libraries that hold real sports (Sportarr's imports): a library named like "Sports" or whose folder path contains
+   * a "sports" segment (SPORTS_LIBRARIES=name1,name2 overrides). Genre tags are not used: scripted shows and
+   * documentaries about sport (Ted Lasso, Drive to Survive…) carry the Sports genre too and are not events.
+   */
+  async sportsLibraries(): Promise<string[]> {
+    if (this.sportsLibCache && Date.now() - this.sportsLibCache.at < 300_000) return this.sportsLibCache.ids;
+    const folders = (await getLibraryStructureApi(this.serverApi()).getVirtualFolders()).data;
+    const names = (process.env.SPORTS_LIBRARIES ?? '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+    const ids = folders
+      .filter((f) => f.ItemId && (names.length ? names.includes((f.Name ?? '').toLowerCase()) : /\bsports?\b/i.test(f.Name ?? '') || (f.Locations ?? []).some((l) => /(^|\/)sports?(\/|$)/i.test(l))))
+      .map((f) => f.ItemId!);
+    this.sportsLibCache = { at: Date.now(), ids };
+    return ids;
+  }
+
   /** "Remove from Continue Watching": reset the resume position. */
   async clearResume(token: string, userId: string, itemId: string): Promise<void> {
     await getUserDataApi(this.api(token)).updateItemUserData({ itemId, userId, updateUserItemDataDto: { PlaybackPositionTicks: 0 } });

@@ -14,3 +14,4 @@ clients/**/.gradle/
 *.apk
 clients/webos/dist/
 .DS_Store
+.claude/worktrees/

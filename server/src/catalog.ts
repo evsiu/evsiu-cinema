@@ -929,7 +929,14 @@ export class LiveCatalog {
   // ---------- sports & live ----------
   async sports(s: Session): Promise<SportsEvent[]> {
     if (s.profile.isKids) return [];
-    const items = await this.jf.items(s.token, s.userId, { genres: ['Sports', 'Sport'], kinds: [BaseItemKind.Movie, BaseItemKind.Episode, BaseItemKind.Video], limit: 40 }).catch(() => []);
+    // only items in a sports library (Sportarr's): genre tags would pull in scripted shows about sport
+    const libs = await this.jf.sportsLibraries().catch(() => [] as string[]);
+    const items = (
+      await Promise.all(libs.map((parentId) => this.jf.items(s.token, s.userId, { parentId, kinds: [BaseItemKind.Movie, BaseItemKind.Episode, BaseItemKind.Video], limit: 200 }).catch(() => [])))
+    )
+      .flat()
+      .sort((a, b) => (Date.parse(b.PremiereDate ?? b.DateCreated ?? '') || 0) - (Date.parse(a.PremiereDate ?? a.DateCreated ?? '') || 0))
+      .slice(0, 40);
     const events: SportsEvent[] = items.map((it) => {
       const at = Date.parse(it.PremiereDate ?? it.DateCreated ?? '') || Date.now();
       // Sportarr adds upcoming events as items dated in the future (no file yet); they may air on a live channel
