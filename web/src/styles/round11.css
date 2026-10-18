@@ -141,44 +141,6 @@ html.layout-tv .row-head .row-note {
   font-size: 0.8rem;
 }
 
-/* ---------- motif: the leaded came focus ring (double hairline, square nodes, one Cherokee jewel) ---------- */
-.came-ring,
-.fx-lift::after,
-.details-col::after {
-  border: 1px solid var(--came-ring);
-  outline: 1px solid var(--came-ring);
-  outline-offset: -4px;
-  background:
-    linear-gradient(var(--cherokee), var(--cherokee)) 0 0 / 7px 7px no-repeat,
-    linear-gradient(var(--came-ring), var(--came-ring)) 100% 0 / 7px 7px no-repeat,
-    linear-gradient(var(--came-ring), var(--came-ring)) 0 100% / 7px 7px no-repeat,
-    linear-gradient(var(--came-ring), var(--came-ring)) 100% 100% / 7px 7px no-repeat;
-  background-origin: border-box;
-  pointer-events: none;
-}
-.fx-lift::after,
-.details-col::after {
-  content: '';
-  position: absolute;
-  top: -7px;
-  left: -7px;
-  right: -7px;
-  bottom: -7px;
-  z-index: 6;
-  opacity: 0; /* appears with the focus, no fade (it lives in the card's own layer) */
-}
-html.kbd .fx.is-focused .fx-lift::after,
-html.kbd .details-col.is-focused::after {
-  opacity: 1;
-}
-.fx:focus-visible .fx-lift::after {
-  opacity: 1;
-}
-/* cards without the focus engine (episodes, genre tiles): the same double hairline, inside the art */
-.card-art::after {
-  box-shadow: inset 0 0 0 1px var(--came-ring), inset 0 0 0 4px rgba(var(--night-rgb), 0.55), inset 0 0 0 5px var(--came-ring);
-}
-
 /* ---------- Sidebar: clerestory bands top and bottom, warmer oak slats, the active item's tile ---------- */
 .sb-band {
   position: absolute;
@@ -386,62 +348,7 @@ html.kbd .details-col.is-focused {
   }
 }
 
-/* ---------- Who's watching: avatars as leaded art-glass panels, a hearth behind them ---------- */
-.profiles-page .profile-avatar {
-  overflow: visible;
-}
-.profiles-page .profile-avatar::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  top: -20px;
-  left: -20px;
-  right: -20px;
-  bottom: -20px;
-  border: 20px solid transparent;
-  border-image-source: var(--ag-frame);
-  border-image-slice: 22;
-  border-image-width: 20px;
-  border-image-repeat: stretch;
-  pointer-events: none;
-}
-.profiles-page .profile.add .profile-avatar::before {
-  opacity: 0.5;
-}
-/* focus: the tile lifts inside its frame and the cames catch the light (no ring, no shadow animation) */
-html.kbd .profiles-page .profile.is-focused .profile-avatar,
-.profiles-page .profile:hover .profile-avatar {
-  box-shadow: 0 30px 50px rgba(8, 5, 3, 0.5);
-}
-.profiles-page .profile:focus-visible .profile-avatar {
-  box-shadow: 0 30px 50px rgba(8, 5, 3, 0.5);
-}
-html.kbd .profiles-page .profile.is-focused .profile-avatar::before,
-.profiles-page .profile:hover .profile-avatar::before {
-  border-image-source: var(--ag-frame-lit);
-  opacity: 1;
-}
-.profiles-page .profile:focus-visible .profile-avatar::before {
-  border-image-source: var(--ag-frame-lit);
-  opacity: 1;
-}
-.profiles-band {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 22px;
-  opacity: 0.9;
-}
-.profiles-band::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -5px;
-  height: 1px;
-  background: var(--came-strong);
-}
+/* ---------- Who's watching: a hearth behind the avatars (round 11 r2: no leaded frames — Apple TV circles/squircles stay clean) */
 /* the hearth: one steady warm glow low behind the avatars; a cool sage pool drifts in the far corner */
 .profiles-page::before {
   left: 50%;

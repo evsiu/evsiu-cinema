@@ -1,0 +1,174 @@
+/* =================== Round 11 r2: Apple TV chrome in Liquid Glass, Frank Lloyd Wright in the lettering ===================
+   Owner's direction: "mostly Liquid Glass and the Apple TV UI look — the Play button etc. simple Liquid Glass — but the
+   text in a Frank Lloyd Wright style." So: every control is a clear glass capsule or circle (translucent body, a
+   specular top edge, a faint inner rim, a soft drop shadow), focus makes the glass brighter and lifts it (tvOS), never a
+   solid slab. Wright lives in the type: Federo (OFL; Prairie / Art-Deco architectural capitals with Wright's high
+   waists and squared rounds) for titles and headings, Josefin Sans (OFL) in wide-tracked capitals for eyebrows and
+   labels (drafting lettering), IBM Plex for reading text. Loaded last, so it wins over the earlier rounds.
+   Chromium 85: no :is/:where/:has; backdrop-filter has a -webkit- twin; glass-lite TVs get the same look without blur. */
+
+@font-face {
+  font-family: 'Federo';
+  src: url('../assets/fonts/federo-latin.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Josefin Sans';
+  src: url('../assets/fonts/josefin-sans-latin-wght.woff2') format('woff2');
+  font-weight: 100 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --font-display: 'Federo', 'Jost', 'Futura', 'Avenir Next', sans-serif;
+  --font-label: 'Josefin Sans', 'Jost', 'Futura', sans-serif;
+  /* the glass recipe (night): body, edge light, rim, shadow */
+  --lg-body: linear-gradient(180deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.07) 46%, rgba(255, 255, 255, 0.11) 100%);
+  --lg-body-hi: linear-gradient(180deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0.12) 52%, rgba(255, 255, 255, 0.2) 100%);
+  --lg-edge: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 -1px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  --lg-edge-hi: inset 0 1.5px 0 rgba(255, 255, 255, 1), inset 0 -1px 0 rgba(255, 255, 255, 0.35), inset 0 0 0 1.5px rgba(255, 255, 255, 0.62), inset 0 -10px 18px rgba(255, 255, 255, 0.07);
+  --lg-drop: 0 8px 22px rgba(0, 0, 0, 0.26);
+  --lg-drop-hi: 0 16px 38px rgba(0, 0, 0, 0.42), 0 0 32px rgba(255, 246, 232, 0.2);
+  --lg-ink: #fffaf2;
+  --lg-blur: blur(22px) saturate(175%);
+}
+:root[data-theme='day'] {
+  --lg-body: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.46) 50%, rgba(255, 255, 255, 0.56) 100%);
+  --lg-body-hi: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(255, 255, 255, 0.82) 55%, rgba(255, 255, 255, 0.9) 100%);
+  --lg-edge: inset 0 1px 0 rgba(255, 255, 255, 1), inset 0 -1px 0 rgba(42, 31, 24, 0.08), inset 0 0 0 1px rgba(42, 31, 24, 0.12);
+  --lg-edge-hi: inset 0 1px 0 rgba(255, 255, 255, 1), inset 0 -1px 0 rgba(42, 31, 24, 0.1), inset 0 0 0 1px rgba(42, 31, 24, 0.2);
+  --lg-drop: 0 8px 22px rgba(42, 31, 24, 0.14);
+  --lg-drop-hi: 0 16px 36px rgba(42, 31, 24, 0.26);
+  --lg-ink: #2a1f18;
+}
+html {
+  font-synthesis: none; /* Federo has one weight: never fake a bold */
+}
+
+/* ---------------- Liquid Glass controls ---------------- */
+:root .btn-capsule,
+:root .btn-circle,
+:root .btn-play-wide,
+:root .hero .btn-capsule:not(.is-focused),
+:root[data-theme='day'] .btn-capsule,
+:root[data-theme='day'] .btn-circle,
+:root[data-theme='day'] .btn-play-wide,
+:root[data-theme='day'] .btn.btn-capsule {
+  background: var(--lg-body);
+  color: var(--lg-ink);
+  box-shadow: var(--lg-edge), var(--lg-drop);
+  -webkit-backdrop-filter: var(--lg-blur);
+  backdrop-filter: var(--lg-blur);
+  border: 0;
+}
+:root .btn-capsule,
+:root .btn-play-wide {
+  font-family: var(--font-label);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+:root .btn-capsule .icon,
+:root .btn-play-wide .icon {
+  margin-top: -0.12em; /* Josefin sits high: optical centre with the play glyph */
+}
+/* focus (D-pad) and hover: brighter glass, a lit rim, the tvOS lift — not a solid white slab */
+html.kbd:root .btn-capsule.is-focused,
+html.kbd:root .btn-circle.is-focused,
+html.kbd:root .btn-play-wide.is-focused,
+:root[data-theme='day'].kbd .btn-capsule.is-focused,
+:root[data-theme='day'].kbd .btn-circle.is-focused,
+:root[data-theme='day'].kbd .btn-play-wide.is-focused {
+  background: var(--lg-body-hi);
+  color: var(--lg-ink);
+  box-shadow: var(--lg-edge-hi), var(--lg-drop-hi);
+  transform: scale(1.08);
+}
+:root .btn-capsule:focus-visible,
+:root .btn-circle:focus-visible,
+:root .btn-play-wide:focus-visible {
+  background: var(--lg-body-hi);
+  box-shadow: var(--lg-edge-hi), var(--lg-drop-hi);
+  outline: none;
+}
+@media (hover: hover) {
+  :root .btn-capsule:hover,
+  :root .btn-circle:hover,
+  :root .btn-play-wide:hover,
+  :root[data-theme='day'] .btn-capsule:hover,
+  :root[data-theme='day'] .btn-circle:hover,
+  :root[data-theme='day'] .btn-play-wide:hover {
+    background: var(--lg-body-hi);
+    color: var(--lg-ink);
+    box-shadow: var(--lg-edge-hi), var(--lg-drop-hi);
+  }
+}
+/* glass-lite TVs: the same glass without the live blur (a slightly denser body instead) */
+html.glass-lite .btn-capsule,
+html.glass-lite .btn-circle,
+html.glass-lite .btn-play-wide {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background-color: rgba(var(--scrim), 0.38);
+}
+
+/* chips (filters, Scores shown, Search in the top bar…): small glass capsules too */
+:root .chip {
+  background: var(--lg-body);
+  box-shadow: var(--lg-edge);
+  -webkit-backdrop-filter: var(--lg-blur);
+  backdrop-filter: var(--lg-blur);
+  border-color: transparent;
+}
+html.glass-lite .chip {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* ---------------- Wright lettering ---------------- */
+.hero .hero-title,
+.title-page .title-name,
+.page-title,
+.profiles-title,
+.row-title,
+.section-title,
+.curated-head .page-title {
+  font-family: var(--font-display);
+  font-weight: 400;
+}
+.hero .hero-title,
+.title-page .title-name {
+  letter-spacing: 0.01em;
+  line-height: 1.02;
+}
+.row-title {
+  letter-spacing: 0.02em;
+}
+.page-title,
+.profiles-title {
+  letter-spacing: 0.03em;
+}
+/* drafting lettering: eyebrows, captions above titles, sidebar group headings, the hero chip, info-grid heads */
+.hero .hero-chip,
+.sb-heading,
+.row-head .row-note,
+.details-col h3,
+.info-grid h3,
+.settings-section h3,
+.card-caption.eyebrow,
+.eyebrow {
+  font-family: var(--font-label);
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+/* the sidebar's own labels stay Plex for legibility at a distance; the clock and the brand go Wright */
+.sb-brand,
+.brand,
+.profiles-brand {
+  font-family: var(--font-display);
+  letter-spacing: 0.04em;
+}
