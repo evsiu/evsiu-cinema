@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import type { AliasOptions, Plugin } from 'vite';
 import compat from './postcss-compat.mjs';
 
@@ -24,6 +24,29 @@ export function libassAssets(): Plugin {
         res.setHeader('content-type', m[1].endsWith('.wasm') ? 'application/wasm' : m[1].endsWith('.js') ? 'text/javascript' : 'font/woff2');
         res.end(readFileSync(libassDir + m[1]));
       });
+    },
+  };
+}
+
+// Round 11: the avatar art (Fluent Emoji 3D WebPs in web/public/avatars/fluent/, see scripts/fetch-avatars.mjs). The main
+// build serves them from the public dir; the Tizen package has no public dir, so they are emitted next to index.html;
+// the single-file demo inlines them as data URLs. The app asks `virtual:evsiu-avatar-art` (web/src/art/avatarSrc.ts).
+const AVATAR_DIR = fileURLToPath(new URL('./public/avatars/fluent/', import.meta.url));
+export function avatarArt(mode: 'public' | 'emit' | 'inline'): Plugin {
+  const VID = 'virtual:evsiu-avatar-art';
+  const files = () => readdirSync(AVATAR_DIR).filter((f) => f.endsWith('.webp'));
+  return {
+    name: 'evsiu-avatar-art',
+    resolveId: (id) => (id === VID ? `\0${VID}` : undefined),
+    load(id) {
+      if (id !== `\0${VID}`) return undefined;
+      if (mode !== 'inline') return 'export default null;';
+      const map: Record<string, string> = {};
+      for (const f of files()) map[f] = `data:image/webp;base64,${readFileSync(AVATAR_DIR + f).toString('base64')}`;
+      return `export default ${JSON.stringify(map)};`;
+    },
+    generateBundle() {
+      if (mode === 'emit') for (const f of files()) this.emitFile({ type: 'asset', fileName: `avatars/fluent/${f}`, source: readFileSync(AVATAR_DIR + f) });
     },
   };
 }
@@ -72,7 +95,7 @@ export function preloadHints(): Plugin {
 export default defineConfig({
   root,
   base: process.env.BASE ?? '/',
-  plugins: [react(), libassAssets(), preloadHints()],
+  plugins: [react(), libassAssets(), preloadHints(), avatarArt('public')],
   resolve: { alias: resolveAliases },
   // Tizen 6.5 ≈ Chromium 85 is the oldest engine we ship to (see postcss-compat.mjs and tests/unit/compat.test.ts)
   css: { postcss: { plugins: [compat()] } },

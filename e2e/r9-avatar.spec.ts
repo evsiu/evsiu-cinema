@@ -2,7 +2,7 @@
 // the profile picker and Manage profiles all show it at once, and after a reload.
 import { expect, test, type Page } from '@playwright/test';
 
-const ID = 'dicebear-lorelei:ennis';
+const ID = 'woman-elf'; // round 11: Fluent Emoji 3D
 async function signIn(page: Page) {
   await page.goto('/profiles?mockSpeed=6&layout=web');
   await page.evaluate(() => localStorage.clear());

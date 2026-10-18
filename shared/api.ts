@@ -53,6 +53,10 @@ export const API = {
   adminProfiles: '/api/admin/profiles',
   adminProfile: (id: string) => `/api/admin/profiles/${encodeURIComponent(id)}`,
   profileImage: (id: string) => `/api/profiles/${encodeURIComponent(id)}/image`,
+  /** round 11: self-service name / avatar (`me` or your own id; the admin may name another profile) */
+  profile: (id: string) => `/api/profiles/${encodeURIComponent(id)}`,
+  /** round 11: the signed-in profile (polled with notifications: picture changes made on other devices) */
+  me: '/api/me',
   adminInvites: '/api/admin/invites',
   adminInvite: (id: string) => `/api/admin/invites/${encodeURIComponent(id)}`,
   invite: (code: string) => `/api/invite/${encodeURIComponent(code)}`,

@@ -86,6 +86,13 @@ export function AppProvider({ source, children }: { source: CinemaSource; childr
     s.onSignedOut = () => setProfile(null);
     return () => void (s.onSignedOut = null);
   }, [source, setProfile]);
+  // round 11: the profile's picture / name changed on another device (polled with notifications): show it here too
+  useEffect(() => {
+    const s = source as CinemaSource & { onProfileChanged?: ((p: Profile) => void) | null };
+    if (!('onProfileChanged' in s)) return;
+    s.onProfileChanged = (p) => setProfileState(p);
+    return () => void (s.onProfileChanged = null);
+  }, [source]);
   const setSettings = useCallback(
     (s: Settings) => {
       source.saveSettings(s);

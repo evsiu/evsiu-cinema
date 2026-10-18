@@ -161,12 +161,12 @@ describe('profiles, limits and invites (admin)', () => {
     const r = await app.inject({ method: 'POST', url: '/api/admin/profiles', headers: H(), payload: { name: 'Mia', pin: '2468', avatar: 'koi', limits: { maxStreams: 1, remoteMbps: 6, movieQuota: 5, tvQuota: 2, quotaDays: 7 } } });
     expect(r.statusCode).toBe(201);
     mia = r.json();
-    expect(mia).toMatchObject({ name: 'Mia', avatar: 'koi', hasPin: true, isKids: false, limits: { maxStreams: 1, remoteMbps: 6, movieQuota: 5, tvQuota: 2 } });
+    expect(mia).toMatchObject({ name: 'Mia', avatar: 'tropical-fish', hasPin: true, isKids: false, limits: { maxStreams: 1, remoteMbps: 6, movieQuota: 5, tvQuota: 2 } });
     const c = since(n);
     expect(find(c, 'jellyfin', 'POST', '/Users/New')[0].body).toEqual({ Name: 'Mia', Password: '2468' });
     const pol = find(c, 'jellyfin', 'POST', `/Users/${mia.id}/Policy`)[0].body as Record<string, unknown>;
     expect(pol).toMatchObject({ IsAdministrator: false, EnableAllFolders: true, EnableRemoteAccess: true, MaxActiveSessions: 1, RemoteClientBitrateLimit: 6_000_000, MaxParentalRating: null });
-    expect(fakes.state.userImages.get(mia.id)).toBeGreaterThan(1000); // base64 PNG of the koi tile
+    expect(fakes.state.userImages.get(mia.id)).toBeGreaterThan(1000); // base64 PNG of the tile (legacy "koi" → tropical-fish)
     const imp = find(c, 'seerr', 'POST', '/api/v1/user/import-from-jellyfin')[0];
     expect(validateRequestBody('POST', '/user/import-from-jellyfin', imp.body)).toEqual([]);
     expect(imp.body).toEqual({ jellyfinUserIds: [mia.id] });
@@ -176,7 +176,7 @@ describe('profiles, limits and invites (admin)', () => {
     expect(q.body).toEqual({ movieQuotaLimit: 5, movieQuotaDays: 7, tvQuotaLimit: 2, tvQuotaDays: 7 });
     // the new profile appears on the picker with its avatar and can sign in with its PIN
     const list = (await app.inject({ method: 'GET', url: '/api/profiles' })).json() as { id: string; avatar: string }[];
-    expect(list.find((p) => p.id === mia.id)?.avatar).toBe('koi');
+    expect(list.find((p) => p.id === mia.id)?.avatar).toBe('tropical-fish');
     expect((await login(mia.id, '2468')).profile.name).toBe('Mia');
   });
 

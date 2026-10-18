@@ -1167,6 +1167,17 @@ export class MockSource implements CinemaSource {
     if (this.profile?.id === id) this.profile = { ...this.profile, ...this.admin.list().find((x) => x.id === id)! };
     return r;
   }
+  async updateMyProfile(patch: Pick<ProfilePatch, 'name' | 'avatar'>): Promise<Profile> {
+    await this.lat(120, 250);
+    const me = this.profile;
+    if (!me) throw new Error('Not signed in');
+    this.admin.update(me, me.id, { name: patch.name, avatar: patch.avatar });
+    this.profile = { ...me, ...this.admin.list().find((x) => x.id === me.id)! };
+    return this.profile;
+  }
+  async refreshProfile(): Promise<Profile | null> {
+    return null;
+  }
   async deleteProfile(id: string): Promise<LedgerExportFile> {
     await this.lat(200, 400);
     const me = this.admin.requireAdmin(this.profile);

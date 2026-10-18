@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { AVATAR_STYLE_NAMES, CURATED_AVATARS, libraryAvatarFor, type AvatarStyle } from "../../../shared/avatars";
+import { AVATAR_CATALOG, AVATAR_CATEGORIES, AVATAR_COUNT, avatarEntry, isAvatarId, randomAvatarId, resolveAvatarId, searchAvatars, type AvatarCategory } from "../../../shared/avatars";
 import type {
   AdminProfile,
   AuditEntry,
@@ -21,16 +21,14 @@ import type {
   NewProfileInput,
   Profile,
   ProfileLimits,
+  ProfilePatch,
   ProtectedTitleView,
   TwoFactorSetup,
   TwoFactorStatus,
 } from "../../../shared/types";
 import { useApp, useData } from "../app/context";
-import {
-  AvatarTile,
-  ProfileAvatar,
-  useAvatarTheme,
-} from "../components/Avatar";
+import { AvatarTile, ProfileAvatar } from "../components/Avatar";
+import { load, save } from "../data/store";
 import { Icon } from "../components/Icon";
 import { ErrorNote, Modal, Spinner } from "../components/ui";
 import {
@@ -280,6 +278,32 @@ export function NameField({
 }
 
 // ---------- avatars ----------
+const RECENT_KEY = "avatars.recent";
+const RECENT_MAX = 16;
+type PickerTab = "all" | "recent" | AvatarCategory;
+const tabKey = (t: PickerTab) => t.toLowerCase().replace(/[^a-z]+/g, "-");
+
+/** the avatars this device picked lately (newest first) */
+export function recentAvatars(): string[] {
+  try {
+    return load<string[]>(RECENT_KEY, []).filter(isAvatarId).slice(0, RECENT_MAX);
+  } catch {
+    return [];
+  }
+}
+export function rememberAvatar(id: string) {
+  try {
+    save(RECENT_KEY, [id, ...recentAvatars().filter((x) => x !== id)].slice(0, RECENT_MAX));
+  } catch {
+    /* storage full / blocked: no recents */
+  }
+}
+
+/**
+ * Round 11: the avatar picker — Microsoft Fluent Emoji 3D (shared/avatar-catalog.json). Category tabs (All, Recently
+ * used, each category), a search over names and keywords, a large grid of tiles (lazy-loaded images) with the current
+ * one marked, and "Upload a photo" (the crop flow) / "Remove photo". Mouse, touch and the D-pad (tabs → grid → actions).
+ */
 export function AvatarPicker({
   value,
   onPick,
@@ -289,63 +313,141 @@ export function AvatarPicker({
 }: {
   value: string;
   onPick: (id: string) => void;
+  /** the uploaded photo (URL / data URL) when one is set */
   image?: string | null;
+  /** upload (a cropped data URL) / remove (null) a photo; absent = photos aren't offered */
   onImage?: (dataUrl: string | null) => void;
   focusPrefix?: string;
 }) {
-  const theme = useAvatarTheme();
   const [crop, setCrop] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const tv =
-    typeof document !== "undefined" &&
-    document.documentElement.classList.contains("layout-tv");
+  const searchRef = useRef<HTMLInputElement>(null);
+  const tv = isTvLayout();
+  const [recent] = useState(recentAvatars);
+  // the D-pad moves through one category at a time on the TV (fewer tiles to measure); "All" elsewhere
+  const [tab, setTab] = useState<PickerTab>(() => (tv ? (avatarEntry(value)?.category ?? AVATAR_CATEGORIES[0]) : "all"));
+  const [q, setQ] = useState("");
+  const tabs: { t: PickerTab; label: string }[] = [
+    { t: "all", label: "All" },
+    ...(recent.length ? [{ t: "recent" as const, label: "Recently used" }] : []),
+    ...AVATAR_CATEGORIES.map((c) => ({ t: c, label: c })),
+  ];
+  const shown = useMemo(() => {
+    const base =
+      tab === "all"
+        ? AVATAR_CATALOG
+        : tab === "recent"
+          ? recent.map((id) => avatarEntry(id)!).filter(Boolean)
+          : AVATAR_CATALOG.filter((e) => e.category === tab);
+    return q.trim() ? searchAvatars(q, q.trim() && tab !== "recent" ? AVATAR_CATALOG.filter((e) => tab === "all" || e.category === tab) : base) : base;
+  }, [tab, q, recent]);
+  const current = resolveAvatarId(value, "");
+  const pick = (id: string) => {
+    onPick(id);
+    if (image) onImage?.(null);
+  };
   return (
-    <>
+    <div className="avatar-picker" data-testid="avatar-picker-root">
+      <FocusSection focusKey={`${focusPrefix}-TABS`} className="avatar-tabs" row ariaLabel="Avatar categories">
+        {tabs.map(({ t, label }) => (
+          <Focusable
+            key={t}
+            focusKey={`${focusPrefix}-tab-${tabKey(t)}`}
+            className={`chip avatar-tab${tab === t ? " on" : ""}`}
+            onEnter={() => setTab(t)}
+            selected={tab === t}
+            testId={`avatar-tab-${tabKey(t)}`}
+          >
+            {label}
+          </Focusable>
+        ))}
+      </FocusSection>
+      <FocusSection focusKey={`${focusPrefix}-TOOLS`} className="avatar-tools" row>
+        <Focusable
+          as="div"
+          focusKey={`${focusPrefix}-search`}
+          className="avatar-search"
+          onEnter={() => searchRef.current?.focus()}
+          label="Search avatars"
+        >
+          <Icon name="search" size={18} />
+          <input
+            ref={searchRef}
+            type="search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={`Search ${AVATAR_COUNT} avatars`}
+            aria-label="Search avatars"
+            data-testid="avatar-search"
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </Focusable>
+        {onImage && !tv && (
+          <Focusable
+            focusKey={`${focusPrefix}-upload`}
+            className="btn btn-pill"
+            onEnter={() => fileRef.current?.click()}
+            testId="avatar-upload"
+          >
+            <Icon name="plus" size={16} /> Upload a photo
+          </Focusable>
+        )}
+        {onImage && image && (
+          <Focusable
+            focusKey={`${focusPrefix}-remove`}
+            className="btn btn-pill"
+            onEnter={() => onImage(null)}
+            testId="avatar-remove-photo"
+          >
+            <Icon name="trash" size={16} /> Remove photo
+          </Focusable>
+        )}
+      </FocusSection>
       <FocusSection
         focusKey={`${focusPrefix}-GRID`}
         className="avatar-grid"
         ariaLabel="Profile pictures"
         testId="avatar-picker"
       >
-        {CURATED_AVATARS.map((id, i) => {
-          const sel = libraryAvatarFor(value, "") === id && !image;
-          const style = AVATAR_STYLE_NAMES[id.split(":")[0] as AvatarStyle];
+        {image && (
+          <Focusable
+            focusKey={`${focusPrefix}-photo`}
+            className="avatar-choice photo selected"
+            onEnter={() => undefined}
+            label="Your photo (in use)"
+            selected
+            testId="avatar-photo"
+          >
+            <img className="avatar-tile avatar-img" src={image} alt="" />
+          </Focusable>
+        )}
+        {shown.map((e, i) => {
+          const sel = !image && current === e.id;
           return (
             <Focusable
-              key={id}
-              focusKey={`${focusPrefix}-${id}`}
+              key={e.id}
+              focusKey={`${focusPrefix}-${e.id}`}
               className={`avatar-choice fx${sel ? " selected" : ""}`}
-              onEnter={() => {
-                onPick(id);
-                onImage?.(null);
-              }}
-              label={`${style} ${(i % 6) + 1}`}
+              onEnter={() => pick(e.id)}
+              label={`${e.label}${sel ? " (selected)" : ""}`}
+              title={e.label}
               selected={sel}
-              testId={`avatar-${id}`}
+              testId={`avatar-${e.id}`}
             >
-              <AvatarTile id={id} theme={theme} />
+              <AvatarTile id={e.id} lazy={i > 24} />
+              {sel && (
+                <span className="avatar-check" aria-hidden="true">
+                  <Icon name="check" size={16} />
+                </span>
+              )}
             </Focusable>
           );
         })}
-        {onImage && !tv && (
-          <Focusable
-            focusKey={`${focusPrefix}-upload`}
-            className={`avatar-choice upload${image ? " selected" : ""}`}
-            onEnter={() => fileRef.current?.click()}
-            label="Upload your own picture"
-            testId="avatar-upload"
-          >
-            {image ? (
-              <img className="avatar-tile avatar-img" src={image} alt="" />
-            ) : (
-              <span className="avatar-tile upload-tile">
-                <Icon name="plus" size={30} />
-              </span>
-            )}
-            <span className="avatar-name">
-              {image ? "Your picture" : "Upload your own"}
-            </span>
-          </Focusable>
+        {!shown.length && (
+          <p className="muted avatar-empty" data-testid="avatar-empty">
+            No avatars match “{q}”.
+          </p>
         )}
       </FocusSection>
       <input
@@ -371,7 +473,7 @@ export function AvatarPicker({
         }}
         onCancel={() => setCrop(null)}
       />
-    </>
+    </div>
   );
 }
 
@@ -647,6 +749,17 @@ function download(name: string, data: unknown) {
 }
 
 // ---------- add / edit a profile ----------
+const DEFAULT_EDITOR_LIMITS: ProfileLimits = {
+  maxStreams: 2,
+  remoteMbps: 8,
+  movieQuota: undefined,
+  tvQuota: undefined,
+  quotaDays: 7,
+};
+const LIMIT_KEYS = ["maxStreams", "remoteMbps", "movieQuota", "tvQuota", "quotaDays"] as const;
+const sameLimits = (a: ProfileLimits, b: ProfileLimits) =>
+  LIMIT_KEYS.every((k) => (a[k] ?? null) === (b[k] ?? null));
+
 export function ProfileEditorPage() {
   const { id } = useParams();
   const { source, toast, profile: me, bump, setProfile: setMe } = useApp();
@@ -659,19 +772,11 @@ export function ProfileEditorPage() {
   );
   const existing = useMemo(() => list?.find((p) => p.id === id), [list, id]);
   const [name, setName] = useState("");
-  const [avatar, setAvatar] = useState(
-    CURATED_AVATARS[Math.floor(Math.random() * CURATED_AVATARS.length)],
-  );
+  const [avatar, setAvatar] = useState(() => randomAvatarId());
   const [image, setImage] = useState<string | null>(null);
   const [pin, setPin] = useState<string | null | undefined>(undefined);
   const [kids, setKids] = useState<string | null>(null);
-  const [limits, setLimits] = useState<ProfileLimits>({
-    maxStreams: 2,
-    remoteMbps: 8,
-    movieQuota: undefined,
-    tvQuota: undefined,
-    quotaDays: 7,
-  });
+  const [limits, setLimits] = useState<ProfileLimits>(DEFAULT_EDITOR_LIMITS);
   const [pinOpen, setPinOpen] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -679,7 +784,7 @@ export function ProfileEditorPage() {
   useEffect(() => {
     if (!existing) return;
     setName(existing.name);
-    setAvatar(libraryAvatarFor(existing.avatar, existing.name));
+    setAvatar(resolveAvatarId(existing.avatar, existing.name));
     setKids(existing.isKids ? (existing.maxCert ?? "PG") : null);
     setLimits({ ...limits, ...existing.limits });
     setImage(existing.image?.kind === "url" ? existing.image.url : null);
@@ -704,16 +809,29 @@ export function ProfileEditorPage() {
     setErr("");
     try {
       let saved: AdminProfile;
+      const wasUpload = !!image && image.startsWith("data:");
+      const warnings: string[] = [];
       if (editing) {
-        saved = await run(() =>
-          source.updateProfile(id!, {
-            name,
-            avatar,
-            kidsMax: existing!.isAdmin ? undefined : kids,
-            limits: existing!.isAdmin ? undefined : limits,
-            ...(pin !== undefined ? { pin } : {}),
-          }),
-        );
+        // round 11: only what changed is sent — an unchanged avatar never replaces the uploaded photo, and the Jellyfin
+        // user image is written once (the new photo, or the new avatar's tile, or the tile when the photo is removed)
+        const ex = existing!;
+        const patch: ProfilePatch = {};
+        if (name.trim() !== ex.name) patch.name = name;
+        if (!wasUpload && avatar !== resolveAvatarId(ex.avatar, ex.name)) patch.avatar = avatar;
+        if (!ex.isAdmin) {
+          const exKids = ex.isKids ? (ex.maxCert ?? "PG") : null;
+          if (kids !== exKids) patch.kidsMax = kids;
+          if (!sameLimits(limits, { ...DEFAULT_EDITOR_LIMITS, ...ex.limits })) patch.limits = limits;
+        }
+        if (pin !== undefined) patch.pin = pin;
+        saved = Object.keys(patch).length ? await run(() => source.updateProfile(id!, patch)) : ex;
+        if (saved.warning) warnings.push(saved.warning);
+        if (wasUpload) saved = { ...saved, ...(await run(() => source.setProfileImage(saved.id, image))) };
+        else if (!image && ex.image && !patch.avatar) {
+          const r: Profile & { warning?: string } = await run(() => source.setProfileImage(saved.id, null));
+          if (r.warning) warnings.push(r.warning);
+        }
+        if (patch.avatar) rememberAvatar(avatar);
       } else {
         const input: NewProfileInput = {
           name,
@@ -723,17 +841,17 @@ export function ProfileEditorPage() {
           limits,
         };
         saved = await run(() => source.createProfile(input));
+        if (saved.warning) warnings.push(saved.warning);
+        if (wasUpload) await run(() => source.setProfileImage(saved.id, image));
+        rememberAvatar(avatar);
       }
-      const wasUpload = image && image.startsWith("data:");
-      if (wasUpload) await run(() => source.setProfileImage(saved.id, image));
-      else if (editing && !image && existing?.image)
-        await run(() => source.setProfileImage(saved.id, null));
       // the signed-in profile was edited: the corner badge, sidebar and everything else update now (round 9)
       if (saved.id === me?.id) setMe(source.currentProfile());
       toast(
         editing ? `Saved ${saved.name}` : `${saved.name} can now sign in`,
         "ok",
       );
+      for (const w of warnings) toast(w, "err");
       bump();
       nav(-1);
     } catch (e) {
@@ -1033,9 +1151,7 @@ export function InvitePage() {
     "code" | "name" | "picture" | "pin" | "done"
   >(param ? "name" : "code");
   const [name, setName] = useState("");
-  const [avatar, setAvatar] = useState(
-    CURATED_AVATARS[(Date.now() >> 8) % CURATED_AVATARS.length],
-  );
+  const [avatar, setAvatar] = useState(() => randomAvatarId());
   const [pin, setPin] = useState<string | null>(null);
   const [pinOpen, setPinOpen] = useState(false);
   const [err, setErr] = useState("");
@@ -1755,5 +1871,96 @@ export function HistorySection() {
       )}
       {prompt}
     </section>
+  );
+}
+
+// ---------- round 11: change your own picture (Settings → Profile → Change picture) ----------
+/**
+ * Every profile, for itself — no admin needed (PATCH /api/profiles/me, POST /api/profiles/:id/image). Pick an avatar or
+ * upload / remove a photo, then Save: only what changed is sent, and the new picture shows at once in the sidebar, the
+ * top bar and Who's watching (and on this profile's other devices within a minute).
+ */
+export function ChangePicturePage() {
+  const { source, toast, profile: me, setProfile: setMe, bump } = useApp();
+  const nav = useNavigate();
+  const startAvatar = me ? resolveAvatarId(me.avatar, me.name) : "";
+  const startImage = me?.image?.kind === "url" ? me.image.url : null;
+  const [avatar, setAvatar] = useState(startAvatar);
+  const [image, setImage] = useState<string | null>(startImage);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  useInitialFocus(me ? `CP-${startAvatar}` : null, [!!me]);
+  useBackHandler(() => nav(-1));
+  if (!me) return <Spinner />;
+  const changed = avatar !== startAvatar || image !== startImage;
+  const saveIt = async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      const warnings: string[] = [];
+      if (image && image !== startImage) {
+        // a new photo (cropped data URL): one upload, the avatar id stays as it was
+        await source.setProfileImage(me.id, image);
+      } else if (avatar !== startAvatar) {
+        // a new avatar: its tile replaces any photo (one Jellyfin upload, done by the BFF)
+        const r = source.updateMyProfile
+          ? await source.updateMyProfile({ avatar })
+          : await source.updateProfile(me.id, { avatar });
+        if (r.warning) warnings.push(r.warning);
+        rememberAvatar(avatar);
+      } else if (!image && startImage) {
+        const r: Profile & { warning?: string } = await source.setProfileImage(me.id, null);
+        if (r.warning) warnings.push(r.warning);
+      }
+      setMe(source.currentProfile());
+      bump();
+      toast("Picture updated", "ok");
+      for (const w of warnings) toast(w, "err");
+      nav(-1);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const preview = {
+    name: me.name,
+    avatar,
+    image: image ? ({ kind: "url", url: image } as const) : undefined,
+    avatarVersion: image === startImage ? me.avatarVersion : undefined,
+  };
+  return (
+    <div className="page profile-editor change-picture" data-testid="change-picture-page">
+      <aside className="pe-preview">
+        <ProfileAvatar p={preview} className="pe-avatar" />
+        <h1 className="pe-name">{me.name}</h1>
+        <p className="muted">{image ? "Your photo" : (avatarEntry(avatar)?.label ?? "")}</p>
+      </aside>
+      <div className="pe-form">
+        <section className="pe-section">
+          <h2 className="row-title">Choose a picture</h2>
+          <AvatarPicker value={avatar} onPick={setAvatar} image={image} onImage={setImage} focusPrefix="CP" />
+        </section>
+        {err && (
+          <p className="warn" role="alert" data-testid="cp-error">
+            {err}
+          </p>
+        )}
+        <FocusSection focusKey="CP-ACT" className="pe-actions" row>
+          <Focusable
+            focusKey="CP-save"
+            className="btn btn-pill btn-primary"
+            onEnter={saveIt}
+            disabled={busy || !changed}
+            testId="cp-save"
+          >
+            {busy ? "Saving…" : "Save"}
+          </Focusable>
+          <Focusable className="btn btn-pill" onEnter={() => nav(-1)} testId="cp-cancel">
+            Cancel
+          </Focusable>
+        </FocusSection>
+      </div>
+    </div>
   );
 }

@@ -5,7 +5,8 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import QRCode from 'qrcode';
 import { API } from '../../shared/api';
 import { protectedTitles } from '../../shared/protect';
-import type { ProfileLimits, ProtectedTitleView, TwoFactorStatus } from '../../shared/types';
+import { resolveAvatarId } from '../../shared/avatars';
+import type { Profile, ProfileLimits, ProtectedTitleView, TwoFactorStatus } from '../../shared/types';
 import type { LiveCatalog, Session } from './catalog';
 import type { Config } from './config';
 import { HttpError } from './errors';
@@ -41,6 +42,15 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
     catalog.sessions.revokeUser(userId, keep);
   };
   const actorOf = (req: FastifyRequest, s: Session): Actor => ({ id: s.userId, name: s.profile.name, ip: ip(req) });
+  /** a profile's name / picture changed: every session of it (all its devices) carries the new one; they pick it up
+   *  on their next GET /api/me (polled with notifications) */
+  const syncSessions = (p: Profile) => {
+    for (const x of [...catalog.sessions.values()])
+      if (x.userId === p.id) {
+        x.profile = { ...x.profile, name: p.name, avatar: p.avatar, image: p.image, avatarVersion: p.avatarVersion };
+        catalog.sessions.save(x);
+      }
+  };
 
   const twoFactor = (s: Session): TwoFactorStatus => {
     const t = state.totp(s.userId);
@@ -121,9 +131,28 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
   app.patch<{ Params: { id: string }; Body: Record<string, unknown> }>('/api/admin/profiles/:id', async (req) => {
     const s = adminSession(req);
     const p = await admin.update(actorOf(req, s), req.params.id, req.body);
+    syncSessions(p);
     // a new / removed PIN (the Jellyfin password): every other device signed in to that profile signs in again
     if (req.body && 'pin' in req.body) revoke(req.params.id, s.id);
     return p;
+  });
+  // round 11: name and picture — every profile for itself (`me` or its own id); the admin for anyone. PIN, limits and
+  // kids settings stay on the admin route above.
+  app.patch<{ Params: { id: string }; Body: Record<string, unknown> }>('/api/profiles/:id', async (req) => {
+    const s = session(req);
+    const id = req.params.id === 'me' ? s.userId : req.params.id;
+    const acting = id === s.userId ? s : adminSession(req);
+    limit('admin', acting.userId);
+    const p = await admin.updateSelf(actorOf(req, acting), id, req.body ?? {});
+    syncSessions(p);
+    return p;
+  });
+  // round 11: the signed-in profile as it is now — the app polls this (with notifications) so a picture changed on
+  // another device shows here without signing in again
+  app.get(API.me, async (req) => {
+    const s = session(req);
+    const m = state.meta(s.userId);
+    return { ...s.profile, avatar: resolveAvatarId(m?.avatar ?? s.profile.avatar, s.profile.name), image: m && !m.hasImage ? undefined : s.profile.image, avatarVersion: m?.avatarVer ?? s.profile.avatarVersion ?? 0 };
   });
   app.delete<{ Params: { id: string } }>('/api/admin/profiles/:id', async (req) => {
     const s = adminSession(req);
@@ -138,10 +167,7 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
     const acting = self ? s : adminSession(req);
     limit('admin', acting.userId);
     const p = await admin.setImage(actorOf(req, acting), req.params.id, req.body?.image ?? null);
-    if (self) {
-      s.profile = { ...s.profile, image: p.image };
-      catalog.sessions.save(s);
-    }
+    syncSessions(p);
     return p;
   });
 

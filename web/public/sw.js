@@ -33,7 +33,8 @@ self.addEventListener('fetch', (e) => {
     );
     return;
   }
-  if (url.pathname.includes('/assets/')) {
+  // hashed assets, and the avatar art (round 11: fixed names — bump VERSION when scripts/fetch-avatars.mjs changes the set)
+  if (url.pathname.includes('/assets/') || url.pathname.includes('/avatars/')) {
     e.respondWith(
       caches.match(req).then(
         (hit) =>

@@ -10,7 +10,9 @@ import { applyGlassMode } from '../app/glass';
 import { forgetServer, savedServer } from '../app/ServerSetup';
 import { Icon } from '../components/Icon';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
-import { AVATAR_CREDITS } from '../art/avatarCredits';
+import { ProfileAvatar } from '../components/Avatar';
+// round 11: the avatar art's license (Microsoft Fluent Emoji, MIT), shown under About & licenses
+import FLUENT_LICENSE from '../../../LICENSES/fluentui-emoji.txt?raw';
 // the round-5 sections (sharing / invites, history, security) are their own chunk, loaded when Settings opens
 const Round5Sections = lazy(() =>
   import('./profiles5').then((m) => ({
@@ -57,6 +59,26 @@ export default function SettingsPage() {
   return (
     <div className="page settings-page" data-testid="settings-page">
       <h1 className="page-title">Settings</h1>
+      {profile && (
+        <section className="settings-section settings-profile-section" id="profile">
+          <h2 className="row-title">Profile</h2>
+          <FocusSection focusKey="SET-PROFILE" className="settings-profile" row>
+            <ProfileAvatar p={profile} className="settings-avatar" />
+            <span className="settings-profile-text">
+              <span className="settings-profile-name">{profile.name}</span>
+              <span className="small muted">{profile.isAdmin ? 'Admin' : profile.isKids ? `Kids · up to ${profile.maxCert}` : 'Profile'}</span>
+            </span>
+            <Focusable focusKey="SET-picture" className="btn btn-pill" onEnter={() => nav('/settings/picture')} testId="change-picture">
+              Change picture
+            </Focusable>
+            {profile.isAdmin && (
+              <Focusable className="btn btn-pill" onEnter={() => nav('/profiles/manage')} testId="settings-manage-profiles">
+                Manage profiles
+              </Focusable>
+            )}
+          </FocusSection>
+        </section>
+      )}
       <FocusSection focusKey="SETTINGS" className="settings-list">
         {[...SETTING_OPTS, ...(source.mode === 'mock' ? MOCK_OPTS : [])].map((s) => {
           const i = s.opts.findIndex((o) => o.v === settings[s.key]);
@@ -142,16 +164,19 @@ export default function SettingsPage() {
           ))}
         </ul>
       </section>
-      <section className="settings-section about-credits" id="about" data-testid="avatar-credits">
-        <h2 className="row-title">About</h2>
-        <p className="small muted">Avatar art: DiceBear, Boring Avatars — bundled with the app, drawn on this device.</p>
-        <ul className="small muted">
-          {AVATAR_CREDITS.map((c) => (
-            <li key={c.name}>
-              {c.name} · <a href={c.url} target="_blank" rel="noreferrer">{c.license}</a>
-            </li>
-          ))}
-        </ul>
+      <section className="settings-section about-credits" id="about" data-testid="licenses">
+        <h2 className="row-title">About &amp; licenses</h2>
+        <p className="small muted" data-testid="avatar-credits">
+          Avatar artwork: Microsoft Fluent Emoji — Copyright (c) Microsoft Corporation. MIT License ·{' '}
+          <a href="https://github.com/microsoft/fluentui-emoji" target="_blank" rel="noreferrer">
+            github.com/microsoft/fluentui-emoji
+          </a>
+          . Bundled with the app.
+        </p>
+        <details className="small muted license-text">
+          <summary>License text</summary>
+          <pre>{FLUENT_LICENSE}</pre>
+        </details>
       </section>
       <section className="settings-section mono muted">
         <p>
