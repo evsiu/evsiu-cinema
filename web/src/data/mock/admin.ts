@@ -48,7 +48,7 @@ export class MockAdmin {
   }
 
   list(): Profile[] {
-    return this.profiles.map(({ pin: _p, limits: _l, createdAt: _c, createdBy: _b, inviteId: _i, seerrUserId: _s, twoFactor: _t, ...p }) => p);
+    return this.profiles.map(({ pin, limits: _l, createdAt: _c, createdBy: _b, inviteId: _i, seerrUserId: _s, twoFactor: _t, ...p }) => (p.hasPin ? { ...p, pinLength: (pin ?? MOCK_PIN).length } : p));
   }
   find(id: string): StoredProfile | undefined {
     return this.profiles.find((p) => p.id === id);

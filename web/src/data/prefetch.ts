@@ -11,6 +11,11 @@ export function invalidateTitles(): void {
   version++;
 }
 
+/** drop one title's cached detail (a page refreshing its own availability; the rest of the cache stays) */
+export function invalidateTitle(kind: TitleKind, id: string): void {
+  cache.delete(`${kind}:${id}`);
+}
+
 export function getTitleCached(source: CinemaSource, kind: TitleKind, id: string): Promise<TitleDetail> {
   const key = `${kind}:${id}`;
   const hit = cache.get(key);

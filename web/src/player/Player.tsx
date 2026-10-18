@@ -17,6 +17,8 @@ import { PrepareView } from './PrepareView';
 import type { Stamped } from '../../../shared/prepare-budget';
 import { isChannelKey, LiveBar, useZap } from './LiveBar';
 import { fastLoad, preloadHls } from './warmup';
+import { attachStream, needsHlsJs } from './hls';
+import { fourKOffer } from '../../../shared/quality/path';
 import { handOffToNative, hasNativePlayer } from '../native/bridge';
 import { backoffMs, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, RecoveryPolicy, type RecoveryAction, type RecoveryOptions } from '../../../shared/player-recovery';
 import { AvPlayElement, avplayAvailable, preferAvPlay, setPreferAvPlay } from './avplay';
@@ -544,7 +546,8 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   const [sleep, setSleep] = useState<Sleep>(null);
   const [devices, setDevices] = useState<RemoteDevice[] | null>(null);
   const [groups, setGroups] = useState<WatchGroup[] | null>(null);
-  const [group, setGroup] = useState<WatchGroup | null>(null);
+  // the shared Watch Together session keeps its group across players (the next episode stays in the party)
+  const [group, setGroup] = useState<WatchGroup | null>(() => source.watchTogether().current?.() ?? null);
   const [wdts, setWdts] = useState(false);
   const [burnAsk, setBurnAsk] = useState<number | null>(null);
   // ---- volume (web / desktop slider; phones and TVs keep the hardware / remote volume and only get Mute) ----
@@ -645,6 +648,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     if (useAvPlay && avObject.current) video.current = new AvPlayElement(avObject.current) as unknown as HTMLVideoElement;
     const v = video.current!;
     let destroyed = false;
+    let detachHls: (() => void) | undefined;
     const start = () => {
       if (session.startSec) v.currentTime = session.startSec;
     };
@@ -658,38 +662,25 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     if (useAvPlay) {
       v.src = new URL(session.url, location.href).href;
       v.addEventListener('loadedmetadata', start, { once: true });
-    } else if (session.protocol === 'hls' && !v.canPlayType('application/vnd.apple.mpegurl')) {
-      // the single-file demo never streams HLS; the constant check lets the bundler drop hls.js from it
-      (import.meta.env.VITE_DEMO === '1' ? Promise.reject(new Error('no HLS in demo')) : import('hls.js')).then(({ default: HlsCtor }) => {
-        if (destroyed) return;
-        if (!HlsCtor.isSupported()) {
-          v.src = session.url;
-          return;
-        }
-        // Jellyfin serves a single rendition, so there is no ABR ladder to tune. Buffers are sized for what a browser
-        // or TV can actually hold (MSE quota ≈ 150 MB, less on Tizen): ~60 s ahead, ≤ 120 MB. The long head start for
-        // a slow line lives on the NAS (server-side warming), not here.
-        const h = new HlsCtor({
-          startPosition: session.startSec || -1,
-          maxBufferLength: 60,
-          maxMaxBufferLength: 60,
-          maxBufferSize: 120 * 1000 * 1000,
-          backBufferLength: 20,
-        });
-        hls.current = h;
-        h.on(HlsCtor.Events.ERROR, (_ev, data) => {
+    } else if (needsHlsJs(v, session.protocol)) {
+      // Jellyfin serves a single rendition, so there is no ABR ladder to tune. Buffers are sized for what a browser
+      // or TV can actually hold (MSE quota ≈ 150 MB, less on Tizen): ~60 s ahead, ≤ 120 MB (player/hls.ts). The long
+      // head start for a slow line lives on the NAS (server-side warming), not here.
+      detachHls = attachStream(v, session.url, 'hls', {
+        startSec: session.startSec,
+        onHls: (h) => {
+          hls.current = h;
+          w.__evsiuHlsInstance = h;
+          w.__evsiuHls = { maxBufferLength: h.config.maxBufferLength, maxBufferSize: h.config.maxBufferSize };
+        },
+        // only fatal errors need us; hls.js handles the rest (a 4xx is never retried by hls.js, so it arrives fatal)
+        onFatal: (data, HlsCtor) => {
           if (destroyed) return;
           const status = data.response?.code;
-          // only fatal errors need us; hls.js handles the rest (a 4xx is never retried by hls.js, so it arrives fatal)
-          if (!data.fatal) return;
           const kind = data.type === HlsCtor.ErrorTypes.MEDIA_ERROR ? 'media' : data.type === HlsCtor.ErrorTypes.NETWORK_ERROR ? (navigator.onLine === false ? 'offline' : 'network') : 'media';
           act.current(policy.decide({ kind: faultFromStatus(status) ?? kind, status, fatal: true }));
-        });
-        h.on(HlsCtor.Events.FRAG_LOADED, () => reconnected());
-        w.__evsiuHlsInstance = h;
-        h.loadSource(session.url);
-        h.attachMedia(v);
-        w.__evsiuHls = { maxBufferLength: h.config.maxBufferLength, maxBufferSize: h.config.maxBufferSize };
+        },
+        onFragLoaded: () => reconnected(),
       });
     } else {
       v.src = session.url;
@@ -699,7 +690,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     return () => {
       destroyed = true;
       v.removeEventListener('error', onError);
-      hls.current?.destroy();
+      detachHls?.();
       hls.current = null;
       if (useAvPlay) (v as unknown as AvPlayElement).destroy();
     };
@@ -800,7 +791,22 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     },
     [source, session],
   );
-  useEffect(() => () => report('stop'), [report]);
+  // the stop is sent once per session: on unmount (in-app navigation) or when the page goes away (tab closed,
+  // reload) — LiveSource sends it as a keepalive fetch, so it survives the unload. Ephemeral sessions (live TV,
+  // trailers) need it too: it closes Jellyfin's live stream and frees the profile's screen.
+  const stopped = useRef<PlaybackSession | null>(null);
+  useEffect(() => {
+    const stop = () => {
+      if (stopped.current === session) return;
+      stopped.current = session;
+      report('stop');
+    };
+    window.addEventListener('pagehide', stop);
+    return () => {
+      window.removeEventListener('pagehide', stop);
+      stop();
+    };
+  }, [report, session]);
 
   const showControls = useCallback(() => {
     setControls(true);
@@ -934,20 +940,77 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     const wt = source.watchTogether();
     const unsub = wt.subscribe((e) => {
       const v = video.current;
+      if (e.type === 'group') {
+        // the group as the server sees it (members, state); null = this device is no longer in it
+        if (e.group === null) {
+          setGroup(null);
+          if (!e.echo) toast('The watch party ended', 'info');
+        } else if (e.group) setGroup(e.group);
+        if (e.from && e.change === 'joined') toast(`${e.from} joined the watch party`, 'info');
+        if (e.from && e.change === 'left') toast(`${e.from} left the watch party`, 'info');
+        return;
+      }
       if (!v) return;
-      if (e.type !== 'group') remoteEcho.current = Date.now();
+      remoteEcho.current = Date.now();
       if (e.type === 'pause') v.pause();
       else if (e.type === 'unpause') void v.play().catch(() => {});
-      else if (e.type === 'seek' && e.positionSec !== undefined) v.currentTime = e.positionSec;
-      else if (e.type === 'group' && e.group) setGroup(e.group);
-      if (e.from && e.type !== 'group') toast(`${e.from} ${e.type === 'pause' ? 'paused' : e.type === 'unpause' ? 'resumed' : 'skipped'}`);
+      else if (e.type === 'seek' && e.positionSec !== undefined) {
+        v.currentTime = e.positionSec;
+        needReady.current = true;
+      }
+      // our own command coming back is applied quietly; anyone else's is announced
+      if (!e.echo) toast(`${e.from ?? 'The watch party'} ${e.type === 'pause' ? 'paused' : e.type === 'unpause' ? 'resumed' : 'skipped'}`);
     });
     return unsub;
   }, [group?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // SyncPlay readiness: after a seek (ours or the group's), a join or a stall the group waits until this player
+  // says Ready; a stall reports Buffering so the others wait for it
+  const needReady = useRef(true);
+  useEffect(() => {
+    const v = video.current;
+    if (!group || !v) return;
+    const wt = source.watchTogether();
+    if (!wt.ready || !wt.buffering) return;
+    const ready = () => {
+      if (!needReady.current || v.readyState < 3) return;
+      needReady.current = false;
+      void wt.ready!(v.currentTime, !v.paused).catch(() => undefined);
+    };
+    const waiting = () => {
+      needReady.current = true;
+      void wt.buffering!(v.currentTime, !v.paused).catch(() => undefined);
+    };
+    const seeking = () => void (needReady.current = true);
+    v.addEventListener('waiting', waiting);
+    v.addEventListener('seeking', seeking);
+    v.addEventListener('canplay', ready);
+    v.addEventListener('playing', ready);
+    v.addEventListener('seeked', ready);
+    ready();
+    return () => {
+      v.removeEventListener('waiting', waiting);
+      v.removeEventListener('seeking', seeking);
+      v.removeEventListener('canplay', ready);
+      v.removeEventListener('playing', ready);
+      v.removeEventListener('seeked', ready);
+    };
+  }, [group?.id, session]); // eslint-disable-line react-hooks/exhaustive-deps
   const groupSend = (kind: 'pause' | 'unpause' | 'seek', pos?: number) => {
     if (!group || Date.now() - remoteEcho.current < 400) return;
     const wt = source.watchTogether();
-    void (kind === 'pause' ? wt.pause() : kind === 'unpause' ? wt.unpause() : wt.seek(pos ?? 0)).catch(() => {});
+    void (kind === 'pause' ? wt.pause() : kind === 'unpause' ? wt.unpause() : wt.seek(pos ?? 0)).catch((e: Error) => toast(`The watch party didn’t get that — ${e.message || 'try again'}`, 'err'));
+  };
+  const leaveGroup = async () => {
+    try {
+      await source.watchTogether().leave();
+    } catch (e) {
+      // still in the group on the server: keep showing it, say so
+      toast(`Couldn’t leave the watch party — ${(e as Error).message || 'try again'}`, 'err');
+      return;
+    }
+    setGroup(null);
+    setPanel(null);
+    toast('You left the watch party', 'info');
   };
 
   const playNext = (auto: boolean) => {
@@ -1007,6 +1070,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   useEffect(() => () => clearTimeout(wdtsTimer.current), []);
 
   const switchAudio = async (index: number) => {
+    const was = audio;
     setAudio(index);
     const h = hls.current;
     if (h && h.audioTracks.length > 1) {
@@ -1016,16 +1080,37 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     // Jellyfin: different audio stream = new PlaybackInfo/stream URL at the current position
     if (source.mode === 'live') {
       const pos = video.current?.currentTime ?? 0;
-      const s = await source.startPlayback(session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, audioIndex: index, lane: session.lane });
-      onSession({ ...s, startSec: pos });
+      try {
+        const s = await source.startPlayback(session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, audioIndex: index, lane: session.lane });
+        onSession({ ...s, startSec: pos });
+      } catch (e) {
+        // the current stream (and its audio) keeps playing: the picker shows that track again
+        setAudio(was);
+        toast(`Couldn’t switch the audio track — ${(e as Error).message || 'try again'}`, 'err');
+      }
     }
   };
 
   const openPanel = (p: Panel, force = false) => {
     if (!force) panelFromStrip = false;
     setPanel(force ? p : panel === p ? null : p);
-    if (p === 'send' && !devices) void source.remoteDevices().then(setDevices).catch(() => setDevices([]));
-    if (p === 'together' && !groups) void source.watchTogether().list().then(setGroups).catch(() => setGroups([]));
+    if (p === 'send' && !devices)
+      void source
+        .remoteDevices()
+        .then(setDevices)
+        .catch((e: Error) => {
+          setDevices([]);
+          toast(`Couldn’t look for other players — ${e.message || 'try again'}`, 'err');
+        });
+    if (p === 'together' && !groups)
+      void source
+        .watchTogether()
+        .list()
+        .then(setGroups)
+        .catch((e: Error) => {
+          setGroups([]);
+          toast(`Couldn’t list watch parties — ${e.message || 'try again'}`, 'err');
+        });
   };
 
   const pipOk = typeof document !== 'undefined' && (document as Document & { pictureInPictureEnabled?: boolean }).pictureInPictureEnabled;
@@ -1093,10 +1178,11 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
       setGroup(joined);
       toast(g ? `Joined ${joined.name}` : 'Watch party started — others can join from their player');
     } catch (e) {
-      toast((e as Error).message);
+      toast(`Couldn’t ${g ? 'join the watch party' : 'start a watch party'} — ${(e as Error).message || 'try again'}`, 'err');
     }
   };
 
+  const fourK = fourKOffer(session);
   const tp = session.trickplay;
   const scrubPos = scrub ?? t;
   const tile = tp ? trickplayTile(scrubPos, tp) : null;
@@ -1201,9 +1287,9 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
             </span>
           )}
         </div>
-        {session.qualityPath?.offer === 'request-4k' && (
-          <button className="vp-offer glass glass-dark" data-testid="request-4k" onClick={() => nav(`/play/${encodeURIComponent(session.titleId)}?lane=now`, { replace: true })}>
-            {session.qualityPath.warning} · <b>Play the 4K version</b>
+        {fourK && (
+          <button className="vp-offer glass glass-dark" data-testid="request-4k" onClick={() => nav(fourK.path, { replace: true })}>
+            {session.qualityPath?.warning} · <b>Play the 4K version</b>
           </button>
         )}
         <div className="vp-status">
@@ -1648,7 +1734,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
                 <p className="vp-note" data-testid="together-group">
                   In “{group.name}” with {group.participants.join(', ')}. Pause, play and seek stay in sync.
                 </p>
-                <Focusable focusKey="PANEL-first" className="vp-opt" onEnter={() => (void source.watchTogether().leave(), setGroup(null), setPanel(null))} testId="together-leave">
+                <Focusable focusKey="PANEL-first" className="vp-opt" onEnter={leaveGroup} testId="together-leave">
                   <Icon name="close" size={16} /> Leave
                 </Focusable>
               </>
@@ -1680,8 +1766,8 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
                 <Focusable focusKey="PANEL-first" className="vp-opt" onEnter={() => setWhy(!why)} selected={why} testId="quality-why">
                   <Icon name="info" size={16} /> Why?
                 </Focusable>
-                {session.qualityPath.offer === 'request-4k' && (
-                  <Focusable className="vp-opt" onEnter={() => nav(`/play/${encodeURIComponent(session.titleId)}?lane=now`, { replace: true })} testId="request-4k-panel">
+                {fourK && (
+                  <Focusable className="vp-opt" onEnter={() => nav(fourK.path, { replace: true })} testId="request-4k-panel">
                     <Icon name="play" size={16} /> Play the 4K version instead (requests it if it isn’t on the NAS)
                   </Focusable>
                 )}
@@ -1739,8 +1825,13 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
                 const idx = burnAsk!;
                 setBurnAsk(null);
                 const pos = video.current?.currentTime ?? 0;
-                const s2 = await source.startPlayback(session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, subtitleIndex: idx, burnInSubtitles: true, lane: session.lane });
-                onSession({ ...s2, startSec: pos });
+                try {
+                  const s2 = await source.startPlayback(session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, subtitleIndex: idx, burnInSubtitles: true, lane: session.lane });
+                  onSession({ ...s2, startSec: pos });
+                } catch (e) {
+                  // the current stream keeps playing without those subtitles
+                  toast(`Couldn’t switch to burned-in subtitles — ${(e as Error).message || 'try again'}`, 'err');
+                }
               }}
             >
               Burn in and re-encode

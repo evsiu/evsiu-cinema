@@ -217,8 +217,14 @@ export function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused,
             className="btn btn-wide"
             testId="remove-continue"
             onEnter={async () => {
+              try {
+                await source.removeFromContinue(t.id);
+              } catch (e) {
+                // still in Up Next: the menu stays open so Remove can be tried again
+                toast(`Couldn’t remove ${t.title} from Up Next — ${(e as Error).message || 'try again'}`, 'err');
+                return;
+              }
               setMenu(false);
-              await source.removeFromContinue(t.id);
               toast(`Removed ${t.title} from Up Next`, 'info');
               onRemoved?.();
             }}
@@ -362,7 +368,7 @@ export function RowView({ row, index, onChanged }: { row: Row; index: number; on
               const f = onFocusAt(i);
               switch (row.layout) {
                 case 'landscape':
-                  return <MLandscape key={it.title.id + (it.episode?.id ?? '')} item={it} focusKey={fk} removable={row.removable} onRemoved={onChanged} onFocused={f} testPrefix={row.id === 'continue' || row.id === 'upnext' ? 'continue' : row.id} />;
+                  return <MLandscape key={it.title.id + (it.episode?.id ?? '')} item={it} focusKey={fk} removable={row.removable || it.removable} onRemoved={onChanged} onFocused={f} testPrefix={row.id === 'continue' || row.id === 'upnext' ? 'continue' : row.id} />;
                 case 'episode':
                   return <MEpisode key={it.episode!.id} t={it.title} ep={it.episode!} focusKey={fk} onFocused={f} />;
                 case 'top10':

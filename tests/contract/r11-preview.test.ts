@@ -239,7 +239,7 @@ describe('GET /api/preview (server-direct trailer clips)', () => {
     const play = await app.inject({ method: 'POST', url: '/api/play/tmdb-movie-900001', headers: H(sid), payload: {} });
     expect(play.statusCode).toBe(200); // the previews didn't take the one screen
     expect((await preview()).statusCode).toBe(200); // and a preview isn't refused while a screen is in use
-    expect((await app.inject({ method: 'POST', url: `/api/play/jf-${IDS.meridian4k}`, headers: H(sid), payload: { extra: 'trailer' } })).statusCode).toBe(429); // a real trailer play counts
+    expect((await app.inject({ method: 'POST', url: `/api/play/jf-${IDS.meridian4k}`, headers: H(sid), payload: { extra: 'trailer' } })).statusCode).toBe(200); // a full trailer (Trailer button) isn't a screen either
     catalog.state.setMeta(s.userId, { maxStreams: 0 });
   });
 });

@@ -94,7 +94,8 @@ The SPA picks its source at startup:
 |---|---|
 | `VITE_SOURCE=mock`, the single-file demo, or `file://` | `MockSource` |
 | `VITE_API_BASE=https://…` (Tizen package) | `LiveSource` → that BFF |
-| default (`auto`) | asks `GET /api/config`; `mode: live` → `LiveSource`, anything else → `MockSource` |
+| `VITE_SOURCE=live` (the Docker image) | asks `GET /api/config` until it answers (back-off, "Reconnecting to evsiu…" meanwhile); its `mode` decides — never the demo because the BFF was slow or failing |
+| default (`auto`, dev / static hosting) | as `live`, except an answer that clearly isn't a BFF (a 404 without JSON, a static host's HTML) → `MockSource` |
 
 **MockSource** runs entirely in the browser. It holds about 44 fictional movies, 15 shows with seasons and episodes, sports
 events and a live guide. It simulates latency and the acquisition pipeline: about 19 s for Usenet (request → searching

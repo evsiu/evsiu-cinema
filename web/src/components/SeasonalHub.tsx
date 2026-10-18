@@ -8,7 +8,7 @@ import { collectionById, GROUPS, hubGroups, inWindow, type CollectionDef } from 
 import { useApp } from '../app/context';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { TitleGrid } from './cards';
-import { Spinner } from './ui';
+import { EmptyState, Spinner } from './ui';
 import { CollectionGlyph, SeasonalBackdrop, SeasonOrnament, useCollectionsDate, useSeasonalOn } from './SeasonalDecor';
 
 function CollectionTile({ def, focusKey }: { def: CollectionDef; focusKey: string }) {
@@ -83,7 +83,9 @@ export function CuratedCollectionPage() {
   const { at, override } = useCollectionsDate();
   const decor = useSeasonalOn();
   const def = collectionById(id);
-  const [state, setState] = useState<{ row: Row | null; loading: boolean }>({ row: null, loading: true });
+  // a failed load (server unreachable, 5xx) is not "not enough titles": it says so and offers Try again
+  const [state, setState] = useState<{ row: Row | null; loading: boolean; error?: string }>({ row: null, loading: true });
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     setState({ row: null, loading: true });
@@ -91,11 +93,11 @@ export function CuratedCollectionPage() {
     source
       .getCuratedCollection(def.id, { limit: 40, date: override })
       .then((r) => live && setState({ row: r.row, loading: false }))
-      .catch(() => live && setState({ row: null, loading: false }));
+      .catch((e: Error) => live && setState({ row: null, loading: false, error: e.message || 'no answer' }));
     return () => {
       live = false;
     };
-  }, [def, source, override, profile?.id]);
+  }, [def, source, override, profile?.id, attempt]);
   useInitialFocus(state.row ? 'CURATED-0' : null, [state.row === null]);
   if (!def) return <div className="page"><p className="muted">Unknown collection.</p></div>;
   const out = def.window && !inWindow(def.window, at);
@@ -113,6 +115,8 @@ export function CuratedCollectionPage() {
       </header>
       {state.loading ? (
         <Spinner />
+      ) : state.error ? (
+        <EmptyState title="This collection didn’t load" body={`Your server didn’t answer (${state.error}).`} primary={{ label: 'Try again', onEnter: () => setAttempt((x) => x + 1), testId: 'curated-retry' }} testId="curated-error" />
       ) : state.row ? (
         <TitleGrid items={state.row.items.map((i) => i.title)} focusPrefix="CURATED" />
       ) : (

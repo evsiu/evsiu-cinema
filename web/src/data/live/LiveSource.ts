@@ -12,13 +12,17 @@ import type { IndexEntry } from '../../../../shared/search/local-index';
 import type { MediaCaps } from '../../../../shared/quality/caps';
 import type {
   AdminProfile, TrailerRef, PreviewStatus, AuditEntry, CreatedInvite, Invite, InvitePublic, Lane, LedgerExportFile, NewProfileInput, ProfileLimits, ProfilePatch, ProtectedTitleView, RecordingsData, RedeemInput, RemoteCommand,
-  RemoteDevice, SeriesTimer, ServicePage, Timer, TwoFactorSetup, TwoFactorStatus, WarmInfo, WatchGroup, WatchTogether,
+  RemoteDevice, SeriesTimer, ServicePage, Timer, TwoFactorSetup, TwoFactorStatus, WarmInfo, WatchTogether,
 } from '../../../../shared/types';
 import { linkSampler } from '../link';
 import { PARTIAL } from '../pages';
 import { currentCaps } from '../../quality/detect';
 import { CAST_CAPS } from '../../player/cast';
 import { pollBackoffMs, transientPollError, DEFAULT_BUDGET } from '../../../../shared/prepare-budget';
+import { continuePrewarmTargets } from '../../../../shared/prewarm';
+import { applyStreamingQuality } from '../../../../shared/quality/caps';
+import { LiveTogether } from './together';
+import { adminScoped } from '../../../../shared/links';
 
 /** round 8 BFF routes (server/src/routes8.ts) */
 const API8 = {
@@ -154,7 +158,10 @@ export class LiveSource implements CinemaSource {
     }
     const headers: Record<string, string> = { accept: 'application/json' };
     if (init.body) headers['content-type'] = 'application/json';
-    if (this.session) headers[SESSION_HEADER] = this.session;
+    // a scoped admin elevation (Manage / Add profile from Who's watching) carries its own session for admin calls only
+    const admin = this.elevated && adminScoped(path) ? this.elevated : null;
+    if (admin) headers[SESSION_HEADER] = admin.session;
+    else if (this.session) headers[SESSION_HEADER] = this.session;
     // round 10: a GET while the BFF restarts (an update: the container is down for a few seconds) waits for it to come
     // back instead of showing "Can't reach your cinema": connection refused / 503, retried for up to ~10 s
     const get = !init.method || init.method.toUpperCase() === 'GET';
@@ -167,6 +174,20 @@ export class LiveSource implements CinemaSource {
         if (!get || i >= RESTART_RETRY_MS.length || (e as Error).name === 'AbortError') throw e;
       }
       await new Promise((r) => setTimeout(r, RESTART_RETRY_MS[i]));
+    }
+    // the admin session ended (expiry, restart): the manage screen says so; it never re-signs the viewer in for it
+    if (res.status === 401 && admin) {
+      let code: string | undefined;
+      let msg = 'The admin sign-in ended. Open Manage profiles again.';
+      try {
+        const j = (await res.clone().json()) as { code?: string; error?: string };
+        code = j.code;
+        if (code && code !== 'session_ended') msg = j.error ?? msg;
+      } catch {
+        /* not JSON */
+      }
+      if (!code || code === 'session_ended') this.elevated = null;
+      throw new HttpError(401, msg, code);
     }
     if (res.status === 401 && this.session && !init.noResume) {
       let code: string | undefined;
@@ -229,6 +250,35 @@ export class LiveSource implements CinemaSource {
     return r.profile;
   }
 
+  /**
+   * Scoped admin elevation: the admin signs in on a second session kept in memory only and used only for admin
+   * calls (/api/admin/*, /api/2fa*, profile pictures). The viewer's session, profile and settings stay as they were.
+   */
+  private elevated: { session: string; profile: Profile } | null = null;
+  async elevateAdmin(profileId: string, secret?: string): Promise<Profile> {
+    const r = await this.call<LoginResponse>(API.login, { method: 'POST', body: JSON.stringify({ profileId, pin: secret }), noResume: true });
+    if (!r.profile.isAdmin) {
+      void fetch(this.base + API.logout, { method: 'POST', headers: { [SESSION_HEADER]: r.session } }).catch(() => undefined);
+      throw new Error('Only the admin profile can manage profiles');
+    }
+    // a viewer who IS this admin needs no second session
+    if (this.profile?.id === r.profile.id && this.session) {
+      void fetch(this.base + API.logout, { method: 'POST', headers: { [SESSION_HEADER]: r.session } }).catch(() => undefined);
+      return r.profile;
+    }
+    this.endAdmin();
+    this.elevated = { session: r.session, profile: r.profile };
+    return r.profile;
+  }
+  endAdmin(): void {
+    const e = this.elevated;
+    this.elevated = null;
+    if (e) void fetch(this.base + API.logout, { method: 'POST', keepalive: true, headers: { [SESSION_HEADER]: e.session } }).catch(() => undefined);
+  }
+  elevatedAdmin(): Profile | null {
+    return this.elevated?.profile ?? null;
+  }
+
   async setAppPin(profileId: string, password: string, pin?: string): Promise<void> {
     await this.call(`/api/profiles/${encodeURIComponent(profileId)}/app-pin`, { method: 'POST', body: JSON.stringify({ password, pin }) });
   }
@@ -238,6 +288,7 @@ export class LiveSource implements CinemaSource {
   }
 
   logout(): void {
+    this.endAdmin();
     if (this.session) void fetch(this.base + API.logout, { method: 'POST', headers: { [SESSION_HEADER]: this.session } }).catch(() => {});
     this.session = null;
     this.profile = null;
@@ -251,8 +302,18 @@ export class LiveSource implements CinemaSource {
     return JSON.parse(JSON.stringify(data).replace(/"\/api\//g, `"${this.base}/api/`)) as T;
   }
 
-  getHome(): Promise<HomeData> {
-    return this.call<HomeData>(API.home);
+  async getHome(): Promise<HomeData> {
+    const h = await this.call<HomeData>(API.home);
+    // Settings → "Download titles in the background from Continue Watching" (explicit opt-in, default off): what is on
+    // this profile's own Continue Watching / Up Next rows but not on the NAS is fetched ahead (deduped, rate-limited,
+    // the BFF's daily budget). Never anything from browsing.
+    if (this.getSettings().prewarm) {
+      for (const x of continuePrewarmTargets(h.rows)) {
+        const it = h.rows.flatMap((r) => r.items).find((i) => i.title.id === x.titleId);
+        if (it) this.prewarm(it.title, 'continue-watching', { episodeId: x.episodeId, season: x.season });
+      }
+    }
+    return h;
   }
   getCuratedCollection(id: string, o: { kind?: TitleKind; date?: string; limit?: number } = {}): Promise<{ id: string; row: Row | null; partial?: boolean }> {
     return this.call(`/api/collections/${encodeURIComponent(id)}`, { query: { ...(o.kind ? { kind: o.kind } : {}), ...(o.date ? { date: o.date } : {}), ...(o.limit ? { limit: o.limit } : {}) } });
@@ -479,9 +540,14 @@ export class LiveSource implements CinemaSource {
    * origin with notifications allowed it also sends a Web Push to this browser. Returns how the user will hear.
    */
   async notifyWhenReady(title: TitleSummary, opts: { lane?: Lane; season?: number; episodeId?: string } = {}): Promise<'push' | 'in-app'> {
-    const r = await this.call<{ ok: boolean; push: boolean }>(API8.notify, { method: 'POST', body: JSON.stringify({ titleId: title.id, title: title.title, lane: opts.lane, season: opts.season, episodeId: opts.episodeId }) });
+    const r = await this.call<{ ok: boolean; push: boolean }>(API8.notify, { method: 'POST', body: JSON.stringify({ titleId: title.id, title: title.title, kind: title.kind, lane: opts.lane, season: opts.season, episodeId: opts.episodeId }) });
     if (!r.push) return 'in-app';
     return (await this.subscribePush().catch(() => false)) ? 'push' : 'in-app';
+  }
+
+  /** "Cancel notify me" (title page): DELETE /api/notify/:id */
+  async cancelNotify(titleId: string): Promise<void> {
+    await this.call(`${API8.notify}/${encodeURIComponent(titleId)}`, { method: 'DELETE' });
   }
 
   /** Web Push subscription for this browser (needs a secure context, a service worker and the user's permission) */
@@ -521,8 +587,10 @@ export class LiveSource implements CinemaSource {
   }
 
   startPlayback(titleId: string, opts: { episodeId?: string; startSec?: number; audioIndex?: number; subtitleIndex?: number; burnInSubtitles?: boolean; extra?: string; lane?: Lane; maxBitrateMbps?: number; rClientMbps?: number; preview?: boolean } = {}): Promise<PlaybackSession> {
-    // full capability profile (codecs, HDR, passthrough, network cap) → the BFF builds the Jellyfin DeviceProfile from it
-    return this.call(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...opts, rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps: currentCaps() }), interactive: true });
+    // full capability profile (codecs, HDR, passthrough, network cap) → the BFF builds the Jellyfin DeviceProfile from it;
+    // Settings → Streaming quality (1080p / 720p) caps its picture size and the max bitrate (trailer previews keep theirs)
+    const q = applyStreamingQuality(currentCaps(), opts.extra === 'trailer' ? 'auto' : this.getSettings().quality, opts.maxBitrateMbps);
+    return this.call(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...opts, maxBitrateMbps: q.maxBitrateMbps, rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps: q.caps }), interactive: true });
   }
 
   /** a session for a Google Cast receiver (H.264 + AAC, MP4/HLS): the BFF transcodes whatever it can't decode */
@@ -535,7 +603,10 @@ export class LiveSource implements CinemaSource {
   }
 
   async reportPlayback(s: PlaybackSession, positionSec: number, event: 'start' | 'progress' | 'pause' | 'stop'): Promise<void> {
-    if (s.ephemeral) return;
+    // ephemeral sessions write no resume point (the BFF keeps no ledger entry for them), but they still end: the stop
+    // closes a live channel's Jellyfin live stream and frees the screen. Live channels also report start / progress (a
+    // screen in use for the per-profile limit); trailers / previews only ever send the stop.
+    if (s.ephemeral && s.preview && event !== 'stop') return;
     const body = JSON.stringify({ itemId: s.itemId, mediaSourceId: s.mediaSourceId, playSessionId: s.playSessionId, positionSec, event });
     if (event === 'stop' && this.session) {
       // the page may be unloading: keepalive fetch (unlike sendBeacon) can carry the session header, so no id in URLs
@@ -592,48 +663,13 @@ export class LiveSource implements CinemaSource {
   async handoff(deviceId: string, titleId: string, opts: { episodeId?: string; startSec?: number; lane?: Lane } = {}): Promise<void> {
     await this.call(API.handoff(deviceId), { method: 'POST', body: JSON.stringify({ titleId, ...opts }) });
   }
+  /** one Watch Together session per source: the group, its playlist item and one SSE stream (data/live/together.ts) */
+  private together: LiveTogether | null = null;
   watchTogether(): WatchTogether {
-    const call = this.call.bind(this);
-    const base = this.base;
-    let current: WatchGroup | null = null;
-    return {
-      list: () => call<WatchGroup[]>(API.together),
-      create: async (name) => (current = await call<WatchGroup>(API.together, { method: 'POST', body: JSON.stringify({ name }) })),
-      join: async (id) => {
-        await call(API.togetherJoin(id), { method: 'POST' });
-        current = (await call<WatchGroup[]>(API.together)).find((g) => g.id === id) ?? { id, name: 'Watch together', participants: [], state: 'Idle' };
-        return current;
-      },
-      leave: async () => void (await call(API.togetherCommand, { method: 'POST', body: JSON.stringify({ cmd: 'leave' }) })),
-      setQueue: async (itemId, startSec) => void (await call(API.togetherCommand, { method: 'POST', body: JSON.stringify({ cmd: 'queue', itemId, positionSec: startSec }) })),
-      pause: async () => void (await call(API.togetherCommand, { method: 'POST', body: JSON.stringify({ cmd: 'pause' }) })),
-      unpause: async () => void (await call(API.togetherCommand, { method: 'POST', body: JSON.stringify({ cmd: 'unpause' }) })),
-      seek: async (positionSec) => void (await call(API.togetherCommand, { method: 'POST', body: JSON.stringify({ cmd: 'seek', positionSec }) })),
-      subscribe: (cb) => {
-        // EventSource can't send headers: trade the session for a single-use 60 s token first
-        let es: EventSource | null = null;
-        let closed = false;
-        void call<{ token: string }>(API.togetherToken, { method: 'POST' }).then(({ token }) => {
-          if (closed) return;
-          es = new EventSource(`${base}${API.togetherEvents}?t=${encodeURIComponent(token)}`);
-          wire(es);
-        });
-        const wire = (es: EventSource) => {
-        es.addEventListener('SyncPlayCommand', (m) => {
-          const d = JSON.parse((m as MessageEvent).data) as { Command?: string; PositionTicks?: number };
-          const positionSec = (d.PositionTicks ?? 0) / 1e7;
-          if (d.Command === 'Pause') cb({ type: 'pause', positionSec });
-          else if (d.Command === 'Unpause') cb({ type: 'unpause', positionSec });
-          else if (d.Command === 'Seek') cb({ type: 'seek', positionSec });
-        });
-        es.addEventListener('SyncPlayGroupUpdate', () => cb({ type: 'group', group: current ?? undefined }));
-        };
-        return () => {
-          closed = true;
-          es?.close();
-        };
-      },
-    };
+    return (this.together ??= new LiveTogether(
+      (path, init) => this.call(path, init),
+      (token) => new EventSource(`${this.base}${API.togetherEvents}?t=${encodeURIComponent(token)}`),
+    ));
   }
 
   // client-side conveniences, per profile

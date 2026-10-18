@@ -10,7 +10,7 @@ import type { LiveChannel, LiveProgram, RecordingsData } from '../../../shared/t
 import { useApp, useData } from '../app/context';
 import { proc } from '../art/procedural';
 import { Icon } from '../components/Icon';
-import { Art, ErrorNote, Modal, ProgressBar, Spinner } from '../components/ui';
+import { Art, EmptyState, ErrorNote, Modal, ProgressBar, Spinner } from '../components/ui';
 import { Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
 import '../styles/round5.css';
 
@@ -59,9 +59,10 @@ export function LivePage() {
           )}
         </FocusSection>
       </header>
-      {error && <ErrorNote error={error} retry={reload} />}
+      {/* the guide failing (Jellyfin's Live TV unreachable / erroring) is not "no channels" */}
+      {error && !data && <EmptyState title="Live TV unavailable" body={`The guide couldn’t be loaded from your server (${error.message || 'no answer'}). Recordings and everything else still work.`} primary={{ label: 'Try again', onEnter: reload, testId: 'live-retry' }} testId="live-unavailable" />}
       {!data && !error && <Spinner />}
-      {data && data.length === 0 && <p className="empty">No channels yet. Add an HDHomeRun or an M3U playlist in Jellyfin → Live TV, with an XMLTV or Schedules Direct guide.</p>}
+      {data && data.length === 0 && <p className="empty" data-testid="live-no-channels">No channels yet. Add an HDHomeRun or an M3U playlist in Jellyfin → Live TV, with an XMLTV or Schedules Direct guide.</p>}
       {data && data.length > 0 && tab === 'guide' && <GuideGrid channels={channels} onOpen={(ch, p) => setSheet({ ch, p })} />}
       {data && tab === 'channels' && <ChannelsView channels={channels} />}
       {tab === 'recordings' && <RecordingsView version={version} onChanged={bump} />}
@@ -367,11 +368,17 @@ function ChannelsView({ channels }: { channels: LiveChannel[] }) {
 function RecordingsView({ version, onChanged }: { version: number; onChanged: () => void }) {
   const { source, toast } = useApp();
   const nav = useNavigate();
-  const { data, error } = useData(() => source.getRecordings(), [version], 'live:recordings');
-  if (error) return <ErrorNote error={error} />;
+  const { data, error, reload } = useData(() => source.getRecordings(), [version], 'live:recordings');
+  if (error) return <ErrorNote error={error} retry={reload} />;
   if (!data) return <Spinner />;
   const cancel = async (id: string, series?: boolean) => {
-    await source.cancelRecording(id, series);
+    try {
+      await source.cancelRecording(id, series);
+    } catch (e) {
+      // the list stays as it is (the recording is still scheduled): say so
+      toast(`Couldn’t cancel the ${series ? 'series recording' : 'recording'} — ${(e as Error).message || 'try again'}`, 'err');
+      return;
+    }
     toast(series ? 'Series recording cancelled' : 'Recording cancelled', 'info');
     onChanged();
   };
@@ -413,7 +420,7 @@ function RecordingsView({ version, onChanged }: { version: number; onChanged: ()
                 <span>{t.title}</span>
                 <span className="muted">{t.channelName}</span>
                 {!t.id.startsWith('auto-') && (
-                  <Focusable className="btn btn-pill small" onEnter={() => cancel(t.id)}>
+                  <Focusable className="btn btn-pill small" onEnter={() => cancel(t.id)} testId={`sched-cancel-${t.programId}`}>
                     Cancel
                   </Focusable>
                 )}

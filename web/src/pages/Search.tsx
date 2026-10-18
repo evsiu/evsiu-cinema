@@ -38,6 +38,9 @@ export default function SearchPage() {
   }, [source]);
   const [res, setRes] = useState<SearchResults | null>(null);
   const [loading, setLoading] = useState(false);
+  // a failed search says so (with Retry) instead of an empty page; typeahead suggestions keep working from the index
+  const [failed, setFailed] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [recent, setRecent] = useState(source.recentSearches());
   const [listening, setListening] = useState(false);
   const seq = useRef(0);
@@ -60,6 +63,7 @@ export default function SearchPage() {
     setParams(query ? { q: query } : {}, { replace: true });
     if (!query) {
       setRes(null);
+      setFailed(null);
       return;
     }
     const n = ++seq.current;
@@ -67,13 +71,21 @@ export default function SearchPage() {
     const t = setTimeout(async () => {
       try {
         const r = await cachedSearch(source, query);
-        if (n === seq.current) setRes(r);
+        if (n === seq.current) {
+          setRes(r);
+          setFailed(null);
+        }
+      } catch (e) {
+        if (n === seq.current) {
+          setRes(null);
+          setFailed((e as Error).message || 'The search didn’t answer');
+        }
       } finally {
         if (n === seq.current) setLoading(false);
       }
-    }, SEARCH_DEBOUNCE_MS);
+    }, attempt ? 0 : SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(t);
-  }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [q, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const remember = () => {
     if (q.trim().length > 1) {
@@ -183,6 +195,16 @@ export default function SearchPage() {
             <p className="interpretation">
               <span className="muted">Showing results for</span> “{res.corrected}”
             </p>
+          )}
+          {failed && !loading && (
+            <FocusSection focusKey="S-ERR" className="search-error" row testId="search-error">
+              <p className="empty" role="alert">
+                Search isn’t answering right now ({failed}).
+              </p>
+              <Focusable className="btn btn-pill" focusKey="S-ERR-retry" onEnter={() => setAttempt((x) => x + 1)} testId="search-retry">
+                Retry
+              </Focusable>
+            </FocusSection>
           )}
           {empty && <p className="empty">No matches for “{q}”. Try a person, a genre or a decade.</p>}
           {res?.top && (

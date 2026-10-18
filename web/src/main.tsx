@@ -14,6 +14,8 @@ import { warmTypeahead } from './data/typeahead';
 import { linkSampler } from './data/link';
 import { AppProvider, createSource } from './app/context';
 import { ServerSetup } from './app/ServerSetup';
+import { Reconnecting } from './app/Reconnecting';
+import type { BootWaiting } from './app/boot';
 import { LiveSource } from './data/live/LiveSource';
 import type { CinemaSource } from '../../shared/types';
 import { initSpatialNav } from './nav/spatial';
@@ -66,7 +68,19 @@ function start(source: CinemaSource) {
   }), 2500);
 }
 
-Promise.all([createSource(), detectCaps().catch(() => null)]).then(([source]) => {
+// while the BFF doesn't answer (slow start, restart, 5xx): "Reconnecting to evsiu…" instead of demo data
+let waitRoot: ReturnType<typeof createRoot> | null = null;
+const onWaiting = (w: BootWaiting) => {
+  waitRoot ??= createRoot(document.getElementById('root')!);
+  waitRoot.render(<Reconnecting w={w} />);
+};
+const doneWaiting = () => {
+  waitRoot?.unmount();
+  waitRoot = null;
+};
+
+Promise.all([createSource({ onWaiting }), detectCaps().catch(() => null)]).then(([source]) => {
+  doneWaiting();
   if (source) return start(source);
   // packaged TV app, first run: ask for the home-network server address
   const root = createRoot(document.getElementById('root')!);
@@ -80,10 +94,3 @@ Promise.all([createSource(), detectCaps().catch(() => null)]).then(([source]) =>
     />,
   );
 });
-
-// PWA: cache the shell for offline start / install. Not in the single-file demo or file:// (no SW scope there).
-if ('serviceWorker' in navigator && import.meta.env.PROD && import.meta.env.VITE_DEMO !== '1' && location.protocol.startsWith('http')) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {});
-  });
-}

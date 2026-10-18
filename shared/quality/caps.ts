@@ -145,3 +145,24 @@ export function audioEffectsAvailable(caps: MediaCaps, audioCodec: string | unde
   if (bitstreamed) return { ok: false, reason: `The ${c === 'eac3' ? 'E-AC-3' : c.toUpperCase()} track goes to your soundbar untouched (passthrough), so the app can't adjust dialogue or loudness. Your soundbar's own dialogue/night modes still work.` };
   return { ok: true };
 }
+
+/** Settings → Streaming quality: the largest picture and the bitrate a play request may ask Jellyfin for */
+export const STREAMING_QUALITY: Record<'1080p' | '720p', { maxWidth: number; maxMbps: number }> = {
+  '1080p': { maxWidth: 1920, maxMbps: 20 },
+  '720p': { maxWidth: 1280, maxMbps: 8 },
+};
+
+/**
+ * Apply the Streaming quality setting to one play request (audit fix: the setting used to do nothing on the web):
+ * `1080p` / `720p` cap the DeviceProfile's video size (so Jellyfin scales anything larger) and the max bitrate;
+ * `auto` and `original` leave the device's own limits (Direct Play first). An explicit lower bitrate (smart start's
+ * "play now at lower quality") always wins.
+ */
+export function applyStreamingQuality(caps: MediaCaps, quality: string | undefined, maxBitrateMbps?: number): { caps: MediaCaps; maxBitrateMbps?: number } {
+  const q = quality === '1080p' || quality === '720p' ? STREAMING_QUALITY[quality] : null;
+  if (!q) return { caps, maxBitrateMbps };
+  return {
+    caps: { ...caps, video: { ...caps.video, maxWidth: Math.min(caps.video.maxWidth, q.maxWidth) } },
+    maxBitrateMbps: Math.min(maxBitrateMbps ?? Infinity, q.maxMbps),
+  };
+}

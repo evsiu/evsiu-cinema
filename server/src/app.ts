@@ -279,7 +279,11 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.get(API.profiles, async (req) => {
     await gate(req);
     const withPin = pins.profiles();
-    return (await catalog.profiles()).map((p) => (withPin.has(p.id) ? { ...p, hasPin: true, pinKind: 'pin' as const } : { ...p, pinKind: p.hasPin ? ('password' as const) : ('none' as const) }));
+    return (await catalog.profiles()).map((p) => {
+      if (!withPin.has(p.id)) return { ...p, pinKind: p.hasPin ? ('password' as const) : ('none' as const) };
+      const pinLength = pins.length(p.id);
+      return { ...p, hasPin: true, pinKind: 'pin' as const, ...(pinLength ? { pinLength } : {}) };
+    });
   });
   /** set / clear an app PIN: proves the Jellyfin password once, then the short PIN unlocks it */
   app.post<{ Params: { id: string }; Body: { password?: string; pin?: string } }>('/api/profiles/:id/app-pin', async (req) => {
@@ -457,7 +461,12 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.get(API.together, async (req) => catalog.syncList(session(req)));
   app.post<{ Body: { name: string } }>(API.together, async (req) => catalog.syncCreate(session(req), req.body.name || 'Watch together'));
   app.post<{ Params: { id: string } }>('/api/together/:id/join', async (req) => (await catalog.syncJoin(session(req), req.params.id), { ok: true }));
-  app.post<{ Body: { cmd: 'pause' | 'unpause' | 'seek' | 'leave' | 'queue'; positionSec?: number; itemId?: string } }>(API.togetherCommand, async (req) => (await catalog.syncCommand(session(req), req.body.cmd, req.body), { ok: true }));
+  app.post<{ Body: { cmd: 'pause' | 'unpause' | 'seek' | 'leave' | 'queue' | 'ready' | 'buffering'; positionSec?: number; itemId?: string; isPlaying?: boolean; playlistItemId?: string } }>(API.togetherCommand, async (req) => {
+    const cmd = req.body?.cmd;
+    if (!['pause', 'unpause', 'seek', 'leave', 'queue', 'ready', 'buffering'].includes(cmd)) throw new HttpError(400, 'Unknown watch-together command');
+    await catalog.syncCommand(session(req), cmd, req.body);
+    return { ok: true };
+  });
   // EventSource can't send headers: it gets a single-use 60 s token instead of the session id
   app.post(API.togetherToken, async (req) => ({ token: sseTokens.issue(session(req).id) }));
   // SyncPlay group updates/commands arrive on the user's Jellyfin WebSocket; relay them to the browser as SSE

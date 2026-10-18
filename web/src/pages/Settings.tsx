@@ -13,6 +13,7 @@ import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { ProfileAvatar } from '../components/Avatar';
 // round 11: the avatar art's license (Microsoft Fluent Emoji, MIT), shown under About & licenses
 import FLUENT_LICENSE from '../../../LICENSES/fluentui-emoji.txt?raw';
+import { notificationPath } from '../../../shared/links';
 // the round-5 sections (sharing / invites, history, security) are their own chunk, loaded when Settings opens
 const Round5Sections = lazy(() =>
   import('./profiles5').then((m) => ({
@@ -103,12 +104,16 @@ export default function SettingsPage() {
             </Focusable>
           );
         })}
-        <Focusable className="setting" onEnter={() => nav('/downloads')}>
-          <span>Downloads</span>
-          <span className="setting-val">
-            {source.getDownloads().length} <Icon name="chevronRight" size={16} />
-          </span>
-        </Focusable>
+        {/* offline downloads exist in the demo only: live mode has no downloader (titles you Get go to the NAS and show
+            as Ready / Preparing on their own pages), so there is no Downloads entry to lead to an empty list */}
+        {source.mode === 'mock' && (
+          <Focusable className="setting" onEnter={() => nav('/downloads')} testId="open-downloads">
+            <span>Downloads</span>
+            <span className="setting-val">
+              {source.getDownloads().length} <Icon name="chevronRight" size={16} />
+            </span>
+          </Focusable>
+        )}
         {import.meta.env.VITE_SERVER_SETUP === '1' && (
           <Focusable
             className="setting"
@@ -156,7 +161,7 @@ export default function SettingsPage() {
               <span className="avail avail-ready">
                 <span className="avail-mark" />
               </span>
-              <button className="link" onClick={() => nav(`/title/${n.titleId.startsWith('s-') || n.titleId.includes('tv') ? 'show' : 'movie'}/${encodeURIComponent(n.titleId)}`)}>
+              <button className="link" onClick={() => nav(notificationPath(n))} data-testid={`note-${n.id}`}>
                 {n.message}
               </button>
               <span className="muted"> · {new Date(n.at).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</span>
