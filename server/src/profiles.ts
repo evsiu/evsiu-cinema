@@ -4,12 +4,15 @@
 //
 // What lives where:
 //   Jellyfin   name, PIN (= Jellyfin password), library access, parental rating, max sessions, remote bitrate cap,
-//              user image (built-in avatar rendered to PNG, or an uploaded picture)
+//              user image (the avatar tile rendered to PNG — the same tile the app shows — or an uploaded picture)
 //   Seerr      the matching Seerr user (import-from-jellyfin) and its request quotas
-//   BFF state  avatar id, limits as set here, who created it and when, invite codes (hashed), the audit trail
+//   BFF state  avatar id + version, limits as set here, who created it and when, invite codes (hashed), the audit trail
 import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { UserDto, UserPolicy } from '@jellyfin/sdk/lib/generated-client/models/index.js';
-import { avatarById, avatarSvg, defaultAvatarFor } from '../../shared/avatars';
+import { AVATAR_ART_SCALE, avatarBackgroundSvg, avatarEntry, defaultAvatarFor, normalizeAvatarInput, resolveAvatarId, squircleMaskSvg } from '../../shared/avatars';
 import type { AdminProfile, CreatedInvite, Invite, InvitePublic, NewProfileInput, Profile, ProfileLimits, ProfilePatch, RedeemInput } from '../../shared/types';
 import type { LedgerExport } from '../../shared/ledger';
 import type { Config } from './config';
@@ -58,6 +61,9 @@ function validateLimits(l: ProfileLimits | undefined): ProfileLimits {
   return out;
 }
 
+/** uploaded photos: at most 4 MB decoded (the route's body limit is 6 MB of base64) */
+export const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
+
 /** XXXX-XXXX-XXXX from a 32-letter alphabet without look-alikes: 60 bits */
 export function newInviteCode(): string {
   const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -67,14 +73,24 @@ export function newInviteCode(): string {
   return `${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8)}`;
 }
 
+/** an avatar id from a request: a catalog id (legacy ids from older apps are translated), else 400 */
+function validAvatar(id: unknown): string {
+  const a = normalizeAvatarInput(id);
+  if (!a) throw new HttpError(400, 'Unknown avatar');
+  return a;
+}
+
+export type ProfileWarn = (msg: string, detail?: Record<string, unknown>) => void;
+
 export class ProfileAdmin {
   constructor(
     private cfg: Config,
     private jf: JellyfinAdapter,
     private seerr: SeerrClient | null,
     private state: StateDb,
-    private render: (avatarId: string) => Promise<Buffer> = renderAvatarPng,
+    private render: (avatarId: string) => Promise<Buffer> = (id) => renderAvatarPng(id, cfg.webDir),
     private now: () => number = Date.now,
+    private warn: ProfileWarn = (msg, detail) => console.warn(msg, detail ?? ''),
   ) {}
 
   private audit(actor: Actor | null, action: string, target: string | undefined, ok: boolean, detail?: Record<string, unknown>) {
@@ -110,7 +126,7 @@ export class ProfileAdmin {
     const name = validateName(input.name);
     const pin = validatePin(input.pin);
     const limits = { ...this.cfg.profileDefaults, ...validateLimits(input.limits) };
-    const avatar = input.avatar && avatarById(input.avatar) ? input.avatar.replace(/-(night|day)$/, '') : defaultAvatarFor(name);
+    const avatar = input.avatar ? validAvatar(input.avatar) : defaultAvatarFor(name);
     if (input.kidsMax && !KIDS_CERTS.includes(input.kidsMax)) throw new HttpError(400, `Kids limit must be one of ${KIDS_CERTS.join(', ')}`);
     const existing = await this.jf.listUsers();
     if (existing.some((u) => u.Name?.toLowerCase() === name.toLowerCase())) throw new HttpError(409, `There is already a profile called ${name}`);
@@ -131,11 +147,13 @@ export class ProfileAdmin {
       this.audit(actor, 'profile.create', name, false, { error: (e as Error).message, invite: via?.inviteId, rolledBack: true });
       throw new HttpError(502, 'Jellyfin didn’t accept the profile’s limits; nothing was created.');
     }
-    await this.setAvatar(id, avatar).catch(() => undefined);
+    const warning = await this.setAvatar(id, avatar);
     const seerrUser = await this.importSeerr(id, limits);
-    const meta = this.state.setMeta(id, { avatar, hasImage: false, ...limits, seerrUser, createdBy: actor?.id ?? (via?.inviteId ? `invite:${via.inviteId}` : undefined), createdAt: this.now(), inviteId: via?.inviteId });
-    this.audit(actor, 'profile.create', id, true, { name, kids: input.kidsMax ?? null, limits, invite: via?.inviteId, seerrUser });
-    return this.view({ ...user, Policy: { ...(user.Policy ?? ({} as UserPolicy)), ...policyPatch(input.kidsMax ?? null, limits) } }, meta);
+    const meta = this.state.setMeta(id, { avatar, hasImage: false, avatarVer: 1, ...limits, seerrUser, createdBy: actor?.id ?? (via?.inviteId ? `invite:${via.inviteId}` : undefined), createdAt: this.now(), inviteId: via?.inviteId });
+    this.audit(actor, 'profile.create', id, true, { name, kids: input.kidsMax ?? null, limits, invite: via?.inviteId, seerrUser, ...(warning ? { warning } : {}) });
+    const fresh = warning ? user : await this.jf.getUser(id).catch(() => user);
+    const v = this.view({ ...fresh, Policy: { ...(user.Policy ?? ({} as UserPolicy)), ...policyPatch(input.kidsMax ?? null, limits) } }, meta);
+    return warning ? { ...v, warning } : v;
   }
 
   private async applyPolicy(userId: string, current: UserPolicy | null | undefined, o: { kidsMax: string | null | undefined; limits: ProfileLimits }): Promise<void> {
@@ -162,17 +180,45 @@ export class ProfileAdmin {
     }
   }
 
-  /** Built-in avatar → PNG → Jellyfin user image (so Jellyfin's own apps show the same picture). */
-  async setAvatar(userId: string, avatar: string): Promise<void> {
-    const png = await this.render(avatar);
-    await this.jf.setUserImage(userId, png);
+  /**
+   * The avatar tile → 512 px PNG → Jellyfin user image (one upload), so Jellyfin's own apps show the same picture.
+   * A failure doesn't undo the change (the app shows the avatar from our state): it's logged and returned as a warning
+   * the app shows.
+   */
+  async setAvatar(userId: string, avatar: string): Promise<string | undefined> {
+    try {
+      const png = await this.render(avatar);
+      await this.jf.setUserImage(userId, png);
+      return undefined;
+    } catch (e) {
+      const msg = (e as { response?: { status?: number } }).response?.status ? `Jellyfin answered ${(e as { response: { status: number } }).response.status}` : (e as Error).message;
+      this.warn('profile avatar: Jellyfin user image not updated', { userId, avatar, error: msg });
+      return `Saved, but Jellyfin didn’t take the new picture (${msg}). Jellyfin’s own apps still show the old one.`;
+    }
+  }
+
+  /** the picture changed: every signed-in device of that profile picks it up on its next poll (GET /api/me) */
+  private bumpAvatar(id: string, patch: { avatar?: string; hasImage?: boolean }) {
+    return this.state.setMeta(id, { ...patch, avatarVer: (this.state.meta(id)?.avatarVer ?? 0) + 1 });
+  }
+
+  /**
+   * Self-service (any profile, for itself) and the admin for another profile: name and picture only. Only what
+   * changed is applied: an unchanged avatar id never replaces an uploaded photo.
+   */
+  async updateSelf(actor: Actor, id: string, patch: Record<string, unknown>): Promise<AdminProfile> {
+    const extra = Object.keys(patch ?? {}).filter((k) => k !== 'name' && k !== 'avatar');
+    if (extra.length) throw new HttpError(403, 'Only the name and the picture can be changed here');
+    return this.update(actor, id, { name: patch.name as string | undefined, avatar: patch.avatar as string | undefined });
   }
 
   async update(actor: Actor, id: string, patch: ProfilePatch): Promise<AdminProfile> {
     const u = await this.jf.getUser(id).catch(() => null);
     if (!u?.Id) throw new HttpError(404, 'Unknown profile');
+    // validate before anything is written
+    const avatar = patch.avatar !== undefined && patch.avatar !== null ? validAvatar(patch.avatar) : undefined;
     const changes: Record<string, unknown> = {};
-    if (patch.name !== undefined && patch.name.trim() !== u.Name) {
+    if (patch.name !== undefined && patch.name !== null && patch.name.trim() !== u.Name) {
       const name = validateName(patch.name);
       const all = await this.jf.listUsers();
       if (all.some((x) => x.Id !== id && x.Name?.toLowerCase() === name.toLowerCase())) throw new HttpError(409, `There is already a profile called ${name}`);
@@ -198,44 +244,64 @@ export class ProfileAdmin {
       changes.limits = limits;
       if (patch.kidsMax !== undefined) changes.kidsMax = patch.kidsMax;
     }
-    let avatar = meta?.avatar;
-    let hasImage = meta?.hasImage ?? false;
-    if (patch.avatar !== undefined) {
-      if (!avatarById(patch.avatar)) throw new HttpError(400, 'Unknown avatar');
-      avatar = patch.avatar.replace(/-(night|day)$/, '');
-      hasImage = false;
-      await this.setAvatar(id, avatar).catch(() => undefined);
-      changes.avatar = avatar;
+    let warning: string | undefined;
+    let m = this.state.setMeta(id, limits);
+    if (avatar) {
+      // the avatar already shown (an editor that sends every field) changes nothing — above all it keeps an uploaded
+      // photo; a stored legacy id is rewritten (and its tile uploaded) when it's sent back unchanged
+      const shown = resolveAvatarId(meta?.avatar, u.Name ?? id);
+      const unchanged = avatar === shown && (meta?.hasImage || meta?.avatar === avatar);
+      if (!unchanged) {
+        warning = await this.setAvatar(id, avatar);
+        m = this.bumpAvatar(id, { avatar, hasImage: false });
+        changes.avatar = avatar;
+      }
     }
-    const m = this.state.setMeta(id, { ...limits, avatar, hasImage });
+    if (warning) changes.warning = warning;
     this.audit(actor, 'profile.update', id, true, changes);
-    return this.view(u, m);
+    const fresh = changes.avatar && !warning ? await this.jf.getUser(id).catch(() => u) : u;
+    const v = this.view({ ...fresh, Name: u.Name, Policy: u.Policy }, m);
+    return warning ? { ...v, warning } : v;
   }
 
   /** an uploaded picture (already cropped to a squircle by the app): re-encoded, metadata stripped, 512×512 */
-  async setImage(actor: Actor, id: string, dataUrl: string | null): Promise<Profile> {
+  async setImage(actor: Actor, id: string, dataUrl: string | null): Promise<AdminProfile> {
     const u = await this.jf.getUser(id).catch(() => null);
     if (!u?.Id) throw new HttpError(404, 'Unknown profile');
     if (dataUrl === null) {
-      await this.jf.deleteUserImage(id).catch(() => undefined);
-      const m = this.state.setMeta(id, { hasImage: false });
-      await this.setAvatar(id, m.avatar ?? defaultAvatarFor(u.Name ?? id)).catch(() => undefined);
-      this.audit(actor, 'profile.image.remove', id, true);
-      return this.view(u, m);
+      // back to the avatar: its tile replaces the photo as the Jellyfin user image (one upload, no delete needed)
+      const cur = this.state.meta(id);
+      const avatar = resolveAvatarId(cur?.avatar, u.Name ?? id);
+      const warning = await this.setAvatar(id, avatar);
+      const m = this.bumpAvatar(id, { avatar, hasImage: false });
+      this.audit(actor, 'profile.image.remove', id, true, warning ? { warning } : undefined);
+      const fresh = warning ? u : await this.jf.getUser(id).catch(() => u);
+      const v = this.view(fresh, m);
+      return warning ? { ...v, warning } : v;
     }
-    const m = dataUrl.match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/);
+    const m = typeof dataUrl === 'string' ? dataUrl.match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/) : null;
     if (!m) throw new HttpError(400, 'Expected a PNG, JPEG or WebP data URL');
     const raw = Buffer.from(m[2], 'base64');
-    if (raw.length > 4 * 1024 * 1024) throw new HttpError(413, 'Pictures are limited to 4 MB');
+    if (raw.length > MAX_PHOTO_BYTES) throw new HttpError(413, 'Pictures are limited to 4 MB');
     const { default: sharp } = await import('sharp');
     let png: Buffer;
     try {
+      // the bytes must really be a PNG / JPEG / WebP (not just labelled so): never SVG, GIF, TIFF … and never stored
+      // as uploaded — decoded, rotated upright, cropped to 512 × 512 and re-encoded (metadata dropped)
+      const info = await sharp(raw, { limitInputPixels: 40_000_000 }).metadata();
+      if (!info.format || !['png', 'jpeg', 'webp'].includes(info.format)) throw new Error('format');
       png = await sharp(raw, { limitInputPixels: 40_000_000 }).rotate().resize(512, 512, { fit: 'cover' }).png().toBuffer();
     } catch {
       throw new HttpError(400, 'That file is not a picture we can read');
     }
-    await this.jf.setUserImage(id, png);
-    const meta = this.state.setMeta(id, { hasImage: true });
+    try {
+      await this.jf.setUserImage(id, png);
+    } catch (e) {
+      this.warn('profile photo: Jellyfin user image upload failed', { userId: id, error: (e as Error).message });
+      this.audit(actor, 'profile.image.upload', id, false, { error: (e as Error).message });
+      throw new HttpError(502, `Jellyfin didn’t save the picture: ${(e as Error).message}`);
+    }
+    const meta = this.bumpAvatar(id, { hasImage: true });
     this.audit(actor, 'profile.image.upload', id, true, { bytes: raw.length });
     const fresh = await this.jf.getUser(id).catch(() => u);
     return this.view(fresh, meta);
@@ -355,14 +421,32 @@ export function certForScore(score: number): string | undefined {
   return hit[hit.length - 1];
 }
 
-/** a Jellyfin user + our meta → the app's Profile (avatar, uploaded picture) */
+/** a Jellyfin user + our meta → the app's Profile (avatar — legacy ids resolved —, uploaded picture, version) */
 export function withMeta(p: Profile, u: UserDto, m?: ProfileMeta): Profile {
   const image = m?.hasImage && u.PrimaryImageTag && u.Id ? { kind: 'url' as const, url: `/api/img?src=${encodeURIComponent(`jfu:${u.Id}:${u.PrimaryImageTag}`)}` } : undefined;
-  return { ...p, avatar: m?.avatar ?? defaultAvatarFor(p.name), image };
+  return { ...p, avatar: resolveAvatarId(m?.avatar, p.name), image, avatarVersion: m?.avatarVer ?? 0 };
 }
 
-/** SVG → 512×512 PNG for the Jellyfin user image */
-export async function renderAvatarPng(avatarId: string): Promise<Buffer> {
+/** where the avatar WebPs are: the built app (WEB_DIR), else the source tree (dev, tests) */
+export function avatarArtPath(file: string, webDir?: string): string {
+  const dirs = [webDir && join(webDir, 'avatars/fluent'), fileURLToPath(new URL('../../web/public/avatars/fluent', import.meta.url))].filter(Boolean) as string[];
+  for (const d of dirs) if (existsSync(join(d, file))) return join(d, file);
+  throw new Error(`avatar art ${file} not found (looked in ${dirs.join(', ')})`);
+}
+
+/**
+ * The avatar tile as a 512 × 512 PNG for the Jellyfin user image — the same tile the app draws: the radial gradient
+ * in the avatar's two colours, the emoji WebP at 70 % in the middle, the rounded-square corners cut away.
+ */
+export async function renderAvatarPng(avatarId: string, webDir?: string): Promise<Buffer> {
+  const e = avatarEntry(avatarId);
+  if (!e) throw new Error(`unknown avatar ${avatarId}`);
   const { default: sharp } = await import('sharp');
-  return sharp(Buffer.from(avatarSvg(avatarId, { theme: 'night', size: 512 }))).png().toBuffer();
+  const size = 512;
+  const art = Math.round(size * AVATAR_ART_SCALE);
+  const emoji = await sharp(readFileSync(avatarArtPath(e.file, webDir))).resize(art, art, { kernel: 'lanczos3' }).png().toBuffer();
+  const off = Math.round((size - art) / 2);
+  const tile = await sharp(Buffer.from(avatarBackgroundSvg(e, size))).composite([{ input: emoji, left: off, top: off }]).png().toBuffer();
+  // the emoji never reaches the corners, but cut them anyway so the tile is exactly the squircle
+  return sharp(tile).composite([{ input: Buffer.from(squircleMaskSvg(size)), blend: 'dest-in' }]).png().toBuffer();
 }

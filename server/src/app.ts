@@ -505,7 +505,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   registerRound5(app, cfg, catalog, {
     session: (req) => session(req),
     ip,
-    admin: new ProfileAdmin(cfg, catalog.jf, catalog.seerr, catalog.state),
+    admin: new ProfileAdmin(cfg, catalog.jf, catalog.seerr, catalog.state, undefined, undefined, (msg, detail) => app.log.warn(detail ?? {}, msg)),
     keep: new KeepTagSync(cfg.keepTag, fetchImpl),
     limiter,
     box: new SecretBox(secret),

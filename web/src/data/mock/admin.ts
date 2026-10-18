@@ -1,6 +1,6 @@
 // The demo's profile administration: profiles, invites, the audit trail and the admin's 2FA, all in browser storage.
 // Mirrors server/src/profiles.ts rules (names, PINs, kids limits, invite expiry / uses) so the UI behaves the same.
-import { avatarById, defaultAvatarFor } from '../../../../shared/avatars';
+import { defaultAvatarFor, normalizeAvatarInput, resolveAvatarId } from '../../../../shared/avatars';
 import type { AdminProfile, AuditEntry, CreatedInvite, Invite, InvitePublic, NewProfileInput, Profile, ProfileLimits, ProfilePatch, TwoFactorStatus } from '../../../../shared/types';
 import { load, save } from '../store';
 import { MOCK_PIN, PROFILES } from './catalog';
@@ -8,7 +8,7 @@ import { MOCK_PIN, PROFILES } from './catalog';
 export const KIDS_CERTS = ['G', 'TV-Y', 'TV-G', 'TV-Y7', 'PG', 'TV-PG', 'PG-13', 'TV-14'];
 export const DEMO_TOTP = '246810';
 const DEFAULT_LIMITS: ProfileLimits = { maxStreams: 2, remoteMbps: 8, quotaDays: 7 };
-const SEED_AVATARS: Record<string, string> = { 'u-edison': 'crane', 'u-guest': 'fox', 'u-kids': 'owl' };
+const SEED_AVATARS: Record<string, string> = { 'u-edison': 'fox', 'u-guest': 'panda', 'u-kids': 'unicorn' };
 
 interface StoredProfile extends AdminProfile {
   pin?: string;
@@ -104,8 +104,10 @@ export class MockAdmin {
     if (input.pin && !/^\d{4,8}$/.test(input.pin)) throw new CodedError('A PIN is 4 to 8 digits');
     if (this.profiles.some((p) => p.name.toLowerCase() === name.toLowerCase())) throw new CodedError(`There is already a profile called ${name}`, undefined, 409);
     if (input.kidsMax && !KIDS_CERTS.includes(input.kidsMax)) throw new CodedError('Unknown kids limit');
+    const avatar = input.avatar ? normalizeAvatarInput(input.avatar) : defaultAvatarFor(name);
+    if (!avatar) throw new CodedError('Unknown avatar');
     const p: StoredProfile = {
-      id: `u-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString(36).slice(-4)}`, name, avatarSeed: name, avatar: input.avatar && avatarById(input.avatar) ? input.avatar : defaultAvatarFor(name),
+      id: `u-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString(36).slice(-4)}`, name, avatarSeed: name, avatar, avatarVersion: 1,
       isAdmin: false, isKids: !!input.kidsMax, maxCert: input.kidsMax ?? undefined, hasPin: !!input.pin, pin: input.pin || undefined, limits: { ...DEFAULT_LIMITS, ...input.limits },
       createdAt: new Date().toISOString(), createdBy: actor?.id ?? (inviteId ? `invite:${inviteId}` : undefined), inviteId, seerrUserId: 10 + this.profiles.length,
     };
@@ -118,6 +120,8 @@ export class MockAdmin {
   update(actor: Profile, id: string, patch: ProfilePatch): AdminProfile {
     const p = this.find(id);
     if (!p) throw new CodedError('Unknown profile', undefined, 404);
+    const avatar = patch.avatar !== undefined && patch.avatar !== null ? normalizeAvatarInput(patch.avatar) : undefined;
+    if (patch.avatar !== undefined && patch.avatar !== null && !avatar) throw new CodedError('Unknown avatar');
     if (patch.name !== undefined) {
       const name = patch.name.trim();
       if (!NAME_RE.test(name)) throw new CodedError('Names are 1–32 letters, numbers, spaces or . \' _ -');
@@ -129,10 +133,11 @@ export class MockAdmin {
       p.pin = patch.pin || undefined;
       p.hasPin = !!patch.pin;
     }
-    if (patch.avatar !== undefined) {
-      if (!avatarById(patch.avatar)) throw new CodedError('Unknown avatar');
-      p.avatar = patch.avatar;
+    // like the BFF: the avatar already shown changes nothing (an uploaded photo stays)
+    if (avatar && !(avatar === resolveAvatarId(p.avatar, p.name) && (p.image || p.avatar === avatar))) {
+      p.avatar = avatar;
       p.image = undefined;
+      p.avatarVersion = (p.avatarVersion ?? 0) + 1;
     }
     if (patch.kidsMax !== undefined) {
       if (p.isAdmin && patch.kidsMax) throw new CodedError('The admin profile cannot be a kids profile');
@@ -149,6 +154,7 @@ export class MockAdmin {
     const p = this.find(id);
     if (!p) throw new CodedError('Unknown profile', undefined, 404);
     p.image = dataUrl ? { kind: 'url', url: dataUrl } : undefined;
+    p.avatarVersion = (p.avatarVersion ?? 0) + 1;
     this.log(actor, dataUrl ? 'profile.image.upload' : 'profile.image.remove', id);
     return this.list().find((x) => x.id === id)!;
   }

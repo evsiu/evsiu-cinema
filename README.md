@@ -18,7 +18,7 @@ when it lands.
   and player controls, Coonley-ring "Preparing" progress, the seal for Top 10, came-line rules, a wood-slat sidebar edge,
   availability always shown as mark + word. No Apple logos, SF fonts or glyphs; no streaming-service logos or colours.
 - **Profiles for the household and guests** (round 5): add / edit / delete profiles from the app (Jellyfin users +
-  Seerr users), one-time invite links with a QR code, 28 original art-glass avatars or an uploaded photo, per-profile
+  Seerr users), one-time invite links with a QR code, 250+ Fluent Emoji 3D avatars (self-service) or an uploaded photo, per-profile
   limits; a **progress ledger** that survives Maintainerr evictions; **Live TV** (antenna + free streaming channels via
   Jellyfin) with a 24-hour guide, DVR and channel zapping; a **RAM head store** that starts RAM-warm titles in
   < 1 s; admin 2FA, an audit log and rate limits.
@@ -359,10 +359,15 @@ is a few KB per profile, and [MAINTAINERR.md](MAINTAINERR.md) explains the keep-
   limit, sessions, remote bitrate) and imports it into Seerr. Delete exports the profile's history first.
 - **Invites** (Settings → Sharing): code + link + QR, valid 1/3/7 days, 1/3/5 uses, optional kids limit. The guest opens
   `/invite/CODE` on any device — no profile needed — picks a name, a picture and optionally a PIN, and lands on Home.
-- **Avatars**: 28 original art-glass tiles in the Taliesin manner (crane, owl, fox, koi, saguaro, mesa, prairie window,
-  Coonley rings, …), each in a night and a day palette (`shared/avatars.ts`, contact sheet:
-  `test-results/screens/r5-avatars.png`). Or upload a photo: cropped to the squircle in the browser and stored as the
-  Jellyfin user image, so other Jellyfin apps show it too.
+- **Avatars** (round 11): 257 Microsoft Fluent Emoji 3D (MIT, pinned upstream commit; `LICENSES/fluentui-emoji.txt`,
+  Settings → About & licenses) in 9 categories, each on a rounded-square tile with a gradient from the Taliesin palette
+  (`shared/avatar-catalog.json`, art in `web/public/avatars/fluent/`; regenerate with `node scripts/fetch-avatars.mjs`).
+  The picker has category tabs, Recently used and search. **Every profile changes its own picture** in Settings →
+  Profile → Change picture (`PATCH /api/profiles/me`: name and picture only); the admin also from Manage profiles. The
+  BFF renders the same tile to PNG and uploads it once as the Jellyfin user image, so Jellyfin's own apps match; a
+  Jellyfin failure comes back as a warning. Or upload a photo: cropped in the browser, re-encoded by the BFF, stored as
+  the Jellyfin user image. Other devices signed in to the profile pick up a change within a minute (`GET /api/me`,
+  polled with notifications). Older avatar ids (art-glass motifs, round-9 library avatars) map to a fixed Fluent avatar.
 
 ### Live TV
 

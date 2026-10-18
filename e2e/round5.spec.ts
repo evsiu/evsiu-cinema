@@ -20,7 +20,7 @@ async function signIn(page: Page) {
 
 const video = (page: Page) => page.evaluate(() => (window as unknown as { __evsiuPlayer?: { video: HTMLVideoElement } }).__evsiuPlayer?.video.currentTime ?? 0);
 
-test('add profile (admin): name, art-glass avatar picked with the D-pad, kids limit, limits → appears on Who’s watching; edit and delete exports the history', async ({ page }) => {
+test('add profile (admin): name, Fluent avatar picked with the D-pad, kids limit, limits → appears on Who’s watching; edit and delete exports the history', async ({ page }) => {
   await signIn(page);
   await page.goto('/profiles?layout=tv'); // the 10-foot layout: D-pad name keyboard
   await expect(page.getByTestId('profile-add')).toBeVisible();
@@ -33,17 +33,21 @@ test('add profile (admin): name, art-glass avatar picked with the D-pad, kids li
   await expect(page.getByTestId('name-input')).toHaveValue('B');
   await page.getByTestId('name-input').fill('Juniper');
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  // the picker (round 9): 36 library avatars (DiceBear / Boring Avatars) + upload; D-pad moves between them, Enter selects
-  await expect(page.getByTestId('avatar-picker').locator('.avatar-choice:not(.upload)')).toHaveCount(36); // (upload is offered on phones / web, not on the TV)
-  await page.getByTestId('avatar-dicebear-lorelei:ennis').click();
-  await expect(page.getByTestId('avatar-dicebear-lorelei:ennis')).toHaveClass(/selected/);
+  // the picker (round 11): Fluent Emoji 3D by category — on the TV one category at a time; D-pad moves between them, Enter
+  // selects (upload is offered on phones / web, not on the TV)
+  await expect(page.getByTestId('avatar-upload')).toHaveCount(0);
+  expect(await page.getByTestId('avatar-picker').locator('.avatar-choice').count()).toBeGreaterThanOrEqual(15);
+  await page.getByTestId('avatar-tab-fantasy').click();
+  await page.getByTestId('avatar-woman-elf').click();
+  await expect(page.getByTestId('avatar-woman-elf')).toHaveClass(/selected/);
   // D-pad from the name keyboard down into the picker, one tile right, Enter
   const focusedId = () => page.evaluate(() => document.querySelector('[data-focused="true"]')?.getAttribute('data-testid') ?? '');
-  for (let i = 0; i < 10 && !(await focusedId()).startsWith('avatar-'); i++) await page.keyboard.press('ArrowDown');
-  expect(await focusedId()).toMatch(/^avatar-/);
+  const isTile = (t: string) => /^avatar-(?!tab-|search|upload|remove)/.test(t);
+  for (let i = 0; i < 12 && !isTile(await focusedId()); i++) await page.keyboard.press('ArrowDown');
+  expect(isTile(await focusedId())).toBe(true);
   await page.keyboard.press('ArrowRight');
   const picked = await focusedId();
-  expect(picked).toMatch(/^avatar-/);
+  expect(isTile(picked)).toBe(true);
   await page.keyboard.press('Enter');
   await expect(page.getByTestId(picked)).toHaveClass(/selected/);
   await page.getByTestId('pe-kids-PG').click();
@@ -90,7 +94,8 @@ test('invite: admin creates a one-time code (QR + link) → onboarding without a
   await page.getByTestId('name-input').fill('Rosa');
   await page.getByTestId('invite-next').click();
   await expect(page.getByTestId('avatar-picker')).toBeVisible();
-  await page.getByTestId('avatar-boring-bauhaus:jacobs').click();
+  await page.getByTestId('avatar-tab-all').click();
+  await page.getByTestId('avatar-artist-palette').click();
   await shot(page, 'r5-invite');
   await page.getByTestId('invite-next').click();
   await page.getByTestId('invite-create-nopin').click();
@@ -174,7 +179,7 @@ test.describe('phone 390×844', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   test('round-5 screens fit the width (no page-wide horizontal scroll); the programme sheet stays on screen', async ({ page }) => {
     await signIn(page);
-    for (const path of ['/live', '/live/recordings', '/live/channels', '/profiles/new', '/profiles/manage', '/settings', '/invite']) {
+    for (const path of ['/live', '/live/recordings', '/live/channels', '/profiles/new', '/profiles/manage', '/settings', '/settings/picture', '/invite']) {
       await page.goto(path);
       await page.waitForTimeout(700);
       expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(390);

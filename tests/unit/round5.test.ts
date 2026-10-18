@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
-import { AVATARS, avatarById, avatarSvg, defaultAvatarFor } from '../../shared/avatars';
 import { guideWindow, linkSportsToGuide, moveFocus, programBox, programIndexAt, programsBetween, visibleRows } from '../../shared/live/guide';
 import { planStart } from '../../shared/quality/smartstart';
 import { CLASSES, LINES, Rng, contentTrace, headBytesFor, quantile, runCell, simulatePlay, startConns, usenetIngestMbps } from '../../shared/sim/startpath';
@@ -67,36 +66,7 @@ describe('rate limits and the real client IP', () => {
   });
 });
 
-describe('avatars: 28 original art-glass tiles', () => {
-  it('28 distinct ids and names; defaults are deterministic', () => {
-    expect(AVATARS).toHaveLength(28);
-    expect(new Set(AVATARS.map((a) => a.id)).size).toBe(28);
-    expect(new Set(AVATARS.map((a) => a.name)).size).toBe(28);
-    expect(defaultAvatarFor('Mia')).toBe(defaultAvatarFor('Mia'));
-    expect(avatarById('crane-day')?.id).toBe('crane');
-  });
-  it('every tile is self-contained SVG (no scripts, no external refs, unique gradient ids per instance) in both palettes', () => {
-    for (const a of AVATARS)
-      for (const theme of ['night', 'day'] as const) {
-        const svg = avatarSvg(a.id, { theme, uid: `t-${a.id}` });
-        expect(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg"')).toBe(true);
-        expect(svg).not.toMatch(/<script|href=|url\(http|on\w+=/i);
-        const ids = [...svg.matchAll(/id="([^"]+)"/g)].map((m) => m[1]);
-        expect(ids.every((id) => id.startsWith(`t-${a.id}`))).toBe(true);
-        expect(new Set(ids).size).toBe(ids.length);
-        expect(svg.length).toBeLessThan(9000);
-        // well-formed XML (the app loads tiles as data: URL images, where a stray "&" breaks the whole tile)
-        expect(svg).not.toMatch(/&(?!amp;|lt;|gt;|quot;|apos;|#\d+;)/);
-        expect(svg.match(/</g)!.length).toBe(svg.match(/>/g)!.length);
-      }
-  });
-  it('renders to PNG for the Jellyfin user image', async () => {
-    const { default: sharp } = await import('sharp');
-    const png = await sharp(Buffer.from(avatarSvg('saguaro', { size: 256 }))).png().toBuffer();
-    const meta = await sharp(png).metadata();
-    expect([meta.width, meta.height]).toEqual([256, 256]);
-  });
-});
+// (the avatar set moved to tests/unit/r11-avatars.test.ts: Fluent Emoji 3D since round 11)
 
 describe('guide grid maths', () => {
   const T = Date.UTC(2026, 9, 13, 19, 10);

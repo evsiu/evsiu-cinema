@@ -215,10 +215,12 @@ export interface Profile {
   id: string;
   name: string;
   avatarSeed: string;
-  /** one of the 28 built-in art-glass avatars (shared/avatars.ts); falls back to one derived from the name */
+  /** an avatar id from shared/avatar-catalog.json (Fluent Emoji 3D); falls back to one derived from the name */
   avatar?: string;
   /** an uploaded picture (stored as the Jellyfin user image) */
   image?: ImageRef;
+  /** round 11: bumped on every picture change; signed-in devices refresh the picture when it moves */
+  avatarVersion?: number;
   isAdmin: boolean;
   isKids: boolean;
   /** highest allowed certification, e.g. 'PG' */
@@ -249,6 +251,8 @@ export interface AdminProfile extends Profile {
   seerrUserId?: number;
   /** has 2FA enrolled (admins) */
   twoFactor?: boolean;
+  /** round 11: the change was saved but Jellyfin didn't take the picture (its own apps show the old one) */
+  warning?: string;
 }
 
 export interface NewProfileInput {
@@ -726,6 +730,10 @@ export interface CinemaSource {
   adminProfiles(): Promise<AdminProfile[]>;
   createProfile(p: NewProfileInput): Promise<AdminProfile>;
   updateProfile(id: string, patch: ProfilePatch): Promise<AdminProfile>;
+  /** round 11: change your own name / picture (any profile; the admin may also change others' this way) */
+  updateMyProfile?(patch: Pick<ProfilePatch, 'name' | 'avatar'>): Promise<Profile & { warning?: string }>;
+  /** round 11: the signed-in profile as the server has it now (other devices' picture changes); null = unchanged / unknown */
+  refreshProfile?(): Promise<Profile | null>;
   /** deletes the profile; returns its progress ledger (offered as a download first) */
   deleteProfile(id: string): Promise<LedgerExportFile>;
   /** a cropped squircle PNG (data URL) as the profile picture; null removes it */

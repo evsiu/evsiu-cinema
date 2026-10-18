@@ -25,7 +25,8 @@ CREATE INDEX IF NOT EXISTS progress_key ON progress(key);
 CREATE INDEX IF NOT EXISTS progress_recent ON progress(profile, updated_at);
 CREATE TABLE IF NOT EXISTS profile_meta (
   profile TEXT PRIMARY KEY, avatar TEXT, has_image INTEGER NOT NULL DEFAULT 0, max_streams INTEGER, remote_mbps REAL,
-  movie_quota INTEGER, tv_quota INTEGER, quota_days INTEGER, seerr_user INTEGER, created_by TEXT, created_at INTEGER, invite_id TEXT
+  movie_quota INTEGER, tv_quota INTEGER, quota_days INTEGER, seerr_user INTEGER, created_by TEXT, created_at INTEGER, invite_id TEXT,
+  avatar_ver INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS invites (
   id TEXT PRIMARY KEY, code_hash TEXT NOT NULL UNIQUE, label TEXT, created_by TEXT, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
@@ -50,6 +51,9 @@ export class StateDb {
     if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
     this.db = new DatabaseSync(file);
     this.db.exec(SCHEMA);
+    // round 11: the avatar version (bumped on every picture change; other devices refresh on it) — older files lack it
+    const cols = (this.db.prepare('PRAGMA table_info(profile_meta)').all() as Rec[]).map((c) => String(c.name));
+    if (!cols.includes('avatar_ver')) this.db.exec('ALTER TABLE profile_meta ADD COLUMN avatar_ver INTEGER NOT NULL DEFAULT 0');
     this.ledger = new ProgressLedger(this.db);
     this.audit = new AuditLog(this.db);
   }
@@ -118,11 +122,11 @@ export class StateDb {
     const cur = this.meta(profile) ?? { profile, hasImage: false };
     const m: ProfileMeta = { ...cur, ...patch, profile };
     this.db
-      .prepare(`INSERT INTO profile_meta (profile, avatar, has_image, max_streams, remote_mbps, movie_quota, tv_quota, quota_days, seerr_user, created_by, created_at, invite_id)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(profile) DO UPDATE SET avatar=excluded.avatar, has_image=excluded.has_image, max_streams=excluded.max_streams,
+      .prepare(`INSERT INTO profile_meta (profile, avatar, has_image, max_streams, remote_mbps, movie_quota, tv_quota, quota_days, seerr_user, created_by, created_at, invite_id, avatar_ver)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(profile) DO UPDATE SET avatar=excluded.avatar, has_image=excluded.has_image, max_streams=excluded.max_streams,
         remote_mbps=excluded.remote_mbps, movie_quota=excluded.movie_quota, tv_quota=excluded.tv_quota, quota_days=excluded.quota_days, seerr_user=excluded.seerr_user,
-        created_by=excluded.created_by, created_at=excluded.created_at, invite_id=excluded.invite_id`)
-      .run(profile, m.avatar ?? null, m.hasImage ? 1 : 0, m.maxStreams ?? null, m.remoteMbps ?? null, m.movieQuota ?? null, m.tvQuota ?? null, m.quotaDays ?? null, m.seerrUser ?? null, m.createdBy ?? null, m.createdAt ?? null, m.inviteId ?? null);
+        created_by=excluded.created_by, created_at=excluded.created_at, invite_id=excluded.invite_id, avatar_ver=excluded.avatar_ver`)
+      .run(profile, m.avatar ?? null, m.hasImage ? 1 : 0, m.maxStreams ?? null, m.remoteMbps ?? null, m.movieQuota ?? null, m.tvQuota ?? null, m.quotaDays ?? null, m.seerrUser ?? null, m.createdBy ?? null, m.createdAt ?? null, m.inviteId ?? null, m.avatarVer ?? 0);
     return m;
   }
   deleteMeta(profile: string): void {
@@ -200,10 +204,12 @@ export class StateDb {
 
 export interface ProfileMeta {
   profile: string;
-  /** one of the built-in avatars (shared/avatars.ts), e.g. "crane-night" */
+  /** an avatar id (shared/avatar-catalog.json); older rows may hold a legacy id (shared/avatars.ts legacyAvatarId) */
   avatar?: string;
   /** an uploaded picture is set as the Jellyfin user image */
   hasImage: boolean;
+  /** bumped on every picture change (avatar or photo): signed-in devices refresh the picture when it moves */
+  avatarVer?: number;
   maxStreams?: number;
   remoteMbps?: number;
   movieQuota?: number;
@@ -246,6 +252,7 @@ function metaFrom(r: Rec): ProfileMeta {
   return {
     profile: String(r.profile), avatar: str(r.avatar), hasImage: !!r.has_image, maxStreams: num(r.max_streams), remoteMbps: num(r.remote_mbps), movieQuota: num(r.movie_quota),
     tvQuota: num(r.tv_quota), quotaDays: num(r.quota_days), seerrUser: num(r.seerr_user), createdBy: str(r.created_by), createdAt: num(r.created_at), inviteId: str(r.invite_id),
+    avatarVer: num(r.avatar_ver) ?? 0,
   };
 }
 function inviteFrom(r: Rec): InviteRow {

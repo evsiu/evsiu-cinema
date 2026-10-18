@@ -85,6 +85,8 @@ export class LiveSource implements CinemaSource {
   private resuming: Promise<boolean> | null = null;
   /** called when the person gave up re-signing in (the app goes to the profile picker) */
   onSignedOut: (() => void) | null = null;
+  /** round 11: the signed-in profile changed elsewhere (another device picked a new picture): the app re-renders it */
+  onProfileChanged: ((p: Profile) => void) | null = null;
 
   /**
    * Sign the same profile in again after a 401 `session_ended`: silently for a profile without a PIN / password,
@@ -316,21 +318,37 @@ export class LiveSource implements CinemaSource {
   async updateProfile(id: string, patch: ProfilePatch): Promise<AdminProfile> {
     const r = await this.call<AdminProfile>(API.adminProfile(id), { method: 'PATCH', body: JSON.stringify(patch) });
     // round 9: the signed-in profile changed — every avatar / name in the app follows at once, and after a reload
-    if (this.profile?.id === id) {
-      this.profile = { ...this.profile, name: r.name ?? this.profile.name, avatar: r.avatar ?? patch.avatar ?? this.profile.avatar, image: r.image ?? this.profile.image };
-      save('live.profile', this.profile);
-    }
+    this.adopt(r);
     return r;
+  }
+  /** round 11: name / picture of the signed-in profile (any profile, no admin needed) */
+  async updateMyProfile(patch: Pick<ProfilePatch, 'name' | 'avatar'>): Promise<Profile & { warning?: string }> {
+    const r = await this.call<Profile & { warning?: string }>(API.profile('me'), { method: 'PATCH', body: JSON.stringify(patch) });
+    this.adopt(r);
+    return r;
+  }
+  /** round 11: the signed-in profile as the BFF has it now; returns it when its name / picture moved, else null */
+  async refreshProfile(): Promise<Profile | null> {
+    if (!this.session || !this.profile) return null;
+    const r = await this.call<Profile>(API.me, { background: true }).catch(() => null);
+    if (!r || r.id !== this.profile.id) return null;
+    const p = this.profile;
+    if (r.avatarVersion === p.avatarVersion && r.avatar === p.avatar && r.name === p.name && JSON.stringify(r.image ?? null) === JSON.stringify(p.image ?? null)) return null;
+    this.adopt(r);
+    return this.profile;
+  }
+  /** a profile the BFF returned: when it's the signed-in one, its name / picture replace ours (and survive a reload) */
+  private adopt(r: Profile) {
+    if (this.profile?.id !== r.id) return;
+    this.profile = { ...this.profile, name: r.name ?? this.profile.name, avatar: r.avatar ?? this.profile.avatar, image: r.image, avatarVersion: r.avatarVersion ?? this.profile.avatarVersion };
+    save('live.profile', this.profile);
   }
   deleteProfile(id: string): Promise<LedgerExportFile> {
     return this.call(API.adminProfile(id), { method: 'DELETE' });
   }
   async setProfileImage(id: string, pngDataUrl: string | null): Promise<Profile> {
     const p = await this.call<Profile>(API.profileImage(id), { method: 'POST', body: JSON.stringify({ image: pngDataUrl }) });
-    if (this.profile?.id === id) {
-      this.profile = { ...this.profile, image: p.image };
-      save('live.profile', this.profile);
-    }
+    this.adopt(p);
     return p;
   }
   createInvite(o: { label?: string; hours: number; maxUses: number; kidsMax?: string | null; limits?: ProfileLimits }): Promise<CreatedInvite> {
@@ -479,6 +497,8 @@ export class LiveSource implements CinemaSource {
   private notifyTimer: ReturnType<typeof setInterval> | null = null;
   private async syncNotifications(): Promise<void> {
     if (!this.session) return;
+    // round 11: a picture / name changed on another device of this profile shows here without signing in again
+    void this.refreshProfile().then((p) => p && this.onProfileChanged?.(p));
     const remote = await this.call<AppNotification[]>(API8.notifications, { background: true }).catch(() => null);
     if (!remote) return;
     const local = this.notifications();
