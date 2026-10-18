@@ -26,6 +26,7 @@ import './styles/round8.css';
 import './styles/round9.css';
 import './styles/round10.css';
 import './styles/avatars.css';
+import './styles/round11.css';
 
 initSpatialNav();
 applyLayout();

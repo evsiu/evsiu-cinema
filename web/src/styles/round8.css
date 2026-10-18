@@ -53,8 +53,8 @@
   color: var(--ink);
 }
 :root[data-theme='day'] .hero-chip {
-  background: rgba(42, 43, 48, 0.08);
-  box-shadow: inset 0 0 0 1px rgba(42, 43, 48, 0.22);
+  background: rgba(42, 31, 24, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(42, 31, 24, 0.22);
   color: var(--ink);
 }
 
@@ -64,7 +64,7 @@
 :root[data-theme='day'] .btn-solid {
   background: var(--ink);
   color: var(--on-ink);
-  box-shadow: 0 6px 18px rgba(42, 43, 48, 0.18);
+  box-shadow: 0 6px 18px rgba(42, 31, 24, 0.18);
 }
 /* focus on a solid capsule: lift + a halo ring (colour can't change, it is already the strongest pair) */
 :root[data-theme='day'].kbd .btn-capsule.is-focused,
@@ -72,7 +72,7 @@
 :root[data-theme='day'].kbd .btn-solid.is-focused {
   background: var(--ink);
   color: var(--on-ink);
-  box-shadow: 0 0 0 3px var(--bg), 0 0 0 5.5px var(--ink), 0 16px 34px rgba(42, 43, 48, 0.3);
+  box-shadow: 0 0 0 3px var(--bg), 0 0 0 5.5px var(--ink), 0 16px 34px rgba(42, 31, 24, 0.3);
 }
 @media (hover: hover) {
   :root[data-theme='day'] .btn-capsule:hover,
@@ -81,8 +81,8 @@
   }
 }
 :root[data-theme='day'] .btn-circle {
-  background: rgba(248, 245, 239, 0.86);
-  box-shadow: inset 0 0 0 1px rgba(42, 43, 48, 0.22);
+  background: rgba(246, 239, 227, 0.86);
+  box-shadow: inset 0 0 0 1px rgba(42, 31, 24, 0.22);
   color: var(--ink);
 }
 :root[data-theme='day'].kbd .btn-circle.is-focused {
@@ -91,10 +91,10 @@
 }
 /* night: the unfocused glass capsule over bright art gets a darker base so its white label keeps contrast */
 :root:not([data-theme='day']) .hero .btn-capsule:not(.is-focused) {
-  background: rgba(14, 15, 20, 0.42);
+  background: rgba(var(--night-rgb), 0.42);
 }
 .btn-solid {
-  background: rgba(245, 241, 234, 0.94);
+  background: rgba(244, 236, 223, 0.94);
   color: var(--on-ink);
 }
 :root[data-theme='day'] .btn {
@@ -107,13 +107,13 @@
 
 /* ---------- Glass stays theme-true on glass-lite (TVs / low-end): no dark slab under ink text in day ---------- */
 :root[data-theme='day'].glass-lite .glass {
-  background: rgba(248, 245, 239, 0.95);
+  background: rgba(246, 239, 227, 0.95);
 }
 :root[data-theme='day'].glass-lite .glass-dark {
-  background: rgba(248, 245, 239, 0.95);
+  background: rgba(246, 239, 227, 0.95);
 }
 :root[data-theme='day'] .glass-dark {
-  background: rgba(248, 245, 239, 0.9);
+  background: rgba(246, 239, 227, 0.9);
 }
 :root[data-theme='day'] .toast {
   color: var(--ink);
@@ -121,23 +121,23 @@
 
 /* ---------- Live guide: detail popup + cells, theme-aware ---------- */
 .live-page .guide2-detail {
-  background: rgba(14, 15, 20, 0.92);
-  color: #f5f1ea;
+  background: rgba(var(--night-rgb), 0.92);
+  color: #f4ecdf;
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.1);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
 .live-page .guide2-detail .gd-title {
-  color: #f5f1ea;
+  color: #f4ecdf;
 }
 .live-page .guide2-detail .gd-ov,
 .live-page .guide2-detail .muted {
   color: #d6d0c4;
 }
 :root[data-theme='day'] .live-page .guide2-detail {
-  background: rgba(248, 245, 239, 0.97);
+  background: rgba(246, 239, 227, 0.97);
   color: var(--ink);
-  box-shadow: 0 18px 40px rgba(42, 43, 48, 0.22), inset 0 0 0 1px rgba(42, 43, 48, 0.14);
+  box-shadow: 0 18px 40px rgba(42, 31, 24, 0.22), inset 0 0 0 1px rgba(42, 31, 24, 0.14);
 }
 :root[data-theme='day'] .live-page .guide2-detail .gd-title {
   color: var(--ink);
@@ -164,7 +164,7 @@
 }
 :root[data-theme='day'] .title-meta .badge,
 :root[data-theme='day'] .badge {
-  box-shadow: inset 0 0 0 1.5px rgba(42, 43, 48, 0.55);
+  box-shadow: inset 0 0 0 1.5px rgba(42, 31, 24, 0.55);
   color: var(--ink);
 }
 .badge {
@@ -263,7 +263,7 @@
 .poster-type.pt-2 span {
   font-size: 1.05rem;
   letter-spacing: 0.24em;
-  border-bottom: 1px solid rgba(245, 241, 234, 0.35);
+  border-bottom: 1px solid rgba(244, 236, 223, 0.35);
   padding-bottom: 0.65rem;
 }
 .poster-type.pt-3 span {
@@ -276,11 +276,11 @@
   padding-top: 0;
 }
 :root[data-theme='day'] .poster-type {
-  background: linear-gradient(0deg, rgba(248, 245, 239, 0.9) 0%, rgba(248, 245, 239, 0.7) 60%, rgba(248, 245, 239, 0) 100%);
+  background: linear-gradient(0deg, rgba(246, 239, 227, 0.9) 0%, rgba(246, 239, 227, 0.7) 60%, rgba(246, 239, 227, 0) 100%);
 }
 :root[data-theme='day'] .poster-type span {
   color: var(--ink);
-  border-color: rgba(42, 43, 48, 0.3);
+  border-color: rgba(42, 31, 24, 0.3);
 }
 @media (max-width: 760px) {
   .poster-type {
@@ -302,7 +302,7 @@
 }
 /* Up Next tiles in day: the caption band is sand, not a black smear across light art */
 :root[data-theme='day'] .land-scrim {
-  background: linear-gradient(0deg, rgba(248, 245, 239, 0.88), rgba(248, 245, 239, 0) 50%);
+  background: linear-gradient(0deg, rgba(246, 239, 227, 0.88), rgba(246, 239, 227, 0) 50%);
 }
 :root[data-theme='day'] .land-title {
   color: var(--ink);
@@ -310,11 +310,11 @@
 }
 :root[data-theme='day'] .poster-chip {
   color: var(--ink);
-  background: rgba(248, 245, 239, 0.92);
-  box-shadow: inset 0 0 0 1px rgba(42, 43, 48, 0.2);
+  background: rgba(246, 239, 227, 0.92);
+  box-shadow: inset 0 0 0 1px rgba(42, 31, 24, 0.2);
 }
 :root[data-theme='day'] .poster-avail .avail {
-  background: rgba(248, 245, 239, 0.88);
+  background: rgba(246, 239, 227, 0.88);
 }
 
 /* ---------- Movies / Shows chip bar: its own band under the hero, never over the first row ---------- */
@@ -515,20 +515,20 @@ html.layout-tv .top10-card .card-meta {
 
 /* ---------- The player is always a dark room: night tokens inside it, whatever the app theme ---------- */
 :root[data-theme='day'] .vp {
-  --bg: #0e0f14;
-  --bg2: #13141a;
-  --surface: #1b1c23;
-  --well: #24252d;
-  --line: #2d2e37;
-  --line2: #404149;
-  --ink: #f5f1ea;
-  --ink1: #e6e1d7;
-  --ink2: #afa99b;
-  --ink3: #8f9098;
-  --on-ink: #0e0f14;
-  --scrim: 14, 15, 20;
+  --bg: #16110d;
+  --bg2: #1b1511;
+  --surface: #241c16;
+  --well: #2e251e;
+  --line: #3b3027;
+  --line2: #554639;
+  --ink: #f4ecdf;
+  --ink1: #e6dccb;
+  --ink2: #b9ab95;
+  --ink3: #a29482;
+  --on-ink: #16110d;
+  --scrim: 22, 17, 13;
   --glass-bg: rgba(255, 255, 255, 0.12);
-  --glass-dark: rgba(14, 15, 20, 0.42);
+  --glass-dark: rgba(var(--night-rgb), 0.42);
   --glass-line-a: rgba(255, 255, 255, 0.45);
   --glass-line-b: rgba(255, 255, 255, 0.06);
   --glass-line-c: rgba(255, 255, 255, 0.22);
@@ -538,10 +538,10 @@ html.layout-tv .top10-card .card-meta {
   background: var(--glass-dark);
 }
 :root[data-theme='day'].glass-lite .vp .glass-dark {
-  background: rgba(14, 15, 20, 0.88);
+  background: rgba(var(--night-rgb), 0.88);
 }
 :root[data-theme='day'].glass-lite .vp .glass {
-  background: rgba(27, 28, 35, 0.92);
+  background: rgba(var(--night-surface-rgb), 0.92);
 }
 :root[data-theme='day'] .vp .btn {
   color: var(--ink);
@@ -560,7 +560,7 @@ html.layout-tv .top10-card .card-meta {
 /* ---------- Browse category tiles in day: a sand caption band with ink type over the light art ---------- */
 :root[data-theme='day'] .genre-name {
   color: var(--ink);
-  background: linear-gradient(0deg, rgba(248, 245, 239, 0.94) 0%, rgba(248, 245, 239, 0.75) 60%, rgba(248, 245, 239, 0));
+  background: linear-gradient(0deg, rgba(246, 239, 227, 0.94) 0%, rgba(246, 239, 227, 0.75) 60%, rgba(246, 239, 227, 0));
 }
 
 /* ---------- Profile picker: the focused avatar's ring and shadow no longer sit on its name ---------- */
@@ -571,8 +571,8 @@ html.kbd .profiles-page .profile.is-focused .profile-name {
   color: var(--ink);
 }
 .card-more {
-  background: rgba(14, 15, 20, 0.82);
-  color: #f5f1ea;
+  background: rgba(var(--night-rgb), 0.82);
+  color: #f4ecdf;
 }
 
 /* service pages: the name and "Popular on …" sit over the top of the hero art — give them their own scrim */
@@ -588,10 +588,10 @@ html.kbd .profiles-page .profile.is-focused .profile-name {
   pointer-events: none;
 }
 .poster-chip {
-  background: rgba(14, 15, 20, 0.9);
+  background: rgba(var(--night-rgb), 0.9);
 }
 .genre-name {
-  background: linear-gradient(0deg, rgba(14, 15, 20, 0.92) 0%, rgba(14, 15, 20, 0.7) 65%, rgba(14, 15, 20, 0));
+  background: linear-gradient(0deg, rgba(var(--night-rgb), 0.92) 0%, rgba(var(--night-rgb), 0.7) 65%, rgba(var(--night-rgb), 0));
 }
 @media (max-width: 760px) {
   :root[data-theme] .service-page .hero-art::before {
@@ -633,13 +633,13 @@ html.glass-lite .pb-layer.soft.on {
 /* ---------- Player chrome over bright video: a denser glass, lighter secondary text ---------- */
 .vp-bottom,
 :root[data-theme='day'] .vp .vp-bottom {
-  --glass-dark: rgba(14, 15, 20, 0.62);
+  --glass-dark: rgba(var(--night-rgb), 0.62);
 }
 .vp-chapter-name {
   color: #d6d0c4;
 }
 .vp-times {
-  color: #f5f1ea;
+  color: #f4ecdf;
 }
 
 /* ---------- Phone hero: the text column spans the full width, so the scrim rises from the bottom instead ---------- */
@@ -651,12 +651,12 @@ html.glass-lite .pb-layer.soft.on {
 }
 
 .vp-skip {
-  --glass-bg: rgba(14, 15, 20, 0.74);
-  background: rgba(14, 15, 20, 0.74);
+  --glass-bg: rgba(var(--night-rgb), 0.74);
+  background: rgba(var(--night-rgb), 0.74);
 }
 html.kbd .vp-skip.is-focused {
-  background: #f5f1ea;
-  color: #0e0f14;
+  background: #f4ecdf;
+  color: var(--night);
 }
 .live-page .guide2-corner {
   color: var(--ink1);

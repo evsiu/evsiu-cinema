@@ -238,7 +238,7 @@ html.kbd .gk-key.is-focused {
   place-items: center;
   padding: 3rem var(--gutter);
   background:
-    radial-gradient(ellipse at 50% 115%, rgba(219, 134, 117, 0.16), transparent 55%),
+    radial-gradient(ellipse at 50% 115%, rgba(224, 125, 96, 0.16), transparent 55%),
     radial-gradient(ellipse at 50% -10%, var(--surface), var(--bg) 60%);
 }
 .invite-card {
@@ -281,7 +281,7 @@ html.kbd .gk-key.is-focused {
   color: var(--ink);
 }
 .invite-steps li.on .ring {
-  box-shadow: inset 0 0 0 2px var(--seal), 0 0 0 4px rgba(219, 134, 117, 0.18);
+  box-shadow: inset 0 0 0 2px var(--seal), 0 0 0 4px rgba(224, 125, 96, 0.18);
 }
 .invite-steps li.done .ring {
   background: var(--seal);
@@ -613,7 +613,7 @@ html.layout-tv .guide2-scroll {
   left: 0;
   width: 2px;
   background: var(--seal);
-  box-shadow: 0 0 10px rgba(219, 134, 117, 0.6);
+  box-shadow: 0 0 10px rgba(224, 125, 96, 0.6);
   z-index: 1;
   pointer-events: none;
 }

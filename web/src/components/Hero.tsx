@@ -16,6 +16,7 @@ import { Icon } from './Icon';
 import { Art, AvailabilityMark } from './ui';
 import { HERO_DELAY_MS, HERO_RETURN_MS, prefetchPreview, previewsAllowed, TrailerPreview, usePreviewSound } from './Preview';
 import { VolumeControl } from './Volume';
+import { Cantilever, ClerestoryBand } from './ArtGlass';
 
 let heroVisible = true;
 let lastKeyAt = 0;
@@ -216,9 +217,11 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
         {prev !== null && prev !== i && <Art key={`p${items[prev]?.id}`} image={items[prev]?.backdrop} className="hero-img out" eager />}
         <Art key={t.id} image={t.backdrop} className="hero-img in kenburns" eager fb="backdrop" />
         {pvFor === t.id && <TrailerPreview key={`v${t.id}`} t={t} active={preview} sound={sound} volume={pvVolume} onSoundBlocked={soundBlocked} onPlaying={setPlaying} onActivate={() => (noteTitle(t), nav(titlePath(t)))} className="hero-preview" testId="hero-preview" />}
+        <ClerestoryBand className="hero-band" />
         <div className="scrim-left" />
         <div className="scrim-bottom" />
       </div>
+      <Cantilever className="hero-cantilever" />
       {focusKey === 'HERO' && typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv') && (
         <FocusSection focusKey="HERO-top" className="hero-top" row>
           <Focusable className="btn btn-pill hero-search" focusKey="HERO-search" onEnter={() => nav('/search')} onFocused={() => prefetchPage(source, '/search', 0)} label="Search" testId="hero-search">

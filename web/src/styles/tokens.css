@@ -1,62 +1,102 @@
-/* Taliesin tokens for evsiu Cinema (exact values from the brief). Night is the default. */
+/* Taliesin tokens for evsiu Cinema. Night ("Midnight", the default) is Taliesin at dusk since round 11: walnut and
+   umber darks instead of blue-black, plaster-cream ink, and Wright's own palette as named accents. Every text token is
+   ≥ 4.5:1 on bg / bg2 / surface / well (tests/unit/r8-ui.test.ts checks the hex values in the two theme blocks). */
+
+/* Wright's palette, the same in both themes (fills, art glass, ornament — not text unless noted) */
+:root {
+  --cherokee: #b0432b; /* Taliesin / Cherokee red: the signature tile, the active marker */
+  --cherokee-deep: #7e2e1c;
+  --prairie-ochre: #c8923a;
+  --prairie-sage: #8e9a6a;
+  --oak: #b98a5a; /* honey oak: slats, frames */
+  --verdigris: #5f9c8c; /* copper patina */
+  --plaster: #efe5d3;
+  /* the always-dark room (player, on-art badges, scrims over artwork) — walnut, whatever the theme */
+  --night: #16110d;
+  --night-rgb: 22, 17, 13;
+  --night2-rgb: 27, 21, 17;
+  --night-surface-rgb: 36, 28, 22;
+  --night-deep-rgb: 10, 8, 6;
+  /* art glass: the muted panes and the lead (came) between them */
+  --glass-red: #a9472f;
+  --glass-ochre: #c4943f;
+  --glass-sage: #8a9668;
+  --glass-clear: rgba(239, 229, 211, 0.1);
+  --came-lead: #0d0a08;
+}
+
 :root,
 :root[data-theme='night'] {
-  --bg: #0e0f14;
-  --bg2: #13141a;
-  --surface: #1b1c23;
-  --well: #24252d;
-  --line: #2d2e37;
-  --line2: #404149;
-  --ink: #f5f1ea;
-  --ink1: #e6e1d7;
-  --ink2: #afa99b;
-  --ink3: #8f9098; /* round 8: was #6e6f77 (3.8:1) — now ≥ 4.5:1 on bg, surface and well */
-  --seal: #db8675;
-  --media: #4da6b5;
-  --wood: #b16456;
-  --ok: #9da073;
-  --wait: #e3b270;
-  --info: #95afb7;
-  --err: #cb484c;
-  --on-ink: #0e0f14;
-  --scrim: 14, 15, 20; /* rgb of bg for scrims */
-  --glass-bg: rgba(255, 255, 255, 0.12);
-  --glass-dark: rgba(14, 15, 20, 0.42);
-  --glass-line-a: rgba(255, 255, 255, 0.45);
-  --glass-line-b: rgba(255, 255, 255, 0.06);
-  --glass-line-c: rgba(255, 255, 255, 0.22);
-  --shadow: 0 12px 40px rgba(0, 0, 0, 0.28);
-  --shadow-deep: 0 24px 60px rgba(0, 0, 0, 0.6);
+  --bg: #16110d; /* walnut-black */
+  --bg2: #1b1511;
+  --surface: #241c16; /* umber */
+  --well: #2e251e;
+  --line: #3b3027;
+  --line2: #554639;
+  --ink: #f4ecdf; /* plaster */
+  --ink1: #e6dccb;
+  --ink2: #b9ab95;
+  --ink3: #a29482; /* 5.1:1 on well, 6.3:1 on bg */
+  --seal: #e07d60; /* Cherokee red, lit: text-safe (5.2:1 on well) */
+  --media: #74b3a1; /* verdigris */
+  --wood: #c79a68; /* oak */
+  --ok: #a9b083; /* prairie sage */
+  --wait: #ddb066; /* prairie ochre */
+  --info: #a3c0b7;
+  --err: #e8735f;
+  --ochre: #d3a24e;
+  --sage: #a3ae80;
+  --on-ink: #16110d;
+  --scrim: 22, 17, 13; /* rgb of bg for scrims */
+  --came: rgba(244, 236, 223, 0.16); /* hairline rule */
+  --came-strong: rgba(244, 236, 223, 0.3);
+  --came-ring: #f4ecdf; /* the leaded focus ring */
+  --hearth: rgba(214, 120, 64, 0.2);
+  --glass-bg: rgba(255, 244, 228, 0.11);
+  --glass-dark: rgba(22, 17, 13, 0.42);
+  --glass-line-a: rgba(255, 244, 228, 0.42);
+  --glass-line-b: rgba(255, 244, 228, 0.06);
+  --glass-line-c: rgba(255, 244, 228, 0.2);
+  --shadow: 0 12px 40px rgba(8, 5, 3, 0.32);
+  --shadow-deep: 0 24px 60px rgba(8, 5, 3, 0.62);
   color-scheme: dark;
 }
 
 :root[data-theme='day'] {
-  --bg: #efe9e0;
-  --bg2: #e9e2d8;
-  --surface: #f8f5ef;
-  --well: #e5ded4;
-  --line: #d5cdc1;
-  --line2: #c4bbae;
-  --ink: #2a2b30;
-  --ink1: #3a3b41;
-  --ink2: #5b5c63;
-  --ink3: #5f6068; /* round 8: was #8e8f97 (2.7:1 on sand) */
-  --seal: #94493e;
-  --media: #0f6f80; /* round 8: 4.8:1 on sand (was 3.2) */
-  --wood: #94493e;
-  --ok: #5c6a52;
-  --wait: #6b5419;
-  --info: #2d6aa8;
-  --err: #a93a3e;
-  --on-ink: #efe9e0;
-  --scrim: 239, 233, 224;
-  --glass-bg: rgba(255, 255, 255, 0.55);
-  --glass-dark: rgba(248, 245, 239, 0.62);
-  --glass-line-a: rgba(255, 255, 255, 0.9);
-  --glass-line-b: rgba(42, 43, 48, 0.08);
-  --glass-line-c: rgba(255, 255, 255, 0.6);
-  --shadow: 0 12px 40px rgba(42, 43, 48, 0.16);
-  --shadow-deep: 0 24px 60px rgba(42, 43, 48, 0.28);
+  --bg: #ece2d0; /* warm plaster / sand */
+  --bg2: #e5dac6;
+  --surface: #f6efe3;
+  --well: #e0d4bf;
+  --line: #d0c2a9;
+  --line2: #bba98c;
+  --ink: #2a1f18; /* umber ink */
+  --ink1: #3a2d23;
+  --ink2: #5a4a3c;
+  --ink3: #5f4f41;
+  --seal: #9c3a24; /* Cherokee red: 5.4:1 on the page */
+  --media: #2b6659;
+  --wood: #8a5a30;
+  --ok: #4f5f39;
+  --wait: #6a4f14;
+  --info: #2c5f70;
+  --err: #9e2f27;
+  --ochre: #7a5512;
+  --sage: #4f5f39;
+  --on-ink: #ece2d0;
+  --scrim: 236, 226, 208;
+  --came: rgba(42, 31, 24, 0.16);
+  --came-strong: rgba(42, 31, 24, 0.32);
+  --came-ring: #2a1f18;
+  --hearth: rgba(196, 120, 60, 0.16);
+  --glass-bg: rgba(255, 252, 245, 0.55);
+  --glass-dark: rgba(246, 239, 227, 0.62);
+  --glass-line-a: rgba(255, 252, 245, 0.9);
+  --glass-line-b: rgba(42, 31, 24, 0.08);
+  --glass-line-c: rgba(255, 252, 245, 0.6);
+  --shadow: 0 12px 40px rgba(60, 40, 24, 0.16);
+  --shadow-deep: 0 24px 60px rgba(60, 40, 24, 0.28);
+  --glass-clear: rgba(255, 252, 245, 0.35);
+  --came-lead: #3a2d23;
   color-scheme: light;
 }
 

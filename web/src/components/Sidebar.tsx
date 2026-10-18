@@ -1,6 +1,7 @@
 // The glass left sidebar (tvOS 17.2+ TV app structure, Taliesin look): profile + clock, Search, Home, Movies,
 // TV Shows, Sports, Live, My List, a "Services" group of plain-text services with neutral monogram tiles (no brand
-// logos or colours), Settings at the bottom; a wood-slat edge on the right. Hidden until focus moves into it.
+// logos or colours), Settings at the bottom; a wood-slat edge on the right and
+// clerestory bands of art glass along the top and bottom (round 11). Hidden until focus moves into it.
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { SERVICES } from '../../../shared/catalog/services';
@@ -10,6 +11,7 @@ import { sidebar } from '../nav/sidebar';
 import { doesFocusableExist, Focusable, FocusSection, previousFocusKey, setFocus } from '../nav/spatial';
 import { Icon } from './Icon';
 import { ProfileAvatar } from './Avatar';
+import { ClerestoryBand } from './ArtGlass';
 
 export const NAV = [
   { path: '/search', label: 'Search', icon: 'search' },
@@ -74,6 +76,8 @@ export function Sidebar() {
     <aside className={`sidebar${open ? ' open' : ''}`} aria-label="Main" data-testid="sidebar" data-open={open ? 'true' : 'false'}>
       <div className="sb-glass" aria-hidden="true" />
       <div className="sb-slats" aria-hidden="true" />
+      <ClerestoryBand className="sb-band sb-band-top" />
+      <ClerestoryBand className="sb-band sb-band-bottom" />
       <FocusSection focusKey="SIDEBAR" className="sb-inner" as="nav">
         <Focusable {...common('SB-profile')} className="sb-profile" onEnter={() => go('/profiles')} label={`${profile?.name ?? 'Profile'}, switch profile`} testId="sb-profile">
           {profile ? <ProfileAvatar p={profile} className="sb-avatar" deferred /> : null}

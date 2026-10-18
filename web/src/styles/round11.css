@@ -1,0 +1,537 @@
+/* =================== Taliesin, round 11: Wright, clearly present =================== *
+   Tokens: tokens.css (walnut / umber / plaster; Cherokee red, prairie ochre and sage, oak, verdigris).
+   Motifs (components/ArtGlass.tsx): the clerestory band, the signature tile, the cantilever line, the leaded "came"
+   focus ring, the leaded avatar frame, drafting lettering. All of it is CSS gradients or a repeated SVG tile: no
+   filters, no backdrop blur, no animation — free on glass-lite TVs and unchanged by prefers-reduced-motion.
+   Chromium 85: no :is/:where/:has, no inset shorthand, :focus-visible never mixed into a selector list. */
+
+/* ---------- the art glass itself (generated: a 120×28 band tile and an 88×88 frame per theme) ---------- */
+:root,
+:root[data-theme='night'],
+:root[data-theme='day'] .vp {
+  --ag-band: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='28' viewBox='0 0 120 28'%3E%3Crect width='120' height='28' fill='%230d0a08'/%3E%3Cg fill='%23efe5d3' fill-opacity='0.085'%3E%3Crect x='1' y='2.5' width='28' height='23'/%3E%3Crect x='31' y='2.5' width='28' height='23'/%3E%3Crect x='61' y='2.5' width='40' height='23'/%3E%3Crect x='103' y='2.5' width='16' height='23'/%3E%3C/g%3E%3Cpath d='M21 8.5 L30 15 L39 8.5' fill='none' stroke='%230d0a08' stroke-width='3' stroke-linejoin='miter'/%3E%3Cpath d='M21 8.5 L30 15 L39 8.5' fill='none' stroke='%23c4943f' stroke-width='1.1' stroke-linejoin='miter'/%3E%3Cpath d='M24 17.5 L30 22 L36 17.5' fill='none' stroke='%230d0a08' stroke-width='3' stroke-linejoin='miter'/%3E%3Cpath d='M24 17.5 L30 22 L36 17.5' fill='none' stroke='%238a9668' stroke-width='1.1' stroke-linejoin='miter'/%3E%3Crect x='29.4' y='2' width='1.2' height='24' fill='%230d0a08'/%3E%3Crect x='26' y='2.5' width='8' height='8' fill='%230d0a08'/%3E%3Crect x='27' y='3.5' width='6' height='6' fill='%23a9472f' fill-opacity='1'/%3E%3Crect x='66' y='6' width='7' height='7' fill='%230d0a08'/%3E%3Crect x='67' y='7' width='5' height='5' fill='%238a9668' fill-opacity='1'/%3E%3Crect x='74' y='14' width='6' height='6' fill='%230d0a08'/%3E%3Crect x='75' y='15' width='4' height='4' fill='%23a9472f' fill-opacity='1'/%3E%3Crect x='90' y='5' width='6' height='6' fill='%230d0a08'/%3E%3Crect x='91' y='6' width='4' height='4' fill='%23efe5d3' fill-opacity='0.16'/%3E%3Crect x='107' y='14.5' width='7' height='7' fill='%230d0a08'/%3E%3Crect x='108' y='15.5' width='5' height='5' fill='%23c4943f' fill-opacity='1'/%3E%3C/svg%3E");
+  --ag-frame: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='88' height='88' viewBox='0 0 88 88'%3E%3Cg stroke='%23b98a5a' stroke-opacity='0.8' stroke-width='1.6' fill='none'%3E%3Cline x1='0' y1='5' x2='88' y2='5'/%3E%3Cline x1='0' y1='11' x2='88' y2='11'/%3E%3Cline x1='0' y1='77' x2='88' y2='77'/%3E%3Cline x1='0' y1='83' x2='88' y2='83'/%3E%3Cline x1='5' y1='0' x2='5' y2='88'/%3E%3Cline x1='11' y1='0' x2='11' y2='88'/%3E%3Cline x1='77' y1='0' x2='77' y2='88'/%3E%3Cline x1='83' y1='0' x2='83' y2='88'/%3E%3C/g%3E%3Crect x='5.8' y='5.8' width='4.4' height='4.4' fill='%23a9472f'/%3E%3Crect x='77.8' y='5.8' width='4.4' height='4.4' fill='%23a9472f'/%3E%3Crect x='5.8' y='77.8' width='4.4' height='4.4' fill='%23a9472f'/%3E%3Crect x='77.8' y='77.8' width='4.4' height='4.4' fill='%23a9472f'/%3E%3Crect x='14' y='6.5' width='3' height='3' fill='%23c4943f'/%3E%3Crect x='71' y='6.5' width='3' height='3' fill='%23c4943f'/%3E%3Crect x='14' y='78.5' width='3' height='3' fill='%23c4943f'/%3E%3Crect x='71' y='78.5' width='3' height='3' fill='%23c4943f'/%3E%3Crect x='6.5' y='14' width='3' height='3' fill='%238a9668'/%3E%3Crect x='78.5' y='14' width='3' height='3' fill='%238a9668'/%3E%3Crect x='6.5' y='71' width='3' height='3' fill='%238a9668'/%3E%3Crect x='78.5' y='71' width='3' height='3' fill='%238a9668'/%3E%3C/svg%3E");
+  --ag-frame-lit: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='88' height='88' viewBox='0 0 88 88'%3E%3Cg stroke='%23f4ecdf' stroke-opacity='1' stroke-width='1.6' fill='none'%3E%3Cline x1='0' y1='5' x2='88' y2='5'/%3E%3Cline x1='0' y1='11' x2='88' y2='11'/%3E%3Cline x1='0' y1='77' x2='88' y2='77'/%3E%3Cline x1='0' y1='83' x2='88' y2='83'/%3E%3Cline x1='5' y1='0' x2='5' y2='88'/%3E%3Cline x1='11' y1='0' x2='11' y2='88'/%3E%3Cline x1='77' y1='0' x2='77' y2='88'/%3E%3Cline x1='83' y1='0' x2='83' y2='88'/%3E%3C/g%3E%3Crect x='5.8' y='5.8' width='4.4' height='4.4' fill='%23a9472f'/%3E%3Crect x='77.8' y='5.8' width='4.4' height='4.4' fill='%23a9472f'/%3E%3Crect x='5.8' y='77.8' width='4.4' height='4.4' fill='%23a9472f'/%3E%3Crect x='77.8' y='77.8' width='4.4' height='4.4' fill='%23a9472f'/%3E%3Crect x='14' y='6.5' width='3' height='3' fill='%23c4943f'/%3E%3Crect x='71' y='6.5' width='3' height='3' fill='%23c4943f'/%3E%3Crect x='14' y='78.5' width='3' height='3' fill='%23c4943f'/%3E%3Crect x='71' y='78.5' width='3' height='3' fill='%23c4943f'/%3E%3Crect x='6.5' y='14' width='3' height='3' fill='%238a9668'/%3E%3Crect x='78.5' y='14' width='3' height='3' fill='%238a9668'/%3E%3Crect x='6.5' y='71' width='3' height='3' fill='%238a9668'/%3E%3Crect x='78.5' y='71' width='3' height='3' fill='%238a9668'/%3E%3C/svg%3E");
+}
+:root[data-theme='day'] {
+  --ag-band: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='28' viewBox='0 0 120 28'%3E%3Crect width='120' height='28' fill='%234a3828'/%3E%3Cg fill='%23fffaf0' fill-opacity='0.7'%3E%3Crect x='1' y='2.5' width='28' height='23'/%3E%3Crect x='31' y='2.5' width='28' height='23'/%3E%3Crect x='61' y='2.5' width='40' height='23'/%3E%3Crect x='103' y='2.5' width='16' height='23'/%3E%3C/g%3E%3Cpath d='M21 8.5 L30 15 L39 8.5' fill='none' stroke='%234a3828' stroke-width='3' stroke-linejoin='miter'/%3E%3Cpath d='M21 8.5 L30 15 L39 8.5' fill='none' stroke='%23b8862f' stroke-width='1.1' stroke-linejoin='miter'/%3E%3Cpath d='M24 17.5 L30 22 L36 17.5' fill='none' stroke='%234a3828' stroke-width='3' stroke-linejoin='miter'/%3E%3Cpath d='M24 17.5 L30 22 L36 17.5' fill='none' stroke='%236f7d4f' stroke-width='1.1' stroke-linejoin='miter'/%3E%3Crect x='29.4' y='2' width='1.2' height='24' fill='%234a3828'/%3E%3Crect x='26' y='2.5' width='8' height='8' fill='%234a3828'/%3E%3Crect x='27' y='3.5' width='6' height='6' fill='%23a53d26' fill-opacity='1'/%3E%3Crect x='66' y='6' width='7' height='7' fill='%234a3828'/%3E%3Crect x='67' y='7' width='5' height='5' fill='%236f7d4f' fill-opacity='1'/%3E%3Crect x='74' y='14' width='6' height='6' fill='%234a3828'/%3E%3Crect x='75' y='15' width='4' height='4' fill='%23a53d26' fill-opacity='1'/%3E%3Crect x='90' y='5' width='6' height='6' fill='%234a3828'/%3E%3Crect x='91' y='6' width='4' height='4' fill='%23fffaf0' fill-opacity='0.95'/%3E%3Crect x='107' y='14.5' width='7' height='7' fill='%234a3828'/%3E%3Crect x='108' y='15.5' width='5' height='5' fill='%23b8862f' fill-opacity='1'/%3E%3C/svg%3E");
+  --ag-frame: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='88' height='88' viewBox='0 0 88 88'%3E%3Cg stroke='%236b4d33' stroke-opacity='0.85' stroke-width='1.6' fill='none'%3E%3Cline x1='0' y1='5' x2='88' y2='5'/%3E%3Cline x1='0' y1='11' x2='88' y2='11'/%3E%3Cline x1='0' y1='77' x2='88' y2='77'/%3E%3Cline x1='0' y1='83' x2='88' y2='83'/%3E%3Cline x1='5' y1='0' x2='5' y2='88'/%3E%3Cline x1='11' y1='0' x2='11' y2='88'/%3E%3Cline x1='77' y1='0' x2='77' y2='88'/%3E%3Cline x1='83' y1='0' x2='83' y2='88'/%3E%3C/g%3E%3Crect x='5.8' y='5.8' width='4.4' height='4.4' fill='%23a53d26'/%3E%3Crect x='77.8' y='5.8' width='4.4' height='4.4' fill='%23a53d26'/%3E%3Crect x='5.8' y='77.8' width='4.4' height='4.4' fill='%23a53d26'/%3E%3Crect x='77.8' y='77.8' width='4.4' height='4.4' fill='%23a53d26'/%3E%3Crect x='14' y='6.5' width='3' height='3' fill='%23b8862f'/%3E%3Crect x='71' y='6.5' width='3' height='3' fill='%23b8862f'/%3E%3Crect x='14' y='78.5' width='3' height='3' fill='%23b8862f'/%3E%3Crect x='71' y='78.5' width='3' height='3' fill='%23b8862f'/%3E%3Crect x='6.5' y='14' width='3' height='3' fill='%236f7d4f'/%3E%3Crect x='78.5' y='14' width='3' height='3' fill='%236f7d4f'/%3E%3Crect x='6.5' y='71' width='3' height='3' fill='%236f7d4f'/%3E%3Crect x='78.5' y='71' width='3' height='3' fill='%236f7d4f'/%3E%3C/svg%3E");
+  --ag-frame-lit: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='88' height='88' viewBox='0 0 88 88'%3E%3Cg stroke='%232a1f18' stroke-opacity='1' stroke-width='1.6' fill='none'%3E%3Cline x1='0' y1='5' x2='88' y2='5'/%3E%3Cline x1='0' y1='11' x2='88' y2='11'/%3E%3Cline x1='0' y1='77' x2='88' y2='77'/%3E%3Cline x1='0' y1='83' x2='88' y2='83'/%3E%3Cline x1='5' y1='0' x2='5' y2='88'/%3E%3Cline x1='11' y1='0' x2='11' y2='88'/%3E%3Cline x1='77' y1='0' x2='77' y2='88'/%3E%3Cline x1='83' y1='0' x2='83' y2='88'/%3E%3C/g%3E%3Crect x='5.8' y='5.8' width='4.4' height='4.4' fill='%23a53d26'/%3E%3Crect x='77.8' y='5.8' width='4.4' height='4.4' fill='%23a53d26'/%3E%3Crect x='5.8' y='77.8' width='4.4' height='4.4' fill='%23a53d26'/%3E%3Crect x='77.8' y='77.8' width='4.4' height='4.4' fill='%23a53d26'/%3E%3Crect x='14' y='6.5' width='3' height='3' fill='%23b8862f'/%3E%3Crect x='71' y='6.5' width='3' height='3' fill='%23b8862f'/%3E%3Crect x='14' y='78.5' width='3' height='3' fill='%23b8862f'/%3E%3Crect x='71' y='78.5' width='3' height='3' fill='%23b8862f'/%3E%3Crect x='6.5' y='14' width='3' height='3' fill='%236f7d4f'/%3E%3Crect x='78.5' y='14' width='3' height='3' fill='%236f7d4f'/%3E%3Crect x='6.5' y='71' width='3' height='3' fill='%236f7d4f'/%3E%3Crect x='78.5' y='71' width='3' height='3' fill='%236f7d4f'/%3E%3C/svg%3E");
+}
+/* the player is a dark room in both themes: its cames are night cames */
+:root[data-theme='day'] .vp {
+  --came: rgba(244, 236, 223, 0.16);
+  --came-strong: rgba(244, 236, 223, 0.3);
+  --came-ring: #f4ecdf;
+  --ochre: #d3a24e;
+  --wait: #ddb066;
+}
+
+/* ---------- motif: clerestory band ---------- */
+.ag-band {
+  display: block;
+  height: 14px;
+  background-image: var(--ag-band);
+  background-repeat: repeat-x;
+  background-position: 0 0;
+  background-size: auto 100%;
+  pointer-events: none;
+}
+
+/* ---------- motif: signature tile (Wright's red square) ---------- */
+.sig-tile,
+.brand-seal,
+.row-head .row-title::before,
+.settings-section > .row-title::before,
+.sb-item.active::before,
+.hero .hero-chip::before {
+  background: var(--cherokee);
+  box-shadow: inset 0 0 0 1px rgba(255, 226, 200, 0.16), inset 0 -1px 0 rgba(0, 0, 0, 0.28);
+}
+.sig-tile {
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  flex: none;
+}
+/* section titles: the tile hangs in the gutter, so the type keeps its alignment */
+.row-head .row-title,
+.settings-section > .row-title {
+  position: relative;
+}
+.row-head .row-title::before,
+.settings-section > .row-title::before {
+  content: '';
+  position: absolute;
+  left: -1.35rem;
+  top: 50%;
+  width: 0.58rem;
+  height: 0.58rem;
+  margin-top: -0.26rem;
+}
+.seasonal-row.decorated .row-title::before {
+  display: none; /* the season's ornament is its marker */
+}
+@media (max-width: 760px) {
+  .row-head .row-title::before,
+  .settings-section > .row-title::before {
+    left: -0.72rem;
+    width: 0.38rem;
+    height: 0.38rem;
+    margin-top: -0.17rem;
+  }
+}
+
+/* ---------- motif: cantilever line (node + long hairline + a short soffit line) ---------- */
+.cantilever,
+.page-title::after {
+  display: block;
+  height: 7px;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--cherokee), var(--cherokee)) 0 0 / 7px 7px no-repeat,
+    linear-gradient(90deg, var(--came-strong), var(--came) 45%, var(--came)) 0 3px / 100% 1px no-repeat,
+    linear-gradient(90deg, var(--came-strong), rgba(0, 0, 0, 0)) 7px 6px / 22rem 1px no-repeat;
+}
+.page-title {
+  position: relative;
+}
+.page-title::after {
+  content: '';
+  position: absolute;
+  left: var(--gutter);
+  right: 0;
+  bottom: -0.9rem;
+}
+.curated-head .page-title::after {
+  display: none;
+}
+
+/* the came class (sb-heading, section-title): a Cherokee node, and in the content it runs on to the screen edge */
+.came::after {
+  background: var(--cherokee);
+  width: 6px;
+  height: 6px;
+  top: -2.5px;
+}
+.came::before {
+  background: linear-gradient(90deg, var(--came-strong), var(--came) 50%);
+}
+.section-title.came::before {
+  right: calc(-1 * var(--gutter));
+}
+
+/* ---------- drafting lettering: wide-tracked capitals for eyebrows and labels ---------- */
+.row-head .row-note,
+.info-grid h3,
+.details-col h3,
+.hub-kicker,
+.curated-head .kicker,
+.sb-heading {
+  font-family: var(--font-display);
+  font-weight: 500;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+.row-head .row-note {
+  font-size: 0.74rem;
+  color: var(--ink2);
+}
+html.layout-tv .row-head .row-note {
+  font-size: 0.8rem;
+}
+
+/* ---------- motif: the leaded came focus ring (double hairline, square nodes, one Cherokee jewel) ---------- */
+.came-ring,
+.fx-lift::after,
+.details-col::after {
+  border: 1px solid var(--came-ring);
+  outline: 1px solid var(--came-ring);
+  outline-offset: -4px;
+  background:
+    linear-gradient(var(--cherokee), var(--cherokee)) 0 0 / 7px 7px no-repeat,
+    linear-gradient(var(--came-ring), var(--came-ring)) 100% 0 / 7px 7px no-repeat,
+    linear-gradient(var(--came-ring), var(--came-ring)) 0 100% / 7px 7px no-repeat,
+    linear-gradient(var(--came-ring), var(--came-ring)) 100% 100% / 7px 7px no-repeat;
+  background-origin: border-box;
+  pointer-events: none;
+}
+.fx-lift::after,
+.details-col::after {
+  content: '';
+  position: absolute;
+  top: -7px;
+  left: -7px;
+  right: -7px;
+  bottom: -7px;
+  z-index: 6;
+  opacity: 0; /* appears with the focus, no fade (it lives in the card's own layer) */
+}
+html.kbd .fx.is-focused .fx-lift::after,
+html.kbd .details-col.is-focused::after {
+  opacity: 1;
+}
+.fx:focus-visible .fx-lift::after {
+  opacity: 1;
+}
+/* cards without the focus engine (episodes, genre tiles): the same double hairline, inside the art */
+.card-art::after {
+  box-shadow: inset 0 0 0 1px var(--came-ring), inset 0 0 0 4px rgba(var(--night-rgb), 0.55), inset 0 0 0 5px var(--came-ring);
+}
+
+/* ---------- Sidebar: clerestory bands top and bottom, warmer oak slats, the active item's tile ---------- */
+.sb-band {
+  position: absolute;
+  left: 0;
+  right: 12px;
+  height: 20px;
+  opacity: 0.92;
+}
+.sb-band-top {
+  top: 0;
+}
+.sb-band-bottom {
+  bottom: 0;
+}
+.sb-band::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--came-strong);
+}
+.sb-band-top::after {
+  bottom: -4px;
+}
+.sb-band-bottom::after {
+  top: -4px;
+}
+.sb-slats {
+  width: 12px;
+  opacity: 0.62;
+  background: repeating-linear-gradient(90deg, var(--oak) 0 2px, rgba(0, 0, 0, 0) 2px 4px, rgba(199, 154, 104, 0.35) 4px 5px, rgba(0, 0, 0, 0) 5px 6px);
+}
+.sb-inner {
+  padding-top: 3.2rem;
+  padding-bottom: 2.6rem;
+}
+.sb-item.active {
+  background: rgba(244, 236, 223, 0.08);
+}
+:root[data-theme='day'] .sb-item.active {
+  background: rgba(42, 31, 24, 0.07);
+}
+.sb-item.active::before {
+  left: -1.05rem;
+  top: 50%;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-top: -0.25rem;
+}
+.sb-heading {
+  font-size: 0.74rem;
+  letter-spacing: 0.24em;
+}
+.sb-mono {
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px var(--line2), inset 0 -2px 0 rgba(176, 67, 43, 0.55);
+}
+
+/* ---------- Hero: an eave line under the actions and a clerestory band behind the bottom scrim ---------- */
+.hero-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(9.2rem + 7px);
+  height: 18px;
+  opacity: 0.75;
+}
+.hero-cantilever {
+  position: absolute;
+  z-index: 1;
+  left: var(--gutter);
+  right: 0;
+  bottom: 9.2rem;
+}
+.hero .scrim-left,
+.hero .scrim-bottom {
+  z-index: 1; /* the band sits under both scrims, so it fades out toward the text */
+}
+/* only the full-height heroes (Home, Movies, Shows) have the room below the actions */
+.hero-band,
+.hero-cantilever {
+  display: none;
+}
+.home .hero-band,
+.home .hero-cantilever,
+.catalog .hero-band,
+.catalog .hero-cantilever {
+  display: block;
+}
+@media (max-width: 760px) {
+  .home .hero-cantilever,
+  .catalog .hero-cantilever {
+    display: none;
+  }
+  .home .hero-band,
+  .catalog .hero-band {
+    bottom: 0;
+    height: 9px;
+    opacity: 0.55;
+  }
+}
+/* the eyebrow ("#1 on Netflix"): drafting lettering after a signature tile, not a glass pill */
+.hero .hero-chip,
+:root[data-theme='day'] .hero .hero-chip {
+  position: relative;
+  padding: 0 0 0 1.25rem;
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  border-radius: 0;
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 0.82rem;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--ink1);
+}
+html.layout-tv .hero .hero-chip {
+  font-size: 0.9rem;
+}
+.hero .hero-chip::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-top: -0.3rem;
+}
+/* the key light over the art: warm lamplight, not daylight */
+.hero-art::after,
+.title-backdrop::after {
+  background: radial-gradient(ellipse 60% 55% at 72% 34%, rgba(214, 140, 72, 0.12), rgba(214, 140, 72, 0) 70%);
+}
+
+/* ---------- Title page: the details as a Prairie table (hairline cames, a long rule above and below) ---------- */
+.info-grid {
+  position: relative;
+  gap: 0;
+  padding: 1.3rem var(--gutter) 1.4rem;
+  margin-top: 0.4rem;
+}
+.info-grid::before,
+.info-grid::after {
+  content: '';
+  position: absolute;
+  left: var(--gutter);
+  right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, var(--came-strong), var(--came) 50%);
+}
+.info-grid::before {
+  top: 0;
+}
+.info-grid::after {
+  bottom: 0;
+}
+.details-col,
+html.kbd .details-col.is-focused {
+  position: relative;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  padding: 0.3rem 1.6rem 0.4rem;
+  border-left: 1px solid var(--came);
+}
+.details-col:first-child {
+  border-left: 0;
+  padding-left: 0;
+}
+.details-col::after {
+  top: -0.5rem;
+  bottom: -0.5rem;
+  left: 0.6rem;
+  right: 0.6rem;
+}
+.details-col:first-child::after {
+  left: -0.9rem;
+}
+.info-grid h3,
+.details-col h3 {
+  font-size: 0.74rem;
+  letter-spacing: 0.22em;
+  color: var(--ink3);
+}
+.details-col h3:first-child::before {
+  content: '';
+  display: inline-block;
+  width: 0.42rem;
+  height: 0.42rem;
+  margin-right: 0.55rem;
+  vertical-align: 0.08em;
+  background: var(--prairie-ochre);
+}
+.source-col h3::before {
+  background: var(--cherokee);
+}
+@media (max-width: 760px) {
+  .details-col {
+    border-left: 0;
+    padding-left: 0;
+    padding-right: 0;
+  }
+}
+
+/* ---------- Who's watching: avatars as leaded art-glass panels, a hearth behind them ---------- */
+.profiles-page .profile-avatar {
+  overflow: visible;
+}
+.profiles-page .profile-avatar::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: -20px;
+  left: -20px;
+  right: -20px;
+  bottom: -20px;
+  border: 20px solid transparent;
+  border-image-source: var(--ag-frame);
+  border-image-slice: 22;
+  border-image-width: 20px;
+  border-image-repeat: stretch;
+  pointer-events: none;
+}
+.profiles-page .profile.add .profile-avatar::before {
+  opacity: 0.5;
+}
+/* focus: the tile lifts inside its frame and the cames catch the light (no ring, no shadow animation) */
+html.kbd .profiles-page .profile.is-focused .profile-avatar,
+.profiles-page .profile:hover .profile-avatar {
+  box-shadow: 0 30px 50px rgba(8, 5, 3, 0.5);
+}
+.profiles-page .profile:focus-visible .profile-avatar {
+  box-shadow: 0 30px 50px rgba(8, 5, 3, 0.5);
+}
+html.kbd .profiles-page .profile.is-focused .profile-avatar::before,
+.profiles-page .profile:hover .profile-avatar::before {
+  border-image-source: var(--ag-frame-lit);
+  opacity: 1;
+}
+.profiles-page .profile:focus-visible .profile-avatar::before {
+  border-image-source: var(--ag-frame-lit);
+  opacity: 1;
+}
+.profiles-band {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 22px;
+  opacity: 0.9;
+}
+.profiles-band::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -5px;
+  height: 1px;
+  background: var(--came-strong);
+}
+/* the hearth: one steady warm glow low behind the avatars; a cool sage pool drifts in the far corner */
+.profiles-page::before {
+  left: 50%;
+  top: 50%;
+  width: 110vmax;
+  height: 70vmax;
+  margin-left: -55vmax;
+  margin-top: -30vmax;
+  opacity: 1;
+  background: radial-gradient(ellipse 50% 50% at 50% 50%, var(--hearth) 0%, rgba(214, 120, 64, 0.06) 45%, rgba(214, 120, 64, 0) 70%);
+  animation: none;
+}
+.profiles-page::after {
+  background: radial-gradient(circle, rgba(142, 154, 106, 0.16) 0%, rgba(142, 154, 106, 0) 62%);
+}
+.profiles-brand .brand-seal {
+  width: 0.8rem;
+  height: 0.8rem;
+}
+.profiles-title {
+  letter-spacing: 0.02em;
+}
+@media (max-width: 760px) {
+  .profiles-page .profile-avatar::before {
+    top: -12px;
+    left: -12px;
+    right: -12px;
+    bottom: -12px;
+    border-width: 12px;
+    border-image-width: 12px;
+  }
+}
+
+/* ---------- Spinners and empty states: the Coonley rings in Wright's primaries ---------- */
+.spinner .coonley .cr-value {
+  stroke: var(--seal);
+}
+.spinner .coonley .cr-thin {
+  stroke: var(--ochre);
+}
+.spinner .coonley .cr-core {
+  fill: var(--media);
+}
+.state-mark {
+  box-shadow: none;
+  background: radial-gradient(circle, var(--cherokee) 0 20%, rgba(0, 0, 0, 0) 21% 37%, var(--prairie-ochre) 38% 42%, rgba(0, 0, 0, 0) 43% 62%, var(--line2) 63% 66%, rgba(0, 0, 0, 0) 67%);
+}
+.state-blocked .state-mark {
+  background: radial-gradient(circle, var(--prairie-ochre) 0 20%, rgba(0, 0, 0, 0) 21% 37%, var(--prairie-sage) 38% 42%, rgba(0, 0, 0, 0) 43% 62%, var(--line2) 63% 66%, rgba(0, 0, 0, 0) 67%);
+}
+
+/* ---------- Player: gold-leaf progress, sage chapter marks, a clerestory over the transport ---------- */
+.vp-fill {
+  background: var(--wait);
+}
+.vp-seg {
+  background: rgba(163, 174, 128, 0.42);
+}
+.vp-bottom::before {
+  content: '';
+  position: absolute;
+  top: -1.1rem;
+  left: 2.2rem;
+  width: 12rem;
+  height: 7px;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--cherokee), var(--cherokee)) 0 0 / 7px 7px no-repeat,
+    linear-gradient(90deg, rgba(244, 236, 223, 0.5), rgba(244, 236, 223, 0)) 7px 3px / 100% 1px no-repeat;
+}
+.vp-strip-tab.on {
+  box-shadow: inset 0 -2px 0 var(--cherokee);
+}
+
+/* ---------- Collections: squarer tiles, a came ring on focus (html: outranks the lazily loaded seasonal.css) ---------- */
+html .collection-tile,
+html .seasonal-hub-tile {
+  position: relative;
+  border-radius: 6px;
+}
+html .collection-tile.is-focused,
+html .seasonal-hub-tile.is-focused {
+  box-shadow: 0 0 0 3px var(--bg), 0 0 0 4px var(--came-ring);
+}
+html .hub-kicker {
+  font-size: 0.7rem;
+  letter-spacing: 0.24em;
+}
+
+/* ---------- Settings: hanging tiles on the section heads (above), an eave under the page title ---------- */
+.settings-page .page-title {
+  margin-bottom: 1.6rem;
+}
