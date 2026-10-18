@@ -57,8 +57,25 @@ export interface WatchTogether {
   pause(): Promise<void>;
   unpause(): Promise<void>;
   seek(positionSec: number): Promise<void>;
+  /** SyncPlay readiness (live): buffered enough after a seek / join / stall, or stalled — the group waits on it */
+  ready?(positionSec: number, isPlaying: boolean): Promise<void>;
+  buffering?(positionSec: number, isPlaying: boolean): Promise<void>;
+  /** the group this device is in (shared across players: the next episode keeps it) */
+  current?(): WatchGroup | null;
   /** group state changes + commands from other members */
-  subscribe(cb: (e: { type: 'pause' | 'unpause' | 'seek' | 'group'; positionSec?: number; group?: WatchGroup; from?: string }) => void): () => void;
+  subscribe(cb: (e: TogetherEvent) => void): () => void;
+}
+
+export interface TogetherEvent {
+  type: 'pause' | 'unpause' | 'seek' | 'group';
+  positionSec?: number;
+  /** type 'group': the group now (null = this device is no longer in one) */
+  group?: WatchGroup | null;
+  /** who did it, when known (a member joining / leaving; the demo's commands) */
+  from?: string;
+  change?: 'joined' | 'left' | 'ended';
+  /** our own command coming back from the server (applied, not announced) */
+  echo?: boolean;
 }
 
 /** Where a title stands relative to the NAS. Always rendered as mark + word, never color alone. */
@@ -93,6 +110,8 @@ export interface UserState {
   played?: boolean;
   inMyList?: boolean;
   rating?: Rating;
+  /** live: a "Notify me when it's ready" watch is pending for this profile (title page offers Cancel) */
+  notify?: boolean;
 }
 
 export type Rating = 'down' | 'up' | 'love';
@@ -226,6 +245,8 @@ export interface Profile {
   hasPin: boolean;
   /** how this profile unlocks: an app PIN (4–8 digits, kept by evsiu Cinema), the Jellyfin password, or nothing */
   pinKind?: 'pin' | 'password' | 'none';
+  /** an app PIN's length when known (4–8): the PIN pad submits by itself at that length; otherwise OK submits */
+  pinLength?: number;
 }
 
 // ---------- round 5: profiles & sharing ----------
@@ -356,6 +377,8 @@ export interface RowItem {
   caption?: string;
   /** Top 10 rows from an official chart: the published position (else the row position is the rank) */
   rank?: number;
+  /** this item can be removed from its row (an in-progress title in Up Next: DELETE /api/continue/:id) */
+  removable?: boolean;
 }
 
 export interface Row {
@@ -585,8 +608,10 @@ export interface PlaybackSession {
   trickplay?: Omit<Trickplay, 'url'>;
   next?: { titleId: string; episodeId: string; label: string; still: ImageRef };
   quality: string;
-  /** trailers, extras, live channels: no resume/progress reporting */
+  /** trailers, extras, live channels: no resume point is written (the stop is still reported) */
   ephemeral?: boolean;
+  /** a trailer / preview play: never counted against the profile's screen limit; reports only its stop */
+  preview?: boolean;
   lane?: Lane;
   /** what reaches the screen and speakers, in words, plus why */
   qualityPath?: QualityPath;
@@ -684,6 +709,8 @@ export interface Download {
 export interface AppNotification {
   id: string;
   titleId: string;
+  /** the title's kind, so the link opens /title/<kind>/<id> without guessing from the id */
+  kind?: TitleKind;
   message: string;
   at: string;
   read: boolean;
@@ -698,6 +725,15 @@ export interface CinemaSource {
   setAppPin?(profileId: string, password: string, pin?: string): Promise<void>;
   currentProfile(): Profile | null;
   logout(): void;
+  /**
+   * Scoped admin elevation (Add profile / Manage profiles from Who's watching): sign the admin profile in on a
+   * separate, in-memory admin session used only for admin calls — the device's viewer (if any) stays signed in.
+   */
+  elevateAdmin?(profileId: string, secret?: string): Promise<Profile>;
+  /** end the scoped admin session (leaving the manage screens) */
+  endAdmin?(): void;
+  /** the admin profile of the current scoped elevation, if any */
+  elevatedAdmin?(): Profile | null;
 
   getHome(): Promise<HomeData>;
   /** Movies / TV Shows pages: the merged catalog filtered by media type */
@@ -790,6 +826,10 @@ export interface CinemaSource {
   getDownloads(): Download[];
   queueDownload(d: Omit<Download, 'progress' | 'state'>): void;
   removeDownload(titleId: string, episodeId?: string): void;
+
+  /** live: "Notify me when it's ready" (a BFF watch; in-app and Web Push) and its cancel (DELETE /api/notify/:id) */
+  notifyWhenReady?(title: TitleSummary, opts?: { lane?: Lane; season?: number; episodeId?: string }): Promise<'push' | 'in-app'>;
+  cancelNotify?(titleId: string): Promise<void>;
 
   notifications(): AppNotification[];
   markNotificationsRead(): void;

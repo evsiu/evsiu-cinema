@@ -230,3 +230,14 @@ export function describeQualityPath(src: SourceInfo, plan: PlaybackPlan, caps: M
   if (caps.networkCapMbps && (src.bitrateMbps ?? 0) * 1.6 > caps.networkCapMbps * 0.8) why.push(`This TV's Ethernet port tops out around ${caps.networkCapMbps} Mbps; this file's peaks can exceed it, so use Wi-Fi 6 or an external player with gigabit for remuxes.`);
   return { decision: plan.decision, line: warning ? `${line} · ⚠ ${warning}` : line, why, ...(offer ? { offer, warning } : {}) };
 }
+
+/**
+ * "Play the 4K version instead" for an 8K file on a smaller screen (audit fix: it always navigated to lane=now, which
+ * replays the same 8K file when that IS the Play-now version). Only a Best-quality (8K) play has a different
+ * version to switch to — the Play-now lane, which plays or requests the regular 4K copy. On the Play-now lane the
+ * server already picked the largest version this screen decodes, so there is no other version to offer.
+ */
+export function fourKOffer(s: { titleId: string; lane?: 'now' | 'best'; qualityPath?: { offer?: string } }): { path: string } | null {
+  if (s.qualityPath?.offer !== 'request-4k' || s.lane !== 'best') return null;
+  return { path: `/play/${encodeURIComponent(s.titleId)}?lane=now` };
+}

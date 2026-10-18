@@ -78,3 +78,32 @@ export class Prewarmer {
     return result;
   }
 }
+
+/**
+ * "Download titles in the background from Continue Watching" (Settings, explicit opt-in, default off): what Home's
+ * Continue Watching / Up Next rows ask the NAS to fetch — an episode that isn't on the NAS (evicted, or the next one
+ * of a show in progress) and a film in progress that was evicted. Only items already on those rows; nothing from
+ * browsing. Shows are only ever fetched one episode at a time (the BFF refuses season pre-warms).
+ */
+export function continuePrewarmTargets(rows: { id: string; items: { title: { id: string; kind: string; availability: { state: string } }; episode?: { id: string; season: number; availability: { state: string } } }[] }[]): { titleId: string; episodeId?: string; season?: number }[] {
+  const out: { titleId: string; episodeId?: string; season?: number }[] = [];
+  const seen = new Set<string>();
+  for (const r of rows) {
+    if (r.id !== 'continue' && r.id !== 'upnext') continue;
+    for (const it of r.items) {
+      const t = it.title;
+      if (t.kind === 'show') {
+        const ep = it.episode;
+        if (!ep || ep.availability.state !== 'ondemand' || !ep.id.startsWith('tmdbep-')) continue;
+        const k = `${t.id}:${ep.id}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push({ titleId: t.id, episodeId: ep.id, season: ep.season });
+      } else if (t.availability.state === 'ondemand' && !seen.has(t.id)) {
+        seen.add(t.id);
+        out.push({ titleId: t.id });
+      }
+    }
+  }
+  return out;
+}

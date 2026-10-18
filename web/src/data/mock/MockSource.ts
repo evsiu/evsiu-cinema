@@ -206,6 +206,7 @@ export class MockSource implements CinemaSource {
 
   logout(): void {
     this.profile = null;
+    this.elevated = null;
     save('profile', null);
   }
 
@@ -243,7 +244,7 @@ export class MockSource implements CinemaSource {
       st.resume['m-bolt'] = { titleId: 'm-bolt', positionSec: 20, durationSec: REEL_SEC, lastPlayed: ago(2) };
       st.myList = ['s-fernway', 'm-pinwheel'];
     }
-    st.notifications.push({ id: 'n-seed', titleId: 'm-fennel', message: 'Fennel & Frost is ready to watch', at: ago(20), read: false });
+    st.notifications.push({ id: 'n-seed', titleId: 'm-fennel', kind: 'movie', message: 'Fennel & Frost is ready to watch', at: ago(20), read: false });
     this.persist(st, p);
     return st;
   }
@@ -750,7 +751,7 @@ export class MockSource implements CinemaSource {
           job.done = true;
           this.jobs.delete(key);
           if (this.st) {
-            this.st.notifications.unshift({ id: `n-${Date.now()}`, titleId: t.id, message: `${t.title} is ready to watch`, at: new Date().toISOString(), read: false });
+            this.st.notifications.unshift({ id: `n-${Date.now()}`, titleId: t.id, kind: t.kind, message: `${t.title} is ready to watch`, at: new Date().toISOString(), read: false });
             this.persist();
           }
         }
@@ -879,7 +880,7 @@ export class MockSource implements CinemaSource {
       itemId: `${id}:${extra ?? 'live'}`, titleId: id, playSessionId: `mock-${Date.now()}`, mediaSourceId: 'ms-adhoc', url: REEL, protocol: 'direct',
       startSec, durationSec: REEL_SEC, title, subtitle, segments: [], chapters: [], audioTracks: [{ index: 1, label: 'English · Stereo', language: 'en', isDefault: true }],
       subtitleTracks: [{ index: 3, label: 'English', language: 'en', url: vttEn }], trickplay: { urlTemplate: trickSprite, width: 160, height: 90, tileCols: 10, tileRows: 6, intervalSec: 1, count: 60 },
-      quality: 'Direct Play · test reel', ephemeral: true, live,
+      quality: 'Direct Play · test reel', ephemeral: true, live, ...(extra === 'trailer' ? { preview: true } : {}),
     };
   }
 
@@ -1152,24 +1153,49 @@ export class MockSource implements CinemaSource {
   }
 
   // ---------- round 5: profiles, invites, progress ledger, security ----------
+  /** scoped admin elevation (as LiveSource): the admin acts on the manage screens, the viewer stays signed in */
+  private elevated: Profile | null = null;
+  private get adminActor(): Profile | null {
+    return this.elevated ?? this.profile;
+  }
+  async elevateAdmin(profileId: string, secret?: string): Promise<Profile> {
+    await this.lat(150, 300);
+    const stored = this.admin.find(profileId);
+    if (!stored) throw new Error('Unknown profile');
+    if (!this.admin.checkPin(stored, secret)) {
+      this.admin.log(null, 'login', profileId, false, { reason: 'wrong PIN', scope: 'admin' });
+      throw new Error('Wrong PIN');
+    }
+    const p = this.admin.list().find((x) => x.id === profileId)!;
+    if (!p.isAdmin) throw new Error('Only the admin profile can manage profiles');
+    this.admin.log(p, 'login', undefined, true, { scope: 'admin' });
+    this.elevated = this.profile?.id === p.id ? null : p;
+    return p;
+  }
+  endAdmin(): void {
+    this.elevated = null;
+  }
+  elevatedAdmin(): Profile | null {
+    return this.elevated;
+  }
   async adminProfiles(): Promise<AdminProfile[]> {
     await this.lat();
-    this.admin.requireAdmin(this.profile);
+    this.admin.requireAdmin(this.adminActor);
     return this.admin.adminList();
   }
   async createProfile(p: NewProfileInput): Promise<AdminProfile> {
     await this.lat(200, 400);
-    return this.admin.create(this.admin.requireAdmin(this.profile), p);
+    return this.admin.create(this.admin.requireAdmin(this.adminActor), p);
   }
   async updateProfile(id: string, patch: ProfilePatch): Promise<AdminProfile> {
     await this.lat(120, 250);
-    const r = this.admin.update(this.admin.requireAdmin(this.profile), id, patch);
+    const r = this.admin.update(this.admin.requireAdmin(this.adminActor), id, patch);
     if (this.profile?.id === id) this.profile = { ...this.profile, ...this.admin.list().find((x) => x.id === id)! };
     return r;
   }
   async deleteProfile(id: string): Promise<LedgerExportFile> {
     await this.lat(200, 400);
-    const me = this.admin.requireAdmin(this.profile);
+    const me = this.admin.requireAdmin(this.adminActor);
     const st = load<ProfileState | null>(`state.${id}`, null);
     const victim = this.admin.find(id);
     const exp = exportRows(id, st ? this.ledgerRows(id, st) : [], victim?.name);
@@ -1179,11 +1205,11 @@ export class MockSource implements CinemaSource {
   }
   async setProfileImage(id: string, pngDataUrl: string | null): Promise<Profile> {
     await this.lat(150, 300);
-    const me = this.profile;
+    const me = this.adminActor;
     if (!me) throw new Error('Not signed in');
     if (me.id !== id) this.admin.requireAdmin(me);
     const p = this.admin.setImage(me, id, pngDataUrl);
-    if (me.id === id) this.profile = { ...me, image: p.image };
+    if (this.profile?.id === id) this.profile = { ...this.profile, image: p.image };
     return p;
   }
   private baseUrl(): string {
@@ -1197,16 +1223,16 @@ export class MockSource implements CinemaSource {
   }
   async createInvite(o: { label?: string; hours: number; maxUses: number; kidsMax?: string | null; limits?: ProfileLimits }): Promise<CreatedInvite> {
     await this.lat();
-    return this.admin.createInvite(this.admin.requireAdmin(this.profile), o, this.baseUrl());
+    return this.admin.createInvite(this.admin.requireAdmin(this.adminActor), o, this.baseUrl());
   }
   async listInvites(): Promise<Invite[]> {
     await this.lat();
-    this.admin.requireAdmin(this.profile);
+    this.admin.requireAdmin(this.adminActor);
     return this.admin.listInvites();
   }
   async revokeInvite(id: string): Promise<void> {
     await this.lat();
-    this.admin.revokeInvite(this.admin.requireAdmin(this.profile), id);
+    this.admin.revokeInvite(this.admin.requireAdmin(this.adminActor), id);
   }
   async inviteInfo(code: string): Promise<InvitePublic> {
     await this.lat();
@@ -1281,7 +1307,7 @@ export class MockSource implements CinemaSource {
 
   async protectedTitles(): Promise<ProtectedTitleView[]> {
     await this.lat();
-    this.admin.requireAdmin(this.profile);
+    this.admin.requireAdmin(this.adminActor);
     const profiles = this.admin.list();
     const rows: LedgerRow[] = [];
     for (const p of profiles) {
@@ -1299,33 +1325,33 @@ export class MockSource implements CinemaSource {
 
   async auditLog(): Promise<AuditEntry[]> {
     await this.lat();
-    this.admin.requireAdmin(this.profile);
+    this.admin.requireAdmin(this.adminActor);
     return this.admin.auditLog();
   }
 
   async twoFactorStatus(): Promise<TwoFactorStatus> {
-    return this.admin.twoFactor(this.profile);
+    return this.admin.twoFactor(this.adminActor);
   }
   async startTwoFactor(): Promise<TwoFactorSetup> {
     await this.lat();
-    if (!this.profile?.isAdmin) throw new CodedError('Two-factor authentication is for the admin profile', undefined, 403);
+    if (!this.adminActor?.isAdmin) throw new CodedError('Two-factor authentication is for the admin profile', undefined, 403);
     const secret = 'EVSIUDEMOEVSIUDEMOEVSIUDEMO2345';
-    return { secret, uri: `otpauth://totp/evsiu%20Cinema:${encodeURIComponent(this.profile.name)}?secret=${secret}&issuer=evsiu%20Cinema&algorithm=SHA1&digits=6&period=30` };
+    return { secret, uri: `otpauth://totp/evsiu%20Cinema:${encodeURIComponent(this.adminActor.name)}?secret=${secret}&issuer=evsiu%20Cinema&algorithm=SHA1&digits=6&period=30` };
   }
   async confirmTwoFactor(code: string): Promise<TwoFactorStatus> {
     await this.lat();
-    if (!this.profile) throw new Error('Not signed in');
-    return this.admin.enrolTotp(this.profile, code);
+    if (!this.adminActor) throw new Error('Not signed in');
+    return this.admin.enrolTotp(this.adminActor, code);
   }
   async verifyTwoFactor(code: string): Promise<TwoFactorStatus> {
     await this.lat();
-    if (!this.profile) throw new Error('Not signed in');
-    return this.admin.verifyTotp(this.profile, code);
+    if (!this.adminActor) throw new Error('Not signed in');
+    return this.admin.verifyTotp(this.adminActor, code);
   }
   async disableTwoFactor(code: string): Promise<TwoFactorStatus> {
     await this.lat();
-    if (!this.profile) throw new Error('Not signed in');
-    return this.admin.disableTotp(this.profile, code);
+    if (!this.adminActor) throw new Error('Not signed in');
+    return this.admin.disableTotp(this.adminActor, code);
   }
   /** the demo has no head store; e2e tests read the hints */
   hintPlay(titleId: string, episodeId?: string): void {

@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { getTitleCached, invalidateTitles } from '../data/prefetch';
+import { getTitleCached, invalidateTitle, invalidateTitles } from '../data/prefetch';
+import { titlePollActive, titlePollDelayMs } from '../../../shared/prepare-budget';
+import { TrailerOverlay } from '../components/TrailerOverlay';
+import { titleTrailer } from '../../../shared/links';
 import { PLAY_FOCUS_DWELL_MS } from '../../../shared/prewarm';
 import { fastLoad, preloadHls, warmPlay } from '../player/warmup';
 import { Modal } from '../components/ui';
@@ -26,16 +29,32 @@ export function TitlePage() {
   const kind = (type === 'show' ? 'show' : 'movie') as TitleKind;
   const { source } = useApp();
   const { data, error, reload } = useData(() => getTitleCached(source, kind, id!), [kind, id], pageKeys.title(kind, id!));
-  // while a request (or a background pre-warm) is under way, keep the availability mark live
+  // while the title is actually being fetched (requested / preparing — never just On demand), keep the availability
+  // mark live: this title only (the rest of the title cache stays), backing off 3 s → 30 s, paused while the page is
+  // hidden, stopped on unmount
   const state = data?.availability.state;
   useEffect(() => {
-    if (state !== 'ondemand' && state !== 'requested' && state !== 'preparing') return;
-    const t = setInterval(() => {
-      invalidateTitles();
-      reload();
-    }, 3000);
-    return () => clearInterval(t);
-  }, [state, reload]);
+    if (!titlePollActive(state)) return;
+    let attempt = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      clearTimeout(timer);
+      if (document.visibilityState === 'hidden') return;
+      timer = setTimeout(() => {
+        invalidateTitle(kind, id!);
+        reload();
+        attempt++;
+        schedule();
+      }, titlePollDelayMs(attempt));
+    };
+    const onVis = () => (document.visibilityState === 'hidden' ? clearTimeout(timer) : schedule());
+    schedule();
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [state, kind, id, reload]);
   // round 9: the hero is drawn at once from the card's summary while the details load (same layout, so nothing moves
   // when they arrive); without one (a deep link) the page waits on a plain spinner as before
   const k = `${kind}:${id}`;
@@ -197,6 +216,31 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
     }
   };
 
+  // the Trailer button only when a trailer is known: a Jellyfin local trailer (the app's player) or TMDB's YouTube one
+  // (a full-screen youtube-nocookie overlay); nothing to 404 on
+  const trailer = titleTrailer(t);
+  const [ytOpen, setYtOpen] = useState(false);
+  // "Notify me when it's ready" (live: the BFF's per-profile watch) — and its Cancel (DELETE /api/notify/:id)
+  const notifier = source.notifyWhenReady && source.cancelNotify ? source : null;
+  const [notifying, setNotifying] = useState(!!t.user?.notify);
+  const toggleNotify = async () => {
+    if (!notifier) return;
+    try {
+      if (notifying) {
+        await notifier.cancelNotify!(t.id);
+        setNotifying(false);
+        toast('We won’t notify you about this one', 'info');
+      } else {
+        const how = await notifier.notifyWhenReady!(t, { lane: 'now' });
+        setNotifying(true);
+        toast(how === 'push' ? `We’ll notify this device when ${t.title} is ready` : `We’ll let you know in the app when ${t.title} is ready`, 'ok');
+      }
+      invalidateTitle(t.kind, t.id);
+    } catch (e) {
+      failed(notifying ? 'cancel the reminder' : 'set the reminder')(e);
+    }
+  };
+
   const directors = t.crew.filter((c) => c.department === 'Directing');
   const chip = providerBadge(t, (id) => serviceById(id)?.label ?? id);
   const badges = (t.badges ?? []).map((b) => (b === 'Atmos' ? 'Dolby Atmos' : b));
@@ -288,9 +332,28 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
           <Focusable className="btn btn-circle" label={listed ? 'Remove from My List' : 'Add to My List'} onEnter={toggleList} testId="title-mylist" selected={listed}>
             <Icon name={listed ? 'check' : 'plus'} size={24} />
           </Focusable>
-          <Focusable className="btn btn-circle" label="Trailer" onEnter={() => nav(`/play/${encodeURIComponent(t.id)}?extra=trailer`)} testId="title-trailer">
-            <Icon name="trailer" size={22} />
-          </Focusable>
+          {trailer && (
+            <Focusable
+              className="btn btn-circle"
+              label="Trailer"
+              focusKey="TITLE-trailer"
+              onEnter={() => (trailer.kind === 'youtube' ? setYtOpen(true) : nav(`/play/${encodeURIComponent(t.id)}?extra=trailer`))}
+              testId="title-trailer"
+            >
+              <Icon name="trailer" size={22} />
+            </Focusable>
+          )}
+          {notifier && (notifying || t.availability.state === 'requested' || t.availability.state === 'preparing') && (
+            <Focusable
+              className={`btn btn-circle${notifying ? ' on' : ''}`}
+              label={notifying ? 'Cancel notify me' : 'Notify me when it’s ready'}
+              selected={notifying}
+              onEnter={toggleNotify}
+              testId={notifying ? 'title-notify-cancel' : 'title-notify'}
+            >
+              <Icon name="bell" size={21} />
+            </Focusable>
+          )}
           {(['down', 'up', 'love'] as Rating[]).map((r) => (
             <Focusable key={r} className={`btn btn-circle rate${rating === r ? ' on' : ''}`} label={{ down: 'Not for me', up: 'I like this', love: 'Love this!' }[r]} onEnter={() => rate(r)} selected={rating === r} testId={`rate-${r}`}>
               <Icon name={r === 'down' ? 'thumbDown' : r === 'up' ? 'thumbUp' : 'love'} size={21} />
@@ -458,6 +521,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
         </TitleSection>
       </div>
       <BestQualityExplainer open={bestInfo} onClose={() => setBestInfo(false)} t={t} />
+      {ytOpen && trailer?.kind === 'youtube' && <TrailerOverlay ytKey={trailer.key} title={t.title} onClose={() => setYtOpen(false)} />}
       <Modal open={sheet} onClose={() => setSheet(false)} title={t.title} focusKey="SHEET">
         <div className="about-sheet" data-testid="about-sheet">
           {t.tagline && <p className="tagline">{t.tagline}</p>}
@@ -733,7 +797,13 @@ function BestQualityExplainer({ open, onClose, t }: { open: boolean; onClose: ()
               focusKey="BEST-send"
               testId="send-to-shield"
               onEnter={async () => {
-                await source.handoff(shield.id, t.id, { lane: 'best', startSec: t.user?.positionSec });
+                try {
+                  await source.handoff(shield.id, t.id, { lane: 'best', startSec: t.user?.positionSec });
+                } catch (e) {
+                  // the sheet stays open: Play here / Play now are still one press away
+                  toast(`Couldn’t send it to ${shield.name} — ${(e as Error).message || 'try again'}`, 'err');
+                  return;
+                }
                 toast(`Playing on ${shield.name}`, 'ok');
                 onClose();
               }}

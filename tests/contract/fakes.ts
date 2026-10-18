@@ -63,6 +63,8 @@ export interface FakeState {
   ashfallInLibrary: boolean;
   ashfallPolls: string[]; // fixture names returned by successive GET /movie/900002
   requested: boolean;
+  /** audit fixes: Jellyfin Live TV answers 500 (the guide must say "Live TV unavailable", not "no channels") */
+  liveTvDown?: boolean;
   /** Netflix's TSV endpoint answers 503 */
   netflixDown?: boolean;
   // ---------- round 5 ----------
@@ -343,6 +345,8 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     const eps = start ? J.episodes.slice(J.episodes.findIndex((e) => e.Id === start)) : J.episodes;
     return { Items: eps, TotalRecordCount: eps.length, StartIndex: 0 };
   });
+  // GET /Items/{id}/LocalTrailers (LibraryApi.getLocalTrailers): the trailer is another library item (a stand-in file)
+  jf.get<{ Params: { id: string } }>('/Items/:id/LocalTrailers', async (req) => (opts.localTrailers?.includes(req.params.id) ? [{ ...J.meridian4k, Name: "Trailer" }] : []));
   jf.post<{ Params: { id: string } }>('/Items/:id/PlaybackInfo', async (req) => {
     if (req.params.id === J.IDS.ashfall) return J.playbackInfoTranscode;
     const h = harbor()[0];
@@ -374,9 +378,14 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
   ]);
   jf.post('/Sessions/:id/Playing/:command', async (_req, reply) => reply.code(204).send());
   jf.post('/Sessions/:id/Playing', async (_req, reply) => reply.code(204).send());
-  jf.get('/SyncPlay/List', async () => [{ GroupId: 'g1', GroupName: 'Movie night', State: 'Idle', Participants: ['Edison'], LastUpdatedAt: '2026-10-13T10:00:00Z' }]);
-  jf.post('/SyncPlay/New', async (_req, reply) => reply.code(204).send());
-  for (const p of ['/SyncPlay/Join', '/SyncPlay/Leave', '/SyncPlay/Pause', '/SyncPlay/Unpause', '/SyncPlay/Seek', '/SyncPlay/SetNewQueue']) jf.post(p, async (_req, reply) => reply.code(204).send());
+  // SyncPlay: Jellyfin before 10.9 answers POST /SyncPlay/New with 204 (no GroupInfoDto); the group then shows in the list
+  const syncGroups: { GroupId: string; GroupName: string; State: string; Participants: string[]; LastUpdatedAt: string }[] = [{ GroupId: 'g1', GroupName: 'Movie night', State: 'Idle', Participants: ['Edison'], LastUpdatedAt: '2026-10-13T10:00:00Z' }];
+  jf.get('/SyncPlay/List', async () => syncGroups);
+  jf.post<{ Body: { GroupName?: string } }>('/SyncPlay/New', async (req, reply) => {
+    syncGroups.push({ GroupId: `g${syncGroups.length + 1}`, GroupName: req.body?.GroupName ?? 'Group', State: 'Idle', Participants: ['Edison'], LastUpdatedAt: '2026-10-13T10:05:00Z' });
+    return reply.code(204).send();
+  });
+  for (const p of ['/SyncPlay/Join', '/SyncPlay/Leave', '/SyncPlay/Pause', '/SyncPlay/Unpause', '/SyncPlay/Seek', '/SyncPlay/SetNewQueue', '/SyncPlay/Ready', '/SyncPlay/Buffering']) jf.post(p, async (_req, reply) => reply.code(204).send());
   // user data: GET/POST /UserItems/{itemId}/UserData?userId= (stored per user, overlaid on items)
   jf.get<{ Params: { id: string }; Querystring: { userId?: string } }>('/UserItems/:id/UserData', async (req) => {
     const it = all().find((i) => i.Id === req.params.id);
@@ -450,7 +459,8 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     return reply.code(204).send();
   });
   // ---------- Live TV ----------
-  jf.get<{ Querystring: { userId?: string } }>('/LiveTv/Channels', async (req) => {
+  jf.get<{ Querystring: { userId?: string } }>('/LiveTv/Channels', async (req, reply) => {
+    if (state.liveTvDown) return reply.code(500).send({ error: 'Live TV is not configured' });
     const items = J.channels.map((c) => withUd(c, req.query.userId));
     return { Items: items, TotalRecordCount: items.length, StartIndex: 0 };
   });

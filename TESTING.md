@@ -22,6 +22,19 @@ budgets met) — see [BENCHMARKS.md](BENCHMARKS.md). [FEATURES.md](FEATURES.md) 
 | `node scripts/shots.mjs` | 1920×1080 and 390×844 screenshots of the round-4 surfaces → `test-results/screens/r4-*.png` | written |
 | `npm run bundle:report` | gzip size of the first-load assets | see Bundle below |
 
+## Audit fixes (2026-10-17): dead / silent controls
+
+| Area | Tests |
+|---|---|
+| Boot source | `tests/unit/audit-fixes.test.ts`: `/api/config` answers classified (BFF / no BFF / unreachable); the Docker build (`VITE_SOURCE=live`) never picks the demo from a failure, `auto` only when there is no BFF at all (404 / HTML); back-off with the "Reconnecting" callback. `e2e/audit-fixes.spec.ts`: two 503s → "Reconnecting to evsiu…" → the app starts by itself |
+| Screens, ephemeral stops | `tests/contract/audit-fixes.test.ts`: trailer previews never count against (or are refused by) a 1-screen profile, even with progress reports; a film's stop frees the screen at once; a Live TV stop closes Jellyfin's live stream |
+| Watch Together | unit: one shared `LiveTogether` session (create on 204 → re-listed group, join, UserJoined / UserLeft with who, StateUpdate, PlayQueue → PlaylistItemId, echo suppression, GroupLeft → null, SSE reconnect after a failed token / dropped stream); contract (`round2.test.ts`): `/SyncPlay/New` 204 → the BFF finds the group, `/SyncPlay/Ready` + `/SyncPlay/Buffering` bodies, unknown commands 400 |
+| Title page | unit: polling only while requested / preparing (3 s → 30 s); trailer button only for a known trailer; `e2e/audit-fixes.live.spec.ts`: an On-demand page makes one `/api/title` request in 8 s, YouTube trailer overlay (youtube-nocookie, Esc), Cancel notify me → `DELETE /api/notify/:id` |
+| Silent failures | live e2e: Live TV unavailable ≠ no channels (+ retry), Search inline error + Retry, Remove from Up Next failing → toast, menu stays; contract: the guide failing is a 502 `live_unavailable` |
+| Settings, Downloads | unit: Streaming quality → DeviceProfile max width + max bitrate; Continue Watching pre-warm targets; live e2e: no Downloads entry in live mode, `/downloads` explains |
+| Profiles | mock e2e: PIN pad OK (4–8 digits), Manage profiles as a scoped admin elevation (the viewer stays Guest; the scope ends with the manage screens); live e2e: a password on the pad submits with OK; contract: app PIN length in the profile list, a rename reaches live sessions, notify kind + migration |
+| Sports, 4K offer | unit: Sports card actions (channel id for live games, recordings play, fixtures say when they air), Multiview ids, the 4K offer only on the Best lane; mock e2e: a fixture toasts, a replay plays |
+
 ## Round 10: durable sessions, previews, volume, full flow audit
 
 | Area | Tests |

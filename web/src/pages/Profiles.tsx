@@ -34,6 +34,22 @@ export function ProfilesPage() {
       return;
     }
     setBusy(p.id);
+    // Add profile / Manage: a scoped admin elevation — the admin's session is used for the manage screens only and
+    // the device's viewer (if any) stays who it was (LiveSource / MockSource elevateAdmin)
+    if (then && p.isAdmin && source.elevateAdmin) {
+      try {
+        await source.elevateAdmin(p.id, code);
+        setPinFor(null);
+        setNext(null);
+        nav(then);
+      } catch (e) {
+        setPinError((e as Error).message);
+        setPin('');
+      } finally {
+        setBusy(null);
+      }
+      return;
+    }
     try {
       const prof = current?.id === p.id && code === undefined ? current : await source.login(p.id, code);
       if (pwMode && code && /^\d{4,8}$/.test(newPin) && source.setAppPin) await source.setAppPin(p.id, code, newPin);
@@ -54,18 +70,21 @@ export function ProfilesPage() {
   const asAdmin = (path: string) => {
     const admin = data?.find((p) => p.isAdmin);
     if (!admin) return;
-    if (current?.isAdmin) return nav(path);
+    if (current?.isAdmin || source.elevatedAdmin?.()) return nav(path);
     setNext(path);
     void enter(admin, undefined, path);
   };
 
+  // PINs are 4–8 digits: OK submits; a profile whose PIN length is known submits by itself at that length
   const press = (k: string) => {
     if (!pinFor) return;
     if (k === 'del') return setPin((x) => x.slice(0, -1));
-    const n = (pin + k).slice(0, 4);
+    if (k === 'ok') return pin.length >= 4 && void enter(pinFor, pin);
+    const n = (pin + k).slice(0, 8);
     setPin(n);
-    if (n.length === 4) void enter(pinFor, n);
+    if (pinFor.pinLength && n.length === pinFor.pinLength) void enter(pinFor, n);
   };
+  const dots = pinFor?.pinLength ?? Math.max(4, pin.length);
 
   return (
     <div className="profiles-page">
@@ -117,7 +136,7 @@ export function ProfilesPage() {
       )}
       <Modal open={!!pinFor} onClose={() => (setPinFor(null), setNext(null))} title={next ? `${pinFor?.name ?? ''}’s PIN — needed to ${next.includes('new') ? 'add' : 'manage'} profiles` : `Enter PIN for ${pinFor?.name ?? ''}`} focusKey="PINPAD">
         <div className="pin-dots" aria-live="polite" data-testid="pin-dots">
-          {[0, 1, 2, 3].map((i) => (
+          {Array.from({ length: dots }, (_, i) => (
             <span key={i} className={i < pin.length ? 'on' : ''} />
           ))}
         </div>
@@ -176,15 +195,19 @@ export function ProfilesPage() {
         ) : (
         <>
         <div className="pinpad">
-          {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'].map((k, i) =>
-            k ? (
-              <Focusable key={k} focusKey={i === 0 ? 'PINPAD-first' : `PIN-${k}`} className="pin-key" onEnter={() => press(k)} label={k === 'del' ? 'Delete' : k} testId={`pin-${k}`}>
-                {k === 'del' ? <Icon name="backspace" size={22} /> : k}
-              </Focusable>
-            ) : (
-              <span key={i} />
-            ),
-          )}
+          {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'del', '0', 'ok'].map((k, i) => (
+            <Focusable
+              key={k}
+              focusKey={i === 0 ? 'PINPAD-first' : `PIN-${k}`}
+              className={`pin-key${k === 'ok' ? ' pin-ok' : ''}`}
+              onEnter={() => press(k)}
+              label={k === 'del' ? 'Delete' : k === 'ok' ? 'OK' : k}
+              testId={`pin-${k}`}
+              disabled={k === 'ok' && pin.length < 4}
+            >
+              {k === 'del' ? <Icon name="backspace" size={22} /> : k === 'ok' ? <Icon name="check" size={22} /> : k}
+            </Focusable>
+          ))}
         </div>
         <div style={{ display: 'flex', justifyContent: 'center', marginTop: '0.75rem' }}>
           <Focusable className="btn btn-pill" onEnter={() => (setPwMode(true), setPin(''))} testId="pin-use-password">

@@ -6,7 +6,9 @@ COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
 # media for MockSource is committed (scripts/gen-media.sh regenerates it with ffmpeg)
-RUN npm run build && npm prune --omit=dev
+# VITE_SOURCE=live: this SPA is always served by its BFF, so it never guesses "demo" from a slow or failing
+# /api/config — it retries ("Reconnecting to evsiu…") and the BFF's MODE decides (web/src/app/boot.ts)
+RUN VITE_SOURCE=live npm run build && npm prune --omit=dev
 
 FROM node:22-alpine
 # ffprobe: per-packet sizes of the cached head of a file (real VBR for smart start)

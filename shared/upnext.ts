@@ -19,7 +19,8 @@ export function upNextRow(i: UpNextInput): Row | null {
     out.push(it);
   };
   for (const e of [...i.inProgress].filter((x) => x.progress > 0.02 && x.progress < 0.95).sort((a, b) => b.lastPlayed.localeCompare(a.lastPlayed)))
-    push({ title: { ...e.title, user: { ...e.title.user, progress: e.progress } }, episode: e.episode, caption: e.episode ? `Resume S${e.episode.season} · E${e.episode.number}` : 'Resume' });
+    // audit fix: in-progress items can be removed ("Remove from Up Next" had no way in on a live install)
+    push({ title: { ...e.title, user: { ...e.title.user, progress: e.progress } }, episode: e.episode, caption: e.episode ? `Resume S${e.episode.season} · E${e.episode.number}` : 'Resume', removable: true });
   for (const n of i.nextEpisodes) push({ title: n.title, episode: n.episode, caption: `Next · S${n.episode.season} · E${n.episode.number}` });
   for (const t of i.readyRequests.filter((t) => t.availability.state === 'ready')) push({ title: t, caption: 'Just arrived' });
   for (const t of i.myList.filter((t) => t.availability.state === 'ready' || t.availability.state === 'partial')) push({ title: t, caption: 'From My List' });

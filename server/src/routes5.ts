@@ -120,9 +120,13 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
   });
   app.patch<{ Params: { id: string }; Body: Record<string, unknown> }>('/api/admin/profiles/:id', async (req) => {
     const s = adminSession(req);
+    const before = [...catalog.sessions.values()].find((x) => x.userId === req.params.id)?.profile.name;
     const p = await admin.update(actorOf(req, s), req.params.id, req.body);
     // a new / removed PIN (the Jellyfin password): every other device signed in to that profile signs in again
     if (req.body && 'pin' in req.body) revoke(req.params.id, s.id);
+    // audit fix: sessions of the edited profile used to keep the old name (and kids limit) until they signed in again
+    const renamed = typeof req.body?.name === 'string' && p.name !== before;
+    catalog.sessions.refreshProfile(req.params.id, { name: p.name, isKids: p.isKids, maxCert: p.maxCert }, renamed ? p.name : undefined);
     return p;
   });
   app.delete<{ Params: { id: string } }>('/api/admin/profiles/:id', async (req) => {

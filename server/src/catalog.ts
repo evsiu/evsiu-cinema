@@ -942,11 +942,13 @@ export class LiveCatalog {
     return this.liveTv.linkSports({ token: s.token, userId: s.userId, isKids: s.profile.isKids }, events).catch(() => events);
   }
 
+  /** the guide; Jellyfin's Live TV failing is a 502 "Live TV unavailable", not an empty list ("no channels") */
   async live(s: Session, hours = 24): Promise<LiveChannel[]> {
     try {
       return await this.liveTv.guide({ token: s.token, userId: s.userId, isKids: s.profile.isKids }, hours);
-    } catch {
-      return [];
+    } catch (e) {
+      const status = (e as { response?: { status?: number } }).response?.status;
+      throw new HttpError(502, `Live TV unavailable${status ? ` (Jellyfin answered ${status})` : ''}`, undefined, 'live_unavailable');
     }
   }
 
@@ -1139,7 +1141,9 @@ export class LiveCatalog {
     // remote clients (Tailscale / tunnel) get the profile's remote bitrate cap (the home upload is 18 Mbps in total)
     const remoteCap = s.remote ? this.state.meta(s.userId)?.remoteMbps ?? this.cfg.profileDefaults.remoteMbps : undefined;
     const maxBitrateMbps = remoteCap ? Math.min(o.maxBitrateMbps ?? Infinity, remoteCap) : o.maxBitrateMbps;
-    this.checkStreams(s);
+    // a trailer / preview isn't a screen: it never counts against (or is refused by) the profile's stream limit
+    const preview = o.extra === 'trailer';
+    if (!preview) this.checkStreams(s);
     // PlaybackInfo: the BFF's RAM cache answers repeat direct plays (Jellyfin is the slowest upstream call on this path)
     const pbKey = `${s.userId}:${itemId}:${chosenSourceId ?? ''}:${capsKey(caps)}:${audioIndex ?? ''}:${o.subtitleIndex ?? -1}:${maxBitrateMbps ?? ''}:${o.burnInSubtitles ? 1 : 0}`;
     // PBINFO_CACHE=off: every Play asks Jellyfin (TTFF measurements of a first play)
@@ -1170,7 +1174,8 @@ export class LiveCatalog {
     const head = direct && src.Path && src.Size && !isLive ? this.heads?.lookup(src.Path, src.Size) : undefined;
     const token = this.playTokens.issue({ sid: s.id, itemId, playSessionId: info.PlaySessionId, est: new ThroughputEstimator(), head: head?.id });
     if (meta) this.progress.begin(info.PlaySessionId, s.userId, itemId, meta);
-    this.streamStarted(s, info.PlaySessionId);
+    if (!preview) this.streamStarted(s, info.PlaySessionId);
+    else this.notePreviewPlay(info.PlaySessionId);
     if (isLive && src.LiveStreamId) this.liveStreams.set(info.PlaySessionId, src.LiveStreamId);
     const streamBase = `${API.stream}/${token}`;
     const stream = (p: string) => `${streamBase}${p.startsWith('/') ? '' : '/'}${p.replace(/([?&])(api_key|ApiKey)=[^&]*&?/gi, '$1').replace(/[?&]$/, '')}`;
@@ -1247,7 +1252,8 @@ export class LiveCatalog {
         : undefined,
       next,
       quality: `${protocol === 'direct' ? 'Direct Play' : 'Transcode (HLS)'} · ${video?.DisplayTitle ?? ''}`.trim(),
-      ephemeral: o.extra === 'trailer',
+      ephemeral: preview,
+      ...(preview ? { preview: true } : {}),
       lane: o.lane ?? 'now',
       qualityPath,
       source: srcInfo,
@@ -1274,6 +1280,13 @@ export class LiveCatalog {
   private liveStreams = new Map<string, string>();
   /** active plays per profile (play session → last report) for the per-profile stream limit */
   private activeStreams = new Map<string, Map<string, number>>();
+
+  /** trailer / preview play sessions: their reports never make them count as a screen */
+  private previewPlays = new Set<string>();
+  private notePreviewPlay(playSessionId: string) {
+    if (this.previewPlays.size > 2000) this.previewPlays.clear();
+    this.previewPlays.add(playSessionId);
+  }
 
   private streamStarted(s: Session, playSessionId: string) {
     const m = this.activeStreams.get(s.userId) ?? new Map<string, number>();
@@ -1544,15 +1557,29 @@ export class LiveCatalog {
     return (await this.jf.syncPlay(s.token).syncPlayGetGroups()).data.map(groupFrom);
   }
   async syncCreate(s: Session, name: string): Promise<WatchGroup> {
-    const g = (await this.jf.syncPlay(s.token).syncPlayCreateGroup({ newGroupRequestDto: { GroupName: name } })).data;
-    return groupFrom(g ?? { GroupName: name });
+    const api = this.jf.syncPlay(s.token);
+    const g = (await api.syncPlayCreateGroup({ newGroupRequestDto: { GroupName: name } })).data as unknown;
+    if (g && typeof g === 'object' && (g as { GroupId?: string }).GroupId) return groupFrom(g as Parameters<typeof groupFrom>[0]);
+    // Jellyfin before 10.9 answers 204 No Content: the new group is the one with this name that we are in
+    const named = (await api.syncPlayGetGroups()).data.map(groupFrom).filter((x) => x.id && x.name === name);
+    const me = [s.username, s.profile.name].filter(Boolean);
+    const mine = named.find((x) => x.participants.some((p) => me.includes(p))) ?? named[named.length - 1];
+    if (!mine) throw new HttpError(502, 'Jellyfin created the watch party but doesn’t list it — try again');
+    return mine;
   }
   async syncJoin(s: Session, groupId: string): Promise<void> {
     await this.jf.syncPlay(s.token).syncPlayJoinGroup({ joinGroupRequestDto: { GroupId: groupId } });
   }
-  async syncCommand(s: Session, cmd: 'pause' | 'unpause' | 'seek' | 'leave' | 'queue', o: { positionSec?: number; itemId?: string } = {}): Promise<void> {
+  async syncCommand(s: Session, cmd: 'pause' | 'unpause' | 'seek' | 'leave' | 'queue' | 'ready' | 'buffering', o: { positionSec?: number; itemId?: string; isPlaying?: boolean; playlistItemId?: string } = {}): Promise<void> {
     const api = this.jf.syncPlay(s.token);
     const ticks = Math.round((o.positionSec ?? 0) * 10_000_000);
+    // SyncPlay readiness: the group waits (after a seek, a join, a stall) until every member says Ready
+    if (cmd === 'ready' || cmd === 'buffering') {
+      const dto = { When: new Date().toISOString(), PositionTicks: ticks, IsPlaying: !!o.isPlaying, ...(o.playlistItemId ? { PlaylistItemId: o.playlistItemId } : {}) };
+      if (cmd === 'ready') await api.syncPlayReady({ readyRequestDto: dto });
+      else await api.syncPlayBuffering({ bufferRequestDto: dto });
+      return;
+    }
     if (cmd === 'pause') await api.syncPlayPause();
     else if (cmd === 'unpause') await api.syncPlayUnpause();
     else if (cmd === 'leave') await api.syncPlayLeaveGroup();
@@ -1942,9 +1969,11 @@ export class LiveCatalog {
     this.progress.report(s.userId, b.playSessionId, b.positionSec, b.event);
     if (b.event === 'pause') this.jf.invalidateUser(s.userId);
     const plays = this.activeStreams.get(s.userId);
+    const preview = this.previewPlays.has(b.playSessionId);
+    if (b.event === 'stop') this.previewPlays.delete(b.playSessionId);
     if (plays) {
       if (b.event === 'stop') plays.delete(b.playSessionId);
-      else plays.set(b.playSessionId, Date.now());
+      else if (!preview) plays.set(b.playSessionId, Date.now());
     }
     const live = this.liveStreams.get(b.playSessionId);
     if (live && b.event === 'stop') {

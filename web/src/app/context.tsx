@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CinemaSource, Profile, Settings } from '../../../shared/types';
 import { LiveSource } from '../data/live/LiveSource';
-import { API, type ConfigResponse } from '../../../shared/api';
+import { API } from '../../../shared/api';
+import { resolveMode, type BootWaiting } from './boot';
 import { invalidateTitles } from '../data/prefetch';
 import { isPartial, loadPage, PARTIAL_REFETCH_MS, peekPage, sameData, setPageScope } from '../data/pages';
 import { savedServer } from './ServerSetup';
@@ -13,7 +14,7 @@ const systemTheme = (): 'day' | 'night' => (typeof window !== 'undefined' && win
 // a live install never downloads them.
 const mockSource = (): Promise<CinemaSource> => import('../data/mock/MockSource').then((m) => new m.MockSource());
 
-export async function createSource(): Promise<CinemaSource | null> {
+export async function createSource(opts: { onWaiting?: (w: BootWaiting) => void } = {}): Promise<CinemaSource | null> {
   const want = import.meta.env.VITE_SOURCE ?? 'auto';
   if (want === 'mock') return mockSource();
   // packaged TV app: the server address is chosen on first run (home-network address, never the tunnel)
@@ -24,22 +25,12 @@ export async function createSource(): Promise<CinemaSource | null> {
   // other packaged clients talk to the BFF by absolute URL
   const apiBase = import.meta.env.VITE_API_BASE?.replace(/\/$/, '');
   if (apiBase) return new LiveSource(apiBase);
-  if (want === 'live') return new LiveSource();
-  // auto: ask the BFF which mode it runs in; no BFF (static hosting, file://) → mock
-  if (typeof location !== 'undefined' && location.protocol === 'file:') return mockSource();
-  try {
-    const ctl = new AbortController();
-    const t = setTimeout(() => ctl.abort(), 2500);
-    const res = await fetch(`${import.meta.env.BASE_URL}${API.config.slice(1)}`, { signal: ctl.signal });
-    clearTimeout(t);
-    if (res.ok) {
-      const cfg = (await res.json()) as ConfigResponse;
-      if (cfg.mode === 'live') return new LiveSource(import.meta.env.BASE_URL.replace(/\/$/, ''));
-    }
-  } catch {
-    /* fall through to mock */
-  }
-  return mockSource();
+  // no BFF can exist behind file:// (the Tizen package sets VITE_SERVER_SETUP above)
+  if (want === 'auto' && typeof location !== 'undefined' && location.protocol === 'file:') return mockSource();
+  // same-origin BFF: ask it which mode it runs in, retrying with back-off while it is slow / restarting / failing.
+  // 'live' builds (Docker) never fall back to the demo; 'auto' picks mock only when there is no BFF at all (app/boot.ts).
+  const mode = await resolveMode(`${import.meta.env.BASE_URL}${API.config.slice(1)}`, want === 'live' ? 'live' : 'auto', { onWaiting: opts.onWaiting });
+  return mode === 'live' ? new LiveSource(import.meta.env.BASE_URL.replace(/\/$/, '')) : mockSource();
 }
 
 interface Toast {

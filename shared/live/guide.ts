@@ -126,3 +126,29 @@ export function linkSportsToGuide(events: SportsEvent[], channels: LiveChannel[]
     return { ...e, channel: { id: best.ch.id, number: best.ch.number, name: best.ch.name, live, programId: best.p.id } };
   });
 }
+
+/**
+ * What pressing a Sports card does (audit fix). A Sportarr fixture (`sportarr-N`) is no Jellyfin item, and a Jellyfin
+ * "Virtual" sports item has no file: /api/play refuses both (400 / 409). So:
+ *   - airing live on a channel → tune the channel (its id, never the event's);
+ *   - on the NAS (a recording / replay with a file) → play that title;
+ *   - anything else → say when / where it airs and that Sportarr fetches it afterwards (no player, no error).
+ */
+export type SportsAction = { kind: 'channel'; channelId: string } | { kind: 'play'; titleId: string } | { kind: 'info'; message: string };
+
+export function sportsEventAction(e: SportsEvent, now = Date.now()): SportsAction {
+  if (e.channel?.live) return { kind: 'channel', channelId: e.channel.id };
+  const titleId = e.titleId ?? (e.id.startsWith('sportarr-') ? undefined : e.id);
+  if (titleId && e.availability.state === 'ready') return { kind: 'play', titleId };
+  const when = new Date(e.startsAt).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  if (e.channel) return { kind: 'info', message: `${e.title} airs on ${e.channel.number} · ${e.channel.name}, ${when}. It plays here when it starts.` };
+  const note = e.availability.note ? ` (${e.availability.note})` : '';
+  if (Date.parse(e.startsAt) > now) return { kind: 'info', message: `${e.title} starts ${when}${note}. Sportarr records it after it airs.` };
+  return { kind: 'info', message: `${e.title} isn’t on your NAS yet${note}. Sportarr fetches it after it airs.` };
+}
+
+/** the id Multiview plays for an event — the live channel, else the recording on the NAS; null = nothing to play */
+export function multiviewIdFor(e: SportsEvent, now = Date.now()): string | null {
+  const a = sportsEventAction(e, now);
+  return a.kind === 'channel' ? a.channelId : a.kind === 'play' ? a.titleId : null;
+}

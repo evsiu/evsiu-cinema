@@ -29,7 +29,14 @@ export class PinVault {
     const c = createCipheriv('aes-256-gcm', this.key, iv);
     c.setAAD(Buffer.from(profile));
     const enc = Buffer.concat([c.update(password, 'utf8'), c.final()]);
-    this.state.setAppPin(profile, `${salt.toString('base64url')}.${hash.toString('base64url')}`, [iv, c.getAuthTag(), enc].map((b) => b.toString('base64url')).join('.'));
+    // the PIN's length rides along (salt.hash.length) so the pad can submit at the right digit; older rows have none
+    this.state.setAppPin(profile, `${salt.toString('base64url')}.${hash.toString('base64url')}.${pin.length}`, [iv, c.getAuthTag(), enc].map((b) => b.toString('base64url')).join('.'));
+  }
+
+  /** the app PIN's length (4–8), when the row records it */
+  length(profile: string): number | undefined {
+    const n = Number(this.state.appPin(profile)?.pinHash.split('.')[2]);
+    return Number.isInteger(n) && n >= 4 && n <= 8 ? n : undefined;
   }
 
   clear(profile: string): void {

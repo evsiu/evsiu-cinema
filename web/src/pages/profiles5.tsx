@@ -1025,7 +1025,7 @@ export function ManageProfilesPage() {
 // ---------- invite onboarding (no profile needed) ----------
 export function InvitePage() {
   const { code: param } = useParams();
-  const { source, setProfile, bump } = useApp();
+  const { source, setProfile, bump, toast } = useApp();
   const nav = useNavigate();
   const [code, setCode] = useState(param ?? "");
   const [info, setInfo] = useState<InvitePublic | null>(null);
@@ -1247,7 +1247,12 @@ export function InvitePage() {
                     setProfile(p);
                     bump();
                     nav("/", { replace: true });
-                  } catch {
+                  } catch (e) {
+                    // the profile exists; signing in from here failed — say why, then pick it on Who's watching
+                    toast(
+                      `Your profile is ready, but signing in didn’t work (${(e as Error).message || "try again"}). Choose ${created.name} to start.`,
+                      "err",
+                    );
                     nav("/profiles", { replace: true });
                   }
                 }}
@@ -1278,7 +1283,7 @@ export function InvitePage() {
 
 // ---------- Settings sections ----------
 export function SharingSection() {
-  const { source, profile, version } = useApp();
+  const { source, profile, version, toast } = useApp();
   const nav = useNavigate();
   const { run, prompt } = useAdminCall();
   const admin = !!profile?.isAdmin;
@@ -1303,8 +1308,12 @@ export function SharingSection() {
     if (admin)
       void run(() => source.listInvites())
         .then(setInvites)
-        .catch(() => setInvites([]));
-  }, [admin, run, source]);
+        .catch((e: Error) => {
+          // not "no invites": the list couldn't be read
+          setInvites([]);
+          toast(`Couldn’t load your invites — ${e.message || "try again"}`, "err");
+        });
+  }, [admin, run, source, toast]);
   useEffect(loadInvites, [loadInvites]);
   if (!admin) return null;
   return (
@@ -1367,7 +1376,14 @@ export function SharingSection() {
                 <button
                   className="link"
                   onClick={() =>
-                    void run(() => source.revokeInvite(i.id)).then(loadInvites)
+                    void run(() => source.revokeInvite(i.id))
+                      .then(() => {
+                        toast("Invite withdrawn", "info");
+                        loadInvites();
+                      })
+                      .catch((e: Error) =>
+                        toast(`Couldn’t withdraw the invite — ${e.message || "try again"}`, "err"),
+                      )
                   }
                 >
                   Withdraw
@@ -1487,11 +1503,15 @@ export function SharingSection() {
             <FocusSection focusKey="INV-COPY" className="modal-actions" row>
               <Focusable
                 className="btn btn-pill"
-                onEnter={() => {
+                testId="invite-copy"
+                onEnter={async () => {
+                  // confirm the copy; a browser without clipboard access (http://IP, TV) says where the link is
                   try {
-                    void navigator.clipboard?.writeText(made.url);
+                    if (!navigator.clipboard) throw new Error("no clipboard");
+                    await navigator.clipboard.writeText(made.url);
+                    toast("Invite link copied", "ok");
                   } catch {
-                    /* no clipboard */
+                    toast("Couldn’t copy here — the link is shown above (or scan the QR code)", "info");
                   }
                 }}
               >
@@ -1525,7 +1545,10 @@ export function SecuritySection() {
     void source
       .twoFactorStatus()
       .then(setSt)
-      .catch(() => setSt(null));
+      .catch((e: Error) => {
+        setSt(null);
+        setErr(`Couldn’t read the two-factor status — ${e.message || "try again"}`);
+      });
   }, [source]);
   if (!profile?.isAdmin) return null;
   return (
@@ -1666,7 +1689,12 @@ export function HistorySection() {
           className="setting"
           testId="history-export"
           onEnter={async () => {
-            const exp = await source.exportProgress();
+            let exp: LedgerExportFile;
+            try {
+              exp = await source.exportProgress();
+            } catch (e) {
+              return toast(`Couldn’t export the watch history — ${(e as Error).message || "try again"}`, "err");
+            }
             download(
               `evsiu-progress-${(profile?.name ?? "me").replace(/[^\w-]/g, "_")}.json`,
               exp,
@@ -1694,7 +1722,11 @@ export function HistorySection() {
             className="setting"
             testId="protected-open"
             onEnter={() =>
-              void run(() => source.protectedTitles()).then(setProt)
+              void run(() => source.protectedTitles())
+                .then(setProt)
+                .catch((e: Error) =>
+                  toast(`Couldn’t load the protected list — ${e.message || "try again"}`, "err"),
+                )
             }
           >
             <span>Kept while someone is watching</span>
