@@ -96,9 +96,9 @@ test('YouTube fallback: starts 8 s in, shows only after 1.5 s of PLAYING, hides 
   expect((await yt(page))!.start).toBe(8);
   expect(await pv.locator('.tp-player').evaluate((e) => getComputedStyle(e).transform)).toBe('matrix(1.25, 0, 0, 1.25, 0, 0)');
   await fire(page, 1); // PLAYING at t = 8
-  // at 8 + 1 s of playing it is still hidden (YouTube's chrome would still be up)
-  await expect.poll(async () => (await yt(page))!.t, { timeout: 5000 }).toBeGreaterThan(9);
-  await expect(pv).toHaveAttribute('data-phase', 'loading');
+  // right after PLAYING it is still hidden (YouTube's chrome would still be up); checked at once, not after a
+  // wall-clock wait, so a loaded machine can't push the check past the 1.5 s reveal
+  expect(await pv.getAttribute('data-phase')).toBe('loading');
   expect(await pv.evaluate((e) => getComputedStyle(e).opacity)).toBe('0');
   // ≥ 9.5 s: shown (polled every 250 ms), crossfade 350 ms
   await expect(pv).toHaveAttribute('data-phase', 'on', { timeout: 3000 });

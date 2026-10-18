@@ -40,6 +40,8 @@ async function controls(page: Page): Promise<{ sel: string; label: string }[]> {
       const st = getComputedStyle(el);
       if (st.visibility === 'hidden' || st.display === 'none' || st.pointerEvents === 'none') continue;
       if ((el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true') continue;
+      // the tab / item for the page you're on: selecting it again is meant to do nothing
+      if (el.getAttribute('aria-current') === 'page' || el.getAttribute('aria-selected') === 'true' || el.classList.contains('active') || el.classList.contains('selected')) continue;
       const tid = el.getAttribute('data-testid');
       const label = (el.getAttribute('aria-label') || el.textContent || tid || el.tagName).trim().replace(/\s+/g, ' ').slice(0, 60);
       // cards in a row are all the same control: one per row is enough
@@ -100,7 +102,7 @@ test('crawl: every control on every page does something, with no errors', async 
       await page.waitForLoadState('networkidle').catch(() => undefined);
       const loc = page.locator(c.sel).first();
       if (!(await loc.isVisible().catch(() => false))) continue;
-      const before = { url: page.url(), html: await page.evaluate(() => document.body.innerHTML.length + ':' + document.querySelectorAll('*').length) };
+      const before = { url: page.url(), html: await page.evaluate(() => (() => { let h = 5381; const t = document.body.innerHTML; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return String(h); })()) };
       let requests = 0;
       const onReq = (r: { url(): string }) => { if (r.url().includes('/api/')) requests++; };
       page.on('request', onReq);
@@ -113,7 +115,7 @@ test('crawl: every control on every page does something, with no errors', async 
       }
       await page.waitForTimeout(600);
       page.off('request', onReq);
-      const after = { url: page.url(), html: await page.evaluate(() => document.body.innerHTML.length + ':' + document.querySelectorAll('*').length) };
+      const after = { url: page.url(), html: await page.evaluate(() => (() => { let h = 5381; const t = document.body.innerHTML; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return String(h); })()) };
       const dialog = await page.locator('.modal, .sheet, [role="dialog"], .toast').count();
       const effect = after.url !== before.url ? `navigated ${new URL(after.url).pathname}` : dialog ? 'dialog/toast' : after.html !== before.html ? 'dom changed' : requests ? `requests ${requests}` : 'NOTHING';
       outcomes.push({ page: path, control: c.sel, label: c.label, effect });
