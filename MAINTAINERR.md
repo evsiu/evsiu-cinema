@@ -69,3 +69,23 @@ If a title is evicted (or deleted by hand) and requested again, the ledger still
 watched state. When the re-import appears under a new Jellyfin item id, the BFF writes the position back into
 Jellyfin's UserData for that item (`POST /UserItems/{id}/UserData?userId=`), so Swiftfin / Infuse / Jellyfin apps see
 the same resume point; Continue Watching kept showing it meanwhile, labelled "On demand".
+
+## Ephemeral library (the janitor)
+
+Streamed media doesn't stay on the NAS. `server/src/janitor.ts` (policy: `shared/janitor-policy.ts`) runs every
+`JANITOR_EVERY_MIN` (30) minutes, first 5 minutes after start, and removes files through Radarr / Sonarr:
+
+| What | Leaves when |
+|---|---|
+| Movie | every profile that started it finished it (Played or > 90 %) and the last activity is > `JANITOR_FINISHED_GRACE_H` (24) h old · nobody started it within `JANITOR_UNSTARTED_DAYS` (7) of the import · every starter idle > `JANITOR_IDLE_DAYS` (14) |
+| Episode file | every active viewer of the series finished it (or is past it) + 24 h · nobody started it within 7 days of its import · every viewer idle > 14 days. Never an active viewer's current episode or the next 2 |
+| Series | no files left (or all leaving), nothing monitored-and-missing, nobody mid-series, added > 6 h ago → removed from Sonarr |
+| Never | anything in the download queue; anything outside `JANITOR_ROOTS` (`/media/movies,/media/tv`) **and** the arr's own root folders; sports (Sportarr isn't handled) |
+
+Actions (`JANITOR=on`): Radarr `DELETE /api/v3/movie/{id}?deleteFiles=true&addImportExclusion=false`; Sonarr
+`DELETE /api/v3/episodefile/{id}` + `PUT /api/v3/episode/monitor {monitored:false}`, or `DELETE /api/v3/series/{id}?deleteFiles=true&addImportListExclusion=false`;
+Jellyfin `DELETE /Items/{id}` for the removed items (a scan alone keeps items whose folder became empty), then a
+library refresh; Seerr `DELETE /request/{id}` + `DELETE /media/{id}` for titles gone completely, so they show "On demand".
+Jellyfin's Played / positions of every profile are imported first; if Jellyfin can't be read, the run deletes nothing.
+`JANITOR=dry` audits what it would do; `off` disables it. Settings → **Storage on the NAS** (admin) lists everything with
+size and leave date, and has **Clean up now**. The progress ledger is never touched, so a re-request resumes.

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildApp } from '../../server/src/app';
 import { loadConfig } from '../../server/src/config';
-import { startFakes } from '../contract/fakes';
+import { fakeArrMovie, startFakeArrs, startFakes } from '../contract/fakes';
 
 const root = new URL('../../', import.meta.url).pathname;
 const port = Number(process.env.LIVE_PORT ?? 4319);
@@ -33,6 +33,24 @@ const fakes = await startFakes({
   // TTFF measurements (scripts/ttff.mjs) give the fake Jellyfin realistic latencies
   latency: process.env.FAKE_LAT_PBI || process.env.FAKE_LAT_STREAM || process.env.FAKE_LAT_API ? { playbackInfo: Number(process.env.FAKE_LAT_PBI ?? 0), stream: Number(process.env.FAKE_LAT_STREAM ?? 0), api: Number(process.env.FAKE_LAT_API ?? 0) } : undefined,
 });
+// the ephemeral-library janitor's Radarr / Sonarr (injected into the janitor only: the rest of the stack runs without
+// arrs, as before). /__fake/janitor/seed puts a known library on them (e2e/r12-janitor.live.spec.ts)
+const arrs = await startFakeArrs();
+const janitorArrs = [
+  { name: 'radarr', kind: 'radarr' as const, e: { url: arrs.radarrUrl, apiKey: 'rk' } },
+  { name: 'sonarr', kind: 'sonarr' as const, e: { url: arrs.sonarrUrl, apiKey: 'sk' } },
+];
+const seedArrs = () => {
+  const now = Date.now();
+  // nobody started it, imported 9 days ago → due; The Long Meridian imported 2 days ago → on the NAS
+  arrs.state.movies = [fakeArrMovie(61, 990006, 'Family Animated Feature', now - 9 * 86_400_000, 3.2e9), fakeArrMovie(62, 900001, 'The Long Meridian', now - 2 * 86_400_000, 21e9)];
+  arrs.state.series = [];
+  arrs.state.episodes = [];
+  arrs.state.episodeFiles = [];
+  arrs.calls.length = 0;
+  arrs.problems.length = 0;
+};
+seedArrs();
 const cfg = loadConfig({
   MODE: 'live', JELLYFIN_URL: fakes.jfUrl, JELLYFIN_API_KEY: 'jf-api-key', SEERR_URL: fakes.seerrUrl, SEERR_API_KEY: 'seerr-key',
   TMDB_IMAGE_BASE: `${fakes.seerrUrl}/t/p`, CACHE_DIR: mkdtempSync(join(tmpdir(), 'evsiu-live-')), WEB_DIR: process.env.WEB_DIR ?? join(root, 'dist/web'), PORT: String(port),
@@ -47,7 +65,10 @@ const cfg = loadConfig({
 let app: Awaited<ReturnType<typeof buildApp>>['app'];
 let catalog: Awaited<ReturnType<typeof buildApp>>['catalog'];
 async function start(): Promise<void> {
-  ({ app, catalog } = await buildApp(cfg));
+  ({ app, catalog } = await buildApp(cfg, { janitorArrs }));
+  // test-only (ephemeral library): a known Radarr library again, and what the janitor sent the fake arrs
+  app.post('/__fake/janitor/seed', async () => (seedArrs(), { ok: true }));
+  app.get('/__fake/janitor/calls', async () => ({ calls: arrs.calls.filter((c) => c.method !== 'GET'), problems: arrs.problems, movies: arrs.state.movies.map((m) => m.title) }));
   // test-only introspection of what the BFF sent upstream
   app.get('/__fake/calls', async () => fakes.calls.map((c) => ({ server: c.server, method: c.method, path: c.path, query: c.query, body: c.body })));
   // test-only: Maintainerr deletes Quiet Harbor from the library (round 5 progress-ledger e2e)

@@ -66,6 +66,9 @@ export const API = {
   adminAudit: '/api/admin/audit',
   adminHeadStore: '/api/admin/headstore',
   adminBackup: '/api/admin/backup',
+  /** ephemeral library (server/src/janitor.ts): what is on the NAS, when it leaves, and a manual clean-up */
+  adminJanitor: '/api/admin/janitor',
+  adminJanitorRun: '/api/admin/janitor/run',
   twoFactor: '/api/2fa',
   twoFactorSetup: '/api/2fa/setup',
   twoFactorConfirm: '/api/2fa/confirm',

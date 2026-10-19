@@ -1,3 +1,4 @@
+import { leavesPhrase } from '../../../shared/janitor-policy';
 import { useEffect, useRef, useState } from 'react';
 import { getTitleCached, invalidateTitle, invalidateTitles } from '../data/prefetch';
 import { titlePollActive, titlePollDelayMs } from '../../../shared/prepare-budget';
@@ -280,6 +281,11 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
           {badges.map((b) => (
             <Badge key={b}>{b}</Badge>
           ))}
+          {t.nasLeaves && (
+            <span className="leaving" data-testid="title-nas-leaves" title={t.nasLeaves.why}>
+              {t.nasLeaves.episode ? `${t.nasLeaves.episode} leaves` : 'Leaves'} the NAS {leavesPhrase(Date.parse(t.nasLeaves.at), Date.now())}
+            </span>
+          )}
           {t.leavingOn && <span className="leaving">Leaving {new Date(t.leavingOn).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>}
         </div>
         <FocusSection focusKey="TITLE-actions" className="title-actions" row top>

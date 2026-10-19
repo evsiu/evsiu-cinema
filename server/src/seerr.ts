@@ -348,6 +348,14 @@ export class SeerrClient {
   setQuotas(userId: number, q: { movieQuotaLimit?: number | null; movieQuotaDays?: number | null; tvQuotaLimit?: number | null; tvQuotaDays?: number | null }) {
     return this.call<unknown>({ method: 'POST', path: `/user/${userId}/settings/main`, body: q });
   }
+  /** DELETE /request/{requestId} (the ephemeral library: a title that left the NAS forgets its requests) */
+  deleteRequest(requestId: number) {
+    return this.call<void>({ method: 'DELETE', path: `/request/${requestId}` });
+  }
+  /** DELETE /media/{mediaId} — Seerr forgets the title's availability, so it shows (and can be requested) again */
+  deleteMedia(mediaId: number) {
+    return this.call<void>({ method: 'DELETE', path: `/media/${mediaId}` });
+  }
   /** DELETE /user/{userId} */
   deleteUser(userId: number) {
     return this.call<unknown>({ method: 'DELETE', path: `/user/${userId}` });

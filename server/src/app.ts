@@ -25,6 +25,8 @@ import { SecretBox } from './totp';
 import { PIN_RE, PinVault } from './pinvault';
 import { registerRound5 } from './routes5';
 import { registerRound8, type Round8 } from './routes8';
+import { Janitor, janitorConfigFromEnv, registerJanitorRoutes, type ArrInstance } from './janitor';
+import { arrStatusConfigFromEnv } from './arrstatus';
 import { parseRange } from './headstore';
 import { execFile } from 'node:child_process';
 import { registerApkRoutes } from '../../clients/server/apk-routes';
@@ -65,6 +67,8 @@ export class CompressedCache {
 export interface AppDeps {
   fetchImpl?: typeof fetch;
   warmer?: Warmer;
+  /** the janitor's Radarr / Sonarr (default: RADARR_* / SONARR_* and the optional 4K ones) — the live-fake stack injects its fakes */
+  janitorArrs?: ArrInstance[];
 }
 
 export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: FastifyInstance; catalog: LiveCatalog | null }> {
@@ -149,7 +153,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       await cat.stopWarming();
       cat.state.close();
     });
-    previews = registerLive(app, cfg, catalog, new ImageCache(cfg, fetchImpl, () => jf.authHeader(cfg.jellyfinApiKey), (line) => app.log.warn(line)), fetchImpl, new Signer(loadSecret(cfg.cacheDir)));
+    previews = registerLive(app, cfg, catalog, new ImageCache(cfg, fetchImpl, () => jf.authHeader(cfg.jellyfinApiKey), (line) => app.log.warn(line)), fetchImpl, new Signer(loadSecret(cfg.cacheDir)), deps.janitorArrs);
   } else {
     app.all('/api/*', async (_req, reply) => reply.code(404).send({ error: 'MODE=mock: the browser runs MockSource; no live API' }));
   }
@@ -203,7 +207,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   return { app, catalog };
 }
 
-function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, images: ImageCache, fetchImpl: typeof fetch, signer: Signer): PreviewService {
+function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, images: ImageCache, fetchImpl: typeof fetch, signer: Signer, janitorArrs?: ArrInstance[]): PreviewService {
   const guard = new LoginGuard();
   const pins = new PinVault(catalog.state, loadSecret(cfg.cacheDir));
   const sseTokens = new TokenStore<string>(60_000);
@@ -370,6 +374,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   });
   // round 8 (routes8.ts): Leaving Soon (Maintainerr), Sportarr fixtures, persisted ratings, Radarr/Sonarr prepare states
   let r8: Round8 | null = null;
+  // the ephemeral-library janitor (janitor.ts), registered with the round-5 admin routes below
+  let jan: Janitor | null = null;
   /**
    * Snapshot headers: `x-evsiu-snapshot: fresh|stale|built` and, when some upstream missed the page's deadline,
    * `x-evsiu-partial: 1` (the rest is being filled in: asking again in ~2 s returns the complete page).
@@ -418,7 +424,9 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const t = await catalog.title(s, req.params.kind, req.params.id);
     // the title page previews after 1 s: resolve its trailer now (cheap when known; URL resolution only)
     if (t.trailer?.kind === 'youtube' && t.trailer.key && /^[A-Za-z0-9_-]{11}$/.test(t.trailer.key)) void previews.resolver.resolve(t.trailer.key, 'high').catch(() => null);
-    return r8 ? r8.title(s, t) : t;
+    const t8 = r8 ? r8.title(s, t) : t;
+    // ephemeral library: "Leaves the NAS in 3 days"
+    return jan ? jan.annotate(t8) : t8;
   });
   // round 9: trailer for a focused card (Netflix / Apple TV-style previews), cached 7 days
   app.get<{ Params: { kind: string; id: string } }>('/api/trailer/:kind/:id', async (req) => catalog.trailer(session(req), req.params.kind, req.params.id));
@@ -533,7 +541,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
 
   // round 5: ledger, hints, Live TV, profiles & invites, keep-while-watching, audit, 2FA
   const secret = loadSecret(cfg.cacheDir);
-  registerRound5(app, cfg, catalog, {
+  const r5 = registerRound5(app, cfg, catalog, {
     session: (req) => session(req),
     ip,
     admin: new ProfileAdmin(cfg, catalog.jf, catalog.seerr, catalog.state, undefined, undefined, (msg, detail) => app.log.warn(detail ?? {}, msg)),
@@ -543,6 +551,57 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     gate,
   });
   r8 = registerRound8(app, cfg, catalog, { session: (req) => session(req), fetchImpl });
+  // ephemeral library: streamed titles leave the NAS once they've done their job (JANITOR=on|dry|off)
+  {
+    const x = arrStatusConfigFromEnv();
+    const arrs: ArrInstance[] = janitorArrs ?? [
+      ...(cfg.keepTag.radarr ? [{ name: 'radarr', kind: 'radarr' as const, e: cfg.keepTag.radarr }] : []),
+      ...(x.radarr4k ? [{ name: 'radarr4k', kind: 'radarr' as const, e: x.radarr4k }] : []),
+      ...(cfg.keepTag.sonarr ? [{ name: 'sonarr', kind: 'sonarr' as const, e: cfg.keepTag.sonarr }] : []),
+      ...(x.sonarr4k ? [{ name: 'sonarr4k', kind: 'sonarr' as const, e: x.sonarr4k }] : []),
+    ];
+    const cat = catalog;
+    jan = new Janitor(janitorConfigFromEnv(), {
+      instances: arrs,
+      seerr: cat.seerr,
+      ledgerRows: () => cat.state.ledger.all(),
+      // Played / positions from Jellyfin's own apps (Swiftfin, Infuse, TV apps) count too: imported for every profile
+      syncJellyfin: cfg.jellyfinApiKey
+        ? async () => {
+            const users = await cat.jf.listUsers();
+            for (const u of users) if (u.Id) await cat.progress.importFromJellyfin(u.Id, cfg.jellyfinApiKey!, true);
+          }
+        : undefined,
+      removeJellyfinItems: async (r) => {
+        // the index still lists the item (that is the problem being fixed); every copy of a title that left completely
+        const ids = (await cat.tmdbIndex()).all(`${r.kind}:${r.tmdbId}`).map((x) => x.id);
+        if (r.whole) {
+          for (const id of ids) await cat.jf.deleteItem(id);
+          return ids;
+        }
+        const out: string[] = [];
+        const user = (await cat.jf.listUsers()).find((u) => u.Policy?.IsAdministrator)?.Id;
+        for (const seriesId of user ? ids : []) {
+          const eps = await cat.jf.episodes(cfg.jellyfinApiKey ?? '', user!, seriesId);
+          for (const e of eps) if (e.Id && r.episodes?.some((x) => x.season === (e.ParentIndexNumber ?? 1) && x.episode === e.IndexNumber)) {
+            await cat.jf.deleteItem(e.Id);
+            out.push(e.Id);
+          }
+        }
+        return out;
+      },
+      refreshLibrary: (kind) => cat.jf.refreshLibraries(kind),
+      afterRemoval: (keys) => cat.afterLibraryRemoval(keys),
+      audit: cat.state.audit,
+      fetchImpl,
+      log: (msg, detail) => app.log.info(detail ?? {}, msg),
+    });
+    registerJanitorRoutes(app, jan, { adminSession: r5.adminSession, ip, limit: r5.limit });
+    app.decorate('janitor', jan);
+    const j = jan;
+    if (process.env.NODE_ENV !== 'test') app.addHook('onReady', async () => j.start());
+    app.addHook('onClose', async () => j.stop());
+  }
   // tests and ops scripts reach the watcher etc. as app.round8
   app.decorate('round8', r8);
   app.addHook('onClose', async () => r8?.stop());

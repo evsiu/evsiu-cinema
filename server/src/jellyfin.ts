@@ -320,6 +320,15 @@ export class JellyfinAdapter {
    * monitoring does not see files appearing on an rclone FUSE mount, and the scheduled scan runs every 12 h, so after
    * Radarr/Sonarr import an on-demand title we ask for the scan instead of waiting.
    */
+  /**
+   * DELETE /Items/{itemId} with the server key (the ephemeral-library janitor, after the arr removed the files). A scan
+   * alone doesn't drop items when a library folder ends up empty — Jellyfin's guard against an unmounted drive — so
+   * deleted titles stayed "Ready" and failed to play (FFmpeg 254).
+   */
+  async deleteItem(itemId: string): Promise<void> {
+    await getLibraryApi(this.serverApi()).deleteItem({ itemId });
+  }
+
   async refreshLibraries(kind: 'movie' | 'tv'): Promise<number> {
     const folders = (await getLibraryStructureApi(this.serverApi()).getVirtualFolders()).data;
     const want = kind === 'movie' ? 'movies' : 'tvshows';

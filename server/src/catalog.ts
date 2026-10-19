@@ -1781,6 +1781,16 @@ export class LiveCatalog {
     for (const [key, sess] of this.snapSessions) if (key.startsWith('home:')) this.touchHome(sess.userId);
   }
 
+  /**
+   * The janitor removed these titles' files ("movie:123", "tv:456"): forget the TMDB index, the cached Seerr details
+   * and the pages that showed them, so the next read sees them "On demand".
+   */
+  afterLibraryRemoval(keys: string[]): void {
+    this.index = null;
+    this.onTruthChange(keys);
+    void this.truth.index(true).catch(() => null);
+  }
+
   private pageSnapKeys(): string[] {
     return this.pageSnaps.keys();
   }

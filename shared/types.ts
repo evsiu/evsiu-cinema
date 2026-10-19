@@ -230,6 +230,8 @@ export interface TitleDetail extends TitleSummary {
   extras: { id: string; title: string; kind: 'Trailer' | 'Featurette' | 'Behind the scenes' | 'Version'; runtimeMin: number }[];
   /** the episode Play/Resume would start for a show */
   nextEpisodeId?: string;
+  /** ephemeral library: when this title's files leave the NAS (ISO) and why — "Leaves the NAS in 3 days" */
+  nasLeaves?: { at: string; why: string; episode?: string };
   lanes?: QualityLane[];
   collectionId?: string;
 }
@@ -391,6 +393,58 @@ export interface ProtectedTitleView {
   viewers: { profile: string; name: string; state: 'watching' | 'finished' | 'abandoned'; lastActivity: string; place?: string }[];
   keepEpisodes: { season: number; episode: number; assumed?: boolean }[];
   protectedUntil: string;
+}
+
+/** one planned removal (GET /api/admin/janitor `plan`) */
+export interface JanitorPlanView {
+  titleId?: string;
+  kind: 'movie' | 'episode' | 'series';
+  title: string;
+  sizeBytes: number;
+  action: 'delete-movie' | 'delete-episode' | 'delete-series';
+  reason: 'finished' | 'unstarted' | 'idle' | 'series-done';
+  why: string;
+  /** when it is due (ISO) */
+  at: string;
+}
+
+/** what is on the NAS now, and when it leaves */
+export interface JanitorOnNasView {
+  titleId?: string;
+  kind: 'movie' | 'series';
+  title: string;
+  sizeBytes: number;
+  /** ISO; null = not while someone needs it */
+  leavesAt: string | null;
+  why: string;
+  reason: string;
+}
+
+export interface JanitorRunView {
+  at: string;
+  trigger: 'schedule' | 'manual';
+  mode: 'on' | 'dry' | 'off';
+  done: number;
+  freedBytes: number;
+  errors: string[];
+  /** nothing was deleted because a safety check failed (Jellyfin unreachable, …) */
+  held?: string;
+  actions: { title: string; action: string; reason: string; ok: boolean; dry: boolean }[];
+}
+
+/** GET /api/admin/janitor */
+export interface JanitorStatus {
+  mode: 'on' | 'dry' | 'off';
+  /** Radarr / Sonarr configured */
+  enabled: boolean;
+  nextRunAt: string | null;
+  lastRun: JanitorRunView | null;
+  plan: JanitorPlanView[];
+  onNas: JanitorOnNasView[];
+  totalBytes: number;
+  rules: { finishedGraceH: number; unstartedDays: number; idleDays: number; everyMin: number; roots: string[] };
+  /** files outside the allowed folders, never touched */
+  skipped: number;
 }
 
 export type RowLayout = 'landscape' | 'poster' | 'top10' | 'episode' | 'genre' | 'event';
@@ -805,6 +859,9 @@ export interface CinemaSource {
   exportProgress(): Promise<LedgerExportFile>;
   importProgress(data: unknown): Promise<{ applied: number }>;
   protectedTitles(): Promise<ProtectedTitleView[]>;
+  /** ephemeral library (admin): what is on the NAS and when it leaves; run a clean-up now */
+  janitor?(): Promise<JanitorStatus>;
+  runJanitor?(): Promise<JanitorRunView>;
   auditLog(): Promise<AuditEntry[]>;
   twoFactorStatus(): Promise<TwoFactorStatus>;
   startTwoFactor(): Promise<TwoFactorSetup>;

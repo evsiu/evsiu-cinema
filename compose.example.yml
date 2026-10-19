@@ -53,6 +53,13 @@ services:
       SONARR_API_KEY: ${SONARR_API_KEY}
       KEEP_TAG: evsiu-keep
       KEEP_TAG_EVERY_MIN: "60"
+      # ephemeral library janitor (server/src/janitor.ts): streamed titles leave the NAS once done; dry = audit only
+      JANITOR: ${JANITOR:-on}
+      JANITOR_EVERY_MIN: "30"
+      JANITOR_FINISHED_GRACE_H: "24"
+      JANITOR_UNSTARTED_DAYS: "7"
+      JANITOR_IDLE_DAYS: "14"
+      JANITOR_ROOTS: /media/movies,/media/tv
       # --- round 11: server-direct trailer previews (yt-dlp resolves, ffmpeg copy-muxes 60 s clips; RAM only, no disk) ---
       PREVIEW_RAM_MB: "160"                       # RAM LRU of complete clips (≈ 12 MB each at 1080p)
       PREVIEW_RESOLVE_PER_HOUR: "120"             # yt-dlp resolutions per hour (YouTube's guest limit is ≈ 300 videos / h)

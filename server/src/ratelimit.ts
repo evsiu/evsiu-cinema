@@ -17,6 +17,8 @@ export const RATE_CLASSES = {
   invite: { perMinute: 5, burst: 10 },
   /** 2FA code attempts, per profile */
   totp: { perMinute: 5, burst: 5 },
+  /** "Clean up now" (the ephemeral library janitor), per admin profile */
+  janitor: { perMinute: 2, burst: 3 },
   /** stream start (play), per profile */
   play: { perMinute: 30, burst: 15 },
 } satisfies Record<string, BucketSpec>;

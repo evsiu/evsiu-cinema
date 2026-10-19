@@ -11,7 +11,7 @@ import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../../../s
 import type { IndexEntry } from '../../../../shared/search/local-index';
 import type { MediaCaps } from '../../../../shared/quality/caps';
 import type {
-  AdminProfile, TrailerRef, PreviewStatus, AuditEntry, CreatedInvite, Invite, InvitePublic, Lane, LedgerExportFile, NewProfileInput, ProfileLimits, ProfilePatch, ProtectedTitleView, RecordingsData, RedeemInput, RemoteCommand,
+  AdminProfile, TrailerRef, PreviewStatus, AuditEntry, CreatedInvite, Invite, InvitePublic, Lane, LedgerExportFile, NewProfileInput, ProfileLimits, ProfilePatch, ProtectedTitleView, JanitorStatus, JanitorRunView, RecordingsData, RedeemInput, RemoteCommand,
   RemoteDevice, SeriesTimer, ServicePage, Timer, TwoFactorSetup, TwoFactorStatus, WarmInfo, WatchTogether,
 } from '../../../../shared/types';
 import { linkSampler } from '../link';
@@ -441,6 +441,12 @@ export class LiveSource implements CinemaSource {
   }
   protectedTitles(): Promise<ProtectedTitleView[]> {
     return this.call(API.adminProtected);
+  }
+  janitor(): Promise<JanitorStatus> {
+    return this.call(API.adminJanitor);
+  }
+  runJanitor(): Promise<JanitorRunView> {
+    return this.call(API.adminJanitorRun, { method: 'POST', body: '{}' });
   }
   auditLog(): Promise<AuditEntry[]> {
     return this.call(API.adminAudit);

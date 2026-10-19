@@ -17,6 +17,7 @@ import type {
   CreatedInvite,
   Invite,
   InvitePublic,
+  JanitorStatus,
   LedgerExportFile,
   NewProfileInput,
   Profile,
@@ -27,6 +28,7 @@ import type {
   TwoFactorStatus,
 } from "../../../shared/types";
 import { useApp, useData } from "../app/context";
+import { leavesPhrase } from "../../../shared/janitor-policy";
 import { AvatarTile, ProfileAvatar } from "../components/Avatar";
 import { load, save } from "../data/store";
 import { Icon } from "../components/Icon";
@@ -1994,5 +1996,112 @@ export function ChangePicturePage() {
         </FocusSection>
       </div>
     </div>
+  );
+}
+
+// ---------- ephemeral library: Storage on the NAS (admin) ----------
+const fmtBytes = (n: number) =>
+  n >= 1e12 ? `${(n / 1e12).toFixed(1)} TB` : n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(0, Math.round(n / 1e6))} MB`;
+
+/**
+ * What streamed media is on the NAS right now, how big it is, and when each title leaves and why ("Finished by
+ * everyone — leaves in 18 h"). "Clean up now" runs the janitor (GET /api/admin/janitor, POST …/run).
+ */
+export function StorageSection() {
+  const { source, profile, toast, bump } = useApp();
+  const { run, prompt } = useAdminCall();
+  const [st, setSt] = useState<JanitorStatus | null>(null);
+  const [err, setErr] = useState("");
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (!profile?.isAdmin || !source.janitor) return null;
+  const load = () =>
+    void run(() => source.janitor!())
+      .then((x) => {
+        setSt(x);
+        setErr("");
+      })
+      .catch((e: Error) => setErr(`Couldn’t read the NAS storage — ${e.message || "try again"}`));
+  const cleanUp = async () => {
+    setBusy(true);
+    try {
+      const r = await run(() => source.runJanitor!());
+      setConfirm(false);
+      if (r.held) toast(r.held, "err");
+      else if (r.mode === "dry") toast(`Dry run: ${r.actions.length} would be removed (JANITOR=dry)`, "ok");
+      else toast(r.done ? `Removed ${r.done} · freed ${fmtBytes(r.freedBytes)}` : "Nothing to clean up right now", r.errors.length ? "err" : "ok");
+      for (const e of r.errors.slice(0, 2)) toast(e, "err");
+      bump();
+      load();
+    } catch (e) {
+      toast((e as Error).message, "err");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const now = Date.now();
+  return (
+    <section className="settings-section storage" id="storage" data-testid="storage-section">
+      <h2 className="row-title">Storage on the NAS</h2>
+      <p className="muted">
+        Streamed films and shows don’t stay on the NAS: each one leaves once everyone who started it has finished it
+        (after a day), when nobody starts it within a week, or after two weeks without anyone watching. The episode
+        someone is on and the next two always stay. Where everyone was is kept, so a title requested again resumes.
+      </p>
+      <FocusSection focusKey="STORE" className="settings-list">
+        <Focusable className="setting" testId="storage-open" onEnter={load}>
+          <span>What’s on the NAS</span>
+          <span className="setting-val">
+            {st ? fmtBytes(st.totalBytes) : "Show"} <Icon name="chevronRight" size={16} />
+          </span>
+        </Focusable>
+        {st && (
+          <Focusable className="setting" testId="storage-cleanup" onEnter={() => setConfirm(true)}>
+            <span>Clean up now</span>
+            <span className="setting-val">
+              {st.plan.length ? `${st.plan.length} ready to go` : "Nothing due"} <Icon name="chevronRight" size={16} />
+            </span>
+          </Focusable>
+        )}
+      </FocusSection>
+      {err && <ErrorNote error={new Error(err)} retry={load} />}
+      {st && (
+        <>
+          <p className="muted small" data-testid="storage-summary">
+            {st.onNas.length} {st.onNas.length === 1 ? "title" : "titles"} · {fmtBytes(st.totalBytes)}
+            {st.mode !== "on" ? ` · janitor ${st.mode === "dry" ? "in dry-run mode" : "off"}` : st.nextRunAt ? ` · next clean-up ${new Date(st.nextRunAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}` : ""}
+            {!st.enabled ? " · Radarr / Sonarr not configured" : ""}
+          </p>
+          <ul className="protected-list" data-testid="storage-list">
+            {st.onNas.length === 0 && <li className="muted">No streamed media on the NAS right now.</li>}
+            {st.onNas.map((x) => (
+              <li key={`${x.kind}:${x.titleId ?? x.title}`} data-testid="storage-item">
+                <span className="pt-title">{x.title}</span>
+                <span className="muted small">
+                  {x.why} — {x.leavesAt ? `leaves ${leavesPhrase(Date.parse(x.leavesAt), now)}` : "stays for now"}
+                </span>
+                <span className="mono small muted">{fmtBytes(x.sizeBytes)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <Modal open={confirm} onClose={() => setConfirm(false)} title="Clean up the NAS now?" focusKey="JANITOR">
+        <p className="muted">
+          {st?.plan.length
+            ? `${st.plan.length} ${st.plan.length === 1 ? "item" : "items"} (${fmtBytes(st.plan.reduce((n, p) => n + p.sizeBytes, 0))}) will be deleted from the NAS: ${st.plan.slice(0, 4).map((p) => p.title).join(", ")}${st.plan.length > 4 ? " …" : ""}. They stay requestable, and everyone’s place is kept.`
+            : "Nothing is due right now; this only checks again."}
+        </p>
+        <FocusSection focusKey="JANITOR-ACT" className="modal-actions" row>
+          <Focusable className="btn btn-pill" onEnter={() => setConfirm(false)}>
+            Keep
+          </Focusable>
+          <Focusable className="btn btn-pill btn-danger" onEnter={() => void (busy ? undefined : cleanUp())} testId="storage-cleanup-confirm">
+            {busy ? "Cleaning up…" : "Clean up"}
+          </Focusable>
+        </FocusSection>
+      </Modal>
+      {prompt}
+    </section>
   );
 }
