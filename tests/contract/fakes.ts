@@ -4,6 +4,7 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import * as J from '../fixtures/jellyfin';
+import { checkArrRequest } from './arr-spec';
 
 export interface Call {
   server: 'jellyfin' | 'seerr' | 'tmdb' | 'netflix';
@@ -71,7 +72,9 @@ export interface FakeState {
   /** Jellyfin user data per user → item (what POST /UserItems/{id}/UserData wrote) */
   userData: Map<string, Map<string, { PlaybackPositionTicks?: number | null; Played?: boolean | null; LastPlayedDate?: string | null }>>;
   /** Quiet Harbor: on the NAS → evicted by Maintainerr → requested → re-imported under a new item id */
-  harbor: { state: 'present' | 'evicted' | 'requested'; generation: number; polls: number };
+  harbor: { state: 'present' | 'evicted' | 'requested'; generation: number; polls: number; seerrStale?: boolean };
+  /** ephemeral library: what Seerr was asked to forget (DELETE /request/{id}, DELETE /media/{id}) */
+  seerrDeleted: { requests: number[]; media: number[] };
   users: import('@jellyfin/sdk/lib/generated-client/models/index.js').UserDto[];
   userImages: Map<string, number>;
   timers: { Id: string; ProgramId: string; ChannelId: string; Name: string; StartDate: string; EndDate: string; SeriesTimerId?: string }[];
@@ -257,6 +260,7 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     requested: false,
     userData: new Map(),
     harbor: { state: 'present', generation: 1, polls: 0 },
+    seerrDeleted: { requests: [], media: [] },
     users: J.users.map((u) => ({ ...u, Policy: u.Policy ? { ...u.Policy } : undefined })),
     userImages: new Map(),
     timers: [],
@@ -654,7 +658,10 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
         h.state = 'present';
       }
       const base = { ...(f('movie-ashfall-unknown') as object), id: J.HARBOR_TMDB, title: 'Quiet Harbor', runtime: 1, releaseDate: '2025-02-01', posterPath: '/harbor.jpg', backdropPath: '/harborB.jpg' };
-      if (h.state === 'present') return { ...base, mediaInfo: { id: 33, tmdbId: J.HARBOR_TMDB, status: 5, jellyfinMediaId: J.harborId(h.generation) } };
+      const req = { id: 3300 + h.generation, status: 2, createdAt: '2026-10-13T00:00:00.000Z' };
+      if (h.state === 'present') return { ...base, mediaInfo: { id: 33, tmdbId: J.HARBOR_TMDB, status: 5, jellyfinMediaId: J.harborId(h.generation), requests: [req] } };
+      // the files were deleted behind Seerr's back (the janitor, before it resets Seerr): Seerr still says AVAILABLE
+      if (h.state === 'evicted' && h.seerrStale) return { ...base, mediaInfo: { id: 33, tmdbId: J.HARBOR_TMDB, status: 5, jellyfinMediaId: J.harborId(h.generation), requests: [req] } };
       if (h.state === 'requested') return { ...base, mediaInfo: { id: 33, tmdbId: J.HARBOR_TMDB, status: 3, downloadStatus: [{ externalId: 1, estimatedCompletionTime: '2026-10-13T00:00:10Z', mediaType: 'movie', size: 1, sizeLeft: 0, status: 'downloading', timeLeft: '0', title: 'Quiet Harbor' }] } };
       return { ...base, mediaInfo: { id: 33, tmdbId: J.HARBOR_TMDB, status: 1 } };
     }
@@ -697,6 +704,16 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     state.requested = true;
     return reply.code(201).send(f('request-created'));
   });
+  // ephemeral library (server/src/janitor.ts): Seerr forgets a title that left the NAS
+  se.delete<{ Params: { id: string } }>('/api/v1/request/:id', async (req, reply) => {
+    state.seerrDeleted.requests.push(Number(req.params.id));
+    return reply.code(204).send();
+  });
+  se.delete<{ Params: { id: string } }>('/api/v1/media/:id', async (req, reply) => {
+    state.seerrDeleted.media.push(Number(req.params.id));
+    if (req.params.id === '33') state.harbor.seerrStale = false;
+    return reply.code(204).send();
+  });
   se.get('/api/v1/user/:id/watchlist', async () => f('watchlist'));
   se.post('/api/v1/watchlist', async (_req, reply) => reply.code(201).send(f('watchlist-created')));
   se.delete('/api/v1/watchlist/:id', async (_req, reply) => reply.code(204).send());
@@ -717,4 +734,150 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
   const jfUrl = `http://127.0.0.1:${(jf.server.address() as AddressInfo).port}`;
   const seerrUrl = `http://127.0.0.1:${(se.server.address() as AddressInfo).port}`;
   return { jellyfin: jf, seerr: se, jfUrl, seerrUrl, calls, state, close: async () => void (await Promise.all([jf.close(), se.close()])) };
+}
+
+// ---------------- Radarr + Sonarr (the ephemeral library janitor) ----------------
+export interface FakeArrMovie {
+  id: number;
+  tmdbId: number;
+  title: string;
+  path: string;
+  hasFile: boolean;
+  monitored: boolean;
+  added: string;
+  sizeOnDisk?: number;
+  movieFile?: { id: number; movieId: number; path: string; relativePath: string; size: number; dateAdded: string };
+}
+export interface FakeArrSeries {
+  id: number;
+  tmdbId: number;
+  tvdbId: number;
+  title: string;
+  path: string;
+  monitored: boolean;
+  added: string;
+}
+export interface FakeArrEpisode {
+  id: number;
+  seriesId: number;
+  seasonNumber: number;
+  episodeNumber: number;
+  title: string;
+  monitored: boolean;
+  hasFile: boolean;
+  episodeFileId: number;
+}
+export interface FakeArrEpisodeFile {
+  id: number;
+  seriesId: number;
+  seasonNumber: number;
+  path: string;
+  relativePath: string;
+  size: number;
+  dateAdded: string;
+}
+export interface FakeArrState {
+  movies: FakeArrMovie[];
+  series: FakeArrSeries[];
+  episodes: FakeArrEpisode[];
+  episodeFiles: FakeArrEpisodeFile[];
+  radarrQueue: { id: number; movieId: number }[];
+  sonarrQueue: { id: number; seriesId: number }[];
+  radarrRoots: string[];
+  sonarrRoots: string[];
+}
+export interface ArrCall {
+  app: 'radarr' | 'sonarr';
+  method: string;
+  path: string;
+  query: Record<string, string>;
+  body: unknown;
+  key?: string;
+}
+
+/**
+ * Fake Radarr (`<url>/radarr`) + Sonarr (`<url>/sonarr`): movies / series / episodes / episode files / queue / root
+ * folders, and the janitor's DELETEs and PUT /episode/monitor. Every request is checked against the OpenAPI specs
+ * (`problems`); `onMovieDeleted` / `onSeriesDeleted` let a test make Jellyfin lose the item too.
+ */
+export async function startFakeArrs(o: { onMovieDeleted?: (m: FakeArrMovie) => void; onSeriesDeleted?: (s: FakeArrSeries) => void; onEpisodeFileDeleted?: (f: FakeArrEpisodeFile) => void; port?: number } = {}): Promise<{ url: string; radarrUrl: string; sonarrUrl: string; state: FakeArrState; calls: ArrCall[]; problems: string[]; close: () => Promise<void> }> {
+  const state: FakeArrState = { movies: [], series: [], episodes: [], episodeFiles: [], radarrQueue: [], sonarrQueue: [], radarrRoots: ['/media/movies'], sonarrRoots: ['/media/tv'] };
+  const calls: ArrCall[] = [];
+  const problems: string[] = [];
+  const app = Fastify({ forceCloseConnections: true });
+  lenientBodies(app);
+  app.addHook('preHandler', async (req, reply) => {
+    const u = new URL(req.url, 'http://x');
+    const which = u.pathname.startsWith('/radarr/') ? 'radarr' : 'sonarr';
+    const path = u.pathname.replace(/^\/(radarr|sonarr)/, '');
+    const query: Record<string, string> = {};
+    for (const [k, v] of u.searchParams) query[k] = k in query ? `${query[k]},${v}` : v;
+    calls.push({ app: which, method: req.method, path, query, body: req.body, key: req.headers['x-api-key'] as string | undefined });
+    problems.push(...checkArrRequest(which, req.method, path, u.searchParams, req.body));
+    if (req.headers['x-api-key'] !== (which === 'radarr' ? 'rk' : 'sk')) return reply.code(401).send({ message: 'Unauthorized' });
+  });
+  const page = <T>(records: T[]) => ({ page: 1, pageSize: 1000, totalRecords: records.length, records });
+  // Radarr
+  app.get('/radarr/api/v3/rootfolder', async () => state.radarrRoots.map((path, i) => ({ id: i + 1, path, accessible: true, freeSpace: 1e12 })));
+  app.get('/radarr/api/v3/queue', async () => page(state.radarrQueue));
+  app.get<{ Querystring: { tmdbId?: string } }>('/radarr/api/v3/movie', async (req) => state.movies.filter((m) => !req.query.tmdbId || String(m.tmdbId) === req.query.tmdbId).map((m) => ({ ...m, sizeOnDisk: m.movieFile?.size ?? 0 })));
+  app.delete<{ Params: { id: string } }>('/radarr/api/v3/movie/:id', async (req, reply) => {
+    const m = state.movies.find((x) => String(x.id) === req.params.id);
+    if (!m) return reply.code(404).send({ message: 'Movie not found' });
+    state.movies = state.movies.filter((x) => x !== m);
+    o.onMovieDeleted?.(m);
+    return reply.code(200).send();
+  });
+  // Sonarr
+  app.get('/sonarr/api/v3/rootfolder', async () => state.sonarrRoots.map((path, i) => ({ id: i + 1, path, accessible: true, freeSpace: 1e12 })));
+  app.get('/sonarr/api/v3/queue', async () => page(state.sonarrQueue));
+  app.get('/sonarr/api/v3/series', async () =>
+    state.series.map((s) => {
+      const files = state.episodeFiles.filter((f) => f.seriesId === s.id);
+      const eps = state.episodes.filter((e) => e.seriesId === s.id);
+      return { ...s, statistics: { episodeFileCount: files.length, episodeCount: eps.filter((e) => e.monitored).length, totalEpisodeCount: eps.length, sizeOnDisk: files.reduce((n, f) => n + f.size, 0) } };
+    }),
+  );
+  app.get<{ Querystring: { seriesId?: string } }>('/sonarr/api/v3/episode', async (req) => state.episodes.filter((e) => String(e.seriesId) === req.query.seriesId));
+  app.get<{ Querystring: { seriesId?: string } }>('/sonarr/api/v3/episodefile', async (req) => state.episodeFiles.filter((f) => String(f.seriesId) === req.query.seriesId));
+  app.delete<{ Params: { id: string } }>('/sonarr/api/v3/episodefile/:id', async (req, reply) => {
+    const f = state.episodeFiles.find((x) => String(x.id) === req.params.id);
+    if (!f) return reply.code(404).send({ message: 'Episode file not found' });
+    state.episodeFiles = state.episodeFiles.filter((x) => x !== f);
+    for (const e of state.episodes) if (e.episodeFileId === f.id) Object.assign(e, { episodeFileId: 0, hasFile: false });
+    o.onEpisodeFileDeleted?.(f);
+    return reply.code(200).send();
+  });
+  app.put<{ Body: { episodeIds: number[]; monitored: boolean } }>('/sonarr/api/v3/episode/monitor', async (req, reply) => {
+    for (const e of state.episodes) if (req.body.episodeIds.includes(e.id)) e.monitored = req.body.monitored;
+    return reply.code(202).send();
+  });
+  app.delete<{ Params: { id: string } }>('/sonarr/api/v3/series/:id', async (req, reply) => {
+    const s = state.series.find((x) => String(x.id) === req.params.id);
+    if (!s) return reply.code(404).send({ message: 'Series not found' });
+    state.series = state.series.filter((x) => x !== s);
+    state.episodes = state.episodes.filter((e) => e.seriesId !== s.id);
+    state.episodeFiles = state.episodeFiles.filter((f) => f.seriesId !== s.id);
+    o.onSeriesDeleted?.(s);
+    return reply.code(200).send();
+  });
+  await app.listen({ port: o.port ?? 0, host: '127.0.0.1' });
+  const url = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
+  return { url, radarrUrl: `${url}/radarr`, sonarrUrl: `${url}/sonarr`, state, calls, problems, close: async () => void (await app.close()) };
+}
+
+/** a movie Radarr has imported (file under /media/movies/<title> (2025)/) */
+export function fakeArrMovie(id: number, tmdbId: number, title: string, importedAt: number, sizeBytes = 4e9): FakeArrMovie {
+  const dir = `/media/movies/${title} (2025)`;
+  return { id, tmdbId, title, path: dir, hasFile: true, monitored: true, added: new Date(importedAt - 3600_000).toISOString(), movieFile: { id: id * 10, movieId: id, path: `${dir}/${title}.mkv`, relativePath: `${title}.mkv`, size: sizeBytes, dateAdded: new Date(importedAt).toISOString() } };
+}
+
+/** a series with `n` episodes of season 1, each with its own file imported at `importedAt` */
+export function fakeArrSeries(st: FakeArrState, id: number, tmdbId: number, tvdbId: number, title: string, n: number, importedAt: number, sizeBytes = 1e9): void {
+  st.series.push({ id, tmdbId, tvdbId, title, path: `/media/tv/${title}`, monitored: true, added: new Date(importedAt - 86_400_000).toISOString() });
+  for (let e = 1; e <= n; e++) {
+    const fileId = id * 100 + e;
+    st.episodeFiles.push({ id: fileId, seriesId: id, seasonNumber: 1, path: `/media/tv/${title}/Season 01/${title} - S01E0${e}.mkv`, relativePath: `Season 01/${title} - S01E0${e}.mkv`, size: sizeBytes, dateAdded: new Date(importedAt).toISOString() });
+    st.episodes.push({ id: id * 1000 + e, seriesId: id, seasonNumber: 1, episodeNumber: e, title: `Episode ${e}`, monitored: true, hasFile: true, episodeFileId: fileId });
+  }
 }

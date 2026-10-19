@@ -29,7 +29,13 @@ export interface Round5Deps {
 
 const MFA_TTL = 12 * 3600_000;
 
-export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, d: Round5Deps): void {
+export interface Round5 {
+  /** admin profile + 2FA step-up + the admin rate limit, for routes registered elsewhere (janitor.ts) */
+  adminSession: (req: FastifyRequest) => Session;
+  limit: (cls: string, who: string) => void;
+}
+
+export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, d: Round5Deps): Round5 {
   const { session, ip, admin, limiter, box } = d;
   const state = catalog.state;
   const limit = (cls: string, who: string) => {
@@ -319,4 +325,5 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
     state.audit.add({ actor: s.userId, actorName: s.profile.name, action: '2fa.disable', ip: ip(req), ok: true });
     return twoFactor(s);
   });
+  return { adminSession, limit };
 }

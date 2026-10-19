@@ -1,0 +1,392 @@
+// Ephemeral library: what leaves the NAS, and when. Pure (no I/O): the inputs are every profile's progress-ledger rows
+// (shared/ledger.ts — our own reports plus what Jellyfin's Played / position said, imported before each run) and
+// what Radarr / Sonarr have on disk (files, sizes, import dates, queue). server/src/janitor.ts acts on the plan.
+//
+// Owner's rule: nothing streamed is kept on the NAS for good. A title stays while somebody needs it, then goes; the
+// ledger keeps every resume point and watched mark, so a re-request picks up where everyone left off.
+//
+//   Movie (one Radarr movie with a file)
+//     a. finished: every profile that started it finished it (Played, or > 90 %), last activity > grace (24 h) ago
+//     b. unstarted: nobody started it within `unstartedDays` (7) of the import
+//     c. idle: started, not finished by everyone, and every starter idle for > `idleDays` (14)
+//   Episode file (one Sonarr episode file)
+//     a. finished: every profile watching the series finished that episode (or is already past it) + 24 h grace
+//     b. unstarted: nobody started that episode within 7 days of its import
+//     c. idle: every profile that watched the series idle for > 14 days
+//     never: an active viewer's current episode or the next 2 (shared/protect.ts keepEpisodes)
+//   Series: no file left (or every remaining file leaving now), nothing still wanted, nobody mid-series → removed from
+//     Sonarr altogether.
+//   Always skipped: a title that is still downloading (in the arr's queue), a file without a known import date when
+//   that date decides, and anything outside the allowed root folders (personal data, sports, …).
+//
+// Import dates matter twice: a profile that finished an earlier copy (before this file was imported: the title was
+// cleaned, then requested again) doesn't count as "finished" for the new copy — it was asked for again for a reason;
+// and a resume point older than the import counts as fresh from the import, so re-requesting an evicted title to
+// continue it doesn't make it "idle" at once.
+import { protectedTitles } from './protect';
+import { parseKey, titleKeyOf, type LedgerRow } from './ledger';
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+export type JanitorMode = 'on' | 'dry' | 'off';
+export type JanitorReason = 'finished' | 'unstarted' | 'idle' | 'series-done';
+export type JanitorAction = 'delete-movie' | 'delete-episode' | 'delete-series';
+
+export interface JanitorPolicyOptions {
+  now: number;
+  /** hours after the last profile finished (JANITOR_FINISHED_GRACE_H, 24) */
+  finishedGraceH?: number;
+  /** days after the import when nobody started it (JANITOR_UNSTARTED_DAYS, 7) */
+  unstartedDays?: number;
+  /** days every starter has been idle (JANITOR_IDLE_DAYS, 14) */
+  idleDays?: number;
+  /** episodes kept after an active viewer's place (2) */
+  nextEpisodes?: number;
+  /** watched share that counts as finished without a Played mark (0.9, like Jellyfin) */
+  finishedPct?: number;
+  /** absolute folders files may be deleted from (/media/movies, /media/tv); empty = nothing is allowed */
+  roots: string[];
+}
+
+export interface JanitorMovieInput {
+  /** which arr instance ("radarr", "radarr4k") */
+  app: string;
+  arrId: number;
+  tmdbId: number;
+  title: string;
+  /** folder of the movie (Radarr movie.path) */
+  path: string;
+  /** the file (movie.movieFile.path), when known */
+  filePath?: string;
+  sizeBytes: number;
+  /** ms epoch: movieFile.dateAdded, else movie.added */
+  importedAt?: number;
+  /** in the arr's download queue */
+  downloading: boolean;
+  /** extra root folders the arr itself reports (GET /api/v3/rootfolder) — the path must be inside one of these too */
+  arrRoots?: string[];
+}
+
+export interface JanitorEpisodeFileInput {
+  fileId: number;
+  season: number;
+  /** episode numbers in this file (a double episode has two) */
+  episodes: number[];
+  /** Sonarr episode ids of those episodes */
+  episodeIds: number[];
+  path: string;
+  sizeBytes: number;
+  importedAt?: number;
+}
+
+export interface JanitorSeriesInput {
+  app: string;
+  arrId: number;
+  tmdbId?: number;
+  tvdbId?: number;
+  title: string;
+  path: string;
+  downloading: boolean;
+  /** monitored episodes without a file (still being fetched, or future episodes asked for) */
+  wanted: boolean;
+  files: JanitorEpisodeFileInput[];
+  /** episodes per season (Sonarr's episode list; season 0 left out) */
+  episodeCounts?: Record<number, number>;
+  /** ms epoch the series was added to Sonarr: a series added minutes ago (a single-episode Get monitors its episode a
+   *  few seconds after adding it) is never removed for having no files */
+  addedAt?: number;
+  arrRoots?: string[];
+}
+
+export interface PlanItem {
+  /** "movie:tmdb:1", "ep:tmdb:2:s1e3", "ep:tmdb:2" (series) */
+  key: string;
+  kind: 'movie' | 'episode' | 'series';
+  action: JanitorAction;
+  reason: JanitorReason;
+  /** "Finished by everyone", "Nobody started it", … */
+  why: string;
+  /** when it is (was) due, ms epoch */
+  at: number;
+  app: string;
+  arrId: number;
+  fileId?: number;
+  episodeIds?: number[];
+  season?: number;
+  episodes?: number[];
+  tmdbId?: number;
+  tvdbId?: number;
+  title: string;
+  sizeBytes: number;
+}
+
+export interface OnNasEntry {
+  key: string;
+  kind: 'movie' | 'series';
+  title: string;
+  tmdbId?: number;
+  tvdbId?: number;
+  sizeBytes: number;
+  /** when it leaves the NAS if nothing changes (ms epoch); null = not while someone needs it / not decidable */
+  leavesAt: number | null;
+  why: string;
+  reason: JanitorReason | 'watching' | 'next-up' | 'downloading' | 'unknown-import';
+  /** series: the episode that leaves first ("S1 · E2") */
+  first?: string;
+}
+
+export interface JanitorPlan {
+  /** due now (at <= now): what a run would do */
+  due: PlanItem[];
+  /** everything that has a leave date, due or not */
+  scheduled: PlanItem[];
+  onNas: OnNasEntry[];
+  /** outside the allowed roots — never touched */
+  skipped: { title: string; path: string; app: string }[];
+}
+
+// ---------- helpers ----------
+const lastOf = (r: LedgerRow) => Math.max(r.updatedAt, r.playedAt ?? 0);
+const started = (r: LedgerRow) => r.played || r.positionSec > 0;
+/** finished = Played and not part-way through a rewatch, or more than `pct` watched */
+export function rowFinished(r: LedgerRow, pct = 0.9): boolean {
+  const share = r.durationSec ? r.positionSec / r.durationSec : 0;
+  if (share > pct) return true;
+  return r.played && r.positionSec === 0;
+}
+/** part-way (a first watch, or a rewatch of something already Played) */
+const inProgress = (r: LedgerRow, pct: number) => r.positionSec > 0 && !rowFinished(r, pct);
+
+/** is `path` a plain absolute path inside one of `roots` (no `..`, no root itself)? */
+export function insideRoots(path: string | undefined, roots: string[]): boolean {
+  if (!path || !path.startsWith('/') || /(^|\/)\.\.?(\/|$)/.test(path) || /\/\//.test(path) || path.includes('\0')) return false;
+  return roots.some((root) => {
+    const r = root.replace(/\/+$/, '');
+    return !!r && r.startsWith('/') && path.startsWith(`${r}/`) && path.length > r.length + 1;
+  });
+}
+
+function rowsByProfile(rows: LedgerRow[]): Map<string, LedgerRow[]> {
+  const m = new Map<string, LedgerRow[]>();
+  for (const r of rows) {
+    const xs = m.get(r.profile);
+    if (xs) xs.push(r);
+    else m.set(r.profile, [r]);
+  }
+  return m;
+}
+
+const fmtEp = (s: number, e: number) => `S${s} · E${e}`;
+
+// ---------- movies ----------
+interface Verdict {
+  at: number | null;
+  reason: OnNasEntry['reason'];
+  why: string;
+}
+
+function movieVerdict(rows: LedgerRow[], m: JanitorMovieInput, o: Required<Omit<JanitorPolicyOptions, 'roots'>>): Verdict {
+  const imported = m.importedAt;
+  const pct = o.finishedPct;
+  // a profile that finished an earlier copy (before this import) asked for it again or didn't: either way it isn't
+  // this copy's viewer; a resume point from before the import counts from the import
+  const starters = rows.filter((r) => started(r) && !(imported !== undefined && rowFinished(r, pct) && lastOf(r) < imported));
+  const eff = (r: LedgerRow) => Math.max(lastOf(r), imported ?? 0);
+  if (!starters.length) {
+    if (imported === undefined) return { at: null, reason: 'unknown-import', why: 'Import date unknown — kept' };
+    return { at: imported + o.unstartedDays * DAY, reason: 'unstarted', why: 'Nobody started it' };
+  }
+  if (starters.every((r) => rowFinished(r, pct))) {
+    return { at: Math.max(...starters.map(lastOf)) + o.finishedGraceH * HOUR, reason: 'finished', why: starters.length > 1 ? 'Finished by everyone' : 'Finished' };
+  }
+  const at = Math.max(...starters.map(eff)) + o.idleDays * DAY;
+  const watching = starters.filter((r) => !rowFinished(r, pct) && o.now - eff(r) <= o.idleDays * DAY).length;
+  return at <= o.now ? { at, reason: 'idle', why: `Nobody watched it for ${o.idleDays} days` } : { at, reason: 'idle', why: watching ? `${watching > 1 ? `${watching} profiles are` : 'Someone is'} watching — leaves if nobody plays it for ${o.idleDays} days` : `Leaves if nobody plays it for ${o.idleDays} days` };
+}
+
+// ---------- series ----------
+interface EpisodeVerdict extends Verdict {
+  keep?: boolean;
+}
+
+function seriesKeys(s: JanitorSeriesInput): string[] {
+  const out: string[] = [];
+  if (s.tmdbId) out.push(`ep:tmdb:${s.tmdbId}`);
+  if (s.tvdbId) out.push(`ep:tvdb:${s.tvdbId}`);
+  return out;
+}
+
+const order = (s: number, e: number) => s * 100_000 + e;
+
+function episodeVerdict(
+  season: number,
+  episode: number,
+  imported: number | undefined,
+  byProfile: Map<string, LedgerRow[]>,
+  keep: Map<string, string[]>,
+  o: Required<Omit<JanitorPolicyOptions, 'roots'>>,
+): EpisodeVerdict {
+  const pct = o.finishedPct;
+  const kept = keep.get(`${season}:${episode}`);
+  if (kept?.length) return { at: null, reason: 'next-up', why: `Next up for ${kept.length > 1 ? `${kept.length} profiles` : 'someone'}`, keep: true };
+  const viewers: { profile: string; last: number; row?: LedgerRow; furthest: number }[] = [];
+  for (const [profile, rs] of byProfile) {
+    const eps = rs.filter((r) => r.season !== undefined && r.episode !== undefined && started(r));
+    if (!eps.length) continue;
+    const row = eps.find((r) => r.season === season && r.episode === episode);
+    viewers.push({ profile, last: Math.max(...eps.map(lastOf)), row, furthest: Math.max(...eps.map((r) => order(r.season!, r.episode!))) });
+  }
+  const eff = (t: number) => Math.max(t, imported ?? 0);
+  // an episode finished before this file was imported (re-fetched) doesn't count as finished for this copy
+  const doneFor = (v: (typeof viewers)[number]) => {
+    if (v.row && inProgress(v.row, pct)) return false;
+    if (v.row && rowFinished(v.row, pct)) return !(imported !== undefined && lastOf(v.row) < imported);
+    // already past it (they started later in the series, or skipped it)
+    return v.furthest > order(season, episode);
+  };
+  const startedIt = viewers.filter((v) => v.row && !(imported !== undefined && rowFinished(v.row, pct) && lastOf(v.row) < imported));
+  const active = viewers.filter((v) => o.now - eff(v.last) <= o.idleDays * DAY);
+  if (!startedIt.length && !active.some(doneFor)) {
+    if (imported === undefined) return { at: null, reason: 'unknown-import', why: 'Import date unknown — kept' };
+    return { at: imported + o.unstartedDays * DAY, reason: 'unstarted', why: 'Nobody started it' };
+  }
+  if (!active.length) {
+    const at = Math.max(...viewers.map((v) => eff(v.last))) + o.idleDays * DAY;
+    return { at, reason: 'idle', why: `Nobody watched the series for ${o.idleDays} days` };
+  }
+  if (active.every(doneFor)) {
+    const finishers = active.filter((v) => v.row && rowFinished(v.row, pct));
+    const at = (finishers.length ? Math.max(...finishers.map((v) => lastOf(v.row!))) : Math.max(...active.map((v) => v.last))) + o.finishedGraceH * HOUR;
+    return { at: Math.max(at, imported !== undefined ? imported : 0), reason: 'finished', why: active.length > 1 ? 'Finished by everyone' : 'Finished' };
+  }
+  // someone active hasn't got there yet: it stays until they finish it or go idle
+  const waiting = active.filter((v) => !doneFor(v));
+  const at = Math.max(...waiting.map((v) => eff(v.last))) + o.idleDays * DAY;
+  return { at, reason: 'watching', why: `${waiting.length > 1 ? `${waiting.length} profiles haven’t` : 'Someone hasn’t'} watched it yet` };
+}
+
+/** The plan: what is due now, every scheduled removal, and every title on the NAS with when it leaves and why. */
+export function janitorPlan(rows: LedgerRow[], movies: JanitorMovieInput[], series: JanitorSeriesInput[], opts: JanitorPolicyOptions): JanitorPlan {
+  const o = { now: opts.now, finishedGraceH: opts.finishedGraceH ?? 24, unstartedDays: opts.unstartedDays ?? 7, idleDays: opts.idleDays ?? 14, nextEpisodes: opts.nextEpisodes ?? 2, finishedPct: opts.finishedPct ?? 0.9 };
+  const scheduled: PlanItem[] = [];
+  const onNas: OnNasEntry[] = [];
+  const skipped: JanitorPlan['skipped'] = [];
+  const byTitle = new Map<string, LedgerRow[]>();
+  for (const r of rows) {
+    if (!parseKey(r.key)) continue;
+    const k = titleKeyOf(r.key);
+    const xs = byTitle.get(k);
+    if (xs) xs.push(r);
+    else byTitle.set(k, [r]);
+  }
+  const allowed = (path: string | undefined, arrRoots?: string[]) => insideRoots(path, opts.roots) && (!arrRoots || insideRoots(path, arrRoots));
+
+  for (const m of movies) {
+    if (!allowed(m.path, m.arrRoots) || (m.filePath && !(allowed(m.filePath, m.arrRoots) && m.filePath.startsWith(`${m.path.replace(/\/+$/, '')}/`)))) {
+      skipped.push({ title: m.title, path: m.filePath ?? m.path, app: m.app });
+      continue;
+    }
+    const key = `movie:tmdb:${m.tmdbId}`;
+    if (m.downloading) {
+      onNas.push({ key, kind: 'movie', title: m.title, tmdbId: m.tmdbId, sizeBytes: m.sizeBytes, leavesAt: null, why: 'Still downloading', reason: 'downloading' });
+      continue;
+    }
+    // one row per profile for a movie key
+    const v = movieVerdict(byTitle.get(key) ?? [], m, o);
+    onNas.push({ key, kind: 'movie', title: m.title, tmdbId: m.tmdbId, sizeBytes: m.sizeBytes, leavesAt: v.at, why: v.why, reason: v.reason });
+    if (v.at !== null && v.reason !== 'watching' && v.reason !== 'next-up' && v.reason !== 'downloading' && v.reason !== 'unknown-import')
+      scheduled.push({ key, kind: 'movie', action: 'delete-movie', reason: v.reason, why: v.why, at: v.at, app: m.app, arrId: m.arrId, tmdbId: m.tmdbId, title: m.title, sizeBytes: m.sizeBytes });
+  }
+
+  for (const s of series) {
+    if (!allowed(s.path, s.arrRoots)) {
+      skipped.push({ title: s.title, path: s.path, app: s.app });
+      continue;
+    }
+    const keys = seriesKeys(s);
+    const key = keys[0] ?? `series:${s.app}:${s.arrId}`;
+    const total = s.files.reduce((n, f) => n + f.sizeBytes, 0);
+    if (s.downloading) {
+      if (s.files.length) onNas.push({ key, kind: 'series', title: s.title, tmdbId: s.tmdbId, tvdbId: s.tvdbId, sizeBytes: total, leavesAt: null, why: 'Still downloading', reason: 'downloading' });
+      continue;
+    }
+    const srows = keys.flatMap((k) => byTitle.get(k) ?? []);
+    const byProfile = rowsByProfile(srows);
+    // the episode each active viewer is on + the next 2 (idle viewers don't hold anything)
+    const keep = new Map<string, string[]>();
+    let midSeries = false;
+    const counts = s.episodeCounts;
+    for (const k of keys) {
+      const prot = protectedTitles(byTitle.get(k) ?? [], { now: o.now, abandonDays: o.idleDays, activeDays: 0, nextEpisodes: o.nextEpisodes, episodeCounts: counts ? { [k]: counts } : undefined });
+      for (const p of prot) {
+        const watching = p.viewers.filter((v) => v.state === 'watching');
+        if (watching.length) midSeries = true;
+        for (const e of p.keepEpisodes) keep.set(`${e.season}:${e.episode}`, [...new Set([...(keep.get(`${e.season}:${e.episode}`) ?? []), ...watching.map((v) => v.profile)])]);
+      }
+    }
+    const items: PlanItem[] = [];
+    let keptAny = false;
+    let firstLeave: { at: number; label: string; why: string; reason: OnNasEntry['reason'] } | null = null;
+    let holdWhy: { why: string; reason: OnNasEntry['reason'] } | null = null;
+    for (const f of [...s.files].sort((a, b) => a.season - b.season || a.episodes[0] - b.episodes[0])) {
+      if (!allowed(f.path, s.arrRoots) || !f.path.startsWith(`${s.path.replace(/\/+$/, '')}/`)) {
+        skipped.push({ title: `${s.title} ${fmtEp(f.season, f.episodes[0] ?? 0)}`, path: f.path, app: s.app });
+        keptAny = true;
+        continue;
+      }
+      const vs = f.episodes.map((e) => episodeVerdict(f.season, e, f.importedAt, byProfile, keep, o));
+      const hold = vs.find((v) => v.keep || v.at === null || v.reason === 'unknown-import');
+      if (hold) {
+        keptAny = true;
+        holdWhy ??= { why: hold.why, reason: hold.reason };
+        continue;
+      }
+      const at = Math.max(...vs.map((v) => v.at!));
+      const v = vs.find((x) => x.at === at)!;
+      if (v.reason === 'watching') {
+        keptAny = true;
+        holdWhy ??= { why: v.why, reason: v.reason };
+        if (!firstLeave || at < firstLeave.at) firstLeave = { at, label: fmtEp(f.season, f.episodes[0]), why: v.why, reason: v.reason };
+        continue;
+      }
+      const reason = v.reason as JanitorReason;
+      items.push({ key: `${key}:s${f.season}e${f.episodes[0]}`, kind: 'episode', action: 'delete-episode', reason, why: v.why, at, app: s.app, arrId: s.arrId, fileId: f.fileId, episodeIds: f.episodeIds, season: f.season, episodes: f.episodes, tmdbId: s.tmdbId, tvdbId: s.tvdbId, title: `${s.title} ${fmtEp(f.season, f.episodes[0])}`, sizeBytes: f.sizeBytes });
+      if (!firstLeave || at < firstLeave.at) firstLeave = { at, label: fmtEp(f.season, f.episodes[0]), why: v.why, reason };
+    }
+    // the whole series goes when nothing is kept, nothing is wanted and nobody is mid-series; it goes when its last
+    // file goes (or now, when it has none left)
+    const settled = s.files.length > 0 || (s.addedAt !== undefined && o.now - s.addedAt > 6 * HOUR);
+    const removable = !keptAny && !s.wanted && !midSeries && settled;
+    if (removable) {
+      const at = items.length ? Math.max(...items.map((i) => i.at)) : o.now;
+      scheduled.push({ key, kind: 'series', action: 'delete-series', reason: 'series-done', why: items.length ? `Everything watched or unstarted — the series leaves Sonarr` : 'No episodes left on the NAS', at, app: s.app, arrId: s.arrId, tmdbId: s.tmdbId, tvdbId: s.tvdbId, title: s.title, sizeBytes: total });
+      // episodes due before the series as a whole still leave on their own date (once the series is due, its removal
+      // covers them)
+      if (at > o.now) for (const i of items) if (i.at < at) scheduled.push(i);
+    } else scheduled.push(...items);
+    if (!s.files.length) continue;
+    onNas.push({
+      key, kind: 'series', title: s.title, tmdbId: s.tmdbId, tvdbId: s.tvdbId, sizeBytes: total,
+      leavesAt: firstLeave ? firstLeave.at : null,
+      why: firstLeave ? `${firstLeave.label}: ${firstLeave.why}` : holdWhy?.why ?? 'Kept',
+      reason: firstLeave?.reason ?? holdWhy?.reason ?? 'watching',
+      first: firstLeave?.label,
+    });
+  }
+
+  scheduled.sort((a, b) => a.at - b.at);
+  onNas.sort((a, b) => (a.leavesAt ?? Infinity) - (b.leavesAt ?? Infinity) || a.title.localeCompare(b.title));
+  return { due: scheduled.filter((i) => i.at <= o.now), scheduled, onNas, skipped };
+}
+
+/** "in 18 h", "in 3 days", "Oct 25", "at the next clean-up" — for "Leaves the NAS …" */
+export function leavesPhrase(at: number | null, now: number): string {
+  if (at === null) return 'not while someone needs it';
+  const d = at - now;
+  if (d <= 0) return 'at the next clean-up';
+  if (d < 1.5 * HOUR) return `in ${Math.max(1, Math.round(d / 60_000))} min`;
+  if (d < 36 * HOUR) return `in ${Math.round(d / HOUR)} h`;
+  if (d < 10 * DAY) return `in ${Math.round(d / DAY)} days`;
+  return new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
