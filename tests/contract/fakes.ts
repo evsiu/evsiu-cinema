@@ -75,6 +75,8 @@ export interface FakeState {
   harbor: { state: 'present' | 'evicted' | 'requested'; generation: number; polls: number; seerrStale?: boolean };
   /** ephemeral library: what Seerr was asked to forget (DELETE /request/{id}, DELETE /media/{id}) */
   seerrDeleted: { requests: number[]; media: number[] };
+  /** Jellyfin items deleted (DELETE /Items/{id}) */
+  jfDeleted?: string[];
   users: import('@jellyfin/sdk/lib/generated-client/models/index.js').UserDto[];
   userImages: Map<string, number>;
   timers: { Id: string; ProgramId: string; ChannelId: string; Name: string; StartDate: string; EndDate: string; SeriesTimerId?: string }[];
@@ -379,6 +381,11 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     { Name: 'Sports', CollectionType: 'tvshows', ItemId: 'lib-sports', Locations: ['/mnt/media/sports'] },
   ]);
   jf.post('/Items/:id/Refresh', async (_req, reply) => reply.code(204).send());
+  // ephemeral library: the janitor removes the items of deleted files (DELETE /Items/{itemId}, server key)
+  jf.delete<{ Params: { id: string } }>('/Items/:id', async (req, reply) => {
+    (state.jfDeleted ??= []).push(req.params.id);
+    return reply.code(204).send();
+  });
   jf.get<{ Params: { id: string } }>('/MediaSegments/:id', async (req) => (req.params.id === J.IDS.meridian ? J.segments : { Items: [], TotalRecordCount: 0, StartIndex: 0 }));
   for (const p of ['/Sessions/Playing', '/Sessions/Playing/Progress', '/Sessions/Playing/Stopped']) jf.post(p, async (_req, reply) => reply.code(204).send());
   jf.post<{ Params: { id: string } }>('/UserFavoriteItems/:id', async (req) => ({ IsFavorite: true, Played: false, Key: 'k', ItemId: req.params.id }));

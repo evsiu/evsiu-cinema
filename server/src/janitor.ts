@@ -79,6 +79,11 @@ export interface JanitorDeps {
   ledgerRows: () => LedgerRow[];
   /** pull Jellyfin's Played / positions of every profile into the ledger; throws when Jellyfin can't be read */
   syncJellyfin?: () => Promise<void>;
+  /**
+   * Remove the Jellyfin items of what was deleted (DELETE /Items/{id}): a whole movie / series that left the NAS, or
+   * single episodes. Returns the item ids removed. A scan alone keeps items whose library folder is now empty.
+   */
+  removeJellyfinItems?: (r: { kind: 'movie' | 'tv'; tmdbId: number; whole: boolean; episodes?: { season: number; episode: number }[] }) => Promise<string[]>;
   /** Jellyfin library scan (catalog.jf.refreshLibraries) */
   refreshLibrary: (kind: 'movie' | 'tv') => Promise<unknown>;
   /** drop the BFF's cached pages / index for these titles ("movie:123", "tv:456") */
@@ -342,6 +347,23 @@ export class Janitor {
       const kind = r.action === 'delete-movie' ? 'movie' : 'tv';
       const still = kind === 'movie' ? stillMovies.some((m) => m.tmdbId === r.tmdbId) : stillSeries.some((s) => s.tmdbId === r.tmdbId);
       if (!still) gone.set(`${kind}:${r.tmdbId}`, { kind, tmdbId: r.tmdbId, title: r.title });
+    }
+    // 3a. Jellyfin: drop the items explicitly (a scan keeps items whose library folder became empty)
+    if (this.d.removeJellyfinItems) {
+      const jobs: { kind: 'movie' | 'tv'; tmdbId: number; whole: boolean; episodes?: { season: number; episode: number }[]; title: string }[] = [...gone.values()].map((g) => ({ ...g, whole: true }));
+      const eps = new Map<number, { season: number; episode: number }[]>();
+      for (const r of removed) if (r.action === 'delete-episode' && r.tmdbId && !gone.has(`tv:${r.tmdbId}`)) eps.set(r.tmdbId, [...(eps.get(r.tmdbId) ?? []), ...(r.episodes ?? []).map((episode) => ({ season: r.season!, episode }))]);
+      for (const [tmdbId, list] of eps) jobs.push({ kind: 'tv', tmdbId, whole: false, episodes: list, title: removed.find((r) => r.tmdbId === tmdbId)?.title ?? '' });
+      for (const j of jobs) {
+        const target = tmdbTitleId(j.kind, j.tmdbId);
+        try {
+          const items = await this.d.removeJellyfinItems({ kind: j.kind, tmdbId: j.tmdbId, whole: j.whole, episodes: j.episodes });
+          this.d.audit.add({ ...who, action: 'janitor.jellyfin.delete', target, ok: true, detail: { items, ...(j.episodes ? { episodes: j.episodes } : {}) } });
+        } catch (e) {
+          out.errors.push(`Jellyfin (${j.title}): ${(e as Error).message.slice(0, 200)}`);
+          this.d.audit.add({ ...who, action: 'janitor.jellyfin.delete', target, ok: false, detail: { error: (e as Error).message.slice(0, 200) } });
+        }
+      }
     }
     for (const g of gone.values()) await this.resetSeerr(g, who, out);
     // 4. Jellyfin forgets the files; the BFF drops what it cached about these titles

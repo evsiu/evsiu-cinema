@@ -35,6 +35,8 @@ const ADMIN_ROUTES: [string, string][] = [
   ['DELETE', '/api/admin/invites/abc123'],
   ['GET', '/api/admin/protected'],
   ['POST', '/api/admin/protected/sync'],
+  ['GET', '/api/admin/janitor'],
+  ['POST', '/api/admin/janitor/run'],
   ['GET', '/api/admin/audit'],
   ['GET', '/api/admin/headstore'],
   ['POST', '/api/admin/backup'],

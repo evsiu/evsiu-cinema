@@ -19,12 +19,14 @@ import {
   type BrowseResult, type HomeData, type LiveChannel, type PlaybackSession, type Person, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults,
   type ServicePage, type Settings, type SportsEvent, type TitleDetail, type TitleKind, type TitleSummary, type Lane, type QualityLane, type RemoteCommand, type RemoteDevice, type WatchTogether, type WarmInfo,
   type AdminProfile, type AuditEntry, type CreatedInvite, type Invite, type InvitePublic, type LedgerExportFile, type NewProfileInput, type ProfileLimits, type ProfilePatch, type ProtectedTitleView,
+  type JanitorRunView, type JanitorStatus,
   type RecordingsData, type RedeemInput, type SeriesTimer, type Timer, type TwoFactorSetup, type TwoFactorStatus, type LiveInfo,
 } from '../../../../shared/types';
 import { MockAdmin, CodedError } from './admin';
 import { buildGuide, KIDS_CHANNELS, MockDvr } from './livetv';
 import { linkSportsToGuide, programIndexAt } from '../../../../shared/live/guide';
 import { protectedTitles } from '../../../../shared/protect';
+import { janitorPlan, type JanitorMovieInput, type JanitorPlan, type JanitorSeriesInput } from '../../../../shared/janitor-policy';
 import { episodeKey, exportRows, importEvents, movieKey, parseKey, type LedgerRow } from '../../../../shared/ledger';
 import { delay, load, save } from '../store';
 import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../../../shared/prewarm';
@@ -537,7 +539,9 @@ export class MockSource implements CinemaSource {
       const eps = seasons.flatMap((s) => s.episodes);
       nextEpisodeId = (eps.find((e) => e.user?.progress) ?? eps.find((e) => !e.user?.played && e.availability.state === 'ready') ?? eps[0])?.id;
     }
-    return { ...t, ...withUser, seasons, nextEpisodeId, lanes: t.kind === 'movie' ? this.lanes(t) : undefined, collectionId: t.collection ? `col-${t.collection}` : undefined };
+    const out: TitleDetail = { ...t, ...withUser, seasons, nextEpisodeId, lanes: t.kind === 'movie' ? this.lanes(t) : undefined, collectionId: t.collection ? `col-${t.collection}` : undefined };
+    const nasLeaves = this.nasLeavesFor(out);
+    return nasLeaves ? { ...out, nasLeaves } : out;
   }
 
   async getMoreLikeThis(_kind: TitleKind, id: string): Promise<TitleSummary[]> {
@@ -1332,6 +1336,102 @@ export class MockSource implements CinemaSource {
       const t = [...this.catalog.values()].find((c) => c.tmdbId === x.id);
       return { titleId: t?.id, title: t?.title ?? x.title ?? x.titleKey, kind: x.kind, reason: x.reason, keepEpisodes: x.keepEpisodes, protectedUntil: x.protectedUntil, viewers: x.viewers.map((v) => ({ ...v, name: names.get(v.profile) ?? 'Removed profile' })) };
     });
+  }
+
+  // ---------- ephemeral library (demo): the same policy as the BFF's janitor, over the mock library ----------
+  /** the mock library as Radarr / Sonarr would report it: files, sizes and import dates (stable per title) */
+  private janitorInputs(): { movies: JanitorMovieInput[]; series: JanitorSeriesInput[]; byTmdb: Map<string, TitleDetail> } {
+    const movies: JanitorMovieInput[] = [];
+    const series: JanitorSeriesInput[] = [];
+    const byTmdb = new Map<string, TitleDetail>();
+    const h = (s: string) => [...s].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7);
+    const now = Date.now();
+    let n = 0;
+    for (const t of this.catalog.values()) {
+      if (!t.tmdbId || !isOnNas(t) || n >= 40) continue;
+      n++;
+      const imported = Date.parse(t.addedOn ?? '') || now - ((h(t.id) % 12) + 1) * 86_400_000;
+      const name = t.title.replace(/[/\\:]/g, ' ');
+      if (t.kind === 'movie') {
+        byTmdb.set(`movie:${t.tmdbId}`, t);
+        movies.push({ app: 'radarr', arrId: n, tmdbId: t.tmdbId, title: t.title, path: `/media/movies/${name} (${t.year})`, filePath: `/media/movies/${name} (${t.year})/${name}.mkv`, sizeBytes: Math.round((t.runtimeMin || 110) * 60 * 1.2e6), importedAt: Math.min(imported, now - 3600_000), downloading: false });
+      } else {
+        byTmdb.set(`tv:${t.tmdbId}`, t);
+        const eps = (t.seasons ?? []).flatMap((q) => q.episodes).filter((e) => e.availability.state === 'ready');
+        const counts: Record<number, number> = {};
+        for (const q of t.seasons ?? []) counts[q.number] = q.episodes.length;
+        series.push({
+          app: 'sonarr', arrId: n, tmdbId: t.tmdbId, title: t.title, path: `/media/tv/${name}`, downloading: false, wanted: false, episodeCounts: counts, addedAt: imported - 86_400_000,
+          files: eps.map((e, i) => ({ fileId: n * 1000 + i, season: e.season, episodes: [e.number], episodeIds: [n * 1000 + i], path: `/media/tv/${name}/Season ${e.season}/${name} S${e.season}E${e.number}.mkv`, sizeBytes: Math.round((e.runtimeMin || 45) * 60 * 0.9e6), importedAt: Math.min(imported, now - 3600_000) })),
+        });
+      }
+    }
+    return { movies, series, byTmdb };
+  }
+
+  private janitorPlanNow(): { plan: JanitorPlan; byTmdb: Map<string, TitleDetail> } {
+    const rows: LedgerRow[] = [];
+    for (const p of this.admin.list()) {
+      const st = p.id === this.profile?.id ? this.st : load<ProfileState | null>(`state.${p.id}`, null);
+      if (st) rows.push(...this.ledgerRows(p.id, st));
+    }
+    const { movies, series, byTmdb } = this.janitorInputs();
+    return { plan: janitorPlan(rows, movies, series, { now: Date.now(), roots: ['/media/movies', '/media/tv'] }), byTmdb };
+  }
+
+  private janitorLast: JanitorRunView | null = null;
+
+  async janitor(): Promise<JanitorStatus> {
+    await this.lat();
+    this.admin.requireAdmin(this.adminActor);
+    const { plan, byTmdb } = this.janitorPlanNow();
+    const idOf = (kind: string, tmdbId?: number) => (tmdbId ? byTmdb.get(`${kind === 'movie' ? 'movie' : 'tv'}:${tmdbId}`)?.id : undefined);
+    const iso = (t: number) => new Date(t).toISOString();
+    return {
+      mode: 'on', enabled: true, nextRunAt: iso(Date.now() + 30 * 60_000), lastRun: this.janitorLast,
+      plan: plan.due.map((i) => ({ titleId: idOf(i.kind, i.tmdbId), kind: i.kind, title: i.title, sizeBytes: i.sizeBytes, action: i.action, reason: i.reason, why: i.why, at: iso(i.at) })),
+      onNas: plan.onNas.map((x) => ({ titleId: idOf(x.kind, x.tmdbId), kind: x.kind, title: x.title, sizeBytes: x.sizeBytes, leavesAt: x.leavesAt === null ? null : iso(x.leavesAt), why: x.why, reason: x.reason })),
+      totalBytes: plan.onNas.reduce((n, x) => n + x.sizeBytes, 0),
+      rules: { finishedGraceH: 24, unstartedDays: 7, idleDays: 14, everyMin: 30, roots: ['/media/movies', '/media/tv'] },
+      skipped: plan.skipped.length,
+    };
+  }
+
+  /** "Clean up now" in the demo: due titles become "On demand" (a due episode goes back to "Get") */
+  async runJanitor(): Promise<JanitorRunView> {
+    await this.lat();
+    const me = this.admin.requireAdmin(this.adminActor);
+    const { plan, byTmdb } = this.janitorPlanNow();
+    const out: JanitorRunView = { at: new Date().toISOString(), trigger: 'manual', mode: 'on', done: 0, freedBytes: 0, errors: [], actions: [] };
+    const going = new Set(plan.due.filter((i) => i.action === 'delete-series').map((i) => i.tmdbId));
+    for (const i of plan.due) {
+      if (i.action === 'delete-episode' && going.has(i.tmdbId)) continue;
+      const t = byTmdb.get(`${i.action === 'delete-movie' ? 'movie' : 'tv'}:${i.tmdbId}`);
+      if (!t) continue;
+      if (i.action === 'delete-episode') {
+        const seasons = t.seasons?.map((q) => (q.number !== i.season ? q : { ...q, availability: { state: 'partial' as const }, episodes: q.episodes.map((e) => (i.episodes?.includes(e.number) ? { ...e, availability: { state: 'ondemand' as const } } : e)) }));
+        this.catalog.set(t.id, { ...t, availability: { state: 'partial' }, seasons });
+      } else {
+        this.catalog.set(t.id, { ...t, availability: { state: 'ondemand' }, seasons: t.seasons?.map((q) => ({ ...q, availability: { state: 'ondemand' as const }, episodes: q.episodes.map((e) => ({ ...e, availability: { state: 'ondemand' as const } })) })) });
+      }
+      this.admin.log(me, `janitor.${i.action}`, t.id, true, { reason: i.reason, why: i.why, sizeBytes: i.sizeBytes });
+      out.actions.push({ title: i.title, action: i.action, reason: i.why, ok: true, dry: false });
+      out.done++;
+      out.freedBytes += i.sizeBytes;
+    }
+    this.admin.log(me, 'janitor.run', undefined, true, { done: out.done, freedBytes: out.freedBytes });
+    this.janitorLast = out;
+    return out;
+  }
+
+  /** the title page's "Leaves the NAS …" line */
+  private nasLeavesFor(t: TitleDetail): TitleDetail['nasLeaves'] {
+    if (!t.tmdbId || !isOnNas(t)) return undefined;
+    const { plan } = this.janitorPlanNow();
+    const key = t.kind === 'movie' ? `movie:tmdb:${t.tmdbId}` : `ep:tmdb:${t.tmdbId}`;
+    const e = plan.onNas.find((x) => x.key === key);
+    if (!e || e.leavesAt === null) return undefined;
+    return { at: new Date(Math.max(e.leavesAt, Date.now())).toISOString(), why: e.why, ...(e.first ? { episode: e.first } : {}) };
   }
 
   async auditLog(): Promise<AuditEntry[]> {

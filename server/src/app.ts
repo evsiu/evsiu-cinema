@@ -572,6 +572,24 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
             for (const u of users) if (u.Id) await cat.progress.importFromJellyfin(u.Id, cfg.jellyfinApiKey!, true);
           }
         : undefined,
+      removeJellyfinItems: async (r) => {
+        // the index still lists the item (that is the problem being fixed); every copy of a title that left completely
+        const ids = (await cat.tmdbIndex()).all(`${r.kind}:${r.tmdbId}`).map((x) => x.id);
+        if (r.whole) {
+          for (const id of ids) await cat.jf.deleteItem(id);
+          return ids;
+        }
+        const out: string[] = [];
+        const user = (await cat.jf.listUsers()).find((u) => u.Policy?.IsAdministrator)?.Id;
+        for (const seriesId of user ? ids : []) {
+          const eps = await cat.jf.episodes(cfg.jellyfinApiKey ?? '', user!, seriesId);
+          for (const e of eps) if (e.Id && r.episodes?.some((x) => x.season === (e.ParentIndexNumber ?? 1) && x.episode === e.IndexNumber)) {
+            await cat.jf.deleteItem(e.Id);
+            out.push(e.Id);
+          }
+        }
+        return out;
+      },
       refreshLibrary: (kind) => cat.jf.refreshLibraries(kind),
       afterRemoval: (keys) => cat.afterLibraryRemoval(keys),
       audit: cat.state.audit,

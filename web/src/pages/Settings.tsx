@@ -21,6 +21,7 @@ const Round5Sections = lazy(() =>
       <>
         <m.SharingSection />
         <m.HistorySection />
+        <m.StorageSection />
         <m.SecuritySection />
       </>
     ),
