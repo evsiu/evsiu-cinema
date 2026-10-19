@@ -5,8 +5,12 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CATEGORIES } from '../../shared/catalog/services';
+
+// the fixtures are the week of Oct 4–17, 2026: freshness and daily rotation are judged against a fixed "now" so the
+// row set doesn't drift with the calendar (cat-anime fell out of Home on Oct 19)
+vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-17T19:00:00Z') });
 import type { DiscoverQuery } from '../../shared/catalog/plan';
 import type { HomeData, ServicePage } from '../../shared/types';
 import { buildApp } from '../../server/src/app';
