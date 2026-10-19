@@ -44,8 +44,17 @@ export function pickTrailer(videos: { key?: string; name?: string; type?: string
   return best ? { kind: 'youtube', key: best.key!, name: best.name || undefined } : undefined;
 }
 
-export const tmdbImg = (size: 'w342' | 'w500' | 'w780' | 'w1280' | 'original' | 'w185' | 'h632', path?: string | null): ImageRef | undefined =>
-  path ? { kind: 'url', url: `/api/img?src=${encodeURIComponent(`tmdb:${size}:${path}`)}` } : undefined;
+/** a TMDB image path ("/abc.jpg"); Seerr sometimes hands over a full URL (".../t/p/original//abc.jpg") — keep only the file */
+export function tmdbPath(path?: string | null): string | undefined {
+  if (!path) return undefined;
+  const m = /([A-Za-z0-9_-]+\.(?:jpg|jpeg|png|svg|webp))$/i.exec(path.trim());
+  return m ? `/${m[1]}` : undefined;
+}
+
+export const tmdbImg = (size: 'w342' | 'w500' | 'w780' | 'w1280' | 'original' | 'w185' | 'h632', path?: string | null): ImageRef | undefined => {
+  const p = tmdbPath(path);
+  return p ? { kind: 'url', url: `/api/img?src=${encodeURIComponent(`tmdb:${size}:${p}`)}` } : undefined;
+};
 
 export const jfImg = (itemId: string | undefined, type: 'Primary' | 'Backdrop' | 'Thumb' | 'Logo', tag?: string | null, maxWidth = 800): ImageRef | undefined =>
   itemId && tag ? { kind: 'url', url: `/api/img?src=${encodeURIComponent(`jf:${itemId}:${type}:${tag}:${maxWidth}`)}` } : undefined;

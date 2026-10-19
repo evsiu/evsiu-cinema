@@ -889,16 +889,37 @@ export function registerPreviews(app: FastifyInstance, cfg: Config, catalog: Liv
     if (!opened) return reply.code(503).header('Retry-After', '2').header('Cache-Control', 'no-store').send({ error: 'Previews are busy' });
     const body = new PassThrough();
     let unsub: () => void = () => undefined;
-    unsub = opened.mux.subscribe({
-      chunk: (c) => void (!body.destroyed && body.write(c)),
-      end: (err) => void (body.destroyed ? 0 : err ? body.destroy(err) : body.end()),
-    });
+    const label = opened.mux.chunks.length ? 'joined' : 'mux';
+    let first: (ok: boolean) => void = () => undefined;
+    const started = new Promise<boolean>((res) => (first = res));
     // the viewer moved on (or closed the page): stop ffmpeg (unless a pre-buffer keeps it for the RAM cache)
     reply.raw.on('close', () => {
       unsub();
+      first(false);
       if (!body.destroyed) body.destroy();
     });
-    return reply.code(200).header('content-type', 'video/mp4').header('cache-control', 'private, max-age=300').header('x-evsiu-preview', opened.mux.chunks.length ? 'joined' : 'mux').header('content-encoding', 'identity').send(body);
+    // wait for ffmpeg's first bytes before answering: if it fails at once (an expired / refused googlevideo URL) the
+    // viewer gets a clean 502 (the client falls back to the YouTube player) instead of a 200 that dies, and the stale
+    // resolution is dropped so the next ask resolves the trailer again
+    unsub = opened.mux.subscribe({
+      chunk: (c) => {
+        first(true);
+        if (!body.destroyed) body.write(c);
+      },
+      end: (err) => {
+        first(!err);
+        if (body.destroyed) return;
+        if (err) body.destroy();
+        else body.end();
+      },
+    });
+    if (!(await started)) {
+      unsub();
+      if (reply.raw.destroyed || reply.raw.writableEnded) return reply;
+      svc.resolver.invalidate(t.key!);
+      return reply.code(502).header('Cache-Control', 'no-store').send({ error: 'The trailer could not be opened', code: 'preview_failed' });
+    }
+    return reply.code(200).header('content-type', 'video/mp4').header('cache-control', 'private, max-age=300').header('x-evsiu-preview', label).header('content-encoding', 'identity').send(body);
   });
   return svc;
 }

@@ -654,7 +654,16 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     // is already flowing when the first part ends. The browser still sees one 206 for the whole file.
     const N = cfg.firstRangeBytes;
     const split = N > 0 && req.method === 'GET' && /^bytes=0-$/.test(req.headers.range ?? '') && /\/stream(\?|$)/.test(rest + qs);
-    const upstream = await fetchImpl(url, { method: req.method === 'HEAD' ? 'HEAD' : 'GET', headers: split ? { ...headers, Range: `bytes=0-${N - 1}` } : headers });
+    // HLS playlists / segments: Jellyfin answers within seconds or its transcode is dead (a removed file, FFmpeg 254).
+    // Give up after 45 s with a 504 instead of holding the player's request for undici's 5-minute header timeout.
+    const isHls = /\/(hls1?|master|main)[/.]|\.m3u8|\.(mp4|ts|m4s)$/.test(rest) && !/\/stream(\.\w+)?$/.test(rest);
+    let upstream: Response;
+    try {
+      upstream = await fetchImpl(url, { method: req.method === 'HEAD' ? 'HEAD' : 'GET', headers: split ? { ...headers, Range: `bytes=0-${N - 1}` } : headers, ...(isHls ? { signal: AbortSignal.timeout(45_000) } : {}) });
+    } catch (e) {
+      req.log.warn({ err: (e as Error).name }, 'stream upstream unreachable');
+      return reply.code(504).send({ error: 'The NAS didn’t answer for this part of the video', code: 'upstream_timeout' });
+    }
     const total = split && upstream.status === 206 ? Number((upstream.headers.get('content-range') ?? '').split('/')[1]) : NaN;
     // (a file no larger than the first range, or an unknown size: the first answer is the whole answer)
     reply.code(upstream.status);

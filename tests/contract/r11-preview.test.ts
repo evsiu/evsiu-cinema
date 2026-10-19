@@ -229,6 +229,24 @@ describe('GET /api/preview (server-direct trailer clips)', () => {
     expect(JSON.stringify(h.previews)).not.toContain('googlevideo');
   });
 
+  it('a trailer whose video URLs stopped working: a clean 502 (no half-sent 200), and the stale resolution is dropped', async () => {
+    svc.resolver.clear();
+    svc.muxer.stopAll();
+    svc.muxer.clips.delete('Official001');
+    const good = process.env.FAKE_YTDLP_MEDIA;
+    process.env.FAKE_YTDLP_MEDIA = 'http://127.0.0.1:9/dead.mp4';
+    try {
+      await svc.resolver.resolve('Official001', 'high');
+      expect(svc.resolver.get('Official001')).toBeTruthy();
+      const r = await app.inject({ method: 'GET', url: T, headers: H(sid) });
+      expect(r.statusCode).toBe(502);
+      expect(r.json()).toMatchObject({ code: 'preview_failed' });
+      expect(svc.resolver.get('Official001')).toBeUndefined();
+    } finally {
+      process.env.FAKE_YTDLP_MEDIA = good;
+    }
+  });
+
   it('a NAS-trailer preview through /api/play never counts as a screen', async () => {
     const s = catalog.sessions.get(sid)!;
     catalog.state.setMeta(s.userId, { maxStreams: 1 });
