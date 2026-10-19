@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import type { Profile } from '../../../shared/types';
 import { useApp, useData } from '../app/context';
 import { ProfileAvatar } from '../components/Avatar';
-import { ClerestoryBand } from '../components/ArtGlass';
 import { Icon } from '../components/Icon';
 import { ErrorNote, Modal, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
@@ -89,7 +88,6 @@ export function ProfilesPage() {
 
   return (
     <div className="profiles-page">
-      <ClerestoryBand className="profiles-band" />
       <div className="profiles-brand">
         <span className="brand-seal" aria-hidden="true" />
         <span className="brand-word">evsiu</span>

@@ -105,18 +105,18 @@ html.kbd .sidebar {
   bottom: 0;
   left: 0;
   right: 0;
-  background: rgba(var(--night2-rgb), 0.72);
+  background: rgba(19, 20, 26, 0.72);
   -webkit-backdrop-filter: blur(40px) saturate(170%);
   backdrop-filter: blur(40px) saturate(170%);
   box-shadow: 24px 0 60px rgba(0, 0, 0, 0.45), inset -1px 0 0 rgba(255, 255, 255, 0.12);
 }
 :root[data-theme='day'] .sb-glass {
-  background: rgba(246, 239, 227, 0.82);
+  background: rgba(248, 245, 239, 0.82);
 }
 html.glass-lite .sb-glass {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-  background: rgba(var(--night2-rgb), 0.96);
+  background: rgba(19, 20, 26, 0.96);
 }
 /* Taliesin: a wood-slat edge (2 px slats, 30 % opacity) */
 .sb-slats {
@@ -257,7 +257,7 @@ html.kbd .sb-profile.is-focused,
   letter-spacing: 0.02em;
   color: var(--ink);
   background: var(--well);
-  box-shadow: inset 0 0 0 1px var(--line2), inset 0 -3px 0 rgba(199, 154, 104, 0.35);
+  box-shadow: inset 0 0 0 1px var(--line2), inset 0 -3px 0 rgba(177, 100, 86, 0.35);
 }
 .sb-mono.big {
   width: 3.4rem;
@@ -293,7 +293,7 @@ html.kbd .sb-item.is-focused .sb-mono {
   bottom: 0;
   left: 0;
   right: 0;
-  background: rgba(var(--night-deep-rgb), 0.4);
+  background: rgba(8, 9, 12, 0.4);
   opacity: 0;
   pointer-events: none;
   transition: opacity 260ms var(--ease-out);
@@ -523,7 +523,7 @@ html.kbd .btn-circle.is-focused {
 }
 :root[data-theme='day'] .btn-capsule,
 :root[data-theme='day'] .btn-circle {
-  background: rgba(42, 31, 24, 0.08);
+  background: rgba(42, 43, 48, 0.08);
 }
 
 /* ---------- Rows ---------- */
@@ -675,19 +675,19 @@ html.kbd .fx.is-focused .fx-logo,
 /* placeholder posters: the title in Jost on the Wright field, as a floating layer */
 .poster-type {
   padding: 0 1.1rem 1.25rem;
-  background: linear-gradient(0deg, rgba(var(--night-rgb), 0.82) 0%, rgba(var(--night-rgb), 0.6) 60%, rgba(var(--night-rgb), 0) 100%);
+  background: linear-gradient(0deg, rgba(14, 15, 20, 0.82) 0%, rgba(14, 15, 20, 0.6) 60%, rgba(14, 15, 20, 0) 100%);
 }
 .poster-type span {
   display: block;
   padding-top: 0.75rem;
-  border-top: 1px solid rgba(244, 236, 223, 0.35);
+  border-top: 1px solid rgba(245, 241, 234, 0.35);
   font-family: var(--font-display);
   font-weight: 300;
   font-size: 1.32rem;
   line-height: 1.12;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #f4ecdf;
+  color: #f5f1ea;
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 3;
@@ -831,8 +831,8 @@ html:not(.kbd) .poster-card .card-meta {
   font-size: 0.66rem;
   font-weight: 600;
   letter-spacing: 0.08em;
-  color: #f4ecdf;
-  background: rgba(var(--night-rgb), 0.78); /* no backdrop blur: one blur per poster would be a render surface per card */
+  color: #f5f1ea;
+  background: rgba(14, 15, 20, 0.78); /* no backdrop blur: one blur per poster would be a render surface per card */
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
 }
 .poster-avail {
@@ -845,7 +845,7 @@ html:not(.kbd) .poster-card .card-meta {
   height: 1.3rem;
   padding: 0 0.45rem;
   border-radius: 5px;
-  background: rgba(var(--night-rgb), 0.62);
+  background: rgba(14, 15, 20, 0.62);
   font-size: 0.66rem;
 }
 .poster-avail .avail-word {
@@ -870,7 +870,7 @@ html:not(.kbd) .poster-card .card-meta {
   bottom: 2.6rem;
   font-size: 15rem;
   line-height: 0.74;
-  -webkit-text-stroke: 2px rgba(244, 236, 223, 0.42);
+  -webkit-text-stroke: 2px rgba(245, 241, 234, 0.42);
   margin: 0;
   z-index: 0;
 }
@@ -896,7 +896,7 @@ html:not(.kbd) .poster-card .card-meta {
   font-family: var(--font-display);
   font-weight: 500;
   font-size: 1.2rem;
-  color: #f4ecdf;
+  color: #f5f1ea;
   text-shadow: 0 1px 8px rgba(0, 0, 0, 0.5);
   z-index: 2;
 }
@@ -1105,7 +1105,7 @@ html.glass-lite .title-page .title-backdrop .art {
 .title-meta .badge {
   height: 1.45rem;
   font-size: 0.72rem;
-  box-shadow: inset 0 0 0 1.5px rgba(244, 236, 223, 0.55);
+  box-shadow: inset 0 0 0 1.5px rgba(245, 241, 234, 0.55);
   color: var(--ink);
 }
 .title-page .title-actions {
@@ -1496,10 +1496,10 @@ html.kbd .lk-key.is-focused,
   font-family: var(--font-display);
   font-weight: 500;
   font-size: 1.45rem;
-  color: #f4ecdf;
+  color: #f5f1ea;
 }
 .vp-ttl-sub {
-  color: #b9ab95;
+  color: #afa99b;
   font-size: 1rem;
 }
 .vp-top .vp-titles {
@@ -1535,7 +1535,7 @@ html.kbd .lk-key.is-focused,
   border-radius: 999px;
   font-weight: 500;
   font-size: 1.02rem;
-  color: #e6dccb;
+  color: #e6e1d7;
   transition: background var(--t-focus-out), color var(--t-focus-out), transform var(--t-focus-out) var(--ease-out);
 }
 .vp-strip-tab.on {
@@ -1544,8 +1544,8 @@ html.kbd .lk-key.is-focused,
 }
 html.kbd .vp-strip-tab.is-focused,
 .vp-strip-tab:hover {
-  background: #f4ecdf;
-  color: var(--night);
+  background: #f5f1ea;
+  color: #0e0f14;
   transform: scale(1.06);
 }
 .vp.strip-open .vp-panel {
@@ -1594,11 +1594,11 @@ html.kbd .vp-ep.is-focused {
   font-size: 0.75rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #b9ab95;
+  color: #afa99b;
 }
 .vp-ep-title {
   font-size: 0.95rem;
-  color: #f4ecdf;
+  color: #f5f1ea;
 }
 .vp-skip {
   height: 3.2rem;
@@ -1682,7 +1682,7 @@ html.kbd .vp-ep.is-focused {
   left: 0;
   width: 100%;
   height: 100%;
-  background: radial-gradient(ellipse 60% 55% at 72% 34%, rgba(211, 162, 78, 0.1), rgba(211, 162, 78, 0) 70%);
+  background: radial-gradient(ellipse 60% 55% at 72% 34%, rgba(227, 178, 112, 0.1), rgba(227, 178, 112, 0) 70%);
   pointer-events: none;
 }
 

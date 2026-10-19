@@ -257,7 +257,7 @@ test('sidebar open / close: 400 ms slide (sheet token), content dims (scrim 40 %
   await expect(page.getByTestId('sidebar')).toHaveAttribute('data-open', 'true');
   // end state (polled: on a loaded machine the 260 ms slide may still be finishing when the pacing window closes)
   await expect.poll(async () => (await styleOf(page, '.sidebar.open', ['transform']))?.transform).toBe('none');
-  expect((await styleOf(page, '.sidebar-scrim', ['opacity', 'background-color', 'transition-duration']))).toEqual({ opacity: '1', 'background-color': 'rgba(10, 8, 6, 0.4)', 'transition-duration': '0.4s' });
+  expect((await styleOf(page, '.sidebar-scrim', ['opacity', 'background-color', 'transition-duration']))).toEqual({ opacity: '1', 'background-color': 'rgba(8, 9, 12, 0.4)', 'transition-duration': '0.4s' });
   await expect.poll(async () => (await styleOf(page, '.main', ['transform']))!.transform).toBe('matrix(1, 0, 0, 1, 24, 0)');
   await page.keyboard.press('ArrowRight');
   await page.waitForTimeout(400);

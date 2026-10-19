@@ -1,7 +1,6 @@
 // The glass left sidebar (tvOS 17.2+ TV app structure, Taliesin look): profile + clock, Search, Home, Movies,
 // TV Shows, Sports, Live, My List, a "Services" group of plain-text services with neutral monogram tiles (no brand
-// logos or colours), Settings at the bottom; a wood-slat edge on the right and
-// clerestory bands of art glass along the top and bottom (round 11). Hidden until focus moves into it.
+// logos or colours), Settings at the bottom; a wood-slat edge on the right. Hidden until focus moves into it.
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { SERVICES } from '../../../shared/catalog/services';
