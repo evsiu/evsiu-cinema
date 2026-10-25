@@ -349,6 +349,10 @@ html.glass-lite .bt-plate {
 :root[data-theme='day'] .bp-motif { opacity: 0.2; }
 html.glass-lite .bp-motif { opacity: 0.22; }
 
+/* a brand with nothing to show yet: the badge, the note and the way back stack under the top bar, not over it */
+.brand-page > .brand-empty { padding: 6.4rem var(--gutter) 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1.2rem; }
+.brand-empty .brand-stage { position: relative; top: 0; left: 0; right: 0; }
+
 /* the badge + tagline sit on the hero's art, top-left (or centred), under the top bar */
 .brand-stage {
   position: absolute;

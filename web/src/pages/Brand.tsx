@@ -160,7 +160,7 @@ export function BrandPageView() {
           <Stage brand={brand} tile={tile} art={art} rows={data.home.rows} />
         </CatalogView>
       ) : (
-        <div className="page" data-testid={`brand-${id}`}>
+        <div className="page brand-empty" data-testid={`brand-${id}`}>
           <Stage brand={brand} tile={tile} art={art} rows={[]} />
           <p className="svc-unavailable" data-testid="brand-note">{data.note}</p>
           <FocusSection focusKey="BRAND-empty" className="svc-empty-actions" row>
