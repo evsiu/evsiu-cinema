@@ -195,7 +195,11 @@ PY
 )
 compose_json=$(printf '%s' "$payload" | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["compose"]))')  # via stdin: a huge argv trips TrueNAS's argv guard
 if midclt call app.query "[[\"name\",\"=\",\"$APP\"]]" | grep -q "\"name\": *\"$APP\""; then
-  midclt call -j app.update "$APP" "{\"custom_compose_config_string\": $compose_json}" > /dev/null
+  # the compose text goes through the Python API client's stdin, not midclt's argv (the NAS kills a call with a huge argv)
+  printf '%s' "$compose_json" | python3 -c 'import json,sys
+from truenas_api_client import Client
+with Client() as c:
+    c.call("app.update", sys.argv[1], {"custom_compose_config_string": json.load(sys.stdin)}, job=True)' "$APP" > /dev/null
   midclt call -j app.redeploy "$APP" > /dev/null || true
   echo "app updated"
 else
