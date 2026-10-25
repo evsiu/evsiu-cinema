@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import * as J from '../fixtures/jellyfin';
 import { checkArrRequest } from './arr-spec';
+import { BRANDS } from '../../shared/catalog/brands';
 
 export interface Call {
   server: 'jellyfin' | 'seerr' | 'tmdb' | 'netflix';
@@ -38,6 +39,16 @@ export function fakeArt(width: number, aspect: number, seed = 1): Promise<Buffer
   return p;
 }
 
+const BRAND_LOGO_FILES = new Set(BRANDS.map((b) => b.logo));
+let brandPng: Promise<Buffer> | undefined;
+/** 400×120, fully transparent except an opaque dark bar in the middle */
+const brandLogoPng = () =>
+  (brandPng ??= import('sharp').then((m) =>
+    m.default({ create: { width: 400, height: 120, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+      .composite([{ input: { create: { width: 240, height: 40, channels: 4, background: { r: 20, g: 40, b: 200, alpha: 1 } } }, left: 80, top: 40 }])
+      .png()
+      .toBuffer(),
+  ));
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360f8cf00000301010018dd8db40000000049454e44ae426082', 'hex');
 
 function record(calls: Call[], server: Call['server'], req: FastifyRequest) {
@@ -738,6 +749,8 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     if (req.params['*'].endsWith('.svg'))
       return reply.type('image/svg+xml').send('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><script>alert(1)</script><rect width="40" height="20" fill="#c33"/></svg>');
     if (opts.imageFailRate && rnd() < opts.imageFailRate) return reply.code(500).send('upstream hiccup');
+    // a brand's studio / network mark: a transparent PNG with an opaque shape (like TMDB's), so the shelf's white-silhouette filter can be checked
+    if (BRAND_LOGO_FILES.has('/' + req.params['*'].split('/').pop())) return reply.type('image/png').send(await brandLogoPng());
     if (!opts.realisticImages) return reply.type('image/png').send(PNG);
     const [size, file] = req.params['*'].split('/');
     const w = size === 'original' ? 2000 : Number(size.slice(1)) || 500;

@@ -5,7 +5,7 @@ import { isPlayable } from '../../../shared/availability';
 import { audioEffectsAvailable } from '../../../shared/quality/caps';
 
 import { activeSegment, formatClock, progressReportDue, trickplayTile } from '../../../shared/resume';
-import type { Lane, MediaSegment, PlaybackSession, PrepareEvent, RemoteDevice, TitleDetail, WarmInfo, WatchGroup } from '../../../shared/types';
+import type { Lane, MediaSegment, PlaybackSession, PrepareEvent, RemoteDevice, Settings, TitleDetail, WarmInfo, WatchGroup } from '../../../shared/types';
 import { attachAss, attachPgs, attachVttOverlay, type Dispose } from './subs';
 import { useApp } from '../app/context';
 import { Icon } from '../components/Icon';
@@ -492,7 +492,8 @@ function SmartFocus() {
   return null;
 }
 
-type Panel = 'tracks' | 'subs' | 'audio' | 'episodes' | 'speed' | 'info' | 'audiofx' | 'sleep' | 'cast' | 'chapters' | 'send' | 'together';
+const QUALITY_LABEL: Record<NonNullable<Settings['quality']>, string> = { auto: 'Auto', '1080p': '1080p', '720p': '720p', original: 'Original' };
+type Panel = 'quality' | 'tracks' | 'subs' | 'audio' | 'episodes' | 'speed' | 'info' | 'audiofx' | 'sleep' | 'cast' | 'chapters' | 'send' | 'together';
 
 /** Apple's player tab strip (swipe / press Down): each tab opens its panel below the strip */
 const STRIP: { id: string; label: string; panel: Panel }[] = [
@@ -1104,6 +1105,22 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     }
   };
 
+  /** Streaming quality from the player: saved as the setting, then the same title restarts at the current position */
+  const switchQuality = async (q: Settings['quality']) => {
+    setPanel(null);
+    if (q === settings.quality) return;
+    const pos = video.current?.currentTime ?? 0;
+    setSettings({ ...settingsRef.current, quality: q });
+    try {
+      const s = await source.startPlayback(session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, audioIndex: audio, lane: session.lane });
+      onSession({ ...s, startSec: pos });
+      toast(`Quality: ${QUALITY_LABEL[q ?? 'auto']}`);
+    } catch (e) {
+      setSettings({ ...settingsRef.current, quality: settings.quality });
+      toast(`Couldn’t change the quality — ${(e as Error).message || 'try again'}`, 'err');
+    }
+  };
+
   const openPanel = (p: Panel, force = false) => {
     if (!force) panelFromStrip = false;
     setPanel(force ? p : panel === p ? null : p);
@@ -1513,6 +1530,9 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
           <Focusable className="vp-btn" label="Who’s on screen" onEnter={() => openPanel('cast')} testId="vp-cast" title="Cast">
             <Icon name="people" size={24} />
           </Focusable>
+          <Focusable className={`vp-btn${settings.quality && settings.quality !== 'auto' ? ' on' : ''}`} label={`Quality: ${QUALITY_LABEL[settings.quality ?? 'auto']}`} onEnter={() => openPanel('quality')} testId="vp-quality" title="Quality">
+            <Icon name="hd" size={24} />
+          </Focusable>
           <Focusable className="vp-btn" label="Playback speed" onEnter={() => openPanel('speed')} testId="vp-speed" title="Speed">
             <Icon name="speed" size={24} />
           </Focusable>
@@ -1686,6 +1706,22 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
             </div>
           </div>
           <PanelFocus fallback="VP-play" />
+        </FocusSection>
+      )}
+      {panel === 'quality' && (
+        <FocusSection focusKey="PANEL" className="vp-panel glass glass-dark narrow" boundary={!strip} testId="quality-panel">
+          <div className="vp-panel-col">
+            <h3>Quality</h3>
+            {(['auto', '1080p', '720p', 'original'] as const).map((q, i) => {
+              const on = (settings.quality ?? 'auto') === q;
+              return (
+                <Focusable key={q} focusKey={i === 0 ? 'PANEL-first' : undefined} className={`vp-opt${on ? ' on' : ''}`} selected={on} onEnter={() => void switchQuality(q)} testId={`quality-${q}`}>
+                  <Icon name={on ? 'check' : 'ring'} size={16} /> {QUALITY_LABEL[q]}
+                </Focusable>
+              );
+            })}
+          </div>
+          <PanelFocus />
         </FocusSection>
       )}
       {panel === 'speed' && (

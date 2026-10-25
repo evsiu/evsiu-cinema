@@ -12,6 +12,7 @@ import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { Art } from './art';
 import { SeasonOrnament, useCollectionsDate, useSeasonalOn } from './SeasonalDecor';
+import { SeasonScene } from './SeasonScene';
 
 // ---------- artwork (one fetch per session; absent in sources without it → wordmarks and plain glass) ----------
 
@@ -41,10 +42,9 @@ export const styleOf = (b: BrandDef) => ({ ['--b-accent' as string]: b.look.acce
 
 // ---------- the shelf ----------
 
-function SeasonTileView({ tile, art, focusKey }: { tile: SeasonTile; art: BrandArt | null; focusKey: string }) {
+function SeasonTileView({ tile, focusKey }: { tile: SeasonTile; focusKey: string }) {
   const nav = useNavigate();
   const decor = useSeasonalOn();
-  const frame = art?.seasons[tile.theme]?.find((s) => s.film === tile.art.film) ?? art?.seasons[tile.theme]?.[0];
   return (
     <Focusable
       as="div"
@@ -54,7 +54,7 @@ function SeasonTileView({ tile, art, focusKey }: { tile: SeasonTile; art: BrandA
       label={`${tile.label} — ${tile.line}`}
       testId="brand-tile-season"
     >
-      {frame ? <Art image={frame.image} alt="" className="bt-photo" w={480} fb="none" /> : <span className="bt-photo bt-photo-none" aria-hidden="true" />}
+      <SeasonScene theme={tile.theme} className="bt-photo" />
       <span className="bt-shade" aria-hidden="true" />
       <span className="bt-plate">
         {decor && <SeasonOrnament theme={tile.theme} size={26} className="bt-orn" />}
@@ -95,7 +95,7 @@ export function BrandShelf() {
   return (
     <FocusSection as="section" focusKey="BRANDS" className="row row-brands" row testId="brand-shelf" ariaLabel="Brands and seasons">
       <div className="row-track brand-track">
-        <SeasonTileView tile={season} art={art} focusKey="BRANDS-0" />
+        <SeasonTileView tile={season} focusKey="BRANDS-0" />
         {brands.map((b, i) => (
           <BrandTileView key={b.id} brand={b} art={art} focusKey={`BRANDS-${i + 1}`} />
         ))}

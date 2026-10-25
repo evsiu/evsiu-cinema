@@ -33,7 +33,7 @@ import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../../../s
 import type { IndexEntry } from '../../../../shared/search/local-index';
 import { describeQualityPath, planPlayback, audioLabel, codecLabel, rangeLabel, resLabel, type SourceInfo } from '../../../../shared/quality/path';
 import { LINE_PROFILES, planStart, syntheticTrace, type LineProfile } from '../../../../shared/quality/smartstart';
-import type { MediaCaps } from '../../../../shared/quality/caps';
+import { applyStreamingQuality, type MediaCaps } from '../../../../shared/quality/caps';
 import { currentCaps } from '../../quality/detect';
 import { MockTogether } from './together';
 import { upNextRow } from '../../../../shared/upnext';
@@ -814,16 +814,17 @@ export class MockSource implements CinemaSource {
         ];
     const playSessionId = `mock-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     // the mock NAS keeps everything on the NzbDav/rclone mount (as in this homelab), so every play warms the cache
-    const q = this.qualityFor(t, opts.lane ?? 'now', opts.maxBitrateMbps, opts.burnInSubtitles);
+    const capMbps = applyStreamingQuality(currentCaps(), opts.extra === 'trailer' ? 'auto' : this.getSettings().quality, opts.maxBitrateMbps).maxBitrateMbps;
+    const q = this.qualityFor(t, opts.lane ?? 'now', capMbps, opts.burnInSubtitles);
     const runtime = (t.runtimeMin ?? 100) * 60;
     const avg = q.bitrateMbps ?? 8;
-    this.warmJobs.set(playSessionId, { at: Date.now(), avg, durationSec: runtime, trace: syntheticTrace(avg, runtime, hashSeed(t.id), opts.lane === 'best' ? 0.4 : 1) /* remuxes swing less than WEB-DLs */, sizeBytes: Math.round((avg * 1e6 * runtime) / 8), local: !!opts.maxBitrateMbps || !!opts.burnInSubtitles, headLocal: cache === 'ram' || (cache === 'nvme' && this.nvmeMetaKnown()), measureSec: cache === 'cold' ? 1.2 : 0.6 });
+    this.warmJobs.set(playSessionId, { at: Date.now(), avg, durationSec: runtime, trace: syntheticTrace(avg, runtime, hashSeed(t.id), opts.lane === 'best' ? 0.4 : 1) /* remuxes swing less than WEB-DLs */, sizeBytes: Math.round((avg * 1e6 * runtime) / 8), local: !!capMbps || !!opts.burnInSubtitles, headLocal: cache === 'ram' || (cache === 'nvme' && this.nvmeMetaKnown()), measureSec: cache === 'cold' ? 1.2 : 0.6 });
     if (this.warmJobs.size > 20) this.warmJobs.delete(this.warmJobs.keys().next().value as string);
     return {
       itemId: key,
       titleId: t.id,
       playSessionId,
-      warm: { id: playSessionId, local: !!opts.maxBitrateMbps || !!opts.burnInSubtitles },
+      warm: { id: playSessionId, local: !!capMbps || !!opts.burnInSubtitles },
       headCached: cache === 'ram',
       mediaSourceId: `ms-${key}`,
       url: useHls ? HLS_URL : REEL,

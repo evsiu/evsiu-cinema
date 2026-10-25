@@ -86,41 +86,10 @@ export const brandById = (id: string): BrandDef | undefined => BRANDS.find((b) =
 
 // ---------- the seasonal tile (always first) ----------
 
-/** The season's art: a real frame (TMDB backdrop) from a film that belongs to it. The BFF serves it through the proxy. */
-export interface SeasonArt {
-  /** TMDB backdrop file ("/abc.jpg") */
-  backdrop: string;
-  /** the film it is from, for the alt text and the credit line */
-  film: string;
-  year: number;
-}
-
-/** Backdrops read from the live Seerr (job 634). Two per theme where a season has a clear pair; the day picks one. */
-export const SEASON_ART: Record<SeasonTheme, readonly SeasonArt[]> = {
-  halloween: [{ backdrop: '/dSfrsjhqC6lYe7LYDYnzWeXZmEl.jpg', film: 'The Nightmare Before Christmas', year: 1993 }, { backdrop: '/ncr6KR7bBF8cps6yZKiTAwClpn1.jpg', film: 'Hocus Pocus', year: 1993 }, { backdrop: '/hofnlIyF6bePkgQOpcuRWLvzf15.jpg', film: 'Coraline', year: 2009 }],
-  harvest: [{ backdrop: '/4f8JBqvWyPObKTrjvJnp9BeOUyY.jpg', film: 'Planes, Trains and Automobiles', year: 1987 }],
-  christmas: [{ backdrop: '/ih2xVgeMS8R5WUetYE8Mr9hVTlB.jpg', film: 'Home Alone', year: 1990 }, { backdrop: '/5nhp41gx49vXjwXuDXJwQrRFsng.jpg', film: 'Elf', year: 2003 }, { backdrop: '/jtOvTVlkF8TlaOq94oNXRc9u2yp.jpg', film: 'The Polar Express', year: 2004 }, { backdrop: '/ch3lDc4xQ9MpsNEpnRhvR8PIxxK.jpg', film: 'It’s a Wonderful Life', year: 1946 }],
-  newyear: [{ backdrop: '/xd5SYDUhNVGLUeK2epbEjnVBpPN.jpg', film: 'When Harry Met Sally…', year: 1989 }],
-  valentine: [{ backdrop: '/1Onam6oWyFAUCcoxtdWkACtEiNr.jpg', film: 'Pride & Prejudice', year: 2005 }, { backdrop: '/87wqeMeUeMRLjsE1IWNKJcPlpuC.jpg', film: 'Casablanca', year: 1943 }, { backdrop: '/zdXnJqBaGFVtLoPNuMeKfEYUViZ.jpg', film: 'The Notebook', year: 2004 }],
-  heritage: [{ backdrop: '/b6ZJZHUdMEFECvGiDpJjlfUWela.jpg', film: 'Black Panther', year: 2018 }],
-  awards: [{ backdrop: '/nlPCdZlHtRNcF6C9hzUH4ebmV1w.jpg', film: 'La La Land', year: 2016 }, { backdrop: '/neeNHeXjMF5fXoCJRsOmkNGC7q.jpg', film: 'Oppenheimer', year: 2023 }],
-  spring: [{ backdrop: '/twdtjJm31AExNx73DXaD4KRNU9c.jpg', film: 'Little Miss Sunshine', year: 2006 }, { backdrop: '/ooGaNXI2OYszAajCFdIXLr73E1S.jpg', film: 'Kiki’s Delivery Service', year: 1989 }],
-  pride: [{ backdrop: '/4Xh2a1WeTp6b8Ksvug0pAMbX3dT.jpg', film: 'Call Me by Your Name', year: 2017 }],
-  summer: [{ backdrop: '/i1yf91svRHX45l9BXL8rVFzLoPH.jpg', film: 'Jaws', year: 1975 }, { backdrop: '/5qsyqA7FeYRymBmNbPBqBgqWPO4.jpg', film: 'The Goonies', year: 1985 }, { backdrop: '/qLVNZFHYUR6Li64He67SWl6BHQe.jpg', film: 'Moana', year: 2016 }],
-  school: [{ backdrop: '/lFIXZpwwlF9hg8NM3RazaIJDuaj.jpg', film: 'Dead Poets Society', year: 1989 }, { backdrop: '/jehzP4JKiFzgTWIaASLFOJocJke.jpg', film: 'Ferris Bueller’s Day Off', year: 1986 }],
-};
-
 export const THEME_LABEL: Record<SeasonTheme, string> = {
   halloween: 'Halloween', harvest: 'Thanksgiving', christmas: 'Christmas', newyear: 'New Year', valentine: 'Valentine’s', heritage: 'Black History Month',
   awards: 'Awards Season', spring: 'Spring', pride: 'Pride', summer: 'Summer', school: 'Back to School',
 };
-
-/** the art for a theme on a given day: stable within the day (America/Phoenix), different across days */
-export function seasonArtFor(theme: SeasonTheme, at: Date): SeasonArt {
-  const list = SEASON_ART[theme];
-  const d = localDay(at);
-  return list[(d.y * 372 + d.m * 31 + d.d) % list.length]!;
-}
 
 export interface SeasonTile {
   /** a season is on (true) or this is the next one (false: "Coming up") */
@@ -131,7 +100,6 @@ export interface SeasonTile {
   collections: string[];
   /** a short line under the label */
   line: string;
-  art: SeasonArt;
   /** days until it starts (coming up) */
   inDays?: number;
 }
@@ -167,7 +135,7 @@ export function seasonTile(at: Date, o: { kids?: boolean } = {}): SeasonTile {
     const themes = [...new Set(live.map((c) => c.theme!).filter(Boolean))];
     const theme = themes.length > 1 ? themes[themes.length - 1]! : first.theme;
     const cols = live.filter((c) => c.theme === theme).map((c) => c.id);
-    return { live: true, theme, label: THEME_LABEL[theme], collections: cols, line: 'In season now', art: seasonArtFor(theme, at) };
+    return { live: true, theme, label: THEME_LABEL[theme], collections: cols, line: 'In season now' };
   }
   const upcoming = COLLECTIONS.filter((c) => c.group === 'seasonal' && c.theme && c.window && (!o.kids || c.kids))
     .map((c) => ({ c, in: daysUntilWindow(c, at) }))
@@ -179,7 +147,6 @@ export function seasonTile(at: Date, o: { kids?: boolean } = {}): SeasonTile {
     label: THEME_LABEL[theme],
     collections: COLLECTIONS.filter((c) => c.theme === theme && c.window && (!o.kids || c.kids)).map((c) => c.id),
     line: upcoming.in <= 1 ? 'Starts tomorrow' : `Coming up · in ${upcoming.in} days`,
-    art: seasonArtFor(theme, at),
     inDays: upcoming.in,
   };
 }
@@ -189,7 +156,7 @@ export function shelfBrands(o: { kids?: boolean } = {}): BrandDef[] {
   return BRANDS.filter((b) => !o.kids || b.kids);
 }
 
-/** Registry checks (run by tests): unique ids, real collections, real services, valid logo files, every theme has art. */
+/** Registry checks (run by tests): unique ids, real collections, real services, valid logo files, every season has a label. */
 export function validateBrands(): string[] {
   const errs: string[] = [];
   const ids = new Set<string>();
@@ -207,8 +174,7 @@ export function validateBrands(): string[] {
   }
   const themes = new Set<string>();
   for (const c of COLLECTIONS) if (c.theme) themes.add(c.theme);
-  for (const t of themes) if (!(SEASON_ART as Record<string, unknown>)[t] || !(SEASON_ART as Record<string, readonly SeasonArt[]>)[t]!.length) errs.push(`season art missing for ${t}`);
-  for (const [t, list] of Object.entries(SEASON_ART)) for (const a of list) if (!/^\/[A-Za-z0-9_-]+\.jpg$/.test(a.backdrop)) errs.push(`${t}: bad backdrop ${a.backdrop}`);
+  for (const t of themes) if (!(THEME_LABEL as Record<string, string>)[t]) errs.push(`no label for season ${t}`);
   return errs;
 }
 

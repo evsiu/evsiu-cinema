@@ -86,6 +86,9 @@ html.kbd .brand-tile.is-focused::after,
   height: auto;
   object-fit: contain;
   filter: brightness(0) invert(1) drop-shadow(0 2px 8px rgba(0, 0, 0, 0.35));
+  /* .art paints a surface colour (and the BlurHash while loading) on the <img> itself; the filter would turn that
+     opaque box white. Only the logo's own pixels may take part. */
+  background: none !important;
 }
 .brand-logo.art-text,
 .brand-word {
@@ -123,10 +126,10 @@ html.glass-lite .brand-tile {
   background-color: rgba(var(--scrim, 20, 22, 30), 0.55);
 }
 
-/* the season tile: a real film frame, a frosted plate on it */
+/* the season tile: an illustrated scene (components/SeasonScene.tsx), a frosted plate on it */
 .brand-tile-season {
   justify-content: flex-end;
-  align-items: stretch;
+  align-items: flex-end; /* the plate hugs the bottom edge: the scene above it stays in view */
   background: #101218;
 }
 .bt-photo {
@@ -136,9 +139,6 @@ html.glass-lite .brand-tile {
   height: 100%;
   object-fit: cover;
   z-index: -2;
-}
-.bt-photo-none {
-  background: linear-gradient(135deg, var(--season-a, #888), var(--season-b, #444));
 }
 .bt-shade {
   position: absolute;
@@ -369,6 +369,14 @@ html.glass-lite .bp-motif { opacity: 0.22; }
 .brand-stage > * {
   pointer-events: auto;
 }
+.bs-scene {
+  flex: none;
+  width: 9.4rem;
+  height: 5.3rem;
+  margin: -0.4rem 0.2rem -0.4rem -1rem;
+  border-radius: 1.1rem;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+}
 .bs-badge {
   display: inline-flex;
   align-items: center;
@@ -403,13 +411,6 @@ html.glass-lite .bs-badge {
   color: rgba(255, 255, 255, 0.9);
   text-shadow: 0 2px 12px rgba(0, 0, 0, 0.55);
   max-width: 34rem;
-}
-.bs-credit {
-  margin: 0;
-  font-size: 0.78rem;
-  letter-spacing: 0.06em;
-  color: rgba(255, 255, 255, 0.7);
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
 }
 .bs-chips {
   display: flex;
@@ -491,6 +492,7 @@ html.glass-lite .bs-badge {
   .brand-track { gap: 0.8rem; }
   .brand-stage { top: 4.2rem; left: 16px; right: 16px; }
   .bs-badge { min-height: 3.6rem; padding: 0.5rem 1.1rem; }
+  .bs-scene { width: 6.4rem; height: 3.6rem; margin: -0.2rem 0 -0.2rem -0.6rem; }
   .bs-mark.brand-logo { max-height: 2.4rem; max-width: 11rem; }
   .bs-tag { font-size: 0.95rem; }
 }

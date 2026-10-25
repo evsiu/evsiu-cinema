@@ -9,6 +9,7 @@ import { useApp } from '../app/context';
 import { BrandMark, styleOf, useBrandArt } from '../components/Brands';
 import { focusBackdrop } from '../components/PageBackdrop';
 import { SeasonOrnament, SeasonalBackdrop, useCollectionsDate, useSeasonalOn } from '../components/SeasonalDecor';
+import { SeasonScene } from '../components/SeasonScene';
 import { ErrorNote } from '../components/ui';
 import { Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
 import { CatalogSkeleton, CatalogView } from './Home';
@@ -80,7 +81,6 @@ function useBrandPage(id: string, tile: SeasonTile, brand: BrandDef | undefined)
 
 function Stage({ brand, tile, art, rows }: { brand?: BrandDef; tile: SeasonTile; art: BrandArt | null; rows: Row[] }) {
   const decor = useSeasonalOn();
-  const frame = art?.seasons[tile.theme]?.find((s) => s.film === tile.art.film) ?? art?.seasons[tile.theme]?.[0];
   const chips = rows.slice(0, 8);
   const go = (r: Row) => setFocus(`ROW-${r.id}-0`);
   if (!brand) {
@@ -88,11 +88,11 @@ function Stage({ brand, tile, art, rows }: { brand?: BrandDef; tile: SeasonTile;
       <header className="brand-stage season-stage" data-testid="brand-stage">
         <span className="bs-motif bp-motif" aria-hidden="true" />
         <span className="bs-badge">
+          <SeasonScene theme={tile.theme} className="bs-scene" />
           {decor && <SeasonOrnament theme={tile.theme} size={44} />}
           <span className="bs-word brand-lt-jost">{tile.label}</span>
         </span>
         <p className="bs-tag">{tile.live ? 'In season now — only while it lasts' : tile.line}</p>
-        {frame && <p className="bs-credit">{frame.film} ({frame.year})</p>}
         <BrandChips rows={chips} go={go} />
       </header>
     );

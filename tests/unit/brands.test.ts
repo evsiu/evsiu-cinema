@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { BRANDS, SEASON_ART, brandById, daysUntilWindow, seasonTile, shelfBrands, validateBrands } from '../../shared/catalog/brands';
-import { collectionById } from '../../shared/catalog/collections';
+import { BRANDS, THEME_LABEL, brandById, daysUntilWindow, seasonTile, shelfBrands, validateBrands } from '../../shared/catalog/brands';
+import { COLLECTIONS, collectionById } from '../../shared/catalog/collections';
 
 const at = (iso: string) => new Date(`${iso}T19:00:00Z`);
 
 describe('brand registry', () => {
-  it('validates (unique ids, real collections / services / logo files, art for every theme)', () => {
+  it('validates (unique ids, real collections / services / logo files, a label for every theme)', () => {
     expect(validateBrands()).toEqual([]);
   });
   it('has the houses the shelf promises', () => {
@@ -20,11 +20,8 @@ describe('brand registry', () => {
     expect(k).not.toContain('a24');
     expect(k).not.toContain('marvel');
   });
-  it('every season has real art (a TMDB backdrop file), nothing generated', () => {
-    for (const [theme, list] of Object.entries(SEASON_ART)) {
-      expect(list.length, theme).toBeGreaterThan(0);
-      for (const a of list) expect(a.backdrop).toMatch(/^\/[A-Za-z0-9_-]+\.jpg$/);
-    }
+  it('every season theme has a label (its scene is drawn in web/src/components/SeasonScene.tsx)', () => {
+    for (const t of new Set(COLLECTIONS.map((c) => c.theme).filter(Boolean))) expect(THEME_LABEL[t as keyof typeof THEME_LABEL], t as string).toBeTruthy();
   });
 });
 
@@ -34,7 +31,6 @@ describe('the seasonal tile', () => {
     expect(t.live).toBe(true);
     expect(t.theme).toBe('halloween');
     expect(t.collections).toContain('halloween');
-    expect(t.art.film).toBeTruthy();
   });
   it('is Christmas in mid-December', () => {
     const t = seasonTile(at('2026-12-15'));
@@ -51,7 +47,7 @@ describe('the seasonal tile', () => {
       const day = new Date(Date.UTC(2026, 0, 1 + d, 19));
       const t = seasonTile(day);
       expect(t.collections.length, day.toISOString()).toBeGreaterThan(0);
-      expect(t.art.backdrop).toBeTruthy();
+      expect(THEME_LABEL[t.theme]).toBe(t.label);
       if (!t.live) {
         found++;
         expect(t.inDays).toBeGreaterThan(0);
@@ -67,9 +63,6 @@ describe('the seasonal tile', () => {
       for (const id of t.collections) expect(collectionById(id)?.kids, `${id} on ${day.toISOString()}`).toBe(true);
       expect(t.collections.length).toBeGreaterThan(0);
     }
-  });
-  it('art is stable within a day and may change across days', () => {
-    expect(seasonTile(at('2026-12-15')).art).toEqual(seasonTile(new Date('2026-12-15T23:00:00Z')).art);
   });
   it('daysUntilWindow counts across the new year', () => {
     expect(daysUntilWindow(collectionById('christmas')!, at('2026-12-20'))).toBe(0);

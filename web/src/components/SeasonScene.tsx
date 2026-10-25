@@ -1,0 +1,258 @@
+// Fun, flat, cartoon-style scenes for the season tile (Halloween pumpkins and bats, a Christmas tree under snow, a
+// summer beach …). Drawn in SVG: nothing to download, nothing stored, crisp at any size. One scene per theme; the
+// tile puts its frosted label plate over the lower part, so the busy parts of every scene sit up and to the sides.
+import type { SeasonTheme } from '../../../shared/catalog/collections';
+
+const Stars = ({ pts, fill = '#fff' }: { pts: [number, number, number][]; fill?: string }) => (
+  <>
+    {pts.map(([x, y, r], i) => (
+      <path key={i} d={`M${x} ${y - r}L${x + r * 0.28} ${y - r * 0.28}L${x + r} ${y}L${x + r * 0.28} ${y + r * 0.28}L${x} ${y + r}L${x - r * 0.28} ${y + r * 0.28}L${x - r} ${y}L${x - r * 0.28} ${y - r * 0.28}Z`} fill={fill} opacity={0.9} />
+    ))}
+  </>
+);
+
+const Heart = ({ x, y, s, fill, o = 1 }: { x: number; y: number; s: number; fill: string; o?: number }) => (
+  <path transform={`translate(${x} ${y}) scale(${s})`} d="M0 6C-9-2-4-10 0-4 4-10 9-2 0 6Z" fill={fill} opacity={o} />
+);
+
+const Bat = ({ x, y, s = 1 }: { x: number; y: number; s?: number }) => (
+  <path transform={`translate(${x} ${y}) scale(${s})`} d="M0 0C-4-6-10-6-16-2-13-2-11 0-10 3-7 1-4 2-2 5L0 3 2 5C4 2 7 1 10 3 11 0 13-2 16-2 10-6 4-6 0 0Z" fill="#14081f" />
+);
+
+function Scene({ theme }: { theme: SeasonTheme }) {
+  switch (theme) {
+    case 'halloween':
+      return (
+        <>
+          <rect width="320" height="180" fill="url(#ss-halloween)" />
+          <circle cx="238" cy="58" r="34" fill="#ffe9a8" />
+          <circle cx="228" cy="50" r="6" fill="#f3d37a" opacity="0.7" />
+          <circle cx="248" cy="68" r="4" fill="#f3d37a" opacity="0.7" />
+          <Bat x={196} y={40} s={1.1} />
+          <Bat x={270} y={26} s={0.8} />
+          <Bat x={150} y={64} s={0.7} />
+          <Stars pts={[[30, 24, 5], [78, 14, 3], [120, 34, 4], [300, 90, 3]]} fill="#ffd9a0" />
+          <path d="M0 150C60 128 120 140 180 132S280 126 320 140V180H0Z" fill="#1a0b2e" />
+          <path d="M20 140l4-30 6 10 6-14 6 14 6-10 4 30Z" fill="#0f0618" />
+          <rect x="30" y="122" width="5" height="9" fill="#ffcf5a" />
+          <ellipse cx="62" cy="150" rx="26" ry="21" fill="#ff7a18" />
+          <path d="M62 129c-3-8 0-11 4-12" stroke="#3c7a2a" strokeWidth="4" fill="none" strokeLinecap="round" />
+          <path d="M46 144l6-7 4 8zM78 144l-6-7-4 8zM48 158q14 10 28 0l-4-4-4 4-4-4-4 4-4-4z" fill="#2a1200" />
+          <path d="M232 160c0-22 8-34 20-34s20 12 20 34l-6-5-5 5-5-5-5 5-5-5-5 5-4-5z" fill="#f4f1ff" />
+          <circle cx="245" cy="143" r="3" fill="#2a1a4a" />
+          <circle cx="259" cy="143" r="3" fill="#2a1a4a" />
+          <ellipse cx="252" cy="152" rx="3" ry="4" fill="#2a1a4a" />
+        </>
+      );
+    case 'harvest':
+      return (
+        <>
+          <rect width="320" height="180" fill="url(#ss-harvest)" />
+          <circle cx="250" cy="72" r="30" fill="#ffd27a" opacity="0.9" />
+          <path d="M0 140C70 118 130 130 200 124S290 120 320 134V180H0Z" fill="#7a3a12" />
+          <path d="M0 158C80 144 140 152 220 146S300 146 320 152V180H0Z" fill="#4f2308" />
+          <rect x="56" y="82" width="9" height="62" rx="3" fill="#4b2a14" />
+          <circle cx="60" cy="70" r="34" fill="#e0701a" />
+          <circle cx="36" cy="82" r="22" fill="#c9421a" />
+          <circle cx="86" cy="80" r="24" fill="#f2a22a" />
+          <g fill="#d9541c">
+            <path d="M150 20l8 6-3 9-9-2z" /><path d="M190 48l9 5-2 9-10-3z" fill="#f2a22a" /><path d="M120 66l8 5-3 8-9-2z" fill="#b2381a" />
+            <path d="M282 30l8 6-3 9-9-2z" fill="#f2a22a" /><path d="M214 14l8 6-3 9-9-2z" fill="#b2381a" />
+          </g>
+          <ellipse cx="226" cy="150" rx="28" ry="22" fill="#f08a1c" />
+          <path d="M226 128c-2-7 1-10 5-11" stroke="#3c7a2a" strokeWidth="4" fill="none" strokeLinecap="round" />
+          <path d="M210 150q16-14 32 0" stroke="#c46a12" strokeWidth="2" fill="none" />
+        </>
+      );
+    case 'christmas':
+      return (
+        <>
+          <rect width="320" height="180" fill="url(#ss-christmas)" />
+          <Stars pts={[[28, 22, 4], [90, 40, 3], [150, 16, 5], [290, 28, 4], [248, 66, 3]]} />
+          <path d="M0 150C70 134 130 146 200 138S290 134 320 144V180H0Z" fill="#f4f8ff" />
+          <path d="M0 166C90 154 150 164 230 158S300 158 320 162V180H0Z" fill="#dfe9fa" />
+          <path d="M92 138 112 96 100 98 120 60 108 62 128 24 148 62 136 60 156 98 144 96 164 138Z" fill="#1f8a4c" />
+          <path d="M104 138 128 104 152 138Z" fill="#17703c" />
+          <rect x="121" y="138" width="14" height="14" fill="#6b3c1a" />
+          <path d="M128 12l3 8 8 .5-6 5 2 8-7-4-7 4 2-8-6-5 8-.5Z" fill="#ffd34d" />
+          <circle cx="116" cy="84" r="4" fill="#ff4d4d" /><circle cx="138" cy="106" r="4.5" fill="#ffd34d" /><circle cx="112" cy="118" r="4.5" fill="#4da6ff" />
+          <circle cx="142" cy="78" r="3.5" fill="#4da6ff" /><circle cx="128" cy="62" r="3.5" fill="#ff4d4d" /><circle cx="150" cy="128" r="4" fill="#ff4d4d" />
+          <rect x="200" y="132" width="34" height="26" rx="3" fill="#d6283a" /><rect x="214" y="132" width="6" height="26" fill="#ffd34d" /><path d="M217 132c-8-10-18-4-10 0M217 132c8-10 18-4 10 0" stroke="#ffd34d" strokeWidth="3" fill="none" />
+          <rect x="240" y="142" width="26" height="20" rx="3" fill="#2a7bd9" /><rect x="250" y="142" width="6" height="20" fill="#fff" />
+          <g fill="#fff" opacity="0.9"><circle cx="40" cy="60" r="2" /><circle cx="70" cy="100" r="2" /><circle cx="190" cy="40" r="2" /><circle cx="270" cy="100" r="2" /><circle cx="300" cy="60" r="2" /><circle cx="20" cy="120" r="2" /><circle cx="180" cy="90" r="2" /></g>
+        </>
+      );
+    case 'newyear':
+      return (
+        <>
+          <rect width="320" height="180" fill="url(#ss-newyear)" />
+          {[[80, 60, '#ffd34d'], [170, 38, '#ff6bb5'], [250, 70, '#5bd1ff'], [40, 120, '#9bff8a']].map(([x, y, c], i) => (
+            <g key={i} stroke={c as string} strokeWidth="2.5" strokeLinecap="round">
+              {Array.from({ length: 12 }, (_, k) => {
+                const a = (k / 12) * Math.PI * 2;
+                const cx = x as number;
+                const cy = y as number;
+                return <line key={k} x1={cx + Math.cos(a) * 8} y1={cy + Math.sin(a) * 8} x2={cx + Math.cos(a) * 24} y2={cy + Math.sin(a) * 24} />;
+              })}
+              <circle cx={x as number} cy={y as number} r="3" fill={c as string} stroke="none" />
+            </g>
+          ))}
+          <Stars pts={[[130, 100, 4], [210, 120, 5], [290, 30, 3], [20, 40, 3]]} fill="#ffe9a8" />
+          <g opacity="0.95">
+            <rect x="60" y="150" width="6" height="3" fill="#ff6bb5" transform="rotate(20 60 150)" /><rect x="120" y="140" width="6" height="3" fill="#5bd1ff" transform="rotate(-30 120 140)" />
+            <rect x="200" y="152" width="6" height="3" fill="#ffd34d" transform="rotate(40 200 152)" /><rect x="270" y="144" width="6" height="3" fill="#9bff8a" transform="rotate(-10 270 144)" />
+          </g>
+          <path d="M0 170C80 160 160 168 240 162S300 164 320 166V180H0Z" fill="#0a0f2a" />
+        </>
+      );
+    case 'valentine':
+      return (
+        <>
+          <rect width="320" height="180" fill="url(#ss-valentine)" />
+          <Heart x={70} y={60} s={5} fill="#ff5c8a" />
+          <Heart x={150} y={40} s={3.4} fill="#ffb3c8" />
+          <Heart x={240} y={64} s={6.4} fill="#e8265a" />
+          <Heart x={290} y={26} s={2.4} fill="#fff" o={0.8} />
+          <Heart x={30} y={30} s={2.2} fill="#fff" o={0.8} />
+          <Heart x={196} y={116} s={2.8} fill="#ffd1dc" o={0.9} />
+          <Heart x={110} y={110} s={3} fill="#ff8fb0" />
+          <Heart x={20} y={118} s={2.6} fill="#ffd1dc" o={0.9} />
+          <path d="M70 120l14-10 10 6 14-14" stroke="#fff" strokeWidth="0" fill="none" />
+          <Stars pts={[[180, 22, 4], [60, 96, 3], [280, 110, 3]]} />
+        </>
+      );
+    case 'heritage':
+      return (
+        <>
+          <rect width="320" height="180" fill="url(#ss-heritage)" />
+          <g opacity="0.35" stroke="#ffd34d" strokeWidth="3">
+            {Array.from({ length: 14 }, (_, k) => {
+              const a = Math.PI + (k / 13) * Math.PI;
+              return <line key={k} x1={160 + Math.cos(a) * 40} y1={150 + Math.sin(a) * 40} x2={160 + Math.cos(a) * 190} y2={150 + Math.sin(a) * 190} />;
+            })}
+          </g>
+          <circle cx="160" cy="150" r="48" fill="#ffd34d" />
+          <circle cx="160" cy="150" r="34" fill="#e0701a" />
+          <Stars pts={[[160, 74, 12], [60, 60, 6], [262, 52, 6]]} fill="#fff" />
+          <rect x="0" y="150" width="320" height="30" fill="#1a1204" />
+          <g>{[0, 1, 2, 3, 4, 5, 6, 7].map((k) => <path key={k} d={`M${k * 44} 180l22-22 22 22Z`} fill={['#c8372d', '#ffd34d', '#1f8a4c'][k % 3]} />)}</g>
+        </>
+      );
+    case 'awards':
+      return (
+        <>
+          <rect width="320" height="180" fill="url(#ss-awards)" />
+          <path d="M60 180L100 0H130L110 180Z" fill="#ffe9a8" opacity="0.16" />
+          <path d="M260 180L220 0H190L210 180Z" fill="#ffe9a8" opacity="0.16" />
+          <path d="M160 180L140 0H180Z" fill="#fff" opacity="0.1" />
+          <Stars pts={[[40, 40, 6], [286, 36, 6], [90, 96, 3], [236, 100, 3], [160, 26, 4]]} fill="#ffd34d" />
+          <path d="M138 142h44v8h-44zM148 126h24v16h-24z" fill="#c99a1e" />
+          <path d="M146 54h28v36c0 10-6 18-14 18s-14-8-14-18Z" fill="#ffd34d" />
+          <path d="M146 62c-12 0-14 14-4 20M174 62c12 0 14 14 4 20" stroke="#ffd34d" strokeWidth="4" fill="none" strokeLinecap="round" />
+          <rect x="154" y="106" width="12" height="22" fill="#ffd34d" />
+          <path d="M0 160L320 160V180H0Z" fill="#7a0f1f" />
+          <path d="M0 160h320" stroke="#ffd34d" strokeWidth="2" />
+        </>
+      );
+    case 'spring':
+      return (
+        <>
+          <rect width="320" height="180" fill="url(#ss-spring)" />
+          <circle cx="262" cy="46" r="26" fill="#fff6b0" />
+          <path d="M0 148C80 128 150 142 230 134S300 130 320 140V180H0Z" fill="#7bd36a" />
+          <path d="M0 166C90 154 160 164 240 158S300 158 320 162V180H0Z" fill="#4fb04a" />
+          {[[44, 134, '#ff8fb0'], [96, 142, '#ffd34d'], [150, 136, '#fff'], [208, 142, '#ff8fb0'], [262, 134, '#c79bff']].map(([x, y, c], i) => (
+            <g key={i}>
+              <path d={`M${x} ${y}v20`} stroke="#2f8a3a" strokeWidth="3" />
+              {[0, 72, 144, 216, 288].map((a) => <ellipse key={a} cx={x as number} cy={(y as number) - 7} rx="4" ry="6" fill={c as string} transform={`rotate(${a} ${x} ${y})`} />)}
+              <circle cx={x as number} cy={y as number} r="3" fill="#ffb02a" />
+            </g>
+          ))}
+          <g>
+            <path d="M120 60c10-12 26-6 20 6-6 4-14 4-20-6ZM120 60c-10-12-26-6-20 6 6 4 14 4 20-6Z" fill="#ff9acb" />
+            <path d="M120 60v10" stroke="#5a3a6a" strokeWidth="2" />
+          </g>
+          <g fill="#ffd1e6"><circle cx="40" cy="30" r="4" /><circle cx="60" cy="52" r="3" /><circle cx="196" cy="24" r="4" /><circle cx="300" cy="100" r="3" /></g>
+        </>
+      );
+    case 'pride':
+      return (
+        <>
+          <rect width="320" height="180" fill="url(#ss-pride)" />
+          {['#e8265a', '#ff8a1c', '#ffd34d', '#2fbf6a', '#2a8bff', '#8a4dff'].map((c, i) => (
+            <path key={c} d={`M${-10 + i * 12} 160A${170 - i * 12} ${170 - i * 12} 0 0 1 ${330 - i * 12} 160`} stroke={c} strokeWidth="12" fill="none" />
+          ))}
+          <ellipse cx="60" cy="156" rx="46" ry="18" fill="#fff" /><ellipse cx="96" cy="150" rx="30" ry="16" fill="#fff" /><ellipse cx="30" cy="160" rx="30" ry="14" fill="#f2f5ff" />
+          <ellipse cx="262" cy="156" rx="46" ry="18" fill="#fff" /><ellipse cx="228" cy="150" rx="30" ry="16" fill="#fff" /><ellipse cx="292" cy="160" rx="30" ry="14" fill="#f2f5ff" />
+          <Stars pts={[[160, 120, 6], [120, 130, 3], [200, 132, 3]]} fill="#fff" />
+        </>
+      );
+    case 'summer':
+      return (
+        <>
+          <rect width="320" height="180" fill="url(#ss-summer)" />
+          <circle cx="258" cy="48" r="28" fill="#ffe14d" />
+          <g stroke="#ffe14d" strokeWidth="4" strokeLinecap="round">{Array.from({ length: 10 }, (_, k) => {
+            const a = (k / 10) * Math.PI * 2;
+            return <line key={k} x1={258 + Math.cos(a) * 36} y1={48 + Math.sin(a) * 36} x2={258 + Math.cos(a) * 46} y2={48 + Math.sin(a) * 46} />;
+          })}</g>
+          <path d="M0 112c20-8 40 8 60 0s40 8 60 0 40 8 60 0 40 8 60 0 40 8 60 0V180H0Z" fill="#2fb7e8" />
+          <path d="M0 128c20-8 40 8 60 0s40 8 60 0 40 8 60 0 40 8 60 0 40 8 60 0V180H0Z" fill="#1a96d0" />
+          <path d="M0 154c60-10 120 0 200-6s100-4 120 0V180H0Z" fill="#f7d58a" />
+          <path d="M74 150c4-30 2-52-6-72" stroke="#7a4a1a" strokeWidth="6" fill="none" strokeLinecap="round" />
+          <path d="M68 78c-16-16-34-10-42 4 14-8 26-6 42-4ZM68 78c14-18 34-14 44-2-14-6-26-4-44 2ZM68 78c-4-18 8-30 24-30-12 8-14 18-24 30ZM68 78c-12-8-26-6-34-22 14 6 22 10 34 22Z" fill="#2fa84a" />
+          <path d="M210 150l18-34 18 34Z" fill="#ff5c5c" /><path d="M228 116v36" stroke="#7a4a1a" strokeWidth="3" />
+          <path d="M210 150q18-10 36 0" fill="#fff" opacity="0.9" />
+          <circle cx="150" cy="150" r="9" fill="#ff6bb5" /><path d="M141 150h18M150 141v18" stroke="#fff" strokeWidth="3" />
+        </>
+      );
+    case 'school':
+      return (
+        <>
+          <rect width="320" height="180" fill="url(#ss-school)" />
+          <rect x="8" y="8" width="304" height="164" rx="8" fill="none" stroke="#c99a5a" strokeWidth="6" />
+          <g stroke="#f4f4ea" strokeWidth="3" strokeLinecap="round" fill="none" opacity="0.9">
+            <path d="M30 40h12l-6 14zM48 40l6 14M54 40h8M70 44q6-6 10 0t10 0" />
+            <path d="M200 30l10 18 10-18 10 18 10-18" />
+            <path d="M40 120q10-16 20 0t20 0 20 0" />
+            <path d="M230 120l8-14 8 14 8-14" />
+          </g>
+          <text x="104" y="86" fontFamily="'Jost', sans-serif" fontWeight="700" fontSize="34" fill="#f4f4ea" opacity="0.92">A B C</text>
+          <text x="200" y="110" fontFamily="'Jost', sans-serif" fontWeight="700" fontSize="24" fill="#ffd34d" opacity="0.95">1 2 3</text>
+          <rect x="226" y="138" width="70" height="8" rx="2" fill="#ffd34d" transform="rotate(-12 226 138)" /><path d="M296 128l8-2-2 10Z" fill="#f4c28a" transform="rotate(-12 226 138)" />
+          <circle cx="60" cy="148" r="14" fill="#e0262a" /><path d="M60 134c-1-6 2-9 6-10" stroke="#2f8a3a" strokeWidth="3" fill="none" strokeLinecap="round" />
+          <path d="M66 136c6-2 10 0 12 4-6 2-10 0-12-4Z" fill="#3aa84a" />
+        </>
+      );
+  }
+}
+
+const GRADIENTS: Record<SeasonTheme, [string, string]> = {
+  halloween: ['#2a0f4a', '#ff7a18'],
+  harvest: ['#4a1d08', '#e0701a'],
+  christmas: ['#0b1c4a', '#3a6fd0'],
+  newyear: ['#070b26', '#3a2a7a'],
+  valentine: ['#ff9ab5', '#e8265a'],
+  heritage: ['#c8372d', '#1f8a4c'],
+  awards: ['#0a0a10', '#3a2a08'],
+  spring: ['#bfeaff', '#ffd1e6'],
+  pride: ['#3a2a7a', '#e8a0d8'],
+  summer: ['#5cc8ff', '#c8f0ff'],
+  school: ['#1f5a46', '#2f7a5e'],
+};
+
+/** the season's scene, sized by its container (slice: it always fills the tile) */
+export function SeasonScene({ theme, className = '' }: { theme: SeasonTheme; className?: string }) {
+  const [a, b] = GRADIENTS[theme];
+  return (
+    <svg className={`season-scene ${className}`} viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id={`ss-${theme}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={a} />
+          <stop offset="1" stopColor={b} />
+        </linearGradient>
+      </defs>
+      <Scene theme={theme} />
+    </svg>
+  );
+}

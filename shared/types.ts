@@ -486,7 +486,6 @@ export interface HomeData {
 /** GET /api/brands: signed proxy images for the brand shelf (shared/catalog/brands.ts holds the registry) */
 export interface BrandArt {
   logos: Record<string, ImageRef>;
-  seasons: Record<string, { image: ImageRef; film: string; year: number }[]>;
 }
 
 export interface ServicePage extends HomeData {

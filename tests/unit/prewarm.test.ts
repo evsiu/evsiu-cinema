@@ -113,3 +113,29 @@ describe('nextPrewarmDue (the next episode is requested early, not at 50 %)', ()
     expect(nextPrewarmDue(0, 0)).toBe(false); // duration unknown yet
   });
 });
+
+describe('Up Next shows a show once (round 15)', () => {
+  const mk = (id: string, title: string, extra: object = {}) => ({ ...T.lowtide, id, title, ...extra });
+  const ep = (title: string) => ({ id: 'e', showId: 's', season: 1, number: 2, title, overview: '', runtimeMin: 25, still: T.lowtide.poster, availability: { state: 'ready' as const } });
+  it('keeps the Jellyfin entry when the watch history names the same show with another id', () => {
+    const r = upNextRow({
+      inProgress: [],
+      nextEpisodes: [
+        { title: mk('jf-9', 'Avatar: Seven Havens'), episode: ep('Into the Storm') },
+        { title: mk('tmdb-tv-5', 'Avatar: Seven Havens', { tmdbId: 5 }), episode: ep('Episode 2') },
+      ],
+      readyRequests: [],
+      myList: [],
+    })!;
+    expect(r.items.map((i) => i.episode?.title)).toEqual(['Into the Storm']);
+  });
+  it('matches by TMDB id when the names differ, and keeps different shows apart', () => {
+    const r = upNextRow({
+      inProgress: [{ title: mk('jf-1', 'Shogun', { tmdbId: 7 }), progress: 0.3, lastPlayed: '2026-10-12' }],
+      nextEpisodes: [{ title: mk('tmdb-tv-7', 'Shōgun', { tmdbId: 7 }), episode: ep('x') }, { title: mk('jf-2', 'Another Show'), episode: ep('y') }],
+      readyRequests: [],
+      myList: [],
+    })!;
+    expect(r.items.map((i) => i.title.id)).toEqual(['jf-1', 'jf-2']);
+  });
+});
