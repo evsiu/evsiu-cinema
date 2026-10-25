@@ -122,7 +122,7 @@ function TitlePeek({ t }: { t: TitleSummary }) {
 
 function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   const nav = useNavigate();
-  const { source, toast, profile, bump } = useApp();
+  const { source, toast, profile, bump, settings, setSettings } = useApp();
   const [sheet, setSheet] = useState(false);
   const [listed, setListed] = useState(!!t.user?.inMyList);
   const [rating, setRating] = useState<Rating | undefined>(t.user?.rating);
@@ -148,7 +148,6 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   // round 11: the trailer crossfades into the backdrop after 1 s with focus (or the pointer) in the hero — at once,
   // continuing from the same moment, when the page was opened from a playing preview (Netflix); leaves with focus
   const heroRef = useRef<HTMLElement>(null);
-  const { settings } = useApp();
   const handoff = useRef<{ id: string; on: boolean }>({ id: '', on: false });
   if (handoff.current.id !== t.id) handoff.current = { id: t.id, on: previewPosition(t.id, 5000) !== undefined };
   const pvAllowed = previewsAllowed(settings.autoplayPreviews);
@@ -505,6 +504,17 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
                   {l.lane === 'best' && l.lossless && !caps.losslessBitstream && <span className="lane-note">Lossless audio needs a player like a Shield</span>}
                 </Focusable>
               ))}
+            </FocusSection>
+            <FocusSection focusKey="TITLE-quality" className="quality-chips" row testId="quality-chips">
+              <span className="muted">Quality</span>
+              {(['auto', '1080p', '720p', 'original'] as const).map((q) => {
+                const on = (settings.quality ?? 'auto') === q;
+                return (
+                  <Focusable key={q} className={`chip${on ? ' on' : ''}`} selected={on} label={`Streaming quality: ${q}`} onEnter={() => setSettings({ ...settings, quality: q })} testId={`title-quality-${q}`}>
+                    {q === 'auto' ? 'Auto' : q === 'original' ? 'Original' : q}
+                  </Focusable>
+                );
+              })}
             </FocusSection>
             {t.collectionId && t.collection && (
               <p className="title-collection">

@@ -31,3 +31,13 @@ test('player Quality button: 720p restarts at the same spot with a lower bitrate
   await page.getByTestId('vp-quality').click();
   await expect(page.getByTestId('quality-720p')).toHaveClass(/on/);
 });
+
+test('title page: quality chips change the saved streaming quality', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/title/movie/m-meridian');
+  await expect(page.getByTestId('title-quality-auto')).toHaveClass(/on/);
+  await page.getByTestId('title-quality-720p').click();
+  await expect(page.getByTestId('title-quality-720p')).toHaveClass(/on/);
+  await page.reload();
+  await expect(page.getByTestId('title-quality-720p')).toHaveClass(/on/);
+});

@@ -686,3 +686,6 @@ html.kbd .vp-skip.is-focused {
 .search-popular .row-title {
   padding: 0 var(--gutter);
 }
+
+/* title page: quick streaming-quality pick (round 16) */
+.quality-chips { display: flex; align-items: center; gap: 0.8rem; margin-top: 1.2rem; flex-wrap: wrap; }
