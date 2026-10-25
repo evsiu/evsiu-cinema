@@ -24,7 +24,8 @@ async function signIn(page: Page, who: 'edison' | 'kids' = 'edison') {
 const profileId = async (page: Page, name: string): Promise<string> => ((await (await page.request.get('/api/profiles')).json()) as { id: string; name: string }[]).find((p) => p.name === name)!.id;
 async function restartBff(page: Page) {
   await page.request.post('/__fake/restart');
-  // down, then up again
+  // down, then up again (the restart starts 50 ms after the reply: don't mistake the old process for the new one)
+  await expect.poll(async () => (await page.request.get('/healthz').then((r) => r.status(), () => 0)), { timeout: 3_000, intervals: [25] }).toBe(0).catch(() => undefined);
   await expect.poll(async () => (await page.request.get('/healthz').then((r) => r.status(), () => 0)), { timeout: 20_000, intervals: [100] }).toBe(200);
 }
 const noDeadEnd = async (page: Page) => {

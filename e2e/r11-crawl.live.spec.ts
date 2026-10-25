@@ -41,7 +41,7 @@ async function controls(page: Page): Promise<{ sel: string; label: string }[]> {
       if (st.visibility === 'hidden' || st.display === 'none' || st.pointerEvents === 'none') continue;
       if ((el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true') continue;
       // the tab / item for the page you're on: selecting it again is meant to do nothing
-      if (el.getAttribute('aria-current') === 'page' || el.getAttribute('aria-selected') === 'true' || el.classList.contains('active') || el.classList.contains('selected')) continue;
+      if (el.getAttribute('aria-current') === 'page' || el.getAttribute('aria-selected') === 'true' || el.classList.contains('active') || el.classList.contains('selected') || el.classList.contains('on')) continue;
       const tid = el.getAttribute('data-testid');
       const label = (el.getAttribute('aria-label') || el.textContent || tid || el.tagName).trim().replace(/\s+/g, ' ').slice(0, 60);
       // cards in a row are all the same control: one per row is enough
