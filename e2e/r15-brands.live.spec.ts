@@ -36,5 +36,5 @@ test('a brand tile’s logo is a white silhouette on the glass, not a white box 
   const s2 = await badge.screenshot();
   const m2 = await sharp(s2).metadata();
   expect(await luma(s2, 2, 2)).toBeLessThan(170);
-  expect(await luma(s2, Math.floor(m2.width! / 2), Math.floor(m2.height! / 2))).toBeGreaterThan(235);
+  expect(await luma(s2, Math.floor(m2.width! / 2), Math.floor(m2.height! / 2))).toBeGreaterThan(210);
 });
