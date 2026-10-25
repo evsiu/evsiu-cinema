@@ -483,6 +483,12 @@ export interface HomeData {
   attribution?: string[];
 }
 
+/** GET /api/brands: signed proxy images for the brand shelf (shared/catalog/brands.ts holds the registry) */
+export interface BrandArt {
+  logos: Record<string, ImageRef>;
+  seasons: Record<string, { image: ImageRef; film: string; year: number }[]>;
+}
+
 export interface ServicePage extends HomeData {
   service: { id: string; label: string };
   /** the service could not be resolved / has no data source here (demo without TMDB) */
@@ -904,6 +910,8 @@ export interface CinemaSource {
   markWatched(title: TitleSummary, watched: boolean, episodeId?: string): Promise<void>;
   getCollection(id: string): Promise<{ id: string; name: string; overview: string; backdrop: ImageRef; items: TitleSummary[] }>;
   /** a curated collection's row (shared/catalog/collections.ts) — Home / Movies / Shows load these lazily; `date` = ?date= override */
+  /** the brand shelf's artwork (logos, season film frames); absent in sources that have none → wordmarks / procedural art */
+  getBrandArt?(): Promise<BrandArt>;
   getCuratedCollection?(id: string, o?: { kind?: TitleKind; date?: string; limit?: number }): Promise<{ id: string; row: Row | null; partial?: boolean }>;
   remoteDevices(): Promise<RemoteDevice[]>;
   remoteCommand(deviceId: string, command: RemoteCommand, seekSec?: number): Promise<void>;

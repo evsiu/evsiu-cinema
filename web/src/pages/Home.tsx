@@ -8,15 +8,17 @@ import { ErrorNote } from '../components/ui';
 import { useInitialFocus } from '../nav/spatial';
 import { pageKeys } from '../data/pages';
 import { CollectionLanes, SeasonalSection } from '../components/SeasonalRows';
+import { BrandShelf } from '../components/Brands';
 
 /** Hero + rows + data attribution: Home, Movies, TV Shows and the service pages share it. */
-export function CatalogView({ data, kicker, heroKey = 'HERO', testId, onChanged, children, enter = true, slot, slotAt = 2, tail }: { data: HomeData; kicker?: string; heroKey?: string; testId: string; onChanged?: () => void; children?: React.ReactNode; enter?: boolean; /** rendered before row `slotAt` (Home's seasonal rows) */ slot?: React.ReactNode; slotAt?: number; /** rendered after the rows (lazy collection rows) */ tail?: React.ReactNode }) {
+export function CatalogView({ data, kicker, heroKey = 'HERO', testId, onChanged, children, enter = true, slot, slotAt = 2, tail, shelf }: { data: HomeData; kicker?: string; heroKey?: string; testId: string; onChanged?: () => void; children?: React.ReactNode; enter?: boolean; /** rendered before row `slotAt` (Home's seasonal rows) */ slot?: React.ReactNode; slotAt?: number; /** rendered after the rows (lazy collection rows) */ tail?: React.ReactNode; /** rendered above the first row, under the hero (Home's brand shelf) */ shelf?: React.ReactNode }) {
   useEffect(() => focusBackdrop(undefined, true), []);
   return (
     <div className={`page catalog${enter ? '' : ' after-skeleton'}`} data-testid={testId}>
       <Hero items={data.hero} kicker={kicker} focusKey={heroKey} />
       {children}
       <div className="rows">
+        {shelf}
         {data.rows.map((r, i) => (
           <Fragment key={r.id}>
             {i === slotAt && slot}
@@ -92,5 +94,5 @@ export function HomePage() {
   const skel = useSkeleton(!data && !error);
   if (error) return <ErrorNote error={error} retry={reload} />;
   if (!data) return <CatalogSkeleton />;
-  return <CatalogView data={data} kicker={profile?.isKids ? 'For Kids' : 'Featured'} testId="home" onChanged={bump} enter={!skel} slot={<SeasonalSection pageRows={data.rows} />} tail={<CollectionLanes page="home" pageRows={data.rows} />} />;
+  return <CatalogView data={data} kicker={profile?.isKids ? 'For Kids' : 'Featured'} testId="home" onChanged={bump} enter={!skel} shelf={<BrandShelf />} slot={<SeasonalSection pageRows={data.rows} />} tail={<CollectionLanes page="home" pageRows={data.rows} />} />;
 }

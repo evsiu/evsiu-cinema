@@ -14,6 +14,7 @@ import { ProfilesPage } from './pages/Profiles';
 import { HomePage } from './pages/Home';
 import { KindPage } from './pages/Kind';
 import { ServicePageView } from './pages/Service';
+import { BrandPageView } from './pages/Brand';
 import { registerChunk } from './data/pages';
 import { recoverFromStaleChunk } from './app/updateCheck';
 
@@ -131,7 +132,7 @@ function Shell() {
         return;
       }
       // top-level pages: Back opens the sidebar (tvOS TV app); deeper pages go back
-      const top = TOP_LEVEL.includes(loc.pathname) || loc.pathname.startsWith('/service/');
+      const top = TOP_LEVEL.includes(loc.pathname) || loc.pathname.startsWith('/service/') || loc.pathname.startsWith('/brand/');
       const phone = typeof matchMedia !== 'undefined' && matchMedia('(max-width: 760px)').matches;
       if (top) {
         if (!phone) sidebar.open(activeSidebarKey(loc.pathname));
@@ -198,6 +199,7 @@ function Shell() {
             <Route path="/collections" element={<CollectionsHubPage />} />
             <Route path="/collections/:id" element={<CuratedCollectionPage />} />
             <Route path="/service/:id" element={<ServicePageView />} />
+            <Route path="/brand/:id" element={<BrandPageView />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>

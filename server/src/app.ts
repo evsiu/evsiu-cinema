@@ -1,5 +1,5 @@
 // Fastify BFF: serves the built SPA and /api/*. Secrets (Jellyfin API key, Seerr API key, user tokens) never leave here.
-import { registerCollectionRoutes } from './collections';
+import { registerBrandRoutes, registerCollectionRoutes } from './collections';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import fastifyCompress from '@fastify/compress';
@@ -418,6 +418,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   });
   app.get(API.genres, async (req) => (session(req), catalog.genres()));
   registerCollectionRoutes(app, catalog, session);
+  registerBrandRoutes(app);
   app.get<{ Params: { id: string } }>('/api/genre/:id', async (req) => catalog.genre(session(req), req.params.id));
   app.get<{ Params: { kind: TitleKind; id: string } }>('/api/title/:kind/:id', async (req) => {
     const s = session(req);

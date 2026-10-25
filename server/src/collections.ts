@@ -11,7 +11,9 @@ import { normName } from '../../shared/catalog/services';
 import { normTitle } from '../../shared/catalog/netflix';
 import { collectionById, dayKey, localDay, parseDateOverride, type Seed, type TitleRef } from '../../shared/catalog/collections';
 import { planCollection, type CollectionBackend, type SeedResult } from '../../shared/catalog/collections-plan';
-import type { Row } from '../../shared/types';
+import { BRANDS, SEASON_ART } from '../../shared/catalog/brands';
+import type { ImageRef, Row } from '../../shared/types';
+import { tmdbImg } from './map';
 import { candidateFromSeerr, seerrDiscoverParams, type MergedCatalog, type PlanBounds, type SeerrMedia } from './merged';
 import type { SeerrClient, SeerrMovieDetails, SeerrMovieResult, SeerrPage, SeerrResult, SeerrTvDetails } from './seerr';
 
@@ -159,5 +161,30 @@ export function registerCollectionRoutes<S>(app: FastifyInstance, catalog: Colle
     const r = await catalog.collectionRow(s, id, { kind, date, limit });
     if (r.partial) reply.header('x-evsiu-partial', '1');
     return { id, row: r.row, partial: r.partial };
+  });
+}
+
+/**
+ * GET /api/brands → the brand shelf's artwork as signed proxy URLs: every brand's logo (TMDB studio / network mark) and
+ * every season's film frames. Static data (shared/catalog/brands.ts), so it is cacheable for a day; the signing
+ * happens in the global onSend hook like any other image URL. Which tiles a profile sees is decided by the client from
+ * the same registry (Kids: family houses only) and every title behind a tile still goes through the BFF's rating check.
+ */
+export function registerBrandRoutes(app: FastifyInstance): void {
+  app.get('/api/brands', async (_req, reply) => {
+    const logos: Record<string, ImageRef> = {};
+    for (const b of BRANDS) {
+      const img = tmdbImg('w500', b.logo);
+      if (img) logos[b.id] = img;
+    }
+    const seasons: Record<string, { image: ImageRef; film: string; year: number }[]> = {};
+    for (const [theme, list] of Object.entries(SEASON_ART)) {
+      seasons[theme] = list.flatMap((a) => {
+        const image = tmdbImg('w1280', a.backdrop);
+        return image ? [{ image, film: a.film, year: a.year }] : [];
+      });
+    }
+    reply.header('cache-control', 'private, max-age=3600');
+    return { logos, seasons };
   });
 }

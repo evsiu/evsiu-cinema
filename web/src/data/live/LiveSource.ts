@@ -1,7 +1,7 @@
 // LiveSource: the same CinemaSource interface backed by the BFF (server/), which talks to Jellyfin + Seerr.
 import { API, SESSION_HEADER, type LoginResponse, type StatusResponse } from '../../../../shared/api';
 import {
-  DEFAULT_SETTINGS, type AppNotification, type BrowseFilters, type CinemaSource, type Download, type Genre, type HomeData, type LiveChannel,
+  DEFAULT_SETTINGS, type AppNotification, type BrandArt, type BrowseFilters, type CinemaSource, type Download, type Genre, type HomeData, type LiveChannel,
   type PlaybackSession, type Person, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults, type Settings, type SportsEvent,
   type TitleDetail, type TitleKind, type TitleSummary,
 } from '../../../../shared/types';
@@ -314,6 +314,9 @@ export class LiveSource implements CinemaSource {
       }
     }
     return h;
+  }
+  getBrandArt(): Promise<BrandArt> {
+    return this.call<BrandArt>('/api/brands');
   }
   getCuratedCollection(id: string, o: { kind?: TitleKind; date?: string; limit?: number } = {}): Promise<{ id: string; row: Row | null; partial?: boolean }> {
     return this.call(`/api/collections/${encodeURIComponent(id)}`, { query: { ...(o.kind ? { kind: o.kind } : {}), ...(o.date ? { date: o.date } : {}), ...(o.limit ? { limit: o.limit } : {}) } });

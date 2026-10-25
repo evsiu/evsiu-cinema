@@ -1,0 +1,496 @@
+/* =================== Brand shelf + brand pages ===================
+   Home: a row of frosted-glass tiles under the hero (the Disney+ shelf, in Apple TV's glass): the season first, then the
+   houses and services, each with its own mark as a white silhouette on glass. Each tile opens a page that keeps the Apple TV
+   frame (hero, rows, glass capsules) and changes its dress: a tinted wash, one CSS motif, the brand's own lettering.
+   Everything is gradients / clip-paths — no generated raster art. Chromium 85 (Tizen): no :is/:where/:has, no color-mix;
+   backdrop-filter has a -webkit- twin; glass-lite TVs get the same tiles without blur or motion. */
+
+/* ---------- the shelf ---------- */
+.row-brands {
+  margin-bottom: 0.4rem;
+}
+.brand-track {
+  gap: 1.15rem;
+  padding-top: 1.3rem;
+  padding-bottom: 1.6rem;
+}
+.brand-tile {
+  --b-accent: #cfd4e4;
+  --b-deep: #12151f;
+  flex: none;
+  position: relative;
+  width: 15.2rem;
+  height: 8.55rem;
+  border-radius: var(--radius-lg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  isolation: isolate;
+  cursor: pointer;
+  color: #fff;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.06) 46%, rgba(255, 255, 255, 0.1) 100%),
+    linear-gradient(135deg, var(--b-deep), rgba(20, 22, 30, 0.9));
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  backdrop-filter: blur(20px) saturate(170%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), inset 0 -1px 0 rgba(255, 255, 255, 0.08), inset 0 0 0 1px rgba(255, 255, 255, 0.15), 0 8px 22px rgba(0, 0, 0, 0.3);
+  transition: transform var(--t-focus) var(--ease);
+  corner-shape: squircle;
+  -webkit-tap-highlight-color: transparent;
+}
+.brand-tile::after {
+  /* the lit rim that focus brightens (opacity only: no box-shadow repaint while moving) */
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.95), inset 0 1.5px 0 #fff, 0 0 0 1px var(--b-accent);
+  opacity: 0;
+  transition: opacity var(--t-focus) var(--ease);
+  pointer-events: none;
+}
+html.kbd .brand-tile.is-focused,
+.brand-tile:focus-visible {
+  transform: translateY(-6px) scale(1.07);
+  outline: none;
+}
+html.kbd .brand-tile.is-focused::after,
+.brand-tile:focus-visible::after {
+  opacity: 1;
+}
+@media (hover: hover) {
+  .brand-tile:hover {
+    transform: translateY(-5px) scale(1.05);
+  }
+  .brand-tile:hover::after {
+    opacity: 0.8;
+  }
+}
+.bt-motif {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.9;
+}
+.bt-mark {
+  position: relative;
+  z-index: 1;
+}
+/* the mark: a white silhouette (TMDB logos are transparent PNGs); its name in the brand's lettering when it can't load */
+.brand-logo {
+  max-width: 66%;
+  max-height: 54%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  filter: brightness(0) invert(1) drop-shadow(0 2px 8px rgba(0, 0, 0, 0.35));
+}
+.brand-logo.art-text,
+.brand-word {
+  font-size: 1.45rem;
+  line-height: 1.1;
+  text-align: center;
+  color: #fff;
+  filter: none;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  max-width: 82%;
+}
+.brand-lt-jost { font-family: var(--font-display); font-weight: 500; letter-spacing: 0.01em; }
+.brand-lt-plex { font-family: var(--font-ui); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.brand-lt-serif { font-family: 'Iowan Old Style', 'Palatino Linotype', Georgia, serif; font-weight: 600; letter-spacing: 0.02em; }
+.brand-lt-mono { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-weight: 400; letter-spacing: 0.14em; text-transform: uppercase; }
+.brand-lt-condensed { font-family: var(--font-display); font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
+:root[data-theme='day'] .brand-tile {
+  color: #1d1f26;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.5)),
+    linear-gradient(135deg, var(--b-accent), rgba(255, 255, 255, 0.4));
+  box-shadow: inset 0 1px 0 #fff, inset 0 0 0 1px rgba(42, 43, 48, 0.12), 0 8px 22px rgba(42, 43, 48, 0.16);
+}
+:root[data-theme='day'] .brand-logo {
+  filter: brightness(0) drop-shadow(0 1px 2px rgba(255, 255, 255, 0.5));
+}
+:root[data-theme='day'] .brand-logo.art-text,
+:root[data-theme='day'] .brand-word {
+  color: #1d1f26;
+  text-shadow: none;
+}
+html.glass-lite .brand-tile {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background-color: rgba(var(--scrim, 20, 22, 30), 0.55);
+}
+
+/* the season tile: a real film frame, a frosted plate on it */
+.brand-tile-season {
+  justify-content: flex-end;
+  align-items: stretch;
+  background: #101218;
+}
+.bt-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -2;
+}
+.bt-photo-none {
+  background: linear-gradient(135deg, var(--season-a, #888), var(--season-b, #444));
+}
+.bt-shade {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 38%, rgba(0, 0, 0, 0.55) 100%);
+}
+.bt-plate {
+  position: relative;
+  margin: 0.55rem;
+  padding: 0.55rem 0.8rem;
+  border-radius: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0.08));
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
+  backdrop-filter: blur(16px) saturate(170%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+html.glass-lite .bt-plate {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: rgba(20, 22, 30, 0.55);
+}
+.bt-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.15;
+}
+.bt-title {
+  font-family: var(--font-display);
+  font-size: 1.12rem;
+  font-weight: 500;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bt-sub {
+  font-size: 0.74rem;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.82);
+  white-space: nowrap;
+}
+.brand-tile-season.upcoming .bt-photo {
+  filter: saturate(0.7) brightness(0.85);
+}
+.bt-orn {
+  flex: none;
+}
+
+/* ---------- motifs (tile + page share them) ---------- */
+.bm-sparkle .bt-motif, .bm-sparkle .bp-motif {
+  background:
+    radial-gradient(circle at 18% 28%, rgba(255, 255, 255, 0.95) 0 1px, transparent 2.2px),
+    radial-gradient(circle at 74% 20%, rgba(255, 255, 255, 0.9) 0 1.4px, transparent 2.6px),
+    radial-gradient(circle at 86% 62%, rgba(255, 255, 255, 0.8) 0 1px, transparent 2.2px),
+    radial-gradient(circle at 34% 78%, rgba(255, 255, 255, 0.85) 0 1.2px, transparent 2.4px),
+    radial-gradient(ellipse 90% 60% at 50% 120%, var(--b-accent), transparent 70%);
+  opacity: 0.8;
+}
+.bm-halftone .bt-motif, .bm-halftone .bp-motif {
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.5) 1.3px, transparent 1.8px) 0 0 / 9px 9px, linear-gradient(115deg, var(--b-accent), transparent 60%);
+  -webkit-mask-image: linear-gradient(115deg, #000 0%, transparent 70%);
+  mask-image: linear-gradient(115deg, #000 0%, transparent 70%);
+  opacity: 0.55;
+}
+.bm-clouds .bt-motif, .bm-clouds .bp-motif {
+  background:
+    radial-gradient(ellipse 38% 26% at 22% 78%, rgba(255, 255, 255, 0.55), transparent 70%),
+    radial-gradient(ellipse 30% 22% at 62% 86%, rgba(255, 255, 255, 0.45), transparent 70%),
+    radial-gradient(ellipse 34% 22% at 90% 70%, rgba(255, 255, 255, 0.4), transparent 70%),
+    linear-gradient(180deg, var(--b-accent), transparent 80%);
+  opacity: 0.7;
+}
+.bm-stars .bt-motif, .bm-stars .bp-motif {
+  background:
+    radial-gradient(circle at 12% 20%, #fff 0 0.8px, transparent 1.6px),
+    radial-gradient(circle at 28% 62%, #fff 0 1px, transparent 1.8px),
+    radial-gradient(circle at 47% 14%, #fff 0 0.7px, transparent 1.5px),
+    radial-gradient(circle at 63% 48%, #fff 0 1.1px, transparent 2px),
+    radial-gradient(circle at 78% 26%, #fff 0 0.8px, transparent 1.6px),
+    radial-gradient(circle at 90% 74%, #fff 0 1px, transparent 1.8px),
+    radial-gradient(circle at 55% 86%, #fff 0 0.7px, transparent 1.5px),
+    linear-gradient(0deg, var(--b-accent) 0, transparent 22%);
+  background-size: 100% 100%;
+  opacity: 0.75;
+}
+.bm-frame .bt-motif, .bm-frame .bp-motif {
+  box-shadow: inset 0 0 0 3px var(--b-accent);
+  background: linear-gradient(180deg, rgba(255, 204, 0, 0.14), transparent 55%);
+}
+.bm-ribbon .bt-motif, .bm-ribbon .bp-motif {
+  background: repeating-linear-gradient(100deg, var(--b-accent) 0 3px, transparent 3px 14px);
+  -webkit-mask-image: linear-gradient(180deg, #000, transparent 90%);
+  mask-image: linear-gradient(180deg, #000, transparent 90%);
+  opacity: 0.42;
+}
+.bm-static .bt-motif, .bm-static .bp-motif {
+  background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.07) 0 1px, transparent 1px 3px), radial-gradient(ellipse 80% 80% at 50% 110%, var(--b-accent), transparent 70%);
+  opacity: 0.75;
+}
+.bm-plain .bt-motif, .bm-plain .bp-motif {
+  background: radial-gradient(ellipse 80% 70% at 50% 0%, rgba(255, 255, 255, 0.18), transparent 70%);
+}
+.bm-arc .bt-motif, .bm-arc .bp-motif {
+  background: radial-gradient(circle at 50% 160%, transparent 0 58%, var(--b-accent) 59% 61%, transparent 62%), radial-gradient(circle at 50% 170%, transparent 0 66%, var(--b-accent) 67% 68.5%, transparent 69%);
+  opacity: 0.7;
+}
+.bm-peaks .bt-motif, .bm-peaks .bp-motif {
+  background: linear-gradient(180deg, transparent 40%, var(--b-accent) 160%);
+  opacity: 0.8;
+}
+.bm-peaks .bt-motif::after, .bm-peaks .bp-motif::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 46%;
+  background: rgba(255, 255, 255, 0.16);
+  -webkit-clip-path: polygon(0 100%, 0 70%, 14% 38%, 26% 62%, 44% 12%, 62% 58%, 76% 34%, 100% 72%, 100% 100%);
+  clip-path: polygon(0 100%, 0 70%, 14% 38%, 26% 62%, 44% 12%, 62% 58%, 76% 34%, 100% 72%, 100% 100%);
+}
+.bm-feathers .bt-motif, .bm-feathers .bp-motif {
+  background: repeating-conic-gradient(from 270deg at 50% 118%, #ffb000 0 7deg, #ff4f6d 7deg 14deg, #7a5cff 14deg 21deg, #1ec8ff 21deg 28deg, #35d49a 28deg 35deg, transparent 35deg 36deg);
+  -webkit-mask-image: radial-gradient(ellipse 70% 90% at 50% 118%, #000 20%, transparent 72%);
+  mask-image: radial-gradient(ellipse 70% 90% at 50% 118%, #000 20%, transparent 72%);
+  opacity: 0.6;
+}
+.bm-skyline .bt-motif, .bm-skyline .bp-motif {
+  background: linear-gradient(180deg, transparent 30%, var(--b-accent) 220%);
+  opacity: 0.9;
+}
+.bm-skyline .bt-motif::after, .bm-skyline .bp-motif::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 42%;
+  background: rgba(0, 0, 0, 0.5);
+  -webkit-clip-path: polygon(0 100%, 0 62%, 7% 62%, 7% 40%, 13% 40%, 13% 70%, 20% 70%, 20% 22%, 26% 22%, 26% 55%, 34% 55%, 34% 34%, 41% 34%, 41% 66%, 50% 66%, 50% 18%, 56% 18%, 56% 60%, 64% 60%, 64% 38%, 72% 38%, 72% 72%, 80% 72%, 80% 30%, 87% 30%, 87% 58%, 94% 58%, 94% 46%, 100% 46%, 100% 100%);
+  clip-path: polygon(0 100%, 0 62%, 7% 62%, 7% 40%, 13% 40%, 13% 70%, 20% 70%, 20% 22%, 26% 22%, 26% 55%, 34% 55%, 34% 34%, 41% 34%, 41% 66%, 50% 66%, 50% 18%, 56% 18%, 56% 60%, 64% 60%, 64% 38%, 72% 38%, 72% 72%, 80% 72%, 80% 30%, 87% 30%, 87% 58%, 94% 58%, 94% 46%, 100% 46%, 100% 100%);
+}
+.bm-watercolor .bt-motif, .bm-watercolor .bp-motif {
+  background:
+    radial-gradient(ellipse 44% 50% at 18% 30%, rgba(126, 214, 164, 0.55), transparent 70%),
+    radial-gradient(ellipse 40% 46% at 80% 24%, rgba(120, 190, 235, 0.5), transparent 70%),
+    radial-gradient(ellipse 50% 40% at 56% 92%, rgba(240, 214, 140, 0.4), transparent 70%);
+  opacity: 0.85;
+}
+.bm-grain .bt-motif, .bm-grain .bp-motif {
+  background: repeating-radial-gradient(circle at 30% 20%, rgba(255, 255, 255, 0.06) 0 1px, transparent 1px 3px), repeating-radial-gradient(circle at 80% 70%, rgba(0, 0, 0, 0.18) 0 1px, transparent 1px 4px);
+  box-shadow: inset 0 3px 0 var(--b-accent);
+  opacity: 0.9;
+}
+.bm-moon .bt-motif, .bm-moon .bp-motif {
+  background: radial-gradient(circle at 82% 22%, rgba(255, 255, 255, 0.95) 0 9%, rgba(255, 255, 255, 0.25) 10% 22%, transparent 36%), linear-gradient(180deg, var(--b-accent), transparent 85%);
+  opacity: 0.6;
+}
+.bm-dread .bt-motif, .bm-dread .bp-motif {
+  background: radial-gradient(ellipse 90% 90% at 50% 50%, transparent 40%, rgba(0, 0, 0, 0.7) 100%), linear-gradient(180deg, var(--b-accent), transparent 38%);
+  opacity: 0.7;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.glass-lite) .bm-sparkle .bp-motif,
+  html:not(.glass-lite) .bm-stars .bp-motif {
+    animation: bp-twinkle 5.5s ease-in-out infinite alternate;
+  }
+}
+@keyframes bp-twinkle {
+  from { opacity: 0.55; }
+  to { opacity: 0.9; }
+}
+
+/* ---------- the pages ---------- */
+.brand-page {
+  position: relative;
+  --b-accent: var(--season-a, #cfd4e4);
+  --b-deep: #0e1016;
+}
+.brand-page > .catalog,
+.brand-page > .page {
+  position: relative;
+  z-index: 1;
+}
+.bp-wash {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse 120% 70% at 50% 0%, var(--b-accent), transparent 62%), linear-gradient(180deg, transparent 20%, var(--b-deep) 100%);
+  opacity: 0.32;
+}
+.bp-motif {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.38;
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, transparent 75%);
+  mask-image: linear-gradient(180deg, #000 0%, transparent 75%);
+}
+:root[data-theme='day'] .bp-wash { opacity: 0.18; }
+:root[data-theme='day'] .bp-motif { opacity: 0.2; }
+html.glass-lite .bp-motif { opacity: 0.22; }
+
+/* the badge + tagline sit on the hero's art, top-left (or centred), under the top bar */
+.brand-stage {
+  position: absolute;
+  z-index: 6;
+  top: 6.4rem;
+  left: var(--gutter);
+  right: var(--gutter);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.7rem;
+  pointer-events: none;
+}
+.brand-stage.align-center {
+  align-items: center;
+  text-align: center;
+}
+.brand-stage > * {
+  pointer-events: auto;
+}
+.bs-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.9rem;
+  min-height: 5.2rem;
+  padding: 0.8rem 1.7rem;
+  border-radius: 1.5rem;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.07));
+  -webkit-backdrop-filter: blur(22px) saturate(175%);
+  backdrop-filter: blur(22px) saturate(175%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.18), 0 10px 30px rgba(0, 0, 0, 0.32), 0 0 60px var(--b-accent);
+  corner-shape: squircle;
+}
+html.glass-lite .bs-badge {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: rgba(16, 18, 24, 0.6);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+}
+.bs-mark.brand-logo {
+  max-width: 17rem;
+  max-height: 3.5rem;
+}
+.bs-word,
+.bs-badge .brand-word {
+  font-size: 2.1rem;
+  color: #fff;
+}
+.bs-tag {
+  margin: 0;
+  font-size: 1.12rem;
+  color: rgba(255, 255, 255, 0.9);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.55);
+  max-width: 34rem;
+}
+.bs-credit {
+  margin: 0;
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, 0.7);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
+}
+.bs-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 0.3rem;
+}
+.brand-stage.align-center .bs-chips {
+  justify-content: center;
+}
+
+/* the identity over the hero photo: a tint from the page's deep colour on the left and the motif across the top */
+.brand-page .hero-art::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(100deg, var(--b-deep) 0%, transparent 58%), linear-gradient(180deg, var(--b-accent) -80%, transparent 45%);
+  opacity: 0.55;
+}
+.brand-stage .bs-motif {
+  position: absolute;
+  left: calc(-1 * var(--gutter));
+  right: calc(-1 * var(--gutter));
+  top: -6.4rem;
+  bottom: auto;
+  height: 66vh;
+  inset-inline: calc(-1 * var(--gutter));
+  z-index: -1;
+  opacity: 0.5;
+  pointer-events: none;
+}
+.bs-badge .brand-word,
+.bs-badge .brand-logo.art-text {
+  white-space: nowrap;
+  max-width: none;
+}
+
+/* per page lettering for the rows' titles and the hero kicker */
+.brand-page.lt-jost .row-title, .brand-page.lt-jost .row-title-link { font-family: var(--font-display); }
+.brand-page.lt-plex .row-title, .brand-page.lt-plex .row-title-link { font-family: var(--font-ui); font-weight: 600; letter-spacing: 0.03em; }
+.brand-page.lt-serif .row-title, .brand-page.lt-serif .row-title-link { font-family: 'Iowan Old Style', 'Palatino Linotype', Georgia, serif; font-weight: 600; }
+.brand-page.lt-mono .row-title, .brand-page.lt-mono .row-title-link { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-weight: 400; letter-spacing: 0.1em; text-transform: uppercase; font-size: 1.1rem; }
+.brand-page.lt-condensed .row-title, .brand-page.lt-condensed .row-title-link { font-family: var(--font-display); font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
+.brand-page .row-title,
+.brand-page .row-title-link {
+  /* a short rule in the page's accent before each row title */
+  position: relative;
+}
+.brand-page .row-head .row-title::before {
+  content: '';
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: 0.6rem;
+  border-radius: 0.12rem;
+  background: var(--b-accent);
+  vertical-align: 0.1em;
+}
+
+/* the page's own touches */
+.brand-natgeo .hero-art::after { /* the yellow frame around the picture */
+  content: '';
+  position: absolute;
+  inset: 1.1rem;
+  border: 3px solid rgba(255, 204, 0, 0.9);
+  pointer-events: none;
+  z-index: 3;
+}
+.brand-a24 .bs-badge { border-radius: 0.2rem; }
+.brand-appletv .bs-badge,
+.brand-appletv.brand-page .row-title { letter-spacing: 0.01em; }
+.brand-blumhouse .bs-badge { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 0 0 1px rgba(255, 90, 90, 0.4), 0 0 60px var(--b-accent); }
+.brand-pixar .bs-badge, .brand-dreamworks .bs-badge, .brand-disney .bs-badge, .brand-ghibli .bs-badge { border-radius: 2.4rem; }
+
+@media (max-width: 760px) {
+  .brand-tile { width: 11.5rem; height: 6.5rem; }
+  .brand-track { gap: 0.8rem; }
+  .brand-stage { top: 4.2rem; left: 16px; right: 16px; }
+  .bs-badge { min-height: 3.6rem; padding: 0.5rem 1.1rem; }
+  .bs-mark.brand-logo { max-height: 2.4rem; max-width: 11rem; }
+  .bs-tag { font-size: 0.95rem; }
+}

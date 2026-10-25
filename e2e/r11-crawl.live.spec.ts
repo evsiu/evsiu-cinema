@@ -62,7 +62,7 @@ async function controls(page: Page): Promise<{ sel: string; label: string }[]> {
 }
 
 async function routes(page: Page): Promise<string[]> {
-  const base = ['/', '/movies', '/shows', '/sports', '/live', '/mylist', '/search', '/browse', '/collections', '/settings', '/downloads', '/remote'];
+  const base = ['/', '/movies', '/shows', '/sports', '/live', '/mylist', '/search', '/browse', '/collections', '/settings', '/downloads', '/remote', '/brand/season', '/brand/disney'];
   // one movie, one show and one person reached from the real data
   await page.goto('/');
   const hrefs = await page.evaluate(() => Array.from(document.querySelectorAll('a[href^="/title/"]')).map((a) => a.getAttribute('href')!));
