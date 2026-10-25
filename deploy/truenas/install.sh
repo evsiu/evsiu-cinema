@@ -193,7 +193,7 @@ text = re.sub(r'-\s*"\d+:8080"', '- "%s:8080"' % sys.argv[3], text)   # older so
 print(json.dumps({"compose": text, "name": sys.argv[2]}))
 PY
 )
-compose_json=$(python3 -c 'import json,sys; print(json.dumps(json.loads(sys.argv[1])["compose"]))' "$payload")
+compose_json=$(printf '%s' "$payload" | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["compose"]))')  # via stdin: a huge argv trips TrueNAS's argv guard
 if midclt call app.query "[[\"name\",\"=\",\"$APP\"]]" | grep -q "\"name\": *\"$APP\""; then
   midclt call -j app.update "$APP" "{\"custom_compose_config_string\": $compose_json}" > /dev/null
   midclt call -j app.redeploy "$APP" > /dev/null || true
