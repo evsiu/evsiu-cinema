@@ -167,7 +167,7 @@ Jellyfin connection; Prowlarr sync through the **Sonarr** application type with 
 
 ### Prowlarr
 FlareSolverr proxy (`http://flaresolverr:8191/`, 60 s, tag `flaresolverr`); apps Radarr, Radarr 4K, Sonarr, Sonarr 4K,
-Sportarr, *full sync*. **By hand**: your indexers (tag Cloudflare-protected ones `flaresolverr`).
+Sportarr, *full sync*. Every torrent indexer gets **Minimum Seeders 3** (raised if lower or unset, never lowered; `prowlarr.minSeeders` in `desired.json`) so a dead swarm is skipped instead of stalling Play. **By hand**: your indexers (tag Cloudflare-protected ones `flaresolverr`).
 
 ### NzbDav (v0.6.4, settings via its backend API)
 | Setting | Value | F/J | Reason |

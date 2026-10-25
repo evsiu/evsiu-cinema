@@ -3,7 +3,7 @@ import type { BaseItemDto, MediaSegmentDto, UserDto } from '@jellyfin/sdk/lib/ge
 import { availabilityFromSeerr } from '../../shared/availability';
 import { canonicalGenreNames, genresFromTmdb } from '../../shared/genres';
 import { ticksToSec } from '../../shared/resume';
-import type { Availability, Credit, Episode, ImageRef, MediaSegment, Profile, TitleKind, TitleSummary, Track } from '../../shared/types';
+import type { Credit, Episode, ImageRef, MediaSegment, Profile, TitleKind, TitleSummary, Track } from '../../shared/types';
 import type { SeerrCredit, SeerrMediaInfo, SeerrMovieResult, SeerrTvResult } from './seerr';
 
 // ---------- ids ----------
@@ -214,8 +214,6 @@ export function profileFrom(u: UserDto, kidsMaxCert: string): Profile {
     hasPin: !!u.HasPassword,
   };
 }
-
-export const ready: Availability = { state: 'ready' };
 
 // ---------- quality ----------
 import type { SourceInfo } from '../../shared/quality/path';

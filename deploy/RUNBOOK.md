@@ -135,7 +135,8 @@ The "Notes" block lists the manual items of phase 7. Rollback per service: each 
 
 ## 7. The few things only a person can do — 30 min hands-on
 - **Prowlarr → Indexers**: add your Usenet indexer(s) (and trackers, if any); tag Cloudflare-protected ones `flaresolverr`.
-  *Sync App Indexers* → they appear in all five apps.
+  *Sync App Indexers* → they appear in all five apps. `evsiu-setup apply` then sets Minimum Seeders 3 on every torrent
+  indexer (it never lowers a higher value you set).
 - **Servarr logins** (Radarr ×2, Sonarr ×2, Prowlarr, Sportarr): open each once from the LAN and create the Forms login.
 - **Sportarr**: Leagues → follow your teams/leagues.
 - **FastChannels** (`http://192.168.12.91:5523/admin/`): set the server URL, enable sources, build a feed; put the M3U

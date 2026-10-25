@@ -36,7 +36,7 @@ export const DEFAULTS = {
         { key: 'sonarr-4k', kind: 'sonarr', url: 'http://sonarr-4k:8989', apiKeyEnv: 'SONARR_4K_API_KEY', rootFolder: '/mnt/media/tv-4k', qualityProfile: 'Best quality (Remux 2160p)', category: 'tv-4k', is4k: true },
     ],
     sportarr: { url: 'http://sportarr:1867', rootFolder: '/mnt/media/sports', category: 'sports' },
-    prowlarr: { url: 'http://prowlarr:9696', flaresolverrUrl: 'http://flaresolverr:8191/', sportarrSyncCategories: [5000, 5040, 5045, 5060] },
+    prowlarr: { url: 'http://prowlarr:9696', flaresolverrUrl: 'http://flaresolverr:8191/', sportarrSyncCategories: [5000, 5040, 5045, 5060], minSeeders: 3 },
     nzbdav: { port: 3000, mountDir: '/mnt/remote/nzbdav', libraryDir: '/mnt/media', categories: ['movies', 'movies-4k', 'tv', 'tv-4k', 'sports'], connections: 20, streamingPriority: 80 },
     altmount: { url: 'http://altmount:8080', mountDir: '/mnt/remote/altmount', importDir: '/mnt/media/.altmount/completed', libraryDir: '/mnt/media', connections: 20 },
     qbittorrent: {

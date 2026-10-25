@@ -109,8 +109,6 @@ export const CATEGORIES: CategoryDef[] = [
   { id: 'reality', title: 'Reality', tvGenres: '10764', genreIds: [10764] },
 ];
 
-export const categoryById = (id: string): CategoryDef | undefined => CATEGORIES.find((c) => c.id === id);
-
 /** Vote-count quality floors (TMDB vote_count): below these a title is penalised, and discover queries ask for them. */
 export const FLOORS = { movie: 300, tv: 150, newMovie: 25, newTv: 10 } as const;
 

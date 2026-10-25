@@ -27,6 +27,7 @@ import { initTizenVoice, setVoicePlayer } from '../native/voice';
 import { clampVol, rampVolume, VolumeControl, volumeSliderAllowed } from '../components/Volume';
 import { load, save } from '../data/store';
 import { reauth } from '../app/reauth';
+import { nextPrewarmDue } from '../../../shared/prewarm';
 
 // consecutive autoplayed episodes, for "Still watching?"
 let autoplayStreak = 0;
@@ -909,9 +910,10 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   const outro = session.segments.find((s) => s.type === 'Outro');
   const nearEnd = session.next && (outro ? t >= outro.startSec : dur - t < 15);
 
-  // ---- pre-warm the next episode at 50 % (only matters when it isn't on the NAS yet) ----
+  // ---- pre-warm the next episode once the viewer has settled in (90 s, or half of a very short one); only matters
+  // when it isn't on the NAS yet. Early on purpose: a torrent needs the whole current episode's runtime to arrive ----
   useEffect(() => {
-    if (prewarmedNext.current || !session.next || !dur || t / dur < 0.5) return;
+    if (prewarmedNext.current || !session.next || !nextPrewarmDue(t, dur)) return;
     prewarmedNext.current = true;
     const ep = title?.seasons?.flatMap((s) => s.episodes).find((e) => e.id === session.next!.episodeId);
     if (title && ep && ep.availability.state !== 'ready') source.prewarm(title, 'next-episode', { episodeId: ep.id, season: ep.season });

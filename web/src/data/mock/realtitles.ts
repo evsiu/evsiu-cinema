@@ -12,11 +12,10 @@ import type { Candidate } from '../../../../shared/catalog/merge';
 import { netflixKey, normTitle, splitSeason } from '../../../../shared/catalog/netflix';
 import type { CatalogBackend, DiscoverQuery, OfficialLists } from '../../../../shared/catalog/plan';
 import { certLevel } from '../../../../shared/filters';
-import { GENRES } from '../../../../shared/genres';
 import type { TitleDetail, TitleKind } from '../../../../shared/types';
 import { proc } from '../../art/procedural';
 import { NETFLIX_SNAPSHOT as NF } from './netflix-snapshot';
-import { POPULAR, POPULAR_SNAPSHOT_AS_OF } from './popular-snapshot';
+import { POPULAR } from './popular-snapshot';
 import { COLLECTION_LISTS } from './collections-snapshot';
 
 const WEEK_LABEL = 'Oct 4, 2026';
@@ -208,9 +207,6 @@ function build() {
 export const REAL = build();
 export const REAL_WEEK = NF.week;
 
-const GENRE_IDS_FOR_EVSIU = new Map(GENRES.map((g) => [g.name, g.id]));
-export const evsiuGenreId = (name: string) => GENRE_IDS_FOR_EVSIU.get(name);
-
 const PAGE = 20;
 const ANIME_KEYWORD = '210024';
 
@@ -273,6 +269,4 @@ export class SnapshotBackend implements CatalogBackend<TitleDetail> {
     };
   }
 }
-
-export const POPULAR_AS_OF = POPULAR_SNAPSHOT_AS_OF;
 

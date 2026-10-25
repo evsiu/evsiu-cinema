@@ -45,7 +45,6 @@ let theme: ArtTheme = 'night';
 export function setArtTheme(t: ArtTheme): void {
   theme = t;
 }
-export const artTheme = (): ArtTheme => theme;
 
 export function hash(s: string): number {
   let h = 2166136261;

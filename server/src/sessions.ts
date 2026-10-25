@@ -311,5 +311,3 @@ export class PlayTokenStore<T extends StoredPlayToken> {
     this.db.prepare('DELETE FROM play_tokens WHERE exp < ?').run(n);
   }
 }
-
-export const sessionIdHash = sha;

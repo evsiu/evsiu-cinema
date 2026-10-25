@@ -2,7 +2,7 @@
 //   · "Get" on one episode → Sonarr only: the series added monitoring nothing and searching nothing, then exactly that
 //     episode monitored + EpisodeSearch for it. No Seerr request (it would ask Sonarr for whole seasons).
 //   · "Get season" keeps Seerr's season request; films are unchanged.
-//   · pre-warm reasons title-open / play-focus are refused (400); the 50 % next-episode pre-warm is the same single-
+//   · pre-warm reasons title-open / play-focus are refused (400); the next-episode (90 s in) pre-warm is the same single-
 //     episode path.
 //   · the title page lists the episodes TMDB has that the NAS doesn't, each "Get" / "Searching" / "Adding to library".
 //   · Preparing that Radarr / Sonarr no longer back (queue item removed, unmonitored, deleted) shows "Get" again on the
@@ -242,7 +242,7 @@ describe('one episode at a time (Sonarr)', () => {
     expect(seerrPosts(fakes.calls.slice(n)).map((c) => c.body)).toEqual([{ mediaType: 'tv', mediaId: 900101, seasons: [2], is4k: false }]);
   });
 
-  it('pre-warm: title-open / play-focus are refused; next-episode at 50 % takes the single-episode path', async () => {
+  it('pre-warm: title-open / play-focus are refused; next-episode (90 s in) takes the single-episode path', async () => {
     for (const reason of ['title-open', 'play-focus']) expect((await app.inject({ method: 'POST', url: '/api/prewarm', headers: H(), payload: { titleId: 'tmdb-tv-900101', reason } })).statusCode).toBe(400);
     const n = fakes.calls.length;
     const a = arrCalls.length;

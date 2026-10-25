@@ -14,7 +14,6 @@
 
 export type PopularRow = readonly [kind: 'm' | 's', title: string, year: number, cert: string, runtime: number, genres: string, lang: string, flags?: string];
 
-export const POPULAR_SNAPSHOT_AS_OF = '2026-10-17';
 
 export const POPULAR: readonly PopularRow[] = [
   // ---------- films ----------

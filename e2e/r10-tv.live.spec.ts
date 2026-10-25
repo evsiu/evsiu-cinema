@@ -62,9 +62,10 @@ test('TV: the search keyboard reaches every key with ←/→ (H between G and I)
   expect(await focused(page)).toBe('kb-x');
 });
 
+// (a two-season show is needed for the dropdown: a Fixture Series from the discover pool, 2 × 4 episodes)
 test('TV: Down from the season picker reaches that season’s episodes; Up goes back', async ({ page }) => {
   await tvSignIn(page);
-  await page.goto('/title/show/tmdb-tv-900101?layout=tv');
+  await page.goto('/title/show/tmdb-tv-970000?layout=tv');
   await expect(page.getByTestId('title-page')).toBeVisible();
   for (let i = 0; i < 10 && (await focused(page)) !== 'season-select'; i++) await page.keyboard.press('ArrowDown');
   expect(await focused(page)).toBe('season-select');

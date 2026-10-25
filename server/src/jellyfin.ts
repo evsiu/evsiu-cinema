@@ -28,10 +28,6 @@ import type { IndexedItem } from './tmdbindex';
 
 export type { BaseItemDto, UserDto, MediaSegmentDto, PlaybackInfoResponse, UserItemDataDto, UserPolicy };
 
-export const DETAIL_FIELDS: ItemFields[] = [
-  ItemFields.Overview, ItemFields.Genres, ItemFields.ProviderIds, ItemFields.People, ItemFields.MediaStreams, ItemFields.MediaSources,
-  ItemFields.Chapters, ItemFields.Taglines, ItemFields.Studios, ItemFields.DateCreated, ItemFields.Trickplay, ItemFields.PrimaryImageAspectRatio,
-];
 export const LIST_FIELDS: ItemFields[] = [ItemFields.Overview, ItemFields.Genres, ItemFields.ProviderIds, ItemFields.DateCreated, ItemFields.MediaStreams];
 
 /** Capabilities from the client: full MediaCaps (current LiveSource) or flat probe results (older clients). */

@@ -33,31 +33,6 @@ const API8 = {
   pushSubscribe: '/api/push/subscribe',
 } as const;
 
-/** What this browser can decode, so Jellyfin picks Direct Play when possible (sent with every play request). */
-export function detectCaps(): Record<string, boolean> {
-  const v = document.createElement('video');
-  const mse = (t: string) => {
-    try {
-      return typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported(t);
-    } catch {
-      return false;
-    }
-  };
-  const can = (t: string) => mse(t) || v.canPlayType(t) === 'probably';
-  return {
-    h264: can('video/mp4; codecs="avc1.640028"'),
-    hevc: can('video/mp4; codecs="hvc1.2.4.L153.B0"'),
-    vp9: can('video/webm; codecs="vp9"'),
-    av1: can('video/mp4; codecs="av01.0.08M.08"'),
-    aac: can('audio/mp4; codecs="mp4a.40.2"'),
-    ac3: can('audio/mp4; codecs="ac-3"'),
-    eac3: can('audio/mp4; codecs="ec-3"'),
-    opus: can('audio/webm; codecs="opus"'),
-    flac: can('audio/mp4; codecs="flac"'),
-    nativeHls: !!v.canPlayType('application/vnd.apple.mpegurl'),
-  };
-}
-
 /** back-off for GETs while the BFF restarts (≈ 10 s in all) */
 const RESTART_RETRY_MS = [250, 500, 750, 1000, 1500, 2000, 2000, 2000];
 

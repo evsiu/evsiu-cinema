@@ -57,7 +57,7 @@ describe('title logos', () => {
     await app.inject({ method: 'GET', url: `/api/title/${id}`, headers: H() });
     expect(fakes.state.tmdbAuth.length).toBe(before);
     // what is stored is the file name, nothing else
-    const stored = catalog.state.kvAll('logo');
+    const stored = catalog!.state.kvAll('logo');
     expect(stored.length).toBeGreaterThan(0);
     for (const r of stored) expect(r.value).toMatch(/^(\/[A-Za-z0-9_-]+\.(png|jpg|webp|svg)|-)$/);
   });

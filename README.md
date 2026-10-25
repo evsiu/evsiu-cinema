@@ -198,7 +198,7 @@ are offered as **Burn in** with a warning that the video will be re-encoded; not
 
 **Pre-warming.** Opening an On-demand title's page (or resting on Play ≥ 600 ms) quietly requests the *Play now* version,
 so it is often Ready by the time you press Play. Scope is deliberately narrow: a film, or for a show **only the season you
-are about to watch** (season 1 from the title page; the next episode's season at 50 % of the current episode; Continue
+are about to watch** (season 1 from the title page; the next episode’s season 90 s into the current episode; Continue
 Watching's next episode) — never "all seasons". Budget: per-user rate limit (burst 4, 6/min) plus a **global daily budget**
 (`PREWARM_DAILY_BUDGET`, default 20) and a **persistent 48 h dedupe** (`prewarm-ledger.json` in the cache dir, survives
 restarts). Pre-warm requests carry Radarr/Sonarr tag ids (`PREWARM_TAG_RADARR` / `PREWARM_TAG_SONARR`) through Seerr's

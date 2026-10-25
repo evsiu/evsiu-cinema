@@ -115,7 +115,7 @@ export function servarrFake(kind: Kind, name: string, spec: SpecValidator, apiKe
     s.on('GET', `${v}/system/status`, () => ({ json: { appName: 'Prowlarr', version: '2.6.5.5623' } }));
     collection('applications', state.applications, { maskFields: true, schema: appSchema });
     collection('indexerproxy', state.indexerproxies, { maskFields: true, schema: proxySchema });
-    s.on('GET', `${v}/indexer`, () => ({ json: state.indexers }));
+    collection('indexer', state.indexers);
     return { server: s, state };
   }
   s.on('GET', `${v}/system/status`, () => ({ json: { appName: kind === 'radarr' ? 'Radarr' : 'Sonarr', version: kind === 'radarr' ? '6.4.4.10685' : '4.0.20.3014' } }));

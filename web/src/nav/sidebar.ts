@@ -46,6 +46,3 @@ export const sidebar = {
     restoreKey = null;
   },
 };
-
-/** focus key of the content element focused before the sidebar opened (for tests / the Back handler) */
-export const lastContentKey = () => restoreKey;

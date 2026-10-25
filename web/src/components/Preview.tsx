@@ -38,8 +38,6 @@ export const TILE_HOVER_MS = 400;
 export const TILE_FOCUS_MS = 1200;
 /** … with the status fetched and the server pre-buffering the clip from here */
 export const TILE_PREBUFFER_MS = 600;
-/** @deprecated round 10 name: the focus dwell */
-export const TILE_DWELL_MS = TILE_FOCUS_MS;
 /** tile previews get sound (when Preview sound is on) only after the card has had focus this long (Apple TV) */
 export const TILE_SOUND_MS = 2000;
 /** the hero's preview starts this long after the hero shows */
@@ -54,8 +52,6 @@ export const GIVEUP_TV_MS = 4000;
 /** YouTube fallback: start (s) past the studio logos, and ≥ 1.5 s of continuous PLAYING before it shows */
 export const YT_START_S = 8;
 export const YT_LEAD_S = 1.5;
-/** @deprecated round 10 name */
-export const YT_REVEAL_S = YT_START_S + YT_LEAD_S;
 /** failed trailer lookups are asked again after this (never cached for the session) */
 export const TRAILER_RETRY_MS = 60_000;
 const END_FADE_S = 2.5;

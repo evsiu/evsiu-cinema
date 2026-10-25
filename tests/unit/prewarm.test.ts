@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Prewarmer, PREWARM_TTL_MS } from '../../shared/prewarm';
+import { Prewarmer, PREWARM_TTL_MS, nextPrewarmDue } from '../../shared/prewarm';
 import { SwrCache } from '../../shared/swr';
 import { upNextRow } from '../../shared/upnext';
 import { LocalIndex } from '../../shared/search/local-index';
@@ -100,5 +100,16 @@ describe('LocalIndex typeahead', () => {
     const t0 = performance.now();
     for (let i = 0; i < 20; i++) big.query(`title num ${i}`);
     expect((performance.now() - t0) / 20).toBeLessThan(50);
+  });
+});
+
+describe('nextPrewarmDue (the next episode is requested early, not at 50 %)', () => {
+  it('fires 90 s into a normal episode, or at half of a very short one', () => {
+    expect(nextPrewarmDue(89, 3000)).toBe(false);
+    expect(nextPrewarmDue(90, 3000)).toBe(true);
+    expect(nextPrewarmDue(1500, 3000)).toBe(true); // well past it
+    expect(nextPrewarmDue(29, 60)).toBe(false);
+    expect(nextPrewarmDue(30, 60)).toBe(true);
+    expect(nextPrewarmDue(0, 0)).toBe(false); // duration unknown yet
   });
 });

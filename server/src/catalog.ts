@@ -1524,7 +1524,7 @@ export class LiveCatalog {
     const onNas = idx.has(TmdbIndex.key(pid.kind, pid.tmdbId));
     let target: number | undefined;
     if (pid.kind === 'tv') {
-      // a show is only ever pre-warmed one episode at a time (the next one, at 50 %), never a season
+      // a show is only ever pre-warmed one episode at a time (the next one, 90 s into the current), never a season
       const ep = parseTmdbEpisode(episodeId);
       if (!ep || ep.tmdb !== pid.tmdbId || !this.episodes.enabled) return 'skipped';
       target = ep.season;

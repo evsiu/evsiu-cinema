@@ -139,8 +139,6 @@ export function seedAvailability(s: Seed): Availability {
   }
 }
 
-const personName = (id: string) => PEOPLE.find((p) => p.id === id)?.name ?? id;
-
 function credit(personId: string, role: string, department: Credit['department']): Credit {
   const p = PEOPLE.find((x) => x.id === personId)!;
   return { personId, name: p.name, role, department, photo: proc(personId, p.name, 'person') };
@@ -261,4 +259,3 @@ export function buildSports(): SportsEvent[] {
   ];
 }
 
-export { personName };

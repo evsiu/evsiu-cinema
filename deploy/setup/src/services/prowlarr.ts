@@ -89,7 +89,18 @@ export const prowlarrService: Service = {
       }
     }
 
-    const indexers = (await c.get<unknown[]>('/api/v1/indexer')).body;
+    // torrent indexers: never grab a release almost nobody seeds. Prowlarr's per-indexer "Minimum Seeders" is what the
+    // apps get synced; raise it when it is lower (or unset), never lower a value the owner set higher.
+    const indexers = (await c.get<Resource[]>('/api/v1/indexer')).body;
+    for (const ix of indexers) {
+      const f = (ix.fields ?? []).find((x) => x.name === 'torrentBaseSettings.appMinimumSeeders');
+      if (!f) continue; // Usenet indexer (or a type without the field)
+      const cur = typeof f.value === 'number' ? f.value : 0;
+      if (cur >= d.minSeeders) continue;
+      changes.push(change('prowlarr', `indexer ${ix.name} min seeders`, 'update', [{ path: 'torrentBaseSettings.appMinimumSeeders', from: f.value ?? null, to: d.minSeeders, secret: false }], async () => {
+        await c.put(`/api/v1/indexer/${ix.id}`, { json: { ...ix, fields: applyFields(ix.fields ?? [], { 'torrentBaseSettings.appMinimumSeeders': d.minSeeders }) }, query: { forceSave: true } });
+      }));
+    }
     if (!indexers.length) {
       note(ctx, 'prowlarr', 'manual', 'no indexers yet: add your Usenet indexer(s) (and optional trackers) in Prowlarr → Indexers; give Cloudflare-protected ones the "flaresolverr" tag. Prowlarr then syncs them to all five apps.');
     }

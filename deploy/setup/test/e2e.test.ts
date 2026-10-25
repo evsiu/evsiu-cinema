@@ -217,3 +217,29 @@ describe('ordering guards', () => {
     }
   }, 120_000);
 });
+
+describe('torrent indexer minimum seeders', () => {
+  it('raises a low or unset floor, leaves a higher one and Usenet indexers alone, then settles', async () => {
+    const stack = await startStack();
+    try {
+      const seeders = (v: unknown) => ({ name: 'torrentBaseSettings.appMinimumSeeders', value: v });
+      const ix = stack.others.prowlarr.state.indexers;
+      ix.push(
+        { id: 11, name: 'LowTorrent', fields: [{ name: 'baseUrl', value: 'https://a.example' }, seeders(1)] },
+        { id: 12, name: 'UnsetTorrent', fields: [seeders(null)] },
+        { id: 13, name: 'PickyTorrent', fields: [seeders(10)] },
+        { id: 14, name: 'UsenetOne', fields: [{ name: 'apiKey', value: 'x' }] },
+      );
+      await cli(stack, 'apply');
+      const val = (id: number) => ix.find((i) => i.id === id)!.fields!.find((f) => f.name === 'torrentBaseSettings.appMinimumSeeders')?.value;
+      expect(val(11)).toBe(3);
+      expect(val(12)).toBe(3);
+      expect(val(13)).toBe(10);
+      expect(ix.find((i) => i.id === 14)!.fields!.some((f) => f.name === 'torrentBaseSettings.appMinimumSeeders')).toBe(false);
+      const again = await cli(stack, 'plan');
+      expect(again.json.reports.find((r: any) => r.service === 'prowlarr').changes).toEqual([]);
+    } finally {
+      await stack.close();
+    }
+  }, 120_000);
+});

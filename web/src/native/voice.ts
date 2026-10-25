@@ -42,8 +42,6 @@ const vi = (): VoiceInteraction | null => {
   }
 };
 
-export const tizenVoiceAvailable = (): boolean => vi() !== null;
-
 const CODES: Record<string, number> = { ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Enter: 13 };
 /** a synthetic remote key press (spatial navigation reads keyCode, which KeyboardEventInit can't set) */
 const key = (k: string) => {
