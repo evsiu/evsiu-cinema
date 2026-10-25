@@ -267,7 +267,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   const gate = async (req: FastifyRequest) => {
     if (!cfg.requireAccessOnTunnel || !tunnel(req)) return;
     const ok = access.configured ? !!(await access.verify(req.headers['cf-access-jwt-assertion'] as string | undefined)) : !!req.headers['cf-access-authenticated-user-email'];
-    if (!ok) throw new HttpError(403, 'Outside your home network evsiu Cinema is only reachable through Cloudflare Access (or Tailscale).');
+    if (!ok) throw new HttpError(403, 'Outside your home network Lumen is only reachable through Cloudflare Access (or Tailscale).');
   };
 
   app.setErrorHandler((err: Error, _req, reply) => {

@@ -1,4 +1,4 @@
-/* evsiu Cinema service worker: cache the app shell for offline start + install.
+/* Lumen service worker: cache the app shell for offline start + install.
    - navigations: network first, fall back to cached index.html (SPA)
    - hashed /assets/*: cache first (immutable)
    - /api/* and media (HLS, streams, images from the BFF): never cached here (BFF + browser cache handle them) */
@@ -61,7 +61,7 @@ self.addEventListener('push', (e) => {
     d = { body: e.data ? e.data.text() : '' };
   }
   e.waitUntil(
-    self.registration.showNotification(d.title || 'evsiu Cinema', {
+    self.registration.showNotification(d.title || 'Lumen', {
       body: d.body || '',
       tag: d.tag || undefined,
       icon: './icons/icon-192.png',

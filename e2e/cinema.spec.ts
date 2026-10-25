@@ -384,7 +384,7 @@ test('PWA: manifest, icons and service worker are served', async ({ request }) =
   const m = await request.get('/manifest.webmanifest');
   expect(m.ok()).toBe(true);
   const manifest = await m.json();
-  expect(manifest.name).toBe('evsiu Cinema');
+  expect(manifest.name).toBe('Lumen');
   expect(manifest.display).toBe('standalone');
   for (const i of manifest.icons) expect((await request.get(`/${i.src}`)).ok()).toBe(true);
   const sw = await request.get('/sw.js');

@@ -27,11 +27,11 @@ export function PersonPage() {
           {p.born && <p className="muted">Born {p.born}</p>}
           <p className="person-bio">{p.bio}</p>
           <p className="muted">
-            {p.credits.length} titles · {onNas.length} on evsiu · {onDemand.length} on demand
+            {p.credits.length} titles · {onNas.length} on Lumen · {onDemand.length} on demand
           </p>
         </div>
       </header>
-      <CreditRow title="On evsiu" credits={onNas} k="P-NAS" />
+      <CreditRow title="On Lumen" credits={onNas} k="P-NAS" />
       <CreditRow title="On demand" credits={onDemand} k="P-OD" />
     </div>
   );

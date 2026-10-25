@@ -262,7 +262,7 @@ export function RemotePage() {
   return (
     <div className="page remote-page" data-testid="remote-page">
       <h1 className="page-title">Remote</h1>
-      <p className="muted page-sub">Control another evsiu Cinema or Jellyfin player signed in to your server, or hand playback to it.</p>
+      <p className="muted page-sub">Control another Lumen or Jellyfin player signed in to your server, or hand playback to it.</p>
       <FocusSection focusKey="RM-devs" className="remote-devs" row>
         {others.map((d, i) => (
           <Focusable key={d.id} focusKey={`RM-dev-${i}`} className={`chip${dev?.id === d.id ? ' on' : ''}`} selected={dev?.id === d.id} onEnter={() => setDev(d)} testId={`remote-dev-${d.id}`} disabled={!d.supportsRemoteControl}>

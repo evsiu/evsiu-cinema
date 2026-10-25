@@ -69,10 +69,9 @@ export function TabBar() {
         <button className="icon-btn glass sb-toggle" aria-label="Open sidebar" data-testid="sidebar-toggle" onClick={() => sidebar.open(activeSidebarKey(loc.pathname))}>
           <Icon name="sidebar" size={20} />
         </button>
-        <div className="brand" aria-label="evsiu Cinema">
+        <div className="brand" aria-label="Lumen">
           <span className="brand-seal" aria-hidden="true" />
-          <span className="brand-word">evsiu</span>
-          <span className="brand-sub">Cinema</span>
+          <span className="brand-word">Lumen</span>
         </div>
         <FocusSection as="nav" focusKey="TABS" className="tabbar glass" ariaLabel="Main" focusable={!tv}>
           {TABS.map((t) => (

@@ -142,12 +142,6 @@ p {
   font-size: 1.35rem;
   letter-spacing: 0.04em;
 }
-.brand-sub {
-  font-weight: 300;
-  font-size: 1.35rem;
-  color: var(--ink2);
-  letter-spacing: 0.04em;
-}
 .tabbar {
   display: flex;
   align-items: center;
@@ -2141,9 +2135,6 @@ html.kbd .vp-opt.is-focused {
     display: none;
   }
   .brand-word,
-  .brand-sub {
-    font-size: 1.15rem;
-  }
   .icon-btn,
   .avatar-btn {
     width: 2.3rem;

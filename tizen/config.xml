@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- evsiu Cinema for Samsung Smart TV (Tizen 6.5+ / 2021+ models; the S95 is Tizen 7/8).
+<!-- Lumen for Samsung Smart TV (Tizen 6.5+ / 2021+ models; the S95 is Tizen 7/8).
      Built by `npm run build:tizen` into dist/tizen/, then packaged + signed with the Tizen VS Code extension. -->
 <widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets"
         id="http://evsiu.com/cinema" version="0.1.0" viewmodes="maximized">
   <tizen:application id="EvsCinema0.evsiuCinema" package="EvsCinema0" required_version="6.5"/>
-  <name>evsiu Cinema</name>
-  <description>Edison's private streaming service (Jellyfin + Seerr via the evsiu Cinema BFF).</description>
+  <name>Lumen</name>
+  <description>Edison's private streaming service (Jellyfin + Seerr via the Lumen BFF).</description>
   <author href="https://evsiu.com">Edison</author>
   <icon src="icon.png"/>
   <content src="index.html"/>
