@@ -154,7 +154,7 @@ export class LiveCatalog {
     this.merged = seerr ? new MergedCatalog(seerr, this.cache, cfg.catalog, fetchImpl) : null;
     this.warmer = warmer ?? new Warmer(warmConfigFromEnv());
     this.state = state ?? new StateDb(cfg.stateFile);
-    this.logos = new TmdbLogos(this.state, cfg.tmdbReadToken);
+    this.logos = new TmdbLogos(this.state, cfg.tmdbReadToken, cfg.tmdbApiBase);
     const secret = loadSecret(cfg.cacheDir);
     this.sessions = new SessionStore<Session>(this.state.db, secret, () => cfg.sessionIdleDays * 86_400_000);
     this.playTokens = new PlayTokenStore<PlayToken>(this.state.db, secret, 8 * 3600_000);
@@ -1473,7 +1473,6 @@ export class LiveCatalog {
     return st;
   }
 
-
   // ---------- quality lanes ----------
   /** "Play now" = Seerr standard server (4K WEB-DL), "Best quality" = Seerr 4K server (remux, lossless audio), each its own Jellyfin item. */
   async lanesFor(s: Session, t: TitleSummary, nowItem: BaseItemDto | undefined, mi: SeerrMediaInfo | undefined, key?: string): Promise<QualityLane[]> {
@@ -2029,6 +2028,7 @@ export class LiveCatalog {
       let pages = 0;
       let certs = 0;
       try {
+        this.logos.prune(); // forget expired logo file names (cheap, in memory + one DELETE)
         void this.tmdbIndex().catch(() => undefined);
         if (!this.merged) return;
         const merged = this.merged;
@@ -2206,9 +2206,6 @@ export function episodeAvailability(st: EpisodeState | undefined, fallback: impo
   return fallback;
 }
 
-export function kidsLabel(p: Profile): string {
-  return p.isKids ? `up to ${p.maxCert}` : '';
-}
 export type { Episode };
 
 /** Cached facade over SeerrClient reads (TTL per source). Keys include the acting user (mediaInfo/requests differ). */

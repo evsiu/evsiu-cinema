@@ -8,7 +8,7 @@ import { dwellPrefetch } from '../data/prefetch';
 import { noteTitle } from '../data/pages';
 import { tileDwell, tilePointerLeave } from './Preview';
 import { useNavigate } from 'react-router-dom';
-import { formatRuntime, remainingLabel } from '../../../shared/resume';
+import { remainingLabel } from '../../../shared/resume';
 import type { Episode, Genre, ImageRef, Row, RowItem, TitleSummary } from '../../../shared/types';
 import { proc, typeStyleFor } from '../art/procedural';
 import { Focusable, FocusSection } from '../nav/spatial';
@@ -393,19 +393,6 @@ export function TitleGrid({ items, focusPrefix = 'GRID', empty }: { items: Title
         <PosterCard key={t.id} t={t} focusKey={`${focusPrefix}-${i}`} />
       ))}
     </FocusSection>
-  );
-}
-
-export function MetaLine({ t }: { t: TitleSummary }) {
-  return (
-    <div className="meta-line">
-      <span>{t.year}</span>
-      {t.cert && <span className="cert">{t.cert}</span>}
-      {t.kind === 'movie' && t.runtimeMin ? <span>{formatRuntime(t.runtimeMin)}</span> : null}
-      {t.genres.slice(0, 3).map((g) => (
-        <span key={g}>{g}</span>
-      ))}
-    </div>
   );
 }
 

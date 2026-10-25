@@ -1,6 +1,6 @@
 // Fictional in-memory catalog for MockSource. Every title, person, league and channel here is invented.
 import { proc } from '../../art/procedural';
-import type { Availability, Credit, Episode, LiveChannel, Person, Profile, Season, SportsEvent, TitleDetail, TitleKind } from '../../../../shared/types';
+import type { Availability, Credit, Episode, Person, Profile, Season, SportsEvent, TitleDetail, TitleKind } from '../../../../shared/types';
 
 export interface PersonSeed {
   id: string;
@@ -259,29 +259,6 @@ export function buildSports(): SportsEvent[] {
     { id: 'e-cup', league: 'Prairie Cup (cycling)', title: 'Stage 9 · Granite Pass', startsAt: at(-30), status: 'replay', art: proc('e-cup', 'Prairie Cup', 'still'), availability: { state: 'ready' } },
     { id: 'e-nightrace-q', league: 'Continental Racing Series', title: 'Night Race · Qualifying', startsAt: at(-26), status: 'replay', art: proc('e-nightrace-q', 'Qualifying', 'still'), availability: { state: 'ready' } },
   ];
-}
-
-export function buildLiveGuide(): LiveChannel[] {
-  const start = new Date(NOW);
-  start.setMinutes(start.getMinutes() < 30 ? 0 : 30, 0, 0);
-  const shows: Record<string, string[]> = {
-    'evsiu One': ['Morning Meridian', 'The Workshop Hour', 'Prairie Kitchen', 'Lantern Talk', 'Evening Edition', 'Late Light'],
-    'Harbour News 24': ['Harbour Headlines', 'Markets at Noon', 'World Desk', 'Weather Watch', 'The Briefing', 'Night Desk'],
-    'Kids Hour': ['Tinker & Tock', 'Fernway Elementary', 'Story Lanterns', 'Bolt’s Workshop', 'Puzzle Pals', 'Goodnight Garden'],
-    'Racing Live': ['Paddock Preview', 'Night Race · Live', 'Post-Race Show', 'Classic Laps', 'Pit Lane', 'Race Replay'],
-    'Cinema Classics': ['Grainfield Nocturne', 'Saltgrass', 'Driftwood Saints', 'Hollow Pines Radio'],
-    'Nature & Sky': ['High Country', 'Riverine', 'Above the Treeline', 'Tidepools', 'Night Sky Live', 'Migration'],
-  };
-  return Object.entries(shows).map(([name, list], ci) => {
-    let t = start.getTime() - 30 * 60_000;
-    const programs = [] as LiveChannel['programs'];
-    for (let i = 0; i < 10; i++) {
-      const len = name === 'Cinema Classics' ? 120 : [30, 60, 30, 90, 60][(i + ci) % 5];
-      programs.push({ id: `ch${ci}-p${i}`, title: list[i % list.length], start: new Date(t).toISOString(), end: new Date(t + len * 60_000).toISOString() });
-      t += len * 60_000;
-    }
-    return { id: `ch-${ci + 1}`, number: 101 + ci, name, logoSeed: `ch-${name}`, programs };
-  });
 }
 
 export { personName };

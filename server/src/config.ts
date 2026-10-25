@@ -20,6 +20,8 @@ export interface Config {
   seerrUserMap: Record<string, number>;
   tmdbReadToken?: string;
   tmdbImageBase: string;
+  /** TMDB v3 API root (title logos); only tests change it */
+  tmdbApiBase: string;
   cacheDir: string;
   webDir: string;
   kidsMaxCert: string;
@@ -94,6 +96,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     seerrUserMap: map,
     /** optional free TMDB read-access token: title logos (wordmark art) instead of the typed name */
     tmdbReadToken: env.TMDB_READ_TOKEN || undefined,
+    tmdbApiBase: (env.TMDB_API_BASE ?? 'https://api.themoviedb.org/3').replace(/\/$/, ''),
     tmdbImageBase: (env.TMDB_IMAGE_BASE ?? 'https://image.tmdb.org/t/p').replace(/\/$/, ''),
     cacheDir: env.CACHE_DIR ?? '/tmp/evsiu-cinema-cache',
     // bundled file lives at server/dist/index.js → repo/dist/web

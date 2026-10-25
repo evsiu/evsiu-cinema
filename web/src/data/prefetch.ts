@@ -42,6 +42,3 @@ export function dwellPrefetch(source: CinemaSource, kind: TitleKind, id: string,
   }, ms);
 }
 
-export function cancelDwell(): void {
-  clearTimeout(timer);
-}

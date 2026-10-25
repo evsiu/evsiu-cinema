@@ -189,11 +189,6 @@ export function shelfBrands(o: { kids?: boolean } = {}): BrandDef[] {
   return BRANDS.filter((b) => !o.kids || b.kids);
 }
 
-/** a brand's page uses these collections that exist (a typo fails validateBrands in the tests, not at runtime) */
-export function brandCollections(b: BrandDef): CollectionDef[] {
-  return b.collections.map((id) => collectionById(id)).filter((c): c is CollectionDef => !!c);
-}
-
 /** Registry checks (run by tests): unique ids, real collections, real services, valid logo files, every theme has art. */
 export function validateBrands(): string[] {
   const errs: string[] = [];

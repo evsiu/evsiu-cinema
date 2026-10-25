@@ -1,0 +1,64 @@
+// Title logos through the live BFF: TMDB /images (fake) → name-only cache → signed /api/img refs on Home's hero, rows and
+// the title page; nothing is stored but the file name; Kids profiles still get logos only for what they may see.
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { HomeData, TitleDetail } from '../../shared/types';
+import { buildApp } from '../../server/src/app';
+import { loadConfig } from '../../server/src/config';
+import { IDS } from '../fixtures/jellyfin';
+import { startFakes } from './fakes';
+
+process.env.NODE_ENV = 'test';
+let fakes: Awaited<ReturnType<typeof startFakes>>;
+let app: FastifyInstance;
+let catalog: Awaited<ReturnType<typeof buildApp>>['catalog'];
+let sid = '';
+const H = () => ({ 'x-evsiu-session': sid });
+
+beforeAll(async () => {
+  fakes = await startFakes();
+  const cfg = loadConfig({
+    MODE: 'live', JELLYFIN_URL: fakes.jfUrl, JELLYFIN_API_KEY: 'jf-api-key', SEERR_URL: fakes.seerrUrl, SEERR_API_KEY: 'seerr-key',
+    TMDB_IMAGE_BASE: `${fakes.seerrUrl}/t/p`, TMDB_READ_TOKEN: 'tmdb-test-token', TMDB_API_BASE: `${fakes.seerrUrl}/3`,
+    CACHE_DIR: mkdtempSync(join(tmpdir(), 'evsiu-r13l-')), WEB_DIR: '/nonexistent',
+  });
+  ({ app, catalog } = await buildApp(cfg));
+  await app.ready();
+  sid = (await app.inject({ method: 'POST', url: '/api/login', payload: { profileId: IDS.edison, pin: '1234' } })).json().session;
+});
+afterAll(async () => {
+  await app?.close();
+  await fakes?.close();
+});
+
+describe('title logos', () => {
+  it('the hero carries a signed English wordmark (the first view waits briefly for it), sent with the bearer token', async () => {
+    const home = (await app.inject({ method: 'GET', url: '/api/home', headers: H() })).json() as HomeData;
+    const withLogo = home.hero.filter((h) => h.logo);
+    expect(withLogo.length).toBeGreaterThan(0);
+    for (const h of withLogo) {
+      const u = decodeURIComponent((h.logo as { url: string }).url);
+      expect(u).toMatch(/^\/api\/img\?src=tmdb:w500:\/logo\d+\.png/); // English, never the higher-voted Japanese art
+      expect(u).not.toMatch(/\/ja\d+/);
+    }
+    expect(fakes.state.tmdbAuth.length).toBeGreaterThan(0);
+    expect(new Set(fakes.state.tmdbAuth)).toEqual(new Set(['Bearer tmdb-test-token']));
+  });
+
+  it('a title page has its logo; a second view makes no further TMDB calls (cached by file name only)', async () => {
+    const h = (await app.inject({ method: 'GET', url: '/api/home', headers: H() })).json<HomeData>().hero.find((x) => /^tmdb-/.test(x.id))!;
+    const id = `${h.kind === 'show' ? 'show' : 'movie'}/${h.id}`;
+    const t = (await app.inject({ method: 'GET', url: `/api/title/${id}`, headers: H() })).json() as TitleDetail;
+    expect(t.logo).toBeTruthy();
+    const before = fakes.state.tmdbAuth.length;
+    await app.inject({ method: 'GET', url: `/api/title/${id}`, headers: H() });
+    expect(fakes.state.tmdbAuth.length).toBe(before);
+    // what is stored is the file name, nothing else
+    const stored = catalog.state.kvAll('logo');
+    expect(stored.length).toBeGreaterThan(0);
+    for (const r of stored) expect(r.value).toMatch(/^(\/[A-Za-z0-9_-]+\.(png|jpg|webp|svg)|-)$/);
+  });
+});

@@ -136,10 +136,6 @@ export function prefetchPage(source: CinemaSource, path: string, ms = 140): void
   }, ms);
 }
 
-export function cancelPagePrefetch(): void {
-  clearTimeout(dwell);
-}
-
 /** an answer fetched elsewhere (the title dwell prefetch) becomes a cache entry, so the page renders it at once */
 export function rememberPage(key: string, data: unknown): void {
   const k = full(key);

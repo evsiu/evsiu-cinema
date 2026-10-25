@@ -276,7 +276,3 @@ export class SnapshotBackend implements CatalogBackend<TitleDetail> {
 
 export const POPULAR_AS_OF = POPULAR_SNAPSHOT_AS_OF;
 
-/** Find a real snapshot entry by display title (for the TMDB matcher when a key is connected). */
-export function realByTitle(title: string, kind: 'movie' | 'tv'): RealEntry | undefined {
-  return REAL.all.get(netflixKey({ title, kind }));
-}

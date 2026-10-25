@@ -53,7 +53,7 @@ const seedArrs = () => {
 seedArrs();
 const cfg = loadConfig({
   MODE: 'live', JELLYFIN_URL: fakes.jfUrl, JELLYFIN_API_KEY: 'jf-api-key', SEERR_URL: fakes.seerrUrl, SEERR_API_KEY: 'seerr-key',
-  TMDB_IMAGE_BASE: `${fakes.seerrUrl}/t/p`, CACHE_DIR: mkdtempSync(join(tmpdir(), 'evsiu-live-')), WEB_DIR: process.env.WEB_DIR ?? join(root, 'dist/web'), PORT: String(port),
+  TMDB_IMAGE_BASE: `${fakes.seerrUrl}/t/p`, TMDB_READ_TOKEN: 'tmdb-test-token', TMDB_API_BASE: `${fakes.seerrUrl}/3`, CACHE_DIR: mkdtempSync(join(tmpdir(), 'evsiu-live-')), WEB_DIR: process.env.WEB_DIR ?? join(root, 'dist/web'), PORT: String(port),
   CORS_ORIGINS: 'null', // the packaged TV app (file://) — e2e/tizen.spec.ts
   // Netflix's official Top 10 from the fake (fixture TSVs with the real 2026-10-04 titles), never netflix.com
   ...(process.env.HEADSTORE ? { HEADSTORE: process.env.HEADSTORE } : {}),

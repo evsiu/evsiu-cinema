@@ -79,6 +79,8 @@ export interface FakeState {
   jfDeleted?: string[];
   users: import('@jellyfin/sdk/lib/generated-client/models/index.js').UserDto[];
   userImages: Map<string, number>;
+  /** Authorization headers the fake TMDB /images endpoint saw */
+  tmdbAuth: string[];
   timers: { Id: string; ProgramId: string; ChannelId: string; Name: string; StartDate: string; EndDate: string; SeriesTimerId?: string }[];
   seriesTimers: { Id: string; Name: string; ChannelId: string; RecordNewOnly: boolean }[];
   closedLiveStreams: string[];
@@ -265,6 +267,7 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     seerrDeleted: { requests: [], media: [] },
     users: J.users.map((u) => ({ ...u, Policy: u.Policy ? { ...u.Policy } : undefined })),
     userImages: new Map(),
+    tmdbAuth: [],
     timers: [],
     seriesTimers: [],
     closedLiveStreams: [],
@@ -576,8 +579,8 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
   const se = Fastify({ forceCloseConnections: true });
   lenientBodies(se);
   se.addHook('onRequest', async (req, reply) => {
-    record(calls, req.url.startsWith('/t/p/') ? 'tmdb' : req.url.startsWith('/tudum/') ? 'netflix' : 'seerr', req);
-    if (!req.url.startsWith('/t/p/') && !req.url.startsWith('/tudum/') && req.headers['x-api-key'] !== 'seerr-key') return reply.code(401).send({ message: 'bad key' });
+    record(calls, req.url.startsWith('/t/p/') || req.url.startsWith('/3/') ? 'tmdb' : req.url.startsWith('/tudum/') ? 'netflix' : 'seerr', req);
+    if (!req.url.startsWith('/t/p/') && !req.url.startsWith('/3/') && !req.url.startsWith('/tudum/') && req.headers['x-api-key'] !== 'seerr-key') return reply.code(401).send({ message: 'bad key' });
   });
   se.addHook('preHandler', async (req) => {
     const c = calls.findLast((x) => x.path === new URL(req.url, 'http://x').pathname);
@@ -622,6 +625,12 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     const u = state.seerrUsers.find((x) => String(x.id) === req.params.id);
     state.seerrUsers = state.seerrUsers.filter((x) => x !== u);
     return { id: Number(req.params.id), email: 'x@example.invalid', permissions: 32, avatar: '/a.png', createdAt: '2026-10-13T00:00:00.000Z', updatedAt: '2026-10-13T00:00:00.000Z', requestCount: 0 };
+  });
+  // TMDB v3 /{movie|tv}/{id}/images (title logos): an English wordmark per id, auth header recorded
+  se.get<{ Params: { kind: string; id: string } }>('/3/:kind/:id/images', async (req, reply) => {
+    state.tmdbAuth.push(String(req.headers.authorization ?? ''));
+    if (req.headers.authorization !== 'Bearer tmdb-test-token') return reply.code(401).send({ success: false });
+    return { logos: [{ file_path: `/logo${req.params.id}.png`, iso_639_1: 'en', vote_count: 3, width: 800 }, { file_path: `/ja${req.params.id}.png`, iso_639_1: 'ja', vote_count: 9, width: 900 }] };
   });
   se.get('/api/v1/discover/trending', async () => {
     const t = f('trending') as { results: unknown[] };

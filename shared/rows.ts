@@ -41,11 +41,6 @@ export function top10Row(titles: TitleSummary[], label = 'Top 10 on evsiu Today'
   return items.length >= 3 ? { id: 'top10', title: label, layout: 'top10', items } : null;
 }
 
-export function trendingRow(titles: TitleSummary[]): Row | null {
-  const items = [...titles].sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0)).slice(0, 20).map((t) => item(t));
-  return items.length ? { id: 'trending', title: 'Trending Everywhere', layout: 'poster', items, seeAll: '/browse?sort=popular' } : null;
-}
-
 export function newOnEvsiuRow(titles: TitleSummary[]): Row | null {
   const items = titles
     .filter((t) => isOnNas(t) && t.addedOn)
