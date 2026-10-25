@@ -344,7 +344,7 @@ test('player: transport fades in/out (300 ms) and hides after 4 s; tab strip sli
   await expect(toast).toBeVisible();
   expect(await toast.evaluate((el) => [getComputedStyle(el).animationName, getComputedStyle(el).animationDuration])).toEqual(['rise', '0.3s']);
   // Preparing ring: an On-demand title's pipeline steps advance the Coonley ring (stroke-dasharray, 600 ms)
-  await page.goto('/play/m-tangram?mockSpeed=2&get=1'); // get=1: the Get was already confirmed (round 9)
+  await page.goto('/play/m-tangram?mockSpeed=2'); // On demand: Play goes straight to Preparing
   await expect(page.locator('.prepare-ring .cr-value').first()).toBeVisible({ timeout: 10_000 });
   expect(await styleOf(page, '.prepare-ring .cr-value', ['transition-duration', 'transition-property'])).toEqual({ 'transition-duration': '0.6s', 'transition-property': 'stroke-dasharray' });
   const d0 = await page.locator('.prepare-ring .cr-value').first().evaluate((el) => getComputedStyle(el).strokeDasharray);

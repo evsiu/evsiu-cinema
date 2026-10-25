@@ -1,6 +1,6 @@
 // Round 9 (Edison): nothing is fetched or requested just from opening or focusing a title. Against the real BFF
 // (MODE=live, fake Jellyfin + Seerr): browsing Home, focusing cards and the hero, opening an On-demand title page and
-// dwelling on its Play button make zero calls to /api/prewarm and /api/request; only the explicit Get does.
+// dwelling on its Play button make zero calls to /api/prewarm and /api/request; only pressing Play does.
 import { expect, test, type Page } from '@playwright/test';
 
 /** a title the fake library doesn't have: the BFF's detail answer, marked On demand (deterministic across the run) */
@@ -23,7 +23,7 @@ async function signIn(page: Page) {
   await expect(page.getByTestId('home')).toBeVisible();
 }
 
-test('opening and focusing titles makes zero /api/prewarm and /api/request calls; Get makes one request', async ({ page }) => {
+test('opening and focusing titles makes zero /api/prewarm and /api/request calls; Play makes one request', async ({ page }) => {
   const hits: string[] = [];
   page.on('request', (r) => {
     const u = new URL(r.url());
@@ -40,27 +40,25 @@ test('opening and focusing titles makes zero /api/prewarm and /api/request calls
   // an On-demand title page, dwelling on Play
   await page.goto('/title/movie/tmdb-movie-900998');
   await expect(page.getByTestId('title-page')).toBeVisible();
-  await expect(page.getByTestId('title-get')).toBeVisible();
+  await expect(page.getByTestId('title-play')).toBeVisible();
+  await expect(page.getByTestId('title-get')).toHaveCount(0);
   await page.getByTestId('title-play').hover();
   await page.keyboard.press('ArrowRight');
   await page.waitForTimeout(2000);
   expect(hits).toEqual([]);
-  // the explicit Get is the only thing that requests
-  await page.getByTestId('title-get').click();
+  // pressing Play is the only thing that requests
+  await page.getByTestId('title-play').click();
   await expect.poll(() => hits.length, { timeout: 10_000 }).toBeGreaterThan(0);
   expect(hits.every((h) => !h.includes('prewarm'))).toBe(true);
 });
 
-test('Play on an On-demand title asks first ("Get and play now?"); Cancel requests nothing', async ({ page }) => {
-  const hits: string[] = [];
-  page.on('request', (r) => /\/api\/(prewarm|request)(\/|$)/.test(new URL(r.url()).pathname) && hits.push(r.url()));
+test('Play on an On-demand title goes straight to Preparing: no "Get" step, no confirm dialog', async ({ page }) => {
   await onDemand(page, 'tmdb-movie-900997');
   await signIn(page);
   await page.goto('/title/movie/tmdb-movie-900997');
+  await expect(page.getByTestId('title-get')).toHaveCount(0);
   await page.getByTestId('title-play').click();
-  await expect(page.getByTestId('get-confirm')).toBeVisible();
-  await expect(page.getByTestId('get-confirm')).toContainText('Get and play now?');
-  await page.getByTestId('get-play-cancel').click();
-  await expect(page.getByTestId('title-page')).toBeVisible();
-  expect(hits).toEqual([]);
+  await expect(page.getByTestId('prepare')).toBeVisible();
+  await expect(page.getByTestId('get-confirm')).toHaveCount(0);
+  await expect(page.getByTestId('prepare')).not.toContainText(/download/i);
 });

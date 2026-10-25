@@ -98,6 +98,8 @@ export interface PlayOptions {
   episodeId?: string;
   startSec?: number;
   audioIndex?: number;
+  /** the profile's / title's audio language (ISO 639-1); the best track in it is chosen when no audioIndex is given */
+  audioLang?: string;
   subtitleIndex?: number;
   /** explicit choice: burn the selected subtitle into the picture (re-encodes video) */
   burnInSubtitles?: boolean;
@@ -620,9 +622,15 @@ export class LiveCatalog {
     const heroRow = rows.find((r) => r.layout === 'top10') ?? rows[0];
     const heroPick = pickHero((heroRow?.items ?? []).map((i) => i.title).filter((t) => t.backdrop.kind === 'url'), 5);
     // the lettering of the title instead of its typed name: the hero waits a moment for a first answer, the 16:9 cards never do
-    await this.logos.warm(heroPick.map((t) => this.logoKey(t)).filter((x): x is string => !!x), 600);
+    // the big title logo wherever a title is shown large: the hero, landscape / episode rows, and — because brand, service and
+    // collection pages build their hero from the first titles of their poster rows — the first six titles of every row
+    const heroKeys = [...heroPick, ...rows.slice(0, 4).flatMap((r) => r.items.slice(0, 3).map((i) => i.title))].map((t) => this.logoKey(t)).filter((x): x is string => !!x);
+    await this.logos.warm([...new Set(heroKeys)], 600);
     const hero = heroPick.map((t) => this.withLogo(t));
-    for (const r of rows) if (r.layout === 'landscape' || r.layout === 'episode') r.items = r.items.map((i) => ({ ...i, title: this.withLogo(i.title) }));
+    for (const r of rows) {
+      const wide = r.layout === 'landscape' || r.layout === 'episode';
+      r.items = r.items.map((i, n) => (wide || n < 6 ? { ...i, title: this.withLogo(i.title) } : i));
+    }
     const nf = rows.some((r) => r.id.includes('netflix'));
     return { rows, hero, attribution: [ATTRIBUTION.tmdb, ATTRIBUTION.justwatch, ...(nf ? [ATTRIBUTION.netflix] : [])], partial };
   }
@@ -1193,7 +1201,7 @@ export class LiveCatalog {
     // the audio track: chosen here and sent explicitly (Jellyfin would take the file's default track) — language first,
     // then object audio > lossless > lossy among what this device can play as is (shared/quality/audio.ts)
     const chosenSource = (chosenSourceId ? item.MediaSources?.find((m) => m.Id === chosenSourceId) : item.MediaSources?.[0]) ?? undefined;
-    const audioChoice = o.audioIndex === undefined && item.Type !== BaseItemKind.TvChannel ? pickAudioTrack(audioTracksFromStreams(chosenSource?.MediaStreams ?? item.MediaStreams ?? []), caps, { languages: s.audioLanguage ? [s.audioLanguage] : [] }) : undefined;
+    const audioChoice = o.audioIndex === undefined && item.Type !== BaseItemKind.TvChannel ? pickAudioTrack(audioTracksFromStreams(chosenSource?.MediaStreams ?? item.MediaStreams ?? []), caps, { languages: o.audioLang && /^[a-z]{2,3}$/i.test(o.audioLang) ? [o.audioLang] : s.audioLanguage ? [s.audioLanguage] : [] }) : undefined;
     const audioIndex = o.audioIndex ?? audioChoice?.index;
     // subtitles: none unless the person picked a track (-1), so Jellyfin never burns in a default image track and
     // turns a direct play into a full 4K video transcode; burning in is only ever an explicit choice
@@ -1736,7 +1744,7 @@ export class LiveCatalog {
     };
     const epStub = (t: TitleSummary, tmdb: number, season: number, episode: number, r?: LedgerRow): Episode => ({
       id: `tmdbep-${tmdb}-${season}-${episode}`, showId: t.id, season, number: episode, title: r?.episodeTitle ?? `Episode ${episode}`, overview: '', runtimeMin: Math.round((r?.durationSec ?? (t.runtimeMin ?? 0) * 60) / 60),
-      still: t.backdrop, availability: idx.has(`tv:${tmdb}`) ? { state: 'ready' } : { state: 'ondemand', tier: 'usenet' },
+      still: t.backdrop, availability: idx.has(`tv:${tmdb}`) ? { state: 'ready' } : { state: 'ondemand' },
       user: r ? { progress: rowProgress(r), positionSec: r.positionSec, played: r.played } : undefined,
     });
     const rows = this.progress.continueRows(s.userId).slice(0, 24);
@@ -1848,18 +1856,17 @@ export class LiveCatalog {
     return withTimeout(run().catch(() => null), 1500, null);
   }
 
-  /** a NAS show's seasons plus TMDB's aired episodes that aren't on the NAS (tmdbep ids, each its own Get) */
+  /** a NAS show's seasons plus TMDB's episodes that aren't on the NAS — aired ones are on demand, the rest show when they come out (tmdbep ids) */
   private async withMissingEpisodes(s: Session, tmdbId: number, showId: string, seasons: Season[], states: Map<string, { state: EpisodeState }> | null): Promise<Season[]> {
     if (!this.cs) return seasons;
     const d = await this.cs.tv(tmdbId, s.seerrUserId).catch(() => null);
     if (!d?.seasons?.length) return seasons;
     const have = new Set(seasons.flatMap((q) => q.episodes.map((e) => `${e.season}:${e.number}`)));
-    const today = new Date().toISOString().slice(0, 10);
     const wanted = d.seasons.filter((x) => x.seasonNumber > 0).slice(0, 30);
     const full = await Promise.all(wanted.map((x) => this.cs!.season(tmdbId, x.seasonNumber, s.seerrUserId).catch(() => x)));
     const out = new Map(seasons.map((q) => [q.number, { ...q, episodes: [...q.episodes] }]));
     for (const x of full) {
-      const missing = (x.episodes ?? []).filter((e) => !have.has(`${e.seasonNumber}:${e.episodeNumber}`) && !!e.airDate && e.airDate <= today);
+      const missing = (x.episodes ?? []).filter((e) => !have.has(`${e.seasonNumber}:${e.episodeNumber}`) && !!e.airDate);
       if (!missing.length) continue;
       const q = out.get(x.seasonNumber) ?? { number: x.seasonNumber, name: x.name ?? `Season ${x.seasonNumber}`, availability: { state: 'ondemand' as const }, episodes: [] };
       for (const e of missing)

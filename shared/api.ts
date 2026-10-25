@@ -145,8 +145,7 @@ export interface ReportBody {
  * NzbDav "downloads" complete almost instantly (the release is mounted, not downloaded), so a PROCESSING item whose
  * download is already at 100% is reported as `mounted`.
  */
-export function prepareEventFrom(av: Availability, hasDownload: boolean, tierHint?: 'usenet' | 'torrent'): PrepareEvent {
-  const tier = av.tier ?? tierHint;
+export function prepareEventFrom(av: Availability, hasDownload: boolean): PrepareEvent {
   const pct = Math.round((av.progress ?? 0) * 100);
   let step: PrepareStep;
   let message: string;
@@ -154,32 +153,32 @@ export function prepareEventFrom(av: Availability, hasDownload: boolean, tierHin
   switch (av.state) {
     case 'ready':
     case 'partial':
-      return { step: 'ready', progress: 1, message: 'Ready', tier };
+      return { step: 'ready', progress: 1, message: 'Ready' };
     case 'requested':
-      return { step: 'requested', progress: 0.05, message: 'Requested · waiting for approval', tier };
+      return { step: 'requested', progress: 0.05, message: 'Requested · waiting for approval' };
     case 'unavailable':
-      return { step: 'failed', progress: 0, message: av.note ?? 'Unavailable', tier };
+      return { step: 'failed', progress: 0, message: av.note ?? 'Unavailable' };
     case 'ondemand':
-      return { step: av.note ? 'failed' : 'requested', progress: 0.02, message: av.note ?? 'Requesting…', tier };
+      return { step: av.note ? 'failed' : 'requested', progress: 0.02, message: av.note ?? 'Requesting…' };
     case 'preparing':
     default:
       if (av.note === 'Adding to library') {
         step = 'library';
-        message = 'Adding to Jellyfin library';
+        message = 'Adding to your library';
         progress = 0.92;
       } else if (!hasDownload) {
         step = 'searching';
-        message = 'Searching indexers';
+        message = 'Finding a source';
         progress = 0.18;
       } else if ((av.progress ?? 0) >= 0.99) {
         step = 'mounted';
-        message = 'Mounted via NzbDav · streaming, no download needed';
+        message = 'Connected · ready to stream';
         progress = 0.75;
       } else {
-        step = tier === 'torrent' ? 'downloading' : 'found';
-        message = tier === 'torrent' ? `Downloading · ${pct}%` : tier === 'usenet' ? `Release found (Usenet) · ${pct}%` : `Release found · ${pct}%`;
+        step = 'found';
+        message = `Source found · ${pct}%`;
         progress = 0.3 + (av.progress ?? 0) * 0.55;
       }
-      return { step, progress, message, tier, etaSec: av.etaSec };
+      return { step, progress, message, etaSec: av.etaSec };
   }
 }

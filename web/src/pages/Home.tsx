@@ -7,7 +7,7 @@ import { focusBackdrop } from '../components/PageBackdrop';
 import { ErrorNote } from '../components/ui';
 import { useInitialFocus } from '../nav/spatial';
 import { pageKeys } from '../data/pages';
-import { CollectionLanes, SeasonalSection } from '../components/SeasonalRows';
+import { CollectionLanes, SeasonalAmbient } from '../components/SeasonalRows';
 import { BrandShelf } from '../components/Brands';
 
 /** Hero + rows + data attribution: Home, Movies, TV Shows and the service pages share it. */
@@ -94,5 +94,5 @@ export function HomePage() {
   const skel = useSkeleton(!data && !error);
   if (error) return <ErrorNote error={error} retry={reload} />;
   if (!data) return <CatalogSkeleton />;
-  return <CatalogView data={data} kicker={profile?.isKids ? 'For Kids' : 'Featured'} testId="home" onChanged={bump} enter={!skel} shelf={<BrandShelf />} slot={<SeasonalSection pageRows={data.rows} />} tail={<CollectionLanes page="home" pageRows={data.rows} />} />;
+  return <CatalogView data={data} kicker={profile?.isKids ? 'For Kids' : 'Featured'} testId="home" onChanged={bump} enter={!skel} shelf={<BrandShelf />} slot={<SeasonalAmbient />} tail={<CollectionLanes page="home" pageRows={data.rows} />} />;
 }

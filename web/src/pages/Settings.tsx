@@ -1,4 +1,5 @@
 // Settings (code-split: not needed for first paint).
+import { LANGUAGES, ORIGINAL_AUDIO } from '../../../shared/title-prefs';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { ATTRIBUTION } from '../../../shared/catalog/services';
 import type { MockSource } from '../data/mock/MockSource';
@@ -36,7 +37,9 @@ const SETTING_OPTS: { key: keyof Settings; label: string; opts: { v: Settings[ke
   { key: 'previewSound', label: 'Preview sound', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'previewVolume', label: 'Preview volume', opts: [20, 40, 60, 80, 100].map((v) => ({ v, label: `${v} %` })) },
   { key: 'stillWatchingAfter', label: '“Still watching?” after', opts: [{ v: 2, label: '2 episodes' }, { v: 3, label: '3 episodes' }, { v: 5, label: '5 episodes' }, { v: 99, label: 'Never' }] },
-  { key: 'defaultSubtitleLang', label: 'Subtitles', opts: [{ v: 'off', label: 'Off' }, { v: 'en', label: 'English' }, { v: 'es', label: 'Spanish' }] },
+  // per profile; any title's page can override them for that title (shared/title-prefs.ts)
+  { key: 'defaultAudioLang', label: 'Audio language', opts: [...LANGUAGES.map((l) => ({ v: l.code, label: l.label })), { v: ORIGINAL_AUDIO, label: 'Original (the file’s own)' }] },
+  { key: 'defaultSubtitleLang', label: 'Subtitles', opts: [{ v: 'off', label: 'Off' }, ...LANGUAGES.map((l) => ({ v: l.code, label: l.label }))] },
   { key: 'subtitleSize', label: 'Subtitle size', opts: [{ v: 'small', label: 'Small' }, { v: 'medium', label: 'Medium' }, { v: 'large', label: 'Large' }] },
   { key: 'subtitleStyle', label: 'Subtitle style', opts: [{ v: 'plain', label: 'Plain' }, { v: 'shadow', label: 'Drop shadow' }, { v: 'box', label: 'Boxed' }] },
   { key: 'defaultLane', label: 'Default version', opts: [{ v: 'now', label: 'Play now (fast start)' }, { v: 'best', label: 'Best quality (when available)' }] },
@@ -105,16 +108,6 @@ export default function SettingsPage() {
             </Focusable>
           );
         })}
-        {/* offline downloads exist in the demo only: live mode has no downloader (titles you Get go to the NAS and show
-            as Ready / Preparing on their own pages), so there is no Downloads entry to lead to an empty list */}
-        {source.mode === 'mock' && (
-          <Focusable className="setting" onEnter={() => nav('/downloads')} testId="open-downloads">
-            <span>Downloads</span>
-            <span className="setting-val">
-              {source.getDownloads().length} <Icon name="chevronRight" size={16} />
-            </span>
-          </Focusable>
-        )}
         {import.meta.env.VITE_SERVER_SETUP === '1' && (
           <Focusable
             className="setting"

@@ -9,6 +9,7 @@
 //   play(spec)      native Media3 playback of a session the BFF already started (Atmos/TrueHD/DTS passthrough,
 //                   HDR10/HDR10+/DV, frame-rate matching), with progress coming back as events that are reported
 //                   to the BFF here, exactly like the web player's own reports (start, every 10 s, pause, stop).
+import { effectivePrefs } from '../../../shared/title-prefs';
 import type { NavigateFunction } from 'react-router-dom';
 import type { MediaCaps } from '../../../shared/quality/caps';
 import type { CinemaSource, PlaybackSession, Track } from '../../../shared/types';
@@ -71,7 +72,7 @@ const absTrack = (t: Track): Track => (t.url ? { ...t, url: abs(t.url) } : t);
 export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: NavigateFunction): boolean {
   const n = native();
   if (!n || s.ephemeral || s.live) return false;
-  const lang = source.getSettings().defaultSubtitleLang;
+  const lang = effectivePrefs(source.getSettings(), s.titleId).subtitleLang;
   const spec = {
     v: 1,
     url: abs(s.url),

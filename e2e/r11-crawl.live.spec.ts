@@ -62,7 +62,7 @@ async function controls(page: Page): Promise<{ sel: string; label: string }[]> {
 }
 
 async function routes(page: Page): Promise<string[]> {
-  const base = ['/', '/movies', '/shows', '/sports', '/live', '/mylist', '/search', '/browse', '/collections', '/settings', '/downloads', '/remote', '/brand/season', '/brand/disney'];
+  const base = ['/', '/movies', '/shows', '/sports', '/live', '/mylist', '/search', '/browse', '/collections', '/settings', '/remote', '/brand/season', '/brand/disney'];
   // one movie, one show and one person reached from the real data
   await page.goto('/');
   const hrefs = await page.evaluate(() => Array.from(document.querySelectorAll('a[href^="/title/"]')).map((a) => a.getAttribute('href')!));
@@ -80,12 +80,14 @@ test('crawl: every control on every page does something, with no errors', async 
   page.on('console', (m) => {
     if (m.type() !== 'error') return;
     const t = m.text();
-    if (/favicon|Failed to load resource: the server responded with a status of 4\d\d|net::ERR_ABORTED|youtube|ytimg|autoplay/i.test(t)) return;
+    if (/favicon|Failed to load resource: the server responded with a status of (4\d\d|503)|net::ERR_ABORTED|youtube|ytimg|autoplay/i.test(t)) return;
     problems.push({ page: current, kind: 'console', detail: t.slice(0, 300) });
   });
   page.on('response', (r) => {
     const u = r.url();
     if (!u.includes('/api/')) return;
+    // Play on an On-demand title now requests it at once; the fixture's Seerr answers 503 for titles it has no record of
+    if (r.status() === 503 && r.request().method() === 'POST' && u.endsWith('/api/request')) return;
     if (r.status() >= 500) problems.push({ page: current, kind: `http ${r.status()}`, detail: `${r.request().method()} ${u.replace(/^https?:\/\/[^/]+/, '')}` });
   });
 

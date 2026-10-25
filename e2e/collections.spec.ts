@@ -23,37 +23,24 @@ async function signIn(page: Page, who: 'edison' | 'kids' = 'edison') {
 
 const cards = (page: Page, lane: string) => page.getByTestId(lane).locator('[data-testid^="card-"]');
 
-test('?date=2026-10-20: a decorated Halloween row near the top of Home, with its hub tile', async ({ page }) => {
+test('?date=2026-10-20: Home has the seasonal backdrop only — no Halloween hub tile, no Halloween lanes (the first shelf tile covers seasons)', async ({ page }) => {
   await signIn(page);
   await page.goto('/?date=2026-10-20');
-  const section = page.getByTestId('seasonal-section');
-  await expect(section).toHaveAttribute('data-season', 'halloween');
-  await expect(page.getByTestId('seasonal-hub-tile')).toContainText('Halloween');
-  await expect(cards(page, 'lane-halloween').first()).toBeVisible();
-  expect(await cards(page, 'lane-halloween').count()).toBeGreaterThanOrEqual(4);
-  await expect(page.getByTestId('lane-halloween')).toContainText('Halloween Haunts');
-  await expect(page.getByTestId('lane-halloween').locator('.row-ornament')).toBeVisible();
   await expect(page.getByTestId('seasonal-backdrop')).toHaveCount(1);
-  // near the top: before the category rows
-  const order = await page.locator('[data-row-id], [data-testid="seasonal-section"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-row-id') ?? 'SEASON'));
-  expect(order.indexOf('SEASON')).toBeLessThan(order.findIndex((id) => id.startsWith('cat-')));
-  await page.screenshot({ path: `${SHOTS}/tv-home-halloween.png` });
-  await page.getByTestId('lane-halloween').scrollIntoViewIfNeeded();
-  await page.screenshot({ path: `${SHOTS}/tv-home-halloween-row.png` });
+  await expect(page.getByTestId('seasonal-hub-tile')).toHaveCount(0);
+  await expect(page.getByTestId('lane-halloween')).toHaveCount(0);
+  await expect(page.locator('.row-ornament')).toHaveCount(0);
 });
 
-test('a December date shows Christmas instead (and no Halloween)', async ({ page }) => {
+test('a December date shows the Christmas backdrop and still no seasonal lanes', async ({ page }) => {
   await signIn(page);
   await page.goto('/?date=2026-12-15');
-  await expect(page.getByTestId('seasonal-section')).toHaveAttribute('data-season', 'christmas');
-  await expect(cards(page, 'lane-christmas').first()).toBeVisible();
+  await expect(page.getByTestId('seasonal-backdrop')).toHaveCount(1);
+  await expect(page.getByTestId('lane-christmas')).toHaveCount(0);
   await expect(page.getByTestId('lane-halloween')).toHaveCount(0);
-  await expect(page.getByTestId('lane-christmas').locator('.row-ornament')).toBeVisible();
-  await page.getByTestId('lane-christmas').scrollIntoViewIfNeeded();
-  await page.screenshot({ path: `${SHOTS}/tv-home-christmas-row.png` });
 });
 
-test('Settings → Seasonal decorations Off removes ornaments and the backdrop, keeps the rows', async ({ page }) => {
+test('Settings → Seasonal decorations Off removes the backdrop', async ({ page }) => {
   await signIn(page);
   await page.goto('/settings?date=2026-10-20');
   const toggle = page.getByTestId('setting-seasonalDecor');
@@ -61,8 +48,6 @@ test('Settings → Seasonal decorations Off removes ornaments and the backdrop, 
   await toggle.click();
   await expect(toggle).toContainText('Off');
   await page.goto('/?date=2026-10-20');
-  await expect(cards(page, 'lane-halloween').first()).toBeVisible();
-  await expect(page.locator('.row-ornament')).toHaveCount(0);
   await expect(page.getByTestId('seasonal-backdrop')).toHaveCount(0);
 });
 
@@ -104,10 +89,9 @@ test('Browse links into the hub; Movies has its own collection rows (films only)
   await expect.poll(async () => lanes.locator('[data-testid^="card-"]').count()).toBeGreaterThanOrEqual(4);
 });
 
-test('Kids: only the kid-safe Halloween row, only rated titles', async ({ page }) => {
+test('Kids: Home has no Halloween lanes at all', async ({ page }) => {
   await signIn(page, 'kids');
   await page.goto('/?date=2026-10-20');
-  await expect(cards(page, 'lane-halloween-family').first()).toBeVisible();
   await expect(page.getByTestId('lane-halloween')).toHaveCount(0);
   await expect(page.getByTestId('lane-halloween-supernatural')).toHaveCount(0);
   await page.goto('/collections');
@@ -120,15 +104,13 @@ test.describe('layouts (screenshots)', () => {
     await signIn(page);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/?date=2026-10-20');
-    await page.getByTestId('lane-halloween').locator('[data-testid^="card-"]').first().waitFor();
-    await page.getByTestId('seasonal-section').scrollIntoViewIfNeeded();
+    await expect(page.getByTestId('home')).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/web-home-halloween.png` });
     await page.goto('/collections?date=2026-12-15');
     await page.screenshot({ path: `${SHOTS}/web-collections-hub-december.png` });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/?date=2026-10-20');
-    await page.getByTestId('lane-halloween').locator('[data-testid^="card-"]').first().waitFor();
-    await page.getByTestId('seasonal-section').scrollIntoViewIfNeeded();
+    await expect(page.getByTestId('home')).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/phone-home-halloween.png` });
     await page.goto('/collections?date=2026-10-20');
     await page.screenshot({ path: `${SHOTS}/phone-collections-hub.png` });

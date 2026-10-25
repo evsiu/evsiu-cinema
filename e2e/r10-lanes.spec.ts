@@ -29,9 +29,9 @@ const laneState = (page: Page) =>
     }),
   );
 
-test('Halloween: every seasonal / collection lane fills its cards when scrolled into view; empty lanes render nothing', async ({ page }) => {
+test('every collection lane fills its cards when scrolled into view; empty lanes render nothing', async ({ page }) => {
   await signIn(page, '2026-10-20');
-  await expect(page.getByTestId('seasonal-section')).toBeVisible();
+  await expect(page.getByTestId('home')).toBeVisible();
   const seen = new Map<string, { cards: number; header: boolean; ornament: boolean }>();
   // scroll down the page a screen at a time, letting each lane load
   for (let y = 0; y < 40; y++) {
@@ -56,7 +56,7 @@ test('Halloween: every seasonal / collection lane fills its cards when scrolled 
     if (!l.header) expect(l.ornament, `lane ${l.id}: lone ornament`).toBe(false);
   }
   const filled = [...seen.values()].filter((x) => x.cards > 0).length;
-  expect(filled, 'at least the Halloween lanes filled').toBeGreaterThanOrEqual(2);
+  expect(filled, 'at least a couple of lanes filled').toBeGreaterThanOrEqual(2);
 });
 
 test('row placeholders below the fold carry skeleton cards (no bare headers)', async ({ page }) => {

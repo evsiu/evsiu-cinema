@@ -17,7 +17,7 @@ describe('Radarr / Sonarr → stage', () => {
 
   it('downloading with percentage and a .NET TimeSpan ETA', () => {
     const st = stageFromArr(snap({ queue: [{ status: 'downloading', trackedDownloadState: 'downloading', size: 1000, sizeleft: 250, timeleft: '00:02:30', protocol: 'torrent' }] }))!;
-    expect(st).toMatchObject({ stage: 'downloading', etaSec: 150, stalled: false, tier: 'torrent' });
+    expect(st).toMatchObject({ stage: 'downloading', etaSec: 150, stalled: false });
     expect(st.message).toContain('75%');
     expect(arrTimeLeft('1.02:03:04')).toBe(86400 + 7384);
   });
@@ -65,7 +65,7 @@ describe('Radarr / Sonarr → stage', () => {
 
   it('withStage overlays the stage, maps NzbDav near-complete to mounted, and never steps backwards', () => {
     const e = withStage(searching, stageFromArr(snap({ queue: [{ status: 'downloading', size: 100, sizeleft: 1, protocol: 'usenet' }] })));
-    expect(e).toMatchObject({ step: 'mounted', stage: 'downloading', tier: 'usenet' });
+    expect(e).toMatchObject({ step: 'mounted', stage: 'downloading' });
     const noRel = withStage(searching, stageFromArr(snap({ search: { status: 'completed', message: '0 reports downloaded' } })));
     expect(noRel).toMatchObject({ step: 'searching', stage: 'no-releases', stalled: true });
     const found: PrepareEvent = { step: 'found', progress: 0.5, message: 'Release found · 40%' };
@@ -90,7 +90,7 @@ describe('time budget', () => {
   });
 
   it('progress resets the clock; downloads get 5 min', () => {
-    const d = (p: number): PrepareEvent => ({ step: 'downloading', progress: p, message: '' });
+    const d = (p: number): PrepareEvent => ({ step: 'found', progress: p, message: '' });
     const ev = [at(d(0.3), 0), at(d(0.31), 4), at(d(0.31), 8)];
     expect(lastChange(ev)).toBe(NOW + 4 * 60_000);
     expect(prepareVerdict(ev, NOW + 8.5 * 60_000).state).toBe('ok');

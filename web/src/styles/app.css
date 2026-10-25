@@ -599,7 +599,7 @@ html.kbd .chip.is-focused .muted {
 .hero-actions,
 .title-actions {
   display: flex;
-  gap: 0.8rem;
+  gap: 1.2rem;
   align-items: center;
   flex-wrap: wrap;
 }
@@ -1227,13 +1227,6 @@ html.kbd .pin-key.is-focused,
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.ep-download {
-  display: inline-flex;
-  gap: 0.35rem;
-  align-items: center;
-  font-size: 0.85rem;
-  color: var(--media);
-}
 .watched-mark {
   position: absolute;
   top: 0.6rem;
@@ -1666,27 +1659,6 @@ html.kbd .setting.is-focused .setting-val {
   margin-left: 0.5rem;
   vertical-align: middle;
 }
-.downloads {
-  padding: 0 var(--gutter);
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-  max-width: 56rem;
-}
-.download {
-  display: flex;
-  gap: 0.8rem;
-  align-items: center;
-}
-.download-main {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  padding: 0.9rem 1.2rem;
-  border-radius: var(--radius);
-  background: var(--surface);
-}
 
 /* ---------- Prepare (on-demand pipeline) ---------- */
 .player-page {
@@ -1767,17 +1739,6 @@ html.kbd .setting.is-focused .setting-val {
   margin: 0.6rem 0 1.4rem;
   font-size: 0.95rem;
 }
-.tier-pill {
-  font-family: var(--font-mono);
-  font-size: 0.85rem;
-  padding: 0.25rem 0.7rem;
-  border-radius: 999px;
-  box-shadow: inset 0 0 0 1px #404149;
-  color: #95afb7;
-}
-.tier-pill.torrent {
-  color: #e3b270;
-}
 .prepare-steps {
   list-style: none;
   padding: 0;
@@ -1822,6 +1783,10 @@ html.kbd .setting.is-focused .setting-val {
   }
 }
 .prepare-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.9rem;
+  align-items: center;
   margin-bottom: 0.8rem;
 }
 

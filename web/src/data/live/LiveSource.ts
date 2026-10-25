@@ -1,7 +1,7 @@
 // LiveSource: the same CinemaSource interface backed by the BFF (server/), which talks to Jellyfin + Seerr.
 import { API, SESSION_HEADER, type LoginResponse, type StatusResponse } from '../../../../shared/api';
 import {
-  DEFAULT_SETTINGS, type AppNotification, type BrandArt, type BrowseFilters, type CinemaSource, type Download, type Genre, type HomeData, type LiveChannel,
+  DEFAULT_SETTINGS, type AppNotification, type BrandArt, type BrowseFilters, type CinemaSource, type Genre, type HomeData, type LiveChannel,
   type PlaybackSession, type Person, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults, type Settings, type SportsEvent,
   type TitleDetail, type TitleKind, type TitleSummary,
 } from '../../../../shared/types';
@@ -21,6 +21,7 @@ import { CAST_CAPS } from '../../player/cast';
 import { pollBackoffMs, transientPollError, DEFAULT_BUDGET } from '../../../../shared/prepare-budget';
 import { continuePrewarmTargets } from '../../../../shared/prewarm';
 import { applyStreamingQuality } from '../../../../shared/quality/caps';
+import { effectivePrefs, ORIGINAL_AUDIO } from '../../../../shared/title-prefs';
 import { LiveTogether } from './together';
 import { adminScoped } from '../../../../shared/links';
 
@@ -573,8 +574,11 @@ export class LiveSource implements CinemaSource {
   startPlayback(titleId: string, opts: { episodeId?: string; startSec?: number; audioIndex?: number; subtitleIndex?: number; burnInSubtitles?: boolean; extra?: string; lane?: Lane; maxBitrateMbps?: number; rClientMbps?: number; preview?: boolean } = {}): Promise<PlaybackSession> {
     // full capability profile (codecs, HDR, passthrough, network cap) → the BFF builds the Jellyfin DeviceProfile from it;
     // Settings → Streaming quality (1080p / 720p) caps its picture size and the max bitrate (trailer previews keep theirs)
-    const q = applyStreamingQuality(currentCaps(), opts.extra === 'trailer' ? 'auto' : this.getSettings().quality, opts.maxBitrateMbps);
-    return this.call(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...opts, maxBitrateMbps: q.maxBitrateMbps, rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps: q.caps }), interactive: true });
+    // the profile's defaults, or what this title was set to on its page (shared/title-prefs.ts)
+    const eff = effectivePrefs(this.getSettings(), titleId);
+    const q = applyStreamingQuality(currentCaps(), opts.extra === 'trailer' ? 'auto' : eff.quality, opts.maxBitrateMbps);
+    const audioLang = eff.audioLang === ORIGINAL_AUDIO ? undefined : eff.audioLang;
+    return this.call(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...opts, audioLang, maxBitrateMbps: q.maxBitrateMbps, rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps: q.caps }), interactive: true });
   }
 
   /** a session for a Google Cast receiver (H.264 + AAC, MP4/HLS): the BFF transcodes whatever it can't decode */
@@ -680,17 +684,6 @@ export class LiveSource implements CinemaSource {
   }
   saveSettings(s: Settings): void {
     save(this.key('settings'), s);
-  }
-  // Offline downloads need a native shell (iOS/Android) or a Cache Storage downloader: a known gap in live mode, so
-  // nothing pretends to queue (the Download buttons are demo-only; an old "queued" entry from before is dropped).
-  getDownloads(): Download[] {
-    return load<Download[]>(this.key('downloads'), []).filter((d) => d.state === 'done');
-  }
-  queueDownload(_d: Omit<Download, 'progress' | 'state'>): void {
-    /* not available in live mode */
-  }
-  removeDownload(titleId: string, episodeId?: string): void {
-    save(this.key('downloads'), this.getDownloads().filter((x) => !(x.titleId === titleId && x.episodeId === episodeId)));
   }
   notifications(): AppNotification[] {
     return load<AppNotification[]>(this.key('notifications'), []);

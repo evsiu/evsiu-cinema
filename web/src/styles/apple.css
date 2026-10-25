@@ -1109,7 +1109,7 @@ html.glass-lite .title-page .title-backdrop .art {
   color: var(--ink);
 }
 .title-page .title-actions {
-  gap: 0.9rem;
+  gap: 1.2rem;
   margin-bottom: 1.6rem;
 }
 .btn-play-wide {
@@ -1724,7 +1724,7 @@ html.kbd .vp-ep.is-focused {
     height: 2.55rem;
   }
   .title-page .title-actions {
-    gap: 0.45rem;
+    gap: 0.7rem;
   }
 }
 
@@ -1758,7 +1758,7 @@ html.kbd .vp-ep.is-focused {
   mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'><path d='M48,0 C9,0 0,9 0,48 C0,87 9,96 48,96 C87,96 96,87 96,48 C96,9 87,0 48,0 Z'/></svg>") center / 100% 100% no-repeat;
 }
 .profiles-page .profile-avatar {
-  border-radius: 30%;
+  border-radius: 50%;
   overflow: visible;
   background: none;
   box-shadow: none;
@@ -1772,13 +1772,13 @@ html.kbd .profile.is-focused .profile-avatar,
   filter: drop-shadow(0 22px 34px rgba(0, 0, 0, 0.5));
 }
 .profile .profile-busy {
-  border-radius: 30%;
+  border-radius: 50%;
 }
 .profile.add .add-tile,
 .share-profile .add-tile {
   display: grid;
   place-items: center;
-  border-radius: 30%;
+  border-radius: 50%;
   color: var(--ink2);
   background: repeating-linear-gradient(90deg, transparent 0 22%, rgba(255, 255, 255, 0.04) 22% 23%), var(--surface);
   box-shadow: inset 0 0 0 2px var(--line2);

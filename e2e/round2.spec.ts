@@ -172,22 +172,22 @@ test('subtitles: PGS drawn on a canvas, ASS through libass (wasm), image formats
   await expect.poll(() => page.evaluate(() => (window as unknown as { __evsiuPlayer: { session: { burnedInSubtitles?: boolean; qualityPath?: { line: string } } } }).__evsiuPlayer.session.qualityPath?.line)).toMatch(/subtitles burned in$/);
 });
 
-test('no automatic fetch: opening an On-demand title and dwelling on Play request nothing; Get does, and shows Preparing inline (round 9)', async ({ page }) => {
+test('no automatic fetch: opening an On-demand title and dwelling on Play request nothing; Play does, and goes straight to Preparing (round 16)', async ({ page }) => {
   await signIn(page);
   const hits: string[] = [];
   page.on('request', (r) => /\/api\/(prewarm|request)\b/.test(r.url()) && hits.push(r.url()));
   await page.goto('/title/movie/m-ashfall');
-  await expect(page.getByTestId('title-get')).toBeVisible();
-  await expect.poll(() => page.evaluate(() => document.querySelector('[data-focused="true"]')?.getAttribute('data-testid'))).toBe('title-get');
-  await page.keyboard.press('ArrowRight'); // Play focused (dwell)
+  await expect(page.getByTestId('title-get')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.querySelector('[data-focused="true"]')?.getAttribute('data-testid'))).toBe('title-play');
+  await page.keyboard.press('ArrowRight'); // dwell on the next button
   await page.waitForTimeout(1500);
   const log = await page.evaluate(() => (window as unknown as { __evsiuPrewarm?: { titleId: string; result: string }[] }).__evsiuPrewarm ?? []);
   expect(log.filter((x) => x.titleId === 'm-ashfall' && x.result === 'sent')).toHaveLength(0);
   expect(hits).toEqual([]);
   await expect(page.getByTestId('title-page').locator('[data-availability]').first()).toHaveAttribute('data-availability', 'ondemand');
-  // the explicit Get: the request starts and its status shows inline
-  await page.getByTestId('title-get').click();
-  await expect(page.getByTestId('title-get-status')).not.toContainText('about a minute', { timeout: 10_000 });
+  // Play: the request starts and the Preparing screen shows
+  await page.getByTestId('title-play').click();
+  await expect(page.getByTestId('prepare')).toBeVisible();
 });
 
 test('search: instant local typeahead, then full results', async ({ page }) => {

@@ -90,23 +90,12 @@ test('“Still watching?” after N autoplayed episodes', async ({ page }) => {
   await expect(page.getByTestId('still-watching')).toBeVisible({ timeout: 30_000 });
 });
 
-test('download a movie → Downloads page (simulated offline copy)', async ({ browser }) => {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  const page = await ctx.newPage();
-  await signIn(page);
-  await page.goto('/title/movie/m-glasshouse');
-  await page.getByTestId('title-actions-more').click();
-  await page.getByTestId('title-download').click();
-  await expect(page.locator('.toast').filter({ hasText: 'Downloading' })).toBeVisible();
-  await page.goto('/downloads');
-  await expect(page.getByTestId('downloads-page')).toContainText('The Glasshouse');
-  await ctx.close();
-});
-
 test('a background request that finishes shows a Ready toast (notification)', async ({ page }) => {
   await signIn(page, 12);
-  await page.goto('/title/movie/m-tangram?mockSpeed=12'); // On demand: round 9 — nothing is requested until Get
-  await page.getByTestId('title-get').click();
+  await page.goto('/title/movie/m-tangram?mockSpeed=12'); // On demand: nothing is requested until Play
+  await page.getByTestId('title-play').click();
+  await expect(page.getByTestId('prepare')).toBeVisible();
+  await page.getByTestId('prepare-leave').click(); // leave Preparing; the request keeps going in the background
   await expect(page.locator('.toast').filter({ hasText: 'ready to watch' })).toBeVisible({ timeout: 45_000 });
 });
 

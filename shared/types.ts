@@ -84,7 +84,7 @@ export type AvailabilityState =
   | 'partial' // show with some seasons/episodes on the NAS
   | 'ondemand' // in TMDB, not on NAS, can be requested
   | 'requested' // request exists, awaiting approval / not yet grabbed
-  | 'preparing' // being fetched (NzbDav mount / torrent download)
+  | 'preparing' // being set up (NzbDav mount, nothing is stored)
   | 'unavailable'; // blocklisted / declined / failed
 
 export interface Availability {
@@ -93,8 +93,6 @@ export interface Availability {
   progress?: number;
   /** estimated seconds until playable */
   etaSec?: number;
-  /** Tier 0 = Usenet via NzbDav (fast), Tier 1 = torrent (slow) */
-  tier?: 'usenet' | 'torrent';
   /** optional extra wording, e.g. "Declined" */
   note?: string;
 }
@@ -727,14 +725,13 @@ export interface WarmInfo {
   ready: boolean;
 }
 
-export type PrepareStep = 'requested' | 'searching' | 'found' | 'mounted' | 'downloading' | 'library' | 'ready' | 'failed';
+export type PrepareStep = 'requested' | 'searching' | 'found' | 'mounted' | 'library' | 'ready' | 'failed';
 
 export interface PrepareEvent {
   step: PrepareStep;
   /** 0..1 */
   progress: number;
   message: string;
-  tier?: 'usenet' | 'torrent';
   etaSec?: number;
   /** round 8: what Radarr/Sonarr report right now (shared/prepare-stage.ts) */
   stage?: PrepareStage;
@@ -746,6 +743,13 @@ export interface PrepareEvent {
 export type PrepareStage =
   | 'searching' | 'grabbed' | 'queued' | 'delayed' | 'downloading' | 'importing' | 'import-blocked'
   | 'failed-download' | 'no-releases' | 'indexers-down' | 'downloader-down';
+
+/** one title's own choices (Round 16); anything missing follows the profile's Settings */
+export interface TitlePrefs {
+  audioLang?: string;
+  subtitleLang?: string;
+  quality?: 'auto' | 'original' | '1080p' | '720p';
+}
 
 export interface Settings {
   quality: 'auto' | 'original' | '1080p' | '720p';
@@ -762,8 +766,12 @@ export interface Settings {
   subtitleSize: 'small' | 'medium' | 'large';
   subtitleStyle: 'plain' | 'shadow' | 'box';
   theme: 'night' | 'day' | 'system';
+  /** per profile: 'off' or a language code (en, es …) */
   defaultSubtitleLang: string;
+  /** per profile: a language code (English by default) or 'orig' = the file's own audio */
   defaultAudioLang: string;
+  /** per-title overrides of audio / subtitle language and quality, keyed by title id (shared/title-prefs.ts) */
+  titlePrefs?: Record<string, TitlePrefs>;
   /**
    * Download On-demand titles in the background. Round 9: Off by default, and nothing in browsing triggers it any more
    * (opening / focusing a title never requests anything); kept for the Continue Watching next-episode case below.
@@ -779,15 +787,6 @@ export interface Settings {
   defaultLane: Lane;
   /** seasonal row ornaments, accents and the faint ambient backdrop (Halloween, Christmas …); default on */
   seasonalDecor?: boolean;
-}
-
-export interface Download {
-  titleId: string;
-  episodeId?: string;
-  label: string;
-  sizeMb: number;
-  progress: number;
-  state: 'queued' | 'downloading' | 'done';
 }
 
 export interface AppNotification {
@@ -918,9 +917,6 @@ export interface CinemaSource {
   handoff(deviceId: string, titleId: string, opts?: { episodeId?: string; startSec?: number; lane?: Lane }): Promise<void>;
   watchTogether(): WatchTogether;
 
-  getDownloads(): Download[];
-  queueDownload(d: Omit<Download, 'progress' | 'state'>): void;
-  removeDownload(titleId: string, episodeId?: string): void;
 
   /** live: "Notify me when it's ready" (a BFF watch; in-app and Web Push) and its cancel (DELETE /api/notify/:id) */
   notifyWhenReady?(title: TitleSummary, opts?: { lane?: Lane; season?: number; episodeId?: string }): Promise<'push' | 'in-app'>;

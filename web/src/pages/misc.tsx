@@ -1,11 +1,10 @@
-// Smaller pages: Genre, My List, Sports, Live guide, Downloads.
-import { useEffect, useState } from 'react';
+// Smaller pages: Genre, My List, Sports, Live guide.
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { proc } from '../art/procedural';
 import { RowView, TitleGrid } from '../components/cards';
 import { Icon } from '../components/Icon';
-import { Art, AvailabilityMark, EmptyState, ErrorNote, ProgressBar, Spinner } from '../components/ui';
+import { Art, AvailabilityMark, ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { pageKeys } from '../data/pages';
 import { multiviewIdFor, sportsEventAction } from '../../../shared/live/guide';
@@ -135,57 +134,3 @@ export function SportsPage() {
   );
 }
 
-export function DownloadsPage() {
-  const { source } = useApp();
-  const nav = useNavigate();
-  // live mode has no offline downloader (FEATURES.md: known gap) — say what Get does instead of an empty list
-  if (source.mode === 'live') {
-    return (
-      <div className="page downloads-page" data-testid="downloads-page">
-        <h1 className="page-title">Downloads</h1>
-        <EmptyState
-          title="Offline downloads aren’t available here"
-          body="Titles you Get are saved to your NAS and play from there — they show as Preparing, then Ready, on their own pages and in My List."
-          primary={{ label: 'Open My List', onEnter: () => nav('/mylist'), testId: 'downloads-mylist' }}
-          testId="downloads-live"
-        />
-      </div>
-    );
-  }
-  return <DownloadsList />;
-}
-
-function DownloadsList() {
-  const { source } = useApp();
-  const nav = useNavigate();
-  const [list, setList] = useState(source.getDownloads());
-  useEffect(() => {
-    const t = setInterval(() => setList([...source.getDownloads()]), 500);
-    return () => clearInterval(t);
-  }, [source]);
-  useInitialFocus(list.length ? 'DL-0' : null, [list.length > 0]);
-  return (
-    <div className="page downloads-page" data-testid="downloads-page">
-      <h1 className="page-title">Downloads</h1>
-      <p className="muted page-sub">For phones and tablets: watch offline, progress syncs back when you reconnect.</p>
-      {list.length === 0 && <EmptyState title="Nothing downloaded yet" body="On a phone or tablet, use the download button on a movie or episode to watch it offline." testId="downloads-empty" />}
-      <FocusSection focusKey="DOWNLOADS" className="downloads">
-        {list.map((d, i) => (
-          <div key={d.titleId + (d.episodeId ?? '')} className="download">
-            <Focusable as="div" focusKey={`DL-${i}`} className="download-main" onEnter={() => d.state === 'done' && nav(`/play/${d.titleId}${d.episodeId ? `?episode=${d.episodeId}` : ''}`)}>
-              <span className="card-title">{d.label}</span>
-              <span className="card-caption">
-                {d.sizeMb} MB · {d.state === 'done' ? 'Downloaded' : d.state === 'queued' ? 'Queued' : `${Math.round(d.progress * 100)}%`}
-              </span>
-              {d.state !== 'done' && <ProgressBar value={d.progress} />}
-            </Focusable>
-            <Focusable className="btn btn-icon" label="Delete download" onEnter={() => (source.removeDownload(d.titleId, d.episodeId), setList([...source.getDownloads()]))}>
-              <Icon name="trash" size={18} />
-            </Focusable>
-          </div>
-        ))}
-      </FocusSection>
-      {list.some((d) => d.state === 'done') && <p className="muted">Downloaded titles stay playable offline.</p>}
-    </div>
-  );
-}

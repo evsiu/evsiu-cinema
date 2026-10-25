@@ -40,7 +40,6 @@ type Seed = {
   pop: number;
   overview: string;
   av?: Availability['state'];
-  tier?: 'usenet' | 'torrent';
   progress?: number; // preparing progress
   badges?: string[];
   director: string;
@@ -59,7 +58,7 @@ const S: Seed[] = [
   { id: 'm-meridian', kind: 'movie', title: 'The Long Meridian', year: 2026, genres: ['Drama', 'Sci-Fi'], cert: 'PG-13', runtime: 134, score: 8.6, pop: 980, av: 'ready', badges: ['4K', 'HDR10+', 'Dolby Vision', 'Atmos', 'CC', 'AD'], director: 'p-mara', cast: [['p-elias', 'Aurelio Vance'], ['p-priya', 'Dr. Sana Iyer'], ['p-theo', 'Kip Vance'], ['p-hana', 'Mother Superior Ren']], tagline: 'Every line on the map ends somewhere.', overview: 'A retired surveyor and his estranged son walk the length of an abandoned orbital tether line to deliver a letter that should have been sent thirty years ago.', addedDaysAgo: 3, collection: 'Meridian Cycle' },
   { id: 'm-ashfall', kind: 'movie', title: 'Ashfall', year: 2024, genres: ['Thriller', 'Drama'], cert: 'R', runtime: 118, score: 7.9, pop: 640, av: 'ondemand', director: 'p-mara', cast: [['p-priya', 'Inspector Mehra'], ['p-elias', 'Gordon Bell'], ['p-hana', 'Akiko Sato']], overview: 'When a volcano wakes above a mining town, an inspector has four days to find out who falsified the readings.', tagline: 'The mountain kept the receipts.' },
   { id: 'm-glasshouse', kind: 'movie', title: 'The Glasshouse', year: 2023, genres: ['Mystery', 'Thriller'], cert: 'PG-13', runtime: 109, score: 7.6, pop: 520, av: 'ready', badges: ['4K', 'HDR10+', 'CC'], director: 'p-tobias', cast: [['p-hana', 'Odile Vance'], ['p-soren', 'Mr. Pike'], ['p-noor', 'Leila']], overview: 'Six guests, one botanical conservatory, and a host who has not been seen since the orchids bloomed.', addedDaysAgo: 12 },
-  { id: 'm-copper', kind: 'movie', title: 'Copper Canyon', year: 2021, genres: ['Western', 'Drama'], cert: 'R', runtime: 127, score: 7.4, pop: 410, av: 'ondemand', tier: 'torrent', director: 'p-henrik', cast: [['p-elias', 'Marshal Abel Cray'], ['p-jonah', 'Deputy Ross'], ['p-theo', 'Billy Moss']], overview: 'An aging marshal escorts a young prisoner across a canyon owned by the man who wants them both dead.' },
+  { id: 'm-copper', kind: 'movie', title: 'Copper Canyon', year: 2021, genres: ['Western', 'Drama'], cert: 'R', runtime: 127, score: 7.4, pop: 410, av: 'ondemand', director: 'p-henrik', cast: [['p-elias', 'Marshal Abel Cray'], ['p-jonah', 'Deputy Ross'], ['p-theo', 'Billy Moss']], overview: 'An aging marshal escorts a young prisoner across a canyon owned by the man who wants them both dead.' },
   { id: 'm-lemon', kind: 'movie', title: 'Lemon Season', year: 2025, genres: ['Comedy', 'Drama', 'Family'], cert: 'PG', runtime: 98, score: 7.8, pop: 590, av: 'ready', badges: ['4K', 'CC'], director: 'p-adaeze', cast: [['p-lucia', 'Bea Lombardi'], ['p-theo', 'Nico'], ['p-hana', 'Aunt Michiko']], overview: 'Three generations, one failing lemon grove, and a summer of terrible business ideas.', addedDaysAgo: 6 },
   { id: 'm-temple', kind: 'movie', title: 'The Sunken Temple', year: 2022, genres: ['Adventure', 'Action'], cert: 'PG-13', runtime: 121, score: 7.1, pop: 700, av: 'ready', badges: ['4K', '8K', 'HDR10+', 'Atmos'], director: 'p-tobias', cast: [['p-amara', 'Dr. Eve Osei'], ['p-theo', 'Tomas'], ['p-soren', 'Van der Berg']], overview: 'A diving archaeologist races a salvage crew to a temple that only surfaces once a century.', collection: 'Temple Expeditions', leavingInDays: 6 },
   { id: 'm-bolt', kind: 'movie', title: 'Bolt & Fern', year: 2024, genres: ['Animation', 'Family', 'Comedy'], cert: 'G', runtime: 88, score: 8.0, pop: 760, av: 'ready', badges: ['4K', 'CC', 'AD'], director: 'p-adaeze', cast: [['p-wes', 'Bolt (voice)'], ['p-lucia', 'Fern (voice)'], ['p-ingrid', 'Grandmother Oak (voice)']], overview: 'A clockwork robot and a stubborn fern set out to find the sun after a storm knocks out the greenhouse lights.', addedDaysAgo: 20 },
@@ -77,7 +76,7 @@ const S: Seed[] = [
   { id: 'm-hollow', kind: 'movie', title: 'Hollow Pines Radio', year: 1989, genres: ['Horror', 'Mystery'], cert: 'R', runtime: 94, score: 7.1, pop: 190, av: 'ondemand', director: 'p-henrik', cast: [['p-elias', 'DJ Hank Morrow']], overview: 'A late-night DJ takes a request from a caller who died in 1959.' },
   { id: 'm-polaris', kind: 'movie', title: 'Polaris Hotel', year: 2011, genres: ['Drama'], cert: 'PG-13', runtime: 118, score: 7.6, pop: 240, av: 'ready', director: 'p-mara', cast: [['p-hana', 'Mrs. Ito'], ['p-amara', 'June']], overview: 'The last week of a grand northern hotel, told through its staff.' },
   { id: 'm-saltgrass', kind: 'movie', title: 'Saltgrass', year: 2008, genres: ['Western'], cert: 'PG-13', runtime: 119, score: 7.2, pop: 200, av: 'ready', director: 'p-henrik', cast: [['p-elias', 'Jeb Hollis'], ['p-jonah', 'Sam Hollis']], overview: 'Brothers on opposite sides of a range war over a dried-up lake.' },
-  { id: 'm-lighthouse', kind: 'movie', title: 'Lighthouse Protocol', year: 2025, genres: ['Thriller', 'Sci-Fi'], cert: 'PG-13', runtime: 113, score: 7.3, pop: 820, av: 'preparing', progress: 0.42, tier: 'usenet', badges: ['4K', 'HDR10+', 'Atmos'], director: 'p-tobias', cast: [['p-priya', 'Commander Rao'], ['p-theo', 'Ensign Pell']], overview: 'An automated lighthouse begins warning ships about a storm that has not formed yet.' },
+  { id: 'm-lighthouse', kind: 'movie', title: 'Lighthouse Protocol', year: 2025, genres: ['Thriller', 'Sci-Fi'], cert: 'PG-13', runtime: 113, score: 7.3, pop: 820, av: 'preparing', progress: 0.42, badges: ['4K', 'HDR10+', 'Atmos'], director: 'p-tobias', cast: [['p-priya', 'Commander Rao'], ['p-theo', 'Ensign Pell']], overview: 'An automated lighthouse begins warning ships about a storm that has not formed yet.' },
   { id: 'm-wren', kind: 'movie', title: 'Wren & the Weathervane', year: 2021, genres: ['Animation', 'Family', 'Fantasy'], cert: 'PG', runtime: 86, score: 7.4, pop: 420, av: 'ready', badges: ['CC', 'AD'], director: 'p-adaeze', cast: [['p-wes', 'Wren (voice)'], ['p-ingrid', 'North Wind (voice)']], overview: 'A small bird and a rusty weathervane decide which way the wind should blow.' },
   { id: 'm-nadia', kind: 'movie', title: 'Nine Bells for Nadia', year: 2017, genres: ['Romance', 'Drama'], cert: 'PG-13', runtime: 108, score: 7.0, pop: 220, av: 'ondemand', director: 'p-mara', cast: [['p-noor', 'Nadia'], ['p-soren', 'Emil']], overview: 'A bell-ringer and a clockmaker fall in love one hour at a time.' },
   { id: 'm-arithmetic', kind: 'movie', title: 'The Quiet Arithmetic', year: 2022, genres: ['Drama'], cert: 'PG', runtime: 102, score: 7.8, pop: 260, av: 'ready', director: 'p-mara', cast: [['p-hana', 'Professor Ueda'], ['p-theo', 'Leo']], overview: 'A retired mathematician tutors the boy who scratched her car.' },
@@ -127,9 +126,9 @@ const daysFromNow = (d: number) => new Date(NOW.getTime() + d * 86400_000).toISO
 export function seedAvailability(s: Seed): Availability {
   switch (s.av ?? 'ready') {
     case 'ondemand':
-      return { state: 'ondemand', tier: s.tier ?? 'usenet', etaSec: s.tier === 'torrent' ? 600 : 60 };
+      return { state: 'ondemand', etaSec: 60 };
     case 'preparing':
-      return { state: 'preparing', progress: s.progress ?? 0.2, tier: s.tier ?? 'usenet', etaSec: 40 };
+      return { state: 'preparing', progress: s.progress ?? 0.2, etaSec: 40 };
     case 'requested':
       return { state: 'requested' };
     case 'partial':
@@ -148,7 +147,7 @@ function buildSeasons(s: Seed, availability: Availability): Season[] {
   const out: Season[] = [];
   for (let n = 1; n <= (s.seasons ?? 0); n++) {
     // Orbit Nine is "partial": its newest season is on demand
-    const seasonAv: Availability = availability.state === 'partial' && n === s.seasons ? { state: 'ondemand', tier: 'usenet', etaSec: 60 } : availability.state === 'partial' ? { state: 'ready' } : availability;
+    const seasonAv: Availability = availability.state === 'partial' && n === s.seasons ? { state: 'ondemand', etaSec: 60 } : availability.state === 'partial' ? { state: 'ready' } : availability;
     const episodes: Episode[] = [];
     for (let e = 1; e <= (s.eps ?? 6); e++) {
       const idx = (n * 7 + e * 3 + s.title.length) % EP_WORDS.length;
@@ -252,8 +251,8 @@ export function buildSports(): SportsEvent[] {
   const at = (h: number) => new Date(NOW.getTime() + h * 3600_000).toISOString();
   return [
     { id: 'e-nightrace', league: 'Continental Racing Series', title: 'Night Race · Harbour Circuit', startsAt: at(-0.5), status: 'live', art: proc('e-nightrace', 'Night Race', 'still'), availability: { state: 'ready' } },
-    { id: 'e-coastal', league: 'Coastal Football League', title: 'Harbour City vs Lakeshore', startsAt: at(2), status: 'upcoming', art: proc('e-coastal', 'Harbour City vs Lakeshore', 'still'), availability: { state: 'ondemand', tier: 'usenet' } },
-    { id: 'e-open', league: 'Meridian Open (tennis)', title: 'Women’s Final', startsAt: at(26), status: 'upcoming', art: proc('e-open', 'Meridian Open', 'still'), availability: { state: 'ondemand', tier: 'usenet' } },
+    { id: 'e-coastal', league: 'Coastal Football League', title: 'Harbour City vs Lakeshore', startsAt: at(2), status: 'upcoming', art: proc('e-coastal', 'Harbour City vs Lakeshore', 'still'), availability: { state: 'ondemand' } },
+    { id: 'e-open', league: 'Meridian Open (tennis)', title: 'Women’s Final', startsAt: at(26), status: 'upcoming', art: proc('e-open', 'Meridian Open', 'still'), availability: { state: 'ondemand' } },
     { id: 'e-cup', league: 'Prairie Cup (cycling)', title: 'Stage 9 · Granite Pass', startsAt: at(-30), status: 'replay', art: proc('e-cup', 'Prairie Cup', 'still'), availability: { state: 'ready' } },
     { id: 'e-nightrace-q', league: 'Continental Racing Series', title: 'Night Race · Qualifying', startsAt: at(-26), status: 'replay', art: proc('e-nightrace-q', 'Qualifying', 'still'), availability: { state: 'ready' } },
   ];

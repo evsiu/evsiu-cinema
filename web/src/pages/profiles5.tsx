@@ -802,8 +802,9 @@ export function ProfileEditorPage() {
     [!!list],
   );
   useBackHandler(() => nav(-1));
-  if (error) return <ErrorNote error={error} />;
-  if (!list) return <Spinner />;
+  // the two-factor prompt must render while the list is still loading: that is exactly when it is asked for
+  if (error) return <><ErrorNote error={error} />{prompt}</>;
+  if (!list) return <><Spinner />{prompt}</>;
   if (editing && !existing)
     return <ErrorNote error={new Error("Unknown profile")} />;
   const save = async () => {

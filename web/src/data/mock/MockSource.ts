@@ -15,7 +15,7 @@ import { correctQuery } from '../../../../shared/search/fuzzy';
 import { parseQuery } from '../../../../shared/search/parse';
 import { rankAndGroup } from '../../../../shared/search/rank';
 import {
-  DEFAULT_SETTINGS, type AppNotification, type Availability, type BrowseFilters, type CinemaSource, type Download, type Episode, type Genre,
+  DEFAULT_SETTINGS, type AppNotification, type Availability, type BrowseFilters, type CinemaSource, type Episode, type Genre,
   type BrowseResult, type HomeData, type LiveChannel, type PlaybackSession, type Person, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults,
   type ServicePage, type Settings, type SportsEvent, type TitleDetail, type TitleKind, type TitleSummary, type Lane, type QualityLane, type RemoteCommand, type RemoteDevice, type WatchTogether, type WarmInfo,
   type AdminProfile, type AuditEntry, type CreatedInvite, type Invite, type InvitePublic, type LedgerExportFile, type NewProfileInput, type ProfileLimits, type ProfilePatch, type ProtectedTitleView,
@@ -34,6 +34,7 @@ import type { IndexEntry } from '../../../../shared/search/local-index';
 import { describeQualityPath, planPlayback, audioLabel, codecLabel, rangeLabel, resLabel, type SourceInfo } from '../../../../shared/quality/path';
 import { LINE_PROFILES, planStart, syntheticTrace, type LineProfile } from '../../../../shared/quality/smartstart';
 import { applyStreamingQuality, type MediaCaps } from '../../../../shared/quality/caps';
+import { effectivePrefs } from '../../../../shared/title-prefs';
 import { currentCaps } from '../../quality/detect';
 import { MockTogether } from './together';
 import { upNextRow } from '../../../../shared/upnext';
@@ -84,7 +85,6 @@ interface ProfileState {
   ratings: Record<string, Rating>;
   hiddenContinue: string[];
   recent: string[];
-  downloads: Download[];
   notifications: AppNotification[];
   settings: Settings;
 }
@@ -215,7 +215,7 @@ export class MockSource implements CinemaSource {
   private useProfile(p: Profile) {
     this.profile = p;
     const fresh: ProfileState = {
-      resume: {}, played: [], myList: [], ratings: {}, hiddenContinue: [], recent: [], downloads: [], notifications: [], settings: { ...DEFAULT_SETTINGS },
+      resume: {}, played: [], myList: [], ratings: {}, hiddenContinue: [], recent: [], notifications: [], settings: { ...DEFAULT_SETTINGS },
     };
     const st = load<ProfileState | null>(`state.${p.id}`, null);
     this.st = st ? { ...fresh, ...st, settings: { ...DEFAULT_SETTINGS, ...st.settings } } : this.seedState(p, fresh);
@@ -716,33 +716,22 @@ export class MockSource implements CinemaSource {
     const job: Job = { titleId: t.id, events: [], listeners: new Set(), done: false };
     const key = lane === 'best' ? `${t.id}#best` : t.id;
     this.jobs.set(key, job);
-    // the Best-quality lane is the 4K server (Radarr 4K): remuxes are big, so it's the slow path
-    const torrent = lane === 'best' || (t.availability.tier ?? 'usenet') === 'torrent';
+    // the Best-quality lane is the 4K server: bigger releases, same Usenet path
     const quality = lane === 'best' ? '2160p Remux · TrueHD Atmos (4K server)' : (t.badges ?? []).includes('4K') ? '2160p WEB-DL HDR' : '1080p WEB-DL';
-    const size = t.source?.sizeGb ?? 12;
     type Stage = [number, PrepareEvent];
-    const stages: Stage[] = torrent
-      ? [
-          [0, { step: 'requested', progress: 0.04, message: 'Requested · approved automatically', tier: 'torrent', etaSec: 600 }],
-          [2500, { step: 'searching', progress: 0.1, message: 'Searching indexers (Prowlarr) · 14 indexers', tier: 'torrent' }],
-          [7000, { step: 'found', progress: 0.2, message: `No Usenet release · torrent found · ${quality} · ${size} GB · 31 seeders`, tier: 'torrent', etaSec: 300 }],
-          ...[0.3, 0.42, 0.55, 0.67, 0.78, 0.88].map((p, i): Stage => [10000 + i * 3500, { step: 'downloading', progress: p, message: `Downloading via qBittorrent · ${Math.round(((p - 0.2) / 0.7) * 100)}%`, tier: 'torrent', etaSec: Math.round((6 - i) * 25) }]),
-          [32000, { step: 'library', progress: 0.95, message: 'Imported · Jellyfin library scan', tier: 'torrent', etaSec: 5 }],
-          [35000, { step: 'ready', progress: 1, message: 'Ready', tier: 'torrent' }],
-        ]
-      : [
-          [0, { step: 'requested', progress: 0.05, message: 'Requested · approved automatically', tier: 'usenet', etaSec: 20 }],
-          [2500, { step: 'searching', progress: 0.18, message: 'Searching indexers (Prowlarr) · 9 Usenet indexers', tier: 'usenet', etaSec: 17 }],
-          [6500, { step: 'found', progress: 0.38, message: `Release found (Usenet) · ${quality} · ${size} GB`, tier: 'usenet', etaSec: 12 }],
-          [11500, { step: 'mounted', progress: 0.7, message: 'Mounted via NzbDav · streaming, no download needed', tier: 'usenet', etaSec: 6 }],
-          [15500, { step: 'library', progress: 0.9, message: 'Added to Jellyfin library', tier: 'usenet', etaSec: 2 }],
-          [18500, { step: 'ready', progress: 1, message: 'Ready', tier: 'usenet' }],
-        ];
+    const stages: Stage[] = [
+      [0, { step: 'requested', progress: 0.05, message: 'Requested', etaSec: 20 }],
+      [2500, { step: 'searching', progress: 0.18, message: 'Finding a source', etaSec: 17 }],
+      [6500, { step: 'found', progress: 0.38, message: `Source found · ${quality}`, etaSec: 12 }],
+      [11500, { step: 'mounted', progress: 0.7, message: 'Connected · ready to stream', etaSec: 6 }],
+      [15500, { step: 'library', progress: 0.9, message: 'Added to your library', etaSec: 2 }],
+      [18500, { step: 'ready', progress: 1, message: 'Ready' }],
+    ];
     const startAt = stages.findIndex(([, e]) => e.progress >= from);
     const base = stages[Math.max(0, startAt)][0];
     const emit = (e: PrepareEvent) => {
       job.events.push(e);
-      if (e.step !== 'ready' && lane === 'now') this.applyAvailability(t.id, { state: 'preparing', progress: e.progress, tier: e.tier, etaSec: e.etaSec }, false);
+      if (e.step !== 'ready' && lane === 'now') this.applyAvailability(t.id, { state: 'preparing', progress: e.progress, etaSec: e.etaSec }, false);
       for (const l of job.listeners) l(e);
     };
     for (const [ms, e] of stages.slice(Math.max(0, startAt))) {
@@ -814,7 +803,7 @@ export class MockSource implements CinemaSource {
         ];
     const playSessionId = `mock-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     // the mock NAS keeps everything on the NzbDav/rclone mount (as in this homelab), so every play warms the cache
-    const capMbps = applyStreamingQuality(currentCaps(), opts.extra === 'trailer' ? 'auto' : this.getSettings().quality, opts.maxBitrateMbps).maxBitrateMbps;
+    const capMbps = applyStreamingQuality(currentCaps(), opts.extra === 'trailer' ? 'auto' : effectivePrefs(this.getSettings(), titleId).quality, opts.maxBitrateMbps).maxBitrateMbps;
     const q = this.qualityFor(t, opts.lane ?? 'now', capMbps, opts.burnInSubtitles);
     const runtime = (t.runtimeMin ?? 100) * 60;
     const avg = q.bitrateMbps ?? 8;
@@ -937,7 +926,7 @@ export class MockSource implements CinemaSource {
         lossless: ['truehd', 'dts'].includes(src.audio.codec),
       };
     };
-    const bestAv: QualityLane['availability'] = this.bestReady(t) ? { state: 'ready' } : this.jobs.has(`${t.id}#best`) ? { state: 'preparing', progress: 0.3, tier: 'torrent' } : { state: 'ondemand', tier: 'torrent', etaSec: 1800, note: '4K server · ~30 min' };
+    const bestAv: QualityLane['availability'] = this.bestReady(t) ? { state: 'ready' } : this.jobs.has(`${t.id}#best`) ? { state: 'preparing', progress: 0.3 } : { state: 'ondemand', etaSec: 1800, note: '4K server · ~30 min' };
     return [mk('now', 'Play now', t.availability), mk('best', 'Best quality', bestAv)];
   }
 
@@ -1126,27 +1115,6 @@ export class MockSource implements CinemaSource {
       this.st.settings = s;
       this.persist();
     } else save('settings.anon', s);
-  }
-  getDownloads(): Download[] {
-    return this.st?.downloads ?? [];
-  }
-  queueDownload(d: Omit<Download, 'progress' | 'state'>): void {
-    if (!this.st || this.st.downloads.some((x) => x.titleId === d.titleId && x.episodeId === d.episodeId)) return;
-    const item: Download = { ...d, progress: 0, state: 'downloading' };
-    this.st.downloads.push(item);
-    this.persist();
-    const tick = () => {
-      item.progress = Math.min(1, item.progress + 0.2);
-      item.state = item.progress >= 1 ? 'done' : 'downloading';
-      this.persist();
-      if (item.progress < 1) setTimeout(tick, 600 / this.speed);
-    };
-    setTimeout(tick, 600 / this.speed);
-  }
-  removeDownload(titleId: string, episodeId?: string): void {
-    if (!this.st) return;
-    this.st.downloads = this.st.downloads.filter((d) => !(d.titleId === titleId && d.episodeId === episodeId));
-    this.persist();
   }
   notifications(): AppNotification[] {
     return this.st?.notifications ?? [];

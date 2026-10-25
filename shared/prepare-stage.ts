@@ -65,7 +65,6 @@ export interface StageResult {
   progress?: number;
   etaSec?: number;
   stalled: boolean;
-  tier?: 'usenet' | 'torrent';
 }
 
 const t = (s?: string | null) => (s ? Date.parse(s) || 0 : 0);
@@ -101,7 +100,6 @@ export function arrTimeLeft(s?: string | null): number | undefined {
   return parseTimeLeft((s ?? undefined)?.replace(/\.\d+$/, ''));
 }
 
-const tierOf = (p?: string | null): 'usenet' | 'torrent' | undefined => (p === 'usenet' ? 'usenet' : p === 'torrent' ? 'torrent' : undefined);
 const app = (s: ArrSnapshot) => (s.app === 'radarr' ? 'Radarr' : 'Sonarr');
 
 export function stageFromArr(s: ArrSnapshot): StageResult | null {
@@ -109,38 +107,36 @@ export function stageFromArr(s: ArrSnapshot): StageResult | null {
   // ---- something is in the download queue: the most advanced item speaks ----
   const q = [...s.queue].sort((a, b) => (RANK[b.trackedDownloadState ?? ''] ?? 2) - (RANK[a.trackedDownloadState ?? ''] ?? 2))[0];
   if (q) {
-    const tier = tierOf(q.protocol);
     const st = q.trackedDownloadState ?? '';
     const why = q.statusMessages?.flatMap((m) => m.messages ?? []).find(Boolean) ?? q.errorMessage ?? '';
-    if (st === 'importing' || st === 'importPending' || st === 'imported') return { stage: 'importing', message: 'Downloaded · importing into the library', progress: 0.9, stalled: false, tier };
-    if (st === 'importBlocked') return { stage: 'import-blocked', message: `Downloaded, but ${app(s)} can’t import it${why ? `: ${why}` : ''}`, progress: 0.88, stalled: true, tier };
+    if (st === 'importing' || st === 'importPending' || st === 'imported') return { stage: 'importing', message: 'Almost there · adding it to your library', progress: 0.9, stalled: false };
+    if (st === 'importBlocked') return { stage: 'import-blocked', message: `Found, but ${app(s)} can’t add it to the library${why ? `: ${why}` : ''}`, progress: 0.88, stalled: true };
     if (st === 'failedPending' || st === 'failed' || q.status === 'failed')
-      return { stage: 'failed-download', message: `That release failed${why ? ` (${why})` : ''} · ${app(s)} is trying another`, progress: 0.3, stalled: false, tier };
-    if (q.status === 'downloadClientUnavailable') return { stage: 'downloader-down', message: 'The download client isn’t answering (NzbDav / qBittorrent) · it resumes when it’s back', progress: 0.3, stalled: true, tier };
-    if (q.status === 'delay') return { stage: 'delayed', message: 'Waiting a little for a better release (delay profile)', progress: 0.25, stalled: false, tier };
-    if (q.status === 'queued' || q.status === 'paused') return { stage: 'queued', message: q.status === 'paused' ? 'Release found · paused in the download client' : 'Release found · queued in the download client', progress: 0.3, stalled: q.status === 'paused', tier };
+      return { stage: 'failed-download', message: `That release failed${why ? ` (${why})` : ''} · ${app(s)} is trying another`, progress: 0.3, stalled: false };
+    if (q.status === 'downloadClientUnavailable') return { stage: 'downloader-down', message: 'The loader isn’t answering (NzbDav) · it resumes when it’s back', progress: 0.3, stalled: true };
+    if (q.status === 'delay') return { stage: 'delayed', message: 'Waiting a little for a better source', progress: 0.25, stalled: false };
+    if (q.status === 'queued' || q.status === 'paused') return { stage: 'queued', message: q.status === 'paused' ? 'Source found · paused' : 'Source found · waiting its turn', progress: 0.3, stalled: q.status === 'paused' };
     const size = q.size ?? 0;
     const pct = size > 0 ? Math.max(0, Math.min(1, 1 - (q.sizeleft ?? size) / size)) : 0;
     const eta = arrTimeLeft(q.timeleft);
     return {
       stage: 'downloading',
-      message: `${tier === 'usenet' ? 'Fetching from Usenet' : tier === 'torrent' ? 'Downloading (torrent)' : 'Downloading'} · ${Math.round(pct * 100)}%${q.status === 'warning' && why ? ` · ${why}` : ''}`,
+      message: `Loading · ${Math.round(pct * 100)}%${q.status === 'warning' && why ? ` · ${why}` : ''}`,
       progress: 0.3 + pct * 0.55,
       etaSec: eta,
       stalled: false,
-      tier,
     };
   }
   const since = Math.max(t(s.search?.queued), t(s.search?.started)) || s.now - 15 * 60_000;
   const grabbed = s.history.filter((h) => h.eventType === 'grabbed' && t(h.date) >= since - 60_000).sort((a, b) => t(b.date) - t(a.date))[0];
   const failed = s.history.find((h) => h.eventType === 'downloadFailed' && t(h.date) >= since - 60_000);
   // grabbed, not in the queue yet (the download client is taking it)
-  if (grabbed && (!failed || t(failed.date) < t(grabbed.date))) return { stage: 'grabbed', message: 'Release grabbed · handing it to the download client', progress: 0.28, stalled: false };
+  if (grabbed && (!failed || t(failed.date) < t(grabbed.date))) return { stage: 'grabbed', message: 'Source chosen · starting', progress: 0.28, stalled: false };
   // ---- nothing downloading: why? ----
   const down = indexersDown(s.health);
   if (down) return { stage: 'indexers-down', message: `Your indexers aren’t answering, so nothing can be found right now${down.message ? ` (${down.message})` : ''}`, progress: 0.18, stalled: true };
   const dc = clientDown(s.health);
-  if (dc) return { stage: 'downloader-down', message: `The download client isn’t answering${dc.message ? ` (${dc.message})` : ''}`, progress: 0.18, stalled: true };
+  if (dc) return { stage: 'downloader-down', message: `The loader isn’t answering${dc.message ? ` (${dc.message})` : ''}`, progress: 0.18, stalled: true };
   const c = s.search;
   if (c && (c.status === 'queued' || c.status === 'started')) {
     const n = activeIndexers(c.message);
@@ -153,14 +149,14 @@ export function stageFromArr(s: ArrSnapshot): StageResult | null {
   return { stage: 'searching', message: 'Searching indexers', progress: 0.18, stalled: false };
 }
 
-const RANK_STEP: Record<PrepareStep, number> = { requested: 0, searching: 1, found: 2, mounted: 3, downloading: 3, library: 4, ready: 5, failed: 5 };
+const RANK_STEP: Record<PrepareStep, number> = { requested: 0, searching: 1, found: 2, mounted: 3, library: 4, ready: 5, failed: 5 };
 
 const STEP: Record<PrepareStage, PrepareStep | null> = {
   searching: 'searching',
   grabbed: 'found',
   queued: 'found',
   delayed: 'searching',
-  downloading: 'downloading',
+  downloading: 'found',
   importing: 'library',
   'import-blocked': 'library',
   'failed-download': null,
@@ -172,11 +168,10 @@ const STEP: Record<PrepareStage, PrepareStep | null> = {
 /** Overlay the arr stage on the event Seerr + Jellyfin produced (never downgrades a ready/failed/requested event). */
 export function withStage(ev: PrepareEvent, st: StageResult | null): PrepareEvent {
   if (!st || ev.step === 'ready' || ev.step === 'failed' || ev.step === 'requested') return ev;
-  const tier = st.tier ?? ev.tier;
   let step = STEP[st.stage] ?? ev.step;
   // NzbDav: a "download" is the release being mounted; a usenet item at ~100 % is streamable already
-  if (st.stage === 'downloading') step = tier === 'usenet' ? ((st.progress ?? 0) >= 0.84 ? 'mounted' : 'found') : 'downloading';
+  if (st.stage === 'downloading') step = (st.progress ?? 0) >= 0.84 ? 'mounted' : 'found';
   // never step backwards: Seerr already saw a download / the library scan (Radarr's queue can lag or be cleared)
   if (RANK_STEP[step] < RANK_STEP[ev.step]) return ev;
-  return { ...ev, step, stage: st.stage, stalled: st.stalled, message: st.message, progress: Math.max(ev.progress, st.progress ?? 0), etaSec: st.etaSec ?? ev.etaSec, tier };
+  return { ...ev, step, stage: st.stage, stalled: st.stalled, message: st.message, progress: Math.max(ev.progress, st.progress ?? 0), etaSec: st.etaSec ?? ev.etaSec };
 }

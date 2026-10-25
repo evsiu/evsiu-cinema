@@ -1,3 +1,4 @@
+import { effectivePrefs, withTitlePref } from '../../../shared/title-prefs';
 import type Hls from 'hls.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -32,7 +33,7 @@ import { nextPrewarmDue } from '../../../shared/prewarm';
 // consecutive autoplayed episodes, for "Still watching?"
 let autoplayStreak = 0;
 
-type Phase = 'loading' | 'confirm-get' | 'preparing' | 'measuring' | 'smart' | 'buffering' | 'resume' | 'playing' | 'error';
+type Phase = 'loading' | 'preparing' | 'measuring' | 'smart' | 'buffering' | 'resume' | 'playing' | 'error';
 
 const w = window as unknown as Record<string, unknown>;
 
@@ -49,8 +50,6 @@ export default function PlayerPage() {
   const lane: Lane = (qs.get('lane') as Lane | null) ?? settings.defaultLane ?? 'now';
   const nav = useNavigate();
   const [phase, setPhase] = useState<Phase>('loading');
-  const confirmGet = useRef<((ok: boolean) => void) | null>(null);
-  useInitialFocus(phase === 'confirm-get' ? 'GETCONFIRM-yes' : null, [phase]);
   const [title, setTitle] = useState<TitleDetail | null>(null);
   const [session, setSession] = useState<PlaybackSession | null>(null);
   const [error, setError] = useState('');
@@ -216,16 +215,7 @@ export default function PlayerPage() {
         setTitle(t);
         const { ep, ready } = readyIn(t);
         if (ready) return begin();
-        // round 9 (Edison): nothing is fetched without an explicit Get. Play on a title that isn't on the NAS asks once
-        // ("Get and play now?"); a title already requested / preparing just shows its progress
-        const state = (ep?.availability ?? t.availability).state;
-        if (state === 'ondemand' && new URLSearchParams(location.search).get('get') !== '1') {
-          setPhase('confirm-get');
-          const ok = await new Promise<boolean>((res) => (confirmGet.current = res));
-          confirmGet.current = null;
-          if (!alive) return;
-          if (!ok) return back();
-        }
+        // not on the NAS yet: Play goes straight to the Preparing screen (load / offload — nothing is asked, nothing is "downloaded")
         setPhase('preparing');
         cancel = source.prepare(t, (e) => {
           if (!alive) return;
@@ -308,22 +298,6 @@ export default function PlayerPage() {
       {phase === 'loading' && (
         <div className="player-center">
           <CoonleyRing progress={0.25} size={72} label="Loading" />
-        </div>
-      )}
-      {phase === 'confirm-get' && title && (
-        <div className="player-center get-confirm" data-testid="get-confirm" role="dialog" aria-label="Get and play now?">
-          <h2 className="get-confirm-title">Get and play now?</h2>
-          <p className="get-confirm-body">
-            {title.title} isn’t on your NAS yet. Getting it downloads {title.kind === 'show' ? 'this episode' : 'the film'} from your indexers and starts playing as soon as it’s ready (about a minute).
-          </p>
-          <FocusSection focusKey="GETCONFIRM" className="get-confirm-actions" row>
-            <Focusable className="btn btn-capsule btn-solid" focusKey="GETCONFIRM-yes" onEnter={() => confirmGet.current?.(true)} testId="get-play-confirm">
-              Get &amp; Play
-            </Focusable>
-            <Focusable className="btn btn-pill" focusKey="GETCONFIRM-no" onEnter={() => confirmGet.current?.(false)} testId="get-play-cancel">
-              Cancel
-            </Focusable>
-          </FocusSection>
         </div>
       )}
       {phase === 'preparing' && title && (
@@ -548,9 +522,11 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     return () => ro.disconnect();
   }, []);
   const [scrub, setScrub] = useState<number | null>(null);
-  const [sub, setSub] = useState<number>(() => session.subtitleTracks.find((s) => s.language === settings.defaultSubtitleLang)?.index ?? -1);
+  // this title's own choices (set on its page), else the profile's defaults: audio English, subtitles Off, quality Auto
+  const prefs = effectivePrefs(settings, session.titleId);
+  const [sub, setSub] = useState<number>(() => session.subtitleTracks.find((s) => s.language === prefs.subtitleLang)?.index ?? -1);
   // the track the BFF chose (best this device plays, in the profile's language) — Jellyfin's default track otherwise
-  const [audio, setAudio] = useState<number>(session.audioChoice?.index ?? session.audioTracks.find((a) => a.isDefault)?.index ?? session.audioTracks[0]?.index ?? 0);
+  const [audio, setAudio] = useState<number>(session.audioChoice?.index ?? session.audioTracks.find((a) => a.language === prefs.audioLang)?.index ?? session.audioTracks.find((a) => a.isDefault)?.index ?? session.audioTracks[0]?.index ?? 0);
   const [rate, setRate] = useState(1);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [stillWatching, setStillWatching] = useState(false);
@@ -912,7 +888,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   const nearEnd = session.next && (outro ? t >= outro.startSec : dur - t < 15);
 
   // ---- pre-warm the next episode once the viewer has settled in (90 s, or half of a very short one); only matters
-  // when it isn't on the NAS yet. Early on purpose: a torrent needs the whole current episode's runtime to arrive ----
+  // when it isn't on the NAS yet ----
   useEffect(() => {
     if (prewarmedNext.current || !session.next || !nextPrewarmDue(t, dur)) return;
     prewarmedNext.current = true;
@@ -1050,8 +1026,8 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   };
 
   // Samsung voice remote ("pause", "skip forward 30 seconds", "next episode", "subtitles on") — native/voice.ts
-  const voiceRef = useRef({ seekTo, playNext, setSub, subs: session.subtitleTracks, lang: settings.defaultSubtitleLang });
-  voiceRef.current = { seekTo, playNext, setSub, subs: session.subtitleTracks, lang: settings.defaultSubtitleLang };
+  const voiceRef = useRef({ seekTo, playNext, setSub, subs: session.subtitleTracks, lang: prefs.subtitleLang });
+  voiceRef.current = { seekTo, playNext, setSub, subs: session.subtitleTracks, lang: prefs.subtitleLang };
   useEffect(() => {
     if (!initTizenVoice()) return;
     setVoicePlayer({
@@ -1069,7 +1045,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   const wdtsTimer = useRef<ReturnType<typeof setTimeout>>();
   const whatDidTheySay = () => {
     seekTo((video.current?.currentTime ?? 0) - 10);
-    const pick = session.subtitleTracks.find((s) => s.language === (settings.defaultSubtitleLang || 'en') && s.url) ?? session.subtitleTracks.find((s) => s.url);
+    const pick = session.subtitleTracks.find((s) => s.language === (prefs.subtitleLang === 'off' ? 'en' : prefs.subtitleLang) && s.url) ?? session.subtitleTracks.find((s) => s.url);
     if (!pick) return toast('No subtitles for this title');
     const prev = wdts ? (w.__evsiuWdtsPrev as number) : sub;
     w.__evsiuWdtsPrev = prev;
@@ -1105,18 +1081,19 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     }
   };
 
-  /** Streaming quality from the player: saved as the setting, then the same title restarts at the current position */
+  /** Streaming quality from the player: saved for this title (its page shows the same choice), then it restarts at the current position */
   const switchQuality = async (q: Settings['quality']) => {
     setPanel(null);
-    if (q === settings.quality) return;
+    if (q === prefs.quality) return;
     const pos = video.current?.currentTime ?? 0;
-    setSettings({ ...settingsRef.current, quality: q });
+    const before = settingsRef.current;
+    setSettings(withTitlePref(before, session.titleId, { quality: q }));
     try {
       const s = await source.startPlayback(session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, audioIndex: audio, lane: session.lane });
       onSession({ ...s, startSec: pos });
       toast(`Quality: ${QUALITY_LABEL[q ?? 'auto']}`);
     } catch (e) {
-      setSettings({ ...settingsRef.current, quality: settings.quality });
+      setSettings(before);
       toast(`Couldn’t change the quality — ${(e as Error).message || 'try again'}`, 'err');
     }
   };
@@ -1530,7 +1507,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
           <Focusable className="vp-btn" label="Who’s on screen" onEnter={() => openPanel('cast')} testId="vp-cast" title="Cast">
             <Icon name="people" size={24} />
           </Focusable>
-          <Focusable className={`vp-btn${settings.quality && settings.quality !== 'auto' ? ' on' : ''}`} label={`Quality: ${QUALITY_LABEL[settings.quality ?? 'auto']}`} onEnter={() => openPanel('quality')} testId="vp-quality" title="Quality">
+          <Focusable className={`vp-btn${prefs.quality !== 'auto' ? ' on' : ''}`} label={`Quality: ${QUALITY_LABEL[prefs.quality]}`} onEnter={() => openPanel('quality')} testId="vp-quality" title="Quality">
             <Icon name="hd" size={24} />
           </Focusable>
           <Focusable className="vp-btn" label="Playback speed" onEnter={() => openPanel('speed')} testId="vp-speed" title="Speed">
@@ -1713,7 +1690,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
           <div className="vp-panel-col">
             <h3>Quality</h3>
             {(['auto', '1080p', '720p', 'original'] as const).map((q, i) => {
-              const on = (settings.quality ?? 'auto') === q;
+              const on = prefs.quality === q;
               return (
                 <Focusable key={q} focusKey={i === 0 ? 'PANEL-first' : undefined} className={`vp-opt${on ? ' on' : ''}`} selected={on} onEnter={() => void switchQuality(q)} testId={`quality-${q}`}>
                   <Icon name={on ? 'check' : 'ring'} size={16} /> {QUALITY_LABEL[q]}

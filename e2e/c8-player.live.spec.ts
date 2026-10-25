@@ -11,11 +11,9 @@
 // e2e/live.spec.ts afterwards — is not changed.
 import { expect, test, type Page } from '@playwright/test';
 
-/** Play on the title page; an On-demand title asks first (round 9: "Get and play now?") — answer Get & Play */
+/** Play on the title page (an On-demand title goes straight to the Preparing screen) */
 async function playTitle(page: Page) {
   await page.getByTestId('title-play').click();
-  const ask = page.getByTestId('get-play-confirm');
-  if (await ask.waitFor({ timeout: 2500 }).then(() => true, () => false)) await ask.click();
 }
 
 

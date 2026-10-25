@@ -83,8 +83,8 @@ test('D-pad: arrows move focus across rows; Enter opens a title; Backspace goes 
   await shot(page, '04-home-dpad-top10-1080');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/title\//);
-  // round 9: a title that isn't on the NAS focuses its explicit Get; one that is focuses Play
-  await expect(page.locator('[data-testid="title-play"][data-focused="true"], [data-testid="title-get"][data-focused="true"]')).toHaveCount(1);
+  // Play is always the first focus on a title page
+  await expect(page.locator('[data-testid="title-play"][data-focused="true"]')).toHaveCount(1);
   await page.keyboard.press('Backspace');
   await expect(page.getByTestId('home')).toBeVisible();
   // focus is restored to where we were (Top 10); going up through the rows and the hero reaches the glass tab bar
@@ -231,9 +231,6 @@ test('search "hana morikawa" → person → On-demand title → Play → Prepari
   await expect(page.getByText(/On demand · ~1 min/).first()).toBeVisible();
   await shot(page, '15-title-ondemand-1080');
   await page.getByTestId('title-play').click();
-  // round 9: nothing is fetched without asking — "Get and play now?" → Get & Play
-  await expect(page.getByTestId('get-confirm')).toBeVisible();
-  await page.getByTestId('get-play-confirm').click();
   const prep = page.getByTestId('prepare');
   await expect(prep).toBeVisible();
   const seen = new Set<string>();

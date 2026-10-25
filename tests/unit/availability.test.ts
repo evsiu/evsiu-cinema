@@ -59,10 +59,9 @@ describe('poll status → prepare pipeline step', () => {
   it('maps each phase', () => {
     expect(prepareEventFrom({ state: 'requested' }, false).step).toBe('requested');
     expect(prepareEventFrom({ state: 'preparing', progress: 0.1 }, false).step).toBe('searching');
-    expect(prepareEventFrom({ state: 'preparing', progress: 0.4 }, true, 'usenet').step).toBe('found');
-    expect(prepareEventFrom({ state: 'preparing', progress: 0.4 }, true, 'torrent').step).toBe('downloading');
+    expect(prepareEventFrom({ state: 'preparing', progress: 0.4 }, true).step).toBe('found');
     expect(prepareEventFrom({ state: 'preparing', progress: 0.995 }, true).step).toBe('mounted');
-    expect(prepareEventFrom({ state: 'preparing', progress: 0.99 }, true, 'usenet').step).toBe('mounted');
+    expect(prepareEventFrom({ state: 'preparing', progress: 0.99 }, true).step).toBe('mounted');
     expect(prepareEventFrom({ state: 'preparing', note: 'Adding to library', progress: 0.95 }, false).step).toBe('library');
     expect(prepareEventFrom({ state: 'ready' }, false)).toMatchObject({ step: 'ready', progress: 1 });
     expect(prepareEventFrom({ state: 'unavailable', note: 'Declined' }, false)).toMatchObject({ step: 'failed', message: 'Declined' });
@@ -71,8 +70,8 @@ describe('poll status → prepare pipeline step', () => {
     const seq = [
       prepareEventFrom({ state: 'requested' }, false),
       prepareEventFrom({ state: 'preparing', progress: 0.1 }, false),
-      prepareEventFrom({ state: 'preparing', progress: 0.3 }, true, 'usenet'),
-      prepareEventFrom({ state: 'preparing', progress: 0.99 }, true, 'usenet'),
+      prepareEventFrom({ state: 'preparing', progress: 0.3 }, true),
+      prepareEventFrom({ state: 'preparing', progress: 0.99 }, true),
       prepareEventFrom({ state: 'preparing', progress: 0.95, note: 'Adding to library' }, true),
       prepareEventFrom({ state: 'ready' }, true),
     ].map((e) => e.progress);

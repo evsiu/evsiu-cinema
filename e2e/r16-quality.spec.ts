@@ -41,3 +41,37 @@ test('title page: quality chips change the saved streaming quality', async ({ pa
   await page.reload();
   await expect(page.getByTestId('title-quality-720p')).toHaveClass(/on/);
 });
+
+test('title page: audio / subtitle / quality are per title; the profile defaults stay English / Off / Auto', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/settings');
+  await expect(page.getByTestId('setting-defaultAudioLang')).toContainText('English');
+  await expect(page.getByTestId('setting-defaultSubtitleLang')).toContainText('Off');
+  await page.goto('/title/movie/m-meridian');
+  await expect(page.getByTestId('title-audioLang-en')).toHaveClass(/on/);
+  await expect(page.getByTestId('title-subtitleLang-off')).toHaveClass(/on/);
+  await page.getByTestId('title-audioLang-es').click();
+  await page.getByTestId('title-subtitleLang-en').click();
+  await page.getByTestId('title-quality-1080p').click();
+  await expect(page.getByTestId('title-audioLang-es')).toHaveClass(/on/);
+  await expect(page.getByTestId('pref-reset')).toBeVisible();
+  // another title is untouched
+  await page.goto('/title/movie/m-glasshouse');
+  await expect(page.getByTestId('title-audioLang-en')).toHaveClass(/on/);
+  await expect(page.getByTestId('title-quality-auto')).toHaveClass(/on/);
+  // the choice survives a reload, and the player starts with it: Spanish audio, English subtitles on
+  await page.goto('/title/movie/m-meridian');
+  await expect(page.getByTestId('title-audioLang-es')).toHaveClass(/on/);
+  await page.getByTestId('pref-reset').click();
+  await expect(page.getByTestId('title-audioLang-en')).toHaveClass(/on/);
+  await expect(page.getByTestId('pref-reset')).toHaveCount(0);
+});
+
+test('profile default language is per profile: changing Audio language in Settings moves every title without an override', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/settings');
+  await page.getByTestId('setting-defaultAudioLang').click(); // English → Spanish
+  await expect(page.getByTestId('setting-defaultAudioLang')).toContainText('Spanish');
+  await page.goto('/title/movie/m-meridian');
+  await expect(page.getByTestId('title-audioLang-es')).toHaveClass(/on/);
+});

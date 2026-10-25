@@ -48,7 +48,7 @@ export interface BrandDef {
 export const BRANDS: readonly BrandDef[] = [
   { id: 'disney', label: 'Disney+', tagline: 'Where the stories you grew up on live', kind: 'service', logo: '/1edZOYAfoyZyZ3rklNSiUpXX30Q.png', service: 'disney', collections: ['disney-animation', 'toy-story'], kids: true,
     look: { accent: '#5b8cff', deep: '#0b1442', motif: 'sparkle', align: 'center', lettering: 'jost' } },
-  { id: 'marvel', label: 'Marvel', tagline: 'Assemble — in release order', kind: 'franchise', logo: '/hUzeosd33nzE5MCNsZxCGEKTXaQ.png', collections: ['mcu', 'marvel-studios', 'superhero'],
+  { id: 'marvel', label: 'Marvel Studios', tagline: 'Assemble — in release order', kind: 'franchise', logo: '/hUzeosd33nzE5MCNsZxCGEKTXaQ.png', collections: ['mcu', 'marvel-studios', 'superhero'],
     look: { accent: '#ff3b30', deep: '#2a0508', motif: 'halftone', align: 'left', lettering: 'condensed' } },
   { id: 'pixar', label: 'Pixar', tagline: 'To infinity, and every feeling in between', kind: 'studio', logo: '/1TjvGVDMYsj6JBxOAkUHpPEwLf7.png', collections: ['pixar', 'toy-story'], kids: true,
     look: { accent: '#4fc3ff', deep: '#0a3a66', motif: 'clouds', align: 'center', lettering: 'jost' } },
@@ -70,7 +70,7 @@ export const BRANDS: readonly BrandDef[] = [
     look: { accent: '#3b82ff', deep: '#06143a', motif: 'peaks', align: 'left', lettering: 'plex' } },
   { id: 'peacock', label: 'Peacock', tagline: 'Spread your feathers', kind: 'service', logo: '/gIAcGTjKKr0KOHL5s4O36roJ8p7.png', service: 'peacock', collections: [],
     look: { accent: '#ffb000', deep: '#120a1f', motif: 'feathers', align: 'center', lettering: 'jost' } },
-  { id: 'dc', label: 'DC', tagline: 'Gotham, Metropolis and the multiverse', kind: 'franchise', logo: '/2Tc1P3Ac8M479naPp1kYT3izLS5.png', collections: ['dc', 'superhero'],
+  { id: 'dc', label: 'DC Studios', tagline: 'Gotham, Metropolis and the multiverse', kind: 'franchise', logo: '/2Tc1P3Ac8M479naPp1kYT3izLS5.png', collections: ['dc', 'superhero'],
     look: { accent: '#4d8dff', deep: '#050a1c', motif: 'skyline', align: 'left', lettering: 'condensed' } },
   { id: 'ghibli', label: 'Studio Ghibli', tagline: 'Hand-drawn wonder from Japan', kind: 'studio', logo: '/uFuxPEZRUcBTEiYIxjHJq62Vr77.png', collections: ['ghibli', 'anime'], kids: true,
     look: { accent: '#7ed6a4', deep: '#0c2a26', motif: 'watercolor', align: 'center', lettering: 'serif' } },

@@ -65,7 +65,6 @@ const CollectionsHubPage = route(loadCollections, 'CollectionsHubPage');
 const CuratedCollectionPage = route(loadCollections, 'CuratedCollectionPage');
 const MyListPage = route(loadMisc, 'MyListPage');
 const SportsPage = route(loadMisc, 'SportsPage');
-const DownloadsPage = route(loadMisc, 'DownloadsPage');
 // round 5: profiles / invites / settings sections and Live TV are their own chunks
 const loadProfiles5 = () => import('./pages/profiles5');
 const loadLive = () => import('./pages/live');
@@ -81,7 +80,6 @@ registerChunk('/settings', SettingsPage.preload);
 registerChunk('/live', LivePage.preload);
 registerChunk('/mylist', MyListPage.preload);
 registerChunk('/sports', SportsPage.preload);
-registerChunk('/downloads', DownloadsPage.preload);
 registerChunk('/browse', BrowsePage.preload);
 registerChunk('/genre/', GenrePage.preload);
 registerChunk('/title/', TitlePage.preload);
@@ -192,7 +190,6 @@ function Shell() {
             <Route path="/play/:id" element={<PlayerPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/settings/picture" element={<ChangePicturePage />} />
-            <Route path="/downloads" element={<DownloadsPage />} />
             <Route path="/multiview" element={<MultiviewPage />} />
             <Route path="/remote" element={<RemotePage />} />
             <Route path="/collection/:id" element={<CollectionPage />} />

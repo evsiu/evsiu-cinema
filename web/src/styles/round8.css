@@ -349,7 +349,6 @@
   padding: 1.4rem 0 2rem;
 }
 .page > .empty-state,
-.downloads-page .empty-state,
 .mylist-page .empty-state {
   padding-left: var(--gutter);
   padding-right: var(--gutter);
@@ -686,3 +685,11 @@ html.kbd .vp-skip.is-focused {
 
 /* title page: quick streaming-quality pick (round 16) */
 .quality-chips { display: flex; align-items: center; gap: 0.8rem; margin-top: 1.2rem; flex-wrap: wrap; }
+
+/* ---------- round 16: language + quality on a title page ---------- */
+.playback-prefs { display: flex; flex-direction: column; gap: 0.2rem; }
+.playback-prefs .quality-chips { margin-top: 0.7rem; gap: 0.5rem; }
+.playback-prefs .pref-label { min-width: 6.2rem; }
+.playback-prefs .pref-note { margin: 0.7rem 0 0; }
+.playback-prefs + .title-collection,
+.title-section .playback-prefs + .title-collection { margin-top: 1.1rem; }

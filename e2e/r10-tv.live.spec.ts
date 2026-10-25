@@ -94,12 +94,9 @@ test('TV: Up from a title’s buttons never lands on the hidden top bar', async 
   });
   expect(f).not.toBeNull();
   expect(f!.w).toBeGreaterThan(0); // something visible has focus (the hero's buttons or the sidebar)
-  // and Right from the first button reaches its neighbour (the focused button's scale no longer hides it): Get → Play
-  // while Ashfall is On demand, Play → the next button once an earlier test got it
+  // and Right from the first button reaches its neighbour (the focused button's scale no longer hides it)
   await page.goto('/title/movie/tmdb-movie-900002?layout=tv');
-  await expect.poll(() => focused(page)).toMatch(/^title-(get|play)$/);
-  const first = (await focused(page))!;
+  await expect.poll(() => focused(page)).toBe('title-play');
   await page.keyboard.press('ArrowRight');
-  await expect.poll(() => focused(page)).not.toBe(first);
-  if (first === 'title-get') expect(await focused(page)).toBe('title-play');
+  await expect.poll(() => focused(page)).not.toBe('title-play');
 });

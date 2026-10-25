@@ -7,10 +7,12 @@ import { titleTrailer } from '../../../shared/links';
 import { PLAY_FOCUS_DWELL_MS } from '../../../shared/prewarm';
 import { fastLoad, preloadHls, warmPlay } from '../player/warmup';
 import { Modal } from '../components/ui';
+import { isOut, outLabel } from '../../../shared/release';
+import { effectivePrefs, LANGUAGES, ORIGINAL_AUDIO, withTitlePref, withoutTitlePref } from '../../../shared/title-prefs';
 import { useNavigate, useParams } from 'react-router-dom';
 import { isPlayable } from '../../../shared/availability';
 import { formatRuntime, remainingLabel } from '../../../shared/resume';
-import type { Credit, Episode, PrepareEvent, Rating, TitleDetail, TitleKind, TitleSummary } from '../../../shared/types';
+import type { Credit, Rating, TitlePrefs, TitleDetail, TitleKind, TitleSummary } from '../../../shared/types';
 import { useApp, useData } from '../app/context';
 import { proc } from '../art/procedural';
 import { FxArt, PosterCard, playPath } from '../components/cards';
@@ -105,7 +107,7 @@ function TitlePeek({ t }: { t: TitleSummary }) {
             <span className="play-main">
               <Icon name="play" size={22} /> Play
             </span>
-            {!playable && <span className="btn-sub">{t.availability.state === 'preparing' ? 'Preparing' : 'On demand · plays in about a minute'}</span>}
+            {!playable && <span className="btn-sub">{t.availability.state === 'preparing' ? 'Getting ready' : 'Starts in about a minute'}</span>}
           </span>
           {[0, 1, 2, 3, 4, 5, 6].map((i) => (
             <span key={i} className="btn btn-circle" />
@@ -122,7 +124,7 @@ function TitlePeek({ t }: { t: TitleSummary }) {
 
 function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   const nav = useNavigate();
-  const { source, toast, profile, bump, settings, setSettings } = useApp();
+  const { source, toast, profile, settings } = useApp();
   const [sheet, setSheet] = useState(false);
   const [listed, setListed] = useState(!!t.user?.inMyList);
   const [rating, setRating] = useState<Rating | undefined>(t.user?.rating);
@@ -140,11 +142,9 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   if (t.kind === 'show' && nextEp) playLabel += ` S${nextEp.season} E${nextEp.number}`;
   const runtimeSec = (nextEp?.runtimeMin ?? t.runtimeMin ?? 0) * 60;
 
-  // Round 9 (Edison): opening or focusing a title never requests anything. Titles not on the NAS offer an explicit
-  // "Get" (the film / this episode; "Get season" for shows); Play on them asks once in the player ("Get and play now?").
-  const getTarget = t.kind === 'show' ? nextEp ?? t.seasons?.find((x) => x.number > 0)?.episodes[0] : undefined;
-  const needsGet = (getTarget?.availability ?? t.availability).state === 'ondemand';
-  useInitialFocus(needsGet ? 'TITLE-get' : 'TITLE-play', [t.id]);
+  // Lumen streams on demand: there is no "Get" / download step. Opening or focusing a title never requests anything;
+  // Play on one that isn't on the NAS yet goes straight to the Preparing screen (the load / offload system).
+  useInitialFocus('TITLE-play', [t.id]);
   // round 11: the trailer crossfades into the backdrop after 1 s with focus (or the pointer) in the hero — at once,
   // continuing from the same moment, when the page was opened from a playing preview (Netflix); leaves with focus
   const heroRef = useRef<HTMLElement>(null);
@@ -158,31 +158,6 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   useEffect(() => void (pvOn && setPvStarted(true)), [pvOn]);
   const [pvPlaying, setPvPlaying] = useState(false);
   const pvSound = usePreviewSound(t.id);
-  const [getting, setGetting] = useState<{ what: 'item' | 'season'; e?: PrepareEvent } | null>(null);
-  const cancelGet = useRef<(() => void) | null>(null);
-  useEffect(() => () => cancelGet.current?.(), []);
-  const get = (what: 'item' | 'season') => {
-    if (getting) return;
-    setGetting({ what });
-    cancelGet.current = source.prepare(
-      t,
-      (e) => {
-        setGetting({ what, e });
-        if (e.step === 'ready') {
-          invalidateTitles();
-          toast(`${t.title} is ready to play`, 'ok');
-          bump();
-        }
-        // cancelled / unmonitored / failed: say so and offer Get again (no reload needed)
-        if (e.step === 'failed') {
-          toast(e.message, 'err');
-          setGetting(null);
-          invalidateTitles();
-        }
-      },
-      what === 'season' ? { season: getTarget?.season ?? 1, lane: 'now' } : { episodeId: getTarget?.id, season: getTarget?.season, lane: 'now' },
-    );
-  };
   const playFocusTimer = useRef<ReturnType<typeof setTimeout>>();
   const [watched, setWatched] = useState(!!t.user?.played);
   const [bestInfo, setBestInfo] = useState(false);
@@ -297,23 +272,8 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
           {t.leavingOn && <span className="leaving">Leaving {new Date(t.leavingOn).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>}
         </div>
         <FocusSection focusKey="TITLE-actions" className="title-actions" row top>
-          {needsGet && (
-            <Focusable className="btn btn-capsule btn-play-wide btn-get" focusKey="TITLE-get" onEnter={() => get('item')} testId="title-get" label={getting ? 'Getting' : 'Get'}>
-              <span className="play-main">
-                <Icon name="download" size={22} /> {getting ? (getting.e?.step === 'ready' ? 'Ready' : 'Getting…') : t.kind === 'show' && getTarget ? `Get S${getTarget.season} E${getTarget.number}` : 'Get'}
-              </span>
-              <span className="btn-sub" data-testid="title-get-status">
-                {getting?.e ? `${getting.e.message}${getting.e.progress > 0 && getting.e.progress < 1 ? ` · ${Math.round(getting.e.progress * 100)}%` : ''}` : getting ? 'Asking your indexers…' : 'Downloads it to your NAS · about a minute'}
-              </span>
-            </Focusable>
-          )}
-          {needsGet && t.kind === 'show' && !getting && (
-            <Focusable className="btn btn-pill" focusKey="TITLE-getseason" onEnter={() => get('season')} testId="title-get-season">
-              Get season {getTarget?.season ?? 1}
-            </Focusable>
-          )}
           <Focusable
-            className={`btn ${needsGet ? 'btn-capsule' : 'btn-capsule btn-play-wide'}`}
+            className="btn btn-capsule btn-play-wide"
             focusKey="TITLE-play"
             onEnter={() => {
               // chunks only: a hint now would race /api/play into a second PlaybackInfo
@@ -341,7 +301,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
                 <span>{remainingLabel(progress! * runtimeSec, runtimeSec)}</span>
               </span>
             ) : (
-              !playable && <span className="btn-sub">{t.availability.state === 'preparing' ? 'Preparing' : 'On demand · plays in about a minute'}</span>
+              !playable && <span className="btn-sub">{t.availability.state === 'preparing' ? 'Getting ready' : 'Starts in about a minute'}</span>
             )}
           </Focusable>
           <Focusable className="btn btn-circle" label={listed ? 'Remove from My List' : 'Add to My List'} onEnter={toggleList} testId="title-mylist" selected={listed}>
@@ -431,21 +391,6 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
                 <span>Share</span>
                 <Icon name="share" size={18} />
               </Focusable>
-              {t.kind === 'movie' && isPlayable(t.availability) && source.mode === 'mock' && (
-                <Focusable
-                  className="season-opt only-touch"
-                  testId="title-download"
-                  label="Download"
-                  onEnter={() => {
-                    setActionsOpen(false);
-                    source.queueDownload({ titleId: t.id, label: t.title, sizeMb: Math.round((t.source?.sizeGb ?? 4) * 120) });
-                    toast('Downloading for offline', 'ok');
-                  }}
-                >
-                  <span>Download for offline</span>
-                  <Icon name="download" size={18} />
-                </Focusable>
-              )}
             </FocusSection>
           )}
         </FocusSection>
@@ -505,17 +450,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
                 </Focusable>
               ))}
             </FocusSection>
-            <FocusSection focusKey="TITLE-quality" className="quality-chips" row testId="quality-chips">
-              <span className="muted">Quality</span>
-              {(['auto', '1080p', '720p', 'original'] as const).map((q) => {
-                const on = (settings.quality ?? 'auto') === q;
-                return (
-                  <Focusable key={q} className={`chip${on ? ' on' : ''}`} selected={on} label={`Streaming quality: ${q}`} onEnter={() => setSettings({ ...settings, quality: q })} testId={`title-quality-${q}`}>
-                    {q === 'auto' ? 'Auto' : q === 'original' ? 'Original' : q}
-                  </Focusable>
-                );
-              })}
-            </FocusSection>
+            <PlaybackPrefs titleId={t.id} />
             {t.collectionId && t.collection && (
               <p className="title-collection">
                 <button className="link" onClick={() => nav(`/collection/${encodeURIComponent(t.collectionId!)}`)} data-testid="collection-link">
@@ -600,60 +535,21 @@ function TitleSection({ title, id, children }: { title: string; id: string; chil
 
 function Episodes({ t, season, setSeason }: { t: TitleDetail; season: number; setSeason: (n: number) => void }) {
   const nav = useNavigate();
-  const { source, toast, bump } = useApp();
+  const { toast } = useApp();
   const s = t.seasons!.find((x) => x.number === season) ?? t.seasons![0];
   const seasonCount = t.seasons!.length;
   useEffect(() => {
     // keep the row scrolled to the start when switching seasons
     document.querySelector('.episodes-track')?.scrollTo({ left: 0 });
   }, [season]);
-  // round 10: per-episode Get — an On-demand episode opens a small sheet: Play (asks once in the player), Get this
-  // episode, Get the whole season. Each Get shows its own progress on the tile.
-  const [sheetFor, setSheetFor] = useState<Episode | null>(null);
-  const [gets, setGets] = useState<Record<string, PrepareEvent | null>>({});
-  const cancels = useRef<(() => void)[]>([]);
-  useEffect(() => () => cancels.current.forEach((c) => c()), []);
-  const getEpisodes = (eps: Episode[], opts: { episodeId?: string; season: number }) => {
-    setGets((g) => ({ ...g, ...Object.fromEntries(eps.map((e) => [e.id, null])) }));
-    cancels.current.push(
-      source.prepare(
-        t,
-        (ev) => {
-          setGets((g) => ({ ...g, ...Object.fromEntries(eps.map((e) => [e.id, ev])) }));
-          if (ev.step === 'ready') {
-            invalidateTitles();
-            toast(opts.episodeId ? `S${eps[0].season} E${eps[0].number} is ready to play` : `Season ${opts.season} is ready`, 'ok');
-            bump();
-          }
-          if (ev.step === 'failed') {
-            toast(ev.message, 'err');
-            setGets((g) => {
-              const n = { ...g };
-              for (const e of eps) delete n[e.id];
-              return n;
-            });
-          }
-        },
-        { ...opts, lane: 'now' },
-      ),
-    );
-  };
-  const status = (e: Episode): string | null => {
-    if (!(e.id in gets)) return null;
-    const ev = gets[e.id];
-    if (!ev) return 'Asking your indexers…';
-    if (ev.step === 'ready') return 'Ready';
-    return `${ev.message}${ev.progress > 0 && ev.progress < 1 ? ` · ${Math.round(ev.progress * 100)}%` : ''}`;
-  };
-  const onDemand = (e: Episode) => e.availability.state === 'ondemand' && !(e.id in gets);
   return (
     <div className="episodes">
       <SeasonSelect seasons={t.seasons!} season={season} setSeason={setSeason} />
       <FocusSection focusKey={`EPISODES-${season}`} className="row-track episodes-track" row>
         {s.episodes.map((e, i) => {
-          const st = status(e);
+          const out = isOut(e.airDate);
           return (
-            <Focusable key={e.id} as="div" focusKey={`EP-${s.number}-${i}`} onArrow={(dir) => (dir === 'up' && seasonCount > 1 ? (setFocus('SEASONS-btn'), false) : true)} className="card episode-tile" onEnter={() => (onDemand(e) ? setSheetFor(e) : nav(playPath(t, e.id)))} testId={`episode-${e.season}-${e.number}`} label={`Episode ${e.number}, ${e.title}${onDemand(e) ? ', on demand' : ''}`}>
+            <Focusable key={e.id} as="div" focusKey={`EP-${s.number}-${i}`} onArrow={(dir) => (dir === 'up' && seasonCount > 1 ? (setFocus('SEASONS-btn'), false) : true)} className="card episode-tile" onEnter={() => (out ? nav(playPath(t, e.id)) : toast(`S${e.season} E${e.number} comes out ${outLabel(e.airDate)}`, 'info'))} testId={`episode-${e.season}-${e.number}`} label={`Episode ${e.number}, ${e.title}${out ? '' : `, not out yet, comes out ${outLabel(e.airDate)}`}`}>
               <div className="card-art land">
                 <Art image={e.still} />
                 <div className="land-scrim" />
@@ -665,58 +561,18 @@ function Episodes({ t, season, setSeason }: { t: TitleDetail; season: number; se
                 <span className="card-title">{e.title}</span>
                 <span className="card-caption">{formatRuntime(e.runtimeMin)}</span>
                 <p className="ep-overview">{e.overview}</p>
-                {st ? (
-                  <span className="ep-status" data-testid={`episode-status-${e.season}-${e.number}`} role="status">
-                    <span className="avail-mark mark-wait" aria-hidden="true" /> {st}
+                {!out && (
+                  <span className="ep-soon" data-testid={`episode-soon-${e.season}-${e.number}`}>
+                    <Icon name="clock" size={14} /> Out {outLabel(e.airDate)}
                   </span>
-                ) : e.availability.state !== 'ready' ? (
-                  <AvailabilityMark a={e.availability} compact />
-                ) : source.mode !== 'mock' ? null : (
-                  <button
-                    className="ep-download only-touch"
-                    onClick={(ev) => {
-                      ev.stopPropagation();
-                      source.queueDownload({ titleId: t.id, episodeId: e.id, label: `${t.title} S${e.season}E${e.number}`, sizeMb: 900 });
-                      toast(`Downloading S${e.season}E${e.number}`, 'ok');
-                    }}
-                  >
-                    <Icon name="download" size={16} /> Download
-                  </button>
                 )}
               </div>
             </Focusable>
           );
         })}
       </FocusSection>
-      <Modal open={!!sheetFor} onClose={() => setSheetFor(null)} title={sheetFor ? `S${sheetFor.season} E${sheetFor.number} · ${sheetFor.title}` : ''} focusKey="EPSHEET">
-        {sheetFor && (
-          <div className="ep-sheet" data-testid="episode-sheet">
-            <p className="muted">Not on your NAS yet. Get it now (about a minute), or play and it’s fetched first.</p>
-            <FocusSection focusKey="EPSHEET-actions" className="ep-sheet-actions">
-              <Focusable className="btn btn-capsule" focusKey="EPSHEET-get" onEnter={() => (getEpisodes([sheetFor], { episodeId: sheetFor.id, season: sheetFor.season }), setSheetFor(null))} testId="episode-get">
-                <Icon name="download" size={20} /> Get this episode
-              </Focusable>
-              <Focusable className="btn btn-pill" onEnter={() => (setSheetFor(null), nav(playPath(t, sheetFor.id)))} testId="episode-play">
-                <Icon name="play" size={20} /> Get and play
-              </Focusable>
-              <Focusable className="btn btn-pill" onEnter={() => (getEpisodes(s.episodes.filter(onDemand), { season: sheetFor.season }), setSheetFor(null))} testId="episode-get-season">
-                Get season {sheetFor.season}
-              </Focusable>
-              <Focusable className="btn-text" onEnter={() => setSheetFor(null)} testId="episode-cancel">
-                Cancel
-              </Focusable>
-            </FocusSection>
-          </div>
-        )}
-      </Modal>
-      <EpSheetFocus open={!!sheetFor} />
     </div>
   );
-}
-
-function EpSheetFocus({ open }: { open: boolean }) {
-  useInitialFocus(open ? 'EPSHEET-get' : null, [open]);
-  return null;
 }
 
 function CastRow({ credits }: { credits: Credit[] }) {
@@ -925,6 +781,44 @@ function SeasonSelect({ seasons, season, setSeason }: { seasons: NonNullable<Tit
           ))}
         </FocusSection>
       )}
+    </div>
+  );
+}
+
+/** Audio language, subtitles and quality for this title only; anything not changed follows the profile's Settings */
+function PlaybackPrefs({ titleId }: { titleId: string }) {
+  const { settings, setSettings } = useApp();
+  const eff = effectivePrefs(settings, titleId);
+  const changed = !!settings.titlePrefs?.[titleId];
+  const set = (patch: TitlePrefs) => setSettings(withTitlePref(settings, titleId, patch));
+  const rows: { key: 'audioLang' | 'subtitleLang' | 'quality'; label: string; opts: { v: string; label: string }[]; cur: string }[] = [
+    { key: 'audioLang', label: 'Audio', cur: eff.audioLang, opts: [...LANGUAGES.map((l) => ({ v: l.code, label: l.label })), { v: ORIGINAL_AUDIO, label: 'Original' }] },
+    { key: 'subtitleLang', label: 'Subtitles', cur: eff.subtitleLang, opts: [{ v: 'off', label: 'Off' }, ...LANGUAGES.map((l) => ({ v: l.code, label: l.label }))] },
+    { key: 'quality', label: 'Quality', cur: eff.quality, opts: [{ v: 'auto', label: 'Auto' }, { v: '1080p', label: '1080p' }, { v: '720p', label: '720p' }, { v: 'original', label: 'Original' }] },
+  ];
+  return (
+    <div className="playback-prefs" data-testid="playback-prefs">
+      {rows.map((r) => (
+        <FocusSection key={r.key} focusKey={`TITLE-pref-${r.key}`} className={`quality-chips pref-${r.key}`} row testId={r.key === 'quality' ? 'quality-chips' : `pref-${r.key}`}>
+          <span className="muted pref-label">{r.label}</span>
+          {r.opts.map((o) => {
+            const on = r.cur === o.v;
+            return (
+              <Focusable key={o.v} className={`chip${on ? ' on' : ''}`} selected={on} label={`${r.label}: ${o.label}`} onEnter={() => set({ [r.key]: o.v } as TitlePrefs)} testId={r.key === 'quality' ? `title-quality-${o.v}` : `title-${r.key}-${o.v}`}>
+                {o.label}
+              </Focusable>
+            );
+          })}
+        </FocusSection>
+      ))}
+      <p className="small muted pref-note">
+        {changed ? 'Just for this title. ' : 'Your profile’s defaults. '}
+        {changed && (
+          <button className="link" onClick={() => setSettings(withoutTitlePref(settings, titleId))} data-testid="pref-reset">
+            Use my profile defaults
+          </button>
+        )}
+      </p>
     </div>
   );
 }

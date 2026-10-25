@@ -1,6 +1,5 @@
-// Round 10: per-episode Get. An On-demand episode opens a small sheet (Get this episode / Get and play / Get season /
-// Cancel); Get shows that episode's own progress on its tile and requests only that episode. Plus: a chunk from an
-// older build is a real 404 (never index.html), so the app can reload itself into the new build.
+// Round 16: no Get / download step. Tapping any episode (on the NAS or not) plays it: an On-demand one goes straight to
+// the Preparing screen. Plus: a chunk from an older build is a real 404 (never index.html), so the app can reload itself.
 import { expect, test, type Page } from '@playwright/test';
 
 async function signIn(page: Page) {
@@ -12,31 +11,15 @@ async function signIn(page: Page) {
   await expect(page.getByTestId('home')).toBeVisible();
 }
 
-test('per-episode Get: the sheet, then progress on that tile only (mouse and D-pad)', async ({ page }) => {
+test('episodes: no Get buttons or sheet; tapping an episode goes to the player', async ({ page }) => {
   await signIn(page);
   await page.goto('/title/show/s-ceiling');
-  await expect(page.getByTestId('title-get')).toBeVisible();
-  await expect(page.getByTestId('title-get-season')).toBeVisible();
-  // mouse: episode 2
+  for (const id of ['title-get', 'title-get-season', 'episode-sheet']) await expect(page.getByTestId(id)).toHaveCount(0);
+  await expect(page.getByTestId('title-play')).toHaveAttribute('data-focused', 'true');
   await page.getByTestId('episode-1-2').click();
-  await expect(page.getByTestId('episode-sheet')).toBeVisible();
-  for (const id of ['episode-get', 'episode-play', 'episode-get-season', 'episode-cancel']) await expect(page.getByTestId(id)).toBeVisible();
-  await page.getByTestId('episode-get').click();
-  await expect(page.getByTestId('episode-sheet')).toHaveCount(0);
-  await expect(page.getByTestId('episode-status-1-2')).toBeVisible();
-  await expect(page.getByTestId('episode-status-1-3')).toHaveCount(0);
-  // D-pad: Enter on episode 3 opens the sheet with Get focused; Cancel closes it
-  await page.getByTestId('episode-1-3').focus();
-  await page.getByTestId('episode-1-3').click();
-  await expect(page.getByTestId('episode-sheet')).toBeVisible();
-  await expect(page.getByTestId('episode-get')).toHaveAttribute('data-focused', 'true');
-  await page.getByTestId('episode-cancel').click();
-  await expect(page.getByTestId('episode-sheet')).toHaveCount(0);
-  await expect(page.getByTestId('episode-status-1-3')).toHaveCount(0);
-  // Get and play goes to the player (which asks once, then Preparing)
-  await page.getByTestId('episode-1-4').click();
-  await page.getByTestId('episode-play').click();
   await expect(page).toHaveURL(/\/play\//);
+  await expect(page.getByTestId('get-confirm')).toHaveCount(0);
+  await expect(page.getByTestId('prepare')).not.toContainText(/download|get this|get season/i);
 });
 
 test('a hashed asset from an older build is a 404, not index.html', async ({ page }) => {

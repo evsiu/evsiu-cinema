@@ -1,6 +1,6 @@
 // Audit fixes (2026-10-17) against the real BFF (MODE=live, fake Jellyfin + Seerr): no endless title polling for an
 // On-demand title, the Trailer button only for a known trailer (YouTube in a full-screen overlay), Cancel notify
-// me, errors that used to be silent (Live TV, Search, Up Next), Downloads in live mode, the PIN pad's OK.
+// me, errors that used to be silent (Live TV, Search, Up Next), no offline-downloads feature, the PIN pad's OK.
 import { expect, test, type Page } from '@playwright/test';
 
 test.describe.configure({ mode: 'serial' });
@@ -108,11 +108,11 @@ test('errors say so: Live TV unavailable, Search with Retry, Remove from Up Next
   await expect(page.getByTestId('remove-continue')).toBeVisible();
 });
 
-test('live mode has no offline downloads: no Downloads entry, and /downloads explains what Get does', async ({ page }) => {
+test('there is no offline Downloads feature: no entry in Settings, and /downloads is not a page', async ({ page }) => {
   await signIn(page);
   await page.goto('/settings');
   await expect(page.getByTestId('settings-page')).toBeVisible();
   await expect(page.getByTestId('open-downloads')).toHaveCount(0);
   await page.goto('/downloads');
-  await expect(page.getByTestId('downloads-live')).toContainText('saved to your NAS');
+  await expect(page.getByTestId('downloads-page')).toHaveCount(0);
 });

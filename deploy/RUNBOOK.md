@@ -300,6 +300,21 @@ want. Back: the same three edits in reverse.
 
 ---
 
+## Usenet cutover on TrueNAS (the default path since round 17)
+
+Usenet streams from articles on demand: nothing is downloaded to disk. Torrents are kept only as a fallback until a Usenet title has played.
+
+1. Buy a primary provider and a backup on a **different backbone** (see the guide for plans and prices).
+2. TrueNAS shell, as root: `bash /mnt/tank/backups/incoming/evsiu-install-r8.sh` (app update), then
+   `bash /mnt/tank/backups/incoming/evsiu-ondemand-install.sh --usenet` (asks for the provider host, port, user, password, connections; the
+   password is read hidden and checked against the provider before anything is configured).
+3. Put your indexer API keys in the root-only file `/mnt/apps/appdata/evsiu-cinema/indexers.env` (`NZBGEEK_KEY=...`, one per line), then
+   `bash /mnt/tank/backups/incoming/evsiu-usenet-indexers.sh` (dry run) and again with `--apply`. Prowlarr tests every indexer before keeping it
+   and syncs the survivors to Sonarr, Radarr and Sportarr.
+4. Request one title, then `bash /mnt/tank/backups/incoming/evsiu-diagnose.sh "<title>"`. Play it.
+5. Only then: `bash /mnt/tank/backups/incoming/evsiu-retire-torrents.sh` (dry run) and `--apply`. It refuses to run unless a Usenet client and
+   indexer are enabled. Nothing is deleted; `--undo` turns torrents back on.
+
 ## Rollback / recovery quick reference
 | Situation | Do |
 |---|---|

@@ -5,23 +5,15 @@ import { Icon } from '../components/Icon';
 import { Art, CoonleyRing } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 
-const USENET: { step: PrepareStep; label: string }[] = [
+// Lumen streams from Usenet: nothing here says "download".
+const STEPS: { step: PrepareStep; label: string }[] = [
   { step: 'requested', label: 'Requested' },
-  { step: 'searching', label: 'Searching indexers' },
-  { step: 'found', label: 'Release found' },
-  { step: 'mounted', label: 'Mounted via NzbDav' },
-  { step: 'library', label: 'Added to library' },
+  { step: 'searching', label: 'Finding a source' },
+  { step: 'found', label: 'Source found' },
+  { step: 'mounted', label: 'Connected' },
+  { step: 'library', label: 'Added to your library' },
   { step: 'ready', label: 'Ready to play' },
 ];
-const TORRENT: { step: PrepareStep; label: string }[] = [
-  { step: 'requested', label: 'Requested' },
-  { step: 'searching', label: 'Searching indexers' },
-  { step: 'found', label: 'Torrent found' },
-  { step: 'downloading', label: 'Downloading' },
-  { step: 'library', label: 'Added to library' },
-  { step: 'ready', label: 'Ready to play' },
-];
-
 interface Props {
   title: TitleDetail;
   events: PrepareEvent[];
@@ -40,8 +32,7 @@ export function PrepareView({ title, events, stamps, onLeave, onNotify }: Props)
     return () => clearInterval(id);
   }, []);
   const last = events[events.length - 1];
-  const tier = last?.tier ?? title.availability.tier ?? 'usenet';
-  const steps = tier === 'torrent' ? TORRENT : USENET;
+  const steps = STEPS;
   const reached = new Set(events.map((e) => e.step));
   const activeIdx = Math.max(0, ...steps.map((s, i) => (reached.has(s.step) ? i : -1)));
   const progress = last?.progress ?? title.availability.progress ?? 0.02;
@@ -65,7 +56,7 @@ export function PrepareView({ title, events, stamps, onLeave, onNotify }: Props)
           <span className="kicker">{verdict.state === 'stuck' ? 'Waiting on your NAS' : verdict.state === 'slow' ? 'Taking longer than usual' : 'Preparing'}</span>
           <h1 className="prepare-title">{title.title}</h1>
           <p className="prepare-msg" data-testid="prepare-msg" role="status" aria-live="polite">
-            {last?.message ?? 'Sending request…'}
+            {last?.message ?? 'Getting started…'}
           </p>
           {verdict.state === 'slow' && (
             <p className="prepare-msg muted" data-testid="prepare-verdict" data-state="slow">
@@ -77,10 +68,9 @@ export function PrepareView({ title, events, stamps, onLeave, onNotify }: Props)
               This won’t start on its own soon. Leave it with us: the NAS keeps trying and we’ll tell you the moment it’s ready.
             </p>
           )}
-          <p className="prepare-tier">
-            <span className={`tier-pill ${tier}`}>{tier === 'torrent' ? 'Tier 1 · Torrent (qBittorrent)' : 'Tier 0 · Usenet via NzbDav'}</span>
-            {eta && !waiting ? <span className="muted"> · about {eta < 60 ? `${eta} s` : `${Math.round(eta / 60)} min`} left</span> : null}
-          </p>
+          {eta && !waiting ? (
+            <p className="prepare-tier muted">About {eta < 60 ? `${eta} s` : `${Math.round(eta / 60)} min`} left</p>
+          ) : null}
           <ol className="prepare-steps">
             {steps.map((s, i) => (
               <li key={s.step} className={i < activeIdx || last?.step === 'ready' ? 'done' : i === activeIdx ? 'active' : ''} data-testid={`step-${s.step}`}>

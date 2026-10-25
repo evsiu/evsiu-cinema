@@ -18,12 +18,13 @@ describe('fetch policy', () => {
       expect(s, f).not.toMatch(/'title-open'|'play-focus'/);
     }
   });
-  it('the player prewarms only the next episode, and asks before getting an On-demand title', () => {
+  it('the player prewarms only the next episode; Play on an On-demand title goes straight to Preparing (no confirm)', () => {
     const s = src('web/src/player/Player.tsx');
     const calls = s.match(/source\.prewarm\([^)]*\)/g) ?? [];
     expect(calls.length).toBe(1);
     expect(calls[0]).toContain("'next-episode'");
-    expect(s).toContain('Get and play now?');
+    expect(s).not.toContain('Get and play now?');
+    expect(s).not.toContain('confirm-get');
   });
   it('both sources gate next-episode on prepareNext and everything else on the opt-in', () => {
     for (const f of ['web/src/data/live/LiveSource.ts', 'web/src/data/mock/MockSource.ts']) expect(src(f), f).toMatch(/reason === 'next-episode' \? st\.prepareNext === false : !st\.prewarm/);

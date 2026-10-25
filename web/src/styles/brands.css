@@ -67,25 +67,6 @@ html.kbd .brand-tile.is-focused::after,
     opacity: 0.8;
   }
 }
-.bt-still {
-  /* a real still from one of the brand's titles under the glass: tinted toward the brand's colour, dimmed so the mark reads */
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  z-index: -2;
-  opacity: 0.9;
-}
-.brand-tile:has(.bt-still)::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: linear-gradient(180deg, rgba(8, 10, 16, 0.5) 0%, rgba(8, 10, 16, 0.7) 100%), linear-gradient(135deg, var(--b-accent), transparent 70%);
-  opacity: 0.7;
-  mix-blend-mode: multiply;
-}
 .bt-motif {
   position: absolute;
   inset: 0;
@@ -99,8 +80,8 @@ html.kbd .brand-tile.is-focused::after,
 }
 /* the mark: a white silhouette (TMDB logos are transparent PNGs); its name in the brand's lettering when it can't load */
 .brand-logo {
-  max-width: 66%;
-  max-height: 54%;
+  max-width: 74%;
+  max-height: 64%;
   width: auto;
   height: auto;
   object-fit: contain;
@@ -108,6 +89,13 @@ html.kbd .brand-tile.is-focused::after,
   /* .art paints a surface colour (and the BlurHash while loading) on the <img> itself; the filter would turn that
      opaque box white. Only the logo's own pixels may take part. */
   background: none !important;
+}
+/* a logo with its own colours / plate keeps them; one still being measured waits (no white flash) */
+.brand-logo.logo-color {
+  filter: drop-shadow(0 3px 10px rgba(0, 0, 0, 0.4));
+}
+.brand-logo.logo-wait {
+  opacity: 0;
 }
 .brand-logo.art-text,
 .brand-word {
@@ -131,7 +119,7 @@ html.kbd .brand-tile.is-focused::after,
     linear-gradient(135deg, var(--b-accent), rgba(255, 255, 255, 0.4));
   box-shadow: inset 0 1px 0 #fff, inset 0 0 0 1px rgba(42, 43, 48, 0.12), 0 8px 22px rgba(42, 43, 48, 0.16);
 }
-:root[data-theme='day'] .brand-logo {
+:root[data-theme='day'] .brand-logo:not(.logo-color) {
   filter: brightness(0) drop-shadow(0 1px 2px rgba(255, 255, 255, 0.5));
 }
 :root[data-theme='day'] .brand-logo.art-text,
@@ -419,9 +407,23 @@ html.glass-lite .bs-badge {
   background: rgba(16, 18, 24, 0.6);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
 }
+/* the brand's own page: the big logo sits straight on the art (no plate); only the season badge keeps its glass */
+.brand-stage:not(.season-stage) .bs-badge {
+  padding: 0;
+  min-height: 0;
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  border-radius: 0;
+}
 .bs-mark.brand-logo {
-  max-width: 17rem;
-  max-height: 3.5rem;
+  max-width: 30rem;
+  max-height: 8rem;
+  filter: drop-shadow(0 4px 18px rgba(0, 0, 0, 0.55));
+}
+.bs-mark.brand-logo:not(.logo-color) {
+  filter: brightness(0) invert(1) drop-shadow(0 4px 18px rgba(0, 0, 0, 0.55));
 }
 .bs-word,
 .bs-badge .brand-word {
@@ -437,9 +439,27 @@ html.glass-lite .bs-badge {
 }
 .bs-chips {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 0.6rem;
-  margin-top: 0.3rem;
+  margin-top: 0.2rem;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 0.2rem 0;
+}
+.bs-chips::-webkit-scrollbar {
+  display: none;
+}
+/* small and see-through: the hero art stays visible behind them */
+.bs-chips .chip {
+  flex: none;
+  white-space: nowrap;
+  font-size: 0.82rem;
+  padding: 0.3rem 0.85rem;
+  background: rgba(10, 12, 18, 0.34);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
 }
 .brand-stage.align-center .bs-chips {
   justify-content: center;
@@ -514,8 +534,8 @@ html.glass-lite .bs-badge {
   .brand-tile { width: 11.5rem; height: 6.5rem; }
   .brand-track { gap: 0.8rem; }
   .brand-stage { top: 4.2rem; left: 16px; right: 16px; }
-  .bs-badge { min-height: 3.6rem; padding: 0.5rem 1.1rem; }
+  .season-stage .bs-badge { min-height: 3.6rem; padding: 0.5rem 1.1rem; }
   .bs-scene { width: 6.4rem; height: 3.6rem; margin: -0.2rem 0 -0.2rem -0.6rem; }
-  .bs-mark.brand-logo { max-height: 2.4rem; max-width: 11rem; }
+  .bs-mark.brand-logo { max-height: 4.4rem; max-width: 15rem; }
   .bs-tag { font-size: 0.95rem; }
 }

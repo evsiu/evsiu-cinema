@@ -54,7 +54,7 @@ export function summaryFromTmdb(m: TmdbMedia): TitleSummary {
     overview: m.overview ?? '',
     poster: url(img('w342', m.poster_path)) ?? procFallback(id, title, 'poster'),
     backdrop: url(img('w1280', m.backdrop_path)) ?? procFallback(id, title, 'backdrop'),
-    availability: { state: 'ondemand', etaSec: 60, tier: 'usenet' },
+    availability: { state: 'ondemand', etaSec: 60 },
     language: m.original_language,
   };
 }

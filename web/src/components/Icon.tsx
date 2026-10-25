@@ -34,6 +34,7 @@ const P: Record<string, string> = {
   thumbDown: '<path d="M7 13V4H4v9zM7 13l4 7c1.5 0 2.5-1 2-3l-1-3h6.5l-2-10H7"/>',
   love: '<path d="M7 11v9H4v-9zM7 11l4-7c1.5 0 2.5 1 2 3l-1 3h6.5l-2 10H7"/><path d="M15 3.5l1.2-1.2M19 6l1.5-.6M17.5 4.2l.6-1.6"/>',
   download: '<path d="M12 3v12M7.5 10.5L12 15l4.5-4.5M4 20h16"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
   bell: '<path d="M6 16V11a6 6 0 0112 0v5l2 2H4zM10 20.5h4"/>',
   mic: '<rect x="9" y="3" width="6" height="11" rx="0"/><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21"/>',

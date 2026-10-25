@@ -1,6 +1,6 @@
 /* Round 11: profile avatars — Microsoft Fluent Emoji 3D on Netflix-style tiles (shared/avatars.ts). The emoji fills 70 %
    of a rounded-square tile; the tile's background is the avatar's own radial gradient (set inline from the catalog).
-   Every avatar — and an uploaded photo — has the same rounded-square ("squircle") shape everywhere. */
+   Every avatar — and an uploaded photo — has the same circular shape everywhere. */
 
 .avatar-tile.avatar-fluent {
   display: block;
@@ -24,7 +24,7 @@
 .profiles-page .profile-avatar .avatar-tile,
 .profiles-page .profile.add .add-tile,
 .avatar-grid .avatar-choice .avatar-tile {
-  border-radius: 24%;
+  border-radius: 50%;
 }
 
 /* ---------- the picker ---------- */

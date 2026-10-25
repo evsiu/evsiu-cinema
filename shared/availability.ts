@@ -90,7 +90,7 @@ export function availabilityFromSeerr(media: SeerrMediaInfoLike | undefined | nu
     default:
       if (latestReq?.status === RequestStatus.FAILED) return { state: 'ondemand', note: 'Last attempt failed' };
       if (latestReq?.status === RequestStatus.DECLINED) return { state: 'unavailable', note: 'Declined' };
-      return { state: 'ondemand', etaSec: 60, tier: 'usenet' };
+      return { state: 'ondemand', etaSec: 60 };
   }
 }
 
@@ -102,8 +102,7 @@ export function availabilityLabel(a: Availability, long = false): string {
       return 'Partly ready';
     case 'ondemand': {
       if (a.note) return `On demand · ${a.note}`;
-      const eta = a.tier === 'torrent' ? '~10 min' : '~1 min';
-      return `On demand · ${eta}`;
+      return 'On demand · ~1 min';
     }
     case 'preparing':
       return a.note ? `Preparing · ${a.note}` : `Preparing · ${Math.round((a.progress ?? 0) * 100)}%`;

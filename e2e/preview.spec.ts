@@ -10,7 +10,7 @@ async function walkThrough(page: Page, target: Page | Frame, errors: string[], s
   await expect(target.getByTestId('home')).toBeVisible({ timeout: 15_000 });
   expect(await target.locator('[data-testid^="row-"]').count()).toBeGreaterThanOrEqual(8);
   // open the first title from a row and start playback
-  // an Up Next tile plays at once (Ready, resumes); a title from a chart would first ask to Get it (round 9)
+  // an Up Next tile plays at once (Ready, resumes); a title from a chart goes through Preparing first
   await target.locator('[data-testid^="continue-"]').first().click();
   await expect
     .poll(() => target.evaluate(() => (window as unknown as { __evsiuPlayer?: { video: HTMLVideoElement } }).__evsiuPlayer?.video.currentTime ?? 0), { timeout: 30_000 })

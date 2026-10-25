@@ -249,7 +249,7 @@ describe('Preparing: Radarr/Sonarr states through /api/status', () => {
   it('downloading: % and ETA from the queue', async () => {
     scenario = 'downloading';
     const s = await waitStage('downloading');
-    expect(s.event).toMatchObject({ stage: 'downloading', etaSec: 250, tier: 'usenet', stalled: false });
+    expect(s.event).toMatchObject({ stage: 'downloading', etaSec: 250, stalled: false });
     expect(s.event.message).toContain('60%');
   });
 

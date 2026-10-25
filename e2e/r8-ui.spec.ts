@@ -12,7 +12,7 @@ async function signIn(page: Page, who: 'guest' | 'kids', layout: 'tv' | 'web' = 
 const focused = (page: Page) => page.evaluate(() => document.querySelector('[data-focused="true"]')?.getAttribute('data-testid') ?? null);
 
 test.describe('dead ends on TV: every error / empty page takes focus, offers Back + Home, and Left opens the sidebar', () => {
-  for (const path of ['/title/movie/does-not-exist', '/person/nope', '/collection/nope', '/downloads']) {
+  for (const path of ['/title/movie/does-not-exist', '/person/nope', '/collection/nope']) {
     test(path, async ({ page }) => {
       await signIn(page, 'guest');
       await page.goto(path);

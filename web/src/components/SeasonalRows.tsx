@@ -120,50 +120,18 @@ export function CollectionLane({ def, kind, pageRows, index, eager = false }: { 
   );
 }
 
-/** Home: the seasonal hub tile and the live seasonal rows, right after the first rows; plus the ambient backdrop */
-export function SeasonalSection({ pageRows }: { pageRows: Row[] }) {
+/** Home: the faint seasonal backdrop only — the season itself is the first tile of the brand shelf (and its page) */
+export function SeasonalAmbient() {
   const { profile } = useApp();
   const { at } = useCollectionsDate();
   const decor = useSeasonalOn();
-  const nav = useNavigate();
-  const kids = !!profile?.isKids;
-  const live = seasonalNow(at, { kids });
-  if (!live.length) return null;
-  const theme = themeNow(at, { kids });
-  const lead = live[0];
+  const theme = themeNow(at, { kids: !!profile?.isKids });
+  if (!decor || !theme) return null;
   return (
-    <section className={`seasonal-section${theme ? ` season-${theme}` : ''}${decor ? ' decorated' : ''}`} data-testid="seasonal-section" data-season={theme}>
-      {decor && theme && <SeasonalBackdrop theme={theme} />}
-      <FocusSection focusKey="SEASON-hub" className="seasonal-hub-row" row>
-        <Focusable className="seasonal-hub-tile" focusKey="SEASON-hub-tile" onEnter={() => nav('/collections?group=seasonal')} testId="seasonal-hub-tile" label={`${seasonName(lead)}: ${live.length} collections`}>
-          {theme && <SeasonOrnament theme={theme} size={44} />}
-          <span className="hub-text">
-            <span className="hub-kicker">In season</span>
-            <span className="hub-title">{seasonName(lead)}</span>
-            <span className="hub-sub">
-              {live.length} collection{live.length === 1 ? '' : 's'} · {live.map((c) => c.title).slice(0, 3).join(' · ')}
-            </span>
-          </span>
-          <span className="hub-go" aria-hidden="true">
-            ›
-          </span>
-        </Focusable>
-      </FocusSection>
-      {live.map((c, i) => (
-        <CollectionLane key={c.id} def={c} pageRows={pageRows} index={2 + i} eager={i === 0} />
-      ))}
+    <section className={`seasonal-section season-${theme} decorated`} data-testid="seasonal-section" data-season={theme}>
+      <SeasonalBackdrop theme={theme} />
     </section>
   );
-}
-
-const SEASON_NAMES: Record<string, string> = {
-  halloween: 'Halloween', harvest: 'Thanksgiving', christmas: 'The Holidays', newyear: 'New Year', valentine: 'Valentine’s Day', awards: 'Awards Season',
-  spring: 'Spring', pride: 'Pride Month', summer: 'Summer', school: 'Back to School',
-};
-function seasonName(c: CollectionDef): string {
-  if (c.id === 'black-history') return 'Black History Month';
-  if (c.id === 'hispanic-heritage') return 'Hispanic Heritage Month';
-  return (c.theme && SEASON_NAMES[c.theme]) || c.title;
 }
 
 /** the rotating collections after a page's own rows: Home ~6 a day, Movies / Shows ~20 (their kind only) */
