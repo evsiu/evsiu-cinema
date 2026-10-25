@@ -185,8 +185,8 @@ test('Samsung AVPlay engine (mocked webapis.avplay): opted in, plays the BFF URL
   expect(log.find((x) => x[0] === 'rect')).toEqual(['rect', 0, 0, 1920, 1080]);
   expect(log.some((x) => x[0] === 'play')).toBe(true);
   expect(await page.evaluate(() => ((window as unknown as W).__evsiuPlayer as { engine: string }).engine)).toBe('avplay');
-  // the remote's Forward 10 s goes to AVPlay
-  await page.getByTestId('vp-fwd10').click();
+  // seeking (the scrubber) goes to AVPlay
+  await page.getByTestId('scrubber').click({ position: { x: 200, y: 6 }, force: true });
   await expect.poll(async () => ((await page.evaluate(() => (window as unknown as W).__avlog)) as unknown[][]).some((x) => x[0] === 'seek')).toBe(true);
   // Back releases the video plane
   await page.keyboard.press('Escape');
@@ -231,6 +231,7 @@ test('Google Cast: fake cast_sender.js loaded only on tap; a receiver-compatible
   await expect.poll(() => video(page), { timeout: 20_000 }).toBeGreaterThan(1);
   expect(sdkLoads).toBe(0); // nothing loaded until the user taps Cast
   const castPlay = page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/api/play/') && !!(r.postDataJSON() as { caps?: { nativeHls?: boolean; video?: { hevc?: boolean } } }).caps?.nativeHls);
+  await openMore(page);
   await page.getByTestId('vp-chromecast').click();
   const req = (await castPlay).postDataJSON() as { caps: { cls: string; video: { h264: boolean; hevc: boolean; maxWidth: number }; audio: { aac: boolean; eac3: boolean } }; startSec: number };
   expect(req.caps).toMatchObject({ cls: 'generic', video: { h264: true, hevc: false, maxWidth: 1920 }, audio: { aac: true, eac3: false } });
@@ -281,3 +282,7 @@ test('Preparing: transient poll errors are retried, a stalled state says so, Not
   await expect(page.getByTestId('title-page')).toBeVisible();
   await expect(page.getByText(/let you know|notify this device/)).toBeVisible({ timeout: 10_000 });
 });
+
+async function openMore(page: import('@playwright/test').Page) {
+  if (!(await page.getByTestId('vp-more-row').count())) await page.getByTestId('vp-more').click();
+}

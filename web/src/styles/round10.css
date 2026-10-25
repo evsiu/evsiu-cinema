@@ -199,3 +199,22 @@ html.kbd .vol-track-wrap.is-focused {
   top: max(1rem, env(safe-area-inset-top));
   right: 1rem;
 }
+
+/* the player's second row (speed, sleep, cast, PiP, stream info …): hidden until "More" */
+.vp-more-row {
+  margin-top: 0.5rem;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  animation: vp-more-in 160ms ease-out;
+}
+@keyframes vp-more-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vp-more-row {
+    animation: none;
+  }
+}

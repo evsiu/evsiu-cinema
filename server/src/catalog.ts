@@ -40,6 +40,7 @@ import {
 } from './map';
 import { CERT_BUDGET_MS, MergedCatalog, type PlanBounds, type SeerrMedia } from './merged';
 import { CollectionsService } from './collections';
+import { TmdbLogos } from './logos';
 import { envNum, Snapshots, withTimeout, type SnapshotValue } from './speed';
 import { EpisodeGetter, episodeGetConfigFromEnv, parseTmdbEpisode, type EpisodeState } from './episodeget';
 import { arrStatusConfigFromEnv } from './arrstatus';
@@ -143,6 +144,8 @@ export class LiveCatalog {
 
   /** durable state: progress ledger, profile meta, invites, audit, 2FA */
   readonly state: StateDb;
+  /** title logos (TMDB_READ_TOKEN); lookups run in the background, the page never waits on them */
+  readonly logos: TmdbLogos;
   /** the progress ledger ↔ Jellyfin user data */
   readonly progress: ProgressService;
 
@@ -151,6 +154,7 @@ export class LiveCatalog {
     this.merged = seerr ? new MergedCatalog(seerr, this.cache, cfg.catalog, fetchImpl) : null;
     this.warmer = warmer ?? new Warmer(warmConfigFromEnv());
     this.state = state ?? new StateDb(cfg.stateFile);
+    this.logos = new TmdbLogos(this.state, cfg.tmdbReadToken);
     const secret = loadSecret(cfg.cacheDir);
     this.sessions = new SessionStore<Session>(this.state.db, secret, () => cfg.sessionIdleDays * 86_400_000);
     this.playTokens = new PlayTokenStore<PlayToken>(this.state.db, secret, 8 * 3600_000);
@@ -614,7 +618,11 @@ export class LiveCatalog {
       rows.push({ id: r.id, title: r.title, layout: r.layout, items, note: r.note, service: r.service, seeAll: r.category && genreById(r.category) ? `/genre/${r.category}` : r.id.startsWith('svc-') ? `/service/${r.service}` : undefined });
     }
     const heroRow = rows.find((r) => r.layout === 'top10') ?? rows[0];
-    const hero = pickHero((heroRow?.items ?? []).map((i) => i.title).filter((t) => t.backdrop.kind === 'url'), 5);
+    const heroPick = pickHero((heroRow?.items ?? []).map((i) => i.title).filter((t) => t.backdrop.kind === 'url'), 5);
+    // the lettering of the title instead of its typed name: the hero waits a moment for a first answer, the 16:9 cards never do
+    await this.logos.warm(heroPick.map((t) => this.logoKey(t)).filter((x): x is string => !!x), 600);
+    const hero = heroPick.map((t) => this.withLogo(t));
+    for (const r of rows) if (r.layout === 'landscape' || r.layout === 'episode') r.items = r.items.map((i) => ({ ...i, title: this.withLogo(i.title) }));
     const nf = rows.some((r) => r.id.includes('netflix'));
     return { rows, hero, attribution: [ATTRIBUTION.tmdb, ATTRIBUTION.justwatch, ...(nf ? [ATTRIBUTION.netflix] : [])], partial };
   }
@@ -797,6 +805,11 @@ export class LiveCatalog {
       if (!cast.length) ({ cast, crew } = creditsFromJellyfin(jfItem));
     }
     if (!jfItem && pid.src === 'tmdb') base = this.truthify(base, await this.truth.index().catch(() => null));
+    {
+      const k = this.logoKey(base);
+      if (k) await this.logos.warm([k], 500);
+      base = this.withLogo(base);
+    }
     if (s.profile.isKids && !allowedForProfile(base, s.profile)) throw new HttpError(403, 'This title is not available on this profile');
     // not on the NAS (never was, or evicted): the ledger still knows this profile's place
     if (!jfItem && pid.src === 'tmdb') {
@@ -1760,6 +1773,17 @@ export class LiveCatalog {
       next.push({ title: x.t, episode: epStub(x.t, n.last.tmdb!, season, episode) });
     }
     return { inProgress, next };
+  }
+
+  private logoKey(t: TitleSummary): string | undefined {
+    return t.tmdbId ? `tmdb-${t.kind === 'show' ? 'tv' : 'movie'}-${t.tmdbId}` : undefined;
+  }
+  /** attach the title's logo art when we know it (and queue the lookup when we don't) */
+  withLogo<T extends TitleSummary>(t: T): T {
+    if (t.logo) return t;
+    const k = this.logoKey(t);
+    const logo = k ? this.logos.peek(k) : undefined;
+    return logo ? { ...t, logo } : t;
   }
 
   // ---------- round 9: availability from the truth ----------

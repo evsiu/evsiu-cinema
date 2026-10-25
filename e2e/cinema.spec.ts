@@ -68,6 +68,7 @@ test('profiles → PIN → home with hero and ≥8 rows', async ({ page }) => {
 
 test('D-pad: arrows move focus across rows; Enter opens a title; Backspace goes back', async ({ page }) => {
   await signIn(page);
+  await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)
   await page.keyboard.press('ArrowDown');
   expect(await focusedRow(page)).toBe('row-upnext'); // Apple-TV-style Up Next queue comes first
   await page.keyboard.press('ArrowDown');
@@ -95,6 +96,7 @@ test('D-pad: arrows move focus across rows; Enter opens a title; Backspace goes 
 
 test('sidebar (tvOS 17.2+): Left at the first column opens it on the current page, Right closes it and restores focus; Back on a top-level page opens it; services open service pages', async ({ page }) => {
   await signIn(page);
+  await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)
   await page.keyboard.press('ArrowDown'); // Up Next
   const before = await page.evaluate(() => document.querySelector('[data-focused="true"]')?.getAttribute('data-testid'));
   await page.keyboard.press('ArrowLeft');
@@ -124,6 +126,7 @@ test('focus engine: the focused poster lifts, tilts toward the move and relaxes;
   await page.evaluate(() => {
     document.documentElement.classList.remove('glass-lite');
   });
+  await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowRight');

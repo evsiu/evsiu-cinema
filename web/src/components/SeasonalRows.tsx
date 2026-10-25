@@ -69,6 +69,8 @@ function useCollectionRow(def: CollectionDef, kind: TitleKind | undefined, activ
         },
       );
       fetched.set(key, p);
+      // a row is good for 30 minutes (the BFF rebuilds it on that clock): after that the next mount asks again
+      setTimeout(() => fetched.get(key) === p && fetched.delete(key), 30 * 60_000);
     }
     void p.then((row) => live && setState({ row, done: true }));
     return () => {

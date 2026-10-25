@@ -110,6 +110,7 @@ const parseMatrix = (m: string) => {
 
 test('focus in / out: poster scale 1.10 + lift −8 px in 300 ms, tile 1.08, out 200 ms, cubic-bezier(0.2, 0.8, 0.2, 1); shadow with the focus', async ({ page }) => {
   await signIn(page);
+  await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)
   await page.keyboard.press('ArrowDown'); // Up Next (16:9 tiles)
   await expect.poll(async () => parseMatrix((await styleOf(page, '.land-card.is-focused .fx-lift', ['transform']))?.transform ?? ''), { timeout: 3000 }).toEqual({ scale: 1.08, ty: -8 });
   const r = await pace(page, 'focus-move (desktop)', () => page.keyboard.press('ArrowDown'), 450, { budget: false }); // first poster row
@@ -156,6 +157,7 @@ test('focus in / out: poster scale 1.10 + lift −8 px in 300 ms, tile 1.08, out
 
 test('full glass: tilt toward the move + parallax art + sheen, relaxing over 600 ms; the idle wobble starts after 1.2 s', async ({ page }) => {
   await signIn(page, '?glass=full');
+  await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await page.waitForTimeout(400);
@@ -186,6 +188,7 @@ test('full glass: tilt toward the move + parallax art + sheen, relaxing over 600
 
 test('glass-lite (TVs): scale + shadow + sheen only — no tilt, no parallax, no wobble', async ({ page }) => {
   await signIn(page, '?glass=lite');
+  await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowRight');
@@ -201,6 +204,7 @@ test('glass-lite (TVs): scale + shadow + sheen only — no tilt, no parallax, no
 
 test('page backdrop: crossfade 600 ms, debounced 250 ms (fast moves don’t thrash it)', async ({ page }) => {
   await signIn(page);
+  await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await page.waitForTimeout(900);
@@ -238,6 +242,7 @@ test('hero: Ken Burns (1.00 → 1.06 over 12 s, alternate) and the muted preview
 
 test('sidebar open / close: 400 ms slide (sheet token), content dims (scrim 40 %) and shifts 24 px; reverses on close', async ({ page }) => {
   await signIn(page, '?glass=full'); // glass-lite keeps the content still (only the dim)
+  await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)
   await page.keyboard.press('ArrowDown');
   await page.waitForTimeout(300);
   // pacing: one 260 ms slide is only ~6–15 frames here (one dropped frame ≈ 10–17 pp), so three slides (open, close,
@@ -271,6 +276,7 @@ test('sidebar open / close: 400 ms slide (sheet token), content dims (scrim 40 %
 
 test('FLIP poster → title (400 ms zoom, then fade) and the reverse zoom into the card on Back; page push 400 ms', async ({ page }) => {
   await signIn(page, '?glass=full');
+  await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await page.waitForTimeout(500);
@@ -347,6 +353,7 @@ test('player: transport fades in/out (300 ms) and hides after 4 s; tab strip sli
 test('prefers-reduced-motion: focus, sidebar, Ken Burns, page push and FLIP don’t move — opacity changes only', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await signIn(page, '?glass=full');
+  await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await page.waitForTimeout(300);
@@ -368,6 +375,7 @@ test.describe('TV mode (Tizen UA, glass-lite, 4× CPU) — frame pacing reported
     const cdp = await page.context().newCDPSession(page);
     await signIn(page);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+    await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)
     await page.keyboard.press('ArrowDown');
     await page.waitForTimeout(500);
     await pace(page, 'focus-move (TV, 4× CPU)', async () => {
@@ -414,6 +422,7 @@ for (const mode of ['desktop', 'TV'] as const) {
       expect(await kb()).toBe(false);
       await throttle(4);
       await fps('hero idle, glass-lite (no Ken Burns)', null);
+      await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)
       await page.keyboard.press('ArrowDown');
       await page.keyboard.press('ArrowDown');
       await page.waitForTimeout(800);
@@ -431,6 +440,7 @@ for (const mode of ['desktop', 'TV'] as const) {
       expect(await kb()).toBe(true);
       await throttle(4);
       await fps('hero idle, full glass (Ken Burns)', null);
+      await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)
       await page.keyboard.press('ArrowDown');
       await page.keyboard.press('ArrowDown');
       await page.waitForTimeout(800);

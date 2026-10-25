@@ -56,6 +56,7 @@ test('player: quality-path line + “Why?”, What did they say?, chapters, spee
   await page.goto('/play/m-meridian?restart=1');
   await waitPlaying(page);
   await expect(page.getByTestId('quality-path-top')).not.toBeEmpty();
+  await openMore(page);
   await page.getByTestId('vp-info').click();
   await expect(page.getByTestId('quality-path')).toHaveText(/·/);
   await page.getByTestId('quality-why').click();
@@ -63,31 +64,37 @@ test('player: quality-path line + “Why?”, What did they say?, chapters, spee
   await shot(page, '22-player-quality-why-1080');
   await page.keyboard.press('Escape');
 
+  await openMore(page);
   await page.getByTestId('vp-chapters').click();
   await page.getByTestId('chapter-3').click(); // "Act two" at 34 s
   await expect.poll(async () => (await video(page))!.t).toBeGreaterThan(33.5);
   const before = (await video(page))!.t;
+  await openMore(page);
   await page.getByTestId('vp-wdts').click();
   await expect(page.getByTestId('wdts-status')).toBeVisible();
   const after = (await video(page))!;
   expect(after.t).toBeLessThan(before - 8);
   await expect.poll(async () => (await video(page))!.showing).toBe(1);
 
+  await openMore(page);
   await page.getByTestId('vp-speed').click();
   await page.getByTestId('speed-1.5').click();
   await expect.poll(async () => (await video(page))!.rate).toBe(1.5);
   await page.keyboard.press('Escape');
 
+  await openMore(page);
   await page.getByTestId('vp-audiofx').click();
   await expect(page.getByTestId('audiofx-panel')).toBeVisible();
   await page.getByTestId('fx-dialogue').click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { __evsiuAudio?: { dialogue: boolean; peakGainDb: number } }).__evsiuAudio)).toMatchObject({ dialogue: true, peakGainDb: 7 });
   await page.keyboard.press('Escape');
 
+  await openMore(page);
   await page.getByTestId('vp-sleep').click();
   await page.getByTestId('sleep-15').click();
   await expect(page.getByTestId('sleep-status')).toContainText('Sleep in 1');
 
+  await openMore(page);
   await page.getByTestId('vp-cast').click();
   await expect(page.getByTestId('cast-panel')).toContainText('Who’s on screen');
   await expect(page.getByTestId('cast-0')).toBeVisible();
@@ -248,12 +255,14 @@ test('phone as remote + handoff, Watch Together across two tabs, glass lite togg
   // watch party: tab A starts it, tab B joins, A pauses → B pauses
   await page.goto('/play/m-meridian?restart=1');
   await waitPlaying(page);
+  await openMore(page);
   await page.getByTestId('vp-together').click();
   await page.getByTestId('together-create').click();
   await expect(page.getByTestId('together-status')).toBeVisible();
   const b = await context.newPage();
   await b.goto('/play/m-meridian?restart=1');
   await waitPlaying(b);
+  await openMore(b);
   await b.getByTestId('vp-together').click();
   await b.locator('[data-testid^="together-join-"]').first().click();
   await expect(b.getByTestId('together-status')).toContainText('watch party');
@@ -262,6 +271,7 @@ test('phone as remote + handoff, Watch Together across two tabs, glass lite togg
   await b.close();
 
   // send to TV from the player
+  await openMore(page);
   await page.getByTestId('vp-send').click();
   await page.getByTestId('send-dev-s95').click();
   await expect.poll(() => remoteLog(page)).toContainEqual(expect.stringMatching(/^dev-s95:handoff:m-meridian@\d+:now$/));
@@ -275,3 +285,7 @@ test('phone as remote + handoff, Watch Together across two tabs, glass lite togg
   await page.getByTestId('title-watched').click();
   await expect(page.getByTestId('title-watched')).toHaveAttribute('aria-label', 'Mark as unwatched');
 });
+
+async function openMore(page: Page) {
+  if (!(await page.getByTestId('vp-more-row').count())) await page.getByTestId('vp-more').click();
+}

@@ -18,6 +18,7 @@ export interface Config {
   seerrApiKey?: string;
   /** optional explicit Jellyfin username → Seerr user id map, "Edison:1,Kids:3" */
   seerrUserMap: Record<string, number>;
+  tmdbReadToken?: string;
   tmdbImageBase: string;
   cacheDir: string;
   webDir: string;
@@ -91,6 +92,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     seerrUrl: env.SEERR_URL ? env.SEERR_URL.replace(/\/$/, '') : undefined,
     seerrApiKey: env.SEERR_API_KEY || undefined,
     seerrUserMap: map,
+    /** optional free TMDB read-access token: title logos (wordmark art) instead of the typed name */
+    tmdbReadToken: env.TMDB_READ_TOKEN || undefined,
     tmdbImageBase: (env.TMDB_IMAGE_BASE ?? 'https://image.tmdb.org/t/p').replace(/\/$/, ''),
     cacheDir: env.CACHE_DIR ?? '/tmp/evsiu-cinema-cache',
     // bundled file lives at server/dist/index.js → repo/dist/web

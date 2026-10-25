@@ -534,6 +534,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   const [controls, setControls] = useState(true);
   const [panel, setPanel] = useState<null | Panel>(null);
   const [strip, setStrip] = useState(false);
+  const [more, setMore] = useState(false);
   const [scrub, setScrub] = useState<number | null>(null);
   const [sub, setSub] = useState<number>(() => session.subtitleTracks.find((s) => s.language === settings.defaultSubtitleLang)?.index ?? -1);
   // the track the BFF chose (best this device plays, in the profile's language) — Jellyfin's default track otherwise
@@ -812,7 +813,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     setControls(true);
     clearTimeout(hideTimer.current);
     hideTimer.current = setTimeout(() => {
-      if (video.current && !video.current.paused) setControls(false);
+      if (video.current && !video.current.paused) (setControls(false), setMore(false));
     }, 4000);
   }, []);
 
@@ -1458,15 +1459,6 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
           <Focusable className="vp-btn" focusKey="VP-play" label={playing ? 'Pause' : 'Play'} onEnter={() => (video.current!.paused ? video.current!.play() : video.current!.pause())} testId="vp-playpause">
             <Icon name={playing ? 'pause' : 'play'} size={24} />
           </Focusable>
-          <Focusable className="vp-btn" label="Back 10 seconds" onEnter={() => seekTo((video.current?.currentTime ?? 0) - 10)} testId="vp-back10">
-            <Icon name="back10" size={24} />
-          </Focusable>
-          <Focusable className="vp-btn" label="Forward 10 seconds" onEnter={() => seekTo((video.current?.currentTime ?? 0) + 10)} testId="vp-fwd10">
-            <Icon name="fwd10" size={24} />
-          </Focusable>
-          <Focusable className="vp-btn" label="What did they say? Back 10 seconds with subtitles" onEnter={whatDidTheySay} testId="vp-wdts">
-            <Icon name="rewindSub" size={24} />
-          </Focusable>
           {!useAvPlay && (
             <VolumeControl
               testId="vp-volume"
@@ -1488,6 +1480,15 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
           )}
           <Focusable className="vp-btn" label="Audio and subtitles" onEnter={() => openPanel('tracks')} testId="vp-tracks">
             <Icon name="subtitles" size={24} />
+          </Focusable>
+          <Focusable className={`vp-btn${more ? ' on' : ''}`} label="More" onEnter={() => setMore((m) => !m)} testId="vp-more">
+            <Icon name="list" size={24} />
+          </Focusable>
+        </FocusSection>
+        {more && (
+          <FocusSection focusKey="VP-MORE" className="vp-buttons vp-more-row" row testId="vp-more-row">
+          <Focusable className="vp-btn" label="What did they say? Back 10 seconds with subtitles" onEnter={whatDidTheySay} testId="vp-wdts">
+            <Icon name="rewindSub" size={24} />
           </Focusable>
           <Focusable className="vp-btn" label="Dialogue and loudness" onEnter={() => openPanel('audiofx')} testId="vp-audiofx">
             <Icon name="eq" size={24} />
@@ -1534,7 +1535,8 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
           <Focusable className="vp-btn" label="Stream info" onEnter={() => openPanel('info')} testId="vp-info">
             <Icon name="info" size={24} />
           </Focusable>
-        </FocusSection>
+          </FocusSection>
+        )}
       </div>
 
       {(panel === 'subs' || panel === 'audio') && (

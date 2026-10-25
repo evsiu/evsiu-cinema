@@ -7,7 +7,7 @@
 
 /* ---------- the shelf ---------- */
 .row-brands {
-  margin-bottom: 0.4rem;
+  margin-bottom: 1.4rem; /* the next row's box starts below this one, or Down skips it (spatial nav compares section boxes) */
 }
 .brand-track {
   gap: 1.15rem;

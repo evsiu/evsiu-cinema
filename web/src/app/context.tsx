@@ -135,6 +135,9 @@ export function useApp(): AppCtx {
  * renders at once without a request, an older one renders at once and refreshes in the background, and changing the
  * key never shows the previous key's data (Movies → TV Shows used to flash the movie rows under the TV Shows route).
  */
+/** how long an open page waits before it quietly asks again */
+export const REVALIDATE_MS = 10 * 60_000;
+
 export function useData<T>(fn: () => Promise<T>, deps: unknown[], cacheKey?: string): { data: T | undefined; error: Error | undefined; loading: boolean; reload: () => void } {
   const { version } = useApp();
   const [state, setState] = useState<{ data?: T; error?: Error; loading: boolean; key?: string }>(() => {
@@ -179,6 +182,24 @@ export function useData<T>(fn: () => Promise<T>, deps: unknown[], cacheKey?: str
     };
   }, [...deps, cacheKey, version, n]); // eslint-disable-line react-hooks/exhaustive-deps
   const reload = useCallback(() => setN((x) => x + 1), []);
+  // a page left open (the TV on Home all evening) keeps up like a streaming service: it re-checks every
+  // REVALIDATE_MS while visible and as soon as the screen comes back after that long (quiet: only what changed re-renders)
+  useEffect(() => {
+    if (!cacheKey) return;
+    let last = Date.now();
+    const tick = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (Date.now() - last < REVALIDATE_MS) return;
+      last = Date.now();
+      setN((x) => x + 1);
+    };
+    const id = setInterval(tick, 60_000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [cacheKey]);
   // first render after a key change: the new key's cached data (or nothing), not the old key's
   if (cacheKey && state.key !== cacheKey) {
     const hit = peekPage<T>(cacheKey);

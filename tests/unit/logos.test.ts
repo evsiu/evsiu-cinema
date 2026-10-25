@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+import { StateDb } from '../../server/src/state';
+import { TmdbLogos, pickLogo } from '../../server/src/logos';
+
+describe('pickLogo', () => {
+  it('prefers English, then the most-voted, then the widest; rejects non-English-only art', () => {
+    expect(pickLogo([{ file_path: '/a.png', iso_639_1: 'ja', vote_count: 9 }, { file_path: '/b.png', iso_639_1: 'en', vote_count: 1, width: 500 }, { file_path: '/c.png', iso_639_1: 'en', vote_count: 5, width: 300 }])).toBe('/c.png');
+    expect(pickLogo([{ file_path: '/n.png', iso_639_1: null }, { file_path: '/j.png', iso_639_1: 'ja', vote_count: 50 }])).toBe('/n.png');
+    expect(pickLogo([{ file_path: '/j.png', iso_639_1: 'ja' }])).toBeUndefined();
+    expect(pickLogo([{ file_path: '/x.svg', iso_639_1: 'en' }, { file_path: '/y.png', iso_639_1: 'en' }])).toBe('/y.png');
+    expect(pickLogo([{ file_path: '../evil.png', iso_639_1: 'en' }])).toBeUndefined();
+    expect(pickLogo(undefined)).toBeUndefined();
+  });
+});
+
+describe('TmdbLogos', () => {
+  const mk = (handler: (url: string) => Response | Promise<Response>, token: string | null = 't') => {
+    const state = new StateDb(':memory:');
+    const calls: string[] = [];
+    const f = (async (u: string) => { calls.push(u); return handler(u); }) as unknown as typeof fetch;
+    return { logos: new TmdbLogos(state, token ?? undefined, 'http://tmdb.test/3', f), calls, state };
+  };
+  const json = (o: unknown) => new Response(JSON.stringify(o), { status: 200 });
+
+  it('is silent without a token (no lookups, no logo)', async () => {
+    const { logos, calls } = mk(() => json({}), null);
+    expect(logos.peek('tmdb-movie-1')).toBeUndefined();
+    await logos.warm(['tmdb-movie-1'], 50);
+    expect(calls).toEqual([]);
+  });
+  it('a miss queues one lookup; the next peek carries the proxied logo; only the file name is stored', async () => {
+    const { logos, calls, state } = mk(() => json({ logos: [{ file_path: '/abc.png', iso_639_1: 'en', vote_count: 3 }] }));
+    expect(logos.peek('tmdb-tv-82452')).toBeUndefined();
+    await logos.warm(['tmdb-tv-82452'], 1500);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain('/tv/82452/images?include_image_language=en,null');
+    const l = logos.peek('tmdb-tv-82452');
+    expect(l).toMatchObject({ kind: 'url' });
+    expect((l as { url: string }).url).toBe(`/api/img?src=${encodeURIComponent('tmdb:w500:/abc.png')}`);
+    expect(state.kvAll('logo')).toEqual([expect.objectContaining({ key: 'tv:82452', value: '/abc.png' })]);
+    logos.peek('tmdb-tv-82452');
+    expect(calls).toHaveLength(1); // cached
+  });
+  it('remembers "no logo" (404) and does not ask again; a 429 is retried later, not cached', async () => {
+    let status = 404;
+    const { logos, calls } = mk(() => new Response('{}', { status }));
+    await logos.warm(['tmdb-movie-5'], 800);
+    expect(logos.peek('tmdb-movie-5')).toBeUndefined();
+    expect(calls).toHaveLength(1);
+    status = 429;
+    await logos.warm(['tmdb-movie-6'], 300);
+    logos.peek('tmdb-movie-6');
+    await new Promise((r) => setTimeout(r, 120));
+    expect(calls.length).toBeGreaterThanOrEqual(2); // asked again, nothing cached
+  });
+  it('ignores ids that are not TMDB titles', () => {
+    const { logos, calls } = mk(() => json({}));
+    expect(logos.peek('jf-abc')).toBeUndefined();
+    expect(calls).toEqual([]);
+  });
+});
