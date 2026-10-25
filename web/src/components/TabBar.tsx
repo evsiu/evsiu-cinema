@@ -19,7 +19,8 @@ export const TABS = [
   { path: '/mylist', label: 'My List', icon: 'list' },
 ];
 
-const PHONE_TABS = ['/', '/movies', '/shows', '/live', '/search', '/mylist'];
+// Search is the pill in the top bar on a phone (a second Search tab down here only repeated it)
+const PHONE_TABS = ['/', '/movies', '/shows', '/live', '/mylist'];
 
 export function TabBar() {
   const loc = useLocation();

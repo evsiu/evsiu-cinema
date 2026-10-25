@@ -356,7 +356,10 @@ test.describe('phone 390×844 (touch)', () => {
     expect(await noHScroll()).toBe(true);
     await page.waitForTimeout(500);
     await shot(page, '30-phone-home');
-    await page.getByTestId('ptab-search').tap();
+    await page.getByTestId('top-search-input').tap();
+    await page.getByTestId('top-search-input').fill('90s sci-fi');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/search/);
     await page.getByTestId('search-input').fill('90s sci-fi');
     await expect(page.getByTestId('interpretation')).toContainText('1990s · Sci-Fi');
     expect(await noHScroll()).toBe(true);

@@ -17,9 +17,11 @@ const video = (page: Page) => page.evaluate(() => (window as unknown as { __evsi
 test('rate a title: thumbs toggle and persist', async ({ page }) => {
   await signIn(page);
   await page.goto('/title/movie/m-glasshouse');
+  await page.getByTestId('title-actions-more').click();
   await page.getByTestId('rate-up').click();
   await expect(page.getByTestId('rate-up')).toHaveClass(/\bon\b/);
   await page.reload();
+  await page.getByTestId('title-actions-more').click();
   await expect(page.getByTestId('rate-up')).toHaveClass(/\bon\b/);
   await page.getByTestId('rate-love').click();
   await expect(page.getByTestId('rate-love')).toHaveClass(/\bon\b/);
@@ -31,6 +33,7 @@ test('share copies the title link', async ({ page, context }) => {
   await signIn(page);
   await page.goto('/title/movie/m-glasshouse');
   await page.evaluate(() => Object.defineProperty(navigator, 'share', { value: undefined, configurable: true }));
+  await page.getByTestId('title-actions-more').click();
   await page.getByTestId('title-share').click();
   await expect(page.locator('.toast').filter({ hasText: 'Link copied' })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/\/title\/movie\/m-glasshouse$/);
@@ -92,6 +95,7 @@ test('download a movie → Downloads page (simulated offline copy)', async ({ br
   const page = await ctx.newPage();
   await signIn(page);
   await page.goto('/title/movie/m-glasshouse');
+  await page.getByTestId('title-actions-more').click();
   await page.getByTestId('title-download').click();
   await expect(page.locator('.toast').filter({ hasText: 'Downloading' })).toBeVisible();
   await page.goto('/downloads');

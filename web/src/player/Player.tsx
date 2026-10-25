@@ -535,6 +535,16 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   const [panel, setPanel] = useState<null | Panel>(null);
   const [strip, setStrip] = useState(false);
   const [more, setMore] = useState(false);
+  const rootEl = useRef<HTMLDivElement>(null);
+  // the Skip / Next cards sit just above the control panel whatever its height (More row, phone wrap)
+  useEffect(() => {
+    const root = rootEl.current;
+    const bar = root?.querySelector('.vp-bottom');
+    if (!root || !bar || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => root.style.setProperty('--vp-bh', `${(bar as HTMLElement).offsetHeight}px`));
+    ro.observe(bar);
+    return () => ro.disconnect();
+  }, []);
   const [scrub, setScrub] = useState<number | null>(null);
   const [sub, setSub] = useState<number>(() => session.subtitleTracks.find((s) => s.language === settings.defaultSubtitleLang)?.index ?? -1);
   // the track the BFF chose (best this device plays, in the profile's language) — Jellyfin's default track otherwise
@@ -1251,7 +1261,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   };
 
   return (
-    <div className={`vp${controls || !playing || panel || strip ? ' show' : ''}${strip ? ' strip-open' : ''}${session.live ? ' is-live' : ''}`} onClick={showControls} data-testid="video-player">
+    <div ref={rootEl} className={`vp${controls || !playing || panel || strip ? ' show' : ''}${strip ? ' strip-open' : ''}${session.live ? ' is-live' : ''}`} onClick={showControls} data-testid="video-player">
       {useAvPlay ? (
         // Samsung AVPlay renders on the TV's video plane under the page; this element marks where (hole-punched)
         <object ref={avObject} type="application/avplayer" className="vp-video vp-avplay" data-testid="avplayer" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />
@@ -1487,52 +1497,52 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
         </FocusSection>
         {more && (
           <FocusSection focusKey="VP-MORE" className="vp-buttons vp-more-row" row testId="vp-more-row">
-          <Focusable className="vp-btn" label="What did they say? Back 10 seconds with subtitles" onEnter={whatDidTheySay} testId="vp-wdts">
+          <Focusable className="vp-btn" label="What did they say? Back 10 seconds with subtitles" onEnter={whatDidTheySay} testId="vp-wdts" title="Replay">
             <Icon name="rewindSub" size={24} />
           </Focusable>
-          <Focusable className="vp-btn" label="Dialogue and loudness" onEnter={() => openPanel('audiofx')} testId="vp-audiofx">
+          <Focusable className="vp-btn" label="Dialogue and loudness" onEnter={() => openPanel('audiofx')} testId="vp-audiofx" title="Sound">
             <Icon name="eq" size={24} />
           </Focusable>
           {session.chapters.length > 0 && (
-            <Focusable className="vp-btn" label="Chapters" onEnter={() => openPanel('chapters')} testId="vp-chapters">
+            <Focusable className="vp-btn" label="Chapters" onEnter={() => openPanel('chapters')} testId="vp-chapters" title="Chapters">
               <Icon name="list" size={24} />
             </Focusable>
           )}
-          <Focusable className="vp-btn" label="Who’s on screen" onEnter={() => openPanel('cast')} testId="vp-cast">
+          <Focusable className="vp-btn" label="Who’s on screen" onEnter={() => openPanel('cast')} testId="vp-cast" title="Cast">
             <Icon name="people" size={24} />
           </Focusable>
-          <Focusable className="vp-btn" label="Playback speed" onEnter={() => openPanel('speed')} testId="vp-speed">
+          <Focusable className="vp-btn" label="Playback speed" onEnter={() => openPanel('speed')} testId="vp-speed" title="Speed">
             <Icon name="speed" size={24} />
           </Focusable>
-          <Focusable className={`vp-btn${sleep ? ' on' : ''}`} label={`Sleep timer: ${sleepLabel}`} onEnter={() => openPanel('sleep')} testId="vp-sleep">
+          <Focusable className={`vp-btn${sleep ? ' on' : ''}`} label={`Sleep timer: ${sleepLabel}`} onEnter={() => openPanel('sleep')} testId="vp-sleep" title="Sleep">
             <Icon name="moon" size={22} />
           </Focusable>
           {pipOk && !useAvPlay && (
-            <Focusable className="vp-btn" label="Picture in Picture" onEnter={togglePip} testId="vp-pip">
+            <Focusable className="vp-btn" label="Picture in Picture" onEnter={togglePip} testId="vp-pip" title="Mini player">
               <Icon name="pip" size={24} />
             </Focusable>
           )}
           {airplayOk && !useAvPlay && (
-            <Focusable className="vp-btn" label="AirPlay or cast" onEnter={castTo} testId="vp-airplay">
+            <Focusable className="vp-btn" label="AirPlay or cast" onEnter={castTo} testId="vp-airplay" title="AirPlay">
               <Icon name="airplay" size={24} />
             </Focusable>
           )}
           {castOk && (
-            <Focusable className={`vp-btn${casting ? ' on' : ''}`} label="Cast to a Chromecast or Google TV" onEnter={castToChromecast} testId="vp-chromecast">
+            <Focusable className={`vp-btn${casting ? ' on' : ''}`} label="Cast to a Chromecast or Google TV" onEnter={castToChromecast} testId="vp-chromecast" title="Cast to TV">
               <Icon name="remote" size={22} />
             </Focusable>
           )}
           {!session.ephemeral && (
-            <Focusable className="vp-btn" label="Send to another device" onEnter={() => openPanel('send')} testId="vp-send">
+            <Focusable className="vp-btn" label="Send to another device" onEnter={() => openPanel('send')} testId="vp-send" title="Send">
               <Icon name="remote" size={24} />
             </Focusable>
           )}
           {!session.ephemeral && (
-            <Focusable className={`vp-btn${group ? ' on' : ''}`} label="Watch together" onEnter={() => openPanel('together')} testId="vp-together">
+            <Focusable className={`vp-btn${group ? ' on' : ''}`} label="Watch together" onEnter={() => openPanel('together')} testId="vp-together" title="Together">
               <Icon name="share" size={22} />
             </Focusable>
           )}
-          <Focusable className="vp-btn" label="Stream info" onEnter={() => openPanel('info')} testId="vp-info">
+          <Focusable className="vp-btn" label="Stream info" onEnter={() => openPanel('info')} testId="vp-info" title="Info">
             <Icon name="info" size={24} />
           </Focusable>
           </FocusSection>

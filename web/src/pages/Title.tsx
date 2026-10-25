@@ -19,7 +19,7 @@ import { serviceById } from '../../../shared/catalog/services';
 import { pointerLeave, pointerTilt } from '../nav/focusfx';
 import { Icon } from '../components/Icon';
 import { Art, AvailabilityMark, Badge, ErrorNote, ProgressBar, Seal, Spinner } from '../components/ui';
-import { Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
+import { Focusable, FocusSection, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
 import { prefetchPreview, previewPosition, previewsAllowed, TITLE_DELAY_MS, TrailerPreview, useFocusDwell, usePreviewSound } from '../components/Preview';
 import { VolumeControl } from '../components/Volume';
 import { pageKeys, peekTitle } from '../data/pages';
@@ -227,6 +227,15 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   // (a full-screen youtube-nocookie overlay); nothing to 404 on
   const trailer = titleTrailer(t);
   const [ytOpen, setYtOpen] = useState(false);
+  // the secondary actions (restart, rating, watched, share, offline) live in one "⋯" menu: the row keeps Play / Get, My List and Trailer
+  const [actionsOpen, setActionsOpen] = useState(false);
+  useBackHandler(() => (setActionsOpen(false), setFocus('TITLE-more-actions'), true), actionsOpen);
+  useEffect(() => {
+    if (!actionsOpen) return;
+    const away = (e: PointerEvent) => !(e.target as Element).closest?.('.actions-menu, [data-testid="title-actions-more"]') && setActionsOpen(false);
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [actionsOpen]);
   // "Notify me when it's ready" (live: the BFF's per-profile watch) — and its Cancel (DELETE /api/notify/:id)
   const notifier = source.notifyWhenReady && source.cancelNotify ? source : null;
   const [notifying, setNotifying] = useState(!!t.user?.notify);
@@ -336,11 +345,6 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
               !playable && <span className="btn-sub">{t.availability.state === 'preparing' ? 'Preparing' : 'On demand · plays in about a minute'}</span>
             )}
           </Focusable>
-          {resumable && (
-            <Focusable className="btn btn-circle" label="Play from beginning" onEnter={() => nav(playPath(t, nextEp?.id, { restart: true }))} testId="title-restart">
-              <Icon name="restart" size={22} />
-            </Focusable>
-          )}
           <Focusable className="btn btn-circle" label={listed ? 'Remove from My List' : 'Add to My List'} onEnter={toggleList} testId="title-mylist" selected={listed}>
             <Icon name={listed ? 'check' : 'plus'} size={24} />
           </Focusable>
@@ -366,31 +370,18 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
               <Icon name="bell" size={21} />
             </Focusable>
           )}
-          {(['down', 'up', 'love'] as Rating[]).map((r) => (
-            <Focusable key={r} className={`btn btn-circle rate${rating === r ? ' on' : ''}`} label={{ down: 'Not for me', up: 'I like this', love: 'Love this!' }[r]} onEnter={() => rate(r)} selected={rating === r} testId={`rate-${r}`}>
-              <Icon name={r === 'down' ? 'thumbDown' : r === 'up' ? 'thumbUp' : 'love'} size={21} />
-            </Focusable>
-          ))}
           <Focusable
-            className={`btn btn-circle${watched ? ' on' : ''}`}
-            label={watched ? 'Mark as unwatched' : 'Mark as watched'}
-            selected={watched}
-            testId="title-watched"
-            onEnter={async () => {
-              try {
-                await source.markWatched(t, !watched);
-              } catch (e) {
-                return failed('mark it')(e);
-              }
-              setWatched(!watched);
-              invalidateTitles();
-              toast(watched ? 'Marked as unwatched' : 'Marked as watched', 'ok');
+            className={`btn btn-circle${actionsOpen ? ' on' : ''}`}
+            focusKey="TITLE-more-actions"
+            label="More actions: rate, mark watched, share"
+            selected={actionsOpen}
+            testId="title-actions-more"
+            onEnter={() => {
+              setActionsOpen((o) => !o);
+              setTimeout(() => setFocus('ACTIONS-first'), 30);
             }}
           >
-            <Icon name="eye" size={21} />
-          </Focusable>
-          <Focusable className="btn btn-circle" label="Share" onEnter={share} testId="title-share">
-            <Icon name="share" size={21} />
+            <Icon name="more" size={22} />
           </Focusable>
           {pvPlaying && (
             <VolumeControl
@@ -404,19 +395,59 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
               onChange={pvSound.setVolume}
             />
           )}
-          {/* offline downloads exist in the demo only; live mode has no downloader yet (FEATURES.md: known gap) */}
-          {t.kind === 'movie' && isPlayable(t.availability) && source.mode === 'mock' && (
-            <Focusable
-              className="btn btn-circle only-touch"
-              testId="title-download"
-              label="Download"
-              onEnter={() => {
-                source.queueDownload({ titleId: t.id, label: t.title, sizeMb: Math.round((t.source?.sizeGb ?? 4) * 120) });
-                toast('Downloading for offline', 'ok');
-              }}
-            >
-              <Icon name="download" size={21} />
-            </Focusable>
+          {actionsOpen && (
+            <FocusSection focusKey="ACTIONS" className="actions-menu glass" testId="actions-menu" boundary>
+              {resumable && (
+                <Focusable className="season-opt" focusKey="ACTIONS-first" onEnter={() => (setActionsOpen(false), nav(playPath(t, nextEp?.id, { restart: true })))} testId="title-restart">
+                  <span>Play from beginning</span>
+                  <Icon name="restart" size={18} />
+                </Focusable>
+              )}
+              {(['up', 'love', 'down'] as Rating[]).map((r, k) => (
+                <Focusable key={r} focusKey={!resumable && k === 0 ? 'ACTIONS-first' : undefined} className={`season-opt rate${rating === r ? ' on' : ''}`} onEnter={() => rate(r)} selected={rating === r} testId={`rate-${r}`} label={{ down: 'Not for me', up: 'I like this', love: 'Love this!' }[r]}>
+                  <span>{{ down: 'Not for me', up: 'I like this', love: 'Love this!' }[r]}</span>
+                  <Icon name={r === 'down' ? 'thumbDown' : r === 'up' ? 'thumbUp' : 'love'} size={18} />
+                </Focusable>
+              ))}
+              <Focusable
+                className={`season-opt${watched ? ' on' : ''}`}
+                label={watched ? 'Mark as unwatched' : 'Mark as watched'}
+                selected={watched}
+                testId="title-watched"
+                onEnter={async () => {
+                  try {
+                    await source.markWatched(t, !watched);
+                  } catch (e) {
+                    return failed('mark it')(e);
+                  }
+                  setWatched(!watched);
+                  invalidateTitles();
+                  toast(watched ? 'Marked as unwatched' : 'Marked as watched', 'ok');
+                }}
+              >
+                <span>{watched ? 'Mark as unwatched' : 'Mark as watched'}</span>
+                <Icon name="eye" size={18} />
+              </Focusable>
+              <Focusable className="season-opt" onEnter={() => (setActionsOpen(false), share())} testId="title-share" label="Share">
+                <span>Share</span>
+                <Icon name="share" size={18} />
+              </Focusable>
+              {t.kind === 'movie' && isPlayable(t.availability) && source.mode === 'mock' && (
+                <Focusable
+                  className="season-opt only-touch"
+                  testId="title-download"
+                  label="Download"
+                  onEnter={() => {
+                    setActionsOpen(false);
+                    source.queueDownload({ titleId: t.id, label: t.title, sizeMb: Math.round((t.source?.sizeGb ?? 4) * 120) });
+                    toast('Downloading for offline', 'ok');
+                  }}
+                >
+                  <span>Download for offline</span>
+                  <Icon name="download" size={18} />
+                </Focusable>
+              )}
+            </FocusSection>
           )}
         </FocusSection>
         <FocusSection focusKey="TITLE-desc" className="title-desc" row>
@@ -561,6 +592,7 @@ function Episodes({ t, season, setSeason }: { t: TitleDetail; season: number; se
   const nav = useNavigate();
   const { source, toast, bump } = useApp();
   const s = t.seasons!.find((x) => x.number === season) ?? t.seasons![0];
+  const seasonCount = t.seasons!.length;
   useEffect(() => {
     // keep the row scrolled to the start when switching seasons
     document.querySelector('.episodes-track')?.scrollTo({ left: 0 });
@@ -606,33 +638,12 @@ function Episodes({ t, season, setSeason }: { t: TitleDetail; season: number; se
   const onDemand = (e: Episode) => e.availability.state === 'ondemand' && !(e.id in gets);
   return (
     <div className="episodes">
-      <FocusSection focusKey="SEASONS" className="season-picker" row>
-        {t.seasons!.map((x) => (
-          <Focusable
-            key={x.number}
-            className={`chip${x.number === season ? ' active' : ''}`}
-            onEnter={() => setSeason(x.number)}
-            onFocused={() => setSeason(x.number)}
-            // round 10 (TV audit): Down from the season picker goes to this season's episodes (geometry alone jumped
-            // over the episode row to the sections below it)
-            onArrow={(dir) => {
-              if (dir !== 'down') return true;
-              setFocus(`EP-${x.number}-0`);
-              return false;
-            }}
-            testId={`season-${x.number}`}
-            selected={x.number === season}
-          >
-            {x.name}
-            {x.availability.state !== 'ready' && <AvailabilityMark a={x.availability} compact />}
-          </Focusable>
-        ))}
-      </FocusSection>
+      <SeasonSelect seasons={t.seasons!} season={season} setSeason={setSeason} />
       <FocusSection focusKey={`EPISODES-${season}`} className="row-track episodes-track" row>
         {s.episodes.map((e, i) => {
           const st = status(e);
           return (
-            <Focusable key={e.id} as="div" focusKey={`EP-${s.number}-${i}`} onArrow={(dir) => (dir === 'up' ? (setFocus('SEASONS'), false) : true)} className="card episode-tile" onEnter={() => (onDemand(e) ? setSheetFor(e) : nav(playPath(t, e.id)))} testId={`episode-${e.season}-${e.number}`} label={`Episode ${e.number}, ${e.title}${onDemand(e) ? ', on demand' : ''}`}>
+            <Focusable key={e.id} as="div" focusKey={`EP-${s.number}-${i}`} onArrow={(dir) => (dir === 'up' && seasonCount > 1 ? (setFocus('SEASONS-btn'), false) : true)} className="card episode-tile" onEnter={() => (onDemand(e) ? setSheetFor(e) : nav(playPath(t, e.id)))} testId={`episode-${e.season}-${e.number}`} label={`Episode ${e.number}, ${e.title}${onDemand(e) ? ', on demand' : ''}`}>
               <div className="card-art land">
                 <Art image={e.still} />
                 <div className="land-scrim" />
@@ -839,4 +850,71 @@ function BestQualityExplainer({ open, onClose, t }: { open: boolean; onClose: ()
 function BestFocus({ open, hasShield }: { open: boolean; hasShield: boolean }) {
   useInitialFocus(open ? (hasShield ? 'BEST-send' : 'BEST') : null, [open, hasShield]);
   return null;
+}
+
+/** "Season 2 ▾": one glass button that opens a menu of seasons (a row of chips ran off the screen for long shows) */
+function SeasonSelect({ seasons, season, setSeason }: { seasons: NonNullable<TitleDetail['seasons']>; season: number; setSeason: (n: number) => void }) {
+  const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  const cur = seasons.find((x) => x.number === season) ?? seasons[0]!;
+  useBackHandler(() => (setOpen(false), setFocus('SEASONS-btn'), true), open);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => !wrap.current?.contains(e.target as Node) && setOpen(false);
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [open]);
+  const pick = (n: number) => {
+    setSeason(n);
+    setOpen(false);
+    setTimeout(() => setFocus('SEASONS-btn'), 0);
+  };
+  if (seasons.length < 2) return <div className="season-picker"><span className="season-single" data-testid="season-single">{cur.name}</span></div>;
+  return (
+    <div className="season-picker" ref={wrap}>
+      <FocusSection focusKey="SEASONS" className="season-select" row>
+        <Focusable
+          className={`btn btn-pill season-btn${open ? ' open' : ''}`}
+          focusKey="SEASONS-btn"
+          onEnter={() => {
+            setOpen((o) => !o);
+            setTimeout(() => setFocus(`SEASONMENU-${season}`), 30);
+          }}
+          onArrow={(dir) => {
+            if (dir === 'down' && !open) {
+              setFocus(`EP-${season}-0`);
+              return false;
+            }
+            if (dir === 'down' && open) {
+              setFocus(`SEASONMENU-${season}`);
+              return false;
+            }
+            return true;
+          }}
+          testId="season-select"
+          label={`${cur.name}, choose season`}
+        >
+          {cur.name}
+          <Icon name="chevronDown" size={18} />
+        </Focusable>
+      </FocusSection>
+      {open && (
+        <FocusSection focusKey="SEASONMENU" className="season-menu glass" testId="season-menu" boundary>
+          {seasons.map((x) => (
+            <Focusable
+              key={x.number}
+              focusKey={`SEASONMENU-${x.number}`}
+              className={`season-opt${x.number === season ? ' on' : ''}`}
+              onEnter={() => pick(x.number)}
+              testId={`season-${x.number}`}
+              selected={x.number === season}
+            >
+              <span>{x.name}</span>
+              {x.availability.state !== 'ready' ? <AvailabilityMark a={x.availability} compact /> : x.number === season ? <Icon name="check" size={16} /> : null}
+            </Focusable>
+          ))}
+        </FocusSection>
+      )}
+    </div>
+  );
 }

@@ -282,6 +282,7 @@ test('phone as remote + handoff, Watch Together across two tabs, glass lite togg
   await expect(page.locator('html')).toHaveClass(/glass-lite/);
 
   await page.goto('/title/movie/m-temple');
+  await page.getByTestId('title-actions-more').click();
   await page.getByTestId('title-watched').click();
   await expect(page.getByTestId('title-watched')).toHaveAttribute('aria-label', 'Mark as unwatched');
 });

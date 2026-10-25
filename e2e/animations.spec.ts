@@ -338,6 +338,7 @@ test('player: transport fades in/out (300 ms) and hides after 4 s; tab strip sli
   expect(await page.evaluate(() => getComputedStyle(document.querySelector('.vp-strip')!).animationDuration)).toBe('0.4s');
   // toasts
   await page.goto('/title/movie/m-glasshouse');
+  await page.getByTestId('title-actions-more').click();
   await page.getByTestId('rate-up').click();
   const toast = page.locator('.toast').first();
   await expect(toast).toBeVisible();

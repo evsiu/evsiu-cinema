@@ -492,6 +492,7 @@ html.kbd .chip.is-focused .muted {
 /* ---------- Hero ---------- */
 .hero {
   position: relative;
+  touch-action: pan-y;
   height: 86vh;
   min-height: 34rem;
   display: flex;
@@ -1623,15 +1624,24 @@ html.kbd .prog.is-focused *,
   gap: 0.4rem;
   align-items: center;
 }
-html.kbd .setting.is-focused,
-.setting:hover {
+html.kbd .setting.is-focused {
   background: var(--ink);
   color: var(--on-ink);
   transform: scale(1.02);
 }
-html.kbd .setting.is-focused .setting-val,
-.setting:hover .setting-val {
+html.kbd .setting.is-focused .setting-val {
   color: var(--on-ink);
+}
+/* hover only where there is a real pointer: on a phone a tap leaves :hover stuck on the last row */
+@media (hover: hover) {
+  .setting:hover {
+    background: var(--ink);
+    color: var(--on-ink);
+    transform: scale(1.02);
+  }
+  .setting:hover .setting-val {
+    color: var(--on-ink);
+  }
 }
 .settings-section {
   padding: 2.5rem var(--gutter) 0;
@@ -2015,8 +2025,10 @@ html.kbd .vp-scrubber.is-focused .vp-head,
   color: #f5f1ea;
   transition: transform var(--t-focus), background var(--t-focus), color var(--t-focus);
 }
-.vp-btn:hover {
-  background: rgba(255, 255, 255, 0.14);
+@media (hover: hover) {
+  .vp-btn:hover {
+    background: rgba(255, 255, 255, 0.14);
+  }
 }
 html.kbd .vp-btn.is-focused {
   background: #f5f1ea;
@@ -2026,7 +2038,7 @@ html.kbd .vp-btn.is-focused {
 .vp-skip-wrap {
   position: absolute;
   right: var(--gutter);
-  bottom: 13rem;
+  bottom: calc(var(--vp-bh, 10rem) + 3rem);
   z-index: 5;
 }
 .vp-skip {
@@ -2332,7 +2344,9 @@ html.kbd .vp-opt.is-focused {
     bottom: 12px;
     padding: 0.8rem 1rem 0.6rem;
   }
-  .vp-skip-wrap,
+  .vp-skip-wrap {
+    right: 12px;
+  }
   .vp-next,
   .vp-panel {
     bottom: 9.5rem;

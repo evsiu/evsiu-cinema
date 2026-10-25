@@ -47,6 +47,73 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
     setI((x) => (x + d + n) % n);
   };
 
+  // phones: drag the big card sideways — it follows the finger, the neighbouring title slides in behind it, and it settles
+  // on release (far or fast enough → next / previous title; otherwise it springs back). Vertical drags still scroll the
+  // page (touch-action: pan-y); the pointer is captured only once the drag is clearly horizontal.
+  const [peek, setPeek] = useState<number | null>(null);
+  const [slide, setSlide] = useState<'l' | 'r' | null>(null);
+  const drag = useRef<{ x: number; y: number; t: number; locked: boolean; dir: number } | null>(null);
+  const draggedAt = useRef(0);
+  const setDrag = (px: number) => root.current?.style.setProperty('--hero-drag', `${px}px`);
+  const swipeHandlers = {
+    onPointerDown: (e: React.PointerEvent) => {
+      drag.current = e.pointerType === 'mouse' || n < 2 ? null : { x: e.clientX, y: e.clientY, t: performance.now(), locked: false, dir: 0 };
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      const d = drag.current;
+      if (!d) return;
+      const dx = e.clientX - d.x;
+      const dy = e.clientY - d.y;
+      if (!d.locked) {
+        if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) return void (drag.current = null); // a scroll
+        if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
+        d.locked = true;
+        try {
+          root.current?.setPointerCapture(e.pointerId);
+        } catch {
+          /* the pointer is already gone */
+        }
+        lastKeyAt = performance.now() + 6000; // a person is driving: no auto-rotation for a while
+        setPreview(false);
+        root.current?.classList.remove('settling');
+      }
+      setDrag(dx);
+      const dir = dx < 0 ? 1 : -1;
+      if (dir !== d.dir) {
+        d.dir = dir;
+        root.current?.style.setProperty('--hero-dir', String(dir));
+        setPeek((i + dir + n) % n);
+      }
+    },
+    onPointerUp: (e: React.PointerEvent) => {
+      const d = drag.current;
+      drag.current = null;
+      if (!d?.locked) return;
+      draggedAt.current = performance.now();
+      const dx = e.clientX - d.x;
+      const w = root.current?.clientWidth ?? 400;
+      const fast = Math.abs(dx) / Math.max(1, performance.now() - d.t) > 0.5 && Math.abs(dx) > 32;
+      root.current?.classList.add('settling');
+      if (Math.abs(dx) > Math.min(110, w * 0.22) || fast) {
+        setSlide(dx < 0 ? 'l' : 'r');
+        go(dx < 0 ? 1 : -1);
+        setDrag(0);
+        setTimeout(() => (setSlide(null), setPeek(null)), 420);
+      } else {
+        setDrag(0); // springs back
+        setTimeout(() => setPeek(null), 260);
+      }
+    },
+    onPointerCancel: () => {
+      if (drag.current?.locked) (root.current?.classList.add('settling'), setDrag(0), setTimeout(() => setPeek(null), 260));
+      drag.current = null;
+    },
+    // the finger that dragged must not also press a button under it
+    onClickCapture: (e: React.MouseEvent) => {
+      if (performance.now() - draggedAt.current < 350) (e.stopPropagation(), e.preventDefault());
+    },
+  };
+
   // rotate only when visible and the remote has been idle: a full-screen crossfade mid-navigation costs a big repaint
   useEffect(() => {
     if (n < 2 || !settings.autoplayPreviews) return;
@@ -211,9 +278,10 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   return (
     // The focus region is only the text/buttons block: the rows below rise into the hero's bottom scrim, and
     // spatial navigation measures regions, so a full-height region would make Down skip the first row.
-    <section className="hero" data-row="" data-top="" data-testid="hero" aria-label={kicker ?? 'Featured'} ref={root} data-rotated={prev !== null ? '' : undefined}>
+    <section className="hero" {...swipeHandlers} data-row="" data-top="" data-testid="hero" aria-label={kicker ?? 'Featured'} ref={root} data-rotated={prev !== null ? '' : undefined} data-slide={slide ?? undefined}>
       <div className="hero-art" aria-hidden="true" ref={art}>
         {prev !== null && prev !== i && <Art key={`p${items[prev]?.id}`} image={items[prev]?.backdrop} className="hero-img out" eager />}
+        {peek !== null && peek !== i && <Art key={`k${items[peek]?.id}`} image={items[peek]?.backdrop} className="hero-img peek" eager />}
         <Art key={t.id} image={t.backdrop} className="hero-img in kenburns" eager fb="backdrop" />
         {pvFor === t.id && <TrailerPreview key={`v${t.id}`} t={t} active={preview} sound={sound} volume={pvVolume} onSoundBlocked={soundBlocked} onPlaying={setPlaying} onActivate={() => (noteTitle(t), nav(titlePath(t)))} className="hero-preview" testId="hero-preview" />}
         <div className="scrim-left" />

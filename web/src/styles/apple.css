@@ -1207,14 +1207,69 @@ html.kbd .btn-text.is-focused,
   margin-top: 0.9rem;
   padding-bottom: 0;
 }
-.season-picker .chip {
-  height: 2.5rem;
-  background: rgba(255, 255, 255, 0.08);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+.season-picker {
+  position: relative;
 }
-.season-picker .chip.active {
-  background: rgba(255, 255, 255, 0.2);
+.season-single {
+  font-size: 1.05rem;
+  font-weight: 600;
   color: var(--ink);
+}
+.season-btn {
+  height: 2.6rem;
+  gap: 0.5rem;
+}
+.season-btn svg {
+  transition: transform 160ms var(--ease);
+}
+.season-btn.open svg {
+  transform: rotate(180deg);
+}
+.season-menu {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 0.4rem);
+  left: 0;
+  min-width: 13rem;
+  max-height: min(60vh, 22rem);
+  overflow-y: auto;
+  padding: 0.4rem;
+  border-radius: 1.1rem;
+  background: rgba(22, 24, 32, 0.94);
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  animation: season-menu-in 150ms var(--ease);
+}
+.season-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.65rem 0.9rem;
+  border-radius: 0.8rem;
+  text-align: left;
+  color: var(--ink1);
+}
+.season-opt.on {
+  color: var(--ink);
+  font-weight: 600;
+}
+.season-opt:hover,
+.season-opt.is-focused {
+  background: rgba(255, 255, 255, 0.16);
+  color: var(--ink);
+}
+@keyframes season-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .season-menu {
+    animation: none;
+  }
 }
 .episodes-track .episode-tile .card-art.land,
 .episodes-track .card-art.land {
@@ -1856,4 +1911,51 @@ html.kbd .profile.is-focused .profile-avatar,
 }
 .live-link.on {
   color: var(--seal);
+}
+:root[data-theme='day'] .season-menu {
+  background: rgba(250, 248, 243, 0.96);
+}
+
+/* Title page: the "⋯" menu (restart, rate, watched, share, offline) hangs under the action row like the season menu */
+.title-actions {
+  position: relative;
+}
+.actions-menu {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 0.5rem);
+  left: 0;
+  min-width: 16rem;
+  padding: 0.4rem;
+  border-radius: 1.1rem;
+  background: rgba(22, 24, 32, 0.95);
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  animation: season-menu-in 150ms var(--ease);
+}
+.actions-menu .season-opt svg {
+  opacity: 0.8;
+}
+.actions-menu .season-opt.on svg {
+  color: var(--accent, #7fd3e6);
+  opacity: 1;
+}
+.actions-menu.glass {
+  background: #171a22 !important; /* solid: the sheet sits over text and must not let it show through */
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+/* phones: a sheet above the tab bar (the menu would otherwise run off the bottom of the screen) */
+@media (max-width: 760px) {
+  .actions-menu {
+    position: fixed;
+    top: auto;
+    left: 12px;
+    right: 12px;
+    bottom: calc(5.6rem + env(safe-area-inset-bottom, 0px));
+    max-height: 60vh;
+    overflow-y: auto;
+    box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.5);
+  }
 }

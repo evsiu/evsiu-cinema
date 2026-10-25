@@ -66,13 +66,19 @@ test('TV: Down from the season picker reaches that season’s episodes; Up goes 
   await tvSignIn(page);
   await page.goto('/title/show/tmdb-tv-900101?layout=tv');
   await expect(page.getByTestId('title-page')).toBeVisible();
-  for (let i = 0; i < 10 && !/^season-/.test((await focused(page)) ?? ''); i++) await page.keyboard.press('ArrowDown');
-  expect(await focused(page)).toMatch(/^season-\d+$/);
-  const season = (await focused(page))!.split('-')[1];
+  for (let i = 0; i < 10 && (await focused(page)) !== 'season-select'; i++) await page.keyboard.press('ArrowDown');
+  expect(await focused(page)).toBe('season-select');
   await page.keyboard.press('ArrowDown');
-  await expect.poll(() => focused(page)).toBe(`episode-${season}-1`);
+  await expect.poll(() => focused(page)).toMatch(/^episode-\d+-1$/);
+  const season = (await focused(page))!.split('-')[1];
   await page.keyboard.press('ArrowUp');
+  await expect.poll(() => focused(page)).toBe('season-select');
+  // Enter opens the menu on the current season; Down + Enter picks the next one; Back closes without changing
+  await page.keyboard.press('Enter');
   await expect.poll(() => focused(page)).toBe(`season-${season}`);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('season-menu')).toHaveCount(0);
+  await expect.poll(() => focused(page)).toBe('season-select');
 });
 
 test('TV: Up from a title’s buttons never lands on the hidden top bar', async ({ page }) => {
