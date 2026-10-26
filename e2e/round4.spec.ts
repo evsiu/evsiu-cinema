@@ -35,7 +35,7 @@ test('title page has Apple’s structure: logo/title, outlined badges, wide Play
 
 test('search: the single-row keyboard types, results are grouped Apple-style', async ({ page }) => {
   await signIn(page);
-  await page.goto('/search');
+  await page.goto('/search?layout=tv'); // the on-screen keyboard is a TV-layout feature (web and phone use the system keyboard)
   await expect(page.getByTestId('kb-a')).toHaveAttribute('data-focused', 'true');
   // D-pad along the one row: a → b → … then Enter types
   for (let i = 0; i < 19; i++) await page.keyboard.press('ArrowRight'); // t
