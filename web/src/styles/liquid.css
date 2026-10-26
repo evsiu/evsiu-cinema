@@ -1,0 +1,263 @@
+/* Round 19: Apple-TV-app finish — liquid-glass surfaces, tidy title-page controls, previews that fill their frame.
+   Loaded last so it wins over the older rounds. */
+
+/* ---------- liquid glass material ---------- */
+:root {
+  --font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --lg-fill: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.06));
+  --lg-rim: inset 0 1px 0 rgba(255, 255, 255, 0.38), inset 0 0 0 1px rgba(255, 255, 255, 0.12), inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+  --lg-shadow: 0 8px 28px rgba(0, 0, 0, 0.32);
+}
+.chip,
+.lane,
+.btn:not(.btn-primary),
+.vol-track-wrap {
+  background: var(--lg-fill);
+  box-shadow: var(--lg-rim), var(--lg-shadow);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  backdrop-filter: blur(22px) saturate(180%);
+  border: 0;
+}
+.chip.on {
+  background: rgba(255, 255, 255, 0.92);
+  color: #0b0b0f;
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .chip,
+  .lane,
+  .btn:not(.btn-primary),
+  .vol-track-wrap {
+    background: rgba(40, 40, 48, 0.92);
+  }
+}
+
+/* ---------- How to Watch: lanes and playback preferences on one grid ---------- */
+.title-section .lanes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(17rem, 24rem));
+  align-items: stretch;
+  gap: 1rem;
+}
+.lane {
+  min-width: 0;
+  max-width: none;
+}
+.lane-meta {
+  margin-top: auto;
+}
+.playback-prefs {
+  display: block;
+  margin: 1.4rem var(--gutter) 0;
+}
+.playback-prefs .quality-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.8rem;
+}
+.playback-prefs .quality-chips .pref-label {
+  flex: 0 0 6.5rem;
+  min-width: 0;
+  font-weight: 600;
+  color: var(--ink2);
+}
+.playback-prefs .pref-note {
+  margin: 0.6rem 0 0;
+  padding: 0;
+}
+
+/* ---------- volume: the track opens clear of the speaker button, as its own glass pill ---------- */
+.vol-track-wrap {
+  left: calc(100% + 0.6rem);
+}
+.vol.has-slider:hover .vol-track-wrap,
+.vol.has-slider:focus-within .vol-track-wrap,
+.vol.has-slider .vol-track-wrap.is-focused,
+.vol.has-slider .vol-btn.is-focused + .vol-track-wrap {
+  width: 9rem;
+  padding: 0 1rem;
+}
+/* a hover bridge so the pointer can cross the gap without the slider closing */
+.vol.has-slider::after {
+  content: '';
+  position: absolute;
+  left: 100%;
+  top: 0;
+  width: 0.8rem;
+  height: 100%;
+}
+.vol-track {
+  height: 0.35rem;
+}
+.vol-knob {
+  width: 1rem;
+  height: 1rem;
+  margin: -0.5rem 0 0 -0.5rem;
+}
+
+/* ---------- previews: fill the frame edge to edge, no native play control ever ---------- */
+.tp-video,
+.tp-player iframe {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #000;
+}
+.tp-player {
+  transform: scale(1.04);
+}
+.trailer-preview video::-webkit-media-controls,
+.trailer-preview video::-webkit-media-controls-start-playback-button,
+.trailer-preview video::-webkit-media-controls-overlay-play-button,
+.trailer-preview video::-webkit-media-controls-panel,
+.tile-preview video::-webkit-media-controls-start-playback-button {
+  display: none !important;
+  -webkit-appearance: none;
+  opacity: 0;
+  pointer-events: none;
+}
+.tile-preview-media > *,
+.tile-preview-media .trailer-preview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.tile-preview-media .art,
+.tile-preview-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* ---------- Apple TV palette (replaces the Taliesin earth tones) ---------- */
+:root,
+:root[data-theme='night'] {
+  --bg: #000000;
+  --bg2: #0a0a0c;
+  --surface: #1c1c1e;
+  --well: #2c2c2e;
+  --line: rgba(255, 255, 255, 0.12);
+  --line2: rgba(255, 255, 255, 0.22);
+  --ink: #ffffff;
+  --ink1: #f2f2f7;
+  --ink2: #aeaeb2;
+  --ink3: #98989f;
+  --seal: #f2f2f7;
+  --media: #64d2ff;
+  --wood: #8e8e93;
+  --ok: #30d158;
+  --wait: #ffd60a;
+  --info: #64d2ff;
+  --err: #ff453a;
+  --on-ink: #000000;
+  --scrim: 0, 0, 0;
+  --radius: 14px;
+  --radius-lg: 22px;
+}
+:root[data-theme='day'] {
+  --bg: #f2f2f7;
+  --bg2: #ffffff;
+  --surface: #ffffff;
+  --well: #e5e5ea;
+  --line: rgba(0, 0, 0, 0.12);
+  --line2: rgba(0, 0, 0, 0.22);
+  --ink: #000000;
+  --ink1: #1c1c1e;
+  --ink2: #48484a;
+  --ink3: #636366;
+  --seal: #1c1c1e;
+  --media: #0071a4;
+  --wood: #636366;
+  --on-ink: #ffffff;
+  --scrim: 242, 242, 247;
+}
+body,
+button,
+input {
+  font-family: var(--font-ui);
+}
+h1,
+h2,
+h3,
+.row-title,
+.row-title-link,
+.title-h1,
+.hero-title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.btn-capsule:not(.btn-circle),
+.btn-primary {
+  background: rgba(255, 255, 255, 0.94);
+  color: #000;
+  font-weight: 600;
+}
+
+/* ---------- brand pages: the logo sits top-left, no overlay, no motif, no chips ---------- */
+.bp-wash,
+.bp-motif,
+.bs-motif,
+.bt-motif,
+.bs-chips,
+.brand-page .hero-art::before,
+.brand-natgeo .hero-art::after,
+.brand-page .row-head .row-title::before {
+  display: none !important;
+  content: none;
+}
+.brand-stage,
+.brand-stage.align-center,
+.brand-stage.align-left,
+.brand-stage.align-right {
+  align-items: flex-start;
+  text-align: left;
+  top: 5.4rem;
+}
+.brand-stage .bs-badge {
+  padding: 0;
+  min-height: 0;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-radius: 0;
+}
+.bs-mark.brand-logo {
+  max-width: 14rem;
+  max-height: 3.6rem;
+  object-position: left center;
+}
+.bs-badge .brand-word,
+.bs-word {
+  font-size: 1.7rem;
+  font-weight: 700;
+}
+.bs-tag {
+  font-size: 0.95rem;
+  opacity: 0.85;
+}
+/* brand tiles on Home: the real logo on a quiet glass plate, no generated pattern */
+.brand-tile {
+  background: var(--lg-fill);
+  box-shadow: var(--lg-rim), var(--lg-shadow);
+}
+.brand-tile::before {
+  display: none;
+}
+
+/* a hairline between title-page sections, no ornament */
+.title-section::before,
+.title-sections > .title-rule,
+.title-section .section-mark {
+  display: none !important;
+}
+.hero-title,
+.title-hero h1,
+.title-name {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}

@@ -131,7 +131,7 @@ describe('procedural art: varied families, distinct palettes, a day variant', ()
     expect(svgFor(ref, 'night')).toBe(svgFor({ ...ref }, 'night'));
     expect(svgFor(ref, 'day')).not.toBe(svgFor(ref, 'night'));
     const day = decodeURIComponent(svgFor(ref, 'day'));
-    expect(day).toContain(paletteFor('m-meridian', 'day').bg);
+    expect(day).toContain('linearGradient'); // round 19: neutral gradient placeholder (no motifs)
     for (const v of ['poster', 'cover', 'backdrop', 'still', 'person', 'logo'] as const) expect(svgFor({ ...ref, variant: v }, 'day')).toMatch(/^data:image\/svg\+xml/);
   });
 });

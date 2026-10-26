@@ -143,7 +143,7 @@ p {
   letter-spacing: 0.04em;
 }
 .brand-sub {
-  font-weight: 300;
+  font-weight: 600;
   font-size: 1.35rem;
   color: var(--ink2);
   letter-spacing: 0.04em;
@@ -562,7 +562,7 @@ html.kbd .chip.is-focused .muted {
 .hero-title,
 .title-name {
   font-family: var(--font-display);
-  font-weight: 300;
+  font-weight: 600;
   font-size: 4.6rem;
   line-height: 1;
   letter-spacing: 0.01em;
@@ -817,7 +817,7 @@ html.kbd .card.is-focused .land-play,
 }
 .top10-num {
   font-family: var(--font-display);
-  font-weight: 300;
+  font-weight: 600;
   font-size: 11rem;
   line-height: 0.78;
   color: transparent;
@@ -913,7 +913,7 @@ html.kbd .card.is-focused .person-photo {
 /* ---------- Page headers ---------- */
 .page-title {
   font-family: var(--font-display);
-  font-weight: 300;
+  font-weight: 600;
   font-size: 3.2rem;
   color: var(--ink);
   padding: 0 var(--gutter);
@@ -956,7 +956,7 @@ html.kbd .card.is-focused .person-photo {
 }
 .profiles-title {
   font-family: var(--font-display);
-  font-weight: 300;
+  font-weight: 600;
   font-size: 3.4rem;
   color: var(--ink);
 }
@@ -1155,7 +1155,7 @@ html.kbd .pin-key.is-focused,
 .tagline {
   font-family: var(--font-display);
   font-style: italic;
-  font-weight: 300;
+  font-weight: 600;
   color: var(--ink2);
   font-size: 1.15rem;
   margin: 0.2rem 0 0.4rem;
@@ -1299,7 +1299,7 @@ html.kbd .details-col.is-focused {
 }
 .person-name {
   font-family: var(--font-display);
-  font-weight: 300;
+  font-weight: 600;
   font-size: 3.6rem;
   color: var(--ink);
   margin: 0.3rem 0 0.4rem;
@@ -1446,7 +1446,7 @@ html.kbd .top-hit-card.is-focused {
 }
 .top-hit-title {
   font-family: var(--font-display);
-  font-weight: 300;
+  font-weight: 600;
   font-size: 2rem;
   color: var(--ink);
 }
@@ -1725,13 +1725,13 @@ html.kbd .setting.is-focused .setting-val {
 .prepare-pct {
   position: absolute;
   font-family: var(--font-display);
-  font-weight: 300;
+  font-weight: 600;
   font-size: 1.6rem;
   color: #0e0f14;
 }
 .prepare-title {
   font-family: var(--font-display);
-  font-weight: 300;
+  font-weight: 600;
   font-size: 3.4rem;
   color: #f5f1ea;
   margin: 0.4rem 0 0.8rem;

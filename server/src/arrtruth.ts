@@ -36,6 +36,10 @@ export interface TruthIndex {
   at: number;
   movies: Map<number, Verdict> | null;
   shows: Map<number, Verdict> | null;
+  /** tmdbId → Radarr has a file on disk (every movie Radarr knows about) */
+  movieFiles?: Map<number, boolean> | null;
+  /** tmdbId → episode files Sonarr has on disk */
+  showFiles?: Map<number, number> | null;
 }
 
 export class ArrTruth {
@@ -64,12 +68,15 @@ export class ArrTruth {
   }
 
   private async build(): Promise<TruthIndex> {
+    const movieFiles = new Map<number, boolean>();
+    const showFiles = new Map<number, number>();
     const movies = this.cfg.radarr
       ? (async () => {
           const e = this.cfg.radarr!;
           const [list, queued] = await Promise.all([this.get<MovieRow[]>(e, '/api/v3/movie'), this.queueIds(e, 'movieId')]);
           const m = new Map<number, Verdict>();
           for (const x of list) if (x.tmdbId) m.set(x.tmdbId, x.hasFile || queued.has(x.id) || x.monitored ? 'active' : 'stopped');
+          for (const x of list) if (x.tmdbId) movieFiles.set(x.tmdbId, !!x.hasFile);
           return m;
         })().catch(() => null)
       : Promise.resolve(null);
@@ -82,13 +89,14 @@ export class ArrTruth {
             if (!x.tmdbId) continue;
             // statistics.episodeCount = monitored episodes (aired); minus those with files = still wanted
             const wanted = (x.statistics?.episodeCount ?? 0) - (x.statistics?.episodeFileCount ?? 0);
+            showFiles.set(x.tmdbId, x.statistics?.episodeFileCount ?? 0);
             m.set(x.tmdbId, queued.has(x.id) || (x.monitored !== false && wanted > 0) ? 'active' : 'stopped');
           }
           return m;
         })().catch(() => null)
       : Promise.resolve(null);
     const [mv, sh] = await Promise.all([movies, shows]);
-    return { at: this.now(), movies: mv, shows: sh };
+    return { at: this.now(), movies: mv, shows: sh, movieFiles: mv ? movieFiles : null, showFiles: sh ? showFiles : null };
   }
 
   /** the index (rebuilt when older than the TTL; concurrent readers share one rebuild) */
@@ -115,6 +123,15 @@ export class ArrTruth {
       })
       .finally(() => (this.loading = null));
     return this.loading;
+  }
+
+  /**
+   * A title Jellyfin lists although its arr has no file for it: deleted (or never imported) and the library row is a
+   * ghost — Jellyfin can't remove an entry whose file lives on the streaming mount. Titles the arr doesn't know pass.
+   */
+  ghost(idx: TruthIndex | null, kind: 'movie' | 'tv', tmdbId: number): boolean {
+    if (kind === 'movie') return idx?.movieFiles?.get(tmdbId) === false;
+    return idx?.showFiles?.get(tmdbId) === 0;
   }
 
   /** the last index without waiting (null before the first rebuild) */

@@ -34,7 +34,7 @@ export default defineConfig({
     },
     {
       // the same build behind the BFF in MODE=live, talking to fake Jellyfin + Seerr
-      command: `LIVE_PORT=${LIVE_PORT} NODE_ENV=test npx tsx tests/live-fake/run.ts`,
+      command: `STREAM_AVAILABLE_ONLY=0 LIVE_PORT=${LIVE_PORT} NODE_ENV=test npx tsx tests/live-fake/run.ts`,
       url: `http://127.0.0.1:${LIVE_PORT}/healthz`,
       timeout: 120_000,
       reuseExistingServer: false,

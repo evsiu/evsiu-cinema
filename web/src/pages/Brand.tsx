@@ -11,7 +11,7 @@ import { focusBackdrop } from '../components/PageBackdrop';
 import { SeasonOrnament, SeasonalBackdrop, useCollectionsDate, useSeasonalOn } from '../components/SeasonalDecor';
 import { SeasonScene } from '../components/SeasonScene';
 import { ErrorNote } from '../components/ui';
-import { Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
+import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { CatalogSkeleton, CatalogView } from './Home';
 
 interface BrandPageData {
@@ -61,11 +61,14 @@ function useBrandPage(id: string, tile: SeasonTile, brand: BrandDef | undefined)
       let note: string | undefined;
       if (brand?.service) {
         const svc = await source.getService(brand.service);
-        rows.push(...svc.rows);
+        // Apple TV style: no Top 10 / Popular / genre shelves on a brand page, just the brand's own collections
+        const plain = svc.rows.filter((r) => r.layout !== 'top10' && !/top ?10|popular|genre/i.test(`${r.id} ${r.title}`));
+        rows.push(...plain);
         hero = svc.hero;
         if (!svc.rows.length) note = profile?.isKids ? `Nothing from ${brand.label} for this profile right now.` : svc.unavailable;
       }
       if (live) rows.push(...(await loadCollections(source, cols, override)));
+      if (!rows.length && brand?.service) rows.push(...(await source.getService(brand.service)).rows);
       else note = `${tile.label} returns ${tile.inDays === 1 ? 'tomorrow' : `in ${tile.inDays} days`}. The collections open the day it starts.`;
       if (!hero.length) hero = heroFrom(rows);
       if (!rows.length && !note) note = profile?.isKids ? 'Nothing here for this profile right now.' : 'Not enough titles to show here right now.';
@@ -79,46 +82,27 @@ function useBrandPage(id: string, tile: SeasonTile, brand: BrandDef | undefined)
   return { ...state, reload: () => setAttempt((x) => x + 1) };
 }
 
-function Stage({ brand, tile, art, rows }: { brand?: BrandDef; tile: SeasonTile; art: BrandArt | null; rows: Row[] }) {
+function Stage({ brand, tile, art }: { brand?: BrandDef; tile: SeasonTile; art: BrandArt | null }) {
   const decor = useSeasonalOn();
-  const chips = rows.slice(0, 8);
-  const go = (r: Row) => setFocus(`ROW-${r.id}-0`);
   if (!brand) {
     return (
       <header className="brand-stage season-stage" data-testid="brand-stage">
-        <span className="bs-motif bp-motif" aria-hidden="true" />
-        <span className="bs-badge">
+          <span className="bs-badge">
           <SeasonScene theme={tile.theme} className="bs-scene" />
           {decor && <SeasonOrnament theme={tile.theme} size={44} />}
           <span className="bs-word brand-lt-jost">{tile.label}</span>
         </span>
         <p className="bs-tag">{tile.live ? 'In season now — only while it lasts' : tile.line}</p>
-        <BrandChips rows={chips} go={go} />
       </header>
     );
   }
   return (
     <header className={`brand-stage align-${brand.look.align}`} data-testid="brand-stage">
-      <span className="bs-motif bp-motif" aria-hidden="true" />
       <span className="bs-badge">
         <BrandMark brand={brand} image={art?.logos[brand.id]} className="bs-mark" />
       </span>
       <p className="bs-tag">{brand.tagline}</p>
-      <BrandChips rows={chips} go={go} />
     </header>
-  );
-}
-
-function BrandChips({ rows, go }: { rows: Row[]; go: (r: Row) => void }) {
-  if (rows.length < 2) return null;
-  return (
-    <FocusSection focusKey="BRAND-chips" className="bs-chips" row testId="brand-chips">
-      {rows.map((r, i) => (
-        <Focusable key={r.id} className="chip" focusKey={`BRAND-chip-${i}`} onEnter={() => go(r)} testId={`brand-chip-${r.id}`}>
-          {r.title}
-        </Focusable>
-      ))}
-    </FocusSection>
   );
 }
 
@@ -136,7 +120,7 @@ export function BrandPageView() {
   const blocked = !!brand && kids && !brand.kids;
   const { data, error, reload } = useBrandPage(known && !blocked ? id : '', tile, brand);
   useEffect(() => focusBackdrop(undefined, true), []);
-  useInitialFocus(data ? (data.home.hero.length ? 'HERO-brand-play' : data.home.rows.length ? 'BRAND-chip-0' : 'BRAND-back') : null, [id, data === undefined]);
+  useInitialFocus(data ? (data.home.hero.length ? 'HERO-brand-play' : data.home.rows.length ? 'BRAND-back' : 'BRAND-back') : null, [id, data === undefined]);
   if (!known || blocked) {
     return (
       <div className="page brand-page" data-testid="brand-page" data-brand={id}>
@@ -153,15 +137,13 @@ export function BrandPageView() {
   return (
     <div className={rootClass} style={brand ? styleOf(brand) : undefined} data-testid="brand-page" data-brand={id} data-motif={brand?.look.motif ?? 'season'}>
       {!brand && decor && <SeasonalBackdrop theme={tile.theme} />}
-      <span className="bp-wash" aria-hidden="true" />
-      <span className="bp-motif" aria-hidden="true" />
       {data.home.rows.length ? (
         <CatalogView data={data.home} kicker={brand ? `On ${brand.label}` : tile.label} heroKey="HERO-brand" testId={`brand-${id}`} enter>
-          <Stage brand={brand} tile={tile} art={art} rows={data.home.rows} />
+          <Stage brand={brand} tile={tile} art={art} />
         </CatalogView>
       ) : (
         <div className="page brand-empty" data-testid={`brand-${id}`}>
-          <Stage brand={brand} tile={tile} art={art} rows={[]} />
+          <Stage brand={brand} tile={tile} art={art} />
           <p className="svc-unavailable" data-testid="brand-note">{data.note}</p>
           <FocusSection focusKey="BRAND-empty" className="svc-empty-actions" row>
             <Focusable className="btn btn-capsule" focusKey="BRAND-back" onEnter={() => nav(brand ? '/' : '/collections')} testId="brand-back-home">

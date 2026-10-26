@@ -319,7 +319,13 @@ export class LiveCatalog {
     if (!this.indexing) {
       this.indexing = this.jf
         .tmdbIndex()
-        .then((map) => {
+        .then(async (map) => {
+          // ghosts: Jellyfin still lists a title (or episode file) Radarr / Sonarr no longer have on disk
+          const truth = await this.truth.index().catch(() => null);
+          if (truth) for (const k of [...map.keys()]) {
+            const [kind, id] = k.split(':');
+            if (this.truth.ghost(truth, kind === 'tv' ? 'tv' : 'movie', Number(id))) map.delete(k);
+          }
           const idx = new TmdbIndex(map, this.cfg.library4kPaths);
           const prev = this.indexMap;
           this.indexMap = map;
@@ -612,11 +618,12 @@ export class LiveCatalog {
         const t = map(m);
         const title = t && shown.get(t.id);
         if (!title) continue;
+        if (!streamable(title)) continue; // streaming surfaces list only what is on the NAS (search still finds everything)
         // an official chart keeps its published numbers even when an entry couldn't be matched or shown
         const rank = official ? m.official[r.service!] : undefined;
         items.push(rank ? { title, rank } : { title });
       }
-      if (items.length < 4) continue;
+      if (items.length < (onlyAvailable() ? 1 : 4)) continue;
       rows.push({ id: r.id, title: r.title, layout: r.layout, items, note: r.note, service: r.service, seeAll: r.category && genreById(r.category) ? `/genre/${r.category}` : r.id.startsWith('svc-') ? `/service/${r.service}` : undefined });
     }
     const heroRow = rows.find((r) => r.layout === 'top10') ?? rows[0];
@@ -695,7 +702,7 @@ export class LiveCatalog {
       this.kidsSafe(s, local.map(fromJellyfin)),
       movies ? this.kidsSafe(s, await this.mapSeerr(movies.results, s)) : [],
       tv ? this.kidsSafe(s, await this.mapSeerr(tv.results, s)) : [],
-    ]);
+    ]).then(([a, m, t]) => [a, m.filter(streamable), t.filter(streamable)] as [TitleSummary[], TitleSummary[], TitleSummary[]]);
     // the genre rows are the first page of TMDB's discover; "See all" pages through the rest in Browse
     const rows: Row[] = [
       { id: 'g-nas', title: 'On your NAS', layout: 'poster', items: nas.map((title) => ({ title })), seeAll: `/browse?genre=${id}&where=nas` },
@@ -852,6 +859,9 @@ export class LiveCatalog {
       const n = nextUp.find((e) => e.SeriesId === jfItem!.Id);
       nextEpisodeId = n ? `jfep-${n.Id}` : seasons[0]?.episodes[0]?.id;
       // episodes TMDB lists that aren't on the NAS: listed too, each with its own "Get" (only with Sonarr: that's what gets one)
+      // an episode Jellyfin lists but Sonarr says has no file any more (deleted) is a ghost: shown as "Get", not playable
+      const gone = await epStatesP;
+      if (gone) seasons = seasons.map((q) => ({ ...q, episodes: q.episodes.map((e) => (gone.get(`${e.season}:${e.number}`)?.state === 'get' ? { ...e, availability: { state: 'ondemand' as const } } : e)) }));
       if (showTmdb && this.episodes.enabled) seasons = await withTimeout(this.withMissingEpisodes(s, showTmdb, base.id, seasons, await epStatesP), this.speed.homeBudgetMs, seasons);
     } else if (seasons) {
       const st = await epStatesP;
@@ -2204,6 +2214,10 @@ export function speedConfigFromEnv(env: NodeJS.ProcessEnv = process.env): SpeedC
     warmCertBudgetMs: envNum(env, 'WARM_CERT_BUDGET_MS', 60_000),
   };
 }
+
+/** Round 19: Home, brand, service, collection and genre rows list only titles that are on the NAS (STREAM_AVAILABLE_ONLY=0 turns it off) */
+export const onlyAvailable = (): boolean => process.env.STREAM_AVAILABLE_ONLY !== '0';
+export const streamable = (t: TitleSummary): boolean => !onlyAvailable() || t.availability.state === 'ready' || t.availability.state === 'partial';
 
 /** an episode's availability from Sonarr's state (undefined: keep what it was) */
 export function episodeAvailability(st: EpisodeState | undefined, fallback: import('../../shared/types').Availability): import('../../shared/types').Availability {

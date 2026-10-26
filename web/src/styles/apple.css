@@ -455,7 +455,7 @@ html.glass-lite .hero-img.kenburns {
 }
 .hero .hero-title {
   font-size: 5rem;
-  font-weight: 300;
+  font-weight: 600;
   line-height: 0.98;
   letter-spacing: 0.005em;
   margin-bottom: 1.1rem;
@@ -555,7 +555,7 @@ html.kbd .btn-circle.is-focused {
   color: inherit;
 }
 .row-chev {
-  font-weight: 300;
+  font-weight: 600;
   color: var(--ink2);
   transform: translateY(0.02em);
 }
@@ -682,7 +682,7 @@ html.kbd .fx.is-focused .fx-logo,
   padding-top: 0.75rem;
   border-top: 1px solid rgba(245, 241, 234, 0.35);
   font-family: var(--font-display);
-  font-weight: 300;
+  font-weight: 600;
   font-size: 1.32rem;
   line-height: 1.12;
   letter-spacing: 0.08em;
@@ -1073,7 +1073,7 @@ html.glass-lite .title-page .title-backdrop .art {
 }
 .title-page .title-name {
   font-size: 5.2rem;
-  font-weight: 300;
+  font-weight: 600;
   margin-bottom: 1rem;
   max-width: 44rem;
 }
@@ -1428,7 +1428,7 @@ html.layout-web .search-page {
 .search-top .search-box input {
   flex: 1;
   font-family: var(--font-display);
-  font-weight: 300;
+  font-weight: 600;
   font-size: 2.6rem;
   color: var(--ink);
   background: transparent;
