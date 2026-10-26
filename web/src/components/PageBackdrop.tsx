@@ -11,6 +11,7 @@ import { useEffect, useState } from 'react';
 import type { ImageRef } from '../../../shared/types';
 import { imageUrl } from '../art/procedural';
 import { Art, sizedUrl } from './art';
+import { AMBIENT_DEFAULT, paletteOf } from './ambient';
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 let current: ImageRef | undefined;
@@ -106,6 +107,7 @@ type Layer = { img?: ImageRef; soft?: string | null };
 
 export function PageBackdrop() {
   const [layers, setLayers] = useState<{ a: Layer; b: Layer; top: 'a' | 'b' }>({ a: {}, b: {}, top: 'a' });
+  const [glow, setGlow] = useState<[string, string, string]>(AMBIENT_DEFAULT);
   useEffect(() => {
     let seq = 0;
     const show = (l: Layer) => setLayers((s) => (s.top === 'a' ? { ...s, b: l, top: 'b' } : { ...s, a: l, top: 'a' }));
@@ -113,7 +115,11 @@ export function PageBackdrop() {
       const n = ++seq;
       const img = smallVariant(raw);
       const url = imageUrl(img);
-      if (!img || !url) return show({});
+      if (!img || !url) {
+        setGlow(AMBIENT_DEFAULT);
+        return show({});
+      }
+      void paletteOf(img.kind === 'url' ? sizedUrl(url, 240) : url).then((p) => n === seq && setGlow(p ?? AMBIENT_DEFAULT));
       // the proxied BFF image at a small width is plenty for a 48 px wide source
       void softBackdrop(img.kind === 'url' ? sizedUrl(url, 240) : url).then((s) => n === seq && show({ img, soft: s }));
     };
@@ -124,10 +130,15 @@ export function PageBackdrop() {
     l.soft ? <img className="art pb-soft" src={l.soft} alt="" draggable={false} /> : l.img ? <Art image={l.img} eager w={320} /> : null;
   const top = layers.top === 'a' ? layers.a : layers.b;
   return (
-    <div className={`page-backdrop${top.soft ? ' baked' : ''}`} aria-hidden="true" data-testid="page-backdrop">
+    <div className={`page-backdrop${top.soft ? ' baked' : ''}`} aria-hidden="true" data-testid="page-backdrop" style={{ '--amb1': glow[0], '--amb2': glow[1], '--amb3': glow[2] } as React.CSSProperties}>
       <div className={`pb-layer${layers.top === 'a' ? ' on' : ''}${layers.a.soft ? ' soft' : ''}`}>{render(layers.a)}</div>
       <div className={`pb-layer${layers.top === 'b' ? ' on' : ''}${layers.b.soft ? ' soft' : ''}`}>{render(layers.b)}</div>
       <div className="pb-scrim" />
+      <div className="amb" data-testid="ambient">
+        <i className="amb-1" />
+        <i className="amb-2" />
+        <i className="amb-3" />
+      </div>
     </div>
   );
 }
