@@ -1,4 +1,4 @@
-// Inline icons: 24-grid, 1.5px stroke, square caps + miter joins (Taliesin icon rules).
+// Inline icons: 24-grid, 1.75px stroke, round caps + joins (SF Symbols feel; round 19 replaced the square-cap Taliesin rules).
 import type { CSSProperties } from 'react';
 
 const P: Record<string, string> = {
@@ -66,9 +66,9 @@ export function Icon({ name, size = 24, style, className }: { name: keyof typeof
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.5}
-      strokeLinecap="square"
-      strokeLinejoin="miter"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
       aria-hidden="true"
       className={className}
       style={style}

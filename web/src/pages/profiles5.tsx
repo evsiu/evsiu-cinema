@@ -1711,6 +1711,26 @@ export function SecuritySection() {
             Profiles, invites, sign-ins <Icon name="chevronRight" size={16} />
           </span>
         </Focusable>
+        <Focusable
+          className="setting"
+          testId="pins-clear"
+          onEnter={async () => {
+            setErr("");
+            try {
+              const all = await run(() => source.adminProfiles());
+              const withPin = all.filter((p) => p.hasPin);
+              for (const p of withPin) await run(() => source.updateProfile(p.id, { pin: null }));
+              setErr(withPin.length ? `Removed the PIN from ${withPin.length} profile${withPin.length === 1 ? "" : "s"}. Profiles now open with one tap.` : "No profile has a PIN.");
+            } catch (e) {
+              setErr((e as Error).message);
+            }
+          }}
+        >
+          <span>Remove every profile’s PIN</span>
+          <span className="setting-val">
+            Profiles open with one tap <Icon name="chevronRight" size={16} />
+          </span>
+        </Focusable>
       </FocusSection>
       {err && <p className="warn">{err}</p>}
       {setup && mode === "enrol" && (

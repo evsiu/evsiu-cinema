@@ -58,10 +58,12 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
       }
   };
 
+  /** Round 19: the authenticator step-up is off unless ENFORCE_2FA=true (it was too much hassle for a home server) */
+  const ENFORCE_2FA = process.env.ENFORCE_2FA === 'true';
   const twoFactor = (s: Session): TwoFactorStatus => {
     const t = state.totp(s.userId);
     const enrolled = !!t?.enabled;
-    return { enrolled, verified: enrolled && !!s.mfaAt && Date.now() - s.mfaAt < MFA_TTL, required: s.profile.isAdmin && (enrolled || cfg.requireAdmin2fa) };
+    return { enrolled, verified: enrolled && !!s.mfaAt && Date.now() - s.mfaAt < MFA_TTL, required: ENFORCE_2FA && s.profile.isAdmin && (enrolled || cfg.requireAdmin2fa) };
   };
 
   /** admin + 2FA step-up */
@@ -70,7 +72,7 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
     if (!s.profile.isAdmin) throw new HttpError(403, 'Only the admin profile can do that');
     limit('admin', s.userId);
     const tf = twoFactor(s);
-    if (cfg.requireAdmin2fa && !tf.enrolled) throw new HttpError(403, 'Set up two-factor authentication first (Settings → Security).', undefined, 'mfa_enrol');
+    if (ENFORCE_2FA && cfg.requireAdmin2fa && !tf.enrolled) throw new HttpError(403, 'Set up two-factor authentication first (Settings → Security).', undefined, 'mfa_enrol');
     if (tf.required && !tf.verified) throw new HttpError(401, 'Enter the 6-digit code from your authenticator app.', undefined, 'mfa_required');
     return s;
   };

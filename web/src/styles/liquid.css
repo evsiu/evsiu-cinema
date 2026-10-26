@@ -261,3 +261,70 @@ h3,
   font-weight: 700;
   letter-spacing: -0.02em;
 }
+
+/* ---------- brand mark: a glass play tile, not a white square ---------- */
+.brand-seal {
+  position: relative;
+  width: 1.7rem;
+  height: 1.7rem;
+  border-radius: 0.5rem;
+  background: linear-gradient(145deg, #5ac8fa, #0a84ff 60%, #5e5ce6);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.2), 0 4px 14px rgba(10, 132, 255, 0.4);
+}
+.brand-seal::after {
+  content: '';
+  position: absolute;
+  left: 0.62rem;
+  top: 0.45rem;
+  border-style: solid;
+  border-width: 0.4rem 0 0.4rem 0.62rem;
+  border-color: transparent transparent transparent #fff;
+}
+.brand-word {
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.brand-sub {
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+svg rect {
+  rx: 2.5px;
+}
+
+/* ---------- no stained-glass came lines or section ornaments ---------- */
+.came::before,
+.came::after {
+  display: none !important;
+}
+
+/* ---------- search: the on-screen keyboard is for TVs; a desktop or phone types ---------- */
+html.layout-web .osk-linear,
+html.layout-phone .osk-linear {
+  display: none;
+}
+
+/* ---------- settings: fill the width on a desktop, in two columns ---------- */
+@media (min-width: 1100px) {
+  html.layout-web .settings-list {
+    max-width: none;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.6rem 1rem;
+  }
+  html.layout-web .settings-section {
+    max-width: none;
+  }
+}
+.setting {
+  background: var(--lg-fill);
+  box-shadow: var(--lg-rim);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+}
+html.kbd .setting.is-focused,
+.setting:hover {
+  background: rgba(255, 255, 255, 0.92);
+  color: #000;
+  transform: scale(1.01);
+}
