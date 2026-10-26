@@ -10,6 +10,7 @@ import { useApp } from '../app/context';
 import { applyGlassMode } from '../app/glass';
 import { forgetServer, savedServer } from '../app/ServerSetup';
 import { Icon } from '../components/Icon';
+import '../styles/sports.css';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { ProfileAvatar } from '../components/Avatar';
 import { notificationPath } from '../../../shared/links';
@@ -78,6 +79,43 @@ function groupedOpts(mock: boolean) {
   return groups.filter((g) => g.items.length);
 }
 
+/** jump chips for every section on the page (one row, scrolls sideways); the chip of the section in view is lit */
+function SectionRail({ groups }: { groups: string[] }) {
+  const items = [
+    { id: 'profile', label: 'Profile' },
+    ...groups.map((t) => ({ id: `group-${t.toLowerCase().replace(/[^a-z]+/g, '-')}`, label: t })),
+    { id: 'group-more', label: 'More' },
+    { id: 'notifications', label: 'Notifications' },
+    { id: 'about', label: 'About' },
+  ];
+  const [on, setOn] = useState('profile');
+  useEffect(() => {
+    const els = items.map((i) => document.getElementById(i.id)).filter((e): e is HTMLElement => !!e);
+    if (!els.length || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver((es) => {
+      const vis = es.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+      if (vis) setOn(vis.target.id);
+    }, { rootMargin: '-15% 0px -70% 0px' });
+    els.forEach((e) => io.observe(e));
+    return () => io.disconnect();
+  }, [groups.join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <FocusSection focusKey="SET-RAIL" className="sg-rail set-rail" row testId="settings-rail">
+      {items.map((i) => (
+        <Focusable
+          key={i.id}
+          className={`rail-chip${on === i.id ? ' is-selected' : ''}`}
+          selected={on === i.id}
+          onEnter={() => document.getElementById(i.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+          testId={`settings-jump-${i.id}`}
+        >
+          {i.label}
+        </Focusable>
+      ))}
+    </FocusSection>
+  );
+}
+
 export default function SettingsPage() {
   const { settings, setSettings, profile, source, setProfile } = useApp();
   const nav = useNavigate();
@@ -88,6 +126,7 @@ export default function SettingsPage() {
   return (
     <div className="page settings-page" data-testid="settings-page">
       <h1 className="page-title">Settings</h1>
+      <SectionRail groups={groupedOpts(source.mode === 'mock').map((g) => g.title)} />
       {profile && (
         <section className="settings-section settings-profile-section" id="profile">
           <h2 className="row-title">Profile</h2>

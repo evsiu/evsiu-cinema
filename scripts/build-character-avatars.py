@@ -26,10 +26,34 @@ def get(url, token=None):
         return r.read()
 
 
+def _words(t):
+    import re, unicodedata
+    t = unicodedata.normalize('NFKD', t or '').lower()
+    return {w for w in re.split(r'[^a-z0-9]+', t) if len(w) >= 3 and w not in ('the', 'and', 'part')}
+
+
+def resolve_id(entry, kind, token):
+    """the catalog id when TMDB agrees it is that title, else the best search hit for the label (a wrong id heals itself)"""
+    want = _words(entry['label'])
+    try:
+        j = json.loads(get(f"https://api.themoviedb.org/3/{kind}/{entry['tmdb']}", token))
+        if not want or want & (_words(j.get('title')) | _words(j.get('name')) | _words(j.get('original_title')) | _words(j.get('original_name'))):
+            return entry['tmdb']
+    except Exception:
+        pass
+    import urllib.parse
+    r = json.loads(get(f"https://api.themoviedb.org/3/search/{kind}?query={urllib.parse.quote(entry['label'])}", token))
+    for h in r.get('results', [])[:5]:
+        if want & (_words(h.get('title')) | _words(h.get('name')) | _words(h.get('original_title')) | _words(h.get('original_name'))):
+            return h['id']
+    return entry['tmdb']
+
+
 def candidates(entry, token):
     """textless posters first, then textless backdrops, best-voted first (at most 6 tries per title)"""
     kind = 'tv' if entry['kind'] == 'tv' else 'movie'
-    j = json.loads(get(f"https://api.themoviedb.org/3/{kind}/{entry['tmdb']}/images?include_image_language=null", token))
+    tid = resolve_id(entry, kind, token)
+    j = json.loads(get(f"https://api.themoviedb.org/3/{kind}/{tid}/images?include_image_language=null", token))
     posters = sorted(j.get('posters', []), key=lambda x: -x.get('vote_average', 0))[:3]
     backs = sorted(j.get('backdrops', []), key=lambda x: -x.get('vote_average', 0))[:3]
     return [f"{CDN}/w780{p['file_path']}" for p in posters + backs]

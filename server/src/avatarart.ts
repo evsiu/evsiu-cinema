@@ -17,6 +17,8 @@ export function titleMatches(label: string, ...titles: (string | undefined)[]): 
   return lw.some((w) => hay.has(w)) || titles.some((t) => (t ?? '').toLowerCase().includes(label.toLowerCase()));
 }
 
+type TmdbItem = { poster_path?: string | null; title?: string; name?: string; original_title?: string; original_name?: string };
+
 export class AvatarArt {
   private mem = new Map<string, { path: string | null; at: number }>();
   private inflight = new Map<string, Promise<string | null>>();
@@ -45,15 +47,39 @@ export class AvatarArt {
 
   private async lookup(kind: 'movie' | 'tv', id: number, key: string): Promise<string | null> {
     try {
-      const res = await this.fetchImpl(`${this.base}/${kind}/${id}`, { headers: { authorization: `Bearer ${this.token}`, accept: 'application/json' }, signal: AbortSignal.timeout(6000) });
-      if (res.status === 404) return this.remember(key, null);
+      const res = await this.fetchImpl(`${this.base}/${kind}/${id}`, { headers: this.headers(), signal: AbortSignal.timeout(6000) });
+      if (res.status === 404) return this.remember(key, await this.search(kind, id));
       if (!res.ok) return this.mem.get(key)?.path ?? null;
-      const j = (await res.json()) as { poster_path?: string | null; title?: string; name?: string; original_title?: string; original_name?: string };
-      const path = j.poster_path && /^\/[A-Za-z0-9_-]+\.(jpg|png|webp)$/.test(j.poster_path) ? j.poster_path : null;
-      return this.remember(key, path && this.matches(kind, id, j) ? path : null);
+      const j = (await res.json()) as TmdbItem;
+      const path = this.posterOf(j);
+      // a wrong id in the catalog (right number, different title) heals itself: the label is searched and the best matching hit used
+      return this.remember(key, path && this.matches(kind, id, j) ? path : await this.search(kind, id));
     } catch {
       return this.mem.get(key)?.path ?? null;
     }
+  }
+
+  private headers() {
+    return { authorization: `Bearer ${this.token}`, accept: 'application/json' };
+  }
+  private posterOf(j: TmdbItem): string | null {
+    return j.poster_path && /^\/[A-Za-z0-9_-]+\.(jpg|png|webp)$/.test(j.poster_path) ? j.poster_path : null;
+  }
+  private async search(kind: 'movie' | 'tv', id: number): Promise<string | null> {
+    const label = this.labels(kind, id)[0];
+    if (!label) return null;
+    try {
+      const res = await this.fetchImpl(`${this.base}/search/${kind}?query=${encodeURIComponent(label)}`, { headers: this.headers(), signal: AbortSignal.timeout(6000) });
+      if (!res.ok) return null;
+      const hits = ((await res.json()) as { results?: TmdbItem[] }).results ?? [];
+      for (const h of hits.slice(0, 5)) {
+        const p = this.posterOf(h);
+        if (p && titleMatches(label, h.title, h.name, h.original_title, h.original_name)) return p;
+      }
+    } catch {
+      /* no healing this time */
+    }
+    return null;
   }
 
   private matches(kind: string, id: number, j: { title?: string; name?: string; original_title?: string; original_name?: string }): boolean {
