@@ -118,16 +118,6 @@ html.glass-lite .sb-glass {
   backdrop-filter: none;
   background: rgba(19, 20, 26, 0.96);
 }
-/* Taliesin: a wood-slat edge (2 px slats, 30 % opacity) */
-.sb-slats {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  right: 0;
-  width: 10px;
-  opacity: 0.3;
-  background: repeating-linear-gradient(90deg, var(--wood) 0 2px, transparent 2px 4px);
-}
 .sb-inner {
   position: relative;
   height: 100%;

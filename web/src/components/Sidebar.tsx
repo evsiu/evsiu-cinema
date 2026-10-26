@@ -1,4 +1,4 @@
-// The glass left sidebar (tvOS 17.2+ TV app structure, Taliesin look): profile + clock, Search, Home, Movies,
+// The glass left sidebar (tvOS 17.2+ TV app structure): profile + clock, Search, Home, Movies,
 // TV Shows, Sports, Live, My List, a "Services" group of plain-text services with neutral monogram tiles (no brand
 // logos or colours), Settings at the bottom; a wood-slat edge on the right. Hidden until focus moves into it.
 import { useEffect, useState } from 'react';
@@ -73,7 +73,6 @@ export function Sidebar() {
   return (
     <aside className={`sidebar${open ? ' open' : ''}`} aria-label="Main" data-testid="sidebar" data-open={open ? 'true' : 'false'}>
       <div className="sb-glass" aria-hidden="true" />
-      <div className="sb-slats" aria-hidden="true" />
       <FocusSection focusKey="SIDEBAR" className="sb-inner" as="nav">
         <Focusable {...common('SB-profile')} className="sb-profile" onEnter={() => go('/profiles')} label={`${profile?.name ?? 'Profile'}, switch profile`} testId="sb-profile">
           {profile ? <ProfileAvatar p={profile} className="sb-avatar" deferred /> : null}

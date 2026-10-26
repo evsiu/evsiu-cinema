@@ -7,6 +7,7 @@ import { Icon } from '../components/Icon';
 import { Art, AvailabilityMark, ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { pageKeys } from '../data/pages';
+import { SportsHub } from './sportsHub';
 import { multiviewIdFor, sportsEventAction } from '../../../shared/live/guide';
 import type { SportsEvent } from '../../../shared/types';
 
@@ -70,23 +71,23 @@ export function SportsPage() {
   let idx = 0;
   return (
     <div className="page sports-page" data-testid="sports-page">
-      <h1 className="page-title">Sports</h1>
-      <p className="muted page-sub">Events come from Sportarr leagues you follow. Replays and upcoming events play on demand.</p>
-      <FocusSection focusKey="SPORTS-tools" className="page-tools" row>
-        <Focusable className="chip" onEnter={() => setSettings({ ...settings, spoilerFree: !settings.spoilerFree })} testId="spoiler-toggle" selected={!settings.spoilerFree}>
-          <Icon name="eye" size={16} /> Scores {settings.spoilerFree ? 'hidden' : 'shown'}
-        </Focusable>
-        {mvIds.length > 1 && (
-          <Focusable
-            className="chip"
-            onEnter={() => nav(`/multiview?ids=${mvIds.map(encodeURIComponent).join(',')}`)}
-            testId="multiview-open"
-          >
-            <Icon name="grid4" size={16} /> Multiview
+      <div className="sp-titlebar">
+        <h1 className="page-title">Sports</h1>
+        <FocusSection focusKey="SPORTS-tools" className="sp-tools" row>
+          <Focusable className="chip icon" onEnter={() => setSettings({ ...settings, spoilerFree: !settings.spoilerFree })} testId="spoiler-toggle" selected={!settings.spoilerFree} label={settings.spoilerFree ? 'Scores hidden. Show scores' : 'Scores shown. Hide scores'} title={settings.spoilerFree ? 'Scores hidden' : 'Scores shown'}>
+            <Icon name="eye" size={18} />
+            <span className="sp-tool-label">{settings.spoilerFree ? 'Scores hidden' : 'Scores shown'}</span>
           </Focusable>
-        )}
-      </FocusSection>
-      {!data.length && <p className="empty">No sports on this profile.</p>}
+          {mvIds.length > 1 && (
+            <Focusable className="chip icon" onEnter={() => nav(`/multiview?ids=${mvIds.map(encodeURIComponent).join(',')}`)} testId="multiview-open" label="Multiview" title="Multiview">
+              <Icon name="grid4" size={18} />
+              <span className="sp-tool-label">Multiview</span>
+            </Focusable>
+          )}
+        </FocusSection>
+      </div>
+      <SportsHub />
+      {!!data.length && <h2 className="row-title sg-lib-title">From your library</h2>}
       {groups.map((g) => {
         const items = data.filter((e) => e.status === g.k);
         if (!items.length) return null;

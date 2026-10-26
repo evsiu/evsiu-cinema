@@ -10,6 +10,7 @@ import { reauth } from '../../app/reauth';
 import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../../../shared/prewarm';
 import type { IndexEntry } from '../../../../shared/search/local-index';
 import type { MediaCaps } from '../../../../shared/quality/caps';
+import type { GameDetail, Scoreboard, SportNewsItem, Standings } from '../../../../shared/sports';
 import type {
   AdminProfile, TrailerRef, PreviewStatus, AuditEntry, CreatedInvite, Invite, InvitePublic, Lane, LedgerExportFile, NewProfileInput, ProfileLimits, ProfilePatch, ProtectedTitleView, JanitorStatus, JanitorRunView, RecordingsData, RedeemInput, RemoteCommand,
   RemoteDevice, SeriesTimer, ServicePage, Timer, TwoFactorSetup, TwoFactorStatus, WarmInfo, WatchTogether,
@@ -337,6 +338,18 @@ export class LiveSource implements CinemaSource {
   }
   getSports(): Promise<SportsEvent[]> {
     return this.call(API.sports);
+  }
+  getScoreboard(league: string, date?: string): Promise<Scoreboard> {
+    return this.call(API.sportsScoreboard, { query: { league, date } });
+  }
+  getStandings(league: string): Promise<Standings> {
+    return this.call(API.sportsStandings, { query: { league } });
+  }
+  getGameDetail(league: string, id: string): Promise<GameDetail> {
+    return this.call(API.sportsGame, { query: { league, id } });
+  }
+  getSportsNews(league: string): Promise<SportNewsItem[]> {
+    return this.call(API.sportsNews, { query: { league } });
   }
   getLiveGuide(opts: { hours?: number } = {}): Promise<LiveChannel[]> {
     return this.call(API.live, { query: { hours: opts.hours } });

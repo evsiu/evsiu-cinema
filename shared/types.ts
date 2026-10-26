@@ -583,6 +583,8 @@ export interface SearchResults {
 
 export type SearchHit = { type: 'title'; title: TitleSummary } | { type: 'person'; person: Person } | { type: 'genre'; genre: Genre };
 
+import type { GameDetail, Scoreboard, SportNewsItem, Standings } from './sports';
+
 export interface SportsEvent {
   id: string;
   league: string;
@@ -834,6 +836,9 @@ export interface Settings {
   defaultLane: Lane;
   /** seasonal row ornaments, accents and the faint ambient backdrop (Halloween, Christmas …); default on */
   seasonalDecor?: boolean;
+  /** Sports hub: followed teams ("nba:30"), shown first; and the league last viewed */
+  favoriteTeams?: string[];
+  lastLeague?: string;
 }
 
 export interface AppNotification {
@@ -882,6 +887,11 @@ export interface CinemaSource {
   getPerson(id: string): Promise<Person>;
   search(query: string): Promise<SearchResults>;
   getSports(): Promise<SportsEvent[]>;
+  /** Sports hub (round 21): a league's games / race / card on a day (YYYY-MM-DD, default today), its table, its headlines */
+  getScoreboard(league: string, date?: string): Promise<Scoreboard>;
+  getStandings(league: string): Promise<Standings>;
+  getSportsNews(league: string): Promise<SportNewsItem[]>;
+  getGameDetail(league: string, id: string): Promise<GameDetail>;
   /** channels with their guide (default: from 30 min ago, 24 h) */
   getLiveGuide(opts?: { hours?: number }): Promise<LiveChannel[]>;
   setChannelFavorite(channelId: string, on: boolean): Promise<void>;

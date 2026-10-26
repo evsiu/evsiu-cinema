@@ -1,0 +1,111 @@
+// Round 21: the Sports hub (mock): league picker, day strip, game cards with badges, the detail sheet and following a team,
+// standings, headlines, spoiler-free scores, and the library below.
+import { expect, test, type Page } from '@playwright/test';
+
+async function signIn(page: Page) {
+  await page.goto('/profiles?mockSpeed=6');
+  await page.evaluate(() => localStorage.clear());
+  await page.goto('/profiles?mockSpeed=6');
+  await page.getByTestId('profile-edison').click();
+  for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
+  await expect(page.getByTestId('home')).toBeVisible();
+}
+
+test('hub: leagues, scores with team badges, day strip, empty-day message', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/sports');
+  await expect(page.getByTestId('sports-hub')).toBeVisible();
+  await expect(page.getByTestId('league-nfl')).toBeVisible();
+  await expect(page.locator('.sg-card').first()).toBeVisible();
+  await expect(page.locator('.sg-card .tb').first()).toBeVisible();
+  await page.getByTestId('league-nba').click();
+  await page.getByTestId('day-2').click();
+  await expect(page.locator('.sg-card.k-pre').first()).toBeVisible();
+  await page.getByTestId('day--2').click();
+  await expect(page.locator('.sg-card.k-post').first()).toBeVisible();
+});
+
+test('every sport shape renders: a field (F1), a fight card (UFC), a tennis draw, soccer', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/sports');
+  await page.getByTestId('league-f1').click();
+  await expect(page.locator('.sg-field li').first()).toBeVisible();
+  await page.getByTestId('league-ufc').click();
+  await expect(page.locator('.sg-bouts li').first()).toBeVisible();
+  await page.getByTestId('league-atp').click();
+  await expect(page.locator('.sg-bouts li').first()).toBeVisible();
+  await page.getByTestId('league-eng.1').click();
+  await expect(page.locator('.sg-card .sg-side').first()).toBeVisible();
+});
+
+test('spoiler-free hides scores in the hub; turning it off shows them', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/sports');
+  await page.getByTestId('league-nba').click();
+  await page.getByTestId('day--1').click();
+  await expect(page.locator('.sg-card.k-post .sg-score').first()).toHaveText('·');
+  await page.getByTestId('spoiler-toggle').click();
+  await expect(page.locator('.sg-card.k-post .sg-score').first()).not.toHaveText('·');
+});
+
+test('game page: opens from a score, shows the panels, follow a team, it is first in Scores and highlighted in Standings', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/sports');
+  await page.getByTestId('league-nba').click();
+  await page.getByTestId('spoiler-toggle').click(); // scores shown
+  await page.getByTestId('day--1').click();
+  await page.locator('.sg-card').first().click();
+  await expect(page.getByTestId('game-page')).toBeVisible();
+  await expect(page.getByTestId('linescore')).toBeVisible();
+  await expect(page.getByTestId('teamstats')).toBeVisible();
+  await expect(page.getByTestId('leaders')).toBeVisible();
+  await expect(page.getByTestId('timeline')).toBeVisible();
+  await expect(page.getByTestId('boxscore')).toBeVisible();
+  await expect(page.getByTestId('winprob')).toBeVisible();
+  await page.locator('[data-testid^="follow-"]').first().click();
+  await expect(page.locator('[data-testid^="follow-"]').first()).toContainText('Following');
+  await page.getByTestId('game-back').click();
+  await page.getByTestId('day--1').click();
+  await expect(page.getByText('Your teams')).toBeVisible();
+  await page.getByTestId('sports-tab-standings').click();
+  await expect(page.locator('.st-row.fav')).toHaveCount(1);
+});
+
+test('game page honours spoiler-free: scores, plays and box score stay hidden until revealed', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/sports');
+  await page.getByTestId('league-nba').click();
+  await page.getByTestId('day--1').click();
+  await page.locator('.sg-card').first().click();
+  await expect(page.getByTestId('spoiler-note')).toBeVisible();
+  await expect(page.getByTestId('timeline')).toHaveCount(0);
+  await page.getByTestId('game-reveal').click();
+  await expect(page.getByTestId('timeline')).toBeVisible();
+});
+
+test('standings and headlines tabs', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/sports');
+  await page.getByTestId('league-eng.1').click();
+  await page.getByTestId('sports-tab-standings').click();
+  await expect(page.locator('.st-row').first()).toBeVisible();
+  await page.getByTestId('sports-tab-news').click();
+  await expect(page.getByTestId('news-0')).toBeVisible();
+  // a league without a table has no Standings tab
+  await page.getByTestId('league-f1').click();
+  await expect(page.getByTestId('sports-tab-standings')).toHaveCount(0);
+});
+
+test('kids profile sees no scores', async ({ page }) => {
+  await page.goto('/profiles?mockSpeed=6');
+  await page.evaluate(() => localStorage.clear());
+  await page.goto('/profiles?mockSpeed=6');
+  const kid = page.getByTestId('profile-kids');
+  await expect(kid).toBeVisible();
+  {
+    await kid.click();
+    await expect(page.getByTestId('home')).toBeVisible();
+    await page.goto('/sports');
+    await expect(page.getByTestId('sports-empty')).toBeVisible();
+  }
+});

@@ -8,6 +8,8 @@ import vttEs from '../../assets/media/reel.es.vtt?url';
 import supEn from '../../assets/media/reel.en.sup?url';
 import assEn from '../../assets/media/reel.en.ass?url';
 import { allowedForProfile, applyFilters, isOnNas } from '../../../../shared/filters';
+import { mockGameDetail, mockScoreboard, mockSportsNews, mockStandings } from './sportsHub';
+import type { GameDetail, Scoreboard, SportNewsItem, Standings } from '../../../../shared/sports';
 import { GENRES, genreById } from '../../../../shared/genres';
 import { resumeDecision } from '../../../../shared/resume';
 import { becauseYouWatchedRow, collectionRows, filterRowsForProfile, leavingSoonRow, myListRow, pickHero, preparingRow, similarTitles, type ContinueEntry } from '../../../../shared/rows';
@@ -603,6 +605,23 @@ export class MockSource implements CinemaSource {
       }
     }
     return res;
+  }
+
+  async getScoreboard(league: string, date?: string): Promise<Scoreboard> {
+    await this.lat();
+    return this.profile?.isKids ? { league, date: date ?? '', games: [] } : mockScoreboard(league, date);
+  }
+  async getStandings(league: string): Promise<Standings> {
+    await this.lat();
+    return this.profile?.isKids ? { league, columns: [], groups: [] } : mockStandings(league);
+  }
+  async getGameDetail(league: string, id: string): Promise<GameDetail> {
+    await this.lat();
+    return mockGameDetail(league, id);
+  }
+  async getSportsNews(league: string): Promise<SportNewsItem[]> {
+    await this.lat();
+    return this.profile?.isKids ? [] : mockSportsNews(league);
   }
 
   async getSports(): Promise<SportsEvent[]> {

@@ -363,7 +363,7 @@ is a few KB per profile, and [MAINTAINERR.md](MAINTAINERR.md) explains the keep-
 - **Avatars** (round 20): 411 avatars in 19 series (Pixar, Marvel, Star Wars, Studio Ghibli …), organised like a streaming
   app's profile picker. Only ids live in the repo (`shared/avatar-catalog.json`: slug, series, TMDB id, gradient); the
   poster art is looked up from TMDB once and its path cached in the state DB (`kv_cache`, `server/src/avatarart.ts`), then
-  served by the signed image proxy at `/api/avatar-art/:kind/:id` — no art files are stored. Verify the ids with
+  served by the signed image proxy at `/api/avatar-art/:kind/:id` — no art files are stored. **Character portraits** (optional): `scripts/build-character-avatars.py` takes each title's textless TMDB art, cuts the subject out (rembg u2net), finds the head (OpenCV), and flattens it on the entry's single-tone colour into a ~15 KB WebP at `<cache>/avatars/<id>.webp`; the server serves that first and falls back to the poster, so entries it can't cut cleanly are simply skipped. It writes `contact.jpg` + `report.json` to eyeball. Verify the ids with
   `docker exec evsiu-cinema node scripts/verify-avatars.mjs`. **Every profile changes its own picture** in Settings →
   Profile → Change picture (`PATCH /api/profiles/me`: name and picture only); the admin also from Manage profiles. The
   BFF renders the same tile to PNG and uploads it once as the Jellyfin user image, so Jellyfin's own apps match; a
@@ -372,6 +372,8 @@ is a few KB per profile, and [MAINTAINERR.md](MAINTAINERR.md) explains the keep-
   polled with notifications). Older avatar ids (Fluent emoji, art-glass motifs) fall back to a stable default.
 
 ### Live TV
+
+- **iptv-org channels** (`IPTV_ORG=on`, `server/src/iptvorg.ts`): the open iptv-org channel + stream database becomes one curated M3U (closed / adult channels dropped, best stream per channel, streams needing a custom user-agent or referrer skipped, every playlist probed — about 80 % answer — refreshed daily) that Cinema registers in Jellyfin as an M3U tuner at `/iptv/playlist.m3u` (key-guarded, reachable over the Docker network). Filter with `IPTV_COUNTRIES`, `IPTV_LANGUAGES`, `IPTV_EXCLUDE`, `IPTV_MAX`; add a guide with `IPTV_EPG_URL` (an XMLTV, e.g. your own `ghcr.io/iptv-org/epg` container; channels carry `tvg-id`). Kids profiles see no iptv-org channels until a guide marks them kids. `/healthz` reports `iptv.channels`.
 
 A source-agnostic layer over **Jellyfin Live TV**: whatever tuners Jellyfin has — an **HDHomeRun** on an antenna
 (ATSC 1.0 locals: the big-4 networks' ATSC 3.0 feeds in Phoenix are encrypted, so the 1.0 signals are the ones that

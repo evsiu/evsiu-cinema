@@ -65,6 +65,7 @@ const CollectionsHubPage = route(loadCollections, 'CollectionsHubPage');
 const CuratedCollectionPage = route(loadCollections, 'CuratedCollectionPage');
 const MyListPage = route(loadMisc, 'MyListPage');
 const SportsPage = route(loadMisc, 'SportsPage');
+const GamePage = route(() => import('./pages/GamePage'), 'GamePage');
 // round 5: profiles / invites / settings sections and Live TV are their own chunks
 const loadProfiles5 = () => import('./pages/profiles5');
 const loadLive = () => import('./pages/live');
@@ -179,6 +180,7 @@ function Shell() {
             <Route path="/movies" element={<KindPage kind="movie" />} />
             <Route path="/shows" element={<KindPage kind="show" />} />
             <Route path="/sports" element={<SportsPage />} />
+            <Route path="/sports/game/:league/:id" element={<GamePage />} />
             <Route path="/live" element={<LivePage />} />
             <Route path="/live/:tab" element={<LivePage />} />
             <Route path="/mylist" element={<MyListPage />} />

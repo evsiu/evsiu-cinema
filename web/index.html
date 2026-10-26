@@ -11,6 +11,14 @@
     <title>evsiu Cinema</title>
   </head>
   <body>
+    <!-- Liquid Glass lensing: bends what is behind a glass surface (used through backdrop-filter in Chromium; see styles/glass.css) -->
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+      <filter id="lg-refract" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency="0.012 0.02" numOctaves="2" seed="7" result="n" />
+        <feGaussianBlur in="n" stdDeviation="3" result="nb" />
+        <feDisplacementMap in="SourceGraphic" in2="nb" scale="16" xChannelSelector="R" yChannelSelector="G" />
+      </filter>
+    </svg>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

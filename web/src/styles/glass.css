@@ -1,0 +1,61 @@
+/* Liquid Glass, the whole app (round 21). One material, applied everywhere a surface floats over content:
+   - a frosted body (blur + saturation + a lift in brightness) with a diagonal light gradient,
+   - a specular rim (bright top-left edge, soft bottom-right edge) and an inner glow so the edge reads as thick glass,
+   - lensing: in Chromium the backdrop is bent by an SVG displacement filter (#lg-refract in index.html) — Safari/Firefox
+     keep the frost without the bend; TVs / low-end ("glass-lite") and reduced transparency get a flat tinted fill.
+   Loaded last: it restyles chips, buttons, rails, segmented controls, cards, panels, sheets, toasts and the tab bar. */
+:root {
+  --lg-body: linear-gradient(135deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.07) 38%, rgba(255, 255, 255, 0.05) 62%, rgba(255, 255, 255, 0.14) 100%);
+  --lg-spec: inset 1.5px 1.5px 0 -0.5px rgba(255, 255, 255, 0.6), inset -1px -1px 0 -0.5px rgba(255, 255, 255, 0.24), inset 0 0 24px -10px rgba(255, 255, 255, 0.22), 0 14px 34px -10px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.22);
+  --lg-blur: blur(18px) saturate(190%) brightness(1.07);
+}
+:root[data-theme='day'] {
+  --lg-body: linear-gradient(135deg, rgba(255, 255, 255, 0.7) 0%, rgba(255, 255, 255, 0.34) 45%, rgba(255, 255, 255, 0.5) 100%);
+  --lg-spec: inset 1.5px 1.5px 0 -0.5px rgba(255, 255, 255, 0.95), inset -1px -1px 0 -0.5px rgba(255, 255, 255, 0.5), inset 0 0 0 1px rgba(30, 30, 40, 0.06), 0 12px 30px -12px rgba(30, 30, 40, 0.3);
+}
+.chip:not(.on),
+.btn:not(.btn-primary):not(.btn-capsule),
+.sg-rail,
+.sg-seg,
+.gp-seg,
+.sg-card,
+.sn-card,
+.gp-panel,
+.gp-recap,
+.st-row,
+.sg-day:not(.on),
+.modal,
+.toast,
+.tabbar,
+.vol-track-wrap {
+  background: var(--lg-body);
+  box-shadow: var(--lg-spec);
+  -webkit-backdrop-filter: var(--lg-blur);
+  backdrop-filter: var(--lg-blur);
+  border: 0;
+}
+html.lg-refract .chip:not(.on),
+html.lg-refract .btn:not(.btn-primary):not(.btn-capsule),
+html.lg-refract .sg-rail,
+html.lg-refract .sg-seg,
+html.lg-refract .gp-seg,
+html.lg-refract .modal,
+html.lg-refract .toast,
+html.lg-refract .tabbar {
+  backdrop-filter: url(#lg-refract) blur(14px) saturate(190%) brightness(1.07);
+}
+/* the selected segment is a lit pill of glass, not a white block */
+.rail-chip.is-selected, .rail-chip[data-selected='true'], .seg.on, .seg[data-selected='true'], .sg-day.on {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.78));
+  color: #0b0b0f;
+  box-shadow: inset 0 1px 0 #fff, 0 6px 16px -4px rgba(0, 0, 0, 0.5);
+}
+/* press: glass squeezes and brightens, like the system controls */
+.chip:active, .btn:active, .seg:active, .rail-chip:active, .sg-card:active { transform: scale(0.97); filter: brightness(1.15); }
+html.glass-lite .chip:not(.on), html.glass-lite .btn:not(.btn-primary):not(.btn-capsule), html.glass-lite .sg-rail, html.glass-lite .sg-seg, html.glass-lite .gp-seg,
+html.glass-lite .sg-card, html.glass-lite .sn-card, html.glass-lite .gp-panel, html.glass-lite .gp-recap, html.glass-lite .st-row, html.glass-lite .modal, html.glass-lite .toast, html.glass-lite .tabbar {
+  -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(44, 46, 56, 0.9); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .chip:not(.on), .btn:not(.btn-primary):not(.btn-capsule), .sg-rail, .sg-seg, .gp-seg, .sg-card, .sn-card, .gp-panel, .gp-recap, .st-row, .modal, .toast, .tabbar { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(44, 46, 56, 0.94); }
+}

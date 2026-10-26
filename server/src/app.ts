@@ -23,6 +23,9 @@ import { clientIp, inAny, networkOf, RateLimiter } from './ratelimit';
 import { ProfileAdmin, renderAvatarPng } from './profiles';
 import { AvatarArt } from './avatarart';
 import { IptvOrg, iptvConfigFromEnv } from './iptvorg';
+import { EspnSports } from './espn';
+import { leagueById } from '../../shared/sports';
+import { SwrCache } from '../../shared/swr';
 import { AVATAR_CATALOG } from '../../shared/avatars';
 const AVATAR_BY_TMDB = new Map(AVATAR_CATALOG.map((a) => [`${a.kind}:${a.tmdb}`, a]));
 import { KeepTagSync } from './keeptag';
@@ -457,6 +460,30 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const s = session(req);
     const ev = await catalog.sports(s);
     return r8 ? r8.sports(s, ev) : ev;
+  });
+  // Sports hub: scoreboards, standings and headlines (server/src/espn.ts, in-memory cache only); kids profiles get nothing
+  const espn = new EspnSports(new SwrCache(), fetchImpl);
+  const sportsOk = (req: FastifyRequest) => !session(req).profile.isKids;
+  app.get<{ Querystring: { league?: string; date?: string } }>(API.sportsScoreboard, async (req) => {
+    const l = String(req.query.league ?? '');
+    if (!leagueById(l)) throw new HttpError(400, 'Unknown league');
+    return sportsOk(req) ? espn.scoreboard(l, req.query.date).catch(() => { throw new HttpError(502, 'Scores are unavailable right now'); }) : { league: l, date: req.query.date ?? '', games: [] };
+  });
+  app.get<{ Querystring: { league?: string } }>(API.sportsStandings, async (req) => {
+    const l = String(req.query.league ?? '');
+    if (!leagueById(l)) throw new HttpError(400, 'Unknown league');
+    return sportsOk(req) ? espn.standings(l).catch(() => { throw new HttpError(502, 'Standings are unavailable right now'); }) : { league: l, columns: [], groups: [] };
+  });
+  app.get<{ Querystring: { league?: string; id?: string } }>(API.sportsGame, async (req) => {
+    const l = String(req.query.league ?? '');
+    if (!leagueById(l) || !/^\d{3,14}$/.test(String(req.query.id ?? ''))) throw new HttpError(400, 'Unknown game');
+    if (!sportsOk(req)) throw new HttpError(403, 'Not available on this profile');
+    return espn.game(l, String(req.query.id)).catch(() => { throw new HttpError(502, 'This game is unavailable right now'); });
+  });
+  app.get<{ Querystring: { league?: string } }>(API.sportsNews, async (req) => {
+    const l = String(req.query.league ?? '');
+    if (!leagueById(l)) throw new HttpError(400, 'Unknown league');
+    return sportsOk(req) ? espn.news(l).catch(() => []) : [];
   });
   app.get<{ Querystring: { hours?: string } }>(API.live, async (req) => catalog.live(session(req), Math.min(48, Math.max(1, Number(req.query.hours ?? 24)))));
   app.get(API.myList, async (req) => catalog.myList(session(req)));

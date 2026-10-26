@@ -1,0 +1,97 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { normalizeNews, normalizeScoreboard, normalizeStandings } from '../../server/src/espn';
+import { leagueById, LEAGUES } from '../../shared/sports';
+
+const fx = (n: string) => JSON.parse(readFileSync(`tests/fixtures/espn/${n}.json`, 'utf8'));
+const L = (id: string) => leagueById(id)!;
+
+describe('sports hub: ESPN → shared shapes', () => {
+  it('league registry: unique ids, every kind has a sport', () => {
+    expect(new Set(LEAGUES.map((l) => l.id)).size).toBe(LEAGUES.length);
+    expect(LEAGUES.every((l) => l.sport && l.slug && l.short)).toBe(true);
+  });
+  it('team sports: away first, home second, logo + colour, record, state', () => {
+    const sb = normalizeScoreboard(fx('nba'), L('nba'), '2026-10-26');
+    expect(sb.games.length).toBeGreaterThan(0);
+    const g = sb.games[0]!;
+    expect(g.sides).toHaveLength(2);
+    expect(g.sides![1].name).toBeTruthy();
+    expect(g.sides![0].logo).toMatch(/^https:\/\/a\.espncdn\.com\//);
+    expect(g.sides![0].color).toMatch(/^[0-9a-f]{6}$/);
+    expect(['pre', 'in', 'post']).toContain(g.state);
+    expect(g.name).toMatch(/ at /);
+  });
+  it('live games sort first, then upcoming, then final', () => {
+    const sb = normalizeScoreboard(fx('epl'), L('eng.1'), '2026-10-25');
+    const order = sb.games.map((g) => ({ in: 0, pre: 1, post: 2 })[g.state]);
+    expect(order).toEqual([...order].sort());
+  });
+  it('racing and golf become a ranked field', () => {
+    for (const [f, l] of [['f1', 'f1'], ['golf', 'pga']] as const) {
+      const g = normalizeScoreboard(fx(f), L(l), '2026-10-25').games[0]!;
+      expect(g.sides).toBeUndefined();
+      expect(g.field!.length).toBeGreaterThan(3);
+      expect(g.field![0]!.pos).toBeLessThanOrEqual(g.field![1]!.pos);
+      expect(g.field![0]!.name).toBeTruthy();
+    }
+  });
+  it('UFC is a card of bouts (main event first); tennis groups its matches', () => {
+    const ufc = normalizeScoreboard(fx('ufc'), L('ufc'), '2026-10-31').games[0]!;
+    expect(ufc.bouts!.length).toBeGreaterThan(3);
+    expect(ufc.bouts![0]!.sides).toHaveLength(2);
+    const atp = normalizeScoreboard(fx('atp'), L('atp'), '2026-10-25').games;
+    expect(atp[0]!.bouts![0]!.sides![0]!.flag).toMatch(/espncdn/);
+  });
+  it('standings: conference groups with the sport columns, ranked', () => {
+    const nba = normalizeStandings(fx('st_nba'), L('nba'));
+    expect(nba.groups.map((g) => g.name).join()).toMatch(/Eastern/);
+    expect(nba.columns.map((c) => c.label)).toContain('W');
+    expect(nba.groups[0]!.rows[0]!.team.logo).toMatch(/espncdn/);
+    const epl = normalizeStandings(fx('st_epl'), L('eng.1'));
+    expect(epl.columns.map((c) => c.label)).toEqual(['P', 'W', 'D', 'L', 'GD', 'Pts']);
+    expect(epl.groups[0]!.rows[0]!.values.points).not.toBe('–');
+  });
+  it('news keeps headline, image, link', () => {
+    const n = normalizeNews(fx('news'));
+    expect(n[0]!.headline).toBeTruthy();
+    expect(n[0]!.url).toMatch(/^https:/);
+  });
+});
+
+import { normalizeSummary } from '../../server/src/espn';
+describe('game page summary', () => {
+  it('NFL: linescore, stat pairs, leaders, box score, win probability, scoring timeline', () => {
+    const d = normalizeSummary(fx('sum_nfl'), L('nfl'));
+    expect(d.game.sides).toHaveLength(2);
+    expect(d.game.state).toBe('post');
+    expect(d.periods!.labels.slice(0, 4)).toEqual(['Q1', 'Q2', 'Q3', 'Q4']);
+    expect(d.periods!.rows[0]!.scores.length).toBeGreaterThanOrEqual(4);
+    expect(d.stats!.length).toBeGreaterThan(5);
+    expect(d.stats![0]).toHaveProperty('awayN');
+    expect(d.leaders!.length).toBeGreaterThan(1);
+    expect(d.leaders![0]!.away?.name || d.leaders![0]!.home?.name).toBeTruthy();
+    expect(d.boxscore![0]!.groups[0]!.columns.length).toBeGreaterThan(3);
+    expect(d.winProb!.every((p) => p >= 0 && p <= 1)).toBe(true);
+    expect(d.timeline![0]!.scoring).toBe(true);
+    expect(d.timeline![0]!.side).toMatch(/away|home/);
+  });
+  it('soccer: key events (goals, cards, halves) with clocks', () => {
+    const d = normalizeSummary(fx('sum_soccer'), L('eng.1'));
+    expect(d.periods!.labels).toContain('1st');
+    expect(d.timeline!.length).toBeGreaterThan(2);
+    expect(d.stats!.some((s) => /poss/i.test(s.label))).toBe(true);
+  });
+  it('a game that has not started has no score, box score or timeline but keeps season stats and leaders', () => {
+    const d = normalizeSummary(fx('sum_nba'), L('nba'));
+    expect(d.game.state).toBe('pre');
+    expect(d.game.sides![0].score).toBeUndefined();
+    expect(d.boxscore).toBeUndefined();
+    expect(d.periods).toBeUndefined();
+    expect(d.statsLabel).toBe('Season averages');
+  });
+  it('baseball and hockey summaries normalise without throwing', () => {
+    expect(normalizeSummary(fx('sum_mlb'), L('mlb')).game.sides).toHaveLength(2);
+    expect(normalizeSummary(fx('sum_nhl'), L('nhl')).game.sides).toHaveLength(2);
+  });
+});

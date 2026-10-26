@@ -1,0 +1,180 @@
+// Demo data for the Sports hub: deterministic per league + day, every sport family (team match, ranked field, fight card,
+// tennis draw), live / final / upcoming by the clock. Invented clubs and athletes; badges are drawn from the team colour.
+import { leagueById, standingColumns, type FieldEntry, type GameState, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings } from '../../../../shared/sports';
+
+const hash = (s: string) => {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return h >>> 0;
+};
+const rng = (seed: string) => {
+  let a = hash(seed);
+  return () => ((a = (Math.imul(a ^ (a >>> 15), 2246822507) + 0x9e3779b9) >>> 0) / 4294967296);
+};
+
+type T = [name: string, abbr: string, color: string];
+const GENERIC: T[] = [
+  ['Harbor City', 'HAR', '1d6fa5'], ['Summit Peaks', 'SUM', '7a3fb0'], ['Ironworks', 'IRN', '8a8f98'], ['Cedar Falls', 'CED', '2f8f4e'], ['Redwood Rangers', 'RWD', 'b3392f'], ['Lakeshore Gulls', 'LAK', '2a9fb8'],
+  ['Prairie Hawks', 'PRH', 'c98a1a'], ['Granite State', 'GRN', '4b5563'], ['Copper Canyon', 'COP', 'b8602a'], ['Bayview Pilots', 'BAY', '1f4e8c'], ['Northgate', 'NTG', '23704f'], ['Riverside Kings', 'RIV', 'a1275a'],
+  ['Foxhollow', 'FOX', 'd2641e'], ['Stonebridge', 'STB', '5b6b7b'],
+];
+const POOLS: Record<string, T[]> = {
+  nba: [['Boston Comets', 'BOS', '1f7a4d'], ['Brooklyn Wardens', 'BKN', '333333'], ['Chicago Gales', 'CHI', 'c8102e'], ['Denver Summit', 'DEN', '0e2240'], ['Golden Bay Mariners', 'GSB', '1d428a'], ['Houston Orbit', 'HOU', 'ce1141'], ['Miami Surge', 'MIA', '98002e'], ['Phoenix Dunes', 'PHX', '5f259f'], ['Seattle Rain', 'SEA', '00653a'], ['Toronto Frost', 'TOR', '753bbd']],
+  nfl: [['Austin Armadillos', 'AUS', 'bf5700'], ['Boston Minutemen', 'BOM', '002244'], ['Chicago Packers', 'CHP', '0b162a'], ['Denver Elk', 'DNV', 'fb4f14'], ['Kansas City Scouts', 'KCS', 'e31837'], ['Miami Tide', 'MIT', '008e97'], ['Seattle Orcas', 'SEO', '002244'], ['Tampa Corsairs', 'TPA', 'd50a0a']],
+  mlb: [['Boston Lanterns', 'BLN', 'bd3039'], ['Chicago Lakers', 'CLK', '0e3386'], ['Houston Rockets', 'HRK', 'eb6e1f'], ['LA Sunbirds', 'LAS', '005a9c'], ['New York Skyliners', 'NYS', '0c2340'], ['Seattle Mariners', 'SEM', '005c5c'], ['St. Louis Rivermen', 'STL', 'c41e3a'], ['Texas Wranglers', 'TXW', '003278']],
+  nhl: [['Boston Bruisers', 'BBR', 'fcb514'], ['Colorado Avalanche', 'COL', '6f263d'], ['Dallas Stars', 'DAL', '006847'], ['Edmonton Forge', 'EDM', 'fc4c02'], ['Montreal Voyageurs', 'MTL', 'af1e2d'], ['New Jersey Pines', 'NJP', 'ce1126'], ['Toronto Maples', 'TML', '00205b'], ['Vegas Aces', 'VGA', 'b4975a']],
+  'eng.1': [['Arsenal Gunners', 'ARS', 'ef0107'], ['Chelsea Blues', 'CHE', '034694'], ['Liverpool Reds', 'LIV', 'c8102e'], ['Manchester Sky', 'MCI', '6cabdd'], ['Newcastle Magpies', 'NEW', '241f20'], ['Spurs', 'TOT', '132257'], ['Villa', 'AVL', '670e36'], ['Brighton Seagulls', 'BHA', '0057b8']],
+};
+const teamsFor = (league: string): T[] => POOLS[league] ?? POOLS[league === 'usa.1' || league.endsWith('.1') ? 'eng.1' : ''] ?? GENERIC;
+const side = (t: T, score?: number, record?: string, winner?: boolean): SportSide => ({ name: t[0], short: t[1], color: t[2], teamId: t[1], score: score == null ? undefined : String(score), record, winner });
+
+const DRIVERS = ['M. Halvorsen', 'C. Ferrante', 'L. Okafor', 'J. Lind', 'S. Moreau', 'A. Tanaka', 'R. Castellan', 'P. Novak', 'E. Duarte', 'T. Whitfield', 'K. Brandt', 'N. Alvarez', 'D. Kessler', 'F. Oyelaran', 'H. Sato', 'B. Lindqvist'];
+const FLAGS = ['usa', 'gbr', 'fra', 'esp', 'ger', 'ita', 'jpn', 'bra', 'aus', 'can', 'mon', 'ned'];
+const flagUrl = (c: string) => `https://a.espncdn.com/i/teamlogos/countries/500/${c}.png`;
+
+const stateAt = (startMs: number, durMs: number, now: number): GameState => (now < startMs ? 'pre' : now < startMs + durMs ? 'in' : 'post');
+const DUR: Record<string, number> = { football: 3.4, basketball: 2.5, baseball: 3.1, hockey: 2.6, soccer: 2, racing: 2.2, golf: 96, mma: 4, tennis: 3 };
+
+function clockDetail(sport: string, state: GameState, start: number, now: number, r: () => number): string {
+  if (state === 'pre') return new Date(start).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  if (state === 'post') return sport === 'soccer' ? 'FT' : 'Final';
+  const frac = Math.min(0.99, (now - start) / ((DUR[sport] ?? 2.5) * 3600_000));
+  if (sport === 'basketball' || sport === 'football') return `Q${Math.min(4, 1 + Math.floor(frac * 4))} ${Math.floor(r() * 12)}:${String(Math.floor(r() * 60)).padStart(2, '0')}`;
+  if (sport === 'hockey') return `P${Math.min(3, 1 + Math.floor(frac * 3))} ${Math.floor(r() * 20)}:${String(Math.floor(r() * 60)).padStart(2, '0')}`;
+  if (sport === 'baseball') return `${r() > 0.5 ? 'Top' : 'Bot'} ${Math.min(9, 1 + Math.floor(frac * 9))}`;
+  if (sport === 'soccer') return `${Math.min(90, Math.floor(frac * 95))}'`;
+  return 'Live';
+}
+
+export function mockScoreboard(leagueId: string, date: string | undefined, now = Date.now()): Scoreboard {
+  const l = leagueById(leagueId) ?? leagueById('nba')!;
+  const today = new Date(now - 5 * 3600_000).toISOString().slice(0, 10);
+  const d = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : today;
+  const r = rng(`${l.id}:${d}`);
+  const base = new Date(`${d}T17:00:00-05:00`).getTime();
+  const games: SportGame[] = [];
+  if (l.kind === 'match') {
+    const pool = [...teamsFor(l.id)];
+    const n = Math.min(Math.floor(pool.length / 2), l.sport === 'football' ? 4 : 5);
+    for (let i = 0; i < n; i++) {
+      const a = pool.splice(Math.floor(r() * pool.length), 1)[0]!;
+      const h = pool.splice(Math.floor(r() * pool.length), 1)[0]!;
+      const start = base + i * 75 * 60_000 + Math.floor(r() * 3) * 900_000;
+      const st = d < today ? 'post' : d > today ? 'pre' : stateAt(start, (DUR[l.sport] ?? 2.5) * 3600_000, now);
+      const hi = l.sport === 'basketball' ? 112 : l.sport === 'football' ? 27 : l.sport === 'baseball' ? 6 : l.sport === 'hockey' ? 4 : 3;
+      const sa = Math.round(r() * hi), sh = Math.round(r() * hi);
+      const rec = () => `${Math.floor(r() * 9)}-${Math.floor(r() * 9)}`;
+      games.push({
+        id: `${l.id}-${d}-${i}`, name: `${a[0]} at ${h[0]}`, start: new Date(start).toISOString(), state: st, detail: clockDetail(l.sport, st, start, now, r), venue: `${h[0].split(' ')[0]} Arena`, broadcast: ['ESPN', 'ABC', 'TNT', 'NBC', 'Peacock'][i % 5],
+        sides: [side(a, st === 'pre' ? undefined : sa, rec(), st === 'post' ? sa > sh : undefined), side(h, st === 'pre' ? undefined : sh, rec(), st === 'post' ? sh >= sa : undefined)],
+        headline: st === 'post' ? `${sh >= sa ? h[0] : a[0]} close it out ${Math.max(sa, sh)}–${Math.min(sa, sh)}` : undefined,
+      });
+    }
+  } else if (l.kind === 'field') {
+    const st = d < today ? 'post' : d > today ? 'pre' : 'in';
+    const names = DRIVERS.map((n, i) => ({ n, f: FLAGS[(i * 5 + hash(l.id)) % FLAGS.length]! }));
+    const order = names.sort(() => r() - 0.5);
+    const field: FieldEntry[] = order.map((o, i) => ({ pos: i + 1, name: o.n, flag: flagUrl(o.f), value: st === 'pre' ? undefined : l.sport === 'golf' ? (i - 12 < 0 ? String(i - 12) : i === 12 ? 'E' : `+${i - 12}`) : i === 0 ? 'Leader' : `+${(i * 2.3 + r()).toFixed(1)}s` }));
+    games.push({ id: `${l.id}-${d}`, name: l.sport === 'golf' ? 'Harbor Classic · Round 3' : l.sport === 'racing' ? 'Grand Prix of the Prairie' : 'Championship', start: new Date(base).toISOString(), state: st, detail: st === 'in' ? (l.sport === 'golf' ? 'Round 3' : 'Lap 41/57') : st === 'post' ? 'Final' : 'Sun 2:00 PM', venue: 'Prairie Motorsport Park', broadcast: 'Apple TV', field: st === 'pre' ? order.map((o, i) => ({ pos: i + 1, name: o.n, flag: flagUrl(o.f) })) : field });
+  } else {
+    const names = [...DRIVERS];
+    const bouts: SportGame[] = Array.from({ length: l.sport === 'mma' ? 6 : 4 }, (_, i) => {
+      const a = names.splice(Math.floor(r() * names.length), 1)[0]!;
+      const b = names.splice(Math.floor(r() * names.length), 1)[0]!;
+      const st: GameState = d < today ? 'post' : d > today ? 'pre' : i < 2 ? 'post' : i === 2 ? 'in' : 'pre';
+      const w = r() > 0.5;
+      const mk = (n: string, win: boolean): SportSide => ({ name: n, short: n, flag: flagUrl(FLAGS[hash(n) % FLAGS.length]!), winner: st === 'post' ? win : undefined, record: l.sport === 'mma' ? `${10 + (hash(n) % 14)}-${hash(n) % 4}-0` : undefined, sets: l.sport === 'tennis' && st !== 'pre' ? ['6', '4', st === 'post' ? '7' : '2'] : undefined });
+      return { id: `${l.id}-${d}-b${i}`, name: l.sport === 'mma' ? (i === 5 ? 'Main event' : i === 4 ? 'Co-main' : 'Prelim') : "Men's Singles", start: new Date(base + i * 3600_000).toISOString(), state: st, detail: st === 'post' ? (l.sport === 'mma' ? 'KO/TKO · R2' : 'Final') : st === 'in' ? 'Live now' : new Date(base + i * 3600_000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), sides: [mk(a, w), mk(b, !w)] };
+    });
+    const ordered = l.sport === 'mma' ? [...bouts].reverse() : bouts;
+    games.push({ id: `${l.id}-${d}`, name: l.sport === 'mma' ? 'Fight Night: Okafor vs. Lind' : 'Harbor Open', start: new Date(base).toISOString(), state: bouts.some((b) => b.state === 'in') ? 'in' : bouts.every((b) => b.state === 'post') ? 'post' : 'pre', detail: 'Card', venue: 'Meridian Arena', broadcast: 'Paramount+', bouts: ordered });
+  }
+  const rank = (g: SportGame) => (g.state === 'in' ? 0 : g.state === 'pre' ? 1 : 2);
+  return { league: l.id, date: d, games: games.sort((a, b) => rank(a) - rank(b) || a.start.localeCompare(b.start)) };
+}
+
+export function mockStandings(leagueId: string): Standings {
+  const l = leagueById(leagueId) ?? leagueById('nba')!;
+  if (!l.standings) return { league: l.id, columns: [], groups: [] };
+  const columns = standingColumns(l.sport);
+  const r = rng(`st:${l.id}`);
+  const pool = teamsFor(l.id);
+  const half = Math.ceil(pool.length / 2);
+  const mk = (ts: T[]) => {
+    const recs = ts.map((t) => ({ t, w: 3 + Math.floor(r() * 8), lo: Math.floor(r() * 8), tie: Math.floor(r() * 2) })).sort((x, y) => y.w - x.w || x.lo - y.lo);
+    return recs.map(({ t, w, lo, tie }, i) => {
+      const vals: Record<string, string> = { wins: String(w), losses: String(lo), ties: String(tie), gamesPlayed: String(w + lo + tie), winPercent: (w / Math.max(1, w + lo)).toFixed(3).replace(/^0/, ''), gamesBehind: i === 0 ? '–' : String(((recs[0]!.w - w + lo - recs[0]!.lo) / 2).toFixed(1).replace(/\.0$/, '')), streak: `${r() > 0.5 ? 'W' : 'L'}${1 + Math.floor(r() * 4)}`, pointDifferential: `${i < 3 ? '+' : '-'}${Math.floor(r() * 30)}`, points: String(w * 3 + tie), otLosses: String(Math.floor(r() * 3)) };
+      return { rank: i + 1, teamId: t[1], team: side(t), values: Object.fromEntries(columns.map((c) => [c.key, vals[c.key] ?? '–'])) };
+    });
+  };
+  const groups = l.sport === 'soccer' ? [{ name: l.short, rows: mk(pool) }] : [{ name: 'East', rows: mk(pool.slice(0, half)) }, { name: 'West', rows: mk(pool.slice(half)) }];
+  return { league: l.id, columns, groups };
+}
+
+export function mockSportsNews(leagueId: string, now = Date.now()): SportNewsItem[] {
+  const l = leagueById(leagueId) ?? leagueById('nba')!;
+  const t = teamsFor(l.id);
+  const lines = [
+    `${t[0]![0]} extend win streak behind a dominant second half`, `Injury report: ${t[1]![0]} star questionable for the weekend`, `Power rankings: who's climbing and who's slipping in the ${l.short}`,
+    `${t[2]![0]} rookie turns heads with a record-setting debut`, `Trade talk heats up around the ${l.short} deadline`, `Five things we learned from this week in the ${l.short}`,
+  ];
+  return lines.map((h, i) => ({ id: `${l.id}-n${i}`, headline: h, summary: 'A quick read on what changed this week and what to watch next.', published: new Date(now - (i + 1) * 2.4 * 3600_000).toISOString(), byline: 'evsiu Sports Desk' }));
+}
+
+// ---------- game page demo ----------
+import type { GameDetail, LeaderPair, StatPair, TimelineItem } from '../../../../shared/sports';
+
+const NAMES = ['J. Okafor', 'M. Lind', 'T. Halvorsen', 'D. Ferrante', 'K. Moreau', 'A. Tanaka', 'R. Castellan', 'P. Novak', 'E. Duarte', 'S. Whitfield', 'B. Brandt', 'C. Alvarez'];
+
+export function mockGameDetail(leagueId: string, id: string, now = Date.now()): GameDetail {
+  const l = leagueById(leagueId) ?? leagueById('nba')!;
+  const date = /(\d{4}-\d{2}-\d{2})/.exec(id)?.[1];
+  const game = mockScoreboard(l.id, date, now).games.find((g) => g.id === id) ?? mockScoreboard(l.id, date, now).games[0]!;
+  const r = rng(`gd:${id}`);
+  const sides = game.sides!;
+  const total = sides.map((s) => Number(s.score ?? 0));
+  const split = (t: number, n: number) => {
+    const out: number[] = [];
+    let left = t;
+    for (let i = 0; i < n; i++) {
+      const v = i === n - 1 ? left : Math.min(left, Math.round((t / n) * (0.6 + r() * 0.8)));
+      out.push(v);
+      left -= v;
+    }
+    return out;
+  };
+  const n = l.sport === 'soccer' ? 2 : l.sport === 'baseball' ? 9 : l.sport === 'hockey' ? 3 : 4;
+  const lab = (i: number) => (l.sport === 'soccer' ? (i === 0 ? '1st' : '2nd') : l.sport === 'baseball' ? String(i + 1) : l.sport === 'hockey' ? `P${i + 1}` : `Q${i + 1}`);
+  const detail: GameDetail = { league: l.id, game, info: { venue: game.venue, broadcast: game.broadcast, attendance: game.state === 'pre' ? undefined : `${(14000 + Math.floor(r() * 40000)).toLocaleString('en-US')}`, officials: ['A. Rivera', 'M. Chen', 'D. Osei'] } };
+  if (game.state !== 'pre') detail.periods = { labels: [...Array.from({ length: n }, (_, i) => lab(i)), 'T'], rows: sides.map((s, i) => ({ side: s, scores: split(total[i]!, n).map(String), total: s.score })) };
+  const stat = (label: string, base: number, pct = false): StatPair => {
+    const a = Math.round(base * (0.7 + r() * 0.6)), b = Math.round(base * (0.7 + r() * 0.6));
+    return { label, away: pct ? `${a}%` : String(a), home: pct ? `${b}%` : String(b), awayN: a, homeN: b };
+  };
+  detail.statsLabel = game.state === 'pre' ? 'Season averages' : 'Team stats';
+  detail.stats = l.sport === 'soccer' ? [stat('Possession', 50, true), stat('Shots', 12), stat('Shots on target', 5), stat('Corners', 5), stat('Fouls', 11), stat('Yellow cards', 2)]
+    : l.sport === 'basketball' ? [stat('Field goal %', 46, true), stat('3-point %', 36, true), stat('Rebounds', 44), stat('Assists', 24), stat('Steals', 8), stat('Turnovers', 13)]
+    : l.sport === 'football' ? [stat('Total yards', 340), stat('Passing yards', 230), stat('Rushing yards', 110), stat('1st downs', 20), stat('Turnovers', 1), stat('Time of possession', 30)]
+    : l.sport === 'hockey' ? [stat('Shots on goal', 30), stat('Power play %', 20, true), stat('Hits', 22), stat('Faceoff %', 50, true), stat('Takeaways', 6)]
+    : [stat('Hits', 8), stat('Runs', 5), stat('Errors', 1), stat('Strikeouts', 8), stat('Walks', 3)];
+  const perf = (i: number, line: string): LeaderPair['away'] => ({ name: NAMES[(i * 3 + hash(id)) % NAMES.length]!, pos: ['G', 'F', 'QB', 'WR', 'C', 'P'][i % 6], line });
+  detail.leaders = (l.sport === 'basketball' ? ['Points', 'Rebounds', 'Assists'] : l.sport === 'football' ? ['Passing yards', 'Rushing yards', 'Receiving yards'] : l.sport === 'soccer' ? ['Goals', 'Shots', 'Saves'] : l.sport === 'hockey' ? ['Goals', 'Assists', 'Saves'] : ['Hits', 'Home runs', 'Strikeouts']).map((label, i) => ({ label, away: perf(i, `${10 + Math.floor(r() * 25)} ${label.toLowerCase()}`), home: perf(i + 5, `${10 + Math.floor(r() * 25)} ${label.toLowerCase()}`) }));
+  if (game.state !== 'pre') {
+    detail.boxscore = sides.map((s, k) => ({ team: s, groups: [{ label: l.sport === 'basketball' ? 'Players' : 'Skaters', columns: ['MIN', 'PTS', 'REB', 'AST'], rows: NAMES.slice(k * 5, k * 5 + 5).map((nm) => ({ name: nm, pos: 'F', values: [String(18 + Math.floor(r() * 18)), String(Math.floor(r() * 28)), String(Math.floor(r() * 12)), String(Math.floor(r() * 9))] })), totals: ['240', s.score ?? '0', '44', '24'] }] }));
+    let p = 0.5;
+    detail.winProb = Array.from({ length: 80 }, () => (p = Math.max(0.03, Math.min(0.97, p + (r() - 0.5) * 0.12))));
+    if (game.state === 'post') detail.winProb[79] = total[1]! >= total[0]! ? 1 : 0;
+    let a = 0, h = 0;
+    const tl: TimelineItem[] = [];
+    const evs = Math.min(total[0]! + total[1]!, 14);
+    for (let i = 0; i < evs; i++) {
+      const home = r() > 0.5;
+      const pts = l.sport === 'basketball' ? 2 + Math.floor(r() * 2) : 1;
+      if (home) h += pts; else a += pts;
+      tl.push({ id: `e${i}`, clock: l.sport === 'soccer' ? `${5 + i * 6}'` : `${11 - (i % 12)}:${String(10 + i * 3).padStart(2, '0')}`, period: String(1 + Math.floor((i / evs) * n)), text: `${NAMES[i % NAMES.length]} ${l.sport === 'soccer' ? 'scores' : l.sport === 'basketball' ? `makes ${pts}-pt shot` : 'scores'}`, side: home ? 'home' : 'away', score: `${a}–${h}`, scoring: true, kind: l.sport === 'soccer' ? 'goal' : undefined });
+    }
+    detail.timeline = tl;
+  }
+  detail.recap = game.state === 'post' ? { headline: game.headline ?? `${sides[1].name} finish strong`, summary: 'A late run decided it after a back-and-forth middle stretch.' } : undefined;
+  return detail;
+}
