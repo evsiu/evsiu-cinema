@@ -132,7 +132,7 @@
   object-fit: cover;
 }
 
-/* ---------- Apple TV palette (replaces the Taliesin earth tones) ---------- */
+/* ---------- Apple TV palette ---------- */
 :root,
 :root[data-theme='night'] {
   --bg: #000000;

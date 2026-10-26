@@ -1,6 +1,6 @@
 // Demo data for the Sports hub: deterministic per league + day, every sport family (team match, ranked field, fight card,
 // tennis draw), live / final / upcoming by the clock. Invented clubs and athletes; badges are drawn from the team colour.
-import { leagueById, standingColumns, type FieldEntry, type GameState, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings } from '../../../../shared/sports';
+import { leagueById, standingColumns, type FieldEntry, type GameState, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type TeamPage } from '../../../../shared/sports';
 
 const hash = (s: string) => {
   let h = 2166136261;
@@ -177,4 +177,32 @@ export function mockGameDetail(leagueId: string, id: string, now = Date.now()): 
   }
   detail.recap = game.state === 'post' ? { headline: game.headline ?? `${sides[1].name} finish strong`, summary: 'A late run decided it after a back-and-forth middle stretch.' } : undefined;
   return detail;
+}
+
+/** a demo team page: the team's last results and next fixtures against the rest of the league's pool */
+export function mockTeamPage(leagueId: string, id: string, now = Date.now()): TeamPage {
+  const l = leagueById(leagueId) ?? leagueById('nba')!;
+  const pool = teamsFor(l.id);
+  const me = pool.find((t) => t[1] === id) ?? pool[0]!;
+  const others = pool.filter((t) => t !== me);
+  const r = rng(`team:${l.id}:${me[1]}`);
+  const games: SportGame[] = [];
+  let w = 0;
+  let lo = 0;
+  for (let i = -6; i <= 4; i++) {
+    const opp = others[Math.floor(r() * others.length)]!;
+    const start = now + i * 3 * 86400_000 + Math.floor(r() * 6) * 3600_000;
+    const state: GameState = i < 0 ? 'post' : 'pre';
+    const home = r() > 0.5;
+    const a = Math.floor(80 + r() * 40);
+    const b = Math.floor(80 + r() * 40);
+    const mine = home ? a : b;
+    const theirs = home ? b : a;
+    if (state === 'post') mine > theirs ? w++ : lo++;
+    const mineSide = side(me, state === 'post' ? mine : undefined, undefined, state === 'post' ? mine > theirs : undefined);
+    const oppSide = side(opp, state === 'post' ? theirs : undefined, undefined, state === 'post' ? theirs > mine : undefined);
+    const sides: [SportSide, SportSide] = home ? [oppSide, mineSide] : [mineSide, oppSide];
+    games.push({ id: String(900000 + hash(`${me[1]}${i}`) % 90000), name: `${sides[0].name} at ${sides[1].name}`, start: new Date(start).toISOString(), state, detail: state === 'post' ? 'Final' : new Date(start).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }), sides });
+  }
+  return { league: l.id, id: me[1], name: me[0], short: me[1], color: me[2], record: `${w + 20}-${lo + 14}`, standing: '3rd in the division', games };
 }

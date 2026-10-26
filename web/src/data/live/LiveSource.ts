@@ -10,7 +10,7 @@ import { reauth } from '../../app/reauth';
 import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../../../shared/prewarm';
 import type { IndexEntry } from '../../../../shared/search/local-index';
 import type { MediaCaps } from '../../../../shared/quality/caps';
-import type { GameDetail, Scoreboard, SportNewsItem, Standings } from '../../../../shared/sports';
+import type { GameDetail, TeamPage, Scoreboard, SportNewsItem, Standings } from '../../../../shared/sports';
 import type {
   AdminProfile, TrailerRef, PreviewStatus, AuditEntry, CreatedInvite, Invite, InvitePublic, Lane, LedgerExportFile, NewProfileInput, ProfileLimits, ProfilePatch, ProtectedTitleView, JanitorStatus, JanitorRunView, RecordingsData, RedeemInput, RemoteCommand,
   RemoteDevice, SeriesTimer, ServicePage, Timer, TwoFactorSetup, TwoFactorStatus, WarmInfo, WatchTogether,
@@ -347,6 +347,9 @@ export class LiveSource implements CinemaSource {
   }
   getGameDetail(league: string, id: string): Promise<GameDetail> {
     return this.call(API.sportsGame, { query: { league, id } });
+  }
+  getTeamPage(league: string, id: string): Promise<TeamPage> {
+    return this.call(API.sportsTeam, { query: { league, id } });
   }
   getSportsNews(league: string): Promise<SportNewsItem[]> {
     return this.call(API.sportsNews, { query: { league } });

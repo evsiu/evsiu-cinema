@@ -1,4 +1,4 @@
-/* evsiu Cinema — Taliesin × streaming. 10-foot first (1920×1080), down to 390 px phones. */
+/* evsiu Cinema — streaming UI. 10-foot first (1920×1080), down to 390 px phones. */
 *,
 *::before,
 *::after {
@@ -2858,3 +2858,6 @@ html.kbd .remote-btn.is-focused {
     height: 7.875rem;
   }
 }
+
+/* player: still of the last frame while an audio/quality switch loads */
+.vp-freeze { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; z-index: 0; background: #000; }

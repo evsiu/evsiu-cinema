@@ -1,8 +1,7 @@
-/* =================== Round 4: Apple TV app look & feel, kept Taliesin ===================
+/* =================== Round 4: Apple TV app look & feel ===================
    Left glass sidebar, full-bleed hero with Ken Burns + logo art, vertical 2:3 posters, Up Next tiles, the focus engine
    (scale / lift / shadow / tilt / layered parallax / sheen / idle wobble), backdrop crossfade, Apple-structured title
-   page, linear search keyboard, floating player transport + tab strip. Wright: Midnight palette, Jost/Plex, seal,
-   came lines, Coonley rings, a wood-slat sidebar edge. Chromium 85: no :is/:where/:has, no inset shorthand in new
+   page, linear search keyboard, floating player transport + tab strip. Midnight palette, Jost/Plex, seal. Chromium 85: no :is/:where/:has, no inset shorthand in new
    rules' output (postcss-compat rewrites), aspect-ratio always with an explicit-height fallback. */
 
 :root {
@@ -662,7 +661,7 @@ html.kbd .fx.is-focused .fx-logo,
 .fx:hover .fx-logo {
   transform: translate(calc(var(--ry) * 2.5px), calc(var(--rx) * -2.5px));
 }
-/* placeholder posters: the title in Jost on the Wright field, as a floating layer */
+/* placeholder posters: the title in Jost, as a floating layer */
 .poster-type {
   padding: 0 1.1rem 1.25rem;
   background: linear-gradient(0deg, rgba(14, 15, 20, 0.82) 0%, rgba(14, 15, 20, 0.6) 60%, rgba(14, 15, 20, 0) 100%);

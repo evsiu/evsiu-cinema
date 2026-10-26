@@ -8,7 +8,9 @@ import { Icon } from '../components/Icon';
 import { ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { CollectionsStrip } from '../components/SeasonalHub';
+import '../styles/sports.css';
 
+const primaryKeys = ['where', 'sort'];
 type Opt = { v: string; label: string };
 const FILTERS: { key: keyof BrowseFilters | 'is4k'; label: string; opts: Opt[] }[] = [
   { key: 'kind', label: 'Type', opts: [{ v: 'all', label: 'All' }, { v: 'movie', label: 'Movies' }, { v: 'show', label: 'Shows' }] },
@@ -93,6 +95,20 @@ export function BrowsePage() {
     setParams(p, { replace: true });
   };
   const active = FILTERS.filter((x) => params.get(x.key)).length;
+  const hiddenActive = FILTERS.filter((x) => !primaryKeys.includes(x.key as string) && x.key !== 'kind' && params.get(x.key)).length;
+  const [more, setMore] = useState(false);
+  const moreOpen = more || hiddenActive > 0;
+  const moreOn = hiddenActive > 0;
+  const chip = (x: (typeof FILTERS)[number]) => {
+    const val = x.opts.find((o) => o.v === current(x.key))!;
+    const on = !!params.get(x.key);
+    return (
+      <Focusable key={x.key} focusKey={`FILTER-${x.key}`} className={`chip filter-chip${on ? ' active' : ''}`} onEnter={() => cycle(x.key)} label={`${x.label}: ${val.label}. Press to change`} testId={`filter-${x.key}`}>
+        <span className="muted">{x.label}</span> {val.label}
+        <Icon name="chevronDown" size={14} />
+      </Focusable>
+    );
+  };
   return (
     <div className="page browse-page" data-testid="browse-page">
       <h1 className="page-title">Browse</h1>
@@ -108,30 +124,35 @@ export function BrowsePage() {
       </FocusSection>
       <CollectionsStrip />
       <FocusSection focusKey="FILTERS" className="filter-bar" row testId="filter-bar">
-        <Icon name="filter" size={20} />
-        {FILTERS.map((x) => {
-          const val = x.opts.find((o) => o.v === current(x.key))!;
-          const on = !!params.get(x.key);
-          return (
+        <div className="sg-seg glass-seg" role="group" aria-label="Type">
+          {(FILTERS[0].opts).map((o) => (
             <Focusable
-              key={x.key}
-              focusKey={`FILTER-${x.key}`}
-              className={`chip filter-chip${on ? ' active' : ''}`}
-              onEnter={() => cycle(x.key)}
-              label={`${x.label}: ${val.label}. Press to change`}
-              testId={`filter-${x.key}`}
+              key={o.v}
+              className={`seg${current('kind') === o.v ? ' on' : ''}`}
+              selected={current('kind') === o.v}
+              onEnter={() => { const p = new URLSearchParams(params); if (o.v === 'all') p.delete('kind'); else p.set('kind', o.v); setParams(p, { replace: true }); }}
+              testId={`filter-kind-${o.v}`}
             >
-              <span className="muted">{x.label}</span> {val.label}
-              <Icon name="chevronDown" size={14} />
+              {o.label}
             </Focusable>
-          );
-        })}
+          ))}
+        </div>
+        {FILTERS.filter((x) => primaryKeys.includes(x.key as string)).map((x) => chip(x))}
+        <Focusable className={`chip${moreOn ? ' active' : ''}`} onEnter={() => setMore(!more)} testId="filter-more" label="More filters">
+          <Icon name="filter" size={16} /> Filters{hiddenActive > 0 ? ` · ${hiddenActive}` : ''}
+          <Icon name={'chevronDown'} size={14} />
+        </Focusable>
         {active > 0 && (
           <Focusable className="chip" onEnter={() => setParams({}, { replace: true })} testId="filter-reset">
             Reset
           </Focusable>
         )}
       </FocusSection>
+      {moreOpen && (
+        <FocusSection focusKey="FILTERS2" className="filter-bar filter-more" row testId="filter-more-bar">
+          {FILTERS.filter((x) => !primaryKeys.includes(x.key as string) && x.key !== 'kind').map((x) => chip(x))}
+        </FocusSection>
+      )}
       <p className="result-count" data-testid="result-count">
         {data ? `${data.total} titles` : ' '}
       </p>

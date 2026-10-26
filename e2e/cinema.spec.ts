@@ -283,14 +283,15 @@ test('browse with filters', async ({ page }) => {
   const count = page.getByTestId('result-count');
   await expect(count).toHaveText(/\d+ titles/);
   const all = Number((await count.textContent())!.split(' ')[0]);
-  await page.getByTestId('filter-kind').click(); // All → Movies
+  await page.getByTestId('filter-kind-movie').click(); // All → Movies
+  await page.getByTestId('filter-more').click();
   await page.getByTestId('filter-decade').click(); // Any → 2020s
   await expect(page).toHaveURL(/kind=movie/);
   await expect(page).toHaveURL(/decade=2020/);
   await expect.poll(async () => Number((await count.textContent())!.split(' ')[0])).toBeLessThan(all);
   await page.getByTestId('filter-reset').click();
   await expect.poll(async () => Number((await count.textContent())!.split(' ')[0])).toBe(all);
-  await page.getByTestId('filter-kind').click();
+  await page.getByTestId('filter-kind-movie').click();
   await page.getByTestId('filter-where').click(); // On your NAS
   await expect(page).toHaveURL(/where=nas/);
   // the grid re-renders when the fetch for the new filter lands: poll until every card is on the NAS

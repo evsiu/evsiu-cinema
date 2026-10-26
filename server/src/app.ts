@@ -481,6 +481,12 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (!sportsOk(req)) throw new HttpError(403, 'Not available on this profile');
     return espn.game(l, String(req.query.id)).catch(() => { throw new HttpError(502, 'This game is unavailable right now'); });
   });
+  app.get<{ Querystring: { league?: string; id?: string } }>(API.sportsTeam, async (req) => {
+    const l = String(req.query.league ?? '');
+    if (!leagueById(l) || !/^[a-z0-9-]{1,12}$/i.test(String(req.query.id ?? ''))) throw new HttpError(400, 'Unknown team');
+    if (!sportsOk(req)) throw new HttpError(403, 'Not available on this profile');
+    return espn.team(l, String(req.query.id)).catch(() => { throw new HttpError(502, 'This team is unavailable right now'); });
+  });
   app.get<{ Querystring: { league?: string } }>(API.sportsNews, async (req) => {
     const l = String(req.query.league ?? '');
     if (!leagueById(l)) throw new HttpError(400, 'Unknown league');

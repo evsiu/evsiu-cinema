@@ -4,7 +4,7 @@
 //   GET {site}/sports/{sport}/{slug}/scoreboard?dates=YYYYMMDD     games / races / cards of the day
 //   GET {v2}/sports/{sport}/{slug}/standings                       conference / division tables
 //   GET {site}/sports/{sport}/{slug}/news?limit=12                 headlines
-import { leagueById, standingColumns, type BoxGroup, type GameDetail, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup } from '../../shared/sports';
+import { leagueById, standingColumns, type BoxGroup, type GameDetail, type TeamPage, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup } from '../../shared/sports';
 import type { SwrCache } from '../../shared/swr';
 
 type J = Record<string, any>; // ESPN's JSON is untyped; every access below is optional-chained
@@ -116,6 +116,38 @@ export function normalizeNews(j: J): SportNewsItem[] {
     .map((a) => ({ id: String(a.id ?? a.dataSourceIdentifier ?? a.headline), headline: String(a.headline), summary: str(a.description), published: str(a.published) ?? '', image: https(arr(a.images)[0]?.url), url: str(a.links?.web?.href), byline: str(a.byline) }));
 }
 
+/** pure: ESPN team + schedule JSON → the team page (schedule scores arrive as {displayValue}, flattened for gameFrom) */
+export function normalizeTeam(info: J, sched: J, league: League, id: string): TeamPage {
+  const t = info.team ?? {};
+  const events = arr(sched.events).map((e) => ({
+    ...e,
+    competitions: arr(e.competitions).map((c) => ({
+      ...c,
+      competitors: arr(c.competitors).map((k) => ({ ...k, score: k.score && typeof k.score === 'object' ? k.score.displayValue ?? k.score.value : k.score })),
+    })),
+  }));
+  const games: SportGame[] = [];
+  for (const e of events) {
+    const comp = e.competitions[0];
+    if (!comp) continue;
+    const g = gameFrom(e, comp, league);
+    if (g) games.push(g);
+  }
+  games.sort((a, b) => a.start.localeCompare(b.start));
+  return {
+    league: league.id,
+    id,
+    name: t.displayName ?? '',
+    short: t.abbreviation ?? t.shortDisplayName ?? '',
+    logo: https(arr(t.logos)[0]?.href),
+    color: hex(t.color),
+    record: str(arr(t.record?.items)[0]?.summary),
+    standing: str(t.standingSummary),
+    location: str(t.location),
+    games: games.slice(-40),
+  };
+}
+
 const day = (d: Date) => `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}`;
 
 export class EspnSports {
@@ -137,6 +169,15 @@ export class EspnSports {
     const l = leagueById(leagueId);
     if (!l || !/^\d{3,14}$/.test(id)) throw new Error('unknown game');
     return this.cache.get(`sports:game:${l.id}:${id}`, 30_000, async () => normalizeSummary(await this.json(`${SITE}/sports/${l.sport}/${l.slug}/summary?event=${id}`), l));
+  }
+  async team(leagueId: string, id: string): Promise<TeamPage> {
+    const l = leagueById(leagueId);
+    if (!l || !/^[a-z0-9-]{1,12}$/i.test(id)) throw new Error('unknown team');
+    return this.cache.get(`sports:team:${l.id}:${id}`, 300_000, async () => {
+      const base = `${SITE}/sports/${l.sport}/${l.slug}/teams/${id}`;
+      const [info, sched] = await Promise.all([this.json(base), this.json(`${base}/schedule`).catch(() => ({}))]);
+      return normalizeTeam(info, sched, l, id);
+    });
   }
   async standings(leagueId: string): Promise<Standings> {
     const l = leagueById(leagueId);

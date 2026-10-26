@@ -1076,6 +1076,33 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     const t = session.subtitleTracks.find((x) => x.index === index);
     rememberLang({ subtitleLang: index === -1 || !t ? 'off' : lang2(t.language) });
   };
+  /** Make-before-break: the last picture stays on screen (a still of the current frame) until the new stream is playing, so
+   *  an audio or quality switch never flashes black. Tainted/blank frames just skip the still. */
+  const [freeze, setFreeze] = useState<string | null>(null);
+  const grabFrame = () => {
+    try {
+      const v = video.current;
+      if (!v || !v.videoWidth) return;
+      const c = document.createElement('canvas');
+      c.width = Math.min(1280, v.videoWidth);
+      c.height = Math.round((c.width * v.videoHeight) / v.videoWidth);
+      c.getContext('2d')!.drawImage(v, 0, 0, c.width, c.height);
+      setFreeze(c.toDataURL('image/jpeg', 0.7));
+    } catch {
+      /* cross-origin frame: switch without the still */
+    }
+  };
+  useEffect(() => {
+    if (!freeze) return;
+    const v = video.current;
+    const done = () => setFreeze(null);
+    const t = setTimeout(done, 8000);
+    v?.addEventListener('playing', done, { once: true });
+    return () => {
+      clearTimeout(t);
+      v?.removeEventListener('playing', done);
+    };
+  }, [freeze, session]); // eslint-disable-line react-hooks/exhaustive-deps
   const switchAudio = async (index: number) => {
     const was = audio;
     setAudio(index);
@@ -1089,12 +1116,14 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     // Jellyfin: different audio stream = new PlaybackInfo/stream URL at the current position
     if (source.mode === 'live') {
       const pos = video.current?.currentTime ?? 0;
+      grabFrame();
       try {
         const s = await source.startPlayback(session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, audioIndex: index, lane: session.lane });
         onSession({ ...s, startSec: pos });
       } catch (e) {
         // the current stream (and its audio) keeps playing: the picker shows that track again
         setAudio(was);
+        setFreeze(null);
         toast(`Couldn’t switch the audio track — ${(e as Error).message || 'try again'}`, 'err');
       }
     }
@@ -1107,12 +1136,14 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     const pos = video.current?.currentTime ?? 0;
     const before = settingsRef.current;
     setSettings(withTitlePref(before, session.titleId, { quality: q }));
+    grabFrame();
     try {
       const s = await source.startPlayback(session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, audioIndex: audio, lane: session.lane });
       onSession({ ...s, startSec: pos });
       toast(`Quality: ${QUALITY_LABEL[q ?? 'auto']}`);
     } catch (e) {
       setSettings(before);
+      setFreeze(null);
       toast(`Couldn’t change the quality — ${(e as Error).message || 'try again'}`, 'err');
     }
   };
@@ -1298,6 +1329,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
         </video>
       )}
 
+      {freeze && <img className="vp-freeze" src={freeze} alt="" aria-hidden="true" data-testid="vp-freeze" />}
       {session.live && <LiveBar live={session.live} onZap={zap} />}
       <div className="vp-top">
         <button className="vp-back glass glass-dark" onClick={() => (report('stop'), onExit())} aria-label="Back">

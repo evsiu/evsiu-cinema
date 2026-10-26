@@ -153,3 +153,20 @@ export interface GameDetail {
   info: { venue?: string; attendance?: string; weather?: string; officials?: string[]; broadcast?: string };
   recap?: { headline: string; summary?: string };
 }
+
+// ---------- team page (round 22) ----------
+export interface TeamPage {
+  league: string;
+  id: string;
+  name: string;
+  short: string;
+  logo?: string;
+  color?: string;
+  /** "41-41" */
+  record?: string;
+  /** "3rd in Atlantic Division" */
+  standing?: string;
+  location?: string;
+  /** results and fixtures, oldest first */
+  games: SportGame[];
+}

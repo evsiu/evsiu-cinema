@@ -251,7 +251,7 @@ html.kbd .fx.is-focused .fx-breathe {
   overflow: hidden;
   isolation: isolate;
 }
-/* two soft pools of Taliesin light drifting very slowly behind the avatars (transform only; still on glass-lite and with
+/* two soft pools of light drifting very slowly behind the avatars (transform only; still on glass-lite and with
    reduced motion) */
 .profiles-page::before,
 .profiles-page::after {

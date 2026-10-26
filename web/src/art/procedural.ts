@@ -1,6 +1,6 @@
-// Procedural placeholder art in a Wright-inspired geometric language. Ten families — Prairie horizon, art-glass
+// Procedural placeholder art in a geometric language. Ten families — Prairie horizon, art-glass
 // window, Coonley rings, tree of life, Usonian planes, hollyhock, textile block, Guggenheim spiral, Fallingwater
-// terraces, Taliesin West hills — each with seeded composition (mirroring, density, placement), drawn in one of twelve
+// terraces, desert hills — each with seeded composition (mirroring, density, placement), drawn in one of twelve
 // night palettes or ten day palettes (round 8: the day theme gets light art, so nothing dark fades into the sand
 // background). Deterministic per seed + theme. Used by MockSource and wherever a live title has no artwork.
 import type { ImageRef } from '../../../shared/types';
@@ -9,7 +9,7 @@ export type Palette = { bg: string; bg2: string; a: string; b: string; c: string
 export type ArtTheme = 'night' | 'day';
 
 // Night: dark grounds with distinct hue casts (teal, oxblood, ochre, olive, plum, ink blue, forest, slate rose, copper,
-// charcoal, sea glass, Cherokee red) so a row of placeholders isn't one charcoal wall; Taliesin chromatics on top.
+// charcoal, sea glass, Cherokee red) so a row of placeholders isn't one charcoal wall.
 const NIGHT: Palette[] = [
   { bg: '#0E1A1E', bg2: '#183A43', a: '#4DA6B5', b: '#E3B270', c: '#95AFB7', ink: '#F5F1EA' },
   { bg: '#1A0F10', bg2: '#3D1C1D', a: '#DB8675', b: '#E6E1D7', c: '#B16456', ink: '#F5F1EA' },

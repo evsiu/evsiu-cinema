@@ -8,8 +8,8 @@ import vttEs from '../../assets/media/reel.es.vtt?url';
 import supEn from '../../assets/media/reel.en.sup?url';
 import assEn from '../../assets/media/reel.en.ass?url';
 import { allowedForProfile, applyFilters, isOnNas } from '../../../../shared/filters';
-import { mockGameDetail, mockScoreboard, mockSportsNews, mockStandings } from './sportsHub';
-import type { GameDetail, Scoreboard, SportNewsItem, Standings } from '../../../../shared/sports';
+import { mockTeamPage, mockGameDetail, mockScoreboard, mockSportsNews, mockStandings } from './sportsHub';
+import type { GameDetail, TeamPage, Scoreboard, SportNewsItem, Standings } from '../../../../shared/sports';
 import { GENRES, genreById } from '../../../../shared/genres';
 import { resumeDecision } from '../../../../shared/resume';
 import { becauseYouWatchedRow, collectionRows, filterRowsForProfile, leavingSoonRow, myListRow, pickHero, preparingRow, similarTitles, type ContinueEntry } from '../../../../shared/rows';
@@ -618,6 +618,10 @@ export class MockSource implements CinemaSource {
   async getGameDetail(league: string, id: string): Promise<GameDetail> {
     await this.lat();
     return mockGameDetail(league, id);
+  }
+  async getTeamPage(league: string, id: string): Promise<TeamPage> {
+    await this.lat();
+    return mockTeamPage(league, id);
   }
   async getSportsNews(league: string): Promise<SportNewsItem[]> {
     await this.lat();

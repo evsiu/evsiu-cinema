@@ -198,8 +198,10 @@ export function GamePage() {
     const on = favs.has(teamKey(lid, s.teamId) ?? '-');
     return (
       <div className={`gp-side ${align}${s.winner ? ' win' : ''}`}>
-        <Badge s={s} size={84} />
-        <b>{s.name}</b>
+        <Focusable as="div" className="gp-teamlink" onEnter={() => s.teamId && nav(`/sports/team/${encodeURIComponent(lid)}/${encodeURIComponent(s.teamId)}`)} testId={`team-link-${s.teamId}`} label={`${s.name} team page`}>
+          <Badge s={s} size={84} />
+          <b>{s.name}</b>
+        </Focusable>
         {s.record && <small>{s.record}</small>}
         {g.state !== 'pre' && <strong className="gp-score">{hide ? '·' : s.score}</strong>}
         <Focusable className="chip sm" onEnter={() => toggle(s)} testId={`follow-${s.teamId}`} selected={on}>

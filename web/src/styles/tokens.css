@@ -1,4 +1,4 @@
-/* Taliesin tokens for evsiu Cinema (exact values from the brief). Night is the default. */
+/* Design tokens for evsiu Cinema. Night is the default. */
 :root,
 :root[data-theme='night'] {
   --bg: #0e0f14;

@@ -1,0 +1,97 @@
+// A team, the way the ESPN app shows one (round 22): colour-washed header (logo, record, standing, follow), the last results
+// and the next fixtures; each game opens its game page. Data: source.getTeamPage (ESPN through the BFF; nothing stored).
+import { useMemo } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { useApp, useData } from '../app/context';
+import { Icon } from '../components/Icon';
+import { ErrorNote, Spinner } from '../components/ui';
+import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
+import { leagueById, teamKey, type SportGame } from '../../../shared/sports';
+import { Badge } from './sportsHub';
+import '../styles/sports.css';
+
+export function TeamPage() {
+  const { league: lid = '', id = '' } = useParams();
+  const { source, settings, setSettings } = useApp();
+  const nav = useNavigate();
+  const league = leagueById(lid);
+  const { data, error, reload } = useData(() => source.getTeamPage(lid, id), [lid, id], `team:${lid}:${id}`);
+  const key = teamKey(lid, id);
+  const favs = useMemo(() => new Set(settings.favoriteTeams ?? []), [settings.favoriteTeams]);
+  const on = !!key && favs.has(key);
+  const hide = settings.spoilerFree !== false;
+  useInitialFocus(data ? 'TEAM-back' : null, [!!data]);
+  if (!league) return <ErrorNote error={new Error('Unknown league')} retry={() => nav('/sports')} />;
+  if (error && !data) return <ErrorNote error={error} retry={reload} />;
+  if (!data) return <Spinner />;
+  const done = data.games.filter((g) => g.state === 'post').reverse();
+  const next = data.games.filter((g) => g.state !== 'post');
+  const toggle = () => {
+    if (!key) return;
+    const s = new Set(favs);
+    if (s.has(key)) s.delete(key);
+    else s.add(key);
+    setSettings({ ...settings, favoriteTeams: [...s] });
+  };
+  const mine = (g: SportGame) => g.sides?.find((s) => s.teamId === id || s.short === data.short);
+  const result = (g: SportGame) => {
+    const m = mine(g);
+    if (!m || hide) return 'Final';
+    return m.winner ? 'W' : m.winner === false ? 'L' : 'T';
+  };
+  const row = (g: SportGame, i: number, prefix: string) => (
+    <Focusable
+      key={g.id}
+      as="div"
+      focusKey={`${prefix}-${i}`}
+      className={`tp-game k-${g.state}`}
+      onEnter={() => nav(`/sports/game/${encodeURIComponent(lid)}/${g.id}`)}
+      testId={`tp-game-${g.id}`}
+      label={g.name}
+    >
+      <span className="tp-date">{new Date(g.start).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>
+      <span className="tp-teams">
+        {g.sides?.map((s, k) => (
+          <span key={k} className={`tp-t${s === mine(g) ? ' me' : ''}`}>
+            <Badge s={s} size={24} />
+            {s.short}
+            {g.state !== 'pre' && <b>{hide ? '·' : s.score}</b>}
+          </span>
+        ))}
+      </span>
+      <span className={`tp-res r-${g.state === 'post' ? result(g) : 'pre'}`}>{g.state === 'post' ? result(g) : g.detail}</span>
+    </Focusable>
+  );
+  return (
+    <div className="page team-page" data-testid="team-page">
+      <header className="gp-hero" style={{ ['--a' as string]: `#${data.color ?? '3a4a6b'}`, ['--h' as string]: '#0b0b10' }}>
+        <Focusable className="chip sm gp-back" focusKey="TEAM-back" onEnter={() => nav(-1)} testId="team-back">
+          <Icon name="back" size={16} /> {league.short}
+        </Focusable>
+        <div className="tp-head">
+          <Badge s={{ name: data.name, short: data.short, logo: data.logo, color: data.color }} size={96} />
+          <div>
+            <h1 data-testid="team-name">{data.name}</h1>
+            <p className="muted">{[data.record, data.standing, data.location].filter(Boolean).join(' · ')}</p>
+            <FocusSection focusKey="TEAM-tools" row>
+              <Focusable className="chip" onEnter={toggle} testId="team-follow" selected={on}>
+                <Icon name={on ? 'check' : 'plus'} size={15} /> {on ? 'Following' : 'Follow'}
+              </Focusable>
+            </FocusSection>
+          </div>
+        </div>
+      </header>
+      <div className="tp-body">
+        <section className="gp-panel" data-testid="tp-next">
+          <h3>Schedule</h3>
+          {next.length ? <FocusSection focusKey="TP-N" className="tp-list">{next.map((g, i) => row(g, i, 'TPN'))}</FocusSection> : <p className="muted">No upcoming games listed.</p>}
+        </section>
+        <section className="gp-panel" data-testid="tp-results">
+          <h3>Results</h3>
+          {done.length ? <FocusSection focusKey="TP-R" className="tp-list">{done.map((g, i) => row(g, i, 'TPR'))}</FocusSection> : <p className="muted">No results yet.</p>}
+        </section>
+      </div>
+    </div>
+  );
+}
+export default TeamPage;

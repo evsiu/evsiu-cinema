@@ -59,7 +59,7 @@ test('Browse: the whole catalog, a page at a time — Load more by D-pad focus o
   const ids = await cards.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
   expect(new Set(ids).size).toBe(ids.length); // no duplicates across pages
   // a filter change starts again at page 1
-  await page.getByTestId('filter-kind').click();
+  await page.getByTestId('filter-kind-movie').click();
   await expect(page).toHaveURL(/kind=movie/);
   await expect.poll(() => cards.count()).toBeLessThanOrEqual(40);
 });

@@ -1,4 +1,4 @@
-// Inline icons: 24-grid, 1.75px stroke, round caps + joins (SF Symbols feel; round 19 replaced the square-cap Taliesin rules).
+// Inline icons: 24-grid, 1.75px stroke, round caps + joins (SF Symbols feel; round 19 replaced the earlier square-cap rules).
 import type { CSSProperties } from 'react';
 
 const P: Record<string, string> = {

@@ -124,3 +124,25 @@ test('Live: category rail filters the guide and channels; segmented tabs still s
   await page.getByTestId('live-tab-recordings').click();
   await expect(page.getByTestId('live-group-all')).toHaveCount(0);
 });
+
+test('team page: from the game page and from Standings; schedule, results, follow', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/sports');
+  await page.getByTestId('league-nba').click();
+  await page.getByTestId('day--1').click();
+  await page.locator('.sg-card').first().click();
+  await page.locator('[data-testid^="team-link-"]').first().click();
+  await expect(page.getByTestId('team-page')).toBeVisible();
+  await expect(page.getByTestId('tp-results').locator('.tp-game').first()).toBeVisible();
+  await expect(page.getByTestId('tp-next').locator('.tp-game').first()).toBeVisible();
+  await page.getByTestId('team-follow').click();
+  await expect(page.getByTestId('team-follow')).toContainText('Following');
+  await page.locator('[data-testid^="tp-game-"]').first().click();
+  await expect(page.getByTestId('game-page')).toBeVisible();
+  // from a Standings row
+  await page.goto('/sports');
+  await page.getByTestId('league-nba').click();
+  await page.getByTestId('sports-tab-standings').click();
+  await page.locator('.st-row').first().click();
+  await expect(page.getByTestId('team-page')).toBeVisible();
+});
