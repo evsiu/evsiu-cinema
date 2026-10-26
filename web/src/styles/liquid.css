@@ -190,8 +190,8 @@ h3,
   font-weight: 700;
   letter-spacing: -0.01em;
 }
-.btn-capsule:not(.btn-circle),
-.btn-primary {
+:root:not([data-theme='day']) .btn-capsule:not(.btn-circle),
+:root:not([data-theme='day']) .btn-primary {
   background: rgba(255, 255, 255, 0.94);
   color: #000;
   font-weight: 600;
