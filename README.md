@@ -18,7 +18,7 @@ when it lands.
   and player controls, Coonley-ring "Preparing" progress, the seal for Top 10, came-line rules, a wood-slat sidebar edge,
   availability always shown as mark + word. No Apple logos, SF fonts or glyphs; no streaming-service logos or colours.
 - **Profiles for the household and guests** (round 5): add / edit / delete profiles from the app (Jellyfin users +
-  Seerr users), one-time invite links with a QR code, 250+ Fluent Emoji 3D avatars (self-service) or an uploaded photo, per-profile
+  Seerr users), one-time invite links with a QR code, 411 TMDB-poster avatars in 19 series (self-service) or an uploaded photo, per-profile
   limits; a **progress ledger** that survives Maintainerr evictions; **Live TV** (antenna + free streaming channels via
   Jellyfin) with a 24-hour guide, DVR and channel zapping; a **RAM head store** that starts RAM-warm titles in
   < 1 s; admin 2FA, an audit log and rate limits.
@@ -360,15 +360,16 @@ is a few KB per profile, and [MAINTAINERR.md](MAINTAINERR.md) explains the keep-
   limit, sessions, remote bitrate) and imports it into Seerr. Delete exports the profile's history first.
 - **Invites** (Settings → Sharing): code + link + QR, valid 1/3/7 days, 1/3/5 uses, optional kids limit. The guest opens
   `/invite/CODE` on any device — no profile needed — picks a name, a picture and optionally a PIN, and lands on Home.
-- **Avatars** (round 11): 257 Microsoft Fluent Emoji 3D (MIT, pinned upstream commit; `LICENSES/fluentui-emoji.txt`,
-  Settings → About & licenses) in 9 categories, each on a rounded-square tile with a gradient from the Taliesin palette
-  (`shared/avatar-catalog.json`, art in `web/public/avatars/fluent/`; regenerate with `node scripts/fetch-avatars.mjs`).
-  The picker has category tabs, Recently used and search. **Every profile changes its own picture** in Settings →
+- **Avatars** (round 20): 411 avatars in 19 series (Pixar, Marvel, Star Wars, Studio Ghibli …), organised like a streaming
+  app's profile picker. Only ids live in the repo (`shared/avatar-catalog.json`: slug, series, TMDB id, gradient); the
+  poster art is looked up from TMDB once and its path cached in the state DB (`kv_cache`, `server/src/avatarart.ts`), then
+  served by the signed image proxy at `/api/avatar-art/:kind/:id` — no art files are stored. Verify the ids with
+  `docker exec evsiu-cinema node scripts/verify-avatars.mjs`. **Every profile changes its own picture** in Settings →
   Profile → Change picture (`PATCH /api/profiles/me`: name and picture only); the admin also from Manage profiles. The
   BFF renders the same tile to PNG and uploads it once as the Jellyfin user image, so Jellyfin's own apps match; a
   Jellyfin failure comes back as a warning. Or upload a photo: cropped in the browser, re-encoded by the BFF, stored as
   the Jellyfin user image. Other devices signed in to the profile pick up a change within a minute (`GET /api/me`,
-  polled with notifications). Older avatar ids (art-glass motifs, round-9 library avatars) map to a fixed Fluent avatar.
+  polled with notifications). Older avatar ids (Fluent emoji, art-glass motifs) fall back to a stable default.
 
 ### Live TV
 
@@ -619,3 +620,10 @@ and the go-live checklist of what can only be verified against your servers.
   gets E-AC-3 5.1 (no Atmos objects); the explainer offers Send to Shield. Verifying passthrough needs the real TV.
 - **Watch Together** in mock mode syncs tabs of one browser (BroadcastChannel); live mode uses Jellyfin SyncPlay over the
   BFF (REST + an SSE relay of the SyncPlay WebSocket messages).
+
+- **TMDB facts** (round 20): the title page shows the TMDB score, a status / next-episode line ("Next episode · S2 E4 · Fri,
+  Nov 7 · in 12 days"), a facts block (original language, countries, budget / revenue, studios, networks, release dates,
+  keywords that search the catalog) and a Teasers / clips shelf (`shared/facts.ts`, `GET /api/title/...` → `facts`, `videos`).
+  Person pages print birth / death with age, birthplace, aliases and an IMDb link. Home, Movies and Shows get a **Coming Soon**
+  row (releases in the next 120 days, "Coming Nov 7" under the poster); it skips the findable filter because an unreleased
+  title is not on an indexer yet.

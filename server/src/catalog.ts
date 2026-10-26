@@ -1,6 +1,7 @@
 // LiveCatalog: the BFF's brain. Merges Jellyfin (what is on the NAS, users, playback) with Seerr (all of TMDB,
 // discovery, requests) into the evsiu domain model, so the browser never talks to either directly.
 import { randomBytes } from 'node:crypto';
+import { extraVideos, personFacts, titleFacts } from '../../shared/facts';
 import { SwrCache, TTL } from '../../shared/swr';
 import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../shared/prewarm';
 import { audioLabel, codecLabel, rangeLabel, resLabel } from '../../shared/quality/path';
@@ -22,7 +23,7 @@ import { parseQuery } from '../../shared/search/parse';
 import { rankAndGroup } from '../../shared/search/rank';
 import type {
   BrowseFilters, BrowseResult, Credit, Episode, Genre, Lane, QualityLane, RemoteCommand, RemoteDevice, ServicePage, WatchGroup, HomeData, LiveChannel, PlaybackSession, Person, PersonCredit, Profile, Rating, Row, RowItem, SearchResults, Season,
-  SportsEvent, TitleDetail, TitleKind, TitleSummary, TrailerRef,
+  SportsEvent, TitleDetail, TitleFacts, TitleKind, TitleSummary, TitleVideo, TrailerRef,
 } from '../../shared/types';
 import type { Config } from './config';
 import { JellyfinAdapter, resolveCaps, type ClientCaps } from './jellyfin';
@@ -622,7 +623,7 @@ export class LiveCatalog {
         const t = map(m);
         const title = t && shown.get(t.id);
         if (!title) continue;
-        if (okIds && !okIds.has(title.id)) continue; // streaming surfaces list only what can be had (on the NAS or on an indexer); search shows everything
+        if (okIds && r.id !== 'coming-soon' && !okIds.has(title.id)) continue; // streaming surfaces list only what can be had (on the NAS or on an indexer); search shows everything
         // an official chart keeps its published numbers even when an entry couldn't be matched or shown
         const rank = official ? m.official[r.service!] : undefined;
         items.push(rank ? { title, rank } : { title });
@@ -772,6 +773,8 @@ export class LiveCatalog {
     let mediaInfo: SeerrMediaInfo | undefined;
     let collectionTmdb: number | undefined;
     let trailerFromDetail: TrailerRef | undefined;
+    let facts: TitleFacts | undefined;
+    let videos: TitleVideo[] | undefined;
     if (pid.src === 'tmdb') {
       if (!this.seerr) throw new HttpError(503, 'Seerr is not configured');
       // the Seerr detail and the library index together (they were one after the other)
@@ -782,6 +785,8 @@ export class LiveCatalog {
       if (pid.kind === 'movie') {
         const d = (await detailP) as SeerrMovieDetails;
         trailerFromDetail = this.noteTrailer('movie', pid.tmdbId, d.relatedVideos) ?? undefined;
+        facts = titleFacts('movie', d);
+        videos = extraVideos(d);
         const cert = d.releases?.results?.find((r) => r.iso_3166_1 === 'US')?.release_dates?.find((x) => x.certification)?.certification;
         base = { ...fromSeerr({ ...d, mediaType: 'movie', genreIds: d.genres?.map((g) => g.id) }, jfId ?? d.mediaInfo?.jellyfinMediaId ?? undefined), cert: cert || undefined, runtimeMin: d.runtime };
         cast = (d.credits?.cast ?? []).slice(0, 20).map((c) => ({ personId: tmdbPersonId(c.id), name: c.name, role: c.character ?? '', department: 'Acting', photo: tmdbImg('w185', c.profilePath) ?? { kind: 'proc', seed: String(c.id), label: c.name, variant: 'person' } }));
@@ -796,6 +801,8 @@ export class LiveCatalog {
       } else {
         const d = (await detailP) as SeerrTvDetails;
         trailerFromDetail = this.noteTrailer('tv', pid.tmdbId, d.relatedVideos) ?? undefined;
+        facts = titleFacts('show', d);
+        videos = extraVideos(d);
         const cert = d.contentRatings?.results?.find((r) => r.iso_3166_1 === 'US')?.rating;
         base = { ...fromSeerr({ ...d, mediaType: 'tv', genreIds: d.genres?.map((g) => g.id) }, jfId ?? d.mediaInfo?.jellyfinMediaId ?? undefined), cert, runtimeMin: d.episodeRunTime?.[0] };
         cast = (d.credits?.cast ?? []).slice(0, 20).map((c) => ({ personId: tmdbPersonId(c.id), name: c.name, role: c.character ?? '', department: 'Acting', photo: tmdbImg('w185', c.profilePath) ?? { kind: 'proc', seed: String(c.id), label: c.name, variant: 'person' } }));
@@ -888,6 +895,8 @@ export class LiveCatalog {
     return {
       ...base,
       ...(trailer ? { trailer } : {}),
+      ...(facts ? { facts } : {}),
+      ...(videos?.length ? { videos } : {}),
       tagline,
       collection,
       cast,
@@ -937,7 +946,7 @@ export class LiveCatalog {
         all.splice(0, all.length, ...all.filter((c) => ok.has(c.title.id)).map((c) => ({ ...c, title: ok.get(c.title.id)! })));
       }
       all.sort((a, b) => b.title.year - a.title.year);
-      return { id, tmdbId: pid.tmdbId, name: p.name, knownFor: p.knownForDepartment ?? 'Acting', bio: p.biography ?? '', born: [p.birthday, p.placeOfBirth].filter(Boolean).join(', ') || undefined, photo: tmdbImg('h632', p.profilePath) ?? { kind: 'proc', seed: id, label: p.name, variant: 'person' }, credits: all };
+      return { id, tmdbId: pid.tmdbId, name: p.name, knownFor: p.knownForDepartment ?? 'Acting', bio: p.biography ?? '', born: [p.birthday, p.placeOfBirth].filter(Boolean).join(', ') || undefined, ...personFacts(p), photo: tmdbImg('h632', p.profilePath) ?? { kind: 'proc', seed: id, label: p.name, variant: 'person' }, credits: all };
     }
     const item = await this.jf.item(s.token, s.userId, pid.itemId);
     const titles = await this.jf.items(s.token, s.userId, { personIds: [pid.itemId], limit: 100 });

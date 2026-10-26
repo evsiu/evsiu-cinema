@@ -17,7 +17,7 @@ import { rankAndGroup } from '../../../../shared/search/rank';
 import {
   DEFAULT_SETTINGS, type AppNotification, type Availability, type BrowseFilters, type CinemaSource, type Episode, type Genre,
   type BrowseResult, type HomeData, type LiveChannel, type PlaybackSession, type Person, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults,
-  type ServicePage, type Settings, type SportsEvent, type TitleDetail, type TitleKind, type TitleSummary, type Lane, type QualityLane, type RemoteCommand, type RemoteDevice, type WatchTogether, type WarmInfo,
+  type ServicePage, type Settings, type SportsEvent, type Season, type TitleDetail, type TitleKind, type TitleSummary, type Lane, type QualityLane, type RemoteCommand, type RemoteDevice, type WatchTogether, type WarmInfo,
   type AdminProfile, type AuditEntry, type CreatedInvite, type Invite, type InvitePublic, type LedgerExportFile, type NewProfileInput, type ProfileLimits, type ProfilePatch, type ProtectedTitleView,
   type JanitorRunView, type JanitorStatus,
   type RecordingsData, type RedeemInput, type SeriesTimer, type Timer, type TwoFactorSetup, type TwoFactorStatus, type LiveInfo,
@@ -539,7 +539,7 @@ export class MockSource implements CinemaSource {
       const eps = seasons.flatMap((s) => s.episodes);
       nextEpisodeId = (eps.find((e) => e.user?.progress) ?? eps.find((e) => !e.user?.played && e.availability.state === 'ready') ?? eps[0])?.id;
     }
-    const out: TitleDetail = { ...t, ...withUser, seasons, nextEpisodeId, lanes: t.kind === 'movie' ? this.lanes(t) : undefined, collectionId: t.collection ? `col-${t.collection}` : undefined };
+    const out: TitleDetail = { ...t, ...withUser, seasons, nextEpisodeId, ...mockFacts(t, seasons), lanes: t.kind === 'movie' ? this.lanes(t) : undefined, collectionId: t.collection ? `col-${t.collection}` : undefined };
     const nasLeaves = this.nasLeavesFor(out);
     return nasLeaves ? { ...out, nasLeaves } : out;
   }
@@ -1458,4 +1458,24 @@ export class MockSource implements CinemaSource {
     if (this.ramWarm.has(titleId) || Object.values(this.st.resume).some((r) => r.titleId === titleId)) return 'ram';
     return 'nvme';
   }
+}
+
+/** demo facts for the mock catalog (TMDB titles bring their own): status, studio, keywords and — for a show with a future episode — a countdown */
+function mockFacts(t: TitleSummary, seasons: Season[] | undefined): Pick<TitleDetail, 'facts' | 'videos'> {
+  const future = seasons?.flatMap((s) => s.episodes).find((e) => e.airDate && e.airDate >= new Date().toISOString().slice(0, 10));
+  return {
+    facts: {
+      status: t.kind === 'show' ? (future ? 'Returning Series' : 'Ended') : 'Released',
+      originalLanguage: 'English',
+      countries: ['United States of America'],
+      spokenLanguages: ['English'],
+      companies: t.studio ? [{ id: 1, name: t.studio }] : [],
+      networks: [],
+      keywords: t.genres.map((g) => g.toLowerCase()),
+      score: t.score ? Math.round(t.score * 10) / 10 : undefined,
+      votes: t.score ? 1800 : undefined,
+      nextEpisode: future && future.airDate ? { season: future.season, number: future.number, airDate: future.airDate.slice(0, 10), title: future.title } : undefined,
+    },
+    videos: t.kind === 'movie' ? [{ key: 'aqz-KE-bpKQ', name: 'Official teaser', type: 'Teaser' }] : undefined,
+  };
 }

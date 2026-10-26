@@ -281,8 +281,11 @@ describe('page plans', () => {
     // every per-service and category query carries the region, popularity sort and a quality floor
     for (const q of b.calls) {
       expect(q).toMatchObject({ region: 'US', sortBy: 'popularity.desc' });
-      expect(q.voteCountGte).toBeGreaterThan(0);
+      // …except the "coming soon" window, whose titles are not out yet and have no votes
+      if (q.dateGte && q.dateGte > NOW.toISOString().slice(0, 10)) expect(q.dateLte! > q.dateGte).toBe(true);
+      else expect(q.voteCountGte).toBeGreaterThan(0);
     }
+    expect(b.calls.some((q) => q.dateGte && q.dateGte > NOW.toISOString().slice(0, 10))).toBe(true);
     expect(b.calls.some((q) => q.keywords === '210024')).toBe(true); // anime
     expect(b.calls.some((q) => q.genres === '10764' && q.kind === 'tv')).toBe(true); // reality is TV only
     expect(b.calls.some((q) => q.genres === '10764' && q.kind === 'movie')).toBe(false);

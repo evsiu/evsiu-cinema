@@ -17,8 +17,6 @@ export const LANGUAGES: { code: string; label: string }[] = [
 /** audio only: no language preference — the file's own default (usually the original language) */
 export const ORIGINAL_AUDIO = 'orig';
 
-export const languageLabel = (code: string): string => (code === ORIGINAL_AUDIO ? 'Original' : code === 'off' ? 'Off' : LANGUAGES.find((l) => l.code === code)?.label ?? code);
-
 export interface EffectivePrefs {
   audioLang: string;
   subtitleLang: string;

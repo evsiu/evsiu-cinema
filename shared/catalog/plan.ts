@@ -182,6 +182,12 @@ class Planner<D> {
     const since = new Date(this.o.now.getTime() - 30 * 86_400_000);
     return this.q({ kind, providers: id ? this.providers[id] : this.allIds(), dateGte: iso(since), dateLte: iso(this.o.now), voteCountGte: kind === 'movie' ? FLOORS.newMovie : FLOORS.newTv });
   }
+  /** not out yet: released between tomorrow and four months from now, most anticipated first (no vote floor — nobody has voted) */
+  comingSoon(kind: MediaKind) {
+    const from = new Date(this.o.now.getTime() + 86_400_000);
+    const to = new Date(this.o.now.getTime() + 120 * 86_400_000);
+    return this.q({ kind, dateGte: iso(from), dateLte: iso(to) });
+  }
   category(c: CategoryDef, kind: MediaKind, providers?: number[]) {
     const genres = kind === 'movie' ? c.movieGenres : c.tvGenres;
     if (!genres && !c.international) return Promise.resolve([] as Candidate<D>[]);
@@ -321,6 +327,9 @@ export async function planHome<D>(b: CatalogBackend<D>, providers: ProviderMap, 
   // 4. New this month (lower vote floors)
   const fresh = (await Promise.all(kinds.map(async (k) => ({ source: `new:${k}`, weight: WEIGHTS.service, items: await p.serviceNew(undefined, k) } as SourceList<D>)))).filter((l) => l.items.length);
   if (fresh.length) push({ id: 'new', title: 'New This Month', layout: 'poster' }, withProviders(fuse(fresh, opts(o, { floors: { movie: FLOORS.newMovie, tv: FLOORS.newTv }, freshBoost: 1 })), idx), 20);
+  // 4b. Coming soon: titles with a release date ahead (they can't be found on an indexer yet, so the server exempts this row)
+  const soon = (await Promise.all(kinds.map(async (k) => ({ source: `soon:${k}`, weight: WEIGHTS.service, items: (await p.comingSoon(k)).filter((c) => c.hasPoster && (!c.date || c.date > iso(o.now))) } as SourceList<D>)))).filter((l) => l.items.length);
+  if (soon.length) push({ id: 'coming-soon', title: 'Coming Soon', layout: 'poster' }, withProviders(fuse(soon, opts(o, { floors: { movie: 0, tv: 0 } })), idx), 20);
   // 5. Categories
   for (const cat of CATEGORIES) {
     if (o.kids && !KIDS_CATS.has(cat.id)) continue;

@@ -318,3 +318,73 @@ html.kbd .setting.is-focused,
   color: #000;
   transform: scale(1.01);
 }
+
+/* ---------- round 20: TMDB facts on the title page ---------- */
+.tm-score {
+  font-weight: 600;
+  color: var(--ink);
+}
+.title-coming {
+  margin: 0.2rem 0 0.9rem;
+  font-size: 1.05rem;
+  font-weight: 500;
+  color: var(--ink1);
+}
+.title-coming::before {
+  content: '';
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-right: 0.6rem;
+  border-radius: 50%;
+  background: #30d158;
+  box-shadow: 0 0 0 3px rgba(48, 209, 88, 0.22);
+}
+.details-grid .facts-col,
+.info-grid .facts-col {
+  grid-column: 1 / -1;
+  order: 10;
+  columns: 3;
+  column-gap: 2rem;
+}
+.details-grid .facts-col .info-pair {
+  break-inside: avoid;
+}
+.details-grid .facts-tags,
+.info-grid .facts-tags {
+  grid-column: 1 / -1;
+  order: 11;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.chip-link {
+  text-decoration: none;
+  color: inherit;
+}
+.video-card .video-play {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.video-card .video-play svg {
+  width: 3rem;
+  height: 3rem;
+  padding: 0.8rem;
+  border-radius: 50%;
+  background: var(--lg-fill);
+  box-shadow: inset 0 0 0 1px var(--lg-rim);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: #fff;
+}
+@media (max-width: 760px) {
+  .info-grid .facts-col {
+    columns: 1;
+  }
+}
+.person-links{display:flex;gap:.6rem;margin:.4rem 0}
+.person-links a{padding:.2rem .7rem;border-radius:999px;background:rgba(255,255,255,.12);color:inherit;text-decoration:none;font-size:.85rem}
+.person-aka{font-size:.9rem}

@@ -8,6 +8,7 @@ import { PLAY_FOCUS_DWELL_MS } from '../../../shared/prewarm';
 import { fastLoad, preloadHls, warmPlay } from '../player/warmup';
 import { Modal } from '../components/ui';
 import { isOut, outLabel } from '../../../shared/release';
+import { comingLine, money } from '../../../shared/facts';
 import { effectivePrefs, LANGUAGES, ORIGINAL_AUDIO, withTitlePref, withoutTitlePref } from '../../../shared/title-prefs';
 import { useNavigate, useParams } from 'react-router-dom';
 import { isPlayable } from '../../../shared/availability';
@@ -201,6 +202,8 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   // (a full-screen youtube-nocookie overlay); nothing to 404 on
   const trailer = titleTrailer(t);
   const [ytOpen, setYtOpen] = useState(false);
+  // a teaser / clip / featurette from the videos shelf (YouTube key)
+  const [video, setVideo] = useState<{ key: string; name: string } | null>(null);
   // the secondary actions (restart, rating, watched, share, offline) live in one "⋯" menu: the row keeps Play / Get, My List and Trailer
   const [actionsOpen, setActionsOpen] = useState(false);
   useBackHandler(() => (setActionsOpen(false), setFocus('TITLE-more-actions'), true), actionsOpen);
@@ -235,6 +238,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   const chip = providerBadge(t, (id) => serviceById(id)?.label ?? id);
   const badges = (t.badges ?? []).map((b) => (b === 'Atmos' ? 'Dolby Atmos' : b));
   const metaBits = [t.year ? String(t.year) : '', t.genres.slice(0, 2).join(', '), t.kind === 'movie' && t.runtimeMin ? formatRuntime(t.runtimeMin) : t.kind === 'show' && t.seasons?.length ? `${t.seasons.length} Season${t.seasons.length > 1 ? 's' : ''}` : ''].filter(Boolean);
+  const coming = comingLine(t.kind, t.facts);
   const popularOn = (t.providers ?? []).map((id) => ({ id, label: serviceById(id)?.label ?? id, rank: t.official?.[id] }));
   return (
     <div className={`page title-page${enter ? '' : ' no-enter'}`} data-testid="title-page" data-title-id={t.id}>
@@ -261,6 +265,11 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
             </span>
           ))}
           {t.cert && <Badge>{t.cert}</Badge>}
+          {t.facts?.score ? (
+            <span className="tm-score" data-testid="title-score" title={`TMDB · ${t.facts.votes?.toLocaleString('en-US') ?? ''} votes`}>
+              ★ {t.facts.score.toFixed(1)}
+            </span>
+          ) : null}
           {badges.map((b) => (
             <Badge key={b}>{b}</Badge>
           ))}
@@ -271,6 +280,11 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
           )}
           {t.leavingOn && <span className="leaving">Leaving {new Date(t.leavingOn).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>}
         </div>
+        {coming && (
+          <p className="title-coming" data-testid="title-coming">
+            {coming}
+          </p>
+        )}
         <FocusSection focusKey="TITLE-actions" className="title-actions" row top>
           <Focusable
             className="btn btn-capsule btn-play-wide"
@@ -481,6 +495,24 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
             </FocusSection>
           </TitleSection>
         )}
+        {t.videos && t.videos.length > 0 && (
+          <TitleSection title="Teasers, Clips & More" id="videos">
+            <FocusSection focusKey="VIDEOS" className="row-track flat" row testId="videos">
+              {t.videos.map((v, i) => (
+                <Focusable key={v.key} as="div" focusKey={`VIDEOS-${i}`} className="card land-card fx video-card" onEnter={() => setVideo({ key: v.key, name: v.name })} label={`${v.type}: ${v.name}`} testId={`video-${v.key}`} onPointerMove={pointerTilt} onPointerLeave={pointerLeave}>
+                  <FxArt image={{ kind: 'url', url: `https://i.ytimg.com/vi/${v.key}/hqdefault.jpg` }} title={v.name} variant="land" w={400}>
+                    <div className="land-scrim" />
+                    <span className="video-play" aria-hidden="true"><Icon name="play" size={22} /></span>
+                  </FxArt>
+                  <div className="card-meta">
+                    <span className="card-title">{v.name}</span>
+                    <span className="card-caption">{v.type}</span>
+                  </div>
+                </Focusable>
+              ))}
+            </FocusSection>
+          </TitleSection>
+        )}
         {t.cast.length + t.crew.length > 0 && (
           <TitleSection title="Cast & Crew" id="cast">
             <CastRow credits={[...t.cast, ...t.crew]} />
@@ -510,6 +542,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
       </div>
       <BestQualityExplainer open={bestInfo} onClose={() => setBestInfo(false)} t={t} />
       {ytOpen && trailer?.kind === 'youtube' && <TrailerOverlay ytKey={trailer.key} title={t.title} onClose={() => setYtOpen(false)} />}
+      {video && <TrailerOverlay ytKey={video.key} title={`${t.title} · ${video.name}`} onClose={() => setVideo(null)} />}
       <Modal open={sheet} onClose={() => setSheet(false)} title={t.title} focusKey="SHEET">
         <div className="about-sheet" data-testid="about-sheet">
           {t.tagline && <p className="tagline">{t.tagline}</p>}
@@ -634,6 +667,7 @@ function Details({ t, profileKids }: { t: TitleDetail; profileKids: boolean }) {
           ))}
         </Focusable>
       ))}
+      {t.facts && <Facts t={t} />}
       <Focusable as="div" className="details-col mono source-col" focusKey="DETAILS-3">
         <h3>On your NAS</h3>
         {t.source ? (
@@ -652,6 +686,56 @@ function Details({ t, profileKids }: { t: TitleDetail; profileKids: boolean }) {
         </p>
       </Focusable>
     </FocusSection>
+  );
+}
+
+/** TMDB facts: status, where it was made and by whom, money, keywords (each searches the catalog), links out (not on the TV) */
+function Facts({ t }: { t: TitleDetail }) {
+  const f = t.facts!;
+  const nav = useNavigate();
+  const tv = document.documentElement.classList.contains('layout-tv');
+  const rows: [string, string | undefined][] = [
+    ['Status', f.status],
+    ['Original title', f.originalTitle && f.originalTitle !== t.title ? f.originalTitle : undefined],
+    ['Original language', f.originalLanguage],
+    ['Made in', f.countries.join(', ') || undefined],
+    [t.kind === 'show' ? 'Networks' : 'Studios', (t.kind === 'show' && f.networks.length ? f.networks : f.companies).map((c) => c.name).join(', ') || undefined],
+    ['Budget', f.budget ? money(f.budget) : undefined],
+    ['Box office', f.revenue ? money(f.revenue) : undefined],
+    ['TMDB rating', f.score ? `${f.score.toFixed(1)} / 10${f.votes ? ` · ${f.votes.toLocaleString('en-US')} votes` : ''}` : undefined],
+    ['Seasons', f.seasonCount ? `${f.seasonCount}${f.episodeCount ? ` · ${f.episodeCount} episodes` : ''}` : undefined],
+  ];
+  const shown = rows.filter(([, v]) => v);
+  return (
+    <>
+      <Focusable as="div" className="details-col facts-col" focusKey="DETAILS-facts" testId="title-facts">
+        {shown.map(([k, v]) => (
+          <div key={k} className="info-pair">
+            <h3>{k}</h3>
+            <p>{v}</p>
+          </div>
+        ))}
+      </Focusable>
+      {(f.keywords.length > 0 || (!tv && (f.imdbId || f.homepage))) && (
+        <FocusSection focusKey="DETAILS-tags" className="facts-tags" row testId="title-keywords">
+          {f.keywords.map((k, i) => (
+            <Focusable key={k} focusKey={`DETAILS-kw-${i}`} className="chip" onEnter={() => nav(`/search?q=${encodeURIComponent(k)}`)} label={`Search ${k}`}>
+              {k}
+            </Focusable>
+          ))}
+          {!tv && f.imdbId && (
+            <a className="chip chip-link" href={`https://www.imdb.com/title/${f.imdbId}/`} target="_blank" rel="noreferrer" data-testid="link-imdb">
+              IMDb ↗
+            </a>
+          )}
+          {!tv && f.homepage && (
+            <a className="chip chip-link" href={f.homepage} target="_blank" rel="noreferrer" data-testid="link-homepage">
+              Official site ↗
+            </a>
+          )}
+        </FocusSection>
+      )}
+    </>
   );
 }
 

@@ -92,7 +92,29 @@ export interface SeerrRelatedVideo {
   site?: 'YouTube' | string;
 }
 
-export interface SeerrMovieDetails {
+/** the extra TMDB fields Seerr's movie / tv details carry (shared/facts.ts reads them) */
+export interface SeerrDetailExtras {
+  status?: string;
+  originalTitle?: string;
+  originalName?: string;
+  homepage?: string;
+  voteCount?: number;
+  budget?: number;
+  revenue?: number;
+  keywords?: { id: number; name: string }[];
+  productionCompanies?: { id: number; name: string }[];
+  productionCountries?: { iso_3166_1?: string; name?: string }[];
+  spokenLanguages?: { iso_639_1?: string; name?: string; englishName?: string }[];
+  networks?: { id: number; name: string }[];
+  nextEpisodeToAir?: { seasonNumber?: number; episodeNumber?: number; airDate?: string; name?: string } | null;
+  lastEpisodeToAir?: { airDate?: string } | null;
+  numberOfSeasons?: number;
+  numberOfEpisodes?: number;
+  inProduction?: boolean;
+  type?: string;
+}
+
+export interface SeerrMovieDetails extends SeerrDetailExtras {
   relatedVideos?: SeerrRelatedVideo[];
   id: number;
   title: string;
@@ -106,7 +128,7 @@ export interface SeerrMovieDetails {
   voteAverage?: number;
   popularity?: number;
   originalLanguage?: string;
-  releases?: { results?: { iso_3166_1?: string; release_dates?: { certification?: string }[] }[] };
+  releases?: { results?: { iso_3166_1?: string; release_dates?: { certification?: string; type?: number; release_date?: string }[] }[] };
   credits?: { cast?: SeerrCast[]; crew?: SeerrCrew[] };
   collection?: { id: number; name: string } | null;
   externalIds?: { imdbId?: string; tvdbId?: number };
@@ -124,7 +146,7 @@ export interface SeerrSeason {
   episodes?: { id: number; episodeNumber: number; seasonNumber: number; name: string; overview?: string; stillPath?: string | null; airDate?: string | null }[];
 }
 
-export interface SeerrTvDetails {
+export interface SeerrTvDetails extends SeerrDetailExtras {
   /** present in real responses (server/models/Tv.ts mapTvDetails) though not in the OpenAPI TvDetails schema */
   relatedVideos?: SeerrRelatedVideo[];
   id: number;
@@ -143,7 +165,7 @@ export interface SeerrTvDetails {
   seasons?: SeerrSeason[];
   credits?: { cast?: SeerrCast[]; crew?: SeerrCrew[] };
   createdBy?: { id: number; name: string; profilePath?: string | null }[];
-  externalIds?: { tvdbId?: number };
+  externalIds?: { tvdbId?: number; imdbId?: string };
   mediaInfo?: SeerrMediaInfo;
 }
 
@@ -152,7 +174,11 @@ export interface SeerrPersonDetails {
   name: string;
   biography?: string;
   birthday?: string;
+  deathday?: string | null;
   placeOfBirth?: string;
+  alsoKnownAs?: string[];
+  imdbId?: string;
+  homepage?: string;
   knownForDepartment?: string;
   profilePath?: string | null;
 }

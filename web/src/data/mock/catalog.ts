@@ -8,11 +8,15 @@ export interface PersonSeed {
   knownFor: 'Acting' | 'Directing';
   bio: string;
   born: string;
+  birthday?: string;
+  placeOfBirth?: string;
+  alsoKnownAs?: string[];
+  imdbId?: string;
 }
 
 export const PEOPLE: PersonSeed[] = [
   { id: 'p-mara', name: 'Mara Okonkwo-Reyes', knownFor: 'Directing', born: '1979, Lagos', bio: 'Director and screenwriter known for patient, widescreen dramas about distance and return. Her films favour long takes, natural light and ensembles who barely raise their voices.' },
-  { id: 'p-elias', name: 'Elias Thorne', knownFor: 'Acting', born: '1961, Aberdeen', bio: 'Character actor with a grey beard and a famously quiet screen presence; a regular in westerns and slow-burn thrillers for three decades.' },
+  { id: 'p-elias', name: 'Elias Thorne', knownFor: 'Acting', born: '1961, Aberdeen', birthday: '1961-03-14', placeOfBirth: 'Aberdeen, Scotland', alsoKnownAs: ['E. Thorne'], imdbId: 'nm0000002', bio: 'Character actor with a grey beard and a famously quiet screen presence; a regular in westerns and slow-burn thrillers for three decades.' },
   { id: 'p-priya', name: 'Priya Venkataraman', knownFor: 'Acting', born: '1988, Chennai', bio: 'Actor with short black hair and a precise, unsentimental style; moved from stage to screen with a run of tense corporate and political dramas.' },
   { id: 'p-theo', name: 'Theo Castellanos', knownFor: 'Acting', born: '2002, Valencia', bio: 'Curly-haired actor in his twenties who broke out as a teenage lead in a family adventure and now alternates comedies with genre work.' },
   { id: 'p-hana', name: 'Hana Morikawa', knownFor: 'Acting', born: '1972, Kyoto', bio: 'Actor with a signature silver bob, celebrated for restrained performances in family dramas and mysteries, and for the series Paper Lanterns.' },
@@ -233,6 +237,10 @@ export function buildPeople(catalog: Map<string, TitleDetail>): Person[] {
       knownFor: p.knownFor,
       bio: p.bio,
       born: p.born,
+      ...(p.birthday ? { birthday: p.birthday } : {}),
+      ...(p.placeOfBirth ? { placeOfBirth: p.placeOfBirth } : {}),
+      ...(p.alsoKnownAs ? { alsoKnownAs: p.alsoKnownAs } : {}),
+      ...(p.imdbId ? { imdbId: p.imdbId } : {}),
       photo: proc(p.id, p.name, 'person'),
       credits,
     };

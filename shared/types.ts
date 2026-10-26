@@ -115,6 +115,8 @@ export interface UserState {
 export type Rating = 'down' | 'up' | 'love';
 
 export interface TitleSummary {
+  /** ISO date the title comes out, set only while it is still in the future (cards read "Coming Nov 7") */
+  releaseDate?: string;
   /** stable id inside evsiu Cinema: `tmdb-<n>` for TMDB-backed titles, `jf-<guid>` for library-only items, mock ids otherwise */
   id: string;
   kind: TitleKind;
@@ -217,7 +219,45 @@ export interface Season {
   availability: Availability;
 }
 
+/** TMDB facts for the title page (shared/facts.ts) */
+export interface TitleFacts {
+  status?: string;
+  originalTitle?: string;
+  originalLanguage?: string;
+  countries: string[];
+  spokenLanguages: string[];
+  budget?: number;
+  revenue?: number;
+  companies: { id: number; name: string }[];
+  networks: { id: number; name: string }[];
+  keywords: string[];
+  /** TMDB's own average, 0..10, and how many votes it rests on */
+  score?: number;
+  votes?: number;
+  imdbId?: string;
+  homepage?: string;
+  /** a movie's US theatrical / digital / physical release dates (ISO) */
+  releases?: { theatrical?: string; digital?: string; physical?: string };
+  /** a show's next episode to air (ISO date) — shown with a countdown */
+  nextEpisode?: { season: number; number: number; airDate: string; title?: string };
+  lastAired?: string;
+  seasonCount?: number;
+  episodeCount?: number;
+  showType?: string;
+}
+
+/** a YouTube video that isn't the main trailer */
+export interface TitleVideo {
+  key: string;
+  name: string;
+  type: 'Teaser' | 'Clip' | 'Featurette' | 'Behind the Scenes' | 'Bloopers' | 'Opening Credits';
+}
+
 export interface TitleDetail extends TitleSummary {
+  /** TMDB facts (status, studios, keywords, release dates, next episode …) — absent for library-only items */
+  facts?: TitleFacts;
+  /** teasers, clips, featurettes, behind-the-scenes (YouTube keys) */
+  videos?: TitleVideo[];
   tagline?: string;
   cast: Credit[];
   crew: Credit[];
@@ -247,6 +287,13 @@ export interface Person {
   knownFor: string;
   bio: string;
   born?: string;
+  /** ISO dates, place, other names and links from TMDB (the page prints "Born …, age 54" / "Died …") */
+  birthday?: string;
+  deathday?: string;
+  placeOfBirth?: string;
+  alsoKnownAs?: string[];
+  imdbId?: string;
+  homepage?: string;
   photo: ImageRef;
   credits: PersonCredit[];
 }

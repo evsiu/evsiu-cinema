@@ -124,7 +124,7 @@ Coverage is counted at the bottom.
 | 7.1 | Profiles = Jellyfin users; PIN; lockout | c bff › login tests; c round3 › lockout; e2e cinema › PIN | ✔ |
 | 7.2 | Add / edit / delete profiles (Jellyfin + Seerr), limits, kids limit | c round5 › 6 profile tests; e2e round5 › "add profile (admin)…" | ✔ |
 | 7.3 | Invites (one-time code, QR, expiry, max uses) → onboarding | c round5 › invite test; e2e round5 › "invite: …" | ✔ |
-| 7.4 | 257 Fluent Emoji 3D avatars (categories, search, recents); every profile changes its own picture; the Jellyfin image is the same tile, uploaded once; photo kept on unrelated edits; other devices refresh | u r11-avatars; c r11-avatars, round5 › "upload your own picture…"; e2e r11-avatars, r9-avatar, round5 › picker | ✔ |
+| 7.4 | 411 TMDB-poster avatars in 19 series (series headings, search, recents); every profile changes its own picture; the Jellyfin image is the same tile, uploaded once; photo kept on unrelated edits; other devices refresh | u r11-avatars; c r11-avatars, round5 › "upload your own picture…"; e2e r11-avatars, r9-avatar, round5 › picker | ✔ |
 | 7.5 | Progress ledger: latest wins, played sticky, write-back on re-import, On-demand resume | u ledger › 16 tests; c round5 › eviction flow; e2e live › eviction flow in a browser | ✔ |
 | 7.6 | Keep-while-watching → Maintainerr keep tag | u ledger › protect tests; c round5 › tag sync validated against Arr OpenAPI | ✔ |
 | 7.7 | Export / import history; nightly backup | u ledger › backup; c round5 › export / import | ✔ |

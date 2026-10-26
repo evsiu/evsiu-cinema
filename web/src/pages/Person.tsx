@@ -4,6 +4,7 @@ import { useApp, useData } from '../app/context';
 import { PosterCard } from '../components/cards';
 import { Art, ErrorNote, Spinner } from '../components/ui';
 import { FocusSection, useInitialFocus } from '../nav/spatial';
+import { lifeLine } from '../../../shared/facts';
 import type { PersonCredit } from '../../../shared/types';
 
 export function PersonPage() {
@@ -24,8 +25,15 @@ export function PersonPage() {
         <div>
           <p className="kicker">{p.knownFor === 'Directing' ? 'Director' : 'Actor'}</p>
           <h1 className="person-name">{p.name}</h1>
-          {p.born && <p className="muted">Born {p.born}</p>}
+          {(lifeLine(p) ?? (p.born ? `Born ${p.born}` : undefined)) && <p className="muted" data-testid="person-life">{lifeLine(p) ?? `Born ${p.born}`}</p>}
+          {!!p.alsoKnownAs?.length && <p className="muted person-aka">Also known as {p.alsoKnownAs.join(' · ')}</p>}
           <p className="person-bio">{p.bio}</p>
+          {(p.imdbId || p.homepage) && (
+            <p className="person-links">
+              {p.imdbId && <a href={`https://www.imdb.com/name/${p.imdbId}/`} target="_blank" rel="noopener noreferrer">IMDb</a>}
+              {p.homepage && <a href={p.homepage} target="_blank" rel="noopener noreferrer">Website</a>}
+            </p>
+          )}
           <p className="muted">
             {p.credits.length} titles · {onNas.length} on evsiu · {onDemand.length} on demand
           </p>

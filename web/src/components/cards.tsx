@@ -1,4 +1,5 @@
 import React, { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { soonLabel } from '../../../shared/facts';
 import { providerBadge } from '../../../shared/catalog/merge';
 import { serviceById } from '../../../shared/catalog/services';
 import { flipFrom } from '../nav/flip';
@@ -114,7 +115,7 @@ export function PosterCard({ t, focusKey, caption, onOpen, onFocused }: { t: Tit
 
 /** "#3 on Netflix" / "Popular on Max · Hulu" / year · genre */
 export function badgeLine(t: TitleSummary): string {
-  return providerBadge(t, (id) => serviceById(id)?.label ?? id) ?? [t.year || '', t.genres[0] ?? ''].filter(Boolean).join(' · ');
+  return soonLabel(t.releaseDate) ?? providerBadge(t, (id) => serviceById(id)?.label ?? id) ?? [t.year || '', t.genres[0] ?? ''].filter(Boolean).join(' · ');
 }
 
 export function Top10Card({ t, rank, focusKey, onFocused }: { t: TitleSummary; rank: number; focusKey?: string; onFocused?: () => void }) {
