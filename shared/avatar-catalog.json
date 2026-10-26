@@ -17,7 +17,7 @@
   {"id":"the-book-of-boba-fett","label":"The Book of Boba Fett","category":"Star Wars","kind":"tv","tmdb":115036,"keywords":["the","book","of","boba","fett","star","wars"],"bg":["#35578d","#111037"]},
   {"id":"the-clone-wars","label":"The Clone Wars","category":"Star Wars","kind":"tv","tmdb":4194,"keywords":["the","clone","wars","star"],"bg":["#64358d","#351037"]},
   {"id":"the-bad-batch","label":"The Bad Batch","category":"Star Wars","kind":"tv","tmdb":105971,"keywords":["the","bad","batch","star","wars"],"bg":["#35888d","#102637"]},
-  {"id":"star-wars-rebels","label":"Star Wars Rebels","category":"Star Wars","kind":"tv","tmdb":61176,"keywords":["star","wars","rebels"],"bg":["#8d3554","#371210"]},
+  {"id":"star-wars-rebels","label":"Star Wars Rebels","category":"Star Wars","kind":"tv","tmdb":60554,"keywords":["star","wars","rebels"],"bg":["#8d3554","#371210"]},
   {"id":"iron-man","label":"Iron Man","category":"Marvel","kind":"movie","tmdb":1726,"keywords":["iron","man","marvel"],"bg":["#358a8d","#102637"]},
   {"id":"the-incredible-hulk","label":"The Incredible Hulk","category":"Marvel","kind":"movie","tmdb":1724,"keywords":["the","incredible","hulk","marvel"],"bg":["#8d358b","#371027"]},
   {"id":"iron-man-2","label":"Iron Man 2","category":"Marvel","kind":"movie","tmdb":10138,"keywords":["iron","man","marvel"],"bg":["#358d5a","#103730"]},

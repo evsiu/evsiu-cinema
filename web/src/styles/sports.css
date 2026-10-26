@@ -160,3 +160,5 @@
 @media (max-width: 900px) { .tp-body { grid-template-columns: 1fr; padding: 0 16px; } .tp-head { flex-direction: column; text-align: center; } }
 .gp-teamlink { display: grid; gap: 6px; justify-items: center; border-radius: 20px; padding: 6px 10px; }
 .gp-teamlink[data-focused="true"] { outline: 2px solid var(--focus, #fff); }
+.kind-actions.sg-seg { display: flex; width: max-content; max-width: calc(100% - 2 * var(--gutter)); margin-inline: var(--gutter); padding: 4px; }
+.kind-actions .seg { padding: .5rem 1.1rem; }
