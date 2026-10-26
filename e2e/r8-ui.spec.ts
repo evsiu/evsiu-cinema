@@ -97,10 +97,10 @@ test('day theme: Play is a solid ink capsule with light text; the hero scrim is 
   const play = page.getByTestId('hero-play');
   await expect(play).toBeVisible();
   const s = await play.evaluate((e) => ({ bg: getComputedStyle(e).backgroundColor, fg: getComputedStyle(e).color }));
-  expect(s.bg).toBe('rgb(42, 43, 48)');
-  expect(s.fg).toBe('rgb(239, 233, 224)');
+  expect(s.bg).toBe('rgb(0, 0, 0)');
+  expect(s.fg).toBe('rgb(255, 255, 255)');
   const scrim = await page.locator('.hero .scrim-left').evaluate((e) => getComputedStyle(e).backgroundImage);
-  expect(scrim).toContain('rgba(239, 233, 224');
+  expect(scrim).toContain('rgba(242, 242, 247');
 });
 
 test('bundle: font preloads + a Player modulepreload in index.html; the mock catalogue is its own chunk', async ({ request }) => {
