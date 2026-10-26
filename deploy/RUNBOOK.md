@@ -315,6 +315,20 @@ Usenet streams from articles on demand: nothing is downloaded to disk. Torrents 
 5. Only then: `bash /mnt/tank/backups/incoming/evsiu-retire-torrents.sh` (dry run) and `--apply`. It refuses to run unless a Usenet client and
    indexer are enabled. Nothing is deleted; `--undo` turns torrents back on.
 
+## Clean slate (empty the library, keep the artwork)
+
+`bash /mnt/tank/backups/incoming/evsiu-clean-slate.sh` is a **dry run**: counts, sizes and the biggest titles in Radarr, Sonarr and Seerr, nothing
+changed. `... --apply` asks you to type `DELETE ALL`, then empties the download queues (and the client), removes every movie and show **with its
+files** (no import exclusion, so any title can be requested again), and removes Seerr's records of them. Posters, backdrops, logos, profiles and
+settings stay. A list of what went is written to `/mnt/apps/appdata/evsiu-cinema/clean-slate-<time>.json`. Afterwards run Jellyfin → Dashboard →
+Libraries → Scan All Libraries.
+
+## "Can't play this right now" on a phone
+
+The message now ends with the reason (the player asks the stream once after giving up). If it says the NAS refused the video, the phone reached the
+app through Cloudflare: open `https://cinema.evsiu.com/api/config` on that phone, `"via":"lan"` is right, `"via":"tunnel"` means its DNS isn't the
+NAS (§8.5). If it says Jellyfin couldn't produce the video, read Jellyfin's log for the transcode (`docker logs --since 15m <jellyfin container>`).
+
 ## Rollback / recovery quick reference
 | Situation | Do |
 |---|---|

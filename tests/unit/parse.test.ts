@@ -82,7 +82,7 @@ describe('parseQuery', () => {
     const p = parseQuery('short 90s comedies');
     expect(toBrowseFilters(p)).toMatchObject({ genre: 'comedy', decade: 1990, maxRuntime: 95 });
     expect(discoverParamsFromQuery('movie', p)).toEqual({
-      genre: '35', primaryReleaseDateGte: '1990-01-01', primaryReleaseDateLte: '1999-12-31', withRuntimeLte: 95, sortBy: 'popularity.desc',
+      genre: '35', primaryReleaseDateGte: '1990-01-01', primaryReleaseDateLte: '1999-12-31', withRuntimeLte: 95, sortBy: 'popularity.desc', voteCountGte: 60,
     });
     expect(discoverParamsFromQuery('show', parseQuery('90s sci-fi shows'))).toMatchObject({ genre: '10765', firstAirDateGte: '1990-01-01' });
   });

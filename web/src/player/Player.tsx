@@ -19,6 +19,7 @@ import type { Stamped } from '../../../shared/prepare-budget';
 import { isChannelKey, LiveBar, useZap } from './LiveBar';
 import { fastLoad, preloadHls } from './warmup';
 import { attachStream, needsHlsJs } from './hls';
+import { diagnoseStream } from './diagnose';
 import { fourKOffer } from '../../../shared/quality/path';
 import { handOffToNative, hasNativePlayer } from '../native/bridge';
 import { backoffMs, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, RecoveryPolicy, type RecoveryAction, type RecoveryOptions } from '../../../shared/player-recovery';
@@ -52,6 +53,8 @@ export default function PlayerPage() {
   const [phase, setPhase] = useState<Phase>('loading');
   const [title, setTitle] = useState<TitleDetail | null>(null);
   const [session, setSession] = useState<PlaybackSession | null>(null);
+  const sessionRef = useRef<PlaybackSession | null>(null);
+  sessionRef.current = session;
   const [error, setError] = useState('');
   const [events, setEvents] = useState<PrepareEvent[]>([]);
   const [stamps, setStamps] = useState<Stamped[]>([]);
@@ -89,8 +92,12 @@ export default function PlayerPage() {
         setReconnecting(null);
         // nothing played yet: Try again starts over (with the resume prompt); else it carries on from `pos`
         setRetryAt(played ? pos : null);
-        setError('Lost the connection to the NAS. Check the network, then try again.');
+        const base = 'Lost the connection to the NAS. Check the network, then try again.';
+        setError(base);
         setPhase('error');
+        // the <video> element never says why; ask the stream URL once and show the real reason under the message
+        const cur = sessionRef.current;
+        if (cur) void diagnoseStream(cur.url, cur.protocol === 'hls' ? 'hls' : 'direct').then((why) => alive.current && why && setError(`${base} ${why}`));
         return;
       }
       if (resessioning.current) return;

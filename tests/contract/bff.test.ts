@@ -161,8 +161,8 @@ describe('search', () => {
     const n = fakes.calls.length;
     await app.inject({ method: 'GET', url: `/api/search?q=${encodeURIComponent('90s sci-fi')}`, headers: H() });
     const qs = find(since(n), 'seerr', 'GET', /^\/api\/v1\/discover\/(movies|tv)$/).map((c) => c.query);
-    expect(qs).toContainEqual({ genre: '878', primaryReleaseDateGte: '1990-01-01', primaryReleaseDateLte: '1999-12-31', sortBy: 'popularity.desc' });
-    expect(qs).toContainEqual({ genre: '10765', firstAirDateGte: '1990-01-01', firstAirDateLte: '1999-12-31', sortBy: 'popularity.desc' });
+    expect(qs).toContainEqual({ genre: '878', primaryReleaseDateGte: '1990-01-01', primaryReleaseDateLte: '1999-12-31', sortBy: 'popularity.desc', voteCountGte: '60' });
+    expect(qs).toContainEqual({ genre: '10765', firstAirDateGte: '1990-01-01', firstAirDateLte: '1999-12-31', sortBy: 'popularity.desc', voteCountGte: '25' });
   });
 });
 
