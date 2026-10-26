@@ -2,6 +2,7 @@
 // TV only renders what is on screen), the channels list with now / next, recordings, favourites, and Multiview.
 // Source-agnostic: whatever Jellyfin's Live TV has — antenna channels through an HDHomeRun, free streaming channels
 // from an M3U playlist — with its XMLTV / Schedules Direct guide and DVR timers.
+import '../styles/sports.css';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { guideWindow, moveFocus, programBox, programIndexAt, programsBetween, SLOT_MS, visibleRows, type GuideFocus } from '../../../shared/live/guide';
@@ -29,9 +30,11 @@ export function LivePage() {
   const { source, version, bump } = useApp();
   const nav = useNavigate();
   const [favOnly, setFavOnly] = useState(false);
+  const [group, setGroup] = useState('');
   const { data, error, reload } = useData(() => source.getLiveGuide({ hours: 24 }), [version], 'live:guide');
   const [sheet, setSheet] = useState<{ ch: LiveChannel; p: LiveProgram } | null>(null);
-  const channels = useMemo(() => (data ? (favOnly ? data.filter((c) => c.favorite) : data) : []), [data, favOnly]);
+  const groups = useMemo(() => [...new Set((data ?? []).map((c) => c.group).filter((g): g is string => !!g))].sort(), [data]);
+  const channels = useMemo(() => (data ? data.filter((c) => (!favOnly || c.favorite) && (!group || c.group === group)) : []), [data, favOnly, group]);
   useInitialFocus(data ? (tab === 'guide' ? 'GUIDE' : tab === 'channels' ? 'CHT-0' : 'LIVE-TAB-recordings') : null, [!!data, tab]);
   const max = multiviewMax(source.caps().cls);
   const mvIds = (data ?? []).filter((c) => c.favorite).slice(0, max);
@@ -43,21 +46,34 @@ export function LivePage() {
         <p className="muted page-sub">
           <span className="src-mark antenna" /> Antenna <span className="src-mark streaming" /> Free streaming channels · guide for the next 24 hours · recordings go to your NAS
         </p>
-        <FocusSection focusKey="LIVE-TABS" className="page-tools" row>
-          {TABS.map((t) => (
-            <Focusable key={t.id} focusKey={`LIVE-TAB-${t.id}`} className={`chip${tab === t.id ? ' on' : ''}`} selected={tab === t.id} onEnter={() => nav(t.id === 'guide' ? '/live' : `/live/${t.id}`, { replace: true })} testId={`live-tab-${t.id}`}>
-              {t.label}
+        <div className="lv-bar">
+          <FocusSection focusKey="LIVE-TABS" className="sg-seg" row>
+            {TABS.map((t) => (
+              <Focusable key={t.id} focusKey={`LIVE-TAB-${t.id}`} className={`seg${tab === t.id ? ' on' : ''}`} selected={tab === t.id} onEnter={() => nav(t.id === 'guide' ? '/live' : `/live/${t.id}`, { replace: true })} testId={`live-tab-${t.id}`}>
+                {t.label}
+              </Focusable>
+            ))}
+          </FocusSection>
+          <FocusSection focusKey="LIVE-TOOLS" className="sp-tools" row>
+            <Focusable className={`chip icon${favOnly ? ' on' : ''}`} selected={favOnly} onEnter={() => setFavOnly((x) => !x)} testId="live-fav-only" label="Favorites only" title="Favorites only">
+              ★ <span className="sp-tool-label">Favorites</span>
             </Focusable>
-          ))}
-          <Focusable className={`chip${favOnly ? ' on' : ''}`} selected={favOnly} onEnter={() => setFavOnly((x) => !x)} testId="live-fav-only">
-            ★ Favorites
-          </Focusable>
-          {mvList.length >= 2 && (
-            <Focusable className="chip" onEnter={() => nav(`/multiview?ids=${mvList.map(encodeURIComponent).join(',')}`)} testId="live-multiview">
-              <Icon name="grid4" size={16} /> Multiview
-            </Focusable>
-          )}
-        </FocusSection>
+            {mvList.length >= 2 && (
+              <Focusable className="chip icon" onEnter={() => nav(`/multiview?ids=${mvList.map(encodeURIComponent).join(',')}`)} testId="live-multiview" label="Multiview" title="Multiview">
+                <Icon name="grid4" size={18} /> <span className="sp-tool-label">Multiview</span>
+              </Focusable>
+            )}
+          </FocusSection>
+        </div>
+        {groups.length > 1 && tab !== 'recordings' && (
+          <FocusSection focusKey="LIVE-GROUPS" className="sg-rail live-groups" row>
+            {['', ...groups].map((g) => (
+              <Focusable key={g || 'all'} className="rail-chip" selected={group === g} onEnter={() => setGroup(g)} testId={`live-group-${g || 'all'}`}>
+                {g || 'All'}
+              </Focusable>
+            ))}
+          </FocusSection>
+        )}
       </header>
       {/* the guide failing (Jellyfin's Live TV unreachable / erroring) is not "no channels" */}
       {error && !data && <EmptyState title="Live TV unavailable" body={`The guide couldn’t be loaded from your server (${error.message || 'no answer'}). Recordings and everything else still work.`} primary={{ label: 'Try again', onEnter: reload, testId: 'live-retry' }} testId="live-unavailable" />}

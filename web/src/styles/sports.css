@@ -4,7 +4,7 @@
 .sg-leagues, .sg-tabs, .sg-days { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
 .sg-leagues::-webkit-scrollbar, .sg-days::-webkit-scrollbar { display: none; }
 .sg-leagues .chip { flex: none; }
-.sg-tabs .chip[data-selected="true"], .sg-leagues .chip[data-selected="true"] { background: var(--accent, #4aa3ff); color: #fff; }
+.sg-tabs .chip[aria-pressed="true"], .sg-leagues .chip[aria-pressed="true"] { background: var(--accent, #4aa3ff); color: #fff; }
 .sg-day { flex: none; display: grid; justify-items: center; gap: 1px; min-width: 56px; padding: 6px 10px; border-radius: 14px; background: rgba(255,255,255,.06); color: inherit; border: 0; font: inherit; }
 .sg-day small { font-size: .72rem; opacity: .7; } .sg-day b { font-size: 1.1rem; }
 .sg-day.on { background: rgba(255,255,255,.18); }
@@ -82,12 +82,12 @@
 .sg-rail-item { display: inline-flex; align-items: center; flex: none; }
 .sg-sep { width: 1px; height: 18px; background: rgba(255,255,255,.2); margin: 0 6px; }
 .rail-chip { flex: none; border: 0; background: transparent; color: inherit; font: inherit; font-size: .92rem; padding: .45rem .95rem; border-radius: 999px; opacity: .8; white-space: nowrap; }
-.rail-chip[data-selected="true"], .rail-chip.is-selected { background: rgba(255,255,255,.92); color: #0b0b0f; opacity: 1; font-weight: 600; }
+.rail-chip[aria-pressed="true"], .rail-chip.is-selected { background: rgba(255,255,255,.92); color: #0b0b0f; opacity: 1; font-weight: 600; }
 .rail-chip[data-focused="true"] { outline: 2px solid var(--focus, #fff); outline-offset: 1px; opacity: 1; }
 .sg-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .sg-seg { display: inline-flex; gap: 2px; padding: 4px; border-radius: 999px; }
 .seg { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; color: inherit; font: inherit; font-size: .92rem; padding: .4rem 1rem; border-radius: 999px; opacity: .8; }
-.seg.on, .seg[data-selected="true"] { background: rgba(255,255,255,.92); color: #0b0b0f; opacity: 1; font-weight: 600; }
+.seg.on, .seg[aria-pressed="true"] { background: rgba(255,255,255,.92); color: #0b0b0f; opacity: 1; font-weight: 600; }
 .seg[data-focused="true"] { outline: 2px solid var(--focus, #fff); outline-offset: 1px; opacity: 1; }
 .sg-days { gap: 4px; }
 .sg-day { min-width: 48px; padding: 4px 8px; border-radius: 14px; }
@@ -125,3 +125,11 @@
 .gp-box { margin-top: 8px; overflow-x: auto; } .gp-box-row { display: grid; grid-template-columns: minmax(9rem, 1.6fr) repeat(var(--c), minmax(2.6rem, 1fr)); gap: 6px; padding: 6px 4px; font-size: .86rem; align-items: center; font-variant-numeric: tabular-nums; } .gp-box-row > em, .gp-box-row > b { font-style: normal; text-align: right; } .gp-box-row.head { opacity: .6; font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; } .gp-box-row small { opacity: .5; margin-left: 6px; } .gp-box-row.tot { border-top: 1px solid rgba(255,255,255,.12); font-weight: 700; }
 .gp-info dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; margin: 0; } .gp-info dt { opacity: .55; } .gp-info dd { margin: 0; }
 @media (max-width: 860px) { .gp-hero { padding: 64px 16px 22px; } .gp-body { padding: 0 16px; grid-template-columns: 1fr; } .gp-body > * { grid-column: 1 / -1 !important; } .gp-score { font-size: 2.4rem; } .gp-board { gap: 6px; } .gp-side b { font-size: .95rem; } .gp-lead { grid-template-columns: 1fr 4rem 1fr; } .gp-ev { grid-template-columns: 2.8rem 1.2rem 1fr auto; } }
+
+/* Live TV header: same segmented control + icon tools as Sports */
+.lv-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 10px var(--gutter) 0; }
+.live-groups { margin: 10px var(--gutter) 0; max-width: 100%; }
+.chip.icon.on { background: rgba(255,255,255,.92); color: #0b0b0f; }
+@media (max-width: 640px) { .lv-bar { gap: 8px; } }
+.live-page .channel-tiles { padding-inline: var(--gutter); }
+.chip.icon[aria-pressed="true"] { background: rgba(255,255,255,.92); color: #0b0b0f; }

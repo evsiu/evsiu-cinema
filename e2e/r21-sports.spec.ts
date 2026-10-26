@@ -109,3 +109,18 @@ test('kids profile sees no scores', async ({ page }) => {
     await expect(page.getByTestId('sports-empty')).toBeVisible();
   }
 });
+
+test('Live: category rail filters the guide and channels; segmented tabs still switch views', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/live/channels');
+  await expect(page.getByTestId('channel-tiles')).toBeVisible();
+  const all = await page.locator('.channel-tile').count();
+  await page.getByTestId('live-group-Kids').click();
+  const kids = await page.locator('.channel-tile').count();
+  expect(kids).toBeGreaterThan(0);
+  expect(kids).toBeLessThan(all);
+  await page.getByTestId('live-group-all').click();
+  await expect(page.locator('.channel-tile')).toHaveCount(all);
+  await page.getByTestId('live-tab-recordings').click();
+  await expect(page.getByTestId('live-group-all')).toHaveCount(0);
+});

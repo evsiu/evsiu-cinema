@@ -633,6 +633,8 @@ export interface LiveChannel {
   source?: 'antenna' | 'streaming' | 'iptv';
   favorite?: boolean;
   hd?: boolean;
+  /** a category (News, Sports, Movies …): from the iptv-org playlist's group, when the channel comes from it */
+  group?: string;
   programs: LiveProgram[];
 }
 

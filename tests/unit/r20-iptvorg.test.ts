@@ -67,3 +67,18 @@ describe('probe + service', () => {
     expect(org.playlist()).toContain('tvg-id="a"');
   });
 });
+
+describe('channel categories for the Live page', () => {
+  it('maps a Jellyfin channel name back to its playlist group', async () => {
+    const f = (async (u: string) => {
+      const n = /api\/(\w+)\.json/.exec(u)?.[1];
+      const data: Record<string, unknown> = { channels: [ch('a', { name: 'Alpha News', categories: ['news'] }), ch('b', { name: 'Beta Kids', categories: ['kids'] })], streams: [st('a', 'https://x/a.m3u8'), st('b', 'https://x/b.m3u8')], feeds: [], logos: [] };
+      return n ? new Response(JSON.stringify(data[n])) : new Response('#EXTM3U');
+    }) as unknown as typeof fetch;
+    const org = new IptvOrg({ enabled: true, countries: ['US'], languages: [], excludeCategories: [], maxChannels: 10, selfUrl: 'http://c:1', refreshHours: 24, probe: true }, `/tmp/iptv-test2-${process.pid}`, 'k', f);
+    await org.refresh();
+    expect(org.groupOf('alpha news')).toBe('News');
+    expect(org.groupOf('Beta Kids')).toBe('Kids');
+    expect(org.groupOf('nope')).toBeUndefined();
+  });
+});

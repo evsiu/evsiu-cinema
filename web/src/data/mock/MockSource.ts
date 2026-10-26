@@ -635,7 +635,7 @@ export class MockSource implements CinemaSource {
   /** the demo lineup (antenna + free streaming), 26 h of guide, with this profile's favourites and DVR timers */
   private guide(): LiveChannel[] {
     const fav = this.profile ? this.dvr.favorites(this.profile.id) : new Set<string>();
-    const g = this.dvr.annotate(buildGuide(Date.now())).map((c) => ({ ...c, favorite: fav.has(c.id) }));
+    const g = this.dvr.annotate(buildGuide(Date.now())).map((c) => ({ ...c, favorite: fav.has(c.id), group: /kids|bolt|puzzle/i.test(c.name) ? 'Kids' : /news|weather|desert|valley|sonoran|canyon/i.test(c.name) ? 'News' : /sport|racing|football|league/i.test(c.name) ? 'Sports' : 'Entertainment' }));
     return this.profile?.isKids ? g.filter((c) => KIDS_CHANNELS.has(c.name)) : g;
   }
 

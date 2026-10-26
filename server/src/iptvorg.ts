@@ -134,6 +134,16 @@ export class IptvOrg {
   key(): string { return createHash('sha256').update('iptv:').update(this.secret).digest('hex').slice(0, 24); }
   allows(k: unknown): boolean { return typeof k === 'string' && k === this.key(); }
   playlist(): string { return this.m3u; }
+  /** channel name → category, read from the published playlist (Jellyfin doesn't pass the M3U group on) */
+  groupOf(name: string): string | undefined {
+    if (this.groups?.src !== this.m3u) {
+      const map = new Map<string, string>();
+      for (const m of this.m3u.matchAll(/group-title="([^"]*)",([^\n]*)/g)) map.set(m[2]!.trim().toLowerCase(), m[1]!);
+      this.groups = { src: this.m3u, map };
+    }
+    return this.groups.map.get(name.trim().toLowerCase());
+  }
+  private groups?: { src: string; map: Map<string, string> };
   status(): IptvStatus { return { ...this.st }; }
   playlistUrl(): string { return `${this.cfg.selfUrl}/iptv/playlist.m3u?k=${this.key()}`; }
 

@@ -168,6 +168,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
     if (iptvCfg.enabled) {
       const org = new IptvOrg(iptvCfg, join(cfg.cacheDir, 'iptv'), loadSecret(cfg.cacheDir), fetchImpl, undefined, (m) => app.log.info(m));
       iptv = org;
+      (app as unknown as { iptvOrg?: IptvOrg }).iptvOrg = org;
       app.get('/iptv/playlist.m3u', async (req, reply) => {
         if (!org.allows((req.query as { k?: string }).k)) return reply.code(404).send('not found');
         return reply.header('content-type', 'audio/x-mpegurl; charset=utf-8').header('cache-control', 'no-store').send(org.playlist());
@@ -485,7 +486,11 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (!leagueById(l)) throw new HttpError(400, 'Unknown league');
     return sportsOk(req) ? espn.news(l).catch(() => []) : [];
   });
-  app.get<{ Querystring: { hours?: string } }>(API.live, async (req) => catalog.live(session(req), Math.min(48, Math.max(1, Number(req.query.hours ?? 24)))));
+  app.get<{ Querystring: { hours?: string } }>(API.live, async (req) => {
+    const g = await catalog.live(session(req), Math.min(48, Math.max(1, Number(req.query.hours ?? 24))));
+    const org = (app as unknown as { iptvOrg?: IptvOrg }).iptvOrg;
+    return org ? g.map((c) => { const grp = org.groupOf(c.name); return grp ? { ...c, group: grp } : c; }) : g;
+  });
   app.get(API.myList, async (req) => catalog.myList(session(req)));
   app.post<{ Body: MyListRequest }>(API.myList, async (req) => ({ ok: true, via: await catalog.setMyList(session(req), req.body.titleId, !!req.body.on) }));
   app.post<{ Body: { titleId: string; rating: Rating | null } }>(API.rate, async (req) => {
