@@ -2,7 +2,7 @@
 // the profile picker and Manage profiles all show it at once, and after a reload.
 import { expect, test, type Page } from '@playwright/test';
 
-const ID = 'woman-elf'; // round 11: Fluent Emoji 3D
+const ID = 'wall-e'; // round 11: TMDB poster
 async function signIn(page: Page) {
   await page.goto('/profiles?mockSpeed=6&layout=web');
   await page.evaluate(() => localStorage.clear());
@@ -11,7 +11,7 @@ async function signIn(page: Page) {
   for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
   await expect(page.getByTestId('home')).toBeVisible();
 }
-const shows = async (page: Page, where: string) => expect(page.locator(`${where} img[data-avatar="${ID}"]`).first()).toBeVisible();
+const shows = async (page: Page, where: string) => expect(page.locator(`${where} [data-avatar="${ID}"]`).first()).toBeVisible();
 
 test('pick an avatar: the corner badge, sidebar, picker and Manage profiles show it, also after a reload', async ({ page }) => {
   await signIn(page);
@@ -30,7 +30,7 @@ test('pick an avatar: the corner badge, sidebar, picker and Manage profiles show
   await expect(page.getByTestId('home')).toBeVisible();
   for (let pass = 0; pass < 2; pass++) {
     await shows(page, '[data-testid="avatar"]'); // top-bar corner
-    await expect(page.locator(`[data-testid="sb-profile"] img[data-avatar="${ID}"]`)).toHaveCount(1); // sidebar
+    await expect(page.locator(`[data-testid="sb-profile"] [data-avatar="${ID}"]`)).toHaveCount(1); // sidebar
     await page.goto('/profiles');
     await shows(page, '[data-testid="profile-edison"]'); // picker
     await page.getByTestId('profile-edison').click();

@@ -1,20 +1,28 @@
-/* Round 11: profile avatars — Microsoft Fluent Emoji 3D on Netflix-style tiles (shared/avatars.ts). The emoji fills 70 %
-   of a rounded-square tile; the tile's background is the avatar's own radial gradient (set inline from the catalog).
-   Every avatar — and an uploaded photo — has the same circular shape everywhere. */
+/* Round 20: profile avatars — a title's TMDB poster filling a circular tile (shared/avatars.ts). The tile's own gradient and
+   the title's initials sit underneath until the poster is there. An uploaded photo has the same shape. */
 
-.avatar-tile.avatar-fluent {
-  display: block;
+.avatar-tile.avatar-poster {
+  display: grid;
+  place-items: center;
   position: relative;
   overflow: hidden;
   flex: none;
+  color: #fff;
+  container-type: size;
 }
-.avatar-tile.avatar-fluent > img {
+.avatar-tile.avatar-poster > .avatar-initials {
+  font-weight: 700;
+  font-size: 36cqw;
+  letter-spacing: 0.02em;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+}
+.avatar-tile.avatar-poster > img {
   position: absolute;
-  left: 15%;
-  top: 15%;
-  width: 70%;
-  height: 70%;
-  object-fit: contain;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 30%;
 }
 .avatar-tile,
 .avatar-img,
@@ -164,4 +172,16 @@ html.kbd .avatar-search.is-focused,
     min-width: 0;
     width: 100%;
   }
+}
+
+/* series headings between the groups of the "All" grid */
+.avatar-picker .avatar-series {
+  grid-column: 1 / -1;
+  margin: 1.2rem 0 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.avatar-picker .avatar-series:first-child {
+  margin-top: 0;
 }

@@ -255,7 +255,7 @@ export interface Profile {
   id: string;
   name: string;
   avatarSeed: string;
-  /** an avatar id from shared/avatar-catalog.json (Fluent Emoji 3D); falls back to one derived from the name */
+  /** an avatar id from shared/avatar-catalog.json (a TMDB title poster); falls back to one derived from the name */
   avatar?: string;
   /** an uploaded picture (stored as the Jellyfin user image) */
   image?: ImageRef;

@@ -28,29 +28,6 @@ export function libassAssets(): Plugin {
   };
 }
 
-// Round 11: the avatar art (Fluent Emoji 3D WebPs in web/public/avatars/fluent/, see scripts/fetch-avatars.mjs). The main
-// build serves them from the public dir; the Tizen package has no public dir, so they are emitted next to index.html;
-// the single-file demo inlines them as data URLs. The app asks `virtual:evsiu-avatar-art` (web/src/art/avatarSrc.ts).
-const AVATAR_DIR = fileURLToPath(new URL('./public/avatars/fluent/', import.meta.url));
-export function avatarArt(mode: 'public' | 'emit' | 'inline'): Plugin {
-  const VID = 'virtual:evsiu-avatar-art';
-  const files = () => readdirSync(AVATAR_DIR).filter((f) => f.endsWith('.webp'));
-  return {
-    name: 'evsiu-avatar-art',
-    resolveId: (id) => (id === VID ? `\0${VID}` : undefined),
-    load(id) {
-      if (id !== `\0${VID}`) return undefined;
-      if (mode !== 'inline') return 'export default null;';
-      const map: Record<string, string> = {};
-      for (const f of files()) map[f] = `data:image/webp;base64,${readFileSync(AVATAR_DIR + f).toString('base64')}`;
-      return `export default ${JSON.stringify(map)};`;
-    },
-    generateBundle() {
-      if (mode === 'emit') for (const f of files()) this.emitFile({ type: 'asset', fileName: `avatars/fluent/${f}`, source: readFileSync(AVATAR_DIR + f) });
-    },
-  };
-}
-
 // Round 8 bundle diet, shared by the main, demo and Tizen builds:
 //  - lodash-es → web/src/vendor/lodash-lite.ts: norigin-spatial-navigation imports 12 lodash functions, and the real
 //    sortBy/filter/findKey pull lodash's whole iteratee machinery (112 KB of the entry chunk)
@@ -95,7 +72,7 @@ export function preloadHints(): Plugin {
 export default defineConfig({
   root,
   base: process.env.BASE ?? '/',
-  plugins: [react(), libassAssets(), preloadHints(), avatarArt('public')],
+  plugins: [react(), libassAssets(), preloadHints()],
   resolve: { alias: resolveAliases },
   // Tizen 6.5 ≈ Chromium 85 is the oldest engine we ship to (see postcss-compat.mjs and tests/unit/compat.test.ts)
   css: { postcss: { plugins: [compat()] } },

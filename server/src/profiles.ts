@@ -8,11 +8,8 @@
 //   Seerr      the matching Seerr user (import-from-jellyfin) and its request quotas
 //   BFF state  avatar id + version, limits as set here, who created it and when, invite codes (hashed), the audit trail
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { UserDto, UserPolicy } from '@jellyfin/sdk/lib/generated-client/models/index.js';
-import { AVATAR_ART_SCALE, avatarBackgroundSvg, avatarEntry, defaultAvatarFor, normalizeAvatarInput, resolveAvatarId, squircleMaskSvg } from '../../shared/avatars';
+import { avatarBackgroundSvg, avatarEntry, avatarInitials, defaultAvatarFor, normalizeAvatarInput, resolveAvatarId, squircleMaskSvg } from '../../shared/avatars';
 import type { AdminProfile, CreatedInvite, Invite, InvitePublic, NewProfileInput, Profile, ProfileLimits, ProfilePatch, RedeemInput } from '../../shared/types';
 import type { LedgerExport } from '../../shared/ledger';
 import type { Config } from './config';
@@ -88,7 +85,7 @@ export class ProfileAdmin {
     private jf: JellyfinAdapter,
     private seerr: SeerrClient | null,
     private state: StateDb,
-    private render: (avatarId: string) => Promise<Buffer> = (id) => renderAvatarPng(id, cfg.webDir),
+    private render: (avatarId: string) => Promise<Buffer> = (id) => renderAvatarPng(id),
     private now: () => number = Date.now,
     private warn: ProfileWarn = (msg, detail) => console.warn(msg, detail ?? ''),
   ) {}
@@ -427,26 +424,22 @@ export function withMeta(p: Profile, u: UserDto, m?: ProfileMeta): Profile {
   return { ...p, avatar: resolveAvatarId(m?.avatar, p.name), image, avatarVersion: m?.avatarVer ?? 0 };
 }
 
-/** where the avatar WebPs are: the built app (WEB_DIR), else the source tree (dev, tests) */
-export function avatarArtPath(file: string, webDir?: string): string {
-  const dirs = [webDir && join(webDir, 'avatars/fluent'), fileURLToPath(new URL('../../web/public/avatars/fluent', import.meta.url))].filter(Boolean) as string[];
-  for (const d of dirs) if (existsSync(join(d, file))) return join(d, file);
-  throw new Error(`avatar art ${file} not found (looked in ${dirs.join(', ')})`);
-}
-
 /**
- * The avatar tile as a 512 × 512 PNG for the Jellyfin user image — the same tile the app draws: the radial gradient
- * in the avatar's two colours, the emoji WebP at 70 % in the middle, the rounded-square corners cut away.
+ * The avatar tile as a 512 × 512 PNG for the Jellyfin user image — the same tile the app draws: the title's poster filling a
+ * rounded square, or (no poster: demo, offline, TMDB token unset) the avatar's gradient with the title's initials.
  */
-export async function renderAvatarPng(avatarId: string, webDir?: string): Promise<Buffer> {
+export async function renderAvatarPng(avatarId: string, poster?: (e: NonNullable<ReturnType<typeof avatarEntry>>) => Promise<Buffer | undefined>): Promise<Buffer> {
   const e = avatarEntry(avatarId);
   if (!e) throw new Error(`unknown avatar ${avatarId}`);
   const { default: sharp } = await import('sharp');
   const size = 512;
-  const art = Math.round(size * AVATAR_ART_SCALE);
-  const emoji = await sharp(readFileSync(avatarArtPath(e.file, webDir))).resize(art, art, { kernel: 'lanczos3' }).png().toBuffer();
-  const off = Math.round((size - art) / 2);
-  const tile = await sharp(Buffer.from(avatarBackgroundSvg(e, size))).composite([{ input: emoji, left: off, top: off }]).png().toBuffer();
-  // the emoji never reaches the corners, but cut them anyway so the tile is exactly the squircle
+  const art = await poster?.(e).catch(() => undefined);
+  let tile: Buffer;
+  if (art) {
+    tile = await sharp(art).resize(size, size, { fit: 'cover', position: 'attention' }).png().toBuffer();
+  } else {
+    const text = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}"><text x="50%" y="50%" dy=".35em" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-weight="700" font-size="${Math.round(size * 0.34)}" fill="#fff" fill-opacity=".92">${avatarInitials(e.label).replace(/[<>&]/g, '')}</text></svg>`;
+    tile = await sharp(Buffer.from(avatarBackgroundSvg(e, size))).composite([{ input: Buffer.from(text) }]).png().toBuffer();
+  }
   return sharp(tile).composite([{ input: Buffer.from(squircleMaskSvg(size)), blend: 'dest-in' }]).png().toBuffer();
 }

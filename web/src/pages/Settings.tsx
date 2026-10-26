@@ -12,8 +12,6 @@ import { forgetServer, savedServer } from '../app/ServerSetup';
 import { Icon } from '../components/Icon';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { ProfileAvatar } from '../components/Avatar';
-// round 11: the avatar art's license (Microsoft Fluent Emoji, MIT), shown under About & licenses
-import FLUENT_LICENSE from '../../../LICENSES/fluentui-emoji.txt?raw';
 import { notificationPath } from '../../../shared/links';
 // the round-5 sections (sharing / invites, history, security) are their own chunk, loaded when Settings opens
 const Round5Sections = lazy(() =>
@@ -166,16 +164,12 @@ export default function SettingsPage() {
       <section className="settings-section about-credits" id="about" data-testid="licenses">
         <h2 className="row-title">About &amp; licenses</h2>
         <p className="small muted" data-testid="avatar-credits">
-          Avatar artwork: Microsoft Fluent Emoji — Copyright (c) Microsoft Corporation. MIT License ·{' '}
-          <a href="https://github.com/microsoft/fluentui-emoji" target="_blank" rel="noreferrer">
-            github.com/microsoft/fluentui-emoji
+          Posters, logos, previews and profile pictures come from TMDB. This product uses the TMDB API but is not endorsed or certified by{' '}
+          <a href="https://www.themoviedb.org" target="_blank" rel="noreferrer">
+            TMDB
           </a>
-          . Bundled with the app.
+          . Nothing is stored on the server except small ids.
         </p>
-        <details className="small muted license-text">
-          <summary>License text</summary>
-          <pre>{FLUENT_LICENSE}</pre>
-        </details>
       </section>
       <section className="settings-section mono muted">
         <p>

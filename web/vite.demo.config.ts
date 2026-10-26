@@ -4,7 +4,7 @@ import { viteSingleFile } from 'vite-plugin-singlefile';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import compat from './postcss-compat.mjs';
-import { avatarArt, resolveAliases } from './vite.config';
+import { resolveAliases } from './vite.config';
 
 // Single self-contained HTML (MockSource only, hash router, media + fonts inlined) for a click-through demo.
 export default defineConfig({
@@ -13,7 +13,6 @@ export default defineConfig({
   plugins: [
     react(),
     viteSingleFile({ removeViteModuleLoader: true }),
-    avatarArt('inline'),
     {
       name: 'evsiu-demo-html',
       transformIndexHtml: (html) =>

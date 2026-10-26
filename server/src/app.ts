@@ -19,7 +19,10 @@ import { JellyfinAdapter } from './jellyfin';
 import { Warmer, warmConfigFromEnv } from './warm';
 import { SeerrClient, seerrOptionsFromEnv } from './seerr';
 import { clientIp, inAny, networkOf, RateLimiter } from './ratelimit';
-import { ProfileAdmin } from './profiles';
+import { ProfileAdmin, renderAvatarPng } from './profiles';
+import { AvatarArt } from './avatarart';
+import { AVATAR_CATALOG } from '../../shared/avatars';
+const AVATAR_BY_TMDB = new Map(AVATAR_CATALOG.map((a) => [`${a.kind}:${a.tmdb}`, a]));
 import { KeepTagSync } from './keeptag';
 import { SecretBox } from './totp';
 import { PIN_RE, PinVault } from './pinvault';
@@ -217,7 +220,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   // per-profile (else per-IP) budget for every API call
   app.addHook('onRequest', async (req, reply) => {
     // (media: stream proxy and preview clips — a <video> makes many Range requests per play)
-    if (!req.url.startsWith('/api/') || req.url.startsWith('/api/img') || req.url.startsWith('/api/stream/') || /^\/api\/preview\/[^/]+\/[^/?]+(\?|$)/.test(req.url)) return;
+    if (!req.url.startsWith('/api/') || req.url.startsWith('/api/img') || req.url.startsWith('/api/avatar-art/') || req.url.startsWith('/api/stream/') || /^\/api\/preview\/[^/]+\/[^/?]+(\?|$)/.test(req.url)) return;
     const sid = req.headers[SESSION_HEADER] as string | undefined;
     const who = (sid && catalog.sessions.get(sid)?.userId) || `ip:${ip(req)}`;
     const wait = limiter.take('api', who) || (req.method === 'POST' && (req.url.startsWith(API.request) || req.url.startsWith(API.prewarm)) ? limiter.take('request', who) : 0) || (req.method === 'POST' && req.url.startsWith('/api/play/') ? limiter.take('play', who) : 0);
@@ -540,12 +543,31 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     return { ok: true };
   });
 
+  // round 20: avatars are TMDB posters — only the poster path is remembered (state DB); the picture is never stored
+  const avatarArt = new AvatarArt(catalog.state, cfg.tmdbReadToken, cfg.tmdbApiBase);
+  const avatarPoster = async (e: { kind: 'movie' | 'tv'; tmdb: number }): Promise<Buffer | undefined> => {
+    const path = await avatarArt.poster(e.kind, e.tmdb);
+    if (!path) return undefined;
+    const res = await fetch(`https://image.tmdb.org/t/p/w342${path}`, { signal: AbortSignal.timeout(8000) });
+    return res.ok ? Buffer.from(await res.arrayBuffer()) : undefined;
+  };
+
+  const avatarSigner = new Signer(loadSecret(cfg.cacheDir));
+  // Avatar pictures: the catalog title's TMDB poster, by signed redirect into the image proxy (404 → the tile keeps its initials)
+  app.get<{ Params: { kind: string; id: string } }>('/api/avatar-art/:kind/:id', async (req, reply) => {
+    const { kind, id } = req.params;
+    const e = (kind === 'movie' || kind === 'tv') && /^\d{1,9}$/.test(id) ? AVATAR_BY_TMDB.get(`${kind}:${id}`) : undefined;
+    const path = e ? await avatarArt.poster(e.kind, e.tmdb) : null;
+    if (!path) return reply.code(404).header('Cache-Control', 'public, max-age=300').send({ error: 'no picture' });
+    const src = `tmdb:w342:${path}`;
+    return reply.code(302).header('Cache-Control', 'public, max-age=86400').header('Location', `${API.image}?src=${encodeURIComponent(src)}&sig=${avatarSigner.sign(src)}`).send();
+  });
   // round 5: ledger, hints, Live TV, profiles & invites, keep-while-watching, audit, 2FA
   const secret = loadSecret(cfg.cacheDir);
   const r5 = registerRound5(app, cfg, catalog, {
     session: (req) => session(req),
     ip,
-    admin: new ProfileAdmin(cfg, catalog.jf, catalog.seerr, catalog.state, undefined, undefined, (msg, detail) => app.log.warn(detail ?? {}, msg)),
+    admin: new ProfileAdmin(cfg, catalog.jf, catalog.seerr, catalog.state, (id) => renderAvatarPng(id, avatarPoster), undefined, (msg, detail) => app.log.warn(detail ?? {}, msg)),
     keep: new KeepTagSync(cfg.keepTag, fetchImpl),
     limiter,
     box: new SecretBox(secret),

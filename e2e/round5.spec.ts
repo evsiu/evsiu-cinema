@@ -20,7 +20,7 @@ async function signIn(page: Page) {
 
 const video = (page: Page) => page.evaluate(() => (window as unknown as { __evsiuPlayer?: { video: HTMLVideoElement } }).__evsiuPlayer?.video.currentTime ?? 0);
 
-test('add profile (admin): name, Fluent avatar picked with the D-pad, kids limit, limits → appears on Who’s watching; edit and delete exports the history', async ({ page }) => {
+test('add profile (admin): name, poster avatar picked with the D-pad, kids limit, limits → appears on Who’s watching; edit and delete exports the history', async ({ page }) => {
   await signIn(page);
   await page.goto('/profiles?layout=tv'); // the 10-foot layout: D-pad name keyboard
   await expect(page.getByTestId('profile-add')).toBeVisible();
@@ -33,13 +33,13 @@ test('add profile (admin): name, Fluent avatar picked with the D-pad, kids limit
   await expect(page.getByTestId('name-input')).toHaveValue('B');
   await page.getByTestId('name-input').fill('Juniper');
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  // the picker (round 11): Fluent Emoji 3D by category — on the TV one category at a time; D-pad moves between them, Enter
+  // the picker (round 11): TMDB posters by series — on the TV one category at a time; D-pad moves between them, Enter
   // selects (upload is offered on phones / web, not on the TV)
   await expect(page.getByTestId('avatar-upload')).toHaveCount(0);
   expect(await page.getByTestId('avatar-picker').locator('.avatar-choice').count()).toBeGreaterThanOrEqual(15);
-  await page.getByTestId('avatar-tab-fantasy').click();
-  await page.getByTestId('avatar-woman-elf').click();
-  await expect(page.getByTestId('avatar-woman-elf')).toHaveClass(/selected/);
+  await page.getByTestId('avatar-tab-pixar').click();
+  await page.getByTestId('avatar-wall-e').click();
+  await expect(page.getByTestId('avatar-wall-e')).toHaveClass(/selected/);
   // D-pad from the name keyboard down into the picker, one tile right, Enter
   const focusedId = () => page.evaluate(() => document.querySelector('[data-focused="true"]')?.getAttribute('data-testid') ?? '');
   const isTile = (t: string) => /^avatar-(?!tab-|search|upload|remove)/.test(t);
@@ -95,7 +95,7 @@ test('invite: admin creates a one-time code (QR + link) → onboarding without a
   await page.getByTestId('invite-next').click();
   await expect(page.getByTestId('avatar-picker')).toBeVisible();
   await page.getByTestId('avatar-tab-all').click();
-  await page.getByTestId('avatar-artist-palette').click();
+  await page.getByTestId('avatar-coco').click();
   await shot(page, 'r5-invite');
   await page.getByTestId('invite-next').click();
   await page.getByTestId('invite-create-nopin').click();

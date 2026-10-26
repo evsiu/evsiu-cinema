@@ -54,6 +54,8 @@ export interface ResolvedPreview {
   resolvedAt: number;
   ms: number;
 }
+/** previews below this are never played from the muxer (blurry when scaled up) */
+export const MIN_PREVIEW_HEIGHT = Math.max(0, Number(process.env.PREVIEW_MIN_HEIGHT ?? 480));
 export type FailKind = 'bot' | 'unavailable' | 'error' | 'timeout' | 'limited';
 
 /** the player clients tried in order: web_embedded gives 1080p avc + AAC from this NAS's CGNAT IP; mweb only 360p */
@@ -774,6 +776,8 @@ export class PreviewService {
       return { ready: false, kind: 'youtube', state: this.resolver.state(t.key!) };
     }
     const v = this.pickVariant(r, maxHeight);
+    // a 360p fallback (mweb) is a blurry preview on a big screen: say "not ready" and the app shows the still / embed instead
+    if (v.height < MIN_PREVIEW_HEIGHT) return { ready: false, kind: 'youtube', state: 'failed' };
     const ck = `${t.key}:${v.height}`;
     if (prebuffer) this.muxer.prebuffer(ck, r, v);
     return {
@@ -845,7 +849,9 @@ export function registerPreviews(app: FastifyInstance, cfg: Config, catalog: Liv
   app.decorate('previews', svc);
   app.addHook('onClose', async () => svc.stop());
   const lanOf = (req: FastifyRequest) => !deps.tunnel(req) && networkOf(deps.ip(req), cfg.lanCidrs) === 'lan';
-  const maxHeight = (req: FastifyRequest) => (lanOf(req) ? 1080 : 720);
+  // round 20: 1080p copy-mux everywhere by default (the best H.264 YouTube serves a guest); a remote device may be capped lower
+  const REMOTE_MAX = Math.min(1080, Math.max(360, Number(process.env.PREVIEW_REMOTE_MAX_HEIGHT) || 1080));
+  const maxHeight = (req: FastifyRequest) => (lanOf(req) ? 1080 : REMOTE_MAX);
   const blocked = (req: FastifyRequest) => deps.tunnel(req) && cfg.tunnelStreaming === 'block';
   const KIND = /^(movie|show|tv)$/;
 

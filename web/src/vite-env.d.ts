@@ -8,8 +8,3 @@ interface ImportMetaEnv {
   readonly VITE_SERVER_SETUP?: '1';
 }
 declare module '@jellyfin/libass-wasm';
-/** round 11: avatar art as data URLs (single-file demo) or null (served from avatars/fluent/) — web/vite.config.ts */
-declare module 'virtual:evsiu-avatar-art' {
-  const art: Record<string, string> | null;
-  export default art;
-}

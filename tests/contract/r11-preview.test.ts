@@ -67,6 +67,9 @@ function boxes(b: Buffer): string[] {
   return out;
 }
 
+// the default is 1080p for everyone; this file exercises the remote cap
+process.env.PREVIEW_REMOTE_MAX_HEIGHT = '720';
+
 describe('GET /api/preview (server-direct trailer clips)', () => {
   let app: Awaited<ReturnType<typeof buildApp>>['app'];
   let catalog: LiveCatalog;

@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  Fragment,
   useRef,
   useState,
   type ReactNode,
@@ -302,7 +303,7 @@ export function rememberAvatar(id: string) {
 }
 
 /**
- * Round 11: the avatar picker — Microsoft Fluent Emoji 3D (shared/avatar-catalog.json). Category tabs (All, Recently
+ * Round 20: the avatar picker — TMDB title posters grouped by series (shared/avatar-catalog.json). Category tabs (All, Recently
  * used, each category), a search over names and keywords, a large grid of tiles (lazy-loaded images) with the current
  * one marked, and "Upload a photo" (the crop flow) / "Remove photo". Mouse, touch and the D-pad (tabs → grid → actions).
  */
@@ -426,9 +427,11 @@ export function AvatarPicker({
         )}
         {shown.map((e, i) => {
           const sel = !image && current === e.id;
+          const heading = tab === "all" && !q.trim() && (i === 0 || shown[i - 1]!.category !== e.category);
           return (
+            <Fragment key={e.id}>
+            {heading && <h3 className="avatar-series" data-testid={`avatar-series-${tabKey(e.category)}`}>{e.category}</h3>}
             <Focusable
-              key={e.id}
               focusKey={`${focusPrefix}-${e.id}`}
               className={`avatar-choice fx${sel ? " selected" : ""}`}
               onEnter={() => pick(e.id)}
@@ -444,6 +447,7 @@ export function AvatarPicker({
                 </span>
               )}
             </Focusable>
+            </Fragment>
           );
         })}
         {!shown.length && (

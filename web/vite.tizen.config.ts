@@ -2,7 +2,7 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 import compat from './postcss-compat.mjs';
-import { avatarArt, libassAssets, resolveAliases } from './vite.config';
+import { libassAssets, resolveAliases } from './vite.config';
 
 // Packaged Samsung TV app: a CLASSIC (non-module) single bundle, syntax lowered to Chromium 85 (Tizen 6.5).
 // Module scripts loaded from file:// are blocked as cross-origin in Chromium, and a packaged widget is file://-like,
@@ -25,7 +25,7 @@ function classicScript(): Plugin {
 export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
   base: './',
-  plugins: [react(), libassAssets(), classicScript(), avatarArt('emit')],
+  plugins: [react(), libassAssets(), classicScript()],
   resolve: { alias: resolveAliases },
   css: { postcss: { plugins: [compat()] } },
   define: {
