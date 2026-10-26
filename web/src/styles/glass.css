@@ -34,8 +34,6 @@
   backdrop-filter: var(--lg-blur);
   border: 0;
 }
-html.lg-refract .chip:not(.on),
-html.lg-refract .btn:not(.btn-primary):not(.btn-capsule),
 html.lg-refract .sg-rail,
 html.lg-refract .sg-seg,
 html.lg-refract .gp-seg,
