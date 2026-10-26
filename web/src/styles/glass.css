@@ -59,3 +59,11 @@ html.glass-lite .sg-card, html.glass-lite .sn-card, html.glass-lite .gp-panel, h
 @media (prefers-reduced-transparency: reduce) {
   .chip:not(.on), .btn:not(.btn-primary):not(.btn-capsule), .sg-rail, .sg-seg, .gp-seg, .sg-card, .sn-card, .gp-panel, .gp-recap, .st-row, .modal, .toast, .tabbar { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(44, 46, 56, 0.94); }
 }
+
+/* Search: stacked groups, each a single scrolling chip row (no wrapped walls of chips) */
+.search-recent { flex-direction: column !important; align-items: stretch !important; gap: 0.9rem !important; }
+.search-chips-group { min-width: 0; }
+.search-chips-group .side-h { display: flex; align-items: baseline; gap: 0.8rem; margin-bottom: 0.45rem; white-space: nowrap; }
+.search-chips-group .chips { display: flex; flex-wrap: nowrap; gap: 0.5rem; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; }
+.search-chips-group .chips::-webkit-scrollbar { display: none; }
+.search-chips-group .chip { flex: none; }
