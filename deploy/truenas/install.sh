@@ -4,7 +4,7 @@
 # Idempotent: re-running rebuilds the image from the newest source tarball and redeploys the app.
 # It never prints a secret. Keys go into /mnt/apps/appdata/evsiu-cinema/app.env (0600, owner apps 568).
 set -euo pipefail
-echo "evsiu Cinema installer r7 (2026-10-17)"
+echo "evsiu Cinema installer r9 (2026-10-26)"
 
 BASE=/mnt/apps/appdata/evsiu-cinema
 INCOMING=/mnt/tank/backups/incoming
@@ -12,6 +12,8 @@ INCOMING=/mnt/tank/backups/incoming
 TARBALL=$(find "$INCOMING" -maxdepth 1 -name "evsiu-cinema-src*.tar.gz" -printf "%T@ %p\n" 2>/dev/null | sort -rn | head -1 | cut -d" " -f2-)
 APP=evsiu-cinema
 PORT=""
+# the build's name: evsiu-cinema-src-<commit>.tar.gz → <commit>, shown by /api/config so you can tell which build is running
+VERSION=$(basename "${TARBALL:-x}" | sed -n 's/^evsiu-cinema-src-\(.*\)\.tar\.gz$/\1/p'); VERSION=${VERSION:-dev}
 
 say() { printf '\n\033[1;36m== %s\033[0m\n' "$*"; }
 die() { printf '\n\033[1;31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
@@ -28,7 +30,7 @@ if [ -n "$TARBALL" ] && [ -f "$TARBALL" ]; then
   rm -rf "$BASE/src" && mv "$BASE/src.new" "$BASE/src"
 fi
 [ -f "$BASE/src/Dockerfile" ] || die "no source: copy evsiu-cinema-src.tar.gz into \\\\192.168.12.90\\backups\\incoming"
-echo "source ok: $(sha256sum "$TARBALL" 2>/dev/null | cut -c1-12)"
+echo "source ok: $(sha256sum "$TARBALL" 2>/dev/null | cut -c1-12) (build $VERSION)"
 
 # Fire TV / Android TV app: the newest evsiu-cinema-firetv-*.apk dropped into incoming is served at /get/firetv
 APK=$(find "$INCOMING" -maxdepth 1 -name "evsiu-cinema-firetv-*.apk" -printf "%T@ %p\n" 2>/dev/null | sort -rn | head -1 | cut -d" " -f2-)
@@ -134,6 +136,7 @@ services:
       VFS_CACHE_MAX_GB: "200"
       MAINTAINERR_URL: http://192.168.12.90:6246
       SPORTARR_URL: http://192.168.12.90:1867
+      APP_VERSION: "__EVSIU_VERSION__"
       PUBLIC_URL: https://cinema.evsiu.com
       SERVER_NAME: evsiu
       TRUSTED_PROXIES: 192.168.12.90/32,172.16.0.0/12,127.0.0.0/8
@@ -181,10 +184,10 @@ for p in $current 8473 8474 8475 8490 9473; do
 done
 [ -n "$PORT" ] || die "no free port among 8473-8475, 8490, 9473"
 echo "host port: $PORT"
-payload=$(python3 - "$COMPOSE" "$APP" "$PORT" <<'PY'
+payload=$(python3 - "$COMPOSE" "$APP" "$PORT" "$VERSION" <<'PY'
 import json, sys
 import os, re
-text = open(sys.argv[1]).read().replace("__EVSIU_PORT__", sys.argv[3])
+text = open(sys.argv[1]).read().replace("__EVSIU_PORT__", sys.argv[3]).replace("__EVSIU_VERSION__", sys.argv[4])
 # the on-demand mount only exists after ondemand-install.sh; without it, drop the binds (rslave needs a live shared mount)
 if not os.path.ismount("/mnt/apps/appdata/evsiu-ondemand/mount"):
     text = re.sub(r"\n\s*- type: bind[^\n]*\n(?:\s{8,}[^\n]*\n)*?\s*propagation: rslave", "", text)

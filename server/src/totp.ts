@@ -69,7 +69,7 @@ export function newSecret(): Buffer {
   return randomBytes(20);
 }
 
-export function otpauthUri(secret: Buffer, account: string, issuer = 'Lumen'): string {
+export function otpauthUri(secret: Buffer, account: string, issuer = 'evsiu Cinema'): string {
   return `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(account)}?secret=${base32Encode(secret)}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
 }
 

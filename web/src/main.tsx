@@ -68,7 +68,7 @@ function start(source: CinemaSource) {
   }), 2500);
 }
 
-// while the BFF doesn't answer (slow start, restart, 5xx): "Reconnecting to Lumen…" instead of demo data
+// while the BFF doesn't answer (slow start, restart, 5xx): "Reconnecting to evsiu…" instead of demo data
 let waitRoot: ReturnType<typeof createRoot> | null = null;
 const onWaiting = (w: BootWaiting) => {
   waitRoot ??= createRoot(document.getElementById('root')!);

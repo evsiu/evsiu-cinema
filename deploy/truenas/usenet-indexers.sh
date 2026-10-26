@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Lumen — add your Usenet (Newznab) indexers to Prowlarr, test each, and let Prowlarr sync them to Sonarr / Radarr / Sportarr.
+# evsiu Cinema — add your Usenet (Newznab) indexers to Prowlarr, test each, and let Prowlarr sync them to Sonarr / Radarr / Sportarr.
 # Run as root on TrueNAS:
 #   bash /mnt/tank/backups/incoming/evsiu-usenet-indexers.sh            # dry run: shows what it would add
 #   bash /mnt/tank/backups/incoming/evsiu-usenet-indexers.sh --apply    # adds them

@@ -142,7 +142,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   if (t.kind === 'show' && nextEp) playLabel += ` S${nextEp.season} E${nextEp.number}`;
   const runtimeSec = (nextEp?.runtimeMin ?? t.runtimeMin ?? 0) * 60;
 
-  // Lumen streams on demand: there is no "Get" / download step. Opening or focusing a title never requests anything;
+  // evsiu Cinema streams on demand: there is no "Get" / download step. Opening or focusing a title never requests anything;
   // Play on one that isn't on the NAS yet goes straight to the Preparing screen (the load / offload system).
   useInitialFocus('TITLE-play', [t.id]);
   // round 11: the trailer crossfades into the backdrop after 1 s with focus (or the pointer) in the hero — at once,

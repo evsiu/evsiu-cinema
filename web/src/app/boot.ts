@@ -7,7 +7,7 @@
 //     back-off until /api/config answers; its `mode` decides (MODE=mock answers `mock`, which is authoritative).
 //   - `want: 'auto'` (dev server, static hosting): the same, except an answer that is clearly not a BFF — a 404 (or any
 //     4xx) without a JSON body, or a 2xx that isn't JSON (a static host's index.html fallback) — means mock.
-// Network errors, timeouts and 5xx are "unreachable" → keep retrying and show "Reconnecting to Lumen…".
+// Network errors, timeouts and 5xx are "unreachable" → keep retrying and show "Reconnecting to evsiu…".
 import type { ConfigResponse } from '../../../shared/api';
 
 export type BootProbe = { kind: 'bff'; mode: ConfigResponse['mode'] } | { kind: 'no-bff'; status: number } | { kind: 'unreachable'; reason: string };
@@ -71,7 +71,7 @@ async function probeOnce(url: string, fetchImpl: typeof fetch): Promise<BootProb
   }
 }
 
-/** ask /api/config until it decides; calls onWaiting before each retry (the "Reconnecting to Lumen…" screen) */
+/** ask /api/config until it decides; calls onWaiting before each retry (the "Reconnecting to evsiu…" screen) */
 export async function resolveMode(url: string, want: BootWant, deps: ResolveDeps = {}): Promise<'mock' | 'live'> {
   const fetchImpl = deps.fetchImpl ?? fetch;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
@@ -80,7 +80,7 @@ export async function resolveMode(url: string, want: BootWant, deps: ResolveDeps
     const d = bootDecision(want, probe);
     if (d !== 'retry') return d;
     const why = probe.kind === 'unreachable' ? probe.reason : probe.kind === 'no-bff' ? `HTTP ${probe.status}` : 'unexpected answer';
-    if (deps.maxAttempts && attempt >= deps.maxAttempts) throw new Error(`Lumen server unreachable (${why})`);
+    if (deps.maxAttempts && attempt >= deps.maxAttempts) throw new Error(`evsiu Cinema server unreachable (${why})`);
     const nextInMs = BOOT_BACKOFF_MS[Math.min(attempt - 1, BOOT_BACKOFF_MS.length - 1)];
     deps.onWaiting?.({ attempt, nextInMs, reason: why });
     await sleep(nextInMs);

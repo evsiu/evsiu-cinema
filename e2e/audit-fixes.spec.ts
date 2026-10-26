@@ -1,4 +1,4 @@
-// Audit fixes (2026-10-17) in the browser, mock mode: "Reconnecting to Lumen…" instead of the demo when /api/config
+// Audit fixes (2026-10-17) in the browser, mock mode: "Reconnecting to evsiu…" instead of the demo when /api/config
 // fails, the PIN pad (4–8 digits, OK), Manage profiles as a scoped admin elevation (the viewer stays), Sports cards
 // that aren't on the NAS say so instead of opening a broken player.
 import { expect, test, type Page } from '@playwright/test';
@@ -9,7 +9,7 @@ async function fresh(page: Page) {
   await page.goto('/profiles?mockSpeed=6');
 }
 
-test('a failing /api/config shows "Reconnecting to Lumen…" and continues on its own (never silently the demo)', async ({ page }) => {
+test('a failing /api/config shows "Reconnecting to evsiu…" and continues on its own (never silently the demo)', async ({ page }) => {
   let n = 0;
   await page.route('**/api/config', async (route) => {
     if (n++ < 2) return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'starting' }) });
@@ -17,7 +17,7 @@ test('a failing /api/config shows "Reconnecting to Lumen…" and continues on it
   });
   await page.goto('/profiles');
   await expect(page.getByTestId('boot-reconnecting')).toBeVisible();
-  await expect(page.getByTestId('boot-reconnecting')).toContainText('Reconnecting to Lumen');
+  await expect(page.getByTestId('boot-reconnecting')).toContainText('Reconnecting to evsiu');
   // the BFF answers (MODE=mock here): the app starts by itself
   await expect(page.getByTestId('profile-edison')).toBeVisible({ timeout: 15_000 });
   expect(n).toBeGreaterThanOrEqual(3);

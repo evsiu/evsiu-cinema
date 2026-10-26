@@ -189,6 +189,9 @@
   color: inherit;
   opacity: 0.78;
 }
+.brand-sub {
+  color: var(--ink2);
+}
 
 /* ---------- Top 10: Apple TV numerals beside the poster ---------- */
 /* A solid Jost numeral to the left of each poster, the poster overlapping its right edge — legible at a glance, the

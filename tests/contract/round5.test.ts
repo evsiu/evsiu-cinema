@@ -367,7 +367,7 @@ describe('RAM head store + PlaybackInfo cache', () => {
 describe('admin 2FA (TOTP)', () => {
   it('enrol with a QR / secret; admin actions then need a fresh code per session; replayed codes fail; wrong codes are rate-limited', async () => {
     const setup = (await app.inject({ method: 'POST', url: '/api/2fa/setup', headers: H() })).json() as { secret: string; uri: string; qrSvg: string };
-    expect(setup.uri).toMatch(/^otpauth:\/\/totp\/Lumen:Edison%40Lumen\?secret=[A-Z2-7]+&issuer=Lumen/);
+    expect(setup.uri).toMatch(/^otpauth:\/\/totp\/evsiu%20Cinema:Edison%40evsiu\?secret=[A-Z2-7]+&issuer=evsiu%20Cinema/);
     expect(setup.qrSvg).toMatch(/^<svg/);
     const key = base32Decode(setup.secret);
     expect((await app.inject({ method: 'POST', url: '/api/2fa/confirm', headers: H(), payload: { code: '000000' } })).statusCode).toBe(400);

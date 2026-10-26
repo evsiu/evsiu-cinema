@@ -78,7 +78,7 @@ export function useAdminCall(): {
       note={
         source.mode === "mock"
           ? "Demo code: 246810"
-          : "Open your authenticator app and enter the code for Lumen."
+          : "Open your authenticator app and enter the code for evsiu Cinema."
       }
       onCancel={() => {
         pending?.resolve(false);
@@ -1214,7 +1214,8 @@ export function InvitePage() {
       <div className="invite-card glass glass-dark">
         <div className="profiles-brand">
           <span className="brand-seal" aria-hidden="true" />
-          <span className="brand-word">Lumen</span>
+          <span className="brand-word">evsiu</span>
+          <span className="brand-sub">Cinema</span>
         </div>
         {step === "code" && (
           <>
@@ -1254,7 +1255,7 @@ export function InvitePage() {
         {step !== "code" && step !== "done" && (
           <>
             <h1 className="invite-title">
-              Welcome to {info?.serverName ?? "Lumen"}
+              Welcome to {info?.serverName ?? "evsiu"}
             </h1>
             <p className="muted center">
               {info?.label ? `Invite: ${info.label}. ` : ""}Make a profile of
@@ -1797,7 +1798,7 @@ export function HistorySection() {
     >
       <h2 className="row-title">Watch history</h2>
       <p className="muted">
-        Where you are in every film and episode is kept by Lumen itself
+        Where you are in every film and episode is kept by evsiu Cinema itself
         (by TMDB / TVDB id), so it survives a title being removed from the NAS
         and requested again — and it’s written back to Jellyfin for its own
         apps.

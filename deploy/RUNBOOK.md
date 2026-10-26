@@ -305,7 +305,7 @@ want. Back: the same three edits in reverse.
 Usenet streams from articles on demand: nothing is downloaded to disk. Torrents are kept only as a fallback until a Usenet title has played.
 
 1. Buy a primary provider and a backup on a **different backbone** (see the guide for plans and prices).
-2. TrueNAS shell, as root: `bash /mnt/tank/backups/incoming/evsiu-install-r8.sh` (app update), then
+2. TrueNAS shell, as root: `bash /mnt/tank/backups/incoming/evsiu-install-r9.sh` (app update), then
    `bash /mnt/tank/backups/incoming/evsiu-ondemand-install-r1.sh --usenet` (asks for the provider host, port, user, password, connections; the
    password is read hidden and checked against the provider before anything is configured).
 3. Put your indexer API keys in the root-only file `/mnt/apps/appdata/evsiu-cinema/indexers.env` (`NZBGEEK_KEY=...`, one per line), then

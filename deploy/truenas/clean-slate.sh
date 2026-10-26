@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Lumen — clean slate: remove every movie and show from the NAS library so cinema.evsiu.com starts empty.
+# evsiu Cinema — clean slate: remove every movie and show from the NAS library so cinema.evsiu.com starts empty.
 #   bash /mnt/tank/backups/incoming/evsiu-clean-slate.sh            # DRY RUN: counts and sizes, deletes nothing
 #   bash /mnt/tank/backups/incoming/evsiu-clean-slate.sh --apply    # asks you to type DELETE ALL, then does it
 # Run as root on the TrueNAS shell.

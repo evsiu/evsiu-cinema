@@ -104,7 +104,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     kidsMaxCert: env.KIDS_MAX_CERT ?? 'PG',
     deviceId: env.DEVICE_ID ?? 'evsiu-cinema-bff',
     version: env.APP_VERSION ?? '0.1.0',
-    serverName: env.SERVER_NAME ?? 'Lumen',
+    serverName: env.SERVER_NAME ?? 'evsiu',
     corsOrigins: (env.CORS_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
     library4kPaths: (env.LIBRARY_4K_PATHS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
     tunnelStreaming: env.TUNNEL_STREAMING === 'allow' ? 'allow' : 'block',
