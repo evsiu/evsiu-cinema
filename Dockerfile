@@ -48,6 +48,8 @@ COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/server/dist ./server/dist
 COPY --from=build /app/dist/web ./dist/web
+COPY --from=build /app/scripts/verify-avatars.mjs ./scripts/verify-avatars.mjs
+COPY --from=build /app/shared/avatar-catalog.json ./shared/avatar-catalog.json
 RUN mkdir -p /cache && chown -R node:node /cache
 # the image proxy needs sharp's linux-musl binary (resize + AVIF/WebP): fail the build if it can't load and encode
 RUN node -e "import('sharp').then(({default:s})=>s({create:{width:8,height:8,channels:3,background:'#123'}}).avif().toBuffer()).then(b=>console.log('sharp ok',b.length)).catch(e=>{console.error('sharp broken:',e.message);process.exit(1)})"
