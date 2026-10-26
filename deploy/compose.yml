@@ -634,6 +634,12 @@ services:
       DEFAULT_REMOTE_MBPS: "8"
       LINE_MBPS: "223"
       USENET_CONNECTIONS: ${USENET_CONNECTIONS:-20}
+      IPTV_ORG: ${IPTV_ORG:-off}                          # live TV channels from iptv-org (deploy/SETTINGS.md)
+      IPTV_COUNTRIES: ${IPTV_COUNTRIES:-}
+      IPTV_LANGUAGES: ${IPTV_LANGUAGES:-}
+      IPTV_EXCLUDE: ${IPTV_EXCLUDE:-}
+      IPTV_MAX: ${IPTV_MAX:-}
+      IPTV_EPG_URL: ${IPTV_EPG_URL:-}
     tmpfs:
       - /heads-pinned:size=${HEADSTORE_PINNED_GB:-2}g,mode=0700,uid=${PUID:-568},gid=${PGID:-568}
     volumes:

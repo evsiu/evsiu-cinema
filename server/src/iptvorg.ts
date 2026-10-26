@@ -30,10 +30,10 @@ export function iptvConfigFromEnv(env: NodeJS.ProcessEnv, port: number): IptvCon
   const list = (v: string | undefined, up = false) => (v ?? '').split(',').map((s) => s.trim()).filter(Boolean).map((s) => (up ? s.toUpperCase() : s.toLowerCase()));
   return {
     enabled: /^(1|on|true|yes)$/i.test(env.IPTV_ORG ?? ''),
-    countries: list(env.IPTV_COUNTRIES ?? 'US', true),
+    countries: list(env.IPTV_COUNTRIES || 'US', true),
     languages: list(env.IPTV_LANGUAGES),
-    excludeCategories: list(env.IPTV_EXCLUDE ?? 'religious,shop,legislative'),
-    maxChannels: Math.max(10, Number(env.IPTV_MAX ?? 700)),
+    excludeCategories: list(env.IPTV_EXCLUDE || 'religious,shop,legislative'),
+    maxChannels: Math.max(10, Number(env.IPTV_MAX || 700)),
     selfUrl: (env.IPTV_SELF_URL ?? `http://evsiu-cinema:${port}`).replace(/\/$/, ''),
     epgUrl: env.IPTV_EPG_URL || undefined,
     refreshHours: Math.max(1, Number(env.IPTV_REFRESH_HOURS ?? 24)),
