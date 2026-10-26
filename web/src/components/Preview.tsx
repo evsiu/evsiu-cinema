@@ -22,6 +22,7 @@
 //     outside the box), pointer-events none, and is shown only after ≥ 1.5 s of continuous PLAYING.
 // Sound (Settings → Preview sound, on by default): after the reveal, ramped over 400 ms, when the page has had a user
 // activation (TVs: always); refused → muted, and the toggle stays so one click enables it (saved as the setting).
+import { detectBars, fillTransform } from '../../../shared/letterbox';
 import { useEffect, useRef, useState } from 'react';
 import type { CinemaSource, PreviewStatus, TitleSummary, TrailerRef } from '../../../shared/types';
 import { useApp } from '../app/context';
@@ -54,6 +55,7 @@ export const YT_START_S = 8;
 export const YT_LEAD_S = 1.5;
 /** failed trailer lookups are asked again after this (never cached for the session) */
 export const TRAILER_RETRY_MS = 60_000;
+let fitCanvas: HTMLCanvasElement | undefined;
 const END_FADE_S = 2.5;
 const BUFFER_GIVEUP_MS = 1200;
 const YT_POLL_MS = 250;
@@ -484,7 +486,30 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
   }, [src]); // eslint-disable-line react-hooks/exhaustive-deps
   /** reveal on the first decoded frame: `playing`, then a painted frame (rVFC) or the clock moving */
   const reveal = () => setPhase((p) => (p === 'loading' || p === 'hidden' ? 'on' : p));
+  // letterboxed trailers: sample the frame, zoom (uniformly) to the picture so it fills the tile like the banner does
+  const fitDone = useRef(0);
+  const fitFrame = () => {
+    const v = video.current;
+    if (!v || !v.videoWidth) return;
+    try {
+      const c = (fitCanvas ??= document.createElement('canvas'));
+      c.width = 64;
+      c.height = 36;
+      const g = c.getContext('2d', { willReadFrequently: true });
+      if (!g) return;
+      g.drawImage(v, 0, 0, 64, 36);
+      const d = g.getImageData(0, 0, 64, 36).data;
+      const luma = new Uint8Array(64 * 36);
+      for (let i = 0; i < luma.length; i++) luma[i] = (d[i * 4]! * 0.3 + d[i * 4 + 1]! * 0.59 + d[i * 4 + 2]! * 0.11) | 0;
+      const bars = detectBars(luma, 64, 36);
+      if (!bars) return; // a black / fading frame: ask again a moment later
+      v.style.transform = fillTransform(bars) ?? '';
+    } catch {
+      /* a frame that can't be read (cross-origin) stays as it is */
+    }
+  };
   const onVideoPlaying = () => {
+    fitFrame();
     clearTimeout(buffering.current);
     const v = video.current as (HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number }) | null;
     if (v?.requestVideoFrameCallback) v.requestVideoFrameCallback(() => !v.paused && reveal());
@@ -493,11 +518,13 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
     const v = video.current;
     if (!v) return;
     if (!v.paused && v.currentTime > 0.05) reveal();
+    if (!v.paused && fitDone.current < 2 && v.currentTime > (fitDone.current === 0 ? 1.5 : 4)) (fitDone.current++, fitFrame());
     // the end: a streamed server clip only knows its length when it is complete — use the length the server gave
     const len = src?.kind === 'direct' ? src.clipSec : v.duration;
     if (len && isFinite(len) && len > END_FADE_S * 2 && len - v.currentTime < END_FADE_S) out();
   };
   const onMeta = () => {
+    fitDone.current = 0; // a new clip: look for its bars again
     const v = video.current;
     const at = resumeAt.current;
     if (!v || at === undefined || !src) return;

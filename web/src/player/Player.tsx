@@ -1,4 +1,5 @@
 import { effectivePrefs, withTitlePref } from '../../../shared/title-prefs';
+import { lang2, lang3 } from '../../../shared/quality/audio';
 import type Hls from 'hls.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -474,6 +475,8 @@ function SmartFocus() {
 }
 
 const QUALITY_LABEL: Record<NonNullable<Settings['quality']>, string> = { auto: 'Auto', '1080p': '1080p', '720p': '720p', original: 'Original' };
+/** Auto is the best this device can play; the fixed steps are only offered where the screen can show them */
+const qualityOptions = (maxWidth: number): ('auto' | '1080p' | '720p' | 'original')[] => ['auto', ...(maxWidth >= 1900 ? (['1080p'] as const) : []), '720p', 'original'];
 type Panel = 'quality' | 'tracks' | 'subs' | 'audio' | 'episodes' | 'speed' | 'info' | 'audiofx' | 'sleep' | 'cast' | 'chapters' | 'send' | 'together';
 
 /** Apple's player tab strip (swipe / press Down): each tab opens its panel below the strip */
@@ -531,9 +534,9 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   const [scrub, setScrub] = useState<number | null>(null);
   // this title's own choices (set on its page), else the profile's defaults: audio English, subtitles Off, quality Auto
   const prefs = effectivePrefs(settings, session.titleId);
-  const [sub, setSub] = useState<number>(() => session.subtitleTracks.find((s) => s.language === prefs.subtitleLang)?.index ?? -1);
+  const [sub, setSub] = useState<number>(() => session.subtitleTracks.find((s) => lang3(s.language) === lang3(prefs.subtitleLang))?.index ?? -1);
   // the track the BFF chose (best this device plays, in the profile's language) — Jellyfin's default track otherwise
-  const [audio, setAudio] = useState<number>(session.audioChoice?.index ?? session.audioTracks.find((a) => a.language === prefs.audioLang)?.index ?? session.audioTracks.find((a) => a.isDefault)?.index ?? session.audioTracks[0]?.index ?? 0);
+  const [audio, setAudio] = useState<number>(session.audioChoice?.index ?? session.audioTracks.find((a) => lang3(a.language) === lang3(prefs.audioLang))?.index ?? session.audioTracks.find((a) => a.isDefault)?.index ?? session.audioTracks[0]?.index ?? 0);
   const [rate, setRate] = useState(1);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [stillWatching, setStillWatching] = useState(false);
@@ -1043,7 +1046,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
       seekBy: (d) => voiceRef.current.seekTo((video.current?.currentTime ?? 0) + d),
       seekTo: (t) => voiceRef.current.seekTo(t),
       next: () => voiceRef.current.playNext(false),
-      subtitles: (on) => voiceRef.current.setSub(on ? voiceRef.current.subs.find((x) => x.language === (voiceRef.current.lang || 'en'))?.index ?? voiceRef.current.subs[0]?.index ?? -1 : -1),
+      subtitles: (on) => voiceRef.current.setSub(on ? voiceRef.current.subs.find((x) => lang3(x.language) === lang3(voiceRef.current.lang || 'en'))?.index ?? voiceRef.current.subs[0]?.index ?? -1 : -1),
     });
     return () => setVoicePlayer(null);
   }, []);
@@ -1052,7 +1055,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   const wdtsTimer = useRef<ReturnType<typeof setTimeout>>();
   const whatDidTheySay = () => {
     seekTo((video.current?.currentTime ?? 0) - 10);
-    const pick = session.subtitleTracks.find((s) => s.language === (prefs.subtitleLang === 'off' ? 'en' : prefs.subtitleLang) && s.url) ?? session.subtitleTracks.find((s) => s.url);
+    const pick = session.subtitleTracks.find((s) => lang3(s.language) === lang3(prefs.subtitleLang === 'off' ? 'en' : prefs.subtitleLang) && s.url) ?? session.subtitleTracks.find((s) => s.url);
     if (!pick) return toast('No subtitles for this title');
     const prev = wdts ? (w.__evsiuWdtsPrev as number) : sub;
     w.__evsiuWdtsPrev = prev;
@@ -1066,9 +1069,18 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   };
   useEffect(() => () => clearTimeout(wdtsTimer.current), []);
 
+  /** an in-player pick is remembered for this show (every episode follows it), like the choice on its page */
+  const rememberLang = (patch: { audioLang?: string; subtitleLang?: string }) => setSettings(withTitlePref(settingsRef.current, session.titleId, patch));
+  const pickSub = (index: number) => {
+    setSub(index);
+    const t = session.subtitleTracks.find((x) => x.index === index);
+    rememberLang({ subtitleLang: index === -1 || !t ? 'off' : lang2(t.language) });
+  };
   const switchAudio = async (index: number) => {
     const was = audio;
     setAudio(index);
+    const picked = session.audioTracks.find((a) => a.index === index);
+    if (picked?.language && lang3(picked.language) !== 'und') rememberLang({ audioLang: lang2(picked.language) });
     const h = hls.current;
     if (h && h.audioTracks.length > 1) {
       h.audioTrack = Math.max(0, session.audioTracks.findIndex((a) => a.index === index));
@@ -1577,11 +1589,11 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
           ) : (
             <div className="vp-panel-col">
               <h3>Subtitles</h3>
-              <Focusable focusKey="PANEL-first" className={`vp-opt${sub === -1 ? ' on' : ''}`} onEnter={() => setSub(-1)} selected={sub === -1}>
+              <Focusable focusKey="PANEL-first" className={`vp-opt${sub === -1 ? ' on' : ''}`} onEnter={() => pickSub(-1)} selected={sub === -1}>
                 <Icon name={sub === -1 ? 'check' : 'ring'} size={16} /> Off
               </Focusable>
               {session.subtitleTracks.map((st) => (
-                <Focusable key={st.index} className={`vp-opt${sub === st.index ? ' on' : ''}`} onEnter={() => (st.format === 'burn-in' ? setBurnAsk(st.index) : setSub(st.index))} selected={sub === st.index}>
+                <Focusable key={st.index} className={`vp-opt${sub === st.index ? ' on' : ''}`} onEnter={() => (st.format === 'burn-in' ? setBurnAsk(st.index) : pickSub(st.index))} selected={sub === st.index}>
                   <Icon name={sub === st.index ? 'check' : 'ring'} size={16} /> {st.label}
                   {st.format === 'burn-in' && <small className="vp-opt-note warn">burns into the picture</small>}
                 </Focusable>
@@ -1620,14 +1632,14 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
           </div>
           <div className="vp-panel-col">
             <h3>Subtitles</h3>
-            <Focusable className={`vp-opt${sub === -1 ? ' on' : ''}`} onEnter={() => setSub(-1)} selected={sub === -1} testId="sub-off">
+            <Focusable className={`vp-opt${sub === -1 ? ' on' : ''}`} onEnter={() => pickSub(-1)} selected={sub === -1} testId="sub-off">
               <Icon name={sub === -1 ? 'check' : 'ring'} size={16} /> Off
             </Focusable>
             {session.subtitleTracks.map((s) => (
               <Focusable
                 key={s.index}
                 className={`vp-opt${sub === s.index ? ' on' : ''}`}
-                onEnter={() => (s.format === 'burn-in' ? setBurnAsk(s.index) : setSub(s.index))}
+                onEnter={() => (s.format === 'burn-in' ? setBurnAsk(s.index) : pickSub(s.index))}
                 selected={sub === s.index}
                 testId={`sub-${s.language}${s.format && s.format !== 'vtt' ? `-${s.format}` : ''}`}
               >
@@ -1696,7 +1708,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
         <FocusSection focusKey="PANEL" className="vp-panel glass glass-dark narrow" boundary={!strip} testId="quality-panel">
           <div className="vp-panel-col">
             <h3>Quality</h3>
-            {(['auto', '1080p', '720p', 'original'] as const).map((q, i) => {
+            {qualityOptions(caps.video.maxWidth).map((q, i) => {
               const on = prefs.quality === q;
               return (
                 <Focusable key={q} focusKey={i === 0 ? 'PANEL-first' : undefined} className={`vp-opt${on ? ' on' : ''}`} selected={on} onEnter={() => void switchQuality(q)} testId={`quality-${q}`}>

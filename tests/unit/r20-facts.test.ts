@@ -110,3 +110,14 @@ describe('soonLabel', () => {
     expect(soonLabel(undefined, now)).toBeUndefined();
   });
 });
+
+import { lang2, lang3 } from '../../shared/quality/audio';
+describe('track languages match the 2-letter settings', () => {
+  it('jpn ↔ ja, eng ↔ en, unknown stays', () => {
+    expect(lang2('jpn')).toBe('ja');
+    expect(lang2('ja')).toBe('ja');
+    expect(lang3('en')).toBe(lang3('eng'));
+    expect(lang2('und')).toBe('und');
+    expect(lang2(undefined)).toBe('und');
+  });
+});

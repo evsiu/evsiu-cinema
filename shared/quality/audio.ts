@@ -28,10 +28,17 @@ export interface AudioTrackInfo {
 }
 
 /** ISO 639-2 language of a track, lower-case ('eng'); 'und' when unknown. */
-const lang3 = (l?: string) => {
+export const lang3 = (l?: string) => {
   const x = (l ?? '').toLowerCase();
   const two: Record<string, string> = { en: 'eng', es: 'spa', fr: 'fre', de: 'ger', it: 'ita', ja: 'jpn', ko: 'kor', zh: 'chi', pt: 'por', fra: 'fre', deu: 'ger', zho: 'chi' };
   return two[x] ?? (x || 'und');
+};
+
+/** the 2-letter code Settings / title preferences use for a track's language ('jpn' → 'ja'); the 3-letter code when there is no 2-letter one */
+export const lang2 = (l?: string): string => {
+  const three = lang3(l);
+  const back: Record<string, string> = { eng: 'en', spa: 'es', fre: 'fr', ger: 'de', ita: 'it', jpn: 'ja', kor: 'ko', chi: 'zh', por: 'pt' };
+  return back[three] ?? three;
 };
 
 export function classifyAudio(t: Pick<AudioTrackInfo, 'codec' | 'profile' | 'title'>): AudioFormat {

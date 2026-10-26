@@ -31,6 +31,8 @@ test.describe.configure({ mode: 'serial' });
 test('title page: Play now / Best quality lanes with sizes; Best on a non-lossless device explains and hands off to the Shield', async ({ page }) => {
   await signIn(page);
   await page.goto('/title/movie/m-meridian');
+  await expect(page.getByTestId('lanes')).toHaveCount(0); // the page itself stays clean: one Play button; versions live in More
+  await page.getByTestId('title-more').click();
   const lanes = page.getByTestId('lanes');
   await expect(lanes).toBeVisible();
   await expect(page.getByTestId('lane-now')).toContainText('Play now');

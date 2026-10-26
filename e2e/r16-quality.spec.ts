@@ -35,10 +35,12 @@ test('player Quality button: 720p restarts at the same spot with a lower bitrate
 test('title page: quality chips change the saved streaming quality', async ({ page }) => {
   await signIn(page);
   await page.goto('/title/movie/m-meridian');
+  await page.getByTestId('title-more').click();
   await expect(page.getByTestId('title-quality-auto')).toHaveClass(/on/);
   await page.getByTestId('title-quality-720p').click();
   await expect(page.getByTestId('title-quality-720p')).toHaveClass(/on/);
   await page.reload();
+  await page.getByTestId('title-more').click();
   await expect(page.getByTestId('title-quality-720p')).toHaveClass(/on/);
 });
 
@@ -48,6 +50,7 @@ test('title page: audio / subtitle / quality are per title; the profile defaults
   await expect(page.getByTestId('setting-defaultAudioLang')).toContainText('English');
   await expect(page.getByTestId('setting-defaultSubtitleLang')).toContainText('Off');
   await page.goto('/title/movie/m-meridian');
+  await page.getByTestId('title-more').click();
   await expect(page.getByTestId('title-audioLang-en')).toHaveClass(/on/);
   await expect(page.getByTestId('title-subtitleLang-off')).toHaveClass(/on/);
   await page.getByTestId('title-audioLang-es').click();
@@ -57,10 +60,12 @@ test('title page: audio / subtitle / quality are per title; the profile defaults
   await expect(page.getByTestId('pref-reset')).toBeVisible();
   // another title is untouched
   await page.goto('/title/movie/m-glasshouse');
+  await page.getByTestId('title-more').click();
   await expect(page.getByTestId('title-audioLang-en')).toHaveClass(/on/);
   await expect(page.getByTestId('title-quality-auto')).toHaveClass(/on/);
   // the choice survives a reload, and the player starts with it: Spanish audio, English subtitles on
   await page.goto('/title/movie/m-meridian');
+  await page.getByTestId('title-more').click();
   await expect(page.getByTestId('title-audioLang-es')).toHaveClass(/on/);
   await page.getByTestId('pref-reset').click();
   await expect(page.getByTestId('title-audioLang-en')).toHaveClass(/on/);
@@ -73,5 +78,6 @@ test('profile default language is per profile: changing Audio language in Settin
   await page.getByTestId('setting-defaultAudioLang').click(); // English → Spanish
   await expect(page.getByTestId('setting-defaultAudioLang')).toContainText('Spanish');
   await page.goto('/title/movie/m-meridian');
+  await page.getByTestId('title-more').click();
   await expect(page.getByTestId('title-audioLang-es')).toHaveClass(/on/);
 });

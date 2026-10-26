@@ -436,43 +436,12 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
             <Episodes t={t} season={season} setSeason={setSeason} />
           </TitleSection>
         )}
-        {t.lanes && (
-          <TitleSection title="How to Watch" id="lanes">
-            <FocusSection focusKey="TITLE-lanes" className="lanes" row testId="lanes">
-              {t.lanes.map((l) => (
-                <Focusable
-                  key={l.lane}
-                  as="div"
-                  className={`lane lane-${l.lane}`}
-                  testId={`lane-${l.lane}`}
-                  label={`${l.label}: ${l.video}, ${l.audio}`}
-                  onEnter={() => {
-                    if (l.lane === 'best' && l.lossless && !caps.losslessBitstream) setBestInfo(true);
-                    else nav(playPath(t, undefined, { lane: l.lane }));
-                  }}
-                >
-                  <span className="lane-head">
-                    <span className="lane-label">{l.label}</span>
-                    <AvailabilityMark a={l.availability} compact />
-                  </span>
-                  <span className="lane-spec">{l.video}</span>
-                  <span className="lane-spec">{l.audio}</span>
-                  <span className="lane-meta mono">
-                    {[l.container, l.sizeGb ? `${l.sizeGb} GB` : '', l.bitrateMbps ? `~${l.bitrateMbps} Mb/s avg${l.peakMbps ? ` · peaks ${l.peakMbps}` : ''}` : ''].filter(Boolean).join(' · ')}
-                  </span>
-                  {l.lane === 'best' && l.lossless && !caps.losslessBitstream && <span className="lane-note">Lossless audio needs a player like a Shield</span>}
-                </Focusable>
-              ))}
-            </FocusSection>
-            <PlaybackPrefs titleId={t.id} />
-            {t.collectionId && t.collection && (
-              <p className="title-collection">
-                <button className="link" onClick={() => nav(`/collection/${encodeURIComponent(t.collectionId!)}`)} data-testid="collection-link">
-                  Part of the {t.collection} collection →
-                </button>
-              </p>
-            )}
-          </TitleSection>
+        {t.collectionId && t.collection && (
+          <p className="title-collection">
+            <button className="link" onClick={() => nav(`/collection/${encodeURIComponent(t.collectionId!)}`)} data-testid="collection-link">
+              Part of the {t.collection} collection →
+            </button>
+          </p>
         )}
         {t.extras.length > 0 && (
           <TitleSection title="Trailers & Extras" id="extras">
@@ -548,6 +517,39 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
           {t.tagline && <p className="tagline">{t.tagline}</p>}
           <p>{t.overview}</p>
           {t.cast.length > 0 && <p className="muted small">Starring {t.cast.slice(0, 8).map((c) => c.name).join(', ')}</p>}
+          <h3 className="sheet-h">Playback for this title</h3>
+          <PlaybackPrefs titleId={t.id} />
+          {t.lanes && t.lanes.length > 1 && (
+            <>
+              <h3 className="sheet-h">Versions</h3>
+              <FocusSection focusKey="TITLE-lanes" className="lanes" row testId="lanes">
+                {t.lanes.map((l) => (
+                  <Focusable
+                    key={l.lane}
+                    as="div"
+                    className={`lane lane-${l.lane}`}
+                    testId={`lane-${l.lane}`}
+                    label={`${l.label}: ${l.video}, ${l.audio}`}
+                    onEnter={() => {
+                      if (l.lane === 'best' && l.lossless && !caps.losslessBitstream) setBestInfo(true);
+                      else nav(playPath(t, undefined, { lane: l.lane }));
+                    }}
+                  >
+                    <span className="lane-head">
+                      <span className="lane-label">{l.label}</span>
+                      <AvailabilityMark a={l.availability} compact />
+                    </span>
+                    <span className="lane-spec">{l.video}</span>
+                    <span className="lane-spec">{l.audio}</span>
+                    <span className="lane-meta mono">
+                      {[l.container, l.sizeGb ? `${l.sizeGb} GB` : '', l.bitrateMbps ? `~${l.bitrateMbps} Mb/s avg${l.peakMbps ? ` · peaks ${l.peakMbps}` : ''}` : ''].filter(Boolean).join(' · ')}
+                    </span>
+                    {l.lane === 'best' && l.lossless && !caps.losslessBitstream && <span className="lane-note">Lossless audio needs a player like a Shield</span>}
+                  </Focusable>
+                ))}
+              </FocusSection>
+            </>
+          )}
           <Focusable className="btn btn-wide" focusKey="SHEET-close" onEnter={() => setSheet(false)}>
             Close
           </Focusable>
