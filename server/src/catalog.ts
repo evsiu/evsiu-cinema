@@ -27,6 +27,7 @@ import type {
 import type { Config } from './config';
 import { JellyfinAdapter, resolveCaps, type ClientCaps } from './jellyfin';
 import { TmdbIndex } from './tmdbindex';
+import { Findable } from './findable';
 import { Warmer, warmConfigFromEnv, type WarmStatus } from './warm';
 import { loadSecret } from './security';
 import { PlayTokenStore, SessionStore } from './sessions';
@@ -121,6 +122,7 @@ const isMediaResult = (r: SeerrResult): r is SeerrMovieResult | SeerrTvResult =>
 export class LiveCatalog {
   /** sign-in sessions, durable in the state DB (sessions.ts): a restart or an update signs nobody out */
   readonly sessions: SessionStore<Session>;
+  private findable: Findable;
   private index: { at: number; idx: TmdbIndex } | null = null;
   private indexMap: Map<string, IndexedItem[]> | null = null;
   /** the write-back pass started by the last index refresh (tests await it) */
@@ -190,6 +192,7 @@ export class LiveCatalog {
     // round 9: Preparing / Requested checked against what Radarr / Sonarr really do (≤ 30 s old)
     this.truth = new ArrTruth({ radarr: cfg.keepTag.radarr, sonarr: cfg.keepTag.sonarr }, fetchImpl, envNum(process.env, 'ARR_TRUTH_SEC', 30) * 1000);
     this.truth.onChange = (keys) => this.onTruthChange(keys);
+    this.findable = new Findable(process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY ? { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY } : undefined, fetchImpl);
     for (const r of this.state.kvAll('seerrUser')) this.seerrUsers.set(r.key, r.value === '' ? undefined : Number(r.value));
     this.homeSnaps = new Snapshots<HomeData>((key) => this.buildHome(key), { freshMs: this.speed.homeFreshMs, maxStaleMs: this.speed.homeMaxStaleMs, retryMs: 1500, retries: 8 });
     this.pageSnaps = new Snapshots<HomeData | ServicePage>((key) => this.buildPage(key), { freshMs: this.speed.pageFreshMs, maxStaleMs: this.speed.homeMaxStaleMs, retryMs: 1500, retries: 8 });
@@ -607,6 +610,7 @@ export class LiveCatalog {
       return this.truthify({ ...t, providers: m.providers.length ? m.providers : undefined, official: Object.keys(m.official).length ? m.official : undefined, ...(trailer ? { trailer } : {}) });
     };
     const rows: Row[] = [];
+    const okIds = onlyAvailable() ? await this.findable.filter([...new Map(pageRows.flatMap((r) => r.items.map(map).filter((t): t is TitleSummary => !!t)).map((t) => [t.id, t])).values()], Math.max(1500, this.speed.homeBudgetMs)) : null;
     for (const r of pageRows) for (const m of r.items) if (m.data && (m.providers.length || Object.keys(m.official).length)) this.providerHints.set(tmdbTitleId(m.data.mediaType === 'tv' ? 'tv' : 'movie', m.data.id), { providers: m.providers, official: m.official });
     if (this.providerHints.size > 5000) this.providerHints.clear();
     // kids: certifications for every title on the page in one batch (shared cache, one time budget)
@@ -618,7 +622,7 @@ export class LiveCatalog {
         const t = map(m);
         const title = t && shown.get(t.id);
         if (!title) continue;
-        if (!streamable(title)) continue; // streaming surfaces list only what is on the NAS (search still finds everything)
+        if (okIds && !okIds.has(title.id)) continue; // streaming surfaces list only what can be had (on the NAS or on an indexer); search shows everything
         // an official chart keeps its published numbers even when an entry couldn't be matched or shown
         const rank = official ? m.official[r.service!] : undefined;
         items.push(rank ? { title, rank } : { title });
@@ -702,7 +706,11 @@ export class LiveCatalog {
       this.kidsSafe(s, local.map(fromJellyfin)),
       movies ? this.kidsSafe(s, await this.mapSeerr(movies.results, s)) : [],
       tv ? this.kidsSafe(s, await this.mapSeerr(tv.results, s)) : [],
-    ]).then(([a, m, t]) => [a, m.filter(streamable), t.filter(streamable)] as [TitleSummary[], TitleSummary[], TitleSummary[]]);
+    ]).then(async ([a, m, t]) => {
+      if (!onlyAvailable()) return [a, m, t] as [TitleSummary[], TitleSummary[], TitleSummary[]];
+      const ok = await this.findable.filter([...m, ...t]);
+      return [a, m.filter((x) => ok.has(x.id)), t.filter((x) => ok.has(x.id))] as [TitleSummary[], TitleSummary[], TitleSummary[]];
+    });
     // the genre rows are the first page of TMDB's discover; "See all" pages through the rest in Browse
     const rows: Row[] = [
       { id: 'g-nas', title: 'On your NAS', layout: 'poster', items: nas.map((title) => ({ title })), seeAll: `/browse?genre=${id}&where=nas` },
@@ -2215,9 +2223,8 @@ export function speedConfigFromEnv(env: NodeJS.ProcessEnv = process.env): SpeedC
   };
 }
 
-/** Round 19: Home, brand, service, collection and genre rows list only titles that are on the NAS (STREAM_AVAILABLE_ONLY=0 turns it off) */
+/** Round 19: Home, brand, service, collection and genre rows list only titles that can be had — on the NAS or found by an indexer (STREAM_AVAILABLE_ONLY=0 turns it off) */
 export const onlyAvailable = (): boolean => process.env.STREAM_AVAILABLE_ONLY !== '0';
-export const streamable = (t: TitleSummary): boolean => !onlyAvailable() || t.availability.state === 'ready' || t.availability.state === 'partial';
 
 /** an episode's availability from Sonarr's state (undefined: keep what it was) */
 export function episodeAvailability(st: EpisodeState | undefined, fallback: import('../../shared/types').Availability): import('../../shared/types').Availability {

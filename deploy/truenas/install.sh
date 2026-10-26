@@ -57,7 +57,9 @@ sonarr=$(sed -n 's:.*<ApiKey>\(.*\)</ApiKey>.*:\1:p' /mnt/apps/appdata/sonarr/co
 [ -n "$seerr" ] && setkey SEERR_API_KEY "$seerr" && echo "Seerr key: found"
 [ -n "$radarr" ] && setkey RADARR_API_KEY "$radarr" && echo "Radarr key: found"
 [ -n "$sonarr" ] && setkey SONARR_API_KEY "$sonarr" && echo "Sonarr key: found"
-unset seerr radarr sonarr
+prowlarr=$(sed -n 's:.*<ApiKey>\(.*\)</ApiKey>.*:\1:p' /mnt/apps/appdata/prowlarr/config.xml 2>/dev/null || true)
+[ -n "$prowlarr" ] && setkey PROWLARR_API_KEY "$prowlarr" && echo "Prowlarr key: found"
+unset seerr radarr sonarr prowlarr
 
 if ! grep -q '^JELLYFIN_API_KEY=.' "$ENVF"; then
   cat <<'EOF'
@@ -111,6 +113,7 @@ services:
       SEERR_URL: http://192.168.12.90:5055
       RADARR_URL: http://192.168.12.90:7878
       SONARR_URL: http://192.168.12.90:8989
+      PROWLARR_URL: http://192.168.12.90:9696
       STATE_DIR: /config
       STATE_BACKUP_DIR: /backups
       STATE_BACKUP_AT: "03:30"

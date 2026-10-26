@@ -1,25 +1,54 @@
-// Round 19: streaming surfaces list only titles that are on the NAS; ghosts (listed by Jellyfin, no file in Radarr / Sonarr)
+// Round 19: streaming surfaces list titles that are on the NAS or findable on an indexer (not only what is on the NAS);
 // are not "on the NAS".
-import { afterEach, describe, expect, it } from 'vitest';
-import { onlyAvailable, streamable } from '../../server/src/catalog';
+import { describe, expect, it } from 'vitest';
+import { onlyAvailable } from '../../server/src/catalog';
+import { Findable, releaseMatches } from '../../server/src/findable';
 import { ArrTruth } from '../../server/src/arrtruth';
 import type { TitleSummary } from '../../shared/types';
 
 const t = (state: string) => ({ availability: { state } }) as unknown as TitleSummary;
 
-describe('available-only rows', () => {
-  const prev = process.env.STREAM_AVAILABLE_ONLY;
-  afterEach(() => (prev === undefined ? delete process.env.STREAM_AVAILABLE_ONLY : (process.env.STREAM_AVAILABLE_ONLY = prev)));
-  it('on by default: only ready / partial titles are streamable', () => {
+describe('findable: on the NAS or on an indexer', () => {
+  const title = (id: string, state: string, name = 'Dune', year = 2021, kind: 'movie' | 'show' = 'movie') => ({ id, kind, title: name, year, tmdbId: Number(id.replace(/\D/g, '')) || 1, availability: { state } }) as unknown as TitleSummary;
+  const prowlarr = (hits: Record<string, string[]>) =>
+    (async (url: string) => {
+      const q = new URL(url).searchParams.get('query') ?? '';
+      const key = Object.keys(hits).find((k) => q.startsWith(k));
+      if (key === 'boom') return { ok: false, status: 500, json: async () => [] };
+      return { ok: true, status: 200, json: async () => (key ? hits[key] : []).map((t) => ({ title: t })) };
+    }) as unknown as typeof fetch;
+
+  it('release names must match the title (and the year for films)', () => {
+    expect(releaseMatches('Dune.2021.2160p.WEB-DL.DDP5.1', 'Dune', 2021, 'movie')).toBe(true);
+    expect(releaseMatches('Dune.Part.Two.2024.1080p', 'Dune', 2021, 'movie')).toBe(false);
+    expect(releaseMatches('Severance.S01E01.1080p', 'Severance', 2022, 'show')).toBe(true);
+    expect(releaseMatches('Something.Else.2021', 'Dune', 2021, 'movie')).toBe(false);
+  });
+  it('shows what is on the NAS or found on an indexer, hides what no indexer has', async () => {
+    const f = new Findable({ url: 'http://p', apiKey: 'k' }, prowlarr({ Dune: ['Dune.2021.1080p.BluRay'] }));
+    const keep = await f.filter([title('tmdb-1', 'ready', 'Anything'), title('tmdb-2', 'ondemand'), title('tmdb-3', 'ondemand', 'Nothing Here', 2020)]);
+    expect([...keep].sort()).toEqual(['tmdb-1', 'tmdb-2']);
+  });
+  it('never hides a title because the indexers could not be asked', async () => {
+    const f = new Findable({ url: 'http://p', apiKey: 'k' }, prowlarr({ boom: [] }));
+    expect([...(await f.filter([title('tmdb-9', 'ondemand', 'boom')]))]).toEqual(['tmdb-9']);
+    expect([...(await new Findable(undefined).filter([title('tmdb-8', 'ondemand')]))]).toEqual(['tmdb-8']);
+  });
+  it('answers are cached', async () => {
+    let calls = 0;
+    const fetchImpl = (async () => (calls++, { ok: true, status: 200, json: async () => [] })) as unknown as typeof fetch;
+    const f = new Findable({ url: 'http://p', apiKey: 'k' }, fetchImpl);
+    await f.check(title('tmdb-5', 'ondemand'));
+    await f.check(title('tmdb-5', 'ondemand'));
+    expect(calls).toBe(1);
+  });
+  it('STREAM_AVAILABLE_ONLY=0 turns the filter off', () => {
+    const prev = process.env.STREAM_AVAILABLE_ONLY;
+    process.env.STREAM_AVAILABLE_ONLY = '0';
+    expect(onlyAvailable()).toBe(false);
     delete process.env.STREAM_AVAILABLE_ONLY;
     expect(onlyAvailable()).toBe(true);
-    expect(streamable(t('ready'))).toBe(true);
-    expect(streamable(t('partial'))).toBe(true);
-    for (const s of ['ondemand', 'preparing', 'requested', 'unavailable']) expect(streamable(t(s))).toBe(false);
-  });
-  it('STREAM_AVAILABLE_ONLY=0 turns it off', () => {
-    process.env.STREAM_AVAILABLE_ONLY = '0';
-    expect(streamable(t('ondemand'))).toBe(true);
+    if (prev !== undefined) process.env.STREAM_AVAILABLE_ONLY = prev;
   });
 });
 
