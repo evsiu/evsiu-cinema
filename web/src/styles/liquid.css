@@ -262,23 +262,13 @@ h3,
   letter-spacing: -0.02em;
 }
 
-/* ---------- brand mark: a glass play tile, not a white square ---------- */
+/* ---------- brand mark: the dashboard's 敬賢 EDISON seal ---------- */
 .brand-seal {
-  position: relative;
-  width: 1.7rem;
-  height: 1.7rem;
-  border-radius: 0.5rem;
-  background: linear-gradient(145deg, #5ac8fa, #0a84ff 60%, #5e5ce6);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.2), 0 4px 14px rgba(10, 132, 255, 0.4);
-}
-.brand-seal::after {
-  content: '';
-  position: absolute;
-  left: 0.62rem;
-  top: 0.45rem;
-  border-style: solid;
-  border-width: 0.4rem 0 0.4rem 0.62rem;
-  border-color: transparent transparent transparent #fff;
+  display: inline-block;
+  width: 2.2rem;
+  height: 2.2rem;
+  background: url('/icons/seal-mark.svg') center / contain no-repeat;
+  filter: drop-shadow(0 2px 8px rgba(161, 41, 21, 0.5));
 }
 .brand-word {
   font-weight: 700;
