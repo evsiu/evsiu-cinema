@@ -193,7 +193,7 @@ export class LiveCatalog {
     // round 9: Preparing / Requested checked against what Radarr / Sonarr really do (≤ 30 s old)
     this.truth = new ArrTruth({ radarr: cfg.keepTag.radarr, sonarr: cfg.keepTag.sonarr }, fetchImpl, envNum(process.env, 'ARR_TRUTH_SEC', 30) * 1000);
     this.truth.onChange = (keys) => this.onTruthChange(keys);
-    this.findable = new Findable(process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY ? { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY } : undefined, fetchImpl);
+    this.findable = new Findable(process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY ? { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY } : undefined, fetchImpl, 8, Date.now, { load: () => (this.state.kvPrune('findable', Date.now() - 86_400_000), this.state.kvAll('findable')), save: (k, v, at) => this.state.kvPut('findable', k, v, at) });
     for (const r of this.state.kvAll('seerrUser')) this.seerrUsers.set(r.key, r.value === '' ? undefined : Number(r.value));
     this.homeSnaps = new Snapshots<HomeData>((key) => this.buildHome(key), { freshMs: this.speed.homeFreshMs, maxStaleMs: this.speed.homeMaxStaleMs, retryMs: 1500, retries: 8 });
     this.pageSnaps = new Snapshots<HomeData | ServicePage>((key) => this.buildPage(key), { freshMs: this.speed.pageFreshMs, maxStaleMs: this.speed.homeMaxStaleMs, retryMs: 1500, retries: 8 });

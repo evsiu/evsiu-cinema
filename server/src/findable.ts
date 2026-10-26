@@ -26,13 +26,44 @@ export function releaseMatches(release: string, title: string, year: number | un
   return true;
 }
 
+/** where answers survive a restart (the state DB's kv_cache) */
+export interface FindableStore {
+  load(): { key: string; value: string; at: number }[];
+  save(key: string, value: string, at: number): void;
+}
+
 export class Findable {
   private cache = new Map<string, { at: number; ok: boolean }>();
+  private indexers: { at: number; enabled: number } | undefined;
   private inflight = new Map<string, Promise<boolean | undefined>>();
   private active = 0;
   private waiting: (() => void)[] = [];
 
-  constructor(private cfg: ProwlarrEndpoint | undefined, private fetchImpl: Fetch = fetch, private concurrency = 4, private now: () => number = Date.now) {}
+  constructor(private cfg: ProwlarrEndpoint | undefined, private fetchImpl: Fetch = fetch, private concurrency = 8, private now: () => number = Date.now, private store?: FindableStore) {
+    for (const r of store?.load() ?? []) if (this.now() - r.at < (r.value === '1' ? 86_400_000 : 10_800_000)) this.cache.set(r.key, { at: r.at, ok: r.value === '1' });
+  }
+
+  /** how many indexers Prowlarr has enabled right now (≤ 60 s old); undefined when it can't be asked */
+  private async enabledIndexers(): Promise<number | undefined> {
+    if (this.indexers && this.now() - this.indexers.at < 60_000) return this.indexers.enabled;
+    try {
+      const r = await this.fetchImpl(`${this.cfg!.url}/api/v1/indexer`, { headers: { 'X-Api-Key': this.cfg!.apiKey, accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
+      if (!r.ok) return undefined;
+      const list = (await r.json()) as { enable?: boolean }[];
+      if (!Array.isArray(list)) return undefined;
+      this.indexers = { at: this.now(), enabled: list.filter((i) => i.enable !== false).length };
+      return this.indexers.enabled;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** what the cache holds, for the logs and the admin view */
+  stats() {
+    let found = 0;
+    for (const v of this.cache.values()) if (v.ok) found++;
+    return { cached: this.cache.size, found, notFound: this.cache.size - found, indexersEnabled: this.indexers?.enabled };
+  }
 
   get enabled(): boolean {
     return !!this.cfg;
@@ -58,12 +89,15 @@ export class Findable {
     const running = this.inflight.get(key);
     if (running) return running;
     const p = this.slot(async () => {
+      // no enabled indexer = nobody to ask, which is not the same as "nobody has it": show the title
+      if ((await this.enabledIndexers()) === 0) return undefined;
       const qs = new URLSearchParams({ query: t.kind === 'movie' && t.year ? `${t.title} ${t.year}` : t.title, type: t.kind === 'movie' ? 'movie' : 'tvsearch', categories: t.kind === 'movie' ? '2000' : '5000', limit: '60' });
       const r = await this.fetchImpl(`${this.cfg!.url}/api/v1/search?${qs}`, { headers: { 'X-Api-Key': this.cfg!.apiKey, accept: 'application/json' }, signal: AbortSignal.timeout(15_000) });
       if (!r.ok) throw new Error(`prowlarr ${r.status}`);
       const hits = (await r.json()) as Hit[];
       const ok = Array.isArray(hits) && hits.some((h) => !!h.title && releaseMatches(h.title, t.title, t.year, t.kind));
       this.cache.set(key, { at: this.now(), ok });
+      this.store?.save(key, ok ? '1' : '0', this.now());
       if (this.cache.size > 5000) this.cache.delete(this.cache.keys().next().value as string);
       return ok as boolean | undefined;
     })
@@ -89,9 +123,12 @@ export class Findable {
     const answers = new Map<string, boolean | undefined>();
     const all = Promise.all(ask.map(async (t) => answers.set(t.id, await this.check(t))));
     await Promise.race([all, new Promise((r) => setTimeout(r, budgetMs))]);
+    // a cold cache (just started, or a page nobody has opened) must not empty the page: hide an unanswered title only
+    // once most of this page's titles have answers; until then show it — it finishes in the background and is filtered next time
+    const warm = answers.size >= ask.length * 0.6;
     for (const t of ask) {
       if (!answers.has(t.id)) {
-        if (!hideUnanswered) keep.add(t.id);
+        if (!hideUnanswered || !warm) keep.add(t.id);
       } else if (answers.get(t.id) !== false) keep.add(t.id); // true, or undefined (could not ask)
     }
     return keep;
