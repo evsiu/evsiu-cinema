@@ -1,7 +1,8 @@
 // Fastify BFF: serves the built SPA and /api/*. Secrets (Jellyfin API key, Seerr API key, user tokens) never leave here.
 import { registerBrandRoutes, registerCollectionRoutes } from './collections';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import fastifyCompress from '@fastify/compress';
 import { Readable } from 'node:stream';
 import fastifyStatic from '@fastify/static';
@@ -21,6 +22,7 @@ import { SeerrClient, seerrOptionsFromEnv } from './seerr';
 import { clientIp, inAny, networkOf, RateLimiter } from './ratelimit';
 import { ProfileAdmin, renderAvatarPng } from './profiles';
 import { AvatarArt } from './avatarart';
+import { IptvOrg, iptvConfigFromEnv } from './iptvorg';
 import { AVATAR_CATALOG } from '../../shared/avatars';
 const AVATAR_BY_TMDB = new Map(AVATAR_CATALOG.map((a) => [`${a.kind}:${a.tmdb}`, a]));
 import { KeepTagSync } from './keeptag';
@@ -126,8 +128,9 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
     return r;
   });
   let previews: PreviewService | null = null;
+  let iptv: IptvOrg | null = null;
   // round 11: trailer previews (yt-dlp resolver, ffmpeg copy-mux, RAM clips) — counts and states, never keys or URLs
-  app.get('/healthz', async () => ({ ok: true, mode: cfg.mode, images: images ?? (await imagesTest), ...(catalog?.heads ? { memory: catalog.heads.health() } : {}), ...(catalog ? { speed: catalog.speedStats() } : {}), ...(previews ? { previews: previews.health() } : {}) }));
+  app.get('/healthz', async () => ({ ok: true, mode: cfg.mode, images: images ?? (await imagesTest), ...(catalog?.heads ? { memory: catalog.heads.health() } : {}), ...(catalog ? { speed: catalog.speedStats() } : {}), ...(previews ? { previews: previews.health() } : {}), ...(iptv ? { iptv: iptv.status() } : {}) }));
 
   let catalog: LiveCatalog | null = null;
   if (cfg.mode === 'live') {
@@ -156,6 +159,19 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       await cat.stopWarming();
       cat.state.close();
     });
+    // free live TV from iptv-org (IPTV_ORG=on): one curated, probed M3U that Jellyfin reads as a tuner (server/src/iptvorg.ts).
+    // Served outside /api (Jellyfin reaches it by the Docker service name) and guarded by a key derived from the server secret.
+    const iptvCfg = iptvConfigFromEnv(process.env, cfg.port);
+    if (iptvCfg.enabled) {
+      const org = new IptvOrg(iptvCfg, join(cfg.cacheDir, 'iptv'), loadSecret(cfg.cacheDir), fetchImpl, undefined, (m) => app.log.info(m));
+      iptv = org;
+      app.get('/iptv/playlist.m3u', async (req, reply) => {
+        if (!org.allows((req.query as { k?: string }).k)) return reply.code(404).send('not found');
+        return reply.header('content-type', 'audio/x-mpegurl; charset=utf-8').header('cache-control', 'no-store').send(org.playlist());
+      });
+      app.addHook('onReady', async () => org.start(() => org.register(cfg.jellyfinUrl, jf.authHeader(cfg.jellyfinApiKey)).catch((e) => app.log.warn(`iptv-org: Jellyfin registration failed: ${(e as Error).message}`))));
+      app.addHook('onClose', async () => org.stop());
+    }
     previews = registerLive(app, cfg, catalog, new ImageCache(cfg, fetchImpl, () => jf.authHeader(cfg.jellyfinApiKey), (line) => app.log.warn(line)), fetchImpl, new Signer(loadSecret(cfg.cacheDir)), deps.janitorArrs);
   } else {
     app.all('/api/*', async (_req, reply) => reply.code(404).send({ error: 'MODE=mock: the browser runs MockSource; no live API' }));
@@ -545,7 +561,16 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
 
   // round 20: avatars are TMDB posters — only the poster path is remembered (state DB); the picture is never stored
   const avatarArt = new AvatarArt(catalog.state, cfg.tmdbReadToken, cfg.tmdbApiBase);
-  const avatarPoster = async (e: { kind: 'movie' | 'tv'; tmdb: number }): Promise<Buffer | undefined> => {
+  // character cut-outs (scripts/build-character-avatars.py): a small WebP per avatar in <cache>/avatars/, made once on the NAS and
+  // regenerable at any time; an avatar without one shows the title's TMDB poster as before
+  const cutoutFile = (id: string): string | undefined => {
+    if (!/^[a-z0-9-]{1,80}$/.test(id)) return undefined;
+    const f = `${cfg.cacheDir}/avatars/${id}.webp`;
+    return existsSync(f) ? f : undefined;
+  };
+  const avatarPoster = async (e: { id?: string; kind: 'movie' | 'tv'; tmdb: number }): Promise<Buffer | undefined> => {
+    const cut = e.id ? cutoutFile(e.id) : undefined;
+    if (cut) return readFileSync(cut);
     const path = await avatarArt.poster(e.kind, e.tmdb);
     if (!path) return undefined;
     const res = await fetch(`https://image.tmdb.org/t/p/w342${path}`, { signal: AbortSignal.timeout(8000) });
@@ -557,6 +582,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.get<{ Params: { kind: string; id: string } }>('/api/avatar-art/:kind/:id', async (req, reply) => {
     const { kind, id } = req.params;
     const e = (kind === 'movie' || kind === 'tv') && /^\d{1,9}$/.test(id) ? AVATAR_BY_TMDB.get(`${kind}:${id}`) : undefined;
+    const cut = e ? cutoutFile(e.id) : undefined;
+    if (cut) return reply.header('Cache-Control', 'public, max-age=86400').type('image/webp').send(readFileSync(cut));
     const path = e ? await avatarArt.poster(e.kind, e.tmdb) : null;
     if (!path) return reply.code(404).header('Cache-Control', 'public, max-age=300').send({ error: 'no picture' });
     const src = `tmdb:w342:${path}`;

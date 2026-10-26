@@ -84,6 +84,7 @@ audio needs the Shield (Best quality, "Send to Shield").
 | Setting | Value | F/J | Reason |
 |---|---|---|---|
 | Tuner | HDHomeRun at `HDHOMERUN_URL`, HW transcoding on, stream sharing on | F | Docker bridge networking cannot do HDHomeRun's UDP broadcast discovery — the tuner must be added by IP |
+| iptv-org channels | `IPTV_ORG=on`: Cinema probes iptv-org's public streams daily and gives Jellyfin one playlist (`/iptv/playlist.m3u`, key-guarded) | C | free live TV; ~80% of links answer, dead ones are dropped; guide via optional `IPTV_EPG_URL` |
 | FAST channels | M3U `FAST_M3U_URL` from FastChannels (`fast` profile), 4 "tuners" | J | free ad-supported channels without Sling |
 | Guide | Schedules Direct (lineup id) for OTA, XMLTV (FastChannels feed) for FAST | J | SD is the reliable OTA guide (paid); FastChannels exports XMLTV |
 | Recording path / padding | `/mnt/media/recordings`, pre 60 s, post 300 s, NFO + images saved | J | sports overrun |

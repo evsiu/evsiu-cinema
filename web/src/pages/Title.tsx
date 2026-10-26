@@ -531,7 +531,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
                     testId={`lane-${l.lane}`}
                     label={`${l.label}: ${l.video}, ${l.audio}`}
                     onEnter={() => {
-                      if (l.lane === 'best' && l.lossless && !caps.losslessBitstream) setBestInfo(true);
+                      if (l.lane === 'best' && l.lossless && !caps.losslessBitstream) (setSheet(false), setBestInfo(true)); // one dialog at a time
                       else nav(playPath(t, undefined, { lane: l.lane }));
                     }}
                   >

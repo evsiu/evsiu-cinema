@@ -55,6 +55,16 @@ const P: Record<string, string> = {
   rewindSub: '<path d="M4 12a8 8 0 108-8H8M8 1v6h6"/><path d="M8 13h3M13 13h3M8 16h6"/>',
   remote: '<rect x="7" y="2.5" width="10" height="19"/><circle cx="12" cy="8" r="2"/><path d="M10 14h4M10 17h4"/>',
   grid4: '<rect x="3" y="4" width="8" height="7"/><rect x="13" y="4" width="8" height="7"/><rect x="3" y="13" width="8" height="7"/><rect x="13" y="13" width="8" height="7"/>',
+  leaf: '<path d="M5 19C5 10 10 5 20 4c0 10-4 15-13 15M5 19l8-8"/>',
+  snowflake: '<path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.5 4.5L12 7l2.5-2.5M9.5 19.5L12 17l2.5 2.5"/>',
+  sparkle: '<path d="M11 3l1.9 5.6L18.5 10.5l-5.6 1.9L11 18l-1.9-5.6L3.5 10.5l5.6-1.9zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
+  heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.6-7 10-7 10z"/>',
+  flag: '<path d="M5 21V4M5 5h12l-2 4 2 4H5"/>',
+  trophy: '<path d="M8 4h8v5a4 4 0 01-8 0zM8 6H4v1a3 3 0 003 3M16 6h4v1a3 3 0 01-3 3M12 13v4M8 20h8M10 17h4"/>',
+  flower: '<circle cx="12" cy="12" r="2.5"/><path d="M12 9.5V4M12 14.5V20M9.5 12H4M14.5 12H20M10.2 10.2L6.3 6.3M13.8 10.2l3.9-3.9M10.2 13.8l-3.9 3.9M13.8 13.8l3.9 3.9"/>',
+  rainbow: '<path d="M3 18a9 9 0 0118 0M6.5 18a5.5 5.5 0 0111 0M10 18a2 2 0 014 0"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/>',
+  cap: '<path d="M2 9l10-5 10 5-10 5zM6 11.5V16c0 1.5 3 3 6 3s6-1.5 6-3v-4.5M22 9v6"/>',
   wifi: '<path d="M2.5 9a14 14 0 0119 0M5.5 12.5a9.5 9.5 0 0113 0M8.5 16a5 5 0 017 0"/><rect x="11" y="18.5" width="2" height="2" fill="currentColor"/>',
 };
 

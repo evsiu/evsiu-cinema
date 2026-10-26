@@ -395,7 +395,7 @@ html.kbd .setting.is-focused,
 @property --amb2 { syntax: '<color>'; inherits: true; initial-value: #16204a; }
 @property --amb3 { syntax: '<color>'; inherits: true; initial-value: #0f4a50; }
 .page-backdrop { transition: --amb1 1.4s ease, --amb2 1.4s ease, --amb3 1.4s ease; }
-.amb { position: absolute; inset: 0; overflow: hidden; pointer-events: none; opacity: 0.5; }
+.amb { position: absolute; inset: 0; overflow: hidden; pointer-events: none; opacity: 0.72; }
 .amb i { position: absolute; width: 85vmax; height: 85vmax; border-radius: 50%; will-change: transform; }
 .amb-1 { left: -25vmax; top: -35vmax; background: radial-gradient(closest-side, var(--amb1), transparent 72%); animation: amb-a 46s ease-in-out infinite alternate; }
 .amb-2 { right: -30vmax; top: -10vmax; background: radial-gradient(closest-side, var(--amb2), transparent 72%); animation: amb-b 58s ease-in-out infinite alternate; }
@@ -411,3 +411,18 @@ html.glass-lite .amb i { animation: none; will-change: auto; }
 html.glass-lite .amb::after { display: none; }
 @media (prefers-reduced-motion: reduce) { .amb i { animation: none; } }
 html[data-theme='light'] .amb, html.theme-day .amb { opacity: 0.22; }
+
+/* collection / season tiles: a round icon on a tinted rounded square (replaces the old geometric compositions) */
+.collection-glyph { flex: none; display: inline-grid; place-items: center; width: 56px; height: 56px; border-radius: 16px; color: #fff;
+  background: linear-gradient(145deg, hsl(var(--ch, 210) 48% 40%), hsl(var(--ch, 210) 52% 22%)); box-shadow: inset 0 1px 0 rgba(255,255,255,.22), 0 4px 14px rgba(0,0,0,.35); }
+.collection-glyph .season-ornament { color: #fff; }
+.setting-label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.setting-label small { font-size: .78rem; opacity: .6; font-weight: 400; line-height: 1.25; }
+.settings-section + .settings-section { margin-top: 1.6rem; }
+
+/* phones: the wordmark gives its room to the search field; person page rows leave room for the lifted poster */
+@media (max-width: 520px) { .brand-sub { display: none; } }
+.person-page .row-track { padding-top: 16px; }
+.person-page .person-life, .person-page .person-aka { margin: 2px 0; }
+.settings-section .settings-list { padding: 0; }
+.settings-section { padding-top: 1.6rem; }

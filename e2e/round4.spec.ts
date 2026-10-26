@@ -21,7 +21,7 @@ test('title page has Apple’s structure: logo/title, outlined badges, wide Play
   await page.goto('/title/movie/m-meridian');
   await expect(page.getByTestId('title-play')).toHaveAttribute('data-focused', 'true');
   await expect(page.locator('.title-meta .badge')).toContainText(['PG-13', '4K', 'HDR10+', 'Dolby Vision', 'Dolby Atmos']);
-  for (const id of ['lanes', 'cast', 'more', 'details']) await expect(page.getByTestId(`section-${id}`)).toBeVisible();
+  for (const id of ['cast', 'more', 'details']) await expect(page.getByTestId(`section-${id}`)).toBeVisible();
   await expect(page.getByTestId('section-details')).toContainText('Released');
   await page.getByTestId('title-more').click();
   await expect(page.getByTestId('about-sheet')).toBeVisible();

@@ -31,7 +31,7 @@ const SETTING_OPTS: { key: keyof Settings; label: string; opts: { v: Settings[ke
   { key: 'theme', label: 'Appearance', opts: [{ v: 'night', label: 'Night (Midnight)' }, { v: 'day', label: 'Day' }, { v: 'system', label: 'Match system' }] },
   { key: 'quality', label: 'Streaming quality', opts: [{ v: 'auto', label: 'Auto (Direct Play first)' }, { v: 'original', label: 'Original' }, { v: '1080p', label: '1080p' }, { v: '720p', label: '720p' }] },
   { key: 'autoplayNext', label: 'Autoplay next episode', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
-  { key: 'autoplayPreviews', label: 'Autoplay previews (trailers, rotating featured titles)', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
+  { key: 'autoplayPreviews', label: 'Autoplay previews', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'previewSound', label: 'Preview sound', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'previewVolume', label: 'Preview volume', opts: [20, 40, 60, 80, 100].map((v) => ({ v, label: `${v} %` })) },
   { key: 'stillWatchingAfter', label: '“Still watching?” after', opts: [{ v: 2, label: '2 episodes' }, { v: 3, label: '3 episodes' }, { v: 5, label: '5 episodes' }, { v: 99, label: 'Never' }] },
@@ -41,9 +41,9 @@ const SETTING_OPTS: { key: keyof Settings; label: string; opts: { v: Settings[ke
   { key: 'subtitleSize', label: 'Subtitle size', opts: [{ v: 'small', label: 'Small' }, { v: 'medium', label: 'Medium' }, { v: 'large', label: 'Large' }] },
   { key: 'subtitleStyle', label: 'Subtitle style', opts: [{ v: 'plain', label: 'Plain' }, { v: 'shadow', label: 'Drop shadow' }, { v: 'box', label: 'Boxed' }] },
   { key: 'defaultLane', label: 'Default version', opts: [{ v: 'now', label: 'Play now (fast start)' }, { v: 'best', label: 'Best quality (when available)' }] },
-  { key: 'prepareNext', label: 'Prepare the next episode while I watch (downloads one episode)', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
-  { key: 'prewarm', label: 'Download titles in the background from Continue Watching (uses your indexers)', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
-  { key: 'seasonalDecor', label: 'Seasonal decorations (Halloween, holidays …)', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
+  { key: 'prepareNext', label: 'Prepare the next episode', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
+  { key: 'prewarm', label: 'Background downloads', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
+  { key: 'seasonalDecor', label: 'Seasonal decorations', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'glass', label: 'Glass effects', opts: [{ v: 'auto', label: 'Automatic' }, { v: 'full', label: 'Full (live blur)' }, { v: 'lite', label: 'Lite (faster on TVs)' }] },
   { key: 'spoilerFree', label: 'Sports scores', opts: [{ v: true, label: 'Hidden (spoiler-free)' }, { v: false, label: 'Shown' }] },
 ];
@@ -51,6 +51,32 @@ const SETTING_OPTS: { key: keyof Settings; label: string; opts: { v: Settings[ke
 const MOCK_OPTS: typeof SETTING_OPTS = [
   { key: 'mockLine', label: 'Simulated connection', opts: (Object.keys(LINE_PROFILES) as LineProfile[]).map((k) => ({ v: k, label: LINE_PROFILES[k].label })) },
 ];
+
+const HINTS: Record<string, string> = {
+  autoplayPreviews: 'Trailers on featured titles and when you pause on a poster',
+  prepareNext: 'Downloads one episode ahead while you watch',
+  prewarm: 'Starts titles from Continue Watching early, using your indexers',
+  seasonalDecor: 'Halloween, holidays and other seasons',
+  defaultLane: 'Play now starts fastest; Best is the highest quality file',
+  quality: 'Auto plays the best this device can handle',
+  stillWatchingAfter: 'Asks before playing on and on',
+  spoilerFree: 'Hide scores until you choose to see them',
+};
+const GROUPS: { title: string; keys: string[] }[] = [
+  { title: 'Playback', keys: ['quality', 'defaultLane', 'autoplayNext', 'stillWatchingAfter', 'prepareNext', 'prewarm'] },
+  { title: 'Language & subtitles', keys: ['defaultAudioLang', 'defaultSubtitleLang', 'subtitleSize', 'subtitleStyle'] },
+  { title: 'Previews', keys: ['autoplayPreviews', 'previewSound', 'previewVolume'] },
+  { title: 'Appearance', keys: ['theme', 'glass', 'seasonalDecor', 'spoilerFree'] },
+];
+/** the options in titled groups; anything not named above lands in a last group so a new setting is never hidden */
+function groupedOpts(mock: boolean) {
+  const all = [...SETTING_OPTS, ...(mock ? MOCK_OPTS : [])];
+  const used = new Set(GROUPS.flatMap((g) => g.keys));
+  const groups = GROUPS.map((g) => ({ title: g.title, items: g.keys.map((k) => all.find((o) => o.key === k)).filter((o): o is (typeof all)[number] => !!o) }));
+  const rest = all.filter((o) => !used.has(o.key));
+  if (rest.length) groups.push({ title: mock ? 'Demo' : 'Other', items: rest });
+  return groups.filter((g) => g.items.length);
+}
 
 export default function SettingsPage() {
   const { settings, setSettings, profile, source, setProfile } = useApp();
@@ -82,30 +108,42 @@ export default function SettingsPage() {
           </FocusSection>
         </section>
       )}
-      <FocusSection focusKey="SETTINGS" className="settings-list">
-        {[...SETTING_OPTS, ...(source.mode === 'mock' ? MOCK_OPTS : [])].map((s) => {
-          const i = s.opts.findIndex((o) => o.v === settings[s.key]);
-          const cur = s.opts[Math.max(0, i)];
-          return (
-            <Focusable
-              key={s.key}
-              focusKey={`SET-${s.key}`}
-              className="setting"
-              onEnter={() => {
-                const v = s.opts[(i + 1) % s.opts.length].v;
-                setSettings({ ...settings, [s.key]: v });
-                if (s.key === 'glass') applyGlassMode(v as Settings['glass']);
-              }}
-              testId={`setting-${s.key}`}
-              label={`${s.label}: ${cur.label}`}
-            >
-              <span>{s.label}</span>
-              <span className="setting-val">
-                {cur.label} <Icon name="chevronRight" size={16} />
-              </span>
-            </Focusable>
-          );
-        })}
+      {groupedOpts(source.mode === 'mock').map((g) => (
+        <section key={g.title} className="settings-section" id={`group-${g.title.toLowerCase().replace(/[^a-z]+/g, '-')}`}>
+          <h2 className="row-title">{g.title}</h2>
+          <FocusSection focusKey={`SETTINGS-${g.title}`} className="settings-list">
+            {g.items.map((s) => {
+              const i = s.opts.findIndex((o) => o.v === settings[s.key]);
+              const cur = s.opts[Math.max(0, i)];
+              return (
+                <Focusable
+                  key={s.key}
+                  focusKey={`SET-${s.key}`}
+                  className="setting"
+                  onEnter={() => {
+                    const v = s.opts[(i + 1) % s.opts.length].v;
+                    setSettings({ ...settings, [s.key]: v });
+                    if (s.key === 'glass') applyGlassMode(v as Settings['glass']);
+                  }}
+                  testId={`setting-${s.key}`}
+                  label={`${s.label}: ${cur.label}`}
+                >
+                  <span className="setting-label">
+                    {s.label}
+                    {HINTS[s.key] && <small>{HINTS[s.key]}</small>}
+                  </span>
+                  <span className="setting-val">
+                    {cur.label} <Icon name="chevronRight" size={16} />
+                  </span>
+                </Focusable>
+              );
+            })}
+          </FocusSection>
+        </section>
+      ))}
+      <section className="settings-section" id="group-more">
+        <h2 className="row-title">More</h2>
+        <FocusSection focusKey="SETTINGS-more" className="settings-list">
         {import.meta.env.VITE_SERVER_SETUP === '1' && (
           <Focusable
             className="setting"
@@ -139,7 +177,8 @@ export default function SettingsPage() {
           <span>Switch profile</span>
           <span className="setting-val">{profile?.name}</span>
         </Focusable>
-      </FocusSection>
+        </FocusSection>
+      </section>
       <Suspense fallback={null}>
         <Round5Sections />
       </Suspense>
