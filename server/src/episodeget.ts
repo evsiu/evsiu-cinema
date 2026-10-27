@@ -91,7 +91,7 @@ export class EpisodeGetter {
 
   private async defaults(e: ArrEndpoint): Promise<{ qualityProfileId: number; rootFolderPath: string }> {
     const [qp, rf] = await Promise.all([
-      this.cfg.qualityProfileId ? Promise.resolve(this.cfg.qualityProfileId) : this.call<{ id: number }[]>(e, 'GET', '/api/v3/qualityprofile').then((x) => x[0]?.id),
+      this.cfg.qualityProfileId ? Promise.resolve(this.cfg.qualityProfileId) : this.call<{ id: number; name?: string }[]>(e, 'GET', '/api/v3/qualityprofile').then((x) => (x.find((p) => /^(WEB-1080p|HD-1080p)$/i.test(p.name ?? '')) ?? x[0])?.id),
       this.cfg.rootFolderPath ? Promise.resolve(this.cfg.rootFolderPath) : this.call<{ path: string }[]>(e, 'GET', '/api/v3/rootfolder').then((x) => x[0]?.path),
     ]);
     if (!qp || !rf) throw new Error('Sonarr has no quality profile or root folder to add the series with');

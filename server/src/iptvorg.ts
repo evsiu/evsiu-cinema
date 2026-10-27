@@ -203,6 +203,50 @@ export class IptvOrg {
   status(): IptvStatus { return { ...this.st }; }
   playlistUrl(): string { return `${this.cfg.selfUrl}/iptv/playlist.m3u?k=${this.key()}`; }
 
+  // Channel logos live on third-party hosts (Wikimedia answers 429 to hundreds of hotlinks per guide refresh, and Jellyfin
+  // refuses SVGs). So the playlist points at our own cache: each logo is fetched once, politely, and served from disk.
+  private logoSrc = new Map<string, string>();
+  private logoMiss = new Map<string, number>();
+  private logoQ: Promise<unknown> = Promise.resolve();
+  private proxyLogo(u: string): string | undefined {
+    if (!/^https?:\/\//i.test(u) || /\.svg(\?|$)/i.test(u)) return undefined;
+    const h = createHash('sha1').update(u).digest('hex').slice(0, 16);
+    this.logoSrc.set(h, u);
+    return `${this.cfg.selfUrl}/iptv/logo/${h}?k=${this.key()}`;
+  }
+  /** cached logo bytes, or null (unknown id, upstream refused, or recently failed: retried after an hour) */
+  async logo(id: string): Promise<{ type: string; body: Buffer } | null> {
+    if (!/^[0-9a-f]{16}$/.test(id)) return null;
+    const file = join(this.dir, 'logos', id);
+    try { return { type: readFileSync(`${file}.type`, 'utf8'), body: readFileSync(file) }; } catch { /* not cached yet */ }
+    const src = this.logoSrc.get(id) ?? this.loadLogoIndex().get(id);
+    if (!src || (this.logoMiss.get(id) ?? 0) > Date.now()) return null;
+    try {
+      // one at a time, with a gap: that's what keeps Wikimedia and friends from answering 429
+      const turn = this.logoQ.then(() => new Promise<void>((res) => setTimeout(res, 250)));
+      this.logoQ = turn.catch(() => undefined);
+      await turn;
+      const r = await this.fetchImpl(src, { signal: AbortSignal.timeout(15_000), headers: { 'user-agent': 'evsiu-cinema/1.0 (self-hosted media front end; logo cache)' } });
+      const type = r.headers.get('content-type')?.split(';')[0] ?? '';
+      if (!r.ok || !type.startsWith('image/') || type.includes('svg')) throw new Error(`HTTP ${r.status} ${type}`);
+      const body = Buffer.from(await r.arrayBuffer());
+      mkdirSync(join(this.dir, 'logos'), { recursive: true });
+      writeFileSync(file, body);
+      writeFileSync(`${file}.type`, type);
+      return { type, body };
+    } catch (e) {
+      this.logoMiss.set(id, Date.now() + 3600_000);
+      this.log(`iptv: logo ${src}: ${(e as Error).message}`);
+      return null;
+    }
+  }
+  private loadLogoIndex(): Map<string, string> {
+    if (this.logoSrc.size === 0) {
+      try { for (const [k, v] of Object.entries(JSON.parse(readFileSync(join(this.dir, 'logos.json'), 'utf8')) as Record<string, string>)) this.logoSrc.set(k, v); } catch { /* none yet */ }
+    }
+    return this.logoSrc;
+  }
+
   private async json<T>(name: string): Promise<T> {
     const r = await this.fetchImpl(`${this.base}/${name}.json`, { signal: AbortSignal.timeout(60_000) });
     if (!r.ok) throw new Error(`${name}.json: HTTP ${r.status}`);
@@ -229,9 +273,10 @@ export class IptvOrg {
       const alive = this.cfg.probe ? await probeAll(pool, this.fetchImpl) : new Set(pool.map((e) => e.url));
       const live = limitChannels(pool.filter((e) => alive.has(e.url)), this.cfg.maxChannels);
       if (live.length === 0 && this.m3u) throw new Error('no stream answered; keeping the previous playlist');
-      this.m3u = buildM3u(live);
+      this.m3u = buildM3u(live.map((e) => ({ ...e, logo: e.logo ? this.proxyLogo(e.logo) : undefined })));
       mkdirSync(this.dir, { recursive: true });
       writeFileSync(join(this.dir, 'playlist.m3u'), this.m3u);
+      writeFileSync(join(this.dir, 'logos.json'), JSON.stringify(Object.fromEntries(this.logoSrc)));
       this.st = { ...this.st, channels: live.length, candidates: pool.length, refreshedAt: Date.now(), error: undefined };
       this.log(`iptv-org: ${live.length} live of ${pool.length} candidates`);
     } catch (e) {

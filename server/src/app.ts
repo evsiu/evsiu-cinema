@@ -173,6 +173,12 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
         if (!org.allows((req.query as { k?: string }).k)) return reply.code(404).send('not found');
         return reply.header('content-type', 'audio/x-mpegurl; charset=utf-8').header('cache-control', 'no-store').send(org.playlist());
       });
+      app.get('/iptv/logo/:id', async (req, reply) => {
+        if (!org.allows((req.query as { k?: string }).k)) return reply.code(404).send('not found');
+        const l = await org.logo((req.params as { id: string }).id);
+        if (!l) return reply.code(404).send('no logo');
+        return reply.header('content-type', l.type).header('cache-control', 'public, max-age=604800').send(l.body);
+      });
       app.addHook('onReady', async () => org.start(() => org.register(cfg.jellyfinUrl, jf.authHeader(cfg.jellyfinApiKey)).catch((e) => app.log.warn(`iptv-org: Jellyfin registration failed: ${(e as Error).message}`))));
       app.addHook('onClose', async () => org.stop());
     }
