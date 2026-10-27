@@ -9,7 +9,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fetchGuide, GuideMerger, type EpgChannelRef } from './epgmap';
+import { fetchGuide, GuideMerger, normName, type EpgChannelRef } from './epgmap';
 
 export interface IptvConfig {
   enabled: boolean;
@@ -100,7 +100,39 @@ export function iptvConfigFromEnv(env: NodeJS.ProcessEnv, port: number): IptvCon
 export interface IptvChannelRow { id: string; name: string; country: string; categories?: string[]; is_nsfw?: boolean; closed?: string | null; replaced_by?: unknown; network?: string | null }
 export interface IptvStreamRow { channel: string | null; feed?: string | null; title?: string; url: string; quality?: string | null; user_agent?: string | null; referrer?: string | null }
 export interface IptvFeedRow { channel: string; id: string; is_main?: boolean; languages?: string[] }
-export interface IptvLogoRow { channel: string; url: string; in_use?: boolean }
+export interface IptvLogoRow { channel: string; url: string; in_use?: boolean; tags?: string[]; width?: number; height?: number; format?: string | null }
+
+/** how good a logo is for a dark, transparent-friendly overlay: wide wordmarks, real transparency, big, not a JPEG tile */
+export function logoScore(l: IptvLogoRow): number {
+  let sc = l.in_use === false ? -50 : 0;
+  const f = (l.format ?? '').toUpperCase();
+  if (f === 'JPEG' || f === 'GIF') sc -= 40; // a solid background
+  if (f === 'SVG') sc -= 100; // dropped by the logo cache (Jellyfin can't take them)
+  if (f === 'PNG' || f === 'WEBP') sc += 10;
+  const t = l.tags ?? [];
+  if (t.includes('transparent')) sc += 30;
+  if (t.includes('horizontal')) sc += 15;
+  if (t.includes('color') || t.includes('white')) sc += 5;
+  if (t.includes('vertical')) sc -= 15;
+  const r = l.width && l.height ? l.width / l.height : 0;
+  if (r) sc += r >= 1.6 && r <= 5 ? 20 : r >= 1.2 ? 5 : -10; // wordmark proportions beat squares
+  sc += Math.min(10, Math.round((l.width ?? 0) / 100));
+  return sc;
+}
+
+/** index of the tv-logo/tv-logos repository (transparent PNG per channel): normalised name -> raw url */
+export function indexTvLogos(paths: string[]): Map<string, string> {
+  const m = new Map<string, string>();
+  for (const p of paths) {
+    if (!/^countries\/[a-z-]+\/[^/]+\.png$/i.test(p) || /\/(vod|2)\//i.test(p)) continue;
+    const base = p.split('/').pop()!.replace(/\.png$/i, '').replace(/-(us|uk|ca|gb|int|au)$/i, '');
+    const k = normName(base.replace(/-/g, ' '));
+    if (!k) continue;
+    const us = /countries\/united-states\//.test(p);
+    if (!m.has(k) || us) m.set(k, `https://raw.githubusercontent.com/tv-logo/tv-logos/main/${p.split('/').map(encodeURIComponent).join('/')}`);
+  }
+  return m;
+}
 
 export interface IptvEntry { id: string; name: string; group: string; country: string; url: string; quality: number; logo?: string; /** other streams of the same channel, tried when `url` is dead */ alts?: string[] }
 
@@ -115,7 +147,11 @@ const titleCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export function selectChannels(channels: IptvChannelRow[], streams: IptvStreamRow[], feeds: IptvFeedRow[], logos: IptvLogoRow[], cfg: Pick<IptvConfig, 'countries' | 'languages' | 'excludeCategories' | 'maxChannels'>): IptvEntry[] {
   const logoOf = new Map<string, string>();
-  for (const l of logos) if (l.in_use !== false || !logoOf.has(l.channel)) logoOf.set(l.channel, l.url);
+  const bestLogo = new Map<string, number>();
+  for (const l of logos) {
+    const sc = logoScore(l);
+    if (!bestLogo.has(l.channel) || sc > bestLogo.get(l.channel)!) { bestLogo.set(l.channel, sc); logoOf.set(l.channel, l.url); }
+  }
   const langsOf = new Map<string, Set<string>>();
   for (const f of feeds) for (const l of f.languages ?? []) langsOf.set(f.channel, (langsOf.get(f.channel) ?? new Set()).add(l.toLowerCase()));
   // every usable stream per channel, best first (higher quality, https before http): the first that answers is published
@@ -323,6 +359,14 @@ export class IptvOrg {
           else this.log(`iptv: extra playlist ${u}: HTTP ${r.status}`);
         } catch (e) { this.log(`iptv: extra playlist ${u}: ${(e as Error).message}`); }
       }
+      // curated transparent logos (tv-logo/tv-logos) replace the database's pick where the channel is known there
+      try {
+        const tree = (await (await this.fetchImpl('https://api.github.com/repos/tv-logo/tv-logos/git/trees/main?recursive=1', { signal: AbortSignal.timeout(30_000), headers: { 'user-agent': 'evsiu-cinema' } })).json()) as { tree?: { path: string }[] };
+        const idx = indexTvLogos((tree.tree ?? []).map((x) => x.path));
+        let swapped = 0;
+        pool = pool.map((e) => { const u = idx.get(normName(e.name)); if (u && u !== e.logo) { swapped++; return { ...e, logo: u }; } return e; });
+        this.log(`iptv: tv-logos index ${idx.size} names, ${swapped} channel logos swapped`);
+      } catch (e) { this.log(`iptv: tv-logos index unavailable: ${(e as Error).message}`); }
       // ids can repeat across sources; probe by url
       const alive = this.cfg.probe ? await probeAll(pool, this.fetchImpl) : new Set(pool.map((e) => e.url));
       // a channel whose best stream is dead gets its other streams tried (Fox News, BBC News, Cartoon Network... often are)
