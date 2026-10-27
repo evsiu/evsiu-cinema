@@ -874,6 +874,9 @@ export interface CinemaSource {
   /** the admin profile of the current scoped elevation, if any */
   elevatedAdmin?(): Profile | null;
 
+  /** the Music tab's calls (MUSIC_API paths); the live source forwards them to the BFF, the demo source answers from a small made-up library */
+  musicApi<T>(path: string, init?: { method?: 'GET' | 'POST'; body?: unknown }): Promise<T>;
+
   getHome(): Promise<HomeData>;
   /** Movies / TV Shows pages: the merged catalog filtered by media type */
   getKindHome(kind: TitleKind): Promise<HomeData>;

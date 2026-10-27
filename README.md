@@ -634,3 +634,7 @@ and the go-live checklist of what can only be verified against your servers.
 
 - Profile avatars: all 61 styles of [DiceBear](https://www.dicebear.com/styles/) v10 (code MIT). Each style keeps its own licence (CC0, CC BY 4.0 or free-for-use) and credits its designer; see https://www.dicebear.com/licenses/ for the per-style list. The Avatar Studio customises them through DiceBear's option descriptors.
 - Icons: [Lucide](https://lucide.dev) (ISC).
+
+## Music
+
+The Music tab plays the Jellyfin music library (Dashboard → Libraries → Add → Music): home shelves (jump back in, recently added, playlists, on repeat, artists, liked), albums, artists, songs, playlists, search, album/artist/playlist pages, radio (Jellyfin instant mix), synced lyrics when the files carry them, queue, shuffle/repeat, sleep timer, lock-screen controls, likes and play counts written back to Jellyfin. Audio and covers use signed header-less links bound to the song and user (`server/src/music.ts`); the player (`web/src/music/engine.ts`) keeps playing while you browse and pauses when a video starts.

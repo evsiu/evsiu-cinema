@@ -279,6 +279,10 @@ export class LiveSource implements CinemaSource {
     return JSON.parse(JSON.stringify(data).replace(/"\/api\//g, `"${this.base}/api/`)) as T;
   }
 
+  musicApi<T>(path: string, init: { method?: 'GET' | 'POST'; body?: unknown } = {}): Promise<T> {
+    return this.call<T>(path, init.method === 'POST' ? { method: 'POST', body: JSON.stringify(init.body ?? {}) } : {});
+  }
+
   async getHome(): Promise<HomeData> {
     const h = await this.call<HomeData>(API.home);
     // Settings → "Download titles in the background from Continue Watching" (explicit opt-in, default off): what is on

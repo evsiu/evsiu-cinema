@@ -13,11 +13,12 @@ export const TABS = [
   { path: '/shows', label: 'Shows', icon: 'shows' },
   { path: '/sports', label: 'Sports', icon: 'sports' },
   { path: '/live', label: 'Live', icon: 'live' },
+  { path: '/music', label: 'Music', icon: 'music' },
   { path: '/mylist', label: 'My List', icon: 'list' },
 ];
 
 // the top bar's search pill is gone: Search is the magnifier tab at the left of the bar (a small icon button up top on a phone)
-const PHONE_TABS = ['/', '/movies', '/shows', '/sports', '/live', '/mylist'];
+const PHONE_TABS = ['/', '/movies', '/shows', '/sports', '/music', '/live', '/mylist'];
 
 export function TabBar() {
   const loc = useLocation();

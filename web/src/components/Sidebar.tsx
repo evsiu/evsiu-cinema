@@ -18,6 +18,7 @@ export const NAV = [
   { path: '/shows', label: 'TV Shows', icon: 'shows' },
   { path: '/sports', label: 'Sports', icon: 'sports' },
   { path: '/live', label: 'Live', icon: 'live' },
+  { path: '/music', label: 'Music', icon: 'music' },
   { path: '/mylist', label: 'My List', icon: 'list' },
 ];
 

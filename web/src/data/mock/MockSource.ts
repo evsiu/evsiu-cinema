@@ -1,5 +1,6 @@
 // MockSource: the whole product running in the browser with no server.
 // Simulates latency, the request → index → NzbDav mount → library pipeline, playback reporting and persistence.
+import { mockMusicApi } from './music';
 import reelMp4 from '../../assets/media/reel.mp4?url';
 import reelWebm from '../../assets/media/reel.webm?url';
 import trickSprite from '../../assets/media/trickplay-0.jpg?url';
@@ -396,6 +397,10 @@ export class MockSource implements CinemaSource {
 
   // ---------- home & browse ----------
   /** Apple TV app order: Up Next · Top 10s · Trending · New · categories · Popular on <service> · your NAS · Because you watched · My List · Leaving soon. */
+  musicApi<T>(path: string, init?: { method?: 'GET' | 'POST'; body?: unknown }): Promise<T> {
+    return mockMusicApi<T>(path, init);
+  }
+
   async getHome(): Promise<HomeData> {
     await this.lat(120, 320);
     const library = this.library();

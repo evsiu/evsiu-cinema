@@ -7,11 +7,14 @@ import {
   Gauge, GraduationCap, Heart, House, Info, LayoutGrid, Leaf, ListPlus, Lock, Mic, Moon, Pause, PanelLeft, PictureInPicture2, Play, Plus, Radio, Rainbow,
   RotateCcw, Search, Settings, Share, SkipForward, SlidersHorizontal, SlidersVertical, Snowflake, Sparkles, Sun, ThumbsDown, ThumbsUp, Trash2, Trophy, Tv,
   Users, Video, Volume2, VolumeX, Wifi, X,
+  AudioLines, ChevronUp, Disc3, ListMusic, Music2, MicVocal, Repeat, Repeat1, Shuffle, SkipBack, Timer,
 } from 'lucide';
 
 type Node = [string, Record<string, string | number>][];
 const L: Record<string, { n: Node; fill?: boolean }> = {
   sidebar: { n: PanelLeft as Node }, search: { n: Search as Node }, home: { n: House as Node }, movies: { n: Clapperboard as Node }, shows: { n: Tv as Node },
+  music: { n: Music2 as Node }, disc: { n: Disc3 as Node }, shuffle: { n: Shuffle as Node }, repeat: { n: Repeat as Node }, repeat1: { n: Repeat1 as Node }, prev: { n: SkipBack as Node, fill: true },
+  queue: { n: ListMusic as Node }, lyrics: { n: MicVocal as Node }, bars: { n: AudioLines as Node }, chevronUp: { n: ChevronUp as Node }, timer: { n: Timer as Node },
   sports: { n: Trophy as Node }, live: { n: Radio as Node }, list: { n: ListPlus as Node }, plus: { n: Plus as Node }, check: { n: Check as Node },
   play: { n: Play as Node, fill: true }, pause: { n: Pause as Node, fill: true }, restart: { n: RotateCcw as Node }, back: { n: ChevronLeft as Node }, close: { n: X as Node },
   next: { n: SkipForward as Node, fill: true }, subtitles: { n: Captions as Node }, audio: { n: Volume2 as Node }, eq: { n: SlidersVertical as Node }, mute: { n: VolumeX as Node },
