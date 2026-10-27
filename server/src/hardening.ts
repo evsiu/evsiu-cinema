@@ -105,7 +105,7 @@ export const DEFAULT_CSP = [
   // YouTube IFrame API (trailers), the Google Cast sender SDK; wasm for libass subtitles
   "script-src 'self' 'wasm-unsafe-eval' https://www.youtube.com https://s.ytimg.com https://www.gstatic.com",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https://image.tmdb.org https://i.ytimg.com https://a.espncdn.com",
+  "img-src 'self' data: blob: https://image.tmdb.org https://i.ytimg.com https://a.espncdn.com https://img.mlbstatic.com https://assets.nhle.com",
   "media-src 'self' blob: data:",
   "font-src 'self' data:",
   "connect-src 'self' https://image.tmdb.org https://api.themoviedb.org",

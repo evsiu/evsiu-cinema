@@ -6,6 +6,7 @@
 //   GET {site}/sports/{sport}/{slug}/news?limit=12                 headlines
 import { leagueById, standingColumns, leaderDefs, type LeagueLeaders, type LeaderBoard, type LeaderRow, type BoxGroup, type GameDetail, type TeamPage, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup } from '../../shared/sports';
 import type { SwrCache } from '../../shared/swr';
+import { extraBoards } from './sportsextra';
 
 type J = Record<string, any>; // ESPN's JSON is untyped; every access below is optional-chained
 
@@ -212,6 +213,7 @@ export class EspnSports {
     if (!l) throw new Error('unknown league');
     return this.cache.get(`sports:leaders:${l.id}`, 900_000, async () => {
       if (l.sport === 'soccer') return { league: l.id, boards: await this.soccerLeaders(l) };
+      const extraP = extraBoards(l.id, this.f, this.now());
       const defs = leaderDefs(l);
       const boards = await Promise.all(
         defs.map(async (d) => {
@@ -222,7 +224,7 @@ export class EspnSports {
           }
         }),
       );
-      return { league: l.id, boards: boards.filter((b) => b.rows.length) };
+      return { league: l.id, boards: [...boards.filter((b) => b.rows.length), ...(await extraP)] };
     });
   }
   private async soccerLeaders(l: League): Promise<LeaderBoard[]> {
