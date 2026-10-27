@@ -27,7 +27,6 @@ import { leagueById } from '../../shared/sports';
 import { SwrCache } from '../../shared/swr';
 import { KeepTagSync } from './keeptag';
 import { SecretBox } from './totp';
-import { PIN_RE, PinVault } from './pinvault';
 import { registerRound5 } from './routes5';
 import { registerRound8, type Round8 } from './routes8';
 import { Janitor, janitorConfigFromEnv, registerJanitorRoutes, type ArrInstance } from './janitor';
@@ -155,6 +154,21 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
     app.addHook('onReady', async () => {
       cat.startWarming();
       cat.startTruth();
+      // profiles are open (no PINs, no passwords): clear any Jellyfin password so one tap signs in. KEEP_PASSWORDS=1 opts out.
+      if (process.env.KEEP_PASSWORDS !== '1' && process.env.NODE_ENV !== 'test') {
+        void (async () => {
+          try {
+            for (const u of await jf.listUsers()) {
+              if (!u.HasPassword || !u.Id) continue;
+              await jf.setPassword(u.Id, null);
+              cat.state.audit.add({ action: 'password.cleared', target: u.Id, ok: true });
+              app.log.info(`cleared the Jellyfin password of ${u.Name} (open profiles)`);
+            }
+          } catch (e) {
+            app.log.warn(`couldn't clear Jellyfin passwords: ${(e as Error).message}`);
+          }
+        })();
+      }
     });
     app.addHook('onClose', async () => {
       cat.warmer.stopAll();
@@ -247,7 +261,6 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
 
 function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, images: ImageCache, fetchImpl: typeof fetch, signer: Signer, janitorArrs?: ArrInstance[], egress: typeof fetch = fetchImpl): PreviewService {
   const guard = new LoginGuard();
-  const pins = new PinVault(catalog.state, loadSecret(cfg.cacheDir));
   const sseTokens = new TokenStore<string>(60_000);
   const limiter = new RateLimiter();
   /** the real client address (CF-Connecting-IP / X-Forwarded-For only from trusted proxies) */
@@ -320,39 +333,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
 
   app.get(API.profiles, async (req) => {
     await gate(req);
-    const withPin = pins.profiles();
-    return (await catalog.profiles()).map((p) => {
-      if (!withPin.has(p.id)) return { ...p, pinKind: p.hasPin ? ('password' as const) : ('none' as const) };
-      const pinLength = pins.length(p.id);
-      return { ...p, hasPin: true, pinKind: 'pin' as const, ...(pinLength ? { pinLength } : {}) };
-    });
-  });
-  /** set / clear an app PIN: proves the Jellyfin password once, then the short PIN unlocks it */
-  app.post<{ Params: { id: string }; Body: { password?: string; pin?: string } }>('/api/profiles/:id/app-pin', async (req) => {
-    await gate(req);
-    const id = req.params.id;
-    const wait = guard.checkIp(ip(req));
-    if (wait) throw new HttpError(429, 'Too many sign-in attempts. Try again in a minute.', wait);
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
-    const pin = typeof req.body?.pin === 'string' ? req.body.pin : '';
-    if (pin && !PIN_RE.test(pin)) throw new HttpError(400, 'A PIN is 4 to 8 digits.');
-    const locked = guard.attempt(id);
-    if (locked) throw new HttpError(429, `Too many wrong attempts. This profile is locked for ${Math.ceil(locked / 60)} min.`, locked);
-    let s;
-    try {
-      s = await catalog.login(id, password);
-    } catch (e) {
-      if (e instanceof HttpError && e.status === 401) guard.failure(id);
-      throw e;
-    } finally {
-      guard.release(id);
-    }
-    catalog.sessions.delete(s.id);
-    guard.success(id);
-    if (pin) pins.set(id, pin, password);
-    else pins.clear(id);
-    catalog.state.audit.add({ actor: id, action: pin ? 'app-pin.set' : 'app-pin.clear', ip: ip(req), ok: true });
-    return { ok: true, pinKind: pin ? 'pin' : 'password' };
+    return (await catalog.profiles()).map((p) => ({ ...p, pinKind: p.hasPin ? ('password' as const) : ('none' as const) }));
   });
   app.post<{ Body: LoginRequest }>(API.login, async (req) => {
     await gate(req);
@@ -363,26 +344,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const locked = guard.attempt(req.body.profileId);
     if (locked) throw new HttpError(429, `Too many wrong PINs. This profile is locked for ${Math.ceil(locked / 60)} min.`, locked);
     try {
-      // an app PIN unlocks the sealed Jellyfin password; anything else is tried as the Jellyfin password itself
-      let secret = req.body.pin ?? '';
-      if (pins.has(req.body.profileId)) {
-        let unlocked: string | null = null;
-        try {
-          unlocked = pins.unlock(req.body.profileId, secret);
-        } catch {
-          pins.clear(req.body.profileId); // sealed with another install secret: ask for the password again
-        }
-        // not the PIN: still try it as the Jellyfin password (a password can be all digits too)
-        if (unlocked !== null) secret = unlocked;
-      }
-      let s;
-      try {
-        s = await catalog.login(req.body.profileId, secret);
-      } catch (e) {
-        // the Jellyfin password changed since the PIN was set: drop the stale PIN so the password works again
-        if (e instanceof HttpError && e.status === 401 && secret !== (req.body.pin ?? '')) pins.clear(req.body.profileId);
-        throw e;
-      }
+      // profiles are open (no PIN): a profile whose Jellyfin account still has a password (the clean-up below couldn't clear it) takes it here
+      const s = await catalog.login(req.body.profileId, req.body.pin ?? '');
       guard.success(req.body.profileId);
       s.createdAt = s.lastSeen = Date.now();
       s.ip = ip(req);
@@ -395,7 +358,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     } catch (e) {
       if (e instanceof HttpError && e.status === 401) {
         guard.failure(req.body.profileId);
-        catalog.state.audit.add({ action: 'login', target: req.body.profileId, ip: ip(req), ok: false, detail: { reason: 'wrong PIN' } });
+        catalog.state.audit.add({ action: 'login', target: req.body.profileId, ip: ip(req), ok: false, detail: { reason: 'wrong password' } });
       }
       throw e;
     } finally {

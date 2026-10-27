@@ -161,9 +161,9 @@ describe('profiles, limits and invites (admin)', () => {
     const r = await app.inject({ method: 'POST', url: '/api/admin/profiles', headers: H(), payload: { name: 'Mia', pin: '2468', avatar: 'd-fun-emoji-mochi', limits: { maxStreams: 1, remoteMbps: 6, movieQuota: 5, tvQuota: 2, quotaDays: 7 } } });
     expect(r.statusCode).toBe(201);
     mia = r.json();
-    expect(mia).toMatchObject({ name: 'Mia', avatar: 'd-fun-emoji-mochi', hasPin: true, isKids: false, limits: { maxStreams: 1, remoteMbps: 6, movieQuota: 5, tvQuota: 2 } });
+    expect(mia).toMatchObject({ name: 'Mia', avatar: 'd-fun-emoji-mochi', hasPin: false, isKids: false, limits: { maxStreams: 1, remoteMbps: 6, movieQuota: 5, tvQuota: 2 } });
     const c = since(n);
-    expect(find(c, 'jellyfin', 'POST', '/Users/New')[0].body).toEqual({ Name: 'Mia', Password: '2468' });
+    expect(find(c, 'jellyfin', 'POST', '/Users/New')[0].body).toEqual({ Name: 'Mia', Password: '' });
     const pol = find(c, 'jellyfin', 'POST', `/Users/${mia.id}/Policy`)[0].body as Record<string, unknown>;
     expect(pol).toMatchObject({ IsAdministrator: false, EnableAllFolders: true, EnableRemoteAccess: true, MaxActiveSessions: 1, RemoteClientBitrateLimit: 6_000_000, MaxParentalRating: null });
     expect(fakes.state.userImages.get(mia.id)).toBeGreaterThan(1000); // base64 PNG of the tile (legacy "koi" → tropical-fish)
@@ -174,22 +174,21 @@ describe('profiles, limits and invites (admin)', () => {
     expect(matchOperation('POST', q.path.replace('/api/v1', ''))?.template).toBe('/user/{userId}/settings/main');
     expect(validateRequestBody('POST', '/user/{userId}/settings/main', q.body)).toEqual([]);
     expect(q.body).toEqual({ movieQuotaLimit: 5, movieQuotaDays: 7, tvQuotaLimit: 2, tvQuotaDays: 7 });
-    // the new profile appears on the picker with its avatar and can sign in with its PIN
+    // the new profile appears on the picker with its avatar and opens with one tap
     const list = (await app.inject({ method: 'GET', url: '/api/profiles' })).json() as { id: string; avatar: string }[];
     expect(list.find((p) => p.id === mia.id)?.avatar).toBe('d-fun-emoji-mochi');
-    expect((await login(mia.id, '2468')).profile.name).toBe('Mia');
+    expect((await login(mia.id)).profile.name).toBe('Mia');
   });
 
   it('validation: duplicate names, bad PINs, unknown kids limits; non-admins get 403', async () => {
     expect((await app.inject({ method: 'POST', url: '/api/admin/profiles', headers: H(), payload: { name: 'mia' } })).statusCode).toBe(409);
-    expect((await app.inject({ method: 'POST', url: '/api/admin/profiles', headers: H(), payload: { name: 'Ana', pin: '12' } })).statusCode).toBe(400);
     expect((await app.inject({ method: 'POST', url: '/api/admin/profiles', headers: H(), payload: { name: 'Ana', kidsMax: 'R' } })).statusCode).toBe(400);
     const kids = (await login(J.IDS.kids)).session;
     expect((await app.inject({ method: 'GET', url: '/api/admin/profiles', headers: H(kids) })).statusCode).toBe(403);
   });
 
   it('per-profile stream limit (Mia: 1 at a time) and remote bitrate cap', async () => {
-    const m1 = (await login(mia.id, '2468')).session;
+    const m1 = (await login(mia.id)).session;
     const m2 = (await login(mia.id, '2468', { remoteAddress: '100.90.1.2' })).session; // over Tailscale
     const a = await app.inject({ method: 'POST', url: '/api/play/tmdb-movie-900001', headers: H(m1), payload: {} });
     expect(a.statusCode).toBe(200);

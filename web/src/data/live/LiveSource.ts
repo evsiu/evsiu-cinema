@@ -256,10 +256,6 @@ export class LiveSource implements CinemaSource {
     return this.elevated?.profile ?? null;
   }
 
-  async setAppPin(profileId: string, password: string, pin?: string): Promise<void> {
-    await this.call(`/api/profiles/${encodeURIComponent(profileId)}/app-pin`, { method: 'POST', body: JSON.stringify({ password, pin }) });
-  }
-
   currentProfile(): Profile | null {
     return this.profile;
   }

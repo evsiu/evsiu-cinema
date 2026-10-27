@@ -38,7 +38,6 @@ import { ErrorNote, Modal, Spinner } from "../components/ui";
 import {
   Focusable,
   FocusSection,
-  setFocus,
   useBackHandler,
   useInitialFocus,
 } from "../nav/spatial";
@@ -643,78 +642,6 @@ export function Cropper({
   );
 }
 
-// ---------- the PIN pad ----------
-function PinChooser({
-  open,
-  onPin,
-  onClose,
-}: {
-  open: boolean;
-  onPin: (pin: string) => void;
-  onClose: () => void;
-}) {
-  const [pin, setPin] = useState("");
-  const [first, setFirst] = useState<string | null>(null);
-  const [err, setErr] = useState("");
-  useEffect(() => {
-    if (open) {
-      setPin("");
-      setFirst(null);
-      setErr("");
-    }
-  }, [open]);
-  useInitialFocus(open ? "NPIN-5" : null, [open]);
-  const press = (k: string) => {
-    if (k === "del") return setPin((x) => x.slice(0, -1));
-    const next = (pin + k).slice(0, 4);
-    setPin(next);
-    if (next.length < 4) return;
-    if (first === null) {
-      setFirst(next);
-      setPin("");
-    } else if (first === next) onPin(next);
-    else {
-      setErr("The PINs didn’t match. Start again.");
-      setFirst(null);
-      setPin("");
-    }
-  };
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title={first === null ? "Choose a 4-digit PIN" : "Enter it again"}
-      focusKey="NPINPAD"
-    >
-      <div className="pin-dots" aria-live="polite">
-        {[0, 1, 2, 3].map((i) => (
-          <span key={i} className={i < pin.length ? "on" : ""} />
-        ))}
-      </div>
-      {err && <p className="pin-error">{err}</p>}
-      <div className="pinpad">
-        {["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del"].map(
-          (k, i) =>
-            k ? (
-              <Focusable
-                key={k}
-                focusKey={`NPIN-${k}`}
-                className="pin-key"
-                onEnter={() => press(k)}
-                label={k === "del" ? "Delete" : k}
-                testId={`npin-${k}`}
-              >
-                {k === "del" ? <Icon name="backspace" size={22} /> : k}
-              </Focusable>
-            ) : (
-              <span key={i} />
-            ),
-        )}
-      </div>
-    </Modal>
-  );
-}
-
 function Chips<T extends string | number | null>({
   label,
   value,
@@ -792,10 +719,8 @@ export function ProfileEditorPage() {
   const [name, setName] = useState("");
   const [avatar, setAvatar] = useState(() => randomAvatarId());
   const [image, setImage] = useState<string | null>(null);
-  const [pin, setPin] = useState<string | null | undefined>(undefined);
   const [kids, setKids] = useState<string | null>(null);
   const [limits, setLimits] = useState<ProfileLimits>(DEFAULT_EDITOR_LIMITS);
-  const [pinOpen, setPinOpen] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -842,7 +767,6 @@ export function ProfileEditorPage() {
           if (kids !== exKids) patch.kidsMax = kids;
           if (!sameLimits(limits, { ...DEFAULT_EDITOR_LIMITS, ...ex.limits })) patch.limits = limits;
         }
-        if (pin !== undefined) patch.pin = pin;
         saved = Object.keys(patch).length ? await run(() => source.updateProfile(id!, patch)) : ex;
         if (saved.warning) warnings.push(saved.warning);
         if (wasUpload) saved = { ...saved, ...(await run(() => source.setProfileImage(saved.id, image))) };
@@ -854,7 +778,6 @@ export function ProfileEditorPage() {
       } else {
         const input: NewProfileInput = {
           name,
-          pin: pin ?? undefined,
           avatar,
           kidsMax: kids,
           limits,
@@ -939,30 +862,6 @@ export function ProfileEditorPage() {
             image={image}
             onImage={setImage}
           />
-        </section>
-        <section className="pe-section">
-          <h2 className="row-title">PIN</h2>
-          <FocusSection focusKey="PE-PIN" className="chips" row>
-            <Focusable
-              className={`chip${(pin === undefined ? (editing ? existing!.hasPin : false) : !!pin) ? "" : " on"}`}
-              onEnter={() => setPin(null)}
-              testId="pin-none"
-            >
-              No PIN
-            </Focusable>
-            <Focusable
-              className={`chip${(pin === undefined ? (editing ? existing!.hasPin : false) : !!pin) ? " on" : ""}`}
-              onEnter={() => setPinOpen(true)}
-              testId="pin-set"
-            >
-              <Icon name="lock" size={14} />{" "}
-              {pin
-                ? "PIN set"
-                : editing && existing!.hasPin && pin === undefined
-                  ? "Keep PIN"
-                  : "Set a PIN"}
-            </Focusable>
-          </FocusSection>
         </section>
         {!existing?.isAdmin && (
           <section className="pe-section">
@@ -1049,15 +948,6 @@ export function ProfileEditorPage() {
           )}
         </FocusSection>
       </div>
-      <PinChooser
-        open={pinOpen}
-        onClose={() => setPinOpen(false)}
-        onPin={(p) => {
-          setPin(p);
-          setPinOpen(false);
-          setFocus("PE-save");
-        }}
-      />
       <Modal
         open={confirmDel}
         onClose={() => setConfirmDel(false)}
@@ -1167,12 +1057,10 @@ export function InvitePage() {
   const [code, setCode] = useState(param ?? "");
   const [info, setInfo] = useState<InvitePublic | null>(null);
   const [step, setStep] = useState<
-    "code" | "name" | "picture" | "pin" | "done"
+    "code" | "name" | "picture" | "done"
   >(param ? "name" : "code");
   const [name, setName] = useState("");
   const [avatar, setAvatar] = useState(() => randomAvatarId());
-  const [pin, setPin] = useState<string | null>(null);
-  const [pinOpen, setPinOpen] = useState(false);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState<Profile | null>(null);
@@ -1200,20 +1088,17 @@ export function InvitePage() {
         : null
       : step === "picture"
         ? `INVAV-${avatar}`
-        : step === "pin"
-          ? "INV-nopin"
-          : step === "done"
-            ? "INV-start"
-            : "INV-check",
+        : step === "done"
+          ? "INV-start"
+          : "INV-check",
     [step],
   );
-  const create = async (finalPin: string | null) => {
+  const create = async () => {
     setBusy(true);
     setErr("");
     try {
       const p = await source.redeemInvite(code, {
         name: name.trim(),
-        pin: finalPin ?? undefined,
         avatar,
       });
       setCreated(p);
@@ -1224,7 +1109,7 @@ export function InvitePage() {
       setBusy(false);
     }
   };
-  const steps = ["name", "picture", "pin"] as const;
+  const steps = ["name", "picture"] as const;
   return (
     <div className="invite-page" data-testid="invite-page">
       <div className="invite-card glass glass-dark">
@@ -1290,7 +1175,7 @@ export function InvitePage() {
                   }
                 >
                   <span className="ring" aria-hidden="true" />
-                  {["Your name", "A picture", "A PIN"][i]}
+                  {["Your name", "A picture"][i]}
                 </li>
               ))}
             </ol>
@@ -1327,38 +1212,11 @@ export function InvitePage() {
               </Focusable>
               <Focusable
                 className="btn btn-pill btn-primary"
-                onEnter={() => setStep("pin")}
+                onEnter={() => void create()}
+                disabled={busy}
                 testId="invite-next"
               >
-                Next
-              </Focusable>
-            </FocusSection>
-          </section>
-        )}
-        {step === "pin" && (
-          <section className="invite-step center">
-            <ProfileAvatar p={{ name, avatar }} className="invite-avatar" />
-            <p className="muted">
-              A PIN keeps others in your house out of your profile. You can add
-              one later.
-            </p>
-            <FocusSection focusKey="INV-PIN" className="modal-actions" row>
-              <Focusable
-                focusKey="INV-nopin"
-                className="btn btn-pill"
-                onEnter={() => create(null)}
-                disabled={busy}
-                testId="invite-create-nopin"
-              >
-                {busy ? "Creating…" : "No PIN — create profile"}
-              </Focusable>
-              <Focusable
-                className="btn btn-pill btn-primary"
-                onEnter={() => setPinOpen(true)}
-                disabled={busy}
-                testId="invite-set-pin"
-              >
-                <Icon name="lock" size={14} /> Choose a PIN
+                {busy ? "Creating…" : "Create profile"}
               </Focusable>
             </FocusSection>
           </section>
@@ -1368,7 +1226,7 @@ export function InvitePage() {
             <ProfileAvatar p={created} className="invite-avatar" />
             <h1 className="invite-title">Hello, {created.name}</h1>
             <p className="muted">
-              Your profile is ready{pin ? " (with your PIN)" : ""}. Away from
+              Your profile is ready. Away from
               home, watch through Tailscale — the invite email explains how.
             </p>
             <FocusSection focusKey="INV-DONE" className="modal-actions" row>
@@ -1378,7 +1236,7 @@ export function InvitePage() {
                 testId="invite-start"
                 onEnter={async () => {
                   try {
-                    const p = await source.login(created.id, pin ?? undefined);
+                    const p = await source.login(created.id);
                     setProfile(p);
                     bump();
                     nav("/", { replace: true });
@@ -1403,15 +1261,6 @@ export function InvitePage() {
           </p>
         )}
       </div>
-      <PinChooser
-        open={pinOpen}
-        onClose={() => setPinOpen(false)}
-        onPin={(p) => {
-          setPin(p);
-          setPinOpen(false);
-          void create(p);
-        }}
-      />
     </div>
   );
 }
@@ -1725,26 +1574,6 @@ export function SecuritySection() {
           <span>Activity log</span>
           <span className="setting-val">
             Profiles, invites, sign-ins <Icon name="chevronRight" size={16} />
-          </span>
-        </Focusable>
-        <Focusable
-          className="setting"
-          testId="pins-clear"
-          onEnter={async () => {
-            setErr("");
-            try {
-              const all = await run(() => source.adminProfiles());
-              const withPin = all.filter((p) => p.hasPin);
-              for (const p of withPin) await run(() => source.updateProfile(p.id, { pin: null }));
-              setErr(withPin.length ? `Removed the PIN from ${withPin.length} profile${withPin.length === 1 ? "" : "s"}. Profiles now open with one tap.` : "No profile has a PIN.");
-            } catch (e) {
-              setErr((e as Error).message);
-            }
-          }}
-        >
-          <span>Remove every profile’s PIN</span>
-          <span className="setting-val">
-            Profiles open with one tap <Icon name="chevronRight" size={16} />
           </span>
         </Focusable>
       </FocusSection>

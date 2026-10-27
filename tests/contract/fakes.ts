@@ -327,7 +327,7 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     if (req.body.Username === 'Kids' && !req.body.Pw) return { ...J.authResult, AccessToken: 'user-token-kids', User: J.users[1] };
     // profiles created through the admin API
     const u = state.users.find((x) => x.Name === req.body.Username && x.Id !== J.IDS.edison && x.Id !== J.IDS.kids);
-    if (u && (state.passwords.get(u.Id!) ?? '') === (req.body.Pw ?? '')) return { ...J.authResult, AccessToken: `user-token-${u.Id}`, User: u };
+    if (u && ((state.passwords.get(u.Id!) ?? '') === '' || state.passwords.get(u.Id!) === (req.body.Pw ?? ''))) return { ...J.authResult, AccessToken: `user-token-${u.Id}`, User: u };
     return reply.code(401).send('Invalid username or password');
   });
   jf.get('/UserItems/Resume', async () => J.resume);

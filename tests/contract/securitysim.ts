@@ -164,8 +164,6 @@ export async function runSecuritySim(): Promise<SimRow[]> {
     const adminTries = await Promise.all(ADMIN_ROUTES.map(([m, u]) => as(guest, u, { method: m, payload: m === 'GET' ? undefined : {} })));
     const bad = adminTries.map((r, i) => [ADMIN_ROUTES[i], r.statusCode] as const).filter(([, c]) => c !== 403);
     check('authz', `guest calls every admin route (${ADMIN_ROUTES.length})`, `403 ×${ADMIN_ROUTES.length}`, bad.length ? bad.map(([[m, u], c]) => `${m} ${u}=${c}`).join('; ') : `403 ×${ADMIN_ROUTES.length}`, bad.length === 0);
-    const kidPin = await req(`/api/profiles/${IDS.kids}/app-pin`, { method: 'POST', payload: { password: 'guess', pin: '0000' } });
-    check('authz', 'set an app PIN on the kids profile without its password', '401', kidPin.statusCode, kidPin.statusCode === 401);
     const ledger = JSON.stringify((await as(guest, '/api/ledger/export')).json());
     check('authz', 'progress export holds only the guest’s rows', `profile=${guestId.slice(0, 8)}…`, ledger.includes(IDS.edison) || ledger.includes(IDS.kids) ? 'other profiles present' : 'own only', !ledger.includes(IDS.edison) && !ledger.includes(IDS.kids));
     const groups = (await as(guest, '/api/together')).json() as unknown[];
@@ -188,11 +186,11 @@ export async function runSecuritySim(): Promise<SimRow[]> {
     check('kids', 'play a PG film', '200', kok.statusCode, kok.statusCode === 200);
 
     // ---------- brute force ----------
-    const victim = (await as(admin, '/api/admin/profiles', { method: 'POST', payload: { name: 'Victim', pin: '8642' } })).json().id as string;
+    const victim = IDS.edison; // the one account that still has a (Jellyfin) password in the fake
     const tries: number[] = [];
     for (let i = 0; i < 6; i++) tries.push((await login(victim, String(1000 + i), `192.168.12.${70 + i}`)).statusCode);
-    const right = await login(victim, '8642', '192.168.12.80');
-    check('sign-in', 'wrong PINs from rotating LAN addresses, then the right one', '401 ×5, then 429 (locked 15 min)', `${tries.join(',')} → ${right.statusCode}`, tries.slice(0, 5).every((c) => c === 401) && tries[5] === 429 && right.statusCode === 429);
+    const right = await login(victim, '1234', '192.168.12.80');
+    check('sign-in', 'wrong passwords from rotating LAN addresses, then the right one', '401 ×5, then 429 (locked 15 min)', `${tries.join(',')} → ${right.statusCode}`, tries.slice(0, 5).every((c) => c === 401) && tries[5] === 429 && right.statusCode === 429);
     const flood = await Promise.all(Array.from({ length: 12 }, () => login('no-such-profile', '0000', '192.168.12.99')));
     check('sign-in', '12 sign-ins at once from one address', 'some 429 (10/min per IP)', flood.filter((r) => r.statusCode === 429).length, flood.some((r) => r.statusCode === 429));
 

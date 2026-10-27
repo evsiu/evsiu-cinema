@@ -131,13 +131,3 @@ describe('Notify me: cancel, and the kind travels with it', () => {
   });
 });
 
-describe('app PIN length', () => {
-  it('the profile list says how long an app PIN is (the pad submits at that length)', async () => {
-    const r = await app.inject({ method: 'POST', url: `/api/profiles/${J.IDS.edison}/app-pin`, payload: { password: '1234', pin: '135790' } });
-    expect(r.statusCode).toBe(200);
-    const list = (await app.inject({ method: 'GET', url: '/api/profiles' })).json() as Profile[];
-    expect(list.find((p) => p.id === J.IDS.edison)).toMatchObject({ pinKind: 'pin', pinLength: 6 });
-    expect(list.find((p) => p.id === J.IDS.kids)?.pinLength).toBeUndefined();
-    expect((await login(J.IDS.edison, '135790')).profile.name).toBe('Edison');
-  });
-});

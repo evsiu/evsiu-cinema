@@ -102,7 +102,7 @@ events and a live guide. It simulates latency and the acquisition pipeline: abou
 indexers → release found → mounted via NzbDav → added to library → ready) and about 35 s for the torrent-only path (Copper Canyon),
 with progress events throughout. Resume points, My List, ratings, recent searches, downloads, notifications and settings are
 stored per profile in `localStorage`, and every read and write is wrapped in try/catch. Append `?mockSpeed=6` to any URL to speed
-the pipeline up; the e2e tests do this. The demo PIN for the Edison profile is `1234`.
+the pipeline up; the e2e tests do this. Profiles are open: there are no PINs or passwords.
 
 **LiveSource** calls the BFF with the same interface. What the BFF does for each one:
 
@@ -355,11 +355,11 @@ is a few KB per profile, and [MAINTAINERR.md](MAINTAINERR.md) explains the keep-
 ### Profiles, invites and avatars
 
 - **Who's watching** has *Add profile* (admin PIN, then 2FA if enrolled), *Manage profiles* and *I have an invite code*.
-- **Add / edit**: name (D-pad keyboard on the TV, text field elsewhere), picture, PIN, kids rating limit, screens at once,
+- **Add / edit**: name (D-pad keyboard on the TV, text field elsewhere), picture, kids rating limit, screens at once,
   bitrate away from home, Seerr movie / season quotas. Creates the Jellyfin user (policy: libraries, Live TV, rating
   limit, sessions, remote bitrate) and imports it into Seerr. Delete exports the profile's history first.
 - **Invites** (Settings → Sharing): code + link + QR, valid 1/3/7 days, 1/3/5 uses, optional kids limit. The guest opens
-  `/invite/CODE` on any device — no profile needed — picks a name, a picture and optionally a PIN, and lands on Home.
+  `/invite/CODE` on any device — no profile needed — picks a name and a picture, and lands on Home.
 - **Avatars** (round 20): 411 avatars in 19 series (Pixar, Marvel, Star Wars, Studio Ghibli …), organised like a streaming
   app's profile picker. Only ids live in the repo (`shared/avatar-catalog.json`: slug, series, TMDB id, gradient); the
   poster art is looked up from TMDB once and its path cached in the state DB (`kv_cache`, `server/src/avatarart.ts`), then
@@ -634,3 +634,7 @@ and the go-live checklist of what can only be verified against your servers.
 
 - Profile avatars: all 61 styles of [DiceBear](https://www.dicebear.com/styles/) v10 (code MIT). Each style keeps its own licence (CC0, CC BY 4.0 or free-for-use) and credits its designer; see https://www.dicebear.com/licenses/ for the per-style list. The Avatar Studio customises them through DiceBear's option descriptors.
 - Icons: [Lucide](https://lucide.dev) (ISC).
+
+### Open profiles (no PINs)
+
+Profiles open with one tap. On start the server clears the Jellyfin password of every user (`KEEP_PASSWORDS=1` opts out), the app PIN feature and its table are gone, and new profiles are created without a password. Protect remote access with Cloudflare Access (see above), not an in-app PIN. The e2e specs under `e2e/` still describe the old PIN pad and need updating before they are run again.

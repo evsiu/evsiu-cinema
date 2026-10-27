@@ -248,7 +248,7 @@ export function buildPeople(catalog: Map<string, TitleDetail>): Person[] {
 }
 
 export const PROFILES: Profile[] = [
-  { id: 'u-edison', name: 'Edison', avatarSeed: 'edison', isAdmin: true, isKids: false, hasPin: true },
+  { id: 'u-edison', name: 'Edison', avatarSeed: 'edison', isAdmin: true, isKids: false, hasPin: false },
   { id: 'u-guest', name: 'Guest', avatarSeed: 'guest', isAdmin: false, isKids: false, hasPin: false },
   { id: 'u-kids', name: 'Kids', avatarSeed: 'kids', isAdmin: false, isKids: true, maxCert: 'PG', hasPin: false },
 ];

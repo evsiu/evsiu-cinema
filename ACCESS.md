@@ -17,7 +17,7 @@ The direct LAN fallback is `http://192.168.12.91:8095`. It works at home even if
 | Sausalito house, Samsung/LG app | needs the site-to-site router there ([RUNBOOK §8.6](deploy/RUNBOOK.md)) | yes, same cap |
 | Away, no Tailscale | sign in with Cloudflare Access | browse and request only |
 
-Guests: an admin creates an invite in **Settings → Profiles & sharing → Invite someone**. The guest opens the link, picks a name, avatar and PIN, and gets their own profile, My List and Continue Watching. For video from outside your home, share the NAS node with them in Tailscale (admin console → Machines → Share).
+Guests: an admin creates an invite in **Settings → Profiles & sharing → Invite someone**. The guest opens the link, picks a name and avatar, and gets their own profile, My List and Continue Watching. For video from outside your home, share the NAS node with them in Tailscale (admin console → Machines → Share).
 
 ---
 

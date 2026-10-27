@@ -14,22 +14,16 @@ export function ProfilesPage() {
   const [pinFor, setPinFor] = useState<Profile | null>(null);
   /** where to go after signing in (Add profile / Manage sign in as the admin first) */
   const [next, setNext] = useState<string | null>(null);
-  const [pin, setPin] = useState('');
   const [pinError, setPinError] = useState('');
-  /** Jellyfin passwords aren't always 4 digits: type the full password instead of using the PIN pad */
-  const [pwMode, setPwMode] = useState(false);
+  // profiles are open: one tap signs in. Only a profile whose Jellyfin account still has a password (it couldn't be cleared) asks for it here.
   const [pw, setPw] = useState('');
-  const [newPin, setNewPin] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   useInitialFocus(data ? `PROFILE-${current?.id ?? data[0]?.id}` : null, [data]);
 
   const enter = async (p: Profile, code?: string, then: string | null = next) => {
     if (p.hasPin && code === undefined && current?.id !== p.id) {
-      setPin('');
       setPinError('');
       setPw('');
-      setNewPin('');
-      setPwMode(p.pinKind === 'password');
       setPinFor(p);
       return;
     }
@@ -44,7 +38,6 @@ export function ProfilesPage() {
         nav(then);
       } catch (e) {
         setPinError((e as Error).message);
-        setPin('');
       } finally {
         setBusy(null);
       }
@@ -52,7 +45,6 @@ export function ProfilesPage() {
     }
     try {
       const prof = current?.id === p.id && code === undefined ? current : await source.login(p.id, code);
-      if (pwMode && code && /^\d{4,8}$/.test(newPin) && source.setAppPin) await source.setAppPin(p.id, code, newPin);
       setProfile(prof);
       bump();
       setPinFor(null);
@@ -60,7 +52,6 @@ export function ProfilesPage() {
       nav(then ?? '/', { replace: !then });
     } catch (e) {
       setPinError((e as Error).message);
-      setPin('');
     } finally {
       setBusy(null);
     }
@@ -74,17 +65,6 @@ export function ProfilesPage() {
     setNext(path);
     void enter(admin, undefined, path);
   };
-
-  // PINs are 4–8 digits: OK submits; a profile whose PIN length is known submits by itself at that length
-  const press = (k: string) => {
-    if (!pinFor) return;
-    if (k === 'del') return setPin((x) => x.slice(0, -1));
-    if (k === 'ok') return pin.length >= 4 && void enter(pinFor, pin);
-    const n = (pin + k).slice(0, 8);
-    setPin(n);
-    if (pinFor.pinLength && n.length === pinFor.pinLength) void enter(pinFor, n);
-  };
-  const dots = pinFor?.pinLength ?? Math.max(4, pin.length);
 
   return (
     <div className="profiles-page">
@@ -134,95 +114,28 @@ export function ProfilesPage() {
           </Focusable>
         </FocusSection>
       )}
-      <Modal open={!!pinFor} onClose={() => (setPinFor(null), setNext(null))} title={next ? `${pinFor?.name ?? ''}’s PIN — needed to ${next.includes('new') ? 'add' : 'manage'} profiles` : `Enter PIN for ${pinFor?.name ?? ''}`} focusKey="PINPAD">
-        <div className="pin-dots" aria-live="polite" data-testid="pin-dots">
-          {Array.from({ length: dots }, (_, i) => (
-            <span key={i} className={i < pin.length ? 'on' : ''} />
-          ))}
-        </div>
+      <Modal open={!!pinFor} onClose={() => (setPinFor(null), setNext(null))} title={`Password for ${pinFor?.name ?? ''}`} focusKey="PINPAD">
         {pinError && <p className="pin-error">{pinError}</p>}
-        {source.mode === 'mock' && <p className="hint">Demo PIN: 1234</p>}
-        {pwMode ? (
-          <form
-            className="pin-password"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (pinFor && pw) void enter(pinFor, pw);
-            }}
-            onKeyDown={(e) => {
-              // OK / Enter in either field signs in (two fields and no submit button: no implicit form submission)
-              if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') {
-                e.preventDefault();
-                if (pinFor && pw) void enter(pinFor, pw);
-              }
-            }}
-          >
-            <input
-              type="password"
-              autoFocus
-              autoComplete="current-password"
-              aria-label={`Password for ${pinFor?.name ?? ''}`}
-              placeholder="Jellyfin password"
-              value={pw}
-              onChange={(e) => setPw(e.target.value)}
-              data-testid="pin-password"
-              style={{ width: '100%', padding: '0.8rem 1rem', borderRadius: 12, border: '1px solid rgba(255,255,255,.25)', background: 'rgba(0,0,0,.35)', color: 'inherit', fontSize: '1.1rem' }}
-            />
-            {source.setAppPin && (
-              <input
-                type="password"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                maxLength={8}
-                autoComplete="new-password"
-                aria-label="Optional: a 4–8 digit PIN for next time"
-                placeholder="Optional: set a 4–8 digit PIN for next time"
-                value={newPin}
-                onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ''))}
-                data-testid="pin-new"
-                style={{ width: '100%', marginTop: '0.75rem', padding: '0.8rem 1rem', borderRadius: 12, border: '1px solid rgba(255,255,255,.25)', background: 'rgba(0,0,0,.35)', color: 'inherit', fontSize: '1.1rem' }}
-              />
-            )}
-            <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', marginTop: '1rem' }}>
-              <Focusable className="btn btn-pill" onEnter={() => pinFor && pw && void enter(pinFor, pw)} testId="pin-password-go">
-                Sign in
-              </Focusable>
-              <Focusable className="btn btn-pill" onEnter={() => (setPwMode(false), setPw(''))} testId="pin-use-pad">
-                Use PIN pad
-              </Focusable>
-            </div>
-          </form>
-        ) : (
-        <>
-        <div className="pinpad">
-          {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'del', '0', 'ok'].map((k, i) => (
-            <Focusable
-              key={k}
-              focusKey={i === 0 ? 'PINPAD-first' : `PIN-${k}`}
-              className={`pin-key${k === 'ok' ? ' pin-ok' : ''}`}
-              onEnter={() => press(k)}
-              label={k === 'del' ? 'Delete' : k === 'ok' ? 'OK' : k}
-              testId={`pin-${k}`}
-              disabled={k === 'ok' && pin.length < 4}
-            >
-              {k === 'del' ? <Icon name="backspace" size={22} /> : k === 'ok' ? <Icon name="check" size={22} /> : k}
+        <form className="pin-password" onSubmit={(e) => { e.preventDefault(); if (pinFor && pw) void enter(pinFor, pw); }}>
+          <input
+            type="password"
+            autoFocus
+            autoComplete="current-password"
+            aria-label={`Password for ${pinFor?.name ?? ''}`}
+            placeholder="Jellyfin password"
+            value={pw}
+            onChange={(e) => setPw(e.target.value)}
+            onKeyDown={(e) => e.stopPropagation()}
+            data-testid="pin-password"
+            style={{ width: '100%', padding: '0.8rem 1rem', borderRadius: 12, border: '1px solid rgba(255,255,255,.25)', background: 'rgba(0,0,0,.35)', color: 'inherit', fontSize: '1.1rem' }}
+          />
+          <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', marginTop: '1rem' }}>
+            <Focusable focusKey="PINPAD-first" className="btn btn-pill" onEnter={() => pinFor && pw && void enter(pinFor, pw)} testId="pin-password-go">
+              Sign in
             </Focusable>
-          ))}
-        </div>
-        <div style={{ display: 'flex', justifyContent: 'center', marginTop: '0.75rem' }}>
-          <Focusable className="btn btn-pill" onEnter={() => (setPwMode(true), setPin(''))} testId="pin-use-password">
-            Use password instead
-          </Focusable>
-        </div>
-        </>
-        )}
+          </div>
+        </form>
       </Modal>
-      <PinFocus open={!!pinFor} />
     </div>
   );
-}
-
-function PinFocus({ open }: { open: boolean }) {
-  useInitialFocus(open ? 'PIN-5' : null, [open]);
-  return null;
 }

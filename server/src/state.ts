@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, actor TEXT, actor_name TEXT, action TEXT NOT NULL, target TEXT, ip TEXT, ok INTEGER NOT NULL, detail TEXT
 );
 CREATE INDEX IF NOT EXISTS audit_at ON audit(at);
-CREATE TABLE IF NOT EXISTS app_pins (profile TEXT PRIMARY KEY, pin_hash TEXT NOT NULL, pw_enc TEXT NOT NULL, updated_at INTEGER NOT NULL);
+DROP TABLE IF EXISTS app_pins;
 CREATE TABLE IF NOT EXISTS totp (profile TEXT PRIMARY KEY, secret_enc TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, last_step INTEGER);
 CREATE TABLE IF NOT EXISTS kv_cache (ns TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (ns, key));
 `;
@@ -94,22 +94,6 @@ export class StateDb {
   }
 
   // ---------- profile meta ----------
-  // ---------- app PINs (a short PIN that unlocks the profile's Jellyfin password, sealed on the server) ----------
-  appPin(profile: string): { pinHash: string; pwEnc: string } | undefined {
-    const r = this.db.prepare('SELECT pin_hash, pw_enc FROM app_pins WHERE profile = ?').get(profile) as Rec | undefined;
-    return r ? { pinHash: String(r.pin_hash), pwEnc: String(r.pw_enc) } : undefined;
-  }
-  appPinProfiles(): Set<string> {
-    return new Set((this.db.prepare('SELECT profile FROM app_pins').all() as Rec[]).map((r) => String(r.profile)));
-  }
-  setAppPin(profile: string, pinHash: string, pwEnc: string): void {
-    this.db
-      .prepare('INSERT INTO app_pins (profile, pin_hash, pw_enc, updated_at) VALUES (?,?,?,?) ON CONFLICT(profile) DO UPDATE SET pin_hash=excluded.pin_hash, pw_enc=excluded.pw_enc, updated_at=excluded.updated_at')
-      .run(profile, pinHash, pwEnc, Date.now());
-  }
-  clearAppPin(profile: string): void {
-    this.db.prepare('DELETE FROM app_pins WHERE profile = ?').run(profile);
-  }
 
   meta(profile: string): ProfileMeta | undefined {
     const r = this.db.prepare('SELECT * FROM profile_meta WHERE profile = ?').get(profile) as Rec | undefined;

@@ -42,10 +42,9 @@ export function validateName(name: string): string {
   if (!NAME_RE.test(n)) throw new HttpError(400, 'Names are 1–32 letters, numbers, spaces or . \' _ -');
   return n;
 }
-export function validatePin(pin: string | null | undefined): string | null {
-  if (pin === null || pin === undefined || pin === '') return null;
-  if (!/^\d{4,8}$/.test(pin)) throw new HttpError(400, 'A PIN is 4 to 8 digits');
-  return pin;
+/** profiles are open: PINs are gone, so whatever a client sends is ignored and the Jellyfin account stays without a password */
+export function validatePin(_pin: string | null | undefined): string | null {
+  return null;
 }
 function validateLimits(l: ProfileLimits | undefined): ProfileLimits {
   const out: ProfileLimits = {};

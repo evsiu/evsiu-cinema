@@ -207,15 +207,15 @@ describe('kids profiles are checked by the BFF, not only by Jellyfin’s parenta
   });
 });
 
-describe('PIN brute force (F5)', () => {
+describe('password brute force (F5)', () => {
   it('parallel wrong PINs from many addresses reach Jellyfin at most 5 times before the lockout', async () => {
     const n = fakes.calls.length;
-    const rs = await Promise.all(Array.from({ length: 20 }, (_, i) => login(guestId, String(1000 + i), `192.168.12.${100 + i}`)));
+    const rs = await Promise.all(Array.from({ length: 20 }, (_, i) => login(IDS.edison, String(1000 + i), `192.168.12.${100 + i}`)));
     const tried = fakes.calls.slice(n).filter((c) => c.server === 'jellyfin' && c.path === '/Users/AuthenticateByName').length;
     expect(tried).toBeLessThanOrEqual(5);
     expect(rs.filter((r) => r.statusCode === 429).length).toBeGreaterThanOrEqual(15);
     // and now the profile is locked, even for the right PIN
-    expect((await login(guestId, '4321', '192.168.12.200')).statusCode).toBe(429);
+    expect((await login(IDS.edison, '1234', '192.168.12.200')).statusCode).toBe(429);
   });
 });
 

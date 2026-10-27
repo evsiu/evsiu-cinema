@@ -860,8 +860,6 @@ export interface CinemaSource {
   readonly mode: 'mock' | 'live';
   listProfiles(): Promise<Profile[]>;
   login(profileId: string, pin?: string): Promise<Profile>;
-  /** live only: set (pin) or clear (no pin) a short app PIN after proving the Jellyfin password */
-  setAppPin?(profileId: string, password: string, pin?: string): Promise<void>;
   currentProfile(): Profile | null;
   logout(): void;
   /**
