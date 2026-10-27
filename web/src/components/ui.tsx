@@ -66,10 +66,19 @@ export function ProgressBar({ value, className = '' }: { value: number; classNam
   );
 }
 
+/** Indeterminate loader: three white glass beads that swell in turn over a soft halo (replaces the yellow ring spinner) */
+export function GlassLoader({ size = 48, label = 'Loading' }: { size?: number; label?: string }) {
+  return (
+    <span className="glass-loader" role="status" aria-label={label} style={{ ['--gl' as string]: `${size}px` }}>
+      <i /><i /><i />
+    </span>
+  );
+}
+
 export function Spinner({ label = 'Loading' }: { label?: string }) {
   return (
     <div className="spinner" role="status" aria-label={label}>
-      <CoonleyRing progress={0.3} size={48} label={label} />
+      <GlassLoader size={48} label={label} />
     </div>
   );
 }

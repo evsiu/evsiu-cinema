@@ -432,9 +432,13 @@ html.kbd .chip.is-focused .muted {
   place-items: center;
   min-height: 50vh;
 }
-.spinner .coonley {
-  animation: spin 1.6s linear infinite;
-}
+/* glass beads: white, soft, no colour — sits on any artwork without clashing */
+.glass-loader { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: calc(var(--gl, 48px) * .16); height: var(--gl, 48px); padding: 0 calc(var(--gl, 48px) * .35); border-radius: 999px; background: rgba(255,255,255,.08); backdrop-filter: blur(14px) saturate(1.4); -webkit-backdrop-filter: blur(14px) saturate(1.4); box-shadow: inset 0 0 0 1px rgba(255,255,255,.16), 0 8px 30px rgba(0,0,0,.35); }
+.glass-loader i { width: calc(var(--gl, 48px) * .2); height: calc(var(--gl, 48px) * .2); border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff, rgba(255,255,255,.55)); opacity: .45; animation: gl-bead 1.2s ease-in-out infinite; }
+.glass-loader i:nth-child(2) { animation-delay: .15s; }
+.glass-loader i:nth-child(3) { animation-delay: .3s; }
+@keyframes gl-bead { 0%, 70%, 100% { transform: scale(.7); opacity: .4; } 35% { transform: scale(1.25); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .glass-loader i { animation: none; opacity: .8; } }
 @keyframes spin {
   to {
     transform: rotate(360deg);

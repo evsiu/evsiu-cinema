@@ -11,7 +11,7 @@ import type { Lane, MediaSegment, PlaybackSession, PrepareEvent, RemoteDevice, S
 import { attachAss, attachPgs, attachVttOverlay, type Dispose } from './subs';
 import { useApp } from '../app/context';
 import { Icon } from '../components/Icon';
-import { Art, CoonleyRing, Modal } from '../components/ui';
+import { Art, CoonleyRing, GlassLoader, Modal } from '../components/ui';
 import { getTitleCached, invalidateTitles } from '../data/prefetch';
 import { doesFocusableExist, Focusable, FocusSection, getCurrentFocusKey, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
 import { applyAudioFx } from './audioFx';
@@ -330,7 +330,7 @@ export default function PlayerPage() {
     <div className="player-page" data-testid="player" data-phase={phase} data-lane={lane}>
       {phase === 'loading' && (
         <div className="player-center">
-          <CoonleyRing progress={0.25} size={72} label="Loading" />
+          <GlassLoader size={72} label="Loading" />
         </div>
       )}
       {phase === 'preparing' && title && (
@@ -355,7 +355,7 @@ export default function PlayerPage() {
       )}
       {phase === 'measuring' && (
         <div className="player-center" data-testid="smart-measuring">
-          <CoonleyRing progress={0.4} size={72} label="Checking" />
+          <GlassLoader size={72} label="Checking" />
           <p className="smart-sub">Checking how fast this file is arriving at the NAS…</p>
         </div>
       )}
