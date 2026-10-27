@@ -83,7 +83,7 @@ export interface AppDeps {
 export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: FastifyInstance; catalog: LiveCatalog | null }> {
   // forwarding headers are believed only from the configured proxies (NPM / cloudflared on the Docker network)
   // security review 2026-10: the request log never carries play tokens, invite codes or session headers
-  const app = Fastify({ logger: process.env.NODE_ENV === 'test' ? false : loggerOptions(process.env.LOG_LEVEL ?? 'info'), trustProxy: (addr: string) => inAny(addr, cfg.trustedProxies), forceCloseConnections: true });
+  const app = Fastify({ logger: process.env.NODE_ENV === 'test' ? false : loggerOptions(process.env.LOG_LEVEL ?? 'info'), trustProxy: (addr: string) => inAny(addr, cfg.trustedProxies), forceCloseConnections: true, maxParamLength: 1024 });
   const fetchImpl = deps.fetchImpl ?? fetch;
 
   // ---------- security review 2026-10 (server/src/hardening.ts) ----------
