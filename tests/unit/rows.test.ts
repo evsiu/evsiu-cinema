@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { allowedForProfile, applyFilters, certLevel } from '../../shared/filters';
 import {
-  becauseYouWatchedRow, collectionRows, continueWatchingRow, filterRowsForProfile, genreRows, leavingSoonRow, newOnEvsiuRow, nextUpRow, pickHero, top10Row,
+  becauseYouWatchedRow, collectionRows, continueWatchingRow, filterRowsForProfile, genreRows, leavingSoonRow, newOnEvsiuRow, nextUpRow, pickHero, recentRow, top10Row,
 } from '../../shared/rows';
 import type { Episode } from '../../shared/types';
 import { ALL, T, title } from './fixtures';
@@ -9,6 +9,17 @@ import { ALL, T, title } from './fixtures';
 const ep = (n: number): Episode => ({ id: `e${n}`, showId: 's1', season: 1, number: n, title: `Ep ${n}`, overview: '', runtimeMin: 50, still: { kind: 'url', url: '' }, availability: { state: 'ready' } });
 
 describe('row builders', () => {
+  it('recently played keeps every percentage (barely started and finished too), newest first', () => {
+    const r = recentRow([
+      { title: T.meridian, progress: 0.5, lastPlayed: '2026-10-01' },
+      { title: T.vector, progress: 1, lastPlayed: '2026-10-06' },
+      { title: T.fennel, progress: 0.01, lastPlayed: '2026-10-07' },
+    ])!;
+    expect(r.id).toBe('recent');
+    expect(r.items.map((i) => i.title.id)).toEqual([T.fennel.id, T.vector.id, T.meridian.id]);
+    expect(r.items[1].title.user?.played).toBe(true);
+    expect(recentRow([])).toBeNull();
+  });
   it('continue watching keeps 2–95 %, newest first, honours hidden', () => {
     const r = continueWatchingRow([
       { title: T.meridian, progress: 0.5, lastPlayed: '2026-10-01' },

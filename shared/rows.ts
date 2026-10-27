@@ -26,6 +26,20 @@ export function continueWatchingRow(entries: ContinueEntry[], hidden: Set<string
   return items.length ? { id: 'continue', title: 'Continue Watching', layout: 'landscape', items, removable: true } : null;
 }
 
+/** Recently played: what this profile watched lately, whatever the percentage (finished and barely-started included). */
+export function recentRow(entries: ContinueEntry[]): Row | null {
+  const items = [...entries]
+    .sort((a, b) => b.lastPlayed.localeCompare(a.lastPlayed))
+    .slice(0, 20)
+    .map((e) =>
+      item({ ...e.title, user: { ...e.title.user, progress: e.progress < 1 ? e.progress : undefined, played: e.progress >= 1 ? true : e.title.user?.played } }, {
+        episode: e.episode,
+        caption: e.episode ? `S${e.episode.season} · E${e.episode.number}  ${e.episode.title}` : undefined,
+      }),
+    );
+  return items.length ? { id: 'recent', title: 'Recently played', layout: 'landscape', items } : null;
+}
+
 export function nextUpRow(next: { title: TitleSummary; episode: Episode }[]): Row | null {
   if (!next.length) return null;
   return {

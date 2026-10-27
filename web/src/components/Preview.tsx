@@ -48,7 +48,7 @@ export const HERO_RETURN_MS = 1200;
 /** the title page's preview */
 export const TITLE_DELAY_MS = 1000;
 /** nothing on screen within this (from the player's creation): give up, the artwork stays */
-export const GIVEUP_MS = 2500;
+export const GIVEUP_MS = 4000;
 export const GIVEUP_TV_MS = 4000;
 /** YouTube fallback: start (s) past the studio logos, and ≥ 1.5 s of continuous PLAYING before it shows */
 export const YT_START_S = 8;
@@ -312,7 +312,18 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const out = () => setPhase((p) => (p === 'out' ? p : 'out'));
+  // one quiet second try for a server clip that was slow to its first frame (a mux still starting, a busy NAS, a dropped
+  // connection) — previously the artwork stayed after the first miss, which is what made previews look hit-and-miss
+  const [attempt, setAttempt] = useState(0);
   const giveUp = (why: string) => {
+    if (src?.kind === 'direct' && attempt === 0 && phase !== 'out') {
+      debug('retrying the clip once', { title: t.title, why });
+      startedAt.current = performance.now();
+      setPhase('loading');
+      setAttempt(1);
+      setVideoUrl(`${src.url}${src.url.includes('?') ? '&' : '?'}r=1`);
+      return;
+    }
     debug('gave up — the artwork stays', { title: t.title, kind: src?.kind, why, ms: Math.round(performance.now() - startedAt.current) });
     out();
   };
@@ -339,7 +350,7 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
     const ms = src.kind === 'youtube' ? base + YT_LEAD_S * 1000 + 2000 : src.kind === 'local' ? base + 3500 : base;
     const k = setTimeout(() => giveUp(`nothing on screen within ${ms} ms`), Math.max(0, ms - (performance.now() - startedAt.current)));
     return () => clearTimeout(k);
-  }, [src, phase]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [src, phase, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
   // hidden after a stall / pause and not back within 4 s: give up
   useEffect(() => {
     if (phase !== 'hidden') return;

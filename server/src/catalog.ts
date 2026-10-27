@@ -16,7 +16,7 @@ import { API, prepareEventFrom, type ReportBody, type StatusResponse } from '../
 import { availabilityFromSeerr } from '../../shared/availability';
 import { allowedForProfile, applyFilters, certLevel } from '../../shared/filters';
 import { GENRES, genreById } from '../../shared/genres';
-import { filterRowsForProfile, myListRow, pickHero } from '../../shared/rows';
+import { filterRowsForProfile, myListRow, pickHero, recentRow } from '../../shared/rows';
 import { upNextRow } from '../../shared/upnext';
 import { correctQuery } from '../../shared/search/fuzzy';
 import { discoverParams, discoverParamsFromQuery } from '../../shared/search/discover';
@@ -519,7 +519,7 @@ export class LiveCatalog {
       ),
     );
     const mergedP = this.mergedRows(s, (b) => this.merged!.home({ kids: s.profile.isKids, kidsMaxCert: s.profile.maxCert, ...b }), deadline);
-    const ledgerP = resumeEntriesP.then((re) => bounded(this.ledgerUpNext(s, re.map((e) => e.title.id), deadline, late), { inProgress: [], next: [] }));
+    const ledgerP = resumeEntriesP.then((re) => bounded(this.ledgerUpNext(s, re.map((e) => e.title.id), deadline, late), { inProgress: [], next: [], recent: [] }));
     const bywP = resumeP.then((resume) => bounded(this.becauseYouWatched(s, resume.find((x) => x.Type === BaseItemKind.Movie && x.ProviderIds?.Tmdb), deadline, late), null));
     const reqP = bounded(this.requestedRow(s), null);
     const extraP = this.homeExtra ? bounded(this.homeExtra(s), null) : Promise.resolve(null);
@@ -531,6 +531,7 @@ export class LiveCatalog {
     const myList = favs.map(fromJellyfin);
     const rows: (Row | null)[] = [
       upNextRow({ inProgress: [...resumeEntries, ...fromLedger.inProgress], nextEpisodes: [...nextItems, ...fromLedger.next], readyRequests: [], myList, limit: 16 }),
+      recentRow(fromLedger.recent),
       ...merged.rows,
       byw,
       myListRow(myList),
@@ -1796,18 +1797,18 @@ export class LiveCatalog {
    * Continue Watching / Up Next entries that only the ledger knows: titles evicted from the NAS (or not re-imported
    * yet) that this profile was in the middle of, and the next episode of series whose last episode they finished.
    */
-  async ledgerUpNext(s: Session, alreadyShown: string[], _deadline?: number, _onPartial?: () => void): Promise<{ inProgress: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string }[]; next: { title: TitleSummary; episode: Episode }[] }> {
-    const empty = { inProgress: [], next: [] };
+  async ledgerUpNext(s: Session, alreadyShown: string[], _deadline?: number, _onPartial?: () => void): Promise<{ inProgress: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string }[]; next: { title: TitleSummary; episode: Episode }[]; recent: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string }[] }> {
+    const empty = { inProgress: [], next: [], recent: [] };
     if (!this.cs) return empty;
     const idx = await this.tmdbIndex();
     const shown = new Set(alreadyShown);
     const inProgress: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string }[] = [];
     const next: { title: TitleSummary; episode: Episode }[] = [];
-    const titleOf = async (r: LedgerRow): Promise<{ t: TitleSummary; seasons?: SeerrTvDetails['seasons'] } | null> => {
+    const titleOf = async (r: LedgerRow, anyway = false): Promise<{ t: TitleSummary; seasons?: SeerrTvDetails['seasons'] } | null> => {
       if (!r.tmdb) return null;
       const kind = r.kind === 'movie' ? 'movie' : 'tv';
       const id = tmdbTitleId(kind, r.tmdb);
-      if (shown.has(id)) return null;
+      if (shown.has(id) && !anyway) return null;
       const d = await (kind === 'movie' ? this.cs!.movie(r.tmdb, s.seerrUserId) : this.cs!.tv(r.tmdb, s.seerrUserId)).catch(() => null);
       if (!d) return null;
       const t = fromSeerr({ ...(d as object), id: r.tmdb, mediaType: kind, genreIds: d.genres?.map((g) => g.id) } as SeerrMovieResult | SeerrTvResult, idx.get(`${kind}:${r.tmdb}`));
@@ -1828,7 +1829,23 @@ export class LiveCatalog {
       return true;
     });
     const nextRows = this.progress.nextUpRows(s.userId).slice(0, 12).filter((n) => !seenTitles.has(titleKeyOf(n.last.key)));
-    const [details, nextDetails] = await Promise.all([Promise.all(firsts.map((r) => titleOf(r))), Promise.all(nextRows.map((n) => titleOf(n.last)))]);
+    // Recently played: everything this profile started or finished lately, whatever the percentage (Continue Watching hides < 5 % and > 90 %)
+    const seenRecent = new Set<string>();
+    const recentRows = this.progress.recentRows(s.userId, 20).filter((r) => {
+      const tk = titleKeyOf(r.key);
+      if (seenRecent.has(tk)) return false;
+      seenRecent.add(tk);
+      return true;
+    });
+    const [details, nextDetails, recentDetails] = await Promise.all([Promise.all(firsts.map((r) => titleOf(r))), Promise.all(nextRows.map((n) => titleOf(n.last))), Promise.all(recentRows.map((r) => titleOf(r, true)))]);
+    const recent: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string }[] = [];
+    for (const [i, r] of recentRows.entries()) {
+      const x = recentDetails[i];
+      if (!x) continue;
+      const pr = r.played ? 1 : rowProgress(r);
+      const t = { ...x.t, user: { ...x.t.user, progress: pr, positionSec: r.positionSec } };
+      recent.push({ title: t, episode: r.kind === 'episode' ? epStub(t, r.tmdb!, r.season!, r.episode!, r) : undefined, progress: pr, lastPlayed: new Date(r.updatedAt).toISOString() });
+    }
     for (const [i, r] of firsts.entries()) {
       const x = details[i];
       if (!x) continue;
@@ -1850,7 +1867,7 @@ export class LiveCatalog {
       }
       next.push({ title: x.t, episode: epStub(x.t, n.last.tmdb!, season, episode) });
     }
-    return { inProgress, next };
+    return { inProgress, next, recent };
   }
 
   private logoKey(t: TitleSummary): string | undefined {

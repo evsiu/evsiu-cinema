@@ -66,26 +66,11 @@ export function ProgressBar({ value, className = '' }: { value: number; classNam
   );
 }
 
-// Indeterminate loader: twelve shaded spheres in real 3D (perspective projection, depth-scaled and depth-dimmed) that turn
-// like a loading wheel in space and drift between formations (ring, sphere, helix, disc). Positions are computed per frame and
-// written straight to the SVG (no React re-render); a still tilted ring when the device asks for reduced motion.
+// Indeterminate loader: a flat wheel of twelve gradient dots that turns steadily; each dot waxes and wanes like a moon phase
+// as it goes round. Written straight to the SVG per frame (no React re-render); a still wheel when the device asks for
+// reduced motion.
 const N = 12;
-type V3 = readonly [number, number, number];
-const R = 30;
-const RING3: V3[] = Array.from({ length: N }, (_, i) => [Math.cos((i / N) * Math.PI * 2) * R, Math.sin((i / N) * Math.PI * 2) * R, 0]);
-const SPHERE3: V3[] = Array.from({ length: N }, (_, i) => {
-  const y = 1 - ((i + 0.5) / N) * 2; // fibonacci sphere
-  const r = Math.sqrt(1 - y * y);
-  const th = i * 2.399963;
-  return [Math.cos(th) * r * R, y * R, Math.sin(th) * r * R];
-});
-const HELIX3: V3[] = Array.from({ length: N }, (_, i) => [Math.cos((i / N) * Math.PI * 4) * R * 0.8, (i / (N - 1) - 0.5) * R * 2, Math.sin((i / N) * Math.PI * 4) * R * 0.8]);
-const DISC3: V3[] = Array.from({ length: N }, (_, i) => (i === 0 ? [0, 0, 0] : [Math.cos(((i - 1) / (N - 1)) * Math.PI * 2) * R, 0, Math.sin(((i - 1) / (N - 1)) * Math.PI * 2) * R]));
-const FORMS3 = [RING3, SPHERE3, HELIX3, DISC3];
-const ease = (x: number) => x * x * (3 - 2 * x);
-const HOLD = 2.2;
-const MORPH = 1.1;
-const CAM = 150; // camera distance: bigger = flatter perspective
+const RING = Array.from({ length: N }, (_, i) => [Math.sin((i / N) * Math.PI * 2) * 30, -Math.cos((i / N) * Math.PI * 2) * 30] as const);
 
 export function GlassLoader({ size = 48, label = 'Loading' }: { size?: number; label?: string }) {
   const g = useRef<SVGGElement>(null);
@@ -98,32 +83,17 @@ export function GlassLoader({ size = 48, label = 'Loading' }: { size?: number; l
     const t0 = performance.now();
     const draw = (now: number) => {
       const t = still ? 0 : (now - t0) / 1000;
-      const cyc = HOLD + MORPH;
-      const k = Math.floor(t / cyc) % FORMS3.length;
-      const local = t % cyc;
-      const m = local < HOLD ? 0 : ease((local - HOLD) / MORPH);
-      const A = FORMS3[k]!;
-      const B = FORMS3[(k + 1) % FORMS3.length]!;
-      const ay = still ? 0.9 : t * 1.5; // turn about the vertical axis
-      const ax = still ? 0.55 : 0.55 + Math.sin(t * 0.7) * 0.35; // tilt toward the viewer, nodding
-      const cy = Math.cos(ay), sy = Math.sin(ay), cx = Math.cos(ax), sx = Math.sin(ax);
-      const pts = dots.map((el, i) => {
-        const x0 = A[i]![0] + (B[i]![0] - A[i]![0]) * m;
-        const y0 = A[i]![1] + (B[i]![1] - A[i]![1]) * m;
-        const z0 = A[i]![2] + (B[i]![2] - A[i]![2]) * m;
-        const x1 = x0 * cy + z0 * sy; // about Y
-        const z1 = -x0 * sy + z0 * cy;
-        const y2 = y0 * cx - z1 * sx; // about X
-        const z2 = y0 * sx + z1 * cx;
-        const f = CAM / (CAM + z2);
-        return { el, x: x1 * f, y: y2 * f, z: z2, f };
-      });
-      pts.sort((a, b) => b.z - a.z); // far first, so near spheres paint over far ones
-      for (const p of pts) {
-        const depth = (p.z + R) / (2 * R); // 0 near … 1 far
-        p.el.setAttribute('transform', `translate(${p.x.toFixed(2)} ${p.y.toFixed(2)}) scale(${(p.f * 1.05).toFixed(3)})`);
-        p.el.setAttribute('opacity', (1 - Math.min(1, Math.max(0, depth)) * 0.55).toFixed(2));
-        root.appendChild(p.el);
+      const spin = t * 1.1; // radians per second: one turn in about 5.7 s
+      const c = Math.cos(spin), s = Math.sin(spin);
+      for (let i = 0; i < N; i++) {
+        const x = RING[i]![0] * c - RING[i]![1] * s;
+        const y = RING[i]![0] * s + RING[i]![1] * c;
+        const lit = Math.cos(t * 2.2 + i * 0.52); // -1 … 1: how much of the face is lit
+        const el = dots[i]!;
+        el.setAttribute('transform', `translate(${x.toFixed(2)} ${y.toFixed(2)})`);
+        const body = el.children[1] as SVGEllipseElement;
+        body.setAttribute('rx', Math.abs(lit * 3.6).toFixed(2));
+        body.setAttribute('class', lit >= 0 ? 'gl-lit' : 'gl-dark');
       }
       if (!still) raf = requestAnimationFrame(draw);
     };
@@ -132,19 +102,19 @@ export function GlassLoader({ size = 48, label = 'Loading' }: { size?: number; l
   }, []);
   return (
     <span className="glass-loader" role="status" aria-label={label} style={{ ['--gl' as string]: `${size}px` }}>
-      <svg viewBox="-46 -46 92 92" width={size * 1.5} height={size * 1.5} aria-hidden="true">
+      <svg viewBox="-42 -42 84 84" width={size * 1.5} height={size * 1.5} aria-hidden="true">
         <defs>
-          <radialGradient id="gl-sph" cx="35%" cy="30%" r="75%">
-            <stop offset="0" stopColor="#f3e3ff" />
-            <stop offset=".35" stopColor="#8a8cf5" />
-            <stop offset=".75" stopColor="#4a5be0" />
-            <stop offset="1" stopColor="#2b2490" />
-          </radialGradient>
+          <linearGradient id="gl-orb" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#5b49e0" />
+            <stop offset=".55" stopColor="#4a86f5" />
+            <stop offset="1" stopColor="#ecd2ff" />
+          </linearGradient>
         </defs>
         <g ref={g}>
           {Array.from({ length: N }, (_, i) => (
             <g key={i}>
-              <circle r="5" className="gl-orb" />
+              <circle r="3.6" className="gl-base" />
+              <ellipse ry="3.6" rx="3.6" className="gl-lit" />
             </g>
           ))}
         </g>

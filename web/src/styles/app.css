@@ -434,7 +434,9 @@ html.kbd .chip.is-focused .muted {
 }
 /* morphing moon-phase dots on a frosted tile */
 .glass-loader { display: inline-grid; place-items: center; padding: calc(var(--gl, 48px) * .28); border-radius: calc(var(--gl, 48px) * .42); background: rgba(255,255,255,.10); backdrop-filter: blur(16px) saturate(1.4); -webkit-backdrop-filter: blur(16px) saturate(1.4); box-shadow: inset 0 0 0 1px rgba(255,255,255,.16), 0 10px 34px rgba(0,0,0,.35); }
-.glass-loader .gl-orb { fill: url(#gl-sph); filter: drop-shadow(0 1px 1.5px rgba(20,10,80,.45)); }
+.glass-loader .gl-base { fill: rgba(255,255,255,.22); }
+.glass-loader .gl-lit { fill: url(#gl-orb); }
+.glass-loader .gl-dark { fill: rgba(255,255,255,.24); }
 @keyframes spin {
   to {
     transform: rotate(360deg);
@@ -2861,3 +2863,5 @@ html.kbd .remote-btn.is-focused {
 
 /* player: still of the last frame while an audio/quality switch loads */
 .vp-freeze { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; z-index: 0; background: #000; }
+
+.vp-loading { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; z-index: 2; }

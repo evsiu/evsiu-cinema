@@ -542,6 +542,8 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   const [t, setT] = useState(session.startSec);
   const [dur, setDur] = useState(session.durationSec);
   const [playing, setPlaying] = useState(false);
+  // the loading orbs stay up until a picture is actually moving (not just until the session exists), and return on a stall
+  const [shown, setShown] = useState(false);
   const [controls, setControls] = useState(true);
   const [panel, setPanel] = useState<null | Panel>(null);
   const [strip, setStrip] = useState(false);
@@ -727,6 +729,31 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
       if (useAvPlay) (v as unknown as AvPlayElement).destroy();
     };
   }, [session]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const v = video.current;
+    if (!v || useAvPlay) return;
+    let t0 = -1;
+    const frame = () => setShown(true);
+    const onPlaying = () => {
+      const rv = v as HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number };
+      if (rv.requestVideoFrameCallback) rv.requestVideoFrameCallback(frame);
+      else setShown(true);
+    };
+    const onTime = () => {
+      if (t0 < 0) t0 = v.currentTime;
+      if (!v.paused && v.currentTime > t0 + 0.05 && v.readyState >= 3) setShown(true);
+    };
+    const onWait = () => { if (!v.paused && !v.seeking) setShown(false); };
+    v.addEventListener('playing', onPlaying);
+    v.addEventListener('timeupdate', onTime);
+    v.addEventListener('waiting', onWait);
+    return () => {
+      v.removeEventListener('playing', onPlaying);
+      v.removeEventListener('timeupdate', onTime);
+      v.removeEventListener('waiting', onWait);
+    };
+  }, [session, useAvPlay]);
 
   // ---- stall watchdog + "healthy again": no progress for stallMs while playing → recover; healthyMs of good
   //      playback → reset the counters and drop the Reconnecting toast ----
@@ -1386,6 +1413,9 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
         </video>
       )}
 
+      {!shown && !useAvPlay && !resumePrompt && !holdPaused && !freeze && (
+        <div className="vp-loading" aria-hidden="true"><GlassLoader size={72} label="Starting" /></div>
+      )}
       {freeze && <img className="vp-freeze" src={freeze} alt="" aria-hidden="true" data-testid="vp-freeze" />}
       <div className="vp-top">
         <button className="vp-back glass glass-dark" onClick={() => (report('stop'), onExit())} aria-label="Back">

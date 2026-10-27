@@ -210,6 +210,11 @@ export class ProgressService {
     return this.ledger.list(profile, { since: this.now() - sinceDays * 86_400_000, limit: 300 }).filter((r) => resumable(r));
   }
 
+  /** every title the profile started or finished lately (any percentage), newest first; hidden-from-Continue rows still count */
+  recentRows(profile: string, limit = 20, sinceDays = 90): LedgerRow[] {
+    return this.ledger.list(profile, { since: this.now() - sinceDays * 86_400_000, limit: 300 }).filter((r) => r.positionSec > 0 || r.played).slice(0, limit * 3);
+  }
+
   /** series where the profile finished an episode and has nothing in progress: the episode after it */
   nextUpRows(profile: string, sinceDays = 60): { last: LedgerRow; season: number; episode: number }[] {
     const rows = this.ledger.list(profile, { since: this.now() - sinceDays * 86_400_000, limit: 1000 }).filter((r) => r.kind === 'episode');
