@@ -1,6 +1,7 @@
 // Round 5 (code-split): add / edit / delete profiles, the avatar picker with "upload your own" (cropped to the
 // squircle), invite links and the invitee's onboarding, the 2FA step-up prompt, and the Settings sections for
 // sharing, security and watch history.
+import { AvatarStudio } from "../components/AvatarStudio";
 import {
   useCallback,
   useEffect,
@@ -323,15 +324,15 @@ export function AvatarPicker({
   focusPrefix?: string;
 }) {
   const [crop, setCrop] = useState<string | null>(null);
+  const [studio, setStudio] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const tv = isTvLayout();
   const [recent] = useState(recentAvatars);
   // the D-pad moves through one category at a time on the TV (fewer tiles to measure); "All" elsewhere
-  const [tab, setTab] = useState<PickerTab>(() => (tv ? (avatarEntry(value)?.category ?? AVATAR_CATEGORIES[0]) : "all"));
+  const [tab, setTab] = useState<PickerTab>(() => avatarEntry(value)?.category ?? AVATAR_CATEGORIES[0]!);
   const [q, setQ] = useState("");
   const tabs: { t: PickerTab; label: string }[] = [
-    { t: "all", label: "All" },
     ...(recent.length ? [{ t: "recent" as const, label: "Recently used" }] : []),
     ...AVATAR_CATEGORIES.map((c) => ({ t: c, label: c })),
   ];
@@ -342,7 +343,7 @@ export function AvatarPicker({
         : tab === "recent"
           ? recent.map((id) => avatarEntry(id)!).filter(Boolean)
           : AVATAR_CATALOG.filter((e) => e.category === tab);
-    return q.trim() ? searchAvatars(q, q.trim() && tab !== "recent" ? AVATAR_CATALOG.filter((e) => tab === "all" || e.category === tab) : base) : base;
+    return q.trim() ? searchAvatars(q).slice(0, 120) : base; // a search looks through every style
   }, [tab, q, recent]);
   const current = resolveAvatarId(value, "");
   const pick = (id: string) => {
@@ -385,6 +386,9 @@ export function AvatarPicker({
             autoComplete="off"
             spellCheck={false}
           />
+        </Focusable>
+        <Focusable focusKey={`${focusPrefix}-studio`} className="btn btn-pill" onEnter={() => setStudio(true)} testId="avatar-studio-open">
+          <Icon name="sparkle" size={16} /> Customise
         </Focusable>
         {onImage && !tv && (
           <Focusable
@@ -471,6 +475,14 @@ export function AvatarPicker({
           e.target.value = "";
         }}
       />
+      {studio && (() => {
+        const cur = avatarEntry(resolveAvatarId(value, "")) ?? AVATAR_CATALOG[0]!;
+        return (
+          <Modal open onClose={() => setStudio(false)} title="Avatar Studio" className="studio-modal" focusKey={`${focusPrefix}-STUDIO`}>
+            <AvatarStudio initialStyle={cur.style} initialSeed={cur.seed} initialOptions={cur.options} focusPrefix={`${focusPrefix}S`} onCancel={() => setStudio(false)} onSave={(id) => { pick(id); setStudio(false); }} />
+          </Modal>
+        );
+      })()}
       <Cropper
         src={crop}
         onDone={(png) => {

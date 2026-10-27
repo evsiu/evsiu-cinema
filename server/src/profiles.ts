@@ -9,7 +9,7 @@
 //   BFF state  avatar id + version, limits as set here, who created it and when, invite codes (hashed), the audit trail
 import { randomBytes } from 'node:crypto';
 import type { UserDto, UserPolicy } from '@jellyfin/sdk/lib/generated-client/models/index.js';
-import { avatarEntry, avatarFaceSvg, defaultAvatarFor, normalizeAvatarInput, resolveAvatarId, squircleMaskSvg } from '../../shared/avatars';
+import { avatarEntry, loadAvatarFace, setAvatarStyleLoader, defaultAvatarFor, normalizeAvatarInput, resolveAvatarId, squircleMaskSvg } from '../../shared/avatars';
 import type { AdminProfile, CreatedInvite, Invite, InvitePublic, NewProfileInput, Profile, ProfileLimits, ProfilePatch, RedeemInput } from '../../shared/types';
 import type { LedgerExport } from '../../shared/ledger';
 import type { Config } from './config';
@@ -18,6 +18,12 @@ import { profileFrom } from './map';
 import type { SeerrClient } from './seerr';
 import { normalizeCode, StateDb, type InviteRow, type ProfileMeta } from './state';
 import { HttpError } from './errors';
+import { createRequire } from 'node:module';
+import { readFile } from 'node:fs/promises';
+
+// avatar style definitions are JSON files in @dicebear/styles: the server reads them (the browser lazy-loads the same files as chunks)
+const nodeRequire = createRequire(import.meta.url);
+setAvatarStyleLoader(async (key) => JSON.parse(await readFile(nodeRequire.resolve(`@dicebear/styles/${key}.json`), 'utf8')));
 
 /** Jellyfin's US parental rating scores (Localization/Ratings/us.csv: PG = 10 matches the fixtures). */
 export const RATING_SCORE: Record<string, number> = { G: 1, 'TV-Y': 1, 'TV-G': 1, 'TV-Y7': 7, PG: 10, 'TV-PG': 10, 'PG-13': 13, 'TV-14': 14 };
@@ -433,6 +439,6 @@ export async function renderAvatarPng(avatarId: string, _poster?: unknown): Prom
   if (!e) throw new Error(`unknown avatar ${avatarId}`);
   const { default: sharp } = await import('sharp');
   const size = 512;
-  const tile = await sharp(Buffer.from(avatarFaceSvg(e, size)), { density: 300 }).resize(size, size).png().toBuffer();
+  const tile = await sharp(Buffer.from(await loadAvatarFace(e, size)), { density: 300 }).resize(size, size).png().toBuffer();
   return sharp(tile).composite([{ input: Buffer.from(squircleMaskSvg(size)), blend: 'dest-in' }]).png().toBuffer();
 }

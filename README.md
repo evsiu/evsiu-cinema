@@ -632,5 +632,5 @@ and the go-live checklist of what can only be verified against your servers.
 
 ## Credits
 
-- Profile avatars: "Fun Emoji" by Davis Uche, via [DiceBear](https://www.dicebear.com/styles/fun-emoji/) (design CC BY 4.0, code MIT).
+- Profile avatars: all 61 styles of [DiceBear](https://www.dicebear.com/styles/) v10 (code MIT). Each style keeps its own licence (CC0, CC BY 4.0 or free-for-use) and credits its designer; see https://www.dicebear.com/licenses/ for the per-style list. The Avatar Studio customises them through DiceBear's option descriptors.
 - Icons: [Lucide](https://lucide.dev) (ISC).
