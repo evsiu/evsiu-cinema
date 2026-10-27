@@ -430,7 +430,21 @@ export class JellyfinAdapter {
   /** POST /Users/Password?userId= — an admin may set it without the current one; null resets it (no PIN) */
   async setPassword(userId: string, password: string | null): Promise<void> {
     this.invalidate('users');
-    await getUserApi(this.serverApi()).updateUserPassword({ userId, updateUserPassword: password === null ? { ResetPassword: true } : { NewPw: password, ResetPassword: false } });
+    const api = getUserApi(this.serverApi());
+    if (password !== null) return void (await api.updateUserPassword({ userId, updateUserPassword: { NewPw: password, ResetPassword: false } }));
+    // clearing: Jellyfin versions disagree on what an API-key caller may send, so try the accepted shapes in turn
+    const shapes = [{ ResetPassword: true }, { CurrentPw: '', NewPw: '', ResetPassword: true }, { NewPw: '', ResetPassword: false }, { CurrentPw: '', NewPw: '' }];
+    let last = '';
+    for (const updateUserPassword of shapes) {
+      try {
+        await api.updateUserPassword({ userId, updateUserPassword });
+        return;
+      } catch (e) {
+        const r = (e as { response?: { status?: number; data?: unknown } }).response;
+        last = `${r?.status ?? ''} ${typeof r?.data === 'string' ? r.data : JSON.stringify(r?.data ?? (e as Error).message)}`.slice(0, 160);
+      }
+    }
+    throw new Error(last);
   }
   /** DELETE /Users/{userId} */
   async deleteUser(userId: string): Promise<void> {
