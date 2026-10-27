@@ -58,7 +58,7 @@ describe('login', () => {
     ]);
     const [c] = find(since(n), 'jellyfin', 'GET', '/Users');
     expect(c.query).toEqual({ isDisabled: 'false' }); // hidden-from-login-screen users are profiles too (PROFILES_SHOW_HIDDEN)
-    expect(c.headers.authorization).toBe('MediaBrowser Client="evsiu-cinema", Device="evsiu%20Cinema", DeviceId="evsiu-cinema-bff", Version="9.9.9", Token="jf-api-key"');
+    expect(c.headers.authorization).toBe('MediaBrowser Client="evsiu-cinema", Device="evsiu%20Media", DeviceId="evsiu-cinema-bff", Version="9.9.9", Token="jf-api-key"');
   });
 
   it('wrong PIN → 401', async () => {
@@ -75,7 +75,7 @@ describe('login', () => {
     const [auth] = find(since(n), 'jellyfin', 'POST', '/Users/AuthenticateByName');
     expect(auth.body).toEqual({ Username: 'Edison', Pw: '1234' });
     // each login gets its own Jellyfin device id, so every TV/phone is a separate session (reporting, SyncPlay, remote)
-    expect(auth.headers.authorization).toMatch(/^MediaBrowser Client="evsiu-cinema", Device="evsiu%20Cinema", DeviceId="evsiu-cinema-bff-[0-9a-f]{10}", Version="9.9.9", Token=""$/);
+    expect(auth.headers.authorization).toMatch(/^MediaBrowser Client="evsiu-cinema", Device="evsiu%20Media", DeviceId="evsiu-cinema-bff-[0-9a-f]{10}", Version="9.9.9", Token=""$/);
     expect(auth.headers['content-type']).toMatch(/application\/json/);
     const [u] = find(since(n), 'seerr', 'GET', '/api/v1/user');
     expect(u.query).toEqual({ q: 'Edison', take: '50' });

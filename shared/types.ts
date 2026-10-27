@@ -117,7 +117,7 @@ export type Rating = 'down' | 'up' | 'love';
 export interface TitleSummary {
   /** ISO date the title comes out, set only while it is still in the future (cards read "Coming Nov 7") */
   releaseDate?: string;
-  /** stable id inside evsiu Cinema: `tmdb-<n>` for TMDB-backed titles, `jf-<guid>` for library-only items, mock ids otherwise */
+  /** stable id inside evsiu Media: `tmdb-<n>` for TMDB-backed titles, `jf-<guid>` for library-only items, mock ids otherwise */
   id: string;
   kind: TitleKind;
   tmdbId?: number;
@@ -313,7 +313,7 @@ export interface Profile {
   /** highest allowed certification, e.g. 'PG' */
   maxCert?: string;
   hasPin: boolean;
-  /** how this profile unlocks: an app PIN (4–8 digits, kept by evsiu Cinema), the Jellyfin password, or nothing */
+  /** how this profile unlocks: an app PIN (4–8 digits, kept by evsiu Media), the Jellyfin password, or nothing */
   pinKind?: 'pin' | 'password' | 'none';
   /** an app PIN's length when known (4–8): the PIN pad submits by itself at that length; otherwise OK submits */
   pinLength?: number;

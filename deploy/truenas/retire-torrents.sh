@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evsiu Cinema — switch off the torrent path once Usenet is proven. REVERSIBLE: nothing is deleted.
+# evsiu Media — switch off the torrent path once Usenet is proven. REVERSIBLE: nothing is deleted.
 #   bash /mnt/tank/backups/incoming/evsiu-retire-torrents.sh            # dry run: shows what it would do
 #   bash /mnt/tank/backups/incoming/evsiu-retire-torrents.sh --apply    # do it
 #   bash /mnt/tank/backups/incoming/evsiu-retire-torrents.sh --undo     # turn everything back on

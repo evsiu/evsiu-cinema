@@ -198,10 +198,10 @@ class ServerCheckTest {
     @Test
     fun normalizesAddresses() {
         assertEquals("http://192.168.1.20:8095", ServerCheck.normalize(" 192.168.1.20:8095/ "))
-        assertEquals("https://cinema.evsiu.com", ServerCheck.normalize("cinema.evsiu.com"))
+        assertEquals("https://media.evsiu.com", ServerCheck.normalize("media.evsiu.com"))
         assertEquals("http://nas:8095", ServerCheck.normalize("nas:8095"))
         assertEquals("http://nas.local:8095", ServerCheck.normalize("nas.local:8095/profiles"))
-        assertEquals("https://cinema.evsiu.com", ServerCheck.normalize("HTTPS://Cinema.Evsiu.com/"))
+        assertEquals("https://media.evsiu.com", ServerCheck.normalize("HTTPS://Cinema.Evsiu.com/"))
         assertNull(ServerCheck.normalize("http://user@host"))
         assertNull(ServerCheck.normalize("not an address"))
         assertNull(ServerCheck.normalize("http://host:99999"))
@@ -209,7 +209,7 @@ class ServerCheckTest {
 
     @Test
     fun refusesTheTunnelAndMockMode() {
-        val tunnel = ServerCheck.interpret("https://cinema.evsiu.com", 200, """{"mode":"live","serverName":"evsiu","version":"1","seerr":true,"via":"tunnel","streaming":false}""")
+        val tunnel = ServerCheck.interpret("https://media.evsiu.com", 200, """{"mode":"live","serverName":"evsiu","version":"1","seerr":true,"via":"tunnel","streaming":false}""")
         assertTrue(tunnel is ServerCheck.Result.Refused && tunnel.message.contains("Cloudflare tunnel"))
         val mock = ServerCheck.interpret("http://nas:8095", 200, """{"mode":"mock","serverName":"evsiu","version":"1","seerr":false}""")
         assertTrue(mock is ServerCheck.Result.Refused && mock.message.contains("demo mode"))
@@ -219,8 +219,8 @@ class ServerCheckTest {
 
     @Test
     fun acceptsTheLan() {
-        val ok = ServerCheck.interpret("http://192.168.1.20:8095", 200, """{"mode":"live","serverName":"evsiu Cinema","version":"0.1.0","seerr":true,"via":"lan","streaming":true}""")
-        assertEquals(ServerCheck.Result.Ok("http://192.168.1.20:8095", "evsiu Cinema", "0.1.0"), ok)
+        val ok = ServerCheck.interpret("http://192.168.1.20:8095", 200, """{"mode":"live","serverName":"evsiu Media","version":"0.1.0","seerr":true,"via":"lan","streaming":true}""")
+        assertEquals(ServerCheck.Result.Ok("http://192.168.1.20:8095", "evsiu Media", "0.1.0"), ok)
     }
 
     @Test

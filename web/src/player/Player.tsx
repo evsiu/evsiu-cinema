@@ -698,7 +698,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
         // live channels: start on the best rendition (the LAN is far faster than hls.js's 500 kbps first guess), sit a few
         // segments behind the live edge so one slow segment doesn't empty the buffer, and give slow origins time
         ...(session.live
-          ? { config: { abrEwmaDefaultEstimate: 20_000_000, startLevel: -1, capLevelToPlayerSize: false, liveSyncDurationCount: 5, liveMaxLatencyDurationCount: 14, maxBufferLength: 40, manifestLoadingTimeOut: 15_000, levelLoadingTimeOut: 15_000, fragLoadingTimeOut: 25_000, fragLoadingMaxRetry: 4, liveBackBufferLength: 20 } }
+          ? { config: { abrEwmaDefaultEstimate: 20_000_000, startLevel: -1, capLevelToPlayerSize: false, liveSyncDurationCount: 5, liveMaxLatencyDurationCount: 14, maxBufferLength: 40, manifestLoadingTimeOut: 15_000, levelLoadingTimeOut: 15_000, fragLoadingTimeOut: 25_000, fragLoadingMaxRetry: 4, liveBackBufferLength: 20, levelLoadingMaxRetry: 8, levelLoadingRetryDelay: 1000, manifestLoadingMaxRetry: 5, maxBufferHole: 1.5, nudgeMaxRetry: 12, nudgeOffset: 0.2 } }
           : {}),
         onHls: (h) => {
           hls.current = h;
@@ -1151,11 +1151,14 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
       if (!win) return;
       v.currentTime = Math.max(win.a, Math.min(win.b - 1, s));
       setT(v.currentTime);
+      void v.play().catch(() => undefined); // jumping somewhere plays from there, like any media player
       return;
     }
     v.currentTime = Math.max(0, Math.min(dur - 0.5, s));
     setT(v.currentTime);
     groupSend('seek', v.currentTime);
+    // a seek (bar, drag, ±10 s, a chapter, the keyboard) resumes playing from the new spot instead of leaving it paused
+    void v.play().catch(() => undefined);
   };
 
   // Samsung voice remote ("pause", "skip forward 30 seconds", "next episode", "subtitles on") — native/voice.ts
@@ -1462,7 +1465,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   };
 
   return (
-    <div ref={rootEl} className={`vp${controls || !playing || panel || strip ? ' show' : ''}${strip ? ' strip-open' : ''}${session.live ? ' is-live' : ''}`} onClick={(e) => { if (!(e.target as HTMLElement).closest('.vp-panel, .vp-strip, .vp-buttons, .vp-top, .vp-more, .modal, .vp-skip-wrap, .vp-next')) closeMenus(); showControls(); }} data-testid="video-player">
+    <div ref={rootEl} className={`vp${controls || !playing || panel || strip ? ' show' : ''}${strip ? ' strip-open' : ''}${session.live ? ' is-live' : ''}`} onClick={(e) => { const onUi = (e.target as HTMLElement).closest('button, a, input, .vp-panel, .vp-strip, .vp-buttons, .vp-more, .modal, .vp-skip-wrap, .vp-next, .vp-bottom'); if (onUi) return showControls(); /* a tap on the picture itself, like any media player: the controls (back, bar, menus) go away while it plays, and come back on the next tap */ closeMenus(); if (controls && playing) { clearTimeout(hideTimer.current); setControls(false); } else showControls(); }} data-testid="video-player">
       {useAvPlay ? (
         // Samsung AVPlay renders on the TV's video plane under the page; this element marks where (hole-punched)
         <object ref={avObject} type="application/avplayer" className="vp-video vp-avplay" data-testid="avplayer" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />

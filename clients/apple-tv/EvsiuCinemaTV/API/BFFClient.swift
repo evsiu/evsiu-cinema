@@ -1,4 +1,4 @@
-// Thin client for the evsiu Cinema BFF (server/). Same rules as the web app's LiveSource: the session id travels in the
+// Thin client for the evsiu Media BFF (server/). Same rules as the web app's LiveSource: the session id travels in the
 // x-evsiu-session header (never in URLs); media and images are same-server links (/api/stream/<token>/…, signed
 // /api/img?…) that need no headers.
 import Foundation

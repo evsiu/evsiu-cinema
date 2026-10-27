@@ -1,4 +1,4 @@
-# deploy/ — the turnkey setup bundle for evsiu Cinema's media stack
+# deploy/ — the turnkey setup bundle for evsiu Media's media stack
 
 Everything needed to stand the streaming stack up on the Proxmox box (UGREEN DXP6800 Pro, i5-1235U, 96 GB), in one
 unprivileged LXC next to the TrueNAS VM, configured end to end by an idempotent CLI. **Nothing in here has been run on

@@ -1,4 +1,4 @@
-# evsiu Cinema device clients
+# evsiu Media device clients
 
 Every client talks to the same BFF (`server/`) on the home network and gets a Jellyfin DeviceProfile built from **its
 own** capabilities (`shared/quality/`). Video never goes through the Cloudflare tunnel: each client's first run
@@ -26,7 +26,7 @@ eARC. Fire TV settings first: *Match Original Frame Rate* **On**, *Dynamic Range
 
 | # | Check | How | Pass |
 |---|---|---|---|
-| 1 | First run refuses the tunnel | Enter `https://cinema.evsiu.com` from outside the split-horizon DNS, or a tunnel hostname | "goes through the Cloudflare tunnel" message; the LAN address connects |
+| 1 | First run refuses the tunnel | Enter `https://media.evsiu.com` from outside the split-horizon DNS, or a tunnel hostname | "goes through the Cloudflare tunnel" message; the LAN address connects |
 | 2 | 10-foot layout | Profiles → Home | Full 1920-px TV layout with the left glass sidebar, D-pad focus moving, and Back working (sidebar, then pages). Menu on *Who's watching?* offers *Change server*. |
 | 3 | **4K HDR10+ title plays** | Play a 4K HDR10+ film (e.g. a WEB-DL tagged HDR10+) → press **Menu (☰)** / ⓘ | The TV shows its HDR10+ badge. The Info panel says `3840×2160 hevc … HDR10 / HDR10+ (PQ)` and the quality line says *Direct play · 2160p HEVC HDR10+*. The NAS's Jellyfin dashboard shows **Direct Play**, not transcoding. |
 | 4 | Dolby Vision | Play a DV profile 8 title | The TV's Dolby Vision badge; Info shows *Dolby Vision* or HDR (PQ) |

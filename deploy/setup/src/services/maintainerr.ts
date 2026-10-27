@@ -161,7 +161,7 @@ export const maintainerrService: Service = {
       const arrApp = t.type === 'movie' ? APP.RADARR : APP.SONARR;
       const tagProp = t.type === 'movie' ? PROP.RADARR_TAGS : PROP.SONARR_TAGS;
       const defs = [
-        { name: `evsiu · ${t.lib} · unwatched pre-warms`, description: `Pre-warmed by evsiu Cinema, never played, added more than ${m.prewarmUnwatchedDays} days ago`, rules: prewarmRules(arrApp, tagProp, m.prewarmUnwatchedDays) },
+        { name: `evsiu · ${t.lib} · unwatched pre-warms`, description: `Pre-warmed by evsiu Media, never played, added more than ${m.prewarmUnwatchedDays} days ago`, rules: prewarmRules(arrApp, tagProp, m.prewarmUnwatchedDays) },
         { name: `evsiu · ${t.lib} · on demand`, description: `Not kept for anyone (tag evsiu-keep) and idle for ${m.onDemandDeleteAfterDays} days`, rules: onDemandRules(arrApp, tagProp, m.onDemandDeleteAfterDays) },
       ];
       for (const def of defs) {

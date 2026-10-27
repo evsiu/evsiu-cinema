@@ -1,6 +1,6 @@
-# evsiu Cinema for Android TV, Google TV, Fire TV and NVIDIA Shield
+# evsiu Media for Android TV, Google TV, Fire TV and NVIDIA Shield
 
-A small Android app that hosts the evsiu Cinema web UI in a WebView. It's the same React app that runs in the browser
+A small Android app that hosts the evsiu Media web UI in a WebView. It's the same React app that runs in the browser
 and on the Samsung TV. Playback goes to a **native Media3/ExoPlayer** player, which a WebView can't match on these
 boxes.
 
@@ -44,7 +44,7 @@ same class `shieldCaps()` uses for a Shield, plus an extra `native` block (`plat
 - only the HDR ranges the TV shows.
 
 `scripts/check-caps-profile.ts` runs the Kotlin mapper's golden outputs through the real builder in CI. The one
-cosmetic side effect is the Jellyfin DeviceProfile *Name*, which reads "evsiu Cinema (generic)". A first-class
+cosmetic side effect is the Jellyfin DeviceProfile *Name*, which reads "evsiu Media (generic)". A first-class
 `android-tv` class would need a change in `shared/quality/` (the coordinator's area).
 
 ## Layout

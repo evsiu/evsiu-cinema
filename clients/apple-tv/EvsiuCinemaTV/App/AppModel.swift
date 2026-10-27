@@ -45,7 +45,7 @@ final class AppModel: ObservableObject {
                 return "This address goes through the Cloudflare tunnel, so video can’t stream. Use the home-network address."
             }
         } catch {
-            return "No evsiu Cinema server answered at that address."
+            return "No evsiu Media server answered at that address."
         }
         defaults.set(base.absoluteString, forKey: "server")
         client = c

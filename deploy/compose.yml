@@ -1,4 +1,4 @@
-# evsiu Cinema — the whole media stack, for the unprivileged "media" LXC on Proxmox (deploy/proxmox/).
+# evsiu Media — the whole media stack, for the unprivileged "media" LXC on Proxmox (deploy/proxmox/).
 #   cp .env.example .env && chmod 600 .env        # fill the YOU values
 #   ./seed.sh                                     # generate secrets, pre-write qBittorrent.conf (before any compose command)
 #   docker compose up -d
@@ -619,7 +619,7 @@ services:
       ANDROID_APK_PATH: ${ANDROID_APK_PATH:-}
       ANDROID_APK_URL: ${ANDROID_APK_URL:-}
       CACHE_DIR: /cache
-      PUBLIC_URL: https://cinema.evsiu.com
+      PUBLIC_URL: https://media.evsiu.com
       SERVER_NAME: evsiu
       TRUSTED_PROXIES: ${NPM_IP:-192.168.12.90}/32,127.0.0.0/8
       LAN_CIDRS: ${LAN_CIDRS:-192.168.12.0/24}   # who counts as "at home" (RUNBOOK §8: the Tailscale subnet router)
@@ -629,7 +629,7 @@ services:
       # security review 2026-10 (docs/SECURITY-REVIEW-2026-10.md): verify the Cloudflare Access JWT on the tunnel
       CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:-}   # e.g. evsiu  (evsiu.cloudflareaccess.com)
       CF_ACCESS_AUD: ${CF_ACCESS_AUD:-}                   # the Access application's AUD tag
-      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}                   # extra host names besides PUBLIC_URL, IPs, *.ts.net (DNS-rebinding guard)
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-cinema.evsiu.com}                   # extra host names besides PUBLIC_URL, IPs, *.ts.net (DNS-rebinding guard)
       DEFAULT_MAX_STREAMS: "2"
       DEFAULT_REMOTE_MBPS: "8"
       LINE_MBPS: "223"

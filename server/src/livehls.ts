@@ -92,7 +92,7 @@ export function rewritePlaylist(text: string, base: string, link: (absolute: str
   return out.join('\n');
 }
 
-export const looksLikePlaylist = (contentType: string | null, head: string): boolean => /mpegurl|m3u/i.test(contentType ?? '') || head.trimStart().startsWith('#EXTM3U');
+export const looksLikePlaylist = (_contentType: string | null, head: string): boolean => head.trimStart().startsWith('#EXTM3U'); // the body decides: an origin's empty or error page sent as mpegurl is not a playlist
 
 /** Small in-memory segment cache: playlists trigger a read-ahead of the newest segments, so the player's request is
  *  answered from RAM (a slow origin's 1–2 s first byte no longer starves a 2–4 s segment). 64 MB, 90 s. */

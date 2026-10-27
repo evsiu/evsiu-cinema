@@ -141,7 +141,7 @@ if ! ct_exists; then
   run pct create "$CTID" "$TEMPLATE" --hostname "$CT_HOSTNAME" --unprivileged 1 --ostype debian \
     --features nesting=1,fuse=1,keyctl=1 --cores "$CORES" --memory $((MEM_GB * 1024)) --swap $((SWAP_GB * 1024)) \
     --rootfs "$STORAGE:$ROOTFS_GB" --net0 "$NET" --onboot 1 --startup order=2,up=30 --timezone "$TZ_NAME" \
-    --tags evsiu --description "evsiu Cinema media stack (deploy/proxmox/create-lxc.sh)"
+    --tags evsiu --description "evsiu Media media stack (deploy/proxmox/create-lxc.sh)"
 else
   ok "CT $CTID exists"
 fi

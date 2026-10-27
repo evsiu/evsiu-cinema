@@ -26,7 +26,7 @@ import com.evsiu.cinema.core.Json
 import com.evsiu.cinema.core.ServerCheck
 
 /**
- * Hosts the evsiu Cinema web UI (served by the BFF on the LAN) in a WebView — the same React app the browser and the
+ * Hosts the evsiu Media web UI (served by the BFF on the LAN) in a WebView — the same React app the browser and the
  * Samsung TV run — and exposes `window.evsiuNative` so playback goes to the native Media3 player.
  *
  * - The WebView only loads the server chosen on first run; any other origin is refused (the bridge stays private).

@@ -1,4 +1,4 @@
-# Installing evsiu Cinema on a Fire TV
+# Installing evsiu Media on a Fire TV
 
 Covers the **Fire TV Stick 4K** (1st gen 2018, 4K Max, 4K 2nd gen; Fire OS 6/7/8) and the **Fire TV Cube** (2nd and
 3rd gen). The app is sideloaded: it is not in the Amazon Appstore.
@@ -9,8 +9,8 @@ Covers the **Fire TV Stick 4K** (1st gen 2018, 4K Max, 4K 2nd gen; Fire OS 6/7/8
 
 ## Before you start
 
-- The NAS must be serving evsiu Cinema on the LAN, for example `http://192.168.1.20:8095`, or
-  `https://cinema.evsiu.com` with the AdGuard split-horizon rewrite.
+- The NAS must be serving evsiu Media on the LAN, for example `http://192.168.1.20:8095`, or
+  `https://media.evsiu.com` with the AdGuard split-horizon rewrite.
 - The server must publish the APK. With `deploy/compose.yml` this is automatic: CI publishes every main build as the
   `android-latest` prerelease, the `apk-fetch` service downloads it into `/srv/appdata/evsiu-cinema/apk` after checking
   its SHA-256, and the app serves it (`ANDROID_APK_DIR=/apk`). It only needs `GITHUB_RELEASE_TOKEN` in `.env`
@@ -37,7 +37,7 @@ Sources*.)
    orange icon).
 2. **Settings → My Fire TV → Developer Options → Install unknown apps → Downloader → On.**
 
-## 3. Install evsiu Cinema
+## 3. Install evsiu Media
 
 1. Open **Downloader**. On the **Home** tab, select the URL box.
 2. Type the short link to your server:
@@ -46,12 +46,12 @@ Sources*.)
    http://192.168.1.20:8095/get/firetv
    ```
 
-   Use your NAS's address. `https://cinema.evsiu.com/get/firetv` also works at home if the split-horizon DNS rewrite
+   Use your NAS's address. `https://media.evsiu.com/get/firetv` also works at home if the split-horizon DNS rewrite
    is in place.
 3. Select **Go**. Downloader follows the redirect to the newest APK and downloads it. The file is about 6–8 MB.
 4. When Android shows the installer, select **Install**, then **Done**. Downloader then offers to delete the APK file.
    Select **Delete** twice, because you don't need it any more.
-5. **Home → Your Apps & Channels → See all**: evsiu Cinema is at the end of the list. Highlight it, press the **Menu**
+5. **Home → Your Apps & Channels → See all**: evsiu Media is at the end of the list. Highlight it, press the **Menu**
    (☰) button, and choose **Move to front** to pin it to the home row.
 
 ### First start
@@ -126,7 +126,7 @@ To see what's actually happening, press **Menu (☰)** or select **ⓘ** during 
   app in place and keeps the server setting.
 - If Android says **"App not installed"** during an update, the new APK is signed with a different key. This happens,
   for example, when switching from a debug-key build to a build signed with the release keystore. Uninstall evsiu
-  Cinema first (**Settings → Applications → Manage Installed Applications → evsiu Cinema → Uninstall**), then install
+  Cinema first (**Settings → Applications → Manage Installed Applications → evsiu Media → Uninstall**), then install
   again and re-enter the server address.
 - CI numbers every build (`versionCode` = workflow run number), so a newer build always installs over an older one.
 
@@ -136,7 +136,7 @@ To see what's actually happening, press **Menu (☰)** or select **ⓘ** during 
 |---|---|
 | Downloader: *"Error: Not Found"* or a text file about `ANDROID_APK_PATH` | The server has no APK yet. Set `ANDROID_APK_DIR` or `ANDROID_APK_PATH` on the container (see *Before you start*). |
 | Downloader: 403 *"Install the app from home"* | The address went through the Cloudflare tunnel. Use the LAN IP. |
-| The first-run screen says *"goes through the Cloudflare tunnel"* | Same cause. Use the LAN IP, or set up the AdGuard rewrite for `cinema.evsiu.com`. |
+| The first-run screen says *"goes through the Cloudflare tunnel"* | Same cause. Use the LAN IP, or set up the AdGuard rewrite for `media.evsiu.com`. |
 | No Atmos on the soundbar | Check that Surround Sound is *Best Available* and that the soundbar is on eARC. The title needs a DD+ Atmos or TrueHD Atmos track: the latter arrives as DD+ Atmos only if the server converted it **with** objects, and Jellyfin's E-AC-3 encoder doesn't keep them. Look at the Info panel's audio line. |
 | The TV doesn't change refresh rate | Turn on *Match Original Frame Rate*. Some TVs need *Auto Low Latency / Game mode* **off** for 24p. |
 | Picture is dim or washed out | *Dynamic Range Settings* must be *Adaptive*, not *Always HDR* |

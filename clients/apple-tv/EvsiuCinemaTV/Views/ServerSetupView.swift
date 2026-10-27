@@ -9,8 +9,8 @@ struct ServerSetupView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
-            Text("Connect to your evsiu Cinema server").font(Tok.display(56)).foregroundStyle(Tok.ink)
-            Text("Use the address on your home network, e.g. http://192.168.1.20:8095, or https://cinema.evsiu.com if your router’s DNS points it at the NAS. The Cloudflare tunnel address won’t stream video.")
+            Text("Connect to your evsiu Media server").font(Tok.display(56)).foregroundStyle(Tok.ink)
+            Text("Use the address on your home network, e.g. http://192.168.1.20:8095, or https://media.evsiu.com if your router’s DNS points it at the NAS. The Cloudflare tunnel address won’t stream video.")
                 .font(Tok.ui(26)).foregroundStyle(Tok.ink2).frame(maxWidth: 1100, alignment: .leading)
             HStack(spacing: 24) {
                 TextField("Server address", text: $address)

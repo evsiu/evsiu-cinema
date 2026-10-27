@@ -1,10 +1,10 @@
 package com.evsiu.cinema.core
 
 /**
- * First run: which evsiu Cinema server the TV uses. Same rules as the Tizen package (web/src/app/ServerSetup.tsx
+ * First run: which evsiu Media server the TV uses. Same rules as the Tizen package (web/src/app/ServerSetup.tsx
  * `checkServer`): the BFF must answer `/api/config` in live mode, and an address that reaches it through the
  * Cloudflare tunnel (`via: "tunnel"` or `streaming: false`) is refused, because video must not stream through the
- * tunnel (home upload + Cloudflare's terms). At home use the LAN address or split-horizon cinema.evsiu.com; away, Tailscale.
+ * tunnel (home upload + Cloudflare's terms). At home use the LAN address or split-horizon media.evsiu.com; away, Tailscale.
  */
 object ServerCheck {
     sealed class Result {
@@ -13,7 +13,7 @@ object ServerCheck {
     }
 
     /**
-     * "192.168.1.20:8095" → "http://192.168.1.20:8095"; "cinema.evsiu.com" → "https://cinema.evsiu.com";
+     * "192.168.1.20:8095" → "http://192.168.1.20:8095"; "media.evsiu.com" → "https://media.evsiu.com";
      * trailing slashes and paths are dropped (the web app lives at the root). Returns null when it can't be an address.
      */
     fun normalize(input: String): String? {
@@ -58,11 +58,11 @@ object ServerCheck {
             Json.parse(body ?: "").obj()
         } catch (_: IllegalArgumentException) {
             null
-        } ?: return Result.Refused("That address answered, but not like an evsiu Cinema server.")
+        } ?: return Result.Refused("That address answered, but not like an evsiu Media server.")
         if (cfg.str("mode") != "live") return Result.Refused("That server runs in demo mode (MODE=mock).")
         if (cfg.str("via") == "tunnel" || cfg.bool("streaming") == false)
-            return Result.Refused("This address goes through the Cloudflare tunnel, so video can’t stream. Use the home-network address, e.g. http://192.168.1.20:8095, or https://cinema.evsiu.com with the AdGuard DNS rewrite.")
-        return Result.Ok(base, cfg.str("serverName") ?: "evsiu Cinema", cfg.str("version") ?: "")
+            return Result.Refused("This address goes through the Cloudflare tunnel, so video can’t stream. Use the home-network address, e.g. http://192.168.1.20:8095, or https://media.evsiu.com with the AdGuard DNS rewrite.")
+        return Result.Ok(base, cfg.str("serverName") ?: "evsiu Media", cfg.str("version") ?: "")
     }
 
     /** the WebView may only navigate inside the chosen server (the JS bridge is exposed to that origin only) */

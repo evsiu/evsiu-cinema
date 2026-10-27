@@ -54,7 +54,7 @@ export interface Config {
   trustedProxies: string[];
   /** the home network (limits treat everything else — Tailscale, tunnel — as remote) */
   lanCidrs: string[];
-  /** public base URL used in invite links (e.g. https://cinema.evsiu.com) */
+  /** public base URL used in invite links (e.g. https://media.evsiu.com) */
   publicUrl: string;
   /** default limits for new profiles */
   profileDefaults: { maxStreams: number; remoteMbps: number; movieQuota?: number; tvQuota?: number; quotaDays: number };

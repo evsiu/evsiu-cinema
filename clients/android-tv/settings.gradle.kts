@@ -1,4 +1,4 @@
-// evsiu Cinema for Android TV / Google TV / Fire TV / NVIDIA Shield.
+// evsiu Media for Android TV / Google TV / Fire TV / NVIDIA Shield.
 //   :app  — the Android app (WebView shell for the web UI + native Media3 player)
 //   :core — plain Kotlin/JVM: capability mapping, remote keys, frame-rate matching, server check, bridge payloads
 pluginManagement {

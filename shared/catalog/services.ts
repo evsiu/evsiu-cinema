@@ -1,4 +1,4 @@
-// The streaming services evsiu Cinema merges, and the categories it builds rows for.
+// The streaming services evsiu Media merges, and the categories it builds rows for.
 // Provider ids are NEVER hardcoded: they are resolved by name from Seerr's (or TMDB's) watch-provider list at startup,
 // because TMDB ids change when services rebrand (HBO Max → Max → HBO Max, "Apple TV Plus" → "Apple TV").
 // Labels are plain text; the UI draws neutral monogram tiles — no brand logos or brand colours.

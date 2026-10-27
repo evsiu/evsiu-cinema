@@ -1,4 +1,4 @@
-// Short install links for the Android TV / Fire TV app, served by the evsiu Cinema BFF on the LAN:
+// Short install links for the Android TV / Fire TV app, served by the evsiu Media BFF on the LAN:
 //
 //   GET /get/firetv   → 302 → /get/<newest>.apk     (type this into Downloader on the Fire TV)
 //   GET /get/android  → 302 → /get/<newest>.apk     (Google TV / Shield: any browser or "Send Files to TV")
@@ -72,7 +72,7 @@ const viaTunnel = (req: FastifyRequest) => !!(req.headers['cf-ray'] || req.heade
 
 const NOT_CONFIGURED =
   'No Android TV APK is published on this server yet.\n' +
-  'Set ANDROID_APK_PATH (one file) or ANDROID_APK_DIR (a folder with the CI-built APKs) on the evsiu Cinema container,\n' +
+  'Set ANDROID_APK_PATH (one file) or ANDROID_APK_DIR (a folder with the CI-built APKs) on the evsiu Media container,\n' +
   'or ANDROID_APK_URL to redirect to a download elsewhere. See clients/android-tv/INSTALL-FIRETV.md.\n';
 
 export function registerApkRoutes(app: FastifyInstance, opts: ApkRoutesOptions = apkOptionsFromEnv()): void {

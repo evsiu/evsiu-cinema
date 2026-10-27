@@ -187,7 +187,8 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
       previewTimer.current = undefined;
       const cur = tRef.current;
       const focused = document.querySelector('[data-focused="true"]');
-      const focusElsewhere = !!focused && !root.current?.contains(focused);
+      // only a D-pad / keyboard user's focus down in the rows holds the preview back; a stale highlight left on a tile (touch, mouse) must not
+      const focusElsewhere = !!focused && !root.current?.contains(focused) && document.documentElement.classList.contains('kbd');
       if (!cur || !onScreen.current || document.hidden || (focusElsewhere && !byPointer)) return;
       pvStartedAt.current = performance.now();
       setPvFor(cur.id);

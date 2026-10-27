@@ -1,4 +1,4 @@
-// evsiu Cinema benchmarks: Playwright + Chrome DevTools Protocol against the production build.
+// evsiu Media benchmarks: Playwright + Chrome DevTools Protocol against the production build.
 //   node scripts/bench.mjs [--out bench-results/latest.json] [--label after] [--no-budgets]
 // Profiles: unthrottled and 4× CPU throttle (≈ TV SoC). Mock mode (BFF MODE=mock) for UI metrics; the live-fake stack
 // (real BFF MODE=live + fake Jellyfin/Seerr serving realistic artwork) for image bytes per home view.

@@ -4,10 +4,7 @@ import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { Icon } from './Icon';
 import { ProfileAvatar } from './Avatar';
-import { sidebar } from '../nav/sidebar';
-import { activeSidebarKey } from './Sidebar';
 import { prefetchPage } from '../data/pages';
-import { TopSearch } from './TopSearch';
 
 export const TABS = [
   { path: '/search', label: 'Search', icon: 'search', iconOnly: true },
@@ -19,8 +16,8 @@ export const TABS = [
   { path: '/mylist', label: 'My List', icon: 'list' },
 ];
 
-// Search is the pill in the top bar on a phone (a second Search tab down here only repeated it)
-const PHONE_TABS = ['/', '/movies', '/shows', '/live', '/mylist'];
+// the top bar's search pill is gone: Search is the magnifier tab at the left of the bar (a small icon button up top on a phone)
+const PHONE_TABS = ['/', '/movies', '/shows', '/sports', '/live', '/mylist'];
 
 export function TabBar() {
   const loc = useLocation();
@@ -66,13 +63,10 @@ export function TabBar() {
   return (
     <>
       <header className={`tabbar-wrap${scrolled ? ' scrolled' : ''}`} data-testid="tabbar">
-        <button className="icon-btn glass sb-toggle" aria-label="Open sidebar" data-testid="sidebar-toggle" onClick={() => sidebar.open(activeSidebarKey(loc.pathname))}>
-          <Icon name="sidebar" size={20} />
-        </button>
-        <div className="brand" aria-label="evsiu Cinema">
+        <div className="brand" aria-label="evsiu Media">
           <span className="brand-seal" aria-hidden="true" />
           <span className="brand-word">evsiu</span>
-          <span className="brand-sub">Cinema</span>
+          <span className="brand-sub">Media</span>
         </div>
         <FocusSection as="nav" focusKey="TABS" className="tabbar glass" ariaLabel="Main" focusable={!tv}>
           {TABS.map((t) => (
@@ -93,7 +87,9 @@ export function TabBar() {
           ))}
         </FocusSection>
         <FocusSection focusKey="TOPRIGHT" className="top-right" focusable={!tv}>
-          {!tv && <TopSearch />}
+          <button className="icon-btn glass phone-search" aria-label="Search" data-testid="phone-search" onClick={() => nav('/search')}>
+            <Icon name="search" size={20} />
+          </button>
           <Focusable className="icon-btn glass" focusKey="TOP-bell" focusable={!tv} label={`Notifications${unread ? `, ${unread} unread` : ''}`} onEnter={() => nav('/settings#notifications')}>
             <Icon name="bell" size={20} />
             {unread > 0 && <span className="dot-seal" aria-hidden="true" />}

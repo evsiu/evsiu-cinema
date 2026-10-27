@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# evsiu Cinema on TrueNAS SCALE — run as root in System → Shell (after `sudo -i`, then `bash`):
+# evsiu Media on TrueNAS SCALE — run as root in System → Shell (after `sudo -i`, then `bash`):
 #   bash /mnt/tank/backups/incoming/install.sh
 # Idempotent: re-running rebuilds the image from the newest source tarball and redeploys the app.
 # It never prints a secret. Keys go into /mnt/apps/appdata/evsiu-cinema/app.env (0600, owner apps 568).
 set -euo pipefail
-echo "evsiu Cinema installer r9 (2026-10-26)"
+echo "evsiu Media installer r9 (2026-10-26)"
 
 BASE=/mnt/apps/appdata/evsiu-cinema
 INCOMING=/mnt/tank/backups/incoming
@@ -64,7 +64,7 @@ unset seerr radarr sonarr prowlarr
 if ! grep -q '^JELLYFIN_API_KEY=.' "$ENVF"; then
   cat <<'EOF'
 
-Jellyfin needs an API key for evsiu Cinema:
+Jellyfin needs an API key for evsiu Media:
   1. Open http://192.168.12.90:8096 → sign in → Dashboard (☰ → Dashboard) → API Keys → "+"
   2. App name: evsiu-cinema → OK, then copy the new key
   3. Paste it below (Shift+Insert), then Enter. Nothing shows while you paste.
@@ -88,7 +88,7 @@ say "4/6 Install / update the TrueNAS app '$APP'"
 # the compose file travels inside this script (so only install.sh has to be copied for a fix)
 COMPOSE=$BASE/compose.yml
 cat > "$COMPOSE" <<'COMPOSE_EOF'
-# evsiu Cinema as a TrueNAS SCALE (25.10) Custom App, next to the apps Edison already runs there
+# evsiu Media as a TrueNAS SCALE (25.10) Custom App, next to the apps Edison already runs there
 # (Jellyfin, Seerr, Radarr, Sonarr, Sportarr, NPM, AdGuard, Tailscale, Cloudflared …).
 # TrueNAS owns the iGPU and most of the RAM on this NAS, so the app runs here instead of a Proxmox LXC.
 #
@@ -142,7 +142,7 @@ services:
       MAINTAINERR_URL: http://192.168.12.90:6246
       SPORTARR_URL: http://192.168.12.90:1867
       APP_VERSION: "__EVSIU_VERSION__"
-      PUBLIC_URL: https://cinema.evsiu.com
+      PUBLIC_URL: https://media.evsiu.com
       SERVER_NAME: evsiu
       TRUSTED_PROXIES: 192.168.12.90/32,172.16.0.0/12,127.0.0.0/8
       LAN_CIDRS: 192.168.12.0/24
@@ -229,7 +229,7 @@ curl -fs "http://127.0.0.1:$PORT/api/config"; echo
 
 say "6/6 Done"
 cat <<EOF
-evsiu Cinema is running:   http://192.168.12.90:$PORT
-Next (Claude walks you through it): NPM proxy host cinema.evsiu.com → 192.168.12.90:$PORT,
-AdGuard rewrite cinema.evsiu.com → 192.168.12.90, Cloudflare tunnel hostname (UI only, video blocked).
+evsiu Media is running:   http://192.168.12.90:$PORT
+Next (Claude walks you through it): NPM proxy host media.evsiu.com → 192.168.12.90:$PORT,
+AdGuard rewrite media.evsiu.com → 192.168.12.90, Cloudflare tunnel hostname (UI only, video blocked).
 EOF

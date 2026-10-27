@@ -20,7 +20,7 @@ export default defineConfig({
           .replace(/<link rel="manifest"[^>]*>\n?\s*/, '')
           .replace(/<link rel="apple-touch-icon"[^>]*>\n?\s*/, '')
           .replace(/<link rel="icon"[^>]*>/, `<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,${encodeURIComponent(readFileSync(fileURLToPath(new URL('./public/icons/icon.svg', import.meta.url)), 'utf8'))}" />`)
-          .replace('<title>evsiu Cinema</title>', '<title>evsiu Cinema</title>\n    <meta name="robots" content="noindex" />'),
+          .replace('<title>evsiu Media</title>', '<title>evsiu Media</title>\n    <meta name="robots" content="noindex" />'),
     },
   ],
   define: {

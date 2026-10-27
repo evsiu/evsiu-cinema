@@ -2,7 +2,7 @@
   "name": "evsiu-setup",
   "version": "1.0.0",
   "private": true,
-  "description": "Idempotent plan/apply configurator for the evsiu Cinema media stack (Jellyfin, Seerr, *arr, NzbDav, qBittorrent, Maintainerr, Bazarr, Cleanuparr).",
+  "description": "Idempotent plan/apply configurator for the evsiu Media media stack (Jellyfin, Seerr, *arr, NzbDav, qBittorrent, Maintainerr, Bazarr, Cleanuparr).",
   "type": "module",
   "bin": {
     "evsiu-setup": "dist/cli.js"

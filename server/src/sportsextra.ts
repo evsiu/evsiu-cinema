@@ -10,7 +10,7 @@ type Fetch = typeof fetch;
 const arr = (x: unknown): J[] => (Array.isArray(x) ? (x as J[]) : []);
 
 async function json(f: Fetch, url: string): Promise<J> {
-  const r = await f(url, { signal: AbortSignal.timeout(8000), headers: { accept: 'application/json', 'user-agent': 'evsiu-cinema/1 (+https://cinema.evsiu.com)' }, redirect: 'follow' });
+  const r = await f(url, { signal: AbortSignal.timeout(8000), headers: { accept: 'application/json', 'user-agent': 'evsiu-cinema/1 (+https://media.evsiu.com)' }, redirect: 'follow' });
   if (!r.ok) throw new Error(`${new URL(url).host} ${r.status}`);
   return (await r.json()) as J;
 }

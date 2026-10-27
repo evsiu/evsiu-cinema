@@ -4,11 +4,11 @@
 //
 // - The SDK (cast_sender.js) is loaded at runtime from gstatic only when the user taps Cast — never at build time,
 //   never on page load.
-// - Chrome only exposes the Cast API in a secure context (https://cinema.evsiu.com, or localhost), so the button is
+// - Chrome only exposes the Cast API in a secure context (https://media.evsiu.com, or localhost), so the button is
 //   hidden on http://IP:8095.
 // - The session is started fresh for the receiver's capabilities (H.264 + AAC, MP4 or HLS): Jellyfin transcodes or
 //   remuxes what the receiver can't decode (MKV, HEVC Main10 on 1080p Chromecasts, DTS, TrueHD).
-// - The receiver must reach the stream URL: it uses the page's own origin, so cinema.evsiu.com has to resolve to the
+// - The receiver must reach the stream URL: it uses the page's own origin, so media.evsiu.com has to resolve to the
 //   NAS on the LAN for the Chromecast too (router/AdGuard DNS rewrite — ACCESS.md). Through the Cloudflare tunnel video
 //   is blocked by design.
 import { capsFromProbe, type MediaCaps } from '../../../shared/quality/caps';

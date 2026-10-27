@@ -1,5 +1,5 @@
-# evsiu Cinema service snippet. Add to the stack that already runs Jellyfin / Seerr, or run on its own.
-# Reverse proxy: Nginx Proxy Manager → cinema.evsiu.com → http://evsiu-cinema:8080 (all subdomains go through NPM,
+# evsiu Media service snippet. Add to the stack that already runs Jellyfin / Seerr, or run on its own.
+# Reverse proxy: Nginx Proxy Manager → media.evsiu.com → http://evsiu-cinema:8080 (all subdomains go through NPM,
 # never a direct Cloudflare Tunnel route). Secrets live in .env next to this file, never in the image or the browser.
 services:
   evsiu-cinema:
@@ -39,7 +39,7 @@ services:
       STATE_DIR: /config                          # SQLite: progress ledger, profile settings, invites, audit log, 2FA
       STATE_BACKUP_DIR: /backups                  # nightly VACUUM INTO copy (on tank), 14 kept
       STATE_BACKUP_AT: "03:30"
-      PUBLIC_URL: https://cinema.evsiu.com        # used in invite links / QR codes
+      PUBLIC_URL: https://media.evsiu.com        # used in invite links / QR codes
       SERVER_NAME: evsiu
       TRUSTED_PROXIES: 172.16.0.0/12              # only NPM's / cloudflared's docker network may set CF-Connecting-IP / X-Forwarded-For
       LAN_CIDRS: 192.168.1.0/24                   # "home" for per-profile remote bitrate caps (Tailscale 100.64/10 counts as remote)

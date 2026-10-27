@@ -13,7 +13,7 @@ HLS=web/public/media/hls          # served as static files (hls.js path)
 mkdir -p "$OUT" "$HLS"
 FONT=${FONT:-/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf}
 DT="fontfile=$FONT:fontcolor=0xF5F1EA"
-VF="drawtext=$DT:fontsize=22:x=32:y=28:text='evsiu Cinema  ·  test reel',\
+VF="drawtext=$DT:fontsize=22:x=32:y=28:text='evsiu Media  ·  test reel',\
 drawtext=$DT:fontsize=64:x=(w-tw)/2:y=(h-th)/2:text='%{pts\:hms}',\
 drawbox=x=0:y=ih-6:w=iw*t/60:h=6:color=0x4DA6B5:t=fill,\
 drawtext=$DT:fontsize=28:fontcolor=0xE3B270:x=(w-tw)/2:y=h-70:text='INTRO':enable='between(t,4,16)',\

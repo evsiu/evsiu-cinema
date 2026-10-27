@@ -33,7 +33,7 @@ targets:
     info:
       path: EvsiuCinemaTV/Info.plist
       properties:
-        CFBundleDisplayName: evsiu Cinema
+        CFBundleDisplayName: evsiu Media
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
@@ -44,8 +44,8 @@ targets:
           - jost_regular.ttf
           - ibm_plex_sans_regular.ttf
           - ibm_plex_sans_semibold.ttf
-        # the BFF is plain HTTP on the LAN (http://<nas>:8095); HTTPS for cinema.evsiu.com via split-horizon DNS
+        # the BFF is plain HTTP on the LAN (http://<nas>:8095); HTTPS for media.evsiu.com via split-horizon DNS
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
           NSAllowsArbitraryLoads: true
-        NSLocalNetworkUsageDescription: evsiu Cinema connects to your evsiu Cinema server on your home network.
+        NSLocalNetworkUsageDescription: evsiu Media connects to your evsiu Media server on your home network.

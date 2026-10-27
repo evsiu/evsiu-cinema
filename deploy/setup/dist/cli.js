@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// evsiu-setup — configure the evsiu Cinema media stack through each service's API.
+// evsiu-setup — configure the evsiu Media media stack through each service's API.
 //   evsiu-setup seed   [--env .env] [--appdata DIR]       first run only, before `docker compose up`
 //   evsiu-setup plan   [--env .env] [--only a,b] [--skip a,b] [--detailed-exitcode] [--json]
 //   evsiu-setup apply  [--env .env] [--only a,b] [--skip a,b] [--force-secrets]
@@ -61,7 +61,7 @@ export function parseArgs(argv) {
     }
     return a;
 }
-const HELP = `evsiu-setup — idempotent configuration for the evsiu Cinema stack
+const HELP = `evsiu-setup — idempotent configuration for the evsiu Media stack
 
   seed    fill empty secrets in .env, derive rclone's obscured password, pre-write qBittorrent.conf
           (run once before the first "docker compose up")

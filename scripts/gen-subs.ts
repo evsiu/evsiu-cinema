@@ -25,7 +25,7 @@ const events = [
 writeFileSync('web/src/assets/media/reel.en.sup', encodePgs(events));
 
 const ass = `[Script Info]
-Title: evsiu Cinema test reel (styled)
+Title: evsiu Media test reel (styled)
 ScriptType: v4.00+
 PlayResX: 1920
 PlayResY: 1080

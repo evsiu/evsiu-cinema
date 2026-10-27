@@ -308,7 +308,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   const gate = async (req: FastifyRequest) => {
     if (!cfg.requireAccessOnTunnel || !tunnel(req)) return;
     const ok = access.configured ? !!(await access.verify(req.headers['cf-access-jwt-assertion'] as string | undefined)) : !!req.headers['cf-access-authenticated-user-email'];
-    if (!ok) throw new HttpError(403, 'Outside your home network evsiu Cinema is only reachable through Cloudflare Access (or Tailscale).');
+    if (!ok) throw new HttpError(403, 'Outside your home network evsiu Media is only reachable through Cloudflare Access (or Tailscale).');
   };
 
   app.setErrorHandler((err: Error, _req, reply) => {
@@ -924,6 +924,15 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (want > 0 && buf.length !== want) return null; // a truncated body must never be cached or served
     return { buf, type: r.headers.get('content-type') ?? 'video/mp2t' };
   });
+  // the last good rewritten playlist per (play token, playlist URL): a channel's origin now and then answers a poll with nothing, a 5xx or a
+  // timeout; the player is handed the previous playlist (up to 90 s old) instead of an error, so a blip costs it nothing it has not already buffered
+  const lastGood = new Map<string, { text: string; at: number }>();
+  const serveStale = (reply: FastifyReply, key: string): boolean => {
+    const g = lastGood.get(key);
+    if (!g || Date.now() - g.at > 90_000) return false;
+    void reply.header('content-type', 'application/vnd.apple.mpegurl').header('cache-control', 'no-store').header('x-evsiu-stale', '1').send(g.text);
+    return true;
+  };
   const liveRelay = async (req: FastifyRequest<{ Params: { tok: string; u: string } }>, reply: FastifyReply) => {
     const pt = catalog.playTokens.get(req.params.tok, true);
     const s = pt ? catalog.sessions.get(pt.sid) : undefined;
@@ -973,23 +982,31 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       try {
         up = await get(target, 15_000);
       } catch {
+        if (/\.m3u8?$/i.test(target.pathname) && serveStale(reply, `${req.params.tok}|${target}`)) return;
         return reply.code(504).send({ error: 'The channel didn’t answer', code: 'upstream_timeout' });
       }
     }
-    if (!up.ok && up.status !== 206) return reply.code(up.status === 404 || up.status === 410 ? 404 : 502).send({ error: `The channel answered ${up.status}` });
+    if (!up.ok && up.status !== 206) {
+      if (/\.m3u8?$/i.test(target.pathname) && up.status >= 500 && serveStale(reply, `${req.params.tok}|${target}`)) return;
+      return reply.code(up.status === 404 || up.status === 410 ? 404 : 502).send({ error: `The channel answered ${up.status}` });
+    }
     const ct = up.headers.get('content-type');
     const isPl = /\.m3u8?$/i.test(target.pathname) || /mpegurl|m3u/i.test(ct ?? '');
     if (isPl) {
-      const raw = await up.text();
-      if (!looksLikePlaylist(ct, raw)) return reply.code(502).send({ error: 'Not a playlist' });
+      const raw = await up.text().catch(() => '');
+      const staleKey = `${req.params.tok}|${target}`;
+      if (!looksLikePlaylist(ct, raw)) {
+        if (serveStale(reply, staleKey)) return;
+        return reply.code(502).send({ error: 'Not a playlist' });
+      }
       const text = dropIncompleteTail(raw);
       const finalUrl = up.url || target.toString();
       // never the newest entry: origins list it while it is still being written
       for (const su of segmentUrls(text, finalUrl).slice(-4, -1)) segCache.prefetch(su);
-      return reply
-        .header('content-type', 'application/vnd.apple.mpegurl')
-        .header('cache-control', 'no-store')
-        .send(rewritePlaylist(text, finalUrl, (abs, isPlaylist) => relayPath(API.liveHls, req.params.tok, abs, isPlaylist ? 'm3u8' : 'seg')));
+      const out = rewritePlaylist(text, finalUrl, (abs, isPlaylist) => relayPath(API.liveHls, req.params.tok, abs, isPlaylist ? 'm3u8' : 'seg'));
+      lastGood.set(staleKey, { text: out, at: Date.now() });
+      if (lastGood.size > 400) lastGood.delete(lastGood.keys().next().value as string);
+      return reply.header('content-type', 'application/vnd.apple.mpegurl').header('cache-control', 'no-store').send(out);
     }
     reply.code(up.status);
     for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {

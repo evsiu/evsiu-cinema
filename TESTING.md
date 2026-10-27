@@ -1,4 +1,4 @@
-# Testing evsiu Cinema
+# Testing evsiu Media
 
 All of these run offline. No real Jellyfin, Seerr, TMDB or Netflix server is contacted: Seerr and Netflix's TSV endpoint
 are fakes (Fastify) and the demo's direct-TMDB mode is tested against a fake TMDB (in-process for unit tests,
@@ -193,7 +193,7 @@ for Jellyfin and Seerr and record every request. The real BFF (`buildApp`, real 
 
 | Flow | Asserted upstream traffic |
 |---|---|
-| login | `GET /Users?isHidden=false&isDisabled=false` with `Authorization: MediaBrowser Client="evsiu-cinema", Device="evsiu%20Cinema", DeviceId="evsiu-cinema-bff", Version=…, Token="<api key>"`; `POST /Users/AuthenticateByName {Username, Pw}` with an empty token; Seerr `GET /api/v1/user?q=Edison&take=50` with `X-Api-Key`; wrong PIN returns 401; no session returns 401 |
+| login | `GET /Users?isHidden=false&isDisabled=false` with `Authorization: MediaBrowser Client="evsiu-cinema", Device="evsiu%20Media", DeviceId="evsiu-cinema-bff", Version=…, Token="<api key>"`; `POST /Users/AuthenticateByName {Username, Pw}` with an empty token; Seerr `GET /api/v1/user?q=Edison&take=50` with `X-Api-Key`; wrong PIN returns 401; no session returns 401 |
 | home rows | `/UserItems/Resume?userId&limit=20&mediaTypes=Video&enableUserData=true` (user token), `/Shows/NextUp?…enableResumable=false`, `/Items/Latest?includeItemTypes=Movie,Series&groupItems=true`, favourites, TMDB index `/Items?hasTmdbId=true&fields=ProviderIds&enableImages=false&limit=500&startIndex=0` (API key); Seerr trending/discover/upcoming/recommendations with `X-Api-User: 1`; ≥8 rows; Ready/On demand mapping; image URLs |
 | search | `/api/v1/search?query=low tide&page=1` + Jellyfin `searchTerm`; "movies with Hana Morikawa" → person search → `/person/{id}` + `/combined_credits`; "90s sci-fi" → `/discover/movies?genre=878&primaryReleaseDateGte=1990-01-01&…` and `/discover/tv?genre=10765&firstAirDateGte=…` |
 | request | `POST /api/v1/request {"mediaType":"movie","mediaId":900002,"is4k":false}` with `X-Api-User: 1` |
@@ -371,7 +371,7 @@ mock-pipeline number only; BENCHMARKS.md gives a real-world estimate next to it.
    come from Seerr credits.
 4. The **legacy `/Users/{userId}/Items/*` routes are gone**. The SDK uses `/UserItems/Resume`, `/UserFavoriteItems/{id}`,
    `/UserItems/{id}/UserData|Rating` and `/Items?userId=`, and so do we.
-5. The SDK URL-encodes the device name (`Device="evsiu%20Cinema"`) and sends `Token=""` before login. Arrays go as repeated
+5. The SDK URL-encodes the device name (`Device="evsiu%20Media"`) and sends `Token=""` before login. Arrays go as repeated
    query keys. All of this is standard for official clients.
 6. `UserPolicy.MaxParentalRating` is numeric. We don't map numbers to certifications; any limited user gets `KIDS_MAX_CERT`.
 7. **SyncPlay and remote control are per device.** Jellyfin keys sessions by `DeviceId`; one fixed BFF DeviceId would merge
@@ -405,7 +405,7 @@ shorthand does.
 - [ ] Subtitles: none by default; `.vtt` loads through the stream token; a Blu-ray PGS track renders on the canvas on the S95
       at an acceptable cost; an ASS track keeps its styling (libass-wasm on Chromium 85); a DVD track only burns in after the
       warning.
-- [ ] Jellyfin dashboard shows "Now playing" from evsiu Cinema; resume points and Played state persist; Next Up advances.
+- [ ] Jellyfin dashboard shows "Now playing" from evsiu Media; resume points and Played state persist; Next Up advances.
 - [ ] Favourites and Likes ratings round-trip in jellyfin-web.
 - [ ] **Live TV**: the HDHomeRun (and/or the FastChannels M3U) tuner + Schedules Direct / XMLTV guide populate
       `/LiveTv/Channels` and `POST /LiveTv/Programs`; a channel plays in Chrome (Jellyfin transcodes MPEG-2 1080i) and
@@ -425,7 +425,7 @@ shorthand does.
 - [ ] Sportarr items carry a Sports genre (or adjust the query).
 - [ ] NPM proxy host plus the `/api/stream/` advanced block; Cloudflare Tunnel → NPM only; LAN/Tailscale used for heavy streams.
 - [ ] Tizen (S95): the classic build loads from the package, the first-run screen accepts the LAN address (split-horizon
-      `cinema.evsiu.com` via AdGuard, or `http://<nas>:8095`) and refuses the tunnel, CORS `null` works, the remote's media
+      `media.evsiu.com` via AdGuard, or `http://<nas>:8095`) and refuses the tunnel, CORS `null` works, the remote's media
       keys arrive, and Back exits correctly. `webapis.network.getActiveConnectionType()` reports Ethernet. Compare HDR/DV/Atmos
       in `<video>` against AVPlay before relying on it.
 - [ ] Multiview on the S95: the decoder check really tells one from two hardware decoders (watch for a black second tile).
@@ -464,7 +464,7 @@ shorthand does.
 - [ ] **Round 6 — start path**: `RCLONE_VFS_META_DIR` points at the mount's `vfsMeta` dir; a title read once
       before starts without the ~0.6 s ingest measurement; `x-evsiu-first-range` appears on a cold direct play and seeking
       right after start still works.
-- [ ] **Cloudflare Access** in front of `cinema.evsiu.com`: through the tunnel without Access → profiles 403; with Access → the
+- [ ] **Cloudflare Access** in front of `media.evsiu.com`: through the tunnel without Access → profiles 403; with Access → the
       list appears; `/api/play` through the tunnel is always refused.
 - [ ] **Merged catalog:** `/api/v1/watchproviders/movies?watchRegion=US` on your Seerr lists Netflix, Max, Disney Plus,
       Amazon Prime Video, Apple TV Plus, Hulu, Paramount Plus, Peacock Premium under those names (else adjust
@@ -473,6 +473,6 @@ shorthand does.
 - [ ] **Netflix TSVs** are reachable from the BFF container (`curl -I https://www.netflix.com/tudum/top10/data/all-weeks-countries.tsv`)
       and the header row still matches `shared/catalog/netflix.ts`; most chart titles match on TMDB (check the BFF log / the rows).
 - [ ] **Demo with a real TMDB key:** rows fill for every service, posters/logos load from image.tmdb.org, attribution shows.
-- [ ] SyncPlay: two real clients (evsiu Cinema + jellyfin-web) in one group stay within ~1 s on pause/seek.
+- [ ] SyncPlay: two real clients (evsiu Media + jellyfin-web) in one group stay within ~1 s on pause/seek.
 - [ ] Docker image builds on the NAS (Docker Hub was blocked in this sandbox, so the build stages were simulated: clean
       `npm ci` → build → `npm prune --omit=dev` → runtime layout served `MODE=mock` correctly, with 34 MB of prod deps).

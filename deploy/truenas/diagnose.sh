@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evsiu Cinema — read-only health check of the request pipeline on TrueNAS (run as root):
+# evsiu Media — read-only health check of the request pipeline on TrueNAS (run as root):
 #   bash /mnt/tank/backups/incoming/evsiu-diagnose.sh [title]
 # Prints indexer / download-client / queue / history state for Sonarr, Radarr and Prowlarr. Never prints a key.
 set -uo pipefail

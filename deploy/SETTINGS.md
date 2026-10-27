@@ -140,7 +140,7 @@ if not.
 ### Phones, tablets, browsers
 | Setting | Value | F/J | Reason |
 |---|---|---|---|
-| evsiu Cinema | default device profiles (`shared/quality/`) | — | the app sends what the device decodes; the server only transcodes what it must |
+| evsiu Media | default device profiles (`shared/quality/`) | — | the app sends what the device decodes; the server only transcodes what it must |
 | Jellyfin web/mobile (if used) | max bitrate Auto at home, ≤ 8 Mbps away; "Prefer fMP4-HLS" on | J | the upload is 18 Mbps for the whole house |
 | Away from home | **Tailscale**, never the Cloudflare tunnel for video | F | the BFF blocks video through the tunnel (`TUNNEL_STREAMING=block`; Cloudflare terms + upload) |
 
@@ -230,7 +230,7 @@ Recyclarr: daily cron + one manual `sync` after the first start. FlareSolverr: i
 |---|---|---|---|
 | NAS / LXC | wired to the Nighthawk; LXC on `vmbr0` with a DHCP reservation (.91) | J | "plug it in and it works": no per-app IPs, services by name |
 | MTU | 1500 everywhere; Tailscale keeps its own 1280 | J | no jumbo frames on a consumer router; mismatches cost more than they gain |
-| Split-horizon DNS | AdGuard rewrites `cinema.evsiu.com`, `jellyfin.evsiu.com`, `requests.evsiu.com` → NPM's LAN IP | F | SECURITY.md; video never leaves the house at home |
+| Split-horizon DNS | AdGuard rewrites `media.evsiu.com`, `jellyfin.evsiu.com`, `requests.evsiu.com` → NPM's LAN IP | F | SECURITY.md; video never leaves the house at home |
 | Remote | Tailscale; check `tailscale netcheck` — on T-Mobile CGNAT a relayed (DERP) path is slow, prefer a direct connection | J | |
 | Trusted proxy | `TRUSTED_PROXIES=192.168.12.90/32` (NPM on TrueNAS) | F | *compose.example.yml used 172.16/12 and `LAN_CIDRS=192.168.1.0/24` — wrong for this network (192.168.12.0/24)* |
 | Cloudflare | tunnel → NPM only (no direct routes); Cloudflare Access on every tunnel host; video blocked | F | hard-won lesson (scrutiny.evsiu.com); SECURITY.md |

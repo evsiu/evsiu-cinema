@@ -1,6 +1,6 @@
 # Seerr (Jellyseerr) servers: regular, 4K and an optional 8K
 
-Seerr only knows two kinds of server per service: **regular** and **4K**. evsiu Cinema maps its two quality lanes onto
+Seerr only knows two kinds of server per service: **regular** and **4K**. evsiu Media maps its two quality lanes onto
 them; Prowlarr, NzbDav and rclone are resolution-agnostic (they move whatever release Radarr/Sonarr pick).
 
 | Lane in the app | Seerr | Radarr / Sonarr instance | Profile (config/recyclarr.yml) | Root folder |
@@ -25,7 +25,7 @@ and `jellyfinMediaId4k` fill in (the app's Best-quality lane reads them).
 
 - Everyone who should be able to ask for Best quality needs **Request 4K** (and **Request 4K Movies / Series**). Kids
   profiles: regular requests only.
-- Quotas per profile are set by evsiu Cinema (Settings → Profiles → edit → Limits) through Seerr's
+- Quotas per profile are set by evsiu Media (Settings → Profiles → edit → Limits) through Seerr's
   `/user/{id}/settings/main`.
 
 ## 8K — only with an 8K display
@@ -44,4 +44,4 @@ The S95 is a 4K panel (Samsung UHD models decode at most 4096×2160): for it, Be
 ## Audio
 
 Seerr doesn't choose audio — the Radarr/Sonarr profiles do (TrueHD Atmos > DTS:X > DD+ Atmos > lossless > lossy, TRaSH
-scores), and evsiu Cinema chooses the track per device at play time (DD+ Atmos on the TV, TrueHD Atmos on the Shield).
+scores), and evsiu Media chooses the track per device at play time (DD+ Atmos on the TV, TrueHD Atmos on the Shield).

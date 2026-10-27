@@ -1,4 +1,4 @@
-# evsiu Cinema on Apple TV
+# evsiu Media on Apple TV
 
 tvOS has **no web view** (no WKWebView, no Safari), so the web app can't be wrapped the way it is on Android TV,
 Samsung or LG. There are three realistic paths.
@@ -60,7 +60,7 @@ without signing. That proves it compiles. It doesn't produce an installable buil
 
 ### Away from home (and at the Sausalito house)
 Install **Tailscale** from the tvOS App Store (tvOS 17 or later) and sign in to the same tailnet. With the home subnet
-route and split DNS from deploy/RUNBOOK.md §8.5, `https://cinema.evsiu.com` (and Jellyfin for Swiftfin/Infuse) resolve
+route and split DNS from deploy/RUNBOOK.md §8.5, `https://media.evsiu.com` (and Jellyfin for Swiftfin/Infuse) resolve
 to the home LAN path through WireGuard; nothing in the app changes. The first-run check refuses the Cloudflare tunnel,
 so with Tailscale off away from home the app says so instead of failing mid-film.
 
@@ -75,13 +75,13 @@ Jellyfin users:
   (decoded to multichannel PCM). It handles Dolby Vision and HDR10+, and has good subtitles. Recent versions document
   Atmos output from TrueHD tracks; check the current Infuse release notes for your Apple TV model.
 
-Neither shows evsiu Cinema's merged catalog, the On-demand requests or the Netflix/TMDB rows. They only show what's
+Neither shows evsiu Media's merged catalog, the On-demand requests or the Netflix/TMDB rows. They only show what's
 already in Jellyfin. Resume points stay in sync because they live in Jellyfin. The evsiu progress ledger catches
 up the next time the web app reads Jellyfin.
 
 ## 3. iPhone / iPad + AirPlay
 
-Open evsiu Cinema in Safari on the iPhone (Add to Home Screen gives you the PWA) and AirPlay to the Apple TV. Safari
+Open evsiu Media in Safari on the iPhone (Add to Home Screen gives you the PWA) and AirPlay to the Apple TV. Safari
 already plays HEVC, Dolby Vision and HDR10, and E-AC-3 Atmos is sent on by AirPlay. The web app classifies Safari as
 `apple`, so the BFF builds the right profile. It costs nothing, but the phone is the remote.
 

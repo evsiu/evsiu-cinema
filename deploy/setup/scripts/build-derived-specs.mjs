@@ -254,10 +254,10 @@ out('cleanuparr', {
   },
 });
 
-// ---------------------------------------------------------------- evsiu Cinema BFF
+// ---------------------------------------------------------------- evsiu Media BFF
 out('evsiu', {
   openapi: '3.0.3',
-  info: info('evsiu Cinema BFF', 'round 7', 'server/src/app.ts in this repository (GET /healthz)'),
+  info: info('evsiu Media BFF', 'round 7', 'server/src/app.ts in this repository (GET /healthz)'),
   paths: { '/healthz': { get: { responses: ok() } } },
 });
 console.log('derived specs written');

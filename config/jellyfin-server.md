@@ -1,6 +1,6 @@
 # Jellyfin server settings (10.11, i5-1235U iGPU)
 
-What evsiu Cinema expects from Jellyfin for fast starts, the best audio and sane 4K/8K handling. Paths are Jellyfin's
+What evsiu Media expects from Jellyfin for fast starts, the best audio and sane 4K/8K handling. Paths are Jellyfin's
 dashboard (Dashboard → …). The app never asks Jellyfin to transcode unless the device can't play the file: every play
 sends the device's own profile (shared/quality/profile.ts), and the BFF picks the audio track itself
 (`AudioStreamIndex`, shared/quality/audio.ts).
@@ -41,13 +41,13 @@ The i5-1235U has Intel Iris Xe (Alder Lake, Gen12 Xe-LP). Jellyfin runs in the m
 | Deinterlacing method | **BWDIF**, "Double the frame rate when deinterlacing" **on** | ATSC 1.0 locals are 1080i (KTVK, KPNX): 60i → 60p for sports |
 | Enable fallback font / subtitle extraction on the fly | on / on | text subtitles become WebVTT for the player; image subtitles are drawn by the app (never burned in unless asked) |
 
-Audio (same page): **Allow audio passthrough of DTS / TrueHD** is about Jellyfin's own clients — evsiu Cinema's device
+Audio (same page): **Allow audio passthrough of DTS / TrueHD** is about Jellyfin's own clients — evsiu Media's device
 profiles decide per device. **Downmix audio boost** 1, **stereo downmix algorithm** "Dave750" (only for stereo
 clients).
 
 ### 8K
 
-There is no global "max resolution" in Jellyfin: the client's DeviceProfile decides. evsiu Cinema caps Width/Height at
+There is no global "max resolution" in Jellyfin: the client's DeviceProfile decides. evsiu Media caps Width/Height at
 the panel (3840×2160 for the S95 and other UHD TVs, 7680×4320 only for an 8K panel — shared/quality/caps.ts), picks the
 4K version when a title has both, and labels the rest ("8K file on a 4K screen — the NAS is scaling it down", with
 "Play the 4K version"). Gen12 QSV *decodes* 8K HEVC 10-bit and AV1; whether the i5-1235U sustains a real-time 8K → 4K

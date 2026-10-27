@@ -59,7 +59,7 @@ describe('DeviceProfile per client class reaches PlaybackInfo', () => {
     const n = fakes.calls.length;
     await app.inject({ method: 'POST', url: '/api/play/tmdb-movie-900001', headers: H(), payload: { caps: PROBES.apple, clientClass: 'apple' } });
     const [pi] = find(since(n), 'jellyfin', 'POST', `/Items/${IDS.meridian}/PlaybackInfo`);
-    expect((pi.body as { DeviceProfile: { Name: string } }).DeviceProfile.Name).toBe('evsiu Cinema (apple)');
+    expect((pi.body as { DeviceProfile: { Name: string } }).DeviceProfile.Name).toBe('evsiu Media (apple)');
   });
   it('smart-start "lower quality" caps MaxStreamingBitrate', async () => {
     const n = fakes.calls.length;

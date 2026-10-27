@@ -1,7 +1,7 @@
-# evsiu Cinema security review, October 2026
+# evsiu Media security review, October 2026
 
 What was reviewed: the BFF (`server/src`), the SPA's service worker and session handling, and how the app is deployed
-(LAN `http://192.168.12.90:8473`, NPM in front of `cinema.evsiu.com`, Tailscale, a planned Cloudflare Tunnel). The
+(LAN `http://192.168.12.90:8473`, NPM in front of `media.evsiu.com`, Tailscale, a planned Cloudflare Tunnel). The
 review covered the full path a guest account takes: invite, profile, sign-in, browse, request, play, stream, and
 deletion. Every finding listed as **fixed** has a contract test (Fastify `inject` against `buildApp` with the fakes in
 `tests/contract`). Each of those tests failed on the code before the fix and passes after it. A multi-user simulation
@@ -102,8 +102,8 @@ observable.
    Guests know their Jellyfin user name and PIN, which is their Jellyfin password. If Jellyfin `:8096` is reachable,
    they can bypass every BFF rule (request budgets, the kids certification check, the screen limit) and use
    Jellyfin's own API directly.
-2. **The Cloudflare Tunnel (`cinema.evsiu.com` without Tailscale): Cloudflare Access in front, always.** Use one
-   Access application for `cinema.evsiu.com` with email OTP (or an IdP), a session of 24 h or less, and a policy listing
+2. **The Cloudflare Tunnel (`media.evsiu.com` without Tailscale): Cloudflare Access in front, always.** Use one
+   Access application for `media.evsiu.com` with email OTP (or an IdP), a session of 24 h or less, and a policy listing
    the household's and guests' emails. Then set `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD` on the BFF so it verifies
    the JWT itself (F7). **Don't add a Bypass policy.** The TV apps don't need the tunnel: they're on the LAN or on
    Tailscale. If a bypass ever becomes unavoidable, scope it to a path that has no PIN-less profiles behind it, and keep
@@ -128,10 +128,10 @@ observable.
 
 | Where | What |
 |---|---|
-| evsiu-cinema env (`.env`) | `CF_ACCESS_TEAM_DOMAIN=<team>` and `CF_ACCESS_AUD=<AUD tag>` (Zero Trust → Access → Applications → cinema.evsiu.com → Overview). `ALLOWED_HOSTS=` only if you open the app under a name other than `cinema.evsiu.com`, an IP or `*.ts.net` (e.g. `nas.local`). Optional: `EPISODE_GET_DAILY` (default 20), `EPISODE_GET_4K=all`, `WATCH_TOGETHER_SCOPE=all`, `CSP` (`off` / a custom policy). |
+| evsiu-cinema env (`.env`) | `CF_ACCESS_TEAM_DOMAIN=<team>` and `CF_ACCESS_AUD=<AUD tag>` (Zero Trust → Access → Applications → media.evsiu.com → Overview). `ALLOWED_HOSTS=` only if you open the app under a name other than `media.evsiu.com`, an IP or `*.ts.net` (e.g. `nas.local`). Optional: `EPISODE_GET_DAILY` (default 20), `EPISODE_GET_4K=all`, `WATCH_TOGETHER_SCOPE=all`, `CSP` (`off` / a custom policy). |
 | evsiu-cinema env (TrueNAS app) | `TRUSTED_PROXIES=192.168.12.90/32,127.0.0.0/8` (drop `172.16.0.0/12`) |
 | NPM | `/data/nginx/custom/http_top.conf` (`set_real_ip_from <cloudflared>/32; real_ip_header CF-Connecting-IP;`) and `/data/nginx/custom/server_proxy.conf` (overwrite `X-Forwarded-For` / `X-Real-IP` / `CF-Connecting-IP` with `$remote_addr`), as in SECURITY.md. The cinema proxy host forwards `X-Forwarded-Proto` (the default), so HSTS turns on. |
-| Cloudflare Zero Trust | An Access application for `cinema.evsiu.com` (email OTP, session ≤ 24 h, no Bypass). Tunnel public hostnames point to NPM only. |
+| Cloudflare Zero Trust | An Access application for `media.evsiu.com` (email OTP, session ≤ 24 h, no Bypass). Tunnel public hostnames point to NPM only. |
 | Tailscale | A grant for shared users to `192.168.12.90:443` only. Subnet-router SNAT check (RUNBOOK §8.5.3): if Tailscale clients show as a `192.168.12.x` address, keep that address out of `LAN_CIDRS`. |
 | Jellyfin dashboard | Don't publish `:8096` beyond the Docker network, LAN and Tailscale. Users → each guest → "Maximum failed login attempts" = 5 (Jellyfin's own lockout for direct logins). |
 

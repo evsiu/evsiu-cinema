@@ -144,7 +144,7 @@ export function buildDeviceProfile(c: MediaCaps, opts: { maxBitrate?: number; na
         { Format: 'pgssub', Method: 'External' },
       ];
   return {
-    Name: opts.name ?? `evsiu Cinema (${c.cls})`,
+    Name: opts.name ?? `evsiu Media (${c.cls})`,
     MaxStreamingBitrate: cap,
     MaxStaticBitrate: cap,
     MusicStreamingTranscodingBitrate: 384_000,

@@ -7,8 +7,8 @@ export function monitorList(env) {
     const http = (name, port, path, expect = '200-299', intervalSec = 60) => ({ name, type: 'http', target: `http://${ip}:${port}${path}`, expect, intervalSec });
     const usenet = backendName(env) === 'altmount' ? http('AltMount', 3000, '/live') : http('NzbDav', 3000, '/health');
     return [
-        http('evsiu Cinema (BFF)', 8095, '/healthz', '200-299', 30),
-        { name: 'evsiu Cinema via NPM (LAN name, TLS)', type: 'keyword', target: 'https://cinema.evsiu.com/api/config', expect: '"mode":"live"', intervalSec: 60, note: 'also catches an expired NPM certificate' },
+        http('evsiu Media (BFF)', 8095, '/healthz', '200-299', 30),
+        { name: 'evsiu Media via NPM (LAN name, TLS)', type: 'keyword', target: 'https://media.evsiu.com/api/config', expect: '"mode":"live"', intervalSec: 60, note: 'also catches an expired NPM certificate' },
         { name: 'Jellyfin', type: 'keyword', target: `http://${ip}:8096/health`, expect: 'Healthy', intervalSec: 60 },
         usenet,
         http('Seerr', 5055, '/api/v1/status'),
@@ -22,7 +22,7 @@ export function monitorList(env) {
         http('Cleanuparr', 11011, '/health', '200-299', 120),
         http('Maintainerr', 6246, '/', '200-299', 300),
         { ...http('qBittorrent (via Gluetun)', 8080, '/api/v2/app/version', '200-299, 403'), note: '403 = up but not signed in' },
-        { name: 'AdGuard answers cinema.evsiu.com with the LAN path', type: 'dns', target: `cinema.evsiu.com @ ${npm}`, expect: npm, intervalSec: 300, note: 'resolver = AdGuard (TrueNAS); record type A' },
+        { name: 'AdGuard answers media.evsiu.com with the LAN path', type: 'dns', target: `media.evsiu.com @ ${npm}`, expect: npm, intervalSec: 300, note: 'resolver = AdGuard (TrueNAS); record type A' },
         { name: 'watchdog heartbeat', type: 'push', target: 'KUMA_PUSH_WATCHDOG', intervalSec: 120, note: 'Heartbeat Interval 120 s, Retries 2: the media LXC (or the watchdog) is down when it stops' },
         { name: 'ledger backup fresh', type: 'push', target: 'KUMA_PUSH_BACKUP', intervalSec: 600, note: 'the watchdog pushes only while the newest nightly backup is < BACKUP_MAX_AGE_H old' },
     ];

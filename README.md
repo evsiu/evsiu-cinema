@@ -1,4 +1,4 @@
-# evsiu Cinema
+# evsiu Media
 
 Edison's private streaming app for the evsiu homelab. The whole TMDB catalog is the library: titles already on the NAS
 show **Ready** and play straight away; everything else shows **On demand**, and pressing Play requests it through Seerr,
@@ -502,7 +502,7 @@ Gluetun): [SECURITY.md](SECURITY.md).
    ```
 3. Merge `compose.example.yml` into the stack that shares a Docker network with NPM, Jellyfin and Seerr. Use service names, not
    IPs, so an ISP or router change needs no edits. PUID/PGID 568, and `/mnt/tank/appdata/evsiu-cinema/cache` holds artwork.
-4. NPM: add a proxy host `cinema.evsiu.com` → `http://evsiu-cinema:8080` with Websockets off, Block Common Exploits on and SSL
+4. NPM: add a proxy host `media.evsiu.com` → `http://evsiu-cinema:8080` with Websockets off, Block Common Exploits on and SSL
    on. In the **Advanced** tab, stop nginx from buffering video:
    ```nginx
    location /api/stream/ {
@@ -519,14 +519,14 @@ Gluetun): [SECURITY.md](SECURITY.md).
    BFF **refuses `/api/play` and the stream proxy for requests that came through the tunnel** (`cf-ray` /
    `cf-connecting-ip`), and the UI says so. At home use the LAN; away from home use Tailscale.
    If the tunnel route stays for browsing, put a **Cloudflare Access** application (one-time PIN or Google) in front of
-   `cinema.evsiu.com`: with `REQUIRE_ACCESS_ON_TUNNEL=true` the profile list and sign-in only answer tunnel requests that
+   `media.evsiu.com`: with `REQUIRE_ACCESS_ON_TUNNEL=true` the profile list and sign-in only answer tunnel requests that
    carry `Cf-Access-Authenticated-User-Email`.
-6. **Split-horizon DNS** so `cinema.evsiu.com` resolves to the LAN at home: in AdGuard Home → Filters → DNS rewrites, add
-   `cinema.evsiu.com → <NPM's LAN IP>`. NPM already holds a valid certificate for the name, so HTTPS works on the LAN with no
+6. **Split-horizon DNS** so `media.evsiu.com` resolves to the LAN at home: in AdGuard Home → Filters → DNS rewrites, add
+   `media.evsiu.com → <NPM's LAN IP>`. NPM already holds a valid certificate for the name, so HTTPS works on the LAN with no
    warnings and no traffic leaves the house. (Without a rewrite, use `http://<nas>:8095` on the LAN.)
 7. Mount the rclone/NzbDav mount into the container **read-only** (`/mnt/remote`, `rslave` propagation; see
    `compose.example.yml`) and use the rclone flags under "Server-side pre-buffering". The image includes `ffprobe`.
-8. Smoke test: `curl https://cinema.evsiu.com/api/config` should return `{"mode":"live","via":"lan"|"tunnel",…}`. Then sign in
+8. Smoke test: `curl https://media.evsiu.com/api/config` should return `{"mode":"live","via":"lan"|"tunnel",…}`. Then sign in
    on the TV and check that Continue Watching matches Jellyfin.
 
 **Security model.** The session id travels only in a header (`x-evsiu-session`), never in a URL; sessions expire after
@@ -555,7 +555,7 @@ The e2e suite loads the classic bundle from `file://`.
 4. Set `CORS_ORIGINS=null` on the BFF (the packaged app's origin is `file://`).
 5. In VS Code, open `dist/tizen` and run **Tizen: Build Signed Package (.wgt)**, then **Tizen: Run on TV** with the TV's IP
    added in the Device Manager.
-6. **First run:** the app asks for the server address. Enter the LAN address — `https://cinema.evsiu.com` with the
+6. **First run:** the app asks for the server address. Enter the LAN address — `https://media.evsiu.com` with the
    split-horizon DNS rewrite above, or `http://<nas>:8095`. The app checks `/api/config` and **refuses an address that
    answers through the Cloudflare tunnel**, so the TV never streams via Cloudflare or the home upload. Settings → *Change
    server* resets it.

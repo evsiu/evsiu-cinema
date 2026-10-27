@@ -1,4 +1,4 @@
-# evsiu Cinema as a TrueNAS SCALE (25.10) Custom App, next to the apps Edison already runs there
+# evsiu Media as a TrueNAS SCALE (25.10) Custom App, next to the apps Edison already runs there
 # (Jellyfin, Seerr, Radarr, Sonarr, Sportarr, NPM, AdGuard, Tailscale, Cloudflared …).
 # TrueNAS owns the iGPU and most of the RAM on this NAS, so the app runs here instead of a Proxmox LXC.
 #
@@ -51,7 +51,7 @@ services:
       VFS_CACHE_MAX_GB: "200"
       MAINTAINERR_URL: http://192.168.12.90:6246
       SPORTARR_URL: http://192.168.12.90:1867
-      PUBLIC_URL: https://cinema.evsiu.com
+      PUBLIC_URL: https://media.evsiu.com
       SERVER_NAME: evsiu
       TRUSTED_PROXIES: 192.168.12.90/32,172.16.0.0/12,127.0.0.0/8
       LAN_CIDRS: 192.168.12.0/24
@@ -59,7 +59,7 @@ services:
       # security review 2026-10 (docs/SECURITY-REVIEW-2026-10.md): verify the Cloudflare Access JWT on the tunnel
       CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:-}   # e.g. evsiu  (evsiu.cloudflareaccess.com)
       CF_ACCESS_AUD: ${CF_ACCESS_AUD:-}                   # the Access application's AUD tag
-      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}                   # extra host names besides PUBLIC_URL, IPs, *.ts.net (DNS-rebinding guard)
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-cinema.evsiu.com}                   # extra host names besides PUBLIC_URL, IPs, *.ts.net (DNS-rebinding guard)
       TUNNEL_STREAMING: block
       REQUIRE_ACCESS_ON_TUNNEL: "true"
       DEFAULT_MAX_STREAMS: "2"

@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- evsiu Cinema for Samsung Smart TV (Tizen 6.5+ / 2021+ models; the S95 is Tizen 7/8).
+<!-- evsiu Media for Samsung Smart TV (Tizen 6.5+ / 2021+ models; the S95 is Tizen 7/8).
      Built by `npm run build:tizen` into dist/tizen/, then packaged + signed with the Tizen VS Code extension. -->
 <widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets"
         id="http://evsiu.com/cinema" version="0.1.0" viewmodes="maximized">
   <tizen:application id="EvsCinema0.evsiuCinema" package="EvsCinema0" required_version="6.5"/>
-  <name>evsiu Cinema</name>
-  <description>Edison's private streaming service (Jellyfin + Seerr via the evsiu Cinema BFF).</description>
+  <name>evsiu Media</name>
+  <description>Edison's private streaming service (Jellyfin + Seerr via the evsiu Media BFF).</description>
   <author href="https://evsiu.com">Edison</author>
   <icon src="icon.png"/>
   <content src="index.html"/>
@@ -13,7 +13,7 @@
   <feature name="http://tizen.org/feature/screen.size.normal.1080.1920"/>
   <feature name="http://tizen.org/feature/network.internet"/>
 
-  <!-- the server address is entered on first run (home-network IP or split-horizon cinema.evsiu.com), so the app
+  <!-- the server address is entered on first run (home-network IP or split-horizon media.evsiu.com), so the app
        may call any origin; the BFF only answers CORS for CORS_ORIGINS="null" (this packaged app) -->
   <access origin="*" subdomains="true"/>
   <tizen:allow-navigation>*</tizen:allow-navigation>

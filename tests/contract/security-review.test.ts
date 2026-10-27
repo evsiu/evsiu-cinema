@@ -70,7 +70,7 @@ beforeAll(async () => {
   const built = await buildApp(loadConfig({
     MODE: 'live', JELLYFIN_URL: fakes.jfUrl, JELLYFIN_API_KEY: 'jf-api-key', SEERR_URL: fakes.seerrUrl, SEERR_API_KEY: 'seerr-key',
     CACHE_DIR: dir, STATE_DIR: dir, WEB_DIR: webDir, SONARR_URL: `${sideUrl}/sonarr`, SONARR_API_KEY: 'sonarr-key',
-    PUBLIC_URL: 'https://cinema.evsiu.com', TRUSTED_PROXIES: '127.0.0.0/8', LAN_CIDRS: '192.168.12.0/24',
+    PUBLIC_URL: 'https://media.evsiu.com', TRUSTED_PROXIES: '127.0.0.0/8', LAN_CIDRS: '192.168.12.0/24',
   }));
   app = built.app;
   catalog = built.catalog!;
@@ -241,17 +241,17 @@ describe('browser-level defences (F7–F9)', () => {
     expect((await app.inject({ method: 'GET', url: '/api/profiles', headers: { host: 'rebind.attacker.example' } })).statusCode).toBe(421);
     expect((await app.inject({ method: 'POST', url: '/api/login', headers: { host: 'rebind.attacker.example' }, payload: { profileId: IDS.kids } })).statusCode).toBe(421);
     expect((await app.inject({ method: 'GET', url: '/api/profiles', headers: { host: '192.168.12.90:8473' } })).statusCode).toBe(200);
-    expect((await app.inject({ method: 'GET', url: '/api/profiles', headers: { host: 'cinema.evsiu.com' } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: '/api/profiles', headers: { host: 'media.evsiu.com' } })).statusCode).toBe(200);
     expect((await app.inject({ method: 'GET', url: '/api/profiles', headers: { host: 'nas.tail1234.ts.net' } })).statusCode).toBe(200);
   });
 
   it('a cross-site write is refused (foreign Origin / Sec-Fetch-Site), a same-origin one is not', async () => {
-    const evil = await app.inject({ method: 'POST', url: '/api/login', headers: { origin: 'https://evil.example', host: 'cinema.evsiu.com' }, payload: { profileId: IDS.kids } });
+    const evil = await app.inject({ method: 'POST', url: '/api/login', headers: { origin: 'https://evil.example', host: 'media.evsiu.com' }, payload: { profileId: IDS.kids } });
     expect(evil.statusCode).toBe(403);
     expect(evil.json().code).toBe('cross_site');
     const fetchMeta = await app.inject({ method: 'POST', url: `/api/invite/AAAA-BBBB-CCCC/redeem`, headers: { 'sec-fetch-site': 'cross-site' }, payload: { name: 'x' } });
     expect(fetchMeta.statusCode).toBe(403);
-    const same = await app.inject({ method: 'POST', url: '/api/login', headers: { origin: 'https://cinema.evsiu.com', host: 'cinema.evsiu.com' }, payload: { profileId: IDS.kids } });
+    const same = await app.inject({ method: 'POST', url: '/api/login', headers: { origin: 'https://media.evsiu.com', host: 'media.evsiu.com' }, payload: { profileId: IDS.kids } });
     expect(same.statusCode).toBe(200);
   });
 

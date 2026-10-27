@@ -1,4 +1,4 @@
-# evsiu Cinema — single image: built SPA + Node BFF (Fastify). MODE=mock|live.
+# evsiu Media — single image: built SPA + Node BFF (Fastify). MODE=mock|live.
 # syntax=docker/dockerfile:1.7
 FROM node:22-alpine AS build
 WORKDIR /app

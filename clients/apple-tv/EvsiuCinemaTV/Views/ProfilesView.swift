@@ -46,7 +46,7 @@ struct ProfilesView: View {
             profiles = try await c.profiles()
             error = nil
         } catch {
-            self.error = "Can’t reach your evsiu Cinema server (\(error.localizedDescription))."
+            self.error = "Can’t reach your evsiu Media server (\(error.localizedDescription))."
         }
     }
 

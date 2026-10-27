@@ -1,6 +1,6 @@
 {
-  "name": "evsiu Cinema",
-  "short_name": "Cinema",
+  "name": "evsiu Media",
+  "short_name": "Media",
   "description": "Edison's private streaming service: the whole catalog, on demand from the evsiu NAS.",
   "start_url": "./",
   "scope": "./",

@@ -1,6 +1,6 @@
-// Read-only server timing against the live evsiu Cinema, run from the browser console on the app's own origin after
+// Read-only server timing against the live evsiu Media, run from the browser console on the app's own origin after
 // signing in (it reuses the app's session; it only sends GETs — no plays, no requests, nothing written).
-// Paste into DevTools → Console on http://192.168.12.90:8473 (or cinema.evsiu.com). Prints a table and returns it.
+// Paste into DevTools → Console on http://192.168.12.90:8473 (or media.evsiu.com). Prints a table and returns it.
 // What to look for:
 //  · /api/home (2nd+): total < ~60 ms on the LAN, `snap` = fresh, ttfb close to total; `partial` empty.
 //  · /api/home 1st right after a server restart may be `built`/`partial`: asking again within ~2 s should be complete.

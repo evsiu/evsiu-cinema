@@ -1,4 +1,4 @@
-// evsiu Cinema itself: nothing to configure over HTTP — it reads .env. This step writes the values the other steps
+// evsiu Media itself: nothing to configure over HTTP — it reads .env. This step writes the values the other steps
 // discovered (pre-warm tag ids) and checks /healthz (the BFF's own route; no OpenAPI document exists for it).
 import { change, note } from '../framework.js';
 import { get, setAndPersist } from '../env.js';

@@ -80,7 +80,7 @@ export async function resolveMode(url: string, want: BootWant, deps: ResolveDeps
     const d = bootDecision(want, probe);
     if (d !== 'retry') return d;
     const why = probe.kind === 'unreachable' ? probe.reason : probe.kind === 'no-bff' ? `HTTP ${probe.status}` : 'unexpected answer';
-    if (deps.maxAttempts && attempt >= deps.maxAttempts) throw new Error(`evsiu Cinema server unreachable (${why})`);
+    if (deps.maxAttempts && attempt >= deps.maxAttempts) throw new Error(`evsiu Media server unreachable (${why})`);
     const nextInMs = BOOT_BACKOFF_MS[Math.min(attempt - 1, BOOT_BACKOFF_MS.length - 1)];
     deps.onWaiting?.({ attempt, nextInMs, reason: why });
     await sleep(nextInMs);

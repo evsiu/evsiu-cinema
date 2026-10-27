@@ -146,7 +146,7 @@ The "Notes" block lists the manual items of phase 7. Rollback per service: each 
   you prefer your own (then update `.env`).
 
 ## 8. NPM, AdGuard, Cloudflare Access, Tailscale — 35 min hands-on
-Goal: **one name, `https://cinema.evsiu.com`, that takes the fast LAN path at home and over Tailscale**, and only
+Goal: **one name, `https://media.evsiu.com`, that takes the fast LAN path at home and over Tailscale**, and only
 falls back to the Cloudflare tunnel (browse/request, no video — ACCESS.md) when Tailscale is off. HTTPS matters: the
 PWA install and the service worker only work in a secure context, and `http://192.168.12.91:8095` is not one.
 
@@ -157,10 +157,10 @@ Challenge** → DNS provider *Cloudflare* → credentials `dns_cloudflare_api_to
 open: the challenge is a TXT record, and NPM renews it by itself.
 
 **8.2 Proxy hosts** (NPM → Hosts → Proxy Hosts) → `http://192.168.12.91:<port>`, each with that certificate, *Force
-SSL*, *HTTP/2*, *Websockets support*: `cinema.evsiu.com` → 8095 (plus README's `/api/stream/` no-buffering block under
+SSL*, *HTTP/2*, *Websockets support*: `media.evsiu.com` → 8095 (plus README's `/api/stream/` no-buffering block under
 *Advanced*), `jellyfin.evsiu.com` → 8096, `requests.evsiu.com` → 5055.
 
-**8.3 AdGuard Home** (TrueNAS) → Filters → DNS rewrites: `cinema.evsiu.com`, `jellyfin.evsiu.com`,
+**8.3 AdGuard Home** (TrueNAS) → Filters → DNS rewrites: `media.evsiu.com`, `jellyfin.evsiu.com`,
 `requests.evsiu.com` → `192.168.12.90` (NPM). The Nighthawk hands out AdGuard as the LAN's DNS server (DHCP → DNS).
 
 **8.4 Cloudflare**: tunnel routes go to NPM only (hard-won lesson: a route that bypasses NPM breaks the name); an
@@ -203,10 +203,10 @@ leave them out of `LAN_CIDRS` so the remote cap (about 8 Mbps per stream, the ho
 
 Verify:
 ```sh
-curl -s https://cinema.evsiu.com/api/config                      # from the LAN: "mode":"live","via":"lan"
-# phone on cellular, Tailscale on:   https://cinema.evsiu.com   → plays video; Safari shows the padlock
+curl -s https://media.evsiu.com/api/config                      # from the LAN: "mode":"live","via":"lan"
+# phone on cellular, Tailscale on:   https://media.evsiu.com   → plays video; Safari shows the padlock
 # phone on cellular, Tailscale off:  the Cloudflare Access login, then "browse and request only"
-dig +short cinema.evsiu.com @192.168.12.90                        # 192.168.12.90
+dig +short media.evsiu.com @192.168.12.90                        # 192.168.12.90
 ```
 Rollback: delete the nameserver in Tailscale → DNS; un-approve the route; the tunnel path is unaffected.
 
@@ -250,7 +250,7 @@ Test: `docker compose exec watchdog sh -c 'wget -qO- --post-data "test from evsi
 
 **Uptime Kuma** (already on TrueNAS): it has no REST API for creating monitors (only its Socket.IO UI protocol),
 so `docker compose run --rm setup monitors` prints the exact list — HTTP checks for every service, a keyword check of
-`https://cinema.evsiu.com/api/config` through NPM (catches an expired certificate), a DNS check of AdGuard, and two
+`https://media.evsiu.com/api/config` through NPM (catches an expired certificate), a DNS check of AdGuard, and two
 **Push** monitors. Settings → Notifications → Setup Notification → *Ntfy* (same topic) → apply to all. Copy the two
 push URLs into `.env` (`KUMA_PUSH_WATCHDOG`, `KUMA_PUSH_BACKUP`) → `docker compose up -d watchdog`. Kuma then also
 alerts when the whole media LXC is gone (the watchdog heartbeat stops) — the case the watchdog cannot report itself.
@@ -326,7 +326,7 @@ Libraries → Scan All Libraries.
 ## "Can't play this right now" on a phone
 
 The message now ends with the reason (the player asks the stream once after giving up). If it says the NAS refused the video, the phone reached the
-app through Cloudflare: open `https://cinema.evsiu.com/api/config` on that phone, `"via":"lan"` is right, `"via":"tunnel"` means its DNS isn't the
+app through Cloudflare: open `https://media.evsiu.com/api/config` on that phone, `"via":"lan"` is right, `"via":"tunnel"` means its DNS isn't the
 NAS (§8.5). If it says Jellyfin couldn't produce the video, read Jellyfin's log for the transcode (`docker logs --since 15m <jellyfin container>`).
 
 ## Rollback / recovery quick reference
@@ -338,7 +338,7 @@ NAS (§8.5). If it says Jellyfin couldn't produce the video, read Jellyfin's log
 | Bad app update | `./app-update.sh rollback` |
 | Bad image update (other services) | set the previous tag in `.env`, `docker compose up -d <svc>` |
 | Progress / profiles lost or damaged | `./ledger-restore.sh --list`, then `./ledger-restore.sh [file]` |
-| No video away from home | Tailscale on? `dig +short cinema.evsiu.com` on the device's network must be `192.168.12.90` (§8.5) |
+| No video away from home | Tailscale on? `dig +short media.evsiu.com` on the device's network must be `192.168.12.90` (§8.5) |
 | `/get/firetv` says "no APK published" | `docker compose logs apk-fetch` — token missing/expired, or CI has not published `android-latest` yet |
 | CT won't start (hook waits for NFS) | TrueNAS VM up? `showmount -e 192.168.12.90`; `EVSIU_NFS_TIMEOUT` default 600 s |
 | Memory pressure | MEMORY.md "What happens in each pressure scenario"; `cat /sys/fs/cgroup/lxc/120/memory.{current,high,pressure}` |

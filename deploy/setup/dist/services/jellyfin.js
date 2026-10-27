@@ -276,7 +276,7 @@ export const jellyfinService = {
                 note(ctx, 'jellyfin', 'manual', `restart Jellyfin to load ${p.name}: docker compose restart jellyfin`);
             }));
         }
-        // extra profiles (passwords from .env); evsiu Cinema's own "Add profile" flow is the usual way
+        // extra profiles (passwords from .env); evsiu Media's own "Add profile" flow is the usual way
         const users = (await c.get('/Users')).body;
         ctx.state.jellyfin.users = users.map((u) => ({ id: u.Id, name: u.Name }));
         for (const u of j.users) {

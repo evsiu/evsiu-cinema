@@ -408,7 +408,7 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
   jf.post<{ Params: { id: string } }>('/UserPlayedItems/:id', async (req) => ({ Played: true, Key: 'k', ItemId: req.params.id }));
   jf.delete<{ Params: { id: string } }>('/UserPlayedItems/:id', async (req) => ({ Played: false, Key: 'k', ItemId: req.params.id }));
   jf.get('/Sessions', async () => [
-    { Id: 'sess-tv', DeviceId: 'evsiu-cinema-bff-tv', DeviceName: 'Living Room S95', Client: 'evsiu Cinema', SupportsRemoteControl: true, NowPlayingItem: { Name: 'The Long Meridian' } },
+    { Id: 'sess-tv', DeviceId: 'evsiu-cinema-bff-tv', DeviceName: 'Living Room S95', Client: 'evsiu Media', SupportsRemoteControl: true, NowPlayingItem: { Name: 'The Long Meridian' } },
     { Id: 'sess-shield', DeviceId: 'shield-1', DeviceName: 'SHIELD Android TV', Client: 'Jellyfin Android TV', SupportsRemoteControl: true },
     { Id: 'sess-web', DeviceId: 'web-1', DeviceName: 'Chrome', Client: 'Jellyfin Web', SupportsRemoteControl: false },
   ]);

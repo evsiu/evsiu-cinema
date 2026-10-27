@@ -1,4 +1,4 @@
-# evsiu Cinema for LG webOS
+# evsiu Media for LG webOS
 
 The packaged LG app is the web app's **classic bundle**, the same approach as the Samsung build:
 

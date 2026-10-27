@@ -141,7 +141,7 @@ exports[`DeviceProfile per client class > apple: snapshot 1`] = `
   "MaxStaticBitrate": 200000000,
   "MaxStreamingBitrate": 200000000,
   "MusicStreamingTranscodingBitrate": 384000,
-  "Name": "evsiu Cinema (apple)",
+  "Name": "evsiu Media (apple)",
   "SubtitleProfiles": [
     {
       "Format": "vtt",
@@ -364,7 +364,7 @@ exports[`DeviceProfile per client class > chromium: snapshot 1`] = `
   "MaxStaticBitrate": 200000000,
   "MaxStreamingBitrate": 200000000,
   "MusicStreamingTranscodingBitrate": 384000,
-  "Name": "evsiu Cinema (chromium)",
+  "Name": "evsiu Media (chromium)",
   "SubtitleProfiles": [
     {
       "Format": "vtt",
@@ -477,7 +477,7 @@ exports[`DeviceProfile per client class > generic: snapshot 1`] = `
   "MaxStaticBitrate": 200000000,
   "MaxStreamingBitrate": 200000000,
   "MusicStreamingTranscodingBitrate": 384000,
-  "Name": "evsiu Cinema (generic)",
+  "Name": "evsiu Media (generic)",
   "SubtitleProfiles": [
     {
       "Format": "vtt",
@@ -710,7 +710,7 @@ exports[`DeviceProfile per client class > tizen: snapshot 1`] = `
   "MaxStaticBitrate": 200000000,
   "MaxStreamingBitrate": 200000000,
   "MusicStreamingTranscodingBitrate": 384000,
-  "Name": "evsiu Cinema (tizen)",
+  "Name": "evsiu Media (tizen)",
   "SubtitleProfiles": [
     {
       "Format": "vtt",

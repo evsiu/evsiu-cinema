@@ -1,6 +1,6 @@
-# Watching evsiu Cinema on every device
+# Watching evsiu Media on every device
 
-One address everywhere: **`https://cinema.evsiu.com`**.
+One address everywhere: **`https://media.evsiu.com`**.
 
 - **At home:** AdGuard points that name at the NAS, so everything stays on your network.
 - **Away:** turn on **Tailscale** first, and the same address reaches home over WireGuard. Tailscale's split DNS asks the home AdGuard for every `evsiu.com` name, so it's the same fast path as on the sofa ([RUNBOOK §8.5](deploy/RUNBOOK.md)).
@@ -23,7 +23,7 @@ Guests: an admin creates an invite in **Settings → Profiles & sharing → Invi
 
 ## Fire TV Stick 4K and Fire TV Cube
 
-The evsiu Cinema Android TV app has the native player: 4K HDR10, HDR10+ and Dolby Vision, Dolby Atmos (DD+) passthrough, and automatic frame-rate matching. Full steps: [clients/android-tv/INSTALL-FIRETV.md](clients/android-tv/INSTALL-FIRETV.md).
+The evsiu Media Android TV app has the native player: 4K HDR10, HDR10+ and Dolby Vision, Dolby Atmos (DD+) passthrough, and automatic frame-rate matching. Full steps: [clients/android-tv/INSTALL-FIRETV.md](clients/android-tv/INSTALL-FIRETV.md).
 
 1. **Settings → My Fire TV → About.** Click the device name 7 times to unlock **Developer options**.
 2. **Settings → My Fire TV → Developer options → Install unknown apps → Downloader: On.** First install **Downloader** (by AFTVnews) from the Appstore.
@@ -35,7 +35,7 @@ The evsiu Cinema Android TV app has the native player: 4K HDR10, HDR10+ and Dolb
    - Color Format → **Auto**
    - Audio → Surround Sound → **Best Available**
    - **Dolby Atmos Processing: On**
-6. Away from home: install **Tailscale** from the Amazon Appstore and sign in. The app keeps using `https://cinema.evsiu.com`; nothing to change.
+6. Away from home: install **Tailscale** from the Amazon Appstore and sign in. The app keeps using `https://media.evsiu.com`; nothing to change.
 
 Limits: Fire TV can't pass through lossless TrueHD or DTS-HD. Those films play the file's DD+ Atmos track when it has one, otherwise 5.1. The **Fire TV Stick 4K Select** runs Vega OS and can't install apps outside the Appstore.
 
@@ -97,18 +97,18 @@ Away from home: Tailscale is in the tvOS App Store (tvOS 17 or later). Sign in o
 
 ## iPhone and iPad
 
-1. Open **`https://cinema.evsiu.com`** in Safari.
+1. Open **`https://media.evsiu.com`** in Safari.
 2. Tap Share → **Add to Home Screen**. It runs full-screen like an app.
 
 **AirPlay** to an Apple TV or AirPlay TV: the player's AirPlay button. Away from home, turn on the Tailscale app.
 
 ## Android phone and tablet
 
-Chrome → `https://cinema.evsiu.com` → menu → **Install app**. Casting: the player's cast button. Away from home: Tailscale.
+Chrome → `https://media.evsiu.com` → menu → **Install app**. Casting: the player's cast button. Away from home: Tailscale.
 
 ## Mac, PC and Chromebook
 
-Any current Chrome, Edge, Safari or Firefox at `https://cinema.evsiu.com`. Chrome and Edge also offer **Install** in the address bar.
+Any current Chrome, Edge, Safari or Firefox at `https://media.evsiu.com`. Chrome and Edge also offer **Install** in the address bar.
 
 - **4K HDR:** works in Safari on a Mac, and in Edge on Windows with the HEVC extension.
 - **Dolby Atmos:** browsers don't pass it through; use a TV device for that.
@@ -122,7 +122,7 @@ Profiles, avatars and PINs, My List, Continue Watching with resume points, reque
 | Symptom | Fix |
 |---|---|
 | "Goes through the Cloudflare tunnel" / no video away from home | Turn on Tailscale. Still the tunnel with Tailscale on? The split-DNS entry for `evsiu.com` is missing or the subnet route isn't approved ([RUNBOOK §8.5](deploy/RUNBOOK.md)). |
-| No *Install app* / *Add to Home Screen*, downloads vanish | You're on `http://192.168.12.91:8095`. Use `https://cinema.evsiu.com`. |
+| No *Install app* / *Add to Home Screen*, downloads vanish | You're on `http://192.168.12.91:8095`. Use `https://media.evsiu.com`. |
 | App can't find the server | Use `http://192.168.12.91:8095`. Check the media container is up: `pct status 120` on the Proxmox host. |
 | Fire TV app won't install | Unknown apps must be allowed for Downloader. A Vega OS stick can't sideload. |
 | Downloader gets a text page "No Android TV APK is published" | The NAS hasn't fetched a build yet: `docker compose logs apk-fetch` (RUNBOOK §11, "TV apps"). |

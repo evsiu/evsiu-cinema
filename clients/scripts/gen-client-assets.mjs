@@ -39,7 +39,7 @@ for (const [dpi, size] of [['mdpi', 48], ['hdpi', 72], ['xhdpi', 96], ['xxhdpi',
 // ---- banner: 320×180 (xhdpi) — mark on the left, wordmark in Jost, the seal square, came-line rule ----
 async function banner(w, h, file) {
   const mark = await icon(Math.round(h * 0.62)).toBuffer();
-  const word = await sharp({ text: { text: `<span foreground="${INK}">evsiu Cinema</span>`, font: 'Jost Medium', fontfile: jost, rgba: true, dpi: Math.round((h / 180) * 150) } }).png().toBuffer();
+  const word = await sharp({ text: { text: `<span foreground="${INK}">evsiu Media</span>`, font: 'Jost Medium', fontfile: jost, rgba: true, dpi: Math.round((h / 180) * 150) } }).png().toBuffer();
   const wm = await sharp(word).metadata();
   const markX = Math.round(h * 0.16);
   const markY = Math.round((h - h * 0.62) / 2);

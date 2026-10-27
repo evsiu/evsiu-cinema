@@ -51,7 +51,7 @@ export class JellyfinAdapter {
   constructor(private cfg: Config, http?: AxiosInstance) {
     this.jf = new Jellyfin({
       clientInfo: { name: 'evsiu-cinema', version: cfg.version },
-      deviceInfo: { name: 'evsiu Cinema', id: cfg.deviceId },
+      deviceInfo: { name: 'evsiu Media', id: cfg.deviceId },
     });
     // LAN services: never route through an outbound HTTP proxy from the environment. Keep-alive pool with a bounded
     // socket count: repeated calls reuse warm connections, and a burst can't open hundreds of sockets to Jellyfin.
@@ -96,7 +96,7 @@ export class JellyfinAdapter {
   api(token?: string, deviceId?: string): Api {
     const a = this.jf.createApi(this.cfg.jellyfinUrl, token, this.http);
     const dev = deviceId ?? (token ? this.devices.get(token) : undefined);
-    if (dev) a.update({ deviceInfo: { name: 'evsiu Cinema', id: dev } });
+    if (dev) a.update({ deviceInfo: { name: 'evsiu Media', id: dev } });
     return a;
   }
 
@@ -114,7 +114,7 @@ export class JellyfinAdapter {
   }
 
   private async listUsersNow(): Promise<UserDto[]> {
-    // Jellyfin's "hide this user from login screens" is about Jellyfin's own login page; evsiu Cinema has its own
+    // Jellyfin's "hide this user from login screens" is about Jellyfin's own login page; evsiu Media has its own
     // profile picker (PIN-protected), so hidden users are listed unless PROFILES_SHOW_HIDDEN=false.
     if (this.cfg.jellyfinApiKey) {
       const showHidden = (process.env.PROFILES_SHOW_HIDDEN ?? 'true') !== 'false';

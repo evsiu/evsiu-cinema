@@ -140,7 +140,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   if (t.kind === 'show' && nextEp) playLabel += ` S${nextEp.season} E${nextEp.number}`;
   const runtimeSec = (nextEp?.runtimeMin ?? t.runtimeMin ?? 0) * 60;
 
-  // evsiu Cinema streams on demand: there is no "Get" / download step. Opening or focusing a title never requests anything;
+  // evsiu Media streams on demand: there is no "Get" / download step. Opening or focusing a title never requests anything;
   // Play on one that isn't on the NAS yet goes straight to the Preparing screen (the load / offload system).
   useInitialFocus('TITLE-play', [t.id]);
   // round 11: the trailer crossfades into the backdrop after 1 s with focus (or the pointer) in the hero — at once,
@@ -155,7 +155,9 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   const [touchOn, setTouchOn] = useState(false);
   useEffect(() => {
     setTouchOn(false);
-    if (!pvAllowed || typeof matchMedia === 'undefined' || !matchMedia('(hover: none)').matches) return;
+    // touch, or any pointer / mouse session (no D-pad focus ring): the trailer starts by itself; only a D-pad / keyboard session waits for focus (dwell)
+    const kbd = document.documentElement.classList.contains('kbd');
+    if (!pvAllowed || typeof matchMedia === 'undefined' || (kbd && !matchMedia('(hover: none)').matches)) return;
     const k = setTimeout(() => setTouchOn(true), handoff.current.on ? 0 : TITLE_DELAY_MS);
     const el = heroRef.current;
     let io: IntersectionObserver | undefined;

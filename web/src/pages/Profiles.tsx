@@ -91,7 +91,7 @@ export function ProfilesPage() {
       <div className="profiles-brand">
         <span className="brand-seal" aria-hidden="true" />
         <span className="brand-word">evsiu</span>
-        <span className="brand-sub">Cinema</span>
+        <span className="brand-sub">Media</span>
       </div>
       <h1 className="profiles-title">Who’s watching?</h1>
       {error && <ErrorNote error={error} retry={reload} />}

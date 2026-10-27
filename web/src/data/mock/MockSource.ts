@@ -1080,9 +1080,9 @@ export class MockSource implements CinemaSource {
   }
 
   private devices: RemoteDevice[] = [
-    { id: 'dev-s95', name: 'Living Room S95', client: 'evsiu Cinema (Tizen)', supportsRemoteControl: true, nowPlaying: undefined },
+    { id: 'dev-s95', name: 'Living Room S95', client: 'evsiu Media (Tizen)', supportsRemoteControl: true, nowPlaying: undefined },
     { id: 'dev-shield', name: 'SHIELD Android TV', client: 'Jellyfin Android TV', lossless: true, supportsRemoteControl: true },
-    { id: 'dev-iphone', name: 'Edison’s iPhone', client: 'evsiu Cinema (Safari)', supportsRemoteControl: true },
+    { id: 'dev-iphone', name: 'Edison’s iPhone', client: 'evsiu Media (Safari)', supportsRemoteControl: true },
   ];
   readonly remoteLog: { deviceId: string; action: string }[] = [];
 
@@ -1450,7 +1450,7 @@ export class MockSource implements CinemaSource {
     await this.lat();
     if (!this.adminActor?.isAdmin) throw new CodedError('Two-factor authentication is for the admin profile', undefined, 403);
     const secret = 'EVSIUDEMOEVSIUDEMOEVSIUDEMO2345';
-    return { secret, uri: `otpauth://totp/evsiu%20Cinema:${encodeURIComponent(this.adminActor.name)}?secret=${secret}&issuer=evsiu%20Cinema&algorithm=SHA1&digits=6&period=30` };
+    return { secret, uri: `otpauth://totp/evsiu%20Media:${encodeURIComponent(this.adminActor.name)}?secret=${secret}&issuer=evsiu%20Media&algorithm=SHA1&digits=6&period=30` };
   }
   async confirmTwoFactor(code: string): Promise<TwoFactorStatus> {
     await this.lat();

@@ -8,7 +8,7 @@ behind Cloudflare Access; Mullvad (Gluetun) is for BitTorrent; Usenet is TLS to 
 
 | Traffic | Path | Encryption | Who can see what |
 |---|---|---|---|
-| Viewer at home → app + video | LAN: split-horizon DNS `cinema.evsiu.com` → NPM (LAN IP) → evsiu-cinema → Jellyfin | TLS at NPM (DNS-01 cert) | nothing leaves the house |
+| Viewer at home → app + video | LAN: split-horizon DNS `media.evsiu.com` → NPM (LAN IP) → evsiu-cinema → Jellyfin | TLS at NPM (DNS-01 cert) | nothing leaves the house |
 | Viewer away → app + video | **Tailscale** (WireGuard) to the home subnet router → NPM → evsiu-cinema; Tailscale split DNS sends `*.evsiu.com` lookups to the home AdGuard, so the same name resolves to NPM's LAN address (deploy/RUNBOOK.md §8.5) | WireGuard end to end, then TLS at NPM | T-Mobile and the viewer's network see WireGuard packets only |
 | Browser away without Tailscale → app UI, Seerr | Cloudflare Tunnel → NPM → evsiu-cinema, **behind Cloudflare Access** | TLS to Cloudflare, tunnel to cloudflared | Cloudflare terminates TLS. Video is **blocked** on this path (`TUNNEL_STREAMING=block`): Cloudflare's terms and the 18 Mbps upload |
 | evsiu-cinema → Jellyfin, Seerr, Radarr, Sonarr | Docker network `proxy` | plain HTTP inside the host | API keys live only in the BFF's environment, never in the browser |

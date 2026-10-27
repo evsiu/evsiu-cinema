@@ -290,7 +290,7 @@ export const jellyfinService: Service = {
       }));
     }
 
-    // extra profiles (passwords from .env); evsiu Cinema's own "Add profile" flow is the usual way
+    // extra profiles (passwords from .env); evsiu Media's own "Add profile" flow is the usual way
     const users = (await c.get<{ Id: string; Name: string; Policy?: Record<string, unknown> }[]>('/Users')).body;
     ctx.state.jellyfin.users = users.map((u) => ({ id: u.Id, name: u.Name }));
     for (const u of j.users) {

@@ -777,7 +777,7 @@ def maintainerr_groups(c, jf_libs, ids, arm):
             warn('Maintainerr: no %s server, rules for "%s" skipped' % ('Radarr' if movie else 'Sonarr', lib['name']))
             continue
         for name, desc, rules in (
-                ('evsiu · %s · unwatched pre-warms' % lib['name'], 'Pre-warmed by evsiu Cinema, never played, added more than %d days ago' % pre_days, prewarm_rules(arr, pre_days)),
+                ('evsiu · %s · unwatched pre-warms' % lib['name'], 'Pre-warmed by evsiu Media, never played, added more than %d days ago' % pre_days, prewarm_rules(arr, pre_days)),
                 ('evsiu · %s · on demand' % lib['name'], 'Not kept for anyone (tag evsiu-keep) and idle for %d days' % days, ondemand_rules(arr, days))):
             ex = next((g for g in groups if g.get('name') == name), None)
             armed = arm or (ex is not None and ex.get('arrAction') == DELETE)

@@ -66,7 +66,7 @@ export async function runSecuritySim(): Promise<SimRow[]> {
   process.env.PBINFO_CACHE = 'off';
   const { app } = await buildApp(loadConfig({
     MODE: 'live', JELLYFIN_URL: fakes.jfUrl, JELLYFIN_API_KEY: 'jf-api-key', SEERR_URL: fakes.seerrUrl, SEERR_API_KEY: 'seerr-key',
-    CACHE_DIR: dir, STATE_DIR: dir, WEB_DIR: '/nonexistent', PUBLIC_URL: 'https://cinema.evsiu.com',
+    CACHE_DIR: dir, STATE_DIR: dir, WEB_DIR: '/nonexistent', PUBLIC_URL: 'https://media.evsiu.com',
     SONARR_URL: `http://127.0.0.1:${(sonarr.server.address() as AddressInfo).port}`, SONARR_API_KEY: 'sonarr-key',
     // NPM on the NAS is the only proxy; the home LAN; admin 2FA mandatory (as deploy/compose.yml)
     TRUSTED_PROXIES: '192.168.12.90/32', LAN_CIDRS: '192.168.12.0/24', REQUIRE_ADMIN_2FA: 'true',
@@ -197,7 +197,7 @@ export async function runSecuritySim(): Promise<SimRow[]> {
     check('sign-in', '12 sign-ins at once from one address', 'some 429 (10/min per IP)', flood.filter((r) => r.statusCode === 429).length, flood.some((r) => r.statusCode === 429));
 
     // ---------- browser attacks ----------
-    const csrf = await as(guest, '/api/request', { method: 'POST', headers: { origin: 'https://evil.example', host: 'cinema.evsiu.com' }, payload: { titleId: 'tmdb-movie-990011' } });
+    const csrf = await as(guest, '/api/request', { method: 'POST', headers: { origin: 'https://evil.example', host: 'media.evsiu.com' }, payload: { titleId: 'tmdb-movie-990011' } });
     check('browser', 'cross-origin POST (CSRF-style)', '403 cross_site', `${csrf.statusCode} ${csrf.json().code}`, csrf.statusCode === 403);
     const rebind = await req('/api/profiles', { headers: { host: 'attacker.example' } });
     check('browser', 'DNS rebinding (foreign Host name)', '421', rebind.statusCode, rebind.statusCode === 421);

@@ -1,5 +1,5 @@
-// First run of the packaged TV app: which evsiu Cinema server to use. The TV must reach the BFF on the home network
-// (LAN IP, or cinema.evsiu.com resolved to the NPM LAN address by split-horizon DNS) — never through the Cloudflare
+// First run of the packaged TV app: which evsiu Media server to use. The TV must reach the BFF on the home network
+// (LAN IP, or media.evsiu.com resolved to the NPM LAN address by split-horizon DNS) — never through the Cloudflare
 // tunnel, which would push every stream through the home upload and isn't allowed for video.
 import { useState } from 'react';
 import { API, type ConfigResponse } from '../../../shared/api';
@@ -35,7 +35,7 @@ export async function checkServer(base: string): Promise<{ ok: boolean; cfg?: Co
       return { ok: false, cfg, error: 'This address goes through the Cloudflare tunnel, so video can’t stream. Use the home-network address (see below).' };
     return { ok: true, cfg };
   } catch {
-    return { ok: false, error: 'No evsiu Cinema server answered at that address.' };
+    return { ok: false, error: 'No evsiu Media server answered at that address.' };
   }
 }
 
@@ -59,8 +59,8 @@ export function ServerSetup({ suggested, onDone }: { suggested: string; onDone: 
   };
   return (
     <div className="page server-setup" data-testid="server-setup">
-      <h1 className="page-title">Connect to your evsiu Cinema server</h1>
-      <p className="muted page-sub">Use the address on your home network, e.g. <code>http://192.168.1.20:8095</code>, or <code>https://cinema.evsiu.com</code> if your router’s DNS points it at the NAS (split-horizon). The Cloudflare tunnel address won’t stream video.</p>
+      <h1 className="page-title">Connect to your evsiu Media server</h1>
+      <p className="muted page-sub">Use the address on your home network, e.g. <code>http://192.168.1.20:8095</code>, or <code>https://media.evsiu.com</code> if your router’s DNS points it at the NAS (split-horizon). The Cloudflare tunnel address won’t stream video.</p>
       <form
         className="server-form"
         onSubmit={(e) => {

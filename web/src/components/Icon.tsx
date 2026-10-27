@@ -1,5 +1,32 @@
-// Inline icons: 24-grid, 1.75px stroke, round caps + joins (SF Symbols feel; round 19 replaced the earlier square-cap rules).
+// Inline icons: 24-grid, 1.75px stroke, round caps + joins. Most come from Lucide (ISC, https://lucide.dev): soft, rounded and
+// consistent, in place of the earlier hand-drawn square-cornered set; the few Lucide has no glyph for (the 10-second skips, HD, the
+// space bar, the remote) stay as small round-capped paths of our own. Only the glyphs listed here are bundled.
 import type { CSSProperties } from 'react';
+import {
+  Airplay, Bell, Captions, Check, ChevronDown, ChevronLeft, ChevronRight, CircleDot, Clapperboard, Clock, Delete, Download, Ellipsis, Eye, Flag, Flower2,
+  Gauge, GraduationCap, Heart, House, Info, LayoutGrid, Leaf, ListPlus, Lock, Mic, Moon, Pause, PanelLeft, PictureInPicture2, Play, Plus, Radio, Rainbow,
+  RotateCcw, Search, Settings, Share, SkipForward, SlidersHorizontal, SlidersVertical, Snowflake, Sparkles, Sun, ThumbsDown, ThumbsUp, Trash2, Trophy, Tv,
+  Users, Video, Volume2, VolumeX, Wifi, X,
+} from 'lucide';
+
+type Node = [string, Record<string, string | number>][];
+const L: Record<string, { n: Node; fill?: boolean }> = {
+  sidebar: { n: PanelLeft as Node }, search: { n: Search as Node }, home: { n: House as Node }, movies: { n: Clapperboard as Node }, shows: { n: Tv as Node },
+  sports: { n: Trophy as Node }, live: { n: Radio as Node }, list: { n: ListPlus as Node }, plus: { n: Plus as Node }, check: { n: Check as Node },
+  play: { n: Play as Node, fill: true }, pause: { n: Pause as Node, fill: true }, restart: { n: RotateCcw as Node }, back: { n: ChevronLeft as Node }, close: { n: X as Node },
+  next: { n: SkipForward as Node, fill: true }, subtitles: { n: Captions as Node }, audio: { n: Volume2 as Node }, eq: { n: SlidersVertical as Node }, mute: { n: VolumeX as Node },
+  speed: { n: Gauge as Node }, info: { n: Info as Node }, trailer: { n: Video as Node }, more: { n: Ellipsis as Node }, share: { n: Share as Node },
+  thumbUp: { n: ThumbsUp as Node }, thumbDown: { n: ThumbsDown as Node }, love: { n: Heart as Node }, download: { n: Download as Node }, clock: { n: Clock as Node },
+  settings: { n: Settings as Node }, bell: { n: Bell as Node }, mic: { n: Mic as Node }, grid: { n: LayoutGrid as Node }, grid4: { n: LayoutGrid as Node },
+  filter: { n: SlidersHorizontal as Node }, chevronRight: { n: ChevronRight as Node }, chevronDown: { n: ChevronDown as Node }, trash: { n: Trash2 as Node },
+  lock: { n: Lock as Node }, backspace: { n: Delete as Node }, ring: { n: CircleDot as Node }, eye: { n: Eye as Node }, moon: { n: Moon as Node },
+  pip: { n: PictureInPicture2 as Node }, airplay: { n: Airplay as Node }, people: { n: Users as Node }, leaf: { n: Leaf as Node }, snowflake: { n: Snowflake as Node },
+  sparkle: { n: Sparkles as Node }, heart: { n: Heart as Node }, flag: { n: Flag as Node }, trophy: { n: Trophy as Node }, flower: { n: Flower2 as Node },
+  rainbow: { n: Rainbow as Node }, sun: { n: Sun as Node }, cap: { n: GraduationCap as Node }, wifi: { n: Wifi as Node },
+};
+const attrs = (a: Record<string, string | number>) => Object.entries(a).map(([k, v]) => `${k}="${v}"`).join(' ');
+const html = (i: { n: Node; fill?: boolean }) => i.n.map(([tag, a]) => `<${tag} ${attrs(a)}${i.fill ? ' fill="currentColor"' : ''}/>`).join('');
+const LUCIDE: Record<string, string> = Object.fromEntries(Object.entries(L).map(([k, v]) => [k, html(v)]));
 
 const P: Record<string, string> = {
   sidebar: '<rect x="3" y="4" width="18" height="16"/><path d="M9 4v16M5 8h2M5 11h2M5 14h2"/>',
@@ -82,7 +109,7 @@ export function Icon({ name, size = 24, style, className }: { name: keyof typeof
       aria-hidden="true"
       className={className}
       style={style}
-      dangerouslySetInnerHTML={{ __html: P[name] ?? P.info }}
+      dangerouslySetInnerHTML={{ __html: LUCIDE[name] ?? P[name] ?? LUCIDE.info }}
     />
   );
 }

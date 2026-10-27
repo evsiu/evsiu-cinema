@@ -79,7 +79,7 @@ export function useAdminCall(): {
       note={
         source.mode === "mock"
           ? "Demo code: 246810"
-          : "Open your authenticator app and enter the code for evsiu Cinema."
+          : "Open your authenticator app and enter the code for evsiu Media."
       }
       onCancel={() => {
         pending?.resolve(false);
@@ -1219,7 +1219,7 @@ export function InvitePage() {
         <div className="profiles-brand">
           <span className="brand-seal" aria-hidden="true" />
           <span className="brand-word">evsiu</span>
-          <span className="brand-sub">Cinema</span>
+          <span className="brand-sub">Media</span>
         </div>
         {step === "code" && (
           <>
@@ -1822,7 +1822,7 @@ export function HistorySection() {
     >
       <h2 className="row-title">Watch history</h2>
       <p className="muted">
-        Where you are in every film and episode is kept by evsiu Cinema itself
+        Where you are in every film and episode is kept by evsiu Media itself
         (by TMDB / TVDB id), so it survives a title being removed from the NAS
         and requested again — and it’s written back to Jellyfin for its own
         apps.

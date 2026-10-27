@@ -1,4 +1,4 @@
-// Canonical genres for evsiu Cinema, with TMDB genre ids (movie + tv) and the words/moods people use for them.
+// Canonical genres for evsiu Media, with TMDB genre ids (movie + tv) and the words/moods people use for them.
 import type { Genre } from './types';
 
 export interface GenreDef extends Genre {

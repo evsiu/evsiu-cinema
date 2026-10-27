@@ -1,4 +1,4 @@
-/* evsiu Cinema — streaming UI. 10-foot first (1920×1080), down to 390 px phones. */
+/* evsiu Media — streaming UI. 10-foot first (1920×1080), down to 390 px phones. */
 *,
 *::before,
 *::after {
@@ -2889,3 +2889,20 @@ html.kbd .remote-btn.is-focused {
 @media (hover: none) { .vp-head { opacity: 1; } }
 .vp-golive { font: inherit; font-size: 0.8rem; padding: 0.1rem 0.7rem; border-radius: 999px; border: 0; background: #f5f1ea; color: #14151a; cursor: pointer; }
 .vp-livepill { font-size: 0.8rem; color: #ff6b5e; letter-spacing: 0.06em; }
+
+/* a phone-only search button (the top bar's search pill is gone; wider screens have the magnifier tab) */
+.phone-search { display: none; }
+@media (max-width: 760px) {
+  .phone-search { display: inline-flex; }
+}
+/* a phone turned sideways (wider than 760 px, but only a couple of hundred px tall): every tab stays reachable, in one compact bar */
+@media (min-width: 761px) and (max-height: 520px) {
+  .tabbar-wrap { grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.6rem; height: calc(var(--tab-h) + 0.6rem); }
+  .tabbar-wrap .brand { grid-column: 1; }
+  .tabbar-wrap .brand-sub { display: none; }
+  .tabbar-wrap .tabbar { grid-column: 2; justify-self: center; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .tabbar-wrap .tabbar::-webkit-scrollbar { display: none; }
+  .tabbar-wrap .tab { height: 2.3rem; padding: 0 0.8rem; font-size: 0.95rem; flex: none; }
+  .tabbar-wrap .top-right { grid-column: 3; }
+  .tabbar-wrap .icon-btn, .tabbar-wrap .avatar-btn { width: 2.3rem; height: 2.3rem; }
+}

@@ -5,7 +5,7 @@ import { Icon } from '../components/Icon';
 import { Art, CoonleyRing } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 
-// evsiu Cinema streams from Usenet: nothing here says "download".
+// evsiu Media streams from Usenet: nothing here says "download".
 const STEPS: { step: PrepareStep; label: string }[] = [
   { step: 'requested', label: 'Requested' },
   { step: 'searching', label: 'Finding a source' },
