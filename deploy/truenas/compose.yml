@@ -23,6 +23,9 @@ services:
       SEERR_URL: http://192.168.12.90:5055
       RADARR_URL: http://192.168.12.90:7878
       SONARR_URL: http://192.168.12.90:8989
+      # third-party stream hosts (live relay, channel probes, logos, guide feeds) only through the VPN: gluetun's HTTP proxy.
+      # Fails closed: tunnel down = those fetches error, never a direct connection.
+      EGRESS_PROXY: http://192.168.12.90:8888
       STATE_DIR: /config
       STATE_BACKUP_DIR: /backups
       STATE_BACKUP_AT: "03:30"

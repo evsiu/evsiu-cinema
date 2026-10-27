@@ -187,7 +187,7 @@ export class IptvOrg {
   private st: IptvStatus;
   private timer?: NodeJS.Timeout;
   private busy?: Promise<IptvStatus>;
-  constructor(private cfg: IptvConfig, private dir: string, private secret: string | Buffer, private fetchImpl: Fetch = fetch, private base = 'https://iptv-org.github.io/api', private log: (m: string) => void = () => undefined) {
+  constructor(private cfg: IptvConfig, private dir: string, private secret: string | Buffer, private fetchImpl: Fetch = fetch, private base = 'https://iptv-org.github.io/api', private log: (m: string) => void = () => undefined, private lan: Fetch = fetchImpl) {
     this.st = { enabled: cfg.enabled, channels: 0, candidates: 0, epg: cfg.epgUrls.length > 0, countries: cfg.countries };
     try { this.guideXml = readFileSync(join(dir, 'guide.xml'), 'utf8'); } catch { /* none yet */ }
     try { this.m3u = readFileSync(join(dir, 'playlist.m3u'), 'utf8'); this.st.channels = (this.m3u.match(/^#EXTINF/gm) ?? []).length; } catch { /* first run */ }
@@ -364,30 +364,30 @@ export class IptvOrg {
   async register(jfUrl: string, authHeader: string): Promise<void> {
     if (!this.cfg.enabled || !this.m3u) return;
     const h = { 'content-type': 'application/json', authorization: authHeader };
-    const got = await this.fetchImpl(`${jfUrl}/System/Configuration/livetv`, { headers: h });
+    const got = await this.lan(`${jfUrl}/System/Configuration/livetv`, { headers: h });
     if (!got.ok) throw new Error(`Jellyfin live TV settings: HTTP ${got.status}`);
     const cfg = (await got.json()) as { TunerHosts?: { Url: string }[]; ListingProviders?: { Type: string; Path?: string }[] };
     const url = this.playlistUrl();
     if (!(cfg.TunerHosts ?? []).some((t) => t.Url === url)) {
-      const r = await this.fetchImpl(`${jfUrl}/LiveTv/TunerHosts`, { method: 'POST', headers: h, body: JSON.stringify({ Type: 'm3u', Url: url, FriendlyName: 'iptv-org', ImportFavoritesOnly: false, AllowHWTranscoding: true, AllowStreamSharing: true, TunerCount: 8 }) });
+      const r = await this.lan(`${jfUrl}/LiveTv/TunerHosts`, { method: 'POST', headers: h, body: JSON.stringify({ Type: 'm3u', Url: url, FriendlyName: 'iptv-org', ImportFavoritesOnly: false, AllowHWTranscoding: true, AllowStreamSharing: true, TunerCount: 8 }) });
       if (!r.ok) throw new Error(`Jellyfin refused the tuner: HTTP ${r.status}`);
       this.log('iptv-org: tuner registered in Jellyfin');
     }
     // Jellyfin re-reads the M3U only when the guide refreshes: kick that task so a bigger/changed lineup shows up now
     // instead of at the next daily run (best-effort; the playlist URL is unchanged so nothing else tells Jellyfin).
     try {
-      const tasks = (await (await this.fetchImpl(`${jfUrl}/ScheduledTasks`, { headers: h })).json()) as { Id: string; Key: string; State?: string }[];
+      const tasks = (await (await this.lan(`${jfUrl}/ScheduledTasks`, { headers: h })).json()) as { Id: string; Key: string; State?: string }[];
       const t = tasks.find((x) => x.Key === 'RefreshGuide');
-      if (t && t.State !== 'Running') await this.fetchImpl(`${jfUrl}/ScheduledTasks/Running/${t.Id}`, { method: 'POST', headers: h });
+      if (t && t.State !== 'Running') await this.lan(`${jfUrl}/ScheduledTasks/Running/${t.Id}`, { method: 'POST', headers: h });
     } catch { /* best-effort */ }
     // the raw epgshare feeds are replaced by our matched guide (their channel ids never matched the playlist)
     type LP = { Id?: string; Type: string; Path?: string };
     const providers = (cfg.ListingProviders ?? []) as LP[];
     if (this.guideXml) {
       const mine = this.guideUrl();
-      for (const p of providers) if (p.Type === 'xmltv' && p.Id && p.Path !== mine && (this.cfg.epgUrls.includes(p.Path ?? '') || /\/iptv\/guide\.xml/.test(p.Path ?? ''))) await this.fetchImpl(`${jfUrl}/LiveTv/ListingProviders?id=${encodeURIComponent(p.Id)}`, { method: 'DELETE', headers: h }).catch(() => undefined);
+      for (const p of providers) if (p.Type === 'xmltv' && p.Id && p.Path !== mine && (this.cfg.epgUrls.includes(p.Path ?? '') || /\/iptv\/guide\.xml/.test(p.Path ?? ''))) await this.lan(`${jfUrl}/LiveTv/ListingProviders?id=${encodeURIComponent(p.Id)}`, { method: 'DELETE', headers: h }).catch(() => undefined);
       if (!providers.some((p) => p.Type === 'xmltv' && p.Path === mine)) {
-        const r = await this.fetchImpl(`${jfUrl}/LiveTv/ListingProviders`, { method: 'POST', headers: h, body: JSON.stringify({ Type: 'xmltv', Path: mine, EnableAllTuners: true }) });
+        const r = await this.lan(`${jfUrl}/LiveTv/ListingProviders`, { method: 'POST', headers: h, body: JSON.stringify({ Type: 'xmltv', Path: mine, EnableAllTuners: true }) });
         if (!r.ok) this.log(`iptv: Jellyfin refused the guide: HTTP ${r.status}`);
         else this.log('iptv: matched guide registered');
       }

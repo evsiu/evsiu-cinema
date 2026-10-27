@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import type { LiveChannel, LiveInfo } from '../../../shared/types';
 import { useApp } from '../app/context';
 import { Icon } from '../components/Icon';
+import { Art } from '../components/ui';
 import { Focusable, FocusSection } from '../nav/spatial';
 
 let lineup: { at: number; p: Promise<LiveChannel[]> } | null = null;
@@ -45,7 +46,13 @@ export function LiveBar({ live, onZap, inline = false }: { live: LiveInfo; onZap
     <div className={inline ? 'live-bar live-inline' : 'live-bar glass glass-dark'} data-testid="live-bar">
       <div className="live-chan">
         <span className="live-num mono">{live.number}</span>
-        <span className="live-name">{live.name}</span>
+        {live.logo ? (
+          <span className="live-logo" title={live.name}>
+            <Art image={live.logo} alt={live.name} w={240} />
+          </span>
+        ) : (
+          <span className="live-name">{live.name}</span>
+        )}
         <span className="live-pill">LIVE</span>
       </div>
       {p && (

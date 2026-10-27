@@ -2000,3 +2000,8 @@ html.kbd .profile.is-focused .profile-avatar,
   .live-inline .live-next { display: none; }
   .live-inline .live-actions { grid-column: 1 / -1; grid-row: 3; flex-wrap: wrap; }
 }
+.live-inline .live-pill { justify-self: start; align-self: center; width: auto; }
+.live-inline .live-chan { justify-items: start; }
+.live-inline .live-logo { grid-area: name; display: inline-flex; align-items: center; height: 2.9rem; max-width: 12rem; padding: 0.3rem 0.7rem; border-radius: 10px; background: rgba(255,255,255,0.93); box-sizing: border-box; }
+.live-inline .live-logo img { height: 100%; width: auto; max-width: 100%; object-fit: contain; }
+@media (max-width: 760px) { .live-inline .live-logo { height: 2.3rem; max-width: 8rem; } }

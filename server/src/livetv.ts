@@ -132,7 +132,7 @@ export class LiveTvService {
     const idx = ch ? ch.programs.findIndex((p) => Date.parse(p.start) <= t && Date.parse(p.end) > t) : -1;
     const now = idx >= 0 ? ch!.programs[idx] : undefined;
     const startOver = now && rec ? rec.recordings.find((r) => r.channelId === `jf-${channelItemId}` && (r.programId === now.id || (Date.parse(r.start) <= Date.parse(now.start) + 60_000 && Date.parse(r.end) >= Date.parse(now.end) - 60_000))) : undefined;
-    return { channelId: `jf-${channelItemId}`, number: ch?.number ?? '', name: ch?.name ?? '', now, next: idx >= 0 ? ch!.programs[idx + 1] : undefined, startOverId: startOver?.id };
+    return { channelId: `jf-${channelItemId}`, number: ch?.number ?? '', name: ch?.name ?? '', ...(ch?.logo ? { logo: ch.logo } : {}), now, next: idx >= 0 ? ch!.programs[idx + 1] : undefined, startOverId: startOver?.id };
   }
 
   /** Sportarr events (library) → the live channel airing them */

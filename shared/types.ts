@@ -688,6 +688,8 @@ export interface LiveInfo {
   channelId: string;
   number: number | string;
   name: string;
+  /** the channel's real logo, when it has one (the overlay shows it instead of the printed name) */
+  logo?: ImageRef;
   now?: LiveProgram;
   next?: LiveProgram;
   /** a recording of the current programme exists: Start over plays it from the beginning */
