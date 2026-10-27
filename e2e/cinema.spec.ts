@@ -228,7 +228,7 @@ test('search "hana morikawa" → person → On-demand title → Play → Prepari
   await shot(page, '14-person-1080');
   await page.getByTestId('credits-P-OD').getByTestId('card-m-ashfall').click();
   await expect(page.getByTestId('title-page')).toBeVisible();
-  await expect(page.getByText(/On demand/).first()).toBeVisible();
+  await expect(page.getByText(/Available/).first()).toBeVisible();
   await shot(page, '15-title-ondemand-1080');
   await page.getByTestId('title-play').click();
   const prep = page.getByTestId('prepare');

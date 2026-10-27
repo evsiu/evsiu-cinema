@@ -113,7 +113,7 @@ test('progress ledger: Continue Watching keeps titles that left the NAS, labelle
   await signIn(page);
   const card = page.getByTestId('row-upnext').getByTestId('continue-s-ceiling');
   await expect(card).toBeVisible();
-  await expect(card).toContainText('On demand');
+  await expect(card).toContainText('Available');
   await expect(card).toContainText(/Resume/);
   await page.evaluate(() => window.scrollBy(0, 420));
   await page.waitForTimeout(400);

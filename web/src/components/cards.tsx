@@ -163,9 +163,7 @@ export function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused,
   const left = progress > 0.02 && runtime ? remainingLabel(progress * runtime, runtime) : '';
   // the progress ledger keeps titles the NAS no longer has (Maintainerr evicted them): Play requests them again and
   // resumes at the same place
-  const av = (ep?.availability ?? t.availability).state;
-  const onDemand = av !== 'ready' && av !== 'partial';
-  const caption = (progress > 0.02 ? `Resume${left ? ` · ${left}` : ''}` : item.caption ?? '') + (onDemand ? ' · On demand' : '');
+  const caption = (progress > 0.02 ? `Resume${left ? ` · ${left}` : ''}` : item.caption ?? '');
   return (
     <>
       <Focusable

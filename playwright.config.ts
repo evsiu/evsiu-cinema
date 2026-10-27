@@ -21,8 +21,12 @@ export default defineConfig({
     launchOptions: { args: ['--autoplay-policy=no-user-gesture-required'] },
   },
   projects: [
-    { name: 'mock', testIgnore: /(live|tizen)\.spec/, use: { ...devices['Desktop Chrome'], viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 } },
+    { name: 'mock', testIgnore: /(live|tizen|xbrowser)\.spec/, use: { ...devices['Desktop Chrome'], viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 } },
     { name: 'live-fake', testMatch: /(live|tizen)\.spec/, use: { ...devices['Desktop Chrome'], viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1, baseURL: `http://127.0.0.1:${LIVE_PORT}` } },
+    { name: 'firefox', testMatch: /xbrowser\.spec/, use: { ...devices['Desktop Firefox'], launchOptions: {} } },
+    { name: 'webkit', testMatch: /xbrowser\.spec/, use: { ...devices['Desktop Safari'], launchOptions: {} } },
+    { name: 'iphone', testMatch: /xbrowser\.spec/, use: { ...devices['iPhone 15'], launchOptions: {} } },
+    { name: 'pixel', testMatch: /xbrowser\.spec/, use: { ...devices['Pixel 7'] } },
   ],
   webServer: [
     {

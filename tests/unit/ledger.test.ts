@@ -87,8 +87,8 @@ describe('conflict rules (fast-check)', () => {
     expect(needsWriteBack(r, undefined)).toBe(true);
     expect(userDataFor(r)).toEqual({ PlaybackPositionTicks: 1200 * 10_000_000, Played: false, LastPlayedDate: new Date(10).toISOString() });
   });
-  it('captions: "Resume S2 · E4 · 31 min left · On demand"', () => {
-    expect(resumeCaption({ season: 2, episode: 4, positionSec: 19 * 60, durationSec: 50 * 60 }, false)).toBe('Resume · S2 · E4 · 31 min left · On demand');
+  it('captions: "Resume S2 · E4 · 31 min left · Available"', () => {
+    expect(resumeCaption({ season: 2, episode: 4, positionSec: 19 * 60, durationSec: 50 * 60 }, false)).toBe('Resume · S2 · E4 · 31 min left · Available');
     expect(resumeCaption({ positionSec: 600, durationSec: 7200 }, true)).toBe('Resume · 110 min left');
   });
 });

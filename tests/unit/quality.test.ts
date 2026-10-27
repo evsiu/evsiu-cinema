@@ -67,7 +67,7 @@ describe('DeviceProfile per client class', () => {
     const p = buildDeviceProfile(c);
     expect(allowedRanges(c)).toContain('DOVI');
     expect(p.DirectPlayProfiles.map((d) => d.Container)).not.toContain('mkv');
-    expect(p.TranscodingProfiles[0]).toMatchObject({ Container: 'mp4', AudioCodec: 'eac3,ac3,aac', VideoCodec: 'hevc,h264', BreakOnNonKeyFrames: true, MinSegments: 2 });
+    expect(p.TranscodingProfiles[1]).toMatchObject({ Container: 'mp4', AudioCodec: 'eac3,ac3,aac', VideoCodec: 'hevc,h264', BreakOnNonKeyFrames: true, MinSegments: 2 });
     // Safari decodes E-AC-3 itself (no bitstream to an AVR) → dialogue/loudness effects work
     expect(c.passthrough).toBe(false);
     expect(audioEffectsAvailable(c, 'eac3', 'direct')).toEqual({ ok: true });

@@ -20,7 +20,7 @@ const FILTERS: { key: keyof BrowseFilters | 'is4k'; label: string; opts: Opt[] }
   { key: 'maxRuntime', label: 'Runtime', opts: [{ v: '', label: 'Any' }, { v: '90', label: 'Under 90 min' }, { v: '120', label: 'Under 2 h' }] },
   { key: 'is4k', label: 'Quality', opts: [{ v: '', label: 'Any' }, { v: '1', label: '4K' }] },
   { key: 'language', label: 'Language', opts: [{ v: '', label: 'Any' }, { v: 'en', label: 'English' }, { v: 'ja', label: 'Japanese' }] },
-  { key: 'where', label: 'Where', opts: [{ v: 'all', label: 'Everywhere' }, { v: 'nas', label: 'On your NAS' }, { v: 'ondemand', label: 'On demand' }] },
+  { key: 'where', label: 'Where', opts: [{ v: 'all', label: 'Everywhere' }, { v: 'nas', label: 'On your NAS' }] },
   { key: 'sort', label: 'Sort', opts: [{ v: 'popular', label: 'Popular' }, { v: 'newest', label: 'Newest' }, { v: 'oldest', label: 'Oldest' }, { v: 'score', label: 'Top rated' }, { v: 'az', label: 'A–Z' }, { v: 'added', label: 'Recently added' }] },
 ];
 

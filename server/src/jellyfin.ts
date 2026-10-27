@@ -236,6 +236,14 @@ export class JellyfinAdapter {
 
   async playbackInfo(token: string, userId: string, itemId: string, o: { live?: boolean; startSec?: number; audioIndex?: number; subtitleIndex?: number; caps: MediaCaps; maxBitrate?: number; mediaSourceId?: string; burnInSubtitles?: boolean }): Promise<PlaybackInfoResponse> {
     const profile = deviceProfileFor(o.caps, o.maxBitrate, o.burnInSubtitles);
+    // Live channels: Jellyfin only answers with HLS for a live source when a TS-segment HLS profile exists; with just the
+    // fMP4 one (Apple, Chrome) it fell back to a progressive /stream URL that Safari/hls.js never play ("Reconnecting…").
+    if (o.live) {
+      profile.TranscodingProfiles = [
+        { Container: 'ts', Type: 'Video', VideoCodec: 'h264', AudioCodec: 'aac', Protocol: 'hls', Context: 'Streaming', MaxAudioChannels: '2', MinSegments: 1, SegmentLength: 3, BreakOnNonKeyFrames: true, CopyTimestamps: false, EnableSubtitlesInManifest: false },
+        ...(profile.TranscodingProfiles ?? []),
+      ];
+    }
     const r = await getMediaInfoApi(this.api(token)).getPostedPlaybackInfo({
       itemId,
       playbackInfoDto: {

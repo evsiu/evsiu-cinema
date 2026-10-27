@@ -35,12 +35,12 @@ export function PersonPage() {
             </p>
           )}
           <p className="muted">
-            {p.credits.length} titles · {onNas.length} on evsiu · {onDemand.length} on demand
+            {p.credits.length} titles · {onNas.length} on evsiu
           </p>
         </div>
       </header>
       <CreditRow title="On evsiu" credits={onNas} k="P-NAS" />
-      <CreditRow title="On demand" credits={onDemand} k="P-OD" />
+      <CreditRow title="Also available" credits={onDemand} k="P-OD" />
     </div>
   );
 }

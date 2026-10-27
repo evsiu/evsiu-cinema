@@ -102,6 +102,9 @@ export function buildDeviceProfile(c: MediaCaps, opts: { maxBitrate?: number; na
       MaxAudioChannels: String(target.channels), MinSegments: c.cls === 'apple' ? 2 : 1, SegmentLength: 3, BreakOnNonKeyFrames: c.cls === 'apple' || !c.nativeHls, CopyTimestamps: false, EnableSubtitlesInManifest: false,
     },
   ];
+  // iPhone/iPad Safari: H.264 goes out as classic MPEG-TS HLS (what Safari has always played); fMP4 stays for HEVC only.
+  // With fMP4 first, Safari fetched the first segment of H.264 + E-AC-3 remuxes and then never started ("Reconnecting…").
+  if (c.cls === 'apple') transcoding.unshift({ ...transcoding[0]!, Container: 'ts', VideoCodec: 'h264' });
   const videoCond = (codec: string, extra: ProfileCondition[] = []): CodecProfile => ({
     Type: 'Video', Codec: codec,
     Conditions: [

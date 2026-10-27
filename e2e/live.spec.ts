@@ -74,7 +74,7 @@ test('live: search a person, add an on-demand title to My List (Seerr watchlist)
   await expect(page.getByTestId('top-hit')).toContainText('Hana Morikawa');
   await page.screenshot({ path: 'test-results/screens/51-live-search-1080.png' });
   await page.goto('/title/movie/tmdb-movie-900002');
-  await expect(page.getByText(/On demand/).first()).toBeVisible();
+  await expect(page.getByText(/Available/).first()).toBeVisible();
   await page.getByTestId('title-mylist').click();
   await expect.poll(async () => (await calls(page)).some((c) => c.method === 'POST' && c.path === '/api/v1/watchlist')).toBe(true);
   await playTitle(page);
@@ -124,7 +124,7 @@ test('live: progress ledger — watch 40 % → Maintainerr evicts → still in U
       await page.waitForTimeout(1000);
       return (await card.textContent().catch(() => '')) ?? '';
     }, { timeout: 30_000, intervals: [500, 1000, 2000] })
-    .toContain('On demand');
+    .toContain('Available');
   await page.screenshot({ path: 'test-results/screens/53-live-continue-ondemand-1080.png' });
   // 3. re-request from the title page → poll → the import lands under a NEW item id → resumes at 24 s
   await page.goto('/title/movie/tmdb-movie-900033');

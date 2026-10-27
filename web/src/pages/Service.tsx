@@ -24,7 +24,7 @@ export function ServicePageView() {
         {svc?.mono}
       </span>
       <h1 className="svc-name">{data.service.label}</h1>
-      <span className="svc-sub">Popular on {data.service.label} · plays here from your NAS or on demand</span>
+      <span className="svc-sub">Popular on {data.service.label} · plays here</span>
     </header>
   );
   if (!data.rows.length) {

@@ -905,7 +905,7 @@ export function ProfileEditorPage() {
             ? `Kids · up to ${kids}`
             : existing?.isAdmin
               ? "Admin"
-              : "Everything on your NAS and on demand"}
+              : "Everything on your NAS and more"}
         </p>
         {!editing && (
           <p className="small muted">
