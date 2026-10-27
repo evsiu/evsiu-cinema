@@ -598,8 +598,9 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   });
   app.get<{ Params: { id: string }; Querystring: { rClient?: string } }>('/api/warm/:id', async (req) => catalog.warmStatus(session(req), req.params.id, req.query.rClient ? Number(req.query.rClient) : undefined));
   // a player that gave up tells the server why (device, address it used, the recovery steps): phones can't show a console
-  app.post<{ Body: Record<string, unknown> }>(API.clientLog, async (req) => {
-    session(req);
+  // breadcrumbs from the player: no sign-in needed (the player's own fetch carries no token, so this answered 401 and
+  // nothing was ever logged), tiny and truncated, written to the log only
+  app.post<{ Body: Record<string, unknown> }>(API.clientLog, { bodyLimit: 8 * 1024 }, async (req) => {
     const b = typeof req.body === 'string' ? (() => { try { return JSON.parse(req.body as string) as Record<string, unknown>; } catch { return {}; } })() : (req.body ?? {});
     req.log.warn({ clientLog: JSON.stringify(b).slice(0, 3000), ua: String(req.headers['user-agent'] ?? '').slice(0, 200), via: tunnel(req) ? 'tunnel' : 'lan', host: req.headers.host }, 'player breadcrumb');
     return { ok: true };
