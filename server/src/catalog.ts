@@ -1264,7 +1264,8 @@ export class LiveCatalog {
     // live TV: a device without HEVC (or one that just failed to show a picture) never gets an HEVC-only source: the next
     // source is used, or Jellyfin transcodes the channel to H.264 when every source is HEVC
     let liveUp = isLive ? this.liveDirect?.(item.Name ?? '') : undefined;
-    if (liveUp && (o.avc || caps.video?.hevc === false)) liveUp = (await this.liveAvc?.(item.Name ?? '').catch(() => undefined)) ?? undefined;
+    // (HEVC in MPEG-TS HLS gives sound and a black picture even on devices that decode HEVC in MP4, e.g. desktop Safari — so live always prefers H.264 sources)
+    if (liveUp) liveUp = (await this.liveAvc?.(item.Name ?? '').catch(() => undefined)) ?? undefined;
     const askInfo = (start: number) =>
       this.jf.playbackInfo(s.token, s.userId, itemId!, {
         live: isLive, startSec: start, audioIndex, subtitleIndex: o.subtitleIndex ?? -1, caps, maxBitrate: maxBitrateMbps && Number.isFinite(maxBitrateMbps) ? Math.round(maxBitrateMbps * 1e6) : undefined, mediaSourceId: chosenSourceId,

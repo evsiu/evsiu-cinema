@@ -753,7 +753,8 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
         noPicture.current = true;
         const hh = hls.current as unknown as { levels?: { width?: number; height?: number; videoCodec?: string; audioCodec?: string }[]; currentLevel?: number } | null;
         breadcrumb('no-picture', { t: v.currentTime, w: v.videoWidth, h: v.videoHeight, frames: v.getVideoPlaybackQuality?.().totalVideoFrames, level: hh?.levels?.[hh.currentLevel ?? 0], engine: (w.__evsiuPlayer as { engine?: string } | undefined)?.engine });
-        act.current(policy.decide({ kind: 'decode' }));
+        // straight to a new H.264-only session (a 'decode' fault would first try recoverMediaError on the same feed)
+        act.current(policy.decide({ kind: 'unsupported' }));
       }
       if (healthySince.current !== null && now - healthySince.current > policy.opts.healthyMs) {
         healthySince.current = null;
