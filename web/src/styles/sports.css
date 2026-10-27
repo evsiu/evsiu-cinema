@@ -193,3 +193,10 @@
 .sw-empty { padding: 3rem var(--gutter); max-width: 44rem; }
 .sg-watch { display: inline-flex; align-items: center; gap: 6px; margin: 2px 0 6px; padding: 4px 11px; border-radius: 999px; border: 0; font: inherit; font-size: .82rem; color: #fff; background: rgba(255,255,255,.12); cursor: pointer; }
 .sg-watch.live { background: #ff3b30; font-weight: 700; }
+
+/* Watch tab: calmer — more air between shelves, "See all" on the right of each shelf title */
+.sw { display: flex; flex-direction: column; gap: clamp(28px, 4vw, 52px); }
+.sw .row-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.sw-more { cursor: pointer; white-space: nowrap; opacity: .85; }
+.sw-more:hover, .sw-more.focused { opacity: 1; }
+.sw-card { width: clamp(15rem, 22vw, 19rem); }

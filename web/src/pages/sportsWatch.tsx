@@ -3,7 +3,7 @@
 // A channel counts as sports by its category, its name or what it is airing (shared/sports.ts isSportsChannel); nothing here
 // is stored: the guide, DVR and library are the same sources the Live and Home pages read.
 import { LivePreviewStrip } from '../components/LivePreviewStrip';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../app/context';
 import { proc } from '../art/procedural';
@@ -60,6 +60,16 @@ export function SportsWatch({ guide, rec, events, reload }: { guide?: LiveChanne
       .then(() => (toast(`Recording “${p.title}”`), reload()))
       .catch((e: Error) => toast(`Couldn’t schedule that — ${e.message || 'try again'}`, 'err'));
   let n = 0;
+  // each shelf shows a first screenful; "See all N" opens the rest (the tab used to list every sports channel at once)
+  const [open_, setOpen] = useState<Record<string, boolean>>({});
+  const LIM = { live: 10, soon: 8, rec: 8, lib: 8 } as const;
+  const cut = <T,>(list: T[], k: keyof typeof LIM): T[] => (open_[k] ? list : list.slice(0, LIM[k]));
+  const more = (k: keyof typeof LIM, total: number) =>
+    total > LIM[k] ? (
+      <Focusable as="div" focusKey={`SW-more-${k}`} className="chip sm sw-more" onEnter={() => setOpen((o) => ({ ...o, [k]: !o[k] }))} testId={`sw-more-${k}`}>
+        {open_[k] ? 'Show fewer' : `See all ${total}`}
+      </Focusable>
+    ) : null;
   if (w.empty)
     return (
       <p className="empty sw-empty" data-testid="sw-empty">
@@ -71,9 +81,9 @@ export function SportsWatch({ guide, rec, events, reload }: { guide?: LiveChanne
       {w.onNow.length > 0 && <LivePreviewStrip channels={w.onNow.map((x) => x.c)} starredOnly={false} heading="games on now" />}
       {w.onNow.length > 0 && (
         <FocusSection focusKey="SW-live" className="row" row testId="sw-live">
-          <div className="row-head"><h2 className="row-title">On now <span className="sw-count">{w.onNow.length}</span></h2></div>
+          <div className="row-head"><h2 className="row-title">On now <span className="sw-count">{w.onNow.length}</span></h2>{more('live', w.onNow.length)}</div>
           <div className="row-track">
-            {w.onNow.map(({ c, p, ev }) => (
+            {cut(w.onNow, 'live').map(({ c, p, ev }) => (
               <Focusable key={c.id} as="div" focusKey={`SW-${n++}`} className="card land-card sw-card" onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} testId={ev ? `event-${ev.id}` : `sw-ch-${c.id}`} label={`${c.name}, ${ev?.title ?? p?.title ?? 'live'}`}>
                 <div className="card-art land">
                   <Art image={c.logo ?? proc(c.logoSeed, c.name, 'logo')} w={320} />
@@ -94,9 +104,9 @@ export function SportsWatch({ guide, rec, events, reload }: { guide?: LiveChanne
       )}
       {w.soon.length > 0 && (
         <FocusSection focusKey="SW-soon" className="row" row testId="sw-soon">
-          <div className="row-head"><h2 className="row-title">Coming up</h2></div>
+          <div className="row-head"><h2 className="row-title">Coming up</h2>{more('soon', w.soon.length)}</div>
           <div className="row-track">
-            {w.soon.map(({ c, p }) => (
+            {cut(w.soon, 'soon').map(({ c, p }) => (
               <Focusable key={`${c.id}:${p.id}`} as="div" focusKey={`SW-${n++}`} className="card land-card sw-card" onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} testId={`sw-soon-${p.id}`} label={`${p.title}, ${time(p.start)} on ${c.name}`}>
                 <div className="card-art land">
                   <Art image={c.logo ?? proc(c.logoSeed, c.name, 'logo')} w={320} />
@@ -116,9 +126,9 @@ export function SportsWatch({ guide, rec, events, reload }: { guide?: LiveChanne
       )}
       {(w.recordings.length > 0 || w.timers.length > 0) && (
         <FocusSection focusKey="SW-rec" className="row" row testId="sw-rec">
-          <div className="row-head"><h2 className="row-title">Recordings</h2></div>
+          <div className="row-head"><h2 className="row-title">Recordings</h2>{more('rec', w.recordings.length + w.timers.length)}</div>
           <div className="row-track">
-            {w.recordings.map((r) => (
+            {cut(w.recordings, 'rec').map((r) => (
               <Focusable key={r.id} as="div" focusKey={`SW-${n++}`} className="card land-card sw-card" onEnter={() => nav(`/play/${encodeURIComponent(r.id)}?restart=1`)} testId={`sw-recording-${r.id}`} label={`${r.title}, recording`}>
                 <div className="card-art land">
                   <Art image={r.image ?? proc(r.id, r.title, 'backdrop')} w={320} />
@@ -133,7 +143,7 @@ export function SportsWatch({ guide, rec, events, reload }: { guide?: LiveChanne
                 </div>
               </Focusable>
             ))}
-            {w.timers.map((t) => (
+            {(open_.rec ? w.timers : w.timers.slice(0, Math.max(0, LIM.rec - w.recordings.length))).map((t) => (
               <Focusable key={t.id} as="div" focusKey={`SW-${n++}`} className="card land-card sw-card sw-timer" onEnter={() => toast(`Scheduled: ${t.title}, ${time(t.start)} on ${t.channelName}`, 'info')} testId={`sw-timer-${t.id}`} label={`${t.title}, scheduled`}>
                 <div className="card-art land">
                   <Art image={proc(t.id, t.title, 'backdrop')} w={320} />
@@ -151,9 +161,9 @@ export function SportsWatch({ guide, rec, events, reload }: { guide?: LiveChanne
       )}
       {w.library.length > 0 && (
         <FocusSection focusKey="SW-lib" className="row" row testId="sw-lib">
-          <div className="row-head"><h2 className="row-title">Replays &amp; fixtures</h2></div>
+          <div className="row-head"><h2 className="row-title">Replays &amp; fixtures</h2>{more('lib', w.library.length)}</div>
           <div className="row-track">
-            {w.library.map((e) => (
+            {cut(w.library, 'lib').map((e) => (
               <Focusable key={e.id} as="div" focusKey={`SW-${n++}`} className="card land-card event-card sw-card" onEnter={() => open(e)} testId={`event-${e.id}`}>
                 <div className="card-art land">
                   <Art image={e.art} />

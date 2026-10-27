@@ -672,6 +672,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     if (useAvPlay && avObject.current) video.current = new AvPlayElement(avObject.current) as unknown as HTMLVideoElement;
     const v = video.current!;
     let destroyed = false;
+    noPicture.current = false;
     let detachHls: (() => void) | undefined;
     const start = () => {
       if (session.startSec) v.currentTime = session.startSec;
@@ -730,6 +731,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   // ---- stall watchdog + "healthy again": no progress for stallMs while playing → recover; healthyMs of good
   //      playback → reset the counters and drop the Reconnecting toast ----
   const progressAt = useRef(Date.now());
+  const noPicture = useRef(false);
   const healthySince = useRef<number | null>(null);
   useEffect(() => {
     const id = setInterval(() => {
@@ -744,6 +746,14 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
         breadcrumb('stall', { t: v.currentTime, ready: v.readyState, paused: v.paused, buffered: v.buffered.length ? [v.buffered.start(0), v.buffered.end(v.buffered.length - 1)] : null, engine: (w.__evsiuPlayer as { engine?: string } | undefined)?.engine });
         progressAt.current = now;
         act.current(policy.decide({ kind: 'stall' }));
+      }
+      // sound but no picture (a black screen): the clock runs, yet the decoder has produced no frame / no video size.
+      // Logged once per session with what hls.js knows, so the cause is in the server log; then one fresh session.
+      if (!noPicture.current && v.currentTime > 6 && !v.paused && (v.videoWidth === 0 || (v.getVideoPlaybackQuality?.().totalVideoFrames ?? 1) === 0)) {
+        noPicture.current = true;
+        const hh = hls.current as unknown as { levels?: { width?: number; height?: number; videoCodec?: string; audioCodec?: string }[]; currentLevel?: number } | null;
+        breadcrumb('no-picture', { t: v.currentTime, w: v.videoWidth, h: v.videoHeight, frames: v.getVideoPlaybackQuality?.().totalVideoFrames, level: hh?.levels?.[hh.currentLevel ?? 0], engine: (w.__evsiuPlayer as { engine?: string } | undefined)?.engine });
+        act.current(policy.decide({ kind: 'decode' }));
       }
       if (healthySince.current !== null && now - healthySince.current > policy.opts.healthyMs) {
         healthySince.current = null;
