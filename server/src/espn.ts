@@ -4,7 +4,7 @@
 //   GET {site}/sports/{sport}/{slug}/scoreboard?dates=YYYYMMDD     games / races / cards of the day
 //   GET {v2}/sports/{sport}/{slug}/standings                       conference / division tables
 //   GET {site}/sports/{sport}/{slug}/news?limit=12                 headlines
-import { leagueById, standingColumns, type BoxGroup, type GameDetail, type TeamPage, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup } from '../../shared/sports';
+import { leagueById, standingColumns, leaderDefs, type LeagueLeaders, type LeaderBoard, type LeaderRow, type BoxGroup, type GameDetail, type TeamPage, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup } from '../../shared/sports';
 import type { SwrCache } from '../../shared/swr';
 
 type J = Record<string, any>; // ESPN's JSON is untyped; every access below is optional-chained
@@ -95,10 +95,13 @@ export function normalizeStandings(j: J, league: League): Standings {
         name: name || league.short,
         rows: entries
           .map((en, i) => {
-            const stats = Object.fromEntries(arr(en.stats).map((s) => [s.name, s.displayValue ?? String(s.value ?? '')]));
-            const t = en.team ?? {};
+            const stats: Record<string, string> = Object.fromEntries(arr(en.stats).map((s) => [s.name, s.displayValue ?? String(s.value ?? '')]));
+            if (league.sport === 'racing') {
+              stats.pts = stats.championshipPts ?? stats.points ?? '–';
+            }
+            const t = en.team ?? (en.athlete ? { ...en.athlete, logos: [], id: en.athlete.id, color: undefined } : {});
             const rank = Number(stats.rank ?? stats.playoffSeed ?? i + 1) || i + 1;
-            return { rank, teamId: str(t.id), team: { name: t.displayName ?? '', short: t.abbreviation ?? '', logo: https(arr(t.logos)[0]?.href) ?? https(t.logo), color: hex(t.color), teamId: str(t.id) } as SportSide, values: Object.fromEntries(columns.map((c) => [c.key, stats[c.key] ?? '–'])) };
+            return { rank, teamId: str(t.id), team: { name: t.displayName ?? '', short: t.abbreviation ?? '', logo: https(arr(t.logos)[0]?.href) ?? https(t.logo), flag: https(t.flag?.href), color: hex(t.color), teamId: str(t.id) } as SportSide, values: Object.fromEntries(columns.map((c) => [c.key, stats[c.key] ?? '–'])) };
           })
           .sort((a, b) => a.rank - b.rank),
       });
@@ -148,6 +151,25 @@ export function normalizeTeam(info: J, sched: J, league: League, id: string): Te
   };
 }
 
+/** pure: one byathlete page (already sorted by the stat, descending) → a leaderboard of the top 5 */
+export function normalizeLeaders(j: J, def: { key: string; label: string; cat: string; stat: string }): LeaderBoard {
+  const cat = arr(j.categories).find((c) => c.name === def.cat);
+  const idx = ((cat?.names ?? []) as string[]).indexOf(def.stat);
+  const rows: LeaderRow[] = [];
+  if (idx >= 0) {
+    for (const a of arr(j.athletes)) {
+      const ac = arr(a.categories).find((c) => c.name === def.cat);
+      const v = ac?.totals?.[idx];
+      const n = Number(ac?.values?.[idx]);
+      if (v == null || !(n > 0)) continue;
+      const at = a.athlete ?? {};
+      rows.push({ rank: rows.length + 1, name: String(at.displayName ?? ''), headshot: https(at.headshot?.href), team: str(at.teamShortName), teamLogo: https(arr(at.teamLogos)[0]?.href), teamId: str(at.teamId), value: String(v) });
+      if (rows.length >= 5) break;
+    }
+  }
+  return { key: def.key, label: def.label, rows };
+}
+
 const day = (d: Date) => `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}`;
 
 export class EspnSports {
@@ -183,6 +205,54 @@ export class EspnSports {
     const l = leagueById(leagueId);
     if (!l || !l.standings) return { league: leagueId, columns: [], groups: [] };
     return this.cache.get(`sports:st:${l.id}`, 600_000, async () => normalizeStandings(await this.json(`${V2}/sports/${l.sport}/${l.slug}/standings`), l));
+  }
+  /** season stat leaders: ESPN byathlete sorted per stat (US sports), or the core leaders feed (soccer) */
+  async leaders(leagueId: string): Promise<LeagueLeaders> {
+    const l = leagueById(leagueId);
+    if (!l) throw new Error('unknown league');
+    return this.cache.get(`sports:leaders:${l.id}`, 900_000, async () => {
+      if (l.sport === 'soccer') return { league: l.id, boards: await this.soccerLeaders(l) };
+      const defs = leaderDefs(l);
+      const boards = await Promise.all(
+        defs.map(async (d) => {
+          try {
+            return normalizeLeaders(await this.json(`https://site.web.api.espn.com/apis/common/v3/sports/${l.sport}/${l.slug}/statistics/byathlete?limit=12&sort=${encodeURIComponent(`${d.cat}.${d.stat}:desc`)}`), d);
+          } catch {
+            return { key: d.key, label: d.label, rows: [] } as LeaderBoard;
+          }
+        }),
+      );
+      return { league: l.id, boards: boards.filter((b) => b.rows.length) };
+    });
+  }
+  private async soccerLeaders(l: League): Promise<LeaderBoard[]> {
+    const nowD = new Date(this.now());
+    const y = nowD.getUTCFullYear();
+    const euro = !['usa.1', 'mex.1'].includes(l.slug);
+    const season = euro ? (nowD.getUTCMonth() >= 6 ? y : y - 1) : y;
+    let j: J | undefined;
+    for (const yr of [season, season - 1]) {
+      j = await this.json(`https://sports.core.api.espn.com/v2/sports/soccer/leagues/${l.slug}/seasons/${yr}/types/1/leaders`).catch(() => undefined);
+      if (arr(j?.categories).some((c) => arr(c.leaders).length)) break;
+    }
+    const want: [string, string][] = [['goalsLeaders', 'Goals'], ['assistsLeaders', 'Assists']];
+    const idOf = (ref: unknown) => /\/(?:athletes|teams)\/(\d+)/.exec(String(ref ?? ''))?.[1];
+    return Promise.all(
+      want.map(async ([name, label]): Promise<LeaderBoard> => {
+        const cat = arr(j?.categories).find((c) => c.name === name);
+        const top = arr(cat?.leaders).slice(0, 5);
+        const rows = await Promise.all(
+          top.map(async (e, i): Promise<LeaderRow> => {
+            const id = idOf(e.athlete?.$ref);
+            const tid = idOf(e.team?.$ref);
+            const ref = typeof e.athlete?.$ref === 'string' ? e.athlete.$ref.replace(/^http:/, 'https:') : undefined;
+            const a: J = ref ? await this.json(ref).catch(() => ({})) : {};
+            return { rank: i + 1, name: String(a.displayName ?? a.fullName ?? ''), headshot: id ? `https://a.espncdn.com/i/headshots/soccer/players/full/${id}.png` : undefined, teamLogo: tid ? `https://a.espncdn.com/i/teamlogos/soccer/500/${tid}.png` : undefined, teamId: tid, value: String(Math.round(Number(e.value ?? 0))) };
+          }),
+        );
+        return { key: name, label, rows: rows.filter((r) => r.name) };
+      }),
+    ).then((b) => b.filter((x) => x.rows.length));
   }
   async news(leagueId: string): Promise<SportNewsItem[]> {
     const l = leagueById(leagueId);

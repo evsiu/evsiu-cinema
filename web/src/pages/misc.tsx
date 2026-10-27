@@ -9,7 +9,7 @@ import { matchesAll, PageFind } from '../components/PageFind';
 import { Art, ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { pageKeys } from '../data/pages';
-import { SportsHub } from './sportsHub';
+import { LeagueDirectory } from './sportsDirectory';
 import { SportsWatch, useSportsWatch } from './sportsWatch';
 import { multiviewIdFor } from '../../../shared/live/guide';
 import type { LiveChannel, RecordingsData } from '../../../shared/types';
@@ -91,7 +91,7 @@ export function SportsPage() {
         <FocusSection focusKey="SPORTS-view" className="sg-seg glass-seg sp-views" row>
           {(['watch', 'scores'] as const).map((v) => (
             <Focusable key={v} focusKey={`SPORTS-view-${v}`} className={`seg${view === v ? ' on' : ''}`} selected={view === v} onEnter={() => choose(v)} testId={`sports-view-${v}`}>
-              {v === 'watch' ? <>Watch{watch.onNow.length > 0 && <span className="sw-badge">{watch.onNow.length} live</span>}</> : 'Scores & standings'}
+              {v === 'watch' ? <>Watch{watch.onNow.length > 0 && <span className="sw-badge">{watch.onNow.length} live</span>}</> : 'Leagues'}
             </Focusable>
           ))}
         </FocusSection>
@@ -109,7 +109,7 @@ export function SportsPage() {
         </FocusSection>
       </div>
       {view === 'scores' ? (
-        <SportsHub channels={guide.data} />
+        <LeagueDirectory />
       ) : (
         <SportsWatch guide={guide.data} rec={rec.data} events={data} reload={() => { guide.reload(); rec.reload(); }} />
       )}

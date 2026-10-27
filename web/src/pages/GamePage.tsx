@@ -213,7 +213,7 @@ export function GamePage() {
   return (
     <div className="page game-page" data-testid="game-page">
       <header className="gp-hero" style={{ ['--a' as string]: col(away, '3a4a6b'), ['--h' as string]: col(home, '6b3a4a') }}>
-        <Focusable className="chip sm gp-back" focusKey="GP-back" onEnter={() => nav('/sports')} testId="game-back"><Icon name="back" size={16} /> {league.short}</Focusable>
+        <Focusable className="chip sm gp-back" focusKey="GP-back" onEnter={() => nav(`/sports/league/${encodeURIComponent(league.id)}`)} testId="game-back"><Icon name="back" size={16} /> {league.short}</Focusable>
         <div className="gp-board">
           {side(away, 'l')}
           <div className="gp-mid">

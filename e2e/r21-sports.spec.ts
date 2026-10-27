@@ -11,15 +11,24 @@ async function signIn(page: Page) {
   await expect(page.getByTestId('home')).toBeVisible();
 }
 
+async function openLeague(page: Page, id: string, tab: 'overview' | 'scores' | 'standings' | 'leaders' | 'news' = 'scores') {
+  await page.goto('/sports');
+  await page.getByTestId('sports-view-scores').click();
+  await page.getByTestId(`league-${id}`).click();
+  await expect(page.getByTestId('league-page')).toBeVisible();
+  if (tab !== 'overview') await page.getByTestId(`league-tab-${tab}`).click();
+}
+
 test('hub: leagues, scores with team badges, day strip, empty-day message', async ({ page }) => {
   await signIn(page);
   await page.goto('/sports');
   await page.getByTestId('sports-view-scores').click();
-  await expect(page.getByTestId('sports-hub')).toBeVisible();
+  await expect(page.getByTestId('sports-leagues')).toBeVisible();
   await expect(page.getByTestId('league-nfl')).toBeVisible();
+  await openLeague(page, 'nfl', 'overview');
   await expect(page.locator('.sg-card').first()).toBeVisible();
   await expect(page.locator('.sg-card .tb').first()).toBeVisible();
-  await page.getByTestId('league-nba').click();
+  await openLeague(page, 'nba');
   await page.getByTestId('day-2').click();
   await expect(page.locator('.sg-card.k-pre').first()).toBeVisible();
   await page.getByTestId('day--2').click();
@@ -28,23 +37,19 @@ test('hub: leagues, scores with team badges, day strip, empty-day message', asyn
 
 test('every sport shape renders: a field (F1), a fight card (UFC), a tennis draw, soccer', async ({ page }) => {
   await signIn(page);
-  await page.goto('/sports');
-  await page.getByTestId('sports-view-scores').click();
-  await page.getByTestId('league-f1').click();
+  await openLeague(page, 'f1');
   await expect(page.locator('.sg-field li').first()).toBeVisible();
-  await page.getByTestId('league-ufc').click();
+  await openLeague(page, 'ufc');
   await expect(page.locator('.sg-bouts li').first()).toBeVisible();
-  await page.getByTestId('league-atp').click();
+  await openLeague(page, 'atp');
   await expect(page.locator('.sg-bouts li').first()).toBeVisible();
-  await page.getByTestId('league-eng.1').click();
+  await openLeague(page, 'eng.1');
   await expect(page.locator('.sg-card .sg-side').first()).toBeVisible();
 });
 
 test('spoiler-free hides scores in the hub; turning it off shows them', async ({ page }) => {
   await signIn(page);
-  await page.goto('/sports');
-  await page.getByTestId('sports-view-scores').click();
-  await page.getByTestId('league-nba').click();
+  await openLeague(page, 'nba');
   await page.getByTestId('day--1').click();
   await expect(page.locator('.sg-card.k-post .sg-score').first()).toHaveText('·');
   await page.getByTestId('spoiler-toggle').click();
@@ -53,9 +58,7 @@ test('spoiler-free hides scores in the hub; turning it off shows them', async ({
 
 test('game page: opens from a score, shows the panels, follow a team, it is first in Scores and highlighted in Standings', async ({ page }) => {
   await signIn(page);
-  await page.goto('/sports');
-  await page.getByTestId('sports-view-scores').click();
-  await page.getByTestId('league-nba').click();
+  await openLeague(page, 'nba');
   await page.getByTestId('spoiler-toggle').click(); // scores shown
   await page.getByTestId('day--1').click();
   await page.locator('.sg-card').first().click();
@@ -69,17 +72,16 @@ test('game page: opens from a score, shows the panels, follow a team, it is firs
   await page.locator('[data-testid^="follow-"]').first().click();
   await expect(page.locator('[data-testid^="follow-"]').first()).toContainText('Following');
   await page.getByTestId('game-back').click();
+  await page.getByTestId('league-tab-scores').click();
   await page.getByTestId('day--1').click();
   await expect(page.getByText('Your teams')).toBeVisible();
-  await page.getByTestId('sports-tab-standings').click();
+  await page.getByTestId('league-tab-standings').click();
   await expect(page.locator('.st-row.fav')).toHaveCount(1);
 });
 
 test('game page honours spoiler-free: scores, plays and box score stay hidden until revealed', async ({ page }) => {
   await signIn(page);
-  await page.goto('/sports');
-  await page.getByTestId('sports-view-scores').click();
-  await page.getByTestId('league-nba').click();
+  await openLeague(page, 'nba');
   await page.getByTestId('day--1').click();
   await page.locator('.sg-card').first().click();
   await expect(page.getByTestId('spoiler-note')).toBeVisible();
@@ -90,16 +92,16 @@ test('game page honours spoiler-free: scores, plays and box score stay hidden un
 
 test('standings and headlines tabs', async ({ page }) => {
   await signIn(page);
-  await page.goto('/sports');
-  await page.getByTestId('sports-view-scores').click();
-  await page.getByTestId('league-eng.1').click();
-  await page.getByTestId('sports-tab-standings').click();
+  await openLeague(page, 'eng.1', 'standings');
   await expect(page.locator('.st-row').first()).toBeVisible();
-  await page.getByTestId('sports-tab-news').click();
+  await page.getByTestId('league-tab-news').click();
   await expect(page.getByTestId('news-0')).toBeVisible();
   // a league without a table has no Standings tab
-  await page.getByTestId('league-f1').click();
-  await expect(page.getByTestId('sports-tab-standings')).toHaveCount(0);
+  await page.goBack();
+  await openLeague(page, 'ufc', 'overview');
+  await expect(page.getByTestId('league-tab-standings')).toHaveCount(0);
+  await openLeague(page, 'atp', 'overview');
+  await expect(page.getByTestId('league-tab-standings')).toHaveCount(0);
 });
 
 test('kids profile sees no scores', async ({ page }) => {
@@ -111,8 +113,7 @@ test('kids profile sees no scores', async ({ page }) => {
   {
     await kid.click();
     await expect(page.getByTestId('home')).toBeVisible();
-    await page.goto('/sports');
-    await page.getByTestId('sports-view-scores').click();
+    await openLeague(page, 'nba', 'scores');
     await expect(page.getByTestId('sports-empty')).toBeVisible();
   }
 });
@@ -134,9 +135,7 @@ test('Live: category rail filters the guide and channels; segmented tabs still s
 
 test('team page: from the game page and from Standings; schedule, results, follow', async ({ page }) => {
   await signIn(page);
-  await page.goto('/sports');
-  await page.getByTestId('sports-view-scores').click();
-  await page.getByTestId('league-nba').click();
+  await openLeague(page, 'nba');
   await page.getByTestId('day--1').click();
   await page.locator('.sg-card').first().click();
   await page.locator('[data-testid^="team-link-"]').first().click();
@@ -148,10 +147,8 @@ test('team page: from the game page and from Standings; schedule, results, follo
   await page.locator('[data-testid^="tp-game-"]').first().click();
   await expect(page.getByTestId('game-page')).toBeVisible();
   // from a Standings row
-  await page.goto('/sports');
-  await page.getByTestId('sports-view-scores').click();
-  await page.getByTestId('league-nba').click();
-  await page.getByTestId('sports-tab-standings').click();
+  await openLeague(page, 'nba');
+  await page.getByTestId('league-tab-standings').click();
   await page.locator('.st-row').first().click();
   await expect(page.getByTestId('team-page')).toBeVisible();
 });
@@ -188,10 +185,23 @@ test('Sports → Watch: live sports channels, coming up with Record, recordings;
     await expect(page.getByText(/Recording “/).first()).toBeVisible();
   }
   await page.getByTestId('sports-view-scores').click();
-  await expect(page.getByTestId('sports-hub')).toBeVisible();
+  await expect(page.getByTestId('sports-leagues')).toBeVisible();
   await page.getByTestId('sports-view-watch').click();
   await expect(page.getByTestId('sports-watch')).toBeVisible();
   // a live channel card plays the channel
   await page.locator('[data-testid^="sw-ch-"], [data-testid^="event-"]').first().click();
   await expect(page).toHaveURL(/\/play\//);
+});
+
+test('league pages: hero, leaders and the Olympics page', async ({ page }) => {
+  await signIn(page);
+  await openLeague(page, 'nba', 'overview');
+  await expect(page.getByTestId('mini-table')).toBeVisible();
+  await page.getByTestId('league-tab-leaders').click();
+  await expect(page.getByTestId('leaders').locator('.lg-leader').first()).toBeVisible();
+  await page.goto('/sports');
+  await page.getByTestId('sports-view-scores').click();
+  await page.getByTestId('league-olympics').click();
+  await expect(page.getByTestId('olympics-page')).toBeVisible();
+  await expect(page.getByTestId('oly-countdown')).toBeVisible();
 });

@@ -67,6 +67,8 @@ const MyListPage = route(loadMisc, 'MyListPage');
 const SportsPage = route(loadMisc, 'SportsPage');
 const GamePage = route(() => import('./pages/GamePage'), 'GamePage');
 const TeamPage = route(() => import('./pages/TeamPage'), 'TeamPage');
+const LeaguePage = route(() => import('./pages/leaguePage'), 'LeaguePage');
+const OlympicsPage = route(() => import('./pages/olympics'), 'OlympicsPage');
 // round 5: profiles / invites / settings sections and Live TV are their own chunks
 const loadProfiles5 = () => import('./pages/profiles5');
 const loadLive = () => import('./pages/live');
@@ -181,6 +183,8 @@ function Shell() {
             <Route path="/movies" element={<KindPage kind="movie" />} />
             <Route path="/shows" element={<KindPage kind="show" />} />
             <Route path="/sports" element={<SportsPage />} />
+            <Route path="/sports/league/:id" element={<LeaguePage />} />
+            <Route path="/sports/olympics" element={<OlympicsPage />} />
             <Route path="/sports/game/:league/:id" element={<GamePage />} />
             <Route path="/sports/team/:league/:id" element={<TeamPage />} />
             <Route path="/live" element={<LivePage />} />

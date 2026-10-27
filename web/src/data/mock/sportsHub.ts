@@ -1,6 +1,6 @@
 // Demo data for the Sports hub: deterministic per league + day, every sport family (team match, ranked field, fight card,
 // tennis draw), live / final / upcoming by the clock. Invented clubs and athletes; badges are drawn from the team colour.
-import { leagueById, standingColumns, type FieldEntry, type GameState, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type TeamPage } from '../../../../shared/sports';
+import { leagueById, leaderDefs, standingColumns, type LeagueLeaders, type FieldEntry, type GameState, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type TeamPage } from '../../../../shared/sports';
 
 const hash = (s: string) => {
   let h = 2166136261;
@@ -103,7 +103,7 @@ export function mockStandings(leagueId: string): Standings {
   const mk = (ts: T[]) => {
     const recs = ts.map((t) => ({ t, w: 3 + Math.floor(r() * 8), lo: Math.floor(r() * 8), tie: Math.floor(r() * 2) })).sort((x, y) => y.w - x.w || x.lo - y.lo);
     return recs.map(({ t, w, lo, tie }, i) => {
-      const vals: Record<string, string> = { wins: String(w), losses: String(lo), ties: String(tie), gamesPlayed: String(w + lo + tie), winPercent: (w / Math.max(1, w + lo)).toFixed(3).replace(/^0/, ''), gamesBehind: i === 0 ? '–' : String(((recs[0]!.w - w + lo - recs[0]!.lo) / 2).toFixed(1).replace(/\.0$/, '')), streak: `${r() > 0.5 ? 'W' : 'L'}${1 + Math.floor(r() * 4)}`, pointDifferential: `${i < 3 ? '+' : '-'}${Math.floor(r() * 30)}`, points: String(w * 3 + tie), otLosses: String(Math.floor(r() * 3)) };
+      const vals: Record<string, string> = { wins: String(w), losses: String(lo), ties: String(tie), gamesPlayed: String(w + lo + tie), winPercent: (w / Math.max(1, w + lo)).toFixed(3).replace(/^0/, ''), gamesBehind: i === 0 ? '–' : String(((recs[0]!.w - w + lo - recs[0]!.lo) / 2).toFixed(1).replace(/\.0$/, '')), streak: `${r() > 0.5 ? 'W' : 'L'}${1 + Math.floor(r() * 4)}`, pointDifferential: `${i < 3 ? '+' : '-'}${Math.floor(r() * 30)}`, points: String(w * 3 + tie), otLosses: String(Math.floor(r() * 3)), pts: String(w * 25 + tie * 3) };
       return { rank: i + 1, teamId: t[1], team: side(t), values: Object.fromEntries(columns.map((c) => [c.key, vals[c.key] ?? '–'])) };
     });
   };
@@ -119,6 +119,18 @@ export function mockSportsNews(leagueId: string, now = Date.now()): SportNewsIte
     `${t[2]![0]} rookie turns heads with a record-setting debut`, `Trade talk heats up around the ${l.short} deadline`, `Five things we learned from this week in the ${l.short}`,
   ];
   return lines.map((h, i) => ({ id: `${l.id}-n${i}`, headline: h, summary: 'A quick read on what changed this week and what to watch next.', published: new Date(now - (i + 1) * 2.4 * 3600_000).toISOString(), byline: 'evsiu Sports Desk' }));
+}
+
+export function mockLeaders(leagueId: string): LeagueLeaders {
+  const l = leagueById(leagueId) ?? leagueById('nba')!;
+  const pool = teamsFor(l.id);
+  const defs = l.sport === 'soccer' ? [{ key: 'goalsLeaders', label: 'Goals', cat: '', stat: '' }, { key: 'assistsLeaders', label: 'Assists', cat: '', stat: '' }] : leaderDefs(l);
+  const boards = defs.map((d, di) => {
+    const r = rng(`ld:${l.id}:${d.key}`);
+    let v = 24 + Math.floor(r() * 20) + di;
+    return { key: d.key, label: d.label, rows: Array.from({ length: 5 }, (_, i) => { v -= 1 + Math.floor(r() * 3); const t = pool[Math.floor(r() * pool.length)]!; return { rank: i + 1, name: `${'JMTDKAR'[(i + di) % 7]}. ${['Okafor', 'Lind', 'Halvorsen', 'Ferrante', 'Moreau', 'Tanaka', 'Castellan'][(i * 3 + di) % 7]}`, team: t[1], teamId: t[1], value: String(Math.max(1, v)) }; }) };
+  });
+  return { league: l.id, boards };
 }
 
 // ---------- game page demo ----------

@@ -35,13 +35,15 @@ export const LEAGUES: League[] = [
   L('soccer', 'ita.1', 'Serie A', 'Italian Serie A', 'Soccer'),
   L('soccer', 'fra.1', 'Ligue 1', 'French Ligue 1', 'Soccer'),
   L('soccer', 'uefa.champions', 'Champions League', 'UEFA Champions League', 'Soccer'),
+  L('soccer', 'uefa.europa', 'Europa League', 'UEFA Europa League', 'Soccer'),
+  L('soccer', 'mex.1', 'Liga MX', 'Mexican Liga MX', 'Soccer'),
   L('basketball', 'wnba', 'WNBA', "Women's National Basketball Association", 'Basketball'),
   L('football', 'college-football', 'College Football', 'NCAA Football', 'College'),
   L('basketball', 'mens-college-basketball', 'College Hoops', "NCAA Men's Basketball", 'College'),
   L('basketball', 'womens-college-basketball', "Women's Hoops", "NCAA Women's Basketball", 'College'),
-  L('racing', 'f1', 'Formula 1', 'Formula 1', 'Racing', 'field', false),
-  L('racing', 'nascar-premier', 'NASCAR', 'NASCAR Cup Series', 'Racing', 'field', false),
-  L('racing', 'irl', 'IndyCar', 'IndyCar Series', 'Racing', 'field', false),
+  L('racing', 'f1', 'Formula 1', 'Formula 1', 'Racing', 'field', true),
+  L('racing', 'nascar-premier', 'NASCAR', 'NASCAR Cup Series', 'Racing', 'field', true),
+  L('racing', 'irl', 'IndyCar', 'IndyCar Series', 'Racing', 'field', true),
   L('mma', 'ufc', 'UFC', 'Ultimate Fighting Championship', 'Combat', 'card', false),
   L('golf', 'pga', 'PGA Tour', 'PGA Tour', 'Golf & Tennis', 'field', false),
   L('tennis', 'atp', 'ATP', 'ATP Tour', 'Golf & Tennis', 'card', false),
@@ -121,6 +123,8 @@ export function standingColumns(sport: string): StandingColumn[] {
       ];
     case 'hockey':
       return [{ key: 'gamesPlayed', label: 'GP', title: 'Games played' }, { key: 'wins', label: 'W', title: 'Wins' }, { key: 'losses', label: 'L', title: 'Losses' }, { key: 'otLosses', label: 'OTL', title: 'Overtime losses' }, { key: 'points', label: 'Pts', title: 'Points' }, { key: 'streak', label: 'Strk', title: 'Streak' }];
+    case 'racing':
+      return [{ key: 'pts', label: 'Pts', title: 'Championship points' }, { key: 'wins', label: 'Wins', title: 'Race wins' }];
     case 'football':
       return [{ key: 'wins', label: 'W', title: 'Wins' }, { key: 'losses', label: 'L', title: 'Losses' }, { key: 'ties', label: 'T', title: 'Ties' }, { key: 'winPercent', label: 'Pct', title: 'Win percentage' }, { key: 'pointDifferential', label: 'Diff', title: 'Point differential' }, { key: 'streak', label: 'Strk', title: 'Streak' }];
     default:
@@ -196,4 +200,56 @@ export function channelForBroadcast<T extends ChanLike>(broadcast: string | unde
     if (hit) return hit;
   }
   return undefined;
+}
+
+// ---------- league pages (round 26): theme, stat leaders ----------
+export interface LeagueTheme { a: string; b: string; tagline: string }
+const THEME: Record<string, LeagueTheme> = {
+  nfl: { a: '#013369', b: '#d50a0a', tagline: 'Every snap, every Sunday' },
+  nba: { a: '#1d428a', b: '#c8102e', tagline: 'Hardwood, highlights and the race to June' },
+  mlb: { a: '#041e42', b: '#bf0d3e', tagline: 'Pitch by pitch, the long season' },
+  nhl: { a: '#0b2a4a', b: '#6cb4ee', tagline: 'Fast, physical, Stanley Cup bound' },
+  wnba: { a: '#c8102e', b: '#ff7a1a', tagline: 'The best women’s basketball on the planet' },
+  'eng.1': { a: '#3d195b', b: '#00ff85', tagline: 'Twenty clubs, one title' },
+  'usa.1': { a: '#0a2240', b: '#e4002b', tagline: 'Major League Soccer' },
+  'esp.1': { a: '#8a1538', b: '#ffb400', tagline: 'La Liga' },
+  'ger.1': { a: '#c8102e', b: '#111111', tagline: 'Bundesliga' },
+  'ita.1': { a: '#024494', b: '#12a5a8', tagline: 'Serie A' },
+  'fra.1': { a: '#091c3e', b: '#dae025', tagline: 'Ligue 1' },
+  'uefa.champions': { a: '#0a1a4d', b: '#4f7bff', tagline: 'Europe’s biggest nights' },
+  'uefa.europa': { a: '#f26a00', b: '#1b1b2f', tagline: 'UEFA Europa League' },
+  'mex.1': { a: '#006847', b: '#ce1126', tagline: 'Liga MX' },
+  'college-football': { a: '#7a1f1f', b: '#d4a017', tagline: 'Saturdays in the fall' },
+  'mens-college-basketball': { a: '#1a3a7a', b: '#ff6a13', tagline: 'Madness starts in November' },
+  'womens-college-basketball': { a: '#4a1e6e', b: '#ff6a13', tagline: 'Women’s college hoops' },
+  f1: { a: '#e10600', b: '#15151e', tagline: 'Twenty-four rounds at the limit' },
+  'nascar-premier': { a: '#f2c200', b: '#1a1a1a', tagline: 'Cup Series' },
+  irl: { a: '#0b4f9c', b: '#e4002b', tagline: 'IndyCar Series' },
+  ufc: { a: '#d20a0a', b: '#111111', tagline: 'Fight cards and rankings' },
+  pga: { a: '#0d5c2e', b: '#b7d84b', tagline: 'PGA Tour' },
+  atp: { a: '#1a5a2c', b: '#c9e265', tagline: 'ATP Tour' },
+  wta: { a: '#5b2a86', b: '#c9e265', tagline: 'WTA Tour' },
+  olympics: { a: '#0081c8', b: '#f4c300', tagline: 'Five rings, one world' },
+};
+export const leagueTheme = (id: string): LeagueTheme => THEME[id] ?? { a: '#26324a', b: '#4aa3ff', tagline: '' };
+
+export interface LeaderRow { rank: number; name: string; headshot?: string; team?: string; teamLogo?: string; teamId?: string; value: string }
+export interface LeaderBoard { key: string; label: string; rows: LeaderRow[] }
+export interface LeagueLeaders { league: string; boards: LeaderBoard[]; season?: string }
+export interface LeaderDef { key: string; label: string; cat: string; stat: string }
+const D = (label: string, cat: string, stat: string): LeaderDef => ({ key: `${cat}.${stat}`, label, cat, stat });
+/** which stat boards a league page shows (ESPN byathlete category.stat names); soccer reads the core API instead */
+export function leaderDefs(league: League): LeaderDef[] {
+  switch (league.id) {
+    case 'nba': case 'wnba': case 'mens-college-basketball': case 'womens-college-basketball':
+      return [D('Points', 'offensive', 'avgPoints'), D('Rebounds', 'general', 'avgRebounds'), D('Assists', 'offensive', 'avgAssists'), D('Steals', 'defensive', 'avgSteals'), D('Blocks', 'defensive', 'avgBlocks')];
+    case 'nfl': case 'college-football':
+      return [D('Passing yards', 'passing', 'passingYards'), D('Rushing yards', 'rushing', 'rushingYards'), D('Receiving yards', 'receiving', 'receivingYards'), D('Total touchdowns', 'scoring', 'totalTouchdowns'), D('Sacks', 'defensive', 'sacks'), D('Tackles', 'defensive', 'totalTackles')];
+    case 'nhl':
+      return [D('Points', 'offensive', 'points'), D('Goals', 'offensive', 'goals'), D('Assists', 'offensive', 'assists'), D('Saves', 'defensive', 'saves')];
+    case 'mlb':
+      return [D('Home runs', 'batting', 'homeRuns'), D('Hits', 'batting', 'hits'), D('RBI', 'batting', 'RBIs'), D('Stolen bases', 'batting', 'stolenBases'), D('Strikeouts', 'pitching', 'strikeouts'), D('Wins', 'pitching', 'wins')];
+    default:
+      return [];
+  }
 }
