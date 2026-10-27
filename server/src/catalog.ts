@@ -1259,7 +1259,7 @@ export class LiveCatalog {
     const serial = process.env.EVSIU_PLAY_SERIAL === '1';
     const segsP: ReturnType<JellyfinAdapter['segments']> | null = serial ? null : this.jf.segments(s.token, itemId);
     const liveP = isLive ? this.liveTv.liveInfo({ token: s.token, userId: s.userId, isKids: s.profile.isKids }, item.Id!).catch(() => undefined) : undefined;
-    const liveUp = isLive && o.extra !== 'trailer' ? this.liveDirect?.(item.Name ?? '') : undefined;
+    const liveUp = isLive ? this.liveDirect?.(item.Name ?? '') : undefined;
     const askInfo = (start: number) =>
       this.jf.playbackInfo(s.token, s.userId, itemId!, {
         live: isLive, startSec: start, audioIndex, subtitleIndex: o.subtitleIndex ?? -1, caps, maxBitrate: maxBitrateMbps && Number.isFinite(maxBitrateMbps) ? Math.round(maxBitrateMbps * 1e6) : undefined, mediaSourceId: chosenSourceId,
@@ -1391,6 +1391,9 @@ export class LiveCatalog {
   /** channel name → its own HLS URL (set by app.ts when the iptv-org playlist is on) */
   liveDirect?: (name: string) => string | undefined;
   liveBad?: (name: string) => void;
+  liveAlts?: (name: string) => string[];
+  /** play token → the live URL that actually answered (after a failover) */
+  readonly liveChosen = new Map<string, string>();
   private liveStreams = new Map<string, string>();
   /** active plays per profile (play session → last report) for the per-profile stream limit */
   private activeStreams = new Map<string, Map<string, number>>();

@@ -11,6 +11,7 @@ import type { LiveChannel, LiveProgram, RecordingsData } from '../../../shared/t
 import { useApp, useData } from '../app/context';
 import { proc } from '../art/procedural';
 import { Icon } from '../components/Icon';
+import { LivePreviewStrip } from '../components/LivePreviewStrip';
 import { matchesAll, PageFind } from '../components/PageFind';
 import { Art, EmptyState, ErrorNote, Modal, ProgressBar, Spinner } from '../components/ui';
 import { Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
@@ -90,6 +91,7 @@ export function LivePage() {
       {!data && !error && <Spinner />}
       {data && data.length === 0 && <p className="empty" data-testid="live-no-channels">No channels yet. Add an HDHomeRun or an M3U playlist in Jellyfin → Live TV, with an XMLTV or Schedules Direct guide.</p>}
       {data && data.length > 0 && channels.length === 0 && tab !== 'recordings' && <p className="empty" data-testid="live-find-empty">No channel matches{find ? ` “${find}”` : ' these filters'}.</p>}
+      {data && data.length > 0 && tab !== 'recordings' && !find && !group && !favOnly && <LivePreviewStrip channels={data} />}
       {data && data.length > 0 && tab === 'guide' && channels.length > 0 && <GuideGrid channels={channels} onOpen={(ch, p) => setSheet({ ch, p })} />}
       {data && tab === 'channels' && <ChannelsView channels={channels} />}
       {tab === 'recordings' && <RecordingsView version={version} onChanged={bump} />}

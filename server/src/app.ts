@@ -171,6 +171,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       iptv = org;
       catalog.liveDirect = (name) => org.urlFor(name);
       catalog.liveBad = (name) => org.markBad(name);
+      catalog.liveAlts = (name) => org.altsFor(name);
       (app as unknown as { iptvOrg?: IptvOrg }).iptvOrg = org;
       app.get('/iptv/playlist.m3u', async (req, reply) => {
         if (!org.allows((req.query as { k?: string }).k)) return reply.code(404).send('not found');
@@ -908,12 +909,36 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const target = allowedUpstream(unb64u(req.params.u.replace(/\.[a-z0-9]{1,5}$/i, '')));
     if (!target) return reply.code(400).send({ error: 'link not allowed' });
     catalog.streamActive(s, pt.playSessionId);
-    let up: Response;
-    try {
-      up = await fetchImpl(target, { headers: { 'user-agent': 'Mozilla/5.0 (evsiu-cinema live relay)', accept: '*/*', ...(typeof req.headers.range === 'string' && /^bytes=[\d,\s-]+$/.test(req.headers.range) ? { range: req.headers.range } : {}) }, redirect: 'follow', signal: AbortSignal.timeout(15_000) });
-    } catch {
-      if (target.toString() === pt.liveUrl) catalog.liveBad?.(pt.liveName ?? '');
-      return reply.code(504).send({ error: 'The channel didn’t answer', code: 'upstream_timeout' });
+    const get = (u: URL, ms: number) => fetchImpl(u, { headers: { 'user-agent': 'Mozilla/5.0 (evsiu-cinema live relay)', accept: '*/*', ...(typeof req.headers.range === 'string' && /^bytes=[\d,\s-]+$/.test(req.headers.range) ? { range: req.headers.range } : {}) }, redirect: 'follow', signal: AbortSignal.timeout(ms) });
+    // the channel's main playlist: if its stream is slow or dead, the next stream of the same channel takes over and is
+    // remembered for this play (segments and later polls follow the playlist that answered)
+    const isMain = target.toString() === pt.liveUrl;
+    let up: Response | undefined;
+    if (isMain) {
+      const order = [catalog.liveChosen.get(req.params.tok) ?? pt.liveUrl, ...(catalog.liveAlts?.(pt.liveName ?? '') ?? [])].filter((u, i, a) => a.indexOf(u) === i);
+      for (const cand of order) {
+        const cu = allowedUpstream(cand);
+        if (!cu) continue;
+        try {
+          const r = await get(cu, order.length > 1 ? 8_000 : 15_000);
+          if (r.ok) {
+            up = r;
+            catalog.liveChosen.set(req.params.tok, cand);
+            if (catalog.liveChosen.size > 500) catalog.liveChosen.delete(catalog.liveChosen.keys().next().value as string);
+            break;
+          }
+        } catch { /* next stream */ }
+      }
+      if (!up) {
+        catalog.liveBad?.(pt.liveName ?? '');
+        return reply.code(504).send({ error: 'The channel didn’t answer', code: 'upstream_timeout' });
+      }
+    } else {
+      try {
+        up = await get(target, 15_000);
+      } catch {
+        return reply.code(504).send({ error: 'The channel didn’t answer', code: 'upstream_timeout' });
+      }
     }
     if (!up.ok && up.status !== 206) return reply.code(up.status === 404 || up.status === 410 ? 404 : 502).send({ error: `The channel answered ${up.status}` });
     const ct = up.headers.get('content-type');

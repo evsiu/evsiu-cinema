@@ -224,6 +224,9 @@ export class IptvOrg {
   /** the relay couldn't read this channel's playlist: use Jellyfin for it for a few minutes */
   markBad(name: string, ms = 5 * 60_000): void { this.bad.set(name.trim().toLowerCase(), Date.now() + ms); }
   private urls?: { src: string; map: Map<string, string> };
+  private altMap = new Map<string, string[]>();
+  /** other live streams of the same channel, tried by the relay when the first doesn't answer */
+  altsFor(name: string): string[] { return this.altMap.get(name.trim().toLowerCase()) ?? []; }
   private bad = new Map<string, number>();
   status(): IptvStatus { return { ...this.st }; }
   playlistUrl(): string { return `${this.cfg.selfUrl}/iptv/playlist.m3u?k=${this.key()}`; }
@@ -304,11 +307,12 @@ export class IptvOrg {
       const live = limitChannels(
         pool.flatMap((e) => {
           const url = [e.url, ...(e.alts ?? [])].find((u) => alive.has(u));
-          return url ? [{ ...e, url, alts: undefined }] : [];
+          return url ? [{ ...e, url, alts: [e.url, ...(e.alts ?? [])].filter((u) => u !== url && alive.has(u)) }] : [];
         }),
         this.cfg.maxChannels,
       );
       if (live.length === 0 && this.m3u) throw new Error('no stream answered; keeping the previous playlist');
+      this.altMap = new Map(live.filter((e) => e.alts?.length).map((e) => [e.name.trim().toLowerCase(), e.alts!]));
       this.m3u = buildM3u(live.map((e) => ({ ...e, logo: e.logo ? this.proxyLogo(e.logo) : undefined })));
       mkdirSync(this.dir, { recursive: true });
       writeFileSync(join(this.dir, 'playlist.m3u'), this.m3u);

@@ -1,0 +1,100 @@
+// "Live now" strip on the Live page: your starred channels as small muted live pictures. Select a tile to open the
+// channel full screen. Streams start only while the strip is on screen and stop when it leaves or the page closes;
+// at most 2 on a phone and 4 elsewhere (the same decoder budget as Multiview).
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { multiviewMax } from '../../../shared/quality/caps';
+import type { LiveChannel, PlaybackSession } from '../../../shared/types';
+import { useApp } from '../app/context';
+import { Focusable, FocusSection } from '../nav/spatial';
+import { attachStream } from '../player/hls';
+
+const isPhone = () => typeof matchMedia !== 'undefined' && matchMedia('(max-width: 760px)').matches;
+
+function PreviewVideo({ session }: { session: PlaybackSession }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [live, setLive] = useState(false);
+  useEffect(() => {
+    const v = ref.current;
+    if (!v) return;
+    const on = () => setLive(true);
+    v.addEventListener('playing', on);
+    const detach = attachStream(v, session.url, session.protocol, { onFatal: () => setLive(false), onLoadError: () => setLive(false) });
+    void v.play().catch(() => undefined);
+    return () => {
+      v.removeEventListener('playing', on);
+      detach();
+      v.removeAttribute('src');
+      v.load();
+    };
+  }, [session]);
+  return <video ref={ref} className={`lps-video${live ? ' on' : ''}`} muted autoPlay playsInline data-testid="lps-video" />;
+}
+
+export function LivePreviewStrip({ channels, heading = 'your starred channels', starredOnly = true }: { channels: LiveChannel[]; heading?: string; starredOnly?: boolean }) {
+  const { source } = useApp();
+  const nav = useNavigate();
+  const box = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  const [sessions, setSessions] = useState<Record<string, PlaybackSession>>({});
+  const max = Math.min(isPhone() ? 2 : 4, multiviewMax(source.caps().cls));
+  const favs = (starredOnly ? channels.filter((c) => c.favorite) : channels).slice(0, max);
+  const key = favs.map((c) => c.id).join(',');
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return setVisible(true);
+    const io = new IntersectionObserver(([e]) => setVisible(!!e?.isIntersecting && !document.hidden), { threshold: 0.2 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [key]);
+
+  useEffect(() => {
+    if (!visible || !favs.length) return;
+    let alive = true;
+    const started: PlaybackSession[] = [];
+    void Promise.all(
+      favs.map((c) =>
+        source.startPlayback(c.id, {}).then(
+          (s) => {
+            started.push(s);
+            return [c.id, s] as const;
+          },
+          () => null,
+        ),
+      ),
+    ).then((r) => {
+      if (alive) setSessions(Object.fromEntries(r.filter((x): x is readonly [string, PlaybackSession] => !!x)));
+      else for (const s of started) void source.reportPlayback(s, 0, 'stop').catch(() => undefined);
+    });
+    return () => {
+      alive = false;
+      setSessions({});
+      for (const s of started) void source.reportPlayback(s, 0, 'stop').catch(() => undefined);
+    };
+  }, [visible, key]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!favs.length) return null;
+  return (
+    <section className="lps" ref={box} data-testid="live-preview-strip" aria-label="Your channels, live now">
+      <h2 className="lps-title">Live now <span className="muted">· {heading}</span></h2>
+      <FocusSection focusKey="LPS" className="lps-row" row>
+        {favs.map((c, i) => {
+          const now = c.programs.find((p) => Date.parse(p.start) <= Date.now() && Date.parse(p.end) > Date.now());
+          return (
+            <Focusable key={c.id} focusKey={`LPS-${i}`} className="lps-tile" onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} label={`${c.name}${now ? `, now ${now.title}` : ''}`} testId={`lps-${c.id}`}>
+              <div className="lps-pic">
+                {sessions[c.id] && <PreviewVideo session={sessions[c.id]!} />}
+                <span className="lps-badge">LIVE</span>
+              </div>
+              <div className="lps-meta">
+                <span className="lps-name">{c.name}</span>
+                {now && <span className="lps-now muted">{now.title}</span>}
+              </div>
+            </Focusable>
+          );
+        })}
+      </FocusSection>
+    </section>
+  );
+}

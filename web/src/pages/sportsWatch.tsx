@@ -2,6 +2,7 @@
 // what starts soon (with a Record button), your recordings and timers, and replays / fixtures from the Sportarr library.
 // A channel counts as sports by its category, its name or what it is airing (shared/sports.ts isSportsChannel); nothing here
 // is stored: the guide, DVR and library are the same sources the Live and Home pages read.
+import { LivePreviewStrip } from '../components/LivePreviewStrip';
 import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../app/context';
@@ -67,6 +68,7 @@ export function SportsWatch({ guide, rec, events, reload }: { guide?: LiveChanne
     );
   return (
     <div className="sw" data-testid="sports-watch">
+      {w.onNow.length > 0 && <LivePreviewStrip channels={w.onNow.map((x) => x.c)} starredOnly={false} heading="games on now" />}
       {w.onNow.length > 0 && (
         <FocusSection focusKey="SW-live" className="row" row testId="sw-live">
           <div className="row-head"><h2 className="row-title">On now <span className="sw-count">{w.onNow.length}</span></h2></div>
