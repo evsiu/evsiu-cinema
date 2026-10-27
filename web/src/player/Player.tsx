@@ -690,6 +690,11 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
       // head start for a slow line lives on the NAS (server-side warming), not here.
       detachHls = attachStream(v, session.url, 'hls', {
         startSec: session.startSec,
+        // live channels: start on the best rendition (the LAN is far faster than hls.js's 500 kbps first guess), sit a few
+        // segments behind the live edge so one slow segment doesn't empty the buffer, and give slow origins time
+        ...(session.live
+          ? { config: { abrEwmaDefaultEstimate: 20_000_000, startLevel: -1, capLevelToPlayerSize: false, liveSyncDurationCount: 5, liveMaxLatencyDurationCount: 14, maxBufferLength: 40, manifestLoadingTimeOut: 15_000, levelLoadingTimeOut: 15_000, fragLoadingTimeOut: 25_000, fragLoadingMaxRetry: 4, liveBackBufferLength: 20 } }
+          : {}),
         onHls: (h) => {
           hls.current = h;
           w.__evsiuHlsInstance = h;

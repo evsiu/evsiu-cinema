@@ -36,3 +36,36 @@ describe('live relay', () => {
     expect(allowedUpstream('https://cdn.test/x.m3u8')?.hostname).toBe('cdn.test');
   });
 });
+
+import { SegmentCache, segmentUrls } from '../../server/src/livehls';
+
+describe('segment cache', () => {
+  it('serves a prefetched segment without a second fetch, and joins an in-flight one', async () => {
+    let calls = 0;
+    const c = new SegmentCache(async (u) => {
+      calls++;
+      await new Promise((r) => setTimeout(r, 10));
+      return { buf: Buffer.from(u), type: 'video/mp2t' };
+    });
+    c.prefetch('https://x.test/a.ts');
+    c.prefetch('https://x.test/a.ts');
+    expect((await c.get('https://x.test/a.ts'))?.buf.toString()).toBe('https://x.test/a.ts');
+    expect((await c.get('https://x.test/a.ts'))?.type).toBe('video/mp2t');
+    expect(calls).toBe(1);
+    expect(await c.get('https://x.test/never.ts')).toBeNull();
+  });
+  it('expires old entries', async () => {
+    let t = 0;
+    const c = new SegmentCache(async () => ({ buf: Buffer.alloc(10), type: 't' }), 1e6, 1000, () => t);
+    c.prefetch('https://x.test/a.ts');
+    await c.get('https://x.test/a.ts');
+    t = 5000;
+    c.prefetch('https://x.test/b.ts');
+    await c.get('https://x.test/b.ts');
+    expect(c.size()).toBe(1);
+  });
+  it('lists media segments of a media playlist but nothing for a master', () => {
+    expect(segmentUrls('#EXTM3U\n#EXTINF:2,\ns1.ts\n#EXTINF:2,\ns2.ts', 'https://x.test/p/i.m3u8')).toEqual(['https://x.test/p/s1.ts', 'https://x.test/p/s2.ts']);
+    expect(segmentUrls('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlow.m3u8', 'https://x.test/m.m3u8')).toEqual([]);
+  });
+});

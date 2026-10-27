@@ -75,3 +75,64 @@ export function rewritePlaylist(text: string, base: string, link: (absolute: str
 }
 
 export const looksLikePlaylist = (contentType: string | null, head: string): boolean => /mpegurl|m3u/i.test(contentType ?? '') || head.trimStart().startsWith('#EXTM3U');
+
+/** Small in-memory segment cache: playlists trigger a read-ahead of the newest segments, so the player's request is
+ *  answered from RAM (a slow origin's 1–2 s first byte no longer starves a 2–4 s segment). 64 MB, 90 s. */
+export class SegmentCache {
+  private ready = new Map<string, { buf: Buffer; type: string; at: number }>();
+  private inflight = new Map<string, Promise<{ buf: Buffer; type: string } | null>>();
+  private bytes = 0;
+  constructor(private fetchSeg: (url: string) => Promise<{ buf: Buffer; type: string } | null>, private maxBytes = 64 * 1024 * 1024, private ttlMs = 90_000, private now = () => Date.now()) {}
+
+  private evict(): void {
+    const t = this.now();
+    for (const [k, v] of this.ready) {
+      if (t - v.at > this.ttlMs || this.bytes > this.maxBytes) {
+        this.ready.delete(k);
+        this.bytes -= v.buf.length;
+      }
+    }
+  }
+  /** start fetching a segment in the background (idempotent) */
+  prefetch(url: string): void {
+    if (this.ready.has(url) || this.inflight.has(url)) return;
+    void this.load(url);
+  }
+  private load(url: string): Promise<{ buf: Buffer; type: string } | null> {
+    const p = this.fetchSeg(url)
+      .catch(() => null)
+      .then((r) => {
+        this.inflight.delete(url);
+        if (r && r.buf.length <= 24 * 1024 * 1024) {
+          this.ready.set(url, { ...r, at: this.now() });
+          this.bytes += r.buf.length;
+          this.evict();
+        }
+        return r;
+      });
+    this.inflight.set(url, p);
+    return p;
+  }
+  /** cached or in-flight bytes, or null when this segment isn't being fetched */
+  async get(url: string): Promise<{ buf: Buffer; type: string } | null> {
+    const hit = this.ready.get(url);
+    if (hit) return hit;
+    const fl = this.inflight.get(url);
+    return fl ? fl : null;
+  }
+  size(): number { return this.ready.size; }
+}
+
+/** the media (non-playlist) URIs of a rewritten-or-original media playlist, newest last */
+export function segmentUrls(text: string, base: string): string[] {
+  const out: string[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const l = raw.trim();
+    if (!l || l.startsWith('#')) continue;
+    if (/\.m3u8?(\?|$)/i.test(l)) return [];
+    try {
+      out.push(new URL(l, base).toString());
+    } catch { /* skip */ }
+  }
+  return out;
+}

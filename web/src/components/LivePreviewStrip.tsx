@@ -6,7 +6,9 @@ import { useNavigate } from 'react-router-dom';
 import { multiviewMax } from '../../../shared/quality/caps';
 import type { LiveChannel, PlaybackSession } from '../../../shared/types';
 import { useApp } from '../app/context';
+import { proc } from '../art/procedural';
 import { Focusable, FocusSection } from '../nav/spatial';
+import { Art } from './ui';
 import { attachStream } from '../player/hls';
 
 const isPhone = () => typeof matchMedia !== 'undefined' && matchMedia('(max-width: 760px)').matches;
@@ -84,6 +86,7 @@ export function LivePreviewStrip({ channels, heading = 'your starred channels', 
           return (
             <Focusable key={c.id} focusKey={`LPS-${i}`} className="lps-tile" onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} label={`${c.name}${now ? `, now ${now.title}` : ''}`} testId={`lps-${c.id}`}>
               <div className="lps-pic">
+                <div className="lps-logo"><Art image={c.logo ?? proc(c.logoSeed, c.name, 'logo')} w={240} /></div>
                 {sessions[c.id] && <PreviewVideo session={sessions[c.id]!} />}
                 <span className="lps-badge">LIVE</span>
               </div>

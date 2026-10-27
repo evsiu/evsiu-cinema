@@ -40,7 +40,7 @@ import { execFile } from 'node:child_process';
 import { registerApkRoutes } from '../../clients/server/apk-routes';
 import { registerPreviews, type PreviewService } from './previews';
 import { brotliCompressSync, constants as zc, gzipSync } from 'node:zlib';
-import { allowedUpstream, looksLikePlaylist, relayPath, rewritePlaylist, unb64u } from './livehls';
+import { allowedUpstream, looksLikePlaylist, relayPath, rewritePlaylist, SegmentCache, segmentUrls, unb64u } from './livehls';
 import { AccessVerifier, accessConfigFromEnv, crossSiteWrite, hostAllowList, loggerOptions, securityHeaders, streamUpstreamUrl } from './hardening';
 
 /**
@@ -901,6 +901,13 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (req.method === 'OPTIONS') return reply.code(204).header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS').send();
   });
   // live TV direct path (server/src/livehls.ts): the channel's own HLS, relayed and rewritten, no Jellyfin transcode
+  const segCache = new SegmentCache(async (u) => {
+    const tu = allowedUpstream(u);
+    if (!tu) return null;
+    const r = await fetchImpl(tu, { headers: { 'user-agent': 'Mozilla/5.0 (evsiu-cinema live relay)', accept: '*/*' }, redirect: 'follow', signal: AbortSignal.timeout(20_000) });
+    if (!r.ok) return null;
+    return { buf: Buffer.from(await r.arrayBuffer()), type: r.headers.get('content-type') ?? 'video/mp2t' };
+  });
   const liveRelay = async (req: FastifyRequest<{ Params: { tok: string; u: string } }>, reply: FastifyReply) => {
     const pt = catalog.playTokens.get(req.params.tok, true);
     const s = pt ? catalog.sessions.get(pt.sid) : undefined;
@@ -909,6 +916,19 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const target = allowedUpstream(unb64u(req.params.u.replace(/\.[a-z0-9]{1,5}$/i, '')));
     if (!target) return reply.code(400).send({ error: 'link not allowed' });
     catalog.streamActive(s, pt.playSessionId);
+    if (target.toString() !== pt.liveUrl && !/\.m3u8?$/i.test(target.pathname)) {
+      const hit = await segCache.get(target.toString());
+      if (hit) {
+        const range = typeof req.headers.range === 'string' ? /^bytes=(\d*)-(\d*)$/.exec(req.headers.range) : null;
+        reply.header('content-type', hit.type).header('accept-ranges', 'bytes').header('cache-control', 'public, max-age=60');
+        if (range && (range[1] || range[2])) {
+          const start = range[1] ? Number(range[1]) : Math.max(0, hit.buf.length - Number(range[2]));
+          const end = range[1] && range[2] ? Math.min(Number(range[2]), hit.buf.length - 1) : hit.buf.length - 1;
+          if (start <= end && start < hit.buf.length) return reply.code(206).header('content-range', `bytes ${start}-${end}/${hit.buf.length}`).send(hit.buf.subarray(start, end + 1));
+        }
+        return reply.send(hit.buf);
+      }
+    }
     const get = (u: URL, ms: number) => fetchImpl(u, { headers: { 'user-agent': 'Mozilla/5.0 (evsiu-cinema live relay)', accept: '*/*', ...(typeof req.headers.range === 'string' && /^bytes=[\d,\s-]+$/.test(req.headers.range) ? { range: req.headers.range } : {}) }, redirect: 'follow', signal: AbortSignal.timeout(ms) });
     // the channel's main playlist: if its stream is slow or dead, the next stream of the same channel takes over and is
     // remembered for this play (segments and later polls follow the playlist that answered)
@@ -947,6 +967,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       const text = await up.text();
       if (!looksLikePlaylist(ct, text)) return reply.code(502).send({ error: 'Not a playlist' });
       const finalUrl = up.url || target.toString();
+      for (const su of segmentUrls(text, finalUrl).slice(-4)) segCache.prefetch(su);
       return reply
         .header('content-type', 'application/vnd.apple.mpegurl')
         .header('cache-control', 'no-store')
