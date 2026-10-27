@@ -1427,6 +1427,19 @@ export class MockSource implements CinemaSource {
     return out;
   }
 
+  async removeFromNas(titleId: string): Promise<{ title: string; removed: number; freedBytes: number; errors: string[] }> {
+    await this.lat();
+    const me = this.admin.requireAdmin(this.adminActor);
+    const { plan, byTmdb } = this.janitorPlanNow();
+    const m = titleId.match(/^tmdb-(movie|tv)-(\d+)$/);
+    const t = m ? byTmdb.get(`${m[1]}:${m[2]}`) : undefined;
+    if (!t) throw new Error('That title isn’t on the NAS');
+    const size = plan.onNas.filter((x) => x.tmdbId === t.tmdbId).reduce((n, x) => n + x.sizeBytes, 0);
+    this.catalog.set(t.id, { ...t, availability: { state: 'ondemand' }, seasons: t.seasons?.map((q) => ({ ...q, availability: { state: 'ondemand' as const }, episodes: q.episodes.map((e) => ({ ...e, availability: { state: 'ondemand' as const } })) })) });
+    this.admin.log(me, 'janitor.manual.remove', t.id, true, { sizeBytes: size });
+    return { title: t.title, removed: 1, freedBytes: size, errors: [] };
+  }
+
   /** the title page's "Leaves the NAS …" line */
   private nasLeavesFor(t: TitleDetail): TitleDetail['nasLeaves'] {
     if (!t.tmdbId || !isOnNas(t)) return undefined;

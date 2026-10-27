@@ -442,6 +442,9 @@ export class LiveSource implements CinemaSource {
   janitor(): Promise<JanitorStatus> {
     return this.call(API.adminJanitor);
   }
+  removeFromNas(titleId: string): Promise<{ title: string; removed: number; freedBytes: number; errors: string[] }> {
+    return this.call(API.adminJanitorRemove, { method: 'POST', body: JSON.stringify({ titleId }) });
+  }
   runJanitor(): Promise<JanitorRunView> {
     return this.call(API.adminJanitorRun, { method: 'POST', body: '{}' });
   }

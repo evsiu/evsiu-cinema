@@ -78,6 +78,8 @@ export const API = {
   /** ephemeral library (server/src/janitor.ts): what is on the NAS, when it leaves, and a manual clean-up */
   adminJanitor: '/api/admin/janitor',
   adminJanitorRun: '/api/admin/janitor/run',
+  /** remove one title from the NAS now: body { titleId } */
+  adminJanitorRemove: '/api/admin/janitor/remove',
   twoFactor: '/api/2fa',
   twoFactorSetup: '/api/2fa/setup',
   twoFactorConfirm: '/api/2fa/confirm',

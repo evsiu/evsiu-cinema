@@ -1880,7 +1880,23 @@ export function StorageSection() {
   const [err, setErr] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [drop, setDrop] = useState<{ titleId: string; title: string; sizeBytes: number } | null>(null);
   if (!profile?.isAdmin || !source.janitor) return null;
+  const removeOne = async () => {
+    if (!drop || !source.removeFromNas) return;
+    setBusy(true);
+    try {
+      const r = await run(() => source.removeFromNas!(drop.titleId));
+      setDrop(null);
+      toast(r.errors.length ? r.errors[0]! : `Removed ${r.title} · freed ${fmtBytes(r.freedBytes)}`, r.errors.length ? "err" : "ok");
+      bump();
+      load();
+    } catch (e) {
+      toast((e as Error).message, "err");
+    } finally {
+      setBusy(false);
+    }
+  };
   const load = () =>
     void run(() => source.janitor!())
       .then((x) => {
@@ -1947,11 +1963,29 @@ export function StorageSection() {
                   {x.why} — {x.leavesAt ? `leaves ${leavesPhrase(Date.parse(x.leavesAt), now)}` : "stays for now"}
                 </span>
                 <span className="mono small muted">{fmtBytes(x.sizeBytes)}</span>
+                {x.titleId && source.removeFromNas && (
+                  <Focusable className="btn btn-pill btn-sm" label={`Remove ${x.title} from the NAS`} onEnter={() => setDrop({ titleId: x.titleId!, title: x.title, sizeBytes: x.sizeBytes })} testId="storage-remove">
+                    Remove
+                  </Focusable>
+                )}
               </li>
             ))}
           </ul>
         </>
       )}
+      <Modal open={!!drop} onClose={() => setDrop(null)} title={`Remove ${drop?.title ?? ""} from the NAS?`} focusKey="REMOVE-ONE">
+        <p className="muted">
+          This deletes its files ({drop ? fmtBytes(drop.sizeBytes) : ""}) from the NAS and from Radarr / Sonarr, and it won’t be fetched again until someone requests it. Everyone’s place in it is kept.
+        </p>
+        <FocusSection focusKey="REMOVE-ONE-ACT" className="modal-actions" row>
+          <Focusable className="btn btn-pill" onEnter={() => setDrop(null)}>
+            Keep
+          </Focusable>
+          <Focusable className="btn btn-pill btn-danger" onEnter={() => void (busy ? undefined : removeOne())} testId="storage-remove-confirm">
+            {busy ? "Removing…" : "Remove"}
+          </Focusable>
+        </FocusSection>
+      </Modal>
       <Modal open={confirm} onClose={() => setConfirm(false)} title="Clean up the NAS now?" focusKey="JANITOR">
         <p className="muted">
           {st?.plan.length

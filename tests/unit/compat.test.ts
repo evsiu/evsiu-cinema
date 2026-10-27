@@ -81,7 +81,11 @@ describe('JS APIs for Chromium 85', () => {
     const hits: string[] = [];
     for (const f of files) {
       const code = readFileSync(f, 'utf8');
-      for (const [name, re] of forbidden) if (re.test(code)) hits.push(`${f}: ${name}`);
+      for (const [name, re] of forbidden) {
+        // structuredClone comes from DiceBear's core; shared/structured-clone-polyfill.ts (marker in the bundle) supplies it on old engines
+        if (name === 'structuredClone' && /\.structuredClone\s*=[^=]/.test(code)) continue;
+        if (re.test(code)) hits.push(`${f}: ${name}`);
+      }
     }
     expect(hits).toEqual([]);
   });

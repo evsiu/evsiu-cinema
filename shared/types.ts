@@ -929,6 +929,8 @@ export interface CinemaSource {
   /** ephemeral library (admin): what is on the NAS and when it leaves; run a clean-up now */
   janitor?(): Promise<JanitorStatus>;
   runJanitor?(): Promise<JanitorRunView>;
+  /** remove one title (all copies, files included) from the NAS now */
+  removeFromNas?(titleId: string): Promise<{ title: string; removed: number; freedBytes: number; errors: string[] }>;
   auditLog(): Promise<AuditEntry[]>;
   twoFactorStatus(): Promise<TwoFactorStatus>;
   startTwoFactor(): Promise<TwoFactorSetup>;

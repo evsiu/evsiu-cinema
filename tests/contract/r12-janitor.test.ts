@@ -272,6 +272,23 @@ describe('series: two profiles at different episodes', () => {
   });
 });
 
+describe('manual "Remove from NAS"', () => {
+  it('deletes one title everywhere (files + import exclusion), is admin only and audited', async () => {
+    arrs.state.movies.push(fakeArrMovie(61, HARBOR, 'Quiet Harbor', Date.now() - HOUR, 6e9));
+    expect((await app.inject({ method: 'POST', url: '/api/admin/janitor/remove', headers: H(kids), payload: { titleId: `tmdb-movie-${HARBOR}` } })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'POST', url: '/api/admin/janitor/remove', headers: H(), payload: { titleId: 'nope' } })).statusCode).toBe(400);
+    const n = arrs.calls.length;
+    const res = await app.inject({ method: 'POST', url: '/api/admin/janitor/remove', headers: H(), payload: { titleId: `tmdb-movie-${HARBOR}` } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ title: 'Quiet Harbor', removed: 1, freedBytes: 6e9, errors: [] });
+    expect(writes(n)).toEqual(['radarr DELETE /api/v3/movie/61?deleteFiles=true&addImportExclusion=true']);
+    expect(arrs.state.movies).toEqual([]);
+    expect(audit('janitor.manual.delete-movie')[0]).toMatchObject({ target: `tmdb-movie-${HARBOR}`, ok: true });
+    // a title that isn't on the NAS is a 404, not a silent success
+    await expect(jan.removeTitle('movie', HARBOR, { id: J.IDS.edison, name: 'Edison' })).rejects.toMatchObject({ status: 404 });
+  });
+});
+
 describe('safety', () => {
   it('files outside the root folders (personal data, sports) are never touched', async () => {
     arrs.state.movies.push({ ...fakeArrMovie(31, 777001, 'Holiday Videos', Date.now() - 30 * DAY), path: '/media/photos/Holiday', movieFile: { id: 310, movieId: 31, path: '/media/photos/Holiday/v.mkv', relativePath: 'v.mkv', size: 1, dateAdded: new Date(Date.now() - 30 * DAY).toISOString() } });

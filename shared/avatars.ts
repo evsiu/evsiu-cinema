@@ -3,6 +3,7 @@
 // per style (ids d-<style>-<seed>, stable), and a studio for customising one: any style, seed, colours, parts (ids c-<style>.<options>).
 // A stored id that no longer exists (the old movie-poster avatars) falls back to a stable default chosen from the profile's name.
 // Artwork per style is by its designer under the licence in its definition (https://www.dicebear.com/licenses/); the code is MIT.
+import './structured-clone-polyfill';
 import { Avatar, OptionsDescriptor, Style } from '@dicebear/core';
 import { AVATAR_STYLES, type AvatarStyleInfo } from './avatar-styles';
 

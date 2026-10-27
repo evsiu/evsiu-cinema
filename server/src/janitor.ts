@@ -408,6 +408,61 @@ export class Janitor {
     if (out.done || out.errors.length || out.held) this.d.log?.('janitor run', { mode: out.mode, trigger, done: out.done, freedBytes: out.freedBytes, errors: out.errors, held: out.held });
   }
 
+  /**
+   * Remove one title from the NAS now (an admin's choice, not the schedule): delete it in every Radarr / Sonarr that has it
+   * (files included, and an import exclusion so a list doesn't fetch it again), drop the Jellyfin items, make it requestable
+   * again in Seerr and refresh. Works in any janitor mode; it is always audited.
+   */
+  async removeTitle(kind: 'movie' | 'tv', tmdbId: number, actor: { id: string; name: string; ip?: string }): Promise<{ title: string; removed: number; freedBytes: number; errors: string[] }> {
+    if (!this.enabled) throw new HttpError(409, 'Radarr / Sonarr are not configured');
+    const who = { actor: actor.id, actorName: actor.name, ip: actor.ip };
+    const target = tmdbTitleId(kind, tmdbId);
+    const { movies, series } = await this.inputs();
+    const hits = kind === 'movie' ? movies.filter((m) => m.tmdbId === tmdbId) : series.filter((x) => x.tmdbId === tmdbId);
+    if (!hits.length) throw new HttpError(404, 'That title isn’t on the NAS');
+    const inst = new Map(this.d.instances.map((i) => [i.name, i]));
+    const out = { title: hits[0]!.title, removed: 0, freedBytes: 0, errors: [] as string[] };
+    for (const h of hits) {
+      const i = inst.get(h.app);
+      if (!i) continue;
+      const size = 'sizeBytes' in h ? h.sizeBytes : (h as JanitorSeriesInput).files?.reduce((n, f) => n + f.sizeBytes, 0) ?? 0;
+      try {
+        if (kind === 'movie') await this.call(i.e, 'DELETE', `/api/v3/movie/${h.arrId}`, { deleteFiles: true, addImportExclusion: true });
+        else await this.call(i.e, 'DELETE', `/api/v3/series/${h.arrId}`, { deleteFiles: true, addImportListExclusion: true });
+        out.removed++;
+        out.freedBytes += size;
+        this.d.audit.add({ ...who, action: `janitor.manual.${kind === 'movie' ? 'delete-movie' : 'delete-series'}`, target, ok: true, detail: { app: h.app, arrId: h.arrId, sizeBytes: size } });
+      } catch (e) {
+        out.errors.push(`${h.app}: ${(e as Error).message}`);
+        this.d.audit.add({ ...who, action: `janitor.manual.${kind === 'movie' ? 'delete-movie' : 'delete-series'}`, target, ok: false, detail: { app: h.app, error: (e as Error).message } });
+      }
+    }
+    if (!out.removed) return out;
+    // the same follow-ups as a scheduled removal, once no other arr (the 4K one) still has a copy
+    const after = await this.inputs().catch(() => ({ movies: [] as JanitorMovieInput[], series: [] as JanitorSeriesInput[] }));
+    const still = kind === 'movie' ? after.movies.some((m) => m.tmdbId === tmdbId) : after.series.some((x) => x.tmdbId === tmdbId);
+    if (!still) {
+      if (this.d.removeJellyfinItems) {
+        try {
+          const items = await this.d.removeJellyfinItems({ kind, tmdbId, whole: true });
+          this.d.audit.add({ ...who, action: 'janitor.jellyfin.delete', target, ok: true, detail: { items } });
+        } catch (e) {
+          out.errors.push(`Jellyfin: ${(e as Error).message.slice(0, 200)}`);
+          this.d.audit.add({ ...who, action: 'janitor.jellyfin.delete', target, ok: false, detail: { error: (e as Error).message.slice(0, 200) } });
+        }
+      }
+      await this.resetSeerr({ kind, tmdbId, title: out.title }, who, { errors: out.errors } as JanitorRunView);
+    }
+    try {
+      await this.d.refreshLibrary(kind);
+    } catch (e) {
+      out.errors.push(`Jellyfin scan: ${(e as Error).message}`);
+    }
+    this.d.afterRemoval([`${kind}:${tmdbId}`]);
+    this.cached = null;
+    return out;
+  }
+
   /** the schedule: first run after JANITOR_FIRST_MIN, then every JANITOR_EVERY_MIN */
   start(): void {
     if (this.started || this.cfg.mode === 'off' || !this.enabled) return;
@@ -455,5 +510,12 @@ export function registerJanitorRoutes(app: FastifyInstance, jan: Janitor, d: Jan
     const s = d.adminSession(req);
     d.limit('janitor', s.userId);
     return jan.run('manual', { id: s.userId, name: s.profile.name, ip: d.ip(req) });
+  });
+  app.post(API.adminJanitorRemove, async (req) => {
+    const s = d.adminSession(req);
+    d.limit('janitor', s.userId);
+    const id = parseTitleId(String((req.body as { titleId?: unknown } | undefined)?.titleId ?? ''));
+    if (!id || id.src !== 'tmdb') throw new HttpError(400, 'Pick a title');
+    return jan.removeTitle(id.kind, id.tmdbId, { id: s.userId, name: s.profile.name, ip: d.ip(req) });
   });
 }
