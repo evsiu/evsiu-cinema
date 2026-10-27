@@ -25,9 +25,19 @@ export const HLS_DEFAULTS: Partial<HlsConfig> = { maxBufferLength: 60, maxMaxBuf
 /** Chrome / Edge / Firefox-class engines: since Chrome 142 canPlayType answers "maybe" for HLS, but its built-in HLS
  *  demuxer rejects live TS streams with DEMUXER_ERROR_COULD_NOT_PARSE (endless "Reconnecting…"). hls.js (MSE) is the
  *  reliable path there; Safari (macOS / iOS / iPadOS) keeps its native HLS. */
+let forcedHlsJs = false;
+/** a native-HLS play failed here (no picture / refused): every later session on this page goes through hls.js */
+export function forceHlsJs(): void {
+  forcedHlsJs = true;
+}
 export function preferHlsJs(): boolean {
   if (typeof navigator === 'undefined' || typeof window === 'undefined') return false;
+  const w0 = window as unknown as { MediaSource?: unknown; ManagedMediaSource?: unknown };
+  if (forcedHlsJs && (w0.MediaSource !== undefined || w0.ManagedMediaSource !== undefined)) return true;
   const ua = navigator.userAgent;
+  // iPhone: native HLS refused the Jellyfin TS playlists outright (MEDIA_ERR_SRC_NOT_SUPPORTED before the first segment) while
+  // iPad took them; iOS 17.1+ has the Managed Media Source, which hls.js drives like MSE everywhere else
+  if (/iPhone|iPod/.test(ua) && typeof (window as unknown as { ManagedMediaSource?: unknown }).ManagedMediaSource !== 'undefined') return true;
   const apple = /iPhone|iPad|iPod/.test(ua) || (/Safari\//.test(ua) && !/Chrome\/|Chromium\/|Edg\/|OPR\/|Android/.test(ua));
   const mse = typeof (window as unknown as { MediaSource?: unknown }).MediaSource !== 'undefined';
   return !apple && mse;

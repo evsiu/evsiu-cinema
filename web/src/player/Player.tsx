@@ -19,7 +19,7 @@ import { PrepareView } from './PrepareView';
 import type { Stamped } from '../../../shared/prepare-budget';
 import { isChannelKey, LiveBar, useZap } from './LiveBar';
 import { fastLoad, preloadHls } from './warmup';
-import { attachStream, needsHlsJs } from './hls';
+import { attachStream, forceHlsJs, needsHlsJs } from './hls';
 import { diagnoseStream } from './diagnose';
 import { fourKOffer } from '../../../shared/quality/path';
 import { handOffToNative, hasNativePlayer } from '../native/bridge';
@@ -132,7 +132,7 @@ export default function PlayerPage() {
           if (!alive.current) return;
           try {
             // a refusal or decode error means this device can't take what it was sent: next session is H.264-only, and stays so
-            if (/refused|decode|unsupported/i.test(reason)) avcOnly.current = true;
+            if (/refused|decode|unsupported/i.test(reason)) (avcOnly.current = true, forceHlsJs());
             const s = await source.startPlayback(id!, { episodeId, startSec: pos, extra: extra === 'event' || extra === 'live' ? undefined : extra, lane, avc: avcOnly.current || undefined });
             if (!alive.current) return;
             recoveryLog({ step: 'new-session', reason, pos });
@@ -457,13 +457,8 @@ export default function PlayerPage() {
           />
         </div>
       )}
-      {reconnecting && (phase === 'playing' || phase === 'loading' || phase === 'resume') && (
-        <div className="toasts vp-reconnect" style={{ top: '5.5rem', bottom: 'auto' }}>
-          <div className="toast glass glass-dark" role="status" aria-live="polite" data-testid="reconnecting" title={reconnecting}>
-            <span className="avail-mark mark-info" aria-hidden="true" />
-            Reconnecting…
-          </div>
-        </div>
+      {reconnecting && (phase === 'playing' || phase === 'resume') && (
+        <div className="vp-loading" data-testid="reconnecting" title={reconnecting}><GlassLoader size={72} label="Loading" /></div>
       )}
     </div>
   );
@@ -890,9 +885,45 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     setControls(true);
     clearTimeout(hideTimer.current);
     hideTimer.current = setTimeout(() => {
-      if (video.current && !video.current.paused) (setControls(false), setMore(false));
+      if (!video.current || video.current.paused) return;
+      // a menu the pointer is resting on stays; otherwise the bar, its overflow menu, the quality / audio / … panel and the strip go together
+      if (document.querySelector('.vp-panel:hover, .vp-strip:hover, .vp-buttons:hover, .modal')) return showControlsRef.current();
+      setControls(false);
+      setMore(false);
+      setPanel(null);
+      setStrip(false);
     }, 4000);
   }, []);
+  const showControlsRef = useRef<() => void>(() => undefined);
+  showControlsRef.current = showControls;
+
+  // one system for every extra tab (quality, audio, subtitles, speed, info, episodes, the strip, the overflow menu): it closes when
+  // the tab is hidden or the app leaves the foreground, on Escape, on a tap / click outside it, and on rotate / fullscreen
+  const closeMenus = useCallback(() => {
+    setPanel(null);
+    setStrip(false);
+    setMore(false);
+  }, []);
+  useEffect(() => {
+    const hidden = () => document.hidden && closeMenus();
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && closeMenus();
+    document.addEventListener('visibilitychange', hidden);
+    window.addEventListener('pagehide', closeMenus);
+    window.addEventListener('blur', closeMenus);
+    window.addEventListener('orientationchange', closeMenus);
+    document.addEventListener('fullscreenchange', closeMenus);
+    document.addEventListener('webkitfullscreenchange', closeMenus);
+    window.addEventListener('keydown', key);
+    return () => {
+      document.removeEventListener('visibilitychange', hidden);
+      window.removeEventListener('pagehide', closeMenus);
+      window.removeEventListener('blur', closeMenus);
+      window.removeEventListener('orientationchange', closeMenus);
+      document.removeEventListener('fullscreenchange', closeMenus);
+      document.removeEventListener('webkitfullscreenchange', closeMenus);
+      window.removeEventListener('keydown', key);
+    };
+  }, [closeMenus]);
 
   // the element follows the level smoothly (no clicks); a new session / element starts at it directly
   const volApplied = useRef<HTMLVideoElement | null>(null);
@@ -1391,7 +1422,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   };
 
   return (
-    <div ref={rootEl} className={`vp${controls || !playing || panel || strip ? ' show' : ''}${strip ? ' strip-open' : ''}${session.live ? ' is-live' : ''}`} onClick={showControls} data-testid="video-player">
+    <div ref={rootEl} className={`vp${controls || !playing || panel || strip ? ' show' : ''}${strip ? ' strip-open' : ''}${session.live ? ' is-live' : ''}`} onClick={(e) => { if (!(e.target as HTMLElement).closest('.vp-panel, .vp-strip, .vp-buttons, .vp-top, .vp-more, .modal, .vp-skip-wrap, .vp-next')) closeMenus(); showControls(); }} data-testid="video-player">
       {useAvPlay ? (
         // Samsung AVPlay renders on the TV's video plane under the page; this element marks where (hole-punched)
         <object ref={avObject} type="application/avplayer" className="vp-video vp-avplay" data-testid="avplayer" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />

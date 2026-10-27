@@ -2865,3 +2865,4 @@ html.kbd .remote-btn.is-focused {
 .vp-freeze { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; z-index: 0; background: #000; }
 
 .vp-loading { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; z-index: 2; }
+.player-page > .vp-loading { position: fixed; z-index: 30; }

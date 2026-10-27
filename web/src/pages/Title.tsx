@@ -149,7 +149,26 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   const handoff = useRef<{ id: string; on: boolean }>({ id: '', on: false });
   if (handoff.current.id !== t.id) handoff.current = { id: t.id, on: previewPosition(t.id, 5000) !== undefined };
   const pvAllowed = previewsAllowed(settings.autoplayPreviews);
-  const pvOn = useFocusDwell(heroRef, handoff.current.on ? 0 : TITLE_DELAY_MS, pvAllowed);
+  const dwellOn = useFocusDwell(heroRef, handoff.current.on ? 0 : TITLE_DELAY_MS, pvAllowed);
+  // touch screens (phone / tablet) have no hover and no D-pad focus, so the dwell never fires there: the trailer simply starts
+  // a moment after the page opens, and stops when the page scrolls the hero away or the tab is hidden (TrailerPreview)
+  const [touchOn, setTouchOn] = useState(false);
+  useEffect(() => {
+    setTouchOn(false);
+    if (!pvAllowed || typeof matchMedia === 'undefined' || !matchMedia('(hover: none)').matches) return;
+    const k = setTimeout(() => setTouchOn(true), handoff.current.on ? 0 : TITLE_DELAY_MS);
+    const el = heroRef.current;
+    let io: IntersectionObserver | undefined;
+    if (el && typeof IntersectionObserver !== 'undefined') {
+      io = new IntersectionObserver(([e]) => e && !e.isIntersecting && setTouchOn(false), { threshold: 0.2 });
+      io.observe(el);
+    }
+    return () => {
+      clearTimeout(k);
+      io?.disconnect();
+    };
+  }, [t.id, pvAllowed]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pvOn = dwellOn || touchOn;
   // the decision and the server's pre-buffer while the 1 s runs
   useEffect(() => void (pvAllowed && prefetchPreview(source, t, true)), [t.id, pvAllowed]); // eslint-disable-line react-hooks/exhaustive-deps
   const [pvStarted, setPvStarted] = useState(false);

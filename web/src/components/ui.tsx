@@ -66,11 +66,11 @@ export function ProgressBar({ value, className = '' }: { value: number; classNam
   );
 }
 
-// Indeterminate loader: a flat wheel of twelve gradient dots that turns steadily; each dot waxes and wanes like a moon phase
-// as it goes round. Written straight to the SVG per frame (no React re-render); a still wheel when the device asks for
-// reduced motion.
+// Indeterminate loader: a flat wheel of twelve gradient dots with a bright head that runs round it endlessly (a seamless loop).
+// Written straight to the SVG per frame (no React re-render); a still wheel when the device asks for reduced motion.
 const N = 12;
 const RING = Array.from({ length: N }, (_, i) => [Math.sin((i / N) * Math.PI * 2) * 30, -Math.cos((i / N) * Math.PI * 2) * 30] as const);
+const TURN_S = 1.6; // seconds per lap
 
 export function GlassLoader({ size = 48, label = 'Loading' }: { size?: number; label?: string }) {
   const g = useRef<SVGGElement>(null);
@@ -82,18 +82,15 @@ export function GlassLoader({ size = 48, label = 'Loading' }: { size?: number; l
     let raf = 0;
     const t0 = performance.now();
     const draw = (now: number) => {
-      const t = still ? 0 : (now - t0) / 1000;
-      const spin = t * 1.1; // radians per second: one turn in about 5.7 s
-      const c = Math.cos(spin), s = Math.sin(spin);
+      // the dots stay put; a bright head runs round the ring and each dot fades behind it. The brightness is a pure function
+      // of (head - position) mod 1, so lap after lap is the same picture: no loop point to see.
+      const head = still ? 0 : (((now - t0) / 1000 / TURN_S) % 1 + 1) % 1;
       for (let i = 0; i < N; i++) {
-        const x = RING[i]![0] * c - RING[i]![1] * s;
-        const y = RING[i]![0] * s + RING[i]![1] * c;
-        const lit = Math.cos(t * 2.2 + i * 0.52); // -1 … 1: how much of the face is lit
+        const behind = (((head - i / N) % 1) + 1) % 1; // 0 at the head … 1 just ahead of it
+        const k = Math.pow(1 - behind, 1.6); // 1 at the head, fading to 0
         const el = dots[i]!;
-        el.setAttribute('transform', `translate(${x.toFixed(2)} ${y.toFixed(2)})`);
-        const body = el.children[1] as SVGEllipseElement;
-        body.setAttribute('rx', Math.abs(lit * 3.6).toFixed(2));
-        body.setAttribute('class', lit >= 0 ? 'gl-lit' : 'gl-dark');
+        el.setAttribute('transform', `translate(${RING[i]![0].toFixed(2)} ${RING[i]![1].toFixed(2)}) scale(${(0.55 + 0.45 * k).toFixed(3)})`);
+        el.setAttribute('opacity', (0.25 + 0.75 * k).toFixed(3));
       }
       if (!still) raf = requestAnimationFrame(draw);
     };
@@ -113,8 +110,7 @@ export function GlassLoader({ size = 48, label = 'Loading' }: { size?: number; l
         <g ref={g}>
           {Array.from({ length: N }, (_, i) => (
             <g key={i}>
-              <circle r="3.6" className="gl-base" />
-              <ellipse ry="3.6" rx="3.6" className="gl-lit" />
+              <circle r="3.8" className="gl-lit" />
             </g>
           ))}
         </g>
