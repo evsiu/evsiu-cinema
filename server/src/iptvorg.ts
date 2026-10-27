@@ -322,6 +322,13 @@ export class IptvOrg {
       if (!r.ok) throw new Error(`Jellyfin refused the tuner: HTTP ${r.status}`);
       this.log('iptv-org: tuner registered in Jellyfin');
     }
+    // Jellyfin re-reads the M3U only when the guide refreshes: kick that task so a bigger/changed lineup shows up now
+    // instead of at the next daily run (best-effort; the playlist URL is unchanged so nothing else tells Jellyfin).
+    try {
+      const tasks = (await (await this.fetchImpl(`${jfUrl}/ScheduledTasks`, { headers: h })).json()) as { Id: string; Key: string; State?: string }[];
+      const t = tasks.find((x) => x.Key === 'RefreshGuide');
+      if (t && t.State !== 'Running') await this.fetchImpl(`${jfUrl}/ScheduledTasks/Running/${t.Id}`, { method: 'POST', headers: h });
+    } catch { /* best-effort */ }
     for (const epg of this.cfg.epgUrls) {
       if ((cfg.ListingProviders ?? []).some((p) => p.Type === 'xmltv' && p.Path === epg)) continue;
       const r = await this.fetchImpl(`${jfUrl}/LiveTv/ListingProviders`, { method: 'POST', headers: h, body: JSON.stringify({ Type: 'xmltv', Path: epg, EnableAllTuners: true }) });
