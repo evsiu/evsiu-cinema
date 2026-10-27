@@ -57,6 +57,21 @@ export default function PlayerPage() {
   const sessionRef = useRef<PlaybackSession | null>(null);
   sessionRef.current = session;
   const [error, setError] = useState('');
+  // the phone has no console: when playback gives up, tell the server what happened (device, address, recovery steps)
+  useEffect(() => {
+    if (phase !== 'error' || !error) return;
+    const t = setTimeout(() => {
+      const rec = ((w.__evsiuRecovery as { log?: RecoveryLogEntry[] } | undefined)?.log ?? []).slice(-20);
+      const v = document.querySelector('video');
+      void fetch('/api/client-log', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ error, id, page: location.host, online: navigator.onLine, mediaError: v?.error ? { code: v.error.code, message: v.error.message } : null, rec }),
+      }).catch(() => undefined);
+    }, 1500); // after the "why" sentence (diagnoseStream) has been appended
+    return () => clearTimeout(t);
+  }, [phase, error]); // eslint-disable-line react-hooks/exhaustive-deps
   const [events, setEvents] = useState<PrepareEvent[]>([]);
   const [stamps, setStamps] = useState<Stamped[]>([]);
   const [warm, setWarm] = useState<WarmInfo | null>(null);

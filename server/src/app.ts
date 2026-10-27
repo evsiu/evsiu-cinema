@@ -499,7 +499,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     return sportsOk(req) ? espn.news(l).catch(() => []) : [];
   });
   app.get<{ Querystring: { hours?: string } }>(API.live, async (req) => {
-    const g = await catalog.live(session(req), Math.min(48, Math.max(1, Number(req.query.hours ?? 24))));
+    const g = await catalog.live(session(req), Math.min(48, Math.max(0, Number(req.query.hours ?? 24))));
     const org = (app as unknown as { iptvOrg?: IptvOrg }).iptvOrg;
     return org ? g.map((c) => { const grp = org.groupOf(c.name); return grp ? { ...c, group: grp } : c; }) : g;
   });
@@ -597,6 +597,13 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     return catalog.play(s, req.params.id, req.body ?? {});
   });
   app.get<{ Params: { id: string }; Querystring: { rClient?: string } }>('/api/warm/:id', async (req) => catalog.warmStatus(session(req), req.params.id, req.query.rClient ? Number(req.query.rClient) : undefined));
+  // a player that gave up tells the server why (device, address it used, the recovery steps): phones can't show a console
+  app.post<{ Body: Record<string, unknown> }>(API.clientLog, async (req) => {
+    session(req);
+    const b = typeof req.body === 'string' ? (() => { try { return JSON.parse(req.body as string) as Record<string, unknown>; } catch { return {}; } })() : (req.body ?? {});
+    req.log.warn({ clientLog: JSON.stringify(b).slice(0, 3000), ua: String(req.headers['user-agent'] ?? '').slice(0, 200), via: tunnel(req) ? 'tunnel' : 'lan', host: req.headers.host }, 'player gave up');
+    return { ok: true };
+  });
   app.post<{ Body: ReportBody }>(API.report, async (req) => {
     const body = typeof req.body === 'string' ? (JSON.parse(req.body) as ReportBody) : req.body;
     await catalog.report(session(req), body);

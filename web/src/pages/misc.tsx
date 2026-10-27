@@ -5,6 +5,7 @@ import { useApp, useData } from '../app/context';
 import { proc } from '../art/procedural';
 import { RowView, TitleGrid } from '../components/cards';
 import { Icon } from '../components/Icon';
+import { matchesAll, PageFind } from '../components/PageFind';
 import { Art, ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { pageKeys } from '../data/pages';
@@ -39,12 +40,15 @@ export function GenrePage() {
 export function MyListPage() {
   const { source, profile } = useApp();
   const { data, error, reload } = useData(() => source.getMyList(), [profile?.id], pageKeys.mylist());
+  const [find, setFind] = useState('');
+  const shown = data ? data.filter((t) => matchesAll(find, `${t.title} ${t.genres.join(' ')} ${t.year || ''}`)) : data;
   useInitialFocus(data?.length ? 'MYLIST-0' : null, [!!data]);
   return (
     <div className="page mylist-page" data-testid="mylist-page">
       <h1 className="page-title">My List</h1>
       <p className="muted page-sub">Titles on your NAS are saved as Jellyfin favorites; on-demand titles go to your Seerr watchlist.</p>
-      {data ? <TitleGrid items={data} focusPrefix="MYLIST" empty="Add titles with + and they will wait for you here." /> : error ? <ErrorNote error={error} retry={reload} /> : <Spinner />}
+      {data && data.length > 6 && <PageFind value={find} onChange={setFind} placeholder="Find in My List" focusKey="MYLIST-FIND" testId="mylist-find" />}
+      {shown ? <TitleGrid items={shown} focusPrefix="MYLIST" empty={find ? `Nothing in My List matches “${find}”.` : 'Add titles with + and they will wait for you here.'} /> : error ? <ErrorNote error={error} retry={reload} /> : <Spinner />}
     </div>
   );
 }

@@ -96,6 +96,12 @@ exports[`DeviceProfile per client class > apple: snapshot 1`] = `
           "Property": "AudioChannels",
           "Value": "6",
         },
+        {
+          "Condition": "EqualsAny",
+          "IsRequired": false,
+          "Property": "AudioProfile",
+          "Value": "LC",
+        },
       ],
       "Type": "VideoAudio",
     },

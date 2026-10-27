@@ -19,6 +19,9 @@ export default function SearchPage() {
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState(params.get('q') ?? '');
+  // ?in=movie|show|live: opened from a page's own search field: only that kind of result
+  const scopeParam = params.get('in');
+  const scope = scopeParam === 'movie' || scopeParam === 'show' || scopeParam === 'live' ? scopeParam : null;
   // round 8: an empty search screen shows what's popular (the TV app's "Top Searches"), not a blank field
   const [popular, setPopular] = useState<TitleSummary[]>([]);
   useEffect(() => {
@@ -51,15 +54,24 @@ export default function SearchPage() {
   useEffect(() => {
     if (!q.trim() || guide) return;
     let on = true;
-    void source.getLiveGuide({ hours: 1 }).then((g) => on && setGuide(g)).catch(() => on && setGuide([]));
+    void source.getLiveGuide({ hours: 0 }).then((g) => on && setGuide(g)).catch(() => on && setGuide([]));
     return () => {
       on = false;
     };
   }, [q, guide]); // eslint-disable-line react-hooks/exhaustive-deps
   const chanHits = useMemo(() => {
+    if (scope === 'movie' || scope === 'show') return [];
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     if (!words.length || !guide) return [];
-    return guide.filter((c) => words.every((w) => `${c.name} ${c.number} ${c.group ?? ''}`.toLowerCase().includes(w))).slice(0, 24);
+    const rank = (c: LiveChannel) => {
+      const n = c.name.toLowerCase();
+      const first = n.startsWith(words[0]!) ? 0 : n.split(/[^a-z0-9]+/).some((t) => t === words[0]) ? 1 : 2;
+      return first * 2 + (c.favorite ? 0 : 1);
+    };
+    return guide
+      .filter((c) => words.every((w) => `${c.name} ${c.number} ${c.group ?? ''}`.toLowerCase().includes(w)))
+      .sort((a, b) => rank(a) - rank(b) || a.name.length - b.name.length)
+      .slice(0, 30);
   }, [q, guide]);
   useInitialFocus('KEY-a', []);
   useEffect(() => {
@@ -76,7 +88,7 @@ export default function SearchPage() {
 
   useEffect(() => {
     const query = q.trim();
-    setParams(query ? { q: query } : {}, { replace: true });
+    setParams(query ? { q: query, ...(scope ? { in: scope } : {}) } : scope ? { in: scope } : {}, { replace: true });
     if (!query) {
       setRes(null);
       setFailed(null);
@@ -86,7 +98,7 @@ export default function SearchPage() {
     setLoading(true);
     const t = setTimeout(async () => {
       try {
-        const r = await cachedSearch(source, query);
+        const r = scopeResults(await cachedSearch(source, query), scope);
         if (n === seq.current) {
           setRes(r);
           setFailed(null);
@@ -132,7 +144,7 @@ export default function SearchPage() {
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && remember()}
-            placeholder="Shows, Movies, People, “90s sci-fi”"
+            placeholder={scope === 'movie' ? 'Search movies' : scope === 'show' ? 'Search TV shows' : scope === 'live' ? 'Search live channels' : 'Shows, Movies, People, “90s sci-fi”'}
             aria-label="Search"
             data-testid="search-input"
             autoComplete="off"
@@ -348,6 +360,12 @@ const LinearKeyboard = memo(function LinearKeyboard({ setQ, voice, listening }: 
     </FocusSection>
   );
 });
+
+/** limit a result set to what the page the search was started from is about */
+function scopeResults(r: SearchResults, scope: 'movie' | 'show' | 'live' | null): SearchResults {
+  if (!scope) return r;
+  return { ...r, top: undefined, people: [], genres: [], movies: scope === 'movie' ? r.movies : [], shows: scope === 'show' ? r.shows : [] };
+}
 
 function Group({ title, items, k }: { title: string; items: SearchResults['movies']; k: string }) {
   return (

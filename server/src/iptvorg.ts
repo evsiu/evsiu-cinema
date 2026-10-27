@@ -84,10 +84,10 @@ export function iptvConfigFromEnv(env: NodeJS.ProcessEnv, port: number): IptvCon
   const list = (v: string | undefined, up = false) => (v ?? '').split(',').map((s) => s.trim()).filter(Boolean).map((s) => (up ? s.toUpperCase() : s.toLowerCase()));
   return {
     enabled: /^(1|on|true|yes)$/i.test(env.IPTV_ORG ?? ''),
-    countries: list(env.IPTV_COUNTRIES || 'US', true),
+    countries: list(env.IPTV_COUNTRIES || 'US,GB,CA,INT', true),
     languages: list(env.IPTV_LANGUAGES),
     excludeCategories: list(env.IPTV_EXCLUDE || 'religious,shop,legislative'),
-    maxChannels: Math.max(10, Number(env.IPTV_MAX || 1000)),
+    maxChannels: Math.max(10, Number(env.IPTV_MAX || 2000)),
     selfUrl: (env.IPTV_SELF_URL ?? `http://evsiu-cinema:${port}`).replace(/\/$/, ''),
     epgUrls: /^(off|0|none|no)$/i.test(env.IPTV_EPG ?? '') ? [] : (env.IPTV_EPG_URL ?? '').split(',').map((u) => u.trim()).filter(Boolean).concat((env.IPTV_EPG_URL ?? '').trim() ? [] : DEFAULT_EPG),
     extraPlaylists: [...(/^(off|0|none|no)$/i.test(env.IPTV_FREETV ?? '') ? [] : [FREE_TV]), ...(env.IPTV_EXTRA ?? '').split(',').map((u) => u.trim()).filter(Boolean)],
@@ -101,7 +101,7 @@ export interface IptvStreamRow { channel: string | null; feed?: string | null; t
 export interface IptvFeedRow { channel: string; id: string; is_main?: boolean; languages?: string[] }
 export interface IptvLogoRow { channel: string; url: string; in_use?: boolean }
 
-export interface IptvEntry { id: string; name: string; group: string; country: string; url: string; quality: number; logo?: string }
+export interface IptvEntry { id: string; name: string; group: string; country: string; url: string; quality: number; logo?: string; /** other streams of the same channel, tried when `url` is dead */ alts?: string[] }
 
 const QUALITY_RANK = (q?: string | null) => {
   const n = Number(/^(\d{3,4})/.exec(q ?? '')?.[1] ?? 0);
@@ -117,12 +117,15 @@ export function selectChannels(channels: IptvChannelRow[], streams: IptvStreamRo
   for (const l of logos) if (l.in_use !== false || !logoOf.has(l.channel)) logoOf.set(l.channel, l.url);
   const langsOf = new Map<string, Set<string>>();
   for (const f of feeds) for (const l of f.languages ?? []) langsOf.set(f.channel, (langsOf.get(f.channel) ?? new Set()).add(l.toLowerCase()));
-  const best = new Map<string, IptvStreamRow>();
+  // every usable stream per channel, best first (higher quality, https before http): the first that answers is published
+  const rank = (a: IptvStreamRow, b: IptvStreamRow) => QUALITY_RANK(b.quality) - QUALITY_RANK(a.quality) || Number(b.url.startsWith('https')) - Number(a.url.startsWith('https'));
+  const all = new Map<string, IptvStreamRow[]>();
   for (const s of streams) {
     if (!s.channel || !s.url || BAD_URL.test(s.url) || s.user_agent || s.referrer) continue;
-    const cur = best.get(s.channel);
-    if (!cur || QUALITY_RANK(s.quality) > QUALITY_RANK(cur.quality) || (QUALITY_RANK(s.quality) === QUALITY_RANK(cur.quality) && s.url.startsWith('https') && !cur.url.startsWith('https'))) best.set(s.channel, s);
+    (all.get(s.channel) ?? all.set(s.channel, []).get(s.channel)!).push(s);
   }
+  const best = new Map<string, IptvStreamRow[]>();
+  for (const [id, list] of all) best.set(id, [...new Map(list.sort(rank).map((x) => [x.url, x])).values()].slice(0, 4));
   const out: IptvEntry[] = [];
   for (const c of channels) {
     const cats = c.categories ?? [];
@@ -130,10 +133,11 @@ export function selectChannels(channels: IptvChannelRow[], streams: IptvStreamRo
     if (cfg.countries.length && !cfg.countries.includes(c.country)) continue;
     if (cats.some((x) => cfg.excludeCategories.includes(x))) continue;
     if (cfg.languages.length) { const ls = langsOf.get(c.id); if (ls && ![...ls].some((l) => cfg.languages.includes(l))) continue; }
-    const s = best.get(c.id);
-    if (!s) continue;
+    const list = best.get(c.id);
+    const s = list?.[0];
+    if (!list || !s) continue;
     const group = titleCase(GROUP_ORDER.find((g) => cats.includes(g)) ?? 'general');
-    out.push({ id: c.id, name: c.name, group, country: c.country, url: s.url, quality: QUALITY_RANK(s.quality), logo: logoOf.get(c.id) });
+    out.push({ id: c.id, name: c.name, group, country: c.country, url: s.url, quality: QUALITY_RANK(s.quality), logo: logoOf.get(c.id), ...(list.length > 1 ? { alts: list.slice(1).map((x) => x.url) } : {}) });
   }
   // best first (HD before SD), stable by name, then trim
   return limitChannels(out.sort((a, b) => b.quality - a.quality || a.name.localeCompare(b.name)), cfg.maxChannels);
@@ -271,7 +275,18 @@ export class IptvOrg {
       }
       // ids can repeat across sources; probe by url
       const alive = this.cfg.probe ? await probeAll(pool, this.fetchImpl) : new Set(pool.map((e) => e.url));
-      const live = limitChannels(pool.filter((e) => alive.has(e.url)), this.cfg.maxChannels);
+      // a channel whose best stream is dead gets its other streams tried (Fox News, BBC News, Cartoon Network... often are)
+      if (this.cfg.probe) {
+        const retry = pool.filter((e) => !alive.has(e.url) && e.alts?.length).flatMap((e) => e.alts!.map((u) => ({ ...e, url: u })));
+        for (const u of await probeAll(retry, this.fetchImpl)) alive.add(u);
+      }
+      const live = limitChannels(
+        pool.flatMap((e) => {
+          const url = [e.url, ...(e.alts ?? [])].find((u) => alive.has(u));
+          return url ? [{ ...e, url, alts: undefined }] : [];
+        }),
+        this.cfg.maxChannels,
+      );
       if (live.length === 0 && this.m3u) throw new Error('no stream answered; keeping the previous playlist');
       this.m3u = buildM3u(live.map((e) => ({ ...e, logo: e.logo ? this.proxyLogo(e.logo) : undefined })));
       mkdirSync(this.dir, { recursive: true });

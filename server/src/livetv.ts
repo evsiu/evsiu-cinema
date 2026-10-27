@@ -54,15 +54,16 @@ export class LiveTvService {
     const api = this.jf.liveTv(s.token);
     const start = Math.floor(this.now() / 1800_000) * 1800_000 - 1800_000;
     const end = start + Math.min(48, Math.max(1, hours)) * 3600_000;
+    // hours <= 0: just the channel list (search, the channel picker): no programme query at all
     const channels = await this.cache.get(`live:ch:${s.userId}`, 60_000, async () =>
-      (await api.getLiveTvChannels({ userId: s.userId, enableUserData: true, enableImages: true, imageTypeLimit: 1, enableFavoriteSorting: true, sortBy: [ItemSortBy.SortName], sortOrder: SortOrder.Ascending, isKids: s.isKids || undefined, limit: 500 })).data.Items ?? [],
+      (await api.getLiveTvChannels({ userId: s.userId, enableUserData: true, enableImages: true, imageTypeLimit: 1, enableFavoriteSorting: true, sortBy: [ItemSortBy.SortName], sortOrder: SortOrder.Ascending, isKids: s.isKids || undefined, limit: 5000 })).data.Items ?? [],
     );
-    const progs = await this.cache.get(`live:pg:${s.userId}:${start}:${end}`, 120_000, async () =>
+    const progs = hours <= 0 ? [] : await this.cache.get(`live:pg:${s.userId}:${start}:${end}`, 120_000, async () =>
       // POST /LiveTv/Programs: hundreds of channel ids would make a GET query string too long
       (await api.getPrograms({
         getProgramsDto: {
           UserId: s.userId, ChannelIds: channels.map((c) => c.Id!).filter(Boolean), MinEndDate: new Date(start).toISOString(), MaxStartDate: new Date(end).toISOString(),
-          SortBy: [ItemSortBy.StartDate], SortOrder: [SortOrder.Ascending], Fields: [ItemFields.Overview, ItemFields.Genres], EnableImages: false, Limit: 20_000, EnableTotalRecordCount: false,
+          SortBy: [ItemSortBy.StartDate], SortOrder: [SortOrder.Ascending], Fields: [ItemFields.Overview, ItemFields.Genres], EnableImages: false, Limit: 60_000, EnableTotalRecordCount: false,
         },
       })).data.Items ?? [],
     );

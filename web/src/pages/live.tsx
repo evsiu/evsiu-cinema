@@ -11,6 +11,7 @@ import type { LiveChannel, LiveProgram, RecordingsData } from '../../../shared/t
 import { useApp, useData } from '../app/context';
 import { proc } from '../art/procedural';
 import { Icon } from '../components/Icon';
+import { matchesAll, PageFind } from '../components/PageFind';
 import { Art, EmptyState, ErrorNote, Modal, ProgressBar, Spinner } from '../components/ui';
 import { Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
 import '../styles/round5.css';
@@ -31,6 +32,7 @@ export function LivePage() {
   const nav = useNavigate();
   const [favOnly, setFavOnly] = useState(false);
   const [group, setGroup] = useState('');
+  const [find, setFind] = useState('');
   const { data, error, reload } = useData(() => source.getLiveGuide({ hours: 24 }), [version], 'live:guide');
   const [sheet, setSheet] = useState<{ ch: LiveChannel; p: LiveProgram } | null>(null);
   const groups = useMemo(() => [...new Set((data ?? []).map((c) => c.group).filter((g): g is string => !!g))].sort(), [data]);
@@ -41,7 +43,7 @@ export function LivePage() {
     const end = new Date(t.getTime() + 24 * 3600_000).toISOString();
     return (data ?? []).map((c) => (c.programs.length ? c : { ...c, programs: [{ id: `${c.id}:live`, title: 'Live', start, end }] }));
   }, [data]);
-  const channels = useMemo(() => (data ? withBlocks.filter((c) => (!favOnly || c.favorite) && (!group || c.group === group)) : []), [data, withBlocks, favOnly, group]);
+  const channels = useMemo(() => (data ? withBlocks.filter((c) => (!favOnly || c.favorite) && (!group || c.group === group) && matchesAll(find, `${c.name} ${c.number} ${c.group ?? ''}`)) : []), [data, withBlocks, favOnly, group, find]);
   useInitialFocus(data ? (tab === 'guide' ? 'GUIDE' : tab === 'channels' ? 'CHT-0' : 'LIVE-TAB-recordings') : null, [!!data, tab]);
   const max = multiviewMax(source.caps().cls);
   const mvIds = (data ?? []).filter((c) => c.favorite).slice(0, max);
@@ -71,6 +73,7 @@ export function LivePage() {
               </Focusable>
             )}
           </FocusSection>
+          {tab !== 'recordings' && <PageFind value={find} onChange={setFind} placeholder="Find a channel" focusKey="LIVE-FIND" testId="live-find" />}
         </div>
         {groups.length > 1 && tab !== 'recordings' && (
           <FocusSection focusKey="LIVE-GROUPS" className="sg-rail live-groups" row>
@@ -86,7 +89,8 @@ export function LivePage() {
       {error && !data && <EmptyState title="Live TV unavailable" body={`The guide couldn’t be loaded from your server (${error.message || 'no answer'}). Recordings and everything else still work.`} primary={{ label: 'Try again', onEnter: reload, testId: 'live-retry' }} testId="live-unavailable" />}
       {!data && !error && <Spinner />}
       {data && data.length === 0 && <p className="empty" data-testid="live-no-channels">No channels yet. Add an HDHomeRun or an M3U playlist in Jellyfin → Live TV, with an XMLTV or Schedules Direct guide.</p>}
-      {data && data.length > 0 && tab === 'guide' && <GuideGrid channels={channels} onOpen={(ch, p) => setSheet({ ch, p })} />}
+      {data && data.length > 0 && channels.length === 0 && tab !== 'recordings' && <p className="empty" data-testid="live-find-empty">No channel matches{find ? ` “${find}”` : ' these filters'}.</p>}
+      {data && data.length > 0 && tab === 'guide' && channels.length > 0 && <GuideGrid channels={channels} onOpen={(ch, p) => setSheet({ ch, p })} />}
       {data && tab === 'channels' && <ChannelsView channels={channels} />}
       {tab === 'recordings' && <RecordingsView version={version} onChanged={bump} />}
       <ProgramSheet

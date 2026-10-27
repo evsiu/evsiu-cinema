@@ -30,6 +30,7 @@ export const API = {
   status: (titleId: string) => `/api/status/${encodeURIComponent(titleId)}`,
   play: (titleId: string) => `/api/play/${encodeURIComponent(titleId)}`,
   report: '/api/playback/report',
+  clientLog: '/api/client-log',
   image: '/api/img',
   stream: '/api/stream',
   prewarm: '/api/prewarm',

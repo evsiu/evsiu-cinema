@@ -10,6 +10,7 @@ import { Icon } from '../components/Icon';
 import { Art, EmptyState, ErrorNote, Spinner } from '../components/ui';
 import { attachStream } from '../player/hls';
 import { multiviewIdFor } from '../../../shared/live/guide';
+import { matchesAll, PageFind } from '../components/PageFind';
 import { Focusable, FocusSection, useBackHandler, useInitialFocus } from '../nav/spatial';
 
 /**
@@ -292,6 +293,7 @@ export function CollectionPage() {
   const { id } = useParams();
   const { source } = useApp();
   const { data, error, reload } = useData(() => source.getCollection(id!), [id]);
+  const [find, setFind] = useState('');
   useInitialFocus(data?.items.length ? 'COL-0' : null, [!!data]);
   if (error) return <ErrorNote error={error} retry={reload} />;
   if (!data) return <Spinner />;
@@ -305,7 +307,8 @@ export function CollectionPage() {
           <p className="muted">{data.overview}</p>
         </div>
       </div>
-      <TitleGrid items={data.items} focusPrefix="COL" />
+      {data.items.length > 8 && <PageFind value={find} onChange={setFind} placeholder="Find in this collection" focusKey="COL-FIND" testId="collection-find" />}
+      <TitleGrid items={data.items.filter((t) => matchesAll(find, `${t.title} ${t.year || ''}`))} focusPrefix="COL" />
     </div>
   );
 }

@@ -127,7 +127,7 @@ export function buildDeviceProfile(c: MediaCaps, opts: { maxBitrate?: number; na
     ]));
   if (c.video.av1) codecProfiles.push(videoCond('av1'));
   if (c.video.vp9) codecProfiles.push(videoCond('vp9'));
-  codecProfiles.push({ Type: 'VideoAudio', Codec: 'aac', Conditions: [{ Condition: 'LessThanEqual', Property: 'AudioChannels', Value: String(Math.max(target.codec === 'aac' ? target.channels : 6, 2)), IsRequired: false }] });
+  codecProfiles.push({ Type: 'VideoAudio', Codec: 'aac', Conditions: [{ Condition: 'LessThanEqual', Property: 'AudioChannels', Value: String(Math.max(target.codec === 'aac' ? target.channels : 6, 2)), IsRequired: false }, ...(c.cls === 'apple' ? [{ Condition: 'EqualsAny' as const, Property: 'AudioProfile' as const, Value: 'LC', IsRequired: false }] : [])] });
   if (c.audio.eac3) codecProfiles.push({ Type: 'VideoAudio', Codec: 'eac3', Conditions: [{ Condition: 'LessThanEqual', Property: 'AudioChannels', Value: String(c.audio.maxChannels), IsRequired: false }] });
   // Subtitles are rendered in the player: text → WebVTT, ASS/SSA → libass (wasm), PGS → canvas (shared/subs/pgs.ts).
   // Nothing is burned in unless the person explicitly asks (then every format is Encode for this one play).
