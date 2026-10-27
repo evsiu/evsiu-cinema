@@ -133,9 +133,10 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   let previews: PreviewService | null = null;
   let iptv: IptvOrg | null = null;
   // round 11: trailer previews (yt-dlp resolver, ffmpeg copy-mux, RAM clips) — counts and states, never keys or URLs
-  app.get('/healthz', async () => ({ ok: true, mode: cfg.mode, images: images ?? (await imagesTest), ...(catalog?.heads ? { memory: catalog.heads.health() } : {}), ...(catalog ? { speed: catalog.speedStats() } : {}), ...(previews ? { previews: previews.health() } : {}), ...(iptv ? { iptv: iptv.status() } : {}) }));
+  app.get('/healthz', async () => ({ ok: true, mode: cfg.mode, ...(openStatus.attempts ? { openProfiles: openStatus } : {}), images: images ?? (await imagesTest), ...(catalog?.heads ? { memory: catalog.heads.health() } : {}), ...(catalog ? { speed: catalog.speedStats() } : {}), ...(previews ? { previews: previews.health() } : {}), ...(iptv ? { iptv: iptv.status() } : {}) }));
 
   let catalog: LiveCatalog | null = null;
+  const openStatus: { attempts: number; cleared: number; remaining: number | null; lastError?: string } = { attempts: 0, cleared: 0, remaining: null };
   if (cfg.mode === 'live') {
     const jf = new JellyfinAdapter(cfg);
     const seerr = cfg.seerrUrl && cfg.seerrApiKey ? new SeerrClient(cfg.seerrUrl, cfg.seerrApiKey, fetchImpl, seerrOptionsFromEnv()) : null;
@@ -154,20 +155,35 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
     app.addHook('onReady', async () => {
       cat.startWarming();
       cat.startTruth();
-      // profiles are open (no PINs, no passwords): clear any Jellyfin password so one tap signs in. KEEP_PASSWORDS=1 opts out.
+      // profiles are open (no PINs, no passwords): clear any Jellyfin password so one tap signs in (retried every 2 min while any remain).
+      // KEEP_PASSWORDS=1 opts out. The outcome is on /healthz (openProfiles) so a failure is visible without server logs.
       if (process.env.KEEP_PASSWORDS !== '1' && process.env.NODE_ENV !== 'test') {
-        void (async () => {
+        const sweep = async () => {
+          openStatus.attempts++;
           try {
+            let left = 0;
             for (const u of await jf.listUsers()) {
               if (!u.HasPassword || !u.Id) continue;
-              await jf.setPassword(u.Id, null);
-              cat.state.audit.add({ action: 'password.cleared', target: u.Id, ok: true });
-              app.log.info(`cleared the Jellyfin password of ${u.Name} (open profiles)`);
+              try {
+                await jf.setPassword(u.Id, null);
+                openStatus.cleared++;
+                cat.state.audit.add({ action: 'password.cleared', target: u.Id, ok: true });
+                app.log.info(`cleared the Jellyfin password of ${u.Name} (open profiles)`);
+              } catch (e) {
+                left++;
+                openStatus.lastError = `${u.Name}: ${(e as Error).message}`.slice(0, 200);
+                app.log.warn(`couldn't clear the Jellyfin password of ${u.Name}: ${(e as Error).message}`);
+              }
             }
+            openStatus.remaining = left;
+            if (!left) openStatus.lastError = undefined;
           } catch (e) {
-            app.log.warn(`couldn't clear Jellyfin passwords: ${(e as Error).message}`);
+            openStatus.lastError = `list users: ${(e as Error).message}`.slice(0, 200);
           }
-        })();
+        };
+        void sweep();
+        const t = setInterval(() => void sweep(), 120_000);
+        t.unref();
       }
     });
     app.addHook('onClose', async () => {
