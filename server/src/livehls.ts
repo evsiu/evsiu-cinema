@@ -1,0 +1,77 @@
+// Live TV, direct path: a free channel's own HLS stream is relayed to the player by the BFF (no Jellyfin transcode).
+// Jellyfin re-muxed every channel through ffmpeg into a growing EVENT playlist; free streams carry ad markers and
+// timestamp jumps, so playback was choppy and stalled. The channel's own live playlist is what Safari and hls.js
+// are built for. Every playlist is rewritten so its segments / keys / sub-playlists come back through this relay
+// (mixed content, CORS and private-network rules stay out of the player's way).
+import { isIP } from 'node:net';
+
+export const b64u = (s: string): string => Buffer.from(s, 'utf8').toString('base64url');
+export const unb64u = (s: string): string => Buffer.from(s, 'base64url').toString('utf8');
+
+/** a relay link for an upstream URL; the suffix tells the player (and Safari) what it is */
+export function relayPath(base: string, tok: string, upstream: string, kind: 'm3u8' | 'seg' = 'seg'): string {
+  const u = new URL(upstream);
+  const ext = kind === 'm3u8' || /\.m3u8?$/i.test(u.pathname) ? '.m3u8' : /\.(ts|m4s|mp4|aac|vtt|key)$/i.exec(u.pathname)?.[0] ?? '.ts';
+  return `${base}/${tok}/${b64u(upstream)}${ext}`;
+}
+
+/** loopback / private / link-local literal hosts are never relayed (SSRF) */
+export function isPrivateHost(host: string): boolean {
+  const h = host.replace(/^\[|\]$/g, '').toLowerCase();
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal') || !h.includes('.') && !isIP(h)) return true;
+  if (isIP(h) === 4) {
+    const [a, b] = h.split('.').map(Number) as [number, number];
+    return a === 10 || a === 127 || a === 0 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || a >= 224;
+  }
+  if (isIP(h) === 6) return h === '::1' || h === '::' || h.startsWith('fe80') || h.startsWith('fc') || h.startsWith('fd');
+  return false;
+}
+
+export function allowedUpstream(url: string): URL | null {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    if (u.username || u.password || isPrivateHost(u.hostname)) return null;
+    return u;
+  } catch {
+    return null;
+  }
+}
+
+/** rewrite every URI of a playlist (media lines and URI="…" attributes) to a relay link; relative URIs resolve against `base` */
+export function rewritePlaylist(text: string, base: string, link: (absolute: string, isPlaylist: boolean) => string): string {
+  const abs = (u: string): string | null => {
+    try {
+      return new URL(u, base).toString();
+    } catch {
+      return null;
+    }
+  };
+  const out: string[] = [];
+  let nextIsPlaylist = false;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trimEnd();
+    if (!line) {
+      out.push(line);
+      continue;
+    }
+    if (line.startsWith('#')) {
+      if (line.startsWith('#EXT-X-STREAM-INF')) nextIsPlaylist = true;
+      out.push(
+        line.replace(/URI="([^"]+)"/g, (m, u: string) => {
+          const a = abs(u);
+          if (!a) return m;
+          const isPl = line.startsWith('#EXT-X-MEDIA') || line.startsWith('#EXT-X-I-FRAME-STREAM-INF') || /\.m3u8?(\?|$)/i.test(a);
+          return `URI="${link(a, isPl)}"`;
+        }),
+      );
+      continue;
+    }
+    const a = abs(line);
+    out.push(a ? link(a, nextIsPlaylist || /\.m3u8?(\?|$)/i.test(a)) : line);
+    nextIsPlaylist = false;
+  }
+  return out.join('\n');
+}
+
+export const looksLikePlaylist = (contentType: string | null, head: string): boolean => /mpegurl|m3u/i.test(contentType ?? '') || head.trimStart().startsWith('#EXTM3U');

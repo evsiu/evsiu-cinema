@@ -1,5 +1,6 @@
 // LiveCatalog: the BFF's brain. Merges Jellyfin (what is on the NAS, users, playback) with Seerr (all of TMDB,
 // discovery, requests) into the evsiu domain model, so the browser never talks to either directly.
+import { relayPath } from './livehls';
 import { randomBytes } from 'node:crypto';
 import { extraVideos, personFacts, titleFacts } from '../../shared/facts';
 import { SwrCache, TTL } from '../../shared/swr';
@@ -94,6 +95,9 @@ export interface PlayToken {
   est: ThroughputEstimator;
   /** head store entry for this file (RAM head/tail splice) */
   head?: string;
+  /** live TV direct path: the channel's own HLS URL, relayed by /api/livehls (no Jellyfin transcode) */
+  liveUrl?: string;
+  liveName?: string;
 }
 
 export interface PlayOptions {
@@ -1255,6 +1259,7 @@ export class LiveCatalog {
     const serial = process.env.EVSIU_PLAY_SERIAL === '1';
     const segsP: ReturnType<JellyfinAdapter['segments']> | null = serial ? null : this.jf.segments(s.token, itemId);
     const liveP = isLive ? this.liveTv.liveInfo({ token: s.token, userId: s.userId, isKids: s.profile.isKids }, item.Id!).catch(() => undefined) : undefined;
+    const liveUp = isLive && o.extra !== 'trailer' ? this.liveDirect?.(item.Name ?? '') : undefined;
     const askInfo = (start: number) =>
       this.jf.playbackInfo(s.token, s.userId, itemId!, {
         live: isLive, startSec: start, audioIndex, subtitleIndex: o.subtitleIndex ?? -1, caps, maxBitrate: maxBitrateMbps && Number.isFinite(maxBitrateMbps) ? Math.round(maxBitrateMbps * 1e6) : undefined, mediaSourceId: chosenSourceId,
@@ -1262,7 +1267,7 @@ export class LiveCatalog {
       });
     // EVSIU_PLAY_SERIAL=1: the round-5 order (ledger, then PlaybackInfo, then segments) — only for A/B measurements
     if (process.env.EVSIU_PLAY_SERIAL === '1') await ledgerP;
-    let [info, fromLedger] = await Promise.all([cached ? Promise.resolve({ ...cached, PlaySessionId: randomBytes(16).toString('hex') }) : askInfo(startSec), ledgerP]);
+    let [info, fromLedger] = await Promise.all([cached ? Promise.resolve({ ...cached, PlaySessionId: randomBytes(16).toString('hex') }) : liveUp ? Promise.resolve({ PlaySessionId: randomBytes(16).toString('hex'), MediaSources: [{ Id: itemId!, Protocol: 'Http', Container: 'hls', SupportsDirectPlay: false, SupportsDirectStream: false, MediaStreams: [] }] } as unknown as PlaybackInfoResponse) : askInfo(startSec), ledgerP]);
     if (o.startSec === undefined && fromLedger !== undefined && Math.abs(fromLedger - startSec) > 1) {
       startSec = fromLedger;
       // only a transcode bakes the start position into its URL
@@ -1275,7 +1280,7 @@ export class LiveCatalog {
     const direct = src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl);
     // the RAM head store: a direct play from its head/tail is spliced by the stream proxy
     const head = direct && src.Path && src.Size && !isLive ? this.heads?.lookup(src.Path, src.Size) : undefined;
-    const token = this.playTokens.issue({ sid: s.id, itemId, playSessionId: info.PlaySessionId, est: new ThroughputEstimator(), head: head?.id });
+    const token = this.playTokens.issue({ sid: s.id, itemId, playSessionId: info.PlaySessionId, est: new ThroughputEstimator(), head: head?.id, liveUrl: liveUp, liveName: liveUp ? item.Name ?? undefined : undefined });
     if (meta) this.progress.begin(info.PlaySessionId, s.userId, itemId, meta);
     if (!preview) this.streamStarted(s, info.PlaySessionId);
     else this.notePreviewPlay(info.PlaySessionId);
@@ -1284,7 +1289,10 @@ export class LiveCatalog {
     const stream = (p: string) => `${streamBase}${p.startsWith('/') ? '' : '/'}${p.replace(/([?&])(api_key|ApiKey)=[^&]*&?/gi, '$1').replace(/[?&]$/, '')}`;
     let url: string;
     let protocol: 'hls' | 'direct';
-    if (src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl)) {
+    if (liveUp) {
+      url = relayPath(API.liveHls, token, liveUp, 'm3u8');
+      protocol = 'hls';
+    } else if (src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl)) {
       url = stream(`/Videos/${itemId}/stream?static=true&mediaSourceId=${encodeURIComponent(src.Id)}&playSessionId=${encodeURIComponent(info.PlaySessionId)}${src.Container ? `&container=${src.Container}` : ''}`);
       protocol = 'direct';
     } else if (src.TranscodingUrl) {
@@ -1380,6 +1388,9 @@ export class LiveCatalog {
   /** current candidate set (refreshed every 5 min and after home loads) */
   private headCandidates = new Map<string, HeadCandidate>();
   readonly liveTv: LiveTvService;
+  /** channel name → its own HLS URL (set by app.ts when the iptv-org playlist is on) */
+  liveDirect?: (name: string) => string | undefined;
+  liveBad?: (name: string) => void;
   private liveStreams = new Map<string, string>();
   /** active plays per profile (play session → last report) for the per-profile stream limit */
   private activeStreams = new Map<string, Map<string, number>>();

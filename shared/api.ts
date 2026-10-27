@@ -33,6 +33,7 @@ export const API = {
   clientLog: '/api/client-log',
   image: '/api/img',
   stream: '/api/stream',
+  liveHls: '/api/livehls',
   prewarm: '/api/prewarm',
   watched: '/api/watched',
   collection: (id: string) => `/api/collection/${encodeURIComponent(id)}`,

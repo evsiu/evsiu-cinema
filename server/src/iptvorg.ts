@@ -204,6 +204,27 @@ export class IptvOrg {
     return this.groups.map.get(name.trim().toLowerCase());
   }
   private groups?: { src: string; map: Map<string, string> };
+  /** the channel's own HLS URL (what the published playlist holds), unless the relay found it dead recently */
+  urlFor(name: string): string | undefined {
+    if (this.urls?.src !== this.m3u) {
+      const map = new Map<string, string>();
+      const lines = this.m3u.split('\n');
+      for (let i = 0; i < lines.length - 1; i++) {
+        const m = /^#EXTINF[^,]*,(.*)$/.exec(lines[i]!);
+        const u = lines[i + 1]!.trim();
+        const k = m?.[1]?.trim().toLowerCase();
+        if (k && /^https?:\/\//.test(u) && !map.has(k)) map.set(k, u);
+      }
+      this.urls = { src: this.m3u, map };
+    }
+    const k = name.trim().toLowerCase();
+    if ((this.bad.get(k) ?? 0) > Date.now()) return undefined;
+    return this.urls.map.get(k);
+  }
+  /** the relay couldn't read this channel's playlist: use Jellyfin for it for a few minutes */
+  markBad(name: string, ms = 5 * 60_000): void { this.bad.set(name.trim().toLowerCase(), Date.now() + ms); }
+  private urls?: { src: string; map: Map<string, string> };
+  private bad = new Map<string, number>();
   status(): IptvStatus { return { ...this.st }; }
   playlistUrl(): string { return `${this.cfg.selfUrl}/iptv/playlist.m3u?k=${this.key()}`; }
 

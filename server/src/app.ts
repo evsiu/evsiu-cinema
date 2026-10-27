@@ -40,6 +40,7 @@ import { execFile } from 'node:child_process';
 import { registerApkRoutes } from '../../clients/server/apk-routes';
 import { registerPreviews, type PreviewService } from './previews';
 import { brotliCompressSync, constants as zc, gzipSync } from 'node:zlib';
+import { allowedUpstream, looksLikePlaylist, relayPath, rewritePlaylist, unb64u } from './livehls';
 import { AccessVerifier, accessConfigFromEnv, crossSiteWrite, hostAllowList, loggerOptions, securityHeaders, streamUpstreamUrl } from './hardening';
 
 /**
@@ -97,7 +98,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   // security headers: CSP / frame-ancestors on the app shell, nosniff + referrer policy everywhere, HSTS behind HTTPS
   app.addHook('onSend', async (req, reply, payload) => {
     const type = String(reply.getHeader('content-type') ?? '');
-    const h = securityHeaders({ https: req.protocol === 'https', html: /^text\/html/.test(type), api: req.url.startsWith('/api/') && !req.url.startsWith('/api/img') && !req.url.startsWith('/api/stream/'), csp: process.env.CSP });
+    const h = securityHeaders({ https: req.protocol === 'https', html: /^text\/html/.test(type), api: req.url.startsWith('/api/') && !req.url.startsWith('/api/img') && !req.url.startsWith('/api/stream/') && !req.url.startsWith('/api/livehls/'), csp: process.env.CSP });
     for (const [k, v] of Object.entries(h)) if (!reply.hasHeader(k)) reply.header(k, v);
     return payload;
   });
@@ -168,6 +169,8 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
     if (iptvCfg.enabled) {
       const org = new IptvOrg(iptvCfg, join(cfg.cacheDir, 'iptv'), loadSecret(cfg.cacheDir), fetchImpl, undefined, (m) => app.log.info(m));
       iptv = org;
+      catalog.liveDirect = (name) => org.urlFor(name);
+      catalog.liveBad = (name) => org.markBad(name);
       (app as unknown as { iptvOrg?: IptvOrg }).iptvOrg = org;
       app.get('/iptv/playlist.m3u', async (req, reply) => {
         if (!org.allows((req.query as { k?: string }).k)) return reply.code(404).send('not found');
@@ -208,7 +211,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   // (Server-Timing last: it includes signing, BlurHash, ETag and compression)
   app.addHook('onSend', async (req, reply, payload) => {
     const t0 = started.get(req.raw);
-    if (t0 !== undefined && req.url.startsWith('/api/') && !req.url.startsWith('/api/stream/')) reply.header('Server-Timing', `app;dur=${(Number(process.hrtime.bigint() - t0) / 1e6).toFixed(1)}`);
+    if (t0 !== undefined && req.url.startsWith('/api/') && !req.url.startsWith('/api/stream/') && !req.url.startsWith('/api/livehls/')) reply.header('Server-Timing', `app;dur=${(Number(process.hrtime.bigint() - t0) / 1e6).toFixed(1)}`);
     return payload;
   });
 
@@ -246,7 +249,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   // per-profile (else per-IP) budget for every API call
   app.addHook('onRequest', async (req, reply) => {
     // (media: stream proxy and preview clips — a <video> makes many Range requests per play)
-    if (!req.url.startsWith('/api/') || req.url.startsWith('/api/img') || req.url.startsWith('/api/avatar-art/') || req.url.startsWith('/api/stream/') || /^\/api\/preview\/[^/]+\/[^/?]+(\?|$)/.test(req.url)) return;
+    if (!req.url.startsWith('/api/') || req.url.startsWith('/api/img') || req.url.startsWith('/api/avatar-art/') || req.url.startsWith('/api/stream/') || req.url.startsWith('/api/livehls/') || /^\/api\/preview\/[^/]+\/[^/?]+(\?|$)/.test(req.url)) return;
     const sid = req.headers[SESSION_HEADER] as string | undefined;
     const who = (sid && catalog.sessions.get(sid)?.userId) || `ip:${ip(req)}`;
     const wait = limiter.take('api', who) || (req.method === 'POST' && (req.url.startsWith(API.request) || req.url.startsWith(API.prewarm)) ? limiter.take('request', who) : 0) || (req.method === 'POST' && req.url.startsWith('/api/play/') ? limiter.take('play', who) : 0);
@@ -896,6 +899,44 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     reply.header('Access-Control-Allow-Origin', o).header('Vary', 'Origin').header('Access-Control-Allow-Headers', 'range, content-type').header('Access-Control-Expose-Headers', 'content-range, accept-ranges, content-length');
     if (req.method === 'OPTIONS') return reply.code(204).header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS').send();
   });
+  // live TV direct path (server/src/livehls.ts): the channel's own HLS, relayed and rewritten, no Jellyfin transcode
+  const liveRelay = async (req: FastifyRequest<{ Params: { tok: string; u: string } }>, reply: FastifyReply) => {
+    const pt = catalog.playTokens.get(req.params.tok, true);
+    const s = pt ? catalog.sessions.get(pt.sid) : undefined;
+    if (!pt?.liveUrl || !s) return reply.code(401).send({ error: 'Stream link expired' });
+    if (tunnel(req) && cfg.tunnelStreaming === 'block') return reply.code(403).send({ error: 'No video through the Cloudflare tunnel' });
+    const target = allowedUpstream(unb64u(req.params.u.replace(/\.[a-z0-9]{1,5}$/i, '')));
+    if (!target) return reply.code(400).send({ error: 'link not allowed' });
+    catalog.streamActive(s, pt.playSessionId);
+    let up: Response;
+    try {
+      up = await fetchImpl(target, { headers: { 'user-agent': 'Mozilla/5.0 (evsiu-cinema live relay)', accept: '*/*', ...(typeof req.headers.range === 'string' && /^bytes=[\d,\s-]+$/.test(req.headers.range) ? { range: req.headers.range } : {}) }, redirect: 'follow', signal: AbortSignal.timeout(15_000) });
+    } catch {
+      if (target.toString() === pt.liveUrl) catalog.liveBad?.(pt.liveName ?? '');
+      return reply.code(504).send({ error: 'The channel didn’t answer', code: 'upstream_timeout' });
+    }
+    if (!up.ok && up.status !== 206) return reply.code(up.status === 404 || up.status === 410 ? 404 : 502).send({ error: `The channel answered ${up.status}` });
+    const ct = up.headers.get('content-type');
+    const isPl = /\.m3u8?$/i.test(target.pathname) || /mpegurl|m3u/i.test(ct ?? '');
+    if (isPl) {
+      const text = await up.text();
+      if (!looksLikePlaylist(ct, text)) return reply.code(502).send({ error: 'Not a playlist' });
+      const finalUrl = up.url || target.toString();
+      return reply
+        .header('content-type', 'application/vnd.apple.mpegurl')
+        .header('cache-control', 'no-store')
+        .send(rewritePlaylist(text, finalUrl, (abs, isPlaylist) => relayPath(API.liveHls, req.params.tok, abs, isPlaylist ? 'm3u8' : 'seg')));
+    }
+    reply.code(up.status);
+    for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
+      const v = up.headers.get(h);
+      if (v) reply.header(h, v);
+    }
+    reply.header('cache-control', 'public, max-age=60');
+    if (!up.body) return reply.send();
+    return reply.send(Readable.fromWeb(up.body as import('node:stream/web').ReadableStream));
+  };
+  app.get('/api/livehls/:tok/:u', liveRelay);
   app.get('/api/stream/:tok/*', proxy);
   return previews;
 }

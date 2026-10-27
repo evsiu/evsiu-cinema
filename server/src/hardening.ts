@@ -12,7 +12,7 @@ import { isIP } from 'node:net';
 /** bearer material that appears in URL paths / queries: replaced before anything is logged */
 export function redactUrl(url: string): string {
   return url
-    .replace(/(\/api\/stream\/)[^/?#]+/g, '$1[token]')
+    .replace(/(\/api\/(?:stream|livehls)\/)[^/?#]+/g, '$1[token]')
     .replace(/(\/api\/invite\/)[^/?#]+/g, '$1[code]')
     .replace(/(^|\/)invite\/[A-Za-z0-9-]{8,}/g, '$1invite/[code]')
     .replace(/([?&](?:t|token|sig|api_key|ApiKey)=)[^&#]*/gi, '$1[redacted]');
