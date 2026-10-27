@@ -123,6 +123,8 @@ export async function detectCaps(): Promise<MediaCaps> {
   detected = capsFromProbe(cls, probe);
   // iPhone / iPad (iPadOS reports a Mac with a touch screen)
   if (cls === 'apple' && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1))) detected = { ...detected, handheld: true };
+  // iPhone: HEVC (a remux or a transcode) ended in MEDIA_ERR_SRC_NOT_SUPPORTED; the NAS transcodes to H.264 (QSV) instead, 1080p at most
+  if (cls === 'apple' && /iPhone|iPod/.test(navigator.userAgent)) detected = { ...detected, phone: true, video: { ...detected.video, hevc: false, hevcMain10: false, maxWidth: Math.min(detected.video.maxWidth, 1920) } };
   (window as unknown as { __evsiuCaps: MediaCaps }).__evsiuCaps = detected;
   return detected;
 }

@@ -76,3 +76,13 @@ describe('iPhone audio', () => {
     expect(mac.TranscodingProfiles[0]!.AudioCodec).toContain('eac3');
   });
 });
+
+describe('iPhone video: H.264 only', () => {
+  it('a phone with hevc switched off is never offered HEVC in direct play or transcoding', () => {
+    const base = capsFromProbe('apple', { nativeHls: true, hevc: true } as never);
+    const p = buildDeviceProfile({ ...base, handheld: true, phone: true, video: { ...base.video, hevc: false, hevcMain10: false } });
+    const all = [...p.DirectPlayProfiles.map((d) => d.VideoCodec ?? ''), ...p.TranscodingProfiles.map((t) => t.VideoCodec)].join(',');
+    expect(all).not.toMatch(/hevc/);
+    expect(p.TranscodingProfiles[0]!.Container).toBe('ts');
+  });
+});

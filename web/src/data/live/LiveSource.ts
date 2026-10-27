@@ -590,14 +590,16 @@ export class LiveSource implements CinemaSource {
     document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void this.syncNotifications());
   }
 
-  startPlayback(titleId: string, opts: { episodeId?: string; startSec?: number; audioIndex?: number; subtitleIndex?: number; burnInSubtitles?: boolean; extra?: string; lane?: Lane; maxBitrateMbps?: number; rClientMbps?: number; preview?: boolean } = {}): Promise<PlaybackSession> {
+  startPlayback(titleId: string, opts: { episodeId?: string; startSec?: number; audioIndex?: number; subtitleIndex?: number; burnInSubtitles?: boolean; extra?: string; lane?: Lane; maxBitrateMbps?: number; rClientMbps?: number; preview?: boolean; avc?: boolean } = {}): Promise<PlaybackSession> {
     // full capability profile (codecs, HDR, passthrough, network cap) → the BFF builds the Jellyfin DeviceProfile from it;
     // Settings → Streaming quality (1080p / 720p) caps its picture size and the max bitrate (trailer previews keep theirs)
     // the profile's defaults, or what this title was set to on its page (shared/title-prefs.ts)
     const eff = effectivePrefs(this.getSettings(), titleId);
     const q = applyStreamingQuality(currentCaps(), opts.extra === 'trailer' ? 'auto' : eff.quality, opts.maxBitrateMbps);
     const audioLang = eff.audioLang === ORIGINAL_AUDIO ? undefined : eff.audioLang;
-    return this.call(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...opts, audioLang, maxBitrateMbps: q.maxBitrateMbps, rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps: q.caps }), interactive: true });
+    // `avc`: the last session ended in "format not supported" / a decode error, so the next one is H.264-only (always plays)
+    const caps = opts.avc ? { ...q.caps, video: { ...q.caps.video, hevc: false, hevcMain10: false, av1: false, vp9: false } } : q.caps;
+    return this.call(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...opts, audioLang, maxBitrateMbps: q.maxBitrateMbps, rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps }), interactive: true });
   }
 
   /** a session for a Google Cast receiver (H.264 + AAC, MP4/HLS): the BFF transcodes whatever it can't decode */

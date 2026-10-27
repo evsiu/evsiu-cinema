@@ -91,6 +91,7 @@ export default function PlayerPage() {
   const [signInAgain, setSignInAgain] = useState(false);
   const policy = useRef<RecoveryPolicy | null>(null);
   const resessioning = useRef(false);
+  const avcOnly = useRef(false);
   const policyFor = (protocol: 'hls' | 'direct'): RecoveryPolicy => {
     const opts: RecoveryOptions = { ...DEFAULT_RECOVERY, ...((w.__evsiuRecoveryOpts as Partial<RecoveryOptions> | undefined) ?? {}) };
     if (!policy.current || policy.current.protocol !== protocol) policy.current = new RecoveryPolicy(protocol, opts, policy.current?.resessionCount ?? 0);
@@ -130,7 +131,9 @@ export default function PlayerPage() {
         for (let attempt = 0; ; attempt++) {
           if (!alive.current) return;
           try {
-            const s = await source.startPlayback(id!, { episodeId, startSec: pos, extra: extra === 'event' || extra === 'live' ? undefined : extra, lane });
+            // a refusal or decode error means this device can't take what it was sent: next session is H.264-only, and stays so
+            if (/refused|decode|unsupported/i.test(reason)) avcOnly.current = true;
+            const s = await source.startPlayback(id!, { episodeId, startSec: pos, extra: extra === 'event' || extra === 'live' ? undefined : extra, lane, avc: avcOnly.current || undefined });
             if (!alive.current) return;
             recoveryLog({ step: 'new-session', reason, pos });
             setSession({ ...s, startSec: pos });
@@ -185,7 +188,7 @@ export default function PlayerPage() {
         // hls.js (Chrome/Edge only) loads while /api/play runs, not after it
         if (fast) preloadHls();
         const rClient = await source.clientLinkMbps().catch(() => null);
-        const s = await source.startPlayback(id!, { episodeId, startSec: restart ? 0 : undefined, extra: extra === 'event' || extra === 'live' ? undefined : extra, lane, maxBitrateMbps: opts.maxBitrateMbps, rClientMbps: rClient ?? undefined });
+        const s = await source.startPlayback(id!, { episodeId, startSec: restart ? 0 : undefined, extra: extra === 'event' || extra === 'live' ? undefined : extra, lane, maxBitrateMbps: opts.maxBitrateMbps, rClientMbps: rClient ?? undefined, avc: avcOnly.current || undefined });
         // a file that is local to the NAS (or a play already capped below the line) has nothing to plan
         if (s.ephemeral || !s.warm || opts.skipSmart || (fast && s.warm.local)) return afterStart(s);
         setSession(s);
