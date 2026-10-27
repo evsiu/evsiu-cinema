@@ -59,6 +59,7 @@ export function SportsPage() {
   const { data, error, reload } = useData(() => source.getSports(), [], pageKeys.sports());
   const guide = useData(() => source.getLiveGuide({ hours: 12 }).catch(() => [] as LiveChannel[]), [version], 'live:guide:sports');
   const rec = useData(() => source.getRecordings().catch(() => ({ recordings: [], scheduled: [], series: [] }) as RecordingsData), [version], 'live:recordings');
+  const [find, setFind] = useState('');
   const watch = useSportsWatch(guide.data, rec.data, data);
   // Watch opens first when there is something to watch (live now, recorded, scheduled); otherwise the scores
   const [picked, setPicked] = useState<'watch' | 'scores' | null>(() => {
@@ -96,6 +97,7 @@ export function SportsPage() {
           ))}
         </FocusSection>
         <FocusSection focusKey="SPORTS-tools" className="sp-tools" row>
+          <PageFind value={find} onChange={setFind} placeholder="Search games & channels" focusKey="SPORTS-find" testId="sports-find" scope="live" />
           <Focusable className="chip icon" onEnter={() => setSettings({ ...settings, spoilerFree: !settings.spoilerFree })} testId="spoiler-toggle" selected={!settings.spoilerFree} label={settings.spoilerFree ? 'Scores hidden. Show scores' : 'Scores shown. Hide scores'} title={settings.spoilerFree ? 'Scores hidden' : 'Scores shown'}>
             <Icon name="eye" size={18} />
             <span className="sp-tool-label">{settings.spoilerFree ? 'Scores hidden' : 'Scores shown'}</span>

@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { PageFind } from '../components/PageFind';
 // A service page (sidebar → Services): that service's hero, its Top 10, what's new on it and its categories —
 // everything still playable here through the NAS (Ready / On demand). Plain-text service name, monogram tile, no logos.
 import { useNavigate, useParams } from 'react-router-dom';
@@ -16,6 +18,7 @@ export function ServicePageView() {
   const svc = serviceById(id);
   useInitialFocus(data ? (data.hero.length ? 'HERO-svc-play' : 'SVC-empty-0') : null, [id, data === undefined]);
   const skel = useSkeleton(!data && !error);
+  const [find, setFind] = useState('');
   if (error) return <ErrorNote error={error} retry={reload} />;
   if (!data) return <CatalogSkeleton />;
   const header = (
@@ -25,6 +28,7 @@ export function ServicePageView() {
       </span>
       <h1 className="svc-name">{data.service.label}</h1>
       <span className="svc-sub">Popular on {data.service.label} · plays here</span>
+      <PageFind value={find} onChange={setFind} placeholder={`Search ${data.service.label}`} focusKey="SVC-find" testId="service-find" global />
     </header>
   );
   if (!data.rows.length) {

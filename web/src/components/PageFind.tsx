@@ -14,9 +14,11 @@ export interface PageFindProps {
   testId?: string;
   /** Enter opens the full Search page for the query, limited to this scope (movie | show | live) */
   scope?: 'movie' | 'show' | 'live';
+  /** Enter opens the full Search page (no scope) — for pages with no list of their own to narrow */
+  global?: boolean;
 }
 
-export function PageFind({ value, onChange, placeholder, focusKey = 'PAGE-FIND', testId = 'page-find', scope }: PageFindProps) {
+export function PageFind({ value, onChange, placeholder, focusKey = 'PAGE-FIND', testId = 'page-find', scope, global }: PageFindProps) {
   const input = useRef<HTMLInputElement>(null);
   const nav = useNavigate();
   return (
@@ -33,7 +35,7 @@ export function PageFind({ value, onChange, placeholder, focusKey = 'PAGE-FIND',
         enterKeyHint="search"
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && scope && value.trim()) nav(`/search?q=${encodeURIComponent(value.trim())}&in=${scope}`);
+          if (e.key === 'Enter' && (scope || global) && value.trim()) nav(`/search?q=${encodeURIComponent(value.trim())}${scope ? `&in=${scope}` : ''}`);
           else if (e.key === 'Escape') (onChange(''), input.current?.blur());
           e.stopPropagation(); // typing: the D-pad engine must not move focus
         }}
