@@ -720,3 +720,11 @@ html.kbd .vp-skip.is-focused {
 .lps-tile[data-focused='true'] .lps-pic, .lps-tile:hover .lps-pic { outline: 2px solid var(--accent, #7aa7ff); outline-offset: 2px; }
 @media (max-width: 1100px) { .lps-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .lps-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .lps { padding: 0 0.6rem; } }
+
+/* Spacing pass: channel logos sit inside the tile (never cropped), rails always have a gap, headings align to the gutter */
+.sw .row-track { gap: var(--row-gap, 1.5rem); }
+.sw-card .card-art.land { background: linear-gradient(135deg, #1b1f2a, #0c0d12); }
+.sw-card .card-art.land img { object-fit: contain; padding: 12% 16%; box-sizing: border-box; }
+.sw { display: flex; flex-direction: column; gap: 0.5rem; padding-bottom: 3rem; }
+.lps-title { padding: 0; }
+.lps { margin: 0.5rem 0 1.5rem; }

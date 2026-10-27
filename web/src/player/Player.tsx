@@ -1360,7 +1360,6 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
       )}
 
       {freeze && <img className="vp-freeze" src={freeze} alt="" aria-hidden="true" data-testid="vp-freeze" />}
-      {session.live && <LiveBar live={session.live} onZap={zap} />}
       <div className="vp-top">
         <button className="vp-back glass glass-dark" onClick={() => (report('stop'), onExit())} aria-label="Back">
           <Icon name="back" size={22} />
@@ -1455,10 +1454,14 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
       )}
 
       <div className="vp-bottom glass glass-dark">
-        <div className="vp-ttl">
-          <span className="vp-ttl-title">{session.title}</span>
-          {session.subtitle && <span className="vp-ttl-sub">{session.subtitle}</span>}
-        </div>
+        {session.live ? (
+          <LiveBar live={session.live} onZap={zap} inline />
+        ) : (
+          <div className="vp-ttl">
+            <span className="vp-ttl-title">{session.title}</span>
+            {session.subtitle && <span className="vp-ttl-sub">{session.subtitle}</span>}
+          </div>
+        )}
         <FocusSection focusKey="SCRUB" className="vp-scrub-row" row>
           <Focusable
             as="div"

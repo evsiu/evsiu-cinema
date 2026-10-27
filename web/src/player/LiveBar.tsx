@@ -30,7 +30,7 @@ export function isChannelKey(e: KeyboardEvent): -1 | 1 | 0 {
   return 0;
 }
 
-export function LiveBar({ live, onZap }: { live: LiveInfo; onZap: (dir: -1 | 1) => void }) {
+export function LiveBar({ live, onZap, inline = false }: { live: LiveInfo; onZap: (dir: -1 | 1) => void; inline?: boolean }) {
   const { source, toast } = useApp();
   const nav = useNavigate();
   const [now, setNow] = useState(Date.now());
@@ -42,7 +42,7 @@ export function LiveBar({ live, onZap }: { live: LiveInfo; onZap: (dir: -1 | 1) 
   const p = live.now;
   const pct = p ? Math.min(1, Math.max(0, (now - Date.parse(p.start)) / (Date.parse(p.end) - Date.parse(p.start)))) : 0;
   return (
-    <div className="live-bar glass glass-dark" data-testid="live-bar">
+    <div className={inline ? 'live-bar live-inline' : 'live-bar glass glass-dark'} data-testid="live-bar">
       <div className="live-chan">
         <span className="live-num mono">{live.number}</span>
         <span className="live-name">{live.name}</span>
@@ -68,7 +68,7 @@ export function LiveBar({ live, onZap }: { live: LiveInfo; onZap: (dir: -1 | 1) 
       )}
       <FocusSection focusKey="LIVE-ACT" className="live-actions" row>
         <Focusable className="vp-btn" label="Channel up" onEnter={() => onZap(-1)} testId="live-chup">
-          <Icon name="chevronDown" size={18} />
+          <span className="live-chev-up"><Icon name="chevronDown" size={18} /></span>
         </Focusable>
         <Focusable className="vp-btn" label="Channel down" onEnter={() => onZap(1)} testId="live-chdown">
           <Icon name="chevronDown" size={18} />

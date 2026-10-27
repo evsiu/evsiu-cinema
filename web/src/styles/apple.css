@@ -1948,3 +1948,43 @@ html.kbd .profile.is-focused .profile-avatar,
     box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.5);
   }
 }
+
+/* Live: the channel banner lives inside the bottom bar (one panel, no floating card above it) */
+.vp-bottom .live-bar.live-inline {
+  position: static;
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.4rem;
+  padding: 0 0 0.8rem;
+  margin: 0 0 0.7rem;
+  max-width: none;
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+  border-bottom: 1px solid var(--line2);
+}
+.live-inline .live-chan {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 0.7rem;
+  padding: 0;
+  border: 0;
+}
+.live-inline .live-num { font-size: 1.1rem; opacity: 0.8; }
+.live-inline .live-name { font-family: var(--font-display); font-weight: 500; font-size: 1.45rem; color: #f5f1ea; }
+.live-inline .live-pill { margin: 0; order: 0; align-self: center; }
+.live-inline .live-now { display: flex; align-items: center; gap: 0.8rem; min-width: 0; flex: 1 1 18rem; }
+.live-inline .live-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-inline .live-progress { flex: 0 0 7rem; }
+.live-inline .live-next { font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 22rem; }
+.live-inline .live-actions { margin-left: auto; display: flex; align-items: center; gap: 0.5rem; }
+.live-chev-up { display: inline-flex; transform: rotate(180deg); }
+@media (max-width: 760px) {
+  .live-inline .live-now { flex-basis: 100%; }
+  .live-inline .live-next { display: none; }
+  .live-inline .live-name { font-size: 1.15rem; }
+}
