@@ -10,6 +10,7 @@ import { noteTitle } from '../data/pages';
 import { tileDwell, tilePointerLeave } from './Preview';
 import { useNavigate } from 'react-router-dom';
 import { remainingLabel } from '../../../shared/resume';
+import { isPlayable } from '../../../shared/availability';
 import type { Episode, Genre, ImageRef, Row, RowItem, TitleSummary } from '../../../shared/types';
 import { proc, typeStyleFor } from '../art/procedural';
 import { Focusable, FocusSection } from '../nav/spatial';
@@ -18,6 +19,8 @@ import { Art, AvailabilityMark, EmptyState, Modal, ProgressBar } from './ui';
 import { useApp } from '../app/context';
 
 export const titlePath = (t: Pick<TitleSummary, 'kind' | 'id'>) => `/title/${t.kind}/${encodeURIComponent(t.id)}`;
+/** a tile opens straight into playback when the title is on the NAS (the player offers Resume / Start over itself); anything else opens its page */
+export const openPath = (t: Pick<TitleSummary, 'kind' | 'id' | 'availability'>) => (isPlayable(t.availability) ? playPath(t) : titlePath(t));
 export const playPath = (t: Pick<TitleSummary, 'id'>, episodeId?: string, opts: { restart?: boolean; lane?: 'now' | 'best' } = {}) => {
   const q = new URLSearchParams();
   if (episodeId) q.set('episode', episodeId);
@@ -83,7 +86,7 @@ export function PosterCard({ t, focusKey, caption, onOpen, onFocused }: { t: Tit
         (() => {
           noteTitle(t);
           flipFrom(ref.current?.parentElement ?? null);
-          nav(titlePath(t));
+          nav(openPath(t));
         })
       }
       onFocused={() => {
@@ -130,7 +133,7 @@ export function Top10Card({ t, rank, focusKey, onFocused }: { t: TitleSummary; r
       onEnter={() => {
         noteTitle(t);
         flipFrom(ref.current?.parentElement ?? null);
-        nav(titlePath(t));
+        nav(openPath(t));
       }}
       label={`Number ${rank}: ${t.title}`}
       testId={`top10-${rank}`}
