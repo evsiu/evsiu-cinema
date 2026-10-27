@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import type { SearchResults, TitleSummary } from '../../../shared/types';
+import type { LiveChannel, SearchResults, TitleSummary } from '../../../shared/types';
+import { proc } from '../art/procedural';
 import { useApp } from '../app/context';
 import { PosterCard, titlePath } from '../components/cards';
 import { Icon } from '../components/Icon';
@@ -45,6 +46,21 @@ export default function SearchPage() {
   const [listening, setListening] = useState(false);
   const seq = useRef(0);
   const [indexReady, setIndexReady] = useState(() => typeaheadNow('a') !== null);
+  // live channels are searchable too: the guide is read once (cached by the data layer) and matched by name / number / category
+  const [guide, setGuide] = useState<LiveChannel[] | null>(null);
+  useEffect(() => {
+    if (!q.trim() || guide) return;
+    let on = true;
+    void source.getLiveGuide({ hours: 1 }).then((g) => on && setGuide(g)).catch(() => on && setGuide([]));
+    return () => {
+      on = false;
+    };
+  }, [q, guide]); // eslint-disable-line react-hooks/exhaustive-deps
+  const chanHits = useMemo(() => {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length || !guide) return [];
+    return guide.filter((c) => words.every((w) => `${c.name} ${c.number} ${c.group ?? ''}`.toLowerCase().includes(w))).slice(0, 24);
+  }, [q, guide]);
   useInitialFocus('KEY-a', []);
   useEffect(() => {
     if (!indexReady) void warmTypeahead(source).then(() => setIndexReady(true));
@@ -106,7 +122,7 @@ export default function SearchPage() {
     r.start();
   }, [SR]);
 
-  const empty = res && !res.top && !res.people.length && !res.movies.length && !res.shows.length && !res.genres.length;
+  const empty = chanHits.length === 0 && res && !res.top && !res.people.length && !res.movies.length && !res.shows.length && !res.genres.length;
   return (
     <div className="page search-page" data-testid="search-page">
       <div className="search-top">
@@ -244,6 +260,22 @@ export default function SearchPage() {
                   </div>
                 </Focusable>
               )}
+            </FocusSection>
+          )}
+          {chanHits.length > 0 && (
+            <FocusSection focusKey="S-CHANNELS" className="result-group" row testId="search-channels">
+              <h2 className="row-title">Live channels</h2>
+              <div className="row-track flat">
+                {chanHits.map((c, i) => (
+                  <Focusable key={c.id} as="div" focusKey={`S-CHANNELS-${i}`} className="card channel-hit" onEnter={() => (remember(), nav(`/play/${encodeURIComponent(c.id)}?channel=1`))} testId={`result-channel-${c.id}`} label={`${c.name}, live channel ${c.number}`}>
+                    <span className="channel-hit-logo">
+                      <Art image={c.logo ?? proc(c.logoSeed, c.name, 'logo')} w={160} />
+                    </span>
+                    <span className="card-title">{c.name}</span>
+                    <span className="card-caption">{c.group ?? 'Live'} · {c.number}{c.favorite ? ' · ★' : ''}</span>
+                  </Focusable>
+                ))}
+              </div>
             </FocusSection>
           )}
           {res && res.people.length > 0 && (

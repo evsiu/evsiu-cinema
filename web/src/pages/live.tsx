@@ -34,7 +34,14 @@ export function LivePage() {
   const { data, error, reload } = useData(() => source.getLiveGuide({ hours: 24 }), [version], 'live:guide');
   const [sheet, setSheet] = useState<{ ch: LiveChannel; p: LiveProgram } | null>(null);
   const groups = useMemo(() => [...new Set((data ?? []).map((c) => c.group).filter((g): g is string => !!g))].sort(), [data]);
-  const channels = useMemo(() => (data ? data.filter((c) => (!favOnly || c.favorite) && (!group || c.group === group)) : []), [data, favOnly, group]);
+  const withBlocks = useMemo(() => {
+    const t = new Date();
+    t.setMinutes(0, 0, 0);
+    const start = new Date(t.getTime() - 3600_000).toISOString();
+    const end = new Date(t.getTime() + 24 * 3600_000).toISOString();
+    return (data ?? []).map((c) => (c.programs.length ? c : { ...c, programs: [{ id: `${c.id}:live`, title: 'Live', start, end }] }));
+  }, [data]);
+  const channels = useMemo(() => (data ? withBlocks.filter((c) => (!favOnly || c.favorite) && (!group || c.group === group)) : []), [data, withBlocks, favOnly, group]);
   useInitialFocus(data ? (tab === 'guide' ? 'GUIDE' : tab === 'channels' ? 'CHT-0' : 'LIVE-TAB-recordings') : null, [!!data, tab]);
   const max = multiviewMax(source.caps().cls);
   const mvIds = (data ?? []).filter((c) => c.favorite).slice(0, max);
@@ -211,7 +218,7 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen }: { channel
                   <span className={`src-mark ${c.source ?? 'streaming'}`} title={c.source === 'antenna' ? 'Antenna (HDHomeRun)' : 'Free streaming (M3U)'} />
                   <span className="ch-num mono">{c.number}</span>
                   <span className="ch-name">{c.name}</span>
-                  {c.favorite && <span className="ch-fav">★</span>}
+                  <FavStar c={c} />
                 </div>
               );
             })}
@@ -340,6 +347,31 @@ function ProgramSheet({ sel, onClose, onChanged }: { sel: { ch: LiveChannel; p: 
   );
 }
 
+/** a star on a channel: tap / click to favorite (a remote holds Enter on the channel for the same in its sheet) */
+function FavStar({ c }: { c: LiveChannel }) {
+  const { source, bump, toast } = useApp();
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      className={`ch-star${c.favorite ? ' on' : ''}`}
+      aria-label={c.favorite ? `Remove ${c.name} from favorites` : `Add ${c.name} to favorites`}
+      aria-pressed={!!c.favorite}
+      data-testid={`fav-${c.id}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        void source
+          .setChannelFavorite(c.id, !c.favorite)
+          .then(bump)
+          .catch(() => toast('Couldn’t change favorites', 'err'));
+      }}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      {c.favorite ? '★' : '☆'}
+    </button>
+  );
+}
+
 // ---------- channels: now / next ----------
 function ChannelsView({ channels }: { channels: LiveChannel[] }) {
   const nav = useNavigate();
@@ -355,7 +387,7 @@ function ChannelsView({ channels }: { channels: LiveChannel[] }) {
             <div className="ct-art">
               <Art image={c.logo ?? proc(c.logoSeed, c.name, 'logo')} w={240} />
               <span className="ct-num mono">{c.number}</span>
-              {c.favorite && <span className="ch-fav">★</span>}
+              <FavStar c={c} />
             </div>
             <div className="ct-meta">
               <span className="ct-name">

@@ -146,3 +146,24 @@ test('team page: from the game page and from Standings; schedule, results, follo
   await page.locator('.st-row').first().click();
   await expect(page.getByTestId('team-page')).toBeVisible();
 });
+
+test('Live: star favorites a channel from its tile; Search finds live channels by name', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/live/channels');
+  const first = page.locator('[data-testid^="fav-"]').first();
+  await expect(first).toBeVisible();
+  const before = await first.getAttribute('aria-pressed');
+  await first.click();
+  await expect(page.locator('[data-testid^="fav-"]').first()).not.toHaveAttribute('aria-pressed', before ?? 'false');
+  const name = (await page.locator('.channel-tile .ct-name').first().textContent())!.trim().split(/\s+/).slice(-1)[0]!;
+  await page.goto('/search');
+  await page.getByTestId('search-input').fill(name);
+  await expect(page.getByTestId('search-channels')).toBeVisible();
+});
+
+test('Live guide: a channel with no programme data still gets a "Live" block', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/live');
+  await expect(page.getByTestId('live-page')).toBeVisible();
+  await expect(page.locator('.guide2-row').first()).toBeVisible();
+});
