@@ -71,7 +71,7 @@ export function ProgressBar({ value, className = '' }: { value: number; classNam
 // Written straight to the SVG per frame (no React re-render); a still wheel when the device asks for reduced motion.
 const N = 12;
 const RING = Array.from({ length: N }, (_, i) => [Math.sin((i / N) * Math.PI * 2) * 30, -Math.cos((i / N) * Math.PI * 2) * 30] as const);
-const TURN_S = 2.4; // one lap of the ring = one full open-and-close of every dot
+const TURN_S = 3.6; // one lap of the ring = one full open-and-close of every dot
 const TAU = Math.PI * 2;
 
 export function GlassLoader({ size = 48, label = 'Loading' }: { size?: number; label?: string }) {

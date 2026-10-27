@@ -1193,6 +1193,17 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   useEffect(() => () => clearTimeout(wdtsTimer.current), []);
 
   /** an in-player pick is remembered for this show (every episode follows it), like the choice on its page */
+  /** subtitles, the viewer's language first, then English, then A–Z — a film can carry 30+ tracks */
+  const subRows = (() => {
+    const want = lang3(prefs.subtitleLang && prefs.subtitleLang !== 'off' ? prefs.subtitleLang : 'en');
+    const rank = (t: { language: string }) => (lang3(t.language) === want ? 0 : lang3(t.language) === 'eng' ? 1 : 2);
+    return [...session.subtitleTracks].sort((a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label));
+  })();
+  /** audio choices: the session's own list, else whatever tracks the stream itself carries (a live channel with several languages) */
+  const audioRows: { index: number; label: string }[] =
+    session.audioTracks.length > 0
+      ? session.audioTracks
+      : (hls.current?.audioTracks ?? []).map((t, i) => ({ index: i, label: t.name || t.lang || `Track ${i + 1}` }));
   const rememberLang = (patch: { audioLang?: string; subtitleLang?: string }) => setSettings(withTitlePref(settingsRef.current, session.titleId, patch));
   const pickSub = (index: number) => {
     setSub(index);
@@ -1233,7 +1244,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     if (picked?.language && lang3(picked.language) !== 'und') rememberLang({ audioLang: lang2(picked.language) });
     const h = hls.current;
     if (h && h.audioTracks.length > 1) {
-      h.audioTrack = Math.max(0, session.audioTracks.findIndex((a) => a.index === index));
+      h.audioTrack = session.audioTracks.length ? Math.max(0, session.audioTracks.findIndex((a) => a.index === index)) : index;
       return;
     }
     // Jellyfin: different audio stream = new PlaybackInfo/stream URL at the current position
@@ -1789,11 +1800,12 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
           {panel === 'audio' ? (
             <div className="vp-panel-col">
               <h3>Audio</h3>
-              {session.audioTracks.map((a, i) => (
+              {audioRows.map((a, i) => (
                 <Focusable key={a.index} focusKey={i === 0 ? 'PANEL-first' : undefined} className={`vp-opt${audio === a.index ? ' on' : ''}`} onEnter={() => switchAudio(a.index)} selected={audio === a.index}>
                   <Icon name={audio === a.index ? 'check' : 'ring'} size={16} /> {a.label}
                 </Focusable>
               ))}
+              {audioRows.length === 0 && <p className="vp-note">{session.live ? 'This channel has one audio track.' : 'This title has one audio track.'}</p>}
               <h3>Sound</h3>
               <Focusable className={`vp-opt${fx.dialogue ? ' on' : ''}`} disabled={!fxAvail.ok} selected={fx.dialogue} onEnter={() => fxAvail.ok && setFx({ ...fx, dialogue: !fx.dialogue })}>
                 <Icon name={fx.dialogue ? 'check' : 'ring'} size={16} /> Enhance Dialogue
@@ -1809,7 +1821,8 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
               <Focusable focusKey="PANEL-first" className={`vp-opt${sub === -1 ? ' on' : ''}`} onEnter={() => pickSub(-1)} selected={sub === -1}>
                 <Icon name={sub === -1 ? 'check' : 'ring'} size={16} /> Off
               </Focusable>
-              {session.subtitleTracks.map((st) => (
+              {subRows.length === 0 && <p className="vp-note">{session.live ? 'This channel has no subtitles to turn on.' : 'No subtitles for this title.'}</p>}
+              {subRows.map((st) => (
                 <Focusable key={st.index} className={`vp-opt${sub === st.index ? ' on' : ''}`} onEnter={() => (st.format === 'burn-in' ? setBurnAsk(st.index) : pickSub(st.index))} selected={sub === st.index}>
                   <Icon name={sub === st.index ? 'check' : 'ring'} size={16} /> {st.label}
                   {st.format === 'burn-in' && <small className="vp-opt-note warn">burns into the picture</small>}
@@ -1841,18 +1854,20 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
         <FocusSection focusKey="PANEL" className="vp-panel glass glass-dark" boundary={!strip} testId="tracks-panel">
           <div className="vp-panel-col">
             <h3>Audio</h3>
-            {session.audioTracks.map((a, i) => (
+            {audioRows.map((a, i) => (
               <Focusable key={a.index} focusKey={i === 0 ? 'PANEL-first' : undefined} className={`vp-opt${audio === a.index ? ' on' : ''}`} onEnter={() => switchAudio(a.index)} selected={audio === a.index}>
                 <Icon name={audio === a.index ? 'check' : 'ring'} size={16} /> {a.label}
               </Focusable>
             ))}
+            {audioRows.length === 0 && <p className="vp-note">{session.live ? 'This channel has one audio track.' : 'This title has one audio track.'}</p>}
           </div>
           <div className="vp-panel-col">
             <h3>Subtitles</h3>
             <Focusable className={`vp-opt${sub === -1 ? ' on' : ''}`} onEnter={() => pickSub(-1)} selected={sub === -1} testId="sub-off">
               <Icon name={sub === -1 ? 'check' : 'ring'} size={16} /> Off
             </Focusable>
-            {session.subtitleTracks.map((s) => (
+            {subRows.length === 0 && <p className="vp-note">{session.live ? 'This channel has no subtitles to turn on.' : 'No subtitles for this title.'}</p>}
+            {subRows.map((s) => (
               <Focusable
                 key={s.index}
                 className={`vp-opt${sub === s.index ? ' on' : ''}`}

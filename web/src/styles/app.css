@@ -2055,6 +2055,8 @@ html.kbd .vp-btn.is-focused {
   display: flex;
   gap: 2rem;
   color: #f5f1ea;
+  max-height: min(62vh, calc(100% - 17rem));
+  max-width: calc(100% - 2 * var(--gutter));
 }
 .vp-panel h3 {
   font-family: var(--font-display);
@@ -2070,6 +2072,10 @@ html.kbd .vp-btn.is-focused {
   flex-direction: column;
   gap: 0.3rem;
   min-width: 13rem;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 .vp-panel p {
   font-size: 0.85rem;
@@ -2318,6 +2324,17 @@ html.kbd .vp-opt.is-focused {
   .vp-panel {
     bottom: 9.5rem;
     right: 12px;
+  }
+  .vp-panel {
+    left: 12px;
+    gap: 0.8rem;
+    padding: 1rem;
+    max-width: none;
+    max-height: min(55vh, calc(100% - 13rem));
+  }
+  .vp-panel-col {
+    min-width: 0;
+    flex: 1 1 0;
   }
   .vp-next-art {
     display: none;

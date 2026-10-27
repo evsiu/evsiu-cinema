@@ -99,7 +99,14 @@ export function CollectionLane({ def, kind, pageRows, index, eager = false }: { 
   const theme = def.theme;
   // round 10: while the lane loads (it is near the viewport), skeleton cards under a skeleton title; a lane that
   // comes back with no titles (or fewer than 4 after dedupe) renders nothing at all — no ornament, no header
-  const loading = near && !done && !!source.getCuratedCollection;
+  // ...and never for more than a few seconds: a slow or stuck lane must not leave empty card shapes at the bottom of the page
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!near || done) return;
+    const t = setTimeout(() => setLate(true), 6000);
+    return () => clearTimeout(t);
+  }, [near, done]);
+  const loading = near && !done && !late && !!source.getCuratedCollection;
   return (
     <div ref={ref} className={`collection-lane${theme ? ` seasonal-row season-${theme}` : ''}${theme && decor ? ' decorated' : ''}`} data-collection={def.id} data-testid={`lane-${def.id}`}>
       {shown && shown.items.length > 0 && (

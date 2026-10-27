@@ -20,7 +20,8 @@ import { useApp } from '../app/context';
 
 export const titlePath = (t: Pick<TitleSummary, 'kind' | 'id'>) => `/title/${t.kind}/${encodeURIComponent(t.id)}`;
 /** a tile opens straight into playback when the title is on the NAS (the player offers Resume / Start over itself); anything else opens its page */
-export const openPath = (t: Pick<TitleSummary, 'kind' | 'id' | 'availability'>) => (isPlayable(t.availability) ? playPath(t) : titlePath(t));
+// a film that is ready starts playing; a show opens its page (seasons, episodes, "you might like" all land there, never mid-series)
+export const openPath = (t: Pick<TitleSummary, 'kind' | 'id' | 'availability'>) => (t.kind === 'movie' && isPlayable(t.availability) ? playPath(t) : titlePath(t));
 export const playPath = (t: Pick<TitleSummary, 'id'>, episodeId?: string, opts: { restart?: boolean; lane?: 'now' | 'best' } = {}) => {
   const q = new URLSearchParams();
   if (episodeId) q.set('episode', episodeId);
