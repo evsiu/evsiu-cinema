@@ -21,9 +21,63 @@ export interface IptvConfig {
   maxChannels: number;
   /** how the Jellyfin container reaches this server, e.g. http://evsiu-cinema:3000 */
   selfUrl: string;
-  epgUrl?: string;
+  /** XMLTV guide URLs (.xml or .xml.gz), every one is registered in Jellyfin */
+  epgUrls: string[];
+  /** extra M3U playlists merged in (Free-TV/IPTV by default); entries are filtered by country like iptv-org's */
+  extraPlaylists: string[];
   refreshHours: number;
   probe: boolean;
+}
+
+export const FREE_TV = 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8';
+/** epgshare01 guides for the US: national networks + cable (US2), sports (US_SPORTS1). US_LOCALS1 is 55 MB: opt in via IPTV_EPG_URL. */
+export const DEFAULT_EPG = ['https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_US_SPORTS1.xml.gz'];
+
+/** channels people expect to find: never cut by the channel limit, and listed first inside their group */
+export const PRIORITY = /^(cnn|cnn international|hln|fox news|fox business|msnbc|ms now|cnbc|bloomberg|newsmax|nbc news now|abc news live|cbs news|cbsn|sky news|bbc news|bbc world|al jazeera|dw|france 24|euronews|reuters|nasdaq|the weather channel|weathernation|nasa|c-span|espn|espn2|espnews|espnu|espn deportes|sec network|acc network|fs1|fs2|fox sports|nfl network|nfl redzone|mlb network|nba tv|nhl network|golf channel|tennis channel|cbs sports|nbc sports|big ten network|beIN sports|bein sports|dazn|redbull tv|red bull tv|olympic channel|motortrend|speedvision|fight network|pbs|pluto|tubi|stirr|cbs|nbc|abc|fox|cw|univision|telemundo)\b/i;
+const norm = (s: string) => s.toLowerCase().replace(/\b(hd|fhd|sd|uhd|4k|live|tv|channel|usa|us)\b/g, '').replace(/[^a-z0-9]+/g, '');
+
+export function parseM3u(text: string): Array<{ id: string; name: string; group: string; country: string; url: string; logo?: string }> {
+  const out: Array<{ id: string; name: string; group: string; country: string; url: string; logo?: string }> = [];
+  let cur: { id: string; name: string; group: string; country: string; logo?: string } | null = null;
+  let hdr = false;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line.startsWith('#EXTINF')) {
+      const a = (k: string) => new RegExp(`${k}="([^"]*)"`, 'i').exec(line)?.[1] ?? '';
+      const name = (line.slice(line.lastIndexOf('",') + 2) || line.slice(line.indexOf(',') + 1)).replace(/\s*[ⓈⒼ]+\s*$/u, '').trim() || a('tvg-name');
+      cur = { id: a('tvg-id'), name, group: a('group-title'), country: a('tvg-country').toUpperCase(), logo: a('tvg-logo') || undefined };
+      hdr = false;
+    } else if (line.startsWith('#EXTVLCOPT') && /user-agent|referrer|referer/i.test(line)) {
+      hdr = true;
+    } else if (cur && line && !line.startsWith('#')) {
+      if (!hdr && !BAD_URL.test(line) && cur.name) out.push({ ...cur, url: line });
+      cur = null;
+    }
+  }
+  return out;
+}
+
+/** extra-playlist entries become IptvEntry rows (country-filtered, deduped against what iptv-org already supplied) */
+export function mergeExtra(base: IptvEntry[], extra: ReturnType<typeof parseM3u>, cfg: Pick<IptvConfig, 'countries'>): IptvEntry[] {
+  const seen = new Set(base.map((b) => norm(b.name)));
+  const out = [...base];
+  for (const e of extra) {
+    if (cfg.countries.length && e.country && !cfg.countries.includes(e.country)) continue;
+    const key = norm(e.name);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    const g = e.group && e.group.length < 30 && !cfg.countries.length ? e.group : /news/i.test(e.group) ? 'News' : /sport/i.test(e.group) ? 'Sports' : /movie|film/i.test(e.group) ? 'Movies' : /kid|child/i.test(e.group) ? 'Kids' : /music/i.test(e.group) ? 'Music' : /doc/i.test(e.group) ? 'Documentary' : 'General';
+    out.push({ id: e.id || `ftv.${key}`, name: e.name, group: g, country: e.country, url: e.url, quality: 480, logo: e.logo });
+  }
+  return out;
+}
+
+/** trim to the limit but never drop a priority channel; priority channels also sort first */
+export function limitChannels(all: IptvEntry[], max: number): IptvEntry[] {
+  const pri = all.filter((e) => PRIORITY.test(e.name));
+  const rest = all.filter((e) => !PRIORITY.test(e.name));
+  return [...pri, ...rest.slice(0, Math.max(0, max - pri.length))];
 }
 
 export function iptvConfigFromEnv(env: NodeJS.ProcessEnv, port: number): IptvConfig {
@@ -33,9 +87,10 @@ export function iptvConfigFromEnv(env: NodeJS.ProcessEnv, port: number): IptvCon
     countries: list(env.IPTV_COUNTRIES || 'US', true),
     languages: list(env.IPTV_LANGUAGES),
     excludeCategories: list(env.IPTV_EXCLUDE || 'religious,shop,legislative'),
-    maxChannels: Math.max(10, Number(env.IPTV_MAX || 700)),
+    maxChannels: Math.max(10, Number(env.IPTV_MAX || 1000)),
     selfUrl: (env.IPTV_SELF_URL ?? `http://evsiu-cinema:${port}`).replace(/\/$/, ''),
-    epgUrl: env.IPTV_EPG_URL || undefined,
+    epgUrls: /^(off|0|none|no)$/i.test(env.IPTV_EPG ?? '') ? [] : (env.IPTV_EPG_URL ?? '').split(',').map((u) => u.trim()).filter(Boolean).concat((env.IPTV_EPG_URL ?? '').trim() ? [] : DEFAULT_EPG),
+    extraPlaylists: [...(/^(off|0|none|no)$/i.test(env.IPTV_FREETV ?? '') ? [] : [FREE_TV]), ...(env.IPTV_EXTRA ?? '').split(',').map((u) => u.trim()).filter(Boolean)],
     refreshHours: Math.max(1, Number(env.IPTV_REFRESH_HOURS ?? 24)),
     probe: env.IPTV_PROBE !== 'off',
   };
@@ -81,13 +136,14 @@ export function selectChannels(channels: IptvChannelRow[], streams: IptvStreamRo
     out.push({ id: c.id, name: c.name, group, country: c.country, url: s.url, quality: QUALITY_RANK(s.quality), logo: logoOf.get(c.id) });
   }
   // best first (HD before SD), stable by name, then trim
-  return out.sort((a, b) => b.quality - a.quality || a.name.localeCompare(b.name)).slice(0, cfg.maxChannels).sort((a, b) => a.group.localeCompare(b.group) || a.name.localeCompare(b.name));
+  return limitChannels(out.sort((a, b) => b.quality - a.quality || a.name.localeCompare(b.name)), cfg.maxChannels);
 }
 
+const byGroup = (a: IptvEntry, b: IptvEntry) => a.group.localeCompare(b.group) || Number(PRIORITY.test(b.name)) - Number(PRIORITY.test(a.name)) || a.name.localeCompare(b.name);
 const esc = (s: string) => s.replace(/"/g, "'").replace(/[\r\n,]+/g, ' ');
 export function buildM3u(entries: IptvEntry[]): string {
   const lines = ['#EXTM3U'];
-  entries.forEach((e, i) => {
+  [...entries].sort(byGroup).forEach((e, i) => {
     lines.push(`#EXTINF:-1 tvg-id="${esc(e.id)}" tvg-name="${esc(e.name)}" tvg-chno="${i + 1}"${e.logo ? ` tvg-logo="${esc(e.logo)}"` : ''} group-title="${esc(e.group)}",${esc(e.name)}`, e.url);
   });
   return `${lines.join('\n')}\n`;
@@ -113,7 +169,7 @@ export async function probeAll(entries: IptvEntry[], f: Fetch, concurrency = 24,
   await Promise.all(Array.from({ length: Math.min(concurrency, entries.length) }, async () => {
     while (i < entries.length) {
       const e = entries[i++]!;
-      if (await probeStream(e.url, f, timeoutMs)) alive.add(e.id);
+      if (await probeStream(e.url, f, timeoutMs)) alive.add(e.url);
     }
   }));
   return alive;
@@ -127,7 +183,7 @@ export class IptvOrg {
   private timer?: NodeJS.Timeout;
   private busy?: Promise<IptvStatus>;
   constructor(private cfg: IptvConfig, private dir: string, private secret: string | Buffer, private fetchImpl: Fetch = fetch, private base = 'https://iptv-org.github.io/api', private log: (m: string) => void = () => undefined) {
-    this.st = { enabled: cfg.enabled, channels: 0, candidates: 0, epg: !!cfg.epgUrl, countries: cfg.countries };
+    this.st = { enabled: cfg.enabled, channels: 0, candidates: 0, epg: cfg.epgUrls.length > 0, countries: cfg.countries };
     try { this.m3u = readFileSync(join(dir, 'playlist.m3u'), 'utf8'); this.st.channels = (this.m3u.match(/^#EXTINF/gm) ?? []).length; } catch { /* first run */ }
   }
   /** shared secret in the playlist URL: Jellyfin reads it over the Docker network, nobody else needs it */
@@ -161,9 +217,17 @@ export class IptvOrg {
     try {
       const [channels, streams, feeds, logos] = await Promise.all([this.json<IptvChannelRow[]>('channels'), this.json<IptvStreamRow[]>('streams'), this.json<IptvFeedRow[]>('feeds').catch(() => [] as IptvFeedRow[]), this.json<IptvLogoRow[]>('logos').catch(() => [] as IptvLogoRow[])]);
       // probe a wider pool than we publish, so dead links don't leave holes
-      const pool = selectChannels(channels, streams, feeds, logos, { ...this.cfg, maxChannels: this.cfg.maxChannels * 2 });
-      const alive = this.cfg.probe ? await probeAll(pool, this.fetchImpl) : new Set(pool.map((e) => e.id));
-      const live = pool.filter((e) => alive.has(e.id)).slice(0, this.cfg.maxChannels);
+      let pool = selectChannels(channels, streams, feeds, logos, { ...this.cfg, maxChannels: this.cfg.maxChannels * 2 });
+      for (const u of this.cfg.extraPlaylists) {
+        try {
+          const r = await this.fetchImpl(u, { signal: AbortSignal.timeout(60_000) });
+          if (r.ok) pool = mergeExtra(pool, parseM3u(await r.text()), this.cfg);
+          else this.log(`iptv: extra playlist ${u}: HTTP ${r.status}`);
+        } catch (e) { this.log(`iptv: extra playlist ${u}: ${(e as Error).message}`); }
+      }
+      // ids can repeat across sources; probe by url
+      const alive = this.cfg.probe ? await probeAll(pool, this.fetchImpl) : new Set(pool.map((e) => e.url));
+      const live = limitChannels(pool.filter((e) => alive.has(e.url)), this.cfg.maxChannels);
       if (live.length === 0 && this.m3u) throw new Error('no stream answered; keeping the previous playlist');
       this.m3u = buildM3u(live);
       mkdirSync(this.dir, { recursive: true });
@@ -198,9 +262,11 @@ export class IptvOrg {
       if (!r.ok) throw new Error(`Jellyfin refused the tuner: HTTP ${r.status}`);
       this.log('iptv-org: tuner registered in Jellyfin');
     }
-    if (this.cfg.epgUrl && !(cfg.ListingProviders ?? []).some((p) => p.Type === 'xmltv' && p.Path === this.cfg.epgUrl)) {
-      const r = await this.fetchImpl(`${jfUrl}/LiveTv/ListingProviders`, { method: 'POST', headers: h, body: JSON.stringify({ Type: 'xmltv', Path: this.cfg.epgUrl, EnableAllTuners: true }) });
-      if (!r.ok) throw new Error(`Jellyfin refused the guide: HTTP ${r.status}`);
+    for (const epg of this.cfg.epgUrls) {
+      if ((cfg.ListingProviders ?? []).some((p) => p.Type === 'xmltv' && p.Path === epg)) continue;
+      const r = await this.fetchImpl(`${jfUrl}/LiveTv/ListingProviders`, { method: 'POST', headers: h, body: JSON.stringify({ Type: 'xmltv', Path: epg, EnableAllTuners: true }) });
+      if (!r.ok) this.log(`iptv: Jellyfin refused the guide ${epg}: HTTP ${r.status}`);
+      else this.log(`iptv: guide registered ${epg}`);
     }
   }
 }

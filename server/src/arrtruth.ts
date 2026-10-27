@@ -153,8 +153,8 @@ export class ArrTruth {
     if (av.state !== 'preparing' && av.state !== 'requested') return av;
     // a request still waiting for approval isn't in the arr yet: that is expected
     if (av.state === 'requested') return av;
-    // "Adding to library" = Seerr says available and Jellyfin hasn't scanned: not an arr question
-    if (av.note === 'Adding to library') return av;
+    // "Adding to library" = Seerr says available and Jellyfin hasn't scanned. It is only true while the arr still holds the
+    // file (verdict active); an arr that was cleared (or never had it) means Seerr's record is stale: the title is Get again.
     return this.verdict(idx, kind, tmdbId) === 'stopped' ? { state: 'ondemand' } : av;
   }
 }

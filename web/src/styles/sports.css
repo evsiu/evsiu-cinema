@@ -176,3 +176,20 @@
 .ct-art { position: relative; }
 .channel-hit { display: grid; gap: 4px; width: 9.5rem; }
 .channel-hit-logo { display: block; aspect-ratio: 16 / 10; border-radius: 14px; overflow: hidden; background: rgba(255,255,255,.06); }
+
+/* ---- Sports → Watch ---- */
+.sp-views { margin-right: auto; }
+.sw { padding-bottom: 60px; }
+.sw .row-head { padding-inline: var(--gutter); }
+.sw .row-track { padding-inline: var(--gutter); }
+.sw-count, .sw-badge { font-size: .72rem; font-weight: 700; margin-left: .5rem; padding: 2px 8px; border-radius: 999px; background: rgba(255,90,95,.9); color: #fff; vertical-align: middle; }
+.seg.on .sw-badge { background: #ff3b30; }
+.sw-card { width: 17rem; flex: none; }
+.sw-card .card-art { position: relative; }
+.sw-bar { position: absolute; left: 10px; right: 10px; bottom: 8px; height: 4px; border-radius: 4px; background: rgba(255,255,255,.28); overflow: hidden; }
+.sw-bar i { display: block; height: 100%; background: #fff; }
+.sw-rec { margin-top: 4px; }
+.rec-dot { width: 9px; height: 9px; border-radius: 50%; background: #ff3b30; display: inline-block; }
+.sw-empty { padding: 3rem var(--gutter); max-width: 44rem; }
+.sg-watch { display: inline-flex; align-items: center; gap: 6px; margin: 2px 0 6px; padding: 4px 11px; border-radius: 999px; border: 0; font: inherit; font-size: .82rem; color: #fff; background: rgba(255,255,255,.12); cursor: pointer; }
+.sg-watch.live { background: #ff3b30; font-weight: 700; }

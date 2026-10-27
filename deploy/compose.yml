@@ -640,6 +640,9 @@ services:
       IPTV_EXCLUDE: ${IPTV_EXCLUDE:-}
       IPTV_MAX: ${IPTV_MAX:-}
       IPTV_EPG_URL: ${IPTV_EPG_URL:-}
+      IPTV_EPG: ${IPTV_EPG:-}                             # off = no guide
+      IPTV_FREETV: ${IPTV_FREETV:-}                       # off = skip the Free-TV/IPTV playlist
+      IPTV_EXTRA: ${IPTV_EXTRA:-}                         # more M3U playlist URLs, comma separated
     tmpfs:
       - /heads-pinned:size=${HEADSTORE_PINNED_GB:-2}g,mode=0700,uid=${PUID:-568},gid=${PGID:-568}
     volumes:

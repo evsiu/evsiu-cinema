@@ -7,7 +7,8 @@ import { useApp, useData } from '../app/context';
 import { Icon } from '../components/Icon';
 import { ErrorNote, Modal, Spinner } from '../components/ui';
 import { Focusable, FocusSection } from '../nav/spatial';
-import { LEAGUES, leagueById, teamKey, type League, type SportGame, type SportSide, type Standings } from '../../../shared/sports';
+import { LEAGUES, channelForBroadcast, leagueById, teamKey, type League, type SportGame, type SportSide, type Standings } from '../../../shared/sports';
+import type { LiveChannel } from '../../../shared/types';
 import '../styles/sports.css';
 
 type Tab = 'scores' | 'standings' | 'news';
@@ -54,7 +55,9 @@ function SideRow({ s, hide, state, followed }: { s: SportSide; hide: boolean; st
   );
 }
 
-function GameCard({ g, i, league, hide, favs, open }: { g: SportGame; i: number; league: League; hide: boolean; favs: Set<string>; open: (g: SportGame) => void }) {
+function GameCard({ g, i, league, hide, favs, open, channels }: { g: SportGame; i: number; league: League; hide: boolean; favs: Set<string>; open: (g: SportGame) => void; channels?: LiveChannel[] }) {
+  const nav = useNavigate();
+  const carrier = g.state === 'post' ? undefined : channelForBroadcast(g.broadcast, channels ?? []);
   const isFav = (s: SportSide) => !!favs.has(teamKey(league.id, s.teamId) ?? '-');
   return (
     <Focusable as="div" focusKey={`SB-${i}`} className={`sg-card k-${g.state}${g.field || g.bouts ? ' wide' : ''}`} onEnter={() => open(g)} testId={`game-${g.id}`}>
@@ -62,6 +65,11 @@ function GameCard({ g, i, league, hide, favs, open }: { g: SportGame; i: number;
         <span className={`sg-state${g.state === 'in' ? ' live' : ''}`}>{g.state === 'in' && <i className="sg-dot" />}{stateLabel(g, hide)}</span>
         {g.broadcast ? <span className="sg-cast">{g.broadcast}</span> : null}
       </div>
+      {carrier && (
+        <button type="button" tabIndex={-1} className={`sg-watch${g.state === 'in' ? ' live' : ''}`} data-testid={`watch-${g.id}`} onClick={(e) => { e.stopPropagation(); nav(`/play/${encodeURIComponent(carrier.id)}?channel=1`); }}>
+          <Icon name="play" size={13} /> {g.state === 'in' ? 'Watch live' : 'On'} · {carrier.name}
+        </button>
+      )}
       {g.sides ? (
         <>
           <SideRow s={g.sides[0]} hide={hide} state={g.state} followed={isFav(g.sides[0])} />
@@ -214,7 +222,7 @@ function StandingsView({ data, league, favs, toggle }: { data: Standings; league
   );
 }
 
-export function SportsHub() {
+export function SportsHub({ channels }: { channels?: LiveChannel[] }) {
   const { source, settings, setSettings, profile } = useApp();
   const nav = useNavigate();
   const favs = useMemo(() => new Set(settings.favoriteTeams ?? []), [settings.favoriteTeams]);
@@ -262,7 +270,7 @@ export function SportsHub() {
         </div>
         <div className="sg-grid">
           {list.map((g) => (
-            <GameCard key={g.id} g={g} i={idx++} league={league} hide={hide} favs={favs} open={(g) => (g.sides && league.kind === 'match' ? nav(`/sports/game/${encodeURIComponent(leagueId)}/${encodeURIComponent(g.id)}`) : setGame(g))} />
+            <GameCard key={g.id} g={g} i={idx++} league={league} hide={hide} favs={favs} channels={channels} open={(g) => (g.sides && league.kind === 'match' ? nav(`/sports/game/${encodeURIComponent(leagueId)}/${encodeURIComponent(g.id)}`) : setGame(g))} />
           ))}
         </div>
       </FocusSection>

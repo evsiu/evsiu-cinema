@@ -14,6 +14,7 @@ async function signIn(page: Page) {
 test('hub: leagues, scores with team badges, day strip, empty-day message', async ({ page }) => {
   await signIn(page);
   await page.goto('/sports');
+  await page.getByTestId('sports-view-scores').click();
   await expect(page.getByTestId('sports-hub')).toBeVisible();
   await expect(page.getByTestId('league-nfl')).toBeVisible();
   await expect(page.locator('.sg-card').first()).toBeVisible();
@@ -28,6 +29,7 @@ test('hub: leagues, scores with team badges, day strip, empty-day message', asyn
 test('every sport shape renders: a field (F1), a fight card (UFC), a tennis draw, soccer', async ({ page }) => {
   await signIn(page);
   await page.goto('/sports');
+  await page.getByTestId('sports-view-scores').click();
   await page.getByTestId('league-f1').click();
   await expect(page.locator('.sg-field li').first()).toBeVisible();
   await page.getByTestId('league-ufc').click();
@@ -41,6 +43,7 @@ test('every sport shape renders: a field (F1), a fight card (UFC), a tennis draw
 test('spoiler-free hides scores in the hub; turning it off shows them', async ({ page }) => {
   await signIn(page);
   await page.goto('/sports');
+  await page.getByTestId('sports-view-scores').click();
   await page.getByTestId('league-nba').click();
   await page.getByTestId('day--1').click();
   await expect(page.locator('.sg-card.k-post .sg-score').first()).toHaveText('·');
@@ -51,6 +54,7 @@ test('spoiler-free hides scores in the hub; turning it off shows them', async ({
 test('game page: opens from a score, shows the panels, follow a team, it is first in Scores and highlighted in Standings', async ({ page }) => {
   await signIn(page);
   await page.goto('/sports');
+  await page.getByTestId('sports-view-scores').click();
   await page.getByTestId('league-nba').click();
   await page.getByTestId('spoiler-toggle').click(); // scores shown
   await page.getByTestId('day--1').click();
@@ -74,6 +78,7 @@ test('game page: opens from a score, shows the panels, follow a team, it is firs
 test('game page honours spoiler-free: scores, plays and box score stay hidden until revealed', async ({ page }) => {
   await signIn(page);
   await page.goto('/sports');
+  await page.getByTestId('sports-view-scores').click();
   await page.getByTestId('league-nba').click();
   await page.getByTestId('day--1').click();
   await page.locator('.sg-card').first().click();
@@ -86,6 +91,7 @@ test('game page honours spoiler-free: scores, plays and box score stay hidden un
 test('standings and headlines tabs', async ({ page }) => {
   await signIn(page);
   await page.goto('/sports');
+  await page.getByTestId('sports-view-scores').click();
   await page.getByTestId('league-eng.1').click();
   await page.getByTestId('sports-tab-standings').click();
   await expect(page.locator('.st-row').first()).toBeVisible();
@@ -106,6 +112,7 @@ test('kids profile sees no scores', async ({ page }) => {
     await kid.click();
     await expect(page.getByTestId('home')).toBeVisible();
     await page.goto('/sports');
+    await page.getByTestId('sports-view-scores').click();
     await expect(page.getByTestId('sports-empty')).toBeVisible();
   }
 });
@@ -128,6 +135,7 @@ test('Live: category rail filters the guide and channels; segmented tabs still s
 test('team page: from the game page and from Standings; schedule, results, follow', async ({ page }) => {
   await signIn(page);
   await page.goto('/sports');
+  await page.getByTestId('sports-view-scores').click();
   await page.getByTestId('league-nba').click();
   await page.getByTestId('day--1').click();
   await page.locator('.sg-card').first().click();
@@ -141,6 +149,7 @@ test('team page: from the game page and from Standings; schedule, results, follo
   await expect(page.getByTestId('game-page')).toBeVisible();
   // from a Standings row
   await page.goto('/sports');
+  await page.getByTestId('sports-view-scores').click();
   await page.getByTestId('league-nba').click();
   await page.getByTestId('sports-tab-standings').click();
   await page.locator('.st-row').first().click();
@@ -166,4 +175,23 @@ test('Live guide: a channel with no programme data still gets a "Live" block', a
   await page.goto('/live');
   await expect(page.getByTestId('live-page')).toBeVisible();
   await expect(page.locator('.guide2-row').first()).toBeVisible();
+});
+
+test('Sports → Watch: live sports channels, coming up with Record, recordings; switching to Scores and back', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/sports');
+  await expect(page.getByTestId('sports-watch')).toBeVisible();
+  await expect(page.getByTestId('sw-live')).toBeVisible();
+  const rec = page.locator('[data-testid^="sw-record-"]').first();
+  if (await rec.count()) {
+    await rec.click();
+    await expect(page.getByText(/Recording “/).first()).toBeVisible();
+  }
+  await page.getByTestId('sports-view-scores').click();
+  await expect(page.getByTestId('sports-hub')).toBeVisible();
+  await page.getByTestId('sports-view-watch').click();
+  await expect(page.getByTestId('sports-watch')).toBeVisible();
+  // a live channel card plays the channel
+  await page.locator('[data-testid^="sw-ch-"], [data-testid^="event-"]').first().click();
+  await expect(page).toHaveURL(/\/play\//);
 });

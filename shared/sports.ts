@@ -170,3 +170,30 @@ export interface TeamPage {
   /** results and fixtures, oldest first */
   games: SportGame[];
 }
+
+// ---------- sports on TV (round 22): which live channels / recordings are sports, and which channel carries a game ----------
+const SPORTS_WORDS = /\b(nfl|nba|wnba|mlb|nhl|mls|ncaa|ufc|mma|wwe|boxing|f1|formula ?1|nascar|indycar|motogp|golf|pga|tennis|atp|wta|soccer|rugby|cricket|premier league|la liga|bundesliga|serie a|champions league|world cup|olympics?|espn|sportscenter|sports?|racing|grand prix|playoffs?|super bowl|world series|stanley cup|march madness)\b/i;
+const SPORTS_CHANNEL = /\b(espn|sports?net|sky sports|bein|dazn|nfl|nba|mlb|nhl|golf|tennis|racing|f1|ufc|wwe|fight|stadium|bally|fanduel|outdoor|motor|fox sports|cbs sports|nbc sports|tnt sports|big ten|acc network|sec network|pac-?12)/i;
+
+interface ChanLike { id: string; name: string; number?: number | string; group?: string; programs?: { start: string; end: string; isSports?: boolean; title?: string }[] }
+
+/** a channel is "sports" when its category says so, its name does, or what it airs now is flagged / named as sports */
+export function isSportsChannel(c: ChanLike, now = Date.now()): boolean {
+  if (c.group && /sport/i.test(c.group)) return true;
+  if (SPORTS_CHANNEL.test(c.name)) return true;
+  return (c.programs ?? []).some((p) => Date.parse(p.start) <= now && Date.parse(p.end) > now && (p.isSports || SPORTS_WORDS.test(p.title ?? '')));
+}
+/** a recording / timer is sports by its title, or because it was taped from a sports channel */
+export function isSportsRecording(r: { title: string; episode?: string; channelName?: string }, channelIsSports = false): boolean {
+  return channelIsSports || SPORTS_WORDS.test(`${r.title} ${r.episode ?? ''}`) || SPORTS_CHANNEL.test(r.channelName ?? '');
+}
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+/** the channel that carries a game, from ESPN's "ESPN, ABC" style broadcast string: first network that matches a channel by name */
+export function channelForBroadcast<T extends ChanLike>(broadcast: string | undefined, channels: T[]): T | undefined {
+  if (!broadcast) return undefined;
+  for (const net of broadcast.split(/,|\/| and |&/).map((x) => norm(x)).filter((x) => x.length >= 3)) {
+    const hit = channels.find((c) => norm(c.name).includes(net));
+    if (hit) return hit;
+  }
+  return undefined;
+}

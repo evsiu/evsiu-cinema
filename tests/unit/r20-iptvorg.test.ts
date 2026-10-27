@@ -53,7 +53,7 @@ describe('probe + service', () => {
       if (dead || u.includes('/b.m3u8')) return new Response('', { status: 500 });
       return new Response('#EXTM3U');
     }) as unknown as typeof fetch;
-    const org = new IptvOrg({ enabled: true, countries: ['US'], languages: [], excludeCategories: [], maxChannels: 10, selfUrl: 'http://cinema:3000', refreshHours: 24, probe: true }, `/tmp/iptv-test-${process.pid}`, 'secret', f);
+    const org = new IptvOrg({ enabled: true, countries: ['US'], languages: [], excludeCategories: [], maxChannels: 10, selfUrl: 'http://cinema:3000', refreshHours: 24, epgUrls: [], extraPlaylists: [], probe: true }, `/tmp/iptv-test-${process.pid}`, 'secret', f);
     const s = await org.refresh();
     expect(s.channels).toBe(1);
     expect(org.playlist()).toContain('tvg-id="a"');
@@ -75,7 +75,7 @@ describe('channel categories for the Live page', () => {
       const data: Record<string, unknown> = { channels: [ch('a', { name: 'Alpha News', categories: ['news'] }), ch('b', { name: 'Beta Kids', categories: ['kids'] })], streams: [st('a', 'https://x/a.m3u8'), st('b', 'https://x/b.m3u8')], feeds: [], logos: [] };
       return n ? new Response(JSON.stringify(data[n])) : new Response('#EXTM3U');
     }) as unknown as typeof fetch;
-    const org = new IptvOrg({ enabled: true, countries: ['US'], languages: [], excludeCategories: [], maxChannels: 10, selfUrl: 'http://c:1', refreshHours: 24, probe: true }, `/tmp/iptv-test2-${process.pid}`, 'k', f);
+    const org = new IptvOrg({ enabled: true, countries: ['US'], languages: [], excludeCategories: [], maxChannels: 10, selfUrl: 'http://c:1', refreshHours: 24, epgUrls: [], extraPlaylists: [], probe: true }, `/tmp/iptv-test2-${process.pid}`, 'k', f);
     await org.refresh();
     expect(org.groupOf('alpha news')).toBe('News');
     expect(org.groupOf('Beta Kids')).toBe('Kids');
