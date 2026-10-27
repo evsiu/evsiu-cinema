@@ -33,51 +33,67 @@ export function xmltvTime(s: string): number {
 
 export interface GuideSource { xml: string }
 
-/** pure: merge XMLTV documents into one keyed by our channel ids. Returns the file and how many channels matched. */
-export function mergeGuides(sources: string[], refs: EpgChannelRef[], now = Date.now(), fromMs = -3 * 3600_000, toMs = 48 * 3600_000): { xml: string; matched: number; programmes: number } {
-  const want = new Map<string, EpgChannelRef[]>();
-  for (const r of refs) { const k = normName(r.name); if (k) (want.get(k) ?? want.set(k, []).get(k)!).push(r); }
-  // xmltv channel id -> our refs (a channel may exist in several feeds: first source wins; East beats West)
-  const map = new Map<string, EpgChannelRef[]>();
-  const taken = new Map<string, { id: string; west: boolean }>(); // our id -> chosen xmltv id
-  for (const xml of sources) {
+/** Streaming merge: feed XMLTV documents one at a time (each can be 100 MB of text) and keep only the matched part. */
+export class GuideMerger {
+  private want = new Map<string, EpgChannelRef[]>();
+  private taken = new Map<string, { id: string; west: boolean }>(); // our id -> chosen xmltv id
+  private progs = new Map<string, string[]>(); // our id -> programme xml
+  private seen = new Set<string>();
+  private lo: number;
+  private hi: number;
+  constructor(private refs: EpgChannelRef[], now = Date.now(), fromMs = -3 * 3600_000, toMs = 48 * 3600_000) {
+    for (const r of refs) { const k = normName(r.name); if (k) (this.want.get(k) ?? this.want.set(k, []).get(k)!).push(r); }
+    this.lo = now + fromMs;
+    this.hi = now + toMs;
+  }
+  add(xml: string): void {
+    // xmltv channel id -> our refs, for the channels this feed carries (East beats West; earlier feeds win ties)
+    const local = new Map<string, EpgChannelRef[]>();
     for (const m of xml.matchAll(/<channel id="([^"]*)">([\s\S]*?)<\/channel>/g)) {
       const xid = unesc(m[1]!);
       const names = [...m[2]!.matchAll(/<display-name[^>]*>([^<]*)</g)].map((x) => unesc(x[1]!));
-      names.push(xid.replace(/\.us\d*$/i, '').replace(/\./g, ' '));
+      names.push(xid.replace(/\.[a-z]{2}\d*$/i, '').replace(/\./g, ' '));
       const west = WEST.test(xid) || names.some((n) => WEST.test(n));
       for (const n of names) {
-        for (const r of want.get(normName(n)) ?? []) {
-          const have = taken.get(r.id);
-          if (have && (have.id === xid || !(have.west && !west))) continue;
-          taken.set(r.id, { id: xid, west });
+        for (const r of this.want.get(normName(n)) ?? []) {
+          const have = this.taken.get(r.id);
+          if (have && have.id !== xid && !(have.west && !west)) continue;
+          this.taken.set(r.id, { id: xid, west });
+          const l = local.get(xid) ?? local.set(xid, []).get(xid)!;
+          if (!l.includes(r)) l.push(r);
         }
       }
     }
-  }
-  for (const [ourId, t] of taken) { const r = refs.find((x) => x.id === ourId)!; (map.get(t.id) ?? map.set(t.id, []).get(t.id)!).push(r); }
-  const lo = now + fromMs, hi = now + toMs;
-  const progs: string[] = [];
-  const seen = new Set<string>();
-  for (const xml of sources) {
     for (const m of xml.matchAll(/<programme\s([^>]*)>([\s\S]*?)<\/programme>/g)) {
       const attrs = m[1]!;
       const ch = /channel="([^"]*)"/.exec(attrs)?.[1];
-      const targets = ch ? map.get(unesc(ch)) : undefined;
+      const targets = ch ? local.get(unesc(ch)) : undefined;
       if (!targets) continue;
       const st = xmltvTime(/start="([^"]*)"/.exec(attrs)?.[1] ?? '');
       const en = xmltvTime(/stop="([^"]*)"/.exec(attrs)?.[1] ?? '');
-      if (!(st < hi && en > lo)) continue;
+      if (!(st < this.hi && en > this.lo)) continue;
       for (const t of targets) {
+        if (this.taken.get(t.id)?.id !== unesc(ch!)) continue; // a better feed took this channel
         const key = `${t.id}|${st}`;
-        if (seen.has(key)) continue; // a second feed carrying the same channel
-        seen.add(key);
-        progs.push(`<programme ${attrs.replace(/channel="[^"]*"/, `channel="${escAttr(t.id)}"`)}>${m[2]}</programme>`);
+        if (this.seen.has(key)) continue;
+        this.seen.add(key);
+        (this.progs.get(t.id) ?? this.progs.set(t.id, []).get(t.id)!).push(`<programme ${attrs.replace(/channel="[^"]*"/, `channel="${escAttr(t.id)}"`)}>${m[2]}</programme>`);
       }
     }
   }
-  const chans = refs.filter((r) => taken.has(r.id)).map((r) => `<channel id="${escAttr(r.id)}"><display-name>${escAttr(r.name)}</display-name></channel>`);
-  return { xml: `<?xml version="1.0" encoding="UTF-8"?>\n<tv generator-info-name="evsiu-cinema">\n${chans.join('\n')}\n${progs.join('\n')}\n</tv>\n`, matched: chans.length, programmes: progs.length };
+  finish(): { xml: string; matched: number; programmes: number } {
+    const ids = [...this.progs.keys()];
+    const chans = this.refs.filter((r) => this.progs.has(r.id)).map((r) => `<channel id="${escAttr(r.id)}"><display-name>${escAttr(r.name)}</display-name></channel>`);
+    const body = ids.flatMap((id) => this.progs.get(id)!);
+    return { xml: `<?xml version="1.0" encoding="UTF-8"?>\n<tv generator-info-name="evsiu-cinema">\n${chans.join('\n')}\n${body.join('\n')}\n</tv>\n`, matched: chans.length, programmes: body.length };
+  }
+}
+
+/** pure: merge XMLTV documents into one keyed by our channel ids. */
+export function mergeGuides(sources: string[], refs: EpgChannelRef[], now = Date.now()): { xml: string; matched: number; programmes: number } {
+  const g = new GuideMerger(refs, now);
+  for (const x of sources) g.add(x);
+  return g.finish();
 }
 
 export async function fetchGuide(url: string, f: typeof fetch = fetch): Promise<string> {

@@ -9,7 +9,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fetchGuide, mergeGuides, type EpgChannelRef } from './epgmap';
+import { fetchGuide, GuideMerger, type EpgChannelRef } from './epgmap';
 
 export interface IptvConfig {
   enabled: boolean;
@@ -32,7 +32,7 @@ export interface IptvConfig {
 
 export const FREE_TV = 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8';
 /** epgshare01 guides for the US: national networks + cable (US2), sports (US_SPORTS1). US_LOCALS1 is 55 MB: opt in via IPTV_EPG_URL. */
-export const DEFAULT_EPG = ['https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_US_SPORTS1.xml.gz'];
+export const DEFAULT_EPG = ['https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_US_SPORTS1.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_DISTROTV1.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_PLEX1.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_UK1.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_AU1.xml.gz'];
 
 /** channels people expect to find: never cut by the channel limit, and listed first inside their group */
 export const PRIORITY = /^(cnn|cnn international|hln|fox news|fox business|msnbc|ms now|cnbc|bloomberg|newsmax|nbc news now|abc news live|cbs news|cbsn|sky news|bbc news|bbc world|al jazeera|dw|france 24|euronews|reuters|nasdaq|the weather channel|weathernation|nasa|c-span|espn|espn2|espnews|espnu|espn deportes|sec network|acc network|fs1|fs2|fox sports|nfl network|nfl redzone|mlb network|nba tv|nhl network|golf channel|tennis channel|cbs sports|nbc sports|big ten network|beIN sports|bein sports|dazn|redbull tv|red bull tv|olympic channel|motortrend|speedvision|fight network|pbs|pluto|tubi|stirr|cbs|nbc|abc|fox|cw|univision|telemundo)\b/i;
@@ -242,10 +242,12 @@ export class IptvOrg {
   async buildGuide(): Promise<void> {
     if (!this.cfg.epgUrls.length) return;
     try {
-      const docs: string[] = [];
-      for (const u of this.cfg.epgUrls) { try { docs.push(await fetchGuide(u, this.fetchImpl)); } catch (e) { this.log(`iptv: guide ${u}: ${(e as Error).message}`); } }
-      if (!docs.length) return;
-      const g = mergeGuides(docs, this.refs());
+      const merger = new GuideMerger(this.refs());
+      let got = 0;
+      // one feed at a time: each is tens of MB of XML and only the matched part is kept
+      for (const u of this.cfg.epgUrls) { try { merger.add(await fetchGuide(u, this.fetchImpl)); got++; } catch (e) { this.log(`iptv: guide ${u}: ${(e as Error).message}`); } }
+      if (!got) return;
+      const g = merger.finish();
       if (g.matched < 20) { this.log(`iptv: guide matched only ${g.matched} channels; keeping the previous one`); return; }
       this.guideXml = g.xml;
       mkdirSync(this.dir, { recursive: true });
