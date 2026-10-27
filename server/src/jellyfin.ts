@@ -234,7 +234,7 @@ export class JellyfinAdapter {
     return (await getShowApi(this.api(token)).getEpisodes({ seriesId, userId, seasonId: opts.seasonId, startItemId: opts.startItemId, limit: opts.limit, fields: [ItemFields.Overview, ItemFields.MediaStreams], enableUserData: true })).data.Items ?? [];
   }
 
-  async playbackInfo(token: string, userId: string, itemId: string, o: { startSec?: number; audioIndex?: number; subtitleIndex?: number; caps: MediaCaps; maxBitrate?: number; mediaSourceId?: string; burnInSubtitles?: boolean }): Promise<PlaybackInfoResponse> {
+  async playbackInfo(token: string, userId: string, itemId: string, o: { live?: boolean; startSec?: number; audioIndex?: number; subtitleIndex?: number; caps: MediaCaps; maxBitrate?: number; mediaSourceId?: string; burnInSubtitles?: boolean }): Promise<PlaybackInfoResponse> {
     const profile = deviceProfileFor(o.caps, o.maxBitrate, o.burnInSubtitles);
     const r = await getMediaInfoApi(this.api(token)).getPostedPlaybackInfo({
       itemId,
@@ -246,8 +246,10 @@ export class JellyfinAdapter {
         MaxStreamingBitrate: profile.MaxStreamingBitrate,
         MediaSourceId: o.mediaSourceId,
         DeviceProfile: profile,
-        EnableDirectPlay: true,
-        EnableDirectStream: true,
+        // live TV is always served as HLS: a "direct stream" of a channel is one endless MPEG-TS the browser can't play
+        // (the player sat on its spinner), while Jellyfin's HLS output starts in a few seconds
+        EnableDirectPlay: !o.live,
+        EnableDirectStream: !o.live,
         EnableTranscoding: true,
         AllowVideoStreamCopy: true,
         AllowAudioStreamCopy: true,
