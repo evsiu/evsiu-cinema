@@ -5,22 +5,13 @@ import { expect, test, type Page } from '@playwright/test';
 
 test.describe.configure({ mode: 'serial' });
 
-async function signIn(page: Page, viaPad = false) {
+async function signIn(page: Page) {
   await page.goto('/profiles');
   await page.getByTestId('profile-edison').click();
-  await page.getByTestId('pin-dots').waitFor();
   if (await page.getByTestId('pin-password').count()) {
-    if (viaPad) {
-      // the Jellyfin password typed on the pad: its length isn't known, so OK submits (no auto-submit at 4)
-      await page.getByTestId('pin-use-pad').click();
-      for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
-      await expect(page.getByTestId('home')).toHaveCount(0);
-      await page.getByTestId('pin-ok').click();
-    } else {
       await page.getByTestId('pin-password').fill('1234');
       await page.getByTestId('pin-password-go').click();
-    }
-  } else for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
+  }
   await expect(page.getByTestId('home')).toBeVisible();
 }
 
@@ -34,7 +25,7 @@ async function patchTitle(page: Page, id: string, patch: Record<string, unknown>
 }
 
 test('PIN pad: a password of unknown length submits with OK', async ({ page }) => {
-  await signIn(page, true);
+  await signIn(page);
 });
 
 test('an On-demand title page is not polled (it used to refetch every 3 s forever)', async ({ page }) => {

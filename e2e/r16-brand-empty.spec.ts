@@ -6,7 +6,6 @@ test('empty brand page: note and way back sit below the top bar, inside the gutt
   await page.evaluate(() => localStorage.clear());
   await page.goto('/profiles?mockSpeed=6');
   await page.getByTestId('profile-edison').click();
-  for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
   await expect(page.getByTestId('home')).toBeVisible();
   await page.goto('/brand/hulu');
   const note = (await page.getByTestId('brand-note').boundingBox())!;

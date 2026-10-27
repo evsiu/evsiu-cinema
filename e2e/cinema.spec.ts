@@ -11,15 +11,7 @@ async function signIn(page: Page, who: 'edison' | 'guest' | 'kids' = 'edison', s
   await page.evaluate(() => localStorage.clear());
   await page.goto(`/profiles?mockSpeed=${speed}`);
   await expect(page.getByTestId(`profile-${who}`)).toBeVisible();
-  if (who === 'edison') {
-    // D-pad: Edison is focused first; Enter opens the PIN pad
-    await expect(page.getByTestId('profile-edison')).toHaveAttribute('data-focused', 'true');
-    await page.keyboard.press('Enter');
-    await expect(page.getByTestId('pin-dots')).toBeVisible();
-    for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
-  } else {
-    await page.getByTestId(`profile-${who}`).click();
-  }
+  await page.getByTestId(`profile-${who}`).click();
   await expect(page.getByTestId('home')).toBeVisible();
 }
 
@@ -46,13 +38,7 @@ test('profiles → PIN → home with hero and ≥8 rows', async ({ page }) => {
   await page.keyboard.press('ArrowRight'); // show focus ring (D-pad mode)
   await page.keyboard.press('ArrowLeft');
   await shot(page, '01-profiles-1080');
-  await page.keyboard.press('Enter');
-  await expect(page.getByTestId('pin-dots')).toBeVisible();
-  await page.getByTestId('pin-1').click();
-  await page.getByTestId('pin-2').click();
-  await shot(page, '02-pin-1080');
-  await page.getByTestId('pin-3').click();
-  await page.getByTestId('pin-4').click();
+  await page.keyboard.press('Enter'); // open profiles: Enter signs straight in
   await expect(page.getByTestId('home')).toBeVisible();
   await expect(page.getByTestId('hero')).toBeVisible();
   await expect(page.locator('[data-testid^="row-"]')).toHaveCount(await page.locator('[data-testid^="row-"]').count());
@@ -355,10 +341,7 @@ test.describe('phone 390×844 (touch)', () => {
     expect(await noHScroll()).toBe(true);
     await page.waitForTimeout(500);
     await shot(page, '30-phone-home');
-    await page.getByTestId('top-search-input').tap();
-    await page.getByTestId('top-search-input').fill('90s sci-fi');
-    await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(/\/search/);
+    await page.goto('/search'); // the top search box was removed in the Media rebrand; Search is its own page
     await page.getByTestId('search-input').fill('90s sci-fi');
     await expect(page.getByTestId('interpretation')).toContainText('1990s · Sci-Fi');
     expect(await noHScroll()).toBe(true);

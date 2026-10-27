@@ -21,7 +21,6 @@ test('swiping the hero slides to the next / previous title; a short drag springs
   await page.evaluate(() => localStorage.clear());
   await page.goto('/profiles?mockSpeed=6&layout=web');
   await page.getByTestId('profile-edison').click();
-  for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
   await expect(page.getByTestId('home')).toBeVisible();
   const hero = page.getByTestId('hero');
   const title = () => hero.locator('.hero-logo img, .hero-title').first().evaluate((e) => (e as HTMLElement).getAttribute('alt') ?? e.textContent);

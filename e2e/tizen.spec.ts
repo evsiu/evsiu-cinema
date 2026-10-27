@@ -31,11 +31,10 @@ test('tizen: classic bundle from file:// → first-run server setup → refuses 
   expect(await page.evaluate(() => localStorage.getItem('evsiu.server'))).toBe(baseURL);
   // the TV class is detected (Samsung UA) and images are asked for as WebP
   await page.getByTestId('profile-edison').click();
-  await page.getByTestId('pin-dots').waitFor();
   if (await page.getByTestId('pin-password').count()) {
     await page.getByTestId('pin-password').fill('1234');
     await page.getByTestId('pin-password-go').click();
-  } else for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
+  }
   await expect(page.getByTestId('home')).toBeVisible();
   const img = await page.locator('img[src*="/api/img?"]').first().getAttribute('src');
   expect(img).toContain('f=webp');

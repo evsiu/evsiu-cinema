@@ -13,11 +13,10 @@ async function signIn(page: Page, who: 'edison' | 'kids' = 'edison') {
   await page.goto('/profiles');
   await page.getByTestId(`profile-${who}`).click();
   if (who === 'edison') {
-    await page.getByTestId('pin-dots').waitFor();
     if (await page.getByTestId('pin-password').count()) {
       await page.getByTestId('pin-password').fill('1234');
       await page.getByTestId('pin-password-go').click();
-    } else for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
+    }
   }
   await expect(page.getByTestId('home')).toBeVisible();
 }
@@ -97,9 +96,6 @@ test('a session that ended, password profile: an inline sheet over the page, the
     await expect(page.getByTestId('reauth-error')).toBeVisible();
     await page.getByTestId('reauth-password').fill('1234');
     await page.getByTestId('reauth-go').click();
-  } else {
-    for (const k of '1234') await page.getByTestId(`reauth-pin-${k}`).click();
-    await page.getByTestId('reauth-pin-ok').click();
   }
   await expect(sheet).toHaveCount(0);
   // the page under the sheet stayed where it was (title page, or Movies if the click got there first)

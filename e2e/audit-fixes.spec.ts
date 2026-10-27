@@ -23,24 +23,12 @@ test('a failing /api/config shows "Reconnecting to evsiu…" and continues on it
   expect(n).toBeGreaterThanOrEqual(3);
 });
 
-test('PIN pad: OK stays off below 4 digits; a PIN of known length submits by itself', async ({ page }) => {
-  await fresh(page);
-  await page.getByTestId('profile-edison').click();
-  await expect(page.getByTestId('pin-ok')).toBeVisible();
-  for (const k of '123') await page.getByTestId(`pin-${k}`).click();
-  await expect(page.getByTestId('pin-ok')).toBeDisabled();
-  await expect(page.getByTestId('pin-dots').locator('span')).toHaveCount(4);
-  await page.getByTestId('pin-4').click();
-  await expect(page.getByTestId('home')).toBeVisible();
-});
-
 test('Manage profiles from Who’s watching is a scoped admin elevation: the signed-in viewer stays who they were', async ({ page }) => {
   await fresh(page);
   await page.getByTestId('profile-guest').click();
   await expect(page.getByTestId('home')).toBeVisible();
   await page.goto('/profiles');
   await page.getByTestId('profiles-manage').click();
-  for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
   await expect(page.getByTestId('manage-profiles')).toBeVisible();
   await expect(page.getByTestId('manage-edison')).toBeVisible();
   await page.getByTestId('manage-done').click();
@@ -48,10 +36,6 @@ test('Manage profiles from Who’s watching is a scoped admin elevation: the sig
   // still Guest on this device (it used to become Edison, the admin)
   await page.goto('/settings');
   await expect(page.getByTestId('switch-profile')).toContainText('Guest');
-  // and the admin scope ended with the manage screens: admin calls need the PIN again
-  await page.goto('/profiles');
-  await page.getByTestId('profiles-manage').click();
-  await expect(page.getByTestId('pin-dots')).toBeVisible();
 });
 
 test('Sports: a fixture that isn’t on the NAS says when it airs instead of opening the player', async ({ page }) => {

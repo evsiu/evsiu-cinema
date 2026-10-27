@@ -24,7 +24,6 @@ async function start(page: Page, layout: 'tv' | 'web' = 'tv') {
 async function signIn(page: Page, layout: 'tv' | 'web' = 'tv') {
   await start(page, layout);
   await page.getByTestId('profile-edison').click();
-  for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
   await expect(page.getByTestId('home')).toBeVisible();
   await page.waitForTimeout(700);
 }

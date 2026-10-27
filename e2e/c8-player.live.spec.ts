@@ -19,11 +19,10 @@ async function playTitle(page: Page) {
 
 /** PIN pad, or the password form when the BFF asks for the Jellyfin password (round 9: both accepted) */
 async function enterPin(page: Page) {
-  await page.getByTestId('pin-dots').waitFor();
   if (await page.getByTestId('pin-password').count()) {
     await page.getByTestId('pin-password').fill('1234');
     await page.getByTestId('pin-password-go').click();
-  } else for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
+  }
 }
 
 

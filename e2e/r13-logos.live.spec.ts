@@ -5,11 +5,10 @@ import { expect, test } from '@playwright/test';
 test('Home hero and a title page show the wordmark image, named by the title', async ({ page }) => {
   await page.goto('/profiles');
   await page.getByTestId('profile-edison').click();
-  await page.getByTestId('pin-dots').waitFor();
   if (await page.getByTestId('pin-password').count()) {
     await page.getByTestId('pin-password').fill('1234');
     await page.getByTestId('pin-password-go').click();
-  } else for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
+  }
   await expect(page.getByTestId('home')).toBeVisible();
   const img = page.locator('.hero .hero-logo img').first();
   // the first answer is waited for server-side (≤ 0.6 s); otherwise the next load (re-check) carries it

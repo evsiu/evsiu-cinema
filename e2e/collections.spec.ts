@@ -17,7 +17,6 @@ async function signIn(page: Page, who: 'edison' | 'kids' = 'edison') {
   });
   await page.goto('/profiles?mockSpeed=6');
   await page.getByTestId(`profile-${who}`).click();
-  if (who === 'edison') for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
   await expect(page.getByTestId('home')).toBeVisible();
 }
 

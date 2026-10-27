@@ -6,7 +6,6 @@ async function signIn(page: Page) {
   await page.evaluate(() => localStorage.clear());
   await page.goto('/profiles?mockSpeed=6');
   await page.getByTestId('profile-edison').click();
-  for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
   await expect(page.getByTestId('home')).toBeVisible();
 }
 const pos = (page: Page) => page.evaluate(() => (window as unknown as { __evsiuPlayer?: { video: HTMLVideoElement } }).__evsiuPlayer?.video.currentTime ?? 0);

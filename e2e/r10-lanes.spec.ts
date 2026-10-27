@@ -8,7 +8,6 @@ async function signIn(page: Page, date: string) {
   await page.evaluate(() => localStorage.clear());
   await page.goto(`/profiles?mockSpeed=6&date=${date}`);
   await page.getByTestId('profile-edison').click();
-  for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
   await expect(page.getByTestId('home')).toBeVisible();
 }
 

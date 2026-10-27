@@ -637,4 +637,4 @@ and the go-live checklist of what can only be verified against your servers.
 
 ### Open profiles (no PINs)
 
-Profiles open with one tap. On start the server clears the Jellyfin password of every user (`KEEP_PASSWORDS=1` opts out), the app PIN feature and its table are gone, and new profiles are created without a password. Protect remote access with Cloudflare Access (see above), not an in-app PIN. The e2e specs under `e2e/` still describe the old PIN pad and need updating before they are run again.
+Profiles open with one tap. On start the server clears the Jellyfin password of every user (`KEEP_PASSWORDS=1` opts out), the app PIN feature and its table are gone, and new profiles are created without a password. Protect remote access with Cloudflare Access (see above), not an in-app PIN. If clearing fails (Jellyfin answers 400), `/healthz` → `openProfiles.lastError` says so; clear that user's password in Jellyfin Dashboard → Users. The e2e specs no longer use the PIN pad (mock-mode `cinema` and `audit-fixes` specs verified).

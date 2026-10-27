@@ -15,11 +15,10 @@ async function onDemand(page: Page, id: string) {
 async function signIn(page: Page) {
   await page.goto('/profiles');
   await page.getByTestId('profile-edison').click();
-  await page.getByTestId('pin-dots').waitFor();
   if (await page.getByTestId('pin-password').count()) {
     await page.getByTestId('pin-password').fill('1234');
     await page.getByTestId('pin-password-go').click();
-  } else for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
+  }
   await expect(page.getByTestId('home')).toBeVisible();
 }
 
