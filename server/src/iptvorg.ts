@@ -189,13 +189,18 @@ export class IptvOrg {
   async register(jfUrl: string, authHeader: string): Promise<void> {
     if (!this.cfg.enabled || !this.m3u) return;
     const h = { 'content-type': 'application/json', authorization: authHeader };
-    const cfg = (await (await this.fetchImpl(`${jfUrl}/System/Configuration/livetv`, { headers: h })).json()) as { TunerHosts?: { Url: string }[]; ListingProviders?: { Type: string; Path?: string }[] };
+    const got = await this.fetchImpl(`${jfUrl}/System/Configuration/livetv`, { headers: h });
+    if (!got.ok) throw new Error(`Jellyfin live TV settings: HTTP ${got.status}`);
+    const cfg = (await got.json()) as { TunerHosts?: { Url: string }[]; ListingProviders?: { Type: string; Path?: string }[] };
     const url = this.playlistUrl();
     if (!(cfg.TunerHosts ?? []).some((t) => t.Url === url)) {
-      await this.fetchImpl(`${jfUrl}/LiveTv/TunerHosts`, { method: 'POST', headers: h, body: JSON.stringify({ Type: 'm3u', Url: url, FriendlyName: 'iptv-org', ImportFavoritesOnly: false, AllowHWTranscoding: true, AllowStreamSharing: true, TunerCount: 8 }) });
+      const r = await this.fetchImpl(`${jfUrl}/LiveTv/TunerHosts`, { method: 'POST', headers: h, body: JSON.stringify({ Type: 'm3u', Url: url, FriendlyName: 'iptv-org', ImportFavoritesOnly: false, AllowHWTranscoding: true, AllowStreamSharing: true, TunerCount: 8 }) });
+      if (!r.ok) throw new Error(`Jellyfin refused the tuner: HTTP ${r.status}`);
+      this.log('iptv-org: tuner registered in Jellyfin');
     }
     if (this.cfg.epgUrl && !(cfg.ListingProviders ?? []).some((p) => p.Type === 'xmltv' && p.Path === this.cfg.epgUrl)) {
-      await this.fetchImpl(`${jfUrl}/LiveTv/ListingProviders`, { method: 'POST', headers: h, body: JSON.stringify({ Type: 'xmltv', Path: this.cfg.epgUrl, EnableAllTuners: true }) });
+      const r = await this.fetchImpl(`${jfUrl}/LiveTv/ListingProviders`, { method: 'POST', headers: h, body: JSON.stringify({ Type: 'xmltv', Path: this.cfg.epgUrl, EnableAllTuners: true }) });
+      if (!r.ok) throw new Error(`Jellyfin refused the guide: HTTP ${r.status}`);
     }
   }
 }
