@@ -253,6 +253,13 @@ export class LiveCatalog {
     else s.seerrUserId = id;
     s.createdAt = s.lastSeen = Date.now();
     this.sessions.set(s.id, s);
+    // open profiles: a Jellyfin password that was just typed correctly is used once to remove itself (never stored)
+    if (pin && u.HasPassword && process.env.KEEP_PASSWORDS !== '1' && process.env.NODE_ENV !== 'test') {
+      void this.jf.clearOwnPassword(s.userId, s.token, pin).then(
+        () => this.state.audit.add({ action: 'password.cleared', target: s.userId, ok: true, detail: { via: 'sign-in' } }),
+        (e: Error) => this.state.audit.add({ action: 'password.cleared', target: s.userId, ok: false, detail: { via: 'sign-in', error: e.message.slice(0, 120) } }),
+      );
+    }
     // ledger: pick up what other clients (Swiftfin, Jellyfin TV apps, Infuse) recorded since last time
     void this.progress.importFromJellyfin(s.userId, s.token).catch(() => 0);
     return s;

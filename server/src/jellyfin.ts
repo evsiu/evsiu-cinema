@@ -435,17 +435,23 @@ export class JellyfinAdapter {
     if (password !== null) return void (await api.updateUserPassword({ userId, updateUserPassword: { NewPw: password, ResetPassword: false } }));
     // clearing: Jellyfin versions disagree on what an API-key caller may send, so try the accepted shapes in turn
     const shapes = [{ ResetPassword: true }, { CurrentPw: '', NewPw: '', ResetPassword: true }, { NewPw: '', ResetPassword: false }, { CurrentPw: '', NewPw: '' }];
-    let last = '';
+    const errs: string[] = [];
     for (const updateUserPassword of shapes) {
       try {
         await api.updateUserPassword({ userId, updateUserPassword });
         return;
       } catch (e) {
         const r = (e as { response?: { status?: number; data?: unknown } }).response;
-        last = `${r?.status ?? ''} ${typeof r?.data === 'string' ? r.data : JSON.stringify(r?.data ?? (e as Error).message)}`.slice(0, 160);
+        errs.push(`${r?.status ?? ''} ${typeof r?.data === 'string' ? r.data : JSON.stringify(r?.data ?? (e as Error).message)}`.slice(0, 70));
       }
     }
-    throw new Error(last);
+    throw new Error(errs.join(' / '));
+  }
+
+  /** The signed-in user removes their own password, proving it with the one they just typed (the BFF never keeps it). */
+  async clearOwnPassword(userId: string, token: string, currentPw: string): Promise<void> {
+    this.invalidate('users');
+    await getUserApi(this.api(token)).updateUserPassword({ userId, updateUserPassword: { CurrentPw: currentPw, NewPw: '', ResetPassword: false } });
   }
   /** DELETE /Users/{userId} */
   async deleteUser(userId: string): Promise<void> {
