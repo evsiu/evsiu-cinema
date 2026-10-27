@@ -121,6 +121,8 @@ export async function detectCaps(): Promise<MediaCaps> {
     ethernet: tizenNet === 3 || conn?.type === 'ethernet' ? true : undefined,
   };
   detected = capsFromProbe(cls, probe);
+  // iPhone / iPad (iPadOS reports a Mac with a touch screen)
+  if (cls === 'apple' && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1))) detected = { ...detected, handheld: true };
   (window as unknown as { __evsiuCaps: MediaCaps }).__evsiuCaps = detected;
   return detected;
 }

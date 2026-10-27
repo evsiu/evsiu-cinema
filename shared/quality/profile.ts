@@ -69,7 +69,7 @@ export function videoCodecs(c: MediaCaps): string {
 
 export function directAudioCodecs(c: MediaCaps): string {
   return join([
-    'aac', 'mp3', c.audio.ac3 && 'ac3', c.audio.eac3 && 'eac3', c.audio.ac4 && 'ac4', c.audio.opus && 'opus', c.audio.flac && 'flac',
+    'aac', 'mp3', !c.handheld && c.audio.ac3 && 'ac3', !c.handheld && c.audio.eac3 && 'eac3', c.audio.ac4 && 'ac4', c.audio.opus && 'opus', c.audio.flac && 'flac',
     c.audio.lpcm && 'pcm_s16le', c.audio.lpcm && 'pcm_s24le', c.audio.lpcm && 'pcm_bluray',
     c.audio.truehd && 'truehd', c.audio.dts && 'dts', c.audio.dts && 'dca',
   ]);
@@ -77,6 +77,7 @@ export function directAudioCodecs(c: MediaCaps): string {
 
 /** Audio codec Jellyfin should convert unsupported audio to: E-AC-3 5.1 where it passes through (keeps it surround), else AAC. */
 export function transcodeAudioTarget(c: MediaCaps): { codec: 'eac3' | 'aac'; channels: number } {
+  if (c.handheld) return { codec: 'aac', channels: 2 };
   if (c.audio.eac3) return { codec: 'eac3', channels: 6 };
   return { codec: 'aac', channels: c.cls === 'chromium' || c.cls === 'generic' ? 6 : 2 };
 }
@@ -131,7 +132,7 @@ export function buildDeviceProfile(c: MediaCaps, opts: { maxBitrate?: number; na
   if (c.video.av1) codecProfiles.push(videoCond('av1'));
   if (c.video.vp9) codecProfiles.push(videoCond('vp9'));
   codecProfiles.push({ Type: 'VideoAudio', Codec: 'aac', Conditions: [{ Condition: 'LessThanEqual', Property: 'AudioChannels', Value: String(Math.max(target.codec === 'aac' ? target.channels : 6, 2)), IsRequired: false }, ...(c.cls === 'apple' ? [{ Condition: 'EqualsAny' as const, Property: 'AudioProfile' as const, Value: 'LC', IsRequired: false }] : [])] });
-  if (c.audio.eac3) codecProfiles.push({ Type: 'VideoAudio', Codec: 'eac3', Conditions: [{ Condition: 'LessThanEqual', Property: 'AudioChannels', Value: String(c.audio.maxChannels), IsRequired: false }] });
+  if (c.audio.eac3 && !c.handheld) codecProfiles.push({ Type: 'VideoAudio', Codec: 'eac3', Conditions: [{ Condition: 'LessThanEqual', Property: 'AudioChannels', Value: String(c.audio.maxChannels), IsRequired: false }] });
   // Subtitles are rendered in the player: text → WebVTT, ASS/SSA → libass (wasm), PGS → canvas (shared/subs/pgs.ts).
   // Nothing is burned in unless the person explicitly asks (then every format is Encode for this one play).
   const subs: SubtitleProfile[] = opts.burnInSubtitles

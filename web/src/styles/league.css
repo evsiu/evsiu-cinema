@@ -97,3 +97,15 @@
   .oly-row { grid-template-columns: 5.5rem minmax(0, 1fr); } .oly-row em { grid-column: 2; }
   .lg-mark { font-size: 5rem; }
 }
+
+/* league channels shelf */
+.lg-chan-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: .8rem; }
+.lg-chan { position: relative; display: grid; grid-template-columns: 4.2rem minmax(0, 1fr); align-items: center; gap: .9rem; padding: .8rem 1rem .8rem .8rem; border-radius: 20px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.08); color: inherit; text-align: left; }
+.lg-chan[data-focused="true"] { outline: 2px solid var(--focus, #fff); outline-offset: 2px; background: rgba(255,255,255,.1); }
+.lg-chan-art { display: grid; place-items: center; width: 4.2rem; height: 3rem; border-radius: 12px; background: rgba(255,255,255,.08); overflow: hidden; }
+.lg-chan-art img { width: 100%; height: 100%; object-fit: contain; padding: 14%; }
+.lg-chan-meta { display: grid; gap: .15rem; min-width: 0; }
+.lg-chan-meta b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .95rem; }
+.lg-chan-meta small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .65; }
+.lg-chan-live { position: absolute; top: .55rem; right: .7rem; font-style: normal; font-size: .62rem; font-weight: 800; letter-spacing: .06em; padding: .1rem .45rem; border-radius: 999px; background: #ff3b30; color: #fff; }
+@media (max-width: 640px) { .lg-chan-row { grid-template-columns: 1fr; } }

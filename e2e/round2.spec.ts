@@ -227,6 +227,19 @@ test('sports: spoiler-free scores toggle and Multiview with audio following the 
   await expect.poll(muted).toEqual([false, ...Array((await tiles.count()) - 1).fill(true)]);
   await page.keyboard.press('ArrowRight');
   await expect.poll(muted).toEqual([true, false, ...Array((await tiles.count()) - 2).fill(true)]);
+  // the audio bar is on screen (it used to sit off the bottom of the fixed grid) and every tile has its own speaker
+  const bar = page.getByTestId('mv-audio');
+  await expect(bar).toBeInViewport();
+  await page.getByTestId('mv-mode-all').click();
+  await expect.poll(muted).toEqual(Array(await tiles.count()).fill(false));
+  await page.getByTestId('mv-listen-0').click();
+  await expect.poll(muted).toEqual([true, ...Array((await tiles.count()) - 1).fill(false)]);
+  await page.getByTestId('mv-mute').click();
+  await expect.poll(muted).toEqual(Array(await tiles.count()).fill(true));
+  await page.getByTestId('mv-mute').click();
+  await page.getByTestId('mv-mode-one').click();
+  await page.getByTestId('mv-listen-1').click();
+  await expect.poll(muted).toEqual([true, false, ...Array((await tiles.count()) - 2).fill(true)]);
   await shot(page, '26-multiview-1080');
 });
 

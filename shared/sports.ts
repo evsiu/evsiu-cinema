@@ -253,3 +253,54 @@ export function leaderDefs(league: League): LeaderDef[] {
       return [];
   }
 }
+
+// ---------- channels for a league (round 27): which live channels show it ----------
+const CH_WORDS: Record<string, string> = {
+  nba: 'nba|tnt|espn|abc|nbc|peacock|prime|bally|nba tv|spectrum sportsnet|fanduel',
+  wnba: 'wnba|espn|abc|cbs|ion|nba tv|prime',
+  nfl: 'nfl|red zone|redzone|espn|abc|cbs|fox|nbc|prime|nfl network|espn2|espn 2',
+  mlb: 'mlb|espn|fox|tbs|apple|fs1|mlb network|bally|fanduel',
+  nhl: 'nhl|espn|tnt|abc|nhl network|trutv|tbs|hockey',
+  'college-football': 'espn|abc|cbs|fox|nbc|sec network|acc network|big ten|btn|fs1|espn2|cbs sports|college',
+  'mens-college-basketball': 'espn|cbs|tnt|fox|fs1|sec network|acc network|big ten|btn|college',
+  'womens-college-basketball': 'espn|abc|fox|fs1|sec network|acc network|big ten|btn|college',
+  f1: 'f1|formula|sky sports f1|espn|abc|apple|racing|motor',
+  'nascar-premier': 'nascar|fox|fs1|nbc|usa network|prime|racing|motor',
+  irl: 'indycar|fox|nbc|usa network|racing|motor',
+  ufc: 'ufc|espn|fight|paramount|cbs|combat|mma|dazn|wwe',
+  pga: 'golf|pga|cbs|nbc|espn|usa network',
+  atp: 'tennis|espn|tnt|prime|cbs|nbc',
+  wta: 'tennis|espn|tnt|prime|cbs|nbc',
+  'eng.1': 'premier|nbc|usa network|peacock|sky sports|bein|fox soccer|soccer|futbol|tnt|espn|cbs',
+  'usa.1': 'mls|apple|fox|fs1|fs2|espn|soccer',
+  'esp.1': 'laliga|la liga|espn|bein|fox soccer|soccer|futbol|movistar',
+  'ger.1': 'bundesliga|espn|bein|fox soccer|soccer|futbol|sky sport',
+  'ita.1': 'serie a|cbs|paramount|bein|fox soccer|soccer|futbol|dazn|sky sport',
+  'fra.1': 'ligue|bein|fox soccer|soccer|futbol|canal|dazn',
+  'uefa.champions': 'champions|cbs|paramount|tnt|bein|fox soccer|soccer|futbol|dazn|sky sport|bt sport',
+  'uefa.europa': 'europa|cbs|paramount|tnt|bein|fox soccer|soccer|futbol|dazn|sky sport',
+  'mex.1': 'liga mx|fox deportes|univision|telemundo|tudn|azteca|futbol|soccer',
+};
+const GENERIC_SPORT = /^(espn|abc|nbc|cbs|fox|usa|tnt|tbs)$/;
+/** channels that carry this league: the league's own channels first (name or what they air now), then the networks of today's games */
+export function channelsForLeague<T extends ChanLike>(league: League, channels: T[], gameBroadcasts: (string | undefined)[], now = Date.now()): { c: T; why: 'game' | 'league' | 'airing' }[] {
+  const words = (CH_WORDS[league.id] ?? league.short).toLowerCase().split('|').map((w) => w.trim()).filter(Boolean);
+  const nm = (c: T) => c.name.toLowerCase();
+  const airing = (c: T) => (c.programs ?? []).find((p) => Date.parse(p.start) <= now && Date.parse(p.end) > now);
+  const specific = words.filter((w) => !GENERIC_SPORT.test(w));
+  const out = new Map<string, { c: T; why: 'game' | 'league' | 'airing' }>();
+  for (const b of gameBroadcasts) {
+    const c = channelForBroadcast(b, channels);
+    if (c) out.set(c.id, { c, why: 'game' });
+  }
+  const pat = new RegExp(`\\b(${[league.short, league.name, ...(CH_WORDS[league.id] ? [] : [])].map((x) => x.toLowerCase().replace(/[^a-z0-9 ]/g, '')).filter(Boolean).join('|')})\\b`, 'i');
+  for (const c of channels) {
+    if (out.has(c.id)) continue;
+    const a = airing(c);
+    const title = (a?.title ?? '').toLowerCase();
+    if (specific.some((w) => nm(c).includes(w))) out.set(c.id, { c, why: 'league' });
+    else if (a && (pat.test(title) || (isSportsChannel(c, now) && specific.some((w) => title.includes(w))))) out.set(c.id, { c, why: 'airing' });
+  }
+  const rank = { game: 0, airing: 1, league: 2 } as const;
+  return [...out.values()].sort((a, b) => rank[a.why] - rank[b.why] || Number(!!airing(b.c)) - Number(!!airing(a.c)) || a.c.name.localeCompare(b.c.name)).slice(0, 24);
+}

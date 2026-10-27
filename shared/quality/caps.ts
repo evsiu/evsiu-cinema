@@ -25,6 +25,8 @@ export interface MediaCaps {
     /** DTS-HD MA / HRA / DTS:X bitstreamed whole (not just the DTS core) */
     dtsHd?: boolean;
   };
+  /** iPhone / iPad / iPod: small speakers and headphones, so audio goes out as AAC (no AC-3/E-AC-3 in HLS, which stalled Safari) */
+  handheld?: boolean;
   /** compressed audio is bitstreamed to the TV/soundbar rather than decoded (Tizen); Safari decodes E-AC-3 itself */
   passthrough: boolean;
   /** lossless object audio (TrueHD Atmos / DTS-HD MA) can be bitstreamed */

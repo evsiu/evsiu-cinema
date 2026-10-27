@@ -6,6 +6,7 @@
 //          channel, skip streams that need a custom user-agent or referrer (Jellyfin's M3U tuner can't send them),
 //          probe each playlist (dead links are the norm) and publish only the ones that answered.
 //   guide: optional IPTV_EPG_URL (XMLTV, e.g. your own ghcr.io/iptv-org/epg container); channels carry tvg-id so it matches.
+import { rankStreams } from './streamrank';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -223,8 +224,13 @@ export class IptvOrg {
   private st: IptvStatus;
   private timer?: NodeJS.Timeout;
   private busy?: Promise<IptvStatus>;
+  private rankCache = new Map<string, { score: number; at: number }>();
+  private saveRank(): void {
+    try { mkdirSync(this.dir, { recursive: true }); writeFileSync(join(this.dir, 'rank.json'), JSON.stringify([...this.rankCache].slice(-4000))); } catch { /* best effort */ }
+  }
   constructor(private cfg: IptvConfig, private dir: string, private secret: string | Buffer, private fetchImpl: Fetch = fetch, private base = 'https://iptv-org.github.io/api', private log: (m: string) => void = () => undefined, private lan: Fetch = fetchImpl) {
     this.st = { enabled: cfg.enabled, channels: 0, candidates: 0, epg: cfg.epgUrls.length > 0, countries: cfg.countries };
+    try { for (const [k, v] of JSON.parse(readFileSync(join(dir, 'rank.json'), 'utf8')) as [string, { score: number; at: number }][]) this.rankCache.set(k, v); } catch { /* none yet */ }
     try { this.guideXml = readFileSync(join(dir, 'guide.xml'), 'utf8'); } catch { /* none yet */ }
     try { this.m3u = readFileSync(join(dir, 'playlist.m3u'), 'utf8'); this.st.channels = (this.m3u.match(/^#EXTINF/gm) ?? []).length; } catch { /* first run */ }
   }
@@ -371,13 +377,24 @@ export class IptvOrg {
       const alive = this.cfg.probe ? await probeAll(pool, this.fetchImpl) : new Set(pool.map((e) => e.url));
       // a channel whose best stream is dead gets its other streams tried (Fox News, BBC News, Cartoon Network... often are)
       if (this.cfg.probe) {
-        const retry = pool.filter((e) => !alive.has(e.url) && e.alts?.length).flatMap((e) => e.alts!.map((u) => ({ ...e, url: u })));
+        const retry = pool.filter((e) => e.alts?.length).flatMap((e) => e.alts!.map((u) => ({ ...e, url: u })));
         for (const u of await probeAll(retry, this.fetchImpl)) alive.add(u);
       }
+      // channels with several working streams: download a segment of each and put the one that really delivers first
+      const cands = pool.map((e) => [e.url, ...(e.alts ?? [])].filter((u) => alive.has(u)));
+      if (this.cfg.probe) {
+        try {
+          const rk = await rankStreams(cands, this.fetchImpl, { cache: this.rankCache, budgetMs: 6 * 60_000 });
+          cands.splice(0, cands.length, ...rk.ranked);
+          this.saveRank();
+          this.log(`iptv: ranked ${cands.filter((c) => c.length > 1).length} multi-stream channels (${rk.measured} segments measured)`);
+        } catch (e) { this.log(`iptv: ranking skipped: ${(e as Error).message}`); }
+      }
       const live = limitChannels(
-        pool.flatMap((e) => {
-          const url = [e.url, ...(e.alts ?? [])].find((u) => alive.has(u));
-          return url ? [{ ...e, url, alts: [e.url, ...(e.alts ?? [])].filter((u) => u !== url && alive.has(u)) }] : [];
+        pool.flatMap((e, i) => {
+          const c = cands[i]!;
+          const url = c[0];
+          return url ? [{ ...e, url, alts: c.slice(1) }] : [];
         }),
         this.cfg.maxChannels,
       );

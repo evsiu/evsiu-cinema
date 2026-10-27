@@ -6,9 +6,10 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { Icon } from '../components/Icon';
 import { LivePreviewStrip } from '../components/LivePreviewStrip';
-import { ErrorNote, Spinner } from '../components/ui';
+import { proc } from '../art/procedural';
+import { Art, ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
-import { channelForBroadcast, leagueById, leagueTheme, teamKey, type League, type LeaderBoard, type LeagueLeaders, type SportGame, type SportNewsItem, type SportSide, type Standings } from '../../../shared/sports';
+import { channelsForLeague, leagueById, leagueTheme, teamKey, type League, type LeaderBoard, type LeagueLeaders, type SportGame, type SportNewsItem, type SportSide, type Standings } from '../../../shared/sports';
 import type { LiveChannel } from '../../../shared/types';
 import { addDays, Badge, Detail, GameCard, StandingsView, ymd } from './sportsHub';
 import '../styles/sports.css';
@@ -23,6 +24,31 @@ function Face({ src, name, size = 56 }: { src?: string; name: string; size?: num
     <span className="lg-face ph" style={{ width: size, height: size, fontSize: size * 0.34 }} aria-hidden="true">{initials(name)}</span>
   ) : (
     <img className="lg-face" src={src} width={size} height={size} alt="" loading="lazy" decoding="async" onError={() => setBad(true)} />
+  );
+}
+
+function ChannelShelf({ league, items, streamable, onAir }: { league: League; items: { c: LiveChannel; why: string }[]; streamable: LiveChannel[]; onAir: (c: LiveChannel) => { title: string } | undefined; }) {
+  const nav = useNavigate();
+  return (
+    <section className="lg-block" data-testid="league-watch">
+      <h2 className="lg-h">Watch {league.short} live <small>{items.length} channel{items.length === 1 ? '' : 's'} on your lineup</small></h2>
+      {streamable.length > 0 && <LivePreviewStrip channels={streamable} starredOnly={false} heading="live now" />}
+      <FocusSection focusKey="LG-channels" className="lg-chan-row" row testId="league-channels">
+        {items.map(({ c, why }, i) => {
+          const p = onAir(c);
+          return (
+            <Focusable key={c.id} as="div" focusKey={`LG-CH-${i}`} className="lg-chan" onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} testId={`lg-ch-${c.id}`} label={`${c.name}${p ? `, ${p.title}` : ''}`}>
+              <span className="lg-chan-art"><Art image={c.logo ?? proc(c.logoSeed, c.name, 'logo')} alt={c.name} w={240} /></span>
+              <span className="lg-chan-meta">
+                <b>{c.number} · {c.name}</b>
+                <small>{p ? p.title : why === 'league' ? 'League channel' : 'Nothing on now'}</small>
+              </span>
+              {p && <i className="lg-chan-live">LIVE</i>}
+            </Focusable>
+          );
+        })}
+      </FocusSection>
+    </section>
   );
 }
 
@@ -119,15 +145,11 @@ function LeagueBody({ league }: { league: League }) {
   const todays = (date === today ? sb.data : todayBoard.data)?.games ?? [];
   const live = todays.filter((g) => g.state === 'in');
   const channels = guide.data ?? [];
-  const streamable = useMemo(() => {
-    const seen = new Set<string>();
-    return live.flatMap((g) => {
-      const c = channelForBroadcast(g.broadcast, channels);
-      if (!c || seen.has(c.id)) return [];
-      seen.add(c.id);
-      return [c];
-    });
-  }, [live, channels]);
+  // every channel that carries this league: its own channels, the networks of today's games, anything airing it now
+  const carriers = useMemo(() => channelsForLeague(league, channels, todays.map((g) => g.broadcast)), [league, channels, todays]);
+  const onAir = (c: LiveChannel) => c.programs.find((p) => Date.parse(p.start) <= Date.now() && Date.parse(p.end) > Date.now());
+  // the preview strip plays up to 4: carriers of live games first, then league channels that are airing something
+  const streamable = useMemo(() => carriers.filter((x) => x.why === 'game' || !!onAir(x.c)).map((x) => x.c), [carriers]);
   useEffect(() => {
     if (!live.length) return;
     const t = setInterval(() => { sb.reload(); }, 30_000);
@@ -219,12 +241,7 @@ function LeagueBody({ league }: { league: League }) {
       <div className="lg-body">
         {tab === 'overview' && (
           <>
-            {streamable.length > 0 && (
-              <section className="lg-block" data-testid="league-watch">
-                <h2 className="lg-h">Watch live <small>on your channels</small></h2>
-                <LivePreviewStrip channels={streamable} starredOnly={false} heading="live games" />
-              </section>
-            )}
+            {carriers.length > 0 && <ChannelShelf league={league} items={carriers} streamable={streamable} onAir={onAir} />}
             <div className="lg-cols">
               <section className="lg-block lg-main">
                 <h2 className="lg-h">{live.length ? 'On now & today' : 'Today'}</h2>

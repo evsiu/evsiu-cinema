@@ -1,0 +1,107 @@
+// Ranks a channel's candidate streams by what they really deliver (round 27). A playlist's advertised bandwidth and
+// resolution are often fiction (CNN's default source says 720p at 1.4 Mbps and really carries ~135 kbps), so for channels
+// with more than one working stream we download one finished segment of each and score the real bitrate, whether it arrives
+// faster than it plays (a source slower than real time can only stutter), and the codec (HEVC is penalised: not every device
+// decodes it). The best stream becomes the channel's URL; the others stay as failover.
+type Fetch = typeof fetch;
+
+export interface StreamMeasure { ok: boolean; kbps: number; ratio: number; hevc: boolean; height: number; https: boolean }
+
+const abs = (rel: string, base: string) => new URL(rel, base).toString();
+
+interface Variant { url: string; bw: number; hevc: boolean; height: number }
+export function parseMaster(text: string, base: string): Variant[] {
+  const out: Variant[] = [];
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i]!;
+    if (!l.startsWith('#EXT-X-STREAM-INF')) continue;
+    const next = lines.slice(i + 1).find((x) => x && !x.startsWith('#'));
+    if (!next) continue;
+    const bw = Number(/BANDWIDTH=(\d+)/.exec(l)?.[1] ?? 0);
+    const codecs = /CODECS="([^"]*)"/.exec(l)?.[1] ?? '';
+    const height = Number(/RESOLUTION=\d+x(\d+)/.exec(l)?.[1] ?? 0);
+    out.push({ url: abs(next, base), bw, hevc: /hvc1|hev1|dvh1/i.test(codecs), height });
+  }
+  return out;
+}
+
+export function parseMedia(text: string, base: string): { segs: { url: string; dur: number }[]; ended: boolean } {
+  const segs: { url: string; dur: number }[] = [];
+  let dur = 0;
+  for (const l of text.split(/\r?\n/)) {
+    if (l.startsWith('#EXTINF:')) dur = Number.parseFloat(l.slice(8)) || 0;
+    else if (l && !l.startsWith('#')) { segs.push({ url: abs(l, base), dur }); dur = 0; }
+  }
+  return { segs, ended: text.includes('#EXT-X-ENDLIST') };
+}
+
+const get = async (f: Fetch, url: string, ms: number) => f(url, { signal: AbortSignal.timeout(ms), redirect: 'follow', headers: { 'user-agent': 'evsiu-cinema/iptv-rank' } });
+
+/** download one finished segment of the variant we would actually play (best one up to 6 Mbps) and time it */
+export async function measureStream(url: string, f: Fetch = fetch, now: () => number = Date.now): Promise<StreamMeasure> {
+  const bad: StreamMeasure = { ok: false, kbps: 0, ratio: 99, hevc: false, height: 0, https: url.startsWith('https') };
+  try {
+    let r = await get(f, url, 8000);
+    if (!r.ok) return bad;
+    let text = await r.text();
+    let base = r.url || url;
+    let hevc = false;
+    let height = 0;
+    if (text.includes('#EXT-X-STREAM-INF')) {
+      const vs = parseMaster(text, base).filter((v) => v.bw > 0).sort((a, b) => b.bw - a.bw);
+      const v = vs.find((x) => x.bw <= 6_000_000) ?? vs[vs.length - 1];
+      if (!v) return bad;
+      hevc = v.hevc;
+      height = v.height;
+      r = await get(f, v.url, 8000);
+      if (!r.ok) return bad;
+      text = await r.text();
+      base = r.url || v.url;
+    }
+    const { segs, ended } = parseMedia(text, base);
+    if (segs.length < 2) return bad;
+    // the segment before the newest: finished (the newest may still be written), and still on the server
+    const s = ended ? segs[Math.min(1, segs.length - 1)]! : segs[segs.length - 2]!;
+    const t0 = now();
+    const sr = await get(f, s.url, 20_000);
+    if (!sr.ok) return bad;
+    const body = new Uint8Array(await sr.arrayBuffer());
+    const secs = Math.max(0.2, (now() - t0) / 1000);
+    const dur = s.dur || 6;
+    if (body.length < 4000) return bad;
+    return { ok: true, kbps: Math.round((body.length * 8) / dur / 1000), ratio: secs / dur, hevc, height, https: url.startsWith('https') };
+  } catch {
+    return bad;
+  }
+}
+
+/** higher is better; 0 = unusable */
+export function streamScore(m: StreamMeasure): number {
+  if (!m.ok) return 0;
+  const speed = m.ratio <= 0.5 ? 1 : m.ratio <= 0.8 ? 0.6 : m.ratio <= 1 ? 0.2 : 0.02;
+  const bitrate = Math.min(m.kbps, 5000);
+  return bitrate * speed * (m.hevc ? 0.7 : 1) * (m.https ? 1 : 0.9);
+}
+
+/** measure every candidate (bounded concurrency + time budget) and return them best first; unmeasured ones keep their order at the end */
+export async function rankStreams(groups: string[][], f: Fetch = fetch, opts: { concurrency?: number; budgetMs?: number; cache?: Map<string, { score: number; at: number }>; ttlMs?: number; now?: () => number } = {}): Promise<{ ranked: string[][]; measured: number; scores: Map<string, number> }> {
+  const now = opts.now ?? Date.now;
+  const cache = opts.cache ?? new Map<string, { score: number; at: number }>();
+  const ttl = opts.ttlMs ?? 6 * 3600_000;
+  const deadline = now() + (opts.budgetMs ?? 5 * 60_000);
+  const jobs = [...new Set(groups.filter((g) => g.length > 1).flat())].filter((u) => !((cache.get(u)?.at ?? 0) > now() - ttl));
+  let i = 0;
+  let measured = 0;
+  await Promise.all(Array.from({ length: Math.min(opts.concurrency ?? 8, jobs.length) }, async () => {
+    while (i < jobs.length && now() < deadline) {
+      const u = jobs[i++]!;
+      const m = await measureStream(u, f, now);
+      cache.set(u, { score: streamScore(m), at: now() });
+      measured++;
+    }
+  }));
+  const scores = new Map([...cache].map(([u, v]) => [u, v.score]));
+  const ranked = groups.map((g) => (g.length < 2 ? g : [...g].map((u, k) => ({ u, k })).sort((a, b) => (cache.has(b.u) ? cache.get(b.u)!.score : -1) - (cache.has(a.u) ? cache.get(a.u)!.score : -1) || a.k - b.k).map((x) => x.u)));
+  return { ranked, measured, scores };
+}

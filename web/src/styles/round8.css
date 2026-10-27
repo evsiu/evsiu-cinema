@@ -730,8 +730,27 @@ html.kbd .vp-skip.is-focused {
 .lps { margin: 0.5rem 0 1.5rem; }
 
 /* Multiview audio bar: master volume for the one tile that is heard */
-.mv-audio { display: flex; align-items: center; gap: 0.6rem; margin: 0.9rem var(--gutter) 0; padding: 0.55rem 0.9rem; border-radius: 999px; width: fit-content; max-width: calc(100% - 2 * var(--gutter)); }
-.mv-audio .vp-btn { width: 2.4rem; height: 2.4rem; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: rgba(255,255,255,.08); font-size: 1.2rem; }
-.mv-vol { width: 11rem; accent-color: var(--accent, #7aa7ff); }
-.mv-audio-for { font-size: .85rem; opacity: .75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 18rem; }
-@media (max-width: 760px) { .mv-audio { margin: .7rem 12px 0; } .mv-vol { width: 7rem; } .mv-audio-for { display: none; } }
+/* Multiview audio: a floating bar that is always on screen (the old one sat below the fixed grid, off screen) */
+.multiview .mv-audio { position: fixed; z-index: 30; left: 50%; bottom: 1.2rem; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .55rem; margin: 0; padding: .55rem .9rem; border-radius: 28px; width: max-content; max-width: calc(100vw - 24px); background: rgba(14,14,18,.78); backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4); border: 1px solid rgba(255,255,255,.12); }
+.mv-audio .vp-btn { width: 2.5rem; height: 2.5rem; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: rgba(255,255,255,.1); font-size: 1.2rem; color: #fff; border: 0; }
+.mv-audio .vp-btn[aria-pressed="true"], .mv-audio .vp-btn.is-selected { background: #ff3b30; }
+.mv-vol { width: 9rem; accent-color: var(--accent, #7aa7ff); }
+.mv-sep { width: 1px; height: 1.6rem; background: rgba(255,255,255,.2); }
+.mv-mode { border: 0; border-radius: 999px; padding: .45rem .9rem; font: inherit; font-size: .88rem; color: #fff; background: rgba(255,255,255,.1); }
+.mv-mode.on, .mv-mode[aria-pressed="true"] { background: #fff; color: #0b0b0f; font-weight: 700; }
+.mv-num { width: 2.2rem; height: 2.2rem; border-radius: 50%; border: 0; font: inherit; font-weight: 700; color: #fff; background: rgba(255,255,255,.1); }
+.mv-num.on, .mv-num[aria-pressed="true"] { background: #34c759; color: #04210d; }
+.mv-audio [data-focused="true"] { outline: 2px solid #fff; outline-offset: 2px; }
+.mv-audio-for { font-size: .85rem; opacity: .75; min-width: 3rem; text-align: right; }
+.mv-tilectl { position: absolute; top: .7rem; left: .7rem; z-index: 3; display: flex; align-items: center; gap: .5rem; padding: .25rem .5rem .25rem .25rem; border-radius: 999px; background: rgba(0,0,0,.55); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.mv-spk { width: 2.1rem; height: 2.1rem; border-radius: 50%; border: 0; display: inline-grid; place-items: center; color: #fff; background: rgba(255,255,255,.16); cursor: pointer; }
+.mv-spk.on { background: #34c759; color: #04210d; }
+.mv-tvol { width: 5.5rem; accent-color: #fff; }
+.multiview .mv-grid { padding-bottom: 0; }
+.multiview .mv-label { bottom: 5.2rem; }
+@media (max-width: 760px) {
+  .multiview .mv-audio { bottom: .6rem; padding: .5rem .6rem; gap: .4rem; border-radius: 22px; }
+  .mv-vol { width: 6rem; } .mv-audio-for { display: none; } .mv-sep { display: none; }
+  .mv-tvol { width: 4rem; } .mv-mode { padding: .4rem .7rem; font-size: .8rem; }
+  .multiview .mv-label { font-size: .8rem; bottom: 6.8rem; }
+}

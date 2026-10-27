@@ -34,6 +34,22 @@ export function MultiviewPage() {
     try { const v = Number(localStorage.getItem('mv.volume')); return Number.isFinite(v) && localStorage.getItem('mv.volume') !== null ? Math.min(1, Math.max(0, v)) : 0.3; } catch { return 0.3; }
   });
   const [mute, setMute] = useState(false);
+  // 'one': only the selected tile is heard; 'all': every tile whose speaker is on is heard (each at its own level)
+  const [mode, setMode] = useState<'one' | 'all'>(() => {
+    try { return localStorage.getItem('mv.mode') === 'all' ? 'all' : 'one'; } catch { return 'one'; }
+  });
+  const [tileOn, setTileOn] = useState<boolean[]>([true, true, true, true]);
+  const [tvol, setTvol] = useState<number[]>([1, 1, 1, 1]);
+  const pickMode = (m: 'one' | 'all') => {
+    setMode(m);
+    try { localStorage.setItem('mv.mode', m); } catch { /* private mode */ }
+  };
+  const listen = (i: number) => {
+    if (mode === 'one') setSel(i);
+    else setTileOn((a) => a.map((x, k) => (k === i ? !x : x)));
+    setMute(false);
+  };
+  const heard = (i: number) => !mute && (mode === 'one' ? sel === i : !!tileOn[i]);
   const setVol = (v: number) => {
     const c = Math.round(Math.min(1, Math.max(0, v)) * 100) / 100;
     setVolState(c);
@@ -146,14 +162,14 @@ export function MultiviewPage() {
               onEnter={() => s && nav(`/play/${encodeURIComponent(ids[i])}?${s.live ? 'channel' : 'event'}=1`)}
               testId={`mv-tile-${i}`}
               selected={sel === i}
-              label={`${s?.title ?? 'Unavailable'}${sel === i ? ', audio on' : ''}`}
+              label={`${s?.title ?? 'Unavailable'}${heard(i) ? ', audio on' : ''}`}
             >
               {!s ? (
                 <p className="empty" data-testid={`mv-error-${i}`} role="status">
                   {tile.error}
                 </p>
               ) : live.has(i) ? (
-                <MvVideo session={s} muted={sel !== i || mute} volume={vol} />
+                <MvVideo session={s} muted={!heard(i)} volume={vol * (tvol[i] ?? 1)} />
               ) : (
                 <span className="mv-still" data-testid="mv-still" data-tick={tick}>
                   {art[ids[i]] && <Art image={art[ids[i]]} className="mv-video" w={960} />}
@@ -161,33 +177,47 @@ export function MultiviewPage() {
                 </span>
               )}
               <span className="mv-label">
-                {sel === i && <Icon name="audio" size={16} />} {s?.title}
+                {heard(i) && <Icon name="audio" size={16} />} {s?.title}
               </span>
+              {s && (
+                <span className="mv-tilectl" onClick={(e) => e.stopPropagation()}>
+                  <button type="button" tabIndex={-1} className={`mv-spk${heard(i) ? ' on' : ''}`} aria-pressed={heard(i)} aria-label={heard(i) ? `Mute ${s.title}` : `Listen to ${s.title}`} data-testid={`mv-listen-${i}`} onClick={() => listen(i)}>
+                    <Icon name="audio" size={18} />
+                  </button>
+                  <input type="range" min={0} max={100} value={Math.round((tvol[i] ?? 1) * 100)} onChange={(e) => setTvol((a) => a.map((x, k) => (k === i ? Number(e.target.value) / 100 : x)))} aria-label={`${s.title} volume`} className="mv-tvol" data-testid={`mv-tvol-${i}`} />
+                </span>
+              )}
             </Focusable>
           );
         })}
       </FocusSection>
       <FocusSection focusKey="MV-AUDIO" className="mv-audio glass glass-dark" row testId="mv-audio">
-        <Focusable className="vp-btn" label={mute ? 'Unmute' : 'Mute'} onEnter={() => setMute((m) => !m)} testId="mv-mute">
+        <Focusable className="vp-btn" label="Close Multiview" onEnter={() => nav(-1)} testId="mv-close">
+          <Icon name="back" size={18} />
+        </Focusable>
+        <Focusable className="vp-btn" label={mute ? 'Unmute' : 'Mute all'} onEnter={() => setMute((m) => !m)} testId="mv-mute" selected={mute}>
           <Icon name="audio" size={18} />
         </Focusable>
         <Focusable className="vp-btn" label="Volume down" onEnter={() => setVol(vol - 0.1)} testId="mv-vol-down">
           <span aria-hidden="true">−</span>
         </Focusable>
-        <input
-          type="range"
-          min={0}
-          max={100}
-          value={mute ? 0 : Math.round(vol * 100)}
-          onChange={(e) => setVol(Number(e.target.value) / 100)}
-          aria-label="Multiview volume"
-          className="mv-vol"
-          data-testid="mv-vol"
-        />
+        <input type="range" min={0} max={100} value={mute ? 0 : Math.round(vol * 100)} onChange={(e) => setVol(Number(e.target.value) / 100)} aria-label="Master volume" className="mv-vol" data-testid="mv-vol" />
         <Focusable className="vp-btn" label="Volume up" onEnter={() => setVol(vol + 0.1)} testId="mv-vol-up">
           <span aria-hidden="true">+</span>
         </Focusable>
-        <span className="mv-audio-for mono" aria-live="polite">{mute ? 'Muted' : `${Math.round(vol * 100)}%`} · {tiles[sel]?.s?.title ?? ''}</span>
+        <span className="mv-sep" aria-hidden="true" />
+        {(['one', 'all'] as const).map((m) => (
+          <Focusable key={m} className={`mv-mode${mode === m ? ' on' : ''}`} onEnter={() => pickMode(m)} testId={`mv-mode-${m}`} selected={mode === m} label={m === 'one' ? 'Hear one tile at a time' : 'Hear every tile'}>
+            {m === 'one' ? 'One at a time' : 'All audio'}
+          </Focusable>
+        ))}
+        <span className="mv-sep" aria-hidden="true" />
+        {tiles.map((t, i) => (t.s ? (
+          <Focusable key={ids[i]} className={`mv-num${heard(i) ? ' on' : ''}`} onEnter={() => listen(i)} testId={`mv-num-${i}`} selected={heard(i)} label={`${heard(i) ? 'Mute' : 'Listen to'} ${t.s.title}`}>
+            {i + 1}
+          </Focusable>
+        ) : null))}
+        <span className="mv-audio-for mono" aria-live="polite">{mute ? 'Muted' : `${Math.round(vol * 100)}%`}</span>
       </FocusSection>
       {ids.length < (qs.get('ids') ?? '').split(',').filter(Boolean).length && (
         <p className="mv-note muted" data-testid="mv-limit">
