@@ -22,8 +22,19 @@ export interface AttachOptions {
 /** Jellyfin serves one rendition: buffers sized for what a browser / TV can hold (~60 s ahead, ≤ 120 MB) */
 export const HLS_DEFAULTS: Partial<HlsConfig> = { maxBufferLength: 60, maxMaxBufferLength: 60, maxBufferSize: 120 * 1000 * 1000, backBufferLength: 20 };
 
+/** Chrome / Edge / Firefox-class engines: since Chrome 142 canPlayType answers "maybe" for HLS, but its built-in HLS
+ *  demuxer rejects live TS streams with DEMUXER_ERROR_COULD_NOT_PARSE (endless "Reconnecting…"). hls.js (MSE) is the
+ *  reliable path there; Safari (macOS / iOS / iPadOS) keeps its native HLS. */
+export function preferHlsJs(): boolean {
+  if (typeof navigator === 'undefined' || typeof window === 'undefined') return false;
+  const ua = navigator.userAgent;
+  const apple = /iPhone|iPad|iPod/.test(ua) || (/Safari\//.test(ua) && !/Chrome\/|Chromium\/|Edg\/|OPR\/|Android/.test(ua));
+  const mse = typeof (window as unknown as { MediaSource?: unknown }).MediaSource !== 'undefined';
+  return !apple && mse;
+}
+
 export function needsHlsJs(v: HTMLVideoElement, protocol: 'hls' | 'direct'): boolean {
-  return protocol === 'hls' && !v.canPlayType('application/vnd.apple.mpegurl');
+  return protocol === 'hls' && (!v.canPlayType('application/vnd.apple.mpegurl') || preferHlsJs());
 }
 
 /** attach `url` to `v`; returns the detach (destroys hls.js) */

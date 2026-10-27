@@ -709,7 +709,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
       v.src = session.url;
       v.addEventListener('loadedmetadata', start, { once: true });
     }
-    w.__evsiuPlayer = { video: v, session, engine: useAvPlay ? 'avplay' : session.protocol === 'hls' && !v.canPlayType('application/vnd.apple.mpegurl') ? 'hls.js' : 'html5' };
+    w.__evsiuPlayer = { video: v, session, engine: useAvPlay ? 'avplay' : needsHlsJs(v, session.protocol) ? 'hls.js' : 'html5' };
     return () => {
       destroyed = true;
       v.removeEventListener('error', onError);
