@@ -801,8 +801,16 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   }, [sub, session]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (video.current) video.current.playbackRate = rate;
-  }, [rate]);
+    // a live channel is always at 1×: there is nothing ahead of the live edge to catch up to
+    if (video.current) video.current.playbackRate = session.live ? 1 : rate;
+  }, [rate, session.live]);
+  useEffect(() => {
+    const v = video.current;
+    if (!v || !session.live) return;
+    const lock = () => { if (v.playbackRate !== 1) v.playbackRate = 1; }; // PiP / media-key / extension speed changes
+    v.addEventListener('ratechange', lock);
+    return () => v.removeEventListener('ratechange', lock);
+  }, [session]);
 
   // ---- Enhance Dialogue / Reduce Loud Sounds ----
   useEffect(() => {
@@ -890,6 +898,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
         v.paused ? v.play() : v.pause();
       } else if (e.keyCode === 415) v.play();
       else if (e.keyCode === 19) v.pause();
+      else if (session.live) return; // fast-forward / rewind keys mean nothing on a live channel
       else if (e.keyCode === 417) v.currentTime = Math.min(dur, v.currentTime + 30);
       else if (e.keyCode === 412) v.currentTime = Math.max(0, v.currentTime - 30);
     };
@@ -1059,7 +1068,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
 
   const seekTo = (s: number) => {
     const v = video.current;
-    if (!v) return;
+    if (!v || session.live) return;
     v.currentTime = Math.max(0, Math.min(dur - 0.5, s));
     setT(v.currentTime);
     groupSend('seek', v.currentTime);
@@ -1293,6 +1302,10 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     play: (v) => {
       // back after a long pause (overnight): the transcode was reaped / the stream link may be stale — re-create the
       // session at this position before playing on, instead of failing a few seconds in
+      // live: after a pause longer than the relay keeps segments (~30 s) the old position no longer exists: rejoin the live edge
+      if (session.live && pausedAt.current !== null && Date.now() - pausedAt.current > 25_000 && v.seekable.length) {
+        v.currentTime = Math.max(0, v.seekable.end(v.seekable.length - 1) - 4);
+      }
       if (pausedAt.current !== null && !session.live && policy.longPause(Date.now() - pausedAt.current)) {
         pausedAt.current = null;
         v.pause();
@@ -1594,9 +1607,11 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
           <Focusable className={`vp-btn${prefs.quality !== 'auto' ? ' on' : ''}`} label={`Quality: ${QUALITY_LABEL[prefs.quality]}`} onEnter={() => openPanel('quality')} testId="vp-quality" title="Quality">
             <Icon name="hd" size={24} />
           </Focusable>
-          <Focusable className="vp-btn" label="Playback speed" onEnter={() => openPanel('speed')} testId="vp-speed" title="Speed">
-            <Icon name="speed" size={24} />
-          </Focusable>
+          {!session.live && (
+            <Focusable className="vp-btn" label="Playback speed" onEnter={() => openPanel('speed')} testId="vp-speed" title="Speed">
+              <Icon name="speed" size={24} />
+            </Focusable>
+          )}
           <Focusable className={`vp-btn${sleep ? ' on' : ''}`} label={`Sleep timer: ${sleepLabel}`} onEnter={() => openPanel('sleep')} testId="vp-sleep" title="Sleep">
             <Icon name="moon" size={22} />
           </Focusable>
@@ -1785,7 +1800,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
           <PanelFocus />
         </FocusSection>
       )}
-      {panel === 'speed' && (
+      {panel === 'speed' && !session.live && (
         <FocusSection focusKey="PANEL" className="vp-panel glass glass-dark narrow" boundary={!strip}>
           <div className="vp-panel-col">
             <h3>Speed</h3>
