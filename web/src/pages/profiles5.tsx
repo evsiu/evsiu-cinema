@@ -1115,8 +1115,7 @@ export function InvitePage() {
       <div className="invite-card glass glass-dark">
         <div className="profiles-brand">
           <span className="brand-seal" aria-hidden="true" />
-          <span className="brand-word">evsiu</span>
-          <span className="brand-sub">Media</span>
+          <span className="brand-word">media</span>
         </div>
         {step === "code" && (
           <>

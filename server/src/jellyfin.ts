@@ -428,9 +428,10 @@ export class JellyfinAdapter {
     await getUserApi(this.serverApi()).updateUserPolicy({ userId, userPolicy: policy });
   }
   /** POST /Users/Password?userId= — an admin may set it without the current one; null resets it (no PIN) */
-  async setPassword(userId: string, password: string | null): Promise<void> {
+  /** `asToken`: an administrator's own access token (Jellyfin accepts the reset from a signed-in admin where the server API key gets a 400) */
+  async setPassword(userId: string, password: string | null, asToken?: string): Promise<void> {
     this.invalidate('users');
-    const api = getUserApi(this.serverApi());
+    const api = getUserApi(asToken ? this.api(asToken) : this.serverApi());
     if (password !== null) return void (await api.updateUserPassword({ userId, updateUserPassword: { NewPw: password, ResetPassword: false } }));
     // clearing: Jellyfin versions disagree on what an API-key caller may send, so try the accepted shapes in turn
     const shapes = [{ ResetPassword: true }, { CurrentPw: '', NewPw: '', ResetPassword: true }, { NewPw: '', ResetPassword: false }, { CurrentPw: '', NewPw: '' }];

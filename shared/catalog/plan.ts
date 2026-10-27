@@ -309,19 +309,7 @@ export async function planHome<D>(b: CatalogBackend<D>, providers: ProviderMap, 
     push({ id: 'top10-all', title: label ? `Top 10 ${label} across your services` : 'Top 10 across your services', layout: 'top10' },
       withProviders(fuse([...perService, ...official, trend], opts(o, { filter: (c) => ofKind(o)(c) && kidsOk(c), limit: 30 })), idx), 10, 'top10');
   }
-  // 2. Netflix's official Top 10 (country chart)
-  if (nf && !o.kids) {
-    for (const k of kinds) {
-      const list = k === 'movie' ? nf.films : nf.tv;
-      if (!list.length) continue;
-      push(
-        { id: `netflix-top10-${k}`, title: `Top 10 ${k === 'movie' ? 'Films' : 'Shows'} on Netflix`, layout: 'top10', service: 'netflix', note: `Official · US · week of ${nf.week}` },
-        withProviders(chart(`netflix-top10-${k}`, 'netflix', list), idx),
-        10,
-        'top10',
-      );
-    }
-  }
+  // 2. (Netflix's own Top 10 lives on its service page; Home and the Films / Shows pages carry only the fused one above)
   // 3. Trending now
   push({ id: 'trending', title: b.trendingLabel?.title ?? 'Trending Now', layout: 'poster', ...(b.trendingLabel?.note ? { note: b.trendingLabel.note } : {}) }, withProviders(fuse([trend], opts(o, { filter: (c) => ofKind(o)(c) && kidsOk(c) })), idx), 20);
   // 4. New this month (lower vote floors)

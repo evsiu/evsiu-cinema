@@ -65,8 +65,7 @@ export function TabBar() {
       <header className={`tabbar-wrap${scrolled ? ' scrolled' : ''}`} data-testid="tabbar">
         <div className="brand" aria-label="evsiu Media">
           <span className="brand-seal" aria-hidden="true" />
-          <span className="brand-word">evsiu</span>
-          <span className="brand-sub">Media</span>
+          <span className="brand-word">media</span>
         </div>
         <FocusSection as="nav" focusKey="TABS" className="tabbar glass" ariaLabel="Main" focusable={!tv}>
           {TABS.map((t) => (

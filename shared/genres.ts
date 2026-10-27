@@ -78,3 +78,22 @@ export function canonicalGenreNames(names: string[]): string[] {
   }
   return out;
 }
+
+/**
+ * The names Jellyfin (TMDB) files a library title under for one of our genres: films and shows are tagged differently
+ * ("Science Fiction" vs "Sci-Fi & Fantasy", "Action" vs "Action & Adventure"), so the NAS lookup asks for all of them.
+ */
+export function jellyfinGenreNames(g: { id: string; name: string }): string[] {
+  const extra: Record<string, string[]> = {
+    action: ['Action & Adventure'],
+    adventure: ['Action & Adventure'],
+    scifi: ['Science Fiction', 'Sci-Fi', 'Sci-Fi & Fantasy'],
+    fantasy: ['Sci-Fi & Fantasy'],
+    war: ['War & Politics'],
+    history: ['War & Politics'],
+    family: ['Kids'],
+    thriller: ['Suspense'],
+    music: ['Musical'],
+  };
+  return [...new Set([g.name === 'Sci-Fi' ? 'Science Fiction' : g.name, ...(extra[g.id] ?? [])])];
+}

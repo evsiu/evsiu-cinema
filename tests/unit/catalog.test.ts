@@ -258,11 +258,11 @@ describe('page plans', () => {
     const b = new FakeBackend();
     const rows = await planHome(b, PROVIDERS, { now: NOW });
     const ids = rows.map((r) => r.id);
-    expect(ids.slice(0, 5)).toEqual(['top10-all', 'netflix-top10-movie', 'netflix-top10-tv', 'trending', 'new']);
+    expect(ids.slice(0, 3)).toEqual(['top10-all', 'trending', 'new']); // Netflix's own chart lives on its service page
     const catIds = ids.filter((i) => i.startsWith('cat-'));
     expect(catIds).toEqual(CATEGORIES.map((c) => `cat-${c.id}`).filter((c) => catIds.includes(c))); // in spec order
     expect(ids.indexOf('svc-netflix')).toBeGreaterThan(ids.indexOf(catIds[catIds.length - 1]));
-    expect(rows.find((r) => r.id === 'netflix-top10-movie')!.items.map((m) => m.title)).toEqual(snapshot.us.films);
+    expect(ids.some((i) => i.startsWith('netflix-top10'))).toBe(false);
     const groups = new Map<string, Set<string>>();
     for (const r of rows) {
       for (const m of r.items) {

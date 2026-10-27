@@ -15,8 +15,8 @@ import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/index.js
 import { API, prepareEventFrom, type ReportBody, type StatusResponse } from '../../shared/api';
 import { availabilityFromSeerr } from '../../shared/availability';
 import { allowedForProfile, applyFilters, certLevel } from '../../shared/filters';
-import { GENRES, genreById } from '../../shared/genres';
-import { filterRowsForProfile, myListRow, pickHero, recentRow } from '../../shared/rows';
+import { GENRES, genreById, jellyfinGenreNames } from '../../shared/genres';
+import { filterRowsForProfile, myListRow, pickHero } from '../../shared/rows';
 import { upNextRow } from '../../shared/upnext';
 import { correctQuery } from '../../shared/search/fuzzy';
 import { discoverParams, discoverParamsFromQuery } from '../../shared/search/discover';
@@ -531,7 +531,6 @@ export class LiveCatalog {
     const myList = favs.map(fromJellyfin);
     const rows: (Row | null)[] = [
       upNextRow({ inProgress: [...resumeEntries, ...fromLedger.inProgress], nextEpisodes: [...nextItems, ...fromLedger.next], readyRequests: [], myList, limit: 16 }),
-      recentRow(fromLedger.recent),
       ...merged.rows,
       byw,
       myListRow(myList),
@@ -637,11 +636,14 @@ export class LiveCatalog {
         const t = map(m);
         const title = t && shown.get(t.id);
         if (!title) continue;
-        if (okIds && r.id !== 'coming-soon' && !okIds.has(title.id)) continue; // streaming surfaces list only what can be had (on the NAS or on an indexer); search shows everything
+        // a Top 10 always shows all ten places (a title not on the NAS yet just reads "Available" / request): no skipped numbers
+        if (okIds && r.id !== 'coming-soon' && r.layout !== 'top10' && !okIds.has(title.id)) continue; // streaming surfaces list only what can be had (on the NAS or on an indexer); search shows everything
         // an official chart keeps its published numbers even when an entry couldn't be matched or shown
         const rank = official ? m.official[r.service!] : undefined;
         items.push(rank ? { title, rank } : { title });
       }
+      // ranks run 1..n with no gaps (an entry that couldn't be matched or shown doesn't leave a hole)
+      if (r.layout === 'top10') items.forEach((it, n) => { if (it.rank) it.rank = n + 1; });
       if (items.length < (onlyAvailable() ? 1 : 4)) continue;
       rows.push({ id: r.id, title: r.title, layout: r.layout, items, note: r.note, service: r.service, seeAll: r.category && genreById(r.category) ? `/genre/${r.category}` : r.id.startsWith('svc-') ? `/service/${r.service}` : undefined });
     }
@@ -715,7 +717,7 @@ export class LiveCatalog {
     const [movies, tv, local] = await Promise.all([
       this.cs && g.tmdbMovieId ? this.cs.discoverMovies({ ...discoverParams('movie', { genre: id }), ...this.kidsParams(s, 'movie') }, s.seerrUserId).catch(() => null) : null,
       this.cs && g.tmdbTvId ? this.cs.discoverTv({ ...discoverParams('show', { genre: id }), ...this.kidsParams(s, 'show') }, s.seerrUserId).catch(() => null) : null,
-      this.jf.items(s.token, s.userId, { genres: [g.name === 'Sci-Fi' ? 'Science Fiction' : g.name], limit: 40 }).catch(() => []),
+      this.jf.items(s.token, s.userId, { genres: jellyfinGenreNames(g), limit: 40 }).catch(() => []),
     ]);
     const [nas, ms, ts] = await Promise.all([
       this.kidsSafe(s, local.map(fromJellyfin)),
@@ -750,7 +752,7 @@ export class LiveCatalog {
     if (f.where === 'nas' || !this.seerr) {
       const g = f.genre ? genreById(f.genre) : undefined;
       const local = page > 1 ? [] : await this.jf.items(s.token, s.userId, {
-        genres: g ? [g.name === 'Sci-Fi' ? 'Science Fiction' : g.name] : undefined,
+        genres: g ? jellyfinGenreNames(g) : undefined,
         years: f.decade ? Array.from({ length: 10 }, (_, i) => f.decade! + i) : undefined,
         is4K: f.is4k || undefined,
         kinds: kinds.map((k) => (k === 'movie' ? BaseItemKind.Movie : BaseItemKind.Series)),

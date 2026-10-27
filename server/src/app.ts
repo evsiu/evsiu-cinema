@@ -165,7 +165,14 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
             for (const u of await jf.listUsers()) {
               if (!u.HasPassword || !u.Id) continue;
               try {
-                await jf.setPassword(u.Id, null);
+                try {
+                  await jf.setPassword(u.Id, null);
+                } catch (first) {
+                  // the server API key can be refused; a signed-in administrator's own token does the reset
+                  const admin = [...cat.sessions.values()].find((x) => x.profile.isAdmin && x.token);
+                  if (!admin) throw first;
+                  await jf.setPassword(u.Id, null, admin.token);
+                }
                 openStatus.cleared++;
                 cat.state.audit.add({ action: 'password.cleared', target: u.Id, ok: true });
                 app.log.info(`cleared the Jellyfin password of ${u.Name} (open profiles)`);

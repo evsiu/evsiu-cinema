@@ -23,7 +23,7 @@
 // Sound (Settings → Preview sound, on by default): after the reveal, ramped over 400 ms, when the page has had a user
 // activation (TVs: always); refused → muted, and the toggle stays so one click enables it (saved as the setting).
 import { detectBars, fillTransform } from '../../../shared/letterbox';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CinemaSource, PreviewStatus, TitleSummary, TrailerRef } from '../../../shared/types';
 import { useApp } from '../app/context';
 import { Art } from './art';
@@ -439,7 +439,33 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
     stopRamp.current?.();
     stopRamp.current = ramp(level.current, target, 150, setVol);
   }, [target]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => stopRamp.current?.(), []);
+  // leaving (a swipe, a route change, a new run): the ramp-out is cut off here, so silence is forced — a removed <video> that is
+  // still playing keeps its sound, and a YouTube iframe may outlive a slow destroy
+  // (a layout effect: its cleanup runs before React detaches the element refs, which passive cleanups don't)
+  useLayoutEffect(
+    () => () => {
+      stopRamp.current?.();
+      audible.current = false;
+      const el = video.current;
+      if (el) {
+        try {
+          el.muted = true;
+          el.volume = 0;
+          el.pause();
+          el.removeAttribute('src');
+          el.load();
+        } catch {
+          /* already gone */
+        }
+      }
+      try {
+        yt.current?.mute();
+      } catch {
+        /* not ready / destroyed */
+      }
+    },
+    [],
+  );
   /** a pause right after unmuting is the browser refusing sound, not the trailer pausing */
   const refusedSound = () => unmutedAt.current > 0 && Date.now() - unmutedAt.current < 1500;
 

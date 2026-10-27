@@ -110,19 +110,16 @@ describe('BFF /api/home with the merged catalog', () => {
   });
   it('fetches Netflix’s TSVs and matches each title by exact normalized title (decoys with higher popularity lose)', () => {
     expect(calls.filter((c) => c.server === 'netflix').map((c) => c.path).sort()).toEqual(['/tudum/top10/data/all-weeks-countries.tsv', '/tudum/top10/data/all-weeks-global.tsv']);
-    const films = home.rows.find((r) => r.id === 'netflix-top10-movie')!;
-    expect(films.layout).toBe('top10');
-    expect(films.note).toContain('2026-10-04');
-    expect(films.items.map((i) => i.title.title)).toEqual(snapshot.us.films);
-    expect(films.items[2].title.official).toEqual({ netflix: 3 });
-    expect(home.rows.find((r) => r.id === 'netflix-top10-tv')!.items.map((i) => i.title.title)).toEqual(snapshot.us.tv.map(([t]) => t));
+    // Home carries only the fused "Top 10 across your services"; Netflix's own chart feeds it (badges) and lives on Netflix's page
+    expect(home.rows.some((r) => r.id.startsWith('netflix-top10'))).toBe(false);
+    const fused = home.rows.find((r) => r.id === 'top10-all')!;
+    expect(fused.layout).toBe('top10');
   });
   it('Apple TV app row order and badges; a title is in at most two row groups', () => {
     const ids = home.rows.map((r) => r.id);
     const at = (id: string) => ids.indexOf(id);
     expect(at('top10-all')).toBeGreaterThanOrEqual(0);
-    expect(at('top10-all')).toBeLessThan(at('netflix-top10-movie'));
-    expect(at('netflix-top10-tv')).toBeLessThan(at('trending'));
+    expect(at('top10-all')).toBeLessThan(at('trending'));
     expect(at('trending')).toBeLessThan(at('new'));
     const firstCat = ids.findIndex((i) => i.startsWith('cat-'));
     const firstSvc = ids.findIndex((i) => i.startsWith('svc-'));
