@@ -3,9 +3,6 @@ import { BrowserRouter, HashRouter, MemoryRouter, Navigate, Route, Routes, useLo
 import { flipBack } from './nav/flip';
 import { useApp } from './app/context';
 import { TabBar } from './components/TabBar';
-import { music } from './music/engine';
-import { MiniPlayer, NowPlaying } from './music/NowPlaying';
-import { MusicAlbumPage, MusicAlbumsPage, MusicArtistPage, MusicArtistsPage, MusicHomePage, MusicPlaylistPage, MusicPlaylistsPage, MusicSearchPage, MusicSongsPage } from './pages/MusicPages';
 import { activeSidebarKey, Sidebar } from './components/Sidebar';
 import { PageBackdrop } from './components/PageBackdrop';
 import { TilePreviewLayer } from './components/Preview';
@@ -122,10 +119,6 @@ function Shell() {
   useEffect(() => {
     if (!ADMIN_SCOPE_RE.test(loc.pathname)) source.endAdmin?.();
   }, [loc.pathname, source]);
-  // a video starting takes the speakers: the music pauses (it stays queued)
-  useEffect(() => {
-    if (loc.pathname.startsWith('/play') || loc.pathname.startsWith('/multiview')) music.pause();
-  }, [loc.pathname]);
   const bare = loc.pathname.startsWith('/play') || loc.pathname.startsWith('/profiles') || loc.pathname.startsWith('/multiview') || loc.pathname.startsWith('/invite');
 
   useEffect(() => {
@@ -173,8 +166,6 @@ function Shell() {
   return (
     <div className={`app${bare ? ' bare' : ''}`}>
       {!bare && <TabBar />}
-      {!bare && <MiniPlayer />}
-      {!bare && <NowPlaying />}
       {!bare && document.documentElement.classList.contains('layout-tv') && <Sidebar />}
       {!bare && <PageBackdrop />}
       {!bare && <TilePreviewLayer />}
@@ -196,15 +187,6 @@ function Shell() {
             <Route path="/sports/olympics" element={<OlympicsPage />} />
             <Route path="/sports/game/:league/:id" element={<GamePage />} />
             <Route path="/sports/team/:league/:id" element={<TeamPage />} />
-            <Route path="/music" element={<MusicHomePage />} />
-            <Route path="/music/albums" element={<MusicAlbumsPage />} />
-            <Route path="/music/artists" element={<MusicArtistsPage />} />
-            <Route path="/music/songs" element={<MusicSongsPage />} />
-            <Route path="/music/playlists" element={<MusicPlaylistsPage />} />
-            <Route path="/music/search" element={<MusicSearchPage />} />
-            <Route path="/music/album/:id" element={<MusicAlbumPage />} />
-            <Route path="/music/artist/:id" element={<MusicArtistPage />} />
-            <Route path="/music/playlist/:id" element={<MusicPlaylistPage />} />
             <Route path="/live" element={<LivePage />} />
             <Route path="/live/:tab" element={<LivePage />} />
             <Route path="/mylist" element={<MyListPage />} />

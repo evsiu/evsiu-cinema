@@ -28,7 +28,6 @@ import { SwrCache } from '../../shared/swr';
 import { KeepTagSync } from './keeptag';
 import { SecretBox } from './totp';
 import { PIN_RE, PinVault } from './pinvault';
-import { registerMusic } from './music';
 import { registerRound5 } from './routes5';
 import { registerRound8, type Round8 } from './routes8';
 import { Janitor, janitorConfigFromEnv, registerJanitorRoutes, type ArrInstance } from './janitor';
@@ -99,7 +98,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   // security headers: CSP / frame-ancestors on the app shell, nosniff + referrer policy everywhere, HSTS behind HTTPS
   app.addHook('onSend', async (req, reply, payload) => {
     const type = String(reply.getHeader('content-type') ?? '');
-    const h = securityHeaders({ https: req.protocol === 'https', html: /^text\/html/.test(type), api: req.url.startsWith('/api/') && !req.url.startsWith('/api/img') && !req.url.startsWith('/api/stream/') && !req.url.startsWith('/api/music/stream/') && !req.url.startsWith('/api/music/art/') && !req.url.startsWith('/api/livehls/'), csp: process.env.CSP });
+    const h = securityHeaders({ https: req.protocol === 'https', html: /^text\/html/.test(type), api: req.url.startsWith('/api/') && !req.url.startsWith('/api/img') && !req.url.startsWith('/api/stream/') && !req.url.startsWith('/api/livehls/'), csp: process.env.CSP });
     for (const [k, v] of Object.entries(h)) if (!reply.hasHeader(k)) reply.header(k, v);
     return payload;
   });
@@ -256,7 +255,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   // per-profile (else per-IP) budget for every API call
   app.addHook('onRequest', async (req, reply) => {
     // (media: stream proxy and preview clips — a <video> makes many Range requests per play)
-    if (!req.url.startsWith('/api/') || req.url.startsWith('/api/img') || req.url.startsWith('/api/avatar-art/') || req.url.startsWith('/api/stream/') || req.url.startsWith('/api/music/stream/') || req.url.startsWith('/api/music/art/') || req.url.startsWith('/api/livehls/') || /^\/api\/preview\/[^/]+\/[^/?]+(\?|$)/.test(req.url)) return;
+    if (!req.url.startsWith('/api/') || req.url.startsWith('/api/img') || req.url.startsWith('/api/avatar-art/') || req.url.startsWith('/api/stream/') || req.url.startsWith('/api/livehls/') || /^\/api\/preview\/[^/]+\/[^/?]+(\?|$)/.test(req.url)) return;
     const sid = req.headers[SESSION_HEADER] as string | undefined;
     const who = (sid && catalog.sessions.get(sid)?.userId) || `ip:${ip(req)}`;
     const wait = limiter.take('api', who) || (req.method === 'POST' && (req.url.startsWith(API.request) || req.url.startsWith(API.prewarm)) ? limiter.take('request', who) : 0) || (req.method === 'POST' && req.url.startsWith('/api/play/') ? limiter.take('play', who) : 0);
@@ -638,7 +637,6 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     box: new SecretBox(secret),
     gate,
   });
-  registerMusic(app, { cfg, jf: catalog.jf, signer: new Signer(loadSecret(cfg.cacheDir)), session: (req) => session(req) });
   r8 = registerRound8(app, cfg, catalog, { session: (req) => session(req), fetchImpl });
   // ephemeral library: streamed titles leave the NAS once they've done their job (JANITOR=on|dry|off)
   {
