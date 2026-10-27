@@ -158,10 +158,10 @@ describe('profiles, limits and invites (admin)', () => {
   let mia: AdminProfile;
   it('Add profile: Jellyfin user (POST /Users/New), policy with library access + limits, avatar as the user image, Seerr import + quotas', async () => {
     const n = fakes.calls.length;
-    const r = await app.inject({ method: 'POST', url: '/api/admin/profiles', headers: H(), payload: { name: 'Mia', pin: '2468', avatar: 'finding-nemo', limits: { maxStreams: 1, remoteMbps: 6, movieQuota: 5, tvQuota: 2, quotaDays: 7 } } });
+    const r = await app.inject({ method: 'POST', url: '/api/admin/profiles', headers: H(), payload: { name: 'Mia', pin: '2468', avatar: 'd-mochi', limits: { maxStreams: 1, remoteMbps: 6, movieQuota: 5, tvQuota: 2, quotaDays: 7 } } });
     expect(r.statusCode).toBe(201);
     mia = r.json();
-    expect(mia).toMatchObject({ name: 'Mia', avatar: 'finding-nemo', hasPin: true, isKids: false, limits: { maxStreams: 1, remoteMbps: 6, movieQuota: 5, tvQuota: 2 } });
+    expect(mia).toMatchObject({ name: 'Mia', avatar: 'd-mochi', hasPin: true, isKids: false, limits: { maxStreams: 1, remoteMbps: 6, movieQuota: 5, tvQuota: 2 } });
     const c = since(n);
     expect(find(c, 'jellyfin', 'POST', '/Users/New')[0].body).toEqual({ Name: 'Mia', Password: '2468' });
     const pol = find(c, 'jellyfin', 'POST', `/Users/${mia.id}/Policy`)[0].body as Record<string, unknown>;
@@ -176,7 +176,7 @@ describe('profiles, limits and invites (admin)', () => {
     expect(q.body).toEqual({ movieQuotaLimit: 5, movieQuotaDays: 7, tvQuotaLimit: 2, tvQuotaDays: 7 });
     // the new profile appears on the picker with its avatar and can sign in with its PIN
     const list = (await app.inject({ method: 'GET', url: '/api/profiles' })).json() as { id: string; avatar: string }[];
-    expect(list.find((p) => p.id === mia.id)?.avatar).toBe('finding-nemo');
+    expect(list.find((p) => p.id === mia.id)?.avatar).toBe('d-mochi');
     expect((await login(mia.id, '2468')).profile.name).toBe('Mia');
   });
 
@@ -207,8 +207,8 @@ describe('profiles, limits and invites (admin)', () => {
 
   it('edit: rename, PIN, kids limit (Jellyfin rating score), avatar', async () => {
     const n = fakes.calls.length;
-    const r = (await app.inject({ method: 'PATCH', url: `/api/admin/profiles/${mia.id}`, headers: H(), payload: { name: 'Mia R', pin: null, kidsMax: 'PG-13', avatar: 'up' } })).json() as AdminProfile;
-    expect(r).toMatchObject({ name: 'Mia R', avatar: 'up', isKids: true, maxCert: 'PG-13' });
+    const r = (await app.inject({ method: 'PATCH', url: `/api/admin/profiles/${mia.id}`, headers: H(), payload: { name: 'Mia R', pin: null, kidsMax: 'PG-13', avatar: 'd-comet' } })).json() as AdminProfile;
+    expect(r).toMatchObject({ name: 'Mia R', avatar: 'd-comet', isKids: true, maxCert: 'PG-13' });
     const c = since(n);
     expect(find(c, 'jellyfin', 'POST', '/Users')[0]).toMatchObject({ query: { userId: mia.id }, body: { Name: 'Mia R' } });
     expect(find(c, 'jellyfin', 'POST', '/Users/Password')[0]).toMatchObject({ query: { userId: mia.id }, body: { ResetPassword: true } });
@@ -232,9 +232,9 @@ describe('profiles, limits and invites (admin)', () => {
     expect(inv.qrSvg).not.toMatch(/<script|href=/i);
     const info = (await app.inject({ method: 'GET', url: `/api/invite/${inv.code.toLowerCase()}` })).json();
     expect(info).toMatchObject({ valid: true, label: 'Lake house' });
-    const r = await app.inject({ method: 'POST', url: `/api/invite/${inv.code}/redeem`, payload: { name: 'Theo', pin: '1357', avatar: 'coco' } });
+    const r = await app.inject({ method: 'POST', url: `/api/invite/${inv.code}/redeem`, payload: { name: 'Theo', pin: '1357', avatar: 'd-olive' } });
     expect(r.statusCode).toBe(201);
-    expect(r.json()).toMatchObject({ name: 'Theo', avatar: 'coco', limits: { maxStreams: 2, remoteMbps: 5 }, inviteId: inv.invite.id });
+    expect(r.json()).toMatchObject({ name: 'Theo', avatar: 'd-olive', limits: { maxStreams: 2, remoteMbps: 5 }, inviteId: inv.invite.id });
     expect((await app.inject({ method: 'POST', url: `/api/invite/${inv.code}/redeem`, payload: { name: 'Theo2' } })).statusCode).toBe(410);
     expect((await app.inject({ method: 'GET', url: `/api/invite/${inv.code}` })).json()).toMatchObject({ valid: false, reason: 'This invite has already been used.' });
     const inv2 = (await app.inject({ method: 'POST', url: '/api/admin/invites', headers: H(), payload: { hours: 2, maxUses: 3 } })).json() as CreatedInvite;

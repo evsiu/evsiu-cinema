@@ -1,24 +1,42 @@
-// Profile avatars (round 20): streaming-app style tiles — one per well-known title, grouped by series/franchise.
-// Nothing is stored on the NAS: shared/avatar-catalog.json is ids only; the picture is the title's TMDB poster, which the BFF
-// resolves (GET /api/avatar-art/:kind/:id) and serves through the signed /api/img proxy (cached in the browser). Until the
-// poster loads — or with no TMDB token, as in the demo — the tile shows its gradient and the title's initials.
-// Older ids (Fluent emoji, art-glass motifs, library styles) are gone: an unknown stored id falls back to a stable default
-// chosen from the profile's name.
-import CATALOG from './avatar-catalog.json';
+// Profile avatars: the "Fun Emoji" set from DiceBear (https://www.dicebear.com/styles/fun-emoji/ — design by Davis Uche, CC BY 4.0;
+// the DiceBear code is MIT). Ready-made emoji faces, one per seed: nothing is stored or downloaded, the SVG is drawn from the seed in the
+// app and on the server (for Jellyfin's own user image). A stored id that no longer exists (the old movie-poster avatars) falls back to a
+// stable default chosen from the profile's name.
+import { createAvatar } from '@dicebear/core';
+import * as funEmoji from '@dicebear/fun-emoji';
 
 export interface AvatarEntry {
   id: string;
   label: string;
-  /** the series / franchise row the picker groups it under */
+  /** the row the picker groups it under */
   category: string;
-  kind: 'movie' | 'tv';
-  tmdb: number;
   keywords: string[];
-  /** [centre, edge] of the tile's radial gradient (shown until the poster loads) */
+  /** [centre, edge] of the tile's gradient (what the picker and the placeholder show) */
   bg: [string, string];
+  /** the DiceBear seed that draws this face */
+  seed: string;
+  /** the face's flat background colour (hex, no #) */
+  face: string;
 }
 
-export const AVATAR_CATALOG: readonly AvatarEntry[] = CATALOG as AvatarEntry[];
+const SEEDS = [
+  'Biscuit', 'Pepper', 'Maple', 'Mochi', 'Pickle', 'Waffles', 'Sprout', 'Noodle', 'Clover', 'Pixel', 'Nimbus', 'Comet',
+  'Ziggy', 'Bubbles', 'Peanut', 'Juniper', 'Marble', 'Tango', 'Sunny', 'Olive', 'Ember', 'Cosmo', 'Pebble', 'Dash',
+  'Gizmo', 'Poppy', 'Rocket', 'Sparky', 'Taffy', 'Wiggles', 'Zephyr', 'Bean', 'Cricket', 'Doodle', 'Fizz', 'Gadget',
+  'Hobbit', 'Jellybean', 'Kiwi', 'Lemon', 'Mango', 'Nugget', 'Orbit', 'Pumpkin', 'Quill', 'Ranger', 'Sushi', 'Toast',
+  'Waffle', 'Yoyo', 'Zig', 'Alfie', 'Bongo', 'Cupcake', 'Domino', 'Eclipse', 'Fable', 'Gumbo', 'Hazel', 'Indigo',
+];
+const FACE = ['ffd5dc', 'ffdfbf', 'fff3a8', 'd1f4c7', 'c0e8ff', 'd9cfff', 'ffc9e6', 'b8f0e3'];
+const DEEP = ['d9446a', 'd9822b', 'c9a400', '3f9d4a', '2f86c9', '6f58d6', 'c9449a', '1f9d86'];
+export const AVATAR_CATALOG: readonly AvatarEntry[] = SEEDS.map((seed, i) => ({
+  id: `d-${seed.toLowerCase()}`,
+  label: seed,
+  category: 'Fun faces',
+  keywords: [seed.toLowerCase(), 'emoji', 'face', 'fun'],
+  bg: [`#${FACE[i % FACE.length]}`, `#${DEEP[i % DEEP.length]}`] as [string, string],
+  seed,
+  face: FACE[i % FACE.length]!,
+}));
 export const AVATAR_COUNT = AVATAR_CATALOG.length;
 /** series in catalog order */
 export const AVATAR_CATEGORIES: readonly string[] = [...new Set(AVATAR_CATALOG.map((e) => e.category))];
@@ -38,11 +56,6 @@ export function fnv(s: string): number {
   return h >>> 0;
 }
 
-/** where an avatar's picture comes from (the BFF redirects to the signed TMDB poster) */
-export function avatarArtPath(e: Pick<AvatarEntry, 'kind' | 'tmdb'>): string {
-  return `/api/avatar-art/${e.kind}/${e.tmdb}`;
-}
-
 /** up to two initials for the placeholder tile */
 export function avatarInitials(label: string): string {
   const w = label.replace(/[^\p{L}\p{N} ]/gu, '').split(/\s+/).filter((x) => x && !/^(the|a|an|of)$/i.test(x));
@@ -50,12 +63,7 @@ export function avatarInitials(label: string): string {
 }
 
 /** friendly defaults for a profile that never picked one (fixed list: adding avatars never changes anyone's default) */
-const DEFAULT_POOL = [
-  'the-mandalorian', 'spirited-away', 'toy-story', 'the-lion-king', 'stranger-things', 'avatar-the-last-airbender', 'finding-nemo', 'coco',
-  'my-neighbor-totoro', 'moana', 'the-simpsons', 'bluey', 'encanto', 'frozen', 'up', 'wall-e', 'the-incredibles', 'kung-fu-panda',
-  'how-to-train-your-dragon', 'shrek', 'ratatouille', 'inside-out', 'zootopia', 'big-hero-6', 'gravity-falls', 'adventure-time', 'rick-and-morty', 'arcane',
-  'wednesday', 'the-bear', 'ted-lasso', 'the-office',
-].filter((id) => BY_ID.has(id));
+const DEFAULT_POOL = AVATAR_CATALOG.map((e) => e.id);
 
 /** a deterministic default from a seed (the profile's name) */
 export function defaultAvatarFor(seed: string): string {
@@ -113,4 +121,16 @@ export function searchAvatars(q: string, list: readonly AvatarEntry[] = AVATAR_C
     const hay = [...e.label.toLowerCase().split(/[^a-z0-9]+/), ...e.keywords, ...e.category.toLowerCase().split(/[^a-z0-9]+/)];
     return words.every((w) => hay.some((h) => h.startsWith(w)));
   });
+}
+
+const FACE_SVG = new Map<string, string>();
+/** the avatar's face as an SVG string (square, no corner radius — the tile clips it to the squircle); memoised */
+export function avatarFaceSvg(e: Pick<AvatarEntry, 'id' | 'seed' | 'face'>, size = 96): string {
+  const k = `${e.id}:${size}`;
+  let v = FACE_SVG.get(k);
+  if (!v) {
+    v = createAvatar(funEmoji, { seed: e.seed, size, radius: 0, backgroundColor: [e.face] }).toString();
+    FACE_SVG.set(k, v);
+  }
+  return v;
 }

@@ -9,7 +9,7 @@
 //   BFF state  avatar id + version, limits as set here, who created it and when, invite codes (hashed), the audit trail
 import { randomBytes } from 'node:crypto';
 import type { UserDto, UserPolicy } from '@jellyfin/sdk/lib/generated-client/models/index.js';
-import { avatarBackgroundSvg, avatarEntry, avatarInitials, defaultAvatarFor, normalizeAvatarInput, resolveAvatarId, squircleMaskSvg } from '../../shared/avatars';
+import { avatarEntry, avatarFaceSvg, defaultAvatarFor, normalizeAvatarInput, resolveAvatarId, squircleMaskSvg } from '../../shared/avatars';
 import type { AdminProfile, CreatedInvite, Invite, InvitePublic, NewProfileInput, Profile, ProfileLimits, ProfilePatch, RedeemInput } from '../../shared/types';
 import type { LedgerExport } from '../../shared/ledger';
 import type { Config } from './config';
@@ -428,18 +428,11 @@ export function withMeta(p: Profile, u: UserDto, m?: ProfileMeta): Profile {
  * The avatar tile as a 512 × 512 PNG for the Jellyfin user image — the same tile the app draws: the title's poster filling a
  * rounded square, or (no poster: demo, offline, TMDB token unset) the avatar's gradient with the title's initials.
  */
-export async function renderAvatarPng(avatarId: string, poster?: (e: NonNullable<ReturnType<typeof avatarEntry>>) => Promise<Buffer | undefined>): Promise<Buffer> {
+export async function renderAvatarPng(avatarId: string, _poster?: unknown): Promise<Buffer> {
   const e = avatarEntry(avatarId);
   if (!e) throw new Error(`unknown avatar ${avatarId}`);
   const { default: sharp } = await import('sharp');
   const size = 512;
-  const art = await poster?.(e).catch(() => undefined);
-  let tile: Buffer;
-  if (art) {
-    tile = await sharp(art).resize(size, size, { fit: 'cover', position: 'attention' }).png().toBuffer();
-  } else {
-    const text = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}"><text x="50%" y="50%" dy=".35em" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-weight="700" font-size="${Math.round(size * 0.34)}" fill="#fff" fill-opacity=".92">${avatarInitials(e.label).replace(/[<>&]/g, '')}</text></svg>`;
-    tile = await sharp(Buffer.from(avatarBackgroundSvg(e, size))).composite([{ input: Buffer.from(text) }]).png().toBuffer();
-  }
+  const tile = await sharp(Buffer.from(avatarFaceSvg(e, size)), { density: 300 }).resize(size, size).png().toBuffer();
   return sharp(tile).composite([{ input: Buffer.from(squircleMaskSvg(size)), blend: 'dest-in' }]).png().toBuffer();
 }

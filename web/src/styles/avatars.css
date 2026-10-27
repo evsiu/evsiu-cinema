@@ -16,6 +16,15 @@
   letter-spacing: 0.02em;
   text-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
 }
+.avatar-tile.avatar-poster > .avatar-face {
+  position: absolute;
+  inset: 0;
+}
+.avatar-tile.avatar-poster > .avatar-face > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
 .avatar-tile.avatar-poster > img {
   position: absolute;
   inset: 0;

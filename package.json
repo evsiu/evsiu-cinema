@@ -28,6 +28,8 @@
     "bench:images": "tsx scripts/imagebench.ts"
   },
   "dependencies": {
+    "@dicebear/core": "^9.4.2",
+    "@dicebear/fun-emoji": "^9.4.2",
     "@fastify/compress": "^9.2.2",
     "@fastify/static": "^10.1.6",
     "@jellyfin/sdk": "^1.0.0",

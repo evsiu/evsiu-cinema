@@ -629,3 +629,8 @@ and the go-live checklist of what can only be verified against your servers.
   Person pages print birth / death with age, birthplace, aliases and an IMDb link. Home, Movies and Shows get a **Coming Soon**
   row (releases in the next 120 days, "Coming Nov 7" under the poster); it skips the findable filter because an unreleased
   title is not on an indexer yet.
+
+## Credits
+
+- Profile avatars: "Fun Emoji" by Davis Uche, via [DiceBear](https://www.dicebear.com/styles/fun-emoji/) (design CC BY 4.0, code MIT).
+- Icons: [Lucide](https://lucide.dev) (ISC).

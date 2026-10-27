@@ -50,53 +50,53 @@ afterAll(async () => {
 describe('self-service profile picture', () => {
   it('any profile changes its own avatar: the Jellyfin user image is the composed tile, uploaded once', async () => {
     const n = fakes.calls.length;
-    const r = await patchMe(kids, { avatar: 'shrek' });
+    const r = await patchMe(kids, { avatar: 'd-biscuit' });
     expect(r.statusCode).toBe(200);
-    expect(r.json()).toMatchObject({ id: J.IDS.kids, avatar: 'shrek' });
+    expect(r.json()).toMatchObject({ id: J.IDS.kids, avatar: 'd-biscuit' });
     expect(r.json().warning).toBeUndefined();
     const up = uploads(n);
     expect(up).toHaveLength(1);
     expect(up[0].query.userId).toBe(J.IDS.kids);
-    expect(Buffer.from(String(up[0].body), 'base64').equals(await renderAvatarPng('shrek'))).toBe(true);
+    expect(Buffer.from(String(up[0].body), 'base64').equals(await renderAvatarPng('d-biscuit'))).toBe(true);
     // the same id again changes nothing (no upload)
     const n2 = fakes.calls.length;
-    expect((await patchMe(kids, { avatar: 'shrek' })).statusCode).toBe(200);
+    expect((await patchMe(kids, { avatar: 'd-biscuit' })).statusCode).toBe(200);
     expect(uploads(n2)).toHaveLength(0);
   });
 
   it('other devices of the profile see the new picture (avatar version) on their next GET /api/me', async () => {
     const before = await me(kids2);
-    expect(before.avatar).toBe('shrek');
-    await patchMe(kids, { avatar: 'frozen' });
+    expect(before.avatar).toBe('d-biscuit');
+    await patchMe(kids, { avatar: 'd-pepper' });
     const after = await me(kids2);
-    expect(after.avatar).toBe('frozen');
+    expect(after.avatar).toBe('d-pepper');
     expect(after.avatarVersion).toBeGreaterThan(before.avatarVersion ?? 0);
     // and the profile picker shows it
     const list = (await app.inject({ method: 'GET', url: '/api/profiles' })).json() as Profile[];
-    expect(list.find((p) => p.id === J.IDS.kids)).toMatchObject({ avatar: 'frozen', avatarVersion: after.avatarVersion });
+    expect(list.find((p) => p.id === J.IDS.kids)).toMatchObject({ avatar: 'd-pepper', avatarVersion: after.avatarVersion });
   });
 
   it('a non-admin cannot change another profile, nor its own PIN / limits here; unknown ids are 400; legacy ids translate', async () => {
-    expect((await patchMe(kids, { avatar: 'coco' }, J.IDS.edison)).statusCode).toBe(403);
+    expect((await patchMe(kids, { avatar: 'd-olive' }, J.IDS.edison)).statusCode).toBe(403);
     expect((await patchMe(kids, { pin: '1234' })).statusCode).toBe(403);
-    expect((await patchMe(kids, { avatar: 'coco', limits: { maxStreams: 9 } })).statusCode).toBe(403);
+    expect((await patchMe(kids, { avatar: 'd-olive', limits: { maxStreams: 9 } })).statusCode).toBe(403);
     expect((await patchMe(kids, { kidsMax: null })).statusCode).toBe(403);
     expect((await patchMe(kids, { avatar: 'not-an-avatar' })).statusCode).toBe(400);
     expect((await patchMe(kids, { avatar: '../../etc/passwd' })).statusCode).toBe(400);
     expect((await app.inject({ method: 'PATCH', url: `/api/admin/profiles/${J.IDS.kids}`, headers: H(admin), payload: { avatar: 'nope-not-real' } })).statusCode).toBe(400);
-    expect((await app.inject({ method: 'PATCH', url: `/api/admin/profiles/${J.IDS.kids}`, headers: H(kids), payload: { avatar: 'coco' } })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'PATCH', url: `/api/admin/profiles/${J.IDS.kids}`, headers: H(kids), payload: { avatar: 'd-olive' } })).statusCode).toBe(403);
     expect((await patchMe(kids, { avatar: 'koi-night' })).statusCode).toBe(400); // an old emoji-era id is no longer offered
-    expect((await app.inject({ method: 'PATCH', url: '/api/profiles/me', payload: { avatar: 'coco' } })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'PATCH', url: '/api/profiles/me', payload: { avatar: 'd-olive' } })).statusCode).toBe(401);
   });
 
   it('the admin may change another profile’s picture (self-service route and admin route)', async () => {
-    const r = await patchMe(admin, { avatar: 'moana' }, J.IDS.kids);
+    const r = await patchMe(admin, { avatar: 'd-kiwi' }, J.IDS.kids);
     expect(r.statusCode).toBe(200);
-    expect(r.json().avatar).toBe('moana');
-    const r2 = await app.inject({ method: 'PATCH', url: `/api/admin/profiles/${J.IDS.kids}`, headers: H(admin), payload: { avatar: 'up' } });
+    expect(r.json().avatar).toBe('d-kiwi');
+    const r2 = await app.inject({ method: 'PATCH', url: `/api/admin/profiles/${J.IDS.kids}`, headers: H(admin), payload: { avatar: 'd-comet' } });
     expect(r2.statusCode).toBe(200);
-    expect((r2.json() as AdminProfile).avatar).toBe('up');
-    expect((await me(kids)).avatar).toBe('up');
+    expect((r2.json() as AdminProfile).avatar).toBe('d-comet');
+    expect((await me(kids)).avatar).toBe('d-comet');
   });
 
   it('an uploaded photo survives a name change and the unchanged avatar an editor sends back; picking a new avatar replaces it (one upload)', async () => {
@@ -115,15 +115,15 @@ describe('self-service profile picture', () => {
     expect(renamed.statusCode).toBe(200);
     expect(renamed.json()).toMatchObject({ name: 'Kiddos', image: photo });
     // the admin editor sends every field, with the same avatar: still the photo, no upload
-    const ed = await app.inject({ method: 'PATCH', url: `/api/admin/profiles/${J.IDS.kids}`, headers: H(admin), payload: { name: 'Kiddos', avatar: 'up', kidsMax: 'PG', limits: {} } });
+    const ed = await app.inject({ method: 'PATCH', url: `/api/admin/profiles/${J.IDS.kids}`, headers: H(admin), payload: { name: 'Kiddos', avatar: 'd-comet', kidsMax: 'PG', limits: {} } });
     expect(ed.statusCode).toBe(200);
     expect((ed.json() as AdminProfile).image).toEqual(photo);
     expect(uploads(n)).toHaveLength(0);
     expect((await me(kids2)).image).toEqual(photo);
     // a new avatar replaces the photo: exactly one upload (the tile)
     n = fakes.calls.length;
-    const swapped = await patchMe(kids, { avatar: 'wall-e' });
-    expect(swapped.json()).toMatchObject({ avatar: 'wall-e' });
+    const swapped = await patchMe(kids, { avatar: 'd-pickle' });
+    expect(swapped.json()).toMatchObject({ avatar: 'd-pickle' });
     expect(swapped.json().image).toBeUndefined();
     expect(uploads(n)).toHaveLength(1);
     expect((await me(kids2)).image).toBeUndefined();
@@ -138,10 +138,10 @@ describe('self-service profile picture', () => {
     const r = await app.inject({ method: 'POST', url: `/api/profiles/${J.IDS.kids}/image`, headers: H(kids), payload: { image: null } });
     expect(r.statusCode).toBe(200);
     expect(r.json().image).toBeUndefined();
-    expect(r.json().avatar).toBe('wall-e');
+    expect(r.json().avatar).toBe('d-pickle');
     const up = uploads(n);
     expect(up).toHaveLength(1);
-    expect(Buffer.from(String(up[0].body), 'base64').equals(await renderAvatarPng('wall-e'))).toBe(true);
+    expect(Buffer.from(String(up[0].body), 'base64').equals(await renderAvatarPng('d-pickle'))).toBe(true);
     expect(fakes.calls.slice(n).filter((c) => c.server === 'jellyfin' && c.method === 'DELETE' && c.path === '/UserImage')).toHaveLength(0);
   });
 
@@ -161,11 +161,11 @@ describe('self-service profile picture', () => {
       throw new Error('Jellyfin is down');
     };
     try {
-      const r = await patchMe(kids, { avatar: 'bluey' });
+      const r = await patchMe(kids, { avatar: 'd-gizmo' });
       expect(r.statusCode).toBe(200);
-      expect(r.json().avatar).toBe('bluey');
+      expect(r.json().avatar).toBe('d-gizmo');
       expect(r.json().warning).toMatch(/Jellyfin/);
-      expect((await me(kids2)).avatar).toBe('bluey');
+      expect((await me(kids2)).avatar).toBe('d-gizmo');
       const log = (await app.inject({ method: 'GET', url: '/api/admin/audit', headers: H(admin) })).json() as { action: string; detail?: { warning?: string } }[];
       expect(log.find((e) => e.action === 'profile.update' && e.detail?.warning)).toBeTruthy();
     } finally {

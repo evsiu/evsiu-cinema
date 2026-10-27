@@ -1,7 +1,7 @@
 // Fastify BFF: serves the built SPA and /api/*. Secrets (Jellyfin API key, Seerr API key, user tokens) never leave here.
 import { registerBrandRoutes, registerCollectionRoutes } from './collections';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import fastifyCompress from '@fastify/compress';
 import { Readable } from 'node:stream';
@@ -21,13 +21,10 @@ import { Warmer, warmConfigFromEnv } from './warm';
 import { SeerrClient, seerrOptionsFromEnv } from './seerr';
 import { clientIp, inAny, networkOf, RateLimiter } from './ratelimit';
 import { ProfileAdmin, renderAvatarPng } from './profiles';
-import { AvatarArt } from './avatarart';
 import { IptvOrg, iptvConfigFromEnv } from './iptvorg';
 import { EspnSports } from './espn';
 import { leagueById } from '../../shared/sports';
 import { SwrCache } from '../../shared/swr';
-import { AVATAR_CATALOG } from '../../shared/avatars';
-const AVATAR_BY_TMDB = new Map(AVATAR_CATALOG.map((a) => [`${a.kind}:${a.tmdb}`, a]));
 import { KeepTagSync } from './keeptag';
 import { SecretBox } from './totp';
 import { PIN_RE, PinVault } from './pinvault';
@@ -628,42 +625,13 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     return { ok: true };
   });
 
-  // round 20: avatars are TMDB posters — only the poster path is remembered (state DB); the picture is never stored
-  const avatarArt = new AvatarArt(catalog.state, cfg.tmdbReadToken, cfg.tmdbApiBase);
-  // character cut-outs (scripts/build-character-avatars.py): a small WebP per avatar in <cache>/avatars/, made once on the NAS and
-  // regenerable at any time; an avatar without one shows the title's TMDB poster as before
-  const cutoutFile = (id: string): string | undefined => {
-    if (!/^[a-z0-9-]{1,80}$/.test(id)) return undefined;
-    const f = `${cfg.cacheDir}/avatars/${id}.webp`;
-    return existsSync(f) ? f : undefined;
-  };
-  const avatarPoster = async (e: { id?: string; kind: 'movie' | 'tv'; tmdb: number }): Promise<Buffer | undefined> => {
-    const cut = e.id ? cutoutFile(e.id) : undefined;
-    if (cut) return readFileSync(cut);
-    const path = await avatarArt.poster(e.kind, e.tmdb);
-    if (!path) return undefined;
-    const res = await fetch(`https://image.tmdb.org/t/p/w342${path}`, { signal: AbortSignal.timeout(8000) });
-    return res.ok ? Buffer.from(await res.arrayBuffer()) : undefined;
-  };
-
-  const avatarSigner = new Signer(loadSecret(cfg.cacheDir));
-  // Avatar pictures: the catalog title's TMDB poster, by signed redirect into the image proxy (404 → the tile keeps its initials)
-  app.get<{ Params: { kind: string; id: string } }>('/api/avatar-art/:kind/:id', async (req, reply) => {
-    const { kind, id } = req.params;
-    const e = (kind === 'movie' || kind === 'tv') && /^\d{1,9}$/.test(id) ? AVATAR_BY_TMDB.get(`${kind}:${id}`) : undefined;
-    const cut = e ? cutoutFile(e.id) : undefined;
-    if (cut) return reply.header('Cache-Control', 'public, max-age=86400').type('image/webp').send(readFileSync(cut));
-    const path = e ? await avatarArt.poster(e.kind, e.tmdb) : null;
-    if (!path) return reply.code(404).header('Cache-Control', 'public, max-age=300').send({ error: 'no picture' });
-    const src = `tmdb:w342:${path}`;
-    return reply.code(302).header('Cache-Control', 'public, max-age=86400').header('Location', `${API.image}?src=${encodeURIComponent(src)}&sig=${avatarSigner.sign(src)}`).send();
-  });
+  // avatars are fun default icons drawn from shared/avatar-icons.ts (no pictures to fetch); the Jellyfin user image is rendered from the same glyph
   // round 5: ledger, hints, Live TV, profiles & invites, keep-while-watching, audit, 2FA
   const secret = loadSecret(cfg.cacheDir);
   const r5 = registerRound5(app, cfg, catalog, {
     session: (req) => session(req),
     ip,
-    admin: new ProfileAdmin(cfg, catalog.jf, catalog.seerr, catalog.state, (id) => renderAvatarPng(id, avatarPoster), undefined, (msg, detail) => app.log.warn(detail ?? {}, msg)),
+    admin: new ProfileAdmin(cfg, catalog.jf, catalog.seerr, catalog.state, (id) => renderAvatarPng(id), undefined, (msg, detail) => app.log.warn(detail ?? {}, msg)),
     keep: new KeepTagSync(cfg.keepTag, fetchImpl),
     limiter,
     box: new SecretBox(secret),
