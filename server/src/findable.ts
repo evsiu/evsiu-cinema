@@ -32,30 +32,63 @@ export interface FindableStore {
   save(key: string, value: string, at: number): void;
 }
 
+// "found" barely changes (3 days); "nobody has it" is re-asked every 6 hours so new releases show up
+const FOUND_MS = 3 * 86_400_000;
+const MISSING_MS = 6 * 3_600_000;
+/** public, quota-free indexers first: availability checks must never burn a paid indexer's API limit (NZBgeek, NZBFinder…) */
+const PREFERRED = /pirate ?bay|knaben|iptorrents|torrentdownload|torrentscsv|limetorrents|1337x|eztv|yts/i;
+const envNum = (k: string, d: number) => (Number(process.env[k]) > 0 ? Number(process.env[k]) : d);
+
 export class Findable {
   private cache = new Map<string, { at: number; ok: boolean }>();
-  private indexers: { at: number; enabled: number } | undefined;
+  private indexers: { at: number; enabled: number; ask: number[] } | undefined;
+  /** search calls made in the last 24 h (the daily budget keeps this off the indexers' API limits) */
+  private spent: number[] = [];
   private inflight = new Map<string, Promise<boolean | undefined>>();
   private active = 0;
   private waiting: (() => void)[] = [];
 
   constructor(private cfg: ProwlarrEndpoint | undefined, private fetchImpl: Fetch = fetch, private concurrency = 8, private now: () => number = Date.now, private store?: FindableStore) {
-    for (const r of store?.load() ?? []) if (this.now() - r.at < (r.value === '1' ? 86_400_000 : 10_800_000)) this.cache.set(r.key, { at: r.at, ok: r.value === '1' });
+    for (const r of store?.load() ?? []) if (this.now() - r.at < (r.value === '1' ? FOUND_MS : MISSING_MS)) this.cache.set(r.key, { at: r.at, ok: r.value === '1' });
   }
 
-  /** how many indexers Prowlarr has enabled right now (≤ 60 s old); undefined when it can't be asked */
+  /**
+   * Which indexers Prowlarr has enabled right now (≤ 60 s old) and the few this check asks: torrent indexers that aren't
+   * auto-disabled, the public quota-free ones first, at most FINDABLE_INDEXERS (default 3). Usenet indexers are asked
+   * only when there is no torrent indexer at all. undefined when Prowlarr can't be asked.
+   */
   private async enabledIndexers(): Promise<number | undefined> {
     if (this.indexers && this.now() - this.indexers.at < 60_000) return this.indexers.enabled;
     try {
-      const r = await this.fetchImpl(`${this.cfg!.url}/api/v1/indexer`, { headers: { 'X-Api-Key': this.cfg!.apiKey, accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
+      const h = { headers: { 'X-Api-Key': this.cfg!.apiKey, accept: 'application/json' }, signal: AbortSignal.timeout(8000) };
+      const r = await this.fetchImpl(`${this.cfg!.url}/api/v1/indexer`, h);
       if (!r.ok) return undefined;
-      const list = (await r.json()) as { enable?: boolean }[];
+      const list = (await r.json()) as { id?: number; name?: string; enable?: boolean; protocol?: string; priority?: number }[];
       if (!Array.isArray(list)) return undefined;
-      this.indexers = { at: this.now(), enabled: list.filter((i) => i.enable !== false).length };
+      const on = list.filter((i) => i.enable !== false);
+      const down = new Set<number>();
+      try {
+        const st = await this.fetchImpl(`${this.cfg!.url}/api/v1/indexerstatus`, { ...h, signal: AbortSignal.timeout(5000) });
+        const rows = st.ok ? ((await st.json()) as { indexerId?: number; disabledTill?: string }[]) : [];
+        for (const x of Array.isArray(rows) ? rows : []) if (typeof x.indexerId === 'number' && x.disabledTill && Date.parse(x.disabledTill) > this.now()) down.add(x.indexerId);
+      } catch { /* status unknown: ask anyway */ }
+      const usable = on.filter((i) => typeof i.id === 'number' && !down.has(i.id));
+      const pool = usable.some((i) => i.protocol === 'torrent') ? usable.filter((i) => i.protocol === 'torrent') : usable;
+      const ask = pool
+        .sort((a, b) => Number(PREFERRED.test(b.name ?? '')) - Number(PREFERRED.test(a.name ?? '')) || (a.priority ?? 25) - (b.priority ?? 25) || a.id! - b.id!)
+        .slice(0, envNum('FINDABLE_INDEXERS', 3)).map((i) => i.id!);
+      this.indexers = { at: this.now(), enabled: on.length, ask };
       return this.indexers.enabled;
     } catch {
       return undefined;
     }
+  }
+
+  /** daily search budget (FINDABLE_DAILY, default 400): beyond it a title is shown rather than asked about */
+  private budgetLeft(): boolean {
+    const cut = this.now() - 86_400_000;
+    while (this.spent.length && this.spent[0]! < cut) this.spent.shift();
+    return this.spent.length < envNum('FINDABLE_DAILY', 400);
   }
 
   /** what the cache holds, for the logs and the admin view */
@@ -85,13 +118,16 @@ export class Findable {
     if (!this.cfg) return undefined;
     const key = `${t.kind}:${t.tmdbId ?? t.title}`;
     const hit = this.cache.get(key);
-    if (hit && this.now() - hit.at < (hit.ok ? 86_400_000 : 10_800_000)) return hit.ok;
+    if (hit && this.now() - hit.at < (hit.ok ? FOUND_MS : MISSING_MS)) return hit.ok;
     const running = this.inflight.get(key);
     if (running) return running;
     const p = this.slot(async () => {
       // no enabled indexer = nobody to ask, which is not the same as "nobody has it": show the title
       if ((await this.enabledIndexers()) === 0) return undefined;
+      if (!this.budgetLeft()) return undefined;
+      this.spent.push(this.now());
       const qs = new URLSearchParams({ query: t.kind === 'movie' && t.year ? `${t.title} ${t.year}` : t.title, type: t.kind === 'movie' ? 'movie' : 'tvsearch', categories: t.kind === 'movie' ? '2000' : '5000', limit: '60' });
+      for (const id of this.indexers?.ask ?? []) qs.append('indexerIds', String(id));
       const r = await this.fetchImpl(`${this.cfg!.url}/api/v1/search?${qs}`, { headers: { 'X-Api-Key': this.cfg!.apiKey, accept: 'application/json' }, signal: AbortSignal.timeout(15_000) });
       if (!r.ok) throw new Error(`prowlarr ${r.status}`);
       const hits = (await r.json()) as Hit[];

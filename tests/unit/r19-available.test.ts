@@ -12,7 +12,7 @@ describe('findable: on the NAS or on an indexer', () => {
   const title = (id: string, state: string, name = 'Dune', year = 2021, kind: 'movie' | 'show' = 'movie') => ({ id, kind, title: name, year, tmdbId: Number(id.replace(/\D/g, '')) || 1, availability: { state } }) as unknown as TitleSummary;
   const prowlarr = (hits: Record<string, string[]>) =>
     (async (url: string) => {
-      if (new URL(url).pathname.endsWith('/indexer')) return { ok: true, status: 200, json: async () => [{ enable: true }] };
+      if (/\/indexer(status)?$/.test(new URL(url).pathname)) return { ok: true, status: 200, json: async () => [{ enable: true }] };
       const q = new URL(url).searchParams.get('query') ?? '';
       const key = Object.keys(hits).find((k) => q.startsWith(k));
       if (key === 'boom') return { ok: false, status: 500, json: async () => [] };
@@ -37,20 +37,20 @@ describe('findable: on the NAS or on an indexer', () => {
   });
   it('answers are cached', async () => {
     let calls = 0;
-    const fetchImpl = (async (u: string) => (new URL(u).pathname.endsWith('/indexer') ? { ok: true, status: 200, json: async () => [{ enable: true }] } : (calls++, { ok: true, status: 200, json: async () => [] }))) as unknown as typeof fetch;
+    const fetchImpl = (async (u: string) => (/\/indexer(status)?$/.test(new URL(u).pathname) ? { ok: true, status: 200, json: async () => [{ enable: true }] } : (calls++, { ok: true, status: 200, json: async () => [] }))) as unknown as typeof fetch;
     const f = new Findable({ url: 'http://p', apiKey: 'k' }, fetchImpl);
     await f.check(title('tmdb-5', 'ondemand'));
     await f.check(title('tmdb-5', 'ondemand'));
     expect(calls).toBe(1);
   });
   it('no enabled indexer in Prowlarr is "could not ask", not "nobody has it": every title stays', async () => {
-    const none = (async (u: string) => ({ ok: true, status: 200, json: async () => (new URL(u).pathname.endsWith('/indexer') ? [{ enable: false }] : []) })) as unknown as typeof fetch;
+    const none = (async (u: string) => ({ ok: true, status: 200, json: async () => (/\/indexer(status)?$/.test(new URL(u).pathname) ? [{ enable: false }] : []) })) as unknown as typeof fetch;
     const f = new Findable({ url: 'http://p', apiKey: 'k' }, none);
     expect([...(await f.filter([title('tmdb-20', 'ondemand', 'A'), title('tmdb-21', 'ondemand', 'B')]))].sort()).toEqual(['tmdb-20', 'tmdb-21']);
   });
   it('a cold cache shows unanswered titles instead of emptying the page; a warm one hides them', async () => {
     const slow = (async (u: string) => {
-      if (new URL(u).pathname.endsWith('/indexer')) return { ok: true, status: 200, json: async () => [{ enable: true }] };
+      if (/\/indexer(status)?$/.test(new URL(u).pathname)) return { ok: true, status: 200, json: async () => [{ enable: true }] };
       const q = new URL(u).searchParams.get('query') ?? '';
       if (!q.startsWith('Fast')) await new Promise((r) => setTimeout(r, 400)); // unanswered within the budget
       return { ok: true, status: 200, json: async () => [] };
