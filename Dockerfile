@@ -48,11 +48,10 @@ COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/server/dist ./server/dist
 COPY --from=build /app/dist/web ./dist/web
-COPY --from=build /app/scripts/verify-avatars.mjs ./scripts/verify-avatars.mjs
-COPY --from=build /app/shared/avatar-catalog.json ./shared/avatar-catalog.json
 RUN mkdir -p /cache && chown -R node:node /cache
 # the image proxy needs sharp's linux-musl binary (resize + AVIF/WebP): fail the build if it can't load and encode
 RUN node -e "import('sharp').then(({default:s})=>s({create:{width:8,height:8,channels:3,background:'#123'}}).avif().toBuffer()).then(b=>console.log('sharp ok',b.length)).catch(e=>{console.error('sharp broken:',e.message);process.exit(1)})"
+RUN node -e "import('@dicebear/core').then(async({Avatar,Style})=>{const r=(await import('node:module')).createRequire('/app/x.js');const d=JSON.parse(require('fs').readFileSync(r.resolve('@dicebear/styles/marbles.json'),'utf8'));console.log('dicebear ok',new Avatar(new Style(d),{seed:'a'}).toString().length)}).catch(e=>{console.error('dicebear broken:',e.message);process.exit(1)})"
 USER node
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
