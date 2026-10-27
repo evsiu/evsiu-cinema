@@ -904,6 +904,8 @@ export interface CinemaSource {
   /** record one airing, or every airing of its series */
   record(programId: string, series?: boolean): Promise<Timer | SeriesTimer>;
   cancelRecording(timerId: string, series?: boolean): Promise<void>;
+  /** delete a finished recording (and its file) */
+  deleteRecording(recordingId: string): Promise<void>;
   getRecordings(): Promise<RecordingsData>;
 
   // ---------- round 5: profiles, sharing, progress, security ----------

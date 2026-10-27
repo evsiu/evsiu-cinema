@@ -537,6 +537,10 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   const [t, setT] = useState(session.startSec);
   const [dur, setDur] = useState(session.durationSec);
   const [playing, setPlaying] = useState(false);
+  // seek bar: how far ahead is buffered (fractions of the bar), the pointer's hover position, and the live channel's seekable window
+  const [buf, setBuf] = useState<{ a: number; b: number }[]>([]);
+  const [hoverAt, setHoverAt] = useState<number | null>(null);
+  const [win, setWin] = useState<{ a: number; b: number } | null>(null);
   // the loading orbs stay up until a picture is actually moving (not just until the session exists), and return on a stall
   const [shown, setShown] = useState(false);
   const [controls, setControls] = useState(true);
@@ -789,6 +793,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   const media = useRef({
     timeupdate: (_v: HTMLVideoElement) => undefined as void,
     durationchange: (_v: HTMLVideoElement) => undefined as void,
+    progress: (_v: HTMLVideoElement) => undefined as void,
     play: (_v: HTMLVideoElement) => undefined as void,
     playing: (_v: HTMLVideoElement) => undefined as void,
     pause: (_v: HTMLVideoElement) => undefined as void,
@@ -1140,7 +1145,14 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
 
   const seekTo = (s: number) => {
     const v = video.current;
-    if (!v || session.live) return;
+    if (!v) return;
+    if (session.live) {
+      // a live channel can be rewound within what the relay still holds
+      if (!win) return;
+      v.currentTime = Math.max(win.a, Math.min(win.b - 1, s));
+      setT(v.currentTime);
+      return;
+    }
     v.currentTime = Math.max(0, Math.min(dur - 0.5, s));
     setT(v.currentTime);
     groupSend('seek', v.currentTime);
@@ -1354,13 +1366,25 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   const tp = session.trickplay;
   const scrubPos = scrub ?? t;
   const tile = tp ? trickplayTile(scrubPos, tp) : null;
-  const pct = dur ? (scrubPos / dur) * 100 : 0;
+  // the bar spans the film, or (live) the window the relay can still rewind into
+  const lo = session.live ? win?.a ?? 0 : 0;
+  const span = session.live ? (win ? Math.max(1, win.b - win.a) : 0) : dur;
+  const frac = (x: number) => (span ? Math.max(0, Math.min(1, (x - lo) / span)) : 0);
+  const pct = frac(scrubPos) * 100;
+  const behindLive = session.live && win ? win.b - t : 0;
+  const hoverTime = hoverAt === null ? null : lo + hoverAt * span;
+  const hoverTile = hoverTime !== null && tp ? trickplayTile(hoverTime, tp) : null;
   const chapterNow = [...session.chapters].reverse().find((c) => c.startSec <= scrubPos);
   const sleepLabel = !sleep ? 'Off' : sleep.kind === 'episode' ? 'End of episode' : `${sleep.minutes} min`;
 
   media.current = {
     timeupdate: (v) => {
       setT(v.currentTime);
+      if (session.live && v.seekable.length) {
+        const a = v.seekable.start(0);
+        const b = v.seekable.end(v.seekable.length - 1);
+        setWin((p) => (p && Math.abs(p.a - a) < 0.5 && Math.abs(p.b - b) < 0.5 ? p : { a, b }));
+      }
       if (reconnectFrom.current !== null && v.currentTime - reconnectFrom.current > 10) reconnected();
       if (v.currentTime > 0 && v.currentTime !== lastPos.current) {
         lastPos.current = v.currentTime;
@@ -1370,6 +1394,11 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     },
     durationchange: (v) => {
       if (isFinite(v.duration)) setDur(v.duration);
+    },
+    progress: (v) => {
+      const out: { a: number; b: number }[] = [];
+      for (let i = 0; i < v.buffered.length; i++) out.push({ a: v.buffered.start(i), b: v.buffered.end(i) });
+      setBuf(out);
     },
     play: (v) => {
       // back after a long pause (overnight): the transcode was reaped / the stream link may be stale — re-create the
@@ -1569,7 +1598,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
             onArrow={(dir) => {
               if (dir === 'left' || dir === 'right') {
                 const base = scrub ?? video.current?.currentTime ?? 0;
-                const next = Math.max(0, Math.min(dur - 0.5, base + (dir === 'right' ? 10 : -10)));
+                const next = Math.max(lo, Math.min(lo + span - 0.5, base + (dir === 'right' ? 10 : -10)));
                 setScrub(next);
                 clearTimeout(w.__scrubT as ReturnType<typeof setTimeout>);
                 w.__scrubT = setTimeout(() => {
@@ -1583,46 +1612,71 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
           >
             <div
               className="vp-track"
-              onPointerDown={(e) => {
+              style={{ touchAction: 'none' }}
+              onPointerMove={(e) => {
+                if (e.pointerType === 'touch') return;
                 const r = e.currentTarget.getBoundingClientRect();
-                const s = ((e.clientX - r.left) / r.width) * dur;
-                setScrub(s);
-                const move = (ev: PointerEvent) => setScrub(Math.max(0, Math.min(dur, ((ev.clientX - r.left) / r.width) * dur)));
+                setHoverAt(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)));
+              }}
+              onPointerLeave={() => setHoverAt(null)}
+              onPointerDown={(e) => {
+                if (!span) return;
+                const el = e.currentTarget;
+                const r = el.getBoundingClientRect();
+                const at = (x: number) => lo + Math.max(0, Math.min(1, (x - r.left) / r.width)) * span;
+                try {
+                  el.setPointerCapture(e.pointerId);
+                } catch {
+                  /* not capturable: window listeners below still end the drag */
+                }
+                setScrub(at(e.clientX));
+                const move = (ev: PointerEvent) => setScrub(at(ev.clientX));
                 const up = (ev: PointerEvent) => {
                   window.removeEventListener('pointermove', move);
                   window.removeEventListener('pointerup', up);
-                  seekTo(Math.max(0, Math.min(dur, ((ev.clientX - r.left) / r.width) * dur)));
+                  window.removeEventListener('pointercancel', cancel);
+                  seekTo(at(ev.clientX));
+                  setScrub(null);
+                };
+                const cancel = () => {
+                  window.removeEventListener('pointermove', move);
+                  window.removeEventListener('pointerup', up);
+                  window.removeEventListener('pointercancel', cancel);
                   setScrub(null);
                 };
                 window.addEventListener('pointermove', move);
                 window.addEventListener('pointerup', up);
+                window.addEventListener('pointercancel', cancel);
               }}
             >
-              {session.segments.map((s) => {
+              {buf.map((r, i) => (span ? <span key={i} className="vp-buf" style={{ left: `${frac(r.a) * 100}%`, width: `${Math.max(0, frac(r.b) - frac(r.a)) * 100}%` }} /> : null))}
+              {!session.live && session.segments.map((s) => {
                 // clamp to the track: metadata can describe credits past the real end (or a start beyond it)
                 const a = Math.max(0, Math.min(dur, s.startSec));
                 const b = Math.max(a, Math.min(dur, s.endSec));
                 if (!dur || b <= a) return null;
                 return <span key={s.type + s.startSec} className={`vp-seg seg-${s.type.toLowerCase()}`} style={{ left: `${(a / dur) * 100}%`, width: `${((b - a) / dur) * 100}%` }} />;
               })}
-              {session.chapters.filter((c) => dur > 0 && c.startSec > 0 && c.startSec < dur).map((c) => (
+              {!session.live && session.chapters.filter((c) => dur > 0 && c.startSec > 0 && c.startSec < dur).map((c) => (
                 <span key={c.startSec} className="vp-chapter" style={{ left: `${(c.startSec / dur) * 100}%` }} title={c.name} />
               ))}
-              <span className="vp-fill" style={{ transform: `scaleX(${dur ? t / dur : 0})` }} />
+              <span className="vp-fill" style={{ transform: `scaleX(${pct / 100})` }} />
               <span className="vp-head" style={{ left: `${pct}%` }} />
-              {scrub !== null && tp && tile && (
-                <span className="vp-trick" style={{ left: `${pct}%` }} data-testid="trickplay">
-                  <span
-                    className="vp-trick-img"
-                    style={{
-                      width: tp.width,
-                      height: tp.height,
-                      backgroundImage: `url("${tp.urlTemplate.replace('{index}', String(tile.sheet))}")`,
-                      backgroundPosition: `-${tile.col * tp.width}px -${tile.row * tp.height}px`,
-                      backgroundSize: `${tp.tileCols * tp.width}px ${tp.tileRows * tp.height}px`,
-                    }}
-                  />
-                  <span className="vp-trick-time">{formatClock(scrub)}</span>
+              {(scrub !== null || hoverTime !== null) && span > 0 && (
+                <span className="vp-trick" style={{ left: `${scrub !== null ? pct : (hoverAt ?? 0) * 100}%` }} data-testid="trickplay">
+                  {(scrub !== null ? tile : hoverTile) && tp && (
+                    <span
+                      className="vp-trick-img"
+                      style={{
+                        width: tp.width,
+                        height: tp.height,
+                        backgroundImage: `url("${tp.urlTemplate.replace('{index}', String((scrub !== null ? tile : hoverTile)!.sheet))}")`,
+                        backgroundPosition: `-${(scrub !== null ? tile : hoverTile)!.col * tp.width}px -${(scrub !== null ? tile : hoverTile)!.row * tp.height}px`,
+                        backgroundSize: `${tp.tileCols * tp.width}px ${tp.tileRows * tp.height}px`,
+                      }}
+                    />
+                  )}
+                  <span className="vp-trick-time">{session.live ? (win ? `−${formatClock(Math.max(0, win.b - (scrub ?? hoverTime ?? win.b)))}` : '') : formatClock(scrub ?? hoverTime ?? 0)}</span>
                 </span>
               )}
             </div>
@@ -1631,7 +1685,15 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
         <div className="vp-times">
           <span data-testid="time-current">{formatClock(scrubPos)}</span>
           <span className="vp-chapter-name">{chapterNow?.name}</span>
-          <span>−{formatClock(Math.max(0, dur - scrubPos))}</span>
+          {session.live ? (
+            behindLive > 8 ? (
+              <button className="vp-golive" onClick={() => win && seekTo(win.b)} data-testid="go-live">Go live</button>
+            ) : (
+              <span className="vp-livepill">● LIVE</span>
+            )
+          ) : (
+            <span>−{formatClock(Math.max(0, dur - scrubPos))}</span>
+          )}
         </div>
         <FocusSection focusKey="VP-BTNS" className="vp-buttons" row>
           <Focusable className="vp-btn" focusKey="VP-play" label={playing ? 'Pause' : 'Play'} onEnter={() => (video.current!.paused ? video.current!.play() : video.current!.pause())} testId="vp-playpause">

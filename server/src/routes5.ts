@@ -126,6 +126,13 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
     await catalog.liveTv.cancel({ token: s.token, userId: s.userId }, req.params.id, req.query.series === '1');
     return reply.code(204).send();
   });
+  app.delete<{ Params: { id: string } }>('/api/live/recording/:id', async (req, reply) => {
+    const s = session(req);
+    if (s.profile.isKids) throw new HttpError(403, 'Kids profiles can’t manage recordings');
+    await catalog.liveTv.deleteRecording({ token: s.token, userId: s.userId }, req.params.id);
+    state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'live.recording.delete', target: req.params.id, ip: ip(req), ok: true });
+    return reply.code(204).send();
+  });
   app.get(API.liveRecordings, async (req) => {
     const s = session(req);
     return catalog.liveTv.recordings({ token: s.token, userId: s.userId, isKids: s.profile.isKids });

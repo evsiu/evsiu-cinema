@@ -673,9 +673,16 @@ export class MockSource implements CinemaSource {
     this.dvr.cancel(timerId, series);
   }
 
+  private deletedRecs = new Set<string>();
+  async deleteRecording(recordingId: string): Promise<void> {
+    await this.lat(40, 100);
+    this.deletedRecs.add(recordingId);
+  }
+
   async getRecordings(): Promise<RecordingsData> {
     await this.lat();
-    const d = this.dvr.recordings(buildGuide(Date.now()), Date.now());
+    const d0 = this.dvr.recordings(buildGuide(Date.now()), Date.now());
+    const d = { ...d0, recordings: d0.recordings.filter((r) => !this.deletedRecs.has(r.id)) };
     return this.profile?.isKids ? { recordings: d.recordings.filter((r) => KIDS_CHANNELS.has(r.channelName)), scheduled: [], series: [] } : d;
   }
 

@@ -436,6 +436,17 @@ function RecordingsView({ version, onChanged }: { version: number; onChanged: ()
     toast(series ? 'Series recording cancelled' : 'Recording cancelled', 'info');
     onChanged();
   };
+  const remove = async (id: string, title: string) => {
+    if (!window.confirm(`Delete “${title}”? The recording is removed from your NAS.`)) return;
+    try {
+      await source.deleteRecording(id);
+    } catch (e) {
+      toast(`Couldn’t delete it — ${(e as Error).message || 'try again'}`, 'err');
+      return;
+    }
+    toast('Recording deleted', 'info');
+    onChanged();
+  };
   return (
     <div className="recordings" data-testid="recordings">
       {data.recordings.length === 0 && data.scheduled.length === 0 && data.series.length === 0 && <p className="empty">Nothing recorded yet. Open a programme in the guide and choose Record.</p>}
@@ -458,6 +469,9 @@ function RecordingsView({ version, onChanged }: { version: number; onChanged: ()
                     {r.channelName} · {new Date(r.start).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}
                     {r.status === 'recording' ? ' · recording' : ''}
                   </span>
+                  <Focusable className="btn btn-pill small rec-del" onEnter={() => void remove(r.id, r.title)} testId={`rec-delete-${r.programId ?? r.id}`} label={`Delete ${r.title}`}>
+                    Delete
+                  </Focusable>
                 </div>
               </Focusable>
             ))}
@@ -475,7 +489,7 @@ function RecordingsView({ version, onChanged }: { version: number; onChanged: ()
                 <span className="muted">{t.channelName}</span>
                 {!t.id.startsWith('auto-') && (
                   <Focusable className="btn btn-pill small" onEnter={() => cancel(t.id)} testId={`sched-cancel-${t.programId}`}>
-                    Cancel
+                    {t.status === 'recording' ? 'Stop recording' : 'Cancel'}
                   </Focusable>
                 )}
               </div>

@@ -369,6 +369,9 @@ export class LiveSource implements CinemaSource {
   async cancelRecording(timerId: string, series = false): Promise<void> {
     await this.call(API.liveTimer(timerId), { method: 'DELETE', query: { series: series ? 1 : undefined } });
   }
+  async deleteRecording(recordingId: string): Promise<void> {
+    await this.call(API.liveRecording(recordingId), { method: 'DELETE' });
+  }
   getRecordings(): Promise<RecordingsData> {
     return this.call(API.liveRecordings);
   }

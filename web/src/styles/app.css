@@ -2866,3 +2866,9 @@ html.kbd .remote-btn.is-focused {
 
 .vp-loading { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; z-index: 2; }
 .player-page > .vp-loading { position: fixed; z-index: 30; }
+
+.vp-buf { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: rgba(255, 255, 255, 0.28); }
+.vp-track::before { content: ''; position: absolute; left: 0; right: 0; top: -12px; bottom: -12px; } /* a fat touch target */
+@media (hover: none) { .vp-head { opacity: 1; } }
+.vp-golive { font: inherit; font-size: 0.8rem; padding: 0.1rem 0.7rem; border-radius: 999px; border: 0; background: #f5f1ea; color: #14151a; cursor: pointer; }
+.vp-livepill { font-size: 0.8rem; color: #ff6b5e; letter-spacing: 0.06em; }

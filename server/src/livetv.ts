@@ -103,6 +103,14 @@ export class LiveTvService {
     this.invalidate(s);
   }
 
+  /** delete a finished (or running) recording: Jellyfin removes the item and its file */
+  async deleteRecording(s: LiveSession, recordingId: string): Promise<void> {
+    const id = recordingId.replace(/^jf-/, '');
+    if (!/^[0-9a-f]{32}$/i.test(id.replace(/-/g, ''))) throw new HttpError(400, 'Unknown recording');
+    await this.jf.liveTv(s.token).deleteRecording({ recordingId: id });
+    this.invalidate(s);
+  }
+
   private invalidate(s: LiveSession) {
     this.cache.invalidate(`live:pg:${s.userId}:`);
     this.cache.invalidate(`live:rec:${s.userId}`);
