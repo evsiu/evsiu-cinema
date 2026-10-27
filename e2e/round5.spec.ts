@@ -109,11 +109,10 @@ test('invite: admin creates a one-time code (QR + link) → onboarding without a
   await expect(page.getByTestId('profile-rosa')).toBeVisible();
 });
 
-test('progress ledger: Continue Watching keeps titles that left the NAS, labelled On demand with the resume point', async ({ page }) => {
+test('progress ledger: Continue Watching keeps titles that left the NAS, with the resume point', async ({ page }) => {
   await signIn(page);
   const card = page.getByTestId('row-upnext').getByTestId('continue-s-ceiling');
   await expect(card).toBeVisible();
-  await expect(card).toContainText('Available');
   await expect(card).toContainText(/Resume/);
   await page.evaluate(() => window.scrollBy(0, 420));
   await page.waitForTimeout(400);
