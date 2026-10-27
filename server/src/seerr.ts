@@ -335,6 +335,10 @@ export class SeerrClient {
   similar(kind: 'movie' | 'tv', id: number, userId?: number) {
     return this.call<SeerrPage<SeerrMovieResult | SeerrTvResult>>({ method: 'GET', path: `/${kind}/${id}/similar`, userId });
   }
+  /** a TMDB movie collection and every part of it (with mediaInfo, so availability is known) */
+  collection(id: number, userId?: number) {
+    return this.call<{ id: number; name: string; overview?: string; posterPath?: string | null; backdropPath?: string | null; parts?: SeerrMovieResult[] }>({ method: 'GET', path: `/collection/${id}`, userId });
+  }
   person(id: number, userId?: number) {
     return this.call<SeerrPersonDetails>({ method: 'GET', path: `/person/${id}`, userId });
   }

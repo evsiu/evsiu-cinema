@@ -105,7 +105,7 @@ function TitlePeek({ t }: { t: TitleSummary }) {
             <span className="play-main">
               <Icon name="play" size={22} /> Play
             </span>
-            {!playable && <span className="btn-sub">{t.availability.state === 'preparing' ? 'Getting ready' : 'Starts in about a minute'}</span>}
+            {!playable && t.availability.state === 'preparing' && <span className="btn-sub">Getting ready</span>}
           </span>
           {[0, 1, 2, 3, 4, 5, 6].map((i) => (
             <span key={i} className="btn btn-circle" />
@@ -310,7 +310,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
                 <span>{remainingLabel(progress! * runtimeSec, runtimeSec)}</span>
               </span>
             ) : (
-              !playable && <span className="btn-sub">{t.availability.state === 'preparing' ? 'Getting ready' : 'Starts in about a minute'}</span>
+              !playable && t.availability.state === 'preparing' && <span className="btn-sub">Getting ready</span>
             )}
           </Focusable>
           <Focusable className="btn btn-circle" label={listed ? 'Remove from My List' : 'Add to My List'} onEnter={toggleList} testId="title-mylist" selected={listed}>

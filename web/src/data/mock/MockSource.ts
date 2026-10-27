@@ -445,7 +445,7 @@ export class MockSource implements CinemaSource {
     const rows: (Row | null)[] = [
       ...disc.rows,
       { id: `${kind}-nas`, title: `${label} on Your NAS`, layout: 'poster', items: library.filter(isOnNas).map((title) => ({ title })), seeAll: `/browse?kind=${kind}&where=nas`, note: LIBRARY_NOTE },
-      { id: `${kind}-od`, title: 'On Demand · plays in about a minute', layout: 'poster', items: library.filter((t) => !isOnNas(t)).map((title) => ({ title })), seeAll: `/browse?kind=${kind}&where=ondemand`, note: LIBRARY_NOTE },
+      { id: `${kind}-od`, title: 'On Demand', layout: 'poster', items: library.filter((t) => !isOnNas(t)).map((title) => ({ title })), seeAll: `/browse?kind=${kind}&where=ondemand`, note: LIBRARY_NOTE },
     ];
     return { hero: withPreview([...disc.hero, ...pickHero(library.filter(isOnNas), 2)].slice(0, 5)), rows: filterRowsForProfile(rows.filter((r) => !!r && r.items.length > 0), this.profile), attribution: disc.attribution };
   }
@@ -949,7 +949,7 @@ export class MockSource implements CinemaSource {
         lossless: ['truehd', 'dts'].includes(src.audio.codec),
       };
     };
-    const bestAv: QualityLane['availability'] = this.bestReady(t) ? { state: 'ready' } : this.jobs.has(`${t.id}#best`) ? { state: 'preparing', progress: 0.3 } : { state: 'ondemand', etaSec: 1800, note: '4K server · ~30 min' };
+    const bestAv: QualityLane['availability'] = this.bestReady(t) ? { state: 'ready' } : this.jobs.has(`${t.id}#best`) ? { state: 'preparing', progress: 0.3 } : { state: 'ondemand', etaSec: 1800, note: '4K server' };
     return [mk('now', 'Play now', t.availability), mk('best', 'Best quality', bestAv)];
   }
 

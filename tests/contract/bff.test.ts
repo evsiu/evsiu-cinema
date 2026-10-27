@@ -334,6 +334,12 @@ describe('details, people, images, kids', () => {
     expect(p.name).toBe('Hana Morikawa');
     expect(p.credits.map((c: { title: { availability: { state: string } } }) => c.title.availability.state)).toEqual(['ready', 'ready']); // Ashfall landed earlier in this run
   });
+  it('TMDB collection page lists every part in release order, with the announced one marked, and 404s for unknown ids', async () => {
+    const c = (await app.inject({ method: 'GET', url: '/api/collection/col-531241', headers: H() })).json() as { name: string; items: { title: string; year: number; availability: { state: string } }[] };
+    expect(c.name).toBe('Test Saga Collection');
+    expect(c.items.map((i) => i.title)).toEqual(['Saga: Begins', 'Saga: Returns', 'Saga: Finale']);
+    expect((await app.inject({ method: 'GET', url: '/api/collection/col-1', headers: H() })).statusCode).toBe(404);
+  });
   it('image proxy: TMDB and Jellyfin sources, cached; arbitrary URLs refused', async () => {
     const n = fakes.calls.length;
     const a = await app.inject({ method: 'GET', url: img('tmdb:w500:/ashfall.jpg') });

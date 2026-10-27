@@ -710,6 +710,15 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     return reply.code(404).send({ message: 'Unable to retrieve series.' });
   });
   se.get('/api/v1/movie/:id/recommendations', async () => f('recommendations'));
+  // TMDB collection: parts carry mediaInfo like Seerr's route does (one on the NAS, one findable, one announced)
+  se.get<{ Params: { id: string } }>('/api/v1/collection/:id', async (req, reply) => {
+    if (req.params.id !== '531241') return reply.code(404).send({ message: 'Collection not found' });
+    return { id: 531241, name: 'Test Saga Collection', overview: 'Three films.', backdropPath: '/saga.jpg', parts: [
+      { id: 990003, mediaType: 'movie', title: 'Saga: Finale', releaseDate: '2099-07-01', overview: '', genreIds: [] },
+      { id: 990001, mediaType: 'movie', title: 'Saga: Begins', releaseDate: '2019-07-01', overview: '', genreIds: [], posterPath: '/a.jpg' },
+      { id: 990002, mediaType: 'movie', title: 'Saga: Returns', releaseDate: '2021-07-01', overview: '', genreIds: [], posterPath: '/b.jpg' },
+    ] };
+  });
   se.get('/api/v1/person/:id', async () => f('person'));
   se.get('/api/v1/person/:id/combined_credits', async () => f('combined-credits'));
   se.get('/api/v1/request', async () => f('requests'));

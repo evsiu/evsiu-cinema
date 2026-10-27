@@ -336,6 +336,13 @@ export class LiveCatalog {
           // titles that left the NAS (Maintainerr): Seerr's cached details still say "available"
           if (prev) for (const k of prev.keys()) if (!map.has(k)) this.cache.invalidate(`seerr:${k.startsWith('tv:') ? 'tv' : 'movie'}:[${k.split(':')[1]},`);
           this.index = { at: Date.now(), idx };
+          // something arrived on (or left) the NAS: pages, rows and collections that showed it re-read
+          if (prev) {
+            const changed: string[] = [];
+            for (const k of map.keys()) if (!prev.has(k)) changed.push(k);
+            for (const k of prev.keys()) if (!map.has(k)) changed.push(k);
+            if (changed.length) setTimeout(() => this.onTruthChange(changed.slice(0, 200)), 0);
+          }
           // items that (re)appeared under new ids get the ledger's progress written back (eviction → re-request)
           this.indexSync = this.progress.onIndexChange(prev, map).catch(() => 0);
           return idx;
@@ -1634,11 +1641,27 @@ export class LiveCatalog {
   }
 
   async collection(s: Session, id: string): Promise<{ id: string; name: string; overview: string; backdrop: TitleSummary['backdrop']; items: TitleSummary[] }> {
+    const tm = id.match(/^col-(\d+)$/);
+    if (tm) return this.tmdbCollection(s, id, Number(tm[1]));
     const m = id.match(/^col-jf-([0-9a-f]{32})$/i);
     if (!m) throw new HttpError(404, 'Unknown collection');
     const box = await this.jf.item(s.token, s.userId, m[1]);
     const items = await this.jf.items(s.token, s.userId, { kinds: [BaseItemKind.Movie, BaseItemKind.Series], limit: 100, parentId: m[1] });
     return { id, name: box.Name ?? 'Collection', overview: box.Overview ?? '', backdrop: jfImg(box.Id, 'Backdrop', box.BackdropImageTags?.[0], 1920) ?? { kind: 'proc', seed: id, label: box.Name ?? '', variant: 'backdrop' }, items: await this.kidsSafe(s, items.map(fromJellyfin)) };
+  }
+
+  /**
+   * A TMDB collection ("Part of the Spider-Man (MCU) Collection"): every part TMDB lists, oldest first, each with its
+   * real availability (on the NAS / findable / coming soon). Seerr's collection read carries mediaInfo for each part.
+   */
+  private async tmdbCollection(s: Session, id: string, tmdbId: number) {
+    if (!this.seerr) throw new HttpError(503, 'Seerr is not configured');
+    const c = await this.cs!.collection(tmdbId, s.seerrUserId).catch(() => { throw new HttpError(404, 'Unknown collection'); });
+    const [idx, truth] = await Promise.all([this.tmdbIndex(), this.truth.index().catch(() => null)]);
+    // release order; undated (announced) parts last
+    const parts = (c.parts ?? []).filter((p) => !p.adult).sort((a, b) => (a.releaseDate || '9999').localeCompare(b.releaseDate || '9999')).map((p) => this.truthify(fromSeerr({ ...p, mediaType: 'movie' }, idx.get(`movie:${p.id}`)), truth));
+    const items = await this.kidsSafe(s, parts);
+    return { id, name: c.name, overview: c.overview ?? '', backdrop: tmdbImg('w1280', c.backdropPath) ?? items[0]?.backdrop ?? { kind: 'proc' as const, seed: id, label: c.name, variant: 'backdrop' as const }, items };
   }
 
   /** Library titles for the instant typeahead (cached 10 min). */
@@ -2255,6 +2278,8 @@ export function cachedSeerr(seerr: SeerrClient, cache: SwrCache): SeerrClient {
     recommendations: TTL.seerrDiscover,
     similar: TTL.seerrDiscover,
     person: TTL.seerrPerson,
+    // a collection gains parts when a sequel is announced: re-read often (the library index is checked per request)
+    collection: 10 * 60_000,
     combinedCredits: TTL.seerrPerson,
     // round 9: ≤ 30 s, so a request Seerr declined / deleted stops showing as Preparing on the next read
     movie: 30_000,
