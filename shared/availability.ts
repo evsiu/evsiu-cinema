@@ -102,7 +102,7 @@ export function availabilityLabel(a: Availability, long = false): string {
       return 'Partly ready';
     case 'ondemand': {
       if (a.note) return `On demand · ${a.note}`;
-      return 'On demand · ~1 min';
+      return 'On demand';
     }
     case 'preparing':
       return a.note ? `Preparing · ${a.note}` : `Preparing · ${Math.round((a.progress ?? 0) * 100)}%`;

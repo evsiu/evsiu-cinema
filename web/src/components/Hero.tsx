@@ -11,7 +11,7 @@ import type { TitleSummary } from '../../../shared/types';
 import { useApp } from '../app/context';
 import { noteTitle, prefetchPage } from '../data/pages';
 import { Focusable, FocusSection, getCurrentFocusKey, setFocus } from '../nav/spatial';
-import { badgeLine, playPath, titlePath } from './cards';
+import { playPath, titlePath } from './cards';
 import { Icon } from './Icon';
 import { Art, AvailabilityMark } from './ui';
 import { HERO_DELAY_MS, HERO_RETURN_MS, prefetchPreview, previewsAllowed, TrailerPreview, usePreviewSound } from './Preview';
@@ -250,7 +250,6 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   const listed = inList[t.id] ?? !!t.user?.inMyList;
   const resume = t.user?.progress && t.user.progress > 0.02;
   const playLabel = isPlayable(t.availability) ? (resume ? 'Resume' : 'Play') : t.availability.state === 'ondemand' ? 'Play' : 'Play when ready';
-  const chip = badgeLine(t);
   const meta = [t.year || null, t.genres.slice(0, 2).join(' · ') || null, t.cert ?? null].filter(Boolean).join(' · ');
   // Up from the hero goes to the top tab bar (web layout) at once: geometry-based navigation finds nothing above the
   // hero while the smooth scroll back to the top is still running, so quick presses were dropped
@@ -295,7 +294,6 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
         </FocusSection>
       )}
       <FocusSection focusKey={focusKey} className="hero-content" key={`c${t.id}`}>
-        {chip && <span className="hero-chip">{chip}</span>}
         {t.logo ? (
           <h1 className="hero-logo">
             <Art image={t.logo} alt={t.title} eager w={560} fb="text" />

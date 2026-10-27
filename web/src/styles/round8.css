@@ -89,10 +89,7 @@
   background: var(--ink);
   color: var(--on-ink);
 }
-/* night: the unfocused glass capsule over bright art gets a darker base so its white label keeps contrast */
-:root:not([data-theme='day']) .hero .btn-capsule:not(.is-focused) {
-  background: rgba(14, 15, 20, 0.42);
-}
+/* night: the Play capsule stays solid white with black ink (liquid.css) focused or not; a darker unfocused base left black text on dark grey */
 .btn-solid {
   background: rgba(245, 241, 234, 0.94);
   color: var(--on-ink);

@@ -17,7 +17,6 @@ import type { Credit, Rating, TitlePrefs, TitleDetail, TitleKind, TitleSummary }
 import { useApp, useData } from '../app/context';
 import { proc } from '../art/procedural';
 import { FxArt, PosterCard, playPath } from '../components/cards';
-import { providerBadge } from '../../../shared/catalog/merge';
 import { serviceById } from '../../../shared/catalog/services';
 import { pointerLeave, pointerTilt } from '../nav/focusfx';
 import { Icon } from '../components/Icon';
@@ -71,7 +70,6 @@ export function TitlePage() {
 
 /** The title page's hero from a TitleSummary (backdrop, logo/name, meta, badges, overview) with inert action shapes. */
 function TitlePeek({ t }: { t: TitleSummary }) {
-  const chip = providerBadge(t, (id) => serviceById(id)?.label ?? id);
   const badges = (t.badges ?? []).map((b) => (b === 'Atmos' ? 'Dolby Atmos' : b));
   const metaBits = [t.year ? String(t.year) : '', t.genres.slice(0, 2).join(', '), t.kind === 'movie' && t.runtimeMin ? formatRuntime(t.runtimeMin) : ''].filter(Boolean);
   const playable = isPlayable(t.availability);
@@ -83,7 +81,6 @@ function TitlePeek({ t }: { t: TitleSummary }) {
         <div className="scrim-bottom" />
       </div>
       <section className="title-hero">
-        {chip && <span className="hero-chip">{chip}</span>}
         {t.logo ? (
           <h1 className="title-logo">
             <Art image={t.logo} alt={t.title} eager w={600} fb="text" />
@@ -235,7 +232,6 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   };
 
   const directors = t.crew.filter((c) => c.department === 'Directing');
-  const chip = providerBadge(t, (id) => serviceById(id)?.label ?? id);
   const badges = (t.badges ?? []).map((b) => (b === 'Atmos' ? 'Dolby Atmos' : b));
   const metaBits = [t.year ? String(t.year) : '', t.genres.slice(0, 2).join(', '), t.kind === 'movie' && t.runtimeMin ? formatRuntime(t.runtimeMin) : t.kind === 'show' && t.seasons?.length ? `${t.seasons.length} Season${t.seasons.length > 1 ? 's' : ''}` : ''].filter(Boolean);
   const coming = comingLine(t.kind, t.facts);
@@ -249,7 +245,6 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
         <div className="scrim-bottom" />
       </div>
       <section className="title-hero" data-row="" data-top="" ref={heroRef}>
-        {chip && <span className="hero-chip">{chip}</span>}
         {t.logo ? (
           <h1 className="title-logo">
             <Art image={t.logo} alt={t.title} eager w={600} fb="text" />
