@@ -42,6 +42,13 @@ const w = window as unknown as Record<string, unknown>;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const mmss = (sec: number) => formatClock(Math.max(0, Math.round(sec)));
 
+/** best-effort breadcrumb to the BFF log (why a player is reconnecting): never throws, never blocks playback */
+function breadcrumb(what: string, detail: Record<string, unknown>): void {
+  try {
+    void fetch('/api/client-log', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'include', body: JSON.stringify({ what, ...detail, ua: navigator.userAgent.slice(0, 120) }) }).catch(() => undefined);
+  } catch { /* ignore */ }
+}
+
 export default function PlayerPage() {
   const { id } = useParams();
   const [qs] = useSearchParams();
@@ -670,6 +677,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     const onError = () => {
       if (hls.current || destroyed) return;
       const f = faultFromMediaError(v.error?.code);
+      breadcrumb('media-element-error', { code: v.error?.code, message: v.error?.message });
       if (f) act.current(policy.decide(f));
     };
     v.addEventListener('error', onError);
@@ -691,6 +699,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
         onFatal: (data, HlsCtor) => {
           if (destroyed) return;
           const status = data.response?.code;
+          breadcrumb('hls.js-fatal', { type: data.type, details: data.details, status, reason: String((data as { reason?: unknown }).reason ?? '').slice(0, 200) });
           const kind = data.type === HlsCtor.ErrorTypes.MEDIA_ERROR ? 'media' : data.type === HlsCtor.ErrorTypes.NETWORK_ERROR ? (navigator.onLine === false ? 'offline' : 'network') : 'media';
           act.current(policy.decide({ kind: faultFromStatus(status) ?? kind, status, fatal: true }));
         },
@@ -724,6 +733,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
         return;
       }
       if (now - progressAt.current > policy.opts.stallMs) {
+        breadcrumb('stall', { t: v.currentTime, ready: v.readyState, paused: v.paused, buffered: v.buffered.length ? [v.buffered.start(0), v.buffered.end(v.buffered.length - 1)] : null, engine: (w.__evsiuPlayer as { engine?: string } | undefined)?.engine });
         progressAt.current = now;
         act.current(policy.decide({ kind: 'stall' }));
       }

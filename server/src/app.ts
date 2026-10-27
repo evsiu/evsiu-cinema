@@ -601,7 +601,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.post<{ Body: Record<string, unknown> }>(API.clientLog, async (req) => {
     session(req);
     const b = typeof req.body === 'string' ? (() => { try { return JSON.parse(req.body as string) as Record<string, unknown>; } catch { return {}; } })() : (req.body ?? {});
-    req.log.warn({ clientLog: JSON.stringify(b).slice(0, 3000), ua: String(req.headers['user-agent'] ?? '').slice(0, 200), via: tunnel(req) ? 'tunnel' : 'lan', host: req.headers.host }, 'player gave up');
+    req.log.warn({ clientLog: JSON.stringify(b).slice(0, 3000), ua: String(req.headers['user-agent'] ?? '').slice(0, 200), via: tunnel(req) ? 'tunnel' : 'lan', host: req.headers.host }, 'player breadcrumb');
     return { ok: true };
   });
   app.post<{ Body: ReportBody }>(API.report, async (req) => {
