@@ -6,7 +6,7 @@
 //          channel, skip streams that need a custom user-agent or referrer (Jellyfin's M3U tuner can't send them),
 //          probe each playlist (dead links are the norm) and publish only the ones that answered.
 //   guide: optional IPTV_EPG_URL (XMLTV, e.g. your own ghcr.io/iptv-org/epg container); channels carry tvg-id so it matches.
-import { rankStreams } from './streamrank';
+import { isHevcStream, rankStreams } from './streamrank';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -266,6 +266,22 @@ export class IptvOrg {
     return this.urls.map.get(k);
   }
   /** the relay couldn't read this channel's playlist: use Jellyfin for it for a few minutes */
+  private hevcSeen = new Map<string, { hevc: boolean; at: number }>();
+  /** is this stream HEVC-only? (master playlist CODECS, cached 6 h) */
+  async isHevc(url: string): Promise<boolean> {
+    const hit = this.hevcSeen.get(url);
+    if (hit && Date.now() - hit.at < 6 * 3600_000) return hit.hevc;
+    const hevc = await isHevcStream(url, this.fetchImpl);
+    this.hevcSeen.set(url, { hevc, at: Date.now() });
+    if (this.hevcSeen.size > 3000) this.hevcSeen.delete(this.hevcSeen.keys().next().value as string);
+    return hevc;
+  }
+  /** the channel's first stream that is not HEVC-only (the device can't decode HEVC); undefined when every source is HEVC */
+  async avcUrlFor(name: string): Promise<string | undefined> {
+    const first = this.urlFor(name);
+    for (const u of [first, ...this.altsFor(name)]) if (u && !(await this.isHevc(u))) return u;
+    return undefined;
+  }
   markBad(name: string, ms = 5 * 60_000): void { this.bad.set(name.trim().toLowerCase(), Date.now() + ms); }
   private urls?: { src: string; map: Map<string, string> };
   private altMap = new Map<string, string[]>();

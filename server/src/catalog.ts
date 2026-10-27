@@ -116,6 +116,8 @@ export interface PlayOptions {
   maxBitrateMbps?: number;
   /** client link estimate (passive sampling / small probe) */
   rClientMbps?: number;
+  /** the last session failed to decode (or the device has no HEVC): live channels must not be an HEVC-only source */
+  avc?: boolean;
   /** round 11: a muted trailer preview (with extra: 'trailer') — never counts as a screen against the stream limit */
   preview?: boolean;
 }
@@ -1259,7 +1261,10 @@ export class LiveCatalog {
     const serial = process.env.EVSIU_PLAY_SERIAL === '1';
     const segsP: ReturnType<JellyfinAdapter['segments']> | null = serial ? null : this.jf.segments(s.token, itemId);
     const liveP = isLive ? this.liveTv.liveInfo({ token: s.token, userId: s.userId, isKids: s.profile.isKids }, item.Id!).catch(() => undefined) : undefined;
-    const liveUp = isLive ? this.liveDirect?.(item.Name ?? '') : undefined;
+    // live TV: a device without HEVC (or one that just failed to show a picture) never gets an HEVC-only source: the next
+    // source is used, or Jellyfin transcodes the channel to H.264 when every source is HEVC
+    let liveUp = isLive ? this.liveDirect?.(item.Name ?? '') : undefined;
+    if (liveUp && (o.avc || caps.video?.hevc === false)) liveUp = (await this.liveAvc?.(item.Name ?? '').catch(() => undefined)) ?? undefined;
     const askInfo = (start: number) =>
       this.jf.playbackInfo(s.token, s.userId, itemId!, {
         live: isLive, startSec: start, audioIndex, subtitleIndex: o.subtitleIndex ?? -1, caps, maxBitrate: maxBitrateMbps && Number.isFinite(maxBitrateMbps) ? Math.round(maxBitrateMbps * 1e6) : undefined, mediaSourceId: chosenSourceId,
@@ -1391,6 +1396,7 @@ export class LiveCatalog {
   /** channel name → its own HLS URL (set by app.ts when the iptv-org playlist is on) */
   liveDirect?: (name: string) => string | undefined;
   liveBad?: (name: string) => void;
+  liveAvc?: (name: string) => Promise<string | undefined>;
   liveAlts?: (name: string) => string[];
   /** play token → the live URL that actually answered (after a failover) */
   readonly liveChosen = new Map<string, string>();

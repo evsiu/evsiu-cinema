@@ -38,6 +38,20 @@ export function parseMedia(text: string, base: string): { segs: { url: string; d
 
 const get = async (f: Fetch, url: string, ms: number) => f(url, { signal: AbortSignal.timeout(ms), redirect: 'follow', headers: { 'user-agent': 'evsiu-cinema/iptv-rank' } });
 
+/** true when every rendition of a master playlist is HEVC (a media playlist or an unreadable one counts as not HEVC) */
+export async function isHevcStream(url: string, f: Fetch = fetch): Promise<boolean> {
+  try {
+    const r = await get(f, url, 8000);
+    if (!r.ok) return false;
+    const text = await r.text();
+    if (!text.includes('#EXT-X-STREAM-INF')) return false;
+    const vs = parseMaster(text, r.url || url);
+    return vs.length > 0 && vs.every((v) => v.hevc);
+  } catch {
+    return false;
+  }
+}
+
 /** download one finished segment of the variant we would actually play (best one up to 6 Mbps) and time it */
 export async function measureStream(url: string, f: Fetch = fetch, now: () => number = Date.now): Promise<StreamMeasure> {
   const bad: StreamMeasure = { ok: false, kbps: 0, ratio: 99, hevc: false, height: 0, https: url.startsWith('https') };

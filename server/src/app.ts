@@ -174,6 +174,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       iptv = org;
       catalog.liveDirect = (name) => org.urlFor(name);
       catalog.liveBad = (name) => org.markBad(name);
+      catalog.liveAvc = (name) => org.avcUrlFor(name);
       catalog.liveAlts = (name) => org.altsFor(name);
       (app as unknown as { iptvOrg?: IptvOrg }).iptvOrg = org;
       app.get('/iptv/playlist.m3u', async (req, reply) => {

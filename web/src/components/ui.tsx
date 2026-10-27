@@ -66,11 +66,74 @@ export function ProgressBar({ value, className = '' }: { value: number; classNam
   );
 }
 
-/** Indeterminate loader: three white glass beads that swell in turn over a soft halo (replaces the yellow ring spinner) */
+// Indeterminate loader: twelve moon-phase dots that drift through four formations (ring, wave, scatter, cluster) while their
+// phases turn. Positions are computed per frame and written straight to the SVG (no React re-render); a still ring when the
+// device asks for reduced motion.
+const N = 12;
+const RING = Array.from({ length: N }, (_, i) => [Math.sin((i / N) * Math.PI * 2) * 30, -Math.cos((i / N) * Math.PI * 2) * 30] as const);
+const WAVE = Array.from({ length: N }, (_, i) => [(i - (N - 1) / 2) * 6.4, 0] as const);
+const SCATTER = [[-24, -14], [-9, -26], [14, -22], [27, -6], [20, 14], [4, 27], [-16, 22], [-29, 8], [-4, -4], [10, 4], [-12, 8], [3, -13]] as const;
+const CLUSTER = [[0, 0], [9, 0], [-9, 0], [4.5, 7.8], [-4.5, 7.8], [4.5, -7.8], [-4.5, -7.8], [13.5, 7.8], [-13.5, 7.8], [13.5, -7.8], [-13.5, -7.8], [0, 15.6]] as const;
+const FORMS = [RING, WAVE, SCATTER, CLUSTER];
+const ease = (x: number) => x * x * (3 - 2 * x);
+const HOLD = 1.5;
+const MORPH = 0.9;
+
 export function GlassLoader({ size = 48, label = 'Loading' }: { size?: number; label?: string }) {
+  const g = useRef<SVGGElement>(null);
+  useEffect(() => {
+    const dots = g.current?.children;
+    if (!dots) return;
+    const still = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let raf = 0;
+    const t0 = performance.now();
+    const draw = (now: number) => {
+      const t = still ? 0 : (now - t0) / 1000;
+      const cyc = HOLD + MORPH;
+      const k = Math.floor(t / cyc) % FORMS.length;
+      const local = t % cyc;
+      const m = local < HOLD ? 0 : ease((local - HOLD) / MORPH);
+      const A = FORMS[k]!;
+      const B = FORMS[(k + 1) % FORMS.length]!;
+      const spin = still ? 0 : t * 0.35;
+      for (let i = 0; i < N; i++) {
+        let x = A[i]![0] + (B[i]![0] - A[i]![0]) * m;
+        let y = A[i]![1] + (B[i]![1] - A[i]![1]) * m;
+        if (k === 1 && m === 0) y = Math.sin(t * 3 + i * 0.7) * 9; // the wave rolls while it holds
+        const c = Math.cos(spin * 0.4), s = Math.sin(spin * 0.4);
+        [x, y] = [x * c - y * s, x * s + y * c];
+        const phase = t * 2.2 + i * 0.52; // moon phase of this dot
+        const lit = Math.cos(phase); // -1 … 1: how much of the face is lit
+        const el = dots[i] as SVGGElement;
+        el.setAttribute('transform', `translate(${x.toFixed(2)} ${y.toFixed(2)})`);
+        const body = el.children[1] as SVGEllipseElement;
+        body.setAttribute('rx', Math.abs(lit * 3.6).toFixed(2));
+        body.setAttribute('class', lit >= 0 ? 'gl-lit' : 'gl-dark');
+      }
+      if (!still) raf = requestAnimationFrame(draw);
+    };
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, []);
   return (
     <span className="glass-loader" role="status" aria-label={label} style={{ ['--gl' as string]: `${size}px` }}>
-      <i /><i /><i />
+      <svg viewBox="-42 -42 84 84" width={size * 1.5} height={size * 1.5} aria-hidden="true">
+        <defs>
+          <linearGradient id="gl-orb" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#5b49e0" />
+            <stop offset=".55" stopColor="#4a86f5" />
+            <stop offset="1" stopColor="#ecd2ff" />
+          </linearGradient>
+        </defs>
+        <g ref={g}>
+          {Array.from({ length: N }, (_, i) => (
+            <g key={i}>
+              <circle r="3.6" className="gl-base" />
+              <ellipse ry="3.6" rx="3.6" className="gl-lit" />
+            </g>
+          ))}
+        </g>
+      </svg>
     </span>
   );
 }
