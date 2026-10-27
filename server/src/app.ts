@@ -40,7 +40,7 @@ import { execFile } from 'node:child_process';
 import { registerApkRoutes } from '../../clients/server/apk-routes';
 import { registerPreviews, type PreviewService } from './previews';
 import { brotliCompressSync, constants as zc, gzipSync } from 'node:zlib';
-import { allowedUpstream, looksLikePlaylist, relayPath, rewritePlaylist, SegmentCache, segmentUrls, unb64u } from './livehls';
+import { allowedUpstream, decodeUpstream, dropIncompleteTail, looksLikePlaylist, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './livehls';
 import { AccessVerifier, accessConfigFromEnv, crossSiteWrite, hostAllowList, loggerOptions, securityHeaders, streamUpstreamUrl } from './hardening';
 
 /**
@@ -176,6 +176,10 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       app.get('/iptv/playlist.m3u', async (req, reply) => {
         if (!org.allows((req.query as { k?: string }).k)) return reply.code(404).send('not found');
         return reply.header('content-type', 'audio/x-mpegurl; charset=utf-8').header('cache-control', 'no-store').send(org.playlist());
+      });
+      app.get('/iptv/guide.xml', async (req, reply) => {
+        if (!org.allows((req.query as { k?: string }).k)) return reply.code(404).send('not found');
+        return reply.header('content-type', 'application/xml; charset=utf-8').header('cache-control', 'no-store').send(org.guide() || '<tv/>');
       });
       app.get('/iptv/logo/:id', async (req, reply) => {
         if (!org.allows((req.query as { k?: string }).k)) return reply.code(404).send('not found');
@@ -906,14 +910,17 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (!tu) return null;
     const r = await fetchImpl(tu, { headers: { 'user-agent': 'Mozilla/5.0 (evsiu-cinema live relay)', accept: '*/*' }, redirect: 'follow', signal: AbortSignal.timeout(20_000) });
     if (!r.ok) return null;
-    return { buf: Buffer.from(await r.arrayBuffer()), type: r.headers.get('content-type') ?? 'video/mp2t' };
+    const buf = Buffer.from(await r.arrayBuffer());
+    const want = Number(r.headers.get('content-length'));
+    if (want > 0 && buf.length !== want) return null; // a truncated body must never be cached or served
+    return { buf, type: r.headers.get('content-type') ?? 'video/mp2t' };
   });
   const liveRelay = async (req: FastifyRequest<{ Params: { tok: string; u: string } }>, reply: FastifyReply) => {
     const pt = catalog.playTokens.get(req.params.tok, true);
     const s = pt ? catalog.sessions.get(pt.sid) : undefined;
     if (!pt?.liveUrl || !s) return reply.code(401).send({ error: 'Stream link expired' });
     if (tunnel(req) && cfg.tunnelStreaming === 'block') return reply.code(403).send({ error: 'No video through the Cloudflare tunnel' });
-    const target = allowedUpstream(unb64u(req.params.u.replace(/\.[a-z0-9]{1,5}$/i, '')));
+    const target = allowedUpstream(decodeUpstream(req.params.u.replace(/\.[a-z0-9]{1,5}$/i, '')));
     if (!target) return reply.code(400).send({ error: 'link not allowed' });
     catalog.streamActive(s, pt.playSessionId);
     if (target.toString() !== pt.liveUrl && !/\.m3u8?$/i.test(target.pathname)) {
@@ -964,10 +971,12 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const ct = up.headers.get('content-type');
     const isPl = /\.m3u8?$/i.test(target.pathname) || /mpegurl|m3u/i.test(ct ?? '');
     if (isPl) {
-      const text = await up.text();
-      if (!looksLikePlaylist(ct, text)) return reply.code(502).send({ error: 'Not a playlist' });
+      const raw = await up.text();
+      if (!looksLikePlaylist(ct, raw)) return reply.code(502).send({ error: 'Not a playlist' });
+      const text = dropIncompleteTail(raw);
       const finalUrl = up.url || target.toString();
-      for (const su of segmentUrls(text, finalUrl).slice(-4)) segCache.prefetch(su);
+      // never the newest entry: origins list it while it is still being written
+      for (const su of segmentUrls(text, finalUrl).slice(-4, -1)) segCache.prefetch(su);
       return reply
         .header('content-type', 'application/vnd.apple.mpegurl')
         .header('cache-control', 'no-store')

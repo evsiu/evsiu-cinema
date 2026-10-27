@@ -29,6 +29,17 @@ export function MultiviewPage() {
   const [tiles, setTiles] = useState<MvTile[]>([]);
   const [art, setArt] = useState<Record<string, ImageRef>>({});
   const [sel, setSel] = useState(0);
+  // Multiview audio: only the selected tile is heard, at a modest default (several live streams are loud at 100%)
+  const [vol, setVolState] = useState<number>(() => {
+    try { const v = Number(localStorage.getItem('mv.volume')); return Number.isFinite(v) && localStorage.getItem('mv.volume') !== null ? Math.min(1, Math.max(0, v)) : 0.3; } catch { return 0.3; }
+  });
+  const [mute, setMute] = useState(false);
+  const setVol = (v: number) => {
+    const c = Math.round(Math.min(1, Math.max(0, v)) * 100) / 100;
+    setVolState(c);
+    if (c > 0) setMute(false);
+    try { localStorage.setItem('mv.volume', String(c)); } catch { /* private mode */ }
+  };
   const [decoders, setDecoders] = useState<number>(() => (cls === 'tizen' ? Number(load<number>('mv.decoders', 1)) || 1 : max));
   const [tick, setTick] = useState(0);
   const [retry, setRetry] = useState(0);
@@ -142,7 +153,7 @@ export function MultiviewPage() {
                   {tile.error}
                 </p>
               ) : live.has(i) ? (
-                <MvVideo session={s} muted={sel !== i} />
+                <MvVideo session={s} muted={sel !== i || mute} volume={vol} />
               ) : (
                 <span className="mv-still" data-testid="mv-still" data-tick={tick}>
                   {art[ids[i]] && <Art image={art[ids[i]]} className="mv-video" w={960} />}
@@ -155,6 +166,28 @@ export function MultiviewPage() {
             </Focusable>
           );
         })}
+      </FocusSection>
+      <FocusSection focusKey="MV-AUDIO" className="mv-audio glass glass-dark" row testId="mv-audio">
+        <Focusable className="vp-btn" label={mute ? 'Unmute' : 'Mute'} onEnter={() => setMute((m) => !m)} testId="mv-mute">
+          <Icon name="audio" size={18} />
+        </Focusable>
+        <Focusable className="vp-btn" label="Volume down" onEnter={() => setVol(vol - 0.1)} testId="mv-vol-down">
+          <span aria-hidden="true">−</span>
+        </Focusable>
+        <input
+          type="range"
+          min={0}
+          max={100}
+          value={mute ? 0 : Math.round(vol * 100)}
+          onChange={(e) => setVol(Number(e.target.value) / 100)}
+          aria-label="Multiview volume"
+          className="mv-vol"
+          data-testid="mv-vol"
+        />
+        <Focusable className="vp-btn" label="Volume up" onEnter={() => setVol(vol + 0.1)} testId="mv-vol-up">
+          <span aria-hidden="true">+</span>
+        </Focusable>
+        <span className="mv-audio-for mono" aria-live="polite">{mute ? 'Muted' : `${Math.round(vol * 100)}%`} · {tiles[sel]?.s?.title ?? ''}</span>
       </FocusSection>
       {ids.length < (qs.get('ids') ?? '').split(',').filter(Boolean).length && (
         <p className="mv-note muted" data-testid="mv-limit">
@@ -171,12 +204,15 @@ interface MvTile {
 }
 
 /** a tile's video: the same stream attach as the player (hls.js where HLS isn't native), its own error on the tile */
-function MvVideo({ session, muted }: { session: PlaybackSession; muted: boolean }) {
+function MvVideo({ session, muted, volume }: { session: PlaybackSession; muted: boolean; volume: number }) {
   const ref = useRef<HTMLVideoElement>(null);
   const [failed, setFailed] = useState<string | null>(null);
   useEffect(() => {
-    if (ref.current) ref.current.muted = muted;
-  }, [muted]);
+    if (ref.current) {
+      ref.current.muted = muted;
+      ref.current.volume = Math.min(1, Math.max(0, volume));
+    }
+  }, [muted, volume, session]);
   useEffect(() => {
     const v = ref.current;
     if (!v) return;

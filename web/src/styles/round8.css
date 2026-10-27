@@ -728,3 +728,10 @@ html.kbd .vp-skip.is-focused {
 .sw { display: flex; flex-direction: column; gap: 0.5rem; padding-bottom: 3rem; }
 .lps-title { padding: 0; }
 .lps { margin: 0.5rem 0 1.5rem; }
+
+/* Multiview audio bar: master volume for the one tile that is heard */
+.mv-audio { display: flex; align-items: center; gap: 0.6rem; margin: 0.9rem var(--gutter) 0; padding: 0.55rem 0.9rem; border-radius: 999px; width: fit-content; max-width: calc(100% - 2 * var(--gutter)); }
+.mv-audio .vp-btn { width: 2.4rem; height: 2.4rem; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: rgba(255,255,255,.08); font-size: 1.2rem; }
+.mv-vol { width: 11rem; accent-color: var(--accent, #7aa7ff); }
+.mv-audio-for { font-size: .85rem; opacity: .75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 18rem; }
+@media (max-width: 760px) { .mv-audio { margin: .7rem 12px 0; } .mv-vol { width: 7rem; } .mv-audio-for { display: none; } }

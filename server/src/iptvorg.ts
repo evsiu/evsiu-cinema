@@ -9,6 +9,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fetchGuide, mergeGuides, type EpgChannelRef } from './epgmap';
 
 export interface IptvConfig {
   enabled: boolean;
@@ -188,6 +189,7 @@ export class IptvOrg {
   private busy?: Promise<IptvStatus>;
   constructor(private cfg: IptvConfig, private dir: string, private secret: string | Buffer, private fetchImpl: Fetch = fetch, private base = 'https://iptv-org.github.io/api', private log: (m: string) => void = () => undefined) {
     this.st = { enabled: cfg.enabled, channels: 0, candidates: 0, epg: cfg.epgUrls.length > 0, countries: cfg.countries };
+    try { this.guideXml = readFileSync(join(dir, 'guide.xml'), 'utf8'); } catch { /* none yet */ }
     try { this.m3u = readFileSync(join(dir, 'playlist.m3u'), 'utf8'); this.st.channels = (this.m3u.match(/^#EXTINF/gm) ?? []).length; } catch { /* first run */ }
   }
   /** shared secret in the playlist URL: Jellyfin reads it over the Docker network, nobody else needs it */
@@ -229,6 +231,28 @@ export class IptvOrg {
   altsFor(name: string): string[] { return this.altMap.get(name.trim().toLowerCase()) ?? []; }
   private bad = new Map<string, number>();
   status(): IptvStatus { return { ...this.st }; }
+  private guideXml = '';
+  guideUrl(): string { return `${this.cfg.selfUrl}/iptv/guide.xml?k=${this.key()}`; }
+  guide(): string { return this.guideXml; }
+  /** our playlist ids + names, read back from the published playlist */
+  private refs(): EpgChannelRef[] {
+    return [...this.m3u.matchAll(/^#EXTINF:[^\n]*?tvg-id="([^"]*)"[^\n]*?,(.*)$/gm)].map((m) => ({ id: m[1]!, name: m[2]!.trim() }));
+  }
+  /** download the XMLTV feeds and publish ONE guide keyed by our channel ids (best-effort; the old one stays if it fails) */
+  async buildGuide(): Promise<void> {
+    if (!this.cfg.epgUrls.length) return;
+    try {
+      const docs: string[] = [];
+      for (const u of this.cfg.epgUrls) { try { docs.push(await fetchGuide(u, this.fetchImpl)); } catch (e) { this.log(`iptv: guide ${u}: ${(e as Error).message}`); } }
+      if (!docs.length) return;
+      const g = mergeGuides(docs, this.refs());
+      if (g.matched < 20) { this.log(`iptv: guide matched only ${g.matched} channels; keeping the previous one`); return; }
+      this.guideXml = g.xml;
+      mkdirSync(this.dir, { recursive: true });
+      writeFileSync(join(this.dir, 'guide.xml'), g.xml);
+      this.log(`iptv: guide built: ${g.matched}/${this.refs().length} channels, ${g.programmes} programmes`);
+    } catch (e) { this.log(`iptv: guide build failed: ${(e as Error).message}`); }
+  }
   playlistUrl(): string { return `${this.cfg.selfUrl}/iptv/playlist.m3u?k=${this.key()}`; }
 
   // Channel logos live on third-party hosts (Wikimedia answers 429 to hundreds of hotlinks per guide refresh, and Jellyfin
@@ -327,7 +351,7 @@ export class IptvOrg {
   }
   start(after?: () => Promise<void>): void {
     if (!this.cfg.enabled) return;
-    const run = () => void this.refresh().then(() => after?.()).catch(() => undefined);
+    const run = () => void this.refresh().then(() => this.buildGuide()).then(() => after?.()).catch(() => undefined);
     setTimeout(run, 20_000).unref();
     this.timer = setInterval(run, this.cfg.refreshHours * 3600_000);
     this.timer.unref();
@@ -354,11 +378,17 @@ export class IptvOrg {
       const t = tasks.find((x) => x.Key === 'RefreshGuide');
       if (t && t.State !== 'Running') await this.fetchImpl(`${jfUrl}/ScheduledTasks/Running/${t.Id}`, { method: 'POST', headers: h });
     } catch { /* best-effort */ }
-    for (const epg of this.cfg.epgUrls) {
-      if ((cfg.ListingProviders ?? []).some((p) => p.Type === 'xmltv' && p.Path === epg)) continue;
-      const r = await this.fetchImpl(`${jfUrl}/LiveTv/ListingProviders`, { method: 'POST', headers: h, body: JSON.stringify({ Type: 'xmltv', Path: epg, EnableAllTuners: true }) });
-      if (!r.ok) this.log(`iptv: Jellyfin refused the guide ${epg}: HTTP ${r.status}`);
-      else this.log(`iptv: guide registered ${epg}`);
+    // the raw epgshare feeds are replaced by our matched guide (their channel ids never matched the playlist)
+    type LP = { Id?: string; Type: string; Path?: string };
+    const providers = (cfg.ListingProviders ?? []) as LP[];
+    if (this.guideXml) {
+      const mine = this.guideUrl();
+      for (const p of providers) if (p.Type === 'xmltv' && p.Id && p.Path !== mine && (this.cfg.epgUrls.includes(p.Path ?? '') || /\/iptv\/guide\.xml/.test(p.Path ?? ''))) await this.fetchImpl(`${jfUrl}/LiveTv/ListingProviders?id=${encodeURIComponent(p.Id)}`, { method: 'DELETE', headers: h }).catch(() => undefined);
+      if (!providers.some((p) => p.Type === 'xmltv' && p.Path === mine)) {
+        const r = await this.fetchImpl(`${jfUrl}/LiveTv/ListingProviders`, { method: 'POST', headers: h, body: JSON.stringify({ Type: 'xmltv', Path: mine, EnableAllTuners: true }) });
+        if (!r.ok) this.log(`iptv: Jellyfin refused the guide: HTTP ${r.status}`);
+        else this.log('iptv: matched guide registered');
+      }
     }
   }
 }

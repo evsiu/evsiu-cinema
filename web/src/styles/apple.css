@@ -1949,18 +1949,20 @@ html.kbd .profile.is-focused .profile-avatar,
   }
 }
 
-/* Live: the channel banner lives inside the bottom bar (one panel, no floating card above it) */
+/* Live: the channel banner lives inside the bottom bar (one panel, no floating card above it).
+   Layout: [number + name + LIVE] | [now title, time, progress / next] | [up, down, start over, record] */
 .vp-bottom .live-bar.live-inline {
   position: static;
   opacity: 1;
   transform: none;
   pointer-events: auto;
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 0.5rem 1.4rem;
-  padding: 0 0 0.8rem;
-  margin: 0 0 0.7rem;
+  column-gap: 1.6rem;
+  row-gap: 0.15rem;
+  padding: 0.1rem 0 1rem;
+  margin: 0 0 0.9rem;
   max-width: none;
   background: none;
   box-shadow: none;
@@ -1968,23 +1970,33 @@ html.kbd .profile.is-focused .profile-avatar,
   border-bottom: 1px solid var(--line2);
 }
 .live-inline .live-chan {
-  flex-direction: row;
-  align-items: baseline;
-  gap: 0.7rem;
-  padding: 0;
+  grid-row: 1 / span 2;
+  display: grid;
+  grid-template-columns: auto auto;
+  grid-template-areas: 'num pill' 'name name';
+  align-items: center;
+  justify-content: start;
+  gap: 0.15rem 0.7rem;
+  padding: 0 1.6rem 0 0;
   border: 0;
+  border-right: 1px solid var(--line2);
+  min-width: 0;
 }
-.live-inline .live-num { font-size: 1.1rem; opacity: 0.8; }
-.live-inline .live-name { font-family: var(--font-display); font-weight: 500; font-size: 1.45rem; color: #f5f1ea; }
-.live-inline .live-pill { margin: 0; order: 0; align-self: center; }
-.live-inline .live-now { display: flex; align-items: center; gap: 0.8rem; min-width: 0; flex: 1 1 18rem; }
-.live-inline .live-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.live-inline .live-progress { flex: 0 0 7rem; }
-.live-inline .live-next { font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 22rem; }
-.live-inline .live-actions { margin-left: auto; display: flex; align-items: center; gap: 0.5rem; }
-.live-chev-up { display: inline-flex; transform: rotate(180deg); }
+.live-inline .live-num { grid-area: num; font-size: 1.05rem; color: var(--ink2); line-height: 1; }
+.live-inline .live-pill { grid-area: pill; position: static; padding: 0.18rem 0.5rem; border-radius: 4px; font-size: 0.68rem; line-height: 1.2; }
+.live-inline .live-name { grid-area: name; font-size: 1.5rem; line-height: 1.15; font-weight: 500; color: var(--ink); white-space: nowrap; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; }
+.live-inline .live-now { grid-column: 2; grid-row: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.9rem; min-width: 0; }
+.live-inline .live-title { font-family: var(--font-ui); font-weight: 600; font-size: 1.15rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-inline .live-time { font-size: 0.85rem; white-space: nowrap; }
+.live-inline .live-progress { flex: 1 0 100%; margin-top: 0.4rem; max-width: 26rem; }
+.live-inline .live-next { grid-column: 2; grid-row: 2; font-size: 0.88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 0.15rem; }
+.live-inline .live-actions { grid-column: 3; grid-row: 1 / span 2; margin: 0; gap: 0.5rem; }
+.live-inline .live-actions .vp-btn { width: 2.6rem; height: 2.6rem; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.08); }
 @media (max-width: 760px) {
-  .live-inline .live-now { flex-basis: 100%; }
+  .vp-bottom .live-bar.live-inline { grid-template-columns: minmax(0, 1fr) auto; row-gap: 0.5rem; }
+  .live-inline .live-chan { grid-row: 1; grid-column: 1; border-right: 0; padding: 0; grid-template-columns: auto auto auto; justify-content: start; grid-template-areas: 'num name pill'; }
+  .live-inline .live-name { font-size: 1.15rem; max-width: 10rem; }
+  .live-inline .live-now { grid-column: 1 / -1; grid-row: 2; }
   .live-inline .live-next { display: none; }
-  .live-inline .live-name { font-size: 1.15rem; }
+  .live-inline .live-actions { grid-column: 1 / -1; grid-row: 3; flex-wrap: wrap; }
 }

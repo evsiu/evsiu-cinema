@@ -68,7 +68,7 @@ export function LiveBar({ live, onZap, inline = false }: { live: LiveInfo; onZap
       )}
       <FocusSection focusKey="LIVE-ACT" className="live-actions" row>
         <Focusable className="vp-btn" label="Channel up" onEnter={() => onZap(-1)} testId="live-chup">
-          <span className="live-chev-up"><Icon name="chevronDown" size={18} /></span>
+          <Icon name="chevronDown" size={18} />
         </Focusable>
         <Focusable className="vp-btn" label="Channel down" onEnter={() => onZap(1)} testId="live-chdown">
           <Icon name="chevronDown" size={18} />

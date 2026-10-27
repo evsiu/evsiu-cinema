@@ -3,6 +3,7 @@
 // timestamp jumps, so playback was choppy and stalled. The channel's own live playlist is what Safari and hls.js
 // are built for. Every playlist is rewritten so its segments / keys / sub-playlists come back through this relay
 // (mixed content, CORS and private-network rules stay out of the player's way).
+import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
 
 export const b64u = (s: string): string => Buffer.from(s, 'utf8').toString('base64url');
@@ -12,7 +13,24 @@ export const unb64u = (s: string): string => Buffer.from(s, 'base64url').toStrin
 export function relayPath(base: string, tok: string, upstream: string, kind: 'm3u8' | 'seg' = 'seg'): string {
   const u = new URL(upstream);
   const ext = kind === 'm3u8' || /\.m3u8?$/i.test(u.pathname) ? '.m3u8' : /\.(ts|m4s|mp4|aac|vtt|key)$/i.exec(u.pathname)?.[0] ?? '.ts';
-  return `${base}/${tok}/${b64u(upstream)}${ext}`;
+  return `${base}/${tok}/${encodeUpstream(upstream)}${ext}`;
+}
+
+// Some channels use signed URLs a few KB long; base64 of those overflows the request-line limits of the proxy in front
+// (HTTP 414). Long ones are kept server-side and referenced by a short id ("~" + hash).
+const longUrls = new Map<string, string>();
+export function encodeUpstream(upstream: string): string {
+  const b = b64u(upstream);
+  if (b.length <= 400) return b;
+  const id = `~${createHash('sha256').update(upstream).digest('base64url').slice(0, 22)}`;
+  longUrls.delete(id);
+  longUrls.set(id, upstream);
+  if (longUrls.size > 20_000) longUrls.delete(longUrls.keys().next().value as string);
+  return id;
+}
+/** the upstream URL behind a relay path segment (extension already stripped); '' when an id has expired */
+export function decodeUpstream(param: string): string {
+  return param.startsWith('~') ? longUrls.get(param) ?? '' : unb64u(param);
 }
 
 /** loopback / private / link-local literal hosts are never relayed (SSRF) */
@@ -135,4 +153,34 @@ export function segmentUrls(text: string, base: string): string[] {
     } catch { /* skip */ }
   }
   return out;
+}
+
+/**
+ * Some origins list a segment in the playlist the moment it STARTS being written (CNN's restream does: the newest entry
+ * answers with a few KB). Without PROGRAM-DATE-TIME we can't tell, so only playlists that carry it are trimmed: the
+ * last segment is hidden while start + duration is still in the future. Playlists with 3 or fewer segments are left alone.
+ */
+export function dropIncompleteTail(text: string, now = Date.now()): string {
+  const lines = text.split(/\r?\n/);
+  let pdt: number | null = null;
+  let dur = 0;
+  let lastSeg = -1;
+  let lastExtinf = -1;
+  let tailEnd = 0;
+  let segs = 0;
+  lines.forEach((raw, i) => {
+    const l = raw.trim();
+    const m = /^#EXT-X-PROGRAM-DATE-TIME:(.+)$/.exec(l);
+    if (m) pdt = Date.parse(m[1]!);
+    else if (l.startsWith('#EXTINF:')) { dur = parseFloat(l.slice(8)) * 1000 || 0; lastExtinf = i; }
+    else if (l && !l.startsWith('#')) {
+      segs++;
+      lastSeg = i;
+      if (pdt !== null) { tailEnd = pdt + dur; pdt += dur; } else tailEnd = 0;
+    }
+  });
+  if (segs <= 3 || lastSeg < 0 || lastExtinf < 0 || !tailEnd || tailEnd <= now + 500) return text;
+  // drop the tail's EXTINF (and any tag lines directly above it that belong to it) and its URI
+  const keep = lines.filter((_, i) => i < lastExtinf || (i > lastSeg));
+  return keep.join('\n');
 }
