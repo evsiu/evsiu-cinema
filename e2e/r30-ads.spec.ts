@@ -33,3 +33,20 @@ test('ads on: a pre-roll with a counter plays first, then the title starts', asy
   await expect(page.getByTestId('ad-break')).toHaveCount(0);
   await expect.poll(() => page.getByTestId('video').evaluate((v: HTMLVideoElement) => !v.paused), { timeout: 20_000 }).toBe(true);
 });
+
+test('live channel: after the pre-roll the channel plays on by itself, and the keys wait while the ad is up', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/settings');
+  await page.getByTestId('setting-ads').click();
+  await page.goto('/live/channels');
+  await page.locator('.channel-tile').first().click();
+  await expect(page.getByTestId('ad-break')).toBeVisible({ timeout: 20_000 });
+  await page.keyboard.press('Space'); // must not start the channel under the ad
+  expect(await page.getByTestId('video').evaluate((v: HTMLVideoElement) => v.paused)).toBe(true);
+  await expect(page.getByTestId('ad-skip')).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId('ad-skip').click();
+  await expect(page.getByTestId('ad-break')).toHaveCount(0);
+  await expect.poll(() => page.getByTestId('video').evaluate((v: HTMLVideoElement) => !v.paused && v.currentTime > 0), { timeout: 20_000 }).toBe(true);
+  await page.waitForTimeout(1500);
+  expect(await page.getByTestId('video').evaluate((v: HTMLVideoElement) => v.paused)).toBe(false);
+});

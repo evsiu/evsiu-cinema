@@ -702,6 +702,8 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
             disablePictureInPicture
             controls={false}
             onLoadedMetadata={onMeta}
+            // autoplay can be skipped when the src arrives after mount (or a power-saving mode): ask for it, muted
+            onCanPlay={() => video.current?.paused && void video.current.play().catch(() => undefined)}
             onTimeUpdate={onVideoTime}
             onPlaying={onVideoPlaying}
             onWaiting={() => {

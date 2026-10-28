@@ -24,6 +24,7 @@ import { ProfileAdmin, renderAvatarPng } from './profiles';
 import { IptvOrg, iptvConfigFromEnv } from './iptvorg';
 import { EspnSports } from './espn';
 import { F1Source } from './f1';
+import { AdTracker } from './adtrack';
 import { adPath, listAds, openAd, parseRange as parseAdRange } from './ads';
 import { leagueById } from '../../shared/sports';
 import { SwrCache } from '../../shared/swr';
@@ -913,6 +914,9 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     void reply.header('content-type', 'application/vnd.apple.mpegurl').header('cache-control', 'no-store').header('x-evsiu-stale', '1').send(g.text);
     return true;
   };
+  // cable-style feeds: SCTE-35 inside the TS segments (read only for plays whose client asked for ad covering: `?ads=1` on the playlist link)
+  const adTrack = new AdTracker((u) => segCache.get(u).then((h) => (h ? new Uint8Array(h.buf) : null)));
+  const adsWanted = new Set<string>();
   const liveRelay = async (req: FastifyRequest<{ Params: { tok: string; u: string } }>, reply: FastifyReply) => {
     const pt = catalog.playTokens.get(req.params.tok, true);
     const s = pt ? catalog.sessions.get(pt.sid) : undefined;
@@ -938,6 +942,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     // the channel's main playlist: if its stream is slow or dead, the next stream of the same channel takes over and is
     // remembered for this play (segments and later polls follow the playlist that answered)
     const isMain = target.toString() === pt.liveUrl;
+    if (isMain && (req.query as { ads?: string })?.ads === '1') { adsWanted.add(req.params.tok); if (adsWanted.size > 2000) adsWanted.delete(adsWanted.values().next().value as string); }
     let up: Response | undefined;
     if (isMain) {
       const order = [catalog.liveChosen.get(req.params.tok) ?? pt.liveUrl, ...(catalog.liveAlts?.(pt.liveName ?? '') ?? [])].filter((u, i, a) => a.indexOf(u) === i);
@@ -980,7 +985,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         return reply.code(502).send({ error: 'Not a playlist' });
       }
       const text = dropIncompleteTail(raw);
-      const tagged = markAdSegments(text, up.url || target.toString());
+      let tagged = markAdSegments(text, up.url || target.toString());
+      if (tagged === text && adsWanted.has(req.params.tok)) tagged = await adTrack.mark((up.url || target.toString()).replace(/[?#].*$/, ''), text, up.url || target.toString()).catch(() => text);
       const finalUrl = up.url || target.toString();
       // never the newest entry: origins list it while it is still being written
       for (const su of segmentUrls(text, finalUrl).slice(-4, -1)) segCache.prefetch(su);

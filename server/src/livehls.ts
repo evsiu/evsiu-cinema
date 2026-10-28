@@ -188,23 +188,19 @@ export function dropIncompleteTail(text: string, now = Date.now()): string {
 /** a segment that is a stitched-in ad rather than the programme: Pluto's server-side ad insertion names them `…_ad%2F720p%2F…` / `…_ad/720p/…`; `/ads/` path parts are the common generic form */
 export const AD_SEGMENT = /[_/%](?:5F)?ad(?:%2F|\/)\d{3,4}p|\/ads?\//i;
 
-/**
- * Tag every stitched-in ad segment of a media playlist with `#EXT-X-EVSIU-AD`, so a player (whichever engine, wherever the
- * segment sits in the window) can see exactly where the channel's own ad break starts and ends. Playlists that already carry
- * CUE-OUT/CUE-IN or SCTE-35 date ranges are left alone: those markers say it already.
- */
-export function markAdSegments(text: string, base: string): string {
-  if (/#EXT-X-CUE-OUT|#EXT-X-CUE-IN|SCTE35-(OUT|IN)=|#EXT-OATCLS-SCTE35/i.test(text)) return text;
+/** insert `#EXT-X-EVSIU-AD` before every segment `isAd(absoluteUrl, index)` says is an ad */
+export function tagSegments(text: string, base: string, isAd: (abs: string, idx: number) => boolean): string {
   const lines = text.split(/\r?\n/);
   const out: string[] = [];
   let pending: string[] = [];
   let any = false;
+  let idx = 0;
   for (const raw of lines) {
     const line = raw.trimEnd();
     if (line && !line.startsWith('#')) {
       let abs = line;
       try { abs = new URL(line, base).toString(); } catch { /* keep as is */ }
-      if (AD_SEGMENT.test(abs)) { any = true; out.push('#EXT-X-EVSIU-AD', ...pending); } else out.push(...pending);
+      if (isAd(abs, idx++)) { any = true; out.push('#EXT-X-EVSIU-AD', ...pending); } else out.push(...pending);
       pending = [];
       out.push(line);
     } else if (line.startsWith('#EXTINF')) {
@@ -215,4 +211,31 @@ export function markAdSegments(text: string, base: string): string {
   }
   out.push(...pending);
   return any ? out.join('\n') : text;
+}
+
+/** media segments of a playlist, in order: absolute URL and EXTINF duration */
+export function playlistSegments(text: string, base: string): { url: string; dur: number }[] {
+  const out: { url: string; dur: number }[] = [];
+  let dur = 0;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line.startsWith('#EXTINF:')) dur = Number.parseFloat(line.slice(8)) || 0;
+    else if (line && !line.startsWith('#')) {
+      try { out.push({ url: new URL(line, base).toString(), dur }); } catch { /* skip */ }
+      dur = 0;
+    }
+  }
+  return out;
+}
+
+export const HAS_MARKERS = /#EXT-X-CUE-OUT|#EXT-X-CUE-IN|SCTE35-(OUT|IN)=|#EXT-OATCLS-SCTE35|#EXT-X-EVSIU-AD/i;
+
+/**
+ * Tag every stitched-in ad segment of a media playlist with `#EXT-X-EVSIU-AD`, so a player (whichever engine, wherever the
+ * segment sits in the window) can see exactly where the channel's own ad break starts and ends. Playlists that already carry
+ * CUE-OUT/CUE-IN or SCTE-35 date ranges are left alone: those markers say it already.
+ */
+export function markAdSegments(text: string, base: string): string {
+  if (HAS_MARKERS.test(text)) return text;
+  return tagSegments(text, base, (abs) => AD_SEGMENT.test(abs));
 }

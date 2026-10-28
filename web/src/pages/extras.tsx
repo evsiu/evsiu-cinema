@@ -9,6 +9,7 @@ import { TitleGrid } from '../components/cards';
 import { Icon } from '../components/Icon';
 import { Art, EmptyState, ErrorNote, Spinner } from '../components/ui';
 import { attachStream } from '../player/hls';
+import { useWakeLock } from '../player/mediaSession';
 import { multiviewIdFor } from '../../../shared/live/guide';
 import { matchesAll, PageFind } from '../components/PageFind';
 import { Focusable, FocusSection, useBackHandler, useInitialFocus } from '../nav/spatial';
@@ -24,7 +25,7 @@ export function MultiviewPage() {
   const [qs] = useSearchParams();
   const cls = source.caps().cls;
   const max = multiviewMax(cls);
-  const ids = (qs.get('ids') ?? '').split(',').filter(Boolean).slice(0, max);
+  const ids = [...new Set((qs.get('ids') ?? '').split(',').filter(Boolean))].slice(0, max);
   // one entry per tile: its session, or why it can't play (shown on that tile — never a silent blank)
   const [tiles, setTiles] = useState<MvTile[]>([]);
   const [art, setArt] = useState<Record<string, ImageRef>>({});
@@ -61,6 +62,18 @@ export function MultiviewPage() {
   const [retry, setRetry] = useState(0);
   useInitialFocus(tiles.length ? 'MV-0' : null, [tiles.length > 0]);
   useBackHandler(() => nav(-1));
+  // an iPad / phone dims and locks while a page only shows video it doesn't count as playing
+  useWakeLock(tiles.some((t) => !!t.s));
+  // keys: 1–4 listen to that tile, M mutes
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement | null)?.tagName === 'INPUT') return;
+      if (/^[1-4]$/.test(e.key) && tiles[Number(e.key) - 1]?.s) listen(Number(e.key) - 1);
+      else if (e.key === 'm' || e.key === 'M') setMute((m) => !m);
+    };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  });
 
   useEffect(() => {
     let alive = true;
@@ -233,22 +246,51 @@ interface MvTile {
   error?: string;
 }
 
-/** a tile's video: the same stream attach as the player (hls.js where HLS isn't native), its own error on the tile */
+/**
+ * a tile's video: the same stream attach as the player (hls.js where HLS isn't native), its own error on the tile.
+ * Every tile STARTS muted (autoplay with sound is refused on iPad / Safari / Chrome and left the selected tile frozen),
+ * and the person's audio choice is applied once it is playing; a refused unmute falls back to muted and keeps playing.
+ */
 function MvVideo({ session, muted, volume }: { session: PlaybackSession; muted: boolean; volume: number }) {
   const ref = useRef<HTMLVideoElement>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  useEffect(() => {
-    if (ref.current) {
-      ref.current.muted = muted;
-      ref.current.volume = Math.min(1, Math.max(0, volume));
+  const [started, setStarted] = useState(false);
+  const want = useRef({ muted, volume });
+  want.current = { muted, volume };
+  const apply = () => {
+    const v = ref.current;
+    if (!v) return;
+    const w = want.current;
+    v.volume = Math.min(1, Math.max(0, w.volume)); // iOS ignores this (always 1): there the speaker buttons are on / off only
+    v.muted = w.muted;
+    if (v.paused) {
+      void v.play().catch(() => {
+        // a refused play with sound: carry on muted rather than freezing the tile
+        v.muted = true;
+        void v.play().catch(() => undefined);
+      });
     }
-  }, [muted, volume, session]);
+  };
+  useEffect(() => {
+    if (started) apply();
+  }, [muted, volume, started]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const v = ref.current;
     if (!v) return;
     setFailed(null);
+    setStarted(false);
+    v.muted = true;
     const onError = () => setFailed('This stream stopped. Select the tile to open it full screen.');
+    const onPlaying = () => (setFailed(null), setStarted(true));
+    // a live tile that pauses by itself (a stall, the OS, a tab switch) starts again; the person never paused a tile
+    const onPause = () => {
+      if (!v.ended && document.visibilityState !== 'hidden') setTimeout(() => ref.current && ref.current.paused && apply(), 300);
+    };
+    const onVisible = () => document.visibilityState === 'visible' && apply();
     v.addEventListener('error', onError);
+    v.addEventListener('playing', onPlaying);
+    v.addEventListener('pause', onPause);
+    document.addEventListener('visibilitychange', onVisible);
     const detach = attachStream(v, session.url, session.protocol, {
       onFatal: () => setFailed('This stream stopped. Select the tile to open it full screen.'),
       onLoadError: () => setFailed('This stream can’t play in Multiview here.'),
@@ -256,14 +298,17 @@ function MvVideo({ session, muted, volume }: { session: PlaybackSession; muted: 
     void v.play().catch(() => undefined);
     return () => {
       v.removeEventListener('error', onError);
+      v.removeEventListener('playing', onPlaying);
+      v.removeEventListener('pause', onPause);
+      document.removeEventListener('visibilitychange', onVisible);
       detach();
       v.removeAttribute('src');
       v.load();
     };
-  }, [session]);
+  }, [session]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
-      <video ref={ref} className="mv-video" autoPlay muted={muted} playsInline loop data-testid="mv-video" />
+      <video ref={ref} className="mv-video" autoPlay muted playsInline loop data-testid="mv-video" />
       {failed && (
         <p className="empty mv-tile-error" role="status" data-testid="mv-video-error">
           {failed}

@@ -19,6 +19,8 @@
 //   • Updater — yt-dlp breaks when YouTube changes: the image ships a pinned, SHA-256-verified release; once a day the
 //     newest release is fetched from GitHub, verified against its SHA2-256SUMS and used when its --version is newer
 //     (PREVIEW_YTDLP_AUTOUPDATE=0 disables). Failures are logged and ignored.
+import { egressFetch } from './egress';
+import { MediaRelay } from './mediarelay';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -398,13 +400,13 @@ export class ClipCache {
 export function previewStart(durationSec: number): number {
   return Math.round(Math.min(10, durationSec > 0 ? durationSec * 0.1 : 10) * 10) / 10;
 }
-export function ffmpegArgs(v: PreviewVariant, headers: Record<string, string>, startSec: number, durSec: number): string[] {
+export function ffmpegArgs(v: PreviewVariant, headers: Record<string, string>, startSec: number, durSec: number, viaProxy = true): string[] {
   const ua = Object.entries(headers).find(([k]) => k.toLowerCase() === 'user-agent')?.[1];
   const extra = Object.entries(headers)
     .filter(([k]) => k.toLowerCase() !== 'user-agent')
     .map(([k, x]) => `${k}: ${x}\r\n`)
     .join('');
-  const input = (url: string) => [...vpnProxy('-http_proxy'), ...(ua ? ['-user_agent', ua] : []), ...(extra ? ['-headers', extra] : []), '-rw_timeout', '10000000', '-ss', String(startSec), '-i', url];
+  const input = (url: string) => [...(viaProxy ? vpnProxy('-http_proxy') : []), ...(ua ? ['-user_agent', ua] : []), ...(extra ? ['-headers', extra] : []), '-rw_timeout', '10000000', '-ss', String(startSec), '-i', url];
   return [
     '-hide_banner', '-loglevel', 'error', '-nostdin',
     ...input(v.videoUrl),
@@ -485,8 +487,11 @@ export interface MuxerOptions {
   maxMuxes?: number;
   ramBytes?: number;
   clipSec?: number;
+  /** the fetch that reaches third-party hosts (through the VPN proxy): ffmpeg then reads them through a loopback relay */
+  relayFetch?: typeof fetch;
 }
 export class PreviewMuxer {
+  private relay: MediaRelay | null = null;
   readonly clips: ClipCache;
   private running = new Map<string, Mux>();
   readonly ffmpeg: string;
@@ -498,6 +503,10 @@ export class PreviewMuxer {
     this.maxMuxes = o.maxMuxes ?? 3;
     this.clipSec = o.clipSec ?? 60;
     this.clips = new ClipCache(o.ramBytes ?? 160 * 1024 * 1024);
+    if (o.relayFetch) {
+      this.relay = new MediaRelay(o.relayFetch);
+      void this.relay.start().catch(() => (this.relay = null));
+    }
   }
   get active(): number {
     return this.running.size;
@@ -522,7 +531,12 @@ export class PreviewMuxer {
       return null;
     }
     this.stats.muxes++;
-    const m = new Mux(this.ffmpeg, ffmpegArgs(v, r.headers, startSec, this.clipSec), keep, Math.min(64 * 1024 * 1024, this.clips.maxBytes), (done) => {
+    // behind the VPN proxy ffmpeg reads plain HTTP from the loopback relay (its own HTTPS-via-proxy handshake fails)
+    const lv = this.relay?.local(v.videoUrl, r.headers);
+    const la = v.audioUrl ? this.relay?.local(v.audioUrl, r.headers) : undefined;
+    const relayed = !!lv && (!v.audioUrl || !!la);
+    const args = relayed ? ffmpegArgs({ ...v, videoUrl: lv!, audioUrl: la }, {}, startSec, this.clipSec, false) : ffmpegArgs(v, r.headers, startSec, this.clipSec);
+    const m = new Mux(this.ffmpeg, args, keep, Math.min(64 * 1024 * 1024, this.clips.maxBytes), (done) => {
       this.running.delete(cacheKey);
       this.stats.lastFirstByteMs = done.firstByteMs;
       this.stats.lastMuxMs = Date.now() - done.startedAt;
@@ -709,7 +723,7 @@ export class PreviewService {
   constructor(readonly cfg: PreviewConfig, private catalog: Pick<LiveCatalog, 'trailer'>, private log: (msg: string, detail?: Record<string, unknown>) => void = () => undefined, run?: Runner) {
     this.binary = new YtdlpBinary(cfg.bin, cfg.cachedBin, run);
     this.resolver = new PreviewResolver({ bin: () => this.binary.current, run, maxConcurrent: cfg.maxResolves, perHour: cfg.perHour, cacheDir: join(cfg.cachedBin, '..', '..', 'yt-dlp-cache'), log });
-    this.muxer = new PreviewMuxer({ ffmpeg: cfg.ffmpeg, maxMuxes: cfg.maxMuxes, ramBytes: cfg.ramBytes, clipSec: cfg.clipSec }, (ck, err, bytes) => {
+    this.muxer = new PreviewMuxer({ ffmpeg: cfg.ffmpeg, maxMuxes: cfg.maxMuxes, ramBytes: cfg.ramBytes, clipSec: cfg.clipSec, relayFetch: process.env.EGRESS_PROXY && process.env.EGRESS_PROXY !== 'off' ? egressFetch(process.env.EGRESS_PROXY) : undefined }, (ck, err, bytes) => {
       // nothing came out: the URLs are probably dead (expired / 403) → resolve again next time
       if (bytes === 0) {
         const key = ck.split(':')[0];

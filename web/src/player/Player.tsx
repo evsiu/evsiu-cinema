@@ -702,7 +702,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
       // Jellyfin serves a single rendition, so there is no ABR ladder to tune. Buffers are sized for what a browser
       // or TV can actually hold (MSE quota ≈ 150 MB, less on Tizen): ~60 s ahead, ≤ 120 MB (player/hls.ts). The long
       // head start for a slow line lives on the NAS (server-side warming), not here.
-      detachHls = attachStream(v, session.url, 'hls', {
+      detachHls = attachStream(v, adsOn && settings.adsOverLive && session.live ? `${session.url}${session.url.includes('?') ? '&' : '?'}ads=1` : session.url, 'hls', {
         startSec: session.startSec,
         // live channels: start on the best rendition (the LAN is far faster than hls.js's 500 kbps first guess), sit a few
         // segments behind the live edge so one slow segment doesn't empty the buffer, and give slow origins time
@@ -1003,6 +1003,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   const zap = useZap(session.live);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (adBreakRef.current) return; // an ad is up: the keys wait (Back still leaves)
       const wasHidden = !document.querySelector('.vp.show');
       showControls();
       const v = video.current;
@@ -1231,9 +1232,10 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     const v = video.current;
     adBreakRef.current = true;
     setAdStop(false);
+    adMuted.current = v ? v.muted : null;
     if (kind === 'live') {
       // the channel's own ad break: its picture keeps running under your ad, silent, and is back exactly where the break ends
-      if (v) { adMuted.current = v.muted; v.muted = true; }
+      if (v) v.muted = true;
       adHold.current = false;
     } else {
       adHold.current = true;
@@ -1243,14 +1245,28 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     setAdBreak({ kind, count });
   };
   const endBreak = () => {
-    const v = video.current;
     adBreakRef.current = false;
     adHold.current = false;
     setAdBreak(null);
-    if (v) {
-      if (adMuted.current !== null) { v.muted = adMuted.current; adMuted.current = null; }
-      if (v.paused) void v.play().catch(() => undefined);
+    void resumeMain();
+  };
+  /** after an ad: the picture goes on by itself. Browsers that refuse an unmuted play() without a fresh tap (iOS) get a muted one,
+   *  unmuted once it runs; a few retries cover a browser that paused the element while the ad played; if it still won't, the controls appear. */
+  const resumeMain = async () => {
+    const v = video.current;
+    if (!v) return;
+    const was = adMuted.current;
+    adMuted.current = null;
+    for (let i = 0; i < 5 && mounted.current && !adBreakRef.current; i++) {
+      if (!v.paused) break;
+      markIntent();
+      try { await v.play(); } catch { v.muted = true; try { await v.play(); } catch { /* retry */ } }
+      if (!v.paused) break;
+      await new Promise((r) => setTimeout(r, 400));
     }
+    if (!mounted.current || adBreakRef.current) return;
+    if (was !== null && was !== v.muted) { try { v.muted = was; } catch { /* stays as it is */ } }
+    if (v.paused) { setControls(true); toast('Tap play to continue', 'ok'); }
   };
   // pre-roll: once per title / episode / channel (a recovery's fresh session keeps the same item and does not repeat it)
   const preDone = useRef('');
@@ -1320,9 +1336,9 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     { title: session.title, subtitle: session.subtitle, artwork: title?.backdrop?.kind === 'url' ? title.backdrop.url : undefined, live: !!session.live },
     playing,
     {
-      play: () => { markIntent(); void video.current?.play().catch(() => undefined); },
-      pause: () => { markIntent(); video.current?.pause(); },
-      seekBy: (d) => seekTo((video.current?.currentTime ?? 0) + d),
+      play: () => { if (adBreakRef.current) return; markIntent(); void video.current?.play().catch(() => undefined); },
+      pause: () => { if (adBreakRef.current) return; markIntent(); video.current?.pause(); },
+      seekBy: (d) => { if (!adBreakRef.current) seekTo((video.current?.currentTime ?? 0) + d); },
       next: session.next ? () => playNext(false) : undefined,
     },
   );
@@ -1614,7 +1630,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     pause: (pv: HTMLVideoElement) => {
       const now = Date.now();
       autoResumes.current = autoResumes.current.filter((x) => now - x < 15_000);
-      if (!holdPaused && !adHold.current && !pv.ended && !pv.seeking && started.current && !casting && document.visibilityState === 'visible' && now - intent.current > 1500 && autoResumes.current.length < 3 && pv.currentTime > 0.5 && (!pv.duration || pv.duration - pv.currentTime > 1.5)) {
+      if (!holdPaused && !adHold.current && !adBreakRef.current && !pv.ended && !pv.seeking && started.current && !casting && document.visibilityState === 'visible' && now - intent.current > 1500 && autoResumes.current.length < 3 && pv.currentTime > 0.5 && (!pv.duration || pv.duration - pv.currentTime > 1.5)) {
         autoResumes.current.push(now);
         breadcrumb('unexpected-pause', { t: pv.currentTime, ready: pv.readyState });
         void pv.play().catch(() => undefined);
