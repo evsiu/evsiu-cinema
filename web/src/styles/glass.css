@@ -1,61 +1,153 @@
-/* Liquid Glass, the whole app (round 21). One material, applied everywhere a surface floats over content:
-   - a frosted body (blur + saturation + a lift in brightness) with a diagonal light gradient,
-   - a specular rim (bright top-left edge, soft bottom-right edge) and an inner glow so the edge reads as thick glass,
-   - lensing: in Chromium the backdrop is bent by an SVG displacement filter (#lg-refract in index.html) — Safari/Firefox
-     keep the frost without the bend; TVs / low-end ("glass-lite") and reduced transparency get a flat tinted fill.
-   Loaded last: it restyles chips, buttons, rails, segmented controls, cards, panels, sheets, toasts and the tab bar. */
+/* Liquid Glass, the whole app (rev 4: the dashboard's "Clear" material, one system — replaces rounds 21 and 31 and the old #lg-refract filter).
+   The real material is clear, not frosted: a thin tint, a light blur, the backdrop BENT at the bezel (lensing, interior sharp), a boost in
+   colour from behind, and a hairline specular edge lit from the top left. It does not glow and it has no grain.
+   Anatomy, back to front:  backdrop (bent at the bezel, blurred a little, saturated)  ->  tint (--gl-def)  ->  rim (--gl-spec)  ->  content.
+   Two variants, never mixed in one surface:
+     CLEAR    bars, pills, floating buttons, segmented controls, chips: tint 16-28 %, blur 2-4 px.
+     REGULAR  anything with reading text (modals, sheets, menus, player panels, toasts): tint 58 %, blur 18 px.
+   web/src/glass/manager.ts measures each element and sets, per element:
+     --gl-spec  the rim image (a hairline, strongest at the light-facing corner), the top background layer;
+     data-gl    lens | clear (absent = flat); in Chromium a lens element also gets an inline backdrop-filter: url(#its own displacement filter) ... .
+   Tiers: lens (Chromium) > clear (Safari / iPad / Firefox: the same stack without the bend) > flat (html.glass-lite, reduced transparency,
+   forced colours: an opaque tinted fill, no blur, no filter). TV layouts never get filters. Safari cannot run url() in backdrop-filter. */
 :root {
+  --lg-rgb: 14, 15, 20;
+  --lg-a: 0.16;
+  --lg-a-bar: 0.28;
+  --lg-a-read: 0.58;
+  --lg-sat: 1.8;
+  --lg-bri: 0.96;
+  --lg-hair: rgba(255, 255, 255, 0.1);
+  --lg-shadow: 0 1px 2px rgba(0, 0, 0, 0.38), 0 12px 30px -12px rgba(0, 0, 0, 0.6);
+  --lg-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32), 0 6px 14px -8px rgba(0, 0, 0, 0.5);
+  --lg-shadow-pop: 0 2px 6px rgba(0, 0, 0, 0.45), 0 26px 56px -18px rgba(0, 0, 0, 0.75);
+  --lg-solid: rgba(44, 46, 56, 0.94);
+  /* the rim before the manager has measured an element (and for glass it does not manage): a hairline ring, lit top left */
+  --lg-rim-grad: linear-gradient(135deg, rgba(255, 255, 255, 0.8) 0%, rgba(255, 255, 255, 0.1) 26%, rgba(255, 255, 255, 0.08) 70%, rgba(255, 255, 255, 0.34) 100%);
+  /* the lit selected segment / the legacy lite material */
   --lg-body: linear-gradient(135deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.07) 38%, rgba(255, 255, 255, 0.05) 62%, rgba(255, 255, 255, 0.14) 100%);
   --lg-spec: inset 1.5px 1.5px 0 -0.5px rgba(255, 255, 255, 0.6), inset -1px -1px 0 -0.5px rgba(255, 255, 255, 0.24), inset 0 0 24px -10px rgba(255, 255, 255, 0.22), 0 14px 34px -10px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.22);
   --lg-blur: blur(18px) saturate(190%) brightness(1.07);
 }
 :root[data-theme='day'] {
+  --lg-rgb: 252, 250, 246;
+  --lg-a: 0.34;
+  --lg-a-bar: 0.5;
+  --lg-a-read: 0.7;
+  --lg-bri: 1.03;
+  --lg-hair: rgba(30, 30, 40, 0.1);
+  --lg-shadow: 0 1px 2px rgba(30, 30, 40, 0.1), 0 12px 28px -12px rgba(30, 30, 40, 0.3);
+  --lg-shadow-sm: 0 1px 2px rgba(30, 30, 40, 0.1), 0 6px 14px -8px rgba(30, 30, 40, 0.28);
+  --lg-shadow-pop: 0 2px 4px rgba(30, 30, 40, 0.08), 0 24px 56px -18px rgba(30, 30, 40, 0.34);
+  --lg-solid: rgba(248, 245, 239, 0.95);
+  --lg-rim-grad: linear-gradient(135deg, rgba(255, 255, 255, 1) 0%, rgba(255, 255, 255, 0.3) 26%, rgba(30, 30, 40, 0.06) 70%, rgba(255, 255, 255, 0.7) 100%);
   --lg-body: linear-gradient(135deg, rgba(255, 255, 255, 0.7) 0%, rgba(255, 255, 255, 0.34) 45%, rgba(255, 255, 255, 0.5) 100%);
   --lg-spec: inset 1.5px 1.5px 0 -0.5px rgba(255, 255, 255, 0.95), inset -1px -1px 0 -0.5px rgba(255, 255, 255, 0.5), inset 0 0 0 1px rgba(30, 30, 40, 0.06), 0 12px 30px -12px rgba(30, 30, 40, 0.3);
 }
-.chip:not(.on),
-.btn:not(.btn-primary):not(.btn-capsule),
-.sg-rail,
-.sg-seg,
-.gp-seg,
-.sg-card,
-.sn-card,
-.gp-panel,
-.gp-recap,
-.st-row,
-.sg-day:not(.on),
-.modal,
-.toast,
-.tabbar,
-.vol-track-wrap {
-  background: var(--lg-body);
-  box-shadow: var(--lg-spec);
-  -webkit-backdrop-filter: var(--lg-blur);
-  backdrop-filter: var(--lg-blur);
+/* the player is dark in either theme (round 8 scopes its tokens the same way) */
+.vp, .multiview {
+  --lg-rgb: 14, 15, 20;
+  --lg-a: 0.2;
+  --lg-a-bar: 0.34;
+  --lg-a-read: 0.62;
+  --lg-bri: 0.96;
+  --lg-hair: rgba(255, 255, 255, 0.12);
+  --lg-shadow: 0 1px 2px rgba(0, 0, 0, 0.38), 0 12px 30px -12px rgba(0, 0, 0, 0.6);
+  --lg-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32), 0 6px 14px -8px rgba(0, 0, 0, 0.5);
+  --lg-shadow-pop: 0 2px 6px rgba(0, 0, 0, 0.45), 0 26px 56px -18px rgba(0, 0, 0, 0.75);
+  --lg-rim-grad: linear-gradient(135deg, rgba(255, 255, 255, 0.8) 0%, rgba(255, 255, 255, 0.1) 26%, rgba(255, 255, 255, 0.08) 70%, rgba(255, 255, 255, 0.34) 100%);
+}
+
+/* ---------- the material (full glass only: html.glass-lite keeps the flat fills further down) ---------- */
+/* CLEAR: bars, pills, floating buttons, segmented controls, chips */
+:where(:root:not(.glass-lite)) :is(.glass, .tabbar, .phonebar, .route-back, .icon-btn.glass, .page-find.glass, .vp-back, .vp-bottom, .vp-strip, .mv-audio, .vol-track-wrap),
+:where(:root:not(.glass-lite)) :is(.sg-rail, .sg-seg, .gp-seg, .glass-seg),
+:where(:root:not(.glass-lite)) :is(.chip:not(.on), .btn:not(.btn-primary):not(.btn-capsule), .sg-day:not(.on)) {
+  --gl-def: var(--lg-a-bar);
+  --gl-blur: 4px;
+  background-color: rgba(var(--lg-rgb), var(--gl-def));
+  -webkit-backdrop-filter: blur(var(--gl-blur)) saturate(var(--lg-sat)) brightness(var(--lg-bri));
+  backdrop-filter: blur(var(--gl-blur)) saturate(var(--lg-sat)) brightness(var(--lg-bri));
+  box-shadow: 0 0 0 0.5px var(--lg-hair), var(--lg-shadow);
   border: 0;
 }
-html.lg-refract .sg-rail,
-html.lg-refract .sg-seg,
-html.lg-refract .gp-seg,
-html.lg-refract .modal,
-html.lg-refract .toast,
-html.lg-refract .tabbar {
-  backdrop-filter: url(#lg-refract) blur(14px) saturate(190%) brightness(1.07);
+:where(:root:not(.glass-lite)) :is(.sg-rail, .sg-seg, .gp-seg, .glass-seg) { --gl-def: var(--lg-a-bar); --gl-blur: 3px; box-shadow: 0 0 0 0.5px var(--lg-hair), var(--lg-shadow-sm); }
+:where(:root:not(.glass-lite)) :is(.chip:not(.on), .btn:not(.btn-primary):not(.btn-capsule), .sg-day:not(.on)) { --gl-def: var(--lg-a); --gl-blur: 2px; box-shadow: 0 0 0 0.5px var(--lg-hair), var(--lg-shadow-sm); }
+:where(:root:not(.glass-lite)) :is(.tabbar, .phonebar) { --gl-blur: 12px; }
+:where(:root:not(.glass-lite)) :is(.icon-btn.glass, .vp-back, .route-back) { --gl-blur: 3px; box-shadow: 0 0 0 0.5px var(--lg-hair), var(--lg-shadow-sm); }
+:where(:root:not(.glass-lite)) .vol-track-wrap { --gl-def: var(--lg-a); --gl-blur: 3px; box-shadow: 0 0 0 0.5px var(--lg-hair), var(--lg-shadow-sm); }
+/* over the video, small controls carry the bar tint (they sit on moving picture; the skip button reads as a button) */
+:where(:root:not(.glass-lite)) .vp :is(.chip:not(.on), .btn:not(.btn-primary):not(.btn-capsule)) { --gl-def: var(--lg-a-bar); }
+/* hover / press on a chip or button: a little more tint, never a glow (state colours of focused TV items stay with their own rules) */
+:where(:root:not(.glass-lite)) :is(.chip:not(.on), .btn:not(.btn-primary):not(.btn-capsule)):hover { --gl-def: 0.26; }
+/* REGULAR: reading surfaces. More tint and a real blur, so text holds 4.5:1 over any artwork */
+:where(:root:not(.glass-lite)) :is(.modal, .actions-menu, .season-menu, .top-search-sheet, .about-sheet, .reauth-sheet, .program-sheet, .toast, .vp-panel) {
+  --gl-def: var(--lg-a-read);
+  --gl-blur: 18px;
+  background-color: rgba(var(--lg-rgb), var(--gl-def));
+  -webkit-backdrop-filter: blur(var(--gl-blur)) saturate(var(--lg-sat)) brightness(var(--lg-bri));
+  backdrop-filter: blur(var(--gl-blur)) saturate(var(--lg-sat)) brightness(var(--lg-bri));
+  box-shadow: 0 0 0 0.5px var(--lg-hair), var(--lg-shadow-pop);
+  border: 0;
 }
+:where(:root:not(.glass-lite)) :is(.toast) { box-shadow: 0 0 0 0.5px var(--lg-hair), var(--lg-shadow); }
+/* CARDS: list rows and score cards (many on a page): regular tint, a lighter blur, a CSS-only corner-lit hairline, never a filter */
+:where(:root:not(.glass-lite)) :is(.sg-card, .sn-card, .gp-panel, .gp-recap, .st-row, .lane) {
+  background-color: rgba(var(--lg-rgb), var(--lg-a-read));
+  -webkit-backdrop-filter: blur(14px) saturate(var(--lg-sat)) brightness(var(--lg-bri));
+  backdrop-filter: blur(14px) saturate(var(--lg-sat)) brightness(var(--lg-bri));
+  box-shadow: inset 1px 1px 0 -0.5px rgba(255, 255, 255, 0.4), inset -1px -1px 0 -0.5px rgba(255, 255, 255, 0.14), 0 0 0 0.5px var(--lg-hair), var(--lg-shadow-sm);
+  border: 0;
+}
+:root[data-theme='day']:not(.glass-lite) :is(.sg-card, .sn-card, .gp-panel, .gp-recap, .st-row, .lane) {
+  box-shadow: inset 1px 1px 0 -0.5px rgba(255, 255, 255, 0.95), inset -1px -1px 0 -0.5px rgba(255, 255, 255, 0.5), 0 0 0 0.5px var(--lg-hair), var(--lg-shadow-sm);
+}
+/* the unmanaged rim (before the first measure, or if the manager is absent): the old ring, now a hairline lit top left */
+:where(:root:not(.glass-lite)) .glass::before { padding: 1px; background: var(--lg-rim-grad); opacity: 0.85; }
+
+/* ---------- managed glass: the manager's rim image on top of the tint, and in Chromium the per-element lens ---------- */
+:where(:root:not(.glass-lite)) [data-gl][data-gl] {
+  background-image: var(--gl-spec);
+  background-position: center;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+}
+:where(:root:not(.glass-lite)) [data-gl][data-gl]::before { display: none; }
+/* a lit lens under the current item of a glass bar: a small glass pill inside the glass (replaces the flat white wash) */
+:where(:root:not(.glass-lite)) .tabbar .tab.active { box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.45), 0 0 0 0.5px var(--lg-hair); }
+
 /* the selected segment is a lit pill of glass, not a white block */
 .rail-chip.is-selected, .rail-chip[aria-pressed="true"], .seg.on, .seg[aria-pressed="true"], .sg-day.on {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.78));
   color: #0b0b0f;
   box-shadow: inset 0 1px 0 #fff, 0 6px 16px -4px rgba(0, 0, 0, 0.5);
 }
-/* press: glass squeezes and brightens, like the system controls */
-.chip:active, .btn:active, .seg:active, .rail-chip:active, .sg-card:active { transform: scale(0.97); filter: brightness(1.15); }
+/* press: glass lifts into the finger (a touch larger and brighter), it does not glow. Transform and filter only. */
+:where(:root:not(.glass-lite)) :is(.chip, .btn:not(.btn-primary), .seg, .rail-chip, .sg-card, .route-back, .icon-btn.glass, .vp-back):active { transform: scale(1.045); filter: brightness(1.12); }
+:where(:root:not(.glass-lite)) :is(.route-back, .icon-btn.glass, .vp-back) { transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.3, 1.35), filter 0.18s; }
+@media (hover: hover) { :where(:root:not(.glass-lite)) :is(.route-back, .icon-btn.glass, .vp-back):hover { transform: scale(1.03); } }
+@media (prefers-reduced-motion: reduce) { :root :is(.route-back, .icon-btn.glass, .vp-back, .chip, .btn, .seg):is(:hover, :active) { transform: none; } }
+html.glass-lite .chip:active, html.glass-lite .btn:active, html.glass-lite .seg:active, html.glass-lite .rail-chip:active, html.glass-lite .sg-card:active { transform: scale(0.97); filter: brightness(1.15); }
+
+/* ---------- flat (html.glass-lite: TVs and low-end): the same fills as before, no blur, no filter, nothing from the manager ---------- */
 html.glass-lite .chip:not(.on), html.glass-lite .btn:not(.btn-primary):not(.btn-capsule), html.glass-lite .sg-rail, html.glass-lite .sg-seg, html.glass-lite .gp-seg,
 html.glass-lite .sg-card, html.glass-lite .sn-card, html.glass-lite .gp-panel, html.glass-lite .gp-recap, html.glass-lite .st-row, html.glass-lite .modal, html.glass-lite .toast, html.glass-lite .tabbar {
-  -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(44, 46, 56, 0.9); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  border: 0; -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(44, 46, 56, 0.9); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
+/* (these two were never in the flat list: they keep their round-21 look in lite) */
+html.glass-lite .sg-day:not(.on), html.glass-lite .vol-track-wrap { background: var(--lg-body); box-shadow: var(--lg-spec); -webkit-backdrop-filter: var(--lg-blur); backdrop-filter: var(--lg-blur); border: 0; }
 @media (prefers-reduced-transparency: reduce) {
-  .chip:not(.on), .btn:not(.btn-primary):not(.btn-capsule), .sg-rail, .sg-seg, .gp-seg, .sg-card, .sn-card, .gp-panel, .gp-recap, .st-row, .modal, .toast, .tabbar { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(44, 46, 56, 0.94); }
+  :root :is(.glass, .tabbar, .phonebar, .route-back, .page-find, .vp-back, .vp-bottom, .vp-strip, .vp-panel, .mv-audio, .vol-track-wrap, .modal, .toast, .actions-menu, .season-menu, .top-search-sheet, .about-sheet, .reauth-sheet, .program-sheet),
+  :root :is(.chip:not(.on), .btn:not(.btn-primary):not(.btn-capsule), .sg-rail, .sg-seg, .gp-seg, .glass-seg, .sg-card, .sn-card, .gp-panel, .gp-recap, .st-row, .lane, .sg-day:not(.on)) {
+    -webkit-backdrop-filter: none !important; backdrop-filter: none !important; background: var(--lg-solid) !important;
+  }
+  .glass::before { display: none; }
+}
+@media (forced-colors: active) {
+  :root :is(.glass, .modal, .toast, .vp-panel, .chip, .sg-seg) { -webkit-backdrop-filter: none; backdrop-filter: none; background: Canvas; border: 1px solid CanvasText; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root :is(.glass, .tabbar, .modal, .toast, .vp-panel, .chip:not(.on), .sg-seg, .sg-rail, .gp-seg) { background: var(--lg-solid); }
 }
 
 /* Search: stacked groups, each a single scrolling chip row (no wrapped walls of chips) */
@@ -65,57 +157,3 @@ html.glass-lite .sg-card, html.glass-lite .sn-card, html.glass-lite .gp-panel, h
 .search-chips-group .chips { display: flex; flex-wrap: nowrap; gap: 0.5rem; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; }
 .search-chips-group .chips::-webkit-scrollbar { display: none; }
 .search-chips-group .chip { flex: none; }
-
-/* ---------- Liquid Glass, closer to the system material (round 31) ----------
-   What the real material has that a flat frost doesn't: a bright specular edge that is strongest at the top-left and
-   bottom-right corners and nearly gone along the sides, a soft sheen from the top-left light, brighter / more saturated
-   colour from behind (the glass concentrates what is under it), a hair of colour fringe on the rim, and depth.
-   Safari / Firefox cannot bend the backdrop (no url() in backdrop-filter), so the rim, sheen and colour carry it there. */
-:root {
-  --lg-rim-grad: linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.28) 14%, rgba(255, 255, 255, 0.04) 38%, rgba(255, 255, 255, 0.04) 62%, rgba(255, 255, 255, 0.34) 86%, rgba(255, 255, 255, 0.8) 100%);
-  --lg-sheen: radial-gradient(120% 90% at 12% -10%, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0) 55%), radial-gradient(90% 70% at 100% 120%, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 60%);
-  --lg-fringe: inset 0 0 0 0.5px rgba(170, 205, 255, 0.28), inset 0 -1px 0 0 rgba(255, 200, 160, 0.14);
-}
-html:not(.glass-lite) .glass,
-html:not(.glass-lite) .vp-panel,
-html:not(.glass-lite) .vp-strip,
-html:not(.glass-lite) .mv-audio {
-  background-image: var(--lg-sheen), var(--lg-body);
-  -webkit-backdrop-filter: blur(20px) saturate(210%) brightness(1.1) contrast(1.04);
-  backdrop-filter: blur(20px) saturate(210%) brightness(1.1) contrast(1.04);
-  box-shadow: var(--lg-spec), var(--lg-fringe);
-}
-html:not(.glass-lite) .glass.glass-dark,
-html:not(.glass-lite) .vp-panel,
-html:not(.glass-lite) .vp-strip {
-  background-color: rgba(18, 20, 28, 0.34);
-}
-/* the specular rim: a 1 px ring painted with the corner-weighted gradient */
-html:not(.glass-lite) .glass::before,
-html:not(.glass-lite) .vp-panel::before,
-html:not(.glass-lite) .vp-strip::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1px;
-  background: var(--lg-rim-grad);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  pointer-events: none;
-  opacity: 0.9;
-}
-html.lg-refract:not(.glass-lite) .glass,
-html.lg-refract:not(.glass-lite) .vp-panel,
-html.lg-refract:not(.glass-lite) .vp-strip {
-  backdrop-filter: url(#lg-refract) blur(14px) saturate(210%) brightness(1.1);
-}
-:root[data-theme='day'] {
-  --lg-rim-grad: linear-gradient(135deg, rgba(255, 255, 255, 1) 0%, rgba(255, 255, 255, 0.5) 18%, rgba(30, 30, 40, 0.08) 45%, rgba(30, 30, 40, 0.06) 60%, rgba(255, 255, 255, 0.7) 100%);
-}
-@media (prefers-reduced-transparency: reduce) {
-  html:not(.glass-lite) .glass, html:not(.glass-lite) .vp-panel, html:not(.glass-lite) .vp-strip, html:not(.glass-lite) .mv-audio {
-    -webkit-backdrop-filter: none; backdrop-filter: none; background-image: none; background-color: rgba(44, 46, 56, 0.94);
-  }
-}

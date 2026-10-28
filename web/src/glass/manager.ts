@@ -1,0 +1,288 @@
+// Liquid Glass for every floating surface of the media app. One manager, no per-component wiring: any element matching GLASS_SEL gets
+//   - a computed specular rim (a hairline lit from the top left, sized to that element) as the top layer of its background (--gl-spec), and
+//   - in Chromium, its own displacement filter (Snell-law bezel map, 3-channel dispersion) through an inline backdrop-filter: url(#filter) ....
+// Ported from the evsiu dashboard (src/ui/glass/manager.ts, v12 "Clear" pass); the CSS side lives in styles/glass.css and reads the attributes below.
+//   data-gl="lens"   Chromium, filter live: the backdrop is bent at the bezel, the interior stays sharp
+//   data-gl="clear"  frost + rim only (Safari / iPad / Firefox, and every element that did not win a lens slot)
+//   (no attribute)   flat: html.glass-lite (TV / low end), reduced transparency, forced colours: the CSS flat fill, this module does nothing
+// Performance rules (no per-frame work anywhere in this file):
+//   - maps are built once per size (LRU cache) and only after the size has been stable for a moment;
+//   - at most MAX_LENS filtered elements and MAX_LENS_PX filtered pixels are live at once, chosen by priority among the elements on screen
+//     (overlays > player chrome > bars > segmented controls > chips); the rest keep the frost + rim;
+//   - an element over a playing video (inside .vp) must be small (the backdrop is re-filtered every video frame);
+//   - an element inside another glass element never gets a filter of its own (a nested backdrop only sees its parent).
+import { detectTier, dispUrl, specUrl, type GlassTier } from './lens';
+
+const GROUPS: string[] = [
+  // 0 overlays: sheets, menus, modals, toasts
+  '.modal, .actions-menu, .season-menu, .top-search-sheet, .about-sheet, .reauth-sheet, .program-sheet, .toast',
+  // 1 player chrome
+  '.vp-panel, .vp-bottom, .vp-strip, .vp-back, .mv-audio, .vol-track-wrap',
+  // 2 bars and floating buttons
+  '.tabbar, .phonebar, .route-back, .icon-btn.glass, .page-find.glass',
+  // 3 segmented controls
+  '.sg-rail, .sg-seg, .gp-seg, .glass-seg',
+  // 4 chips and buttons on cards
+  '.chip:not(.on), .btn:not(.btn-primary):not(.btn-capsule), .sg-day:not(.on)',
+];
+export const GLASS_SEL = GROUPS.join(', ');
+
+/** Most filtered elements live at once, and the most filtered pixels (an element's own area counts once). */
+export const MAX_LENS = 10;
+export const MAX_LENS_PX = 360_000;
+/** One element above this stays frost + rim (a pixel map costs more than the effect earns); over a playing video the bar is lower. */
+const MAX_AREA = 260_000;
+const MAX_AREA_VIDEO = 180_000;
+/** Peak refraction at the rim as a share of the bezel width (the dashboard's Clear value). */
+const SHIFT = 1.0;
+const DISPERSION = 0.05;
+const FALLOFF = 1.45;
+
+type Rec = {
+  el: HTMLElement; prio: number; W: number; H: number; R: number; B: number; key: string;
+  vis: boolean; nested: boolean; timer: number; mode: '' | 'clear' | 'lens'; id: string;
+};
+const recs = new Map<HTMLElement, Rec>();
+const cache = new Map<string, { disp: string; spec: string }>();
+let host: SVGDefsElement | null = null;
+let seq = 0;
+let tier: GlassTier = 'flat';
+let io: IntersectionObserver | null = null;
+let ro: ResizeObserver | null = null;
+let allocRaf = 0;
+
+function ensureHost(): SVGDefsElement {
+  if (host?.isConnected) return host;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  svg.setAttribute('width', '0');
+  svg.setAttribute('height', '0');
+  svg.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden;pointer-events:none';
+  host = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+  svg.appendChild(host);
+  document.body.appendChild(svg);
+  return host;
+}
+
+function filterMarkup(id: string, W: number, H: number, shift: number, href: string): string {
+  const sc = 2 * shift, D = DISPERSION;
+  return `<filter id="${id}" filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}" color-interpolation-filters="sRGB">
+<feImage href="${href}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none" result="map"/>
+<feDisplacementMap in="SourceGraphic" in2="map" scale="${(sc * (1 + D)).toFixed(2)}" xChannelSelector="R" yChannelSelector="G" result="dR"/>
+<feColorMatrix in="dR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="cR"/>
+<feDisplacementMap in="SourceGraphic" in2="map" scale="${sc.toFixed(2)}" xChannelSelector="R" yChannelSelector="G" result="dG"/>
+<feColorMatrix in="dG" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="cG"/>
+<feDisplacementMap in="SourceGraphic" in2="map" scale="${(sc * (1 - D)).toFixed(2)}" xChannelSelector="R" yChannelSelector="G" result="dB"/>
+<feColorMatrix in="dB" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="cB"/>
+<feBlend in="cR" in2="cG" mode="screen" result="rg"/><feBlend in="rg" in2="cB" mode="screen"/></filter>`;
+}
+
+/** The lens: the element's own displacement filter first (the backdrop bent at the bezel), then the CSS material (blur, saturate, brightness) from glass.css.
+ *  Set inline so it beats every rule in the cascade and is never inherited by a glass element nested inside this one. Chromium only (never applied elsewhere). */
+const lensFilter = (id: string) => `url(#${id}) blur(var(--gl-blur, 3px)) saturate(var(--lg-sat)) brightness(var(--lg-bri))`;
+
+/** The element's corner radius in px (999px pills, 50% circles and plain lengths), clamped to what fits. */
+function radiusOf(el: HTMLElement, W: number, H: number): number {
+  const raw = getComputedStyle(el).borderTopLeftRadius.split(' ')[0] || '0';
+  let r = parseFloat(raw) || 0;
+  if (raw.endsWith('%')) r = (r / 100) * Math.min(W, H);
+  return Math.max(2, Math.min(r || 14, W / 2, H / 2));
+}
+
+const themeGain = () => (document.documentElement.dataset.theme === 'day' ? 1 : 0.8);
+
+function inVideo(el: HTMLElement): boolean {
+  return !!el.closest('.vp, .multiview');
+}
+
+// ---- measuring: size -> rim image (cached) ----
+function measure(r: Rec) {
+  const el = r.el;
+  if (!el.isConnected) return;
+  const W = Math.round(el.offsetWidth), H = Math.round(el.offsetHeight);
+  if (!W || !H) {
+    if (r.W) { r.W = 0; r.H = 0; r.key = ''; clearEl(r); queueAlloc(); }
+    return;
+  }
+  const R = radiusOf(el, W, H), B = Math.max(8, Math.min(28, Math.min(W, H) / 2));
+  const key = `${W}x${H}r${Math.round(R)}b${Math.round(B)}g${themeGain()}`;
+  r.nested = !!el.parentElement?.closest(GLASS_SEL);
+  if (key === r.key) { queueAlloc(); return; }
+  r.W = W; r.H = H; r.R = R; r.B = B; r.key = key;
+  const dpr = Math.min(2, Math.ceil(window.devicePixelRatio || 1));
+  const sk = `s${dpr}${key}`;
+  let c = cache.get(sk);
+  if (!c) {
+    c = { spec: specUrl(W, H, dpr, R, themeGain()), disp: '' };
+    cache.set(sk, c);
+    if (cache.size > 80) cache.delete(cache.keys().next().value as string);
+  }
+  el.style.setProperty('--gl-spec', `url(${c.spec})`);
+  if (r.mode === 'lens') r.mode = 'clear'; // size changed: the filter must be rebuilt by the next allocation
+  queueAlloc();
+}
+
+function clearEl(r: Rec) {
+  r.el.style.removeProperty('backdrop-filter');
+  r.el.style.removeProperty('--gl-spec');
+  r.el.removeAttribute('data-gl');
+  if (r.id) host?.querySelector('#' + r.id)?.remove();
+  r.id = ''; r.mode = '';
+}
+
+// ---- allocation: who gets a live filter (runs on changes only, never per frame) ----
+function queueAlloc() {
+  if (allocRaf) return;
+  allocRaf = requestAnimationFrame(() => { allocRaf = 0; allocate(); });
+}
+
+function allocate() {
+  if (tier === 'flat') return;
+  const cand: Rec[] = [];
+  for (const r of recs.values()) {
+    if (!r.key) continue;
+    // every measured element carries the rim (clear); lens is a privilege
+    if (r.mode === '') { r.el.dataset.gl = 'clear'; r.mode = 'clear'; }
+    if (tier === 'lens' && r.vis && !r.nested && r.W * r.H <= (inVideo(r.el) ? MAX_AREA_VIDEO : MAX_AREA)) cand.push(r);
+  }
+  cand.sort((a, b) => a.prio - b.prio);
+  const win = new Set<Rec>();
+  let px = 0;
+  for (const r of cand) {
+    const a = r.W * r.H;
+    if (win.size >= MAX_LENS) break;
+    if (px + a > MAX_LENS_PX) continue;
+    win.add(r); px += a;
+  }
+  for (const r of recs.values()) {
+    if (!r.key) continue;
+    if (win.has(r)) {
+      if (r.mode === 'lens') continue;
+      const sk = `s${Math.min(2, Math.ceil(window.devicePixelRatio || 1))}${r.key}`;
+      const c = cache.get(sk);
+      if (!c) continue;
+      if (!c.disp) c.disp = dispUrl(r.W, r.H, r.R, r.B, FALLOFF);
+      const id = r.id || `lgm${++seq}`;
+      const defs = ensureHost();
+      defs.querySelector('#' + id)?.remove();
+      defs.insertAdjacentHTML('beforeend', filterMarkup(id, r.W, r.H, r.B * SHIFT, c.disp));
+      r.id = id;
+      r.el.style.setProperty('backdrop-filter', lensFilter(id));
+      r.el.dataset.gl = 'lens';
+      r.mode = 'lens';
+    } else if (r.mode === 'lens') {
+      r.el.style.removeProperty('backdrop-filter');
+      r.el.dataset.gl = 'clear';
+      if (r.id) host?.querySelector('#' + r.id)?.remove();
+      r.id = ''; r.mode = 'clear';
+    }
+  }
+  const html = document.documentElement.dataset;
+  html.glassTier = tier;
+  html.glassLens = String(win.size);
+}
+
+// ---- lifecycle ----
+function priorityOf(el: HTMLElement): number {
+  for (let i = 0; i < GROUPS.length; i++) if (el.matches(GROUPS[i])) return i;
+  return GROUPS.length;
+}
+
+function schedule(r: Rec, soon: boolean) {
+  if (r.timer) clearTimeout(r.timer);
+  // the first measure is immediate; resizes wait until the size settles (width transitions fire the observer every frame)
+  r.timer = window.setTimeout(() => { r.timer = 0; measure(r); }, soon ? 0 : 110);
+}
+
+function attach(el: HTMLElement) {
+  if (recs.has(el)) return;
+  const r: Rec = { el, prio: priorityOf(el), W: 0, H: 0, R: 0, B: 0, key: '', vis: true, nested: false, timer: 0, mode: '', id: '' };
+  recs.set(el, r);
+  io?.observe(el);
+  ro?.observe(el);
+  if (tier !== 'flat') schedule(r, true);
+}
+
+function detach(r: Rec) {
+  if (r.timer) clearTimeout(r.timer);
+  io?.unobserve(r.el);
+  ro?.unobserve(r.el);
+  if (r.id) host?.querySelector('#' + r.id)?.remove();
+  recs.delete(r.el);
+}
+
+function sweep() {
+  for (const r of [...recs.values()]) if (!r.el.isConnected) detach(r);
+}
+
+function retier() {
+  const t = detectTier();
+  const rebuilt = t !== tier;
+  tier = t;
+  document.documentElement.dataset.glassTier = t;
+  if (t === 'flat') {
+    for (const r of recs.values()) { if (r.timer) clearTimeout(r.timer); r.key = ''; clearEl(r); }
+    document.documentElement.dataset.glassLens = '0';
+    return;
+  }
+  if (rebuilt) {
+    for (const r of recs.values()) { r.key = ''; r.mode = ''; r.el.removeAttribute('data-gl'); r.el.style.removeProperty('backdrop-filter'); if (r.id) host?.querySelector('#' + r.id)?.remove(); r.id = ''; }
+  }
+  for (const r of recs.values()) schedule(r, true);
+}
+
+/** Mount once (main.tsx imports ./boot). Returns the stop function. Re-reads the tier when glass-lite / layout-tv / theme change. */
+export function startGlass(): () => void {
+  tier = detectTier();
+  document.documentElement.dataset.glassTier = tier;
+  io = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((es) => {
+    let changed = false;
+    for (const e of es) { const r = recs.get(e.target as HTMLElement); if (r && r.vis !== e.isIntersecting) { r.vis = e.isIntersecting; changed = true; } }
+    if (changed) queueAlloc();
+  }, { rootMargin: '80px' });
+  ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver((es) => {
+    for (const e of es) { const r = recs.get(e.target as HTMLElement); if (r && tier !== 'flat') schedule(r, !r.key); }
+  });
+
+  const added = new Set<HTMLElement>();
+  let scanRaf = 0;
+  const flush = () => {
+    scanRaf = 0;
+    sweep();
+    for (const n of added) {
+      if (!n.isConnected) continue;
+      if (n.matches(GLASS_SEL)) attach(n);
+      n.querySelectorAll<HTMLElement>(GLASS_SEL).forEach(attach);
+    }
+    added.clear();
+  };
+  const mo = new MutationObserver((ms) => {
+    for (const m of ms) m.addedNodes.forEach((n) => { if (n instanceof HTMLElement) added.add(n); });
+    if (!scanRaf) scanRaf = requestAnimationFrame(flush);
+  });
+  mo.observe(document.body, { childList: true, subtree: true });
+  added.add(document.body);
+  flush();
+
+  // glass-lite, layout-tv, the forced mode and the theme live on <html>
+  const reread = new MutationObserver((ms) => {
+    // a theme change re-draws every rim (its brightness depends on the theme); a tier change (glass-lite, layout-tv, forced mode) rebuilds everything
+    if (detectTier() !== tier) return retier();
+    if (ms.some((m) => m.attributeName === 'data-theme')) for (const r of recs.values()) { r.key = ''; if (tier !== 'flat') schedule(r, true); }
+  });
+  reread.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-glass-force', 'data-theme'] });
+  const mqs = ['(prefers-reduced-transparency: reduce)', '(prefers-contrast: more)', '(forced-colors: active)'].map((q) => matchMedia(q));
+  const onMq = () => retier();
+  mqs.forEach((m) => m.addEventListener?.('change', onMq));
+  retier();
+
+  return () => {
+    mo.disconnect(); reread.disconnect(); io?.disconnect(); ro?.disconnect();
+    mqs.forEach((m) => m.removeEventListener?.('change', onMq));
+    if (scanRaf) cancelAnimationFrame(scanRaf);
+    if (allocRaf) cancelAnimationFrame(allocRaf);
+    for (const r of [...recs.values()]) { clearEl(r); detach(r); }
+    host?.parentElement?.remove(); host = null;
+  };
+}
