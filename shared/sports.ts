@@ -339,3 +339,15 @@ export function channelsForLeague<T extends ChanLike>(league: League, channels: 
   const rank = { game: 0, airing: 1, league: 2 } as const;
   return [...out.values()].sort((a, b) => rank[a.why] - rank[b.why] || Number(!!airing(b.c)) - Number(!!airing(a.c)) || a.c.name.localeCompare(b.c.name)).slice(0, 24);
 }
+
+// ---------- Formula 1 season analytics (round 29): Jolpica (Ergast successor) through the BFF ----------
+export interface F1Driver { id: string; code: string; name: string; team: string; color: string; points: number; wins: number; podiums: number; /** cumulative points after each completed round */ progression: number[] }
+export interface F1Result { pos: string; grid: number; driver: string; code: string; team: string; color: string; time: string; fastest?: string; points: number; status: string; /** places gained from the grid (negative = lost) */ delta: number }
+export interface F1Season {
+  season: string;
+  rounds: { round: number; name: string; short: string; date: string; circuit: string; country: string; done: boolean }[];
+  drivers: F1Driver[];
+  /** the latest completed race, in finishing order */
+  last?: { round: number; name: string; circuit: string; locality: string; date: string; results: F1Result[] };
+  constructors: { name: string; color: string; points: number; wins: number }[];
+}

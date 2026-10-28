@@ -214,6 +214,11 @@ function LeagueBody({ league }: { league: League }) {
             {streamable.length > 0 && <span className="lg-pill">{streamable.length} on your channels</span>}
           </div>
         </div>
+        {league.id === 'f1' && (
+          <Focusable className="chip lg-f1" onEnter={() => nav('/sports/f1')} testId="league-f1" label="Season analytics">
+            <Icon name="sports" size={16} /> Season analytics
+          </Focusable>
+        )}
         <Focusable className="chip icon lg-spoil" onEnter={() => setSettings({ ...settings, spoilerFree: !settings.spoilerFree })} testId="spoiler-toggle" selected={!settings.spoilerFree} label={settings.spoilerFree ? 'Scores hidden. Show scores' : 'Scores shown. Hide scores'}>
           <Icon name="eye" size={18} />
           <span className="sp-tool-label">{settings.spoilerFree ? 'Scores hidden' : 'Scores shown'}</span>

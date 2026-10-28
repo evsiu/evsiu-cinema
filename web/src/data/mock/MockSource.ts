@@ -8,8 +8,8 @@ import vttEs from '../../assets/media/reel.es.vtt?url';
 import supEn from '../../assets/media/reel.en.sup?url';
 import assEn from '../../assets/media/reel.en.ass?url';
 import { allowedForProfile, applyFilters, isOnNas } from '../../../../shared/filters';
-import { mockLeaders, mockPlayerPage, mockTeamPage, mockGameDetail, mockScoreboard, mockSportsNews, mockStandings } from './sportsHub';
-import type { GameDetail, TeamPage, PlayerPage, Scoreboard, SportNewsItem, Standings, LeagueLeaders } from '../../../../shared/sports';
+import { mockF1Season, mockLeaders, mockPlayerPage, mockTeamPage, mockGameDetail, mockScoreboard, mockSportsNews, mockStandings } from './sportsHub';
+import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, Standings, LeagueLeaders } from '../../../../shared/sports';
 import { GENRES, genreById } from '../../../../shared/genres';
 import { resumeDecision } from '../../../../shared/resume';
 import { becauseYouWatchedRow, collectionRows, filterRowsForProfile, leavingSoonRow, myListRow, pickHero, preparingRow, similarTitles, type ContinueEntry } from '../../../../shared/rows';
@@ -622,6 +622,10 @@ export class MockSource implements CinemaSource {
   async getPlayerPage(league: string, id: string): Promise<PlayerPage> {
     await this.lat();
     return mockPlayerPage(league, id);
+  }
+  async getF1Season(): Promise<F1Season> {
+    await this.lat();
+    return mockF1Season();
   }
   async getTeamPage(league: string, id: string): Promise<TeamPage> {
     await this.lat();

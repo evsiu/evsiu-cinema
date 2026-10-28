@@ -134,7 +134,7 @@ export function mockLeaders(leagueId: string): LeagueLeaders {
 }
 
 // ---------- game page demo ----------
-import type { GameDetail, LeaderPair, StatPair, TimelineItem } from '../../../../shared/sports';
+import type { F1Season, GameDetail, LeaderPair, StatPair, TimelineItem } from '../../../../shared/sports';
 
 const NAMES = ['J. Okafor', 'M. Lind', 'T. Halvorsen', 'D. Ferrante', 'K. Moreau', 'A. Tanaka', 'R. Castellan', 'P. Novak', 'E. Duarte', 'S. Whitfield', 'B. Brandt', 'C. Alvarez'];
 
@@ -250,5 +250,24 @@ export function mockPlayerPage(leagueId: string, id: string, now = Date.now()): 
     awards: [{ name: 'All-Star', count: '3x' }, { name: 'All-League 1st Team', count: '2x' }],
     note: { headline: `${name} posted ${games[0]!.n} points over the weekend`, text: 'A steady stretch continues for the guard.' },
     news: [], next: { id: '900001', start: new Date(now + 86400_000).toISOString(), opp: pool.find((t) => t !== team)![0], home: true, broadcast: 'EVS' },
+  };
+}
+
+
+// ---- Formula 1 season (round 29) ----
+export function mockF1Season(): F1Season {
+  const teams: [string, string][] = [['Mercedes', '#27f4d2'], ['Ferrari', '#e8002d'], ['Red Bull', '#3671c6'], ['McLaren', '#ff8000'], ['Aston Martin', '#229971'], ['Williams', '#64c4ff']];
+  const names: [string, string][] = [['Kimi Antonelli', 'ANT'], ['Charles Leclerc', 'LEC'], ['Max Verstappen', 'VER'], ['Lewis Hamilton', 'HAM'], ['Lando Norris', 'NOR'], ['George Russell', 'RUS'], ['Oscar Piastri', 'PIA'], ['Fernando Alonso', 'ALO']];
+  const rounds = Array.from({ length: 12 }, (_, i) => ({ round: i + 1, name: `Round ${i + 1} Grand Prix`, short: `R${i + 1} GP`, date: `2026-0${(i % 9) + 1}-1${i % 9}`, circuit: 'Mock Circuit', country: 'Mockland', done: i < 9 }));
+  const drivers = names.map(([name, code], k) => {
+    let run = 0;
+    const progression = Array.from({ length: 9 }, (_, r) => (run += Math.max(0, 25 - ((k * 3 + r * (k % 3 + 1)) % 22))));
+    const t = teams[k % teams.length]!;
+    return { id: code.toLowerCase(), code, name, team: t[0], color: t[1], points: run, wins: Math.max(0, 5 - k), podiums: Math.max(1, 8 - k), progression };
+  }).sort((a, b) => b.points - a.points);
+  return {
+    season: '2026', rounds, drivers,
+    last: { round: 9, name: 'Mock Grand Prix', circuit: 'Mock Circuit', locality: 'Mocktown, Mockland', date: '2026-09-19', results: drivers.map((d, i) => ({ pos: String(i + 1), grid: ((i * 5 + 3) % 8) + 1, driver: d.name, code: d.code, team: d.team, color: d.color, time: i === 0 ? '1:35:16.650' : `+${(i * 6.4).toFixed(3)}`, fastest: i === 2 ? '1:39.086' : undefined, points: [25, 18, 15, 12, 10, 8, 6, 4][i] ?? 0, status: 'Finished', delta: ((i * 5 + 3) % 8) + 1 - (i + 1) })) },
+    constructors: teams.map(([name, color], i) => ({ name, color, points: 300 - i * 41, wins: Math.max(0, 5 - i) })),
   };
 }

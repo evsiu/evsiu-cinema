@@ -23,6 +23,7 @@ import { clientIp, inAny, networkOf, RateLimiter } from './ratelimit';
 import { ProfileAdmin, renderAvatarPng } from './profiles';
 import { IptvOrg, iptvConfigFromEnv } from './iptvorg';
 import { EspnSports } from './espn';
+import { F1Source } from './f1';
 import { leagueById } from '../../shared/sports';
 import { SwrCache } from '../../shared/swr';
 import { KeepTagSync } from './keeptag';
@@ -493,6 +494,11 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (!leagueById(l) || !/^\d{1,12}$/.test(String(req.query.id ?? ''))) throw new HttpError(400, 'Unknown player');
     if (!sportsOk(req)) throw new HttpError(403, 'Not available on this profile');
     return espn.player(l, String(req.query.id)).catch(() => { throw new HttpError(502, 'This player is unavailable right now'); });
+  });
+  const f1 = new F1Source(new SwrCache(), egress);
+  app.get(API.sportsF1, async (req) => {
+    if (!sportsOk(req)) throw new HttpError(403, 'Not available on this profile');
+    return f1.season().catch(() => { throw new HttpError(502, 'Formula 1 data is unavailable right now'); });
   });
   app.get<{ Querystring: { league?: string } }>(API.sportsLeaders, async (req) => {
     const l = String(req.query.league ?? '');
