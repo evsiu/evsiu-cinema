@@ -45,7 +45,7 @@ describe('helpers', () => {
     expect(releaseDates({})).toBeUndefined();
   });
 
-  it('extra videos: YouTube only, valid keys, no duplicates, no trailers, teasers first', () => {
+  it('extra videos: YouTube only, valid keys, no duplicates, all types incl. trailers, teasers first', () => {
     const v = extraVideos({ relatedVideos: [
       { site: 'YouTube', key: 'aaaaaaaaaaa', name: 'Trailer', type: 'Trailer' },
       { site: 'YouTube', key: 'bbbbbbbbbbb', name: 'Clip 1', type: 'Clip' },
@@ -55,7 +55,7 @@ describe('helpers', () => {
       { site: 'YouTube', key: 'bad key', name: 'Bad', type: 'Clip' },
       { site: 'YouTube', key: 'eeeeeeeeeee', name: 'BTS', type: 'Behind the Scenes' },
     ] });
-    expect(v.map((x) => x.name)).toEqual(['Teaser', 'Clip 1', 'BTS']);
+    expect(v.map((x) => x.name)).toEqual(['Trailer', 'Teaser', 'Clip 1', 'BTS']);
   });
 });
 

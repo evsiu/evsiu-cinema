@@ -814,9 +814,11 @@ export class LiveCatalog {
       let jfId = idx.get(`${pid.kind}:${pid.tmdbId}`);
       if (pid.kind === 'movie') {
         const d = (await detailP) as SeerrMovieDetails;
-        trailerFromDetail = this.noteTrailer('movie', pid.tmdbId, d.relatedVideos) ?? undefined;
+        // Seerr asks TMDB in one language: when it found nothing to show, ask TMDB itself (every clip the title has)
+        const rv = pickTrailer(d.relatedVideos ?? []) ? d.relatedVideos : ((await this.tmdbVideos('movie', pid.tmdbId)) ?? d.relatedVideos);
+        trailerFromDetail = this.noteTrailer('movie', pid.tmdbId, rv) ?? undefined;
         facts = titleFacts('movie', d);
-        videos = extraVideos(d);
+        videos = extraVideos({ ...d, relatedVideos: rv }, trailerFromDetail?.key);
         const cert = d.releases?.results?.find((r) => r.iso_3166_1 === 'US')?.release_dates?.find((x) => x.certification)?.certification;
         base = { ...fromSeerr({ ...d, mediaType: 'movie', genreIds: d.genres?.map((g) => g.id) }, jfId ?? d.mediaInfo?.jellyfinMediaId ?? undefined), cert: cert || undefined, runtimeMin: d.runtime };
         cast = (d.credits?.cast ?? []).slice(0, 20).map((c) => ({ personId: tmdbPersonId(c.id), name: c.name, role: c.character ?? '', department: 'Acting', photo: tmdbImg('w185', c.profilePath) ?? { kind: 'proc', seed: String(c.id), label: c.name, variant: 'person' } }));
@@ -830,17 +832,21 @@ export class LiveCatalog {
         base = { ...base, jellyfinId: jfId ?? base.jellyfinId };
       } else {
         const d = (await detailP) as SeerrTvDetails;
-        trailerFromDetail = this.noteTrailer('tv', pid.tmdbId, d.relatedVideos) ?? undefined;
+        // Seerr asks TMDB in one language: when it found nothing to show, ask TMDB itself (every clip the title has)
+        const rv = pickTrailer(d.relatedVideos ?? []) ? d.relatedVideos : ((await this.tmdbVideos('tv', pid.tmdbId)) ?? d.relatedVideos);
+        trailerFromDetail = this.noteTrailer('tv', pid.tmdbId, rv) ?? undefined;
         facts = titleFacts('show', d);
-        videos = extraVideos(d);
+        videos = extraVideos({ ...d, relatedVideos: rv }, trailerFromDetail?.key);
         const cert = d.contentRatings?.results?.find((r) => r.iso_3166_1 === 'US')?.rating;
         base = { ...fromSeerr({ ...d, mediaType: 'tv', genreIds: d.genres?.map((g) => g.id) }, jfId ?? d.mediaInfo?.jellyfinMediaId ?? undefined), cert, runtimeMin: d.episodeRunTime?.[0] };
         cast = (d.credits?.cast ?? []).slice(0, 20).map((c) => ({ personId: tmdbPersonId(c.id), name: c.name, role: c.character ?? '', department: 'Acting', photo: tmdbImg('w185', c.profilePath) ?? { kind: 'proc', seed: String(c.id), label: c.name, variant: 'person' } }));
         crew = (d.createdBy ?? []).map((c) => ({ personId: tmdbPersonId(c.id), name: c.name, role: 'Creator', department: 'Directing', photo: tmdbImg('w185', c.profilePath) ?? { kind: 'proc', seed: String(c.id), label: c.name, variant: 'person' } }));
         tagline = d.tagline || undefined;
         if (!jfId) {
-          const seasons = (d.seasons ?? []).filter((x) => x.seasonNumber > 0).slice(0, 12);
-          const full = await Promise.all(seasons.map((x) => this.cs!.season(pid.tmdbId, x.seasonNumber, s.seerrUserId).catch(() => x)));
+          // every season (The Simpsons has 38), fetched a few at a time
+          const seasons = (d.seasons ?? []).filter((x) => x.seasonNumber > 0);
+          const full: typeof seasons = [];
+          for (let i = 0; i < seasons.length; i += 6) full.push(...(await Promise.all(seasons.slice(i, i + 6).map((x) => this.cs!.season(pid.tmdbId, x.seasonNumber, s.seerrUserId).catch(() => x)))));
           seerrSeasons = full.map((x) => ({
             number: x.seasonNumber,
             name: x.name ?? `Season ${x.seasonNumber}`,

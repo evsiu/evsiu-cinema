@@ -86,19 +86,20 @@ export function titleFacts(kind: 'movie' | 'show', d: DetailLike): TitleFacts {
   return facts;
 }
 
-const VIDEO_TYPES = new Set(['Teaser', 'Clip', 'Featurette', 'Behind the Scenes', 'Bloopers', 'Opening Credits']);
+const VIDEO_TYPES = new Set(['Trailer', 'Teaser', 'Clip', 'Featurette', 'Behind the Scenes', 'Bloopers', 'Opening Credits']);
 
-/** YouTube videos other than the trailer (which has its own button): teasers, clips, featurettes, behind the scenes */
-export function extraVideos(d: DetailLike): TitleVideo[] {
-  const seen = new Set<string>();
+/** every YouTube video TMDB lists for the title (other trailers, teasers, clips, featurettes, behind the scenes…), except the one the
+ *  Trailer button / preview already plays (`skipKey`) */
+export function extraVideos(d: DetailLike, skipKey?: string): TitleVideo[] {
+  const seen = new Set<string>(skipKey ? [skipKey] : []);
   const out: TitleVideo[] = [];
   for (const v of d.relatedVideos ?? []) {
     if (v.site !== 'YouTube' || !v.key || !/^[A-Za-z0-9_-]{11}$/.test(v.key) || !v.name || !VIDEO_TYPES.has(v.type ?? '') || seen.has(v.key)) continue;
     seen.add(v.key);
     out.push({ key: v.key, name: v.name.slice(0, 120), type: v.type as TitleVideo['type'] });
   }
-  const rank: Record<string, number> = { Teaser: 0, Clip: 1, Featurette: 2, 'Behind the Scenes': 3, Bloopers: 4, 'Opening Credits': 5 };
-  return out.sort((a, b) => rank[a.type]! - rank[b.type]!).slice(0, 12);
+  const rank: Record<string, number> = { Trailer: 0, Teaser: 1, Clip: 2, Featurette: 3, 'Behind the Scenes': 4, Bloopers: 5, 'Opening Credits': 6 };
+  return out.sort((a, b) => rank[a.type]! - rank[b.type]!).slice(0, 60);
 }
 
 /** "$160M", "$1.2B" */

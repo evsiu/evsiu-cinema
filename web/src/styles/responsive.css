@@ -27,12 +27,13 @@
 .main { padding-left: max(0px, env(safe-area-inset-left)); padding-right: max(0px, env(safe-area-inset-right)); }
 @media (max-width: 760px) { .main { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); } }
 
-/* Movies / Shows action bar on a phone: chips on one row (they scroll if they must), the page search on its own full-width line */
+/* Movies / Shows action bar on a phone: ONE line — the page search takes the room, the three tools shrink to icons */
 @media (max-width: 760px) {
-  .catalog .kind-actions { display: flex; flex-wrap: wrap; overflow: visible; width: auto; gap: 0.5rem; padding: 0.5rem; border-radius: 1.4rem; }
-  .kind-actions .seg { white-space: nowrap; flex: 0 0 auto; }
-  .kind-actions .page-find { flex: 1 1 100%; width: 100%; }
-  .kind-actions .kind-nomatch { flex: 1 1 100%; font-size: 0.9rem; }
+  .catalog .kind-actions { display: flex; flex-wrap: nowrap; overflow: visible; width: auto; align-items: center; gap: 0.4rem; padding: 0.4rem; border-radius: 999px; }
+  .kind-actions .seg { flex: 0 0 auto; white-space: nowrap; min-width: 2.6rem; justify-content: center; padding-left: 0.7rem; padding-right: 0.7rem; }
+  .kind-actions .seg .seg-label { display: none; }
+  .kind-actions .page-find { order: -1; flex: 1 1 0; width: auto; min-width: 0; }
+  .kind-actions .kind-nomatch { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 }
 
 /* ---- round 32: one Back control on every sub-screen ---- */

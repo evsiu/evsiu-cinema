@@ -712,7 +712,7 @@ function Details({ t, profileKids }: { t: TitleDetail; profileKids: boolean }) {
   ];
   return (
     <FocusSection focusKey="DETAILS" className="details-grid info-grid" row>
-      {cols.map((c, i) => (
+      {cols.map((c, i) => (c.some(([, v]) => v) ? (
         <Focusable key={i} as="div" className="details-col" focusKey={`DETAILS-${i}`}>
           {c.filter(([, v]) => v).map(([k, v]) => (
             <div key={k} className="info-pair">
@@ -721,7 +721,7 @@ function Details({ t, profileKids }: { t: TitleDetail; profileKids: boolean }) {
             </div>
           ))}
         </Focusable>
-      ))}
+      ) : null))}
       {t.facts && <Facts t={t} />}
       <Focusable as="div" className="details-col mono source-col" focusKey="DETAILS-3">
         <h3>On your NAS</h3>
@@ -763,14 +763,16 @@ function Facts({ t }: { t: TitleDetail }) {
   const shown = rows.filter(([, v]) => v);
   return (
     <>
-      <Focusable as="div" className="details-col facts-col" focusKey="DETAILS-facts" testId="title-facts">
-        {shown.map(([k, v]) => (
-          <div key={k} className="info-pair">
-            <h3>{k}</h3>
-            <p>{v}</p>
-          </div>
-        ))}
-      </Focusable>
+      {shown.length > 0 && (
+        <Focusable as="div" className="details-col facts-col" focusKey="DETAILS-facts" testId="title-facts">
+          {shown.map(([k, v]) => (
+            <div key={k} className="info-pair">
+              <h3>{k}</h3>
+              <p>{v}</p>
+            </div>
+          ))}
+        </Focusable>
+      )}
       {(f.keywords.length > 0 || (!tv && (f.imdbId || f.homepage))) && (
         <FocusSection focusKey="DETAILS-tags" className="facts-tags" row testId="title-keywords">
           {f.keywords.map((k, i) => (

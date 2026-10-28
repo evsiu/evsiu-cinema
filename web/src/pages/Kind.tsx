@@ -55,20 +55,14 @@ export function KindPage({ kind }: { kind: TitleKind }) {
   return (
     <CatalogView data={shown ?? data} kicker={label} heroKey={`HERO-${kind}`} testId={`page-${kind}`} enter={!skel} tail={q ? undefined : <CollectionLanes page={kind} pageRows={data.rows} />}>
       <FocusSection focusKey={`KIND-${kind}-actions`} className="kind-actions sg-seg glass-seg" row>
-        <Focusable className="seg" onEnter={() => nav(`/browse?kind=${kind}`)} testId="browse-all">
-          <Icon name="grid" size={18} /> Browse all {label.toLowerCase()}
+        <Focusable className="seg" onEnter={() => nav(`/browse?kind=${kind}`)} testId="browse-all" label={`Browse all ${label.toLowerCase()}`}>
+          <Icon name="grid" size={18} /> <span className="seg-label">Browse all {label.toLowerCase()}</span>
         </Focusable>
-        <Focusable className="seg" onEnter={() => nav(`/browse?kind=${kind}&where=nas`)}>
-          <span className="avail avail-ready">
-            <span className="avail-mark" />
-          </span>{' '}
-          On your NAS
-        </Focusable>
-        <Focusable className="seg" onEnter={() => nav(`/browse?kind=${kind}&is4k=1`)}>
+        <Focusable className="seg" onEnter={() => nav(`/browse?kind=${kind}&is4k=1`)} label="Only 4K" testId={`kind-${kind}-4k`}>
           4K
         </Focusable>
         <Focusable className="seg" onEnter={() => nav(`/browse?kind=${kind}&language=any`)} testId={`kind-${kind}-language`} label="Filter by language">
-          <Icon name="filter" size={18} /> Language
+          <Icon name="filter" size={18} /> <span className="seg-label">Language</span>
         </Focusable>
         <PageFind value={find} onChange={setFind} placeholder={kind === 'movie' ? 'Search movies' : 'Search TV shows'} focusKey={`KIND-${kind}-find`} testId={`kind-${kind}-find`} scope={noMatches ? (kind === 'movie' ? 'movie' : 'show') : undefined} />
         {noMatches && <span className="muted kind-nomatch" role="status">Nothing here matches — press Enter to search all {label.toLowerCase()}</span>}

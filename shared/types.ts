@@ -252,7 +252,7 @@ export interface TitleFacts {
 export interface TitleVideo {
   key: string;
   name: string;
-  type: 'Teaser' | 'Clip' | 'Featurette' | 'Behind the Scenes' | 'Bloopers' | 'Opening Credits';
+  type: 'Trailer' | 'Teaser' | 'Clip' | 'Featurette' | 'Behind the Scenes' | 'Bloopers' | 'Opening Credits';
 }
 
 export interface TitleDetail extends TitleSummary {

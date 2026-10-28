@@ -200,3 +200,9 @@
 .sw-more { cursor: pointer; white-space: nowrap; opacity: .85; }
 .sw-more:hover, .sw-more.focused { opacity: 1; }
 .sw-card { width: clamp(15rem, 22vw, 19rem); }
+
+/* phone / narrow tablet: the Sports title and its tools never push the page wider than the screen */
+@media (max-width: 900px) {
+  .sp-titlebar { flex-wrap: wrap; align-items: flex-start; }
+  .sp-tools { flex-wrap: wrap; max-width: 100%; }
+}
