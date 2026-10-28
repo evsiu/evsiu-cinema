@@ -2143,11 +2143,25 @@ export class LiveCatalog {
     return ref;
   }
 
+  /** TMDB's own /videos list (every language that matters); undefined without a read token or when TMDB doesn't answer */
+  private async tmdbVideos(kind: 'movie' | 'tv', id: number): Promise<SeerrMovieDetails['relatedVideos'] | undefined> {
+    const token = this.cfg.tmdbReadToken;
+    if (!token) return undefined;
+    try {
+      const r = await fetch(`${this.cfg.tmdbApiBase}/${kind}/${id}/videos?include_video_language=en,null`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+      if (!r.ok) return undefined;
+      const j = (await r.json()) as { results?: { key?: string; name?: string; type?: string; site?: string; size?: number }[] };
+      return (j.results ?? []).map((v) => ({ key: v.key, name: v.name, type: v.type, site: v.site, size: v.size }));
+    } catch {
+      return undefined;
+    }
+  }
+
   /** what is known without asking anyone (Home rows / hero): a local trailer first, else TMDB's */
   private knownTrailer(kind: 'movie' | 'tv', tmdbId: number, jellyfinId?: string): TrailerRef | undefined {
     if (jellyfinId && this.localTrailers.has(jellyfinId)) return { kind: 'local', name: 'Trailer' };
     const e = this.trailers.get(`${kind}:${tmdbId}`);
-    return e && Date.now() - e.at < 7 * 86_400_000 ? e.ref ?? undefined : undefined;
+    return e && Date.now() - e.at < (e.ref ? 7 * 86_400_000 : 6 * 3_600_000) ? e.ref ?? undefined : undefined;
   }
 
   /**
@@ -2178,12 +2192,16 @@ export class LiveCatalog {
     }
     if (!ref && tmdb && this.seerr) {
       const known = this.trailers.get(`${tmdb.kind}:${tmdb.id}`);
-      if (known && Date.now() - known.at < 7 * 86_400_000) ref = known.ref;
+      if (known && Date.now() - known.at < (known.ref ? 7 * 86_400_000 : 6 * 3_600_000)) ref = known.ref;
       else {
         const { kind: k, id: n } = tmdb;
-        ref = await this.cache.get(`trailer:${k}:${n}`, 7 * 86_400_000, async () => {
+        ref = await this.cache.get(`trailer2:${k}:${n}`, 7 * 86_400_000, async () => {
           const d = k === 'movie' ? await this.seerr!.movie(n) : await this.seerr!.tv(n);
-          return this.noteTrailer(k, n, d.relatedVideos ?? []);
+          let vids = d.relatedVideos ?? [];
+          // Seerr asks TMDB in one language, so a title whose clips are tagged otherwise comes back empty: ask TMDB itself
+          // (English, untagged and the server's language) before concluding there is nothing to preview
+          if (!pickTrailer(vids)) vids = (await this.tmdbVideos(k, n)) ?? vids;
+          return this.noteTrailer(k, n, vids);
         });
       }
     }

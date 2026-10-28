@@ -762,13 +762,17 @@ export class PreviewService {
     const t = r.trailer;
     if (!t) return { kind: 'none' };
     if (t.kind === 'local') return { kind: 'local' };
-    return isYouTubeKey(t.key) ? { kind: 'youtube', key: t.key } : { kind: 'none' };
+    if (!isYouTubeKey(t.key)) return { kind: 'none' };
+    // the main clip can't be opened (private / blocked / removed): the next one TMDB lists for the title
+    let key = t.key;
+    if (this.resolver.state(key) === 'failed') key = (t.alts ?? []).find((k) => isYouTubeKey(k) && this.resolver.state(k) !== 'failed') ?? key;
+    return { kind: 'youtube', key };
   }
   private keyCached(s: Session, kind: string, id: string): Promise<{ kind: 'youtube' | 'local' | 'none'; key?: string }> {
     // per profile kind (kids rules differ); the trailer lookup itself is cached 7 days in the catalog
     const k = `${s.profile.isKids ? `k${s.profile.maxCert ?? ''}` : 'a'}:${kind}:${id}`;
     const hit = this.keys.get(k);
-    if (hit && Date.now() - hit.at < 10 * 60_000) return Promise.resolve(hit.key === null ? { kind: 'none' } : hit.key === '' ? { kind: 'local' } : { kind: 'youtube', key: hit.key });
+    if (hit && Date.now() - hit.at < 10 * 60_000 && !(hit.key && this.resolver.state(hit.key) === 'failed')) return Promise.resolve(hit.key === null ? { kind: 'none' } : hit.key === '' ? { kind: 'local' } : { kind: 'youtube', key: hit.key });
     return this.trailerOf(s, kind, id).then((r) => {
       if (this.keys.size > 5000) this.keys.delete(this.keys.keys().next().value as string);
       this.keys.set(k, { key: r.kind === 'youtube' ? r.key! : r.kind === 'local' ? '' : null, at: Date.now() });

@@ -164,6 +164,8 @@ export interface TrailerRef {
   kind: 'local' | 'youtube';
   key?: string;
   name?: string;
+  /** other YouTube clips of the title, best first: tried when the key can't be opened */
+  alts?: string[];
 }
 
 /**

@@ -191,7 +191,10 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
       const focused = document.querySelector('[data-focused="true"]');
       // only a D-pad / keyboard user's focus down in the rows holds the preview back; a stale highlight left on a tile (touch, mouse) must not
       const focusElsewhere = !!focused && !root.current?.contains(focused) && !onBar(focused) && document.documentElement.classList.contains('kbd');
-      if (!cur || !onScreen.current || document.hidden || (focusElsewhere && !byPointer)) return;
+      if (!cur) return;
+      // not on screen / tab hidden right now: look again shortly, so a slide that came up meanwhile still gets its preview
+      if (!onScreen.current || document.hidden) return void schedule(1500, byPointer);
+      if (focusElsewhere && !byPointer) return;
       pvStartedAt.current = performance.now();
       setPvFor(cur.id);
       setPreview(true);

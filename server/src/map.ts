@@ -37,11 +37,21 @@ export function parsePersonId(id: string): { src: 'tmdb'; tmdbId: number } | { s
  * the user's language (falling back to English), so "official, English, newest" can only be approximated by name and
  * TMDB's own order (which lists newest first within a type).
  */
-export function pickTrailer(videos: { key?: string; name?: string; type?: string; site?: string; size?: number }[] | undefined): { kind: 'youtube'; key: string; name?: string } | undefined {
+export function pickTrailer(videos: { key?: string; name?: string; type?: string; site?: string; size?: number }[] | undefined): { kind: 'youtube'; key: string; name?: string; alts?: string[] } | undefined {
   const yt = (videos ?? []).filter((v) => v.site === 'YouTube' && !!v.key && /^[A-Za-z0-9_-]{6,20}$/.test(v.key));
-  const rank = (v: (typeof yt)[number]) => (v.type === 'Trailer' ? 0 : v.type === 'Teaser' ? 1 : 9) * 10 + (/official/i.test(v.name ?? '') ? 0 : 1) * 2 + ((v.size ?? 0) >= 1080 ? 0 : 1);
-  const best = yt.filter((v) => v.type === 'Trailer' || v.type === 'Teaser').map((v, i) => ({ v, r: rank(v) * 100 + i })).sort((a, b) => a.r - b.r)[0]?.v;
-  return best ? { kind: 'youtube', key: best.key!, name: best.name || undefined } : undefined;
+  // a Trailer, else a Teaser, else whatever TMDB has (Clip, Featurette, Behind the Scenes, Opening Credits, Bloopers, untyped)
+  const TYPE: Record<string, number> = { Trailer: 0, Teaser: 1, Clip: 2, Featurette: 3, 'Behind the Scenes': 4, 'Opening Credits': 5, Bloopers: 6 };
+  const rank = (v: (typeof yt)[number]) => (TYPE[v.type ?? ''] ?? 7) * 10 + (/official/i.test(v.name ?? '') ? 0 : 1) * 2 + ((v.size ?? 0) >= 1080 ? 0 : 1);
+  const seen = new Set<string>();
+  const sorted = yt
+    .map((v, i) => ({ v, r: rank(v) * 100 + i }))
+    .sort((a, b) => a.r - b.r)
+    .map((x) => x.v)
+    .filter((v) => (seen.has(v.key!) ? false : (seen.add(v.key!), true)));
+  const best = sorted[0];
+  if (!best) return undefined;
+  const alts = sorted.slice(1, 4).map((v) => v.key!);
+  return { kind: 'youtube', key: best.key!, name: best.name || undefined, ...(alts.length ? { alts } : {}) };
 }
 
 /** a TMDB image path ("/abc.jpg"); Seerr sometimes hands over a full URL (".../t/p/original//abc.jpg") — keep only the file */

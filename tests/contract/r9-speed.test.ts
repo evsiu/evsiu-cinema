@@ -286,15 +286,18 @@ describe('trailers', () => {
   });
 
   it('pickTrailer: YouTube Trailer over Teaser, "Official" first, then the larger size; nothing without a trailer', () => {
-    expect(pickTrailer(FAKE_VIDEOS)).toEqual({ kind: 'youtube', key: 'Official001', name: 'Official Trailer' });
+    expect(pickTrailer(FAKE_VIDEOS)).toMatchObject({ kind: 'youtube', key: 'Official001', name: 'Official Trailer', alts: ['FanCut00001', 'TeaserAAAA1', 'Featurette1'] });
     expect(pickTrailer([FAKE_VIDEOS[0], FAKE_VIDEOS[1]])).toMatchObject({ key: 'TeaserAAAA1' });
-    expect(pickTrailer([FAKE_VIDEOS[0]])).toBeUndefined();
+    // no trailer or teaser: whatever TMDB has (clip > featurette > behind the scenes), best first; nothing at all → nothing
+    expect(pickTrailer([FAKE_VIDEOS[0]])).toMatchObject({ key: 'Featurette1' });
+    expect(pickTrailer([{ key: 'BTSbtsbts01', type: 'Behind the Scenes', site: 'YouTube' }, { key: 'ClipClip0001', type: 'Clip', site: 'YouTube' }])).toMatchObject({ key: 'ClipClip0001', alts: ['BTSbtsbts01'] });
+    expect(pickTrailer([])).toBeUndefined();
     expect(pickTrailer([{ key: 'x', site: 'Vimeo', type: 'Trailer' }])).toBeUndefined();
   });
 
   it('the title page carries the trailer: YouTube from Seerr when the NAS has no local one', async () => {
     const t = (await s.app.inject({ method: 'GET', url: '/api/title/movie/tmdb-movie-900001', headers: H(sid) })).json() as TitleDetail;
-    expect(t.trailer).toEqual({ kind: 'youtube', key: 'Official001', name: 'Official Trailer' });
+    expect(t.trailer).toMatchObject({ kind: 'youtube', key: 'Official001', name: 'Official Trailer' });
   });
 
   it('a Jellyfin local trailer wins (title page and /api/trailer, by NAS id or TMDB id)', async () => {
@@ -329,7 +332,7 @@ describe('trailers', () => {
     const all = [...h.hero, ...h.rows.flatMap((r) => r.items.map((i) => i.title))];
     const ms = all.filter((t) => t.tmdbId === 900001);
     expect(ms.length).toBeGreaterThan(0);
-    for (const m of ms) expect(m.trailer).toEqual({ kind: 'youtube', key: 'Official001', name: 'Official Trailer' });
+    for (const m of ms) expect(m.trailer).toMatchObject({ kind: 'youtube', key: 'Official001', name: 'Official Trailer' });
   });
 });
 
