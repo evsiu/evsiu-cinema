@@ -1142,7 +1142,8 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     return () => clearTimeout(id);
   }, [segType]);
   const outro = session.segments.find((s) => s.type === 'Outro');
-  const nearEnd = session.next && (outro ? t >= outro.startSec : dur - t < 15);
+  // the card opens when the credits start (the Outro marker); without one, ~90 s before the end (at most 12 % of a short episode)
+  const nearEnd = session.next && (outro ? t >= outro.startSec : dur > 0 && dur - t < Math.min(90, dur * 0.12));
 
   // ---- pre-warm the next episode once the viewer has settled in (90 s, or half of a very short one); only matters
   // when it isn't on the NAS yet ----
@@ -1887,15 +1888,16 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
         </FocusSection>
       )}
 
-      {segment && segment.type !== 'Commercial' && !resumePrompt && (
+      {segment && segment.type !== 'Commercial' && !resumePrompt && countdown === null && (
         <FocusSection focusKey="SKIP" className="vp-skip-wrap">
           <SkipButton segment={segment} onSkip={() => seekTo(segment.endSec)} />
         </FocusSection>
       )}
 
       {countdown !== null && session.next && (
-        <FocusSection focusKey="NEXT" className="vp-next glass glass-dark" testId="next-card">
-          <Art image={session.next.still} className="vp-next-art" w={320} />
+        <FocusSection focusKey="NEXT" className="vp-next" testId="next-card">
+          <Art image={session.next.still} className="vp-next-art" w={640} />
+          <div className="vp-next-shade" />
           <div className="vp-next-meta">
             <span className="kicker">Next episode in {countdown}s</span>
             <span className="vp-next-title">{session.next.label}</span>
