@@ -85,6 +85,14 @@
 .tp-pl img, .tp-pl .ph { width: 48px; height: 48px; border-radius: 50%; object-fit: cover; object-position: top; background: rgba(255,255,255,.1); flex: none; display: grid; place-items: center; font-weight: 800; font-size: .85rem; }
 .tp-pl b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .tp-pl small { opacity: .65; }
 
+/* team form */
+.tp-form { display: flex; gap: 8px; align-items: flex-end; overflow-x: auto; padding: 4px 2px 2px; }
+.tp-fcol { flex: 1 0 44px; display: grid; justify-items: center; gap: 4px; animation: sp-rise .45s calc(var(--i) * 40ms) both; }
+.tp-fbar { height: 84px; width: 100%; display: flex; align-items: flex-end; } .tp-fbar i { display: block; width: 100%; border-radius: 8px 8px 3px 3px; transform-origin: bottom; animation: tp-grow .7s calc(var(--i) * 40ms + .1s) both cubic-bezier(.2,.8,.2,1); }
+.tp-fcol.w i { background: linear-gradient(#5ee08a, #2a9d58); } .tp-fcol.l i { background: linear-gradient(#ff8a8a, #c24444); } .tp-fcol.t i { background: #888; }
+.tp-fcol b { font-size: .8rem; } .tp-fcol.w b { color: #5ee08a; } .tp-fcol.l b { color: #ff8a8a; } .tp-fcol small { font-size: .66rem; opacity: .6; }
+@keyframes tp-grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+
 @media (max-width: 720px) {
   .pp-id { flex-direction: column; text-align: center; gap: 14px; } .pp-body { padding: 0 16px 60px; } .pp-bio { justify-content: center; }
   .pp-face { width: 132px !important; height: 132px !important; } .pp-bars { gap: 4px; }

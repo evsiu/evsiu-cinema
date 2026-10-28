@@ -93,3 +93,16 @@ test('phone width: the player page stacks and stays inside the screen', async ({
   await shot(page, 'player-phone');
   await ctx.close();
 });
+
+test('team page: with scores shown, a form panel draws the last results as W/L bars', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/settings');
+  await page.getByTestId('setting-spoilerFree').click(); // Hidden → Shown
+  await page.goto('/sports/team/nba/BOS');
+  await expect(page.getByTestId('team-page')).toBeVisible();
+  const form = page.getByTestId('tp-form');
+  await expect(form).toBeVisible();
+  expect(await form.locator('.tp-fcol').count()).toBeGreaterThan(1);
+  await page.waitForTimeout(1000);
+  await shot(page, 'team-form');
+});

@@ -6,11 +6,38 @@ import { useApp, useData } from '../app/context';
 import { Icon } from '../components/Icon';
 import { ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
-import { leagueById, teamKey, type SportGame } from '../../../shared/sports';
+import { leagueById, teamKey, type SportGame, type SportSide } from '../../../shared/sports';
 import { Badge } from './sportsHub';
 import { playerPath } from './PlayerPage';
 import '../styles/sports2.css';
 import '../styles/sports.css';
+
+type Mine = (g: SportGame) => SportSide | undefined;
+const num = (v?: string | number) => Number.parseFloat(String(v ?? '')) || 0;
+/** form (W/L dots, oldest to newest) and the point margin of each of the last games as bars */
+function FormPanel({ games, mine }: { games: SportGame[]; mine: Mine }) {
+  const rows = games.map((g) => {
+    const m = mine(g);
+    const o = g.sides?.find((s) => s !== m);
+    return { id: g.id, win: m?.winner === true, loss: m?.winner === false, margin: m && o ? num(m.score) - num(o.score) : 0, opp: o?.short ?? '' };
+  });
+  const max = Math.max(1, ...rows.map((r) => Math.abs(r.margin)));
+  const w = rows.filter((r) => r.win).length;
+  return (
+    <section className="gp-panel tp-wide" data-testid="tp-form">
+      <h3>Form · last {rows.length}: {w}–{rows.length - w}</h3>
+      <div className="tp-form" role="img" aria-label={`Last ${rows.length} results, ${w} wins`}>
+        {rows.map((r, i) => (
+          <div key={r.id} className={`tp-fcol ${r.win ? 'w' : r.loss ? 'l' : 't'}`} style={{ ['--i' as string]: i }}>
+            <div className="tp-fbar"><i style={{ height: `${Math.max(6, (Math.abs(r.margin) / max) * 100)}%` }} /></div>
+            <b>{r.win ? 'W' : r.loss ? 'L' : 'T'}</b>
+            <small>{r.opp}</small>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 export function TeamPage() {
   const { league: lid = '', id = '' } = useParams();
@@ -84,6 +111,7 @@ export function TeamPage() {
         </div>
       </header>
       <div className="tp-body">
+        {!hide && done.length > 1 && <FormPanel games={[...done].reverse().slice(-12)} mine={mine} />}
         {!!data.teamStats?.length && (
           <section className="gp-panel tp-wide" data-testid="tp-stats">
             <h3>Season numbers{data.coach ? ` · Coach ${data.coach}` : ''}</h3>
