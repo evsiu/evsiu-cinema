@@ -85,3 +85,28 @@ test('autoplay next episode starts by itself (no loader left, no press needed); 
   await page.getByTestId('vp-prev').click();
   await expect(page).toHaveURL(/episode=s-lowtide-s1e2/);
 });
+
+test('the next-episode countdown really counts down and hands over; panels sit above the play bar', async ({ page }) => {
+  await page.goto('/profiles?mockSpeed=6');
+  await page.evaluate(() => localStorage.clear());
+  await page.goto('/profiles?mockSpeed=6');
+  await page.getByTestId('profile-edison').click();
+  await expect(page.getByTestId('home')).toBeVisible();
+  await page.goto('/play/s-lowtide?episode=s-lowtide-s1e4&restart=1');
+  await expect(page.getByTestId('video')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (window as any).__evsiuPlayer?.video.currentTime ?? 0), { timeout: 30_000 }).toBeGreaterThan(1);
+  // the language panel never overlaps the control bar
+  await page.mouse.move(500, 500);
+  await page.getByText('Language').first().click();
+  const panel = page.locator('.vp-panel').first();
+  await expect(panel).toBeVisible();
+  const [pb, bt] = await Promise.all([panel.boundingBox(), page.locator('.vp-bottom').boundingBox()]);
+  expect(pb!.y + pb!.height).toBeLessThanOrEqual(bt!.y + 1);
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => { (window as any).__evsiuPlayer.video.currentTime = 52.5; });
+  const card = page.getByTestId('next-card');
+  await expect(card).toContainText('Next episode in');
+  const first = Number(/in (\d+)s/.exec((await card.textContent()) ?? '')?.[1]);
+  await expect.poll(async () => Number(/in (\d+)s/.exec((await card.textContent().catch(() => '')) ?? '')?.[1] ?? 99), { timeout: 8000 }).toBeLessThan(first - 1);
+  await expect(page).toHaveURL(/episode=s-lowtide-s1e5/, { timeout: 25_000 });
+});

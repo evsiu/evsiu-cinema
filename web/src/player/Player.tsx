@@ -1191,15 +1191,24 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     if (!nearEnd || !settings.autoplayNext || dismissedNext.current || countdown !== null || sleep?.kind === 'episode') return;
     setCountdown(10);
   }, [nearEnd, settings.autoplayNext, countdown, sleep]);
+  // seeking back out of the credits closes the card (and re-arms it for the next time the credits start)
+  useEffect(() => {
+    if (!nearEnd && countdown !== null) {
+      setCountdown(null);
+      dismissedNext.current = false;
+    }
+  }, [nearEnd, countdown]);
   useEffect(() => {
     if (countdown === null) return;
     if (countdown <= 0) {
       playNext(true);
       return;
     }
+    // keyed on the number itself: the player re-renders many times a second (time updates), and a timer that was torn down and
+    // re-armed by every render never reached its second
     const id = setTimeout(() => setCountdown((c) => (c === null ? null : c - 1)), 1000);
     return () => clearTimeout(id);
-  }); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [countdown]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- Watch Together (SyncPlay) ----
   useEffect(() => {
