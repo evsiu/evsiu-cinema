@@ -193,6 +193,14 @@ export function segmentsFrom(s: MediaSegmentDto[]): MediaSegment[] {
     .map((x) => ({ type: x.Type as MediaSegment['type'], startSec: ticksToSec(x.StartTicks), endSec: ticksToSec(x.EndTicks) }));
 }
 
+/** a subtitle track's name without the file format Jellyfin appends ("English - SubRip" → "English"); Forced / SDH / Default stay */
+const SUB_FORMAT = /^(subrip|srt|ass|ssa|substation alpha|advanced substation alpha|pgs|pgssub|hdmv pgs|vobsub|dvdsub|dvd subtitle|webvtt|vtt|mov_text|text|subtitle|subtitles|microdvd|sami|ttml|dvb_subtitle|dvbsub|unknown)$/i;
+export function subtitleLabel(displayTitle: string | null | undefined, language?: string | null): string {
+  const parts = (displayTitle ?? '').split(' - ').map((x) => x.trim()).filter((x) => x && !SUB_FORMAT.test(x));
+  const label = parts.join(' - ');
+  return label || (language && language !== 'und' ? language : 'Subtitles');
+}
+
 export function tracksFrom(it: BaseItemDto | undefined, streams: NonNullable<BaseItemDto['MediaStreams']>, streamUrl: (deliveryUrl: string) => string, msId?: string): { audio: Track[]; subs: Track[] } {
   const audio: Track[] = [];
   const subs: Track[] = [];
@@ -205,9 +213,14 @@ export function tracksFrom(it: BaseItemDto | undefined, streams: NonNullable<Bas
       // pattern so the player can switch tracks without a new PlaybackInfo
       const ext = format === 'pgs' ? 'pgssub' : format === 'ass' ? codec : 'vtt'; // StreamInfo.cs: Stream.{profile Format}
       const url = s.DeliveryUrl ? streamUrl(s.DeliveryUrl) : format !== 'burn-in' && it?.Id && msId ? streamUrl(`/Videos/${it.Id}/${msId}/Subtitles/${s.Index ?? 0}/0/Stream.${ext}`) : undefined;
-      subs.push({ index: s.Index ?? 0, label: s.DisplayTitle ?? s.Language ?? 'Subtitles', language: s.Language ?? 'und', codec: s.Codec ?? undefined, isDefault: s.IsDefault ?? false, url, format });
+      subs.push({ index: s.Index ?? 0, label: subtitleLabel(s.DisplayTitle, s.Language), language: s.Language ?? 'und', codec: s.Codec ?? undefined, isDefault: s.IsDefault ?? false, url, format });
     }
   }
+  // two tracks that now read the same ("English", "English"): number them so they can still be told apart
+  const seen = new Map<string, number>();
+  for (const t of subs) seen.set(t.label, (seen.get(t.label) ?? 0) + 1);
+  const n = new Map<string, number>();
+  for (const t of subs) if ((seen.get(t.label) ?? 0) > 1) t.label = `${t.label} ${n.set(t.label, (n.get(t.label) ?? 0) + 1).get(t.label)}`;
   return { audio, subs };
 }
 

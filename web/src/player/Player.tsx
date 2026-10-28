@@ -811,11 +811,34 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     wantPlay.current = true;
     ensurePlaying('play');
   };
+  const awaitingReady = useRef(false);
   const holdsPlayback = () => holdPaused || adHold.current || adBreakRef.current || casting;
   const ensurePlaying = (why: string) => {
     const el = video.current;
     if (!el || !wantPlay.current || !mounted.current || !el.paused || el.ended || holdsPlayback()) return;
     if (document.visibilityState !== 'visible' && why !== 'visible') return;
+    // the start-up loop (iOS Safari / native HLS): a play() while the header is loading or a seek to the resume point is in flight
+    // gets aborted by that seek ("pause"), the recovery plays again into the next seek, and so on — pause, play, pause, play at the
+    // very beginning. So wait for the element to be able to play (canplay / seeked) and play ONCE, without counting it as a retry.
+    if (el.seeking || el.readyState < 2) {
+      if (!awaitingReady.current) {
+        awaitingReady.current = true;
+        const go = () => {
+          if (el.seeking || el.readyState < 2) return;
+          for (const n of ['canplay', 'seeked', 'loadeddata']) el.removeEventListener(n, go);
+          clearTimeout(readyTimer);
+          awaitingReady.current = false;
+          ensureRef.current('ready');
+        };
+        for (const n of ['canplay', 'seeked', 'loadeddata']) el.addEventListener(n, go);
+        // never wait forever: after 8 s the normal retry rules take over
+        const readyTimer = setTimeout(() => {
+          for (const n of ['canplay', 'seeked', 'loadeddata']) el.removeEventListener(n, go);
+          awaitingReady.current = false;
+        }, 8000);
+      }
+      return;
+    }
     const now = Date.now();
     autoResumes.current = autoResumes.current.filter((x) => now - x < 10_000);
     // something keeps pausing it (another app owns the audio, the OS): stop fighting after a few tries and show the play button
