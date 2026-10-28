@@ -2017,7 +2017,7 @@ html.kbd .vp-btn.is-focused {
   right: var(--gutter);
   bottom: calc(var(--vp-bh, 10rem) + 3rem);
   z-index: 6;
-  width: min(36rem, 46vw);
+  width: min(22rem, 30vw);
   aspect-ratio: 16/9;
   border-radius: var(--radius-lg);
   overflow: hidden;
@@ -2045,12 +2045,12 @@ html.kbd .vp-btn.is-focused {
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
-  padding: 1rem 1.2rem 1.1rem;
+  padding: 0.8rem 0.9rem 0.9rem;
   color: #f5f1ea;
 }
 .vp-next-title {
   font-family: var(--font-display);
-  font-size: 1.3rem;
+  font-size: 1.05rem;
   text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
 }
 .vp-next-actions {
@@ -2335,7 +2335,7 @@ html.kbd .vp-opt.is-focused {
   .vp-next {
     bottom: calc(var(--vp-bh, 8rem) + 1.4rem);
     right: 12px;
-    width: min(22rem, calc(100% - 24px));
+    width: min(17rem, calc(100% - 24px));
   }
   .vp-panel {
     bottom: 9.5rem;
@@ -2929,3 +2929,10 @@ html.kbd .remote-btn.is-focused {
 @media (prefers-reduced-motion: reduce) { .ad-bar span { transition: none; } }
 
 .vp-adtick { position: absolute; top: -3px; bottom: -3px; width: 3px; margin-left: -1px; border-radius: 2px; background: #f5c542; pointer-events: none; z-index: 2; }
+
+/* next-episode card: compact controls so the picture stays the subject */
+.vp-next-actions .btn {
+  height: 2.5rem;
+  padding: 0 0.9rem;
+  font-size: 0.9rem;
+}

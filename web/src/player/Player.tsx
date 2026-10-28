@@ -1142,8 +1142,10 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     return () => clearTimeout(id);
   }, [segType]);
   const outro = session.segments.find((s) => s.type === 'Outro');
-  // the card opens when the credits start (the Outro marker); without one, ~90 s before the end (at most 12 % of a short episode)
-  const nearEnd = session.next && (outro ? t >= outro.startSec : dur > 0 && dur - t < Math.min(90, dur * 0.12));
+  // the card opens when the credits start: the Outro marker, else a chapter named credits / end, else the last 40 s
+  // (at most 10 % of a short episode)
+  const creditsAt = outro?.startSec ?? session.chapters.find((c) => /credit|outro|end\b/i.test(c.name) && c.startSec > dur * 0.8)?.startSec;
+  const nearEnd = session.next && dur > 0 && (creditsAt !== undefined ? t >= creditsAt : dur - t < Math.min(40, dur * 0.1));
 
   // ---- pre-warm the next episode once the viewer has settled in (90 s, or half of a very short one); only matters
   // when it isn't on the NAS yet ----
