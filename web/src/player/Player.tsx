@@ -844,6 +844,27 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     };
   }, [session]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ---- media event trace: what the element did just before a pause, so a pause nobody asked for can be told from a stall ----
+  const trace = useRef<string[]>([]);
+  const lastStall = useRef(0);
+  const sessionAt = useRef(Date.now());
+  useEffect(() => {
+    const v = video.current;
+    if (!v) return;
+    sessionAt.current = Date.now();
+    const t0 = Date.now();
+    const names = ['loadstart', 'loadedmetadata', 'canplay', 'playing', 'waiting', 'stalled', 'seeking', 'seeked', 'pause', 'play', 'ratechange', 'emptied', 'suspend', 'error'];
+    const on = (e: Event) => {
+      if (e.type === 'waiting' || e.type === 'stalled' || e.type === 'seeking' || e.type === 'seeked' || e.type === 'emptied' || e.type === 'loadstart') lastStall.current = Date.now();
+      trace.current.push(`${((Date.now() - t0) / 1000).toFixed(1)} ${e.type} t=${v.currentTime.toFixed(1)} rs=${v.readyState}${v.paused ? ' P' : ''}`);
+      if (trace.current.length > 24) trace.current.shift();
+    };
+    for (const n of names) v.addEventListener(n, on);
+    return () => {
+      for (const n of names) v.removeEventListener(n, on);
+    };
+  }, [session]);
+
   // ---- play / hold for resume prompt or pre-buffer ----
   useEffect(() => {
     const v = video.current!;
@@ -1667,11 +1688,23 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     pause: (pv: HTMLVideoElement) => {
       const now = Date.now();
       autoResumes.current = autoResumes.current.filter((x) => now - x < 15_000);
-      if (!holdPaused && !adHold.current && !adBreakRef.current && !pv.ended && !pv.seeking && started.current && !casting && document.visibilityState === 'visible' && now - intent.current > 1500 && autoResumes.current.length < 3 && pv.currentTime > 0.5 && (!pv.duration || pv.duration - pv.currentTime > 1.5)) {
-        autoResumes.current.push(now);
-        breadcrumb('unexpected-pause', { t: pv.currentTime, ready: pv.readyState });
-        void pv.play().catch(() => undefined);
-        return;
+      const askedFor = now - intent.current <= 1500 || holdPaused || adHold.current || adBreakRef.current || pv.ended || pv.seeking || casting || document.visibilityState !== 'visible' || !started.current;
+      const nearEnd = !!pv.duration && pv.duration - pv.currentTime <= 1.5;
+      // only a pause the BROWSER made because the picture ran dry (or right after a seek / a fresh stream) is put right by itself; a pause with
+      // plenty of data buffered came from somewhere else (the OS, another app, a headset) — fighting it makes the element flip pause ↔ play
+      const stall = pv.readyState < 3 || now - lastStall.current < 2500 || now - sessionAt.current < 6000;
+      if (!askedFor && !nearEnd && pv.currentTime > 0.5) {
+        if (stall && autoResumes.current.length < 3) {
+          autoResumes.current.push(now);
+          breadcrumb('unexpected-pause', { t: pv.currentTime, ready: pv.readyState, trace: trace.current.slice(-8).join(' | ') });
+          // not inside the pause event itself: let the element settle, then play on unless somebody paused it meanwhile
+          setTimeout(() => {
+            const el = video.current;
+            if (el && el.paused && mounted.current && Date.now() - intent.current > 1500 && !adBreakRef.current && !adHold.current) void el.play().catch(() => undefined);
+          }, 350);
+          return;
+        }
+        breadcrumb('foreign-pause', { t: pv.currentTime, ready: pv.readyState, stall, tries: autoResumes.current.length, trace: trace.current.slice(-10).join(' | ') });
       }
       setPlaying(false);
       setControls(true);
