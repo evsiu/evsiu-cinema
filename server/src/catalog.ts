@@ -1309,6 +1309,10 @@ export class LiveCatalog {
     }
     const src = info.MediaSources?.[0];
     if (!src?.Id || !info.PlaySessionId) throw new HttpError(502, 'Jellyfin returned no playable media source');
+    if (!isLive && item.Type !== BaseItemKind.TvChannel) {
+      // which audio track was asked for and which one Jellyfin put in the stream URL (one line per Play)
+      console.warn('[play-audio]', JSON.stringify({ item: itemId, askIndex: o.audioIndex ?? null, askLang: o.audioLang ?? null, sessionLang: s.audioLanguage ?? null, picked: audioChoice?.index ?? null, sent: audioIndex ?? null, urlIndex: /[?&]AudioStreamIndex=(\d+)/i.exec(src.TranscodingUrl ?? '')?.[1] ?? null, direct: !!(src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl)), cached: !!cached }));
+    }
     if (!cached && !isLive && src.SupportsDirectPlay && !src.TranscodingUrl) this.pbCache.set(pbKey, info);
     // stream URLs carry an opaque play token (bound to this user, item and play session), never the session id
     const direct = src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl);
