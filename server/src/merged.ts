@@ -250,7 +250,7 @@ export class MergedCatalog {
   /** a persisted chart: used until its refresh time (Tuesday's new week), like a fetched one */
   restoreNetflix(snap: unknown): void {
     const n = snap as { data?: OfficialLists<SeerrMedia> | null; refreshAt?: number } | null;
-    if (!this.nf && n?.data && Array.isArray(n.data.films) && typeof n.refreshAt === 'number') this.nf = { data: n.data, refreshAt: n.refreshAt };
+    if (!this.nf && n?.data && Array.isArray(n.data.films) && n.data.films.length >= 8 && Array.isArray(n.data.tv) && n.data.tv.length >= 8 && typeof n.refreshAt === 'number') this.nf = { data: n.data, refreshAt: n.refreshAt };
   }
 
   private async tsv(url: string): Promise<string> {
@@ -267,7 +267,7 @@ export class MergedCatalog {
     const onNetflix = await this.netflixPopularKeys().catch(() => new Set<string>());
     const match = (es: NetflixEntry[], ranked = true) =>
       Promise.all(es.map(async (e) => {
-        const c = await this.match(e, week.week, onNetflix);
+        const c = await this.match(e, week.week, onNetflix).catch(() => null);
         return c && ranked ? { ...c, chartRank: e.rank } : c;
       }));
     const [films, tv, nonEn] = await Promise.all([match(week.films), match(week.tv), g ? match([...g.filmsNonEn, ...g.tvNonEn], false) : Promise.resolve([])]);
@@ -290,10 +290,12 @@ export class MergedCatalog {
    * preferring one that's on Netflix and whose date fits the season label and chart week; cached 30 days.
    */
   match(e: NetflixEntry, week?: string, onService: Set<string> = new Set()): Promise<Candidate<SeerrMedia> | null> {
-    return this.cache.get(`cat:match:${netflixKey(e)}|${e.season ?? ''}`, CATALOG_TTL.titleMatch, async () => {
+    return this.cache.get(`cat:match2:${netflixKey(e)}|${e.season ?? ''}`, CATALOG_TTL.titleMatch, async () => {
       const q = splitSeason(e.title).title;
-      const page = await this.seerr.search(q).catch(() => null);
+      // a failed or empty search throws (and so is NOT cached for 30 days): a Seerr hiccup used to leave holes in the chart
+      const page = await this.seerr.search(q);
       const results = (page?.results ?? []).filter(isMedia);
+      if (!results.length) throw new Error(`no TMDB results for "${q}"`);
       const hit = matchTitle(
         { ...e, week },
         results.map((r) => ({
