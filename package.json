@@ -26,7 +26,7 @@
     "validate:catalog": "VALIDATE_REPORT=1 vitest run tests/unit/round8-catalog-rows.test.ts",
     "bench:server": "tsx scripts/serverbench.ts --out bench-results/server-after.json",
     "bench:images": "tsx scripts/imagebench.ts",
-    "prepare": "sh scripts/install-hooks.sh",
+    "prepare": "[ -f scripts/install-hooks.sh ] && sh scripts/install-hooks.sh || true",
     "release": "node scripts/release.mjs"
   },
   "dependencies": {
