@@ -790,7 +790,12 @@ export function useFocusDwell(root: { current: HTMLElement | null }, ms: number,
     el?.addEventListener('pointerleave', leave);
     // initial focus lands a moment after mount
     const first = setTimeout(check, 120);
+    // focus can land later than that (the page data arrives after mount): re-check on every focus change and a slow poll
+    document.addEventListener('focusin', onKey, true);
+    const poll = setInterval(check, 500);
     return () => {
+      clearInterval(poll);
+      document.removeEventListener('focusin', onKey, true);
       clearTimeout(timer);
       clearTimeout(first);
       window.removeEventListener('keydown', onKey, true);

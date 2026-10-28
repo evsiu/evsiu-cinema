@@ -519,6 +519,16 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   // seek bar: how far ahead is buffered (fractions of the bar), the pointer's hover position, and the live channel's seekable window
   const [buf, setBuf] = useState<{ a: number; b: number }[]>([]);
   const [hoverAt, setHoverAt] = useState<number | null>(null);
+  // trickplay sheets that have finished loading (never draw a box for one that hasn't, or that failed)
+  const [sheetsLoaded, setSheetsLoaded] = useState<Set<string>>(() => new Set());
+  const sheetsAsked = useRef(new Set<string>());
+  const loadSheet = (url: string) => {
+    if (sheetsAsked.current.has(url)) return;
+    sheetsAsked.current.add(url);
+    const im = new Image();
+    im.onload = () => setSheetsLoaded((p) => new Set(p).add(url));
+    im.src = url;
+  };
   const [win, setWin] = useState<{ a: number; b: number } | null>(null);
   // the loading orbs stay up until a picture is actually moving (not just until the session exists), and return on a stall
   const [shown, setShown] = useState(false);
@@ -1142,6 +1152,23 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     const ep = title?.seasons?.flatMap((s) => s.episodes).find((e) => e.id === session.next!.episodeId);
     if (title && ep && ep.availability.state !== 'ready') source.prewarm(title, 'next-episode', { episodeId: ep.id, season: ep.season });
   }, [t, dur, session.next, title, source]);
+
+  // ---- warm the next episode's stream (already on the NAS, or fetched by the pre-warm above and now ready): in the last
+  // third / last 3 minutes the server builds its session and the first playlist bytes are pulled, so "Next" and autoplay start
+  // from warm caches — the same path serves a Usenet-backed (NzbDav) episode once its mount is ready ----
+  const warmedStream = useRef('');
+  useEffect(() => {
+    const nx = session.next;
+    if (!nx || dur <= 0 || warmedStream.current === nx.episodeId) return;
+    if (!(t >= dur * 0.66 || dur - t < 180)) return;
+    const ep = title?.seasons?.flatMap((s) => s.episodes).find((e) => e.id === nx.episodeId);
+    if (!ep || ep.availability.state !== 'ready') return;
+    warmedStream.current = nx.episodeId;
+    void source
+      .startPlayback(session.titleId, { episodeId: ep.id, startSec: 0, lane: session.lane })
+      .then((s2) => fetch(s2.url, { headers: { Range: 'bytes=0-65535' }, cache: 'no-store' }).then((r) => r.body?.cancel?.()))
+      .catch(() => undefined);
+  }, [t, dur, session.next, session.titleId, session.lane, title, source]);
 
   // ---- sleep timer ----
   useEffect(() => {
@@ -1989,18 +2016,28 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
               <span className="vp-head" style={{ left: `${pct}%` }} />
               {(scrub !== null || hoverTime !== null) && span > 0 && (
                 <span className="vp-trick" style={{ left: `${scrub !== null ? pct : (hoverAt ?? 0) * 100}%` }} data-testid="trickplay">
-                  {(scrub !== null ? tile : hoverTile) && tp && (
-                    <span
-                      className="vp-trick-img"
-                      style={{
-                        width: tp.width,
-                        height: tp.height,
-                        backgroundImage: `url("${tp.urlTemplate.replace('{index}', String((scrub !== null ? tile : hoverTile)!.sheet))}")`,
-                        backgroundPosition: `-${(scrub !== null ? tile : hoverTile)!.col * tp.width}px -${(scrub !== null ? tile : hoverTile)!.row * tp.height}px`,
-                        backgroundSize: `${tp.tileCols * tp.width}px ${tp.tileRows * tp.height}px`,
-                      }}
-                    />
-                  )}
+                  {(() => {
+                    const tl = scrub !== null ? tile : hoverTile;
+                    if (!tl || !tp) return null;
+                    const url = tp.urlTemplate.replace('{index}', String(tl.sheet));
+                    // only a sheet that has really loaded is drawn: a sheet still on its way (or one that fails) used to show as a black box
+                    if (!sheetsLoaded.has(url)) {
+                      loadSheet(url);
+                      return null;
+                    }
+                    return (
+                      <span
+                        className="vp-trick-img"
+                        style={{
+                          width: tp.width,
+                          height: tp.height,
+                          backgroundImage: `url("${url}")`,
+                          backgroundPosition: `-${tl.col * tp.width}px -${tl.row * tp.height}px`,
+                          backgroundSize: `${tp.tileCols * tp.width}px ${tp.tileRows * tp.height}px`,
+                        }}
+                      />
+                    );
+                  })()}
                   <span className="vp-trick-time">{session.live ? (win ? `−${formatClock(Math.max(0, win.b - (scrub ?? hoverTime ?? win.b)))}` : '') : formatClock(scrub ?? hoverTime ?? 0)}</span>
                 </span>
               )}

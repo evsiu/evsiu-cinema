@@ -1952,9 +1952,7 @@ html.kbd .vp-scrubber.is-focused .vp-head,
   border-radius: 8px;
   box-shadow: 0 0 0 2px #f5f1ea, var(--shadow-deep);
   background-repeat: no-repeat;
-  transform: scale(1.4);
-  transform-origin: bottom center;
-  margin-bottom: 0.9rem;
+  margin-bottom: 0.2rem;
 }
 .vp-trick-time {
   font-family: var(--font-mono);

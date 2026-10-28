@@ -156,8 +156,8 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   useEffect(() => {
     setTouchOn(false);
     // touch, or any pointer / mouse session (no D-pad focus ring): the trailer starts by itself; only a D-pad / keyboard session waits for focus (dwell)
-    const kbd = document.documentElement.classList.contains('kbd');
-    if (!pvAllowed || typeof matchMedia === 'undefined' || (kbd && !matchMedia('(hover: none)').matches)) return;
+    // every newly opened title starts its trailer by itself (keyboard / D-pad sessions included), not only after a focus dwell
+    if (!pvAllowed) return;
     const k = setTimeout(() => setTouchOn(true), handoff.current.on ? 0 : TITLE_DELAY_MS);
     const el = heroRef.current;
     let io: IntersectionObserver | undefined;
