@@ -75,6 +75,14 @@ describe('Up Next', () => {
     ]);
     expect(upNextRow({ inProgress: [], nextEpisodes: [], readyRequests: [], myList: [] })).toBeNull();
   });
+
+  it('an episode that came out in the last three weeks is tagged New and listed before the other next episodes', () => {
+    const mk = (id: string, airDate?: string) => ({ id, showId: 's', season: 2, number: 5, title: 'x', overview: '', runtimeMin: 50, still: T.lowtide.poster, availability: { state: 'ondemand' as const }, airDate });
+    const day = new Date(Date.now() - 2 * 86_400_000).toISOString();
+    const old = new Date(Date.now() - 90 * 86_400_000).toISOString();
+    const r = upNextRow({ inProgress: [], nextEpisodes: [{ title: T.vector, episode: mk('a', old) }, { title: T.lowtide, episode: mk('b', day) }], readyRequests: [], myList: [] })!;
+    expect(r.items.map((i) => i.caption)).toEqual(['New · S2 · E5', 'Next · S2 · E5']);
+  });
 });
 
 describe('LocalIndex typeahead', () => {

@@ -2014,3 +2014,12 @@ html.kbd .profile.is-focused .profile-avatar,
 .vp.is-live .vp-bottom .vp-buttons { margin-top: 0; }
 .vp.is-live .vp-bottom .vp-btn { min-height: 0; }
 @media (max-width: 760px) { .vp.is-live .vp-bottom { padding: 0.6rem 0.9rem 0.5rem; bottom: 10px; } }
+
+/* the cards above the control bar share its right edge (the bar is inset by the gutter + 2rem) */
+@media (min-width: 761px) {
+  .vp-panel,
+  .vp-next,
+  .vp-skip-wrap {
+    right: calc(var(--gutter) + 2rem);
+  }
+}

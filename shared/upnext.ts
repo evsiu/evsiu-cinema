@@ -4,7 +4,7 @@ import type { Episode, Row, RowItem, TitleSummary } from './types';
 
 export interface UpNextInput {
   inProgress: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string }[];
-  nextEpisodes: { title: TitleSummary; episode: Episode }[];
+  nextEpisodes: { title: TitleSummary; episode: Episode; fresh?: boolean }[];
   readyRequests: TitleSummary[];
   myList: TitleSummary[];
   limit?: number;
@@ -28,7 +28,10 @@ export function upNextRow(i: UpNextInput): Row | null {
   for (const e of [...i.inProgress].filter((x) => x.progress > 0.02 && x.progress < 0.95).sort((a, b) => b.lastPlayed.localeCompare(a.lastPlayed)))
     // audit fix: in-progress items can be removed ("Remove from Up Next" had no way in on a live install)
     push({ title: { ...e.title, user: { ...e.title.user, progress: e.progress } }, episode: e.episode, caption: e.episode ? `Resume S${e.episode.season} · E${e.episode.number}` : 'Resume', removable: true });
-  for (const n of i.nextEpisodes) push({ title: n.title, episode: n.episode, caption: `Next · S${n.episode.season} · E${n.episode.number}` });
+  // a new episode (aired in the last three weeks) after the one you finished: tagged "New" and listed first among the next ones
+  const fresh = (n: (typeof i.nextEpisodes)[number]) => n.fresh || (!!n.episode.airDate && Date.now() - Date.parse(n.episode.airDate) < 21 * 86_400_000 && Date.parse(n.episode.airDate) <= Date.now());
+  const nexts = [...i.nextEpisodes].sort((a, b) => Number(fresh(b)) - Number(fresh(a)));
+  for (const n of nexts) push({ title: n.title, episode: n.episode, caption: `${fresh(n) ? 'New' : 'Next'} · S${n.episode.season} · E${n.episode.number}` });
   for (const t of i.readyRequests.filter((t) => t.availability.state === 'ready')) push({ title: t, caption: 'Just arrived' });
   for (const t of i.myList.filter((t) => t.availability.state === 'ready' || t.availability.state === 'partial')) push({ title: t, caption: 'From My List' });
   return out.length ? { id: 'upnext', title: 'Up Next', layout: 'landscape', items: out } : null;

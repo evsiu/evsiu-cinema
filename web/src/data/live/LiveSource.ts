@@ -281,11 +281,15 @@ export class LiveSource implements CinemaSource {
     // Settings → "Download titles in the background from Continue Watching" (explicit opt-in, default off): what is on
     // this profile's own Continue Watching / Up Next rows but not on the NAS is fetched ahead (deduped, rate-limited,
     // the BFF's daily budget). Never anything from browsing.
-    if (this.getSettings().prewarm) {
-      for (const x of continuePrewarmTargets(h.rows)) {
-        const it = h.rows.flatMap((r) => r.items).find((i) => i.title.id === x.titleId);
-        if (it) this.prewarm(it.title, 'continue-watching', { episodeId: x.episodeId, season: x.season });
-      }
+    // A brand-new episode of a show you are caught up on ("New · S2 · E5" in Up Next) is always loaded ahead, like other
+    // streaming apps do: it is one episode, only after you finished the one before it.
+    const optIn = this.getSettings().prewarm;
+    const newIds = new Set(h.rows.flatMap((r) => r.items).filter((i) => i.caption?.startsWith('New ·') && i.episode).map((i) => i.episode!.id));
+    for (const x of continuePrewarmTargets(h.rows)) {
+      if (!optIn && !(x.episodeId && newIds.has(x.episodeId))) continue;
+      const it = h.rows.flatMap((r) => r.items).find((i) => i.title.id === x.titleId);
+      // a new episode goes through the "prepare next episode" switch (on by default), the rest through the opt-in
+      if (it) this.prewarm(it.title, x.episodeId && newIds.has(x.episodeId) ? 'next-episode' : 'continue-watching', { episodeId: x.episodeId, season: x.season });
     }
     return h;
   }

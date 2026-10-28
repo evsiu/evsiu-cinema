@@ -102,10 +102,14 @@ test('the next-episode countdown really counts down and hands over; panels sit a
   await expect(panel).toBeVisible();
   const [pb, bt] = await Promise.all([panel.boundingBox(), page.locator('.vp-bottom').boundingBox()]);
   expect(pb!.y + pb!.height).toBeLessThanOrEqual(bt!.y + 1);
+  // …and shares the bar's right edge
+  expect(Math.abs(pb!.x + pb!.width - (bt!.x + bt!.width))).toBeLessThanOrEqual(2);
   await page.keyboard.press('Escape');
   await page.evaluate(() => { (window as any).__evsiuPlayer.video.currentTime = 52.5; });
   const card = page.getByTestId('next-card');
   await expect(card).toContainText('Next episode in');
+  const [cb, bt2] = await Promise.all([card.boundingBox(), page.locator('.vp-bottom').boundingBox()]);
+  expect(Math.abs(cb!.x + cb!.width - (bt2!.x + bt2!.width))).toBeLessThanOrEqual(2);
   const first = Number(/in (\d+)s/.exec((await card.textContent()) ?? '')?.[1]);
   await expect.poll(async () => Number(/in (\d+)s/.exec((await card.textContent().catch(() => '')) ?? '')?.[1] ?? 99), { timeout: 8000 }).toBeLessThan(first - 1);
   await expect(page).toHaveURL(/episode=s-lowtide-s1e5/, { timeout: 25_000 });

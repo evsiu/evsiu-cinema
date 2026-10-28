@@ -1895,7 +1895,7 @@ export class LiveCatalog {
     const idx = await this.tmdbIndex();
     const shown = new Set(alreadyShown);
     const inProgress: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string }[] = [];
-    const next: { title: TitleSummary; episode: Episode }[] = [];
+    const next: { title: TitleSummary; episode: Episode; fresh?: boolean }[] = [];
     const titleOf = async (r: LedgerRow, anyway = false): Promise<{ t: TitleSummary; seasons?: SeerrTvDetails['seasons'] } | null> => {
       if (!r.tmdb) return null;
       const kind = r.kind === 'movie' ? 'movie' : 'tv';
@@ -1957,7 +1957,32 @@ export class LiveCatalog {
         season = later;
         episode = 1;
       }
-      next.push({ title: x.t, episode: epStub(x.t, n.last.tmdb!, season, episode) });
+      // Up Next never shows an episode that hasn't aired (or isn't announced yet): check the season's air dates. When the next
+      // one has just come out it carries "New" and is pre-loaded like the rest of Up Next
+      let airDate: string | undefined;
+      if (this.cs) {
+        const probe = async (sn: number, ep: number) => {
+          const sd = await this.cs!.season(n.last.tmdb!, sn, s.seerrUserId).catch(() => null);
+          return sd ? { found: sd.episodes?.find((e) => e.episodeNumber === ep) } : null;
+        };
+        let r = await probe(season, episode);
+        if (r && !r.found) {
+          // past this season's last episode: the next season's first
+          const later = Object.keys(counts).map(Number).filter((k) => k > season).sort((a, b) => a - b)[0];
+          if (later !== undefined) {
+            season = later;
+            episode = 1;
+            r = await probe(season, episode);
+          }
+        }
+        if (r) {
+          const ad = r.found?.airDate;
+          if (!r.found || !ad || Date.parse(ad) > Date.now()) continue; // not out yet
+          airDate = ad;
+        }
+      }
+      const fresh = !!airDate && Date.now() - Date.parse(airDate) < 21 * 86_400_000;
+      next.push({ title: x.t, episode: { ...epStub(x.t, n.last.tmdb!, season, episode), ...(airDate ? { airDate } : {}) }, ...(fresh ? { fresh: true } : {}) });
     }
     return { inProgress, next, recent };
   }
