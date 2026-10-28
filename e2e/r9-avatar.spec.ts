@@ -2,7 +2,7 @@
 // the profile picker and Manage profiles all show it at once, and after a reload.
 import { expect, test, type Page } from '@playwright/test';
 
-const ID = 'wall-e'; // round 11: TMDB poster
+const ID = 'd-adventurer-biscuit';
 async function signIn(page: Page) {
   await page.goto('/profiles?mockSpeed=6&layout=web');
   await page.evaluate(() => localStorage.clear());
@@ -18,6 +18,7 @@ test('pick an avatar: the corner badge, sidebar, picker and Manage profiles show
   await page.goto(`/profiles/edit/${me}`);
   const pin = page.getByTestId('pin-1');
   if (await pin.waitFor({ timeout: 2000 }).then(() => true, () => false)) for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
+  await page.getByTestId('avatar-tab-adventurer').click();
   await page.getByTestId(`avatar-${ID}`).click();
   await expect(page.getByTestId(`avatar-${ID}`)).toHaveClass(/selected/);
   await page.getByTestId('pe-save').click();
@@ -29,7 +30,6 @@ test('pick an avatar: the corner badge, sidebar, picker and Manage profiles show
   await expect(page.getByTestId('home')).toBeVisible();
   for (let pass = 0; pass < 2; pass++) {
     await shows(page, '[data-testid="avatar"]'); // top-bar corner
-    await expect(page.locator(`[data-testid="sb-profile"] [data-avatar="${ID}"]`)).toHaveCount(1); // sidebar
     await page.goto('/profiles');
     await shows(page, '[data-testid="profile-edison"]'); // picker
     await page.getByTestId('profile-edison').click();

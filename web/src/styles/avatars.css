@@ -52,10 +52,15 @@
   max-width: 72rem;
 }
 .avatar-tabs {
+  /* 61 style rows: one scrolling line (wrapped, the D-pad would need a dozen Down presses to get past them to the faces) */
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
   gap: 0.5rem;
+  padding-bottom: 2px;
 }
+.avatar-tabs .avatar-tab { flex: none; }
 .avatar-tab.on {
   background: var(--ink);
   color: var(--on-ink);
