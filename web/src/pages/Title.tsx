@@ -534,7 +534,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
           <p>{t.overview}</p>
           {t.cast.length > 0 && <p className="muted small">Starring {t.cast.slice(0, 8).map((c) => c.name).join(', ')}</p>}
           <h3 className="sheet-h">Playback for this title</h3>
-          <PlaybackPrefs titleId={t.id} />
+          <PlaybackPrefs titleId={t.id} audioCodes={t.audioLangCodes} subtitleCodes={t.subtitleLangCodes} />
           {t.lanes && t.lanes.length > 1 && (
             <>
               <h3 className="sheet-h">Versions</h3>
@@ -888,14 +888,31 @@ function SeasonSelect({ seasons, season, setSeason }: { seasons: NonNullable<Tit
 }
 
 /** Audio language, subtitles and quality for this title only; anything not changed follows the profile's Settings */
-function PlaybackPrefs({ titleId }: { titleId: string }) {
+function langLabel(code: string): string {
+  const known = LANGUAGES.find((l) => l.code === code)?.label;
+  if (known) return known;
+  try {
+    return new Intl.DisplayNames(['en'], { type: 'language' }).of(code) ?? code.toUpperCase();
+  } catch {
+    return code.toUpperCase();
+  }
+}
+/** only the languages the file carries (plus the one currently chosen, so it never vanishes); every language when the title's tracks are unknown */
+function langOpts(codes: string[] | undefined, cur: string): { v: string; label: string }[] {
+  if (!codes) return LANGUAGES.map((l) => ({ v: l.code, label: l.label }));
+  const all = [...codes];
+  if (cur !== 'off' && cur !== ORIGINAL_AUDIO && !all.includes(cur)) all.push(cur);
+  return all.sort((a, b) => (a === 'en' ? -1 : b === 'en' ? 1 : langLabel(a).localeCompare(langLabel(b)))).map((c) => ({ v: c, label: langLabel(c) }));
+}
+
+function PlaybackPrefs({ titleId, audioCodes, subtitleCodes }: { titleId: string; audioCodes?: string[]; subtitleCodes?: string[] }) {
   const { settings, setSettings } = useApp();
   const eff = effectivePrefs(settings, titleId);
   const changed = !!settings.titlePrefs?.[titleId];
   const set = (patch: TitlePrefs) => setSettings(withTitlePref(settings, titleId, patch));
   const rows: { key: 'audioLang' | 'subtitleLang' | 'quality'; label: string; opts: { v: string; label: string }[]; cur: string }[] = [
-    { key: 'audioLang', label: 'Audio', cur: eff.audioLang, opts: [...LANGUAGES.map((l) => ({ v: l.code, label: l.label })), { v: ORIGINAL_AUDIO, label: 'Original' }] },
-    { key: 'subtitleLang', label: 'Subtitles', cur: eff.subtitleLang, opts: [{ v: 'off', label: 'Off' }, ...LANGUAGES.map((l) => ({ v: l.code, label: l.label }))] },
+    { key: 'audioLang', label: 'Audio', cur: eff.audioLang, opts: [...langOpts(audioCodes, eff.audioLang), { v: ORIGINAL_AUDIO, label: 'Original' }] },
+    { key: 'subtitleLang', label: 'Subtitles', cur: eff.subtitleLang, opts: [{ v: 'off', label: 'Off' }, ...langOpts(subtitleCodes, eff.subtitleLang)] },
     { key: 'quality', label: 'Quality', cur: eff.quality, opts: [{ v: 'auto', label: 'Auto' }, { v: '1080p', label: '1080p' }, { v: '720p', label: '720p' }, { v: 'original', label: 'Original' }] },
   ];
   return (

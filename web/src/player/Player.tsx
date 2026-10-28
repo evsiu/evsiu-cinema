@@ -790,6 +790,23 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     return () => clearInterval(id);
   }, [holdPaused, policy]);
   const pausedAt = useRef<number | null>(null);
+  // a pause nobody asked for (the browser or OS pausing on a glitch, an audio-focus blip, a decoder hiccup) is resumed; every pause
+  // that comes from a tap, key, voice command, the sleep timer, a watch party, Cast or a hand-off marks itself as intended first
+  const intent = useRef(0);
+  const markIntent = () => {
+    intent.current = Date.now();
+  };
+  const autoResumes = useRef<number[]>([]);
+  useEffect(() => {
+    const mark = () => {
+      intent.current = Date.now();
+    };
+    const evs = ['pointerdown', 'keydown', 'touchstart', 'click'] as const;
+    for (const e of evs) window.addEventListener(e, mark, true);
+    return () => {
+      for (const e of evs) window.removeEventListener(e, mark, true);
+    };
+  }, []);
   const media = useRef({
     timeupdate: (_v: HTMLVideoElement) => undefined as void,
     durationchange: (_v: HTMLVideoElement) => undefined as void,
@@ -814,7 +831,25 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   useEffect(() => {
     const v = video.current!;
     if (holdPaused) v.pause();
-    else v.play().catch(() => setPlaying(false));
+    else {
+      v.play().catch((err: unknown) => {
+        // the browser refused to start with sound (autoplay policy, e.g. after a navigation without a fresh tap): start muted and
+        // give the sound back on the next touch / key, so a title still starts by itself like before
+        if ((err as { name?: string })?.name === 'NotAllowedError' && !v.muted) {
+          v.muted = true;
+          v.play().then(
+            () => {
+              const unmute = () => {
+                v.muted = false;
+              };
+              window.addEventListener('pointerdown', unmute, { once: true });
+              window.addEventListener('keydown', unmute, { once: true });
+            },
+            () => setPlaying(false),
+          );
+        } else setPlaying(false);
+      });
+    }
   }, [holdPaused]);
 
   // ---- subtitles: WebVTT as <track>; ASS/SSA via libass (wasm); PGS on a canvas — never burned in unless chosen ----
@@ -1028,7 +1063,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     if (!sleep || sleep.kind !== 'timer') return;
     const ms = sleep.endsAt - Date.now();
     const id = setTimeout(() => {
-      video.current?.pause();
+      markIntent(); video.current?.pause();
       setSleep(null);
       toast('Sleep timer: paused');
     }, Math.max(0, ms));
@@ -1068,7 +1103,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
       }
       if (!v) return;
       remoteEcho.current = Date.now();
-      if (e.type === 'pause') v.pause();
+      if (e.type === 'pause') (markIntent(), v.pause());
       else if (e.type === 'unpause') void v.play().catch(() => {});
       else if (e.type === 'seek' && e.positionSec !== undefined) {
         v.currentTime = e.positionSec;
@@ -1134,7 +1169,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     if (auto) autoplayStreak++;
     else autoplayStreak = 0;
     if (auto && autoplayStreak >= settings.stillWatchingAfter) {
-      video.current?.pause();
+      markIntent(); video.current?.pause();
       setCountdown(null);
       setStillWatching(true);
       return;
@@ -1168,7 +1203,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     if (!initTizenVoice()) return;
     setVoicePlayer({
       play: () => void video.current?.play(),
-      pause: () => video.current?.pause(),
+      pause: () => (markIntent(), video.current?.pause()),
       seekBy: (d) => voiceRef.current.seekTo((video.current?.currentTime ?? 0) + d),
       seekTo: (t) => voiceRef.current.seekTo(t),
       next: () => voiceRef.current.playNext(false),
@@ -1336,7 +1371,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     const pos = video.current?.currentTime ?? 0;
     try {
       const name = await castSession(source, session, pos, title?.backdrop?.kind === 'url' ? title.backdrop.url : undefined);
-      video.current?.pause();
+      markIntent(); video.current?.pause();
       toast(`Casting to ${name} from ${formatClock(pos)}`);
     } catch (e) {
       const m = (e as Error).message ?? '';
@@ -1356,7 +1391,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     const pos = video.current?.currentTime ?? 0;
     try {
       await source.handoff(d.id, session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, lane: session.lane });
-      video.current?.pause();
+      markIntent(); video.current?.pause();
       setPanel(null);
       toast(`Playing on ${d.name} from ${formatClock(pos)}`);
     } catch (e) {
@@ -1423,6 +1458,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
       }
       if (pausedAt.current !== null && !session.live && policy.longPause(Date.now() - pausedAt.current)) {
         pausedAt.current = null;
+        markIntent();
         v.pause();
         act.current(policy.decide({ kind: 'long-pause' }));
         return;
@@ -1443,7 +1479,15 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
       reconnectFrom.current = null;
       onRecovered();
     },
-    pause: () => {
+    pause: (pv: HTMLVideoElement) => {
+      const now = Date.now();
+      autoResumes.current = autoResumes.current.filter((x) => now - x < 15_000);
+      if (!holdPaused && !pv.ended && !pv.seeking && started.current && !casting && document.visibilityState === 'visible' && now - intent.current > 1500 && autoResumes.current.length < 3 && pv.currentTime > 0.5 && (!pv.duration || pv.duration - pv.currentTime > 1.5)) {
+        autoResumes.current.push(now);
+        breadcrumb('unexpected-pause', { t: pv.currentTime, ready: pv.readyState });
+        void pv.play().catch(() => undefined);
+        return;
+      }
       setPlaying(false);
       setControls(true);
       groupSend('pause');

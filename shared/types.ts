@@ -264,6 +264,9 @@ export interface TitleDetail extends TitleSummary {
   seasons?: Season[];
   audioLanguages: string[];
   subtitleLanguages: string[];
+  /** 2-letter codes of the audio / subtitle tracks the library file really carries (absent when unknown, e.g. a show) */
+  audioLangCodes?: string[];
+  subtitleLangCodes?: string[];
   source?: { container: string; video: string; audio: string; sizeGb?: number; bitrateMbps?: number; path?: string };
   extras: { id: string; title: string; kind: 'Trailer' | 'Featurette' | 'Behind the scenes' | 'Version'; runtimeMin: number }[];
   /** the episode Play/Resume would start for a show */

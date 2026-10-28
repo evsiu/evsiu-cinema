@@ -7,7 +7,7 @@ import { SwrCache, TTL } from '../../shared/swr';
 import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../shared/prewarm';
 import { audioLabel, codecLabel, rangeLabel, resLabel } from '../../shared/quality/path';
 import { ThroughputEstimator } from '../../shared/quality/smartstart';
-import { audioTracksFromStreams, pickAudioTrack } from '../../shared/quality/audio';
+import { audioTracksFromStreams, lang2, pickAudioTrack } from '../../shared/quality/audio';
 import { vfsCacheConfigFromEnv, vfsCachedBytes } from './vfscache';
 import type { IndexEntry } from '../../shared/search/local-index';
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/index.js';
@@ -928,6 +928,7 @@ export class LiveCatalog {
       nextEpisodeId,
       audioLanguages: audio.map((a) => a.DisplayTitle ?? a.Language ?? '').filter(Boolean),
       subtitleLanguages: streams.filter((x) => x.Type === 'Subtitle').map((a) => a.DisplayTitle ?? a.Language ?? '').filter(Boolean),
+      ...(streams.length ? { audioLangCodes: [...new Set(audio.map((a) => lang2(a.Language ?? undefined)).filter((c) => c && c !== 'und'))], subtitleLangCodes: [...new Set(streams.filter((x) => x.Type === 'Subtitle').map((a) => lang2(a.Language ?? undefined)).filter((c) => c && c !== 'und'))] } : {}),
       source: src ? { container: (src.Container ?? '').toUpperCase(), video: video?.DisplayTitle ?? '', audio: audio[0]?.DisplayTitle ?? '', sizeGb: src.Size ? Math.round(src.Size / 1e8) / 10 : undefined, bitrateMbps: src.Bitrate ? Math.round(src.Bitrate / 1e5) / 10 : undefined, path: src.Path ?? undefined } : undefined,
       extras: (jfItem?.LocalTrailerCount ?? 0) > 0 ? [{ id: `${base.id}-trailer`, title: 'Trailer', kind: 'Trailer', runtimeMin: 2 }] : [],
       lanes: base.kind === 'movie' ? await this.lanesFor(s, base, jfItem, mediaInfo, pid.src === 'tmdb' ? TmdbIndex.key(pid.kind, pid.tmdbId) : undefined) : undefined,
