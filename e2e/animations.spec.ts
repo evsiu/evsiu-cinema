@@ -240,7 +240,7 @@ test('hero: Ken Burns (1.00 → 1.06 over 12 s, alternate) and the muted preview
 });
 
 test('sidebar open / close: 400 ms slide (sheet token), content dims (scrim 40 %) and shifts 24 px; reverses on close', async ({ page }) => {
-  await signIn(page, '?glass=full'); // glass-lite keeps the content still (only the dim)
+  await signIn(page, '?glass=full&layout=tv'); // glass-lite keeps the content still (only the dim)
   await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)
   await page.keyboard.press('ArrowDown');
   await page.waitForTimeout(300);

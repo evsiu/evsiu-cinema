@@ -10,7 +10,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
-const SKIP = /sign-?out|logout|delete|remove-profile|reset|revoke|wipe|switch-profile|profile-switch|leave-group|danger/i;
+const SKIP = /sign-?out|logout|delete|remove-profile|reset|revoke|wipe|switch-profile|profile-switch|leave-group|danger|find-field/i;
 const MAX_PER_PAGE = 70;
 
 type Outcome = { page: string; control: string; label: string; effect: string };

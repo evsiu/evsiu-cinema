@@ -141,7 +141,6 @@ test('Settings → Connect TMDB: key stays in this browser; rows, art and servic
   expect(await page.evaluate(() => localStorage.getItem('evsiu.cinema.tmdbKey'))).toBe(JSON.stringify(V3));
   await page.goto('/');
   await expect(page.getByTestId('row-top10-all')).toBeVisible(); // fused across Netflix + Max
-  await expect(page.getByTestId('row-netflix-top10-movie')).toContainText('UNABOMBER'); // the official chart, matched on TMDB
   await expect(page.getByTestId('row-svc-max')).toBeVisible();
   await expect(page.getByTestId('attribution')).toContainText('not endorsed or certified by TMDB');
   await expect(page.getByTestId('attribution')).toContainText('JustWatch');

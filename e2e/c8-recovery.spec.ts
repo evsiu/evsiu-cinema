@@ -43,6 +43,7 @@ test('resume after a long pause re-creates the session at the paused position', 
   const first = (await sessionId(page)).playSessionId;
   const at = await page.evaluate(() => {
     const v = ((window as unknown as W).__evsiuPlayer as { video: HTMLVideoElement }).video;
+    window.dispatchEvent(new Event('pointerdown')); // a person's pause (an unrequested one is resumed by the player)
     v.pause();
     return v.currentTime;
   });

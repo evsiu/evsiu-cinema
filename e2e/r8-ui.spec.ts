@@ -72,6 +72,7 @@ test('phone Movies: the chip bar sits below the hero and above the first row tit
 
 test('Top 10 numerals are mostly visible beside their posters (Apple TV style)', async ({ page }) => {
   await signIn(page, 'guest');
+  await page.goto('/service/netflix'); // Netflix's official charts live on its service page
   const card = page.locator('[data-testid^="top10-"]').first();
   await card.scrollIntoViewIfNeeded();
   await expect(card).toBeVisible();

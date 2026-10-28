@@ -31,8 +31,7 @@ test('live: Jellyfin profiles → PIN login → home rows from Jellyfin + Seerr'
   await enterPin(page);
   await expect(page.getByTestId('home')).toBeVisible();
   // merged catalog through the BFF: fused Top 10, Netflix's official chart (fake TSV endpoint, real titles), categories, services
-  for (const id of ['upnext', 'top10-all', 'netflix-top10-movie', 'trending', 'cat-action', 'svc-netflix', 'mylist']) await expect(page.getByTestId(`row-${id}`)).toBeVisible();
-  await expect(page.getByTestId('row-netflix-top10-movie')).toContainText('UNABOMBER');
+  for (const id of ['upnext', 'top10-all', 'trending', 'cat-action', 'svc-netflix', 'mylist']) await expect(page.getByTestId(`row-${id}`)).toBeVisible();
   await expect(page.getByTestId('continue-tmdb-movie-900001')).toBeVisible();
   await expect(page.getByTestId('attribution')).toContainText('JustWatch');
   // a service page through the BFF
@@ -123,7 +122,7 @@ test('live: progress ledger — watch 40 % → Maintainerr evicts → still in U
       await page.waitForTimeout(1000);
       return (await card.textContent().catch(() => '')) ?? '';
     }, { timeout: 30_000, intervals: [500, 1000, 2000] })
-    .toContain('Available');
+    .toContain('Resume'); // the Up Next card keeps the ledger's position after the eviction
   await page.screenshot({ path: 'test-results/screens/53-live-continue-ondemand-1080.png' });
   // 3. re-request from the title page → poll → the import lands under a NEW item id → resumes at 24 s
   await page.goto('/title/movie/tmdb-movie-900033');
