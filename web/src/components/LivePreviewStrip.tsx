@@ -21,7 +21,8 @@ function PreviewVideo({ session }: { session: PlaybackSession }) {
     if (!v) return;
     const on = () => setLive(true);
     v.addEventListener('playing', on);
-    const detach = attachStream(v, session.url, session.protocol, { onFatal: () => setLive(false), onLoadError: () => setLive(false) });
+    // small muted tiles: the lowest rung that fits the tile, a short buffer — four full-quality live streams at once is what made them choppy
+    const detach = attachStream(v, session.url, session.protocol, { config: { capLevelToPlayerSize: true, startLevel: 0, maxBufferLength: 8, maxMaxBufferLength: 12, backBufferLength: 0, abrEwmaDefaultEstimate: 1_000_000 }, onFatal: () => setLive(false), onLoadError: () => setLive(false) });
     void v.play().catch(() => undefined);
     return () => {
       v.removeEventListener('playing', on);
@@ -57,7 +58,7 @@ export function LivePreviewStrip({ channels, heading = 'your starred channels', 
     const started: PlaybackSession[] = [];
     void Promise.all(
       favs.map((c) =>
-        source.startPlayback(c.id, {}).then(
+        source.startPlayback(c.id, { preview: true, maxBitrateMbps: 2.5 }).then(
           (s) => {
             started.push(s);
             return [c.id, s] as const;

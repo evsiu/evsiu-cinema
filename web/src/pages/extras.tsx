@@ -292,6 +292,8 @@ function MvVideo({ session, muted, volume }: { session: PlaybackSession; muted: 
     v.addEventListener('pause', onPause);
     document.addEventListener('visibilitychange', onVisible);
     const detach = attachStream(v, session.url, session.protocol, {
+      // a quarter-screen tile never needs the full ladder: the rung that fits it, a short buffer (four streams at once)
+      config: { capLevelToPlayerSize: true, maxBufferLength: 10, maxMaxBufferLength: 16, backBufferLength: 0 },
       onFatal: () => setFailed('This stream stopped. Select the tile to open it full screen.'),
       onLoadError: () => setFailed('This stream can’t play in Multiview here.'),
     });

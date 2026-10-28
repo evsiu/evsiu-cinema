@@ -18,6 +18,8 @@ describe('row builders', () => {
     expect(r.id).toBe('recent');
     expect(r.items.map((i) => i.title.id)).toEqual([T.fennel.id, T.vector.id, T.meridian.id]);
     expect(r.items[1].title.user?.played).toBe(true);
+    expect(r.layout).toBe('poster'); // cover art, opens the title page
+    expect(recentRow([{ title: T.fennel, progress: 0.2, lastPlayed: '2026-10-08' }, { title: T.fennel, episode: ep(2), progress: 0.5, lastPlayed: '2026-10-09' }])!.items).toHaveLength(1); // one per show
     expect(recentRow([])).toBeNull();
   });
   it('continue watching keeps 2–95 %, newest first, honours hidden', () => {

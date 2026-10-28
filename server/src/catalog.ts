@@ -773,7 +773,9 @@ export class LiveCatalog {
       const pages = await Promise.all(kinds.map((k) => (k === 'movie' ? this.cs!.discoverMovies({ ...discoverParams('movie', q), ...this.kidsParams(s, 'movie') }, s.seerrUserId) : this.cs!.discoverTv({ ...discoverParams('show', q), ...this.kidsParams(s, 'show') }, s.seerrUserId)).catch(() => null)));
       for (const p of pages) {
         if (!p) continue;
-        items.push(...(await this.mapSeerr(p.results, s)));
+        // English by default (unless the person filtered for a language): other original languages stay out of Browse
+        const rs = (f as { language?: string }).language ? p.results : p.results.filter((r) => !(r as { originalLanguage?: string }).originalLanguage || (r as { originalLanguage?: string }).originalLanguage === 'en');
+        items.push(...(await this.mapSeerr(rs, s)));
         total += p.totalResults ?? 0;
         if ((p.totalPages ?? 0) > page) hasMore = true;
       }

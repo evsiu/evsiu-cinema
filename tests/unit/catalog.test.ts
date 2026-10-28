@@ -189,6 +189,7 @@ describe('scoring rules', () => {
     expect(quality(cand(1, { kind: 'tv', key: 'tv:1', voteCount: 150 }), o)).toBe(1);
     expect(quality(cand(1, { hasPoster: false }), o)).toBeCloseTo(0.3);
     expect(quality(cand(1, { language: 'ko' }), o)).toBeCloseTo(0.6);
+    expect(quality(cand(1, { language: 'ko' }), { ...o, strictLanguage: true })).toBe(0); // English by default: left out, not just demoted
     expect(quality(cand(1, { language: 'ko' }), { ...o, international: true })).toBe(1);
     expect(quality(cand(1, { language: 'en' }), { ...o, international: true })).toBeCloseTo(0.6);
     expect(fuse([{ source: 'a', weight: 1, items: [cand(1, { adult: true }), cand(2)] }], o).map((m) => m.key)).toEqual(['movie:2']);

@@ -235,7 +235,7 @@ export function kidsCertOk(o: Pick<PlanOptions, 'kids' | 'kidsMaxCert'>): (c: Ca
   return (c) => !!c.cert && certLevel(c.cert) <= ceiling;
 }
 
-const opts = (o: PlanOptions, extra: Partial<Parameters<typeof fuse>[1]> = {}) => ({ now: o.now, floors: { movie: FLOORS.movie, tv: FLOORS.tv }, ...extra });
+const opts = (o: PlanOptions, extra: Partial<Parameters<typeof fuse>[1]> = {}) => ({ now: o.now, floors: { movie: FLOORS.movie, tv: FLOORS.tv }, strictLanguage: true, ...extra });
 const ofKind = (o: PlanOptions) => (c: Candidate) => !o.kind || c.kind === o.kind;
 const inCategory = (cat: CategoryDef) => (c: Candidate) => {
   if (cat.international) return !!c.language && c.language !== 'en';
@@ -338,7 +338,7 @@ export async function planHome<D>(b: CatalogBackend<D>, providers: ProviderMap, 
     if (!lists.some((l) => l.items.length)) continue;
     push(
       { id: `cat-${cat.id}`, title: cat.title, layout: 'poster', category: cat.id },
-      withProviders(fuse(lists, opts(o, { international: !!cat.international, filter: ofKind(o), limit: 40 })), idx),
+      withProviders(fuse(lists, opts(o, { international: !!cat.international, filter: ofKind(o), limit: 40, ...(cat.id === 'anime' ? { languages: ['ja', 'en'] } : {}) })), idx),
       20,
     );
   }
@@ -396,7 +396,7 @@ export async function planService<D>(b: CatalogBackend<D>, providers: ProviderMa
       const items = await p.category(cat, k, ids);
       if (items.length) lists.push({ source: `${service}:cat:${cat.id}:${k}`, weight: WEIGHTS.category, service, items });
     }
-    if (lists.length) push({ id: `${service}-cat-${cat.id}`, title: cat.title, layout: 'poster', service, category: cat.id }, fuse(lists, opts(o)), 20);
+    if (lists.length) push({ id: `${service}-cat-${cat.id}`, title: cat.title, layout: 'poster', service, category: cat.id }, fuse(lists, opts(o, cat.id === 'anime' ? { languages: ['ja', 'en'] } : {})), 20);
   }
   return rows;
 }

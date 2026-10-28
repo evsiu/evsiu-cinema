@@ -45,6 +45,8 @@ export interface MergeOptions {
   floors?: { movie: number; tv: number };
   /** languages that are not penalised (default ['en']) */
   languages?: string[];
+  /** English by default: a title in a language that is not in `languages` is left out (not just demoted) */
+  strictLanguage?: boolean;
   /** the row is "International": non-English is preferred instead of penalised */
   international?: boolean;
   /** RRF constant (default 60) */
@@ -83,7 +85,14 @@ export function quality(c: Candidate, o: MergeOptions): number {
   const langs = o.languages ?? ['en'];
   if (c.language) {
     const native = langs.includes(c.language);
-    if (o.international ? native : !native) m *= PENALTY.language;
+    // English by default: a title in another original language is left out of every normal row (it is not just ranked
+    // lower); International rows want the opposite and only demote English
+    if (o.international) {
+      if (native) m *= PENALTY.language;
+    } else if (!native) {
+      if (o.strictLanguage) return 0;
+      m *= PENALTY.language;
+    }
   }
   return m;
 }
