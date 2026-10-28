@@ -49,3 +49,11 @@ describe('rank order under a time budget', () => {
     expect(order[0]).toBe('https://b/1.m3u8');
   });
 });
+
+import { streamScore } from '../../server/src/streamrank';
+describe('score', () => {
+  it('a playlist that has ended (a recording) ranks below a live one of lower bitrate', () => {
+    const base = { ok: true, ratio: 0.2, hevc: false, height: 1080, https: true };
+    expect(streamScore({ ...base, kbps: 5000, ended: true })).toBeLessThan(streamScore({ ...base, kbps: 3000 }));
+  });
+});

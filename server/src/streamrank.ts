@@ -5,7 +5,7 @@
 // decodes it). The best stream becomes the channel's URL; the others stay as failover.
 type Fetch = typeof fetch;
 
-export interface StreamMeasure { ok: boolean; kbps: number; ratio: number; hevc: boolean; height: number; https: boolean }
+export interface StreamMeasure { ok: boolean; kbps: number; ratio: number; hevc: boolean; height: number; https: boolean; /** the playlist carries #EXT-X-ENDLIST: a recording, not a live edge */ ended?: boolean }
 
 const abs = (rel: string, base: string) => new URL(rel, base).toString();
 
@@ -84,7 +84,7 @@ export async function measureStream(url: string, f: Fetch = fetch, now: () => nu
     const secs = Math.max(0.2, (now() - t0) / 1000);
     const dur = s.dur || 6;
     if (body.length < 4000) return bad;
-    return { ok: true, kbps: Math.round((body.length * 8) / dur / 1000), ratio: secs / dur, hevc, height, https: url.startsWith('https') };
+    return { ok: true, kbps: Math.round((body.length * 8) / dur / 1000), ratio: secs / dur, hevc, height, https: url.startsWith('https'), ended };
   } catch {
     return bad;
   }
@@ -95,7 +95,7 @@ export function streamScore(m: StreamMeasure): number {
   if (!m.ok) return 0;
   const speed = m.ratio <= 0.5 ? 1 : m.ratio <= 0.8 ? 0.6 : m.ratio <= 1 ? 0.2 : 0.02;
   const bitrate = Math.min(m.kbps, 5000);
-  return bitrate * speed * (m.hevc ? 0.7 : 1) * (m.https ? 1 : 0.9);
+  return bitrate * speed * (m.hevc ? 0.7 : 1) * (m.https ? 1 : 0.9) * (m.ended ? 0.3 : 1);
 }
 
 /** measure every candidate (bounded concurrency + time budget) and return them best first; unmeasured ones keep their order at the end */
