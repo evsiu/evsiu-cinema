@@ -276,6 +276,8 @@ export class SeerrClient {
   async call<T>({ method, path, query, body, userId }: SeerrCall): Promise<T> {
     const url = new URL(`${this.base}/api/v1${path}`);
     for (const [k, v] of Object.entries(query ?? {})) if (v !== undefined && v !== '') url.searchParams.set(k, String(v));
+    // Seerr's /search rejects '+' for a space (400); %20 is understood everywhere
+    url.search = url.search.replace(/\+/g, '%20');
     const headers: Record<string, string> = { 'X-Api-Key': this.apiKey, Accept: 'application/json' };
     if (userId !== undefined) headers['X-Api-User'] = String(userId);
     if (body !== undefined) headers['Content-Type'] = 'application/json';
