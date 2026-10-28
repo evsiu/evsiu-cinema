@@ -1,0 +1,36 @@
+/* Round 31: spacing that follows the screen, not a device list. Loaded last.
+   Checked at 390×844 and 844×390 (phone), 820×1180 and 1180×820 (tablet), 1440×900 (laptop). */
+
+/* the hero title scales with BOTH the width and the height of the window (a phone on its side is ~390 px tall) */
+.hero .hero-title {
+  font-size: clamp(2rem, min(9vw, 15vh), 5rem);
+  overflow-wrap: anywhere;
+}
+@media (max-height: 520px) {
+  .hero .hero-title { font-size: clamp(1.7rem, 11vh, 2.6rem); line-height: 1.02; margin-bottom: 0.5rem; max-width: 70%; }
+  .hero .hero-meta { margin-bottom: 0.4rem; }
+  .hero .hero-overview { -webkit-line-clamp: 2; line-clamp: 2; font-size: 0.9rem; margin-bottom: 0.7rem; max-width: 60%; }
+  .hero .hero-actions { gap: 0.6rem; }
+}
+
+/* a tablet held upright: the wordmark and the tab pill used to touch — the seal stays, the word goes, the pill may scroll */
+@media (min-width: 761px) and (max-width: 1100px) {
+  .tabbar-wrap { grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.7rem; }
+  .tabbar-wrap .brand { grid-column: 1; }
+  .tabbar-wrap .brand-word, .tabbar-wrap .brand-sub { display: none; }
+  .tabbar-wrap .tabbar { grid-column: 2; justify-self: center; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .tabbar-wrap .tabbar::-webkit-scrollbar { display: none; }
+  .tabbar-wrap .top-right { grid-column: 3; }
+}
+
+/* safe areas: a notch / Dynamic Island / home bar never covers the first or last line */
+.main { padding-left: max(0px, env(safe-area-inset-left)); padding-right: max(0px, env(safe-area-inset-right)); }
+@media (max-width: 760px) { .main { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); } }
+
+/* Movies / Shows action bar on a phone: chips on one row (they scroll if they must), the page search on its own full-width line */
+@media (max-width: 760px) {
+  .catalog .kind-actions { display: flex; flex-wrap: wrap; overflow: visible; width: auto; gap: 0.5rem; padding: 0.5rem; border-radius: 1.4rem; }
+  .kind-actions .seg { white-space: nowrap; flex: 0 0 auto; }
+  .kind-actions .page-find { flex: 1 1 100%; width: 100%; }
+  .kind-actions .kind-nomatch { flex: 1 1 100%; font-size: 0.9rem; }
+}

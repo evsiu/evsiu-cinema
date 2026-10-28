@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import '../styles/sports.css';
 import { useNavigate } from 'react-router-dom';
 import type { TitleKind } from '../../../shared/types';
@@ -9,7 +9,7 @@ import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { CatalogSkeleton, CatalogView, useSkeleton } from './Home';
 import { pageKeys } from '../data/pages';
 import { CollectionLanes } from '../components/SeasonalRows';
-import { PageFind } from '../components/PageFind';
+import { matchesAll, PageFind } from '../components/PageFind';
 
 /** Movies / TV Shows: the merged catalog for one media type, then your NAS. */
 export function KindPage({ kind }: { kind: TitleKind }) {
@@ -19,11 +19,15 @@ export function KindPage({ kind }: { kind: TitleKind }) {
   useInitialFocus(data ? `HERO-${kind}-list` : null, [kind, data === undefined]);
   const [find, setFind] = useState('');
   const skel = useSkeleton(!data && !error);
+  // this page's own search narrows only the rows below it (the big Search page is the way to look everywhere)
+  const q = find.trim();
+  const shown = useMemo(() => (data && q ? { ...data, rows: data.rows.map((r) => ({ ...r, items: r.items.filter((i) => matchesAll(q, i.title.title)) })).filter((r) => r.items.length) } : data), [data, q]);
+  const noMatches = !!q && !!shown && shown.rows.length === 0;
   if (error) return <ErrorNote error={error} retry={reload} />;
   if (!data) return <CatalogSkeleton />;
   const label = kind === 'movie' ? 'Movies' : 'TV Shows';
   return (
-    <CatalogView data={data} kicker={label} heroKey={`HERO-${kind}`} testId={`page-${kind}`} enter={!skel} tail={<CollectionLanes page={kind} pageRows={data.rows} />}>
+    <CatalogView data={shown ?? data} kicker={label} heroKey={`HERO-${kind}`} testId={`page-${kind}`} enter={!skel} tail={q ? undefined : <CollectionLanes page={kind} pageRows={data.rows} />}>
       <FocusSection focusKey={`KIND-${kind}-actions`} className="kind-actions sg-seg glass-seg" row>
         <Focusable className="seg" onEnter={() => nav(`/browse?kind=${kind}`)} testId="browse-all">
           <Icon name="grid" size={18} /> Browse all {label.toLowerCase()}
@@ -37,7 +41,11 @@ export function KindPage({ kind }: { kind: TitleKind }) {
         <Focusable className="seg" onEnter={() => nav(`/browse?kind=${kind}&is4k=1`)}>
           4K
         </Focusable>
-        <PageFind value={find} onChange={setFind} placeholder={kind === 'movie' ? 'Search movies' : 'Search TV shows'} focusKey={`KIND-${kind}-find`} testId={`kind-${kind}-find`} scope={kind === 'movie' ? 'movie' : 'show'} />
+        <Focusable className="seg" onEnter={() => nav(`/browse?kind=${kind}&language=any`)} testId={`kind-${kind}-language`} label="Filter by language">
+          <Icon name="filter" size={18} /> Language
+        </Focusable>
+        <PageFind value={find} onChange={setFind} placeholder={kind === 'movie' ? 'Search movies' : 'Search TV shows'} focusKey={`KIND-${kind}-find`} testId={`kind-${kind}-find`} scope={noMatches ? (kind === 'movie' ? 'movie' : 'show') : undefined} />
+        {noMatches && <span className="muted kind-nomatch" role="status">Nothing here matches — press Enter to search all {label.toLowerCase()}</span>}
       </FocusSection>
     </CatalogView>
   );

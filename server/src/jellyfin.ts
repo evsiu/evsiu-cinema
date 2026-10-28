@@ -246,6 +246,13 @@ export class JellyfinAdapter {
     }
     const r = await getMediaInfoApi(this.api(token)).getPostedPlaybackInfo({
       itemId,
+      // Jellyfin only honours the audio/subtitle choice as QUERY parameters; the same fields in the body are ignored, so it
+      // always picked the file's default track (Italian on a dual-audio episode)
+      userId,
+      audioStreamIndex: o.audioIndex,
+      subtitleStreamIndex: o.subtitleIndex,
+      mediaSourceId: o.mediaSourceId,
+      startTimeTicks: o.startSec ? Math.round(o.startSec * 10_000_000) : undefined,
       playbackInfoDto: {
         UserId: userId,
         StartTimeTicks: o.startSec ? Math.round(o.startSec * 10_000_000) : undefined,

@@ -65,3 +65,57 @@ html.glass-lite .sg-card, html.glass-lite .sn-card, html.glass-lite .gp-panel, h
 .search-chips-group .chips { display: flex; flex-wrap: nowrap; gap: 0.5rem; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; }
 .search-chips-group .chips::-webkit-scrollbar { display: none; }
 .search-chips-group .chip { flex: none; }
+
+/* ---------- Liquid Glass, closer to the system material (round 31) ----------
+   What the real material has that a flat frost doesn't: a bright specular edge that is strongest at the top-left and
+   bottom-right corners and nearly gone along the sides, a soft sheen from the top-left light, brighter / more saturated
+   colour from behind (the glass concentrates what is under it), a hair of colour fringe on the rim, and depth.
+   Safari / Firefox cannot bend the backdrop (no url() in backdrop-filter), so the rim, sheen and colour carry it there. */
+:root {
+  --lg-rim-grad: linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.28) 14%, rgba(255, 255, 255, 0.04) 38%, rgba(255, 255, 255, 0.04) 62%, rgba(255, 255, 255, 0.34) 86%, rgba(255, 255, 255, 0.8) 100%);
+  --lg-sheen: radial-gradient(120% 90% at 12% -10%, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0) 55%), radial-gradient(90% 70% at 100% 120%, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 60%);
+  --lg-fringe: inset 0 0 0 0.5px rgba(170, 205, 255, 0.28), inset 0 -1px 0 0 rgba(255, 200, 160, 0.14);
+}
+html:not(.glass-lite) .glass,
+html:not(.glass-lite) .vp-panel,
+html:not(.glass-lite) .vp-strip,
+html:not(.glass-lite) .mv-audio {
+  background-image: var(--lg-sheen), var(--lg-body);
+  -webkit-backdrop-filter: blur(20px) saturate(210%) brightness(1.1) contrast(1.04);
+  backdrop-filter: blur(20px) saturate(210%) brightness(1.1) contrast(1.04);
+  box-shadow: var(--lg-spec), var(--lg-fringe);
+}
+html:not(.glass-lite) .glass.glass-dark,
+html:not(.glass-lite) .vp-panel,
+html:not(.glass-lite) .vp-strip {
+  background-color: rgba(18, 20, 28, 0.34);
+}
+/* the specular rim: a 1 px ring painted with the corner-weighted gradient */
+html:not(.glass-lite) .glass::before,
+html:not(.glass-lite) .vp-panel::before,
+html:not(.glass-lite) .vp-strip::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: var(--lg-rim-grad);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  opacity: 0.9;
+}
+html.lg-refract:not(.glass-lite) .glass,
+html.lg-refract:not(.glass-lite) .vp-panel,
+html.lg-refract:not(.glass-lite) .vp-strip {
+  backdrop-filter: url(#lg-refract) blur(14px) saturate(210%) brightness(1.1);
+}
+:root[data-theme='day'] {
+  --lg-rim-grad: linear-gradient(135deg, rgba(255, 255, 255, 1) 0%, rgba(255, 255, 255, 0.5) 18%, rgba(30, 30, 40, 0.08) 45%, rgba(30, 30, 40, 0.06) 60%, rgba(255, 255, 255, 0.7) 100%);
+}
+@media (prefers-reduced-transparency: reduce) {
+  html:not(.glass-lite) .glass, html:not(.glass-lite) .vp-panel, html:not(.glass-lite) .vp-strip, html:not(.glass-lite) .mv-audio {
+    -webkit-backdrop-filter: none; backdrop-filter: none; background-image: none; background-color: rgba(44, 46, 56, 0.94);
+  }
+}

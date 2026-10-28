@@ -19,7 +19,7 @@ const FILTERS: { key: keyof BrowseFilters | 'is4k'; label: string; opts: Opt[] }
   { key: 'minScore', label: 'Rating', opts: [{ v: '', label: 'Any' }, { v: '6', label: '6+' }, { v: '7', label: '7+' }, { v: '8', label: '8+' }] },
   { key: 'maxRuntime', label: 'Runtime', opts: [{ v: '', label: 'Any' }, { v: '90', label: 'Under 90 min' }, { v: '120', label: 'Under 2 h' }] },
   { key: 'is4k', label: 'Quality', opts: [{ v: '', label: 'Any' }, { v: '1', label: '4K' }] },
-  { key: 'language', label: 'Language', opts: [{ v: '', label: 'Any' }, { v: 'en', label: 'English' }, { v: 'ja', label: 'Japanese' }] },
+  { key: 'language', label: 'Language', opts: [{ v: '', label: 'English' }, ...[['any', 'Any language'], ['ko', 'Korean'], ['ja', 'Japanese'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['it', 'Italian'], ['pt', 'Portuguese'], ['hi', 'Hindi'], ['zh', 'Chinese'], ['tr', 'Turkish'], ['sv', 'Swedish'], ['da', 'Danish']].map(([v, label]) => ({ v: v!, label: label! }))] },
   { key: 'where', label: 'Where', opts: [{ v: 'all', label: 'Everywhere' }, { v: 'nas', label: 'On your NAS' }] },
   { key: 'sort', label: 'Sort', opts: [{ v: 'popular', label: 'Popular' }, { v: 'newest', label: 'Newest' }, { v: 'oldest', label: 'Oldest' }, { v: 'score', label: 'Top rated' }, { v: 'az', label: 'A–Z' }, { v: 'added', label: 'Recently added' }] },
 ];

@@ -31,6 +31,7 @@ import './styles/avatars.css';
 import './styles/brands.css';
 import './styles/liquid.css';
 import './styles/glass.css';
+import './styles/responsive.css';
 // Liquid Glass lensing (SVG displacement through backdrop-filter) works in Chromium only; everything else keeps the frost
 try {
   if (/Chrome\//.test(navigator.userAgent) && !/CriOS|FxiOS|EdgiOS/.test(navigator.userAgent)) document.documentElement.classList.add('lg-refract');

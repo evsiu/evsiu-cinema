@@ -40,7 +40,7 @@ export function applyFilters(items: TitleSummary[], f: BrowseFilters): TitleSumm
     if (f.maxRuntime && (t.runtimeMin ?? 999) > f.maxRuntime) return false; // shows: episode runtime
     if (f.minRuntime && (t.runtimeMin ?? 0) < f.minRuntime) return false;
     if (f.is4k && !(t.badges ?? []).includes('4K')) return false;
-    if (f.language && t.language && t.language !== f.language) return false;
+    if (f.language && f.language !== 'any' && t.language && t.language !== f.language) return false;
     if (f.where === 'nas' && !isOnNas(t)) return false;
     if (f.where === 'ondemand' && isOnNas(t)) return false;
     return true;

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { PageFind } from '../components/PageFind';
+import { useMemo, useState } from 'react';
+import { matchesAll, PageFind } from '../components/PageFind';
 // A service page (sidebar → Services): that service's hero, its Top 10, what's new on it and its categories —
 // everything still playable here through the NAS (Ready / On demand). Plain-text service name, monogram tile, no logos.
 import { useNavigate, useParams } from 'react-router-dom';
@@ -19,6 +19,10 @@ export function ServicePageView() {
   useInitialFocus(data ? (data.hero.length ? 'HERO-svc-play' : 'SVC-empty-0') : null, [id, data === undefined]);
   const skel = useSkeleton(!data && !error);
   const [find, setFind] = useState('');
+  // this page's search narrows its own rows (Enter still opens the full Search when nothing here matches)
+  const q = find.trim();
+  const shown = useMemo(() => (data && q ? { ...data, rows: data.rows.map((r) => ({ ...r, items: r.items.filter((i) => matchesAll(q, i.title.title)) })).filter((r) => r.items.length) } : data), [data, q]);
+  const noMatches = !!q && !!shown && shown.rows.length === 0;
   if (error) return <ErrorNote error={error} retry={reload} />;
   if (!data) return <CatalogSkeleton />;
   const header = (
@@ -28,7 +32,7 @@ export function ServicePageView() {
       </span>
       <h1 className="svc-name">{data.service.label}</h1>
       <span className="svc-sub">Popular on {data.service.label} · plays here</span>
-      <PageFind value={find} onChange={setFind} placeholder={`Search ${data.service.label}`} focusKey="SVC-find" testId="service-find" global />
+      <PageFind value={find} onChange={setFind} placeholder={`Search ${data.service.label}`} focusKey="SVC-find" testId="service-find" global={noMatches} />
     </header>
   );
   if (!data.rows.length) {
@@ -64,7 +68,7 @@ export function ServicePageView() {
   }
   return (
     <div className="service-page" data-testid="service-page" data-service={id}>
-      <CatalogView data={data} kicker={`On ${data.service.label}`} heroKey="HERO-svc" testId={`service-${id}`} enter={!skel}>
+      <CatalogView data={shown ?? data} kicker={`On ${data.service.label}`} heroKey="HERO-svc" testId={`service-${id}`} enter={!skel}>
         {header}
       </CatalogView>
     </div>

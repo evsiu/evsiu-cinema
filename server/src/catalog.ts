@@ -752,7 +752,9 @@ export class LiveCatalog {
    * rating, runtime, language and — for kids — certification), `hasMore` while TMDB has further pages. The NAS view
    * lists the library (≤ 200 per page) from Jellyfin.
    */
-  async browse(s: Session, f: BrowseFilters): Promise<BrowseResult> {
+  async browse(s: Session, f0: BrowseFilters): Promise<BrowseResult> {
+    // English by default; 'any' lifts the language filter, anything else is that original language
+    const f: BrowseFilters = { ...f0, language: f0.language === 'any' ? undefined : f0.language || (f0.where === 'nas' ? undefined : 'en') };
     const kinds: TitleKind[] = f.kind === 'movie' ? ['movie'] : f.kind === 'show' ? ['show'] : ['movie', 'show'];
     const page = Math.max(1, Math.min(500, Math.floor(f.page ?? 1)));
     let items: TitleSummary[] = [];
@@ -773,8 +775,8 @@ export class LiveCatalog {
       const pages = await Promise.all(kinds.map((k) => (k === 'movie' ? this.cs!.discoverMovies({ ...discoverParams('movie', q), ...this.kidsParams(s, 'movie') }, s.seerrUserId) : this.cs!.discoverTv({ ...discoverParams('show', q), ...this.kidsParams(s, 'show') }, s.seerrUserId)).catch(() => null)));
       for (const p of pages) {
         if (!p) continue;
-        // English by default (unless the person filtered for a language): other original languages stay out of Browse
-        const rs = (f as { language?: string }).language ? p.results : p.results.filter((r) => !(r as { originalLanguage?: string }).originalLanguage || (r as { originalLanguage?: string }).originalLanguage === 'en');
+        // belt and braces on top of the upstream filter: a title whose original language is known and differs stays out
+        const rs = f.language ? p.results.filter((r) => !(r as { originalLanguage?: string }).originalLanguage || (r as { originalLanguage?: string }).originalLanguage === f.language) : p.results;
         items.push(...(await this.mapSeerr(rs, s)));
         total += p.totalResults ?? 0;
         if ((p.totalPages ?? 0) > page) hasMore = true;
