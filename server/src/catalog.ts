@@ -1309,6 +1309,9 @@ export class LiveCatalog {
     }
     const src = info.MediaSources?.[0];
     if (!src?.Id || !info.PlaySessionId) throw new HttpError(502, 'Jellyfin returned no playable media source');
+    // Jellyfin has been seen putting the file's default track in the transcode URL whatever was asked for: the URL is the
+    // contract (its AudioStreamIndex decides which track ffmpeg maps), so the chosen track is set there
+    if (!isLive && audioIndex !== undefined && src.TranscodingUrl) src.TranscodingUrl = withParam(src.TranscodingUrl, 'AudioStreamIndex', audioIndex);
     if (!isLive && item.Type !== BaseItemKind.TvChannel) {
       // which audio track was asked for and which one Jellyfin put in the stream URL (one line per Play)
       console.warn('[play-audio]', JSON.stringify({ item: itemId, askIndex: o.audioIndex ?? null, askLang: o.audioLang ?? null, sessionLang: s.audioLanguage ?? null, picked: audioChoice?.index ?? null, sent: audioIndex ?? null, urlIndex: /[?&]AudioStreamIndex=(\d+)/i.exec(src.TranscodingUrl ?? '')?.[1] ?? null, direct: !!(src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl)), cached: !!cached }));
@@ -2377,4 +2380,11 @@ export function capsKey(c: MediaCaps): string {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
   return (h >>> 0).toString(36);
+}
+
+/** set one query parameter of a (relative) URL, replacing every existing copy */
+export function withParam(url: string, key: string, value: string | number): string {
+  const [path, qs = ''] = url.split('?');
+  const rest = qs.split('&').filter((kv) => kv && kv.split('=')[0].toLowerCase() !== key.toLowerCase());
+  return `${path}?${[...rest, `${key}=${value}`].join('&')}`;
 }

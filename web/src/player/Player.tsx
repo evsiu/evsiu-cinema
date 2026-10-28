@@ -1437,9 +1437,27 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
       v?.removeEventListener('playing', done);
     };
   }, [freeze, session]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** after a restart at the same position (audio / quality switch): keep playing by itself once the new stream can, like it was before the switch */
+  const resumeWhenReady = (wasPlaying: boolean) => {
+    if (!wasPlaying) return;
+    const t0 = Date.now();
+    const tick = () => {
+      const v = video.current;
+      if (!v || !mounted.current || adBreakRef.current) return;
+      if (v.readyState >= 3 || Date.now() - t0 > 12_000) {
+        if (v.paused) void resumeMain();
+        return;
+      }
+      setTimeout(tick, 250);
+    };
+    setTimeout(tick, 400);
+  };
   const switchAudio = async (index: number) => {
     closeSoon();
+    // the track that is already playing: nothing to reload
+    if (index === audio) return;
     const was = audio;
+    const wasPlaying = !!video.current && !video.current.paused;
     setAudio(index);
     const picked = session.audioTracks.find((a) => a.index === index);
     if (picked?.language && lang3(picked.language) !== 'und') rememberLang({ audioLang: lang2(picked.language) });
@@ -1455,6 +1473,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
       try {
         const s = await source.startPlayback(session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, audioIndex: index, lane: session.lane });
         onSession({ ...s, startSec: pos });
+        resumeWhenReady(wasPlaying);
       } catch (e) {
         // the current stream (and its audio) keeps playing: the picker shows that track again
         setAudio(was);
@@ -1471,10 +1490,12 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     const pos = video.current?.currentTime ?? 0;
     const before = settingsRef.current;
     setSettings(withTitlePref(before, session.titleId, { quality: q }));
+    const wasPlaying = !!video.current && !video.current.paused;
     grabFrame();
     try {
       const s = await source.startPlayback(session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, audioIndex: audio, lane: session.lane });
       onSession({ ...s, startSec: pos });
+      resumeWhenReady(wasPlaying);
       toast(`Quality: ${QUALITY_LABEL[q ?? 'auto']}`);
     } catch (e) {
       setSettings(before);

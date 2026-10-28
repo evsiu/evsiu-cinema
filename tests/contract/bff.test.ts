@@ -253,7 +253,7 @@ describe('play', () => {
     const r = await app.inject({ method: 'POST', url: '/api/play/tmdb-movie-900002', headers: H(), payload: { caps: { h264: true, aac: true } } });
     const s = r.json() as PlaybackSession;
     expect(s.protocol).toBe('hls');
-    expect(s.url).toBe(`/api/stream/${s.url.split('/')[3]}/videos/${IDS.ashfall}/master.m3u8?DeviceId=evsiu-cinema-bff&MediaSourceId=ms3&PlaySessionId=ps-2&VideoCodec=h264&AudioCodec=aac`);
+    expect(s.url).toBe(`/api/stream/${s.url.split('/')[3]}/videos/${IDS.ashfall}/master.m3u8?DeviceId=evsiu-cinema-bff&MediaSourceId=ms3&PlaySessionId=ps-2&VideoCodec=h264&AudioCodec=aac&AudioStreamIndex=1`);
     const m = await app.inject({ method: 'GET', url: s.url });
     expect(m.statusCode).toBe(200);
     expect(m.body).toContain('#EXTM3U');
