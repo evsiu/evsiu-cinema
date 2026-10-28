@@ -196,7 +196,7 @@ const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 export function channelForBroadcast<T extends ChanLike>(broadcast: string | undefined, channels: T[]): T | undefined {
   if (!broadcast) return undefined;
   for (const net of broadcast.split(/,|\/| and |&/).map((x) => norm(x)).filter((x) => x.length >= 3)) {
-    const hit = channels.find((c) => norm(c.name).includes(net));
+    const hit = channels.find((c) => norm(c.name) === net) ?? channels.find((c) => norm(c.name).startsWith(net) && !/news|deportes|plus|\+/i.test(c.name)) ?? channels.find((c) => norm(c.name).includes(net) && !/news|deportes/i.test(c.name));
     if (hit) return hit;
   }
   return undefined;
@@ -255,51 +255,55 @@ export function leaderDefs(league: League): LeaderDef[] {
 }
 
 // ---------- channels for a league (round 27): which live channels show it ----------
-const CH_WORDS: Record<string, string> = {
-  nba: 'nba|tnt|espn|abc|nbc|peacock|prime|bally|nba tv|spectrum sportsnet|fanduel',
-  wnba: 'wnba|espn|abc|cbs|ion|nba tv|prime',
-  nfl: 'nfl|red zone|redzone|espn|abc|cbs|fox|nbc|prime|nfl network|espn2|espn 2',
-  mlb: 'mlb|espn|fox|tbs|apple|fs1|mlb network|bally|fanduel',
-  nhl: 'nhl|espn|tnt|abc|nhl network|trutv|tbs|hockey',
-  'college-football': 'espn|abc|cbs|fox|nbc|sec network|acc network|big ten|btn|fs1|espn2|cbs sports|college',
-  'mens-college-basketball': 'espn|cbs|tnt|fox|fs1|sec network|acc network|big ten|btn|college',
-  'womens-college-basketball': 'espn|abc|fox|fs1|sec network|acc network|big ten|btn|college',
-  f1: 'f1|formula|sky sports f1|espn|abc|apple|racing|motor',
-  'nascar-premier': 'nascar|fox|fs1|nbc|usa network|prime|racing|motor',
-  irl: 'indycar|fox|nbc|usa network|racing|motor',
-  ufc: 'ufc|espn|fight|paramount|cbs|combat|mma|dazn|wwe',
-  pga: 'golf|pga|cbs|nbc|espn|usa network',
-  atp: 'tennis|espn|tnt|prime|cbs|nbc',
-  wta: 'tennis|espn|tnt|prime|cbs|nbc',
-  'eng.1': 'premier|nbc|usa network|peacock|sky sports|bein|fox soccer|soccer|futbol|tnt|espn|cbs',
-  'usa.1': 'mls|apple|fox|fs1|fs2|espn|soccer',
-  'esp.1': 'laliga|la liga|espn|bein|fox soccer|soccer|futbol|movistar',
-  'ger.1': 'bundesliga|espn|bein|fox soccer|soccer|futbol|sky sport',
-  'ita.1': 'serie a|cbs|paramount|bein|fox soccer|soccer|futbol|dazn|sky sport',
-  'fra.1': 'ligue|bein|fox soccer|soccer|futbol|canal|dazn',
-  'uefa.champions': 'champions|cbs|paramount|tnt|bein|fox soccer|soccer|futbol|dazn|sky sport|bt sport',
-  'uefa.europa': 'europa|cbs|paramount|tnt|bein|fox soccer|soccer|futbol|dazn|sky sport',
-  'mex.1': 'liga mx|fox deportes|univision|telemundo|tudn|azteca|futbol|soccer',
+/**
+ * Channels whose own NAME is this league's (or its sport's dedicated channel): only these are listed for the league on
+ * their name alone. A general network (ESPN, ABC, TNT, Peacock …) carries every sport, so it is listed only when it
+ * broadcasts one of today's games or is airing this league right now — an NBA page used to list every channel with
+ * "espn", "abc" or "nbc" in its name, ABC News and MSNBC included.
+ */
+const OWN_CHANNEL: Record<string, string[]> = {
+  nba: ['nba', 'nba tv'],
+  wnba: ['wnba'],
+  nfl: ['nfl', 'red zone', 'redzone'],
+  mlb: ['mlb'],
+  nhl: ['nhl'],
+  'college-football': ['sec network', 'acc network', 'big ten', 'btn', 'espnu', 'college football'],
+  'mens-college-basketball': ['sec network', 'acc network', 'big ten', 'btn', 'espnu', 'college basketball'],
+  'womens-college-basketball': ['sec network', 'acc network', 'big ten', 'btn', 'espnu', 'college basketball'],
+  f1: ['f1', 'formula 1', 'formula one', 'sky sports f1'],
+  'nascar-premier': ['nascar'],
+  irl: ['indycar'],
+  ufc: ['ufc', 'fight network', 'combat', 'dazn'],
+  pga: ['golf', 'pga'],
+  atp: ['tennis'],
+  wta: ['tennis'],
+  'eng.1': ['premier league', 'sky sports premier', 'nbc sports'],
+  'usa.1': ['mls'],
+  'esp.1': ['laliga', 'la liga'],
+  'ger.1': ['bundesliga'],
+  'ita.1': ['serie a'],
+  'fra.1': ['ligue 1', 'ligue1'],
+  'uefa.champions': ['champions league'],
+  'uefa.europa': ['europa league'],
+  'mex.1': ['liga mx', 'tudn'],
 };
-const GENERIC_SPORT = /^(espn|abc|nbc|cbs|fox|usa|tnt|tbs)$/;
-/** channels that carry this league: the league's own channels first (name or what they air now), then the networks of today's games */
+const wordRe = (ws: string[]) => (ws.length ? new RegExp(`\\b(?:${ws.map((w) => w.replace(/[^a-z0-9 ]/gi, '').trim().replace(/ +/g, '\\s+')).filter(Boolean).join('|')})\\b`, 'i') : /$^/);
+/** channels that carry this league: the league's own channels, the networks of today's games, and a channel airing the league now */
 export function channelsForLeague<T extends ChanLike>(league: League, channels: T[], gameBroadcasts: (string | undefined)[], now = Date.now()): { c: T; why: 'game' | 'league' | 'airing' }[] {
-  const words = (CH_WORDS[league.id] ?? league.short).toLowerCase().split('|').map((w) => w.trim()).filter(Boolean);
-  const nm = (c: T) => c.name.toLowerCase();
+  const own = wordRe(OWN_CHANNEL[league.id] ?? [league.short.toLowerCase()]);
+  // what a title must mention to count as this league airing: its short name / full name / own channel words
+  const mention = wordRe([league.short.toLowerCase(), league.name.toLowerCase(), ...(OWN_CHANNEL[league.id] ?? [])]);
   const airing = (c: T) => (c.programs ?? []).find((p) => Date.parse(p.start) <= now && Date.parse(p.end) > now);
-  const specific = words.filter((w) => !GENERIC_SPORT.test(w));
   const out = new Map<string, { c: T; why: 'game' | 'league' | 'airing' }>();
   for (const b of gameBroadcasts) {
     const c = channelForBroadcast(b, channels);
     if (c) out.set(c.id, { c, why: 'game' });
   }
-  const pat = new RegExp(`\\b(${[league.short, league.name, ...(CH_WORDS[league.id] ? [] : [])].map((x) => x.toLowerCase().replace(/[^a-z0-9 ]/g, '')).filter(Boolean).join('|')})\\b`, 'i');
   for (const c of channels) {
     if (out.has(c.id)) continue;
     const a = airing(c);
-    const title = (a?.title ?? '').toLowerCase();
-    if (specific.some((w) => nm(c).includes(w))) out.set(c.id, { c, why: 'league' });
-    else if (a && (pat.test(title) || (isSportsChannel(c, now) && specific.some((w) => title.includes(w))))) out.set(c.id, { c, why: 'airing' });
+    if (own.test(c.name)) out.set(c.id, { c, why: 'league' });
+    else if (a && mention.test(a.title ?? '') && (isSportsChannel(c, now) || own.test(a.title ?? ''))) out.set(c.id, { c, why: 'airing' });
   }
   const rank = { game: 0, airing: 1, league: 2 } as const;
   return [...out.values()].sort((a, b) => rank[a.why] - rank[b.why] || Number(!!airing(b.c)) - Number(!!airing(a.c)) || a.c.name.localeCompare(b.c.name)).slice(0, 24);

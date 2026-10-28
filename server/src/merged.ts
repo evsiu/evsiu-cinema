@@ -242,6 +242,11 @@ export class MergedCatalog {
     return this.nfLoading;
   }
 
+  /** what the Netflix chart holds right now (shown on /healthz) */
+  netflixStatus(): { week?: string; films: number; tv: number; refreshAt?: string; error?: string } {
+    return { week: this.nf?.data?.week, films: this.nf?.data?.films.length ?? 0, tv: this.nf?.data?.tv.length ?? 0, refreshAt: this.nf ? new Date(this.nf.refreshAt).toISOString() : undefined, error: this.netflixError };
+  }
+
   /** the matched chart for persisting across a restart */
   netflixSnapshot(): { data: OfficialLists<SeerrMedia> | null; refreshAt: number } | null {
     return this.nf?.data ? this.nf : null;

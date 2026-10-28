@@ -62,6 +62,14 @@ describe('channels for a league', () => {
     expect(ids).not.toContain('3');
     expect(ids[0]).toBe('2'); // the game's network first
   });
+  it('a general network or a news channel is not an NBA channel just because its name has "abc", "nbc" or "espn"', () => {
+    const chans = [ch('1', 'NBA TV'), ch('2', 'ABC News'), ch('3', 'MSNBC'), ch('4', 'CNBC'), ch('5', 'TNT'), ch('6', 'ESPN', 'SportsCenter'), ch('7', 'ESPN Deportes'), ch('8', 'NBC Sports', 'Premier League Live')];
+    const ids = channelsForLeague(leagueById('nba')!, chans, [], Date.now()).map((x) => x.c.id);
+    expect(ids).toEqual(['1']);
+    // with an NBA game on ESPN / TNT today those networks (not ESPN Deportes / ABC News) are listed
+    const withGame = channelsForLeague(leagueById('nba')!, chans, ['ESPN', 'TNT'], Date.now()).map((x) => x.c.id);
+    expect(withGame.sort()).toEqual(['1', '5', '6']);
+  });
 });
 
 import { capsFromProbe } from '../../shared/quality/caps';
