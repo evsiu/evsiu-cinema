@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { prepareVerdict, type Stamped } from '../../../shared/prepare-budget';
+import { fmtBytes, fmtElapsed, fmtEta, fmtSpeed, measure } from '../../../shared/prepare-eta';
 import type { PrepareEvent, PrepareStep, TitleDetail } from '../../../shared/types';
 import { Icon } from '../components/Icon';
-import { Art, CoonleyRing } from '../components/ui';
+import { Art } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 
 // evsiu Media streams from Usenet: nothing here says "download".
@@ -16,6 +17,8 @@ const STEPS: { step: PrepareStep; label: string }[] = [
 ];
 interface Props {
   title: TitleDetail;
+  /** "S1 · E3  Name" when it is one episode that is being fetched */
+  episodeLabel?: string;
   events: PrepareEvent[];
   /** the same events with arrival times (time budget, shared/prepare-budget.ts) */
   stamps?: Stamped[];
@@ -24,75 +27,127 @@ interface Props {
   onNotify?: () => void;
 }
 
-export function PrepareView({ title, events, stamps, onLeave, onNotify }: Props) {
+/**
+ * The Preparing screen. What it shows is what is really known: the step Radarr / Sonarr / Seerr report, the time since it started,
+ * and — only while a release is actually loading — real bytes, speed and a time left worked out from that speed (shared/prepare-eta.ts).
+ * Before and after that there is no measurable progress, so there is no percentage: a moving bar and the elapsed time instead.
+ */
+export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNotify }: Props) {
   useInitialFocus('PREP-notify', []);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 5000);
+    const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
+  const stampList = stamps ?? events.map((e) => ({ e, at: now }));
   const last = events[events.length - 1];
   const steps = STEPS;
-  const reached = new Set(events.map((e) => e.step));
-  const activeIdx = Math.max(0, ...steps.map((s, i) => (reached.has(s.step) ? i : -1)));
-  const progress = last?.progress ?? title.availability.progress ?? 0.02;
-  const eta = last?.etaSec;
-  const verdict = prepareVerdict(stamps ?? events.map((e) => ({ e, at: now })), now);
+  const idx = (step?: PrepareStep) => Math.max(0, steps.findIndex((s) => s.step === step));
+  const activeIdx = last?.step === 'ready' ? steps.length - 1 : idx(last?.step);
+  // when each step was first reached (real arrival times)
+  const reachedAt = new Map<PrepareStep, number>();
+  for (const x of stampList) if (!reachedAt.has(x.e.step)) reachedAt.set(x.e.step, x.at);
+  const startedAt = stampList[0]?.at ?? now;
+  const m = measure(stampList);
+  const verdict = prepareVerdict(stampList, now);
   const waiting = verdict.state !== 'ok';
+  const kicker = verdict.state === 'stuck' ? 'Waiting on your NAS' : verdict.state === 'slow' ? 'Taking longer than usual' : episodeLabel ? 'Getting your episode' : 'Getting it ready';
   return (
-    <div className="prepare" data-testid="prepare" data-step={last?.step ?? 'requested'} data-stage={last?.stage ?? ''} data-verdict={verdict.state}>
+    <div className="prepare" data-testid="prepare" data-step={last?.step ?? 'requested'} data-stage={last?.stage ?? ''} data-verdict={verdict.state} data-measured={m.measured ? '1' : '0'}>
       <div className="prepare-bg" aria-hidden="true">
         <Art image={title.backdrop} eager />
         <div className="prepare-veil" />
       </div>
-      <div className="prepare-card">
-        <div className="prepare-ring">
-          <CoonleyRing progress={progress} size={168} steps={steps.length - 1} label={`Preparing ${title.title}, ${Math.round(progress * 100)}%`} />
-          <span className="prepare-pct" data-testid="prepare-pct">
-            {Math.round(progress * 100)}%
-          </span>
+      <div className="prepare-card glass">
+        <div className="prepare-head">
+          <div className="prepare-poster" aria-hidden="true">
+            <Art image={title.poster} w={240} />
+          </div>
+          <div className="prepare-headtext">
+            <span className="kicker">{kicker}</span>
+            <h1 className="prepare-title">{title.title}</h1>
+            {episodeLabel && <span className="prepare-ep">{episodeLabel}</span>}
+          </div>
         </div>
-        <div className="prepare-text">
-          <span className="kicker">{verdict.state === 'stuck' ? 'Waiting on your NAS' : verdict.state === 'slow' ? 'Taking longer than usual' : 'Preparing'}</span>
-          <h1 className="prepare-title">{title.title}</h1>
-          <p className="prepare-msg" data-testid="prepare-msg" role="status" aria-live="polite">
-            {last?.message ?? 'Getting started…'}
-          </p>
-          {verdict.state === 'slow' && (
-            <p className="prepare-msg muted" data-testid="prepare-verdict" data-state="slow">
-              {verdict.reason} You don’t have to wait here: we’ll tell you when it’s ready.
-            </p>
-          )}
-          {verdict.state === 'stuck' && (
-            <p className="prepare-msg muted" data-testid="prepare-verdict" data-state="stuck">
-              This won’t start on its own soon. Leave it with us: the NAS keeps trying and we’ll tell you the moment it’s ready.
-            </p>
-          )}
-          {eta && !waiting ? (
-            <p className="prepare-tier muted">About {eta < 60 ? `${eta} s` : `${Math.round(eta / 60)} min`} left</p>
-          ) : null}
-          <ol className="prepare-steps">
-            {steps.map((s, i) => (
-              <li key={s.step} className={i < activeIdx || last?.step === 'ready' ? 'done' : i === activeIdx ? 'active' : ''} data-testid={`step-${s.step}`}>
-                <span className="step-mark" aria-hidden="true">
-                  {i < activeIdx || last?.step === 'ready' ? <Icon name="check" size={14} /> : null}
+
+        <div className="prepare-meter" data-testid="prepare-meter">
+          <div
+            className={`prepare-bar${m.measured ? '' : ' indeterminate'}`}
+            role="progressbar"
+            aria-label={`Preparing ${title.title}`}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={m.measured ? Math.round(m.fraction * 100) : undefined}
+          >
+            <span style={m.measured ? { width: `${Math.max(2, m.fraction * 100)}%` } : undefined} />
+          </div>
+          <div className="prepare-numbers">
+            {m.measured ? (
+              <>
+                <span className="prepare-pct" data-testid="prepare-pct">
+                  {Math.round(m.fraction * 100)}%
                 </span>
-                {s.label}
-              </li>
-            ))}
-          </ol>
-          <FocusSection focusKey="PREP" className="prepare-actions" row>
-            <Focusable className={`btn${waiting ? ' btn-primary' : ''}`} focusKey="PREP-notify" onEnter={onNotify ?? onLeave} testId={onNotify ? 'prepare-notify' : 'prepare-leave'}>
-              <Icon name="bell" size={18} /> Notify me when it’s ready
-            </Focusable>
-            {onNotify && (
-              <Focusable className="btn" focusKey="PREP-leave" onEnter={onLeave} testId="prepare-leave">
-                Back
-              </Focusable>
+                <span>
+                  {fmtBytes(m.doneBytes!)} of {fmtBytes(m.sizeBytes!)}
+                </span>
+                {m.speedBps ? <span>{fmtSpeed(m.speedBps)}</span> : null}
+                <span data-testid="prepare-eta">{m.etaSec !== undefined ? `${fmtEta(m.etaSec)} left` : 'working out the time left…'}</span>
+              </>
+            ) : (
+              <>
+                <span>
+                  Step {Math.min(activeIdx + 1, steps.length)} of {steps.length}
+                </span>
+                <span data-testid="prepare-eta">{last?.step === 'ready' ? 'Ready' : last?.step === 'mounted' || last?.step === 'library' ? 'Almost there' : last?.step === 'found' ? 'Waiting for the first data' : 'No time estimate until a source is found'}</span>
+              </>
             )}
-          </FocusSection>
-          <p className="muted small">{waiting ? 'You can leave; it keeps preparing on the NAS.' : 'Playback starts automatically. You can leave; it keeps preparing.'}</p>
+            <span className="prepare-elapsed" data-testid="prepare-elapsed">
+              {fmtElapsed(now - startedAt)} elapsed
+            </span>
+          </div>
         </div>
+
+        <p className="prepare-msg" data-testid="prepare-msg" role="status" aria-live="polite">
+          {last?.message ?? 'Getting started…'}
+        </p>
+        {verdict.state === 'slow' && (
+          <p className="prepare-msg muted" data-testid="prepare-verdict" data-state="slow">
+            {verdict.reason} You don’t have to wait here: we’ll tell you when it’s ready.
+          </p>
+        )}
+        {verdict.state === 'stuck' && (
+          <p className="prepare-msg muted" data-testid="prepare-verdict" data-state="stuck">
+            This won’t start on its own soon. Leave it with us: the NAS keeps trying and we’ll tell you the moment it’s ready.
+          </p>
+        )}
+
+        <ol className="prepare-steps">
+          {steps.map((s, i) => {
+            const done = i < activeIdx || last?.step === 'ready';
+            const at = reachedAt.get(s.step);
+            return (
+              <li key={s.step} className={done ? 'done' : i === activeIdx ? 'active' : ''} data-testid={`step-${s.step}`}>
+                <span className="step-mark" aria-hidden="true">
+                  {done ? <Icon name="check" size={14} /> : null}
+                </span>
+                <span className="step-label">{s.label}</span>
+                {at !== undefined && (done || i === activeIdx) && <span className="step-time">{fmtElapsed(at - startedAt)}</span>}
+              </li>
+            );
+          })}
+        </ol>
+
+        <FocusSection focusKey="PREP" className="prepare-actions" row>
+          <Focusable className={`btn${waiting ? ' btn-primary' : ''}`} focusKey="PREP-notify" onEnter={onNotify ?? onLeave} testId={onNotify ? 'prepare-notify' : 'prepare-leave'}>
+            <Icon name="bell" size={18} /> Notify me when it’s ready
+          </Focusable>
+          {onNotify && (
+            <Focusable className="btn" focusKey="PREP-leave" onEnter={onLeave} testId="prepare-leave">
+              Back
+            </Focusable>
+          )}
+        </FocusSection>
+        <p className="muted small">{waiting ? 'You can leave; it keeps preparing on the NAS.' : 'Playback starts automatically. You can leave; it keeps preparing.'}</p>
       </div>
     </div>
   );

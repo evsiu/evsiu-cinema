@@ -795,6 +795,9 @@ export interface PrepareEvent {
   stage?: PrepareStage;
   /** round 8: nothing is moving and waiting alone won't fix it (no releases, indexers or download client down) */
   stalled?: boolean;
+  /** real download numbers from Radarr / Sonarr's queue (only while a release is actually loading): total size and what is left */
+  sizeBytes?: number;
+  leftBytes?: number;
 }
 
 /** the honest state of a request inside Radarr/Sonarr (queue + history + search command + health) */

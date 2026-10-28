@@ -1,0 +1,63 @@
+// Round 33: one play/pause rule — it plays by itself, and stays paused only after a person pauses it.
+import { expect, test, type Page } from '@playwright/test';
+
+async function open(page: Page) {
+  await page.goto('/profiles?mockSpeed=6');
+  await page.evaluate(() => localStorage.clear());
+  await page.goto('/profiles?mockSpeed=6');
+  await page.getByTestId('profile-edison').click();
+  await expect(page.getByTestId('home')).toBeVisible();
+  await page.goto('/play/m-glasshouse?restart=1');
+  await expect(page.getByTestId('video')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (window as any).__evsiuPlayer?.video.currentTime ?? 0), { timeout: 30_000 }).toBeGreaterThan(1);
+}
+const paused = (page: Page) => page.evaluate(() => (window as any).__evsiuPlayer.video.paused as boolean);
+const time = (page: Page) => page.evaluate(() => (window as any).__evsiuPlayer.video.currentTime as number);
+
+test('a pause nobody asked for (the OS, another app) is put right by itself', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => (window as any).__evsiuPlayer.video.pause());
+  await expect.poll(() => paused(page), { timeout: 8000 }).toBe(false);
+});
+
+test('a person pauses: it stays paused, even through a seek-free wait; Play resumes', async ({ page }) => {
+  await open(page);
+  await page.getByTestId('vp-playpause').click();
+  await expect.poll(() => paused(page)).toBe(true);
+  await page.waitForTimeout(3500);
+  expect(await paused(page)).toBe(true);
+  await page.getByTestId('vp-playpause').click();
+  await expect.poll(() => paused(page)).toBe(false);
+});
+
+test('a seek anywhere on the bar plays, even from a manual pause', async ({ page }) => {
+  await open(page);
+  await page.getByTestId('vp-playpause').click();
+  await expect.poll(() => paused(page)).toBe(true);
+  const bar = page.locator('.vp-track');
+  const box = (await bar.boundingBox())!;
+  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height / 2);
+  await expect.poll(() => paused(page), { timeout: 8000 }).toBe(false);
+  const t0 = await time(page);
+  await page.waitForTimeout(1500);
+  expect(await time(page)).toBeGreaterThan(t0);
+});
+
+test('Preparing screen: no invented percentage before a source loads, real bytes while it loads', async ({ page }) => {
+  await page.goto('/profiles?mockSpeed=3');
+  await page.evaluate(() => localStorage.clear());
+  await page.goto('/profiles?mockSpeed=3');
+  await page.getByTestId('profile-edison').click();
+  await expect(page.getByTestId('home')).toBeVisible();
+  await page.goto('/title/movie/m-ashfall');
+  await page.getByTestId('title-play').click();
+  const prep = page.getByTestId('prepare');
+  await expect(prep).toBeVisible();
+  await expect(prep).toHaveAttribute('data-measured', '0');
+  await expect(page.getByTestId('prepare-pct')).toHaveCount(0);
+  await expect(page.getByTestId('prepare-eta')).toContainText(/no time estimate/i);
+  await expect(prep).toHaveAttribute('data-measured', '1', { timeout: 30_000 });
+  await expect(page.getByTestId('prepare-pct')).toContainText('%');
+  await expect(prep).toContainText(/GB/);
+  await expect(page.getByTestId('prepare-elapsed')).toContainText(/\d:\d\d elapsed/);
+});

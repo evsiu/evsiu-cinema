@@ -41,14 +41,11 @@ test('resume after a long pause re-creates the session at the paused position', 
   await page.goto('/play/m-glasshouse?restart=1');
   await expect.poll(() => t(page), { timeout: 30_000 }).toBeGreaterThan(2);
   const first = (await sessionId(page)).playSessionId;
-  const at = await page.evaluate(() => {
-    const v = ((window as unknown as W).__evsiuPlayer as { video: HTMLVideoElement }).video;
-    window.dispatchEvent(new Event('pointerdown')); // a person's pause (an unrequested one is resumed by the player)
-    v.pause();
-    return v.currentTime;
-  });
+  await page.keyboard.press('Space'); // a person's pause (an unrequested one is resumed by the player)
+  await expect.poll(() => page.evaluate(() => ((window as unknown as W).__evsiuPlayer as { video: HTMLVideoElement }).video.paused)).toBe(true);
+  const at = await t(page);
   await page.waitForTimeout(2000);
-  await page.evaluate(() => void ((window as unknown as W).__evsiuPlayer as { video: HTMLVideoElement }).video.play());
+  await page.keyboard.press('Space');
   await expect.poll(async () => (await sessionId(page)).playSessionId, { timeout: 15_000 }).not.toBe(first);
   await expect.poll(() => t(page), { timeout: 20_000 }).toBeGreaterThan(at + 0.3);
   expect(Math.abs((await page.evaluate(() => ((window as unknown as W).__evsiuPlayer as { session: { startSec: number } }).session.startSec)) - at)).toBeLessThan(0.5);

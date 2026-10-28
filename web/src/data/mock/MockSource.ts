@@ -768,7 +768,10 @@ export class MockSource implements CinemaSource {
     const stages: Stage[] = [
       [0, { step: 'requested', progress: 0.05, message: 'Requested', etaSec: 20 }],
       [2500, { step: 'searching', progress: 0.18, message: 'Finding a source', etaSec: 17 }],
-      [6500, { step: 'found', progress: 0.38, message: `Source found · ${quality}`, etaSec: 12 }],
+      [6500, { step: 'found', stage: 'downloading', progress: 0.38, message: `Loading · ${quality}`, etaSec: 12, sizeBytes: 2.4e9, leftBytes: 2.3e9 }],
+      [8200, { step: 'found', stage: 'downloading', progress: 0.45, message: `Loading · ${quality}`, etaSec: 9, sizeBytes: 2.4e9, leftBytes: 1.7e9 }],
+      [9800, { step: 'found', stage: 'downloading', progress: 0.55, message: `Loading · ${quality}`, etaSec: 6, sizeBytes: 2.4e9, leftBytes: 1.0e9 }],
+      [11000, { step: 'found', stage: 'downloading', progress: 0.62, message: `Loading · ${quality}`, etaSec: 2, sizeBytes: 2.4e9, leftBytes: 0.3e9 }],
       [11500, { step: 'mounted', progress: 0.7, message: 'Connected · ready to stream', etaSec: 6 }],
       [15500, { step: 'library', progress: 0.9, message: 'Added to your library', etaSec: 2 }],
       [18500, { step: 'ready', progress: 1, message: 'Ready' }],

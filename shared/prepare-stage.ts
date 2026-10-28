@@ -64,6 +64,8 @@ export interface StageResult {
   message: string;
   progress?: number;
   etaSec?: number;
+  sizeBytes?: number;
+  leftBytes?: number;
   stalled: boolean;
 }
 
@@ -124,6 +126,8 @@ export function stageFromArr(s: ArrSnapshot): StageResult | null {
       message: `Loading · ${Math.round(pct * 100)}%${q.status === 'warning' && why ? ` · ${why}` : ''}`,
       progress: 0.3 + pct * 0.55,
       etaSec: eta,
+      sizeBytes: size > 0 ? size : undefined,
+      leftBytes: size > 0 ? Math.max(0, q.sizeleft ?? size) : undefined,
       stalled: false,
     };
   }
@@ -173,5 +177,5 @@ export function withStage(ev: PrepareEvent, st: StageResult | null): PrepareEven
   if (st.stage === 'downloading') step = (st.progress ?? 0) >= 0.84 ? 'mounted' : 'found';
   // never step backwards: Seerr already saw a download / the library scan (Radarr's queue can lag or be cleared)
   if (RANK_STEP[step] < RANK_STEP[ev.step]) return ev;
-  return { ...ev, step, stage: st.stage, stalled: st.stalled, message: st.message, progress: Math.max(ev.progress, st.progress ?? 0), etaSec: st.etaSec ?? ev.etaSec };
+  return { ...ev, step, stage: st.stage, stalled: st.stalled, message: st.message, progress: Math.max(ev.progress, st.progress ?? 0), etaSec: st.etaSec ?? ev.etaSec, sizeBytes: st.sizeBytes, leftBytes: st.leftBytes };
 }

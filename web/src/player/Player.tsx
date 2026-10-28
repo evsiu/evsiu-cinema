@@ -341,6 +341,10 @@ export default function PlayerPage() {
       {phase === 'preparing' && title && (
         <PrepareView
           title={title}
+          episodeLabel={(() => {
+            const ep = episodeId ? title.seasons?.flatMap((x) => x.episodes).find((e) => e.id === episodeId) : undefined;
+            return ep ? `S${ep.season} · E${ep.number}${ep.title ? `  ${ep.title}` : ''}` : undefined;
+          })()}
           events={events}
           stamps={stamps}
           onLeave={back}
@@ -807,23 +811,86 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     return () => clearInterval(id);
   }, [holdPaused, policy]);
   const pausedAt = useRef<number | null>(null);
-  // a pause nobody asked for (the browser or OS pausing on a glitch, an audio-focus blip, a decoder hiccup) is resumed; every pause
-  // that comes from a tap, key, voice command, the sleep timer, a watch party, Cast or a hand-off marks itself as intended first
+  // ---- ONE rule for play / pause (how hls.js apps, Shaka's UI and Plex/Jellyfin web do it): there is a desired state, "should be
+  //      playing", that starts true and turns false ONLY when a person (or a deliberate feature: sleep timer, Cast, hand-off, an ad
+  //      hold, a watch-party pause) pauses. Everything else — a seek anywhere on the bar, a stall, a quality or audio switch, the OS or
+  //      another app blipping the element, a route change — is put right by playing again, with backoff, never a tug of war ----
+  const wantPlay = useRef(true);
+  /** when a pointer last touched the seek bar: the click that follows a seek is the same gesture, not a Play/Pause press */
+  const barPointerAt = useRef(0);
   const intent = useRef(0);
   const markIntent = () => {
     intent.current = Date.now();
   };
   const autoResumes = useRef<number[]>([]);
+  const recoverTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** a deliberate pause: stays paused until somebody presses play */
+  const pauseNow = () => {
+    wantPlay.current = false;
+    markIntent();
+    video.current?.pause();
+  };
+  /** play now (a press of play, a seek, a switch finishing): the desired state is playing again */
+  const playNow = () => {
+    wantPlay.current = true;
+    ensurePlaying('play');
+  };
+  const holdsPlayback = () => holdPaused || adHold.current || adBreakRef.current || casting;
+  const ensurePlaying = (why: string) => {
+    const el = video.current;
+    if (!el || !wantPlay.current || !mounted.current || !el.paused || el.ended || holdsPlayback()) return;
+    if (document.visibilityState !== 'visible' && why !== 'visible') return;
+    const now = Date.now();
+    autoResumes.current = autoResumes.current.filter((x) => now - x < 10_000);
+    // something keeps pausing it (another app owns the audio, the OS): stop fighting after a few tries and show the play button
+    if (autoResumes.current.length >= 6) {
+      breadcrumb('autoplay-gave-up', { t: el.currentTime, ready: el.readyState, why, trace: trace.current.slice(-10).join(' | ') });
+      wantPlay.current = false;
+      setPlaying(false);
+      setControls(true);
+      return;
+    }
+    autoResumes.current.push(now);
+    el.play().catch((err: unknown) => {
+      // autoplay policy refused sound: start muted and hand the sound back on the next touch / key
+      if ((err as { name?: string })?.name === 'NotAllowedError' && !el.muted) {
+        el.muted = true;
+        el.play().then(
+          () => {
+            const unmute = () => {
+              el.muted = false;
+            };
+            window.addEventListener('pointerdown', unmute, { once: true });
+            window.addEventListener('keydown', unmute, { once: true });
+          },
+          () => undefined,
+        );
+      }
+    });
+  };
+  const ensureRef = useRef(ensurePlaying);
+  ensureRef.current = ensurePlaying;
+  // a safety net behind the events: still paused although it should be playing → play (rate limited inside ensurePlaying)
   useEffect(() => {
-    const mark = () => {
-      intent.current = Date.now();
-    };
-    const evs = ['pointerdown', 'keydown', 'touchstart', 'click'] as const;
-    for (const e of evs) window.addEventListener(e, mark, true);
+    const id = setInterval(() => ensureRef.current('tick'), 1000);
+    const vis = () => ensureRef.current('visible');
+    document.addEventListener('visibilitychange', vis);
     return () => {
-      for (const e of evs) window.removeEventListener(e, mark, true);
+      clearInterval(id);
+      clearTimeout(recoverTimer.current);
+      document.removeEventListener('visibilitychange', vis);
     };
   }, []);
+  // after any seek or a fresh buffer the element plays on by itself
+  useEffect(() => {
+    const v = video.current;
+    if (!v) return;
+    const go = () => ensureRef.current('media-event');
+    for (const n of ['seeked', 'canplay', 'loadeddata'] as const) v.addEventListener(n, go);
+    return () => {
+      for (const n of ['seeked', 'canplay', 'loadeddata'] as const) v.removeEventListener(n, go);
+    };
+  }, [session]); // eslint-disable-line react-hooks/exhaustive-deps
   const media = useRef({
     timeupdate: (_v: HTMLVideoElement) => undefined as void,
     durationchange: (_v: HTMLVideoElement) => undefined as void,
@@ -870,6 +937,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     const v = video.current!;
     if (holdPaused) v.pause();
     else {
+      wantPlay.current = true; // a title (or a resumed one) starts by itself
       v.play().catch((err: unknown) => {
         // the browser refused to start with sound (autoplay policy, e.g. after a navigation without a fresh tap): start muted and
         // give the sound back on the next touch / key, so a title still starts by itself like before
@@ -1048,9 +1116,9 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
       }
       if (e.key === ' ' || e.key === 'MediaPlayPause' || e.keyCode === 10252) {
         e.preventDefault();
-        v.paused ? v.play() : v.pause();
-      } else if (e.keyCode === 415) v.play();
-      else if (e.keyCode === 19) v.pause();
+        (v.paused ? playNow() : pauseNow());
+      } else if (e.keyCode === 415) playNow();
+      else if (e.keyCode === 19) pauseNow();
       else if (session.live) return; // fast-forward / rewind keys mean nothing on a live channel
       else if (e.keyCode === 417) v.currentTime = Math.min(dur, v.currentTime + 30);
       else if (e.keyCode === 412) v.currentTime = Math.max(0, v.currentTime - 30);
@@ -1104,7 +1172,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     if (!sleep || sleep.kind !== 'timer') return;
     const ms = sleep.endsAt - Date.now();
     const id = setTimeout(() => {
-      markIntent(); video.current?.pause();
+      pauseNow();
       setSleep(null);
       toast('Sleep timer: paused');
     }, Math.max(0, ms));
@@ -1144,8 +1212,8 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
       }
       if (!v) return;
       remoteEcho.current = Date.now();
-      if (e.type === 'pause') (markIntent(), v.pause());
-      else if (e.type === 'unpause') void v.play().catch(() => {});
+      if (e.type === 'pause') pauseNow();
+      else if (e.type === 'unpause') playNow();
       else if (e.type === 'seek' && e.positionSec !== undefined) {
         v.currentTime = e.positionSec;
         needReady.current = true;
@@ -1210,7 +1278,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     if (auto) autoplayStreak++;
     else autoplayStreak = 0;
     if (auto && autoplayStreak >= settings.stillWatchingAfter) {
-      markIntent(); video.current?.pause();
+      pauseNow();
       setCountdown(null);
       setStillWatching(true);
       return;
@@ -1227,14 +1295,14 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
       if (!win) return;
       v.currentTime = Math.max(win.a, Math.min(win.b - 1, s));
       setT(v.currentTime);
-      void v.play().catch(() => undefined); // jumping somewhere plays from there, like any media player
+      playNow(); // jumping somewhere plays from there, like any media player
       return;
     }
     v.currentTime = Math.max(0, Math.min(dur - 0.5, s));
     setT(v.currentTime);
     groupSend('seek', v.currentTime);
     // a seek (bar, drag, ±10 s, a chapter, the keyboard) resumes playing from the new spot instead of leaving it paused
-    void v.play().catch(() => undefined);
+    playNow();
   };
 
   // ---- your own ads (settings.ads): pre-roll, a break every N minutes, and a live channel's own ad breaks covered by one of yours ----
@@ -1280,6 +1348,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     if (!v) return;
     const was = adMuted.current;
     adMuted.current = null;
+    wantPlay.current = true; // the picture comes back after a break
     for (let i = 0; i < 5 && mounted.current && !adBreakRef.current; i++) {
       if (!v.paused) break;
       markIntent();
@@ -1359,8 +1428,8 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     { title: session.title, subtitle: session.subtitle, artwork: title?.backdrop?.kind === 'url' ? title.backdrop.url : undefined, live: !!session.live },
     playing,
     {
-      play: () => { if (adBreakRef.current) return; markIntent(); void video.current?.play().catch(() => undefined); },
-      pause: () => { if (adBreakRef.current) return; markIntent(); video.current?.pause(); },
+      play: () => { if (adBreakRef.current) return; playNow(); },
+      pause: () => { if (adBreakRef.current) return; pauseNow(); },
       seekBy: (d) => { if (!adBreakRef.current) seekTo((video.current?.currentTime ?? 0) + d); },
       next: session.next ? () => playNext(false) : undefined,
     },
@@ -1372,8 +1441,8 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   useEffect(() => {
     if (!initTizenVoice()) return;
     setVoicePlayer({
-      play: () => void video.current?.play(),
-      pause: () => (markIntent(), video.current?.pause()),
+      play: () => playNow(),
+      pause: () => pauseNow(),
       seekBy: (d) => voiceRef.current.seekTo((video.current?.currentTime ?? 0) + d),
       seekTo: (t) => voiceRef.current.seekTo(t),
       next: () => voiceRef.current.playNext(false),
@@ -1478,7 +1547,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     // the track that is already playing: nothing to reload
     if (index === audio) return;
     const was = audio;
-    const wasPlaying = !!video.current && !video.current.paused;
+    const wasPlaying = wantPlay.current;
     setAudio(index);
     const picked = session.audioTracks.find((a) => a.index === index);
     if (picked?.language && lang3(picked.language) !== 'und') rememberLang({ audioLang: lang2(picked.language) });
@@ -1511,7 +1580,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     const pos = video.current?.currentTime ?? 0;
     const before = settingsRef.current;
     setSettings(withTitlePref(before, session.titleId, { quality: q }));
-    const wasPlaying = !!video.current && !video.current.paused;
+    const wasPlaying = wantPlay.current;
     grabFrame();
     try {
       const s = await source.startPlayback(session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, audioIndex: audio, lane: session.lane });
@@ -1576,7 +1645,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     const pos = video.current?.currentTime ?? 0;
     try {
       const name = await castSession(source, session, pos, title?.backdrop?.kind === 'url' ? title.backdrop.url : undefined);
-      markIntent(); video.current?.pause();
+      pauseNow();
       toast(`Casting to ${name} from ${formatClock(pos)}`);
     } catch (e) {
       const m = (e as Error).message ?? '';
@@ -1596,7 +1665,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     const pos = video.current?.currentTime ?? 0;
     try {
       await source.handoff(d.id, session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, lane: session.lane });
-      markIntent(); video.current?.pause();
+      pauseNow();
       setPanel(null);
       toast(`Playing on ${d.name} from ${formatClock(pos)}`);
     } catch (e) {
@@ -1679,32 +1748,22 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
       }
     },
     playing: () => {
-      if (adHold.current) { markIntent(); video.current?.pause(); return; } // a pre-roll / break is up: the picture waits for it
+      if (adHold.current) { pauseNow(); return; } // a pre-roll / break is up: the picture waits for it
       progressAt.current = Date.now();
       healthySince.current ??= Date.now();
       reconnectFrom.current = null;
       onRecovered();
     },
     pause: (pv: HTMLVideoElement) => {
-      const now = Date.now();
-      autoResumes.current = autoResumes.current.filter((x) => now - x < 15_000);
-      const askedFor = now - intent.current <= 1500 || holdPaused || adHold.current || adBreakRef.current || pv.ended || pv.seeking || casting || document.visibilityState !== 'visible' || !started.current;
       const nearEnd = !!pv.duration && pv.duration - pv.currentTime <= 1.5;
-      // only a pause the BROWSER made because the picture ran dry (or right after a seek / a fresh stream) is put right by itself; a pause with
-      // plenty of data buffered came from somewhere else (the OS, another app, a headset) — fighting it makes the element flip pause ↔ play
-      const stall = pv.readyState < 3 || now - lastStall.current < 2500 || now - sessionAt.current < 6000;
-      if (!askedFor && !nearEnd && pv.currentTime > 0.5) {
-        if (stall && autoResumes.current.length < 3) {
-          autoResumes.current.push(now);
-          breadcrumb('unexpected-pause', { t: pv.currentTime, ready: pv.readyState, trace: trace.current.slice(-8).join(' | ') });
-          // not inside the pause event itself: let the element settle, then play on unless somebody paused it meanwhile
-          setTimeout(() => {
-            const el = video.current;
-            if (el && el.paused && mounted.current && Date.now() - intent.current > 1500 && !adBreakRef.current && !adHold.current) void el.play().catch(() => undefined);
-          }, 350);
-          return;
-        }
-        breadcrumb('foreign-pause', { t: pv.currentTime, ready: pv.readyState, stall, tries: autoResumes.current.length, trace: trace.current.slice(-10).join(' | ') });
+      // nobody asked for this pause (a stall, the OS, an audio-focus blip, a seek in flight): keep the picture "playing" and play again
+      // after a short, growing delay — the buttons never flip to Play and back
+      if (wantPlay.current && !pv.ended && !nearEnd && !holdsPlayback() && document.visibilityState === 'visible' && started.current) {
+        const n = autoResumes.current.filter((x) => Date.now() - x < 10_000).length;
+        breadcrumb('unexpected-pause', { t: pv.currentTime, ready: pv.readyState, n, trace: trace.current.slice(-8).join(' | ') });
+        clearTimeout(recoverTimer.current);
+        recoverTimer.current = setTimeout(() => ensureRef.current('pause-event'), [0, 120, 350, 900, 1800, 3000][Math.min(n, 5)]);
+        return;
       }
       setPlaying(false);
       setControls(true);
@@ -1864,12 +1923,13 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
             label={`Seek bar, ${formatClock(t)} of ${formatClock(dur)}. Left and right to seek.`}
             testId="scrubber"
             onEnter={() => {
+              if (Date.now() - barPointerAt.current < 600) return;
               if (scrub !== null) {
                 seekTo(scrub);
                 setScrub(null);
               } else {
                 const v = video.current!;
-                v.paused ? v.play() : v.pause();
+                (v.paused ? playNow() : pauseNow());
               }
             }}
             onArrow={(dir) => {
@@ -1897,6 +1957,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
               }}
               onPointerLeave={() => setHoverAt(null)}
               onPointerDown={(e) => {
+                barPointerAt.current = Date.now();
                 if (!span) return;
                 const el = e.currentTarget;
                 const r = el.getBoundingClientRect();
@@ -1912,6 +1973,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
                   window.removeEventListener('pointermove', move);
                   window.removeEventListener('pointerup', up);
                   window.removeEventListener('pointercancel', cancel);
+                  barPointerAt.current = Date.now();
                   seekTo(at(ev.clientX));
                   setScrub(null);
                 };
@@ -1974,7 +2036,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
           )}
         </div>
         <FocusSection focusKey="VP-BTNS" className="vp-buttons" row>
-          <Focusable className="vp-btn" focusKey="VP-play" label={playing ? 'Pause' : 'Play'} onEnter={() => (video.current!.paused ? video.current!.play() : video.current!.pause())} testId="vp-playpause">
+          <Focusable className="vp-btn" focusKey="VP-play" label={playing ? 'Pause' : 'Play'} onEnter={() => (video.current!.paused ? playNow() : pauseNow())} testId="vp-playpause">
             <Icon name={playing ? 'pause' : 'play'} size={24} />
           </Focusable>
           {!useAvPlay && (
