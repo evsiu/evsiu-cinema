@@ -114,6 +114,8 @@ export class MergedCatalog {
   private nfLoading: Promise<OfficialLists<SeerrMedia> | null> | null = null;
   /** for tests / ops: last Netflix fetch error */
   netflixError?: string;
+  private nfWanted = { films: 10, tv: 10 };
+  private nfMissed: string[] = [];
   /** certifications have their own long-lived cache (thousands of titles; never evicts the page caches) */
   private certCache: SwrCache;
   private certLimit = limiter(8);
@@ -228,7 +230,9 @@ export class MergedCatalog {
     if (this.nf && now < this.nf.refreshAt) return this.nf.data;
     this.nfLoading ??= this.loadNetflix()
       .then((data) => {
-        this.nf = { data, refreshAt: nextNetflixRefresh(this.now()).getTime() };
+        // a chart with holes (searches that failed or matched nothing) is retried in 15 minutes, not held until next Tuesday
+        const full = data.films.length >= Math.min(8, this.nfWanted.films) && data.tv.length >= Math.min(8, this.nfWanted.tv);
+        this.nf = { data, refreshAt: full ? nextNetflixRefresh(this.now()).getTime() : now + 15 * 60_000 };
         this.netflixError = undefined;
         return data;
       })
@@ -243,8 +247,8 @@ export class MergedCatalog {
   }
 
   /** what the Netflix chart holds right now (shown on /healthz) */
-  netflixStatus(): { week?: string; films: number; tv: number; refreshAt?: string; error?: string } {
-    return { week: this.nf?.data?.week, films: this.nf?.data?.films.length ?? 0, tv: this.nf?.data?.tv.length ?? 0, refreshAt: this.nf ? new Date(this.nf.refreshAt).toISOString() : undefined, error: this.netflixError };
+  netflixStatus(): { week?: string; films: number; tv: number; missed?: string[]; refreshAt?: string; error?: string } {
+    return { week: this.nf?.data?.week, films: this.nf?.data?.films.length ?? 0, tv: this.nf?.data?.tv.length ?? 0, missed: this.nfMissed.slice(0, 20), refreshAt: this.nf ? new Date(this.nf.refreshAt).toISOString() : undefined, error: this.netflixError };
   }
 
   /** the matched chart for persisting across a restart */
@@ -297,6 +301,8 @@ export class MergedCatalog {
     const films = await match(week.films);
     const tv = await match(week.tv);
     const nonEn = g ? await match([...g.filmsNonEn, ...g.tvNonEn], false) : [];
+    this.nfWanted = { films: week.films.length, tv: week.tv.length };
+    this.nfMissed = [...week.films.filter((_, i) => !films[i]), ...week.tv.filter((_, i) => !tv[i])].map((e) => e.title);
     const keep = (xs: (Candidate<SeerrMedia> | null)[]) => xs.filter((x): x is Candidate<SeerrMedia> => !!x);
     return { week: week.week, films: keep(films), tv: keep(tv), nonEnglish: keep(nonEn) };
   }
