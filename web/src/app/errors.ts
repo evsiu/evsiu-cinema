@@ -7,6 +7,9 @@ export type ErrorKind = 'blocked' | 'missing' | 'offline' | 'session' | 'other';
 export function friendlyError(error: Error | undefined, kids = false): { kind: ErrorKind; title: string; body: string } {
   const status = (error as { status?: number } | undefined)?.status;
   const msg = error?.message ?? '';
+  // away from home without Tailscale / Cloudflare Access: the server refuses the profile list (hardening, server/src/app.ts)
+  if (/outside your home network|only reachable through/i.test(msg))
+    return { kind: 'blocked', title: 'You’re away from home', body: 'Turn on Tailscale on this device (or join your home Wi-Fi), then try again.' };
   if (status === 403 || /not available on this profile|not allowed|blocked/i.test(msg))
     return kids
       ? { kind: 'blocked', title: 'That one’s not for now', body: 'It’s not available on this profile. Ask a grown-up, or pick something fun from Home.' }

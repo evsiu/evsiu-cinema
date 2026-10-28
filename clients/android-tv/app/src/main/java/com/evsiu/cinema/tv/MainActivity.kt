@@ -97,6 +97,7 @@ class MainActivity : TvActivity() {
             userAgentString = "$userAgentString evsiuCinemaTV/${BuildConfig.VERSION_NAME}"
         }
         web.setBackgroundColor(getColor(R.color.bg))
+        web.setLayerType(View.LAYER_TYPE_HARDWARE, null) // GPU-composited page: far less jank on a stick
         val b = NativeBridge(this)
         bridge = b
         web.addJavascriptInterface(b, "evsiuNative")

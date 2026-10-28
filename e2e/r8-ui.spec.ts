@@ -23,9 +23,9 @@ test.describe('dead ends on TV: every error / empty page takes focus, offers Bac
       await expect(state.getByText('Home', { exact: true })).toBeVisible();
       await expect(page.locator('body')).not.toContainText('does-not-exist');
       await expect(page.locator('body')).not.toContainText(/not found/i);
-      await page.keyboard.press('ArrowLeft');
-      await expect(page.locator('html')).toHaveClass(/sidebar-open/);
-      await expect.poll(() => focused(page)).toMatch(/^sb-/);
+      // the TV layout's navigation is the top bar (no sidebar): Up from a dead end reaches it
+      await page.keyboard.press('ArrowUp');
+      await expect.poll(() => focused(page)).toMatch(/^tab-|^top-|^avatar|^err-/);
     });
   }
   test('Home on a not-found title goes home; Back goes back', async ({ page }) => {

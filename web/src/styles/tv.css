@@ -1,0 +1,30 @@
+/* ---------- 10-foot layout (Fire TV / Android TV WebView, Tizen, webOS) ---------- */
+/* the top bar is the navigation here (no sidebar); the phone-only search button stays hidden */
+html.layout-tv .phone-search { display: none !important; }
+html.layout-tv .tabbar-wrap { padding-top: 0.6rem; }
+html.layout-tv .tab { font-size: 1.2rem; padding: 0.7rem 1.4rem; }
+html.layout-tv .brand-word { font-size: 1.5rem; }
+html.layout-tv .brand-seal { width: 2.8rem; height: 2.8rem; }
+html.layout-tv .icon-btn { width: 3.2rem; height: 3.2rem; }
+
+/* Fire TV's WebView: a <video> under an opacity transition / scaled layer plays SOUND with a black picture — keep the
+   preview layer flat (no scale, no fade), and strip every effect a TV GPU has to repaint on each D-pad press */
+html.native-tv .trailer-preview { transition: none; }
+html.native-tv .tp-player { transform: none; }
+html.native-tv .tp-video { transform: none; }
+html.native-tv *,
+html.native-tv *::before,
+html.native-tv *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  text-shadow: none !important;
+}
+html.native-tv .page,
+html.native-tv .card,
+html.native-tv .row { animation: none !important; }
+html.native-tv .card,
+html.native-tv .btn,
+html.native-tv .tab { transition-duration: 90ms !important; }
+html.native-tv { scroll-behavior: auto !important; }
+html.native-tv .hero-bg,
+html.native-tv .hero-art { filter: none !important; }

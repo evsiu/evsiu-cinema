@@ -59,7 +59,7 @@ export function TabBar() {
   const active = (p: string) => (p === '/' ? loc.pathname === '/' : loc.pathname.startsWith(p));
   // round 10 (TV audit): the top bar is hidden in the 10-foot layout (sidebar only) — its controls must not be D-pad
   // targets there (Up from a title's buttons used to land on an invisible tab and focus was lost)
-  const tv = typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv');
+  const tv = false; // the TV layout uses this top bar for navigation (no sidebar), so its controls are D-pad targets there too
   return (
     <>
       <header className={`tabbar-wrap${scrolled ? ' scrolled' : ''}`} data-testid="tabbar">

@@ -13,6 +13,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:focusable="false"
+        app:resize_mode="fit"
         app:use_controller="false"
         app:shutter_background_color="@android:color/black"
         app:surface_type="surface_view" />

@@ -36,23 +36,21 @@ for (const [dpi, size] of [['mdpi', 48], ['hdpi', 72], ['xhdpi', 96], ['xxhdpi',
   await icon(size).toFile(out(join(res, `mipmap-${dpi}/ic_launcher.png`)));
 }
 
-// ---- banner: 320×180 (xhdpi) — mark on the left, wordmark in Jost, the seal square, came-line rule ----
+// ---- banner: 320×180 (xhdpi) — the art FILLS the whole tile (Fire TV/Android TV show the banner edge to edge):
+// full-bleed brand gradient, the play mark and the "media" wordmark large and centred vertically ----
 async function banner(w, h, file) {
-  const mark = await icon(Math.round(h * 0.62)).toBuffer();
-  const word = await sharp({ text: { text: `<span foreground="${INK}">evsiu Media</span>`, font: 'Jost Medium', fontfile: jost, rgba: true, dpi: Math.round((h / 180) * 150) } }).png().toBuffer();
+  const m = Math.round(h * 0.56);
+  const word = await sharp({ text: { text: `<span foreground="#FBF7F2">media</span>`, font: 'Jost Medium', fontfile: jost, rgba: true, dpi: Math.round((h / 180) * 230) } }).png().toBuffer();
   const wm = await sharp(word).metadata();
-  const markX = Math.round(h * 0.16);
-  const markY = Math.round((h - h * 0.62) / 2);
-  const wordX = markX + Math.round(h * 0.62) + Math.round(h * 0.1);
-  const maxWord = w - wordX - Math.round(h * 0.12);
-  const wordBuf = wm.width > maxWord ? await sharp(word).resize({ width: maxWord }).toBuffer() : word;
-  const wh = (await sharp(wordBuf).metadata()).height;
-  const rule = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><line x1="${wordX}" y1="${Math.round(h / 2 + wh / 2 + h * 0.06)}" x2="${w - Math.round(h * 0.12)}" y2="${Math.round(h / 2 + wh / 2 + h * 0.06)}" stroke="#AFA99B" stroke-width="${Math.max(1, Math.round(h / 120))}"/></svg>`);
-  await sharp({ create: { width: w, height: h, channels: 4, background: BG } })
+  const gap = Math.round(h * 0.09);
+  const total = m + gap + wm.width;
+  const markX = Math.round((w - total) / 2);
+  const bg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="#A12915"/></svg>`);
+  const markR = await sharp(readFileSync(join(root, 'web/public/icons/seal-mark.svg')), { density: 300 }).resize(m, m).png().toBuffer();
+  await sharp(bg)
     .composite([
-      { input: mark, left: markX, top: markY },
-      { input: wordBuf, left: wordX, top: Math.round(h / 2 - wh / 2) },
-      { input: rule, left: 0, top: 0 },
+      { input: markR, left: markX, top: Math.round((h - m) / 2) },
+      { input: word, left: markX + m + gap, top: Math.round((h - wm.height) / 2) },
     ])
     .png()
     .toFile(out(file));

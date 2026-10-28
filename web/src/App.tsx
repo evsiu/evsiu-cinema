@@ -4,7 +4,7 @@ import { flipBack } from './nav/flip';
 import { useApp } from './app/context';
 import { TabBar } from './components/TabBar';
 import { RouteBack } from './components/RouteBack';
-import { activeSidebarKey, Sidebar } from './components/Sidebar';
+
 import { PageBackdrop } from './components/PageBackdrop';
 import { TilePreviewLayer } from './components/Preview';
 import { sidebar } from './nav/sidebar';
@@ -140,7 +140,8 @@ function Shell() {
       const top = TOP_LEVEL.includes(loc.pathname) || loc.pathname.startsWith('/service/') || loc.pathname.startsWith('/brand/');
       const phone = typeof matchMedia !== 'undefined' && matchMedia('(max-width: 760px)').matches;
       if (top) {
-        if (!phone && document.documentElement.classList.contains('layout-tv')) sidebar.open(activeSidebarKey(loc.pathname));
+        // TV: the top bar is the navigation; Back on a top-level page returns to Home (Home itself lets the app handle Back)
+        if (!phone && document.documentElement.classList.contains('layout-tv') && loc.pathname !== '/') nav('/');
         return;
       }
       if (window.history.length > 1) nav(-1);
@@ -170,7 +171,6 @@ function Shell() {
     <div className={`app${bare ? ' bare' : ''}`}>
       {!bare && <TabBar />}
       {!bare && <RouteBack />}
-      {!bare && document.documentElement.classList.contains('layout-tv') && <Sidebar />}
       {!bare && <PageBackdrop />}
       {!bare && <TilePreviewLayer />}
       <div className="sidebar-scrim" aria-hidden="true" onClick={() => sidebar.close()} />

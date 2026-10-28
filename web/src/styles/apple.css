@@ -52,9 +52,9 @@ html.glass-lite .page {
 }
 
 /* ---------- the TV layout: no top bar, the sidebar is the navigation ---------- */
-html.layout-tv .tabbar-wrap {
-  display: none;
-}
+/* TV: the top bar is the navigation (no sidebar) */
+html.layout-tv .sidebar,
+html.layout-tv .sidebar-scrim { display: none !important; }
 .sb-toggle {
   margin-right: 1rem;
 }

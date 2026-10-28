@@ -79,8 +79,14 @@ export function previewsAllowed(enabled: boolean): boolean {
   return enabled && !reduceMotion();
 }
 export function youtubeAllowed(): boolean {
+  // Fire TV / Android TV WebView: the YouTube iframe plays sound but shows no picture there; only the server-cut clip (a plain <video>) is used
+  if (nativeTv()) return false;
   return !lite() || androidWebView();
 }
+/** the Fire TV / Android TV app's WebView (the app adds `native-tv` to <html>; the UA names Fire TV models "AFT…") */
+export const nativeTv = (): boolean => typeof document !== 'undefined' && (document.documentElement.classList.contains('native-tv') || /AFT\w|evsiuCinemaTV/.test(navigator.userAgent));
+/** a living-room speaker is far louder than a laptop's: on a TV the Settings volume is scaled to 40 % (60 % → about 25 %) */
+export const tvVolumeScale = (): number => (nativeTv() || tvLike() ? 0.4 : 1);
 
 // ---------- lookups (cached; failures retried after 60 s) ----------
 const trailerCache = new Map<string, { p: Promise<TrailerRef | null>; at: number; failed: boolean }>();
@@ -130,7 +136,7 @@ export async function resolvePreview(source: CinemaSource, t: TitleSummary, preb
   let st = await previewStatusFor(source, t, prebuffer);
   // the server is still cutting this title's clip: give it a few seconds before falling back to the YouTube frame (whose
   // buffering / title chrome is what showed as a flicker, and which plays nowhere the YouTube site is blocked)
-  for (let i = 0; i < 3 && st && !st.ready && st.state === 'pending' && st.kind === 'youtube'; i++) {
+  for (let i = 0; i < (nativeTv() ? 6 : 3) && st && !st.ready && st.state === 'pending' && st.kind === 'youtube'; i++) {
     await new Promise((r) => setTimeout(r, 2200));
     st = await previewStatusFor(source, t, true);
   }
@@ -368,7 +374,7 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
   const unmutedAt = useRef(0);
   const audible = useRef(false);
   /** the level the sound is at / ramping to (0–1); Settings → Preview volume */
-  const target = Math.max(0, Math.min(100, volume)) / 100;
+  const target = (Math.max(0, Math.min(100, volume)) / 100) * tvVolumeScale();
   const level = useRef(0);
   const targetRef = useRef(target);
   targetRef.current = target;

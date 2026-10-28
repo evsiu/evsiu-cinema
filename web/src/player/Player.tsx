@@ -1983,13 +1983,19 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
             onArrow={(dir) => {
               if (dir === 'left' || dir === 'right') {
                 const base = scrub ?? video.current?.currentTime ?? 0;
-                const next = Math.max(lo, Math.min(lo + span - 0.5, base + (dir === 'right' ? 10 : -10)));
+                // remote: every quick press in a row steps further (10 s, 10, 20, 30, 60 …) and ONE seek lands when the presses stop
+                const wx = w as unknown as { __scrubN?: number };
+                const n = scrub === null ? 0 : (wx.__scrubN ?? 0);
+                wx.__scrubN = n + 1;
+                const step = n < 2 ? 10 : n < 4 ? 20 : n < 7 ? 30 : 60;
+                const next = Math.max(lo, Math.min(lo + span - 0.5, base + (dir === 'right' ? step : -step)));
                 setScrub(next);
                 clearTimeout(w.__scrubT as ReturnType<typeof setTimeout>);
                 w.__scrubT = setTimeout(() => {
                   seekTo(next);
                   setScrub(null);
-                }, 700);
+                  wx.__scrubN = 0;
+                }, 600);
                 return false;
               }
               return true;
