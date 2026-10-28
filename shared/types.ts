@@ -586,7 +586,7 @@ export interface SearchResults {
 
 export type SearchHit = { type: 'title'; title: TitleSummary } | { type: 'person'; person: Person } | { type: 'genre'; genre: Genre };
 
-import type { GameDetail, TeamPage, Scoreboard, SportNewsItem, Standings, LeagueLeaders } from './sports';
+import type { GameDetail, TeamPage, PlayerPage, Scoreboard, SportNewsItem, Standings, LeagueLeaders } from './sports';
 
 export interface SportsEvent {
   id: string;
@@ -899,6 +899,7 @@ export interface CinemaSource {
   getSportsLeaders(league: string): Promise<LeagueLeaders>;
   getGameDetail(league: string, id: string): Promise<GameDetail>;
   getTeamPage(league: string, id: string): Promise<TeamPage>;
+  getPlayerPage(league: string, id: string): Promise<PlayerPage>;
   /** channels with their guide (default: from 30 min ago, 24 h) */
   getLiveGuide(opts?: { hours?: number }): Promise<LiveChannel[]>;
   setChannelFavorite(channelId: string, on: boolean): Promise<void>;

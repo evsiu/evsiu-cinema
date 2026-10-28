@@ -136,10 +136,10 @@ export function standingColumns(sport: string): StandingColumn[] {
 export const teamKey = (league: string, teamId?: string): string | undefined => (teamId ? `${league}:${teamId}` : undefined);
 
 // ---------- game page (round 21): the per-game "summary" ----------
-export interface Performer { name: string; short?: string; headshot?: string; pos?: string; line: string }
+export interface Performer { athleteId?: string; name: string; short?: string; headshot?: string; pos?: string; line: string }
 export interface LeaderPair { label: string; away?: Performer; home?: Performer }
 export interface StatPair { label: string; away: string; home: string; awayN: number; homeN: number }
-export interface BoxGroup { label: string; columns: string[]; rows: { name: string; pos?: string; headshot?: string; values: string[] }[]; totals?: string[] }
+export interface BoxGroup { label: string; columns: string[]; rows: { athleteId?: string; name: string; pos?: string; headshot?: string; values: string[] }[]; totals?: string[] }
 export interface TimelineItem { id: string; clock: string; period?: string; text: string; side?: 'away' | 'home'; score?: string; scoring: boolean; kind?: string }
 export interface GameDetail {
   league: string;
@@ -173,6 +173,37 @@ export interface TeamPage {
   location?: string;
   /** results and fixtures, oldest first */
   games: SportGame[];
+  /** the squad, grouped by position (absent when the feed has none) */
+  roster?: RosterPlayer[];
+  coach?: string;
+  /** season team stats (points per game, goals against …) */
+  teamStats?: { label: string; value: string; rank?: string }[];
+}
+export interface RosterPlayer { id: string; name: string; jersey?: string; pos?: string; headshot?: string; age?: number; height?: string; weight?: string; group?: string }
+
+/** one athlete's page: bio, season line, career line, game log, honours (ESPN athlete overview + gamelog) */
+export interface PlayerPage {
+  league: string;
+  id: string;
+  name: string;
+  headshot?: string;
+  jersey?: string;
+  pos?: string;
+  team?: { id?: string; name: string; short?: string; logo?: string; color?: string; alt?: string };
+  active?: boolean;
+  /** "6' 8"", "230 lbs", "27", "Ljubljana, Slovenia", draft, experience … */
+  bio: { label: string; value: string }[];
+  /** the headline numbers of the current season, with the player's league rank when ESPN gives one */
+  headline: { label: string; value: string; rank?: string; n?: number }[];
+  headlineTitle?: string;
+  /** season / career rows over shared columns */
+  table?: { columns: string[]; rows: { label: string; values: string[] }[] };
+  /** recent games, newest first; `chart` is the index of the column that drives the bar chart */
+  gamelog?: { columns: string[]; chart: number; games: { id: string; date: string; opp: string; oppLogo?: string; home: boolean; result?: string; score?: string; values: string[]; n: number }[] };
+  awards: { name: string; count?: string }[];
+  note?: { headline: string; text?: string };
+  news: SportNewsItem[];
+  next?: { id: string; start: string; opp: string; home: boolean; broadcast?: string };
 }
 
 // ---------- sports on TV (round 22): which live channels / recordings are sports, and which channel carries a game ----------
@@ -233,7 +264,7 @@ const THEME: Record<string, LeagueTheme> = {
 };
 export const leagueTheme = (id: string): LeagueTheme => THEME[id] ?? { a: '#26324a', b: '#4aa3ff', tagline: '' };
 
-export interface LeaderRow { rank: number; name: string; headshot?: string; team?: string; teamLogo?: string; teamId?: string; value: string }
+export interface LeaderRow { athleteId?: string; rank: number; name: string; headshot?: string; team?: string; teamLogo?: string; teamId?: string; value: string }
 export interface LeaderBoard { key: string; label: string; rows: LeaderRow[] }
 export interface LeagueLeaders { league: string; boards: LeaderBoard[]; season?: string }
 export interface LeaderDef { key: string; label: string; cat: string; stat: string }

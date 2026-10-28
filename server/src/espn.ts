@@ -4,7 +4,7 @@
 //   GET {site}/sports/{sport}/{slug}/scoreboard?dates=YYYYMMDD     games / races / cards of the day
 //   GET {v2}/sports/{sport}/{slug}/standings                       conference / division tables
 //   GET {site}/sports/{sport}/{slug}/news?limit=12                 headlines
-import { leagueById, standingColumns, leaderDefs, type LeagueLeaders, type LeaderBoard, type LeaderRow, type BoxGroup, type GameDetail, type TeamPage, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup } from '../../shared/sports';
+import { leagueById, standingColumns, leaderDefs, type LeagueLeaders, type LeaderBoard, type LeaderRow, type BoxGroup, type GameDetail, type TeamPage, type PlayerPage, type RosterPlayer, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup } from '../../shared/sports';
 import type { SwrCache } from '../../shared/swr';
 import { extraBoards } from './sportsextra';
 
@@ -164,11 +164,102 @@ export function normalizeLeaders(j: J, def: { key: string; label: string; cat: s
       const n = Number(ac?.values?.[idx]);
       if (v == null || !(n > 0)) continue;
       const at = a.athlete ?? {};
-      rows.push({ rank: rows.length + 1, name: String(at.displayName ?? ''), headshot: https(at.headshot?.href), team: str(at.teamShortName), teamLogo: https(arr(at.teamLogos)[0]?.href), teamId: str(at.teamId), value: String(v) });
+      rows.push({ athleteId: str(at.id), rank: rows.length + 1, name: String(at.displayName ?? ''), headshot: https(at.headshot?.href), team: str(at.teamShortName), teamLogo: https(arr(at.teamLogos)[0]?.href), teamId: str(at.teamId), value: String(v) });
       if (rows.length >= 5) break;
     }
   }
   return { key: def.key, label: def.label, rows };
+}
+
+/** pure: ESPN roster JSON (a flat list, or position groups for football/hockey) → players */
+export function normalizeRoster(j: J): { roster: RosterPlayer[]; coach?: string } {
+  const out: RosterPlayer[] = [];
+  const add = (a: J, group?: string) => {
+    if (!a?.id) return;
+    out.push({ id: String(a.id), name: String(a.displayName ?? a.fullName ?? ''), jersey: str(a.jersey), pos: str(a.position?.abbreviation), headshot: https(a.headshot?.href), age: typeof a.age === 'number' ? a.age : undefined, height: str(a.displayHeight), weight: str(a.displayWeight), group });
+  };
+  for (const g of arr(j.athletes)) {
+    if (Array.isArray(g.items)) for (const a of arr(g.items)) add(a, str(g.position));
+    else add(g);
+  }
+  const c = arr(j.coach)[0];
+  return { roster: out.filter((p) => p.name), coach: c ? [c.firstName, c.lastName].filter(Boolean).join(' ') || undefined : undefined };
+}
+
+/** pure: ESPN team statistics JSON → a short list of season numbers */
+export function normalizeTeamStats(j: J): { label: string; value: string; rank?: string }[] {
+  const seen = new Set<string>();
+  const out: { label: string; value: string; rank?: string; name?: string }[] = [];
+  for (const c of arr(j.results?.stats?.categories)) {
+    for (const st of arr(c.stats)) {
+      const label = str(st.shortDisplayName ?? st.abbreviation ?? st.displayName);
+      if (!label || seen.has(label) || st.displayValue == null) continue;
+      seen.add(label);
+      out.push({ label: String(st.displayName ?? label), value: String(st.displayValue), rank: str(st.rankDisplayValue), name: str(st.name) });
+    }
+  }
+  // the headline numbers first (scoring, rebounds, passing …), then whatever else the feed lists
+  const first = /^(avgPoints|points(For)?|avgRebounds|avgAssists|avgSteals|avgBlocks|fieldGoalPct|threePointPct|freeThrowPct|totalGoals|goals|goalsAgainst|saves|savePct|passingYards|rushingYards|totalYards|totalPoints|avg|battingAvg|homeRuns|ERA|OPS|runs|wins|losses)$/i;
+  const rank = (x: { name?: string }) => (first.test(String(x.name ?? '')) ? 0 : 1);
+  return out.map((o, i) => ({ o, i })).sort((a, b) => rank(a.o as { name?: string }) - rank(b.o as { name?: string }) || a.i - b.i).map((x) => ({ label: x.o.label, value: x.o.value, rank: x.o.rank })).slice(0, 16);
+}
+
+const numOf = (v: unknown): number => {
+  const m = /-?\d+(\.\d+)?/.exec(String(v ?? ''));
+  return m ? Number(m[0]) : 0;
+};
+
+/** pure: ESPN athlete + overview + gamelog JSON → the player page */
+export function normalizePlayer(a: J, ov: J, gl: J, league: League, id: string): PlayerPage {
+  const at = a.athlete ?? {};
+  const t = at.team ?? {};
+  const bio: { label: string; value: string }[] = [];
+  const bi = (label: string, v: unknown) => { const x = str(v); if (x) bio.push({ label, value: x }); };
+  bi('Height', at.displayHeight); bi('Weight', at.displayWeight); bi('Age', at.age); bi('Born', at.displayBirthPlace); bi('Experience', at.displayExperience); bi('Draft', at.displayDraft);
+  const sum = at.statsSummary;
+  const headline = arr(sum?.statistics).slice(0, 6).map((x) => ({ label: String(x.shortDisplayName ?? x.abbreviation ?? x.displayName ?? ''), value: String(x.displayValue ?? ''), rank: str(x.rankDisplayValue), n: Number(x.value) })).filter((x) => x.label && x.value);
+  // the overview's statistics split: columns + one row per split (this season, career)
+  const st = ov.statistics;
+  const cols = arr(st?.labels).map(String);
+  const rows = arr(st?.splits).map((sp) => ({ label: String(sp.displayName ?? ''), values: arr(sp.stats).map(String) })).filter((r) => r.label && r.values.length);
+  // game log: the per-game stat rows joined to their event info
+  const evInfo: Record<string, J> = gl.events ?? {};
+  const labels = arr(gl.labels).map(String);
+  const evRows: { eventId: string; stats: string[] }[] = [];
+  for (const stt of arr(gl.seasonTypes).slice(0, 1)) for (const c of arr(stt.categories)) for (const e of arr(c.events)) evRows.push({ eventId: String(e.eventId), stats: arr(e.stats).map(String) });
+  const chartKey = ['PTS', 'YDS', 'G', 'PTS ', 'SOG', 'H', 'HR', 'K', 'IP'].find((k) => labels.includes(k));
+  const chart = Math.max(0, chartKey ? labels.indexOf(chartKey) : labels.length - 1);
+  const games = evRows
+    .map((r) => {
+      const e = evInfo[r.eventId];
+      if (!e) return null;
+      const home = e.atVs !== '@';
+      return { id: r.eventId, date: String(e.gameDate ?? ''), opp: String(e.opponent?.abbreviation ?? e.opponent?.displayName ?? ''), oppLogo: https(e.opponent?.logo), home, result: str(e.gameResult), score: str(e.score), values: r.stats, n: numOf(r.stats[chart]) };
+    })
+    .filter((g): g is NonNullable<typeof g> => !!g)
+    .sort((x, y) => y.date.localeCompare(x.date))
+    .slice(0, 12);
+  const g0 = arr(ov.nextGame?.league?.events)[0] ?? arr(ov.nextGame?.events)[0];
+  const nc = arr(g0?.competitors).find((c) => String(c.id ?? c.team?.id) !== String(t.id));
+  return {
+    league: league.id,
+    id,
+    name: String(at.displayName ?? at.fullName ?? ''),
+    headshot: https(at.headshot?.href),
+    jersey: str(at.displayJersey ?? (at.jersey ? `#${at.jersey}` : undefined)),
+    pos: str(at.position?.displayName ?? at.position?.abbreviation),
+    team: t.id ? { id: str(t.id), name: String(t.displayName ?? ''), short: str(t.abbreviation), logo: https(arr(t.logos)[0]?.href) ?? https(t.logo), color: hex(t.color), alt: hex(t.alternateColor) } : undefined,
+    active: typeof at.active === 'boolean' ? at.active : undefined,
+    bio,
+    headline,
+    headlineTitle: str(sum?.displayName),
+    table: cols.length && rows.length ? { columns: cols, rows } : undefined,
+    gamelog: games.length ? { columns: labels, chart, games } : undefined,
+    awards: arr(ov.awards).map((w) => ({ name: String(w.name ?? ''), count: str(w.displayCount) })).filter((w) => w.name).slice(0, 12),
+    note: ov.rotowire?.headline ? { headline: String(ov.rotowire.headline), text: str(ov.rotowire.story) } : undefined,
+    news: normalizeNews({ articles: arr(ov.news).slice(0, 6) }),
+    next: g0?.id ? { id: String(g0.id), start: String(g0.date ?? ''), opp: String(nc?.team?.displayName ?? nc?.displayName ?? g0.name ?? ''), home: arr(g0.competitors).find((c) => String(c.id ?? c.team?.id) === String(t.id))?.homeAway === 'home', broadcast: str(arr(g0.broadcasts)[0]?.media?.shortName ?? arr(g0.broadcasts)[0]?.name) } : undefined,
+  };
 }
 
 const day = (d: Date) => `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}`;
@@ -198,8 +289,20 @@ export class EspnSports {
     if (!l || !/^[a-z0-9-]{1,12}$/i.test(id)) throw new Error('unknown team');
     return this.cache.get(`sports:team:${l.id}:${id}`, 300_000, async () => {
       const base = `${SITE}/sports/${l.sport}/${l.slug}/teams/${id}`;
-      const [info, sched] = await Promise.all([this.json(base), this.json(`${base}/schedule`).catch(() => ({}))]);
-      return normalizeTeam(info, sched, l, id);
+      const [info, sched, ros, stats] = await Promise.all([this.json(base), this.json(`${base}/schedule`).catch(() => ({})), this.json(`${base}/roster`).catch(() => ({})), this.json(`${base}/statistics`).catch(() => ({}))]);
+      const page = normalizeTeam(info, sched, l, id);
+      const r = normalizeRoster(ros);
+      const ts = normalizeTeamStats(stats);
+      return { ...page, ...(r.roster.length ? { roster: r.roster } : {}), ...(r.coach ? { coach: r.coach } : {}), ...(ts.length ? { teamStats: ts } : {}) };
+    });
+  }
+  async player(leagueId: string, id: string): Promise<PlayerPage> {
+    const l = leagueById(leagueId);
+    if (!l || !/^\d{1,12}$/.test(id)) throw new Error('unknown player');
+    return this.cache.get(`sports:player:${l.id}:${id}`, 300_000, async () => {
+      const base = `https://site.web.api.espn.com/apis/common/v3/sports/${l.sport}/${l.slug}/athletes/${id}`;
+      const [a, ov, gl] = await Promise.all([this.json(base), this.json(`${base}/overview`).catch(() => ({})), this.json(`${base}/gamelog`).catch(() => ({}))]);
+      return normalizePlayer(a, ov, gl, l, id);
     });
   }
   async standings(leagueId: string): Promise<Standings> {
@@ -249,7 +352,7 @@ export class EspnSports {
             const tid = idOf(e.team?.$ref);
             const ref = typeof e.athlete?.$ref === 'string' ? e.athlete.$ref.replace(/^http:/, 'https:') : undefined;
             const a: J = ref ? await this.json(ref).catch(() => ({})) : {};
-            return { rank: i + 1, name: String(a.displayName ?? a.fullName ?? ''), headshot: id ? `https://a.espncdn.com/i/headshots/soccer/players/full/${id}.png` : undefined, teamLogo: tid ? `https://a.espncdn.com/i/teamlogos/soccer/500/${tid}.png` : undefined, teamId: tid, value: String(Math.round(Number(e.value ?? 0))) };
+            return { athleteId: id, rank: i + 1, name: String(a.displayName ?? a.fullName ?? ''), headshot: id ? `https://a.espncdn.com/i/headshots/soccer/players/full/${id}.png` : undefined, teamLogo: tid ? `https://a.espncdn.com/i/teamlogos/soccer/500/${tid}.png` : undefined, teamId: tid, value: String(Math.round(Number(e.value ?? 0))) };
           }),
         );
         return { key: name, label, rows: rows.filter((r) => r.name) };
@@ -272,7 +375,7 @@ const num = (s: unknown): number => {
 function perfFrom(l: J | undefined): Performer | undefined {
   if (!l?.athlete) return undefined;
   const a = l.athlete;
-  return { name: a.displayName ?? a.fullName ?? '', short: a.shortName, headshot: https(a.headshot?.href), pos: a.position?.abbreviation, line: str(l.displayValue) ?? '' };
+  return { athleteId: str(a.id), name: a.displayName ?? a.fullName ?? '', short: a.shortName, headshot: https(a.headshot?.href), pos: a.position?.abbreviation, line: str(l.displayValue) ?? '' };
 }
 
 /** pure: ESPN summary JSON → the game page's model (every panel optional: a sport or a game state without it simply omits it) */
@@ -323,7 +426,7 @@ export function normalizeSummary(j: J, league: League): GameDetail {
       const groups: BoxGroup[] = arr(p?.statistics).map((g) => ({
         label: String(g.text ?? g.name ?? g.type ?? '').replace(/^./, (m) => m.toUpperCase()),
         columns: arr(g.labels ?? g.names).map(String),
-        rows: arr(g.athletes).slice(0, 24).map((a) => ({ name: a.athlete?.displayName ?? '', pos: a.athlete?.position?.abbreviation, headshot: https(a.athlete?.headshot?.href), values: arr(a.stats).map(String) })),
+        rows: arr(g.athletes).slice(0, 24).map((a) => ({ athleteId: str(a.athlete?.id), name: a.athlete?.displayName ?? '', pos: a.athlete?.position?.abbreviation, headshot: https(a.athlete?.headshot?.href), values: arr(a.stats).map(String) })),
         totals: arr(g.totals).length ? arr(g.totals).map(String) : undefined,
       })).filter((g) => g.rows.length);
       return { team: sides[i]!, groups };

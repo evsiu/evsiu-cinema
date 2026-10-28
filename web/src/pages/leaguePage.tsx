@@ -11,6 +11,7 @@ import { Art, ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { channelsForLeague, leagueById, leagueTheme, teamKey, type League, type LeaderBoard, type LeagueLeaders, type SportGame, type SportNewsItem, type SportSide, type Standings } from '../../../shared/sports';
 import type { LiveChannel } from '../../../shared/types';
+import { playerPath } from './PlayerPage';
 import { addDays, Badge, Detail, GameCard, StandingsView, ymd } from './sportsHub';
 import '../styles/sports.css';
 import '../styles/league.css';
@@ -52,31 +53,33 @@ function ChannelShelf({ league, items, streamable, onAir }: { league: League; it
   );
 }
 
-function LeaderCard({ b, k }: { b: LeaderBoard; k: string }) {
+function LeaderCard({ b, k, lid }: { b: LeaderBoard; k: string; lid: string }) {
+  const nav = useNavigate();
   const [top, ...rest] = b.rows;
   if (!top) return null;
+  const open = (id?: string) => (id ? nav(playerPath(lid, id)) : undefined);
   return (
-    <Focusable as="div" focusKey={k} className="lg-leader" testId={`leader-${b.key}`}>
+    <div className="lg-leader" data-testid={`leader-${b.key}`}>
       <h3>{b.label}</h3>
-      <div className="lg-leader-top">
+      <Focusable as="div" focusKey={k} className="lg-leader-top" onEnter={() => open(top.athleteId)} testId={`leader-top-${b.key}`} label={`${top.name} player page`}>
         <Face src={top.headshot} name={top.name} size={72} />
         <div className="lg-leader-who">
           <b>{top.name}</b>
           <span>{top.teamLogo ? <img src={top.teamLogo} alt="" width={16} height={16} loading="lazy" /> : null}{top.team ?? ''}</span>
         </div>
         <strong className="lg-leader-val">{top.value}</strong>
-      </div>
+      </Focusable>
       <ol className="lg-leader-rest">
         {rest.map((r) => (
-          <li key={r.rank}>
+          <Focusable key={r.rank} as="li" focusKey={`${k}-${r.rank}`} onEnter={() => open(r.athleteId)} testId={`leader-row-${b.key}-${r.rank}`} label={`${r.name} player page`}>
             <i>{r.rank}</i>
             <Face src={r.headshot} name={r.name} size={28} />
             <span>{r.name}{r.team ? <small> {r.team}</small> : null}</span>
             <em>{r.value}</em>
-          </li>
+          </Focusable>
         ))}
       </ol>
-    </Focusable>
+    </div>
   );
 }
 
@@ -263,7 +266,7 @@ function LeagueBody({ league }: { league: League }) {
               <section className="lg-block">
                 <h2 className="lg-h">Season leaders</h2>
                 <FocusSection focusKey="LG-leaders-ov" className="lg-leaders" row>
-                  {leaders.data.boards.slice(0, 3).map((b, i) => <LeaderCard key={b.key} b={b} k={`LG-LD-${i}`} />)}
+                  {leaders.data.boards.slice(0, 3).map((b, i) => <LeaderCard key={b.key} b={b} k={`LG-LD-${i}`} lid={league.id} />)}
                 </FocusSection>
                 {leaders.data.boards.length > 3 && <Focusable className="chip sm lg-more" onEnter={() => setTab('leaders')}>All leaders</Focusable>}
               </section>
@@ -282,7 +285,7 @@ function LeagueBody({ league }: { league: League }) {
         {tab === 'standings' && (st.error && !st.data ? <ErrorNote error={st.error} retry={st.reload} /> : st.data ? <StandingsView data={st.data} league={league} favs={favs} toggle={toggle} /> : <Spinner />)}
         {tab === 'leaders' && (
           <FocusSection focusKey="LG-leaders" className="lg-leaders all" testId="leaders">
-            {(leaders.data?.boards ?? []).map((b, i) => <LeaderCard key={b.key} b={b} k={`LG-LD-${i}`} />)}
+            {(leaders.data?.boards ?? []).map((b, i) => <LeaderCard key={b.key} b={b} k={`LG-LD-${i}`} lid={league.id} />)}
           </FocusSection>
         )}
         {tab === 'news' && (news.data?.length ? <NewsList items={news.data} prefix="NEWS" /> : <p className="empty lg-empty">No headlines right now.</p>)}

@@ -23,6 +23,7 @@ export const API = {
   sportsLeaders: '/api/sports/leaders',
   sportsGame: '/api/sports/game',
   sportsTeam: '/api/sports/team',
+  sportsPlayer: '/api/sports/player',
   live: '/api/live',
   myList: '/api/mylist',
   rate: '/api/rate',

@@ -9,6 +9,7 @@ import { ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { leagueById, teamKey, type BoxGroup, type GameDetail, type Performer, type SportSide, type TimelineItem } from '../../../shared/sports';
 import { Badge } from './sportsHub';
+import { playerPath } from './PlayerPage';
 import '../styles/sports.css';
 
 const col = (s: SportSide, fallback: string) => `#${s.color ?? fallback}`;
@@ -96,11 +97,12 @@ function Face({ p }: { p: Performer }) {
 }
 
 function Leaders({ d }: { d: GameDetail }) {
+  const nav = useNavigate();
   const cell = (p?: Performer) => p ? (
-    <div className="gp-perf">
+    <Focusable as="div" className="gp-perf link" onEnter={() => p.athleteId && nav(playerPath(d.league, p.athleteId))} testId={`perf-${p.athleteId ?? p.name}`} label={`${p.name} player page`}>
       <Face p={p} />
       <div><b>{p.short ?? p.name}</b>{p.pos && <small>{p.pos}</small>}<span>{p.line}</span></div>
-    </div>
+    </Focusable>
   ) : <div className="gp-perf empty">–</div>;
   return (
     <section className="gp-panel" data-testid="leaders">
@@ -144,6 +146,7 @@ function Timeline({ d }: { d: GameDetail }) {
 }
 
 function Box({ d }: { d: GameDetail }) {
+  const nav = useNavigate();
   const [t, setT] = useState(0);
   const team = d.boxscore![Math.min(t, d.boxscore!.length - 1)]!;
   return (
@@ -160,10 +163,10 @@ function Box({ d }: { d: GameDetail }) {
         <div key={g.label} className="gp-box">
           <div className="gp-box-row head" style={{ ['--c' as string]: g.columns.length }}><span>{g.label}</span>{g.columns.map((c) => <b key={c}>{c}</b>)}</div>
           {g.rows.map((r) => (
-            <div key={r.name} className="gp-box-row" style={{ ['--c' as string]: g.columns.length }}>
+            <Focusable key={r.name} as="div" className={`gp-box-row${r.athleteId ? ' link' : ''}`} style={{ ['--c' as string]: g.columns.length }} onEnter={() => r.athleteId && nav(playerPath(d.league, r.athleteId))} testId={`box-player-${r.athleteId ?? r.name}`} label={`${r.name} player page`}>
               <span>{r.name}{r.pos && <small>{r.pos}</small>}</span>
               {r.values.map((v, i) => <em key={i}>{v}</em>)}
-            </div>
+            </Focusable>
           ))}
           {g.totals && <div className="gp-box-row tot" style={{ ['--c' as string]: g.columns.length }}><span>Totals</span>{g.totals.map((v, i) => <em key={i}>{v}</em>)}</div>}
         </div>

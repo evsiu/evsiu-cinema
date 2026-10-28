@@ -8,6 +8,8 @@ import { ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { leagueById, teamKey, type SportGame } from '../../../shared/sports';
 import { Badge } from './sportsHub';
+import { playerPath } from './PlayerPage';
+import '../styles/sports2.css';
 import '../styles/sports.css';
 
 export function TeamPage() {
@@ -82,6 +84,29 @@ export function TeamPage() {
         </div>
       </header>
       <div className="tp-body">
+        {!!data.teamStats?.length && (
+          <section className="gp-panel tp-wide" data-testid="tp-stats">
+            <h3>Season numbers{data.coach ? ` · Coach ${data.coach}` : ''}</h3>
+            <div className="tp-stats">
+              {data.teamStats.slice(0, 12).map((x, i) => (
+                <div key={x.label} className="tp-stat" style={{ ['--i' as string]: i }}><strong>{x.value}</strong><span>{x.label}</span>{x.rank && <em>{x.rank}</em>}</div>
+              ))}
+            </div>
+          </section>
+        )}
+        {!!data.roster?.length && (
+          <section className="gp-panel tp-wide" data-testid="tp-roster">
+            <h3>Roster</h3>
+            <FocusSection focusKey="TP-roster" className="tp-roster">
+              {data.roster.map((p, i) => (
+                <Focusable key={p.id} as="div" focusKey={`TPP-${i}`} className="tp-pl" style={{ ['--i' as string]: i }} onEnter={() => nav(playerPath(lid, p.id))} testId={`tp-player-${p.id}`} label={`${p.name} player page`}>
+                  {p.headshot ? <img src={p.headshot} alt="" loading="lazy" /> : <span className="ph">{p.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>}
+                  <span><b>{p.name}</b><small>{[p.jersey ? `#${p.jersey}` : '', p.pos, p.age ? `${p.age}y` : ''].filter(Boolean).join(' · ')}</small></span>
+                </Focusable>
+              ))}
+            </FocusSection>
+          </section>
+        )}
         <section className="gp-panel" data-testid="tp-next">
           <h3>Schedule</h3>
           {next.length ? <FocusSection focusKey="TP-N" className="tp-list">{next.map((g, i) => row(g, i, 'TPN'))}</FocusSection> : <p className="muted">No upcoming games listed.</p>}
