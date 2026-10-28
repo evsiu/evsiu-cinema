@@ -747,6 +747,8 @@ export interface PlaybackSession {
   subtitleTracks: Track[];
   trickplay?: Omit<Trickplay, 'url'>;
   next?: { titleId: string; episodeId: string; label: string; still: ImageRef };
+  /** the episode before this one (Previous episode in the player) */
+  prev?: { titleId: string; episodeId: string; label: string; still: ImageRef };
   quality: string;
   /** trailers, extras, live channels: no resume point is written (the stop is still reported) */
   ephemeral?: boolean;

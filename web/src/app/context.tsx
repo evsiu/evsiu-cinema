@@ -94,7 +94,7 @@ export function AppProvider({ source, children }: { source: CinemaSource; childr
   const toast = useCallback((text: string, kind?: Toast['kind']) => {
     const id = ++tid.current;
     setToasts((t) => [...t, { id, text, kind }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === 'err' ? 6500 : 3200);
   }, []);
   const bump = useCallback(() => {
     invalidateTitles();

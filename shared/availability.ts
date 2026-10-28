@@ -101,8 +101,9 @@ export function availabilityLabel(a: Availability, long = false): string {
     case 'partial':
       return 'Partly ready';
     case 'ondemand': {
-      if (a.note) return `Available · ${a.note}`;
-      return 'Available';
+      // not on the NAS: "Get" fetches it (never "Available", which reads as "plays now")
+      if (a.note) return `${long ? 'Not on your NAS' : 'Get'} · ${a.note}`;
+      return long ? 'Not on your NAS · Get it' : 'Get';
     }
     case 'preparing':
       return a.note ? `Preparing · ${a.note}` : `Preparing · ${Math.round((a.progress ?? 0) * 100)}%`;

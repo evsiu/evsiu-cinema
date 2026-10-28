@@ -275,7 +275,22 @@ describe('availability from the truth (arr over Seerr)', () => {
     const s = await status('tmdb-movie-900002');
     expect(s.availability).toEqual({ state: 'ondemand' });
     expect(s.event).toMatchObject({ step: 'failed' });
-    expect(s.event.message).toMatch(/Not being fetched any more \(Radarr\)/);
+    expect(s.event.message).toMatch(/Radarr isn’t fetching this one/);
+  });
+
+  it('Play on a title Seerr says is processing but Radarr dropped: the Preparing poll (heal=1) resets and asks again, once', async () => {
+    st.movies = [];
+    const n = fakes.calls.length;
+    const heal = async () => (await app.inject({ method: 'GET', url: '/api/status/tmdb-movie-900002?heal=1', headers: H() })).json() as StatusResponse;
+    const a = await heal();
+    expect(a.availability.state).toBe('preparing');
+    expect(seerrPosts(fakes.calls.slice(n))).toHaveLength(1);
+    // right after asking, "not in Radarr yet" is expected: it waits, and does not ask a second time
+    const b = await heal();
+    expect(b.availability.state).toBe('preparing');
+    expect(seerrPosts(fakes.calls.slice(n))).toHaveLength(1);
+    (catalog as unknown as { recentAsks: Map<string, number>; healedAt: Map<string, number> }).recentAsks.clear();
+    (catalog as unknown as { healedAt: Map<string, number> }).healedAt.clear();
   });
 
   it('removed from Radarr → "Get"; the title page agrees (cached pages were dropped on the change)', async () => {

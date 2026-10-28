@@ -291,6 +291,11 @@ export class MockSource implements CinemaSource {
     return undefined;
   }
 
+  private prevEpisode(show: TitleDetail, ep: Episode): Episode | undefined {
+    const eps = (show.seasons ?? []).flatMap((s) => s.episodes);
+    return eps[eps.findIndex((e) => e.id === ep.id) - 1];
+  }
+
   private nextEpisode(show: TitleDetail, ep: Episode): Episode | undefined {
     const eps = (show.seasons ?? []).flatMap((s) => s.episodes);
     const i = eps.findIndex((e) => e.id === ep.id);
@@ -815,6 +820,7 @@ export class MockSource implements CinemaSource {
     let label = t.title;
     let subtitle: string | undefined;
     let next: PlaybackSession['next'];
+    let prev: PlaybackSession['prev'];
     let key = t.id;
     if (opts.lane === 'best' && this.bestReady(t) === false) throw new Error('The Best-quality version is not on the NAS yet');
     if (t.kind === 'show' && !t.seasons?.length) {
@@ -830,6 +836,8 @@ export class MockSource implements CinemaSource {
       subtitle = `S${found.ep.season} · E${found.ep.number}  ${found.ep.title}`;
       const n = this.nextEpisode(t, found.ep);
       if (n) next = { titleId: t.id, episodeId: n.id, label: `S${n.season} · E${n.number}  ${n.title}`, still: n.still };
+      const pv = this.prevEpisode(t, found.ep);
+      if (pv) prev = { titleId: t.id, episodeId: pv.id, label: `S${pv.season} · E${pv.number}  ${pv.title}`, still: pv.still };
     } else if (t.availability.state !== 'ready') {
       throw new Error('Title not ready');
     }
@@ -899,6 +907,7 @@ export class MockSource implements CinemaSource {
       burnedInSubtitles: !!opts.burnInSubtitles,
       trickplay: { urlTemplate: trickSprite, width: 160, height: 90, tileCols: 10, tileRows: 6, intervalSec: 1, count: 60 },
       next,
+      prev,
       quality: `${useHls ? 'Mock HLS' : 'Direct Play'} · ${H264 ? 'H.264/AAC' : 'VP9/Opus'} 480×270 (test reel)`,
       ...q,
       cast: t.cast.slice(0, 12),

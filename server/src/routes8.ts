@@ -144,7 +144,7 @@ export interface Round8 {
   store: Live8Store;
   arr: ArrStatus;
   /** /api/status/:id with Radarr/Sonarr detail */
-  status(s: Session, titleId: string, lane: Lane): Promise<StatusResponse>;
+  status(s: Session, titleId: string, lane: Lane, heal?: boolean): Promise<StatusResponse>;
   rate(s: Session, titleId: string, rating: Rating | null): Promise<void>;
   title(s: Session, t: TitleDetail): TitleDetail;
   home(s: Session, h: HomeData): Promise<HomeData>;
@@ -168,8 +168,8 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
   const subject = env.VAPID_SUBJECT || 'mailto:admin@evsiu.invalid';
   const pushHosts = (env.WEB_PUSH_HOSTS ?? '').split(',').map((x) => x.trim()).filter(Boolean);
 
-  const status = async (s: Session, titleId: string, lane: Lane): Promise<StatusResponse> => {
-    const r = await catalog.status(s, titleId, lane);
+  const status = async (s: Session, titleId: string, lane: Lane, heal = false): Promise<StatusResponse> => {
+    const r = await catalog.status(s, titleId, lane, heal);
     const pid = parseTitleId(titleId);
     if (!arr.enabled || !pid || pid.src !== 'tmdb' || r.event.step === 'ready' || r.event.step === 'failed') return r;
     const snap = await arr.snapshot(pid.kind === 'movie' ? 'movie' : 'tv', pid.tmdbId, lane).catch(() => null);

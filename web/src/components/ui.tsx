@@ -165,8 +165,13 @@ export function ErrorNote({ error, retry }: { error: Error; retry?: () => void }
   const canRetry = retry && f.kind !== 'blocked' && f.kind !== 'missing' && f.kind !== 'session';
   // round 10: a session that really ended (the inline sign-in was declined) still leads somewhere: Who's watching
   const session = f.kind === 'session' ? { label: 'Choose profile', onEnter: () => (source.logout(), setProfile(null)), testId: 'error-profiles' } : undefined;
+  // said once as a small notice; the compact card below only keeps the way out (Try again / Back / Home)
+  const { toast } = useApp();
+  useEffect(() => {
+    toast(f.title, 'err');
+  }, [f.title]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className={`page state-page error-note state-${f.kind}`} role="alert" data-testid="error-note" data-error-kind={f.kind}>
+    <div className={`page state-page error-note compact state-${f.kind}`} role="alert" data-testid="error-note" data-error-kind={f.kind}>
       <span className="state-mark" aria-hidden="true" />
       <h1 className="state-title">{f.title}</h1>
       <p className="state-body">{f.body}</p>

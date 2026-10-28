@@ -59,6 +59,8 @@ export default function PlayerPage() {
   const [qs] = useSearchParams();
   const episodeId = qs.get('episode') ?? undefined;
   const restart = qs.get('restart') === '1';
+  /** arrived by Next episode / autoplay: carries on by itself (from where that episode was left, if it was), no "Resume?" question */
+  const flow = qs.get('flow') === '1';
   const extra = qs.get('extra') ?? (qs.get('event') ? 'event' : qs.get('channel') ? 'live' : undefined);
   const { source, settings, toast } = useApp();
   const lane: Lane = (qs.get('lane') as Lane | null) ?? settings.defaultLane ?? 'now';
@@ -92,7 +94,7 @@ export default function PlayerPage() {
   useEffect(() => () => void (alive.current = false), []);
   // ---- recovery (shared/player-recovery.ts): one policy per play, surviving the re-created sessions ----
   const [reconnecting, setReconnecting] = useState<string | null>(null);
-  const [retryAt, setRetryAt] = useState<number | null>(null);
+  const [, setRetryAt] = useState<number | null>(null);
   const [signInAgain, setSignInAgain] = useState(false);
   const policy = useRef<RecoveryPolicy | null>(null);
   const resessioning = useRef(false);
@@ -107,8 +109,8 @@ export default function PlayerPage() {
     // Android TV / Fire TV shell: the native Media3 player takes the session (passthrough, HDR/frame-rate switching)
     if (handOffToNative(s, source, nav)) return setPhase('loading');
     setSession(s);
-    setPhase(s.startSec > 5 && !restart && !s.ephemeral ? 'resume' : 'playing');
-  }, [restart, source, nav]);
+    setPhase(s.startSec > 5 && !restart && !flow && !s.ephemeral ? 'resume' : 'playing');
+  }, [restart, flow, source, nav]);
 
   /**
    * A new session at `pos`: POST /api/play again (fresh play token, fresh Jellyfin PlaybackInfo/transcode). Used when
@@ -316,20 +318,13 @@ export default function PlayerPage() {
   // cluster, decoder init) behind the scenes; the same element then just starts playing (not under the native shell:
   // its own player opens the stream)
   const prebufferEarly = fastLoad() && !hasNativePlayer() && session?.protocol === 'direct';
-  const retry = () => {
-    setError('');
-    setSignInAgain(false);
-    policy.current?.healthy();
-    if (retryAt !== null) {
-      const at = retryAt;
-      setRetryAt(null);
-      setPhase('loading');
-      void resession(at, 'try again');
-    } else {
-      setPhase('loading');
-      void begin();
-    }
-  };
+  // a playback error is a small notice, not a screen: say it, and go back to where Play was pressed (the title page keeps Play)
+  useEffect(() => {
+    if (phase !== 'error') return;
+    toast(error || 'Couldn’t play this right now', 'err');
+    if (signInAgain) nav('/profiles', { replace: true });
+    else back();
+  }, [phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="player-page" data-testid="player" data-phase={phase} data-lane={lane}>
@@ -414,30 +409,6 @@ export default function PlayerPage() {
           </div>
         </div>
       )}
-      {phase === 'error' && (
-        <div className="player-center player-error" role="alert">
-          <span className="avail avail-unavailable">
-            <span className="avail-mark" />
-            <span className="avail-word">Can’t play this right now</span>
-          </span>
-          <p data-testid="player-error-msg">{error}</p>
-          <FocusSection focusKey="ERR" row>
-            {signInAgain ? (
-              <Focusable className="btn btn-primary" focusKey="ERR-retry" onEnter={() => nav('/profiles')} testId="player-signin">
-                Sign in again
-              </Focusable>
-            ) : (
-              <Focusable className="btn btn-primary" focusKey="ERR-retry" onEnter={retry} testId="player-retry">
-                Try again
-              </Focusable>
-            )}
-            <Focusable className="btn" focusKey="ERR-back" onEnter={back} testId="player-back">
-              Back
-            </Focusable>
-          </FocusSection>
-          <ErrFocus />
-        </div>
-      )}
       {(phase === 'resume' || phase === 'playing' || phase === 'buffering' || (prebufferEarly && (phase === 'loading' || phase === 'measuring'))) && session && (
         <div className={phase === 'resume' || phase === 'playing' ? 'vp-wrap' : 'vp-prebuffer'}>
           <VideoPlayer
@@ -471,11 +442,6 @@ export default function PlayerPage() {
       )}
     </div>
   );
-}
-
-function ErrFocus() {
-  useInitialFocus('ERR-retry', []);
-  return null;
 }
 
 type RecoveryLogEntry = { step: string; reason: string; pos: number; at?: number };
@@ -870,6 +836,17 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   };
   const ensureRef = useRef(ensurePlaying);
   ensureRef.current = ensurePlaying;
+  // the Play / Pause icon always shows what the element is really doing (events can fire before listeners attach on a fresh session)
+  useEffect(() => {
+    const id = setInterval(() => {
+      const el = video.current;
+      if (!el || !started.current) return;
+      const actuallyPlaying = !el.paused && !el.ended;
+      // while we are quietly resuming a pause nobody asked for, the icon stays on Pause
+      setPlaying(actuallyPlaying || (wantPlay.current && !holdPaused && el.paused && !el.ended && autoResumes.current.length > 0 && Date.now() - (autoResumes.current[autoResumes.current.length - 1] ?? 0) < 2500));
+    }, 400);
+    return () => clearInterval(id);
+  }, [session, holdPaused]);
   // a safety net behind the events: still paused although it should be playing → play (rate limited inside ensurePlaying)
   useEffect(() => {
     const id = setInterval(() => ensureRef.current('tick'), 1000);
@@ -1284,7 +1261,14 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
       return;
     }
     report('stop');
-    nav(`/play/${encodeURIComponent(session.next.titleId)}?episode=${encodeURIComponent(session.next.episodeId)}${session.lane ? `&lane=${session.lane}` : ''}`, { replace: true });
+    nav(`/play/${encodeURIComponent(session.next.titleId)}?episode=${encodeURIComponent(session.next.episodeId)}&flow=1${session.lane ? `&lane=${session.lane}` : ''}`, { replace: true });
+  };
+
+  const playPrev = () => {
+    if (!session.prev) return;
+    autoplayStreak = 0;
+    report('stop');
+    nav(`/play/${encodeURIComponent(session.prev.titleId)}?episode=${encodeURIComponent(session.prev.episodeId)}&restart=1${session.lane ? `&lane=${session.lane}` : ''}`, { replace: true });
   };
 
   const seekTo = (s: number) => {
@@ -1748,6 +1732,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
       }
     },
     playing: () => {
+      setPlaying(true); // the icon follows the element, whatever started it (autoplay, a session swap, the OS)
       if (adHold.current) { pauseNow(); return; } // a pre-roll / break is up: the picture waits for it
       progressAt.current = Date.now();
       healthySince.current ??= Date.now();
@@ -2058,6 +2043,11 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
             <Icon name="subtitles" size={22} />
             <span className="vp-lang-label">Language</span>
           </Focusable>
+          {session.prev && (
+            <Focusable className="vp-btn" label={`Previous episode: ${session.prev.label}`} onEnter={() => playPrev()} testId="vp-prev" title="Previous episode">
+              <Icon name="prev" size={22} />
+            </Focusable>
+          )}
           {session.next && (
             <Focusable className="vp-btn" label="Next episode" onEnter={() => playNext(false)} testId="vp-next">
               <Icon name="next" size={22} />

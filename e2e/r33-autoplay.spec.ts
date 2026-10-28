@@ -61,3 +61,27 @@ test('Preparing screen: no invented percentage before a source loads, real bytes
   await expect(prep).toContainText(/GB/);
   await expect(page.getByTestId('prepare-elapsed')).toContainText(/\d:\d\d elapsed/);
 });
+
+test('autoplay next episode starts by itself (no loader left, no press needed); Previous goes back', async ({ page }) => {
+  await page.goto('/profiles?mockSpeed=6');
+  await page.evaluate(() => localStorage.clear());
+  await page.goto('/profiles?mockSpeed=6');
+  await page.getByTestId('profile-edison').click();
+  await expect(page.getByTestId('home')).toBeVisible();
+  await page.goto('/play/s-lowtide?episode=s-lowtide-s1e2&restart=1');
+  await expect(page.getByTestId('video')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (window as any).__evsiuPlayer?.video.currentTime ?? 0), { timeout: 30_000 }).toBeGreaterThan(1);
+  await expect(page.getByTestId('vp-prev')).toHaveCount(1);
+  // the icon matches reality
+  await expect(page.getByTestId('vp-playpause')).toHaveAttribute('aria-label', 'Pause');
+  // run to the end: the countdown hands over to the next episode
+  await page.evaluate(() => { const v = (window as any).__evsiuPlayer.video; v.currentTime = v.duration - 2; });
+  await expect(page).toHaveURL(/episode=s-lowtide-s1e3/, { timeout: 40_000 });
+  await expect.poll(() => page.evaluate(() => { const v = (window as any).__evsiuPlayer?.video; return v ? !v.paused && v.currentTime > 0.5 : false; }), { timeout: 30_000 }).toBe(true);
+  await expect(page.locator('.vp-loading, .player-center .glass-loader')).toHaveCount(0);
+  await expect(page.getByTestId('vp-playpause')).toHaveAttribute('aria-label', 'Pause');
+  // Previous episode
+  await page.mouse.move(500, 500);
+  await page.getByTestId('vp-prev').click();
+  await expect(page).toHaveURL(/episode=s-lowtide-s1e2/);
+});

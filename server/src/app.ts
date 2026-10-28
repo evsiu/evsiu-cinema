@@ -543,12 +543,13 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     return reply.code(204).send();
   });
   app.post<{ Body: RequestBody }>(API.request, async (req) => catalog.request(session(req), req.body.titleId, req.body.seasons, req.body.lane, req.body.episodeId));
-  app.get<{ Params: { id: string }; Querystring: { lane?: Lane; episode?: string } }>('/api/status/:id', async (req) => {
+  app.get<{ Params: { id: string }; Querystring: { lane?: Lane; episode?: string; heal?: string } }>('/api/status/:id', async (req) => {
     const s = session(req);
     const lane = req.query.lane === 'best' ? 'best' : 'now';
     // round 9: one episode's state (Get → Searching → Adding to library → Ready)
     if (req.query.episode) return catalog.episodeStatus(s, req.params.id, req.query.episode, lane);
-    return r8 ? r8.status(s, req.params.id, lane) : catalog.status(s, req.params.id, lane);
+    const heal = req.query.heal === '1';
+    return r8 ? r8.status(s, req.params.id, lane, heal) : catalog.status(s, req.params.id, lane, heal);
   });
   app.post<{ Body: PrewarmBody }>(API.prewarm, async (req) => ({ result: await catalog.prewarm(session(req), req.body.titleId, req.body.reason, req.body.season, req.body.episodeId) }));
   app.post<{ Body: { titleId: string; watched: boolean; episodeId?: string } }>(API.watched, async (req) => (await catalog.markWatched(session(req), req.body.titleId, !!req.body.watched, req.body.episodeId), { ok: true }));

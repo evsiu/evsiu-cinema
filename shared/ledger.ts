@@ -159,7 +159,7 @@ export function resumeCaption(r: Pick<LedgerRow, 'season' | 'episode' | 'positio
   const parts = ['Resume'];
   if (r.season !== undefined && r.episode !== undefined) parts.push(`S${r.season} · E${r.episode}`);
   if (r.durationSec) parts.push(`${Math.max(1, Math.round((r.durationSec - r.positionSec) / 60))} min left`);
-  if (!onNas) parts.push('Available');
+  if (!onNas) parts.push('Get');
   return parts.join(' · ');
 }
 

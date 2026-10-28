@@ -513,7 +513,7 @@ export class LiveSource implements CinemaSource {
       if (stopped) return;
       try {
         // round 9: an episode Get is polled per episode (searching → library → ready)
-        const s = await this.call<StatusResponse>(API.status(title.id), { query: { lane: opts.lane, episode: opts.episodeId?.startsWith('tmdbep-') ? opts.episodeId : undefined } });
+        const s = await this.call<StatusResponse>(API.status(title.id), { query: { lane: opts.lane, heal: 1, episode: opts.episodeId?.startsWith('tmdbep-') ? opts.episodeId : undefined } });
         if (stopped) return;
         errors = 0;
         emit(s.event);

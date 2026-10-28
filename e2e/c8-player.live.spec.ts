@@ -121,18 +121,17 @@ test('recovery: the stream link answers 401 → Reconnecting… → a new /api/p
   expect(log.some((x) => x.step === 'new-session')).toBe(true);
 });
 
-test('recovery gives up honestly when the NAS keeps refusing, and Try again recovers', async ({ page }) => {
+test('recovery gives up honestly when the NAS keeps refusing: a small notice, back on the title page, Play works again', async ({ page }) => {
   await page.addInitScript(() => ((window as unknown as W).__evsiuRecoveryOpts = { maxResessions: 1 }));
   await signIn(page);
   let block = true;
   await page.route('**/api/stream/**', (r) => (block ? r.fulfill({ status: 404, body: 'gone' }) : r.continue()));
   await page.goto('/title/movie/tmdb-movie-900001');
   await playTitle(page);
-  await expect(page.getByTestId('player')).toHaveAttribute('data-phase', 'error', { timeout: 20_000 });
-  await expect(page.getByTestId('player-error-msg')).toContainText('Lost the connection');
-  await expect(page.getByTestId('player-retry')).toHaveAttribute('data-focused', 'true');
+  await expect(page.locator('.toast').filter({ hasText: 'Lost the connection' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('title-page')).toBeVisible();
   block = false;
-  await page.getByTestId('player-retry').click();
+  await playTitle(page);
   await expect(page.getByTestId('resume-prompt')).toBeVisible({ timeout: 15_000 });
   await page.getByTestId('resume-restart').click();
   await expect.poll(() => video(page), { timeout: 20_000 }).toBeGreaterThan(1);

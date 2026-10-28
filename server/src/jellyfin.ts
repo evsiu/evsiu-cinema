@@ -230,8 +230,8 @@ export class JellyfinAdapter {
     return (await getShowApi(this.api(token)).getSeasons({ seriesId, userId, enableUserData: true })).data.Items ?? [];
   }
 
-  async episodes(token: string, userId: string, seriesId: string, opts: { seasonId?: string; startItemId?: string; limit?: number } = {}): Promise<BaseItemDto[]> {
-    return (await getShowApi(this.api(token)).getEpisodes({ seriesId, userId, seasonId: opts.seasonId, startItemId: opts.startItemId, limit: opts.limit, fields: [ItemFields.Overview, ItemFields.MediaStreams], enableUserData: true })).data.Items ?? [];
+  async episodes(token: string, userId: string, seriesId: string, opts: { seasonId?: string; startItemId?: string; adjacentTo?: string; limit?: number } = {}): Promise<BaseItemDto[]> {
+    return (await getShowApi(this.api(token)).getEpisodes({ seriesId, userId, seasonId: opts.seasonId, startItemId: opts.startItemId, adjacentTo: opts.adjacentTo, limit: opts.limit, fields: [ItemFields.Overview, ItemFields.MediaStreams], enableUserData: true })).data.Items ?? [];
   }
 
   async playbackInfo(token: string, userId: string, itemId: string, o: { live?: boolean; startSec?: number; audioIndex?: number; subtitleIndex?: number; caps: MediaCaps; maxBitrate?: number; mediaSourceId?: string; burnInSubtitles?: boolean; noDirectPlay?: boolean }): Promise<PlaybackInfoResponse> {

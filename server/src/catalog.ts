@@ -1145,6 +1145,7 @@ export class LiveCatalog {
       await this.seerr.createRequest({ mediaType: pid.kind, mediaId: pid.tmdbId, ...(pid.kind === 'tv' ? { seasons: seasons?.length ? seasons : 'all' } : {}), is4k: lane === 'best' }, actor);
       this.cache.invalidate(`seerr:${pid.kind === 'movie' ? 'movie' : 'tv'}:`);
       this.cache.invalidate(`seerrreq:${s.seerrUserId}`);
+      this.recentAsks.set(`${pid.kind}:${pid.tmdbId}`, Date.now());
       this.touchHome(s.userId);
     } catch (e) {
       const st = e instanceof Error && 'status' in e ? (e as { status: number }).status : 0;
@@ -1152,11 +1153,13 @@ export class LiveCatalog {
       if (st === 403) throw new HttpError(403, lane === 'best' ? 'This profile can’t request the Best-quality (4K) version, or its request limit is used up.' : 'This profile’s request limit is used up for now.', undefined, 'request_budget');
       // 409: already requested — fine, we just poll
       if (st !== 409) throw e;
+      this.recentAsks.set(`${pid.kind}:${pid.tmdbId}`, Date.now());
     }
     return this.status(s, titleId, lane);
   }
 
-  async status(s: Session, titleId: string, lane: Lane = 'now'): Promise<StatusResponse> {
+  /** `heal`: the person pressed Play / Get on it (the Preparing screen polls with it) — a stale Seerr record may be reset and asked for again */
+  async status(s: Session, titleId: string, lane: Lane = 'now', heal = false): Promise<StatusResponse> {
     const pid = parseTitleId(titleId);
     if (!pid) throw new HttpError(400, 'Bad title id');
     if (pid.src === 'jf') return { titleId, availability: { state: 'ready' }, event: { step: 'ready', progress: 1, message: 'Ready' }, jellyfinId: pid.itemId };
@@ -1189,10 +1192,54 @@ export class LiveCatalog {
       return { titleId, availability: av4k, event: prepareEventFrom(av4k, !!mi?.downloadStatus4k?.length), jellyfinId: jf4k };
     }
     const seerrSays = availabilityFromSeerr(d?.mediaInfo, !!jfId, pid.kind === 'tv' ? 'show' : 'movie');
-    // the arr wins: Seerr still "processing" a title Radarr / Sonarr dropped (removed, unmonitored, queue item deleted)
-    const availability = this.truth.correct(await this.truth.index().catch(() => null), pid.kind === 'tv' ? 'tv' : 'movie', pid.tmdbId, seerrSays);
-    if (availability !== seerrSays) return { titleId, availability, event: { step: 'failed', progress: 0, message: `Not being fetched any more (${pid.kind === 'tv' ? 'Sonarr' : 'Radarr'}) · choose Get to try again` }, jellyfinId: jfId };
+    const arrName = pid.kind === 'tv' ? 'Sonarr' : 'Radarr';
+    const askKey = `${pid.kind}:${pid.tmdbId}`;
+    // the arr wins: Seerr still "processing" / "available" for a title Radarr / Sonarr dropped (removed, unmonitored, queue item deleted)
+    let availability = this.truth.correct(await this.truth.index().catch(() => null), pid.kind === 'tv' ? 'tv' : 'movie', pid.tmdbId, seerrSays);
+    if (availability !== seerrSays && !jfId) {
+      // just asked for: Seerr hands the request to the arr within a minute or two; until then "not in the arr" is expected, not a failure
+      if (Date.now() - (this.recentAsks.get(askKey) ?? 0) < 3 * 60_000) {
+        return { titleId, availability: seerrSays, event: { step: 'searching', progress: 0.18, message: `Waiting for ${arrName} to pick it up` }, jellyfinId: jfId };
+      }
+      // look again with a fresh read before believing a cached "stopped"
+      const fresh = await this.truth.index(true).catch(() => null);
+      if (this.truth.correct(fresh, pid.kind === 'tv' ? 'tv' : 'movie', pid.tmdbId, seerrSays) === seerrSays) availability = seerrSays;
+      else if (heal && lane === 'now' && (await this.healStale(s, pid, d?.mediaInfo as SeerrMediaInfo | undefined))) {
+        // Seerr kept a stale "available / processing" record for something that is not on the NAS and not in the arr: it was reset and asked for again
+        return { titleId, availability: { state: 'preparing', progress: 0.1 }, event: { step: 'searching', progress: 0.18, message: `Asking ${arrName} again` }, jellyfinId: undefined };
+      }
+    }
+    if (availability !== seerrSays) return { titleId, availability, event: { step: 'failed', progress: 0, message: `${arrName} isn’t fetching this one right now · it’s back to Get` }, jellyfinId: jfId };
     return { titleId, availability, event: prepareEventFrom(availability, !!d?.mediaInfo?.downloadStatus?.length), jellyfinId: jfId };
+  }
+
+  /** titles asked for in the last minutes (key `movie:123`): the arr may not have them yet */
+  private recentAsks = new Map<string, number>();
+  private healedAt = new Map<string, number>();
+  /**
+   * Seerr remembers a title as available / processing, but Jellyfin doesn't have it and Radarr / Sonarr aren't holding it (a file
+   * deleted by hand, an import that never happened). Waiting never fixes that: forget Seerr's record and ask again — once per
+   * 10 minutes per title, and never for a profile that may not request it.
+   */
+  private async healStale(s: Session, pid: { kind: 'movie' | 'tv'; tmdbId: number }, mi: SeerrMediaInfo | undefined): Promise<boolean> {
+    const key = `${pid.kind}:${pid.tmdbId}`;
+    if (!this.seerr || !mi?.id || Date.now() - (this.healedAt.get(key) ?? 0) < 10 * 60_000) return false;
+    this.healedAt.set(key, Date.now());
+    try {
+      await this.assertKidsRequestable(s, pid.kind, pid.tmdbId);
+      const gone = (e: { status?: number }) => (e.status === 404 ? undefined : Promise.reject(e));
+      for (const r of (mi.requests ?? []) as { id?: number }[]) if (typeof r.id === 'number') await this.seerr.deleteRequest(r.id).catch(gone);
+      await this.seerr.deleteMedia(mi.id).catch(gone);
+      this.cache.invalidate(`seerr:${pid.kind === 'movie' ? 'movie' : 'tv'}:`);
+      this.cache.invalidate(`seerrreq:${s.seerrUserId}`);
+      await this.seerr.createRequest({ mediaType: pid.kind, mediaId: pid.tmdbId, ...(pid.kind === 'tv' ? { seasons: 'all' as const } : {}), is4k: false }, await this.seerrActor(s));
+      this.recentAsks.set(key, Date.now());
+      console.warn(`[heal] ${key}: Seerr's record was stale (not on the NAS, not in the arr) — reset and requested again`);
+      return true;
+    } catch (e) {
+      console.warn(`[heal] ${key} failed: ${(e as Error).message}`);
+      return false;
+    }
   }
 
   private wasDownloading = new Set<string>();
@@ -1221,6 +1268,7 @@ export class LiveCatalog {
     let label = top.Name ?? '';
     let subtitle: string | undefined;
     let next: PlaybackSession['next'];
+    let prev: PlaybackSession['prev'];
     if (o.extra === 'trailer') {
       const trailers = await import('@jellyfin/sdk/lib/utils/api/library-api.js').then(({ getLibraryApi }) => getLibraryApi(this.jf.api(s.token)).getLocalTrailers({ itemId: itemId!, userId: s.userId })).then((r) => r.data).catch(() => []);
       if (!trailers[0]?.Id) throw new HttpError(404, 'No trailer on the NAS for this title');
@@ -1235,9 +1283,16 @@ export class LiveCatalog {
           : (await this.jf.nextUp(s.token, s.userId, 1).catch(() => [])).find((e) => e.SeriesId === top.Id)?.Id ?? (await this.jf.episodes(s.token, s.userId, top.Id!, { limit: 1 }))[0]?.Id;
       if (!epJf) throw new HttpError(404, 'No episodes on the NAS');
       itemId = epJf;
-      const [ep, after] = await Promise.all([this.jf.itemCached(s.token, s.userId, epJf), this.jf.episodes(s.token, s.userId, top.Id!, { startItemId: epJf, limit: 2 })]);
+      const [ep, after, around] = await Promise.all([
+        this.jf.itemCached(s.token, s.userId, epJf),
+        this.jf.episodes(s.token, s.userId, top.Id!, { startItemId: epJf, limit: 2 }),
+        this.jf.episodes(s.token, s.userId, top.Id!, { adjacentTo: epJf }).catch(() => []),
+      ]);
       subtitle = `S${ep.ParentIndexNumber ?? 1} · E${ep.IndexNumber ?? 0}  ${ep.Name ?? ''}`;
       const n = after.find((x) => x.Id !== epJf);
+      const here = around.findIndex((x) => x.Id === epJf);
+      const pv = here > 0 ? around[here - 1] : undefined;
+      if (pv) prev = { titleId, episodeId: `jfep-${pv.Id}`, label: `S${pv.ParentIndexNumber ?? 1} · E${pv.IndexNumber ?? 0}  ${pv.Name ?? ''}`, still: jfImg(pv.Id, 'Primary', pv.ImageTags?.Primary, 640) ?? { kind: 'proc', seed: pv.Id ?? '', label: pv.Name ?? '', variant: 'still' } };
       if (n) next = { titleId, episodeId: `jfep-${n.Id}`, label: `S${n.ParentIndexNumber ?? 1} · E${n.IndexNumber ?? 0}  ${n.Name ?? ''}`, still: jfImg(n.Id, 'Primary', n.ImageTags?.Primary, 640) ?? { kind: 'proc', seed: n.Id ?? '', label: n.Name ?? '', variant: 'still' } };
     }
     const item = itemId === top.Id ? top : await this.jf.itemCached(s.token, s.userId, itemId);
@@ -1404,6 +1459,7 @@ export class LiveCatalog {
         ? { urlTemplate: stream(`/Videos/${itemId}/Trickplay/${tpWidth}/{index}.jpg?mediaSourceId=${encodeURIComponent(src.Id)}`), width: tp.Width ?? 320, height: tp.Height ?? 180, tileCols: tp.TileWidth ?? 10, tileRows: tp.TileHeight ?? 10, intervalSec: (tp.Interval ?? 10000) / 1000, count: tp.ThumbnailCount ?? 0 }
         : undefined,
       next,
+      prev,
       quality: `${protocol === 'direct' ? 'Direct Play' : 'Transcode (HLS)'} · ${video?.DisplayTitle ?? ''}`.trim(),
       ephemeral: preview,
       ...(preview ? { preview: true } : {}),
