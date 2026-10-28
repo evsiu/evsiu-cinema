@@ -185,7 +185,7 @@ test.describe('phone 390×844', () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(390);
     }
     await page.goto('/live');
-    await page.locator('.gp.airing').first().click();
+    await page.locator('.gp:not(.airing)').first().click(); // a programme on now plays; a later one opens its sheet
     const box = (await page.locator('.program-sheet').boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(390);

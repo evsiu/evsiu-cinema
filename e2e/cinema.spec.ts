@@ -123,7 +123,7 @@ test('focus engine: the focused poster lifts, tilts toward the move and relaxes;
   const lift = await card.locator('.fx-lift').evaluate((el) => getComputedStyle(el).transform);
   expect(lift).not.toBe('none');
   await expect(card.locator('.card-meta')).toHaveCSS('opacity', '1');
-  await expect(page.locator('.top10-card:not(.is-focused) .card-meta').first()).toHaveCSS('opacity', '0');
+  await expect(page.locator('.poster-card:not(.is-focused) .card-meta').first()).toHaveCSS('opacity', '0');
   await expect.poll(() => page.locator('.page-backdrop .pb-layer.on img').count(), { timeout: 3000 }).toBeGreaterThan(0);
 });
 
