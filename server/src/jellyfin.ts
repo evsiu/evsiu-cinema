@@ -110,7 +110,29 @@ export class JellyfinAdapter {
 
   /** users for the profile picker and sign-in (5 s: the picker → sign-in → home sequence asks once) */
   listUsers(): Promise<UserDto[]> {
-    return this.cached('users', 5000, () => this.listUsersNow());
+    return this.cached('users', 5000, async () => this.markOpen(await this.listUsersNow()));
+  }
+
+  /** name → [open?, checked at]: whether a blank password signs in (an account whose password was removed behind Jellyfin's back still reports HasPassword) */
+  private openProbe = new Map<string, [boolean, number]>();
+  private async markOpen(users: UserDto[]): Promise<UserDto[]> {
+    if (process.env.NODE_ENV === 'test' || process.env.KEEP_PASSWORDS === '1') return users;
+    return Promise.all(
+      users.map(async (u) => {
+        if (!u.HasPassword || !u.Name) return u;
+        const hit = this.openProbe.get(u.Name);
+        if (hit && Date.now() - hit[1] < (hit[0] ? 10 * 60_000 : 60_000)) return hit[0] ? { ...u, HasPassword: false } : u;
+        let open = false;
+        try {
+          const r = await getAuthenticationApi(this.api(undefined, `${this.cfg.deviceId}-probe`)).authenticateUserByName({ authenticateUserByName: { Username: u.Name, Pw: '' } });
+          open = !!r.data.AccessToken;
+        } catch {
+          open = false;
+        }
+        this.openProbe.set(u.Name, [open, Date.now()]);
+        return open ? { ...u, HasPassword: false } : u;
+      }),
+    );
   }
 
   private async listUsersNow(): Promise<UserDto[]> {
