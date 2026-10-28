@@ -211,6 +211,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       catalog.liveBad = (name) => org.markBad(name);
       catalog.liveAvc = (name) => org.avcUrlFor(name);
       catalog.liveAlts = (name) => org.altsFor(name);
+      catalog.liveHeaders = (u) => org.headersFor(u);
       (app as unknown as { iptvOrg?: IptvOrg }).iptvOrg = org;
       app.get('/iptv/playlist.m3u', async (req, reply) => {
         if (!org.allows((req.query as { k?: string }).k)) return reply.code(404).send('not found');
@@ -883,7 +884,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   const segCache = new SegmentCache(async (u) => {
     const tu = allowedUpstream(u);
     if (!tu) return null;
-    const r = await egress(tu, { headers: { 'user-agent': 'Mozilla/5.0 (evsiu-cinema live relay)', accept: '*/*' }, redirect: 'follow', signal: AbortSignal.timeout(20_000) });
+    const r = await egress(tu, { headers: { 'user-agent': 'Mozilla/5.0 (evsiu-cinema live relay)', accept: '*/*', ...catalog.liveHeaders?.(tu.toString()) }, redirect: 'follow', signal: AbortSignal.timeout(20_000) });
     if (!r.ok) return null;
     const buf = Buffer.from(await r.arrayBuffer());
     const want = Number(r.headers.get('content-length'));
@@ -920,7 +921,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         return reply.send(hit.buf);
       }
     }
-    const get = (u: URL, ms: number): Promise<Response> => egress(u, { headers: { 'user-agent': 'Mozilla/5.0 (evsiu-cinema live relay)', accept: '*/*', ...(typeof req.headers.range === 'string' && /^bytes=[\d,\s-]+$/.test(req.headers.range) ? { range: req.headers.range } : {}) }, redirect: 'follow', signal: AbortSignal.timeout(ms) });
+    const get = (u: URL, ms: number): Promise<Response> => egress(u, { headers: { 'user-agent': 'Mozilla/5.0 (evsiu-cinema live relay)', accept: '*/*', ...catalog.liveHeaders?.(u.toString()), ...(typeof req.headers.range === 'string' && /^bytes=[\d,\s-]+$/.test(req.headers.range) ? { range: req.headers.range } : {}) }, redirect: 'follow', signal: AbortSignal.timeout(ms) });
     // the channel's main playlist: if its stream is slow or dead, the next stream of the same channel takes over and is
     // remembered for this play (segments and later polls follow the playlist that answered)
     const isMain = target.toString() === pt.liveUrl;

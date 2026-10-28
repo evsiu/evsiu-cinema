@@ -99,12 +99,13 @@ export function streamScore(m: StreamMeasure): number {
 }
 
 /** measure every candidate (bounded concurrency + time budget) and return them best first; unmeasured ones keep their order at the end */
-export async function rankStreams(groups: string[][], f: Fetch = fetch, opts: { concurrency?: number; budgetMs?: number; cache?: Map<string, { score: number; at: number }>; ttlMs?: number; now?: () => number } = {}): Promise<{ ranked: string[][]; measured: number; scores: Map<string, number> }> {
+export async function rankStreams(groups: string[][], f: Fetch = fetch, opts: { concurrency?: number; budgetMs?: number; cache?: Map<string, { score: number; at: number }>; ttlMs?: number; now?: () => number; /** group indexes measured before all others (major channels), so the time budget never runs out on them */ first?: Set<number> } = {}): Promise<{ ranked: string[][]; measured: number; scores: Map<string, number> }> {
   const now = opts.now ?? Date.now;
   const cache = opts.cache ?? new Map<string, { score: number; at: number }>();
   const ttl = opts.ttlMs ?? 6 * 3600_000;
   const deadline = now() + (opts.budgetMs ?? 5 * 60_000);
-  const jobs = [...new Set(groups.filter((g) => g.length > 1).flat())].filter((u) => !((cache.get(u)?.at ?? 0) > now() - ttl));
+  const order = groups.map((g, k) => ({ g, k })).filter((x) => x.g.length > 1).sort((a, b) => Number(opts.first?.has(b.k) ?? false) - Number(opts.first?.has(a.k) ?? false));
+  const jobs = [...new Set(order.flatMap((x) => x.g))].filter((u) => !((cache.get(u)?.at ?? 0) > now() - ttl));
   let i = 0;
   let measured = 0;
   await Promise.all(Array.from({ length: Math.min(opts.concurrency ?? 8, jobs.length) }, async () => {

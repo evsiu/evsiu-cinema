@@ -1412,6 +1412,7 @@ export class LiveCatalog {
   liveBad?: (name: string) => void;
   liveAvc?: (name: string) => Promise<string | undefined>;
   liveAlts?: (name: string) => string[];
+  liveHeaders?: (url: string) => Record<string, string> | undefined;
   /** play token → the live URL that actually answered (after a failover) */
   readonly liveChosen = new Map<string, string>();
   private liveStreams = new Map<string, string>();

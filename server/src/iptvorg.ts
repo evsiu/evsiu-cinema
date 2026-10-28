@@ -36,7 +36,7 @@ export const FREE_TV = 'https://raw.githubusercontent.com/Free-TV/IPTV/master/pl
 export const DEFAULT_EPG = ['https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_US_SPORTS1.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_DISTROTV1.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_PLEX1.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_UK1.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_AU1.xml.gz'];
 
 /** channels people expect to find: never cut by the channel limit, and listed first inside their group */
-export const PRIORITY = /^(cnn|cnn international|hln|fox news|fox business|msnbc|ms now|cnbc|bloomberg|newsmax|nbc news now|abc news live|cbs news|cbsn|sky news|bbc news|bbc world|al jazeera|dw|france 24|euronews|reuters|nasdaq|the weather channel|weathernation|nasa|c-span|espn|espn2|espnews|espnu|espn deportes|sec network|acc network|fs1|fs2|fox sports|nfl network|nfl redzone|mlb network|nba tv|nhl network|golf channel|tennis channel|cbs sports|nbc sports|big ten network|beIN sports|bein sports|dazn|redbull tv|red bull tv|olympic channel|motortrend|speedvision|fight network|pbs|pluto|tubi|stirr|cbs|nbc|abc|fox|cw|univision|telemundo)\b/i;
+export const PRIORITY = /^(cnn|cnn international|hln|fox news|fox business|msnbc|msnow|ms now|cnbc|bloomberg|newsmax|nbc news now|abc news live|cbs news|cbsn|sky news|bbc news|bbc world|al jazeera|dw|france 24|euronews|reuters|nasdaq|the weather channel|weathernation|nasa|c-span|espn|espn2|espnews|espnu|espn deportes|sec network|acc network|fs1|fs2|fox sports|nfl network|nfl redzone|mlb network|nba tv|nhl network|golf channel|tennis channel|cbs sports|nbc sports|big ten network|beIN sports|bein sports|dazn|redbull tv|red bull tv|olympic channel|motortrend|speedvision|fight network|pbs|pluto|tubi|stirr|cbs|nbc|abc|fox|cw|univision|telemundo)\b/i;
 const norm = (s: string) => s.toLowerCase().replace(/\b(hd|fhd|sd|uhd|4k|live|tv|channel|usa|us)\b/g, '').replace(/[^a-z0-9]+/g, '');
 
 export function parseM3u(text: string): Array<{ id: string; name: string; group: string; country: string; url: string; logo?: string }> {
@@ -146,7 +146,23 @@ const BAD_URL = /^(?!https?:\/\/)|\.(?:mpd|ts|mp4)(?:\?|$)|localhost|127\.0\.0\.
 const GROUP_ORDER = ['news', 'sports', 'movies', 'series', 'kids', 'animation', 'documentary', 'comedy', 'music', 'entertainment', 'lifestyle', 'cooking', 'travel', 'science', 'education', 'culture', 'weather', 'classic', 'outdoor', 'family', 'business', 'auto', 'relax', 'public', 'general'];
 const titleCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-export function selectChannels(channels: IptvChannelRow[], streams: IptvStreamRow[], feeds: IptvFeedRow[], logos: IptvLogoRow[], cfg: Pick<IptvConfig, 'countries' | 'languages' | 'excludeCategories' | 'maxChannels'>): IptvEntry[] {
+/** request headers some origins insist on (iptv-org lists a user agent / referrer per stream); kept per host so the relay can send them for the playlist and its segments */
+export type HostHeaders = Map<string, { ua?: string; referer?: string }>;
+export const hostOf = (u: string): string => { try { return new URL(u).host.toLowerCase(); } catch { return ''; } };
+/** a fetch that adds the host's required headers (unless the caller set them) */
+export function withHostHeaders(f: Fetch, hosts: () => HostHeaders): Fetch {
+  return ((input: Parameters<Fetch>[0], init?: Parameters<Fetch>[1]) => {
+    const h = hosts().get(hostOf(String(input instanceof Request ? input.url : input)));
+    if (!h) return f(input, init);
+    const headers = new Headers(init?.headers);
+    if (h.ua) headers.set('user-agent', h.ua);
+    if (h.referer) headers.set('referer', h.referer);
+    return f(input, { ...init, headers });
+  }) as Fetch;
+}
+const MAX_ALTS = 8;
+
+export function selectChannels(channels: IptvChannelRow[], streams: IptvStreamRow[], feeds: IptvFeedRow[], logos: IptvLogoRow[], cfg: Pick<IptvConfig, 'countries' | 'languages' | 'excludeCategories' | 'maxChannels'>, hostHdrs?: HostHeaders): IptvEntry[] {
   const logoOf = new Map<string, string>();
   const bestLogo = new Map<string, number>();
   for (const l of logos) {
@@ -159,11 +175,17 @@ export function selectChannels(channels: IptvChannelRow[], streams: IptvStreamRo
   const rank = (a: IptvStreamRow, b: IptvStreamRow) => QUALITY_RANK(b.quality) - QUALITY_RANK(a.quality) || Number(b.url.startsWith('https')) - Number(a.url.startsWith('https'));
   const all = new Map<string, IptvStreamRow[]>();
   for (const s of streams) {
-    if (!s.channel || !s.url || BAD_URL.test(s.url) || s.user_agent || s.referrer) continue;
+    if (!s.channel || !s.url || BAD_URL.test(s.url)) continue;
+    if (s.user_agent || s.referrer) {
+      // only usable when we can send those headers (relay + probe); one header set per host
+      const host = hostOf(s.url);
+      if (!hostHdrs || !host || (hostHdrs.has(host) && (hostHdrs.get(host)!.ua !== (s.user_agent ?? undefined) || hostHdrs.get(host)!.referer !== (s.referrer ?? undefined)))) continue;
+      hostHdrs.set(host, { ua: s.user_agent ?? undefined, referer: s.referrer ?? undefined });
+    }
     (all.get(s.channel) ?? all.set(s.channel, []).get(s.channel)!).push(s);
   }
   const best = new Map<string, IptvStreamRow[]>();
-  for (const [id, list] of all) best.set(id, [...new Map(list.sort(rank).map((x) => [x.url, x])).values()].slice(0, 4));
+  for (const [id, list] of all) best.set(id, [...new Map(list.sort(rank).map((x) => [x.url, x])).values()].slice(0, MAX_ALTS));
   const out: IptvEntry[] = [];
   for (const c of channels) {
     const cats = c.categories ?? [];
@@ -225,12 +247,20 @@ export class IptvOrg {
   private timer?: NodeJS.Timeout;
   private busy?: Promise<IptvStatus>;
   private rankCache = new Map<string, { score: number; at: number }>();
+  private hostHdrs: HostHeaders = new Map();
+  /** headers this stream's host requires (user agent / referer), for the relay */
+  headersFor(url: string): { 'user-agent'?: string; referer?: string } | undefined {
+    const h = this.hostHdrs.get(hostOf(url));
+    return h ? { ...(h.ua ? { 'user-agent': h.ua } : {}), ...(h.referer ? { referer: h.referer } : {}) } : undefined;
+  }
+  private hf: Fetch = withHostHeaders((i, o) => this.fetchImpl(i, o), () => this.hostHdrs);
   private saveRank(): void {
     try { mkdirSync(this.dir, { recursive: true }); writeFileSync(join(this.dir, 'rank.json'), JSON.stringify([...this.rankCache].slice(-4000))); } catch { /* best effort */ }
   }
   constructor(private cfg: IptvConfig, private dir: string, private secret: string | Buffer, private fetchImpl: Fetch = fetch, private base = 'https://iptv-org.github.io/api', private log: (m: string) => void = () => undefined, private lan: Fetch = fetchImpl) {
     this.st = { enabled: cfg.enabled, channels: 0, candidates: 0, epg: cfg.epgUrls.length > 0, countries: cfg.countries };
     try { for (const [k, v] of JSON.parse(readFileSync(join(dir, 'rank.json'), 'utf8')) as [string, { score: number; at: number }][]) this.rankCache.set(k, v); } catch { /* none yet */ }
+    try { this.hostHdrs = new Map(JSON.parse(readFileSync(join(dir, 'headers.json'), 'utf8')) as [string, { ua?: string; referer?: string }][]); } catch { /* none yet */ }
     try { this.guideXml = readFileSync(join(dir, 'guide.xml'), 'utf8'); } catch { /* none yet */ }
     try { this.m3u = readFileSync(join(dir, 'playlist.m3u'), 'utf8'); this.st.channels = (this.m3u.match(/^#EXTINF/gm) ?? []).length; } catch { /* first run */ }
   }
@@ -271,7 +301,7 @@ export class IptvOrg {
   async isHevc(url: string): Promise<boolean> {
     const hit = this.hevcSeen.get(url);
     if (hit && Date.now() - hit.at < 6 * 3600_000) return hit.hevc;
-    const hevc = await isHevcStream(url, this.fetchImpl);
+    const hevc = await isHevcStream(url, this.hf);
     this.hevcSeen.set(url, { hevc, at: Date.now() });
     if (this.hevcSeen.size > 3000) this.hevcSeen.delete(this.hevcSeen.keys().next().value as string);
     return hevc;
@@ -373,7 +403,8 @@ export class IptvOrg {
     try {
       const [channels, streams, feeds, logos] = await Promise.all([this.json<IptvChannelRow[]>('channels'), this.json<IptvStreamRow[]>('streams'), this.json<IptvFeedRow[]>('feeds').catch(() => [] as IptvFeedRow[]), this.json<IptvLogoRow[]>('logos').catch(() => [] as IptvLogoRow[])]);
       // probe a wider pool than we publish, so dead links don't leave holes
-      let pool = selectChannels(channels, streams, feeds, logos, { ...this.cfg, maxChannels: this.cfg.maxChannels * 2 });
+      this.hostHdrs = new Map();
+      let pool = selectChannels(channels, streams, feeds, logos, { ...this.cfg, maxChannels: this.cfg.maxChannels * 2 }, this.hostHdrs);
       for (const u of this.cfg.extraPlaylists) {
         try {
           const r = await this.fetchImpl(u, { signal: AbortSignal.timeout(60_000) });
@@ -390,17 +421,17 @@ export class IptvOrg {
         this.log(`iptv: tv-logos index ${idx.size} names, ${swapped} channel logos swapped`);
       } catch (e) { this.log(`iptv: tv-logos index unavailable: ${(e as Error).message}`); }
       // ids can repeat across sources; probe by url
-      const alive = this.cfg.probe ? await probeAll(pool, this.fetchImpl) : new Set(pool.map((e) => e.url));
+      const alive = this.cfg.probe ? await probeAll(pool, this.hf) : new Set(pool.map((e) => e.url));
       // a channel whose best stream is dead gets its other streams tried (Fox News, BBC News, Cartoon Network... often are)
       if (this.cfg.probe) {
         const retry = pool.filter((e) => e.alts?.length).flatMap((e) => e.alts!.map((u) => ({ ...e, url: u })));
-        for (const u of await probeAll(retry, this.fetchImpl)) alive.add(u);
+        for (const u of await probeAll(retry, this.hf)) alive.add(u);
       }
       // channels with several working streams: download a segment of each and put the one that really delivers first
       const cands = pool.map((e) => [e.url, ...(e.alts ?? [])].filter((u) => alive.has(u)));
       if (this.cfg.probe) {
         try {
-          const rk = await rankStreams(cands, this.fetchImpl, { cache: this.rankCache, budgetMs: 6 * 60_000 });
+          const rk = await rankStreams(cands, this.hf, { cache: this.rankCache, budgetMs: 8 * 60_000, first: new Set(pool.flatMap((e, i) => (PRIORITY.test(e.name) ? [i] : []))) });
           cands.splice(0, cands.length, ...rk.ranked);
           this.saveRank();
           this.log(`iptv: ranked ${cands.filter((c) => c.length > 1).length} multi-stream channels (${rk.measured} segments measured)`);
@@ -419,6 +450,7 @@ export class IptvOrg {
       this.m3u = buildM3u(live.map((e) => ({ ...e, logo: e.logo ? this.proxyLogo(e.logo) : undefined })));
       mkdirSync(this.dir, { recursive: true });
       writeFileSync(join(this.dir, 'playlist.m3u'), this.m3u);
+      writeFileSync(join(this.dir, 'headers.json'), JSON.stringify([...this.hostHdrs]));
       writeFileSync(join(this.dir, 'logos.json'), JSON.stringify(Object.fromEntries(this.logoSrc)));
       this.st = { ...this.st, channels: live.length, candidates: pool.length, refreshedAt: Date.now(), error: undefined };
       this.log(`iptv-org: ${live.length} live of ${pool.length} candidates`);
