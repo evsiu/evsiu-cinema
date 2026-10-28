@@ -265,12 +265,33 @@ export class MergedCatalog {
     if (!week.films.length && !week.tv.length) throw new Error(`Netflix Top 10: no ${this.cfg.region} rows`);
     const g = global ? parseGlobalTsv(global) : null;
     const onNetflix = await this.netflixPopularKeys().catch(() => new Set<string>());
-    const match = (es: NetflixEntry[], ranked = true) =>
-      Promise.all(es.map(async (e) => {
-        const c = await this.match(e, week.week, onNetflix).catch(() => null);
+    // a few searches at a time, each retried once: ~40 at once got throttled and left holes in the chart
+    const match = async (es: NetflixEntry[], ranked = true): Promise<(Candidate<SeerrMedia> | null)[]> => {
+      const out: (Candidate<SeerrMedia> | null)[] = new Array(es.length).fill(null);
+      let next = 0;
+      const one = async (e: NetflixEntry) => {
+        let c: Candidate<SeerrMedia> | null = null;
+        for (let attempt = 0; attempt < 3 && !c; attempt++) {
+          try {
+            c = await this.match(e, week.week, onNetflix);
+            break;
+          } catch {
+            await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+          }
+        }
         return c && ranked ? { ...c, chartRank: e.rank } : c;
+      };
+      await Promise.all(Array.from({ length: Math.min(3, es.length) }, async () => {
+        while (next < es.length) {
+          const i = next++;
+          out[i] = await one(es[i]!);
+        }
       }));
-    const [films, tv, nonEn] = await Promise.all([match(week.films), match(week.tv), g ? match([...g.filmsNonEn, ...g.tvNonEn], false) : Promise.resolve([])]);
+      return out;
+    };
+    const films = await match(week.films);
+    const tv = await match(week.tv);
+    const nonEn = g ? await match([...g.filmsNonEn, ...g.tvNonEn], false) : [];
     const keep = (xs: (Candidate<SeerrMedia> | null)[]) => xs.filter((x): x is Candidate<SeerrMedia> => !!x);
     return { week: week.week, films: keep(films), tv: keep(tv), nonEnglish: keep(nonEn) };
   }

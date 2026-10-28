@@ -188,7 +188,17 @@ export function matchTitle(e: Pick<NetflixEntry, 'title' | 'kind'> & MatchHints,
   const want = normTitle(split.title);
   if (!want) return undefined;
   const same = results.filter((r) => r.kind === e.kind && (normTitle(r.title) === want || (r.originalTitle !== undefined && normTitle(r.originalTitle) === want)));
-  if (!same.length) return undefined;
+  if (!same.length) {
+    // no exact title: Netflix's chart name and TMDB's differ by a prefix / subtitle ("Terry McMillan Presents: Preach, Pray, Love"
+    // vs "Preach, Pray, Love") — take the most popular same-kind result whose title is wholly inside the other, never a shorter-than-2-word guess
+    if (want.split(' ').length < 2) return undefined;
+    const near = results.filter((r) => {
+      if (r.kind !== e.kind) return false;
+      const t = normTitle(r.title);
+      return t.split(' ').length >= 2 && (want.includes(t) || t.includes(want));
+    });
+    return near.sort((a, b) => (b.onService ? 1 : 0) - (a.onService ? 1 : 0) || (b.popularity ?? 0) - (a.popularity ?? 0) || a.id - b.id)[0];
+  }
   const season = e.season ?? split.season;
   const weekYear = yearOf(e.week);
   const n = season?.match(/^season (\d+)$/i) ? Number(season.match(/(\d+)/)![1]) : undefined;
