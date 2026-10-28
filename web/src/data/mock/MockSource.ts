@@ -9,6 +9,7 @@ import supEn from '../../assets/media/reel.en.sup?url';
 import assEn from '../../assets/media/reel.en.ass?url';
 import { allowedForProfile, applyFilters, isOnNas } from '../../../../shared/filters';
 import { mockF1Season, mockLeaders, mockPlayerPage, mockTeamPage, mockGameDetail, mockScoreboard, mockSportsNews, mockStandings } from './sportsHub';
+import type { AdInfo } from '../../../../shared/types';
 import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, Standings, LeagueLeaders } from '../../../../shared/sports';
 import { GENRES, genreById } from '../../../../shared/genres';
 import { resumeDecision } from '../../../../shared/resume';
@@ -622,6 +623,9 @@ export class MockSource implements CinemaSource {
   async getPlayerPage(league: string, id: string): Promise<PlayerPage> {
     await this.lat();
     return mockPlayerPage(league, id);
+  }
+  async getAds(): Promise<AdInfo[]> {
+    return [{ id: 'demo', name: 'Demo ad', url: '/media/demo-ad.webm' }];
   }
   async getF1Season(): Promise<F1Season> {
     await this.lat();

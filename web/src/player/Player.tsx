@@ -1,3 +1,6 @@
+import { useMediaSession } from './mediaSession';
+import { AdBreak } from './AdBreak';
+import { cueFromTags } from './ads';
 import { effectivePrefs, withTitlePref } from '../../../shared/title-prefs';
 import { lang2, lang3 } from '../../../shared/quality/audio';
 import type Hls from 'hls.js';
@@ -7,7 +10,7 @@ import { isPlayable } from '../../../shared/availability';
 import { audioEffectsAvailable } from '../../../shared/quality/caps';
 
 import { activeSegment, formatClock, progressReportDue, trickplayTile } from '../../../shared/resume';
-import type { Lane, MediaSegment, PlaybackSession, PrepareEvent, RemoteDevice, Settings, TitleDetail, WarmInfo, WatchGroup } from '../../../shared/types';
+import type { AdInfo, Lane, MediaSegment, PlaybackSession, PrepareEvent, RemoteDevice, Settings, TitleDetail, WarmInfo, WatchGroup } from '../../../shared/types';
 import { attachAss, attachPgs, attachVttOverlay, type Dispose } from './subs';
 import { useApp } from '../app/context';
 import { Icon } from '../components/Icon';
@@ -19,7 +22,7 @@ import { PrepareView } from './PrepareView';
 import type { Stamped } from '../../../shared/prepare-budget';
 import { isChannelKey, LiveBar, useZap } from './LiveBar';
 import { fastLoad, preloadHls } from './warmup';
-import { attachStream, forceHlsJs, needsHlsJs } from './hls';
+import { attachStream, forceHlsJs, needsHlsJs, setAdsNeedHlsJs } from './hls';
 import { diagnoseStream } from './diagnose';
 import { fourKOffer } from '../../../shared/quality/path';
 import { handOffToNative, hasNativePlayer } from '../native/bridge';
@@ -537,6 +540,10 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   const [t, setT] = useState(session.startSec);
   const [dur, setDur] = useState(session.durationSec);
   const [playing, setPlaying] = useState(false);
+  const playingRef = useRef(false);
+  playingRef.current = playing;
+  const adBreakRef = useRef(false);
+  const onCue = useRef<(tags: string[][]) => void>(() => undefined);
   // seek bar: how far ahead is buffered (fractions of the bar), the pointer's hover position, and the live channel's seekable window
   const [buf, setBuf] = useState<{ a: number; b: number }[]>([]);
   const [hoverAt, setHoverAt] = useState<number | null>(null);
@@ -700,8 +707,9 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
         ...(session.live
           ? { config: { abrEwmaDefaultEstimate: 20_000_000, startLevel: -1, capLevelToPlayerSize: false, liveSyncDurationCount: 5, liveMaxLatencyDurationCount: 14, maxBufferLength: 40, manifestLoadingTimeOut: 15_000, levelLoadingTimeOut: 15_000, fragLoadingTimeOut: 25_000, fragLoadingMaxRetry: 4, liveBackBufferLength: 20, levelLoadingMaxRetry: 8, levelLoadingRetryDelay: 1000, manifestLoadingMaxRetry: 5, maxBufferHole: 1.5, nudgeMaxRetry: 12, nudgeOffset: 0.2 } }
           : {}),
-        onHls: (h) => {
+        onHls: (h, Ctor) => {
           hls.current = h;
+          h.on(Ctor.Events.FRAG_CHANGED, (_e, d) => onCue.current((d.frag.tagList ?? []) as string[][]));
           w.__evsiuHlsInstance = h;
           w.__evsiuHls = { maxBufferLength: h.config.maxBufferLength, maxBufferSize: h.config.maxBufferSize };
         },
@@ -1196,6 +1204,100 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     void v.play().catch(() => undefined);
   };
 
+  // ---- your own ads (settings.ads): pre-roll, a break every N minutes, and a live channel's own ad breaks covered by one of yours ----
+  type Brk = { kind: 'pre' | 'mid' | 'live'; count: number };
+  const [adBreak, setAdBreak] = useState<Brk | null>(null);
+  const [adStop, setAdStop] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => () => void (mounted.current = false), []);
+  const adHold = useRef(false); // a break that stops the picture (VOD / pre-roll): the main video stays paused until it ends
+  const adList = useRef<AdInfo[] | null>(null);
+  const adMuted = useRef<boolean | null>(null);
+  const adsOn = !!settings.ads && !session.preview;
+  setAdsNeedHlsJs(adsOn && !!settings.adsOverLive && !!session.live);
+  const startBreak = async (kind: Brk['kind'], count: number) => {
+    if (adBreakRef.current) return;
+    if (!adList.current) adList.current = await source.getAds().catch(() => []);
+    if (!adList.current.length || !mounted.current || adBreakRef.current) return;
+    const v = video.current;
+    adBreakRef.current = true;
+    setAdStop(false);
+    if (kind === 'live' || (kind === 'mid' && session.live)) {
+      // a live picture can't be paused: it keeps running under the ad, silent, and rejoins where it is
+      if (v) { adMuted.current = v.muted; v.muted = true; }
+      adHold.current = false;
+    } else {
+      adHold.current = true;
+      markIntent();
+      v?.pause();
+    }
+    setAdBreak({ kind: kind === 'mid' && session.live ? 'live' : kind, count });
+  };
+  const endBreak = () => {
+    const v = video.current;
+    adBreakRef.current = false;
+    adHold.current = false;
+    setAdBreak(null);
+    if (v) {
+      if (adMuted.current !== null) { v.muted = adMuted.current; adMuted.current = null; }
+      if (v.paused) void v.play().catch(() => undefined);
+    }
+  };
+  // pre-roll: once per title / episode / channel (a recovery's fresh session keeps the same item and does not repeat it)
+  const preDone = useRef('');
+  useEffect(() => {
+    if (!adsOn || (settings.adsPre ?? 0) < 1 || preDone.current === session.itemId) return;
+    preDone.current = session.itemId;
+    adHold.current = true; // closed before the picture can start
+    void startBreak('pre', settings.adsPre ?? 1).then(() => {
+      if (adBreakRef.current) return;
+      adHold.current = false; // no ads in the folder (or it failed): carry on as if nothing happened
+      const v = video.current;
+      if (v?.paused) void v.play().catch(() => undefined);
+    });
+  }, [session.itemId, adsOn]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a break every N minutes of picture
+  const watchedSec = useRef(0);
+  useEffect(() => {
+    const every = (settings.adsEvery ?? 0) * 60;
+    if (!adsOn || every <= 0) return;
+    const id = setInterval(() => {
+      if (!playingRef.current || adBreakRef.current) return;
+      watchedSec.current += 1;
+      if (watchedSec.current >= every) { watchedSec.current = 0; void startBreak('mid', 1); }
+    }, 1000);
+    return () => clearInterval(id);
+  }, [adsOn, settings.adsEvery]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the channel's own ad break (CUE-OUT … CUE-IN, SCTE-35 date ranges): covered until it ends
+  const cueOn = useRef(false);
+  const cueTimer = useRef<ReturnType<typeof setTimeout>>();
+  onCue.current = (tags) => {
+    if (!adsOn || !settings.adsOverLive || !session.live) return;
+    const c = cueFromTags(tags);
+    if (c.out && !cueOn.current) {
+      cueOn.current = true;
+      clearTimeout(cueTimer.current);
+      cueTimer.current = setTimeout(() => setAdStop(true), ((typeof c.out === 'number' ? c.out : 300) + 4) * 1000);
+      void startBreak('live', 0);
+    } else if (c.inn && cueOn.current) {
+      cueOn.current = false;
+      clearTimeout(cueTimer.current);
+      setAdStop(true);
+    }
+  };
+
+  // the OS sees a media player: lock-screen controls, "now playing", and the screen stays awake while it plays (the iPad dimmed otherwise)
+  useMediaSession(
+    { title: session.title, subtitle: session.subtitle, artwork: title?.backdrop?.kind === 'url' ? title.backdrop.url : undefined, live: !!session.live },
+    playing,
+    {
+      play: () => { markIntent(); void video.current?.play().catch(() => undefined); },
+      pause: () => { markIntent(); video.current?.pause(); },
+      seekBy: (d) => seekTo((video.current?.currentTime ?? 0) + d),
+      next: session.next ? () => playNext(false) : undefined,
+    },
+  );
+
   // Samsung voice remote ("pause", "skip forward 30 seconds", "next episode", "subtitles on") — native/voice.ts
   const voiceRef = useRef({ seekTo, playNext, setSub, subs: session.subtitleTracks, lang: prefs.subtitleLang });
   voiceRef.current = { seekTo, playNext, setSub, subs: session.subtitleTracks, lang: prefs.subtitleLang };
@@ -1474,6 +1576,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
       }
     },
     playing: () => {
+      if (adHold.current) { markIntent(); video.current?.pause(); return; } // a pre-roll / break is up: the picture waits for it
       progressAt.current = Date.now();
       healthySince.current ??= Date.now();
       reconnectFrom.current = null;
@@ -1482,7 +1585,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     pause: (pv: HTMLVideoElement) => {
       const now = Date.now();
       autoResumes.current = autoResumes.current.filter((x) => now - x < 15_000);
-      if (!holdPaused && !pv.ended && !pv.seeking && started.current && !casting && document.visibilityState === 'visible' && now - intent.current > 1500 && autoResumes.current.length < 3 && pv.currentTime > 0.5 && (!pv.duration || pv.duration - pv.currentTime > 1.5)) {
+      if (!holdPaused && !adHold.current && !pv.ended && !pv.seeking && started.current && !casting && document.visibilityState === 'visible' && now - intent.current > 1500 && autoResumes.current.length < 3 && pv.currentTime > 0.5 && (!pv.duration || pv.duration - pv.currentTime > 1.5)) {
         autoResumes.current.push(now);
         breadcrumb('unexpected-pause', { t: pv.currentTime, ready: pv.readyState });
         void pv.play().catch(() => undefined);
@@ -1531,7 +1634,8 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
         </video>
       )}
 
-      {!shown && !useAvPlay && !resumePrompt && !holdPaused && !freeze && (
+      {adBreak && <AdBreak ads={adList.current ?? []} count={adBreak.count} skippable={adBreak.kind !== 'live'} stop={adStop} onDone={endBreak} />}
+      {!shown && !useAvPlay && !resumePrompt && !holdPaused && !freeze && !adBreak && (
         <div className="vp-loading" aria-hidden="true"><GlassLoader size={72} label="Starting" /></div>
       )}
       {freeze && <img className="vp-freeze" src={freeze} alt="" aria-hidden="true" data-testid="vp-freeze" />}

@@ -30,9 +30,15 @@ let forcedHlsJs = false;
 export function forceHlsJs(): void {
   forcedHlsJs = true;
 }
+let adsNeedHlsJs = false;
+/** covering a live channel's ad breaks needs the playlist tags, which only hls.js exposes: Safari's native player hides them */
+export function setAdsNeedHlsJs(on: boolean): void {
+  adsNeedHlsJs = on;
+}
 export function preferHlsJs(): boolean {
   if (typeof navigator === 'undefined' || typeof window === 'undefined') return false;
   const w0 = window as unknown as { MediaSource?: unknown; ManagedMediaSource?: unknown };
+  if (adsNeedHlsJs && (w0.MediaSource !== undefined || w0.ManagedMediaSource !== undefined)) return true;
   if (forcedHlsJs && (w0.MediaSource !== undefined || w0.ManagedMediaSource !== undefined)) return true;
   const ua = navigator.userAgent;
   // iPhone: native HLS refused the Jellyfin TS playlists outright (MEDIA_ERR_SRC_NOT_SUPPORTED before the first segment) while

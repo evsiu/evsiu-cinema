@@ -44,6 +44,10 @@ const SETTING_OPTS: { key: keyof Settings; label: string; opts: { v: Settings[ke
   { key: 'defaultLane', label: 'Default version', opts: [{ v: 'now', label: 'Play now (fast start)' }, { v: 'best', label: 'Best quality (when available)' }] },
   { key: 'prepareNext', label: 'Prepare the next episode', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'prewarm', label: 'Background downloads', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
+  { key: 'ads', label: 'Your own ads', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
+  { key: 'adsOverLive', label: 'Cover live TV ad breaks', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
+  { key: 'adsPre', label: 'Ads before playback', opts: [0, 1, 2, 3].map((v) => ({ v, label: v === 0 ? 'None' : v === 1 ? '1 ad' : `${v} ads` })) },
+  { key: 'adsEvery', label: 'Ad break every', opts: [{ v: 0, label: 'Never' }, ...[10, 20, 30, 45].map((v) => ({ v, label: `${v} min` }))] },
   { key: 'seasonalDecor', label: 'Seasonal decorations', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'glass', label: 'Glass effects', opts: [{ v: 'auto', label: 'Automatic' }, { v: 'full', label: 'Full (live blur)' }, { v: 'lite', label: 'Lite (faster on TVs)' }] },
   { key: 'spoilerFree', label: 'Sports scores', opts: [{ v: true, label: 'Hidden (spoiler-free)' }, { v: false, label: 'Shown' }] },
@@ -57,6 +61,9 @@ const HINTS: Record<string, string> = {
   autoplayPreviews: 'Trailers on featured titles and when you pause on a poster',
   prepareNext: 'Downloads one episode ahead while you watch',
   prewarm: 'Starts titles from Continue Watching early, using your indexers',
+  ads: 'Plays random mp4s from the server’s ads folder (cache/ads) — an ad counter shows the time left',
+  adsOverLive: 'When a channel signals an ad break, one of your ads plays over it and the channel returns when it ends',
+  adsEvery: 'For players without ads of their own: a break at this interval while you watch',
   seasonalDecor: 'Halloween, holidays and other seasons',
   defaultLane: 'Play now starts fastest; Best is the highest quality file',
   quality: 'Auto plays the best this device can handle',
@@ -66,6 +73,7 @@ const HINTS: Record<string, string> = {
 const GROUPS: { title: string; keys: string[] }[] = [
   { title: 'Playback', keys: ['quality', 'defaultLane', 'autoplayNext', 'stillWatchingAfter', 'prepareNext', 'prewarm'] },
   { title: 'Language & subtitles', keys: ['defaultAudioLang', 'defaultSubtitleLang', 'subtitleSize', 'subtitleStyle'] },
+  { title: 'Ads', keys: ['ads', 'adsOverLive', 'adsPre', 'adsEvery'] },
   { title: 'Previews', keys: ['autoplayPreviews', 'previewSound', 'previewVolume'] },
   { title: 'Appearance', keys: ['theme', 'glass', 'seasonalDecor', 'spoilerFree'] },
 ];

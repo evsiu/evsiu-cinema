@@ -728,6 +728,8 @@ export interface Trickplay {
   count: number;
 }
 
+export interface AdInfo { id: string; name: string; url: string }
+
 export interface PlaybackSession {
   itemId: string;
   titleId: string;
@@ -843,6 +845,14 @@ export interface Settings {
   defaultLane: Lane;
   /** seasonal row ornaments, accents and the faint ambient backdrop (Halloween, Christmas …); default on */
   seasonalDecor?: boolean;
+  /** your own ads (mp4s in the server's ads folder): off by default */
+  ads?: boolean;
+  /** live TV: cover the channel's own ad breaks (CUE-OUT / SCTE-35 markers) with one of your ads */
+  adsOverLive?: boolean;
+  /** how many of your ads play before a title or channel starts (0 = none) */
+  adsPre?: number;
+  /** a break of your ads every N minutes of watching, for players that have no ads of their own (0 = never) */
+  adsEvery?: number;
   /** Sports hub: followed teams ("nba:30"), shown first; and the league last viewed */
   favoriteTeams?: string[];
   lastLeague?: string;
@@ -901,6 +911,8 @@ export interface CinemaSource {
   getTeamPage(league: string, id: string): Promise<TeamPage>;
   getPlayerPage(league: string, id: string): Promise<PlayerPage>;
   getF1Season(): Promise<F1Season>;
+  /** your own ad videos (the server's ads folder); empty when there are none */
+  getAds(): Promise<AdInfo[]>;
   /** channels with their guide (default: from 30 min ago, 24 h) */
   getLiveGuide(opts?: { hours?: number }): Promise<LiveChannel[]>;
   setChannelFavorite(channelId: string, on: boolean): Promise<void>;
@@ -1027,4 +1039,8 @@ export const DEFAULT_SETTINGS: Settings = {
   mockLine: 'median',
   defaultLane: 'now',
   seasonalDecor: true,
+  ads: false,
+  adsOverLive: true,
+  adsPre: 1,
+  adsEvery: 0,
 };

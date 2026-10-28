@@ -24,6 +24,7 @@ import { ProfileAdmin, renderAvatarPng } from './profiles';
 import { IptvOrg, iptvConfigFromEnv } from './iptvorg';
 import { EspnSports } from './espn';
 import { F1Source } from './f1';
+import { adPath, listAds, openAd, parseRange as parseAdRange } from './ads';
 import { leagueById } from '../../shared/sports';
 import { SwrCache } from '../../shared/swr';
 import { KeepTagSync } from './keeptag';
@@ -495,6 +496,18 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (!leagueById(l) || !/^\d{1,12}$/.test(String(req.query.id ?? ''))) throw new HttpError(400, 'Unknown player');
     if (!sportsOk(req)) throw new HttpError(403, 'Not available on this profile');
     return espn.player(l, String(req.query.id)).catch(() => { throw new HttpError(502, 'This player is unavailable right now'); });
+  });
+  // your own ads: mp4s dropped in the ads folder (default <cache>/ads), served to signed-in sessions with Range support
+  const adsDir = process.env.ADS_DIR || join(cfg.cacheDir, 'ads');
+  app.get(API.ads, async () => listAds(adsDir).map((a) => ({ id: a.id, name: a.name, url: `/api/ads/file/${a.id}` })));
+  app.get<{ Params: { id: string } }>(API.adFile, async (req, reply) => {
+    const ad = adPath(adsDir, req.params.id);
+    if (!ad) throw new HttpError(404, 'No such ad');
+    const r = parseAdRange(typeof req.headers.range === 'string' ? req.headers.range : undefined, ad.bytes);
+    reply.header('content-type', ad.type).header('accept-ranges', 'bytes').header('cache-control', 'private, max-age=300');
+    if (r === null) return reply.code(416).header('content-range', `bytes */${ad.bytes}`).send();
+    if (r) return reply.code(206).header('content-range', `bytes ${r.start}-${r.end}/${ad.bytes}`).header('content-length', r.end - r.start + 1).send(openAd(ad.path, { start: r.start, end: r.end }));
+    return reply.header('content-length', ad.bytes).send(openAd(ad.path));
   });
   const f1 = new F1Source(new SwrCache(), egress);
   app.get(API.sportsF1, async (req) => {

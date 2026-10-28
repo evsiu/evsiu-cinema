@@ -25,6 +25,8 @@ export const API = {
   sportsTeam: '/api/sports/team',
   sportsPlayer: '/api/sports/player',
   sportsF1: '/api/sports/f1',
+  ads: '/api/ads',
+  adFile: '/api/ads/file/:id',
   live: '/api/live',
   myList: '/api/mylist',
   rate: '/api/rate',
