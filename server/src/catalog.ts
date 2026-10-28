@@ -16,7 +16,7 @@ import { API, prepareEventFrom, type ReportBody, type StatusResponse } from '../
 import { availabilityFromSeerr } from '../../shared/availability';
 import { allowedForProfile, applyFilters, certLevel } from '../../shared/filters';
 import { GENRES, genreById, jellyfinGenreNames } from '../../shared/genres';
-import { filterRowsForProfile, myListRow, pickHero } from '../../shared/rows';
+import { filterRowsForProfile, myListRow, pickHero, recentRow } from '../../shared/rows';
 import { upNextRow } from '../../shared/upnext';
 import { correctQuery } from '../../shared/search/fuzzy';
 import { discoverParams, discoverParamsFromQuery } from '../../shared/search/discover';
@@ -538,6 +538,7 @@ export class LiveCatalog {
     const myList = favs.map(fromJellyfin);
     const rows: (Row | null)[] = [
       upNextRow({ inProgress: [...resumeEntries, ...fromLedger.inProgress], nextEpisodes: [...nextItems, ...fromLedger.next], readyRequests: [], myList, limit: 16 }),
+      recentRow(fromLedger.recent),
       ...merged.rows,
       byw,
       myListRow(myList),

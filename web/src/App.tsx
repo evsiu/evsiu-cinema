@@ -3,6 +3,7 @@ import { BrowserRouter, HashRouter, MemoryRouter, Navigate, Route, Routes, useLo
 import { flipBack } from './nav/flip';
 import { useApp } from './app/context';
 import { TabBar } from './components/TabBar';
+import { RouteBack } from './components/RouteBack';
 import { activeSidebarKey, Sidebar } from './components/Sidebar';
 import { PageBackdrop } from './components/PageBackdrop';
 import { TilePreviewLayer } from './components/Preview';
@@ -168,6 +169,7 @@ function Shell() {
   return (
     <div className={`app${bare ? ' bare' : ''}`}>
       {!bare && <TabBar />}
+      {!bare && <RouteBack />}
       {!bare && document.documentElement.classList.contains('layout-tv') && <Sidebar />}
       {!bare && <PageBackdrop />}
       {!bare && <TilePreviewLayer />}

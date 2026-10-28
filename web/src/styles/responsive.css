@@ -34,3 +34,61 @@
   .kind-actions .page-find { flex: 1 1 100%; width: 100%; }
   .kind-actions .kind-nomatch { flex: 1 1 100%; font-size: 0.9rem; }
 }
+
+/* ---- round 32: one Back control on every sub-screen ---- */
+.route-back {
+  position: fixed;
+  z-index: 49;
+  top: calc(var(--tab-h) + 1.1rem + env(safe-area-inset-top, 0px));
+  left: max(var(--gutter), env(safe-area-inset-left, 0px));
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 2.5rem;
+  padding: 0 0.9rem 0 0.55rem;
+  border-radius: 999px;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.route-back:focus-visible,
+.route-back.focused { outline: 2px solid var(--ink); outline-offset: 2px; }
+@media (max-width: 760px) {
+  .route-back { top: calc(env(safe-area-inset-top, 0px) + 3.6rem); min-height: 2.4rem; }
+  .route-back-label { display: none; }
+  .route-back { padding: 0 0.6rem 0 0.45rem; }
+}
+.layout-tv .route-back { display: none; } /* the remote's Back key does it on a TV */
+
+/* ---- round 32: player — Language is a labelled button of its own; More row fills evenly; language rows carry no tick ---- */
+.vp-btn.vp-lang {
+  width: auto;
+  grid-auto-flow: column;
+  gap: 0.5rem;
+  padding: 0 0.95rem 0 0.8rem;
+  border-radius: 999px;
+}
+.vp-lang-label { font-size: 0.9rem; font-weight: 600; letter-spacing: 0.01em; }
+@media (max-width: 420px) { .vp-lang-label { display: none; } .vp-btn.vp-lang { padding: 0 0.7rem; } }
+.vp-more-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(6.2rem, 1fr));
+  justify-items: center;
+  gap: 0.2rem 0.3rem;
+}
+.vp-opt { padding-left: 0.9rem; }
+.vp-opt.on { background: rgba(255, 255, 255, 0.16); box-shadow: inset 3px 0 0 var(--ink); }
+
+/* ---- round 32: every sheet has a visible close ---- */
+.modal > div { position: relative; }
+.modal-x {
+  position: absolute; top: -0.2rem; right: -0.2rem; z-index: 2;
+  width: 2.2rem; height: 2.2rem; display: grid; place-items: center;
+  border: 0; border-radius: 50%; color: var(--ink); background: rgba(255,255,255,0.12); cursor: pointer;
+}
+.modal-x:hover { background: rgba(255,255,255,0.2); }
+.modal-title { padding-right: 2.4rem; }
+.layout-tv .modal-x { display: none; }

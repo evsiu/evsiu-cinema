@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { availabilityLabel } from '../../../shared/availability';
@@ -226,6 +227,9 @@ export function Modal({ open, onClose, children, title, className = '', focusKey
     <div className="modal-scrim" role="dialog" aria-modal="true" aria-label={title} onClick={onClose}>
       <FocusSection focusKey={focusKey} boundary className={`modal glass glass-dark ${className}`}>
         <div onClick={(e) => e.stopPropagation()} ref={box}>
+          <button type="button" className="modal-x" aria-label="Close" onClick={onClose}>
+            <Icon name="close" size={18} />
+          </button>
           {title && <h2 className="modal-title">{title}</h2>}
           {children}
         </div>

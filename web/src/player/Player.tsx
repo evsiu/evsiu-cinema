@@ -1991,14 +1991,16 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
             />
           )}
           <span className="vp-spacer" />
+          {/* language: its own labelled button, first in the group — audio language and subtitles in one place */}
+          <Focusable className={`vp-btn vp-lang${panel === 'tracks' ? ' on' : ''}`} label="Language: audio and subtitles" onEnter={() => openPanel('tracks')} testId="vp-tracks" title="Language">
+            <Icon name="subtitles" size={22} />
+            <span className="vp-lang-label">Language</span>
+          </Focusable>
           {session.next && (
             <Focusable className="vp-btn" label="Next episode" onEnter={() => playNext(false)} testId="vp-next">
               <Icon name="next" size={22} />
             </Focusable>
           )}
-          <Focusable className="vp-btn" label="Audio and subtitles" onEnter={() => openPanel('tracks')} testId="vp-tracks">
-            <Icon name="subtitles" size={24} />
-          </Focusable>
           <Focusable className={`vp-btn${more ? ' on' : ''}`} label="More" onEnter={() => (more && setPanel(null), setMore(!more))} testId="vp-more">
             <Icon name="list" size={24} />
           </Focusable>
@@ -2069,7 +2071,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
               <h3>Audio</h3>
               {audioRows.map((a, i) => (
                 <Focusable key={a.index} focusKey={i === 0 ? 'PANEL-first' : undefined} className={`vp-opt${audio === a.index ? ' on' : ''}`} onEnter={() => switchAudio(a.index)} selected={audio === a.index}>
-                  <Icon name={audio === a.index ? 'check' : 'ring'} size={16} /> {a.label}
+                  {a.label}
                 </Focusable>
               ))}
               {audioRows.length === 0 && <p className="vp-note">{session.live ? 'This channel has one audio track.' : 'This title has one audio track.'}</p>}
@@ -2086,12 +2088,12 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
             <div className="vp-panel-col">
               <h3>Subtitles</h3>
               <Focusable focusKey="PANEL-first" className={`vp-opt${sub === -1 ? ' on' : ''}`} onEnter={() => pickSub(-1)} selected={sub === -1}>
-                <Icon name={sub === -1 ? 'check' : 'ring'} size={16} /> Off
+                Off
               </Focusable>
               {subRows.length === 0 && <p className="vp-note">{session.live ? 'This channel has no subtitles to turn on.' : 'No subtitles for this title.'}</p>}
               {subRows.map((st) => (
                 <Focusable key={st.index} className={`vp-opt${sub === st.index ? ' on' : ''}`} onEnter={() => (st.format === 'burn-in' ? setBurnAsk(st.index) : pickSub(st.index))} selected={sub === st.index}>
-                  <Icon name={sub === st.index ? 'check' : 'ring'} size={16} /> {st.label}
+                  {st.label}
                   {st.format === 'burn-in' && <small className="vp-opt-note warn">burns into the picture</small>}
                 </Focusable>
               ))}
@@ -2123,7 +2125,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
             <h3>Audio</h3>
             {audioRows.map((a, i) => (
               <Focusable key={a.index} focusKey={i === 0 ? 'PANEL-first' : undefined} className={`vp-opt${audio === a.index ? ' on' : ''}`} onEnter={() => switchAudio(a.index)} selected={audio === a.index}>
-                <Icon name={audio === a.index ? 'check' : 'ring'} size={16} /> {a.label}
+                {a.label}
               </Focusable>
             ))}
             {audioRows.length === 0 && <p className="vp-note">{session.live ? 'This channel has one audio track.' : 'This title has one audio track.'}</p>}
@@ -2131,7 +2133,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
           <div className="vp-panel-col">
             <h3>Subtitles</h3>
             <Focusable className={`vp-opt${sub === -1 ? ' on' : ''}`} onEnter={() => pickSub(-1)} selected={sub === -1} testId="sub-off">
-              <Icon name={sub === -1 ? 'check' : 'ring'} size={16} /> Off
+              Off
             </Focusable>
             {subRows.length === 0 && <p className="vp-note">{session.live ? 'This channel has no subtitles to turn on.' : 'No subtitles for this title.'}</p>}
             {subRows.map((s) => (
@@ -2142,7 +2144,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
                 selected={sub === s.index}
                 testId={`sub-${s.language}${s.format && s.format !== 'vtt' ? `-${s.format}` : ''}`}
               >
-                <Icon name={sub === s.index ? 'check' : 'ring'} size={16} /> {s.label}
+                {s.label}
                 {s.format === 'burn-in' && <small className="vp-opt-note warn">burns into the picture</small>}
               </Focusable>
             ))}
@@ -2350,9 +2352,6 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
               <br />
               Session {session.playSessionId}
             </p>
-            <Focusable className="vp-opt" focusKey={session.qualityPath ? undefined : 'PANEL-first'} onEnter={() => setPanel(null)}>
-              Close
-            </Focusable>
           </div>
           <PanelFocus />
         </FocusSection>

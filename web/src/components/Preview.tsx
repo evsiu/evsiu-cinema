@@ -127,7 +127,13 @@ export function previewStatusFor(source: CinemaSource, t: TitleSummary, prebuffe
 export async function resolvePreview(source: CinemaSource, t: TitleSummary, prebuffer = false): Promise<PreviewSrc | null> {
   if (t.preview) return { kind: 'file', url: t.preview };
   if (t.trailer?.kind === 'local') return { kind: 'local' };
-  const st = await previewStatusFor(source, t, prebuffer);
+  let st = await previewStatusFor(source, t, prebuffer);
+  // the server is still cutting this title's clip: give it a few seconds before falling back to the YouTube frame (whose
+  // buffering / title chrome is what showed as a flicker, and which plays nowhere the YouTube site is blocked)
+  for (let i = 0; i < 3 && st && !st.ready && st.state === 'pending' && st.kind === 'youtube'; i++) {
+    await new Promise((r) => setTimeout(r, 2200));
+    st = await previewStatusFor(source, t, true);
+  }
   if (st) {
     if (st.kind === 'local') return { kind: 'local' };
     if (st.kind === 'none') return null;
