@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fold, matchesAll } from '../../web/src/components/PageFind';
+import { fold, matchesAll } from '../../web/src/components/pagefind-match';
 
 describe('page find matching', () => {
   it('ignores accents, case and punctuation', () => {

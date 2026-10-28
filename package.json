@@ -1,6 +1,6 @@
 {
   "name": "evsiu-cinema",
-  "version": "0.1.0",
+  "version": "0.12.0",
   "private": true,
   "type": "module",
   "description": "evsiu Media - self-hosted streaming front-end for Jellyfin + Seerr",
@@ -25,7 +25,9 @@
     "bench:ttff": "npm run build && node scripts/ttff.mjs --runs 7 --budgets",
     "validate:catalog": "VALIDATE_REPORT=1 vitest run tests/unit/round8-catalog-rows.test.ts",
     "bench:server": "tsx scripts/serverbench.ts --out bench-results/server-after.json",
-    "bench:images": "tsx scripts/imagebench.ts"
+    "bench:images": "tsx scripts/imagebench.ts",
+    "prepare": "sh scripts/install-hooks.sh",
+    "release": "node scripts/release.mjs"
   },
   "dependencies": {
     "@dicebear/core": "^10.7.0",

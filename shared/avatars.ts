@@ -11,7 +11,6 @@ export { AVATAR_STYLES };
 export type { AvatarStyleInfo };
 export type AvatarOptions = Record<string, unknown>;
 const STYLE_BY_KEY = new Map(AVATAR_STYLES.map((x) => [x.key, x]));
-export const isAvatarStyle = (key: string): boolean => STYLE_BY_KEY.has(key);
 
 export interface AvatarEntry {
   id: string;
@@ -126,12 +125,6 @@ export function fnv(s: string): number {
   return h >>> 0;
 }
 
-/** up to two initials for the placeholder tile */
-export function avatarInitials(label: string): string {
-  const w = label.replace(/[^\p{L}\p{N} ]/gu, '').split(/\s+/).filter((x) => x && !/^(the|a|an|of)$/i.test(x));
-  return ((w[0]?.[0] ?? '') + (w.length > 1 ? w[1]![0]! : '')).toUpperCase();
-}
-
 /** friendly defaults for a profile that never picked one (fixed list: adding avatars never changes anyone's default) */
 const DEFAULT_POOL = AVATAR_CATALOG.filter((e) => e.style === 'fun-emoji').map((e) => e.id);
 
@@ -159,7 +152,6 @@ export function normalizeAvatarInput(id: unknown): string | undefined {
 /** the radial gradient's geometry, shared by CSS and SVG: centre (50 %, 30 %), reaching the farthest corner */
 const GX = 0.5;
 const GY = 0.3;
-const GR = Math.hypot(GX, 1 - GY);
 
 export function avatarBackground(e: Pick<AvatarEntry, 'bg'>): string {
   return `radial-gradient(circle farthest-corner at ${GX * 100}% ${GY * 100}%, ${e.bg[0]} 0%, ${e.bg[1]} 100%)`;
@@ -167,15 +159,6 @@ export function avatarBackground(e: Pick<AvatarEntry, 'bg'>): string {
 
 /** the rounded-square ("squircle") outline in a 96 box — the shape of every avatar and of uploaded photos */
 export const SQUIRCLE_96 = 'M48,0 C9,0 0,9 0,48 C0,87 9,96 48,96 C87,96 96,87 96,48 C96,9 87,0 48,0 Z';
-
-/** the tile's background (gradient, clipped to the squircle) as SVG — the BFF composites the poster on it */
-export function avatarBackgroundSvg(e: Pick<AvatarEntry, 'bg'>, size: number): string {
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 96 96">` +
-    `<defs><radialGradient id="g" cx="${GX}" cy="${GY}" r="${GR.toFixed(4)}" fx="${GX}" fy="${GY}"><stop offset="0" stop-color="${e.bg[0]}"/><stop offset="1" stop-color="${e.bg[1]}"/></radialGradient></defs>` +
-    `<path d="${SQUIRCLE_96}" fill="url(#g)"/></svg>`
-  );
-}
 
 /** the squircle as an opaque mask (for cutting the composed tile's corners) */
 export function squircleMaskSvg(size: number): string {

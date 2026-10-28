@@ -423,6 +423,7 @@ function RecordingsView({ version, onChanged }: { version: number; onChanged: ()
   const { source, toast } = useApp();
   const nav = useNavigate();
   const { data, error, reload } = useData(() => source.getRecordings(), [version], 'live:recordings');
+  const [ask, setAsk] = useState<{ id: string; title: string } | null>(null);
   if (error) return <ErrorNote error={error} retry={reload} />;
   if (!data) return <Spinner />;
   const cancel = async (id: string, series?: boolean) => {
@@ -436,14 +437,14 @@ function RecordingsView({ version, onChanged }: { version: number; onChanged: ()
     toast(series ? 'Series recording cancelled' : 'Recording cancelled', 'info');
     onChanged();
   };
-  const remove = async (id: string, title: string) => {
-    if (!window.confirm(`Delete “${title}”? The recording is removed from your NAS.`)) return;
+  const remove = async (id: string) => {
     try {
       await source.deleteRecording(id);
     } catch (e) {
       toast(`Couldn’t delete it — ${(e as Error).message || 'try again'}`, 'err');
       return;
     }
+    setAsk(null);
     toast('Recording deleted', 'info');
     onChanged();
   };
@@ -469,9 +470,11 @@ function RecordingsView({ version, onChanged }: { version: number; onChanged: ()
                     {r.channelName} · {new Date(r.start).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}
                     {r.status === 'recording' ? ' · recording' : ''}
                   </span>
-                  <Focusable className="btn btn-pill small rec-del" onEnter={() => void remove(r.id, r.title)} testId={`rec-delete-${r.programId ?? r.id}`} label={`Delete ${r.title}`}>
+<span className="rec-del-wrap" onClick={(e) => e.stopPropagation()}>
+                  <Focusable className="btn btn-pill small rec-del" onEnter={() => setAsk({ id: r.id, title: r.title })} testId={`rec-delete-${r.programId ?? r.id}`} label={`Delete ${r.title}`}>
                     Delete
                   </Focusable>
+                  </span>
                 </div>
               </Focusable>
             ))}
@@ -515,6 +518,17 @@ function RecordingsView({ version, onChanged }: { version: number; onChanged: ()
           </FocusSection>
         </section>
       )}
+      <Modal open={!!ask} onClose={() => setAsk(null)} title={`Delete “${ask?.title ?? ''}”?`} focusKey="REC-DEL">
+        <p className="muted">The recording is removed from your NAS.</p>
+        <FocusSection focusKey="REC-DEL-ACT" className="modal-actions" row>
+          <Focusable className="btn btn-pill" onEnter={() => setAsk(null)} testId="rec-delete-keep">
+            Keep
+          </Focusable>
+          <Focusable className="btn btn-pill btn-danger" onEnter={() => ask && void remove(ask.id)} testId="rec-delete-confirm">
+            Delete
+          </Focusable>
+        </FocusSection>
+      </Modal>
     </div>
   );
 }

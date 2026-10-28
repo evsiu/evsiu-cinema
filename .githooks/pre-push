@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Tags travel with branches: any push also sends the release tags (vX.Y.Z), so a version is never only local.
+# (git calls this with the remote name; pushing tags from inside a pre-push would recurse, so only run when not already doing so)
+[ -n "${EVSIU_PUSHING_TAGS:-}" ] && exit 0
+export EVSIU_PUSHING_TAGS=1
+git push --quiet --tags "$1" >/dev/null 2>&1 || true
+exit 0

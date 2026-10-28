@@ -203,6 +203,26 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
     setRating(next);
     toast(next ? { up: 'Rated: I like this', down: 'Rated: Not for me', love: 'Rated: Love this!' }[next] : 'Rating removed', 'ok');
   };
+  // admin: delete this title's files from the NAS (Radarr / Sonarr + Jellyfin), after an in-app confirm
+  const [dropAsk, setDropAsk] = useState(false);
+  const [dropBusy, setDropBusy] = useState(false);
+  const canDrop = !!profile?.isAdmin && !!source.removeFromNas && (t.availability.state === 'ready' || t.availability.state === 'partial');
+  const dropFromNas = async () => {
+    if (dropBusy || !source.removeFromNas) return;
+    setDropBusy(true);
+    try {
+      const r = await source.removeFromNas(t.id);
+      setDropAsk(false);
+      if (r.errors.length) return void toast(r.errors[0]!, 'err');
+      toast(`Removed ${r.title} from the NAS`, 'ok');
+      invalidateTitles();
+      nav(-1);
+    } catch (e) {
+      failed('remove it')(e);
+    } finally {
+      setDropBusy(false);
+    }
+  };
   const share = async () => {
     const url = location.href;
     try {
@@ -421,9 +441,26 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
                 <span>Share</span>
                 <Icon name="share" size={18} />
               </Focusable>
+              {canDrop && (
+                <Focusable className="season-opt danger" onEnter={() => (setActionsOpen(false), setDropAsk(true))} testId="title-remove-nas" label="Remove from the NAS">
+                  <span>Remove from the NAS</span>
+                  <Icon name="close" size={18} />
+                </Focusable>
+              )}
             </FocusSection>
           )}
         </FocusSection>
+        <Modal open={dropAsk} onClose={() => setDropAsk(false)} title={`Remove ${t.title} from the NAS?`} focusKey="TITLE-REMOVE">
+          <p className="muted">This deletes its files from the NAS and from Radarr / Sonarr, and it won’t be fetched again until someone requests it. Everyone’s place in it is kept.</p>
+          <FocusSection focusKey="TITLE-REMOVE-ACT" className="modal-actions" row>
+            <Focusable className="btn btn-pill" onEnter={() => setDropAsk(false)} testId="title-remove-keep">
+              Keep
+            </Focusable>
+            <Focusable className="btn btn-pill btn-danger" onEnter={() => void dropFromNas()} testId="title-remove-confirm">
+              {dropBusy ? 'Removing…' : 'Remove'}
+            </Focusable>
+          </FocusSection>
+        </Modal>
         <FocusSection focusKey="TITLE-desc" className="title-desc" row>
           <p className="title-overview">{t.overview}</p>
           <Focusable className="btn-text" onEnter={() => setSheet(true)} testId="title-more" label="More about this title">

@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Focusable } from '../nav/spatial';
 import { Icon } from './Icon';
@@ -17,10 +18,12 @@ export function RouteBack() {
   if (NO_BACK.includes(loc.pathname) || /^\/live\/[^/]+$/.test(loc.pathname) || loc.pathname.startsWith('/sports/')) return null;
   const parent = loc.pathname.startsWith('/settings/') ? '/settings' : '/';
   const back = () => (window.history.length > 1 ? nav(-1) : nav(parent));
-  return (
+  // portalled to <body>: a transformed page wrapper (route transitions) would otherwise turn position:fixed into position:absolute
+  return createPortal(
     <Focusable className="route-back glass" focusKey="ROUTE-back" label="Back" onEnter={back} testId="route-back" title="Back">
-      <Icon name="back" size={20} />
+      <Icon name="back" size={26} />
       <span className="route-back-label">Back</span>
-    </Focusable>
+    </Focusable>,
+    document.body,
   );
 }

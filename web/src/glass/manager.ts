@@ -67,7 +67,9 @@ function ensureHost(): SVGDefsElement {
 
 function filterMarkup(id: string, W: number, H: number, shift: number, href: string, blur: number): string {
   const sc = 2 * shift, D = DISPERSION;
-  const pre = blur > 0.4 ? `<feGaussianBlur in="SourceGraphic" stdDeviation="${blur}" edgeMode="duplicate" result="src"/>\n` : '';
+  // blur inside the filter, then alpha back to 1: the blur treats everything outside the element as transparent, which would leave the outer ~2 sigma of the bezel
+  // half-transparent (showing the sharp backdrop through it); un-premultiplying and forcing alpha 1 renormalises the edge instead
+  const pre = blur > 0.4 ? `<feGaussianBlur in="SourceGraphic" stdDeviation="${blur}" result="b0"/>\n<feColorMatrix in="b0" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0 1" result="src"/>\n` : '';
   const src = pre ? 'src' : 'SourceGraphic';
   return `<filter id="${id}" filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}" color-interpolation-filters="sRGB">
 ${pre}<feImage href="${href}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none" result="map"/>

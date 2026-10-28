@@ -44,12 +44,14 @@
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
-  min-height: 2.5rem;
-  padding: 0 0.9rem 0 0.55rem;
+  min-height: 3.1rem;
+  min-width: 3.1rem;
+  justify-content: center;
+  padding: 0 1.2rem 0 0.8rem;
   border-radius: 999px;
   color: var(--ink);
   font: inherit;
-  font-size: 0.95rem;
+  font-size: 1.1rem;
   font-weight: 600;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
@@ -57,9 +59,9 @@
 .route-back:focus-visible,
 .route-back.focused { outline: 2px solid var(--ink); outline-offset: 2px; }
 @media (max-width: 760px) {
-  .route-back { top: calc(env(safe-area-inset-top, 0px) + 3.6rem); min-height: 2.4rem; }
+  .route-back { top: calc(env(safe-area-inset-top, 0px) + 3.6rem); min-height: 3rem; min-width: 3rem; }
   .route-back-label { display: none; }
-  .route-back { padding: 0 0.6rem 0 0.45rem; }
+  .route-back { padding: 0 0.8rem; }
 }
 .layout-tv .route-back { display: none; } /* the remote's Back key does it on a TV */
 
@@ -92,3 +94,7 @@
 .modal-x:hover { background: rgba(255,255,255,0.2); }
 .modal-title { padding-right: 2.4rem; }
 .layout-tv .modal-x { display: none; }
+
+/* destructive row in a menu */
+.season-opt.danger { color: #ff8f86; }
+.rec-del-wrap { display: contents; }

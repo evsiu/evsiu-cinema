@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Every commit is backed up to GitHub: push the current branch to origin in the background (never blocks or fails the commit).
+# Skipped in CI and when EVSIU_NO_BACKUP=1. Log: .git/backup-push.log
+[ -n "${CI:-}" ] && exit 0
+[ "${EVSIU_NO_BACKUP:-}" = "1" ] && exit 0
+branch=$(git symbolic-ref --short -q HEAD) || exit 0
+git remote get-url origin >/dev/null 2>&1 || exit 0
+log="$(git rev-parse --git-dir)/backup-push.log"
+( { date -u +"%FT%TZ push $branch $(git rev-parse --short HEAD)"; git push --quiet origin "$branch" 2>&1 || echo "push failed (will retry on the next commit)"; } >>"$log" 2>&1 & ) >/dev/null 2>&1
+exit 0

@@ -1444,8 +1444,8 @@ export class MockSource implements CinemaSource {
     const me = this.admin.requireAdmin(this.adminActor);
     const { plan, byTmdb } = this.janitorPlanNow();
     const m = titleId.match(/^tmdb-(movie|tv)-(\d+)$/);
-    const t = m ? byTmdb.get(`${m[1]}:${m[2]}`) : undefined;
-    if (!t) throw new Error('That title isn’t on the NAS');
+    const t = (m ? byTmdb.get(`${m[1]}:${m[2]}`) : undefined) ?? this.catalog.get(titleId);
+    if (!t || (t.availability.state !== 'ready' && t.availability.state !== 'partial')) throw new Error('That title isn’t on the NAS');
     const size = plan.onNas.filter((x) => x.tmdbId === t.tmdbId).reduce((n, x) => n + x.sizeBytes, 0);
     this.catalog.set(t.id, { ...t, availability: { state: 'ondemand' }, seasons: t.seasons?.map((q) => ({ ...q, availability: { state: 'ondemand' as const }, episodes: q.episodes.map((e) => ({ ...e, availability: { state: 'ondemand' as const } })) })) });
     this.admin.log(me, 'janitor.manual.remove', t.id, true, { sizeBytes: size });
