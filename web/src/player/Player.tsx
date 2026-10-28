@@ -3,7 +3,7 @@ import { AdBreak } from './AdBreak';
 import { bestAudio, type AudioRendition } from './audioPick';
 import { cueFromTags } from './ads';
 import { dueBreak, planBreaks } from '../../../shared/ad-breaks';
-import { effectivePrefs, withTitlePref } from '../../../shared/title-prefs';
+import { effectivePrefs, ORIGINAL_AUDIO, withTitlePref } from '../../../shared/title-prefs';
 import { lang2, lang3 } from '../../../shared/quality/audio';
 import type Hls from 'hls.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -944,7 +944,9 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     hideTimer.current = setTimeout(() => {
       if (!video.current || video.current.paused) return;
       // a menu the pointer is resting on stays; otherwise the bar, its overflow menu, the quality / audio / … panel and the strip go together
-      if (document.querySelector('.vp-panel:hover, .vp-strip:hover, .vp-buttons:hover, .modal')) return showControlsRef.current();
+      // (:hover only where there is a real pointer — on a touch screen it sticks after a tap and kept the panel open for ever)
+      const canHover = typeof matchMedia !== 'undefined' && matchMedia('(hover: hover)').matches;
+      if (document.querySelector(canHover ? '.vp-panel:hover, .vp-strip:hover, .vp-buttons:hover, .modal' : '.modal')) return showControlsRef.current();
       setControls(false);
       setMore(false);
       setPanel(null);
@@ -1387,10 +1389,23 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   /** audio choices: the session's own list, else whatever tracks the stream itself carries (a live channel with several languages) */
   const audioRows: { index: number; label: string }[] =
     session.audioTracks.length > 0
-      ? session.audioTracks
+      ? // English on top (then the viewer's language), the rest in the file's order
+        [...session.audioTracks].sort((a, b) => {
+          const want = lang3(prefs.audioLang && prefs.audioLang !== ORIGINAL_AUDIO ? prefs.audioLang : 'en');
+          const rank = (t: { language?: string }) => (lang3(t.language ?? '') === 'eng' ? 0 : lang3(t.language ?? '') === want ? 1 : 2);
+          return rank(a) - rank(b);
+        })
       : (hls.current?.audioTracks ?? []).map((t, i) => ({ index: i, label: t.name || t.lang || `Track ${i + 1}` }));
   const rememberLang = (patch: { audioLang?: string; subtitleLang?: string }) => setSettings(withTitlePref(settingsRef.current, session.titleId, patch));
+  /** a pick in the audio / subtitles panel closes it a moment later (another pick in between keeps it open) */
+  const closeTimer = useRef<ReturnType<typeof setTimeout>>();
+  const closeSoon = () => {
+    clearTimeout(closeTimer.current);
+    closeTimer.current = setTimeout(() => setPanel((p) => (p === 'tracks' ? null : p)), 1400);
+  };
+  useEffect(() => () => clearTimeout(closeTimer.current), []);
   const pickSub = (index: number) => {
+    closeSoon();
     setSub(index);
     const t = session.subtitleTracks.find((x) => x.index === index);
     rememberLang({ subtitleLang: index === -1 || !t ? 'off' : lang2(t.language) });
@@ -1423,6 +1438,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     };
   }, [freeze, session]); // eslint-disable-line react-hooks/exhaustive-deps
   const switchAudio = async (index: number) => {
+    closeSoon();
     const was = audio;
     setAudio(index);
     const picked = session.audioTracks.find((a) => a.index === index);
@@ -1929,7 +1945,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
           <Focusable className="vp-btn" label="Audio and subtitles" onEnter={() => openPanel('tracks')} testId="vp-tracks">
             <Icon name="subtitles" size={24} />
           </Focusable>
-          <Focusable className={`vp-btn${more ? ' on' : ''}`} label="More" onEnter={() => setMore((m) => !m)} testId="vp-more">
+          <Focusable className={`vp-btn${more ? ' on' : ''}`} label="More" onEnter={() => (more && setPanel(null), setMore(!more))} testId="vp-more">
             <Icon name="list" size={24} />
           </Focusable>
         </FocusSection>

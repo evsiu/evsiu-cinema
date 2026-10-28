@@ -234,7 +234,7 @@ export class JellyfinAdapter {
     return (await getShowApi(this.api(token)).getEpisodes({ seriesId, userId, seasonId: opts.seasonId, startItemId: opts.startItemId, limit: opts.limit, fields: [ItemFields.Overview, ItemFields.MediaStreams], enableUserData: true })).data.Items ?? [];
   }
 
-  async playbackInfo(token: string, userId: string, itemId: string, o: { live?: boolean; startSec?: number; audioIndex?: number; subtitleIndex?: number; caps: MediaCaps; maxBitrate?: number; mediaSourceId?: string; burnInSubtitles?: boolean }): Promise<PlaybackInfoResponse> {
+  async playbackInfo(token: string, userId: string, itemId: string, o: { live?: boolean; startSec?: number; audioIndex?: number; subtitleIndex?: number; caps: MediaCaps; maxBitrate?: number; mediaSourceId?: string; burnInSubtitles?: boolean; noDirectPlay?: boolean }): Promise<PlaybackInfoResponse> {
     const profile = deviceProfileFor(o.caps, o.maxBitrate, o.burnInSubtitles);
     // Live channels: Jellyfin only answers with HLS for a live source when a TS-segment HLS profile exists; with just the
     // fMP4 one (Apple, Chrome) it fell back to a progressive /stream URL that Safari/hls.js never play ("Reconnecting…").
@@ -256,7 +256,7 @@ export class JellyfinAdapter {
         DeviceProfile: profile,
         // live TV is always served as HLS: a "direct stream" of a channel is one endless MPEG-TS the browser can't play
         // (the player sat on its spinner), while Jellyfin's HLS output starts in a few seconds
-        EnableDirectPlay: !o.live,
+        EnableDirectPlay: !o.live && !o.noDirectPlay,
         EnableDirectStream: !o.live,
         EnableTranscoding: true,
         AllowVideoStreamCopy: true,

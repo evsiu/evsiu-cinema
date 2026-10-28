@@ -1281,9 +1281,9 @@ export class LiveCatalog {
     let liveUp = isLive ? this.liveDirect?.(item.Name ?? '') : undefined;
     // (HEVC in MPEG-TS HLS gives sound and a black picture even on devices that decode HEVC in MP4, e.g. desktop Safari — so live always prefers H.264 sources)
     if (liveUp) liveUp = (await this.liveAvc?.(item.Name ?? '').catch(() => undefined)) ?? undefined;
-    const askInfo = (start: number) =>
+    const askInfo = (start: number, noDirectPlay = false) =>
       this.jf.playbackInfo(s.token, s.userId, itemId!, {
-        live: isLive, startSec: start, audioIndex, subtitleIndex: o.subtitleIndex ?? -1, caps, maxBitrate: maxBitrateMbps && Number.isFinite(maxBitrateMbps) ? Math.round(maxBitrateMbps * 1e6) : undefined, mediaSourceId: chosenSourceId,
+        noDirectPlay, live: isLive, startSec: start, audioIndex, subtitleIndex: o.subtitleIndex ?? -1, caps, maxBitrate: maxBitrateMbps && Number.isFinite(maxBitrateMbps) ? Math.round(maxBitrateMbps * 1e6) : undefined, mediaSourceId: chosenSourceId,
         burnInSubtitles: !!o.burnInSubtitles,
       });
     // EVSIU_PLAY_SERIAL=1: the round-5 order (ledger, then PlaybackInfo, then segments) — only for A/B measurements
@@ -1293,6 +1293,17 @@ export class LiveCatalog {
       startSec = fromLedger;
       // only a transcode bakes the start position into its URL
       if (info.MediaSources?.[0]?.TranscodingUrl) info = await askInfo(startSec);
+    }
+    // A direct play (static file) always plays the file's own default audio track — whatever AudioStreamIndex was asked for.
+    // When another track is wanted (English over an Italian-first file, a switch in the player) the file is served through
+    // Jellyfin's remux / transcode instead, which honours the index (video is still copied).
+    if (!isLive && !liveUp && audioIndex !== undefined) {
+      const m0 = info.MediaSources?.[0];
+      if (m0 && (m0.SupportsDirectPlay || (m0.SupportsDirectStream && !m0.TranscodingUrl))) {
+        const auds = (m0.MediaStreams ?? item.MediaStreams ?? []).filter((x) => x.Type === 'Audio');
+        const def = auds.find((x) => x.IsDefault) ?? auds[0];
+        if (def && def.Index !== audioIndex) info = await askInfo(startSec, true);
+      }
     }
     const src = info.MediaSources?.[0];
     if (!src?.Id || !info.PlaySessionId) throw new HttpError(502, 'Jellyfin returned no playable media source');

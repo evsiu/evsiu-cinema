@@ -151,7 +151,8 @@ export interface AudioPick {
  */
 export function pickAudioTrack(tracks: AudioTrackInfo[], caps: MediaCaps, o: { languages?: string[] } = {}): AudioPick | undefined {
   if (!tracks.length) return undefined;
-  const prefs = (o.languages ?? []).map(lang3).filter((l) => l !== 'und');
+  // English by default: it is the last preference before the file's own default track
+  const prefs = [...(o.languages ?? []), 'en'].map(lang3).filter((l) => l !== 'und');
   const main = tracks.filter((t) => !isCommentary(t));
   const pool0 = main.length ? main : tracks;
   // 1. language: the first preferred language that has a track; else the default track's language; else everything
