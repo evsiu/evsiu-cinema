@@ -59,29 +59,29 @@
 }
 
 /* ---------- the material (full glass only: html.glass-lite keeps the flat fills further down) ---------- */
+/* Specificity is deliberate: every member below is ONE class (extra classes sit in :where()), so a rule is (0,3,0): it beats the older rounds'
+   plain and day-theme rules (a tie goes to the later file) but never the TV focus look (html.kbd .btn.is-focused is (0,3,1): a solid white pill),
+   and keyboard focus in the web layout (:focus-visible) is excluded outright. The tint and blur are variables so the variant lines can change them. */
 /* CLEAR: bars, pills, floating buttons, segmented controls, chips */
-:where(:root:not(.glass-lite)) :is(.glass, .tabbar, .phonebar, .route-back, .icon-btn.glass, .page-find.glass, .vp-back, .vp-bottom, .vp-strip, .mv-audio, .vol-track-wrap),
-:where(:root:not(.glass-lite)) :is(.sg-rail, .sg-seg, .gp-seg, .glass-seg),
-:where(:root:not(.glass-lite)) :is(.chip:not(.on), .btn:not(.btn-primary):not(.btn-capsule), .sg-day:not(.on)) {
-  --gl-def: var(--lg-a-bar);
-  --gl-blur: 4px;
-  background-color: rgba(var(--lg-rgb), var(--gl-def));
-  -webkit-backdrop-filter: blur(var(--gl-blur)) saturate(var(--lg-sat)) brightness(var(--lg-bri));
-  backdrop-filter: blur(var(--gl-blur)) saturate(var(--lg-sat)) brightness(var(--lg-bri));
-  box-shadow: 0 0 0 0.5px var(--lg-hair), var(--lg-shadow);
+:root:not(.glass-lite) :is(.glass, .tabbar, .phonebar, .route-back, .icon-btn:where(.glass), .page-find:where(.glass), .vp-back, .vp-bottom, .vp-strip, .mv-audio, .vol-track-wrap, .sg-rail, .sg-seg, .gp-seg, .glass-seg, .chip:where(:not(.on)), .btn:where(:not(.btn-primary, .btn-capsule)), .sg-day:where(:not(.on))):where(:not(:focus-visible)) {
+  background-color: rgba(var(--lg-rgb), var(--gl-def, var(--lg-a-bar)));
+  -webkit-backdrop-filter: blur(var(--gl-blur, 4px)) saturate(var(--lg-sat)) brightness(var(--lg-bri));
+  backdrop-filter: blur(var(--gl-blur, 4px)) saturate(var(--lg-sat)) brightness(var(--lg-bri));
+  box-shadow: 0 0 0 0.5px var(--lg-hair), var(--gl-shadow, var(--lg-shadow));
   border: 0;
 }
-:where(:root:not(.glass-lite)) :is(.sg-rail, .sg-seg, .gp-seg, .glass-seg) { --gl-def: var(--lg-a-bar); --gl-blur: 3px; box-shadow: 0 0 0 0.5px var(--lg-hair), var(--lg-shadow-sm); }
-:where(:root:not(.glass-lite)) :is(.chip:not(.on), .btn:not(.btn-primary):not(.btn-capsule), .sg-day:not(.on)) { --gl-def: var(--lg-a); --gl-blur: 2px; box-shadow: 0 0 0 0.5px var(--lg-hair), var(--lg-shadow-sm); }
-:where(:root:not(.glass-lite)) :is(.tabbar, .phonebar) { --gl-blur: 12px; }
-:where(:root:not(.glass-lite)) :is(.icon-btn.glass, .vp-back, .route-back) { --gl-blur: 3px; box-shadow: 0 0 0 0.5px var(--lg-hair), var(--lg-shadow-sm); }
-:where(:root:not(.glass-lite)) .vol-track-wrap { --gl-def: var(--lg-a); --gl-blur: 3px; box-shadow: 0 0 0 0.5px var(--lg-hair), var(--lg-shadow-sm); }
+/* variants: variables only */
+:root:not(.glass-lite) :is(.sg-rail, .sg-seg, .gp-seg, .glass-seg) { --gl-blur: 3px; --gl-shadow: var(--lg-shadow-sm); }
+:root:not(.glass-lite) :is(.chip, .btn, .sg-day) { --gl-def: var(--lg-a); --gl-blur: 2px; --gl-shadow: var(--lg-shadow-sm); }
+:root:not(.glass-lite) :is(.tabbar, .phonebar) { --gl-blur: 12px; }
+:root:not(.glass-lite) :is(.icon-btn, .vp-back, .route-back, .vol-track-wrap) { --gl-blur: 3px; --gl-shadow: var(--lg-shadow-sm); }
+:root:not(.glass-lite) .vol-track-wrap { --gl-def: var(--lg-a); }
 /* over the video, small controls carry the bar tint (they sit on moving picture; the skip button reads as a button) */
-:where(:root:not(.glass-lite)) .vp :is(.chip:not(.on), .btn:not(.btn-primary):not(.btn-capsule)) { --gl-def: var(--lg-a-bar); }
-/* hover / press on a chip or button: a little more tint, never a glow (state colours of focused TV items stay with their own rules) */
-:where(:root:not(.glass-lite)) :is(.chip:not(.on), .btn:not(.btn-primary):not(.btn-capsule)):hover { --gl-def: 0.26; }
+:root:not(.glass-lite) .vp :is(.chip, .btn) { --gl-def: var(--lg-a-bar); }
+/* hover on a chip or button: a little more tint, never a glow */
+:root:not(.glass-lite) :is(.chip, .btn):hover { --gl-def: 0.26; }
 /* REGULAR: reading surfaces. More tint and a real blur, so text holds 4.5:1 over any artwork */
-:where(:root:not(.glass-lite)) :is(.modal, .actions-menu, .season-menu, .top-search-sheet, .about-sheet, .reauth-sheet, .program-sheet, .toast, .vp-panel) {
+:root:not(.glass-lite) :is(.modal, .actions-menu, .season-menu, .top-search-sheet, .about-sheet, .reauth-sheet, .program-sheet, .toast, .vp-panel) {
   --gl-def: var(--lg-a-read);
   --gl-blur: 18px;
   background-color: rgba(var(--lg-rgb), var(--gl-def));
@@ -90,9 +90,9 @@
   box-shadow: 0 0 0 0.5px var(--lg-hair), var(--lg-shadow-pop);
   border: 0;
 }
-:where(:root:not(.glass-lite)) :is(.toast) { box-shadow: 0 0 0 0.5px var(--lg-hair), var(--lg-shadow); }
+:root:not(.glass-lite) :is(.toast) { box-shadow: 0 0 0 0.5px var(--lg-hair), var(--lg-shadow); }
 /* CARDS: list rows and score cards (many on a page): regular tint, a lighter blur, a CSS-only corner-lit hairline, never a filter */
-:where(:root:not(.glass-lite)) :is(.sg-card, .sn-card, .gp-panel, .gp-recap, .st-row, .lane) {
+:root:not(.glass-lite) :is(.sg-card, .sn-card, .gp-panel, .gp-recap, .st-row, .lane) {
   background-color: rgba(var(--lg-rgb), var(--lg-a-read));
   -webkit-backdrop-filter: blur(14px) saturate(var(--lg-sat)) brightness(var(--lg-bri));
   backdrop-filter: blur(14px) saturate(var(--lg-sat)) brightness(var(--lg-bri));

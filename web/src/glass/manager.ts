@@ -65,22 +65,28 @@ function ensureHost(): SVGDefsElement {
   return host;
 }
 
-function filterMarkup(id: string, W: number, H: number, shift: number, href: string): string {
+function filterMarkup(id: string, W: number, H: number, shift: number, href: string, blur: number): string {
   const sc = 2 * shift, D = DISPERSION;
+  const pre = blur > 0.4 ? `<feGaussianBlur in="SourceGraphic" stdDeviation="${blur}" edgeMode="duplicate" result="src"/>\n` : '';
+  const src = pre ? 'src' : 'SourceGraphic';
   return `<filter id="${id}" filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}" color-interpolation-filters="sRGB">
-<feImage href="${href}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none" result="map"/>
-<feDisplacementMap in="SourceGraphic" in2="map" scale="${(sc * (1 + D)).toFixed(2)}" xChannelSelector="R" yChannelSelector="G" result="dR"/>
+${pre}<feImage href="${href}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none" result="map"/>
+<feDisplacementMap in="${src}" in2="map" scale="${(sc * (1 + D)).toFixed(2)}" xChannelSelector="R" yChannelSelector="G" result="dR"/>
 <feColorMatrix in="dR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="cR"/>
-<feDisplacementMap in="SourceGraphic" in2="map" scale="${sc.toFixed(2)}" xChannelSelector="R" yChannelSelector="G" result="dG"/>
+<feDisplacementMap in="${src}" in2="map" scale="${sc.toFixed(2)}" xChannelSelector="R" yChannelSelector="G" result="dG"/>
 <feColorMatrix in="dG" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="cG"/>
-<feDisplacementMap in="SourceGraphic" in2="map" scale="${(sc * (1 - D)).toFixed(2)}" xChannelSelector="R" yChannelSelector="G" result="dB"/>
+<feDisplacementMap in="${src}" in2="map" scale="${(sc * (1 - D)).toFixed(2)}" xChannelSelector="R" yChannelSelector="G" result="dB"/>
 <feColorMatrix in="dB" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="cB"/>
 <feBlend in="cR" in2="cG" mode="screen" result="rg"/><feBlend in="rg" in2="cB" mode="screen"/></filter>`;
 }
 
-/** The lens: the element's own displacement filter first (the backdrop bent at the bezel), then the CSS material (blur, saturate, brightness) from glass.css.
- *  Set inline so it beats every rule in the cascade and is never inherited by a glass element nested inside this one. Chromium only (never applied elsewhere). */
-const lensFilter = (id: string) => `url(#${id}) blur(var(--gl-blur, 3px)) saturate(var(--lg-sat)) brightness(var(--lg-bri))`;
+/** The lens, set inline so it beats every rule in the cascade and is never inherited by a glass element nested inside this one (Chromium only).
+ *  The blur lives INSIDE the element's own filter (feGaussianBlur before the displacement), not as a CSS blur() next to the url(): measured in Chromium, a blur()
+ *  after a url() reference filter in backdrop-filter does not blur at all (text stays sharp behind a 12 px blur), and a blur() before it leaves the bezel unblurred.
+ *  (The dashboard puts url() first with 1-3 px blurs, where nobody sees it; the tab bar and menus here need the real blur.) */
+const lensFilter = (id: string) => `url(#${id}) saturate(var(--lg-sat)) brightness(var(--lg-bri))`;
+/** The element's blur radius (--gl-blur, set by the glass.css variant): it is folded into its own filter. */
+const blurOf = (el: HTMLElement) => { const v = parseFloat(getComputedStyle(el).getPropertyValue('--gl-blur')); return Number.isFinite(v) ? Math.max(0, v) : 4; };
 
 /** The element's corner radius in px (999px pills, 50% circles and plain lengths), clamped to what fits. */
 function radiusOf(el: HTMLElement, W: number, H: number): number {
@@ -166,7 +172,7 @@ function allocate() {
       const id = r.id || `lgm${++seq}`;
       const defs = ensureHost();
       defs.querySelector('#' + id)?.remove();
-      defs.insertAdjacentHTML('beforeend', filterMarkup(id, r.W, r.H, r.B * SHIFT, c.disp));
+      defs.insertAdjacentHTML('beforeend', filterMarkup(id, r.W, r.H, r.B * SHIFT, c.disp, blurOf(r.el)));
       r.id = id;
       r.el.style.setProperty('backdrop-filter', lensFilter(id));
       r.el.dataset.gl = 'lens';
