@@ -2917,3 +2917,5 @@ html.kbd .remote-btn.is-focused {
 .ad-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.2); }
 .ad-bar span { display: block; height: 100%; background: #f5c542; transition: width .25s linear; }
 @media (prefers-reduced-motion: reduce) { .ad-bar span { transition: none; } }
+
+.vp-adtick { position: absolute; top: -3px; bottom: -3px; width: 3px; margin-left: -1px; border-radius: 2px; background: #f5c542; pointer-events: none; z-index: 2; }

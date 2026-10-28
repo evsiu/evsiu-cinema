@@ -5,7 +5,7 @@
 // decodes it). The best stream becomes the channel's URL; the others stay as failover.
 type Fetch = typeof fetch;
 
-export interface StreamMeasure { ok: boolean; kbps: number; ratio: number; hevc: boolean; height: number; https: boolean; /** the playlist carries #EXT-X-ENDLIST: a recording, not a live edge */ ended?: boolean }
+export interface StreamMeasure { ok: boolean; kbps: number; ratio: number; hevc: boolean; height: number; https: boolean; /** the master lists 5.1+ audio (Dolby Digital / Digital Plus, or a 6-channel rendition) */ surround?: boolean; /** the playlist carries #EXT-X-ENDLIST: a recording, not a live edge */ ended?: boolean }
 
 const abs = (rel: string, base: string) => new URL(rel, base).toString();
 
@@ -38,6 +38,12 @@ export function parseMedia(text: string, base: string): { segs: { url: string; d
 
 const get = async (f: Fetch, url: string, ms: number) => f(url, { signal: AbortSignal.timeout(ms), redirect: 'follow', headers: { 'user-agent': 'evsiu-cinema/iptv-rank' } });
 
+/** does a master playlist offer 5.1 or better sound? (EXT-X-MEDIA CHANNELS="6", or ac-3 / ec-3 in the CODECS) */
+export function hasSurround(master: string): boolean {
+  for (const m of master.matchAll(/CHANNELS="(\d+)/g)) if (Number(m[1]) >= 6) return true;
+  return /CODECS="[^"]*\b(ac-3|ec-3)\b/i.test(master);
+}
+
 /** true when every rendition of a master playlist is HEVC (a media playlist or an unreadable one counts as not HEVC) */
 export async function isHevcStream(url: string, f: Fetch = fetch): Promise<boolean> {
   try {
@@ -62,9 +68,12 @@ export async function measureStream(url: string, f: Fetch = fetch, now: () => nu
     let base = r.url || url;
     let hevc = false;
     let height = 0;
+    let surround = false;
     if (text.includes('#EXT-X-STREAM-INF')) {
       const vs = parseMaster(text, base).filter((v) => v.bw > 0).sort((a, b) => b.bw - a.bw);
-      const v = vs.find((x) => x.bw <= 6_000_000) ?? vs[vs.length - 1];
+      // the picture we would really play: the best H.264 rendition up to 25 Mbps (live always plays H.264), else the best of any codec
+      const v = vs.find((x) => !x.hevc && x.bw <= 25_000_000) ?? vs.find((x) => x.bw <= 25_000_000) ?? vs[vs.length - 1];
+      surround = hasSurround(text);
       if (!v) return bad;
       hevc = v.hevc;
       height = v.height;
@@ -84,7 +93,7 @@ export async function measureStream(url: string, f: Fetch = fetch, now: () => nu
     const secs = Math.max(0.2, (now() - t0) / 1000);
     const dur = s.dur || 6;
     if (body.length < 4000) return bad;
-    return { ok: true, kbps: Math.round((body.length * 8) / dur / 1000), ratio: secs / dur, hevc, height, https: url.startsWith('https'), ended };
+    return { ok: true, kbps: Math.round((body.length * 8) / dur / 1000), ratio: secs / dur, hevc, height, https: url.startsWith('https'), ended, surround };
   } catch {
     return bad;
   }
@@ -93,9 +102,11 @@ export async function measureStream(url: string, f: Fetch = fetch, now: () => nu
 /** higher is better; 0 = unusable */
 export function streamScore(m: StreamMeasure): number {
   if (!m.ok) return 0;
-  const speed = m.ratio <= 0.5 ? 1 : m.ratio <= 0.8 ? 0.6 : m.ratio <= 1 ? 0.2 : 0.02;
-  const bitrate = Math.min(m.kbps, 5000);
-  return bitrate * speed * (m.hevc ? 0.7 : 1) * (m.https ? 1 : 0.9) * (m.ended ? 0.3 : 1);
+  const speed = m.ratio <= 0.5 ? 1 : m.ratio <= 0.8 ? 0.5 : m.ratio <= 1 ? 0.1 : 0.001;
+  // delivery first (a source slower than real time stutters), then the picture: bitrate up to 16 Mbps, a lift for 1080p and above, and for 5.1 sound
+  const bitrate = Math.min(m.kbps, 16_000);
+  const picture = 1 + Math.min(m.height, 2160) / 2160 * 0.4;
+  return bitrate * picture * speed * (m.hevc ? 0.7 : 1) * (m.https ? 1 : 0.9) * (m.ended ? 0.3 : 1) * (m.surround ? 1.15 : 1);
 }
 
 /** measure every candidate (bounded concurrency + time budget) and return them best first; unmeasured ones keep their order at the end */

@@ -1,7 +1,7 @@
 // Ad helpers: reading ad-break markers out of an HLS fragment's tags, and choosing which of your ads plays next.
 
 /** what a fragment's playlist tags say about an ad break: `out` = a break starts (its length in seconds when known, else true), `inn` = it ends, `cont` = still inside one */
-export interface CueState { out?: number | true; inn?: boolean; cont?: boolean }
+export interface CueState { out?: number | true; inn?: boolean; cont?: boolean; /** the relay tagged this segment as a stitched-in ad */ ad?: boolean }
 
 export function cueFromTags(tags: readonly (readonly string[])[] | undefined): CueState {
   const c: CueState = {};
@@ -12,6 +12,7 @@ export function cueFromTags(tags: readonly (readonly string[])[] | undefined): C
       const n = Number.parseFloat(/DURATION=([\d.]+)/i.exec(val)?.[1] ?? val);
       c.out = Number.isFinite(n) && n > 0 ? n : true;
     } else if (name === 'EXT-X-CUE-OUT-CONT') c.cont = true;
+    else if (name === 'EXT-X-EVSIU-AD') c.ad = true;
     else if (name === 'EXT-X-CUE-IN') c.inn = true;
     else if (name === 'EXT-X-DATERANGE') {
       if (/SCTE35-OUT=/i.test(val)) {

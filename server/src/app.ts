@@ -39,7 +39,7 @@ import { registerApkRoutes } from '../../clients/server/apk-routes';
 import { registerPreviews, type PreviewService } from './previews';
 import { brotliCompressSync, constants as zc, gzipSync } from 'node:zlib';
 import { egressFetch } from './egress';
-import { allowedUpstream, decodeUpstream, dropIncompleteTail, looksLikePlaylist, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './livehls';
+import { allowedUpstream, decodeUpstream, dropIncompleteTail, looksLikePlaylist, markAdSegments, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './livehls';
 import { AccessVerifier, accessConfigFromEnv, crossSiteWrite, hostAllowList, loggerOptions, securityHeaders, streamUpstreamUrl } from './hardening';
 
 /**
@@ -980,10 +980,11 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         return reply.code(502).send({ error: 'Not a playlist' });
       }
       const text = dropIncompleteTail(raw);
+      const tagged = markAdSegments(text, up.url || target.toString());
       const finalUrl = up.url || target.toString();
       // never the newest entry: origins list it while it is still being written
       for (const su of segmentUrls(text, finalUrl).slice(-4, -1)) segCache.prefetch(su);
-      const out = rewritePlaylist(text, finalUrl, (abs, isPlaylist) => relayPath(API.liveHls, req.params.tok, abs, isPlaylist ? 'm3u8' : 'seg'));
+      const out = rewritePlaylist(tagged, finalUrl, (abs, isPlaylist) => relayPath(API.liveHls, req.params.tok, abs, isPlaylist ? 'm3u8' : 'seg'));
       lastGood.set(staleKey, { text: out, at: Date.now() });
       if (lastGood.size > 400) lastGood.delete(lastGood.keys().next().value as string);
       return reply.header('content-type', 'application/vnd.apple.mpegurl').header('cache-control', 'no-store').send(out);

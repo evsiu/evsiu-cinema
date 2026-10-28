@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { hostOf, selectChannels, withHostHeaders, type HostHeaders } from '../../server/src/iptvorg';
-import { rankStreams } from '../../server/src/streamrank';
+import { rankStreams, streamScore } from '../../server/src/streamrank';
 
 const cfg = { countries: [], languages: [], excludeCategories: [], maxChannels: 100 };
 const ch = (id: string) => ({ id, name: id, country: 'US' });
@@ -50,10 +50,24 @@ describe('rank order under a time budget', () => {
   });
 });
 
-import { streamScore } from '../../server/src/streamrank';
 describe('score', () => {
   it('a playlist that has ended (a recording) ranks below a live one of lower bitrate', () => {
     const base = { ok: true, ratio: 0.2, hevc: false, height: 1080, https: true };
     expect(streamScore({ ...base, kbps: 5000, ended: true })).toBeLessThan(streamScore({ ...base, kbps: 3000 }));
+  });
+});
+
+import { hasSurround } from '../../server/src/streamrank';
+describe('quality scoring', () => {
+  const base = { ok: true, ratio: 0.2, hevc: false, https: true };
+  it('prefers more picture and 5.1 sound when delivery is equally smooth, but never a stuttering source', () => {
+    expect(streamScore({ ...base, kbps: 8000, height: 1080 })).toBeGreaterThan(streamScore({ ...base, kbps: 4000, height: 720 }));
+    expect(streamScore({ ...base, kbps: 4000, height: 1080, surround: true })).toBeGreaterThan(streamScore({ ...base, kbps: 4000, height: 1080 }));
+    expect(streamScore({ ...base, kbps: 16000, height: 2160, ratio: 1.4 })).toBeLessThan(streamScore({ ...base, kbps: 500, height: 480 }));
+  });
+  it('spots surround audio in a master playlist', () => {
+    expect(hasSurround('#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",CHANNELS="6"')).toBe(true);
+    expect(hasSurround('#EXT-X-STREAM-INF:BANDWIDTH=1,CODECS="avc1.640028,ec-3"')).toBe(true);
+    expect(hasSurround('#EXT-X-STREAM-INF:BANDWIDTH=1,CODECS="avc1.640028,mp4a.40.2"\n#EXT-X-MEDIA:CHANNELS="2"')).toBe(false);
   });
 });
