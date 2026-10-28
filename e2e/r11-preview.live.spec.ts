@@ -167,6 +167,28 @@ test('hero: starts on its own ~1.8 s after it shows; leaves with focus, comes ba
   await expect(phaseOn(page, 'hero-preview')).toHaveCount(1, { timeout: 5000 });
 });
 
+test('hero: moving around the top bar keeps the preview playing; a new title always gets its own preview', async ({ page }) => {
+  await signIn(page);
+  await serverReady(page);
+  await page.goto('/?glass=full');
+  await expect(phaseOn(page, 'hero-preview')).toHaveCount(1, { timeout: 6000 });
+  await page.keyboard.press('ArrowUp'); // focus → the tab bar: the hero is still on screen
+  await expect(page.locator('[data-testid="tabbar"] [data-focused="true"]')).toHaveCount(1);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await page.waitForTimeout(1500);
+  await expect(phaseOn(page, 'hero-preview')).toHaveCount(1);
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowDown'); // back to Play: still the same running preview
+  await expect(page.getByTestId('hero-play')).toHaveAttribute('data-focused', 'true');
+  await expect(phaseOn(page, 'hero-preview')).toHaveCount(1);
+  // Right on More info moves to the next title: the old preview ends and the new title's starts on its own
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(phaseOn(page, 'hero-preview')).toHaveCount(1, { timeout: 8000 });
+});
+
 test('title page opened from a playing hero preview continues from the same moment', async ({ page }) => {
   await signIn(page);
   await serverReady(page);

@@ -29,6 +29,8 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   const [preview, setPreview] = useState(false);
   // the preview layer stays mounted (for its fade-out) once it has started for this title
   const [pvFor, setPvFor] = useState<string | null>(null);
+  const pvForRef = useRef<string | null>(null);
+  pvForRef.current = pvFor;
   const [playing, setPlaying] = useState(false);
   const nav = useNavigate();
   const { source, toast, settings } = useApp();
@@ -188,13 +190,15 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
       const cur = tRef.current;
       const focused = document.querySelector('[data-focused="true"]');
       // only a D-pad / keyboard user's focus down in the rows holds the preview back; a stale highlight left on a tile (touch, mouse) must not
-      const focusElsewhere = !!focused && !root.current?.contains(focused) && document.documentElement.classList.contains('kbd');
+      const focusElsewhere = !!focused && !root.current?.contains(focused) && !onBar(focused) && document.documentElement.classList.contains('kbd');
       if (!cur || !onScreen.current || document.hidden || (focusElsewhere && !byPointer)) return;
       pvStartedAt.current = performance.now();
       setPvFor(cur.id);
       setPreview(true);
     }, ms);
   };
+  // focus on the top bar / search capsule is still "looking at the hero": the preview keeps playing there; only the rows hold it back
+  const onBar = (el: Element | null) => !!el?.closest?.('[data-testid="tabbar"], .hero-top');
   const pvAway = useRef(() => undefined as void);
   const pvBack = useRef(() => undefined as void);
   pvAway.current = () => {
@@ -206,6 +210,10 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
     if (!previewRef.current) schedule(HERO_RETURN_MS);
   };
   useEffect(() => {
+    // a new title (rotation, swipe, Right on More info): the old title's preview ends and the new one starts from scratch, so what
+    // plays always belongs to the Play button on screen (a stale "playing" flag used to stop the new one from ever starting)
+    setPreview(false);
+    setPlaying(false);
     schedule(HERO_DELAY_MS);
     return () => clearTimeout(previewTimer.current);
   }, [t?.id, settings.autoplayPreviews]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -220,7 +228,7 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   const startPreviewTimer = () => {
     // focus is (back) in the hero: the drift resumes (the keydown check below only parks it)
     root.current?.classList.remove('idle');
-    if (previewRef.current || previewTimer.current) return;
+    if ((previewRef.current && pvForRef.current === tRef.current?.id) || previewTimer.current) return;
     schedule(HERO_RETURN_MS);
   };
   useEffect(() => {
@@ -229,7 +237,7 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
     const onKey = () =>
       !root.current?.classList.contains('idle') &&
       requestAnimationFrame(() => {
-        const inHero = !!root.current?.querySelector('[data-focused="true"]');
+        const inHero = !!root.current?.querySelector('[data-focused="true"]') || onBar(document.querySelector('[data-focused="true"]'));
         // the Ken Burns drift pauses while you're in the rows: glass over a moving backdrop would be re-blurred every frame
         root.current?.classList.toggle('idle', !inHero);
         if (!inHero) {

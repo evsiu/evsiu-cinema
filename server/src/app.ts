@@ -464,7 +464,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     return r8 ? r8.sports(s, ev) : ev;
   });
   // Sports hub: scoreboards, standings and headlines (server/src/espn.ts, in-memory cache only); kids profiles get nothing
-  const espn = new EspnSports(new SwrCache(), fetchImpl);
+  const espn = new EspnSports(new SwrCache(), egress);
   const sportsOk = (req: FastifyRequest) => !session(req).profile.isKids;
   app.get<{ Querystring: { league?: string; date?: string } }>(API.sportsScoreboard, async (req) => {
     const l = String(req.query.league ?? '');

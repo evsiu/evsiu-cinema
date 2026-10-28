@@ -64,6 +64,12 @@ export const CLIENTS: { name: string; format: string }[] = [
   { name: 'mweb', format: '18/b[height<=360]' },
 ];
 
+/** third-party hosts are reached only through the VPN proxy when EGRESS_PROXY is set (fails closed: no direct fallback) */
+const vpnProxy = (flag: string): string[] => {
+  const p = (process.env.EGRESS_PROXY ?? '').trim();
+  return p && p !== 'off' ? [flag, p] : [];
+};
+
 export function ytdlpArgs(key: string, client: { name: string; format: string }, cacheDir?: string): string[] {
   if (!isYouTubeKey(key)) throw new Error('bad YouTube key');
   // -j (one JSON line) instead of -g: the same format selection, plus the duration (start offset) and the 720p
@@ -72,6 +78,7 @@ export function ytdlpArgs(key: string, client: { name: string; format: string },
     '--ignore-config', '--no-warnings', '--no-playlist', '--no-progress',
     ...(cacheDir ? ['--cache-dir', cacheDir] : []),
     '--js-runtimes', 'node',
+    ...vpnProxy('--proxy'),
     '--extractor-args', `youtube:player_client=${client.name}`,
     '-f', client.format, '-j', '--', `https://www.youtube.com/watch?v=${key}`,
   ];
@@ -397,7 +404,7 @@ export function ffmpegArgs(v: PreviewVariant, headers: Record<string, string>, s
     .filter(([k]) => k.toLowerCase() !== 'user-agent')
     .map(([k, x]) => `${k}: ${x}\r\n`)
     .join('');
-  const input = (url: string) => [...(ua ? ['-user_agent', ua] : []), ...(extra ? ['-headers', extra] : []), '-rw_timeout', '10000000', '-ss', String(startSec), '-i', url];
+  const input = (url: string) => [...vpnProxy('-http_proxy'), ...(ua ? ['-user_agent', ua] : []), ...(extra ? ['-headers', extra] : []), '-rw_timeout', '10000000', '-ss', String(startSec), '-i', url];
   return [
     '-hide_banner', '-loglevel', 'error', '-nostdin',
     ...input(v.videoUrl),
