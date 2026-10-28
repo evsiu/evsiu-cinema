@@ -641,8 +641,10 @@ export class LiveCatalog {
       const items: RowItem[] = [];
       for (const m of r.items) {
         const t = map(m);
-        const title = t && shown.get(t.id);
-        if (!title) continue;
+        const kept = t && shown.get(t.id);
+        if (!kept) continue;
+        // `shown` is keyed by title, so a title that sits in several rows would carry the last row's chart position; each row keeps its own
+        const title = { ...kept, providers: t.providers, official: t.official };
         // a Top 10 always shows all ten places (a title not on the NAS yet just reads "Available" / request): no skipped numbers
         if (okIds && r.id !== 'coming-soon' && r.layout !== 'top10' && !okIds.has(title.id)) continue; // streaming surfaces list only what can be had (on the NAS or on an indexer); search shows everything
         // an official chart keeps its published numbers even when an entry couldn't be matched or shown
