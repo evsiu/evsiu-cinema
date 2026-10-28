@@ -28,3 +28,6 @@ html.native-tv .tab { transition-duration: 90ms !important; }
 html.native-tv { scroll-behavior: auto !important; }
 html.native-tv .hero-bg,
 html.native-tv .hero-art { filter: none !important; }
+
+/* content scrolling under the top bar fades out behind it instead of showing through */
+html.layout-tv .tabbar-wrap.scrolled { background: linear-gradient(to bottom, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.8) 55%, rgba(0, 0, 0, 0) 100%); }

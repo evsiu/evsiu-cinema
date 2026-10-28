@@ -36,7 +36,7 @@ test.describe('TV layout 1920×1080', () => {
     await expect(page.getByTestId('profile-edison')).toBeVisible();
     await expect(page).toHaveScreenshot('tv-01-profiles.png', SHOT);
   });
-  test('home hero, rows, sidebar', async ({ page }) => {
+  test('home hero, rows, top bar', async ({ page }) => {
     await signIn(page);
     await expect(page).toHaveScreenshot('tv-02-home-hero.png', { ...SHOT, mask: mask(page) });
     await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)
