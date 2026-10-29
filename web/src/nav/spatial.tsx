@@ -68,7 +68,7 @@ const gutters = new WeakMap<HTMLElement, number>();
 
 export function revealFocused(el: HTMLElement | null): void {
   if (!el) return;
-  const behavior: ScrollBehavior = reduceMotion?.matches ? 'auto' : 'smooth';
+  const behavior: ScrollBehavior = reduceMotion?.matches || document.documentElement.classList.contains('layout-tv') ? 'auto' : 'smooth';
   const track = el.closest('.row-track') as HTMLElement | null;
   if (track) {
     let gutter = gutters.get(track);

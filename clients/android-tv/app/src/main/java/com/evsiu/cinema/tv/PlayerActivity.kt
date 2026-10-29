@@ -150,6 +150,30 @@ class PlayerActivity : TvActivity(), Player.Listener {
         findViewById<ImageButton>(R.id.btn_subs).setOnClickListener { showSubtitlePanel() }
         findViewById<ImageButton>(R.id.btn_audio).setOnClickListener { showAudioPanel() }
         findViewById<ImageButton>(R.id.btn_info).setOnClickListener { showInfoPanel() }
+        val nextTo = spec.next
+        if (nextTo != null) {
+            val nextBtn = findViewById<ImageButton>(R.id.btn_next)
+            nextBtn.visibility = View.VISIBLE
+            nextBtn.setOnClickListener { close(mapOf("next" to mapOf("titleId" to nextTo.titleId, "episodeId" to nextTo.episodeId))) }
+        }
+        val speeds = floatArrayOf(1f, 1.25f, 1.5f, 2f, 0.75f)
+        var speedAt = 0
+        findViewById<ImageButton>(R.id.btn_speed).setOnClickListener {
+            speedAt = (speedAt + 1) % speeds.size
+            player?.setPlaybackSpeed(speeds[speedAt])
+            android.widget.Toast.makeText(this, if (speeds[speedAt] == 1f) "Normal speed" else "${speeds[speedAt]}× speed", android.widget.Toast.LENGTH_SHORT).show()
+        }
+        // the list panel (subtitles / audio / info / resume) sits exactly on top of the transport bar, right edges aligned
+        val transportBar = findViewById<View>(R.id.transport)
+        val dp = resources.displayMetrics.density
+        transportBar.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            val lp = panel.layoutParams as? android.view.ViewGroup.MarginLayoutParams ?: return@addOnLayoutChangeListener
+            val want = v.height + (16 * dp).toInt() + (8 * dp).toInt()
+            if (lp.bottomMargin != want) {
+                lp.bottomMargin = want
+                panel.layoutParams = lp
+            }
+        }
         skip.setOnClickListener { skipSegment() }
         scrub.durationMs = (spec.durationSec * 1000).roundToLong()
     }

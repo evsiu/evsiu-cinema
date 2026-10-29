@@ -107,6 +107,7 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still' }:
   const [src, setSrc] = useState<string | undefined>(remote ? undefined : raw);
   const [loaded, setLoaded] = useState(!remote);
   const [failed, setFailed] = useState(false);
+  const [epoch, setEpoch] = useState(0);
   const [ph, setPh] = useState<string | undefined>(() => (remote && image?.kind === 'url' && image.blurhash ? hashCache.get(image.blurhash) : undefined));
   const release = useRef<() => void>();
   const attempt = useRef(0);
@@ -178,7 +179,30 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still' }:
       clearTimeout(timer.current);
       release.current?.();
     };
-  }, [raw]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [raw, epoch]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // TV layouts: a Fire Stick's WebView renderer is killed ("webpage crashed") when decoded images pile up as you scroll.
+  // Once art is more than ~3 screens away it gives its decoded bitmap back (src removed) and reloads from cache on return.
+  const tvLayout = typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv');
+  useEffect(() => {
+    if (!tvLayout || !remote || eager || !loaded || typeof IntersectionObserver === 'undefined') return;
+    const img = el.current;
+    if (!img) return;
+    const root = img.closest('.row-track, [data-scroll]') as HTMLElement | null;
+    const io = new IntersectionObserver(
+      (es) => {
+        const e = es[es.length - 1];
+        if (e.isIntersecting) return;
+        io.disconnect();
+        setSrc(undefined);
+        setLoaded(false);
+        setEpoch((n) => n + 1);
+      },
+      { root, rootMargin: root ? '0px 300% 0px 200%' : '200% 0px 200% 0px' },
+    );
+    io.observe(img);
+    return () => io.disconnect();
+  }, [loaded, tvLayout, remote, eager, raw]);
 
   // a person without a photo: their own procedural portrait (seeded by the name), never an empty circle
   if (!raw && fb === 'person' && alt) return <Art image={{ kind: 'proc', seed: alt, label: alt, variant: 'person' }} alt={alt} className={className} />;
