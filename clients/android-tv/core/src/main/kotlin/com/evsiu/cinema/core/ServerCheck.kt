@@ -28,7 +28,7 @@ object ServerCheck {
             val lan = isIpv4(hostPart) || hostPart.endsWith(".local") || hostPart.endsWith(".lan") || hostPart.endsWith(".home.arpa") || !hostPart.contains('.')
             s = (if (lan) "http://" else "https://") + s
         }
-        val scheme = s.substringBefore("://").lowercase()
+        var scheme = s.substringBefore("://").lowercase()
         val rest = s.substringAfter("://")
         val authority = rest.substringBefore('/').substringBefore('?').substringBefore('#')
         if (authority.isEmpty() || authority.contains('@')) return null
@@ -36,6 +36,8 @@ object ServerCheck {
         val port = if (authority.contains(':')) authority.substringAfter(':') else ""
         if (host.isEmpty() || !host.all { it.isLetterOrDigit() || it == '.' || it == '-' }) return null
         if (port.isNotEmpty() && (port.toIntOrNull() == null || port.toInt() !in 1..65535)) return null
+        // the public name is always HTTPS (NPM answers plain HTTP with a 301 that HttpURLConnection won't follow across schemes)
+        if (host.lowercase().endsWith(".evsiu.com") && port.isEmpty()) scheme = "https"
         return "$scheme://${host.lowercase()}${if (port.isNotEmpty()) ":$port" else ""}"
     }
 
@@ -61,7 +63,7 @@ object ServerCheck {
         } ?: return Result.Refused("That address answered, but not like an evsiu Media server.")
         if (cfg.str("mode") != "live") return Result.Refused("That server runs in demo mode (MODE=mock).")
         if (cfg.str("via") == "tunnel" || cfg.bool("streaming") == false)
-            return Result.Refused("This address goes through the Cloudflare tunnel, so video can’t stream. Use the home-network address, e.g. http://192.168.1.20:8095, or https://media.evsiu.com with the AdGuard DNS rewrite.")
+            return Result.Refused("This address goes through the Cloudflare tunnel, so video can’t stream. Use the home-network address, e.g. http://192.168.12.90:8473, or https://media.evsiu.com with the AdGuard DNS rewrite.")
         return Result.Ok(base, cfg.str("serverName") ?: "evsiu Media", cfg.str("version") ?: "")
     }
 

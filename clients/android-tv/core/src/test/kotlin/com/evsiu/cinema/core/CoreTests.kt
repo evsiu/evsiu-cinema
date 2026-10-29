@@ -202,6 +202,7 @@ class ServerCheckTest {
         assertEquals("http://nas:8095", ServerCheck.normalize("nas:8095"))
         assertEquals("http://nas.local:8095", ServerCheck.normalize("nas.local:8095/profiles"))
         assertEquals("https://media.evsiu.com", ServerCheck.normalize("HTTPS://Media.Evsiu.com/"))
+        assertEquals("https://media.evsiu.com", ServerCheck.normalize("http://media.evsiu.com"))
         assertNull(ServerCheck.normalize("http://user@host"))
         assertNull(ServerCheck.normalize("not an address"))
         assertNull(ServerCheck.normalize("http://host:99999"))
