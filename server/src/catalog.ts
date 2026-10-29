@@ -1059,13 +1059,16 @@ export class LiveCatalog {
         this.cs.searchCompany(q, s.seerrUserId).catch(() => null),
       ]);
       if (full) people = people.map((p) => (p.id === full.id ? full : p));
-      const kwId = kw?.results.find((k) => k.name.toLowerCase() === q.trim().toLowerCase())?.id;
-      const coId = co?.results.find((k) => k.name.toLowerCase().startsWith(q.trim().toLowerCase()))?.id;
+      const kwId = pickNamed(kw?.results, q);
+      // "ghibli" must find "Studio Ghibli": exact, then starts-with, then a whole word anywhere in the company's name
+      const coId = pickNamed(co?.results, q, true);
       const found: TitleSummary[] = [];
       if (kwId || coId) {
+        // a studio's films run past one page of 20 (Ghibli ~25, Marvel Studios ~40): up to 3 pages of films, 1 of shows
+        const jobs = [...[1, 2, 3].map((pg) => ['movie', pg] as const), ['show', 1] as const];
         const pages = await Promise.all(
-          (['movie', 'show'] as const).map((k) => {
-            const p: Record<string, string | number> = { sortBy: 'popularity.desc' };
+          jobs.map(([k, pg]) => {
+            const p: Record<string, string | number> = { sortBy: 'popularity.desc', page: pg };
             if (kwId) p.keywords = kwId;
             if (coId) p[k === 'movie' ? 'studio' : 'network'] = coId;
             return (k === 'movie' ? this.cs!.discoverMovies(p, s.seerrUserId) : this.cs!.discoverTv(p, s.seerrUserId)).catch(() => null);
@@ -2514,6 +2517,20 @@ export function speedConfigFromEnv(env: NodeJS.ProcessEnv = process.env): SpeedC
 }
 
 /** Round 19: Home, brand, service, collection and genre rows list only titles that can be had — on the NAS or found by an indexer (STREAM_AVAILABLE_ONLY=0 turns it off) */
+/** the TMDB keyword / company whose name is the query: exact, else starts with it, else (companies) contains it as whole words */
+export function pickNamed(list: { id: number; name: string }[] | undefined, q: string, loose = false): number | undefined {
+  const n = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const w = n(q);
+  if (!list?.length || !w) return undefined;
+  const exact = list.find((k) => n(k.name) === w);
+  if (exact) return exact.id;
+  if (!loose) return undefined;
+  // a whole-word hit; the shortest name wins ("Studio Ghibli" over "Ghibli Museum Shop Ltd")
+  const words = list.filter((k) => ` ${n(k.name)} `.includes(` ${w} `)).sort((x, y) => n(x.name).length - n(y.name).length);
+  if (words[0]) return words[0].id;
+  return list.find((k) => n(k.name).startsWith(w))?.id;
+}
+
 export const onlyAvailable = (): boolean => process.env.STREAM_AVAILABLE_ONLY !== '0';
 
 /** an episode's availability from Sonarr's state (undefined: keep what it was) */

@@ -81,3 +81,12 @@ describe('rankAndGroup', () => {
     expect(r.shows.length + (r.top?.type === 'title' && r.top.title.kind === 'show' ? 1 : 0)).toBe(2);
   });
 });
+
+import { pickNamed } from '../../server/src/catalog';
+describe('pickNamed (studio / keyword match)', () => {
+  const cos = [{ id: 1, name: 'Ghibli Museum Shop Limited' }, { id: 10342, name: 'Studio Ghibli' }, { id: 5, name: 'Pixar' }];
+  it('finds a studio by a word of its name', () => expect(pickNamed(cos, 'ghibli', true)).toBe(10342));
+  it('prefers an exact name', () => expect(pickNamed(cos, 'studio ghibli', true)).toBe(10342));
+  it('keywords need an exact match', () => expect(pickNamed(cos, 'ghib')).toBeUndefined());
+  it('empty query matches nothing', () => expect(pickNamed(cos, '  ', true)).toBeUndefined());
+});

@@ -2947,3 +2947,15 @@ html.kbd .remote-btn.is-focused {
 .smart-card .btn-primary .btn-label { color: inherit; }
 .smart-card h2, .smart-card .smart-sub { overflow-wrap: anywhere; }
 .smart-card .btn { white-space: normal; text-align: center; }
+
+/* Person page: section headings get air above the posters and between sections (the shared row rhythm is tuned for
+   home rails that sit under a hero; here the rows follow a bio block) */
+.person-page .person-head { margin-bottom: 1.6rem; }
+.person-page .row { margin-bottom: 2rem; }
+.person-page .row-head { margin-bottom: 0.9rem; gap: 0.6rem; }
+.person-page .row-title { display: flex; align-items: baseline; gap: 0.6rem; line-height: 1.25; }
+.person-page .row-title .count { margin-left: 0; font-size: 0.9rem; }
+@media (max-width: 760px) {
+  .person-page .row-title { font-size: 1.45rem; }
+  .person-page .row { margin-bottom: 1.6rem; }
+}
