@@ -41,6 +41,9 @@ import { registerPreviews, type PreviewService } from './previews';
 import { brotliCompressSync, constants as zc, gzipSync } from 'node:zlib';
 import { egressFetch } from './egress';
 import { allowedUpstream, decodeUpstream, dropIncompleteTail, looksLikePlaylist, markAdSegments, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './livehls';
+import { audioIdsOfInit, stripAudioInit, stripAudioSegment } from './fmp4';
+import { AudioSidecar, SEG_SEC, audioPlaylist, withAudioRenditions } from './audiohls';
+import { envNum } from './speed';
 import { AccessVerifier, accessConfigFromEnv, crossSiteWrite, hostAllowList, loggerOptions, securityHeaders, streamUpstreamUrl } from './hardening';
 
 /**
@@ -740,6 +743,39 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     for (const end of flowing.get(sid) ?? []) end();
     flowing.delete(sid);
   };
+  const audioSidecar = new AudioSidecar({ cacheDir: cfg.cacheDir, maxJobs: envNum(process.env, 'AUDIO_SIDECAR_JOBS', 4), readRate: envNum(process.env, 'AUDIO_SIDECAR_READRATE', 4) });
+  app.addHook('onClose', async () => audioSidecar.close());
+  const HLS_TYPE = 'application/vnd.apple.mpegurl';
+  const evsiuAudio = async (req: FastifyRequest<{ Params: { tok: string; '*': string } }>, reply: FastifyReply, pt: NonNullable<ReturnType<typeof catalog.playTokens.get>>, s: NonNullable<ReturnType<typeof catalog.sessions.get>>, rest: string) => {
+    const m = pt.multi;
+    if (!m) return reply.code(410).send({ error: 'Stream link expired' });
+    catalog.streamActive(s, pt.playSessionId);
+    const tok = req.params.tok;
+    const base = `${API.stream}/${tok}`;
+    if (rest === 'evsiu/master.m3u8') {
+      let up: Response;
+      try {
+        up = await fetchImpl(`${cfg.jellyfinUrl}${m.jfPath}?${m.jfQuery}`, { headers: { Authorization: catalog.jf.authHeader(s.token) }, signal: AbortSignal.timeout(45_000) });
+      } catch {
+        return reply.code(504).send({ error: 'The NAS didn’t answer for this part of the video', code: 'upstream_timeout' });
+      }
+      if (!up.ok) return reply.code(up.status).send({ error: 'Jellyfin refused the stream' });
+      const dir = m.jfPath.slice(0, m.jfPath.lastIndexOf('/') + 1);
+      const text = withAudioRenditions(await up.text(), m.renditions, m.selected, (rel) => `${base}${dir}${rel}`, (i) => `${base}/evsiu/a/${i}.m3u8`);
+      if (!text) return reply.code(502).send({ error: 'Unexpected stream playlist' });
+      return reply.header('content-type', HLS_TYPE).header('cache-control', 'no-store').send(text);
+    }
+    const pl = /^evsiu\/a\/(\d+)\.m3u8$/.exec(rest);
+    const sg = /^evsiu\/a\/(\d+)\/(init\.mp4|(\d+)\.m4s)$/.exec(rest);
+    const idx = Number((pl ?? sg)?.[1]);
+    if (!(pl ?? sg) || !m.renditions.some((r) => r.index === idx)) return reply.code(404).send({ error: 'No such audio track' });
+    if (pl) return reply.header('content-type', HLS_TYPE).header('cache-control', 'no-store').send(audioPlaylist(m.durationSec, `${base}/evsiu/a/${idx}`));
+    const seg = sg![2] === 'init.mp4' ? 'init' : Number(sg![3]);
+    if (seg !== 'init' && seg >= Math.ceil(m.durationSec / SEG_SEC)) return reply.code(404).send({ error: 'Past the end' });
+    const buf = await audioSidecar.read(`${tok}-${idx}`, m.file, idx, seg);
+    if (!buf) return reply.code(504).send({ error: 'The audio track isn’t ready', code: 'audio_timeout' });
+    return reply.header('content-type', 'audio/mp4').header('cache-control', 'private, max-age=300').header('content-length', String(buf.length)).send(buf);
+  };
   const proxy = async (req: FastifyRequest<{ Params: { tok: string; '*': string } }>, reply: FastifyReply) => {
     const pt = catalog.playTokens.get(req.params.tok, true);
     const s = pt ? catalog.sessions.get(pt.sid) : undefined;
@@ -747,6 +783,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (tunnel(req) && cfg.tunnelStreaming === 'block') return reply.code(403).send({ error: 'No video through the Cloudflare tunnel' });
     const rest = req.params['*'];
     const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+    // gapless audio languages (server/src/audiohls.ts): the master playlist and the per-language audio renditions
+    if (rest.startsWith('evsiu/')) return evsiuAudio(req, reply, pt, s, rest);
     // security review 2026-10: no encoded dot segments / backslashes / query smuggled into the path — the normalized
     // upstream URL must stay under /Videos/<this token's item>/ (else any Jellyfin GET with the viewer's token)
     const url = streamUpstreamUrl(cfg.jellyfinUrl, rest, qs, pt.itemId);
@@ -817,12 +855,32 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     // HLS playlists / segments: Jellyfin answers within seconds or its transcode is dead (a removed file, FFmpeg 254).
     // Give up after 45 s with a 504 instead of holding the player's request for undici's 5-minute header timeout.
     const isHls = /\/(hls1?|master|main)[/.]|\.m3u8|\.(mp4|ts|m4s)$/.test(rest) && !/\/stream(\.\w+)?$/.test(rest);
+    const started0 = Date.now();
     let upstream: Response;
     try {
       upstream = await fetchImpl(url, { method: req.method === 'HEAD' ? 'HEAD' : 'GET', headers: split ? { ...headers, Range: `bytes=0-${N - 1}` } : headers, ...(isHls ? { signal: AbortSignal.timeout(45_000) } : {}) });
     } catch (e) {
       req.log.warn({ err: (e as Error).name }, 'stream upstream unreachable');
       return reply.code(504).send({ error: 'The NAS didn’t answer for this part of the video', code: 'upstream_timeout' });
+    }
+    // gapless audio: Jellyfin's fMP4 video pieces carry an audio track of their own; the player must get the picture alone
+    const piece = pt.multi && upstream.ok && req.method === 'GET' ? /\/hls1\/main\/(-?\d+)\.mp4$/.exec(rest) : null;
+    if (piece && pt.multi) {
+      const raw = Buffer.from(await upstream.arrayBuffer());
+      let out: Buffer | null = null;
+      if (piece[1] === '-1') {
+        pt.multi.audioIds = audioIdsOfInit(raw) ?? undefined;
+        out = stripAudioInit(raw);
+      } else {
+        if (!pt.multi.audioIds) {
+          const ir = await fetchImpl(url.replace(/\/hls1\/main\/-?\d+\.mp4/, '/hls1/main/-1.mp4'), { headers }).catch(() => null);
+          if (ir?.ok) pt.multi.audioIds = audioIdsOfInit(Buffer.from(await ir.arrayBuffer())) ?? undefined;
+        }
+        out = pt.multi.audioIds ? stripAudioSegment(raw, pt.multi.audioIds) : null;
+      }
+      if (!out) return reply.code(502).send({ error: 'Unexpected video segment layout', code: 'segment_layout' });
+      pt.est.add(out.length, Math.max(1, Date.now() - started0));
+      return reply.code(200).header('content-type', 'video/mp4').header('cache-control', upstream.headers.get('cache-control') ?? 'private, max-age=300').header('content-length', String(out.length)).send(out);
     }
     const total = split && upstream.status === 206 ? Number((upstream.headers.get('content-range') ?? '').split('/')[1]) : NaN;
     // (a file no larger than the first range, or an unknown size: the first answer is the whole answer)

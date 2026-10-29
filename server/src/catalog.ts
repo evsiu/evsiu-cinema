@@ -35,6 +35,7 @@ import { loadSecret } from './security';
 import { PlayTokenStore, SessionStore } from './sessions';
 import { PrewarmLedger } from './prewarm-ledger';
 import type { ClientClass } from '../../shared/quality/caps';
+import type { AudioRendition } from './audiohls';
 import { baseLayerRange, describeQualityPath, planFromJellyfin, planPlayback } from '../../shared/quality/path';
 import { allowedRanges } from '../../shared/quality/profile';
 import {
@@ -48,7 +49,7 @@ import { envNum, Snapshots, withTimeout, type SnapshotValue } from './speed';
 import { EpisodeGetter, episodeGetConfigFromEnv, parseTmdbEpisode, type EpisodeState } from './episodeget';
 import { arrStatusConfigFromEnv } from './arrstatus';
 import { ArrTruth } from './arrtruth';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withMeta } from './profiles';
 import type { PageRow } from '../../shared/catalog/plan';
@@ -98,6 +99,21 @@ export interface PlayToken {
   /** live TV direct path: the channel's own HLS URL, relayed by /api/livehls (no Jellyfin transcode) */
   liveUrl?: string;
   liveName?: string;
+  /** gapless audio: every language as its own rendition next to Jellyfin's video (server/src/audiohls.ts); memory only */
+  multi?: MultiAudio;
+}
+
+export interface MultiAudio {
+  /** the file as the BFF can read it (same path Jellyfin has) */
+  file: string;
+  durationSec: number;
+  renditions: AudioRendition[];
+  selected: number;
+  /** Jellyfin's own master for this play: path + query */
+  jfPath: string;
+  jfQuery: string;
+  /** track ids of the audio inside Jellyfin's video segments (learned from the init segment, then cut out of every segment) */
+  audioIds?: Set<number>;
 }
 
 export interface PlayOptions {
@@ -1405,6 +1421,26 @@ export class LiveCatalog {
     const segs = await (segsP ?? this.jf.segments(s.token, itemId));
     const streams = src.MediaStreams ?? item.MediaStreams ?? [];
     const tracks = tracksFrom(item, streams, stream, src.Id);
+    // Gapless audio languages: a transcoded (HLS) play of a file with 2+ audio tracks is served as ONE master playlist with
+    // every language as its own rendition (server/src/audiohls.ts), so switching language never reloads the stream.
+    // Skipped for live TV, direct play, previews/trailers, Samsung's AVPlay (its own audio picker), a file this server cannot read itself, and MULTI_AUDIO=off.
+    if (protocol === 'hls' && !isLive && !preview && src.TranscodingUrl && /[?&]SegmentContainer=mp4(&|$)/i.test(src.TranscodingUrl) && src.Path && tracks.audio.length >= 2 && process.env.MULTI_AUDIO !== 'off' && o.clientClass !== 'tizen') {
+      const ptok = this.playTokens.get(token);
+      const m = /^([^?]*master\.m3u8)\?(.*)$/i.exec(src.TranscodingUrl.replace(/^\/?/, '/'));
+      const dur = (src.RunTimeTicks ?? item.RunTimeTicks ?? 0) / 10_000_000;
+      const chosen = tracks.audio.find((a) => a.index === (audioIndex ?? audioChoice?.index))?.index ?? tracks.audio.find((a) => a.isDefault)?.index ?? tracks.audio[0].index;
+      if (ptok && m && dur > 0 && (await access(src.Path).then(() => true, () => false))) {
+        ptok.multi = {
+          file: src.Path,
+          durationSec: dur,
+          renditions: tracks.audio.map((a) => ({ index: a.index, name: a.label, lang: a.language, isDefault: a.index === chosen })),
+          selected: chosen,
+          jfPath: m[1],
+          jfQuery: m[2].replace(/(^|&)(api_key|ApiKey)=[^&]*/gi, ''),
+        };
+        url = `${streamBase}/evsiu/master.m3u8`;
+      }
+    }
     const tpInfo = item.Trickplay?.[src.Id] ?? Object.values(item.Trickplay ?? {})[0];
     const tpWidth = tpInfo ? Object.keys(tpInfo).map(Number).sort((a, b) => a - b).find((w) => w >= 240) ?? Number(Object.keys(tpInfo)[0]) : undefined;
     const tp = tpInfo && tpWidth ? tpInfo[String(tpWidth)] : undefined;

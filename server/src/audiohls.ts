@@ -1,0 +1,335 @@
+// Gapless audio-language switching (round 35).
+//
+// Jellyfin cannot serve "this audio track only" as HLS (its /Audio/{id}/main.m3u8 never maps AudioStreamIndex, so every
+// language comes out as the file's first track), and a second muxed video stream per language is a whole extra video
+// transcode. So the BFF serves the languages itself: one master playlist whose video variant is Jellyfin's own transcode
+// and whose EXT-X-MEDIA audio renditions are small AAC-only fMP4 streams made here by ffmpeg straight from the file
+// (-map 0:<track>, no video). hls.js / Media3 / AVPlayer then switch renditions the standard way: the new track is
+// buffered at the playback position BEFORE the old audio is dropped, so neither picture nor sound stops.
+//
+// Segments are exactly 180 AAC frames (3.84 s at 48 kHz; also exactly 192 Opus frames) so every ffmpeg job — the first one, or the one started by a
+// seek — cuts at the same boundaries and a seek never changes what segment N means.
+import { spawn, type ChildProcess } from 'node:child_process';
+import { mkdir, readFile, rm, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+
+export const SEG_SEC = 3.84;
+
+export interface AudioRendition {
+  index: number;
+  name: string;
+  lang: string;
+  isDefault: boolean;
+}
+
+/** absolute stream time → the 0-based segment holding it */
+export const segmentOf = (sec: number): number => Math.max(0, Math.floor(sec / SEG_SEC));
+
+/** VOD playlist for one audio rendition: every segment of the file, produced on demand by AudioSidecar */
+export function audioPlaylist(durationSec: number, base: string): string {
+  const n = Math.max(1, Math.ceil(durationSec / SEG_SEC));
+  const out = ['#EXTM3U', '#EXT-X-PLAYLIST-TYPE:VOD', '#EXT-X-VERSION:7', `#EXT-X-TARGETDURATION:${Math.ceil(SEG_SEC)}`, '#EXT-X-MEDIA-SEQUENCE:0', '#EXT-X-INDEPENDENT-SEGMENTS', `#EXT-X-MAP:URI="${base}/init.mp4"`];
+  for (let i = 0; i < n; i++) {
+    const len = i === n - 1 ? Math.max(0.1, durationSec - i * SEG_SEC) : SEG_SEC;
+    out.push(`#EXTINF:${len.toFixed(3)},`, `${base}/${i}.m4s`);
+  }
+  out.push('#EXT-X-ENDLIST', '');
+  return out.join('\n');
+}
+
+/** add `ticks` (48 kHz) to the baseMediaDecodeTime of every fragment in an fMP4 segment (walks moof > traf > tfdt) */
+export function shiftTfdt(b: Buffer, ticks: number): Buffer {
+  const out = Buffer.from(b);
+  const walk = (from: number, to: number, depth: number) => {
+    let p = from;
+    while (p + 8 <= to) {
+      const size = out.readUInt32BE(p);
+      const type = out.toString('latin1', p + 4, p + 8);
+      if (size < 8 || p + size > to) return;
+      if (type === 'moof' || type === 'traf') walk(p + 8, p + size, depth + 1);
+      else if (type === 'tfdt') {
+        if (out[p + 8] === 1) out.writeBigUInt64BE(out.readBigUInt64BE(p + 12) + BigInt(ticks), p + 12);
+        else out.writeUInt32BE((out.readUInt32BE(p + 12) + ticks) >>> 0, p + 12);
+      }
+      p += size;
+    }
+  };
+  walk(0, out.length, 0);
+  return out;
+}
+
+const quote = (s: string) => s.replace(/["\r\n]/g, ' ').trim();
+
+/**
+ * Jellyfin's master (one variant, muxed audio) → the same variant with the audio renditions attached.
+ * `variantUrl` turns Jellyfin's relative variant URI into the URL the player should fetch; `audioUri` is the playlist URL
+ * of one rendition. Returns null when the master has no variant to attach to.
+ */
+export function withAudioRenditions(master: string, renditions: AudioRendition[], selected: number, variantUrl: (rel: string) => string, audioUri: (index: number) => string, audioCodec = 'mp4a.40.2'): string | null {
+  const lines = master.split(/\r?\n/);
+  const out: string[] = [];
+  let attached = false;
+  const media = renditions.map((r) => {
+    const on = r.index === selected;
+    return `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="evsiu-aud",NAME="${quote(r.name) || `Track ${r.index}`}",LANGUAGE="${/^[a-z]{2,3}$/i.test(r.lang) && r.lang !== 'und' ? r.lang.toLowerCase() : 'und'}",DEFAULT=${on ? 'YES' : 'NO'},AUTOSELECT=YES,CHANNELS="2",URI="${audioUri(r.index)}"`;
+  });
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (l.startsWith('#EXT-X-STREAM-INF:')) {
+      if (!attached) {
+        out.push('#EXT-X-INDEPENDENT-SEGMENTS', ...media);
+        attached = true;
+      }
+      // the picture's codec plus the codec of OUR renditions (what Jellyfin muxes into the video no longer plays): the player
+      // creates its audio buffer from this, so a missing or different audio codec here breaks the switch
+      let a = l.replace(/CODECS="([^"]*)"/, (_m, c: string) => `CODECS="${[...c.split(',').filter((x) => !/^(mp4a|ac-3|ec-3|opus|flac|mp3|dts|alac)/i.test(x.trim())), audioCodec].join(',')}"`);
+      a = `${a},AUDIO="evsiu-aud"`;
+      out.push(a);
+      const uri = lines[i + 1];
+      if (uri === undefined || uri.startsWith('#')) return null;
+      out.push(variantUrl(uri.replace(/([?&])(api_key|ApiKey)=[^&]*&?/gi, '$1').replace(/[?&]$/, '')));
+      i++;
+      continue;
+    }
+    if (l.startsWith('#EXT-X-MEDIA:TYPE=AUDIO')) continue; // never mix Jellyfin's own groups with ours
+    out.push(l);
+  }
+  return attached ? out.join('\n') : null;
+}
+
+interface Job {
+  key: string;
+  dir: string;
+  start: number;
+  proc: ChildProcess;
+  done: boolean;
+  lastUse: number;
+}
+
+export interface SidecarOpts {
+  cacheDir: string;
+  ffmpeg?: string;
+  /** concurrent ffmpeg jobs (one per active rendition); the least recently used is stopped first */
+  maxJobs?: number;
+  /** a job nobody asked for in this long is stopped */
+  idleMs?: number;
+  /** input read speed relative to playback: enough to stay ahead and to buffer, never a whole-file read at line speed */
+  readRate?: number;
+  /** output codec (AAC everywhere; Opus only for the codec-limited test browser) */
+  codec?: AudioCodec;
+  now?: () => number;
+}
+
+/** ffmpeg command for one job: audio track `index` of `file`, from segment `startSeg` on */
+export type AudioCodec = 'aac' | 'opus';
+const audioCodecArgs = (c: AudioCodec) => (c === 'opus' ? ['-c:a', 'libopus', '-b:a', '160k'] : ['-c:a', 'aac', '-b:a', '192k']);
+
+export function ffmpegArgs(file: string, index: number, startSeg: number, dir: string, readRate: number, codec: AudioCodec = 'aac'): string[] {
+  const t = startSeg * SEG_SEC;
+  return [
+    '-hide_banner', '-loglevel', 'error', '-nostdin',
+    ...(readRate > 0 ? ['-readrate', String(readRate), '-readrate_initial_burst', '40'] : []),
+    ...(t > 0 ? ['-ss', t.toFixed(3)] : []),
+    '-i', file,
+    '-map', `0:${index}`, '-vn', '-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1',
+    '-copyts',
+    ...audioCodecArgs(codec), '-ac', '2', '-ar', '48000',
+    '-f', 'hls', '-hls_time', String(SEG_SEC), '-hls_playlist_type', 'event', '-hls_list_size', '0',
+    '-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', 'init.mp4', '-hls_flags', 'independent_segments+temp_file',
+    '-start_number', String(startSeg), '-hls_segment_filename', join(dir, '%d.m4s'),
+    join(dir, 'out.m3u8'),
+  ];
+}
+
+export class AudioSidecar {
+  private jobs = new Map<string, Job>();
+  private ffmpeg: string;
+  private maxJobs: number;
+  private idleMs: number;
+  private readRate: number;
+  private now: () => number;
+  private timer?: NodeJS.Timeout;
+
+  constructor(private o: SidecarOpts) {
+    this.ffmpeg = o.ffmpeg ?? 'ffmpeg';
+    this.maxJobs = o.maxJobs ?? 4;
+    this.idleMs = o.idleMs ?? 60_000;
+    this.readRate = o.readRate ?? 4;
+    this.now = o.now ?? Date.now;
+    // leftovers of a previous run (the process was killed mid-play)
+    void rm(join(o.cacheDir, 'audio-hls'), { recursive: true, force: true }).catch(() => undefined);
+    this.timer = setInterval(() => this.sweep(), 15_000);
+    this.timer.unref();
+  }
+
+  get active(): number {
+    return this.jobs.size;
+  }
+
+  private dirFor(key: string): string {
+    return join(this.o.cacheDir, 'audio-hls', key.replace(/[^A-Za-z0-9_-]/g, '_'));
+  }
+
+  private async start(key: string, file: string, index: number, seg: number): Promise<Job> {
+    await this.kill(key);
+    while (this.jobs.size >= this.maxJobs) {
+      const oldest = [...this.jobs.values()].sort((a, b) => a.lastUse - b.lastUse)[0];
+      if (!oldest) break;
+      await this.kill(oldest.key);
+    }
+    const dir = this.dirFor(key);
+    await rm(dir, { recursive: true, force: true });
+    await mkdir(dir, { recursive: true });
+    const proc = spawn(this.ffmpeg, ffmpegArgs(file, index, seg, dir, this.readRate, this.o.codec), { stdio: ['ignore', 'ignore', 'pipe'] });
+    const job: Job = { key, dir, start: seg, proc, done: false, lastUse: this.now() };
+    let err = '';
+    proc.stderr?.on('data', (c: Buffer) => {
+      if (err.length < 2000) err += c.toString();
+    });
+    proc.on('close', (code) => {
+      job.done = true;
+      if (code && code !== 255 && err) console.warn('[audio-sidecar]', JSON.stringify({ key, index, seg, code, err: err.slice(0, 400) }));
+    });
+    proc.on('error', (e) => {
+      job.done = true;
+      console.warn('[audio-sidecar]', JSON.stringify({ key, spawn: e.message }));
+    });
+    this.jobs.set(key, job);
+    return job;
+  }
+
+  private locks = new Map<string, Promise<unknown>>();
+  /** one decision at a time per rendition: two requests that both find "no job" must not both start one */
+  private serial<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.locks.get(key) ?? Promise.resolve();
+    const run = prev.then(fn, fn);
+    const tail = run.then(() => undefined, () => undefined);
+    this.locks.set(key, tail);
+    void tail.then(() => {
+      if (this.locks.get(key) === tail) this.locks.delete(key);
+    });
+    return run;
+  }
+
+  private inits = new Map<string, Promise<string | null>>();
+  private initAt = new Map<string, number>();
+
+  /** The init segment is the same whichever segment a job starts at, so it is made once by a short ffmpeg run of its own:
+   *  asking the segment job for it would start a job at 0 even when playback resumes at the 40-minute mark. */
+  private init(key: string, file: string, index: number): Promise<string | null> {
+    let p = this.inits.get(key);
+    if (!p) {
+      p = (async () => {
+        const dir = `${this.dirFor(key)}-init`;
+        await rm(dir, { recursive: true, force: true });
+        await mkdir(dir, { recursive: true });
+        const args = ffmpegArgs(file, index, 0, dir, 0, this.o.codec);
+        args.splice(args.indexOf('-i') + 2, 0, '-t', '1');
+        await new Promise<void>((resolve) => {
+          const proc = spawn(this.ffmpeg, args, { stdio: 'ignore' });
+          const timer = setTimeout(() => proc.kill('SIGKILL'), 20_000);
+          proc.on('close', () => (clearTimeout(timer), resolve()));
+          proc.on('error', () => (clearTimeout(timer), resolve()));
+        });
+        const f = join(dir, 'init.mp4');
+        return (await stat(f).then(() => true, () => false)) ? f : null;
+      })();
+      this.inits.set(key, p);
+      this.initAt.set(key, this.now());
+      void p.then((r) => {
+        if (!r) this.inits.delete(key);
+      });
+    }
+    return p;
+  }
+
+  /** the segment's bytes with an absolute timeline (an init segment is segment "init"), or null when it cannot be made */
+  async read(key: string, file: string, index: number, seg: number | 'init'): Promise<Buffer | null> {
+    if (seg === 'init') {
+      const f = await this.init(key, file, index);
+      return f ? readFile(f) : null;
+    }
+    const r = await this.segment(key, file, index, seg);
+    if (!r) return null;
+    const buf = await readFile(r.path);
+    // ffmpeg's MP4 muxer starts every job's timeline at 0 (the offset goes into an edit list that hls.js and MSE ignore),
+    // so a job that began at segment N has to be moved to N * SEG_SEC here
+    return r.startSeg ? shiftTfdt(buf, Math.round(r.startSeg * SEG_SEC * 48000)) : buf;
+  }
+
+  private async segment(key: string, file: string, index: number, seg: number, timeoutMs = 25_000): Promise<{ path: string; startSeg: number } | null> {
+    const job = await this.serial(key, async () => {
+      let j = this.jobs.get(key);
+      // a seek (behind the job's start, or far past what it has made so far) starts a new job at that segment
+      if (!j || (j.done && !(await this.has(j, seg))) || seg < j.start || seg > j.start + (await this.produced(j)) + 8) j = await this.start(key, file, index, seg);
+      j.lastUse = this.now();
+      return j;
+    });
+    const name = `${seg}.m4s`;
+    const until = this.now() + timeoutMs;
+    for (;;) {
+      if (await this.ready(job, name)) {
+        job.lastUse = this.now();
+        return { path: join(job.dir, name), startSeg: job.start };
+      }
+      if (job.done) return (await this.ready(job, name)) ? { path: join(job.dir, name), startSeg: job.start } : null;
+      if (this.now() > until) return null;
+      await new Promise((r) => setTimeout(r, 40));
+    }
+  }
+
+  /** how many segments from job.start the job has finished (its playlist lists only complete segments) */
+  private async produced(job: Job): Promise<number> {
+    try {
+      const t = await readFile(join(job.dir, 'out.m3u8'), 'utf8');
+      return (t.match(/#EXTINF/g) ?? []).length;
+    } catch {
+      return 0;
+    }
+  }
+
+  private async has(job: Job, seg: number): Promise<boolean> {
+    return seg >= job.start && seg < job.start + (await this.produced(job));
+  }
+
+  /** a segment exists once the playlist lists it (ffmpeg renames temp files only when a segment is complete) */
+  private async ready(job: Job, name: string): Promise<boolean> {
+    try {
+      const t = await readFile(join(job.dir, 'out.m3u8'), 'utf8');
+      return t.split('\n').includes(name);
+    } catch {
+      return false;
+    }
+  }
+
+  /** stops the key's job; the returned promise settles when its files are gone */
+  kill(key: string): Promise<void> {
+    const j = this.jobs.get(key);
+    if (!j) return Promise.resolve();
+    this.jobs.delete(key);
+    if (!j.done) j.proc.kill('SIGKILL');
+    return rm(j.dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+
+  /** stop every job of one play (the play token ended) */
+  killPlay(prefix: string): void {
+    for (const k of [...this.jobs.keys()]) if (k.startsWith(prefix)) void this.kill(k);
+  }
+
+  sweep(): void {
+    const n = this.now();
+    for (const [k, at] of this.initAt) {
+      if (n - at < 30 * 60_000) continue;
+      this.initAt.delete(k);
+      this.inits.delete(k);
+      void rm(`${this.dirFor(k)}-init`, { recursive: true, force: true }).catch(() => undefined);
+    }
+    for (const j of this.jobs.values()) if (n - j.lastUse > this.idleMs) void this.kill(j.key);
+  }
+
+  close(): void {
+    if (this.timer) clearInterval(this.timer);
+    for (const k of [...this.jobs.keys()]) void this.kill(k);
+    for (const k of this.initAt.keys()) void rm(`${this.dirFor(k)}-init`, { recursive: true, force: true }).catch(() => undefined);
+  }
+}

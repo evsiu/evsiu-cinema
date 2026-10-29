@@ -1599,7 +1599,9 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     if (picked?.language && lang3(picked.language) !== 'und') rememberLang({ audioLang: lang2(picked.language) });
     const h = hls.current;
     if (h && h.audioTracks.length > 1) {
-      h.audioTrack = session.audioTracks.length ? Math.max(0, session.audioTracks.findIndex((a) => a.index === index)) : index;
+      // nextAudioTrack = the smooth switch: the new language is fetched at the playback position and the old audio is only
+      // dropped once the new one is buffered, so neither sound nor picture stops (audioTrack = would flush the audio first)
+      h.nextAudioTrack = session.audioTracks.length ? Math.max(0, session.audioTracks.findIndex((a) => a.index === index)) : index;
       return;
     }
     // Jellyfin: different audio stream = new PlaybackInfo/stream URL at the current position
