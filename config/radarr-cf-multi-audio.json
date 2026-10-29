@@ -1,0 +1,15 @@
+{
+  "name": "Multi-audio",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "MULTi / Dual / Multi-audio in the release name",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "(?<![a-z0-9])(multi(?![ ._-]?subs?(?![a-z]))|dual[ ._-]?audio|multi[ ._-]?(audio|lang(uage)?s?))(?![a-z0-9])"
+      }
+    }
+  ]
+}
