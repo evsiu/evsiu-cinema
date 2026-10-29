@@ -31,6 +31,7 @@ import { SwrCache } from '../../shared/swr';
 import { KeepTagSync } from './keeptag';
 import { SecretBox } from './totp';
 import { registerRound5 } from './routes5';
+import { registerDownloads } from './downloads';
 import { registerRound8, type Round8 } from './routes8';
 import { Janitor, janitorConfigFromEnv, registerJanitorRoutes, type ArrInstance } from './janitor';
 import { arrStatusConfigFromEnv } from './arrstatus';
@@ -655,6 +656,16 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     gate,
   });
   r8 = registerRound8(app, cfg, catalog, { session: (req) => session(req), fetchImpl });
+  // downloads & offline licences: the device keeps the bytes, this keeps who has what and when it ends
+  registerDownloads(app, catalog, {
+    session: (req) => session(req),
+    tunnelBlocked: (req) => tunnel(req) && cfg.tunnelStreaming === 'block',
+    limit: (cls, who) => {
+      const wait = limiter.take(cls, who);
+      if (wait) throw new HttpError(429, 'Too many requests — slow down a little.', wait, 'rate_limited');
+    },
+    audit: (s, action, target, req) => catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action, target, ip: ip(req), ok: true }),
+  });
   // ephemeral library: streamed titles leave the NAS once they've done their job (JANITOR=on|dry|off)
   {
     const x = arrStatusConfigFromEnv();

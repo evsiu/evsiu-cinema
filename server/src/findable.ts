@@ -47,6 +47,13 @@ export class Findable {
   private inflight = new Map<string, Promise<boolean | undefined>>();
   private active = 0;
   private waiting: (() => void)[] = [];
+  /** the only enabled indexers are Usenet ones (a paid API quota, one request queue shared with Radarr/Sonarr's real searches) */
+  private usenetOnly = false;
+  /** no availability queries before this time: a title is being fetched right now and its search must not queue behind ours */
+  private holdUntil = 0;
+  private lastAsk = 0;
+  private turn: Promise<void> = Promise.resolve();
+  private queued = 0;
 
   constructor(private cfg: ProwlarrEndpoint | undefined, private fetchImpl: Fetch = fetch, private concurrency = 8, private now: () => number = Date.now, private store?: FindableStore) {
     for (const r of store?.load() ?? []) if (this.now() - r.at < (r.value === '1' ? FOUND_MS : MISSING_MS)) this.cache.set(r.key, { at: r.at, ok: r.value === '1' });
@@ -74,6 +81,7 @@ export class Findable {
       } catch { /* status unknown: ask anyway */ }
       const usable = on.filter((i) => typeof i.id === 'number' && !down.has(i.id));
       const pool = usable.some((i) => i.protocol === 'torrent') ? usable.filter((i) => i.protocol === 'torrent') : usable;
+      this.usenetOnly = pool.length > 0 && pool.every((i) => i.protocol !== 'torrent');
       const ask = pool
         .sort((a, b) => Number(PREFERRED.test(b.name ?? '')) - Number(PREFERRED.test(a.name ?? '')) || (a.priority ?? 25) - (b.priority ?? 25) || a.id! - b.id!)
         .slice(0, envNum('FINDABLE_INDEXERS', 3)).map((i) => i.id!);
@@ -84,11 +92,16 @@ export class Findable {
     }
   }
 
-  /** daily search budget (FINDABLE_DAILY, default 400): beyond it a title is shown rather than asked about */
+  /** daily search budget (FINDABLE_DAILY, default 400; 120 when only Usenet indexers exist): beyond it a title is shown rather than asked about */
   private budgetLeft(): boolean {
     const cut = this.now() - 86_400_000;
     while (this.spent.length && this.spent[0]! < cut) this.spent.shift();
-    return this.spent.length < envNum('FINDABLE_DAILY', 400);
+    return this.spent.length < (this.usenetOnly ? envNum('FINDABLE_DAILY_USENET', 120) : envNum('FINDABLE_DAILY', 400));
+  }
+
+  /** a real fetch (request / Get / next episode) is running: stay out of the indexers' way for `ms` */
+  hold(ms = 120_000): void {
+    this.holdUntil = Math.max(this.holdUntil, this.now() + ms);
   }
 
   /** what the cache holds, for the logs and the admin view */
@@ -125,6 +138,22 @@ export class Findable {
       // no enabled indexer = nobody to ask, which is not the same as "nobody has it": show the title
       if ((await this.enabledIndexers()) === 0) return undefined;
       if (!this.budgetLeft()) return undefined;
+      // a real search is in flight: unanswered (shown, not cached), asked again later
+      if (this.now() < this.holdUntil) return undefined;
+      // Usenet indexers: one query at a time, at least 4 s apart — Prowlarr queues per indexer, and a burst of 8 delayed
+      // Sonarr's own episode search by ~22 s (measured 2026-10-29)
+      if (this.usenetOnly) {
+        if (this.queued >= 12) return undefined;
+        this.queued++;
+        const turn = this.turn.then(async () => {
+          const wait = this.lastAsk + envNum('FINDABLE_GAP_MS', 4000) - this.now();
+          if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+          this.lastAsk = this.now();
+        });
+        this.turn = turn.catch(() => undefined);
+        await turn.finally(() => this.queued--);
+        if (this.now() < this.holdUntil) return undefined;
+      }
       this.spent.push(this.now());
       const qs = new URLSearchParams({ query: t.kind === 'movie' && t.year ? `${t.title} ${t.year}` : t.title, type: t.kind === 'movie' ? 'movie' : 'tvsearch', categories: t.kind === 'movie' ? '2000' : '5000', limit: '60' });
       for (const id of this.indexers?.ask ?? []) qs.append('indexerIds', String(id));

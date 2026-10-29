@@ -136,6 +136,8 @@ export interface PlayOptions {
   avc?: boolean;
   /** round 11: a muted trailer preview (with extra: 'trailer') — never counts as a screen against the stream limit */
   preview?: boolean;
+  /** a download for offline use (server/src/downloads.ts): starts at 0, writes no progress, takes no screen, no pre-buffer */
+  download?: boolean;
 }
 
 export { HttpError };
@@ -1182,6 +1184,7 @@ export class LiveCatalog {
 
   // ---------- requests & polling ----------
   async request(s: Session, titleId: string, seasons?: number[], lane: Lane = 'now', episodeId?: string): Promise<StatusResponse> {
+    this.findable.hold();
     const pid = parseTitleId(titleId);
     if (!pid || pid.src !== 'tmdb') throw new HttpError(400, 'Only TMDB titles can be requested');
     // round 9: one episode → Sonarr, that episode only ("Get season" sends seasons and keeps the Seerr path)
@@ -1350,12 +1353,12 @@ export class LiveCatalog {
     // of the profile's (kids) channels
     if (s.profile.isKids && item !== top) await this.assertKidsPlayable(s, top, item);
     // the ledger knows where this profile was even if the item is new (evicted, re-requested, re-imported)
-    const meta = o.extra === 'trailer' ? null : this.progress.metaFor(item, top.Type === BaseItemKind.Series ? top : undefined);
+    const meta = o.extra === 'trailer' || o.download ? null : this.progress.metaFor(item, top.Type === BaseItemKind.Series ? top : undefined);
     // the ledger check (and its write-back) runs in parallel with PlaybackInfo; Jellyfin only uses the start position
     // for transcodes, so a direct play never waits for it (a transcode whose start moved is re-asked below)
     const ledgerP = meta ? this.progress.beforePlay(s.userId, s.token, meta, item).catch(() => undefined) : Promise.resolve(undefined);
     const jfStart = item.UserData?.PlaybackPositionTicks ? item.UserData.PlaybackPositionTicks / 10_000_000 : 0;
-    let startSec = o.startSec ?? jfStart;
+    let startSec = o.download ? 0 : o.startSec ?? jfStart;
     const caps = resolveCaps(o.caps, o.clientClass);
     // the lane picked the item; if that item merges several versions, pick the version by library root (and never an
     // 8K version for a device that can't decode 8K when a 4K one exists)
@@ -1373,7 +1376,7 @@ export class LiveCatalog {
     const remoteCap = s.remote ? this.state.meta(s.userId)?.remoteMbps ?? this.cfg.profileDefaults.remoteMbps : undefined;
     const maxBitrateMbps = remoteCap ? Math.min(o.maxBitrateMbps ?? Infinity, remoteCap) : o.maxBitrateMbps;
     // a trailer / preview isn't a screen: it never counts against (or is refused by) the profile's stream limit
-    const preview = o.extra === 'trailer';
+    const preview = o.extra === 'trailer' || !!o.download;
     if (!preview) this.checkStreams(s);
     // PlaybackInfo: the BFF's RAM cache answers repeat direct plays (Jellyfin is the slowest upstream call on this path)
     const pbKey = `${s.userId}:${itemId}:${chosenSourceId ?? ''}:${capsKey(caps)}:${audioIndex ?? ''}:${o.subtitleIndex ?? -1}:${maxBitrateMbps ?? ''}:${o.burnInSubtitles ? 1 : 0}`;
@@ -1504,7 +1507,7 @@ export class LiveCatalog {
     const bitrateMbps = srcInfo?.bitrateMbps;
     // server-side pre-buffer: read the file ahead of playback through the rclone cache (only files on remote roots)
     let warm: PlaybackSession['warm'];
-    if (src.Path && src.Size && o.extra !== 'trailer' && !isLive) {
+    if (src.Path && src.Size && o.extra !== 'trailer' && !o.download && !isLive) {
       const durationSec = (src.RunTimeTicks ?? item.RunTimeTicks ?? 0) / 10_000_000;
       const avgMbps = bitrateMbps ?? (src.Size * 8) / 1e6 / Math.max(1, (src.RunTimeTicks ?? 1) / 1e7);
       const startByte = Math.max(0, Math.floor(src.Size * (startSec / Math.max(1, durationSec)) - src.Size * 0.005));
@@ -1751,6 +1754,7 @@ export class LiveCatalog {
    * user, capped by a global daily budget, and tagged (Radarr/Sonarr tag) so Maintainerr can evict unplayed ones.
    */
   async prewarm(s: Session, titleId: string, reason: PrewarmReason, season?: number, episodeId?: string): Promise<PrewarmResult> {
+    this.findable.hold();
     // round 9 (Edison: no automatic downloads): opening a title or focusing Play never fetches anything
     if (reason === 'title-open' || reason === 'play-focus') throw new HttpError(400, `Pre-warm reason "${reason}" is no longer accepted: nothing is fetched until you choose Get.`);
     const pid = parseTitleId(titleId);
@@ -2173,6 +2177,7 @@ export class LiveCatalog {
    * seasons); attribution goes to the audit log.
    */
   async getEpisode(s: Session, titleId: string, episodeId: string, lane: Lane = 'now', reason = 'get'): Promise<StatusResponse> {
+    this.findable.hold();
     const ep = parseTmdbEpisode(episodeId);
     const pid = parseTitleId(titleId);
     if (!ep || !pid || pid.src !== 'tmdb' || pid.kind !== 'tv' || ep.tmdb !== pid.tmdbId) throw new HttpError(400, 'Not an episode of this show');

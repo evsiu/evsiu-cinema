@@ -36,3 +36,39 @@ describe('round 23 · availability checks stay off the indexers\' API limits', (
     } finally { delete process.env.FINDABLE_DAILY; }
   });
 });
+
+describe('round 35 · with only Usenet indexers the check never competes with a real search', () => {
+  const usenetOnly = () => {
+    const searches: URL[] = [];
+    const f = (async (u: string) => {
+      const url = new URL(u);
+      if (url.pathname.endsWith('/indexerstatus')) return { ok: true, status: 200, json: async () => [] };
+      if (url.pathname.endsWith('/indexer')) return { ok: true, status: 200, json: async () => [{ id: 1, name: 'NZBgeek', enable: true, protocol: 'usenet' }] };
+      searches.push(url);
+      return { ok: true, status: 200, json: async () => [] };
+    }) as unknown as typeof fetch;
+    return { f, searches };
+  };
+  it('asks nothing while a title is being fetched (hold), and the title stays visible', async () => {
+    const { f, searches } = usenetOnly();
+    const fd = new Findable({ url: 'http://p', apiKey: 'k' }, f);
+    fd.hold(60_000);
+    expect(await fd.check(T(1))).toBeUndefined();
+    expect(searches).toHaveLength(0);
+  });
+  it('asks one at a time, spaced out (FINDABLE_GAP_MS)', async () => {
+    process.env.FINDABLE_GAP_MS = '120';
+    try {
+      const { f, searches } = usenetOnly();
+      const stamps: number[] = [];
+      const fd = new Findable({ url: 'http://p', apiKey: 'k' }, (async (u: string, i?: RequestInit) => {
+        if (new URL(u).pathname.endsWith('/search')) stamps.push(Date.now());
+        return (f as unknown as (u: string, i?: RequestInit) => Promise<Response>)(u, i);
+      }) as unknown as typeof fetch);
+      await Promise.all([fd.check(T(1)), fd.check(T(2)), fd.check(T(3))]);
+      expect(searches).toHaveLength(3);
+      expect(stamps[1]! - stamps[0]!).toBeGreaterThanOrEqual(100);
+      expect(stamps[2]! - stamps[1]!).toBeGreaterThanOrEqual(100);
+    } finally { delete process.env.FINDABLE_GAP_MS; }
+  });
+});
