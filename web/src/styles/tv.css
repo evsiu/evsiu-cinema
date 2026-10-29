@@ -32,9 +32,10 @@ html.native-tv .hero-art { filter: none !important; }
 /* content scrolling under the top bar fades out behind it instead of showing through */
 html.layout-tv .tabbar-wrap.scrolled { background: linear-gradient(to bottom, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.8) 55%, rgba(0, 0, 0, 0) 100%); }
 
-/* a full-screen Ken Burns drift repaints a 1080p layer every frame: too much for a Fire Stick, so TVs hold still */
-html.layout-tv .kenburns,
-html.layout-tv .hero-img { animation: none !important; transform: none !important; }
+/* the slow Ken Burns zoom on the hero picture repaints a 1080p layer every frame: too much for a Fire Stick, so the picture
+   holds still (it still fades in and out and the preview video still plays over it) */
+html.layout-tv .hero-img.kenburns { animation: hero-in var(--t-hero) var(--ease) both !important; transform: none !important; }
+html.layout-tv .hero-img.kenburns.out { animation: hero-out var(--t-hero) var(--ease) both !important; }
 
 /* Fire TV WebView: a <video> inside a layer whose opacity animates (0 → 1) decodes audio but paints a grey frame.
    Keep the preview layer fully opaque and toggle visibility instead — no opacity compositing over the video at all. */
