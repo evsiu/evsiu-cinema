@@ -9,7 +9,7 @@
 //    is generated.
 //  • A brand page is built from collections (shared/catalog/collections.ts) and, for a streaming service, that service's
 //    own page rows (shared/catalog/services.ts). Nothing new is fetched per brand beyond those.
-import { COLLECTIONS, COLLECTIONS_TZ, collectionById, inWindow, localDay, seasonalNow, type CollectionDef, type SeasonTheme } from './collections';
+import { COLLECTIONS, collectionById, inWindow, localDay, seasonalNow, type CollectionDef, type SeasonTheme } from './collections';
 import type { ServiceId } from './services';
 
 export type BrandKind = 'service' | 'studio' | 'franchise';
@@ -178,4 +178,3 @@ export function validateBrands(): string[] {
   return errs;
 }
 
-export { COLLECTIONS_TZ };

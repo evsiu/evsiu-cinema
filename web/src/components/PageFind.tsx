@@ -5,8 +5,8 @@ import { useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Focusable } from '../nav/spatial';
 import { Icon } from './Icon';
-import { fold, matchesAll } from './pagefind-match';
-export { fold, matchesAll };
+import { matchesAll } from './pagefind-match';
+export { matchesAll };
 
 export interface PageFindProps {
   value: string;

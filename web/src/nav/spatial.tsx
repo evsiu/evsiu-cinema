@@ -133,8 +133,6 @@ type FocusableProps = {
 
 /** the focus key that had focus before the current one (the sidebar uses it to restore content focus) */
 let currentKey: string | null = null;
-let previousKey: string | null = null;
-export const previousFocusKey = () => previousKey;
 
 export function Focusable({ as = 'button', focusKey, className = '', style, children, onEnter, onFocused, onArrow, label, disabled, testId, focusable = true, title, role, selected, onKeyDown, onPointerMove, onPointerLeave, extraProps }: FocusableProps) {
   const { ref, focused, focusKey: realKey } = useFocusable({
@@ -144,7 +142,6 @@ export function Focusable({ as = 'button', focusKey, className = '', style, chil
     onArrowPress: onArrow,
     onFocus: () => {
       if (currentKey !== realKey) {
-        previousKey = currentKey;
         currentKey = realKey;
       }
       revealFocused(ref.current as HTMLElement);

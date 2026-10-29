@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { Row, TitleKind } from '../../../shared/types';
-import { capForPage, collectionById, collectionFromRowId, rotation, seasonalNow, themeNow, type CollectionDef } from '../../../shared/catalog/collections';
+import { capForPage, rotation, seasonalNow, themeNow, type CollectionDef } from '../../../shared/catalog/collections';
 import { useApp } from '../app/context';
 import { RowView, SkeletonTrack } from './cards';
 import { Focusable, FocusSection } from '../nav/spatial';
@@ -166,4 +166,3 @@ export function CollectionLanes({ page, pageRows }: { page: 'home' | TitleKind; 
   );
 }
 
-export { collectionById, collectionFromRowId };
