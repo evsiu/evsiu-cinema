@@ -103,11 +103,22 @@ export class LiveTvService {
     this.invalidate(s);
   }
 
-  /** delete a finished (or running) recording: Jellyfin removes the item and its file */
+  /**
+   * delete a finished (or running) recording AND its file. Jellyfin's own DELETE /LiveTv/Recordings/{id} only drops the
+   * library entry (the .ts file stays on the NAS and a running ffmpeg keeps writing it), so: stop the timer that is
+   * recording it, then remove the item through /Items/{id} (server key), which deletes the file location too.
+   */
   async deleteRecording(s: LiveSession, recordingId: string): Promise<void> {
     const id = recordingId.replace(/^jf-/, '');
     if (!/^[0-9a-f]{32}$/i.test(id.replace(/-/g, ''))) throw new HttpError(400, 'Unknown recording');
-    await this.jf.liveTv(s.token).deleteRecording({ recordingId: id });
+    const item = await this.jf.item(s.token, s.userId, id).catch(() => null);
+    if (item?.TimerId) await this.jf.liveTv(s.token).cancelTimer({ timerId: item.TimerId }).catch(() => undefined);
+    try {
+      await this.jf.deleteItem(id);
+    } catch (e) {
+      // nothing to remove through the library (already gone): fall back to the Live TV call
+      await this.jf.liveTv(s.token).deleteRecording({ recordingId: id });
+    }
     this.invalidate(s);
   }
 

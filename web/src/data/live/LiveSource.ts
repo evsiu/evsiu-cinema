@@ -649,11 +649,11 @@ export class LiveSource implements CinemaSource {
 
   /** Throughput: the BFF's rolling estimate from real playback; otherwise a 2 s probe (cached 10 min). */
   /** Passive estimate from real traffic; a small (≤ 1 s, ≤ 4 MB) probe only when asked and nothing is known. */
-  async clientLinkMbps(opts: { probe?: boolean } = {}): Promise<number | null> {
+  async clientLinkMbps(opts: { probe?: boolean; force?: boolean } = {}): Promise<number | null> {
     linkSampler.start();
     const known = linkSampler.mbps;
     const cap = this.caps().networkCapMbps ?? Infinity;
-    if (known !== null || !opts.probe || !this.session) return known === null ? null : Math.min(known, cap);
+    if ((known !== null && !opts.force) || !opts.probe || !this.session) return known === null ? null : Math.min(known, cap);
     const r = await linkSampler.probe(`${this.base}${API.probe}?ms=1000`, { [SESSION_HEADER]: this.session });
     return r === null ? null : Math.min(r, cap);
   }

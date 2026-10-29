@@ -107,3 +107,14 @@ describe('time budget', () => {
     expect([1, 2, 3, 4, 5, 6].map(pollBackoffMs)).toEqual([2000, 4000, 8000, 16000, 30000, 30000]);
   });
 });
+
+import { stageFromArr as stageFromArrR35 } from '../../shared/prepare-stage';
+describe('r35: failed copies are reported from history', () => {
+  it('says how many copies failed while the next one is not queued yet', () => {
+    const now = Date.now();
+    const iso = (ms: number) => new Date(ms).toISOString();
+    const r = stageFromArrR35({ app: 'sonarr', known: true, queue: [], health: [], now, search: { name: 'EpisodeSearch', status: 'completed', queued: iso(now - 90_000) }, history: [{ eventType: 'downloadFailed', date: iso(now - 30_000) }, { eventType: 'downloadFailed', date: iso(now - 60_000) }] });
+    expect(r?.stage).toBe('failed-download');
+    expect(r?.message).toMatch(/2 copies came up incomplete/);
+  });
+});

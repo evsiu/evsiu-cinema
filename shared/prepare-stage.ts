@@ -136,6 +136,11 @@ export function stageFromArr(s: ArrSnapshot): StageResult | null {
   const failed = s.history.find((h) => h.eventType === 'downloadFailed' && t(h.date) >= since - 60_000);
   // grabbed, not in the queue yet (the download client is taking it)
   if (grabbed && (!failed || t(failed.date) < t(grabbed.date))) return { stage: 'grabbed', message: 'Source chosen · starting', progress: 0.28, stalled: false };
+  // a copy came up incomplete on Usenet and Sonarr/Radarr has not queued the next one yet: say so, with the real count
+  if (failed) {
+    const n = s.history.filter((h) => h.eventType === 'downloadFailed' && t(h.date) >= since - 60_000).length;
+    return { stage: 'failed-download', message: `${n === 1 ? 'A copy' : `${n} copies`} came up incomplete on Usenet · ${app(s)} is trying the next release`, progress: 0.3, stalled: false };
+  }
   // ---- nothing downloading: why? ----
   const down = indexersDown(s.health);
   if (down) return { stage: 'indexers-down', message: `Your indexers aren’t answering, so nothing can be found right now${down.message ? ` (${down.message})` : ''}`, progress: 0.18, stalled: true };

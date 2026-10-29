@@ -550,7 +550,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const s = session(req);
     const lane = req.query.lane === 'best' ? 'best' : 'now';
     // round 9: one episode's state (Get → Searching → Adding to library → Ready)
-    if (req.query.episode) return catalog.episodeStatus(s, req.params.id, req.query.episode, lane);
+    if (req.query.episode) return r8 ? r8.episodeStatus(s, req.params.id, req.query.episode, lane) : catalog.episodeStatus(s, req.params.id, req.query.episode, lane);
     const heal = req.query.heal === '1';
     return r8 ? r8.status(s, req.params.id, lane, heal) : catalog.status(s, req.params.id, lane, heal);
   });

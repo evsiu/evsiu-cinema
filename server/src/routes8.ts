@@ -145,6 +145,8 @@ export interface Round8 {
   arr: ArrStatus;
   /** /api/status/:id with Radarr/Sonarr detail */
   status(s: Session, titleId: string, lane: Lane, heal?: boolean): Promise<StatusResponse>;
+  /** one episode's status with the same Sonarr detail (a failed copy, the next attempt, the real download %) */
+  episodeStatus(s: Session, titleId: string, episodeId: string, lane: Lane): Promise<StatusResponse>;
   rate(s: Session, titleId: string, rating: Rating | null): Promise<void>;
   title(s: Session, t: TitleDetail): TitleDetail;
   home(s: Session, h: HomeData): Promise<HomeData>;
@@ -168,13 +170,14 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
   const subject = env.VAPID_SUBJECT || 'mailto:admin@evsiu.invalid';
   const pushHosts = (env.WEB_PUSH_HOSTS ?? '').split(',').map((x) => x.trim()).filter(Boolean);
 
-  const status = async (s: Session, titleId: string, lane: Lane, heal = false): Promise<StatusResponse> => {
-    const r = await catalog.status(s, titleId, lane, heal);
+  const overlay = async (r: StatusResponse, titleId: string, lane: Lane): Promise<StatusResponse> => {
     const pid = parseTitleId(titleId);
     if (!arr.enabled || !pid || pid.src !== 'tmdb' || r.event.step === 'ready' || r.event.step === 'failed') return r;
     const snap = await arr.snapshot(pid.kind === 'movie' ? 'movie' : 'tv', pid.tmdbId, lane).catch(() => null);
     return snap ? { ...r, event: withStage(r.event, stageFromArr(snap)) } : r;
   };
+  const status = async (s: Session, titleId: string, lane: Lane, heal = false): Promise<StatusResponse> => overlay(await catalog.status(s, titleId, lane, heal), titleId, lane);
+  const episodeStatus = async (s: Session, titleId: string, episodeId: string, lane: Lane): Promise<StatusResponse> => overlay(await catalog.episodeStatus(s, titleId, episodeId, lane), titleId, lane);
 
   const notifyReady = async (w: Watch): Promise<void> => {
     const name = w.name || 'Your title';
@@ -280,6 +283,7 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     store,
     arr,
     status,
+    episodeStatus,
     async rate(s, titleId, rating) {
       // Jellyfin keeps the rating of anything on the NAS (likes); everything else — and a copy of everything — lives here
       await catalog.rate(s, titleId, rating);

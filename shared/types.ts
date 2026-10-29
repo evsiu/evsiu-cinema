@@ -996,7 +996,7 @@ export interface CinemaSource {
   /** what this device can decode / pass through (detected once at startup) */
   caps(): MediaCaps;
   /** client link estimate in Mbps (passive sampling of real traffic; a small probe only if `probe` and nothing is known) */
-  clientLinkMbps(opts?: { probe?: boolean }): Promise<number | null>;
+  clientLinkMbps(opts?: { probe?: boolean; force?: boolean }): Promise<number | null>;
   /** server-side pre-buffer status for a play session (bytes warmed into the NAS cache, ingest rate, plan) */
   warmStatus(warmId: string, rClientMbps?: number): Promise<WarmInfo>;
   /** background Play-now request for an On-demand title (deduped + rate-limited) */

@@ -2942,3 +2942,8 @@ html.kbd .remote-btn.is-focused {
   padding: 0 0.9rem;
   font-size: 0.9rem;
 }
+/* the speed-gate card: button labels always readable on the light primary pill, and the text wraps inside the card */
+.smart-card .btn-primary { color: #000; }
+.smart-card .btn-primary .btn-label { color: inherit; }
+.smart-card h2, .smart-card .smart-sub { overflow-wrap: anywhere; }
+.smart-card .btn { white-space: normal; text-align: center; }

@@ -204,10 +204,20 @@ export default function PlayerPage() {
         if (rc === null && (s.bitrateMbps ?? 0) > 25) void source.clientLinkMbps({ probe: true }).then((v) => (rc = v)).catch(() => null);
         const t0 = Date.now();
         let shown = false;
+        let verified = false;
         for (;;) {
           if (!alive.current) return;
           const st = await source.warmStatus(s.warm.id, rc ?? undefined);
           w.__evsiuWarm = st;
+          // a slow-link verdict from passive samples (posters) is a guess: confirm it with one real probe before gating
+          if (st.plan && st.plan.bottleneck === 'client' && st.plan.mode !== 'now' && !verified) {
+            verified = true;
+            const v = await source.clientLinkMbps({ probe: true, force: true }).catch(() => null);
+            if (v !== null) {
+              rc = v;
+              continue;
+            }
+          }
           if (st.plan) {
             w.__evsiuSmart = st.plan;
             if (st.plan.mode === 'now' || st.ready) return afterStart(s);
@@ -326,6 +336,15 @@ export default function PlayerPage() {
     else back();
   }, [phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const playLower = (): void => {
+    if (!session || !warm?.plan) return;
+    void source.reportPlayback(session, session.startSec, 'stop').catch(() => {});
+    const fb = warm.plan.fallbackMbps;
+    setWarm(null);
+    setPhase('loading');
+    void begin({ maxBitrateMbps: fb, skipSmart: true });
+  };
+
   return (
     <div className="player-page" data-testid="player" data-phase={phase} data-lane={lane}>
       {phase === 'loading' && (
@@ -376,25 +395,29 @@ export default function PlayerPage() {
               {warm.plan.bottleneck === 'ingest'
                 ? `Arriving from Usenet at ${Math.round(warm.ingestMbps ?? warm.plan.R)} Mbps. ${phase === 'buffering' ? `${Math.round(warm.warmedBytes / 1e6)} of ${Math.round(warm.plan.headBytes / 1e6)} MB cached on the NAS.` : 'A head start keeps it from pausing later.'}`
                 : `Measured ${Math.round(warm.plan.R)} Mbps to this device.`}
-              {warm.plan.reason ? ` ${warm.plan.reason}` : ''}
+              {warm.plan.reason && warm.plan.bottleneck !== 'client' ? ` ${warm.plan.reason}` : ''}
             </p>
             {phase === 'smart' ? (
               <FocusSection focusKey="SMART" className="smart-actions" row>
-                <Focusable className="btn btn-primary" focusKey="SMART-full" testId="smart-full" onEnter={() => (setBufferLeft(warm.etaSec ?? warm.plan!.waitSec), setPhase('buffering'))}>
-                  <Icon name="play" size={18} /> Start in {mmss(warm.etaSec ?? warm.plan.waitSec)} at full quality
-                </Focusable>
-                <Focusable
-                  className="btn"
-                  testId="smart-lower"
-                  onEnter={() => {
-                    void source.reportPlayback(session, session.startSec, 'stop').catch(() => {});
-                    setWarm(null);
-                    setPhase('loading');
-                    void begin({ maxBitrateMbps: warm.plan!.fallbackMbps, skipSmart: true });
-                  }}
-                >
-                  Play now at lower quality ({warm.plan.fallbackMbps} Mbps)
-                </Focusable>
+                {warm.plan.bottleneck === 'client' ? (
+                  <>
+                    <Focusable className="btn btn-primary" focusKey="SMART-full" testId="smart-lower" onEnter={playLower}>
+                      <Icon name="play" size={18} /> <span className="btn-label">Play now · {warm.plan.fallbackMbps} Mbps</span>
+                    </Focusable>
+                    <Focusable className="btn" testId="smart-full" onEnter={() => afterStart(session)}>
+                      <span className="btn-label">Play at full quality anyway</span>
+                    </Focusable>
+                  </>
+                ) : (
+                  <>
+                    <Focusable className="btn btn-primary" focusKey="SMART-full" testId="smart-full" onEnter={() => (setBufferLeft(warm.etaSec ?? warm.plan!.waitSec), setPhase('buffering'))}>
+                      <Icon name="play" size={18} /> <span className="btn-label">Start in {mmss(warm.etaSec ?? warm.plan.waitSec)} at full quality</span>
+                    </Focusable>
+                    <Focusable className="btn" testId="smart-lower" onEnter={playLower}>
+                      <span className="btn-label">Play now at lower quality ({warm.plan.fallbackMbps} Mbps)</span>
+                    </Focusable>
+                  </>
+                )}
                 <SmartFocus />
               </FocusSection>
             ) : (

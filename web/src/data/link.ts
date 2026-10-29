@@ -64,6 +64,8 @@ export class LinkSampler {
           bytes += value.length;
         }
       const ms = performance.now() - t0;
+      // an active probe is the ground truth: it replaces whatever small passive samples (posters) guessed
+      this.est.reset();
       this.est.add(bytes, ms);
       this.at = Date.now();
       return this.est.mbps;
