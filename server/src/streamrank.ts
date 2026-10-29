@@ -5,7 +5,7 @@
 // decodes it). The best stream becomes the channel's URL; the others stay as failover.
 type Fetch = typeof fetch;
 
-export interface StreamMeasure { ok: boolean; kbps: number; ratio: number; hevc: boolean; height: number; https: boolean; /** the master lists 5.1+ audio (Dolby Digital / Digital Plus, or a 6-channel rendition) */ surround?: boolean; /** the playlist carries #EXT-X-ENDLIST: a recording, not a live edge */ ended?: boolean }
+export interface StreamMeasure { ok: boolean; kbps: number; ratio: number; hevc: boolean; height: number; https: boolean; /** the master lists 5.1+ audio (Dolby Digital / Digital Plus, or a 6-channel rendition) */ surround?: boolean; /** the playlist carries #EXT-X-ENDLIST: a recording, not a live edge */ ended?: boolean; /** how many finished segments were timed (ratio is the worst of them) */ samples?: number }
 
 const abs = (rel: string, base: string) => new URL(rel, base).toString();
 
@@ -84,16 +84,28 @@ export async function measureStream(url: string, f: Fetch = fetch, now: () => nu
     }
     const { segs, ended } = parseMedia(text, base);
     if (segs.length < 2) return bad;
-    // the segment before the newest: finished (the newest may still be written), and still on the server
-    const s = ended ? segs[Math.min(1, segs.length - 1)]! : segs[segs.length - 2]!;
-    const t0 = now();
-    const sr = await get(f, s.url, 20_000);
-    if (!sr.ok) return bad;
-    const body = new Uint8Array(await sr.arrayBuffer());
-    const secs = Math.max(0.2, (now() - t0) / 1000);
-    const dur = s.dur || 6;
-    if (body.length < 4000) return bad;
-    return { ok: true, kbps: Math.round((body.length * 8) / dur / 1000), ratio: secs / dur, hevc, height, https: url.startsWith('https'), ended, surround };
+    // finished segments (the newest may still be written), still on the server: the one before the newest first, then the
+    // two before it. One sample is luck: a source that is fast once and slow the next pauses a player. The bitrate is the
+    // mean, the delivery ratio the WORST sample (a live stream has to keep up on its worst segment, not its average one).
+    const picks = ended ? [1, 2, 3].map((k) => segs[Math.min(k, segs.length - 1)]!) : [2, 3, 4].map((k) => segs[segs.length - k]).filter((x): x is { url: string; dur: number } => !!x);
+    let bytes = 0;
+    let durSum = 0;
+    let worst = 0;
+    let got = 0;
+    for (const s of picks) {
+      try {
+        const t0 = now();
+        const sr = await get(f, s.url, 20_000);
+        if (!sr.ok) { if (got === 0) return bad; continue; }
+        const body = new Uint8Array(await sr.arrayBuffer());
+        const secs = Math.max(0.2, (now() - t0) / 1000);
+        const dur = s.dur || 6;
+        if (body.length < 4000) { if (got === 0) return bad; continue; }
+        bytes += body.length; durSum += dur; worst = Math.max(worst, secs / dur); got++;
+      } catch { if (got === 0) return bad; }
+    }
+    if (got === 0) return bad;
+    return { ok: true, kbps: Math.round((bytes * 8) / durSum / 1000), ratio: worst, hevc, height, https: url.startsWith('https'), ended, surround, samples: got };
   } catch {
     return bad;
   }
@@ -102,7 +114,8 @@ export async function measureStream(url: string, f: Fetch = fetch, now: () => nu
 /** higher is better; 0 = unusable */
 export function streamScore(m: StreamMeasure): number {
   if (!m.ok) return 0;
-  const speed = m.ratio <= 0.5 ? 1 : m.ratio <= 0.8 ? 0.5 : m.ratio <= 1 ? 0.1 : 0.001;
+  // headroom (1 / ratio): 2.9x+ is comfortable, 2x is the floor for a stream we call smooth, below that it will pause sooner or later
+  const speed = m.ratio <= 0.35 ? 1 : m.ratio <= 0.5 ? 0.7 : m.ratio <= 0.8 ? 0.15 : m.ratio <= 1 ? 0.05 : 0.001;
   // delivery first (a source slower than real time stutters), then the picture: bitrate up to 16 Mbps, a lift for 1080p and above, and for 5.1 sound
   const bitrate = Math.min(m.kbps, 16_000);
   const picture = 1 + Math.min(m.height, 2160) / 2160 * 0.4;

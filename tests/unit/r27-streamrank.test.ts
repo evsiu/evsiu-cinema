@@ -40,6 +40,24 @@ describe('stream ranking', () => {
     const { ranked } = await rankStreams([['https://poor.test/i.m3u8', 'https://slow.test/i.m3u8', 'https://good.test/i.m3u8', 'https://dead.test/i.m3u8']], f);
     expect(ranked[0]).toEqual(['https://good.test/i.m3u8', 'https://poor.test/i.m3u8', 'https://slow.test/i.m3u8', 'https://dead.test/i.m3u8']);
   });
+  it('times three segments and judges a source by its worst one', async () => {
+    const f = fakeFetch({
+      'https://flaky.test/i.m3u8': { body: media(6, 1) },
+      'https://flaky.test/s4.ts': { body: seg(60_000) },
+      'https://flaky.test/s3.ts': { body: seg(60_000), delay: 1300 }, // one segment slower than it plays
+      'https://flaky.test/s2.ts': { body: seg(60_000) },
+    });
+    const m = await measureStream('https://flaky.test/i.m3u8', f);
+    expect(m.samples).toBe(3);
+    expect(m.ratio).toBeGreaterThan(1);
+  });
+  it('prefers a steady source with headroom over a slightly higher but marginal one', () => {
+    const steady = { ok: true, kbps: 950, ratio: 0.29, hevc: false, height: 540, https: true };
+    const marginal = { ok: true, kbps: 1100, ratio: 0.75, hevc: false, height: 720, https: true };
+    expect(streamScore(steady)).toBeGreaterThan(streamScore(marginal));
+    // with 2x headroom or more, the better picture still wins
+    expect(streamScore({ ...marginal, ratio: 0.45 })).toBeGreaterThan(streamScore({ ...steady, kbps: 600 }));
+  });
   it('scores HEVC below equal H.264, and leaves single-stream channels alone', async () => {
     const base = { ok: true, kbps: 1000, ratio: 0.2, hevc: false, height: 1080, https: true };
     expect(streamScore({ ...base, hevc: true })).toBeLessThan(streamScore(base));
