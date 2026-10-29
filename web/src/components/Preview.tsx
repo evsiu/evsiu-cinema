@@ -844,7 +844,7 @@ export function tileDwell(el: HTMLElement | null, t: TitleSummary, byFocus = fal
   if (!el) return;
   // the browser's synthetic pointermove after a scroll (the mouse resting while the D-pad scrolls the rows) is not a
   // hover: it must not replace the focused card's dwell
-  if (!byFocus && !pointerReallyMoved) return;
+  if (!byFocus && (!pointerReallyMoved || !pointerIsMouse)) return; // touch has no hover: no dwell, no pre-buffer
   if (tileNow?.t.id === t.id) return;
   if (tilePending === t.id) {
     // a hover dwell counts stationary time: a pointer still travelling over the card starts it again
@@ -909,11 +909,13 @@ function tileScroll(): void {
 }
 let lastPointer = { x: -1, y: -1 };
 let pointerReallyMoved = false;
+let pointerIsMouse = true;
 let tileAutoplay = true;
 if (typeof window !== 'undefined') {
   window.addEventListener(
     'pointermove',
     (e) => {
+      pointerIsMouse = e.pointerType !== 'touch';
       pointerReallyMoved = e.clientX !== lastPointer.x || e.clientY !== lastPointer.y;
       lastPointer = { x: e.clientX, y: e.clientY };
     },

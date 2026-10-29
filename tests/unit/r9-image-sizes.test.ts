@@ -1,8 +1,18 @@
 // Round 9: the width the app asks the image proxy for is ≥ CSS px × DPR × the largest on-screen scale, rounded up to
 // one of the proxy's size classes (which must match server/src/images.ts).
-import { describe, expect, it } from 'vitest';
-import { IMAGE_WIDTHS, requestWidth } from '../../web/src/art/sizes';
+import { describe, expect, it, vi } from 'vitest';
+import { IMAGE_WIDTHS, measureWidth, requestWidth } from '../../web/src/art/sizes';
 import { readFileSync } from 'node:fs';
+
+describe('measureWidth (hover panel mid-"grow" animation)', () => {
+  it('uses the laid-out width, not the transformed rect: a panel animating from 0.5× asks for what it settles at', () => {
+    vi.stubGlobal('window', { innerWidth: 1920, devicePixelRatio: 1 });
+    const el = { offsetWidth: 432, offsetHeight: 243, getBoundingClientRect: () => ({ width: 216, height: 121.5 }), closest: () => null } as unknown as HTMLElement;
+    expect(measureWidth(el)).toBe(480); // 432 css px at 1x; the 216 px rect would have asked for 240
+    const noLayout = { offsetWidth: 0, offsetHeight: 0, getBoundingClientRect: () => ({ width: 300, height: 170 }), closest: () => null } as unknown as HTMLElement;
+    expect(measureWidth(noLayout)).toBe(320); // elements without layout fall back to the rect
+  });
+});
 
 describe('requestWidth', () => {
   it('posters on a 3440×1440 screen (302 px at a 22 px rem, focus 1.10) ask for 384, not the old fixed 220', () => {
