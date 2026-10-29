@@ -32,7 +32,7 @@ if findmnt -t fuse.rclone -no TARGET "$MOUNT" > /dev/null 2>&1; then
 else
   bad "no rclone mount at $MOUNT (docker logs evsiu-rclone)"
 fi
-[ -d "$BASE/rclone-cache" ] && info "VFS cache: $(du -sh "$BASE/rclone-cache" 2>/dev/null | cut -f1) used of 200G; apps pool free: $(df -h --output=avail "$BASE" | tail -1 | tr -d ' ')"
+[ -d "$BASE/rclone-cache" ] && info "VFS cache: $(du -sh "$BASE/rclone-cache" 2>/dev/null | cut -f1) used of 60G max; apps pool free: $(df -h --output=avail "$BASE" | tail -1 | tr -d ' ')"
 if [ -d "$MEDIA/.altmount" ]; then
   for d in movies tv; do
     [ -d "$MEDIA/$d" ] || continue

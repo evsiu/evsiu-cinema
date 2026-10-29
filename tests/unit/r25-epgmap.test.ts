@@ -69,3 +69,13 @@ describe('logo choice', () => {
     expect(m.get('bbcnews')).toContain('bbc-news-uk.png');
   });
 });
+
+describe('guide artwork', () => {
+  it('drops programme <icon>/<image> (Jellyfin would download each into its image cache) and keeps the rest', () => {
+    const x = `<tv><channel id="a"><display-name>CNN</display-name></channel><programme start="20261027090000 +0000" stop="20261027100000 +0000" channel="a"><title>T</title><desc>D</desc><icon src="http://x/p.jpg"/><image type="poster">http://x/q.jpg</image><category>news</category></programme></tv>`;
+    const g = mergeGuides([x], [{ id: 'CNN.us', name: 'CNN' }], NOW);
+    expect(g.programmes).toBe(1);
+    expect(g.xml).not.toMatch(/icon|image|http:\/\/x/);
+    expect(g.xml).toContain('<title>T</title><desc>D</desc><category>news</category>');
+  });
+});

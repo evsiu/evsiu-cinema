@@ -2,7 +2,7 @@
 # evsiu on-demand layer for TrueNAS SCALE 25.10 — AltMount (Usenet → WebDAV, SABnzbd API), an rclone FUSE mount of it,
 # FlareSolverr, Maintainerr and Cleanuparr as the TrueNAS custom app "evsiu-ondemand", then Radarr / Sonarr / Prowlarr /
 # qBittorrent / Cleanuparr / Maintainerr configured through their APIs. Nothing new is stored permanently: a title in
-# the library is a symlink into the mount, played straight from Usenet through rclone's 200 GB NVMe cache.
+# the library is a symlink into the mount, played straight from Usenet through rclone's bounded (60 GB, 12 h) NVMe cache.
 #
 # Run as root in System → Shell (after `sudo -i`, then `bash`). Copy this file into \\192.168.12.90\backups\incoming
 # under a NEW name each revision (OneDrive keeps stale copies of reused names), e.g. ondemand-install-r1.sh:
@@ -1435,7 +1435,7 @@ cat <<EOF
   Maintainerr      http://$LAN:$MT_PORT
   Cleanuparr       http://$LAN:$CL_PORT   (user $(getkey CLEANUPARR_USER "$ENVF"), password in $ENVF)
   FlareSolverr     http://$LAN:$FS_PORT
-  Mount            $MOUNT   (VFS cache $CACHE, max 200G / 48h)
+  Mount            $MOUNT   (VFS cache $CACHE, max 60G / 12h)
 
   evsiu-cinema reads (install.sh r6 sets these; non-secret):
     RCLONE_MOUNT_ROOT=$MOUNT

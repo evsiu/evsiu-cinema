@@ -34,6 +34,10 @@ export function xmltvTime(s: string): number {
 export interface GuideSource { xml: string }
 
 /** Streaming merge: feed XMLTV documents one at a time (each can be 100 MB of text) and keep only the matched part. */
+/** programme artwork (<icon>, <image>): the app never shows it, and Jellyfin downloads every one into its image cache
+ *  (13k files, ~10 GB a day measured on the NAS), so it is dropped from the guide we publish. */
+const ARTWORK = /<(icon|image)\b[^>]*?(\/>|>[\s\S]*?<\/\1>)/g;
+
 export class GuideMerger {
   private want = new Map<string, EpgChannelRef[]>();
   private taken = new Map<string, { id: string; west: boolean }>(); // our id -> chosen xmltv id
@@ -77,7 +81,7 @@ export class GuideMerger {
         const key = `${t.id}|${st}`;
         if (this.seen.has(key)) continue;
         this.seen.add(key);
-        (this.progs.get(t.id) ?? this.progs.set(t.id, []).get(t.id)!).push(`<programme ${attrs.replace(/channel="[^"]*"/, `channel="${escAttr(t.id)}"`)}>${m[2]}</programme>`);
+        (this.progs.get(t.id) ?? this.progs.set(t.id, []).get(t.id)!).push(`<programme ${attrs.replace(/channel="[^"]*"/, `channel="${escAttr(t.id)}"`)}>${m[2]!.replace(ARTWORK, '')}</programme>`);
       }
     }
   }
