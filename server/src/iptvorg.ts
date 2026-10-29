@@ -455,6 +455,14 @@ export class IptvOrg {
         try {
           const rk = await rankStreams(cands, this.hf, { cache: this.rankCache, budgetMs: 8 * 60_000, first: new Set(pool.flatMap((e, i) => (PRIORITY.test(e.name) ? [i] : []))) });
           cands.splice(0, cands.length, ...rk.ranked);
+          // a pinned source that measured steady wins over a higher-scored but flaky one: pauses were the complaint
+          for (const [i, e] of pool.entries()) {
+            const pin = PINNED_STREAMS.find((x) => x.id === e.id);
+            const c = cands[i];
+            if (!pin || !c || c[0] === pin.url || !c.includes(pin.url)) continue;
+            const top = rk.scores.get(c[0]!) ?? 0;
+            if ((rk.scores.get(pin.url) ?? 0) >= top * 0.5) c.splice(0, c.length, pin.url, ...c.filter((u) => u !== pin.url));
+          }
           this.saveRank();
           this.log(`iptv: ranked ${cands.filter((c) => c.length > 1).length} multi-stream channels (${rk.measured} segments measured)`);
         } catch (e) { this.log(`iptv: ranking skipped: ${(e as Error).message}`); }
