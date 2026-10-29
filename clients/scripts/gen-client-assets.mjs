@@ -32,7 +32,8 @@ const jost = fonts[0][1];
 const icon = (size) => sharp(svg, { density: Math.max(72, Math.ceil((72 * size) / 512) * 2) }).resize(size, size).png();
 
 // ---- Android launcher icons: Fire TV's home row draws THIS square icon (not the banner) on the app tile and pads it
-// with a colour sampled from it, so it is solid black with the stamp and "media" centred ----
+// with its own colour; custom/sideloaded apps cannot fill the tile, so the icon is TRANSPARENT (stamp + "media" only) and the
+// tile colour shows through seamlessly ----
 async function launcherIcon(size) {
   const m = Math.round(size * 0.5);
   const word = await sharp({ text: { text: `<span foreground="#FBF7F2">media</span>`, font: 'Jost Medium', fontfile: jost, rgba: true, dpi: Math.round((size / 180) * 150) } }).png().toBuffer();
@@ -40,7 +41,7 @@ async function launcherIcon(size) {
   const gap = Math.round(size * 0.06);
   const top = Math.round((size - (m + gap + wm.height)) / 2);
   const markR = await sharp(readFileSync(join(root, 'web/public/icons/seal-mark.svg')), { density: 300 }).resize(m, m).png().toBuffer();
-  return sharp({ create: { width: size, height: size, channels: 3, background: '#000000' } })
+  return sharp({ create: { width: size, height: size, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
     .composite([
       { input: markR, left: Math.round((size - m) / 2), top },
       { input: word, left: Math.round((size - wm.width) / 2), top: top + m + gap },
