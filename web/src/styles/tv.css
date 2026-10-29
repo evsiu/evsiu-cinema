@@ -45,3 +45,9 @@ html.native-tv .trailer-preview.tp-out,
 html.native-tv .trailer-preview.tp-hidden { opacity: 1 !important; transition: none !important; visibility: hidden; }
 html.native-tv .trailer-preview.tp-on { visibility: visible; }
 html.native-tv .tp-video { background: transparent !important; }
+
+/* Smoothness (TV / glass-lite): the ambient glow's colour used to cross-fade over 1.4 s through three registered custom
+   properties, which re-rasterised three screen-sized radial gradients on EVERY frame after each focus change (measured
+   with a Chrome trace on a 4x-throttled Tizen profile: RasterTask 3.3-3.9 s -> ~1.9 s over 18 key presses). On glass-lite the
+   glow just takes the new colours at once; the backdrop image still cross-fades on the compositor. */
+html.glass-lite .page-backdrop { transition: none; }
