@@ -8,7 +8,8 @@
 # through Radarr / Sonarr, which delete the whole title folder, subtitles included. This script catches what that can't:
 #   1. subtitle files (.srt .ass .ssa .sub .idx .vtt) whose video is gone (Bazarr writes them next to the symlink)
 #   2. empty folders left behind under movies/ and tv/
-#   3. broken symlinks are only REPORTED (Radarr / Sonarr own them; moving one would make them fetch the title again)
+#   3. recording folders with no video left (Jellyfin keeps .nfo files after a recording is deleted)
+#   4. broken symlinks are only REPORTED (Radarr / Sonarr own them; moving one would make them fetch the title again)
 # Nothing is deleted straight away: orphans move to <media>/.tidy-trash/<date>/ and that trash is emptied after 14 days.
 set -uo pipefail
 APPLY=0; case "${1:-}" in --apply) APPLY=1;; "") ;; *) echo "use no argument (dry run) or --apply"; exit 64;; esac
@@ -16,6 +17,7 @@ export APPLY
 export MEDIA=${MEDIA:-/mnt/tank/media}
 export TRASH_DAYS=${TRASH_DAYS:-14}
 export MIN_AGE_H=${MIN_AGE_H:-24}
+export RECORDINGS=${RECORDINGS:-/mnt/apps/appdata/jellyfin/data/livetv/recordings}
 python3 - <<'PY'
 import os, shutil, sys, time
 
@@ -79,6 +81,22 @@ for root in roots:
                     except OSError:
                         pass
 
+rec = os.environ.get("RECORDINGS", "")
+recs = 0
+if rec and os.path.isdir(rec):
+    for name in sorted(os.listdir(rec)):
+        d = os.path.join(rec, name)
+        if not os.path.isdir(d) or not old_enough(d):
+            continue
+        has_video = any(f.lower().endswith(VID) for _, _, fs in os.walk(d) for f in fs)
+        if not has_video:
+            recs += 1
+            print(("MOVE " if apply_ else "would move ") + "recordings/" + name + "  (no recording left in it)")
+            if apply_:
+                dest = os.path.join(trash, "recordings", name)
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                shutil.move(d, dest)
+
 purged = 0
 tr = os.path.join(media, ".tidy-trash")
 if os.path.isdir(tr):
@@ -94,5 +112,5 @@ if os.path.isdir(tr):
             if apply_:
                 shutil.rmtree(p, ignore_errors=True)
 
-print(f"tidy {'APPLIED' if apply_ else 'dry run'}: {orphans} orphan subtitle file(s), {empty} empty folder(s), {broken} broken symlink(s) reported, {purged} old trash folder(s) purged")
+print(f"tidy {'APPLIED' if apply_ else 'dry run'}: {orphans} orphan subtitle file(s), {empty} empty folder(s), {recs} empty recording folder(s), {broken} broken symlink(s) reported, {purged} old trash folder(s) purged")
 PY
