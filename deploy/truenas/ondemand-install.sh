@@ -1180,7 +1180,7 @@ services:
         --allow-other --allow-non-empty --links --use-cookies
         --uid 568 --gid 568 --umask 002
         --vfs-cache-mode full --cache-dir /cache
-        --vfs-cache-max-size 60G --vfs-cache-max-age 12h --vfs-cache-min-free-space 20G
+        --vfs-cache-max-size 30G --vfs-cache-max-age 3h --vfs-cache-min-free-space 20G
         --vfs-read-chunk-size 32M --buffer-size 64M --vfs-read-ahead 256M
         --dir-cache-time 10s --poll-interval 0
         --log-level INFO
