@@ -37,17 +37,39 @@ export function channelSource(number: string | null | undefined, tunerHint?: str
   return /^\d+\.\d+$/.test(number ?? '') ? 'antenna' : 'streaming';
 }
 
-export function programFrom(p: BaseItemDto): LiveProgram {
+/** "2026-10-29T15:00:00.0000000Z" -> "2026-10-29T15:00:00Z": same instant, 5 bytes less, x ~10k programmes */
+const shortTime = (t: string | null | undefined): string => (t ?? '').replace(/\.0+Z$/, 'Z');
+
+/**
+ * One guide cell. The guide is ~10k of these, so the payload is the page-load cost: false flags are omitted (every flag
+ * is optional and read as truthy) and `overview` is left out unless asked for: it was a third of the bytes and is only
+ * shown for the one focused / opened programme, which fetches it on demand (GET /api/live/program/:id).
+ */
+export function programFrom(p: BaseItemDto, withOverview = false): LiveProgram {
   const ep = p.EpisodeTitle ? `${p.ParentIndexNumber && p.IndexNumber ? `S${p.ParentIndexNumber} · E${p.IndexNumber} · ` : ''}${p.EpisodeTitle}` : undefined;
   return {
-    id: p.Id!, title: p.Name ?? '', start: p.StartDate ?? '', end: p.EndDate ?? '', genre: p.Genres?.[0] ?? undefined, episode: ep, overview: p.Overview ?? undefined,
-    isSports: !!p.IsSports, isNews: !!p.IsNews, isKids: !!p.IsKids, isMovie: !!p.IsMovie, isNew: !!p.IsPremiere || (p.IsSeries === true && p.IsRepeat === false),
+    id: p.Id!, title: p.Name ?? '', start: shortTime(p.StartDate), end: shortTime(p.EndDate), genre: p.Genres?.[0] ?? undefined, episode: ep,
+    ...(withOverview && p.Overview ? { overview: p.Overview } : {}),
+    ...(p.IsSports ? { isSports: true } : {}), ...(p.IsNews ? { isNews: true } : {}), ...(p.IsKids ? { isKids: true } : {}), ...(p.IsMovie ? { isMovie: true } : {}),
+    ...(p.IsPremiere || (p.IsSeries === true && p.IsRepeat === false) ? { isNew: true } : {}),
     seriesId: p.SeriesId ?? undefined, timerId: p.TimerId ?? undefined, seriesTimerId: p.SeriesTimerId ?? undefined,
   };
 }
 
 export class LiveTvService {
+  /** programme id -> overview, filled as the guide loads (ids are global; bounded) so the lazy endpoint costs no upstream call */
+  private overviews = new Map<string, string>();
+  private assembled = new Map<string, { channels: unknown; progs: unknown; out: LiveChannel[] }>();
+
   constructor(private jf: JellyfinAdapter, private cache: SwrCache, private now: () => number = Date.now) {}
+
+  /** the synopsis of one guide programme (the guide itself ships without them); '' when unknown */
+  async overview(s: LiveSession, programId: string): Promise<string> {
+    const hit = this.overviews.get(programId);
+    if (hit !== undefined) return hit;
+    await this.guide(s, 24).catch(() => []);
+    return this.overviews.get(programId) ?? '';
+  }
 
   /** Channels + guide: from 30 min before the current half hour, `hours` long. */
   async guide(s: LiveSession, hours = 24): Promise<LiveChannel[]> {
@@ -68,11 +90,26 @@ export class LiveTvService {
       })).data.Items ?? [],
     );
     const byChannel = new Map<string, LiveProgram[]>();
-    for (const p of progs) if (p.ChannelId) byChannel.set(p.ChannelId, [...(byChannel.get(p.ChannelId) ?? []), programFrom(p)]);
-    return channels.map((c, i) => ({
+    if (this.overviews.size > 60_000) this.overviews.clear();
+    for (const p of progs) {
+      if (!p.ChannelId) continue;
+      if (p.Id && p.Overview) this.overviews.set(p.Id, p.Overview);
+      const list = byChannel.get(p.ChannelId);
+      if (list) list.push(programFrom(p));
+      else byChannel.set(p.ChannelId, [programFrom(p)]);
+    }
+    // same inputs (the SWR cache hands back the same arrays) -> the same assembled guide, so everything downstream that
+    // keys on its identity (the serialised /api/live body, its ETag, its brotli) is reused instead of rebuilt per request
+    const memoKey = `${s.userId}:${hours <= 0 ? 0 : `${start}:${end}`}`;
+    const memo = this.assembled.get(memoKey);
+    if (memo && memo.channels === channels && memo.progs === progs) return memo.out;
+    const out = channels.map((c, i) => ({
       id: `jf-${c.Id}`, number: c.ChannelNumber ?? String(i + 1), name: c.Name ?? '', logoSeed: c.Id ?? '', logo: jfImg(c.Id, 'Primary', c.ImageTags?.Primary, 240),
       source: channelSource(c.ChannelNumber), favorite: !!c.UserData?.IsFavorite, hd: !!c.IsHD, programs: byChannel.get(c.Id!) ?? [],
     }));
+    if (this.assembled.size >= 24) this.assembled.delete(this.assembled.keys().next().value as string);
+    this.assembled.set(memoKey, { channels, progs, out });
+    return out;
   }
 
   async favorite(s: LiveSession, channelId: string, on: boolean): Promise<void> {

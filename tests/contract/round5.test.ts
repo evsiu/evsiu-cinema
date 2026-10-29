@@ -306,6 +306,14 @@ describe('Live TV', () => {
     expect(guide[2].source).toBe('streaming');
     expect(guide[1].favorite).toBe(true);
     expect(guide[0].programs.length).toBeGreaterThan(8);
+    // page-load budget: the guide ships without synopses / false flags; a synopsis is fetched on demand; a revalidation is a 304
+    expect(JSON.stringify(guide)).not.toMatch(/"overview"|"is(Sports|News|Kids|Movie|New)":false/);
+    const ov = await app.inject({ method: 'GET', url: `/api/live/program/${guide[0].programs[0].id}`, headers: H() });
+    expect(ov.statusCode).toBe(200);
+    expect(typeof ov.json().overview).toBe('string');
+    const first = await app.inject({ method: 'GET', url: '/api/live?hours=6', headers: H() });
+    const again = await app.inject({ method: 'GET', url: '/api/live?hours=6', headers: { ...H(), 'if-none-match': String(first.headers.etag) } });
+    expect(again.statusCode).toBe(304);
     const n = fakes.calls.length;
     await app.inject({ method: 'POST', url: '/api/live/favorite', headers: H(), payload: { channelId: guide[0].id, on: true } });
     expect(find(since(n), 'jellyfin', 'POST', `/UserFavoriteItems/${J.CHANNEL_IDS.desert3}`)).toHaveLength(1);

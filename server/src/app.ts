@@ -77,6 +77,31 @@ export class CompressedCache {
   }
 }
 
+/**
+ * Remembers a derived value for the few big strings (> 200 KB) the app keeps re-sending: JS strings hash once and compare
+ * by pointer first, so a cached body found again costs a lookup, not a pass over megabytes. Small LRU.
+ */
+export class BigMemo<V> {
+  private m = new Map<string, V>();
+  constructor(private max = 8, private min = 200_000) {}
+  get(k: string): V | undefined {
+    if (k.length < this.min) return undefined;
+    const v = this.m.get(k);
+    if (v !== undefined) {
+      this.m.delete(k);
+      this.m.set(k, v);
+    }
+    return v;
+  }
+  set(k: string, v: V): V {
+    if (k.length >= this.min) {
+      if (this.m.size >= this.max) this.m.delete(this.m.keys().next().value as string);
+      this.m.set(k, v);
+    }
+    return v;
+  }
+}
+
 export interface AppDeps {
   fetchImpl?: typeof fetch;
   warmer?: Warmer;
@@ -244,9 +269,10 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   // ETags on API JSON (registered last so it hashes the final payload, after BlurHash annotation): unchanged home/title payloads cost a 304, not a re-download
   // round 9: the compressed body is cached by ETag, so a snapshot served to many requests is compressed once
   const packed = new CompressedCache(cfg.mode === 'live' ? 64 : 0);
+  const tagOf = new BigMemo<string>();
   app.addHook('onSend', async (req, reply, payload) => {
     if (req.method !== 'GET' || typeof payload !== 'string' || !req.url.startsWith('/api/') || reply.statusCode !== 200) return payload;
-    const tag = `W/"${createHash('sha1').update(payload).digest('base64url').slice(0, 27)}"`;
+    const tag = tagOf.get(payload) ?? tagOf.set(payload, `W/"${createHash('sha1').update(payload).digest('base64url').slice(0, 27)}"`);
     reply.header('ETag', tag).header('Cache-Control', 'private, no-cache');
     if (req.headers['if-none-match'] === tag) {
       reply.code(304);
@@ -515,6 +541,14 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     return reply.header('content-length', ad.bytes).send(openAd(ad.path));
   });
   const f1 = new F1Source(new SwrCache(), egress);
+  if (process.env.NODE_ENV !== 'test') {
+    // the season fold is ~3 s cold (40 rounds of results): warm it at boot and keep it fresh, so the F1 page never pays it
+    const warmF1 = () => void f1.season().catch(() => {});
+    setTimeout(warmF1, 5_000).unref();
+    const t = setInterval(warmF1, 9 * 60_000);
+    t.unref();
+    app.addHook('onClose', async () => clearInterval(t));
+  }
   app.get(API.sportsF1, async (req) => {
     if (!sportsOk(req)) throw new HttpError(403, 'Not available on this profile');
     return f1.season().catch(() => { throw new HttpError(502, 'Formula 1 data is unavailable right now'); });
@@ -529,11 +563,26 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (!leagueById(l)) throw new HttpError(400, 'Unknown league');
     return sportsOk(req) ? espn.news(l).catch(() => []) : [];
   });
-  app.get<{ Querystring: { hours?: string } }>(API.live, async (req) => {
-    const g = await catalog.live(session(req), Math.min(48, Math.max(0, Number(req.query.hours ?? 24))));
+  // The guide is the heaviest payload (hundreds of channels x a day of programmes). Serialised once per assembled guide
+  // (the livetv service hands back the same array while its caches are warm) and re-sent as the SAME string, so the
+  // sign / BlurHash / ETag / brotli hooks below find it in their memo and a revalidation is a 304 that costs ~nothing.
+  const liveBody = new Map<string, { ref: unknown; at: number; body: string }>();
+  app.get<{ Querystring: { hours?: string } }>(API.live, async (req, reply) => {
+    const s = session(req);
+    const hours = Math.min(48, Math.max(0, Number(req.query.hours ?? 24)));
+    const g = await catalog.live(s, hours);
+    const key = `${s.userId}:${hours}`;
+    const hit = liveBody.get(key);
+    if (hit && hit.ref === g && Date.now() - hit.at < 30_000) return reply.type('application/json; charset=utf-8').send(hit.body);
     const org = (app as unknown as { iptvOrg?: IptvOrg }).iptvOrg;
-    return org ? g.map((c) => { const grp = org.groupOf(c.name); return grp ? { ...c, group: grp } : c; }) : g;
+    const out = org ? g.map((c) => { const grp = org.groupOf(c.name); return grp ? { ...c, group: grp } : c; }) : g;
+    const body = JSON.stringify(out);
+    if (liveBody.size >= 32) liveBody.delete(liveBody.keys().next().value as string);
+    liveBody.set(key, { ref: g, at: Date.now(), body });
+    return reply.type('application/json; charset=utf-8').send(body);
   });
+  /** one programme's synopsis, on demand (the guide omits them) */
+  app.get<{ Params: { id: string } }>('/api/live/program/:id', async (req) => ({ overview: await catalog.liveOverview(session(req), req.params.id) }));
   app.get(API.myList, async (req) => catalog.myList(session(req)));
   app.post<{ Body: MyListRequest }>(API.myList, async (req) => ({ ok: true, via: await catalog.setMyList(session(req), req.body.titleId, !!req.body.on) }));
   app.post<{ Body: { titleId: string; rating: Rating | null } }>(API.rate, async (req) => {
@@ -743,7 +792,15 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       .send(img.body);
   });
   // Sign proxied image URLs in API JSON, then attach BlurHash placeholders once known
-  app.addHook('onSend', async (req, _reply, payload) => (typeof payload === 'string' && req.url.startsWith('/api/') && payload.includes('/api/img?src=') ? annotateBlurhash(signImageUrls(payload, signer), (src) => images.blurhash(src)) : payload));
+  // (big payloads, e.g. the Live guide, come back as the very same string while cached: remember what they signed to, so the
+  // regex pass over several MB runs once per snapshot, not once per request)
+  const signedBig = new BigMemo<string>();
+  app.addHook('onSend', async (req, _reply, payload) => {
+    if (typeof payload !== 'string' || !req.url.startsWith('/api/') || !payload.includes('/api/img?src=')) return payload;
+    const done = signedBig.get(payload);
+    if (done !== undefined) return done;
+    return signedBig.set(payload, annotateBlurhash(signImageUrls(payload, signer), (src) => images.blurhash(src)));
+  });
 
   // Media: /api/stream/<play token>/Videos/<item>/... → Jellyfin with the user's token in the Authorization header.
   // The play token is opaque, expires (8 h sliding) and is bound to one item; no session id or Jellyfin token in URLs.

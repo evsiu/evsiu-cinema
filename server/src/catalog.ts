@@ -1086,8 +1086,12 @@ export class LiveCatalog {
   }
 
   // ---------- sports & live ----------
-  async sports(s: Session): Promise<SportsEvent[]> {
-    if (s.profile.isKids) return [];
+  sports(s: Session): Promise<SportsEvent[]> {
+    if (s.profile.isKids) return Promise.resolve([]);
+    return this.jf.userCached(s.userId, 'sports-events', () => this.loadSports(s), 30_000);
+  }
+
+  private async loadSports(s: Session): Promise<SportsEvent[]> {
     // only items in a sports library (Sportarr's): genre tags would pull in scripted shows about sport
     const libs = await this.jf.sportsLibraries().catch(() => [] as string[]);
     const items = (
@@ -1108,6 +1112,11 @@ export class LiveCatalog {
     return this.liveTv.linkSports({ token: s.token, userId: s.userId, isKids: s.profile.isKids }, events).catch(() => events);
   }
 
+  /** one guide programme's synopsis (the guide payload leaves them out; the focused / opened cell asks) */
+  liveOverview(s: Session, programId: string): Promise<string> {
+    return this.liveTv.overview({ token: s.token, userId: s.userId, isKids: s.profile.isKids }, programId);
+  }
+
   /** the guide; Jellyfin's Live TV failing is a 502 "Live TV unavailable", not an empty list ("no channels") */
   async live(s: Session, hours = 24): Promise<LiveChannel[]> {
     try {
@@ -1119,7 +1128,12 @@ export class LiveCatalog {
   }
 
   // ---------- my list / ratings / continue ----------
-  async myList(s: Session): Promise<TitleSummary[]> {
+  myList(s: Session): Promise<TitleSummary[]> {
+    // 15 s per user; setMyList / touchHome / invalidateUser drop it, so a toggle is never stale
+    return this.jf.userCached(s.userId, 'mylist', () => this.loadMyList(s), 15_000);
+  }
+
+  private async loadMyList(s: Session): Promise<TitleSummary[]> {
     const favs = (await this.jf.favorites(s.token, s.userId)).map(fromJellyfin);
     let wl: TitleSummary[] = [];
     if (this.seerr && s.seerrUserId !== undefined) {

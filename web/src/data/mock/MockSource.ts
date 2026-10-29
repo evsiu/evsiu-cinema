@@ -672,6 +672,10 @@ export class MockSource implements CinemaSource {
     return this.guide().map((c) => ({ ...c, programs: c.programs.filter((p) => Date.parse(p.end) > from && Date.parse(p.start) < to) }));
   }
 
+  async getProgramOverview(programId: string): Promise<string> {
+    return this.guide().flatMap((c) => c.programs).find((p) => p.id === programId)?.overview ?? '';
+  }
+
   async setChannelFavorite(channelId: string, on: boolean): Promise<void> {
     await this.lat(40, 100);
     if (this.profile) this.dvr.setFavorite(this.profile.id, channelId, on);

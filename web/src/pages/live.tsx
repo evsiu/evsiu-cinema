@@ -17,6 +17,24 @@ import { Art, EmptyState, ErrorNote, Modal, ProgressBar, Spinner } from '../comp
 import { Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
 import '../styles/round5.css';
 
+/** synopses fetched so far (the guide payload omits them); a programme's text never changes */
+const overviews = new Map<string, string>();
+/** the focused programme's synopsis: the guide ships without them (a third of its bytes), so ask once the focus rests */
+function useOverview(p: LiveProgram | undefined, delay = 250): string | undefined {
+  const { source } = useApp();
+  const [, tick] = useState(0);
+  const id = p?.id;
+  const inline = p?.overview;
+  useEffect(() => {
+    if (!id || inline !== undefined || overviews.has(id)) return;
+    const t = setTimeout(() => {
+      void source.getProgramOverview(id).then((o) => { overviews.set(id, o); tick((n) => n + 1); }).catch(() => {});
+    }, delay);
+    return () => clearTimeout(t);
+  }, [id, inline, source, delay]);
+  return inline ?? (id ? overviews.get(id) : undefined);
+}
+
 const hhmm = (t: number | string) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 const isTv = () => typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv');
 const isPhone = () => typeof matchMedia !== 'undefined' && matchMedia('(max-width: 760px)').matches;
@@ -152,6 +170,7 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen }: { channel
   }, [channels.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const focused = channels[focus.row] ? channels[focus.row].programs[programIndexAt(channels[focus.row].programs, focus.t)] : undefined;
+  const focusedOv = useOverview(active ? focused : undefined);
 
   /** keep the focused programme in view */
   const reveal = useCallback(
@@ -278,7 +297,7 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen }: { channel
             {channels[focus.row].number} {channels[focus.row].name} · {hhmm(focused.start)} – {hhmm(focused.end)}
             {focused.episode ? ` · ${focused.episode}` : ''}
           </span>
-          {focused.overview && <span className="gd-ov">{focused.overview}</span>}
+          {focusedOv && <span className="gd-ov">{focusedOv}</span>}
         </div>
       )}
     </Focusable>
@@ -294,6 +313,7 @@ function ProgramSheet({ sel, onClose, onChanged }: { sel: { ch: LiveChannel; p: 
     if (sel) void source.getRecordings().then(setRec).catch(() => setRec(null));
   }, [sel, source]);
   useInitialFocus(sel ? 'SHEET-first' : null, [sel?.p.id]);
+  const sheetOv = useOverview(sel?.p, 0);
   if (!sel) return null;
   const { ch, p } = sel;
   const now = Date.now();
@@ -318,7 +338,7 @@ function ProgramSheet({ sel, onClose, onChanged }: { sel: { ch: LiveChannel; p: 
         {p.isNew ? ' · New' : ''}
       </p>
       {p.episode && <p>{p.episode}</p>}
-      {p.overview && <p className="muted">{p.overview}</p>}
+      {sheetOv && <p className="muted">{sheetOv}</p>}
       <FocusSection focusKey="SHEET-ACT" className="sheet-actions">
         {airing && (
           <Focusable focusKey={first === 'watch' ? 'SHEET-first' : undefined} className="btn btn-pill btn-primary" onEnter={() => nav(`/play/${encodeURIComponent(ch.id)}?channel=1`)} testId="sheet-watch">

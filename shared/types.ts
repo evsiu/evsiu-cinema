@@ -931,6 +931,8 @@ export interface CinemaSource {
   getAds(): Promise<AdInfo[]>;
   /** channels with their guide (default: from 30 min ago, 24 h) */
   getLiveGuide(opts?: { hours?: number }): Promise<LiveChannel[]>;
+  /** a guide programme's synopsis: the guide payload omits them (fetched for the focused / opened programme) */
+  getProgramOverview(programId: string): Promise<string>;
   setChannelFavorite(channelId: string, on: boolean): Promise<void>;
   /** record one airing, or every airing of its series */
   record(programId: string, series?: boolean): Promise<Timer | SeriesTimer>;
