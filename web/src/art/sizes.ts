@@ -26,3 +26,28 @@ export function displayScale(el: Element | null): number {
   if (card.classList.contains('poster-card') || card.classList.contains('top10-card')) return 1.1;
   return 1.08; // other focusable cards (episodes, people, genres) scale ≤ 1.08
 }
+
+/** root font size → how a `w` hint written for the 16 px rem of a 1080p screen scales on this one */
+const remScale = () => (typeof document === 'undefined' ? 1 : (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16);
+
+/**
+ * Width to request for an <img> (round 9): its laid-out CSS width × DPR × the largest scale it is shown at, rounded up
+ * to a proxy size class. Before layout (or when hidden) the `hint` (CSS px at a 16 px rem) scaled to this screen's rem,
+ * and for full-bleed art without a hint the viewport width.
+ */
+export function measureWidth(img: HTMLElement | null, hint?: number): number {
+  const r = img ? img.getBoundingClientRect() : null;
+  // laid-out size, not the transformed one: the hover panel mounts mid-"grow" animation at ~0.5× scale, and a rect
+  // measured then asked for an image half as wide as the box it ends up filling (the blurry hover card)
+  const lw = img?.offsetWidth ?? 0;
+  const lh = img?.offsetHeight ?? 0;
+  let css = lw > 1 ? lw : r && r.width > 1 ? r.width : hint ? hint * remScale() : typeof window !== 'undefined' ? window.innerWidth : 1920;
+  // a 16:9 backdrop cropped to cover a taller box (phone hero / title page) shows a slice of a wider image
+  if (r && r.width > 1 && img?.closest('.hero-art, .title-backdrop')) css = Math.max(css, ((lh > 1 ? lh : r.height) * 16) / 9);
+  // TV layouts (Fire TV WebView reports a DPR of 2 on a 4K stick): decode at 1x, no lift allowance, never above 1920 —
+  // a 3840 px backdrop per hero is what stalls a Fire Stick's decoder and GPU upload
+  const tv = typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv');
+  if (tv) return Math.min(1920, requestWidth(css, 1, 1));
+  return requestWidth(css, typeof window !== 'undefined' ? window.devicePixelRatio : 1, displayScale(img));
+}
+

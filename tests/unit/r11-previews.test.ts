@@ -41,7 +41,7 @@ describe('key validation and yt-dlp arguments', () => {
     expect(a).toContain('youtube:player_client=web_embedded');
     expect(a[a.indexOf('-f') + 1]).toBe('bv*[height<=1080][vcodec^=avc1]+ba[acodec^=mp4a]/b[height<=1080]');
     expect(a[a.indexOf('--js-runtimes') + 1]).toBe('node');
-    expect(CLIENTS.map((c) => c.name)).toEqual(['web_embedded', 'mweb']);
+    expect(CLIENTS.map((c) => c.name)).toEqual(['web_embedded', 'tv_embedded', 'mweb']);
     expect(() => ytdlpArgs('x; rm -rf /', CLIENTS[0])).toThrow();
   });
   it('the start offset skips the studio logos: min(10 s, 10 % of the trailer)', () => {
@@ -115,7 +115,7 @@ describe('PreviewResolver (fake yt-dlp)', () => {
     expect(x!.client).toBe('mweb');
     expect(x!.variants).toHaveLength(1);
     expect(x!.variants[0].height).toBe(360);
-    expect(calls()).toEqual(['web_embedded MwebOnly001', 'mweb MwebOnly001']);
+    expect(calls()).toEqual(['web_embedded MwebOnly001', 'tv_embedded MwebOnly001', 'mweb MwebOnly001']);
   });
   it('bot-check / unavailable everywhere → null, negative-cached for 1 h (no new yt-dlp runs)', async () => {
     let now = Date.now();
@@ -125,15 +125,40 @@ describe('PreviewResolver (fake yt-dlp)', () => {
     expect(r.failed('BotCheck001')).toBe('bot');
     expect(r.failed('GoneGone001')).toBe('unavailable');
     const n = calls().length;
-    expect(n).toBe(4); // two clients each
+    expect(n).toBe(6); // three clients each
     expect(await r.resolve('BotCheck001')).toBeNull();
     expect(calls()).toHaveLength(n);
     now += 61 * 60_000;
     expect(r.state('BotCheck001')).toBe('idle');
     await r.resolve('BotCheck001');
-    expect(calls()).toHaveLength(n + 2);
+    expect(calls()).toHaveLength(n + 3);
     expect(r.health().failures.bot).toBe(2);
     expect(r.health().lastError).toMatch(/^bot: ERROR/);
+  });
+  it('embedding disabled on web_embedded → tv_embedded answers with 1080p', async () => {
+    const r = new PreviewResolver({ bin: () => FAKE });
+    const x = await r.resolve('TvonlyKey01');
+    expect(x!.client).toBe('tv_embedded');
+    expect(x!.variants[0].height).toBe(1080);
+    expect(calls()).toEqual(['web_embedded TvonlyKey01', 'tv_embedded TvonlyKey01']);
+  });
+  it('a trailer that exists only in 360p is kept as the last resort (after every client was tried)', async () => {
+    const r = new PreviewResolver({ bin: () => FAKE });
+    const x = await r.resolve('LowResKey01');
+    expect(x).not.toBeNull();
+    expect(x!.variants[0].height).toBe(360);
+    expect(r.state('LowResKey01')).toBe('ready');
+    expect(calls().map((c) => c.split(' ')[0])).toEqual(['web_embedded', 'tv_embedded', 'mweb']);
+  });
+  it('a high ask without a token waits for a refill that is near instead of being dropped', async () => {
+    const r = new PreviewResolver({ bin: () => FAKE, perHour: 3600 }); // burst 1080, refill 2520 / h ≈ 1.4 s a token
+    const bucket = (r as unknown as { bucket: TokenBucket }).bucket;
+    while (bucket.take()) { /* drain */ }
+    const t0 = Date.now();
+    const x = await r.resolve('WaitForTok1', 'high');
+    expect(x).not.toBeNull();
+    expect(Date.now() - t0).toBeGreaterThan(300);
+    expect(r.health().failures.limited ?? 0).toBe(0);
   });
   it('a crash is retried after 5 min, not 1 h', async () => {
     let now = Date.now();
@@ -157,48 +182,48 @@ describe('PreviewResolver (fake yt-dlp)', () => {
     await r.resolve('Official001');
     expect(calls()).toHaveLength(2);
   });
-  it('never more than 2 yt-dlp runs at once', async () => {
+  it('never more than 3 yt-dlp runs at once', async () => {
     process.env.FAKE_YTDLP_DELAY_MS = '300';
     const r = new PreviewResolver({ bin: () => FAKE });
     const keys = ['Concurrent1', 'Concurrent2', 'Concurrent3', 'Concurrent4', 'Concurrent5'];
     const t0 = Date.now();
     const out = await Promise.all(keys.map((k) => r.resolve(k)));
     expect(out.every((x) => x && x.variants.length === 2)).toBe(true);
-    expect(r.health().maxRunning).toBe(2);
-    // 5 runs of ≥ 300 ms, 2 at a time: at least 3 rounds
-    expect(Date.now() - t0).toBeGreaterThanOrEqual(900);
+    expect(r.health().maxRunning).toBe(3);
+    // 5 runs of ≥ 300 ms, 3 at a time: at least 2 rounds
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(600);
   });
-  it('token bucket: ≤ 120 / hour (24 at once, 96 / h refill); interactive asks beyond it get null at once', async () => {
+  it('token bucket: ≤ 120 / hour (36 at once, 84 / h refill); interactive asks beyond it get null at once', async () => {
     let now = 0;
     const b = new TokenBucket(120, () => now);
     let n = 0;
     while (b.take()) n++;
-    expect(n).toBe(24);
-    now += 15 * 60_000; // a quarter hour refills 24
+    expect(n).toBe(36);
+    now += 15 * 60_000; // a quarter hour refills 21
     n = 0;
     while (b.take()) n++;
-    expect(n).toBe(24);
-    // over a full hour from empty: 96 more, so any hour sees ≤ 120
+    expect(n).toBe(21);
+    // over a full hour from empty: 84 more, so any hour sees ≤ 120
     now += 60 * 60_000;
     n = 0;
     while (b.take()) n++;
-    expect(n).toBe(24); // capped at the burst
-    const r = new PreviewResolver({ bin: () => FAKE, perHour: 5 }); // burst 1
+    expect(n).toBe(36); // capped at the burst
+    const r = new PreviewResolver({ bin: () => FAKE, perHour: 3 }); // burst 1
     expect(await r.resolve('RateLimit01')).not.toBeNull();
     expect(await r.resolve('RateLimit02')).toBeNull();
     expect(r.health().failures.limited).toBe(1);
     expect(calls()).toHaveLength(1);
   });
   it('background (low) jobs keep a reserve for people hovering and queue behind them', async () => {
-    const r = new PreviewResolver({ bin: () => FAKE, perHour: 20, maxConcurrent: 5 }); // burst 4, reserve 1 for low
-    const low = ['LowPrio0001', 'LowPrio0002', 'LowPrio0003', 'LowPrio0004'].map((k) => r.resolve(k, 'low'));
+    const r = new PreviewResolver({ bin: () => FAKE, perHour: 20, maxConcurrent: 5 }); // burst 6, reserve 2 for low
+    const low = ['LowPrio0001', 'LowPrio0002', 'LowPrio0003', 'LowPrio0004', 'LowPrio0005'].map((k) => r.resolve(k, 'low'));
     await new Promise((res) => setTimeout(res, 50));
-    // 3 low jobs may run (4 tokens − 1 reserve); the 4th waits for a refill — a high ask still gets the reserve
+    // 4 low jobs may run (6 tokens − 2 reserve); the 5th waits for a refill — a high ask still gets the reserve
     const high = await r.resolve('HighPrio001', 'high');
     expect(high).not.toBeNull();
-    await Promise.all(low.slice(0, 3));
-    expect(r.state('LowPrio0004')).toBe('pending');
-    expect(calls().filter((c) => c.includes('LowPrio'))).toHaveLength(3);
+    await Promise.all(low.slice(0, 4));
+    expect(r.state('LowPrio0005')).toBe('pending');
+    expect(calls().filter((c) => c.includes('LowPrio'))).toHaveLength(4);
   });
   it('a high ask for a queued background key moves it up', async () => {
     process.env.FAKE_YTDLP_DELAY_MS = '200';

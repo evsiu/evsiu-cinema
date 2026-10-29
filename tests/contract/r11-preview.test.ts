@@ -228,7 +228,7 @@ describe('GET /api/preview (server-direct trailer clips)', () => {
     expect(svc.health().warm.queued).toBeGreaterThan(0);
     expect(media.hits.n).toBe(before); // resolution only: no clip was muxed
     const h = (await app.inject({ method: 'GET', url: '/healthz' })).json();
-    expect(h.previews).toMatchObject({ enabled: true, ytdlp: { version: '2026.08.19', autoUpdate: false }, resolver: { perHour: 120 }, muxer: { max: 3 } });
+    expect(h.previews).toMatchObject({ enabled: true, ytdlp: { version: '2026.08.19', autoUpdate: false }, resolver: { perHour: 300 }, muxer: { max: 3 } });
     expect(JSON.stringify(h.previews)).not.toContain('googlevideo');
   });
 

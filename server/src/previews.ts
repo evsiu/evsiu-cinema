@@ -63,6 +63,9 @@ export type FailKind = 'bot' | 'unavailable' | 'error' | 'timeout' | 'limited';
 /** the player clients tried in order: web_embedded gives 1080p avc + AAC from this NAS's CGNAT IP; mweb only 360p */
 export const CLIENTS: { name: string; format: string }[] = [
   { name: 'web_embedded', format: 'bv*[height<=1080][vcodec^=avc1]+ba[acodec^=mp4a]/b[height<=1080]' },
+  // a trailer whose owner disabled embedding ("Playback on other websites has been disabled") fails web_embedded but plays
+  // here at full height (measured 2026-10-29: Runner 1080p via tv_embedded, unavailable via web_embedded)
+  { name: 'tv_embedded', format: 'bv*[height<=1080][vcodec^=avc1]+ba[acodec^=mp4a]/b[height<=1080]' },
   { name: 'mweb', format: '18/b[height<=360]' },
 ];
 
@@ -151,7 +154,7 @@ export class TokenBucket {
   readonly capacity: number;
   private readonly perMs: number;
   constructor(perHour: number, private now: () => number = Date.now) {
-    this.capacity = Math.max(1, Math.round(perHour * 0.2));
+    this.capacity = Math.max(1, Math.round(perHour * 0.3));
     this.perMs = Math.max(0, perHour - this.capacity) / 3600_000;
     this.tokens = this.capacity;
     this.last = now();
@@ -217,7 +220,7 @@ export class PreviewResolver {
   private readonly o: Required<Omit<ResolverOptions, 'cacheDir' | 'log'>> & Pick<ResolverOptions, 'cacheDir' | 'log'>;
   constructor(o: ResolverOptions) {
     const given = Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as ResolverOptions;
-    this.o = { run: execRunner, maxConcurrent: 2, perHour: 120, negativeMs: 3600_000, retryMs: 5 * 60_000, timeoutMs: 45_000, marginMs: 10 * 60_000, now: Date.now, ...given };
+    this.o = { run: execRunner, maxConcurrent: 3, perHour: 300, negativeMs: 3600_000, retryMs: 5 * 60_000, timeoutMs: 45_000, marginMs: 10 * 60_000, now: Date.now, ...given };
     this.bucket = new TokenBucket(this.o.perHour, this.o.now);
   }
   /** a usable resolution (not within 10 min of expiry) */
@@ -281,6 +284,13 @@ export class PreviewResolver {
       // background warming leaves a quarter of the bucket for people hovering right now
       const reserve = job.prio === 'low' ? Math.ceil(this.bucket.capacity / 4) : 0;
       if (!this.bucket.take(reserve)) {
+        // a person is waiting: queue for the next token (up to 20 s) rather than dropping the ask
+        if (job.prio === 'high' && this.bucket.msUntil(1) <= 20_000) {
+          const ms = this.bucket.msUntil(1);
+          this.wake = setTimeout(() => this.pump(), Math.max(500, ms));
+          this.wake.unref?.();
+          return;
+        }
         if (job.prio === 'high') {
           this.queue.splice(i, 1);
           this.stats.failures.limited++;
@@ -311,11 +321,19 @@ export class PreviewResolver {
     this.stats.resolutions++;
     const kinds: FailKind[] = [];
     let lastErr = '';
+    let lowRes: ResolvedPreview | null = null;
     for (const client of CLIENTS) {
       const r = await this.o.run(this.o.bin(), ytdlpArgs(key, client, this.o.cacheDir), this.o.timeoutMs).catch((e: Error) => ({ code: 1, stdout: '', stderr: String(e?.message ?? e) }) as ExecResult);
       if (r.code === 0) {
         const res = parseResolution(key, client.name, r.stdout, this.o.now(), this.o.now() - t0);
-        if (res) {
+        // a result below the minimum height is kept only if no later client does better (a blurry clip is never played)
+        if (res && (res.variants[0]?.height ?? 0) < MIN_PREVIEW_HEIGHT && client !== CLIENTS[CLIENTS.length - 1]) {
+          if (!lowRes || (res.variants[0]?.height ?? 0) > (lowRes.variants[0]?.height ?? 0)) lowRes = res;
+          continue;
+        }
+        const best = res && lowRes && (lowRes.variants[0]?.height ?? 0) > (res.variants[0]?.height ?? 0) ? lowRes : res;
+        if (best) {
+          const res = best;
           this.cache.set(key, res);
           if (this.cache.size > 2000) this.cache.delete(this.cache.keys().next().value as string);
           this.negative.delete(key);
@@ -330,6 +348,12 @@ export class PreviewResolver {
         kinds.push(kind);
         lastErr = (r.stderr.split('\n').find((l) => /ERROR/.test(l)) ?? r.stderr).slice(0, 300);
       }
+    }
+    if (lowRes) {
+      this.cache.set(key, lowRes);
+      this.negative.delete(key);
+      this.stats.ok++;
+      return lowRes;
     }
     const kind: FailKind = kinds.includes('bot') ? 'bot' : kinds.includes('unavailable') ? 'unavailable' : kinds.includes('timeout') ? 'timeout' : 'error';
     this.stats.failures[kind]++;
@@ -705,8 +729,8 @@ export function previewConfigFromEnv(cacheDir: string, env: NodeJS.ProcessEnv = 
     ffmpeg: env.FFMPEG || 'ffmpeg',
     ramBytes: num(env.PREVIEW_RAM_MB, 160) * 1024 * 1024,
     maxMuxes: Math.max(1, num(env.PREVIEW_MAX_MUXES, 3)),
-    maxResolves: Math.max(1, num(env.PREVIEW_MAX_RESOLVES, 2)),
-    perHour: Math.max(1, num(env.PREVIEW_RESOLVE_PER_HOUR, 120)),
+    maxResolves: Math.max(1, num(env.PREVIEW_MAX_RESOLVES, 3)),
+    perHour: Math.max(1, num(env.PREVIEW_RESOLVE_PER_HOUR, 300)),
     autoUpdate: env.PREVIEW_YTDLP_AUTOUPDATE !== '0' && env.NODE_ENV !== 'test',
     clipSec: Math.max(5, Math.min(120, num(env.PREVIEW_CLIP_SEC, 60))),
     enabled: env.PREVIEWS !== 'off',
@@ -774,7 +798,9 @@ export class PreviewService {
     if (!isYouTubeKey(t.key)) return { kind: 'none' };
     // the main clip can't be opened (private / blocked / removed): the next one TMDB lists for the title
     let key = t.key;
-    if (this.resolver.state(key) === 'failed') key = (t.alts ?? []).find((k) => isYouTubeKey(k) && this.resolver.state(k) !== 'failed') ?? key;
+    // unusable = can't be opened, or only a blurry (< MIN_PREVIEW_HEIGHT) copy exists: try the next clip TMDB lists
+    const bad = (k: string) => this.resolver.state(k) === 'failed' || (this.resolver.get(k)?.variants[0]?.height ?? Infinity) < MIN_PREVIEW_HEIGHT;
+    if (bad(key)) key = (t.alts ?? []).find((k) => isYouTubeKey(k) && !bad(k)) ?? key;
     return { kind: 'youtube', key };
   }
   private keyCached(s: Session, kind: string, id: string): Promise<{ kind: 'youtube' | 'local' | 'none'; key?: string }> {
