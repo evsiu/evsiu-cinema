@@ -67,9 +67,18 @@ export const CLIENTS: { name: string; format: string }[] = [
 ];
 
 /** third-party hosts are reached only through the VPN proxy when EGRESS_PROXY is set (fails closed: no direct fallback) */
+/** Trailers are the exception: YouTube answers "sign in to confirm you're not a bot" to VPN datacenter IPs, so every
+ *  yt-dlp resolve failed behind gluetun. PREVIEW_PROXY overrides the proxy for trailer traffic only ('off' = this
+ *  host's own connection; unset = EGRESS_PROXY). googlevideo URLs are bound to the resolving IP, so the muxer's fetches
+ *  use the same route. Nothing but public trailer clips goes this way. */
+export const previewProxyUrl = (): string => {
+  const o = (process.env.PREVIEW_PROXY ?? '').trim();
+  const p = o || (process.env.EGRESS_PROXY ?? '').trim();
+  return p && p !== 'off' ? p : '';
+};
 const vpnProxy = (flag: string): string[] => {
-  const p = (process.env.EGRESS_PROXY ?? '').trim();
-  return p && p !== 'off' ? [flag, p] : [];
+  const p = previewProxyUrl();
+  return p ? [flag, p] : [];
 };
 
 export function ytdlpArgs(key: string, client: { name: string; format: string }, cacheDir?: string): string[] {
@@ -723,7 +732,7 @@ export class PreviewService {
   constructor(readonly cfg: PreviewConfig, private catalog: Pick<LiveCatalog, 'trailer'>, private log: (msg: string, detail?: Record<string, unknown>) => void = () => undefined, run?: Runner) {
     this.binary = new YtdlpBinary(cfg.bin, cfg.cachedBin, run);
     this.resolver = new PreviewResolver({ bin: () => this.binary.current, run, maxConcurrent: cfg.maxResolves, perHour: cfg.perHour, cacheDir: join(cfg.cachedBin, '..', '..', 'yt-dlp-cache'), log });
-    this.muxer = new PreviewMuxer({ ffmpeg: cfg.ffmpeg, maxMuxes: cfg.maxMuxes, ramBytes: cfg.ramBytes, clipSec: cfg.clipSec, relayFetch: process.env.EGRESS_PROXY && process.env.EGRESS_PROXY !== 'off' ? egressFetch(process.env.EGRESS_PROXY) : undefined }, (ck, err, bytes) => {
+    this.muxer = new PreviewMuxer({ ffmpeg: cfg.ffmpeg, maxMuxes: cfg.maxMuxes, ramBytes: cfg.ramBytes, clipSec: cfg.clipSec, relayFetch: previewProxyUrl() ? egressFetch(previewProxyUrl()) : undefined }, (ck, err, bytes) => {
       // nothing came out: the URLs are probably dead (expired / 403) → resolve again next time
       if (bytes === 0) {
         const key = ck.split(':')[0];

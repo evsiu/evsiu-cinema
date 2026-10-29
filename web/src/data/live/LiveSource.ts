@@ -534,7 +534,7 @@ export class LiveSource implements CinemaSource {
         timer = setTimeout(poll, pollBackoffMs(errors));
         return;
       }
-      interval = Math.min(10000, interval * 1.25);
+      interval = Math.min(4000, interval * 1.15);
       timer = setTimeout(poll, interval);
     };
     (async () => {

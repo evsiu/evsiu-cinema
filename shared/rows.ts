@@ -113,6 +113,10 @@ export function collectionRows(titles: TitleSummary[]): Row[] {
     .map(([name, ts]) => ({ id: `col-${name}`, title: name, layout: 'poster' as const, items: ts.sort((a, b) => a.year - b.year).map((t) => item(t)) }));
 }
 
+/** what is on the NAS right now (Jellyfin's latest additions): starts instantly, no request, no wait */
+export function readyRow(titles: TitleSummary[]): Row | null {
+  return titles.length ? { id: 'ready', title: 'Ready to play', layout: 'poster', items: titles.map((t) => item(t)) } : null;
+}
 export function myListRow(titles: TitleSummary[]): Row | null {
   return titles.length ? { id: 'mylist', title: 'My List', layout: 'poster', items: titles.map((t) => item(t)), seeAll: '/mylist' } : null;
 }

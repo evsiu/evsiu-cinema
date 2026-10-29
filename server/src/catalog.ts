@@ -16,7 +16,7 @@ import { API, prepareEventFrom, type ReportBody, type StatusResponse } from '../
 import { availabilityFromSeerr } from '../../shared/availability';
 import { allowedForProfile, applyFilters, certLevel } from '../../shared/filters';
 import { GENRES, genreById, jellyfinGenreNames } from '../../shared/genres';
-import { filterRowsForProfile, myListRow, pickHero, recentRow } from '../../shared/rows';
+import { filterRowsForProfile, myListRow, pickHero, readyRow, recentRow } from '../../shared/rows';
 import { upNextRow } from '../../shared/upnext';
 import { correctQuery } from '../../shared/search/fuzzy';
 import { discoverParams, discoverParamsFromQuery } from '../../shared/search/discover';
@@ -527,6 +527,7 @@ export class LiveCatalog {
     const resumeP = bounded(this.jf.resume(s.token, s.userId), []);
     const nextP = bounded(this.jf.nextUp(s.token, s.userId), []);
     const favsP = bounded(this.jf.favorites(s.token, s.userId), []);
+    const latestP = bounded(this.jf.userCached(s.userId, 'latest-ready', () => this.jf.latest(s.token, s.userId, 20)), []);
     const resumeEntriesP = resumeP.then((resume) =>
       Promise.all(
         resume.map(async (it) => {
@@ -546,7 +547,7 @@ export class LiveCatalog {
     const bywP = resumeP.then((resume) => bounded(this.becauseYouWatched(s, resume.find((x) => x.Type === BaseItemKind.Movie && x.ProviderIds?.Tmdb), deadline, late), null));
     const reqP = bounded(this.requestedRow(s), null);
     const extraP = this.homeExtra ? bounded(this.homeExtra(s), null) : Promise.resolve(null);
-    const [next, favs, resumeEntries, merged, fromLedger, byw, requested, extra] = await Promise.all([nextP, favsP, resumeEntriesP, mergedP, ledgerP, bywP, reqP, extraP]);
+    const [next, favs, resumeEntries, merged, fromLedger, byw, requested, extra, latest] = await Promise.all([nextP, favsP, resumeEntriesP, mergedP, ledgerP, bywP, reqP, extraP, latestP]);
     const nextItems = next.map((ep) => {
       const seriesTitle = fromJellyfin({ Id: ep.SeriesId ?? undefined, Name: ep.SeriesName, Type: BaseItemKind.Series, ImageTags: {}, ProviderIds: {} });
       return { title: seriesTitle, episode: episodeFrom(ep, seriesTitle.id) };
@@ -555,7 +556,7 @@ export class LiveCatalog {
     const rows: (Row | null)[] = [
       upNextRow({ inProgress: [...resumeEntries, ...fromLedger.inProgress], nextEpisodes: [...nextItems, ...fromLedger.next], readyRequests: [], myList, limit: 16 }),
       recentRow(fromLedger.recent),
-      ...merged.rows,
+      ...merged.rows.flatMap((r) => (r.id === 'trending' ? [r, readyRow(latest.map(fromJellyfin))] : [r])),
       byw,
       myListRow(myList),
       requested,
@@ -1292,10 +1293,10 @@ export class LiveCatalog {
 
   private wasDownloading = new Set<string>();
   private lastScan = new Map<string, number>();
-  /** at most one library scan per kind every 30 s */
+  /** at most one library scan per kind every 10 s (a fresh import shows up in seconds, not minutes) */
   async triggerScan(kind: 'movie' | 'tv'): Promise<boolean> {
     const t = Date.now();
-    if (t - (this.lastScan.get(kind) ?? 0) < 30_000) return false;
+    if (t - (this.lastScan.get(kind) ?? 0) < 10_000) return false;
     this.lastScan.set(kind, t);
     await this.jf.refreshLibraries(kind).catch(() => 0);
     this.index = null; // re-read the TMDB index on the next poll

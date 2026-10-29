@@ -116,6 +116,7 @@ services:
       PROWLARR_URL: http://192.168.12.90:9696
       # third-party stream hosts (live relay, probes, logos, guide feeds) only through the VPN (gluetun HTTP proxy); fails closed
       EGRESS_PROXY: http://192.168.12.90:8899
+      PREVIEW_PROXY: "off"   # trailers go out directly: YouTube blocks the VPN IP ("confirm you are not a bot")
       STATE_DIR: /config
       STATE_BACKUP_DIR: /backups
       STATE_BACKUP_AT: "03:30"

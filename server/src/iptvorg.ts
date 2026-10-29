@@ -162,6 +162,27 @@ export function withHostHeaders(f: Fetch, hosts: () => HostHeaders): Fetch {
 }
 const MAX_ALTS = 8;
 
+/**
+ * Streams the free lists no longer carry (or never carried with their required headers) but that measure best. They join the
+ * channel's candidates; the ranker still decides by real segment speed, so a dead pinned link costs nothing.
+ * Measured 2026-10-29 through the VPN: CNN p13.usnlive.com 0.45 s playlist, 3 s segments (needs this Referer),
+ * against tvsen6.aynaott.com at 0.38x real time (the pause).
+ */
+export const PINNED_STREAMS: { id: string; url: string; referer?: string }[] = [{ id: 'CNN.us', url: 'https://p13.usnlive.com/stream/cnn.m3u8', referer: 'https://usnewson.com' }];
+export function applyPinned(pool: IptvEntry[], hdrs: HostHeaders, pinned = PINNED_STREAMS): IptvEntry[] {
+  let out = pool;
+  for (const p of pinned) {
+    const i = out.findIndex((e) => e.id === p.id);
+    if (i < 0) continue;
+    const host = hostOf(p.url);
+    if (host && p.referer && !hdrs.has(host)) hdrs.set(host, { referer: p.referer });
+    const e = out[i]!;
+    if (e.url === p.url || e.alts?.includes(p.url)) continue;
+    out = out.map((x, j) => (j === i ? { ...x, alts: [p.url, ...(x.alts ?? [])].slice(0, MAX_ALTS) } : x));
+  }
+  return out;
+}
+
 export function selectChannels(channels: IptvChannelRow[], streams: IptvStreamRow[], feeds: IptvFeedRow[], logos: IptvLogoRow[], cfg: Pick<IptvConfig, 'countries' | 'languages' | 'excludeCategories' | 'maxChannels'>, hostHdrs?: HostHeaders): IptvEntry[] {
   const logoOf = new Map<string, string>();
   const bestLogo = new Map<string, number>();
@@ -412,6 +433,7 @@ export class IptvOrg {
           else this.log(`iptv: extra playlist ${u}: HTTP ${r.status}`);
         } catch (e) { this.log(`iptv: extra playlist ${u}: ${(e as Error).message}`); }
       }
+      pool = applyPinned(pool, this.hostHdrs);
       // curated transparent logos (tv-logo/tv-logos) replace the database's pick where the channel is known there
       try {
         const tree = (await (await this.fetchImpl('https://api.github.com/repos/tv-logo/tv-logos/git/trees/main?recursive=1', { signal: AbortSignal.timeout(30_000), headers: { 'user-agent': 'evsiu-cinema' } })).json()) as { tree?: { path: string }[] };
