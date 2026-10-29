@@ -31,6 +31,8 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: tsc --strict (web, server, tests)
         run: npm run typecheck
+      - name: ffmpeg (preview clip tests)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - name: vitest (unit + contract)
         run: npx vitest run
       - name: eslint-plugin-compat (Chromium 85 / Tizen 6.5)
