@@ -37,7 +37,7 @@ for (const [dpi, size] of [['mdpi', 48], ['hdpi', 72], ['xhdpi', 96], ['xxhdpi',
 }
 
 // ---- banner: 320×180 (xhdpi) — the art FILLS the whole tile (Fire TV/Android TV show the banner edge to edge):
-// full-bleed brand gradient, the play mark and the "media" wordmark large and centred vertically ----
+// solid black, the stamp and the "media" wordmark large and centred vertically ----
 async function banner(w, h, file) {
   const m = Math.round(h * 0.56);
   const word = await sharp({ text: { text: `<span foreground="#FBF7F2">media</span>`, font: 'Jost Medium', fontfile: jost, rgba: true, dpi: Math.round((h / 180) * 230) } }).png().toBuffer();
@@ -45,7 +45,7 @@ async function banner(w, h, file) {
   const gap = Math.round(h * 0.09);
   const total = m + gap + wm.width;
   const markX = Math.round((w - total) / 2);
-  const bg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="#A12915"/></svg>`);
+  const bg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="#000000"/></svg>`);
   const markR = await sharp(readFileSync(join(root, 'web/public/icons/seal-mark.svg')), { density: 300 }).resize(m, m).png().toBuffer();
   await sharp(bg)
     .composite([
