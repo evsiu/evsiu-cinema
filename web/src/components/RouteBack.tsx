@@ -4,7 +4,7 @@ import { Focusable } from '../nav/spatial';
 import { Icon } from './Icon';
 
 /** the tabs, and the screens that start a flow of their own (no "back" to anywhere) */
-const NO_BACK = ['/', '/movies', '/shows', '/sports', '/live', '/mylist', '/search'];
+const NO_BACK = ['/', '/movies', '/shows', '/sports', '/live', '/mylist', '/downloads', '/search'];
 
 /**
  * One Back control for every screen that is not a tab: title pages, people, genres, browse, services, brands,

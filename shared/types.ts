@@ -986,6 +986,9 @@ export interface CinemaSource {
   startPlayback(titleId: string, opts?: { episodeId?: string; startSec?: number; audioIndex?: number; subtitleIndex?: number; burnInSubtitles?: boolean; extra?: string; lane?: Lane; maxBitrateMbps?: number; rClientMbps?: number; preview?: boolean; avc?: boolean }): Promise<PlaybackSession>;
   reportPlayback(session: PlaybackSession, positionSec: number, event: 'start' | 'progress' | 'pause' | 'stop'): Promise<void>;
 
+  /** downloads & offline: the licence API (absent in sources without a server) */
+  downloadApi?(): import('../web/src/downloads/engine').DownloadApi;
+
   recentSearches(): string[];
   addRecentSearch(q: string): void;
   clearRecentSearches(): void;

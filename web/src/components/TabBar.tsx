@@ -14,6 +14,7 @@ export const TABS = [
   { path: '/sports', label: 'Sports', icon: 'sports' },
   { path: '/live', label: 'Live', icon: 'live' },
   { path: '/mylist', label: 'My List', icon: 'list' },
+  { path: '/downloads', label: 'Downloads', icon: 'download' },
 ];
 
 // the top bar's search pill is gone: Search is the magnifier tab at the left of the bar (a small icon button up top on a phone)

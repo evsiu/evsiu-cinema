@@ -1,0 +1,79 @@
+import { describe, expect, it, vi } from 'vitest';
+import { DownloadEngine, type DownloadApi } from '../../web/src/downloads/engine';
+import { MemoryFiles, MemoryMeta } from '../../web/src/downloads/store';
+import { DEFAULT_DOWNLOAD_POLICY, issueExpiry, type DownloadView } from '../../shared/downloads';
+
+(globalThis as { location?: unknown }).location ??= { href: 'https://nas/' };
+const T0 = 1_000_000_000_000;
+const view = (o: Partial<DownloadView> = {}): DownloadView => ({ id: 'd1', profile: 'p', titleId: 't', kind: 'movie', title: 'Film', deviceId: 'x', deviceName: 'X', quality: 'standard', issuedAt: T0, expiresAt: issueExpiry(T0), state: 'issued', remainingMs: 1, ...o });
+const session = { protocol: 'hls', url: '/m/master.m3u8', durationSec: 60, chapters: [], audioTracks: [{ index: 0, label: 'English', language: 'eng' }], subtitleTracks: [{ index: 1, label: 'English', language: 'eng', url: '/s/en.vtt', format: 'vtt' }] } as never;
+const pages: Record<string, string> = {
+  'https://nas/m/master.m3u8': '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=3000000\nv.m3u8\n',
+  'https://nas/m/v.m3u8': '#EXTM3U\n#EXTINF:6,\ns0.ts\n#EXTINF:6,\ns1.ts\n#EXT-X-ENDLIST\n',
+  'https://nas/s/en.vtt': 'WEBVTT\n\n00:00.000 --> 00:01.000\nhi',
+};
+function make(over: Partial<DownloadApi> = {}, now = () => T0) {
+  const api: DownloadApi = { create: vi.fn(async () => ({ download: view(), session, estimateBytes: 1 })), complete: vi.fn(async () => view({ state: 'ready' })), failed: vi.fn(async () => {}), played: vi.fn(async () => view({ firstPlayedAt: T0, expiresAt: T0 + 48 * 3600e3 })), renew: vi.fn(), revoke: vi.fn(async () => {}), list: vi.fn(async () => [view()]), ...over } as DownloadApi;
+  const files = new MemoryFiles();
+  const meta = new MemoryMeta();
+  const e = new DownloadEngine({ api, files, meta, now, fetchText: async (u) => pages[u] ?? Promise.reject(new Error('404 ' + u)), fetchBuf: async () => new ArrayBuffer(100) });
+  return { api, files, meta, e };
+}
+const opts = { titleId: 't', quality: 'standard', deviceId: 'x', deviceName: 'X' } as const;
+
+describe('download engine', () => {
+  it('stores playlists, segments and subtitles, then completes', async () => {
+    const { e, files, api } = make();
+    const l = await e.start(opts);
+    expect(l.status).toBe('done');
+    expect(l.entry).toBe('master.m3u8');
+    expect(await files.has('d1', 'master.m3u8')).toBe(true);
+    expect(await files.has('d1', 'r1.ts')).toBe(true);
+    expect(await files.has('d1', 'sub0.vtt')).toBe(true);
+    expect(files.files.get('d1/master.m3u8')!.body as string).toContain('r0.m3u8');
+    expect(api.complete).toHaveBeenCalledWith('d1', 200);
+  });
+  it('a failed fetch marks the licence failed', async () => {
+    const { e, api } = make();
+    (e as never as { d: { fetchBuf: unknown } }).d.fetchBuf = async () => { throw new Error('net'); };
+    const l = await e.start(opts);
+    expect(l.status).toBe('error');
+    expect(api.failed).toHaveBeenCalled();
+  });
+  it('first play shortens the clock, later plays do not', async () => {
+    const { e } = make();
+    await e.start(opts);
+    const a = await e.markPlayed('d1');
+    expect(a!.rec.expiresAt).toBe(T0 + 48 * 3600e3);
+    const b = await e.markPlayed('d1');
+    expect(b!.rec.expiresAt).toBe(a!.rec.expiresAt);
+  });
+  it('offline first play applies the 48 h rule locally', async () => {
+    const { e } = make({ played: vi.fn(async () => { throw new Error('offline'); }) });
+    await e.start(opts);
+    const a = await e.markPlayed('d1');
+    expect(a!.rec.expiresAt).toBe(T0 + DEFAULT_DOWNLOAD_POLICY.afterPlayHours * 3600e3);
+  });
+  it('sweep deletes expired copies, files included', async () => {
+    let t = T0;
+    const { e, files, meta } = make({}, () => t);
+    await e.start(opts);
+    t = T0 + 15 * 86400e3;
+    expect(await e.sweep()).toBe(1);
+    expect(await meta.all()).toHaveLength(0);
+    expect(await files.has('d1', 'master.m3u8')).toBe(false);
+  });
+  it('sync removes a copy revoked on the server', async () => {
+    const { e, meta } = make({ list: vi.fn(async () => [view({ state: 'revoked', revokedAt: T0 })]) });
+    await e.start(opts);
+    await e.sync();
+    expect(await meta.all()).toHaveLength(0);
+  });
+  it('remove revokes and wipes', async () => {
+    const { e, api, files } = make();
+    await e.start(opts);
+    await e.remove('d1');
+    expect(api.revoke).toHaveBeenCalledWith('d1');
+    expect(await files.has('d1', 'r1.ts')).toBe(false);
+  });
+});

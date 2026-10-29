@@ -66,6 +66,7 @@ const CollectionsHubPage = route(loadCollections, 'CollectionsHubPage');
 const CuratedCollectionPage = route(loadCollections, 'CuratedCollectionPage');
 const MyListPage = route(loadMisc, 'MyListPage');
 const SportsPage = route(loadMisc, 'SportsPage');
+const DownloadsPage = route(() => import('./pages/downloads'), 'DownloadsPage');
 const GamePage = route(() => import('./pages/GamePage'), 'GamePage');
 const TeamPage = route(() => import('./pages/TeamPage'), 'TeamPage');
 const AthletePage = route(() => import('./pages/PlayerPage'), 'PlayerPage');
@@ -105,7 +106,7 @@ export function prefetchChunks(): void {
   // Live TV, Browse, Person and the profile/invite screens load on a focus dwell or on demand (small chunks)
 }
 
-const TOP_LEVEL = ['/', '/movies', '/shows', '/sports', '/live', '/mylist', '/search'];
+const TOP_LEVEL = ['/', '/movies', '/shows', '/sports', '/live', '/mylist', '/downloads', '/search'];
 
 function useHashRouter(): boolean {
   return import.meta.env.VITE_DEMO === '1' || import.meta.env.VITE_ROUTER === 'hash' || (typeof location !== 'undefined' && location.protocol === 'file:');
@@ -196,6 +197,7 @@ function Shell() {
             <Route path="/live" element={<LivePage />} />
             <Route path="/live/:tab" element={<LivePage />} />
             <Route path="/mylist" element={<MyListPage />} />
+            <Route path="/downloads" element={<DownloadsPage />} />
             <Route path="/search" element={<SearchPage />} />
             <Route path="/browse" element={<BrowsePage />} />
             <Route path="/genre/:id" element={<GenrePage />} />

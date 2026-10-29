@@ -40,12 +40,20 @@ export function LivePreviewStrip({ channels, heading = 'your starred channels', 
   const box = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const [sessions, setSessions] = useState<Record<string, PlaybackSession>>({});
-  // TVs (a Fire Stick has two hardware decoders and a WebView that composites <video> poorly) show no live pictures here:
-  // four simultaneous streams were the grey tiles and a large share of the lag. Select a channel to watch it full screen.
+  // TVs (a Fire Stick has two hardware decoders and a WebView that composites <video> poorly): every tile is shown, but
+  // only the FOCUSED one plays (after a short dwell), at the lowest rung; four simultaneous streams were the grey tiles.
   const tvLayout = typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv');
-  const max = tvLayout ? 0 : Math.min(isPhone() ? 2 : 4, multiviewMax(source.caps().cls));
+  const max = tvLayout ? 4 : Math.min(isPhone() ? 2 : 4, multiviewMax(source.caps().cls));
   const favs = (starredOnly ? channels.filter((c) => c.favorite) : channels).slice(0, max);
-  const key = favs.map((c) => c.id).join(',');
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const [dwellId, setDwellId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!tvLayout) return;
+    const t = setTimeout(() => setDwellId(focusId), focusId ? 450 : 0);
+    return () => clearTimeout(t);
+  }, [focusId, tvLayout]);
+  const playing = tvLayout ? favs.filter((c) => c.id === dwellId) : favs;
+  const key = playing.map((c) => c.id).join(',');
 
   useEffect(() => {
     const el = box.current;
@@ -56,11 +64,11 @@ export function LivePreviewStrip({ channels, heading = 'your starred channels', 
   }, [key]);
 
   useEffect(() => {
-    if (!visible || !favs.length) return;
+    if (!visible || !playing.length) return;
     let alive = true;
     const started: PlaybackSession[] = [];
     void Promise.all(
-      favs.map((c) =>
+      playing.map((c) =>
         source.startPlayback(c.id, { preview: true, maxBitrateMbps: 2.5 }).then(
           (s) => {
             started.push(s);
@@ -88,7 +96,7 @@ export function LivePreviewStrip({ channels, heading = 'your starred channels', 
         {favs.map((c, i) => {
           const now = c.programs.find((p) => Date.parse(p.start) <= Date.now() && Date.parse(p.end) > Date.now());
           return (
-            <Focusable key={c.id} focusKey={`LPS-${i}`} className="lps-tile" onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} label={`${c.name}${now ? `, now ${now.title}` : ''}`} testId={`lps-${c.id}`}>
+            <Focusable key={c.id} focusKey={`LPS-${i}`} className="lps-tile" onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} onFocused={() => setFocusId(c.id)} label={`${c.name}${now ? `, now ${now.title}` : ''}`} testId={`lps-${c.id}`}>
               <div className="lps-pic">
                 <div className="lps-logo"><Art image={c.logo ?? proc(c.logoSeed, c.name, 'logo')} w={240} /></div>
                 {sessions[c.id] && <PreviewVideo session={sessions[c.id]!} />}

@@ -17,6 +17,8 @@ import type { Credit, Rating, TitlePrefs, TitleDetail, TitleKind, TitleSummary }
 import { useApp, useData } from '../app/context';
 import { proc } from '../art/procedural';
 import { FxArt, PosterCard, playPath } from '../components/cards';
+import { supportsDownloads } from '../downloads';
+import { DownloadSheet } from '../downloads/ui';
 import { serviceById } from '../../../shared/catalog/services';
 import { pointerLeave, pointerTilt } from '../nav/focusfx';
 import { Icon } from '../components/Icon';
@@ -244,6 +246,8 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   const [video, setVideo] = useState<{ key: string; name: string } | null>(null);
   // the secondary actions (restart, rating, watched, share, offline) live in one "⋯" menu: the row keeps Play / Get, My List and Trailer
   const [actionsOpen, setActionsOpen] = useState(false);
+  const [dlOpen, setDlOpen] = useState(false);
+  const canDownload = supportsDownloads(source) && !(t.availability.state === 'unavailable');
   useBackHandler(() => (setActionsOpen(false), setFocus('TITLE-more-actions'), true), actionsOpen);
   useEffect(() => {
     if (!actionsOpen) return;
@@ -437,6 +441,12 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
                 <span>{watched ? 'Mark as unwatched' : 'Mark as watched'}</span>
                 <Icon name="eye" size={18} />
               </Focusable>
+              {canDownload && playable && (
+                <Focusable className="season-opt" onEnter={() => (setActionsOpen(false), setDlOpen(true))} testId="title-download" label="Download to this device">
+                  <span>Download</span>
+                  <Icon name="download" size={18} />
+                </Focusable>
+              )}
               <Focusable className="season-opt" onEnter={() => (setActionsOpen(false), share())} testId="title-share" label="Share">
                 <span>Share</span>
                 <Icon name="share" size={18} />
@@ -450,6 +460,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
             </FocusSection>
           )}
         </FocusSection>
+        {canDownload && <DownloadSheet t={t} open={dlOpen} onClose={() => setDlOpen(false)} season={season} />}
         <Modal open={dropAsk} onClose={() => setDropAsk(false)} title={`Remove ${t.title} from the NAS?`} focusKey="TITLE-REMOVE">
           <p className="muted">This deletes its files from the NAS and from Radarr / Sonarr, and it won’t be fetched again until someone requests it. Everyone’s place in it is kept.</p>
           <FocusSection focusKey="TITLE-REMOVE-ACT" className="modal-actions" row>

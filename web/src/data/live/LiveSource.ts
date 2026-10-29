@@ -1,4 +1,5 @@
 // LiveSource: the same CinemaSource interface backed by the BFF (server/), which talks to Jellyfin + Seerr.
+import type { DownloadView } from '../../../../shared/downloads';
 import { API, SESSION_HEADER, type LoginResponse, type StatusResponse } from '../../../../shared/api';
 import {
   DEFAULT_SETTINGS, type AppNotification, type BrandArt, type BrowseFilters, type CinemaSource, type Genre, type HomeData, type LiveChannel,
@@ -701,6 +702,20 @@ export class LiveSource implements CinemaSource {
   private key(k: string) {
     return `live.${this.profile?.id ?? 'anon'}.${k}`;
   }
+  /** Downloads & offline (server licences; the files themselves are stored by web/src/downloads) */
+  downloadApi(): import('../../downloads/engine').DownloadApi {
+    const J = (m: string, body?: unknown) => ({ method: m, ...(body ? { body: JSON.stringify(body) } : {}) });
+    return {
+      create: (b) => this.call(API.downloads, { ...J('POST', b), interactive: true }),
+      complete: async (id, bytes) => (await this.call<{ download: DownloadView }>(`${API.download(id)}/complete`, J('POST', { bytes }))).download,
+      failed: async (id) => void (await this.call(`${API.download(id)}/failed`, J('POST', {}))),
+      played: async (id) => (await this.call<{ download: DownloadView }>(`${API.download(id)}/played`, J('POST', {}))).download,
+      renew: async (id) => (await this.call<{ download: DownloadView }>(`${API.download(id)}/renew`, J('POST', {}))).download,
+      revoke: async (id) => void (await this.call(API.download(id), J('DELETE'))),
+      list: async () => (await this.call<{ downloads: DownloadView[] }>(API.downloads)).downloads,
+    };
+  }
+
   recentSearches(): string[] {
     return load<string[]>(this.key('recent'), []);
   }

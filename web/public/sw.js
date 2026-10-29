@@ -86,3 +86,44 @@ self.addEventListener('notificationclick', (e) => {
     }),
   );
 });
+
+/* Downloads & offline: /_dl/<id>/<file> is answered from the Cache API ("evsiu-dl-v1"), with Range support (video
+   seeking), and only while the copy is valid: the app keeps each copy's expiry in IndexedDB ("evsiu-downloads") and the
+   worker refuses an ended one even if the app never got to delete it. */
+const DL = 'evsiu-dl-v1';
+function dlExpiry(id) {
+  return new Promise((res) => {
+    try {
+      const r = indexedDB.open('evsiu-downloads', 1);
+      r.onerror = () => res(null);
+      r.onupgradeneeded = () => { r.transaction.abort(); res(null); };
+      r.onsuccess = () => {
+        const g = r.result.transaction('d', 'readonly').objectStore('d').get(id);
+        g.onsuccess = () => res(g.result ? g.result.rec : null);
+        g.onerror = () => res(null);
+      };
+    } catch (_) { res(null); }
+  });
+}
+async function serveDl(req, url) {
+  const parts = url.pathname.split('/'); // ['', '_dl', id, file]
+  const id = decodeURIComponent(parts[2] || '');
+  const rec = await dlExpiry(id);
+  if (!rec || rec.revokedAt || Date.now() >= rec.expiresAt) return new Response('This download has ended', { status: 410 });
+  const c = await caches.open(DL);
+  const hit = await c.match(url.pathname);
+  if (!hit) return new Response('Not downloaded', { status: 404 });
+  const range = req.headers.get('range');
+  if (!range) return hit;
+  const buf = await hit.arrayBuffer();
+  const m = /bytes=(\d*)-(\d*)/.exec(range);
+  let start = m && m[1] ? parseInt(m[1], 10) : 0;
+  let end = m && m[2] ? Math.min(parseInt(m[2], 10), buf.byteLength - 1) : buf.byteLength - 1;
+  if (m && !m[1] && m[2]) { start = Math.max(0, buf.byteLength - parseInt(m[2], 10)); end = buf.byteLength - 1; }
+  if (start >= buf.byteLength) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${buf.byteLength}` } });
+  return new Response(buf.slice(start, end + 1), { status: 206, headers: { 'content-type': hit.headers.get('content-type') || 'application/octet-stream', 'content-range': `bytes ${start}-${end}/${buf.byteLength}`, 'accept-ranges': 'bytes', 'content-length': String(end - start + 1) } });
+}
+self.addEventListener('fetch', (e) => {
+  const url = new URL(e.request.url);
+  if (e.request.method === 'GET' && url.origin === location.origin && url.pathname.startsWith('/_dl/')) e.respondWith(serveDl(e.request, url));
+});

@@ -1,0 +1,136 @@
+// Offline storage for downloads: a small metadata store (IndexedDB, memory fallback) and a file store (Cache API under
+// /_dl/<id>/<name>, served by the service worker). Both are behind interfaces so the engine is unit tested without a browser.
+import type { DownloadRecord } from '../../../shared/downloads';
+import type { Track } from '../../../shared/types';
+
+export type LocalStatus = 'queued' | 'downloading' | 'paused' | 'done' | 'error';
+
+export interface LocalDownload {
+  /** the server licence */
+  rec: DownloadRecord;
+  status: LocalStatus;
+  /** 0..1 */
+  progress: number;
+  bytesDone: number;
+  error?: string;
+  /** entry file inside /_dl/<id>/ */
+  entry?: string;
+  /** subtitle tracks saved as local VTT: name inside /_dl/<id>/ */
+  subs: { label: string; language: string; name: string }[];
+  audio: { label: string; language: string }[];
+  durationSec: number;
+  chapters: { name: string; startSec: number }[];
+  /** where playback stopped (offline, local) */
+  positionSec: number;
+  lastPlayedAt?: number;
+}
+
+export interface MetaStore {
+  all(): Promise<LocalDownload[]>;
+  get(id: string): Promise<LocalDownload | undefined>;
+  put(d: LocalDownload): Promise<void>;
+  remove(id: string): Promise<void>;
+}
+
+export interface FileStore {
+  put(id: string, name: string, body: ArrayBuffer | string, type: string): Promise<void>;
+  has(id: string, name: string): Promise<boolean>;
+  removeAll(id: string): Promise<void>;
+  /** bytes the browser says this origin uses (best effort) */
+  usage(): Promise<{ used: number; quota: number } | null>;
+}
+
+export const dlUrl = (id: string, name: string): string => `/_dl/${encodeURIComponent(id)}/${name}`;
+export const DL_CACHE = 'evsiu-dl-v1';
+
+export class MemoryMeta implements MetaStore {
+  private m = new Map<string, LocalDownload>();
+  async all() {
+    return [...this.m.values()].map((d) => structuredClone(d));
+  }
+  async get(id: string) {
+    const d = this.m.get(id);
+    return d ? structuredClone(d) : undefined;
+  }
+  async put(d: LocalDownload) {
+    this.m.set(d.rec.id, structuredClone(d));
+  }
+  async remove(id: string) {
+    this.m.delete(id);
+  }
+}
+
+export class IdbMeta implements MetaStore {
+  private db: Promise<IDBDatabase> | null = null;
+  private open(): Promise<IDBDatabase> {
+    this.db ??= new Promise((res, rej) => {
+      const r = indexedDB.open('evsiu-downloads', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('d', { keyPath: 'rec.id' });
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+    return this.db;
+  }
+  private async tx<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+    const db = await this.open();
+    return new Promise((res, rej) => {
+      const r = f(db.transaction('d', mode).objectStore('d'));
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+  }
+  all() {
+    return this.tx('readonly', (s) => s.getAll() as IDBRequest<LocalDownload[]>);
+  }
+  get(id: string) {
+    return this.tx('readonly', (s) => s.get(id) as IDBRequest<LocalDownload | undefined>);
+  }
+  async put(d: LocalDownload) {
+    await this.tx('readwrite', (s) => s.put(d));
+  }
+  async remove(id: string) {
+    await this.tx('readwrite', (s) => s.delete(id));
+  }
+}
+
+export class CacheFiles implements FileStore {
+  async put(id: string, name: string, body: ArrayBuffer | string, type: string) {
+    const c = await caches.open(DL_CACHE);
+    await c.put(dlUrl(id, name), new Response(body, { headers: { 'content-type': type, 'content-length': String(typeof body === 'string' ? new Blob([body]).size : body.byteLength) } }));
+  }
+  async has(id: string, name: string) {
+    const c = await caches.open(DL_CACHE);
+    return !!(await c.match(dlUrl(id, name)));
+  }
+  async removeAll(id: string) {
+    const c = await caches.open(DL_CACHE);
+    const prefix = dlUrl(id, '');
+    for (const k of await c.keys()) if (new URL(k.url).pathname.startsWith(prefix)) await c.delete(k);
+  }
+  async usage() {
+    try {
+      const e = await navigator.storage?.estimate?.();
+      return e ? { used: e.usage ?? 0, quota: e.quota ?? 0 } : null;
+    } catch {
+      return null;
+    }
+  }
+}
+
+export class MemoryFiles implements FileStore {
+  files = new Map<string, { body: ArrayBuffer | string; type: string }>();
+  async put(id: string, name: string, body: ArrayBuffer | string, type: string) {
+    this.files.set(`${id}/${name}`, { body, type });
+  }
+  async has(id: string, name: string) {
+    return this.files.has(`${id}/${name}`);
+  }
+  async removeAll(id: string) {
+    for (const k of [...this.files.keys()]) if (k.startsWith(`${id}/`)) this.files.delete(k);
+  }
+  async usage() {
+    return null;
+  }
+}
+
+export type { Track };

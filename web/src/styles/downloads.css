@@ -1,0 +1,31 @@
+/* Downloads page, the Download sheet, the offline player */
+.downloads-page .page-sub { max-width: 46rem; }
+.dl-offline-banner { margin: 0 var(--gutter) 1rem; padding: .7rem 1rem; border-radius: 12px; background: rgba(255, 190, 60, .14); color: #ffd27a; font-size: .95rem; }
+.dl-summary { padding: 0 var(--gutter); margin-bottom: 1rem; font-size: .9rem; }
+.dl-list { display: grid; gap: .8rem; padding: 0 var(--gutter); }
+.dl-item { display: grid; grid-template-columns: 4.2rem 1fr auto; gap: 1rem; align-items: center; padding: .7rem; border-radius: 16px; background: rgba(255, 255, 255, .05); }
+.dl-poster { width: 4.2rem; aspect-ratio: 2 / 3; border-radius: 8px; overflow: hidden; background: rgba(255, 255, 255, .06); }
+.dl-poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.dl-info { display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
+.dl-title { font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-state { font-size: .9rem; color: var(--ink2); }
+.dl-state.bad { color: #ff8f8f; }
+.dl-bar { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .12); overflow: hidden; margin-top: .35rem; }
+.dl-bar i { display: block; height: 100%; background: var(--accent, #fff); transition: width .4s; }
+.dl-actions { display: flex; gap: .5rem; align-items: center; }
+.dl-clear { margin: 1.4rem var(--gutter) 0; }
+.dl-empty { display: flex; flex-direction: column; align-items: center; gap: .5rem; padding: 4rem var(--gutter); text-align: center; color: var(--ink2); }
+.dl-note { margin: 0 0 1rem; }
+.dl-opts { display: flex; gap: .6rem; margin-bottom: 1rem; flex-wrap: wrap; }
+.dl-qualities { display: grid; gap: .4rem; margin-bottom: 1rem; }
+.dl-qualities small { font-size: .85rem; }
+.offline-player { position: fixed; inset: 0; z-index: 400; background: #000; }
+.offline-video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+.offline-bar { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 1rem; padding: 1rem var(--gutter); background: linear-gradient(#000a, transparent); }
+.offline-title { flex: 1; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.offline-error { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 1rem 1.4rem; border-radius: 12px; background: #000c; }
+@media (max-width: 640px) {
+  .dl-item { grid-template-columns: 3.4rem 1fr; }
+  .dl-poster { width: 3.4rem; }
+  .dl-actions { grid-column: 1 / -1; justify-content: flex-end; }
+}
