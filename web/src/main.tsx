@@ -34,6 +34,7 @@ import './styles/glass.css';
 import './styles/responsive.css';
 import './styles/tv.css';
 import './styles/downloads.css';
+import './styles/about-sheet.css';
 import './glass/boot'; // Liquid Glass: per-element lens + rim (Chromium), frost + rim elsewhere; inert on glass-lite
 
 initSpatialNav();

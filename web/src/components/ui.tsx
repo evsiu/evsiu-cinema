@@ -1,4 +1,5 @@
 import { Icon } from './Icon';
+import { createPortal } from 'react-dom';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { availabilityLabel } from '../../../shared/availability';
@@ -228,7 +229,8 @@ export function Modal({ open, onClose, children, title, className = '', focusKey
     };
   }, [open, focusKey]);
   if (!open) return null;
-  return (
+  // rendered at the body: inside the page it sat in the page's stacking context, so the tab bar / back button (z 50+, outside it) painted over the sheet
+  return createPortal(
     <div className="modal-scrim" role="dialog" aria-modal="true" aria-label={title} onClick={onClose}>
       <FocusSection focusKey={focusKey} boundary className={`modal glass glass-dark ${className}`}>
         <div onClick={(e) => e.stopPropagation()} ref={box}>
@@ -239,7 +241,8 @@ export function Modal({ open, onClose, children, title, className = '', focusKey
           {children}
         </div>
       </FocusSection>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

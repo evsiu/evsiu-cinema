@@ -78,6 +78,16 @@ export function revealFocused(el: HTMLElement | null): void {
       track.scrollTo({ left: Math.max(0, left), behavior });
     }
   }
+  // a focus inside a sheet scrolls the sheet (never the page behind it): keep the focused control fully in view with a margin
+  const sheet = el.closest('.modal') as HTMLElement | null;
+  if (sheet && sheet.scrollHeight > sheet.clientHeight + 2) {
+    const box = sheet.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    const pad = 24;
+    if (r.top < box.top + pad) sheet.scrollTo({ top: Math.max(0, sheet.scrollTop - (box.top + pad - r.top)), behavior });
+    else if (r.bottom > box.bottom - pad) sheet.scrollTo({ top: sheet.scrollTop + (r.bottom - (box.bottom - pad)), behavior });
+    return;
+  }
   if (!document.documentElement.classList.contains('kbd')) return;
   const scroller = (el.closest('[data-scroll]') as HTMLElement | null) ?? null;
   const anchor = (el.closest('[data-row]') as HTMLElement | null) ?? el;

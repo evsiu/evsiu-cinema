@@ -844,6 +844,11 @@ export interface Settings {
   defaultSubtitleLang: string;
   /** per profile: a language code (English by default) or 'orig' = the file's own audio */
   defaultAudioLang: string;
+  /** language rules (shared/title-prefs.ts): anime defaults to this audio / subtitle language ('default' = the profile's) */
+  animeAudioLang?: string;
+  animeSubtitleLang?: string;
+  /** foreign-language films and shows: 'original' = the file's own audio with subtitles in your language */
+  foreignFilms?: 'original' | 'default';
   /** per-title overrides of audio / subtitle language and quality, keyed by title id (shared/title-prefs.ts) */
   titlePrefs?: Record<string, TitlePrefs>;
   /**
@@ -1053,6 +1058,9 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'night',
   defaultSubtitleLang: 'off',
   defaultAudioLang: 'en',
+  animeAudioLang: 'ja',
+  animeSubtitleLang: 'en',
+  foreignFilms: 'original',
   prewarm: false,
   prepareNext: true,
   glass: 'auto',

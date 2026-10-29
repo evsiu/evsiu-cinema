@@ -39,6 +39,10 @@ const SETTING_OPTS: { key: keyof Settings; label: string; opts: { v: Settings[ke
   // per profile; any title's page can override them for that title (shared/title-prefs.ts)
   { key: 'defaultAudioLang', label: 'Audio language', opts: [...LANGUAGES.map((l) => ({ v: l.code, label: l.label })), { v: ORIGINAL_AUDIO, label: 'Original (the file’s own)' }] },
   { key: 'defaultSubtitleLang', label: 'Subtitles', opts: [{ v: 'off', label: 'Off' }, ...LANGUAGES.map((l) => ({ v: l.code, label: l.label }))] },
+  // language rules: a category's own default, below a title's own choice and above the two defaults (shared/title-prefs.ts)
+  { key: 'animeAudioLang', label: 'Anime audio', opts: [{ v: 'default', label: 'Same as above' }, ...LANGUAGES.map((l) => ({ v: l.code, label: l.label })), { v: ORIGINAL_AUDIO, label: 'Original (the file’s own)' }] },
+  { key: 'animeSubtitleLang', label: 'Anime subtitles', opts: [{ v: 'default', label: 'Same as above' }, { v: 'off', label: 'Off' }, ...LANGUAGES.map((l) => ({ v: l.code, label: l.label }))] },
+  { key: 'foreignFilms', label: 'Foreign-language films & shows', opts: [{ v: 'original', label: 'Original audio + subtitles' }, { v: 'default', label: 'Use my audio language' }] },
   { key: 'subtitleSize', label: 'Subtitle size', opts: [{ v: 'small', label: 'Small' }, { v: 'medium', label: 'Medium' }, { v: 'large', label: 'Large' }] },
   { key: 'subtitleStyle', label: 'Subtitle style', opts: [{ v: 'plain', label: 'Plain' }, { v: 'shadow', label: 'Drop shadow' }, { v: 'box', label: 'Boxed' }] },
   { key: 'defaultLane', label: 'Default version', opts: [{ v: 'now', label: 'Play now (fast start)' }, { v: 'best', label: 'Best quality (when available)' }] },
@@ -67,12 +71,14 @@ const HINTS: Record<string, string> = {
   seasonalDecor: 'Halloween, holidays and other seasons',
   defaultLane: 'Play now starts fastest; Best is the highest quality file',
   quality: 'Auto plays the best this device can handle',
+  animeAudioLang: 'Anime is detected from its details (animation made in Japan). A title’s own choice still wins',
+  foreignFilms: 'Titles not originally in English play in their own language with subtitles in yours',
   stillWatchingAfter: 'Asks before playing on and on',
   spoilerFree: 'Hide scores until you choose to see them',
 };
 const GROUPS: { title: string; keys: string[] }[] = [
   { title: 'Playback', keys: ['quality', 'defaultLane', 'autoplayNext', 'stillWatchingAfter', 'prepareNext', 'prewarm'] },
-  { title: 'Language & subtitles', keys: ['defaultAudioLang', 'defaultSubtitleLang', 'subtitleSize', 'subtitleStyle'] },
+  { title: 'Language & subtitles', keys: ['defaultAudioLang', 'defaultSubtitleLang', 'animeAudioLang', 'animeSubtitleLang', 'foreignFilms', 'subtitleSize', 'subtitleStyle'] },
   { title: 'Ads', keys: ['ads', 'adsOverLive', 'adsPre', 'adsEvery'] },
   { title: 'Previews', keys: ['autoplayPreviews', 'previewSound', 'previewVolume'] },
   { title: 'Appearance', keys: ['theme', 'glass', 'seasonalDecor', 'spoilerFree'] },
