@@ -22,7 +22,7 @@ describe('episode release dates', () => {
 
 describe('per-title language / quality preferences', () => {
   it('defaults: English audio, subtitles off, auto quality', () => {
-    expect(effectivePrefs(DEFAULT_SETTINGS, 't1')).toEqual({ audioLang: 'en', subtitleLang: 'off', quality: 'auto' });
+    expect(effectivePrefs(DEFAULT_SETTINGS, 't1')).toMatchObject({ audioLang: 'en', subtitleLang: 'off', quality: 'auto' });
   });
   it('an override applies to that title only; one equal to the default is dropped', () => {
     const a = withTitlePref(DEFAULT_SETTINGS, 't1', { audioLang: 'es', quality: '720p' });

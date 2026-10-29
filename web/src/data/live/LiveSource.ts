@@ -23,7 +23,7 @@ import { CAST_CAPS } from '../../player/cast';
 import { pollBackoffMs, transientPollError, DEFAULT_BUDGET } from '../../../../shared/prepare-budget';
 import { continuePrewarmTargets } from '../../../../shared/prewarm';
 import { applyStreamingQuality } from '../../../../shared/quality/caps';
-import { effectivePrefs, ORIGINAL_AUDIO } from '../../../../shared/title-prefs';
+import { categoryOf, effectivePrefs, ORIGINAL_AUDIO, rememberCategory } from '../../../../shared/title-prefs';
 import { LiveTogether } from './together';
 import { adminScoped } from '../../../../shared/links';
 
@@ -315,7 +315,7 @@ export class LiveSource implements CinemaSource {
     return this.call(API.genre(id));
   }
   getTitle(kind: TitleKind, id: string): Promise<TitleDetail> {
-    return this.call(API.title(kind, id));
+    return this.call<TitleDetail>(API.title(kind, id)).then((t) => (rememberCategory(t.id, categoryOf(t)), t));
   }
   getMoreLikeThis(kind: TitleKind, id: string): Promise<TitleSummary[]> {
     return this.call(API.similar(kind, id));

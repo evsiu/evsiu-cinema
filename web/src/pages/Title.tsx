@@ -565,17 +565,21 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
       <BestQualityExplainer open={bestInfo} onClose={() => setBestInfo(false)} t={t} />
       {ytOpen && trailer?.kind === 'youtube' && <TrailerOverlay ytKey={trailer.key} title={t.title} onClose={() => setYtOpen(false)} />}
       {video && <TrailerOverlay ytKey={video.key} title={`${t.title} · ${video.name}`} onClose={() => setVideo(null)} />}
-      <Modal open={sheet} onClose={() => setSheet(false)} title={t.title} focusKey="SHEET">
+      <Modal open={sheet} onClose={() => setSheet(false)} title={t.title} focusKey="SHEET" className="about-modal">
         <div className="about-sheet" data-testid="about-sheet">
-          {t.tagline && <p className="tagline">{t.tagline}</p>}
-          <p>{t.overview}</p>
-          {t.cast.length > 0 && <p className="muted small">Starring {t.cast.slice(0, 8).map((c) => c.name).join(', ')}</p>}
-          <h3 className="sheet-h">Playback for this title</h3>
-          <PlaybackPrefs titleId={t.id} audioCodes={t.audioLangCodes} subtitleCodes={t.subtitleLangCodes} />
+          <section className="as-story">
+            {t.tagline && <p className="tagline">{t.tagline}</p>}
+            <p className="as-overview">{t.overview}</p>
+            {t.cast.length > 0 && <p className="as-cast">Starring {t.cast.slice(0, 8).map((c) => c.name).join(', ')}</p>}
+          </section>
+          <section className="as-card" aria-label="Language">
+            <h3 className="sheet-h">Language</h3>
+            <PlaybackPrefs titleId={t.id} audioCodes={t.audioLangCodes} subtitleCodes={t.subtitleLangCodes} />
+          </section>
           {t.lanes && t.lanes.length > 1 && (
-            <>
+            <section className="as-card" aria-label="Versions">
               <h3 className="sheet-h">Versions</h3>
-              <FocusSection focusKey="TITLE-lanes" className="lanes" row testId="lanes">
+              <FocusSection focusKey="TITLE-lanes" className="lanes as-lanes" testId="lanes">
                 {t.lanes.map((l) => (
                   <Focusable
                     key={l.lane}
@@ -601,9 +605,9 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
                   </Focusable>
                 ))}
               </FocusSection>
-            </>
+            </section>
           )}
-          <Focusable className="btn btn-wide" focusKey="SHEET-close" onEnter={() => setSheet(false)}>
+          <Focusable className="btn btn-wide as-close" focusKey="SHEET-close" onEnter={() => setSheet(false)}>
             Close
           </Focusable>
         </div>
@@ -949,31 +953,41 @@ function PlaybackPrefs({ titleId, audioCodes, subtitleCodes }: { titleId: string
   const eff = effectivePrefs(settings, titleId);
   const changed = !!settings.titlePrefs?.[titleId];
   const set = (patch: TitlePrefs) => setSettings(withTitlePref(settings, titleId, patch));
-  const rows: { key: 'audioLang' | 'subtitleLang' | 'quality'; label: string; opts: { v: string; label: string }[]; cur: string }[] = [
+  // per-title quality is gone from this sheet: Auto + the player's own Quality menu cover it (the profile's cap is in Settings)
+  const rows: { key: 'audioLang' | 'subtitleLang'; label: string; opts: { v: string; label: string }[]; cur: string }[] = [
     { key: 'audioLang', label: 'Audio', cur: eff.audioLang, opts: [...langOpts(audioCodes, eff.audioLang), { v: ORIGINAL_AUDIO, label: 'Original' }] },
     { key: 'subtitleLang', label: 'Subtitles', cur: eff.subtitleLang, opts: [{ v: 'off', label: 'Off' }, ...langOpts(subtitleCodes, eff.subtitleLang)] },
-    { key: 'quality', label: 'Quality', cur: eff.quality, opts: [{ v: 'auto', label: 'Auto' }, { v: '1080p', label: '1080p' }, { v: '720p', label: '720p' }, { v: 'original', label: 'Original' }] },
   ];
+  const why =
+    eff.source === 'title'
+      ? 'Just for this title.'
+      : eff.source === 'anime'
+        ? 'Anime plays the way you set it for anime (Settings → Language).'
+        : eff.source === 'foreign'
+          ? 'Original audio with subtitles in your language (Settings → Language).'
+          : 'Your profile’s defaults.';
   return (
     <div className="playback-prefs" data-testid="playback-prefs">
       {rows.map((r) => (
-        <FocusSection key={r.key} focusKey={`TITLE-pref-${r.key}`} className={`quality-chips pref-${r.key}`} row testId={r.key === 'quality' ? 'quality-chips' : `pref-${r.key}`}>
+        <FocusSection key={r.key} focusKey={`TITLE-pref-${r.key}`} className={`quality-chips pref-${r.key}`} row testId={`pref-${r.key}`}>
           <span className="muted pref-label">{r.label}</span>
-          {r.opts.map((o) => {
-            const on = r.cur === o.v;
-            return (
-              <Focusable key={o.v} className={`chip${on ? ' on' : ''}`} selected={on} label={`${r.label}: ${o.label}`} onEnter={() => set({ [r.key]: o.v } as TitlePrefs)} testId={r.key === 'quality' ? `title-quality-${o.v}` : `title-${r.key}-${o.v}`}>
-                {o.label}
-              </Focusable>
-            );
-          })}
+          <span className="pref-chips">
+            {r.opts.map((o) => {
+              const on = r.cur === o.v;
+              return (
+                <Focusable key={o.v} className={`chip${on ? ' on' : ''}`} selected={on} label={`${r.label}: ${o.label}`} onEnter={() => set({ [r.key]: o.v } as TitlePrefs)} testId={`title-${r.key}-${o.v}`}>
+                  {o.label}
+                </Focusable>
+              );
+            })}
+          </span>
         </FocusSection>
       ))}
       <p className="small muted pref-note">
-        {changed ? 'Just for this title. ' : 'Your profile’s defaults. '}
+        {why}{' '}
         {changed && (
           <button className="link" onClick={() => setSettings(withoutTitlePref(settings, titleId))} data-testid="pref-reset">
-            Use my profile defaults
+            Use the default
           </button>
         )}
       </p>

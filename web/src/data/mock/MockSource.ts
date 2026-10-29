@@ -37,7 +37,7 @@ import type { IndexEntry } from '../../../../shared/search/local-index';
 import { describeQualityPath, planPlayback, audioLabel, codecLabel, rangeLabel, resLabel, type SourceInfo } from '../../../../shared/quality/path';
 import { LINE_PROFILES, planStart, syntheticTrace, type LineProfile } from '../../../../shared/quality/smartstart';
 import { applyStreamingQuality, type MediaCaps } from '../../../../shared/quality/caps';
-import { effectivePrefs } from '../../../../shared/title-prefs';
+import { categoryOf, effectivePrefs, rememberCategory } from '../../../../shared/title-prefs';
 import { currentCaps } from '../../quality/detect';
 import { MockTogether } from './together';
 import { upNextRow } from '../../../../shared/upnext';
@@ -548,6 +548,7 @@ export class MockSource implements CinemaSource {
       nextEpisodeId = (eps.find((e) => e.user?.progress) ?? eps.find((e) => !e.user?.played && e.availability.state === 'ready') ?? eps[0])?.id;
     }
     const out: TitleDetail = { ...t, ...withUser, seasons, nextEpisodeId, ...mockFacts(t, seasons), lanes: t.kind === 'movie' ? this.lanes(t) : undefined, collectionId: t.collection ? `col-${t.collection}` : undefined };
+    rememberCategory(out.id, categoryOf(out));
     const nasLeaves = this.nasLeavesFor(out);
     return nasLeaves ? { ...out, nasLeaves } : out;
   }
@@ -1533,16 +1534,17 @@ export class MockSource implements CinemaSource {
 
 /** demo facts for the mock catalog (TMDB titles bring their own): status, studio, keywords and — for a show with a future episode — a countdown */
 function mockFacts(t: TitleSummary, seasons: Season[] | undefined): Pick<TitleDetail, 'facts' | 'videos'> {
+  const anime = t.id === 'm-wren'; // the demo's one anime-style title (language rules)
   const future = seasons?.flatMap((s) => s.episodes).find((e) => e.airDate && e.airDate >= new Date().toISOString().slice(0, 10));
   return {
     facts: {
       status: t.kind === 'show' ? (future ? 'Returning Series' : 'Ended') : 'Released',
-      originalLanguage: 'English',
-      countries: ['United States of America'],
-      spokenLanguages: ['English'],
+      originalLanguage: anime ? 'Japanese' : 'English',
+      countries: [anime ? 'Japan' : 'United States of America'],
+      spokenLanguages: [anime ? 'Japanese' : 'English'],
       companies: t.studio ? [{ id: 1, name: t.studio }] : [],
       networks: [],
-      keywords: t.genres.map((g) => g.toLowerCase()),
+      keywords: [...(anime ? ['anime'] : []), ...t.genres.map((g) => g.toLowerCase())],
       score: t.score ? Math.round(t.score * 10) / 10 : undefined,
       votes: t.score ? 1800 : undefined,
       nextEpisode: future && future.airDate ? { season: future.season, number: future.number, airDate: future.airDate.slice(0, 10), title: future.title } : undefined,
