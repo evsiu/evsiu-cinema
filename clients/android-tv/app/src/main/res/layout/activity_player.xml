@@ -131,76 +131,86 @@
                     android:textSize="@dimen/text_time" />
             </LinearLayout>
 
-            <LinearLayout
-                android:layout_width="wrap_content"
+            <!-- transport: back 10 · play/pause · forward 10 dead centre; subtitles / audio / info pinned to the right edge -->
+            <FrameLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_gravity="center_horizontal"
-                android:layout_marginTop="10dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:layout_marginTop="12dp">
 
-                <ImageButton
-                    android:id="@+id/btn_back10"
-                    android:nextFocusUp="@id/scrub"
-                    style="@style/Evsiu.IconButton"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
-                    android:contentDescription="@string/back_10"
-                    android:src="@drawable/ic_back10" />
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
-                <ImageButton
-                    android:id="@+id/btn_play"
-                    android:nextFocusUp="@id/scrub"
-                    style="@style/Evsiu.IconButton"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
-                    android:layout_marginStart="12dp"
-                    android:layout_marginEnd="12dp"
-                    android:contentDescription="@string/pause"
-                    android:src="@drawable/ic_pause" />
+                    <ImageButton
+                        android:id="@+id/btn_back10"
+                        android:nextFocusUp="@id/scrub"
+                        style="@style/Evsiu.IconButton"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:contentDescription="@string/back_10"
+                        android:src="@drawable/ic_back10" />
 
-                <ImageButton
-                    android:id="@+id/btn_fwd10"
-                    android:nextFocusUp="@id/scrub"
-                    style="@style/Evsiu.IconButton"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
-                    android:contentDescription="@string/forward_10"
-                    android:src="@drawable/ic_forward10" />
+                    <ImageButton
+                        android:id="@+id/btn_play"
+                        android:nextFocusUp="@id/scrub"
+                        style="@style/Evsiu.IconButton"
+                        android:layout_width="64dp"
+                        android:layout_height="64dp"
+                        android:layout_marginStart="24dp"
+                        android:layout_marginEnd="24dp"
+                        android:contentDescription="@string/pause"
+                        android:src="@drawable/ic_pause" />
 
-                <Space
-                    android:layout_width="28dp"
-                    android:layout_height="1dp" />
+                    <ImageButton
+                        android:id="@+id/btn_fwd10"
+                        android:nextFocusUp="@id/scrub"
+                        style="@style/Evsiu.IconButton"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:contentDescription="@string/forward_10"
+                        android:src="@drawable/ic_forward10" />
+                </LinearLayout>
 
-                <ImageButton
-                    android:id="@+id/btn_subs"
-                    android:nextFocusUp="@id/scrub"
-                    style="@style/Evsiu.IconButton"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
-                    android:contentDescription="@string/subtitles"
-                    android:src="@drawable/ic_subtitles" />
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center_vertical|end"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
-                <ImageButton
-                    android:id="@+id/btn_audio"
-                    android:nextFocusUp="@id/scrub"
-                    style="@style/Evsiu.IconButton"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
-                    android:layout_marginStart="10dp"
-                    android:contentDescription="@string/audio"
-                    android:src="@drawable/ic_audio" />
+                    <ImageButton
+                        android:id="@+id/btn_subs"
+                        android:nextFocusUp="@id/scrub"
+                        style="@style/Evsiu.IconButton"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:contentDescription="@string/subtitles"
+                        android:src="@drawable/ic_subtitles" />
 
-                <ImageButton
-                    android:id="@+id/btn_info"
-                    android:nextFocusUp="@id/scrub"
-                    style="@style/Evsiu.IconButton"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
-                    android:layout_marginStart="10dp"
-                    android:contentDescription="@string/info"
-                    android:src="@drawable/ic_info" />
-            </LinearLayout>
+                    <ImageButton
+                        android:id="@+id/btn_audio"
+                        android:nextFocusUp="@id/scrub"
+                        style="@style/Evsiu.IconButton"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:layout_marginStart="12dp"
+                        android:contentDescription="@string/audio"
+                        android:src="@drawable/ic_audio" />
+
+                    <ImageButton
+                        android:id="@+id/btn_info"
+                        android:nextFocusUp="@id/scrub"
+                        style="@style/Evsiu.IconButton"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:layout_marginStart="12dp"
+                        android:contentDescription="@string/info"
+                        android:src="@drawable/ic_info" />
+                </LinearLayout>
+            </FrameLayout>
         </LinearLayout>
     </FrameLayout>
 

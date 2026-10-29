@@ -9,7 +9,7 @@ import { useNavigate } from 'react-router-dom';
 import { isPlayable } from '../../../shared/availability';
 import type { TitleSummary } from '../../../shared/types';
 import { useApp } from '../app/context';
-import { noteTitle, prefetchPage } from '../data/pages';
+import { noteTitle } from '../data/pages';
 import { Focusable, FocusSection, getCurrentFocusKey, setFocus } from '../nav/spatial';
 import { playPath, titlePath } from './cards';
 import { Icon } from './Icon';
@@ -298,13 +298,6 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
         <div className="scrim-left" />
         <div className="scrim-bottom" />
       </div>
-      {focusKey === 'HERO' && typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv') && (
-        <FocusSection focusKey="HERO-top" className="hero-top" row>
-          <Focusable className="btn btn-pill hero-search" focusKey="HERO-search" onEnter={() => nav('/search')} onFocused={() => prefetchPage(source, '/search', 0)} label="Search" testId="hero-search">
-            <Icon name="search" size={20} /> Search
-          </Focusable>
-        </FocusSection>
-      )}
       <FocusSection focusKey={focusKey} className="hero-content" key={`c${t.id}`}>
         {t.logo ? (
           <h1 className="hero-logo">

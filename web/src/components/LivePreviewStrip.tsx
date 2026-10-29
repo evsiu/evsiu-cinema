@@ -40,7 +40,10 @@ export function LivePreviewStrip({ channels, heading = 'your starred channels', 
   const box = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const [sessions, setSessions] = useState<Record<string, PlaybackSession>>({});
-  const max = Math.min(isPhone() ? 2 : 4, multiviewMax(source.caps().cls));
+  // TVs (a Fire Stick has two hardware decoders and a WebView that composites <video> poorly) show no live pictures here:
+  // four simultaneous streams were the grey tiles and a large share of the lag. Select a channel to watch it full screen.
+  const tvLayout = typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv');
+  const max = tvLayout ? 0 : Math.min(isPhone() ? 2 : 4, multiviewMax(source.caps().cls));
   const favs = (starredOnly ? channels.filter((c) => c.favorite) : channels).slice(0, max);
   const key = favs.map((c) => c.id).join(',');
 

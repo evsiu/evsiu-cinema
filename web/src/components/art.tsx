@@ -79,6 +79,10 @@ export function measureWidth(img: HTMLElement | null, hint?: number): number {
   let css = r && r.width > 1 ? r.width : hint ? hint * remScale() : typeof window !== 'undefined' ? window.innerWidth : 1920;
   // a 16:9 backdrop cropped to cover a taller box (phone hero / title page) shows a slice of a wider image
   if (r && r.width > 1 && img?.closest('.hero-art, .title-backdrop')) css = Math.max(css, (r.height * 16) / 9);
+  // TV layouts (Fire TV WebView reports a DPR of 2 on a 4K stick): decode at 1x, no lift allowance, never above 1920 —
+  // a 3840 px backdrop per hero is what stalls a Fire Stick's decoder and GPU upload
+  const tv = typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv');
+  if (tv) return Math.min(1920, requestWidth(css, 1, 1));
   return requestWidth(css, typeof window !== 'undefined' ? window.devicePixelRatio : 1, displayScale(img));
 }
 
