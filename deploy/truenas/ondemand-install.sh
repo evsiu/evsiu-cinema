@@ -1293,6 +1293,10 @@ need=()
 listable "$C_RADARR" || need+=("$C_RADARR")
 listable "$C_SONARR" || need+=("$C_SONARR")
 [ -n "$C_JELLYFIN" ] && { listable "$C_JELLYFIN" || need+=("$C_JELLYFIN"); }
+# Bazarr probes every library file (ffprobe) and searches subtitles only for files it can open: the library entries are
+# symlinks into this mount, so without it Bazarr logs "Path does not exist" and finds nothing (2026-10-29)
+C_BAZARR=$(cname bazarr)
+[ -n "$C_BAZARR" ] && { listable "$C_BAZARR" || need+=("$C_BAZARR"); }
 declare -A by_project=()
 for c in "${need[@]}"; do
   p=$(project_of "$c"); s=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$c")
@@ -1339,7 +1343,7 @@ EOF
 done
 sleep 5
 C_RADARR=$(cname radarr); C_SONARR=$(cname sonarr); C_JELLYFIN=$(cname jellyfin)
-for c in radarr sonarr jellyfin; do
+for c in radarr sonarr jellyfin bazarr; do
   n=$(cname "$c"); [ -n "$n" ] || continue
   for _ in 1 2 3 4 5 6 7 8 9 10; do listable "$n" && break; sleep 3; n=$(cname "$c"); done
   if listable "$n"; then r=OK; note "docker exec $n ls $MOUNT: OK"; else r=FAILED; warn "$n cannot list $MOUNT"; fi

@@ -1,0 +1,15 @@
+{
+  "name": "Multi-subs",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "MULTi-SUBS / Multi-subtitles in the release name",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "(?<![a-z0-9])multi[ ._-]?sub(title)?s?(?![a-z0-9])"
+      }
+    }
+  ]
+}

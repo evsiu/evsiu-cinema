@@ -63,4 +63,20 @@ describe('config/recyclarr.yml', () => {
       for (const no of ['Film.2024.2160p.WEB-DL.DDP5.1.Atmos.HEVC-GRP', 'Film.2024.1080p.BluRay.x264-8KGRP', 'Film.2024.2160p.UHD.BluRay.REMUX']) expect(re.test(no), no).toBe(false);
     }
   });
+  it('multi-audio / multi-subs formats match language-rich release names only, and their scores stay a tie-breaker', () => {
+    const rx = (svc: string, slug: string) => new RegExp((JSON.parse(read(`config/${svc}-cf-${slug}.json`)) as { specifications: { fields: { value: string } }[] }).specifications[0].fields.value, 'i');
+    for (const svc of ['radarr', 'sonarr']) {
+      const audio = rx(svc, 'multi-audio');
+      const subs = rx(svc, 'multi-subs');
+      for (const yes of ['Film.2024.MULTi.1080p.WEB.H264-GRP', 'Film 2024 Dual Audio 1080p', 'Film.2024.Multi-Audio.2160p', 'Show.S01E01.MULTI.VFF.2160p', 'Film.2024.Multi.Language.1080p']) expect(audio.test(yes), yes).toBe(true);
+      for (const no of ['Film.2024.1080p.WEB-DL.DDP5.1-GRP', 'Multiverse.of.Madness.2022.1080p', 'Film.2024.1080p.WEB-DL.MULTi-SUBS.x264', 'Film.2024.Multiple.Choice.1080p']) expect(audio.test(no), no).toBe(false);
+      for (const yes of ['Film.2024.1080p.WEB-DL.MULTi-SUBS.x264', 'Film 2024 Multi Subs 1080p', 'Film.2024.Multi.Subtitles.2160p']) expect(subs.test(yes), yes).toBe(true);
+      for (const no of ['Film.2024.MULTi.1080p.WEB.H264-GRP', 'Film.2024.1080p.WEB-DL.DDP5.1-GRP']) expect(subs.test(no), no).toBe(false);
+    }
+    const script = read('deploy/truenas/multilang-formats.py');
+    const m = script.match(/SCORES = \{"multi-audio": (\d+), "multi-subs": (\d+)\}/)!;
+    // far below the smallest gap between TRaSH release-group tiers (and 3 orders under the -10000 penalties)
+    expect(Number(m[1])).toBeLessThanOrEqual(50);
+    expect(Number(m[2])).toBeGreaterThan(0);
+  });
 });
