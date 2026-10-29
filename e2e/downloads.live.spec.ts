@@ -1,0 +1,56 @@
+// Downloads & offline (live-fake): save a title on this device, then play it with the network gone.
+// The fake Jellyfin serves a small MP4 (direct play), so this exercises the licence API, the Cache API store, the
+// service worker's /_dl/ route with Range, the Downloads page and the offline player.
+import { expect, test, type Page } from '@playwright/test';
+
+test.describe.configure({ mode: 'serial' });
+
+async function signIn(page: Page) {
+  await page.goto('/profiles');
+  await page.getByTestId('profile-edison').click();
+  if (await page.getByTestId('pin-password').count()) {
+    await page.getByTestId('pin-password').fill('1234');
+    await page.getByTestId('pin-password-go').click();
+  }
+  await expect(page.getByTestId('home')).toBeVisible();
+}
+
+test('download a movie, play it offline, delete it', async ({ page, context }) => {
+  await signIn(page);
+  // the service worker must control the page for /_dl/ files
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await page.goto('/title/movie/tmdb-movie-900001');
+  await page.getByTestId('title-actions-more').click();
+  await page.getByTestId('title-download').click();
+  await page.getByTestId('dl-q-small').click();
+  await page.getByTestId('dl-start').click();
+
+  await page.goto('/downloads');
+  const item = page.locator('[data-testid^="download-"][data-testid$=""]').filter({ has: page.locator('.dl-title') }).first();
+  await expect(item).toBeVisible();
+  await expect(item.locator('.dl-state')).toContainText(/Watch within/, { timeout: 60_000 });
+
+  // network gone: the list and the file still work
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByTestId('offline-banner')).toBeVisible();
+  await page.locator('[data-testid^="download-play-"]').first().click();
+  const v = page.getByTestId('offline-player').locator('video');
+  await expect(v).toBeVisible();
+  await expect.poll(async () => v.evaluate((el: HTMLVideoElement) => el.readyState), { timeout: 20_000 }).toBeGreaterThanOrEqual(2);
+  await expect.poll(async () => v.evaluate((el: HTMLVideoElement) => el.currentTime), { timeout: 20_000 }).toBeGreaterThan(0.2);
+  await context.setOffline(false);
+
+  // the first Play started the short clock
+  await page.getByTestId('offline-close').click();
+  await expect(page.locator('.dl-state').first()).toContainText(/Leaves in/);
+
+  // delete
+  await page.locator('[data-testid^="download-delete-"]').first().click();
+  await page.getByTestId('download-delete-confirm').click();
+  await expect(page.getByTestId('downloads-empty')).toBeVisible();
+  const left = await page.evaluate(async () => (await (await caches.open('evsiu-dl-v1')).keys()).length);
+  expect(left).toBe(0);
+});
