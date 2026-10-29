@@ -134,7 +134,7 @@ export default function SearchPage() {
     r.start();
   }, [SR]);
 
-  const empty = chanHits.length === 0 && res && !res.top && !res.people.length && !res.movies.length && !res.shows.length && !res.genres.length;
+  const empty = chanHits.length === 0 && res && !res.top && !res.people.length && !res.movies.length && !res.shows.length && !res.genres.length && !res.places?.length;
   return (
     <div className="page search-page" data-testid="search-page">
       <div className="search-top">
@@ -301,6 +301,18 @@ export default function SearchPage() {
                     </span>
                     <span className="card-title">{p.name}</span>
                     <span className="card-caption">{p.knownFor === 'Directing' ? 'Director' : 'Actor'}</span>
+                  </Focusable>
+                ))}
+              </div>
+            </FocusSection>
+          )}
+          {res && !!res.places?.length && (
+            <FocusSection focusKey="S-PLACES" className="result-group" row>
+              <h2 className="row-title">Collections &amp; studios</h2>
+              <div className="chips">
+                {res.places.map((pl) => (
+                  <Focusable key={`${pl.kind}:${pl.id}`} className="chip" testId="search-place" onEnter={() => (remember(), nav(`/${pl.kind === 'collection' ? 'collections' : pl.kind}/${encodeURIComponent(pl.id)}`))}>
+                    {pl.title}
                   </Focusable>
                 ))}
               </div>

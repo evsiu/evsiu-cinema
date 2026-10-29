@@ -8,6 +8,8 @@ import { collectionById, GROUPS, hubGroups, inWindow, type CollectionDef } from 
 import { useApp } from '../app/context';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { TitleGrid } from './cards';
+import { FindBand } from './FindBand';
+import { matchesAll } from './PageFind';
 import { EmptyState, Spinner } from './ui';
 import { CollectionGlyph, SeasonalBackdrop, SeasonOrnament, useCollectionsDate, useSeasonalOn } from './SeasonalDecor';
 
@@ -86,6 +88,7 @@ export function CuratedCollectionPage() {
   // a failed load (server unreachable, 5xx) is not "not enough titles": it says so and offers Try again
   const [state, setState] = useState<{ row: Row | null; loading: boolean; error?: string }>({ row: null, loading: true });
   const [attempt, setAttempt] = useState(0);
+  const [find, setFind] = useState('');
   useEffect(() => {
     let live = true;
     setState({ row: null, loading: true });
@@ -118,7 +121,10 @@ export function CuratedCollectionPage() {
       ) : state.error ? (
         <EmptyState title="This collection didn’t load" body={`Your server didn’t answer (${state.error}).`} primary={{ label: 'Try again', onEnter: () => setAttempt((x) => x + 1), testId: 'curated-retry' }} testId="curated-error" />
       ) : state.row ? (
-        <TitleGrid items={state.row.items.map((i) => i.title)} focusPrefix="CURATED" />
+        <>
+          <FindBand value={find} onChange={setFind} placeholder={`Search ${def.title}`} focusKey="CURATED-find" testId="curated-find" />
+          <TitleGrid items={state.row.items.map((i) => i.title).filter((t) => matchesAll(find, `${t.title} ${t.year || ''}`))} focusPrefix="CURATED" />
+        </>
       ) : (
         <p className="muted curated-empty" data-testid="curated-empty">
           {kidsHidden ? 'This collection isn’t available on a Kids profile.' : out ? `${def.title} returns in season.` : 'Not enough titles to show here right now.'}

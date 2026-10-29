@@ -4,6 +4,7 @@ import { applyFilters } from '../filters';
 import type { Genre, Person, SearchHit, SearchResults, TitleSummary } from '../types';
 import { fuzzyScore } from './fuzzy';
 import { describeQuery, toBrowseFilters, type ParsedQuery } from './parse';
+import { placesMatching } from './places';
 
 export interface RankInput {
   query: string;
@@ -13,6 +14,10 @@ export interface RankInput {
   /** titles from the matched person's filmography (NL "with X"/"directed by X") */
   personTitles?: TitleSummary[];
   corrected?: string;
+  /** a Kids profile: only places a Kids profile may open */
+  kids?: boolean;
+  /** titles found by keyword / studio (appended after the title-text matches) */
+  extraTitles?: TitleSummary[];
 }
 
 export function titleScore(q: string, t: TitleSummary): number {
@@ -98,6 +103,25 @@ export function rankAndGroup(input: RankInput): SearchResults {
   else if (titles[0] && parsed.isNatural) top = { type: 'title', title: titles[0] };
   else if (genres[0]) top = { type: 'genre', genre: genres[0] };
 
+  // Searching a person's name finds their work: the filmography (acting, directing, writing) joins the movies / shows groups,
+  // most popular first, after any title that matches the text itself.
+  let movieList = movies;
+  let showList = shows;
+  if (top?.type === 'person' && !parsed.isNatural && (parsed.person ? true : (bestP?.s ?? 0) >= 0.85)) {
+    const work = dedupe([...(input.personTitles ?? []), ...top.person.credits.map((c) => c.title)]).sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0));
+    const have = new Set(titles.map((t) => t.id));
+    const more = work.filter((t) => !have.has(t.id));
+    movieList = [...movies, ...more.filter((t) => t.kind === 'movie')];
+    showList = [...shows, ...more.filter((t) => t.kind === 'show')];
+  }
+  // keyword / studio hits ("time travel", "pixar"): after everything that matched by name
+  if (input.extraTitles?.length) {
+    const have = new Set([...movieList, ...showList].map((t) => t.id));
+    const more = input.extraTitles.filter((t) => !have.has(t.id));
+    movieList = [...movieList, ...more.filter((t) => t.kind === 'movie')];
+    showList = [...showList, ...more.filter((t) => t.kind === 'show')];
+  }
+
   // the top hit is not repeated in its group
   const strip = <T extends { id: string }>(arr: T[], id?: string) => (id ? arr.filter((x) => x.id !== id) : arr);
   return {
@@ -106,8 +130,9 @@ export function rankAndGroup(input: RankInput): SearchResults {
     corrected: input.corrected,
     top,
     people: strip(people, top?.type === 'person' ? top.person.id : undefined).slice(0, 12),
-    movies: strip(movies, top?.type === 'title' ? top.title.id : undefined).slice(0, 40),
-    shows: strip(shows, top?.type === 'title' ? top.title.id : undefined).slice(0, 40),
+    movies: strip(movieList, top?.type === 'title' ? top.title.id : undefined).slice(0, 40),
+    shows: strip(showList, top?.type === 'title' ? top.title.id : undefined).slice(0, 40),
     genres,
+    places: parsed.isNatural ? undefined : placesMatching(input.query, { kids: input.kids }),
   };
 }

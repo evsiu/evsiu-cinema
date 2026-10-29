@@ -708,6 +708,7 @@ nature-docs: Planet Earth II | Our Planet | Blue Planet II | My Octopus Teacher 
 music-docs: Amy | Summer of Soul (...Or, When the Revolution Could Not Be Televised) | Gimme Shelter | Stop Making Sense | Miss Americana | 20 Feet from Stardom | Searching for Sugar Man
 food: Chef | Ratatouille | Julie & Julia | Jiro Dreams of Sushi | Chef's Table | Salt Fat Acid Heat | The Bear | Somebody Feed Phil | Cloudy with a Chance of Meatballs | Willy Wonka & the Chocolate Factory
 travel: Anthony Bourdain: Parts Unknown | Long Way Round | Somebody Feed Phil | Down to Earth with Zac Efron | The Way | Wild | Eat Pray Love | The Secret Life of Walter Mitty
+natgeo: Free Solo | Planet Earth II | My Octopus Teacher | March of the Penguins | Our Planet | Born in China | Chimpanzee | Earth
 true-crime-docs: The Keepers | Evil Genius | I'll Be Gone in the Dark | The Vow | Murder Among the Mormons | Making a Murderer | The Jinx
 reality-competition: Survivor | The Amazing Race | RuPaul's Drag Race | The Traitors | Love Is Blind | Top Chef | The Great British Bake Off
 cooking-competition: The Great British Bake Off | Top Chef | MasterChef | Nailed It! | Chopped | Hell's Kitchen | Kids Baking Championship

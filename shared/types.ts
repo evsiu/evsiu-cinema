@@ -584,6 +584,15 @@ export interface SearchResults {
   movies: TitleSummary[];
   shows: TitleSummary[];
   genres: Genre[];
+  /** brands, services and collections whose name matches ("ghibli" → the Studio Ghibli page) */
+  places?: SearchPlace[];
+}
+
+export interface SearchPlace {
+  kind: 'brand' | 'service' | 'collection';
+  id: string;
+  title: string;
+  subtitle?: string;
 }
 
 export type SearchHit = { type: 'title'; title: TitleSummary } | { type: 'person'; person: Person } | { type: 'genre'; genre: Genre };

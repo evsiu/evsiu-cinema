@@ -79,6 +79,7 @@ export function rowKind(r: Row): RowKind {
 export function fitsCategory(cat: string, t: TitleSummary): boolean {
   if (cat === 'international') return !!t.language && t.language !== 'en';
   if (cat === 'anime' && t.language !== 'ja') return false;
+  if (cat === 'animation' && t.language === 'ja') return false; // anime has its own row
   const want = CATEGORY_GENRES[cat];
   return !!want && t.genres.some((g) => want.includes(g));
 }

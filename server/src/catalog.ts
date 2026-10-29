@@ -21,7 +21,7 @@ import { upNextRow } from '../../shared/upnext';
 import { correctQuery } from '../../shared/search/fuzzy';
 import { discoverParams, discoverParamsFromQuery } from '../../shared/search/discover';
 import { parseQuery } from '../../shared/search/parse';
-import { rankAndGroup } from '../../shared/search/rank';
+import { personScore, rankAndGroup } from '../../shared/search/rank';
 import type {
   BrowseFilters, BrowseResult, Credit, Episode, Genre, Lane, QualityLane, RemoteCommand, RemoteDevice, ServicePage, WatchGroup, HomeData, LiveChannel, PlaybackSession, Person, PersonCredit, Profile, Rating, Row, RowItem, SearchResults, Season,
   SportsEvent, TitleDetail, TitleFacts, TitleKind, TitleSummary, TitleVideo, TrailerRef,
@@ -49,7 +49,7 @@ import { envNum, Snapshots, withTimeout, type SnapshotValue } from './speed';
 import { EpisodeGetter, episodeGetConfigFromEnv, parseTmdbEpisode, type EpisodeState } from './episodeget';
 import { arrStatusConfigFromEnv } from './arrstatus';
 import { ArrTruth } from './arrtruth';
-import { access, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { access, lstat, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withMeta } from './profiles';
 import type { PageRow } from '../../shared/catalog/plan';
@@ -1046,8 +1046,34 @@ export class LiveCatalog {
           credits: (p.knownFor ?? []).map((k) => ({ title: fromSeerr(k, undefined), role: '', department: 'Acting' as const })),
         }));
     }
+    let extraTitles: TitleSummary[] | undefined;
+    if (!parsed.isNatural && !parsed.person && this.cs && q.trim().length >= 3) {
+      // a strong person match gets the full filmography (search results only carry "known for")
+      const best = people.map((p) => ({ p, sc: personScore(q, p) })).sort((a, b) => b.sc - a.sc)[0];
+      const [full, kw, co] = await Promise.all([
+        best && best.sc >= 0.85 ? this.person(s, best.p.id).catch(() => null) : null,
+        this.cs.searchKeyword(q, s.seerrUserId).catch(() => null),
+        this.cs.searchCompany(q, s.seerrUserId).catch(() => null),
+      ]);
+      if (full) people = people.map((p) => (p.id === full.id ? full : p));
+      const kwId = kw?.results.find((k) => k.name.toLowerCase() === q.trim().toLowerCase())?.id;
+      const coId = co?.results.find((k) => k.name.toLowerCase().startsWith(q.trim().toLowerCase()))?.id;
+      const found: TitleSummary[] = [];
+      if (kwId || coId) {
+        const pages = await Promise.all(
+          (['movie', 'show'] as const).map((k) => {
+            const p: Record<string, string | number> = { sortBy: 'popularity.desc' };
+            if (kwId) p.keywords = kwId;
+            if (coId) p[k === 'movie' ? 'studio' : 'network'] = coId;
+            return (k === 'movie' ? this.cs!.discoverMovies(p, s.seerrUserId) : this.cs!.discoverTv(p, s.seerrUserId)).catch(() => null);
+          }),
+        );
+        for (const pg of pages) if (pg) found.push(...(await this.mapSeerr(pg.results, s)));
+      }
+      extraTitles = found.length ? await this.kidsSafe(s, found) : undefined;
+    }
     titles = await this.kidsSafe(s, titles);
-    let res = rankAndGroup({ query: q, parsed, titles, people, personTitles });
+    let res = rankAndGroup({ query: q, parsed, titles, people, personTitles, extraTitles, kids: s.profile.isKids });
     if (!res.top && !res.movies.length && !res.shows.length && !res.people.length && !parsed.isNatural) {
       const idx = await this.jf.items(s.token, s.userId, { limit: 400 }).catch(() => []);
       const c = correctQuery(q, [...idx.map((i) => i.Name ?? ''), ...GENRES.flatMap((g) => [g.name, ...g.synonyms])]);
@@ -1387,6 +1413,17 @@ export class LiveCatalog {
     }
     const src = info.MediaSources?.[0];
     if (!src?.Id || !info.PlaySessionId) throw new HttpError(502, 'Jellyfin returned no playable media source');
+    // The library entry outlived its file (deleted by hand, a clean-slate, Radarr/Sonarr removing it): Jellyfin would start a
+    // transcode that can never open the input and the player would wait for a segment forever. The library entry is the
+    // symlink itself, so when even that is gone the stale item is dropped and the person is told straight away; a symlink
+    // whose Usenet target is unreachable is a different failure (the mount / the NZB) and is not touched here.
+    if (!isLive && src.Path?.startsWith('/media/') && (await lstat(src.Path).then(() => false, (e: NodeJS.ErrnoException) => e.code === 'ENOENT'))) {
+      void this.jf.deleteItem(itemId!).catch(() => undefined);
+      this.cache.invalidate('seerr:');
+      void this.tmdbIndex(true).catch(() => undefined);
+      this.touchHome(s.userId);
+      throw new HttpError(410, 'This one is no longer on the NAS. It was removed from your library — press Get to fetch it again.', undefined, 'file_missing');
+    }
     // Jellyfin has been seen putting the file's default track in the transcode URL whatever was asked for: the URL is the
     // contract (its AudioStreamIndex decides which track ffmpeg maps), so the chosen track is set there
     if (!isLive && audioIndex !== undefined && src.TranscodingUrl) src.TranscodingUrl = withParam(src.TranscodingUrl, 'AudioStreamIndex', audioIndex);
@@ -2501,6 +2538,8 @@ export function cachedSeerr(seerr: SeerrClient, cache: SwrCache): SeerrClient {
     tv: 30_000,
     season: TTL.seerrDetails,
     search: 10 * 60_000,
+    searchKeyword: 60 * 60_000,
+    searchCompany: 60 * 60_000,
   };
   return new Proxy(seerr, {
     get(target, prop, recv) {

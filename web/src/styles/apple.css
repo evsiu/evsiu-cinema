@@ -957,7 +957,7 @@ html:not(.kbd) .poster-card .card-meta {
   margin-bottom: 1.6rem;
 }
 html.layout-web .svc-header {
-  top: 6.5rem;
+  top: 9.4rem; /* under the Back control, not over it */
 }
 
 /* FLIP ghost (poster → title) */
@@ -1031,7 +1031,8 @@ html.layout-web .svc-header {
     margin-top: -4.5rem;
   }
   .svc-header {
-    top: 1rem;
+    top: 3.6rem;
+    left: calc(var(--gutter) + 3.8rem); /* right of the round Back button */
   }
   .hero-dots {
     bottom: 5rem;

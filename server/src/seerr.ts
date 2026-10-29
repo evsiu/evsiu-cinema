@@ -306,6 +306,13 @@ export class SeerrClient {
     // Seerr's own docs: the query must be URL-encoded; URLSearchParams handles it
     return this.call<SeerrPage<SeerrResult>>({ method: 'GET', path: '/search', query: { query, page }, userId });
   }
+  /** TMDB keyword ids ("time travel") and production companies ("pixar") for the discover filters */
+  searchKeyword(query: string, userId?: number) {
+    return this.call<SeerrPage<{ id: number; name: string }>>({ method: 'GET', path: '/search/keyword', query: { query }, userId });
+  }
+  searchCompany(query: string, userId?: number) {
+    return this.call<SeerrPage<{ id: number; name: string }>>({ method: 'GET', path: '/search/company', query: { query }, userId });
+  }
   trending(userId?: number, page = 1) {
     return this.call<SeerrPage<SeerrResult>>({ method: 'GET', path: '/discover/trending', query: { page }, userId });
   }

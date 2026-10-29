@@ -10,6 +10,7 @@ import { BrandMark, styleOf, useBrandArt } from '../components/Brands';
 import { focusBackdrop } from '../components/PageBackdrop';
 import { SeasonOrnament, SeasonalBackdrop, useCollectionsDate, useSeasonalOn } from '../components/SeasonalDecor';
 import { SeasonScene } from '../components/SeasonScene';
+import { FindBand, narrowRows } from '../components/FindBand';
 import { ErrorNote } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { CatalogSkeleton, CatalogView } from './Home';
@@ -119,6 +120,7 @@ export function BrandPageView() {
   const known = id === 'season' || !!brand;
   const blocked = !!brand && kids && !brand.kids;
   const { data, error, reload } = useBrandPage(known && !blocked ? id : '', tile, brand);
+  const [find, setFind] = useState('');
   useEffect(() => focusBackdrop(undefined, true), []);
   useInitialFocus(data ? (data.home.hero.length ? 'HERO-brand-play' : data.home.rows.length ? 'BRAND-back' : 'BRAND-back') : null, [id, data === undefined]);
   if (!known || blocked) {
@@ -138,8 +140,9 @@ export function BrandPageView() {
     <div className={rootClass} style={brand ? styleOf(brand) : undefined} data-testid="brand-page" data-brand={id} data-motif={brand?.look.motif ?? 'season'}>
       {!brand && decor && <SeasonalBackdrop theme={tile.theme} />}
       {data.home.rows.length ? (
-        <CatalogView data={data.home} kicker={brand ? `On ${brand.label}` : tile.label} heroKey="HERO-brand" testId={`brand-${id}`} enter>
+        <CatalogView data={narrowRows(data.home, find)} kicker={brand ? `On ${brand.label}` : tile.label} heroKey="HERO-brand" testId={`brand-${id}`} enter>
           <Stage brand={brand} tile={tile} art={art} />
+          <FindBand value={find} onChange={setFind} placeholder={`Search ${brand ? brand.label : tile.label}`} focusKey="BRAND-find" testId="brand-find" global={!!find.trim() && !narrowRows(data.home, find).rows.length} />
         </CatalogView>
       ) : (
         <div className="page brand-empty" data-testid={`brand-${id}`}>

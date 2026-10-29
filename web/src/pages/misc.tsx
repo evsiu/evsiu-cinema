@@ -7,6 +7,7 @@ import { RowView, TitleGrid } from '../components/cards';
 import { Icon } from '../components/Icon';
 import { matchesAll, PageFind } from '../components/PageFind';
 import { Art, ErrorNote, Spinner } from '../components/ui';
+import { FindBand, narrowRows } from '../components/FindBand';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { pageKeys } from '../data/pages';
 import { LeagueDirectory } from './sportsDirectory';
@@ -18,6 +19,7 @@ export function GenrePage() {
   const { id } = useParams();
   const { source } = useApp();
   const { data, error, reload } = useData(() => source.getGenre(id!), [id], `genre:${id}`);
+  const [find, setFind] = useState('');
   useInitialFocus(data?.rows[0] ? `ROW-${data.rows[0].id}-0` : null, [id, !!data]);
   if (error) return <ErrorNote error={error} retry={reload} />;
   if (!data) return <Spinner />;
@@ -28,11 +30,19 @@ export function GenrePage() {
         <div className="scrim-bottom" />
         <h1 className="page-title">{data.genre.name}</h1>
       </header>
-      <div className="rows">
-        {data.rows.map((r, i) => (
-          <RowView key={r.id} row={r} index={i} />
-        ))}
-      </div>
+      {(() => {
+        const rows = narrowRows({ hero: [], rows: data.rows }, find).rows;
+        return (
+          <>
+            <FindBand value={find} onChange={setFind} placeholder={`Search ${data.genre.name}`} focusKey="GENRE-find" testId="genre-find" global={!!find.trim() && !rows.length} />
+            <div className="rows">
+              {rows.map((r, i) => (
+                <RowView key={r.id} row={r} index={i} />
+              ))}
+            </div>
+          </>
+        );
+      })()}
     </div>
   );
 }

@@ -319,8 +319,10 @@
   margin-top: 0;
 }
 .catalog .kind-actions {
-  /* a band of its own under the hero, on the same left edge as the hero text and the rows */
-  margin: 1.6rem var(--gutter) 2.2rem;
+  /* a band of its own under the hero, on the same left edge as the hero text and the rows. The hero keeps 7.5rem of empty
+     bottom padding (room for the dots / the old overlapping bar): the band is pulled up into it so it sits right under
+     the buttons instead of floating ~200px below them */
+  margin: -4.4rem var(--gutter) 2.2rem;
   padding: 0.35rem;
   width: fit-content;
   max-width: calc(100% - 2 * var(--gutter));
@@ -757,4 +759,28 @@ html.kbd .vp-skip.is-focused {
   .mv-vol { width: 6rem; } .mv-audio-for { display: none; } .mv-sep { display: none; }
   .mv-tvol { width: 4rem; } .mv-mode { padding: .4rem .7rem; font-size: .8rem; }
   .multiview .mv-label { font-size: .8rem; bottom: 6.8rem; }
+}
+
+/* ---------- the search bar of every tile page (brand, genre, collection): same capsule as Movies / Shows ---------- */
+.find-band {
+  display: flex;
+  width: fit-content;
+  max-width: calc(100% - 2 * var(--gutter));
+  align-items: center;
+  margin: 1.2rem var(--gutter) 1.8rem;
+  padding: 0.35rem;
+  position: relative;
+  z-index: 3;
+}
+/* under a hero: pulled up into its empty bottom padding, like the Movies / Shows bar */
+.catalog .find-band {
+  margin-top: -4.4rem;
+}
+@media (max-width: 760px) {
+  .find-band {
+    margin: 1rem var(--gutter) 1.2rem;
+  }
+  .catalog .find-band {
+    margin-top: 1rem;
+  }
 }

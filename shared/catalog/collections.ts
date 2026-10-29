@@ -283,6 +283,7 @@ export const COLLECTIONS: readonly CollectionDef[] = [
   { id: 'disney-animation', title: 'Walt Disney Animation', subtitle: 'The classics and the new classics', group: 'studios', kids: true, source: { movie: M('16'), companies: ['Walt Disney Animation Studios'], votes: { movie: 500 } } },
   { id: 'dreamworks', title: 'DreamWorks Animation', subtitle: 'Ogres, dragons and pandas', group: 'studios', kids: true, source: { movie: M('16'), companies: ['DreamWorks Animation'], votes: { movie: 500 } } },
   { id: 'hbo-prestige', title: 'Prestige Drama', subtitle: 'The HBO school of television', group: 'studios', source: { tv: M('18|80|10765'), seeds: [{ kind: 'tv', title: 'The Sopranos', year: 1999, take: 'network' }], voteAverageGte: 8, votes: { tv: 500 } } },
+  { id: 'natgeo', title: 'National Geographic', subtitle: 'See the planet as it is', group: 'studios', kids: true, source: { movie: M(), tv: M(), companies: ['National Geographic|National Geographic Documentary Films|National Geographic Studios|National Geographic Channel'], votes: { movie: 30, tv: 15 } } },
   { id: 'neon', title: 'NEON', subtitle: 'Festival darlings and bold debuts', group: 'studios', source: { movie: M(), companies: ['NEON|Neon'], votes: { movie: 200 } } },
 ];
 

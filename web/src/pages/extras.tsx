@@ -11,7 +11,8 @@ import { Art, EmptyState, ErrorNote, Spinner } from '../components/ui';
 import { attachStream } from '../player/hls';
 import { useWakeLock } from '../player/mediaSession';
 import { multiviewIdFor } from '../../../shared/live/guide';
-import { matchesAll, PageFind } from '../components/PageFind';
+import { FindBand } from '../components/FindBand';
+import { matchesAll } from '../components/PageFind';
 import { Focusable, FocusSection, useBackHandler, useInitialFocus } from '../nav/spatial';
 
 /**
@@ -420,7 +421,7 @@ export function CollectionPage() {
           <p className="muted">{data.overview}</p>
         </div>
       </div>
-      {data.items.length > 8 && <PageFind value={find} onChange={setFind} placeholder="Find in this collection" focusKey="COL-FIND" testId="collection-find" />}
+      <FindBand value={find} onChange={setFind} placeholder="Search this collection" focusKey="COL-FIND" testId="collection-find" />
       <TitleGrid items={data.items.filter((t) => matchesAll(find, `${t.title} ${t.year || ''}`))} focusPrefix="COL" />
     </div>
   );

@@ -919,7 +919,11 @@ html.kbd .card.is-focused .person-photo {
   font-size: 3.2rem;
   color: var(--ink);
   padding: 0 var(--gutter);
-  margin: calc(var(--tab-h) + 3rem) 0 0.6rem;
+  /* 5.4rem: clear of the floating Back control (top tab-h + 1.1rem, 3.1rem tall) that every sub-screen carries */
+  margin: calc(var(--tab-h) + 5.4rem) 0 0.6rem;
+}
+html.layout-tv .page > .page-title {
+  margin-top: calc(var(--tab-h) + 3rem); /* no Back control on a TV: the remote's Back key does it */
 }
 .page-sub {
   padding: 0 var(--gutter);
