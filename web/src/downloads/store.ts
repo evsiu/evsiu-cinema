@@ -43,17 +43,19 @@ export interface FileStore {
 export const dlUrl = (id: string, name: string): string => `/_dl/${encodeURIComponent(id)}/${name}`;
 export const DL_CACHE = 'evsiu-dl-v1';
 
+const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
+
 export class MemoryMeta implements MetaStore {
   private m = new Map<string, LocalDownload>();
   async all() {
-    return [...this.m.values()].map((d) => structuredClone(d));
+    return [...this.m.values()].map((d) => clone(d));
   }
   async get(id: string) {
     const d = this.m.get(id);
-    return d ? structuredClone(d) : undefined;
+    return d ? clone(d) : undefined;
   }
   async put(d: LocalDownload) {
-    this.m.set(d.rec.id, structuredClone(d));
+    this.m.set(d.rec.id, clone(d));
   }
   async remove(id: string) {
     this.m.delete(id);
@@ -109,7 +111,8 @@ export class CacheFiles implements FileStore {
   }
   async usage() {
     try {
-      const e = await navigator.storage?.estimate?.();
+      const st = (navigator as unknown as { storage?: { estimate?: () => Promise<{ usage?: number; quota?: number }> } }).storage;
+      const e = await st?.estimate?.();
       return e ? { used: e.usage ?? 0, quota: e.quota ?? 0 } : null;
     } catch {
       return null;

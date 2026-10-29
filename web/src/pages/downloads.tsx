@@ -31,7 +31,7 @@ export function DownloadsPage() {
     return () => (removeEventListener('online', on), removeEventListener('offline', off));
   }, []);
   useEffect(() => {
-    void navigator.storage?.estimate?.().then((e) => setUsage({ used: e.usage ?? 0, quota: e.quota ?? 0 })).catch(() => undefined);
+    void (navigator as unknown as { storage?: { estimate?: () => Promise<{ usage?: number; quota?: number }> } }).storage?.estimate?.().then((e) => setUsage({ used: e.usage ?? 0, quota: e.quota ?? 0 })).catch(() => undefined);
   }, [items.length]);
   useInitialFocus(items.length ? 'DL-0' : null, [items.length]);
   const total = items.reduce((n, d) => n + (d.bytesDone || 0), 0);
