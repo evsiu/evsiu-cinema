@@ -33,6 +33,9 @@ android {
                 storePassword = System.getenv("EVSIU_KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("EVSIU_KEY_ALIAS")
                 keyPassword = System.getenv("EVSIU_KEY_PASSWORD")
+                // v1 (JAR) + v2: Fire OS' older package parser is fussier than stock Android
+                enableV1Signing = true
+                enableV2Signing = true
             }
         }
     }
