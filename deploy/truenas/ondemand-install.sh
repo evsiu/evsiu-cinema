@@ -53,13 +53,22 @@ say() { printf '\n\033[1;36m== %s\033[0m\n' "$*"; }
 note() { printf '  %s\n' "$*"; }
 warn() { printf '  \033[1;33mWARN\033[0m %s\n' "$*"; }
 die() { printf '\n\033[1;31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
-ask_yn() { local a; read -rp "  $1 [y/N] " a || true; [[ $a =~ ^[Yy] ]]; }
+# OD_AUTO_YES=regex answers matching yes/no questions with yes (unattended runs)
+ask_yn() { local a; if [ -n "${OD_AUTO_YES:-}" ] && [[ $1 =~ $OD_AUTO_YES ]]; then note "$1 -> yes (auto)"; return 0; fi; read -rp "  $1 [y/N] " a || true; [[ $a =~ ^[Yy] ]]; }
 getkey() { [ -f "$2" ] && sed -n "s/^$1=//p" "$2" | tail -1 || true; }
 setkey() { # setkey FILE NAME VALUE — replace or append without echoing the value
   local f=$1 name=$2 val=$3 tmp
   tmp=$(mktemp); grep -v "^$name=" "$f" > "$tmp" 2>/dev/null || true
   printf '%s=%s\n' "$name" "$val" >> "$tmp"; cat "$tmp" > "$f"; rm -f "$tmp"
 }
+# tn_job METHOD  (JSON array of the call's arguments on stdin) runs a TrueNAS job through the API client. midclt takes the
+# arguments on its command line, and a whole compose file there is killed (exit 137) by sudo's log_subcmds on this NAS.
+TN_PY='import sys, json
+from truenas_api_client import Client
+a = json.load(sys.stdin)
+with Client() as c:
+    c.call(sys.argv[1], *a, job=True)'
+tn_job() { python3 -c "$TN_PY" "$1"; }
 gen() { python3 -c "import secrets,sys; print(secrets.token_hex(int(sys.argv[1])//2))" "$1"; }
 in_use() { ss -Hltn "sport = :$1" | grep -q . ; }
 # host port a running container of this app already publishes for container port $2 (keeps ports stable on re-runs)
@@ -293,12 +302,17 @@ def altmount_sections():
     }
 
 
+# AltMount v0.3.2 panics at startup ("[CORS] 'AllowCredentials' is true, but 'AllowOrigins' cannot be '*'") unless
+# api.allowed_origins lists real origins
+AM_ORIGINS = ['http://%s:%s' % (E('OD_LAN_HOST', '192.168.12.90'), E('OD_ALTMOUNT_PORT', '3002')), 'http://localhost:%s' % E('OD_ALTMOUNT_PORT', '3002'), 'http://127.0.0.1:%s' % E('OD_ALTMOUNT_PORT', '3002')]
+
+
 def altmount_first_config():
     """config.yaml for the first start (JSON is valid YAML 1.2); written by the installer only when it does not exist"""
     s = altmount_sections()
     cfg = {
         'webdav': {'port': 8080, 'user': E('ALTMOUNT_WEBDAV_USER', 'rclone'), 'password': E('ALTMOUNT_WEBDAV_PASSWORD')},
-        'api': {'prefix': '/api', 'key_override': E('ALTMOUNT_API_KEY')},
+        'api': {'prefix': '/api', 'key_override': E('ALTMOUNT_API_KEY'), 'allowed_origins': AM_ORIGINS},
         'auth': {'login_required': True},
         'database': {'path': '/config/altmount.db'},
         'metadata': {'root_path': '/config/metadata'},
@@ -378,7 +392,7 @@ def step_altmount():
         fail('ALTMOUNT_API_KEY must be exactly 32 characters (AltMount ignores any other length)')
     cur_key = ((cfg.get('api') or {}).get('key_override')) or ''
     if not cur_key or (cur_key != key and not set(cur_key) <= {'*'}):
-        c.patch('/api/config/api', json_body={'api': {'prefix': '/api', 'key_override': key}})
+        c.patch('/api/config/api', json_body={'api': {'prefix': '/api', 'key_override': key, 'allowed_origins': AM_ORIGINS}})
         did('AltMount SABnzbd API key (api.key_override)')
     want = provider_body(False)
     provs = cfg.get('providers') or []
@@ -1160,13 +1174,13 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command:
       - >-
-        fusermount3 -uz __MOUNT__ 2>/dev/null || fusermount -uz __MOUNT__ 2>/dev/null || true;
+        if grep -q ' fuse.rclone ' /proc/mounts; then fusermount3 -uz __MOUNT__ 2>/dev/null || true; fi;
         (while :; do chmod -R a+rX /cache/vfsMeta 2>/dev/null; sleep 30; done) &
         exec rclone mount usenet: __MOUNT__
-        --allow-other --links --use-cookies
+        --allow-other --allow-non-empty --links --use-cookies
         --uid 568 --gid 568 --umask 002
         --vfs-cache-mode full --cache-dir /cache
-        --vfs-cache-max-size 200G --vfs-cache-max-age 48h --vfs-cache-min-free-space 20G
+        --vfs-cache-max-size 60G --vfs-cache-max-age 12h --vfs-cache-min-free-space 20G
         --vfs-read-chunk-size 32M --buffer-size 64M --vfs-read-ahead 256M
         --dir-cache-time 10s --poll-interval 0
         --log-level INFO
@@ -1245,10 +1259,11 @@ PY
 rm -f "$COMPOSE.in"
 compose_json=$(python3 -c 'import json,sys; print(json.dumps(open(sys.argv[1]).read()))' "$COMPOSE")
 if midclt call app.query "[[\"name\",\"=\",\"$APP\"]]" | grep -q "\"name\": *\"$APP\""; then
-  midclt call -j app.update "$APP" "{\"custom_compose_config_string\": $compose_json}" > /dev/null
+  printf '[\"%s\", {\"custom_compose_config_string\": %s}]' "$APP" "$compose_json" | tn_job app.update > /dev/null
   note "app updated"
 else
-  if ! midclt call -j app.create "{\"app_name\": \"$APP\", \"custom_app\": true, \"custom_compose_config_string\": $compose_json}" > /dev/null 2> "$BASE/create.err"; then
+  if ! printf '[{\"app_name\": \"%s\", \"custom_app\": true, \"custom_compose_config_string\": %s}]' "$APP" "$compose_json" | tn_job app.create > /dev/null 2> "$BASE/create.err"; then
+    tail -n 5 "$BASE/create.err" 2>/dev/null | cut -c1-300
     echo "--- why Docker refused (from /var/log/app_lifecycle.log) ---"
     tail -n 1 /var/log/app_lifecycle.log 2>/dev/null | sed 's/\\n/\n/g' | grep -E 'Error|error|invalid|denied|failed|propagation' | cut -c1-500 || true
     die "app create failed"
@@ -1304,7 +1319,7 @@ EOF
   printf '%s\n' "$out" | grep -v '^SERVICES='
   if ask_yn "Apply it to \"$app\" (its containers restart once)?"; then
     payload=$(python3 -c 'import json,sys; print(json.dumps({"custom_compose_config": json.load(open(sys.argv[1]))}))' "$BASE/backups/$app-compose-$ts.new.json")
-    midclt call -j app.update "$app" "$payload" > /dev/null
+    printf '["%s", %s]' "$app" "$payload" | tn_job app.update > /dev/null
     cat >> "$BASE/ROLLBACK.txt" <<EOF
 # $ts: added $MOUNT (read-only, rslave) to $services of the TrueNAS app "$app". Undo:
 midclt call -j app.update $app "\$(python3 -c 'import json,sys; print(json.dumps({"custom_compose_config": json.load(open(sys.argv[1]))}))' $backup)"
@@ -1373,7 +1388,7 @@ qbit_ok=0
 # password, because Cleanuparr connects from a Docker network and needs the real login
 if [ "$REENTER_QBIT" = 0 ] && [ -n "$QBIT_USER" ] && py qbit > "$BASE/qbit-try.log" 2>&1; then cat "$BASE/qbit-try.log"; qbit_ok=1; fi
 rm -f "$BASE/qbit-try.log"
-if [ "$qbit_ok" = 0 ]; then
+if [ "$qbit_ok" = 0 ] && [ "${OD_SKIP_QBIT:-0}" != 1 ]; then
   echo "  qBittorrent's Web UI login (the one you use at http://$LAN:8095). Hidden while typing."
   for attempt in 1 2 3; do
     read -rsp '  qBittorrent username (hidden): ' QBIT_USER; echo
