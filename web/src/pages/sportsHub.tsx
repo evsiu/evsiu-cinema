@@ -7,7 +7,9 @@ import { Modal } from '../components/ui';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { channelForBroadcast, teamKey, type League, type SportGame, type SportSide, type Standings } from '../../../shared/sports';
 import type { LiveChannel } from '../../../shared/types';
+import { accent, countdownLabel } from '../../../shared/sports-live';
 import '../styles/sports.css';
+import '../styles/sports3.css';
 
 
 export const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -36,7 +38,7 @@ export function Badge({ s, size = 40 }: { s: SportSide; size?: number }) {
   );
 }
 
-export const stateLabel = (g: SportGame, hide: boolean) => (g.state === 'in' ? (hide ? 'Live' : g.detail) : g.state === 'post' ? (hide ? 'Final' : g.detail) : g.detail);
+export const stateLabel = (g: SportGame, hide: boolean, now?: number) => (g.state === 'in' ? (hide ? 'Live' : g.detail) : g.state === 'post' ? (hide ? 'Final' : g.detail) : now ? countdownLabel(Date.parse(g.start), now) || g.detail : g.detail);
 
 function SideRow({ s, hide, state, followed }: { s: SportSide; hide: boolean; state: SportGame['state']; followed: boolean }) {
   return (
@@ -52,14 +54,21 @@ function SideRow({ s, hide, state, followed }: { s: SportSide; hide: boolean; st
   );
 }
 
-export function GameCard({ g, i, league, hide, favs, open, channels }: { g: SportGame; i: number; league: League; hide: boolean; favs: Set<string>; open: (g: SportGame) => void; channels?: LiveChannel[] }) {
+export function GameCard({ g, i, league, hide, favs, open, channels, now }: { g: SportGame; i: number; league: League; hide: boolean; favs: Set<string>; open: (g: SportGame) => void; channels?: LiveChannel[]; now?: number }) {
   const nav = useNavigate();
   const carrier = g.state === 'post' ? undefined : channelForBroadcast(g.broadcast, channels ?? []);
   const isFav = (s: SportSide) => !!favs.has(teamKey(league.id, s.teamId) ?? '-');
   return (
-    <Focusable as="div" focusKey={`SB-${i}`} className={`sg-card k-${g.state}${g.field || g.bouts ? ' wide' : ''}`} onEnter={() => open(g)} testId={`game-${g.id}`}>
+    <Focusable
+      as="div"
+      focusKey={`SB-${i}`}
+      className={`sg-card k-${g.state}${g.field || g.bouts ? ' wide' : ''}${g.sides ? ' has-sides' : ''}`}
+      style={g.sides ? { ['--ta' as string]: accent(g.sides[0], 'rgba(255,255,255,.25)'), ['--tb' as string]: accent(g.sides[1], 'rgba(255,255,255,.25)') } : undefined}
+      onEnter={() => open(g)}
+      testId={`game-${g.id}`}
+    >
       <div className="sg-head">
-        <span className={`sg-state${g.state === 'in' ? ' live' : ''}`}>{g.state === 'in' && <i className="sg-dot" />}{stateLabel(g, hide)}</span>
+        <span className={`sg-state${g.state === 'in' ? ' live' : ''}`}>{g.state === 'in' && <i className="sg-dot" />}{stateLabel(g, hide, now)}</span>
         {g.broadcast ? <span className="sg-cast">{g.broadcast}</span> : null}
       </div>
       {carrier && (

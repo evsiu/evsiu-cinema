@@ -5,7 +5,10 @@ import { useNavigate } from 'react-router-dom';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { LEAGUES, leagueTheme, type League, type SportGroup } from '../../../shared/sports';
+import { leagueMark } from '../../../shared/sports-live';
+import { aroundLeagues, liveByLeague, useAround } from './sportsLive';
 import '../styles/league.css';
+import '../styles/sports3.css';
 
 const ORDER: SportGroup[] = ['Football', 'Basketball', 'Baseball', 'Hockey', 'Soccer', 'College', 'Racing', 'Combat', 'Golf & Tennis'];
 
@@ -14,11 +17,15 @@ export function LeagueDirectory() {
   const nav = useNavigate();
   const favLeagues = useMemo(() => new Set((settings.favoriteTeams ?? []).map((k) => k.split(':')[0])), [settings.favoriteTeams]);
   const mine = LEAGUES.filter((l) => favLeagues.has(l.id));
+  const around = useAround(useMemo(() => aroundLeagues(settings.favoriteTeams), [settings.favoriteTeams]));
+  const live = useMemo(() => liveByLeague(around.data), [around.data]);
+  const onNow = LEAGUES.filter((l) => live[l.id]);
   let n = 0;
   const tile = (l: League | { id: string; short: string; name: string }, path: string, pre = '') => {
     const t = leagueTheme(l.id);
     return (
-      <Focusable key={pre + l.id} as="div" focusKey={`LD-${n++}`} className="ld-tile" style={{ ['--la' as string]: t.a, ['--lb' as string]: t.b }} onEnter={() => nav(path)} testId={`${pre || 'league-'}${l.id}`} label={l.name}>
+      <Focusable key={pre + l.id} as="div" focusKey={`LD-${n++}`} className={`ld-tile${live[l.id] ? ' is-live' : ''}`} extraProps={{ "data-mark": leagueMark(l.short) }} style={{ ['--la' as string]: t.a, ['--lb' as string]: t.b }} onEnter={() => nav(path)} testId={`${pre || 'league-'}${l.id}`} label={l.name}>
+        {live[l.id] ? <i className="ld-live"><i className="sg-dot" />{live[l.id]} LIVE</i> : null}
         <b className="ld-short">{l.short}</b>
         <span className="ld-name">{l.name}</span>
         {favLeagues.has(l.id) && <i className="ld-fav">Following</i>}
@@ -27,6 +34,12 @@ export function LeagueDirectory() {
   };
   return (
     <div className="ld" data-testid="sports-leagues">
+      {onNow.length > 0 && (
+        <FocusSection focusKey="LD-live" className="ld-group" row>
+          <h2 className="lg-h">Live now</h2>
+          <div className="ld-grid">{onNow.map((l) => tile(l, `/sports/league/${encodeURIComponent(l.id)}`, 'live-'))}</div>
+        </FocusSection>
+      )}
       {mine.length > 0 && (
         <FocusSection focusKey="LD-mine" className="ld-group" row>
           <h2 className="lg-h">Your teams’ leagues</h2>

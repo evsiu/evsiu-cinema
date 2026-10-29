@@ -7,14 +7,17 @@ import { useApp, useData } from '../app/context';
 import { Icon } from '../components/Icon';
 import { LivePreviewStrip } from '../components/LivePreviewStrip';
 import { proc } from '../art/procedural';
-import { Art, ErrorNote, Spinner } from '../components/ui';
+import { Art, ErrorNote } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { channelsForLeague, leagueById, leagueTheme, teamKey, type League, type LeaderBoard, type LeagueLeaders, type SportGame, type SportNewsItem, type SportSide, type Standings } from '../../../shared/sports';
 import type { LiveChannel } from '../../../shared/types';
 import { playerPath } from './PlayerPage';
 import { addDays, Badge, Detail, GameCard, StandingsView, ymd } from './sportsHub';
+import { SkeletonRows, useNow } from './sportsLive';
+import { countdownLabel, leagueMark, margin } from '../../../shared/sports-live';
 import '../styles/sports.css';
 import '../styles/league.css';
+import '../styles/sports3.css';
 
 type Tab = 'overview' | 'scores' | 'standings' | 'leaders' | 'news';
 const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
@@ -147,6 +150,14 @@ function LeagueBody({ league }: { league: League }) {
   const games = sb.data?.games ?? [];
   const todays = (date === today ? sb.data : todayBoard.data)?.games ?? [];
   const live = todays.filter((g) => g.state === 'in');
+  const now = useNow();
+  // the hero's scoreboard: a followed team's live game, else the closest live game, else the next to start
+  const feature = useMemo(() => {
+    const m = todays.filter((g) => g.sides);
+    const mine = (g: SportGame) => g.sides?.some((s) => favs.has(teamKey(league.id, s.teamId) ?? '-')) ? 1 : 0;
+    const l = m.filter((g) => g.state === 'in').sort((a, b) => mine(b) - mine(a) || margin(a) - margin(b));
+    return l[0] ?? m.filter((g) => g.state === 'pre').sort((a, b) => Date.parse(a.start) - Date.parse(b.start))[0];
+  }, [todays, favs, league.id]);
   const channels = guide.data ?? [];
   // every channel that carries this league: its own channels, the networks of today's games, anything airing it now
   const carriers = useMemo(() => channelsForLeague(league, channels, todays.map((g) => g.broadcast)), [league, channels, todays]);
@@ -174,7 +185,7 @@ function LeagueBody({ league }: { league: League }) {
   const grid = (list: SportGame[]) => (
     <div className="sg-grid lg-games">
       {list.map((g) => (
-        <GameCard key={g.id} g={g} i={n++} league={league} hide={hide} favs={favs} channels={channels} open={open} />
+        <GameCard key={g.id} g={g} i={n++} league={league} hide={hide} favs={favs} channels={channels} open={open} now={now} />
       ))}
     </div>
   );
@@ -200,7 +211,7 @@ function LeagueBody({ league }: { league: League }) {
   return (
     <div className="page league-page" data-testid="league-page" style={{ ['--la' as string]: theme.a, ['--lb' as string]: theme.b }}>
       <header className="lg-hero">
-        <span className="lg-mark" aria-hidden="true">{league.short}</span>
+        <span className="lg-mark" aria-hidden="true">{leagueMark(league.short)}</span>
         <Focusable className="chip sm lg-back" onEnter={() => nav('/sports')} testId="league-back" label="All sports">
           <Icon name="back" size={16} /> All sports
         </Focusable>
@@ -214,6 +225,17 @@ function LeagueBody({ league }: { league: League }) {
             {streamable.length > 0 && <span className="lg-pill">{streamable.length} on your channels</span>}
           </div>
         </div>
+        {feature?.sides && league.kind === 'match' && (
+          <Focusable as="div" className="lg-feature" onEnter={() => nav(`/sports/game/${encodeURIComponent(league.id)}/${encodeURIComponent(feature.id)}`)} testId="league-feature" label={`${feature.sides[0].name} versus ${feature.sides[1].name}`}>
+            <span className="lf-t"><Badge s={feature.sides[0]} size={44} />{feature.sides[0].short}</span>
+            <span className="lf-s">{feature.state === 'pre' || hide ? '' : feature.sides[0].score}</span>
+            <span className="lf-mid">
+              <span className={`sx-chip ${feature.state === 'in' ? 'live' : 'soon'}`}>{feature.state === 'in' && <i className="sg-dot" />}{feature.state === 'in' ? (hide ? 'Live' : feature.detail) : countdownLabel(Date.parse(feature.start), now)}</span>
+            </span>
+            <span className="lf-s">{feature.state === 'pre' || hide ? '' : feature.sides[1].score}</span>
+            <span className="lf-t"><Badge s={feature.sides[1]} size={44} />{feature.sides[1].short}</span>
+          </Focusable>
+        )}
         {league.id === 'f1' && (
           <Focusable className="chip lg-f1" onEnter={() => nav('/sports/f1')} testId="league-f1" label="Season analytics">
             <Icon name="sports" size={16} /> Season analytics
@@ -253,7 +275,7 @@ function LeagueBody({ league }: { league: League }) {
             <div className="lg-cols">
               <section className="lg-block lg-main">
                 <h2 className="lg-h">{live.length ? 'On now & today' : 'Today'}</h2>
-                {sb.error && !sb.data ? <ErrorNote error={sb.error} retry={sb.reload} /> : !sb.data ? <Spinner /> : !todays.length ? (
+                {sb.error && !sb.data ? <ErrorNote error={sb.error} retry={sb.reload} /> : !sb.data ? <SkeletonRows n={6} /> : !todays.length ? (
                   <p className="empty lg-empty" data-testid="sports-empty">No {league.short} {league.kind === 'field' ? 'events' : 'games'} today. Open Scores for another day.</p>
                 ) : (
                   <>{grid(todays.slice(0, 8))}{todays.length > 8 && <Focusable className="chip sm lg-more" onEnter={() => setTab('scores')}>All {todays.length} on Scores</Focusable>}</>
@@ -284,10 +306,10 @@ function LeagueBody({ league }: { league: League }) {
             )}
           </>
         )}
-        {tab === 'scores' && (sb.error && !sb.data ? <ErrorNote error={sb.error} retry={sb.reload} /> : !sb.data ? <Spinner /> : !games.length ? (
+        {tab === 'scores' && (sb.error && !sb.data ? <ErrorNote error={sb.error} retry={sb.reload} /> : !sb.data ? <SkeletonRows n={6} /> : !games.length ? (
           <p className="empty lg-empty" data-testid="sports-empty">No {league.short} {league.kind === 'field' ? 'events' : 'games'} on {offset === 0 ? 'today' : new Date(`${date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}. Try another day.</p>
         ) : sections(games))}
-        {tab === 'standings' && (st.error && !st.data ? <ErrorNote error={st.error} retry={st.reload} /> : st.data ? <StandingsView data={st.data} league={league} favs={favs} toggle={toggle} /> : <Spinner />)}
+        {tab === 'standings' && (st.error && !st.data ? <ErrorNote error={st.error} retry={st.reload} /> : st.data ? <StandingsView data={st.data} league={league} favs={favs} toggle={toggle} /> : <SkeletonRows n={6} />)}
         {tab === 'leaders' && (
           <FocusSection focusKey="LG-leaders" className="lg-leaders all" testId="leaders">
             {(leaders.data?.boards ?? []).map((b, i) => <LeaderCard key={b.key} b={b} k={`LG-LD-${i}`} lid={league.id} />)}

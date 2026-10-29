@@ -11,6 +11,7 @@ import { FindBand, narrowRows } from '../components/FindBand';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { pageKeys } from '../data/pages';
 import { LeagueDirectory } from './sportsDirectory';
+import { SkeletonHero, SkeletonRows, SportsPulse } from './sportsLive';
 import { SportsWatch, useSportsWatch } from './sportsWatch';
 import { multiviewIdFor } from '../../../shared/live/guide';
 import type { LiveChannel, RecordingsData } from '../../../shared/types';
@@ -92,7 +93,13 @@ export function SportsPage() {
   };
   useInitialFocus(loaded ? 'SPORTS-view-watch' : null, [loaded]);
   if (error && !data) return <ErrorNote error={error} retry={reload} />;
-  if (!data) return <Spinner />;
+  if (!data)
+    return (
+      <div className="page sports-page" data-testid="sports-page">
+        <div className="sp-titlebar"><h1 className="page-title">Sports</h1></div>
+        <div className="sx-pulse"><SkeletonHero /><SkeletonRows n={6} /></div>
+      </div>
+    );
   // Multiview plays channel ids for live games and title ids for recordings — never a Sportarr fixture id
   const mvIds = [...new Set([...data.filter((e) => e.status !== 'upcoming').map((e) => multiviewIdFor(e)).filter((x): x is string => !!x), ...watch.onNow.map((x) => x.c.id)])];
   return (
@@ -120,6 +127,7 @@ export function SportsPage() {
           )}
         </FocusSection>
       </div>
+      <SportsPulse channels={guide.data ?? []} />
       {view === 'scores' ? (
         <LeagueDirectory />
       ) : (
