@@ -178,7 +178,33 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     const snap = await arr.snapshot(pid.kind === 'movie' ? 'movie' : 'tv', pid.tmdbId, lane).catch(() => null);
     return snap ? { ...r, event: withStage(r.event, stageFromArr(snap)) } : r;
   };
-  const status = async (s: Session, titleId: string, lane: Lane, heal = false): Promise<StatusResponse> => overlay(await catalog.status(s, titleId, lane, heal), titleId, lane);
+  // ---------- pipeline timer: how long each stage of request -> ready really takes (seen from the status polls, so ±1-3 s) ----------
+  const timers = new Map<string, { t0: number; marks: Record<string, number> }>();
+  const finished: Array<{ titleId: string; lane: Lane; at: number; totalSec: number; stages: Record<string, number>; outcome: 'ready' | 'failed' }> = [];
+  const observe = (titleId: string, lane: Lane, r: StatusResponse): void => {
+    const key = `${titleId}|${lane}`;
+    const step = r.event.step;
+    const now = Date.now();
+    let t = timers.get(key);
+    if (!t) {
+      if (step === 'ready') return; // already there: nothing was waited for
+      if (timers.size > 200) timers.delete(timers.keys().next().value as string);
+      t = { t0: now, marks: {} };
+      timers.set(key, t);
+    }
+    const mark = step === 'ready' || step === 'failed' ? step : r.event.stage;
+    if (mark && t.marks[mark] === undefined) t.marks[mark] = Math.round((now - t.t0) / 100) / 10;
+    if (step === 'ready' || step === 'failed') {
+      finished.push({ titleId, lane, at: now, totalSec: Math.round((now - t.t0) / 100) / 10, stages: t.marks, outcome: step });
+      if (finished.length > 60) finished.shift();
+      timers.delete(key);
+    }
+  };
+  const status = async (s: Session, titleId: string, lane: Lane, heal = false): Promise<StatusResponse> => {
+    const r = await overlay(await catalog.status(s, titleId, lane, heal), titleId, lane);
+    observe(titleId, lane, r);
+    return r;
+  };
   const episodeStatus = async (s: Session, titleId: string, episodeId: string, lane: Lane): Promise<StatusResponse> => overlay(await catalog.episodeStatus(s, titleId, episodeId, lane), titleId, lane);
 
   // ntfy mirror (same NTFY_* settings the watchdog uses): a phone push for "ready" / "failed" even when no browser is subscribed
@@ -255,6 +281,13 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     return 'up';
   };
+  app.get('/api/admin/pipeline', async (req) => {
+    const s = d.session(req);
+    if (!s.profile.isAdmin) throw new HttpError(403, 'Admins only');
+    const done = finished.filter((x) => x.outcome === 'ready').map((x) => x.totalSec).sort((a, b) => a - b);
+    const q = (p: number) => (done.length ? done[Math.min(done.length - 1, Math.floor(p * done.length))] : null);
+    return { count: done.length, medianSec: q(0.5), p90Sec: q(0.9), slowestSec: done.at(-1) ?? null, recent: finished.slice(-20).reverse() };
+  });
   app.get('/api/admin/stack', async (req) => {
     const s = d.session(req);
     if (!s.profile.isAdmin) throw new HttpError(403, 'Admins only');

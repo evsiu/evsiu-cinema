@@ -469,6 +469,9 @@ export class LiveSource implements CinemaSource {
   stackHealth(): Promise<{ at: number; ok: boolean; services: Array<{ name: string; ok: boolean; ms: number; detail: string }> }> {
     return this.call('/api/admin/stack');
   }
+  pipelineStats(): Promise<{ count: number; medianSec: number | null; p90Sec: number | null; slowestSec: number | null }> {
+    return this.call('/api/admin/pipeline');
+  }
   auditLog(): Promise<AuditEntry[]> {
     return this.call(API.adminAudit);
   }

@@ -360,12 +360,14 @@ function ConnectTmdb() {
 type Health = { ok: boolean; services: Array<{ name: string; ok: boolean; ms: number; detail: string }> };
 /** Admin only: every service the app depends on (Jellyfin, Seerr, Radarr/Sonarr, the media mount, cache disk) with timings */
 function StackHealth({ source }: { source: unknown }) {
-  const live = source as { stackHealth?: () => Promise<Health> };
+  const live = source as { stackHealth?: () => Promise<Health>; pipelineStats?: () => Promise<{ count: number; medianSec: number | null; p90Sec: number | null; slowestSec: number | null }> };
+  const [pl, setPl] = useState<{ count: number; medianSec: number | null; p90Sec: number | null; slowestSec: number | null } | null>(null);
   const [h, setH] = useState<Health | null>(null);
   const [err, setErr] = useState(false);
   const run = () => {
     setErr(false);
     live.stackHealth?.().then(setH, () => setErr(true));
+    live.pipelineStats?.().then(setPl, () => undefined);
   };
   useEffect(run, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (!live.stackHealth) return null;
@@ -382,6 +384,11 @@ function StackHealth({ source }: { source: unknown }) {
           </li>
         ))}
       </ul>
+      {pl && pl.count > 0 && (
+        <p className="muted" data-testid="pipeline-stats">
+          Request → ready since the last restart: median {pl.medianSec} s · slowest {pl.slowestSec} s · {pl.count} title{pl.count === 1 ? '' : 's'}
+        </p>
+      )}
       <Focusable className="btn btn-pill" onEnter={run} testId="stack-health-refresh">
         Re-check
       </Focusable>
