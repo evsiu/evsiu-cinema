@@ -78,7 +78,7 @@ function FormChart({ p, onOpen }: { p: PP; onOpen: (id: string) => void }) {
   );
 }
 
-function PlayerPage() {
+export function PlayerPage() {
   const { league: lid = '', id = '' } = useParams();
   const { source, profile } = useApp();
   const nav = useNavigate();
