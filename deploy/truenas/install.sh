@@ -60,6 +60,8 @@ sonarr=$(sed -n 's:.*<ApiKey>\(.*\)</ApiKey>.*:\1:p' /mnt/apps/appdata/sonarr/co
 prowlarr=$(sed -n 's:.*<ApiKey>\(.*\)</ApiKey>.*:\1:p' /mnt/apps/appdata/prowlarr/config.xml 2>/dev/null || true)
 [ -n "$prowlarr" ] && setkey PROWLARR_API_KEY "$prowlarr" && echo "Prowlarr key: found"
 unset seerr radarr sonarr prowlarr
+# phone alerts ("ready" / "failed") go to the local ntfy the VPN guard already uses; set only when the person has not chosen their own
+grep -q '^NTFY_TOPIC=.' "$ENVF" || { setkey NTFY_URL "${NTFY_URL:-http://192.168.12.90:8097}"; setkey NTFY_TOPIC "${NTFY_TOPIC:-vpn-guard}"; echo "ntfy alerts: on (topic vpn-guard)"; }
 
 if ! grep -q '^JELLYFIN_API_KEY=.' "$ENVF"; then
   cat <<'EOF'
