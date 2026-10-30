@@ -8,6 +8,8 @@ async function signIn(page: Page) {
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
 }
+// The player hides its controls when idle; a real user moves the pointer first, so the test does too.
+const wake = async (page: Page) => { await page.mouse.move(300, 300); await page.mouse.move(340, 320); };
 const pos = (page: Page) => page.evaluate(() => (window as unknown as { __evsiuPlayer?: { video: HTMLVideoElement } }).__evsiuPlayer?.video.currentTime ?? 0);
 
 test('player Quality button: 720p restarts at the same spot with a lower bitrate; the choice shows as selected', async ({ page }) => {
@@ -16,6 +18,7 @@ test('player Quality button: 720p restarts at the same spot with a lower bitrate
   await expect.poll(() => pos(page), { timeout: 30_000 }).toBeGreaterThan(2);
   const bitrate = () => page.evaluate(() => (window as unknown as { __evsiuPlayer?: { session: { bitrateMbps?: number } } }).__evsiuPlayer?.session.bitrateMbps ?? 0);
   const before = await bitrate();
+  await wake(page);
   await page.getByTestId('vp-more').click();
   await page.getByTestId('vp-quality').click();
   await expect(page.getByTestId('quality-panel')).toBeVisible();
@@ -26,6 +29,7 @@ test('player Quality button: 720p restarts at the same spot with a lower bitrate
   await expect.poll(() => bitrate()).toBeLessThanOrEqual(8);
   expect(before).toBeGreaterThan(8);
   await expect.poll(() => pos(page), { timeout: 15_000 }).toBeGreaterThan(t0 - 1);
+  await wake(page);
   await page.getByTestId('vp-more').click();
   await page.getByTestId('vp-quality').click();
   await expect(page.getByTestId('quality-720p')).toHaveClass(/on/);
