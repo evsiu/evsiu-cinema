@@ -18,7 +18,7 @@ export function ensureServiceWorker(): Promise<void> {
   }
   return navigator.serviceWorker
     .register(`${import.meta.env.BASE_URL}sw.js`)
-    .then(() => navigator.serviceWorker.ready)
+    .then(() => Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(r, 4000))]))
     .then(() => undefined)
     .catch(() => undefined);
 }
