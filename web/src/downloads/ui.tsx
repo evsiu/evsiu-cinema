@@ -24,7 +24,7 @@ export function useDownloads(): { items: LocalDownload[]; ready: boolean; suppor
     if (!supported) return;
     const e = getEngine(source);
     const off = e.subscribe(reload);
-    void e.sweep().then(reload);
+    void e.recoverInterrupted().then(() => e.sweep()).then(reload);
     void e.sync();
     const t = setInterval(() => void e.sweep().then(reload), 60_000);
     return () => (off(), clearInterval(t));

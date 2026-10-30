@@ -77,3 +77,15 @@ describe('download engine', () => {
     expect(await files.has('d1', 'r1.ts')).toBe(false);
   });
 });
+
+describe('interrupted downloads', () => {
+  it('a download left "downloading" by a closed page is reported, not shown forever', async () => {
+    const { e, meta } = make();
+    await e.start(opts);
+    const l = (await meta.get('d1'))!;
+    l.status = 'downloading';
+    await meta.put(l);
+    await e.recoverInterrupted();
+    expect((await meta.get('d1'))!.status).toBe('error');
+  });
+});

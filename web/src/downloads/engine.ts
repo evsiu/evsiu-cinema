@@ -191,6 +191,17 @@ export class DownloadEngine {
     this.emit();
   }
 
+  /** A download that was running when the page closed cannot continue by itself: say so instead of showing progress forever. */
+  async recoverInterrupted(): Promise<void> {
+    for (const l of await this.d.meta.all()) {
+      if ((l.status === 'downloading' || l.status === 'queued') && !this.running.has(l.rec.id)) {
+        l.status = 'error';
+        l.error = 'Interrupted — delete it and download again';
+        await this.d.meta.put(l);
+      }
+    }
+  }
+
   /** Delete every copy that has ended (local clock or server revoke). Safe to call on boot, on resume and hourly. */
   async sweep(): Promise<number> {
     const t = this.now();

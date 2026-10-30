@@ -23,7 +23,7 @@ test('download a movie, play it offline, delete it', async ({ page, context }) =
   await page.getByTestId('dl-q-small').click();
   await page.getByTestId('dl-start').click();
 
-  await page.goto('/downloads');
+  await page.getByTestId('tab-downloads').click(); // in-app: a full reload would stop the download
   const item = page.locator('[data-testid^="download-"][data-testid$=""]').filter({ has: page.locator('.dl-title') }).first();
   await expect(item).toBeVisible();
   await expect(item.locator('.dl-state')).toContainText(/Watch within/, { timeout: 60_000 });
