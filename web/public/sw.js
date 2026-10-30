@@ -27,10 +27,10 @@ self.addEventListener('fetch', (e) => {
       fetch(req)
         .then((res) => {
           const copy = res.clone();
-          caches.open(VERSION).then((c) => c.put('./index.html', copy));
+          if (res.ok) caches.open(VERSION).then((c) => c.put('./index.html', copy));
           return res;
         })
-        .catch(() => caches.match('./index.html')),
+        .catch(() => caches.match('./index.html').then((r) => r || caches.match('./')).then((r) => r || new Response('Offline', { status: 503 }))),
     );
     return;
   }

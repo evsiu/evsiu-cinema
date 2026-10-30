@@ -19,8 +19,24 @@ export function ensureServiceWorker(): Promise<void> {
   return navigator.serviceWorker
     .register(`${import.meta.env.BASE_URL}sw.js`)
     .then(() => Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(r, 4000))]))
-    .then(() => undefined)
+    .then(() => precacheShell())
     .catch(() => undefined);
+}
+
+/** Offline start needs the app's scripts in the worker's cache: copy what this page already loaded and pull in the chunks
+ *  the offline player needs (hls.js, the Downloads page), which the worker caches as they pass through it. */
+async function precacheShell(): Promise<void> {
+  try {
+    const c = await caches.open('evsiu-cinema-v1');
+    const urls = performance
+      .getEntriesByType('resource')
+      .map((e) => e.name)
+      .filter((u) => new URL(u).origin === location.origin && /\/(assets|avatars)\//.test(u));
+    await Promise.all(urls.map((u) => c.match(u).then(async (hit) => { if (!hit) await c.add(u).catch(() => undefined); })));
+    await Promise.all([import('hls.js'), import('../pages/downloads'), import('./ui')].map((p) => p.catch(() => undefined)));
+  } catch {
+    /* best effort */
+  }
 }
 
 export function getEngine(source: Source): DownloadEngine {
