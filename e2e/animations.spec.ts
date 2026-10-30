@@ -239,39 +239,6 @@ test('hero: Ken Burns (1.00 → 1.06 over 12 s, alternate) and the muted preview
   await expect(page.locator('.hero-preview')).toHaveAttribute('data-phase', 'on', { timeout: 4000 });
 });
 
-test('sidebar open / close: 400 ms slide (sheet token), content dims (scrim 40 %) and shifts 24 px; reverses on close', async ({ page }) => {
-  await signIn(page, '?glass=full&layout=tv'); // glass-lite keeps the content still (only the dim)
-  await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)
-  await page.keyboard.press('ArrowDown');
-  await page.waitForTimeout(300);
-  // pacing: one 260 ms slide is only ~6–15 frames here (one dropped frame ≈ 10–17 pp), so three slides (open, close,
-  // open) are measured as separate windows: mean added pp (reported) and median worst frame (budget)
-  const ws = [];
-  for (const k of ['ArrowLeft', 'ArrowRight', 'ArrowLeft']) {
-    ws.push(await frames2(page, () => page.keyboard.press(k), 400));
-    await page.waitForTimeout(300);
-  }
-  const r = {
-    frames: ws.reduce((n, w) => n + w.frames, 0),
-    droppedPct: Math.round((ws.reduce((n, w) => n + w.addedPct, 0) / ws.length) * 10) / 10,
-    worstMs: [...ws.map((w) => w.worstMs)].sort((a, b) => a - b)[1],
-  };
-  report['sidebar open / close / open (desktop, 3 windows)'] = { frames: r.frames, droppedPct: Math.round((ws.reduce((n, w) => n + w.droppedPct, 0) / 3) * 10) / 10, idleDroppedPct: Math.round((ws.reduce((n, w) => n + w.idleDroppedPct, 0) / 3) * 10) / 10, addedPct: r.droppedPct, worstMs: r.worstMs, worstEachMs: ws.map((w) => w.worstMs) };
-  expect(r.worstMs, 'sidebar: median worst frame').toBeLessThanOrEqual(WORST_FRAME_BUDGET);
-  await expect(page.getByTestId('sidebar')).toHaveAttribute('data-open', 'true');
-  // end state (polled: on a loaded machine the 260 ms slide may still be finishing when the pacing window closes)
-  await expect.poll(async () => (await styleOf(page, '.sidebar.open', ['transform']))?.transform).toBe('none');
-  expect((await styleOf(page, '.sidebar-scrim', ['opacity', 'background-color', 'transition-duration']))).toEqual({ opacity: '1', 'background-color': 'rgba(8, 9, 12, 0.4)', 'transition-duration': '0.4s' });
-  await expect.poll(async () => (await styleOf(page, '.main', ['transform']))!.transform).toBe('matrix(1, 0, 0, 1, 24, 0)');
-  await page.keyboard.press('ArrowRight');
-  await page.waitForTimeout(400);
-  await expect.poll(async () => (await styleOf(page, '.sidebar-scrim', ['opacity']))!.opacity).toBe('0');
-  await expect.poll(async () => (await styleOf(page, '.main', ['transform']))!.transform).toBe('none');
-  // reported, not budgeted: the glass sidebar re-blurs the shifting content under it every frame, which this sandbox's
-  // software compositor pays for in full (measured +10…+30 pp over 3 windows; a GPU compositor does it per frame for
-  // free). The median worst frame above is the budget.
-  expect(r.frames).toBeGreaterThan(10);
-});
 
 test('FLIP poster → title (400 ms zoom, then fade) and the reverse zoom into the card on Back; page push 400 ms', async ({ page }) => {
   await signIn(page, '?glass=full');

@@ -2024,3 +2024,8 @@ html.kbd .profile.is-focused .profile-avatar,
     right: calc(var(--gutter) + 2rem);
   }
 }
+
+/* Fire TV / TV layout: the search field starts below the top bar (it used to sit under it: the logo and the typed text overlapped) */
+html.layout-tv .search-page {
+  padding-top: 7rem;
+}
