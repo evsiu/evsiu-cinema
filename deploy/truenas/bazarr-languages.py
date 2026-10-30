@@ -17,6 +17,12 @@ EXTRA_LANGS = "bg hr sr sk sl ms fa ca lt lv et bn ta is gl sq mk bs".split()
 FREE_PROVIDERS = ("napiprojekt subsynchro subtitlecat wizdom hosszupuska yavkanet subsunacs subssabbz titrari subtitrarinoi "
                   "soustitreseu subs4free subs4series greeksubs greeksubtitles").split()
 DROP_PROVIDERS = {"yifysubtitles"}
+# OpenSubtitles.com answers every request of this install with an error until a working login is entered, and Bazarr then
+# retries it (5 s waits, 5 times) inside every search, which holds every other provider up. Set KEEP_OPENSUBTITLES=1 (or
+# remove this line) after fixing the login in Bazarr -> Settings -> Providers.
+import os
+if os.environ.get("KEEP_OPENSUBTITLES") != "1":
+    DROP_PROVIDERS = DROP_PROVIDERS | {"opensubtitlescom", "opensubtitles"}
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
 
 
@@ -53,6 +59,10 @@ def main():
         form += [("settings-general-use_postprocessing", "true"), ("settings-general-postprocessing_cmd", cmd), ("settings-general-use_postprocessing_threshold", "false")]
     open("/tmp/bazarr-settings.body", "w").write(urllib.parse.urlencode(form))
     out = sh(["curl", "-s", "-m", "120", "-w", " HTTP %{http_code}", "-X", "POST", "-H", "X-API-KEY: " + key, "--data-binary", "@/tmp/bazarr-settings.body", "http://localhost:6767/api/system/settings"])
+    # start a search for what is missing now instead of waiting for the 6-hourly one
+    for task in ("wanted_search_missing_subtitles_movies", "wanted_search_missing_subtitles_series"):
+        r = sh(["curl", "-s", "-m", "30", "-o", "/dev/null", "-w", "%{http_code}", "-X", "POST", "-H", "X-API-KEY: " + key, "-d", "taskid=" + task, "http://localhost:6767/api/system/tasks"])
+        print(f"task {task} -> HTTP {r}")
     print(f"{len(langs)} languages, {len(providers)} providers ->{out}")
 
 
