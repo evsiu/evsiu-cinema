@@ -17,7 +17,7 @@ export function ensureServiceWorker(): Promise<void> {
     /* private mode */
   }
   return navigator.serviceWorker
-    .register(`${import.meta.env.BASE_URL}sw.js`)
+    .register(new URL('sw.js', new URL(import.meta.env.BASE_URL === './' ? '/' : import.meta.env.BASE_URL, location.origin)).href)
     .then(() => Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(r, 4000))]))
     .then(() => precacheShell())
     .catch(() => undefined);
