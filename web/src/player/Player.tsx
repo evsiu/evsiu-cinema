@@ -864,10 +864,11 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
       }
       return;
     }
-    // First picture of a transcoded film / episode: the encoder is still warming up (the first segments arrive one by one), so
+    // First picture of a film / episode: a transcode is still warming up (its first segments arrive one by one) or a direct file's first
+    // bytes are still coming from Usenet, so
     // starting on a single segment plays 3 s, runs dry, pauses, resumes, runs dry… Hold the very first play until ~6 s are
     // buffered (at most 5 s of waiting; the loading screen stays up meanwhile), then play with a cushion.
-    if (!started.current && !session.live && session.protocol === 'hls' && why !== 'visible') {
+    if (!started.current && !session.live && !useAvPlay && !hasNativePlayer() && why !== 'visible') {
       const ahead = (() => {
         for (let i = 0; i < el.buffered.length; i++) if (el.buffered.start(i) <= el.currentTime + 0.5 && el.buffered.end(i) >= el.currentTime) return el.buffered.end(i) - el.currentTime;
         return 0;
