@@ -8,9 +8,25 @@ let forSource: Source | null = null;
 
 export const supportsDownloads = (source: Source): boolean => typeof caches !== 'undefined' && typeof indexedDB !== 'undefined' && !!source.downloadApi && 'serviceWorker' in navigator;
 
+/** the service worker serves /_dl/ files; it is registered once Downloads are used (and on every later start, so offline boot works) */
+export function ensureServiceWorker(): Promise<void> {
+  if (!('serviceWorker' in navigator) || !location.protocol.startsWith('http') || !window.isSecureContext) return Promise.resolve();
+  try {
+    localStorage.setItem('evsiu.sw', '1');
+  } catch {
+    /* private mode */
+  }
+  return navigator.serviceWorker
+    .register(`${import.meta.env.BASE_URL}sw.js`)
+    .then(() => navigator.serviceWorker.ready)
+    .then(() => undefined)
+    .catch(() => undefined);
+}
+
 export function getEngine(source: Source): DownloadEngine {
   if (engine && forSource === source) return engine;
   forSource = source;
+  void ensureServiceWorker();
   const api = source.downloadApi!();
   const get = async (u: string, signal?: AbortSignal) => {
     const r = await fetch(u, { signal, cache: 'no-store' });

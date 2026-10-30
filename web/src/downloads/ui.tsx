@@ -7,7 +7,7 @@ import { Icon } from '../components/Icon';
 import { Modal } from '../components/ui';
 import { Focusable, FocusSection, useBackHandler } from '../nav/spatial';
 import { attachStream } from '../player/hls';
-import { deviceId, deviceName, fmtBytes, getEngine, supportsDownloads } from './index';
+import { deviceId, deviceName, ensureServiceWorker, fmtBytes, getEngine, supportsDownloads } from './index';
 import { dlUrl, type LocalDownload } from './store';
 
 /** the local list, live (re-renders on engine events; expiry is swept on mount and every minute) */
@@ -47,6 +47,7 @@ export function DownloadSheet({ t, open, onClose, season, episodeId }: { t: Titl
   const go = async () => {
     onClose();
     const e = getEngine(source);
+    await ensureServiceWorker();
     const targets = t.kind === 'movie' ? [undefined] : what === 'season' ? eps.map((x) => x.id) : [next?.id];
     toast(targets.length > 1 ? `Downloading ${targets.length} episodes…` : `Downloading ${t.title}…`, 'info');
     let failed = 0;

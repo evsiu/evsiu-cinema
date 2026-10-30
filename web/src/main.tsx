@@ -101,3 +101,10 @@ Promise.all([createSource({ onWaiting }), detectCaps().catch(() => null)]).then(
     />,
   );
 });
+
+// offline downloads: once used, the service worker is registered at every start (it serves /_dl/ files and the app shell)
+try {
+  if (localStorage.getItem('evsiu.sw') === '1' && import.meta.env.VITE_DEMO !== '1') void import('./downloads').then((m) => m.ensureServiceWorker());
+} catch {
+  /* storage blocked */
+}

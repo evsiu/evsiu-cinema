@@ -17,10 +17,6 @@ async function signIn(page: Page) {
 
 test('download a movie, play it offline, delete it', async ({ page, context }) => {
   await signIn(page);
-  // the service worker must control the page for /_dl/ files
-  await page.evaluate(async () => {
-    await navigator.serviceWorker.ready;
-  });
   await page.goto('/title/movie/tmdb-movie-900001');
   await page.getByTestId('title-actions-more').click();
   await page.getByTestId('title-download').click();
