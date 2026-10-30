@@ -12,7 +12,7 @@ const stateLine = (d: LocalDownload): string => {
   if (d.status === 'downloading' || d.status === 'queued') return `Downloading ${Math.round(d.progress * 100)}%`;
   if (d.status === 'paused') return `Paused at ${Math.round(d.progress * 100)}%`;
   if (d.status === 'error') return d.error ?? 'Download failed';
-  const left = remainingLabel(d);
+  const left = remainingLabel(d).replace(/ left$/, '');
   return d.rec.firstPlayedAt ? `Leaves in ${left}` : `Watch within ${left}`;
 };
 

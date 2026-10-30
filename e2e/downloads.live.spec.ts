@@ -28,9 +28,9 @@ test('download a movie, play it offline, delete it', async ({ page, context }) =
   await page.waitForTimeout(2500);
   console.log('TOASTS', JSON.stringify(await page.locator('[class*=toast]').allInnerTexts()));
   await page.getByTestId('tab-downloads').click(); // in-app: a full reload would stop the download
-  const item = page.locator('[data-testid^="download-"][data-testid$=""]').filter({ has: page.locator('.dl-title') }).first();
+  const item = page.locator('.dl-item').first();
   await expect(item).toBeVisible();
-  await expect(item.locator('.dl-state')).toContainText(/Watch within/, { timeout: 60_000 });
+  await expect(item.locator('.dl-state')).toContainText(/Watch within 1\d days/, { timeout: 60_000 });
 
   // network gone: the list and the file still work
   await context.setOffline(true);
