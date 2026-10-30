@@ -4,6 +4,8 @@
 import { expect, test, type Page } from '@playwright/test';
 
 test.describe.configure({ mode: 'serial' });
+// the suite blocks service workers by default; offline playback needs one
+test.use({ serviceWorkers: 'allow' });
 
 async function signIn(page: Page) {
   await page.goto('/profiles');
@@ -17,8 +19,6 @@ async function signIn(page: Page) {
 
 test('download a movie, play it offline, delete it', async ({ page, context }) => {
   await signIn(page);
-  page.on('response', (r) => /downloads|_dl|\/api\/play/.test(r.url()) && console.log('RESP', r.request().method(), r.status(), r.url().slice(0, 90)));
-  page.on('console', (m) => m.type() === 'error' && console.log('CONSOLE', m.text().slice(0, 200)));
   await page.goto('/title/movie/tmdb-movie-900001');
   await page.getByTestId('title-actions-more').click();
   await page.getByTestId('title-download').click();
@@ -26,16 +26,12 @@ test('download a movie, play it offline, delete it', async ({ page, context }) =
   await page.getByTestId('dl-start').click();
 
   await page.waitForTimeout(2500);
-  console.log('TOASTS', JSON.stringify(await page.locator('[class*=toast]').allInnerTexts()));
   await page.getByTestId('tab-downloads').click(); // in-app: a full reload would stop the download
   const item = page.locator('.dl-item').first();
   await expect(item).toBeVisible();
   await expect(item.locator('.dl-state')).toContainText(/Watch within 1\d days/, { timeout: 60_000 });
 
   // network gone: the list and the file still work
-  console.log('SWREG', await page.evaluate(async () => { try { const r = await navigator.serviceWorker.register('/sw.js'); return 'ok ' + r.scope; } catch (e) { return 'ERR ' + (e as Error).message; } }));
-  console.log('SWHEAD', JSON.stringify(await page.evaluate(async () => { const r = await fetch('/sw.js'); return [r.status, r.headers.get('content-type'), (await r.text()).slice(0, 40)]; })));
-  console.log('SWSTATE', JSON.stringify(await page.evaluate(async () => ({ ctl: !!navigator.serviceWorker.controller, regs: (await navigator.serviceWorker.getRegistrations()).map((r) => r.active?.state), caches: await caches.keys() }))));
   await context.setOffline(true);
   await page.reload();
   await expect(page.getByTestId('offline-banner')).toBeVisible();
