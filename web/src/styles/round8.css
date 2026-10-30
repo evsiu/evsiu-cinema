@@ -794,3 +794,13 @@ html.kbd .vp-skip.is-focused {
 .layout-tv .catalog .kind-actions .seg { font-size: 22px; padding: 0.7rem 1.4rem; }
 .layout-tv .catalog .kind-actions .seg .seg-label { font-size: 22px; }
 .layout-tv .catalog .kind-actions .page-find { font-size: 22px; padding: 0.7rem 1.4rem; min-width: 460px; }
+
+.stack-health { margin-top: 1.2rem; }
+.stack-health ul { list-style: none; padding: 0; margin: .6rem 0 1rem; display: grid; gap: .35rem; }
+.stack-health li { display: flex; align-items: center; gap: .6rem; }
+.stack-health li i { width: .6rem; height: .6rem; border-radius: 50%; background: #3ddc84; }
+.stack-health li.bad i { background: #ff5a4a; }
+.stack-health li span { opacity: .7; flex: 1; }
+.stack-health li em { opacity: .5; font-style: normal; font-variant-numeric: tabular-nums; }
+.stack-health h3 .ok { color: #3ddc84; font-size: .7em; margin-left: .6rem; }
+.stack-health h3 .bad { color: #ff5a4a; font-size: .7em; margin-left: .6rem; }

@@ -466,6 +466,9 @@ export class LiveSource implements CinemaSource {
   runJanitor(): Promise<JanitorRunView> {
     return this.call(API.adminJanitorRun, { method: 'POST', body: '{}' });
   }
+  stackHealth(): Promise<{ at: number; ok: boolean; services: Array<{ name: string; ok: boolean; ms: number; detail: string }> }> {
+    return this.call('/api/admin/stack');
+  }
   auditLog(): Promise<AuditEntry[]> {
     return this.call(API.adminAudit);
   }

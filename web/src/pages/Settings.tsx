@@ -159,6 +159,7 @@ export default function SettingsPage() {
               </Focusable>
             )}
           </FocusSection>
+          {profile.isAdmin && <StackHealth source={source} />}
         </section>
       )}
       {groupedOpts(source.mode === 'mock').map((g) => (
@@ -353,5 +354,37 @@ function ConnectTmdb() {
         {ATTRIBUTION.tmdb}. {ATTRIBUTION.justwatch}.
       </p>
     </section>
+  );
+}
+
+type Health = { ok: boolean; services: Array<{ name: string; ok: boolean; ms: number; detail: string }> };
+/** Admin only: every service the app depends on (Jellyfin, Seerr, Radarr/Sonarr, the media mount, cache disk) with timings */
+function StackHealth({ source }: { source: unknown }) {
+  const live = source as { stackHealth?: () => Promise<Health> };
+  const [h, setH] = useState<Health | null>(null);
+  const [err, setErr] = useState(false);
+  const run = () => {
+    setErr(false);
+    live.stackHealth?.().then(setH, () => setErr(true));
+  };
+  useEffect(run, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!live.stackHealth) return null;
+  return (
+    <div className="stack-health" data-testid="stack-health">
+      <h3 className="row-title">
+        System health {h && <span className={h.ok ? 'ok' : 'bad'}>{h.ok ? 'All up' : 'Needs attention'}</span>}
+      </h3>
+      {err && <p className="muted">Couldn’t read the stack just now.</p>}
+      <ul>
+        {(h?.services ?? []).map((x) => (
+          <li key={x.name} className={x.ok ? 'ok' : 'bad'}>
+            <i aria-hidden="true" /> <b>{x.name}</b> <span>{x.detail}</span> <em>{x.ms} ms</em>
+          </li>
+        ))}
+      </ul>
+      <Focusable className="btn btn-pill" onEnter={run} testId="stack-health-refresh">
+        Re-check
+      </Focusable>
+    </div>
   );
 }

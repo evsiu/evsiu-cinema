@@ -11,6 +11,8 @@ import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/index.js
 import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { randomUUID } from 'node:crypto';
+import { statfsSync } from 'node:fs';
+import { readdir } from 'node:fs/promises';
 import type { StatusResponse } from '../../shared/api';
 import { linkSportsToGuide } from '../../shared/live/guide';
 import { stageFromArr, withStage } from '../../shared/prepare-stage';
@@ -237,6 +239,52 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
   const every = Math.max(10, Number(env.NOTIFY_EVERY_SEC ?? 60)) * 1000;
   const tick = setInterval(() => void checkWatches().catch(() => 0), every);
   tick.unref();
+
+  // ---------- stack health (admin): one list of every service the app depends on, with timings ----------
+  const probe = async (name: string, f: () => Promise<string>): Promise<{ name: string; ok: boolean; ms: number; detail: string }> => {
+    const t0 = Date.now();
+    try {
+      const detail = await Promise.race([f(), new Promise<string>((_, rej) => setTimeout(() => rej(new Error('no answer in 5 s')), 5000))]);
+      return { name, ok: true, ms: Date.now() - t0, detail };
+    } catch (e) {
+      return { name, ok: false, ms: Date.now() - t0, detail: e instanceof Error ? e.message : String(e) };
+    }
+  };
+  const http = (url: string, headers: Record<string, string> = {}) => async (): Promise<string> => {
+    const r = await d.fetchImpl(url, { headers, signal: AbortSignal.timeout(5000) });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return 'up';
+  };
+  app.get('/api/admin/stack', async (req) => {
+    const s = d.session(req);
+    if (!s.profile.isAdmin) throw new HttpError(403, 'Admins only');
+    const checks = [
+      probe('Jellyfin', http(`${cfg.jellyfinUrl}/System/Info/Public`)),
+      probe('Media mount', async () => `${(await readdir('/media')).length} folders readable`),
+      probe('Cache disk', async () => {
+        const st = statfsSync(cfg.cacheDir);
+        const freeGb = (Number(st.bavail) * Number(st.bsize)) / 1e9;
+        if (freeGb < 15) throw new Error(`only ${freeGb.toFixed(0)} GB free`);
+        return `${freeGb.toFixed(0)} GB free`;
+      }),
+    ];
+    if (cfg.seerrUrl) checks.push(probe('Seerr', http(`${cfg.seerrUrl}/api/v1/status`)));
+    for (const [label, e] of [['Radarr', arr.cfg.radarr], ['Sonarr', arr.cfg.sonarr], ['Radarr 4K', arr.cfg.radarr4k], ['Sonarr 4K', arr.cfg.sonarr4k]] as const) {
+      if (!e) continue;
+      checks.push(
+        probe(label, async () => {
+          const r = await d.fetchImpl(`${e.url}/api/v3/health`, { headers: { 'X-Api-Key': e.apiKey }, signal: AbortSignal.timeout(5000) });
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          const h = (await r.json()) as Array<{ type?: string; message?: string }>;
+          const bad = h.filter((x) => x.type === 'error');
+          if (bad.length) throw new Error(bad.map((x) => x.message).join('; ').slice(0, 200));
+          return h.length ? `${h.length} warning${h.length === 1 ? '' : 's'}` : 'healthy';
+        }),
+      );
+    }
+    const services = await Promise.all(checks);
+    return { at: Date.now(), ok: services.every((x) => x.ok), services };
+  });
 
   // ---------- routes ----------
   app.post<{ Body: { titleId?: string; lane?: Lane; season?: number; episodeId?: string; title?: string; kind?: TitleKind } }>(API8.notify, async (req) => {
