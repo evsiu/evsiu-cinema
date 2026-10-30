@@ -17,6 +17,8 @@ async function signIn(page: Page) {
 
 test('download a movie, play it offline, delete it', async ({ page, context }) => {
   await signIn(page);
+  page.on('response', (r) => /downloads|_dl|\/api\/play/.test(r.url()) && console.log('RESP', r.request().method(), r.status(), r.url().slice(0, 90)));
+  page.on('console', (m) => m.type() === 'error' && console.log('CONSOLE', m.text().slice(0, 200)));
   await page.goto('/title/movie/tmdb-movie-900001');
   await page.getByTestId('title-actions-more').click();
   await page.getByTestId('title-download').click();
