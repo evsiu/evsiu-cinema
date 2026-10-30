@@ -1,0 +1,56 @@
+/* The Preparing screen ("premiere"): a slow-drifting backdrop, a projector beam, the poster floating in its own halo with a sweeping
+   sheen, and the six steps as a lit timeline. Every number on it is real (shared/prepare-eta.ts); the motion is decoration only. */
+.prepare-bg { overflow: hidden; }
+.prepare-bg .art { animation: prep-drift 38s ease-in-out infinite alternate; transform-origin: 60% 40%; filter: saturate(1.1); }
+@keyframes prep-drift { from { transform: scale(1.06) translate(0, 0); } to { transform: scale(1.18) translate(-2%, -1.5%); } }
+.prepare-veil { background: radial-gradient(80% 70% at 30% 45%, rgba(10,11,16,.35), rgba(10,11,16,.9) 78%), linear-gradient(180deg, rgba(10,11,16,.5), rgba(10,11,16,.9)); }
+.prepare-beam { position: absolute; inset: -20% 0 0; pointer-events: none; mix-blend-mode: screen; opacity: .5;
+  background: conic-gradient(from 188deg at 22% -8%, transparent 0deg, rgba(255,230,205,.20) 9deg, transparent 20deg);
+  animation: prep-beam 7s ease-in-out infinite alternate; }
+@keyframes prep-beam { from { opacity: .28; transform: rotate(-2deg); } to { opacity: .6; transform: rotate(2deg); } }
+
+.prepare-card { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: clamp(1.6rem, 3.4vw, 3.2rem); align-items: center; width: min(66rem, 100%); padding: clamp(1.6rem, 3vw, 2.6rem); border-radius: 32px; }
+.prepare-hero { position: relative; width: clamp(9rem, 19vw, 17rem); aspect-ratio: 2 / 3; perspective: 900px; }
+.prepare-halo { position: absolute; inset: -14%; border-radius: 40px; background: radial-gradient(closest-side, rgba(220,80,55,.55), rgba(220,80,55,0) 72%); filter: blur(18px); animation: prep-halo 3.4s ease-in-out infinite; }
+@keyframes prep-halo { 50% { opacity: .55; transform: scale(1.08); } }
+.prepare-poster { position: relative; width: 100%; height: 100%; border-radius: 16px; overflow: hidden; box-shadow: 0 30px 80px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.14); animation: prep-float 6s ease-in-out infinite; transform-style: preserve-3d; }
+@keyframes prep-float { 0%,100% { transform: translateY(0) rotateY(-7deg) rotateX(2deg); } 50% { transform: translateY(-10px) rotateY(7deg) rotateX(-1deg); } }
+.prepare-sheen { position: absolute; inset: 0; background: linear-gradient(105deg, transparent 38%, rgba(255,255,255,.34) 50%, transparent 62%); transform: translateX(-120%); animation: prep-sheen 4.2s ease-in-out infinite; }
+@keyframes prep-sheen { 0%, 55% { transform: translateX(-120%); } 100% { transform: translateX(120%); } }
+.prepare-body { display: flex; flex-direction: column; gap: 1.15rem; min-width: 0; }
+.prepare-title { font-size: clamp(2rem, 4.4vw, 3.6rem); letter-spacing: -.01em; }
+
+/* progress bar: a lit filament */
+.prepare-bar { height: .42rem; background: rgba(255,255,255,.12); }
+.prepare-bar > span { background: linear-gradient(90deg, #c8402a, #ffb48a 70%, #fff3e6); box-shadow: 0 0 18px rgba(255,150,100,.7); }
+.prepare-bar.indeterminate > span { background: linear-gradient(90deg, transparent, #ffd2b0, transparent); }
+
+/* the six steps as a timeline of lit nodes */
+.prepare-steps { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0; margin: .3rem 0 .2rem; padding: 0; list-style: none; position: relative; }
+.prepare-steps li { position: relative; display: flex; flex-direction: column; align-items: center; gap: .5rem; text-align: center; padding-top: 0; opacity: .5; transition: opacity .5s; }
+.prepare-steps li.done, .prepare-steps li.active { opacity: 1; }
+.prepare-steps li::before { content: ''; position: absolute; top: .72rem; left: -50%; width: 100%; height: 2px; background: rgba(255,255,255,.16); z-index: 0; }
+.prepare-steps li:first-child::before { display: none; }
+.prepare-steps li.done::before, .prepare-steps li.active::before { background: linear-gradient(90deg, #ffb48a, #ff7a55); box-shadow: 0 0 10px rgba(255,130,90,.6); }
+.prepare-steps li .step-mark { position: relative; z-index: 1; width: 1.5rem; height: 1.5rem; border-radius: 50%; display: grid; place-items: center; background: #1b1c24; box-shadow: inset 0 0 0 2px rgba(255,255,255,.22); transition: all .4s; }
+.prepare-steps li.done .step-mark { background: linear-gradient(135deg, #ff9468, #d6422b); box-shadow: 0 0 16px rgba(255,120,80,.6); color: #fff; }
+.prepare-steps li.active .step-mark { background: #fff3e6; box-shadow: 0 0 0 4px rgba(255,150,100,.35), 0 0 22px rgba(255,170,120,.9); animation: prep-node 1.6s ease-in-out infinite; }
+@keyframes prep-node { 50% { box-shadow: 0 0 0 9px rgba(255,150,100,0), 0 0 30px rgba(255,170,120,.9); } }
+.prepare-steps li .step-label { flex: none; font-size: .82rem; line-height: 1.2; max-width: 7.2em; }
+.prepare-steps li .step-time { font-size: .75rem; }
+
+@media (max-width: 860px) {
+  .prepare { align-items: center; padding: 1rem; }
+  .prepare-card { grid-template-columns: 1fr; row-gap: 1.2rem; justify-items: center; text-align: center; }
+  .prepare-hero { width: clamp(7.5rem, 34vw, 11rem); }
+  .prepare-head { justify-content: center; }
+  .prepare-numbers { justify-content: center; }
+  .prepare-elapsed { margin-left: 0; }
+  .prepare-body { width: 100%; }
+  .prepare-steps { grid-template-columns: 1fr; gap: .7rem; justify-items: start; }
+  .prepare-steps li { flex-direction: row; text-align: left; gap: .8rem; }
+  .prepare-steps li::before { display: none; }
+  .prepare-steps li .step-label { max-width: none; flex: 1; }
+  .prepare-actions { justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) { .prepare-bg .art, .prepare-beam, .prepare-halo, .prepare-poster, .prepare-sheen, .prepare-steps li.active .step-mark { animation: none !important; } }

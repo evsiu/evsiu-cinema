@@ -57,12 +57,18 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
       <div className="prepare-bg" aria-hidden="true">
         <Art image={title.backdrop} eager />
         <div className="prepare-veil" />
+        <div className="prepare-beam" />
       </div>
       <div className="prepare-card glass">
-        <div className="prepare-head">
-          <div className="prepare-poster" aria-hidden="true">
-            <Art image={title.poster} w={240} />
+        <div className="prepare-hero" aria-hidden="true">
+          <div className="prepare-halo" />
+          <div className="prepare-poster">
+            <Art image={title.poster} w={360} />
+            <i className="prepare-sheen" />
           </div>
+        </div>
+        <div className="prepare-body">
+        <div className="prepare-head">
           <div className="prepare-headtext">
             <span className="kicker">{kicker}</span>
             <h1 className="prepare-title">{title.title}</h1>
@@ -148,6 +154,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
           )}
         </FocusSection>
         <p className="muted small">{waiting ? 'You can leave; it keeps preparing on the NAS.' : 'Playback starts automatically. You can leave; it keeps preparing.'}</p>
+        </div>
       </div>
     </div>
   );
