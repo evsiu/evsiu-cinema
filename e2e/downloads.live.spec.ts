@@ -33,6 +33,7 @@ test('download a movie, play it offline, delete it', async ({ page, context }) =
   await expect(item.locator('.dl-state')).toContainText(/Watch within 1\d days/, { timeout: 60_000 });
 
   // network gone: the list and the file still work
+  console.log('SWSTATE', JSON.stringify(await page.evaluate(async () => ({ ctl: !!navigator.serviceWorker.controller, regs: (await navigator.serviceWorker.getRegistrations()).map((r) => r.active?.state), caches: await caches.keys() }))));
   await context.setOffline(true);
   await page.reload();
   await expect(page.getByTestId('offline-banner')).toBeVisible();
