@@ -361,6 +361,7 @@ export class LiveCatalog {
             const [kind, id] = k.split(':');
             if (this.truth.ghost(truth, kind === 'tv' ? 'tv' : 'movie', Number(id))) map.delete(k);
           }
+          await this.dropMissingOnDisk(map);
           const idx = new TmdbIndex(map, this.cfg.library4kPaths);
           const prev = this.indexMap;
           this.indexMap = map;
@@ -386,6 +387,35 @@ export class LiveCatalog {
       return stale;
     }
     return this.indexing;
+  }
+
+  /**
+   * A library entry is the symlink Radarr / Sonarr made in /media. When the link itself is gone (clean-slate, a hand delete,
+   * the janitor) Jellyfin keeps listing the title until its next scan and the app would show a "Ready" title that 404s on Play.
+   * Entries whose path no longer exists are dropped from the index here and removed from Jellyfin in the background.
+   * Only a definite ENOENT counts (an unreachable mount or a permission error keeps the entry).
+   */
+  private async dropMissingOnDisk(map: Map<string, IndexedItem[]>): Promise<void> {
+    const checks: Array<{ key: string; item: IndexedItem }> = [];
+    for (const [key, items] of map) for (const item of items) if (item.path?.startsWith('/media/')) checks.push({ key, item });
+    const gone = new Set<IndexedItem>();
+    for (let i = 0; i < checks.length; i += 24) {
+      await Promise.all(
+        checks.slice(i, i + 24).map(async (c) => {
+          const missing = await lstat(c.item.path!).then(() => false, (e: NodeJS.ErrnoException) => e.code === 'ENOENT');
+          if (missing) gone.add(c.item);
+        }),
+      );
+    }
+    if (!gone.size) return;
+    for (const [key, items] of [...map]) {
+      const keep = items.filter((x) => !gone.has(x));
+      if (!keep.length) map.delete(key);
+      else if (keep.length !== items.length) map.set(key, keep);
+    }
+    console.warn(`[library] ${gone.size} Jellyfin entr${gone.size === 1 ? 'y' : 'ies'} had no file on disk — hidden and removed from Jellyfin`);
+    for (const g of [...gone].slice(0, 50)) void this.jf.deleteItem(g.id).catch(() => undefined);
+    this.cache.invalidate('seerr:');
   }
 
   /**

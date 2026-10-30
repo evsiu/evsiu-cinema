@@ -574,6 +574,16 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (lastLive && Date.now() - lastLive.at < 20 * 60_000) void catalog.live(lastLive.s, lastLive.hours).catch(() => undefined);
   }, 25_000);
   liveKeep.unref();
+  // Jellyfin only notices library changes on its own schedule; a rescan every 30 min (first one 45 s after start) keeps the
+  // library — and what the app shows as Ready — in step with the files on the NAS.
+  if (process.env.NODE_ENV !== 'test' && cfg.mode === 'live') {
+    const rescan = () => {
+      for (const kind of ['movie', 'tv'] as const) void catalog.jf.refreshLibraries(kind).catch(() => undefined);
+      setTimeout(() => void catalog.tmdbIndex(true).catch(() => undefined), 20_000).unref();
+    };
+    setTimeout(rescan, 45_000).unref();
+    setInterval(rescan, 30 * 60_000).unref();
+  }
   app.get<{ Querystring: { hours?: string } }>(API.live, async (req, reply) => {
     const s = session(req);
     const hours = Math.min(48, Math.max(0, Number(req.query.hours ?? 24)));

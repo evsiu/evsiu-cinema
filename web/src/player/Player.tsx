@@ -835,6 +835,8 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     ensurePlaying('play');
   };
   const awaitingReady = useRef(false);
+  const startGateAt = useRef<number | null>(null);
+  const startGateTimer = useRef<ReturnType<typeof setTimeout>>();
   const holdsPlayback = () => holdPaused || adHold.current || adBreakRef.current || casting;
   const ensurePlaying = (why: string) => {
     const el = video.current;
@@ -861,6 +863,21 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
         }, 8000);
       }
       return;
+    }
+    // First picture of a transcoded film / episode: the encoder is still warming up (the first segments arrive one by one), so
+    // starting on a single segment plays 3 s, runs dry, pauses, resumes, runs dry… Hold the very first play until ~6 s are
+    // buffered (at most 5 s of waiting; the loading screen stays up meanwhile), then play with a cushion.
+    if (!started.current && !session.live && session.protocol === 'hls' && why !== 'visible') {
+      const ahead = (() => {
+        for (let i = 0; i < el.buffered.length; i++) if (el.buffered.start(i) <= el.currentTime + 0.5 && el.buffered.end(i) >= el.currentTime) return el.buffered.end(i) - el.currentTime;
+        return 0;
+      })();
+      startGateAt.current ??= Date.now();
+      if (ahead < 6 && Date.now() - startGateAt.current < 5000 && !(el.duration && el.duration - el.currentTime < 8)) {
+        clearTimeout(startGateTimer.current);
+        startGateTimer.current = setTimeout(() => ensureRef.current('start-gate'), 250);
+        return;
+      }
     }
     const now = Date.now();
     autoResumes.current = autoResumes.current.filter((x) => now - x < 10_000);
