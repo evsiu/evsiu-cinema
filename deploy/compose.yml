@@ -574,6 +574,9 @@ services:
       seerr: { condition: service_healthy }
     environment:
       MODE: live
+      NTFY_URL: ${NTFY_URL:-https://ntfy.sh}
+      NTFY_TOPIC: ${NTFY_TOPIC:-}
+      NTFY_TOKEN: ${NTFY_TOKEN:-}
       PORT: "8080"
       TZ: ${TZ:-America/Phoenix}
       JELLYFIN_URL: http://jellyfin:8096

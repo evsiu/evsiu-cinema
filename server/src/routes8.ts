@@ -179,12 +179,31 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
   const status = async (s: Session, titleId: string, lane: Lane, heal = false): Promise<StatusResponse> => overlay(await catalog.status(s, titleId, lane, heal), titleId, lane);
   const episodeStatus = async (s: Session, titleId: string, episodeId: string, lane: Lane): Promise<StatusResponse> => overlay(await catalog.episodeStatus(s, titleId, episodeId, lane), titleId, lane);
 
+  // ntfy mirror (same NTFY_* settings the watchdog uses): a phone push for "ready" / "failed" even when no browser is subscribed
+  const ntfyUrl = (env.NTFY_URL || 'https://ntfy.sh').replace(/\/+$/, '');
+  const ntfyTopic = env.NTFY_TOPIC || '';
+  const ntfy = async (title: string, message: string, tags: string, priority = '3'): Promise<void> => {
+    if (!ntfyTopic) return;
+    const headers: Record<string, string> = { Title: title, Tags: tags, Priority: priority };
+    if (env.NTFY_TOKEN) headers.Authorization = `Bearer ${env.NTFY_TOKEN}`;
+    await (d.fetchImpl ?? fetch)(`${ntfyUrl}/${encodeURIComponent(ntfyTopic)}`, { method: 'POST', headers, body: message, signal: AbortSignal.timeout(8000) }).catch(() => undefined);
+  };
+
+  const notifyFailed = async (w: Watch): Promise<void> => {
+    const name = w.name || 'Your title';
+    store.addNotification(w.profile, w.titleId, `${name} couldn’t be prepared — open it to try again`, Date.now(), kindFor(w.titleId, w.kind));
+    store.markNotified(w);
+    catalog.state.audit.add({ actor: w.profile, action: 'notify.failed', target: w.titleId, ok: false });
+    await ntfy('Download failed', `${name} couldn’t be prepared. Open it to try again.`, 'warning', '4');
+  };
+
   const notifyReady = async (w: Watch): Promise<void> => {
     const name = w.name || 'Your title';
     const kind = kindFor(w.titleId, w.kind);
     const n = store.addNotification(w.profile, w.titleId, `${name} is ready to watch${w.lane === 'best' ? ' in Best quality' : ''}`, Date.now(), kind);
     store.markNotified(w);
     catalog.state.audit.add({ actor: w.profile, action: 'notify.ready', target: w.titleId, ok: true });
+    await ntfy('Ready to watch', n.message, 'tv');
     if (!pushOn) return;
     const url = `/title/${kind ?? 'movie'}/${encodeURIComponent(w.titleId)}`;
     for (const sub of store.pushFor(w.profile)) {
@@ -205,6 +224,8 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
         if (st.event.step === 'ready') {
           await notifyReady(w);
           done++;
+        } else if (st.event.step === 'failed') {
+          await notifyFailed(w);
         }
       } catch {
         /* Seerr / Jellyfin briefly unreachable: next tick */

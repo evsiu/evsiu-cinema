@@ -16,6 +16,8 @@ services:
       - /mnt/apps/appdata/evsiu-cinema/app.env
     environment:
       MODE: live
+      NTFY_URL: http://192.168.12.90:8097
+      NTFY_TOPIC: vpn-guard
       PORT: "8080"
       TZ: America/Phoenix
       # the other apps are separate TrueNAS projects (own networks) → reach them on the host's LAN address
