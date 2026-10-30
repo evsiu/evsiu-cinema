@@ -869,7 +869,7 @@ export class LiveCatalog {
         facts = titleFacts('movie', d);
         videos = extraVideos({ ...d, relatedVideos: rv }, trailerFromDetail?.key);
         const cert = d.releases?.results?.find((r) => r.iso_3166_1 === 'US')?.release_dates?.find((x) => x.certification)?.certification;
-        base = { ...fromSeerr({ ...d, mediaType: 'movie', genreIds: d.genres?.map((g) => g.id) }, jfId ?? d.mediaInfo?.jellyfinMediaId ?? undefined), cert: cert || undefined, runtimeMin: d.runtime };
+        base = { ...fromSeerr({ ...d, mediaType: 'movie', genreIds: d.genres?.map((g) => g.id) }, jfId), cert: cert || undefined, runtimeMin: d.runtime };
         cast = (d.credits?.cast ?? []).slice(0, 20).map((c) => ({ personId: tmdbPersonId(c.id), name: c.name, role: c.character ?? '', department: 'Acting', photo: tmdbImg('w185', c.profilePath) ?? { kind: 'proc', seed: String(c.id), label: c.name, variant: 'person' } }));
         crew = (d.credits?.crew ?? []).filter((c) => c.job === 'Director' || c.job === 'Screenplay' || c.job === 'Writer').slice(0, 6).map((c) => ({ personId: tmdbPersonId(c.id), name: c.name, role: c.job ?? '', department: c.job === 'Director' ? 'Directing' : 'Writing', photo: tmdbImg('w185', c.profilePath) ?? { kind: 'proc', seed: String(c.id), label: c.name, variant: 'person' } }));
         tagline = d.tagline || undefined;
@@ -887,7 +887,7 @@ export class LiveCatalog {
         facts = titleFacts('show', d);
         videos = extraVideos({ ...d, relatedVideos: rv }, trailerFromDetail?.key);
         const cert = d.contentRatings?.results?.find((r) => r.iso_3166_1 === 'US')?.rating;
-        base = { ...fromSeerr({ ...d, mediaType: 'tv', genreIds: d.genres?.map((g) => g.id) }, jfId ?? d.mediaInfo?.jellyfinMediaId ?? undefined), cert, runtimeMin: d.episodeRunTime?.[0] };
+        base = { ...fromSeerr({ ...d, mediaType: 'tv', genreIds: d.genres?.map((g) => g.id) }, jfId), cert, runtimeMin: d.episodeRunTime?.[0] };
         cast = (d.credits?.cast ?? []).slice(0, 20).map((c) => ({ personId: tmdbPersonId(c.id), name: c.name, role: c.character ?? '', department: 'Acting', photo: tmdbImg('w185', c.profilePath) ?? { kind: 'proc', seed: String(c.id), label: c.name, variant: 'person' } }));
         crew = (d.createdBy ?? []).map((c) => ({ personId: tmdbPersonId(c.id), name: c.name, role: 'Creator', department: 'Directing', photo: tmdbImg('w185', c.profilePath) ?? { kind: 'proc', seed: String(c.id), label: c.name, variant: 'person' } }));
         tagline = d.tagline || undefined;
@@ -1269,7 +1269,11 @@ export class LiveCatalog {
     const d = this.seerr ? await (pid.kind === 'movie' ? this.seerr.movie(pid.tmdbId, s.seerrUserId) : this.seerr.tv(pid.tmdbId, s.seerrUserId)) : undefined;
     if (!jfId && d?.mediaInfo && (d.mediaInfo.status === 4 || d.mediaInfo.status === 5)) {
       // Seerr thinks it's there: refresh the index, then fall back to name+year search
-      jfId = (await this.tmdbIndex(true)).get(`${pid.kind}:${pid.tmdbId}`) ?? d.mediaInfo.jellyfinMediaId ?? undefined;
+      jfId = (await this.tmdbIndex(true)).get(`${pid.kind}:${pid.tmdbId}`);
+      // Seerr's own pointer is only trusted when that Jellyfin item still exists (after a clean-slate / janitor run it keeps pointing
+      // at an item that is gone and the title would show "Ready" with nothing to play)
+      const pointer = d.mediaInfo.jellyfinMediaId ?? undefined;
+      if (!jfId && pointer) jfId = (await this.jf.item(s.token, s.userId, pointer).then((it) => (it?.Id ? pointer : undefined), () => undefined));
       if (!jfId) {
         const name = 'title' in d ? d.title : d.name;
         const y = Number(('releaseDate' in d ? d.releaseDate : (d as SeerrTvDetails).firstAirDate)?.slice(0, 4)) || undefined;
