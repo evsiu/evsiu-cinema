@@ -9,10 +9,24 @@
     <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
     <link rel="apple-touch-icon" href="./icons/icon-192.png" />
     <title>evsiu Media</title>
+    <style>
+      /* first paint, before any script: the app's own look (black, the seal, the wordmark, a soft glass shimmer) —
+         React replaces the contents of #root on its first render, so this needs no cleanup */
+      html,body{margin:0;background:#000}
+      #boot{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:22px;color:#fff;font:600 28px/1 Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:radial-gradient(60% 50% at 30% 0%,rgba(120,30,30,.28),transparent 70%),#000}
+      #boot .b-mark{display:flex;align-items:center;gap:14px;animation:b-in .5s ease-out both}
+      #boot img{width:56px;height:56px;border-radius:10px;box-shadow:0 0 38px rgba(220,50,40,.45);animation:b-glow 2.4s ease-in-out infinite}
+      #boot .b-bar{width:160px;height:3px;border-radius:3px;background:rgba(255,255,255,.14);overflow:hidden}
+      #boot .b-bar i{display:block;width:45%;height:100%;border-radius:3px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.85),transparent);animation:b-slide 1.4s ease-in-out infinite}
+      @keyframes b-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+      @keyframes b-glow{50%{box-shadow:0 0 56px rgba(220,50,40,.7)}}
+      @keyframes b-slide{from{transform:translateX(-100%)}to{transform:translateX(320%)}}
+      @media (prefers-reduced-motion:reduce){#boot *{animation:none!important}}
+    </style>
   </head>
   <body>
     <!-- Liquid Glass lensing filters are created per element at runtime by src/glass/manager.ts -->
-    <div id="root"></div>
+    <div id="root"><div id="boot" role="status" aria-label="Loading"><div class="b-mark"><img src="./icons/icon.svg" alt="" /><span>media</span></div><div class="b-bar"><i></i></div></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -784,3 +784,13 @@ html.kbd .vp-skip.is-focused {
     margin-top: 1rem;
   }
 }
+
+/* Browse: the page's own search sits on the title line (TV: a full-size capsule, same height as the filter chips) */
+.browse-head { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; flex-wrap: wrap; }
+.browse-head .page-find { flex: 0 1 460px; }
+.layout-tv .browse-head .page-find { flex-basis: 640px; }
+/* TV: the Movies / Shows action band reads as one control — same type size and height for every item, search fills the rest */
+.layout-tv .catalog .kind-actions { padding: 0.5rem; gap: 0.6rem; margin-bottom: 2.6rem; }
+.layout-tv .catalog .kind-actions .seg { font-size: 22px; padding: 0.7rem 1.4rem; }
+.layout-tv .catalog .kind-actions .seg .seg-label { font-size: 22px; }
+.layout-tv .catalog .kind-actions .page-find { font-size: 22px; padding: 0.7rem 1.4rem; min-width: 460px; }

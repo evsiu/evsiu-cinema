@@ -5,6 +5,7 @@ import type { BrowseFilters, TitleSummary } from '../../../shared/types';
 import { useApp, useData } from '../app/context';
 import { GenreTile, TitleGrid } from '../components/cards';
 import { Icon } from '../components/Icon';
+import { PageFind } from '../components/PageFind';
 import { ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { CollectionsStrip } from '../components/SeasonalHub';
@@ -97,6 +98,7 @@ export function BrowsePage() {
   const active = FILTERS.filter((x) => params.get(x.key)).length;
   const hiddenActive = FILTERS.filter((x) => !primaryKeys.includes(x.key as string) && x.key !== 'kind' && params.get(x.key)).length;
   const [more, setMore] = useState(false);
+  const [q, setQ] = useState('');
   const moreOpen = more || hiddenActive > 0;
   const moreOn = hiddenActive > 0;
   const chip = (x: (typeof FILTERS)[number]) => {
@@ -111,7 +113,10 @@ export function BrowsePage() {
   };
   return (
     <div className="page browse-page" data-testid="browse-page">
-      <h1 className="page-title">Browse</h1>
+      <div className="browse-head">
+        <h1 className="page-title">Browse</h1>
+        <PageFind value={q} onChange={setQ} placeholder="Search everything" focusKey="BROWSE-find" testId="browse-find" global />
+      </div>
       <FocusSection focusKey="CATS" className="row" row>
         <div className="row-head">
           <h2 className="row-title">Categories</h2>
