@@ -4,7 +4,9 @@
 # differ from this network's own public IPv4. Two failed checks in a row stop the protected containers; three good
 # ones start the ones the guard stopped (never anything you stopped yourself). Runs as a tiny container with the
 # Docker socket (see vpn-guard-install.sh). Alerts go to ntfy.
-PROTECTED=${PROTECTED:-"qbittorrent prowlarr byparr sonarr radarr lidarr bazarr ix-sportarr-sportarr-1"}
+# Usenet-only since 2026-10-30: only what actually runs inside the tunnel is protected. radarr/sonarr/prowlarr/bazarr/lidarr sit on
+# their own network (they never used the VPN), so stopping them when the tunnel dropped only caused outages and protected nothing.
+PROTECTED=${PROTECTED:-"qbittorrent byparr"}
 STATE=${STATE:-/state/stopped}
 NTFY=${NTFY:-http://192.168.12.90:8097/vpn-guard}
 TUNNEL=${TUNNEL:-gluetun}

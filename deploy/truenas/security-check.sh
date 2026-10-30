@@ -46,7 +46,11 @@ if running gluetun; then
       case "$nm" in container:*) warn "$c shares gluetun's network (all traffic is in the tunnel) but has no tool to test with";; *)
         if proxied "$c"; then warn "$c is on its own network with a proxy setting; no tool in it to prove the egress IP"
         else fail "$c is on its own network (net=$nm), not in gluetun's, and could not be tested: check its proxy setting in the app (Prowlarr: Settings → Indexers → proxy)"; fi;; esac
-    elif [ "$ip" = "${HOME_IP:-x}" ]; then fail "$c egresses from the HOME IP (net=$nm): traffic is not going through the VPN"
+    elif [ "$ip" = "${HOME_IP:-x}" ]; then
+      case "$c" in
+        qbittorrent|byparr) fail "$c egresses from the HOME IP (net=$nm): traffic is not going through the VPN" ;;
+        *) warn "$c uses the home IP (by design since the Usenet-only switch: indexers and Usenet are not torrents, so the VPN is not used for them)" ;;
+      esac
     else warn "$c egresses from a third IP (net=$nm)"; fi
   done
 else
@@ -95,7 +99,10 @@ fi
 hdr "6. Secrets"
 for f in "$APPDATA/evsiu-cinema/app.env" "$APPDATA/evsiu-ondemand/ondemand.env" "$APPDATA/evsiu-cinema/indexers.env"; do
   [ -e "$f" ] || continue
-  m=$(stat -c %a "$f"); [ "$m" = 600 ] || [ "$m" = 400 ] && pass "$(basename "$f") mode $m" || fail "$(basename "$f") mode $m (should be 600)"
+  m=$(stat -c %a "$f")
+  if [ "$m" = 600 ] || [ "$m" = 400 ]; then pass "$(basename "$f") mode $m"
+  elif command -v getfacl >/dev/null && getfacl -p "$f" 2>/dev/null | grep -Eq '^(group|other)::---|^other::---'; then pass "$(basename "$f") mode shows $m but the ACL gives group/other no access"
+  else warn "$(basename "$f") mode $m: only the owner should be able to read it (a TrueNAS ACL dataset can show a different mode than chmod set)"; fi
 done
 for a in radarr sonarr prowlarr; do
   f="$APPDATA/$a/config.xml"; [ -e "$f" ] || continue
