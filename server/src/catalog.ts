@@ -1050,6 +1050,7 @@ export class LiveCatalog {
         }));
     }
     let extraTitles: TitleSummary[] | undefined;
+    let extraFirst = false;
     if (!parsed.isNatural && !parsed.person && this.cs && q.trim().length >= 3) {
       // a strong person match gets the full filmography (search results only carry "known for")
       const best = people.map((p) => ({ p, sc: personScore(q, p) })).sort((a, b) => b.sc - a.sc)[0];
@@ -1077,9 +1078,11 @@ export class LiveCatalog {
         for (const pg of pages) if (pg) found.push(...(await this.mapSeerr(pg.results, s)));
       }
       extraTitles = found.length ? await this.kidsSafe(s, found) : undefined;
+      // a studio / network (not a loose keyword) is what the person typed: its catalogue leads
+      extraFirst = !!coId && !!extraTitles?.length;
     }
     titles = await this.kidsSafe(s, titles);
-    let res = rankAndGroup({ query: q, parsed, titles, people, personTitles, extraTitles, kids: s.profile.isKids });
+    let res = rankAndGroup({ query: q, parsed, titles, people, personTitles, extraTitles, extraFirst, kids: s.profile.isKids });
     if (!res.top && !res.movies.length && !res.shows.length && !res.people.length && !parsed.isNatural) {
       const idx = await this.jf.items(s.token, s.userId, { limit: 400 }).catch(() => []);
       const c = correctQuery(q, [...idx.map((i) => i.Name ?? ''), ...GENRES.flatMap((g) => [g.name, ...g.synonyms])]);

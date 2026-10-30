@@ -90,3 +90,13 @@ describe('pickNamed (studio / keyword match)', () => {
   it('keywords need an exact match', () => expect(pickNamed(cos, 'ghib')).toBeUndefined());
   it('empty query matches nothing', () => expect(pickNamed(cos, '  ', true)).toBeUndefined());
 });
+
+describe('studio catalogue leads', () => {
+  const doc = { ...T.meridian, id: 'd1', title: 'The Birth of Studio Ghibli', popularity: 1 };
+  const film = { ...T.ashfall, id: 'f1', title: 'Spirited Away', popularity: 90 };
+  it('puts the studio films ahead of titles that only mention the word', () => {
+    const r = rankAndGroup({ query: 'ghibli', parsed: parseQuery('ghibli'), titles: [doc], people: [], extraTitles: [film, doc], extraFirst: true });
+    // (the top-hit card may be the documentary; the list under it starts with the studio's films)
+    expect(r.movies[0]!.id).toBe('f1');
+  });
+});

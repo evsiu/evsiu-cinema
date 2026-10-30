@@ -18,6 +18,8 @@ export interface RankInput {
   kids?: boolean;
   /** titles found by keyword / studio (appended after the title-text matches) */
   extraTitles?: TitleSummary[];
+  /** the extra titles are a studio's / network's catalogue ("ghibli"): they lead, most popular first, ahead of titles that only mention the word */
+  extraFirst?: boolean;
 }
 
 export function titleScore(q: string, t: TitleSummary): number {
@@ -116,10 +118,16 @@ export function rankAndGroup(input: RankInput): SearchResults {
   }
   // keyword / studio hits ("time travel", "pixar"): after everything that matched by name
   if (input.extraTitles?.length) {
-    const have = new Set([...movieList, ...showList].map((t) => t.id));
-    const more = input.extraTitles.filter((t) => !have.has(t.id));
-    movieList = [...movieList, ...more.filter((t) => t.kind === 'movie')];
-    showList = [...showList, ...more.filter((t) => t.kind === 'show')];
+    if (input.extraFirst) {
+      const ids = new Set(input.extraTitles.map((t) => t.id));
+      movieList = [...input.extraTitles.filter((t) => t.kind === 'movie'), ...movieList.filter((t) => !ids.has(t.id))];
+      showList = [...input.extraTitles.filter((t) => t.kind === 'show'), ...showList.filter((t) => !ids.has(t.id))];
+    } else {
+      const have = new Set([...movieList, ...showList].map((t) => t.id));
+      const more = input.extraTitles.filter((t) => !have.has(t.id));
+      movieList = [...movieList, ...more.filter((t) => t.kind === 'movie')];
+      showList = [...showList, ...more.filter((t) => t.kind === 'show')];
+    }
   }
 
   // the top hit is not repeated in its group

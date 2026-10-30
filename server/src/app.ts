@@ -567,10 +567,18 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   // (the livetv service hands back the same array while its caches are warm) and re-sent as the SAME string, so the
   // sign / BlurHash / ETag / brotli hooks below find it in their memo and a revalidation is a 304 that costs ~nothing.
   const liveBody = new Map<string, { ref: unknown; at: number; body: string }>();
+  // The first guide after a quiet spell cost ~7 s (Jellyfin builds it from channels + programmes). While someone has used Live
+  // in the last 20 minutes the guide is rebuilt in the background just before its cache lapses, so opening Live is instant.
+  let lastLive: { s: Session; hours: number; at: number } | null = null;
+  const liveKeep = setInterval(() => {
+    if (lastLive && Date.now() - lastLive.at < 20 * 60_000) void catalog.live(lastLive.s, lastLive.hours).catch(() => undefined);
+  }, 25_000);
+  liveKeep.unref();
   app.get<{ Querystring: { hours?: string } }>(API.live, async (req, reply) => {
     const s = session(req);
     const hours = Math.min(48, Math.max(0, Number(req.query.hours ?? 24)));
     const g = await catalog.live(s, hours);
+    lastLive = { s, hours, at: Date.now() };
     const key = `${s.userId}:${hours}`;
     const hit = liveBody.get(key);
     if (hit && hit.ref === g && Date.now() - hit.at < 30_000) return reply.type('application/json; charset=utf-8').send(hit.body);
