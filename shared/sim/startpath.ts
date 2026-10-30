@@ -204,7 +204,7 @@ export function contentTrace(c: ContentClass, rng: Rng, seconds = c.durationSec)
 }
 
 /** per-second line capacity (Mbps), log-normal AR(1) around the profile */
-export function lineTrace(line: LineProfile, rng: Rng, seconds: number): Float64Array {
+function lineTrace(line: LineProfile, rng: Rng, seconds: number): Float64Array {
   const out = new Float64Array(seconds);
   let z = 0;
   for (let k = 0; k < seconds; k++) {
@@ -258,7 +258,7 @@ interface Transfer {
  * A pool of `conns` connections serving several sequential streams (the player's head read, the Cues read at the
  * end, the read-ahead). The line's capacity is shared equally by the transfers in flight (each ≤ perConnMbps).
  */
-export class UsenetPipe {
+class UsenetPipe {
   t: number;
   /** articles in flight (≤ conns) */
   maxInFlight: number;

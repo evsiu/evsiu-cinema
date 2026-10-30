@@ -20,7 +20,7 @@ export const fastLoad = (): boolean => {
   }
 };
 
-export function nativeHls(): boolean {
+function nativeHls(): boolean {
   try {
     return !!document.createElement('video').canPlayType('application/vnd.apple.mpegurl');
   } catch {
@@ -35,7 +35,7 @@ export function preloadHls(): Promise<unknown> | null {
   return hlsP;
 }
 
-export function preloadPlayer(): void {
+function preloadPlayer(): void {
   playerP ??= import('./Player').catch(() => (playerP = null));
 }
 

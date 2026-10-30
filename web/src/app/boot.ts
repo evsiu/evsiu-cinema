@@ -16,7 +16,7 @@ export type BootWant = 'auto' | 'live';
 /** back-off between /api/config attempts (the last value repeats) */
 export const BOOT_BACKOFF_MS = [400, 800, 1500, 3000, 5000, 8000, 12000];
 /** one attempt may take this long before it counts as unreachable */
-export const BOOT_TIMEOUT_MS = 4000;
+const BOOT_TIMEOUT_MS = 4000;
 
 const isJson = (ct: string | null) => !!ct && /\bjson\b/i.test(ct);
 

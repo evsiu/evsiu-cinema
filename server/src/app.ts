@@ -51,7 +51,7 @@ import { AccessVerifier, accessConfigFromEnv, crossSiteWrite, hostAllowList, log
  * Compressed API bodies by ETag (LRU): Home and page snapshots are identical for many requests, so brotli runs once
  * per snapshot instead of once per request. br (quality 5) where accepted, else gzip; small or non-JSON bodies pass.
  */
-export class CompressedCache {
+class CompressedCache {
   private m = new Map<string, Buffer>();
   hits = 0;
   constructor(private max = 64) {}
@@ -1155,6 +1155,6 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
 }
 
 /** origins Google Cast receiver apps run on (the Default Media Receiver and CAF receivers are served from Google) */
-export function castReceiverOrigin(origin: string): boolean {
+function castReceiverOrigin(origin: string): boolean {
   return /^https:\/\/([a-z0-9-]+\.)*(gstatic\.com|googleusercontent\.com|google\.com|googleapis\.com)$/i.test(origin);
 }

@@ -25,11 +25,11 @@ const GROUPS: string[] = [
   // 4 chips and buttons on cards
   '.chip:not(.on), .btn:not(.btn-primary):not(.btn-capsule), .sg-day:not(.on)',
 ];
-export const GLASS_SEL = GROUPS.join(', ');
+const GLASS_SEL = GROUPS.join(', ');
 
 /** Most filtered elements live at once, and the most filtered pixels (an element's own area counts once). */
-export const MAX_LENS = 10;
-export const MAX_LENS_PX = 360_000;
+const MAX_LENS = 10;
+const MAX_LENS_PX = 360_000;
 /** One element above this stays frost + rim (a pixel map costs more than the effect earns); over a playing video the bar is lower. */
 const MAX_AREA = 260_000;
 const MAX_AREA_VIDEO = 180_000;

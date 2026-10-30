@@ -113,7 +113,7 @@ function useHashRouter(): boolean {
 }
 
 /** the admin screens a scoped admin elevation (Who's watching → Manage / Add profile) is good for */
-export const ADMIN_SCOPE_RE = /^\/profiles\/(new|edit\/|manage)/;
+const ADMIN_SCOPE_RE = /^\/profiles\/(new|edit\/|manage)/;
 
 function Shell() {
   const { profile, toasts, source } = useApp();

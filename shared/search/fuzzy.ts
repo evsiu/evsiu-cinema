@@ -50,7 +50,7 @@ export function allowedTypos(len: number): number {
   return 2;
 }
 
-export function tokenMatches(q: string, t: string): number {
+function tokenMatches(q: string, t: string): number {
   if (q === t) return 1;
   if (t.startsWith(q) && q.length >= 2) return 0.9 - Math.min(0.3, (t.length - q.length) * 0.02);
   const d = editDistance(q, t, Math.max(1, allowedTypos(Math.max(q.length, 1))));

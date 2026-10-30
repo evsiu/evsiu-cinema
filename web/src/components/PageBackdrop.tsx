@@ -18,7 +18,7 @@ let current: ImageRef | undefined;
 const subs = new Set<(img: ImageRef | undefined) => void>();
 
 /** small variants: TMDB size segment / BFF image width — the backdrop is blurred, so 300 px wide is plenty */
-export function smallVariant(img: ImageRef | undefined): ImageRef | undefined {
+function smallVariant(img: ImageRef | undefined): ImageRef | undefined {
   if (!img || img.kind !== 'url') return img;
   if (img.url.includes('image.tmdb.org/t/p/')) return { ...img, url: img.url.replace(/\/t\/p\/(w\d+|original)\//, '/t/p/w300/') };
   return img;
@@ -47,7 +47,7 @@ function look(): { bg: string; alpha: number; scrim: string } {
 }
 
 /** A tiny pre-blurred, pre-scrimmed PNG of an image (data URL), or null when its pixels can't be read back. */
-export function softBackdrop(src: string): Promise<string | null> {
+function softBackdrop(src: string): Promise<string | null> {
   if (typeof document === 'undefined') return Promise.resolve(null);
   const lk = look();
   const key = `${lk.bg}|${lk.alpha}|${src}`;

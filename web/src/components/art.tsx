@@ -69,7 +69,7 @@ export function sizedUrl(url: string, w?: number): string {
 export { measureWidth };
 
 /** how long an image may take before it is retried once (cache-busted), then replaced by procedural art */
-export const IMAGE_TIMEOUT_MS = 6000;
+const IMAGE_TIMEOUT_MS = 6000;
 
 type Fallback = Extract<ImageRef, { kind: 'proc' }>['variant'] | 'text' | 'none';
 

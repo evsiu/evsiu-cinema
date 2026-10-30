@@ -46,7 +46,7 @@ export interface ValidateOptions {
 }
 
 /** evsiu genre names (TitleSummary.genres) a title needs to belong in a category row */
-export const CATEGORY_GENRES: Record<string, string[]> = {
+const CATEGORY_GENRES: Record<string, string[]> = {
   action: ['Action', 'Adventure'],
   comedy: ['Comedy'],
   drama: ['Drama'],
@@ -70,13 +70,13 @@ export function rowCategory(id: string): string | undefined {
   return m && CAT_IDS.has(m[1]) ? m[1] : undefined;
 }
 
-export function rowKind(r: Row): RowKind {
+function rowKind(r: Row): RowKind {
   if (rowCategory(r.id)) return 'category';
   if (r.layout === 'top10' || /^(trending|new|top10-all)$/.test(r.id) || /^svc-/.test(r.id) || /-(new|popular-(movie|tv)|top10(-movie|-tv)?)$/.test(r.id)) return 'popularity';
   return 'personal';
 }
 
-export function fitsCategory(cat: string, t: TitleSummary): boolean {
+function fitsCategory(cat: string, t: TitleSummary): boolean {
   if (cat === 'international') return !!t.language && t.language !== 'en';
   if (cat === 'anime' && t.language !== 'ja') return false;
   if (cat === 'animation' && t.language === 'ja') return false; // anime has its own row

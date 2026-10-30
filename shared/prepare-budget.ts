@@ -74,7 +74,7 @@ export const pollBackoffMs = (n: number): number => Math.min(30_000, 2000 * 2 **
  * Title page refresh while the title itself is being fetched (audit fix): only `requested` / `preparing` are "in
  * progress" — an On-demand title waits for an explicit Get and is never polled. 3 s, then ×1.5 up to 30 s.
  */
-export const TITLE_POLL_STATES = ['requested', 'preparing'] as const;
+const TITLE_POLL_STATES = ['requested', 'preparing'] as const;
 export function titlePollActive(state: string | undefined): boolean {
   return !!state && (TITLE_POLL_STATES as readonly string[]).includes(state);
 }

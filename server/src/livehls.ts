@@ -186,7 +186,7 @@ export function dropIncompleteTail(text: string, now = Date.now()): string {
 }
 
 /** a segment that is a stitched-in ad rather than the programme: Pluto's server-side ad insertion names them `…_ad%2F720p%2F…` / `…_ad/720p/…`; `/ads/` path parts are the common generic form */
-export const AD_SEGMENT = /[_/%](?:5F)?ad(?:%2F|\/)\d{3,4}p|\/ads?\//i;
+const AD_SEGMENT = /[_/%](?:5F)?ad(?:%2F|\/)\d{3,4}p|\/ads?\//i;
 
 /** insert `#EXT-X-EVSIU-AD` before every segment `isAd(absoluteUrl, index)` says is an ad */
 export function tagSegments(text: string, base: string, isAd: (abs: string, idx: number) => boolean): string {

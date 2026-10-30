@@ -94,9 +94,9 @@ export function parseKey(key: string): ParsedKey | null {
 export const titleKeyOf = (key: string): string => key.replace(/:s\d+e\d+$/, '');
 
 /** Same thresholds as Jellyfin's defaults (shared/resume.ts): < 5 % = not started, > 90 % = finished. */
-export const LEDGER_RESUME = { minPct: 0.05, maxPct: 0.9, minDurationSec: 300 };
+const LEDGER_RESUME = { minPct: 0.05, maxPct: 0.9, minDurationSec: 300 };
 
-export function finished(positionSec: number, durationSec: number | undefined, rules = LEDGER_RESUME): boolean {
+function finished(positionSec: number, durationSec: number | undefined, rules = LEDGER_RESUME): boolean {
   return !!durationSec && durationSec >= rules.minDurationSec && positionSec / durationSec > rules.maxPct;
 }
 

@@ -71,7 +71,7 @@ function HeroSide({ s, g, hide }: { s: NonNullable<SportGame['sides']>[number]; 
 }
 
 /** the feature card: a followed team's live game, else the closest live game, else the next to start */
-export function LiveHero({ item, channels, hide, now }: { item: AroundGame; channels: LiveChannel[]; hide: boolean; now: number }) {
+function LiveHero({ item, channels, hide, now }: { item: AroundGame; channels: LiveChannel[]; hide: boolean; now: number }) {
   const nav = useNavigate();
   const { game: g, league: lid } = item;
   const lg = leagueById(lid);

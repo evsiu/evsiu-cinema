@@ -47,7 +47,7 @@ export function hotp(secret: Buffer, counter: number, digits = 6): string {
   return String(bin % 10 ** digits).padStart(digits, '0');
 }
 
-export const totpStep = (now = Date.now(), period = 30) => Math.floor(now / 1000 / period);
+const totpStep = (now = Date.now(), period = 30) => Math.floor(now / 1000 / period);
 
 export function totp(secret: Buffer, now = Date.now(), period = 30): string {
   return hotp(secret, totpStep(now, period));

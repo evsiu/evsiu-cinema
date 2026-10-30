@@ -19,7 +19,7 @@ export const PREWARM_TTL_MS = 48 * 3600_000;
 /** Play must be focused this long before we treat it as intent. */
 export const PLAY_FOCUS_DWELL_MS = 600;
 /** The next episode is pre-warmed this far into the current one. */
-export const NEXT_PREWARM_S = 90;
+const NEXT_PREWARM_S = 90;
 /** true once the viewer has settled in: `NEXT_PREWARM_S` of playback, or half of a very short episode */
 export const nextPrewarmDue = (positionSec: number, durationSec: number): boolean =>
   durationSec > 0 && positionSec >= Math.min(NEXT_PREWARM_S, durationSec / 2);

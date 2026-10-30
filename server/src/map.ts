@@ -10,9 +10,9 @@ import type { SeerrCredit, SeerrMediaInfo, SeerrMovieResult, SeerrTvResult } fro
 export type ParsedId = { src: 'tmdb'; kind: 'movie' | 'tv'; tmdbId: number } | { src: 'jf'; itemId: string };
 
 export const tmdbTitleId = (kind: 'movie' | 'tv', id: number) => `tmdb-${kind}-${id}`;
-export const jfTitleId = (itemId: string) => `jf-${itemId}`;
+const jfTitleId = (itemId: string) => `jf-${itemId}`;
 export const tmdbPersonId = (id: number) => `tmdb-p-${id}`;
-export const jfPersonId = (id: string) => `jf-p-${id}`;
+const jfPersonId = (id: string) => `jf-p-${id}`;
 
 export function parseTitleId(id: string): ParsedId | null {
   let m = id.match(/^tmdb-(movie|tv)-(\d+)$/);
@@ -101,7 +101,7 @@ export function fromSeerr(r: SeerrMovieResult | SeerrTvResult | SeerrCredit, inL
 }
 
 // ---------- Jellyfin → TitleSummary ----------
-export function badgesFor(it: BaseItemDto): string[] {
+function badgesFor(it: BaseItemDto): string[] {
   const b = new Set<string>();
   const streams = it.MediaStreams ?? it.MediaSources?.[0]?.MediaStreams ?? [];
   for (const s of streams) {
@@ -195,7 +195,7 @@ export function segmentsFrom(s: MediaSegmentDto[]): MediaSegment[] {
 
 /** a subtitle track's name without the file format Jellyfin appends ("English - SubRip" → "English"); Forced / SDH / Default stay */
 const SUB_FORMAT = /^(subrip|srt|ass|ssa|substation alpha|advanced substation alpha|pgs|pgssub|hdmv pgs|vobsub|dvdsub|dvd subtitle|webvtt|vtt|mov_text|text|subtitle|subtitles|microdvd|sami|ttml|dvb_subtitle|dvbsub|unknown)$/i;
-export function subtitleLabel(displayTitle: string | null | undefined, language?: string | null): string {
+function subtitleLabel(displayTitle: string | null | undefined, language?: string | null): string {
   const parts = (displayTitle ?? '').split(' - ').map((x) => x.trim()).filter((x) => x && !SUB_FORMAT.test(x));
   const label = parts.join(' - ');
   return label || (language && language !== 'und' ? language : 'Subtitles');

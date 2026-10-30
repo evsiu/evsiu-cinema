@@ -22,7 +22,7 @@ export interface RankInput {
   extraFirst?: boolean;
 }
 
-export function titleScore(q: string, t: TitleSummary): number {
+function titleScore(q: string, t: TitleSummary): number {
   const m = fuzzyScore(q, t.title);
   if (m === 0) return 0;
   const pop = Math.min(1, Math.log10(1 + (t.popularity ?? 0)) / 3); // 0..1
@@ -35,7 +35,7 @@ export function personScore(q: string, p: Person): number {
   return m === 0 ? 0 : m * 0.9 + Math.min(0.1, p.credits.length * 0.01);
 }
 
-export function genreMatches(q: string): Genre[] {
+function genreMatches(q: string): Genre[] {
   const out: Genre[] = [];
   for (const g of GENRES) {
     const s = Math.max(fuzzyScore(q, g.name), ...g.synonyms.map((x) => fuzzyScore(q, x)));

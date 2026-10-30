@@ -49,7 +49,7 @@ export function applyFilters(items: TitleSummary[], f: BrowseFilters): TitleSumm
   return out;
 }
 
-export function sortTitles(items: TitleSummary[], sort: NonNullable<BrowseFilters['sort']>): TitleSummary[] {
+function sortTitles(items: TitleSummary[], sort: NonNullable<BrowseFilters['sort']>): TitleSummary[] {
   const a = [...items];
   switch (sort) {
     case 'newest':

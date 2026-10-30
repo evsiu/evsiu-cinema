@@ -41,7 +41,7 @@ export interface FileStore {
 }
 
 export const dlUrl = (id: string, name: string): string => `/_dl/${encodeURIComponent(id)}/${name}`;
-export const DL_CACHE = 'evsiu-dl-v1';
+const DL_CACHE = 'evsiu-dl-v1';
 
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 

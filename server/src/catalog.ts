@@ -2552,7 +2552,7 @@ export interface SpeedConfig {
   warmCertBudgetMs: number;
 }
 
-export function speedConfigFromEnv(env: NodeJS.ProcessEnv = process.env): SpeedConfig {
+function speedConfigFromEnv(env: NodeJS.ProcessEnv = process.env): SpeedConfig {
   return {
     homeBudgetMs: envNum(env, 'HOME_BUDGET_MS', 1500),
     homeFreshMs: envNum(env, 'HOME_FRESH_SEC', 20) * 1000,
@@ -2585,7 +2585,7 @@ export function pickNamed(list: { id: number; name: string }[] | undefined, q: s
 export const onlyAvailable = (): boolean => process.env.STREAM_AVAILABLE_ONLY !== '0';
 
 /** an episode's availability from Sonarr's state (undefined: keep what it was) */
-export function episodeAvailability(st: EpisodeState | undefined, fallback: import('../../shared/types').Availability): import('../../shared/types').Availability {
+function episodeAvailability(st: EpisodeState | undefined, fallback: import('../../shared/types').Availability): import('../../shared/types').Availability {
   if (st === 'importing') return { state: 'preparing', progress: 0.95, note: 'Adding to library' };
   if (st === 'searching') return { state: 'preparing', progress: 0.1, note: 'Searching' };
   if (st === 'get') return { state: 'ondemand' };
@@ -2595,7 +2595,7 @@ export function episodeAvailability(st: EpisodeState | undefined, fallback: impo
 export type { Episode };
 
 /** Cached facade over SeerrClient reads (TTL per source). Keys include the acting user (mediaInfo/requests differ). */
-export function cachedSeerr(seerr: SeerrClient, cache: SwrCache): SeerrClient {
+function cachedSeerr(seerr: SeerrClient, cache: SwrCache): SeerrClient {
   const ttl: Partial<Record<keyof SeerrClient, number>> = {
     trending: TTL.seerrTrending,
     discoverMovies: TTL.seerrDiscover,
@@ -2630,7 +2630,7 @@ function groupFrom(g: { GroupId?: string; GroupName?: string; State?: string; Pa
 }
 
 /** a stable key for a device's capabilities (PlaybackInfo cache) */
-export function capsKey(c: MediaCaps): string {
+function capsKey(c: MediaCaps): string {
   const s = JSON.stringify(c);
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);

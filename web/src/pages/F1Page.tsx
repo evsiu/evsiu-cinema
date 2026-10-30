@@ -84,7 +84,7 @@ function Podium({ d }: { d: F1Driver[] }) {
   );
 }
 
-export function F1Page() {
+function F1Page() {
   const { source, settings, setSettings, profile } = useApp();
   const nav = useNavigate();
   const { data, error, reload } = useData(() => source.getF1Season(), [profile?.id], 'f1:season');

@@ -119,7 +119,7 @@ export function isAvatarId(id: string | undefined | null): boolean {
   return !!id && !!avatarEntry(id);
 }
 
-export function fnv(s: string): number {
+function fnv(s: string): number {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
   return h >>> 0;
@@ -158,7 +158,7 @@ export function avatarBackground(e: Pick<AvatarEntry, 'bg'>): string {
 }
 
 /** the rounded-square ("squircle") outline in a 96 box — the shape of every avatar and of uploaded photos */
-export const SQUIRCLE_96 = 'M48,0 C9,0 0,9 0,48 C0,87 9,96 48,96 C87,96 96,87 96,48 C96,9 87,0 48,0 Z';
+const SQUIRCLE_96 = 'M48,0 C9,0 0,9 0,48 C0,87 9,96 48,96 C87,96 96,87 96,48 C96,9 87,0 48,0 Z';
 
 /** the squircle as an opaque mask (for cutting the composed tile's corners) */
 export function squircleMaskSvg(size: number): string {

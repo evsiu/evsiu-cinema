@@ -31,12 +31,12 @@ export interface IptvConfig {
   probe: boolean;
 }
 
-export const FREE_TV = 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8';
+const FREE_TV = 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8';
 /** epgshare01 guides for the US: national networks + cable (US2), sports (US_SPORTS1). US_LOCALS1 is 55 MB: opt in via IPTV_EPG_URL. */
-export const DEFAULT_EPG = ['https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_US_SPORTS1.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_DISTROTV1.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_PLEX1.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_UK1.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_AU1.xml.gz'];
+const DEFAULT_EPG = ['https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_US_SPORTS1.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_DISTROTV1.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_PLEX1.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_UK1.xml.gz', 'https://epgshare01.online/epgshare01/epg_ripper_AU1.xml.gz'];
 
 /** channels people expect to find: never cut by the channel limit, and listed first inside their group */
-export const PRIORITY = /^(cnn|cnn international|hln|fox news|fox business|msnbc|msnow|ms now|cnbc|bloomberg|newsmax|nbc news now|abc news live|cbs news|cbsn|sky news|bbc news|bbc world|al jazeera|dw|france 24|euronews|reuters|nasdaq|the weather channel|weathernation|nasa|c-span|espn|espn2|espnews|espnu|espn deportes|sec network|acc network|fs1|fs2|fox sports|nfl network|nfl redzone|mlb network|nba tv|nhl network|golf channel|tennis channel|cbs sports|nbc sports|big ten network|beIN sports|bein sports|dazn|redbull tv|red bull tv|olympic channel|motortrend|speedvision|fight network|pbs|pluto|tubi|stirr|cbs|nbc|abc|fox|cw|univision|telemundo)\b/i;
+const PRIORITY = /^(cnn|cnn international|hln|fox news|fox business|msnbc|msnow|ms now|cnbc|bloomberg|newsmax|nbc news now|abc news live|cbs news|cbsn|sky news|bbc news|bbc world|al jazeera|dw|france 24|euronews|reuters|nasdaq|the weather channel|weathernation|nasa|c-span|espn|espn2|espnews|espnu|espn deportes|sec network|acc network|fs1|fs2|fox sports|nfl network|nfl redzone|mlb network|nba tv|nhl network|golf channel|tennis channel|cbs sports|nbc sports|big ten network|beIN sports|bein sports|dazn|redbull tv|red bull tv|olympic channel|motortrend|speedvision|fight network|pbs|pluto|tubi|stirr|cbs|nbc|abc|fox|cw|univision|telemundo)\b/i;
 const norm = (s: string) => s.toLowerCase().replace(/\b(hd|fhd|sd|uhd|4k|live|tv|channel|usa|us)\b/g, '').replace(/[^a-z0-9]+/g, '');
 
 export function parseM3u(text: string): Array<{ id: string; name: string; group: string; country: string; url: string; logo?: string }> {
@@ -168,7 +168,7 @@ const MAX_ALTS = 8;
  * Measured 2026-10-29 through the VPN: CNN p13.usnlive.com 0.45 s playlist, 3 s segments (needs this Referer),
  * against tvsen6.aynaott.com at 0.38x real time (the pause).
  */
-export const PINNED_STREAMS: { id: string; url: string; referer?: string }[] = [{ id: 'CNN.us', url: 'https://p13.usnlive.com/stream/cnn.m3u8', referer: 'https://usnewson.com' }];
+const PINNED_STREAMS: { id: string; url: string; referer?: string }[] = [{ id: 'CNN.us', url: 'https://p13.usnlive.com/stream/cnn.m3u8', referer: 'https://usnewson.com' }];
 export function applyPinned(pool: IptvEntry[], hdrs: HostHeaders, pinned = PINNED_STREAMS): IptvEntry[] {
   let out = pool;
   for (const p of pinned) {
@@ -248,7 +248,7 @@ export async function probeStream(url: string, f: Fetch = fetch, timeoutMs = 600
   }
 }
 
-export async function probeAll(entries: IptvEntry[], f: Fetch, concurrency = 24, timeoutMs = 6000): Promise<Set<string>> {
+async function probeAll(entries: IptvEntry[], f: Fetch, concurrency = 24, timeoutMs = 6000): Promise<Set<string>> {
   const alive = new Set<string>();
   let i = 0;
   await Promise.all(Array.from({ length: Math.min(concurrency, entries.length) }, async () => {

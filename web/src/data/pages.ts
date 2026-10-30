@@ -13,7 +13,7 @@ export const PARTIAL_REFETCH_MS = 2000;
 
 /** fresh window: no request at all when a page is re-opened within this time (and nothing was bumped); after it the
  * cached page still renders at once and is refreshed in the background (Up Next, availability change on the NAS) */
-export const FRESH_MS = 5_000;
+const FRESH_MS = 5_000;
 const MAX = 40;
 
 interface Entry {

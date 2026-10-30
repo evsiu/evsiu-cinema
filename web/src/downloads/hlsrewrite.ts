@@ -18,7 +18,7 @@ const extOf = (u: string): string => {
   return m ? m[1].toLowerCase() : 'bin';
 };
 
-export const isPlaylistUrl = (u: string): boolean => /\.m3u8(?:$|\?)/i.test(u) || /\/(master|main)\.m3u8/i.test(u);
+const isPlaylistUrl = (u: string): boolean => /\.m3u8(?:$|\?)/i.test(u) || /\/(master|main)\.m3u8/i.test(u);
 
 /** Rewrites one playlist. `alloc(url)` returns the (stable) local name for a URL; unseen URLs become new refs. */
 export function rewritePlaylist(text: string, baseUrl: string, alloc: (abs: string, playlist: boolean) => string): string {

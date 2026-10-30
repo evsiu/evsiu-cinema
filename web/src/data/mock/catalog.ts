@@ -14,7 +14,7 @@ export interface PersonSeed {
   imdbId?: string;
 }
 
-export const PEOPLE: PersonSeed[] = [
+const PEOPLE: PersonSeed[] = [
   { id: 'p-mara', name: 'Mara Okonkwo-Reyes', knownFor: 'Directing', born: '1979, Lagos', bio: 'Director and screenwriter known for patient, widescreen dramas about distance and return. Her films favour long takes, natural light and ensembles who barely raise their voices.' },
   { id: 'p-elias', name: 'Elias Thorne', knownFor: 'Acting', born: '1961, Aberdeen', birthday: '1961-03-14', placeOfBirth: 'Aberdeen, Scotland', alsoKnownAs: ['E. Thorne'], imdbId: 'nm0000002', bio: 'Character actor with a grey beard and a famously quiet screen presence; a regular in westerns and slow-burn thrillers for three decades.' },
   { id: 'p-priya', name: 'Priya Venkataraman', knownFor: 'Acting', born: '1988, Chennai', bio: 'Actor with short black hair and a precise, unsentimental style; moved from stage to screen with a run of tense corporate and political dramas.' },
@@ -127,7 +127,7 @@ const EP_WORDS = ['The Pilot Light', 'Undertow', 'Lantern Hours', 'Second Shift'
 export const NOW = new Date();
 const daysFromNow = (d: number) => new Date(NOW.getTime() + d * 86400_000).toISOString();
 
-export function seedAvailability(s: Seed): Availability {
+function seedAvailability(s: Seed): Availability {
   switch (s.av ?? 'ready') {
     case 'ondemand':
       return { state: 'ondemand', etaSec: 60 };

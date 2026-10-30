@@ -24,7 +24,7 @@ import { fromJellyfin, parseTitleId } from './map';
 import { SportarrClient, mergeSports, sportsFromSportarr } from './sportarr';
 import { allowedPushEndpoint, loadVapid, sendPush, type PushSubscriptionJson, type VapidKeys } from './webpush';
 
-export const API8 = {
+const API8 = {
   notify: '/api/notify',
   notifyTitle: (id: string) => `/api/notify/${encodeURIComponent(id)}`,
   notifications: '/api/notifications',

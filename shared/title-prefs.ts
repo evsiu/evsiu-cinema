@@ -31,7 +31,7 @@ export interface EffectivePrefs {
 // knows it too) — detection is TMDB facts only: Animation + (Japan | ja | "anime" keyword), or an original language
 // other than English.
 export type TitleCategory = 'anime' | 'foreign';
-export const RULE_DEFAULT = 'default';
+const RULE_DEFAULT = 'default';
 type Facts = { originalLanguage?: string; countries?: string[]; keywords?: string[] };
 
 export function categoryOf(t: { genres?: string[]; facts?: Facts | null }): TitleCategory | undefined {
@@ -72,7 +72,7 @@ export function rememberCategory(titleId: string, c: TitleCategory | undefined):
     /* no storage */
   }
 }
-export function categoryFor(titleId: string | undefined): TitleCategory | undefined {
+function categoryFor(titleId: string | undefined): TitleCategory | undefined {
   if (!titleId) return undefined;
   loadCats();
   return (cats.get(titleId) || undefined) as TitleCategory | undefined;

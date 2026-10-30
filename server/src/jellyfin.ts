@@ -28,7 +28,7 @@ import type { IndexedItem } from './tmdbindex';
 
 export type { BaseItemDto, UserDto, MediaSegmentDto, PlaybackInfoResponse, UserItemDataDto, UserPolicy };
 
-export const LIST_FIELDS: ItemFields[] = [ItemFields.Overview, ItemFields.Genres, ItemFields.ProviderIds, ItemFields.DateCreated, ItemFields.MediaStreams];
+const LIST_FIELDS: ItemFields[] = [ItemFields.Overview, ItemFields.Genres, ItemFields.ProviderIds, ItemFields.DateCreated, ItemFields.MediaStreams];
 
 /** Capabilities from the client: full MediaCaps (current LiveSource) or flat probe results (older clients). */
 export type ClientCaps = MediaCaps | (ProbeResults & { cls?: undefined; maxBitrate?: number });

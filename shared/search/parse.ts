@@ -225,7 +225,7 @@ export function describeQuery(p: ParsedQuery): string {
   return parts.join(' · ');
 }
 
-export function titleCase(s: string): string {
+function titleCase(s: string): string {
   return s.replace(/(^|[\s-])([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase());
 }
 

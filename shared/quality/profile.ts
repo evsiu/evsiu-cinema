@@ -26,7 +26,7 @@ export interface DeviceProfileOut {
 }
 
 /** Jellyfin VideoRangeType values (10.11). */
-export const RANGES = {
+const RANGES = {
   sdr: ['SDR'],
   hdr10: ['HDR10'],
   hdr10plus: ['HDR10Plus'],
@@ -63,7 +63,7 @@ export function allowedRanges(c: MediaCaps): string[] {
 
 const join = (xs: (string | false | undefined)[]) => xs.filter(Boolean).join(',');
 
-export function videoCodecs(c: MediaCaps): string {
+function videoCodecs(c: MediaCaps): string {
   return join(['h264', c.video.hevc && 'hevc', c.video.av1 && 'av1', c.video.vp9 && 'vp9']);
 }
 

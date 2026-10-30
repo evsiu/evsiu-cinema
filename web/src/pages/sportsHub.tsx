@@ -38,7 +38,7 @@ export function Badge({ s, size = 40 }: { s: SportSide; size?: number }) {
   );
 }
 
-export const stateLabel = (g: SportGame, hide: boolean, now?: number) => (g.state === 'in' ? (hide ? 'Live' : g.detail) : g.state === 'post' ? (hide ? 'Final' : g.detail) : now ? countdownLabel(Date.parse(g.start), now) || g.detail : g.detail);
+const stateLabel = (g: SportGame, hide: boolean, now?: number) => (g.state === 'in' ? (hide ? 'Live' : g.detail) : g.state === 'post' ? (hide ? 'Final' : g.detail) : now ? countdownLabel(Date.parse(g.start), now) || g.detail : g.detail);
 
 function SideRow({ s, hide, state, followed }: { s: SportSide; hide: boolean; state: SportGame['state']; followed: boolean }) {
   return (

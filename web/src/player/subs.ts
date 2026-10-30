@@ -105,7 +105,7 @@ export interface VttCue {
 }
 
 /** Minimal WebVTT parser: timings + text (tags stripped). Enough for the AVPlay path, which has no <track>. */
-export function parseVtt(src: string): VttCue[] {
+function parseVtt(src: string): VttCue[] {
   const out: VttCue[] = [];
   for (const block of src.replace(/\r/g, '').split(/\n\n+/)) {
     const lines = block.split('\n');

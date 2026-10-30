@@ -20,7 +20,7 @@ export interface AttachOptions {
 }
 
 /** Jellyfin serves one rendition: buffers sized for what a browser / TV can hold (~60 s ahead, ≤ 120 MB) */
-export const HLS_DEFAULTS: Partial<HlsConfig> = { maxBufferLength: 60, maxMaxBufferLength: 60, maxBufferSize: 120 * 1000 * 1000, backBufferLength: 20 };
+const HLS_DEFAULTS: Partial<HlsConfig> = { maxBufferLength: 60, maxMaxBufferLength: 60, maxBufferSize: 120 * 1000 * 1000, backBufferLength: 20 };
 
 /** Chrome / Edge / Firefox-class engines: since Chrome 142 canPlayType answers "maybe" for HLS, but its built-in HLS
  *  demuxer rejects live TS streams with DEMUXER_ERROR_COULD_NOT_PARSE (endless "Reconnecting…"). hls.js (MSE) is the
@@ -35,7 +35,7 @@ let adsNeedHlsJs = false;
 export function setAdsNeedHlsJs(on: boolean): void {
   adsNeedHlsJs = on;
 }
-export function preferHlsJs(): boolean {
+function preferHlsJs(): boolean {
   if (typeof navigator === 'undefined' || typeof window === 'undefined') return false;
   const w0 = window as unknown as { MediaSource?: unknown; ManagedMediaSource?: unknown };
   if (adsNeedHlsJs && (w0.MediaSource !== undefined || w0.ManagedMediaSource !== undefined)) return true;

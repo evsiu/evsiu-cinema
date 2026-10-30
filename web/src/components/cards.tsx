@@ -21,7 +21,7 @@ export const titlePath = (t: Pick<TitleSummary, 'kind' | 'id'>) => `/title/${t.k
 /** a tile opens straight into playback when the title is on the NAS (the player offers Resume / Start over itself); anything else opens its page */
 // a film that is ready starts playing; a show opens its page (seasons, episodes, "you might like" all land there, never mid-series)
 /** a poster / cover card opens the title's page (never starts playing); only Continue Watching / Up Next cards and the Play buttons play */
-export const openPath = (t: Pick<TitleSummary, 'kind' | 'id' | 'availability'>) => titlePath(t);
+const openPath = (t: Pick<TitleSummary, 'kind' | 'id' | 'availability'>) => titlePath(t);
 export const playPath = (t: Pick<TitleSummary, 'id'>, episodeId?: string, opts: { restart?: boolean; lane?: 'now' | 'best' } = {}) => {
   const q = new URLSearchParams();
   if (episodeId) q.set('episode', episodeId);
@@ -118,11 +118,11 @@ export function PosterCard({ t, focusKey, caption, onOpen, onFocused }: { t: Tit
 }
 
 /** "#3 on Netflix" / "Popular on Max · Hulu" / year · genre */
-export function badgeLine(t: TitleSummary): string {
+function badgeLine(t: TitleSummary): string {
   return soonLabel(t.releaseDate) ?? providerBadge(t, (id) => serviceById(id)?.label ?? id) ?? [t.year || '', t.genres[0] ?? ''].filter(Boolean).join(' · ');
 }
 
-export function Top10Card({ t, rank, focusKey, onFocused }: { t: TitleSummary; rank: number; focusKey?: string; onFocused?: () => void }) {
+function Top10Card({ t, rank, focusKey, onFocused }: { t: TitleSummary; rank: number; focusKey?: string; onFocused?: () => void }) {
   const nav = useNavigate();
   const { source } = useApp();
   const ref = useRef<HTMLDivElement>(null);
@@ -154,7 +154,7 @@ export function Top10Card({ t, rank, focusKey, onFocused }: { t: TitleSummary; r
   );
 }
 
-export function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused, testPrefix = 'continue' }: { item: RowItem; focusKey?: string; removable?: boolean; onRemoved?: () => void; onFocused?: () => void; testPrefix?: string }) {
+function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused, testPrefix = 'continue' }: { item: RowItem; focusKey?: string; removable?: boolean; onRemoved?: () => void; onFocused?: () => void; testPrefix?: string }) {
   const nav = useNavigate();
   const { source, toast } = useApp();
   const [menu, setMenu] = useState(false);
@@ -240,7 +240,7 @@ export function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused,
   );
 }
 
-export function EpisodeCard({ t, ep, focusKey, onEnter, onFocused }: { t: TitleSummary; ep: Episode; focusKey?: string; onEnter?: () => void; onFocused?: () => void }) {
+function EpisodeCard({ t, ep, focusKey, onEnter, onFocused }: { t: TitleSummary; ep: Episode; focusKey?: string; onEnter?: () => void; onFocused?: () => void }) {
   const nav = useNavigate();
   return (
     <Focusable as="div" focusKey={focusKey} className="card land-card episode-card" onEnter={onEnter ?? (() => nav(playPath(t, ep.id)))} label={`${t.title}, season ${ep.season} episode ${ep.number}, ${ep.title}`} testId={`ep-${ep.id}`} onFocused={onFocused}>

@@ -6,7 +6,7 @@ import { ThroughputEstimator } from '../../../shared/quality/smartstart';
 
 const FRESH_MS = 10 * 60_000;
 
-export class LinkSampler {
+class LinkSampler {
   private est = new ThroughputEstimator(0.3, 512 * 1024, 80);
   private at = 0;
   private started = false;

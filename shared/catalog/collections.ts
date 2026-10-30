@@ -94,7 +94,7 @@ export interface CollectionDef {
   theme?: SeasonTheme;
 }
 
-export const COLLECTIONS_TZ = 'America/Phoenix';
+const COLLECTIONS_TZ = 'America/Phoenix';
 
 const M = (genres?: string, extra: Omit<KindQuery, 'genres'> = {}): KindQuery => ({ ...(genres ? { genres } : {}), ...extra });
 const BOTH = (movie?: string, tv?: string) => ({ movie: M(movie), tv: M(tv) });
@@ -290,9 +290,8 @@ export const COLLECTIONS: readonly CollectionDef[] = [
 const BY_ID = new Map(COLLECTIONS.map((c) => [c.id, c]));
 export const collectionById = (id: string): CollectionDef | undefined => BY_ID.get(id);
 
-/** The row id a collection renders as (`col-<id>`), and back. */
+/** The row id a collection renders as (`col-<id>`). */
 export const collectionRowId = (id: string) => `col-${id}`;
-export const collectionFromRowId = (rowId: string): CollectionDef | undefined => (rowId.startsWith('col-') ? BY_ID.get(rowId.slice(4)) : undefined);
 
 /** the media kinds a collection is offered for */
 export function kindsOf(c: CollectionDef): MediaKind[] {

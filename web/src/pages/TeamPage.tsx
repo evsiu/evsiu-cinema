@@ -39,7 +39,7 @@ function FormPanel({ games, mine }: { games: SportGame[]; mine: Mine }) {
   );
 }
 
-export function TeamPage() {
+function TeamPage() {
   const { league: lid = '', id = '' } = useParams();
   const { source, settings, setSettings } = useApp();
   const nav = useNavigate();

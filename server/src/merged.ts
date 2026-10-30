@@ -13,7 +13,7 @@ import { SeerrError, type SeerrClient, type SeerrMovieDetails, type SeerrMovieRe
 
 export type SeerrMedia = SeerrMovieResult | SeerrTvResult;
 
-export const CATALOG_TTL = {
+const CATALOG_TTL = {
   providers: 24 * 3600_000,
   servicePopularity: 6 * 3600_000,
   trending: 3600_000,

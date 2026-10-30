@@ -32,7 +32,7 @@ import { MemController, type MemSnapshot } from './memctl';
 export type HeadReason = 'playing' | 'focus' | 'continue' | 'next-episode' | 'mylist' | 'hero';
 
 /** base scores; a candidate's score is this × profile weight (more profiles watching → higher) */
-export const REASON_SCORE: Record<HeadReason, number> = { playing: 10, focus: 6, continue: 4, 'next-episode': 3.5, hero: 1.5, mylist: 1 };
+const REASON_SCORE: Record<HeadReason, number> = { playing: 10, focus: 6, continue: 4, 'next-episode': 3.5, hero: 1.5, mylist: 1 };
 
 /** reasons that make an entry "the very next thing" for the pinned tier */
 const NEXT_REASONS: HeadReason[] = ['next-episode', 'focus', 'continue'];
@@ -160,9 +160,9 @@ export interface HeadStoreConfig {
 }
 
 const CONTENT_TYPES: Record<string, string> = { mkv: 'video/x-matroska', webm: 'video/webm', mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', ts: 'video/mp2t', m2ts: 'video/mp2t', avi: 'video/x-msvideo' };
-export const contentTypeFor = (container?: string, path?: string) => CONTENT_TYPES[(container ?? path?.split('.').pop() ?? '').split(',')[0].toLowerCase()] ?? 'application/octet-stream';
+const contentTypeFor = (container?: string, path?: string) => CONTENT_TYPES[(container ?? path?.split('.').pop() ?? '').split(',')[0].toLowerCase()] ?? 'application/octet-stream';
 
-export const headId = (path: string, size: number) => createHash('sha1').update(`${path}\0${size}`).digest('hex').slice(0, 24);
+const headId = (path: string, size: number) => createHash('sha1').update(`${path}\0${size}`).digest('hex').slice(0, 24);
 
 const PARTS = ['head', 'tail'] as const;
 

@@ -69,8 +69,8 @@ export interface PlanDecision {
   reason?: string;
 }
 
-export const SAFETY_SEC = 10;
-export const DEFAULT_CLIENT_BUFFER_BYTES = 120 * 1e6;
+const SAFETY_SEC = 10;
+const DEFAULT_CLIENT_BUFFER_BYTES = 120 * 1e6;
 
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`.replace(/:60$/, ':59');
 

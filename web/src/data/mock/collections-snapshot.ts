@@ -783,7 +783,7 @@ function parseTitles(): Map<string, SnapshotRow> {
   return out;
 }
 
-export const COLLECTION_TITLES = parseTitles();
+const COLLECTION_TITLES = parseTitles();
 
 /** collection id → its titles, in the order listed (unknown references are a test failure, see tests) */
 export const COLLECTION_LISTS: Record<string, SnapshotRow[]> = (() => {

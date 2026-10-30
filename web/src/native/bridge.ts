@@ -33,7 +33,7 @@ interface NativeEvent {
 
 const w = window as unknown as { evsiuNative?: EvsiuNative; __evsiuNativeEvent?: (json: string) => void; __evsiuNativeLast?: NativeEvent };
 
-export function native(): EvsiuNative | null {
+function native(): EvsiuNative | null {
   try {
     const n = w.evsiuNative;
     return n && typeof n.play === 'function' && typeof n.capabilities === 'function' ? n : null;

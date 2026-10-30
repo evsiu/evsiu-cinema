@@ -17,7 +17,7 @@ import { tmdbImg } from './map';
 import { candidateFromSeerr, seerrDiscoverParams, type MergedCatalog, type PlanBounds, type SeerrMedia } from './merged';
 import type { SeerrClient, SeerrMovieDetails, SeerrMovieResult, SeerrPage, SeerrResult, SeerrTvDetails } from './seerr';
 
-export const COLLECTION_TTL = {
+const COLLECTION_TTL = {
   discover: 6 * 3600_000,
   /** keyword / company / seed / title-match ids barely ever change */
   resolve: 30 * 24 * 3600_000,

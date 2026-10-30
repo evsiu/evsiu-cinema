@@ -9,7 +9,7 @@
 export const IMAGE_WIDTHS = [96, 160, 240, 320, 384, 480, 640, 800, 960, 1280, 1600, 1920, 2560, 3200, 3840] as const;
 
 /** DPR is used as reported up to 3 (phones); beyond that the eye can't tell and the bytes add up */
-export const MAX_DPR = 3;
+const MAX_DPR = 3;
 
 export function requestWidth(cssPx: number, dpr = 1, scale = 1): number {
   const need = Math.ceil(Math.max(1, cssPx) * Math.min(MAX_DPR, Math.max(1, dpr || 1)) * Math.max(1, scale));
@@ -17,7 +17,7 @@ export function requestWidth(cssPx: number, dpr = 1, scale = 1): number {
 }
 
 /** Largest on-screen scale of an image inside this element: the focus engine's lift, or the Ken Burns drift. */
-export function displayScale(el: Element | null): number {
+function displayScale(el: Element | null): number {
   if (!el || typeof el.closest !== 'function') return 1;
   if (el.closest('.kenburns, .hero-art, .title-backdrop')) return 1.06;
   const card = el.closest('.fx, .card');

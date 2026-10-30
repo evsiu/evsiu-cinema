@@ -31,7 +31,7 @@ export interface LiveSession {
 const jfId = (id: string) => id.replace(/^jf-/, '');
 
 /** "7.1" style numbers are ATSC virtual channels (antenna via HDHomeRun); plain numbers come from M3U playlists */
-export function channelSource(number: string | null | undefined, tunerHint?: string | null): LiveChannel['source'] {
+function channelSource(number: string | null | undefined, tunerHint?: string | null): LiveChannel['source'] {
   if (/hdhomerun|hdhr/i.test(tunerHint ?? '')) return 'antenna';
   if (/m3u/i.test(tunerHint ?? '')) return 'streaming';
   return /^\d+\.\d+$/.test(number ?? '') ? 'antenna' : 'streaming';
@@ -202,7 +202,7 @@ function recStatus(x?: string | null): Recording['status'] {
   return x === 'InProgress' ? 'recording' : x === 'Error' || x === 'Cancelled' ? 'failed' : 'completed';
 }
 
-export function recordingFrom(r: BaseItemDto): Recording {
+function recordingFrom(r: BaseItemDto): Recording {
   return {
     id: `jf-${r.Id}`, title: r.Name ?? '', episode: r.EpisodeTitle ?? undefined, channelId: r.ChannelId ? `jf-${r.ChannelId}` : '', channelName: r.ChannelName ?? '', start: r.StartDate ?? '', end: r.EndDate ?? '',
     status: recStatus((r as { Status?: string }).Status ?? (r.IsLive ? 'InProgress' : 'Completed')), programId: (r as { ProgramId?: string }).ProgramId ?? undefined, seriesTimerId: r.SeriesTimerId ?? undefined,
@@ -210,7 +210,7 @@ export function recordingFrom(r: BaseItemDto): Recording {
   };
 }
 
-export function timerFrom(t: TimerInfoDto): Timer {
+function timerFrom(t: TimerInfoDto): Timer {
   const st = t.Status;
   return {
     id: t.Id ?? '', programId: t.ProgramId ?? '', channelId: t.ChannelId ? `jf-${t.ChannelId}` : '', channelName: t.ChannelName ?? '', title: t.Name ?? '', start: t.StartDate ?? '', end: t.EndDate ?? '',

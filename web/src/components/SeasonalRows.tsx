@@ -12,8 +12,8 @@ import { RowView, SkeletonTrack } from './cards';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { SeasonalBackdrop, SeasonOrnament, useCollectionsDate, useSeasonalOn } from './SeasonalDecor';
 
-export const HOME_ROTATION = 6;
-export const KIND_ROTATION = 20;
+const HOME_ROTATION = 6;
+const KIND_ROTATION = 20;
 
 /**
  * Per page data: title id → rows it is already in, and each lazy row's capped result — so a row that mounts again
@@ -81,7 +81,7 @@ function useCollectionRow(def: CollectionDef, kind: TitleKind | undefined, activ
 }
 
 /** a lazy collection row: a 1-px sentinel until it nears the viewport, then the row (or nothing) */
-export function CollectionLane({ def, kind, pageRows, index, eager = false }: { def: CollectionDef; kind?: TitleKind; pageRows: Row[]; index: number; eager?: boolean }) {
+function CollectionLane({ def, kind, pageRows, index, eager = false }: { def: CollectionDef; kind?: TitleKind; pageRows: Row[]; index: number; eager?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(eager);
   const decor = useSeasonalOn();

@@ -11,8 +11,8 @@ import type {
   MovieDiscoverResult, TvShowDiscoverResult, MultiSearchResult,
 } from 'tmdb-ts';
 
-export const TMDB_API = 'https://api.themoviedb.org/3';
-export const TMDB_IMG = 'https://image.tmdb.org/t/p';
+const TMDB_API = 'https://api.themoviedb.org/3';
+const TMDB_IMG = 'https://image.tmdb.org/t/p';
 
 /** TV content ratings (append_to_response=content_ratings); not modelled by tmdb-ts */
 export interface ContentRatings {

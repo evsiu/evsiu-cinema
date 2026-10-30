@@ -29,7 +29,7 @@ const url = (u?: string, blurhash?: string): ImageRef | undefined => (u ? { kind
 const procFallback = (id: string, label: string, variant: 'poster' | 'backdrop'): ImageRef => ({ kind: 'proc', seed: id, label, variant });
 const year = (d?: string) => (d ? Number(d.slice(0, 4)) || 0 : 0);
 
-export function titleIdFor(kind: 'movie' | 'tv', id: number) {
+function titleIdFor(kind: 'movie' | 'tv', id: number) {
   return `tmdb-${kind}-${id}`;
 }
 export function parseTmdbId(id: string): { kind: 'movie' | 'tv'; id: number } | null {
@@ -59,7 +59,7 @@ export function summaryFromTmdb(m: TmdbMedia): TitleSummary {
   };
 }
 
-export function candidateFromTmdb(m: TmdbMedia, kindHint?: 'movie' | 'tv'): Candidate<TmdbMedia> {
+function candidateFromTmdb(m: TmdbMedia, kindHint?: 'movie' | 'tv'): Candidate<TmdbMedia> {
   const tv = kindHint ? kindHint === 'tv' : isTv(m);
   return {
     key: `${tv ? 'tv' : 'movie'}:${m.id}`,

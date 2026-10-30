@@ -1,6 +1,6 @@
 // Resume math. Jellyfin stores positions in ticks (1 tick = 100 ns).
 
-export const TICKS_PER_SECOND = 10_000_000;
+const TICKS_PER_SECOND = 10_000_000;
 
 export const secToTicks = (s: number): number => Math.round(s * TICKS_PER_SECOND);
 export const ticksToSec = (t: number | null | undefined): number => (t ? t / TICKS_PER_SECOND : 0);
@@ -14,7 +14,7 @@ export interface ResumeConfig {
   minResumeDurationSec: number;
 }
 
-export const JELLYFIN_RESUME_DEFAULTS: ResumeConfig = { minResumePct: 5, maxResumePct: 90, minResumeDurationSec: 300 };
+const JELLYFIN_RESUME_DEFAULTS: ResumeConfig = { minResumePct: 5, maxResumePct: 90, minResumeDurationSec: 300 };
 
 export type ResumeDecision = 'start' | 'resume' | 'played';
 

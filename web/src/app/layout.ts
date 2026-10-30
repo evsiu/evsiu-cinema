@@ -16,7 +16,7 @@ function param(name: string): string | null {
   }
 }
 
-export function layoutMode(): LayoutMode {
+function layoutMode(): LayoutMode {
   const q = param('layout');
   if (q === 'tv' || q === 'web') {
     save('layout', q);

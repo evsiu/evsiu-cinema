@@ -100,7 +100,7 @@ export function crossSiteWrite(headers: Record<string, string | string[] | undef
 
 // ---------- security headers ----------
 /** the SPA's Content-Security-Policy (CSP=off disables; CSP=<policy> replaces it) */
-export const DEFAULT_CSP = [
+const DEFAULT_CSP = [
   "default-src 'self'",
   // YouTube IFrame API (trailers), the Google Cast sender SDK; wasm for libass subtitles
   "script-src 'self' 'wasm-unsafe-eval' https://www.youtube.com https://s.ytimg.com https://www.gstatic.com",

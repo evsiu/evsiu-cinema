@@ -71,7 +71,7 @@ export interface Merged<D = unknown> extends Candidate<D> {
   official: Record<string, number>;
 }
 
-export const PENALTY = { lowVotes: 0.55, noPoster: 0.3, language: 0.6 } as const;
+const PENALTY = { lowVotes: 0.55, noPoster: 0.3, language: 0.6 } as const;
 
 const DAY = 86_400_000;
 

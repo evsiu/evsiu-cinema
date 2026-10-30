@@ -5,8 +5,8 @@ import type { AdminProfile, AuditEntry, CreatedInvite, Invite, InvitePublic, New
 import { load, save } from '../store';
 import { MOCK_PIN, PROFILES } from './catalog';
 
-export const KIDS_CERTS = ['G', 'TV-Y', 'TV-G', 'TV-Y7', 'PG', 'TV-PG', 'PG-13', 'TV-14'];
-export const DEMO_TOTP = '246810';
+const KIDS_CERTS = ['G', 'TV-Y', 'TV-G', 'TV-Y7', 'PG', 'TV-PG', 'PG-13', 'TV-14'];
+const DEMO_TOTP = '246810';
 const DEFAULT_LIMITS: ProfileLimits = { maxStreams: 2, remoteMbps: 8, quotaDays: 7 };
 const SEED_AVATARS: Record<string, string> = { 'u-edison': 'fox', 'u-guest': 'panda', 'u-kids': 'unicorn' };
 

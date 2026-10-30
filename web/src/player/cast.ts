@@ -59,7 +59,7 @@ export function castAvailable(): boolean {
 
 let loading: Promise<void> | null = null;
 /** inject cast_sender.js once; resolves when the Cast framework says it's available */
-export function loadCastSdk(src = g.__evsiuCastSdk ?? SDK): Promise<void> {
+function loadCastSdk(src = g.__evsiuCastSdk ?? SDK): Promise<void> {
   if (g.cast?.framework && g.chrome?.cast) return Promise.resolve();
   loading ??= new Promise<void>((resolve, reject) => {
     const t = setTimeout(() => reject(new Error('The Cast library didn’t load (offline, or blocked by an ad blocker)')), 15_000);
@@ -84,7 +84,7 @@ export function loadCastSdk(src = g.__evsiuCastSdk ?? SDK): Promise<void> {
 }
 
 /** the receiver needs a MIME type: HLS, or the direct file's container (Jellyfin puts `container=` on the URL) */
-export function castContentType(s: Pick<PlaybackSession, 'protocol' | 'url'>): string {
+function castContentType(s: Pick<PlaybackSession, 'protocol' | 'url'>): string {
   if (s.protocol === 'hls') return 'application/x-mpegurl';
   const c = (/[?&]container=([a-z0-9]+)/i.exec(s.url)?.[1] ?? /\.([a-z0-9]{2,4})(?:\?|$)/i.exec(s.url)?.[1] ?? '').toLowerCase();
   return c === 'webm' ? 'video/webm' : c === 'mkv' || c === 'matroska' ? 'video/x-matroska' : 'video/mp4';

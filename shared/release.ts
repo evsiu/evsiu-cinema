@@ -6,7 +6,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /** the calendar date part of an ISO string ("2026-11-12T00:00:00Z" → "2026-11-12"), or undefined */
-export const airDay = (airDate?: string): string | undefined => /^\d{4}-\d{2}-\d{2}/.exec(airDate ?? '')?.[0];
+const airDay = (airDate?: string): string | undefined => /^\d{4}-\d{2}-\d{2}/.exec(airDate ?? '')?.[0];
 
 export function isOut(airDate: string | undefined, now: Date = new Date()): boolean {
   const day = airDay(airDate);

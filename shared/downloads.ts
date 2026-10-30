@@ -73,7 +73,7 @@ export function renewedExpiry(rec: Pick<DownloadRecord, 'issuedAt' | 'firstPlaye
 
 export const isExpired = (rec: Pick<DownloadRecord, 'expiresAt' | 'revokedAt'>, now: number): boolean => !!rec.revokedAt || now >= rec.expiresAt;
 
-export const stateAt = (rec: DownloadRecord, now: number): DownloadState => (rec.revokedAt ? 'revoked' : now >= rec.expiresAt ? 'expired' : rec.state === 'expired' || rec.state === 'revoked' ? rec.state : rec.state);
+const stateAt = (rec: DownloadRecord, now: number): DownloadState => (rec.revokedAt ? 'revoked' : now >= rec.expiresAt ? 'expired' : rec.state === 'expired' || rec.state === 'revoked' ? rec.state : rec.state);
 
 export const toView = (rec: DownloadRecord, now: number): DownloadView => ({ ...rec, state: stateAt(rec, now), remainingMs: rec.expiresAt - now });
 

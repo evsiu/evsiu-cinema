@@ -6,7 +6,7 @@ export interface BucketSpec {
   burst: number;
 }
 
-export const RATE_CLASSES = {
+const RATE_CLASSES = {
   /** every authenticated API call */
   api: { perMinute: 600, burst: 120 },
   /** Seerr requests + background pre-warm requests */

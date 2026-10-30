@@ -205,7 +205,7 @@ function build() {
 }
 
 export const REAL = build();
-export const REAL_WEEK = NF.week;
+const REAL_WEEK = NF.week;
 
 const PAGE = 20;
 const ANIME_KEYWORD = '210024';

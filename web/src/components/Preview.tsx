@@ -32,15 +32,15 @@ export type PreviewSrc = { kind: 'file'; url: string } | { kind: 'local' } | { k
 
 // ---------- timing (ms unless noted) ----------
 /** a pointer resting this long on a card starts fetching its preview status */
-export const HOVER_INTENT_MS = 150;
+const HOVER_INTENT_MS = 150;
 /** stationary hover before a card expands into its preview panel (web) */
-export const TILE_HOVER_MS = 400;
+const TILE_HOVER_MS = 400;
 /** settled D-pad / keyboard focus before the panel (TV) … */
-export const TILE_FOCUS_MS = 1200;
+const TILE_FOCUS_MS = 1200;
 /** … with the status fetched and the server pre-buffering the clip from here */
-export const TILE_PREBUFFER_MS = 600;
+const TILE_PREBUFFER_MS = 600;
 /** tile previews get sound (when Preview sound is on) only after the card has had focus this long (Apple TV) */
-export const TILE_SOUND_MS = 2000;
+const TILE_SOUND_MS = 2000;
 /** the hero's preview starts this long after the hero shows */
 export const HERO_DELAY_MS = 1800;
 /** … and this long after focus / the pointer comes back to it */
@@ -48,13 +48,13 @@ export const HERO_RETURN_MS = 1200;
 /** the title page's preview */
 export const TITLE_DELAY_MS = 1000;
 /** nothing on screen within this (from the player's creation): give up, the artwork stays */
-export const GIVEUP_MS = 4000;
-export const GIVEUP_TV_MS = 4000;
+const GIVEUP_MS = 4000;
+const GIVEUP_TV_MS = 4000;
 /** YouTube fallback: start (s) past the studio logos, and ≥ 1.5 s of continuous PLAYING before it shows */
-export const YT_START_S = 8;
-export const YT_LEAD_S = 1.5;
+const YT_START_S = 8;
+const YT_LEAD_S = 1.5;
 /** failed trailer lookups are asked again after this (never cached for the session) */
-export const TRAILER_RETRY_MS = 60_000;
+const TRAILER_RETRY_MS = 60_000;
 let fitCanvas: HTMLCanvasElement | undefined;
 const END_FADE_S = 2.5;
 const BUFFER_GIVEUP_MS = 1200;
@@ -78,20 +78,20 @@ const debug = (msg: string, detail?: Record<string, unknown>) => {
 export function previewsAllowed(enabled: boolean): boolean {
   return enabled && !reduceMotion();
 }
-export function youtubeAllowed(): boolean {
+function youtubeAllowed(): boolean {
   // Fire TV / Android TV WebView: the YouTube iframe plays sound but shows no picture there; only the server-cut clip (a plain <video>) is used
   if (nativeTv()) return false;
   return !lite() || androidWebView();
 }
 /** the Fire TV / Android TV app's WebView (the app adds `native-tv` to <html>; the UA names Fire TV models "AFT…") */
-export const nativeTv = (): boolean => typeof document !== 'undefined' && (document.documentElement.classList.contains('native-tv') || /AFT\w|evsiuCinemaTV/.test(navigator.userAgent));
+const nativeTv = (): boolean => typeof document !== 'undefined' && (document.documentElement.classList.contains('native-tv') || /AFT\w|evsiuCinemaTV/.test(navigator.userAgent));
 /** a living-room speaker is far louder than a laptop's: on a TV the Settings volume is scaled to 40 % (60 % → about 25 %) */
-export const tvVolumeScale = (): number => (nativeTv() || tvLike() ? 0.4 : 1);
+const tvVolumeScale = (): number => (nativeTv() || tvLike() ? 0.4 : 1);
 
 // ---------- lookups (cached; failures retried after 60 s) ----------
 const trailerCache = new Map<string, { p: Promise<TrailerRef | null>; at: number; failed: boolean }>();
 /** the trailer for a title: on the summary already, or asked from the BFF (GET /api/trailer; an error is retried after 60 s) */
-export function trailerFor(source: CinemaSource, t: TitleSummary): Promise<TrailerRef | null> {
+function trailerFor(source: CinemaSource, t: TitleSummary): Promise<TrailerRef | null> {
   if (t.trailer) return Promise.resolve(t.trailer);
   if (!source.getTrailer) return Promise.resolve(null);
   const k = `${t.kind}:${t.id}`;
@@ -109,7 +109,7 @@ export function trailerFor(source: CinemaSource, t: TitleSummary): Promise<Trail
 
 const statusCache = new Map<string, { p: Promise<PreviewStatus | null>; at: number; ready?: boolean; prebuffer: boolean }>();
 /** the server-direct clip's status: a ready answer is reused for 60 s, a not-ready one for 3 s (the server is resolving) */
-export function previewStatusFor(source: CinemaSource, t: TitleSummary, prebuffer = false): Promise<PreviewStatus | null> {
+function previewStatusFor(source: CinemaSource, t: TitleSummary, prebuffer = false): Promise<PreviewStatus | null> {
   if (!source.getPreviewStatus) return Promise.resolve(null);
   const k = `${t.kind}:${t.id}`;
   const hit = statusCache.get(k);
@@ -130,7 +130,7 @@ export function previewStatusFor(source: CinemaSource, t: TitleSummary, prebuffe
 }
 
 /** what plays for this title, in the source order above (null: nothing — the artwork stays) */
-export async function resolvePreview(source: CinemaSource, t: TitleSummary, prebuffer = false): Promise<PreviewSrc | null> {
+async function resolvePreview(source: CinemaSource, t: TitleSummary, prebuffer = false): Promise<PreviewSrc | null> {
   if (t.preview) return { kind: 'file', url: t.preview };
   if (t.trailer?.kind === 'local') return { kind: 'local' };
   let st = await previewStatusFor(source, t, prebuffer);
@@ -175,7 +175,7 @@ const notePosition = (id: string, pos: number) => {
 type YTPlayer = { mute(): void; unMute(): void; isMuted?(): boolean; setVolume?(v: number): void; playVideo(): void; getCurrentTime(): number; getDuration(): number; destroy(): void; getIframe?(): HTMLIFrameElement };
 type YTNs = { Player: new (el: HTMLElement, o: unknown) => YTPlayer; PlayerState: { PLAYING: number; PAUSED: number; ENDED: number; BUFFERING: number } };
 let ytLoad: Promise<YTNs> | null = null;
-export function loadYouTubeApi(): Promise<YTNs> {
+function loadYouTubeApi(): Promise<YTNs> {
   const w = window as unknown as { YT?: YTNs & { loaded?: number }; onYouTubeIframeAPIReady?: () => void };
   if (w.YT?.Player) return Promise.resolve(w.YT);
   if (!ytLoad)
@@ -211,7 +211,7 @@ function cover(box: HTMLElement, el: HTMLElement) {
 type Phase = 'loading' | 'on' | 'hidden' | 'out';
 
 /** Sound needs a user activation on the web; on a TV (Tizen, webOS, Fire TV / Android TV WebView) a remote was used. */
-export function soundAllowedNow(): boolean {
+function soundAllowedNow(): boolean {
   if (/Tizen|Web0S|webOS/i.test(navigator.userAgent) || androidWebView() || document.documentElement.classList.contains('layout-tv')) return true;
   // e2e hook: headless Chromium reports a sticky activation on every page, so tests force "none yet"
   if ((window as unknown as { __evsiuNoActivation?: boolean }).__evsiuNoActivation) return false;
@@ -236,7 +236,7 @@ function ramp(from: number, to: number, ms: number, set: (v: number) => void, do
 }
 
 /** false while the tab is hidden (previews pause and come back) */
-export function usePageVisible(): boolean {
+function usePageVisible(): boolean {
   const [v, setV] = useState(() => typeof document === 'undefined' || !document.hidden);
   useEffect(() => {
     const f = () => setV(!document.hidden);
@@ -874,7 +874,7 @@ function armTile(el: HTMLElement, t: TitleSummary, byFocus: boolean, since: numb
     if (el.isConnected) emitTile({ t, el, since, byFocus });
   }, byFocus ? TILE_FOCUS_MS : TILE_HOVER_MS);
 }
-export function tileHide(): void {
+function tileHide(): void {
   clearTimeout(tileTimer);
   clearTimeout(tileIntent);
   tilePending = null;

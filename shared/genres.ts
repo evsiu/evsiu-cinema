@@ -46,7 +46,7 @@ export function genreById(id: string): GenreDef | undefined {
   return GENRES.find((g) => g.id === id);
 }
 
-export function genreByName(name: string): GenreDef | undefined {
+function genreByName(name: string): GenreDef | undefined {
   const n = name.toLowerCase();
   return GENRES.find((g) => g.name.toLowerCase() === n || g.synonyms.includes(n));
 }

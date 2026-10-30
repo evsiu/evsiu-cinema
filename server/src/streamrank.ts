@@ -26,7 +26,7 @@ export function parseMaster(text: string, base: string): Variant[] {
   return out;
 }
 
-export function parseMedia(text: string, base: string): { segs: { url: string; dur: number }[]; ended: boolean } {
+function parseMedia(text: string, base: string): { segs: { url: string; dur: number }[]; ended: boolean } {
   const segs: { url: string; dur: number }[] = [];
   let dur = 0;
   for (const l of text.split(/\r?\n/)) {

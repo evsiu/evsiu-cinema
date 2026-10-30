@@ -30,13 +30,13 @@ export interface PlaybackPlan {
 }
 
 /** Reasons that force the video stream to be re-encoded (burned-in subtitles need a video encode too). */
-export const VIDEO_REASONS: Reason[] = [
+const VIDEO_REASONS: Reason[] = [
   'VideoCodecNotSupported', 'VideoProfileNotSupported', 'VideoRangeTypeNotSupported', 'VideoCodecTagNotSupported', 'VideoLevelNotSupported', 'VideoResolutionNotSupported',
   'VideoBitDepthNotSupported', 'VideoFramerateNotSupported', 'RefFramesNotSupported', 'AnamorphicVideoNotSupported', 'InterlacedVideoNotSupported', 'VideoBitrateNotSupported',
   'ContainerBitrateExceedsLimit', 'SubtitleCodecNotSupported', 'UnknownVideoStreamInfo',
 ];
 /** Reasons that only touch audio (video can be copied). */
-export const AUDIO_REASONS: Reason[] = [
+const AUDIO_REASONS: Reason[] = [
   'AudioCodecNotSupported', 'AudioChannelsNotSupported', 'AudioProfileNotSupported', 'AudioSampleRateNotSupported', 'AudioBitDepthNotSupported', 'AudioBitrateNotSupported',
   'AudioIsExternal', 'SecondaryAudioNotSupported', 'UnknownAudioStreamInfo',
 ];
@@ -64,7 +64,7 @@ export function baseLayerRange(range: string): string | null {
 }
 
 /** True when the video can be copied with its dynamic HDR layer removed (no re-encode). */
-export function rangeCopyable(range: string, caps: MediaCaps): boolean {
+function rangeCopyable(range: string, caps: MediaCaps): boolean {
   const allowed = allowedRanges(caps);
   if (allowed.includes(range)) return true;
   const base = baseLayerRange(range);
@@ -172,7 +172,7 @@ export interface QualityPath {
 }
 
 /** An 8K source on a device that can't decode 8K. */
-export const is8kOn4k = (srcWidth: number, caps: MediaCaps) => srcWidth >= 7600 && caps.video.maxWidth < 7600;
+const is8kOn4k = (srcWidth: number, caps: MediaCaps) => srcWidth >= 7600 && caps.video.maxWidth < 7600;
 
 export function describeQualityPath(src: SourceInfo, plan: PlaybackPlan, caps: MediaCaps): QualityPath {
   const v = `${resLabel(src.video.width)} ${codecLabel(src.video.codec)}${rangeLabel(src.video.range) ? ` ${rangeLabel(src.video.range)}` : ''}`;

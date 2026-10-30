@@ -83,7 +83,7 @@ export const AUDIO_RANK: Record<AudioFormat, number> = {
   other: 10,
 };
 
-export const AUDIO_LABEL: Record<AudioFormat, string> = {
+const AUDIO_LABEL: Record<AudioFormat, string> = {
   'truehd-atmos': 'TrueHD Atmos', dtsx: 'DTS:X', 'eac3-atmos': 'Dolby Digital Plus Atmos', truehd: 'TrueHD', 'dts-hd-ma': 'DTS-HD MA', flac: 'FLAC', lpcm: 'LPCM',
   'dts-hd-hra': 'DTS-HD HRA', dts: 'DTS', eac3: 'Dolby Digital Plus', ac4: 'AC-4', ac3: 'Dolby Digital', opus: 'Opus', aac: 'AAC', mp3: 'MP3', other: 'Audio',
 };
@@ -191,7 +191,7 @@ export function pickAudioTrack(tracks: AudioTrackInfo[], caps: MediaCaps, o: { l
   return { index: conv.t.index, format: conv.f, heard: to, mode: 'convert', reason: `${AUDIO_LABEL[conv.f]} isn't playable here, so Jellyfin converts it to ${AUDIO_LABEL[to]} ${to === 'eac3' ? '5.1' : caps.audio.maxChannels >= 6 ? '5.1' : 'stereo'}` };
 }
 
-export const channelsLabel = (ch: number) => (ch >= 8 ? '7.1' : ch >= 6 ? '5.1' : ch === 2 ? '2.0' : ch === 1 ? 'mono' : `${ch}ch`);
+const channelsLabel = (ch: number) => (ch >= 8 ? '7.1' : ch >= 6 ? '5.1' : ch === 2 ? '2.0' : ch === 1 ? 'mono' : `${ch}ch`);
 
 /** Jellyfin MediaStreams → AudioTrackInfo[] */
 export function audioTracksFromStreams(streams: { Type?: string | null; Index?: number; Codec?: string | null; Profile?: string | null; Channels?: number | null; Language?: string | null; Title?: string | null; DisplayTitle?: string | null; IsDefault?: boolean }[]): AudioTrackInfo[] {

@@ -6,7 +6,7 @@ import { Icon } from './Icon';
 import { ProfileAvatar } from './Avatar';
 import { prefetchPage } from '../data/pages';
 
-export const TABS = [
+const TABS = [
   { path: '/search', label: 'Search', icon: 'search', iconOnly: true },
   { path: '/', label: 'Home', icon: 'home' },
   { path: '/movies', label: 'Movies', icon: 'movies' },

@@ -22,7 +22,7 @@ export function forgetServer(): void {
   }
 }
 
-export async function checkServer(base: string): Promise<{ ok: boolean; cfg?: ConfigResponse; error?: string }> {
+async function checkServer(base: string): Promise<{ ok: boolean; cfg?: ConfigResponse; error?: string }> {
   try {
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), 5000);

@@ -22,7 +22,7 @@ export function sdfRR(px: number, py: number, hw: number, hh: number, r: number)
 }
 
 /** Refraction profile across the bezel, normalised to 0..1 (index 0 = at the rim, 256 = where the bezel ends). */
-export function bezelLut(B: number, Hs: number, H0: number): Float32Array {
+function bezelLut(B: number, Hs: number, H0: number): Float32Array {
   const N = 256, a = new Float32Array(N + 1), n = 1.5;
   let mx = 0;
   for (let k = 0; k <= N; k++) {

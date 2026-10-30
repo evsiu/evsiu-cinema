@@ -66,7 +66,7 @@ function layoutRect(node: HTMLElement) {
 const reduceMotion = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
 const gutters = new WeakMap<HTMLElement, number>();
 
-export function revealFocused(el: HTMLElement | null): void {
+function revealFocused(el: HTMLElement | null): void {
   if (!el) return;
   const behavior: ScrollBehavior = reduceMotion?.matches || document.documentElement.classList.contains('layout-tv') ? 'auto' : 'smooth';
   const track = el.closest('.row-track') as HTMLElement | null;
@@ -270,7 +270,7 @@ export function useInitialFocus(key: string | null, deps: unknown[] = []): void 
 type BackFn = () => boolean | void;
 const backStack: BackFn[] = [];
 
-export function pushBack(fn: BackFn): () => void {
+function pushBack(fn: BackFn): () => void {
   backStack.push(fn);
   return () => {
     const i = backStack.lastIndexOf(fn);

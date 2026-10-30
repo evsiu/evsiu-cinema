@@ -340,7 +340,7 @@ const defaultRead: Reader = async (path, offset, length, signal) => {
 };
 
 /** ffprobe packet sizes (all streams) for [fromSec, fromSec+durSec): `-read_intervals from%+dur`. */
-export function ffprobePackets(bin: string): Prober {
+function ffprobePackets(bin: string): Prober {
   return (path, fromSec, durSec) =>
     new Promise((resolve, reject) => {
       execFile(

@@ -151,7 +151,7 @@ export function audioEffectsAvailable(caps: MediaCaps, audioCodec: string | unde
 }
 
 /** Settings → Streaming quality: the largest picture and the bitrate a play request may ask Jellyfin for */
-export const STREAMING_QUALITY: Record<'1080p' | '720p', { maxWidth: number; maxMbps: number }> = {
+const STREAMING_QUALITY: Record<'1080p' | '720p', { maxWidth: number; maxMbps: number }> = {
   '1080p': { maxWidth: 1920, maxMbps: 20 },
   '720p': { maxWidth: 1280, maxMbps: 8 },
 };

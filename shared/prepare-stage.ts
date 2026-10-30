@@ -87,11 +87,11 @@ export function activeIndexers(message?: string | null): number | null {
 const INDEXER_DOWN = /^(IndexerStatusCheck|IndexerLongTermStatusCheck|IndexerSearchCheck|IndexerRssCheck)$/;
 const CLIENT_DOWN = /^(DownloadClientCheck|DownloadClientStatusCheck)$/;
 
-export function indexersDown(health: ArrHealth[]): ArrHealth | undefined {
+function indexersDown(health: ArrHealth[]): ArrHealth | undefined {
   // "warning" = some indexers failing (others still search); "error" = all of them, or none can search
   return health.find((h) => INDEXER_DOWN.test(h.source ?? '') && (h.type === 'error' || /all indexers/i.test(h.message ?? '')));
 }
-export function clientDown(health: ArrHealth[]): ArrHealth | undefined {
+function clientDown(health: ArrHealth[]): ArrHealth | undefined {
   return health.find((h) => CLIENT_DOWN.test(h.source ?? '') && (h.type === 'error' || /all download clients/i.test(h.message ?? '')));
 }
 

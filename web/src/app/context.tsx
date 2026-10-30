@@ -136,7 +136,7 @@ export function useApp(): AppCtx {
  * key never shows the previous key's data (Movies → TV Shows used to flash the movie rows under the TV Shows route).
  */
 /** how long an open page waits before it quietly asks again */
-export const REVALIDATE_MS = 10 * 60_000;
+const REVALIDATE_MS = 10 * 60_000;
 
 export function useData<T>(fn: () => Promise<T>, deps: unknown[], cacheKey?: string): { data: T | undefined; error: Error | undefined; loading: boolean; reload: () => void } {
   const { version } = useApp();

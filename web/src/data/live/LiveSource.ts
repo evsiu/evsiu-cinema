@@ -40,7 +40,7 @@ const API8 = {
 /** back-off for GETs while the BFF restarts (≈ 10 s in all) */
 const RESTART_RETRY_MS = [250, 500, 750, 1000, 1500, 2000, 2000, 2000];
 
-export class HttpError extends Error {
+class HttpError extends Error {
   constructor(public status: number, message: string, public code?: string) {
     super(message);
   }

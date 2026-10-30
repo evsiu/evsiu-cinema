@@ -4,7 +4,7 @@
 export const AMBIENT_DEFAULT: [string, string, string] = ['#5a1a14', '#16204a', '#0f4a50'];
 
 /** pure: average rgb → a glow colour (css hsl) */
-export function glowColor(r: number, g: number, b: number): string {
+function glowColor(r: number, g: number, b: number): string {
   const mx = Math.max(r, g, b) / 255;
   const mn = Math.min(r, g, b) / 255;
   const l = (mx + mn) / 2;

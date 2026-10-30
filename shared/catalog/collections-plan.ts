@@ -68,7 +68,7 @@ export function kidsCeiling(kind: MediaKind, maxCert = 'PG'): string {
 }
 
 /** does a candidate fit the recipe's per-kind genre / language rules? */
-export function fitsRecipe(def: CollectionDef, c: Candidate): boolean {
+function fitsRecipe(def: CollectionDef, c: Candidate): boolean {
   const kq: KindQuery | undefined = c.kind === 'movie' ? def.source.movie : def.source.tv;
   if (!kq) return false;
   const g = c.genreIds ?? [];

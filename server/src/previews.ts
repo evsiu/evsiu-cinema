@@ -35,7 +35,7 @@ import { parseRange } from './headstore';
 import { networkOf } from './ratelimit';
 import { TokenStore } from './security';
 
-export const YT_KEY_RE = /^[A-Za-z0-9_-]{11}$/;
+const YT_KEY_RE = /^[A-Za-z0-9_-]{11}$/;
 export const isYouTubeKey = (k: unknown): k is string => typeof k === 'string' && YT_KEY_RE.test(k);
 
 export interface PreviewVariant {
@@ -57,7 +57,7 @@ export interface ResolvedPreview {
   ms: number;
 }
 /** previews below this are never played from the muxer (blurry when scaled up) */
-export const MIN_PREVIEW_HEIGHT = Math.max(0, Number(process.env.PREVIEW_MIN_HEIGHT ?? 480));
+const MIN_PREVIEW_HEIGHT = Math.max(0, Number(process.env.PREVIEW_MIN_HEIGHT ?? 480));
 export type FailKind = 'bot' | 'unavailable' | 'error' | 'timeout' | 'limited';
 
 /** the player clients tried in order: web_embedded gives 1080p avc + AAC from this NAS's CGNAT IP; mweb only 360p */
@@ -74,7 +74,7 @@ export const CLIENTS: { name: string; format: string }[] = [
  *  yt-dlp resolve failed behind gluetun. PREVIEW_PROXY overrides the proxy for trailer traffic only ('off' = this
  *  host's own connection; unset = EGRESS_PROXY). googlevideo URLs are bound to the resolving IP, so the muxer's fetches
  *  use the same route. Nothing but public trailer clips goes this way. */
-export const previewProxyUrl = (): string => {
+const previewProxyUrl = (): string => {
   const o = (process.env.PREVIEW_PROXY ?? '').trim();
   const p = o || (process.env.EGRESS_PROXY ?? '').trim();
   return p && p !== 'off' ? p : '';
@@ -183,7 +183,7 @@ export class TokenBucket {
 
 export type ExecResult = { code: number; stdout: string; stderr: string; timedOut?: boolean };
 export type Runner = (bin: string, args: string[], timeoutMs: number) => Promise<ExecResult>;
-export const execRunner: Runner = (bin, args, timeoutMs) =>
+const execRunner: Runner = (bin, args, timeoutMs) =>
   new Promise((resolve) => {
     execFile(bin, args, { timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, windowsHide: true, killSignal: 'SIGKILL' }, (err, stdout, stderr) => {
       const e = err as (NodeJS.ErrnoException & { code?: number | string; killed?: boolean }) | null;
@@ -612,7 +612,7 @@ export function newerVersion(a: string, b: string): boolean {
   for (let i = 0; i < 4; i++) if (x[i] !== y[i]) return x[i] > y[i];
   return false;
 }
-export const binVersion = (bin: string, run: Runner = execRunner): Promise<string | null> =>
+const binVersion = (bin: string, run: Runner = execRunner): Promise<string | null> =>
   existsSync(bin) ? run(bin, ['--version'], 20_000).then((r) => (r.code === 0 && parseYtdlpVersion(r.stdout.trim()) ? r.stdout.trim() : null)) : Promise.resolve(null);
 
 export class YtdlpBinary {
@@ -637,7 +637,7 @@ export class YtdlpBinary {
 }
 
 /** the release asset for this machine: musl (Alpine image) or glibc, x86_64 or aarch64 */
-export function ytdlpAssetName(): string {
+function ytdlpAssetName(): string {
   const glibc = !!(process.report?.getReport() as { header?: { glibcVersionRuntime?: string } } | undefined)?.header?.glibcVersionRuntime;
   const arm = process.arch === 'arm64';
   return glibc ? (arm ? 'yt-dlp_linux_aarch64' : 'yt-dlp_linux') : arm ? 'yt-dlp_musllinux_aarch64' : 'yt-dlp_musllinux';
@@ -721,7 +721,7 @@ export interface PreviewConfig {
   clipSec: number;
   enabled: boolean;
 }
-export function previewConfigFromEnv(cacheDir: string, env: NodeJS.ProcessEnv = process.env): PreviewConfig {
+function previewConfigFromEnv(cacheDir: string, env: NodeJS.ProcessEnv = process.env): PreviewConfig {
   const num = (v: string | undefined, d: number) => (v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : d);
   return {
     bin: env.YTDLP_BIN || '/usr/local/bin/yt-dlp',

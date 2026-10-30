@@ -26,8 +26,8 @@ const nodeRequire = createRequire(import.meta.url);
 setAvatarStyleLoader(async (key) => JSON.parse(await readFile(nodeRequire.resolve(`@dicebear/styles/${key}.json`), 'utf8')));
 
 /** Jellyfin's US parental rating scores (Localization/Ratings/us.csv: PG = 10 matches the fixtures). */
-export const RATING_SCORE: Record<string, number> = { G: 1, 'TV-Y': 1, 'TV-G': 1, 'TV-Y7': 7, PG: 10, 'TV-PG': 10, 'PG-13': 13, 'TV-14': 14 };
-export const KIDS_CERTS = Object.keys(RATING_SCORE);
+const RATING_SCORE: Record<string, number> = { G: 1, 'TV-Y': 1, 'TV-G': 1, 'TV-Y7': 7, PG: 10, 'TV-PG': 10, 'PG-13': 13, 'TV-14': 14 };
+const KIDS_CERTS = Object.keys(RATING_SCORE);
 
 export interface Actor {
   id: string;
@@ -37,13 +37,13 @@ export interface Actor {
 
 const NAME_RE = /^[\p{L}\p{N}][\p{L}\p{N} .'_-]{0,31}$/u;
 
-export function validateName(name: string): string {
+function validateName(name: string): string {
   const n = name.trim().replace(/\s+/g, ' ');
   if (!NAME_RE.test(n)) throw new HttpError(400, 'Names are 1–32 letters, numbers, spaces or . \' _ -');
   return n;
 }
 /** profiles are open: PINs are gone, so whatever a client sends is ignored and the Jellyfin account stays without a password */
-export function validatePin(_pin: string | null | undefined): string | null {
+function validatePin(_pin: string | null | undefined): string | null {
   return null;
 }
 function validateLimits(l: ProfileLimits | undefined): ProfileLimits {
@@ -64,10 +64,10 @@ function validateLimits(l: ProfileLimits | undefined): ProfileLimits {
 }
 
 /** uploaded photos: at most 4 MB decoded (the route's body limit is 6 MB of base64) */
-export const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
+const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
 
 /** XXXX-XXXX-XXXX from a 32-letter alphabet without look-alikes: 60 bits */
-export function newInviteCode(): string {
+function newInviteCode(): string {
   const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const b = randomBytes(12);
   let s = '';
@@ -417,7 +417,7 @@ function policyPatch(kidsMax: string | null | undefined, l: ProfileLimits): Part
   };
 }
 
-export function certForScore(score: number): string | undefined {
+function certForScore(score: number): string | undefined {
   const order = ['G', 'PG', 'PG-13', 'TV-14'];
   const hit = order.filter((c) => RATING_SCORE[c] <= score);
   return hit[hit.length - 1];

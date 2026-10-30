@@ -22,7 +22,7 @@ export function typeaheadNow(q: string, limit = 8): IndexEntry[] | null {
 }
 
 /** add results the user has actually seen so the next search for them is instant */
-export function learn(r: SearchResults): void {
+function learn(r: SearchResults): void {
   if (!index) return;
   index.add([
     ...[...r.movies, ...r.shows].slice(0, 20).map((t) => ({ id: t.id, label: t.title, kind: t.kind, sub: `${t.kind === 'movie' ? 'Movie' : 'Series'} · ${t.year}`, weight: 50 })),

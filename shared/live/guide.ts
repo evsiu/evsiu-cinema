@@ -87,7 +87,7 @@ export function programBox(p: LiveProgram, start: number, end: number, slotPx: n
 
 // ---------- sports events → the channel airing them ----------
 const STOP = new Set(['the', 'a', 'at', 'vs', 'v', 'and', 'of', 'live', 'game', 'match', 'on', 'in', 'versus', 'final', 'stage', 'race']);
-export function tokens(s: string): Set<string> {
+function tokens(s: string): Set<string> {
   return new Set(
     s
       .toLowerCase()
