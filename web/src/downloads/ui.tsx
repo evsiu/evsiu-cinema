@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_DOWNLOAD_QUALITY, DOWNLOAD_QUALITY, formatRemaining, type DownloadQuality } from '../../../shared/downloads';
 import type { TitleDetail } from '../../../shared/types';
 import { useApp } from '../app/context';
+import type { DownloadEngine } from './engine';
 import { Icon } from '../components/Icon';
 import { Modal } from '../components/ui';
 import { Focusable, FocusSection, useBackHandler } from '../nav/spatial';
@@ -109,8 +110,8 @@ export const remainingLabel = (d: LocalDownload, now = Date.now()): string => fo
 export { fmtBytes };
 
 /** Plays a local copy: hls.js on the service worker's /_dl/ files, a local resume point, the first Play starts the short clock. */
-export function OfflinePlayer({ d, onClose }: { d: LocalDownload; onClose: () => void }) {
-  const { source } = useApp();
+export function OfflinePlayer({ d, onClose, engine }: { d: LocalDownload; onClose: () => void; engine?: DownloadEngine }) {
+  const app = useOptionalApp();
   const ref = useRef<HTMLVideoElement>(null);
   const [err, setErr] = useState<string | null>(null);
   const [subIdx, setSubIdx] = useState(-1);
@@ -118,7 +119,7 @@ export function OfflinePlayer({ d, onClose }: { d: LocalDownload; onClose: () =>
   useEffect(() => {
     const v = ref.current;
     if (!v || !d.entry) return;
-    const e = getEngine(source);
+    const e = engine ?? getEngine(app!.source);
     void e.markPlayed(d.rec.id);
     const url = new URL(dlUrl(d.rec.id, d.entry), location.href).href;
     const detach = attachStream(v, url, d.entry.endsWith('.m3u8') ? 'hls' : 'direct', { startSec: d.positionSec > 30 ? d.positionSec : 0, onFatal: () => setErr('This copy can’t be played. Delete it and download it again.') });
@@ -160,4 +161,14 @@ export function OfflinePlayer({ d, onClose }: { d: LocalDownload; onClose: () =>
       {err && <div className="offline-error">{err}</div>}
     </div>
   );
+}
+
+/** the player is also used before the app has a server (offline start): then there is no app context */
+function useOptionalApp(): ReturnType<typeof useApp> | null {
+  try {
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    return useApp();
+  } catch {
+    return null;
+  }
 }

@@ -34,17 +34,19 @@ test('download a movie, play it offline, delete it', async ({ page, context }) =
   // network gone: the list and the file still work
   await context.setOffline(true);
   await page.reload();
-  await expect(page.getByTestId('offline-banner')).toBeVisible();
+  await expect(page.getByTestId('offline-app')).toBeVisible({ timeout: 45_000 });
   await page.locator('[data-testid^="download-play-"]').first().click();
   const v = page.getByTestId('offline-player').locator('video');
   await expect(v).toBeVisible();
   await expect.poll(async () => v.evaluate((el: HTMLVideoElement) => el.readyState), { timeout: 20_000 }).toBeGreaterThanOrEqual(2);
   await expect.poll(async () => v.evaluate((el: HTMLVideoElement) => el.currentTime), { timeout: 20_000 }).toBeGreaterThan(0.2);
-  await context.setOffline(false);
-
-  // the first Play started the short clock
   await page.getByTestId('offline-close').click();
+  // the first Play started the short clock (the offline list says so)
   await expect(page.locator('.dl-state').first()).toContainText(/Leaves in/);
+
+  // back online: the app replaces the offline screen by itself
+  await context.setOffline(false);
+  await expect(page.getByTestId('downloads-page')).toBeVisible({ timeout: 60_000 });
 
   // delete
   await page.locator('[data-testid^="download-delete-"]').first().click();

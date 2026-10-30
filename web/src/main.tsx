@@ -77,13 +77,22 @@ function start(source: CinemaSource) {
 
 // while the BFF doesn't answer (slow start, restart, 5xx): "Reconnecting to evsiu…" instead of demo data
 let waitRoot: ReturnType<typeof createRoot> | null = null;
+let offlineShown = false;
 const onWaiting = (w: BootWaiting) => {
   waitRoot ??= createRoot(document.getElementById('root')!);
-  waitRoot.render(<Reconnecting w={w} />);
+  const root = waitRoot;
+  if (offlineShown) return; // the offline screen stays put (it may be playing); it is replaced when the server answers
+  root.render(<Reconnecting w={w} />);
+  // a device with downloads shows them (and plays them) while the server is away
+  if (localStorage.getItem('evsiu.sw') === '1')
+    void import('./downloads/OfflineApp').then(async (m) => {
+      if (waitRoot === root && (await m.hasOfflineDownloads())) (offlineShown = true), root.render(<m.OfflineApp />);
+    });
 };
 const doneWaiting = () => {
   waitRoot?.unmount();
   waitRoot = null;
+  offlineShown = false;
 };
 
 Promise.all([createSource({ onWaiting }), detectCaps().catch(() => null)]).then(([source]) => {
