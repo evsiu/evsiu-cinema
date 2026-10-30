@@ -168,7 +168,12 @@ const MAX_ALTS = 8;
  * Measured 2026-10-29 through the VPN: CNN p13.usnlive.com 0.45 s playlist, 3 s segments (needs this Referer),
  * against tvsen6.aynaott.com at 0.38x real time (the pause).
  */
-const PINNED_STREAMS: { id: string; url: string; referer?: string }[] = [{ id: 'CNN.us', url: 'https://p13.usnlive.com/stream/cnn.m3u8', referer: 'https://usnewson.com' }];
+const PINNED_STREAMS: { id: string; url: string; referer?: string }[] = [
+  { id: 'CNN.us', url: 'https://p13.usnlive.com/stream/cnn.m3u8', referer: 'https://usnewson.com' },
+  // CNN FAST: a 1080p ladder (4.5 Mbps top rung) on CloudFront; it has ad breaks, which Edison accepts for a sharper picture (2026-10-30).
+  // Measured from the NAS: master 200, 4 rungs 360p-1080p, segments answer in 0.3-0.6 s. The ranker picks it when it measures best.
+  { id: 'CNN.us', url: 'https://d2sybdl23b9psq.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-bocx3i7bjz0dg/CNNFAST_GB.m3u8' },
+];
 export function applyPinned(pool: IptvEntry[], hdrs: HostHeaders, pinned = PINNED_STREAMS): IptvEntry[] {
   let out = pool;
   for (const p of pinned) {
@@ -455,14 +460,8 @@ export class IptvOrg {
         try {
           const rk = await rankStreams(cands, this.hf, { cache: this.rankCache, budgetMs: 8 * 60_000, first: new Set(pool.flatMap((e, i) => (PRIORITY.test(e.name) ? [i] : []))) });
           cands.splice(0, cands.length, ...rk.ranked);
-          // a pinned source that measured steady wins over a higher-scored but flaky one: pauses were the complaint
-          for (const [i, e] of pool.entries()) {
-            const pin = PINNED_STREAMS.find((x) => x.id === e.id);
-            const c = cands[i];
-            if (!pin || !c || c[0] === pin.url || !c.includes(pin.url)) continue;
-            const top = rk.scores.get(c[0]!) ?? 0;
-            if ((rk.scores.get(pin.url) ?? 0) >= top * 0.5) c.splice(0, c.length, pin.url, ...c.filter((u) => u !== pin.url));
-          }
+          // (no pinned-source override any more: the score already weighs delivery speed first, then bitrate and resolution, so a sharper
+          // source with ads beats a softer steady one, and a source slower than real time still loses)
           this.saveRank();
           this.log(`iptv: ranked ${cands.filter((c) => c.length > 1).length} multi-stream channels (${rk.measured} segments measured)`);
         } catch (e) { this.log(`iptv: ranking skipped: ${(e as Error).message}`); }
