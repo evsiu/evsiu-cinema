@@ -19,7 +19,12 @@ fail() { printf '  \033[31mFAIL\033[0m %s\n' "$*"; F=$((F+1)); }
 hdr()  { printf '\n== %s\n' "$*"; }
 W=0; F=0
 ip4() { tr -d '[:space:]' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'; }
-egress() { docker exec "$1" wget -4 -qO- -T8 https://ifconfig.io/ip 2>/dev/null | ip4; }
+# the apps ship curl, wget or neither (linuxserver images have curl; gluetun has wget): try both, then python
+egress() {
+  docker exec "$1" sh -c 'curl -4 -s -m8 https://ifconfig.io/ip 2>/dev/null || wget -4 -qO- -T8 https://ifconfig.io/ip 2>/dev/null || python3 -c "import urllib.request;print(urllib.request.urlopen(\"https://ifconfig.io/ip\",timeout=8).read().decode())" 2>/dev/null' 2>/dev/null | ip4
+}
+# does this container send its web traffic through a proxy (gluetun's HTTP proxy)? names only, never the value
+proxied() { docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$1" 2>/dev/null | grep -Eiq '^(http|https|all)_proxy=.*(gluetun|:8888)'; }
 running() { docker ps --format '{{.Names}}' | grep -qx "$1"; }
 
 hdr "1. VPN"
@@ -37,7 +42,10 @@ if running gluetun; then
     nm=$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$c")
     ip=$(egress "$c")
     if [ -n "$ip" ] && [ "$ip" = "${VPN_IP:-}" ]; then pass "$c egresses through the VPN"
-    elif [ -z "$ip" ]; then warn "$c: no answer from the internet check (net=$nm)"
+    elif [ -z "$ip" ]; then
+      case "$nm" in container:*) warn "$c shares gluetun's network (all traffic is in the tunnel) but has no tool to test with";; *)
+        if proxied "$c"; then warn "$c is on its own network with a proxy setting; no tool in it to prove the egress IP"
+        else fail "$c is on its own network (net=$nm), not in gluetun's, and could not be tested: check its proxy setting in the app (Prowlarr: Settings → Indexers → proxy)"; fi;; esac
     elif [ "$ip" = "${HOME_IP:-x}" ]; then fail "$c egresses from the HOME IP (net=$nm): traffic is not going through the VPN"
     else warn "$c egresses from a third IP (net=$nm)"; fi
   done
@@ -99,7 +107,7 @@ for c in $(docker ps --format '{{.Names}}' | grep -Ei 'evsiu|altmount|rclone|jel
   u=$(docker inspect -f '{{.Config.User}}' "$c"); priv=$(docker inspect -f '{{.HostConfig.Privileged}}' "$c")
   sock=$(docker inspect -f '{{range .Mounts}}{{.Source}} {{end}}' "$c" | grep -c docker.sock)
   note=""; [ "$priv" = true ] && note="$note PRIVILEGED"; [ "$sock" -gt 0 ] && note="$note docker.sock"
-  [ -z "$u" ] || [ "$u" = 0 ] && note="$note root-user"
+  case "$c" in radarr|sonarr|bazarr|prowlarr|lidarr|jellyfin) ;; *) { [ -z "$u" ] || [ "$u" = 0 ]; } && note="$note root-user";; esac
   [ -n "$note" ] && echo "    $c:$note"
 done
 echo "    (root / docker.sock are expected for rclone (FUSE), vpn-guard, clam-sweep and watchdog; anything else deserves a look)"
