@@ -15,6 +15,14 @@ describe('iptv-org selection', () => {
     expect(out.map((e) => e.id)).toEqual(['a']);
     expect(out[0]!.url).toBe('https://x/a1080.m3u8');
   });
+  it('keeps two candidate slots for unlabelled streams so the ranker can measure them', () => {
+    const labelled = Array.from({ length: 9 }, (_, i) => st('a', `https://x/l${i}.m3u8`, '720p'));
+    const out = selectChannels([ch('a')], [...labelled, st('a', 'https://x/u1.m3u8'), st('a', 'https://x/u2.m3u8')], [], [], cfg);
+    const all = [out[0]!.url, ...(out[0]!.alts ?? [])];
+    expect(all).toHaveLength(8);
+    expect(all).toContain('https://x/u1.m3u8');
+    expect(all).toContain('https://x/u2.m3u8');
+  });
   it('skips streams that need a user-agent / referrer or are not plain HLS over http(s)', () => {
     const out = selectChannels([ch('a'), ch('b'), ch('c'), ch('d')], [st('a', 'https://x/a.m3u8', '720p', { referrer: 'https://r' }), st('b', 'https://x/b.m3u8', '720p', { user_agent: 'x' }), st('c', 'rtmp://x/c'), st('d', 'https://x/d.m3u8')], [], [], cfg);
     expect(out.map((e) => e.id)).toEqual(['d']);

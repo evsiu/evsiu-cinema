@@ -211,7 +211,15 @@ export function selectChannels(channels: IptvChannelRow[], streams: IptvStreamRo
     (all.get(s.channel) ?? all.set(s.channel, []).get(s.channel)!).push(s);
   }
   const best = new Map<string, IptvStreamRow[]>();
-  for (const [id, list] of all) best.set(id, [...new Map(list.sort(rank).map((x) => [x.url, x])).values()].slice(0, MAX_ALTS));
+  // best-labelled first, but two slots are kept for streams with no quality label: the ranker measures the real picture, and many
+  // unlabelled feeds are sharper than their listing says
+  for (const [id, list] of all) {
+    const uniq = [...new Map(list.sort(rank).map((x) => [x.url, x])).values()];
+    const head = uniq.slice(0, MAX_ALTS - 2);
+    const spare = uniq.slice(MAX_ALTS - 2).filter((x) => QUALITY_RANK(x.quality) === 0).slice(0, 2);
+    const fill = uniq.slice(MAX_ALTS - 2).filter((x) => !spare.includes(x)).slice(0, 2 - spare.length);
+    best.set(id, [...head, ...spare, ...fill]);
+  }
   const out: IptvEntry[] = [];
   for (const c of channels) {
     const cats = c.categories ?? [];
