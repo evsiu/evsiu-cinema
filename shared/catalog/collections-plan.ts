@@ -46,6 +46,11 @@ async function resolveAll(entries: string[] | undefined, fn: ((n: string) => Pro
   const ids: number[] = [];
   for (const e of entries) {
     for (const alias of e.split('|')) {
+      // "#90333": a TMDB company id, for houses whose name search is ambiguous (never needs a lookup)
+      if (/^#\d+$/.test(alias.trim())) {
+        ids.push(Number(alias.trim().slice(1)));
+        break;
+      }
       const id = await fn(alias.trim()).catch(() => null);
       if (typeof id === 'number') {
         ids.push(id);

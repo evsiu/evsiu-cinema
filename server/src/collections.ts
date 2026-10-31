@@ -73,7 +73,11 @@ export class CollectionsService {
       this.lookups++;
       const page = await this.seerr.call<SeerrPage<{ id: number; name: string }>>({ method: 'GET', path: `/search/${kind}`, query: { query: name, page: 1 } });
       const want = normName(name);
-      return (page?.results ?? []).find((r) => typeof r?.id === 'number' && typeof r.name === 'string' && normName(r.name) === want)?.id ?? null;
+      const named = (page?.results ?? []).filter((r) => typeof r?.id === 'number' && typeof r.name === 'string');
+      const exact = named.find((r) => normName(r.name) === want);
+      if (exact || kind !== 'company') return exact?.id ?? null;
+      // a company whose exact spelling isn't on the first page ("NEON" among "Neon Park", "Neon Rated"): the shortest name that starts with it
+      return named.filter((r) => normName(r.name).startsWith(want)).sort((a, b) => a.name.length - b.name.length)[0]?.id ?? null;
     });
   }
 
