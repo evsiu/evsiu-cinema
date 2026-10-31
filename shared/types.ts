@@ -866,8 +866,6 @@ export interface Settings {
   defaultLane: Lane;
   /** seasonal row ornaments, accents and the faint ambient backdrop (Halloween, Christmas …); default on */
   seasonalDecor?: boolean;
-  /** the glass-block look (Maison Hermès façade: relief blocks, seams, lit steps, the seal cast in glass); default on */
-  glassBlock?: boolean;
   /** your own ads (mp4s in the server's ads folder): off by default */
   ads?: boolean;
   /** live TV: cover the channel's own ad breaks (CUE-OUT / SCTE-35 markers) with one of your ads */
@@ -1070,7 +1068,6 @@ export const DEFAULT_SETTINGS: Settings = {
   mockLine: 'median',
   defaultLane: 'now',
   seasonalDecor: true,
-  glassBlock: true,
   ads: false,
   adsOverLive: true,
   adsPre: 1,
