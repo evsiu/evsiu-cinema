@@ -68,6 +68,8 @@ export function TeamPage() {
     if (!m || hide) return 'Final';
     return m.winner ? 'W' : m.winner === false ? 'L' : 'T';
   };
+  // the source sometimes puts the date in `detail`; the row already shows it on the left, so show the kick-off time instead
+  const isDateText = (d: string | undefined, start: string) => !d || d === new Date(start).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) || /^[A-Z][a-z]{2} \d{1,2}$/.test(d);
   const row = (g: SportGame, i: number, prefix: string) => (
     <Focusable
       key={g.id}
@@ -88,7 +90,7 @@ export function TeamPage() {
           </span>
         ))}
       </span>
-      <span className={`tp-res r-${g.state === 'post' ? result(g) : 'pre'}`}>{g.state === 'post' ? result(g) : g.detail}</span>
+      <span className={`tp-res r-${g.state === 'post' ? result(g) : 'pre'}`}>{g.state === 'post' ? result(g) : g.state === 'pre' && isDateText(g.detail, g.start) ? new Date(g.start).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : g.detail}</span>
     </Focusable>
   );
   return (

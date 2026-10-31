@@ -110,7 +110,7 @@ export function F1Page() {
         <section className="gp-panel f1-veil" data-testid="f1-veil">
           <h3>Results are hidden</h3>
           <p className="muted">Standings and race results would spoil the latest race. Show them for this visit, or turn scores on in Settings.</p>
-          <FocusSection focusKey="F1-veil" row>
+          <FocusSection focusKey="F1-veil" className="f1-veil-actions" row>
             <Focusable className="btn btn-pill btn-primary" onEnter={() => setReveal(true)} testId="f1-reveal">Show results</Focusable>
             <Focusable className="btn btn-pill" onEnter={() => setSettings({ ...settings, spoilerFree: false })} testId="f1-always">Always show scores</Focusable>
           </FocusSection>

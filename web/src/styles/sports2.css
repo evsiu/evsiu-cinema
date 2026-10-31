@@ -136,3 +136,6 @@
 .f1-cal { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; } .f1-round { padding: 8px 10px; border-radius: 12px; background: rgba(255,255,255,.04); opacity: .55; } .f1-round.done { opacity: 1; border-left: 3px solid #e10600; } .f1-round b { margin-right: 6px; } .f1-round small { display: block; opacity: .6; }
 @media (max-width: 720px) { .f1-chart-wrap { overflow-x: auto; } .f1-chart { min-width: 560px; } .f1-name small { display: none; } .f1-row { grid-template-columns: 28px 1fr 1fr; } .f1-time, .f1-pts { display: none; } .f1-team { grid-template-columns: 84px 1fr 38px; } }
 @media (prefers-reduced-motion: reduce) { .f1-page *, .f1-page *::before { animation: none !important; transition: none !important; } .f1-line polyline { stroke-dashoffset: 0; } .f1-line circle, .f1-code { opacity: 1; } }
+/* the hidden-results card: air between the text and its two buttons */
+.f1-veil p { margin: .5rem 0 1.3rem; line-height: 1.45; }
+.f1-veil .f1-veil-actions { display: flex; gap: 12px; justify-content: center; margin-top: 0; }
