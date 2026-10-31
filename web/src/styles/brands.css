@@ -631,3 +631,10 @@ html.glass-lite .brand-tile.has-art {
 .brand-tile.brand-mgm.has-art .bt-sheen::after {
   background: radial-gradient(ellipse 72% 70% at 50% 50%, rgba(0, 0, 0, 0.78), rgba(0, 0, 0, 0) 100%);
 }
+
+/* an empty brand page: the stage flows with the page (it is absolutely placed over the hero on a full page) so the note never lands on the logo */
+.brand-page .brand-empty { padding: 6.2rem var(--gutter) 3rem; display: flex; flex-direction: column; align-items: flex-start; gap: 1.1rem; }
+.brand-page .brand-empty .brand-stage,
+.brand-page .brand-empty .brand-stage.season-stage { position: static; left: auto; top: auto; margin: 0; }
+.brand-page .brand-empty .svc-unavailable { margin: 0; max-width: 46rem; }
+.brand-page .brand-empty .svc-empty-actions { display: flex; gap: 0.8rem; flex-wrap: wrap; }

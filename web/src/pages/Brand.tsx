@@ -71,11 +71,12 @@ function useBrandPage(id: string, tile: SeasonTile, brand: BrandDef | undefined)
       }
       if (live) rows.push(...(await loadCollections(source, cols, override)));
       if (!rows.length && brand?.service) rows.push(...(await source.getService(brand.service)).rows);
-      else note = `${tile.label} returns ${tile.inDays === 1 ? 'tomorrow' : `in ${tile.inDays} days`}. The collections open the day it starts.`;
+      // only the seasonal page says "returns in N days" (it is the one page that is closed between seasons)
+      if (id === 'season' && !live && tile.inDays !== undefined) note = `${tile.label} returns ${tile.inDays === 1 ? 'tomorrow' : `in ${tile.inDays} days`}. The collections open the day it starts.`;
       // depth: re-cut everything the page has into shelves (kind, rating, newest, genres, decades…)
       if (id !== 'season' && rows.length) rows.push(...facetRows(poolOf(rows), rows));
       if (!hero.length) hero = heroFrom(rows);
-      if (!rows.length && !note) note = profile?.isKids ? 'Nothing here for this profile right now.' : 'Not enough titles to show here right now.';
+      if (!rows.length && !note) note = profile?.isKids ? 'Nothing here for this profile right now.' : brand ? `We couldn't load ${brand.label}'s titles just now. Try again in a moment.` : 'Not enough titles to show here right now.';
       if (alive) setState({ data: { home: { hero, rows }, note } });
     })().catch((e: Error) => alive && setState({ error: e }));
     return () => {
@@ -152,6 +153,7 @@ export function BrandPageView() {
           <Stage brand={brand} tile={tile} art={art} />
           <p className="svc-unavailable" data-testid="brand-note">{data.note}</p>
           <FocusSection focusKey="BRAND-empty" className="svc-empty-actions" row>
+            {brand && !kids && <Focusable className="btn btn-capsule" focusKey="BRAND-retry" onEnter={reload} testId="brand-retry">Try again</Focusable>}
             <Focusable className="btn btn-capsule" focusKey="BRAND-back" onEnter={() => nav(brand ? '/' : '/collections')} testId="brand-back-home">
               {brand ? 'Back to Home' : 'Browse collections'}
             </Focusable>
