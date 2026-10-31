@@ -22,30 +22,34 @@ interface Props {
   onCleared?: () => void;
 }
 
-type Pal = { dark: [string, string]; line: string; seam: string; hi: string; face: [string, string, string]; glow: string; rim: string; veil: string };
+type Pal = { dark: [string, string]; line: string; seam: string; edgeHi: string; edgeLo: string; veil: number; veilClear: number; veilRgb: string; flash: string; plain: string };
 const NIGHT: Pal = {
-  dark: ['rgba(30,32,42,0.78)', 'rgba(12,13,19,0.86)'],
-  line: 'rgba(255,255,255,0.07)',
-  seam: 'rgba(4,5,9,0.9)',
-  hi: 'rgba(255,232,200,0.7)',
-  face: ['rgba(255,222,180,0.5)', 'rgba(255,170,96,0.2)', 'rgba(255,214,168,0.36)'],
-  glow: '255,168,84',
-  rim: 'rgba(255,190,120,0.55)',
-  veil: 'rgba(10,11,16,0.34)',
+  dark: ['rgba(26,28,38,0.9)', 'rgba(9,10,15,0.94)'],
+  line: 'rgba(255,255,255,0.05)',
+  seam: 'rgb(5,6,10)',
+  edgeHi: 'rgba(255,255,255,0.5)',
+  edgeLo: 'rgba(255,214,170,0.22)',
+  veil: 0.4,
+  veilClear: 0.28,
+  veilRgb: '8,9,14',
+  flash: '255,236,206',
+  plain: 'rgba(255,255,255,0.12)',
 };
 const DAY: Pal = {
-  dark: ['rgba(176,204,220,0.72)', 'rgba(128,162,182,0.78)'],
-  line: 'rgba(10,60,90,0.12)',
-  seam: 'rgba(24,52,74,0.5)',
-  hi: 'rgba(255,255,255,0.95)',
-  face: ['rgba(206,236,246,0.85)', 'rgba(96,160,190,0.4)', 'rgba(190,224,238,0.72)'],
-  glow: '70,150,180',
-  rim: 'rgba(60,130,160,0.5)',
-  veil: 'rgba(214,230,238,0.22)',
+  dark: ['rgba(168,198,214,0.9)', 'rgba(120,156,178,0.94)'],
+  line: 'rgba(10,60,90,0.1)',
+  seam: 'rgb(60,88,108)',
+  edgeHi: 'rgba(255,255,255,0.9)',
+  edgeLo: 'rgba(40,110,140,0.3)',
+  veil: 0.12,
+  veilClear: 0.06,
+  veilRgb: '226,238,244',
+  flash: '255,255,255',
+  plain: 'rgba(255,255,255,0.35)',
 };
 
-const easeOutBack = (t: number) => { const c = 1.45; const x = t - 1; return 1 + (c + 1) * x * x * x + c * x * x; };
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
+const smooth = (t: number) => t * t * (3 - 2 * t);
 
 function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   ctx.beginPath();
@@ -53,68 +57,101 @@ function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: n
   else ctx.rect(x, y, w, h);
 }
 
-/** one block, drawn once: `kind` 'dark' (not reached yet), 'lit' (reached), 'rim' (clear glass, only the edge) */
-function sprite(kind: 'dark' | 'lit' | 'rim', px: number, dpr: number, p: Pal, lite: boolean): HTMLCanvasElement {
+interface Sprites {
+  /** smoked glass block that has not been reached yet (face + frame) */
+  dark: HTMLCanvasElement;
+  /** the frame only: seam in the corners and between blocks, a bevel and an inner shadow; the middle is clear */
+  frame: HTMLCanvasElement;
+  /** the moulded back of a block: diagonal ribs and a pressed X, transparent, laid over the picture */
+  relief: HTMLCanvasElement;
+}
+
+function blank(px: number, dpr: number): [HTMLCanvasElement, CanvasRenderingContext2D, number] {
   const s = Math.max(2, Math.round(px * dpr));
   const c = document.createElement('canvas');
   c.width = c.height = s;
-  const g = c.getContext('2d')!;
+  return [c, c.getContext('2d')!, s];
+}
+
+function sprites(px: number, dpr: number, p: Pal, lite: boolean): Sprites {
+  // relief
+  const [relief, rg, s] = blank(px, dpr);
   const gap = Math.max(1, Math.round(1.5 * dpr));
-  const x = gap, w = s - gap * 2, rad = s * 0.12;
-  // the dark seam the block sits in
-  g.fillStyle = p.seam;
-  if (kind !== 'rim') g.fillRect(0, 0, s, s);
-  g.save();
-  rr(g, x, x, w, w, rad);
-  g.clip();
-  if (kind === 'dark') {
-    const f = g.createLinearGradient(0, 0, s, s);
-    f.addColorStop(0, p.dark[0]);
-    f.addColorStop(1, p.dark[1]);
-    g.fillStyle = f;
-    g.fillRect(0, 0, s, s);
-  } else if (kind === 'lit') {
-    const f = g.createLinearGradient(0, 0, s, s);
-    f.addColorStop(0, p.face[0]);
-    f.addColorStop(0.52, p.face[1]);
-    f.addColorStop(1, p.face[2]);
-    g.fillStyle = 'rgba(12,13,19,0.55)';
-    g.fillRect(0, 0, s, s);
-    g.fillStyle = f;
-    g.fillRect(0, 0, s, s);
-    const r = g.createRadialGradient(s * 0.5, s * 0.55, 0, s * 0.5, s * 0.55, s * 0.62);
-    r.addColorStop(0, `rgba(${p.glow},0.55)`);
-    r.addColorStop(1, `rgba(${p.glow},0)`);
-    g.fillStyle = r;
-    g.fillRect(0, 0, s, s);
-  }
-  if (kind !== 'rim' && !lite) {
-    // moulded relief on the back of the block: a diagonal rib pattern and a pressed X
-    g.lineWidth = Math.max(1, dpr * 0.8);
-    g.strokeStyle = p.line;
+  const x = gap, w = s - gap * 2, rad = s * 0.1;
+  if (!lite) {
+    rg.save();
+    rr(rg, x, x, w, w, rad);
+    rg.clip();
+    rg.lineWidth = Math.max(1, dpr * 0.8);
+    rg.strokeStyle = 'rgba(255,255,255,0.1)';
     const step = Math.max(5, Math.round(7 * dpr));
-    g.beginPath();
-    for (let k = -s; k < s * 2; k += step) { g.moveTo(k, 0); g.lineTo(k + s, s); }
-    g.stroke();
-    g.beginPath();
-    g.moveTo(x + w * 0.2, x + w * 0.2); g.lineTo(x + w * 0.8, x + w * 0.8);
-    g.moveTo(x + w * 0.8, x + w * 0.2); g.lineTo(x + w * 0.2, x + w * 0.8);
-    g.strokeStyle = kind === 'lit' ? 'rgba(255,255,255,0.18)' : p.line;
-    g.stroke();
+    rg.beginPath();
+    for (let k = -s; k < s * 2; k += step) { rg.moveTo(k, 0); rg.lineTo(k + s, s); }
+    rg.stroke();
+    rg.strokeStyle = 'rgba(0,0,0,0.12)';
+    rg.beginPath();
+    for (let k = -s; k < s * 2; k += step) { rg.moveTo(k + 1, 0); rg.lineTo(k + 1 + s, s); }
+    rg.stroke();
+    // the pressed X
+    rg.lineWidth = Math.max(1, dpr);
+    rg.strokeStyle = 'rgba(255,255,255,0.16)';
+    rg.beginPath();
+    rg.moveTo(x + w * 0.16, x + w * 0.16); rg.lineTo(x + w * 0.84, x + w * 0.84);
+    rg.moveTo(x + w * 0.84, x + w * 0.16); rg.lineTo(x + w * 0.16, x + w * 0.84);
+    rg.stroke();
+    rg.strokeStyle = 'rgba(0,0,0,0.2)';
+    rg.beginPath();
+    rg.moveTo(x + w * 0.16 + 1.5, x + w * 0.16 + 1.5); rg.lineTo(x + w * 0.84 + 1.5, x + w * 0.84 + 1.5);
+    rg.moveTo(x + w * 0.84 + 1.5, x + w * 0.16 + 1.5); rg.lineTo(x + w * 0.16 + 1.5, x + w * 0.84 + 1.5);
+    rg.stroke();
+    rg.restore();
   }
-  g.restore();
-  // bevel: light on the top-left rim, coloured light on the bottom-right
-  g.lineWidth = Math.max(1, dpr);
-  rr(g, x + 0.5, x + 0.5, w - 1, w - 1, rad);
-  const b = g.createLinearGradient(0, 0, s, s);
-  b.addColorStop(0, kind === 'dark' ? 'rgba(255,255,255,0.22)' : p.hi);
-  b.addColorStop(0.3, 'rgba(255,255,255,0.04)');
-  b.addColorStop(0.7, 'rgba(255,255,255,0.03)');
-  b.addColorStop(1, kind === 'dark' ? 'rgba(255,255,255,0.08)' : p.rim);
-  g.strokeStyle = b;
-  g.stroke();
-  if (kind === 'rim') { rr(g, 0.5, 0.5, s - 1, s - 1, rad + gap); g.strokeStyle = p.seam; g.globalAlpha = 0.6; g.stroke(); }
-  return c;
+  // frame
+  const [frame, fg] = blank(px, dpr);
+  fg.fillStyle = p.seam;
+  fg.beginPath();
+  fg.rect(0, 0, s, s);
+  if (typeof fg.roundRect === 'function') fg.roundRect(x, x, w, w, rad);
+  else fg.rect(x, x, w, w);
+  fg.fill('evenodd');
+  // inner shadow: the glass is thick, edges fall away
+  fg.save();
+  rr(fg, x, x, w, w, rad);
+  fg.clip();
+  const sh = fg.createRadialGradient(s / 2, s / 2, s * 0.34, s / 2, s / 2, s * 0.72);
+  sh.addColorStop(0, 'rgba(0,0,0,0)');
+  sh.addColorStop(1, 'rgba(0,0,0,0.38)');
+  fg.fillStyle = sh;
+  fg.fillRect(0, 0, s, s);
+  // the sheen of a thick pane: light falls across the face from the top-left
+  const sn = fg.createLinearGradient(0, 0, s, s);
+  sn.addColorStop(0, 'rgba(255,255,255,0.2)');
+  sn.addColorStop(0.28, 'rgba(255,255,255,0.05)');
+  sn.addColorStop(0.55, 'rgba(255,255,255,0)');
+  sn.addColorStop(1, 'rgba(0,0,0,0.18)');
+  fg.fillStyle = sn;
+  fg.fillRect(0, 0, s, s);
+  fg.restore();
+  // bevel: a thin light edge top-left, a warm one bottom-right
+  fg.lineWidth = Math.max(1, dpr);
+  rr(fg, x + 0.5, x + 0.5, w - 1, w - 1, rad);
+  const b = fg.createLinearGradient(0, 0, s, s);
+  b.addColorStop(0, p.edgeHi);
+  b.addColorStop(0.35, 'rgba(255,255,255,0.05)');
+  b.addColorStop(0.65, 'rgba(255,255,255,0.03)');
+  b.addColorStop(1, p.edgeLo);
+  fg.strokeStyle = b;
+  fg.stroke();
+  // dark: a smoked face under the same frame
+  const [dark, dg] = blank(px, dpr);
+  const f = dg.createLinearGradient(0, 0, s, s);
+  f.addColorStop(0, p.dark[0]);
+  f.addColorStop(1, p.dark[1]);
+  dg.fillStyle = f;
+  dg.fillRect(0, 0, s, s);
+  dg.drawImage(relief, 0, 0);
+  dg.drawImage(frame, 0, 0);
+  return { dark, frame, relief };
 }
 
 export function TileWall({ progress, ready, seed, image, onCleared }: Props) {
@@ -152,11 +189,10 @@ export function TileWall({ progress, ready, seed, image, onCleared }: Props) {
     let scheduled = 0;
     let resolveStart = -1;
     let doneSent = false;
-    let sprites: { dark: HTMLCanvasElement; lit: HTMLCanvasElement; rim: HTMLCanvasElement } | null = null;
+    let sp: Sprites | null = null;
     let themeKey = '';
     let img: HTMLImageElement | null = null;
     let raf = 0;
-    let lastDraw = 0;
 
     if (rawUrl) {
       try {
@@ -170,10 +206,10 @@ export function TileWall({ progress, ready, seed, image, onCleared }: Props) {
     const palette = () => (html.dataset.theme === 'day' ? DAY : NIGHT);
     const build = () => {
       const key = (html.dataset.theme === 'day' ? 'd' : 'n') + dpr;
-      if (key === themeKey && sprites) return;
+      if (key === themeKey && sp) return;
       themeKey = key;
       const p = palette();
-      sprites = { dark: sprite('dark', cell, dpr, p, lite), lit: sprite('lit', cell, dpr, p, lite), rim: sprite('rim', cell, dpr, p, lite) };
+      sp = sprites(cell, dpr, p, lite);
     };
 
     const layout = () => {
@@ -221,69 +257,52 @@ export function TileWall({ progress, ready, seed, image, onCleared }: Props) {
     };
 
     const draw = (now: number) => {
-      if (!sprites || !n) return;
+      if (!sp || !n) return;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, cv.width, cv.height);
-      const s = sprites;
       const px = cell * dpr;
       const p = palette();
-      // the picture, cover-fitted to the wall, for the lens
-      let sc = 1, ox = 0, oy = 0;
-      if (img && img.naturalWidth) {
-        sc = Math.max(cv.width / img.naturalWidth, cv.height / img.naturalHeight);
-        ox = (cv.width - img.naturalWidth * sc) / 2;
-        oy = (cv.height - img.naturalHeight * sc) / 2;
-      }
+      const has = !!img;
+      const iw = img ? img.naturalWidth || 1600 : 1, ih = img ? img.naturalHeight || 900 : 1;
+      // the picture cover-fitted to the whole wall; every block looks at its own piece of it through its own lens
+      const sc = Math.max(cv.width / iw, cv.height / ih);
+      const ox = (cv.width - iw * sc) / 2, oy = (cv.height - ih * sc) / 2;
       let busy = false;
       for (let i = 0; i < n; i++) {
         const cx = (i % cols) * px, cy = Math.floor(i / cols) * px;
-        // 1. the dark block is always the base
-        ctx.globalAlpha = 1;
         const t0 = litAt[i];
-        const lt = t0 < 0 ? 0 : clamp01((now - t0) / 380);
-        const ct = clearAt[i] < 0 ? 0 : clamp01((now - clearAt[i]) / 450);
-        if (ct < 1) ctx.drawImage(s.dark, cx, cy, px, px);
-        if (t0 >= 0 && now < t0 + 380) busy = true;
+        const lt = t0 < 0 ? 0 : smooth(clamp01((now - t0) / 520));
+        const ct = clearAt[i] < 0 ? 0 : smooth(clamp01((now - clearAt[i]) / 450));
+        if (t0 >= 0 && now < t0 + 520) busy = true;
         if (clearAt[i] >= 0 && now < clearAt[i] + 450) busy = true;
-        // 2. the block lights: scale and fade in, then a slow breath
-        if (lt > 0 && ct < 1) {
-          const e = reduced ? 1 : easeOutBack(lt);
-          const sz = px * (0.86 + 0.14 * e);
-          const breath = reduced || lite || ct > 0 ? 1 : 0.93 + 0.07 * Math.sin(now / 900 + phase[i] * 6.283);
-          ctx.globalAlpha = clamp01(lt * 1.4) * (1 - ct) * breath;
-          ctx.drawImage(s.lit, cx + (px - sz) / 2, cy + (px - sz) / 2, sz, sz);
-          // glint across a block that has just lit (Full only)
-          if (!lite && !reduced && lt < 1) {
-            const gx = cx + px * (-0.4 + 1.8 * lt);
-            ctx.save();
-            ctx.beginPath(); ctx.rect(cx, cy, px, px); ctx.clip();
-            const gr = ctx.createLinearGradient(gx, cy, gx + px * 0.35, cy + px * 0.35);
-            gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, `rgba(255,255,255,${0.55 * (1 - lt)})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
-            ctx.globalAlpha = 1; ctx.fillStyle = gr; ctx.fillRect(cx, cy, px, px);
-            ctx.restore();
-          }
+        ctx.globalAlpha = 1;
+        ctx.drawImage(sp.dark, cx, cy, px, px);
+        if (lt <= 0) continue;
+        // the lit block: the picture seen through it, magnified a little and shifted a little, differently for every block
+        ctx.globalAlpha = lt;
+        if (has && img) {
+          const ph = phase[i], ph2 = ((i * 40503) % 1000) / 1000;
+          const zoom = lite ? 1.04 : (1.08 + ph * 0.08) - (0.06 + ph * 0.04) * ct;
+          const sw = px / sc / zoom, sh = px / sc / zoom;
+          const shift = lite ? 0 : (1 - ct * 0.75) * 0.34;
+          const sx = (cx - ox) / sc + (px / sc - sw) / 2 + (ph - 0.5) * sw * shift * 2;
+          const sy = (cy - oy) / sc + (px / sc - sh) / 2 + (ph2 - 0.5) * sh * shift * 2;
+          ctx.drawImage(img, sx, sy, sw, sh, cx, cy, px, px);
+          ctx.fillStyle = `rgba(${p.veilRgb},${p.veil + (p.veilClear - p.veil) * ct})`;
+          ctx.fillRect(cx, cy, px, px);
+        } else {
+          ctx.fillStyle = p.plain;
+          ctx.fillRect(cx, cy, px, px);
         }
-        // 3. the block turns clear: the picture comes up through a little lens, the rim stays as glass
-        if (ct > 0) {
-          const a = reduced ? 1 : ct * ct * (3 - 2 * ct);
-          ctx.save();
-          rr(ctx, cx + 1, cy + 1, px - 2, px - 2, px * 0.12);
-          ctx.clip();
-          if (img && img.naturalWidth) {
-            const zoom = lite ? 1 : 1.07 - 0.07 * a;
-            const sw = (px / sc) / zoom, sh = (px / sc) / zoom;
-            const sx = (cx - ox) / sc + (px / sc - sw) / 2 + (lite ? 0 : (1 - a) * sw * 0.05);
-            const sy = (cy - oy) / sc + (px / sc - sh) / 2 + (lite ? 0 : (1 - a) * sh * 0.05);
-            ctx.globalAlpha = a;
-            ctx.drawImage(img, sx, sy, sw, sh, cx, cy, px, px);
-            ctx.globalAlpha = a;
-            ctx.fillStyle = p.veil;
-            ctx.fillRect(cx, cy, px, px);
-          }
-          ctx.restore();
-          ctx.globalAlpha = a;
-          ctx.drawImage(s.rim, cx, cy, px, px);
+        if (!lite) { ctx.globalAlpha = lt * (0.75 - 0.4 * ct); ctx.drawImage(sp.relief, cx, cy, px, px); }
+        // the block just came on: a short warm flash that fades, like a lamp behind glass
+        if (!reduced && lt < 1) {
+          ctx.globalAlpha = 0.14 * (1 - lt) * (1 - lt);
+          ctx.fillStyle = `rgb(${p.flash})`;
+          ctx.fillRect(cx, cy, px, px);
         }
+        ctx.globalAlpha = lt;
+        ctx.drawImage(sp.frame, cx, cy, px, px);
       }
       ctx.globalAlpha = 1;
       return busy;
@@ -295,14 +314,10 @@ export function TileWall({ progress, ready, seed, image, onCleared }: Props) {
       running = false;
       const now = t || performance.now();
       schedule(now);
-      const breathing = !lite && !reduced && resolveStart < 0 && scheduled > 0;
-      // the breath only needs ~24 fps
-      if (breathing && now - lastDraw < 40 && !(litAt.some((v) => v > now - 400))) { more(); return; }
-      lastDraw = now;
       const busy = draw(now);
       const pending = scheduled < litCount(live.current.progress, n, live.current.ready) || (live.current.ready && resolveStart < 0 && scheduled >= n);
       if (resolveStart >= 0 && !busy && !doneSent) { doneSent = true; setResolved(true); cleared.current?.(); }
-      if (busy || pending || breathing) more();
+      if (busy || pending) more();
     };
     const more = () => {
       if (running) return;

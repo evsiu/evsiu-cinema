@@ -76,7 +76,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
       <div className="prepare-bg" aria-hidden="true">
         <Art image={title.backdrop} eager />
         <div className="prepare-veil" />
-        <TileWall progress={progress} ready={isReady} seed={String(title.id)} image={title.backdrop} onCleared={() => { setCleared(true); onCleared?.(); }} />
+        <TileWall progress={progress} ready={isReady} seed={String(title.id)} image={title.backdrop ?? title.poster} onCleared={() => { setCleared(true); onCleared?.(); }} />
         <div className="prepare-beam" />
       </div>
       <div className="prepare-card glass">
