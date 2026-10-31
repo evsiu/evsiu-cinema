@@ -576,7 +576,7 @@ html.glass-lite .brand-tile.has-art {
 /* the logo reads as a white mark on any art; marks with their own plate keep their colours */
 .brand-tile.has-art .brand-logo:not(.logo-color),
 :root[data-theme='day'] .brand-tile.has-art .brand-logo:not(.logo-color) {
-  filter: brightness(0) invert(1) drop-shadow(0 2px 6px rgba(0, 0, 0, 0.55));
+  filter: brightness(0) invert(1) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.7)) drop-shadow(0 3px 12px rgba(0, 0, 0, 0.5));
 }
 :root[data-theme='day'] .brand-tile.has-art .brand-logo.art-text,
 :root[data-theme='day'] .brand-tile.has-art .brand-word {
@@ -592,7 +592,7 @@ html.glass-lite .brand-tile.has-art {
   content: '';
   position: absolute;
   inset: 0;
-  background: radial-gradient(ellipse 62% 50% at 50% 50%, rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0) 100%);
+  background: radial-gradient(ellipse 62% 50% at 50% 50%, rgba(0, 0, 0, 0.34), rgba(0, 0, 0, 0) 100%);
 }
 .brand-tile.brand-pixar.has-art .bt-sheen::after,
 .brand-tile.brand-ghibli.has-art .bt-sheen::after,
@@ -600,8 +600,15 @@ html.glass-lite .brand-tile.has-art {
 .brand-tile.brand-nickelodeon.has-art .bt-sheen::after,
 .brand-tile.brand-anime.has-art .bt-sheen::after,
 .brand-tile.brand-peacock.has-art .bt-sheen::after,
-.brand-tile.brand-paramountpics.has-art .bt-sheen::after {
-  background: radial-gradient(ellipse 66% 54% at 50% 50%, rgba(0, 0, 0, 0.42), rgba(0, 0, 0, 0) 100%);
+.brand-tile.brand-paramountpics.has-art .bt-sheen::after,
+.brand-tile.brand-hulu.has-art .bt-sheen::after,
+.brand-tile.brand-lionsgate.has-art .bt-sheen::after,
+.brand-tile.brand-starz.has-art .bt-sheen::after,
+.brand-tile.brand-amc.has-art .bt-sheen::after,
+.brand-tile.brand-showtime.has-art .bt-sheen::after,
+.brand-tile.brand-cartoonnetwork.has-art .bt-sheen::after,
+.brand-tile.brand-amblin.has-art .bt-sheen::after {
+  background: radial-gradient(ellipse 70% 58% at 50% 50%, rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0) 100%);
 }
 
 /* the badge / tagline start RIGHT of the Back button (they used to sit under it, so the page's name was unreadable) */
