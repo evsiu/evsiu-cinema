@@ -136,13 +136,18 @@ function Scene({ id }: { id: string }): ReactNode {
       return (
         <>
           <defs>
-            <Grad id={u('a')} stops={[[0, '#b20710'], [1, '#e50914']]} x2={1} y2={0} />
-            <Grad id={u('b')} stops={[[0, '#e50914'], [1, '#5a0408']]} />
+            <Radial id={u('g')} cx={0.5} cy={0.55} r={0.8} stops={[[0, '#4a0a10'], [0.6, '#16070a'], [1, '#050505']]} />
+            <linearGradient id={u('s')} x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0" stopColor="#e50914" stopOpacity="0" />
+              <stop offset="0.5" stopColor="#ff4d57" stopOpacity="0.95" />
+              <stop offset="1" stopColor="#e50914" stopOpacity="0" />
+            </linearGradient>
           </defs>
-          <rect width={W} height={H} fill="#080808" />
-          <path d="M70 -10C110 50 120 120 96 190h46C168 120 150 50 112 -10z" fill={`url(#${u('b')})`} opacity="0.9" />
-          <path d="M186 -10C150 60 150 120 176 190h-46C108 120 124 60 150 -10z" fill={`url(#${u('a')})`} opacity="0.55" />
-          <path d="M220 -10c40 60 44 120 20 200h44c20-80 10-140-22-200z" fill={`url(#${u('b')})`} opacity="0.7" />
+          <rect width={W} height={H} fill={`url(#${u('g')})`} />
+          {[44, 70, 96, 122, 148].map((y, i) => (
+            <rect key={y} x="-10" y={y} width={W + 20} height={i % 2 ? 2 : 3.5} fill={`url(#${u('s')})`} opacity={0.32 + (i % 3) * 0.14} />
+          ))}
+          <ellipse cx="160" cy="96" rx="130" ry="34" fill="#e50914" opacity="0.18" />
         </>
       );
     case 'max':
@@ -393,15 +398,13 @@ function Scene({ id }: { id: string }): ReactNode {
       return (
         <>
           <defs>
-            <Radial id={u('g')} stops={[[0, '#3a2a08'], [1, '#050403']]} />
-            <Grad id={u('f')} stops={[[0, '#f5d78b'], [1, '#8a6420']]} />
+            <Radial id={u('g')} cx={0.5} cy={0.45} r={0.8} stops={[[0, '#33260a'], [0.6, '#120d04'], [1, '#050403']]} />
           </defs>
           <rect width={W} height={H} fill={`url(#${u('g')})`} />
-          <circle cx="160" cy="90" r="74" fill="none" stroke={`url(#${u('f')})`} strokeWidth="5" />
-          <circle cx="160" cy="90" r="62" fill="none" stroke="#f5d78b" strokeWidth="1" opacity="0.6" />
-          {Array.from({ length: 6 }, (_, i) => (
-            <circle key={i} cx={160 + Math.cos((i / 6) * 6.283) * 38} cy={90 + Math.sin((i / 6) * 6.283) * 38} r="12" fill="#050403" stroke="#f5d78b" strokeWidth="1.4" opacity="0.9" />
+          {fan(160, 200, 24, -150, -30, 260).map(([x1, y1, x2, y2], i) => (
+            <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#f5d78b" strokeWidth="3" opacity={i % 2 ? 0.16 : 0.07} />
           ))}
+          <rect x="8" y="8" width={W - 16} height={H - 16} rx="4" fill="none" stroke="#f5d78b" strokeWidth="1" opacity="0.35" />
         </>
       );
     case 'illumination':
