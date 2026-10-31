@@ -536,6 +536,8 @@ export interface HomeData {
 /** GET /api/brands: signed proxy images for the brand shelf (shared/catalog/brands.ts holds the registry) */
 export interface BrandArt {
   logos: Record<string, ImageRef>;
+  /** a tile's own studio art (a file dropped into the BFF's brand-art folder), by brand id: a same-origin URL; absent = the drawn placeholder scene */
+  backgrounds?: Record<string, string>;
 }
 
 export interface ServicePage extends HomeData {

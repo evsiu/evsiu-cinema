@@ -126,4 +126,66 @@ export class TmdbLogos {
     for (const [k, v] of this.mem) if (now - v.at > (v.path ? TTL_HIT : TTL_MISS)) this.mem.delete(k);
     this.state.kvPrune(NS, now - TTL_HIT);
   }
+
+  // ---------- studio / network marks for the brand shelf ----------
+  // A brand that carries no fixed logo file is looked up once by its TMDB company / network id; the answer must name the
+  // house we asked for (a wrong id then shows the name in lettering, never another studio's mark). Kept 30 days (miss: 1 day).
+  private brandMem = new Map<string, { path: string | null; at: number }>();
+
+  brandLogo(kind: 'company' | 'network', id: number, _match?: string): string | undefined {
+    const key = `${kind}:${id}`;
+    const hit = this.brandMem.get(key) ?? this.loadBrand(key);
+    return hit?.path ?? undefined;
+  }
+
+  private loadBrand(key: string): { path: string | null; at: number } | undefined {
+    try {
+      const row = this.state.kvAll('brandlogo').find((r) => r.key === key);
+      if (!row) return undefined;
+      const v = { path: row.value === NONE ? null : row.value, at: row.at };
+      this.brandMem.set(key, v);
+      return v;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** resolve every missing brand logo (called when /api/brands is asked; 3 at a time, then the next request carries them) */
+  async resolveBrands(list: { kind: 'company' | 'network'; id: number; match: string }[], ms = 1500): Promise<void> {
+    if (!this.token) return;
+    const todo = list.filter((b) => {
+      const h = this.brandMem.get(`${b.kind}:${b.id}`) ?? this.loadBrand(`${b.kind}:${b.id}`);
+      return !h || Date.now() - h.at > (h.path ? TTL_HIT : 86_400_000);
+    });
+    if (!todo.length) return;
+    const work = (async () => {
+      for (let i = 0; i < todo.length; i += 3) await Promise.all(todo.slice(i, i + 3).map((b) => this.lookupBrand(b)));
+    })();
+    await Promise.race([work, new Promise((r) => setTimeout(r, ms))]);
+  }
+
+  private async lookupBrand(b: { kind: 'company' | 'network'; id: number; match: string }): Promise<void> {
+    const key = `${b.kind}:${b.id}`;
+    try {
+      const res = await this.fetchImpl(`${this.base}/${b.kind}/${b.id}`, { headers: { authorization: `Bearer ${this.token}`, accept: 'application/json' }, signal: AbortSignal.timeout(6000) });
+      if (res.status === 404) return this.rememberBrand(key, null);
+      if (!res.ok) return;
+      const j = (await res.json()) as { name?: string; logo_path?: string | null };
+      const okName = !!j.name && j.name.toLowerCase().includes(b.match.toLowerCase());
+      const okPath = !!j.logo_path && /^\/[A-Za-z0-9_-]+\.(png|jpg|webp)$/.test(j.logo_path);
+      this.rememberBrand(key, okName && okPath ? j.logo_path! : null);
+    } catch {
+      /* offline: next request */
+    }
+  }
+
+  private rememberBrand(key: string, path: string | null): void {
+    const at = Date.now();
+    this.brandMem.set(key, { path, at });
+    try {
+      this.state.kvPut('brandlogo', key, path ?? NONE, at);
+    } catch {
+      /* best effort */
+    }
+  }
 }

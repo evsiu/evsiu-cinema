@@ -3,6 +3,8 @@
 // their detail, curated titles matched by exact title + year), each lookup cached, and a per-row cache so Home's lazy
 // collection rows are served warm. Every path and param is checked against contracts/seerr-api.yml by
 // tests/contract/collections.test.ts.
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { SwrCache } from '../../shared/swr';
 import type { Candidate, MediaKind } from '../../shared/catalog/merge';
@@ -169,14 +171,34 @@ export function registerCollectionRoutes<S>(app: FastifyInstance, catalog: Colle
  * happens in the global onSend hook like any other image URL. Which tiles a profile sees is decided by the client from
  * the same registry (Kids: family houses only) and every title behind a tile still goes through the BFF's rating check.
  */
-export function registerBrandRoutes(app: FastifyInstance): void {
+export function registerBrandRoutes(app: FastifyInstance, resolver?: { brandLogo(kind: 'company' | 'network', id: number, match: string): string | undefined; resolveBrands(list: { kind: 'company' | 'network'; id: number; match: string }[], ms?: number): Promise<void> }, artDir?: string): void {
   app.get('/api/brands', async (_req, reply) => {
     const logos: Record<string, ImageRef> = {};
+    // brands with no fixed logo file: their TMDB company / network mark (first call waits ≤1.5 s, then it is remembered)
+    if (resolver) await resolver.resolveBrands(BRANDS.filter((b) => !b.logo && b.tmdb).map((b) => b.tmdb!));
     for (const b of BRANDS) {
-      const img = tmdbImg('w500', b.logo);
+      const file = b.logo ?? (b.tmdb && resolver ? resolver.brandLogo(b.tmdb.kind, b.tmdb.id, b.tmdb.match) : undefined);
+      const img = file ? tmdbImg('w500', file) : undefined;
       if (img) logos[b.id] = img;
     }
+    // the studio's own tile art: files named <brand id>.jpg|png|webp in the brand-art folder (see docs); the tile uses it instead of the drawn scene
+    const backgrounds: Record<string, string> = {};
+    if (artDir) for (const b of BRANDS) { const f = brandArtFile(artDir, b.id); if (f) backgrounds[b.id] = `/api/brandart/${b.id}`; }
     reply.header('cache-control', 'private, max-age=3600');
-    return { logos };
+    return { logos, backgrounds };
   });
+  app.get<{ Params: { id: string } }>('/api/brandart/:id', async (req, reply) => {
+    const f = artDir && BRANDS.some((b) => b.id === req.params.id) ? brandArtFile(artDir, req.params.id) : undefined;
+    if (!f) return reply.code(404).send({ error: 'No art for this tile' });
+    return reply.header('content-type', f.type).header('cache-control', 'public, max-age=3600').send(readFileSync(f.path));
+  });
+}
+
+const ART_TYPES: Record<string, string> = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
+function brandArtFile(dir: string, id: string): { path: string; type: string } | undefined {
+  for (const ext of Object.keys(ART_TYPES)) {
+    const path = join(dir, `${id}.${ext}`);
+    if (existsSync(path)) return { path, type: ART_TYPES[ext]! };
+  }
+  return undefined;
 }

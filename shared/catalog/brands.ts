@@ -34,8 +34,10 @@ export interface BrandDef {
   label: string;
   tagline: string;
   kind: BrandKind;
-  /** TMDB logo file ("/abc.png"), as published for the studio / network */
-  logo: string;
+  /** TMDB logo file ("/abc.png"), as published for the studio / network (absent: the BFF looks it up from `tmdb`; none found → the name in the brand's lettering) */
+  logo?: string;
+  /** where the BFF finds the logo when `logo` is not set: a TMDB company / network id, and a word the returned name must contain (a wrong id never shows another house's mark) */
+  tmdb?: { kind: 'company' | 'network'; id: number; match: string };
   /** a streaming service's own page rows come first */
   service?: ServiceId;
   /** collection ids, in page order (the first one gives the hero) */
@@ -80,6 +82,52 @@ export const BRANDS: readonly BrandDef[] = [
     look: { accent: '#f4f4f0', deep: '#0e0e0e', motif: 'grain', align: 'left', lettering: 'mono' } },
   { id: 'blumhouse', label: 'Blumhouse', tagline: 'Small budgets, big screams', kind: 'studio', logo: '/rzKluDcRkIwHZK2pHsiT667A2Kw.png', collections: ['blumhouse'],
     look: { accent: '#ff4d4d', deep: '#140304', motif: 'dread', align: 'left', lettering: 'condensed' } },
+  { id: 'warner', label: 'Warner Bros.', tagline: 'A century of the movies', kind: 'studio', tmdb: { kind: 'company', id: 174, match: 'warner' }, collections: ['warner'],
+    look: { accent: '#e0b34a', deep: '#04122e', motif: 'stars', align: 'left', lettering: 'serif' } },
+  { id: 'universal', label: 'Universal', tagline: 'The world’s oldest studio, still turning', kind: 'studio', tmdb: { kind: 'company', id: 33, match: 'universal' }, collections: ['universal'],
+    look: { accent: '#5b8cff', deep: '#050f33', motif: 'stars', align: 'center', lettering: 'jost' } },
+  { id: 'paramountpics', label: 'Paramount Pictures', tagline: 'Over a hundred years under one mountain', kind: 'studio', tmdb: { kind: 'company', id: 4, match: 'paramount' }, collections: ['paramount-pictures'],
+    look: { accent: '#ffe9a8', deep: '#0a0b2e', motif: 'peaks', align: 'center', lettering: 'serif' } },
+  { id: 'sony', label: 'Sony Pictures', tagline: 'Columbia, TriStar, Screen Gems and Animation', kind: 'studio', tmdb: { kind: 'company', id: 5, match: 'columbia' }, collections: ['sony'],
+    look: { accent: '#a97bff', deep: '#0d0a3a', motif: 'plain', align: 'left', lettering: 'plex' } },
+  { id: 'fox', label: '20th Century', tagline: 'Fanfare, searchlights, then the film', kind: 'studio', tmdb: { kind: 'company', id: 127928, match: '20th century' }, collections: ['fox'],
+    look: { accent: '#ffd877', deep: '#030a22', motif: 'plain', align: 'center', lettering: 'serif' } },
+  { id: 'searchlight', label: 'Searchlight', tagline: 'Character-driven, award-hungry', kind: 'studio', tmdb: { kind: 'company', id: 43, match: 'searchlight' }, collections: ['searchlight'],
+    look: { accent: '#ffd27a', deep: '#120c04', motif: 'plain', align: 'left', lettering: 'serif' } },
+  { id: 'lionsgate', label: 'Lionsgate', tagline: 'Bold, mid-budget, franchise-making', kind: 'studio', tmdb: { kind: 'company', id: 1632, match: 'lionsgate' }, collections: ['lionsgate'],
+    look: { accent: '#f5d78b', deep: '#060505', motif: 'plain', align: 'left', lettering: 'condensed' } },
+  { id: 'mgm', label: 'MGM', tagline: 'Ars gratia artis', kind: 'studio', tmdb: { kind: 'company', id: 21, match: 'metro' }, collections: ['mgm'],
+    look: { accent: '#f5d78b', deep: '#0b0804', motif: 'plain', align: 'center', lettering: 'serif' } },
+  { id: 'illumination', label: 'Illumination', tagline: 'Big laughs, little yellow helpers', kind: 'studio', tmdb: { kind: 'company', id: 6704, match: 'illumination' }, collections: ['illumination'], kids: true,
+    look: { accent: '#ffe93a', deep: '#5a2a00', motif: 'plain', align: 'center', lettering: 'jost' } },
+  { id: 'neon', label: 'NEON', tagline: 'Festival darlings and bold debuts', kind: 'studio', tmdb: { kind: 'company', id: 93177, match: 'neon' }, collections: ['neon'],
+    look: { accent: '#ff2e93', deep: '#07040d', motif: 'plain', align: 'left', lettering: 'mono' } },
+  { id: 'amblin', label: 'Amblin', tagline: 'Wonder, with a bike silhouette', kind: 'studio', tmdb: { kind: 'company', id: 56, match: 'amblin' }, collections: ['amblin'], kids: true,
+    look: { accent: '#ffb066', deep: '#1d1450', motif: 'moon', align: 'center', lettering: 'jost' } },
+  { id: 'laika', label: 'Laika', tagline: 'Stop-motion, stitched by hand', kind: 'studio', tmdb: { kind: 'company', id: 11537, match: 'laika' }, collections: ['laika'], kids: true,
+    look: { accent: '#ff9a52', deep: '#0b3d44', motif: 'plain', align: 'left', lettering: 'serif' } },
+  { id: 'legendary', label: 'Legendary', tagline: 'Epic scale, monsters included', kind: 'studio', tmdb: { kind: 'company', id: 923, match: 'legendary' }, collections: ['legendary'],
+    look: { accent: '#ffd27a', deep: '#0b0804', motif: 'plain', align: 'left', lettering: 'condensed' } },
+  { id: 'focus', label: 'Focus Features', tagline: 'Cinema for the curious', kind: 'studio', tmdb: { kind: 'company', id: 10146, match: 'focus' }, collections: ['focus'],
+    look: { accent: '#a8c8ff', deep: '#0e131c', motif: 'plain', align: 'left', lettering: 'serif' } },
+  { id: 'fx', label: 'FX', tagline: 'Fearless television', kind: 'service', tmdb: { kind: 'network', id: 88, match: 'fx' }, collections: ['fx'],
+    look: { accent: '#ff6a1a', deep: '#0a0a0c', motif: 'plain', align: 'left', lettering: 'condensed' } },
+  { id: 'amc', label: 'AMC', tagline: 'Prestige on cable', kind: 'service', tmdb: { kind: 'network', id: 174, match: 'amc' }, collections: ['amc'],
+    look: { accent: '#ff5468', deep: '#14040a', motif: 'plain', align: 'left', lettering: 'plex' } },
+  { id: 'showtime', label: 'Showtime', tagline: 'Dark, daring, serialized', kind: 'service', tmdb: { kind: 'network', id: 67, match: 'showtime' }, collections: ['showtime'],
+    look: { accent: '#ff5468', deep: '#14020a', motif: 'static', align: 'left', lettering: 'plex' } },
+  { id: 'starz', label: 'Starz', tagline: 'Bold stories, big swings', kind: 'service', tmdb: { kind: 'network', id: 318, match: 'starz' }, collections: ['starz'],
+    look: { accent: '#e8c35a', deep: '#07070a', motif: 'plain', align: 'left', lettering: 'plex' } },
+  { id: 'bbc', label: 'BBC', tagline: 'British television at its best', kind: 'service', tmdb: { kind: 'network', id: 4, match: 'bbc' }, collections: ['bbc'],
+    look: { accent: '#d8d8de', deep: '#0b0b0d', motif: 'plain', align: 'left', lettering: 'plex' } },
+  { id: 'adultswim', label: 'Adult Swim', tagline: 'Late-night weird, in cartoon form', kind: 'service', tmdb: { kind: 'network', id: 80, match: 'adult swim' }, collections: ['adult-swim'],
+    look: { accent: '#ffffff', deep: '#000000', motif: 'static', align: 'left', lettering: 'mono' } },
+  { id: 'nickelodeon', label: 'Nickelodeon', tagline: 'Kids first, always a little slimy', kind: 'service', tmdb: { kind: 'network', id: 13, match: 'nickelodeon' }, collections: ['nickelodeon'], kids: true,
+    look: { accent: '#ff9a1a', deep: '#e85d00', motif: 'plain', align: 'center', lettering: 'jost' } },
+  { id: 'cartoonnetwork', label: 'Cartoon Network', tagline: 'Saturday morning, any day', kind: 'service', tmdb: { kind: 'network', id: 56, match: 'cartoon network' }, collections: ['cartoon-network'], kids: true,
+    look: { accent: '#ffe500', deep: '#000000', motif: 'plain', align: 'left', lettering: 'plex' } },
+  { id: 'anime', label: 'Anime', tagline: 'Series and films, subbed or dubbed', kind: 'franchise', collections: ['anime', 'anime-action', 'anime-fantasy', 'anime-slice'],
+    look: { accent: '#ff9a8a', deep: '#3a0e3a', motif: 'plain', align: 'center', lettering: 'jost' } },
 ];
 
 export const brandById = (id: string): BrandDef | undefined => BRANDS.find((b) => b.id === id);
@@ -164,7 +212,8 @@ export function validateBrands(): string[] {
     if (ids.has(b.id)) errs.push(`duplicate brand ${b.id}`);
     ids.add(b.id);
     if (b.id === 'season') errs.push('"season" is reserved for the seasonal tile');
-    if (!/^\/[A-Za-z0-9_-]+\.(png|jpg|svg|webp)$/.test(b.logo)) errs.push(`${b.id}: bad logo path ${b.logo}`);
+    if (b.logo && !/^\/[A-Za-z0-9_-]+\.(png|jpg|svg|webp)$/.test(b.logo)) errs.push(`${b.id}: bad logo path ${b.logo}`);
+    if (b.tmdb && (!(b.tmdb.id > 0) || !b.tmdb.match)) errs.push(`${b.id}: bad tmdb lookup`);
     for (const c of b.collections) if (!collectionById(c)) errs.push(`${b.id}: unknown collection ${c}`);
     if (!b.service && !b.collections.length) errs.push(`${b.id}: no service and no collections`);
     if (b.kids && b.collections.some((c) => collectionById(c) && !collectionById(c)!.kids) && !b.service) {

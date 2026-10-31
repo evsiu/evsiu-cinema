@@ -642,6 +642,59 @@ m;The King's Speech;2010;R;118;Drama/History;en
 m;Million Dollar Baby;2004;PG-13;132;Drama;en
 m;A Beautiful Mind;2001;PG-13;135;Drama/Romance;en
 m;Chicago;2002;PG-13;113;Comedy/Crime/Music;en
+m;Dune;2021;PG-13;155;Sci-Fi/Adventure;en
+m;Despicable Me;2010;PG;95;Animation/Family/Comedy;en
+m;Men in Black;1997;PG-13;98;Action/Comedy/Sci-Fi;en
+m;Zombieland;2009;R;88;Comedy/Horror;en
+m;Bad Boys;1995;R;119;Action/Comedy/Crime;en
+m;Avatar;2009;PG-13;162;Sci-Fi/Adventure/Action;en
+m;Deadpool;2016;R;108;Action/Comedy;en
+m;Juno;2007;PG-13;96;Comedy/Drama;en
+m;Saw;2004;R;103;Horror/Thriller;en
+m;Minions;2015;PG;91;Animation/Family/Comedy;en
+m;The Super Mario Bros. Movie;2023;PG;92;Animation/Family/Comedy/Adventure;en
+m;Sing;2016;PG;108;Animation/Family/Comedy/Music;en
+m;The Secret Life of Pets;2016;PG;87;Animation/Family/Comedy;en
+m;The Lorax;2012;PG;86;Animation/Family/Comedy;en
+m;Gremlins;1984;PG;106;Comedy/Horror/Fantasy;en
+m;The Goonies;1985;PG;114;Adventure/Comedy/Family;en
+m;Kubo and the Two Strings;2016;PG;101;Animation/Family/Fantasy/Adventure;en
+m;Missing Link;2019;PG;95;Animation/Family/Comedy/Adventure;en
+m;The Boxtrolls;2014;PG;96;Animation/Family/Comedy/Fantasy;en
+m;Godzilla;2014;PG-13;123;Action/Sci-Fi/Adventure;en
+m;Pacific Rim;2013;PG-13;131;Action/Sci-Fi/Adventure;en
+m;Kong: Skull Island;2017;PG-13;118;Action/Adventure/Fantasy;en
+m;300;2006;R;117;Action/Fantasy/War;en
+m;Lost in Translation;2003;R;102;Drama/Comedy/Romance;en
+m;Atonement;2007;R;123;Drama/Romance/War;en
+s;Fargo;2014;TV-MA;55;Crime/Drama;en
+s;American Horror Story;2011;TV-MA;45;Horror/Drama;en
+s;Atlanta;2016;TV-MA;30;Comedy/Drama;en
+s;The Shield;2002;TV-MA;45;Crime/Drama;en
+s;Mad Men;2007;TV-14;47;Drama;en
+s;The Walking Dead;2010;TV-MA;44;Horror/Drama;en
+s;Dexter;2006;TV-MA;53;Crime/Drama;en
+s;Homeland;2011;TV-MA;55;Drama/Thriller;en
+s;Billions;2016;TV-MA;60;Drama;en
+s;Shameless;2011;TV-MA;55;Comedy/Drama;en
+s;Outlander;2014;TV-MA;60;Drama/Fantasy;en
+s;Spartacus;2010;TV-MA;55;Action/Drama;en
+s;Power;2014;TV-MA;55;Crime/Drama;en
+s;Black Sails;2014;TV-MA;55;Drama/Adventure;en
+s;Planet Earth;2006;TV-PG;50;Documentary;en
+s;Rick and Morty;2013;TV-MA;23;Animation/Comedy/Sci-Fi;en
+s;Aqua Teen Hunger Force;2000;TV-14;12;Animation/Comedy;en
+s;The Venture Bros.;2003;TV-14;23;Animation/Comedy/Action;en
+s;Samurai Jack;2001;TV-Y7;23;Animation/Action/Adventure;en
+s;Robot Chicken;2005;TV-MA;12;Animation/Comedy;en
+s;SpongeBob SquarePants;1999;TV-Y7;23;Animation/Comedy/Family;en
+s;Rugrats;1991;TV-Y;23;Animation/Family/Comedy;en
+s;Hey Arnold!;1996;TV-Y7;23;Animation/Family/Comedy;en
+s;The Fairly OddParents;2001;TV-Y7;23;Animation/Family/Comedy;en
+s;Adventure Time;2010;TV-PG;11;Animation/Adventure/Comedy;en
+s;Steven Universe;2013;TV-Y7;11;Animation/Family/Fantasy;en
+s;Dexter's Laboratory;1996;TV-Y7;23;Animation/Comedy/Family;en
+s;Courage the Cowardly Dog;1999;TV-Y7;23;Animation/Comedy/Family;en
 `;
 
 const LISTS = `
@@ -766,6 +819,27 @@ disney-animation: Frozen | Moana | Encanto | The Lion King | Zootopia | Tangled 
 dreamworks: Shrek | Shrek 2 | How to Train Your Dragon | Kung Fu Panda | The Wild Robot | Madagascar | Puss in Boots: The Last Wish
 hbo-prestige: The Sopranos | The Wire | Succession | Game of Thrones | Chernobyl | The Last of Us | Six Feet Under | True Detective | Band of Brothers | The White Lotus | Barry
 neon: Parasite | Anora | Portrait of a Lady on Fire | I, Tonya | Longlegs | Triangle of Sadness | Anatomy of a Fall | Titane
+warner: The Dark Knight | Inception | The Matrix | Harry Potter and the Philosopher's Stone | Gravity | Joker | Barbie | Dune
+universal: Jurassic Park | Back to the Future | Jaws | E.T. the Extra-Terrestrial | Oppenheimer | Schindler's List | Despicable Me
+paramount-pictures: Titanic | Forrest Gump | The Godfather | Top Gun | Mission: Impossible | Dune
+sony: Spider-Man: Into the Spider-Verse | Men in Black | Ghostbusters | Zombieland | Bad Boys | Little Miss Sunshine
+fox: Avatar | Die Hard | Alien | Home Alone | Deadpool | Titanic
+searchlight: Slumdog Millionaire | Birdman or (The Unexpected Virtue of Ignorance) | The Shape of Water | Juno | Little Miss Sunshine
+lionsgate: John Wick | The Hunger Games | Saw | La La Land | Dune
+mgm: Rocky | Skyfall | The Silence of the Lambs | Gladiator | Pulp Fiction
+illumination: Despicable Me | Minions | The Super Mario Bros. Movie | Sing | The Secret Life of Pets | The Lorax
+amblin: E.T. the Extra-Terrestrial | Jurassic Park | Back to the Future | Gremlins | The Goonies
+laika: Coraline | ParaNorman | Kubo and the Two Strings | Missing Link | The Boxtrolls
+legendary: Godzilla | Pacific Rim | Dune | Kong: Skull Island | 300 | Inception
+focus: Brokeback Mountain | Lost in Translation | Pride & Prejudice | Atonement | Eternal Sunshine of the Spotless Mind | Coraline
+fx: Fargo#s | The Bear | American Horror Story | Atlanta | The Shield
+amc: Breaking Bad | Mad Men | The Walking Dead | Better Call Saul
+showtime: Dexter | Homeland | Billions | Shameless | Yellowjackets
+starz: Outlander | Spartacus | Power | Black Sails
+bbc: Doctor Who | Sherlock | Planet Earth | Peaky Blinders | Fleabag | Line of Duty
+adult-swim: Rick and Morty | Aqua Teen Hunger Force | The Venture Bros. | Samurai Jack | Robot Chicken
+nickelodeon: SpongeBob SquarePants | Avatar: The Last Airbender | Rugrats | Hey Arnold! | The Fairly OddParents
+cartoon-network: Adventure Time | Steven Universe | Dexter's Laboratory | Courage the Cowardly Dog | Samurai Jack
 `;
 
 export type SnapshotRow = readonly [kind: 'm' | 's', title: string, year: number, cert: string, runtime: number, genres: string, lang: string, flags?: string];

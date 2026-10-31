@@ -61,6 +61,16 @@ export function warmConfigFromEnv(env: NodeJS.ProcessEnv = process.env): WarmCon
   };
 }
 
+/** the share of the (already capped) ingest prior a "play now" answer may rely on before anything is measured */
+export const PROVISIONAL_PRIOR_SHARE = 0.5;
+
+/** a plan made from the prior alone: only a "plays now at full quality" verdict is returned (otherwise null = keep measuring) */
+export function provisionalPlay(priorMbps: number | undefined, planFor: (rIngest: number | undefined) => PlanDecision): PlanDecision | null {
+  if (!priorMbps || !(priorMbps > 0)) return null;
+  const p = planFor(priorMbps * PROVISIONAL_PRIOR_SHARE);
+  return p.mode === 'now' ? p : null;
+}
+
 export type WarmState = 'local' | 'queued' | 'warming' | 'done' | 'error' | 'cancelled';
 
 export interface WarmJobInput {
@@ -337,18 +347,23 @@ export class Warmer {
     const j = this.jobs.get(id);
     if (!j) return undefined;
     const warmed = j.offset - j.startByte;
-    const prior = this.recent && this.now() - this.recent.at < 10 * 60_000 ? this.recent.mbps : undefined;
+    const prior = this.recent && this.now() - this.recent.at < 30 * 60_000 ? this.recent.mbps : undefined;
     // with the head already local there is time to measure while playing: plan at once from the model's prior
     const modelPrior = j.input.localBytes ? this.cfg.priorMbps : undefined;
     const ingest = j.state === 'local' ? undefined : j.est.count >= 2 || j.state === 'done' ? j.est.mbps ?? undefined : prior ?? modelPrior;
     const measuring = j.state !== 'local' && j.state !== 'done' && ingest === undefined;
-    const plan = measuring
-      ? null
-      : planStart({
-          rIngest: j.state === 'done' ? undefined : ingest, rClient: j.input.rClient, capMbps: j.input.capMbps, bins: j.bins, binSec: this.cfg.binSec, avgMbps: j.input.avgMbps,
-          durationSec: j.input.durationSec, startSec: j.input.startSec, serverCacheBytes: this.cfg.cacheMaxBytes, clientBufferBytes: j.input.clientBufferBytes,
-          localBytes: j.input.localBytes,
-        });
+    const planFor = (rIngest: number | undefined) =>
+      planStart({
+        rIngest, rClient: j.input.rClient, capMbps: j.input.capMbps, bins: j.bins, binSec: this.cfg.binSec, avgMbps: j.input.avgMbps,
+        durationSec: j.input.durationSec, startSec: j.input.startSec, serverCacheBytes: this.cfg.cacheMaxBytes, clientBufferBytes: j.input.clientBufferBytes,
+        localBytes: j.input.localBytes,
+      });
+    // Until the first two reads have been timed (a cold first byte from Usenet is 1.3-3 s) there is no measurement, and the
+    // player used to sit on "Checking…" for all of it. A film that plays fine at HALF the capped prior rate (a normal 1080p
+    // remux or WEB-DL) needs no head start whatever the real rate turns out to be, so that answer is final now; anything
+    // heavier keeps waiting for the real measurement exactly as before.
+    const provisional = measuring ? provisionalPlay(this.cfg.priorMbps, planFor) : null;
+    const plan = measuring ? provisional : planFor(j.state === 'done' ? undefined : ingest);
     // the countdown is bytes in the cache vs bytes the plan needs (ingest-limited); a client-limited plan is a time wait
     const needBytes = plan && plan.bottleneck === 'ingest' ? plan.headBytes : 0;
     // what the warmer itself has read beyond the local head is what counts against the plan's head start

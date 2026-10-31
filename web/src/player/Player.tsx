@@ -877,7 +877,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
       startGateAt.current ??= Date.now();
       if (ahead < 6 && Date.now() - startGateAt.current < 5000 && !(el.duration && el.duration - el.currentTime < 8)) {
         clearTimeout(startGateTimer.current);
-        startGateTimer.current = setTimeout(() => ensureRef.current('start-gate'), 250);
+        startGateTimer.current = setTimeout(() => ensureRef.current('start-gate'), 100);
         return;
       }
     }
@@ -1628,9 +1628,9 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
         if (v.paused) void resumeMain();
         return;
       }
-      setTimeout(tick, 250);
+      setTimeout(tick, 100);
     };
-    setTimeout(tick, 400);
+    setTimeout(tick, 150);
   };
   const switchAudio = async (index: number) => {
     closeSoon();

@@ -1,7 +1,7 @@
 // The brand shelf (Home, under the hero) and the brand pages (/brand/:id).
 //
-// A Disney+-style row of frosted-glass tiles — the in-season tile first (an illustrated scene), then
-// the houses and services, each with its own logo in its own colours on a tinted glass tile — and a page per tile that keeps the Apple TV frame (hero, rows,
+// A Disney+-style row of tiles — the in-season tile first (an illustrated scene), then
+// the houses and services, each with its own logo over art drawn in that house's own visual language (BrandScene), finished with a glass rim and sheen — and a page per tile that keeps the Apple TV frame (hero, rows,
 // glass capsules) but dresses it differently: a tinted wash, a motif, the brand's lettering. Registry and art sources:
 // shared/catalog/brands.ts; the artwork itself arrives from GET /api/brands (signed proxy URLs).
 import { useEffect, useMemo, useState } from 'react';
@@ -13,6 +13,7 @@ import { Focusable, FocusSection } from '../nav/spatial';
 import { Art, sizedUrl } from './art';
 import { SeasonOrnament, useCollectionsDate, useSeasonalOn } from './SeasonalDecor';
 import { SeasonScene } from './SeasonScene';
+import { BrandScene } from './BrandScene';
 
 // ---------- artwork (one fetch per session; absent in sources without it → wordmarks and plain glass) ----------
 
@@ -130,13 +131,14 @@ function BrandTileView({ brand, art, focusKey }: { brand: BrandDef; art: BrandAr
     <Focusable
       as="div"
       focusKey={focusKey}
-      className={`brand-tile brand-${brand.id} bm-${brand.look.motif}`}
+      className={`brand-tile has-art brand-${brand.id} bm-${brand.look.motif}`}
       style={styleOf(brand)}
       onEnter={() => nav(`/brand/${brand.id}`)}
       label={brand.label}
       testId={`brand-tile-${brand.id}`}
     >
-      <span className="bt-motif" aria-hidden="true" />
+      {art?.backgrounds?.[brand.id] ? <img className="bt-art bt-art-img" src={art.backgrounds[brand.id]} alt="" decoding="async" /> : <BrandScene id={brand.id} className="bt-art" />}
+      <span className="bt-sheen" aria-hidden="true" />
       <BrandMark brand={brand} image={art?.logos[brand.id]} className="bt-mark" />
     </Focusable>
   );

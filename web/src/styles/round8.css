@@ -804,3 +804,7 @@ html.kbd .vp-skip.is-focused {
 .stack-health li em { opacity: .5; font-style: normal; font-variant-numeric: tabular-nums; }
 .stack-health h3 .ok { color: #3ddc84; font-size: .7em; margin-left: .6rem; }
 .stack-health h3 .bad { color: #ff5a4a; font-size: .7em; margin-left: .6rem; }
+
+/* a tile page's search band is its own band under the hero, like the Movies / Shows bar: the rows start BELOW it
+   (they used to keep the hero overlap margin and slid up underneath the capsule) */
+.catalog .find-band + .rows { margin-top: 0; }
