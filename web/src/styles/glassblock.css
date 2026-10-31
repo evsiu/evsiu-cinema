@@ -34,29 +34,6 @@ html[data-gb='on'] {
   --gb-grid: linear-gradient(var(--gb-seam) 1px, transparent 1px) 0 0 / var(--gb-cell) var(--gb-cell), linear-gradient(90deg, var(--gb-seam) 1px, transparent 1px) 0 0 / var(--gb-cell) var(--gb-cell);
 }
 
-/* ---------- surfaces: a faint block grid + relief laid over the existing glass, under its content ---------- */
-html[data-gb='on']:not(.glass-lite) .prepare-card.glass { isolation: isolate; }
-html[data-gb='on']:not(.glass-lite) .prepare-card.glass::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  pointer-events: none;
-  background: var(--gb-grid), var(--gb-relief), var(--gb-face);
-  opacity: 0.9;
-}
-/* the Preparing card is the showpiece: the wall of blocks and a warm light wash read strongest beside the poster and fade out behind the text */
-html[data-gb='on']:not(.glass-lite) .prepare-card.glass::after {
-  --gb-cell: 64px;
-  opacity: 1;
-  background: var(--gb-grid), var(--gb-relief), radial-gradient(70% 90% at 14% 50%, rgba(var(--gb-glow), 0.34), transparent 70%), var(--gb-face);
-  -webkit-mask-image: radial-gradient(110% 130% at 0% 50%, #000 0%, rgba(0, 0, 0, 0.7) 38%, rgba(0, 0, 0, 0.16) 72%, transparent 100%);
-  mask-image: radial-gradient(110% 130% at 0% 50%, #000 0%, rgba(0, 0, 0, 0.7) 38%, rgba(0, 0, 0, 0.16) 72%, transparent 100%);
-}
-html[data-gb='on'] .prepare-card.glass { --gb-seam: rgba(4, 5, 9, 0.7); --gb-line-a: rgba(255, 255, 255, 0.11); --gb-line-b: rgba(255, 255, 255, 0.07); }
-:root[data-theme='day'][data-gb='on'] .prepare-card.glass { --gb-seam: rgba(36, 52, 78, 0.34); --gb-line-a: rgba(40, 70, 110, 0.13); }
-
 /* ---------- the stamp logo cast in a glass block (top bar) ---------- */
 html[data-gb='on'] .brand-seal {
   position: relative;
@@ -89,23 +66,10 @@ html[data-gb='on'] .prepare-steps li::before { height: 3px; border-radius: 2px; 
 /* ---------- the poster's halo behaves like light from inside a block (static: the halo already breathes) ---------- */
 html[data-gb='on'] .prepare-halo { background: radial-gradient(closest-side, rgba(var(--gb-glow), 0.5), rgba(var(--gb-glow), 0) 72%); }
 
-@media (prefers-contrast: more) { html[data-gb='on'] .prepare-card.glass::after { display: none; } }
-
-/* ---------- the Preparing card is a building lighting up: one floor per step, from the ground, amber from inside ---------- */
-@property --gb-p { syntax: '<percentage>'; inherits: true; initial-value: 0%; }
-html[data-gb='on']:not(.glass-lite) .prepare-card.glass { --gb-p: 0%; transition: --gb-p 0.6s cubic-bezier(0.3, 0.7, 0.2, 1); }
-html[data-gb='on']:not(.glass-lite) .prepare[data-lit='1'] .prepare-card.glass { --gb-p: 16.67%; }
-html[data-gb='on']:not(.glass-lite) .prepare[data-lit='2'] .prepare-card.glass { --gb-p: 33.33%; }
-html[data-gb='on']:not(.glass-lite) .prepare[data-lit='3'] .prepare-card.glass { --gb-p: 50%; }
-html[data-gb='on']:not(.glass-lite) .prepare[data-lit='4'] .prepare-card.glass { --gb-p: 66.67%; }
-html[data-gb='on']:not(.glass-lite) .prepare[data-lit='5'] .prepare-card.glass { --gb-p: 83.33%; }
-html[data-gb='on']:not(.glass-lite) .prepare[data-lit='6'] .prepare-card.glass { --gb-p: 100%; }
-html[data-gb='on']:not(.glass-lite) .prepare-card.glass::after {
-  background:
-    linear-gradient(0deg, rgba(var(--gb-glow), 0.2) 0 var(--gb-p), transparent var(--gb-p)),
-    linear-gradient(0deg, var(--gb-seam) 1px, transparent 1px) 0 0 / 100% 16.667%,
-    var(--gb-grid), var(--gb-relief), radial-gradient(70% 90% at 14% 50%, rgba(var(--gb-glow), 0.3), transparent 70%), var(--gb-face);
-}
+/* ---------- the Preparing screen: a wall of glass blocks (TileWall, one canvas) lights with the real progress, then clears to the picture ---------- */
+.tile-wall { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; display: none; }
+html[data-gb='on'] .tile-wall { display: block; }
+@media (prefers-contrast: more) { html[data-gb='on'] .tile-wall { opacity: 0.5; } }
 
 /* ---------- posters while they load: a hard block mosaic (the blurhash drawn 8 x 12), then the picture steps in over it ---------- */
 html[data-gb='on'] .art-loading, html[data-gb='on'] .art-resolve { image-rendering: pixelated; }
@@ -119,5 +83,4 @@ html[data-gb='on'] .skeleton::after { content: ''; position: absolute; inset: 0;
 
 @media (prefers-reduced-motion: reduce) {
   html[data-gb='on'] .art-resolve, html[data-gb='on'] .skeleton::after { animation: none; }
-  html[data-gb='on']:not(.glass-lite) .prepare-card.glass { transition: none; }
 }

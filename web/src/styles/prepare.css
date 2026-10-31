@@ -54,3 +54,8 @@
   .prepare-actions { justify-content: center; }
 }
 @media (prefers-reduced-motion: reduce) { .prepare-bg .art, .prepare-beam, .prepare-halo, .prepare-poster, .prepare-sheen, .prepare-steps li.active .step-mark { animation: none !important; } }
+
+/* ready: the glass wall clears to the picture (TileWall), then the screen lets go to the player */
+.prepare.leaving { z-index: 40; pointer-events: none; }
+.prepare.leaving.cleared { animation: prep-leave 0.36s ease-out forwards; }
+@keyframes prep-leave { to { opacity: 0; } }

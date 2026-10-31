@@ -87,6 +87,7 @@ export default function PlayerPage() {
     return () => clearTimeout(t);
   }, [phase, error]); // eslint-disable-line react-hooks/exhaustive-deps
   const [events, setEvents] = useState<PrepareEvent[]>([]);
+  const [reveal, setReveal] = useState(false);
   const [stamps, setStamps] = useState<Stamped[]>([]);
   const [warm, setWarm] = useState<WarmInfo | null>(null);
   const [bufferLeft, setBufferLeft] = useState(0);
@@ -246,6 +247,7 @@ export default function PlayerPage() {
     let alive = true;
     setPhase('loading');
     setEvents([]);
+    setReveal(false);
     setStamps([]);
     setWarm(null);
     (async () => {
@@ -278,6 +280,9 @@ export default function PlayerPage() {
           });
           if (e.step === 'ready') {
             invalidateTitles();
+            // the glass wall clears to the picture before the player takes over (see TileWall)
+            if (document.documentElement.dataset.gb === 'on') setReveal(true);
+            setTimeout(() => alive && setReveal(false), 5000); // fallback; PrepareView lets go itself once the wall has cleared
             setTimeout(() => alive && begin(), 400);
           }
           if (e.step === 'failed') {
@@ -352,8 +357,10 @@ export default function PlayerPage() {
           <GlassLoader size={72} label="Loading" />
         </div>
       )}
-      {phase === 'preparing' && title && (
+      {(phase === 'preparing' || reveal) && title && (
         <PrepareView
+          leaving={phase !== 'preparing'}
+          onCleared={() => setTimeout(() => setReveal(false), 380)}
           title={title}
           episodeLabel={(() => {
             const ep = episodeId ? title.seasons?.flatMap((x) => x.episodes).find((e) => e.id === episodeId) : undefined;

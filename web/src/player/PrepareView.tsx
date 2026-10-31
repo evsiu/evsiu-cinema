@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { prepareVerdict, type Stamped } from '../../../shared/prepare-budget';
+import { prepareProgress } from '../../../shared/prepare-progress';
 import { fmtBytes, fmtElapsed, fmtEta, fmtSpeed, measure, type Measure } from '../../../shared/prepare-eta';
 import type { PrepareEvent, PrepareStep, TitleDetail } from '../../../shared/types';
 import { Icon } from '../components/Icon';
 import { Art } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
+import { TileWall } from './TileWall';
 
 // evsiu Media streams from Usenet: nothing here says "download".
 const STEPS: { step: PrepareStep; label: string }[] = [
@@ -16,6 +18,10 @@ const STEPS: { step: PrepareStep; label: string }[] = [
   { step: 'ready', label: 'Ready to play' },
 ];
 interface Props {
+  /** the title is ready and the player is taking over: the wall clears to the picture, then this fades out */
+  leaving?: boolean;
+  /** the wall has cleared to the picture: the screen can let go */
+  onCleared?: () => void;
   title: TitleDetail;
   /** "S1 · E3  Name" when it is one episode that is being fetched */
   episodeLabel?: string;
@@ -32,8 +38,9 @@ interface Props {
  * and — only while a release is actually loading — real bytes, speed and a time left worked out from that speed (shared/prepare-eta.ts).
  * Before and after that there is no measurable progress, so there is no percentage: a moving bar and the elapsed time instead.
  */
-export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNotify }: Props) {
+export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNotify, leaving, onCleared }: Props) {
   useInitialFocus('PREP-notify', []);
+  const [cleared, setCleared] = useState(false);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
@@ -59,14 +66,17 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   if (fresh.measured && (!held.current || fresh.fraction >= held.current.fraction)) held.current = fresh;
   let m: Measure = held.current ?? fresh;
   if (held.current && activeIdx >= idx('mounted')) m = { ...held.current, fraction: 1, doneBytes: held.current.sizeBytes, leftBytes: 0, etaSec: 0, speedBps: undefined };
+  const isReady = last?.step === 'ready';
+  const progress = prepareProgress({ stepIdx: activeIdx, measured: m.measured && activeIdx === idx('found') ? m.fraction : undefined, ready: isReady });
   const verdict = prepareVerdict(stampList, now);
   const waiting = verdict.state !== 'ok';
   const kicker = verdict.state === 'stuck' ? 'Waiting on your NAS' : verdict.state === 'slow' ? 'Taking longer than usual' : episodeLabel ? 'Getting your episode' : 'Getting it ready';
   return (
-    <div className="prepare" data-testid="prepare" data-step={last?.step ?? 'requested'} data-lit={last?.step === 'ready' ? steps.length : Math.min(activeIdx + 1, steps.length)} data-stage={last?.stage ?? ''} data-verdict={verdict.state} data-measured={m.measured ? '1' : '0'}>
+    <div className={leaving ? (cleared ? 'prepare leaving cleared' : 'prepare leaving') : 'prepare'} data-testid="prepare" data-step={last?.step ?? 'requested'} data-lit={last?.step === 'ready' ? steps.length : Math.min(activeIdx + 1, steps.length)} data-stage={last?.stage ?? ''} data-verdict={verdict.state} data-measured={m.measured ? '1' : '0'}>
       <div className="prepare-bg" aria-hidden="true">
         <Art image={title.backdrop} eager />
         <div className="prepare-veil" />
+        <TileWall progress={progress} ready={isReady} seed={String(title.id)} image={title.backdrop} onCleared={() => { setCleared(true); onCleared?.(); }} />
         <div className="prepare-beam" />
       </div>
       <div className="prepare-card glass">
