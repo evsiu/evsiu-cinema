@@ -1,0 +1,94 @@
+/* Glass block (after the Maison Hermès façade, Ginza: a strict grid of square glass blocks, moulded relief on every face, thin dark seams,
+   rounded edges, each block catching the light its own way; warm amber glowing from inside at night, cool silver-blue translucency by day).
+   Settings → "Glass-block look" (default on) sets <html data-gb="on">. Everything here is static paint: gradients and shadows, no filters, no
+   animated DOM, so it is safe on the Fire TV. The only motion is the 560 ms boot reveal and the step blocks lighting; both end at the same
+   picture with reduced motion on.
+   Where it applies: the stamp logo (boot + top bar), the Preparing card and its step blocks, the tab bar. Never on posters or on reading text.
+   The meaning is real: a lit block on the Preparing screen is a step that has happened; a dark one has not. */
+:root {
+  --gb-cell: 56px;
+  /* night (default) */
+  --gb-seam: rgba(4, 5, 9, 0.55);
+  --gb-hi: rgba(255, 226, 186, 0.5);
+  --gb-lo: rgba(255, 170, 96, 0.1);
+  --gb-glow: 255, 168, 84;
+  --gb-face: linear-gradient(135deg, rgba(255, 222, 180, 0.2) 0%, rgba(255, 176, 100, 0.05) 52%, rgba(255, 214, 168, 0.13) 100%);
+  --gb-dark: rgba(10, 11, 16, 0.78);
+  --gb-line-a: rgba(255, 255, 255, 0.075);
+  --gb-line-b: rgba(255, 255, 255, 0.045);
+}
+:root[data-theme='day'] {
+  --gb-seam: rgba(36, 52, 78, 0.26);
+  --gb-hi: rgba(255, 255, 255, 0.95);
+  --gb-lo: rgba(130, 168, 214, 0.18);
+  --gb-glow: 124, 164, 214;
+  --gb-face: linear-gradient(135deg, rgba(236, 244, 252, 0.78) 0%, rgba(176, 202, 230, 0.3) 52%, rgba(226, 238, 250, 0.6) 100%);
+  --gb-dark: rgba(196, 206, 220, 0.7);
+  --gb-line-a: rgba(40, 70, 110, 0.09);
+  --gb-line-b: rgba(255, 255, 255, 0.5);
+}
+/* the moulded relief (diagonal / chevron ridges) and the seam grid, as reusable layers */
+html[data-gb='on'] {
+  --gb-relief: repeating-linear-gradient(45deg, var(--gb-line-a) 0 1px, transparent 1px 7px), repeating-linear-gradient(-45deg, var(--gb-line-b) 0 1px, transparent 1px 7px);
+  --gb-grid: linear-gradient(var(--gb-seam) 1px, transparent 1px) 0 0 / var(--gb-cell) var(--gb-cell), linear-gradient(90deg, var(--gb-seam) 1px, transparent 1px) 0 0 / var(--gb-cell) var(--gb-cell);
+}
+
+/* ---------- surfaces: a faint block grid + relief laid over the existing glass, under its content ---------- */
+html[data-gb='on']:not(.glass-lite) :is(.prepare-card, .tabbar, .phonebar).glass { isolation: isolate; }
+html[data-gb='on']:not(.glass-lite) :is(.prepare-card, .tabbar, .phonebar).glass::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: var(--gb-grid), var(--gb-relief), var(--gb-face);
+  opacity: 0.9;
+}
+html[data-gb='on'] .tabbar.glass::after, html[data-gb='on'] .phonebar.glass::after { --gb-cell: 44px; opacity: 0.4; }
+/* the Preparing card is the showpiece: the wall of blocks and a warm light wash read strongest beside the poster and fade out behind the text */
+html[data-gb='on']:not(.glass-lite) .prepare-card.glass::after {
+  --gb-cell: 64px;
+  opacity: 1;
+  background: var(--gb-grid), var(--gb-relief), radial-gradient(70% 90% at 14% 50%, rgba(var(--gb-glow), 0.34), transparent 70%), var(--gb-face);
+  -webkit-mask-image: radial-gradient(110% 130% at 0% 50%, #000 0%, rgba(0, 0, 0, 0.7) 38%, rgba(0, 0, 0, 0.16) 72%, transparent 100%);
+  mask-image: radial-gradient(110% 130% at 0% 50%, #000 0%, rgba(0, 0, 0, 0.7) 38%, rgba(0, 0, 0, 0.16) 72%, transparent 100%);
+}
+html[data-gb='on'] .prepare-card.glass { --gb-seam: rgba(4, 5, 9, 0.7); --gb-line-a: rgba(255, 255, 255, 0.11); --gb-line-b: rgba(255, 255, 255, 0.07); }
+:root[data-theme='day'][data-gb='on'] .prepare-card.glass { --gb-seam: rgba(36, 52, 78, 0.34); --gb-line-a: rgba(40, 70, 110, 0.13); }
+/* the tab bar's block grid is not drawn behind the selected tab's pill */
+
+/* ---------- the stamp logo cast in a glass block (top bar) ---------- */
+html[data-gb='on'] .brand-seal {
+  position: relative;
+  border-radius: 22%;
+  background:
+    linear-gradient(135deg, var(--gb-hi) 0%, transparent 22%, transparent 74%, rgba(var(--gb-glow), 0.35) 100%),
+    var(--gb-relief),
+    url('/icons/seal-mark.svg') center / 82% no-repeat,
+    linear-gradient(135deg, rgba(161, 41, 21, 0.9), rgba(120, 28, 14, 0.9));
+  box-shadow: 0 0 0 1px var(--gb-seam), inset 0 0 0 1px rgba(255, 255, 255, 0.18), inset 0 -6px 12px -6px rgba(var(--gb-glow), 0.55), 0 6px 16px -6px rgba(161, 41, 21, 0.6);
+  filter: none;
+}
+
+/* ---------- the Preparing steps as blocks: dark = not yet, lit = it happened ---------- */
+html[data-gb='on'] .prepare-steps li .step-mark {
+  border-radius: 7px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.16), transparent 45%), var(--gb-relief), var(--gb-dark);
+  box-shadow: 0 0 0 1px var(--gb-seam), inset 1px 1px 0 rgba(255, 255, 255, 0.28), inset -1px -1px 0 rgba(255, 255, 255, 0.06);
+}
+html[data-gb='on'] .prepare-steps li.done .step-mark {
+  background: linear-gradient(135deg, var(--gb-hi) 0%, transparent 30%), var(--gb-relief), linear-gradient(135deg, #ffb27c, #d6522f);
+  box-shadow: 0 0 0 1px var(--gb-seam), inset 1px 1px 0 rgba(255, 255, 255, 0.5), 0 0 14px rgba(var(--gb-glow), 0.55);
+}
+html[data-gb='on'] .prepare-steps li.active .step-mark {
+  background: linear-gradient(135deg, #fff, transparent 40%), var(--gb-relief), #fff3e6;
+  box-shadow: 0 0 0 1px var(--gb-seam), 0 0 0 4px rgba(var(--gb-glow), 0.3), 0 0 22px rgba(var(--gb-glow), 0.85);
+}
+/* the connectors read as seams between blocks */
+html[data-gb='on'] .prepare-steps li::before { height: 3px; border-radius: 2px; box-shadow: inset 0 0 0 1px var(--gb-seam); }
+
+/* ---------- the poster's halo behaves like light from inside a block (static: the halo already breathes) ---------- */
+html[data-gb='on'] .prepare-halo { background: radial-gradient(closest-side, rgba(var(--gb-glow), 0.5), rgba(var(--gb-glow), 0) 72%); }
+
+@media (prefers-contrast: more) { html[data-gb='on'] :is(.prepare-card, .tabbar, .phonebar).glass::after { display: none; } }

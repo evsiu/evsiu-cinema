@@ -22,6 +22,11 @@ function measureFrameMs(frames = 45): Promise<number> {
   });
 }
 
+/** Settings → Glass-block look (default on): <html data-gb="on"> turns on web/src/styles/glassblock.css (static paint only) */
+export function applyGlassBlock(on: boolean | undefined): void {
+  document.documentElement.dataset.gb = on === false ? 'off' : 'on';
+}
+
 export function applyGlassMode(mode: 'auto' | 'full' | 'lite'): void {
   const html = document.documentElement;
   const set = (lite: boolean) => {

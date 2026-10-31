@@ -16,7 +16,11 @@
       html,body{margin:0;background:#0e0f14}
       #boot{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:calc(var(--s) * .34);--s:clamp(96px,17vmin,210px);color:#f5f1ea;font:500 clamp(15px,2.2vmin,26px)/1 Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;letter-spacing:.34em;text-transform:lowercase;background:radial-gradient(70% 55% at 50% 38%,rgba(161,41,21,.30),transparent 72%),radial-gradient(50% 40% at 85% 100%,rgba(70,80,140,.20),transparent 70%),#0e0f14}
       #boot .b-seal{position:relative;width:var(--s);height:var(--s);display:grid;place-items:center;animation:b-in .6s cubic-bezier(.2,.8,.2,1) both}
-      #boot .b-seal img{width:78%;height:78%;border-radius:22%;box-shadow:0 0 0 1px rgba(255,255,255,.14),0 18px 60px rgba(161,41,21,.55);animation:b-breathe 2.8s ease-in-out infinite}
+      /* the seal cast in a glass block (Maison Hermès, Ginza): moulded relief, dark seams, a rim light, warm glow from inside; a 560 ms light sweep resolves it */
+      #boot .b-block{position:relative;width:78%;height:78%;border-radius:14%;overflow:hidden;box-shadow:0 0 0 1px rgba(4,5,9,.6),inset 0 0 0 1px rgba(255,255,255,.16),0 18px 60px rgba(161,41,21,.55);animation:b-breathe 2.8s ease-in-out infinite}
+      #boot .b-block img{display:block;width:100%;height:100%}
+      #boot .b-block::before{content:'';position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(45deg,rgba(255,255,255,.09) 0 1px,transparent 1px 7px),repeating-linear-gradient(-45deg,rgba(255,255,255,.05) 0 1px,transparent 1px 7px),linear-gradient(135deg,rgba(255,226,186,.5) 0%,transparent 24%,transparent 70%,rgba(255,168,84,.38) 100%);box-shadow:inset 0 -10px 22px -10px rgba(255,168,84,.6)}
+      #boot .b-block::after{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(115deg,#0e0f14 0 38%,rgba(255,200,140,.55) 50%,transparent 62%) 0 0/300% 100%;background-position:100% 0;animation:b-sweep .56s .05s cubic-bezier(.3,.7,.2,1) both}
       #boot .b-ring{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg,transparent 0 55%,rgba(255,236,220,.0) 55%,rgba(255,236,220,.85) 100%);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));animation:b-spin 1.5s linear infinite}
       #boot .b-word{animation:b-in .6s .12s cubic-bezier(.2,.8,.2,1) both}
       #boot .b-word b{font-weight:700;letter-spacing:.34em}
@@ -24,12 +28,13 @@
       @keyframes b-in{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
       @keyframes b-breathe{50%{box-shadow:0 0 0 1px rgba(255,255,255,.2),0 22px 80px rgba(200,60,40,.7)}}
       @keyframes b-spin{to{transform:rotate(360deg)}}
-      @media (prefers-reduced-motion:reduce){#boot *{animation:none!important}}
+      @keyframes b-sweep{from{background-position:0 0;opacity:1}to{background-position:100% 0;opacity:0}}
+      @media (prefers-reduced-motion:reduce){#boot *{animation:none!important}#boot .b-block::after{display:none}}
     </style>
   </head>
   <body>
     <!-- Liquid Glass lensing filters are created per element at runtime by src/glass/manager.ts -->
-    <div id="root"><div id="boot" role="status" aria-label="Loading"><div class="b-seal"><i class="b-ring"></i><img src="./icons/icon.svg" alt="" /></div><div class="b-word"><b>evsiu</b> <span>media</span></div></div></div>
+    <div id="root"><div id="boot" role="status" aria-label="Loading"><div class="b-seal"><i class="b-ring"></i><span class="b-block"><img src="./icons/icon.svg" alt="" /></span></div><div class="b-word"><b>evsiu</b> <span>media</span></div></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

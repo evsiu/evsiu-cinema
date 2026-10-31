@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import { LINE_PROFILES, type LineProfile } from '../../../shared/quality/smartstart';
 import type { Settings } from '../../../shared/types';
 import { useApp } from '../app/context';
-import { applyGlassMode } from '../app/glass';
+import { applyGlassMode, applyGlassBlock } from '../app/glass';
 import { forgetServer, savedServer } from '../app/ServerSetup';
 import { Icon } from '../components/Icon';
 import '../styles/sports.css';
@@ -52,6 +52,7 @@ const SETTING_OPTS: { key: keyof Settings; label: string; opts: { v: Settings[ke
   { key: 'adsOverLive', label: 'Cover live TV ad breaks', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'adsPre', label: 'Ads before playback', opts: [0, 1, 2, 3].map((v) => ({ v, label: v === 0 ? 'None' : v === 1 ? '1 ad' : `${v} ads` })) },
   { key: 'adsEvery', label: 'Ad break every', opts: [{ v: 0, label: 'Never' }, ...[10, 20, 30, 45].map((v) => ({ v, label: `${v} min` }))] },
+  { key: 'glassBlock', label: 'Glass-block look', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'seasonalDecor', label: 'Seasonal decorations', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'glass', label: 'Glass effects', opts: [{ v: 'auto', label: 'Automatic' }, { v: 'full', label: 'Full (live blur)' }, { v: 'lite', label: 'Lite (faster on TVs)' }] },
   { key: 'spoilerFree', label: 'Sports scores', opts: [{ v: true, label: 'Hidden (spoiler-free)' }, { v: false, label: 'Shown' }] },
@@ -68,6 +69,7 @@ const HINTS: Record<string, string> = {
   ads: 'Plays random mp4s from the server’s ads folder (cache/ads) — an ad counter shows the time left',
   adsOverLive: 'When a channel signals an ad break, one of your ads plays over it and the channel returns when it ends',
   adsEvery: 'For players without ads of their own: a break at this interval while you watch',
+  glassBlock: 'Relief glass blocks, lit steps and the seal cast in glass',
   seasonalDecor: 'Halloween, holidays and other seasons',
   defaultLane: 'Play now starts fastest; Best is the highest quality file',
   quality: 'Auto plays the best this device can handle',
@@ -81,7 +83,7 @@ const GROUPS: { title: string; keys: string[] }[] = [
   { title: 'Language & subtitles', keys: ['defaultAudioLang', 'defaultSubtitleLang', 'animeAudioLang', 'animeSubtitleLang', 'foreignFilms', 'subtitleSize', 'subtitleStyle'] },
   { title: 'Ads', keys: ['ads', 'adsOverLive', 'adsPre', 'adsEvery'] },
   { title: 'Previews', keys: ['autoplayPreviews', 'previewSound', 'previewVolume'] },
-  { title: 'Appearance', keys: ['theme', 'glass', 'seasonalDecor', 'spoilerFree'] },
+  { title: 'Appearance', keys: ['theme', 'glass', 'glassBlock', 'seasonalDecor', 'spoilerFree'] },
 ];
 /** the options in titled groups; anything not named above lands in a last group so a new setting is never hidden */
 function groupedOpts(mock: boolean) {
@@ -178,6 +180,7 @@ export default function SettingsPage() {
                     const v = s.opts[(i + 1) % s.opts.length].v;
                     setSettings({ ...settings, [s.key]: v });
                     if (s.key === 'glass') applyGlassMode(v as Settings['glass']);
+                    if (s.key === 'glassBlock') applyGlassBlock(v as boolean);
                   }}
                   testId={`setting-${s.key}`}
                   label={`${s.label}: ${cur.label}`}

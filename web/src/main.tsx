@@ -21,7 +21,7 @@ import type { CinemaSource } from '../../shared/types';
 import { initSpatialNav } from './nav/spatial';
 import { startUpdateCheck } from './app/updateCheck';
 import { detectCaps } from './quality/detect';
-import { applyGlassMode } from './app/glass';
+import { applyGlassMode, applyGlassBlock } from './app/glass';
 import { applyLayout, glassOverride } from './app/layout';
 import './styles/apple.css';
 import './styles/round8.css';
@@ -31,6 +31,7 @@ import './styles/avatars.css';
 import './styles/brands.css';
 import './styles/liquid.css';
 import './styles/glass.css';
+import './styles/glassblock.css';
 import './styles/responsive.css';
 import './styles/tv.css';
 import './styles/prepare.css';
@@ -56,6 +57,7 @@ if (tizen?.tvinputdevice) {
 
 function start(source: CinemaSource) {
   applyGlassMode(glassOverride() ?? source.getSettings().glass);
+  applyGlassBlock(source.getSettings().glassBlock);
   (window as unknown as { __evsiu: unknown }).__evsiu = { mode: source.mode, build: __BUILD_TIME__ };
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
