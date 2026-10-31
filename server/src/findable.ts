@@ -18,6 +18,9 @@ interface Hit {
 // apostrophes vanish ("A Bug's Life" is released as "A.Bugs.Life"), everything else punctuation becomes a space
 const norm = (s: string) => s.toLowerCase().replace(/['’`]/g, '').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
 
+/** what an indexer's search is given: no commas / periods / colons ("Monsters, Inc." finds nothing on a usenet index, "Monsters Inc" finds 90 releases) */
+export const searchName = (title: string): string => title.replace(/['’`]/g, '').replace(/[^\p{L}\p{N}&\s-]+/gu, ' ').replace(/\s+/g, ' ').trim() || title;
+
 /** does a release name belong to this title (and year, for films)? */
 export function releaseMatches(release: string, title: string, year: number | undefined, kind: 'movie' | 'show'): boolean {
   const r = ` ${norm(release)} `;
@@ -161,7 +164,7 @@ export class Findable {
         if (this.now() < this.holdUntil) return undefined;
       }
       this.spent.push(this.now());
-      const qs = new URLSearchParams({ query: t.kind === 'movie' && t.year ? `${t.title} ${t.year}` : t.title, type: t.kind === 'movie' ? 'movie' : 'tvsearch', categories: t.kind === 'movie' ? '2000' : '5000', limit: '60' });
+      const qs = new URLSearchParams({ query: t.kind === 'movie' && t.year ? `${searchName(t.title)} ${t.year}` : searchName(t.title), type: t.kind === 'movie' ? 'movie' : 'tvsearch', categories: t.kind === 'movie' ? '2000' : '5000', limit: '60' });
       for (const id of this.indexers?.ask ?? []) qs.append('indexerIds', String(id));
       const r = await this.fetchImpl(`${this.cfg!.url}/api/v1/search?${qs}`, { headers: { 'X-Api-Key': this.cfg!.apiKey, accept: 'application/json' }, signal: AbortSignal.timeout(15_000) });
       if (!r.ok) throw new Error(`prowlarr ${r.status}`);

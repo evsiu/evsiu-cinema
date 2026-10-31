@@ -2,7 +2,7 @@
 // are not "on the NAS".
 import { describe, expect, it } from 'vitest';
 import { onlyAvailable } from '../../server/src/catalog';
-import { Findable, releaseMatches } from '../../server/src/findable';
+import { Findable, releaseMatches, searchName } from '../../server/src/findable';
 import { ArrTruth } from '../../server/src/arrtruth';
 import type { TitleSummary } from '../../shared/types';
 
@@ -30,6 +30,11 @@ describe('findable: on the NAS or on an indexer', () => {
     expect(releaseMatches('WALLE.2008.1080p.BluRay', 'WALL·E', 2008, 'movie')).toBe(true);
     expect(releaseMatches('Monsters.Inc.2001.1080p', 'Monsters, Inc.', 2001, 'movie')).toBe(true);
     expect(releaseMatches('Pickup.2021.1080p', 'Up', 2021, 'movie')).toBe(false);
+  });
+  it('the indexer search gets a punctuation-free name', () => {
+    expect(searchName('Monsters, Inc.')).toBe('Monsters Inc');
+    expect(searchName("A Bug's Life")).toBe('A Bugs Life');
+    expect(searchName('Spider-Man: No Way Home')).toBe('Spider-Man No Way Home');
   });
   it('upcoming and just-released titles are always shown (no indexer has them yet, and that is expected)', async () => {
     const f = new Findable({ url: 'http://p', apiKey: 'k' }, prowlarr({}), 8, () => Date.parse('2026-10-31T12:00:00Z'));
