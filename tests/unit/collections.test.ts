@@ -192,7 +192,8 @@ describe('planCollection', () => {
     expect(b.queries.every((q) => q.kind === 'movie')).toBe(true);
     const p = new FakeBackend({ companies: { 'Pixar Animation Studios': 7 } });
     expect(await planCollection(p, 'pixar', { now })).not.toBeNull();
-    expect(p.queries[0].company).toBe(7);
+    // the TMDB id (#3) is used directly; the name alias is still resolved too
+    expect(p.queries.map((q) => q.company)).toEqual(expect.arrayContaining([3, 7]));
   });
   it('sagas come from the seed title’s TMDB collection, released parts only, in release order', async () => {
     const parts = [cand('movie', 4, { date: '2005-01-01' }), cand('movie', 1, { date: '1977-05-25' }), cand('movie', 9, { date: '2099-01-01' }), cand('movie', 2, { date: '1980-05-21' }), cand('movie', 3, { date: '1983-05-25' }), cand('movie', 5, { date: undefined })];
