@@ -25,6 +25,19 @@ describe('findable: on the NAS or on an indexer', () => {
     expect(releaseMatches('Severance.S01E01.1080p', 'Severance', 2022, 'show')).toBe(true);
     expect(releaseMatches('Something.Else.2021', 'Dune', 2021, 'movie')).toBe(false);
   });
+  it('apostrophes and punctuation do not hide a title; short titles still need a word-for-word match', () => {
+    expect(releaseMatches('A.Bugs.Life.1998.1080p.BluRay', "A Bug's Life", 1998, 'movie')).toBe(true);
+    expect(releaseMatches('WALLE.2008.1080p.BluRay', 'WALL·E', 2008, 'movie')).toBe(true);
+    expect(releaseMatches('Monsters.Inc.2001.1080p', 'Monsters, Inc.', 2001, 'movie')).toBe(true);
+    expect(releaseMatches('Pickup.2021.1080p', 'Up', 2021, 'movie')).toBe(false);
+  });
+  it('upcoming and just-released titles are always shown (no indexer has them yet, and that is expected)', async () => {
+    const f = new Findable({ url: 'http://p', apiKey: 'k' }, prowlarr({}), 8, () => Date.parse('2026-10-31T12:00:00Z'));
+    const soon = { ...title('tmdb-20', 'ondemand', 'Wildwood', 2026), releaseDate: '2026-12-05' };
+    const fresh = { ...title('tmdb-21', 'ondemand', 'Fresh Film', 2026), released: '2026-10-10' };
+    const old = { ...title('tmdb-22', 'ondemand', 'Nothing Here', 2019), released: '2019-01-01' };
+    expect([...(await f.filter([soon, fresh, old]))].sort()).toEqual(['tmdb-20', 'tmdb-21']);
+  });
   it('shows what is on the NAS or found on an indexer, hides what no indexer has', async () => {
     const f = new Findable({ url: 'http://p', apiKey: 'k' }, prowlarr({ Dune: ['Dune.2021.1080p.BluRay'] }));
     const keep = await f.filter([title('tmdb-1', 'ready', 'Anything'), title('tmdb-2', 'ondemand'), title('tmdb-3', 'ondemand', 'Nothing Here', 2020)]);

@@ -15,13 +15,17 @@ interface Hit {
   indexer?: string;
 }
 
-const norm = (s: string) => s.toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+// apostrophes vanish ("A Bug's Life" is released as "A.Bugs.Life"), everything else punctuation becomes a space
+const norm = (s: string) => s.toLowerCase().replace(/['’`]/g, '').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
 
 /** does a release name belong to this title (and year, for films)? */
 export function releaseMatches(release: string, title: string, year: number | undefined, kind: 'movie' | 'show'): boolean {
   const r = ` ${norm(release)} `;
   const t = norm(title);
-  if (!t || !r.includes(` ${t} `)) return false;
+  if (!t) return false;
+  // a long title also matches with its spaces run together or dropped ("WALL·E" / "WALLE", "Spider-Man" / "SpiderMan")
+  const squeezed = t.replace(/ /g, '');
+  if (!r.includes(` ${t} `) && !(squeezed.length >= 5 && r.replace(/ /g, '').includes(squeezed))) return false;
   if (kind === 'movie' && year && !r.includes(` ${year} `) && !r.includes(` ${year - 1} `) && !r.includes(` ${year + 1} `)) return false;
   return true;
 }
@@ -35,6 +39,8 @@ export interface FindableStore {
 // "found" barely changes (3 days); "nobody has it" is re-asked every 6 hours so new releases show up
 const FOUND_MS = 3 * 86_400_000;
 const MISSING_MS = 6 * 3_600_000;
+/** a title released this recently may not have a web release yet */
+const RECENT_MS = 75 * 86_400_000;
 /** public, quota-free indexers first: availability checks must never burn a paid indexer's API limit (NZBgeek, NZBFinder…) */
 const PREFERRED = /pirate ?bay|knaben|iptorrents|torrentdownload|torrentscsv|limetorrents|1337x|eztv|yts/i;
 const envNum = (k: string, d: number) => (Number(process.env[k]) > 0 ? Number(process.env[k]) : d);
@@ -92,11 +98,11 @@ export class Findable {
     }
   }
 
-  /** daily search budget (FINDABLE_DAILY, default 400; 120 when only Usenet indexers exist): beyond it a title is shown rather than asked about */
+  /** daily search budget (FINDABLE_DAILY, default 400; 400 when only Usenet indexers exist — measured 2026-10-31: ~330 searches in an hour did not trip NZBgeek): beyond it a title is shown rather than asked about */
   private budgetLeft(): boolean {
     const cut = this.now() - 86_400_000;
     while (this.spent.length && this.spent[0]! < cut) this.spent.shift();
-    return this.spent.length < (this.usenetOnly ? envNum('FINDABLE_DAILY_USENET', 120) : envNum('FINDABLE_DAILY', 400));
+    return this.spent.length < (this.usenetOnly ? envNum('FINDABLE_DAILY_USENET', 400) : envNum('FINDABLE_DAILY', 400));
   }
 
   /** a real fetch (request / Get / next episode) is running: stay out of the indexers' way for `ms` */
@@ -182,6 +188,8 @@ export class Findable {
     for (const t of list) {
       if (t.availability.state === 'ready' || t.availability.state === 'partial') keep.add(t.id);
       else if (!this.cfg) keep.add(t.id);
+      // coming soon, or only just out (in cinemas, no web release yet): no indexer has it and that is expected — always shown
+      else if (t.releaseDate || (t.released && this.now() - Date.parse(t.released) < RECENT_MS)) keep.add(t.id);
       else ask.push(t);
     }
     if (!ask.length) return keep;

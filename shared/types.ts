@@ -117,6 +117,8 @@ export type Rating = 'down' | 'up' | 'love';
 export interface TitleSummary {
   /** ISO date the title comes out, set only while it is still in the future (cards read "Coming Nov 7") */
   releaseDate?: string;
+  /** ISO date it came out (or comes out), when known: lets 'available' tell "just released" from "nobody has it" */
+  released?: string;
   /** stable id inside evsiu Media: `tmdb-<n>` for TMDB-backed titles, `jf-<guid>` for library-only items, mock ids otherwise */
   id: string;
   kind: TitleKind;

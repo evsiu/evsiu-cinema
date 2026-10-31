@@ -89,6 +89,7 @@ export function fromSeerr(r: SeerrMovieResult | SeerrTvResult | SeerrCredit, inL
     title: name,
     year: year(date),
     ...(date && date.slice(0, 10) > new Date().toISOString().slice(0, 10) ? { releaseDate: date.slice(0, 10) } : {}),
+    ...(date ? { released: date.slice(0, 10) } : {}),
     genres: genresFromTmdb(r.genreIds ?? []),
     score: r.voteAverage,
     popularity: r.popularity,
