@@ -2342,7 +2342,7 @@ export class LiveCatalog {
   private knownTrailer(kind: 'movie' | 'tv', tmdbId: number, jellyfinId?: string): TrailerRef | undefined {
     if (jellyfinId && this.localTrailers.has(jellyfinId)) return { kind: 'local', name: 'Trailer' };
     const e = this.trailers.get(`${kind}:${tmdbId}`);
-    return e && Date.now() - e.at < (e.ref ? 7 * 86_400_000 : 6 * 3_600_000) ? e.ref ?? undefined : undefined;
+    return e && Date.now() - e.at < (e.ref ? 7 * 86_400_000 : 3_600_000) ? e.ref ?? undefined : undefined;
   }
 
   /**
@@ -2373,17 +2373,16 @@ export class LiveCatalog {
     }
     if (!ref && tmdb && this.seerr) {
       const known = this.trailers.get(`${tmdb.kind}:${tmdb.id}`);
-      if (known && Date.now() - known.at < (known.ref ? 7 * 86_400_000 : 6 * 3_600_000)) ref = known.ref;
+      if (known && Date.now() - known.at < (known.ref ? 7 * 86_400_000 : 3_600_000)) ref = known.ref;
       else {
         const { kind: k, id: n } = tmdb;
-        ref = await this.cache.get(`trailer2:${k}:${n}`, 7 * 86_400_000, async () => {
-          const d = k === 'movie' ? await this.seerr!.movie(n) : await this.seerr!.tv(n);
-          let vids = d.relatedVideos ?? [];
-          // Seerr asks TMDB in one language, so a title whose clips are tagged otherwise comes back empty: ask TMDB itself
-          // (English, untagged and the server's language) before concluding there is nothing to preview
-          if (!pickTrailer(vids)) vids = (await this.tmdbVideos(k, n)) ?? vids;
-          return this.noteTrailer(k, n, vids);
-        });
+        // (noteTrailer keeps a found trailer 7 days and "none yet" only 1 hour: an unreleased film's trailer lands any day)
+        const d = k === 'movie' ? await this.seerr!.movie(n) : await this.seerr!.tv(n);
+        let vids = d.relatedVideos ?? [];
+        // Seerr asks TMDB in one language, so a title whose clips are tagged otherwise comes back empty: ask TMDB itself
+        // (English, untagged and the server's language) before concluding there is nothing to preview
+        if (!pickTrailer(vids)) vids = (await this.tmdbVideos(k, n)) ?? vids;
+        ref = this.noteTrailer(k, n, vids);
       }
     }
     // a kid only gets trailers of titles their profile may see (known US certification within the ceiling)

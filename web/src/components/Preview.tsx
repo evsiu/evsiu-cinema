@@ -89,16 +89,17 @@ const nativeTv = (): boolean => typeof document !== 'undefined' && (document.doc
 const tvVolumeScale = (): number => (nativeTv() || tvLike() ? 0.4 : 1);
 
 // ---------- lookups (cached; failures retried after 60 s) ----------
-const trailerCache = new Map<string, { p: Promise<TrailerRef | null>; at: number; failed: boolean }>();
+const trailerCache = new Map<string, { p: Promise<TrailerRef | null>; at: number; failed: boolean; empty?: boolean }>();
 /** the trailer for a title: on the summary already, or asked from the BFF (GET /api/trailer; an error is retried after 60 s) */
 function trailerFor(source: CinemaSource, t: TitleSummary): Promise<TrailerRef | null> {
   if (t.trailer) return Promise.resolve(t.trailer);
   if (!source.getTrailer) return Promise.resolve(null);
   const k = `${t.kind}:${t.id}`;
   const hit = trailerCache.get(k);
-  if (hit && !(hit.failed && Date.now() - hit.at > TRAILER_RETRY_MS)) return hit.p;
-  const e = { p: Promise.resolve<TrailerRef | null>(null), at: Date.now(), failed: false };
-  e.p = source.getTrailer(t.kind, t.id).catch((err) => {
+  // "none yet" is asked again after 10 minutes: an unreleased film's trailer can land any day
+  if (hit && !(hit.failed && Date.now() - hit.at > TRAILER_RETRY_MS) && !(hit.empty && Date.now() - hit.at > 600_000)) return hit.p;
+  const e: { p: Promise<TrailerRef | null>; at: number; failed: boolean; empty?: boolean } = { p: Promise.resolve<TrailerRef | null>(null), at: Date.now(), failed: false };
+  e.p = source.getTrailer(t.kind, t.id).then((r) => ((e.empty = !r), r)).catch((err) => {
     e.failed = true;
     debug('trailer lookup failed (retried after 60 s)', { id: t.id, error: (err as Error)?.message });
     return null;
