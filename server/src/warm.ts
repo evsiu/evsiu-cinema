@@ -55,7 +55,9 @@ export function warmConfigFromEnv(env: NodeJS.ProcessEnv = process.env): WarmCon
     binSec: 2,
     tailBytes: Number(env.WARM_TAIL_MB ?? 2) * 1024 * 1024,
     pressureAheadSec: Number(env.WARM_PRESSURE_AHEAD_SEC ?? 120),
-    priorMbps: usenetIngestMbps(Number(env.LINE_MBPS ?? 223) * 0.8, { conns: Number(env.USENET_CONNECTIONS ?? 20) }),
+    // the model says ~170 Mbps; the NAS measured 48-67 Mbps for one cold stream and no gain from more (2026-10-31), so the
+    // starting estimate (used until the first real measurement) is capped: a too-hopeful prior starts playback early and stalls
+    priorMbps: Math.min(usenetIngestMbps(Number(env.LINE_MBPS ?? 223) * 0.8, { conns: Number(env.USENET_CONNECTIONS ?? 20) }), Number(env.WARM_PRIOR_CAP_MBPS ?? 60)),
   };
 }
 
@@ -128,6 +130,55 @@ export class Warmer {
   private mem: { readonly prefetch: boolean } | null = null;
 
   constructor(private cfg: WarmConfig, private deps: { read?: Reader; probe?: Prober; now?: () => number } = {}) {}
+
+  /** resume windows already read (or being read) recently: "path@32MiB-bucket" → ms epoch, so a title that is focused again isn't re-read */
+  private windows = new Map<string, number>();
+  private windowsRunning = 0;
+
+  /**
+   * Resume window: read ~`seconds` of content around the point a profile will resume from, so rclone's cache holds it
+   * (NVMe) before Play. The head store only holds the START of a file; a resume at 41:00 otherwise starts cold, and a
+   * cold random read on Usenet costs 1.3-3 s to the first byte (measured on the NAS, 2026-10-31). One window at a time,
+   * bounded (`maxBytes`), at most once per 32 MiB bucket per 10 minutes, skipped under memory pressure and when the
+   * point is in the first minute (the head store has it). Never throws. Returns the bytes read.
+   */
+  async prefetchWindow(path: string, input: { sizeBytes: number; durationSec: number; resumeSec: number; avgMbps: number }, opts: { seconds?: number; maxBytes?: number; timeoutMs?: number } = {}): Promise<number> {
+    try {
+      if (input.resumeSec < 60 || input.durationSec <= 0 || input.sizeBytes <= 0) return 0;
+      if (this.mem && !this.mem.prefetch) return 0;
+      if (this.windowsRunning >= 1) return 0;
+      const local = await this.localPath(path);
+      if (!local) return 0;
+      const bytesPerSec = Math.max(1, (input.avgMbps * 1e6) / 8);
+      const len = Math.floor(Math.min(opts.maxBytes ?? 96 * 1024 * 1024, Math.max(16 * 1024 * 1024, bytesPerSec * (opts.seconds ?? 30))));
+      // a little before the point (a player seeks to the nearest keyframe / segment), proportional to the file
+      const start = Math.max(0, Math.floor(input.sizeBytes * (input.resumeSec / input.durationSec) - input.sizeBytes * 0.005));
+      const key = `${local}@${Math.floor(start / (32 * 1024 * 1024))}`;
+      const now = this.now();
+      for (const [k, at] of this.windows) if (now - at > 600_000) this.windows.delete(k);
+      if (this.windows.has(key)) return 0;
+      this.windows.set(key, now);
+      this.windowsRunning++;
+      const read: Reader = this.deps.read ?? defaultRead;
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), opts.timeoutMs ?? 25_000);
+      timer.unref?.();
+      let done = 0;
+      try {
+        while (done < len && !ac.signal.aborted) {
+          const n = await read(local, start + done, Math.min(this.cfg.chunkBytes, len - done), ac.signal);
+          if (n <= 0) break;
+          done += n;
+        }
+      } finally {
+        clearTimeout(timer);
+        this.windowsRunning--;
+      }
+      return done;
+    } catch {
+      return 0;
+    }
+  }
 
   /** follow the memory controller's prefetch switch (server/src/memctl.ts) */
   setMemory(mem: { readonly prefetch: boolean } | null): void {

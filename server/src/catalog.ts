@@ -1707,6 +1707,13 @@ export class LiveCatalog {
     const ms = it.MediaSources?.[0];
     if (!ms?.Path || !ms.Size) return { state: 'no-source' };
     const e = await this.heads.ensure({ path: ms.Path, sizeBytes: ms.Size, durationSec: (ms.RunTimeTicks ?? it.RunTimeTicks ?? 0) / 1e7, avgMbps: ms.Bitrate ? ms.Bitrate / 1e6 : 20, container: ms.Container ?? undefined, reason: 'focus', itemId: it.Id ?? undefined, title: it.Name ?? undefined });
+    // resuming: the head store has the START of the file; read the window around the resume point now (cold Usenet reads at a
+    // random spot cost 1.3-3 s to the first byte). Fire and forget; the warmer bounds and dedupes it.
+    {
+      const resumeSec = (it.UserData?.PlaybackPositionTicks ?? 0) / 10_000_000;
+      const durationSec = (ms.RunTimeTicks ?? it.RunTimeTicks ?? 0) / 1e7;
+      if (resumeSec >= 60 && durationSec > 0) void this.warmer.prefetchWindow(ms.Path, { sizeBytes: ms.Size, durationSec, resumeSec, avgMbps: ms.Bitrate ? ms.Bitrate / 1e6 : 20 });
+    }
     // PlaybackInfo for this device, cached for the Play that usually follows
     if (s.lastCaps && it.Id) {
       const caps = s.lastCaps;
