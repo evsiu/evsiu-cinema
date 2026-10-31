@@ -58,4 +58,19 @@ describe('TmdbLogos', () => {
     expect(logos.peek('jf-abc')).toBeUndefined();
     expect(calls).toEqual([]);
   });
+
+  it('a wrong company id falls back to the name search: the house itself, never a look-alike; networks never search', async () => {
+    const { logos, calls } = mk((u) => {
+      if (u.includes('/company/9')) return json({ name: 'Somebody Else', logo_path: '/x.png' });
+      if (u.includes('/search/company')) return json({ results: [{ name: 'Neon Park', logo_path: '/park.png' }, { name: 'NEON', logo_path: '/neon.png' }, { name: 'Neon Rated', logo_path: null }] });
+      return new Response('{}', { status: 404 });
+    });
+    await logos.resolveBrands([{ kind: 'company', id: 9, match: 'neon' }], 1500);
+    expect(calls.some((c) => c.includes('/search/company?query=neon'))).toBe(true);
+    expect(logos.brandLogo('company', 9)).toBe('/neon.png');
+    const n = mk(() => json({ name: 'Other', logo_path: '/o.png' }));
+    await n.logos.resolveBrands([{ kind: 'network', id: 9, match: 'fx' }], 1500);
+    expect(n.calls.some((c) => c.includes('/search/'))).toBe(false);
+    expect(n.logos.brandLogo('network', 9)).toBeUndefined();
+  });
 });

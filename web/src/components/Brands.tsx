@@ -73,7 +73,8 @@ function useLogoKind(url: string | undefined): LogoKind | undefined {
         }
         const box = n ? (x1 - x0 + 1) * (y1 - y0 + 1) : 1;
         // only a logo with its own plate (it fills its box) keeps its colours; coloured lettering on transparency (Disney+ blue on dark glass) goes white so it reads
-        if (n && n / box > 0.6) k = 'color';
+        // …and only if it actually has colour: a flat black wordmark that fills its box (FX, 20th Century) is black-on-dark, i.e. invisible, so it goes white too
+        if (n && n / box > 0.6 && sat / n > 0.25) k = 'color';
       } catch {
         /* unreadable pixels (cross-origin): keep the silhouette */
       }

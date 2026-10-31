@@ -35,6 +35,8 @@ export function pickLogo(logos: TmdbLogoEntry[] | undefined, lang = 'en'): strin
   return best.iso_639_1 && best.iso_639_1 !== lang ? undefined : best.file_path;
 }
 
+const PATH_OK = /^\/[A-Za-z0-9_-]+\.(png|jpg|webp)$/;
+
 export class TmdbLogos {
   private mem = new Map<string, { path: string | null; at: number }>();
   private queue: string[] = [];
@@ -172,10 +174,27 @@ export class TmdbLogos {
       if (!res.ok) return;
       const j = (await res.json()) as { name?: string; logo_path?: string | null };
       const okName = !!j.name && j.name.toLowerCase().includes(b.match.toLowerCase());
-      const okPath = !!j.logo_path && /^\/[A-Za-z0-9_-]+\.(png|jpg|webp)$/.test(j.logo_path);
-      this.rememberBrand(key, okName && okPath ? j.logo_path! : null);
+      const okPath = !!j.logo_path && PATH_OK.test(j.logo_path);
+      if (okName && okPath) return this.rememberBrand(key, j.logo_path!);
+      // the id was wrong or has no logo on file: ask TMDB's company search for the house by name (never for a network: no such search)
+      this.rememberBrand(key, b.kind === 'company' ? await this.searchCompanyLogo(b.match) : null);
     } catch {
       /* offline: next request */
+    }
+  }
+
+  private async searchCompanyLogo(match: string): Promise<string | null> {
+    try {
+      const res = await this.fetchImpl(`${this.base}/search/company?query=${encodeURIComponent(match)}`, { headers: { authorization: `Bearer ${this.token}`, accept: 'application/json' }, signal: AbortSignal.timeout(6000) });
+      if (!res.ok) return null;
+      const j = (await res.json()) as { results?: { name?: string; logo_path?: string | null }[] };
+      const m = match.toLowerCase();
+      const withLogo = (j.results ?? []).filter((r) => r.logo_path && PATH_OK.test(r.logo_path) && (r.name ?? '').toLowerCase().includes(m));
+      // the house itself ("Neon"), not "Neon Park" / "Neon Productions": exact name first, then the shortest name containing the word
+      const hit = withLogo.find((r) => r.name!.toLowerCase() === m) ?? withLogo.sort((a, c) => a.name!.length - c.name!.length)[0];
+      return hit?.logo_path ?? null;
+    } catch {
+      return null;
     }
   }
 

@@ -100,7 +100,7 @@ export const BRANDS: readonly BrandDef[] = [
     look: { accent: '#f5d78b', deep: '#0b0804', motif: 'plain', align: 'center', lettering: 'serif' } },
   { id: 'illumination', label: 'Illumination', tagline: 'Big laughs, little yellow helpers', kind: 'studio', tmdb: { kind: 'company', id: 6704, match: 'illumination' }, collections: ['illumination'], kids: true,
     look: { accent: '#ffe93a', deep: '#5a2a00', motif: 'plain', align: 'center', lettering: 'jost' } },
-  { id: 'neon', label: 'NEON', tagline: 'Festival darlings and bold debuts', kind: 'studio', tmdb: { kind: 'company', id: 93177, match: 'neon' }, collections: ['neon'],
+  { id: 'neon', label: 'NEON', tagline: 'Festival darlings and bold debuts', kind: 'studio', tmdb: { kind: 'company', id: 90333, match: 'neon' }, collections: ['neon'],
     look: { accent: '#ff2e93', deep: '#07040d', motif: 'plain', align: 'left', lettering: 'mono' } },
   { id: 'amblin', label: 'Amblin', tagline: 'Wonder, with a bike silhouette', kind: 'studio', tmdb: { kind: 'company', id: 56, match: 'amblin' }, collections: ['amblin'], kids: true,
     look: { accent: '#ffb066', deep: '#1d1450', motif: 'moon', align: 'center', lettering: 'jost' } },
