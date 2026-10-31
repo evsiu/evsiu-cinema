@@ -645,6 +645,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const sid = req.query.t ? sseTokens.take(req.query.t) : undefined;
     const s = sid ? catalog.sessions.get(sid) : undefined;
     if (!s) throw new HttpError(401, 'Not signed in');
+    // we write the response ourselves: hijack so Fastify (and the compress hook) never try to send headers a second time
+    reply.hijack();
     reply.raw.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
     let ws: WebSocket | null = null;
     try {
@@ -661,7 +663,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     } catch {
       reply.raw.write('event: error\ndata: "socket unavailable"\n\n');
     }
-    const ping = setInterval(() => reply.raw.write(': ping\n\n'), 25_000);
+    const ping = setInterval(() => { try { reply.raw.write(': ping\n\n'); } catch { /* socket gone */ } }, 25_000);
     req.raw.on('close', () => {
       clearInterval(ping);
       ws?.close();
