@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { prepareVerdict, type Stamped } from '../../../shared/prepare-budget';
-import { fmtBytes, fmtElapsed, fmtEta, fmtSpeed, measure } from '../../../shared/prepare-eta';
+import { fmtBytes, fmtElapsed, fmtEta, fmtSpeed, measure, type Measure } from '../../../shared/prepare-eta';
 import type { PrepareEvent, PrepareStep, TitleDetail } from '../../../shared/types';
 import { Icon } from '../components/Icon';
 import { Art } from '../components/ui';
@@ -43,12 +43,22 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   const last = events[events.length - 1];
   const steps = STEPS;
   const idx = (step?: PrepareStep) => Math.max(0, steps.findIndex((s) => s.step === step));
-  const activeIdx = last?.step === 'ready' ? steps.length - 1 : idx(last?.step);
+  // forward only: the furthest step ever reached (a retry or a second queue item must not move the screen back)
+  const furthest = useRef(0);
+  const latestIdx = last?.step === 'ready' ? steps.length - 1 : idx(last?.step);
+  furthest.current = Math.max(furthest.current, ...events.map((e) => idx(e.step)), latestIdx);
+  const activeIdx = furthest.current;
   // when each step was first reached (real arrival times)
   const reachedAt = new Map<PrepareStep, number>();
   for (const x of stampList) if (!reachedAt.has(x.e.step)) reachedAt.set(x.e.step, x.at);
   const startedAt = stampList[0]?.at ?? now;
-  const m = measure(stampList);
+  // the bar only moves forward: once a release has been measured it stays determinate, a smaller reading (a retry with a new
+  // release, a different queue item) never pulls it back, and once the source is connected it is full
+  const held = useRef<Measure | null>(null);
+  const fresh = measure(stampList);
+  if (fresh.measured && (!held.current || fresh.fraction >= held.current.fraction)) held.current = fresh;
+  let m: Measure = held.current ?? fresh;
+  if (held.current && activeIdx >= idx('mounted')) m = { ...held.current, fraction: 1, doneBytes: held.current.sizeBytes, leftBytes: 0, etaSec: 0, speedBps: undefined };
   const verdict = prepareVerdict(stampList, now);
   const waiting = verdict.state !== 'ok';
   const kicker = verdict.state === 'stuck' ? 'Waiting on your NAS' : verdict.state === 'slow' ? 'Taking longer than usual' : episodeLabel ? 'Getting your episode' : 'Getting it ready';
