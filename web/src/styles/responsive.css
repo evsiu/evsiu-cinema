@@ -147,3 +147,21 @@
 .error-note.compact .state-mark { display: none; }
 .error-note.compact .state-title { font-size: 1.15rem; margin: 0 0 0.25rem; }
 .error-note.compact .state-body { font-size: 0.95rem; margin: 0 0 0.8rem; }
+
+/* TV / small desktop (a Fire TV WebView is ~960 CSS px wide): every tab must fit beside the seal and the buttons without
+   a hidden scroll, and the focused tab, key or chip may grow but never over its neighbour's text */
+@media (min-width: 761px) and (max-width: 1100px) {
+  .tabbar-wrap .tabbar { gap: 0.1rem; padding: 0.3rem; }
+  .tabbar-wrap .tab { padding: 0 0.78rem; font-size: 1rem; }
+  .tabbar-wrap .tab.tab-icon { padding: 0 0.7rem; }
+  html.kbd .tabbar-wrap .tab.is-focused { transform: none; }
+  .lk-key { font-size: 1.2rem; }
+  html.kbd .lk-key.is-focused { transform: scale(1.1); position: relative; z-index: 2; }
+}
+
+/* TV: focus changes are instant. Measured at 6x CPU on the Home D-pad burst, the focus transitions alone cost
+   ~40% of key-to-paint (p90 168 -> 104 ms); a remote moves faster than a 150 ms ease can finish anyway. */
+html.tv .card, html.tv .card-art, html.tv .card-art::after, html.tv .top10-card, html.tv .land-play,
+html.tv .tab, html.tv .tab-chip, html.tv .chip, html.tv .btn, html.tv .icon-btn, html.tv .avatar-btn,
+html.tv .lk-key, html.tv .osk-key, html.tv .setting, html.tv .typeahead-item, html.tv .profile-avatar,
+html.tv .prog, html.tv .vp-btn, html.tv .vp-opt { transition: none !important; }

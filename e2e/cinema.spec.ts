@@ -173,12 +173,15 @@ test('play a Ready title: resume-free start, skip intro, scrub with trickplay, b
   expect(pct).toBeGreaterThan(30);
   await card.scrollIntoViewIfNeeded();
   await shot(page, '09-continue-watching-1080');
-  // resume prompt on next play
+  // a started title carries on by itself from where it was left (no question), and Start over is one press away
   await page.goto('/play/m-meridian');
-  await expect(page.getByTestId('resume-prompt')).toBeVisible();
-  await shot(page, '10-resume-prompt-1080');
-  await page.getByTestId('resume-yes').click();
-  await expect.poll(async () => (await video(page))!.t).toBeGreaterThan(pos - 2);
+  await expect.poll(async () => (await video(page))?.t ?? 0, { timeout: 20_000 }).toBeGreaterThan(pos - 2);
+  await expect(page.getByTestId('resume-prompt')).toHaveCount(0);
+  await shot(page, '10-resumed-1080');
+  await page.mouse.move(400, 300);
+  await page.getByTestId('vp-more').click();
+  await page.getByTestId('vp-startover').click();
+  await expect.poll(async () => (await video(page))!.t, { timeout: 20_000 }).toBeLessThan(10);
 });
 
 test('episodes: next-episode card with countdown at the credits', async ({ page }) => {

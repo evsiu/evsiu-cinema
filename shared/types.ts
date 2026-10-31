@@ -828,6 +828,8 @@ export interface TitlePrefs {
 export interface Settings {
   quality: 'auto' | 'original' | '1080p' | '720p';
   autoplayNext: boolean;
+  /** ask "Resume or start over?" before a started title plays; off = it just carries on from where you were */
+  askResume: boolean;
   autoplayPreviews: boolean;
   /** previews play with sound (after a user activation on the web; ramped in, muted again when focus moves on) */
   previewSound: boolean;
@@ -1047,6 +1049,7 @@ export interface LedgerExportFile {
 export const DEFAULT_SETTINGS: Settings = {
   quality: 'auto',
   autoplayNext: true,
+  askResume: false,
   autoplayPreviews: true,
   previewSound: true,
   previewVolume: 60,

@@ -41,6 +41,7 @@ test('live: Jellyfin profiles → PIN login → home rows from Jellyfin + Seerr'
 });
 
 test('live: play a Ready title through the stream proxy and report progress', async ({ page }) => {
+  await page.addInitScript(() => { (window as unknown as { __evsiuAskResume?: boolean }).__evsiuAskResume = true; });
   await page.goto('/profiles');
   await page.getByTestId('profile-edison').click();
   await enterPin(page);

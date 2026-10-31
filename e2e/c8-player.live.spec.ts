@@ -88,6 +88,7 @@ test('Android TV bridge: native caps → /api/play, hand-off to the native playe
 });
 
 test('recovery: the stream link answers 401 → Reconnecting… → a new /api/play at the position → plays', async ({ page }) => {
+  await page.addInitScript(() => { (window as unknown as { __evsiuAskResume?: boolean }).__evsiuAskResume = true; });
   await signIn(page);
   const tokens: string[] = [];
   let refused = 0;
@@ -122,6 +123,7 @@ test('recovery: the stream link answers 401 → Reconnecting… → a new /api/p
 });
 
 test('recovery gives up honestly when the NAS keeps refusing: a small notice, back on the title page, Play works again', async ({ page }) => {
+  await page.addInitScript(() => { (window as unknown as { __evsiuAskResume?: boolean }).__evsiuAskResume = true; });
   await page.addInitScript(() => ((window as unknown as W).__evsiuRecoveryOpts = { maxResessions: 1 }));
   await signIn(page);
   let block = true;
@@ -138,6 +140,7 @@ test('recovery gives up honestly when the NAS keeps refusing: a small notice, ba
 });
 
 test('Samsung AVPlay engine (mocked webapis.avplay): opted in, plays the BFF URL on the video plane, seeks, releases it', async ({ page }) => {
+  await page.addInitScript(() => { (window as unknown as { __evsiuAskResume?: boolean }).__evsiuAskResume = true; });
   await page.addInitScript(() => {
     const w = window as unknown as W;
     const log: unknown[][] = [];
@@ -192,6 +195,7 @@ test('Samsung AVPlay engine (mocked webapis.avplay): opted in, plays the BFF URL
 });
 
 test('Google Cast: fake cast_sender.js loaded only on tap; a receiver-compatible session loads at the position', async ({ page }) => {
+  await page.addInitScript(() => { (window as unknown as { __evsiuAskResume?: boolean }).__evsiuAskResume = true; });
   let sdkLoads = 0;
   await page.route('https://www.gstatic.com/cv/js/sender/v1/cast_sender.js*', (r) => {
     sdkLoads++;

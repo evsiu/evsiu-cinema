@@ -109,8 +109,9 @@ export default function PlayerPage() {
     // Android TV / Fire TV shell: the native Media3 player takes the session (passthrough, HDR/frame-rate switching)
     if (handOffToNative(s, source, nav)) return setPhase('loading');
     setSession(s);
-    setPhase(s.startSec > 5 && !restart && !flow && !s.ephemeral ? 'resume' : 'playing');
-  }, [restart, flow, source, nav]);
+    // a started title just carries on from where you were (Start over is in the player's More row); the question is opt-in
+    setPhase(s.startSec > 5 && !restart && !flow && !s.ephemeral && (settings.askResume || !!w.__evsiuAskResume) ? 'resume' : 'playing');
+  }, [restart, flow, source, nav, settings.askResume]);
 
   /**
    * A new session at `pos`: POST /api/play again (fresh play token, fresh Jellyfin PlaybackInfo/transcode). Used when
@@ -1374,6 +1375,8 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     nav(`/play/${encodeURIComponent(session.prev.titleId)}?episode=${encodeURIComponent(session.prev.episodeId)}&restart=1${session.lane ? `&lane=${session.lane}` : ''}`, { replace: true });
   };
 
+  // where this play began (a started title offers Start over)
+  const startedAt = useRef(session.startSec);
   const seekTo = (s: number) => {
     const v = video.current;
     if (!v) return;
@@ -2181,6 +2184,11 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
         </FocusSection>
         {more && (
           <FocusSection focusKey="VP-MORE" className="vp-buttons vp-more-row" row testId="vp-more-row">
+          {!session.live && startedAt.current > 5 && (
+            <Focusable className="vp-btn" label="Start over from the beginning" onEnter={() => (seekTo(0), setMore(false))} testId="vp-startover" title="Start over">
+              <Icon name="restart" size={24} />
+            </Focusable>
+          )}
           <Focusable className="vp-btn" label="What did they say? Back 10 seconds with subtitles" onEnter={whatDidTheySay} testId="vp-wdts" title="Replay">
             <Icon name="rewindSub" size={24} />
           </Focusable>

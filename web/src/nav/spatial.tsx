@@ -21,7 +21,7 @@ export function initSpatialNav(): void {
   });
   // Show focus rings only once a remote/keyboard is used; pointer/touch hides them again.
   const html = document.documentElement;
-  const isTV = /Tizen|Web0S|SMART-TV|SmartTV|AFT|BRAVIA/i.test(navigator.userAgent);
+  const isTV = /Tizen|Web0S|SMART-TV|SmartTV|AFT|BRAVIA|evsiuCinemaTV/i.test(navigator.userAgent);
   if (isTV) html.classList.add('kbd', 'tv');
   window.addEventListener('keydown', (e) => {
     if (e.key.startsWith('Arrow') || e.key === 'Enter' || e.key === 'Tab') html.classList.add('kbd');

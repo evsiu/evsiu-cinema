@@ -32,6 +32,7 @@ const SETTING_OPTS: { key: keyof Settings; label: string; opts: { v: Settings[ke
   { key: 'theme', label: 'Appearance', opts: [{ v: 'night', label: 'Night (Midnight)' }, { v: 'day', label: 'Day' }, { v: 'system', label: 'Match system' }] },
   { key: 'quality', label: 'Streaming quality', opts: [{ v: 'auto', label: 'Auto (Direct Play first)' }, { v: 'original', label: 'Original' }, { v: '1080p', label: '1080p' }, { v: '720p', label: '720p' }] },
   { key: 'autoplayNext', label: 'Autoplay next episode', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
+  { key: 'askResume', label: 'Ask before resuming', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
   { key: 'autoplayPreviews', label: 'Autoplay previews', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'previewSound', label: 'Preview sound', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'previewVolume', label: 'Preview volume', opts: [20, 40, 60, 80, 100].map((v) => ({ v, label: `${v} %` })) },
@@ -77,7 +78,7 @@ const HINTS: Record<string, string> = {
   spoilerFree: 'Hide scores until you choose to see them',
 };
 const GROUPS: { title: string; keys: string[] }[] = [
-  { title: 'Playback', keys: ['quality', 'defaultLane', 'autoplayNext', 'stillWatchingAfter', 'prepareNext', 'prewarm'] },
+  { title: 'Playback', keys: ['quality', 'defaultLane', 'autoplayNext', 'askResume', 'stillWatchingAfter', 'prepareNext', 'prewarm'] },
   { title: 'Language & subtitles', keys: ['defaultAudioLang', 'defaultSubtitleLang', 'animeAudioLang', 'animeSubtitleLang', 'foreignFilms', 'subtitleSize', 'subtitleStyle'] },
   { title: 'Ads', keys: ['ads', 'adsOverLive', 'adsPre', 'adsEvery'] },
   { title: 'Previews', keys: ['autoplayPreviews', 'previewSound', 'previewVolume'] },

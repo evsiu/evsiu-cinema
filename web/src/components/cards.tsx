@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import React, { memo, startTransition, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { soonLabel } from '../../../shared/facts';
 import { providerBadge } from '../../../shared/catalog/merge';
 import { serviceById } from '../../../shared/catalog/services';
@@ -301,7 +301,9 @@ export function RowView({ row, index, onChanged }: { row: Row; index: number; on
     let drop: ReturnType<typeof setTimeout> | undefined;
     const io = new IntersectionObserver(([e]) => {
       clearTimeout(drop);
-      if (e.isIntersecting) setNear(true);
+      // a transition: React builds the row in small slices and lets the next key press in between (a whole row of cards
+      // in one task was a 100-360 ms stall at TV speed)
+      if (e.isIntersecting) startTransition(() => setNear(true));
       else drop = setTimeout(() => setNear(false), 4000);
     }, { rootMargin: '100% 0px 100% 0px' });
     io.observe(el);
@@ -317,7 +319,7 @@ export function RowView({ row, index, onChanged }: { row: Row; index: number; on
     if (i + 1 + CARD_AHEAD <= limitRef.current) return;
     const next = i + 1 + CARD_AHEAD * 2;
     limitRef.current = next;
-    idle(() => setLimit((l) => Math.max(l, next)));
+    idle(() => startTransition(() => setLimit((l) => Math.max(l, next))));
   }, []);
   // stable per-index focus callbacks keep the memoised cards from re-rendering when the row does
   const cbs = useRef(new Map<number, () => void>());
