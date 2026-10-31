@@ -3,7 +3,7 @@
    Settings → "Glass-block look" (default on) sets <html data-gb="on">. Everything here is static paint: gradients and shadows, no filters, no
    animated DOM, so it is safe on the Fire TV. The only motion is the 560 ms boot reveal and the step blocks lighting; both end at the same
    picture with reduced motion on.
-   Where it applies: the stamp logo (boot + top bar), the Preparing card and its step blocks, the tab bar. Never on posters or on reading text.
+   Where it applies (and only there): the stamp logo (boot + top bar, a rim light and warm glow, no lines), the Preparing card and its step blocks, loading posters and first-visit skeletons. Never on the top bar, posters once loaded, or reading text.
    The meaning is real: a lit block on the Preparing screen is a step that has happened; a dark one has not. */
 :root {
   --gb-cell: 56px;
@@ -18,13 +18,14 @@
   --gb-line-b: rgba(255, 255, 255, 0.045);
 }
 :root[data-theme='day'] {
-  --gb-seam: rgba(36, 52, 78, 0.26);
-  --gb-hi: rgba(255, 255, 255, 0.95);
-  --gb-lo: rgba(130, 168, 214, 0.18);
-  --gb-glow: 124, 164, 214;
-  --gb-face: linear-gradient(135deg, rgba(236, 244, 252, 0.78) 0%, rgba(176, 202, 230, 0.3) 52%, rgba(226, 238, 250, 0.6) 100%);
-  --gb-dark: rgba(196, 206, 220, 0.7);
-  --gb-line-a: rgba(40, 70, 110, 0.09);
+  /* the facade by day (photos): deep teal-blue glass, every block catching the sky its own way */
+  --gb-seam: rgba(10, 34, 52, 0.34);
+  --gb-hi: rgba(255, 255, 255, 0.9);
+  --gb-lo: rgba(60, 130, 160, 0.2);
+  --gb-glow: 70, 150, 180;
+  --gb-face: linear-gradient(135deg, rgba(190, 226, 238, 0.7) 0%, rgba(96, 160, 190, 0.28) 52%, rgba(176, 214, 232, 0.55) 100%);
+  --gb-dark: rgba(150, 178, 196, 0.7);
+  --gb-line-a: rgba(10, 60, 90, 0.12);
   --gb-line-b: rgba(255, 255, 255, 0.5);
 }
 /* the moulded relief (diagonal / chevron ridges) and the seam grid, as reusable layers */
@@ -34,8 +35,8 @@ html[data-gb='on'] {
 }
 
 /* ---------- surfaces: a faint block grid + relief laid over the existing glass, under its content ---------- */
-html[data-gb='on']:not(.glass-lite) :is(.prepare-card, .tabbar, .phonebar).glass { isolation: isolate; }
-html[data-gb='on']:not(.glass-lite) :is(.prepare-card, .tabbar, .phonebar).glass::after {
+html[data-gb='on']:not(.glass-lite) .prepare-card.glass { isolation: isolate; }
+html[data-gb='on']:not(.glass-lite) .prepare-card.glass::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -45,7 +46,6 @@ html[data-gb='on']:not(.glass-lite) :is(.prepare-card, .tabbar, .phonebar).glass
   background: var(--gb-grid), var(--gb-relief), var(--gb-face);
   opacity: 0.9;
 }
-html[data-gb='on'] .tabbar.glass::after, html[data-gb='on'] .phonebar.glass::after { --gb-cell: 44px; opacity: 0.4; }
 /* the Preparing card is the showpiece: the wall of blocks and a warm light wash read strongest beside the poster and fade out behind the text */
 html[data-gb='on']:not(.glass-lite) .prepare-card.glass::after {
   --gb-cell: 64px;
@@ -56,7 +56,6 @@ html[data-gb='on']:not(.glass-lite) .prepare-card.glass::after {
 }
 html[data-gb='on'] .prepare-card.glass { --gb-seam: rgba(4, 5, 9, 0.7); --gb-line-a: rgba(255, 255, 255, 0.11); --gb-line-b: rgba(255, 255, 255, 0.07); }
 :root[data-theme='day'][data-gb='on'] .prepare-card.glass { --gb-seam: rgba(36, 52, 78, 0.34); --gb-line-a: rgba(40, 70, 110, 0.13); }
-/* the tab bar's block grid is not drawn behind the selected tab's pill */
 
 /* ---------- the stamp logo cast in a glass block (top bar) ---------- */
 html[data-gb='on'] .brand-seal {
@@ -64,7 +63,6 @@ html[data-gb='on'] .brand-seal {
   border-radius: 22%;
   background:
     linear-gradient(135deg, var(--gb-hi) 0%, transparent 22%, transparent 74%, rgba(var(--gb-glow), 0.35) 100%),
-    var(--gb-relief),
     url('/icons/seal-mark.svg') center / 82% no-repeat,
     linear-gradient(135deg, rgba(161, 41, 21, 0.9), rgba(120, 28, 14, 0.9));
   box-shadow: 0 0 0 1px var(--gb-seam), inset 0 0 0 1px rgba(255, 255, 255, 0.18), inset 0 -6px 12px -6px rgba(var(--gb-glow), 0.55), 0 6px 16px -6px rgba(161, 41, 21, 0.6);
@@ -74,15 +72,15 @@ html[data-gb='on'] .brand-seal {
 /* ---------- the Preparing steps as blocks: dark = not yet, lit = it happened ---------- */
 html[data-gb='on'] .prepare-steps li .step-mark {
   border-radius: 7px;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.16), transparent 45%), var(--gb-relief), var(--gb-dark);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.16), transparent 45%), var(--gb-dark);
   box-shadow: 0 0 0 1px var(--gb-seam), inset 1px 1px 0 rgba(255, 255, 255, 0.28), inset -1px -1px 0 rgba(255, 255, 255, 0.06);
 }
 html[data-gb='on'] .prepare-steps li.done .step-mark {
-  background: linear-gradient(135deg, var(--gb-hi) 0%, transparent 30%), var(--gb-relief), linear-gradient(135deg, #ffb27c, #d6522f);
+  background: linear-gradient(135deg, var(--gb-hi) 0%, transparent 30%), linear-gradient(135deg, #ffb27c, #d6522f);
   box-shadow: 0 0 0 1px var(--gb-seam), inset 1px 1px 0 rgba(255, 255, 255, 0.5), 0 0 14px rgba(var(--gb-glow), 0.55);
 }
 html[data-gb='on'] .prepare-steps li.active .step-mark {
-  background: linear-gradient(135deg, #fff, transparent 40%), var(--gb-relief), #fff3e6;
+  background: linear-gradient(135deg, #fff, transparent 40%), #fff3e6;
   box-shadow: 0 0 0 1px var(--gb-seam), 0 0 0 4px rgba(var(--gb-glow), 0.3), 0 0 22px rgba(var(--gb-glow), 0.85);
 }
 /* the connectors read as seams between blocks */
@@ -91,4 +89,35 @@ html[data-gb='on'] .prepare-steps li::before { height: 3px; border-radius: 2px; 
 /* ---------- the poster's halo behaves like light from inside a block (static: the halo already breathes) ---------- */
 html[data-gb='on'] .prepare-halo { background: radial-gradient(closest-side, rgba(var(--gb-glow), 0.5), rgba(var(--gb-glow), 0) 72%); }
 
-@media (prefers-contrast: more) { html[data-gb='on'] :is(.prepare-card, .tabbar, .phonebar).glass::after { display: none; } }
+@media (prefers-contrast: more) { html[data-gb='on'] .prepare-card.glass::after { display: none; } }
+
+/* ---------- the Preparing card is a building lighting up: one floor per step, from the ground, amber from inside ---------- */
+@property --gb-p { syntax: '<percentage>'; inherits: true; initial-value: 0%; }
+html[data-gb='on']:not(.glass-lite) .prepare-card.glass { --gb-p: 0%; transition: --gb-p 0.6s cubic-bezier(0.3, 0.7, 0.2, 1); }
+html[data-gb='on']:not(.glass-lite) .prepare[data-lit='1'] .prepare-card.glass { --gb-p: 16.67%; }
+html[data-gb='on']:not(.glass-lite) .prepare[data-lit='2'] .prepare-card.glass { --gb-p: 33.33%; }
+html[data-gb='on']:not(.glass-lite) .prepare[data-lit='3'] .prepare-card.glass { --gb-p: 50%; }
+html[data-gb='on']:not(.glass-lite) .prepare[data-lit='4'] .prepare-card.glass { --gb-p: 66.67%; }
+html[data-gb='on']:not(.glass-lite) .prepare[data-lit='5'] .prepare-card.glass { --gb-p: 83.33%; }
+html[data-gb='on']:not(.glass-lite) .prepare[data-lit='6'] .prepare-card.glass { --gb-p: 100%; }
+html[data-gb='on']:not(.glass-lite) .prepare-card.glass::after {
+  background:
+    linear-gradient(0deg, rgba(var(--gb-glow), 0.2) 0 var(--gb-p), transparent var(--gb-p)),
+    linear-gradient(0deg, var(--gb-seam) 1px, transparent 1px) 0 0 / 100% 16.667%,
+    var(--gb-grid), var(--gb-relief), radial-gradient(70% 90% at 14% 50%, rgba(var(--gb-glow), 0.3), transparent 70%), var(--gb-face);
+}
+
+/* ---------- posters while they load: a hard block mosaic (the blurhash drawn 8 x 12), then the picture steps in over it ---------- */
+html[data-gb='on'] .art-loading, html[data-gb='on'] .art-resolve { image-rendering: pixelated; }
+html[data-gb='on'] .art-resolve { animation: gb-resolve 0.42s steps(4, end) both; }
+@keyframes gb-resolve { from { opacity: 0; } to { opacity: 1; } }
+
+/* ---------- first-visit skeletons: dark blocks with a seam, one pass of light ---------- */
+html[data-gb='on'] .skeleton { position: relative; overflow: hidden; background: var(--gb-dark); box-shadow: inset 0 0 0 1px var(--gb-seam); }
+html[data-gb='on'] .skeleton::after { content: ''; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 35%, rgba(var(--gb-glow), 0.28) 50%, transparent 65%); transform: translateX(-100%); animation: gb-skel 1.8s ease-in-out infinite; }
+@keyframes gb-skel { to { transform: translateX(100%); } }
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-gb='on'] .art-resolve, html[data-gb='on'] .skeleton::after { animation: none; }
+  html[data-gb='on']:not(.glass-lite) .prepare-card.glass { transition: none; }
+}

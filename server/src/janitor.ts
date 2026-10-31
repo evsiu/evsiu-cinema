@@ -6,7 +6,7 @@
 //   1. Jellyfin's Played / positions of every profile are pulled into the progress ledger (so a film watched in
 //      Swiftfin / Infuse counts); if Jellyfin can't be read, nothing is deleted that run;
 //   2. Radarr / Sonarr are read (movies with files, series, episode files, queue, root folders);
-//   3. shared/janitor-policy.ts decides (finished by everyone + 24 h, unstarted 7 days after import, idle 14 days;
+//   3. shared/janitor-policy.ts decides (finished by everyone + 24 h, unstarted 7 days after import, idle 3 days;
 //      an active viewer's episode and the next 2 are never touched; anything downloading is skipped; only files
 //      inside JANITOR_ROOTS *and* the arr's own root folders);
 //   4. JANITOR=on: Radarr DELETE /api/v3/movie/{id}?deleteFiles=true&addImportExclusion=false
@@ -56,7 +56,7 @@ export function janitorConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Jani
     firstMin: num(env.JANITOR_FIRST_MIN, 5, 0),
     finishedGraceH: num(env.JANITOR_FINISHED_GRACE_H, 24),
     unstartedDays: num(env.JANITOR_UNSTARTED_DAYS, 7),
-    idleDays: num(env.JANITOR_IDLE_DAYS, 14),
+    idleDays: num(env.JANITOR_IDLE_DAYS, 3),
     roots: (env.JANITOR_ROOTS ?? '/media/movies,/media/tv').split(',').map((x) => x.trim().replace(/\/+$/, '')).filter((x) => x.startsWith('/') && x.length > 1),
   };
 }

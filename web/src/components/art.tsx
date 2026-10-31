@@ -35,20 +35,27 @@ function acquire(start: () => void, urgent = false): () => void {
 }
 
 const hashCache = new Map<string, string>();
+/** glass-block look (Settings → Glass-block look, default on): the placeholder is a coarse 8 × 12 mosaic drawn as hard blocks (image-rendering: pixelated, styles/glassblock.css) instead of a soft 32 × 32 blur */
+const mosaicOn = () => typeof document !== 'undefined' && document.documentElement.dataset.gb !== 'off';
 async function blurhashUrl(hash: string): Promise<string | undefined> {
-  const hit = hashCache.get(hash);
+  const mosaic = mosaicOn();
+  const key = mosaic ? `${hash}#m` : hash;
+  const hit = hashCache.get(key);
   if (hit) return hit;
   try {
     const { decode } = await import('blurhash');
-    const px = decode(hash, 32, 32);
+    const w = mosaic ? 8 : 32;
+    const h = mosaic ? 12 : 32;
+    const px = decode(hash, w, h);
     const c = document.createElement('canvas');
-    c.width = c.height = 32;
+    c.width = w;
+    c.height = h;
     const ctx = c.getContext('2d')!;
-    const img = ctx.createImageData(32, 32);
+    const img = ctx.createImageData(w, h);
     img.data.set(px);
     ctx.putImageData(img, 0, 0);
     const url = c.toDataURL();
-    hashCache.set(hash, url);
+    hashCache.set(key, url);
     return url;
   } catch {
     return undefined;
@@ -90,7 +97,8 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still' }:
   const [loaded, setLoaded] = useState(!remote);
   const [failed, setFailed] = useState(false);
   const [epoch, setEpoch] = useState(0);
-  const [ph, setPh] = useState<string | undefined>(() => (remote && image?.kind === 'url' && image.blurhash ? hashCache.get(image.blurhash) : undefined));
+  const [resolving, setResolving] = useState(false);
+  const [ph, setPh] = useState<string | undefined>(() => (remote && image?.kind === 'url' && image.blurhash ? hashCache.get(mosaicOn() ? `${image.blurhash}#m` : image.blurhash) : undefined));
   const release = useRef<() => void>();
   const attempt = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout>>();
@@ -195,17 +203,22 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still' }:
     clearTimeout(timer.current);
     setLoaded(true);
     release.current?.();
+    // the mosaic stays underneath while the real image steps in (4 steps, 420 ms; none with reduced motion)
+    if (ph && mosaicOn() && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setResolving(true);
+      setTimeout(() => setResolving(false), 520);
+    }
   };
   return (
     <img
       ref={el}
-      className={`art ${className}${loaded ? '' : ' art-loading'}`}
+      className={`art ${className}${loaded ? '' : ' art-loading'}${resolving ? ' art-resolve' : ''}`}
       src={src}
       alt={alt}
       decoding="async"
       draggable={false}
       {...({ fetchpriority: eager ? 'high' : 'auto' } as Record<string, string>)}
-      style={ph && !loaded ? { backgroundImage: `url(${ph})`, backgroundSize: 'cover' } : undefined}
+      style={ph && (!loaded || resolving) ? { backgroundImage: `url(${ph})`, backgroundSize: 'cover' } : undefined}
       onLoad={src ? done : undefined}
       onError={src ? fail : undefined}
     />

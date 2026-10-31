@@ -8,11 +8,11 @@
 //   Movie (one Radarr movie with a file)
 //     a. finished: every profile that started it finished it (Played, or > 90 %), last activity > grace (24 h) ago
 //     b. unstarted: nobody started it within `unstartedDays` (7) of the import
-//     c. idle: started, not finished by everyone, and every starter idle for > `idleDays` (14)
+//     c. idle: started, not finished by everyone, and every starter idle for > `idleDays` (3: Play is temporary; the ledger keeps the resume point, so a re-request continues there)
 //   Episode file (one Sonarr episode file)
 //     a. finished: every profile watching the series finished that episode (or is already past it) + 24 h grace
 //     b. unstarted: nobody started that episode within 7 days of its import
-//     c. idle: every profile that watched the series idle for > 14 days
+//     c. idle: every profile that watched the series idle for > 3 days
 //     never: an active viewer's current episode or the next 2 (shared/protect.ts keepEpisodes)
 //   Series: no file left (or every remaining file leaving now), nothing still wanted, nobody mid-series → removed from
 //     Sonarr altogether.
@@ -39,7 +39,7 @@ export interface JanitorPolicyOptions {
   finishedGraceH?: number;
   /** days after the import when nobody started it (JANITOR_UNSTARTED_DAYS, 7) */
   unstartedDays?: number;
-  /** days every starter has been idle (JANITOR_IDLE_DAYS, 14) */
+  /** days every starter has been idle (JANITOR_IDLE_DAYS, 3) */
   idleDays?: number;
   /** episodes kept after an active viewer's place (2) */
   nextEpisodes?: number;
@@ -268,7 +268,7 @@ function episodeVerdict(
 
 /** The plan: what is due now, every scheduled removal, and every title on the NAS with when it leaves and why. */
 export function janitorPlan(rows: LedgerRow[], movies: JanitorMovieInput[], series: JanitorSeriesInput[], opts: JanitorPolicyOptions): JanitorPlan {
-  const o = { now: opts.now, finishedGraceH: opts.finishedGraceH ?? 24, unstartedDays: opts.unstartedDays ?? 7, idleDays: opts.idleDays ?? 14, nextEpisodes: opts.nextEpisodes ?? 2, finishedPct: opts.finishedPct ?? 0.9 };
+  const o = { now: opts.now, finishedGraceH: opts.finishedGraceH ?? 24, unstartedDays: opts.unstartedDays ?? 7, idleDays: opts.idleDays ?? 3, nextEpisodes: opts.nextEpisodes ?? 2, finishedPct: opts.finishedPct ?? 0.9 };
   const scheduled: PlanItem[] = [];
   const onNas: OnNasEntry[] = [];
   const skipped: JanitorPlan['skipped'] = [];

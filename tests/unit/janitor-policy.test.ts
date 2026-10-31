@@ -53,7 +53,7 @@ describe('movies', () => {
     expect(p.due).toEqual([]);
     expect(p.onNas[0].reason).toBe('idle');
     expect(p.onNas[0].why).toMatch(/Someone is watching/);
-    expect(p.onNas[0].leavesAt).toBe(NOW - 2 * D + 14 * D);
+    expect(p.onNas[0].leavesAt).toBe(NOW - 2 * D + 3 * D);
     const b2 = movieRow('mia', 1, { played: true, at: NOW - 30 * H });
     const p2 = plan([a, b2], [movie(1, { importedAt: NOW - 10 * D })]);
     expect(dueKeys(p2)).toEqual(['delete-movie:movie:tmdb:1']);
@@ -62,18 +62,18 @@ describe('movies', () => {
 
   it('kids: a kids profile part-way through protects the film like anyone; kids + adult both finished → due', () => {
     const adult = movieRow('ed', 7, { played: true, at: NOW - 5 * D });
-    const kidsMid = movieRow('kids', 7, { pos: 2000, at: NOW - 6 * D });
+    const kidsMid = movieRow('kids', 7, { pos: 2000, at: NOW - 1 * D });
     expect(plan([adult, kidsMid], [movie(7)]).due).toEqual([]);
     const kidsDone = movieRow('kids', 7, { played: true, at: NOW - 2 * D });
     expect(dueKeys(plan([adult, kidsDone], [movie(7)]))).toEqual(['delete-movie:movie:tmdb:7']);
   });
 
   it('rewatch: Played, then part-way through again → not finished, kept until idle', () => {
-    const rewatch = movieRow('ed', 2, { played: true, playedAt: NOW - 20 * D, pos: 1200, at: NOW - 3 * D });
+    const rewatch = movieRow('ed', 2, { played: true, playedAt: NOW - 20 * D, pos: 1200, at: NOW - 1 * D });
     expect(rowFinished(rewatch)).toBe(false);
     const p = plan([rewatch], [movie(2, { importedAt: NOW - 30 * D })]);
     expect(p.due).toEqual([]);
-    expect(p.onNas[0]).toMatchObject({ reason: 'idle', leavesAt: NOW - 3 * D + 14 * D });
+    expect(p.onNas[0]).toMatchObject({ reason: 'idle', leavesAt: NOW - 1 * D + 3 * D });
     // the rewatch finished (position back to 0, Played) → finished rule
     expect(dueKeys(plan([movieRow('ed', 2, { played: true, at: NOW - 2 * D })], [movie(2, { importedAt: NOW - 30 * D })]))).toEqual(['delete-movie:movie:tmdb:2']);
   });
@@ -89,10 +89,10 @@ describe('movies', () => {
     expect(plan([movieRow('ed', 3, { pos: 0, at: NOW })], [movie(3, { importedAt: NOW - 8 * D })]).due).toHaveLength(1);
   });
 
-  it('(c) started but every starter idle for more than 14 days → due; 13 days → kept', () => {
-    expect(plan([movieRow('ed', 4, { pos: 2400, at: NOW - 13 * D })], [movie(4, { importedAt: NOW - 20 * D })]).due).toEqual([]);
-    const p = plan([movieRow('ed', 4, { pos: 2400, at: NOW - 15 * D }), movieRow('mia', 4, { played: true, at: NOW - 16 * D })], [movie(4, { importedAt: NOW - 20 * D })]);
-    expect(p.due[0]).toMatchObject({ reason: 'idle', why: 'Nobody watched it for 14 days' });
+  it('(c) started but every starter idle for more than 3 days (Play is temporary) → due; 2 days → kept', () => {
+    expect(plan([movieRow('ed', 4, { pos: 2400, at: NOW - 2 * D })], [movie(4, { importedAt: NOW - 20 * D })]).due).toEqual([]);
+    const p = plan([movieRow('ed', 4, { pos: 2400, at: NOW - 4 * D }), movieRow('mia', 4, { played: true, at: NOW - 5 * D })], [movie(4, { importedAt: NOW - 20 * D })]);
+    expect(p.due[0]).toMatchObject({ reason: 'idle', why: 'Nobody watched it for 3 days' });
   });
 
   it('a download in progress is skipped (shown as "Still downloading", never planned)', () => {
@@ -112,7 +112,7 @@ describe('movies', () => {
   it('re-requested to continue: an old resume point counts from the import (not idle at once)', () => {
     const p = plan([movieRow('ed', 8, { pos: 2400, at: NOW - 30 * D })], [movie(8, { importedAt: NOW - D })]);
     expect(p.due).toEqual([]);
-    expect(p.onNas[0]).toMatchObject({ reason: 'idle', leavesAt: NOW - D + 14 * D });
+    expect(p.onNas[0]).toMatchObject({ reason: 'idle', leavesAt: NOW - D + 3 * D });
   });
 
   it('never outside the allowed roots: personal folders, sports, traversal, a file outside its movie folder', () => {
@@ -195,7 +195,7 @@ describe('episodes and series', () => {
     expect(p.due.find((i) => i.episodes?.[0] === 1)).toBeUndefined();
   });
 
-  it('(c) everyone idle for > 14 days: every file goes, and the series with them', () => {
+  it('(c) everyone idle for > 3 days: every file goes, and the series with them', () => {
     const rows = [epRow('ed', 63, 1, 1, { played: true, at: NOW - 20 * D }), epRow('ed', 63, 1, 2, { pos: 200, at: NOW - 15 * D })];
     const p = plan(rows, [], [show(63, 4, { files: files(63, 4, NOW - 30 * D) })]);
     expect(dueKeys(p)).toEqual(['delete-series:ep:tmdb:63']);

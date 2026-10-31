@@ -77,8 +77,8 @@ Streamed media doesn't stay on the NAS. `server/src/janitor.ts` (policy: `shared
 
 | What | Leaves when |
 |---|---|
-| Movie | every profile that started it finished it (Played or > 90 %) and the last activity is > `JANITOR_FINISHED_GRACE_H` (24) h old · nobody started it within `JANITOR_UNSTARTED_DAYS` (7) of the import · every starter idle > `JANITOR_IDLE_DAYS` (14) |
-| Episode file | every active viewer of the series finished it (or is past it) + 24 h · nobody started it within 7 days of its import · every viewer idle > 14 days. Never an active viewer's current episode or the next 2 |
+| Movie | every profile that started it finished it (Played or > 90 %) and the last activity is > `JANITOR_FINISHED_GRACE_H` (24) h old · nobody started it within `JANITOR_UNSTARTED_DAYS` (7) of the import · every starter idle > `JANITOR_IDLE_DAYS` (3 — Play is temporary; a re-request resumes from the ledger. Downloads are different: that copy lives on the device, 14 days / 48 h after first play) |
+| Episode file | every active viewer of the series finished it (or is past it) + 24 h · nobody started it within 7 days of its import · every viewer idle > 3 days. Never an active viewer's current episode or the next 2 |
 | Series | no files left (or all leaving), nothing monitored-and-missing, nobody mid-series, added > 6 h ago → removed from Sonarr |
 | Never | anything in the download queue; anything outside `JANITOR_ROOTS` (`/media/movies,/media/tv`) **and** the arr's own root folders; sports (Sportarr isn't handled) |
 

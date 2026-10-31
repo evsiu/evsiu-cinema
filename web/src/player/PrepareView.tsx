@@ -63,7 +63,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   const waiting = verdict.state !== 'ok';
   const kicker = verdict.state === 'stuck' ? 'Waiting on your NAS' : verdict.state === 'slow' ? 'Taking longer than usual' : episodeLabel ? 'Getting your episode' : 'Getting it ready';
   return (
-    <div className="prepare" data-testid="prepare" data-step={last?.step ?? 'requested'} data-stage={last?.stage ?? ''} data-verdict={verdict.state} data-measured={m.measured ? '1' : '0'}>
+    <div className="prepare" data-testid="prepare" data-step={last?.step ?? 'requested'} data-lit={last?.step === 'ready' ? steps.length : Math.min(activeIdx + 1, steps.length)} data-stage={last?.stage ?? ''} data-verdict={verdict.state} data-measured={m.measured ? '1' : '0'}>
       <div className="prepare-bg" aria-hidden="true">
         <Art image={title.backdrop} eager />
         <div className="prepare-veil" />

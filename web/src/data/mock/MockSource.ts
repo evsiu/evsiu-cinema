@@ -1424,7 +1424,7 @@ export class MockSource implements CinemaSource {
       plan: plan.due.map((i) => ({ titleId: idOf(i.kind, i.tmdbId), kind: i.kind, title: i.title, sizeBytes: i.sizeBytes, action: i.action, reason: i.reason, why: i.why, at: iso(i.at) })),
       onNas: plan.onNas.map((x) => ({ titleId: idOf(x.kind, x.tmdbId), kind: x.kind, title: x.title, sizeBytes: x.sizeBytes, leavesAt: x.leavesAt === null ? null : iso(x.leavesAt), why: x.why, reason: x.reason })),
       totalBytes: plan.onNas.reduce((n, x) => n + x.sizeBytes, 0),
-      rules: { finishedGraceH: 24, unstartedDays: 7, idleDays: 14, everyMin: 30, roots: ['/media/movies', '/media/tv'] },
+      rules: { finishedGraceH: 24, unstartedDays: 7, idleDays: 3, everyMin: 30, roots: ['/media/movies', '/media/tv'] },
       skipped: plan.skipped.length,
     };
   }

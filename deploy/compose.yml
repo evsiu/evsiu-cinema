@@ -595,7 +595,7 @@ services:
       JANITOR_EVERY_MIN: "30"
       JANITOR_FINISHED_GRACE_H: "24"
       JANITOR_UNSTARTED_DAYS: "7"
-      JANITOR_IDLE_DAYS: "14"
+      JANITOR_IDLE_DAYS: "3"
       JANITOR_ROOTS: /media/movies,/media/tv
       LIBRARY_4K_PATHS: /mnt/media/movies-4k,/mnt/media/tv-4k
       WARM_ROOTS: /mnt/remote

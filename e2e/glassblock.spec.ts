@@ -49,7 +49,7 @@ test('Settings → Glass-block look Off removes it everywhere and persists', asy
   await expect(page.locator('html')).toHaveAttribute('data-gb', 'off');
 });
 
-test('full glass tier: the Preparing card carries the block wall and the tab bar the finer grid (lite/TV does not)', async ({ page }) => {
+test('full glass tier: the Preparing card carries the block wall, the top bar stays clean (lite/TV has no wall)', async ({ page }) => {
   await signIn(page);
   await page.goto('/title/show/s-ceiling?glass=full');
   await expect(page.locator('html')).not.toHaveClass(/glass-lite/);
@@ -65,8 +65,10 @@ test('full glass tier: the Preparing card carries the block wall and the tab bar
   await page.screenshot({ path: `${SHOTS}/prepare-full.png` });
   await page.goto('/?glass=full');
   await expect(page.getByTestId('home')).toBeVisible();
-  const bar = await page.locator('.tabbar').first().evaluate((el) => getComputedStyle(el, '::after').content);
-  expect(bar).not.toBe('none');
+  // the top bar stays clean: no block grid, no relief lines, no seams
+  const bar = await page.locator('.tabbar').first().evaluate((el) => ({ after: getComputedStyle(el, '::after').content, bg: getComputedStyle(el).backgroundImage }));
+  expect(bar.after).toBe('none');
+  expect(bar.bg).not.toContain('repeating-linear-gradient');
   await page.screenshot({ path: `${SHOTS}/home-full.png` });
 });
 
@@ -80,6 +82,37 @@ test('lite tier (TVs): no wall overlay on the card, the step blocks still apply'
   expect(after).toBe('none');
   const r = await page.locator('.prepare-steps li .step-mark').first().evaluate((el) => parseFloat(getComputedStyle(el).borderTopLeftRadius));
   expect(r).toBeLessThan(10);
+});
+
+test('the Preparing card lights one floor per step (data-lit rises, --gb-p follows) and ends full', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/title/show/s-ceiling?glass=full');
+  await page.getByTestId('episode-1-2').click();
+  const prep = page.getByTestId('prepare');
+  await expect(prep).toBeVisible();
+  const lit = async () => Number(await prep.getAttribute('data-lit'));
+  expect(await lit()).toBeGreaterThanOrEqual(1);
+  await expect.poll(lit, { timeout: 20_000 }).toBeGreaterThanOrEqual(3);
+  const n = await lit();
+  await page.waitForTimeout(800); // the 600 ms transition settles
+  const p = await page.locator('.prepare-card').evaluate((el) => parseFloat(getComputedStyle(el).getPropertyValue('--gb-p')));
+  expect(p).toBeGreaterThan(((n - 1) / 6) * 100);
+  await page.screenshot({ path: `${SHOTS}/prepare-floors.png` });
+});
+
+test('loading posters are a hard block mosaic (pixelated), only with the look on', async ({ page }) => {
+  await signIn(page);
+  const rendering = () => page.evaluate(() => {
+    const i = document.createElement('img');
+    i.className = 'art art-loading';
+    document.body.appendChild(i);
+    const v = getComputedStyle(i).imageRendering;
+    i.remove();
+    return v;
+  });
+  expect(await rendering()).toBe('pixelated');
+  await page.evaluate(() => (document.documentElement.dataset.gb = 'off'));
+  expect(await rendering()).not.toBe('pixelated');
 });
 
 test('reduced motion: no boot sweep overlay in the served page', async ({ page }) => {

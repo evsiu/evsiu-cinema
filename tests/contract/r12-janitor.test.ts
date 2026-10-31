@@ -90,8 +90,8 @@ afterAll(async () => {
 });
 
 describe('configuration', () => {
-  it('defaults: on, every 30 min, 24 h / 7 days / 14 days, /media/movies + /media/tv', () => {
-    expect(jan.cfg).toMatchObject({ mode: 'on', everyMin: 30, firstMin: 5, finishedGraceH: 24, unstartedDays: 7, idleDays: 14, roots: ['/media/movies', '/media/tv'] });
+  it('defaults: on, every 30 min, 24 h / 7 days / 3 days, /media/movies + /media/tv', () => {
+    expect(jan.cfg).toMatchObject({ mode: 'on', everyMin: 30, firstMin: 5, finishedGraceH: 24, unstartedDays: 7, idleDays: 3, roots: ['/media/movies', '/media/tv'] });
   });
 });
 
@@ -103,7 +103,7 @@ describe('admin API', () => {
   });
   it('lists what is on the NAS (nothing yet)', async () => {
     const st = await status();
-    expect(st).toMatchObject({ mode: 'on', enabled: true, plan: [], onNas: [], totalBytes: 0, rules: { idleDays: 14 } });
+    expect(st).toMatchObject({ mode: 'on', enabled: true, plan: [], onNas: [], totalBytes: 0, rules: { idleDays: 3 } });
   });
 });
 
