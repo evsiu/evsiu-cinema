@@ -156,6 +156,7 @@ const tvDetail = (id: number, status: number) => ({ ...(seerrFixture('tv-lowtide
 beforeAll(async () => {
   await startArr();
   process.env.ARR_TRUTH_SEC = '0'; // every status read rebuilds the truth index (live: 30 s)
+  process.env.HOME_BUDGET_MS = '15000'; // live 1.5 s: a cold 2-CPU machine overruns it, the Home snapshot turns partial and reads 'stale'
   fakes = await startFakes({
     seerrOverrides: {
       '/api/v1/movie/900002': () => seerrFixture('movie-ashfall-processing'),
@@ -177,6 +178,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   delete process.env.ARR_TRUTH_SEC;
+  delete process.env.HOME_BUDGET_MS;
   await app?.close();
   await fakes?.close();
   await arr?.close();
