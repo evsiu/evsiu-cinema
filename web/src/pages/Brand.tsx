@@ -3,6 +3,7 @@
 // collections; the season page lists everything in season now (or says when the next one starts).
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { facetRows, poolOf } from '../../../shared/catalog/facets';
 import { brandById, seasonTile, type BrandDef, type SeasonTile } from '../../../shared/catalog/brands';
 import type { BrandArt, HomeData, Row, TitleSummary } from '../../../shared/types';
 import { useApp } from '../app/context';
@@ -42,7 +43,7 @@ function heroFrom(rows: Row[]): TitleSummary[] {
 
 async function loadCollections(source: ReturnType<typeof useApp>['source'], ids: string[], date: string | undefined): Promise<Row[]> {
   if (!source.getCuratedCollection) return [];
-  const res = await Promise.all(ids.map((id) => source.getCuratedCollection!(id, { limit: 30, date }).then((r) => r.row, () => null)));
+  const res = await Promise.all(ids.map((id) => source.getCuratedCollection!(id, { limit: 100, date }).then((r) => r.row, () => null)));
   return res.filter((r): r is Row => !!r && r.items.length >= MIN_ROW);
 }
 
@@ -71,6 +72,8 @@ function useBrandPage(id: string, tile: SeasonTile, brand: BrandDef | undefined)
       if (live) rows.push(...(await loadCollections(source, cols, override)));
       if (!rows.length && brand?.service) rows.push(...(await source.getService(brand.service)).rows);
       else note = `${tile.label} returns ${tile.inDays === 1 ? 'tomorrow' : `in ${tile.inDays} days`}. The collections open the day it starts.`;
+      // depth: re-cut everything the page has into shelves (kind, rating, newest, genres, decades…)
+      if (id !== 'season' && rows.length) rows.push(...facetRows(poolOf(rows), rows));
       if (!hero.length) hero = heroFrom(rows);
       if (!rows.length && !note) note = profile?.isKids ? 'Nothing here for this profile right now.' : 'Not enough titles to show here right now.';
       if (alive) setState({ data: { home: { hero, rows }, note } });

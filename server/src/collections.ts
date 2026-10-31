@@ -133,10 +133,10 @@ export class CollectionsService {
     const def = collectionById(id);
     if (!def) return Promise.resolve(null);
     const at = o.date ?? this.now();
-    const limit = Math.min(40, Math.max(4, o.limit ?? 20));
+    const limit = Math.min(100, Math.max(4, o.limit ?? 20));
     const key = `row:${id}|${o.kind ?? 'all'}|${o.kids ? `kids:${o.kidsMaxCert ?? 'PG'}` : 'all'}|${dayKey(localDay(at))}|${limit}`;
     return this.rows
-      .get(key, COLLECTION_TTL.row, () => planCollection(this.backend, def, { now: at, region: this.region, kind: o.kind, kids: o.kids, kidsMaxCert: o.kidsMaxCert, limit, pages: limit > 20 ? 2 : 1, concurrency: o.concurrency ?? 4 }))
+      .get(key, COLLECTION_TTL.row, () => planCollection(this.backend, def, { now: at, region: this.region, kind: o.kind, kids: o.kids, kidsMaxCert: o.kidsMaxCert, limit, pages: Math.min(5, Math.ceil(limit / 20)), concurrency: o.concurrency ?? 4 }))
       .then((r) => {
         // an empty answer isn't kept (Seerr may have been down); the lookups behind it are cached, so asking again is cheap
         if (!r) this.rows.invalidate(key);

@@ -1,5 +1,6 @@
 // LiveCatalog: the BFF's brain. Merges Jellyfin (what is on the NAS, users, playback) with Seerr (all of TMDB,
 // discovery, requests) into the evsiu domain model, so the browser never talks to either directly.
+import { rankRelated } from '../../shared/catalog/related';
 import { relayPath } from './livehls';
 import { randomBytes } from 'node:crypto';
 import { extraVideos, personFacts, titleFacts } from '../../shared/facts';
@@ -1003,8 +1004,17 @@ export class LiveCatalog {
     const pid = parseTitleId(id);
     if (!pid) throw new HttpError(400, 'Bad title id');
     if (pid.src === 'tmdb' && this.seerr) {
-      const r = await this.cs!.recommendations(pid.kind, pid.tmdbId, s.seerrUserId).catch(() => null);
-      return await this.kidsSafe(s, r ? await this.mapSeerr(r.results, s) : []);
+      const [r, sim, det] = await Promise.all([
+        this.cs!.recommendations(pid.kind, pid.tmdbId, s.seerrUserId).catch(() => null),
+        this.cs!.similar(pid.kind, pid.tmdbId, s.seerrUserId).catch(() => null),
+        (pid.kind === 'movie' ? this.cs!.movie(pid.tmdbId, s.seerrUserId) : this.cs!.tv(pid.tmdbId, s.seerrUserId)).catch(() => null),
+      ]);
+      const recs = r ? await this.mapSeerr(r.results, s) : [];
+      const like = sim ? await this.mapSeerr(sim.results, s) : [];
+      const d = det as { genres?: { name: string }[]; releaseDate?: string; firstAirDate?: string } | null;
+      const year = Number((d?.releaseDate ?? d?.firstAirDate ?? '').slice(0, 4)) || undefined;
+      const ranked = rankRelated({ id, genres: (d?.genres ?? []).map((g) => g.name), year, kind: pid.kind === 'movie' ? 'movie' : 'show' }, recs, like);
+      return await this.kidsSafe(s, ranked);
     }
     if (pid.src === 'jf') return this.kidsSafe(s, (await this.jf.similar(s.token, s.userId, pid.itemId)).map(fromJellyfin));
     return [];
