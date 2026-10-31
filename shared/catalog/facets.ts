@@ -50,7 +50,8 @@ export function facetRows(pool: TitleSummary[], existing: Row[], year = new Date
   const shows = pool.filter((t) => t.kind === 'show');
   const both = movies.length >= MIN && shows.length >= MIN;
 
-  push('facet-top-rated', 'Top rated', pool.filter((t) => (t.score ?? 0) >= 7).sort(byScore));
+  push('facet-coming', 'Coming soon', pool.filter((t) => !!t.releaseDate).sort((a, b) => (a.releaseDate! < b.releaseDate! ? -1 : 1)));
+  push('facet-top-rated', 'Top rated', pool.filter((t) => !t.releaseDate && (t.score ?? 0) >= 7).sort(byScore));
   push('facet-new', 'New & recent', pool.filter((t) => t.year >= year - 3).sort(byYear));
   push('facet-popular', 'Most popular', [...pool].sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0)));
   if (both) {

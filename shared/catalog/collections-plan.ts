@@ -163,6 +163,12 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
       if (kind === 'tv' && networks.length) variants = variants.flatMap((v) => networks.map((network) => ({ ...v, network })));
       if (s.languages?.length) variants = variants.flatMap((v) => s.languages!.map((language) => ({ ...v, language })));
       for (const v of variants) for (let p = 1; p <= pages; p++) queries.push({ ...v, page: p });
+      // a studio's page also carries what it has coming (no votes yet, so no floor): shown with its date, ranked after what is out
+      if (kind === 'movie' && def.group === 'studios' && s.companies?.length && !s.released?.lte) {
+        const tomorrow = iso(new Date(o.now.getTime() + 86_400_000));
+        const horizon = iso(new Date(o.now.getTime() + 548 * 86_400_000));
+        for (const v of variants) queries.push({ ...v, voteCountGte: 0, dateGte: tomorrow, dateLte: horizon, sortBy: 'popularity.desc', page: 1 });
+      }
     }
     const got = await Promise.all(queries.map((q) => lim(() => b.discover(q)).catch(() => [] as Candidate<D>[])));
     got.forEach((items, i) => {
@@ -173,7 +179,7 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
   if (!lists.some((l) => l.items.length)) return null;
   const limit = o.limit ?? 20;
   const floors = { movie: s.votes?.movie ?? FLOORS.movie, tv: s.votes?.tv ?? FLOORS.tv };
-  let items = fuse(lists, { now: o.now, floors, languages: s.languages?.length ? s.languages : ['en'], filter: (c) => kinds.includes(c.kind) && fitsRecipe(def, c), limit: Math.max(limit, 40), maxPerCollection: s.order === 'release' || s.titles ? 99 : 2 });
+  let items = fuse(lists, { now: o.now, floors, languages: s.languages?.length ? s.languages : ['en'], filter: (c) => kinds.includes(c.kind) && fitsRecipe(def, c), limit: Math.max(limit, 40), maxPerCollection: s.order === 'release' || s.titles || def.group === 'studios' ? 99 : 2 });
   if (s.order === 'release') items = items.slice().sort((a, b2) => (a.date ?? '9999') < (b2.date ?? '9999') ? -1 : (a.date ?? '9999') > (b2.date ?? '9999') ? 1 : 0);
   else if (s.titles && !curated) {
     // a curated list keeps its own order (most recent winner first)
