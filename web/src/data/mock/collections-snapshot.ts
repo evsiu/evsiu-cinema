@@ -695,9 +695,107 @@ s;Adventure Time;2010;TV-PG;11;Animation/Adventure/Comedy;en
 s;Steven Universe;2013;TV-Y7;11;Animation/Family/Fantasy;en
 s;Dexter's Laboratory;1996;TV-Y7;23;Animation/Comedy/Family;en
 s;Courage the Cowardly Dog;1999;TV-Y7;23;Animation/Comedy/Family;en
+m;Hop;2011;PG;95;Animation/Comedy/Family;en
+m;Peter Rabbit;2018;PG;95;Animation/Comedy/Family;en
+m;Rise of the Guardians;2012;PG;97;Animation/Family/Fantasy;en
+m;Ice Age;2002;PG;81;Animation/Family/Comedy;en
+m;The Blind Side;2009;PG-13;129;Drama;en
+m;Jerry Maguire;1996;R;139;Comedy/Drama/Romance;en
+m;Any Given Sunday;1999;R;162;Drama;en
+m;Rudy;1993;PG;114;Drama;en
+m;Brooklyn;2015;PG-13;112;Drama/Romance;en
+m;Once;2007;R;85;Drama/Music/Romance;en
+m;The Commitments;1991;R;118;Comedy/Drama/Music;en
+m;Space Jam;1996;PG;88;Animation/Comedy/Family;en
+m;Coach Carter;2005;PG-13;136;Drama;en
+m;Glory Road;2006;PG;118;Drama;en
+m;White Men Can't Jump;1992;R;115;Comedy/Drama;en
+m;The Big Sick;2017;R;120;Comedy/Drama/Romance;en
+s;Ramy;2019;TV-MA;0;Comedy/Drama;en
+m;Wadjda;2012;PG;98;Drama;ar
+m;Persepolis;2007;PG-13;96;Animation/Drama;fr
+m;The Prince of Egypt;1998;PG;99;Animation/Family/Fantasy;en
+m;The Ten Commandments;1956;G;220;Drama/History;en
+m;Fiddler on the Roof;1971;G;181;Drama/Music;en
+m;Jojo Rabbit;2019;PG-13;108;Comedy/Drama/War;en
+s;Unorthodox;2020;TV-MA;0;Drama;de
+m;Ben-Hur;1959;G;212;Drama/History/Adventure;en
+m;Easter Parade;1948;G;103;Comedy/Music/Romance;en
+m;The Book of Life;2014;PG;95;Animation/Adventure/Family;en
+m;Frida;2002;R;123;Drama/Romance;en
+m;Minari;2020;PG-13;115;Drama;ko
+m;The Joy Luck Club;1993;R;139;Drama;en
+m;Brave;2012;PG;93;Animation/Adventure/Family;en
+m;Terms of Endearment;1983;PG;132;Comedy/Drama;en
+m;Mrs. Doubtfire;1993;PG-13;125;Comedy/Drama/Family;en
+m;Field of Dreams;1989;PG;107;Drama/Fantasy;en
+m;Big Fish;2003;PG-13;125;Drama/Fantasy/Adventure;en
+m;Harriet;2019;PG-13;125;Drama/History;en
+m;Bend It Like Beckham;2002;PG-13;112;Comedy/Drama/Romance;en
+m;Escape to Victory;1981;PG;116;Drama/War;en
+m;Goal!;2005;PG;118;Drama;en
+s;Welcome to Wrexham;2022;;0;Documentary;en
+m;Chariots of Fire;1981;PG;123;Drama/History;en
+m;Cool Runnings;1993;PG;98;Comedy/Family;en
+m;Race;2016;PG-13;134;Drama/History;en
+m;Eddie the Eagle;2016;PG-13;106;Comedy/Drama;en
+m;Miracle;2004;PG;135;Drama/History;en
+m;Born on the Fourth of July;1989;R;145;Drama/War;en
+m;Hamilton;2020;PG-13;160;Drama/History/Music;en
+m;The Patriot;2000;R;165;Drama/War/History;en
+m;The Meg;2018;PG-13;113;Action/Sci-Fi/Horror;en
+m;The Shallows;2016;PG-13;87;Horror/Thriller;en
+m;Deep Blue Sea;1999;R;105;Action/Horror/Sci-Fi;en
+m;Jaws 2;1978;PG;116;Adventure/Horror;en
+m;Practical Magic;1998;PG-13;104;Comedy/Fantasy/Romance;en
+m;American Sniper;2014;R;133;Drama/War;en
+m;Smoke Signals;1998;PG-13;89;Comedy/Drama;en
+s;Reservation Dogs;2021;TV-MA;0;Comedy/Drama;en
+m;Dances with Wolves;1990;PG-13;181;Western/Drama/Adventure;en
+m;Wind River;2017;R;107;Crime/Drama/Mystery;en
+m;Prey;2022;R;99;Action/Horror/Sci-Fi;en
+m;Eight Crazy Nights;2002;PG-13;76;Animation/Comedy/Music;en
+s;The Marvelous Mrs. Maisel;2017;TV-MA;0;Comedy/Drama;en
+m;A Serious Man;2009;R;106;Comedy/Drama;en
+m;Krampus;2015;PG-13;98;Comedy/Fantasy/Horror;en
+m;Violent Night;2022;R;112;Action/Comedy/Thriller;en
+m;Silent Night, Deadly Night;1984;R;85;Horror;en
+m;Snowpiercer;2013;R;126;Sci-Fi/Action/Thriller;en
 `;
 
 const LISTS = `
+super-bowl: Remember the Titans | Friday Night Lights | The Blind Side | Jerry Maguire | Any Given Sunday | Rudy
+mlk-day: Selma | Hidden Figures | Just Mercy | Malcolm X | Green Book | When They See Us
+lunar-new-year: Crouching Tiger, Hidden Dragon | Parasite | Squid Game | Crash Landing on You | Reply 1988 | Goblin
+anti-valentines: Eternal Sunshine of the Spotless Mind | Gone Girl | How to Lose a Guy in 10 Days | Anyone But You | Heathers | When Harry Met Sally...
+womens-history: Hidden Figures | Little Women | Erin Brockovich | Thelma & Louise | Barbie | Lady Bird | The Queen's Gambit | The Handmaid's Tale | Mare of Easttown
+st-patricks: The Banshees of Inisherin | In Bruges | Derry Girls | Brooklyn | Once | The Commitments
+march-madness: Hoosiers | Space Jam | Coach Carter | Glory Road | White Men Can't Jump | The Last Dance
+ramadan: The Big Sick | Ramy | Wadjda | Persepolis
+passover: The Prince of Egypt | The Ten Commandments | Fiddler on the Roof | Schindler's List | Jojo Rabbit | Unorthodox
+easter: Hop | Peter Rabbit | Rise of the Guardians | Easter Parade | Ben-Hur | The Ten Commandments
+easter-family: Hop | Peter Rabbit | Rise of the Guardians | Zootopia | Babe
+earth-month: Our Planet | Planet Earth | Planet Earth II | Blue Planet II | Earth | My Octopus Teacher | Chimpanzee | March of the Penguins
+cinco-de-mayo: Coco | Roma | Y tu mamá también | The Book of Life | Frida
+may-the-fourth: Star Wars | The Empire Strikes Back | Return of the Jedi | Star Wars: Episode I - The Phantom Menace | Star Wars: The Force Awakens | Rogue One: A Star Wars Story
+aapi-heritage: Crazy Rich Asians | Everything Everywhere All at Once | Beef | Past Lives | Minari | Never Have I Ever
+mothers-day: Lady Bird | Mamma Mia! | Gilmore Girls | Little Women | Terms of Endearment | Brave | The Joy Luck Club
+memorial-day: Saving Private Ryan | 1917 | Dunkirk | Hacksaw Ridge | Band of Brothers | All Quiet on the Western Front | Apocalypse Now | The Hurt Locker
+fathers-day: Finding Nemo | The Pursuit of Happyness | Field of Dreams | Big Fish | Mrs. Doubtfire | This Is Us
+juneteenth: 12 Years a Slave | Harriet | Selma | Just Mercy | When They See Us | Malcolm X
+world-cup: Ted Lasso | Bend It Like Beckham | Escape to Victory | Goal! | Welcome to Wrexham
+olympics: Chariots of Fire | Cool Runnings | Race | I, Tonya | Eddie the Eagle | Miracle
+fourth-of-july: Independence Day | Jaws | Top Gun: Maverick | Hamilton | The Patriot | Born on the Fourth of July
+shark-week: Jaws | The Meg | The Shallows | Deep Blue Sea | Jaws 2
+labor-day: Breaking Bad | The Wire | Chernobyl | Succession | Band of Brothers | The Sopranos | Better Call Saul
+cozy-autumn: Gilmore Girls | You've Got Mail | Practical Magic | When Harry Met Sally... | Dead Poets Society | Little Women | Pride & Prejudice
+veterans-day: Saving Private Ryan | Band of Brothers | American Sniper | Hacksaw Ridge | The Hurt Locker | Full Metal Jacket | 1917
+native-heritage: Killers of the Flower Moon | Reservation Dogs | Smoke Signals | Dances with Wolves | Wind River | Prey
+diwali: 3 Idiots | Dangal | Lagaan: Once Upon a Time in India | Dilwale Dulhania Le Jayenge | Zindagi Na Milegi Dobara | Jawan | Sacred Games
+hanukkah: Eight Crazy Nights | Fiddler on the Roof | The Prince of Egypt | Unorthodox | The Marvelous Mrs. Maisel | A Serious Man
+christmas-twisted: Black Christmas | Gremlins | Krampus | Violent Night | Die Hard | Silent Night, Deadly Night
+snow-days: Fargo | The Revenant | Snowpiercer | Groundhog Day | Frozen | Klaus
+snow-days-family: Frozen | The Polar Express | Home Alone | Klaus | Ice Age | Arthur Christmas
 halloween: Hocus Pocus | Halloween | Trick 'r Treat | Beetlejuice | Ghostbusters | Hubie Halloween | The Nightmare Before Christmas | Coraline
 halloween-family: Hocus Pocus | The Nightmare Before Christmas | Coraline | Casper | Monster House | Hotel Transylvania | ParaNorman | Frankenweenie
 halloween-supernatural: The Conjuring | Insidious | The Exorcist | Hereditary | The Haunting of Hill House | Poltergeist | Sinister

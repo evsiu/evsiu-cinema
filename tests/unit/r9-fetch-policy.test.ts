@@ -20,9 +20,12 @@ describe('fetch policy', () => {
   });
   it('the player prewarms only the next episode; Play on an On-demand title goes straight to Preparing (no confirm)', () => {
     const s = src('web/src/player/Player.tsx');
-    const calls = s.match(/source\.prewarm\([^)]*\)/g) ?? [];
+    // v34: the next episode is prepared by a retrying background job (source.prepare with background: true — one episode,
+    // never a season), not a one-shot prewarm
+    expect(s.match(/source\.prewarm\(/g) ?? []).toHaveLength(0);
+    const calls = s.match(/source\.prepare\(title[\s\S]*?background: true \}\)/g) ?? [];
     expect(calls.length).toBe(1);
-    expect(calls[0]).toContain("'next-episode'");
+    expect(s).toContain('settings.prepareNext === false');
     expect(s).not.toContain('Get and play now?');
     expect(s).not.toContain('confirm-get');
   });

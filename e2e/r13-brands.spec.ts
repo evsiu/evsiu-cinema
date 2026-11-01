@@ -75,19 +75,19 @@ test('each brand page has its own look: motif + accent differ across pages', asy
   expect(new Set(seen.values()).size).toBe(seen.size);
 });
 
-test('the season page: Halloween on Oct 20; "Coming up" in a gap with a date and no empty tile', async ({ page }) => {
+test('the season page: Halloween on Oct 20; something is in season on every day of the year (Jan 10)', async ({ page }) => {
   await signIn(page);
   await page.goto('/brand/season?date=2026-10-20');
   await expect(page.getByTestId('brand-stage')).toContainText('Halloween');
   await expect(page.locator('[data-testid="brand-page"] [data-row-id]').first()).toBeVisible();
-  // 2026-01-10: nothing in season → the next one is Awards Season, 10 days away
+  // v34: every day of the year has something in season (Jan 10: Snow Days / Awards Season) — the tile is live, never "Coming up" or empty
   await page.goto('/?date=2026-01-10');
   const tile = page.getByTestId('brand-tile-season');
   await expect(tile).toBeVisible();
-  await expect(page.getByTestId('season-line')).toContainText(/Coming up|tomorrow/);
+  await expect(page.getByTestId('season-line')).toContainText(/In season now/);
   await tile.click();
-  await expect(page.getByTestId('brand-note')).toContainText(/returns in \d+ days|returns tomorrow/);
-  await page.getByTestId('brand-back-home').click();
+  await expect(page.getByTestId('brand-stage')).toBeVisible();
+  await expect(page.locator('[data-testid="brand-page"] [data-row-id]').first()).toBeVisible();
 });
 
 test('Kids: only the family houses on the shelf; a grown-up brand page says it is not available', async ({ page }) => {

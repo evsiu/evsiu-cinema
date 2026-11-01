@@ -47,7 +47,7 @@ describe('the seasonal tile', () => {
       const day = new Date(Date.UTC(2026, 0, 1 + d, 19));
       const t = seasonTile(day);
       expect(t.collections.length, day.toISOString()).toBeGreaterThan(0);
-      expect(THEME_LABEL[t.theme]).toBe(t.label);
+      expect([THEME_LABEL[t.theme], ...COLLECTIONS.filter((c) => c.theme === t.theme && c.label).map((c) => c.label)]).toContain(t.label);
       if (!t.live) {
         found++;
         expect(t.inDays).toBeGreaterThan(0);

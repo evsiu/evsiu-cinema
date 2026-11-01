@@ -51,3 +51,32 @@ html.native-tv .tp-video { background: transparent !important; }
    with a Chrome trace on a 4x-throttled Tizen profile: RasterTask 3.3-3.9 s -> ~1.9 s over 18 key presses). On glass-lite the
    glow just takes the new colours at once; the backdrop image still cross-fades on the compositor. */
 html.glass-lite .page-backdrop { transition: none; }
+
+/* Fire TV / glass-lite smoothness (v34): nothing decorative may animate forever. An infinite animation keeps the compositor
+   producing frames (and repainting any non-composited layer) even when the screen is idle, which is what makes D-pad focus
+   moves and row scrolls drop frames on a Fire Stick. The live "pulse" dots, spinners and progress bars keep running (they
+   are tiny and carry meaning); the big ambient glows, drifts, sheens, shimmer and breathing do not. */
+html.glass-lite .amb-1,
+html.glass-lite .amb-2,
+html.glass-lite .amb-3,
+html.glass-lite .profiles-page::before,
+html.glass-lite .profiles-page::after,
+html.glass-lite .prepare-bg .art,
+html.glass-lite .prepare-beam,
+html.glass-lite .prepare-halo,
+html.glass-lite .prepare-poster,
+html.glass-lite .prepare-sheen,
+html.glass-lite .lg-hero,
+html.glass-lite .sg-card.k-in,
+html.glass-lite .sx-hero.k-in::before,
+html.glass-lite .sk,
+html.glass-lite .fx-breathe,
+html.glass-lite .bm-sparkle .bp-motif,
+html.glass-lite .bm-stars .bp-motif,
+html.glass-lite .seasonal-backdrop .mote {
+  animation: none !important;
+  will-change: auto !important;
+}
+html.glass-lite .sk { background: rgba(255, 255, 255, 0.08); }
+/* big blurs are re-rasterised whenever anything under them changes */
+html.glass-lite .prepare-halo { filter: none; opacity: 0.5; }

@@ -206,6 +206,110 @@ function Scene({ theme }: { theme: SeasonTheme }) {
           <circle cx="150" cy="150" r="9" fill="#ff6bb5" /><path d="M141 150h18M150 141v18" stroke="#fff" strokeWidth="3" />
         </>
       );
+    case 'patriotic':
+      return (
+        <>
+          <rect width="320" height="180" fill="url(#ss-patriotic)" />
+          <g stroke="#fff" strokeWidth="3" strokeLinecap="round" opacity="0.95">
+            <path d="M70 60l0-26M70 60l-18-18M70 60l18-18M70 60l-26 0M70 60l26 0M70 60l-18 18M70 60l18 18" />
+            <path d="M250 50l0-20M250 50l-14-14M250 50l14-14M250 50l-20 0M250 50l20 0M250 50l-14 14M250 50l14 14" stroke="#ffd34d" />
+          </g>
+          <Stars pts={[[150, 28, 7], [190, 70, 5], [112, 90, 5], [285, 96, 6]]} fill="#fff" />
+          <path d="M0 150h320v30H0z" fill="#b22234" /><path d="M0 160h320v6H0zM0 172h320v6H0z" fill="#fff" />
+          <rect x="0" y="150" width="110" height="16" fill="#1b2f6b" /><Stars pts={[[14, 158, 3], [38, 158, 3], [62, 158, 3], [86, 158, 3]]} />
+        </>
+      );
+    case 'lunar':
+      return (
+        <>
+          <rect width="320" height="180" fill="url(#ss-lunar)" />
+          {[[62, 52], [150, 34], [248, 56]].map(([x, y], i) => (
+            <g key={i}>
+              <path d={`M${x} ${y - 30}v14`} stroke="#ffd34d" strokeWidth="2" />
+              <ellipse cx={x} cy={y} rx="22" ry="18" fill="#e0262a" stroke="#ffd34d" strokeWidth="2" />
+              <path d={`M${x - 8} ${y - 16}q-6 16 0 32M${x + 8} ${y - 16}q6 16 0 32`} stroke="#ffd34d" strokeWidth="1.5" fill="none" />
+              <path d={`M${x} ${y + 18}v18M${x - 5} ${y + 18}v14M${x + 5} ${y + 18}v14`} stroke="#ffd34d" strokeWidth="2" strokeLinecap="round" />
+            </g>
+          ))}
+          <Stars pts={[[105, 100, 6], [205, 112, 7], [30, 118, 4], [292, 120, 5]]} fill="#ffd34d" />
+        </>
+      );
+    case 'lights':
+      return (
+        <>
+          <rect width="320" height="180" fill="url(#ss-lights)" />
+          <Stars pts={[[40, 34, 6], [280, 40, 7], [160, 22, 5], [90, 80, 4], [236, 88, 4]]} fill="#ffe9a8" />
+          {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => {
+            const x = 56 + i * 26;
+            const mid = i === 4;
+            return (
+              <g key={i}>
+                <rect x={x - 4} y={mid ? 70 : 88} width="8" height={mid ? 50 : 32} rx="2" fill="#f4e7c8" />
+                <path d={`M${x} ${mid ? 52 : 70}c-7 7-6 14 0 16 6-2 7-9 0-16Z`} fill="#ffb21a" /><path d={`M${x} ${mid ? 60 : 78}c-3 3-3 6 0 7 3-1 3-4 0-7Z`} fill="#fff4b0" />
+              </g>
+            );
+          })}
+          <path d="M44 120h232l-12 16H56Z" fill="#c9a14a" />
+        </>
+      );
+    case 'crescent':
+      return (
+        <>
+          <rect width="320" height="180" fill="url(#ss-crescent)" />
+          <circle cx="232" cy="64" r="36" fill="#f6e3a4" /><circle cx="248" cy="56" r="32" fill="#14305a" />
+          <Stars pts={[[270, 104, 8], [60, 40, 5], [130, 76, 4], [180, 30, 5], [30, 100, 4]]} fill="#f6e3a4" />
+          <g transform="translate(86 96)"><path d="M0 -6v-10" stroke="#f6e3a4" strokeWidth="3" /><path d="M-14 0q14-22 28 0v30h-28Z" fill="#e8b84a" stroke="#f6e3a4" strokeWidth="2" /><path d="M-8 6v22M0 4v26M8 6v22" stroke="#7a4a10" strokeWidth="2" /></g>
+          <path d="M0 150q40-20 80-6t90-6 90 8 60-6v40H0Z" fill="#0c1f3d" />
+        </>
+      );
+    case 'sports':
+      return (
+        <>
+          <rect width="320" height="180" fill="url(#ss-sports)" />
+          <g stroke="#fff" strokeWidth="2" opacity="0.7"><path d="M0 120L320 120" /><path d="M160 120L160 180" /><ellipse cx="160" cy="150" rx="46" ry="14" fill="none" /></g>
+          <g fill="#e9eef7"><rect x="34" y="34" width="6" height="86" /><rect x="280" y="34" width="6" height="86" /><rect x="24" y="22" width="26" height="14" rx="2" /><rect x="270" y="22" width="26" height="14" rx="2" /></g>
+          <g fill="#fff6c8" opacity="0.9"><circle cx="30" cy="29" r="2.5" /><circle cx="37" cy="29" r="2.5" /><circle cx="44" cy="29" r="2.5" /><circle cx="276" cy="29" r="2.5" /><circle cx="283" cy="29" r="2.5" /><circle cx="290" cy="29" r="2.5" /></g>
+          <g transform="translate(176 66)"><circle r="20" fill="#f4f4f0" stroke="#1a1a22" strokeWidth="2" /><path d="M0-20v40M-20 0h40M-14-14q14 14 28 0M-14 14q14-14 28 0" stroke="#1a1a22" strokeWidth="1.6" fill="none" /></g>
+        </>
+      );
+    case 'winter':
+      return (
+        <>
+          <rect width="320" height="180" fill="url(#ss-winter)" />
+          <g stroke="#fff" strokeWidth="2" strokeLinecap="round" opacity="0.95">
+            {[[50, 40, 9], [150, 28, 7], [250, 52, 10], [100, 86, 6], [290, 100, 7]].map(([x, y, r], i) => (
+              <path key={i} d={`M${x - r} ${y}h${r * 2}M${x} ${y - r}v${r * 2}M${x - r * 0.7} ${y - r * 0.7}l${r * 1.4} ${r * 1.4}M${x + r * 0.7} ${y - r * 0.7}l${-r * 1.4} ${r * 1.4}`} />
+            ))}
+          </g>
+          <path d="M0 140q60-20 120-8t110 0 90-8v56H0Z" fill="#f5fbff" />
+          {[[60, 134], [250, 130]].map(([x, y], i) => (
+            <g key={i}><path d={`M${x} ${y - 52}l-20 40h40Z`} fill="#2f6b4f" /><path d={`M${x} ${y - 36}l-26 38h52Z`} fill="#3b805f" /><path d={`M${x} ${y - 52}l-9 14h18Z`} fill="#fff" /></g>
+          ))}
+          <g transform="translate(154 112)"><circle cy="14" r="16" fill="#fff" /><circle cy="-6" r="11" fill="#fff" /><circle cx="-4" cy="-8" r="1.6" fill="#222" /><circle cx="4" cy="-8" r="1.6" fill="#222" /><path d="M0 -5l9 2-9 2Z" fill="#ff8a1a" /></g>
+        </>
+      );
+    case 'family':
+      return (
+        <>
+          <rect width="320" height="180" fill="url(#ss-family)" />
+          <Heart x={60} y={50} s={3.2} fill="#ffe3ea" o={0.9} /><Heart x={260} y={40} s={2.4} fill="#fff" o={0.8} /><Heart x={230} y={96} s={1.6} fill="#ffe3ea" o={0.7} /><Heart x={100} y={100} s={1.4} fill="#fff" o={0.7} />
+          <g transform="translate(160 96)">
+            <circle cx="-28" cy="-8" r="13" fill="#7a4a2a" /><path d="M-48 40q4-34 20-34t20 34Z" fill="#f08a8a" />
+            <circle cx="6" cy="2" r="10" fill="#7a4a2a" /><path d="M-8 40q3-26 14-26t14 26Z" fill="#6aa6d8" />
+            <circle cx="32" cy="12" r="8" fill="#7a4a2a" /><path d="M22 40q2-18 10-18t10 18Z" fill="#f4c542" />
+          </g>
+        </>
+      );
+    case 'earth':
+      return (
+        <>
+          <rect width="320" height="180" fill="url(#ss-earth)" />
+          <circle cx="224" cy="78" r="48" fill="#2a8fd0" /><path d="M200 52q14-6 22 4t-6 18-20 4-8-14ZM232 84q16-4 22 8t-10 22-18-6Z" fill="#4fae5a" />
+          <path d="M60 140c0-30 22-48 50-50-2 30-22 52-50 50Z" fill="#3aa84a" /><path d="M60 140c14-20 28-34 50-50" stroke="#1f6b2e" strokeWidth="2" fill="none" />
+          <path d="M20 160q60-26 120-8t110 0 70-6v34H20Z" fill="#2f7a3a" opacity="0.8" />
+          <Stars pts={[[40, 40, 4], [160, 26, 3], [290, 150, 3]]} fill="#fff" />
+        </>
+      );
     case 'school':
       return (
         <>
@@ -239,6 +343,14 @@ const GRADIENTS: Record<SeasonTheme, [string, string]> = {
   pride: ['#3a2a7a', '#e8a0d8'],
   summer: ['#5cc8ff', '#c8f0ff'],
   school: ['#1f5a46', '#2f7a5e'],
+  patriotic: ['#1b2f6b', '#b22234'],
+  lunar: ['#8a0f1c', '#e0262a'],
+  lights: ['#0b1c4a', '#2a4fa8'],
+  crescent: ['#0a1a3a', '#14587a'],
+  sports: ['#0f3b2a', '#1d6b46'],
+  winter: ['#9fd4f0', '#e8f6ff'],
+  family: ['#ffb199', '#ff7aa2'],
+  earth: ['#bfe9ff', '#7fd08a'],
 };
 
 /** the season's scene, sized by its container (slice: it always fills the tile) */

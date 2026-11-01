@@ -16,7 +16,10 @@ export function SlideRow({ children, className = '', testId }: { children: React
     const r = s.scrollLeft < s.scrollWidth - s.clientWidth - 12;
     setCan((c) => (c.l === l && c.r === r ? c : { l, r }));
   }, [scroller]);
+  // phones and TVs have no slide buttons (hover:none / D-pad): no observers, no scroll listener, no state churn on a Fire Stick
+  const [wired] = useState(() => typeof document === 'undefined' || (!document.documentElement.classList.contains('layout-tv') && !document.documentElement.classList.contains('tv')));
   useEffect(() => {
+    if (!wired) return;
     const s = scroller();
     if (!s) return;
     measure();
@@ -30,7 +33,7 @@ export function SlideRow({ children, className = '', testId }: { children: React
       ro?.disconnect();
       mo?.disconnect();
     };
-  });
+  }, [wired, scroller, measure]);
   const go = (dir: -1 | 1) => {
     const s = scroller();
     if (s) s.scrollBy({ left: dir * Math.max(240, s.clientWidth * 0.85), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });

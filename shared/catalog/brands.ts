@@ -9,7 +9,7 @@
 //    is generated.
 //  • A brand page is built from collections (shared/catalog/collections.ts) and, for a streaming service, that service's
 //    own page rows (shared/catalog/services.ts). Nothing new is fetched per brand beyond those.
-import { COLLECTIONS, collectionById, inWindow, localDay, seasonalNow, type CollectionDef, type SeasonTheme } from './collections';
+import { COLLECTIONS, collectionById, daysUntilWindowOpens, leadTheme, seasonalNow, type CollectionDef, type SeasonTheme } from './collections';
 import type { ServiceId } from './services';
 
 export type BrandKind = 'service' | 'studio' | 'franchise';
@@ -137,6 +137,7 @@ export const brandById = (id: string): BrandDef | undefined => BRANDS.find((b) =
 export const THEME_LABEL: Record<SeasonTheme, string> = {
   halloween: 'Halloween', harvest: 'Thanksgiving', christmas: 'Christmas', newyear: 'New Year', valentine: 'Valentine’s', heritage: 'Black History Month',
   awards: 'Awards Season', spring: 'Spring', pride: 'Pride', summer: 'Summer', school: 'Back to School',
+  patriotic: 'Remembrance', lunar: 'Lunar New Year', lights: 'Festival of Lights', crescent: 'Ramadan & Eid', sports: 'Game Day', winter: 'Winter', family: 'Family', earth: 'Earth',
 };
 
 export interface SeasonTile {
@@ -152,22 +153,9 @@ export interface SeasonTile {
   inDays?: number;
 }
 
-const MD = (s: string) => {
-  const [m, d] = s.split('-').map(Number);
-  return { m: m!, d: d! };
-};
-const DAYS_BEFORE = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
-const dayOfYear = (m: number, d: number) => DAYS_BEFORE[m - 1]! + d;
-
 /** Days from `at` to the next start of this collection's window (0 when it is on today). */
 export function daysUntilWindow(def: CollectionDef, at: Date): number {
-  if (!def.window) return Infinity;
-  if (inWindow(def.window, at)) return 0;
-  const t = localDay(at);
-  const now = dayOfYear(t.m, t.d);
-  const from = MD(def.window.from);
-  const start = dayOfYear(from.m, from.d);
-  return (start - now + 365) % 365;
+  return def.window ? daysUntilWindowOpens(def.window, at) : Infinity;
 }
 
 /**
@@ -177,13 +165,12 @@ export function daysUntilWindow(def: CollectionDef, at: Date): number {
  */
 export function seasonTile(at: Date, o: { kids?: boolean } = {}): SeasonTile {
   const live = seasonalNow(at, { kids: o.kids });
-  const first = live[0];
-  if (first?.theme) {
-    // the most specific theme wins when several are live (Thanksgiving + Christmas overlap on Nov 25–30: the newer one)
-    const themes = [...new Set(live.map((c) => c.theme!).filter(Boolean))];
-    const theme = themes.length > 1 ? themes[themes.length - 1]! : first.theme;
-    const cols = live.filter((c) => c.theme === theme).map((c) => c.id);
-    return { live: true, theme, label: THEME_LABEL[theme], collections: cols, line: 'In season now' };
+  const theme0 = leadTheme(live);
+  if (theme0) {
+    // the most specific season wins when several are live (a holiday over the long season around it; Christmas over Thanksgiving)
+    const cols = live.filter((c) => c.theme === theme0);
+    const labels = [...new Set(cols.map((c) => c.label).filter(Boolean))];
+    return { live: true, theme: theme0, label: labels.length === 1 ? labels[0]! : THEME_LABEL[theme0], collections: cols.map((c) => c.id), line: 'In season now' };
   }
   const upcoming = COLLECTIONS.filter((c) => c.group === 'seasonal' && c.theme && c.window && (!o.kids || c.kids))
     .map((c) => ({ c, in: daysUntilWindow(c, at) }))
@@ -192,8 +179,8 @@ export function seasonTile(at: Date, o: { kids?: boolean } = {}): SeasonTile {
   return {
     live: false,
     theme,
-    label: THEME_LABEL[theme],
-    collections: COLLECTIONS.filter((c) => c.theme === theme && c.window && (!o.kids || c.kids)).map((c) => c.id),
+    label: upcoming.c.label ?? THEME_LABEL[theme],
+    collections: COLLECTIONS.filter((c) => c.theme === theme && c.window && (!o.kids || c.kids) && (c.label ?? THEME_LABEL[theme]) === (upcoming.c.label ?? THEME_LABEL[theme])).map((c) => c.id),
     line: upcoming.in <= 1 ? 'Starts tomorrow' : `Coming up · in ${upcoming.in} days`,
     inDays: upcoming.in,
   };

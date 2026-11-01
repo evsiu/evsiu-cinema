@@ -3,7 +3,7 @@
 // planner's fail-closed resolution — plus the demo snapshot behind every collection.
 import { describe, expect, it } from 'vitest';
 import {
-  availableCollections, capForPage, COLLECTIONS, collectionById, GROUPS, hubGroups, inWindow, localDay, parseDateOverride, rotation, seasonalNow, themeNow, validateRegistry,
+  availableCollections, capForPage, COLLECTIONS, sampleDayInWindow, collectionById, GROUPS, hubGroups, inWindow, localDay, parseDateOverride, rotation, seasonalNow, themeNow, validateRegistry,
   type CollectionDef,
 } from '../../shared/catalog/collections';
 import { kidsCeiling, planCollection, type CollectionBackend } from '../../shared/catalog/collections-plan';
@@ -95,7 +95,8 @@ describe('seasonal windows (America/Phoenix, UTC−7 all year)', () => {
     expect(themeNow(dec)).toBe('christmas');
     expect(seasonalNow(dec).some((c) => c.id === 'halloween')).toBe(false);
     const jul = parseDateOverride('2026-07-04', new Date());
-    expect(themeNow(jul)).toBe('summer');
+    expect(themeNow(jul)).toBe('patriotic'); // Fourth of July leads the long summer season
+    expect(themeNow(parseDateOverride('2026-08-05', new Date()))).toBe('summer');
     expect(availableCollections(jul).some((c) => c.id === 'christmas')).toBe(false);
   });
 });
@@ -265,7 +266,7 @@ describe('demo snapshot behind every collection', () => {
   it('every collection builds from the snapshot in season (≥ 4 titles), and kids only see certified titles within PG', async () => {
     const snap = new SnapshotBackend('all');
     for (const c of COLLECTIONS) {
-      const at = c.window ? parseDateOverride(`2026-${c.window.from}`, new Date()) : parseDateOverride('2026-10-20', new Date());
+      const at = c.window ? parseDateOverride(sampleDayInWindow(c, 2026), new Date()) : parseDateOverride('2026-10-20', new Date());
       const row = await planCollection(snap, c.id, { now: at });
       expect(row?.items.length ?? 0, c.id).toBeGreaterThanOrEqual(4);
       for (const m of row!.items) if (c.source.languages) expect(c.source.languages, `${c.id}: ${m.title}`).toContain(m.language);
