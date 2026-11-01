@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest';
+import { buildTimeline, onlySport, sportOf, timelineSummary } from '../../shared/sports-timeline';
+import { leagueById } from '../../shared/sports';
+import type { LiveChannel, LiveProgram, RecordingsData } from '../../shared/types';
+
+const NOW = Date.parse('2026-11-01T18:00:00Z');
+const h = (n: number) => new Date(NOW + n * 3600_000).toISOString();
+const prog = (id: string, title: string, from: number, to: number, extra: Partial<LiveProgram> = {}): LiveProgram => ({ id, title, start: h(from), end: h(to), ...extra });
+const chan = (id: string, name: string, programs: LiveProgram[], extra: Partial<LiveChannel> = {}): LiveChannel => ({ id, number: id, name, logoSeed: id, programs, ...extra });
+
+const CH: LiveChannel[] = [
+  chan('espn', 'ESPN', [prog('e1', 'NBA: Lakers at Celtics', -1, 2), prog('e2', 'NFL Countdown', 2, 3), prog('e3', 'SportsCenter', 3, 4), prog('e4', 'Golf: PGA Tour', 20, 24), prog('e5', 'Cooking Show', 30, 31)]),
+  chan('tnt', 'TNT', [prog('f1', 'Archer', -1, 1), prog('f2', 'Movie Night', 1, 3)]),
+  chan('f1tv', 'F1 TV', [prog('r1', 'Qualifying', -0.5, 1), prog('r2', 'Grand Prix', 24, 26)]),
+  chan('nbatv', 'NBA TV', [prog('n1', 'Inside the Association', -1, 1), prog('n2', 'Classic Games', 5, 7)]),
+];
+const REC: RecordingsData = {
+  recordings: [
+    { id: 'rec1', title: 'NBA Finals Game 7', channelId: 'espn', channelName: 'ESPN', start: h(-30), end: h(-27), status: 'completed' },
+    { id: 'rec2', title: 'NFL Sunday', channelId: 'espn', channelName: 'ESPN', start: h(-6), end: h(-3), status: 'completed' },
+    { id: 'rec3', title: 'Cooking Show', channelId: 'tnt', channelName: 'TNT', start: h(-5), end: h(-4), status: 'completed' },
+    { id: 'rec4', title: 'UFC 300', channelId: 'espn', channelName: 'ESPN', start: h(-2), end: h(-1), status: 'failed' },
+  ],
+  scheduled: [{ id: 't1', programId: 'zz', channelId: 'espn', channelName: 'ESPN', title: 'MLB: Playoffs', start: h(8), end: h(11), status: 'scheduled' }],
+  series: [],
+};
+
+describe('sports timeline', () => {
+  it('everything: live in the middle, upcoming to the right, recordings to the left, oldest first', () => {
+    const t = buildTimeline(CH, REC, undefined, { now: NOW });
+    expect(t.live.map((i) => i.channelId)).toEqual(expect.arrayContaining(['espn', 'f1tv', 'nbatv']));
+    expect(t.live.map((i) => i.channelId)).not.toContain('tnt');
+    expect(t.past.map((i) => i.title)).toEqual(['NBA Finals Game 7', 'NFL Sunday']);
+    expect(t.future.map((i) => i.title)).toContain('NFL Countdown');
+    expect(t.future.map((i) => i.title)).toContain('MLB: Playoffs');
+    expect(t.future.map((i) => i.title)).not.toContain('Movie Night');
+    const starts = t.future.map((i) => Date.parse(i.start));
+    expect(starts).toEqual([...starts].sort((a, b) => a - b));
+  });
+  it('scoped to a league only keeps that league', () => {
+    const t = buildTimeline(CH, REC, { league: leagueById('nba')! }, { now: NOW });
+    expect(t.live.map((i) => i.channelId).sort()).toEqual(['espn', 'nbatv']);
+    expect(t.past.map((i) => i.title)).toEqual(['NBA Finals Game 7']);
+    expect(t.future.map((i) => i.title)).toContain('Classic Games');
+    expect(t.future.map((i) => i.title)).not.toContain('NFL Countdown');
+  });
+  it('a channel carrying a scoped game is live-in-scope even when its title does not say the league', () => {
+    const t = buildTimeline(CH, REC, { words: ['Lakers'], broadcasts: ['TNT'] }, { now: NOW });
+    expect(t.live.map((i) => i.channelId).sort()).toEqual(['espn', 'tnt']);
+  });
+  it('failed recordings never show; at most perChannel upcoming per channel', () => {
+    const many = chan('big', 'ESPN2', Array.from({ length: 12 }, (_, i) => prog(`b${i}`, `NFL game ${i}`, 1 + i, 2 + i)));
+    const t = buildTimeline([many], REC, undefined, { now: NOW, perChannel: 3 });
+    expect(t.past.some((i) => i.title === 'UFC 300')).toBe(false);
+    expect(t.future.filter((i) => i.channelId === 'big')).toHaveLength(3);
+  });
+  it('sport chips: groups present, and filtering by one', () => {
+    const t = buildTimeline(CH, REC, undefined, { now: NOW });
+    expect(t.sports).toEqual(expect.arrayContaining(['Basketball', 'Football', 'Racing']));
+    const b = onlySport(t, 'Basketball');
+    expect([...b.past, ...b.live, ...b.future].every((i) => i.sport === 'Basketball')).toBe(true);
+    expect(onlySport(t, 'all')).toBe(t);
+  });
+  it('helpers', () => {
+    expect(sportOf('Premier League: Arsenal v Spurs')).toBe('Soccer');
+    expect(sportOf('Live', 'NBA TV')).toBe('Basketball');
+    expect(sportOf('Cooking')).toBeUndefined();
+    expect(timelineSummary(buildTimeline(CH, REC, undefined, { now: NOW }))).toMatch(/live · .* coming up · 2 recorded/);
+    expect(timelineSummary(buildTimeline([], undefined, undefined, { now: NOW }))).toBe('nothing live');
+  });
+});

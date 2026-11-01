@@ -176,19 +176,22 @@ test('Live guide: a channel with no programme data still gets a "Live" block', a
 test('Sports → Watch: live sports channels, coming up with Record, recordings; switching to Scores and back', async ({ page }) => {
   await signIn(page);
   await page.goto('/sports');
-  await expect(page.getByTestId('sports-watch')).toBeVisible();
-  await expect(page.getByTestId('sw-live')).toBeVisible();
-  const rec = page.locator('[data-testid^="sw-record-"]').first();
-  if (await rec.count()) {
-    await rec.click();
+  await expect(page.getByTestId('sports-timeline')).toBeVisible();
+  await expect(page.locator('.tl-tile.k-live').first()).toBeVisible();
+  // an upcoming airing carries Record; selecting it schedules it
+  await page.getByTestId('tl-jump-future').click();
+  const soon = page.locator('.tl-tile.k-soon:not(.s-scheduled)').first();
+  if (await soon.count()) {
+    await soon.click();
     await expect(page.getByText(/Recording “/).first()).toBeVisible();
   }
   await page.getByTestId('sports-view-scores').click();
   await expect(page.getByTestId('sports-leagues')).toBeVisible();
+  await expect(page.getByTestId('sports-timeline')).toBeVisible();
   await page.getByTestId('sports-view-watch').click();
-  await expect(page.getByTestId('sports-watch')).toBeVisible();
-  // a live channel card plays the channel
-  await page.locator('[data-testid^="sw-ch-"], [data-testid^="event-"]').first().click();
+  // a live tile plays the channel
+  await page.getByTestId('tl-jump-live').click();
+  await page.locator('.tl-tile.k-live').first().click();
   await expect(page).toHaveURL(/\/play\//);
 });
 

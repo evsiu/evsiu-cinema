@@ -319,6 +319,25 @@ const OWN_CHANNEL: Record<string, string[]> = {
   'mex.1': ['liga mx', 'tudn'],
 };
 const wordRe = (ws: string[]) => (ws.length ? new RegExp(`\\b(?:${ws.map((w) => w.replace(/[^a-z0-9 ]/gi, '').trim().replace(/ +/g, '\\s+')).filter(Boolean).join('|')})\\b`, 'i') : /$^/);
+/** a title / channel name that mentions this league (short or full name, or one of its own channels) */
+export const leagueMention = (league: League): RegExp => wordRe([league.short.toLowerCase(), league.name.toLowerCase(), ...(OWN_CHANNEL[league.id] ?? [])]);
+/** a channel whose own name is this league's (NBA TV, NFL Network, Premier League TV): everything it airs counts */
+export const leagueOwnChannel = (league: League): RegExp => wordRe([league.short.toLowerCase()]);
+
+/** the words that put a title or channel in a sport group (the sport chips on the timeline) */
+export const GROUP_WORDS: Record<SportGroup, string[]> = {
+  Football: ['nfl', 'football', 'red zone', 'redzone', 'super bowl'],
+  Basketball: ['nba', 'wnba', 'basketball', 'hoops'],
+  Baseball: ['mlb', 'baseball', 'world series'],
+  Hockey: ['nhl', 'hockey', 'stanley cup'],
+  Soccer: ['soccer', 'mls', 'premier league', 'la liga', 'laliga', 'bundesliga', 'serie a', 'ligue 1', 'champions league', 'europa league', 'liga mx', 'futbol', 'fifa', 'world cup'],
+  Racing: ['f1', 'formula 1', 'formula one', 'nascar', 'indycar', 'motogp', 'racing', 'grand prix', 'rally'],
+  Combat: ['ufc', 'mma', 'boxing', 'wwe', 'fight', 'wrestling', 'bellator'],
+  'Golf & Tennis': ['golf', 'pga', 'tennis', 'atp', 'wta', 'wimbledon', 'us open'],
+  College: ['ncaa', 'college', 'big ten', 'sec network', 'acc network', 'espnu', 'march madness'],
+};
+export const groupMention = (g: SportGroup): RegExp => wordRe(GROUP_WORDS[g]);
+
 /** channels that carry this league: the league's own channels, the networks of today's games, and a channel airing the league now */
 export function channelsForLeague<T extends ChanLike>(league: League, channels: T[], gameBroadcasts: (string | undefined)[], now = Date.now()): { c: T; why: 'game' | 'league' | 'airing' }[] {
   const own = wordRe(OWN_CHANNEL[league.id] ?? [league.short.toLowerCase()]);

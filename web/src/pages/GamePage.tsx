@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { Icon } from '../components/Icon';
+import { LiveRail } from '../components/SportsTimeline';
 import { ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { leagueById, teamKey, type BoxGroup, type GameDetail, type Performer, type SportSide, type TimelineItem } from '../../../shared/sports';
@@ -13,6 +14,8 @@ import { playerPath } from './PlayerPage';
 import '../styles/sports.css';
 
 const col = (s: SportSide, fallback: string) => `#${s.color ?? fallback}`;
+/** "Los Angeles Lakers" → "Lakers" */
+const nick = (n: string) => n.trim().split(/\s+/).slice(-1)[0] ?? n;
 
 function WinProb({ d }: { d: GameDetail }) {
   const pts = d.winProb!;
@@ -227,6 +230,7 @@ export function GamePage() {
         </div>
       </header>
       <div className="gp-body">
+        <LiveRail scope={{ label: `${away.short} @ ${home.short}`, words: [away.name, home.name, nick(away.name), nick(home.name)], broadcasts: [g.broadcast] }} title="Watch this game" hideWhenEmpty idPrefix="GPT" />
         {data.recap && !hide && <p className="gp-recap"><b>{data.recap.headline}</b>{data.recap.summary ? ` ${data.recap.summary}` : ''}</p>}
         {data.winProb && !hide && <WinProb d={data} />}
         {data.periods && !hide && <Linescore d={data} />}

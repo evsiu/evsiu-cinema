@@ -13,6 +13,7 @@ import { pageKeys } from '../data/pages';
 import { LeagueDirectory } from './sportsDirectory';
 import { SkeletonHero, SkeletonRows, SportsPulse } from './sportsLive';
 import { SportsWatch, useSportsWatch } from './sportsWatch';
+import { SportsTimeline } from '../components/SportsTimeline';
 import { multiviewIdFor } from '../../../shared/live/guide';
 import type { LiveChannel, RecordingsData } from '../../../shared/types';
 
@@ -68,7 +69,7 @@ export function SportsPage() {
   const { source, version, settings, setSettings } = useApp();
   const nav = useNavigate();
   const { data, error, reload } = useData(() => source.getSports(), [], pageKeys.sports());
-  const guide = useData(() => source.getLiveGuide({ hours: 12 }).catch(() => [] as LiveChannel[]), [version], 'live:guide:sports');
+  const guide = useData(() => source.getLiveGuide({ hours: 36 }).catch(() => [] as LiveChannel[]), [version], 'live:guide:sports');
   const rec = useData(() => source.getRecordings().catch(() => ({ recordings: [], scheduled: [], series: [] }) as RecordingsData), [version], 'live:recordings');
   const [find, setFind] = useState('');
   const watch = useSportsWatch(guide.data, rec.data, data);
@@ -128,10 +129,11 @@ export function SportsPage() {
         </FocusSection>
       </div>
       <SportsPulse channels={guide.data ?? []} />
+      <SportsTimeline channels={guide.data} rec={rec.data} chips reload={() => { guide.reload(); rec.reload(); }} idPrefix="HUB" />
       {view === 'scores' ? (
         <LeagueDirectory />
       ) : (
-        <SportsWatch guide={guide.data} rec={rec.data} events={data} reload={() => { guide.reload(); rec.reload(); }} />
+        <SportsWatch guide={guide.data} rec={rec.data} events={data} />
       )}
     </div>
   );

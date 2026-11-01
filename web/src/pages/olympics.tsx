@@ -5,10 +5,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { Icon } from '../components/Icon';
-import { LivePreviewStrip } from '../components/LivePreviewStrip';
-import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
+import { SportsTimeline } from '../components/SportsTimeline';
+import { Focusable, useInitialFocus } from '../nav/spatial';
 import { leagueTheme } from '../../../shared/sports';
-import type { LiveChannel } from '../../../shared/types';
+import type { LiveChannel, RecordingsData } from '../../../shared/types';
 import '../styles/sports.css';
 import '../styles/league.css';
 
@@ -16,7 +16,7 @@ const NEXT_GAMES = { name: 'Los Angeles 2028', opens: Date.UTC(2028, 6, 15, 3), 
 const SUMMER = ['Athletics', 'Swimming', 'Gymnastics', 'Basketball', 'Football', 'Tennis', 'Cycling', 'Rowing', 'Boxing', 'Judo', 'Volleyball', 'Surfing', 'Skateboarding', 'Sailing', 'Fencing', 'Diving', 'Archery', 'Weightlifting', 'Rugby sevens', 'Flag football', 'Cricket', 'Lacrosse', 'Squash', 'Baseball & softball'];
 const WINTER = ['Alpine skiing', 'Biathlon', 'Bobsled', 'Curling', 'Figure skating', 'Freestyle skiing', 'Ice hockey', 'Luge', 'Short track', 'Ski jumping', 'Snowboard', 'Speed skating'];
 const OLY = /olympi|paralymp/i;
-const when = (iso: string) => new Date(iso).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+const OLY_SCOPE = { label: 'Olympics', words: ['olympic', 'olympics', 'paralympic', 'paralympics'] };
 
 function useCountdown(to: number) {
   const [now, setNow] = useState(() => Date.now());
@@ -33,20 +33,14 @@ export function OlympicsPage() {
   const { source } = useApp();
   const nav = useNavigate();
   const theme = leagueTheme('olympics');
-  const guide = useData(() => source.getLiveGuide({ hours: 24 }).catch(() => [] as LiveChannel[]), [], 'live:guide:olympics');
+  const guide = useData(() => source.getLiveGuide({ hours: 36 }).catch(() => [] as LiveChannel[]), [], 'live:guide:olympics');
+  const rec = useData(() => source.getRecordings().catch(() => ({ recordings: [], scheduled: [], series: [] }) as RecordingsData), [], 'live:recordings');
   const cd = useCountdown(NEXT_GAMES.opens);
   useInitialFocus('OLY-back', []);
-  const { channels, onNow, soon } = useMemo(() => {
+  const live = useMemo(() => {
     const now = Date.now();
-    const chans = (guide.data ?? []).filter((c) => OLY.test(c.name) || c.programs.some((p) => OLY.test(p.title) && Date.parse(p.end) > now));
-    const items = chans.flatMap((c) => c.programs.filter((p) => OLY.test(p.title) || OLY.test(c.name)).map((p) => ({ c, p })));
-    return {
-      channels: chans,
-      onNow: items.filter(({ p }) => Date.parse(p.start) <= now && Date.parse(p.end) > now),
-      soon: items.filter(({ p }) => Date.parse(p.start) > now).sort((a, b) => Date.parse(a.p.start) - Date.parse(b.p.start)).slice(0, 12),
-    };
+    return (guide.data ?? []).filter((c) => c.programs.some((p) => OLY.test(p.title) && Date.parse(p.start) <= now && Date.parse(p.end) > now) || (OLY.test(c.name)));
   }, [guide.data]);
-  const live = onNow.map((x) => x.c).filter((c, i, a) => a.findIndex((y) => y.id === c.id) === i);
   return (
     <div className="page league-page olympics" data-testid="olympics-page" style={{ ['--la' as string]: theme.a, ['--lb' as string]: theme.b }}>
       <header className="lg-hero">
@@ -74,27 +68,8 @@ export function OlympicsPage() {
             <p>Opening ceremony {new Date(NEXT_GAMES.opens).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'America/Los_Angeles' })}. Closing {new Date(NEXT_GAMES.closes).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'America/Los_Angeles' })}.</p>
           </div>
         </section>
-        {live.length > 0 && (
-          <section className="lg-block" data-testid="oly-live">
-            <h2 className="lg-h">Watch live</h2>
-            <LivePreviewStrip channels={live} starredOnly={false} heading="olympic coverage" />
-          </section>
-        )}
-        <section className="lg-block">
-          <h2 className="lg-h">On your channels</h2>
-          {soon.length === 0 && live.length === 0 ? (
-            <p className="empty lg-empty">Nothing Olympic is on your guide in the next day{channels.length ? '' : ' and no Olympic channel is in your lineup'}. Coverage shows up here the moment a channel schedules it.</p>
-          ) : (
-            <FocusSection focusKey="OLY-soon" className="oly-list" row>
-              {[...onNow, ...soon].map(({ c, p }) => (
-                <Focusable key={`${c.id}:${p.id}`} as="div" className="oly-row" onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} testId={`oly-${p.id}`}>
-                  <span className={`oly-when${onNow.some((x) => x.p.id === p.id) ? ' live' : ''}`}>{onNow.some((x) => x.p.id === p.id) ? 'LIVE' : when(p.start)}</span>
-                  <b>{p.title}</b>
-                  <em>{c.number} · {c.name}</em>
-                </Focusable>
-              ))}
-            </FocusSection>
-          )}
+        <section className="lg-block" data-testid="oly-live">
+          <SportsTimeline channels={guide.data} rec={rec.data} scope={OLY_SCOPE} title="Olympic coverage" reload={() => { guide.reload(); rec.reload(); }} idPrefix="OLY" />
         </section>
         <section className="lg-block">
           <h2 className="lg-h">Summer sports</h2>

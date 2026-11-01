@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { Icon } from '../components/Icon';
+import { LiveRail } from '../components/SportsTimeline';
 import { ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { leagueById, type PlayerPage as PP } from '../../../shared/sports';
@@ -118,6 +119,7 @@ export function PlayerPage() {
         )}
       </header>
       <div className="gp-body pp-body">
+        {t && <LiveRail scope={{ label: t.short || t.name, words: [t.name, t.name.trim().split(/\s+/).slice(-1)[0] ?? t.name] }} title="Watch" hideWhenEmpty idPrefix="PPT" />}
         {!!data.headline.length && (
           <section className="gp-panel" data-testid="pp-headline">
             <h3>{data.headlineTitle ?? 'This season'}</h3>

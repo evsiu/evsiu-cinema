@@ -152,8 +152,12 @@ export function stageFromArr(s: ArrSnapshot): StageResult | null {
     if (n === 0) return { stage: 'indexers-down', message: 'No indexer is enabled for searching', progress: 0.15, stalled: true };
     return { stage: 'searching', message: n ? `Searching ${n} indexer${n === 1 ? '' : 's'}` : 'Searching indexers', progress: 0.18, stalled: false };
   }
-  if (c && c.status === 'completed' && reportsDownloaded(c.message) === 0)
+  if (c && c.status === 'completed' && reportsDownloaded(c.message) === 0) {
+    // the search found copies (they are blocklisted now) but every one was incomplete on Usenet: say that, not "nothing found"
+    const gone = s.history.filter((h) => h.eventType === 'downloadFailed' && t(h.date) >= s.now - 24 * 3600_000).length;
+    if (gone > 0) return { stage: 'no-releases', message: `Every copy found had been taken down from Usenet (${gone} tried) · ${app(s)} keeps checking for new uploads`, progress: 0.18, stalled: true };
     return { stage: 'no-releases', message: `No release found on your indexers yet · ${app(s)} keeps checking new uploads`, progress: 0.18, stalled: true };
+  }
   if (c && (c.status === 'failed' || c.status === 'aborted')) return { stage: 'no-releases', message: `The search didn’t finish (${c.message ?? c.status}) · ${app(s)} retries on its schedule`, progress: 0.18, stalled: true };
   return { stage: 'searching', message: 'Searching indexers', progress: 0.18, stalled: false };
 }

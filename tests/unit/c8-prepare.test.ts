@@ -47,6 +47,16 @@ describe('Radarr / Sonarr → stage', () => {
     expect(reportsDownloaded('Episode search completed. 0 reports downloaded.')).toBe(0);
   });
 
+  it('search found copies but every one failed on Usenet → says they were taken down, not "nothing found"', () => {
+    const done = { name: 'EpisodeSearch', status: 'completed', queued: iso(90_000), started: iso(89_000), ended: iso(80_000), message: 'Episode search completed. 0 reports downloaded.' };
+    const failed = snap({ app: 'sonarr', search: done, history: [{ eventType: 'downloadFailed', date: iso(3_600_000) }, { eventType: 'downloadFailed', date: iso(3_660_000) }] });
+    const st = stageFromArr(failed)!;
+    expect(st).toMatchObject({ stage: 'no-releases', stalled: true });
+    expect(st.message).toMatch(/taken down from Usenet \(2 tried\)/);
+    // a failure from days ago does not count
+    expect(stageFromArr(snap({ app: 'sonarr', search: done, history: [{ eventType: 'downloadFailed', date: iso(3 * 86_400_000) }] }))!.message).toMatch(/^No release found/);
+  });
+
   it('search running → "Searching N indexers"; 0 active indexers → indexers down', () => {
     expect(stageFromArr(snap({ search: { status: 'started', message: 'Searching indexers for [Ashfall]. 3 active indexers' } }))!.message).toBe('Searching 3 indexers');
     expect(stageFromArr(snap({ search: { status: 'started', message: 'Searching indexers for [Ashfall]. 0 active indexers' } }))).toMatchObject({ stage: 'indexers-down', stalled: true });

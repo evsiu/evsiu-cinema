@@ -3,48 +3,21 @@
 // at most 2 on a phone and 4 elsewhere (the same decoder budget as Multiview).
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { multiviewMax } from '../../../shared/quality/caps';
-import type { LiveChannel, PlaybackSession } from '../../../shared/types';
-import { useApp } from '../app/context';
+import type { LiveChannel } from '../../../shared/types';
 import { proc } from '../art/procedural';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { Art } from './ui';
-import { attachStream } from '../player/hls';
-
-const isPhone = () => typeof matchMedia !== 'undefined' && matchMedia('(max-width: 760px)').matches;
-
-function PreviewVideo({ session }: { session: PlaybackSession }) {
-  const ref = useRef<HTMLVideoElement>(null);
-  const [live, setLive] = useState(false);
-  useEffect(() => {
-    const v = ref.current;
-    if (!v) return;
-    const on = () => setLive(true);
-    v.addEventListener('playing', on);
-    // small muted tiles: the lowest rung that fits the tile, a short buffer — four full-quality live streams at once is what made them choppy
-    const detach = attachStream(v, session.url, session.protocol, { config: { capLevelToPlayerSize: true, startLevel: 0, maxBufferLength: 8, maxMaxBufferLength: 12, backBufferLength: 0, abrEwmaDefaultEstimate: 1_000_000 }, onFatal: () => setLive(false), onLoadError: () => setLive(false) });
-    void v.play().catch(() => undefined);
-    return () => {
-      v.removeEventListener('playing', on);
-      detach();
-      v.removeAttribute('src');
-      v.load();
-    };
-  }, [session]);
-  return <video ref={ref} className={`lps-video${live ? ' on' : ''}`} muted autoPlay playsInline data-testid="lps-video" />;
-}
+import { isTvLayout, PreviewVideo, usePreviewBudget, usePreviewSessions } from './livePreviews';
 
 export function LivePreviewStrip({ channels, heading = 'your starred channels', starredOnly = true }: { channels: LiveChannel[]; heading?: string; starredOnly?: boolean }) {
-  const { source } = useApp();
   const nav = useNavigate();
   const box = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
-  const [sessions, setSessions] = useState<Record<string, PlaybackSession>>({});
   // TVs (a Fire Stick has two hardware decoders and a WebView that composites <video> poorly): every tile is shown, but
   // only the FOCUSED one plays (after a short dwell), at the lowest rung; four simultaneous streams were the grey tiles.
-  const tvLayout = typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv');
-  const max = tvLayout ? 4 : Math.min(isPhone() ? 2 : 4, multiviewMax(source.caps().cls));
-  const favs = (starredOnly ? channels.filter((c) => c.favorite) : channels).slice(0, max);
+  const tvLayout = isTvLayout();
+  const max = usePreviewBudget();
+  const favs = (starredOnly ? channels.filter((c) => c.favorite) : channels).slice(0, tvLayout ? 4 : max);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [dwellId, setDwellId] = useState<string | null>(null);
   useEffect(() => {
@@ -63,30 +36,7 @@ export function LivePreviewStrip({ channels, heading = 'your starred channels', 
     return () => io.disconnect();
   }, [key]);
 
-  useEffect(() => {
-    if (!visible || !playing.length) return;
-    let alive = true;
-    const started: PlaybackSession[] = [];
-    void Promise.all(
-      playing.map((c) =>
-        source.startPlayback(c.id, { preview: true, maxBitrateMbps: 2.5 }).then(
-          (s) => {
-            started.push(s);
-            return [c.id, s] as const;
-          },
-          () => null,
-        ),
-      ),
-    ).then((r) => {
-      if (alive) setSessions(Object.fromEntries(r.filter((x): x is readonly [string, PlaybackSession] => !!x)));
-      else for (const s of started) void source.reportPlayback(s, 0, 'stop').catch(() => undefined);
-    });
-    return () => {
-      alive = false;
-      setSessions({});
-      for (const s of started) void source.reportPlayback(s, 0, 'stop').catch(() => undefined);
-    };
-  }, [visible, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sessions = usePreviewSessions(playing.map((c) => c.id), visible);
 
   if (!favs.length) return null;
   return (

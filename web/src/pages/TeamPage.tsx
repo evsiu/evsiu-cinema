@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { Icon } from '../components/Icon';
+import { LiveRail } from '../components/SportsTimeline';
 import { ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { leagueById, teamKey, type SportGame, type SportSide } from '../../../shared/sports';
@@ -113,6 +114,7 @@ export function TeamPage() {
         </div>
       </header>
       <div className="tp-body">
+        <div className="tp-wide"><LiveRail scope={{ label: data.short || data.name, words: [data.name, data.name.trim().split(/\s+/).slice(-1)[0] ?? data.name] }} title="Watch" hideWhenEmpty idPrefix="TPT" /></div>
         {!hide && done.length > 1 && <FormPanel games={[...done].reverse().slice(-12)} mine={mine} />}
         {!!data.teamStats?.length && (
           <section className="gp-panel tp-wide" data-testid="tp-stats">

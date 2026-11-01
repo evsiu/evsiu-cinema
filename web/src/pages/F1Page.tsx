@@ -5,9 +5,10 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { Icon } from '../components/Icon';
+import { LiveRail } from '../components/SportsTimeline';
 import { ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
-import type { F1Driver, F1Season } from '../../../shared/sports';
+import { leagueById, type F1Driver, type F1Season } from '../../../shared/sports';
 import { CountUp } from './PlayerPage';
 import '../styles/sports.css';
 import '../styles/sports2.css';
@@ -106,6 +107,7 @@ export function F1Page() {
           <p className="muted">{done} of {data.rounds.length} rounds run{data.last ? ` · latest: ${data.last.name}` : ''}</p>
         </div>
       </header>
+      <LiveRail scope={{ label: 'Formula 1', league: leagueById('f1') }} title="Watch F1" hideWhenEmpty idPrefix="F1T" />
       {hide ? (
         <section className="gp-panel f1-veil" data-testid="f1-veil">
           <h3>Results are hidden</h3>

@@ -5,12 +5,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { Icon } from '../components/Icon';
-import { LivePreviewStrip } from '../components/LivePreviewStrip';
+import { SportsTimeline } from '../components/SportsTimeline';
 import { proc } from '../art/procedural';
 import { Art, ErrorNote } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { channelsForLeague, leagueById, leagueTheme, teamKey, type League, type LeaderBoard, type LeagueLeaders, type SportGame, type SportNewsItem, type SportSide, type Standings } from '../../../shared/sports';
-import type { LiveChannel } from '../../../shared/types';
+import type { LiveChannel, RecordingsData } from '../../../shared/types';
 import { playerPath } from './PlayerPage';
 import { addDays, Badge, Detail, GameCard, StandingsView, ymd } from './sportsHub';
 import { SkeletonRows, useNow } from './sportsLive';
@@ -31,12 +31,11 @@ function Face({ src, name, size = 56 }: { src?: string; name: string; size?: num
   );
 }
 
-function ChannelShelf({ league, items, streamable, onAir }: { league: League; items: { c: LiveChannel; why: string }[]; streamable: LiveChannel[]; onAir: (c: LiveChannel) => { title: string } | undefined; }) {
+function ChannelShelf({ league, items, onAir }: { league: League; items: { c: LiveChannel; why: string }[]; onAir: (c: LiveChannel) => { title: string } | undefined; }) {
   const nav = useNavigate();
   return (
     <section className="lg-block" data-testid="league-watch">
       <h2 className="lg-h">Watch {league.short} live <small>{items.length} channel{items.length === 1 ? '' : 's'} on your lineup</small></h2>
-      {streamable.length > 0 && <LivePreviewStrip channels={streamable} starredOnly={false} heading="live now" />}
       <FocusSection focusKey="LG-channels" className="lg-chan-row" row testId="league-channels">
         {items.map(({ c, why }, i) => {
           const p = onAir(c);
@@ -143,7 +142,8 @@ function LeagueBody({ league }: { league: League }) {
   const today = ymd(addDays(0));
   const sb = useData(() => source.getScoreboard(league.id, date), [league.id, date, profile?.id], `sb:${league.id}:${date}`);
   const todayBoard = useData(() => (date === today ? Promise.resolve(undefined) : source.getScoreboard(league.id, today)), [league.id, date, today, profile?.id], date === today ? undefined : `sb:${league.id}:${today}`);
-  const guide = useData(() => source.getLiveGuide({ hours: 12 }).catch(() => [] as LiveChannel[]), [], 'live:guide:sports');
+  const guide = useData(() => source.getLiveGuide({ hours: 36 }).catch(() => [] as LiveChannel[]), [], 'live:guide:sports');
+  const rec = useData(() => source.getRecordings().catch(() => ({ recordings: [], scheduled: [], series: [] }) as RecordingsData), [], 'live:recordings');
   const st = useData(() => (league.standings ? source.getStandings(league.id) : Promise.resolve(undefined)), [league.id, profile?.id], league.standings ? `st:${league.id}` : undefined);
   const leaders = useData<LeagueLeaders | undefined>(() => source.getSportsLeaders(league.id).catch(() => undefined), [league.id, profile?.id], `ld:${league.id}`);
   const news = useData(() => source.getSportsNews(league.id).catch(() => [] as SportNewsItem[]), [league.id, profile?.id], `news:${league.id}`);
@@ -271,7 +271,8 @@ function LeagueBody({ league }: { league: League }) {
       <div className="lg-body">
         {tab === 'overview' && (
           <>
-            {carriers.length > 0 && <ChannelShelf league={league} items={carriers} streamable={streamable} onAir={onAir} />}
+            <SportsTimeline channels={guide.data} rec={rec.data} scope={{ label: league.short, league, broadcasts: todays.map((g) => g.broadcast) }} title="Watch live" reload={() => { guide.reload(); rec.reload(); }} idPrefix="LGT" />
+            {carriers.length > 0 && <ChannelShelf league={league} items={carriers} onAir={onAir} />}
             <div className="lg-cols">
               <section className="lg-block lg-main">
                 <h2 className="lg-h">{live.length ? 'On now & today' : 'Today'}</h2>
