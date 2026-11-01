@@ -2,6 +2,7 @@
 // for what you recorded. Live tiles play a muted picture while they are on screen (the same decoder budget as the Live
 // strip); upcoming tiles carry a Record button; recordings resume where you stopped. Data is whatever the page already
 // loaded (guide + DVR): nothing is fetched here beyond the preview streams.
+import { SlideRow } from './SlideRow';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
@@ -243,7 +244,7 @@ export function SportsTimeline({ channels, rec, scope, title = 'Live now', chips
           Nothing{scope?.label ? ` ${scope.label}` : ' sports'} is live, coming up in the next 36 hours or recorded. Add channels under Live TV, or schedule a recording from the guide.
         </p>
       ) : (
-        <div className="tl-frame">
+        <SlideRow className="tl-frame">
           <FocusSection focusKey={k('RAIL')} className="row-track tl-rail" row testId="tl-rail">
             {tl.past.length > 0 && <div className="tl-mark past" aria-hidden="true"><span>Recorded</span></div>}
             {tl.past.map(tile)}
@@ -264,7 +265,7 @@ export function SportsTimeline({ channels, rec, scope, title = 'Live now', chips
               {seg === 'past' ? 'Live ›' : '‹ Live'}
             </button>
           )}
-        </div>
+        </SlideRow>
       )}
     </section>
   );

@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { Icon } from '../components/Icon';
+import { SlideRow } from '../components/SlideRow';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { channelForBroadcast, leagueById, leagueTheme, teamKey, type League, type SportGame } from '../../../shared/sports';
 import { accent, countdownLabel, leagueMark, pickFeatured, tickerOrder, type AroundGame } from '../../../shared/sports-live';
@@ -185,9 +186,9 @@ export function SportsPulse({ channels }: { channels: LiveChannel[] }) {
             <h2 className="sx-h">Around the leagues</h2>
             {liveCount > 0 && <span className="sx-chip live"><i className="sg-dot" />{liveCount} live</span>}
           </div>
-          <FocusSection focusKey="SX-ticker" className="sx-ticker" row testId="sports-ticker">
+          <SlideRow><FocusSection focusKey="SX-ticker" className="sx-ticker" row testId="sports-ticker">
             {ticker.map((a, i) => <TickerChip key={`${a.league}:${a.game.id}`} a={a} i={i} hide={settings.spoilerFree} now={now} favs={favs} />)}
-          </FocusSection>
+          </FocusSection></SlideRow>
         </div>
       )}
     </div>

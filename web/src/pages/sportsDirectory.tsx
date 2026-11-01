@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
+import { SlideRow } from '../components/SlideRow';
 import { LEAGUES, leagueTheme, type League, type SportGroup } from '../../../shared/sports';
 import { leagueMark } from '../../../shared/sports-live';
 import { aroundLeagues, liveByLeague, useAround } from './sportsLive';
@@ -46,13 +47,13 @@ export function LeagueDirectory() {
       {only === 'all' && onNow.length > 0 && (
         <FocusSection focusKey="LD-live" className="ld-group" row>
           <h2 className="lg-h">Live now</h2>
-          <div className="ld-grid">{onNow.map((l) => tile(l, `/sports/league/${encodeURIComponent(l.id)}`, 'live-'))}</div>
+          <SlideRow><div className="ld-grid">{onNow.map((l) => tile(l, `/sports/league/${encodeURIComponent(l.id)}`, 'live-'))}</div></SlideRow>
         </FocusSection>
       )}
       {only === 'all' && mine.length > 0 && (
         <FocusSection focusKey="LD-mine" className="ld-group" row>
           <h2 className="lg-h">Your teams’ leagues</h2>
-          <div className="ld-grid">{mine.map((l) => tile(l, `/sports/league/${encodeURIComponent(l.id)}`, 'mine-'))}</div>
+          <SlideRow><div className="ld-grid">{mine.map((l) => tile(l, `/sports/league/${encodeURIComponent(l.id)}`, 'mine-'))}</div></SlideRow>
         </FocusSection>
       )}
       {ORDER.filter((g) => only === 'all' || only === g).map((g) => {
@@ -61,13 +62,13 @@ export function LeagueDirectory() {
         return (
           <FocusSection key={g} focusKey={`LD-${g}`} className="ld-group" row>
             <h2 className="lg-h">{g}</h2>
-            <div className="ld-grid">{list.map((l) => tile(l, `/sports/league/${encodeURIComponent(l.id)}`))}</div>
+            <SlideRow><div className="ld-grid">{list.map((l) => tile(l, `/sports/league/${encodeURIComponent(l.id)}`))}</div></SlideRow>
           </FocusSection>
         );
       })}
       {(only === 'all') && <FocusSection focusKey="LD-games" className="ld-group" row>
         <h2 className="lg-h">The Games</h2>
-        <div className="ld-grid">{tile({ id: 'olympics', short: 'Olympics', name: 'Summer & Winter Olympic Games' }, '/sports/olympics')}</div>
+        <SlideRow><div className="ld-grid">{tile({ id: 'olympics', short: 'Olympics', name: 'Summer & Winter Olympic Games' }, '/sports/olympics')}</div></SlideRow>
       </FocusSection>}
     </div>
   );

@@ -80,3 +80,22 @@ html.layout-tv .tl-h { font-size: 1.6rem; }
 html.layout-tv .tl-rail { scroll-snap-type: none; }
 html.layout-tv .tl-dot { animation: none; }
 @media (prefers-reduced-motion: reduce) { .tl-dot { animation: none; } .tl-tile { transition: none; } }
+
+/* slide buttons (SlideRow): sit on the row's vertical middle, show on hover / pointer devices, hidden on touch and TV (swipe and focus already move the row) */
+.slide-row { position: relative; }
+.slide-btn { position: absolute; top: 40%; z-index: 6; width: 2.7rem; height: 2.7rem; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(14, 16, 22, 0.82); backdrop-filter: blur(8px); color: #fff; font-size: 1.7rem; line-height: 1; display: grid; place-items: center; cursor: pointer; opacity: 0; transition: opacity 0.18s, transform 0.18s; padding: 0 0 0.2rem; }
+.slide-btn.l { left: 0.6rem; }
+.slide-btn.r { right: 0.6rem; }
+.slide-row:hover .slide-btn:not(:disabled), .slide-btn:focus-visible:not(:disabled) { opacity: 1; }
+.slide-btn:hover:not(:disabled) { transform: scale(1.08); background: rgba(40, 44, 56, 0.95); }
+.slide-btn:disabled { opacity: 0; pointer-events: none; }
+@media (hover: none) { .slide-btn { display: none; } }
+html.layout-tv .slide-btn { display: none; }
+/* a row that slides never wraps: every sport group on the Leagues page is one row */
+.sports-page .ld-grid { display: flex; grid-template-columns: none; overflow-x: auto; gap: 1rem; padding: 0.3rem 0.3rem 0.9rem; scrollbar-width: none; scroll-snap-type: x proximity; overscroll-behavior-x: contain; }
+.sports-page .ld-grid::-webkit-scrollbar { display: none; }
+.sports-page .ld-grid > .ld-tile { flex: none; width: 15.5rem; scroll-snap-align: start; }
+html.layout-tv .sports-page .ld-grid > .ld-tile { width: 19rem; }
+.sports-page .ld-group { min-width: 0; }
+.slide-row { min-width: 0; max-width: 100%; }
+.sports-page .ld-group { grid-template-columns: minmax(0, 1fr); }

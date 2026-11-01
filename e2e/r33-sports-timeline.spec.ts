@@ -86,3 +86,26 @@ test('Leagues: sport chips narrow the directory and All sports restores it', asy
   await page.getByTestId('ld-chip-all').click();
   await expect.poll(() => page.locator('.ld-tile').count()).toBe(all);
 });
+
+test('slide buttons page the rails and disable at the ends', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/sports');
+  await page.getByTestId('sports-view-scores').click();
+  await expect(page.getByTestId('sports-leagues')).toBeVisible();
+  // the Soccer group is wider than the screen: it is one row with a right button that moves it
+  const grid = page.locator('.ld-group:has(h2:text-is("Soccer"))').locator('.ld-grid').first();
+  await expect.poll(() => grid.evaluate((e) => e.scrollWidth > e.clientWidth)).toBeTruthy();
+  await grid.hover();
+  const right = page.locator('.ld-group:has(h2:text-is("Soccer"))').getByTestId('slide-right');
+  const left = page.locator('.ld-group:has(h2:text-is("Soccer"))').getByTestId('slide-left');
+  await grid.evaluate((e) => { e.scrollLeft = 0; });
+  await expect(left).toBeDisabled();
+  await right.click();
+  await expect.poll(() => grid.evaluate((e) => e.scrollLeft)).toBeGreaterThan(100);
+  await expect(left).toBeEnabled();
+  // a sideways wheel (thumb wheel on a mouse) scrolls it too
+  const before = await grid.evaluate((e) => e.scrollLeft);
+  await grid.hover();
+  await page.mouse.wheel(300, 0);
+  await expect.poll(() => grid.evaluate((e) => e.scrollLeft)).toBeGreaterThan(before);
+});

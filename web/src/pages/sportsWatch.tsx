@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../app/context';
 import { Art, AvailabilityMark } from '../components/ui';
+import { SlideRow } from '../components/SlideRow';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { isSportsChannel, isSportsRecording } from '../../../shared/sports';
 import { sportsEventAction } from '../../../shared/live/guide';
@@ -68,7 +69,7 @@ export function SportsWatch({ guide, rec, events }: { guide?: LiveChannel[]; rec
             </Focusable>
           )}
         </div>
-        <div className="row-track">
+        <SlideRow><div className="row-track">
           {shown.map((e) => (
             <Focusable key={e.id} as="div" focusKey={`SW-${n++}`} className="card land-card event-card sw-card" onEnter={() => open(e)} testId={`event-${e.id}`}>
               <div className="card-art land">
@@ -85,7 +86,7 @@ export function SportsWatch({ guide, rec, events }: { guide?: LiveChannel[]; rec
               </div>
             </Focusable>
           ))}
-        </div>
+        </div></SlideRow>
       </FocusSection>
     </div>
   );
