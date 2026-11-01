@@ -10,7 +10,7 @@ import { capForPage, rotation, seasonalNow, seasonPriority, themeNow, type Colle
 import { useApp } from '../app/context';
 import { RowView, SkeletonTrack } from './cards';
 import { Focusable, FocusSection } from '../nav/spatial';
-import { SeasonalBackdrop, SeasonOrnament, useCollectionsDate, useSeasonalOn } from './SeasonalDecor';
+import { SeasonalBackdrop, SeasonOrnament, useCollectionsDate, useSeasonalFilled, useSeasonalOn } from './SeasonalDecor';
 
 const HOME_ROTATION = 6;
 const KIND_ROTATION = 20;
@@ -151,7 +151,8 @@ export function CollectionLanes({ page, pageRows }: { page: 'home' | TitleKind; 
   const picks = rotation(at, { kids, kind, profileId: profile?.id, count: page === 'home' ? HOME_ROTATION : KIND_ROTATION });
   // Movies / Shows also carry the seasonal rows (their kind), after the page rows
   // (a busy week has many occasions live at once: the six that lead — holiday weeks before long seasons — are shown, the rest are in the Seasonal hub)
-  const seasonal = page === 'home' ? [] : [...seasonalNow(at, { kids, kind })].sort((a, b) => seasonPriority(b) - seasonPriority(a)).slice(0, 6);
+  const filled = useSeasonalFilled();
+  const seasonal = page === 'home' ? [] : [...seasonalNow(at, { kids, kind })].filter((d) => !filled || filled.has(d.id)).sort((a, b) => seasonPriority(b) - seasonPriority(a)).slice(0, 6);
   const all = [...seasonal, ...picks.filter((c) => !seasonal.includes(c))];
   return (
     <div className="collection-lanes" data-testid={`collection-lanes-${page}`}>

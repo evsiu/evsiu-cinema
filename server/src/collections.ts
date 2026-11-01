@@ -151,6 +151,7 @@ export class CollectionsService {
 
 /** what the route needs from the catalog (LiveCatalog.collectionRow) */
 export interface CollectionRowSource<S> {
+  seasonalFilled?(s: S, date?: Date): Promise<string[]>;
   collectionRow(s: S, id: string, o: { kind?: MediaKind; date?: Date; limit?: number }): Promise<{ row: Row | null; partial: boolean }>;
 }
 
@@ -167,6 +168,12 @@ export function registerCollectionRoutes<S>(app: FastifyInstance, catalog: Colle
     const r = await catalog.collectionRow(s, id, { kind, date, limit });
     if (r.partial) reply.header('x-evsiu-partial', '1');
     return { id, row: r.row, partial: r.partial };
+  });
+  /** GET /api/seasonal-filled?date= → { ids }: the in-season collections that really have titles for this profile (the Seasonal tile, page and lanes show only these) */
+  app.get<{ Querystring: Record<string, string> }>('/api/seasonal-filled', async (req) => {
+    const s = session(req);
+    const date = parseDateOverride(req.query.date, new Date());
+    return { ids: catalog.seasonalFilled ? await catalog.seasonalFilled(s, date) : null };
   });
 }
 

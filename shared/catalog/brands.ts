@@ -137,7 +137,7 @@ export const brandById = (id: string): BrandDef | undefined => BRANDS.find((b) =
 export const THEME_LABEL: Record<SeasonTheme, string> = {
   halloween: 'Halloween', harvest: 'Thanksgiving', christmas: 'Christmas', newyear: 'New Year', valentine: 'Valentine’s', heritage: 'Black History Month',
   awards: 'Awards Season', spring: 'Spring', pride: 'Pride', summer: 'Summer', school: 'Back to School',
-  patriotic: 'Remembrance', lunar: 'Lunar New Year', lights: 'Festival of Lights', crescent: 'Ramadan & Eid', sports: 'Game Day', winter: 'Winter', family: 'Family', earth: 'Earth',
+  patriotic: 'Remembrance', lunar: 'Lunar New Year', lights: 'Hanukkah', diya: 'Diwali', seder: 'Passover', crescent: 'Ramadan & Eid', sports: 'Game Day', winter: 'Winter', family: 'Family', earth: 'Earth',
 };
 
 export interface SeasonTile {
@@ -163,8 +163,9 @@ export function daysUntilWindow(def: CollectionDef, at: Date): number {
  * Between seasons: the next one that starts, labelled "Coming up" with its date — never an empty or missing tile.
  * A Kids profile only gets seasons that have a family collection.
  */
-export function seasonTile(at: Date, o: { kids?: boolean } = {}): SeasonTile {
-  const live = seasonalNow(at, { kids: o.kids });
+export function seasonTile(at: Date, o: { kids?: boolean; only?: ReadonlySet<string> } = {}): SeasonTile {
+  // `only`: the collections the server says really have titles — a season with nothing behind it never leads the tile
+  const live = seasonalNow(at, { kids: o.kids }).filter((c) => !o.only || o.only.has(c.id));
   const theme0 = leadTheme(live);
   if (theme0) {
     // the most specific season wins when several are live (a holiday over the long season around it; Christmas over Thanksgiving)

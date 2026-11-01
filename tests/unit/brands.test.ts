@@ -69,4 +69,22 @@ describe('the seasonal tile', () => {
     expect(daysUntilWindow(collectionById('new-year')!, at('2026-12-20'))).toBe(6);
     expect(daysUntilWindow(collectionById('halloween')!, at('2026-09-30'))).toBe(1);
   });
+
+  it('only lets a season with titles behind it lead the tile; Diwali and Passover have their own art, not the menorah', () => {
+    const at = new Date('2026-11-04T19:00:00Z'); // Diwali week 2026, Thanksgiving month, Native American Heritage Month
+    const all = seasonTile(at);
+    expect(all.live).toBe(true);
+    const lead = all.collections;
+    expect(lead.length).toBeGreaterThan(0);
+    // the server says Diwali is empty: it cannot lead or sit in the tile
+    const filled = new Set(['thanksgiving', 'native-heritage', 'cozy-autumn']);
+    const t = seasonTile(at, { only: filled });
+    expect(t.collections.every((id) => filled.has(id))).toBe(true);
+    expect(t.theme).not.toBe('diya');
+    expect(collectionById('diwali')!.theme).toBe('diya');
+    expect(collectionById('passover')!.theme).toBe('seder');
+    expect(collectionById('hanukkah')!.theme).toBe('lights');
+    // nothing in season has titles → the "coming up" tile, never an empty live one
+    expect(seasonTile(at, { only: new Set() }).live).toBe(false);
+  });
 });

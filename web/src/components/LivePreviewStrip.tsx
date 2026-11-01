@@ -1,12 +1,12 @@
 // "Live now" strip on the Live page: your starred channels as small muted live pictures. Select a tile to open the
 // channel full screen. Streams start only while the strip is on screen and stop when it leaves or the page closes;
 // at most 2 on a phone and 4 elsewhere (the same decoder budget as Multiview).
+import { ChannelLogo } from './ChannelLogo';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { LiveChannel } from '../../../shared/types';
 import { proc } from '../art/procedural';
 import { Focusable, FocusSection } from '../nav/spatial';
-import { Art } from './ui';
 import { isTvLayout, PreviewVideo, usePreviewBudget, usePreviewSessions } from './livePreviews';
 
 export function LivePreviewStrip({ channels, heading = 'your starred channels', starredOnly = true }: { channels: LiveChannel[]; heading?: string; starredOnly?: boolean }) {
@@ -48,7 +48,7 @@ export function LivePreviewStrip({ channels, heading = 'your starred channels', 
           return (
             <Focusable key={c.id} focusKey={`LPS-${i}`} className="lps-tile" onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} onFocused={() => setFocusId(c.id)} label={`${c.name}${now ? `, now ${now.title}` : ''}`} testId={`lps-${c.id}`}>
               <div className="lps-pic">
-                <div className="lps-logo"><Art image={c.logo ?? proc(c.logoSeed, c.name, 'logo')} w={240} /></div>
+                <ChannelLogo image={c.logo ?? proc(c.logoSeed, c.name, 'logo')} seed={c.id} className="lps-logo" />
                 {sessions[c.id] && <PreviewVideo session={sessions[c.id]!} />}
                 <span className="lps-badge">LIVE</span>
               </div>

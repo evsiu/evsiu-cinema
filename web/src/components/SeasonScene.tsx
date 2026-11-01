@@ -252,6 +252,35 @@ function Scene({ theme }: { theme: SeasonTheme }) {
           <path d="M44 120h232l-12 16H56Z" fill="#c9a14a" />
         </>
       );
+    case 'diya':
+      return (
+        <>
+          <rect width="320" height="180" fill="url(#ss-diya)" />
+          <Stars pts={[[40, 30, 5], [280, 38, 6], [160, 20, 4], [96, 62, 3], [232, 70, 4]]} fill="#ffd9a0" />
+          <g fill="none" stroke="#ffd9a0" strokeWidth="1.6" opacity="0.8"><circle cx="160" cy="150" r="46" /><circle cx="160" cy="150" r="32" /><circle cx="160" cy="150" r="18" /><path d="M160 104v92M114 150h92M127 117l66 66M193 117l-66 66" /></g>
+          {[0, 1, 2, 3, 4].map((i) => {
+            const x = 52 + i * 54;
+            return (
+              <g key={i}>
+                <path d={`M${x - 17} 124q17 22 34 0Z`} fill="#b5532a" /><path d={`M${x - 17} 124h34`} stroke="#e0914a" strokeWidth="2" />
+                <path d={`M${x} 122c-9-9-7-20 0-30 7 10 9 21 0 30Z`} fill="#ffb21a" /><path d={`M${x} 120c-4-4-3-9 0-14 3 5 4 10 0 14Z`} fill="#fff4b0" />
+              </g>
+            );
+          })}
+        </>
+      );
+    case 'seder':
+      return (
+        <>
+          <rect width="320" height="180" fill="url(#ss-seder)" />
+          <Stars pts={[[40, 34, 5], [282, 40, 5], [160, 24, 4]]} fill="#f4e7c8" />
+          <ellipse cx="160" cy="112" rx="104" ry="34" fill="#e8dcc0" /><ellipse cx="160" cy="112" rx="88" ry="26" fill="none" stroke="#b79b5a" strokeWidth="2" />
+          {[[160, 92], [124, 104], [196, 104], [134, 126], [186, 126], [160, 130]].map(([x, y], i) => (
+            <circle key={i} cx={x} cy={y} r="10" fill={['#7a9b4a', '#c9a14a', '#6b4a2a', '#b5532a', '#e8e0c8', '#d9c36a'][i]} />
+          ))}
+          <path d="M70 66h40v22H70zM210 66h40v22h-40z" fill="#f4e7c8" opacity="0.9" /><path d="M78 72h24M78 78h24M218 72h24M218 78h24" stroke="#c9b27a" strokeWidth="1.6" />
+        </>
+      );
     case 'crescent':
       return (
         <>
@@ -346,6 +375,8 @@ const GRADIENTS: Record<SeasonTheme, [string, string]> = {
   patriotic: ['#1b2f6b', '#b22234'],
   lunar: ['#8a0f1c', '#e0262a'],
   lights: ['#0b1c4a', '#2a4fa8'],
+  diya: ['#3a0a3f', '#c2245f'],
+  seder: ['#2a2540', '#6b5a8e'],
   crescent: ['#0a1a3a', '#14587a'],
   sports: ['#0f3b2a', '#1d6b46'],
   winter: ['#9fd4f0', '#e8f6ff'],

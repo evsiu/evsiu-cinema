@@ -11,7 +11,7 @@ import type { BrandArt, ImageRef } from '../../../shared/types';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { Art, sizedUrl } from './art';
-import { SeasonOrnament, useCollectionsDate, useSeasonalOn } from './SeasonalDecor';
+import { SeasonOrnament, useCollectionsDate, useSeasonalFilled, useSeasonalOn } from './SeasonalDecor';
 import { SeasonScene } from './SeasonScene';
 import { BrandScene } from './BrandScene';
 
@@ -150,7 +150,8 @@ export function BrandShelf() {
   const { at } = useCollectionsDate();
   const art = useBrandArt();
   const kids = !!profile?.isKids;
-  const season = useMemo(() => seasonTile(at, { kids }), [at, kids]);
+  const filled = useSeasonalFilled();
+  const season = useMemo(() => seasonTile(at, { kids, only: filled }), [at, kids, filled]);
   const brands = useMemo(() => shelfBrands({ kids }), [kids]);
   return (
     <FocusSection as="section" focusKey="BRANDS" className="row row-brands" row testId="brand-shelf" ariaLabel="Brands and seasons">

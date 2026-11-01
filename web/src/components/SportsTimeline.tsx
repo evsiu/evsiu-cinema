@@ -3,6 +3,7 @@
 // strip); upcoming tiles carry a Record button; recordings resume where you stopped. Data is whatever the page already
 // loaded (guide + DVR): nothing is fetched here beyond the preview streams.
 import { SlideRow } from './SlideRow';
+import { ChannelLogo } from './ChannelLogo';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
@@ -200,7 +201,7 @@ export function SportsTimeline({ channels, rec, scope, title = 'Live now', chips
             <Art image={it.image} w={320} />
           ) : (
             // no frame of the clip (a recording without a still, an airing that has not started): the channel's own mark, whole, never a blank tile
-            <div className="tl-logo"><Art image={logo} w={240} /></div>
+            <ChannelLogo image={logo} seed={it.channelId} className="tl-logo" />
           )}
           {it.kind === 'live' && sessions[it.channelId] && <PreviewVideo session={sessions[it.channelId]!} />}
           {it.kind === 'live' && <span className="tl-badge live"><i />LIVE</span>}

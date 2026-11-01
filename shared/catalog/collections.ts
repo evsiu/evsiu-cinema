@@ -29,7 +29,7 @@ export const GROUPS: { id: CollectionGroup; title: string; blurb: string }[] = [
 /** Decoration themes (row-header ornament + accent colour); see web/src/styles/seasonal.css. */
 export type SeasonTheme =
   | 'halloween' | 'harvest' | 'christmas' | 'newyear' | 'valentine' | 'heritage' | 'awards' | 'spring' | 'pride' | 'summer' | 'school'
-  | 'patriotic' | 'lunar' | 'lights' | 'crescent' | 'sports' | 'winter' | 'family' | 'earth';
+  | 'patriotic' | 'lunar' | 'lights' | 'diya' | 'seder' | 'crescent' | 'sports' | 'winter' | 'family' | 'earth';
 
 /** One media kind's part of a discover recipe. */
 export interface KindQuery {
@@ -207,7 +207,7 @@ export const COLLECTIONS: readonly CollectionDef[] = [
     source: { movie: M(), tv: M(), keywords: ['basketball|college basketball'], votes: { movie: 150, tv: 30 } } },
   { id: 'ramadan', title: 'Ramadan & Eid', subtitle: 'Faith, family and the feast at the end of the fast', group: 'seasonal', theme: 'crescent', label: 'Ramadan & Eid', window: { event: 'ramadan', before: 3, after: 0 },
     source: { movie: M(), tv: M(), keywords: ['ramadan|eid|islam|muslim'], votes: { movie: 80, tv: 20 } } },
-  { id: 'passover', title: 'Passover & Jewish Stories', subtitle: 'Exodus, tradition and the family table', group: 'seasonal', theme: 'lights', label: 'Passover', window: { event: 'passover', before: 3, after: 7 },
+  { id: 'passover', title: 'Passover & Jewish Stories', subtitle: 'Exodus, tradition and the family table', group: 'seasonal', theme: 'seder', label: 'Passover', window: { event: 'passover', before: 3, after: 7 },
     source: { movie: M(), tv: M(), keywords: ['passover|exodus|judaism|jewish'], votes: { movie: 100, tv: 20 } } },
   { id: 'easter', title: 'Easter Weekend', subtitle: 'Bunnies, spring and the stories of the season', group: 'seasonal', theme: 'spring', label: 'Easter', window: { event: 'easter', before: 10, after: 1 },
     source: { movie: M(), tv: M(), keywords: ['easter|easter bunny|resurrection'], votes: { movie: 80, tv: 20 } } },
@@ -245,7 +245,7 @@ export const COLLECTIONS: readonly CollectionDef[] = [
     source: { movie: M('10752'), tv: M('10768'), keywords: ['war veteran|veteran|world war ii'], votes: { movie: 800, tv: 100 } } },
   { id: 'native-heritage', title: 'Native American Heritage Month', subtitle: 'Indigenous stories, told by Indigenous voices', group: 'seasonal', theme: 'heritage', label: 'Native American Heritage Month', window: { from: '11-01', to: '11-30' },
     source: { movie: M(), tv: M(), keywords: ['native american|indigenous|first nations|aboriginal'], votes: { movie: 100, tv: 15 } } },
-  { id: 'diwali', title: 'Diwali', subtitle: 'The festival of lights — family, sweets and Bollywood', group: 'seasonal', theme: 'lights', label: 'Diwali', window: { event: 'diwali', before: 7, after: 3 },
+  { id: 'diwali', title: 'Diwali', subtitle: 'The festival of lights — family, sweets and Bollywood', group: 'seasonal', theme: 'diya', label: 'Diwali', window: { event: 'diwali', before: 7, after: 3 },
     source: { movie: M(), tv: M(), keywords: ['diwali|bollywood'], languages: ['hi'], votes: { movie: 150, tv: 20 } } },
   { id: 'hanukkah', title: 'Hanukkah', subtitle: 'Eight nights, latkes and light', group: 'seasonal', theme: 'lights', label: 'Hanukkah', window: { event: 'hanukkah', before: 3, after: 1 },
     source: { movie: M(), tv: M(), keywords: ['hanukkah|chanukah|judaism|jewish'], votes: { movie: 80, tv: 15 } } },

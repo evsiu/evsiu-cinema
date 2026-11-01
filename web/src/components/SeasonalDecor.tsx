@@ -2,7 +2,7 @@
 // tiles (an icon on a tinted rounded square), and a very faint ambient backdrop (a dozen CSS-animated motes: transform/opacity
 // only, off with reduced motion and glass-lite). Styles: web/src/styles/seasonal.css.
 import { Icon } from './Icon';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { hash32, parseDateOverride, type CollectionDef, type CollectionGroup, type SeasonTheme } from '../../../shared/catalog/collections';
 import { useApp } from '../app/context';
@@ -27,13 +27,36 @@ export function useCollectionsDate(): { at: Date; override?: string } {
   }, [loc.search]);
 }
 
+/**
+ * The in-season collections that really have titles for this profile (asked of the server once per profile / day). undefined until it answers, or
+ * when the source can't tell (the demo): callers then treat every in-season collection as filled.
+ */
+export function useSeasonalFilled(): ReadonlySet<string> | undefined {
+  const { source, profile } = useApp();
+  const { override } = useCollectionsDate();
+  const [ids, setIds] = useState<ReadonlySet<string> | undefined>();
+  useEffect(() => {
+    let live = true;
+    setIds(undefined);
+    if (!source.getSeasonalFilled) return;
+    source
+      .getSeasonalFilled({ date: override })
+      .then((r) => live && Array.isArray(r) && setIds(new Set(r)))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [source, profile?.id, override]);
+  return ids;
+}
+
 /** Settings → Seasonal decorations (default On) */
 export function useSeasonalOn(): boolean {
   const { settings } = useApp();
   return settings.seasonalDecor !== false;
 }
 
-const THEME_ICON: Record<SeasonTheme, string> = { halloween: 'moon', harvest: 'leaf', christmas: 'snowflake', newyear: 'sparkle', valentine: 'heart', heritage: 'flag', awards: 'trophy', spring: 'flower', pride: 'rainbow', summer: 'sun', school: 'cap', patriotic: 'flag', lunar: 'sparkle', lights: 'sparkle', crescent: 'moon', sports: 'sports', winter: 'snowflake', family: 'people', earth: 'leaf' };
+const THEME_ICON: Record<SeasonTheme, string> = { halloween: 'moon', harvest: 'leaf', christmas: 'snowflake', newyear: 'sparkle', valentine: 'heart', heritage: 'flag', awards: 'trophy', spring: 'flower', pride: 'rainbow', summer: 'sun', school: 'cap', patriotic: 'flag', lunar: 'sparkle', lights: 'sparkle', diya: 'sparkle', seder: 'people', crescent: 'moon', sports: 'sports', winter: 'snowflake', family: 'people', earth: 'leaf' };
 
 /** a season's mark: one round-stroke icon in the season's colour (the same family as every other icon in the app) */
 export function SeasonOrnament({ theme, size = 30, className = '' }: { theme: SeasonTheme; size?: number; className?: string }) {

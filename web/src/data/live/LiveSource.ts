@@ -297,6 +297,9 @@ export class LiveSource implements CinemaSource {
   getBrandArt(): Promise<BrandArt> {
     return this.call<BrandArt>('/api/brands');
   }
+  async getSeasonalFilled(o: { date?: string } = {}): Promise<string[]> {
+    return (await this.call<{ ids: string[] }>('/api/seasonal-filled', { query: o.date ? { date: o.date } : {} })).ids;
+  }
   getCuratedCollection(id: string, o: { kind?: TitleKind; date?: string; limit?: number } = {}): Promise<{ id: string; row: Row | null; partial?: boolean }> {
     return this.call(`/api/collections/${encodeURIComponent(id)}`, { query: { ...(o.kind ? { kind: o.kind } : {}), ...(o.date ? { date: o.date } : {}), ...(o.limit ? { limit: o.limit } : {}) } });
   }

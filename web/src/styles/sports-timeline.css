@@ -34,9 +34,6 @@
 .tl-pic { position: relative; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: linear-gradient(135deg, #171a22, #0b0c10); box-shadow: 0 6px 22px rgba(0, 0, 0, 0.35); }
 .tl-tile[data-focused='true'] .tl-pic, .tl-tile:hover .tl-pic { outline: 2px solid var(--accent, #7aa7ff); outline-offset: 2px; }
 .tl-tile.k-rec .tl-pic { filter: saturate(0.85); }
-.tl-logo { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 18%; opacity: 0.55; }
-.tl-tile.k-soon .tl-logo { opacity: 0.22; }
-.tl-logo > * { max-width: 100%; max-height: 100%; }
 .tl-pic > img, .tl-pic > .art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .tl-pic .lps-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.4s; background: #000; }
 .tl-pic .lps-video.on { opacity: 1; }
@@ -103,12 +100,8 @@ html.layout-tv .sports-page .ld-grid > .ld-tile { width: 19rem; }
 .tl-stop { position: absolute; right: 8px; top: 8px; z-index: 4; display: inline-flex; align-items: center; gap: .35rem; font: inherit; font-size: .72rem; font-weight: 700; padding: 4px 10px; border-radius: 999px; border: 0; background: rgba(229, 72, 59, .92); color: #fff; cursor: pointer; }
 .tl-stop:hover { background: #ff5a4d; }
 
-/* channel logos are marks, not photos: show the whole mark (contain) on a quiet panel, never cropped by .art's cover */
-.tl-logo > .art, .lps-logo > .art, .ct-art > .art, .channel-hit-logo > .art, .lg-chan-art > .art { object-fit: contain; box-sizing: border-box; padding: 6%; background: transparent; }
-.tl-logo, .lps-logo { padding: 10%; opacity: 0.9; }
-.tl-tile.k-soon .tl-logo { opacity: 0.8; }
-.tl-tile.k-rec .tl-logo { opacity: 0.85; }
-.tl-logo > .art, .lps-logo > .art { width: 100%; height: 100%; }
-.ct-art { background: rgba(255, 255, 255, 0.08); }
-.ct-art > .art { padding: 10%; }
-.channel-hit-logo { overflow: hidden; }
+/* a channel's mark on its own ground (ChannelLogo): the whole logo, centred, on a fill sampled from the logo's edge — never cropped, never a blank tile */
+.chlogo { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; }
+.chlogo > .art { width: 100%; height: 100%; object-fit: contain; box-sizing: border-box; padding: 9% 14%; background: transparent; }
+.ct-art > .chlogo > .art { padding: 8% 10%; }
+.tl-tile.k-rec .tl-pic { filter: none; }

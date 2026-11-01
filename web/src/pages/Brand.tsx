@@ -9,7 +9,7 @@ import type { BrandArt, HomeData, Row, TitleSummary } from '../../../shared/type
 import { useApp } from '../app/context';
 import { BrandMark, styleOf, useBrandArt } from '../components/Brands';
 import { focusBackdrop } from '../components/PageBackdrop';
-import { SeasonOrnament, SeasonalBackdrop, useCollectionsDate, useSeasonalOn } from '../components/SeasonalDecor';
+import { SeasonOrnament, SeasonalBackdrop, useCollectionsDate, useSeasonalFilled, useSeasonalOn } from '../components/SeasonalDecor';
 import { SeasonScene } from '../components/SeasonScene';
 import { FindBand, narrowRows } from '../components/FindBand';
 import { ErrorNote } from '../components/ui';
@@ -119,7 +119,8 @@ export function BrandPageView() {
   const decor = useSeasonalOn();
   const art = useBrandArt();
   const kids = !!profile?.isKids;
-  const tile = useMemo(() => seasonTile(at, { kids }), [at, kids]);
+  const filled = useSeasonalFilled();
+  const tile = useMemo(() => seasonTile(at, { kids, only: filled }), [at, kids, filled]);
   const brand = id === 'season' ? undefined : brandById(id);
   const known = id === 'season' || !!brand;
   const blocked = !!brand && kids && !brand.kids;

@@ -13,6 +13,7 @@ import { proc } from '../art/procedural';
 import { Icon } from '../components/Icon';
 import { LivePreviewStrip } from '../components/LivePreviewStrip';
 import { matchesAll, PageFind } from '../components/PageFind';
+import { ChannelLogo } from '../components/ChannelLogo';
 import { Art, EmptyState, ErrorNote, Modal, ProgressBar, Spinner } from '../components/ui';
 import { Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
 import '../styles/round5.css';
@@ -411,7 +412,7 @@ function ChannelsView({ channels }: { channels: LiveChannel[] }) {
         return (
           <Focusable key={c.id} as="div" focusKey={`CHT-${i}`} className="channel-tile" onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} label={`${c.number} ${c.name}${p ? `, now ${p.title}` : ''}`} testId={`chtile-${c.id}`}>
             <div className="ct-art">
-              <Art image={c.logo ?? proc(c.logoSeed, c.name, 'logo')} w={240} />
+              <ChannelLogo image={c.logo ?? proc(c.logoSeed, c.name, 'logo')} seed={c.id} />
               <span className="ct-num mono">{c.number}</span>
               <FavStar c={c} />
             </div>

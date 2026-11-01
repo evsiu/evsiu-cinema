@@ -2,6 +2,7 @@
 // discovery, requests) into the evsiu domain model, so the browser never talks to either directly.
 import { rankRelated } from '../../shared/catalog/related';
 import { BRANDS } from '../../shared/catalog/brands';
+import { seasonalNow } from '../../shared/catalog/collections';
 import { relayPath } from './livehls';
 import { randomBytes } from 'node:crypto';
 import { extraVideos, personFacts, titleFacts } from '../../shared/facts';
@@ -739,6 +740,13 @@ export class LiveCatalog {
     const r = await this.mergedRows(s, (b) => svc.row(id, { kids: s.profile.isKids, kidsMaxCert: s.profile.maxCert, kind: o.kind, date: o.date, limit: o.limit, ...b }).then((x) => (x ? [x] : [])), deadline);
     const row = r.rows[0];
     return { row: row ? { ...row, seeAll: `/collections/${id}` } : null, partial: r.partial };
+  }
+
+  /** the collections in season for this profile that have at least a row's worth of titles (cached rows: cheap after the first call) */
+  async seasonalFilled(s: Session, date?: Date): Promise<string[]> {
+    const defs = seasonalNow(date ?? new Date(), { kids: s.profile.isKids });
+    const counts = await Promise.all(defs.map((d) => this.collectionRow(s, d.id, { limit: 20, date }).then((r) => r.row?.items.length ?? 0, () => 0)));
+    return defs.filter((_, i) => counts[i]! >= 4).map((d) => d.id);
   }
 
   /** "Requested by You": the user's open requests (pending/processing), resolved to titles. */

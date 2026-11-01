@@ -715,8 +715,6 @@ html.kbd .vp-skip.is-focused {
 .lps-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .lps-tile { display: flex; flex-direction: column; gap: 8px; border-radius: 14px; cursor: pointer; min-width: 0; }
 .lps-pic { position: relative; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: linear-gradient(135deg, #171a22, #0b0c10); box-shadow: 0 6px 22px rgba(0,0,0,.35); }
-.lps-logo { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; padding: 18%; opacity: .55; }
-.lps-logo > * { max-width: 100%; max-height: 100%; }
 .lps-video { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .4s ease; background: #000; }
 .lps-video.on { opacity: 1; }
 .lps-badge { position: absolute; left: 10px; top: 10px; font-size: .68rem; font-weight: 700; letter-spacing: .08em; padding: 3px 8px; border-radius: 6px; background: #e5483b; color: #fff; z-index: 2; }
