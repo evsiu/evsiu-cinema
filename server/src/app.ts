@@ -569,10 +569,10 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   // sign / BlurHash / ETag / brotli hooks below find it in their memo and a revalidation is a 304 that costs ~nothing.
   const liveBody = new Map<string, { ref: unknown; at: number; body: string }>();
   // The first guide after a quiet spell cost ~7 s (Jellyfin builds it from channels + programmes). While someone has used Live
-  // in the last 20 minutes the guide is rebuilt in the background just before its cache lapses, so opening Live is instant.
+  // in the last 3 hours the guide is rebuilt in the background just before its cache lapses, so opening Live is instant.
   let lastLive: { s: Session; hours: number; at: number } | null = null;
   const liveKeep = setInterval(() => {
-    if (lastLive && Date.now() - lastLive.at < 20 * 60_000) void catalog.live(lastLive.s, lastLive.hours).catch(() => undefined);
+    if (lastLive && Date.now() - lastLive.at < 3 * 3600_000) void catalog.live(lastLive.s, lastLive.hours).catch(() => undefined);
   }, 25_000);
   liveKeep.unref();
   // Jellyfin only notices library changes on its own schedule; a rescan every 30 min (first one 45 s after start) keeps the
@@ -589,7 +589,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const s = session(req);
     const hours = Math.min(48, Math.max(0, Number(req.query.hours ?? 24)));
     const g = await catalog.live(s, hours);
-    lastLive = { s, hours, at: Date.now() };
+    lastLive = { s, hours: hours > 0 ? Math.max(hours, 36) : 36, at: Date.now() };   // 36 h is the shared upstream window every guide length is cut from
     const key = `${s.userId}:${hours}`;
     const hit = liveBody.get(key);
     if (hit && hit.ref === g && Date.now() - hit.at < 30_000) return reply.type('application/json; charset=utf-8').send(hit.body);
@@ -962,6 +962,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       upstream = await fetchImpl(url, { method: req.method === 'HEAD' ? 'HEAD' : 'GET', headers: split ? { ...headers, Range: `bytes=0-${N - 1}` } : headers, ...(isHls ? { signal: AbortSignal.timeout(45_000) } : {}) });
     } catch (e) {
       req.log.warn({ err: (e as Error).name }, 'stream upstream unreachable');
+      // a stalled playlist/segment usually means a file whose Usenet copy has holes: have the healer look right away
+      if (isHls) (app as unknown as { healer?: Healer }).healer?.kick();
       return reply.code(504).send({ error: 'The NAS didn’t answer for this part of the video', code: 'upstream_timeout' });
     }
     // gapless audio: Jellyfin's fMP4 video pieces carry an audio track of their own; the player must get the picture alone

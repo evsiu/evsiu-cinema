@@ -98,18 +98,45 @@ export class TmdbLogos {
     this.lastCall = Math.max(Date.now(), this.lastCall) + 25;
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     const [kind, id] = key.split(':');
-    try {
-      const res = await this.fetchImpl(`${this.base}/${kind}/${id}/images?include_image_language=${this.lang},null`, {
-        headers: { authorization: `Bearer ${this.token}`, accept: 'application/json' },
-        signal: AbortSignal.timeout(6000),
-      });
-      if (res.status === 404) return this.remember(key, null);
-      if (!res.ok) return; // 401 / 429 / 5xx: try again next time the title shows
-      const j = (await res.json()) as { logos?: TmdbLogoEntry[] };
-      this.remember(key, pickLogo(j.logos, this.lang) ?? null);
-    } catch {
-      /* offline / timeout: next time */
+    // a hiccup (timeout, 429, 5xx) is retried twice with a pause before giving up until the title shows again: a logo that
+    // "sometimes doesn't load" was one unlucky call that nothing repeated
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt) await new Promise((r) => setTimeout(r, attempt * 700));
+      try {
+        const res = await this.fetchImpl(`${this.base}/${kind}/${id}/images?include_image_language=${this.lang},null`, {
+          headers: { authorization: `Bearer ${this.token}`, accept: 'application/json' },
+          signal: AbortSignal.timeout(6000),
+        });
+        if (res.status === 404) return this.remember(key, null);
+        if (res.status === 429) {
+          const ra = Number(res.headers.get('retry-after'));
+          await new Promise((r) => setTimeout(r, Math.min(3000, (Number.isFinite(ra) && ra > 0 ? ra : 1) * 1000)));
+          continue;
+        }
+        if (res.status === 401 || res.status === 403) return;   // a bad token: retrying cannot help
+        if (!res.ok) continue;
+        const j = (await res.json()) as { logos?: TmdbLogoEntry[] };
+        return this.remember(key, pickLogo(j.logos, this.lang) ?? null);
+      } catch {
+        /* offline / timeout: again */
+      }
     }
+  }
+
+  /** look up every library title in the background (a few at a time) so its logo is known before anyone opens a row */
+  backfill(keys: string[]): void {
+    if (!this.token) return;
+    const todo = keys.filter((k) => {
+      const h = this.mem.get(k);
+      return !h || Date.now() - h.at > (h.path ? TTL_HIT : TTL_MISS);
+    });
+    let i = 0;
+    const feed = () => {
+      if (i >= todo.length) return;
+      if (this.queue.length < 40) for (let n = 0; n < 40 && i < todo.length; n++, i++) this.want(todo[i]!.split(':')[0] as 'movie' | 'tv', Number(todo[i]!.split(':')[1]));
+      setTimeout(feed, 1500).unref?.();
+    };
+    feed();
   }
 
   private remember(key: string, path: string | null): void {

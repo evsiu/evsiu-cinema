@@ -1,0 +1,113 @@
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useLocation, useNavigate, type NavigateOptions, type To } from 'react-router-dom';
+import { Icon } from '../components/Icon';
+
+/**
+ * The player, kept alive outside the route so it can shrink into a floating mini player while you browse.
+ * Full screen at /play/:id; when you leave /play with a video running (phone, iPad, browser) it docks to a corner
+ * (pause, expand, close) and keeps playing. The player itself is unchanged: it just reads its route from this context.
+ */
+export interface PlayRoute {
+  id: string | undefined;
+  qs: URLSearchParams;
+  nav: (to: To | number, opts?: NavigateOptions) => void;
+  mini: boolean;
+  /** the player reports whether there is something worth keeping (a picture on screen) */
+  report: (ready: boolean) => void;
+  ctl: { current: { toggle: () => void } | null };
+}
+
+const Ctx = createContext<PlayRoute | null>(null);
+export const usePlayRoute = (): PlayRoute | null => useContext(Ctx);
+
+const PlayerPage = lazy(() => import('./Player'));
+
+interface Loc { pathname: string; search: string }
+const isPlay = (p: string): boolean => /^\/play\/[^/]+/.test(p);
+
+export function PlayDockHost(): ReactNode {
+  const loc = useLocation();
+  const realNav = useNavigate();
+  const [dock, setDock] = useState<Loc | null>(null);
+  const [mini, setMini] = useState(false);
+  const ready = useRef(false);
+  const ctl = useRef<{ toggle: () => void } | null>(null);
+  const prev = useRef(loc.pathname);
+  const host = useRef<HTMLDivElement>(null);
+  const [paused, setPaused] = useState(false);
+  const tv = typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv');
+
+  useEffect(() => {
+    const was = isPlay(prev.current);
+    prev.current = loc.pathname;
+    if (isPlay(loc.pathname)) {
+      setDock({ pathname: loc.pathname, search: loc.search });
+      setMini(false);
+    } else if (was && ready.current && !tv) {
+      setMini(true);   // left a video that is on screen: it keeps going in the corner
+    } else if (!isPlay(loc.pathname) && !mini) {
+      setDock(null);
+    }
+  }, [loc.pathname, loc.search]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const miniRef = useRef(mini);
+  miniRef.current = mini;
+  const dockRef = useRef(dock);
+  dockRef.current = dock;
+  const close = useCallback(() => { setMini(false); setDock(null); ready.current = false; }, []);
+  const nav = useCallback((to: To | number, opts?: NavigateOptions) => {
+    if (miniRef.current) {
+      if (typeof to === 'number') return close();                        // "back" from a docked player means close it
+      const t = typeof to === 'string' ? to : `${to.pathname ?? ''}${to.search ?? ''}`;
+      if (isPlay(t)) { const [pathname, search = ''] = t.split('?'); return setDock({ pathname, search: search ? `?${search}` : '' }); }   // next episode while docked
+      close();
+    }
+    realNav(to as To, opts);
+  }, [realNav, close]);
+  const report = useCallback((r: boolean) => { ready.current = r; }, []);
+
+  const route = useMemo<PlayRoute | null>(() => {
+    if (!dock) return null;
+    const m = /^\/play\/([^/]+)/.exec(dock.pathname);
+    return { id: m ? decodeURIComponent(m[1]) : undefined, qs: new URLSearchParams(dock.search), nav, mini, report, ctl };
+  }, [dock, nav, mini, report]);
+
+  // the corner player stops with the app: sign-out / profile switch land on /profiles
+  useEffect(() => { if (loc.pathname.startsWith('/profiles') || loc.pathname.startsWith('/invite')) close(); }, [loc.pathname, close]);
+
+  const el = (): HTMLVideoElement | null => host.current?.querySelector('video') ?? null;
+  useEffect(() => {
+    if (!mini) return;
+    const v = el();
+    if (!v) return;
+    const sync = () => setPaused(v.paused);
+    sync();
+    v.addEventListener('play', sync); v.addEventListener('pause', sync);
+    return () => { v.removeEventListener('play', sync); v.removeEventListener('pause', sync); };
+  }, [mini]);
+
+  if (!route || !dock) return null;
+  return (
+    <div ref={host} className={`play-host${mini ? ' mini' : ''}`} data-testid={mini ? 'mini-player' : undefined}>
+      <Ctx.Provider value={route}>
+        <Suspense fallback={null}><PlayerPage /></Suspense>
+      </Ctx.Provider>
+      {mini && (
+        <div className="pd-ui">
+          <button className="pd-hit" aria-label="Expand player" onClick={() => realNav(`${dock.pathname}${dock.search}`)} />
+          <div className="pd-bar glass glass-dark">
+            <button className="pd-btn" aria-label={paused ? 'Play' : 'Pause'} data-testid="mini-playpause" onClick={() => ctl.current?.toggle()}>
+              <Icon name={paused ? 'play' : 'pause'} size={18} />
+            </button>
+            <button className="pd-btn" aria-label="Expand" data-testid="mini-expand" onClick={() => realNav(`${dock.pathname}${dock.search}`)}>
+              <Icon name="chevronUp" size={18} />
+            </button>
+            <button className="pd-btn" aria-label="Close player" data-testid="mini-close" onClick={close}>
+              <Icon name="close" size={18} />
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

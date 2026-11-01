@@ -37,6 +37,7 @@ import './styles/prepare.css';
 import './styles/downloads.css';
 import './styles/about-sheet.css';
 import './styles/player-glass.css';
+import './styles/play-dock.css';
 import './glass/boot'; // Liquid Glass: per-element lens + rim (Chromium), frost + rim elsewhere; inert on glass-lite
 
 initSpatialNav();

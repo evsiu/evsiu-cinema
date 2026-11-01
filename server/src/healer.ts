@@ -199,7 +199,7 @@ export class Healer {
   }
 
   /** reads a few small ranges across the file; a takedown shows as a read error or a short read */
-  async probe(path: string): Promise<ProbeResult> {
+  async probe(path: string, points = 4): Promise<ProbeResult> {
     if (this.d.probe) return this.d.probe(path);
     const local = await this.localPath(path);
     if (!local) {
@@ -217,7 +217,11 @@ export class Healer {
       const size = (await fh.stat()).size;
       if (size < 1024) return { ok: false, reason: 'empty file' };
       const n = Math.min(this.cfg.probeBytes, size);
-      const offsets = [0, Math.floor(size * 0.33), Math.floor(size * 0.66), Math.max(0, size - n)];
+      // 4 spots for settled files; 14 for anything fresh: a copy with a fifth of its Usenet articles missing (Avatar E10: 76 of 342)
+      // slips past 4 samples and then stalls the player forever, 14 evenly spread ones catch it
+      const offsets = points <= 4
+        ? [0, Math.floor(size * 0.33), Math.floor(size * 0.66), Math.max(0, size - n)]
+        : Array.from({ length: points }, (_, i) => (i === points - 1 ? Math.max(0, size - n) : Math.floor((size * i) / (points - 1))));
       const buf = Buffer.allocUnsafe(n);
       for (const off of offsets) {
         const got = await Promise.race([
@@ -245,6 +249,14 @@ export class Healer {
     return [...recent, ...slice];
   }
 
+  private lastKick = 0;
+  /** the player hit a stalled stream: look now instead of at the next 30-minute sweep (at most once per 3 minutes) */
+  kick(): void {
+    if (!this.enabled || this.running || this.now() - this.lastKick < 3 * 60_000) return;
+    this.lastKick = this.now();
+    void this.sweep().catch((e) => this.d.log?.('healer kick failed', { error: String(e) }));
+  }
+
   async sweep(): Promise<SweepResult> {
     if (this.running) return this.last ?? { at: this.now(), probed: 0, broken: 0, outage: false, outcomes: [], skipped: 'busy' };
     this.running = true;
@@ -253,7 +265,7 @@ export class Healer {
       const files = this.pick(await this.files()).filter((f) => this.now() - f.importedAt > 3 * 60_000);
       const suspects: { f: LibFile; reason: string }[] = [];
       for (const f of files) {
-        const p = await this.probe(f.path);
+        const p = await this.probe(f.path, this.now() - f.importedAt < 2 * 86_400_000 ? 14 : 4);
         res.probed++;
         if (!p.ok) suspects.push({ f, reason: p.reason ?? 'unreadable' });
       }
@@ -262,7 +274,7 @@ export class Healer {
         // transient (rclone restart, a slow provider): look again after a pause
         await this.sleep(this.cfg.confirmSec * 1000);
         for (const s of suspects) {
-          const p = await this.probe(s.f.path);
+          const p = await this.probe(s.f.path, this.now() - s.f.importedAt < 2 * 86_400_000 ? 14 : 4);
           if (!p.ok) dead.push({ f: s.f, reason: p.reason ?? s.reason });
         }
       }

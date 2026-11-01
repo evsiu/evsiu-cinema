@@ -8,6 +8,7 @@ import { lang2, lang3 } from '../../../shared/quality/audio';
 import type Hls from 'hls.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { usePlayRoute } from './PlayDock';
 import { isPlayable } from '../../../shared/availability';
 import { audioEffectsAvailable } from '../../../shared/quality/caps';
 
@@ -55,8 +56,13 @@ function breadcrumb(what: string, detail: Record<string, unknown>): void {
 }
 
 export default function PlayerPage() {
-  const { id } = useParams();
-  const [qs] = useSearchParams();
+  // inside the dock the route comes from its context (so the player outlives the page); standalone it is the router's
+  const dock = usePlayRoute();
+  const rp = useParams();
+  const [rqs] = useSearchParams();
+  const rnav = useNavigate();
+  const id = dock ? dock.id : rp.id;
+  const qs = dock ? dock.qs : rqs;
   const episodeId = qs.get('episode') ?? undefined;
   const restart = qs.get('restart') === '1';
   /** arrived by Next episode / autoplay: carries on by itself (from where that episode was left, if it was), no "Resume?" question */
@@ -64,7 +70,7 @@ export default function PlayerPage() {
   const extra = qs.get('extra') ?? (qs.get('event') ? 'event' : qs.get('channel') ? 'live' : undefined);
   const { source, settings, toast } = useApp();
   const lane: Lane = (qs.get('lane') as Lane | null) ?? settings.defaultLane ?? 'now';
-  const nav = useNavigate();
+  const nav = dock ? dock.nav : rnav;
   const [phase, setPhase] = useState<Phase>('loading');
   const [title, setTitle] = useState<TitleDetail | null>(null);
   const [session, setSession] = useState<PlaybackSession | null>(null);
@@ -324,7 +330,7 @@ export default function PlayerPage() {
   }, [phase, session?.warm?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const back = () => nav(-1);
-  useBackHandler(() => back(), phase !== 'playing');
+  useBackHandler(() => back(), phase !== 'playing' && !dock?.mini);
   // while the NAS measures how fast the file arrives, the <video> element already opens the stream (header, first
   // cluster, decoder init) behind the scenes; the same element then just starts playing (not under the native shell:
   // its own player opens the stream)
@@ -525,7 +531,10 @@ interface VPProps {
 
 function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, resumePrompt, policy, onFault, onReconnecting, onRecovered }: VPProps) {
   const { source, settings, setSettings, toast } = useApp();
-  const nav = useNavigate();
+  const dockCtx = usePlayRoute();
+  const rnav = useNavigate();
+  const nav = dockCtx ? dockCtx.nav : rnav;
+  const mini = !!dockCtx?.mini;
   /** the media element: the page's <video>, or on a Samsung TV (opted in) the AVPlay shim with the same surface */
   const video = useRef<HTMLVideoElement | null>(null);
   const avObject = useRef<HTMLObjectElement>(null);
@@ -1105,7 +1114,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   }, []);
   useEffect(() => {
     const hidden = () => document.hidden && closeMenus();
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && closeMenus();
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && closeMenus();   // (the docked player has no menus)
     document.addEventListener('visibilitychange', hidden);
     window.addEventListener('pagehide', closeMenus);
     window.addEventListener('blur', closeMenus);
@@ -1142,9 +1151,13 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     });
   }, [vol, session, useAvPlay, playing]);
 
+  const miniRef = useRef(mini);
+  miniRef.current = mini;
+  useEffect(() => { dockCtx?.report(shown && !useAvPlay); return () => dockCtx?.report(false); }, [shown]); // eslint-disable-line react-hooks/exhaustive-deps
   const zap = useZap(session.live);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (miniRef.current) return;   // docked in the corner: the keyboard belongs to the page being browsed
       if (adBreakRef.current) return; // an ad is up: the keys wait (Back still leaves)
       const wasHidden = !document.querySelector('.vp.show');
       showControls();
@@ -1192,7 +1205,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     if (panel) return setPanel(null);
     report('stop');
     onExit();
-  });
+  }, !mini);
 
   const segment: MediaSegment | undefined = activeSegment(session.segments, t);
   const segType = segment?.type;
@@ -1745,11 +1758,16 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
         });
   };
 
-  const pipOk = typeof document !== 'undefined' && (document as Document & { pictureInPictureEnabled?: boolean }).pictureInPictureEnabled;
+  // Picture in Picture: the standard API (Chrome, Edge, Firefox, Safari on Mac and iPad) or Safari's own presentation mode (iPhone)
+  type WkVideo = HTMLVideoElement & { webkitSupportsPresentationMode?: (m: string) => boolean; webkitSetPresentationMode?: (m: string) => void; webkitPresentationMode?: string };
+  const pipOk = typeof document !== 'undefined' && (!!(document as Document & { pictureInPictureEnabled?: boolean }).pictureInPictureEnabled
+    || (typeof HTMLVideoElement !== 'undefined' && 'webkitSetPresentationMode' in HTMLVideoElement.prototype));
   const togglePip = async () => {
     try {
+      const v = video.current as WkVideo | null;
       if (document.pictureInPictureElement) await document.exitPictureInPicture();
-      else await video.current?.requestPictureInPicture();
+      else if (v && typeof v.requestPictureInPicture === 'function' && (document as Document & { pictureInPictureEnabled?: boolean }).pictureInPictureEnabled) await v.requestPictureInPicture();
+      else if (v?.webkitSetPresentationMode) v.webkitSetPresentationMode(v.webkitPresentationMode === 'picture-in-picture' ? 'inline' : 'picture-in-picture');
     } catch {
       toast('Picture in Picture isn’t available right now');
     }
@@ -1915,6 +1933,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     },
   };
 
+  if (dockCtx) dockCtx.ctl.current = { toggle: () => (video.current?.paused ? playNow() : pauseNow()) };   // the corner player's button goes through the same path as the real one
   return (
     <div ref={rootEl} className={`vp${controls || !playing || panel || strip ? ' show' : ''}${strip ? ' strip-open' : ''}${session.live ? ' is-live' : ''}`} onClick={(e) => { const onUi = (e.target as HTMLElement).closest('button, a, input, .vp-panel, .vp-strip, .vp-buttons, .vp-more, .modal, .vp-skip-wrap, .vp-next, .vp-bottom'); if (onUi) return showControls(); /* a tap on the picture itself, like any media player: the controls (back, bar, menus) go away while it plays, and come back on the next tap */ closeMenus(); if (controls && playing) { clearTimeout(hideTimer.current); setControls(false); } else showControls(); }} data-testid="video-player">
       {useAvPlay ? (

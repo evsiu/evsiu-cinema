@@ -371,6 +371,7 @@ export class LiveCatalog {
           // titles that left the NAS (Maintainerr): Seerr's cached details still say "available"
           if (prev) for (const k of prev.keys()) if (!map.has(k)) this.cache.invalidate(`seerr:${k.startsWith('tv:') ? 'tv' : 'movie'}:[${k.split(':')[1]},`);
           this.index = { at: Date.now(), idx };
+          this.logos.backfill([...map.keys()]);
           // something arrived on (or left) the NAS: pages, rows and collections that showed it re-read
           if (prev) {
             const changed: string[] = [];
@@ -932,7 +933,7 @@ export class LiveCatalog {
     if (!jfItem && pid.src === 'tmdb') base = this.truthify(base, await this.truth.index().catch(() => null));
     {
       const k = this.logoKey(base);
-      if (k) await this.logos.warm([k], 500);
+      if (k) await this.logos.warm([k], 2500);
       base = this.withLogo(base);
     }
     if (s.profile.isKids && !allowedForProfile(base, s.profile)) throw new HttpError(403, 'This title is not available on this profile');

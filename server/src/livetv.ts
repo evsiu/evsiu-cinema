@@ -75,7 +75,11 @@ export class LiveTvService {
   async guide(s: LiveSession, hours = 24): Promise<LiveChannel[]> {
     const api = this.jf.liveTv(s.token);
     const start = Math.floor(this.now() / 1800_000) * 1800_000 - 1800_000;
-    const end = start + Math.min(48, Math.max(1, hours)) * 3600_000;
+    const want = Math.min(48, Math.max(1, hours));
+    // one upstream query serves every guide length: Sports/Live/the player bar ask for 36 / 24 / 3 h, and each used to cost its own
+    // ~6 s Jellyfin programme query. The window is bucketed (<=36 h -> 36, else 48) and each request slices its own length from it.
+    const end = start + (want <= 36 ? 36 : 48) * 3600_000;
+    const cut = start + want * 3600_000;
     // hours <= 0: just the channel list (search, the channel picker): no programme query at all
     const channels = await this.cache.get(`live:ch:${s.userId}`, 60_000, async () =>
       (await api.getLiveTvChannels({ userId: s.userId, enableUserData: true, enableImages: true, imageTypeLimit: 1, enableFavoriteSorting: true, sortBy: [ItemSortBy.SortName], sortOrder: SortOrder.Ascending, isKids: s.isKids || undefined, limit: 5000 })).data.Items ?? [],
@@ -89,20 +93,21 @@ export class LiveTvService {
         },
       })).data.Items ?? [],
     );
+    // same inputs (the SWR cache hands back the same arrays) -> the same assembled guide, so everything downstream that
+    // keys on its identity (the serialised /api/live body, its ETag, its brotli) is reused instead of rebuilt per request
+    const memoKey = `${s.userId}:${hours <= 0 ? 0 : `${start}:${cut}`}`;
+    const memo = this.assembled.get(memoKey);
+    if (memo && memo.channels === channels && memo.progs === progs) return memo.out;
     const byChannel = new Map<string, LiveProgram[]>();
     if (this.overviews.size > 60_000) this.overviews.clear();
     for (const p of progs) {
       if (!p.ChannelId) continue;
       if (p.Id && p.Overview) this.overviews.set(p.Id, p.Overview);
+      if (p.StartDate && new Date(p.StartDate).getTime() >= cut) continue;
       const list = byChannel.get(p.ChannelId);
       if (list) list.push(programFrom(p));
       else byChannel.set(p.ChannelId, [programFrom(p)]);
     }
-    // same inputs (the SWR cache hands back the same arrays) -> the same assembled guide, so everything downstream that
-    // keys on its identity (the serialised /api/live body, its ETag, its brotli) is reused instead of rebuilt per request
-    const memoKey = `${s.userId}:${hours <= 0 ? 0 : `${start}:${end}`}`;
-    const memo = this.assembled.get(memoKey);
-    if (memo && memo.channels === channels && memo.progs === progs) return memo.out;
     const out = channels.map((c, i) => ({
       id: `jf-${c.Id}`, number: c.ChannelNumber ?? String(i + 1), name: c.Name ?? '', logoSeed: c.Id ?? '', logo: jfImg(c.Id, 'Primary', c.ImageTags?.Primary, 240),
       source: channelSource(c.ChannelNumber), favorite: !!c.UserData?.IsFavorite, hd: !!c.IsHD, programs: byChannel.get(c.Id!) ?? [],

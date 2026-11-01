@@ -43,6 +43,7 @@ function route<P extends object>(load: Loader, name: string): ComponentType<P> &
   const C = (props: P) => (mod ? createElement(mod, props) : createElement(Lazy as unknown as ComponentType<P>, props));
   return Object.assign(C, { preload });
 }
+import { PlayDockHost } from './player/PlayDock';
 const loadPlayer = () => import('./player/Player');
 const loadSearch = () => import('./pages/Search');
 const loadSettings = () => import('./pages/Settings');
@@ -203,7 +204,7 @@ function Shell() {
             <Route path="/genre/:id" element={<GenrePage />} />
             <Route path="/title/:type/:id" element={<TitlePage />} />
             <Route path="/person/:id" element={<PersonPage />} />
-            <Route path="/play/:id" element={<PlayerPage />} />
+            <Route path="/play/:id" element={null} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/settings/picture" element={<ChangePicturePage />} />
             <Route path="/multiview" element={<MultiviewPage />} />
@@ -217,6 +218,7 @@ function Shell() {
           </Routes>
         </Suspense>
       </main>
+      <PlayDockHost />
       <Toasts toasts={toasts} />
       <ReauthSheet />
     </div>
