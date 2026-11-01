@@ -155,11 +155,19 @@ export function SportsTimeline({ channels, rec, scope, title = 'Live now', chips
 
   const record = (it: TlItem) => {
     if (!it.programId) return;
-    if (it.status === 'scheduled') return toast(`Already set to record “${it.title}”`, 'info');
+    if (it.status === 'scheduled' || it.status === 'conflict') return cancel(it);
     void source
       .record(it.programId)
       .then(() => (toast(`Recording “${it.title}”`), reload?.()))
       .catch((e: Error) => toast(`Couldn’t schedule that — ${e.message || 'try again'}`, 'err'));
+  };
+  // stop an in-progress recording or cancel a scheduled one (the same call: the timer behind it)
+  const cancel = (it: TlItem) => {
+    if (!it.timerId) return toast('Open the Recordings page to change this one', 'info');
+    void source
+      .cancelRecording(it.timerId)
+      .then(() => (toast(it.status === 'recording' ? `Stopped recording “${it.title}”` : `Cancelled “${it.title}”`), reload?.()))
+      .catch((e: Error) => toast(`Couldn’t do that — ${e.message || 'try again'}`, 'err'));
   };
   const open = (it: TlItem) => {
     if (it.kind === 'rec') nav(`/play/${encodeURIComponent(it.playId)}?restart=1`);
@@ -199,10 +207,14 @@ export function SportsTimeline({ channels, rec, scope, title = 'Live now', chips
           {it.kind === 'soon' && <span className="tl-when"><b>{clock(it.start)}</b><small>{day(it.start)} · {until(it.start, now)}</small></span>}
           {it.kind === 'soon' && (
             <span className={`tl-act${it.status ? ' on' : ''}`}>
-              <i className="rec-dot" /> {it.status === 'conflict' ? 'Conflict' : it.status === 'scheduled' ? 'Scheduled' : 'Record'}
+              <i className="rec-dot" /> {it.status === 'conflict' ? 'Conflict · cancel' : it.status === 'scheduled' ? 'Scheduled · cancel' : 'Record'}
             </span>
           )}
-          {it.kind === 'rec' && <span className="tl-act"><Icon name="play" size={13} /> {it.progress && it.progress > 0.02 && it.progress < 0.97 ? 'Resume' : 'Play'}</span>}
+          {it.kind === 'rec' && it.status === 'recording' && it.timerId && (
+            <button type="button" tabIndex={-1} className="tl-stop" data-testid={`tl-stop-${it.key.split(':').slice(1).join('-')}`} onClick={(e) => { e.stopPropagation(); cancel(it); }}><i className="rec-dot" /> Stop recording</button>
+          )}
+          {it.kind === 'rec' && it.status !== 'recording' && <span className="tl-act"><Icon name="play" size={13} /> {it.progress && it.progress > 0.02 && it.progress < 0.97 ? 'Resume' : 'Play'}</span>}
+          {it.kind === 'rec' && it.status === 'recording' && !it.timerId && <span className="tl-act"><Icon name="play" size={13} /> Watch</span>}
           {(it.progress ?? 0) > 0 && it.kind !== 'soon' && <span className="tl-bar"><i style={{ width: `${Math.min(100, (it.progress ?? 0) * 100)}%` }} /></span>}
         </div>
         <div className="tl-meta">

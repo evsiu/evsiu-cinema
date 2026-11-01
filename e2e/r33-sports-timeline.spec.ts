@@ -109,3 +109,17 @@ test('slide buttons page the rails and disable at the ends', async ({ page }) =>
   await page.mouse.wheel(300, 0);
   await expect.poll(() => grid.evaluate((e) => e.scrollLeft)).toBeGreaterThan(before);
 });
+
+test('Record starts a recording and the same button stops it', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/live');
+  await expect(page.getByTestId('guide-grid')).toBeVisible();
+  await page.locator('.guide2-row').first().locator('.gp.airing').click();
+  const rec = page.getByTestId('live-record');
+  await expect(rec).toContainText('Record');
+  await rec.click();
+  await expect(rec).toContainText('Stop recording');
+  await rec.click();
+  await expect(rec).not.toContainText('Stop');
+  await expect(rec).toContainText('Record');
+});

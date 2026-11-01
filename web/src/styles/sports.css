@@ -231,3 +231,5 @@
 .gp-dots { display: inline-flex; gap: .3rem; } .gp-dots i { width: 1.5rem; height: 1.5rem; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: .72rem; font-weight: 800; color: #08090c; }
 .gp-dots .r-W { background: #34c759; } .gp-dots .r-L { background: #ff5a4d; } .gp-dots .r-D { background: #aeb4c4; }
 .gp-series { display: grid; gap: .25rem; margin-top: 1rem; padding-top: .9rem; border-top: 1px solid rgba(255,255,255,.1); font-size: .85rem; } .gp-series span { opacity: .7; }
+
+.gp-tabs { display: flex; gap: .5rem; flex-wrap: wrap; margin: .2rem 0 .4rem; }

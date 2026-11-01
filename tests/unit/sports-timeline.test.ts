@@ -69,3 +69,52 @@ describe('sports timeline', () => {
     expect(timelineSummary(buildTimeline([], undefined, undefined, { now: NOW }))).toBe('nothing live');
   });
 });
+
+describe('which sport a title belongs to', () => {
+  it('a specific word beats a generic one, and the title beats the channel', () => {
+    expect(sportOf('Premier League Football: Arsenal v Chelsea')).toBe('Soccer');
+    expect(sportOf('College Football: Alabama at Georgia')).toBe('College');
+    expect(sportOf('NCAA Basketball: Duke at UNC')).toBe('College');
+    expect(sportOf('NFL Sunday Football')).toBe('Football');
+    expect(sportOf('NBA: Lakers at Celtics', 'ESPN')).toBe('Basketball');
+    expect(sportOf('Grand Prix Qualifying', 'F1 TV')).toBe('Racing');
+    expect(sportOf('Match of the Day', 'ESPN')).toBeUndefined();
+    expect(sportOf('Inside the Association', 'NBA TV')).toBe('Basketball');
+  });
+});
+
+describe('the right content in the right tab', () => {
+  it('each sport chip keeps only its own live, upcoming and recorded items, and All keeps every one of them', () => {
+    const t = buildTimeline(CH, REC, undefined, { now: NOW });
+    const all = t.live.length + t.future.length + t.past.length;
+    let sum = 0;
+    for (const g of t.sports) {
+      const o = onlySport(t, g);
+      for (const i of [...o.live, ...o.future, ...o.past]) expect(i.sport).toBe(g);
+      sum += o.live.length + o.future.length + o.past.length;
+    }
+    expect(sum).toBeLessThanOrEqual(all);
+    expect(onlySport(t, 'Basketball').past.map((i) => i.title)).toEqual(['NBA Finals Game 7']);
+    expect(onlySport(t, 'Football').past.map((i) => i.title)).toEqual(['NFL Sunday']);
+  });
+  it('a league page never shows another league’s recording or timer, and a finished program is not live or upcoming', () => {
+    const t = buildTimeline(CH, REC, { league: leagueById('nfl')! }, { now: NOW });
+    expect(t.past.map((i) => i.title)).toEqual(['NFL Sunday']);
+    expect(t.future.map((i) => i.title)).not.toContain('MLB: Playoffs');
+    const ended = chan('x', 'ESPN3', [prog('old', 'NFL Replay', -5, -1), prog('soon', 'NFL Live', 1, 2)]);
+    const u = buildTimeline([ended], undefined, undefined, { now: NOW });
+    // a sports channel with a guide gap still shows as on-air, but never as the program that already ended
+    expect(u.live.every((i) => i.title !== 'NFL Replay' && !i.programId)).toBe(true);
+    expect(u.future.map((i) => i.title)).toEqual(['NFL Live']);
+  });
+  it('a scheduled timer carries the id that cancel acts on; an in-progress recording finds its timer by program', () => {
+    const rec: RecordingsData = {
+      recordings: [{ id: 'r9', title: 'NBA tonight', channelId: 'espn', channelName: 'ESPN', start: h(-1), end: h(1), status: 'recording', programId: 'p9' }],
+      scheduled: [{ id: 'tm9', programId: 'p9', channelId: 'espn', channelName: 'ESPN', title: 'NBA tonight', start: h(-1), end: h(1), status: 'recording' }, { id: 'tm10', programId: 'p10', channelId: 'espn', channelName: 'ESPN', title: 'NBA tomorrow', start: h(20), end: h(22), status: 'scheduled' }],
+      series: [],
+    };
+    const t = buildTimeline(CH, rec, undefined, { now: NOW });
+    expect(t.past.find((i) => i.title === 'NBA tonight')?.timerId).toBe('tm9');
+    expect(t.future.find((i) => i.title === 'NBA tomorrow')?.timerId).toBe('tm10');
+  });
+});

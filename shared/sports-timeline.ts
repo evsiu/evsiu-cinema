@@ -20,6 +20,8 @@ export interface TlItem {
   /** what plays on select: a channel (live / upcoming) or a recording's title id */
   playId: string;
   programId?: string;
+  /** the timer behind a scheduled / in-progress recording: what "stop" / "cancel" acts on */
+  timerId?: string;
   /** 0..1 through the live program, or how much of a recording was watched */
   progress?: number;
   /** recording in progress / completed, timer scheduled / conflict, a recording already set for this airing */
@@ -54,12 +56,21 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const GROUPS = Object.keys(GROUP_WORDS) as SportGroup[];
 const GROUP_RE = Object.fromEntries(GROUPS.map((g) => [g, groupMention(g)])) as Record<SportGroup, RegExp>;
+/** words that name a sport loosely: they only decide when no league-specific word is present */
+const GENERIC = new Set(['football', 'college', 'fight', 'hoops', 'racing', 'basketball', 'baseball', 'hockey', 'soccer', 'golf', 'tennis']);
+const wordRx = (ws: string[]) => (ws.length ? new RegExp(`\\b(?:${ws.map((w) => escapeRe(w).replace(/\s+/g, '\\s+')).join('|')})\\b`, 'i') : /$^/);
+const GROUP_STRONG_RE = Object.fromEntries(GROUPS.map((g) => [g, wordRx(GROUP_WORDS[g].filter((w) => !GENERIC.has(w)))])) as Record<SportGroup, RegExp>;
+/** generic words: college first, so "College Football" is not NFL football */
+const GENERIC_ORDER: SportGroup[] = ['College', ...GROUPS.filter((g) => g !== 'College')];
 
 /** which sport a title / channel is: the first group whose words it mentions */
 export function sportOf(text: string, channelName = ''): SportGroup | undefined {
-  // a league's own words in the title beat the channel's name (ESPN airs everything)
-  for (const g of GROUPS) if (GROUP_RE[g].test(text)) return g;
-  for (const g of GROUPS) if (GROUP_RE[g].test(channelName)) return g;
+  // a title's own league / sport words beat the channel's name (ESPN airs everything), and a specific word (nfl, mls, premier league)
+  // beats a generic one ("Premier League Football" is soccer; "College Football" is college)
+  for (const hay of [text, channelName]) {
+    for (const g of GROUPS) if (GROUP_STRONG_RE[g].test(hay)) return g;
+    for (const g of GENERIC_ORDER) if (GROUP_RE[g].test(hay)) return g;
+  }
   return undefined;
 }
 
@@ -139,7 +150,7 @@ export function buildTimeline(channels: LiveChannel[] | undefined, rec: Recordin
       seen.add(p.id);
       future.push({
         key: `soon:${c.id}:${p.id}`, kind: 'soon', title: p.title, sub: `${fmt(p.start)} · ${c.name}`, start: p.start, end: p.end, channelId: c.id, channelName: c.name, channel: c, playId: c.id, programId: p.id,
-        status: p.timerId ? 'scheduled' : undefined, sport: sportOf(textOf(p), c.name),
+        status: p.timerId ? 'scheduled' : undefined, timerId: p.timerId, sport: sportOf(textOf(p), c.name),
       });
     }
   }
@@ -150,7 +161,7 @@ export function buildTimeline(channels: LiveChannel[] | undefined, rec: Recordin
     if (!inScope || Date.parse(tm.start) <= now) continue;
     future.push({
       key: `timer:${tm.id}`, kind: 'soon', title: tm.title, sub: `${fmt(tm.start)} · ${tm.channelName}`, start: tm.start, end: tm.end, channelId: tm.channelId, channelName: tm.channelName, channel: ch, playId: tm.channelId, programId: tm.programId,
-      status: tm.status === 'conflict' ? 'conflict' : 'scheduled', sport: sportOf(textOf(tm), tm.channelName),
+      status: tm.status === 'conflict' ? 'conflict' : 'scheduled', timerId: tm.id, sport: sportOf(textOf(tm), tm.channelName),
     });
   }
   future.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
@@ -163,7 +174,7 @@ export function buildTimeline(channels: LiveChannel[] | undefined, rec: Recordin
     if (!inScope) continue;
     past.push({
       key: `rec:${r.id}`, kind: 'rec', title: r.title, sub: `${fmt(r.start)} · ${r.channelName}`, start: r.start, end: r.end, channelId: r.channelId, channelName: r.channelName, playId: r.id, programId: r.programId,
-      progress: r.progress, status: r.status === 'recording' ? 'recording' : 'completed', image: r.image, sport: sportOf(textOf(r), r.channelName),
+      progress: r.progress, status: r.status === 'recording' ? 'recording' : 'completed', timerId: r.status === 'recording' ? (rec?.scheduled ?? []).find((t) => t.programId === r.programId)?.id : undefined, image: r.image, sport: sportOf(textOf(r), r.channelName),
     });
   }
   past.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));

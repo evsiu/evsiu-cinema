@@ -36,6 +36,8 @@ export function LiveBar({ live, onZap, inline = false }: { live: LiveInfo; onZap
   const nav = useNavigate();
   const [now, setNow] = useState(Date.now());
   const [recording, setRecording] = useState(!!live.now?.timerId);
+  const [timerId, setTimerId] = useState<string | undefined>(live.now?.timerId);
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 15_000);
     return () => clearInterval(t);
@@ -89,18 +91,33 @@ export function LiveBar({ live, onZap, inline = false }: { live: LiveInfo; onZap
           <Focusable
             className={`btn btn-pill${recording ? ' on' : ''}`}
             testId="live-record"
+            label={recording ? 'Stop recording' : 'Record'}
             onEnter={async () => {
-              if (recording) return;
+              if (busy) return;
+              setBusy(true);
               try {
-                await source.record(p.id);
-                setRecording(true);
-                toast(`Recording ${p.title}`, 'ok');
+                if (recording) {
+                  // stop: cancelling the timer ends the recording and keeps what was taped so far
+                  const t = timerId ?? (await source.getRecordings()).scheduled.find((x) => x.programId === p.id)?.id;
+                  if (!t) throw new Error('Couldn’t find this recording to stop');
+                  await source.cancelRecording(t);
+                  setRecording(false);
+                  setTimerId(undefined);
+                  toast(`Stopped recording ${p.title}`, 'ok');
+                } else {
+                  const t = await source.record(p.id);
+                  setRecording(true);
+                  setTimerId((t as { id?: string }).id);
+                  toast(`Recording ${p.title}`, 'ok');
+                }
               } catch (e) {
                 toast((e as Error).message, 'err');
+              } finally {
+                setBusy(false);
               }
             }}
           >
-            <span className="rec-dot" aria-hidden="true" /> {recording ? 'Recording' : 'Record'}
+            <span className="rec-dot" aria-hidden="true" /> {recording ? 'Stop recording' : 'Record'}
           </Focusable>
         )}
       </FocusSection>

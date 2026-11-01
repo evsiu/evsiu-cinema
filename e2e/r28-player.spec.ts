@@ -64,6 +64,7 @@ test('game page: top performers and box score rows open players', async ({ page 
   await expect(page.getByTestId('player-page')).toBeVisible();
   await page.goBack();
   await expect(page.getByTestId('game-page')).toBeVisible();
+  await page.getByTestId('gp-tab-box').click();
   await page.locator('[data-testid^="box-player-"]').first().click();
   await expect(page.getByTestId('player-page')).toBeVisible();
 });

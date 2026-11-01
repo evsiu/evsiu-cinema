@@ -99,3 +99,6 @@ html.layout-tv .sports-page .ld-grid > .ld-tile { width: 19rem; }
 .sports-page .ld-group { min-width: 0; }
 .slide-row { min-width: 0; max-width: 100%; }
 .sports-page .ld-group { grid-template-columns: minmax(0, 1fr); }
+
+.tl-stop { position: absolute; right: 8px; top: 8px; z-index: 4; display: inline-flex; align-items: center; gap: .35rem; font: inherit; font-size: .72rem; font-weight: 700; padding: 4px 10px; border-radius: 999px; border: 0; background: rgba(229, 72, 59, .92); color: #fff; cursor: pointer; }
+.tl-stop:hover { background: #ff5a4d; }

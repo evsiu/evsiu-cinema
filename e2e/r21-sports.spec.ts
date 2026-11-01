@@ -63,11 +63,17 @@ test('game page: opens from a score, shows the panels, follow a team, it is firs
   await page.locator('.sg-card').first().click();
   await expect(page.getByTestId('game-page')).toBeVisible();
   await expect(page.getByTestId('linescore')).toBeVisible();
-  await expect(page.getByTestId('teamstats')).toBeVisible();
   await expect(page.getByTestId('leaders')).toBeVisible();
-  await expect(page.getByTestId('timeline')).toBeVisible();
-  await expect(page.getByTestId('boxscore')).toBeVisible();
   await expect(page.getByTestId('winprob')).toBeVisible();
+  // one tab at a time instead of one long page
+  await page.getByTestId('gp-tab-stats').click();
+  await expect(page.getByTestId('teamstats')).toBeVisible();
+  await expect(page.getByTestId('linescore')).toHaveCount(0);
+  await page.getByTestId('gp-tab-plays').click();
+  await expect(page.getByTestId('timeline')).toBeVisible();
+  await page.getByTestId('gp-tab-box').click();
+  await expect(page.getByTestId('boxscore')).toBeVisible();
+  await page.getByTestId('gp-tab-overview').click();
   await page.locator('[data-testid^="follow-"]').first().click();
   await expect(page.locator('[data-testid^="follow-"]').first()).toContainText('Following');
   await page.getByTestId('game-back').click();
@@ -86,6 +92,7 @@ test('game page honours spoiler-free: scores, plays and box score stay hidden un
   await expect(page.getByTestId('spoiler-note')).toBeVisible();
   await expect(page.getByTestId('timeline')).toHaveCount(0);
   await page.getByTestId('game-reveal').click();
+  await page.getByTestId('gp-tab-plays').click();
   await expect(page.getByTestId('timeline')).toBeVisible();
 });
 
