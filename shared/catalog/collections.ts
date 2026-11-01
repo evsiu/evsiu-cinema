@@ -153,11 +153,11 @@ const decade = (id: string, title: string, from: number, to: number): Collection
 
 export const COLLECTIONS: readonly CollectionDef[] = [
   // ---------- seasonal (live only in their window, America/Phoenix) ----------
-  { id: 'halloween', title: 'Halloween Haunts', subtitle: 'Costumes, candles and things in the dark', group: 'seasonal', theme: 'halloween', priority: 60, window: { from: '10-01', to: '11-02' },
+  { id: 'halloween', title: 'Halloween Haunts', subtitle: 'Costumes, candles and things in the dark', group: 'seasonal', theme: 'halloween', priority: 60, window: { from: '10-01', to: '10-31' },
     source: { movie: M(), tv: M(), keywords: ['halloween'] } },
-  { id: 'halloween-family', title: 'Not-Too-Scary Halloween', subtitle: 'Spooky, silly and fine for everyone', group: 'seasonal', theme: 'halloween', kids: true, priority: 60, window: { from: '10-01', to: '11-02' },
+  { id: 'halloween-family', title: 'Not-Too-Scary Halloween', subtitle: 'Spooky, silly and fine for everyone', group: 'seasonal', theme: 'halloween', kids: true, priority: 60, window: { from: '10-01', to: '10-31' },
     source: { movie: M('10751|16', { excludeGenres: [27] }), tv: M(KIDS_TV, { excludeGenres: [27] }), keywords: ['halloween', 'witch', 'ghost'], votes: { movie: 150, tv: 40 } } },
-  { id: 'halloween-supernatural', title: 'Things That Go Bump', subtitle: 'Hauntings, possessions and the supernatural', group: 'seasonal', theme: 'halloween', priority: 60, window: { from: '10-01', to: '11-02' },
+  { id: 'halloween-supernatural', title: 'Things That Go Bump', subtitle: 'Hauntings, possessions and the supernatural', group: 'seasonal', theme: 'halloween', priority: 60, window: { from: '10-01', to: '10-31' },
     source: { movie: M('27'), tv: M('9648|10765|18'), keywords: ['supernatural', 'haunted house', 'ghost'] } },
   { id: 'thanksgiving', title: 'Thanksgiving Gatherings', subtitle: 'Family tables, long drives home', group: 'seasonal', theme: 'harvest', priority: 45, window: { from: '11-01', to: '11-30' },
     source: { movie: M(), tv: M(), keywords: ['thanksgiving'], votes: { movie: 100, tv: 30 } } },

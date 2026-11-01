@@ -75,6 +75,13 @@ export function sportOf(text: string, channelName = ''): SportGroup | undefined 
 }
 
 const textOf = (p: { title: string; episode?: string; genre?: string }) => `${p.title} ${p.episode ?? ''} ${p.genre ?? ''}`;
+/**
+ * What a scope's words are tested against. A program's TITLE always counts ("Lakers at Suns" on a local station), but its episode line and genre only
+ * count when the program is sports: a cake show's episode "Lakers; Treasure Chest; Lace" (a Lakers-themed wedding cake) must never put
+ * "Amazing Wedding Cakes" on the Lakers page.
+ */
+const scopeText = (p: { title: string; episode?: string; genre?: string; isSports?: boolean }, channelIsSports: boolean): string =>
+  p.isSports || channelIsSports || SPORTS_WORDS.test(p.title) ? textOf(p) : p.title;
 
 function scopeTest(scope: TlScope | undefined): { any: boolean; text: (t: string) => boolean; chan: (name: string) => boolean } {
   if (!scope || (!scope.league && !scope.group && !scope.words?.length)) return { any: true, text: () => true, chan: () => true };
@@ -119,7 +126,7 @@ export function buildTimeline(channels: LiveChannel[] | undefined, rec: Recordin
   }
   const progIn = (c: LiveChannel, p: LiveProgram): boolean => {
     if (t.any) return !!p.isSports || SPORTS_WORDS.test(p.title) || SPORTS_CHANNEL.test(c.name);
-    return t.text(textOf(p)) || t.chan(c.name);
+    return t.text(scopeText(p, !!sportsChan.get(c.id) && SPORTS_CHANNEL.test(c.name))) || t.chan(c.name);
   };
 
   // ---- live: channels airing something in scope right now ----
@@ -157,7 +164,7 @@ export function buildTimeline(channels: LiveChannel[] | undefined, rec: Recordin
   for (const tm of rec?.scheduled ?? ([] as Timer[])) {
     if (seen.has(tm.programId) || Date.parse(tm.end) <= now) continue;
     const ch = chans.find((c) => c.id === tm.channelId);
-    const inScope = t.any ? isSportsRecording(tm, sportsChan.get(tm.channelId)) : t.text(textOf(tm)) || t.chan(tm.channelName);
+    const inScope = t.any ? isSportsRecording(tm, sportsChan.get(tm.channelId)) : t.text(scopeText(tm, !!sportsChan.get(tm.channelId) && SPORTS_CHANNEL.test(tm.channelName))) || t.chan(tm.channelName);
     if (!inScope || Date.parse(tm.start) <= now) continue;
     future.push({
       key: `timer:${tm.id}`, kind: 'soon', title: tm.title, sub: `${fmt(tm.start)} · ${tm.channelName}`, start: tm.start, end: tm.end, channelId: tm.channelId, channelName: tm.channelName, channel: ch, playId: tm.channelId, programId: tm.programId,
@@ -170,7 +177,7 @@ export function buildTimeline(channels: LiveChannel[] | undefined, rec: Recordin
   const past: TlItem[] = [];
   for (const r of rec?.recordings ?? ([] as Recording[])) {
     if (r.status === 'failed') continue;
-    const inScope = t.any ? isSportsRecording(r, sportsChan.get(r.channelId)) : t.text(textOf(r)) || t.chan(r.channelName);
+    const inScope = t.any ? isSportsRecording(r, sportsChan.get(r.channelId)) : t.text(scopeText(r, !!sportsChan.get(r.channelId) && SPORTS_CHANNEL.test(r.channelName))) || t.chan(r.channelName);
     if (!inScope) continue;
     past.push({
       key: `rec:${r.id}`, kind: 'rec', title: r.title, sub: `${fmt(r.start)} · ${r.channelName}`, start: r.start, end: r.end, channelId: r.channelId, channelName: r.channelName, playId: r.id, programId: r.programId,

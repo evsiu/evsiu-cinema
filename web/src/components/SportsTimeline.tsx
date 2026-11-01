@@ -181,8 +181,8 @@ export function SportsTimeline({ channels, rec, scope, title = 'Live now', chips
   let n = 0;
   const tile = (it: TlItem) => {
     const i = n++;
-    const c = it.channel;
-    const logo = c ? (c.logo ?? proc(c.logoSeed, c.name, 'logo')) : undefined;
+    const c = it.channel ?? channels?.find((x) => x.id === it.channelId);
+    const logo = c ? (c.logo ?? proc(c.logoSeed, c.name, 'logo')) : proc(it.channelId, it.channelName, 'logo');
     return (
       <Focusable
         key={it.key}
@@ -196,10 +196,11 @@ export function SportsTimeline({ channels, rec, scope, title = 'Live now', chips
         extraProps={it.kind === 'live' ? { 'data-live-tile': '', 'data-cid': it.channelId } : undefined}
       >
         <div className="tl-pic">
-          {it.kind === 'rec' ? (
-            <Art image={it.image ?? proc(it.playId, it.title, 'backdrop')} w={320} />
+          {it.kind === 'rec' && it.image ? (
+            <Art image={it.image} w={320} />
           ) : (
-            <div className="tl-logo">{logo && <Art image={logo} w={240} />}</div>
+            // no frame of the clip (a recording without a still, an airing that has not started): the channel's own mark, whole, never a blank tile
+            <div className="tl-logo"><Art image={logo} w={240} /></div>
           )}
           {it.kind === 'live' && sessions[it.channelId] && <PreviewVideo session={sessions[it.channelId]!} />}
           {it.kind === 'live' && <span className="tl-badge live"><i />LIVE</span>}

@@ -13,7 +13,7 @@ test.describe.configure({ mode: 'serial' });
 
 async function start(page: Page, layout: 'tv' | 'web' = 'tv') {
   await page.clock.setFixedTime(FROZEN);
-  // round 10: seasonal sections follow the calendar (Halloween Oct 1 – Nov 2): the shots pin a neutral "today" for
+  // round 10: seasonal sections follow the calendar (Halloween Oct 1 – 31): the shots pin a neutral "today" for
   // the collections code (?date= is remembered for the tab), independent of the frozen clock above
   await page.goto(`/profiles?mockSpeed=6&layout=${layout}&date=${NEUTRAL_DATE}`);
   // (the date is remembered for the tab once a page with collections reads it — the profile picker doesn't, so set it)

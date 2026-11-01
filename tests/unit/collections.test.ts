@@ -59,9 +59,9 @@ describe('seasonal windows (America/Phoenix, UTC−7 all year)', () => {
     expect(localDay(utc('2026-10-01T06:59:00Z'))).toEqual({ y: 2026, m: 9, d: 30 });
     expect(inWindow(halloween, utc('2026-10-01T06:59:00Z'))).toBe(false);
     expect(inWindow(halloween, utc('2026-10-01T07:00:00Z'))).toBe(true);
-    // the last day: Nov 2 23:59 Phoenix = Nov 3 06:59 UTC
-    expect(inWindow(halloween, utc('2026-11-03T06:59:00Z'))).toBe(true);
-    expect(inWindow(halloween, utc('2026-11-03T07:00:00Z'))).toBe(false);
+    // the last day is Halloween itself: Oct 31 23:59 Phoenix = Nov 1 06:59 UTC; Nov 1 is already over
+    expect(inWindow(halloween, utc('2026-11-01T06:59:00Z'))).toBe(true);
+    expect(inWindow(halloween, utc('2026-11-01T07:00:00Z'))).toBe(false);
     // no DST in Arizona: the same offset in summer
     expect(localDay(utc('2026-07-01T06:30:00Z'))).toEqual({ y: 2026, m: 6, d: 30 });
   });

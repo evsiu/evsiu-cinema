@@ -117,4 +117,15 @@ describe('the right content in the right tab', () => {
     expect(t.past.find((i) => i.title === 'NBA tonight')?.timerId).toBe('tm9');
     expect(t.future.find((i) => i.title === 'NBA tomorrow')?.timerId).toBe('tm10');
   });
+
+  it('a team page never lists a non-sports show whose EPISODE line names the team ("Amazing Wedding Cakes: Lakers; Treasure Chest")', () => {
+    const cakes: LiveChannel[] = [
+      chan('we', 'All Weddings WE tv', [prog('w1', 'Amazing Wedding Cakes', -1, 1, { episode: 'Lakers; Treasure Chest; Lace', genre: 'Cooking' }), prog('w2', 'Amazing Wedding Cakes', 1, 2, { episode: 'Lakers; Treasure Chest; Lace', genre: 'Cooking' })]),
+      chan('local', 'KTVK', [prog('l1', 'Lakers at Suns', -1, 2)]),
+      chan('espn', 'ESPN', [prog('x1', 'NBA Countdown', -1, 1, { episode: 'Lakers preview' }), prog('x2', 'NBA Tonight', 1, 2, { episode: 'Lakers preview' })]),
+    ];
+    const t = buildTimeline(cakes, undefined, { words: ['Los Angeles Lakers', 'Lakers'] }, { now: NOW });
+    expect(t.live.map((i) => i.channelId).sort()).toEqual(['espn', 'local']);
+    expect(t.future.map((i) => i.channelId)).toEqual(['espn']);
+  });
 });

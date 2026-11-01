@@ -279,7 +279,7 @@ export function GamePage() {
         </div>
       </header>
       <div className="gp-body">
-        <LiveRail scope={{ label: `${away.short} @ ${home.short}`, words: [away.name, home.name, nick(away.name), nick(home.name)], broadcasts: [g.broadcast] }} title="Watch this game" hideWhenEmpty idPrefix="GPT" />
+        <LiveRail scope={{ label: `${away.short} @ ${home.short}`, words: [away.name, home.name, nick(away.name), nick(home.name)], broadcasts: g.state === 'in' ? [g.broadcast] : [] }} title="Watch this game" hideWhenEmpty idPrefix="GPT" />
         {tabs.length > 1 && (
           <FocusSection focusKey="GP-tabs" className="gp-tabs" row testId="gp-tabs">
             {tabs.map(([id, label]) => (
