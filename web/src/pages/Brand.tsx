@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { facetRows, poolOf } from '../../../shared/catalog/facets';
-import { brandById, seasonTile, type BrandDef, type SeasonTile } from '../../../shared/catalog/brands';
+import { brandById, seasonTileById, type BrandDef, type SeasonTile } from '../../../shared/catalog/brands';
 import type { BrandArt, HomeData, Row, TitleSummary } from '../../../shared/types';
 import { useApp } from '../app/context';
 import { BrandMark, styleOf, useBrandArt } from '../components/Brands';
@@ -47,13 +47,16 @@ async function loadCollections(source: ReturnType<typeof useApp>['source'], ids:
   return res.filter((r): r is Row => !!r && r.items.length >= MIN_ROW);
 }
 
-function useBrandPage(id: string, tile: SeasonTile, brand: BrandDef | undefined) {
+const isSeasonId = (id: string): boolean => id === 'season' || id.startsWith('season-');
+
+function useBrandPage(id: string, tile: SeasonTile | undefined, brand: BrandDef | undefined) {
   const { source, profile } = useApp();
   const { override } = useCollectionsDate();
   const [state, setState] = useState<{ data?: BrandPageData; error?: Error }>({});
   const [attempt, setAttempt] = useState(0);
-  const cols = id === 'season' ? tile.collections : brand?.collections ?? [];
-  const live = id !== 'season' || tile.live;
+  const seasonPage = isSeasonId(id);
+  const cols = seasonPage ? tile?.collections ?? [] : brand?.collections ?? [];
+  const live = !seasonPage || !!tile?.live;
   useEffect(() => {
     let alive = true;
     setState({});
@@ -72,9 +75,9 @@ function useBrandPage(id: string, tile: SeasonTile, brand: BrandDef | undefined)
       if (live) rows.push(...(await loadCollections(source, cols, override)));
       if (!rows.length && brand?.service) rows.push(...(await source.getService(brand.service)).rows);
       // only the seasonal page says "returns in N days" (it is the one page that is closed between seasons)
-      if (id === 'season' && !live && tile.inDays !== undefined) note = `${tile.label} returns ${tile.inDays === 1 ? 'tomorrow' : `in ${tile.inDays} days`}. The collections open the day it starts.`;
+      if (seasonPage && !live && tile?.inDays !== undefined) note = `${tile.label} returns ${tile.inDays === 1 ? 'tomorrow' : `in ${tile.inDays} days`}. The collections open the day it starts.`;
       // depth: re-cut everything the page has into shelves (kind, rating, newest, genres, decades…)
-      if (id !== 'season' && rows.length) rows.push(...facetRows(poolOf(rows), rows));
+      if (rows.length) rows.push(...facetRows(poolOf(rows), rows));
       if (!hero.length) hero = heroFrom(rows);
       if (!rows.length && !note) note = profile?.isKids ? 'Nothing here for this profile right now.' : brand ? `We couldn't load ${brand.label}'s titles just now. Try again in a moment.` : 'Not enough titles to show here right now.';
       if (alive) setState({ data: { home: { hero, rows }, note } });
@@ -87,9 +90,9 @@ function useBrandPage(id: string, tile: SeasonTile, brand: BrandDef | undefined)
   return { ...state, reload: () => setAttempt((x) => x + 1) };
 }
 
-function Stage({ brand, tile, art }: { brand?: BrandDef; tile: SeasonTile; art: BrandArt | null }) {
+function Stage({ brand, tile, art }: { brand?: BrandDef; tile?: SeasonTile; art: BrandArt | null }) {
   const decor = useSeasonalOn();
-  if (!brand) {
+  if (!brand && tile) {
     return (
       <header className="brand-stage season-stage" data-testid="brand-stage">
           <span className="bs-badge">
@@ -97,10 +100,11 @@ function Stage({ brand, tile, art }: { brand?: BrandDef; tile: SeasonTile; art: 
           {decor && <SeasonOrnament theme={tile.theme} size={44} />}
           <span className="bs-word brand-lt-jost">{tile.label}</span>
         </span>
-        <p className="bs-tag">{tile.live ? 'In season now — only while it lasts' : tile.line}</p>
+        <p className="bs-tag">{tile.kind === 'season' ? `${tile.label} picks — everything for the season` : tile.live ? 'In season now — only while it lasts' : tile.line}</p>
       </header>
     );
   }
+  if (!brand) return null;
   return (
     <header className={`brand-stage align-${brand.look.align}`} data-testid="brand-stage">
       <span className="bs-badge">
@@ -120,9 +124,9 @@ export function BrandPageView() {
   const art = useBrandArt();
   const kids = !!profile?.isKids;
   const filled = useSeasonalFilled();
-  const tile = useMemo(() => seasonTile(at, { kids, only: filled }), [at, kids, filled]);
-  const brand = id === 'season' ? undefined : brandById(id);
-  const known = id === 'season' || !!brand;
+  const tile = useMemo(() => (isSeasonId(id) ? seasonTileById(id, at, { kids, only: filled }) : undefined), [id, at, kids, filled]);
+  const brand = isSeasonId(id) ? undefined : brandById(id);
+  const known = isSeasonId(id) ? !!tile : !!brand;
   const blocked = !!brand && kids && !brand.kids;
   const { data, error, reload } = useBrandPage(known && !blocked ? id : '', tile, brand);
   const [find, setFind] = useState('');
@@ -140,14 +144,14 @@ export function BrandPageView() {
   }
   if (error) return <ErrorNote error={error} retry={reload} />;
   if (!data) return <CatalogSkeleton />;
-  const rootClass = `brand-page${brand ? ` brand-${brand.id} bm-${brand.look.motif} lt-${brand.look.lettering}` : ` season-page season-${tile.theme}`}`;
+  const rootClass = `brand-page${brand ? ` brand-${brand.id} bm-${brand.look.motif} lt-${brand.look.lettering}` : ` season-page season-${tile?.theme}`}`;
   return (
     <div className={rootClass} style={brand ? styleOf(brand) : undefined} data-testid="brand-page" data-brand={id} data-motif={brand?.look.motif ?? 'season'}>
-      {!brand && decor && <SeasonalBackdrop theme={tile.theme} />}
+      {!brand && decor && tile && <SeasonalBackdrop theme={tile.theme} />}
       {data.home.rows.length ? (
-        <CatalogView data={narrowRows(data.home, find)} kicker={brand ? `On ${brand.label}` : tile.label} heroKey="HERO-brand" testId={`brand-${id}`} enter>
+        <CatalogView data={narrowRows(data.home, find)} kicker={brand ? `On ${brand.label}` : tile?.label} heroKey="HERO-brand" testId={`brand-${id}`} enter>
           <Stage brand={brand} tile={tile} art={art} />
-          <FindBand value={find} onChange={setFind} placeholder={`Search ${brand ? brand.label : tile.label}`} focusKey="BRAND-find" testId="brand-find" global={!!find.trim() && !narrowRows(data.home, find).rows.length} />
+          <FindBand value={find} onChange={setFind} placeholder={`Search ${brand ? brand.label : tile?.label ?? ''}`} focusKey="BRAND-find" testId="brand-find" global={!!find.trim() && !narrowRows(data.home, find).rows.length} />
         </CatalogView>
       ) : (
         <div className="page brand-empty" data-testid={`brand-${id}`}>

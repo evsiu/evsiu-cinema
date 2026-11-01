@@ -29,7 +29,7 @@ export const GROUPS: { id: CollectionGroup; title: string; blurb: string }[] = [
 /** Decoration themes (row-header ornament + accent colour); see web/src/styles/seasonal.css. */
 export type SeasonTheme =
   | 'halloween' | 'harvest' | 'christmas' | 'newyear' | 'valentine' | 'heritage' | 'awards' | 'spring' | 'pride' | 'summer' | 'school'
-  | 'patriotic' | 'lunar' | 'lights' | 'diya' | 'seder' | 'crescent' | 'sports' | 'winter' | 'family' | 'earth';
+  | 'patriotic' | 'lunar' | 'lights' | 'diya' | 'seder' | 'crescent' | 'sports' | 'winter' | 'family' | 'earth' | 'autumn' | 'blossom' | 'ocean';
 
 /** One media kind's part of a discover recipe. */
 export interface KindQuery {
@@ -105,6 +105,8 @@ export interface CollectionDef {
   theme?: SeasonTheme;
   /** the season tile's name while this is live (default: the theme's own name) — a theme can serve several occasions */
   label?: string;
+  /** a season-wide collection (the Fall / Winter / Spring / Summer card); everything else with a window is a holiday or observance with a card of its own */
+  season?: 'fall' | 'winter' | 'spring' | 'summer';
   /** which season leads the tile / backdrop when several are live (default: by how short and specific its window is) */
   priority?: number;
 }
@@ -175,13 +177,13 @@ export const COLLECTIONS: readonly CollectionDef[] = [
     source: { movie: M(), tv: M(), keywords: ['civil rights movement|civil rights', 'african american history', 'black history'], votes: { movie: 150, tv: 30 } } },
   { id: 'awards-season', title: 'Awards Season: Best Picture Winners', subtitle: 'Every one of them won the Oscar', group: 'seasonal', theme: 'awards', window: { from: '01-20', to: '03-20' },
     source: { movie: M(), titles: BEST_PICTURE } },
-  { id: 'spring-road-trips', title: 'Spring Road Trips', subtitle: 'Windows down, somewhere new', group: 'seasonal', theme: 'spring', window: { from: '03-20', to: '05-31' },
+  { id: 'spring-road-trips', title: 'Spring Road Trips', subtitle: 'Windows down, somewhere new', group: 'seasonal', theme: 'blossom', season: 'spring', label: 'Spring', window: { from: '03-01', to: '05-31' },
     source: { movie: M(), tv: M(), keywords: ['road trip'], votes: { movie: 300, tv: 50 } } },
   { id: 'pride', title: 'Pride Month', subtitle: 'LGBTQ+ stories, front and centre', group: 'seasonal', theme: 'pride', priority: 55, window: { from: '06-01', to: '06-30' },
     source: { movie: M(), tv: M(), keywords: ['lgbt|lgbtq+', 'gay', 'lesbian', 'transgender'], votes: { movie: 200, tv: 50 } } },
-  { id: 'summer', title: 'Summer Blockbusters', subtitle: 'Big screens, bigger popcorn', group: 'seasonal', theme: 'summer', window: { from: '06-01', to: '08-31' },
+  { id: 'summer', title: 'Summer Blockbusters', subtitle: 'Big screens, bigger popcorn', group: 'seasonal', theme: 'summer', season: 'summer', label: 'Summer', window: { from: '06-01', to: '08-31' },
     source: { movie: M('28|12'), votes: { movie: 5000 } } },
-  { id: 'summer-camp', title: 'Summer Days', subtitle: 'Camps, beaches and long evenings', group: 'seasonal', theme: 'summer', window: { from: '06-01', to: '08-31' },
+  { id: 'summer-camp', title: 'Summer Days', subtitle: 'Camps, beaches and long evenings', group: 'seasonal', theme: 'summer', season: 'summer', label: 'Summer', window: { from: '06-01', to: '08-31' },
     source: { movie: M(), tv: M(), keywords: ['summer camp', 'summer|summer vacation', 'beach'], votes: { movie: 200, tv: 40 } } },
   { id: 'back-to-school', title: 'Back to School', subtitle: 'Hallways, lockers and first days', group: 'seasonal', theme: 'school', kids: true, window: { from: '08-10', to: '09-10' },
     source: { movie: M('35|18|10751'), tv: M('35|18|10751'), keywords: ['high school', 'school'], votes: { movie: 300, tv: 60 } } },
@@ -235,11 +237,11 @@ export const COLLECTIONS: readonly CollectionDef[] = [
     source: { movie: M(), tv: M(), keywords: ['olympic games|olympics|athlete|track and field|gymnastics'], votes: { movie: 150, tv: 30 } } },
   { id: 'fourth-of-july', title: 'Fourth of July', subtitle: 'Fireworks, backyards and the American story', group: 'seasonal', theme: 'patriotic', label: 'Fourth of July', window: { from: '06-28', to: '07-05' },
     source: { movie: M(), tv: M(), keywords: ['independence day|fourth of july|patriotism|american revolution'], votes: { movie: 400, tv: 40 } } },
-  { id: 'shark-week', title: 'Shark Week', subtitle: 'Bigger boat required', group: 'seasonal', theme: 'summer', label: 'Shark Week', window: { from: '07-10', to: '07-31' },
+  { id: 'shark-week', title: 'Shark Week', subtitle: 'Bigger boat required', group: 'seasonal', theme: 'ocean', label: 'Shark Week', window: { from: '07-10', to: '07-31' },
     source: { movie: M(), tv: M(), keywords: ['shark|killer shark|great white shark'], votes: { movie: 150, tv: 20 } } },
   { id: 'labor-day', title: 'Long Weekend Binge', subtitle: 'The best-rated series for three days off', group: 'seasonal', theme: 'summer', label: 'Labor Day Weekend', window: { event: 'labor-day', before: 4, after: 0 },
     source: { tv: M(), voteAverageGte: 8.2, votes: { tv: 1500 } } },
-  { id: 'cozy-autumn', title: 'Cozy Autumn', subtitle: 'Sweaters, small towns and falling leaves', group: 'seasonal', theme: 'harvest', label: 'Fall', window: { from: '09-22', to: '11-20' },
+  { id: 'cozy-autumn', title: 'Cozy Autumn', subtitle: 'Sweaters, small towns and falling leaves', group: 'seasonal', theme: 'autumn', season: 'fall', label: 'Fall', window: { from: '09-01', to: '11-30' },
     source: { movie: M(), tv: M(), keywords: ['autumn|fall|small town|harvest'], votes: { movie: 300, tv: 40 } } },
   { id: 'veterans-day', title: 'Veterans Day', subtitle: 'The ones who came home, and the ones who didn’t', group: 'seasonal', theme: 'patriotic', label: 'Veterans Day', window: { from: '11-05', to: '11-12' },
     source: { movie: M('10752'), tv: M('10768'), keywords: ['war veteran|veteran|world war ii'], votes: { movie: 800, tv: 100 } } },
@@ -251,10 +253,64 @@ export const COLLECTIONS: readonly CollectionDef[] = [
     source: { movie: M(), tv: M(), keywords: ['hanukkah|chanukah|judaism|jewish'], votes: { movie: 80, tv: 15 } } },
   { id: 'christmas-twisted', title: 'Twisted Christmas', subtitle: 'Krampus, killer Santas and holiday horror', group: 'seasonal', theme: 'christmas', label: 'Christmas', window: { from: '12-01', to: '12-26' },
     source: { movie: M('27|53|35'), keywords: ['christmas horror|krampus|killer santa claus|christmas'], excludeKeywords: ['christmas romance'], votes: { movie: 100 } } },
-  { id: 'snow-days', title: 'Snow Days', subtitle: 'Blizzards, cabins and cold-weather comfort', group: 'seasonal', theme: 'winter', label: 'Winter', window: { from: '12-01', to: '02-28' },
+  { id: 'snow-days', title: 'Snow Days', subtitle: 'Blizzards, cabins and cold-weather comfort', group: 'seasonal', theme: 'winter', season: 'winter', label: 'Winter', window: { from: '12-01', to: '02-28' },
     source: { movie: M(), tv: M(), keywords: ['snow|winter|blizzard|ski|snowman'], votes: { movie: 300, tv: 40 } } },
-  { id: 'snow-days-family', title: 'Snow Day, Kids Edition', subtitle: 'Sledding, snowmen and hot chocolate', group: 'seasonal', theme: 'winter', label: 'Winter', kids: true, window: { from: '12-01', to: '02-28' },
+  { id: 'snow-days-family', title: 'Snow Day, Kids Edition', subtitle: 'Sledding, snowmen and hot chocolate', group: 'seasonal', theme: 'winter', season: 'winter', label: 'Winter', kids: true, window: { from: '12-01', to: '02-28' },
     source: { movie: M('10751|16'), tv: M(KIDS_TV), keywords: ['snow|winter|snowman'], votes: { movie: 150, tv: 20 } } },
+  // ---- season-wide cards (Fall / Winter / Spring / Summer): the first card on the shelf, every one with real depth ----
+  { id: 'fall-mysteries', title: 'Fall Mysteries', subtitle: 'Rain on the windows, a body in the woods', group: 'seasonal', theme: 'autumn', season: 'fall', label: 'Fall', window: { from: '09-01', to: '11-30' },
+    source: { movie: M('9648|53'), tv: M('9648|80'), keywords: ['whodunit|murder mystery|small town'], votes: { movie: 300, tv: 50 } } },
+  { id: 'fall-comfort', title: 'Comfort Rewatches', subtitle: 'Sitcoms and sweet shows for sweater weather', group: 'seasonal', theme: 'autumn', season: 'fall', label: 'Fall', window: { from: '09-01', to: '11-30' },
+    source: { tv: M('35'), voteAverageGte: 7.8, votes: { tv: 400 }, sortBy: 'vote_average.desc' } },
+  { id: 'fall-romance', title: 'Falling for You', subtitle: 'Small towns, big feelings, golden light', group: 'seasonal', theme: 'autumn', season: 'fall', label: 'Fall', window: { from: '09-01', to: '11-30' },
+    source: { movie: M('10749'), keywords: ['autumn|fall|small town'], votes: { movie: 200 } } },
+  { id: 'fall-family', title: 'Fall Family Night', subtitle: 'Pumpkins, harvest and cosy living rooms', group: 'seasonal', theme: 'autumn', season: 'fall', label: 'Fall', kids: true, window: { from: '09-01', to: '11-30' },
+    source: { movie: M('10751|16', { excludeGenres: [27] }), tv: M(KIDS_TV, { excludeGenres: [27] }), keywords: ['autumn|fall|pumpkin|harvest'], votes: { movie: 100, tv: 20 } } },
+  { id: 'winter-cabin', title: 'Cabin Fever', subtitle: 'Snowed in, cut off and not alone', group: 'seasonal', theme: 'winter', season: 'winter', label: 'Winter', window: { from: '12-01', to: '02-28' },
+    source: { movie: M('53|27'), tv: M('9648|18'), keywords: ['cabin|snowstorm|blizzard|isolation'], excludeKeywords: ['christmas'], votes: { movie: 200, tv: 40 } } },
+  { id: 'winter-romance', title: 'Cold Weather, Warm Hearts', subtitle: 'Snow-globe love stories (no tinsel)', group: 'seasonal', theme: 'winter', season: 'winter', label: 'Winter', window: { from: '12-01', to: '02-28' },
+    source: { movie: M('10749'), keywords: ['snow|winter|ski'], excludeKeywords: ['christmas'], votes: { movie: 150 } } },
+  { id: 'winter-epics', title: 'Long Winter Nights', subtitle: 'Three-hour epics worth the whole evening', group: 'seasonal', theme: 'winter', season: 'winter', label: 'Winter', window: { from: '12-01', to: '02-28' },
+    source: { movie: M('12|14|878|18'), runtime: { gte: 150 }, voteAverageGte: 7.6, votes: { movie: 3000 }, sortBy: 'vote_average.desc' } },
+  { id: 'spring-romcoms', title: 'Spring Fling', subtitle: 'Romantic comedies with the windows open', group: 'seasonal', theme: 'blossom', season: 'spring', label: 'Spring', window: { from: '03-01', to: '05-31' },
+    source: { movie: M('10749,35'), votes: { movie: 800 }, voteAverageGte: 6.6 } },
+  { id: 'spring-baseball', title: 'Opening Day', subtitle: 'Baseball on screen, from the sandlot to the show', group: 'seasonal', theme: 'blossom', season: 'spring', label: 'Spring', window: { from: '03-01', to: '05-31' },
+    source: { movie: M(), tv: M(), keywords: ['baseball'], votes: { movie: 150, tv: 20 } } },
+  { id: 'spring-fresh-starts', title: 'Fresh Starts', subtitle: 'Moving on, growing up and starting over', group: 'seasonal', theme: 'blossom', season: 'spring', label: 'Spring', window: { from: '03-01', to: '05-31' },
+    source: { movie: M('18|35'), tv: M('18|35'), keywords: ['coming of age|starting over|new beginning'], votes: { movie: 400, tv: 60 } } },
+  { id: 'spring-family', title: 'Spring Family Night', subtitle: 'Gardens, baby animals and gentle adventures', group: 'seasonal', theme: 'blossom', season: 'spring', label: 'Spring', kids: true, window: { from: '03-01', to: '05-31' },
+    source: { movie: M('10751|16'), tv: M(KIDS_TV), keywords: ['spring|garden|flower|baby animal'], votes: { movie: 100, tv: 20 } } },
+  { id: 'summer-romance', title: 'Summer Romance', subtitle: 'Holiday flings and long evenings', group: 'seasonal', theme: 'summer', season: 'summer', label: 'Summer', window: { from: '06-01', to: '08-31' },
+    source: { movie: M('10749'), keywords: ['summer|summer vacation|beach'], votes: { movie: 200 } } },
+  { id: 'summer-slashers', title: 'Camp Slashers', subtitle: 'Counsellors beware', group: 'seasonal', theme: 'summer', season: 'summer', label: 'Summer', window: { from: '06-01', to: '08-31' },
+    source: { movie: M('27'), keywords: ['summer camp|slasher'], votes: { movie: 200 } } },
+  { id: 'summer-escapes', title: 'Island Escapes', subtitle: 'Sun, sea and somewhere far from home', group: 'seasonal', theme: 'summer', season: 'summer', label: 'Summer', window: { from: '06-01', to: '08-31' },
+    source: { movie: M('12|35|10749'), tv: M(), keywords: ['island|tropical island|vacation'], votes: { movie: 300, tv: 40 } } },
+  { id: 'summer-family', title: 'Summer Family Movie Night', subtitle: 'Big, bright and fine for everyone', group: 'seasonal', theme: 'summer', season: 'summer', label: 'Summer', kids: true, window: { from: '06-01', to: '08-31' },
+    source: { movie: M('10751|16'), voteAverageGte: 6.8, votes: { movie: 1500 } } },
+  // ---- holidays: more than one shelf each ----
+  { id: 'thanksgiving-feast', title: 'The Feast', subtitle: 'Kitchens, dinner parties and too much food', group: 'seasonal', theme: 'harvest', label: 'Thanksgiving', priority: 45, window: { from: '11-01', to: '11-30' },
+    source: { movie: M(), tv: M(), keywords: ['cooking|chef|dinner party|family reunion|feast'], votes: { movie: 300, tv: 40 } } },
+  { id: 'thanksgiving-football', title: 'Thanksgiving Football', subtitle: 'The gridiron tradition, on and off the field', group: 'seasonal', theme: 'harvest', label: 'Thanksgiving', priority: 45, window: { from: '11-01', to: '11-30' },
+    source: { movie: M(), tv: M(), keywords: ['american football'], votes: { movie: 150, tv: 20 } } },
+  { id: 'thanksgiving-family', title: 'Thanksgiving, Kids Edition', subtitle: 'Turkeys, pilgrims and the whole family on the sofa', group: 'seasonal', theme: 'harvest', label: 'Thanksgiving', kids: true, priority: 45, window: { from: '11-01', to: '11-30' },
+    source: { movie: M('10751|16'), tv: M(KIDS_TV), keywords: ['thanksgiving|turkey|family reunion'], votes: { movie: 60, tv: 10 } } },
+  { id: 'diwali-classics', title: 'Bollywood Classics', subtitle: 'The best-loved Hindi films of all time', group: 'seasonal', theme: 'diya', label: 'Diwali', window: { event: 'diwali', before: 7, after: 3 },
+    source: { movie: M(), languages: ['hi'], votes: { movie: 800 }, voteAverageGte: 7.2, sortBy: 'vote_average.desc' } },
+  { id: 'diwali-series', title: 'Hindi Series', subtitle: 'Dramas, thrillers and comedies from India', group: 'seasonal', theme: 'diya', label: 'Diwali', window: { event: 'diwali', before: 7, after: 3 },
+    source: { tv: M(), languages: ['hi'], votes: { tv: 60 }, voteAverageGte: 7 } },
+  { id: 'diwali-south', title: 'South Indian Blockbusters', subtitle: 'Tamil, Telugu, Malayalam and Kannada cinema', group: 'seasonal', theme: 'diya', label: 'Diwali', window: { event: 'diwali', before: 7, after: 3 },
+    source: { movie: M(), languages: ['ta', 'te', 'ml', 'kn'], votes: { movie: 400 }, voteAverageGte: 7 } },
+  { id: 'hanukkah-family', title: 'Hanukkah, Kids Edition', subtitle: 'Dreidels, gelt and gentle stories', group: 'seasonal', theme: 'lights', label: 'Hanukkah', kids: true, window: { event: 'hanukkah', before: 3, after: 1 },
+    source: { movie: M('10751|16'), tv: M(KIDS_TV), keywords: ['hanukkah|chanukah|jewish'], votes: { movie: 30, tv: 5 } } },
+  { id: 'hanukkah-voices', title: 'Jewish Voices', subtitle: 'Comedy and drama from inside the culture', group: 'seasonal', theme: 'lights', label: 'Hanukkah', window: { event: 'hanukkah', before: 3, after: 1 },
+    source: { movie: M('35|18'), tv: M('35|18'), keywords: ['jewish|jewish culture|judaism'], excludeKeywords: ['holocaust', 'nazi'], votes: { movie: 200, tv: 30 } } },
+  { id: 'veterans-docs', title: 'In Their Own Words', subtitle: 'Documentaries from the front and the homecoming', group: 'seasonal', theme: 'patriotic', label: 'Veterans Day', window: { from: '11-05', to: '11-12' },
+    source: { movie: M('99'), tv: M('99'), keywords: ['war veteran|veteran|military'], votes: { movie: 60, tv: 10 } } },
+  { id: 'veterans-homecoming', title: 'Coming Home', subtitle: 'Life after the uniform', group: 'seasonal', theme: 'patriotic', label: 'Veterans Day', window: { from: '11-05', to: '11-12' },
+    source: { movie: M('18'), tv: M('18'), keywords: ['war veteran|ptsd|returning home'], votes: { movie: 200, tv: 30 } } },
+  { id: 'native-docs', title: 'Native Documentaries', subtitle: 'History and the present, in community voices', group: 'seasonal', theme: 'heritage', label: 'Native American Heritage Month', window: { from: '11-01', to: '11-30' },
+    source: { movie: M('99'), tv: M('99'), keywords: ['native american|indigenous|first nations|aboriginal'], votes: { movie: 20, tv: 5 } } },
 
   // ---------- genres & sub-genres ----------
   { id: 'superhero', title: 'Superheroes', subtitle: 'Capes, powers and origin stories', group: 'genres', source: { movie: M(), tv: M(), keywords: ['superhero'] } },

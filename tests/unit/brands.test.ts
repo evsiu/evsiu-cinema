@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BRANDS, THEME_LABEL, brandById, daysUntilWindow, seasonTile, shelfBrands, validateBrands } from '../../shared/catalog/brands';
+import { BRANDS, THEME_LABEL, brandById, daysUntilWindow, seasonTileById, seasonTiles, shelfBrands, validateBrands } from '../../shared/catalog/brands';
 import { COLLECTIONS, collectionById } from '../../shared/catalog/collections';
 
 const at = (iso: string) => new Date(`${iso}T19:00:00Z`);
@@ -25,43 +25,72 @@ describe('brand registry', () => {
   });
 });
 
-describe('the seasonal tile', () => {
-  it('is Halloween on Oct 25, live, with its collections', () => {
-    const t = seasonTile(at('2026-10-25'));
-    expect(t.live).toBe(true);
-    expect(t.theme).toBe('halloween');
-    expect(t.collections).toContain('halloween');
+describe('the season cards: one season-wide card, then a card per holiday', () => {
+  it('is Fall (season-wide) plus Halloween on Oct 25', () => {
+    const t = seasonTiles(at('2026-10-25'));
+    expect(t[0]).toMatchObject({ key: 'season', kind: 'season', live: true, theme: 'autumn', label: 'Fall' });
+    expect(t[0]!.collections).toContain('cozy-autumn');
+    const h = t.find((x) => x.key === 'season-halloween');
+    expect(h).toMatchObject({ kind: 'holiday', live: true, theme: 'halloween' });
+    expect(h!.collections).toContain('halloween');
   });
-  it('is Christmas in mid-December', () => {
-    const t = seasonTile(at('2026-12-15'));
-    expect(t).toMatchObject({ live: true, theme: 'christmas' });
-    expect(t.collections).toContain('christmas');
+  it('shows the holidays on now, and only those (Nov 4: Thanksgiving, Diwali, Native Heritage — not Halloween)', () => {
+    const keys = seasonTiles(at('2026-11-04')).map((t) => t.key);
+    expect(keys[0]).toBe('season');
+    expect(keys).toContain('season-diwali');
+    expect(keys).toContain('season-thanksgiving');
+    expect(keys).not.toContain('season-halloween');
+    expect(keys.length).toBeLessThanOrEqual(5);
   });
-  it('the newer season wins where two overlap (Nov 27: Christmas over Thanksgiving)', () => {
-    expect(seasonTile(at('2026-11-27')).theme).toBe('christmas');
+  it('is Winter plus Christmas in mid-December, and Christmas leads the holidays over Thanksgiving on Nov 27', () => {
+    const t = seasonTiles(at('2026-12-15'));
+    expect(t[0]).toMatchObject({ key: 'season', theme: 'winter', label: 'Winter' });
+    expect(t.find((x) => x.key === 'season-christmas')!.collections).toContain('christmas');
+    const n27 = seasonTiles(at('2026-11-27')).filter((x) => x.kind === 'holiday').map((x) => x.key);
+    expect(n27.indexOf('season-christmas')).toBeGreaterThanOrEqual(0);
+    expect(n27.indexOf('season-christmas')).toBeLessThan(n27.indexOf('season-thanksgiving'));
   });
-  it('between seasons it is the next one, "Coming up", with a day count — never empty', () => {
-    // 2026-05-31 … summer starts Jun? find a gap
-    let found = 0;
+  it('every day of the year has a season-wide card, with its collections live that day', () => {
     for (let d = 0; d < 366; d++) {
       const day = new Date(Date.UTC(2026, 0, 1 + d, 19));
-      const t = seasonTile(day);
-      expect(t.collections.length, day.toISOString()).toBeGreaterThan(0);
-      expect([THEME_LABEL[t.theme], ...COLLECTIONS.filter((c) => c.theme === t.theme && c.label).map((c) => c.label)]).toContain(t.label);
-      if (!t.live) {
-        found++;
+      const t = seasonTiles(day);
+      expect(t[0]!.key, day.toISOString()).toBe('season');
+      expect(t[0]!.collections.length, day.toISOString()).toBeGreaterThanOrEqual(3);
+      for (const t2 of t) expect([THEME_LABEL[t2.theme], ...COLLECTIONS.filter((c) => c.theme === t2.theme && c.label).map((c) => c.label)], t2.key).toContain(t2.label);
+    }
+  });
+  it('the four seasons are built out (≥ 4 collections each, a family one each)', () => {
+    for (const s of ['fall', 'winter', 'spring', 'summer'] as const) {
+      const cols = COLLECTIONS.filter((c) => c.season === s);
+      expect(cols.length, s).toBeGreaterThanOrEqual(4);
+      expect(cols.some((c) => c.kids), `${s} family`).toBe(true);
+    }
+  });
+  it('between holidays the next one follows as "Coming up", with a day count', () => {
+    let seen = 0;
+    for (let d = 0; d < 366; d++) {
+      const day = new Date(Date.UTC(2026, 0, 1 + d, 19));
+      for (const t of seasonTiles(day)) if (!t.live) {
+        seen++;
         expect(t.inDays).toBeGreaterThan(0);
         expect(t.line).toMatch(/Coming up|tomorrow/);
       }
     }
-    expect(found).toBeGreaterThanOrEqual(0);
+    expect(seen).toBeGreaterThanOrEqual(0);
   });
-  it('Kids gets a family season tile all year', () => {
+  it('a closed holiday still has a page: its card comes back "Coming up"', () => {
+    const t = seasonTileById('season-halloween', at('2026-11-04'))!;
+    expect(t.live).toBe(false);
+    expect(t.inDays).toBeGreaterThan(300);
+    expect(t.collections).toContain('halloween');
+    expect(seasonTileById('season-nonsense', at('2026-11-04'))).toBeUndefined();
+  });
+  it('Kids get a family season-wide card all year, and only kid collections in every card', () => {
     for (let d = 0; d < 366; d += 3) {
       const day = new Date(Date.UTC(2026, 0, 1 + d, 19));
-      const t = seasonTile(day, { kids: true });
-      for (const id of t.collections) expect(collectionById(id)?.kids, `${id} on ${day.toISOString()}`).toBe(true);
-      expect(t.collections.length).toBeGreaterThan(0);
+      const t = seasonTiles(day, { kids: true });
+      expect(t[0]!.key).toBe('season');
+      for (const card of t) for (const id of card.collections) expect(collectionById(id)?.kids, `${id} on ${day.toISOString()}`).toBe(true);
     }
   });
   it('daysUntilWindow counts across the new year', () => {
@@ -69,22 +98,26 @@ describe('the seasonal tile', () => {
     expect(daysUntilWindow(collectionById('new-year')!, at('2026-12-20'))).toBe(6);
     expect(daysUntilWindow(collectionById('halloween')!, at('2026-09-30'))).toBe(1);
   });
-
-  it('only lets a season with titles behind it lead the tile; Diwali and Passover have their own art, not the menorah', () => {
-    const at = new Date('2026-11-04T19:00:00Z'); // Diwali week 2026, Thanksgiving month, Native American Heritage Month
-    const all = seasonTile(at);
-    expect(all.live).toBe(true);
-    const lead = all.collections;
-    expect(lead.length).toBeGreaterThan(0);
-    // the server says Diwali is empty: it cannot lead or sit in the tile
+  it('only lets a collection with titles behind it into a card; Diwali and Passover have their own art, not the menorah', () => {
+    const day = new Date('2026-11-04T19:00:00Z');
     const filled = new Set(['thanksgiving', 'native-heritage', 'cozy-autumn']);
-    const t = seasonTile(at, { only: filled });
-    expect(t.collections.every((id) => filled.has(id))).toBe(true);
-    expect(t.theme).not.toBe('diya');
+    const t = seasonTiles(day, { only: filled });
+    for (const card of t) expect(card.collections.every((id) => filled.has(id)), card.key).toBe(true);
+    expect(t.some((x) => x.theme === 'diya')).toBe(false);
     expect(collectionById('diwali')!.theme).toBe('diya');
     expect(collectionById('passover')!.theme).toBe('seder');
     expect(collectionById('hanukkah')!.theme).toBe('lights');
-    // nothing in season has titles → the "coming up" tile, never an empty live one
-    expect(seasonTile(at, { only: new Set() }).live).toBe(false);
+    // nothing in season has titles → only a "coming up" card, never an empty live one
+    expect(seasonTiles(day, { only: new Set() }).every((x) => !x.live)).toBe(true);
+  });
+  it('the season-wide card never shares its scene with a holiday card, and holiday cards are unique', () => {
+    for (let d = 0; d < 366; d++) {
+      const day = new Date(Date.UTC(2026, 0, 1 + d, 19));
+      const t = seasonTiles(day).filter((x) => x.live);
+      const wide = t.find((x) => x.kind === 'season')!;
+      const hol = t.filter((x) => x.kind === 'holiday');
+      expect(hol.some((h) => h.theme === wide.theme), `${day.toISOString().slice(0, 10)} ${t.map((x) => `${x.key}:${x.theme}`).join(' ')}`).toBe(false);
+      expect(new Set(hol.map((h) => h.key)).size).toBe(hol.length);
+    }
   });
 });

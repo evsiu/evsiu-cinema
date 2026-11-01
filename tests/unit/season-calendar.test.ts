@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { COLLECTIONS, inWindow, isEventWindow, seasonalNow, daysUntilWindowOpens, leadTheme, parseDateOverride, validateRegistry } from '../../shared/catalog/collections';
-import { seasonTile } from '../../shared/catalog/brands';
+import { seasonTiles } from '../../shared/catalog/brands';
 import { dayNum, easter, eventSpans, fromDayNum, hanukkah, lunarNewYear, nthWeekday, passover, EVENT_IDS } from '../../shared/catalog/season-calendar';
 
 const ymd = (n: number) => { const d = fromDayNum(n); return `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}`; };
@@ -67,9 +67,9 @@ describe('seasonal calendar through the year', () => {
   it('every day of 2026–2028 has a season tile, a lead theme, and a kid-safe one for Kids', () => {
     for (let d = 0; d < 366 * 3; d++) {
       const day = new Date(Date.UTC(2026, 0, 1 + d, 19));
-      const t = seasonTile(day);
+      const t = seasonTiles(day)[0]!;
       expect(t.collections.length, day.toISOString()).toBeGreaterThan(0);
-      const k = seasonTile(day, { kids: true });
+      const k = seasonTiles(day, { kids: true })[0]!;
       expect(k.collections.length, `kids ${day.toISOString()}`).toBeGreaterThan(0);
     }
   });
@@ -78,8 +78,8 @@ describe('seasonal calendar through the year', () => {
     expect(leadTheme(seasonalNow(at('2026-11-28')))).toBe('christmas'); // over Thanksgiving, Native Heritage and Cozy Autumn
     expect(leadTheme(seasonalNow(at('2026-05-08')))).toBe('family'); // Mother's Day week over spring, AAPI and Cinco
     expect(leadTheme(seasonalNow(at('2026-07-04')))).toBe('patriotic');
-    expect(seasonTile(at('2026-03-17')).label).toBe('St. Patrick’s Day');
-    expect(seasonTile(at('2028-01-27')).label).toBe('Lunar New Year');
+    expect(seasonTiles(at('2026-03-17')).find((t) => t.kind === 'holiday')!.label).toBe('St. Patrick’s Day');
+    expect(seasonTiles(at('2028-01-27')).find((t) => t.kind === 'holiday')!.label).toBe('Lunar New Year');
     expect(seasonalNow(at('2026-11-08')).map((c) => c.id)).toContain('diwali');
   });
   it('Kids see Easter, winter and Halloween rows but never a horror or romance-only one', () => {

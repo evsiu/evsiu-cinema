@@ -6,7 +6,7 @@
 // shared/catalog/brands.ts; the artwork itself arrives from GET /api/brands (signed proxy URLs).
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { seasonTile, shelfBrands, type BrandDef, type SeasonTile } from '../../../shared/catalog/brands';
+import { seasonTiles, shelfBrands, type BrandDef, type SeasonTile } from '../../../shared/catalog/brands';
 import type { BrandArt, ImageRef } from '../../../shared/types';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
@@ -44,10 +44,10 @@ const kinds = new Map<string, LogoKind>();
  * silhouette it turns into a white rectangle. Decided from the pixels: how much of its bounding box is opaque, and how
  * saturated the opaque pixels are.
  */
-function useLogoKind(url: string | undefined): LogoKind | undefined {
-  const [kind, setKind] = useState<LogoKind | undefined>(url ? kinds.get(url) : undefined);
+function useLogoKind(url: string | undefined, force?: LogoKind): LogoKind | undefined {
+  const [kind, setKind] = useState<LogoKind | undefined>(force ?? (url ? kinds.get(url) : undefined));
   useEffect(() => {
-    if (!url) return;
+    if (!url || force) return;
     const known = kinds.get(url);
     if (known) return setKind(known);
     let live = true;
@@ -62,19 +62,24 @@ function useLogoKind(url: string | undefined): LogoKind | undefined {
         const g = c.getContext('2d', { willReadFrequently: true })!;
         g.drawImage(img, 0, 0, c.width, c.height);
         const d = g.getImageData(0, 0, c.width, c.height).data;
-        let n = 0, sat = 0, x0 = c.width, x1 = 0, y0 = c.height, y1 = 0;
+        let n = 0, sat = 0, lsum = 0, lsq = 0, x0 = c.width, x1 = 0, y0 = c.height, y1 = 0;
         for (let i = 0; i < d.length; i += 4) {
           if (d[i + 3] < 60) continue;
           const px = (i / 4) % c.width, py = Math.floor(i / 4 / c.width);
           x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py);
           const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]);
           sat += mx ? (mx - mn) / mx : 0;
+          const lum = 0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2];
+          lsum += lum; lsq += lum * lum;
           n++;
         }
         const box = n ? (x1 - x0 + 1) * (y1 - y0 + 1) : 1;
         // only a logo with its own plate (it fills its box) keeps its colours; coloured lettering on transparency (Disney+ blue on dark glass) goes white so it reads
         // …and only if it actually has colour: a flat black wordmark that fills its box (FX, 20th Century) is black-on-dark, i.e. invisible, so it goes white too
         if (n && n / box > 0.6 && sat / n > 0.25) k = 'color';
+        // a rendered, shaded logo (MGM's gold lion and ribbon) has all its detail in the colour and tone INSIDE the shape: as a white
+        // silhouette it is a blob. Rich colour plus a wide tonal range keeps it as it is; flat single-colour lettering has neither.
+        else if (n && n / box > 0.2 && sat / n > 0.35 && Math.sqrt(Math.max(0, lsq / n - (lsum / n) ** 2)) > 38) k = 'color';
       } catch {
         /* unreadable pixels (cross-origin): keep the silhouette */
       }
@@ -92,7 +97,7 @@ function useLogoKind(url: string | undefined): LogoKind | undefined {
 
 /** the brand's logo (its own colours, or a white silhouette for flat wordmarks); its name in the brand's lettering when it can't load */
 export function BrandMark({ brand, image, className = '' }: { brand: BrandDef; image?: ImageRef; className?: string }) {
-  const kind = useLogoKind(image?.kind === 'url' ? image.url : undefined);
+  const kind = useLogoKind(image?.kind === 'url' ? image.url : undefined, brand.fullColor ? 'color' : undefined);
   if (!image) return <span className={`brand-word brand-lt-${brand.look.lettering} ${className}`}>{brand.label}</span>;
   return <Art image={image} alt={brand.label} className={`brand-logo ${kind ? `logo-${kind}` : image.kind === 'url' ? 'logo-wait' : ''} ${className}`} fb="text" eager w={320} />;
 }
@@ -108,10 +113,10 @@ function SeasonTileView({ tile, focusKey }: { tile: SeasonTile; focusKey: string
     <Focusable
       as="div"
       focusKey={focusKey}
-      className={`brand-tile brand-tile-season season-${tile.theme}${tile.live ? ' live' : ' upcoming'}`}
-      onEnter={() => nav('/brand/season')}
+      className={`brand-tile brand-tile-season season-${tile.theme}${tile.live ? ' live' : ' upcoming'}${tile.kind === 'season' ? ' wide' : ''}`}
+      onEnter={() => nav(`/brand/${tile.key}`)}
       label={`${tile.label} — ${tile.line}`}
-      testId="brand-tile-season"
+      testId={tile.key === 'season' ? 'brand-tile-season' : `brand-tile-${tile.key}`}
     >
       <SeasonScene theme={tile.theme} className="bt-photo" />
       <span className="bt-shade" aria-hidden="true" />
@@ -151,14 +156,14 @@ export function BrandShelf() {
   const art = useBrandArt();
   const kids = !!profile?.isKids;
   const filled = useSeasonalFilled();
-  const season = useMemo(() => seasonTile(at, { kids, only: filled }), [at, kids, filled]);
+  const seasons = useMemo(() => seasonTiles(at, { kids, only: filled }), [at, kids, filled]);
   const brands = useMemo(() => shelfBrands({ kids }), [kids]);
   return (
     <FocusSection as="section" focusKey="BRANDS" className="row row-brands" row testId="brand-shelf" ariaLabel="Brands and seasons">
       <div className="row-track brand-track">
-        <SeasonTileView tile={season} focusKey="BRANDS-0" />
+        {seasons.map((t, i) => <SeasonTileView key={t.key} tile={t} focusKey={`BRANDS-${i}`} />)}
         {brands.map((b, i) => (
-          <BrandTileView key={b.id} brand={b} art={art} focusKey={`BRANDS-${i + 1}`} />
+          <BrandTileView key={b.id} brand={b} art={art} focusKey={`BRANDS-${i + seasons.length}`} />
         ))}
       </div>
     </FocusSection>

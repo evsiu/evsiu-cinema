@@ -16,6 +16,9 @@
 .season-patriotic { --season-a: #d8606e; --season-b: #7d9be0; }
 .season-lunar { --season-a: #e8483c; --season-b: #e8c35a; }
 .season-lights { --season-a: #e8c35a; --season-b: #7d9be0; }
+.season-autumn { --season-a: #e0893a; --season-b: #b8512a; }
+.season-blossom { --season-a: #f08aa8; --season-b: #8fc98a; }
+.season-ocean { --season-a: #4dbfd8; --season-b: #1f6d9a; }
 .season-diya { --season-a: #ffb21a; --season-b: #e0457b; }
 .season-seder { --season-a: #d9b46a; --season-b: #6b8f5e; }
 .season-crescent { --season-a: #e8c35a; --season-b: #4da6b5; }

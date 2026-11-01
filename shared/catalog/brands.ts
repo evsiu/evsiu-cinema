@@ -9,7 +9,7 @@
 //    is generated.
 //  • A brand page is built from collections (shared/catalog/collections.ts) and, for a streaming service, that service's
 //    own page rows (shared/catalog/services.ts). Nothing new is fetched per brand beyond those.
-import { COLLECTIONS, collectionById, daysUntilWindowOpens, leadTheme, seasonalNow, type CollectionDef, type SeasonTheme } from './collections';
+import { COLLECTIONS, collectionById, daysUntilWindowOpens, leadTheme, seasonalNow, seasonPriority, type CollectionDef, type SeasonTheme } from './collections';
 import type { ServiceId } from './services';
 
 export type BrandKind = 'service' | 'studio' | 'franchise';
@@ -42,6 +42,8 @@ export interface BrandDef {
   service?: ServiceId;
   /** collection ids, in page order (the first one gives the hero) */
   collections: string[];
+  /** the logo is a shaded, full-colour render (MGM's lion): always shown as it is, never as a white silhouette */
+  fullColor?: boolean;
   /** also on a Kids profile (every title is still checked against the profile's rating ceiling) */
   kids?: boolean;
   look: BrandLook;
@@ -96,7 +98,7 @@ export const BRANDS: readonly BrandDef[] = [
     look: { accent: '#ffd27a', deep: '#120c04', motif: 'plain', align: 'left', lettering: 'serif' } },
   { id: 'lionsgate', label: 'Lionsgate', tagline: 'Bold, mid-budget, franchise-making', kind: 'studio', tmdb: { kind: 'company', id: 1632, match: 'lionsgate' }, collections: ['lionsgate'],
     look: { accent: '#f5d78b', deep: '#060505', motif: 'plain', align: 'left', lettering: 'condensed' } },
-  { id: 'mgm', label: 'MGM', tagline: 'Ars gratia artis', kind: 'studio', tmdb: { kind: 'company', id: 21, match: 'metro' }, collections: ['mgm'],
+  { id: 'mgm', label: 'MGM', tagline: 'Ars gratia artis', kind: 'studio', tmdb: { kind: 'company', id: 21, match: 'metro' }, collections: ['mgm'], fullColor: true,
     look: { accent: '#f5d78b', deep: '#0b0804', motif: 'plain', align: 'center', lettering: 'serif' } },
   { id: 'illumination', label: 'Illumination', tagline: 'Big laughs, little yellow helpers', kind: 'studio', tmdb: { kind: 'company', id: 6704, match: 'illumination' }, collections: ['illumination'], kids: true,
     look: { accent: '#ffe93a', deep: '#5a2a00', motif: 'plain', align: 'center', lettering: 'jost' } },
@@ -137,15 +139,18 @@ export const brandById = (id: string): BrandDef | undefined => BRANDS.find((b) =
 export const THEME_LABEL: Record<SeasonTheme, string> = {
   halloween: 'Halloween', harvest: 'Thanksgiving', christmas: 'Christmas', newyear: 'New Year', valentine: 'Valentine’s', heritage: 'Black History Month',
   awards: 'Awards Season', spring: 'Spring', pride: 'Pride', summer: 'Summer', school: 'Back to School',
-  patriotic: 'Remembrance', lunar: 'Lunar New Year', lights: 'Hanukkah', diya: 'Diwali', seder: 'Passover', crescent: 'Ramadan & Eid', sports: 'Game Day', winter: 'Winter', family: 'Family', earth: 'Earth',
+  patriotic: 'Remembrance', lunar: 'Lunar New Year', lights: 'Hanukkah', diya: 'Diwali', seder: 'Passover', crescent: 'Ramadan & Eid', sports: 'Game Day', winter: 'Winter', family: 'Family', earth: 'Earth', autumn: 'Fall', blossom: 'Spring', ocean: 'Shark Week',
 };
 
 export interface SeasonTile {
-  /** a season is on (true) or this is the next one (false: "Coming up") */
+  /** route id: "season" is the season-wide card (Fall / Winter / Spring / Summer), "season-<slug>" a holiday or observance */
+  key: string;
+  kind: 'season' | 'holiday';
+  /** on now (true) or this is the next one (false: "Coming up") */
   live: boolean;
   theme: SeasonTheme;
   label: string;
-  /** the collections that make the page (live: every one in its window; coming up: the next season's) */
+  /** the collections that make the page */
   collections: string[];
   /** a short line under the label */
   line: string;
@@ -158,33 +163,67 @@ export function daysUntilWindow(def: CollectionDef, at: Date): number {
   return def.window ? daysUntilWindowOpens(def.window, at) : Infinity;
 }
 
+const slug = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const holidayLabel = (c: CollectionDef): string => c.label ?? THEME_LABEL[c.theme!];
+
 /**
- * The first tile of the shelf. While a season is on: that season, with the page showing every collection live now.
- * Between seasons: the next one that starts, labelled "Coming up" with its date — never an empty or missing tile.
- * A Kids profile only gets seasons that have a family collection.
+ * The season cards, in shelf order: the season-wide card first (Fall, Winter, Spring or Summer: always on, its own page of
+ * collections), then one card per holiday or observance that is on right now (the more specific the earlier, at most four).
+ * With no holiday on, the next one that starts follows as a "Coming up" card, so the shelf is never empty or stale.
+ * A Kids profile only gets what has a family collection; `only` is what the server says really has titles.
  */
-export function seasonTile(at: Date, o: { kids?: boolean; only?: ReadonlySet<string> } = {}): SeasonTile {
-  // `only`: the collections the server says really have titles — a season with nothing behind it never leads the tile
+export function seasonTiles(at: Date, o: { kids?: boolean; only?: ReadonlySet<string> } = {}): SeasonTile[] {
   const live = seasonalNow(at, { kids: o.kids }).filter((c) => !o.only || o.only.has(c.id));
-  const theme0 = leadTheme(live);
-  if (theme0) {
-    // the most specific season wins when several are live (a holiday over the long season around it; Christmas over Thanksgiving)
-    const cols = live.filter((c) => c.theme === theme0);
-    const labels = [...new Set(cols.map((c) => c.label).filter(Boolean))];
-    return { live: true, theme: theme0, label: labels.length === 1 ? labels[0]! : THEME_LABEL[theme0], collections: cols.map((c) => c.id), line: 'In season now' };
+  const tiles: SeasonTile[] = [];
+  const wide = live.filter((c) => c.season);
+  if (wide.length) {
+    const lead = wide[0]!;
+    tiles.push({ key: 'season', kind: 'season', live: true, theme: lead.theme!, label: lead.label ?? THEME_LABEL[lead.theme!], collections: wide.map((c) => c.id), line: 'This season' });
   }
-  const upcoming = COLLECTIONS.filter((c) => c.group === 'seasonal' && c.theme && c.window && (!o.kids || c.kids))
-    .map((c) => ({ c, in: daysUntilWindow(c, at) }))
-    .sort((a, b) => a.in - b.in || COLLECTIONS.indexOf(a.c) - COLLECTIONS.indexOf(b.c))[0]!;
-  const theme = upcoming.c.theme!;
+  const groups = new Map<string, CollectionDef[]>();
+  for (const c of live) if (!c.season && c.theme) groups.set(holidayLabel(c), [...(groups.get(holidayLabel(c)) ?? []), c]);
+  const ranked = [...groups.entries()]
+    .map(([label, cols]) => ({ label, cols, p: Math.max(...cols.map(seasonPriority)) }))
+    .sort((a, b) => b.p - a.p);
+  for (const g of ranked.slice(0, 4)) {
+    tiles.push({ key: `season-${slug(g.label)}`, kind: 'holiday', live: true, theme: leadTheme(g.cols)!, label: g.label, collections: g.cols.map((c) => c.id), line: 'In season now' });
+  }
+  if (!ranked.length) {
+    const next = upcomingHoliday(at, o);
+    if (next) tiles.push(next);
+  }
+  if (!tiles.length) {
+    const next = upcomingHoliday(at, o);
+    if (next) tiles.push(next);
+  }
+  return tiles;
+}
+
+/** the next holiday or observance that starts (optionally a given one), as a "Coming up" card */
+function upcomingHoliday(at: Date, o: { kids?: boolean; only?: ReadonlySet<string> }, only?: string): SeasonTile | undefined {
+  const pool = COLLECTIONS.filter((c) => c.group === 'seasonal' && !c.season && c.theme && c.window && (!o.kids || c.kids) && (!only || slug(holidayLabel(c)) === only));
+  const up = pool.map((c) => ({ c, in: daysUntilWindow(c, at) })).filter((x) => only || !o.only || x.in > 0 || o.only.has(x.c.id)).sort((a, b) => a.in - b.in || COLLECTIONS.indexOf(a.c) - COLLECTIONS.indexOf(b.c))[0];
+  if (!up) return undefined;
+  const label = holidayLabel(up.c);
+  const cols = pool.filter((c) => holidayLabel(c) === label);
   return {
-    live: false,
-    theme,
-    label: upcoming.c.label ?? THEME_LABEL[theme],
-    collections: COLLECTIONS.filter((c) => c.theme === theme && c.window && (!o.kids || c.kids) && (c.label ?? THEME_LABEL[theme]) === (upcoming.c.label ?? THEME_LABEL[theme])).map((c) => c.id),
-    line: upcoming.in <= 1 ? 'Starts tomorrow' : `Coming up · in ${upcoming.in} days`,
-    inDays: upcoming.in,
+    key: `season-${slug(label)}`, kind: 'holiday', live: up.in === 0, theme: leadTheme(cols) ?? up.c.theme!, label, collections: cols.map((c) => c.id),
+    line: up.in === 0 ? 'In season now' : up.in === 1 ? 'Starts tomorrow' : `Coming up · in ${up.in} days`, inDays: up.in,
   };
+}
+
+/** one card by its route id ("season", "season-diwali" …): live, or coming up when its window is closed */
+export function seasonTileById(id: string, at: Date, o: { kids?: boolean; only?: ReadonlySet<string> } = {}): SeasonTile | undefined {
+  const hit = seasonTiles(at, o).find((t) => t.key === id);
+  if (hit) return hit;
+  if (id === 'season') return undefined;
+  const m = /^season-(.+)$/.exec(id);
+  return m ? upcomingHoliday(at, o, m[1]) : undefined;
+}
+
+/** the lead card (back-compat for callers that want one): the season-wide card, else the first holiday */
+export function seasonTile(at: Date, o: { kids?: boolean; only?: ReadonlySet<string> } = {}): SeasonTile {
+  return seasonTiles(at, o)[0] ?? upcomingHoliday(at, {})!;
 }
 
 /** the shelf's tile order for a profile: the season first, then the brands (Kids: only the family-safe houses) */

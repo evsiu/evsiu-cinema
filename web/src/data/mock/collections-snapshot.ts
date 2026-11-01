@@ -761,6 +761,52 @@ m;Krampus;2015;PG-13;98;Comedy/Fantasy/Horror;en
 m;Violent Night;2022;R;112;Action/Comedy/Thriller;en
 m;Silent Night, Deadly Night;1984;R;85;Horror;en
 m;Snowpiercer;2013;R;126;Sci-Fi/Action/Thriller;en
+m;Knives Out;2019;PG-13;130;Comedy/Crime/Mystery;en
+m;Zodiac;2007;R;157;Crime/Mystery/Thriller;en
+m;Gosford Park;2001;R;137;Drama/Mystery;en
+s;Over the Garden Wall;2014;TV-PG;0;Animation/Family/Fantasy;en
+m;The Shining;1980;R;146;Horror/Thriller;en
+m;The Thing;1982;R;109;Horror/Sci-Fi/Mystery;en
+m;The Hateful Eight;2015;R;168;Crime/Drama/Western;en
+m;Misery;1990;R;107;Drama/Thriller;en
+m;Doctor Zhivago;1965;PG-13;197;Drama/Romance/War;en
+m;The Sandlot;1993;PG;101;Comedy/Family;en
+m;A League of Their Own;1992;PG;128;Comedy/Drama;en
+m;Bull Durham;1988;R;108;Comedy/Romance;en
+m;Good Will Hunting;1997;R;126;Drama/Romance;en
+m;Bambi;1942;G;70;Animation/Family;en
+m;The Secret Garden;1993;G;101;Drama/Family/Fantasy;en
+m;Charlotte's Web;2006;G;97;Comedy/Drama/Family;en
+m;Before Sunset;2004;R;80;Drama/Romance;en
+m;Sleepaway Camp;1983;R;84;Horror;en
+m;The Burning;1981;R;91;Horror;en
+m;I Know What You Did Last Summer;1997;R;100;Horror/Mystery/Thriller;en
+m;The Beach;2000;R;119;Adventure/Drama;en
+m;Lilo & Stitch;2002;PG;85;Animation/Family/Sci-Fi;en
+m;Big Night;1996;R;109;Comedy/Drama;en
+m;Paddington;2014;PG;95;Comedy/Family;en
+m;The Peanuts Movie;2015;G;88;Animation/Family;en
+s;Mirzapur;2018;TV-MA;0;Crime/Drama/Thriller;hi
+s;The Family Man;2019;TV-MA;0;Action/Drama/Thriller;hi
+s;Scam 1992;2020;TV-MA;0;Crime/Drama;hi
+s;Panchayat;2020;TV-14;0;Comedy/Drama;hi
+m;RRR;2022;;182;Action/Drama;te
+m;Baahubali: The Beginning;2015;;159;Action/Drama/Fantasy;te
+m;KGF: Chapter 2;2022;;168;Action/Crime/Drama;kn
+m;Vikram;2022;;175;Action/Thriller;ta
+m;Pushpa: The Rise;2021;;179;Action/Crime/Drama;te
+m;An American Tail;1986;G;80;Animation/Family;en
+m;They Shall Not Grow Old;2018;R;99;Documentary/History/War;en
+m;Restrepo;2010;R;93;Documentary/War;en
+m;Hearts and Minds;1974;R;112;Documentary/War;en
+s;The War;2007;TV-14;0;Documentary/History/War;en
+m;The Best Years of Our Lives;1946;;172;Drama/Romance/War;en
+m;Coming Home;1978;R;127;Drama/Romance/War;en
+m;First Blood;1982;R;93;Action/Adventure/Thriller;en
+m;Rumble: The Indians Who Rocked the World;2017;;103;Documentary/Music/History;en
+m;Reel Injun;2009;;88;Documentary/History;en
+m;Mankiller;2017;;92;Documentary;en
+m;Dawnland;2018;;87;Documentary;en
 `;
 
 const LISTS = `
@@ -789,6 +835,32 @@ fourth-of-july: Independence Day | Jaws | Top Gun: Maverick | Hamilton | The Pat
 shark-week: Jaws | The Meg | The Shallows | Deep Blue Sea | Jaws 2
 labor-day: Breaking Bad | The Wire | Chernobyl | Succession | Band of Brothers | The Sopranos | Better Call Saul
 cozy-autumn: Gilmore Girls | You've Got Mail | Practical Magic | When Harry Met Sally... | Dead Poets Society | Little Women | Pride & Prejudice
+fall-mysteries: Knives Out | Gone Girl | Zodiac | Gosford Park | Broadchurch
+fall-comfort: Gilmore Girls | Parks and Recreation | Friends | Brooklyn Nine-Nine | The Office | Ted Lasso
+fall-romance: You've Got Mail | When Harry Met Sally... | Practical Magic | Pride & Prejudice | Little Women
+fall-family: Fantastic Mr. Fox | Coraline | Hotel Transylvania | Casper | Over the Garden Wall
+winter-cabin: The Shining | The Thing | The Hateful Eight | Misery | Fargo
+winter-romance: Eternal Sunshine of the Spotless Mind | Brokeback Mountain | Doctor Zhivago | Titanic | Frozen
+winter-epics: The Godfather | The Godfather Part II | Lawrence of Arabia | Oppenheimer | The Lord of the Rings: The Return of the King
+spring-romcoms: When Harry Met Sally... | You've Got Mail | Crazy Rich Asians | Notting Hill | 10 Things I Hate About You
+spring-baseball: Field of Dreams | Moneyball | The Sandlot | A League of Their Own | Bull Durham
+spring-fresh-starts: Lady Bird | Little Miss Sunshine | Good Will Hunting | Juno | Boyhood
+spring-family: Bambi | The Secret Garden | Babe | Peter Rabbit | Charlotte's Web
+summer-romance: Dirty Dancing | Mamma Mia! | Call Me by Your Name | Before Sunset | Crazy Rich Asians
+summer-slashers: Friday the 13th | Sleepaway Camp | The Burning | I Know What You Did Last Summer
+summer-escapes: The Beach | Mamma Mia! | Cast Away | Jurassic Park | Moana
+summer-family: Finding Nemo | Moana | Lilo & Stitch | The Sandlot
+thanksgiving-feast: Julie & Julia | Ratatouille | Chef | Big Night
+thanksgiving-football: Rudy | Friday Night Lights | The Blind Side | Remember the Titans
+thanksgiving-family: Free Birds | Hotel Transylvania | Paddington | The Peanuts Movie | Charlotte's Web
+diwali-classics: 3 Idiots | Dangal | Lagaan: Once Upon a Time in India | Dilwale Dulhania Le Jayenge | Zindagi Na Milegi Dobara
+diwali-series: Sacred Games | Mirzapur | The Family Man | Scam 1992 | Panchayat
+diwali-south: RRR | Baahubali: The Beginning | KGF: Chapter 2 | Vikram | Pushpa: The Rise
+hanukkah-family: Eight Crazy Nights | The Prince of Egypt | An American Tail | Fiddler on the Roof
+hanukkah-voices: The Marvelous Mrs. Maisel | Unorthodox | A Serious Man | Fiddler on the Roof
+veterans-docs: They Shall Not Grow Old | Restrepo | Hearts and Minds | The War
+veterans-homecoming: The Best Years of Our Lives | Coming Home | First Blood | American Sniper | The Hurt Locker
+native-docs: Rumble: The Indians Who Rocked the World | Reel Injun | Mankiller | Dawnland
 veterans-day: Saving Private Ryan | Band of Brothers | American Sniper | Hacksaw Ridge | The Hurt Locker | Full Metal Jacket | 1917
 native-heritage: Killers of the Flower Moon | Reservation Dogs | Smoke Signals | Dances with Wolves | Wind River | Prey
 diwali: 3 Idiots | Dangal | Lagaan: Once Upon a Time in India | Dilwale Dulhania Le Jayenge | Zindagi Na Milegi Dobara | Jawan | Sacred Games

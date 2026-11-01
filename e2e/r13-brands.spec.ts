@@ -27,9 +27,12 @@ test('the shelf: the season is the first card, then every house, in order', asyn
   await expect(shelf).toBeVisible();
   const ids = await shelf.locator('[data-testid^="brand-tile-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')!.replace('brand-tile-', '')));
   expect(ids[0]).toBe('season');
-  expect(ids.slice(1)).toEqual(shelfBrands().map((b) => b.id));
-  await expect(page.getByTestId('brand-tile-season')).toContainText('Halloween');
-  await expect(page.getByTestId('season-line')).toHaveText('In season now');
+  // v36: a season-wide card (Fall) AND a card per holiday on now (Halloween …), then the houses
+  expect(ids.filter((i) => i.startsWith('season-')).length).toBeGreaterThanOrEqual(1);
+  expect(ids.filter((i) => !i.startsWith('season'))).toEqual(shelfBrands().map((b) => b.id));
+  await expect(page.getByTestId('brand-tile-season')).toContainText('Fall');
+  await expect(page.getByTestId('brand-tile-season-halloween')).toContainText('Halloween');
+  await expect(page.getByTestId('season-line').first()).toHaveText('This season');
   // under the hero, above the first row
   const order = await page.locator('[data-testid="brand-shelf"], [data-row-id]').evaluateAll((els) => els.map((e) => e.getAttribute('data-row-id') ?? 'SHELF'));
   expect(order[0]).toBe('SHELF');
@@ -40,7 +43,7 @@ test('every tile opens a page with its stage and rows, without errors', async ({
   page.on('pageerror', (e) => errors.push(String(e.message)));
   page.on('console', (m) => m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text()) && errors.push(m.text()));
   await signIn(page);
-  for (const id of ['season', ...BRANDS.map((b) => b.id)]) {
+  for (const id of ['season', 'season-halloween', ...BRANDS.map((b) => b.id)]) {
     await page.goto('/?date=2026-10-20');
     const tile = page.getByTestId(`brand-tile-${id}`);
     await tile.scrollIntoViewIfNeeded();
@@ -54,7 +57,7 @@ test('every tile opens a page with its stage and rows, without errors', async ({
     const rows = await page.locator(`[data-testid="brand-page"] [data-row-id]`).count();
     const note = await page.getByTestId('brand-note').count();
     expect(rows > 0 || note > 0, `${id}: rows or a note`).toBe(true);
-    if (id !== 'season') await expect(page.getByTestId('brand-stage')).toContainText(BRANDS.find((b) => b.id === id)!.tagline);
+    if (!id.startsWith('season')) await expect(page.getByTestId('brand-stage')).toContainText(BRANDS.find((b) => b.id === id)!.tagline);
     await page.goBack();
     await expect(page.getByTestId('home')).toBeVisible();
   }
@@ -78,13 +81,16 @@ test('each brand page has its own look: motif + accent differ across pages', asy
 test('the season page: Halloween on Oct 20; something is in season on every day of the year (Jan 10)', async ({ page }) => {
   await signIn(page);
   await page.goto('/brand/season?date=2026-10-20');
+  await expect(page.getByTestId('brand-stage')).toContainText('Fall');
+  await expect(page.locator('[data-testid="brand-page"] [data-row-id]').first()).toBeVisible();
+  await page.goto('/brand/season-halloween?date=2026-10-20');
   await expect(page.getByTestId('brand-stage')).toContainText('Halloween');
   await expect(page.locator('[data-testid="brand-page"] [data-row-id]').first()).toBeVisible();
   // v34: every day of the year has something in season (Jan 10: Snow Days / Awards Season) — the tile is live, never "Coming up" or empty
   await page.goto('/?date=2026-01-10');
   const tile = page.getByTestId('brand-tile-season');
   await expect(tile).toBeVisible();
-  await expect(page.getByTestId('season-line')).toContainText(/In season now/);
+  await expect(page.getByTestId('season-line').first()).toContainText(/This season|In season now/);
   await tile.click();
   await expect(page.getByTestId('brand-stage')).toBeVisible();
   await expect(page.locator('[data-testid="brand-page"] [data-row-id]').first()).toBeVisible();
@@ -94,7 +100,7 @@ test('Kids: only the family houses on the shelf; a grown-up brand page says it i
   await signIn(page, 'kids');
   const ids = await page.getByTestId('brand-shelf').locator('[data-testid^="brand-tile-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')!.replace('brand-tile-', '')));
   expect(ids[0]).toBe('season');
-  expect(ids.slice(1)).toEqual(shelfBrands({ kids: true }).map((b) => b.id));
+  expect(ids.filter((i) => !i.startsWith('season'))).toEqual(shelfBrands({ kids: true }).map((b) => b.id));
   for (const hidden of ['marvel', 'blumhouse', 'a24', 'netflix']) expect(ids).not.toContain(hidden);
   await page.goto('/brand/blumhouse');
   await expect(page.getByTestId('brand-unavailable')).toContainText('Kids');
@@ -109,7 +115,12 @@ test('D-pad: Right walks the shelf, Enter opens the tile, Back returns to Home',
     await page.waitForTimeout(250);
   }
   await expect(page.getByTestId('brand-tile-season')).toHaveAttribute('data-focused', 'true');
-  await page.keyboard.press('ArrowRight');
+  // season-wide card, then the holiday cards, then the houses
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(150);
+    if (!/brand-tile-season/.test((await page.locator('[data-testid^="brand-tile-"][data-focused="true"]').getAttribute('data-testid')) ?? '')) break;
+  }
   await expect(page.locator('[data-testid^="brand-tile-"][data-focused="true"]')).toHaveAttribute('data-testid', 'brand-tile-disney');
   await page.keyboard.press('ArrowRight');
   await expect(page.locator('[data-testid^="brand-tile-"][data-focused="true"]')).toHaveAttribute('data-testid', 'brand-tile-marvel');

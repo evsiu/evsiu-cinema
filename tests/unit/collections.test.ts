@@ -124,7 +124,7 @@ describe('rotation and the hub', () => {
   it('kids: only kid-safe collections, everywhere', () => {
     for (const c of rotation(day, { count: 50, kids: true })) expect(c.kids, c.id).toBe(true);
     for (const g of hubGroups(day, { kids: true })) for (const c of g.items) expect(c.kids, c.id).toBe(true);
-    expect(seasonalNow(day, { kids: true }).map((c) => c.id)).toEqual(['halloween-family']);
+    expect(seasonalNow(day, { kids: true }).map((c) => c.id).sort()).toEqual(['fall-family', 'halloween-family']);
   });
   it('hub search filters by title / subtitle', () => {
     const r = hubGroups(day, { query: 'heist' }).flatMap((g) => g.items.map((c) => c.id));

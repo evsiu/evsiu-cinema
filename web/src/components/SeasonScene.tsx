@@ -64,6 +64,53 @@ function Scene({ theme }: { theme: SeasonTheme }) {
           <path d="M210 150q16-14 32 0" stroke="#c46a12" strokeWidth="2" fill="none" />
         </>
       );
+    case 'autumn':
+      return (
+        <>
+          <rect width="320" height="180" fill="url(#ss-autumn)" />
+          <circle cx="262" cy="44" r="22" fill="#ffe2a0" opacity="0.85" />
+          <path d="M0 150C80 132 150 146 230 138S300 136 320 144V180H0Z" fill="#6b3416" />
+          <path d="M0 168C90 156 160 166 240 160S300 160 320 164V180H0Z" fill="#43200c" />
+          <path d="M70 150V96M70 112l-20-18M70 104l22-20M70 124l-14-10" stroke="#3a1c0a" strokeWidth="5" strokeLinecap="round" fill="none" />
+          {[[44, 88, '#e0701a'], [96, 78, '#c9421a'], [60, 70, '#f2a22a'], [84, 98, '#d9541c'], [38, 106, '#f2a22a']].map(([x, y, c], i) => (
+            <path key={i} d={`M${x} ${(y as number) - 9}c8 4 12 10 0 18-12-8-8-14 0-18Z`} fill={c as string} />
+          ))}
+          {[[150, 30, 20], [190, 62, -30], [226, 24, 40], [286, 84, -10], [120, 92, 60], [206, 112, -50], [260, 124, 25]].map(([x, y, r], i) => (
+            <path key={i} transform={`translate(${x} ${y}) rotate(${r})`} d="M0-8c7 4 10 9 0 16-10-7-7-12 0-16Z" fill={['#f2a22a', '#d9541c', '#c9421a'][i % 3]} />
+          ))}
+        </>
+      );
+    case 'blossom':
+      return (
+        <>
+          <rect width="320" height="180" fill="url(#ss-blossom)" />
+          <path d="M-10 60C60 70 120 40 210 52S300 40 330 30" stroke="#6a4a3a" strokeWidth="6" fill="none" strokeLinecap="round" />
+          <path d="M120 56l-4-26M180 50l6-24M240 48l-2-20" stroke="#6a4a3a" strokeWidth="3" fill="none" strokeLinecap="round" />
+          {[[116, 28], [186, 24], [238, 26], [60, 66], [150, 52], [284, 36], [210, 56]].map(([x, y], i) => (
+            <g key={i}>
+              {[0, 72, 144, 216, 288].map((a) => <ellipse key={a} cx={x as number} cy={(y as number) - 6} rx="5" ry="7" fill={i % 2 ? '#ffb3cf' : '#ff94b8'} transform={`rotate(${a} ${x} ${y})`} />)}
+              <circle cx={x as number} cy={y as number} r="2.6" fill="#ffd34d" />
+            </g>
+          ))}
+          <path d="M0 150C80 134 150 146 230 138S300 136 320 144V180H0Z" fill="#9adf8a" />
+          <path d="M0 168C90 156 160 166 240 160S300 160 320 164V180H0Z" fill="#6cc268" />
+          {[[40, 110, 20], [100, 120, -25], [212, 100, 40], [270, 118, -15], [160, 130, 70]].map(([x, y, r], i) => (
+            <ellipse key={i} cx={x} cy={y} rx="4" ry="2.4" fill="#ffc0d8" transform={`rotate(${r} ${x} ${y})`} />
+          ))}
+        </>
+      );
+    case 'ocean':
+      return (
+        <>
+          <rect width="320" height="180" fill="url(#ss-ocean)" />
+          <circle cx="258" cy="40" r="20" fill="#ffe9a8" opacity="0.9" />
+          <path d="M0 100C40 92 80 108 120 100S200 92 240 100S300 108 320 100V180H0Z" fill="#12608c" />
+          <path d="M150 100c8-24 22-34 34-36-4 12-2 24 4 36Z" fill="#33485a" />
+          <path d="M0 126C40 118 80 134 120 126S200 118 240 126S300 134 320 126V180H0Z" fill="#0d4a72" />
+          <path d="M0 154C40 146 80 162 120 154S200 146 240 154S300 162 320 154V180H0Z" fill="#0a3a5c" />
+          <path d="M20 112q20-8 40 0M200 118q18-8 36 0" stroke="#bfe9ff" strokeWidth="2" fill="none" strokeLinecap="round" opacity="0.7" />
+        </>
+      );
     case 'christmas':
       return (
         <>
@@ -382,6 +429,9 @@ const GRADIENTS: Record<SeasonTheme, [string, string]> = {
   winter: ['#9fd4f0', '#e8f6ff'],
   family: ['#ffb199', '#ff7aa2'],
   earth: ['#bfe9ff', '#7fd08a'],
+  autumn: ['#5a2a12', '#f0a53a'],
+  blossom: ['#ffe3ef', '#cdeaff'],
+  ocean: ['#0a3a6a', '#2fa8c8'],
 };
 
 /** the season's scene, sized by its container (slice: it always fills the tile) */
