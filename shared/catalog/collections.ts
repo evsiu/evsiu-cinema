@@ -118,6 +118,12 @@ const BEST_PICTURE: readonly TitleRef[] = [
 ];
 
 /** Palme d'Or winners (Cannes). */
+const NEON_HITS: readonly TitleRef[] = [
+  ['m', 'Anora', 2024], ['m', 'Parasite', 2019], ['m', 'Longlegs', 2024], ['m', 'Anatomy of a Fall', 2023], ['m', 'Triangle of Sadness', 2022], ['m', 'Titane', 2021],
+  ['m', 'Portrait of a Lady on Fire', 2019], ['m', 'I, Tonya', 2017], ['m', 'Spencer', 2021], ['m', 'Pig', 2021], ['m', 'Flee', 2021], ['m', 'Memoria', 2021],
+  ['m', 'The Monkey', 2025], ['m', 'Immaculate', 2024], ['m', 'Infinity Pool', 2023], ['m', 'Crimes of the Future', 2022], ['m', 'Palm Springs', 2020],
+  ['m', 'Three Identical Strangers', 2018], ['m', 'Border', 2018], ['m', 'Colossal', 2016], ['m', 'Ingrid Goes West', 2017], ['m', 'Cuckoo', 2024],
+];
 const PALME_DOR: readonly TitleRef[] = [
   ['m', 'Anora', 2024], ['m', 'Anatomy of a Fall', 2023], ['m', 'Triangle of Sadness', 2022], ['m', 'Titane', 2021], ['m', 'Parasite', 2019],
   ['m', 'Shoplifters', 2018], ['m', 'The Square', 2017], ['m', 'I, Daniel Blake', 2016], ['m', 'Dheepan', 2015], ['m', 'Winter Sleep', 2014],
@@ -284,7 +290,8 @@ export const COLLECTIONS: readonly CollectionDef[] = [
   { id: 'dreamworks', title: 'DreamWorks Animation', subtitle: 'Ogres, dragons and pandas', group: 'studios', kids: true, source: { movie: M('16'), companies: ['#521', 'DreamWorks Animation'], votes: { movie: 500 } } },
   { id: 'hbo-prestige', title: 'Prestige Drama', subtitle: 'The HBO school of television', group: 'studios', source: { tv: M('18|80|10765'), seeds: [{ kind: 'tv', title: 'The Sopranos', year: 1999, take: 'network' }], voteAverageGte: 8, votes: { tv: 500 } } },
   { id: 'natgeo', title: 'National Geographic', subtitle: 'See the planet as it is', group: 'studios', kids: true, source: { movie: M(), tv: M(), companies: ['National Geographic|National Geographic Documentary Films|National Geographic Studios|National Geographic Channel'], votes: { movie: 30, tv: 15 } } },
-  { id: 'neon', title: 'NEON', subtitle: 'Festival darlings and bold debuts', group: 'studios', source: { movie: M(), companies: ['#90733|NEON|Neon'], votes: { movie: 20 } } },
+  { id: 'neon-hits', title: 'NEON Essentials', subtitle: 'Parasite, Anora, Longlegs and the rest', group: 'studios', source: { movie: M(), titles: NEON_HITS } },
+  { id: 'neon', title: 'More from NEON', subtitle: 'Festival darlings and bold debuts', group: 'studios', source: { movie: M(), companies: ['#90733|NEON|Neon'], votes: { movie: 20 } } },
   { id: 'warner', title: 'Warner Bros.', subtitle: 'A century of the movies', group: 'studios', source: { movie: M(), companies: ['#174', 'Warner Bros. Pictures', 'Warner Bros.', 'New Line Cinema', 'Warner Bros. Animation'], votes: { movie: 1000 } } },
   { id: 'universal', title: 'Universal Pictures', subtitle: 'The world’s oldest studio, still turning', group: 'studios', source: { movie: M(), companies: ['#33', 'Universal Pictures', 'Universal Animation Studios'], votes: { movie: 1000 } } },
   { id: 'paramount-pictures', title: 'Paramount Pictures', subtitle: 'Over a hundred years under one mountain', group: 'studios', source: { movie: M(), companies: ['#4', 'Paramount Pictures', 'Paramount'], votes: { movie: 1000 } } },

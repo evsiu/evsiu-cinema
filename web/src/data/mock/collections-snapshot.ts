@@ -819,6 +819,7 @@ disney-animation: Frozen | Moana | Encanto | The Lion King | Zootopia | Tangled 
 dreamworks: Shrek | Shrek 2 | How to Train Your Dragon | Kung Fu Panda | The Wild Robot | Madagascar | Puss in Boots: The Last Wish
 hbo-prestige: The Sopranos | The Wire | Succession | Game of Thrones | Chernobyl | The Last of Us | Six Feet Under | True Detective | Band of Brothers | The White Lotus | Barry
 neon: Parasite | Anora | Portrait of a Lady on Fire | I, Tonya | Longlegs | Triangle of Sadness | Anatomy of a Fall | Titane
+neon-hits: Parasite | Anora | Portrait of a Lady on Fire | I, Tonya | Longlegs | Triangle of Sadness | Anatomy of a Fall | Titane
 warner: The Dark Knight | Inception | The Matrix | Harry Potter and the Philosopher's Stone | Gravity | Joker | Barbie | Dune
 universal: Jurassic Park | Back to the Future | Jaws | E.T. the Extra-Terrestrial | Oppenheimer | Schindler's List | Despicable Me
 paramount-pictures: Titanic | Forrest Gump | The Godfather | Top Gun | Mission: Impossible | Dune
