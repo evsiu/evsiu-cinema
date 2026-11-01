@@ -4,7 +4,7 @@
 //   GET {site}/sports/{sport}/{slug}/scoreboard?dates=YYYYMMDD     games / races / cards of the day
 //   GET {v2}/sports/{sport}/{slug}/standings                       conference / division tables
 //   GET {site}/sports/{sport}/{slug}/news?limit=12                 headlines
-import { leagueById, standingColumns, leaderDefs, type LeagueLeaders, type LeaderBoard, type LeaderRow, type BoxGroup, type GameDetail, type TeamPage, type PlayerPage, type RosterPlayer, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup } from '../../shared/sports';
+import { leagueById, probFromMoneylines, type Matchup, standingColumns, leaderDefs, type LeagueLeaders, type LeaderBoard, type LeaderRow, type BoxGroup, type GameDetail, type TeamPage, type PlayerPage, type RosterPlayer, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup } from '../../shared/sports';
 import type { SwrCache } from '../../shared/swr';
 import { extraBoards } from './sportsextra';
 
@@ -61,6 +61,41 @@ function gameFrom(e: J, comp: J, league: League, name?: string): SportGame | nul
 }
 
 /** pure: ESPN scoreboard JSON → the hub's games (tennis groupings and UFC cards become `bouts`) */
+/** the matchup block of an ESPN summary: predictor / odds win chance, the line, last five per side, season series — each only if the feed has it */
+export function matchupFrom(j: J, idToSide: Map<string, 'away' | 'home'>): Matchup | undefined {
+  const m: Matchup = {};
+  const pick = arr(j.pickcenter)[0];
+  const mlAway = Number(pick?.awayTeamOdds?.moneyLine ?? pick?.awayTeamOdds?.current?.moneyLine?.american);
+  const mlHome = Number(pick?.homeTeamOdds?.moneyLine ?? pick?.homeTeamOdds?.current?.moneyLine?.american);
+  if (pick) {
+    const odds = { provider: str(pick.provider?.name), line: str(pick.details), total: Number.isFinite(Number(pick.overUnder)) && pick.overUnder != null ? Number(pick.overUnder) : undefined, mlAway: Number.isFinite(mlAway) ? mlAway : undefined, mlHome: Number.isFinite(mlHome) ? mlHome : undefined };
+    if (odds.line || odds.total != null || odds.mlAway != null) m.odds = odds;
+  }
+  const ph = Number(j.predictor?.homeTeam?.gameProjection), pa = Number(j.predictor?.awayTeam?.gameProjection);
+  if (Number.isFinite(ph) && Number.isFinite(pa) && ph + pa > 0) m.prob = { home: ph / (ph + pa), away: pa / (ph + pa), source: 'projection' };
+  else if (m.odds?.mlAway != null && m.odds.mlHome != null) {
+    const p = probFromMoneylines(m.odds.mlAway, m.odds.mlHome);
+    if (p) m.prob = { ...p, source: 'odds' };
+  }
+  const five = arr(j.lastFiveGames);
+  if (five.length) {
+    const form = { away: [] as string[], home: [] as string[] };
+    for (const t of five) {
+      const side = idToSide.get(String(t.team?.id));
+      if (!side) continue;
+      form[side] = arr(t.events).map((e) => String(e.gameResult ?? '').toUpperCase().slice(0, 1)).filter((x) => /[WLDT]/.test(x)).map((x) => (x === 'T' ? 'D' : x));
+    }
+    if (form.away.length || form.home.length) m.form = form;
+  }
+  const ss = arr(j.seasonseries)[0];
+  const played = arr(ss?.events).filter((e) => e.statusType?.completed === true || e.status === 'post');
+  if (ss && played.length) {
+    const line = (e: J) => arr(e.competitors).slice().sort((a, b) => (a.homeAway === 'away' ? -1 : 1) - (b.homeAway === 'away' ? -1 : 1)).map((c) => `${c.team?.abbreviation ?? ''} ${c.score ?? ''}`.trim()).join(' – ');
+    m.series = { summary: String(ss.summary || ss.shortSummary || 'Season series'), games: played.slice(0, 4).map((e) => ({ date: String(e.date ?? '').slice(0, 10), text: line(e) })) };
+  }
+  return m.prob || m.odds || m.form || m.series ? m : undefined;
+}
+
 export function normalizeScoreboard(j: J, league: League, date: string): Scoreboard {
   const games: SportGame[] = [];
   for (const e of arr(j.events)) {
@@ -446,6 +481,8 @@ export function normalizeSummary(j: J, league: League): GameDetail {
   if (arr(j.scoringPlays).length) out.timeline = tl(arr(j.scoringPlays), (p) => str(p.type?.abbreviation));
   else if (arr(j.keyEvents).length) out.timeline = tl(arr(j.keyEvents).filter((e) => e.scoringPlay || /goal|card|substitution|penalty|half|full time|kickoff|var/i.test(String(e.type?.text ?? ''))), (p) => (/yellow/i.test(p.type?.text) ? 'yellow' : /red/i.test(p.type?.text) ? 'red' : p.scoringPlay ? 'goal' : /sub/i.test(p.type?.text) ? 'sub' : undefined)).slice(0, 80);
   else if (arr(j.plays).length) out.timeline = tl(arr(j.plays).filter((p) => p.scoringPlay), () => 'score').slice(-60);
+  const mu = matchupFrom(j, idToSide);
+  if (mu) out.matchup = mu;
   if (j.article?.headline) out.recap = { headline: String(j.article.headline), summary: str(j.article.description) };
   return out;
 }

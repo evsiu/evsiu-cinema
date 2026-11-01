@@ -156,6 +156,25 @@ export interface GameDetail {
   timeline?: TimelineItem[];
   info: { venue?: string; attendance?: string; weather?: string; officials?: string[]; broadcast?: string };
   recap?: { headline: string; summary?: string };
+  /** the matchup before / around the game: ESPN's projection, the betting line, each side's last five, the season series */
+  matchup?: Matchup;
+}
+export interface Matchup {
+  /** win chance 0..1 for each side, and where it came from */
+  prob?: { away: number; home: number; source: 'projection' | 'odds' };
+  odds?: { provider?: string; line?: string; total?: number; mlAway?: number; mlHome?: number };
+  /** last five results per side, oldest first: 'W' | 'L' | 'D' */
+  form?: { away: string[]; home: string[] };
+  series?: { summary: string; games: { date: string; text: string }[] };
+}
+
+/** American moneyline → implied probability */
+export const mlImplied = (ml: number): number => (ml < 0 ? -ml / (-ml + 100) : 100 / (ml + 100));
+/** two moneylines → win chances with the bookmaker's margin removed (they sum to 1) */
+export function probFromMoneylines(away: number, home: number): { away: number; home: number } | undefined {
+  if (!Number.isFinite(away) || !Number.isFinite(home) || away === 0 || home === 0) return undefined;
+  const a = mlImplied(away), h = mlImplied(home);
+  return { away: a / (a + h), home: h / (a + h) };
 }
 
 // ---------- team page (round 22) ----------

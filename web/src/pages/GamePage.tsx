@@ -17,6 +17,47 @@ const col = (s: SportSide, fallback: string) => `#${s.color ?? fallback}`;
 /** "Los Angeles Lakers" → "Lakers" */
 const nick = (n: string) => n.trim().split(/\s+/).slice(-1)[0] ?? n;
 
+function MatchupPanel({ d, hide }: { d: GameDetail; hide: boolean }) {
+  const m = d.matchup!;
+  const [away, home] = d.game.sides!;
+  const pre = d.game.state === 'pre';
+  const pct = (x: number) => Math.round(x * 100);
+  const fmtMl = (n?: number) => (n == null ? '' : n > 0 ? `+${n}` : String(n));
+  return (
+    <section className="gp-panel gp-match" data-testid="matchup">
+      <h3>{pre ? 'Matchup' : 'Before the game'}</h3>
+      {m.prob && (
+        <div className="gp-prob" data-testid="matchup-prob">
+          <div className="gp-prob-names"><span><Badge s={away} size={22} />{away.short} <b>{pct(m.prob.away)}%</b></span><span><b>{pct(m.prob.home)}%</b> {home.short}<Badge s={home} size={22} /></span></div>
+          <div className="gp-prob-bar" role="img" aria-label={`${away.short} ${pct(m.prob.away)} percent, ${home.short} ${pct(m.prob.home)} percent`}>
+            <i style={{ width: `${m.prob.away * 100}%`, background: col(away, 'ff6b6b') }} />
+            <i style={{ width: `${m.prob.home * 100}%`, background: col(home, '4aa3ff') }} />
+          </div>
+          <small>{m.prob.source === 'projection' ? 'ESPN matchup predictor' : 'Implied by the betting line, margin removed'}{pre ? '' : ' · pre-game'}</small>
+        </div>
+      )}
+      {m.odds && (
+        <div className="gp-odds" data-testid="matchup-odds">
+          {m.odds.line && <span><em>Line</em>{m.odds.line}</span>}
+          {m.odds.total != null && <span><em>Total</em>{m.odds.total}</span>}
+          {m.odds.mlAway != null && m.odds.mlHome != null && <span><em>Moneyline</em>{away.short} {fmtMl(m.odds.mlAway)} · {home.short} {fmtMl(m.odds.mlHome)}</span>}
+          {m.odds.provider && <small>{m.odds.provider}</small>}
+        </div>
+      )}
+      {m.form && (
+        <div className="gp-form" data-testid="matchup-form">
+          {([['away', away], ['home', home]] as const).map(([k, s]) => (
+            <div key={k}><span><Badge s={s} size={20} />{s.short}</span><span className="gp-dots" aria-label={`Last five: ${m.form![k].join(' ')}`}>{m.form![k].map((r, i) => <i key={i} className={`r-${r}`}>{r}</i>)}</span></div>
+          ))}
+        </div>
+      )}
+      {m.series && !hide && (
+        <div className="gp-series"><b>{m.series.summary}</b>{m.series.games.map((g, i) => <span key={i}>{g.date} · {g.text}</span>)}</div>
+      )}
+    </section>
+  );
+}
+
 function WinProb({ d }: { d: GameDetail }) {
   const pts = d.winProb!;
   const [away, home] = d.game.sides!;
@@ -232,6 +273,7 @@ export function GamePage() {
       <div className="gp-body">
         <LiveRail scope={{ label: `${away.short} @ ${home.short}`, words: [away.name, home.name, nick(away.name), nick(home.name)], broadcasts: [g.broadcast] }} title="Watch this game" hideWhenEmpty idPrefix="GPT" />
         {data.recap && !hide && <p className="gp-recap"><b>{data.recap.headline}</b>{data.recap.summary ? ` ${data.recap.summary}` : ''}</p>}
+        {data.matchup && data.game.sides && <MatchupPanel d={data} hide={hide} />}
         {data.winProb && !hide && <WinProb d={data} />}
         {data.periods && !hide && <Linescore d={data} />}
         {data.stats && <StatBars d={data} />}
