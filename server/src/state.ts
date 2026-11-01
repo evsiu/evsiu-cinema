@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS audit (
 CREATE INDEX IF NOT EXISTS audit_at ON audit(at);
 DROP TABLE IF EXISTS app_pins;
 CREATE TABLE IF NOT EXISTS totp (profile TEXT PRIMARY KEY, secret_enc TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, last_step INTEGER);
+CREATE TABLE IF NOT EXISTS live_favs (profile TEXT NOT NULL, key TEXT NOT NULL, name TEXT, at INTEGER NOT NULL, PRIMARY KEY (profile, key));
 CREATE TABLE IF NOT EXISTS kv_cache (ns TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (ns, key));
 `;
 
@@ -168,6 +169,14 @@ export class StateDb {
     this.db.prepare('DELETE FROM totp WHERE profile = ?').run(profile);
   }
 
+  /** Live-TV channel favourites, kept here (by the channel's stable name key) as well as on Jellyfin's channel ids, which change when the channel list is rebuilt */
+  liveFavs(profile: string): Map<string, string> {
+    return new Map((this.db.prepare('SELECT key, name FROM live_favs WHERE profile = ?').all(profile) as Rec[]).map((r) => [String(r.key), String(r.name ?? '')]));
+  }
+  setLiveFav(profile: string, key: string, name: string, on: boolean, at = Date.now()): void {
+    if (on) this.db.prepare('INSERT INTO live_favs (profile, key, name, at) VALUES (?, ?, ?, ?) ON CONFLICT(profile, key) DO UPDATE SET name = excluded.name').run(profile, key, name, at);
+    else this.db.prepare('DELETE FROM live_favs WHERE profile = ? AND key = ?').run(profile, key);
+  }
   /** every row of a kv_cache namespace */
   kvAll(ns: string): { key: string; value: string; at: number }[] {
     return (this.db.prepare('SELECT key, value, at FROM kv_cache WHERE ns = ?').all(ns) as Rec[]).map((r) => ({ key: String(r.key), value: String(r.value), at: Number(r.at) }));

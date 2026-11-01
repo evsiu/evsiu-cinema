@@ -156,6 +156,8 @@ html.glass-lite .brand-tile {
 .bt-plate {
   position: relative;
   margin: 0.55rem;
+  max-width: calc(100% - 1.1rem);
+  box-sizing: border-box;
   padding: 0.55rem 0.8rem;
   border-radius: 1rem;
   display: flex;
@@ -182,9 +184,13 @@ html.glass-lite .bt-plate {
   font-size: 1.12rem;
   font-weight: 500;
   color: #fff;
-  white-space: nowrap;
+  white-space: normal; /* long holiday names wrap to two lines inside the plate instead of running off the tile */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-wrap: balance;
+  line-height: 1.12;
 }
 .bt-sub {
   font-size: 0.74rem;

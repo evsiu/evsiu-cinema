@@ -6,7 +6,8 @@ import { hash, imageUrl } from '../art/procedural';
 import { currentCaps } from '../quality/detect';
 import { measureWidth } from '../art/sizes';
 
-const MAX_CONCURRENT = 6;
+/** parallel image downloads: a TV's decoder/network is easily flooded (6); phones, tablets and browsers take 12 (HTTP/2 multiplexes them, and the Live guide has hundreds of logos) */
+const MAX_CONCURRENT = typeof document !== 'undefined' && /\b(tv|tizen|webos|firetv|android-tv)\b/i.test(document.documentElement.className + ' ' + (typeof navigator !== 'undefined' ? navigator.userAgent : '')) ? 6 : 12;
 let active = 0;
 const queue: (() => void)[] = [];
 /** a download slot; `urgent` (on screen now) jumps the queue ahead of the look-ahead images */

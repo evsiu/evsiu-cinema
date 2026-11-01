@@ -61,7 +61,11 @@ export class LiveTvService {
   private overviews = new Map<string, string>();
   private assembled = new Map<string, { channels: unknown; progs: unknown; out: LiveChannel[] }>();
 
-  constructor(private jf: JellyfinAdapter, private cache: SwrCache, private now: () => number = Date.now) {}
+  constructor(private jf: JellyfinAdapter, private cache: SwrCache, private now: () => number = Date.now, private favs?: { get(user: string): Map<string, string>; set(user: string, key: string, name: string, on: boolean): void }) {}
+
+  /** a channel's stable identity for favourites: its name, lower-cased, letters and digits only (Jellyfin's channel ids change when the list is rebuilt) */
+  private chNames = new Map<string, Map<string, string>>();
+  private favKey = (name: string | null | undefined) => (name ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '');
 
   /** the synopsis of one guide programme (the guide itself ships without them); '' when unknown */
   async overview(s: LiveSession, programId: string): Promise<string> {
@@ -108,9 +112,21 @@ export class LiveTvService {
       if (list) list.push(programFrom(p));
       else byChannel.set(p.ChannelId, [programFrom(p)]);
     }
+    // favourites survive a rebuilt channel list: ours (by stable name) OR Jellyfin's; Jellyfin-only ones are copied here, ours missing on Jellyfin are re-applied there
+    this.chNames.set(s.userId, new Map(channels.filter((c) => c.Id).map((c) => [c.Id!, c.Name ?? ''])));
+    const mine = this.favs?.get(s.userId);
+    if (this.favs && mine) {
+      for (const c of channels) {
+        const k = this.favKey(c.Name);
+        if (!k) continue;
+        const jfFav = !!c.UserData?.IsFavorite;
+        if (jfFav && !mine.has(k)) { this.favs.set(s.userId, k, c.Name ?? '', true); mine.set(k, c.Name ?? ''); }
+        else if (!jfFav && mine.has(k) && c.Id) void this.jf.setFavorite(s.token, s.userId, c.Id, true).catch(() => {});
+      }
+    }
     const out = channels.map((c, i) => ({
       id: `jf-${c.Id}`, number: c.ChannelNumber ?? String(i + 1), name: c.Name ?? '', logoSeed: c.Id ?? '', logo: jfImg(c.Id, 'Primary', c.ImageTags?.Primary, 240),
-      source: channelSource(c.ChannelNumber), favorite: !!c.UserData?.IsFavorite, hd: !!c.IsHD, programs: byChannel.get(c.Id!) ?? [],
+      source: channelSource(c.ChannelNumber), favorite: !!c.UserData?.IsFavorite || (!!mine && mine.has(this.favKey(c.Name))), hd: !!c.IsHD, programs: byChannel.get(c.Id!) ?? [],
     }));
     if (this.assembled.size >= 24) this.assembled.delete(this.assembled.keys().next().value as string);
     this.assembled.set(memoKey, { channels, progs, out });
@@ -118,6 +134,11 @@ export class LiveTvService {
   }
 
   async favorite(s: LiveSession, channelId: string, on: boolean): Promise<void> {
+    if (this.favs) {
+      const ch = { Name: this.chNames.get(s.userId)?.get(jfId(channelId)) };
+      const name = ch?.Name ?? '';
+      if (name) this.favs.set(s.userId, this.favKey(name), name, on);
+    }
     await this.jf.setFavorite(s.token, s.userId, jfId(channelId), on);
     this.cache.invalidate(`live:ch:${s.userId}`);
   }

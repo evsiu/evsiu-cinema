@@ -207,7 +207,7 @@ export class LiveCatalog {
     const hs = cfg.headStore.enabled ? createHeadStore(cfg, (p) => this.warmer.localPath(p)) : null;
     this.heads = hs?.heads ?? null;
     if (hs) this.warmer.setMemory(hs.mem);
-    this.liveTv = new LiveTvService(jf, this.cache);
+    this.liveTv = new LiveTvService(jf, this.cache, Date.now, state ? { get: (u) => state.liveFavs(u), set: (u, k, n, on) => state.setLiveFav(u, k, n, on) } : undefined);
     // round 9: certifications and Seerr user ids survive a restart (state DB kv_cache)
     if (this.merged) {
       // every movie / TV detail the catalog reads (kids certifications too) carries its videos: remember the trailer

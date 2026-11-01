@@ -101,7 +101,4 @@ html.layout-tv .sports-page .ld-grid > .ld-tile { width: 19rem; }
 .tl-stop:hover { background: #ff5a4d; }
 
 /* a channel's mark on its own ground (ChannelLogo): the whole logo, centred, on a fill sampled from the logo's edge — never cropped, never a blank tile */
-.chlogo { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; }
-.chlogo > .art { width: 100%; height: 100%; object-fit: contain; box-sizing: border-box; padding: 9% 14%; background: transparent; }
-.ct-art > .chlogo > .art { padding: 8% 10%; }
 .tl-tile.k-rec .tl-pic { filter: none; }
