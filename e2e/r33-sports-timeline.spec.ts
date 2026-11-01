@@ -71,3 +71,18 @@ test('a live tile plays the channel; league pages scope the rail to the league',
   await expect(tl).toBeVisible();
   await expect(tl.locator('.tl-h')).toContainText('NBA');
 });
+
+test('Leagues: sport chips narrow the directory and All sports restores it', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/sports');
+  await page.getByTestId('sports-view-scores').click();
+  await expect(page.getByTestId('sports-leagues')).toBeVisible();
+  const all = await page.locator('.ld-tile').count();
+  await page.getByTestId('ld-chip-Basketball').click();
+  await expect(page.locator('.ld-group')).toHaveCount(1);
+  const some = await page.locator('.ld-tile').count();
+  expect(some).toBeGreaterThan(0);
+  expect(some).toBeLessThan(all);
+  await page.getByTestId('ld-chip-all').click();
+  await expect.poll(() => page.locator('.ld-tile').count()).toBe(all);
+});

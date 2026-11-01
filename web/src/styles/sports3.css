@@ -126,3 +126,10 @@ html.layout-tv .sk, html.glass-lite .sk { animation: none; background: rgba(255,
 @media (prefers-reduced-motion: reduce) { .sx-hero.k-in::before, .sk { animation: none; } }
 
 .sports-page .sw .lps { margin: 0 0 2.2rem; padding: 0 var(--gutter); }
+
+/* Leagues directory: sport chips + larger tiles that use the 1920px width */
+.ld-chips { display: flex; flex-wrap: wrap; gap: .5rem; padding-bottom: .4rem; }
+.ld-chip-dot { display: inline-block; width: .5rem; height: .5rem; margin-left: .45rem; border-radius: 50%; background: #ff3b30; vertical-align: middle; }
+.sports-page .ld-grid { grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }
+.sports-page .ld-tile { min-height: 10.5rem; }
+html.layout-tv .sports-page .ld-grid { grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); }

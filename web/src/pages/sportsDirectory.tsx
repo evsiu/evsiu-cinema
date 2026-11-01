@@ -1,6 +1,6 @@
 // Sports → Leagues (round 26): every league as a themed tile, grouped by sport; your followed teams' leagues come first.
 // A tile opens that league's own page (pages/leaguePage.tsx); Olympics has its own (pages/olympics.tsx).
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
@@ -15,6 +15,7 @@ const ORDER: SportGroup[] = ['Football', 'Basketball', 'Baseball', 'Hockey', 'So
 export function LeagueDirectory() {
   const { settings } = useApp();
   const nav = useNavigate();
+  const [only, setOnly] = useState<SportGroup | 'all'>('all');
   const favLeagues = useMemo(() => new Set((settings.favoriteTeams ?? []).map((k) => k.split(':')[0])), [settings.favoriteTeams]);
   const mine = LEAGUES.filter((l) => favLeagues.has(l.id));
   const around = useAround(useMemo(() => aroundLeagues(settings.favoriteTeams), [settings.favoriteTeams]));
@@ -34,19 +35,27 @@ export function LeagueDirectory() {
   };
   return (
     <div className="ld" data-testid="sports-leagues">
-      {onNow.length > 0 && (
+      <FocusSection focusKey="LD-chips" className="ld-chips" row testId="ld-chips">
+        {(['all', ...ORDER] as const).map((g) => (
+          <Focusable key={g} focusKey={`LD-chip-${g}`} className={`chip${only === g ? ' on' : ''}`} selected={only === g} onEnter={() => setOnly(g)} testId={`ld-chip-${g}`}>
+            {g === 'all' ? 'All sports' : g}
+            {g !== 'all' && LEAGUES.some((l) => l.group === g && live[l.id]) && <i className="ld-chip-dot" />}
+          </Focusable>
+        ))}
+      </FocusSection>
+      {only === 'all' && onNow.length > 0 && (
         <FocusSection focusKey="LD-live" className="ld-group" row>
           <h2 className="lg-h">Live now</h2>
           <div className="ld-grid">{onNow.map((l) => tile(l, `/sports/league/${encodeURIComponent(l.id)}`, 'live-'))}</div>
         </FocusSection>
       )}
-      {mine.length > 0 && (
+      {only === 'all' && mine.length > 0 && (
         <FocusSection focusKey="LD-mine" className="ld-group" row>
           <h2 className="lg-h">Your teams’ leagues</h2>
           <div className="ld-grid">{mine.map((l) => tile(l, `/sports/league/${encodeURIComponent(l.id)}`, 'mine-'))}</div>
         </FocusSection>
       )}
-      {ORDER.map((g) => {
+      {ORDER.filter((g) => only === 'all' || only === g).map((g) => {
         const list = LEAGUES.filter((l) => l.group === g);
         if (!list.length) return null;
         return (
@@ -56,10 +65,10 @@ export function LeagueDirectory() {
           </FocusSection>
         );
       })}
-      <FocusSection focusKey="LD-games" className="ld-group" row>
+      {(only === 'all') && <FocusSection focusKey="LD-games" className="ld-group" row>
         <h2 className="lg-h">The Games</h2>
         <div className="ld-grid">{tile({ id: 'olympics', short: 'Olympics', name: 'Summer & Winter Olympic Games' }, '/sports/olympics')}</div>
-      </FocusSection>
+      </FocusSection>}
     </div>
   );
 }
