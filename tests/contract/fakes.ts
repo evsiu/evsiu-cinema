@@ -521,6 +521,7 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     return reply.code(204).send();
   });
   jf.delete<{ Params: { id: string } }>('/LiveTv/Timers/:id', async (req, reply) => {
+    if (!state.timers.some((t) => t.Id === req.params.id)) return reply.code(404).send();   // like Jellyfin: ResourceNotFoundException
     state.timers = state.timers.filter((t) => t.Id !== req.params.id);
     return reply.code(204).send();
   });

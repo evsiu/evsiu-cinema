@@ -318,7 +318,9 @@ describe('Live TV', () => {
     await app.inject({ method: 'POST', url: '/api/live/favorite', headers: H(), payload: { channelId: guide[0].id, on: true } });
     expect(find(since(n), 'jellyfin', 'POST', `/UserFavoriteItems/${J.CHANNEL_IDS.desert3}`)).toHaveLength(1);
     // record the race (airing now) and every "Quiz Canyon"
-    await app.inject({ method: 'POST', url: '/api/live/record', headers: H(), payload: { programId: 'pr-race' } });
+    const raceTimer = (await app.inject({ method: 'POST', url: '/api/live/record', headers: H(), payload: { programId: 'pr-race' } })).json() as { id: string };
+    // the id handed back must be the one Jellyfin assigned (cancelling with the throwaway default id was a 404)
+    expect(raceTimer.id).toBe(fakes.state.timers[0].Id);
     const quiz = guide[0].programs.find((p) => p.title === 'Quiz Canyon')!;
     await app.inject({ method: 'POST', url: '/api/live/record', headers: H(), payload: { programId: quiz.id, series: true } });
     const c = since(n);
@@ -338,6 +340,10 @@ describe('Live TV', () => {
     // cancel
     const timers = fakes.state.timers.map((t) => t.Id);
     expect((await app.inject({ method: 'DELETE', url: `/api/live/timer/${timers[0]}`, headers: H() })).statusCode).toBe(204);
+    expect(fakes.state.timers).toHaveLength(0);
+    // a stale / programme id still stops the running recording instead of a 404
+    await app.inject({ method: 'POST', url: '/api/live/record', headers: H(), payload: { programId: 'pr-race' } });
+    expect((await app.inject({ method: 'DELETE', url: '/api/live/timer/pr-race', headers: H() })).statusCode).toBe(204);
     expect(fakes.state.timers).toHaveLength(0);
     // kids can't schedule recordings
     const kids = (await login(J.IDS.kids)).session;

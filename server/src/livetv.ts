@@ -130,13 +130,29 @@ export class LiveTvService {
     }
     const timer: TimerInfoDto = { ...defaults, ProgramId: programId };
     await api.createTimer({ timerInfoDto: timer });
-    return timerFrom(timer);
+    // Jellyfin assigns its own id on create: the one in `defaults` is a throwaway, and cancelling with it is a 404
+    const real = await this.findTimer(s, programId).catch(() => undefined);
+    return timerFrom(real ?? timer);
+  }
+
+  /** a timer by its id or by the programme it records, running ones included (isScheduled hides those) */
+  private async findTimer(s: LiveSession, idOrProgram: string): Promise<TimerInfoDto | undefined> {
+    const items = (await this.jf.liveTv(s.token).getTimers({})).data.Items ?? [];
+    return items.find((x) => x.Id === idOrProgram) ?? items.find((x) => x.ProgramId === idOrProgram || x.ProgramInfo?.Id === idOrProgram);
   }
 
   async cancel(s: LiveSession, timerId: string, series = false): Promise<void> {
     const api = this.jf.liveTv(s.token);
     if (series) await api.cancelSeriesTimer({ timerId });
-    else await api.cancelTimer({ timerId });
+    else {
+      try { await api.cancelTimer({ timerId }); }
+      catch (e) {
+        if ((e as { response?: { status?: number } }).response?.status !== 404) throw e;
+        const real = await this.findTimer(s, timerId);   // a stale or programme id: stop the timer it really means
+        if (!real?.Id || real.Id === timerId) throw e;
+        await api.cancelTimer({ timerId: real.Id });
+      }
+    }
     this.invalidate(s);
   }
 
@@ -169,7 +185,7 @@ export class LiveTvService {
       const api = this.jf.liveTv(s.token);
       const [rec, timers, series] = await Promise.all([
         api.getRecordings({ userId: s.userId, enableUserData: true, enableImages: true, imageTypeLimit: 1, fields: [ItemFields.Overview], limit: 200 }).then((r) => r.data.Items ?? []),
-        api.getTimers({ isScheduled: true }).then((r) => r.data.Items ?? []),
+        api.getTimers({}).then((r) => r.data.Items ?? []),
         api.getSeriesTimers({}).then((r) => r.data.Items ?? []),
       ]);
       return {
