@@ -63,7 +63,7 @@
 .tl-quiet.end { aspect-ratio: auto; width: 12rem; border-style: solid; border-color: transparent; }
 .tl-empty { padding: 0 var(--gutter); }
 
-.tl-snap { position: absolute; top: 38%; z-index: 5; border: 0; border-radius: 999px; padding: 0.5rem 0.95rem; background: #e5483b; color: #fff; font-weight: 700; font-size: 0.8rem; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45); cursor: pointer; }
+.tl-snap { position: absolute; bottom: -1.5rem; z-index: 5; border: 0; border-radius: 999px; padding: 0.32rem 0.8rem; background: #e5483b; color: #fff; font-weight: 700; font-size: 0.76rem; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4); cursor: pointer; }
 .tl[data-seg='past'] .tl-snap { right: var(--gutter); }
 .tl[data-seg='future'] .tl-snap { left: var(--gutter); }
 

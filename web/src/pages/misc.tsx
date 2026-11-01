@@ -128,8 +128,8 @@ export function SportsPage() {
           )}
         </FocusSection>
       </div>
+      {view === 'watch' && <SportsTimeline channels={guide.data} rec={rec.data} chips reload={() => { guide.reload(); rec.reload(); }} idPrefix="HUB" />}
       <SportsPulse channels={guide.data ?? []} />
-      <SportsTimeline channels={guide.data} rec={rec.data} chips reload={() => { guide.reload(); rec.reload(); }} idPrefix="HUB" />
       {view === 'scores' ? (
         <LeagueDirectory />
       ) : (

@@ -187,8 +187,10 @@ test('Sports → Watch: live sports channels, coming up with Record, recordings;
   }
   await page.getByTestId('sports-view-scores').click();
   await expect(page.getByTestId('sports-leagues')).toBeVisible();
-  await expect(page.getByTestId('sports-timeline')).toBeVisible();
+  // the Leagues directory is its own view: the rail belongs to Watch
+  await expect(page.getByTestId('sports-timeline')).toHaveCount(0);
   await page.getByTestId('sports-view-watch').click();
+  await expect(page.getByTestId('sports-timeline')).toBeVisible();
   // a live tile plays the channel
   await page.getByTestId('tl-jump-live').click();
   await page.locator('.tl-tile.k-live').first().click();
