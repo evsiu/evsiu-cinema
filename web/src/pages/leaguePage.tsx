@@ -271,7 +271,7 @@ function LeagueBody({ league }: { league: League }) {
       <div className="lg-body">
         {tab === 'overview' && (
           <>
-            <SportsTimeline channels={guide.data} rec={rec.data} scope={{ label: league.short, league, broadcasts: todays.map((g) => g.broadcast) }} title="Watch live" reload={() => { guide.reload(); rec.reload(); }} idPrefix="LGT" />
+            <SportsTimeline channels={guide.data} rec={rec.data} scope={{ label: league.short, league, broadcasts: todays.map((g) => g.broadcast) }} title="Watch live" liveGames={live.length} reload={() => { guide.reload(); rec.reload(); }} idPrefix="LGT" />
             {carriers.length > 0 && <ChannelShelf league={league} items={carriers} onAir={onAir} />}
             <div className="lg-cols">
               <section className="lg-block lg-main">

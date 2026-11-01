@@ -126,7 +126,10 @@ export function buildTimeline(channels: LiveChannel[] | undefined, rec: Recordin
   }
   const progIn = (c: LiveChannel, p: LiveProgram): boolean => {
     if (t.any) return !!p.isSports || SPORTS_WORDS.test(p.title) || SPORTS_CHANNEL.test(c.name);
-    return t.text(scopeText(p, !!sportsChan.get(c.id) && SPORTS_CHANNEL.test(c.name))) || t.chan(c.name);
+    // a team / game scope matches by NAME words, so "Real" (Real Madrid) also hit "The Real Housewives": a name match only counts when the airing looks like sport
+    // (tagged sports, a sports word in its title, "X vs Y" / "X at Y", or a sports channel)
+    const sporty = !!p.isSports || SPORTS_WORDS.test(p.title) || /\b(vs\.?|v|at|@)\b/i.test(p.title) || !!sportsChan.get(c.id) || SPORTS_CHANNEL.test(c.name);
+    return (t.text(scopeText(p, !!sportsChan.get(c.id) && SPORTS_CHANNEL.test(c.name))) && sporty) || t.chan(c.name);
   };
 
   // ---- live: channels airing something in scope right now ----

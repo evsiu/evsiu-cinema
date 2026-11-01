@@ -128,4 +128,12 @@ describe('the right content in the right tab', () => {
     expect(t.live.map((i) => i.channelId).sort()).toEqual(['espn', 'local']);
     expect(t.future.map((i) => i.channelId)).toEqual(['espn']);
   });
+  it('a team scope never pulls in a show that merely shares a name word ("Real" Madrid vs The Real Housewives)', () => {
+    const ch = [
+      chan('bravo', 'Bravo', [prog('b1', 'The Real Housewives of Atlanta', 4, 5), prog('b2', 'Real Madrid vs Barcelona', 6, 8)]),
+      chan('nbc', 'NBC', [prog('n1', 'Real Madrid at Sevilla', 10, 12)]),
+    ];
+    const t = buildTimeline(ch, undefined, { label: 'Real Madrid', words: ['Real Madrid', 'Real'] }, { now: NOW });
+    expect(t.future.map((i) => i.title)).toEqual(['Real Madrid vs Barcelona', 'Real Madrid at Sevilla']);
+  });
 });

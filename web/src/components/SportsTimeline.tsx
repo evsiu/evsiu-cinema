@@ -46,6 +46,8 @@ export interface SportsTimelineProps {
   channels: LiveChannel[] | undefined;
   rec: RecordingsData | undefined;
   scope?: TlScope;
+  /** games the scoreboard says are in progress right now (a game can be live with no channel of ours carrying it) */
+  liveGames?: number;
   /** header text, default "Live now" */
   title?: string;
   /** show the sport chips (the hub, where every sport is mixed) */
@@ -58,7 +60,7 @@ export interface SportsTimelineProps {
   idPrefix?: string;
 }
 
-export function SportsTimeline({ channels, rec, scope, title = 'Live now', chips = false, hideWhenEmpty = false, reload, idPrefix = 'TL' }: SportsTimelineProps) {
+export function SportsTimeline({ channels, rec, scope, liveGames = 0, title = 'Live now', chips = false, hideWhenEmpty = false, reload, idPrefix = 'TL' }: SportsTimelineProps) {
   const { source, toast } = useApp();
   const nav = useNavigate();
   const tv = isTvLayout();
@@ -255,7 +257,9 @@ export function SportsTimeline({ channels, rec, scope, title = 'Live now', chips
       )}
       {total === 0 ? (
         <p className="empty tl-empty" data-testid="tl-empty">
-          Nothing{scope?.label ? ` ${scope.label}` : ' sports'} is live, coming up in the next 36 hours or recorded. Add channels under Live TV, or schedule a recording from the guide.
+          {liveGames > 0
+            ? `${liveGames} ${scope?.label ?? 'sports'} game${liveGames === 1 ? ' is' : 's are'} in progress on the scoreboard, but none of your channels is carrying a live feed of ${liveGames === 1 ? 'it' : 'them'}. Add the broadcaster under Live TV, or schedule a recording from the guide.`
+            : `Nothing${scope?.label ? ` ${scope.label}` : ' sports'} is live, coming up in the next 36 hours or recorded. Add channels under Live TV, or schedule a recording from the guide.`}
         </p>
       ) : (
         <SlideRow className="tl-frame">
