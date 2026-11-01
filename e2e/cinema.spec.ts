@@ -321,7 +321,7 @@ test('other screens render: shows, live guide, sports, settings', async ({ page 
   await page.waitForTimeout(600);
   await shot(page, '22-live-guide-1080');
   await page.goto('/sports');
-  await expect(page.getByTestId('event-e-nightrace')).toBeVisible();
+  await expect(page.getByTestId('sports-timeline')).toBeVisible();
   await page.waitForTimeout(600);
   await shot(page, '23-sports-1080');
   await page.goto('/settings');
