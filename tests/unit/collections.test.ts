@@ -7,6 +7,7 @@ import {
   type CollectionDef,
 } from '../../shared/catalog/collections';
 import { kidsCeiling, planCollection, type CollectionBackend } from '../../shared/catalog/collections-plan';
+import { BRANDS } from '../../shared/catalog/brands';
 import type { Candidate } from '../../shared/catalog/merge';
 import type { DiscoverQuery } from '../../shared/catalog/plan';
 import { certLevel } from '../../shared/filters';
@@ -185,10 +186,17 @@ describe('planCollection', () => {
     expect(ok.queries.every((q) => q.dateLte === '2026-10-20')).toBe(true); // nothing unreleased
     expect(await planCollection(new FakeBackend(), 'superhero', { now })).toBeNull();
   });
+  it('houses whose name search fails use verified TMDB company ids (live check 2026-10-31: NEON 90733, not 90333)', () => {
+    const co = (id: string) => collectionById(id)?.source.companies?.[0];
+    expect(co('neon')).toBe('#90733|NEON|Neon');
+    expect(co('disney-animation')).toBe('#6125');
+    expect(BRANDS.find((b) => b.id === 'neon')?.tmdb?.id).toBe(90733);
+  });
   it('companies: one list per company (films only); aliases tried in order', async () => {
-    const b = new FakeBackend({ companies: { 'DC Studios': 1, 'DC Comics': 3 } });
+    const b = new FakeBackend();
     await planCollection(b, 'dc', { now });
-    expect(b.queries.map((q) => q.company).sort()).toEqual([1, 3]);
+    // DC Studios 128064, DC Comics 429, DC Entertainment 9993: direct TMDB ids, no name lookup
+    expect(b.queries.map((q) => q.company).sort((x, y) => Number(x) - Number(y))).toEqual([429, 9993, 128064]);
     expect(b.queries.every((q) => q.kind === 'movie')).toBe(true);
     const p = new FakeBackend({ companies: { 'Pixar Animation Studios': 7 } });
     expect(await planCollection(p, 'pixar', { now })).not.toBeNull();
