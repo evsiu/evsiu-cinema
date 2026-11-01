@@ -186,6 +186,9 @@ describe('planCollection', () => {
     expect(ok.queries.every((q) => q.dateLte === '2026-10-20')).toBe(true); // nothing unreleased
     expect(await planCollection(new FakeBackend(), 'superhero', { now })).toBeNull();
   });
+  it('every brand page lists only collections that exist (so the start-up warm-up builds each one)', () => {
+    for (const b of BRANDS) for (const id of b.collections) expect(collectionById(id), `${b.id} -> ${id}`).toBeDefined();
+  });
   it('houses whose name search fails use verified TMDB company ids (live check 2026-10-31: NEON 90733, not 90333)', () => {
     const co = (id: string) => collectionById(id)?.source.companies?.[0];
     expect(co('neon')).toBe('#90733|NEON|Neon');

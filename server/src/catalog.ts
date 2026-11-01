@@ -1,6 +1,7 @@
 // LiveCatalog: the BFF's brain. Merges Jellyfin (what is on the NAS, users, playback) with Seerr (all of TMDB,
 // discovery, requests) into the evsiu domain model, so the browser never talks to either directly.
 import { rankRelated } from '../../shared/catalog/related';
+import { BRANDS } from '../../shared/catalog/brands';
 import { relayPath } from './livehls';
 import { randomBytes } from 'node:crypto';
 import { extraVideos, personFacts, titleFacts } from '../../shared/facts';
@@ -2448,12 +2449,28 @@ export class LiveCatalog {
   }
 
   /** warm now (after the listener is up) and every CATALOG_WARM_MIN; persist the caches every 10 min */
+  /**
+   * Build every brand page's collections (limit 100, the size the page asks for) so the first visit after a restart is a
+   * cache hit: a cold NEON / Disney+ / studio page used to answer "no titles" until the lookups behind it finished.
+   * Two at a time; a failure leaves that collection to be built on demand.
+   */
+  brandsWarmedAt: number | null = null;
+  async warmBrands(): Promise<void> {
+    const svc = this.collections;
+    if (!svc) return;
+    const ids = [...new Set(BRANDS.flatMap((b) => b.collections))];
+    for (let i = 0; i < ids.length; i += 2) await Promise.all(ids.slice(i, i + 2).map((id) => svc.row(id, { limit: 100 }).catch(() => null)));
+    this.brandsWarmedAt = Date.now();
+  }
+
   startWarming(): void {
     if (this.speed.warmEveryMin <= 0) return;
     void this.restoreCaches()
       .catch(() => 0)
-      .then(() => this.warmCatalog());
-    this.warmTimer = setInterval(() => void this.warmCatalog(), this.speed.warmEveryMin * 60_000);
+      .then(() => this.warmCatalog())
+      .then(() => this.warmBrands())
+      .catch(() => undefined);
+    this.warmTimer = setInterval(() => void this.warmCatalog().then(() => this.warmBrands()).catch(() => undefined), this.speed.warmEveryMin * 60_000);
     this.warmTimer.unref?.();
     this.persistTimer = setInterval(() => void this.persistCaches().catch(() => undefined), 10 * 60_000);
     this.persistTimer.unref?.();

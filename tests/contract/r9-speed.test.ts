@@ -193,6 +193,9 @@ describe('kids certifications and Seerr users survive a restart (state DB)', () 
   it('the startup warm (CATALOG_WARM_MIN) fills Home, kids pages and kids certifications before anyone asks', async () => {
     const a = await stack({ env: { CATALOG_WARM_MIN: '30' } });
     for (let i = 0; i < 100 && !a.catalog.lastWarm; i++) await wait(50);
+    // the brand pages' collections are built right after the catalog warm: let them finish before counting upstream calls
+    for (let i = 0; i < 200 && !a.catalog.brandsWarmedAt; i++) await wait(50);
+    expect(a.catalog.brandsWarmedAt).not.toBeNull();
     expect(a.catalog.lastWarm?.error).toBeUndefined();
     expect(a.catalog.lastWarm!.pages).toBeGreaterThan(4);
     expect(a.catalog.lastWarm!.certs).toBeGreaterThan(0);
