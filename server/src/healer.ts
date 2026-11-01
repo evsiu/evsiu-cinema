@@ -1,0 +1,325 @@
+// Library healer. Usenet takedowns (DMCA) strike popular releases within minutes to days of import: the file is still in
+// Radarr / Sonarr / Jellyfin and the app calls it "Ready", but the articles behind it are gone, so Play fails with
+// "failed to fetch" (AltMount's own repair can't reach the arrs: its container path differs from the library path).
+//
+// Every HEAL_INTERVAL_MIN the healer reads a few small ranges of the library's files (all files imported in the last
+// HEAL_RECENT_DAYS, plus a rotating handful of older ones) through the read-only remote mount. A file whose ranges
+// can't be read — twice, HEAL_CONFIRM_SEC apart — is dead. Healing is the arrs' own recovery flow: mark the grabbed
+// release failed (blocklists it), delete the dead file, and search again. The title then shows what is true (preparing /
+// "Get") instead of a Play button that can't work.
+//
+// Safety: never acts when the sweep looks like an outage rather than takedowns (the mount is gone, or ≥ 85 % of at least
+// 5 probed files fail; at most 6 files are healed per sweep), never touches a file younger than 3 minutes, dry mode (HEALER=dry) only reports.
+import { open, realpath, stat } from 'node:fs/promises';
+import type { ArrEndpoint } from './arrstatus';
+
+export interface HealArr {
+  name: string;
+  kind: 'radarr' | 'sonarr';
+  e: ArrEndpoint;
+}
+
+export interface HealerConfig {
+  mode: 'on' | 'dry' | 'off';
+  intervalMin: number;
+  recentDays: number;
+  olderPerSweep: number;
+  confirmSec: number;
+  probeBytes: number;
+  probeTimeoutMs: number;
+  /** local roots the probe may read (the BFF's read-only mount of the remote media) */
+  roots: string[];
+  pathMap: [string, string][];
+}
+
+export function healerConfigFromEnv(env: NodeJS.ProcessEnv = process.env): HealerConfig {
+  const mode = (env.HEALER ?? 'on').toLowerCase();
+  return {
+    mode: mode === 'off' || mode === 'dry' ? mode : 'on',
+    intervalMin: Number(env.HEAL_INTERVAL_MIN ?? 30),
+    recentDays: Number(env.HEAL_RECENT_DAYS ?? 14),
+    olderPerSweep: Number(env.HEAL_OLDER_PER_SWEEP ?? 6),
+    confirmSec: Number(env.HEAL_CONFIRM_SEC ?? 45),
+    probeBytes: 16 * 1024,
+    probeTimeoutMs: Number(env.HEAL_PROBE_TIMEOUT_SEC ?? 25) * 1000,
+    roots: (env.WARM_ROOTS ?? '/mnt/remote').split(',').map((s) => s.trim()).filter(Boolean),
+    pathMap: (env.WARM_PATH_MAP ?? '').split(',').map((p) => p.split('=').map((x) => x.trim()) as [string, string]).filter((p) => p.length === 2 && p[0] && p[1]),
+  };
+}
+
+export interface LibFile {
+  app: string;
+  kind: 'radarr' | 'sonarr';
+  /** movie id / series id */
+  parentId: number;
+  tmdbId?: number;
+  title: string;
+  fileId: number;
+  path: string;
+  importedAt: number;
+  /** sonarr: the episode ids this file holds */
+  episodeIds: number[];
+  label: string;
+}
+
+export interface ProbeResult {
+  ok: boolean;
+  reason?: string;
+}
+
+export interface HealOutcome {
+  file: string;
+  title: string;
+  label: string;
+  action: 'healed' | 'dry' | 'error';
+  detail?: string;
+}
+
+export interface SweepResult {
+  at: number;
+  probed: number;
+  broken: number;
+  outage: boolean;
+  outcomes: HealOutcome[];
+  skipped?: string;
+}
+
+export interface HealerDeps {
+  instances: HealArr[];
+  fetchImpl?: typeof fetch;
+  /** probe override (tests); default reads ranges from the mount */
+  probe?: (path: string) => Promise<ProbeResult>;
+  afterHeal?: (keys: string[]) => void;
+  refreshLibrary?: (kind: 'movie' | 'tv') => Promise<unknown>;
+  audit?: { add(e: { actor?: string; actorName?: string; action: string; target?: string; ok?: boolean; detail?: Record<string, unknown> }): void };
+  log?: (msg: string, detail?: Record<string, unknown>) => void;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+export class Healer {
+  private timers: ReturnType<typeof setTimeout>[] = [];
+  private running = false;
+  private cursor = 0;
+  private fetchImpl: typeof fetch;
+  private now: () => number;
+  private sleep: (ms: number) => Promise<void>;
+  last: SweepResult | null = null;
+  history: HealOutcome[] = [];
+
+  constructor(readonly cfg: HealerConfig, private d: HealerDeps) {
+    this.fetchImpl = d.fetchImpl ?? fetch;
+    this.now = d.now ?? Date.now;
+    this.sleep = d.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+  }
+
+  get enabled(): boolean {
+    return this.cfg.mode !== 'off' && this.d.instances.length > 0;
+  }
+
+  start(): void {
+    if (!this.enabled) return;
+    const tick = () => {
+      void this.sweep().catch((e) => this.d.log?.('healer sweep failed', { error: String(e) }));
+      const t = setTimeout(tick, this.cfg.intervalMin * 60_000);
+      t.unref?.();
+      this.timers.push(t);
+    };
+    const first = setTimeout(tick, 3 * 60_000);
+    first.unref?.();
+    this.timers.push(first);
+  }
+
+  stop(): void {
+    for (const t of this.timers) clearTimeout(t);
+    this.timers = [];
+  }
+
+  // ---------- arr access ----------
+  private async call<T>(e: ArrEndpoint, method: 'GET' | 'POST' | 'DELETE', path: string, query: Record<string, string | number | boolean> = {}, body?: unknown): Promise<T> {
+    const qs = new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)]));
+    const r = await this.fetchImpl(`${e.url}${path}${qs.size ? `?${qs}` : ''}`, {
+      method,
+      headers: { 'X-Api-Key': e.apiKey, accept: 'application/json', ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(method === 'GET' ? 20_000 : 60_000),
+    });
+    if (!r.ok) throw new Error(`${method} ${path} → HTTP ${r.status}`);
+    const t = await r.text();
+    return (t ? JSON.parse(t) : undefined) as T;
+  }
+
+  /** every file the arrs have on disk */
+  async files(): Promise<LibFile[]> {
+    const out: LibFile[] = [];
+    const ms = (s?: string) => (s ? Date.parse(s) || 0 : 0);
+    for (const inst of this.d.instances) {
+      try {
+        if (inst.kind === 'radarr') {
+          const movies = await this.call<{ id: number; tmdbId?: number; title?: string; year?: number; movieFile?: { id: number; path?: string; dateAdded?: string } }[]>(inst.e, 'GET', '/api/v3/movie');
+          for (const m of movies ?? []) {
+            const f = m.movieFile;
+            if (f?.path) out.push({ app: inst.name, kind: 'radarr', parentId: m.id, tmdbId: m.tmdbId, title: m.title ?? `Movie ${m.id}`, fileId: f.id, path: f.path, importedAt: ms(f.dateAdded), episodeIds: [], label: `${m.title ?? m.id}${m.year ? ` (${m.year})` : ''}` });
+          }
+        } else {
+          const series = await this.call<{ id: number; tmdbId?: number; title?: string; statistics?: { episodeFileCount?: number } }[]>(inst.e, 'GET', '/api/v3/series');
+          for (const s of series ?? []) {
+            if (!(s.statistics?.episodeFileCount ?? 0)) continue;
+            const [files, eps] = await Promise.all([
+              this.call<{ id: number; path?: string; dateAdded?: string; seasonNumber?: number }[]>(inst.e, 'GET', '/api/v3/episodefile', { seriesId: s.id }),
+              this.call<{ id: number; episodeFileId?: number; seasonNumber: number; episodeNumber: number }[]>(inst.e, 'GET', '/api/v3/episode', { seriesId: s.id }),
+            ]);
+            for (const f of files ?? []) {
+              if (!f.path) continue;
+              const mine = (eps ?? []).filter((x) => x.episodeFileId === f.id);
+              const tag = mine.map((x) => `S${String(x.seasonNumber).padStart(2, '0')}E${String(x.episodeNumber).padStart(2, '0')}`).join('+');
+              out.push({ app: inst.name, kind: 'sonarr', parentId: s.id, tmdbId: s.tmdbId, title: s.title ?? `Series ${s.id}`, fileId: f.id, path: f.path, importedAt: ms(f.dateAdded), episodeIds: mine.map((x) => x.id), label: `${s.title ?? s.id} ${tag}`.trim() });
+            }
+          }
+        }
+      } catch (e) {
+        this.d.log?.('healer: listing failed', { app: inst.name, error: String(e) });
+      }
+    }
+    return out;
+  }
+
+  // ---------- probing ----------
+  private async localPath(path: string): Promise<string | null> {
+    let p = path;
+    for (const [from, to] of this.cfg.pathMap) if (p.startsWith(from)) p = to + p.slice(from.length);
+    if (p.includes('\0') || p.split('/').includes('..')) return null;
+    let real: string;
+    try {
+      real = await realpath(p);
+    } catch {
+      return null;
+    }
+    return this.cfg.roots.some((r) => real === r || real.startsWith(r.endsWith('/') ? r : `${r}/`)) ? real : null;
+  }
+
+  /** reads a few small ranges across the file; a takedown shows as a read error or a short read */
+  async probe(path: string): Promise<ProbeResult> {
+    if (this.d.probe) return this.d.probe(path);
+    const local = await this.localPath(path);
+    if (!local) {
+      // the arr's file is a symlink into the remote mount: a missing target means the link or the mount is gone
+      try {
+        await stat(path);
+        return { ok: true, reason: 'local file (not on the remote mount)' };
+      } catch {
+        return { ok: false, reason: 'target missing' };
+      }
+    }
+    let fh;
+    try {
+      fh = await open(local, 'r');
+      const size = (await fh.stat()).size;
+      if (size < 1024) return { ok: false, reason: 'empty file' };
+      const n = Math.min(this.cfg.probeBytes, size);
+      const offsets = [0, Math.floor(size * 0.33), Math.floor(size * 0.66), Math.max(0, size - n)];
+      const buf = Buffer.allocUnsafe(n);
+      for (const off of offsets) {
+        const got = await Promise.race([
+          fh.read(buf, 0, n, off).then((r) => r.bytesRead),
+          new Promise<number>((_, rej) => setTimeout(() => rej(new Error('timeout')), this.cfg.probeTimeoutMs).unref?.()),
+        ]);
+        if (got < Math.min(n, size - off)) return { ok: false, reason: `short read at ${Math.round((off / size) * 100)}%` };
+      }
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, reason: (e as NodeJS.ErrnoException).code ?? (e as Error).message };
+    } finally {
+      await fh?.close().catch(() => undefined);
+    }
+  }
+
+  /** which files this sweep looks at: everything recent + a rotating slice of the older ones */
+  pick(files: LibFile[]): LibFile[] {
+    const t = this.now();
+    const recent = files.filter((f) => t - f.importedAt < this.cfg.recentDays * 86_400_000);
+    const older = files.filter((f) => !recent.includes(f)).sort((a, b) => a.path.localeCompare(b.path));
+    const slice: LibFile[] = [];
+    for (let i = 0; i < Math.min(this.cfg.olderPerSweep, older.length); i++) slice.push(older[(this.cursor + i) % older.length]);
+    this.cursor += this.cfg.olderPerSweep;
+    return [...recent, ...slice];
+  }
+
+  async sweep(): Promise<SweepResult> {
+    if (this.running) return this.last ?? { at: this.now(), probed: 0, broken: 0, outage: false, outcomes: [], skipped: 'busy' };
+    this.running = true;
+    try {
+      const res: SweepResult = { at: this.now(), probed: 0, broken: 0, outage: false, outcomes: [] };
+      const files = this.pick(await this.files()).filter((f) => this.now() - f.importedAt > 3 * 60_000);
+      const suspects: { f: LibFile; reason: string }[] = [];
+      for (const f of files) {
+        const p = await this.probe(f.path);
+        res.probed++;
+        if (!p.ok) suspects.push({ f, reason: p.reason ?? 'unreadable' });
+      }
+      let dead: typeof suspects = [];
+      if (suspects.length) {
+        // transient (rclone restart, a slow provider): look again after a pause
+        await this.sleep(this.cfg.confirmSec * 1000);
+        for (const s of suspects) {
+          const p = await this.probe(s.f.path);
+          if (!p.ok) dead.push({ f: s.f, reason: p.reason ?? s.reason });
+        }
+      }
+      res.broken = dead.length;
+      if (res.probed >= 5 && dead.length / res.probed >= 0.85) {
+        // that is an outage (mount, provider login, network), not takedowns: touching the arrs now would wipe a healthy library
+        res.outage = true;
+        this.d.log?.('healer: looks like an outage, not takedowns — leaving everything alone', { probed: res.probed, broken: dead.length });
+        dead = [];
+      }
+      const touched = new Set<'movie' | 'tv'>();
+      const keys: string[] = [];
+      for (const { f, reason } of dead.slice(0, 6)) {
+        if (this.cfg.mode === 'dry') {
+          res.outcomes.push({ file: f.path, title: f.title, label: f.label, action: 'dry', detail: reason });
+          continue;
+        }
+        try {
+          await this.heal(f);
+          res.outcomes.push({ file: f.path, title: f.title, label: f.label, action: 'healed', detail: reason });
+          touched.add(f.kind === 'radarr' ? 'movie' : 'tv');
+          if (f.tmdbId) keys.push(`${f.kind === 'radarr' ? 'movie' : 'tv'}:${f.tmdbId}`);
+          this.d.audit?.add({ actor: 'healer', actorName: 'Healer', action: 'heal.file', target: f.label, ok: true, detail: { app: f.app, reason, path: f.path } });
+        } catch (e) {
+          res.outcomes.push({ file: f.path, title: f.title, label: f.label, action: 'error', detail: String(e) });
+        }
+      }
+      for (const k of touched) await this.d.refreshLibrary?.(k).catch(() => undefined);
+      if (keys.length) this.d.afterHeal?.(keys);
+      this.history = [...res.outcomes, ...this.history].slice(0, 100);
+      this.d.log?.('healer sweep', { probed: res.probed, broken: res.broken, outage: res.outage, healed: res.outcomes.filter((o) => o.action === 'healed').length });
+      this.last = res;
+      return res;
+    } finally {
+      this.running = false;
+    }
+  }
+
+  /** the arrs' own recovery: blocklist the grabbed release, drop the dead file, search again */
+  async heal(f: LibFile): Promise<void> {
+    const inst = this.d.instances.find((i) => i.name === f.app);
+    if (!inst) throw new Error(`unknown app ${f.app}`);
+    const e = inst.e;
+    if (f.kind === 'sonarr') {
+      for (const eid of f.episodeIds.slice(0, 4)) {
+        const h = await this.call<{ records?: { id: number; eventType?: string }[] }>(e, 'GET', '/api/v3/history', { page: 1, pageSize: 20, episodeId: eid, sortKey: 'date', sortDirection: 'descending' }).catch(() => null);
+        const grabbed = (h?.records ?? []).find((r) => r.eventType === 'grabbed');
+        if (grabbed) await this.call(e, 'POST', `/api/v3/history/failed/${grabbed.id}`).catch((err) => this.d.log?.('healer: mark failed', { error: String(err) }));
+      }
+      await this.call(e, 'DELETE', `/api/v3/episodefile/${f.fileId}`);
+      if (f.episodeIds.length) await this.call(e, 'POST', '/api/v3/command', {}, { name: 'EpisodeSearch', episodeIds: f.episodeIds });
+    } else {
+      const h = await this.call<{ records?: { id: number; eventType?: string }[] }>(e, 'GET', '/api/v3/history', { page: 1, pageSize: 20, movieId: f.parentId, sortKey: 'date', sortDirection: 'descending' }).catch(() => null);
+      const grabbed = (h?.records ?? []).find((r) => r.eventType === 'grabbed');
+      if (grabbed) await this.call(e, 'POST', `/api/v3/history/failed/${grabbed.id}`).catch((err) => this.d.log?.('healer: mark failed', { error: String(err) }));
+      await this.call(e, 'DELETE', `/api/v3/moviefile/${f.fileId}`);
+      await this.call(e, 'POST', '/api/v3/command', {}, { name: 'MoviesSearch', movieIds: [f.parentId] });
+    }
+  }
+}

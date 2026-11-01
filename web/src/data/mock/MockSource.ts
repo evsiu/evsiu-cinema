@@ -746,8 +746,25 @@ export class MockSource implements CinemaSource {
   }
 
   // ---------- the simulated acquisition pipeline ----------
-  prepare(title: TitleSummary, onEvent: (e: PrepareEvent) => void, opts: { lane?: Lane } = {}): () => void {
+  private bgSent = new Set<string>();
+  prepare(title: TitleSummary, onEvent: (e: PrepareEvent) => void, opts: { lane?: Lane; episodeId?: string; background?: boolean } = {}): () => void {
     const t = this.get(title.id);
+    if (opts.background && opts.episodeId) {
+      // the player preparing the next episode: one episode, follows "Prepare the next episode"
+      if (this.getSettings().prepareNext === false) return () => {};
+      const ep = t.seasons?.flatMap((x) => x.episodes).find((e) => e.id === opts.episodeId);
+      if (ep?.availability.state === 'ready') {
+        onEvent({ step: 'ready', progress: 1, message: 'Ready' });
+        return () => {};
+      }
+      const key = `${t.id}:${opts.episodeId}`;
+      if (!this.bgSent.has(key)) {
+        this.bgSent.add(key);
+        (globalThis as { __evsiuPrewarm?: unknown[] }).__evsiuPrewarm?.push({ titleId: t.id, reason: 'next-episode', result: 'sent' });
+      }
+      const id = setTimeout(() => onEvent({ step: 'ready', progress: 1, message: 'Ready' }), 1500);
+      return () => clearTimeout(id);
+    }
     if (opts.lane === 'best') {
       if (this.bestReady(t)) {
         onEvent({ step: 'ready', progress: 1, message: 'Ready' });

@@ -994,7 +994,8 @@ export interface CinemaSource {
   removeFromContinue(titleId: string): Promise<void>;
 
   /** Request (if needed) and resolve when playable. Emits pipeline steps. Returns a cancel function. */
-  prepare(title: TitleSummary, onEvent: (e: PrepareEvent) => void, opts?: { episodeId?: string; season?: number; lane?: Lane }): () => void;
+  /** `background`: the player preparing the next episode — one episode only, never a season or a whole show */
+  prepare(title: TitleSummary, onEvent: (e: PrepareEvent) => void, opts?: { episodeId?: string; season?: number; lane?: Lane; background?: boolean }): () => void;
 
   startPlayback(titleId: string, opts?: { episodeId?: string; startSec?: number; audioIndex?: number; subtitleIndex?: number; burnInSubtitles?: boolean; extra?: string; lane?: Lane; maxBitrateMbps?: number; rClientMbps?: number; preview?: boolean; avc?: boolean }): Promise<PlaybackSession>;
   reportPlayback(session: PlaybackSession, positionSec: number, event: 'start' | 'progress' | 'pause' | 'stop'): Promise<void>;

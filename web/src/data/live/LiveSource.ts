@@ -513,7 +513,7 @@ export class LiveSource implements CinemaSource {
    * with backoff and never end the wait on their own; `maxPollErrors` in a row (≈ 2 min) does, as does a real answer
    * (400/401/403/404). The page applies the time budget (shared/prepare-budget.ts) to what arrives here.
    */
-  prepare(title: TitleSummary, onEvent: (e: PrepareEvent) => void, opts: { season?: number; episodeId?: string; lane?: Lane } = {}): () => void {
+  prepare(title: TitleSummary, onEvent: (e: PrepareEvent) => void, opts: { season?: number; episodeId?: string; lane?: Lane; background?: boolean } = {}): () => void {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let interval = 2000;
@@ -550,7 +550,7 @@ export class LiveSource implements CinemaSource {
     (async () => {
       try {
         const epGet = !!opts.episodeId?.startsWith('tmdbep-');
-        if (opts.lane === 'best' || epGet || title.availability.state === 'ondemand' || title.availability.state === 'partial') {
+        if (opts.lane === 'best' || epGet || (!opts.background && (title.availability.state === 'ondemand' || title.availability.state === 'partial'))) {
           emit({ step: 'requested', progress: 0.03, message: opts.lane === 'best' ? 'Requesting the Best-quality version (4K server)…' : 'Sending request…' });
           await this.call(API.request, { method: 'POST', body: JSON.stringify(epGet ? { titleId: title.id, episodeId: opts.episodeId, lane: opts.lane } : { titleId: title.id, seasons: opts.season ? [opts.season] : undefined, lane: opts.lane }) });
         }

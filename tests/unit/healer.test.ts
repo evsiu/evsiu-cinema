@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest';
+import { Healer, type HealerConfig } from '../../server/src/healer';
+
+const cfg: HealerConfig = { mode: 'on', intervalMin: 30, recentDays: 14, olderPerSweep: 2, confirmSec: 0, probeBytes: 1024, probeTimeoutMs: 1000, roots: ['/r'], pathMap: [] };
+const NOW = Date.parse('2026-11-01T12:00:00Z');
+const iso = (d: number) => new Date(NOW - d * 86_400_000).toISOString();
+
+function fakeArr() {
+  const calls: string[] = [];
+  const fetchImpl = (async (url: string, init?: RequestInit) => {
+    const u = new URL(url);
+    const m = init?.method ?? 'GET';
+    calls.push(`${m} ${u.pathname}${u.search}`);
+    const j = (x: unknown) => new Response(JSON.stringify(x), { status: 200 });
+    if (u.pathname === '/api/v3/series') return j([{ id: 1, tmdbId: 99, title: 'Avatar', statistics: { episodeFileCount: 2 } }]);
+    if (u.pathname === '/api/v3/episodefile') return j([{ id: 10, path: '/tv/a/e10.mkv', dateAdded: iso(1) }, { id: 11, path: '/tv/a/e11.mkv', dateAdded: iso(1) }]);
+    if (u.pathname === '/api/v3/episode') return j([{ id: 710, episodeFileId: 10, seasonNumber: 1, episodeNumber: 10 }, { id: 711, episodeFileId: 11, seasonNumber: 1, episodeNumber: 11 }]);
+    if (u.pathname === '/api/v3/history' && m === 'GET') return j({ records: [{ id: 5, eventType: 'downloadFolderImported' }, { id: 4, eventType: 'grabbed' }] });
+    if (u.pathname === '/api/v3/movie') return j([]);
+    return j({});
+  }) as unknown as typeof fetch;
+  return { calls, fetchImpl };
+}
+
+const mk = (probe: (p: string) => Promise<{ ok: boolean }>, extra: Partial<HealerConfig> = {}) => {
+  const a = fakeArr();
+  const h = new Healer({ ...cfg, ...extra }, { instances: [{ name: 'sonarr', kind: 'sonarr', e: { url: 'http://s', apiKey: 'k' } }], fetchImpl: a.fetchImpl, probe, now: () => NOW, sleep: async () => undefined });
+  return { h, calls: a.calls };
+};
+
+describe('Healer', () => {
+  it('blocklists the grabbed release, deletes the dead file and searches again — only for the dead one', async () => {
+    const { h, calls } = mk(async (p) => ({ ok: !p.includes('e10') }), { olderPerSweep: 0 });
+    // 1 dead of 2 probed (50 %) but below the 5-file outage floor
+    const r = await h.sweep();
+    expect(r.probed).toBe(2);
+    expect(r.broken).toBe(1);
+    expect(r.outcomes.map((o) => [o.label, o.action])).toEqual([['Avatar S01E10', 'healed']]);
+    expect(calls).toContain('POST /api/v3/history/failed/4');
+    expect(calls).toContain('DELETE /api/v3/episodefile/10');
+    expect(calls).toContain('POST /api/v3/command');
+    expect(calls.some((c) => c.includes('episodefile/11') && c.startsWith('DELETE'))).toBe(false);
+  });
+  it('a transient failure that recovers on the second look is left alone', async () => {
+    const seen = new Map<string, number>();
+    const { h, calls } = mk(async (p) => {
+      const n = (seen.get(p) ?? 0) + 1;
+      seen.set(p, n);
+      return { ok: !(p.includes('e10') && n === 1) };
+    });
+    const r = await h.sweep();
+    expect(r.broken).toBe(0);
+    expect(calls.some((c) => c.startsWith('DELETE'))).toBe(false);
+  });
+  it('treats a mass failure as an outage and touches nothing', async () => {
+    const arr = fakeArr();
+    const many = (async (url: string, init?: RequestInit) => {
+      const u = new URL(url);
+      if (u.pathname === '/api/v3/episodefile') return new Response(JSON.stringify([1, 2, 3, 4, 5].map((i) => ({ id: i, path: `/tv/x/${i}.mkv`, dateAdded: iso(1) }))), { status: 200 });
+      return arr.fetchImpl(url, init);
+    }) as unknown as typeof fetch;
+    const h = new Healer(cfg, { instances: [{ name: 'sonarr', kind: 'sonarr', e: { url: 'http://s', apiKey: 'k' } }], fetchImpl: many, probe: async () => ({ ok: false }), now: () => NOW, sleep: async () => undefined });
+    const r = await h.sweep();
+    expect(r.outage).toBe(true);
+    expect(r.outcomes).toEqual([]);
+    expect(arr.calls.some((c) => c.startsWith('DELETE'))).toBe(false);
+  });
+  it('dry mode only reports; files younger than 3 minutes are never probed', async () => {
+    const { h, calls } = mk(async () => ({ ok: false }), { mode: 'dry', olderPerSweep: 0 });
+    const r = await h.sweep();
+    expect(r.outcomes.every((o) => o.action === 'dry')).toBe(true);
+    expect(calls.some((c) => c.startsWith('DELETE') || c.startsWith('POST'))).toBe(false);
+  });
+});

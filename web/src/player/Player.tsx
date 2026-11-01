@@ -614,7 +614,6 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   }, []);
   const hideTimer = useRef<ReturnType<typeof setTimeout>>();
   const dismissedNext = useRef(false);
-  const prewarmedNext = useRef(false);
   const remoteEcho = useRef(0);
   const caps = source.caps();
   const decision = session.qualityPath?.decision ?? (session.protocol === 'hls' ? 'transcode' : 'direct');
@@ -1212,31 +1211,69 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   const creditsAt = outro?.startSec ?? session.chapters.find((c) => /credit|outro|end\b/i.test(c.name) && c.startSec > dur * 0.8)?.startSec;
   const nearEnd = session.next && dur > 0 && (creditsAt !== undefined ? t >= creditsAt : dur - t < Math.min(40, dur * 0.1));
 
-  // ---- pre-warm the next episode once the viewer has settled in (90 s, or half of a very short one); only matters
-  // when it isn't on the NAS yet ----
+  // ---- prepare the next episode in the background ----
+  // Once the viewer has settled in (90 s, or half of a very short episode) the next episode is made ready on the NAS:
+  //   · not on the NAS yet → request it and follow it to "ready" (searching → downloading → library), retrying a failed
+  //     attempt a few times a minute apart (a takedown, a slow indexer) — never a single shot that gave up silently;
+  //   · on the NAS → nothing to fetch (the server's library healer replaces a file Usenet has since taken down).
+  // As soon as it is ready and the episode is past its midpoint (or in its last 5 minutes), the stream is warmed — the server
+  // builds the session and the first bytes are pulled — so "Next" and autoplay start from warm caches.
+  const tRef = useRef(t);
+  const durRef = useRef(dur);
+  tRef.current = t;
+  durRef.current = dur;
+  const [nextReady, setNextReady] = useState(false);
+  const nextId = session.next?.episodeId;
   useEffect(() => {
-    if (prewarmedNext.current || !session.next || !nextPrewarmDue(t, dur)) return;
-    prewarmedNext.current = true;
-    const ep = title?.seasons?.flatMap((s) => s.episodes).find((e) => e.id === session.next!.episodeId);
-    if (title && ep && ep.availability.state !== 'ready') source.prewarm(title, 'next-episode', { episodeId: ep.id, season: ep.season });
-  }, [t, dur, session.next, title, source]);
+    setNextReady(false);
+    warmFails.current = 0;
+    if (!nextId || !title || settings.prepareNext === false) return;
+    const ep = title.seasons?.flatMap((s) => s.episodes).find((e) => e.id === nextId);
+    let stopped = false;
+    let cancel: (() => void) | undefined;
+    let attempts = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const run = () => {
+      if (stopped) return;
+      if (!nextPrewarmDue(tRef.current, durRef.current)) {
+        timer = setTimeout(run, 4000);
+        return;
+      }
+      // an episode the title page lists as ready is still verified once; tmdbep ids are Gets
+      const epId = ep?.id ?? nextId;
+      cancel = source.prepare(title, (ev) => {
+        if (stopped) return;
+        if (ev.step === 'ready') setNextReady(true);
+        else if (ev.step === 'failed' && ++attempts < 4) timer = setTimeout(run, 60_000);
+      }, { episodeId: epId, season: ep?.season, background: true });
+    };
+    run();
+    return () => {
+      stopped = true;
+      cancel?.();
+      if (timer) clearTimeout(timer);
+    };
+  }, [nextId, title, source, settings.prepareNext]);
 
-  // ---- warm the next episode's stream (already on the NAS, or fetched by the pre-warm above and now ready): in the last
-  // third / last 3 minutes the server builds its session and the first playlist bytes are pulled, so "Next" and autoplay start
-  // from warm caches — the same path serves a Usenet-backed (NzbDav) episode once its mount is ready ----
   const warmedStream = useRef('');
+  const warmFails = useRef(0);
   useEffect(() => {
     const nx = session.next;
-    if (!nx || dur <= 0 || warmedStream.current === nx.episodeId) return;
-    if (!(t >= dur * 0.66 || dur - t < 180)) return;
+    if (!nx || dur <= 0 || warmedStream.current === nx.episodeId || warmFails.current >= 2) return;
+    if (!(t >= dur * 0.5 || dur - t < 300)) return;
     const ep = title?.seasons?.flatMap((s) => s.episodes).find((e) => e.id === nx.episodeId);
-    if (!ep || ep.availability.state !== 'ready') return;
+    if (!nextReady && ep?.availability.state !== 'ready') return;
     warmedStream.current = nx.episodeId;
     void source
-      .startPlayback(session.titleId, { episodeId: ep.id, startSec: 0, lane: session.lane })
+      .startPlayback(session.titleId, { episodeId: ep?.id ?? nx.episodeId, startSec: 0, lane: session.lane })
       .then((s2) => fetch(s2.url, { headers: { Range: 'bytes=0-65535' }, cache: 'no-store' }).then((r) => r.body?.cancel?.()))
-      .catch(() => undefined);
-  }, [t, dur, session.next, session.titleId, session.lane, title, source]);
+      .catch(() => {
+        // the warm-up couldn't open it: let the next check run again (and the server heal a dead file)
+        warmFails.current++;
+        warmedStream.current = '';
+        setNextReady(false);
+      });
+  }, [t, dur, session.next, session.titleId, session.lane, title, source, nextReady]);
 
   // ---- sleep timer ----
   useEffect(() => {

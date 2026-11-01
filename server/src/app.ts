@@ -33,6 +33,7 @@ import { SecretBox } from './totp';
 import { registerRound5 } from './routes5';
 import { registerDownloads } from './downloads';
 import { registerRound8, type Round8 } from './routes8';
+import { Healer, healerConfigFromEnv } from './healer';
 import { Janitor, janitorConfigFromEnv, registerJanitorRoutes, type ArrInstance } from './janitor';
 import { arrStatusConfigFromEnv } from './arrstatus';
 import { parseRange } from './headstore';
@@ -785,6 +786,18 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const j = jan;
     if (process.env.NODE_ENV !== 'test') app.addHook('onReady', async () => j.start());
     app.addHook('onClose', async () => j.stop());
+    // library healer: finds files Usenet took down after import, blocklists the release, removes the dead file, searches again
+    const healer = new Healer(healerConfigFromEnv(), {
+      instances: arrs,
+      fetchImpl,
+      refreshLibrary: (kind) => cat.jf.refreshLibraries(kind),
+      afterHeal: (keys) => cat.afterLibraryRemoval(keys),
+      audit: cat.state.audit,
+      log: (msg, detail) => app.log.info(detail ?? {}, msg),
+    });
+    app.decorate('healer', healer);
+    if (process.env.NODE_ENV !== 'test') app.addHook('onReady', async () => healer.start());
+    app.addHook('onClose', async () => healer.stop());
   }
   // tests and ops scripts reach the watcher etc. as app.round8
   app.decorate('round8', r8);
