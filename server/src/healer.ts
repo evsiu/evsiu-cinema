@@ -293,7 +293,7 @@ export class Healer {
       for (const k of touched) await this.d.refreshLibrary?.(k).catch(() => undefined);
       if (keys.length) this.d.afterHeal?.(keys);
       this.history = [...res.outcomes, ...this.history].slice(0, 100);
-      this.d.log?.('healer sweep', { probed: res.probed, broken: res.broken, outage: res.outage, healed: res.outcomes.filter((o) => o.action === 'healed').length });
+      this.d.log?.('healer sweep', { probed: res.probed, broken: res.broken, outage: res.outage, healed: res.outcomes.filter((o) => o.action === 'healed').length, files: res.outcomes.map((o) => `${o.label}:${o.action}`).slice(0, 12) });
       this.last = res;
       return res;
     } finally {
@@ -308,15 +308,17 @@ export class Healer {
     const e = inst.e;
     if (f.kind === 'sonarr') {
       for (const eid of f.episodeIds.slice(0, 4)) {
-        const h = await this.call<{ records?: { id: number; eventType?: string }[] }>(e, 'GET', '/api/v3/history', { page: 1, pageSize: 20, episodeId: eid, sortKey: 'date', sortDirection: 'descending' }).catch(() => null);
-        const grabbed = (h?.records ?? []).find((r) => r.eventType === 'grabbed');
+        const h = await this.call<{ records?: { id: number; eventType?: string; episodeId?: number }[] }>(e, 'GET', '/api/v3/history', { page: 1, pageSize: 20, episodeId: eid, sortKey: 'date', sortDirection: 'descending' }).catch(() => null);
+        // (only a record that really belongs to this episode: a filter the arr ignores must never blocklist someone else's release)
+        const grabbed = (h?.records ?? []).find((r) => r.eventType === 'grabbed' && r.episodeId === eid);
         if (grabbed) await this.call(e, 'POST', `/api/v3/history/failed/${grabbed.id}`).catch((err) => this.d.log?.('healer: mark failed', { error: String(err) }));
       }
       await this.call(e, 'DELETE', `/api/v3/episodefile/${f.fileId}`);
       if (f.episodeIds.length) await this.call(e, 'POST', '/api/v3/command', {}, { name: 'EpisodeSearch', episodeIds: f.episodeIds });
     } else {
-      const h = await this.call<{ records?: { id: number; eventType?: string }[] }>(e, 'GET', '/api/v3/history', { page: 1, pageSize: 20, movieId: f.parentId, sortKey: 'date', sortDirection: 'descending' }).catch(() => null);
-      const grabbed = (h?.records ?? []).find((r) => r.eventType === 'grabbed');
+      // Radarr's /history ignores movieId (it returned the newest grab of ANY movie); /history/movie is the per-movie list, a bare array
+      const h = await this.call<{ id: number; eventType?: string; movieId?: number }[]>(e, 'GET', '/api/v3/history/movie', { movieId: f.parentId }).catch(() => null);
+      const grabbed = (Array.isArray(h) ? h : []).filter((r) => r.eventType === 'grabbed' && r.movieId === f.parentId).sort((a, b) => b.id - a.id)[0];
       if (grabbed) await this.call(e, 'POST', `/api/v3/history/failed/${grabbed.id}`).catch((err) => this.d.log?.('healer: mark failed', { error: String(err) }));
       await this.call(e, 'DELETE', `/api/v3/moviefile/${f.fileId}`);
       await this.call(e, 'POST', '/api/v3/command', {}, { name: 'MoviesSearch', movieIds: [f.parentId] });

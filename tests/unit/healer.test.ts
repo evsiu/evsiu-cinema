@@ -15,7 +15,7 @@ function fakeArr() {
     if (u.pathname === '/api/v3/series') return j([{ id: 1, tmdbId: 99, title: 'Avatar', statistics: { episodeFileCount: 2 } }]);
     if (u.pathname === '/api/v3/episodefile') return j([{ id: 10, path: '/tv/a/e10.mkv', dateAdded: iso(1) }, { id: 11, path: '/tv/a/e11.mkv', dateAdded: iso(1) }]);
     if (u.pathname === '/api/v3/episode') return j([{ id: 710, episodeFileId: 10, seasonNumber: 1, episodeNumber: 10 }, { id: 711, episodeFileId: 11, seasonNumber: 1, episodeNumber: 11 }]);
-    if (u.pathname === '/api/v3/history' && m === 'GET') return j({ records: [{ id: 5, eventType: 'downloadFolderImported' }, { id: 4, eventType: 'grabbed' }] });
+    if (u.pathname === '/api/v3/history' && m === 'GET') return j({ records: [{ id: 5, eventType: 'downloadFolderImported' }, { id: 4, eventType: 'grabbed', episodeId: 710 }, { id: 3, eventType: 'grabbed', episodeId: 999 }] });
     if (u.pathname === '/api/v3/movie') return j([]);
     return j({});
   }) as unknown as typeof fetch;
@@ -70,5 +70,21 @@ describe('Healer', () => {
     const r = await h.sweep();
     expect(r.outcomes.every((o) => o.action === 'dry')).toBe(true);
     expect(calls.some((c) => c.startsWith('DELETE') || c.startsWith('POST'))).toBe(false);
+  });
+  it('radarr: blocklists the grab of THIS movie (the per-movie history), never the newest grab of another movie', async () => {
+    const calls: string[] = [];
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      const u = new URL(url);
+      calls.push(`${init?.method ?? 'GET'} ${u.pathname}${u.search}`);
+      if (u.pathname === '/api/v3/history/movie') return new Response(JSON.stringify([{ id: 90, eventType: 'grabbed', movieId: 7 }, { id: 80, eventType: 'downloadFolderImported', movieId: 7 }, { id: 70, eventType: 'grabbed', movieId: 7 }]), { status: 200 });
+      if (u.pathname === '/api/v3/history') return new Response(JSON.stringify({ records: [{ id: 999, eventType: 'grabbed', movieId: 8 }] }), { status: 200 });
+      return new Response('{}', { status: 200 });
+    }) as unknown as typeof fetch;
+    const h = new Healer(cfg, { instances: [{ name: 'radarr', kind: 'radarr', e: { url: 'http://r', apiKey: 'k' } }], fetchImpl, probe: async () => ({ ok: true }), now: () => NOW, sleep: async () => undefined });
+    await h.heal({ app: 'radarr', kind: 'radarr', parentId: 7, title: 'The Drama', fileId: 55, path: '/m/d.mkv', importedAt: NOW, episodeIds: [], label: 'The Drama' });
+    expect(calls).toContain('POST /api/v3/history/failed/90');
+    expect(calls.some((c) => c.includes('failed/999'))).toBe(false);
+    expect(calls).toContain('DELETE /api/v3/moviefile/55');
+    expect(calls).toContain('POST /api/v3/command');
   });
 });
