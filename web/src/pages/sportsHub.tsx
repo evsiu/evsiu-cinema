@@ -1,6 +1,6 @@
 // Shared sports pieces (round 21, reused by the league pages of round 26): team badge, game card, game detail sheet and
 // the standings table. The pages themselves are pages/leaguePage.tsx (one full page per league) and pages/olympics.tsx.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { Modal } from '../components/ui';
@@ -58,11 +58,24 @@ export function GameCard({ g, i, league, hide, favs, open, channels, now }: { g:
   const nav = useNavigate();
   const carrier = g.state === 'post' ? undefined : channelForBroadcast(g.broadcast, channels ?? []);
   const isFav = (s: SportSide) => !!favs.has(teamKey(league.id, s.teamId) ?? '-');
+  // a live score that changed since the last poll pulses the card for a few seconds (never when scores are hidden)
+  const sig = g.state === 'in' && g.sides ? g.sides.map((x) => x.score).join('-') : '';
+  const prevSig = useRef(sig);
+  const [flash, setFlash] = useState(false);
+  useEffect(() => {
+    if (prevSig.current === sig) return;
+    const was = prevSig.current;
+    prevSig.current = sig;
+    if (!was || !sig || hide) return;
+    setFlash(true);
+    const t = setTimeout(() => setFlash(false), 3500);
+    return () => clearTimeout(t);
+  }, [sig, hide]);
   return (
     <Focusable
       as="div"
       focusKey={`SB-${i}`}
-      className={`sg-card k-${g.state}${g.field || g.bouts ? ' wide' : ''}${g.sides ? ' has-sides' : ''}`}
+      className={`sg-card k-${g.state}${flash ? ' flash' : ''}${g.field || g.bouts ? ' wide' : ''}${g.sides ? ' has-sides' : ''}`}
       style={g.sides ? { ['--ta' as string]: accent(g.sides[0], 'rgba(255,255,255,.25)'), ['--tb' as string]: accent(g.sides[1], 'rgba(255,255,255,.25)') } : undefined}
       onEnter={() => open(g)}
       testId={`game-${g.id}`}
