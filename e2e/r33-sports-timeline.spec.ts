@@ -38,7 +38,9 @@ test('hub: the rail opens on LIVE, scroll right = coming up, scroll left = recor
   await page.getByTestId('tl-jump-past').click();
   await expect(tl).toHaveAttribute('data-seg', /past|live/);
   await expect.poll(async () => (await railState(page)).left).toBeLessThan(5);
-  if (s0.live > 40) await expect(tl).toHaveAttribute('data-seg', 'past');
+  const cw = await page.locator('.tl-rail').first().evaluate((e) => e.clientWidth);
+  // 'past' is the third under the rail's centre, so it only reads past when the recorded tiles fill more than half the rail
+  if (s0.live > cw / 2 + 20) await expect(tl).toHaveAttribute('data-seg', 'past', { timeout: 8000 });
   await page.getByTestId('tl-jump-live').click();
   await expect(tl).toHaveAttribute('data-seg', 'live');
   await expect(page.getByTestId('tl-summary')).toContainText(/live|nothing live/);
