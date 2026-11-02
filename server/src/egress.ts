@@ -7,6 +7,13 @@ import { ProxyAgent, fetch as ufetch } from 'undici';
 export function egressFetch(proxyUrl: string | undefined, base: typeof fetch = fetch): typeof fetch {
   const p = (proxyUrl ?? '').trim();
   if (!p || p === 'off') return base;
-  const dispatcher = new ProxyAgent({ uri: p, connectTimeout: 10_000 });
+  const dispatcher = new ProxyAgent({
+    uri: p,
+    connectTimeout: 10_000,
+    // undici closes an idle connection after 4 s; a live playlist is polled every 6-10 s, so every poll paid a new CONNECT tunnel + TLS handshake
+    // through the VPN proxy. 30 s keeps the tunnel to a channel's host open between polls (up to 2 min when the server says so).
+    keepAliveTimeout: 30_000,
+    keepAliveMaxTimeout: 120_000,
+  });
   return ((input: unknown, init?: unknown) => ufetch(input as never, { ...(init as object), dispatcher } as never) as unknown as Promise<Response>) as typeof fetch;
 }

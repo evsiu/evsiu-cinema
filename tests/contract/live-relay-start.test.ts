@@ -1,0 +1,192 @@
+// The live relay's start-up through the real BFF: a channel is resolved server-side in one pass (playlist -> start rendition -> first segment in
+// RAM), candidates race with fail-fast, the winner is remembered, a prewarm resolves a channel before the press, and a channel whose every
+// stream is gone answers "not on air" at once. The channel's streams live on a fake HLS origin reached through an injected fetch (the relay
+// refuses loopback hosts, so the streams are addressed as http://*.origin.test).
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { PlaybackSession } from '../../shared/types';
+import { buildApp } from '../../server/src/app';
+import { loadConfig } from '../../server/src/config';
+import { IDS, CHANNEL_IDS } from '../fixtures/jellyfin';
+import { startFakeHlsOrigin, type FakeOrigin } from '../helpers/fake-hls-origin';
+import { startFakes } from './fakes';
+
+process.env.NODE_ENV = 'test';
+let fakes: Awaited<ReturnType<typeof startFakes>>;
+let origin: FakeOrigin;
+let app: FastifyInstance;
+let catalog: NonNullable<Awaited<ReturnType<typeof buildApp>>['catalog']>;
+let sid = '';
+const H = () => ({ 'x-evsiu-session': sid });
+const L = { ladder: [800_000, 4_500_000], segDur: 4, windowSegs: 8, segBytes: 20_000 };
+const hitsOf = (re: RegExp) => origin.hits.filter((h) => re.test(h.path)).length;
+
+beforeAll(async () => {
+  fakes = await startFakes();
+  origin = await startFakeHlsOrigin({
+    best: { ...L, latencyMs: 5 }, alt: { ...L, latencyMs: 5 }, gone: { mode: 'dead404' }, gone2: { mode: 'dead404' }, hung: { ...L, mode: 'segHang' },
+  } as never);
+  const cfg = loadConfig({
+    MODE: 'live', JELLYFIN_URL: fakes.jfUrl, JELLYFIN_API_KEY: 'jf-api-key', SEERR_URL: fakes.seerrUrl, SEERR_API_KEY: 'seerr-key',
+    CACHE_DIR: mkdtempSync(join(tmpdir(), 'evsiu-liverelay-')), WEB_DIR: '/nonexistent',
+  });
+  // "x.origin.test" -> the fake HLS origin on loopback; everything else (the fake Jellyfin / Seerr) as usual
+  const realFetch = fetch;
+  const fetchImpl = ((input: unknown, init?: RequestInit) => {
+    const u = typeof input === 'string' ? input : input instanceof URL ? input.toString() : (input as Request).url;
+    const m = /^http:\/\/([a-z0-9]+)\.origin\.test(\/.*)?$/.exec(u);
+    if (!m) return realFetch(input as never, init);
+    // (the response must report the public URL: the relay builds the player's links from it)
+    return realFetch(`${origin.url}/${m[1]}${m[2] ?? ''}`, init).then((r) => (Object.defineProperty(r, 'url', { value: u }), r));
+  }) as typeof fetch;
+  ({ app, catalog } = (await buildApp(cfg, { fetchImpl })) as { app: FastifyInstance; catalog: NonNullable<Awaited<ReturnType<typeof buildApp>>['catalog']> });
+  await app.ready();
+  sid = (await app.inject({ method: 'POST', url: '/api/login', payload: { profileId: IDS.edison, pin: '1234' } })).json().session;
+});
+afterAll(async () => {
+  await app?.close();
+  await origin?.close();
+  await fakes?.close();
+});
+
+/** point the 'Desert 3' channel at these streams (best first) and open it like the tile press does */
+async function tune(streams: string[], name = 'Desert 3'): Promise<{ session: PlaybackSession; master: Awaited<ReturnType<FastifyInstance['inject']>> }> {
+  const urls = streams.map((s) => `http://${s}.origin.test/master.m3u8`);
+  catalog.liveDirect = () => urls[0];
+  catalog.liveAlts = () => urls.slice(1);
+  catalog.liveAvc = async () => urls[0];
+  const play = await app.inject({ method: 'POST', url: `/api/play/jf-${CHANNEL_IDS.desert3}`, headers: H(), payload: {} });
+  expect(play.statusCode).toBe(200);
+  const session = play.json() as PlaybackSession;
+  expect(session.url).toContain('/api/livehls/');
+  const master = await app.inject({ method: 'GET', url: session.url, headers: H() });
+  void name;
+  return { session, master };
+}
+const relayLinks = (text: string) => text.split('\n').filter((l) => l && !l.startsWith('#'));
+
+describe('live relay start-up (real BFF, fake origin)', () => {
+  it('one pass: the rendition playlist and the player\'s first segment are already in RAM when the player asks, so the origin sees each once', async () => {
+    origin.hits.length = 0;
+    const { master } = await tune(['best', 'alt']);
+    expect(master.statusCode).toBe(200);
+    const links = relayLinks(master.body);
+    expect(links).toHaveLength(2); // both renditions stay in the master: nothing is filtered out
+    const best = links[1]!; // the 4.5 Mbit rung is listed last
+    const variant = await app.inject({ method: 'GET', url: best });
+    expect(variant.statusCode).toBe(200);
+    expect(variant.body).toContain('#EXTINF');
+    const seg = relayLinks(variant.body);
+    expect(seg.length).toBeGreaterThan(4);
+    const first = await app.inject({ method: 'GET', url: seg[seg.length - 5]! }); // hls.js starts 5 behind the edge
+    expect(first.statusCode).toBe(200);
+    expect(first.rawPayload.length).toBe(20_000);
+    expect(hitsOf(/best\/master\.m3u8/)).toBe(1);
+    expect(hitsOf(/best\/v1\/index\.m3u8/)).toBe(1); // fetched once by the resolve, served to the player from memory
+    expect(hitsOf(/best\/v1\/seg\d+\.ts/)).toBeGreaterThanOrEqual(1);
+    const segPath = /best\/v1\/seg(\d+)\.ts/;
+    const firstSegHits = origin.hits.filter((h) => segPath.test(h.path));
+    // the segment the player asked for was fetched exactly once (by the resolve), not again for the player
+    const counts = new Map<string, number>();
+    for (const h of firstSegHits) counts.set(h.path, (counts.get(h.path) ?? 0) + 1);
+    expect(Math.max(...counts.values())).toBe(1);
+    expect(hitsOf(/alt\//)).toBe(0); // the second stream never started: the best answered inside its head start
+  });
+
+  it('a dead best stream (404) fails over at once, the alternative is remembered, and the next tune-in starts it directly', async () => {
+    origin.hits.length = 0;
+    const t0 = Date.now();
+    const { master } = await tune(['gone', 'alt']);
+    expect(master.statusCode).toBe(200);
+    expect(Date.now() - t0).toBeLessThan(2000); // fail-fast: not the 2.5 s stagger
+    expect(hitsOf(/gone\/master\.m3u8/)).toBe(1);
+    expect(hitsOf(/alt\/master\.m3u8/)).toBe(1);
+    const org = (app as unknown as { iptvOrg?: unknown }).iptvOrg;
+    expect(org).toBeUndefined(); // (the in-memory history is used here; persistence is covered in live-persist.test.ts)
+    origin.hits.length = 0;
+    const again = await tune(['gone', 'alt']);
+    expect(again.master.statusCode).toBe(200);
+    expect(hitsOf(/gone\//)).toBe(0); // marked failed: tried last, and the race was already won
+    expect(hitsOf(/alt\/master\.m3u8/)).toBe(1);
+  });
+
+  it('a stream whose playlists answer but whose segments never come is not chosen over one that delivers', async () => {
+    origin.hits.length = 0;
+    const t0 = Date.now();
+    const { master } = await tune(['hung', 'alt']);
+    expect(master.statusCode).toBe(200);
+    expect(Date.now() - t0).toBeLessThan(5000);
+    expect(master.body).toContain('#EXT-X-STREAM-INF');
+    // the player is sent to alt's renditions: its relay links decode to alt
+    const link = relayLinks(master.body)[0]!;
+    const up = Buffer.from(/\/livehls\/[^/]+\/([^/.]+)\./.exec(link)![1]!, 'base64url').toString();
+    expect(up).toContain('//alt.origin.test/');
+    // the silent segments cost that wait once: the next tune-in goes straight to the stream that delivers
+    const t1 = Date.now();
+    const again = await tune(['hung', 'alt']);
+    expect(again.master.statusCode).toBe(200);
+    expect(Date.now() - t1).toBeLessThan(500);
+  });
+
+  it('every stream gone: "not on air" (503, channel_unavailable) quickly, and the player\'s retries get it at once without new upstream requests', async () => {
+    origin.hits.length = 0;
+    const t0 = Date.now();
+    const { session, master } = await tune(['gone', 'gone2']);
+    expect(master.statusCode).toBe(503);
+    expect(master.json()).toMatchObject({ code: 'channel_unavailable' });
+    expect(Date.now() - t0).toBeLessThan(2000);
+    const before = origin.hits.length;
+    const retry = await app.inject({ method: 'GET', url: session.url });
+    expect(retry.statusCode).toBe(503);
+    expect(origin.hits.length).toBe(before);
+  });
+
+  it('prewarm: the guide asks, the channel is resolved ahead of the press, and the press then costs the origin nothing more; capped, and silent while anything plays', async () => {
+    const { LiveHistory } = await import('../../server/src/livestart');
+    const urls = ['best'].map((s) => `http://${s}.origin.test/master.m3u8`);
+    const stub = { history: new LiveHistory(), urlFor: () => urls[0], altsFor: () => [] as string[], avcUrlFor: async () => urls[0], noteHealthy: () => undefined };
+    (app as unknown as { iptvOrg?: unknown }).iptvOrg = stub;
+    try {
+      // no session, no warm
+      expect((await app.inject({ method: 'POST', url: '/api/live/warm', payload: { name: 'x' } })).statusCode).toBe(401);
+      // a relay request just happened (the previous tests): something is "playing", so the warm stays out of the way
+      const busy = await app.inject({ method: 'POST', url: '/api/live/warm', headers: H(), payload: { name: 'Desert 3' } });
+      expect(busy.json()).toMatchObject({ warmed: false, reason: 'playing' });
+      await new Promise((r) => setTimeout(r, 5100));
+      origin.hits.length = 0;
+      const r = await app.inject({ method: 'POST', url: '/api/live/warm', headers: H(), payload: { name: 'Desert 3' } });
+      expect(r.statusCode).toBe(202);
+      expect(r.json()).toMatchObject({ warmed: true, reason: 'started' });
+      // the same channel again at once: nothing new starts (one channel once per cooldown)
+      expect((await app.inject({ method: 'POST', url: '/api/live/warm', headers: H(), payload: { name: 'Desert 3' } })).json()).toMatchObject({ warmed: false, reason: 'cooldown' });
+      await new Promise((r2) => setTimeout(r2, 300));
+      expect(hitsOf(/best\/master\.m3u8/)).toBe(1);
+      expect(hitsOf(/best\/v1\/index\.m3u8/)).toBe(1);
+      // the press: the relay answers from what the warm resolved
+      origin.hits.length = 0;
+      catalog.liveDirect = () => urls[0];
+      catalog.liveAlts = () => [];
+      catalog.liveAvc = async () => urls[0];
+      const play = (await app.inject({ method: 'POST', url: `/api/play/jf-${CHANNEL_IDS.desert3}`, headers: H(), payload: {} })).json() as PlaybackSession;
+      const master = await app.inject({ method: 'GET', url: play.url });
+      expect(master.statusCode).toBe(200);
+      const variant = await app.inject({ method: 'GET', url: relayLinks(master.body)[1]! });
+      expect(variant.statusCode).toBe(200);
+      expect(hitsOf(/best\/master\.m3u8/)).toBe(0);
+      expect(hitsOf(/best\/v1\/index\.m3u8/)).toBe(0);
+    } finally {
+      delete (app as unknown as { iptvOrg?: unknown }).iptvOrg;
+    }
+  });
+
+  it('prewarm without the free-TV tuner configured does nothing', async () => {
+    origin.hits.length = 0;
+    const r = await app.inject({ method: 'POST', url: '/api/live/warm', headers: H(), payload: { name: 'Desert 3' } });
+    expect(r.statusCode).toBe(202);
+    expect(r.json()).toMatchObject({ warmed: false, reason: 'off' });
+    expect(origin.hits.length).toBe(0);
+  });
+});

@@ -1686,7 +1686,7 @@ export class LiveCatalog {
       burnedInSubtitles: !!o.burnInSubtitles && (src.TranscodingUrl ?? '').includes('SubtitleMethod=Encode'),
       headCached: !!head,
       audioChoice: audioChoice ? { index: audioChoice.index, reason: audioChoice.reason, mode: audioChoice.mode } : undefined,
-      ...(isLive ? { ephemeral: true, live: await liveP } : {}),
+      ...(isLive ? { ephemeral: true, live: await liveP, ...(liveUp && this.liveStartSafe?.(item.Name ?? '') ? { liveSafeStart: true } : {}) } : {}),
     };
   }
 
@@ -1704,6 +1704,8 @@ export class LiveCatalog {
   liveBad?: (name: string) => void;
   liveAvc?: (name: string) => Promise<string | undefined>;
   liveAlts?: (name: string) => string[];
+  /** the channel's best rendition was slow to its first segment last time (history): the player should start low and step up */
+  liveStartSafe?: (name: string) => boolean;
   liveHeaders?: (url: string) => Record<string, string> | undefined;
   /** play token → the live URL that actually answered (after a failover) */
   readonly liveChosen = new Map<string, string>();
