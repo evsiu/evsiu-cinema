@@ -143,3 +143,6 @@
 /* the hidden-results card: air between the text and its two buttons */
 .f1-veil p { margin: .5rem 0 1.3rem; line-height: 1.45; }
 .f1-veil .f1-veil-actions { display: flex; gap: 12px; justify-content: center; margin-top: 0; }
+.st-move { display: block; font-style: normal; font-size: .62rem; font-weight: 700; line-height: 1; margin-top: 2px; letter-spacing: .02em; }
+.st-move.up { color: #46d27a; }
+.st-move.down { color: #ff6b6b; }

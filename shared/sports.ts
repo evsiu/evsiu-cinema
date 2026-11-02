@@ -107,7 +107,7 @@ export interface Scoreboard {
 }
 
 export interface StandingColumn { key: string; label: string; title: string }
-export interface StandingRow { rank: number; team: SportSide; values: Record<string, string>; teamId?: string }
+export interface StandingRow { rank: number; team: SportSide; values: Record<string, string>; teamId?: string; /** places gained (+) or lost (-) in its group since the previous day's table */ move?: number }
 export interface StandingGroup { name: string; rows: StandingRow[] }
 export interface Standings { league: string; columns: StandingColumn[]; groups: StandingGroup[] }
 

@@ -512,7 +512,25 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.get<{ Querystring: { league?: string } }>(API.sportsStandings, async (req) => {
     const l = String(req.query.league ?? '');
     if (!leagueById(l)) throw new HttpError(400, 'Unknown league');
-    return sportsOk(req) ? espn.standings(l).catch(() => { throw new HttpError(502, 'Standings are unavailable right now'); }) : { league: l, columns: [], groups: [] };
+    if (!sportsOk(req)) return { league: l, columns: [], groups: [] };
+    const st = await espn.standings(l).catch(() => { throw new HttpError(502, 'Standings are unavailable right now'); });
+    try {
+      // movement since the previous day: one table per league is kept per day (kv 'stmove'), the one before it is what today's is compared with
+      type Snap = { day: string; ranks: Record<string, number>; prev?: Record<string, number> };
+      const today = new Date().toISOString().slice(0, 10);
+      const keyOf = (g: string, t: string) => `${g}|${t}`;
+      const now: Record<string, number> = {};
+      for (const g of st.groups) for (const r of g.rows) now[keyOf(g.name, r.team.name)] = r.rank;
+      const raw = catalog.state.kvAll('stmove').find((x) => x.key === l)?.value;
+      let snap: Snap | undefined = raw ? (JSON.parse(raw) as Snap) : undefined;
+      if (!snap || snap.day !== today) {
+        snap = { day: today, ranks: now, prev: snap?.ranks };
+        catalog.state.kvPut('stmove', l, JSON.stringify(snap));
+      }
+      const prev = snap.prev;
+      if (prev) return { ...st, groups: st.groups.map((g) => ({ ...g, rows: g.rows.map((r) => { const p0 = prev[keyOf(g.name, r.team.name)]; return p0 && p0 !== r.rank ? { ...r, move: p0 - r.rank } : r; }) })) };
+    } catch { /* movement is a nicety */ }
+    return st;
   });
   app.get<{ Querystring: { league?: string; id?: string } }>(API.sportsGame, async (req) => {
     const l = String(req.query.league ?? '');

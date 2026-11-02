@@ -220,7 +220,7 @@ export function StandingsView({ data, league, favs, toggle }: { data: Standings;
             const i = n++;
             return (
               <Focusable key={r.team.name} as="div" focusKey={`ST-${i}`} className={`st-grid st-row${fav ? ' fav' : ''}${r.rank <= 1 ? ' top' : ''}`} style={{ ['--cols' as string]: data.columns.length }} onEnter={() => (league.kind === 'match' && r.teamId ? nav(`/sports/team/${encodeURIComponent(league.id)}/${encodeURIComponent(r.teamId)}`) : toggle(r.team))} testId={`st-${r.teamId}`}>
-                <span className="st-rank">{r.rank}</span>
+                <span className="st-rank">{r.rank}{!!r.move && <em className={`st-move ${r.move > 0 ? 'up' : 'down'}`} aria-label={`${r.move > 0 ? 'up' : 'down'} ${Math.abs(r.move)}`}>{r.move > 0 ? '▲' : '▼'}{Math.abs(r.move)}</em>}</span>
                 <span className="st-team">
                   <Badge s={r.team} size={26} />
                   {r.team.name}
