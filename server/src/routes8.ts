@@ -313,6 +313,19 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     const admin = [...catalog.sessions.values()].find((x) => x.profile.isAdmin);
     if (admin) void runCatalogAudit(catalog, admin).then((r) => app.log.info({ audit: r.summary }, 'catalog audit')).catch(() => undefined);
   }, 5 * 60_000).unref();
+  // and once after every start, as soon as an admin is signed in: a new build's collections are read the same night, with the seasonal
+  // tiles' titles written to the log (what each holiday page shows, checkable without a screen)
+  let bootAudit = false;
+  setInterval(() => {
+    if (bootAudit || lastAudit()) return;
+    const admin = [...catalog.sessions.values()].find((x) => x.profile.isAdmin);
+    if (!admin) return;
+    bootAudit = true;
+    void runCatalogAudit(catalog, admin).then((r) => {
+      app.log.info({ audit: r.summary, thinSeasonal: r.thinSeasonal }, 'catalog audit (boot)');
+      for (const c of r.seasonal) app.log.info({ seasonal: c.id, day: c.day, n: c.titles, sample: c.sample.join(' | ') }, 'seasonal tile');
+    }).catch(() => undefined);
+  }, 60_000).unref();
   app.get('/api/admin/stack', async (req) => {
     const s = d.session(req);
     if (!s.profile.isAdmin) throw new HttpError(403, 'Admins only');

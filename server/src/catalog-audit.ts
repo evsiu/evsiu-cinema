@@ -1,7 +1,7 @@
 // Catalog audit: builds every top-level page (Movies, Shows, each streaming service) and every curated collection the way a
 // signed-in admin sees them, runs the shared page validator, and keeps the latest report: thin rows, repeats beyond the cap,
 // empty collections, pages that failed to build. Run on demand (/api/admin/catalog-audit) and nightly.
-import { COLLECTIONS } from '../../shared/catalog/collections';
+import { COLLECTIONS, sampleDayInWindow } from '../../shared/catalog/collections';
 import { SERVICES } from '../../shared/catalog/services';
 import { validatePage } from '../../shared/catalog/validate';
 import type { HomeData, ServicePage } from '../../shared/types';
@@ -13,6 +13,9 @@ export interface AuditReport {
   pages: { page: string; rows: number; titles: number; thinRows: string[]; problems: string[]; error?: string }[];
   collections: { id: string; titles: number }[];
   thinCollections: string[];
+  /** every seasonal / holiday collection read on a day inside its own window: what its tile page would show */
+  seasonal: { id: string; title: string; day: string; titles: number; sample: string[] }[];
+  thinSeasonal: string[];
   summary: string;
 }
 
@@ -48,11 +51,19 @@ export function runCatalogAudit(catalog: LiveCatalog, s: Session): Promise<Audit
       const r = await catalog.collectionRow(s, c.id, { limit: 120 }).catch(() => null);
       collections.push({ id: c.id, titles: r?.row?.items.length ?? 0 });
     }
+    const seasonal: AuditReport['seasonal'] = [];
+    const year = new Date().getFullYear();
+    for (const c of COLLECTIONS.filter((x) => x.window)) {
+      const day = sampleDayInWindow(c, year);
+      const r = await catalog.collectionRow(s, c.id, { limit: 60, date: new Date(`${day}T19:00:00Z`) }).catch(() => null);
+      seasonal.push({ id: c.id, title: c.title, day, titles: r?.row?.items.length ?? 0, sample: (r?.row?.items ?? []).slice(0, 14).map((i) => `${i.title.title} (${i.title.year || '?'})`) });
+    }
+    const thinSeasonal = seasonal.filter((c) => c.titles < 8).map((c) => `${c.id} (${c.titles})`);
     const thinCollections = collections.filter((c) => c.titles < 12).map((c) => `${c.id} (${c.titles})`);
     const bad = pages.filter((p) => p.error || p.problems.length).length;
     last = {
-      at: new Date().toISOString(), ms: Date.now() - t0, pages, collections, thinCollections,
-      summary: `${pages.length} pages (${bad} with problems), ${collections.length} collections (${thinCollections.length} under 12 titles)`,
+      at: new Date().toISOString(), ms: Date.now() - t0, pages, collections, thinCollections, seasonal, thinSeasonal,
+      summary: `${pages.length} pages (${bad} with problems), ${collections.length} collections (${thinCollections.length} under 12 titles), ${seasonal.length} seasonal (${thinSeasonal.length} under 8)`,
     };
     return last;
   })().finally(() => { running = null; });
