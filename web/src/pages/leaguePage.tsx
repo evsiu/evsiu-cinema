@@ -150,6 +150,7 @@ function LeagueBody({ league }: { league: League }) {
   const games = sb.data?.games ?? [];
   const todays = (date === today ? sb.data : todayBoard.data)?.games ?? [];
   const live = todays.filter((g) => g.state === 'in');
+  const [pill, setPill] = useState<null | 'live' | 'today'>(null);
   const now = useNow();
   // the hero's scoreboard: a followed team's live game, else the closest live game, else the next to start
   const feature = useMemo(() => {
@@ -220,10 +221,22 @@ function LeagueBody({ league }: { league: League }) {
           <h1>{league.name}</h1>
           {theme.tagline && <p>{theme.tagline}</p>}
           <div className="lg-chips">
-            {live.length > 0 && <span className="lg-pill live"><i className="sg-dot" /> {live.length} live now</span>}
-            {todays.length > 0 && <span className="lg-pill">{todays.length} {league.kind === 'field' ? 'events' : 'games'} today</span>}
+            {live.length > 0 && <Focusable className="lg-pill live" onEnter={() => setPill(pill === 'live' ? null : 'live')} testId="pill-live" selected={pill === 'live'} label={`${live.length} live now. Show which`}><i className="sg-dot" /> {live.length} live now</Focusable>}
+            {todays.length > 0 && <Focusable className="lg-pill" onEnter={() => setPill(pill === 'today' ? null : 'today')} testId="pill-today" selected={pill === 'today'} label={`${todays.length} ${league.kind === 'field' ? 'events' : 'games'} today. Show which`}>{todays.length} {league.kind === 'field' ? 'events' : 'games'} today</Focusable>}
             {streamable.length > 0 && <span className="lg-pill">{streamable.length} on your channels</span>}
           </div>
+          {pill && (
+            <ul className="lg-pill-list" data-testid="pill-list" aria-label={pill === 'live' ? 'Live now' : 'Today'}>
+              {(pill === 'live' ? live : todays).map((g) => (
+                <li key={g.id}>
+                  <Focusable as="div" className="lg-pl-row" onEnter={() => nav(`/sports/game/${encodeURIComponent(league.id)}/${encodeURIComponent(g.id)}`)} testId={`pill-game-${g.id}`} label={g.sides ? `${g.sides[0].name} versus ${g.sides[1].name}` : g.name}>
+                    <span className="lg-pl-t">{g.sides ? `${g.sides[0].short} · ${g.sides[1].short}` : g.name}</span>
+                    <span className={`lg-pl-s${g.state === 'in' ? ' live' : ''}`}>{g.state === 'in' ? (hide ? 'Live' : g.detail) : g.state === 'pre' ? new Date(g.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'Final'}</span>
+                  </Focusable>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
         {feature?.sides && league.kind === 'match' && (
           <Focusable as="div" className="lg-feature" onEnter={() => nav(`/sports/game/${encodeURIComponent(league.id)}/${encodeURIComponent(feature.id)}`)} testId="league-feature" label={`${feature.sides[0].name} versus ${feature.sides[1].name}`}>

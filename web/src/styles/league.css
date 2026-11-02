@@ -109,3 +109,10 @@
 .lg-chan-meta small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .65; }
 .lg-chan-live { position: absolute; top: .55rem; right: .7rem; font-style: normal; font-size: .62rem; font-weight: 800; letter-spacing: .06em; padding: .1rem .45rem; border-radius: 999px; background: #ff3b30; color: #fff; }
 @media (max-width: 640px) { .lg-chan-row { grid-template-columns: 1fr; } }
+
+/* the "N live now" / "N games today" chips open the list of which ones */
+button.lg-pill, .lg-pill[role], .lg-chips .lg-pill { cursor: pointer; }
+.lg-pill-list { list-style: none; margin: .7rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem; max-width: 60rem; }
+.lg-pl-row { display: flex; align-items: center; gap: .8rem; padding: .5rem .95rem; border-radius: 14px; background: rgba(255,255,255,.1); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); font-size: .9rem; font-weight: 600; cursor: pointer; }
+.lg-pl-s { font-variant-numeric: tabular-nums; opacity: .8; }
+.lg-pl-s.live { color: #ff6b61; opacity: 1; }
