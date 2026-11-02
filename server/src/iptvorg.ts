@@ -82,6 +82,8 @@ export function mergeExtra(base: IptvEntry[], extra: ReturnType<typeof parseM3u>
  */
 /** lower = tried first: a broadcaster's own origin, then ordinary CDNs, then links whose address carries a short-lived session (jmp2.uk Pluto redirects) */
 export function urlRank(u: string): number {
+  if (/^https?:\/\/(?:www\.)?bloomberg\.com\/media-manifest\/streams\/(?:phoenix-)?us\.m3u8/i.test(u)) return -20; // the US feed first (the regional Asia / EU / event feeds are often off air)
+  if (/^https?:\/\/(?:www\.)?bloomberg\.com\/media-manifest\/streams\/[a-z-]*event/i.test(u)) return -5;
   if (/^https?:\/\/(?:www\.)?bloomberg\.com\/media-manifest\//i.test(u)) return -10;
   if (/^https?:\/\/jmp2\.uk\//i.test(u)) return 10;
   return 0;

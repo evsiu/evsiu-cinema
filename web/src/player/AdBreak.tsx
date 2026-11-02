@@ -81,7 +81,17 @@ export function AdBreak({ ads, count, skippable, stop, until, kind, onDone, geo,
   const rect = b
     ? { left: fr.x + b.x * fr.w, top: fr.y + b.y * fr.h, width: b.w * fr.w, height: b.h * fr.h }
     : { left: 0, top: 0, width: dim.w, height: dim.h };
-  const boxed = !!b && dim.w > 0;
+  // a TV draws each <video> on its own hardware plane and has room for one that is visible: with the channel's picture still shown
+  // the ad had sound and no picture. So on a TV the channel's picture is hidden for the length of the break (it keeps playing
+  // underneath) and the ad takes the whole screen; the boxed window with the channel's own frame is for phones and computers.
+  const tv = typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv');
+  useEffect(() => {
+    if (!tv || !main) return;
+    const prev = main.style.visibility;
+    main.style.visibility = 'hidden';
+    return () => { main.style.visibility = prev; };
+  }, [tv, main]);
+  const boxed = !tv && !!b && dim.w > 0;
   return (
     <div ref={wrap} className={`ad-break${boxed ? ' boxed' : ''}`} data-testid="ad-break" data-boxed={boxed ? '1' : '0'} onClick={(e) => e.stopPropagation()}>
       <div ref={box} className="ad-stage" style={boxed ? rect : undefined}>

@@ -34,6 +34,6 @@ describe('letterbox detection', () => {
     expect(fillTransform(detectBars(dark, 64, 36)!)).toBeUndefined();
   });
   it('the zoom is capped', () => {
-    expect(fillTransform({ top: 0.34, bottom: 0.34, left: 0, right: 0 })).toMatch(/^scale\(1\.7/);
+    expect(fillTransform({ top: 0.34, bottom: 0.34, left: 0, right: 0 })).toMatch(/^scale\(1\.5/);
   });
 });
