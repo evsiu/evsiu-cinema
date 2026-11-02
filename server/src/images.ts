@@ -1,6 +1,6 @@
 // Image proxy + cache for TMDB and Jellyfin artwork.
 // - Only two strictly-parsed source formats are accepted (no arbitrary URLs → no SSRF):
-//     tmdb:<size>:/<file>.(jpg|png|svg|webp)        jf:<itemId>:<ImageType>:<tag>:<maxWidth>
+//     tmdb:<size>:/<file>.(jpg|png|svg|webp)        jf:<itemId>:<ImageType>:<tag>:<maxWidth>        rec:<itemId>:<seconds> (recstills.ts)
 // - `w` asks for an exact display width (snapped to 32 px so variants stay cacheable). TMDB: the smallest CDN size ≥ w;
 //   Jellyfin: fillWidth=w. The result is re-encoded to AVIF or WebP (by Accept) with sharp and cached on disk.
 // - A BlurHash of every original is computed once and attached to later API responses as an instant placeholder.
@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { availableParallelism } from 'node:os';
 import type { Config } from './config';
 import { envNum, Inflight, limiter, withTimeout } from './speed';
+import { parseRecSource, type RecStills } from './recstills';
 
 export interface ImageResult {
   body: Buffer;
@@ -169,7 +170,7 @@ export class ImageCache {
   private negative = new Map<string, { until: number; reason: ImageFailure }>();
   stats = { hits: 0, disk: 0, fetched: 0, passthrough: 0, encoded: 0, failed: 0, negativeHits: 0, retries: 0 };
 
-  constructor(private cfg: Config, private fetchImpl: typeof fetch = fetch, private authHeader?: () => string, private log: ImageLog = () => {}) {
+  constructor(private cfg: Config, private fetchImpl: typeof fetch = fetch, private authHeader?: () => string, private log: ImageLog = () => {}, private stills?: RecStills) {
     this.maxDiskBytes = (cfg.imageCacheMaxMb ?? 2048) * 1024 * 1024;
     this.ready = mkdir(cfg.cacheDir, { recursive: true })
       .then(() => this.scan())
@@ -216,6 +217,12 @@ export class ImageCache {
 
   /** the image, or why not (never throws, never waits longer than ~2 × the fetch timeout) */
   async get(src: string, opts: { w?: number; format?: ImageFormat; webpOk?: boolean } = {}): Promise<ImageAnswer | { failed: ImageFailure }> {
+    // a recording's still (ffmpeg frame, 640 px JPEG, cached by RecStills): no resize / re-encode here
+    const rec = parseRecSource(src);
+    if (rec) {
+      const jpg = this.stills ? await this.stills.get(rec.id, rec.durationSec).catch(() => null) : null;
+      return jpg ? { body: jpg, contentType: 'image/jpeg' } : { failed: this.stills ? 'upstream-error' : 'unsupported' };
+    }
     const w = snapWidth(opts.w);
     const fmt: ImageFormat = isLogoSrc(src) ? (opts.webpOk !== false && (opts.format === 'avif' || opts.format === 'webp') ? 'lwebp' : 'png') : opts.format === 'avif' && (w ?? 0) > AVIF_MAX_W && opts.webpOk !== false ? 'webp' : (opts.format ?? 'orig');
     const target = resolveImage(src, this.cfg, w);

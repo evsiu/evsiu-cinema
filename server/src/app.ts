@@ -12,6 +12,7 @@ import type { BrowseFilters, Rating, TitleKind } from '../../shared/types';
 import { HttpError, LiveCatalog, type PlayOptions, type Session } from './catalog';
 import { LoginGuard, Signer, TokenStore, loadSecret, signImageUrls, viaTunnel } from './security';
 import type { Config } from './config';
+import { RecStills } from './recstills';
 import { annotateBlurhash, ImageCache, imageSelfTest, pickFormat, type ImageSelfTest } from './images';
 import { ThroughputEstimator } from '../../shared/quality/smartstart';
 import type { PrewarmBody } from '../../shared/api';
@@ -271,7 +272,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       app.addHook('onReady', async () => org.start(() => org.register(cfg.jellyfinUrl, jf.authHeader(cfg.jellyfinApiKey)).catch((e) => app.log.warn(`iptv-org: Jellyfin registration failed: ${(e as Error).message}`))));
       app.addHook('onClose', async () => org.stop());
     }
-    previews = registerLive(app, cfg, catalog, new ImageCache(cfg, fetchImpl, () => jf.authHeader(cfg.jellyfinApiKey), (line) => app.log.warn(line)), fetchImpl, new Signer(loadSecret(cfg.cacheDir)), deps.janitorArrs, egress);
+    previews = registerLive(app, cfg, catalog, new ImageCache(cfg, fetchImpl, () => jf.authHeader(cfg.jellyfinApiKey), (line) => app.log.warn(line), new RecStills({ dir: join(cfg.cacheDir, 'recstills'), jellyfinUrl: cfg.jellyfinUrl, auth: () => jf.authHeader(cfg.jellyfinApiKey), log: (line) => app.log.warn(line) })), fetchImpl, new Signer(loadSecret(cfg.cacheDir)), deps.janitorArrs, egress);
   } else {
     app.all('/api/*', async (_req, reply) => reply.code(404).send({ error: 'MODE=mock: the browser runs MockSource; no live API' }));
   }

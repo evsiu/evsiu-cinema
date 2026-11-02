@@ -19,7 +19,7 @@ import type { LiveChannel, LiveInfo, LiveProgram, Recording, RecordingsData, Ser
 import { linkSportsToGuide } from '../../shared/live/guide';
 import type { SwrCache } from '../../shared/swr';
 import type { JellyfinAdapter } from './jellyfin';
-import { jfChannelLogo, jfImg } from './map';
+import { jfChannelLogo, jfImg, recStillImg } from './map';
 import { HttpError } from './errors';
 
 export interface LiveSession {
@@ -244,11 +244,12 @@ function recStatus(x?: string | null): Recording['status'] {
   return x === 'InProgress' ? 'recording' : x === 'Error' || x === 'Cancelled' ? 'failed' : 'completed';
 }
 
-function recordingFrom(r: BaseItemDto): Recording {
+export function recordingFrom(r: BaseItemDto): Recording {
   return {
     id: `jf-${r.Id}`, title: r.Name ?? '', episode: r.EpisodeTitle ?? undefined, channelId: r.ChannelId ? `jf-${r.ChannelId}` : '', channelName: r.ChannelName ?? '', start: r.StartDate ?? (r as { PremiereDate?: string }).PremiereDate ?? r.DateCreated ?? '', end: r.EndDate ?? r.StartDate ?? r.DateCreated ?? '',
     status: recStatus((r as { Status?: string }).Status ?? (r.IsLive ? 'InProgress' : 'Completed')), programId: (r as { ProgramId?: string }).ProgramId ?? undefined, seriesTimerId: r.SeriesTimerId ?? undefined,
-    image: jfImg(r.Id, 'Primary', r.ImageTags?.Primary, 640) ?? jfImg(r.Id, 'Thumb', r.ImageTags?.Thumb, 640) ?? jfImg(r.Id, 'Backdrop', r.BackdropImageTags?.[0], 640) ?? jfImg(r.SeriesId ?? undefined, 'Primary', r.SeriesPrimaryImageTag, 640) ?? jfImg(r.ChannelId ?? undefined, 'Primary', r.ChannelPrimaryImageTag, 640), progress: r.UserData?.PlayedPercentage ? r.UserData.PlayedPercentage / 100 : undefined,
+    image: jfImg(r.Id, 'Primary', r.ImageTags?.Primary, 640) ?? jfImg(r.Id, 'Thumb', r.ImageTags?.Thumb, 640) ?? jfImg(r.Id, 'Backdrop', r.BackdropImageTags?.[0], 640) ?? jfImg(r.SeriesId ?? undefined, 'Primary', r.SeriesPrimaryImageTag, 640) , channelLogo: jfChannelLogo(r.ChannelId ?? undefined, r.ChannelPrimaryImageTag), still: recStatus((r as { Status?: string }).Status ?? (r.IsLive ? 'InProgress' : 'Completed')) === 'completed' ? recStillImg(r.Id, r.RunTimeTicks ? r.RunTimeTicks / 1e7 : r.StartDate && r.EndDate ? (Date.parse(r.EndDate) - Date.parse(r.StartDate)) / 1000 : undefined) : undefined,
+    progress: r.UserData?.PlayedPercentage ? r.UserData.PlayedPercentage / 100 : undefined,
   };
 }
 

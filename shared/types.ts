@@ -673,7 +673,12 @@ export interface Recording {
   status: 'recording' | 'completed' | 'failed';
   programId?: string;
   seriesTimerId?: string;
+  /** Jellyfin's own picture, else the series art */
   image?: ImageRef;
+  /** the channel's logo (the designed fallback tile shows it on a neutral ground) */
+  channelLogo?: ImageRef;
+  /** a real frame cut from the finished recording (preferred over `image`) */
+  still?: ImageRef;
   /** seconds watched / total */
   progress?: number;
 }

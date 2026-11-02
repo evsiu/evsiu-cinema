@@ -500,7 +500,15 @@ function RecordingsView({ version, onChanged }: { version: number; onChanged: ()
             {data.recordings.map((r, i) => (
               <Focusable key={r.id} as="div" focusKey={`REC-${i}`} className="card land-card rec-card" onEnter={() => nav(`/play/${encodeURIComponent(r.id)}?restart=1`)} testId={`rec-${r.programId ?? r.id}`} label={`${r.title}, ${r.status === 'recording' ? 'recording now' : 'recorded'}`}>
                 <div className="card-art land">
-                  <Art image={r.image ?? proc(r.id, r.title, 'still')} w={400} />
+                  <div className="rec-tile" data-testid="rec-tile">
+                    {/* bottom layer: always there, so a missing / failed picture still leaves a designed tile (logo + title on a neutral ground) */}
+                    <div className="rec-fb">
+                      {r.channelLogo && <Art image={r.channelLogo} alt={r.channelName} className="rec-fb-logo" fb="none" w={200} />}
+                      <span className="rec-fb-title">{r.title}</span>
+                    </div>
+                    {r.image && <Art image={r.image} w={400} fb="none" className="rec-pic" />}
+                    {r.still && <Art image={r.still} w={400} fb="none" className="rec-pic" />}
+                  </div>
                   <div className="land-scrim" />
                   {r.status === 'recording' && <span className="live-pill rec">● REC</span>}
                 </div>

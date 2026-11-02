@@ -822,3 +822,11 @@ html.kbd .channel-tile.is-focused,
   font-size: 0.85rem;
   cursor: pointer;
 }
+
+/* ---------- Recording tiles: a real frame over a designed fallback (logo + title on a neutral ground) ---------- */
+.rec-tile { position: absolute; left: 0; top: 0; right: 0; bottom: 0; overflow: hidden; background: linear-gradient(135deg, #1b1e29, #0e0f14); }
+.rec-fb { position: absolute; left: 0; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0.8rem; text-align: center; }
+.rec-fb .rec-fb-logo { width: 38%; height: 38%; max-height: 4.5rem; object-fit: contain; background: transparent; margin-bottom: 0.5rem; }
+.rec-fb-title { color: var(--ink2); font-size: 0.9rem; line-height: 1.25; max-height: 2.5em; overflow: hidden; }
+.rec-tile .rec-pic { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+.rec-tile .art-loading, .rec-tile .art-empty { background: transparent; }
