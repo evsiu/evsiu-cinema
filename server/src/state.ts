@@ -39,6 +39,7 @@ CREATE INDEX IF NOT EXISTS audit_at ON audit(at);
 DROP TABLE IF EXISTS app_pins;
 CREATE TABLE IF NOT EXISTS totp (profile TEXT PRIMARY KEY, secret_enc TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, last_step INTEGER);
 CREATE TABLE IF NOT EXISTS live_favs (profile TEXT NOT NULL, key TEXT NOT NULL, name TEXT, at INTEGER NOT NULL, PRIMARY KEY (profile, key));
+CREATE TABLE IF NOT EXISTS profile_settings (profile TEXT PRIMARY KEY, json TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS kv_cache (ns TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (ns, key));
 `;
 
@@ -176,6 +177,14 @@ export class StateDb {
   setLiveFav(profile: string, key: string, name: string, on: boolean, at = Date.now()): void {
     if (on) this.db.prepare('INSERT INTO live_favs (profile, key, name, at) VALUES (?, ?, ?, ?) ON CONFLICT(profile, key) DO UPDATE SET name = excluded.name').run(profile, key, name, at);
     else this.db.prepare('DELETE FROM live_favs WHERE profile = ? AND key = ?').run(profile, key);
+  }
+  /** a profile's synced settings (a JSON object the web app owns; the route validates its shape and size) */
+  getSettings(profile: string): { json: string; at: number } | null {
+    const r = this.db.prepare('SELECT json, at FROM profile_settings WHERE profile = ?').get(profile) as Rec | undefined;
+    return r ? { json: String(r.json), at: Number(r.at) } : null;
+  }
+  putSettings(profile: string, json: string, at = Date.now()): void {
+    this.db.prepare('INSERT INTO profile_settings (profile, json, at) VALUES (?, ?, ?) ON CONFLICT(profile) DO UPDATE SET json = excluded.json, at = excluded.at').run(profile, json, at);
   }
   /** every row of a kv_cache namespace */
   kvAll(ns: string): { key: string; value: string; at: number }[] {

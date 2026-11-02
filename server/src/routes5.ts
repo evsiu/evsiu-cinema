@@ -106,6 +106,26 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
     return catalog.hint(s, req.body.titleId, req.body.episodeId).catch(() => ({ state: 'error' }));
   });
 
+  // ---------- per-profile settings (durable across browsers/devices; localStorage stays the client's cache) ----------
+  app.get(API.settings, async (req) => {
+    const s = session(req);
+    const r = state.getSettings(s.userId);
+    let settings: Record<string, unknown> | null = null;
+    try { settings = r ? (JSON.parse(r.json) as Record<string, unknown>) : null; } catch { settings = null; }
+    return { settings, at: r?.at ?? 0 };
+  });
+  app.put<{ Body: { settings?: unknown } }>(API.settings, async (req) => {
+    const s = session(req);
+    limit('request', s.userId);
+    const v = req.body?.settings;
+    if (!v || typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, 'settings must be an object');
+    const json = JSON.stringify(v);
+    if (json.length > 64_000) throw new HttpError(413, 'settings too large');
+    const at = Date.now();
+    state.putSettings(s.userId, json, at);
+    return { ok: true, at };
+  });
+
   // ---------- Live TV ----------
   app.post<{ Body: { channelId: string; on: boolean } }>(API.liveFavorite, async (req) => {
     const s = session(req);

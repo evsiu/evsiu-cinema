@@ -70,6 +70,9 @@ export class LiveSource implements CinemaSource {
   onSignedOut: (() => void) | null = null;
   /** round 11: the signed-in profile changed elsewhere (another device picked a new picture): the app re-renders it */
   onProfileChanged: ((p: Profile) => void) | null = null;
+  /** settings adopted from the BFF (another browser/device saved newer ones) */
+  onSettingsChanged: ((s: Settings) => void) | null = null;
+  private settingsPush: ReturnType<typeof setTimeout> | null = null;
 
   /**
    * Sign the same profile in again after a 401 `session_ended`: silently for a profile without a PIN / password,
@@ -226,6 +229,7 @@ export class LiveSource implements CinemaSource {
     save('live.session', r.session);
     save('live.profile', r.profile);
     this.startNotificationSync();
+    void this.syncSettings();
     return r.profile;
   }
 
@@ -747,7 +751,32 @@ export class LiveSource implements CinemaSource {
     return { ...DEFAULT_SETTINGS, ...saved };
   }
   saveSettings(s: Settings): void {
+    const at = Date.now();
     save(this.key('settings'), s);
+    save(this.key('settings.at'), at);
+    if (!this.session) return;
+    // write through, debounced: sliders and toggles save on every change
+    if (this.settingsPush) clearTimeout(this.settingsPush);
+    this.settingsPush = setTimeout(() => {
+      this.settingsPush = null;
+      void this.call(API.settings, { method: 'PUT', body: JSON.stringify({ settings: s }), background: true }).catch(() => undefined);
+    }, 600);
+  }
+  /** per-profile settings live on the BFF (durable across browsers and devices); localStorage is the cache. Newest write wins. */
+  async syncSettings(): Promise<void> {
+    if (!this.session) return;
+    const r = await this.call<{ settings: Partial<Settings> | null; at: number }>(API.settings, { background: true }).catch(() => null);
+    if (!r) return;
+    const localAt = load<number>(this.key('settings.at'), 0);
+    if (r.settings && r.at > localAt) {
+      const merged = { ...this.getSettings(), ...r.settings } as Settings;
+      save(this.key('settings'), merged);
+      save(this.key('settings.at'), r.at);
+      this.onSettingsChanged?.(merged);
+    } else if (!r.settings || localAt > r.at) {
+      const mine = load<Partial<Settings> | null>(this.key('settings'), null);
+      if (mine && Object.keys(mine).length) void this.call(API.settings, { method: 'PUT', body: JSON.stringify({ settings: mine }), background: true }).catch(() => undefined);
+    }
   }
   notifications(): AppNotification[] {
     return load<AppNotification[]>(this.key('notifications'), []);

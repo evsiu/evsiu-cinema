@@ -61,6 +61,7 @@ export const API = {
   ledgerExport: '/api/ledger/export',
   ledgerImport: '/api/ledger/import',
   liveFavorite: '/api/live/favorite',
+  settings: '/api/settings',
   liveRecord: '/api/live/record',
   liveRecording: (id: string) => `/api/live/recording/${encodeURIComponent(id)}`,
   liveTimer: (id: string) => `/api/live/timer/${encodeURIComponent(id)}`,

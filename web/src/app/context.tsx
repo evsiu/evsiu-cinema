@@ -84,6 +84,13 @@ export function AppProvider({ source, children }: { source: CinemaSource; childr
     s.onProfileChanged = (p) => setProfileState(p);
     return () => void (s.onProfileChanged = null);
   }, [source]);
+  useEffect(() => {
+    const s = source as CinemaSource & { onSettingsChanged?: ((x: Settings) => void) | null; syncSettings?: () => Promise<void> };
+    if (!('onSettingsChanged' in s)) return;
+    s.onSettingsChanged = (x) => setSettingsState(x);
+    void s.syncSettings?.();
+    return () => void (s.onSettingsChanged = null);
+  }, [source, profile?.id]);
   const setSettings = useCallback(
     (s: Settings) => {
       source.saveSettings(s);
