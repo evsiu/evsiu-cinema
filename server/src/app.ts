@@ -1115,7 +1115,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         const cu = allowedUpstream(cand);
         if (!cu) continue;
         try {
-          const r = await get(cu, order.length > 1 ? 8_000 : 15_000);
+          const r = await get(cu, order.length > 1 ? (cand === order[order.length - 1] ? 10_000 : 4_500) : 15_000);
           if (r.ok) {
             up = r;
             catalog.liveChosen.set(req.params.tok, cand);
