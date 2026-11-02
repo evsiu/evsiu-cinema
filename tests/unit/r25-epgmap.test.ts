@@ -54,15 +54,8 @@ describe('long upstream urls', () => {
   });
 });
 
-import { indexTvLogos, logoScore } from '../../server/src/iptvorg';
+import { indexTvLogos } from '../../server/src/iptvorg';
 describe('logo choice', () => {
-  it('prefers a wide transparent wordmark over a square tile', () => {
-    const wide = { channel: 'Y', url: 'a', width: 512, height: 193, format: 'PNG', tags: [] as string[] };
-    const tile = { channel: 'Y', url: 'b', width: 376, height: 288, format: 'PNG', tags: [] as string[] };
-    expect(logoScore(wide)).toBeGreaterThan(logoScore(tile));
-    expect(logoScore({ ...tile, format: 'JPEG' })).toBeLessThan(logoScore(tile));
-    expect(logoScore({ ...wide, format: 'SVG' })).toBeLessThan(logoScore(tile));
-  });
   it('indexes tv-logos by normalised name', () => {
     const m = indexTvLogos(['countries/united-states/yahoo-finance-us.png', 'countries/united-kingdom/bbc-news-uk.png', 'misc/vod/x.png']);
     expect(m.get('yahoofinance')).toContain('yahoo-finance-us.png');

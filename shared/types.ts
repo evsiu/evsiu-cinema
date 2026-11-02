@@ -647,6 +647,11 @@ export interface LiveChannel {
   name: string;
   logoSeed: string;
   logo?: ImageRef;
+  /** the logo's real pixel size and the tile ground chosen for it (shared/logo.ts); absent until the logo has been cached and measured */
+  logoW?: number;
+  logoH?: number;
+  logoBg?: string;
+  logoBg2?: string;
   /** where it comes from: an antenna through the HDHomeRun, or a free streaming (FAST) playlist */
   source?: 'antenna' | 'streaming' | 'iptv';
   favorite?: boolean;

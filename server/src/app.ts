@@ -629,7 +629,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const hit = liveBody.get(key);
     if (hit && hit.ref === g && Date.now() - hit.at < 30_000) return reply.type('application/json; charset=utf-8').send(hit.body);
     const org = (app as unknown as { iptvOrg?: IptvOrg }).iptvOrg;
-    const grouped = org ? g.map((c) => { const grp = org.groupOf(c.name); return grp ? { ...c, group: grp } : c; }) : g;
+    const grouped = org ? g.map((c) => { const grp = org.groupOf(c.name); const lm = org.logoMetaFor(c.name); return grp || lm ? { ...c, ...(grp ? { group: grp } : {}), ...lm } : c; }) : g;
     const out = sportsOnly ? sportsOnlyGuide(grouped) : grouped;
     const body = JSON.stringify(out);
     if (liveBody.size >= 32) liveBody.delete(liveBody.keys().next().value as string);

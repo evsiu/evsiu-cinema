@@ -11,6 +11,12 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fetchGuide, GuideMerger, normName, type EpgChannelRef } from './epgmap';
+import { bestRaster, logoIsWeak, pickBestLogo, probeLogo, type LogoMeta } from './logopick';
+
+type LogoSharp = typeof import('sharp').default;
+let logoSharp: Promise<LogoSharp | null> | undefined;
+/** sharp, loaded on first use (the BFF already depends on it for artwork); null if its native binary is missing */
+const loadLogoSharp = (): Promise<LogoSharp | null> => (logoSharp ??= import('sharp').then((m) => (m.default ?? m) as unknown as LogoSharp).catch(() => null));
 
 export interface IptvConfig {
   enabled: boolean;
@@ -134,24 +140,6 @@ export interface IptvStreamRow { channel: string | null; feed?: string | null; t
 export interface IptvFeedRow { channel: string; id: string; is_main?: boolean; languages?: string[] }
 export interface IptvLogoRow { channel: string; url: string; in_use?: boolean; tags?: string[]; width?: number; height?: number; format?: string | null }
 
-/** how good a logo is for a dark, transparent-friendly overlay: wide wordmarks, real transparency, big, not a JPEG tile */
-export function logoScore(l: IptvLogoRow): number {
-  let sc = l.in_use === false ? -50 : 0;
-  const f = (l.format ?? '').toUpperCase();
-  if (f === 'JPEG' || f === 'GIF') sc -= 40; // a solid background
-  if (f === 'SVG') sc -= 100; // dropped by the logo cache (Jellyfin can't take them)
-  if (f === 'PNG' || f === 'WEBP') sc += 10;
-  const t = l.tags ?? [];
-  if (t.includes('transparent')) sc += 30;
-  if (t.includes('horizontal')) sc += 15;
-  if (t.includes('color') || t.includes('white')) sc += 5;
-  if (t.includes('vertical')) sc -= 15;
-  const r = l.width && l.height ? l.width / l.height : 0;
-  if (r) sc += r >= 1.6 && r <= 5 ? 20 : r >= 1.2 ? 5 : -10; // wordmark proportions beat squares
-  sc += Math.min(10, Math.round((l.width ?? 0) / 100));
-  return sc;
-}
-
 /** index of the tv-logo/tv-logos repository (transparent PNG per channel): normalised name -> raw url */
 export function indexTvLogos(paths: string[]): Map<string, string> {
   const m = new Map<string, string>();
@@ -167,7 +155,7 @@ export function indexTvLogos(paths: string[]): Map<string, string> {
   return m;
 }
 
-export interface IptvEntry { id: string; name: string; group: string; country: string; url: string; quality: number; logo?: string; /** other streams of the same channel, tried when `url` is dead */ alts?: string[] }
+export interface IptvEntry { id: string; name: string; group: string; country: string; url: string; quality: number; logo?: string; /** best raster stand-in when `logo` is a vector that cannot be rendered */ logoAlt?: string; /** false: `logo` is already as good as a curated tv-logos PNG, so that never replaces it */ logoWeak?: boolean; /** other streams of the same channel, tried when `url` is dead */ alts?: string[] }
 
 const QUALITY_RANK = (q?: string | null) => {
   const n = Number(/^(\d{3,4})/.exec(q ?? '')?.[1] ?? 0);
@@ -221,12 +209,8 @@ export function applyPinned(pool: IptvEntry[], hdrs: HostHeaders, pinned = PINNE
 }
 
 export function selectChannels(channels: IptvChannelRow[], streams: IptvStreamRow[], feeds: IptvFeedRow[], logos: IptvLogoRow[], cfg: Pick<IptvConfig, 'countries' | 'languages' | 'excludeCategories' | 'maxChannels'>, hostHdrs?: HostHeaders): IptvEntry[] {
-  const logoOf = new Map<string, string>();
-  const bestLogo = new Map<string, number>();
-  for (const l of logos) {
-    const sc = logoScore(l);
-    if (!bestLogo.has(l.channel) || sc > bestLogo.get(l.channel)!) { bestLogo.set(l.channel, sc); logoOf.set(l.channel, l.url); }
-  }
+  const logosOf = new Map<string, IptvLogoRow[]>();
+  for (const l of logos) { const a = logosOf.get(l.channel); if (a) a.push(l); else logosOf.set(l.channel, [l]); }
   const langsOf = new Map<string, Set<string>>();
   for (const f of feeds) for (const l of f.languages ?? []) langsOf.set(f.channel, (langsOf.get(f.channel) ?? new Set()).add(l.toLowerCase()));
   // every usable stream per channel, best first (higher quality, https before http): the first that answers is published
@@ -263,7 +247,10 @@ export function selectChannels(channels: IptvChannelRow[], streams: IptvStreamRo
     const s = list?.[0];
     if (!list || !s) continue;
     const group = titleCase(GROUP_ORDER.find((g) => cats.includes(g)) ?? 'general');
-    out.push({ id: c.id, name: c.name, group, country: c.country, url: s.url, quality: QUALITY_RANK(s.quality), logo: logoOf.get(c.id), ...(list.length > 1 ? { alts: list.slice(1).map((x) => x.url) } : {}) });
+    const rows = logosOf.get(c.id) ?? [];
+    const lg = pickBestLogo(rows);
+    const alt = lg && /svg/i.test(lg.format ?? '') ? bestRaster(rows)?.url : undefined;
+    out.push({ id: c.id, name: c.name, group, country: c.country, url: s.url, quality: QUALITY_RANK(s.quality), ...(lg ? { logo: lg.url, logoWeak: logoIsWeak(lg), ...(alt ? { logoAlt: alt } : {}) } : {}), ...(list.length > 1 ? { alts: list.slice(1).map((x) => x.url) } : {}) });
   }
   // best first (HD before SD), stable by name, then trim
   return limitChannels(out.sort((a, b) => b.quality - a.quality || a.name.localeCompare(b.name)), cfg.maxChannels);
@@ -434,45 +421,115 @@ export class IptvOrg {
   // Channel logos live on third-party hosts (Wikimedia answers 429 to hundreds of hotlinks per guide refresh, and Jellyfin
   // refuses SVGs). So the playlist points at our own cache: each logo is fetched once, politely, and served from disk.
   private logoSrc = new Map<string, string>();
+  /** id -> the best raster picture of the same channel, tried when the vector (SVG) cannot be rendered */
+  private logoAlt = new Map<string, string>();
   private logoMiss = new Map<string, number>();
   private logoQ: Promise<unknown> = Promise.resolve();
-  private proxyLogo(u: string): string | undefined {
-    if (!/^https?:\/\//i.test(u) || /\.svg(\?|$)/i.test(u)) return undefined;
+  private proxyLogo(u: string, alt?: string): string | undefined {
+    if (!/^https?:\/\//i.test(u)) return undefined;
     const h = createHash('sha1').update(u).digest('hex').slice(0, 16);
     this.logoSrc.set(h, u);
+    if (alt && alt !== u) this.logoAlt.set(h, alt); else this.logoAlt.delete(h);
     return `${this.cfg.selfUrl}/iptv/logo/${h}?k=${this.key()}`;
   }
-  /** cached logo bytes, or null (unknown id, upstream refused, or recently failed: retried after an hour) */
+  /**
+   * cached logo bytes, or null (unknown id, upstream refused, or recently failed: retried after an hour). A vector logo (SVG) is
+   * rendered once to a 1024-px-wide PNG here (Jellyfin refuses SVG, and the browser must never be handed script-capable markup);
+   * if that is impossible the channel's best raster logo is used instead. The first time a logo is cached it is also measured
+   * (real pixel size + tile ground, see logoMetaFor).
+   */
   async logo(id: string): Promise<{ type: string; body: Buffer } | null> {
     if (!/^[0-9a-f]{16}$/.test(id)) return null;
     const file = join(this.dir, 'logos', id);
-    try { return { type: readFileSync(`${file}.type`, 'utf8'), body: readFileSync(file) }; } catch { /* not cached yet */ }
+    try {
+      const hit = { type: readFileSync(`${file}.type`, 'utf8'), body: readFileSync(file) };
+      if (!this.logoMeta.has(id)) void this.measureLogo(id, hit.body);
+      return hit;
+    } catch { /* not cached yet */ }
     const src = this.logoSrc.get(id) ?? this.loadLogoIndex().get(id);
     if (!src || (this.logoMiss.get(id) ?? 0) > Date.now()) return null;
-    try {
-      // one at a time, with a gap: that's what keeps Wikimedia and friends from answering 429
-      const turn = this.logoQ.then(() => new Promise<void>((res) => setTimeout(res, 250)));
-      this.logoQ = turn.catch(() => undefined);
-      await turn;
-      const r = await this.fetchImpl(src, { signal: AbortSignal.timeout(15_000), headers: { 'user-agent': 'evsiu-cinema/1.0 (self-hosted media front end; logo cache)' } });
-      const type = r.headers.get('content-type')?.split(';')[0] ?? '';
-      if (!r.ok || !type.startsWith('image/') || type.includes('svg')) throw new Error(`HTTP ${r.status} ${type}`);
-      const body = Buffer.from(await r.arrayBuffer());
-      mkdirSync(join(this.dir, 'logos'), { recursive: true });
-      writeFileSync(file, body);
-      writeFileSync(`${file}.type`, type);
-      return { type, body };
-    } catch (e) {
-      this.logoMiss.set(id, Date.now() + 3600_000);
-      this.log(`iptv: logo ${src}: ${(e as Error).message}`);
-      return null;
+    const alt = this.logoAlt.get(id) ?? this.loadLogoAlt().get(id);
+    for (const u of alt && alt !== src ? [src, alt] : [src]) {
+      try {
+        const got = await this.fetchLogo(u);
+        mkdirSync(join(this.dir, 'logos'), { recursive: true });
+        writeFileSync(file, got.body);
+        writeFileSync(`${file}.type`, got.type);
+        await this.measureLogo(id, got.body);
+        return got;
+      } catch (e) {
+        this.log(`iptv: logo ${u}: ${(e as Error).message}`);
+      }
     }
+    this.logoMiss.set(id, Date.now() + 3600_000);
+    return null;
+  }
+  private async fetchLogo(src: string): Promise<{ type: string; body: Buffer }> {
+    // one at a time, with a gap: that's what keeps Wikimedia and friends from answering 429
+    const turn = this.logoQ.then(() => new Promise<void>((res) => setTimeout(res, 250)));
+    this.logoQ = turn.catch(() => undefined);
+    await turn;
+    const r = await this.fetchImpl(src, { signal: AbortSignal.timeout(15_000), headers: { 'user-agent': 'evsiu-cinema/1.0 (self-hosted media front end; logo cache)' } });
+    const type = r.headers.get('content-type')?.split(';')[0] ?? '';
+    if (!r.ok || !type.startsWith('image/')) throw new Error(`HTTP ${r.status} ${type}`);
+    const body = Buffer.from(await r.arrayBuffer());
+    if (!type.includes('svg')) return { type, body };
+    const sharp = await loadLogoSharp();
+    if (!sharp) throw new Error('SVG logo and no renderer');
+    const m = await sharp(body, { failOn: 'none' }).metadata();
+    const w = Math.max(1, m.width ?? 512);
+    // density scales the vector so its width lands near 1024 px (never above 2400 dpi: a runaway viewBox stays bounded)
+    const png = await sharp(body, { failOn: 'none', density: Math.min(2400, Math.max(72, Math.round((72 * 1024) / w))), limitInputPixels: 64e6 }).resize({ width: 1024, withoutEnlargement: false }).png({ compressionLevel: 9 }).toBuffer();
+    return { type: 'image/png', body: png };
+  }
+
+  // ---- what we know about each cached logo: real pixel size + the tile ground (computed once, kept beside the file) ----
+  private logoMeta = new Map<string, LogoMeta | null>();
+  private measuring = new Set<string>();
+  private async measureLogo(id: string, body: Buffer): Promise<void> {
+    if (this.logoMeta.has(id) || this.measuring.has(id)) return;
+    this.measuring.add(id);
+    try {
+      const file = join(this.dir, 'logos', `${id}.meta.json`);
+      try { this.logoMeta.set(id, JSON.parse(readFileSync(file, 'utf8')) as LogoMeta); return; } catch { /* not measured yet */ }
+      const sharp = await loadLogoSharp();
+      const m = sharp ? await probeLogo(body, sharp) : null;
+      this.logoMeta.set(id, m);
+      if (m) writeFileSync(file, JSON.stringify(m));
+    } catch { /* optional: the guide falls back to its neutral ground */ } finally { this.measuring.delete(id); }
+  }
+  /** channel name -> the id of its cached logo, read from the published playlist */
+  private logoIds?: { src: string; map: Map<string, string> };
+  /** a channel's logo size + ground, from the cache. Answers from memory; a logo cached before measuring existed is measured in the background (the next guide load has it). */
+  logoMetaFor(name: string): { logoW: number; logoH: number; logoBg: string; logoBg2: string } | undefined {
+    if (this.logoIds?.src !== this.m3u) {
+      const map = new Map<string, string>();
+      for (const m of this.m3u.matchAll(/tvg-logo="[^"]*\/iptv\/logo\/([0-9a-f]{16})\?[^"]*"[^\n]*?group-title="[^"]*",([^\n]*)/g)) map.set(m[2]!.trim().toLowerCase(), m[1]!);
+      this.logoIds = { src: this.m3u, map };
+    }
+    const id = this.logoIds.map.get(name.trim().toLowerCase());
+    if (!id) return undefined;
+    let m = this.logoMeta.get(id);
+    if (m === undefined) {
+      const file = join(this.dir, 'logos', id);
+      try { m = JSON.parse(readFileSync(`${file}.meta.json`, 'utf8')) as LogoMeta; this.logoMeta.set(id, m); } catch {
+        try { void this.measureLogo(id, readFileSync(file)); } catch { /* not cached yet */ }
+        return undefined;
+      }
+    }
+    return m ? { logoW: m.logoW, logoH: m.logoH, logoBg: m.logoBg, logoBg2: m.logoBg2 } : undefined;
   }
   private loadLogoIndex(): Map<string, string> {
     if (this.logoSrc.size === 0) {
       try { for (const [k, v] of Object.entries(JSON.parse(readFileSync(join(this.dir, 'logos.json'), 'utf8')) as Record<string, string>)) this.logoSrc.set(k, v); } catch { /* none yet */ }
     }
     return this.logoSrc;
+  }
+  private loadLogoAlt(): Map<string, string> {
+    if (this.logoAlt.size === 0) {
+      try { for (const [k, v] of Object.entries(JSON.parse(readFileSync(join(this.dir, 'logos-alt.json'), 'utf8')) as Record<string, string>)) this.logoAlt.set(k, v); } catch { /* none yet */ }
+    }
+    return this.logoAlt;
   }
 
   private async json<T>(name: string): Promise<T> {
@@ -499,12 +556,13 @@ export class IptvOrg {
         } catch (e) { this.log(`iptv: extra playlist ${u}: ${(e as Error).message}`); }
       }
       pool = mergeSameId(applyPinned(pool, this.hostHdrs));
-      // curated transparent logos (tv-logo/tv-logos) replace the database's pick where the channel is known there
+      // curated transparent logos (tv-logo/tv-logos, ~512 px PNG) replace the database's pick only where that pick is weak (none, JPEG, or a small raster):
+      // they used to replace it unconditionally, which swapped CNN's 960-px logo for a 512-px one
       try {
         const tree = (await (await this.fetchImpl('https://api.github.com/repos/tv-logo/tv-logos/git/trees/main?recursive=1', { signal: AbortSignal.timeout(30_000), headers: { 'user-agent': 'evsiu-cinema' } })).json()) as { tree?: { path: string }[] };
         const idx = indexTvLogos((tree.tree ?? []).map((x) => x.path));
         let swapped = 0;
-        pool = pool.map((e) => { const u = idx.get(normName(e.name)); if (u && u !== e.logo) { swapped++; return { ...e, logo: u }; } return e; });
+        pool = pool.map((e) => { const u = idx.get(normName(e.name)); if (u && u !== e.logo && (!e.logo || e.logoWeak !== false)) { swapped++; return { ...e, logo: u, logoAlt: undefined, logoWeak: false }; } return e; });
         this.log(`iptv: tv-logos index ${idx.size} names, ${swapped} channel logos swapped`);
       } catch (e) { this.log(`iptv: tv-logos index unavailable: ${(e as Error).message}`); }
       // ids can repeat across sources; probe by url
@@ -539,11 +597,12 @@ export class IptvOrg {
       );
       if (live.length === 0 && this.m3u) throw new Error('no stream answered; keeping the previous playlist');
       this.altMap = new Map(live.filter((e) => e.alts?.length).map((e) => [e.name.trim().toLowerCase(), e.alts!]));
-      this.m3u = buildM3u(live.map((e) => ({ ...e, logo: e.logo ? this.proxyLogo(e.logo) : undefined })));
+      this.m3u = buildM3u(live.map((e) => ({ ...e, logo: e.logo ? this.proxyLogo(e.logo, e.logoAlt) : undefined })));
       mkdirSync(this.dir, { recursive: true });
       writeFileSync(join(this.dir, 'playlist.m3u'), this.m3u);
       writeFileSync(join(this.dir, 'headers.json'), JSON.stringify([...this.hostHdrs]));
       writeFileSync(join(this.dir, 'logos.json'), JSON.stringify(Object.fromEntries(this.logoSrc)));
+      writeFileSync(join(this.dir, 'logos-alt.json'), JSON.stringify(Object.fromEntries(this.logoAlt)));
       this.st = { ...this.st, channels: live.length, candidates: pool.length, refreshedAt: Date.now(), error: undefined };
       this.log(`iptv-org: ${live.length} live of ${pool.length} candidates`);
     } catch (e) {

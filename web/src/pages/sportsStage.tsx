@@ -3,7 +3,7 @@
 // OK plays it full screen. One preview stream at most on a TV (the same decoder budget as the time rail below).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChannelLogo } from '../components/ChannelLogo';
+import { ChannelLogo, logoMetaOf } from '../components/ChannelLogo';
 import { Icon } from '../components/Icon';
 import { PreviewVideo, isTvLayout, usePreviewBudget, usePreviewSessions } from '../components/livePreviews';
 import { proc } from '../art/procedural';
@@ -77,7 +77,7 @@ export function LiveStage({ items, hide }: { items: StageItem[]; hide: boolean }
       </FocusSection>
       <div className="s4-stage-view">
         <div className="s4-stage-pic" data-testid="stage-pic">
-          {logo && <ChannelLogo image={logo} seed={cur.channel!.id} className="s4-stage-logo" />}
+          {logo && <ChannelLogo image={logo} seed={cur.channel!.id} meta={cur.channel ? logoMetaOf(cur.channel) : undefined} className="s4-stage-logo" />}
           {session && <PreviewVideo key={session.url} session={session} />}
           <span className="tl-badge live s4-stage-live"><i />LIVE</span>
           {!cur.channel && <span className="s4-stage-nofeed">None of your channels carries this game</span>}

@@ -3,7 +3,7 @@
 import { memo, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
-import { ChannelLogo } from '../components/ChannelLogo';
+import { ChannelLogo, logoMetaOf } from '../components/ChannelLogo';
 import { SlideRow } from '../components/SlideRow';
 import { proc } from '../art/procedural';
 import { Focusable, FocusSection } from '../nav/spatial';
@@ -119,7 +119,7 @@ export function ChannelChips({ league, items, onAir }: { league: League; items: 
             const p = onAir(c);
             return (
               <Focusable key={c.id} as="div" focusKey={`LG-CH-${i}`} className={`s4-chan${p ? ' on' : ''}`} onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} testId={`lg-ch-${c.id}`} label={`${c.name}${p ? `, ${p.title}` : ''}`}>
-                <span className="s4-chan-art"><ChannelLogo image={c.logo ?? proc(c.logoSeed, c.name, 'logo')} seed={c.id} /></span>
+                <span className="s4-chan-art"><ChannelLogo image={c.logo ?? proc(c.logoSeed, c.name, 'logo')} seed={c.id} meta={logoMetaOf(c)} /></span>
                 <span className="s4-chan-meta">
                   <b>{c.number} · {c.name}</b>
                   <small>{p ? p.title : why === 'league' ? 'League channel' : 'Nothing on now'}</small>

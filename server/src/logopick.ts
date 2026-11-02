@@ -1,0 +1,108 @@
+// Which of a channel's logos to use, and what to know about the one that was cached.
+//
+// iptv-org's logos.json lists several files per channel with their real pixel size, format and tags. The old pick
+// (logoScore) gave size at most +10 points while "transparent", "horizontal" and "wordmark proportions" gave +65, so a
+// 100-px wide wordmark beat a 2000-px one, and every SVG was ranked last (-100). pickBestLogo ranks by what the picture
+// can actually show on a 4K screen: vector first, then real pixel area.
+import { analyzeRgba, logoBackdrop, type LogoFields } from '../../shared/logo';
+
+export interface LogoCandidate { url: string; in_use?: boolean; tags?: string[]; width?: number; height?: number; format?: string | null }
+
+/** a raster whose short side is under this many pixels is not shown (the channel keeps its name instead of a blur) */
+export const MIN_SHORT_SIDE = 48;
+/** pixel area beyond this earns nothing more: it is only bytes (the image proxy never shows more than a 4K tile) */
+const AREA_CAP = 2048 * 2048;
+/** a logo this wide or this tall is a banner / sliver, not a mark that fits a tile */
+const ASPECT_MIN = 0.4;
+const ASPECT_MAX = 8;
+/** same families as iptvorg.ts BAD_URL: anything but public http(s) (localhost, private networks) is never fetched */
+const BAD_LOGO_URL = /^(?!https?:\/\/)|localhost|127\.0\.0\.1|\/\/10\.|\/\/192\.168\./i;
+
+const isSvg = (c: LogoCandidate) => (c.format ?? '').toUpperCase() === 'SVG' || /\.svg(\?|$)/i.test(c.url);
+
+/** the picture's pixel size when iptv-org states it */
+function sizeOf(c: LogoCandidate): { w: number; h: number } | null {
+  return c.width && c.height && c.width > 0 && c.height > 0 ? { w: c.width, h: c.height } : null;
+}
+
+export function logoUsable(c: LogoCandidate): boolean {
+  if (!c.url || BAD_LOGO_URL.test(c.url)) return false;
+  const s = sizeOf(c);
+  if (s) {
+    const r = s.w / s.h;
+    if (r < ASPECT_MIN || r > ASPECT_MAX) return false;
+    if (!isSvg(c) && Math.min(s.w, s.h) < MIN_SHORT_SIDE) return false; // a vector scales; a raster this small cannot
+  }
+  return true;
+}
+
+/**
+ * Higher is better. Vector beats every raster; among rasters log2(pixel area) decides (so doubling the area is worth
+ * one point), PNG / WebP / transparent beat JPEG / GIF at a moderate exchange rate, and a logo iptv-org no longer uses is demoted.
+ */
+export function logoRank(c: LogoCandidate): number {
+  const fmt = (c.format ?? '').toUpperCase();
+  const s = sizeOf(c);
+  let sc = isSvg(c) ? 1000 : 0;
+  if (!isSvg(c)) {
+    // unknown size: assumed small, so any logo with a stated real size beats it
+    const area = s ? Math.min(s.w * s.h, AREA_CAP) : 128 * 128;
+    sc += Math.log2(area);
+  }
+  if (fmt === 'JPEG' || fmt === 'JPG' || fmt === 'GIF') sc -= 1.5; // a solid plate behind the mark, lossy edges
+  else if (fmt === 'PNG' || fmt === 'WEBP') sc += 0.5;
+  if ((c.tags ?? []).includes('transparent')) sc += 1;
+  if (c.in_use === false) sc -= 2;
+  return sc;
+}
+
+/** every usable candidate, best first (stable: iptv-org's own order breaks ties) */
+export function rankLogos<T extends LogoCandidate>(candidates: readonly T[]): T[] {
+  return candidates
+    .filter(logoUsable)
+    .map((c, i) => ({ c, i, sc: logoRank(c) }))
+    .sort((a, b) => b.sc - a.sc || a.i - b.i)
+    .map((x) => x.c);
+}
+
+/** the best logo, or undefined when none is usable (the channel then shows its name) */
+export function pickBestLogo<T extends LogoCandidate>(candidates: readonly T[]): T | undefined {
+  return rankLogos(candidates)[0];
+}
+
+/** best raster (non-vector) candidate: what stands in when the vector cannot be rendered */
+export function bestRaster<T extends LogoCandidate>(candidates: readonly T[]): T | undefined {
+  return rankLogos(candidates.filter((c) => !isSvg(c)))[0];
+}
+
+/** is this pick clearly below what a curated transparent PNG (tv-logo/tv-logos, ~512 px) would show? Then that one replaces it. */
+export function logoIsWeak(c: LogoCandidate | undefined): boolean {
+  if (!c) return true;
+  if (isSvg(c)) return false;
+  const f = (c.format ?? '').toUpperCase();
+  if (f === 'JPEG' || f === 'JPG' || f === 'GIF') return true;
+  const s = sizeOf(c);
+  return !s || s.w * s.h < 512 * 200;
+}
+
+// ---------- measuring the cached file ----------
+export interface LogoMeta extends Required<LogoFields> { tone: 'dark' | 'light' }
+
+type SharpFn = typeof import('sharp').default;
+
+/**
+ * Real pixel size + the tile ground for decoded bytes (done once, when the logo is cached; the guide only reads the result).
+ * Samples a 64-px copy; returns null if the bytes cannot be decoded.
+ */
+export async function probeLogo(body: Buffer, sharp: SharpFn): Promise<LogoMeta | null> {
+  try {
+    const meta = await sharp(body, { failOn: 'none', limitInputPixels: 64e6 }).metadata();
+    if (!meta.width || !meta.height) return null;
+    const { data, info } = await sharp(body, { failOn: 'none', limitInputPixels: 64e6 }).resize(64, 64, { fit: 'inside' }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const stats = analyzeRgba(data, info.width, info.height);
+    const g = logoBackdrop(stats);
+    return { logoW: meta.width, logoH: meta.height, logoBg: g.bg, logoBg2: g.bg2, tone: g.tone };
+  } catch {
+    return null;
+  }
+}

@@ -18,6 +18,8 @@ export interface ImageResult {
 
 const TMDB_RE = /^tmdb:(w92|w154|w185|w300|w342|w500|w780|w1280|h632|original):(\/[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|svg|webp))$/;
 const JF_RE = /^jf:([0-9a-f-]{32,36}):(Primary|Backdrop|Thumb|Logo|Banner):([A-Za-z0-9]+):(\d{2,4})$/i;
+/** a live channel's logo as Jellyfin stored it: jfl:<itemId>:<tag>. Fetched WITHOUT Jellyfin's own resize (which re-encodes to a lossy JPEG / drops alpha); sharp resizes it, down only, losslessly. */
+const JFL_RE = /^jfl:([0-9a-f-]{32,36}):([A-Za-z0-9]+)$/i;
 /** a profile picture someone uploaded (Jellyfin user image): jfu:<userId>:<tag> */
 const JFU_RE = /^jfu:([0-9a-f-]{32,36}):([A-Za-z0-9]+)$/i;
 const TMDB_W = [92, 154, 185, 300, 342, 500, 780, 1280];
@@ -37,13 +39,18 @@ export const ENCODE = { avif: { quality: 62, effort: 2 }, webp: { quality: 85, e
 const AVIF_MAX_W = Number(process.env.IMAGE_AVIF_MAX_W ?? 1280);
 const IMAGE_CACHE_VERSION = 'v2';
 
+/** is this source a channel logo (served lossless)? */
+export const isLogoSrc = (src: string): boolean => JFL_RE.test(src);
+
 export function snapWidth(w: number | undefined): number | undefined {
   if (!w || !Number.isFinite(w)) return undefined;
   return IMAGE_WIDTHS.find((x) => x >= w) ?? IMAGE_WIDTHS[IMAGE_WIDTHS.length - 1];
 }
 
-export function resolveImage(src: string, cfg: Pick<Config, 'tmdbImageBase' | 'jellyfinUrl'>, w?: number): { url: string; jellyfin: boolean } | null {
-  let m = src.match(TMDB_RE);
+export function resolveImage(src: string, cfg: Pick<Config, 'tmdbImageBase' | 'jellyfinUrl'>, w?: number): { url: string; jellyfin: boolean; logo?: boolean } | null {
+  let m = src.match(JFL_RE);
+  if (m) return { url: `${cfg.jellyfinUrl}/Items/${m[1]}/Images/Primary?tag=${m[2]}`, jellyfin: true, logo: true };
+  m = src.match(TMDB_RE);
   if (m) {
     let size = m[1];
     if (w && size.startsWith('w')) size = `w${TMDB_W.find((x) => x >= w) ?? 1280}`;
@@ -61,7 +68,8 @@ export function resolveImage(src: string, cfg: Pick<Config, 'tmdbImageBase' | 'j
   return null;
 }
 
-export type ImageFormat = 'avif' | 'webp' | 'jpeg' | 'orig';
+/** `lwebp` / `png`: lossless, alpha kept - what logos are served as (a lossy AVIF / WebP smears flat colour edges, JPEG loses transparency) */
+export type ImageFormat = 'avif' | 'webp' | 'jpeg' | 'orig' | 'lwebp' | 'png';
 
 /** By Accept. The Tizen client asks explicitly (`f=webp`): Samsung's Chromium 85-based engine has no AVIF decoder. */
 export function pickFormat(accept: string | undefined): ImageFormat {
@@ -209,7 +217,7 @@ export class ImageCache {
   /** the image, or why not (never throws, never waits longer than ~2 × the fetch timeout) */
   async get(src: string, opts: { w?: number; format?: ImageFormat; webpOk?: boolean } = {}): Promise<ImageAnswer | { failed: ImageFailure }> {
     const w = snapWidth(opts.w);
-    const fmt = opts.format === 'avif' && (w ?? 0) > AVIF_MAX_W && opts.webpOk !== false ? 'webp' : (opts.format ?? 'orig');
+    const fmt: ImageFormat = isLogoSrc(src) ? (opts.webpOk !== false && (opts.format === 'avif' || opts.format === 'webp') ? 'lwebp' : 'png') : opts.format === 'avif' && (w ?? 0) > AVIF_MAX_W && opts.webpOk !== false ? 'webp' : (opts.format ?? 'orig');
     const target = resolveImage(src, this.cfg, w);
     if (!target) return { failed: 'unsupported' };
     const key = createHash('sha1').update(`${IMAGE_CACHE_VERSION}|${src}|${w ?? ''}|${fmt}`).digest('hex');
@@ -325,6 +333,8 @@ export class ImageCache {
       out = await this.encodeLim(async () => {
         let img = sharp(original.body, { failOn: 'none', density: svg ? 144 : undefined, limitInputPixels: 64e6 });
         if (w) img = img.resize({ width: w, withoutEnlargement: !svg });
+        if (fmt === 'lwebp') return { body: await img.webp({ lossless: true, effort: 4 }).toBuffer(), contentType: 'image/webp' };
+        if (fmt === 'png') return { body: await img.png({ compressionLevel: 9 }).toBuffer(), contentType: 'image/png' };
         if (fmt === 'avif') return { body: await img.avif(ENCODE.avif).toBuffer(), contentType: 'image/avif' };
         if (fmt === 'webp' || svg) return { body: await img.webp(ENCODE.webp).toBuffer(), contentType: 'image/webp' };
         if (w || fmt === 'jpeg') return { body: await img.jpeg(ENCODE.jpeg).toBuffer(), contentType: 'image/jpeg' };

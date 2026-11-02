@@ -19,7 +19,7 @@ import type { LiveChannel, LiveInfo, LiveProgram, Recording, RecordingsData, Ser
 import { linkSportsToGuide } from '../../shared/live/guide';
 import type { SwrCache } from '../../shared/swr';
 import type { JellyfinAdapter } from './jellyfin';
-import { jfImg } from './map';
+import { jfChannelLogo, jfImg } from './map';
 import { HttpError } from './errors';
 
 export interface LiveSession {
@@ -125,7 +125,7 @@ export class LiveTvService {
       }
     }
     const out = channels.map((c, i) => ({
-      id: `jf-${c.Id}`, number: c.ChannelNumber ?? String(i + 1), name: c.Name ?? '', logoSeed: c.Id ?? '', logo: jfImg(c.Id, 'Primary', c.ImageTags?.Primary, 240),
+      id: `jf-${c.Id}`, number: c.ChannelNumber ?? String(i + 1), name: c.Name ?? '', logoSeed: c.Id ?? '', logo: jfChannelLogo(c.Id, c.ImageTags?.Primary),
       source: channelSource(c.ChannelNumber), favorite: !!c.UserData?.IsFavorite || (!!mine && mine.has(this.favKey(c.Name))), hd: !!c.IsHD, programs: byChannel.get(c.Id!) ?? [],
     }));
     if (this.assembled.size >= 24) this.assembled.delete(this.assembled.keys().next().value as string);

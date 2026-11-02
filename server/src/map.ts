@@ -69,6 +69,10 @@ export const tmdbImg = (size: 'w342' | 'w500' | 'w780' | 'w1280' | 'original' | 
 export const jfImg = (itemId: string | undefined, type: 'Primary' | 'Backdrop' | 'Thumb' | 'Logo', tag?: string | null, maxWidth = 800): ImageRef | undefined =>
   itemId && tag ? { kind: 'url', url: `/api/img?src=${encodeURIComponent(`jf:${itemId}:${type}:${tag}:${maxWidth}`)}` } : undefined;
 
+/** a live channel's logo: served by the image proxy at its true pixel size and losslessly (see images.ts JFL_RE) */
+export const jfChannelLogo = (itemId: string | undefined, tag?: string | null): ImageRef | undefined =>
+  itemId && tag ? { kind: 'url', url: `/api/img?src=${encodeURIComponent(`jfl:${itemId}:${tag}`)}` } : undefined;
+
 const fallback = (seed: string, label: string, variant: 'poster' | 'backdrop' | 'person' | 'still'): ImageRef => ({ kind: 'proc', seed, label, variant });
 
 // ---------- Seerr → TitleSummary ----------

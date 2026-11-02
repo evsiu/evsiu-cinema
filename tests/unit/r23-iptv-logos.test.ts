@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { IptvOrg } from '../../server/src/iptvorg';
 
 describe('channel logos are served from our own cache', () => {
-  it('rewrites logos, drops SVGs, fetches each logo once and negative-caches refusals', async () => {
+  it('rewrites logos (vector ones too: rendered to PNG when cached), fetches each logo once and negative-caches refusals', async () => {
     let logoHits = 0;
     const data: Record<string, unknown> = {
       channels: [{ id: 'a', name: 'A', country: 'US', categories: ['news'] }, { id: 'b', name: 'B', country: 'US', categories: ['news'] }, { id: 'c', name: 'C', country: 'US', categories: ['news'] }],
@@ -22,13 +22,13 @@ describe('channel logos are served from our own cache', () => {
     const m3u = org.playlist();
     expect(m3u).not.toContain('img.test');
     const ids = [...m3u.matchAll(/tvg-logo="http:\/\/c:1\/iptv\/logo\/([0-9a-f]{16})\?k=/g)].map((m) => m[1]!);
-    expect(ids).toHaveLength(2); // a and c; the SVG for b is dropped
+    expect(ids).toHaveLength(3); // a, b (SVG: rendered on first fetch) and c
     const a = await org.logo(ids[0]!);
     expect(a?.type).toBe('image/png');
     await org.logo(ids[0]!);
     expect(logoHits).toBe(1);
-    expect(await org.logo(ids[1]!)).toBeNull();
-    expect(await org.logo(ids[1]!)).toBeNull();
+    expect(await org.logo(ids[2]!)).toBeNull();
+    expect(await org.logo(ids[2]!)).toBeNull();
     expect(logoHits).toBe(2); // refused once, then not asked again for an hour
     expect(await org.logo('../etc/passwd')).toBeNull();
   });
