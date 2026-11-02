@@ -2559,7 +2559,7 @@ export class LiveCatalog {
   }
 
   /** the shared catalog caches (discover lists, trending, Netflix title matches, people) as of now, for a restart */
-  private static PERSIST = ['cat:', 'seerr:discover', 'seerr:trending', 'seerr:recommendations', 'seerr:person', 'seerr:combinedCredits', 'seerr:upcomingMovies'];
+  private static PERSIST = ['cat:', 'seerr:discover', 'seerr:trending', 'seerr:recommendations', 'seerr:person', 'seerr:combinedCredits', 'seerr:upcomingMovies', 'seerr:collection'];
   private get persistFile(): string {
     return join(this.cfg.cacheDir, 'catalog-cache.json');
   }
