@@ -186,6 +186,11 @@ export function mockGameDetail(leagueId: string, id: string, now = Date.now()): 
       tl.push({ id: `e${i}`, clock: l.sport === 'soccer' ? `${5 + i * 6}'` : `${11 - (i % 12)}:${String(10 + i * 3).padStart(2, '0')}`, period: String(1 + Math.floor((i / evs) * n)), text: `${NAMES[i % NAMES.length]} ${l.sport === 'soccer' ? 'scores' : l.sport === 'basketball' ? `makes ${pts}-pt shot` : 'scores'}`, side: home ? 'home' : 'away', score: `${a}–${h}`, scoring: true, kind: l.sport === 'soccer' ? 'goal' : undefined });
     }
     detail.timeline = tl;
+    // demo extras for the redesigned page (generated, like the rest of the mock): scoring markers on the win-probability line, every play, the live situation
+    detail.winProbMarks = tl.map((t, i) => { const idx = Math.min(79, Math.round(((i + 1) / (tl.length + 1)) * 79)); return { at: idx / 79, wp: detail.winProb![idx]!, side: t.side, text: t.text, clock: t.clock, period: t.period, score: t.score }; });
+    const filler = ['Defensive rebound', 'Turnover', 'Foul called', 'Missed shot', 'Substitution', 'Timeout'];
+    detail.allPlays = tl.flatMap((t, i) => [{ id: `f${i}a`, clock: t.clock, period: t.period, text: `${NAMES[(i + 3) % NAMES.length]} ${filler[i % filler.length]!.toLowerCase()}`, side: t.side === 'home' ? 'away' as const : 'home' as const, scoring: false }, { id: `f${i}b`, clock: t.clock, period: t.period, text: `${NAMES[(i + 5) % NAMES.length]} ${filler[(i + 2) % filler.length]!.toLowerCase()}`, scoring: false }, t]);
+    if (game.state === 'in') detail.live = { lastPlay: detail.allPlays[detail.allPlays.length - 1], situation: l.sport === 'baseball' ? ['1-2 count, 1 out', 'Runners on 1st, 3rd'] : l.sport === 'football' ? ['2nd & 7 at SEA 31'] : undefined };
     // demo shot locations (generated, in the same coordinate system as ESPN's)
     if (l.sport === 'hockey' || l.sport === 'basketball') {
       const hockey = l.sport === 'hockey';
@@ -198,6 +203,11 @@ export function mockGameDetail(leagueId: string, id: string, now = Date.now()): 
       }) };
     }
   }
+  detail.info.broadcasts = game.broadcast ? [game.broadcast, 'ESPN+'] : ['ESPN+'];
+  const pa = 0.3 + r() * 0.4;
+  const ml = (p: number) => Math.round(p >= 0.5 ? -(p / (1 - p)) * 100 : ((1 - p) / p) * 100);
+  const formOf = () => Array.from({ length: 5 }, () => (r() > 0.45 ? 'W' : 'L'));
+  detail.matchup = { prob: { away: pa, home: 1 - pa, source: 'projection' }, odds: { provider: 'Demo book', line: `${sides[1].short} -${(1 + Math.floor(r() * 9) + 0.5).toFixed(1)}`, total: 210 + Math.floor(r() * 20) + 0.5, mlAway: ml(pa), mlHome: ml(1 - pa) }, form: { away: formOf(), home: formOf() }, series: { summary: `${sides[1].short} lead the season series 1-0`, games: [{ date: 'Oct 14', text: `${sides[1].short} 112, ${sides[0].short} 104` }] } };
   detail.recap = game.state === 'post' ? { headline: game.headline ?? `${sides[1].name} finish strong`, summary: 'A late run decided it after a back-and-forth middle stretch.' } : undefined;
   return detail;
 }

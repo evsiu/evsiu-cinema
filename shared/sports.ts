@@ -161,11 +161,19 @@ export interface GameDetail {
   timeline?: TimelineItem[];
   /** where the shots were taken — only the events ESPN located; never implies where anyone else stood */
   shots?: ShotMapData;
-  info: { venue?: string; attendance?: string; weather?: string; officials?: string[]; broadcast?: string };
+  info: { venue?: string; attendance?: string; weather?: string; officials?: string[]; broadcast?: string; /** every network the feed lists, national ones first */ broadcasts?: string[] };
+  /** where the scoring plays sit on the win-probability line (position 0..1 along it) — lets the chart mark goals/baskets and scrub through them */
+  winProbMarks?: WinProbMark[];
+  /** every play of the game (newest last, capped) — the "All plays" filter of the play-by-play */
+  allPlays?: TimelineItem[];
+  /** live games: the most recent play, and the situation lines ESPN gives (down & distance, count, outs …) */
+  live?: { lastPlay?: TimelineItem; situation?: string[] };
   recap?: { headline: string; summary?: string };
   /** the matchup before / around the game: ESPN's projection, the betting line, each side's last five, the season series */
   matchup?: Matchup;
 }
+/** one scoring play on the win-probability line: `at` is its position along the line (0 = start, 1 = end), `wp` the home win chance right after it */
+export interface WinProbMark { at: number; wp: number; side?: 'away' | 'home'; text: string; clock?: string; period?: string; /** "away–home" after the play */ score?: string }
 export interface Matchup {
   /** win chance 0..1 for each side, and where it came from */
   prob?: { away: number; home: number; source: 'projection' | 'odds' };

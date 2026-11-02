@@ -4,7 +4,7 @@
 //   GET {site}/sports/{sport}/{slug}/scoreboard?dates=YYYYMMDD     games / races / cards of the day
 //   GET {v2}/sports/{sport}/{slug}/standings                       conference / division tables
 //   GET {site}/sports/{sport}/{slug}/news?limit=12                 headlines
-import { leagueById, probFromMoneylines, type Matchup, standingColumns, leaderDefs, type LeagueLeaders, type LeaderBoard, type LeaderRow, type BoxGroup, type GameDetail, type ShotMapData, type ShotPoint, type TeamPage, type PlayerPage, type RosterPlayer, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup } from '../../shared/sports';
+import { leagueById, probFromMoneylines, type Matchup, type WinProbMark, standingColumns, leaderDefs, type LeagueLeaders, type LeaderBoard, type LeaderRow, type BoxGroup, type GameDetail, type ShotMapData, type ShotPoint, type TeamPage, type PlayerPage, type RosterPlayer, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup } from '../../shared/sports';
 import type { SwrCache } from '../../shared/swr';
 import { extraBoards } from './sportsextra';
 
@@ -474,6 +474,37 @@ export function shotMap(plays: J[], league: League, idToSide: Map<string, 'away'
   return points.length >= 5 ? { kind, points } : undefined;
 }
 
+/** where each scoring play sits on the win-probability line (the feed's winprobability rows carry the id of the play they follow) */
+export function winProbMarks(wp: J[], plays: J[], idToSide: Map<string, 'away' | 'home'>): WinProbMark[] {
+  if (wp.length < 4) return [];
+  const at = new Map<string, number>();
+  wp.forEach((w, i) => { if (w.playId != null) at.set(String(w.playId), i); });
+  const out: WinProbMark[] = [];
+  for (const p of plays) {
+    if (p.scoringPlay !== true) continue;
+    const i = at.get(String(p.id));
+    if (i === undefined) continue;
+    const text = String(p.text ?? p.shortText ?? p.type?.text ?? '').trim();
+    if (!text) continue;
+    out.push({ at: i / (wp.length - 1), wp: Math.max(0, Math.min(1, Number(wp[i]!.homeWinPercentage ?? 0.5))), side: idToSide.get(String(p.team?.id)), text, clock: str(p.clock?.displayValue), period: p.period?.number ? String(p.period.number) : undefined, score: p.awayScore != null && p.homeScore != null ? `${p.awayScore}–${p.homeScore}` : undefined });
+  }
+  return out.slice(0, 160);
+}
+
+/** the lines ESPN gives about a game in progress: down & distance and possession, or outs / count / runners (anything missing is skipped) */
+export function liveSituation(sit: J | undefined): string[] {
+  if (!sit || typeof sit !== 'object') return [];
+  const out: string[] = [];
+  const dd = str(sit.downDistanceText) ?? str(sit.shortDownDistanceText);
+  if (dd) out.push(dd);
+  const poss = str(sit.possessionText);
+  if (poss) out.push(poss);
+  if (typeof sit.outs === 'number' && typeof sit.balls === 'number' && typeof sit.strikes === 'number') out.push(`${sit.balls}-${sit.strikes} count, ${sit.outs} out${sit.outs === 1 ? '' : 's'}`);
+  const runners = ['onFirst', 'onSecond', 'onThird'].map((k, i) => (sit[k] ? ['1st', '2nd', '3rd'][i] : '')).filter(Boolean);
+  if (typeof sit.outs === 'number') out.push(runners.length ? `Runners on ${runners.join(', ')}` : 'Bases empty');
+  return out.slice(0, 4);
+}
+
 /** pure: ESPN summary JSON → the game page's model (every panel optional: a sport or a game state without it simply omits it) */
 export function normalizeSummary(j: J, league: League): GameDetail {
   const comp = j.header?.competitions?.[0] ?? {};
@@ -490,6 +521,8 @@ export function normalizeSummary(j: J, league: League): GameDetail {
   const game: SportGame = { id: String(j.header?.id ?? comp.id ?? ''), name: sides.length === 2 ? `${sides[0].name} at ${sides[1].name}` : '', start: comp.date ?? '', state, detail, venue: str(j.gameInfo?.venue?.fullName), broadcast: str(arr(j.broadcasts)[0]?.media?.shortName) ?? str(arr(comp.broadcasts)[0]?.media?.shortName), sides: sides.length === 2 ? sides : undefined };
   const idToSide = new Map<string, 'away' | 'home'>(ordered.slice(0, 2).map((c, i) => [String(c.team?.id), i === 0 ? 'away' : 'home']));
   const out: GameDetail = { league: league.id, game, info: { venue: game.venue, broadcast: game.broadcast, attendance: j.gameInfo?.attendance ? Number(j.gameInfo.attendance).toLocaleString('en-US') : undefined, weather: str(j.gameInfo?.weather?.displayValue), officials: arr(j.gameInfo?.officials).map((o) => str(o.displayName ?? o.fullName)).filter((x): x is string => !!x).slice(0, 4) } };
+  const nets = [...arr(j.broadcasts), ...arr(comp.broadcasts)].sort((a, b) => Number(b.isNational === true) - Number(a.isNational === true)).map((b) => str(b.media?.shortName)).filter((x): x is string => !!x);
+  if (nets.length) out.info.broadcasts = [...new Set(nets)].slice(0, 4);
   const ls = ordered.slice(0, 2).map((c) => arr(c.linescores).map((l) => str(l.displayValue) ?? '0'));
   if (ls.length === 2 && ls[0]!.length && state !== 'pre') {
     const n = Math.max(ls[0]!.length, ls[1]!.length);
@@ -544,6 +577,21 @@ export function normalizeSummary(j: J, league: League): GameDetail {
   if (arr(j.scoringPlays).length) out.timeline = tl(arr(j.scoringPlays), (p) => str(p.type?.abbreviation));
   else if (arr(j.keyEvents).length) out.timeline = tl(arr(j.keyEvents).filter((e) => e.scoringPlay || /goal|card|substitution|penalty|half|full time|kickoff|var/i.test(String(e.type?.text ?? ''))), (p) => (/yellow/i.test(p.type?.text) ? 'yellow' : /red/i.test(p.type?.text) ? 'red' : p.scoringPlay ? 'goal' : /sub/i.test(p.type?.text) ? 'sub' : undefined)).slice(0, 80);
   else if (arr(j.plays).length) out.timeline = tl(arr(j.plays).filter((p) => p.scoringPlay), () => 'score').slice(-60);
+  const marks = winProbMarks(wp, arr(j.plays).length ? arr(j.plays) : arr(j.scoringPlays), idToSide);
+  if (out.winProb && marks.length) out.winProbMarks = marks;
+  const playsAll = arr(j.plays);
+  if (playsAll.length > 10 && state !== 'pre') {
+    const mapped = playsAll.map((p, i): TimelineItem => ({ id: String(p.id ?? i), clock: str(p.clock?.displayValue) ?? '', period: p.period?.number ? String(p.period.number) : undefined, text: String(p.text ?? p.shortText ?? p.type?.text ?? '').trim(), side: idToSide.get(String(p.team?.id)), scoring: p.scoringPlay === true, score: p.scoringPlay === true && p.awayScore != null && p.homeScore != null ? `${p.awayScore}\u2013${p.homeScore}` : undefined })).filter((x) => x.text);
+    if (mapped.length > 10) out.allPlays = mapped.slice(-200);
+    if (state === 'in') {
+      const sit = liveSituation(j.situation);
+      const lastPlay = mapped[mapped.length - 1];
+      if (lastPlay || sit.length) out.live = { ...(lastPlay ? { lastPlay } : {}), ...(sit.length ? { situation: sit } : {}) };
+    }
+  } else if (state === 'in') {
+    const sit = liveSituation(j.situation);
+    if (sit.length) out.live = { situation: sit };
+  }
   const mu = matchupFrom(j, idToSide);
   if (mu) out.matchup = mu;
   if (j.article?.headline) out.recap = { headline: String(j.article.headline), summary: str(j.article.description) };
