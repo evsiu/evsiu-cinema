@@ -137,7 +137,7 @@ describe('BFF /api/home with the merged catalog', () => {
     expect(withProviders.length).toBeGreaterThan(0); // overlapping services → "Popular on X · Y"
     const groups = new Map<string, Set<string>>();
     for (const r of home.rows) for (const it of r.items) {
-      if (r.id === 'upnext' || r.id === 'ready' || r.id === 'mylist' || r.id === 'preparing' || r.id.startsWith('byw-')) continue;
+      if (r.id === 'upnext' || r.id === 'recent' || r.id === 'ready' || r.id === 'mylist' || r.id === 'preparing' || r.id.startsWith('byw-')) continue;
       groups.set(it.title.id, (groups.get(it.title.id) ?? new Set()).add(r.layout === 'top10' ? 'top10' : r.id));
     }
     for (const g of groups.values()) expect(g.size).toBeLessThanOrEqual(2);

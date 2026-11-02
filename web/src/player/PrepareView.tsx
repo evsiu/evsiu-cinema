@@ -53,9 +53,12 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   for (const x of stampList) if (!reachedAt.has(x.e.step)) reachedAt.set(x.e.step, x.at);
   // the server keeps the clock (server/src/prepare-track.ts): leaving and coming back continues the same count instead of restarting at 0:00
   const lastStamp = stampList[stampList.length - 1];
-  const serverKnown = last?.elapsedMs !== undefined && lastStamp;
-  const startedAt = serverKnown ? lastStamp.at - last!.elapsedMs! : stampList[0]?.at ?? now;
-  if (serverKnown && last?.reachedMs) for (const [k, ms] of Object.entries(last.reachedMs)) reachedAt.set(k as PrepareStep, startedAt + ms!);
+  // (the clock figures come from the SAME poll as the stamp: `last` is the latest visible step, which can be several polls older, and
+  // pairing its elapsed time with a newer arrival time pushed the start later on every poll, so the count stalled or jumped back)
+  const live = lastStamp?.e;
+  const serverKnown = live?.elapsedMs !== undefined && lastStamp;
+  const startedAt = serverKnown ? lastStamp.at - live!.elapsedMs! : stampList[0]?.at ?? now;
+  if (serverKnown && live?.reachedMs) for (const [k, ms] of Object.entries(live.reachedMs)) reachedAt.set(k as PrepareStep, startedAt + ms!);
   // the bar only moves forward: once a release has been measured it stays determinate, a smaller reading (a retry with a new
   // release, a different queue item) never pulls it back, and once the source is connected it is full
   const held = useRef<Measure | null>(null);
@@ -66,7 +69,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   // no download numbers (Usenet is mounted, not downloaded): a bar worked out from what this step usually takes here, held so it never
   // moves back, and never claims "done" before the title is ready
   const FLOOR: Record<PrepareStep, number> = { requested: 0.04, searching: 0.1, found: 0.4, mounted: 0.7, library: 0.85, ready: 1, failed: 0 };
-  const typical = last?.typicalSec;
+  const typical = live?.typicalSec ?? last?.typicalSec;
   const elapsedSec = Math.max(0, (now - startedAt) / 1000);
   const estRaw = typical ? Math.min(0.95, Math.max(FLOOR[steps[activeIdx]?.step ?? 'requested'], (elapsedSec / typical) * 0.9)) : 0;
   const estHeld = useRef(0);
@@ -128,7 +131,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
                 <span>
                   Step {Math.min(activeIdx + 1, steps.length)} of {steps.length}
                 </span>
-                <span data-testid="prepare-eta">{last?.step === 'ready' ? 'Ready' : estimated ? (last?.etaSec !== undefined ? `${fmtEta(last.etaSec)} left` : 'Taking a little longer than usual') : last?.step === 'mounted' || last?.step === 'library' ? 'Almost there' : last?.step === 'found' ? 'Waiting for the first data' : 'No time estimate until a source is found'}</span>
+                <span data-testid="prepare-eta">{last?.step === 'ready' ? 'Ready' : estimated ? ((live ?? last)?.etaSec !== undefined ? `${fmtEta((live ?? last)!.etaSec!)} left` : 'Taking a little longer than usual') : last?.step === 'mounted' || last?.step === 'library' ? 'Almost there' : last?.step === 'found' ? 'Waiting for the first data' : 'No time estimate until a source is found'}</span>
               </>
             )}
             <span className="prepare-elapsed" data-testid="prepare-elapsed">

@@ -124,7 +124,7 @@ describe('home rows', () => {
   });
   it('rows in Apple TV app order with correct availability mapping', () => {
     const ids = home.rows.map((r) => r.id);
-    expect(ids.slice(0, 3)).toEqual(['upnext', 'top10-all', 'trending']);
+    expect(ids.filter((i) => i !== 'recent').slice(0, 3)).toEqual(['upnext', 'top10-all', 'trending']); // "Recently played" is a personal row and may sit second
     expect(ids).toEqual(expect.arrayContaining(['new', 'cat-action', 'svc-netflix', 'byw-900001', 'mylist']));
     expect(home.rows.length).toBeGreaterThanOrEqual(8);
     const trending = home.rows.find((r) => r.id === 'trending')!.items.map((i) => [i.title.title, i.title.availability.state]);

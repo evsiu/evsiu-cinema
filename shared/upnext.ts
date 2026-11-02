@@ -5,6 +5,8 @@ import type { Episode, Row, RowItem, TitleSummary } from './types';
 export interface UpNextInput {
   inProgress: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string }[];
   nextEpisodes: { title: TitleSummary; episode: Episode; fresh?: boolean; /** when the episode before it was watched (ISO): newest first among the ones that are not new */ lastPlayed?: string }[];
+  /** the next film of a series of films whose earlier part was finished (a sequel, the next in a collection) */
+  nextMovies?: { title: TitleSummary; collection: string }[];
   readyRequests: TitleSummary[];
   myList: TitleSummary[];
   limit?: number;
@@ -21,10 +23,17 @@ export function upNextRow(i: UpNextInput): Row | null {
   const seen = new Set<string>();
   // one entry per show or film, whichever source it came from: Jellyfin's Next Up and the watch history name the same
   // show with different ids (and Jellyfin's stub carries no TMDB id), so the TMDB id and the plain name count too
+  const at = new Map<string, RowItem>();
   const push = (it: RowItem) => {
     const keys = titleKeys(it.title);
-    if (keys.some((k) => seen.has(k)) || out.length >= (i.limit ?? 20)) return;
-    for (const k of keys) seen.add(k);
+    const dup = keys.map((k) => at.get(k)).find(Boolean);
+    if (dup) {
+      // the same show from a second source: keep the first entry, but a poster it lacks (Jellyfin's Next Up stub has none) comes from the other
+      if (dup.title.poster?.kind === 'proc' && it.title.poster?.kind === 'url') dup.title = { ...dup.title, poster: it.title.poster, backdrop: dup.title.backdrop?.kind === 'proc' && it.title.backdrop ? it.title.backdrop : dup.title.backdrop, tmdbId: dup.title.tmdbId ?? it.title.tmdbId };
+      return;
+    }
+    if (keys.some((k) => seen.has(k)) || out.length >= (i.limit ?? 40)) return;
+    for (const k of keys) { seen.add(k); at.set(k, it); }
     out.push(it);
   };
   for (const e of [...i.inProgress].filter((x) => x.progress > 0.005 && x.progress < 0.95).sort((a, b) => b.lastPlayed.localeCompare(a.lastPlayed)))
@@ -35,6 +44,7 @@ export function upNextRow(i: UpNextInput): Row | null {
   // then the show you watched most recently first (Jellyfin's own Next Up is already in that order and carries no date: it keeps its place at the front)
   const nexts = i.nextEpisodes.map((n, k) => ({ n, k })).sort((a, b) => Number(fresh(b.n)) - Number(fresh(a.n)) || (b.n.lastPlayed ?? '9999').localeCompare(a.n.lastPlayed ?? '9999') || a.k - b.k).map((x) => x.n);
   for (const n of nexts) push({ title: n.title, episode: n.episode, caption: `${fresh(n) ? 'New' : 'Next'} · S${n.episode.season} · E${n.episode.number}` });
+  for (const m of i.nextMovies ?? []) push({ title: m.title, caption: `Next in ${m.collection}` });
   for (const t of i.readyRequests.filter((t) => t.availability.state === 'ready')) push({ title: t, caption: 'Just arrived' });
   for (const t of i.myList.filter((t) => t.availability.state === 'ready' || t.availability.state === 'partial')) push({ title: t, caption: 'From My List' });
   return out.length ? { id: 'upnext', title: 'Up Next', layout: 'landscape', items: out } : null;
