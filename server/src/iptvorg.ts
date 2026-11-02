@@ -126,9 +126,10 @@ export function indexTvLogos(paths: string[]): Map<string, string> {
   const m = new Map<string, string>();
   for (const p of paths) {
     if (!/^countries\/[a-z-]+\/[^/]+\.png$/i.test(p) || /\/(vod|2)\//i.test(p)) continue;
-    const base = p.split('/').pop()!.replace(/\.png$/i, '').replace(/-(us|uk|ca|gb|int|au)$/i, '');
-    const k = normName(base.replace(/-/g, ' '));
+    const base = p.split('/').pop()!.replace(/\.png$/i, '').replace(/-(us|uk|ca|gb|au)$/i, '');
+    const k = normName(base.replace(/-int$/i, '-international').replace(/-/g, ' '));
     if (!k) continue;
+    // "-int" marks a different channel (CNN International is not CNN): it keeps its own key, never the main channel's
     const us = /countries\/united-states\//.test(p);
     if (!m.has(k) || us) m.set(k, `https://raw.githubusercontent.com/tv-logo/tv-logos/main/${p.split('/').map(encodeURIComponent).join('/')}`);
   }

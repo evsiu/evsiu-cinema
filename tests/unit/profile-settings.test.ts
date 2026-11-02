@@ -13,3 +13,13 @@ describe('profile settings store', () => {
     expect(JSON.parse(db.getSettings('b')!.json)).toEqual({ glass: 'on' });
   });
 });
+
+import { indexTvLogos } from '../../server/src/iptvorg';
+describe('tv-logos index', () => {
+  it('keeps CNN and CNN International apart', () => {
+    const m = indexTvLogos(['countries/world-europe/cnn-int.png', 'countries/united-states/cnn-us.png', 'countries/united-kingdom/cnn-international-uk.png']);
+    expect(m.get('cnn')).toContain('united-states');
+    expect(m.get('cnninternational')).toBeTruthy();
+    expect(m.get('cnninternational')).not.toBe(m.get('cnn'));
+  });
+});
