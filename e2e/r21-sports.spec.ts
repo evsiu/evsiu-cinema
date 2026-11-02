@@ -146,8 +146,9 @@ test('team page: from the game page and from Standings; schedule, results, follo
   await page.locator('.sg-card').first().click();
   await page.locator('[data-testid^="team-link-"]').first().click();
   await expect(page.getByTestId('team-page')).toBeVisible();
-  await expect(page.getByTestId('tp-results').locator('.tp-game').first()).toBeVisible();
-  await expect(page.getByTestId('tp-next').locator('.tp-game').first()).toBeVisible();
+  await page.getByTestId('tp-tab-schedule').click();
+  await expect(page.getByTestId('tp-results').locator('[data-testid^="tp-game-"]').first()).toBeVisible();
+  await expect(page.getByTestId('tp-next').locator('[data-testid^="tp-game-"]').first()).toBeVisible();
   await page.getByTestId('team-follow').click();
   await expect(page.getByTestId('team-follow')).toContainText('Following');
   await page.locator('[data-testid^="tp-game-"]').first().click();

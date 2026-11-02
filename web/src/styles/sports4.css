@@ -113,7 +113,6 @@
 .s4-feat-side.lose { opacity: .55; }
 .s4-feat-info { display: grid; justify-items: start; gap: .5rem; align-content: center; min-width: 11rem; max-width: 16rem; }
 .s4-feat-info small { font-size: .9rem; opacity: .72; line-height: 1.35; }
-.s4-feat-time { font-size: 2.2rem; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .s4-feat-hidden { display: inline-flex; align-items: center; gap: .35rem; }
 .s4-feat-watch { flex-direction: column; align-self: stretch; height: auto; min-width: 9.5rem; padding: 1rem 1.2rem; gap: .35rem; text-align: center; border-radius: 22px; }
 .s4-feat-watch small { font-size: .85rem; opacity: .85; font-weight: 500; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -339,7 +338,6 @@ html.layout-tv .s4-feat-name b { font-size: 2rem; }
 html.layout-tv .s4-feat-name small { font-size: 1.2rem; }
 html.layout-tv .s4-feat-score { font-size: 6rem; }
 html.layout-tv .s4-feat-info small { font-size: 1.15rem; }
-html.layout-tv .s4-feat-time { font-size: 3rem; }
 html.layout-tv .s4-feat-note { font-size: 1.15rem; }
 html.layout-tv .s4-feat-watch { min-width: 12rem; font-size: 1.4rem; }
 html.layout-tv .s4-feat-watch small { font-size: 1.1rem; max-width: 11rem; }
