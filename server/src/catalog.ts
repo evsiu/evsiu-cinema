@@ -719,8 +719,12 @@ export class LiveCatalog {
     // the lettering of the title instead of its typed name: the hero waits a moment for a first answer, the 16:9 cards never do
     // the big title logo wherever a title is shown large: the hero, landscape / episode rows, and — because brand, service and
     // collection pages build their hero from the first titles of their poster rows — the first six titles of every row
-    const heroKeys = [...heroPick, ...rows.slice(0, 4).flatMap((r) => r.items.slice(0, 3).map((i) => i.title))].map((t) => this.logoKey(t)).filter((x): x is string => !!x);
-    await this.logos.warm([...new Set(heroKeys)], 600);
+    // hero slides first (every one of them, with room to answer), then the first titles of the first rows that brand / service /
+    // collection pages draw their own hero from — both waits run together so the page is not held longer than the longer one
+    const keyOf = (t: TitleSummary) => this.logoKey(t);
+    const heroKeys = heroPick.map(keyOf).filter((x): x is string => !!x);
+    const rowKeys = rows.slice(0, 8).flatMap((r) => r.items.slice(0, 5).map((i) => keyOf(i.title))).filter((x): x is string => !!x && !heroKeys.includes(x));
+    await Promise.all([this.logos.warm(heroKeys, 2500), this.logos.warm([...new Set(rowKeys)], 1200)]);
     const hero = heroPick.map((t) => this.withLogo(t));
     for (const r of rows) {
       const wide = r.layout === 'landscape' || r.layout === 'episode';

@@ -235,3 +235,11 @@
 .gp-tabs { display: flex; gap: .5rem; flex-wrap: wrap; margin: .2rem 0 .4rem; }
 .gp-rec { margin: 0 0 14px 10px; }
 .gp-hero > .gp-back, .gp-hero > .gp-rec { display: inline-flex; vertical-align: top; }
+
+/* shot map (rink / half court) */
+.gp-shots { grid-column: 1 / -1; }
+.gp-tier { margin-left: 8px; padding: 2px 8px; border-radius: 99px; background: rgba(120,220,160,.16); color: #9fe6bd; font-size: .66rem; letter-spacing: .06em; text-transform: uppercase; }
+.shot-svg { display: block; width: 100%; max-width: 920px; margin: 12px auto 4px; height: auto; }
+.shot-svg.basketball { max-width: 560px; }
+.shot-end { fill: rgba(255,255,255,.5); font-size: 4px; letter-spacing: .04em; }
+.shot-legend { margin: 6px 0 0; font-size: .8rem; opacity: .72; line-height: 1.5; text-align: center; }

@@ -186,6 +186,17 @@ export function mockGameDetail(leagueId: string, id: string, now = Date.now()): 
       tl.push({ id: `e${i}`, clock: l.sport === 'soccer' ? `${5 + i * 6}'` : `${11 - (i % 12)}:${String(10 + i * 3).padStart(2, '0')}`, period: String(1 + Math.floor((i / evs) * n)), text: `${NAMES[i % NAMES.length]} ${l.sport === 'soccer' ? 'scores' : l.sport === 'basketball' ? `makes ${pts}-pt shot` : 'scores'}`, side: home ? 'home' : 'away', score: `${a}–${h}`, scoring: true, kind: l.sport === 'soccer' ? 'goal' : undefined });
     }
     detail.timeline = tl;
+    // demo shot locations (generated, in the same coordinate system as ESPN's)
+    if (l.sport === 'hockey' || l.sport === 'basketball') {
+      const hockey = l.sport === 'hockey';
+      detail.shots = { kind: hockey ? 'hockey' : 'basketball', points: Array.from({ length: 44 }, (_, i) => {
+        const side = i % 2 ? 'home' as const : 'away' as const;
+        const made = r() > 0.78;
+        const x = hockey ? (side === 'away' ? 1 : -1) * (55 + r() * 40) : 5 + r() * 40;
+        const y = hockey ? (r() - 0.5) * 60 : r() * 26;
+        return { id: `s${i}`, x, y, side, made, result: hockey ? (made ? 'goal' as const : r() > 0.5 ? 'save' as const : 'miss' as const) : made ? 'make' as const : 'miss' as const, value: hockey ? undefined : y > 18 ? 3 : 2, text: 'Shot', period: '1', clock: '5:00' };
+      }) };
+    }
   }
   detail.recap = game.state === 'post' ? { headline: game.headline ?? `${sides[1].name} finish strong`, summary: 'A late run decided it after a back-and-forth middle stretch.' } : undefined;
   return detail;

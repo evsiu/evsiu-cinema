@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { Icon } from '../components/Icon';
+import { ShotMap } from '../components/ShotMap';
 import { LiveRail } from '../components/SportsTimeline';
 import { ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
@@ -288,7 +289,7 @@ export function GamePage() {
   const { data, error, reload } = useData(() => source.getGameDetail(lid, id), [lid, id, profile?.id], `game:${lid}:${id}`);
   const favs = useMemo(() => new Set(settings.favoriteTeams ?? []), [settings.favoriteTeams]);
   const hide = settings.spoilerFree && data?.game.state !== 'pre';
-  const [tabSel, setTab] = useState<'overview' | 'stats' | 'plays' | 'box'>('overview');
+  const [tabSel, setTab] = useState<'overview' | 'stats' | 'plays' | 'box' | 'shots'>('overview');
   useInitialFocus(data ? 'GP-back' : null, [!!data]);
   if (!league) return <ErrorNote error={new Error('Unknown league')} retry={() => nav('/sports')} />;
   if (error && !data) return <ErrorNote error={error} retry={reload} />;
@@ -297,10 +298,11 @@ export function GamePage() {
   const [away, home] = g.sides ?? [];
   if (!away || !home) return <ErrorNote error={new Error('No details for this game')} retry={() => nav('/sports')} />;
   // the page is tabs, not one long scroll: only the panels this game has data for get a tab
-  type GTab = 'overview' | 'stats' | 'plays' | 'box';
+  type GTab = 'overview' | 'stats' | 'plays' | 'box' | 'shots';
   const tabs: [GTab, string][] = [['overview', 'Overview']];
   if (data.stats) tabs.push(['stats', 'Team stats']);
   if (data.timeline && !hide) tabs.push(['plays', g.state === 'pre' ? 'Key events' : 'Plays']);
+  if (data.shots && !hide && g.state !== 'pre') tabs.push(['shots', 'Shot map']);
   if (data.boxscore && !hide) tabs.push(['box', 'Box score']);
   const tab = tabs.some(([id]) => id === tabSel) ? tabSel : 'overview';
   const toggle = (s: SportSide) => {
@@ -358,6 +360,7 @@ export function GamePage() {
         </>}
         {tab === 'stats' && data.stats && <StatBars d={data} />}
         {tab === 'plays' && data.timeline && !hide && <Timeline d={data} />}
+        {tab === 'shots' && data.shots && !hide && <ShotMap data={data.shots} away={away} home={home} />}
         {tab === 'box' && data.boxscore && !hide && <Box d={data} />}
         {hide && g.state !== 'pre' && (
           <p className="gp-recap" data-testid="spoiler-note">

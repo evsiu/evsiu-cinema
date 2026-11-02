@@ -81,3 +81,19 @@ describe('pickLatinLogo (nothing in English)', () => {
     expect(pickLatinLogo([{ file_path: '/j.png', iso_639_1: 'ja', vote_count: 50 }])).toBeUndefined();
   });
 });
+
+describe('logos for every slide', () => {
+  it('a whole hero of cold titles resolves within one warm, and a language-less / other-language-only title gets the Latin fallback', async () => {
+    const state = new StateDb(':memory:');
+    const f = (async (u: string) => {
+      const withFilter = u.includes('include_image_language');
+      if (/\/movie\/5\//.test(u)) return new Response(JSON.stringify({ logos: withFilter ? [] : [{ file_path: '/fr5.png', iso_639_1: 'fr', vote_count: 2 }] }), { status: 200 });
+      await new Promise((r) => setTimeout(r, 60));
+      return new Response(JSON.stringify({ logos: [{ file_path: `/l${u.split('/').slice(-2)[0]}.png`, iso_639_1: 'en', vote_count: 1 }] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const logos = new TmdbLogos(state, 't', 'http://tmdb.test/3', f);
+    const ids = ['tmdb-movie-1', 'tmdb-movie-2', 'tmdb-tv-3', 'tmdb-movie-4', 'tmdb-movie-5'];
+    await logos.warm(ids, 2500);
+    for (const id of ids) expect(logos.peek(id), id).toMatchObject({ kind: 'url' });
+  });
+});

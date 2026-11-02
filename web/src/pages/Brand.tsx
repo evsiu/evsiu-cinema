@@ -26,19 +26,19 @@ const MIN_ROW = 4;
 
 /** hero candidates: the first titles with a backdrop, spread across the rows so one franchise doesn't fill all six */
 function heroFrom(rows: Row[]): TitleSummary[] {
-  const out: TitleSummary[] = [];
+  const cand: TitleSummary[] = [];
   const seen = new Set<string>();
-  for (let depth = 0; depth < 3 && out.length < 6; depth++) {
+  for (let depth = 0; depth < 5; depth++) {
     for (const r of rows) {
       const t = r.items[depth]?.title;
       if (t && t.backdrop && !seen.has(t.id)) {
         seen.add(t.id);
-        out.push(t);
-        if (out.length >= 6) break;
+        cand.push(t);
       }
     }
   }
-  return out;
+  // titles with their lettering first (in the same spread order), then the rest: a slide with the typed name is the fallback, not the rule
+  return [...cand.filter((t) => t.logo), ...cand.filter((t) => !t.logo)].slice(0, 6);
 }
 
 async function loadCollections(source: ReturnType<typeof useApp>['source'], ids: string[], date: string | undefined): Promise<Row[]> {

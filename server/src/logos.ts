@@ -70,11 +70,12 @@ export class TmdbLogos {
     return hit?.path ? tmdbImg('w500', hit.path) : undefined;
   }
 
-  want(kind: 'movie' | 'tv', id: number): void {
+  want(kind: 'movie' | 'tv', id: number, front = false): void {
     const key = `${kind}:${id}`;
     if (!this.token || this.queued.has(key) || this.queue.length > 400) return;
     this.queued.add(key);
-    this.queue.push(key);
+    // wanted-right-now lookups (warm) go to the front, the background backfill waits behind them
+    if (front) this.queue.unshift(key); else this.queue.push(key);
     this.pump();
   }
 
@@ -84,13 +85,13 @@ export class TmdbLogos {
     const keys = titleIds.map((t) => /^tmdb-(movie|tv)-(\d+)$/.exec(t)).filter((m): m is RegExpExecArray => !!m).map((m) => `${m[1]}:${m[2]}`);
     const pending = keys.filter((k) => !this.mem.has(k));
     if (!pending.length) return;
-    for (const k of pending) this.want(k.split(':')[0] as 'movie' | 'tv', Number(k.split(':')[1]));
+    for (const k of pending) this.want(k.split(':')[0] as 'movie' | 'tv', Number(k.split(':')[1]), true);
     const t0 = Date.now();
     while (Date.now() - t0 < ms && pending.some((k) => !this.mem.has(k))) await new Promise((r) => setTimeout(r, 40));
   }
 
   private pump(): void {
-    while (this.running < 3 && this.queue.length) {
+    while (this.running < 6 && this.queue.length) {
       const key = this.queue.shift()!;
       this.running++;
       void this.lookup(key).finally(() => {

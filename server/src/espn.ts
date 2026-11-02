@@ -4,7 +4,7 @@
 //   GET {site}/sports/{sport}/{slug}/scoreboard?dates=YYYYMMDD     games / races / cards of the day
 //   GET {v2}/sports/{sport}/{slug}/standings                       conference / division tables
 //   GET {site}/sports/{sport}/{slug}/news?limit=12                 headlines
-import { leagueById, probFromMoneylines, type Matchup, standingColumns, leaderDefs, type LeagueLeaders, type LeaderBoard, type LeaderRow, type BoxGroup, type GameDetail, type TeamPage, type PlayerPage, type RosterPlayer, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup } from '../../shared/sports';
+import { leagueById, probFromMoneylines, type Matchup, standingColumns, leaderDefs, type LeagueLeaders, type LeaderBoard, type LeaderRow, type BoxGroup, type GameDetail, type ShotMapData, type ShotPoint, type TeamPage, type PlayerPage, type RosterPlayer, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup } from '../../shared/sports';
 import type { SwrCache } from '../../shared/swr';
 import { extraBoards } from './sportsextra';
 
@@ -413,6 +413,52 @@ function perfFrom(l: J | undefined): Performer | undefined {
   return { athleteId: str(a.id), name: a.displayName ?? a.fullName ?? '', short: a.shortName, headshot: https(a.headshot?.href), pos: a.position?.abbreviation, line: str(l.displayValue) ?? '' };
 }
 
+/** shots with a measured location: NHL (x -100..100, y -42.5..42.5) and NBA/WNBA (feet, basket at 25,0). Anything else, or a play without a real coordinate, is left out. */
+export function shotMap(plays: J[], league: League, idToSide: Map<string, 'away' | 'home'>): ShotMapData | undefined {
+  const kind = league.sport === 'hockey' ? 'hockey' : league.sport === 'basketball' ? 'basketball' : undefined;
+  if (!kind) return undefined;
+  const points: ShotPoint[] = [];
+  for (const p of plays) {
+    const c = p.coordinate;
+    if (!c || typeof c.x !== 'number' || typeof c.y !== 'number' || Math.abs(c.x) > 150 || Math.abs(c.y) > 150) continue;
+    const side = idToSide.get(String(p.team?.id));
+    if (!side) continue;
+    const type = String(p.type?.text ?? '');
+    const text = String(p.text ?? '').trim();
+    const base = { id: String(p.id ?? points.length), x: c.x, y: c.y, side, text, period: p.period?.number ? String(p.period.number) : undefined, clock: str(p.clock?.displayValue) };
+    if (kind === 'hockey') {
+      const result = type === 'Goal' ? 'goal' : type === 'Shot' ? 'save' : type === 'Missed' ? 'miss' : type === 'Blocked' ? 'block' : undefined;
+      if (!result) continue;
+      points.push({ ...base, made: result === 'goal', result, player: str(arr(p.participants)[0]?.athlete?.displayName) });
+    } else {
+      if (p.shootingPlay !== true || c.y < 0 || c.y > 60 || /free throw/i.test(text)) continue;
+      const made = p.scoringPlay === true;
+      points.push({ ...base, made, result: made ? 'make' : 'miss', value: Number(p.scoreValue) || (/three point/i.test(text) ? 3 : 2), player: text.replace(/\s+(makes|misses)\b.*$/i, '') || undefined });
+    }
+  }
+  if (kind === 'hockey') {
+    // the feed's x is the rink itself, and the teams switch ends every period: turn each team's shots of a period (180°) so the
+    // away side always attacks the right-hand goal and the home side the left-hand one (the median shot sits at the end it attacks)
+    const med = (xs: number[]) => { const a = [...xs].sort((m, n) => m - n); return a[Math.floor(a.length / 2)] ?? 0; };
+    const key = (q: ShotPoint) => `${q.side}|${q.period ?? ''}`;
+    const groups = new Map<string, number[]>();
+    const whole = new Map<string, number[]>();
+    for (const q of points) {
+      if (q.result === 'block') continue; // a block is logged where the blocker stood, not where the shot came from
+      groups.set(key(q), [...(groups.get(key(q)) ?? []), q.x]);
+      whole.set(q.side, [...(whole.get(q.side) ?? []), Math.abs(q.x) > 25 ? q.x : 0]);
+    }
+    // overtime has too few shots to tell: the shootout / period-4 shots follow the side's usual direction of the previous period
+    for (const q of points) {
+      const g = groups.get(key(q)) ?? [];
+      const m = g.length >= 3 ? med(g) : med(groups.get(`${q.side}|${Number(q.period) - 1}`) ?? []) * -1 || med(whole.get(q.side) ?? []);
+      const wantRight = q.side === 'away';
+      if (m !== 0 && (m > 0) !== wantRight) { q.x = -q.x; q.y = -q.y; }
+    }
+  }
+  return points.length >= 5 ? { kind, points } : undefined;
+}
+
 /** pure: ESPN summary JSON → the game page's model (every panel optional: a sport or a game state without it simply omits it) */
 export function normalizeSummary(j: J, league: League): GameDetail {
   const comp = j.header?.competitions?.[0] ?? {};
@@ -478,6 +524,8 @@ export function normalizeSummary(j: J, league: League): GameDetail {
       id: String(p.id ?? i), clock: str(p.clock?.displayValue) ?? '', period: p.period?.number ? String(p.period.number) : undefined, text: String(p.text ?? p.shortText ?? p.type?.text ?? '').trim(), side: idToSide.get(String(p.team?.id)), kind: kindOf(p),
       score: p.awayScore != null && p.homeScore != null ? `${p.awayScore}–${p.homeScore}` : undefined, scoring: p.scoringPlay === true || p.awayScore != null,
     })).filter((x) => x.text);
+  const shots = shotMap(arr(j.plays), league, idToSide);
+  if (shots) out.shots = shots;
   if (arr(j.scoringPlays).length) out.timeline = tl(arr(j.scoringPlays), (p) => str(p.type?.abbreviation));
   else if (arr(j.keyEvents).length) out.timeline = tl(arr(j.keyEvents).filter((e) => e.scoringPlay || /goal|card|substitution|penalty|half|full time|kickoff|var/i.test(String(e.type?.text ?? ''))), (p) => (/yellow/i.test(p.type?.text) ? 'yellow' : /red/i.test(p.type?.text) ? 'red' : p.scoringPlay ? 'goal' : /sub/i.test(p.type?.text) ? 'sub' : undefined)).slice(0, 80);
   else if (arr(j.plays).length) out.timeline = tl(arr(j.plays).filter((p) => p.scoringPlay), () => 'score').slice(-60);
