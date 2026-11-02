@@ -104,7 +104,9 @@ export function mockStandings(leagueId: string): Standings {
     const recs = ts.map((t) => ({ t, w: 3 + Math.floor(r() * 8), lo: Math.floor(r() * 8), tie: Math.floor(r() * 2) })).sort((x, y) => y.w - x.w || x.lo - y.lo);
     return recs.map(({ t, w, lo, tie }, i) => {
       const vals: Record<string, string> = { wins: String(w), losses: String(lo), ties: String(tie), gamesPlayed: String(w + lo + tie), winPercent: (w / Math.max(1, w + lo)).toFixed(3).replace(/^0/, ''), gamesBehind: i === 0 ? '–' : String(((recs[0]!.w - w + lo - recs[0]!.lo) / 2).toFixed(1).replace(/\.0$/, '')), streak: `${r() > 0.5 ? 'W' : 'L'}${1 + Math.floor(r() * 4)}`, pointDifferential: `${i < 3 ? '+' : '-'}${Math.floor(r() * 30)}`, points: String(w * 3 + tie), otLosses: String(Math.floor(r() * 3)), pts: String(w * 25 + tie * 3) };
-      return { rank: i + 1, teamId: t[1], team: side(t), values: Object.fromEntries(columns.map((c) => [c.key, vals[c.key] ?? '–'])) };
+      const note = l.sport === 'soccer' ? (i < 2 ? { label: 'Champions League', color: '81d6ac' } : i === 2 ? { label: 'Europa League', color: '4a9fe0' } : i >= ts.length - 1 ? { label: 'Relegation', color: 'ff7f7f' } : undefined) : undefined;
+      const l10 = l.sport === 'soccer' || l.sport === 'football' ? undefined : `${Math.min(10, w)}-${Math.max(0, 10 - Math.min(10, w))}`;
+      return { rank: i + 1, teamId: t[1], team: side(t), values: Object.fromEntries(columns.map((c) => [c.key, vals[c.key] ?? '–'])), ...(note ? { note } : {}), ...(l10 ? { l10 } : {}) };
     });
   };
   const groups = l.sport === 'soccer' ? [{ name: l.short, rows: mk(pool) }] : [{ name: 'East', rows: mk(pool.slice(0, half)) }, { name: 'West', rows: mk(pool.slice(half)) }];

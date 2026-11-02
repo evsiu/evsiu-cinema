@@ -57,14 +57,7 @@
 .sx-t-row.win span, .sx-t-row.win em { font-weight: 800; }
 .sx-t.k-in { box-shadow: 0 0 0 1px rgba(255,59,48,.35); }
 
-/* game cards: a team-colour spine + glow, bigger scores, calmer chrome */
-.sg-card.has-sides { position: relative; overflow: hidden; background: linear-gradient(135deg, color-mix(in srgb, var(--ta) 16%, rgba(255,255,255,.04)) 0%, rgba(255,255,255,.05) 48%, color-mix(in srgb, var(--tb) 16%, rgba(255,255,255,.04)) 100%); transition: transform .18s ease; }
-.sg-card.has-sides::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 4px; background: linear-gradient(var(--ta), var(--tb)); }
-.sg-card.has-sides.k-in { border-color: rgba(255,59,48,.4); }
-.sg-card.has-sides .sg-score { font-size: 1.6rem; font-weight: 800; }
-.sg-card.has-sides .sg-side.lose .sg-score { font-weight: 600; }
-.sg-card.k-pre .sg-state { opacity: .9; }
-.sg-card.has-sides[data-focused="true"] { transform: translateY(-2px); }
+/* game cards: see sports4.css */
 
 /* skeletons: same boxes as the content they stand in for, so nothing shifts when data arrives */
 .sk { display: block; border-radius: 14px; background: linear-gradient(100deg, rgba(255,255,255,.05) 30%, rgba(255,255,255,.12) 50%, rgba(255,255,255,.05) 70%) 120% 0 / 240% 100%; animation: sx-shimmer 1.4s linear infinite; }

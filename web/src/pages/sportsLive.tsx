@@ -1,28 +1,22 @@
-// Sports pulse (design pass): the live hero + score ticker at the top of the Sports hub, shared helpers (a ticking clock,
-// the "around the leagues" fetch) and the skeletons that give every sports page a first paint with no layout shift.
-// Data: the same scoreboards the league pages read (source.getScoreboard); nothing is stored. Kids profiles get no games
-// from the source, so nothing shows for them.
-import { useEffect, useMemo, useState } from 'react';
+// Sports pulse: the hub's hero carousel + score ticker, shared helpers (the "around the leagues" fetch) and the skeletons that
+// give every sports page a first paint with no layout shift. Data: the same scoreboards the league pages read
+// (source.getScoreboard); nothing is stored. Kids profiles get no games from the source, so nothing shows for them.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { Icon } from '../components/Icon';
 import { SlideRow } from '../components/SlideRow';
 import { Focusable, FocusSection } from '../nav/spatial';
-import { channelForBroadcast, leagueById, leagueTheme, teamKey, type League, type SportGame } from '../../../shared/sports';
-import { accent, countdownLabel, leagueMark, pickFeatured, tickerOrder, type AroundGame } from '../../../shared/sports-live';
+import { channelForBroadcast, leagueById, leagueTheme, teamKey, type League, type SportGame, type SportNewsItem } from '../../../shared/sports';
+import { accent, leagueMark, pickHeroes, tickerOrder, type AroundGame } from '../../../shared/sports-live';
 import type { LiveChannel } from '../../../shared/types';
-import { Badge, ymd } from './sportsHub';
+import { Badge, StateText, ymd } from './sportsHub';
+import { NewsBlock, useNearScreen } from './leagueParts';
 import '../styles/sports3.css';
+import '../styles/sports4.css';
 
-/** re-renders every `ms` (default 30 s): countdowns and "live" ages stay true without a refetch */
-export function useNow(ms = 30_000): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), ms);
-    return () => clearInterval(t);
-  }, [ms]);
-  return now;
-}
+export { useNow } from './useNow';
+import { useNow } from './useNow';
 
 const DEFAULT_AROUND = ['nfl', 'nba', 'mlb', 'nhl', 'eng.1', 'usa.1'];
 
@@ -54,60 +48,94 @@ export function useAround(leagues: League[]) {
   return d;
 }
 
-function StateChip({ g, hide, now }: { g: SportGame; hide: boolean; now: number }) {
-  if (g.state === 'in') return <span className="sx-chip live"><i className="sg-dot" />{hide ? 'Live' : g.detail}</span>;
-  if (g.state === 'post') return <span className="sx-chip">{hide ? 'Final' : g.detail}</span>;
-  return <span className="sx-chip soon">{countdownLabel(Date.parse(g.start), now)}</span>;
+function StateChip({ g, hide }: { g: SportGame; hide: boolean }) {
+  return <span className={`sx-chip ${g.state === 'in' ? 'live' : g.state === 'pre' ? 'soon' : ''}`}>{g.state === 'in' && <i className="sg-dot" />}<StateText g={g} hide={hide} /></span>;
 }
 
-function HeroSide({ s, g, hide }: { s: NonNullable<SportGame['sides']>[number]; g: SportGame; hide: boolean }) {
+function HeroSide({ s }: { s: NonNullable<SportGame['sides']>[number] }) {
   return (
-    <div className={`sx-hs${s.winner ? ' win' : ''}`}>
-      <Badge s={s} size={84} />
+    <div className={`s4-hs${s.winner ? ' win' : ''}`}>
+      <Badge s={s} size={128} />
       <b>{s.name}</b>
       {s.record && <small>{s.record}</small>}
-      {g.state !== 'pre' && !hide && <strong className="sx-num">{s.score ?? ''}</strong>}
     </div>
   );
 }
 
-/** the feature card: a followed team's live game, else the closest live game, else the next to start */
-function LiveHero({ item, channels, hide, now }: { item: AroundGame; channels: LiveChannel[]; hide: boolean; now: number }) {
-  const nav = useNavigate();
+/** one slide: team logos either side, the score as the biggest thing on the page, a watch button when a channel carries it */
+function HeroSlide({ item, hide }: { item: AroundGame; hide: boolean }) {
   const { game: g, league: lid } = item;
   const lg = leagueById(lid);
   const th = leagueTheme(lid);
   if (!g.sides || !lg) return null;
   const a = accent(g.sides[0], th.a);
   const b = accent(g.sides[1], th.b);
-  const carrier = g.state === 'post' ? undefined : channelForBroadcast(g.broadcast, channels);
-  const open = () => nav(`/sports/game/${encodeURIComponent(lid)}/${encodeURIComponent(g.id)}`);
+  const [x, y] = g.sides;
+  const showScore = g.state !== 'pre' && !hide;
   return (
-    <section className={`sx-hero k-${g.state}`} style={{ ['--ha' as string]: a, ['--hb' as string]: b }} data-testid="sports-hero">
-      <span className="sx-mark" aria-hidden="true">{leagueMark(lg.short)}</span>
-      <div className="sx-hero-top">
+    <div className={`s4-slide k-${g.state}`} style={{ ['--ha' as string]: a, ['--hb' as string]: b }} data-league={lid}>
+      <span className="s4-hero-mark" aria-hidden="true">{leagueMark(lg.short)}</span>
+      <div className="s4-hero-top">
         <span className="sx-kicker">{g.state === 'in' ? 'Live now' : g.state === 'pre' ? 'Up next' : 'Final'} · {lg.short}</span>
-        <StateChip g={g} hide={hide} now={now} />
+        <StateChip g={g} hide={hide} />
       </div>
-      <div className="sx-board">
-        <HeroSide s={g.sides[0]} g={g} hide={hide} />
-        <div className="sx-vs">
-          <span>{g.state === 'pre' || hide ? 'VS' : '–'}</span>
-          {hide && g.state !== 'pre' ? <small><Icon name="eye" size={13} /> Scores hidden</small> : g.note ? <small>{g.note}</small> : null}
+      <div className="s4-board">
+        <HeroSide s={x} />
+        <div className="s4-mid">
+          {showScore ? (
+            <div className="s4-nums"><strong className={x.winner ? 'win' : ''}>{x.score ?? ''}</strong><span>–</span><strong className={y.winner ? 'win' : ''}>{y.score ?? ''}</strong></div>
+          ) : (
+            <div className="s4-nums vs"><span>{g.state === 'pre' ? new Date(g.start).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : 'VS'}</span></div>
+          )}
+          {hide && g.state !== 'pre' ? <small><Icon name="eye" size={14} /> Scores hidden</small> : g.note ? <small>{g.note}</small> : null}
         </div>
-        <HeroSide s={g.sides[1]} g={g} hide={hide} />
+        <HeroSide s={y} />
       </div>
-      <div className="sx-hero-foot">
+    </div>
+  );
+}
+
+/** the live-now carousel: up to four games, live ones first. Left / right between slides; it only turns by itself on a pointer device */
+function HeroCarousel({ items, channels, hide }: { items: AroundGame[]; channels: LiveChannel[]; hide: boolean }) {
+  const nav = useNavigate();
+  const [ix, setIx] = useState(0);
+  const paused = useRef(false);
+  const count = items.length;
+  const cur = items[Math.min(ix, count - 1)];
+  const step = useCallback((d: number) => setIx((i) => (i + d + count) % count), [count]);
+  useEffect(() => {
+    const tv = document.documentElement.classList.contains('layout-tv') || document.documentElement.classList.contains('tv');
+    const calm = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (count < 2 || tv || calm) return;
+    const t = setInterval(() => !paused.current && !document.hidden && setIx((i) => (i + 1) % count), 9000);
+    return () => clearInterval(t);
+  }, [count]);
+  useEffect(() => { if (ix >= count) setIx(0); }, [ix, count]);
+  if (!cur?.game.sides) return null;
+  const g = cur.game;
+  const carrier = g.state === 'post' ? undefined : channelForBroadcast(g.broadcast, channels);
+  const open = () => nav(`/sports/game/${encodeURIComponent(cur.league)}/${encodeURIComponent(g.id)}`);
+  return (
+    <section className={`s4-hero k-${g.state}`} data-testid="sports-hero" onPointerEnter={() => (paused.current = true)} onPointerLeave={() => (paused.current = false)}>
+      <HeroSlide key={`${cur.league}:${g.id}`} item={cur} hide={hide} />
+      <div className="s4-hero-foot">
         <span className="sx-meta">{[g.venue, g.broadcast].filter(Boolean).join(' · ')}</span>
         <FocusSection focusKey="SX-hero-actions" className="sx-actions" row>
           {carrier && (
-            <Focusable className="btn btn-primary sx-watch" onEnter={() => nav(`/play/${encodeURIComponent(carrier.id)}?channel=1`)} testId="hero-watch" label={`Watch on ${carrier.name}`}>
-              <Icon name="play" size={16} /> {g.state === 'in' ? 'Watch live' : 'Watch'} · {carrier.name}
+            <Focusable className="btn btn-primary sx-watch" onEnter={() => nav(`/play/${encodeURIComponent(carrier.id)}?channel=1`)} onFocused={() => (paused.current = true)} testId="hero-watch" label={`Watch on ${carrier.name}`}>
+              <Icon name="play" size={18} /> {g.state === 'in' ? 'Watch live' : 'Watch'} · {carrier.name}
             </Focusable>
           )}
-          <Focusable className="btn sx-open" onEnter={open} testId="hero-open" label="Game details">
+          <Focusable className="btn sx-open" onEnter={open} onFocused={() => (paused.current = true)} testId="hero-open" label="Game details">
             Game details
           </Focusable>
+          {count > 1 && (
+            <>
+              <Focusable className="chip icon s4-step" onEnter={() => step(-1)} testId="hero-prev" label="Previous game"><Icon name="back" size={18} /></Focusable>
+              <span className="s4-dots" aria-label={`Game ${ix + 1} of ${count}`}>{items.map((a, k) => <i key={a.game.id} className={k === ix ? 'on' : ''} />)}</span>
+              <Focusable className="chip icon s4-step next" onEnter={() => step(1)} testId="hero-next" label="Next game"><Icon name="back" size={18} /></Focusable>
+            </>
+          )}
         </FocusSection>
       </div>
     </section>
@@ -115,7 +143,7 @@ function LiveHero({ item, channels, hide, now }: { item: AroundGame; channels: L
 }
 
 /** a compact score chip; opens the game */
-function TickerChip({ a, i, hide, now, favs }: { a: AroundGame; i: number; hide: boolean; now: number; favs: Set<string> }) {
+function TickerChip({ a, i, hide, favs }: { a: AroundGame; i: number; hide: boolean; favs: Set<string> }) {
   const nav = useNavigate();
   const g = a.game;
   if (!g.sides) return null;
@@ -132,10 +160,10 @@ function TickerChip({ a, i, hide, now, favs }: { a: AroundGame; i: number; hide:
       testId={`ticker-${g.id}`}
       label={`${g.sides[0].name} versus ${g.sides[1].name}`}
     >
-      <div className="sx-t-head"><b>{lg?.short ?? a.league}</b><StateChip g={g} hide={hide} now={now} /></div>
+      <div className="sx-t-head"><b>{lg ? leagueMark(lg.short) : a.league}{mine ? ' · yours' : ''}</b><StateChip g={g} hide={hide} /></div>
       {g.sides.map((s) => (
         <div key={s.name} className={`sx-t-row${s.winner ? ' win' : g.state === 'post' && s.winner === false ? ' lose' : ''}`}>
-          <Badge s={s} size={24} />
+          <Badge s={s} size={32} />
           <span>{s.short || s.name}</span>
           {g.state !== 'pre' && !hide && <em>{s.score}</em>}
         </div>
@@ -146,7 +174,7 @@ function TickerChip({ a, i, hide, now, favs }: { a: AroundGame; i: number; hide:
 
 export function SkeletonHero() {
   return (
-    <div className="sx-hero sx-skel" aria-hidden="true">
+    <div className="s4-hero sx-skel" aria-hidden="true">
       <span className="sk sk-line" style={{ width: '9rem' }} />
       <div className="sx-board">
         <span className="sk sk-circle" /><span className="sk sk-line" style={{ width: '4rem' }} /><span className="sk sk-circle" />
@@ -164,22 +192,52 @@ export function SkeletonRows({ n = 6, tall = false }: { n?: number; tall?: boole
   );
 }
 
-/** hero + ticker; renders nothing when there are no games (kids profile, off-season) so the page just starts with Watch */
-export function SportsPulse({ channels }: { channels: LiveChannel[] }) {
+/** top stories from the two leagues you follow most; fetched only when the block scrolls near the screen (two requests, once) */
+export function HubHeadlines({ leagues }: { leagues: League[] }) {
+  const { source, profile } = useApp();
+  const box = useRef<HTMLDivElement>(null);
+  const near = useNearScreen(box);
+  const ids = leagues.slice(0, 2).map((l) => l.id);
+  const d = useData<SportNewsItem[]>(
+    async () => {
+      if (!near) return [];
+      const lists = await Promise.all(ids.map((id) => source.getSportsNews(id).catch(() => [] as SportNewsItem[])));
+      const out: SportNewsItem[] = [];
+      for (let k = 0; k < 3; k++) for (const l of lists) if (l[k]) out.push(l[k]!);
+      return out;
+    },
+    [near, ids.join(','), profile?.id],
+    near ? `hubnews:${ids.join(',')}` : undefined,
+  );
+  return (
+    <section className="s4-hubnews" ref={box}>
+      {d.data && d.data.length > 0 && (
+        <>
+          <h2 className="sx-h">Headlines</h2>
+          <NewsBlock items={d.data} prefix="HUBN" variant="brief" />
+        </>
+      )}
+    </section>
+  );
+}
+
+/** the Leagues view's top: hero carousel, score ticker and headlines; renders nothing when there are no games (kids profile, off-season) */
+export function SportsPulse({ channels, around }: { channels: LiveChannel[]; around?: AroundGame[] }) {
   const { settings } = useApp();
   const leagues = useMemo(() => aroundLeagues(settings.favoriteTeams), [settings.favoriteTeams]);
-  const around = useAround(leagues);
+  const own = useAround(around ? [] : leagues);
   const now = useNow();
   const favs = useMemo(() => new Set(settings.favoriteTeams ?? []), [settings.favoriteTeams]);
-  const items = around.data ?? [];
-  const featured = useMemo(() => pickFeatured(items, favs, now), [items, favs, now]);
-  const ticker = useMemo(() => tickerOrder(items, favs).filter((a) => a !== featured).slice(0, 18), [items, favs, featured]);
-  if (!around.data) return <div className="sx-pulse"><SkeletonHero /></div>;
-  if (!featured && !ticker.length) return null;
+  const data = around ?? own.data;
+  const items = useMemo(() => data ?? [], [data]);
+  const heroes = useMemo(() => pickHeroes(items, favs, now), [items, favs, now]);
+  const ticker = useMemo(() => tickerOrder(items, favs).filter((a) => !heroes.includes(a)).slice(0, 18), [items, favs, heroes]);
+  if (!data) return <div className="sx-pulse"><SkeletonHero /></div>;
+  if (!heroes.length && !ticker.length) return null;
   const liveCount = items.filter((a) => a.game.state === 'in').length;
   return (
     <div className="sx-pulse" data-testid="sports-pulse">
-      {featured && <LiveHero item={featured} channels={channels} hide={settings.spoilerFree} now={now} />}
+      {heroes.length > 0 && <HeroCarousel items={heroes} channels={channels} hide={settings.spoilerFree} />}
       {ticker.length > 0 && (
         <div className="sx-ticker-wrap">
           <div className="sx-ticker-head">
@@ -187,7 +245,7 @@ export function SportsPulse({ channels }: { channels: LiveChannel[] }) {
             {liveCount > 0 && <span className="sx-chip live"><i className="sg-dot" />{liveCount} live</span>}
           </div>
           <SlideRow><FocusSection focusKey="SX-ticker" className="sx-ticker" row testId="sports-ticker">
-            {ticker.map((a, i) => <TickerChip key={`${a.league}:${a.game.id}`} a={a} i={i} hide={settings.spoilerFree} now={now} favs={favs} />)}
+            {ticker.map((a, i) => <TickerChip key={`${a.league}:${a.game.id}`} a={a} i={i} hide={settings.spoilerFree} favs={favs} />)}
           </FocusSection></SlideRow>
         </div>
       )}

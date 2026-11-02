@@ -1,6 +1,7 @@
 // Sports pulse (design pass): which game to feature, how to say "starts in…", team-colour accents. Pure, unit tested
 // in tests/unit/sports-live.test.ts.
-import { teamKey, type SportGame, type SportSide } from './sports';
+import { channelForBroadcast, teamKey, type SportGame, type SportSide } from './sports';
+import type { LiveChannel } from './types';
 
 export interface AroundGame { league: string; game: SportGame }
 
@@ -68,4 +69,51 @@ export function leagueMark(short: string): string {
   const t = short.trim();
   if (t.length <= 5 || !/\s/.test(t)) return t.length <= 8 ? t : t.slice(0, 3).toUpperCase();
   return t.split(/\s+/).map((w) => w[0]).join('').slice(0, 3).toUpperCase();
+}
+
+/** the hero carousel: live games first (a followed team's, then the closest), then the next to start; at most `per` from one league so it is not all NBA */
+export function pickHeroes(items: AroundGame[], favs: Set<string>, now: number, n = 4, per = 2): AroundGame[] {
+  const withSides = items.filter((a) => a.game.sides);
+  const mine = (a: AroundGame) => Number(isMine(a, favs));
+  const live = withSides.filter((a) => a.game.state === 'in').sort((a, b) => mine(b) - mine(a) || margin(a.game) - margin(b.game));
+  const next = withSides.filter((a) => a.game.state === 'pre' && Date.parse(a.game.start) > now - 15 * 60_000).sort((a, b) => mine(b) - mine(a) || Date.parse(a.game.start) - Date.parse(b.game.start));
+  const used: Record<string, number> = {};
+  const out: AroundGame[] = [];
+  for (const a of [...live, ...next]) {
+    if (out.length >= n) break;
+    if ((used[a.league] ?? 0) >= per) continue;
+    used[a.league] = (used[a.league] ?? 0) + 1;
+    out.push(a);
+  }
+  return out;
+}
+
+/** one thing to watch right now on the hub's stage: a live game (with the channel that carries it, if any) or a sports channel airing something */
+export interface StageItem { id: string; channel?: LiveChannel; game?: AroundGame; title: string; sub: string }
+
+/**
+ * what is live to watch: games on a channel of ours first (followed teams, then the closest), then sports channels airing something,
+ * then live games with no feed of ours (still worth a look at the score). Each channel appears once. `onNow` is the hub's sports channels with their current programme.
+ */
+export function stageItems(onNow: { c: LiveChannel; p?: { title: string; isSports?: boolean } }[], around: AroundGame[], channels: LiveChannel[], favs: Set<string>, max = 7): StageItem[] {
+  const used = new Set<string>();
+  const withFeed: StageItem[] = [];
+  const noFeed: StageItem[] = [];
+  const games = around.filter((a) => a.game.state === 'in' && a.game.sides).sort((a, b) => Number(isMine(b, favs)) - Number(isMine(a, favs)) || margin(a.game) - margin(b.game));
+  for (const a of games) {
+    const g = a.game;
+    const ch = channelForBroadcast(g.broadcast, channels);
+    const title = `${g.sides![0].short} at ${g.sides![1].short}`;
+    if (ch && !used.has(ch.id)) {
+      used.add(ch.id);
+      withFeed.push({ id: `g:${a.league}:${g.id}`, channel: ch, game: a, title, sub: `${ch.number} · ${ch.name}` });
+    } else if (!ch) noFeed.push({ id: `g:${a.league}:${g.id}`, game: a, title, sub: g.broadcast ? `${g.broadcast}, not on your channels` : 'Not on your channels' });
+  }
+  const chans: StageItem[] = [];
+  for (const x of onNow) {
+    if (used.has(x.c.id)) continue;
+    used.add(x.c.id);
+    chans.push({ id: `c:${x.c.id}`, channel: x.c, title: x.p?.title ?? x.c.name, sub: `${x.c.number} · ${x.c.name}` });
+  }
+  return [...withFeed, ...chans, ...noFeed].slice(0, max);
 }

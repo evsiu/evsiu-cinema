@@ -1,5 +1,5 @@
 // Smaller pages: Genre, My List, Sports, Live guide.
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { proc } from '../art/procedural';
@@ -11,7 +11,9 @@ import { FindBand, narrowRows } from '../components/FindBand';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { pageKeys } from '../data/pages';
 import { LeagueDirectory } from './sportsDirectory';
-import { SkeletonHero, SkeletonRows, SportsPulse } from './sportsLive';
+import { aroundLeagues, HubHeadlines, SkeletonHero, SkeletonRows, SportsPulse, useAround } from './sportsLive';
+import { LiveStage } from './sportsStage';
+import { stageItems } from '../../../shared/sports-live';
 import { SportsWatch, useSportsWatch } from './sportsWatch';
 import { SportsTimeline } from '../components/SportsTimeline';
 import { multiviewIdFor } from '../../../shared/live/guide';
@@ -73,6 +75,11 @@ export function SportsPage() {
   const rec = useData(() => source.getRecordings().catch(() => ({ recordings: [], scheduled: [], series: [] }) as RecordingsData), [version], 'live:recordings');
   const [find, setFind] = useState('');
   const watch = useSportsWatch(guide.data, rec.data, data);
+  // today's games across the big leagues: one fetch shared by the stage (live scores), the hero carousel and the directory
+  const leagues = useMemo(() => aroundLeagues(settings.favoriteTeams), [settings.favoriteTeams]);
+  const around = useAround(leagues);
+  const favs = useMemo(() => new Set(settings.favoriteTeams ?? []), [settings.favoriteTeams]);
+  const stage = useMemo(() => stageItems(watch.onNow, around.data ?? [], guide.data ?? [], favs), [watch.onNow, around.data, guide.data, favs]);
   // Watch opens first when there is something to watch (live now, recorded, scheduled); otherwise the scores
   const [picked, setPicked] = useState<'watch' | 'scores' | null>(() => {
     try {
@@ -128,12 +135,18 @@ export function SportsPage() {
           )}
         </FocusSection>
       </div>
-      {view === 'watch' && <SportsTimeline channels={guide.data} rec={rec.data} chips reload={() => { guide.reload(); rec.reload(); }} idPrefix="HUB" />}
-      <SportsPulse channels={guide.data ?? []} />
-      {view === 'scores' ? (
-        <LeagueDirectory />
+      {view === 'watch' ? (
+        <>
+          <LiveStage items={stage} hide={settings.spoilerFree} />
+          <SportsTimeline channels={guide.data} rec={rec.data} chips previews={stage.length === 0} title="Timeline" reload={() => { guide.reload(); rec.reload(); }} idPrefix="HUB" />
+          <SportsWatch guide={guide.data} rec={rec.data} events={data} />
+        </>
       ) : (
-        <SportsWatch guide={guide.data} rec={rec.data} events={data} />
+        <>
+          <SportsPulse channels={guide.data ?? []} around={around.data} />
+          <LeagueDirectory around={around.data} />
+          <div className="s4-hubnews-wrap"><HubHeadlines leagues={leagues} /></div>
+        </>
       )}
     </div>
   );

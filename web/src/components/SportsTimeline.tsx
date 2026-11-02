@@ -59,9 +59,11 @@ export interface SportsTimelineProps {
   reload?: () => void;
   /** a stable prefix so several rails on one page keep distinct focus keys */
   idPrefix?: string;
+  /** play muted pictures on the live tiles (default). Off where another player on the page already uses the decoder budget */
+  previews?: boolean;
 }
 
-export function SportsTimeline({ channels, rec, scope, liveGames = 0, title = 'Live now', chips = false, hideWhenEmpty = false, reload, idPrefix = 'TL' }: SportsTimelineProps) {
+export function SportsTimeline({ channels, rec, scope, liveGames = 0, title = 'Live now', chips = false, hideWhenEmpty = false, reload, idPrefix = 'TL', previews = true }: SportsTimelineProps) {
   const { source, toast } = useApp();
   const nav = useNavigate();
   const tv = isTvLayout();
@@ -154,7 +156,7 @@ export function SportsTimeline({ channels, rec, scope, liveGames = 0, title = 'L
     return () => clearTimeout(t);
   }, [focusId, tv]);
   const order = tl.live.map((i) => i.channelId);
-  const wanted = (tv ? order.filter((id) => id === dwellId && inView.includes(id)) : order.filter((id) => inView.includes(id))).slice(0, budget);
+  const wanted = previews ? (tv ? order.filter((id) => id === dwellId && inView.includes(id)) : order.filter((id) => inView.includes(id))).slice(0, budget) : [];
   const sessions = usePreviewSessions(wanted, onScreen);
 
   const record = (it: TlItem) => {
