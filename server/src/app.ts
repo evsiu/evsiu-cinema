@@ -1145,18 +1145,29 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         }
       }
       const order = [catalog.liveChosen.get(req.params.tok) ?? pt.liveUrl, ...(catalog.liveAlts?.(pt.liveName ?? '') ?? [])].filter((u, i, a) => a.indexOf(u) === i);
-      for (const cand of order) {
-        const cu = allowedUpstream(cand);
-        if (!cu) continue;
-        try {
-          const r = await get(cu, order.length > 1 ? (cand === order[order.length - 1] ? 10_000 : 4_500) : 15_000);
-          if (r.ok) {
-            up = r;
-            catalog.liveChosen.set(req.params.tok, cand);
-            if (catalog.liveChosen.size > 500) catalog.liveChosen.delete(catalog.liveChosen.keys().next().value as string);
-            break;
-          }
-        } catch { /* next stream */ }
+      // staggered race: the first stream is asked at once, the next one joins after 2.5 s without an answer, and so on; the first
+      // good playlist wins (a dead stream costs 2.5 s, not its whole timeout, and a slow-but-alive one is not abandoned)
+      const cands = order.map((c) => ({ c, u: allowedUpstream(c) })).filter((x): x is { c: string; u: URL } => !!x.u);
+      if (cands.length) {
+        up = await new Promise<Response | undefined>((resolve) => {
+          let pending = cands.length;
+          let won = false;
+          const timers: ReturnType<typeof setTimeout>[] = [];
+          const settle = (r?: Response) => {
+            if (won) { void r?.body?.cancel().catch(() => undefined); return; }
+            if (r) { won = true; timers.forEach(clearTimeout); resolve(r); return; }
+            if (--pending === 0) resolve(undefined);
+          };
+          cands.forEach(({ c, u }, k) => {
+            timers.push(setTimeout(() => {
+              if (won) { settle(); return; }
+              get(u, cands.length > 1 ? (k === cands.length - 1 ? 10_000 : 6_000) : 15_000)
+                .then((r) => { if (r.ok) { if (!won) catalog.liveChosen.set(req.params.tok, c); settle(r); } else settle(); })
+                .catch(() => settle());
+            }, k * 2_500));
+          });
+        });
+        if (catalog.liveChosen.size > 500) catalog.liveChosen.delete(catalog.liveChosen.keys().next().value as string);
       }
       if (!up) {
         catalog.liveBad?.(pt.liveName ?? '');
