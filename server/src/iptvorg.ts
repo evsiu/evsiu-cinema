@@ -75,6 +75,26 @@ export function mergeExtra(base: IptvEntry[], extra: ReturnType<typeof parseM3u>
   return out;
 }
 
+/**
+ * Two rows with the same channel id are one channel (Bloomberg TV listed once as a Pluto link and once as Bloomberg's own
+ * feed): the first row stays, the others' streams join it as failover candidates, so the ranker picks the one that really
+ * plays instead of a lineup that shows a dead twin (a black screen).
+ */
+export function mergeSameId(pool: IptvEntry[], maxAlts = 8): IptvEntry[] {
+  const out: IptvEntry[] = [];
+  const at = new Map<string, number>();
+  for (const e of pool) {
+    const k = e.id && !e.id.startsWith('ftv.') ? e.id : '';
+    const i = k ? at.get(k) : undefined;
+    if (i === undefined) { if (k) at.set(k, out.length); out.push(e); continue; }
+    const base = out[i]!;
+    const urls = [base.url, ...(base.alts ?? [])];
+    const extra = [e.url, ...(e.alts ?? [])].filter((u) => !urls.includes(u));
+    out[i] = { ...base, alts: [...(base.alts ?? []), ...extra].slice(0, maxAlts), logo: base.logo ?? e.logo };
+  }
+  return out;
+}
+
 /** trim to the limit but never drop a priority channel; priority channels also sort first */
 export function limitChannels(all: IptvEntry[], max: number): IptvEntry[] {
   const pri = all.filter((e) => PRIORITY.test(e.name));
@@ -447,7 +467,7 @@ export class IptvOrg {
           else this.log(`iptv: extra playlist ${u}: HTTP ${r.status}`);
         } catch (e) { this.log(`iptv: extra playlist ${u}: ${(e as Error).message}`); }
       }
-      pool = applyPinned(pool, this.hostHdrs);
+      pool = mergeSameId(applyPinned(pool, this.hostHdrs));
       // curated transparent logos (tv-logo/tv-logos) replace the database's pick where the channel is known there
       try {
         const tree = (await (await this.fetchImpl('https://api.github.com/repos/tv-logo/tv-logos/git/trees/main?recursive=1', { signal: AbortSignal.timeout(30_000), headers: { 'user-agent': 'evsiu-cinema' } })).json()) as { tree?: { path: string }[] };

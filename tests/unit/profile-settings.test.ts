@@ -26,3 +26,14 @@ describe('tv-logos index', () => {
 
 import { playerGain } from '../../web/src/components/previewGain';
 describe('player taper', () => { it('is monotone, full at 100, silent at 0', () => { expect(playerGain(0)).toBe(0); expect(playerGain(100)).toBe(1); expect(playerGain(50)).toBeLessThan(0.4); expect(playerGain(30)).toBeLessThan(playerGain(31)); }); });
+
+import { mergeSameId } from '../../server/src/iptvorg';
+describe('mergeSameId', () => {
+  it('turns twin rows of one channel into one with failover streams', () => {
+    const e = (id: string, name: string, url: string, alts?: string[]) => ({ id, name, group: 'News', country: 'US', url, quality: 480, ...(alts ? { alts } : {}) });
+    const out = mergeSameId([e('BloombergTV.us', 'Bloomberg TV', 'https://pluto/x.m3u8'), e('CNN.us', 'CNN', 'https://c/1.m3u8'), e('BloombergTV.us', 'Bloomberg Television (US)', 'https://bloomberg.com/us.m3u8', ['https://b/2.m3u8'])]);
+    expect(out.length).toBe(2);
+    expect(out[0]!.alts).toEqual(['https://bloomberg.com/us.m3u8', 'https://b/2.m3u8']);
+    expect(out[1]!.name).toBe('CNN');
+  });
+});
