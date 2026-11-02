@@ -116,3 +116,8 @@ button.lg-pill, .lg-pill[role], .lg-chips .lg-pill { cursor: pointer; }
 .lg-pl-row { display: flex; align-items: center; gap: .8rem; padding: .5rem .95rem; border-radius: 14px; background: rgba(255,255,255,.1); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); font-size: .9rem; font-weight: 600; cursor: pointer; }
 .lg-pl-s { font-variant-numeric: tabular-nums; opacity: .8; }
 .lg-pl-s.live { color: #ff6b61; opacity: 1; }
+
+/* per-profile "Customize": which overview sections show */
+.lg-custom-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 var(--gutter, 24px) 12px; padding: 10px 14px; border-radius: 14px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); }
+.lg-custom-panel small { flex: 1 1 100%; opacity: .7; letter-spacing: .04em; }
+.lg-custom-panel .chip.on { background: rgba(255,255,255,.18); }

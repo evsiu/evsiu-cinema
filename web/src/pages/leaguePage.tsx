@@ -11,6 +11,7 @@ import { Art, ErrorNote } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { channelsForLeague, leagueById, leagueTheme, teamKey, type League, type LeaderBoard, type LeagueLeaders, type SportGame, type SportNewsItem, type SportSide, type Standings } from '../../../shared/sports';
 import type { LiveChannel, RecordingsData } from '../../../shared/types';
+import { DEFAULT_SPORTS_VIEW } from '../../../shared/types';
 import { playerPath } from './PlayerPage';
 import { addDays, Badge, Detail, GameCard, StandingsView, ymd } from './sportsHub';
 import { SkeletonRows, useNow } from './sportsLive';
@@ -134,6 +135,12 @@ function LeagueBody({ league }: { league: League }) {
   const nav = useNavigate();
   const theme = leagueTheme(league.id);
   const hide = settings.spoilerFree;
+  // hide-by-exclusion, per profile (saved with the settings): a group added later shows by default
+  const sv = settings.sportsView ?? DEFAULT_SPORTS_VIEW;
+  const gkey = (g: string) => `${league.id}.overview.${g}`;
+  const shown = (g: string) => !sv.hidden.includes(gkey(g));
+  const flip = (g: string) => setSettings({ ...settings, sportsView: { ...sv, hidden: shown(g) ? [...sv.hidden, gkey(g)] : sv.hidden.filter((k) => k !== gkey(g)) } });
+  const [custom, setCustom] = useState(false);
   const favs = useMemo(() => new Set(settings.favoriteTeams ?? []), [settings.favoriteTeams]);
   const [tab, setTab] = useState<Tab>('overview');
   const [offset, setOffset] = useState(0);
@@ -254,11 +261,23 @@ function LeagueBody({ league }: { league: League }) {
             <Icon name="sports" size={16} /> Season analytics
           </Focusable>
         )}
+        <Focusable className="chip icon lg-custom" onEnter={() => setCustom((v) => !v)} testId="customize-toggle" selected={custom} label="Customize which sections show on this page">
+          <Icon name="settings" size={18} />
+          <span className="sp-tool-label">Customize</span>
+        </Focusable>
         <Focusable className="chip icon lg-spoil" onEnter={() => setSettings({ ...settings, spoilerFree: !settings.spoilerFree })} testId="spoiler-toggle" selected={!settings.spoilerFree} label={settings.spoilerFree ? 'Scores hidden. Show scores' : 'Scores shown. Hide scores'}>
           <Icon name="eye" size={18} />
           <span className="sp-tool-label">{settings.spoilerFree ? 'Scores hidden' : 'Scores shown'}</span>
         </Focusable>
       </header>
+      {custom && tab === 'overview' && (
+        <FocusSection focusKey="LG-custom" className="lg-custom-panel" row testId="customize-panel">
+          <small>Show on {league.short} overview (saved to your profile)</small>
+          {([['timeline', 'Watch live'], ['channels', 'Channels'], ['standings', 'Standings'], ['leaders', 'Season leaders'], ['headlines', 'Headlines']] as const).map(([g, t]) => (
+            <Focusable key={g} className={`chip sm${shown(g) ? ' on' : ''}`} onEnter={() => flip(g)} testId={`customize-${g}`} selected={shown(g)} label={`${t}: ${shown(g) ? 'shown' : 'hidden'}`}>{shown(g) ? '✓ ' : ''}{t}</Focusable>
+          ))}
+        </FocusSection>
+      )}
       <div className="lg-nav">
         <FocusSection focusKey="LG-tabs" className="sg-seg glass-seg" row>
           {tabs.map((t) => (
@@ -284,8 +303,8 @@ function LeagueBody({ league }: { league: League }) {
       <div className="lg-body">
         {tab === 'overview' && (
           <>
-            <SportsTimeline channels={guide.data} rec={rec.data} scope={{ label: league.short, league, broadcasts: todays.map((g) => g.broadcast) }} title="Watch live" liveGames={live.length} reload={() => { guide.reload(); rec.reload(); }} idPrefix="LGT" />
-            {carriers.length > 0 && <ChannelShelf league={league} items={carriers} onAir={onAir} />}
+            {shown('timeline') && <SportsTimeline channels={guide.data} rec={rec.data} scope={{ label: league.short, league, broadcasts: todays.map((g) => g.broadcast) }} title="Watch live" liveGames={live.length} reload={() => { guide.reload(); rec.reload(); }} idPrefix="LGT" />}
+            {shown('channels') && carriers.length > 0 && <ChannelShelf league={league} items={carriers} onAir={onAir} />}
             <div className="lg-cols">
               <section className="lg-block lg-main">
                 <h2 className="lg-h">{live.length ? 'On now & today' : 'Today'}</h2>
@@ -295,7 +314,7 @@ function LeagueBody({ league }: { league: League }) {
                   <>{grid(todays.slice(0, 8))}{todays.length > 8 && <Focusable className="chip sm lg-more" onEnter={() => setTab('scores')}>All {todays.length} on Scores</Focusable>}</>
                 )}
               </section>
-              {st.data && st.data.groups.length > 0 && (
+              {shown('standings') && st.data && st.data.groups.length > 0 && (
                 <aside className="lg-block lg-side">
                   <h2 className="lg-h">Standings</h2>
                   <MiniTable data={st.data} league={league} />
@@ -303,7 +322,7 @@ function LeagueBody({ league }: { league: League }) {
                 </aside>
               )}
             </div>
-            {leaders.data && leaders.data.boards.length > 0 && (
+            {shown('leaders') && leaders.data && leaders.data.boards.length > 0 && (
               <section className="lg-block">
                 <h2 className="lg-h">Season leaders</h2>
                 <FocusSection focusKey="LG-leaders-ov" className="lg-leaders" row>
@@ -312,7 +331,7 @@ function LeagueBody({ league }: { league: League }) {
                 {leaders.data.boards.length > 3 && <Focusable className="chip sm lg-more" onEnter={() => setTab('leaders')}>All leaders</Focusable>}
               </section>
             )}
-            {news.data && news.data.length > 0 && (
+            {shown('headlines') && news.data && news.data.length > 0 && (
               <section className="lg-block">
                 <h2 className="lg-h">Headlines</h2>
                 <NewsList items={news.data} prefix="LGN" limit={4} />
