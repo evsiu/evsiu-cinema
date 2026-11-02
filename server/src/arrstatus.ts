@@ -73,7 +73,7 @@ export class ArrStatus {
   }
 
   /** what Radarr (movie) or Sonarr (tv) know about this TMDB id right now; null when that app isn't configured */
-  async snapshot(kind: 'movie' | 'tv', tmdbId: number, lane: 'now' | 'best' = 'now'): Promise<ArrSnapshot | null> {
+  async snapshot(kind: 'movie' | 'tv', tmdbId: number, lane: 'now' | 'best' = 'now', episode?: { season: number; episode: number }): Promise<ArrSnapshot | null> {
     const e = kind === 'movie' ? (lane === 'best' ? this.cfg.radarr4k : undefined) ?? this.cfg.radarr : (lane === 'best' ? this.cfg.sonarr4k : undefined) ?? this.cfg.sonarr;
     if (!e) return null;
     const health = this.get<ArrHealth[]>(e, '/api/v3/health', {}, 30_000).catch(() => [] as ArrHealth[]);
@@ -94,11 +94,22 @@ export class ArrStatus {
     const all = await this.get<{ id: number; tmdbId?: number; tvdbId?: number }[]>(e, '/api/v3/series', {}, 60_000);
     const s = all.find((x) => x.tmdbId === tmdbId);
     if (!s) return { app: 'sonarr', known: false, queue: [], history: [], health: await health, now: this.now() };
-    const [queue, history, cmds] = await Promise.all([
+    // one episode (Up Next / Play on an episode): its own queue items, history and EpisodeSearch — a series-wide view never sees
+    // an EpisodeSearch (its body has episodeIds, not seriesId) and so sat on "Searching indexers" forever when nothing was found
+    const epRow = episode ? await this.get<{ id: number; seasonNumber: number; episodeNumber: number }[]>(e, '/api/v3/episode', { seriesId: s.id, seasonNumber: episode.season }, 10_000).then((r) => r.find((x) => x.episodeNumber === episode.episode)).catch(() => undefined) : undefined;
+    const [queue0, history0, cmds] = await Promise.all([
       this.get<{ records?: ArrQueueItem[] }>(e, '/api/v3/queue', { seriesIds: [s.id], pageSize: 50 }).then((r) => r.records ?? []).catch(() => []),
-      this.get<ArrHistoryItem[]>(e, '/api/v3/history/series', { seriesId: s.id }).catch(() => []),
+      this.get<ArrHistoryItem[]>(e, '/api/v3/history/series', epRow ? { seriesId: s.id, seasonNumber: episode!.season } : { seriesId: s.id }).catch(() => []),
       commands,
     ]);
+    if (epRow) {
+      const queue = queue0.filter((x) => x.episodeId === epRow.id);
+      const history = history0.filter((x) => x.episodeId === epRow.id);
+      const search = latest(cmds.filter((c) => SEARCH_CMDS.has(c.name ?? '') && (ids(c.body?.episodeIds).includes(epRow.id) || c.body?.seriesId === s.id || ids(c.body?.seriesIds).includes(s.id))));
+      return { app: 'sonarr', known: true, queue, history, search, episodeScoped: true, health: await health, now: this.now() };
+    }
+    const queue = queue0;
+    const history = history0;
     const search = latest(cmds.filter((c) => SEARCH_CMDS.has(c.name ?? '') && (c.body?.seriesId === s.id || (Array.isArray(c.body?.seriesIds) && ids(c.body?.seriesIds).includes(s.id)))));
     return { app: 'sonarr', known: true, queue, history, search, health: await health, now: this.now() };
   }

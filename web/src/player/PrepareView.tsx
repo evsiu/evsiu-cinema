@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { prepareVerdict, type Stamped } from '../../../shared/prepare-budget';
+import { isNoRelease } from '../../../shared/prepare-stage';
 import { fmtBytes, fmtElapsed, fmtEta, fmtSpeed, measure, type Measure } from '../../../shared/prepare-eta';
 import type { PrepareEvent, PrepareStep, TitleDetail } from '../../../shared/types';
 import { Icon } from '../components/Icon';
@@ -25,6 +26,8 @@ interface Props {
   onLeave: () => void;
   /** register "tell me when it's ready" (BFF watch + in-app / Web Push), then leave */
   onNotify?: () => void;
+  /** "Search again" on the not-available state: ask the arr to look once more (episodes: a new EpisodeSearch) */
+  onRetry?: () => void;
 }
 
 /**
@@ -32,7 +35,7 @@ interface Props {
  * and — only while a release is actually loading — real bytes, speed and a time left worked out from that speed (shared/prepare-eta.ts).
  * Before and after that there is no measurable progress, so there is no percentage: a moving bar and the elapsed time instead.
  */
-export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNotify }: Props) {
+export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNotify, onRetry }: Props) {
   useInitialFocus('PREP-notify', []);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -77,9 +80,11 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   const estimated = !m.measured && typical !== undefined;
   const verdict = prepareVerdict(stampList, now);
   const waiting = verdict.state !== 'ok';
-  const kicker = verdict.state === 'stuck' ? 'Waiting on your NAS' : verdict.state === 'slow' ? 'Taking longer than usual' : episodeLabel ? 'Getting your episode' : 'Getting it ready';
+  // the arr has no acceptable release (every copy blocklisted / failed / rejected): terminal, honest, with a retry
+  const noRelease = isNoRelease((live ?? last)?.stage);
+  const kicker = noRelease ? 'Not available right now' : verdict.state === 'stuck' ? 'Waiting on your NAS' : verdict.state === 'slow' ? 'Taking longer than usual' : episodeLabel ? 'Getting your episode' : 'Getting it ready';
   return (
-    <div className="prepare" data-testid="prepare" data-step={last?.step ?? 'requested'} data-stage={last?.stage ?? ''} data-verdict={verdict.state} data-measured={m.measured ? '1' : '0'}>
+    <div className="prepare" data-testid="prepare" data-step={last?.step ?? 'requested'} data-stage={last?.stage ?? ''} data-verdict={noRelease ? 'no-release' : verdict.state} data-measured={m.measured ? '1' : '0'}>
       <div className="prepare-bg" aria-hidden="true">
         <Art image={title.backdrop} eager />
         <div className="prepare-veil" />
@@ -143,12 +148,17 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
         <p className="prepare-msg" data-testid="prepare-msg" role="status" aria-live="polite">
           {last?.message ?? 'Getting started…'}
         </p>
-        {verdict.state === 'slow' && (
+        {noRelease && (
+          <p className="prepare-msg muted" data-testid="prepare-no-release">
+            No working copy of this is available on Usenet right now. Nothing is wrong on your side: we’ll keep checking for new uploads, and you can search again at any time.
+          </p>
+        )}
+        {verdict.state === 'slow' && !noRelease && (
           <p className="prepare-msg muted" data-testid="prepare-verdict" data-state="slow">
             {verdict.reason} You don’t have to wait here: we’ll tell you when it’s ready.
           </p>
         )}
-        {verdict.state === 'stuck' && (
+        {verdict.state === 'stuck' && !noRelease && (
           <p className="prepare-msg muted" data-testid="prepare-verdict" data-state="stuck">
             This won’t start on its own soon. Leave it with us: the NAS keeps trying and we’ll tell you the moment it’s ready.
           </p>
@@ -171,7 +181,12 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
         </ol>
 
         <FocusSection focusKey="PREP" className="prepare-actions" row>
-          <Focusable className={`btn${waiting ? ' btn-primary' : ''}`} focusKey="PREP-notify" onEnter={onNotify ?? onLeave} testId={onNotify ? 'prepare-notify' : 'prepare-leave'}>
+          {noRelease && onRetry && (
+            <Focusable className="btn btn-primary" focusKey="PREP-retry" onEnter={onRetry} testId="prepare-retry">
+              <Icon name="restart" size={18} /> Search again
+            </Focusable>
+          )}
+          <Focusable className={`btn${waiting && !noRelease ? ' btn-primary' : ''}`} focusKey="PREP-notify" onEnter={onNotify ?? onLeave} testId={onNotify ? 'prepare-notify' : 'prepare-leave'}>
             <Icon name="bell" size={18} /> Notify me when it’s ready
           </Focusable>
           {onNotify && (

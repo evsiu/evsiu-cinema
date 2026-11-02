@@ -23,6 +23,7 @@ import { getTitleCached, invalidateTitles } from '../data/prefetch';
 import { doesFocusableExist, Focusable, FocusSection, getCurrentFocusKey, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
 import { applyAudioFx } from './audioFx';
 import { PrepareView } from './PrepareView';
+import { isNoRelease } from '../../../shared/prepare-stage';
 import type { Stamped } from '../../../shared/prepare-budget';
 import { isChannelKey, LiveBar, useZap } from './LiveBar';
 import { fastLoad, preloadHls } from './warmup';
@@ -97,6 +98,8 @@ export default function PlayerPage() {
   const [events, setEvents] = useState<PrepareEvent[]>([]);
   const [stamps, setStamps] = useState<Stamped[]>([]);
   const [warm, setWarm] = useState<WarmInfo | null>(null);
+  /** bumped by "Search again" on the not-available state: re-runs the prepare effect (a fresh EpisodeSearch) */
+  const [retryN, setRetryN] = useState(0);
   const [bufferLeft, setBufferLeft] = useState(0);
   const alive = useRef(true);
   useEffect(() => () => void (alive.current = false), []);
@@ -315,7 +318,7 @@ export default function PlayerPage() {
       // progress / availability changed while we were here: the title page must not show its prefetched copy
       invalidateTitles();
     };
-  }, [id, episodeId, extra, lane]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [id, episodeId, extra, lane, retryN]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // full-quality head start: follow the bytes the NAS has cached (ingest-limited), or wait it out on this device's own
   // buffer (client-limited) — re-planned on every poll as the measured rate and the probed VBR change
@@ -381,6 +384,7 @@ export default function PlayerPage() {
           events={events}
           stamps={stamps}
           onLeave={back}
+          onRetry={() => setRetryN((n) => n + 1)}
           onNotify={
             'notifyWhenReady' in source
               ? () => {
@@ -1267,9 +1271,12 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   tRef.current = t;
   durRef.current = dur;
   const [nextReady, setNextReady] = useState(false);
+  /** the arr has no acceptable release of the next episode (all blocklisted / failed): shown on the Up Next card, retried by the schedule */
+  const [nextNoRelease, setNextNoRelease] = useState(false);
   const nextId = session.next?.episodeId;
   useEffect(() => {
     setNextReady(false);
+    setNextNoRelease(false);
     warmFails.current = 0;
     if (!nextId || !title || settings.prepareNext === false) return;
     const ep = title.seasons?.flatMap((s) => s.episodes).find((e) => e.id === nextId);
@@ -1287,6 +1294,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       const epId = ep?.id ?? nextId;
       cancel = source.prepare(title, (ev) => {
         if (stopped) return;
+        setNextNoRelease(isNoRelease(ev.stage));
         if (ev.step === 'ready') setNextReady(true);
         else if (ev.step === 'failed' && ++attempts < 4) timer = setTimeout(run, 60_000);
       }, { episodeId: epId, season: ep?.season, background: true });
@@ -2110,6 +2118,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           <div className="vp-next-meta">
             <span className="kicker">Next episode in {countdown}s</span>
             <span className="vp-next-title">{session.next.label}</span>
+            {nextNoRelease && !nextReady && (
+              <span className="muted small" data-testid="next-no-release">Not available right now · we’ll keep trying</span>
+            )}
             <div className="vp-next-actions">
               <Focusable className="btn btn-primary" focusKey="NEXT-play" onEnter={() => playNext(false)} testId="next-play">
                 <Icon name="play" size={18} /> Play now

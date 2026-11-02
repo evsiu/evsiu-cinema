@@ -10,8 +10,15 @@
 //
 // Safety: never acts when the sweep looks like an outage rather than takedowns (the mount is gone, or ≥ 85 % of at least
 // 5 probed files fail; at most 6 files are healed per sweep), never touches a file younger than 3 minutes, dry mode (HEALER=dry) only reports.
+//
+// Degraded files: a read probe cannot see a file AltMount imported with missing segments (damage_policy "tolerant" zero-fills
+// the holes, every read succeeds) — yet it plays with a corrupt stream. When a DegradedDetector is configured (server/src/degraded.ts,
+// AltMount's API) its verdict is merged into the same flow: such a file is "broken" with reason `degraded:<n> missing`, healed by the
+// same recovery (blocklist, delete, search again) and audited with detail.degraded = true. Recent files go first. If every other copy
+// is blocklisted, the title honestly ends up unavailable — better than a corrupt file. HEAL_DEGRADED=dry reports only, off ignores.
 import { open, realpath, stat } from 'node:fs/promises';
 import type { ArrEndpoint } from './arrstatus';
+import { degradedReason, type DegradedDetector } from './degraded';
 
 export interface HealArr {
   name: string;
@@ -30,6 +37,8 @@ export interface HealerConfig {
   /** local roots the probe may read (the BFF's read-only mount of the remote media) */
   roots: string[];
   pathMap: [string, string][];
+  /** what to do with files AltMount imported as degraded: 'on' heal, 'dry' report only, 'off' ignore (HEAL_DEGRADED, default on) */
+  degradedMode: 'on' | 'dry' | 'off';
 }
 
 export function healerConfigFromEnv(env: NodeJS.ProcessEnv = process.env): HealerConfig {
@@ -43,6 +52,7 @@ export function healerConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Heale
     probeBytes: 16 * 1024,
     probeTimeoutMs: Number(env.HEAL_PROBE_TIMEOUT_SEC ?? 25) * 1000,
     roots: (env.WARM_ROOTS ?? '/mnt/remote').split(',').map((s) => s.trim()).filter(Boolean),
+    degradedMode: (env.HEAL_DEGRADED ?? 'on').toLowerCase() === 'off' ? 'off' : (env.HEAL_DEGRADED ?? 'on').toLowerCase() === 'dry' ? 'dry' : 'on',
     pathMap: (env.WARM_PATH_MAP ?? '').split(',').map((p) => p.split('=').map((x) => x.trim()) as [string, string]).filter((p) => p.length === 2 && p[0] && p[1]),
   };
 }
@@ -75,6 +85,8 @@ export interface HealOutcome {
   label: string;
   action: 'healed' | 'dry' | 'error';
   detail?: string;
+  /** AltMount imported this file with missing segments (reads succeed, the stream is corrupt) */
+  degraded?: boolean;
 }
 
 export interface SweepResult {
@@ -86,6 +98,8 @@ export interface SweepResult {
   skipped?: string;
   /** files that only read slowly (strike recorded, nothing touched) */
   slow?: number;
+  /** library files AltMount reports as imported degraded (healed or, in dry mode, reported) */
+  degraded?: number;
 }
 
 export interface HealerDeps {
@@ -93,6 +107,8 @@ export interface HealerDeps {
   fetchImpl?: typeof fetch;
   /** probe override (tests); default reads ranges from the mount */
   probe?: (path: string, points?: number, timeoutMs?: number) => Promise<ProbeResult>;
+  /** knows which files AltMount imported with missing segments (default: none) */
+  degraded?: DegradedDetector;
   afterHeal?: (keys: string[]) => void;
   refreshLibrary?: (kind: 'movie' | 'tv') => Promise<unknown>;
   audit?: { add(e: { actor?: string; actorName?: string; action: string; target?: string; ok?: boolean; detail?: Record<string, unknown> }): void };
@@ -271,7 +287,8 @@ export class Healer {
     this.running = true;
     try {
       const res: SweepResult = { at: this.now(), probed: 0, broken: 0, outage: false, outcomes: [] };
-      const files = this.pick(await this.files()).filter((f) => this.now() - f.importedAt > 3 * 60_000);
+      const all = await this.files();
+      const files = this.pick(all).filter((f) => this.now() - f.importedAt > 3 * 60_000);
       const urgent = this.urgent;
       this.urgent = false;
       const suspects: { f: LibFile; reason: string }[] = [];
@@ -310,19 +327,43 @@ export class Healer {
         this.d.log?.('healer: looks like an outage, not takedowns — leaving everything alone', { probed: res.probed, broken: dead.length });
         dead = [];
       }
+      // files AltMount imported with missing segments: reads succeed, so no probe sees them. Recent imports first (a fresh one is the
+      // one somebody is about to play); outages above don't matter here — AltMount names the files itself.
+      const degradedWork: { f: LibFile; reason: string; degraded: true }[] = [];
+      if (this.d.degraded?.enabled && this.cfg.degradedMode !== 'off') {
+        const hits = await this.d.degraded.degraded(all.filter((f) => this.now() - f.importedAt > 3 * 60_000)).catch((e) => {
+          this.d.log?.('healer: degraded detector failed', { error: String(e) });
+          return [];
+        });
+        const byPath = new Map(all.map((f) => [f.path, f]));
+        // sanity: a detector that condemns most of the library is wrong (a changed API, a bad path map), not a library full of holes
+        const suspicious = all.length >= 5 && hits.length / all.length >= 0.5;
+        if (suspicious) this.d.log?.('healer: degraded detector flags most of the library — ignoring it', { hits: hits.length, files: all.length });
+        else {
+          for (const h of hits) {
+            const f = byPath.get(h.path);
+            if (!f || dead.some((x) => x.f.path === f.path)) continue;
+            degradedWork.push({ f, reason: degradedReason(h), degraded: true });
+          }
+          degradedWork.sort((a, b) => b.f.importedAt - a.f.importedAt);
+        }
+      }
+      res.degraded = degradedWork.length;
+      const work: { f: LibFile; reason: string; degraded?: boolean }[] = [...dead.map((x) => ({ f: x.f, reason: x.reason })), ...degradedWork];
       const touched = new Set<'movie' | 'tv'>();
       const keys: string[] = [];
-      for (const { f, reason } of dead.slice(0, 6)) {
-        if (this.cfg.mode === 'dry') {
-          res.outcomes.push({ file: f.path, title: f.title, label: f.label, action: 'dry', detail: reason });
+      for (const { f, reason, degraded: isDegraded } of work.slice(0, 6)) {
+        if (this.cfg.mode === 'dry' || (isDegraded && this.cfg.degradedMode === 'dry')) {
+          res.outcomes.push({ file: f.path, title: f.title, label: f.label, action: 'dry', detail: reason, ...(isDegraded ? { degraded: true } : {}) });
+          if (isDegraded) this.d.audit?.add({ actor: 'healer', actorName: 'Healer', action: 'heal.degraded.dry', target: f.label, ok: true, detail: { app: f.app, reason, path: f.path, degraded: true, dry: true } });
           continue;
         }
         try {
           await this.heal(f);
-          res.outcomes.push({ file: f.path, title: f.title, label: f.label, action: 'healed', detail: reason });
+          res.outcomes.push({ file: f.path, title: f.title, label: f.label, action: 'healed', detail: reason, ...(isDegraded ? { degraded: true } : {}) });
           touched.add(f.kind === 'radarr' ? 'movie' : 'tv');
           if (f.tmdbId) keys.push(`${f.kind === 'radarr' ? 'movie' : 'tv'}:${f.tmdbId}`);
-          this.d.audit?.add({ actor: 'healer', actorName: 'Healer', action: 'heal.file', target: f.label, ok: true, detail: { app: f.app, reason, path: f.path } });
+          this.d.audit?.add({ actor: 'healer', actorName: 'Healer', action: 'heal.file', target: f.label, ok: true, detail: { app: f.app, reason, path: f.path, ...(isDegraded ? { degraded: true } : {}) } });
         } catch (e) {
           res.outcomes.push({ file: f.path, title: f.title, label: f.label, action: 'error', detail: String(e) });
         }
@@ -330,7 +371,7 @@ export class Healer {
       for (const k of touched) await this.d.refreshLibrary?.(k).catch(() => undefined);
       if (keys.length) this.d.afterHeal?.(keys);
       this.history = [...res.outcomes, ...this.history].slice(0, 100);
-      this.d.log?.('healer sweep', { probed: res.probed, broken: res.broken, slow, outage: res.outage, healed: res.outcomes.filter((o) => o.action === 'healed').length, files: res.outcomes.map((o) => `${o.label}:${o.action}`).slice(0, 12) });
+      this.d.log?.('healer sweep', { probed: res.probed, broken: res.broken, slow, outage: res.outage, healed: res.outcomes.filter((o) => o.action === 'healed').length, degraded: res.degraded, files: res.outcomes.map((o) => `${o.label}:${o.action}`).slice(0, 12) });
       this.last = res;
       return res;
     } finally {

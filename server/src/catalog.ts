@@ -2389,6 +2389,9 @@ export class LiveCatalog {
       const st = (e as { status?: number }).status;
       throw new HttpError(st === 404 || st === 503 ? st : 502, st === 404 || st === 503 ? (e as Error).message : 'Sonarr didn’t take the request. Try again in a moment.');
     }
+    // a retry of an episode that is already monitored (the "Not available right now · try again" button) searches again and
+    // asks Sonarr for nothing new: it doesn't use up the daily budget
+    if (r.wasMonitored && !r.alreadyHad) giveBack();
     this.cache.invalidate(`sonarr:eps:${tvdb}`);
     this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'get.episode', target: episodeId, ok: true, detail: { reason, lane, tvdb, seriesId: r.seriesId, episodeId: r.episodeId, addedSeries: r.added } });
     this.touchHome(s.userId);

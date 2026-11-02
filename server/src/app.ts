@@ -33,6 +33,7 @@ import { SecretBox } from './totp';
 import { registerRound5 } from './routes5';
 import { registerDownloads } from './downloads';
 import { registerRound8, type Round8 } from './routes8';
+import { AltMountDetector, altMountConfigFromEnv } from './degraded';
 import { Healer, healerConfigFromEnv } from './healer';
 import { Janitor, janitorConfigFromEnv, registerJanitorRoutes, type ArrInstance } from './janitor';
 import { arrStatusConfigFromEnv } from './arrstatus';
@@ -823,6 +824,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const healer = new Healer(healerConfigFromEnv(), {
       instances: arrs,
       fetchImpl,
+      // files AltMount imported with missing segments (ALTMOUNT_URL / ALTMOUNT_API_KEY; unset = disabled)
+      degraded: new AltMountDetector(altMountConfigFromEnv(), fetchImpl, Date.now, undefined, (msg, detail) => app.log.info(detail ?? {}, msg)),
       refreshLibrary: (kind) => cat.jf.refreshLibraries(kind),
       afterHeal: (keys) => cat.afterLibraryRemoval(keys),
       audit: cat.state.audit,
