@@ -1,6 +1,6 @@
 // A channel's mark on its own ground: the whole logo (never cropped), centred on a fill taken from the logo's own edge colour — the way
 // movie tiles carry a full-bleed still — so a square CNN icon, a wide wordmark and a transparent white-on-nothing PNG all read as a finished tile.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ImageRef } from '../../../shared/types';
 import { hash, imageUrl } from '../art/procedural';
 import { Art } from './art';
@@ -119,8 +119,17 @@ export function ChannelLogo({ image, seed, w = 240, className = '' }: { image: I
   const url = image.kind === 'url' ? imageUrl(image) : undefined;
   const [fill, setFill] = useState<string | undefined>(() => (url ? cache.get(url) : undefined));
   const [, bump] = useState(0);
+  // a guide has hundreds of channels: a logo is fetched only once its tile is near the screen (1400 logo requests per page open before)
+  const box = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState<boolean>(() => !!url && cache.has(url) || typeof IntersectionObserver === 'undefined');
   useEffect(() => {
-    if (!url) return setFill(undefined);
+    if (near || !box.current) return;
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { setNear(true); io.disconnect(); } }, { rootMargin: '700px 400px' });
+    io.observe(box.current);
+    return () => io.disconnect();
+  }, [near]);
+  useEffect(() => {
+    if (!url || !near) return setFill(url ? cache.get(url) : undefined);
     const hit = cache.get(url);
     if (hit) return setFill(hit);
     let live = true;
@@ -131,11 +140,11 @@ export function ChannelLogo({ image, seed, w = 240, className = '' }: { image: I
     return () => {
       live = false;
     };
-  }, [url]);
+  }, [url, near]);
   const flat = url ? boosted.get(url) : undefined;
   return (
-    <div className={`chlogo ${className}`} style={{ background: flat ? flat.fill : (fill ?? fallbackFill(seed)) }}>
-      {flat ? <img src={flat.src} alt="" className="art chlogo-boost" draggable={false} /> : <Art image={image} w={w} />}
+    <div ref={box} className={`chlogo ${className}`} style={{ background: flat ? flat.fill : (fill ?? fallbackFill(seed)) }}>
+      {!near ? null : flat ? <img src={flat.src} alt="" className="art chlogo-boost" draggable={false} /> : <Art image={image} w={w} />}
     </div>
   );
 }
