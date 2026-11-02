@@ -1154,6 +1154,13 @@ export class LiveCatalog {
       const c = correctQuery(q, [...idx.map((i) => i.Name ?? ''), ...GENRES.flatMap((g) => [g.name, ...g.synonyms])]);
       if (c.changed) res = { ...(await this.search(s, c.text)), query: q, corrected: c.text };
     }
+    // the same backdrop / logo rule as the carousel and the page, on every title a result card shows
+    try {
+      const r = res as unknown as { top?: { type: string; title?: TitleSummary }; movies?: TitleSummary[]; shows?: TitleSummary[] };
+      if (r.top?.type === 'title' && r.top.title) r.top = { ...r.top, title: this.withLogo(r.top.title) };
+      if (r.movies) r.movies = r.movies.map((t, i) => (i < 24 ? this.withLogo(t) : t));
+      if (r.shows) r.shows = r.shows.map((t, i) => (i < 24 ? this.withLogo(t) : t));
+    } catch { /* art is a nicety: never fail a search over it */ }
     return res;
   }
 
