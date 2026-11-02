@@ -28,7 +28,11 @@ test('league leaders open a player page with stats, form chart and game log', as
   await expect.poll(() => page.getByTestId('pp-sel').innerText()).not.toBe(first);
   await page.waitForTimeout(1200); // let the count-up and bars finish
   await shot(page, 'player');
+  await page.getByTestId('pp-tab-splits').click();
   await expect(page.getByTestId('pp-table')).toBeVisible();
+  await page.getByTestId('pp-tab-league').click();
+  await expect(page.getByTestId('pp-league')).toBeVisible();
+  await page.getByTestId('pp-tab-log').click();
   await page.locator('[data-testid^="pp-game-"]').first().click();
   await expect(page.getByTestId('game-page')).toBeVisible();
 });
@@ -40,8 +44,10 @@ test('team roster and game box score both lead to players; the player links back
   await page.locator('.sg-card').first().click();
   await page.waitForTimeout(300);
   await page.goto('/sports/team/nba/BOS');
-  await expect(page.getByTestId('tp-roster')).toBeVisible();
+  await page.getByTestId('tp-tab-stats').click();
   await expect(page.getByTestId('tp-stats')).toBeVisible();
+  await page.getByTestId('tp-tab-roster').click();
+  await expect(page.getByTestId('tp-roster')).toBeVisible();
   await page.waitForTimeout(900);
   await shot(page, 'team');
   await page.locator('[data-testid^="tp-player-"]').first().click();

@@ -192,6 +192,8 @@ export interface TeamPage {
   short: string;
   logo?: string;
   color?: string;
+  /** the second team colour (hero gradient), when the feed has one */
+  alt?: string;
   /** "41-41" */
   record?: string;
   /** "3rd in Atlantic Division" */
@@ -204,8 +206,33 @@ export interface TeamPage {
   coach?: string;
   /** season team stats (points per game, goals against …) */
   teamStats?: { label: string; value: string; rank?: string }[];
+  /** home arena / stadium */
+  venue?: string;
+  /** the team's latest headlines */
+  news?: SportNewsItem[];
 }
-export interface RosterPlayer { id: string; name: string; jersey?: string; pos?: string; headshot?: string; age?: number; height?: string; weight?: string; group?: string }
+export interface RosterPlayer { id: string; name: string; jersey?: string; pos?: string; headshot?: string; age?: number; height?: string; weight?: string; group?: string; /** "Injured Reserve", "Day-To-Day" … when the feed lists one */ status?: string }
+
+/** teams per league, to turn a rank ("5th") into a position on the scale; a league missing here just shows the rank chip */
+export const LEAGUE_TEAMS: Record<string, number> = { nfl: 32, nba: 30, wnba: 13, mlb: 30, nhl: 32, 'eng.1': 20, 'usa.1': 30, 'esp.1': 20, 'ger.1': 18, 'ita.1': 20, 'fra.1': 18 };
+/** "Tied-22nd" / "5th" → 22 / 5 */
+export function rankNumber(rank?: string): number | undefined {
+  const m = /(\d+)/.exec(rank ?? '');
+  return m ? Number(m[1]) : undefined;
+}
+/** rank 1 of N → 1 (best), rank N → 0 (worst) */
+export function rankFraction(rank: number | undefined, of: number | undefined): number | undefined {
+  if (!rank || !of || of < 2 || rank > of) return undefined;
+  return (of - rank) / (of - 1);
+}
+/** the current win/loss run from results oldest → newest ('W'/'L'/'T'): { kind: 'W', n: 3 } */
+export function streakOf(results: string[]): { kind: string; n: number } | undefined {
+  const last = results[results.length - 1];
+  if (!last) return undefined;
+  let n = 0;
+  for (let i = results.length - 1; i >= 0 && results[i] === last; i--) n++;
+  return { kind: last, n };
+}
 
 /** one athlete's page: bio, season line, career line, game log, honours (ESPN athlete overview + gamelog) */
 export interface PlayerPage {
@@ -215,6 +242,8 @@ export interface PlayerPage {
   headshot?: string;
   jersey?: string;
   pos?: string;
+  /** "G", "QB" … (used for the league comparison pool) */
+  posAbbr?: string;
   team?: { id?: string; name: string; short?: string; logo?: string; color?: string; alt?: string };
   active?: boolean;
   /** "6' 8"", "230 lbs", "27", "Ljubljana, Slovenia", draft, experience … */
@@ -230,6 +259,14 @@ export interface PlayerPage {
   note?: { headline: string; text?: string };
   news: SportNewsItem[];
   next?: { id: string; start: string; opp: string; home: boolean; broadcast?: string };
+  /** how the player's numbers stand against the league's qualified players (only when ESPN's league table lists the player) */
+  vsLeague?: LeagueCompare;
+}
+/** one row per stat: the player's value, the league average, and where the player sits (percentile 0..100, 100 = best; rank of `pool`) */
+export interface LeagueCompare {
+  title: string;
+  pool: number;
+  rows: { label: string; value: string; avg: string; pct: number; rank: number; lower?: boolean }[];
 }
 
 // ---------- sports on TV (round 22): which live channels / recordings are sports, and which channel carries a game ----------

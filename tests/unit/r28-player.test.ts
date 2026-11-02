@@ -41,7 +41,7 @@ describe('round 28: player pages', () => {
     const id = mockPlayerId('J. Okafor');
     const a = mockPlayerPage('nba', id, 1_700_000_000_000);
     expect(a.name).toBe('J. Okafor');
-    expect(a.gamelog?.games.length).toBe(10);
+    expect(a.gamelog?.games.length).toBe(16); // the form chart shows the latest 10; splits use all
     expect(mockPlayerPage('nba', id, 1_700_000_000_000)).toEqual(a);
   });
 });
