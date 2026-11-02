@@ -55,10 +55,17 @@ export function detectBars(luma: ArrayLike<number>, w: number, h: number): Bars 
 }
 
 /** CSS transform (uniform scale + a shift that centres the picture) for the video element, or undefined when there is nothing to remove */
-export function fillTransform(b: Bars): string | undefined {
+export function fillTransform(b: Bars, tileAspect?: number, videoAspect = 16 / 9): string | undefined {
   const v = 1 - b.top - b.bottom;
   const hh = 1 - b.left - b.right;
-  const s = Math.min(1.5, 1 / Math.max(0.5, Math.min(v, hh)));
+  let need = 1 / Math.max(0.5, Math.min(v, hh));
+  if (tileAspect && tileAspect > 0) {
+    // object-fit: cover already crops the frame to the tile: only zoom as far as the bars still showing inside that window
+    const visY = tileAspect >= videoAspect ? videoAspect / tileAspect : 1;
+    const visX = tileAspect >= videoAspect ? 1 : tileAspect / videoAspect;
+    need = Math.max(visY / Math.max(0.5, v), visX / Math.max(0.5, hh));
+  }
+  const s = Math.min(1.5, need);
   if (s < 1.03) return undefined;
   // the picture's centre, as a fraction of the frame, moves to the middle (translate happens before the scale, in % of the element)
   const ty = (0.5 - (b.top + v / 2)) * 100;

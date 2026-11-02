@@ -542,12 +542,17 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
   // a frame that cannot be checked (black, fading, unreadable) is shown after 900 ms anyway
   const fitOk = useRef(false);
   const fitWait = useRef(0);
+  const startedOver = useRef(false);
   const reveal = () => {
     if (!fitOk.current) {
       if (!fitWait.current) fitWait.current = Date.now();
       if (Date.now() - fitWait.current < 900) { setTimeout(() => video.current && !video.current.paused && fitFrame() === undefined && reveal(), 120); return; }
     }
     if (!fitOk.current && video.current) video.current.style.transform = ''; // unchecked after the wait: plain, never guessed
+    // the check took a moment while the clip ran unseen: start the shown preview from its first second, not mid-clip
+    const vv = video.current;
+    if (vv && !startedOver.current && resumeAt.current === undefined && vv.currentTime > 0.15 && vv.currentTime < 4) { try { vv.currentTime = 0; } catch { /* not seekable */ } }
+    startedOver.current = true;
     setPhase((p) => (p === 'loading' || p === 'hidden' ? 'on' : p));
   };
   // letterboxed trailers: sample the frame, zoom (uniformly) to the picture so it fills the tile like the banner does
@@ -567,7 +572,7 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
       for (let i = 0; i < luma.length; i++) luma[i] = (d[i * 4]! * 0.3 + d[i * 4 + 1]! * 0.59 + d[i * 4 + 2]! * 0.11) | 0;
       const bars = detectBars(luma, 64, 36);
       if (!bars) return; // a black / fading frame: ask again a moment later
-      const fit = fillTransform(bars) ?? '';
+      const fit = fillTransform(bars, v.clientWidth && v.clientHeight ? v.clientWidth / v.clientHeight : undefined, v.videoWidth / v.videoHeight) ?? '';
       v.style.transform = fit;
       fitOk.current = true;
     } catch {
@@ -593,6 +598,7 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
     fitDone.current = 0; // a new clip: look for its bars again
     fitOk.current = false;
     fitWait.current = 0;
+    startedOver.current = false;
     const v = video.current;
     if (v) v.style.transform = ''; // never carry the last clip's zoom over: this clip is shown only once its own frame has been checked
     const at = resumeAt.current;

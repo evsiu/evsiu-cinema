@@ -37,3 +37,13 @@ describe('letterbox detection', () => {
     expect(fillTransform({ top: 0.34, bottom: 0.34, left: 0, right: 0 })).toMatch(/^scale\(1\.5/);
   });
 });
+
+import { fillTransform as ft2 } from '../../shared/letterbox';
+describe('fillTransform with the tile window', () => {
+  it('zooms only as far as the bars still inside a cover-cropped tile', () => {
+    const bars = { top: 0.125, bottom: 0.125, left: 0, right: 0 }; // 2.39:1 in 16:9
+    expect(ft2(bars)).toContain('scale(1.333');
+    expect(ft2(bars, 2.39)).toBeUndefined(); // a 2.39 tile already crops the bars away
+    expect(ft2(bars, 16 / 9)).toContain('scale(1.333');
+  });
+});
