@@ -711,8 +711,11 @@ export class LiveCatalog {
       if (items.length < (onlyAvailable() ? 1 : 4)) continue;
       rows.push({ id: r.id, title: r.title, layout: r.layout, items, note: r.note, service: r.service, seeAll: r.category && genreById(r.category) ? `/genre/${r.category}` : r.id.startsWith('svc-') ? `/service/${r.service}` : undefined });
     }
-    const heroRow = rows.find((r) => r.layout === 'top10') ?? rows[0];
-    const heroPick = pickHero((heroRow?.items ?? []).map((i) => i.title).filter((t) => t.backdrop.kind === 'url'), 5);
+    // the hero candidates: the chart rows first, then the first rows of the page (trending, new, popular), so the pick is scored over
+    // a wide pool (popularity percentile, freshness, ready-to-play, rating, chart position) with variety, not just row one's order
+    const chartRows = rows.filter((r) => r.layout === 'top10' || /^(trending|top|new|popular)/.test(r.id));
+    const heroSrc = (chartRows.length ? chartRows : rows.slice(0, 1)).slice(0, 4).flatMap((r) => r.items.slice(0, 12).map((i) => i.title));
+    const heroPick = pickHero(heroSrc.filter((t) => t.backdrop.kind === 'url'), 5);
     // the lettering of the title instead of its typed name: the hero waits a moment for a first answer, the 16:9 cards never do
     // the big title logo wherever a title is shown large: the hero, landscape / episode rows, and — because brand, service and
     // collection pages build their hero from the first titles of their poster rows — the first six titles of every row
@@ -2055,13 +2058,13 @@ export class LiveCatalog {
    * Continue Watching / Up Next entries that only the ledger knows: titles evicted from the NAS (or not re-imported
    * yet) that this profile was in the middle of, and the next episode of series whose last episode they finished.
    */
-  async ledgerUpNext(s: Session, alreadyShown: string[], _deadline?: number, _onPartial?: () => void): Promise<{ inProgress: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string }[]; next: { title: TitleSummary; episode: Episode }[]; recent: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string }[] }> {
+  async ledgerUpNext(s: Session, alreadyShown: string[], _deadline?: number, _onPartial?: () => void): Promise<{ inProgress: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string }[]; next: { title: TitleSummary; episode: Episode; fresh?: boolean; lastPlayed?: string }[]; recent: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string }[] }> {
     const empty = { inProgress: [], next: [], recent: [] };
     if (!this.cs) return empty;
     const idx = await this.tmdbIndex();
     const shown = new Set(alreadyShown);
     const inProgress: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string }[] = [];
-    const next: { title: TitleSummary; episode: Episode; fresh?: boolean }[] = [];
+    const next: { title: TitleSummary; episode: Episode; fresh?: boolean; lastPlayed?: string }[] = [];
     const titleOf = async (r: LedgerRow, anyway = false): Promise<{ t: TitleSummary; seasons?: SeerrTvDetails['seasons'] } | null> => {
       if (!r.tmdb) return null;
       const kind = r.kind === 'movie' ? 'movie' : 'tv';
@@ -2086,7 +2089,7 @@ export class LiveCatalog {
       seenTitles.add(tk);
       return true;
     });
-    const nextRows = this.progress.nextUpRows(s.userId).slice(0, 12).filter((n) => !seenTitles.has(titleKeyOf(n.last.key)));
+    const nextRows = this.progress.nextUpRows(s.userId).slice(0, 20).filter((n) => !seenTitles.has(titleKeyOf(n.last.key)));
     // Recently played: everything this profile started or finished lately, whatever the percentage (Continue Watching hides < 5 % and > 90 %)
     const seenRecent = new Set<string>();
     const recentRows = this.progress.recentRows(s.userId, 20).filter((r) => {
@@ -2112,7 +2115,8 @@ export class LiveCatalog {
     }
     for (const [i, n] of nextRows.entries()) {
       const x = nextDetails[i];
-      if (!x || x.t.availability.state === 'ready') continue; // on the NAS: Jellyfin's Next Up has it
+      // on the NAS too: Jellyfin's own Next Up only knows what Jellyfin saw played, a show watched through the stream was missing from Up Next (the title dedupe keeps Jellyfin's entry when both have it)
+      if (!x) continue;
       // roll over to the next season when this one is done (TMDB season data)
       const counts = Object.fromEntries((x.seasons ?? []).map((q) => [q.seasonNumber, (q as { episodeCount?: number }).episodeCount ?? 0]));
       let season = n.season;
@@ -2148,7 +2152,7 @@ export class LiveCatalog {
         }
       }
       const fresh = !!airDate && Date.now() - Date.parse(airDate) < 21 * 86_400_000;
-      next.push({ title: x.t, episode: { ...epStub(x.t, n.last.tmdb!, season, episode), ...(airDate ? { airDate } : {}) }, ...(fresh ? { fresh: true } : {}) });
+      next.push({ title: x.t, episode: { ...epStub(x.t, n.last.tmdb!, season, episode), ...(airDate ? { airDate } : {}) }, lastPlayed: new Date(n.last.updatedAt).toISOString(), ...(fresh ? { fresh: true } : {}) });
     }
     return { inProgress, next, recent };
   }

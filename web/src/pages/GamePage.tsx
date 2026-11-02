@@ -1,7 +1,7 @@
 // A game, the way the ESPN app shows it (round 21): colour-washed scoreboard header, win-probability chart, period linescore, team stat
 // comparison bars, top performers with headshots, play timeline and box score tables. Each panel exists only if the sport and the
 // game's state have the data (a game that hasn't started shows the preview: season stats, leaders, venue, broadcast).
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { Icon } from '../components/Icon';
@@ -219,6 +219,61 @@ function Box({ d }: { d: GameDetail }) {
   );
 }
 
+/**
+ * Record a game that has not been played yet: finds the airing in the guide (a programme starting within 45 min of the game whose
+ * title names a team), schedules it, and turns into "Cancel recording" once scheduled. When the guide does not carry it (yet), say so.
+ */
+function RecordGame({ g, away, home }: { g: GameDetail['game']; away: SportSide; home: SportSide }) {
+  const { source, toast } = useApp();
+  const [busy, setBusy] = useState(false);
+  const [timer, setTimer] = useState<{ id: string; title: string } | null>(null);
+  const [checked, setChecked] = useState(false);
+  const find = async () => {
+    const [guide, rec] = await Promise.all([source.getLiveGuide({ hours: 72 }), source.getRecordings().catch(() => null)]);
+    const words = [away.name, home.name, nick(away.name), nick(home.name)].map((x) => x.toLowerCase()).filter((x) => x.length > 3);
+    const t0 = Date.parse(g.start);
+    for (const c of guide) for (const p of c.programs) {
+      if (Math.abs(Date.parse(p.start) - t0) > 45 * 60_000) continue;
+      const title = `${p.title} ${p.episode ?? ''}`.toLowerCase();
+      if (!words.some((w) => title.includes(w))) continue;
+      const sched = rec?.scheduled.find((x) => x.programId === p.id);
+      return { p, sched };
+    }
+    return null;
+  };
+  useEffect(() => {
+    let live = true;
+    void find().then((m) => { if (live) { if (m?.sched) setTimer({ id: m.sched.id, title: m.p.title }); setChecked(true); } }).catch(() => live && setChecked(true));
+    return () => { live = false; };
+  }, [g.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const act = async () => {
+    setBusy(true);
+    try {
+      if (timer) {
+        await source.cancelRecording(timer.id);
+        setTimer(null);
+        toast(`Cancelled the recording of ${timer.title}`, 'ok');
+        return;
+      }
+      const m = await find();
+      if (!m) { toast('This game is not in your channels’ guide yet. Try again closer to game time.', 'info'); return; }
+      const t = await source.record(m.p.id);
+      setTimer({ id: t.id, title: m.p.title });
+      toast(`Recording ${m.p.title}`, 'ok');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Couldn’t change the recording', 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (g.state !== 'pre') return null;
+  return (
+    <Focusable className={`chip sm gp-rec${timer ? ' on' : ''}`} onEnter={() => !busy && void act()} testId="game-record" label={timer ? 'Cancel the recording of this game' : 'Record this game'} selected={!!timer}>
+      <i className="rec-dot" aria-hidden="true" /> {busy ? '…' : timer ? 'Scheduled · cancel' : checked ? 'Record this game' : 'Record'}
+    </Focusable>
+  );
+}
+
 export function GamePage() {
   const { league: lid = '', id = '' } = useParams();
   const { source, settings, setSettings, profile } = useApp();
@@ -269,6 +324,7 @@ export function GamePage() {
     <div className="page game-page" data-testid="game-page">
       <header className="gp-hero" style={{ ['--a' as string]: col(away, '3a4a6b'), ['--h' as string]: col(home, '6b3a4a') }}>
         <Focusable className="chip sm gp-back" focusKey="GP-back" onEnter={() => nav(`/sports/league/${encodeURIComponent(league.id)}`)} testId="game-back"><Icon name="back" size={16} /> {league.short}</Focusable>
+        <RecordGame g={g} away={away} home={home} />
         <div className="gp-board">
           {side(away, 'l')}
           <div className="gp-mid">

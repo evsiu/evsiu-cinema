@@ -196,6 +196,13 @@ export default function PlayerPage() {
    * NAS cache) instead of guessing; a visible "Checking…" step covers it. Then: play now, offer a head start (the
    * countdown follows bytes actually cached on the NAS), or offer the choice between waiting and lower quality.
    */
+  /** the playhead of the title that was on screen when this effect re-ran for the SAME title (lane change, route refresh): the new play carries on from it instead of the last progress report */
+  const carry = useRef<{ key: string; pos: number } | null>(null);
+  const takeCarry = () => {
+    const c = carry.current;
+    carry.current = null;
+    return c && c.key === `${id}|${episodeId ?? ''}` ? c.pos : undefined;
+  };
   const begin = useCallback(
     async (opts: { maxBitrateMbps?: number; skipSmart?: boolean } = {}) => {
       try {
@@ -203,7 +210,7 @@ export default function PlayerPage() {
         // hls.js (Chrome/Edge only) loads while /api/play runs, not after it
         if (fast) preloadHls();
         const rClient = await source.clientLinkMbps().catch(() => null);
-        const s = await source.startPlayback(id!, { episodeId, startSec: restart ? 0 : undefined, extra: extra === 'event' || extra === 'live' ? undefined : extra, lane, maxBitrateMbps: opts.maxBitrateMbps, rClientMbps: rClient ?? undefined, avc: avcOnly.current || undefined });
+        const s = await source.startPlayback(id!, { episodeId, startSec: restart ? 0 : takeCarry(), extra: extra === 'event' || extra === 'live' ? undefined : extra, lane, maxBitrateMbps: opts.maxBitrateMbps, rClientMbps: rClient ?? undefined, avc: avcOnly.current || undefined });
         // a file that is local to the NAS (or a play already capped below the line) has nothing to plan
         if (s.ephemeral || !s.warm || opts.skipSmart || (fast && s.warm.local)) return afterStart(s);
         setSession(s);
@@ -301,6 +308,8 @@ export default function PlayerPage() {
     return () => {
       alive = false;
       cancel?.();
+      const pv = (w.__evsiuPlayer as { video?: HTMLVideoElement } | undefined)?.video;
+      if (pv && !restart && !extra && pv.currentTime > 5 && Number.isFinite(pv.duration) && pv.duration - pv.currentTime > 30) carry.current = { key: `${id}|${episodeId ?? ''}`, pos: pv.currentTime };
       // progress / availability changed while we were here: the title page must not show its prefetched copy
       invalidateTitles();
     };
@@ -777,7 +786,14 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     v.addEventListener('playing', onPlaying);
     v.addEventListener('timeupdate', onTime);
     v.addEventListener('waiting', onWait);
+    // the wheel never outlives the picture: a pause during a stall, a seek that landed while paused, or an autoplay that was
+    // refused leaves no 'playing' event to clear it — whenever the element holds a frame it can show, the wheel goes
+    const clear = setInterval(() => {
+      if (v.seeking || v.readyState < 2) return;
+      if (v.paused ? true : v.readyState >= 3 && v.currentTime > t0) setShown(true);
+    }, 500);
     return () => {
+      clearInterval(clear);
       v.removeEventListener('playing', onPlaying);
       v.removeEventListener('timeupdate', onTime);
       v.removeEventListener('waiting', onWait);

@@ -233,3 +233,5 @@
 .gp-series { display: grid; gap: .25rem; margin-top: 1rem; padding-top: .9rem; border-top: 1px solid rgba(255,255,255,.1); font-size: .85rem; } .gp-series span { opacity: .7; }
 
 .gp-tabs { display: flex; gap: .5rem; flex-wrap: wrap; margin: .2rem 0 .4rem; }
+.gp-rec { margin: 0 0 14px 10px; }
+.gp-hero > .gp-back, .gp-hero > .gp-rec { display: inline-flex; vertical-align: top; }

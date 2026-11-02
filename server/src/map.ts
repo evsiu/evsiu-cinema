@@ -202,6 +202,40 @@ function subtitleLabel(displayTitle: string | null | undefined, language?: strin
   return label || (language && language !== 'und' ? language : 'Subtitles');
 }
 
+// bibliographic ISO 639-2 codes Jellyfin sends ("fre", "ger", "chi") → the codes Intl knows
+const LANG_B2T: Record<string, string> = { fre: 'fra', ger: 'deu', chi: 'zho', dut: 'nld', gre: 'ell', cze: 'ces', rum: 'ron', slo: 'slk', per: 'fas', may: 'msa', ice: 'isl', mac: 'mkd', bur: 'mya', tib: 'bod', wel: 'cym', baq: 'eus', arm: 'hye', geo: 'kat', alb: 'sqi' };
+let dn: Intl.DisplayNames | undefined;
+/** "eng" → "English", "fre" → "French"; undefined when the code is unknown ("und", "zxx") */
+export function languageName(code?: string | null): string | undefined {
+  const c = (code ?? '').toLowerCase().trim();
+  if (!c || c === 'und' || c === 'zxx' || c === 'mis' || c === 'mul') return undefined;
+  try {
+    dn ??= new Intl.DisplayNames(['en'], { type: 'language' });
+    const n = dn.of(LANG_B2T[c] ?? c);
+    return n && n.toLowerCase() !== c && !/^[a-z]{2,3}$/i.test(n) ? n : undefined;
+  } catch { return undefined; }
+}
+const QUALIFIER = (title?: string | null): string => (/forced/i.test(title ?? '') ? 'Forced' : /sdh|hearing|\bcc\b/i.test(title ?? '') ? 'SDH' : /commentary/i.test(title ?? '') ? 'Commentary' : '');
+
+/** Audio and subtitle choices read as the language name only ("English", "Español" → "Spanish"); a qualifier (Forced, SDH, Commentary) or a number only where two tracks would otherwise read the same */
+function plainLabels(list: Track[], titles: (string | null | undefined)[], fallback: string): void {
+  const base = list.map((t, i) => languageName(t.language) ?? (titles[i] ? String(titles[i]).split(' - ')[0]!.trim() : '') ?? fallback);
+  const count = new Map<string, number>();
+  for (const b of base) count.set(b, (count.get(b) ?? 0) + 1);
+  const n = new Map<string, number>();
+  list.forEach((t, i) => {
+    let l = base[i] || fallback;
+    if ((count.get(l) ?? 0) > 1) {
+      const q = QUALIFIER(titles[i]);
+      if (q) l = `${l} (${q})`;
+    }
+    t.label = l;
+  });
+  const again = new Map<string, number>();
+  for (const t of list) again.set(t.label, (again.get(t.label) ?? 0) + 1);
+  for (const t of list) if ((again.get(t.label) ?? 0) > 1) t.label = `${t.label} ${n.set(t.label, (n.get(t.label) ?? 0) + 1).get(t.label)}`;
+}
+
 export function tracksFrom(it: BaseItemDto | undefined, streams: NonNullable<BaseItemDto['MediaStreams']>, streamUrl: (deliveryUrl: string) => string, msId?: string): { audio: Track[]; subs: Track[] } {
   const audio: Track[] = [];
   const subs: Track[] = [];
@@ -217,11 +251,9 @@ export function tracksFrom(it: BaseItemDto | undefined, streams: NonNullable<Bas
       subs.push({ index: s.Index ?? 0, label: subtitleLabel(s.DisplayTitle, s.Language), language: s.Language ?? 'und', codec: s.Codec ?? undefined, isDefault: s.IsDefault ?? false, url, format });
     }
   }
-  // two tracks that now read the same ("English", "English"): number them so they can still be told apart
-  const seen = new Map<string, number>();
-  for (const t of subs) seen.set(t.label, (seen.get(t.label) ?? 0) + 1);
-  const n = new Map<string, number>();
-  for (const t of subs) if ((seen.get(t.label) ?? 0) > 1) t.label = `${t.label} ${n.set(t.label, (n.get(t.label) ?? 0) + 1).get(t.label)}`;
+  const streamsOf = (type: string) => streams.filter((x) => x.Type === type).map((x) => x.DisplayTitle);
+  plainLabels(audio, streamsOf('Audio'), 'Audio');
+  plainLabels(subs, streamsOf('Subtitle'), 'Subtitles');
   return { audio, subs };
 }
 

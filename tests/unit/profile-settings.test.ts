@@ -37,3 +37,20 @@ describe('mergeSameId', () => {
     expect(out[1]!.name).toBe('CNN');
   });
 });
+
+import { languageName, tracksFrom } from '../../server/src/map';
+describe('track labels are language names', () => {
+  it('names languages and only disambiguates duplicates', () => {
+    expect(languageName('eng')).toBe('English');
+    expect(languageName('fre')).toBe('French');
+    expect(languageName('und')).toBeUndefined();
+    const { audio, subs } = tracksFrom(undefined, [
+      { Type: 'Audio', Index: 1, Language: 'eng', DisplayTitle: 'English - Dolby Digital - 5.1 - Default' },
+      { Type: 'Audio', Index: 2, Language: 'jpn', DisplayTitle: 'Japanese - AAC - Stereo' },
+      { Type: 'Subtitle', Index: 3, Language: 'eng', DisplayTitle: 'English - SubRip', IsTextSubtitleStream: true },
+      { Type: 'Subtitle', Index: 4, Language: 'eng', DisplayTitle: 'English - Forced - SubRip', IsTextSubtitleStream: true },
+    ] as never, (u) => u);
+    expect(audio.map((a) => a.label)).toEqual(['English', 'Japanese']);
+    expect(subs.map((a) => a.label)).toEqual(['English', 'English (Forced)']);
+  });
+});

@@ -143,10 +143,47 @@ export function filterRowsForProfile(rows: (Row | null)[], profile: Profile | nu
 }
 
 /** Hero picks: the most popular titles that have backdrops, Ready first. */
-export function pickHero(titles: TitleSummary[], n = 5): TitleSummary[] {
-  return [...titles]
-    .sort((a, b) => Number(isOnNas(b)) - Number(isOnNas(a)) || (b.popularity ?? 0) - (a.popularity ?? 0))
-    .slice(0, n);
+export function pickHero(titles: TitleSummary[], n = 5, now: number = Date.now()): TitleSummary[] {
+  // de-duplicate, keep only titles with a usable picture
+  const pool = [...new Map(titles.map((t) => [t.id, t])).values()];
+  if (pool.length <= 1) return pool.slice(0, n);
+  // popularity as a percentile inside the pool (raw TMDB popularity is heavy-tailed, one blockbuster would drown the rest)
+  const byPop = [...pool].sort((a, b) => (a.popularity ?? 0) - (b.popularity ?? 0));
+  const pct = new Map(byPop.map((t, i) => [t.id, (i + 0.5) / pool.length]));
+  const base = (t: TitleSummary): number => {
+    let s = (pct.get(t.id) ?? 0) * 30;
+    const rel = Date.parse(t.released ?? t.releaseDate ?? '') || 0;
+    if (rel) {
+      const days = (now - rel) / 86400000;
+      if (days >= -14 && days <= 120) s += 25 * (1 - Math.max(0, days) / 120); // fresh: just out or about to be
+      else if (days > 120 && days < 365) s += 6;
+    }
+    if (isOnNas(t)) s += 20; // ready to press play beats "request it"
+    if (t.score) s += Math.max(0, Math.min(10, (t.score - 5.5) * 2.5)); // quality, only above a middling 5.5
+    if (t.official && Object.keys(t.official).length) s += 8; // sits on an official chart
+    if (t.logo) s += 3; // lettering art loads: the hero looks finished
+    if (t.overview.trim().length < 40) s -= 12; // a hero with no story reads empty
+    return s;
+  };
+  // greedy pick with diversity: each choice lowers titles sharing its kind / lead genre / collection
+  const left = pool.map((t) => ({ t, s: base(t) }));
+  const out: TitleSummary[] = [];
+  while (out.length < n && left.length) {
+    let best = 0;
+    let bestScore = -Infinity;
+    left.forEach((c, i) => {
+      let s = c.s;
+      for (const p of out) {
+        if (p.kind === c.t.kind) s -= 5;
+        if (p.genres[0] && p.genres[0] === c.t.genres[0]) s -= 7;
+        if (p.collection && p.collection === c.t.collection) s -= 25;
+        if (p.studio && p.studio === c.t.studio) s -= 3;
+      }
+      if (s > bestScore) { bestScore = s; best = i; }
+    });
+    out.push(left.splice(best, 1)[0]!.t);
+  }
+  return out;
 }
 
 /** rows that are personal or ranked lists: never thinned by the balance rule */

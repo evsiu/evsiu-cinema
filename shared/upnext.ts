@@ -4,7 +4,7 @@ import type { Episode, Row, RowItem, TitleSummary } from './types';
 
 export interface UpNextInput {
   inProgress: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string }[];
-  nextEpisodes: { title: TitleSummary; episode: Episode; fresh?: boolean }[];
+  nextEpisodes: { title: TitleSummary; episode: Episode; fresh?: boolean; /** when the episode before it was watched (ISO): newest first among the ones that are not new */ lastPlayed?: string }[];
   readyRequests: TitleSummary[];
   myList: TitleSummary[];
   limit?: number;
@@ -27,12 +27,13 @@ export function upNextRow(i: UpNextInput): Row | null {
     for (const k of keys) seen.add(k);
     out.push(it);
   };
-  for (const e of [...i.inProgress].filter((x) => x.progress > 0.02 && x.progress < 0.95).sort((a, b) => b.lastPlayed.localeCompare(a.lastPlayed)))
+  for (const e of [...i.inProgress].filter((x) => x.progress > 0.005 && x.progress < 0.95).sort((a, b) => b.lastPlayed.localeCompare(a.lastPlayed)))
     // audit fix: in-progress items can be removed ("Remove from Up Next" had no way in on a live install)
     push({ title: { ...e.title, user: { ...e.title.user, progress: e.progress } }, episode: e.episode, caption: e.episode ? `Resume S${e.episode.season} · E${e.episode.number}` : 'Resume', removable: true });
   // a new episode (aired in the last three weeks) after the one you finished: tagged "New" and listed first among the next ones
   const fresh = (n: (typeof i.nextEpisodes)[number]) => n.fresh || (!!n.episode.airDate && Date.now() - Date.parse(n.episode.airDate) < 21 * 86_400_000 && Date.parse(n.episode.airDate) <= Date.now());
-  const nexts = [...i.nextEpisodes].sort((a, b) => Number(fresh(b)) - Number(fresh(a)));
+  // then the show you watched most recently first (Jellyfin's own Next Up is already in that order and carries no date: it keeps its place at the front)
+  const nexts = i.nextEpisodes.map((n, k) => ({ n, k })).sort((a, b) => Number(fresh(b.n)) - Number(fresh(a.n)) || (b.n.lastPlayed ?? '9999').localeCompare(a.n.lastPlayed ?? '9999') || a.k - b.k).map((x) => x.n);
   for (const n of nexts) push({ title: n.title, episode: n.episode, caption: `${fresh(n) ? 'New' : 'Next'} · S${n.episode.season} · E${n.episode.number}` });
   for (const t of i.readyRequests.filter((t) => t.availability.state === 'ready')) push({ title: t, caption: 'Just arrived' });
   for (const t of i.myList.filter((t) => t.availability.state === 'ready' || t.availability.state === 'partial')) push({ title: t, caption: 'From My List' });

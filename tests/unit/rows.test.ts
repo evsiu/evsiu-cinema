@@ -125,3 +125,23 @@ describe('browse filters', () => {
     expect(applyFilters(ALL, { minScore: 9 })).toEqual([]);
   });
 });
+
+describe('pickHero scoring', () => {
+  const mk = (id: string, o: Partial<import('../../shared/types').TitleSummary>) => ({ ...T.ashfall, id, title: id, collection: undefined, studio: undefined, official: undefined, released: undefined, releaseDate: undefined, ...o }) as import('../../shared/types').TitleSummary;
+  it('spreads kinds / collections instead of five of one franchise', () => {
+    const t = [
+      mk('a1', { popularity: 100, collection: 'A', genres: ['Action'] }),
+      mk('a2', { popularity: 99, collection: 'A', genres: ['Action'] }),
+      mk('a3', { popularity: 98, collection: 'A', genres: ['Action'] }),
+      mk('b', { popularity: 90, kind: 'show', genres: ['Drama'] }),
+      mk('c', { popularity: 85, genres: ['Comedy'] }),
+    ];
+    const ids = pickHero(t, 3).map((x) => x.id);
+    expect(ids.filter((i) => i.startsWith('a')).length).toBe(1);
+  });
+  it('prefers fresh and highly rated over merely popular', () => {
+    const now = Date.parse('2026-11-01');
+    const t = [mk('old', { popularity: 60, released: '2015-01-01' }), mk('fresh', { popularity: 50, released: '2026-10-20', score: 8 })];
+    expect(pickHero(t, 1, now)[0]!.id).toBe('fresh');
+  });
+});

@@ -216,7 +216,7 @@ export class ProgressService {
   }
 
   /** series where the profile finished an episode and has nothing in progress: the episode after it */
-  nextUpRows(profile: string, sinceDays = 60): { last: LedgerRow; season: number; episode: number }[] {
+  nextUpRows(profile: string, sinceDays = 120): { last: LedgerRow; season: number; episode: number }[] {
     const rows = this.ledger.list(profile, { since: this.now() - sinceDays * 86_400_000, limit: 1000 }).filter((r) => r.kind === 'episode');
     const bySeries = new Map<string, LedgerRow[]>();
     for (const r of rows) bySeries.set(titleKeyOf(r.key), [...(bySeries.get(titleKeyOf(r.key)) ?? []), r]);
