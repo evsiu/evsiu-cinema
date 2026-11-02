@@ -117,6 +117,13 @@ export function AppProvider({ source, children }: { source: CinemaSource; childr
     setVersion((v) => v + 1);
   }, []);
 
+  // a play that stopped moved Up Next / Continue Watching: once the BFF has the stop, every page refetches
+  useEffect(() => {
+    const on = () => bump();
+    window.addEventListener('evsiu:playback-stopped', on);
+    return () => window.removeEventListener('evsiu:playback-stopped', on);
+  }, [bump]);
+
   // the theme is resolved during render (not in an effect) so placeholder art drawn in this render already uses the
   // day or night palettes; a system light/dark switch re-renders through `sys`
   const [sys, setSys] = useState<'day' | 'night'>(systemTheme);

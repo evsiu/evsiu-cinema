@@ -658,7 +658,11 @@ export class LiveSource implements CinemaSource {
     const body = JSON.stringify({ itemId: s.itemId, mediaSourceId: s.mediaSourceId, playSessionId: s.playSessionId, positionSec, event });
     if (event === 'stop' && this.session) {
       // the page may be unloading: keepalive fetch (unlike sendBeacon) can carry the session header, so no id in URLs
-      void fetch(`${this.base}${API.report}`, { method: 'POST', keepalive: true, body, headers: { 'content-type': 'application/json', [SESSION_HEADER]: this.session } }).catch(() => {});
+      // when the BFF has taken the stop (it rebuilds this profile's Up Next then), the app refetches its pages: a Home that was
+      // asked for while the stop was still on its way would otherwise keep showing the old Up Next as if it were fresh
+      void fetch(`${this.base}${API.report}`, { method: 'POST', keepalive: true, body, headers: { 'content-type': 'application/json', [SESSION_HEADER]: this.session } })
+        .then(() => { if (!s.ephemeral) window.dispatchEvent(new Event('evsiu:playback-stopped')); })
+        .catch(() => {});
       return;
     }
     await this.call(API.report, { method: 'POST', body, background: true });

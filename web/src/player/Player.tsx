@@ -1,3 +1,4 @@
+import { disablePlatformAudio } from '../quality/detect';
 import { useMediaSession } from './mediaSession';
 import { AdBreak } from './AdBreak';
 import { bestAudio, type AudioRendition } from './audioPick';
@@ -821,6 +822,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   //      playback → reset the counters and drop the Reconnecting toast ----
   const progressAt = useRef(Date.now());
   const noPicture = useRef(false);
+  const noAudio = useRef(false);
   const healthySince = useRef<number | null>(null);
   useEffect(() => {
     const id = setInterval(() => {
@@ -845,13 +847,24 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         // straight to a new H.264-only session (a 'decode' fault would first try recoverMediaError on the same feed)
         act.current(policy.decide({ kind: 'unsupported' }));
       }
+      // picture and clock run but the decoder has produced no audio at all (a device that claims Dolby support and plays silence):
+      // once per session, remember it for this device and start a new session that carries AAC instead
+      if (!noAudio.current && v.currentTime > 8 && !v.paused && v.readyState >= 3) {
+        const decoded = (v as HTMLVideoElement & { webkitAudioDecodedByteCount?: number }).webkitAudioDecodedByteCount;
+        if (decoded === 0) {
+          noAudio.current = true;
+          breadcrumb('no-audio', { t: v.currentTime, engine: (w.__evsiuPlayer as { engine?: string } | undefined)?.engine });
+          disablePlatformAudio();
+          onFault(v.currentTime, 'silent audio', false, true);
+        }
+      }
       if (healthySince.current !== null && now - healthySince.current > policy.opts.healthyMs) {
         healthySince.current = null;
         policy.healthy();
       }
     }, 1000);
     return () => clearInterval(id);
-  }, [holdPaused, policy]);
+  }, [holdPaused, policy, onFault]);
   const pausedAt = useRef<number | null>(null);
   // ---- ONE rule for play / pause (how hls.js apps, Shaka's UI and Plex/Jellyfin web do it): there is a desired state, "should be
   //      playing", that starts true and turns false ONLY when a person (or a deliberate feature: sleep timer, Cast, hand-off, an ad

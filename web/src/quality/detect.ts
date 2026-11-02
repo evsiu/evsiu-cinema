@@ -129,6 +129,31 @@ export async function detectCaps(): Promise<MediaCaps> {
   return detected;
 }
 
+/**
+ * Some devices say they decode Dolby (E-AC-3 / AC-3) and then play it as silence: the browser's capability answer is about the
+ * platform decoder, not about what the speakers get. When a title plays with no decoded audio (Player's silent-audio watchdog) this
+ * is switched on for the device: from then on the NAS sends AAC instead of Dolby/DTS/TrueHD, which every decoder can play.
+ */
+const AUDIO_OFF_KEY = 'evsiu.platformAudioOff';
+export function platformAudioOff(): boolean {
+  try {
+    return localStorage.getItem(AUDIO_OFF_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+export function disablePlatformAudio(): void {
+  try {
+    localStorage.setItem(AUDIO_OFF_KEY, '1');
+  } catch {
+    /* private mode: the flag only lasts this page */
+  }
+  memAudioOff = true;
+}
+let memAudioOff = false;
+const withoutPlatformAudio = (c: MediaCaps): MediaCaps => ({ ...c, audio: { ...c.audio, ac3: false, eac3: false, eac3Atmos: false, ac4: false, dts: false, truehd: false, dtsHd: false, lpcm: false } });
+
 export function currentCaps(): MediaCaps {
-  return detected ?? capsFromProbe('generic', { h264: true, aac: true });
+  const c = detected ?? capsFromProbe('generic', { h264: true, aac: true });
+  return memAudioOff || platformAudioOff() ? withoutPlatformAudio(c) : c;
 }
