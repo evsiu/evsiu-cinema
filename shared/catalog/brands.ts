@@ -188,9 +188,20 @@ export function seasonTiles(at: Date, o: { kids?: boolean; only?: ReadonlySet<st
   for (const g of ranked.slice(0, 4)) {
     tiles.push({ key: `season-${slug(g.label)}`, kind: 'holiday', live: true, theme: leadTheme(g.cols)!, label: g.label, collections: g.cols.map((c) => c.id), line: 'In season now' });
   }
+  // the next MAJOR holiday (priority ≥ 45: Thanksgiving, Christmas, Halloween, Valentine's …) is shown as a "Coming up" card within 45 days, even while
+  // smaller observances are live — so Fall + Veterans Day also tells you Thanksgiving is round the corner
+  const shown = new Set(tiles.map((t) => t.key));
+  const majors = COLLECTIONS.filter((c) => c.group === 'seasonal' && !c.season && c.theme && c.window && seasonPriority(c) >= 45 && (!o.kids || c.kids) && (!o.only || o.only.has(c.id)))
+    .map((c) => ({ c, in: daysUntilWindow(c, at) }))
+    .filter((x) => x.in > 0 && x.in <= 45 && !shown.has(`season-${slug(holidayLabel(x.c))}`))
+    .sort((a, b) => a.in - b.in);
+  if (majors[0] && tiles.filter((t) => t.kind === 'holiday').length < 4) {
+    const t = upcomingHoliday(at, o, slug(holidayLabel(majors[0].c)));
+    if (t) tiles.push(t);
+  }
   if (!ranked.length) {
     const next = upcomingHoliday(at, o);
-    if (next) tiles.push(next);
+    if (next && !tiles.some((t) => t.key === next.key)) tiles.push(next);
   }
   if (!tiles.length) {
     const next = upcomingHoliday(at, o);

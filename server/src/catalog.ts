@@ -589,9 +589,10 @@ export class LiveCatalog {
       return { title: seriesTitle, episode: episodeFrom(ep, seriesTitle.id) };
     });
     const myList = favs.map(fromJellyfin);
+    const upNext = upNextRow({ inProgress: [...resumeEntries, ...fromLedger.inProgress], nextEpisodes: [...nextItems, ...fromLedger.next], readyRequests: [], myList, limit: 16 });
     const rows: (Row | null)[] = [
-      upNextRow({ inProgress: [...resumeEntries, ...fromLedger.inProgress], nextEpisodes: [...nextItems, ...fromLedger.next], readyRequests: [], myList, limit: 16 }),
-      recentRow(fromLedger.recent),
+      upNext,
+      recentRow([...fromLedger.recent, ...resumeEntries], upNext),
       ...merged.rows.flatMap((r) => (r.id === 'trending' ? [r, readyRow(latest.map(fromJellyfin))] : [r])),
       byw,
       myListRow(myList),

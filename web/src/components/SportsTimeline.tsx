@@ -36,6 +36,7 @@ const until = (iso: string, now: number) => {
   return h < 24 ? `in ${h} h${m % 60 ? ` ${m % 60} min` : ''}` : `in ${Math.floor(h / 24)} d`;
 };
 const ago = (iso: string, now: number) => {
+  if (!Number.isFinite(Date.parse(iso))) return 'Recorded';
   const m = Math.round((now - Date.parse(iso)) / 60_000);
   if (m < 60) return `${Math.max(1, m)} min ago`;
   const h = Math.floor(m / 60);
@@ -223,7 +224,7 @@ export function SportsTimeline({ channels, rec, scope, liveGames = 0, title = 'L
         </div>
         <div className="tl-meta">
           <span className="tl-title">{it.title}</span>
-          <span className="tl-sub">{it.kind === 'rec' ? `${ago(it.start, now)} · ${it.channelName}` : it.kind === 'live' ? it.sub : `${it.channelName}`}</span>
+          <span className="tl-sub">{it.kind === 'rec' ? [ago(it.start, now), it.channelName].filter(Boolean).join(' · ') : it.kind === 'live' ? it.sub : `${it.channelName}`}</span>
         </div>
       </Focusable>
     );

@@ -8,7 +8,7 @@ interface WakeLockSentinelLike { release(): Promise<void>; addEventListener(t: '
 type WakeNav = Navigator & { wakeLock?: { request(type: 'screen'): Promise<WakeLockSentinelLike> } };
 
 export interface MediaSessionInfo { title: string; subtitle?: string; artwork?: string; live?: boolean }
-export interface MediaSessionControls { play(): void; pause(): void; seekBy(sec: number): void; prev?(): void; next?(): void }
+export interface MediaSessionControls { play(): void; pause(): void; seekBy(sec: number): void; prev?(): void; next?(): void; pip?(): void }
 
 /** hold a screen wake lock while `on`; returns nothing, cleans up by itself. Silent where the API is missing. */
 export function useWakeLock(on: boolean): void {
@@ -73,6 +73,8 @@ export function useMediaSession(info: MediaSessionInfo, playing: boolean, contro
     }
     set('previoustrack', ctl.current.prev ? () => ctl.current.prev?.() : null);
     set('nexttrack', ctl.current.next ? () => ctl.current.next?.() : null);
-    return () => { for (const a of ['play', 'pause', 'seekbackward', 'seekforward', 'previoustrack', 'nexttrack'] as MediaSessionAction[]) set(a, null); };
-  }, [info.live, !!controls.next, !!controls.prev]);
+    // leaving the tab / app while a video plays floats it in the OS's Picture-in-Picture window (Chrome and Edge ask for exactly this action)
+    set('enterpictureinpicture' as MediaSessionAction, ctl.current.pip ? () => ctl.current.pip?.() : null);
+    return () => { for (const a of ['play', 'pause', 'seekbackward', 'seekforward', 'previoustrack', 'nexttrack', 'enterpictureinpicture'] as MediaSessionAction[]) set(a, null); };
+  }, [info.live, !!controls.next, !!controls.prev, !!controls.pip]);
 }

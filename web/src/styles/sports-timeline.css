@@ -15,7 +15,7 @@
 .tl-chips .chip { flex: none; }
 
 .tl-frame { position: relative; }
-.tl-rail { display: flex; align-items: stretch; gap: 0.95rem; overflow-x: auto; padding: 0.7rem var(--gutter) 1rem; margin: -0.7rem 0 -1rem; position: relative; scroll-snap-type: none; scrollbar-width: none; overscroll-behavior-x: contain; }
+.tl-rail { touch-action: pan-x pan-y; display: flex; align-items: stretch; gap: 0.95rem; overflow-x: auto; padding: 0.7rem var(--gutter) 1rem; margin: -0.7rem 0 -1rem; position: relative; scroll-snap-type: none; scrollbar-width: none; overscroll-behavior-x: contain; }
 .tl-rail::-webkit-scrollbar { display: none; }
 /* edge fades tell you there is more on that side */
 .tl-frame::before, .tl-frame::after { content: ''; position: absolute; top: 0; bottom: 0; width: 2.4rem; z-index: 3; pointer-events: none; opacity: 0; transition: opacity 0.2s; }
@@ -80,7 +80,7 @@ html.layout-tv .tl-dot { animation: none; }
 
 /* slide buttons (SlideRow): sit on the row's vertical middle, show on hover / pointer devices, hidden on touch and TV (swipe and focus already move the row) */
 .slide-row { position: relative; }
-.slide-btn { position: absolute; top: 40%; z-index: 6; width: 2.7rem; height: 2.7rem; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(14, 16, 22, 0.82); backdrop-filter: blur(8px); color: #fff; font-size: 1.7rem; line-height: 1; display: grid; place-items: center; cursor: pointer; opacity: 0; transition: opacity 0.18s, transform 0.18s; padding: 0 0 0.2rem; }
+.slide-btn { position: absolute; top: 40%; z-index: 6; width: 2.7rem; height: 2.7rem; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(14, 16, 22, 0.82); backdrop-filter: blur(8px); color: #fff; font-size: 1.7rem; line-height: 1; display: grid; place-items: center; cursor: pointer; opacity: 0.88; transition: opacity 0.18s, transform 0.18s; padding: 0 0 0.2rem; }
 .slide-btn.l { left: 0.6rem; }
 .slide-btn.r { right: 0.6rem; }
 .slide-row:hover .slide-btn:not(:disabled), .slide-btn:focus-visible:not(:disabled) { opacity: 1; }

@@ -14,7 +14,7 @@ export interface PlayRoute {
   mini: boolean;
   /** the player reports whether there is something worth keeping (a picture on screen) */
   report: (ready: boolean) => void;
-  ctl: { current: { toggle: () => void } | null };
+  ctl: { current: { toggle: () => void; seekBy: (d: number) => void; pip: () => void } | null };
 }
 
 const Ctx = createContext<PlayRoute | null>(null);
@@ -31,10 +31,12 @@ export function PlayDockHost(): ReactNode {
   const [dock, setDock] = useState<Loc | null>(null);
   const [mini, setMini] = useState(false);
   const ready = useRef(false);
-  const ctl = useRef<{ toggle: () => void } | null>(null);
+  const ctl = useRef<{ toggle: () => void; seekBy: (d: number) => void; pip: () => void } | null>(null);
   const prev = useRef(loc.pathname);
   const host = useRef<HTMLDivElement>(null);
   const [paused, setPaused] = useState(false);
+  const [prog, setProg] = useState(0);
+  const [name, setName] = useState('');
   const tv = typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv');
 
   useEffect(() => {
@@ -80,10 +82,11 @@ export function PlayDockHost(): ReactNode {
     if (!mini) return;
     const v = el();
     if (!v) return;
-    const sync = () => setPaused(v.paused);
-    sync();
-    v.addEventListener('play', sync); v.addEventListener('pause', sync);
-    return () => { v.removeEventListener('play', sync); v.removeEventListener('pause', sync); };
+    const sync = () => { setPaused(v.paused); const m = navigator.mediaSession?.metadata; setName(m ? [m.title, m.artist && m.artist !== 'evsiu Media' ? m.artist : ''].filter(Boolean).join(' · ') : ''); };
+    const tick = () => setProg(v.duration && isFinite(v.duration) ? v.currentTime / v.duration : 0);
+    sync(); tick();
+    v.addEventListener('play', sync); v.addEventListener('pause', sync); v.addEventListener('timeupdate', tick); v.addEventListener('loadedmetadata', sync);
+    return () => { v.removeEventListener('play', sync); v.removeEventListener('pause', sync); v.removeEventListener('timeupdate', tick); v.removeEventListener('loadedmetadata', sync); };
   }, [mini]);
 
   if (!route || !dock) return null;
@@ -95,17 +98,24 @@ export function PlayDockHost(): ReactNode {
       {mini && (
         <div className="pd-ui">
           <button className="pd-hit" aria-label="Expand player" onClick={() => realNav(`${dock.pathname}${dock.search}`)} />
+          {name && <div className="pd-name" data-testid="mini-title">{name}</div>}
           <div className="pd-bar glass glass-dark">
-            <button className="pd-btn" aria-label={paused ? 'Play' : 'Pause'} data-testid="mini-playpause" onClick={() => ctl.current?.toggle()}>
-              <Icon name={paused ? 'play' : 'pause'} size={18} />
-            </button>
-            <button className="pd-btn" aria-label="Expand" data-testid="mini-expand" onClick={() => realNav(`${dock.pathname}${dock.search}`)}>
+            <button className="pd-btn pd-side" aria-label="Expand" data-testid="mini-expand" onClick={() => realNav(`${dock.pathname}${dock.search}`)}>
               <Icon name="chevronUp" size={18} />
             </button>
-            <button className="pd-btn" aria-label="Close player" data-testid="mini-close" onClick={close}>
-              <Icon name="close" size={18} />
-            </button>
+            <div className="pd-mid">
+              <button className="pd-btn" aria-label="Back 10 seconds" data-testid="mini-back" onClick={() => ctl.current?.seekBy(-10)}><Icon name="back10" size={20} /></button>
+              <button className="pd-btn pd-main" aria-label={paused ? 'Play' : 'Pause'} data-testid="mini-playpause" onClick={() => ctl.current?.toggle()}>
+                <Icon name={paused ? 'play' : 'pause'} size={22} />
+              </button>
+              <button className="pd-btn" aria-label="Forward 10 seconds" data-testid="mini-fwd" onClick={() => ctl.current?.seekBy(10)}><Icon name="fwd10" size={20} /></button>
+            </div>
+            <div className="pd-side pd-end">
+              <button className="pd-btn" aria-label="Float outside the window" data-testid="mini-pip" onClick={() => ctl.current?.pip()}><Icon name="pip" size={18} /></button>
+              <button className="pd-btn" aria-label="Close player" data-testid="mini-close" onClick={close}><Icon name="close" size={18} /></button>
+            </div>
           </div>
+          <div className="pd-prog"><i style={{ width: `${Math.round(prog * 1000) / 10}%` }} /></div>
         </div>
       )}
     </div>

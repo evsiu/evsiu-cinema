@@ -1572,6 +1572,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
       pause: () => { if (adBreakRef.current) return; pauseNow(); },
       seekBy: (d) => { if (!adBreakRef.current) seekTo((video.current?.currentTime ?? 0) + d); },
       next: session.next ? () => playNext(false) : undefined,
+      pip: () => void floatOut(),
     },
   );
 
@@ -1772,6 +1773,22 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
       toast('Picture in Picture isn’t available right now');
     }
   };
+  /** float the picture out of the page (OS Picture-in-Picture) — used when you leave the tab or the app while it plays */
+  const floatOut = async () => {
+    try {
+      const v = video.current as WkVideo | null;
+      if (!v || v.paused || document.pictureInPictureElement || adBreakRef.current) return;
+      if (typeof v.requestPictureInPicture === 'function' && (document as Document & { pictureInPictureEnabled?: boolean }).pictureInPictureEnabled) await v.requestPictureInPicture();
+      else if (v.webkitSetPresentationMode && v.webkitPresentationMode !== 'picture-in-picture') v.webkitSetPresentationMode('picture-in-picture');
+    } catch { /* needs a user gesture on some browsers: the media-session action and Safari's autoPictureInPicture cover those */ }
+  };
+  useEffect(() => {
+    const v = video.current as (HTMLVideoElement & { autoPictureInPicture?: boolean }) | null;
+    if (v) v.autoPictureInPicture = true;   // Safari (iPhone, iPad, Mac): minimising the app keeps the picture floating
+    const onHide = () => { if (document.visibilityState === 'hidden') void floatOut(); };
+    document.addEventListener('visibilitychange', onHide);
+    return () => document.removeEventListener('visibilitychange', onHide);
+  }, [!!video.current]); // eslint-disable-line react-hooks/exhaustive-deps
   const vEl = video.current as (HTMLVideoElement & { webkitShowPlaybackTargetPicker?: () => void; remote?: { prompt(): Promise<void> } }) | null;
   const airplayOk = 'WebKitPlaybackTargetAvailabilityEvent' in window || (typeof HTMLVideoElement !== 'undefined' && 'remote' in HTMLVideoElement.prototype);
   const castTo = async () => {
@@ -1933,7 +1950,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     },
   };
 
-  if (dockCtx) dockCtx.ctl.current = { toggle: () => (video.current?.paused ? playNow() : pauseNow()) };   // the corner player's button goes through the same path as the real one
+  if (dockCtx) dockCtx.ctl.current = { toggle: () => (video.current?.paused ? playNow() : pauseNow()), seekBy: (d: number) => seekTo((video.current?.currentTime ?? 0) + d), pip: () => void togglePip() };   // the corner player's button goes through the same path as the real one
   return (
     <div ref={rootEl} className={`vp${controls || !playing || panel || strip ? ' show' : ''}${strip ? ' strip-open' : ''}${session.live ? ' is-live' : ''}`} onClick={(e) => { const onUi = (e.target as HTMLElement).closest('button, a, input, .vp-panel, .vp-strip, .vp-buttons, .vp-more, .modal, .vp-skip-wrap, .vp-next, .vp-bottom'); if (onUi) return showControls(); /* a tap on the picture itself, like any media player: the controls (back, bar, menus) go away while it plays, and come back on the next tap */ closeMenus(); if (controls && playing) { clearTimeout(hideTimer.current); setControls(false); } else showControls(); }} data-testid="video-player">
       {useAvPlay ? (

@@ -10,17 +10,19 @@ export interface UpNextInput {
   limit?: number;
 }
 
+/** identity keys of a title: its id, TMDB id and plain name (different sources name the same show differently) */
+export const titleKeys = (t: TitleSummary): string[] => {
+  const name = t.title.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  return [`id:${t.id}`, ...(t.tmdbId ? [`tmdb:${t.kind}:${t.tmdbId}`] : []), ...(name ? [`name:${t.kind}:${name}`] : [])];
+};
+
 export function upNextRow(i: UpNextInput): Row | null {
   const out: RowItem[] = [];
   const seen = new Set<string>();
   // one entry per show or film, whichever source it came from: Jellyfin's Next Up and the watch history name the same
   // show with different ids (and Jellyfin's stub carries no TMDB id), so the TMDB id and the plain name count too
-  const keysOf = (t: TitleSummary): string[] => {
-    const name = t.title.toLowerCase().replace(/[^a-z0-9]+/g, '');
-    return [`id:${t.id}`, ...(t.tmdbId ? [`tmdb:${t.kind}:${t.tmdbId}`] : []), ...(name ? [`name:${t.kind}:${name}`] : [])];
-  };
   const push = (it: RowItem) => {
-    const keys = keysOf(it.title);
+    const keys = titleKeys(it.title);
     if (keys.some((k) => seen.has(k)) || out.length >= (i.limit ?? 20)) return;
     for (const k of keys) seen.add(k);
     out.push(it);

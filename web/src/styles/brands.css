@@ -618,10 +618,10 @@ html.glass-lite .brand-tile.has-art {
 }
 
 /* the badge / tagline start RIGHT of the Back button (they used to sit under it, so the page's name was unreadable) */
-.brand-page .brand-stage:not(.season-stage) { left: calc(var(--gutter) + 6.6rem); top: 5.4rem; }
-.brand-page .brand-stage.season-stage { left: calc(var(--gutter) + 6.6rem); top: 5.4rem; }
+.brand-page .brand-stage:not(.season-stage) { left: calc(var(--gutter) + 8.6rem); top: 5.2rem; }
+.brand-page .brand-stage.season-stage { left: calc(var(--gutter) + 8.6rem); top: 5.2rem; }
 @media (max-width: 760px) {
-  .brand-page .brand-stage, .brand-page .brand-stage.season-stage { left: calc(16px + 3.8rem); top: 4.4rem; }
+  .brand-page .brand-stage, .brand-page .brand-stage.season-stage { left: calc(16px + 4.8rem); top: 4.4rem; }
 }
 
 .bt-art-img { object-fit: cover; }
@@ -644,3 +644,19 @@ html.glass-lite .brand-tile.has-art {
 .brand-page .brand-empty .brand-stage.season-stage { position: static; left: auto; top: auto; margin: 0; }
 .brand-page .brand-empty .svc-unavailable { margin: 0; max-width: 46rem; }
 .brand-page .brand-empty .svc-empty-actions { display: flex; gap: 0.8rem; flex-wrap: wrap; }
+
+/* v36: the season / holiday page header: the artwork is a thumbnail INSIDE the glass badge (it used to hang out over the Back button and the title),
+   the badge sits clear below the Back button, long names wrap, and the line under it never runs into the hero art */
+html .brand-stage.season-stage { align-items: flex-start; max-width: min(46rem, calc(100% - 2 * var(--gutter))); }
+html .brand-stage.season-stage .bs-badge {
+  padding: 0.6rem 1.5rem 0.6rem 0.6rem; gap: 1rem; min-height: 0; max-width: 100%; box-sizing: border-box; border-radius: 1.5rem;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.07));
+  -webkit-backdrop-filter: blur(22px) saturate(175%); backdrop-filter: blur(22px) saturate(175%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.18), 0 10px 30px rgba(0, 0, 0, 0.32);
+}
+html .brand-stage.season-stage .bs-scene { margin: 0; width: 7.2rem; height: 4.4rem; border-radius: 0.9rem; }
+html .brand-stage.season-stage .bs-word { font-size: clamp(1.4rem, 2.2vw, 2rem); line-height: 1.12; text-wrap: balance; min-width: 0; overflow-wrap: anywhere; }
+html .brand-stage.season-stage .bs-tag { max-width: 30rem; }
+@media (max-width: 760px) {
+  html .brand-stage.season-stage .bs-scene { width: 5.4rem; height: 3.4rem; }
+}

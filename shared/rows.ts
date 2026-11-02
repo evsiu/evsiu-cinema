@@ -1,6 +1,7 @@
 // Home-row builders. Pure; MockSource composes them over its catalog and the BFF over Jellyfin + Seerr data.
 import { allowedForProfile, isOnNas } from './filters';
 import { GENRES } from './genres';
+import { titleKeys } from './upnext';
 import type { Episode, Profile, Row, RowItem, TitleSummary } from './types';
 
 const item = (title: TitleSummary, extra: Partial<RowItem> = {}): RowItem => ({ title, ...extra });
@@ -27,12 +28,24 @@ export function continueWatchingRow(entries: ContinueEntry[], hidden: Set<string
 }
 
 /** Recently played: what this profile watched lately, whatever the percentage (finished and barely-started included). */
-export function recentRow(entries: ContinueEntry[]): Row | null {
+export function recentRow(entries: ContinueEntry[], upNext?: Row | null): Row | null {
+  // Up Next and Recently played always agree: a show or film in Up Next that you resumed or are continuing (not a My List
+  // suggestion) has been played, so it is listed here too even when the watch ledger doesn't hold it (older history, other source)
+  const known = new Set(entries.flatMap((e) => titleKeys(e.title)));
+  const extra: ContinueEntry[] = (upNext?.items ?? [])
+    .filter((it) => /^(Resume|Next|New)\b/.test(it.caption ?? '') && !titleKeys(it.title).some((k) => known.has(k)))
+    .map((it) => ({ title: it.title, episode: it.episode, progress: it.title.user?.progress ?? 0, lastPlayed: '' }));
+  entries = [...entries, ...extra];
   // cover art (poster cards that open the title's page), one per show / film: the latest thing played of it
   const seen = new Set<string>();
   const items = [...entries]
     .sort((a, b) => b.lastPlayed.localeCompare(a.lastPlayed))
-    .filter((e) => !seen.has(e.title.id) && !!seen.add(e.title.id))
+    .filter((e) => {
+      const ks = titleKeys(e.title);
+      if (ks.some((k) => seen.has(k))) return false;
+      for (const k of ks) seen.add(k);
+      return true;
+    })
     .slice(0, 20)
     .map((e) => item({ ...e.title, user: { ...e.title.user, progress: e.progress < 1 ? e.progress : undefined, played: e.progress >= 1 ? true : e.title.user?.played } }));
   return items.length ? { id: 'recent', title: 'Recently played', layout: 'poster', items } : null;
