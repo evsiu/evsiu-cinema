@@ -176,3 +176,29 @@ export function balanceRows(rows: Row[], max = 2, minLeft = 0.5): Row[] {
   }
   return out;
 }
+
+/**
+ * Smart row order for every page (the same idea as the season shelf: what is personal or in season first, then related things
+ * together). Tiers: 0 personal (Up Next, Continue, Recent, My List …), 1 ranked / fresh (Top 10, Trending, New), 2 in season now
+ * (ids starting "season"/"holiday"), 3 everything else. Inside the tail, rows of one family (the id up to its first "-", so
+ * anime-action sits with anime-fantasy, svc-netflix-* together) stay together, families in the order they first appeared, so a
+ * page reads as groups instead of a shuffle. Stable: rows inside a family and within a tier keep their order.
+ */
+const TIER0 = /^(upnext|continue|recent|nextup|mylist|my-list|requested|because)/;
+const TIER1 = /^(top10|top-10|toptv|trending|new|leaving|hero)/;
+const TIER2 = /^(season|holiday|seasonal)/;
+export function organizeRows(rows: Row[]): Row[] {
+  const tier = (r: Row): number => (TIER0.test(r.id) ? 0 : TIER1.test(r.id) ? 1 : TIER2.test(r.id) ? 2 : 3);
+  const fam = (r: Row): string => r.id.split('-')[0]!;
+  const firstSeen = new Map<string, number>();
+  rows.forEach((r, i) => { const k = `${tier(r)}:${fam(r)}`; if (!firstSeen.has(k)) firstSeen.set(k, i); });
+  return rows
+    .map((r, i) => ({ r, i }))
+    .sort((a, b) => {
+      const ta = tier(a.r), tb = tier(b.r);
+      if (ta !== tb) return ta - tb;
+      if (ta < 3) return a.i - b.i;
+      return (firstSeen.get(`3:${fam(a.r)}`)! - firstSeen.get(`3:${fam(b.r)}`)!) || a.i - b.i;
+    })
+    .map((x) => x.r);
+}

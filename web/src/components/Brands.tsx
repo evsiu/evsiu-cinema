@@ -143,7 +143,7 @@ export function BrandTileView({ brand, art, focusKey }: { brand: BrandDef; art: 
       label={brand.label}
       testId={`brand-tile-${brand.id}`}
     >
-      {art?.backgrounds?.[brand.id] ? <img className="bt-art bt-art-img" src={art.backgrounds[brand.id]} alt="" decoding="async" /> : <BrandScene id={brand.id} className="bt-art" />}
+      {art?.backgrounds?.[brand.id] ? <img className="bt-art bt-art-img" src={art.backgrounds[brand.id]} alt="" decoding="async" /> : <BrandScene id={brand.id} className="bt-art" look={brand.look} />}
       <span className="bt-sheen" aria-hidden="true" />
       <BrandMark brand={brand} image={art?.logos[brand.id]} className="bt-mark" />
     </Focusable>

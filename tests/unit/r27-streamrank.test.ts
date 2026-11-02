@@ -124,3 +124,29 @@ describe('HEVC-only live sources', () => {
     expect(await isHevcStream('https://x/y.m3u8', mk('#EXTM3U\n#EXTINF:6,\nseg.ts\n'))).toBe(false);
   });
 });
+
+describe('transient failures do not pin a worse source', () => {
+  it('retries a failed measurement once and keeps a score of 0 only briefly', async () => {
+    let calls = 0;
+    const master = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=1920x1080\nv.m3u8\n';
+    const media = '#EXTM3U\n#EXT-X-TARGETDURATION:6\n' + [1, 2, 3, 4, 5].map((i) => `#EXTINF:6,\ns${i}.ts`).join('\n') + '\n';
+    const f = (async (u: string) => {
+      const url = String(u);
+      if (url.endsWith('master.m3u8')) { calls++; return calls === 1 ? new Response('', { status: 503 }) : new Response(master, { status: 200 }); }
+      if (url.endsWith('v.m3u8')) return new Response(media, { status: 200 });
+      return new Response(new Uint8Array(300_000), { status: 200 });
+    }) as unknown as typeof fetch;
+    const cache = new Map<string, { score: number; at: number }>();
+    const t0 = 1_000_000;
+    const { scores } = await rankStreams([['https://x.test/master.m3u8', 'https://y.test/other.m3u8']], f, { cache, now: () => t0 });
+    expect(scores.get('https://x.test/master.m3u8')).toBeGreaterThan(0);
+    // a 0 is re-measured after 20 minutes, a good score is trusted for hours
+    cache.set('https://z.test/a', { score: 0, at: t0 - 25 * 60_000 });
+    cache.set('https://z.test/b', { score: 900, at: t0 - 25 * 60_000 });
+    let seen: string[] = [];
+    const spy = (async (u: string) => { seen.push(String(u)); return new Response('', { status: 404 }); }) as unknown as typeof fetch;
+    await rankStreams([['https://z.test/a', 'https://z.test/b']], spy, { cache, now: () => t0 });
+    expect(seen.some((u) => u === 'https://z.test/a')).toBe(true);
+    expect(seen.some((u) => u === 'https://z.test/b')).toBe(false);
+  });
+});

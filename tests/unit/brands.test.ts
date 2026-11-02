@@ -15,10 +15,23 @@ describe('brand registry', () => {
   it('Kids sees only the family houses', () => {
     const k = shelfBrands({ kids: true }).map((b) => b.id);
     expect(k).toContain('disney');
-    expect(k).toContain('pixar');
+    expect(k).not.toContain('pixar'); // inside Disney+
     expect(k).not.toContain('blumhouse');
     expect(k).not.toContain('a24');
     expect(k).not.toContain('marvel');
+  });
+  it('houses inside another tile are not on the shelf twice, and every one stays reachable through its parent', () => {
+    const shelf = shelfBrands().map((b) => b.id);
+    for (const parent of BRANDS) for (const f of parent.family ?? []) {
+      expect(shelf).not.toContain(f);
+      expect(BRANDS.some((b) => b.id === f)).toBe(true);
+    }
+    for (const b of BRANDS) {
+      const inside = BRANDS.some((p) => p.family?.includes(b.id));
+      expect(inside || shelf.includes(b.id)).toBe(true);
+    }
+    expect(shelf).toContain('disney');
+    expect(shelf).not.toContain('marvel');
   });
   it('every season theme has a label (its scene is drawn in web/src/components/SeasonScene.tsx)', () => {
     for (const t of new Set(COLLECTIONS.map((c) => c.theme).filter(Boolean))) expect(THEME_LABEL[t as keyof typeof THEME_LABEL], t as string).toBeTruthy();

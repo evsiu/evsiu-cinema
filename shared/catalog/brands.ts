@@ -72,7 +72,7 @@ export const BRANDS: readonly BrandDef[] = [
     look: { accent: '#00a8e1', deep: '#04141f', motif: 'arc', align: 'left', lettering: 'plex' } },
   { id: 'hulu', label: 'Hulu', tagline: 'Fresh, from the first episode', kind: 'service', logo: '/pqUTCleNUiTLAVlelGxUgWn1ELh.png', service: 'hulu', family: ['fx', 'fox', 'searchlight'], collections: [],
     look: { accent: '#1ce783', deep: '#04150d', motif: 'plain', align: 'left', lettering: 'plex' } },
-  { id: 'paramount', label: 'Paramount+', tagline: 'A mountain of great stories', kind: 'service', logo: '/fi83B1oztoS47xxcemFdPMhIzK.png', service: 'paramount', family: ['paramountpics', 'nickelodeon', 'showtime'], collections: [], kids: true,
+  { id: 'paramount', label: 'Paramount+', tagline: 'A mountain of great stories', kind: 'service', logo: '/fi83B1oztoS47xxcemFdPMhIzK.png', service: 'paramount', family: ['paramountpics', 'nickelodeon', 'showtime', 'miramax'], collections: [], kids: true,
     look: { accent: '#3b82ff', deep: '#06143a', motif: 'peaks', align: 'left', lettering: 'plex' } },
   { id: 'peacock', label: 'Peacock', tagline: 'Spread your feathers', kind: 'service', logo: '/gIAcGTjKKr0KOHL5s4O36roJ8p7.png', service: 'peacock', family: ['universal', 'illumination', 'focus', 'dreamworks', 'amblin'], collections: [],
     look: { accent: '#ffb000', deep: '#120a1f', motif: 'feathers', align: 'center', lettering: 'jost' } },
@@ -92,7 +92,7 @@ export const BRANDS: readonly BrandDef[] = [
     look: { accent: '#5b8cff', deep: '#050f33', motif: 'stars', align: 'center', lettering: 'jost' } },
   { id: 'paramountpics', label: 'Paramount Pictures', tagline: 'Over a hundred years under one mountain', kind: 'studio', tmdb: { kind: 'company', id: 4, match: 'paramount' }, collections: ['paramount-pictures'],
     look: { accent: '#ffe9a8', deep: '#0a0b2e', motif: 'peaks', align: 'center', lettering: 'serif' } },
-  { id: 'sony', label: 'Sony Pictures', tagline: 'Columbia, TriStar, Screen Gems and Animation', kind: 'studio', tmdb: { kind: 'company', id: 5, match: 'columbia' }, family: ['sonyanimation'], collections: ['sony'],
+  { id: 'sony', label: 'Sony Pictures', tagline: 'Columbia, TriStar, Screen Gems and Animation', kind: 'studio', tmdb: { kind: 'company', id: 5, match: 'columbia' }, family: ['sonyanimation', 'crunchyroll'], collections: ['sony'],
     look: { accent: '#a97bff', deep: '#0d0a3a', motif: 'plain', align: 'left', lettering: 'plex' } },
   { id: 'fox', label: '20th Century', tagline: 'Fanfare, searchlights, then the film', kind: 'studio', tmdb: { kind: 'company', id: 127928, match: '20th century' }, collections: ['fox'],
     look: { accent: '#ffd877', deep: '#030a22', motif: 'plain', align: 'center', lettering: 'serif' } },
@@ -257,7 +257,10 @@ export function seasonTile(at: Date, o: { kids?: boolean; only?: ReadonlySet<str
 
 /** the shelf's tile order for a profile: the season first, then the brands (Kids: only the family-safe houses) */
 export function shelfBrands(o: { kids?: boolean } = {}): BrandDef[] {
-  return BRANDS.filter((b) => !o.kids || b.kids);
+  const visible = BRANDS.filter((b) => !o.kids || b.kids);
+  // a house that sits inside another tile ("Inside Disney+": Pixar, Marvel …) lives on that tile's page, not on the shelf twice
+  const inside = new Set(visible.flatMap((b) => b.family ?? []));
+  return visible.filter((b) => !inside.has(b.id));
 }
 
 /** Registry checks (run by tests): unique ids, real collections, real services, valid logo files, every season has a label. */

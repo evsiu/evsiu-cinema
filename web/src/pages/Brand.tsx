@@ -149,9 +149,8 @@ export function BrandPageView() {
     <div className={rootClass} style={brand ? styleOf(brand) : undefined} data-testid="brand-page" data-brand={id} data-motif={brand?.look.motif ?? 'season'}>
       {!brand && decor && tile && <SeasonalBackdrop theme={tile.theme} />}
       {data.home.rows.length ? (
-        <CatalogView data={narrowRows(data.home, find)} kicker={brand ? `On ${brand.label}` : tile?.label} heroKey="HERO-brand" testId={`brand-${id}`} enter>
+        <CatalogView data={narrowRows(data.home, find)} shelf={brand?.family && !find.trim() ? <BrandFamily brand={brand} /> : undefined} kicker={brand ? `On ${brand.label}` : tile?.label} heroKey="HERO-brand" testId={`brand-${id}`} enter>
           <Stage brand={brand} tile={tile} art={art} />
-          {brand?.family && !find.trim() && <BrandFamily brand={brand} />}
           <FindBand value={find} onChange={setFind} placeholder={`Search ${brand ? brand.label : tile?.label ?? ''}`} focusKey="BRAND-find" testId="brand-find" global={!!find.trim() && !narrowRows(data.home, find).rows.length} />
         </CatalogView>
       ) : (

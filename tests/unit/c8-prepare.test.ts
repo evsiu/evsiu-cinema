@@ -63,6 +63,14 @@ describe('Radarr / Sonarr → stage', () => {
     expect(activeIndexers('x. 1 active indexer')).toBe(1);
   });
 
+  it('a fresh search after failed copies says so, with the count', () => {
+    const iso = (min: number) => new Date(NOW - min * 60_000).toISOString();
+    const r = stageFromArr(snap({ search: { status: 'started', message: 'Searching indexers for [X]. 1 active indexers', queued: iso(0.2), started: iso(0.2) }, history: [{ eventType: 'downloadFailed', date: iso(6) }, { eventType: 'downloadFailed', date: iso(7) }] as never }))!;
+    expect(r.stage).toBe('searching');
+    expect(r.message).toMatch(/2 copies .* taken down .* searching for another/);
+    const none = stageFromArr(snap({ search: { status: 'started', message: 'Searching indexers for [X]. 1 active indexers', queued: iso(0.2), started: iso(0.2) } }))!;
+    expect(none.message).toBe('Searching 1 indexer');
+  });
   it('health: all indexers failing (error) → indexers down; some failing (warning) → still searching', () => {
     expect(stageFromArr(snap({ health: [{ source: 'IndexerStatusCheck', type: 'error', message: 'All indexers are unavailable due to failures' }] }))).toMatchObject({ stage: 'indexers-down', stalled: true });
     expect(stageFromArr(snap({ health: [{ source: 'IndexerStatusCheck', type: 'warning', message: 'Indexers unavailable due to failures: NZBgeek' }] }))!.stage).toBe('searching');

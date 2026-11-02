@@ -46,8 +46,11 @@ test('every tile opens a page with its stage and rows, without errors', async ({
   for (const id of ['season', 'season-halloween', ...BRANDS.map((b) => b.id)]) {
     await page.goto('/?date=2026-10-20');
     const tile = page.getByTestId(`brand-tile-${id}`);
-    await tile.scrollIntoViewIfNeeded();
-    await tile.click();
+    // a house inside another tile (Pixar inside Disney+) is not on the shelf: it opens from its parent's page
+    if (await tile.count()) {
+      await tile.scrollIntoViewIfNeeded();
+      await tile.click();
+    } else await page.goto(`/brand/${id}`);
     await expect(page).toHaveURL(new RegExp(`/brand/${id}$`));
     const root = page.getByTestId('brand-page');
     await expect(root).toBeVisible();
@@ -123,9 +126,9 @@ test('D-pad: Right walks the shelf, Enter opens the tile, Back returns to Home',
   }
   await expect(page.locator('[data-testid^="brand-tile-"][data-focused="true"]')).toHaveAttribute('data-testid', 'brand-tile-disney');
   await page.keyboard.press('ArrowRight');
-  await expect(page.locator('[data-testid^="brand-tile-"][data-focused="true"]')).toHaveAttribute('data-testid', 'brand-tile-marvel');
+  await expect(page.locator('[data-testid^="brand-tile-"][data-focused="true"]')).toHaveAttribute('data-testid', 'brand-tile-netflix');
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/brand\/marvel$/);
+  await expect(page).toHaveURL(/\/brand\/netflix$/);
   await page.goBack();
   await expect(page.getByTestId('brand-shelf')).toBeVisible();
 });

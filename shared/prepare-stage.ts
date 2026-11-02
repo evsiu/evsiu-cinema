@@ -150,6 +150,9 @@ export function stageFromArr(s: ArrSnapshot): StageResult | null {
   if (c && (c.status === 'queued' || c.status === 'started')) {
     const n = activeIndexers(c.message);
     if (n === 0) return { stage: 'indexers-down', message: 'No indexer is enabled for searching', progress: 0.15, stalled: true };
+    // a new search starts after every failed copy: the earlier failures (older than this search) are the real story, not "Searching" from scratch
+    const earlier = s.history.filter((h) => h.eventType === 'downloadFailed' && t(h.date) >= s.now - 30 * 60_000).length;
+    if (earlier > 0) return { stage: 'searching', message: `${earlier} cop${earlier === 1 ? 'y' : 'ies'} found so far had been taken down from Usenet · searching for another${n ? ` (${n} indexer${n === 1 ? '' : 's'})` : ''}`, progress: 0.2, stalled: false };
     return { stage: 'searching', message: n ? `Searching ${n} indexer${n === 1 ? '' : 's'}` : 'Searching indexers', progress: 0.18, stalled: false };
   }
   if (c && c.status === 'completed' && reportsDownloaded(c.message) === 0) {

@@ -58,11 +58,16 @@ export async function isHevcStream(url: string, f: Fetch = fetch): Promise<boole
   }
 }
 
+/** some good sources answer their master slowly (CNN's CloudFront ladder took 10.7 s from the NAS): 8 s scored the best CNN stream 0 */
+const PLAYLIST_MS = 15_000;
+/** a failed measurement is retried once and trusted only briefly, so one slow or dropped answer cannot pin a channel to a worse source for 6 h */
+const FAIL_TTL_MS = 20 * 60_000;
+
 /** download one finished segment of the variant we would actually play (best one up to 6 Mbps) and time it */
 export async function measureStream(url: string, f: Fetch = fetch, now: () => number = Date.now): Promise<StreamMeasure> {
   const bad: StreamMeasure = { ok: false, kbps: 0, ratio: 99, hevc: false, height: 0, https: url.startsWith('https') };
   try {
-    let r = await get(f, url, 8000);
+    let r = await get(f, url, PLAYLIST_MS);
     if (!r.ok) return bad;
     let text = await r.text();
     let base = r.url || url;
@@ -77,7 +82,7 @@ export async function measureStream(url: string, f: Fetch = fetch, now: () => nu
       if (!v) return bad;
       hevc = v.hevc;
       height = v.height;
-      r = await get(f, v.url, 8000);
+      r = await get(f, v.url, PLAYLIST_MS);
       if (!r.ok) return bad;
       text = await r.text();
       base = r.url || v.url;
@@ -129,13 +134,15 @@ export async function rankStreams(groups: string[][], f: Fetch = fetch, opts: { 
   const ttl = opts.ttlMs ?? 6 * 3600_000;
   const deadline = now() + (opts.budgetMs ?? 5 * 60_000);
   const order = groups.map((g, k) => ({ g, k })).filter((x) => x.g.length > 1).sort((a, b) => Number(opts.first?.has(b.k) ?? false) - Number(opts.first?.has(a.k) ?? false));
-  const jobs = [...new Set(order.flatMap((x) => x.g))].filter((u) => !((cache.get(u)?.at ?? 0) > now() - ttl));
+  const fresh = (u: string): boolean => { const c = cache.get(u); return !!c && c.at > now() - (c.score > 0 ? ttl : FAIL_TTL_MS); };
+  const jobs = [...new Set(order.flatMap((x) => x.g))].filter((u) => !fresh(u));
   let i = 0;
   let measured = 0;
   await Promise.all(Array.from({ length: Math.min(opts.concurrency ?? 8, jobs.length) }, async () => {
     while (i < jobs.length && now() < deadline) {
       const u = jobs[i++]!;
-      const m = await measureStream(u, f, now);
+      let m = await measureStream(u, f, now);
+      if (!m.ok) m = await measureStream(u, f, now);
       cache.set(u, { score: streamScore(m), at: now() });
       measured++;
     }

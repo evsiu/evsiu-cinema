@@ -64,3 +64,12 @@ describe('preview volume taper', () => {
     for (let v = 1; v <= 100; v++) expect(previewGain(v)).toBeGreaterThan(previewGain(v - 1));
   });
 });
+
+import { organizeRows } from '../../shared/rows';
+describe('organizeRows', () => {
+  const r = (id: string) => ({ id, title: id, layout: 'poster', items: [] }) as never;
+  it('puts personal first, then ranked, then season, then keeps families together', () => {
+    const ids = ['anime-a', 'drama', 'anime-b', 'top10-us', 'season-fall', 'upnext', 'drama-x', 'anime-c'].map(r);
+    expect(organizeRows(ids).map((x: { id: string }) => x.id)).toEqual(['upnext', 'top10-us', 'season-fall', 'anime-a', 'anime-b', 'anime-c', 'drama', 'drama-x']);
+  });
+});

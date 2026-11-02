@@ -72,6 +72,8 @@ export { measureWidth };
 /** how long an image may take before it is retried once (cache-busted), then replaced by procedural art */
 const IMAGE_TIMEOUT_MS = 6000;
 
+const HEAL_MS = [8_000, 30_000, 90_000, 300_000];
+
 type Fallback = Extract<ImageRef, { kind: 'proc' }>['variant'] | 'text' | 'none';
 
 /**
@@ -94,6 +96,8 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still' }:
   const [ph, setPh] = useState<string | undefined>(() => (remote && image?.kind === 'url' && image.blurhash ? hashCache.get(image.blurhash) : undefined));
   const release = useRef<() => void>();
   const attempt = useRef(0);
+  const rounds = useRef(0);
+  const heal = useRef<ReturnType<typeof setTimeout>>();
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const el = useRef<HTMLImageElement>(null);
 
@@ -114,7 +118,23 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still' }:
     }
     release.current?.();
     setFailed(true);
+    // self-healing: the placeholder is only a stand-in. Try the real picture again after a pause (8 s, 30 s, 90 s, 5 min), and at once when the network comes back
+    const wait = HEAL_MS[rounds.current];
+    if (wait !== undefined) {
+      rounds.current++;
+      clearTimeout(heal.current);
+      heal.current = setTimeout(() => { setFailed(false); setEpoch((n) => n + 1); }, wait);
+    }
   };
+
+  useEffect(() => {
+    rounds.current = 0;
+    const online = () => { if (failedRef.current) { clearTimeout(heal.current); setFailed(false); setEpoch((n) => n + 1); } };
+    window.addEventListener('online', online);
+    return () => { window.removeEventListener('online', online); clearTimeout(heal.current); };
+  }, [raw]);
+  const failedRef = useRef(false);
+  failedRef.current = failed;
 
   // eager art (heroes, backdrops, logos) is measured and requested before the first paint
   useLayoutEffect(() => {
@@ -123,7 +143,7 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still' }:
     setFailed(false);
     setLoaded(false);
     start(sizedUrl(raw, measureWidth(el.current, w)));
-  }, [raw]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [raw, epoch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!raw || !remote) {

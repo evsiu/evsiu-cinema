@@ -58,7 +58,7 @@ const fan = (cx: number, cy: number, n: number, from: number, to: number, len: n
     return [cx, cy, cx + Math.cos(a) * len, cy + Math.sin(a) * len] as const;
   });
 
-function Scene({ id }: { id: string }): ReactNode {
+function Scene({ id, look }: { id: string; look?: { accent: string; deep: string } }): ReactNode {
   const u = (s: string) => `bsc-${id}-${s}`;
   switch (id) {
     case 'disney':
@@ -598,23 +598,136 @@ function Scene({ id }: { id: string }): ReactNode {
           <Spark x={278} y={136} r={8} />
         </>
       );
-    default:
+    case 'disneyanim':
       return (
         <>
           <defs>
-            <Grad id={u('g')} stops={[[0, '#2a2f45'], [1, '#0a0c14']]} x2={1} y2={1} />
+            <Grad id={u('g')} stops={[[0, '#17356b'], [1, '#050d24']]} />
           </defs>
           <rect width={W} height={H} fill={`url(#${u('g')})`} />
+          <Stars n={34} seed={21} o={0.7} y1={120} />
+          <path d="M-10 150C60 118 120 160 190 138S290 120 330 142V190H-10Z" fill="#0a1f4a" opacity="0.85" />
+          <Spark x={250} y={44} r={11} />
+          <Spark x={70} y={62} r={7} o={0.7} />
+        </>
+      );
+    case 'newline':
+      return (
+        <>
+          <defs>
+            <Radial id={u('g')} cx={0.5} cy={0.2} r={0.9} stops={[[0, '#6b4a14'], [1, '#120c04']]} />
+          </defs>
+          <rect width={W} height={H} fill={`url(#${u('g')})`} />
+          {Array.from({ length: 6 }, (_, i) => (
+            <rect key={i} x={20 + i * 52} y="0" width="2" height={H} fill="#e8b84a" opacity="0.16" />
+          ))}
+          <rect y="128" width={W} height="2" fill="#e8b84a" opacity="0.4" />
+        </>
+      );
+    case 'miramax':
+      return (
+        <>
+          <defs>
+            <Grad id={u('g')} stops={[[0, '#3a0a14'], [1, '#14060a']]} x2={1} y2={1} />
+          </defs>
+          <rect width={W} height={H} fill={`url(#${u('g')})`} />
+          {Array.from({ length: 8 }, (_, i) => (
+            <path key={i} d={`M${i * 46 - 30} ${H}L${i * 46 + 20} 0h14L${i * 46 - 16} ${H}Z`} fill="#ff5a5a" opacity={0.08 + (i % 3) * 0.04} />
+          ))}
+        </>
+      );
+    case 'castlerock':
+      return (
+        <>
+          <defs>
+            <Grad id={u('g')} stops={[[0, '#2a3a4c'], [1, '#070b10']]} />
+          </defs>
+          <rect width={W} height={H} fill={`url(#${u('g')})`} />
+          <path d="M-10 160L60 96l40 36 50-70 52 62 38-34 80 70V190H-10Z" fill="#0b1118" opacity="0.9" />
+          <Stars n={22} seed={5} o={0.5} y1={70} />
+        </>
+      );
+    case 'bluesky':
+      return (
+        <>
+          <defs>
+            <Grad id={u('g')} stops={[[0, '#2aa6ee'], [1, '#04101c']]} />
+          </defs>
+          <rect width={W} height={H} fill={`url(#${u('g')})`} />
+          <Cloud x={30} y={50} s={0.9} o={0.55} />
+          <Cloud x={190} y={86} s={0.7} o={0.4} />
+          <path d="M-10 160C60 140 120 168 200 150S300 140 330 156V190H-10Z" fill="#fff" opacity="0.8" />
+        </>
+      );
+    case 'sonyanimation':
+      return (
+        <>
+          <defs>
+            <Grad id={u('g')} stops={[[0, '#4a1050'], [1, '#150614']]} x2={1} y2={1} />
+          </defs>
+          <rect width={W} height={H} fill={`url(#${u('g')})`} />
+          {Array.from({ length: 5 }, (_, i) => (
+            <circle key={i} cx={30 + i * 66} cy={40 + (i % 2) * 90} r={26 + (i % 3) * 8} fill="none" stroke="#ff4fa3" strokeWidth="2" strokeDasharray="3 6" opacity="0.4" />
+          ))}
+          <Spark x={262} y={40} r={9} fill="#4fc3ff" />
+        </>
+      );
+    case 'aardman':
+      return (
+        <>
+          <defs>
+            <Grad id={u('g')} stops={[[0, '#d99a3a'], [1, '#6a3a0a']]} />
+          </defs>
+          <rect width={W} height={H} fill={`url(#${u('g')})`} />
+          <ellipse cx="80" cy="150" rx="150" ry="40" fill="#8aa84a" opacity="0.7" />
+          <ellipse cx="270" cy="160" rx="120" ry="34" fill="#6f8f3a" opacity="0.75" />
+          <circle cx="248" cy="40" r="22" fill="#fff3b0" opacity="0.8" />
+        </>
+      );
+    case 'toho':
+      return (
+        <>
+          <defs>
+            <Grad id={u('g')} stops={[[0, '#5a0d0d'], [1, '#140505']]} />
+          </defs>
+          <rect width={W} height={H} fill={`url(#${u('g')})`} />
+          <circle cx="250" cy="60" r="34" fill="#e53935" opacity="0.5" />
+          <path d="M-10 150L50 110l30 24 40-50 44 56 40-30 60 40 70-20V190H-10Z" fill="#0a0202" opacity="0.9" />
+        </>
+      );
+    case 'crunchyroll':
+      return (
+        <>
+          <defs>
+            <Radial id={u('g')} cx={0.3} cy={0.3} r={0.9} stops={[[0, '#ff9a4a'], [0.5, '#f47521'], [1, '#3a1604']]} />
+          </defs>
+          <rect width={W} height={H} fill={`url(#${u('g')})`} />
+          {fan(80, 50, 40, 0, 358, 300).map(([x1, y1, x2, y2], i) => (
+            <line key={i} x1={x1 + (x2 - x1) * 0.2} y1={y1 + (y2 - y1) * 0.2} x2={x2} y2={y2} stroke="#fff" strokeWidth={i % 3 ? 0.8 : 1.8} opacity="0.22" />
+          ))}
+          <Spark x={270} y={130} r={9} />
+        </>
+      );
+    default:
+      // any brand without its own scene: its own two colours, a soft glow and a few stars — never a bare grey card
+      return (
+        <>
+          <defs>
+            <Grad id={u('g')} stops={[[0, look?.accent ? `${look.accent}66` : '#2a2f45'], [1, look?.deep ?? '#0a0c14']]} x2={1} y2={1} />
+          </defs>
+          <rect width={W} height={H} fill={look?.deep ?? '#0a0c14'} />
+          <rect width={W} height={H} fill={`url(#${u('g')})`} />
+          <Stars n={18} seed={id.length * 13} o={0.35} />
         </>
       );
   }
 }
 
 /** the tile's background art (fills the tile; the logo and the glass finish are layered over it) */
-export function BrandScene({ id, className = '' }: { id: string; className?: string }) {
+export function BrandScene({ id, className = '', look }: { id: string; className?: string; look?: { accent: string; deep: string } }) {
   return (
     <svg className={`brand-scene ${className}`} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false" data-scene={id}>
-      <Scene id={id} />
+      <Scene id={id} look={look} />
     </svg>
   );
 }
