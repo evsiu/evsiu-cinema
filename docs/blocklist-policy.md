@@ -75,3 +75,13 @@ node scripts/blocklist-truth.mjs --include-manual --only avatar --limit 10
 ```
 
 Keys: `SONARR_API_KEY`/`RADARR_API_KEY`/`PROWLARR_API_KEY` (+ `*_URL`, defaults `http://127.0.0.1:8989|7878|9696`) or `--sonarr-config <config.xml>` / `--radarr-config` / `--prowlarr-config` (reads `<ApiKey>`, `<Port>`, `<UrlBase>`). NNTP: `NNTP_*` or `--altmount-config <config.yaml>` (first provider). The script bundles the TypeScript with the repo's esbuild; in the container use `node server/dist/blocklist-truth.mjs` (built by `npm run build:server`) through a one-line wrapper or `node -e "import('/app/server/dist/blocklist-truth.mjs').then(m=>m.main(process.argv.slice(1)))" -- --apply`. Table columns: app, title, indexer, segments total, missing, verdict (`*` = applied), reason. Entries that are hard facts print `skipped` with the reason and are never probed. The CLI has no access to the BFF's heal notes, so "Manually marked as failed" rows are skipped unless `--include-manual`.
+
+
+## Importable, not just present (added after the Ocean Waves re-grab, 2026-11-02)
+
+"All segments present" is necessary, not sufficient. AltMount v0.3.2 only imports plain video files: a RAR-packed release logs
+`Skipping RAR archive group with missing volume(s)` and an obfuscated-name release `no files with allowed extensions found`, and the
+grab fails in seconds even though every article is on the server. Seen live: EIDER 1080p and SHiNiGAMi (RAR) and Anonymoose (obfuscated)
+were probed alive, un-blocklisted, grabbed and failed at once; the Emmid single-file mkv imported. The prober therefore returns
+`unknown` (never `alive`) for an NZB with no plain video file among its main files, without spending any STATs, so such an entry stays blocklisted.
+`BLOCKLIST_REQUIRE_DIRECT_MEDIA=off` turns this off (do that after the AltMount upgrade if the new version handles RAR).

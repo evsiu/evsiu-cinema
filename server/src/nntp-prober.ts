@@ -24,9 +24,13 @@ export interface ProbePolicy {
   maxMs: number;
   /** BODY samples (first, middle, last) */
   bodySamples: boolean;
+  /** alive only if a main file is a plain video file. RAR-packed / obfuscated-name releases are not importable by AltMount v0.3.2
+   *  ("Skipping RAR archive group", "no files with allowed extensions"), so un-blocklisting them only buys another failed grab */
+  requireDirectMedia: boolean;
 }
 
-export const DEFAULT_POLICY: ProbePolicy = { deadFrac: 0.01, deadRun: 4, needPar2ForGaps: true, maxMs: 180_000, bodySamples: true };
+export const DEFAULT_POLICY: ProbePolicy = { deadFrac: 0.01, deadRun: 4, needPar2ForGaps: true, maxMs: 180_000, bodySamples: true, requireDirectMedia: true };
+export const VIDEO_RX = /\.(mkv|mp4|avi|ts|m4v|mov|wmv|mpe?g)$/i;
 
 export function probePolicyFromEnv(env: NodeJS.ProcessEnv = process.env): ProbePolicy {
   const n = (v: string | undefined, d: number) => (v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : d);
@@ -36,6 +40,7 @@ export function probePolicyFromEnv(env: NodeJS.ProcessEnv = process.env): ProbeP
     needPar2ForGaps: (env.BLOCKLIST_GAP_NEEDS_PAR2 ?? 'on').toLowerCase() !== 'off',
     maxMs: n(env.NNTP_PROBE_MAX_SEC, 180) * 1000,
     bodySamples: (env.NNTP_PROBE_BODY ?? 'on').toLowerCase() !== 'off',
+    requireDirectMedia: (env.BLOCKLIST_REQUIRE_DIRECT_MEDIA ?? 'on').toLowerCase() !== 'off',
   };
 }
 
@@ -99,6 +104,9 @@ export async function verifyNzb(nzb: Nzb, src: ArticleSource, policy: ProbePolic
   const exe = main.find((f) => EXEC_RX.test(f.name));
   const tally: Tally = { files: [], par2Files, bodyChecked: 0, bodyBad: 0, bodyErrors: 0, extraBad: 0, ...(exe ? { executable: exe.name } : {}) };
   if (exe) return judge(tally, policy);
+  if (policy.requireDirectMedia && !main.some((f) => VIDEO_RX.test(f.name))) {
+    return { segments: 0, missing: 0, errors: 0, par2: par2Files, longestRun: 0, bodyChecked: 0, bodyBad: 0, verdict: 'unknown', reason: 'no plain video file in the NZB (RAR-packed or obfuscated): AltMount cannot import it, left as is' };
+  }
   const ids = main.flatMap((f) => f.segments.map((s) => s.id));
   const stats = await src.statMany(ids, { deadline: Date.now() + policy.maxMs });
   const byId = new Map<string, StatResult>();

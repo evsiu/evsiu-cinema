@@ -117,6 +117,22 @@ describe('verifyNzb against the fake provider', () => {
     expect(r.verdict).toBe('dead');
     expect(srv.commands.some((c) => c.startsWith('STAT'))).toBe(false);
   });
+  it('a RAR-packed or obfuscated release is never alive (AltMount cannot import it) and costs no STATs', async () => {
+    for (const files of [[{ name: 'Movie.part01.rar', segments: 20 }, { name: 'Movie.part02.rar', segments: 20 }], [{ name: '2810b419c3fb65c9837f5c81741467d6.31', segments: 20 }]]) {
+      const nz = buildNzb('r', files);
+      srv.publish(nz);
+      const r = await verifyNzb(parseNzb(nz.xml), client, DEFAULT_POLICY);
+      expect(r.verdict).toBe('unknown');
+      expect(r.reason).toMatch(/RAR-packed or obfuscated/);
+    }
+    expect(srv.commands.some((c) => c.startsWith('STAT'))).toBe(false);
+  });
+  it('BLOCKLIST_REQUIRE_DIRECT_MEDIA=off restores the segment-only verdict', async () => {
+    const nz = buildNzb('r2', [{ name: 'Movie.part01.rar', segments: 20 }]);
+    srv.publish(nz);
+    const r = await verifyNzb(parseNzb(nz.xml), client, { ...DEFAULT_POLICY, requireDirectMedia: false });
+    expect(r.verdict).toBe('alive');
+  });
 });
 
 // ------------------------------------------------------------------ the NZB sources and the whole policy
