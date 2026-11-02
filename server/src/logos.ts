@@ -52,8 +52,13 @@ export function pickLogo(logos: TmdbLogoEntry[] | undefined, lang = 'en'): strin
  *    (a 6000 px original is a slow download with nothing more to see).
  * Undefined when nothing qualifies: the title keeps TMDB's own default backdrop.
  */
-export function pickBackdrop(list: TmdbLogoEntry[] | undefined): string | undefined {
-  const ok = (list ?? []).filter((b) => !!b.file_path && PATH_OK.test(b.file_path) && (b.width ?? 0) >= 1920 && (b.height ?? 0) > 0 && (b.width! / b.height!) >= 1.7 && (b.width! / b.height!) <= 1.9);
+export function pickBackdrop(list: TmdbLogoEntry[] | undefined, current?: string): string | undefined {
+  const okEntry = (b: TmdbLogoEntry) => !!b.file_path && PATH_OK.test(b.file_path) && (b.width ?? 0) >= 1920 && (b.height ?? 0) > 0 && (b.width! / b.height!) >= 1.7 && (b.width! / b.height!) <= 1.9;
+  // the art already shown (TMDB's own default for the title) stays when it is sharp and textless — it is TMDB's most-liked
+  // widescreen image, so most titles keep theirs. A small, oddly shaped or lettered default is replaced by the best textless frame.
+  const anyTextless = (list ?? []).some((b) => okEntry(b) && b.iso_639_1 == null);
+  if (current && (list ?? []).some((b) => b.file_path === current && okEntry(b) && (b.iso_639_1 == null || !anyTextless))) return current;
+  const ok = (list ?? []).filter(okEntry);
   if (!ok.length) return undefined;
   const score = (b: TmdbLogoEntry) => {
     const n = b.vote_count ?? 0;
@@ -104,11 +109,12 @@ export class TmdbLogos {
   async warm(titleIds: string[], ms = 700): Promise<void> {
     if (!this.token) return;
     const keys = titleIds.map((t) => /^tmdb-(movie|tv)-(\d+)$/.exec(t)).filter((m): m is RegExpExecArray => !!m).map((m) => `${m[1]}:${m[2]}`);
-    const pending = keys.filter((k) => !this.mem.has(k));
+    this.loadBd();
+    const pending = keys.filter((k) => !this.mem.has(k) || !this.bd.has(k));
     if (!pending.length) return;
     for (const k of pending) this.want(k.split(':')[0] as 'movie' | 'tv', Number(k.split(':')[1]), true);
     const t0 = Date.now();
-    while (Date.now() - t0 < ms && pending.some((k) => !this.mem.has(k))) await new Promise((r) => setTimeout(r, 40));
+    while (Date.now() - t0 < ms && pending.some((k) => !this.mem.has(k) || !this.bd.has(k))) await new Promise((r) => setTimeout(r, 40));
   }
 
   private pump(): void {
@@ -146,7 +152,7 @@ export class TmdbLogos {
         if (res.status === 401 || res.status === 403) return;   // a bad token: retrying cannot help
         if (!res.ok) continue;
         const j = (await res.json()) as { logos?: TmdbLogoEntry[]; backdrops?: TmdbLogoEntry[] };
-        this.rememberBd(key, pickBackdrop(j.backdrops) ?? null);
+        this.rememberBd(key, (j.backdrops ?? []).filter((b) => b.file_path && PATH_OK.test(b.file_path)).slice(0, 24).map((b) => ({ file_path: b.file_path, iso_639_1: b.iso_639_1 ?? null, vote_average: b.vote_average, vote_count: b.vote_count, width: b.width, height: b.height })));
         const first = pickLogo(j.logos, this.lang);
         if (first) return this.remember(key, first);
         // nothing in English: one more look at every language for a Latin-script wordmark
@@ -180,24 +186,26 @@ export class TmdbLogos {
   }
 
   // ---------- page backdrop (see pickBackdrop) ----------
-  private bd = new Map<string, { path: string | null; at: number }>();
-  private rememberBd(key: string, path: string | null): void {
+  private bd = new Map<string, { list: TmdbLogoEntry[]; at: number }>();
+  private rememberBd(key: string, list: TmdbLogoEntry[]): void {
     const at = Date.now();
-    this.bd.set(key, { path, at });
-    try { this.state.kvPut('bd', key, path ?? NONE, at); } catch { /* best effort */ }
+    this.bd.set(key, { list, at });
+    try { this.state.kvPut('bd2', key, JSON.stringify(list), at); } catch { /* best effort */ }
   }
   private loadBd(): void {
     if (this.bdLoaded) return;
     this.bdLoaded = true;
-    try { for (const r of this.state.kvAll('bd')) this.bd.set(r.key, { path: r.value === NONE ? null : r.value, at: r.at }); } catch { /* none */ }
+    try { for (const r of this.state.kvAll('bd2')) this.bd.set(r.key, { list: JSON.parse(r.value) as TmdbLogoEntry[], at: r.at }); } catch { /* none */ }
   }
   private bdLoaded = false;
   /** the chosen page backdrop of a title ("tmdb-movie-9479") when known, at full size; undefined = keep the default */
-  peekBackdrop(titleId: string): ImageRef | undefined {
+  peekBackdrop(titleId: string, current?: string, size: 'w1280' | 'original' = 'original'): ImageRef | undefined {
     this.loadBd();
     const m = /^tmdb-(movie|tv)-(\d+)$/.exec(titleId);
     const hit = m ? this.bd.get(`${m[1]}:${m[2]}`) : undefined;
-    return hit?.path ? tmdbImg('original', hit.path) : undefined;
+    if (m && !hit && this.token) this.want(m[1] as 'movie' | 'tv', Number(m[2]));
+    const path = hit ? pickBackdrop(hit.list, current) : undefined;
+    return path ? tmdbImg(size, path) : undefined;
   }
   /** look the title's artwork up now when its backdrop verdict is missing (the title page waits a moment for it) */
   async warmBackdrop(titleId: string, ms = 1500): Promise<void> {
@@ -205,7 +213,7 @@ export class TmdbLogos {
     const m = /^tmdb-(movie|tv)-(\d+)$/.exec(titleId);
     if (!m || !this.token) return;
     const key = `${m[1]}:${m[2]}`;
-    const fresh = () => { const h = this.bd.get(key); return !!h && Date.now() - h.at < (h.path ? TTL_HIT : TTL_MISS); };
+    const fresh = () => { const h = this.bd.get(key); return !!h && Date.now() - h.at < TTL_HIT; };
     if (fresh()) return;
     this.want(m[1] as 'movie' | 'tv', Number(m[2]), true);
     const t0 = Date.now();

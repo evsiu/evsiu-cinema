@@ -947,7 +947,8 @@ export class LiveCatalog {
       // the page background: the best textless widescreen art TMDB has for it (same rules for every title), full size
       if (k) {
         await this.logos.warmBackdrop(k, 1500);
-        const bd = this.logos.peekBackdrop(k);
+        const cur = base.backdrop.kind === 'url' ? /tmdb:[^:]+:(\/[A-Za-z0-9_-]+\.(?:jpg|png|webp))/.exec(decodeURIComponent(base.backdrop.url))?.[1] : undefined;
+        const bd = this.logos.peekBackdrop(k, cur);
         if (bd) base = { ...base, backdrop: bd };
       }
     }
@@ -2225,10 +2226,20 @@ export class LiveCatalog {
   }
   /** attach the title's logo art when we know it (and queue the lookup when we don't) */
   withLogo<T extends TitleSummary>(t: T): T {
-    if (t.logo) return t;
     const k = this.logoKey(t);
-    const logo = k ? this.logos.peek(k) : undefined;
-    return logo ? { ...t, logo } : t;
+    if (!k) return t;
+    let out = t;
+    if (!t.logo) {
+      const logo = this.logos.peek(k);
+      if (logo) out = { ...out, logo };
+    }
+    // the same backdrop rule on the carousel, the rows and the page (see pickBackdrop): known once the title's art list has been read
+    if (t.backdrop.kind === 'url') {
+      const cur = /tmdb:[^:]+:(\/[A-Za-z0-9_-]+\.(?:jpg|png|webp))/.exec(decodeURIComponent(t.backdrop.url))?.[1];
+      const bd = cur ? this.logos.peekBackdrop(k, cur, 'w1280') : undefined;
+      if (bd) out = { ...out, backdrop: bd };
+    }
+    return out;
   }
 
   // ---------- round 9: availability from the truth ----------

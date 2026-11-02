@@ -14,6 +14,13 @@ describe('page backdrop pick', () => {
     expect(pickBackdrop([b('/lone.jpg', { vote_average: 10, vote_count: 1 }), b('/liked.jpg', { vote_average: 7.5, vote_count: 40 })])).toBe('/liked.jpg');
     expect(pickBackdrop([b('/hd.jpg'), b('/qhd.jpg', { width: 2560, height: 1440 })])).toBe('/qhd.jpg');
   });
+  it('keeps the shown art when it is sharp and textless; replaces a lettered or small one', () => {
+    expect(pickBackdrop([b('/shown.jpg', { vote_average: 5 }), b('/better.jpg', { vote_average: 8, vote_count: 30 })], '/shown.jpg')).toBe('/shown.jpg');
+    expect(pickBackdrop([b('/shown.jpg', { iso_639_1: 'en', vote_average: 9, vote_count: 50 }), b('/clean.jpg', { vote_average: 6, vote_count: 8 })], '/shown.jpg')).toBe('/clean.jpg');
+    expect(pickBackdrop([b('/shown.jpg', { width: 1280, height: 720 }), b('/clean.jpg')], '/shown.jpg')).toBe('/clean.jpg');
+    // nothing textless on file: the lettered default stays
+    expect(pickBackdrop([b('/shown.jpg', { iso_639_1: 'en' })], '/shown.jpg')).toBe('/shown.jpg');
+  });
   it('nothing qualifies: undefined (the default backdrop stays)', () => {
     expect(pickBackdrop([b('/s.jpg', { width: 800, height: 450 })])).toBeUndefined();
     expect(pickBackdrop(undefined)).toBeUndefined();
