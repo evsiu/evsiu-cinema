@@ -668,6 +668,10 @@ export class LiveSource implements CinemaSource {
     await this.call(API.report, { method: 'POST', body, background: true });
   }
 
+  async reportFault(s: PlaybackSession, fault: { kind: string; status?: number; detail?: string }, positionSec?: number): Promise<void> {
+    if (s.ephemeral) return;
+    await this.call(API.fault, { method: 'POST', body: JSON.stringify({ playSessionId: s.playSessionId, ...fault, ...(positionSec !== undefined ? { positionSec } : {}) }), background: true });
+  }
 
   // ---------- round 2 ----------
   caps(): MediaCaps {

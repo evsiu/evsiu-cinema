@@ -29,10 +29,13 @@ import { headBytesFor } from '../../shared/sim/startpath';
 import type { Config } from './config';
 import { MemController, type MemSnapshot } from './memctl';
 
-export type HeadReason = 'playing' | 'focus' | 'continue' | 'next-episode' | 'mylist' | 'hero';
+export type HeadReason = 'playing' | 'focus' | 'continue' | 'next-episode' | 'mylist' | 'hero' | 'rewatch';
 
 /** base scores; a candidate's score is this × profile weight (more profiles watching → higher) */
-const REASON_SCORE: Record<HeadReason, number> = { playing: 10, focus: 6, continue: 4, 'next-episode': 3.5, hero: 1.5, mylist: 1 };
+const REASON_SCORE: Record<HeadReason, number> = { playing: 10, focus: 6, continue: 4, 'next-episode': 3.5, rewatch: 2.5, hero: 1.5, mylist: 1 };
+
+/** a proven source (watched fault-free, or verified) is the safest thing to keep warm: its score is multiplied by this (HEAD_PROVEN_BOOST, default 1.5) */
+export const provenBoost = (env: NodeJS.ProcessEnv = process.env): number => (Number(env.HEAD_PROVEN_BOOST) >= 1 ? Number(env.HEAD_PROVEN_BOOST) : 1.5);
 
 /** reasons that make an entry "the very next thing" for the pinned tier */
 const NEXT_REASONS: HeadReason[] = ['next-episode', 'focus', 'continue'];
@@ -50,6 +53,8 @@ export interface HeadCandidate {
   score?: number;
   itemId?: string;
   title?: string;
+  /** the file is a proven source (server/src/proven.ts) */
+  proven?: boolean;
 }
 
 export interface HeadEntry {
@@ -289,7 +294,7 @@ export class HeadStore {
     for (const c of cands) {
       if (!c.path || !(c.sizeBytes > 0)) continue;
       const id = headId(c.path, c.sizeBytes);
-      const s = c.score ?? REASON_SCORE[c.reason];
+      const s = (c.score ?? REASON_SCORE[c.reason]) * (c.proven ? provenBoost() : 1);
       const m = merged.get(id);
       if (m) {
         m.total += s;
@@ -324,7 +329,7 @@ export class HeadStore {
     await this.ready;
     const id = headId(c.path, c.sizeBytes);
     let e = this.entries.get(id);
-    const s = c.score ?? REASON_SCORE[c.reason];
+    const s = (c.score ?? REASON_SCORE[c.reason]) * (c.proven ? provenBoost() : 1);
     if (e) {
       e.score = Math.max(e.score, s);
       e.lastUsed = this.now();

@@ -68,6 +68,8 @@ export class RecoveryPolicy {
   private media = 0;
   private stalls = 0;
   private resessions = 0;
+  /** the fault the last decide() was given (the player reports it to the server) */
+  lastFault: Fault | null = null;
   constructor(readonly protocol: 'hls' | 'direct', readonly opts: RecoveryOptions = DEFAULT_RECOVERY, resessionsSoFar = 0) {
     this.resessions = resessionsSoFar;
   }
@@ -90,6 +92,7 @@ export class RecoveryPolicy {
   }
 
   decide(f: Fault): RecoveryAction {
+    this.lastFault = f;
     const st = faultFromStatus(f.status);
     const kind = st ?? f.kind;
     if (kind === 'auth') return this.resession(`stream link refused (${f.status ?? 'auth'})`);

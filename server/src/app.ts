@@ -7,7 +7,7 @@ import fastifyCompress from '@fastify/compress';
 import { Readable } from 'node:stream';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
-import { API, SESSION_HEADER, type ConfigResponse, type LoginRequest, type MyListRequest, type ReportBody, type RequestBody } from '../../shared/api';
+import { API, SESSION_HEADER, type ConfigResponse, type LoginRequest, type MyListRequest, type FaultBody, type ReportBody, type RequestBody } from '../../shared/api';
 import type { BrowseFilters, Rating, TitleKind } from '../../shared/types';
 import { HttpError, LiveCatalog, type PlayOptions, type Session } from './catalog';
 import { LoginGuard, Signer, TokenStore, loadSecret, signImageUrls, viaTunnel } from './security';
@@ -40,6 +40,7 @@ import { BlocklistAuditor, blocklistRetryConfigFromEnv, kvHealNotes, kvRetryStor
 import { NntpClient, nntpConfigFromEnv } from './nntp';
 import { NntpArticleProber, probePolicyFromEnv } from './nntp-prober';
 import { Verifier, verifyConfigFromEnv } from './verify';
+import { ProvenStore, provenConfigFromEnv } from './proven';
 import { pipelineStats } from './pipeline-stats';
 import { Janitor, janitorConfigFromEnv, registerJanitorRoutes, type ArrInstance } from './janitor';
 import { arrStatusConfigFromEnv } from './arrstatus';
@@ -755,6 +756,11 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     return { ok: true };
   });
 
+  app.post<{ Body: FaultBody }>(API.fault, { bodyLimit: 4 * 1024 }, async (req) => {
+    const body = typeof req.body === 'string' ? (() => { try { return JSON.parse(req.body as string) as FaultBody; } catch { return {} as FaultBody; } })() : req.body;
+    return catalog.playFault(session(req), body ?? ({} as FaultBody));
+  });
+
   // avatars are fun default icons drawn from shared/avatar-icons.ts (no pictures to fetch); the Jellyfin user image is rendered from the same glyph
   // round 5: ledger, hints, Live TV, profiles & invites, keep-while-watching, audit, 2FA
   const secret = loadSecret(cfg.cacheDir);
@@ -850,13 +856,14 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const nntpCfg = nntpConfigFromEnv();
     const nntp = nntpCfg ? new NntpClient(nntpCfg, { log: (msg, detail) => app.log.info(detail ?? {}, msg) }) : null;
     if (nntp) app.addHook('onClose', async () => nntp.close());
+    const nntpProber = nntp
+      ? new NntpArticleProber({ src: nntp, fetchImpl, prowlarr: process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY ? { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY } : undefined, policy: probePolicyFromEnv(), log: (msg, detail) => app.log.info(detail ?? {}, msg) })
+      : undefined;
     const auditor = new BlocklistAuditor(blocklistRetryConfigFromEnv(), {
       instances: arrs,
       fetchImpl,
       notes: healNotes,
-      prober: nntp
-        ? new NntpArticleProber({ src: nntp, fetchImpl, prowlarr: process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY ? { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY } : undefined, policy: probePolicyFromEnv(), log: (msg, detail) => app.log.info(detail ?? {}, msg) })
-        : undefined,
+      prober: nntpProber,
       store: kvRetryStore({ all: () => (st.kvPrune('blocklist-retry', Date.now() - 30 * 86_400_000), st.kvAll('blocklist-retry')), put: (k, v, at) => st.kvPut('blocklist-retry', k, v, at) }),
       research: { movie: (id) => cat.researcher.movie(id), episodes: (sid, ids) => cat.researcher.episodes(sid, ids) },
       audit: st.audit,
@@ -868,7 +875,11 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     app.addHook('onClose', async () => auditor.stop());
     // post-import verification gate (verify.ts): signature, ffprobe and sampled decode of new files; VERIFY_MODE=off|dry|on (default dry)
     const vcfg = verifyConfigFromEnv();
+    // proven sources (proven.ts) are built right after the verifier; the verifier reports its verdicts to them
+    let proven: ProvenStore | undefined;
     const verifier = new Verifier(vcfg, {
+      onResult: (f, r) => proven?.onVerified(f, r),
+      isProven: (f) => !!proven?.isProvenFile(f as Parameters<ProvenStore['isProvenFile']>[0]),
       listFiles: () => healer.files(),
       heal: async (f, reason) => {
         await healer.heal(f, reason);
@@ -882,10 +893,43 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       log: (msg, detail) => app.log.info(detail ?? {}, msg),
     });
     app.decorate('verifier', verifier);
+    const healFile = async (f: Parameters<Healer['heal']>[0], reason: string) => {
+      await healer.heal(f, reason);
+      void cat.jf.refreshLibraries(f.kind === 'radarr' ? 'movie' : 'tv').catch(() => undefined);
+      if (f.tmdbId) cat.afterLibraryRemoval([`${f.kind === 'radarr' ? 'movie' : 'tv'}:${f.tmdbId}`]);
+      app.log.info({ file: f.label, reason }, 'proven: demoted');
+    };
+    proven = new ProvenStore(provenConfigFromEnv(), {
+      kv: { load: () => (st.kvPrune('proven', Date.now() - 365 * 86_400_000), st.kvAll('proven')), save: (k, v, at) => st.kvPut('proven', k, v, at) },
+      listFiles: () => healer.files(),
+      decodeCheck: async (f) => {
+        const r = await verifier.verifyFile(f);
+        if (r.status === 'fail' || r.status === 'malware') return 'bad';
+        // a pass that only failed open (timeouts, unreadable) confirms nothing
+        return r.status === 'pass' && !(r.warnings ?? []).some((w) => /unverified after|timed out/.test(w)) ? 'ok' : 'unknown';
+      },
+      nntpVerdict: nntpProber
+        ? async (f) => {
+            const g = await healer.grabbedEntry(f);
+            const inst = arrs.find((a) => a.name === f.app);
+            if (!g || !inst) return 'unknown';
+            return (await nntpProber.probe(g, inst))?.verdict ?? 'unknown';
+          }
+        : undefined,
+      demote: healFile,
+      streaming: () => cat.anyStreaming(),
+      onChange: (keys) => cat.afterLibraryRemoval(keys),
+      audit: st.audit,
+      log: (msg, detail) => app.log.info(detail ?? {}, msg),
+    });
+    cat.proven = proven;
+    app.decorate('proven', proven);
+    if (process.env.NODE_ENV !== 'test') app.addHook('onReady', async () => proven!.start());
+    app.addHook('onClose', async () => proven!.stop());
     if (vcfg.mode === 'on') cat.availabilityGate = verifier;
     if (process.env.NODE_ENV !== 'test') app.addHook('onReady', async () => verifier.start());
     app.addHook('onClose', async () => verifier.stop());
-    app.decorate('pipelineStats', () => pipelineStats({ instances: arrs, fetchImpl, audit: st.audit, verifier, blocklist: auditor }));
+    app.decorate('pipelineStats', () => pipelineStats({ instances: arrs, fetchImpl, audit: st.audit, verifier, blocklist: auditor, proven }));
   }
   // tests and ops scripts reach the watcher etc. as app.round8
   app.decorate('round8', r8);

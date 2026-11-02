@@ -369,6 +369,10 @@ export interface VerifyDeps {
   audit?: { add(e: { actor?: string; actorName?: string; action: string; target?: string; ok?: boolean; detail?: Record<string, unknown> }): void };
   log?: (msg: string, detail?: Record<string, unknown>) => void;
   now?: () => number;
+  /** every verdict of the sweep, in any mode (proven sources: a pass is proof, a fail ends it) */
+  onResult?: (f: LibFile, r: VerifyRecord) => void;
+  /** a file that played fault-free for minutes (proven source): not verified again, and never hidden by the gate */
+  isProven?: (f: Pick<LibFile, 'path' | 'fileId' | 'importedAt'>) => boolean;
 }
 
 export interface VerifySweep {
@@ -391,6 +395,7 @@ export const pathTail = (p: string): string => p.split('/').filter(Boolean).slic
 
 interface Known {
   importedAt: number;
+  fileId?: number;
   tmdbKey?: string;
   episodes: string[];
   label: string;
@@ -474,6 +479,7 @@ export class Verifier {
     if (rec && (rec.status === 'fail' || rec.status === 'malware')) return false;
     if (rec?.status === 'pass') return true;
     if (!k) return true;
+    if (this.d.isProven?.({ path, fileId: k.fileId ?? -1, importedAt: k.importedAt })) return true;
     // not verified (yet): young files count as available; so do files that predate the gate (the healer watches those)
     if (k.importedAt < this.baseline) return true;
     return this.now() - k.importedAt < this.cfg.graceMin * 60_000;
@@ -584,11 +590,12 @@ export class Verifier {
       if (!this.enabled) return (this.last = { ...res, skipped: 'off' });
       this.counters.sweeps++;
       const all = await this.d.listFiles();
-      this.known = new Map(all.map((f) => [f.path, { importedAt: f.importedAt, tmdbKey: f.tmdbId ? `${f.kind === 'radarr' ? 'movie' : 'tv'}:${f.tmdbId}` : undefined, episodes: (f.episodes ?? []).map((e) => `${e.season}:${e.episode}`), label: f.label }]));
+      this.known = new Map(all.map((f) => [f.path, { importedAt: f.importedAt, fileId: f.fileId, tmdbKey: f.tmdbId ? `${f.kind === 'radarr' ? 'movie' : 'tv'}:${f.tmdbId}` : undefined, episodes: (f.episodes ?? []).map((e) => `${e.season}:${e.episode}`), label: f.label }]));
       // a re-imported file (new mtime / size) is a new file: its old verdict does not apply
       const t = this.now();
       const todo = all
         .filter((f) => t - f.importedAt < this.cfg.recentDays * 86_400_000 && t - f.importedAt >= this.cfg.minAgeSec * 1000)
+        .filter((f) => !this.d.isProven?.(f)) // watched fault-free for minutes: confirmed already
         .sort((a, b) => b.importedAt - a.importedAt); // newest first: the one somebody is about to play
       res.considered = todo.length;
       const pending: LibFile[] = [];
@@ -672,6 +679,11 @@ export class Verifier {
         else if (r.status === 'malware') this.counters.malware++;
         else this.counters.inconclusive++;
         this.put(r);
+        try {
+          this.d.onResult?.(f, r);
+        } catch (e) {
+          this.d.log?.('verify: onResult failed', { error: String(e) });
+        }
         if ((r.status !== prev?.status) && r.tmdbKey) changed.push(r.tmdbKey);
         this.d.log?.('verify', { file: f.label, status: r.status, reason: r.reason, action: r.action });
       }

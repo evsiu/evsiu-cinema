@@ -396,6 +396,22 @@ export class Healer {
     }
   }
 
+  /** the release the arr grabbed for this file (newest grab), as a blocklist-shaped entry the NNTP prober can judge; null when the history has none */
+  async grabbedEntry(f: LibFile): Promise<{ id: number; sourceTitle: string; movieId?: number; seriesId?: number; episodeIds?: number[] } | null> {
+    const inst = this.d.instances.find((i) => i.name === f.app);
+    if (!inst) return null;
+    if (f.kind === 'sonarr') {
+      const eid = f.episodeIds[0];
+      if (eid === undefined) return null;
+      const h = await this.call<{ records?: { id: number; eventType?: string; episodeId?: number; sourceTitle?: string }[] }>(inst.e, 'GET', '/api/v3/history', { page: 1, pageSize: 20, episodeId: eid, sortKey: 'date', sortDirection: 'descending' }).catch(() => null);
+      const g = (h?.records ?? []).find((r) => r.eventType === 'grabbed' && r.episodeId === eid && r.sourceTitle);
+      return g ? { id: g.id, sourceTitle: g.sourceTitle!, seriesId: f.parentId, episodeIds: f.episodeIds } : null;
+    }
+    const h = await this.call<{ id: number; eventType?: string; movieId?: number; sourceTitle?: string }[]>(inst.e, 'GET', '/api/v3/history/movie', { movieId: f.parentId }).catch(() => null);
+    const g = (Array.isArray(h) ? h : []).filter((r) => r.eventType === 'grabbed' && r.movieId === f.parentId && r.sourceTitle).sort((a, b) => b.id - a.id)[0];
+    return g ? { id: g.id, sourceTitle: g.sourceTitle!, movieId: f.parentId } : null;
+  }
+
   /** the arrs' own recovery: blocklist the grabbed release, drop the dead file, search again */
   async heal(f: LibFile, reason = 'unspecified'): Promise<void> {
     const inst = this.d.instances.find((i) => i.name === f.app);

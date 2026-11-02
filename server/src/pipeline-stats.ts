@@ -71,6 +71,7 @@ export interface PipelineStatsDeps {
   fetchImpl?: typeof fetch;
   audit?: { list(o: { limit?: number }): { at: string; action: string; detail?: Record<string, unknown> }[] };
   verifier?: Verifier;
+  proven?: { summary(): unknown };
   blocklist?: BlocklistAuditor;
   now?: () => number;
   windowH?: number;
@@ -107,6 +108,7 @@ export async function pipelineStats(d: PipelineStatsDeps): Promise<Record<string
     verify: d.verifier
       ? { ...d.verifier.summary(), audit: { fail: count((r) => r.action === 'verify.fail'), malwareSuspect: count((r) => r.action === 'verify.malware-suspect'), dry: count((r) => r.action.startsWith('verify.') && r.action.endsWith('.dry')) } }
       : { mode: 'off' },
+    ...(d.proven ? { proven: d.proven.summary() } : {}),
     healed: count((r) => r.action === 'heal.file'),
     ...(errors.length ? { errors } : {}),
   };
