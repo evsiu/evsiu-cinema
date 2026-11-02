@@ -1,0 +1,60 @@
+// Catalog audit: builds every top-level page (Movies, Shows, each streaming service) and every curated collection the way a
+// signed-in admin sees them, runs the shared page validator, and keeps the latest report: thin rows, repeats beyond the cap,
+// empty collections, pages that failed to build. Run on demand (/api/admin/catalog-audit) and nightly.
+import { COLLECTIONS } from '../../shared/catalog/collections';
+import { SERVICES } from '../../shared/catalog/services';
+import { validatePage } from '../../shared/catalog/validate';
+import type { HomeData, ServicePage } from '../../shared/types';
+import type { LiveCatalog, Session } from './catalog';
+
+export interface AuditReport {
+  at: string;
+  ms: number;
+  pages: { page: string; rows: number; titles: number; thinRows: string[]; problems: string[]; error?: string }[];
+  collections: { id: string; titles: number }[];
+  thinCollections: string[];
+  summary: string;
+}
+
+let last: AuditReport | null = null;
+let running: Promise<AuditReport> | null = null;
+export const lastAudit = (): AuditReport | null => last;
+
+export function runCatalogAudit(catalog: LiveCatalog, s: Session): Promise<AuditReport> {
+  if (running) return running;
+  running = (async () => {
+    const t0 = Date.now();
+    const pages: AuditReport['pages'] = [];
+    const targets = [
+      ...(['movie', 'show'] as const).map((k) => ({ name: k === 'movie' ? 'Movies' : 'Shows', key: `kind:${k}`, kind: k })),
+      ...SERVICES.map((v) => ({ name: v.label, key: `svc:${v.id}`, kind: undefined })),
+    ];
+    for (const t of targets) {
+      try {
+        const r = (await catalog.pageWithMeta(s, t.key)).value as HomeData | ServicePage;
+        const rep = validatePage(r.rows, { page: t.name, kind: t.kind, hero: r.hero, isPlaceholder: (x) => !x.id.startsWith('tmdb-') && !x.id.startsWith('jf-'), maxRowGroups: t.kind ? 2 : 3 });
+        pages.push({
+          page: t.name, rows: r.rows.length, titles: new Set(r.rows.flatMap((x) => x.items.map((i) => i.title.id))).size,
+          thinRows: r.rows.filter((x) => x.items.length < 12 && x.layout !== 'top10').map((x) => `${x.id} (${x.items.length})`),
+          problems: [...rep.page_problems, ...rep.rows.flatMap((x) => (x.problems ?? []).map((p) => `${x.id}: ${p}`))].slice(0, 20),
+        });
+      } catch (e) {
+        pages.push({ page: t.name, rows: 0, titles: 0, thinRows: [], problems: [], error: e instanceof Error ? e.message : String(e) });
+      }
+    }
+    const collections: AuditReport['collections'] = [];
+    const defs = COLLECTIONS.filter((c) => !c.window);
+    for (const c of defs) {
+      const r = await catalog.collectionRow(s, c.id, { limit: 120 }).catch(() => null);
+      collections.push({ id: c.id, titles: r?.row?.items.length ?? 0 });
+    }
+    const thinCollections = collections.filter((c) => c.titles < 12).map((c) => `${c.id} (${c.titles})`);
+    const bad = pages.filter((p) => p.error || p.problems.length).length;
+    last = {
+      at: new Date().toISOString(), ms: Date.now() - t0, pages, collections, thinCollections,
+      summary: `${pages.length} pages (${bad} with problems), ${collections.length} collections (${thinCollections.length} under 12 titles)`,
+    };
+    return last;
+  })().finally(() => { running = null; });
+  return running;
+}

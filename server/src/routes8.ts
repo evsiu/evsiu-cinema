@@ -21,6 +21,7 @@ import { ArrStatus, arrStatusConfigFromEnv } from './arrstatus';
 import type { LiveCatalog, Session } from './catalog';
 import type { Config } from './config';
 import { HttpError } from './errors';
+import { lastAudit, runCatalogAudit } from './catalog-audit';
 import { MaintainerrClient } from './maintainerr';
 import { fromJellyfin, parseTitleId } from './map';
 import { SportarrClient, mergeSports, sportsFromSportarr } from './sportarr';
@@ -288,6 +289,20 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     const q = (p: number) => (done.length ? done[Math.min(done.length - 1, Math.floor(p * done.length))] : null);
     return { count: done.length, medianSec: q(0.5), p90Sec: q(0.9), slowestSec: done.at(-1) ?? null, recent: finished.slice(-20).reverse() };
   });
+  /** latest catalog audit (thin rows, repeats, empty collections); ?run=1 builds a fresh one now */
+  app.get<{ Querystring: { run?: string } }>('/api/admin/catalog-audit', async (req) => {
+    const s = d.session(req);
+    if (!s.profile.isAdmin) throw new HttpError(403, 'Admins only');
+    if (req.query.run === '1' || !lastAudit()) return runCatalogAudit(catalog, s);
+    return lastAudit();
+  });
+  // nightly at about 04:10 server time, with whichever admin session is signed in (a page build needs one)
+  setInterval(() => {
+    const now = new Date();
+    if (now.getHours() !== 4 || now.getMinutes() < 10 || now.getMinutes() >= 20) return;
+    const admin = [...catalog.sessions.values()].find((x) => x.profile.isAdmin);
+    if (admin) void runCatalogAudit(catalog, admin).then((r) => app.log.info({ audit: r.summary }, 'catalog audit')).catch(() => undefined);
+  }, 5 * 60_000).unref();
   app.get('/api/admin/stack', async (req) => {
     const s = d.session(req);
     if (!s.profile.isAdmin) throw new HttpError(403, 'Admins only');

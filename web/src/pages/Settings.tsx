@@ -358,13 +358,20 @@ function ConnectTmdb() {
   );
 }
 
+type AuditView = { at: string; summary: string; thinCollections: string[]; pages: { page: string; rows: number; thinRows: string[]; problems: string[]; error?: string }[] };
 type Health = { ok: boolean; services: Array<{ name: string; ok: boolean; ms: number; detail: string }> };
 /** Admin only: every service the app depends on (Jellyfin, Seerr, Radarr/Sonarr, the media mount, cache disk) with timings */
 function StackHealth({ source }: { source: unknown }) {
-  const live = source as { stackHealth?: () => Promise<Health>; pipelineStats?: () => Promise<{ count: number; medianSec: number | null; p90Sec: number | null; slowestSec: number | null }> };
+  const live = source as { catalogAudit?: (run?: boolean) => Promise<AuditView>; stackHealth?: () => Promise<Health>; pipelineStats?: () => Promise<{ count: number; medianSec: number | null; p90Sec: number | null; slowestSec: number | null }> };
   const [pl, setPl] = useState<{ count: number; medianSec: number | null; p90Sec: number | null; slowestSec: number | null } | null>(null);
   const [h, setH] = useState<Health | null>(null);
   const [err, setErr] = useState(false);
+  const [au, setAu] = useState<AuditView | null>(null);
+  const [auBusy, setAuBusy] = useState(false);
+  const audit = (fresh: boolean) => {
+    setAuBusy(true);
+    live.catalogAudit?.(fresh).then(setAu, () => undefined).finally(() => setAuBusy(false));
+  };
   const run = () => {
     setErr(false);
     live.stackHealth?.().then(setH, () => setErr(true));
@@ -393,6 +400,23 @@ function StackHealth({ source }: { source: unknown }) {
       <Focusable className="btn btn-pill" onEnter={run} testId="stack-health-refresh">
         Re-check
       </Focusable>
+      {live.catalogAudit && (
+        <div className="catalog-audit" data-testid="catalog-audit">
+          <h3 className="row-title">Catalog audit</h3>
+          {au ? (
+            <>
+              <p className="muted">{au.summary} · {new Date(au.at).toLocaleString()}</p>
+              <ul>
+                {au.pages.filter((p) => p.error || p.problems.length || p.thinRows.length).map((p) => (
+                  <li key={p.page} className="bad"><i aria-hidden="true" /> <b>{p.page}</b> <span>{p.error ?? [...p.thinRows.slice(0, 4).map((x) => `thin: ${x}`), ...p.problems.slice(0, 3)].join(' · ')}</span></li>
+                ))}
+                {au.thinCollections.length > 0 && <li className="bad"><i aria-hidden="true" /> <b>Collections</b> <span>{au.thinCollections.slice(0, 8).join(', ')}</span></li>}
+              </ul>
+            </>
+          ) : <p className="muted">Not run yet.</p>}
+          <Focusable className="btn btn-pill" onEnter={() => audit(true)} testId="catalog-audit-run">{auBusy ? 'Checking…' : au ? 'Run again' : 'Run the audit'}</Focusable>
+        </div>
+      )}
     </div>
   );
 }
