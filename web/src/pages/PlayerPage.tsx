@@ -41,8 +41,12 @@ export function CountUp({ value }: { value: string }) {
   return <>{comma ? Math.round(shown).toLocaleString('en-US') : shown.toFixed(dec)}{m[2]}</>;
 }
 
-function Face({ src, name, size }: { src?: string; name: string; size: number }) {
+/** ESPN's "full" headshots are transparent PNGs of the player alone: those stand up out of the card instead of sitting in a circle */
+const isCutout = (src?: string): boolean => !!src && /espncdn\.com\/.*\/players\/full\//.test(src);
+
+function Face({ src, name, size, cut }: { src?: string; name: string; size: number; cut?: boolean }) {
   const [bad, setBad] = useState(false);
+  if (src && !bad && cut) return <img className="pp-cutout" src={src} height={size} alt={name} onError={() => setBad(true)} />;
   if (src && !bad) return <img className="pp-face" src={src} width={size} height={size} alt={name} onError={() => setBad(true)} />;
   return <span className="pp-face ph" style={{ width: size, height: size, fontSize: size * 0.34 }}>{name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>;
 }
@@ -99,7 +103,11 @@ export function PlayerPage() {
       <header className="gp-hero pp-hero" style={{ ['--a' as string]: color, ['--h' as string]: `#${t?.alt ?? t?.color ?? '6b3a4a'}` }}>
         <Focusable className="chip sm gp-back" focusKey="PP-back" onEnter={() => nav(-1)} testId="player-back"><Icon name="back" size={16} /> Back</Focusable>
         <div className="pp-id">
-          <div className="pp-photo"><Face src={data.headshot} name={data.name} size={168} />{data.jersey && <b className="pp-num">{data.jersey}</b>}</div>
+          <div className={`pp-photo${isCutout(data.headshot) ? ' cut' : ''}`}>
+            {isCutout(data.headshot) && data.jersey && <b className="pp-bignum" aria-hidden="true">{data.jersey}</b>}
+            <Face src={data.headshot} name={data.name} size={isCutout(data.headshot) ? 260 : 168} cut={isCutout(data.headshot)} />
+            {data.jersey && <b className="pp-num">{data.jersey}</b>}
+          </div>
           <div className="pp-who">
             <h1 data-testid="player-name">{data.name}</h1>
             <p className="pp-sub">{[data.pos, data.active === false ? 'Inactive' : undefined].filter(Boolean).join(' · ')}</p>

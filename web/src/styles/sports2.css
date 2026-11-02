@@ -20,6 +20,10 @@
 .pp-photo { position: relative; flex: none; animation: sp-pop .6s cubic-bezier(.2,.9,.3,1.2) both; }
 .pp-face { display: block; border-radius: 50%; object-fit: cover; object-position: top; background: color-mix(in srgb, var(--a) 40%, #151823); box-shadow: 0 0 0 4px color-mix(in srgb, var(--a) 80%, #fff), 0 18px 44px rgba(0,0,0,.55); }
 .pp-face.ph { display: grid; place-items: center; font-weight: 800; }
+.pp-photo.cut { align-self: flex-end; margin-top: -10px; }
+.pp-cutout { display: block; height: 260px; width: auto; max-width: 340px; object-fit: contain; object-position: bottom; position: relative; z-index: 1; filter: drop-shadow(0 14px 26px rgba(0,0,0,.55)); -webkit-mask-image: linear-gradient(#000 82%, transparent 100%); mask-image: linear-gradient(#000 82%, transparent 100%); }
+.pp-bignum { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 11rem; font-weight: 900; line-height: 1; letter-spacing: -.04em; color: #fff; opacity: .13; pointer-events: none; }
+.pp-photo.cut .pp-num { right: 4px; bottom: 14px; z-index: 2; }
 .pp-num { position: absolute; right: -6px; bottom: 4px; padding: 3px 12px; border-radius: 999px; background: #fff; color: #0b0b10; font-size: 1.05rem; box-shadow: 0 6px 18px rgba(0,0,0,.4); }
 .pp-who h1 { margin: 0; font-size: clamp(1.9rem, 4vw, 3rem); letter-spacing: -.02em; line-height: 1.05; animation: sp-rise .5s .08s both; }
 .pp-sub { margin: 6px 0 12px; opacity: .72; text-transform: uppercase; letter-spacing: .1em; font-size: .82rem; animation: sp-rise .5s .14s both; }

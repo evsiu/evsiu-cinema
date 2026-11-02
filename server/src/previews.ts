@@ -359,7 +359,7 @@ export class PreviewResolver {
     this.stats.failures[kind]++;
     this.stats.lastError = `${kind}: ${lastErr}`;
     this.stats.lastErrorAt = this.o.now();
-    this.negative.set(key, { kind, until: this.o.now() + (kind === 'bot' || kind === 'unavailable' ? this.o.negativeMs : this.o.retryMs) });
+    this.negative.set(key, { kind, until: this.o.now() + (kind === 'unavailable' ? this.o.negativeMs : kind === 'bot' ? Math.min(this.o.negativeMs, 10 * 60_000) : this.o.retryMs) });
     if (this.negative.size > 5000) this.negative.delete(this.negative.keys().next().value as string);
     this.o.log?.('preview: yt-dlp could not resolve a trailer', { key, kind, error: lastErr });
     return null;
