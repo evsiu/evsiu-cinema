@@ -674,6 +674,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   act.current = (a: RecoveryAction) => {
     const pos = video.current && video.current.currentTime > 0 ? video.current.currentTime : lastPos.current;
     recoveryLog({ step: a.step, reason: a.reason, pos });
+    // tell the server (best effort): it tells file faults from slow / network ones; only the former can demote a source
+    const lf = policy.lastFault;
+    if (lf && a.step !== 'ignore') void source.reportFault?.(session, { kind: lf.kind, status: lf.status, detail: a.reason.slice(0, 160) }, pos)?.catch(() => undefined);
     switch (a.step) {
       case 'ignore':
         return;

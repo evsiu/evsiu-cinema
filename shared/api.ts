@@ -38,6 +38,8 @@ export const API = {
   status: (titleId: string) => `/api/status/${encodeURIComponent(titleId)}`,
   play: (titleId: string) => `/api/play/${encodeURIComponent(titleId)}`,
   report: '/api/playback/report',
+  /** the player tells the server what went wrong (proven sources: server/src/proven.ts classifies it) */
+  fault: '/api/playback/fault',
   clientLog: '/api/client-log',
   image: '/api/img',
   stream: '/api/stream',
@@ -150,6 +152,15 @@ export interface StatusResponse {
   availability: Availability;
   event: PrepareEvent;
   jellyfinId?: string;
+}
+
+export interface FaultBody {
+  playSessionId: string;
+  /** shared/player-recovery.ts FaultKind */
+  kind: string;
+  status?: number;
+  detail?: string;
+  positionSec?: number;
 }
 
 export interface ReportBody {

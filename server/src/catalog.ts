@@ -16,7 +16,7 @@ import { vfsCacheConfigFromEnv, vfsCachedBytes } from './vfscache';
 import type { IndexEntry } from '../../shared/search/local-index';
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/index.js';
 import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/index.js';
-import { API, prepareEventFrom, type ReportBody, type StatusResponse } from '../../shared/api';
+import { API, prepareEventFrom, type FaultBody, type ReportBody, type StatusResponse } from '../../shared/api';
 import { availabilityFromSeerr } from '../../shared/availability';
 import { allowedForProfile, applyFilters, certLevel } from '../../shared/filters';
 import { GENRES, genreById, jellyfinGenreNames } from '../../shared/genres';
@@ -55,6 +55,7 @@ import { arrStatusConfigFromEnv } from './arrstatus';
 import { ArrTruth } from './arrtruth';
 import { Researcher, researchConfigFromEnv } from './research';
 import { pathTail } from './verify';
+import type { ProvenStore } from './proven';
 import { access, lstat, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withMeta } from './profiles';
@@ -247,6 +248,8 @@ export class LiveCatalog {
    * Availability truth (verify.ts): files the post-import gate flagged, or has not cleared within its grace period, are not
    * "available". Set by app.ts when VERIFY_MODE=on; unset = no effect.
    */
+  /** proven sources (server/src/proven.ts): confirmed-working files, rewatch priority, fault classification; set by app.ts */
+  proven?: ProvenStore;
   availabilityGate?: { blockedTails(): Set<string>; blockedEpisodes(tmdbId: number): Set<string> };
   /** a title was found with no release in sight: the blocklist audit may give a transiently-failed release another chance */
   onNoRelease?: () => void;
@@ -1334,6 +1337,13 @@ export class LiveCatalog {
     if (!pid) throw new HttpError(400, 'Bad title id');
     if (pid.src === 'jf') return { titleId, availability: { state: 'ready' }, event: { step: 'ready', progress: 1, message: 'Ready' }, jellyfinId: pid.itemId };
     let jfId = (await this.tmdbIndex()).get(`${pid.kind}:${pid.tmdbId}`);
+    if (lane === 'now' && pid.kind === 'movie' && this.proven) {
+      const pk = `movie:${pid.tmdbId}`;
+      // a source that was confirmed working and then really broke: the replacement is being found, say so (Preparing, not Play)
+      if (this.proven.replacing(pk)) return { titleId, availability: { state: 'preparing', progress: 0.1, note: 'Searching' }, event: { step: 'searching', progress: 0.18, message: 'Finding a replacement source' }, jellyfinId: undefined };
+      // a confirmed-working source is on the NAS: Ready, without asking Seerr or the arrs anything
+      if (jfId && this.proven.isProvenKey(pk)) return { titleId, availability: { state: 'ready' }, event: { step: 'ready', progress: 1, message: 'Ready' }, jellyfinId: jfId };
+    }
     const d = this.seerr ? await (pid.kind === 'movie' ? this.seerr.movie(pid.tmdbId, s.seerrUserId) : this.seerr.tv(pid.tmdbId, s.seerrUserId)) : undefined;
     if (!jfId && d?.mediaInfo && (d.mediaInfo.status === 4 || d.mediaInfo.status === 5)) {
       // Seerr thinks it's there: refresh the index, then fall back to name+year search
@@ -1649,10 +1659,11 @@ export class LiveCatalog {
         tailLocal: !!head && head.tailBytes > 0,
       });
       // keep this file's head/tail for the next time (resume, rewatch, another profile)
-      if (this.heads && direct) void this.heads.consider([...this.headCandidates.values(), { path: src.Path, sizeBytes: src.Size, durationSec, avgMbps, container: src.Container ?? undefined, reason: 'playing', itemId, title: item.Name ?? undefined }]).catch(() => undefined);
+      if (this.heads && direct) void this.heads.consider([...this.headCandidates.values(), { path: src.Path, sizeBytes: src.Size, durationSec, avgMbps, container: src.Container ?? undefined, reason: 'playing', itemId, title: item.Name ?? undefined, ...(this.proven?.isProvenPath(src.Path) ? { proven: true } : {}) }]).catch(() => undefined);
       this.warmOwners.set(info.PlaySessionId, s.id);
       warm = { id: info.PlaySessionId, local: st.state === 'local' };
     }
+    if (this.proven && src.Path && o.extra !== 'trailer' && !o.download && !isLive && !preview) this.proven.beginPlay({ playSessionId: info.PlaySessionId, userId: s.userId, itemId, jfPath: src.Path });
     return {
       itemId,
       titleId,
@@ -1854,6 +1865,8 @@ export class LiveCatalog {
         ...next.map((x) => [x.Id!, 'next-episode'] as [string, HeadReason]),
         ...favs.filter((x) => x.Type === BaseItemKind.Movie).slice(0, 5).map((x) => [x.Id!, 'mylist'] as [string, HeadReason]),
         ...(this.lastHero.get(s.userId) ?? []).map((id) => [id, 'hero'] as [string, HeadReason]),
+        // proven sources this profile watched before: a rewatch should start from RAM
+        ...(this.proven?.rewatchItems(s.userId) ?? []).map((id) => [id, 'rewatch'] as [string, HeadReason]),
       ].filter(([id]) => !!id);
       if (!want.length) continue;
       const items = await this.jf.mediaSources(s.token, s.userId, [...new Set(want.map(([id]) => id))]).catch(() => []);
@@ -1861,7 +1874,7 @@ export class LiveCatalog {
         const it = items.find((x) => x.Id === id);
         const ms = it?.MediaSources?.[0];
         if (!it || !ms?.Path || !ms.Size) continue;
-        cands.push({ path: ms.Path, sizeBytes: ms.Size, durationSec: (ms.RunTimeTicks ?? it.RunTimeTicks ?? 0) / 1e7, avgMbps: ms.Bitrate ? ms.Bitrate / 1e6 : 20, container: ms.Container ?? undefined, reason, itemId: id, title: it.Name ?? undefined });
+        cands.push({ path: ms.Path, sizeBytes: ms.Size, durationSec: (ms.RunTimeTicks ?? it.RunTimeTicks ?? 0) / 1e7, avgMbps: ms.Bitrate ? ms.Bitrate / 1e6 : 20, container: ms.Container ?? undefined, reason, itemId: id, title: it.Name ?? undefined, ...(this.proven?.isProvenPath(ms.Path) ? { proven: true } : {}) });
       }
     }
     this.headCandidates = new Map(cands.map((c) => [`${c.path}:${c.reason}`, c]));
@@ -2436,6 +2449,7 @@ export class LiveCatalog {
     const ep = parseTmdbEpisode(episodeId);
     if (!ep) throw new HttpError(400, 'Bad episode id');
     const seriesId = (await this.tmdbIndex()).get(`tv:${ep.tmdb}`);
+    if (lane === 'now' && this.proven?.replacing(`tv:${ep.tmdb}:${ep.season}:${ep.episode}`)) return { titleId, availability: { state: 'preparing', progress: 0.1, note: 'Searching' }, event: { step: 'searching', progress: 0.18, message: 'Finding a replacement source' } };
     if (seriesId) {
       const it = await this.jf.episodeBySE(s.token, s.userId, seriesId, ep.season, ep.episode).catch(() => undefined);
       if (it?.Id) return { titleId, availability: { state: 'ready' }, event: { step: 'ready', progress: 1, message: 'Ready' }, jellyfinId: seriesId };
@@ -2672,8 +2686,23 @@ export class LiveCatalog {
     };
   }
 
+  /** a player-reported fault: the proven-sources store classifies it (file fault vs slow / network) and, repeated and confirmed, demotes the source */
+  async playFault(s: Session, b: FaultBody): Promise<{ ok: true; class?: string }> {
+    if (!this.proven || !b || typeof b.playSessionId !== 'string' || typeof b.kind !== 'string') return { ok: true };
+    const cls = await this.proven.fault(b.playSessionId, s.userId, { kind: b.kind.slice(0, 32), status: typeof b.status === 'number' ? b.status : undefined, detail: typeof b.detail === 'string' ? b.detail.slice(0, 200) : undefined }).catch(() => undefined);
+    return { ok: true, class: cls };
+  }
+
+  /** is anybody streaming right now (a play that reported or pulled bytes in the last 90 s) */
+  anyStreaming(): boolean {
+    const t = Date.now();
+    for (const m of this.activeStreams.values()) for (const at of m.values()) if (t - at < 90_000) return true;
+    return false;
+  }
+
   async report(s: Session, b: ReportBody): Promise<void> {
     this.progress.report(s.userId, b.playSessionId, b.positionSec, b.event);
+    if (this.proven && !this.previewPlays.has(b.playSessionId)) void this.proven.report(b.playSessionId, b.positionSec, b.event).catch(() => undefined);
     if (b.event === 'pause') this.jf.invalidateUser(s.userId);
     const plays = this.activeStreams.get(s.userId);
     const preview = this.previewPlays.has(b.playSessionId);
