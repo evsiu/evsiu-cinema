@@ -299,7 +299,9 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     if (!s.profile.isAdmin) throw new HttpError(403, 'Admins only');
     const done = finished.filter((x) => x.outcome === 'ready').map((x) => x.totalSec).sort((a, b) => a - b);
     const q = (p: number) => (done.length ? done[Math.min(done.length - 1, Math.floor(p * done.length))] : null);
-    return { count: done.length, medianSec: q(0.5), p90Sec: q(0.9), slowestSec: done.at(-1) ?? null, recent: finished.slice(-20).reverse() };
+    // the pipeline guards (blocklist retries, post-import verification, import/fast-fail counters; pipeline-stats.ts) ride along
+    const guards = await ((app as unknown as { pipelineStats?: () => Promise<Record<string, unknown>> }).pipelineStats?.() ?? Promise.resolve({})).catch((e) => ({ error: String(e) }));
+    return { count: done.length, medianSec: q(0.5), p90Sec: q(0.9), slowestSec: done.at(-1) ?? null, recent: finished.slice(-20).reverse(), ...guards };
   });
   /** latest catalog audit (thin rows, repeats, empty collections); ?run=1 builds a fresh one now */
   app.get<{ Querystring: { run?: string } }>('/api/admin/catalog-audit', async (req) => {

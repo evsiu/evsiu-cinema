@@ -54,6 +54,7 @@ import { EpisodeGetter, episodeGetConfigFromEnv, parseTmdbEpisode, type EpisodeS
 import { arrStatusConfigFromEnv } from './arrstatus';
 import { ArrTruth } from './arrtruth';
 import { Researcher, researchConfigFromEnv } from './research';
+import { pathTail } from './verify';
 import { access, lstat, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withMeta } from './profiles';
@@ -242,6 +243,13 @@ export class LiveCatalog {
   readonly truth: ArrTruth;
   /** asks the arr to search again for a title that sits in "Searching" while its page polls (rate limited, Usenet only) */
   readonly researcher: Researcher;
+  /**
+   * Availability truth (verify.ts): files the post-import gate flagged, or has not cleared within its grace period, are not
+   * "available". Set by app.ts when VERIFY_MODE=on; unset = no effect.
+   */
+  availabilityGate?: { blockedTails(): Set<string>; blockedEpisodes(tmdbId: number): Set<string> };
+  /** a title was found with no release in sight: the blocklist audit may give a transiently-failed release another chance */
+  onNoRelease?: () => void;
   /** round 9: one episode at a time through Sonarr (never a whole season unless asked for) */
   readonly episodes: EpisodeGetter;
   /** extra Home rows computed alongside (round 8: Leaving Soon from Maintainerr) */
@@ -370,6 +378,7 @@ export class LiveCatalog {
             if (this.truth.ghost(truth, kind === 'tv' ? 'tv' : 'movie', Number(id))) map.delete(k);
           }
           await this.dropMissingOnDisk(map);
+          this.dropGated(map);
           const idx = new TmdbIndex(map, this.cfg.library4kPaths);
           const prev = this.indexMap;
           this.indexMap = map;
@@ -396,6 +405,18 @@ export class LiveCatalog {
       return stale;
     }
     return this.indexing;
+  }
+
+  /** movies whose file the verification gate has flagged (or not cleared in time) are not in the library as far as the app can tell */
+  private dropGated(map: Map<string, IndexedItem[]>): void {
+    const tails = this.availabilityGate?.blockedTails();
+    if (!tails?.size) return;
+    for (const [key, items] of [...map]) {
+      if (!key.startsWith('movie:')) continue; // a show stays; its flagged episodes are marked per episode (episodeStates)
+      const keep = items.filter((x) => !x.path || !tails.has(pathTail(x.path)));
+      if (!keep.length) map.delete(key);
+      else if (keep.length !== items.length) map.set(key, keep);
+    }
   }
 
   /**
@@ -1364,6 +1385,7 @@ export class LiveCatalog {
     }
     if (availability !== seerrSays) return { titleId, availability, event: { step: 'failed', progress: 0, message: `${arrName} isn’t fetching this one right now · it’s back to Get` }, jellyfinId: jfId };
     // stuck in Searching while the page polls: ask the arr's indexers again (at most every 10 min, a few tries a day)
+    if (availability.state === 'preparing' && !jfId && !downloading && lane === 'now') this.onNoRelease?.();
     if (availability.state === 'preparing' && !jfId && !downloading && lane === 'now') void (pid.kind === 'movie' ? this.researcher.movie(pid.tmdbId) : this.researcher.show(pid.tmdbId)).catch(() => undefined);
     return { titleId, availability, event: prepareEventFrom(availability, !!d?.mediaInfo?.downloadStatus?.length), jellyfinId: jfId };
   }
@@ -2310,12 +2332,20 @@ export class LiveCatalog {
 
   /** Sonarr's per-episode state for a show ("s:e" → get / searching / importing); null without Sonarr or in time */
   private async episodeStates(s: Session, tmdbId: number): Promise<Map<string, { state: EpisodeState }> | null> {
-    if (!this.episodes.enabled) return null;
+    // episodes the verification gate holds back read as "Get" (like a ghost: the file is not shown until it is cleared or replaced)
+    const held = this.availabilityGate?.blockedEpisodes(tmdbId);
+    const withHeld = (st: Map<string, { state: EpisodeState }> | null) => {
+      if (!held?.size) return st;
+      const m = new Map(st ?? []);
+      for (const k of held) m.set(k, { state: 'get' });
+      return m;
+    };
+    if (!this.episodes.enabled) return withHeld(null);
     const run = async () => {
       const tvdb = await this.tvdbFor(s, tmdbId);
       return tvdb ? await this.cache.get(`sonarr:eps:${tvdb}`, 5000, () => this.episodes.episodeStates(tvdb)) : null;
     };
-    return withTimeout(run().catch(() => null), 1500, null);
+    return withHeld(await withTimeout(run().catch(() => null), 1500, null));
   }
 
   /** a NAS show's seasons plus TMDB's episodes that aren't on the NAS — aired ones are on demand, the rest show when they come out (tmdbep ids) */
@@ -2411,6 +2441,7 @@ export class LiveCatalog {
     const got = tvdb && this.episodes.enabled ? (await this.episodes.episodeStates(tvdb, lane).catch(() => null))?.get(`${ep.season}:${ep.episode}`) : undefined;
     const st = got?.state;
     // sitting in Searching while the page polls: search this one episode again (rate limited, Usenet only)
+    if (st === 'searching' && got && lane === 'now') this.onNoRelease?.();
     if (st === 'searching' && got && lane === 'now') void this.researcher.episodes(got.ep.seriesId, [got.ep.id]).catch(() => undefined);
     // a file Sonarr imported that Jellyfin hasn't scanned yet: scan now
     if (st === 'importing') void this.triggerScan('tv');

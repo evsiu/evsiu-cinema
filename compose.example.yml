@@ -59,6 +59,17 @@ services:
       # ALTMOUNT_API_KEY: ${ALTMOUNT_API_KEY}
       # HEAL_DEGRADED: "on"                       # dry = report only, off = ignore
       KEEP_TAG_EVERY_MIN: "60"
+      # pipeline guards (server/src/blocklist-audit.ts, verify.ts; README env table). AltMount v0.3.2 fast-fails on any STAT error, so a good
+      # release can get blocklisted for good: give it ONE more grab (5 min later, max 5 per sweep). Then check what lands in the library.
+      BLOCKLIST_RETRY: ${BLOCKLIST_RETRY:-on}      # dry = audit only, off = ignore
+      # BLOCKLIST_RETRY_COOLDOWN_MIN: "5"
+      # BLOCKLIST_RETRY_MAX: "1"
+      # BLOCKLIST_RETRY_PER_SWEEP: "5"
+      VERIFY_MODE: ${VERIFY_MODE:-dry}             # dry = record + audit only; on = heal failed files and hide unverified-after-grace ones; off
+      # VERIFY_INTERVAL_MIN: "5"
+      # VERIFY_GRACE_MIN: "15"                     # an unverified file younger than this still counts as available
+      # VERIFY_CONCURRENCY: "1"                    # 1-2; ffprobe / ffmpeg run under nice -n 19 (VERIFY_NICE=off to disable)
+      # VERIFY_WINDOWS: "3"                        # 6 s decode windows per file (start, middle, near the end)
       # ephemeral library janitor (server/src/janitor.ts): streamed titles leave the NAS once done; dry = audit only
       JANITOR: ${JANITOR:-on}
       JANITOR_EVERY_MIN: "30"

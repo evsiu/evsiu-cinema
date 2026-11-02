@@ -70,6 +70,10 @@ export interface LibFile {
   /** sonarr: the episode ids this file holds */
   episodeIds: number[];
   label: string;
+  /** the arr's runtime for this file in minutes (movie, or the sum over its episodes); the verification gate compares it with ffprobe */
+  runtimeMin?: number;
+  /** sonarr: season / episode numbers this file holds */
+  episodes?: { season: number; episode: number }[];
 }
 
 export interface ProbeResult {
@@ -179,10 +183,10 @@ export class Healer {
     for (const inst of this.d.instances) {
       try {
         if (inst.kind === 'radarr') {
-          const movies = await this.call<{ id: number; tmdbId?: number; title?: string; year?: number; movieFile?: { id: number; path?: string; dateAdded?: string } }[]>(inst.e, 'GET', '/api/v3/movie');
+          const movies = await this.call<{ id: number; tmdbId?: number; title?: string; year?: number; runtime?: number; movieFile?: { id: number; path?: string; dateAdded?: string } }[]>(inst.e, 'GET', '/api/v3/movie');
           for (const m of movies ?? []) {
             const f = m.movieFile;
-            if (f?.path) out.push({ app: inst.name, kind: 'radarr', parentId: m.id, tmdbId: m.tmdbId, title: m.title ?? `Movie ${m.id}`, fileId: f.id, path: f.path, importedAt: ms(f.dateAdded), episodeIds: [], label: `${m.title ?? m.id}${m.year ? ` (${m.year})` : ''}` });
+            if (f?.path) out.push({ app: inst.name, kind: 'radarr', parentId: m.id, tmdbId: m.tmdbId, title: m.title ?? `Movie ${m.id}`, fileId: f.id, path: f.path, importedAt: ms(f.dateAdded), episodeIds: [], label: `${m.title ?? m.id}${m.year ? ` (${m.year})` : ''}`, ...(m.runtime ? { runtimeMin: m.runtime } : {}) });
           }
         } else {
           const series = await this.call<{ id: number; tmdbId?: number; title?: string; statistics?: { episodeFileCount?: number } }[]>(inst.e, 'GET', '/api/v3/series');
@@ -190,13 +194,13 @@ export class Healer {
             if (!(s.statistics?.episodeFileCount ?? 0)) continue;
             const [files, eps] = await Promise.all([
               this.call<{ id: number; path?: string; dateAdded?: string; seasonNumber?: number }[]>(inst.e, 'GET', '/api/v3/episodefile', { seriesId: s.id }),
-              this.call<{ id: number; episodeFileId?: number; seasonNumber: number; episodeNumber: number }[]>(inst.e, 'GET', '/api/v3/episode', { seriesId: s.id }),
+              this.call<{ id: number; episodeFileId?: number; seasonNumber: number; episodeNumber: number; runtime?: number }[]>(inst.e, 'GET', '/api/v3/episode', { seriesId: s.id }),
             ]);
             for (const f of files ?? []) {
               if (!f.path) continue;
               const mine = (eps ?? []).filter((x) => x.episodeFileId === f.id);
               const tag = mine.map((x) => `S${String(x.seasonNumber).padStart(2, '0')}E${String(x.episodeNumber).padStart(2, '0')}`).join('+');
-              out.push({ app: inst.name, kind: 'sonarr', parentId: s.id, tmdbId: s.tmdbId, title: s.title ?? `Series ${s.id}`, fileId: f.id, path: f.path, importedAt: ms(f.dateAdded), episodeIds: mine.map((x) => x.id), label: `${s.title ?? s.id} ${tag}`.trim() });
+              out.push({ app: inst.name, kind: 'sonarr', parentId: s.id, tmdbId: s.tmdbId, title: s.title ?? `Series ${s.id}`, fileId: f.id, path: f.path, importedAt: ms(f.dateAdded), episodeIds: mine.map((x) => x.id), label: `${s.title ?? s.id} ${tag}`.trim(), episodes: mine.map((x) => ({ season: x.seasonNumber, episode: x.episodeNumber })), ...(mine.some((x) => x.runtime) ? { runtimeMin: mine.reduce((a, x) => a + (x.runtime ?? 0), 0) } : {}) });
             }
           }
         }

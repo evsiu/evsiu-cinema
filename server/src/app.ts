@@ -35,6 +35,9 @@ import { registerDownloads } from './downloads';
 import { registerRound8, type Round8 } from './routes8';
 import { AltMountDetector, altMountConfigFromEnv } from './degraded';
 import { Healer, healerConfigFromEnv } from './healer';
+import { BlocklistAuditor, blocklistRetryConfigFromEnv, kvRetryStore } from './blocklist-audit';
+import { Verifier, verifyConfigFromEnv } from './verify';
+import { pipelineStats } from './pipeline-stats';
 import { Janitor, janitorConfigFromEnv, registerJanitorRoutes, type ArrInstance } from './janitor';
 import { arrStatusConfigFromEnv } from './arrstatus';
 import { parseRange } from './headstore';
@@ -834,6 +837,40 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     app.decorate('healer', healer);
     if (process.env.NODE_ENV !== 'test') app.addHook('onReady', async () => healer.start());
     app.addHook('onClose', async () => healer.stop());
+    // retry-before-blocklist (blocklist-audit.ts): AltMount's fast-fail false negatives get exactly one more grab
+    const st = cat.state;
+    const auditor = new BlocklistAuditor(blocklistRetryConfigFromEnv(), {
+      instances: arrs,
+      fetchImpl,
+      store: kvRetryStore({ all: () => (st.kvPrune('blocklist-retry', Date.now() - 30 * 86_400_000), st.kvAll('blocklist-retry')), put: (k, v, at) => st.kvPut('blocklist-retry', k, v, at) }),
+      research: { movie: (id) => cat.researcher.movie(id), episodes: (sid, ids) => cat.researcher.episodes(sid, ids) },
+      audit: st.audit,
+      log: (msg, detail) => app.log.info(detail ?? {}, msg),
+    });
+    app.decorate('blocklistAuditor', auditor);
+    cat.onNoRelease = () => auditor.nudge();
+    if (process.env.NODE_ENV !== 'test') app.addHook('onReady', async () => auditor.start());
+    app.addHook('onClose', async () => auditor.stop());
+    // post-import verification gate (verify.ts): signature, ffprobe and sampled decode of new files; VERIFY_MODE=off|dry|on (default dry)
+    const vcfg = verifyConfigFromEnv();
+    const verifier = new Verifier(vcfg, {
+      listFiles: () => healer.files(),
+      heal: async (f, reason) => {
+        await healer.heal(f);
+        void cat.jf.refreshLibraries(f.kind === 'radarr' ? 'movie' : 'tv').catch(() => undefined);
+        if (f.tmdbId) cat.afterLibraryRemoval([`${f.kind === 'radarr' ? 'movie' : 'tv'}:${f.tmdbId}`]);
+        app.log.info({ file: f.label, reason }, 'verify: healed');
+      },
+      store: { load: () => (st.kvPrune('verify', Date.now() - 30 * 86_400_000), st.kvAll('verify')), save: (k, v, at) => st.kvPut('verify', k, v, at) },
+      onChange: (keys) => cat.afterLibraryRemoval(keys),
+      audit: st.audit,
+      log: (msg, detail) => app.log.info(detail ?? {}, msg),
+    });
+    app.decorate('verifier', verifier);
+    if (vcfg.mode === 'on') cat.availabilityGate = verifier;
+    if (process.env.NODE_ENV !== 'test') app.addHook('onReady', async () => verifier.start());
+    app.addHook('onClose', async () => verifier.stop());
+    app.decorate('pipelineStats', () => pipelineStats({ instances: arrs, fetchImpl, audit: st.audit, verifier, blocklist: auditor }));
   }
   // tests and ops scripts reach the watcher etc. as app.round8
   app.decorate('round8', r8);
