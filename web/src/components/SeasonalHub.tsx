@@ -106,7 +106,7 @@ export function CuratedCollectionPage() {
     setState({ row: null, loading: true });
     if (!def || !source.getCuratedCollection) return setState({ row: null, loading: false });
     source
-      .getCuratedCollection(def.id, { limit: 80, date: override })
+      .getCuratedCollection(def.id, { limit: 120, date: override })
       .then((r) => live && setState({ row: r.row, loading: false }))
       .catch((e: Error) => live && setState({ row: null, loading: false, error: e.message || 'no answer' }));
     return () => {

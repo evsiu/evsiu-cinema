@@ -56,6 +56,8 @@ test('D-pad: arrows move focus across rows; Enter opens a title; Backspace goes 
   await page.keyboard.press('ArrowDown');
   expect(await focusedRow(page)).toBe('row-upnext'); // Apple-TV-style Up Next queue comes first
   await page.keyboard.press('ArrowDown');
+  expect(await focusedRow(page)).toBe('row-mylist'); // personal rows (Up Next, My List) lead, then the ranked / fresh ones
+  await page.keyboard.press('ArrowDown');
   expect(await focusedRow(page)).toBe('row-trending');
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');

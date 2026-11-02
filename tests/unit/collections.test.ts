@@ -284,3 +284,23 @@ describe('demo snapshot behind every collection', () => {
     expect((await planCollection(snap, 'halloween-family', { now: at, kids: true, kidsMaxCert: 'PG' }))?.items.length).toBeGreaterThanOrEqual(4);
   });
 });
+
+describe('relevance: a narrow recipe is topped up only to a shelf and only with titles that fit', () => {
+  const mk = (n: number, genre: number, extra: Partial<Candidate> = {}): Candidate => ({ key: `movie:${n}`, kind: 'movie', title: `T${n}`, date: '2015-01-01', hasPoster: true, popularity: 50, voteAverage: 8, voteCount: 5000, genreIds: [genre], language: 'en', adult: false, data: undefined, ...extra }) as unknown as Candidate;
+  it('exact matches lead; top-up never passes 24 and drops off-genre titles', async () => {
+    const exact = Array.from({ length: 8 }, (_, i) => mk(i + 1, 878));
+    const wide = [...Array.from({ length: 40 }, (_, i) => mk(100 + i, 878)), ...Array.from({ length: 10 }, (_, i) => mk(200 + i, 35))];
+    const b = {
+      discover: async (q: DiscoverQuery) => (q.keywords ? exact : wide),
+      trending: async () => [], netflix: async () => null,
+      keyword: async () => 1,
+    } as unknown as CollectionBackend;
+    const def = collectionById('mind-bending-scifi')!;
+    const row = await planCollection(b, def, { now: utc('2026-11-01T19:00:00Z'), kind: 'movie', limit: 120, pages: 1 });
+    expect(row).not.toBeNull();
+    const ids = row!.items.map((i) => (i as { key?: string }).key ?? '');
+    expect(row!.items.length).toBeLessThanOrEqual(24);
+    expect(row!.items.length).toBeGreaterThanOrEqual(20);
+    expect(ids.some((k) => /movie:2\d\d/.test(k))).toBe(false); // no comedies in a sci-fi shelf
+  });
+});

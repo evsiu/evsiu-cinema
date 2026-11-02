@@ -1,5 +1,5 @@
 import { balanceRows, groupFranchises, organizeRows } from '../../../shared/rows';
-import { Fragment, useEffect, useRef } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import type { HomeData } from '../../../shared/types';
 import { useApp, useData } from '../app/context';
 import { RowView } from '../components/cards';
@@ -10,6 +10,7 @@ import { useInitialFocus } from '../nav/spatial';
 import { pageKeys } from '../data/pages';
 import { CollectionLanes, SeasonalAmbient } from '../components/SeasonalRows';
 import { BrandShelf } from '../components/Brands';
+import { isLite, markPainted, report, setLite } from '../app/diag';
 
 /** Hero + rows + data attribution: Home, Movies, TV Shows and the service pages share it. */
 export function CatalogView({ data, kicker, heroKey = 'HERO', testId, onChanged, children, enter = true, slot, slotAt = 2, tail, shelf }: { data: HomeData; kicker?: string; heroKey?: string; testId: string; onChanged?: () => void; children?: React.ReactNode; enter?: boolean; /** rendered before row `slotAt` (Home's seasonal rows) */ slot?: React.ReactNode; slotAt?: number; /** rendered after the rows (lazy collection rows) */ tail?: React.ReactNode; /** rendered above the first row, under the hero (Home's brand shelf) */ shelf?: React.ReactNode }) {
@@ -93,7 +94,35 @@ export function HomePage() {
   const { data, error, reload } = useData(() => source.getHome(), [profile?.id], pageKeys.home());
   useInitialFocus(data ? 'HERO-play' : null, [data === undefined]);
   const skel = useSkeleton(!data && !error);
+  const [slow, setSlow] = useState(false);
+  const lite = isLite();
+  // a launch is "painted" once the real page has had two frames; if the data is there but the page is not, say so
+  useEffect(() => {
+    if (!data) return;
+    let a = 0, b = 0;
+    a = requestAnimationFrame(() => { b = requestAnimationFrame(() => markPainted('home')); });
+    return () => { cancelAnimationFrame(a); cancelAnimationFrame(b); };
+  }, [!!data]); // eslint-disable-line react-hooks/exhaustive-deps
+  // still a skeleton after 15 s: tell the server why (data in hand or not) and offer the lighter page
+  useEffect(() => {
+    if (data || error) { setSlow(false); return; }
+    const id = setTimeout(() => { setSlow(true); report('boot:home-slow', { lite }); }, 15_000);
+    return () => clearTimeout(id);
+  }, [!!data, !!error]); // eslint-disable-line react-hooks/exhaustive-deps
   if (error) return <ErrorNote error={error} retry={reload} />;
-  if (!data) return <CatalogSkeleton />;
-  return <CatalogView data={data} kicker={profile?.isKids ? 'For Kids' : 'Featured'} testId="home" onChanged={bump} enter={!skel} shelf={<BrandShelf />} slot={<SeasonalAmbient />} tail={<CollectionLanes page="home" pageRows={data.rows} />} />;
+  if (!data) {
+    return (
+      <>
+        <CatalogSkeleton />
+        {slow && (
+          <div className="boot-slow" role="status" data-testid="home-slow">
+            <p>Taking longer than usual…</p>
+            <button className="btn btn-capsule" onClick={reload}>Try again</button>
+            {!lite && <button className="btn btn-capsule" onClick={() => { setLite(true); location.reload(); }}>Use the lighter page</button>}
+          </div>
+        )}
+      </>
+    );
+  }
+  return <CatalogView data={data} kicker={profile?.isKids ? 'For Kids' : 'Featured'} testId="home" onChanged={bump} enter={!skel} shelf={lite ? undefined : <BrandShelf />} slot={lite ? undefined : <SeasonalAmbient />} tail={lite ? undefined : <CollectionLanes page="home" pageRows={data.rows} />} />;
 }

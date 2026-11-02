@@ -2970,3 +2970,7 @@ input[type='search']::-webkit-search-decoration,
 input[type='search']::-webkit-search-results-button,
 input[type='search']::-webkit-search-results-decoration { -webkit-appearance: none; appearance: none; display: none; }
 input[type='search']::-ms-clear { display: none; }
+
+/* a Home that is still a skeleton after 15 s says so and offers a way out */
+.boot-slow { position: fixed; left: 50%; bottom: 3rem; transform: translateX(-50%); z-index: 50; display: flex; gap: 0.8rem; align-items: center; padding: 0.8rem 1.2rem; border-radius: 999px; background: rgba(20, 20, 24, 0.92); border: 1px solid var(--line2); color: var(--ink); }
+.boot-slow p { margin: 0 0.4rem 0 0; }

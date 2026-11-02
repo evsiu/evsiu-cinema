@@ -39,6 +39,10 @@ export interface CollectionPlanOptions {
   concurrency?: number;
 }
 
+/** a collection with fewer exact matches than this is topped up with same-genre, well-rated titles (never beyond it) */
+const TOP_UP_BELOW = 24;
+const exactCount = (lists: { items: { key: string }[] }[]): number => new Set(lists.flatMap((l) => l.items.map((c) => c.key))).size;
+
 /** resolve `a|b` alias entries: the first alias that resolves, per entry */
 async function resolveAll(entries: string[] | undefined, fn: ((n: string) => Promise<number | null>) | undefined): Promise<number[] | null> {
   if (!entries?.length) return [];
@@ -181,7 +185,7 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
   }
   // A narrow recipe (keywords AND a genre, or a high rating bar) can come back with a handful of titles. Top it up with the same
   // genre without the keywords / with half the vote floor, ranked after the exact matches — a collection is never a sparse shelf.
-  if (!curated && !s.titles?.length && !s.seeds?.length && (s.keywords?.length || s.voteAverageGte) && lists.reduce((n, l) => n + l.items.length, 0) < 60) {
+  if (!curated && !s.titles?.length && !s.seeds?.length && (s.keywords?.length || s.voteAverageGte) && exactCount(lists) < TOP_UP_BELOW) {
     const relaxed: DiscoverQuery[] = [];
     for (const kind of kinds) {
       const kq = (kind === 'movie' ? s.movie : s.tv)!;
@@ -197,7 +201,11 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
         });
     }
     const more = await Promise.all(relaxed.map((q) => lim(() => b.discover(q)).catch(() => [] as Candidate<D>[])));
-    more.forEach((items, i) => { if (items.length) lists.push({ source: `relaxed:${relaxed[i]!.kind}:${relaxed[i]!.page}`, weight: WEIGHTS.category * 0.4, items }); });
+    // only enough to reach a shelf's worth, best rated first, and only titles that fit the recipe's genre rules: the exact matches stay the collection
+    const need = TOP_UP_BELOW - exactCount(lists);
+    const have = new Set(lists.flatMap((l) => l.items.map((c) => c.key)));
+    const extra = more.flat().filter((c) => !have.has(c.key) && kinds.includes(c.kind) && fitsRecipe(def, c) && released(c) && certOk(c)).slice(0, Math.max(0, need));
+    if (extra.length) lists.push({ source: 'relaxed', weight: WEIGHTS.category * 0.4, items: extra });
   }
   if (!lists.some((l) => l.items.length)) return null;
   const limit = o.limit ?? 20;

@@ -20,6 +20,7 @@ import { LiveSource } from './data/live/LiveSource';
 import type { CinemaSource } from '../../shared/types';
 import { initSpatialNav } from './nav/spatial';
 import { startUpdateCheck } from './app/updateCheck';
+import { startDiagnostics } from './app/diag';
 import { detectCaps } from './quality/detect';
 import { applyGlassMode } from './app/glass';
 import { applyLayout, glassOverride } from './app/layout';
@@ -40,6 +41,7 @@ import './styles/player-glass.css';
 import './styles/play-dock.css';
 import './glass/boot'; // Liquid Glass: per-element lens + rim (Chromium), frost + rim elsewhere; inert on glass-lite
 
+startDiagnostics();
 initSpatialNav();
 applyLayout();
 
