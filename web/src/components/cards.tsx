@@ -158,6 +158,7 @@ function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused, testPr
   const nav = useNavigate();
   const { source, toast } = useApp();
   const [menu, setMenu] = useState(false);
+  const metaRef = useRef<HTMLDivElement>(null);
   const t = item.title;
   const ep = item.episode;
   const progress = ep?.user?.progress ?? t.user?.progress ?? 0;
@@ -181,16 +182,16 @@ function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused, testPr
         }}
         label={`${t.title}${ep ? `, ${item.caption}` : ''}, ${Math.round(progress * 100)}% watched`}
         testId={`${testPrefix}-${t.id}`}
-        onFocused={() => (focusBackdrop(t.backdrop), dwellPrefetch(source, t.kind, t.id, 300, ep?.id), onFocused?.())}
-        onPointerMove={pointerTilt}
-        onPointerLeave={pointerLeave}
+        onFocused={() => (focusBackdrop(t.backdrop), dwellPrefetch(source, t.kind, t.id, 300, ep?.id), tileDwell(metaRef.current?.parentElement ?? null, t, true), onFocused?.())}
+        onPointerMove={(e) => (pointerTilt(e), tileDwell(metaRef.current?.parentElement ?? null, t))}
+        onPointerLeave={(e) => (pointerLeave(e), tilePointerLeave())}
       >
         <FxArt image={ep?.still ?? t.backdrop} title={t.title} logo={t.logo} variant="land" w={400}>
           <div className="land-scrim" />
           <span className="land-title" aria-hidden="true">{t.title}</span>
           {progress > 0.02 ? <ProgressBar value={progress} className="on-art" /> : null}
         </FxArt>
-        <div className="card-meta">
+        <div className="card-meta" ref={metaRef}>
           <span className="card-title">{ep ? `S${ep.season}, E${ep.number} · ${ep.title}` : t.title}</span>
           <span className="card-caption">{caption}</span>
         </div>
@@ -242,14 +243,25 @@ function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused, testPr
 
 function EpisodeCard({ t, ep, focusKey, onEnter, onFocused }: { t: TitleSummary; ep: Episode; focusKey?: string; onEnter?: () => void; onFocused?: () => void }) {
   const nav = useNavigate();
+  const metaRef = useRef<HTMLDivElement>(null);
   return (
-    <Focusable as="div" focusKey={focusKey} className="card land-card episode-card" onEnter={onEnter ?? (() => nav(playPath(t, ep.id)))} label={`${t.title}, season ${ep.season} episode ${ep.number}, ${ep.title}`} testId={`ep-${ep.id}`} onFocused={onFocused}>
+    <Focusable
+      as="div"
+      focusKey={focusKey}
+      className="card land-card episode-card"
+      onEnter={onEnter ?? (() => nav(playPath(t, ep.id)))}
+      label={`${t.title}, season ${ep.season} episode ${ep.number}, ${ep.title}`}
+      testId={`ep-${ep.id}`}
+      onFocused={() => (tileDwell(metaRef.current?.parentElement ?? null, t, true), onFocused?.())}
+      onPointerMove={() => tileDwell(metaRef.current?.parentElement ?? null, t)}
+      onPointerLeave={tilePointerLeave}
+    >
       <div className="card-art land">
         <Art image={ep.still} alt="" w={380} />
         <div className="land-scrim" />
         {ep.user?.progress ? <ProgressBar value={ep.user.progress} className="on-art" /> : null}
       </div>
-      <div className="card-meta">
+      <div className="card-meta" ref={metaRef}>
         <span className="card-title">{t.title}</span>
         <span className="card-caption">
           S{ep.season} · E{ep.number} {ep.title}

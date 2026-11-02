@@ -4,6 +4,7 @@ import {
 } from '@noriginmedia/norigin-spatial-navigation';
 import React, { createElement, useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { focusKick } from './focusfx';
+import { inputIsTouch, railRevealLeft } from './railReveal';
 
 let inited = false;
 export function initSpatialNav(): void {
@@ -90,10 +91,8 @@ function revealFocused(el: HTMLElement | null): void {
   if (track) {
     let gutter = gutters.get(track);
     if (gutter === undefined) gutters.set(track, (gutter = parseFloat(getComputedStyle(track).paddingLeft) || 32));
-    const left = el.offsetLeft - gutter;
-    if (el.offsetLeft - track.scrollLeft < gutter || el.offsetLeft + el.offsetWidth - track.scrollLeft > track.clientWidth - gutter) {
-      track.scrollTo({ left: Math.max(0, left), behavior });
-    }
+    const left = railRevealLeft({ offsetLeft: el.offsetLeft, offsetWidth: el.offsetWidth, scrollLeft: track.scrollLeft, clientWidth: track.clientWidth, gutter, byTouch: inputIsTouch() });
+    if (left !== null) track.scrollTo({ left, behavior });
   }
   // a focus inside a sheet scrolls the sheet (never the page behind it): keep the focused control fully in view with a margin
   const sheet = el.closest('.modal') as HTMLElement | null;
