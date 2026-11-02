@@ -5,6 +5,7 @@ import { canonicalGenreNames, genresFromTmdb } from '../../shared/genres';
 import { ticksToSec } from '../../shared/resume';
 import type { Credit, Episode, ImageRef, MediaSegment, Profile, TitleKind, TitleSummary, Track } from '../../shared/types';
 import type { SeerrCredit, SeerrMediaInfo, SeerrMovieResult, SeerrTvResult } from './seerr';
+import { recSource } from './recstills';
 
 // ---------- ids ----------
 export type ParsedId = { src: 'tmdb'; kind: 'movie' | 'tv'; tmdbId: number } | { src: 'jf'; itemId: string };
@@ -72,6 +73,12 @@ export const jfImg = (itemId: string | undefined, type: 'Primary' | 'Backdrop' |
 /** a live channel's logo: served by the image proxy at its true pixel size and losslessly (see images.ts JFL_RE) */
 export const jfChannelLogo = (itemId: string | undefined, tag?: string | null): ImageRef | undefined =>
   itemId && tag ? { kind: 'url', url: `/api/img?src=${encodeURIComponent(`jfl:${itemId}:${tag}`)}` } : undefined;
+
+/** a frame cut from a completed recording (see recstills.ts) */
+export const recStillImg = (itemId: string | undefined | null, durationSec: number | undefined): ImageRef | undefined => {
+  const src = recSource(itemId, durationSec);
+  return src ? { kind: 'url', url: `/api/img?src=${encodeURIComponent(src)}` } : undefined;
+};
 
 const fallback = (seed: string, label: string, variant: 'poster' | 'backdrop' | 'person' | 'still'): ImageRef => ({ kind: 'proc', seed, label, variant });
 
