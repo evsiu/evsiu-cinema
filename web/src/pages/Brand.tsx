@@ -7,7 +7,7 @@ import { facetRows, poolOf } from '../../../shared/catalog/facets';
 import { brandById, seasonTileById, type BrandDef, type SeasonTile } from '../../../shared/catalog/brands';
 import type { BrandArt, HomeData, Row, TitleSummary } from '../../../shared/types';
 import { useApp } from '../app/context';
-import { BrandMark, styleOf, useBrandArt } from '../components/Brands';
+import { BrandFamily, BrandMark, styleOf, useBrandArt } from '../components/Brands';
 import { focusBackdrop } from '../components/PageBackdrop';
 import { SeasonOrnament, SeasonalBackdrop, useCollectionsDate, useSeasonalFilled, useSeasonalOn } from '../components/SeasonalDecor';
 import { SeasonScene } from '../components/SeasonScene';
@@ -151,6 +151,7 @@ export function BrandPageView() {
       {data.home.rows.length ? (
         <CatalogView data={narrowRows(data.home, find)} kicker={brand ? `On ${brand.label}` : tile?.label} heroKey="HERO-brand" testId={`brand-${id}`} enter>
           <Stage brand={brand} tile={tile} art={art} />
+          {brand?.family && !find.trim() && <BrandFamily brand={brand} />}
           <FindBand value={find} onChange={setFind} placeholder={`Search ${brand ? brand.label : tile?.label ?? ''}`} focusKey="BRAND-find" testId="brand-find" global={!!find.trim() && !narrowRows(data.home, find).rows.length} />
         </CatalogView>
       ) : (

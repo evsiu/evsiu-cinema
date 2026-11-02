@@ -17,5 +17,9 @@ export function FindBand({ value, onChange, placeholder, focusKey, testId, globa
 export function narrowRows(data: HomeData, q: string): HomeData {
   const t = q.trim();
   if (!t) return data;
-  return { ...data, rows: data.rows.map((r) => ({ ...r, items: r.items.filter((i) => matchesAll(t, i.title.title)) })).filter((r) => r.items.length) };
+  // each match once, in the first row that has it (a search for "toy" is not the same two posters under five headings)
+  const hit = data.rows.map((r) => ({ ...r, items: r.items.filter((i) => matchesAll(t, i.title.title)) })).filter((r) => r.items.length);
+  const seen = new Set<string>();
+  const once = hit.map((r) => ({ ...r, items: r.items.filter((i) => !seen.has(i.title.id) && !!seen.add(i.title.id)) })).filter((r) => r.items.length);
+  return { ...data, rows: once };
 }

@@ -807,6 +807,35 @@ m;Rumble: The Indians Who Rocked the World;2017;;103;Documentary/Music/History;e
 m;Reel Injun;2009;;88;Documentary/History;en
 m;Mankiller;2017;;92;Documentary;en
 m;Dawnland;2018;;87;Documentary;en
+m;Snow White and the Seven Dwarfs;1937;G;83;Animation/Family/Fantasy;en
+m;The Mask;1994;PG-13;101;Comedy/Fantasy;en
+m;Rush Hour;1998;PG-13;98;Action/Comedy;en
+m;Wedding Crashers;2005;R;119;Comedy/Romance;en
+m;Shakespeare in Love;1998;R;123;Comedy/Drama/Romance;en
+m;The English Patient;1996;R;162;Drama/Romance/War;en
+m;City Slickers;1991;PG-13;114;Comedy/Western;en
+m;Dolores Claiborne;1995;R;132;Drama/Thriller;en
+m;Rio;2011;G;96;Animation/Family/Comedy;en
+m;Horton Hears a Who!;2008;G;86;Animation/Family/Comedy;en
+m;Robots;2005;PG;91;Animation/Family/Comedy;en
+m;Ferdinand;2017;PG;108;Animation/Family/Comedy;en
+m;Epic;2013;PG;102;Animation/Family/Fantasy;en
+m;Spies in Disguise;2019;PG;102;Animation/Family/Comedy;en
+m;Spider-Man: Across the Spider-Verse;2023;PG;140;Animation/Action/Adventure;en
+m;The Mitchells vs. the Machines;2021;PG;114;Animation/Family/Comedy;en
+m;Surf's Up;2007;PG;85;Animation/Family/Comedy;en
+m;KPop Demon Hunters;2025;PG;100;Animation/Fantasy/Music;en
+m;Chicken Run;2000;G;84;Animation/Family/Comedy;en
+m;Wallace & Gromit: The Curse of the Were-Rabbit;2005;G;85;Animation/Family/Comedy;en
+m;Shaun the Sheep Movie;2015;PG;85;Animation/Family/Comedy;en
+m;Early Man;2018;PG;89;Animation/Family/Comedy;en
+m;Flushed Away;2006;PG;85;Animation/Family/Comedy;en
+m;The Pirates! In an Adventure with Scientists!;2012;PG;88;Animation/Family/Comedy;en
+m;Wallace & Gromit: Vengeance Most Fowl;2024;PG;79;Animation/Family/Comedy;en
+m;Throne of Blood;1957;;110;Drama;ja
+m;Ran;1985;R;162;Drama/War;ja
+m;Yojimbo;1961;;110;Action/Drama;ja
+m;High and Low;1963;;143;Crime/Thriller;ja
 `;
 
 const LISTS = `
@@ -1000,6 +1029,14 @@ lionsgate: John Wick | The Hunger Games | Saw | La La Land | Dune
 mgm: Rocky | Skyfall | The Silence of the Lambs | Gladiator | Pulp Fiction
 illumination: Despicable Me | Minions | The Super Mario Bros. Movie | Sing | The Secret Life of Pets | The Lorax
 amblin: E.T. the Extra-Terrestrial | Jurassic Park | Back to the Future | Gremlins | The Goonies
+disney-animation-studios: Snow White and the Seven Dwarfs | The Lion King | Beauty and the Beast | Aladdin | Frozen | Moana | Tangled | Zootopia
+new-line: The Lord of the Rings: The Fellowship of the Ring | Se7en | Elf | The Mask | Rush Hour | A Nightmare on Elm Street | The Notebook | Wedding Crashers
+miramax: Pulp Fiction | Good Will Hunting | Shakespeare in Love | Chicago | Kill Bill: Vol. 1 | Scream | The English Patient | No Country for Old Men
+castle-rock: The Shawshank Redemption | When Harry Met Sally... | Misery | Stand by Me | A Few Good Men | The Green Mile | City Slickers | Dolores Claiborne
+blue-sky: Ice Age | Rio | Horton Hears a Who! | Robots | Ferdinand | The Peanuts Movie | Epic | Spies in Disguise
+sony-animation: Spider-Man: Into the Spider-Verse | Spider-Man: Across the Spider-Verse | The Mitchells vs. the Machines | Hotel Transylvania | Cloudy with a Chance of Meatballs | Surf's Up | Arthur Christmas | KPop Demon Hunters
+aardman: Chicken Run | Wallace & Gromit: The Curse of the Were-Rabbit | Shaun the Sheep Movie | Early Man | Flushed Away | The Pirates! In an Adventure with Scientists! | Arthur Christmas | Wallace & Gromit: Vengeance Most Fowl
+toho: Seven Samurai | Godzilla | Godzilla Minus One | Throne of Blood | Ran | Yojimbo | High and Low | Rashomon
 laika: Coraline | ParaNorman | Kubo and the Two Strings | Missing Link | The Boxtrolls
 legendary: Godzilla | Pacific Rim | Dune | Kong: Skull Island | 300 | Inception
 focus: Brokeback Mountain | Lost in Translation | Pride & Prejudice | Atonement | Eternal Sunshine of the Spotless Mind | Coraline

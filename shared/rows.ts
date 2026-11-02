@@ -148,3 +148,31 @@ export function pickHero(titles: TitleSummary[], n = 5): TitleSummary[] {
     .sort((a, b) => Number(isOnNas(b)) - Number(isOnNas(a)) || (b.popularity ?? 0) - (a.popularity ?? 0))
     .slice(0, n);
 }
+
+/** rows that are personal or ranked lists: never thinned by the balance rule */
+const KEEP_WHOLE = /^(upnext|continue|recent|nextup|mylist|my-list|top10|top-10|toptv|trending|new|requested|leaving|because|hero)/;
+
+/**
+ * Page balance: the same title may sit in a few rows of one page (a film is a comedy AND an animation) but never in a dozen.
+ * Walking the rows in order, a title already shown `max` times is dropped from later rows; a row that is left thin (under
+ * `minLeft` of what it had, or fewer than 4 titles) disappears so a page never reads as the same posters over and over.
+ * `max: 1` is what a search narrowing uses: each result once, in the first row that has it.
+ */
+export function balanceRows(rows: Row[], max = 2, minLeft = 0.5): Row[] {
+  const seen = new Map<string, number>();
+  const out: Row[] = [];
+  for (const r of rows) {
+    if (KEEP_WHOLE.test(r.id)) {
+      for (const it of r.items) for (const k of titleKeys(it.title).slice(0, 1)) seen.set(k, (seen.get(k) ?? 0) + 1);
+      out.push(r);
+      continue;
+    }
+    const kept = r.items.filter((it) => (seen.get(titleKeys(it.title)[0]!) ?? 0) < max);
+    if (kept.length === r.items.length) { out.push(r); for (const it of kept) seen.set(titleKeys(it.title)[0]!, (seen.get(titleKeys(it.title)[0]!) ?? 0) + 1); continue; }
+    if (r.items.length >= 4 && (kept.length < 4 || kept.length < r.items.length * minLeft)) continue;
+    if (!kept.length) continue;
+    for (const it of kept) seen.set(titleKeys(it.title)[0]!, (seen.get(titleKeys(it.title)[0]!) ?? 0) + 1);
+    out.push({ ...r, items: kept });
+  }
+  return out;
+}

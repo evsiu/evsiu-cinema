@@ -6,7 +6,7 @@
 // shared/catalog/brands.ts; the artwork itself arrives from GET /api/brands (signed proxy URLs).
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { seasonTiles, shelfBrands, type BrandDef, type SeasonTile } from '../../../shared/catalog/brands';
+import { brandById, seasonTiles, shelfBrands, type BrandDef, type SeasonTile } from '../../../shared/catalog/brands';
 import type { BrandArt, ImageRef } from '../../../shared/types';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
@@ -131,7 +131,7 @@ function SeasonTileView({ tile, focusKey }: { tile: SeasonTile; focusKey: string
   );
 }
 
-function BrandTileView({ brand, art, focusKey }: { brand: BrandDef; art: BrandArt | null; focusKey: string }) {
+export function BrandTileView({ brand, art, focusKey }: { brand: BrandDef; art: BrandArt | null; focusKey: string }) {
   const nav = useNavigate();
   return (
     <Focusable
@@ -147,6 +147,23 @@ function BrandTileView({ brand, art, focusKey }: { brand: BrandDef; art: BrandAr
       <span className="bt-sheen" aria-hidden="true" />
       <BrandMark brand={brand} image={art?.logos[brand.id]} className="bt-mark" />
     </Focusable>
+  );
+}
+
+/** a house's own sub-tiles (Disney+ → Pixar, Marvel, Star Wars …): the same tiles as the shelf, under the page header */
+export function BrandFamily({ brand }: { brand: BrandDef }) {
+  const { profile } = useApp();
+  const art = useBrandArt();
+  const kids = !!profile?.isKids;
+  const members = (brand.family ?? []).map((id) => brandById(id)).filter((b): b is BrandDef => !!b && (!kids || !!b.kids));
+  if (!members.length) return null;
+  return (
+    <FocusSection as="section" focusKey={`FAMILY-${brand.id}`} className="row row-brands row-family" row testId="brand-family" ariaLabel={`Inside ${brand.label}`}>
+      <h2 className="row-title">Inside {brand.label}</h2>
+      <div className="row-track brand-track">
+        {members.map((b, i) => <BrandTileView key={b.id} brand={b} art={art} focusKey={`FAMILY-${brand.id}-${i}`} />)}
+      </div>
+    </FocusSection>
   );
 }
 

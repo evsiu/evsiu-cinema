@@ -44,13 +44,15 @@ export interface BrandDef {
   collections: string[];
   /** the logo is a shaded, full-colour render (MGM's lion): always shown as it is, never as a white silhouette */
   fullColor?: boolean;
+  /** the houses under this one (Disney+ → Pixar, Marvel, Star Wars …): shown as a tile strip on its page; ids of other brands */
+  family?: readonly string[];
   /** also on a Kids profile (every title is still checked against the profile's rating ceiling) */
   kids?: boolean;
   look: BrandLook;
 }
 
 export const BRANDS: readonly BrandDef[] = [
-  { id: 'disney', label: 'Disney+', tagline: 'Where the stories you grew up on live', kind: 'service', logo: '/1edZOYAfoyZyZ3rklNSiUpXX30Q.png', service: 'disney', collections: ['disney-animation', 'toy-story'], kids: true,
+  { id: 'disney', label: 'Disney+', tagline: 'Where the stories you grew up on live', kind: 'service', logo: '/1edZOYAfoyZyZ3rklNSiUpXX30Q.png', service: 'disney', family: ['pixar', 'marvel', 'starwars', 'disneyanim', 'natgeo', 'fox', 'searchlight', 'bluesky'], collections: ['disney-animation', 'toy-story'], kids: true,
     look: { accent: '#5b8cff', deep: '#0b1442', motif: 'sparkle', align: 'center', lettering: 'jost' } },
   { id: 'marvel', label: 'Marvel Studios', tagline: 'Assemble — in release order', kind: 'franchise', logo: '/hUzeosd33nzE5MCNsZxCGEKTXaQ.png', collections: ['mcu', 'marvel-studios'],
     look: { accent: '#ff3b30', deep: '#2a0508', motif: 'halftone', align: 'left', lettering: 'condensed' } },
@@ -62,17 +64,17 @@ export const BRANDS: readonly BrandDef[] = [
     look: { accent: '#ffcc00', deep: '#1b1500', motif: 'frame', align: 'left', lettering: 'serif' } },
   { id: 'netflix', label: 'Netflix', tagline: 'Everything everyone is watching', kind: 'service', logo: '/wwemzKWzjKYJFfCeiB57q3r4Bcm.png', service: 'netflix', collections: [],
     look: { accent: '#e50914', deep: '#1c0306', motif: 'ribbon', align: 'left', lettering: 'plex' } },
-  { id: 'max', label: 'HBO Max', tagline: 'It’s HBO. Plus everything else.', kind: 'service', logo: '/nmU0UMDJB3dRRQSTUqawzF2Od1a.png', service: 'max', collections: ['hbo-prestige'],
+  { id: 'max', label: 'HBO Max', tagline: 'It’s HBO. Plus everything else.', kind: 'service', logo: '/nmU0UMDJB3dRRQSTUqawzF2Od1a.png', service: 'max', family: ['warner', 'dc', 'newline', 'castlerock', 'adultswim', 'cartoonnetwork'], collections: ['hbo-prestige'],
     look: { accent: '#9b6bff', deep: '#0d0620', motif: 'static', align: 'left', lettering: 'mono' } },
   { id: 'appletv', label: 'Apple TV', tagline: 'Original stories, beautifully told', kind: 'service', logo: '/bngHRFi794mnMq34gfVcm9nDxN1.png', service: 'appletv', collections: [],
     look: { accent: '#e8e8ed', deep: '#101012', motif: 'plain', align: 'center', lettering: 'jost' } },
-  { id: 'prime', label: 'Prime Video', tagline: 'Movies, series and originals', kind: 'service', logo: '/w7HfLNm9CWwRmAMU58udl2L7We7.png', service: 'prime', collections: [],
+  { id: 'prime', label: 'Prime Video', tagline: 'Movies, series and originals', kind: 'service', logo: '/w7HfLNm9CWwRmAMU58udl2L7We7.png', service: 'prime', family: ['mgm', 'amc'], collections: [],
     look: { accent: '#00a8e1', deep: '#04141f', motif: 'arc', align: 'left', lettering: 'plex' } },
-  { id: 'hulu', label: 'Hulu', tagline: 'Fresh, from the first episode', kind: 'service', logo: '/pqUTCleNUiTLAVlelGxUgWn1ELh.png', service: 'hulu', collections: [],
+  { id: 'hulu', label: 'Hulu', tagline: 'Fresh, from the first episode', kind: 'service', logo: '/pqUTCleNUiTLAVlelGxUgWn1ELh.png', service: 'hulu', family: ['fx', 'fox', 'searchlight'], collections: [],
     look: { accent: '#1ce783', deep: '#04150d', motif: 'plain', align: 'left', lettering: 'plex' } },
-  { id: 'paramount', label: 'Paramount+', tagline: 'A mountain of great stories', kind: 'service', logo: '/fi83B1oztoS47xxcemFdPMhIzK.png', service: 'paramount', collections: [], kids: true,
+  { id: 'paramount', label: 'Paramount+', tagline: 'A mountain of great stories', kind: 'service', logo: '/fi83B1oztoS47xxcemFdPMhIzK.png', service: 'paramount', family: ['paramountpics', 'nickelodeon', 'showtime'], collections: [], kids: true,
     look: { accent: '#3b82ff', deep: '#06143a', motif: 'peaks', align: 'left', lettering: 'plex' } },
-  { id: 'peacock', label: 'Peacock', tagline: 'Spread your feathers', kind: 'service', logo: '/gIAcGTjKKr0KOHL5s4O36roJ8p7.png', service: 'peacock', collections: [],
+  { id: 'peacock', label: 'Peacock', tagline: 'Spread your feathers', kind: 'service', logo: '/gIAcGTjKKr0KOHL5s4O36roJ8p7.png', service: 'peacock', family: ['universal', 'illumination', 'focus', 'dreamworks', 'amblin'], collections: [],
     look: { accent: '#ffb000', deep: '#120a1f', motif: 'feathers', align: 'center', lettering: 'jost' } },
   { id: 'dc', label: 'DC Studios', tagline: 'Gotham, Metropolis and the multiverse', kind: 'franchise', logo: '/2Tc1P3Ac8M479naPp1kYT3izLS5.png', collections: ['dc'],
     look: { accent: '#4d8dff', deep: '#050a1c', motif: 'skyline', align: 'left', lettering: 'condensed' } },
@@ -84,13 +86,13 @@ export const BRANDS: readonly BrandDef[] = [
     look: { accent: '#f4f4f0', deep: '#0e0e0e', motif: 'grain', align: 'left', lettering: 'mono' } },
   { id: 'blumhouse', label: 'Blumhouse', tagline: 'Small budgets, big screams', kind: 'studio', logo: '/rzKluDcRkIwHZK2pHsiT667A2Kw.png', collections: ['blumhouse'],
     look: { accent: '#ff4d4d', deep: '#140304', motif: 'dread', align: 'left', lettering: 'condensed' } },
-  { id: 'warner', label: 'Warner Bros.', tagline: 'A century of the movies', kind: 'studio', tmdb: { kind: 'company', id: 174, match: 'warner' }, collections: ['warner'],
+  { id: 'warner', label: 'Warner Bros.', tagline: 'A century of the movies', kind: 'studio', tmdb: { kind: 'company', id: 174, match: 'warner' }, family: ['dc', 'newline', 'castlerock'], collections: ['warner'],
     look: { accent: '#e0b34a', deep: '#04122e', motif: 'stars', align: 'left', lettering: 'serif' } },
-  { id: 'universal', label: 'Universal', tagline: 'The world’s oldest studio, still turning', kind: 'studio', tmdb: { kind: 'company', id: 33, match: 'universal' }, collections: ['universal'],
+  { id: 'universal', label: 'Universal', tagline: 'The world’s oldest studio, still turning', kind: 'studio', tmdb: { kind: 'company', id: 33, match: 'universal' }, family: ['illumination', 'focus', 'dreamworks', 'amblin'], collections: ['universal'],
     look: { accent: '#5b8cff', deep: '#050f33', motif: 'stars', align: 'center', lettering: 'jost' } },
   { id: 'paramountpics', label: 'Paramount Pictures', tagline: 'Over a hundred years under one mountain', kind: 'studio', tmdb: { kind: 'company', id: 4, match: 'paramount' }, collections: ['paramount-pictures'],
     look: { accent: '#ffe9a8', deep: '#0a0b2e', motif: 'peaks', align: 'center', lettering: 'serif' } },
-  { id: 'sony', label: 'Sony Pictures', tagline: 'Columbia, TriStar, Screen Gems and Animation', kind: 'studio', tmdb: { kind: 'company', id: 5, match: 'columbia' }, collections: ['sony'],
+  { id: 'sony', label: 'Sony Pictures', tagline: 'Columbia, TriStar, Screen Gems and Animation', kind: 'studio', tmdb: { kind: 'company', id: 5, match: 'columbia' }, family: ['sonyanimation'], collections: ['sony'],
     look: { accent: '#a97bff', deep: '#0d0a3a', motif: 'plain', align: 'left', lettering: 'plex' } },
   { id: 'fox', label: '20th Century', tagline: 'Fanfare, searchlights, then the film', kind: 'studio', tmdb: { kind: 'company', id: 127928, match: '20th century' }, collections: ['fox'],
     look: { accent: '#ffd877', deep: '#030a22', motif: 'plain', align: 'center', lettering: 'serif' } },
@@ -128,6 +130,22 @@ export const BRANDS: readonly BrandDef[] = [
     look: { accent: '#ff9a1a', deep: '#e85d00', motif: 'plain', align: 'center', lettering: 'jost' } },
   { id: 'cartoonnetwork', label: 'Cartoon Network', tagline: 'Saturday morning, any day', kind: 'service', tmdb: { kind: 'network', id: 56, match: 'cartoon network' }, collections: ['cartoon-network'], kids: true,
     look: { accent: '#ffe500', deep: '#000000', motif: 'plain', align: 'left', lettering: 'plex' } },
+  { id: 'disneyanim', label: 'Walt Disney Animation', tagline: 'From Snow White to Frozen', kind: 'studio', tmdb: { kind: 'company', id: 6125, match: 'disney' }, collections: ['disney-animation-studios'], kids: true,
+    look: { accent: '#5aa7ff', deep: '#050d24', motif: 'sparkle', align: 'left', lettering: 'serif' } },
+  { id: 'newline', label: 'New Line Cinema', tagline: 'Middle-earth, nightmares and big laughs', kind: 'studio', tmdb: { kind: 'company', id: 12, match: 'new line' }, collections: ['new-line'],
+    look: { accent: '#e8b84a', deep: '#120c04', motif: 'frame', align: 'left', lettering: 'condensed' } },
+  { id: 'miramax', label: 'Miramax', tagline: 'The indie that took over the Oscars', kind: 'studio', tmdb: { kind: 'company', id: 14, match: 'miramax' }, collections: ['miramax'],
+    look: { accent: '#ff5a5a', deep: '#14060a', motif: 'grain', align: 'left', lettering: 'serif' } },
+  { id: 'castlerock', label: 'Castle Rock', tagline: 'Stephen King country and modern classics', kind: 'studio', tmdb: { kind: 'company', id: 97, match: 'castle rock' }, collections: ['castle-rock'],
+    look: { accent: '#9fb4c8', deep: '#070b10', motif: 'peaks', align: 'left', lettering: 'serif' } },
+  { id: 'bluesky', label: 'Blue Sky Studios', tagline: 'Ice Age, Rio and Robots', kind: 'studio', tmdb: { kind: 'company', id: 9383, match: 'blue sky' }, collections: ['blue-sky'], kids: true,
+    look: { accent: '#4fc3ff', deep: '#04101c', motif: 'clouds', align: 'left', lettering: 'jost' } },
+  { id: 'sonyanimation', label: 'Sony Pictures Animation', tagline: 'Spider-Verse, Hotel Transylvania, The Mitchells', kind: 'studio', tmdb: { kind: 'company', id: 2251, match: 'animation' }, collections: ['sony-animation'], kids: true,
+    look: { accent: '#ff4fa3', deep: '#150614', motif: 'halftone', align: 'left', lettering: 'jost' } },
+  { id: 'aardman', label: 'Aardman', tagline: 'Wallace, Gromit and Shaun', kind: 'studio', tmdb: { kind: 'company', id: 297, match: 'aardman' }, collections: ['aardman'], kids: true,
+    look: { accent: '#ffb74d', deep: '#140c04', motif: 'watercolor', align: 'left', lettering: 'jost' } },
+  { id: 'toho', label: 'Toho', tagline: 'Godzilla, Kurosawa and a century of Japanese film', kind: 'studio', tmdb: { kind: 'company', id: 882, match: 'toho' }, collections: ['toho'],
+    look: { accent: '#e53935', deep: '#140505', motif: 'dread', align: 'left', lettering: 'condensed' } },
   { id: 'anime', label: 'Anime', tagline: 'Series and films, subbed or dubbed', kind: 'franchise', collections: ['anime', 'anime-action', 'anime-fantasy', 'anime-slice'],
     look: { accent: '#ff9a8a', deep: '#3a0e3a', motif: 'plain', align: 'center', lettering: 'jost' } },
 ];
@@ -252,6 +270,7 @@ export function validateBrands(): string[] {
     if (b.id === 'season') errs.push('"season" is reserved for the seasonal tile');
     if (b.logo && !/^\/[A-Za-z0-9_-]+\.(png|jpg|svg|webp)$/.test(b.logo)) errs.push(`${b.id}: bad logo path ${b.logo}`);
     if (b.tmdb && (!(b.tmdb.id > 0) || !b.tmdb.match)) errs.push(`${b.id}: bad tmdb lookup`);
+    for (const f of b.family ?? []) if (!BRANDS.some((x) => x.id === f) || f === b.id) errs.push(`${b.id}: unknown family member ${f}`);
     for (const c of b.collections) if (!collectionById(c)) errs.push(`${b.id}: unknown collection ${c}`);
     if (!b.service && !b.collections.length) errs.push(`${b.id}: no service and no collections`);
     if (b.kids && b.collections.some((c) => collectionById(c) && !collectionById(c)!.kids) && !b.service) {

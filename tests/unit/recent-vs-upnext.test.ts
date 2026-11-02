@@ -26,3 +26,19 @@ describe('Up Next and Recently played agree', () => {
     expect(recentRow([{ title: b, progress: 1, lastPlayed: '2026-10-30T00:00:00Z' }], up)!.items).toHaveLength(1);
   });
 });
+
+import { balanceRows } from '../../shared/rows';
+import { BRANDS, validateBrands } from '../../shared/catalog/brands';
+describe('page balance', () => {
+  const mk = (ids: string[], id: string) => ({ id, title: id, layout: 'poster' as const, items: ids.map((i) => ({ title: t(i, i) })) });
+  it('a title shows in at most two rows; a row left thin is dropped; personal rows stay whole', () => {
+    const same = ['a', 'b', 'c', 'd', 'e'];
+    const rows = balanceRows([mk(same, 'upnext'), mk(same, 'comedy'), mk(same, 'animation'), mk(same, 'top-rated'), mk([...same, 'f', 'g', 'h', 'i', 'j'], 'family')]);
+    expect(rows.map((r) => r.id)).toEqual(['upnext', 'comedy', 'family']);
+    expect(rows[2]!.items.map((i) => i.title.id)).toEqual(['f', 'g', 'h', 'i', 'j']);
+  });
+  it('every sub-tile in a family is a real brand', () => {
+    expect(validateBrands()).toEqual([]);
+    expect(BRANDS.find((b) => b.id === 'disney')!.family).toContain('pixar');
+  });
+});
