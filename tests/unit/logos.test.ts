@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { StateDb } from '../../server/src/state';
-import { TmdbLogos, pickLogo } from '../../server/src/logos';
+import { TmdbLogos, pickLogo, pickLatinLogo } from '../../server/src/logos';
 
 describe('pickLogo', () => {
   it('prefers English, then the most-voted, then the widest; rejects non-English-only art', () => {
@@ -72,5 +72,12 @@ describe('TmdbLogos', () => {
     await n.logos.resolveBrands([{ kind: 'network', id: 9, match: 'fx' }], 1500);
     expect(n.calls.some((c) => c.includes('/search/'))).toBe(false);
     expect(n.logos.brandLogo('network', 9)).toBeUndefined();
+  });
+});
+
+describe('pickLatinLogo (nothing in English)', () => {
+  it('takes the most-voted Latin-script wordmark, never CJK', () => {
+    expect(pickLatinLogo([{ file_path: '/j.png', iso_639_1: 'ja', vote_count: 50 }, { file_path: '/f.png', iso_639_1: 'fr', vote_count: 3 }, { file_path: '/s.png', iso_639_1: 'es', vote_count: 1 }])).toBe('/f.png');
+    expect(pickLatinLogo([{ file_path: '/j.png', iso_639_1: 'ja', vote_count: 50 }])).toBeUndefined();
   });
 });

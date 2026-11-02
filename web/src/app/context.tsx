@@ -1,3 +1,4 @@
+import { sweepIntents } from './pendingRec';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CinemaSource, Profile, Settings } from '../../../shared/types';
 import { LiveSource } from '../data/live/LiveSource';
@@ -91,6 +92,14 @@ export function AppProvider({ source, children }: { source: CinemaSource; childr
     void s.syncSettings?.();
     return () => void (s.onSettingsChanged = null);
   }, [source, profile?.id]);
+  // games asked to be recorded before the guide listed them: tried again now and every 30 minutes
+  useEffect(() => {
+    if (!profile?.id) return;
+    const run = () => void sweepIntents(source).then((d) => d.forEach((l) => toast(`Recording ${l}`, 'ok'))).catch(() => undefined);
+    const first = setTimeout(run, 5000);
+    const iv = setInterval(run, 30 * 60_000);
+    return () => { clearTimeout(first); clearInterval(iv); };
+  }, [source, profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const setSettings = useCallback(
     (s: Settings) => {
       source.saveSettings(s);

@@ -1,6 +1,7 @@
 // A game, the way the ESPN app shows it (round 21): colour-washed scoreboard header, win-probability chart, period linescore, team stat
 // comparison bars, top performers with headshots, play timeline and box score tables. Each panel exists only if the sport and the
 // game's state have the data (a game that hasn't started shows the preview: season stats, leaders, venue, broadcast).
+import { addIntent, hasIntent, matchProgram, removeIntent } from '../app/pendingRec';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
@@ -230,17 +231,11 @@ function RecordGame({ g, away, home }: { g: GameDetail['game']; away: SportSide;
   const [checked, setChecked] = useState(false);
   const find = async () => {
     const [guide, rec] = await Promise.all([source.getLiveGuide({ hours: 72 }), source.getRecordings().catch(() => null)]);
-    const words = [away.name, home.name, nick(away.name), nick(home.name)].map((x) => x.toLowerCase()).filter((x) => x.length > 3);
-    const t0 = Date.parse(g.start);
-    for (const c of guide) for (const p of c.programs) {
-      if (Math.abs(Date.parse(p.start) - t0) > 45 * 60_000) continue;
-      const title = `${p.title} ${p.episode ?? ''}`.toLowerCase();
-      if (!words.some((w) => title.includes(w))) continue;
-      const sched = rec?.scheduled.find((x) => x.programId === p.id);
-      return { p, sched };
-    }
-    return null;
+    const p = matchProgram(guide, words, g.start);
+    return p ? { p, sched: rec?.scheduled.find((x) => x.programId === p.id) } : null;
   };
+  const words = [away.name, home.name, nick(away.name), nick(home.name)];
+  const [wait, setWait] = useState(() => hasIntent(g.id));
   useEffect(() => {
     let live = true;
     void find().then((m) => { if (live) { if (m?.sched) setTimer({ id: m.sched.id, title: m.p.title }); setChecked(true); } }).catch(() => live && setChecked(true));
@@ -249,6 +244,12 @@ function RecordGame({ g, away, home }: { g: GameDetail['game']; away: SportSide;
   const act = async () => {
     setBusy(true);
     try {
+      if (wait && !timer) {
+        removeIntent(g.id);
+        setWait(false);
+        toast('Won’t record this game', 'ok');
+        return;
+      }
       if (timer) {
         await source.cancelRecording(timer.id);
         setTimer(null);
@@ -256,7 +257,12 @@ function RecordGame({ g, away, home }: { g: GameDetail['game']; away: SportSide;
         return;
       }
       const m = await find();
-      if (!m) { toast('This game is not in your channels’ guide yet. Try again closer to game time.', 'info'); return; }
+      if (!m) {
+        addIntent({ gameId: g.id, words, start: g.start, label: `${away.short} @ ${home.short}` });
+        setWait(true);
+        toast('Not in the guide yet — it will be recorded as soon as a channel lists it.', 'ok');
+        return;
+      }
       const t = await source.record(m.p.id);
       setTimer({ id: t.id, title: m.p.title });
       toast(`Recording ${m.p.title}`, 'ok');
@@ -268,8 +274,8 @@ function RecordGame({ g, away, home }: { g: GameDetail['game']; away: SportSide;
   };
   if (g.state !== 'pre') return null;
   return (
-    <Focusable className={`chip sm gp-rec${timer ? ' on' : ''}`} onEnter={() => !busy && void act()} testId="game-record" label={timer ? 'Cancel the recording of this game' : 'Record this game'} selected={!!timer}>
-      <i className="rec-dot" aria-hidden="true" /> {busy ? '…' : timer ? 'Scheduled · cancel' : checked ? 'Record this game' : 'Record'}
+    <Focusable className={`chip sm gp-rec${timer || wait ? ' on' : ''}`} onEnter={() => !busy && void act()} testId="game-record" label={timer ? 'Cancel the recording of this game' : wait ? 'Stop waiting to record this game' : 'Record this game'} selected={!!timer || wait}>
+      <i className="rec-dot" aria-hidden="true" /> {busy ? '…' : timer ? 'Scheduled · cancel' : wait ? 'Will record · cancel' : checked ? 'Record this game' : 'Record'}
     </Focusable>
   );
 }

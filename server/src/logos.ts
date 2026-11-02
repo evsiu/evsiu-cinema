@@ -26,6 +26,14 @@ export interface TmdbLogoEntry {
 }
 
 /** English first (then language-less art), then the most-voted, then the widest; SVG only as a last resort. */
+export const LATIN_LANGS = new Set(['fr', 'es', 'de', 'it', 'pt', 'nl', 'sv', 'da', 'no', 'nb', 'fi', 'pl', 'tr', 'id', 'cs', 'ro', 'hu']);
+
+/** Second chance for a title with no English / language-less art: the most-voted logo in a Latin-script language (its original lettering reads fine to an English viewer; never CJK / Arabic / Cyrillic). */
+export function pickLatinLogo(logos: TmdbLogoEntry[] | undefined): string | undefined {
+  const ok = (logos ?? []).filter((l) => !!l.file_path && PATH_OK.test(l.file_path) && !!l.iso_639_1 && LATIN_LANGS.has(l.iso_639_1));
+  return [...ok].sort((a, b) => (b.vote_count ?? 0) - (a.vote_count ?? 0) || (b.vote_average ?? 0) - (a.vote_average ?? 0) || (b.width ?? 0) - (a.width ?? 0))[0]?.file_path;
+}
+
 export function pickLogo(logos: TmdbLogoEntry[] | undefined, lang = 'en'): string | undefined {
   const ok = (logos ?? []).filter((l) => !!l.file_path && /^\/[A-Za-z0-9_-]+\.(png|jpg|webp|svg)$/.test(l.file_path));
   if (!ok.length) return undefined;
@@ -116,7 +124,16 @@ export class TmdbLogos {
         if (res.status === 401 || res.status === 403) return;   // a bad token: retrying cannot help
         if (!res.ok) continue;
         const j = (await res.json()) as { logos?: TmdbLogoEntry[] };
-        return this.remember(key, pickLogo(j.logos, this.lang) ?? null);
+        const first = pickLogo(j.logos, this.lang);
+        if (first) return this.remember(key, first);
+        // nothing in English: one more look at every language for a Latin-script wordmark
+        try {
+          const r2 = await this.fetchImpl(`${this.base}/${kind}/${id}/images`, { headers: { authorization: `Bearer ${this.token}`, accept: 'application/json' }, signal: AbortSignal.timeout(6000) });
+          if (r2.ok) return this.remember(key, pickLatinLogo(((await r2.json()) as { logos?: TmdbLogoEntry[] }).logos) ?? null);
+        } catch {
+          /* keep the verdict: none */
+        }
+        return this.remember(key, null);
       } catch {
         /* offline / timeout: again */
       }
