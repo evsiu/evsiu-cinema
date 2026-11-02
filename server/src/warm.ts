@@ -126,10 +126,38 @@ interface Job {
   error?: string;
   startedAt: number;
   tailWarmMs?: number | null;
+  /** byte ranges this job has read (or found local), merged and sorted: a seek lands in one of them or outside all of them */
+  ranges: [number, number][];
+  /** wakes the job out of its "far enough ahead" sleep (a position report / a seek) */
+  wake?: () => void;
 }
 
 type Reader = (path: string, offset: number, length: number, signal: AbortSignal) => Promise<number>;
 type Prober = (path: string, fromSec: number, durSec: number) => Promise<{ t: number; bytes: number }[]>;
+
+/** add [a, b) to a sorted, merged list of ranges (at most 48 kept: the oldest-first ones drop) */
+export function addRange(r: [number, number][], a: number, b: number): [number, number][] {
+  if (b <= a) return r;
+  const out: [number, number][] = [];
+  let lo = a;
+  let hi = b;
+  for (const x of r) {
+    if (x[1] < lo || x[0] > hi) out.push(x);
+    else {
+      lo = Math.min(lo, x[0]);
+      hi = Math.max(hi, x[1]);
+    }
+  }
+  out.push([lo, hi]);
+  out.sort((p, q) => p[0] - q[0]);
+  return out.length > 48 ? out.slice(out.length - 48) : out;
+}
+
+/** where reading should continue for a playhead at `played`: the end of the range holding it, else the playhead itself (aligned down) */
+export function resumeFrom(r: [number, number][], played: number, align: number): number {
+  for (const x of r) if (played >= x[0] && played < x[1]) return x[1];
+  return Math.max(0, Math.floor(played / align) * align);
+}
 
 export class Warmer {
   private jobs = new Map<string, Job>();
@@ -217,6 +245,7 @@ export class Warmer {
     const job: Job = {
       id, input, state: 'queued', startByte, offset: Math.min(input.sizeBytes, localEnd), playedByte: startByte, est: new ThroughputEstimator(0.35, 256 * 1024),
       bins: [], probedToSec: input.startSec, probing: false, abort: new AbortController(), startedAt: this.now(),
+      ranges: localEnd > startByte ? [[startByte, Math.min(input.sizeBytes, localEnd)]] : [],
     };
     this.jobs.set(id, job);
     const local = await this.localPath(input.path);
@@ -261,6 +290,19 @@ export class Warmer {
     }
   }
 
+  /**
+   * Chunk size follows the measured rate: a read costs one cold round trip (1.3-3 s from Usenet) plus bytes / rate, so a slow
+   * link wants short reads (a seek or a stop is noticed within about a second) and a fast one long reads (the round trip is
+   * amortised). About 1.2 s of data per read, between half and four times the configured chunk; the configured size is used until a rate is known.
+   */
+  private chunkFor(job: Job): number {
+    const mbps = job.est.count >= 2 ? job.est.mbps : null;
+    if (!mbps) return this.cfg.chunkBytes;
+    const want = Math.floor(((mbps * 1e6) / 8) * 1.2);
+    // within a factor of the configured size either way: the knob stays the knob, the rate only tunes it
+    return Math.max(Math.floor(this.cfg.chunkBytes / 2), Math.min(this.cfg.chunkBytes * 4, want));
+  }
+
   /** how far ahead of playback a job may read right now */
   private aheadLimit(job: Job): number {
     if (this.mem && !this.mem.prefetch) return Math.min(this.cfg.cacheMaxBytes, ((job.input.avgMbps * 1e6) / 8) * (this.cfg.pressureAheadSec ?? 120));
@@ -273,16 +315,32 @@ export class Warmer {
       while (job.offset < job.input.sizeBytes && !job.abort.signal.aborted) {
         // don't run further ahead of playback than the cache can hold
         if (job.offset - job.playedByte > this.aheadLimit(job)) {
-          await sleep(1000, job.abort.signal);
+          await new Promise<void>((res) => {
+            const t = setTimeout(res, 1000);
+            job.wake = () => (clearTimeout(t), res());
+            job.abort.signal.addEventListener('abort', () => (clearTimeout(t), res()), { once: true });
+          });
+          job.wake = undefined;
           continue;
         }
-        const len = Math.min(this.cfg.chunkBytes, job.input.sizeBytes - job.offset);
+        // already read (an earlier stretch, or a seek that landed inside one): jump over it
+        const cov = job.ranges.find((x) => job.offset >= x[0] && job.offset < x[1]);
+        if (cov) {
+          job.offset = cov[1];
+          continue;
+        }
+        const at = job.offset;
+        // never a long read past what the cache may hold ahead of the playhead: the room left (at least one configured chunk)
+        const room = Math.max(this.cfg.chunkBytes, this.aheadLimit(job) - (at - job.playedByte));
+        const len = Math.min(this.chunkFor(job), room, job.input.sizeBytes - at, nextStart(job.ranges, at) - at);
         const t0 = this.now();
-        const n = await read(job.local!, job.offset, len, job.abort.signal);
+        const n = await read(job.local!, at, len, job.abort.signal);
         job.est.add(n, Math.max(1, this.now() - t0));
         if (job.est.count >= 2 && job.est.mbps) this.recent = { mbps: job.est.mbps, at: this.now() };
         if (n <= 0) break;
-        job.offset += n;
+        job.ranges = addRange(job.ranges, at, at + n);
+        // a seek may have moved the frontier while this chunk was in flight: only advance it if it is still where this read started
+        if (job.offset === at) job.offset = at + n;
         void this.maybeProbe(job);
       }
       if (job.state === 'warming') job.state = job.abort.signal.aborted ? 'cancelled' : 'done';
@@ -321,7 +379,22 @@ export class Warmer {
   position(id: string, positionSec: number): void {
     const j = this.jobs.get(id);
     if (!j) return;
-    j.playedByte = Math.max(j.startByte, Math.floor(j.input.sizeBytes * (positionSec / Math.max(1, j.input.durationSec))));
+    const played = Math.floor(j.input.sizeBytes * (positionSec / Math.max(1, j.input.durationSec)));
+    // forward progress never moves the playhead behind the start, but a real seek BACK before it must (the read-ahead follows it there)
+    const before = j.playedByte;
+    j.playedByte = Math.max(0, played);
+    j.wake?.();
+    const jumped = Math.abs(j.playedByte - before) > Math.max(48 * 1024 * 1024, ((j.input.avgMbps * 1e6) / 8) * 45);
+    if (!jumped && j.playedByte >= j.startByte) return;
+    // a jump (either way): keep reading just beyond the playhead's covered stretch instead of where the old position left off
+    const next = resumeFrom(j.ranges, j.playedByte, this.cfg.chunkBytes);
+    if (next >= j.input.sizeBytes) return;
+    j.offset = next;
+    if (j.local && (j.state === 'done' || j.state === 'error')) {
+      j.state = 'queued';
+      this.queue.push(j);
+      this.pump();
+    }
   }
 
   /** Update the client link estimate (the client measures passively and sends it with status polls). */
@@ -346,7 +419,7 @@ export class Warmer {
   status(id: string): WarmStatus | undefined {
     const j = this.jobs.get(id);
     if (!j) return undefined;
-    const warmed = j.offset - j.startByte;
+    const warmed = Math.max(0, (j.ranges.find((x) => x[0] <= j.startByte && j.startByte < x[1])?.[1] ?? j.startByte) - j.startByte);
     const prior = this.recent && this.now() - this.recent.at < 30 * 60_000 ? this.recent.mbps : undefined;
     // with the head already local there is time to measure while playing: plan at once from the model's prior
     const modelPrior = j.input.localBytes ? this.cfg.priorMbps : undefined;
@@ -381,12 +454,12 @@ export class Warmer {
   }
 }
 
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const t = setTimeout(resolve, ms);
-    signal.addEventListener('abort', () => (clearTimeout(t), resolve()), { once: true });
-  });
+/** start of the first range beginning after `at` (or Infinity): a read never runs into bytes that were already read */
+function nextStart(r: [number, number][], at: number): number {
+  for (const x of r) if (x[0] > at) return x[0];
+  return Infinity;
 }
+
 
 /** Sequential read of one chunk (data discarded: the point is that rclone caches it). */
 const defaultRead: Reader = async (path, offset, length, signal) => {

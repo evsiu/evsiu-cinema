@@ -53,7 +53,12 @@ export function LivePage() {
   const [favOnly, setFavOnly] = useState(false);
   const [group, setGroup] = useState('');
   const [find, setFind] = useState('');
-  const { data, error, reload } = useData(() => source.getLiveGuide({ hours: 24 }), [version], 'live:guide');
+  // two stages: the next 6 hours answer fast (small programme query) and the page is usable at once; the full 24 h replaces it
+  const quick = useData(() => source.getLiveGuide({ hours: 6 }), [version], 'live:guide:6');
+  const full = useData(() => source.getLiveGuide({ hours: 24 }), [version], 'live:guide');
+  const data = full.data ?? quick.data;
+  const error = data ? undefined : full.error ?? quick.error;
+  const reload = full.reload;
   const [sheet, setSheet] = useState<{ ch: LiveChannel; p: LiveProgram } | null>(null);
   const groups = useMemo(() => [...new Set((data ?? []).map((c) => c.group).filter((g): g is string => !!g))].sort(), [data]);
   const withBlocks = useMemo(() => {

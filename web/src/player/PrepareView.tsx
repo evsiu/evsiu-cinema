@@ -51,7 +51,11 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   // when each step was first reached (real arrival times)
   const reachedAt = new Map<PrepareStep, number>();
   for (const x of stampList) if (!reachedAt.has(x.e.step)) reachedAt.set(x.e.step, x.at);
-  const startedAt = stampList[0]?.at ?? now;
+  // the server keeps the clock (server/src/prepare-track.ts): leaving and coming back continues the same count instead of restarting at 0:00
+  const lastStamp = stampList[stampList.length - 1];
+  const serverKnown = last?.elapsedMs !== undefined && lastStamp;
+  const startedAt = serverKnown ? lastStamp.at - last!.elapsedMs! : stampList[0]?.at ?? now;
+  if (serverKnown && last?.reachedMs) for (const [k, ms] of Object.entries(last.reachedMs)) reachedAt.set(k as PrepareStep, startedAt + ms!);
   // the bar only moves forward: once a release has been measured it stays determinate, a smaller reading (a retry with a new
   // release, a different queue item) never pulls it back, and once the source is connected it is full
   const held = useRef<Measure | null>(null);
@@ -59,6 +63,15 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   if (fresh.measured && (!held.current || fresh.fraction >= held.current.fraction)) held.current = fresh;
   let m: Measure = held.current ?? fresh;
   if (held.current && activeIdx >= idx('mounted')) m = { ...held.current, fraction: 1, doneBytes: held.current.sizeBytes, leftBytes: 0, etaSec: 0, speedBps: undefined };
+  // no download numbers (Usenet is mounted, not downloaded): a bar worked out from what this step usually takes here, held so it never
+  // moves back, and never claims "done" before the title is ready
+  const FLOOR: Record<PrepareStep, number> = { requested: 0.04, searching: 0.1, found: 0.4, mounted: 0.7, library: 0.85, ready: 1, failed: 0 };
+  const typical = last?.typicalSec;
+  const elapsedSec = Math.max(0, (now - startedAt) / 1000);
+  const estRaw = typical ? Math.min(0.95, Math.max(FLOOR[steps[activeIdx]?.step ?? 'requested'], (elapsedSec / typical) * 0.9)) : 0;
+  const estHeld = useRef(0);
+  estHeld.current = Math.max(estHeld.current, estRaw);
+  const estimated = !m.measured && typical !== undefined;
   const verdict = prepareVerdict(stampList, now);
   const waiting = verdict.state !== 'ok';
   const kicker = verdict.state === 'stuck' ? 'Waiting on your NAS' : verdict.state === 'slow' ? 'Taking longer than usual' : episodeLabel ? 'Getting your episode' : 'Getting it ready';
@@ -88,14 +101,15 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
 
         <div className="prepare-meter" data-testid="prepare-meter">
           <div
-            className={`prepare-bar${m.measured ? '' : ' indeterminate'}`}
+            className={`prepare-bar${m.measured || estimated ? '' : ' indeterminate'}`}
+            data-estimated={estimated ? '1' : '0'}
             role="progressbar"
             aria-label={`Preparing ${title.title}`}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={m.measured ? Math.round(m.fraction * 100) : undefined}
           >
-            <span style={m.measured ? { width: `${Math.max(2, m.fraction * 100)}%` } : undefined} />
+            <span style={m.measured ? { width: `${Math.max(2, m.fraction * 100)}%` } : estimated ? { width: `${Math.max(2, estHeld.current * 100)}%` } : undefined} />
           </div>
           <div className="prepare-numbers">
             {m.measured ? (
@@ -114,7 +128,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
                 <span>
                   Step {Math.min(activeIdx + 1, steps.length)} of {steps.length}
                 </span>
-                <span data-testid="prepare-eta">{last?.step === 'ready' ? 'Ready' : last?.step === 'mounted' || last?.step === 'library' ? 'Almost there' : last?.step === 'found' ? 'Waiting for the first data' : 'No time estimate until a source is found'}</span>
+                <span data-testid="prepare-eta">{last?.step === 'ready' ? 'Ready' : estimated ? (last?.etaSec !== undefined ? `${fmtEta(last.etaSec)} left` : 'Taking a little longer than usual') : last?.step === 'mounted' || last?.step === 'library' ? 'Almost there' : last?.step === 'found' ? 'Waiting for the first data' : 'No time estimate until a source is found'}</span>
               </>
             )}
             <span className="prepare-elapsed" data-testid="prepare-elapsed">

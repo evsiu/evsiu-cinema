@@ -7,6 +7,7 @@ import { relayPath } from './livehls';
 import { randomBytes } from 'node:crypto';
 import { extraVideos, personFacts, titleFacts } from '../../shared/facts';
 import { SwrCache, TTL } from '../../shared/swr';
+import { resolveNext } from '../../shared/next-episode';
 import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../shared/prewarm';
 import { audioLabel, codecLabel, rangeLabel, resLabel } from '../../shared/quality/path';
 import { ThroughputEstimator } from '../../shared/quality/smartstart';
@@ -1403,6 +1404,7 @@ export class LiveCatalog {
     let subtitle: string | undefined;
     let next: PlaybackSession['next'];
     let prev: PlaybackSession['prev'];
+    let nextCtx: { topId: string; tmdb: number; season: number; episode: number; jfNext?: { id: string; season: number; episode: number } } | undefined;
     if (o.extra === 'trailer') {
       const trailers = await import('@jellyfin/sdk/lib/utils/api/library-api.js').then(({ getLibraryApi }) => getLibraryApi(this.jf.api(s.token)).getLocalTrailers({ itemId: itemId!, userId: s.userId })).then((r) => r.data).catch(() => []);
       if (!trailers[0]?.Id) throw new HttpError(404, 'No trailer on the NAS for this title');
@@ -1424,11 +1426,15 @@ export class LiveCatalog {
       ]);
       subtitle = `S${ep.ParentIndexNumber ?? 1} · E${ep.IndexNumber ?? 0}  ${ep.Name ?? ''}`;
       const n = after.find((x) => x.Id !== epJf);
+      // reconciled below with TMDB: Jellyfin only lists what is on the NAS, so its "next" can skip a missing episode or not exist at all
+      nextCtx = { topId: top.Id!, tmdb: Number(top.ProviderIds?.Tmdb ?? 0) || (pid?.src === 'tmdb' ? pid.tmdbId : 0), season: ep.ParentIndexNumber ?? 1, episode: ep.IndexNumber ?? 0, jfNext: n ? { id: n.Id!, season: n.ParentIndexNumber ?? 1, episode: n.IndexNumber ?? 0 } : undefined };
       const here = around.findIndex((x) => x.Id === epJf);
       const pv = here > 0 ? around[here - 1] : undefined;
       if (pv) prev = { titleId, episodeId: `jfep-${pv.Id}`, label: `S${pv.ParentIndexNumber ?? 1} · E${pv.IndexNumber ?? 0}  ${pv.Name ?? ''}`, still: jfImg(pv.Id, 'Primary', pv.ImageTags?.Primary, 640) ?? { kind: 'proc', seed: pv.Id ?? '', label: pv.Name ?? '', variant: 'still' } };
       if (n) next = { titleId, episodeId: `jfep-${n.Id}`, label: `S${n.ParentIndexNumber ?? 1} · E${n.IndexNumber ?? 0}  ${n.Name ?? ''}`, still: jfImg(n.Id, 'Primary', n.ImageTags?.Primary, 640) ?? { kind: 'proc', seed: n.Id ?? '', label: n.Name ?? '', variant: 'still' } };
     }
+    // TMDB decides which episode is next (season rollover, finale, unaired); runs alongside the rest of Play and is only waited for at the end
+    const nextP = nextCtx ? this.reconcileNext(s, titleId, nextCtx, next).catch(() => next) : undefined;
     const item = itemId === top.Id ? top : await this.jf.itemCached(s.token, s.userId, itemId);
     // security review 2026-10: kids playback is checked here too, not only by Jellyfin's parental rating (which lets
     // unrated items through): the title's certification must be known and within the ceiling; a channel must be one
@@ -1623,7 +1629,7 @@ export class LiveCatalog {
       trickplay: tp
         ? { urlTemplate: stream(`/Videos/${itemId}/Trickplay/${tpWidth}/{index}.jpg?mediaSourceId=${encodeURIComponent(src.Id)}`), width: tp.Width ?? 320, height: tp.Height ?? 180, tileCols: tp.TileWidth ?? 10, tileRows: tp.TileHeight ?? 10, intervalSec: (tp.Interval ?? 10000) / 1000, count: tp.ThumbnailCount ?? 0 }
         : undefined,
-      next,
+      next: nextP ? await Promise.race([nextP, new Promise<typeof next>((r) => setTimeout(() => r(next), 1500).unref())]) : next,
       prev,
       quality: `${protocol === 'direct' ? 'Direct Play' : 'Transcode (HLS)'} · ${video?.DisplayTitle ?? ''}`.trim(),
       ephemeral: preview,
@@ -1757,6 +1763,34 @@ export class LiveCatalog {
         }).catch(() => undefined);
     }
     return { state: e?.state ?? 'not-remote' };
+  }
+
+  /**
+   * The next episode for the player's "Next" button, autoplay and the 90-second pre-warm. Jellyfin's own answer is right only when it is the
+   * episode TMDB says comes next; otherwise TMDB's wins: an episode that is on the NAS but wasn't offered, or one that isn't on the NAS yet
+   * (a tmdbep id, fetched through Sonarr by the pre-warm). The finale, an unaired episode and specials offer nothing new
+   * (shared/next-episode.ts has the rules); TMDB unreachable keeps Jellyfin's answer.
+   */
+  private async reconcileNext(s: Session, titleId: string, c: { topId: string; tmdb: number; season: number; episode: number; jfNext?: { id: string; season: number; episode: number } }, jfNext: PlaybackSession['next']): Promise<PlaybackSession['next']> {
+    if (!this.cs || !c.tmdb) return jfNext;
+    const cs = this.cs;
+    const d = await cs.tv(c.tmdb, s.seerrUserId).catch(() => null);
+    if (!d) return jfNext;
+    const r = await resolveNext(
+      { season: c.season, episode: c.episode },
+      (d.seasons ?? []).map((x) => ({ seasonNumber: x.seasonNumber, episodeCount: (x as { episodeCount?: number }).episodeCount })),
+      (n) => cs.season(c.tmdb, n, s.seerrUserId).then((sd) => (sd.episodes ?? []).map((e) => ({ episodeNumber: e.episodeNumber, airDate: e.airDate, name: e.name, stillPath: e.stillPath }))).catch(() => null),
+      Date.now(),
+    );
+    if (!r || r.kind !== 'episode') {
+      // finale / unaired / special: when Jellyfin has a LATER real file (an extra), that stays; the pre-warm only ever fetches aired episodes
+      return jfNext;
+    }
+    if (c.jfNext && c.jfNext.season === r.season && c.jfNext.episode === r.episode) return jfNext;
+    const label = `S${r.season} · E${r.episode}  ${r.name}`;
+    const onNas = await this.jf.episodeBySE(s.token, s.userId, c.topId, r.season, r.episode).catch(() => undefined);
+    if (onNas?.Id) return { titleId, episodeId: `jfep-${onNas.Id}`, label, still: jfImg(onNas.Id, 'Primary', onNas.ImageTags?.Primary, 640) ?? tmdbImg('w500', r.stillPath) ?? { kind: 'proc', seed: onNas.Id, label, variant: 'still' } };
+    return { titleId, episodeId: `tmdbep-${c.tmdb}-${r.season}-${r.episode}`, label, still: tmdbImg('w500', r.stillPath) ?? { kind: 'proc', seed: `${c.tmdb}-${r.season}-${r.episode}`, label, variant: 'still' } };
   }
 
   /** Up Next / Continue / next episodes / My List of every recently active profile → head store candidates */

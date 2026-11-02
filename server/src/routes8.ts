@@ -24,6 +24,7 @@ import { HttpError } from './errors';
 import { lastAudit, runCatalogAudit } from './catalog-audit';
 import { MaintainerrClient } from './maintainerr';
 import { fromJellyfin, parseTitleId } from './map';
+import { PrepareTracker } from './prepare-track';
 import { SportarrClient, mergeSports, sportsFromSportarr } from './sportarr';
 import { allowedPushEndpoint, loadVapid, sendPush, type PushSubscriptionJson, type VapidKeys } from './webpush';
 
@@ -150,6 +151,8 @@ export interface Round8 {
   status(s: Session, titleId: string, lane: Lane, heal?: boolean): Promise<StatusResponse>;
   /** one episode's status with the same Sonarr detail (a failed copy, the next attempt, the real download %) */
   episodeStatus(s: Session, titleId: string, episodeId: string, lane: Lane): Promise<StatusResponse>;
+  /** a request just went out for this title / episode: start the Preparing clock now */
+  trackStart(titleId: string, lane: Lane, episodeId?: string): void;
   rate(s: Session, titleId: string, rating: Rating | null): Promise<void>;
   title(s: Session, t: TitleDetail): TitleDetail;
   home(s: Session, h: HomeData): Promise<HomeData>;
@@ -201,12 +204,19 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
       timers.delete(key);
     }
   };
+  // the Preparing screen's memory: one start time, only-forward steps and a typical-time estimate per title / episode (prepare-track.ts)
+  const tracker = new PrepareTracker({
+    load: () => { try { return JSON.parse(catalog.state.kvAll('prepare-times')[0]?.value ?? '{}') as Record<string, number[]>; } catch { return {}; } },
+    save: (h) => { try { catalog.state.kvPut('prepare-times', 'history', JSON.stringify(h)); } catch { /* best effort */ } },
+  });
+  const trackKey = (titleId: string, lane: Lane, episodeId?: string) => `${titleId}|${lane}|${episodeId ?? ''}`;
+  const track = (r: StatusResponse, titleId: string, lane: Lane, episodeId?: string): StatusResponse => ({ ...r, event: tracker.observe(trackKey(titleId, lane, episodeId), episodeId || titleId.includes('tv') ? 'episode' : 'movie', r.event) });
   const status = async (s: Session, titleId: string, lane: Lane, heal = false): Promise<StatusResponse> => {
     const r = await overlay(await catalog.status(s, titleId, lane, heal), titleId, lane);
     observe(titleId, lane, r);
-    return r;
+    return track(r, titleId, lane);
   };
-  const episodeStatus = async (s: Session, titleId: string, episodeId: string, lane: Lane): Promise<StatusResponse> => overlay(await catalog.episodeStatus(s, titleId, episodeId, lane), titleId, lane);
+  const episodeStatus = async (s: Session, titleId: string, episodeId: string, lane: Lane): Promise<StatusResponse> => track(await overlay(await catalog.episodeStatus(s, titleId, episodeId, lane), titleId, lane), titleId, lane, episodeId);
 
   // ntfy mirror (same NTFY_* settings the watchdog uses): a phone push for "ready" / "failed" even when no browser is subscribed
   const ntfyUrl = (env.NTFY_URL || 'https://ntfy.sh').replace(/\/+$/, '');
@@ -401,6 +411,7 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     arr,
     status,
     episodeStatus,
+    trackStart: (titleId, lane, episodeId) => tracker.start(trackKey(titleId, lane, episodeId)),
     async rate(s, titleId, rating) {
       // Jellyfin keeps the rating of anything on the NAS (likes); everything else — and a copy of everything — lives here
       await catalog.rate(s, titleId, rating);

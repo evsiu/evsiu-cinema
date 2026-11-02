@@ -48,7 +48,7 @@ describe('a studio page never fills its series with plain popular TV', () => {
   it('natgeo: series discover only through a network', async () => {
     const asked: { kind: string; network?: number }[] = [];
     const be = { discover: async (q: { kind: string; network?: number }) => { asked.push(q); return []; }, company: async () => 1, keyword: async () => 1, seed: async () => ({ network: 43 }) } as never;
-    await planCollection('natgeo', be, { now: new Date('2026-11-01T12:00:00Z') } as never).catch(() => null);
+    await planCollection(be, 'natgeo', { now: new Date('2026-11-01T12:00:00Z') } as never).catch(() => null);
     for (const q of asked.filter((x) => x.kind === 'tv')) expect(q.network).toBe(43);
   });
 });

@@ -815,6 +815,12 @@ export interface PrepareEvent {
   /** real download numbers from Radarr / Sonarr's queue (only while a release is actually loading): total size and what is left */
   sizeBytes?: number;
   leftBytes?: number;
+  /** the server's memory of this preparation (server/src/prepare-track.ts): survives leaving and coming back, only moves forward */
+  elapsedMs?: number;
+  reachedMs?: Partial<Record<PrepareStep, number>>;
+  /** what this usually takes here, in seconds (median of finished ones, else a default) */
+  typicalSec?: number;
+  typicalFrom?: 'history' | 'default';
 }
 
 /** the honest state of a request inside Radarr/Sonarr (queue + history + search command + health) */

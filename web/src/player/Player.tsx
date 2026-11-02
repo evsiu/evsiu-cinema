@@ -998,13 +998,20 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     sessionAt.current = Date.now();
     const t0 = Date.now();
     const names = ['loadstart', 'loadedmetadata', 'canplay', 'playing', 'waiting', 'stalled', 'seeking', 'seeked', 'pause', 'play', 'ratechange', 'emptied', 'suspend', 'error'];
+    // a jump: tell the NAS right away where playback is now (not at the next 10 s report), so its read-ahead moves there
+    let seekTimer: ReturnType<typeof setTimeout> | undefined;
     const on = (e: Event) => {
+      if (e.type === 'seeked' && started.current) {
+        clearTimeout(seekTimer);
+        seekTimer = setTimeout(() => report('progress'), 700);
+      }
       if (e.type === 'waiting' || e.type === 'stalled' || e.type === 'seeking' || e.type === 'seeked' || e.type === 'emptied' || e.type === 'loadstart') lastStall.current = Date.now();
       trace.current.push(`${((Date.now() - t0) / 1000).toFixed(1)} ${e.type} t=${v.currentTime.toFixed(1)} rs=${v.readyState}${v.paused ? ' P' : ''}`);
       if (trace.current.length > 24) trace.current.shift();
     };
     for (const n of names) v.addEventListener(n, on);
     return () => {
+      clearTimeout(seekTimer);
       for (const n of names) v.removeEventListener(n, on);
     };
   }, [session]);

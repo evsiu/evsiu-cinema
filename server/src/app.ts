@@ -363,6 +363,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     catalog.sessions.touch(s);
     s.ip = ip(req);
     s.remote = networkOf(s.ip, cfg.lanCidrs) !== 'lan';
+    if (!lastLive && !liveWarmQueued) { liveWarmQueued = true; setTimeout(() => warmLive(s), 3_000).unref(); }   // first request after a restart (sessions survive it): warm Live too
     return s;
   };
   /**
@@ -413,6 +414,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       catalog.scheduleHeads();
       // build this profile's Home while the app switches screens (the Home request then shares it)
       catalog.precomputeHome(s);
+      warmLive(s);
       return { session: s.id, profile: s.profile };
     } catch (e) {
       if (e instanceof HttpError && e.status === 401) {
@@ -572,6 +574,13 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   // The first guide after a quiet spell cost ~7 s (Jellyfin builds it from channels + programmes). While someone has used Live
   // in the last 3 hours the guide is rebuilt in the background just before its cache lapses, so opening Live is instant.
   let lastLive: { s: Session; hours: number; at: number } | null = null;
+  let liveWarmQueued = false;
+  /** build the guide in the background (sign-in, or the first request after a restart): opening Live is then instant instead of ~7 s */
+  const warmLive = (s: Session): void => {
+    if (cfg.mode !== 'live' || s.profile.isKids) return;
+    lastLive = { s, hours: 36, at: Date.now() };
+    void catalog.live(s, 36).catch(() => undefined);
+  };
   const liveKeep = setInterval(() => {
     if (lastLive && Date.now() - lastLive.at < 3 * 3600_000) void catalog.live(lastLive.s, lastLive.hours).catch(() => undefined);
   }, 25_000);
@@ -617,7 +626,10 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     await catalog.clearContinue(session(req), req.params.id);
     return reply.code(204).send();
   });
-  app.post<{ Body: RequestBody }>(API.request, async (req) => catalog.request(session(req), req.body.titleId, req.body.seasons, req.body.lane, req.body.episodeId));
+  app.post<{ Body: RequestBody }>(API.request, async (req) => {
+    r8?.trackStart(req.body.titleId, req.body.lane === 'best' ? 'best' : 'now', req.body.episodeId);
+    return catalog.request(session(req), req.body.titleId, req.body.seasons, req.body.lane, req.body.episodeId);
+  });
   app.get<{ Params: { id: string }; Querystring: { lane?: Lane; episode?: string; heal?: string } }>('/api/status/:id', async (req) => {
     const s = session(req);
     const lane = req.query.lane === 'best' ? 'best' : 'now';

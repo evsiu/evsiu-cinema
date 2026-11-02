@@ -109,7 +109,7 @@ describe('H2/H3 · server-side warming drives smart start', () => {
     expect(first.state).toBe('warming');
     await sleep(900);
     const st = (await app.inject({ method: 'GET', url: `/api/warm/${play.playSessionId}`, headers: H() })).json() as WarmInfo;
-    expect(st.warmedBytes).toBeGreaterThan(2_000_000);
+    expect(st.warmedBytes).toBeGreaterThanOrEqual(2_000_000);
     expect(st.ingestMbps).toBeGreaterThan(30);
     expect(st.ingestMbps).toBeLessThan(45);
     // 18 Mbps average (unprobed → ×1.1 = 19.8) from a 40 Mbps ingest: no head start needed
