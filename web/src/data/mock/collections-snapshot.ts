@@ -887,6 +887,21 @@ s;Trailer Park Boys;2001;TV-MA;25;Comedy;en
 s;Anne with an E;2017;TV-PG;45;Drama/Family;en;nf
 s;Kim's Convenience;2016;TV-PG;22;Comedy;en;nf
 s;Orphan Black;2013;TV-MA;45;Sci-Fi/Drama/Thriller;en
+m;Sholay;1975;;204;Action/Adventure;hi
+m;Barfi!;2012;;151;Comedy/Romance;hi
+m;Queen;2013;;146;Comedy/Drama;hi
+m;Kal Ho Naa Ho;2003;;186;Drama/Romance;hi
+m;Lagaan;2001;;224;Drama;hi
+m;Yeh Jawaani Hai Deewani;2013;;160;Romance/Comedy;hi
+m;The Message;1976;PG;178;Drama/History;en
+m;Lion of the Desert;1981;PG;173;War/Drama;en
+m;Capernaum;2018;R;126;Drama;ar
+m;Theeb;2014;;100;Drama/Adventure;ar
+m;Yomeddine;2018;;97;Drama;ar
+m;Tokyo Story;1953;;136;Drama;ja
+m;Departures;2008;PG-13;130;Drama;ja
+s;Shogun;2024;TV-MA;60;Drama/History;en
+s;Midnight Diner;2009;;25;Drama;ja
 `;
 
 const LISTS = `
@@ -1109,6 +1124,9 @@ cartoon-network: Adventure Time | Steven Universe | Dexter's Laboratory | Courag
 dia-de-muertos: Coco | The Book of Life | Frida | Like Water for Chocolate | Spectre | Roma | Pan's Labyrinth | Amores Perros | Y Tu Mamá También
 bastille-day: Amélie | Midnight in Paris | The Intouchables | Les Misérables | Amour | La Haine | Ratatouille | Lupin | Call My Agent!
 canada-day: Scott Pilgrim vs. the World | Room | Incendies | Goon | The Sweet Hereafter | Schitt's Creek | Letterkenny | Trailer Park Boys | Anne with an E | Kim's Convenience | Orphan Black
+holi: Yeh Jawaani Hai Deewani | Sholay | Dilwale Dulhania Le Jayenge | Lagaan | Zindagi Na Milegi Dobara | Kal Ho Naa Ho | Barfi! | Queen | 3 Idiots | Dangal
+eid-al-adha: The Message | Lion of the Desert | Yomeddine | Wadjda | Capernaum | Theeb | Ramy
+golden-week: Spirited Away | My Neighbor Totoro | Seven Samurai | Your Name. | Tokyo Story | Departures | Shoplifters | Drive My Car | Godzilla Minus One | Perfect Days | Kiki's Delivery Service | Princess Mononoke | Midnight Diner | Shogun
 `;
 
 export type SnapshotRow = readonly [kind: 'm' | 's', title: string, year: number, cert: string, runtime: number, genres: string, lang: string, flags?: string];
