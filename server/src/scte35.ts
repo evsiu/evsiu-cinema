@@ -125,9 +125,9 @@ export function parseSpliceInfo(sec: Uint8Array): SpliceEvent[] {
           const programSeg = b.read(1);
           const durFlag = b.read(1);
           const notRestricted = b.read(1);
-          b.skip(5);
-          if (!notRestricted) b.skip(8);
-          if (!programSeg) { const n = b.read(8); for (let i = 0; i < n; i++) b.skip(8 + 8 + 33); }
+          b.skip(5); // delivery flags (web / regional blackout / archive / device restrictions) or 5 reserved bits: five bits either way
+          void notRestricted;
+          if (!programSeg) { const n = b.read(8); for (let i = 0; i < n; i++) b.skip(8 + 7 + 33); } // component_tag, reserved(7), pts_offset(33)
           let d: number | undefined;
           if (durFlag) d = b.read(40) / 90000;
           b.skip(8); // upid_type

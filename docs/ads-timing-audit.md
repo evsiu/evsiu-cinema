@@ -1,0 +1,70 @@
+# Ad timing precision audit
+
+Scope: `shared/ad-breaks.ts`, `web/src/player/Player.tsx` (ads section), `web/src/player/AdBreak.tsx`, `web/src/player/ads.ts`,
+`server/src/adtrack.ts`, `server/src/scte35.ts`, `server/src/livehls.ts` (`tagSegments`, `markAdSegments`).
+
+## 1. How break positions are chosen
+
+### VOD (films, episodes)
+- Pre-roll: `settings.adsPre` ads before the picture starts (`adHold` keeps the video paused).
+- Mid-rolls: `planBreaks()` once per `dur` change. Target every `everyMin` minutes (setting, or `suggestEveryMin`: 8 / 12 / 25 min by running time).
+  Each target is moved onto the nearest seam (chapter start or `Commercial` segment start) within `min(240 s, every/3)`; never in the
+  first 5 or last 5 minutes, never before an Outro minus 30 s; points inside Intro/Recap/Outro/Preview (+-2 s) move to `endSec + 3`;
+  points closer than 60 % of the spacing to the previous one are dropped. Values are rounded to whole seconds.
+- Trigger: a 500 ms `setInterval` compares `video.currentTime` with the plan (`dueBreak`, 8 s window). A point passed by more than
+  8 s counts as taken (a seek past it skips it).
+
+### Live
+- Channel-marked breaks: hls.js `FRAG_CHANGED` hands the playing fragment's tag list to `cueFromTags` (CUE-OUT, CUE-OUT-CONT,
+  CUE-IN, DATERANGE SCTE35-OUT/IN, relay tag `EXT-X-EVSIU-AD`). So the cover starts when the first ad fragment *starts playing*, not
+  when it is loaded.
+- Channels with SCTE-35 only in the TS: `AdTracker.mark()` reads each segment once, follows out/in across the window and tags ad
+  segments `EXT-X-EVSIU-AD`. Pluto-style stitched ads are tagged by URL pattern (`markAdSegments`).
+- Channels with no markers: a clock break (`liveBreakDue`) on the first quarter-hour mark after `everyMin`, window 25 s, one ad.
+
+## 2. What happens at the end of a break
+
+| Case | Behaviour |
+|---|---|
+| VOD / pre-roll | Main video is paused (`v.pause()`) at the trigger; `resumeMain()` calls `play()` from the same `currentTime`. No seek, so **no overlap and no skipped content**. |
+| Live, channel-marked | Main video keeps playing muted, hidden on TV. Cover ends on CUE-IN, on the first non-ad fragment (`frag` mode), or after announced length + 4 s. Content resumes exactly at the segment edge, nothing is skipped (the live picture never paused). |
+| Live, clock break (`mid`) | Treated like VOD: the live video is **paused** for the ad and resumed from the paused point. |
+
+## 3. Defects
+
+### Fixed in this change (with tests in `tests/unit/ads-timing.test.ts`)
+1. **Pre-roll repeated after every audio/subtitle switch and every recovery.** Each `startPlayback` creates a new `playSessionId`, and
+   `VideoPlayer` is keyed on it, so `preDone` (a ref inside it) was reset. `takenBreaks` was reset the same way, so a session that
+   resumed within 8 s after a taken mid-roll point showed that break a second time. Now `AdMemory` lives in `PlayerPage` and is passed
+   down; keyed by item id so the next episode starts clean.
+2. **SCTE-35 segmentation_descriptor misparsed whenever `delivery_not_restricted_flag = 0`.** The parser skipped an extra 8 bits, so
+   `segmentation_duration`, UPID and `segmentation_type_id` were read from the wrong offset: breaks were missed or got a wrong length.
+   The five delivery bits are present in both flag states.
+3. **SCTE-35 component loop skipped 49 bits per component instead of 48** (`component_tag` 8, reserved 7, `pts_offset` 33).
+4. **`planBreaks` could land inside the next blocked stretch.** After moving a point out of a Recap it was not re-checked against an
+   Intro that starts right behind it (ad inside the intro). Now it clears consecutive blocks.
+5. **Failing ad files spun forever in a live break** (`count 0` appends a new ad on every `onError`, and each new ad prefetches the
+   next). `AdBreak` now gives up after three consecutive failures. (Not unit-tested: component behaviour; covered by tsc/lint only.)
+
+### Open (not fixed; need a design decision or real stream data)
+1. **SCTE-35 `pts_time` / `pts_adjustment` are ignored.** `AdTracker` puts the break at the segment that *contains the message*.
+   Cue messages normally precede the splice point by several seconds, so the ad cover can start 1-2 segments early and show less of the
+   content than intended. Fix needs the segment's PTS (from the TS PES header) compared to `pts_time + pts_adjustment`.
+2. **Whole-segment granularity at the end.** With a announced length, the break ends when `left <= 0.5` at a segment boundary, so with
+   10 s segments a 15 s break covers 20 s (up to one segment minus 0.5 s of real content is covered). Inherent to segment-level
+   tagging unless the player seeks inside the segment.
+3. **VOD break starts up to ~0.5 s (poll) late, plus rounding.** The 500 ms interval fires after `currentTime >= p`; plan values are
+   `Math.round`ed (a chapter at 600.6 becomes 601). The picture is paused a fraction past the seam, never before it.
+4. **Seek just past a point (within 8 s) triggers the break** instead of counting it as skipped, contradicting the code comment.
+   `dueBreak` has no notion of "jumped" vs "played through"; would need the previous tick's time.
+5. **A 3 s+ main-thread stall on a TV can push playback > 8 s past a point** and silently drop that break.
+6. **Clock-based live break pauses the live video**, so each break moves the viewer further behind the live edge (hls.js may then
+   jump to the edge and cut content). Channel-marked breaks do not have this problem. Option: mute and hide instead of pausing.
+7. **Live break can outlive the channel's break if the ad list is cold.** `startBreak` awaits `getAds()` once; if the CUE-IN arrives
+   before it resolves, `setAdStop(true)` is reset by `setAdStop(false)` and the ad plays until the length timer. Rare (needs a
+   multi-second `/api/ads`).
+8. **`AdTracker` can store a wrong "enter" state** for a segment when the read budget (5 s, 4 parallel) ran out and an unread
+   segment's events were missing while later segments were already recorded. Self-heals when the segment slides out; only visible
+   with slow origins.
+9. **`ads=1` playlist rewrite and the player's `FRAG_CHANGED` cover both depend on hls.js**; Safari's native player never covers
+   channel breaks (documented in `hls.ts`).

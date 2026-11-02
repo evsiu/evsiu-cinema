@@ -53,6 +53,7 @@ import { envNum, Snapshots, withTimeout, type SnapshotValue } from './speed';
 import { EpisodeGetter, episodeGetConfigFromEnv, parseTmdbEpisode, type EpisodeState } from './episodeget';
 import { arrStatusConfigFromEnv } from './arrstatus';
 import { ArrTruth } from './arrtruth';
+import { Researcher, researchConfigFromEnv } from './research';
 import { access, lstat, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withMeta } from './profiles';
@@ -221,6 +222,7 @@ export class LiveCatalog {
     // round 9: Preparing / Requested checked against what Radarr / Sonarr really do (≤ 30 s old)
     this.truth = new ArrTruth({ radarr: cfg.keepTag.radarr, sonarr: cfg.keepTag.sonarr }, fetchImpl, envNum(process.env, 'ARR_TRUTH_SEC', 30) * 1000);
     this.truth.onChange = (keys) => this.onTruthChange(keys);
+    this.researcher = new Researcher(researchConfigFromEnv(process.env, cfg.keepTag.radarr, cfg.keepTag.sonarr), fetchImpl);
     this.findable = new Findable(process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY ? { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY } : undefined, fetchImpl, 8, Date.now, { load: () => (this.state.kvPrune('findable', Date.now() - 86_400_000), this.state.kvAll('findable')), save: (k, v, at) => this.state.kvPut('findable', k, v, at) });
     for (const r of this.state.kvAll('seerrUser')) this.seerrUsers.set(r.key, r.value === '' ? undefined : Number(r.value));
     this.homeSnaps = new Snapshots<HomeData>((key) => this.buildHome(key), { freshMs: this.speed.homeFreshMs, maxStaleMs: this.speed.homeMaxStaleMs, retryMs: 1500, retries: 8 });
@@ -238,6 +240,8 @@ export class LiveCatalog {
   private snapSessions = new Map<string, Session>();
   /** round 9: the arrs' word on what is really being fetched */
   readonly truth: ArrTruth;
+  /** asks the arr to search again for a title that sits in "Searching" while its page polls (rate limited, Usenet only) */
+  readonly researcher: Researcher;
   /** round 9: one episode at a time through Sonarr (never a whole season unless asked for) */
   readonly episodes: EpisodeGetter;
   /** extra Home rows computed alongside (round 8: Leaving Soon from Maintainerr) */
@@ -1359,6 +1363,8 @@ export class LiveCatalog {
       }
     }
     if (availability !== seerrSays) return { titleId, availability, event: { step: 'failed', progress: 0, message: `${arrName} isn’t fetching this one right now · it’s back to Get` }, jellyfinId: jfId };
+    // stuck in Searching while the page polls: ask the arr's indexers again (at most every 10 min, a few tries a day)
+    if (availability.state === 'preparing' && !jfId && !downloading && lane === 'now') void (pid.kind === 'movie' ? this.researcher.movie(pid.tmdbId) : this.researcher.show(pid.tmdbId)).catch(() => undefined);
     return { titleId, availability, event: prepareEventFrom(availability, !!d?.mediaInfo?.downloadStatus?.length), jellyfinId: jfId };
   }
 
@@ -2399,7 +2405,10 @@ export class LiveCatalog {
       if (it?.Id) return { titleId, availability: { state: 'ready' }, event: { step: 'ready', progress: 1, message: 'Ready' }, jellyfinId: seriesId };
     }
     const tvdb = await this.tvdbFor(s, ep.tmdb);
-    const st = tvdb && this.episodes.enabled ? (await this.episodes.episodeStates(tvdb, lane).catch(() => null))?.get(`${ep.season}:${ep.episode}`)?.state : undefined;
+    const got = tvdb && this.episodes.enabled ? (await this.episodes.episodeStates(tvdb, lane).catch(() => null))?.get(`${ep.season}:${ep.episode}`) : undefined;
+    const st = got?.state;
+    // sitting in Searching while the page polls: search this one episode again (rate limited, Usenet only)
+    if (st === 'searching' && got && lane === 'now') void this.researcher.episodes(got.ep.seriesId, [got.ep.id]).catch(() => undefined);
     // a file Sonarr imported that Jellyfin hasn't scanned yet: scan now
     if (st === 'importing') void this.triggerScan('tv');
     const availability = episodeAvailability(st, { state: 'ondemand' });

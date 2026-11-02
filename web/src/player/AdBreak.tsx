@@ -38,8 +38,11 @@ export function AdBreak({ ads, count, skippable, stop, until, kind, onDone, geo,
     setMs(0);
     el.currentTime = 0;
     el.volume = AD_VOLUME;
-    void el.play().catch(() => { el.muted = true; setMuted(true); void el.play().catch(() => next()); });
+    void el.play().catch(() => { el.muted = true; setMuted(true); void el.play().catch(() => failed()); });
   }, [cur?.id, i]); // eslint-disable-line react-hooks/exhaustive-deps
+  // an ad that cannot play (codec, 404) must not spin: a live break keeps appending ads, so after three failures in a row it gives up
+  const errs = useRef(0);
+  const failed = () => { errs.current++; if (errs.current >= 3) finish(); else next(); };
   const next = () => {
     if (count === 0) { setQueue((q) => [...q, ...pickAds(ads, 1, q[q.length - 1]?.id)]); setI((x) => x + 1); return; }
     if (i + 1 >= queue.length) finish();
@@ -104,9 +107,9 @@ export function AdBreak({ ads, count, skippable, stop, until, kind, onDone, geo,
             playsInline
             autoPlay
             muted={muted}
-            onTimeUpdate={(e) => { const t = e.currentTarget; setLeft(Math.max(0, (t.duration || 0) - t.currentTime)); setMs(t.currentTime * 1000); }}
+            onTimeUpdate={(e) => { const t = e.currentTarget; if (t.currentTime > 0) errs.current = 0; setLeft(Math.max(0, (t.duration || 0) - t.currentTime)); setMs(t.currentTime * 1000); }}
             onEnded={next}
-            onError={next}
+            onError={failed}
             data-testid="ad-video"
           />
         )}
