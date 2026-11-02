@@ -1094,6 +1094,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   // cable-style feeds: SCTE-35 inside the TS segments (read only for plays whose client asked for ad covering: `?ads=1` on the playlist link)
   const adTrack = new AdTracker((u) => segCache.get(u).then((h) => (h ? new Uint8Array(h.buf) : null)));
   const adsWanted = new Set<string>();
+  const liveUpgrade = new Map<string, { ok: number; at: number; busy: boolean }>();
   const liveRelay = async (req: FastifyRequest<{ Params: { tok: string; u: string } }>, reply: FastifyReply) => {
     const pt = catalog.playTokens.get(req.params.tok, true);
     const s = pt ? catalog.sessions.get(pt.sid) : undefined;
@@ -1122,6 +1123,27 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (isMain && (req.query as { ads?: string })?.ads === '1') { adsWanted.add(req.params.tok); if (adsWanted.size > 2000) adsWanted.delete(adsWanted.values().next().value as string); }
     let up: Response | undefined;
     if (isMain) {
+      // a stream that failed over to a lower one keeps trying to get back to the best: every 20 s the best is asked for its playlist
+      // in the background; after 3 good answers in a row (about a minute of a steady origin) the play moves back to it
+      const chosen = catalog.liveChosen.get(req.params.tok);
+      if (chosen && chosen !== pt.liveUrl) {
+        const pr = liveUpgrade.get(req.params.tok) ?? { ok: 0, at: 0, busy: false };
+        if (!pr.busy && Date.now() - pr.at >= 20_000) {
+          pr.busy = true;
+          pr.at = Date.now();
+          liveUpgrade.set(req.params.tok, pr);
+          const best = allowedUpstream(pt.liveUrl);
+          void (best ? get(best, 3_500) : Promise.reject(new Error('not allowed')))
+            .then(async (r) => {
+              const ok = r.ok && looksLikePlaylist(r.headers.get('content-type'), await r.text().catch(() => ''));
+              pr.ok = ok ? pr.ok + 1 : 0;
+              if (pr.ok >= 3) { catalog.liveChosen.delete(req.params.tok); liveUpgrade.delete(req.params.tok); }
+            })
+            .catch(() => { pr.ok = 0; })
+            .finally(() => { pr.busy = false; });
+          if (liveUpgrade.size > 500) liveUpgrade.delete(liveUpgrade.keys().next().value as string);
+        }
+      }
       const order = [catalog.liveChosen.get(req.params.tok) ?? pt.liveUrl, ...(catalog.liveAlts?.(pt.liveName ?? '') ?? [])].filter((u, i, a) => a.indexOf(u) === i);
       for (const cand of order) {
         const cu = allowedUpstream(cand);

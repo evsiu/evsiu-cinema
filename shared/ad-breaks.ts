@@ -41,3 +41,30 @@ export function dueBreak(plan: readonly number[], taken: ReadonlySet<number>, no
   const due = plan.find((p) => !taken.has(p) && now >= p && now <= p + window);
   return { due, passed };
 }
+
+/**
+ * "Automatic" spacing from the running time. Broadcast and streaming TV cut a half-hour show into acts of about 7-9 minutes, an
+ * hour-long drama into acts of 10-14, and a film is broken (if at all) about every 25 minutes at a scene seam. planBreaks then moves
+ * each point onto the nearest chapter / commercial marker within a third of the spacing, and keeps it out of intros, recaps, credits,
+ * the first five minutes and the last five.
+ */
+export function suggestEveryMin(durationSec: number): number {
+  const m = durationSec / 60;
+  if (m < 35) return 8;
+  if (m < 75) return 12;
+  return 25;
+}
+
+/**
+ * A live channel without ad markers: break points follow the clock the way a broadcaster's do. Pods sit on the quarter hours (the
+ * hour, the half hour, the segments in between), so a break is due at the first quarter-hour mark after `everyMin` has passed since
+ * the last one (or since you tuned in), and for 25 seconds from that mark; never in the first minute after tuning in.
+ */
+export function liveBreakDue(nowMs: number, sinceMs: number, everyMin: number, windowSec = 25): boolean {
+  if (!(everyMin > 0) || nowMs - sinceMs < Math.max(60_000, everyMin * 60_000 - 5 * 60_000)) return false;
+  const q = 15 * 60_000;
+  const mark = Math.floor(nowMs / q) * q;
+  if (nowMs - mark > windowSec * 1000) return false;
+  // the mark itself must come after the full interval (minus the 5 minutes a quarter-hour snap can borrow)
+  return mark - sinceMs >= everyMin * 60_000 - q / 2;
+}

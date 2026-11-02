@@ -2,7 +2,8 @@ import { useMediaSession } from './mediaSession';
 import { AdBreak } from './AdBreak';
 import { bestAudio, type AudioRendition } from './audioPick';
 import { cueFromTags } from './ads';
-import { dueBreak, planBreaks } from '../../../shared/ad-breaks';
+import { AdSampler, loadGeo, saveGeo, type AdGeo } from './adCover';
+import { dueBreak, liveBreakDue, planBreaks, suggestEveryMin } from '../../../shared/ad-breaks';
 import { effectivePrefs, ORIGINAL_AUDIO, withTitlePref } from '../../../shared/title-prefs';
 import { lang2, lang3 } from '../../../shared/quality/audio';
 import type Hls from 'hls.js';
@@ -1081,7 +1082,9 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   // ---- Enhance Dialogue / Reduce Loud Sounds ----
   useEffect(() => {
     if (!video.current || !fxAvail.ok || useAvPlay) return;
-    if (!applyAudioFx(video.current, fx) && (fx.dialogue || fx.night)) toast('Audio effects aren’t available in this browser');
+    // live channels are mastered quieter than films and the TV's own volume is fixed by the remote: a TV gets a boost on live (about +4.5 dB)
+    const boost = session.live && document.documentElement.classList.contains('layout-tv') ? 1.7 : 1;
+    if (!applyAudioFx(video.current, { ...fx, boost }) && (fx.dialogue || fx.night)) toast('Audio effects aren’t available in this browser');
   }, [fx, fxAvail.ok]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- progress reporting: start, every 10 s, pause, stop ----
@@ -1479,6 +1482,9 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   const adHold = useRef(false); // a break that stops the picture (VOD / pre-roll): the main video stays paused until it ends
   const adList = useRef<AdInfo[] | null>(null);
   const adMuted = useRef<boolean | null>(null);
+  // where a channel's own ad window is and which of its marks stay on top (found from the picture; remembered per channel)
+  const sampler = useRef<AdSampler | null>(null);
+  const [adGeo, setAdGeo] = useState<AdGeo | null>(null);
   const adsOn = !!settings.ads && !session.preview;
   setAdsNeedHlsJs(adsOn && !!settings.adsOverLive && !!session.live);
   const startBreak = async (kind: Brk['kind'], count: number) => {
@@ -1499,9 +1505,20 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
       v?.pause();
     }
     setAdBreak({ kind, count });
+    if (kind === 'live' && sampler.current) {
+      const key = session.itemId;
+      setAdGeo(loadGeo(key));
+      void sampler.current.measure().then((g) => {
+        if (!g || !adBreakRef.current || !mounted.current) return;
+        setAdGeo(g);
+        saveGeo(key, g);
+      });
+    }
   };
   const endBreak = () => {
     adBreakRef.current = false;
+    setAdGeo(null);
+    sampler.current?.startRing();
     adHold.current = false;
     setAdBreak(null);
     void resumeMain();
@@ -1525,6 +1542,12 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     if (was !== null && was !== v.muted) { try { v.muted = was; } catch { /* stays as it is */ } }
     if (v.paused) { setControls(true); toast('Tap play to continue', 'ok'); }
   };
+  useEffect(() => {
+    if (!adsOn || !settings.adsOverLive || !session.live || useAvPlay) return;
+    const sm = (sampler.current = new AdSampler(() => video.current));
+    sm.startRing();
+    return () => { sm.stopRing(); sampler.current = null; };
+  }, [adsOn, session.live, session.itemId, useAvPlay]); // eslint-disable-line react-hooks/exhaustive-deps
   // pre-roll: once per title / episode / channel (a recovery's fresh session keeps the same item and does not repeat it)
   const preDone = useRef('');
   useEffect(() => {
@@ -1540,20 +1563,24 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   }, [session.itemId, adsOn]); // eslint-disable-line react-hooks/exhaustive-deps
   // breaks every N minutes: a live channel by the clock; a show or film at planned seams (chapters, commercial markers), never in
   // an intro or the credits (shared/ad-breaks.ts). Seeking past a point counts it as taken, so nothing replays after a skip.
-  const watchedSec = useRef(0);
   const takenBreaks = useRef(new Set<number>());
+  const lastBreakAt = useRef(Date.now()); // live: when you tuned in / the last break ended
+  const cueSeenAt = useRef(0); // live: the last time the channel marked one of its own breaks
+  /** minutes between breaks: the setting, or ("Automatic") by running time; a live channel has no length, so 12 */
+  const everyMinutes = (settings.adsEvery ?? 0) < 0 ? (session.live ? 12 : suggestEveryMin(dur || session.durationSec)) : (settings.adsEvery ?? 0);
   const breakPlan = useMemo(
-    () => (adsOn && (settings.adsEvery ?? 0) > 0 && !session.live ? planBreaks({ durationSec: dur || session.durationSec, everyMin: settings.adsEvery ?? 0, chapters: session.chapters, segments: session.segments }) : []),
-    [adsOn, settings.adsEvery, session.live, dur, session.durationSec, session.chapters, session.segments],
+    () => (adsOn && everyMinutes > 0 && !session.live ? planBreaks({ durationSec: dur || session.durationSec, everyMin: everyMinutes, chapters: session.chapters, segments: session.segments }) : []),
+    [adsOn, everyMinutes, session.live, dur, session.durationSec, session.chapters, session.segments],
   );
   useEffect(() => {
-    const every = (settings.adsEvery ?? 0) * 60;
-    if (!adsOn || every <= 0) return;
+    if (!adsOn || everyMinutes <= 0) return;
+    lastBreakAt.current = Date.now();
     const id = setInterval(() => {
       if (!playingRef.current || adBreakRef.current) return;
       if (session.live) {
-        watchedSec.current += 1;
-        if (watchedSec.current >= every) { watchedSec.current = 0; void startBreak('mid', 1); }
+        // a channel that marks its own breaks is covered at those (below); the clock only drives channels that mark none
+        if (Date.now() - cueSeenAt.current < 40 * 60_000) return;
+        if (liveBreakDue(Date.now(), lastBreakAt.current, everyMinutes)) { lastBreakAt.current = Date.now(); void startBreak('mid', 1); }
         return;
       }
       const now = video.current?.currentTime ?? 0;
@@ -1562,7 +1589,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
       if (due !== undefined) { takenBreaks.current.add(due); void startBreak('mid', 1); }
     }, 500);
     return () => clearInterval(id);
-  }, [adsOn, settings.adsEvery, breakPlan, session.live]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [adsOn, everyMinutes, breakPlan, session.live]); // eslint-disable-line react-hooks/exhaustive-deps
   // the channel's own ad break (CUE-OUT … CUE-IN, SCTE-35 date ranges): covered until it ends
   // `mode` says what ends the break: 'tag' = a CUE-IN (or the announced length); 'frag' = the first segment that is no longer an ad
   // (the relay tags stitched-in ads, and CUE-OUT-CONT carries on every ad segment). Both cut exactly at the segment edge.
@@ -1572,6 +1599,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     if (!adsOn || !settings.adsOverLive || !session.live) return;
     const c = cueFromTags(tags);
     const inAd = !!(c.out || c.cont || c.ad);
+    if (inAd) cueSeenAt.current = Date.now();
     if (!cueOn.current) {
       if (!inAd) return;
       cueOn.current = c.ad || c.cont ? 'frag' : 'tag';
@@ -2000,7 +2028,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
         </video>
       )}
 
-      {adBreak && <AdBreak ads={adList.current ?? []} count={adBreak.count} skippable={adBreak.kind !== 'live'} stop={adStop} until={adUntil} kind={adBreak.kind} onDone={endBreak} />}
+      {adBreak && <AdBreak ads={adList.current ?? []} count={adBreak.count} skippable={adBreak.kind !== 'live'} stop={adStop} until={adUntil} kind={adBreak.kind} onDone={endBreak} geo={adGeo} main={video.current} />}
       {!shown && !useAvPlay && !resumePrompt && !holdPaused && !freeze && !adBreak && (
         <div className="vp-loading" aria-hidden="true"><GlassLoader size={72} label="Starting" /></div>
       )}

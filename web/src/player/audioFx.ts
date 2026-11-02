@@ -9,6 +9,8 @@
 export interface AudioFxState {
   dialogue: boolean;
   night: boolean;
+  /** make-up gain for quiet sources (live channels on a TV): >1 raises the level, with the compressor catching peaks */
+  boost?: number;
 }
 
 interface Graph {
@@ -47,19 +49,21 @@ function build(el: HTMLMediaElement): Graph | null {
 }
 
 export function applyAudioFx(el: HTMLMediaElement, s: AudioFxState): boolean {
-  if (!s.dialogue && !s.night && !graphs.has(el)) return true; // nothing to do, keep the native path
+  if (!s.dialogue && !s.night && !((s.boost ?? 1) > 1) && !graphs.has(el)) return true; // nothing to do, keep the native path
   const g = build(el);
   if (!g) return false;
   void g.ctx.resume().catch(() => {});
   g.hp.frequency.value = s.dialogue ? 90 : 10;
   g.peak.gain.value = s.dialogue ? 7 : 0;
   // night mode: strong compression with make-up gain; otherwise effectively off
-  g.comp.threshold.value = s.night ? -30 : 0;
-  g.comp.knee.value = s.night ? 12 : 0;
-  g.comp.ratio.value = s.night ? 10 : 1;
+  const boost = Math.max(1, s.boost ?? 1);
+  // boost without night mode: a gentle limiter (threshold -10 dB, 3:1) so the extra level never clips on a loud ad or a shout
+  g.comp.threshold.value = s.night ? -30 : boost > 1 ? -10 : 0;
+  g.comp.knee.value = s.night ? 12 : boost > 1 ? 8 : 0;
+  g.comp.ratio.value = s.night ? 10 : boost > 1 ? 3 : 1;
   g.comp.attack.value = 0.004;
   g.comp.release.value = 0.25;
-  g.gain.gain.value = s.night ? 1.6 : 1;
+  g.gain.gain.value = (s.night ? 1.6 : 1) * boost;
   (window as unknown as { __evsiuAudio?: unknown }).__evsiuAudio = {
     dialogue: s.dialogue,
     night: s.night,

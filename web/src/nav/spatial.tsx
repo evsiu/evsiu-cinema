@@ -19,6 +19,23 @@ export function initSpatialNav(): void {
     // more: Right from Get never reached Play, "H" on the search keyboard was unreachable.
     layoutAdapter: { measureLayout: async (component: { node: HTMLElement }) => ({ ...layoutRect(component.node), node: component.node }) } as never,
   });
+  // Held ↑/↓ moves one row per press that has landed. The engine measures layouts asynchronously, so a press that arrives before the
+  // previous one has moved focus is worked out from the old row: rows were skipped, or with the next row still unmounted focus ran
+  // straight up to the top bar. A vertical press now waits for the focus to change (at most 280 ms), and key repeats in between are dropped.
+  let vKey = '';
+  let vAt = 0;
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    const now = performance.now();
+    const cur = getCurrentFocusKey();
+    const settled = cur !== vKey || now - vAt > 280;
+    if (!settled || (e.repeat && now - vAt < 55)) {
+      if (e.repeat) { e.stopImmediatePropagation(); e.preventDefault(); return; }
+      if (now - vAt < 55) { e.stopImmediatePropagation(); return; }
+    }
+    vKey = cur;
+    vAt = now;
+  }, true);
   // Show focus rings only once a remote/keyboard is used; pointer/touch hides them again.
   const html = document.documentElement;
   const isTV = /Tizen|Web0S|SMART-TV|SmartTV|AFT|BRAVIA|evsiuCinemaTV/i.test(navigator.userAgent);
