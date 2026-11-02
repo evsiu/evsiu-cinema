@@ -102,3 +102,6 @@ html.layout-tv .sports-page .ld-grid > .ld-tile { width: 19rem; }
 
 /* a channel's mark on its own ground (ChannelLogo): the whole logo, centred, on a fill sampled from the logo's edge — never cropped, never a blank tile */
 .tl-tile.k-rec .tl-pic { filter: none; }
+/* a frame or poster over the channel mark: while it loads or if it fails, the mark underneath shows through */
+.tl-pic .tl-shot { background: transparent; }
+.tl-pic .tl-shot.art-loading, .tl-pic .tl-shot .art-loading, .tl-pic .tl-shot .art-empty { background: transparent; }

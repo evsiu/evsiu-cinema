@@ -112,9 +112,9 @@ export function analyzeRgba(data: ArrayLike<number>, width: number, height: numb
 const HUE_STEP = 30;
 const NEUTRAL_HUE = 220;
 
-/** [top, bottom] stops as HSL lightness; saturation stays low: a tint, never a colour */
-const DARK_STOPS = { l1: 0.15, l2: 0.08, s: 0.14 } as const;
-const LIGHT_STOPS = { l1: 0.93, l2: 0.86, s: 0.16 } as const;
+/** [top, bottom] stops as HSL lightness; saturation is kept almost neutral (5%): charcoal or soft grey with at most a whisper of the brand hue, so a red logo never sits on brown or pink */
+const DARK_STOPS = { l1: 0.14, l2: 0.08, s: 0.05 } as const;
+const LIGHT_STOPS = { l1: 0.95, l2: 0.88, s: 0.05 } as const;
 
 function stops(tone: 'dark' | 'light', hue: number, tint: number): { bg: [number, number, number]; bg2: [number, number, number] } {
   const p = tone === 'dark' ? DARK_STOPS : LIGHT_STOPS;

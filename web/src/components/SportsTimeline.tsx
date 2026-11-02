@@ -202,12 +202,10 @@ export function SportsTimeline({ channels, rec, scope, liveGames = 0, title = 'L
         extraProps={it.kind === 'live' ? { 'data-live-tile': '', 'data-cid': it.channelId } : undefined}
       >
         <div className="tl-pic">
-          {it.kind === 'rec' && it.image ? (
-            <Art image={it.image} w={320} />
-          ) : (
-            // no frame of the clip (a recording without a still, an airing that has not started): the channel's own mark, whole, never a blank tile
-            <ChannelLogo image={logo} seed={it.channelId} meta={c ? logoMetaOf(c) : undefined} className="tl-logo" />
-          )}
+          {/* the channel's own mark, whole, is always underneath: a recording whose frame is missing, slow or broken never shows a blank tile */}
+          <ChannelLogo image={logo} seed={it.channelId} meta={c ? logoMetaOf(c) : undefined} className="tl-logo" />
+          {it.kind === 'rec' && it.image && <Art image={it.image} w={320} fb="none" className="tl-shot" />}
+          {it.kind === 'rec' && it.still && <Art image={it.still} w={320} fb="none" className="tl-shot" />}
           {it.kind === 'live' && sessions[it.channelId] && <PreviewVideo session={sessions[it.channelId]!} />}
           {it.kind === 'live' && <span className="tl-badge live"><i />LIVE</span>}
           {it.kind === 'rec' && <span className={`tl-badge ${it.status === 'recording' ? 'rec' : 'done'}`}>{it.status === 'recording' ? 'REC' : 'RECORDED'}</span>}

@@ -493,6 +493,9 @@ export default function PlayerPage() {
   );
 }
 
+/** titles that already got their one silent-audio retry on this page load */
+const silentRetried = new Set<string>();
+
 type RecoveryLogEntry = { step: string; reason: string; pos: number; at?: number };
 /** what the recovery did, for the e2e fault-injection tests and for "Stream info" */
 function recoveryLog(e: RecoveryLogEntry) {
@@ -849,10 +852,11 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       }
       // picture and clock run but the decoder has produced no audio at all (a device that claims Dolby support and plays silence):
       // once per session, remember it for this device and start a new session that carries AAC instead
-      if (!noAudio.current && v.currentTime > 8 && !v.paused && v.readyState >= 3) {
+      if (!noAudio.current && !silentRetried.has(session.itemId) && v.currentTime > 8 && !v.paused && v.readyState >= 3) {
         const decoded = (v as HTMLVideoElement & { webkitAudioDecodedByteCount?: number }).webkitAudioDecodedByteCount;
         if (decoded === 0) {
           noAudio.current = true;
+          silentRetried.add(session.itemId); // once per title per page load: the new session remounts this player, so a ref would loop forever
           breadcrumb('no-audio', { t: v.currentTime, engine: (w.__evsiuPlayer as { engine?: string } | undefined)?.engine });
           disablePlatformAudio();
           onFault(v.currentTime, 'silent audio', false, true);
@@ -864,7 +868,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       }
     }, 1000);
     return () => clearInterval(id);
-  }, [holdPaused, policy, onFault]);
+  }, [holdPaused, policy, onFault, session.itemId]);
   const pausedAt = useRef<number | null>(null);
   // ---- ONE rule for play / pause (how hls.js apps, Shaka's UI and Plex/Jellyfin web do it): there is a desired state, "should be
   //      playing", that starts true and turns false ONLY when a person (or a deliberate feature: sleep timer, Cast, hand-off, an ad

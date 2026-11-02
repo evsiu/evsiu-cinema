@@ -28,6 +28,8 @@ export interface TlItem {
   status?: 'recording' | 'completed' | 'scheduled' | 'conflict';
   /** the recording image, when it has one */
   image?: Recording['image'];
+  /** a frame cut from the recording itself */
+  still?: Recording['still'];
   sport?: SportGroup;
 }
 
@@ -205,7 +207,7 @@ export function buildTimeline(channels: LiveChannel[] | undefined, rec: Recordin
     if (!inScope) continue;
     past.push({
       key: `rec:${r.id}`, kind: 'rec', title: r.title, sub: `${fmt(r.start)} · ${r.channelName}`, start: r.start, end: r.end, channelId: r.channelId, channelName: r.channelName, playId: r.id, programId: r.programId,
-      progress: r.progress, status: r.status === 'recording' ? 'recording' : 'completed', timerId: r.status === 'recording' ? (rec?.scheduled ?? []).find((t) => t.programId === r.programId)?.id : undefined, image: r.image, sport: sportOf(textOf(r), r.channelName),
+      progress: r.progress, status: r.status === 'recording' ? 'recording' : 'completed', timerId: r.status === 'recording' ? (rec?.scheduled ?? []).find((t) => t.programId === r.programId)?.id : undefined, image: r.image, still: r.still, sport: sportOf(textOf(r), r.channelName),
     });
   }
   past.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
