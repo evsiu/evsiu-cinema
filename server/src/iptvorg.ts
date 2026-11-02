@@ -80,6 +80,13 @@ export function mergeExtra(base: IptvEntry[], extra: ReturnType<typeof parseM3u>
  * feed): the first row stays, the others' streams join it as failover candidates, so the ranker picks the one that really
  * plays instead of a lineup that shows a dead twin (a black screen).
  */
+/** lower = tried first: a broadcaster's own origin, then ordinary CDNs, then links whose address carries a short-lived session (jmp2.uk Pluto redirects) */
+export function urlRank(u: string): number {
+  if (/^https?:\/\/(?:www\.)?bloomberg\.com\/media-manifest\//i.test(u)) return -10;
+  if (/^https?:\/\/jmp2\.uk\//i.test(u)) return 10;
+  return 0;
+}
+
 export function mergeSameId(pool: IptvEntry[], maxAlts = 8): IptvEntry[] {
   const out: IptvEntry[] = [];
   const at = new Map<string, number>();
@@ -90,7 +97,9 @@ export function mergeSameId(pool: IptvEntry[], maxAlts = 8): IptvEntry[] {
     const base = out[i]!;
     const urls = [base.url, ...(base.alts ?? [])];
     const extra = [e.url, ...(e.alts ?? [])].filter((u) => !urls.includes(u));
-    out[i] = { ...base, alts: [...(base.alts ?? []), ...extra].slice(0, maxAlts), logo: base.logo ?? e.logo };
+    // the channel's own feed leads, a session-bound aggregator link (an expiring token in the address) goes last
+    const all = [...urls, ...extra].sort((a, b) => urlRank(a) - urlRank(b));
+    out[i] = { ...base, url: all[0]!, alts: all.slice(1, maxAlts + 1), logo: base.logo ?? e.logo };
   }
   return out;
 }

@@ -134,3 +134,19 @@ describe('the season cards: one season-wide card, then a card per holiday', () =
     }
   });
 });
+
+describe('season card rules (Nov 2026)', () => {
+  it('Día de Muertos keeps its accent in the route id', () => {
+    const keys = seasonTiles(new Date('2026-11-01T20:00:00-07:00'), {}).map((t) => t.key);
+    expect(keys).toContain('season-dia-de-muertos');
+    expect(keys.every((k) => /^[a-z0-9-]+$/.test(k))).toBe(true);
+  });
+  it('Thanksgiving is "coming up" until two weeks before, then in season until the day after', () => {
+    const t = (d: string) => seasonTiles(new Date(`${d}T12:00:00-07:00`), {}).find((x) => x.key === 'season-thanksgiving');
+    expect(t('2026-11-01')?.live).toBe(false);
+    expect(t('2026-11-01')?.line).toMatch(/Coming up/);
+    expect(t('2026-11-15')?.live).toBe(true);
+    expect(t('2026-11-27')?.live).toBe(true);
+    expect(t('2026-11-29')?.live).not.toBe(true);
+  });
+});

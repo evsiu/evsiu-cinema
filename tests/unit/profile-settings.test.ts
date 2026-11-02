@@ -27,7 +27,17 @@ describe('tv-logos index', () => {
 import { playerGain } from '../../web/src/components/previewGain';
 describe('player taper', () => { it('is monotone, full at 100, silent at 0', () => { expect(playerGain(0)).toBe(0); expect(playerGain(100)).toBe(1); expect(playerGain(50)).toBeLessThan(0.4); expect(playerGain(30)).toBeLessThan(playerGain(31)); }); });
 
-import { mergeSameId } from '../../server/src/iptvorg';
+import { mergeSameId, urlRank } from '../../server/src/iptvorg';
+describe('stream order of a merged channel', () => {
+  it('the broadcaster\'s own feed leads and a session-bound aggregator link goes last', () => {
+    const e = (url: string, alts?: string[]) => ({ id: 'BloombergTV.us', name: 'Bloomberg TV', group: 'News', country: 'US', url, quality: 480, ...(alts ? { alts } : {}) });
+    const out = mergeSameId([e('https://jmp2.uk/plu-1.m3u8'), e('https://cdn.example/b.m3u8'), e('https://bloomberg.com/media-manifest/streams/us.m3u8')]);
+    expect(out[0]!.url).toBe('https://bloomberg.com/media-manifest/streams/us.m3u8');
+    expect(out[0]!.alts!.at(-1)).toBe('https://jmp2.uk/plu-1.m3u8');
+    expect(urlRank('https://jmp2.uk/x')).toBeGreaterThan(urlRank('https://cdn.example/x'));
+  });
+});
+
 describe('mergeSameId', () => {
   it('turns twin rows of one channel into one with failover streams', () => {
     const e = (id: string, name: string, url: string, alts?: string[]) => ({ id, name, group: 'News', country: 'US', url, quality: 480, ...(alts ? { alts } : {}) });

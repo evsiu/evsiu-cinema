@@ -167,22 +167,45 @@ export function BrandFamily({ brand }: { brand: BrandDef }) {
   );
 }
 
-export function BrandShelf() {
+/**
+ * Seasons and holidays have a row of their own, above the brands (what is in season is what changes; the brands never do).
+ * The rule behind it (shared/catalog/brands.ts seasonTiles): the season card first (Fall / Winter / Spring / Summer, always on);
+ * then each holiday or observance whose window is open, most specific first (a holiday week before a month-long observance);
+ * and the next major holiday as a "Coming up" card when it starts within 45 days. Major holidays open 2 weeks ahead
+ * (Thanksgiving) or 3-4 (Christmas / Halloween), minor ones about a week; none stays past its day.
+ */
+export function SeasonShelf() {
   const { profile } = useApp();
   const { at } = useCollectionsDate();
-  const art = useBrandArt();
   const kids = !!profile?.isKids;
   const filled = useSeasonalFilled();
   const seasons = useMemo(() => seasonTiles(at, { kids, only: filled }), [at, kids, filled]);
-  const brands = useMemo(() => shelfBrands({ kids }), [kids]);
+  if (!seasons.length) return null;
   return (
-    <FocusSection as="section" focusKey="BRANDS" className="row row-brands" row testId="brand-shelf" ariaLabel="Brands and seasons">
+    <FocusSection as="section" focusKey="SEASONS" className="row row-brands row-seasons" row testId="season-shelf" ariaLabel="Seasons and holidays">
+      <div className="row-head"><h2 className="row-title">Seasons &amp; holidays</h2></div>
       <div className="row-track brand-track">
-        {seasons.map((t, i) => <SeasonTileView key={t.key} tile={t} focusKey={`BRANDS-${i}`} />)}
-        {brands.map((b, i) => (
-          <BrandTileView key={b.id} brand={b} art={art} focusKey={`BRANDS-${i + seasons.length}`} />
-        ))}
+        {seasons.map((t, i) => <SeasonTileView key={t.key} tile={t} focusKey={`SEASONS-${i}`} />)}
       </div>
     </FocusSection>
+  );
+}
+
+export function BrandShelf() {
+  const { profile } = useApp();
+  const art = useBrandArt();
+  const kids = !!profile?.isKids;
+  const brands = useMemo(() => shelfBrands({ kids }), [kids]);
+  return (
+    <>
+      <SeasonShelf />
+      <FocusSection as="section" focusKey="BRANDS" className="row row-brands" row testId="brand-shelf" ariaLabel="Brands">
+        <div className="row-track brand-track">
+          {brands.map((b, i) => (
+            <BrandTileView key={b.id} brand={b} art={art} focusKey={`BRANDS-${i}`} />
+          ))}
+        </div>
+      </FocusSection>
+    </>
   );
 }

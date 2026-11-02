@@ -2926,12 +2926,10 @@ html.kbd .remote-btn.is-focused {
 /* your own ads over the player */
 .ad-break { position: absolute; inset: 0; z-index: 60; background: transparent; }
 /* the stage holds the ad: the whole picture, or (boxed) only the window the channel's own ad runs in */
-.ad-stage { position: absolute; inset: 0; background: #000; overflow: hidden; opacity: 0; transition: opacity .3s ease, left .45s ease, top .45s ease, width .45s ease, height .45s ease; }
-.ad-break.shown .ad-stage { opacity: 1; }
+.ad-stage { position: absolute; inset: 0; background: #000; } /* no opacity/overflow/transition here: on a TV they drop the video plane (sound, no picture) */
 .ad-break.boxed .ad-stage { inset: auto; }
 .ad-video { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
 .ad-break.boxed .ad-video { object-fit: cover; } /* cropped to fit the window, never letterboxed inside it */
-.ad-preload { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .ad-bug { position: absolute; z-index: 2; pointer-events: none; }
 .ad-break.boxed .ad-hud { top: 8px; right: 8px; gap: 6px; }
 .ad-break.boxed .ad-tag, .ad-break.boxed .ad-btn { font-size: 11px; padding: 4px 9px; }

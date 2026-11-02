@@ -18,7 +18,8 @@ describe('ad box', () => {
   it('finds the window a channel squeezes its ad into', () => {
     const win = { x0: 16, y0: 10, x1: 96, y1: 56 };
     const f = [0, 1, 2, 3, 4, 5].map((t) => frame(t, win));
-    const b = detectAdBox(f)!;
+    const before = [6, 7, 8, 9].map((t) => frame(t, win));
+    const b = detectAdBox(f, before)!;
     expect(b).not.toBeNull();
     expect(b.x).toBeCloseTo(16 / W, 1);
     expect(b.y).toBeCloseTo(10 / H, 1);
@@ -27,11 +28,21 @@ describe('ad box', () => {
   });
   it('a full-picture ad has no box', () => {
     const f = [0, 1, 2, 3, 4].map((t) => frame(t, { x0: 0, y0: 0, x1: W, y1: H }));
-    expect(detectAdBox(f)).toBeNull();
+    expect(detectAdBox(f, f)).toBeNull();
   });
   it('a still picture says nothing', () => {
     const f = [0, 0, 0, 0].map((t) => frame(t, { x0: 0, y0: 0, x1: 0, y1: 0 }));
-    expect(detectAdBox(f)).toBeNull();
+    expect(detectAdBox(f, f)).toBeNull();
+  });
+  it('a window whose surroundings also move is not trusted (stays full-picture)', () => {
+    const win = { x0: 16, y0: 10, x1: 96, y1: 56 };
+    const during = [0, 1, 2, 3, 4, 5].map((t) => frame(t, win));
+    const before = [6, 7, 8, 9].map((t) => frame(t, { x0: 0, y0: 0, x1: W, y1: H })); // before the break the whole picture moved
+    expect(detectAdBox(during, before)).toBeNull();
+  });
+  it('no frames from before the break: no box', () => {
+    const during = [0, 1, 2, 3].map((t) => frame(t, { x0: 16, y0: 10, x1: 96, y1: 56 }));
+    expect(detectAdBox(during)).toBeNull();
   });
   it('keeps a logo that was on the picture before the break and stays through it', () => {
     const win = { x0: 0, y0: 0, x1: W, y1: H };

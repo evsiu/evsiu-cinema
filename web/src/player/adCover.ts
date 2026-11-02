@@ -61,7 +61,7 @@ export class AdSampler {
       if (g) during.push(g);
     }
     if (during.length < 4) return null;
-    const box = detectAdBox(during);
+    const box = detectAdBox(during, before);
     return { box, bugs: findBugs(before, during, box) };
   }
   reset(): void { this.ring = []; }

@@ -25,7 +25,11 @@ test('the shelf: the season is the first card, then every house, in order', asyn
   await page.goto('/?date=2026-10-20');
   const shelf = page.getByTestId('brand-shelf');
   await expect(shelf).toBeVisible();
-  const ids = await shelf.locator('[data-testid^="brand-tile-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')!.replace('brand-tile-', '')));
+  // seasons and holidays are a row of their own, above the brands
+  const ids = [
+    ...(await page.getByTestId('season-shelf').locator('[data-testid^="brand-tile-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')!.replace('brand-tile-', '')))),
+    ...(await shelf.locator('[data-testid^="brand-tile-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')!.replace('brand-tile-', '')))),
+  ];
   expect(ids[0]).toBe('season');
   // v36: a season-wide card (Fall) AND a card per holiday on now (Halloween …), then the houses
   expect(ids.filter((i) => i.startsWith('season-')).length).toBeGreaterThanOrEqual(1);
@@ -34,8 +38,8 @@ test('the shelf: the season is the first card, then every house, in order', asyn
   await expect(page.getByTestId('brand-tile-season-halloween')).toContainText('Halloween');
   await expect(page.getByTestId('season-line').first()).toHaveText('This season');
   // under the hero, above the first row
-  const order = await page.locator('[data-testid="brand-shelf"], [data-row-id]').evaluateAll((els) => els.map((e) => e.getAttribute('data-row-id') ?? 'SHELF'));
-  expect(order[0]).toBe('SHELF');
+  const order = await page.locator('[data-testid="season-shelf"], [data-testid="brand-shelf"], [data-row-id]').evaluateAll((els) => els.map((e) => e.getAttribute('data-row-id') ?? (e.getAttribute('data-testid') === 'season-shelf' ? 'SEASONS' : 'SHELF')));
+  expect(order.slice(0, 2)).toEqual(['SEASONS', 'SHELF']);
 });
 
 test('every tile opens a page with its stage and rows, without errors', async ({ page }) => {
@@ -101,7 +105,10 @@ test('the season page: Halloween on Oct 20; something is in season on every day 
 
 test('Kids: only the family houses on the shelf; a grown-up brand page says it is not available', async ({ page }) => {
   await signIn(page, 'kids');
-  const ids = await page.getByTestId('brand-shelf').locator('[data-testid^="brand-tile-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')!.replace('brand-tile-', '')));
+  const ids = [
+    ...(await page.getByTestId('season-shelf').locator('[data-testid^="brand-tile-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')!.replace('brand-tile-', '')))),
+    ...(await page.getByTestId('brand-shelf').locator('[data-testid^="brand-tile-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')!.replace('brand-tile-', '')))),
+  ];
   expect(ids[0]).toBe('season');
   expect(ids.filter((i) => !i.startsWith('season'))).toEqual(shelfBrands({ kids: true }).map((b) => b.id));
   for (const hidden of ['marvel', 'blumhouse', 'a24', 'netflix']) expect(ids).not.toContain(hidden);

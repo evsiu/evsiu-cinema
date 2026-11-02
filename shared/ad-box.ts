@@ -46,8 +46,9 @@ function longestRun(v: readonly number[], thr: number, gap: number): [number, nu
 }
 
 /** the ad window among `during` frames (sampled while the break runs). null = it fills the picture (or there is too little motion to say) */
-export function detectAdBox(during: readonly Gray[]): Frac | null {
-  if (during.length < 4) return null;
+export function detectAdBox(during: readonly Gray[], before: readonly Gray[] = []): Frac | null {
+  // without frames from before the break there is nothing to prove the frame around the window is the channel's own: stay full-picture
+  if (during.length < 4 || before.length < 3) return null;
   const { w, h } = during[0]!;
   const r = range(during);
   let moving = 0;
@@ -71,6 +72,19 @@ export function detectAdBox(during: readonly Gray[]): Frac | null {
   if (!rx) return null;
   const box = { x: rx[0] / w, y: ry[0] / h, w: (rx[1] - rx[0] + 1) / w, h: (ry[1] - ry[0] + 1) / h };
   if (box.w * box.h >= 0.9 || box.w < 0.2 || box.h < 0.2) return null;
+  // proof: everything OUTSIDE the window was still before the break and stays still through it (a border, an L-band, a ticker).
+  // If it moves or changes, this is not a framed window (a dark ad, a scene change): the ad covers the whole picture, never a wrong part of it
+  const all = range([...before, ...during]);
+  const bx0 = Math.floor(box.x * w) - 2, bx1 = Math.ceil((box.x + box.w) * w) + 2;
+  const by0 = Math.floor(box.y * h) - 2, by1 = Math.ceil((box.y + box.h) * h) + 2;
+  let outside = 0;
+  let still = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (x >= bx0 && x < bx1 && y >= by0 && y < by1) continue;
+    outside++;
+    if (all[y * w + x]! < 14) still++;
+  }
+  if (outside < w * h * 0.1 || still / outside < 0.85) return null;
   // moving pixels stop a hair inside a dark edge: give back a pixel each side
   const px = 1 / w;
   const py = 1 / h;

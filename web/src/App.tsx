@@ -120,6 +120,11 @@ function Shell() {
   const { profile, toasts, source } = useApp();
   const loc = useLocation();
   const nav = useNavigate();
+  // any screen that has drawn two frames means this launch worked (the watchdog only wants launches that hang before painting)
+  useEffect(() => {
+    const a = requestAnimationFrame(() => requestAnimationFrame(() => { try { localStorage.removeItem('evsiu-boot-pending'); } catch { /* ignore */ } }));
+    return () => cancelAnimationFrame(a);
+  }, [loc.pathname]);
   // leaving the manage screens ends the scoped admin session; the device's viewer was never replaced
   useEffect(() => {
     if (!ADMIN_SCOPE_RE.test(loc.pathname)) source.endAdmin?.();

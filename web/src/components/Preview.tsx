@@ -29,6 +29,9 @@ import type { CinemaSource, PreviewStatus, TitleSummary, TrailerRef } from '../.
 import { useApp } from '../app/context';
 import { Art } from './art';
 
+/** the zoom the last trailer needed: a new clip starts with it already applied, so no zoom is ever seen happening */
+let lastFit = '';
+
 export type PreviewSrc = { kind: 'file'; url: string } | { kind: 'local' } | { kind: 'direct'; url: string; startSec: number; height: number; clipSec: number } | { kind: 'youtube'; key: string };
 
 // ---------- timing (ms unless noted) ----------
@@ -536,12 +539,22 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
     };
   }, [src]); // eslint-disable-line react-hooks/exhaustive-deps
   /** reveal on the first decoded frame: `playing`, then a painted frame (rVFC) or the clock moving */
-  const reveal = () => setPhase((p) => (p === 'loading' || p === 'hidden' ? 'on' : p));
+  // ...but not before the letterbox check has had its say (a picture shown first and zoomed a moment later is a visible jump);
+  // a frame that cannot be checked (black, fading, unreadable) is shown after 900 ms anyway
+  const fitOk = useRef(false);
+  const fitWait = useRef(0);
+  const reveal = () => {
+    if (!fitOk.current) {
+      if (!fitWait.current) fitWait.current = Date.now();
+      if (Date.now() - fitWait.current < 900) { setTimeout(() => video.current && !video.current.paused && fitFrame() === undefined && reveal(), 120); return; }
+    }
+    setPhase((p) => (p === 'loading' || p === 'hidden' ? 'on' : p));
+  };
   // letterboxed trailers: sample the frame, zoom (uniformly) to the picture so it fills the tile like the banner does
   const fitDone = useRef(0);
-  const fitFrame = () => {
+  const fitFrame = (): void => {
     const v = video.current;
-    if (!v || !v.videoWidth) return;
+    if (!v || !v.videoWidth || fitOk.current) return;
     try {
       const c = (fitCanvas ??= document.createElement('canvas'));
       c.width = 64;
@@ -554,7 +567,9 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
       for (let i = 0; i < luma.length; i++) luma[i] = (d[i * 4]! * 0.3 + d[i * 4 + 1]! * 0.59 + d[i * 4 + 2]! * 0.11) | 0;
       const bars = detectBars(luma, 64, 36);
       if (!bars) return; // a black / fading frame: ask again a moment later
-      v.style.transform = fillTransform(bars) ?? '';
+      lastFit = fillTransform(bars) ?? '';
+      v.style.transform = lastFit;
+      fitOk.current = true;
     } catch {
       /* a frame that can't be read (cross-origin) stays as it is */
     }
@@ -576,7 +591,10 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
   };
   const onMeta = () => {
     fitDone.current = 0; // a new clip: look for its bars again
+    fitOk.current = false;
+    fitWait.current = 0;
     const v = video.current;
+    if (v) v.style.transform = lastFit; // already zoomed the way the last clip was, before a single frame shows
     const at = resumeAt.current;
     if (!v || at === undefined || !src) return;
     const off = src.kind === 'direct' ? at - src.startSec : src.kind === 'file' || src.kind === 'local' ? at : -1;

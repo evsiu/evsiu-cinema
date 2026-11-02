@@ -181,7 +181,7 @@ export function daysUntilWindow(def: CollectionDef, at: Date): number {
   return def.window ? daysUntilWindowOpens(def.window, at) : Infinity;
 }
 
-const slug = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const slug = (s: string): string => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const holidayLabel = (c: CollectionDef): string => c.label ?? THEME_LABEL[c.theme!];
 
 /**
@@ -213,9 +213,15 @@ export function seasonTiles(at: Date, o: { kids?: boolean; only?: ReadonlySet<st
     .map((c) => ({ c, in: daysUntilWindow(c, at) }))
     .filter((x) => x.in > 0 && x.in <= 45 && !shown.has(`season-${slug(holidayLabel(x.c))}`))
     .sort((a, b) => a.in - b.in);
-  if (majors[0] && tiles.filter((t) => t.kind === 'holiday').length < 4) {
-    const t = upcomingHoliday(at, o, slug(holidayLabel(majors[0].c)));
+  // up to two (the soonest to start, one per holiday): Veterans Day in 4 days AND Thanksgiving in 11 both belong on the row
+  const seen = new Set<string>();
+  for (const m of majors) {
+    const k = slug(holidayLabel(m.c));
+    if (seen.has(k) || tiles.length >= 6) continue;
+    seen.add(k);
+    const t = upcomingHoliday(at, o, k);
     if (t) tiles.push(t);
+    if (seen.size >= 2) break;
   }
   if (!ranked.length) {
     const next = upcomingHoliday(at, o);
@@ -234,7 +240,8 @@ function upcomingHoliday(at: Date, o: { kids?: boolean; only?: ReadonlySet<strin
   const up = pool.map((c) => ({ c, in: daysUntilWindow(c, at) })).filter((x) => only || !o.only || x.in > 0 || o.only.has(x.c.id)).sort((a, b) => a.in - b.in || COLLECTIONS.indexOf(a.c) - COLLECTIONS.indexOf(b.c))[0];
   if (!up) return undefined;
   const label = holidayLabel(up.c);
-  const cols = pool.filter((c) => holidayLabel(c) === label);
+  const cols = pool.filter((c) => holidayLabel(c) === label && (!o.only || o.only.has(c.id)));
+  if (!cols.length) return undefined; // nothing behind it yet (the server says which collections have titles)
   return {
     key: `season-${slug(label)}`, kind: 'holiday', live: up.in === 0, theme: leadTheme(cols) ?? up.c.theme!, label, collections: cols.map((c) => c.id),
     line: up.in === 0 ? 'In season now' : up.in === 1 ? 'Starts tomorrow' : `Coming up · in ${up.in} days`, inDays: up.in,

@@ -6,6 +6,8 @@ import { adClock, pickAds } from './ads';
 import { frameRect, type AdGeo } from './adCover';
 
 let lastShown: string | undefined;
+/** ads are mastered far louder than a film or a channel (about -9 LUFS against -23): they play at under half level */
+const AD_VOLUME = 0.4;
 
 export function AdBreak({ ads, count, skippable, stop, until, kind, onDone, geo, main }: {
   ads: AdInfo[]; count: number; skippable: boolean; stop?: boolean;
@@ -18,13 +20,15 @@ export function AdBreak({ ads, count, skippable, stop, until, kind, onDone, geo,
   const [left, setLeft] = useState(0);
   const [ms, setMs] = useState(0);
   const [muted, setMuted] = useState(false);
-  const [shown, setShown] = useState(false); // the ad's first frame is up: only then does it fade over the picture (no black flash)
   const v = useRef<HTMLVideoElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const done = useRef(false);
   const finish = () => { if (!done.current) { done.current = true; onDone(); } };
   const cur = queue[i];
-  const nextAd = queue[i + 1] ?? (count === 0 ? undefined : undefined);
+  const nextAd = queue[i + 1];
+  // the next ad is fetched into the HTTP cache while this one plays (NOT a second <video>: a TV has few hardware decoders, and a
+  // second element left the playing ad with sound and no picture)
+  useEffect(() => { if (nextAd) void fetch(nextAd.url, { credentials: 'same-origin' }).then((r) => r.arrayBuffer()).catch(() => undefined); }, [nextAd?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!cur) finish(); }, [cur]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (stop) finish(); }, [stop]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -33,6 +37,7 @@ export function AdBreak({ ads, count, skippable, stop, until, kind, onDone, geo,
     lastShown = cur.id;
     setMs(0);
     el.currentTime = 0;
+    el.volume = AD_VOLUME;
     void el.play().catch(() => { el.muted = true; setMuted(true); void el.play().catch(() => next()); });
   }, [cur?.id, i]); // eslint-disable-line react-hooks/exhaustive-deps
   const next = () => {
@@ -59,8 +64,6 @@ export function AdBreak({ ads, count, skippable, stop, until, kind, onDone, geo,
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, []);
-  // a fresh ad starts hidden until its picture is moving; the next one in the break is already loaded behind it
-  useEffect(() => setShown(false), [cur?.id, i]);
   // the ad window: the whole picture until the channel's own is known, then it settles into it (the frame around stays the channel's)
   const wrap = useRef<HTMLDivElement>(null);
   const [dim, setDim] = useState({ w: 0, h: 0 });
@@ -80,7 +83,7 @@ export function AdBreak({ ads, count, skippable, stop, until, kind, onDone, geo,
     : { left: 0, top: 0, width: dim.w, height: dim.h };
   const boxed = !!b && dim.w > 0;
   return (
-    <div ref={wrap} className={`ad-break${boxed ? ' boxed' : ''}${shown ? ' shown' : ''}`} data-testid="ad-break" data-boxed={boxed ? '1' : '0'} onClick={(e) => e.stopPropagation()}>
+    <div ref={wrap} className={`ad-break${boxed ? ' boxed' : ''}`} data-testid="ad-break" data-boxed={boxed ? '1' : '0'} onClick={(e) => e.stopPropagation()}>
       <div ref={box} className="ad-stage" style={boxed ? rect : undefined}>
         {cur && (
           <video
@@ -91,14 +94,12 @@ export function AdBreak({ ads, count, skippable, stop, until, kind, onDone, geo,
             playsInline
             autoPlay
             muted={muted}
-            onPlaying={() => setShown(true)}
             onTimeUpdate={(e) => { const t = e.currentTarget; setLeft(Math.max(0, (t.duration || 0) - t.currentTime)); setMs(t.currentTime * 1000); }}
             onEnded={next}
             onError={next}
             data-testid="ad-video"
           />
         )}
-        {nextAd && <video className="ad-preload" src={nextAd.url} preload="auto" muted playsInline aria-hidden="true" tabIndex={-1} />}
         <div className="ad-hud">
           <span className="ad-tag glass glass-dark" data-testid="ad-counter"><i className="ad-dot" />Ad{total ? ` ${i + 1} of ${total}` : ''} · {adClock(left)}</span>
           {muted && <button className="ad-btn glass glass-dark" onClick={() => { const el = v.current; if (el) { el.muted = false; setMuted(false); } }}>Sound on</button>}
