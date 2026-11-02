@@ -17,6 +17,7 @@ type LogoSharp = typeof import('sharp').default;
 let logoSharp: Promise<LogoSharp | null> | undefined;
 /** sharp, loaded on first use (the BFF already depends on it for artwork); null if its native binary is missing */
 const loadLogoSharp = (): Promise<LogoSharp | null> => (logoSharp ??= import('sharp').then((m) => (m.default ?? m) as unknown as LogoSharp).catch(() => null));
+import { LiveHistory } from './livestart';
 
 export interface IptvConfig {
   enabled: boolean;
@@ -300,13 +301,13 @@ export async function probeStream(url: string, f: Fetch = fetch, timeoutMs = 600
   }
 }
 
-async function probeAll(entries: IptvEntry[], f: Fetch, concurrency = 24, timeoutMs = 6000): Promise<Set<string>> {
+async function probeAll(entries: IptvEntry[], f: Fetch, concurrency = 24, timeoutMs = 6000, provenAlive: (url: string) => boolean = () => false): Promise<Set<string>> {
   const alive = new Set<string>();
   let i = 0;
   await Promise.all(Array.from({ length: Math.min(concurrency, entries.length) }, async () => {
     while (i < entries.length) {
       const e = entries[i++]!;
-      if (await probeStream(e.url, f, timeoutMs)) alive.add(e.url);
+      if (provenAlive(e.url) || (await probeStream(e.url, f, timeoutMs))) alive.add(e.url);
     }
   }));
   return alive;
@@ -320,6 +321,10 @@ export class IptvOrg {
   private timer?: NodeJS.Timeout;
   private busy?: Promise<IptvStatus>;
   private rankCache = new Map<string, { score: number; at: number }>();
+  /** which stream last delivered per channel (survives restarts) and which failed lately: the relay starts the proven one at once */
+  readonly history: LiveHistory;
+  /** streams a real play proved alive lately: the next sweep does not probe them again */
+  private healthy = new Map<string, number>();
   private hostHdrs: HostHeaders = new Map();
   /** headers this stream's host requires (user agent / referer), for the relay */
   headersFor(url: string): { 'user-agent'?: string; referer?: string } | undefined {
@@ -331,6 +336,11 @@ export class IptvOrg {
     try { mkdirSync(this.dir, { recursive: true }); writeFileSync(join(this.dir, 'rank2.json'), JSON.stringify([...this.rankCache].slice(-4000))); } catch { /* best effort */ }
   }
   constructor(private cfg: IptvConfig, private dir: string, private secret: string | Buffer, private fetchImpl: Fetch = fetch, private base = 'https://iptv-org.github.io/api', private log: (m: string) => void = () => undefined, private lan: Fetch = fetchImpl) {
+    this.history = new LiveHistory({
+      read: () => { try { return readFileSync(join(dir, 'live-history.json'), 'utf8'); } catch { return undefined; } },
+      write: (t) => { mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, 'live-history.json'), t); },
+    });
+    try { for (const [k, v] of JSON.parse(readFileSync(join(dir, 'hevc.json'), 'utf8')) as [string, { hevc: boolean; at: number }][]) this.hevcSeen.set(k, v); } catch { /* none yet */ }
     this.st = { enabled: cfg.enabled, channels: 0, candidates: 0, epg: cfg.epgUrls.length > 0, countries: cfg.countries };
     try { for (const [k, v] of JSON.parse(readFileSync(join(dir, 'rank2.json'), 'utf8')) as [string, { score: number; at: number }][]) this.rankCache.set(k, v); } catch { /* none yet */ }
     try { this.hostHdrs = new Map(JSON.parse(readFileSync(join(dir, 'headers.json'), 'utf8')) as [string, { ua?: string; referer?: string }][]); } catch { /* none yet */ }
@@ -370,19 +380,43 @@ export class IptvOrg {
   }
   /** the relay couldn't read this channel's playlist: use Jellyfin for it for a few minutes */
   private hevcSeen = new Map<string, { hevc: boolean; at: number }>();
-  /** is this stream HEVC-only? (master playlist CODECS, cached 6 h) */
+  /** is this stream HEVC-only? (master playlist CODECS, cached 6 h, kept across restarts) */
   async isHevc(url: string): Promise<boolean> {
     const hit = this.hevcSeen.get(url);
     if (hit && Date.now() - hit.at < 6 * 3600_000) return hit.hevc;
     const hevc = await isHevcStream(url, this.hf);
     this.hevcSeen.set(url, { hevc, at: Date.now() });
     if (this.hevcSeen.size > 3000) this.hevcSeen.delete(this.hevcSeen.keys().next().value as string);
+    this.hevcDirty = true;
     return hevc;
   }
-  /** the channel's first stream that is not HEVC-only (the device can't decode HEVC); undefined when every source is HEVC */
-  async avcUrlFor(name: string): Promise<string | undefined> {
+  private hevcDirty = false;
+  /** write the little state the relay learns (winners, codec checks) to disk; called on a timer and at shutdown */
+  saveLearned(): void {
+    this.history.flush();
+    if (!this.hevcDirty) return;
+    this.hevcDirty = false;
+    try { mkdirSync(this.dir, { recursive: true }); writeFileSync(join(this.dir, 'hevc.json'), JSON.stringify([...this.hevcSeen].slice(-3000))); } catch { /* best effort */ }
+  }
+  /** a real play proved this stream alive: the sweep skips re-probing it for a few hours */
+  noteHealthy(url: string): void {
+    this.healthy.delete(url);
+    this.healthy.set(url, Date.now());
+    if (this.healthy.size > 4000) this.healthy.delete(this.healthy.keys().next().value as string);
+  }
+  /**
+   * the channel's first stream that is not HEVC-only (the device can't decode HEVC); undefined when every source is HEVC.
+   * The codec check of a stream not seen before is a full master-playlist fetch; on a slow origin that used to hold the tune-in for up
+   * to 8 s before the relay even started. It now gets `budgetMs`: past that the stream is taken as H.264 for this play (the check
+   * goes on in the background and is remembered, and the player's no-picture fallback still covers a wrong guess).
+   */
+  async avcUrlFor(name: string, budgetMs = 2500): Promise<string | undefined> {
     const first = this.urlFor(name);
-    for (const u of [first, ...this.altsFor(name)]) if (u && !(await this.isHevc(u))) return u;
+    for (const u of [first, ...this.altsFor(name)]) {
+      if (!u) continue;
+      const quick = await Promise.race([this.isHevc(u), new Promise<boolean>((res) => setTimeout(() => res(false), budgetMs).unref())]);
+      if (!quick) return u;
+    }
     return undefined;
   }
   markBad(name: string, ms = 5 * 60_000): void { this.bad.set(name.trim().toLowerCase(), Date.now() + ms); }
@@ -566,11 +600,12 @@ export class IptvOrg {
         this.log(`iptv: tv-logos index ${idx.size} names, ${swapped} channel logos swapped`);
       } catch (e) { this.log(`iptv: tv-logos index unavailable: ${(e as Error).message}`); }
       // ids can repeat across sources; probe by url
-      const alive = this.cfg.probe ? await probeAll(pool, this.hf) : new Set(pool.map((e) => e.url));
+      const proven = (u: string) => Date.now() - (this.healthy.get(u) ?? 0) < 3 * 3600_000;
+      const alive = this.cfg.probe ? await probeAll(pool, this.hf, undefined, undefined, proven) : new Set(pool.map((e) => e.url));
       // a channel whose best stream is dead gets its other streams tried (Fox News, BBC News, Cartoon Network... often are)
       if (this.cfg.probe) {
         const retry = pool.filter((e) => e.alts?.length).flatMap((e) => e.alts!.map((u) => ({ ...e, url: u })));
-        for (const u of await probeAll(retry, this.hf)) alive.add(u);
+        for (const u of await probeAll(retry, this.hf, undefined, undefined, proven)) alive.add(u);
       }
       // channels with several working streams: download a segment of each and put the one that really delivers first
       const cands = pool.map((e) => [e.url, ...(e.alts ?? [])].filter((u) => alive.has(u)));
@@ -617,8 +652,11 @@ export class IptvOrg {
     setTimeout(run, 20_000).unref();
     this.timer = setInterval(run, this.cfg.refreshHours * 3600_000);
     this.timer.unref();
+    this.learnTimer = setInterval(() => this.saveLearned(), 30_000);
+    this.learnTimer.unref();
   }
-  stop(): void { if (this.timer) clearInterval(this.timer); }
+  private learnTimer?: NodeJS.Timeout;
+  stop(): void { if (this.timer) clearInterval(this.timer); if (this.learnTimer) clearInterval(this.learnTimer); this.saveLearned(); }
 
   /** make Jellyfin read the playlist (and the guide): idempotent, by URL */
   async register(jfUrl: string, authHeader: string): Promise<void> {

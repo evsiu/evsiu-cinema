@@ -5,6 +5,7 @@
 import '../styles/sports.css';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { createWarmScheduler, type WarmScheduler } from '../../../shared/live/warm';
 import { guideWindow, moveFocus, programBox, programIndexAt, programsBetween, SLOT_MS, visibleRows, type GuideFocus } from '../../../shared/live/guide';
 import { multiviewMax } from '../../../shared/quality/caps';
 import type { LiveChannel, LiveProgram, RecordingsData } from '../../../shared/types';
@@ -34,6 +35,15 @@ function useOverview(p: LiveProgram | undefined, delay = 250): string | undefine
     return () => clearTimeout(t);
   }, [id, inline, source, delay]);
   return inline ?? (id ? overviews.get(id) : undefined);
+}
+
+/** tell the server which channel the focus has rested on (it resolves that stream ahead of the press); one scheduler per page, capped (shared/live/warm.ts) */
+function useWarmScheduler(): WarmScheduler {
+  const { source } = useApp();
+  const ref = useRef<WarmScheduler>();
+  if (!ref.current) ref.current = createWarmScheduler((name) => source.warmChannel?.(name));
+  useEffect(() => () => ref.current?.dispose(), []);
+  return ref.current;
 }
 
 const hhmm = (t: number | string) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
@@ -152,6 +162,9 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen }: { channel
   const [view, setView] = useState({ top: 0, left: 0, w: 1400, h: 700 });
   const [focus, setFocusState] = useState<GuideFocus>({ row: 0, t: now });
   const [active, setActive] = useState(false);
+  const warm = useWarmScheduler();
+  const warmName = active ? channels[focus.row]?.name : undefined;
+  useEffect(() => { warm.rest(warmName); }, [warm, warmName]);
   const raf = useRef(0);
   const width = ((win.end - win.start) / SLOT_MS) * g.slotPx;
   const height = channels.length * g.rowH;
@@ -407,6 +420,7 @@ function FavStar({ c }: { c: LiveChannel }) {
 // ---------- channels: now / next ----------
 function ChannelsView({ channels }: { channels: LiveChannel[] }) {
   const nav = useNavigate();
+  const warm = useWarmScheduler();
   const now = Date.now();
   return (
     <FocusSection focusKey="CHT" className="channel-tiles" testId="channel-tiles">
@@ -415,7 +429,7 @@ function ChannelsView({ channels }: { channels: LiveChannel[] }) {
         const p = k >= 0 ? c.programs[k] : undefined;
         const n = k >= 0 ? c.programs[k + 1] : undefined;
         return (
-          <Focusable key={c.id} as="div" focusKey={`CHT-${i}`} className="channel-tile" onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} label={`${c.number} ${c.name}${p ? `, now ${p.title}` : ''}`} testId={`chtile-${c.id}`}>
+          <Focusable key={c.id} as="div" focusKey={`CHT-${i}`} className="channel-tile" onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} onFocused={() => warm.rest(c.name)} label={`${c.number} ${c.name}${p ? `, now ${p.title}` : ''}`} testId={`chtile-${c.id}`}>
             <div className="ct-art">
               <ChannelLogo image={c.logo ?? proc(c.logoSeed, c.name, 'logo')} seed={c.id} meta={logoMetaOf(c)} />
               <span className="ct-num mono">{c.number}</span>

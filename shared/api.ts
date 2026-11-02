@@ -29,6 +29,7 @@ export const API = {
   adFile: '/api/ads/file/:id',
   live: '/api/live',
   /** a guide programme's synopsis (the guide ships without them) */
+  liveWarm: '/api/live/warm',
   liveProgram: (id: string) => `/api/live/program/${encodeURIComponent(id)}`,
   myList: '/api/mylist',
   rate: '/api/rate',

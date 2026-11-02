@@ -136,12 +136,13 @@ export default function PlayerPage() {
         setReconnecting(null);
         // nothing played yet: Try again starts over (with the resume prompt); else it carries on from `pos`
         setRetryAt(played ? pos : null);
-        const base = 'Lost the connection to the NAS. Check the network, then try again.';
+        const off = /channel unavailable/i.test(reason);
+        const base = off ? 'This channel isn’t on air right now. Its stream is down at the source. Try another channel, or try again in a few minutes.' : 'Lost the connection to the NAS. Check the network, then try again.';
         setError(base);
         setPhase('error');
         // the <video> element never says why; ask the stream URL once and show the real reason under the message
         const cur = sessionRef.current;
-        if (cur) void diagnoseStream(cur.url, cur.protocol === 'hls' ? 'hls' : 'direct').then((why) => alive.current && why && setError(`${base} ${why}`));
+        if (cur && !off) void diagnoseStream(cur.url, cur.protocol === 'hls' ? 'hls' : 'direct').then((why) => alive.current && why && setError(`${base} ${why}`));
         return;
       }
       if (resessioning.current) return;
@@ -738,7 +739,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         // live channels: start on the best rendition (the LAN is far faster than hls.js's 500 kbps first guess), sit a few
         // segments behind the live edge so one slow segment doesn't empty the buffer, and give slow origins time
         ...(session.live
-          ? { config: { abrEwmaDefaultEstimate: 20_000_000, startLevel: -1, capLevelToPlayerSize: false, liveSyncDurationCount: 5, liveMaxLatencyDurationCount: 14, maxBufferLength: 40, manifestLoadingTimeOut: 15_000, levelLoadingTimeOut: 15_000, fragLoadingTimeOut: 25_000, fragLoadingMaxRetry: 4, liveBackBufferLength: 20, levelLoadingMaxRetry: 8, levelLoadingRetryDelay: 1000, manifestLoadingMaxRetry: 5, maxBufferHole: 1.5, nudgeMaxRetry: 12, nudgeOffset: 0.2 } }
+          ? { config: { abrEwmaDefaultEstimate: 20_000_000, ...(session.liveSafeStart ? { startLevel: 0 } : {}), capLevelToPlayerSize: false, liveSyncDurationCount: 5, liveMaxLatencyDurationCount: 14, maxBufferLength: 40, manifestLoadingTimeOut: 15_000, levelLoadingTimeOut: 15_000, fragLoadingTimeOut: 25_000, fragLoadingMaxRetry: 4, liveBackBufferLength: 20, levelLoadingMaxRetry: 8, levelLoadingRetryDelay: 1000, manifestLoadingMaxRetry: 2, startFragPrefetch: true, maxBufferHole: 1.5, nudgeMaxRetry: 12, nudgeOffset: 0.2 } }
           : {}),
         onHls: (h, Ctor) => {
           hls.current = h;
@@ -757,6 +758,12 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         onFatal: (data, HlsCtor) => {
           if (destroyed) return;
           const status = data.response?.code;
+          // a live channel whose every stream is down: the relay answers 503 (channel_unavailable). Say so, don't retry for minutes
+          if (session.live && status === 503 && data.details === HlsCtor.ErrorDetails.MANIFEST_LOAD_ERROR) {
+            breadcrumb('live-unavailable', { details: data.details });
+            act.current({ step: 'give-up', delayMs: 0, reason: 'channel unavailable' });
+            return;
+          }
           breadcrumb('hls.js-fatal', { type: data.type, details: data.details, status, reason: String((data as { reason?: unknown }).reason ?? '').slice(0, 200) });
           const kind = data.type === HlsCtor.ErrorTypes.MEDIA_ERROR ? 'media' : data.type === HlsCtor.ErrorTypes.NETWORK_ERROR ? (navigator.onLine === false ? 'offline' : 'network') : 'media';
           act.current(policy.decide({ kind: faultFromStatus(status) ?? kind, status, fatal: true }));
