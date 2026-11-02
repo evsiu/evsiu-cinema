@@ -1,7 +1,7 @@
 // Formula 1 season analytics (round 29): the whole season's race results from Jolpica (the Ergast successor, no key) folded into
 // a points progression per driver, podium / win counts, the latest race with places gained, and the constructors' table.
 // Read through the VPN egress fetch; cached in memory by the caller's SwrCache. Nothing is stored.
-import type { F1Driver, F1Result, F1Season } from '../../shared/sports';
+import type { F1Driver, F1Result, F1Round, F1Season, F1Session } from '../../shared/sports';
 import type { SwrCache } from '../../shared/swr';
 
 type J = Record<string, any>;
@@ -14,14 +14,39 @@ const colorOf = (id: unknown): string => TEAM_COLOR[String(id ?? '')] ?? '#9aa0a
 const num = (x: unknown): number => Number.parseFloat(String(x ?? '')) || 0;
 const short = (n: string) => n.replace(/ Grand Prix$/i, ' GP');
 
+const SESSION_KEYS: [string, F1Session['key'], string][] = [['FirstPractice', 'fp1', 'Practice 1'], ['SecondPractice', 'fp2', 'Practice 2'], ['ThirdPractice', 'fp3', 'Practice 3'], ['SprintQualifying', 'sq', 'Sprint qualifying'], ['SprintShootout', 'sq', 'Sprint shootout'], ['Sprint', 'sprint', 'Sprint'], ['Qualifying', 'quali', 'Qualifying']];
+/** "2026-03-14" + "05:00:00Z" → ISO instant; undefined without a time (a date alone is not an instant) */
+export function isoOf(date: unknown, time: unknown): string | undefined {
+  if (!date || !time) return undefined;
+  const t = Date.parse(`${date}T${String(time).replace(/Z?$/, 'Z')}`);
+  return Number.isFinite(t) ? new Date(t).toISOString() : undefined;
+}
+/** the weekend's sessions in start order, from the schedule row (only those the feed lists, with a time) */
+export function sessionsOf(r: J): F1Session[] {
+  const out: F1Session[] = [];
+  for (const [field, key, name] of SESSION_KEYS) {
+    const s = r?.[field];
+    const start = isoOf(s?.date, s?.time);
+    if (start) out.push({ key, name, start });
+  }
+  const race = isoOf(r?.date, r?.time);
+  if (race) out.push({ key: 'race', name: 'Race', start: race });
+  return out.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+}
+
 export function foldSeason(sched: J, results: J): F1Season {
   const races: J[] = results?.MRData?.RaceTable?.Races ?? [];
   const all: J[] = sched?.MRData?.RaceTable?.Races ?? [];
   const season = String(results?.MRData?.RaceTable?.season ?? sched?.MRData?.RaceTable?.season ?? new Date().getFullYear());
   const done = new Set(races.map((r) => Number(r.round)));
-  const rounds = all.map((r) => ({ round: Number(r.round), name: String(r.raceName), short: short(String(r.raceName)), date: String(r.date), circuit: String(r.Circuit?.circuitName ?? ''), country: String(r.Circuit?.Location?.country ?? ''), done: done.has(Number(r.round)) }));
+  const rounds = all.map((r): F1Round => {
+    const lat = Number.parseFloat(r.Circuit?.Location?.lat);
+    const lng = Number.parseFloat(r.Circuit?.Location?.long);
+    const sessions = sessionsOf(r);
+    return { round: Number(r.round), name: String(r.raceName), short: short(String(r.raceName)), date: String(r.date), circuit: String(r.Circuit?.circuitName ?? ''), country: String(r.Circuit?.Location?.country ?? ''), done: done.has(Number(r.round)), start: isoOf(r.date, r.time), locality: r.Circuit?.Location?.locality ? String(r.Circuit.Location.locality) : undefined, ...(Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : {}), ...(sessions.length ? { sessions } : {}) };
+  });
   const byDriver = new Map<string, F1Driver>();
-  const teams = new Map<string, { name: string; color: string; points: number; wins: number }>();
+  const teams = new Map<string, { name: string; color: string; points: number; wins: number; progression: number[] }>();
   const order = races.map((r) => Number(r.round)).sort((a, b) => a - b);
   for (const r of races) {
     const idx = order.indexOf(Number(r.round));
@@ -39,8 +64,9 @@ export function foldSeason(sched: J, results: J): F1Season {
       d.points += pts;
       if (x.position === '1') d.wins++;
       if (Number(x.position) >= 1 && Number(x.position) <= 3) d.podiums++;
-      const t = teams.get(String(x.Constructor?.constructorId)) ?? { name: String(x.Constructor?.name ?? ''), color: colorOf(x.Constructor?.constructorId), points: 0, wins: 0 };
+      const t = teams.get(String(x.Constructor?.constructorId)) ?? { name: String(x.Constructor?.name ?? ''), color: colorOf(x.Constructor?.constructorId), points: 0, wins: 0, progression: new Array(order.length).fill(0) };
       t.points += pts;
+      t.progression[idx] = (t.progression[idx] ?? 0) + pts;
       if (x.position === '1') t.wins++;
       teams.set(String(x.Constructor?.constructorId), t);
     }
@@ -54,7 +80,10 @@ export function foldSeason(sched: J, results: J): F1Season {
       d.progression[idx] = (d.progression[idx] ?? 0) + pts;
       d.points += pts;
       const t = teams.get(String(x.Constructor?.constructorId));
-      if (t) t.points += pts;
+      if (t) {
+        t.points += pts;
+        t.progression[idx] = (t.progression[idx] ?? 0) + pts;
+      }
     }
   }
   const drivers = [...byDriver.values()].map((d) => {
@@ -67,10 +96,13 @@ export function foldSeason(sched: J, results: J): F1Season {
     results: ((lastRace.Results ?? []) as J[]).map((x): F1Result => {
       const grid = Number(x.grid) || 0;
       const pos = Number(x.position) || 0;
-      return { pos: String(x.positionText ?? x.position), grid, driver: `${x.Driver?.givenName ?? ''} ${x.Driver?.familyName ?? ''}`.trim(), code: String(x.Driver?.code ?? ''), team: String(x.Constructor?.name ?? ''), color: colorOf(x.Constructor?.constructorId), time: String(x.Time?.time ?? x.status ?? ''), fastest: x.FastestLap?.Time?.time ? String(x.FastestLap.Time.time) : undefined, points: num(x.points), status: String(x.status ?? ''), delta: grid > 0 && pos > 0 ? grid - pos : 0 };
+      return { pos: String(x.positionText ?? x.position), grid, driver: `${x.Driver?.givenName ?? ''} ${x.Driver?.familyName ?? ''}`.trim(), code: String(x.Driver?.code ?? ''), team: String(x.Constructor?.name ?? ''), color: colorOf(x.Constructor?.constructorId), time: String(x.Time?.time ?? x.status ?? ''), fastest: x.FastestLap?.Time?.time ? String(x.FastestLap.Time.time) : undefined, ...(Number(x.FastestLap?.rank) > 0 ? { flRank: Number(x.FastestLap.rank) } : {}), points: num(x.points), status: String(x.status ?? ''), delta: grid > 0 && pos > 0 ? grid - pos : 0 };
     }),
   };
-  return { season, rounds, drivers, last, constructors: [...teams.values()].sort((a, b) => b.points - a.points) };
+  return { season, rounds, drivers, last, constructors: [...teams.values()].map((t) => {
+    let run = 0;
+    return { ...t, progression: t.progression.map((p) => (run += p)) };
+  }).sort((a, b) => b.points - a.points) };
 }
 
 export class F1Source {

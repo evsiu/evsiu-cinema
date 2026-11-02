@@ -216,4 +216,27 @@ test('league pages: hero, leaders and the Olympics page', async ({ page }) => {
   await page.getByTestId('league-olympics').click();
   await expect(page.getByTestId('olympics-page')).toBeVisible();
   await expect(page.getByTestId('oly-countdown')).toBeVisible();
+  // out of season (no Games are on in the mock clock): a countdown to the next Games, the calendar and the sports list, no empty page
+  await expect(page.getByTestId('oly-clock')).toBeVisible();
+  await expect(page.getByTestId('oly-countdown')).toContainText('Los Angeles 2028');
+  await expect(page.getByTestId('oly-day')).toHaveCount(0);
+  expect(await page.locator('[data-testid^="oly-game-"]').count()).toBeGreaterThan(1);
+  await page.getByTestId('oly-game-para-la28').click();
+  await expect(page.getByTestId('oly-countdown')).toContainText('Paralympics');
+  expect(await page.getByTestId('oly-tags').locator('span').count()).toBeGreaterThan(10);
+  await page.getByTestId('oly-kind-winter').click();
+  await expect(page.getByTestId('oly-tags')).toContainText('Curling');
+  const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(over).toBeLessThanOrEqual(1);
+});
+
+test('Olympics page: phone width stays inside the screen', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await ctx.newPage();
+  await signIn(page);
+  await page.goto('/sports/olympics');
+  await expect(page.getByTestId('oly-clock')).toBeVisible();
+  const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(over).toBeLessThanOrEqual(1);
+  await ctx.close();
 });

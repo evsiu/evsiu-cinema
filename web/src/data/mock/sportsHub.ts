@@ -282,7 +282,14 @@ export function mockPlayerPage(leagueId: string, id: string, now = Date.now()): 
 export function mockF1Season(): F1Season {
   const teams: [string, string][] = [['Mercedes', '#27f4d2'], ['Ferrari', '#e8002d'], ['Red Bull', '#3671c6'], ['McLaren', '#ff8000'], ['Aston Martin', '#229971'], ['Williams', '#64c4ff']];
   const names: [string, string][] = [['Kimi Antonelli', 'ANT'], ['Charles Leclerc', 'LEC'], ['Max Verstappen', 'VER'], ['Lewis Hamilton', 'HAM'], ['Lando Norris', 'NOR'], ['George Russell', 'RUS'], ['Oscar Piastri', 'PIA'], ['Fernando Alonso', 'ALO']];
-  const rounds = Array.from({ length: 12 }, (_, i) => ({ round: i + 1, name: `Round ${i + 1} Grand Prix`, short: `R${i + 1} GP`, date: `2026-0${(i % 9) + 1}-1${i % 9}`, circuit: 'Mock Circuit', country: 'Mockland', done: i < 9 }));
+  const DAY = 86_400_000;
+  const t0 = Date.now();
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const rounds = Array.from({ length: 12 }, (_, i) => {
+    const raceMs = t0 + (i - 9) * 14 * DAY + 3 * DAY; // round 10 is three days out, round 9 eleven days back
+    const sessions = [['fp1', 'Practice 1', -2 * DAY], ['fp2', 'Practice 2', -2 * DAY + 4 * 3_600_000], ['fp3', 'Practice 3', -DAY], ['quali', 'Qualifying', -DAY + 4 * 3_600_000], ['race', 'Race', 0]].map(([key, name, off]) => ({ key: key as 'race', name: String(name), start: iso(raceMs + Number(off)) }));
+    return { round: i + 1, name: `Round ${i + 1} Grand Prix`, short: `R${i + 1} GP`, date: iso(raceMs).slice(0, 10), circuit: 'Mock Circuit', country: 'Mockland', done: i < 9, start: iso(raceMs), locality: 'Mocktown', lat: 45.62, lng: 9.28, sessions };
+  });
   const drivers = names.map(([name, code], k) => {
     let run = 0;
     const progression = Array.from({ length: 9 }, (_, r) => (run += Math.max(0, 25 - ((k * 3 + r * (k % 3 + 1)) % 22))));
@@ -291,7 +298,7 @@ export function mockF1Season(): F1Season {
   }).sort((a, b) => b.points - a.points);
   return {
     season: '2026', rounds, drivers,
-    last: { round: 9, name: 'Mock Grand Prix', circuit: 'Mock Circuit', locality: 'Mocktown, Mockland', date: '2026-09-19', results: drivers.map((d, i) => ({ pos: String(i + 1), grid: ((i * 5 + 3) % 8) + 1, driver: d.name, code: d.code, team: d.team, color: d.color, time: i === 0 ? '1:35:16.650' : `+${(i * 6.4).toFixed(3)}`, fastest: i === 2 ? '1:39.086' : undefined, points: [25, 18, 15, 12, 10, 8, 6, 4][i] ?? 0, status: 'Finished', delta: ((i * 5 + 3) % 8) + 1 - (i + 1) })) },
-    constructors: teams.map(([name, color], i) => ({ name, color, points: 300 - i * 41, wins: Math.max(0, 5 - i) })),
+    last: { round: 9, name: 'Mock Grand Prix', circuit: 'Mock Circuit', locality: 'Mocktown, Mockland', date: '2026-09-19', results: drivers.map((d, i) => ({ pos: String(i + 1), grid: ((i * 5 + 3) % 8) + 1, driver: d.name, code: d.code, team: d.team, color: d.color, time: i === 0 ? '1:35:16.650' : `+${(i * 6.4).toFixed(3)}`, fastest: i === 2 ? '1:39.086' : undefined, flRank: i === 2 ? 1 : undefined, points: [25, 18, 15, 12, 10, 8, 6, 4][i] ?? 0, status: 'Finished', delta: ((i * 5 + 3) % 8) + 1 - (i + 1) })) },
+    constructors: teams.map(([name, color], i) => ({ name, color, points: 300 - i * 41, wins: Math.max(0, 5 - i), progression: Array.from({ length: 9 }, (_, r) => (r === 8 ? 300 - i * 41 : i === 2 && r === 7 ? 240 : Math.round(((300 - i * 41) * (r + 1)) / 9))) })), // the 3rd team led the 2nd before the last round, so one arrow each way
   };
 }

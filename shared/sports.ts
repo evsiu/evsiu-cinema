@@ -443,12 +443,15 @@ export function channelsForLeague<T extends ChanLike>(league: League, channels: 
 
 // ---------- Formula 1 season analytics (round 29): Jolpica (Ergast successor) through the BFF ----------
 export interface F1Driver { id: string; code: string; name: string; team: string; color: string; points: number; wins: number; podiums: number; /** cumulative points after each completed round */ progression: number[] }
-export interface F1Result { pos: string; grid: number; driver: string; code: string; team: string; color: string; time: string; fastest?: string; points: number; status: string; /** places gained from the grid (negative = lost) */ delta: number }
+export interface F1Result { pos: string; grid: number; driver: string; code: string; team: string; color: string; time: string; fastest?: string; /** 1 = the race's fastest lap (Jolpica FastestLap.rank) */ flRank?: number; points: number; status: string; /** places gained from the grid (negative = lost) */ delta: number }
 export interface F1Season {
   season: string;
-  rounds: { round: number; name: string; short: string; date: string; circuit: string; country: string; done: boolean }[];
+  rounds: F1Round[];
   drivers: F1Driver[];
   /** the latest completed race, in finishing order */
   last?: { round: number; name: string; circuit: string; locality: string; date: string; results: F1Result[] };
-  constructors: { name: string; color: string; points: number; wins: number }[];
+  constructors: { name: string; color: string; points: number; wins: number; /** cumulative points after each completed round (race + sprint) */ progression?: number[] }[];
 }
+/** one weekend session, start as an ISO instant (UTC) from the Jolpica schedule */
+export interface F1Session { key: 'fp1' | 'fp2' | 'fp3' | 'sq' | 'sprint' | 'quali' | 'race'; name: string; start: string }
+export interface F1Round { round: number; name: string; short: string; date: string; circuit: string; country: string; done: boolean; /** race start (ISO, UTC) when the schedule gives a time */ start?: string; locality?: string; lat?: number; lng?: number; sessions?: F1Session[] }

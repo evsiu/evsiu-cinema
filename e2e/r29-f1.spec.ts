@@ -18,6 +18,14 @@ test('F1 analytics: veil first, then the points race, podium, constructors, late
   await expect(page.getByTestId('f1-page')).toBeVisible();
   await expect(page.getByTestId('f1-veil')).toBeVisible(); // scores are hidden by default: no spoilers
   await expect(page.getByTestId('f1-race')).toHaveCount(0);
+  await expect(page.getByTestId('f1-drivers')).toHaveCount(0);
+  // the schedule is not a spoiler: next race countdown, sessions in local time and the circuit card show behind the veil
+  await expect(page.getByTestId('f1-next')).toBeVisible();
+  await expect(page.getByTestId('f1-countdown')).toBeVisible();
+  expect(await page.getByTestId('f1-sessions').locator('li').count()).toBeGreaterThan(3);
+  await expect(page.getByTestId('f1-circuit')).toBeVisible();
+  await expect(page.getByTestId('f1-hero-last')).toContainText('Result hidden');
+  await expect(page.getByTestId('f1-hero-last').locator('.f1h-podium')).toHaveCount(0);
   await page.getByTestId('f1-reveal').click();
   await expect(page.getByTestId('f1-race')).toBeVisible();
   expect(await page.locator('.f1-line').count()).toBe(8);
@@ -30,6 +38,15 @@ test('F1 analytics: veil first, then the points race, podium, constructors, late
   expect(await page.locator('.f1-line.dim').count()).toBe(7);
   await first.click();
   await expect(page.locator('.f1-line.on')).toHaveCount(0);
+  // drivers table with movement arrows, results with the fastest-lap badge, the starting grid, a calendar pick changes the weekend
+  expect(await page.getByTestId('f1-drivers').locator('.f1-trow').count()).toBeGreaterThanOrEqual(8);
+  expect(await page.getByTestId('f1-drivers').locator('.f1-move.up, .f1-move.down').count()).toBeGreaterThan(0);
+  expect(await page.getByTestId('f1-teams').locator('.f1-move.up, .f1-move.down').count()).toBeGreaterThan(0);
+  await expect(page.getByTestId('f1-last').locator('.f1-fl')).toHaveCount(1);
+  await expect(page.getByTestId('f1-hero-last').locator('.f1h-podium li')).toHaveCount(3);
+  expect(await page.getByTestId('f1-grid').locator('.f1-slot').count()).toBeGreaterThan(5);
+  await page.getByTestId('f1-round-3').click();
+  await expect(page.getByTestId('f1-sessions')).toContainText('Round 3');
   await expect(page.getByTestId('f1-podium').locator('.f1-step')).toHaveCount(3);
   expect(await page.getByTestId('f1-teams').locator('.f1-team').count()).toBeGreaterThan(3);
   expect(await page.getByTestId('f1-last').locator('.f1-row').count()).toBeGreaterThan(5);
@@ -54,6 +71,7 @@ test('F1 analytics: phone width stays inside the screen', async ({ browser }) =>
   await page.getByTestId('f1-reveal').click();
   await expect(page.getByTestId('f1-last')).toBeVisible();
   await page.waitForTimeout(1500);
+  await expect(page.getByTestId('f1-next')).toBeVisible();
   const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(over).toBeLessThanOrEqual(1);
   await shot(page, 'f1-phone');
