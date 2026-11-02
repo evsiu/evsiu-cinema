@@ -179,6 +179,26 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
       if (items.length) lists.push({ source: `d:${q.kind}:${q.company ?? q.network ?? ''}:${q.language ?? ''}:${q.page}`, weight: WEIGHTS.category, items });
     });
   }
+  // A narrow recipe (keywords AND a genre, or a high rating bar) can come back with a handful of titles. Top it up with the same
+  // genre without the keywords / with half the vote floor, ranked after the exact matches — a collection is never a sparse shelf.
+  if (!curated && !s.titles?.length && !s.seeds?.length && (s.keywords?.length || s.voteAverageGte) && lists.reduce((n, l) => n + l.items.length, 0) < 60) {
+    const relaxed: DiscoverQuery[] = [];
+    for (const kind of kinds) {
+      const kq = (kind === 'movie' ? s.movie : s.tv)!;
+      if (!kq.genres) continue; // no genre to hold on to: relaxing would be an arbitrary popular list
+      const floor = kind === 'movie' ? s.votes?.movie ?? FLOORS.movie : s.votes?.tv ?? FLOORS.tv;
+      const lte = s.released?.lte && s.released.lte < today ? s.released.lte : today;
+      for (let pg = 1; pg <= 2; pg++)
+        relaxed.push({
+          kind, sortBy: 'vote_average.desc', region: o.region ?? 'US', genres: kq.genres,
+          ...(s.runtime?.gte ? { runtimeGte: s.runtime.gte } : {}), ...(s.runtime?.lte ? { runtimeLte: s.runtime.lte } : {}),
+          voteAverageGte: Math.max(6.5, (s.voteAverageGte ?? 7) - 0.3), voteCountGte: Math.max(kind === 'movie' ? 500 : 150, Math.round(floor / 2)), dateLte: lte,
+          ...(s.released?.gte ? { dateGte: s.released.gte } : {}), ...(o.kids ? { certLte: kidsCeiling(kind, o.kidsMaxCert) } : {}), page: pg,
+        });
+    }
+    const more = await Promise.all(relaxed.map((q) => lim(() => b.discover(q)).catch(() => [] as Candidate<D>[])));
+    more.forEach((items, i) => { if (items.length) lists.push({ source: `relaxed:${relaxed[i]!.kind}:${relaxed[i]!.page}`, weight: WEIGHTS.category * 0.4, items }); });
+  }
   if (!lists.some((l) => l.items.length)) return null;
   const limit = o.limit ?? 20;
   const floors = { movie: s.votes?.movie ?? FLOORS.movie, tv: s.votes?.tv ?? FLOORS.tv };
