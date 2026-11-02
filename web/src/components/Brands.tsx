@@ -159,7 +159,7 @@ export function BrandFamily({ brand }: { brand: BrandDef }) {
   if (!members.length) return null;
   return (
     <FocusSection as="section" focusKey={`FAMILY-${brand.id}`} className="row row-brands row-family" row testId="brand-family" ariaLabel={`Inside ${brand.label}`}>
-      <h2 className="row-title">Inside {brand.label}</h2>
+      <div className="row-head"><h2 className="row-title">Inside {brand.label}</h2></div>
       <div className="row-track brand-track">
         {members.map((b, i) => <BrandTileView key={b.id} brand={b} art={art} focusKey={`FAMILY-${brand.id}-${i}`} />)}
       </div>
