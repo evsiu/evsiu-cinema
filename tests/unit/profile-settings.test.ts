@@ -23,3 +23,6 @@ describe('tv-logos index', () => {
     expect(m.get('cnninternational')).not.toBe(m.get('cnn'));
   });
 });
+
+import { playerGain } from '../../web/src/components/previewGain';
+describe('player taper', () => { it('is monotone, full at 100, silent at 0', () => { expect(playerGain(0)).toBe(0); expect(playerGain(100)).toBe(1); expect(playerGain(50)).toBeLessThan(0.4); expect(playerGain(30)).toBeLessThan(playerGain(31)); }); });

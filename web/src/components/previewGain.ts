@@ -4,3 +4,6 @@
  * at about -11 dB and the bottom of the slider close to silence. 0 is exactly silent.
  */
 export const previewGain = (volume: number): number => 0.8 * Math.pow(Math.max(0, Math.min(100, volume)) / 100, 2);
+
+/** The main player's slider: gentler than the preview taper (full level stays full), but still perceptual — 50 % is about -9 dB, 20 % about -21 dB. */
+export const playerGain = (volume: number): number => Math.pow(Math.max(0, Math.min(100, volume)) / 100, 1.5);

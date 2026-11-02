@@ -34,6 +34,7 @@ import { AvPlayElement, avplayAvailable, preferAvPlay, setPreferAvPlay } from '.
 import { castAvailable, castSession } from './cast';
 import { initTizenVoice, setVoicePlayer } from '../native/voice';
 import { clampVol, rampVolume, VolumeControl, volumeSliderAllowed } from '../components/Volume';
+import { playerGain } from '../components/previewGain';
 import { load, save } from '../data/store';
 import { reauth } from '../app/reauth';
 import { nextPrewarmDue } from '../../../shared/prewarm';
@@ -1138,7 +1139,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   useEffect(() => {
     const v = video.current;
     if (!v || useAvPlay) return;
-    const target = vol.muted ? 0 : vol.v / 100;
+    const target = vol.muted ? 0 : playerGain(vol.v);
     if (volApplied.current !== v) {
       volApplied.current = v;
       v.volume = target;

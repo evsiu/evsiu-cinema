@@ -865,6 +865,28 @@ s;Ace of Diamond;2013;TV-14;24;Animation/Comedy/Drama;ja
 s;Hajime no Ippo;2000;TV-14;24;Animation/Comedy/Drama;ja
 m;Weathering with You;2019;PG-13;112;Animation/Romance/Drama;ja
 m;Perfect Blue;1997;R;81;Animation/Thriller/Mystery;ja
+m;The Book of Life;2014;PG;95;Animation/Adventure/Comedy;en
+m;Frida;2002;R;123;Drama/History;en
+m;Like Water for Chocolate;1992;R;123;Drama/Romance/Fantasy;es
+m;Spectre;2015;PG-13;148;Action/Adventure/Thriller;en
+m;Amores Perros;2000;R;154;Drama/Thriller;es
+m;Y Tu Mamá También;2001;R;106;Drama/Romance;es
+m;Midnight in Paris;2011;PG-13;94;Comedy/Fantasy/Romance;en
+m;The Intouchables;2011;R;112;Comedy/Drama;fr
+m;Les Misérables;2019;R;102;Crime/Drama;fr
+m;Amour;2012;PG-13;127;Drama/Romance;fr
+m;La Haine;1995;;98;Drama/Crime;fr
+m;Scott Pilgrim vs. the World;2010;PG-13;112;Action/Comedy/Romance;en
+m;Room;2015;R;118;Drama/Thriller;en
+m;Incendies;2010;R;131;Drama/Mystery;fr
+m;Goon;2011;R;92;Comedy/Sport;en
+m;The Sweet Hereafter;1997;R;112;Drama;en
+s;Call My Agent!;2015;TV-MA;45;Comedy/Drama;fr;nf
+s;Letterkenny;2016;TV-MA;25;Comedy;en
+s;Trailer Park Boys;2001;TV-MA;25;Comedy;en
+s;Anne with an E;2017;TV-PG;45;Drama/Family;en;nf
+s;Kim's Convenience;2016;TV-PG;22;Comedy;en;nf
+s;Orphan Black;2013;TV-MA;45;Sci-Fi/Drama/Thriller;en
 `;
 
 const LISTS = `
@@ -1084,6 +1106,9 @@ bbc: Doctor Who | Sherlock | Planet Earth | Peaky Blinders | Fleabag | Line of D
 adult-swim: Rick and Morty | Aqua Teen Hunger Force | The Venture Bros. | Samurai Jack | Robot Chicken
 nickelodeon: SpongeBob SquarePants | Avatar: The Last Airbender | Rugrats | Hey Arnold! | The Fairly OddParents
 cartoon-network: Adventure Time | Steven Universe | Dexter's Laboratory | Courage the Cowardly Dog | Samurai Jack
+dia-de-muertos: Coco | The Book of Life | Frida | Like Water for Chocolate | Spectre | Roma | Pan's Labyrinth | Amores Perros | Y Tu Mamá También
+bastille-day: Amélie | Midnight in Paris | The Intouchables | Les Misérables | Amour | La Haine | Ratatouille | Lupin | Call My Agent!
+canada-day: Scott Pilgrim vs. the World | Room | Incendies | Goon | The Sweet Hereafter | Schitt's Creek | Letterkenny | Trailer Park Boys | Anne with an E | Kim's Convenience | Orphan Black
 `;
 
 export type SnapshotRow = readonly [kind: 'm' | 's', title: string, year: number, cert: string, runtime: number, genres: string, lang: string, flags?: string];
