@@ -1,0 +1,10 @@
+# Fall, Thanksgiving and Veterans Day — seasonal plan (2026-11-01)
+
+Already in the registry (shared/catalog/collections.ts, mirrored in the demo snapshot):
+- **Fall (Sep 1 – Nov 30, theme autumn):** Cozy Autumn, Fall Mysteries, Comfort Rewatches, Falling for You, Fall Family Night (kids-safe).
+- **Thanksgiving (Nov 1–30, theme harvest, priority 45):** Thanksgiving Gatherings, The Feast, Thanksgiving Football, Thanksgiving Kids Edition (kids-safe).
+- **Veterans Day (Nov 5–12, theme patriotic):** Veterans Day, In Their Own Words (documentaries), Coming Home.
+
+How they show: the season tile on the brand shelf leads with the highest-priority live theme (Thanksgiving in November, Veterans Day wins the week of Nov 5–12); the tile page lists its collections; Home carries a rotating few; each is a normal collection page with the new covers, views and top-up rules. Windows end on the last day and drop out the next morning (America/Phoenix).
+
+Next windows: Hanukkah/Christmas/New Year (Dec), already present. Gaps to consider: Black Friday "stay home" (Nov 27–30), Native American Heritage Month (Nov), Diwali already present.
