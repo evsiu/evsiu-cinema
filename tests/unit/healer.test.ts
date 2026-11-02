@@ -22,7 +22,7 @@ function fakeArr() {
   return { calls, fetchImpl };
 }
 
-const mk = (probe: (p: string) => Promise<{ ok: boolean }>, extra: Partial<HealerConfig> = {}) => {
+const mk = (probe: (p: string) => Promise<{ ok: boolean; reason?: string; soft?: boolean }>, extra: Partial<HealerConfig> = {}) => {
   const a = fakeArr();
   const h = new Healer({ ...cfg, ...extra }, { instances: [{ name: 'sonarr', kind: 'sonarr', e: { url: 'http://s', apiKey: 'k' } }], fetchImpl: a.fetchImpl, probe, now: () => NOW, sleep: async () => undefined });
   return { h, calls: a.calls };
@@ -51,6 +51,34 @@ describe('Healer', () => {
     const r = await h.sweep();
     expect(r.broken).toBe(0);
     expect(calls.some((c) => c.startsWith('DELETE'))).toBe(false);
+  });
+  it('a read that is only SLOW is never healed on one sweep (AltMount sweeps make a healthy library look like that), only after three in a row', async () => {
+    const { h, calls } = mk(async (p) => (p.includes('e10') ? { ok: false, reason: 'timeout', soft: true } : { ok: true }), { olderPerSweep: 0 });
+    const a = await h.sweep();
+    const b = await h.sweep();
+    expect(a.broken + b.broken).toBe(0);
+    expect(a.slow).toBe(1);
+    expect(calls.some((c) => c.startsWith('DELETE'))).toBe(false);
+    const c = await h.sweep();
+    expect(c.broken).toBe(1);
+    expect(calls).toContain('DELETE /api/v3/episodefile/10');
+  });
+  it('a slow file that reads fine again loses its strikes', async () => {
+    let slow = true;
+    const { h, calls } = mk(async (p) => (p.includes('e10') && slow ? { ok: false, reason: 'timeout', soft: true } : { ok: true }), { olderPerSweep: 0 });
+    await h.sweep();
+    await h.sweep();
+    slow = false;
+    await h.sweep();
+    slow = true;
+    await h.sweep();
+    await h.sweep();
+    expect(calls.some((c) => c.startsWith('DELETE'))).toBe(false);
+  });
+  it('a hard read error is still healed at once', async () => {
+    const { h, calls } = mk(async (p) => (p.includes('e10') ? { ok: false, reason: 'EIO' } : { ok: true }), { olderPerSweep: 0 });
+    expect((await h.sweep()).broken).toBe(1);
+    expect(calls).toContain('DELETE /api/v3/episodefile/10');
   });
   it('treats a mass failure as an outage and touches nothing', async () => {
     const arr = fakeArr();

@@ -65,6 +65,8 @@ export interface LibFile {
 export interface ProbeResult {
   ok: boolean;
   reason?: string;
+  /** a slow read, not a failed one: the box (or the provider) was busy. Not evidence the articles are gone. */
+  soft?: boolean;
 }
 
 export interface HealOutcome {
@@ -82,13 +84,15 @@ export interface SweepResult {
   outage: boolean;
   outcomes: HealOutcome[];
   skipped?: string;
+  /** files that only read slowly (strike recorded, nothing touched) */
+  slow?: number;
 }
 
 export interface HealerDeps {
   instances: HealArr[];
   fetchImpl?: typeof fetch;
   /** probe override (tests); default reads ranges from the mount */
-  probe?: (path: string) => Promise<ProbeResult>;
+  probe?: (path: string, points?: number, timeoutMs?: number) => Promise<ProbeResult>;
   afterHeal?: (keys: string[]) => void;
   refreshLibrary?: (kind: 'movie' | 'tv') => Promise<unknown>;
   audit?: { add(e: { actor?: string; actorName?: string; action: string; target?: string; ok?: boolean; detail?: Record<string, unknown> }): void };
@@ -106,6 +110,9 @@ export class Healer {
   private sleep: (ms: number) => Promise<void>;
   last: SweepResult | null = null;
   history: HealOutcome[] = [];
+  /** consecutive sweeps in which a file only read slowly (a busy NAS looks exactly like this; a takedown does not) */
+  private strikes = new Map<string, number>();
+  private urgent = false;
 
   constructor(readonly cfg: HealerConfig, private d: HealerDeps) {
     this.fetchImpl = d.fetchImpl ?? fetch;
@@ -199,8 +206,8 @@ export class Healer {
   }
 
   /** reads a few small ranges across the file; a takedown shows as a read error or a short read */
-  async probe(path: string, points = 4): Promise<ProbeResult> {
-    if (this.d.probe) return this.d.probe(path);
+  async probe(path: string, points = 4, timeoutMs = this.cfg.probeTimeoutMs): Promise<ProbeResult> {
+    if (this.d.probe) return this.d.probe(path, points, timeoutMs);
     const local = await this.localPath(path);
     if (!local) {
       // the arr's file is a symlink into the remote mount: a missing target means the link or the mount is gone
@@ -226,13 +233,14 @@ export class Healer {
       for (const off of offsets) {
         const got = await Promise.race([
           fh.read(buf, 0, n, off).then((r) => r.bytesRead),
-          new Promise<number>((_, rej) => setTimeout(() => rej(new Error('timeout')), this.cfg.probeTimeoutMs).unref?.()),
+          new Promise<number>((_, rej) => setTimeout(() => rej(new Error('timeout')), timeoutMs).unref?.()),
         ]);
         if (got < Math.min(n, size - off)) return { ok: false, reason: `short read at ${Math.round((off / size) * 100)}%` };
       }
       return { ok: true };
     } catch (e) {
-      return { ok: false, reason: (e as NodeJS.ErrnoException).code ?? (e as Error).message };
+      const msg = (e as NodeJS.ErrnoException).code ?? (e as Error).message;
+      return { ok: false, reason: msg, soft: msg === 'timeout' };
     } finally {
       await fh?.close().catch(() => undefined);
     }
@@ -254,6 +262,7 @@ export class Healer {
   kick(): void {
     if (!this.enabled || this.running || this.now() - this.lastKick < 3 * 60_000) return;
     this.lastKick = this.now();
+    this.urgent = true;
     void this.sweep().catch((e) => this.d.log?.('healer kick failed', { error: String(e) }));
   }
 
@@ -263,21 +272,37 @@ export class Healer {
     try {
       const res: SweepResult = { at: this.now(), probed: 0, broken: 0, outage: false, outcomes: [] };
       const files = this.pick(await this.files()).filter((f) => this.now() - f.importedAt > 3 * 60_000);
+      const urgent = this.urgent;
+      this.urgent = false;
       const suspects: { f: LibFile; reason: string }[] = [];
+      const seen = new Set<string>();
       for (const f of files) {
         const p = await this.probe(f.path, this.now() - f.importedAt < 2 * 86_400_000 ? 14 : 4);
         res.probed++;
-        if (!p.ok) suspects.push({ f, reason: p.reason ?? 'unreadable' });
+        seen.add(f.path);
+        if (p.ok) this.strikes.delete(f.path);
+        else suspects.push({ f, reason: p.reason ?? 'unreadable' });
       }
       let dead: typeof suspects = [];
+      let slow = 0;
       if (suspects.length) {
-        // transient (rclone restart, a slow provider): look again after a pause
+        // transient (rclone restart, a slow provider): look again after a pause, with three times the patience
         await this.sleep(this.cfg.confirmSec * 1000);
         for (const s of suspects) {
-          const p = await this.probe(s.f.path, this.now() - s.f.importedAt < 2 * 86_400_000 ? 14 : 4);
-          if (!p.ok) dead.push({ f: s.f, reason: p.reason ?? s.reason });
+          const p = await this.probe(s.f.path, this.now() - s.f.importedAt < 2 * 86_400_000 ? 14 : 4, this.cfg.probeTimeoutMs * 3);
+          if (p.ok) { this.strikes.delete(s.f.path); continue; }
+          if (!p.soft) { dead.push({ f: s.f, reason: p.reason ?? s.reason }); continue; }
+          // only slow, never an error: AltMount's own full-segment sweeps and imports can hold the line for a minute.
+          // A takedown fails fast with a read error; so a slow file is healed only after it stays slow in 3 sweeps in a row
+          // (a stall the player reported counts double).
+          const n = (this.strikes.get(s.f.path) ?? 0) + (urgent ? 2 : 1);
+          this.strikes.set(s.f.path, n);
+          if (n >= 3) dead.push({ f: s.f, reason: `${p.reason} (x${n})` });
+          else slow++;
         }
       }
+      for (const k of [...this.strikes.keys()]) if (!seen.has(k)) this.strikes.delete(k);
+      res.slow = slow;
       res.broken = dead.length;
       if (res.probed >= 5 && dead.length / res.probed >= 0.85) {
         // that is an outage (mount, provider login, network), not takedowns: touching the arrs now would wipe a healthy library
@@ -305,7 +330,7 @@ export class Healer {
       for (const k of touched) await this.d.refreshLibrary?.(k).catch(() => undefined);
       if (keys.length) this.d.afterHeal?.(keys);
       this.history = [...res.outcomes, ...this.history].slice(0, 100);
-      this.d.log?.('healer sweep', { probed: res.probed, broken: res.broken, outage: res.outage, healed: res.outcomes.filter((o) => o.action === 'healed').length, files: res.outcomes.map((o) => `${o.label}:${o.action}`).slice(0, 12) });
+      this.d.log?.('healer sweep', { probed: res.probed, broken: res.broken, slow, outage: res.outage, healed: res.outcomes.filter((o) => o.action === 'healed').length, files: res.outcomes.map((o) => `${o.label}:${o.action}`).slice(0, 12) });
       this.last = res;
       return res;
     } finally {
