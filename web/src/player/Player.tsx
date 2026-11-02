@@ -3,7 +3,7 @@ import { AdBreak } from './AdBreak';
 import { bestAudio, type AudioRendition } from './audioPick';
 import { cueFromTags } from './ads';
 import { AdSampler, loadGeo, saveGeo, type AdGeo } from './adCover';
-import { dueBreak, liveBreakDue, planBreaks, suggestEveryMin } from '../../../shared/ad-breaks';
+import { AdMemory, dueBreak, liveBreakDue, planBreaks, suggestEveryMin } from '../../../shared/ad-breaks';
 import { effectivePrefs, ORIGINAL_AUDIO, withTitlePref } from '../../../shared/title-prefs';
 import { lang2, lang3 } from '../../../shared/quality/audio';
 import type Hls from 'hls.js';
@@ -100,6 +100,7 @@ export default function PlayerPage() {
   const [bufferLeft, setBufferLeft] = useState(0);
   const alive = useRef(true);
   useEffect(() => () => void (alive.current = false), []);
+  const adMem = useRef(new AdMemory());
   // ---- recovery (shared/player-recovery.ts): one policy per play, surviving the re-created sessions ----
   const [reconnecting, setReconnecting] = useState<string | null>(null);
   const [, setRetryAt] = useState<number | null>(null);
@@ -454,6 +455,7 @@ export default function PlayerPage() {
         <div className={phase === 'resume' || phase === 'playing' ? 'vp-wrap' : 'vp-prebuffer'}>
           <VideoPlayer
             key={session.playSessionId}
+            adMem={adMem.current}
             session={session}
             title={title}
             paused={phase !== 'playing'}
@@ -526,6 +528,8 @@ const STRIP: { id: string; label: string; panel: Panel }[] = [
 type Sleep = null | { kind: 'episode' } | { kind: 'timer'; endsAt: number; minutes: number };
 
 interface VPProps {
+  /** what the ads already did for this item; lives in the page, because every new playback session makes a new VideoPlayer */
+  adMem: AdMemory;
   session: PlaybackSession;
   title: TitleDetail | null;
   paused: boolean;
@@ -540,7 +544,7 @@ interface VPProps {
   onRecovered: () => void;
 }
 
-function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, resumePrompt, policy, onFault, onReconnecting, onRecovered }: VPProps) {
+function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSession, resumePrompt, policy, onFault, onReconnecting, onRecovered }: VPProps) {
   const { source, settings, setSettings, toast } = useApp();
   const dockCtx = usePlayRoute();
   const rnav = useNavigate();
@@ -1549,10 +1553,8 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
     return () => { sm.stopRing(); sampler.current = null; };
   }, [adsOn, session.live, session.itemId, useAvPlay]); // eslint-disable-line react-hooks/exhaustive-deps
   // pre-roll: once per title / episode / channel (a recovery's fresh session keeps the same item and does not repeat it)
-  const preDone = useRef('');
   useEffect(() => {
-    if (!adsOn || (settings.adsPre ?? 0) < 1 || preDone.current === session.itemId) return;
-    preDone.current = session.itemId;
+    if (!adsOn || (settings.adsPre ?? 0) < 1 || !adMem.claimPreRoll(session.itemId)) return;
     adHold.current = true; // closed before the picture can start
     void startBreak('pre', settings.adsPre ?? 1).then(() => {
       if (adBreakRef.current) return;
@@ -1563,7 +1565,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   }, [session.itemId, adsOn]); // eslint-disable-line react-hooks/exhaustive-deps
   // breaks every N minutes: a live channel by the clock; a show or film at planned seams (chapters, commercial markers), never in
   // an intro or the credits (shared/ad-breaks.ts). Seeking past a point counts it as taken, so nothing replays after a skip.
-  const takenBreaks = useRef(new Set<number>());
+  const takenBreaks = { current: adMem.takenFor(session.itemId) };
   const lastBreakAt = useRef(Date.now()); // live: when you tuned in / the last break ended
   const cueSeenAt = useRef(0); // live: the last time the channel marked one of its own breaks
   /** minutes between breaks: the setting, or ("Automatic") by running time; a live channel has no length, so 12 */

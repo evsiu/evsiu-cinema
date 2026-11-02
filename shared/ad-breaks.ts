@@ -24,11 +24,9 @@ export function planBreaks({ durationSec, everyMin, chapters, segments }: BreakI
     let best: number | undefined;
     for (const s of seams) if (Math.abs(s - target) <= reach && (best === undefined || Math.abs(s - target) < Math.abs(best - target))) best = s;
     let p = best ?? target;
-    if (inBlocked(p)) {
-      const hit = blocked.find((s) => p >= s.startSec - 2 && p <= s.endSec + 2)!;
-      p = hit.endSec + 3; // right after the intro / recap
-      if (p > end) continue;
-    }
+    // right after the intro / recap; back-to-back blocks (a recap straight into the intro) are cleared one after the other
+    for (let guard = 0; guard < blocked.length + 1 && inBlocked(p); guard++) p = blocked.find((s) => p >= s.startSec - 2 && p <= s.endSec + 2)!.endSec + 3;
+    if (p > end || inBlocked(p)) continue;
     if (out.length && p - out[out.length - 1]! < every * 0.6) continue;
     out.push(Math.round(p));
   }
@@ -67,4 +65,31 @@ export function liveBreakDue(nowMs: number, sinceMs: number, everyMin: number, w
   if (nowMs - mark > windowSec * 1000) return false;
   // the mark itself must come after the full interval (minus the 5 minutes a quarter-hour snap can borrow)
   return mark - sinceMs >= everyMin * 60_000 - q / 2;
+}
+
+/**
+ * What the ad logic must remember across a play's re-created sessions. An audio or subtitle switch, a burn-in and every recovery
+ * make a new playback session (a new VideoPlayer), so refs inside the player forgot which break had been shown: the pre-roll played
+ * again after each switch and a mid-roll point was taken a second time when the new session resumed within its window.
+ * Lives in the page that outlives those sessions; keyed by item so the next episode starts clean.
+ */
+export class AdMemory {
+  private item = '';
+  private pre = false;
+  private taken = new Set<number>();
+  private select(itemId: string): void {
+    if (itemId !== this.item) { this.item = itemId; this.pre = false; this.taken = new Set(); }
+  }
+  /** true the first time it is asked for this item (the pre-roll is due); false for every later session of the same item */
+  claimPreRoll(itemId: string): boolean {
+    this.select(itemId);
+    if (this.pre) return false;
+    this.pre = true;
+    return true;
+  }
+  /** the break points already taken or passed for this item (shared across sessions) */
+  takenFor(itemId: string): Set<number> {
+    this.select(itemId);
+    return this.taken;
+  }
 }
