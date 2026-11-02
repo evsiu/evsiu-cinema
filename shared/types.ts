@@ -867,6 +867,11 @@ export interface Settings {
   /** Liquid Glass with live blur, or the pre-blurred "lite" version for TVs/low-end devices */
   glass: 'auto' | 'full' | 'lite';
   spoilerFree: boolean;
+  /**
+   * Sports views, remembered per profile: the 2D event view laid over a live stream (never shrinking it), which stat groups are hidden,
+   * and odds. `perSport` overrides `liveOverlay` for one league ("nba" → "events"). Hide-by-exclusion: a stat group added later shows by default.
+   */
+  sportsView?: SportsViewPrefs;
   /** MockSource only: simulated connection */
   mockLine: LineProfile;
   defaultLane: Lane;
@@ -1053,6 +1058,19 @@ export interface LedgerExportFile {
   rows: unknown[];
 }
 
+export type LiveOverlayMode = 'off' | 'events' | 'pinned';
+export interface SportsViewPrefs {
+  /** off · events (appears for ~6 s when a shot / goal / pitch happens, then fades) · pinned (stays up) */
+  liveOverlay: LiveOverlayMode;
+  corner: 'tl' | 'tr' | 'bl' | 'br';
+  size: 's' | 'm' | 'l';
+  perSport?: Record<string, LiveOverlayMode>;
+  /** stat-group keys `{sport}.{page}.{group}` the profile hid */
+  hidden: string[];
+  odds: boolean;
+}
+export const DEFAULT_SPORTS_VIEW: SportsViewPrefs = { liveOverlay: 'events', corner: 'tr', size: 'm', hidden: [], odds: true };
+
 export const DEFAULT_SETTINGS: Settings = {
   quality: 'auto',
   autoplayNext: true,
@@ -1075,6 +1093,7 @@ export const DEFAULT_SETTINGS: Settings = {
   prepareNext: true,
   glass: 'auto',
   spoilerFree: true,
+  sportsView: DEFAULT_SPORTS_VIEW,
   mockLine: 'median',
   defaultLane: 'now',
   seasonalDecor: true,
