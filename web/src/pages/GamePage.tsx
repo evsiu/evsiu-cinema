@@ -231,7 +231,7 @@ function RecordGame({ g, away, home }: { g: GameDetail['game']; away: SportSide;
   const [timer, setTimer] = useState<{ id: string; title: string } | null>(null);
   const [checked, setChecked] = useState(false);
   const find = async () => {
-    const [guide, rec] = await Promise.all([source.getLiveGuide({ hours: 72 }), source.getRecordings().catch(() => null)]);
+    const [guide, rec] = await Promise.all([source.getLiveGuide({ hours: 36, sports: true }), source.getRecordings().catch(() => null)]);
     const p = matchProgram(guide, words, g.start);
     return p ? { p, sched: rec?.scheduled.find((x) => x.programId === p.id) } : null;
   };

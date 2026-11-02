@@ -665,7 +665,7 @@ export class MockSource implements CinemaSource {
     return this.profile?.isKids ? g.filter((c) => KIDS_CHANNELS.has(c.name)) : g;
   }
 
-  async getLiveGuide(opts: { hours?: number } = {}): Promise<LiveChannel[]> {
+  async getLiveGuide(opts: { hours?: number; sports?: boolean } = {}): Promise<LiveChannel[]> {
     await this.lat();
     const now = Date.now();
     const from = Math.floor(now / 1800_000) * 1800_000 - 1800_000;

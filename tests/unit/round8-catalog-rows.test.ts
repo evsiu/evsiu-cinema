@@ -44,13 +44,13 @@ beforeAll(async () => {
     const src = new MockSource();
     await src.login(p.id, p.pin);
     const pages: Pages = {};
-    const run = async (name: string, data: HomeData, kind?: 'movie' | 'show') => {
-      pages[name] = { data, report: validatePage(data.rows, { page: `${p.name} · ${name}`, kidsMaxCert: p.kids, kind, isPlaceholder, hero: data.hero }) };
+    const run = async (name: string, data: HomeData, kind?: 'movie' | 'show', maxRowGroups = 2) => {
+      pages[name] = { data, report: validatePage(data.rows, { page: `${p.name} · ${name}`, kidsMaxCert: p.kids, kind, isPlaceholder, hero: data.hero, maxRowGroups }) };
     };
     await run('Home', await src.getHome());
     await run('Movies', await src.getKindHome('movie'), 'movie');
     await run('TV Shows', await src.getKindHome('show'), 'show');
-    await run('Netflix', await src.getService('netflix'));
+    await run('Netflix', await src.getService('netflix'), undefined, 3); // a service page tops a thin category up with one more repeat
     results[p.name] = pages;
   }
   if (process.env.VALIDATE_REPORT) {

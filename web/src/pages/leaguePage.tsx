@@ -149,7 +149,7 @@ function LeagueBody({ league }: { league: League }) {
   const today = ymd(addDays(0));
   const sb = useData(() => source.getScoreboard(league.id, date), [league.id, date, profile?.id], `sb:${league.id}:${date}`);
   const todayBoard = useData(() => (date === today ? Promise.resolve(undefined) : source.getScoreboard(league.id, today)), [league.id, date, today, profile?.id], date === today ? undefined : `sb:${league.id}:${today}`);
-  const guide = useData(() => source.getLiveGuide({ hours: 36 }).catch(() => [] as LiveChannel[]), [], 'live:guide:sports');
+  const guide = useData(() => source.getLiveGuide({ hours: 36, sports: true }).catch(() => [] as LiveChannel[]), [], 'live:guide:sports');
   const rec = useData(() => source.getRecordings().catch(() => ({ recordings: [], scheduled: [], series: [] }) as RecordingsData), [], 'live:recordings');
   const st = useData(() => (league.standings ? source.getStandings(league.id) : Promise.resolve(undefined)), [league.id, profile?.id], league.standings ? `st:${league.id}` : undefined);
   const leaders = useData<LeagueLeaders | undefined>(() => source.getSportsLeaders(league.id).catch(() => undefined), [league.id, profile?.id], `ld:${league.id}`);

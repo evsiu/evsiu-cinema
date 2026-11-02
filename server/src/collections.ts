@@ -92,9 +92,14 @@ export class CollectionsService {
     discover: (q) =>
       this.cache.get(`col:discover:${JSON.stringify(q)}`, COLLECTION_TTL.discover, async () => {
         this.lookups++;
-        const params = collectionDiscoverParams(q);
-        const page = q.kind === 'movie' ? await this.seerr.discoverMovies(params) : await this.seerr.discoverTv(params);
-        return (page.results ?? []).map((r) => candidateFromSeerr({ ...r, mediaType: q.kind } as SeerrMedia));
+        // two pages (40 titles): a collection or brand shelf that filters by language / votes still has a full row afterwards
+        const get = (page: number) => {
+          const params = { ...collectionDiscoverParams(q), page };
+          return q.kind === 'movie' ? this.seerr.discoverMovies(params) : this.seerr.discoverTv(params);
+        };
+        const first = await get(1);
+        const second = (first.results?.length ?? 0) >= 20 && (first.totalPages ?? 2) > 1 ? await get(2).catch(() => null) : null;
+        return [...(first.results ?? []), ...(second?.results ?? [])].map((r) => candidateFromSeerr({ ...r, mediaType: q.kind } as SeerrMedia));
       }),
     trending: () => this.merged?.backend.trending() ?? Promise.resolve([]),
     netflix: async () => null,

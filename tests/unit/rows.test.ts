@@ -145,3 +145,33 @@ describe('pickHero scoring', () => {
     expect(pickHero(t, 1, now)[0]!.id).toBe('fresh');
   });
 });
+
+describe('franchise grouping', () => {
+  const mk = (id: string, name: string, year: number, extra: Record<string, unknown> = {}) => ({ ...T.meridian, id, title: name, year, kind: 'movie' as const, ...extra });
+  const row = (id: string, titles: ReturnType<typeof mk>[]) => ({ id, title: id, layout: 'poster' as const, items: titles.map((t) => ({ title: t })) });
+  it('pulls sequels next to each other in release order, at the best-placed member', async () => {
+    const { groupFranchises, franchiseKey } = await import('../../shared/rows');
+    const r = groupFranchises([row('genre-animation', [mk('a', 'Toy Story 3', 2010), mk('b', 'Shrek', 2001), mk('c', 'Toy Story', 1995), mk('d', 'Coco', 2017), mk('e', 'Toy Story 2', 1999)])])[0]!;
+    expect(r.items.map((i) => i.title.title)).toEqual(['Toy Story', 'Toy Story 2', 'Toy Story 3', 'Shrek', 'Coco']);
+    expect(franchiseKey(mk('x', 'Up', 2009))).toBeNull(); // too short to group
+    expect(franchiseKey(mk('y', 'Anything', 2020, { collection: 'Marvel Collection' }))).toBe('movie:marvel');
+  });
+  it('leaves ranked and personal rows alone', async () => {
+    const { groupFranchises } = await import('../../shared/rows');
+    const rows = [row('top10-today', [mk('a', 'Toy Story 3', 2010), mk('b', 'Shrek', 2001), mk('c', 'Toy Story', 1995)])];
+    expect(groupFranchises(rows)[0]!.items.map((i) => i.title.id)).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('page planner top-up', () => {
+  it('a service-page category thinned by earlier rows is topped up with already-shown titles, never emptied', async () => {
+    const { PagePlanner } = await import('../../shared/catalog/merge');
+    const mkx = (n: number) => Array.from({ length: n }, (_, i) => ({ key: `k${i}` }));
+    const p = new PagePlanner(2, 4, 12, 1);
+    p.take(mkx(20), 20, 'a');
+    p.take(mkx(20), 20, 'b');
+    const third = p.take(mkx(20), 20, 'c')!; // every title is already in two rows
+    expect(third.length).toBe(12);
+    expect(new PagePlanner(2, 4).take(mkx(20), 20, 'z')!.length).toBe(20);
+  });
+});

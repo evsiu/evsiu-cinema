@@ -33,7 +33,7 @@ export function OlympicsPage() {
   const { source } = useApp();
   const nav = useNavigate();
   const theme = leagueTheme('olympics');
-  const guide = useData(() => source.getLiveGuide({ hours: 36 }).catch(() => [] as LiveChannel[]), [], 'live:guide:olympics');
+  const guide = useData(() => source.getLiveGuide({ hours: 36, sports: true }).catch(() => [] as LiveChannel[]), [], 'live:guide:olympics');
   const rec = useData(() => source.getRecordings().catch(() => ({ recordings: [], scheduled: [], series: [] }) as RecordingsData), [], 'live:recordings');
   const cd = useCountdown(NEXT_GAMES.opens);
   useInitialFocus('OLY-back', []);

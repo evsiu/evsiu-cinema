@@ -112,6 +112,27 @@ export interface TimelineOpts {
   maxFuture?: number;
 }
 
+/** the programmes in start order: guides arrive sorted, so the copy-and-sort (a Date.parse per comparison, per channel, per refresh) only happens for the odd one that is not */
+function startsSorted(ps: LiveProgram[]): LiveProgram[] {
+  for (let i = 1; i < ps.length; i++) if (ps[i - 1]!.start > ps[i]!.start) return [...ps].sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+  return ps;
+}
+const VS_AT = /\b(vs\.?|v|at|@)\b/i;
+/**
+ * The guide cut down for sports pages: they only look for games, so the other ~90 % of a 36-hour guide (soap operas, news, kids
+ * shows on every channel) never needs to leave the server. Kept: sports channels with everything they air, and any other channel
+ * with only its sports-looking airings (plus what is on right now, so "Live" still has a title). The same tests buildTimeline uses.
+ */
+export function sportsOnlyGuide(chans: LiveChannel[], now = Date.now()): LiveChannel[] {
+  const out: LiveChannel[] = [];
+  for (const c of chans) {
+    if (SPORTS_CHANNEL.test(c.name) || isSportsChannel(c, now)) { out.push(c); continue; }
+    const keep = c.programs.filter((p) => !!p.isSports || SPORTS_WORDS.test(p.title) || VS_AT.test(p.title) || (Date.parse(p.start) <= now && Date.parse(p.end) > now));
+    if (keep.some((p) => !!p.isSports || SPORTS_WORDS.test(p.title) || VS_AT.test(p.title))) out.push({ ...c, programs: keep });
+  }
+  return out;
+}
+
 export function buildTimeline(channels: LiveChannel[] | undefined, rec: RecordingsData | undefined, scope?: TlScope, o: TimelineOpts = {}): Timeline {
   const now = o.now ?? Date.now();
   const horizon = now + (o.horizonH ?? 36) * 3600_000;
@@ -152,7 +173,7 @@ export function buildTimeline(channels: LiveChannel[] | undefined, rec: Recordin
   const seen = new Set<string>();
   for (const c of chans) {
     let n = 0;
-    for (const p of [...c.programs].sort((a, b) => Date.parse(a.start) - Date.parse(b.start))) {
+    for (const p of startsSorted(c.programs)) {
       const s = Date.parse(p.start);
       if (s <= now || s > horizon || !progIn(c, p)) continue;
       if (n >= perChannel) break;

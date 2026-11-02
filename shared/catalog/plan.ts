@@ -162,8 +162,8 @@ class Planner<D> {
     if (!p) this.memo.set(key, (p = this.bounded(safe(this.lim(() => this.b.discover(full))), [])));
     return p;
   }
-  private pages(q: Omit<DiscoverQuery, 'region' | 'sortBy' | 'page'>): Promise<Candidate<D>[]> {
-    const n = Math.max(1, this.o.pages ?? 1);
+  private pages(q: Omit<DiscoverQuery, 'region' | 'sortBy' | 'page'>, atLeast = 1): Promise<Candidate<D>[]> {
+    const n = Math.max(1, this.o.pages ?? 1, atLeast);
     return Promise.all(Array.from({ length: n }, (_, i) => this.q({ ...q, page: i + 1 }))).then((xs) => xs.flat());
   }
   allIds(): number[] {
@@ -188,10 +188,11 @@ class Planner<D> {
     const to = new Date(this.o.now.getTime() + 120 * 86_400_000);
     return this.q({ kind, dateGte: iso(from), dateLte: iso(to) });
   }
-  category(c: CategoryDef, kind: MediaKind, providers?: number[]) {
+  /** `depth`: pages of 20 to read (a service / brand page reads 3 so a category is never a handful of titles) */
+  category(c: CategoryDef, kind: MediaKind, providers?: number[], depth = 1) {
     const genres = kind === 'movie' ? c.movieGenres : c.tvGenres;
     if (!genres && !c.international) return Promise.resolve([] as Candidate<D>[]);
-    return this.pages({ kind, providers: providers ?? this.allIds(), genres, keywords: c.keywords, voteCountGte: kind === 'movie' ? FLOORS.movie : FLOORS.tv });
+    return this.pages({ kind, providers: providers ?? this.allIds(), genres, keywords: c.keywords, voteCountGte: kind === 'movie' ? FLOORS.movie : FLOORS.tv }, depth);
   }
   trending = (): Promise<Candidate<D>[]> => {
     const k = 'trending';
@@ -224,7 +225,7 @@ class Planner<D> {
     if (service === 'netflix' && !this.o.kids) void this.netflix();
     for (const k of kinds) void this.servicePopular(service, k);
     for (const k of kinds) void this.serviceNew(service, k);
-    for (const { cat, ids } of cats) for (const k of kinds) void this.category(cat, k, ids);
+    for (const { cat, ids } of cats) for (const k of kinds) void this.category(cat, k, ids, 3);
   }
 }
 
@@ -362,7 +363,7 @@ export async function planService<D>(b: CatalogBackend<D>, providers: ProviderMa
   const p = new Planner(b, providers, o);
   const kinds = kindsFor(o);
   const label = SERVICES.find((s) => s.id === service)!.label;
-  const page = new PagePlanner(2, 4);
+  const page = new PagePlanner(2, 4, 12, 1);
   const rows: PageRow<D>[] = [];
   const push = (r: Omit<PageRow<D>, 'items'>, items: Merged<D>[], limit: number, group?: string) => {
     const kept = page.take(items, limit, group);
@@ -395,7 +396,7 @@ export async function planService<D>(b: CatalogBackend<D>, providers: ProviderMa
     }
     const lists: SourceList<D>[] = [];
     for (const k of kinds) {
-      const items = await p.category(cat, k, ids);
+      const items = await p.category(cat, k, ids, 3);
       if (items.length) lists.push({ source: `${service}:cat:${cat.id}:${k}`, weight: WEIGHTS.category, service, items });
     }
     if (lists.length) push({ id: `${service}-cat-${cat.id}`, title: cat.title, layout: 'poster', service, category: cat.id }, fuse(lists, opts(o, { filter: apart(cat, () => true), ...(cat.id === 'anime' ? { languages: ['ja', 'en'] } : {}) })), 20);

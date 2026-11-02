@@ -42,6 +42,7 @@ import { registerApkRoutes } from '../../clients/server/apk-routes';
 import { registerPreviews, type PreviewService } from './previews';
 import { brotliCompressSync, constants as zc, gzipSync } from 'node:zlib';
 import { egressFetch } from './egress';
+import { sportsOnlyGuide } from '../../shared/sports-timeline';
 import { allowedUpstream, decodeUpstream, dropIncompleteTail, looksLikePlaylist, markAdSegments, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './livehls';
 import { audioIdsOfInit, stripAudioInit, stripAudioSegment } from './fmp4';
 import { AudioSidecar, SEG_SEC, audioPlaylist, withAudioRenditions } from './audiohls';
@@ -585,16 +586,18 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     setTimeout(rescan, 45_000).unref();
     setInterval(rescan, 30 * 60_000).unref();
   }
-  app.get<{ Querystring: { hours?: string } }>(API.live, async (req, reply) => {
+  app.get<{ Querystring: { hours?: string; sports?: string } }>(API.live, async (req, reply) => {
     const s = session(req);
     const hours = Math.min(48, Math.max(0, Number(req.query.hours ?? 24)));
     const g = await catalog.live(s, hours);
     lastLive = { s, hours: hours > 0 ? Math.max(hours, 36) : 36, at: Date.now() };   // 36 h is the shared upstream window every guide length is cut from
-    const key = `${s.userId}:${hours}`;
+    const sportsOnly = req.query.sports === '1';
+    const key = `${s.userId}:${hours}${sportsOnly ? ':sports' : ''}`;
     const hit = liveBody.get(key);
     if (hit && hit.ref === g && Date.now() - hit.at < 30_000) return reply.type('application/json; charset=utf-8').send(hit.body);
     const org = (app as unknown as { iptvOrg?: IptvOrg }).iptvOrg;
-    const out = org ? g.map((c) => { const grp = org.groupOf(c.name); return grp ? { ...c, group: grp } : c; }) : g;
+    const grouped = org ? g.map((c) => { const grp = org.groupOf(c.name); return grp ? { ...c, group: grp } : c; }) : g;
+    const out = sportsOnly ? sportsOnlyGuide(grouped) : grouped;
     const body = JSON.stringify(out);
     if (liveBody.size >= 32) liveBody.delete(liveBody.keys().next().value as string);
     liveBody.set(key, { ref: g, at: Date.now(), body });

@@ -137,3 +137,20 @@ describe('the right content in the right tab', () => {
     expect(t.future.map((i) => i.title)).toEqual(['Real Madrid vs Barcelona', 'Real Madrid at Sevilla']);
   });
 });
+
+import { sportsOnlyGuide } from '../../shared/sports-timeline';
+describe('sportsOnlyGuide', () => {
+  const now = Date.parse('2026-11-01T20:00:00Z');
+  const pr = (id: string, title: string, h: number, isSports = false) => ({ id, title, start: new Date(now + h * 3600_000).toISOString(), end: new Date(now + (h + 1) * 3600_000).toISOString(), isSports }) as never;
+  const ch = (id: string, name: string, programs: unknown[]) => ({ id, name, number: id, programs }) as never;
+  it('keeps sports channels whole, other channels only with their sporty airings, and drops the rest', () => {
+    const g = sportsOnlyGuide([
+      ch('1', 'ESPN', [pr('a', 'SportsCenter', -1), pr('b', 'Documentary', 1)]),
+      ch('2', 'ABC', [pr('c', 'Soap', -0.5), pr('d', 'Lakers at Celtics', 1), pr('e', 'News', 2)]),
+      ch('3', 'Kids', [pr('f', 'Cartoon', 0), pr('g', 'Cartoon 2', 1)]),
+    ], now);
+    expect(g.map((c: { id: string }) => c.id)).toEqual(['1', '2']);
+    expect((g[0] as { programs: unknown[] }).programs).toHaveLength(2);
+    expect((g[1] as { programs: { id: string }[] }).programs.map((p) => p.id)).toEqual(['c', 'd']); // what is on now + the game
+  });
+});

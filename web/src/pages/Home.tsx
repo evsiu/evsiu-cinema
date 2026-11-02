@@ -1,4 +1,4 @@
-import { balanceRows, organizeRows } from '../../../shared/rows';
+import { balanceRows, groupFranchises, organizeRows } from '../../../shared/rows';
 import { Fragment, useEffect, useRef } from 'react';
 import type { HomeData } from '../../../shared/types';
 import { useApp, useData } from '../app/context';
@@ -20,7 +20,7 @@ export function CatalogView({ data, kicker, heroKey = 'HERO', testId, onChanged,
       {children}
       <div className="rows">
         {shelf}
-        {organizeRows(balanceRows(data.rows)).map((r, i) => (
+        {groupFranchises(organizeRows(balanceRows(data.rows))).map((r, i) => (
           <Fragment key={r.id}>
             {i === slotAt && slot}
             <RowView row={r} index={i} onChanged={onChanged} />

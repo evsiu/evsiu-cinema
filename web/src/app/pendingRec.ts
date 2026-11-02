@@ -33,7 +33,7 @@ export async function sweepIntents(source: CinemaSource, now = Date.now()): Prom
   for (const i of list) {
     if (Date.parse(i.start) < now - 30 * 60_000) { removeIntent(i.gameId); continue; }
     try {
-      guide ??= await source.getLiveGuide({ hours: 96 });
+      guide ??= await source.getLiveGuide({ hours: 48, sports: true });
       const p = matchProgram(guide, i.words, i.start);
       if (!p) continue;
       await source.record(p.id);

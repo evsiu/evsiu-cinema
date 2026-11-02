@@ -499,12 +499,7 @@ html.glass-lite .bs-badge {
   max-width: none;
 }
 
-/* per page lettering for the rows' titles and the hero kicker */
-.brand-page.lt-jost .row-title, .brand-page.lt-jost .row-title-link { font-family: var(--font-display); }
-.brand-page.lt-plex .row-title, .brand-page.lt-plex .row-title-link { font-family: var(--font-ui); font-weight: 600; letter-spacing: 0.03em; }
-.brand-page.lt-serif .row-title, .brand-page.lt-serif .row-title-link { font-family: 'Iowan Old Style', 'Palatino Linotype', Georgia, serif; font-weight: 600; }
-.brand-page.lt-mono .row-title, .brand-page.lt-mono .row-title-link { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-weight: 400; letter-spacing: 0.1em; text-transform: uppercase; font-size: 1.1rem; }
-.brand-page.lt-condensed .row-title, .brand-page.lt-condensed .row-title-link { font-family: var(--font-display); font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
+/* row titles use the app's one title font on every page (a brand's own lettering lives in its mark and page heading only) */
 .brand-page .row-title,
 .brand-page .row-title-link {
   /* a short rule in the page's accent before each row title */

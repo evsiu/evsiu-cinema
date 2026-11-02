@@ -375,8 +375,8 @@ export class LiveSource implements CinemaSource {
   getSportsNews(league: string): Promise<SportNewsItem[]> {
     return this.call(API.sportsNews, { query: { league } });
   }
-  getLiveGuide(opts: { hours?: number } = {}): Promise<LiveChannel[]> {
-    return this.call(API.live, { query: { hours: opts.hours } });
+  getLiveGuide(opts: { hours?: number; sports?: boolean } = {}): Promise<LiveChannel[]> {
+    return this.call(API.live, { query: { hours: opts.hours, ...(opts.sports ? { sports: 1 } : {}) } });
   }
   async getProgramOverview(programId: string): Promise<string> {
     return (await this.call<{ overview: string }>(API.liveProgram(programId))).overview;

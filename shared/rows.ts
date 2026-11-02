@@ -239,3 +239,47 @@ export function organizeRows(rows: Row[]): Row[] {
     })
     .map((x) => x.r);
 }
+
+/**
+ * Franchise key: the TMDB collection name when the title has one, else the title with its sequel marker removed
+ * ("Toy Story 3", "Toy Story: The Return" → "toy story"). Too-short stems never group (a one-word stem like "up" would
+ * pull in unrelated titles).
+ */
+export function franchiseKey(t: TitleSummary): string | null {
+  if (t.collection) return `${t.kind}:${t.collection.toLowerCase().replace(/\s+(collection|saga|trilogy|franchise)$/, '').trim()}`;
+  const stem = t.title.toLowerCase()
+    .replace(/^(the|a|an) /, '')
+    .split(/\s*[:–—]\s+|\s+-\s+/)[0]!
+    .replace(/\s+(part\s+)?(\d+|ii|iii|iv|v|vi|vii|viii|ix|x)$/, '')
+    .replace(/[^a-z0-9 ]/g, '')
+    .trim();
+  return stem.length >= 5 ? `${t.kind}:${stem}` : null;
+}
+
+/** rows whose order carries meaning (rank, recency, my progress): never regrouped */
+const KEEP_ORDER = /^(upnext|continue|recent|nextup|mylist|my-list|top10|top-10|toptv|trending|requested|leaving|because|hero)/;
+
+/**
+ * Sequels and related titles sit together: members of one franchise are pulled next to each other, in release order, at the
+ * spot of the franchise's best-placed member (so a row still opens with its strongest title). Rows with a ranked / personal
+ * order are left alone.
+ */
+export function groupFranchises(rows: Row[]): Row[] {
+  return rows.map((r) => {
+    if (KEEP_ORDER.test(r.id) || r.items.some((i) => i.rank != null || i.episode)) return r;
+    const keys = r.items.map((i) => franchiseKey(i.title));
+    const count = new Map<string, number>();
+    for (const k of keys) if (k) count.set(k, (count.get(k) ?? 0) + 1);
+    if (![...count.values()].some((n) => n > 1)) return r;
+    const out: RowItem[] = [];
+    const done = new Set<string>();
+    r.items.forEach((it, i) => {
+      const k = keys[i];
+      if (!k || (count.get(k) ?? 0) < 2) { out.push(it); return; }
+      if (done.has(k)) return;
+      done.add(k);
+      out.push(...r.items.filter((_, j) => keys[j] === k).sort((a, b) => (a.title.year || 0) - (b.title.year || 0) || a.title.title.localeCompare(b.title.title)));
+    });
+    return { ...r, items: out };
+  });
+}

@@ -293,7 +293,7 @@ export function SportsTimeline({ channels, rec, scope, liveGames = 0, title = 'L
 /** the rail with its own guide + DVR (36 h ahead), for pages that don't already load them: game, team, player, F1 */
 export function LiveRail(props: Omit<SportsTimelineProps, 'channels' | 'rec' | 'reload'>) {
   const { source, version } = useApp();
-  const guide = useData(() => source.getLiveGuide({ hours: 36 }).catch(() => [] as LiveChannel[]), [version], 'live:guide:sports');
+  const guide = useData(() => source.getLiveGuide({ hours: 36, sports: true }).catch(() => [] as LiveChannel[]), [version], 'live:guide:sports');
   const rec = useData(() => source.getRecordings().catch(() => ({ recordings: [], scheduled: [], series: [] }) as RecordingsData), [version], 'live:recordings');
   return <SportsTimeline {...props} channels={guide.data} rec={rec.data} reload={() => { guide.reload(); rec.reload(); }} />;
 }

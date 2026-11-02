@@ -946,7 +946,8 @@ export interface CinemaSource {
   /** your own ad videos (the server's ads folder); empty when there are none */
   getAds(): Promise<AdInfo[]>;
   /** channels with their guide (default: from 30 min ago, 24 h) */
-  getLiveGuide(opts?: { hours?: number }): Promise<LiveChannel[]>;
+  /** `sports`: only the channels and airings that look like sport (the sports pages, game page and recorder), a fraction of the full guide */
+  getLiveGuide(opts?: { hours?: number; sports?: boolean }): Promise<LiveChannel[]>;
   /** a guide programme's synopsis: the guide payload omits them (fetched for the focused / opened programme) */
   getProgramOverview(programId: string): Promise<string>;
   setChannelFavorite(channelId: string, on: boolean): Promise<void>;

@@ -69,7 +69,7 @@ export function SportsPage() {
   const { source, version, settings, setSettings } = useApp();
   const nav = useNavigate();
   const { data, error, reload } = useData(() => source.getSports(), [], pageKeys.sports());
-  const guide = useData(() => source.getLiveGuide({ hours: 36 }).catch(() => [] as LiveChannel[]), [version], 'live:guide:sports');
+  const guide = useData(() => source.getLiveGuide({ hours: 36, sports: true }).catch(() => [] as LiveChannel[]), [version], 'live:guide:sports');
   const rec = useData(() => source.getRecordings().catch(() => ({ recordings: [], scheduled: [], series: [] }) as RecordingsData), [version], 'live:recordings');
   const [find, setFind] = useState('');
   const watch = useSportsWatch(guide.data, rec.data, data);

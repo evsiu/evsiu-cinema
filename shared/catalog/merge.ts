@@ -176,7 +176,7 @@ export class PagePlanner {
   /** key → the row groups it already appears in (rows of one group, e.g. the Top 10 rows, count once) */
   private uses = new Map<string, Set<string>>();
   private n = 0;
-  constructor(private maxRows = 2, private minPerRow = 4) {}
+  constructor(private maxRows = 2, private minPerRow = 4, private fullRow = 0, private extraRows = 1) {}
   take<T extends { key: string }>(xs: T[], limit = 20, group?: string): T[] | null {
     const g = group ?? `row-${this.n++}`;
     const out: T[] = [];
@@ -186,6 +186,17 @@ export class PagePlanner {
       if (u && !u.has(g) && u.size >= this.maxRows) continue;
       if (out.some((y) => y.key === x.key)) continue;
       out.push(x);
+    }
+    // a category must not be a handful of titles just because earlier rows used them: top it up with titles already shown
+    // (one row beyond the usual cap, service pages only) until it has a real shelf's worth
+    if (out.length < this.fullRow && out.length < limit) {
+      for (const x of xs) {
+        if (out.length >= Math.min(this.fullRow, limit)) break;
+        if (out.some((y) => y.key === x.key)) continue;
+        const u = this.uses.get(x.key);
+        if (u && !u.has(g) && u.size >= this.maxRows + this.extraRows) continue;
+        out.push(x);
+      }
     }
     if (out.length < this.minPerRow) return null;
     for (const x of out) {
