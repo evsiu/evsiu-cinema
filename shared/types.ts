@@ -826,7 +826,7 @@ export interface PrepareEvent {
 /** the honest state of a request inside Radarr/Sonarr (queue + history + search command + health) */
 export type PrepareStage =
   | 'searching' | 'grabbed' | 'queued' | 'delayed' | 'downloading' | 'importing' | 'import-blocked'
-  | 'failed-download' | 'no-releases' | 'indexers-down' | 'downloader-down';
+  | 'failed-download' | 'no-releases' | 'no-release' | 'indexers-down' | 'downloader-down';
 
 /** one title's own choices (Round 16); anything missing follows the profile's Settings */
 export interface TitlePrefs {

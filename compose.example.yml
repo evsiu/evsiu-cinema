@@ -52,6 +52,12 @@ services:
       SONARR_URL: http://sonarr:8989
       SONARR_API_KEY: ${SONARR_API_KEY}
       KEEP_TAG: evsiu-keep
+      # library healer + degraded-file guard (server/src/healer.ts, degraded.ts): AltMount's damage_policy "tolerant" imports releases with
+      # missing Usenet segments (zero-filled: reads succeed, the stream is corrupt). With these two set the healer asks AltMount which
+      # files are degraded and heals them (blocklist, delete, search again). Unset = off.
+      # ALTMOUNT_URL: http://altmount:8080
+      # ALTMOUNT_API_KEY: ${ALTMOUNT_API_KEY}
+      # HEAL_DEGRADED: "on"                       # dry = report only, off = ignore
       KEEP_TAG_EVERY_MIN: "60"
       # ephemeral library janitor (server/src/janitor.ts): streamed titles leave the NAS once done; dry = audit only
       JANITOR: ${JANITOR:-on}

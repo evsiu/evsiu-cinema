@@ -13,6 +13,8 @@ import type { PrepareEvent, PrepareStage, PrepareStep } from './types';
 import { parseTimeLeft } from './availability';
 
 export interface ArrQueueItem {
+  /** Sonarr: the episode this queue item is for (episode-scoped snapshots filter on it) */
+  episodeId?: number;
   status?: string | null;
   trackedDownloadState?: string | null;
   trackedDownloadStatus?: string | null;
@@ -26,6 +28,7 @@ export interface ArrQueueItem {
 }
 
 export interface ArrHistoryItem {
+  episodeId?: number;
   eventType?: string | null;
   date?: string;
   sourceTitle?: string | null;
@@ -53,8 +56,10 @@ export interface ArrSnapshot {
   hasFile?: boolean;
   queue: ArrQueueItem[];
   history: ArrHistoryItem[];
-  /** the latest search command that covers this movie / series */
+  /** the latest search command that covers this movie / series (episode scope: this episode) */
   search?: ArrCommand;
+  /** the snapshot is scoped to one episode (queue / history / search were filtered to it) */
+  episodeScoped?: boolean;
   health: ArrHealth[];
   now: number;
 }
@@ -70,6 +75,13 @@ export interface StageResult {
 }
 
 const t = (s?: string | null) => (s ? Date.parse(s) || 0 : 0);
+
+/**
+ * After a release failed (AltMount's fast-fail segment check) or a search came back empty, the arr has nothing left to try
+ * unless a new search is running. This long after the last event with nothing queued / grabbed / searching, the title is
+ * "no-release": a terminal, honest state (the UI says so and offers a retry) instead of "Searching indexers" forever.
+ */
+export const NO_RELEASE_AFTER_MS = 30_000;
 const RANK: Record<string, number> = { importing: 6, importPending: 6, imported: 6, importBlocked: 5, downloading: 3, failedPending: 1, failed: 1, ignored: 0 };
 
 /** "Completed search for 1 movies. 0 reports downloaded." / "Episode search completed. 0 reports downloaded." */
@@ -137,6 +149,11 @@ export function stageFromArr(s: ArrSnapshot): StageResult | null {
   // grabbed, not in the queue yet (the download client is taking it)
   if (grabbed && (!failed || t(failed.date) < t(grabbed.date))) return { stage: 'grabbed', message: 'Source chosen · starting', progress: 0.28, stalled: false };
   // a copy came up incomplete on Usenet and Sonarr/Radarr has not queued the next one yet: say so, with the real count
+  const searchRunning = !!s.search && (s.search.status === 'queued' || s.search.status === 'started');
+  if (failed && !searchRunning && s.now - Math.max(t(failed.date), t(s.search?.ended)) > NO_RELEASE_AFTER_MS) {
+    const n = s.history.filter((h) => h.eventType === 'downloadFailed' && t(h.date) >= since - 60_000).length;
+    return { stage: 'no-release', message: `${n === 1 ? 'The only copy' : `All ${n} copies`} found came up incomplete on Usenet and nothing else is available · not available right now, ${app(s)} will try again when new uploads appear`, progress: 0.18, stalled: true };
+  }
   if (failed) {
     const n = s.history.filter((h) => h.eventType === 'downloadFailed' && t(h.date) >= since - 60_000).length;
     return { stage: 'failed-download', message: `${n === 1 ? 'A copy' : `${n} copies`} came up incomplete on Usenet · ${app(s)} is trying the next release`, progress: 0.3, stalled: false };
@@ -158,12 +175,21 @@ export function stageFromArr(s: ArrSnapshot): StageResult | null {
   if (c && c.status === 'completed' && reportsDownloaded(c.message) === 0) {
     // the search found copies (they are blocklisted now) but every one was incomplete on Usenet: say that, not "nothing found"
     const gone = s.history.filter((h) => h.eventType === 'downloadFailed' && t(h.date) >= s.now - 24 * 3600_000).length;
+    if (s.episodeScoped) return { stage: 'no-release', message: gone > 0 ? `Every copy of this episode found had been taken down from Usenet (${gone} tried) · not available right now` : 'No release of this episode found on your indexers · not available right now', progress: 0.18, stalled: true };
     if (gone > 0) return { stage: 'no-releases', message: `Every copy found had been taken down from Usenet (${gone} tried) · ${app(s)} keeps checking for new uploads`, progress: 0.18, stalled: true };
     return { stage: 'no-releases', message: `No release found on your indexers yet · ${app(s)} keeps checking new uploads`, progress: 0.18, stalled: true };
   }
   if (c && (c.status === 'failed' || c.status === 'aborted')) return { stage: 'no-releases', message: `The search didn’t finish (${c.message ?? c.status}) · ${app(s)} retries on its schedule`, progress: 0.18, stalled: true };
+  // an episode with no running search, nothing queued, grabbed or failed since the last search (or no search known at all) and no
+  // history in the last minutes: the arr is not looking, so "Searching indexers" would be a lie
+  if (s.episodeScoped && !searchRunning && !!c && s.now - Math.max(t(c.ended), t(c.queued)) >= NO_RELEASE_AFTER_MS) {
+    return { stage: 'no-release', message: `Not available right now · ${app(s)} has no release to download and will try again when new uploads appear`, progress: 0.18, stalled: true };
+  }
   return { stage: 'searching', message: 'Searching indexers', progress: 0.18, stalled: false };
 }
+
+/** the stage means "nothing can be had right now" and the UI offers a retry (terminal, but a later grab moves it on) */
+export const isNoRelease = (stage?: string | null): boolean => stage === 'no-release' || stage === 'no-releases';
 
 const RANK_STEP: Record<PrepareStep, number> = { requested: 0, searching: 1, found: 2, mounted: 3, library: 4, ready: 5, failed: 5 };
 
@@ -177,6 +203,7 @@ const STEP: Record<PrepareStage, PrepareStep | null> = {
   'import-blocked': 'library',
   'failed-download': null,
   'no-releases': 'searching',
+  'no-release': 'searching',
   'indexers-down': 'searching',
   'downloader-down': null,
 };

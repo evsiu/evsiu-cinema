@@ -483,6 +483,11 @@ Gluetun): [SECURITY.md](SECURITY.md).
 | `DEFAULT_MOVIE_QUOTA` / `DEFAULT_TV_QUOTA` / `DEFAULT_QUOTA_DAYS` | – / – / `7` | Seerr request quotas for new profiles |
 | `RADARR_URL` / `RADARR_API_KEY` / `SONARR_URL` / `SONARR_API_KEY` | – | keep-while-watching tag sync (MAINTAINERR.md) |
 | `KEEP_TAG` / `KEEP_TAG_EVERY_MIN` | `evsiu-keep` / `60` | the tag and how often it is synced |
+| `HEALER` / `HEAL_INTERVAL_MIN` / `HEAL_RECENT_DAYS` | `on` / `30` / `14` | library healer (server/src/healer.ts): finds files Usenet took down, blocklists the release, deletes the file, searches again; `dry` only reports |
+| `ALTMOUNT_URL` / `ALTMOUNT_API_KEY` | – | AltMount's HTTP port and API key. Enables the degraded-file guard: files AltMount imported with missing Usenet segments (`damage_policy: tolerant` zero-fills them, every read succeeds, the stream is corrupt) are healed like dead ones. Unset = disabled |
+| `HEAL_DEGRADED` | `on` | `dry`: only report degraded files (audit `heal.degraded.dry`), `off`: ignore. Healed ones are audited as `heal.file` with `reason: "degraded:<n> missing"` and `degraded: true` |
+| `ALTMOUNT_DEGRADED_STATUSES` / `ALTMOUNT_DEGRADED_MIN_MISSING` | `degraded` / `1` | AltMount health statuses that mean "imported with holes"; ignore files with fewer known missing segments |
+| `ALTMOUNT_API_AUTH` / `ALTMOUNT_PATH_MAP` / `ALTMOUNT_TIMEOUT_SEC` | `header` / – / `15` | `header` sends `X-API-Key` + `Authorization: Bearer`, `query` sends `?apikey=`; `from=to` prefix map from AltMount's paths to the arr's |
 | `HEADSTORE` | on | `off` disables the RAM head store |
 | `HEADSTORE_DIR` / `HEADSTORE_GB` | `/dev/shm/evsiu-heads` / `24` | the tmpfs and its budget (RAM-CACHE.md) |
 | `HEADSTORE_HEAD_SEC` / `HEADSTORE_TAIL_MB` | `45` / `32` | head length at peak bitrate; tail size |

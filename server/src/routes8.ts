@@ -18,6 +18,7 @@ import { linkSportsToGuide } from '../../shared/live/guide';
 import { stageFromArr, withStage } from '../../shared/prepare-stage';
 import type { AppNotification, HomeData, Lane, Rating, Row, SportsEvent, TitleDetail, TitleKind, TitleSummary } from '../../shared/types';
 import { ArrStatus, arrStatusConfigFromEnv } from './arrstatus';
+import { parseTmdbEpisode } from './episodeget';
 import type { LiveCatalog, Session } from './catalog';
 import type { Config } from './config';
 import { HttpError } from './errors';
@@ -176,10 +177,11 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
   const subject = env.VAPID_SUBJECT || 'mailto:admin@evsiu.invalid';
   const pushHosts = (env.WEB_PUSH_HOSTS ?? '').split(',').map((x) => x.trim()).filter(Boolean);
 
-  const overlay = async (r: StatusResponse, titleId: string, lane: Lane): Promise<StatusResponse> => {
+  const overlay = async (r: StatusResponse, titleId: string, lane: Lane, episodeId?: string): Promise<StatusResponse> => {
     const pid = parseTitleId(titleId);
     if (!arr.enabled || !pid || pid.src !== 'tmdb' || r.event.step === 'ready' || r.event.step === 'failed') return r;
-    const snap = await arr.snapshot(pid.kind === 'movie' ? 'movie' : 'tv', pid.tmdbId, lane).catch(() => null);
+    const ep = parseTmdbEpisode(episodeId);
+    const snap = await arr.snapshot(pid.kind === 'movie' ? 'movie' : 'tv', pid.tmdbId, lane, ep ? { season: ep.season, episode: ep.episode } : undefined).catch(() => null);
     return snap ? { ...r, event: withStage(r.event, stageFromArr(snap)) } : r;
   };
   // ---------- pipeline timer: how long each stage of request -> ready really takes (seen from the status polls, so ±1-3 s) ----------
@@ -216,7 +218,7 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     observe(titleId, lane, r);
     return track(r, titleId, lane);
   };
-  const episodeStatus = async (s: Session, titleId: string, episodeId: string, lane: Lane): Promise<StatusResponse> => track(await overlay(await catalog.episodeStatus(s, titleId, episodeId, lane), titleId, lane), titleId, lane, episodeId);
+  const episodeStatus = async (s: Session, titleId: string, episodeId: string, lane: Lane): Promise<StatusResponse> => track(await overlay(await catalog.episodeStatus(s, titleId, episodeId, lane), titleId, lane, episodeId), titleId, lane, episodeId);
 
   // ntfy mirror (same NTFY_* settings the watchdog uses): a phone push for "ready" / "failed" even when no browser is subscribed
   const ntfyUrl = (env.NTFY_URL || 'https://ntfy.sh').replace(/\/+$/, '');

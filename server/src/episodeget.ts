@@ -124,7 +124,7 @@ export class EpisodeGetter {
    * Monitor and search exactly one episode. Returns what happened; throws when Sonarr isn't reachable or doesn't know
    * the show / episode.
    */
-  async getEpisode(tvdbId: number, season: number, episode: number, lane: 'now' | 'best' = 'now'): Promise<{ seriesId: number; episodeId: number; added: boolean; alreadyHad: boolean }> {
+  async getEpisode(tvdbId: number, season: number, episode: number, lane: 'now' | 'best' = 'now'): Promise<{ seriesId: number; episodeId: number; added: boolean; alreadyHad: boolean; wasMonitored: boolean }> {
     const e = this.ep(lane);
     if (!e) throw Object.assign(new Error('Sonarr is not configured (SONARR_URL / SONARR_API_KEY)'), { status: 503 });
     let s = await this.series(tvdbId, lane);
@@ -141,10 +141,10 @@ export class EpisodeGetter {
       ep = (await this.call<SonarrEpisode[]>(e, 'GET', '/api/v3/episode', { seriesId, seasonNumber: season })).find((x) => x.episodeNumber === episode);
     }
     if (!ep) throw Object.assign(new Error(`Sonarr has no S${season}E${episode} for this show`), { status: 404 });
-    if (ep.hasFile) return { seriesId, episodeId: ep.id, added, alreadyHad: true };
+    if (ep.hasFile) return { seriesId, episodeId: ep.id, added, alreadyHad: true, wasMonitored: !!ep.monitored };
     if (!ep.monitored) await this.call<unknown>(e, 'PUT', '/api/v3/episode/monitor', {}, { episodeIds: [ep.id], monitored: true });
     await this.call<unknown>(e, 'POST', '/api/v3/command', {}, { name: 'EpisodeSearch', episodeIds: [ep.id] });
-    return { seriesId, episodeId: ep.id, added, alreadyHad: false };
+    return { seriesId, episodeId: ep.id, added, alreadyHad: false, wasMonitored: !!ep.monitored };
   }
 }
 

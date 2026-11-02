@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Healer, type HealerConfig } from '../../server/src/healer';
 
-const cfg: HealerConfig = { mode: 'on', intervalMin: 30, recentDays: 14, olderPerSweep: 2, confirmSec: 0, probeBytes: 1024, probeTimeoutMs: 1000, roots: ['/r'], pathMap: [] };
+const cfg: HealerConfig = { mode: 'on', intervalMin: 30, recentDays: 14, olderPerSweep: 2, confirmSec: 0, probeBytes: 1024, probeTimeoutMs: 1000, roots: ['/r'], pathMap: [], degradedMode: 'on' };
 const NOW = Date.parse('2026-11-01T12:00:00Z');
 const iso = (d: number) => new Date(NOW - d * 86_400_000).toISOString();
 
