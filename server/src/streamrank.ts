@@ -124,7 +124,7 @@ export function streamScore(m: StreamMeasure): number {
   // delivery first (a source slower than real time stutters), then the picture: bitrate up to 16 Mbps, a lift for 1080p and above, and for 5.1 sound
   const bitrate = Math.min(m.kbps, 16_000);
   const picture = 1 + Math.min(m.height, 2160) / 2160 * 0.4;
-  return bitrate * picture * speed * (m.hevc ? 0.7 : 1) * (m.https ? 1 : 0.9) * (m.ended ? 0.3 : 1) * (m.surround ? 1.15 : 1);
+  return bitrate * picture * speed * (m.hevc ? 0.3 : 1) * (m.https ? 1 : 0.9) * (m.ended ? 0.3 : 1) * (m.surround ? 1.15 : 1);
 }
 
 /** measure every candidate (bounded concurrency + time budget) and return them best first; unmeasured ones keep their order at the end */

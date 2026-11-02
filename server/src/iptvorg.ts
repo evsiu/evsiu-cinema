@@ -502,6 +502,9 @@ export class IptvOrg {
           cands.splice(0, cands.length, ...rk.ranked);
           // (no pinned-source override any more: the score already weighs delivery speed first, then bitrate and resolution, so a sharper
           // source with ads beats a softer steady one, and a source slower than real time still loses)
+          // whatever the scores say, a broadcaster's own feed leads and a session-bound aggregator link (jmp2.uk) goes last: that link
+          // answers a probe and then dies on a player (Bloomberg TV stayed on one for days)
+          for (const c of cands) c.sort((a, b) => urlRank(a) - urlRank(b));
           this.saveRank();
           this.log(`iptv: ranked ${cands.filter((c) => c.length > 1).length} multi-stream channels (${rk.measured} segments measured)`);
         } catch (e) { this.log(`iptv: ranking skipped: ${(e as Error).message}`); }
