@@ -1,16 +1,20 @@
-// Shared sports pieces (round 21, reused by the league pages of round 26): team badge, game card, game detail sheet and
-// the standings table. The pages themselves are pages/leaguePage.tsx (one full page per league) and pages/olympics.tsx.
-import { useEffect, useRef, useState } from 'react';
+// Shared sports pieces: team badge, game card, game detail sheet and the standings table. The pages themselves are
+// pages/leaguePage.tsx (one full page per league), pages/sportsLive.tsx (the hub's hero + ticker) and pages/olympics.tsx.
+// Design (sports4.css): team-tinted cards with big tabular numerals; a card is a fixed-height block so grids stay even.
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { Modal } from '../components/ui';
 import { Focusable, FocusSection } from '../nav/spatial';
-import { channelForBroadcast, teamKey, type League, type SportGame, type SportSide, type Standings } from '../../../shared/sports';
+import { channelForBroadcast, teamKey, type League, type SportGame, type SportSide, type StandingRow, type Standings } from '../../../shared/sports';
 import type { LiveChannel } from '../../../shared/types';
 import { accent, countdownLabel } from '../../../shared/sports-live';
+import { barFills, barKey, defaultGroup, l10Parts, noteLegend, streakTone } from '../../../shared/sports-ui';
+import { useNow } from './useNow';
 import '../styles/sports.css';
 import '../styles/sports3.css';
-
+import '../styles/league.css'; // before sports4.css so the redesign always has the last word
+import '../styles/sports4.css';
 
 export const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const addDays = (n: number) => {
@@ -38,23 +42,39 @@ export function Badge({ s, size = 40 }: { s: SportSide; size?: number }) {
   );
 }
 
-const stateLabel = (g: SportGame, hide: boolean, now?: number) => (g.state === 'in' ? (hide ? 'Live' : g.detail) : g.state === 'post' ? (hide ? 'Final' : g.detail) : now ? countdownLabel(Date.parse(g.start), now) || g.detail : g.detail);
+/** "Starts in 25 min" ticks on the shared clock; only upcoming games subscribe */
+function PreText({ g }: { g: SportGame }) {
+  const now = useNow();
+  return <>{countdownLabel(Date.parse(g.start), now) || g.detail}</>;
+}
+/** the status line of a game: the live clock, "Final", or the countdown */
+export function StateText({ g, hide }: { g: SportGame; hide: boolean }) {
+  if (g.state === 'in') return <>{hide ? 'Live' : g.detail}</>;
+  if (g.state === 'post') return <>{hide ? 'Final' : g.detail}</>;
+  return <PreText g={g} />;
+}
+const stateLabel = (g: SportGame, hide: boolean) => (g.state === 'in' ? (hide ? 'Live' : g.detail) : g.state === 'post' ? (hide ? 'Final' : g.detail) : g.detail);
 
 function SideRow({ s, hide, state, followed }: { s: SportSide; hide: boolean; state: SportGame['state']; followed: boolean }) {
   return (
     <div className={`sg-side${s.winner ? ' win' : state === 'post' && s.winner === false ? ' lose' : ''}`}>
-      <Badge s={s} size={34} />
+      <Badge s={s} size={48} />
       <span className="sg-name">
-        {s.name}
+        <b>{s.name}</b>
         {followed && <Icon name="check" size={13} className="sg-follow" />}
+        {s.record && <small className="sg-rec">{s.record}</small>}
       </span>
-      {s.record && state === 'pre' && <span className="sg-rec">{s.record}</span>}
       {state !== 'pre' && (s.sets?.length ? <span className="sg-score sets">{hide ? '·' : s.sets.join(' ')}</span> : <span className="sg-score">{hide ? '·' : s.score ?? ''}</span>)}
     </div>
   );
 }
 
-export function GameCard({ g, i, league, hide, favs, open, channels, now }: { g: SportGame; i: number; league: League; hide: boolean; favs: Set<string>; open: (g: SportGame) => void; channels?: LiveChannel[]; now?: number }) {
+const clockParts = (iso: string) => {
+  const t = new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).split(' ');
+  return { t: t[0] ?? '', ap: t[1] ?? '' };
+};
+
+export const GameCard = memo(function GameCard({ g, i, league, hide, favs, open, channels }: { g: SportGame; i: number; league: League; hide: boolean; favs: Set<string>; open: (g: SportGame) => void; channels?: LiveChannel[]; /** kept for old callers; countdowns now tick on the shared clock */ now?: number }) {
   const nav = useNavigate();
   const carrier = g.state === 'post' ? undefined : channelForBroadcast(g.broadcast, channels ?? []);
   const isFav = (s: SportSide) => !!favs.has(teamKey(league.id, s.teamId) ?? '-');
@@ -71,29 +91,30 @@ export function GameCard({ g, i, league, hide, favs, open, channels, now }: { g:
     const t = setTimeout(() => setFlash(false), 3500);
     return () => clearTimeout(t);
   }, [sig, hide]);
+  const when = g.state === 'pre' && g.sides ? clockParts(g.start) : undefined;
   return (
     <Focusable
       as="div"
       focusKey={`SB-${i}`}
-      className={`sg-card k-${g.state}${flash ? ' flash' : ''}${g.field || g.bouts ? ' wide' : ''}${g.sides ? ' has-sides' : ''}`}
-      style={g.sides ? { ['--ta' as string]: accent(g.sides[0], 'rgba(255,255,255,.25)'), ['--tb' as string]: accent(g.sides[1], 'rgba(255,255,255,.25)') } : undefined}
+      className={`sg-card g4 k-${g.state}${flash ? ' flash' : ''}${g.field || g.bouts ? ' wide' : ''}${g.sides ? ' has-sides' : ''}`}
+      style={g.sides ? { ['--ta' as string]: accent(g.sides[0], '#5b6475'), ['--tb' as string]: accent(g.sides[1], '#5b6475') } : undefined}
       onEnter={() => open(g)}
       testId={`game-${g.id}`}
     >
       <div className="sg-head">
-        <span className={`sg-state${g.state === 'in' ? ' live' : ''}`}>{g.state === 'in' && <i className="sg-dot" />}{stateLabel(g, hide, now)}</span>
-        {g.broadcast ? <span className="sg-cast">{g.broadcast}</span> : null}
+        <span className={`sg-state${g.state === 'in' ? ' live' : ''}`}>{g.state === 'in' && <i className="sg-dot" />}<StateText g={g} hide={hide} /></span>
+        {carrier ? (
+          <button type="button" tabIndex={-1} className={`sg-watch${g.state === 'in' ? ' live' : ''}`} data-testid={`watch-${g.id}`} onClick={(e) => { e.stopPropagation(); nav(`/play/${encodeURIComponent(carrier.id)}?channel=1`); }}>
+            <Icon name="play" size={13} /> {g.state === 'in' ? 'Watch' : 'On'} · {carrier.name}
+          </button>
+        ) : g.broadcast ? <span className="sg-cast">{g.broadcast}</span> : null}
       </div>
-      {carrier && (
-        <button type="button" tabIndex={-1} className={`sg-watch${g.state === 'in' ? ' live' : ''}`} data-testid={`watch-${g.id}`} onClick={(e) => { e.stopPropagation(); nav(`/play/${encodeURIComponent(carrier.id)}?channel=1`); }}>
-          <Icon name="play" size={13} /> {g.state === 'in' ? 'Watch live' : 'On'} · {carrier.name}
-        </button>
-      )}
       {g.sides ? (
-        <>
+        <div className="sg-sides">
           <SideRow s={g.sides[0]} hide={hide} state={g.state} followed={isFav(g.sides[0])} />
           <SideRow s={g.sides[1]} hide={hide} state={g.state} followed={isFav(g.sides[1])} />
-        </>
+          {when && <div className="g4-when"><b>{when.t}</b><small>{when.ap}</small></div>}
+        </div>
       ) : g.field ? (
         <>
           <div className="sg-title">{g.name}</div>
@@ -101,7 +122,7 @@ export function GameCard({ g, i, league, hide, favs, open, channels, now }: { g:
             {g.field.slice(0, 5).map((f) => (
               <li key={f.pos + f.name}>
                 <b>{f.pos}</b>
-                <Badge s={{ name: f.name, short: f.name, flag: f.flag }} size={20} />
+                <Badge s={{ name: f.name, short: f.name, flag: f.flag }} size={24} />
                 <span>{f.name}</span>
                 <em>{hide && g.state !== 'pre' ? '·' : f.value ?? ''}</em>
               </li>
@@ -128,7 +149,7 @@ export function GameCard({ g, i, league, hide, favs, open, channels, now }: { g:
       {g.headline && g.state === 'post' && !hide && <div className="sg-story">{g.headline}</div>}
     </Focusable>
   );
-}
+});
 
 export function Detail({ g, league, hide, favs, toggle, onClose }: { g: SportGame | null; league: League; hide: boolean; favs: Set<string>; toggle: (s: SportSide) => void; onClose: () => void }) {
   return (
@@ -197,46 +218,97 @@ export function Detail({ g, league, hide, favs, toggle, onClose }: { g: SportGam
   );
 }
 
+
+const teamHref = (league: League, r: StandingRow) => `/sports/team/${encodeURIComponent(league.id)}/${encodeURIComponent(r.teamId ?? '')}`;
+
+/** the table: sticky column heads, a relative bar under each team, qualification bands from ESPN, streak and last-ten chips */
 export function StandingsView({ data, league, favs, toggle }: { data: Standings; league: League; favs: Set<string>; toggle: (s: SportSide) => void }) {
   const nav = useNavigate();
+  const isFav = (r: StandingRow) => favs.has(teamKey(league.id, r.teamId) ?? '-');
+  const def = useMemo(() => defaultGroup(data.groups, isFav), [data, favs]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [sel, setSel] = useState<number | null>(null);
+  const cur = sel !== null && sel < data.groups.length ? sel : def;
   if (!data.groups.length) return <p className="empty">No table for this league right now.</p>;
+  const shown = cur < 0 ? data.groups : [data.groups[cur]!];
+  const bk = barKey(data.columns);
+  const hasL10 = data.groups.some((g) => g.rows.some((r) => r.l10));
+  const cols = data.columns.length + (hasL10 ? 1 : 0);
   let n = 0;
   return (
     <div className="st-wrap" data-testid="standings">
-      {data.groups.map((g) => (
-        <section key={g.name} className="st-group">
-          <h3 className="st-title">{g.name}</h3>
-          <div className="st-grid st-head" style={{ ['--cols' as string]: data.columns.length }}>
-            <span>#</span>
-            <span>Team</span>
-            {data.columns.map((c) => (
-              <span key={c.key} title={c.title}>
-                {c.label}
-              </span>
-            ))}
-          </div>
-          {g.rows.map((r) => {
-            const fav = favs.has(teamKey(league.id, r.teamId) ?? '-');
-            const i = n++;
-            return (
-              <Focusable key={r.team.name} as="div" focusKey={`ST-${i}`} className={`st-grid st-row${fav ? ' fav' : ''}${r.rank <= 1 ? ' top' : ''}`} style={{ ['--cols' as string]: data.columns.length }} onEnter={() => (league.kind === 'match' && r.teamId ? nav(`/sports/team/${encodeURIComponent(league.id)}/${encodeURIComponent(r.teamId)}`) : toggle(r.team))} testId={`st-${r.teamId}`}>
-                <span className="st-rank">{r.rank}{!!r.move && <em className={`st-move ${r.move > 0 ? 'up' : 'down'}`} aria-label={`${r.move > 0 ? 'up' : 'down'} ${Math.abs(r.move)}`}>{r.move > 0 ? '▲' : '▼'}{Math.abs(r.move)}</em>}</span>
-                <span className="st-team">
-                  <Badge s={r.team} size={26} />
-                  {r.team.name}
-                  {fav && <Icon name="check" size={13} className="sg-follow" />}
-                </span>
-                {data.columns.map((c) => (
-                  <span key={c.key} className={c.key === 'points' || c.key === 'winPercent' ? 'strong' : ''}>
-                    {r.values[c.key]}
+      {data.groups.length > 2 && (
+        <FocusSection focusKey="ST-groups" className="st-groups" row>
+          {[-1, ...data.groups.map((_, k) => k)].map((k) => (
+            <Focusable key={k} focusKey={`ST-g${k}`} className={`chip sm${cur === k ? ' on' : ''}`} selected={cur === k} onEnter={() => setSel(k)} testId={`st-group-${k}`}>
+              {k < 0 ? `All ${data.groups.length}` : data.groups[k]!.name}
+            </Focusable>
+          ))}
+        </FocusSection>
+      )}
+      <div className={`st-cols${shown.length > 1 ? ' multi' : ''}`}>
+        {shown.map((g) => {
+          const fills = bk ? barFills(g.rows, bk) : undefined;
+          const legend = noteLegend(g.rows);
+          return (
+            <section key={g.name} className="st-group">
+              <div className="st-titlebar">
+                <h3 className="st-title">{g.name}</h3>
+                {legend.length > 0 && (
+                  <span className="st-legend" aria-label="Qualification">
+                    {legend.map((l) => <span key={l.label}><i style={{ background: l.color ? `#${l.color}` : '#8a93a6' }} />{l.label}</span>)}
                   </span>
-                ))}
-              </Focusable>
-            );
-          })}
-        </section>
-      ))}
-      <p className="muted st-hint">Select a team to follow it. Followed teams show first in Scores.</p>
+                )}
+              </div>
+              <div className={`st-grid st-head${hasL10 ? ' l10' : ''}`} style={{ ['--cols' as string]: cols, ['--colsm' as string]: data.columns.length }}>
+                <span>#</span>
+                <span>Team</span>
+                {data.columns.map((c) => <span key={c.key} title={c.title}>{c.label}</span>)}
+                {hasL10 && <span className="st-l10c" title="Last ten games">L10</span>}
+              </div>
+              {g.rows.map((r, ri) => {
+                const fav = isFav(r);
+                const i = n++;
+                const l10 = l10Parts(r.l10);
+                return (
+                  <Focusable
+                    key={r.team.name}
+                    as="div"
+                    focusKey={`ST-${i}`}
+                    className={`st-grid st-row${hasL10 ? ' l10' : ''}${fav ? ' fav' : ''}${r.rank <= 1 ? ' top' : ''}${r.note ? ' band' : ''}`}
+                    style={{ ['--cols' as string]: cols, ['--colsm' as string]: data.columns.length, ['--edge' as string]: r.note?.color ? `#${r.note.color}` : accent(r.team, 'transparent') }}
+                    onEnter={() => (league.kind === 'match' && r.teamId ? nav(teamHref(league, r)) : toggle(r.team))}
+                    testId={`st-${r.teamId}`}
+                    label={`${r.rank}. ${r.team.name}${r.note ? `, ${r.note.label}` : ''}`}
+                  >
+                    <span className="st-rank">{r.rank}{!!r.move && <em className={`st-move ${r.move > 0 ? 'up' : 'down'}`} aria-label={`${r.move > 0 ? 'up' : 'down'} ${Math.abs(r.move)}`}>{r.move > 0 ? '▲' : '▼'}{Math.abs(r.move)}</em>}</span>
+                    <span className="st-team">
+                      <Badge s={r.team} size={32} />
+                      <span className="st-name">{r.team.name}</span>
+                      {fav && <Icon name="check" size={14} className="sg-follow" />}
+                      {fills && <i className="st-bar" style={{ transform: `scaleX(${fills[ri]!.toFixed(3)})` }} />}
+                    </span>
+                    {data.columns.map((c) => {
+                      const v = r.values[c.key];
+                      const tone = c.key === 'streak' ? streakTone(v) : '';
+                      return tone ? (
+                        <span key={c.key}><em className={`st-streak ${tone}`}>{v}</em></span>
+                      ) : (
+                        <span key={c.key} className={c.key === 'points' || c.key === 'winPercent' || c.key === 'pts' ? 'strong' : ''}>{v}</span>
+                      );
+                    })}
+                    {hasL10 && (
+                      <span className="st-l10" title={r.l10 ? `Last ten: ${r.l10}` : undefined}>
+                        {l10 ? Array.from({ length: l10.n }, (_, k) => <i key={k} className={k < l10.w ? 'w' : 'l'} />) : null}
+                      </span>
+                    )}
+                  </Focusable>
+                );
+              })}
+            </section>
+          );
+        })}
+      </div>
+      <p className="muted st-hint">Select a team to open it{league.kind === 'match' ? '' : ' or follow it'}. Bars show each team against the others in its table.</p>
     </div>
   );
 }

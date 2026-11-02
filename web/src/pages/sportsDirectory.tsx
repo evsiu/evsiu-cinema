@@ -7,21 +7,25 @@ import { Focusable, FocusSection } from '../nav/spatial';
 import { SlideRow } from '../components/SlideRow';
 import { LEAGUES, leagueTheme, type League, type SportGroup } from '../../../shared/sports';
 import { leagueMark } from '../../../shared/sports-live';
-import { aroundLeagues, liveByLeague, useAround } from './sportsLive';
+import type { AroundGame } from '../../../shared/sports-live';
+import { liveByLeague } from './sportsLive';
 import '../styles/league.css';
 import '../styles/sports3.css';
+import '../styles/sports4.css';
 
 const ORDER: SportGroup[] = ['Football', 'Basketball', 'Baseball', 'Hockey', 'Soccer', 'College', 'Racing', 'Combat', 'Golf & Tennis'];
 
-export function LeagueDirectory() {
+/** `around` is today's games across the big leagues (the hub fetches it once for the stage, the hero and this page) */
+export function LeagueDirectory({ around }: { around: AroundGame[] | undefined }) {
   const { settings } = useApp();
   const nav = useNavigate();
   const [only, setOnly] = useState<SportGroup | 'all'>('all');
   const favLeagues = useMemo(() => new Set((settings.favoriteTeams ?? []).map((k) => k.split(':')[0])), [settings.favoriteTeams]);
   const mine = LEAGUES.filter((l) => favLeagues.has(l.id));
-  const around = useAround(useMemo(() => aroundLeagues(settings.favoriteTeams), [settings.favoriteTeams]));
-  const live = useMemo(() => liveByLeague(around.data), [around.data]);
+  const live = useMemo(() => liveByLeague(around), [around]);
   const onNow = LEAGUES.filter((l) => live[l.id]);
+  // one quick row: leagues with a game on right now, then the leagues of the teams you follow
+  const quick = [...onNow.map((l) => ['live-', l] as const), ...mine.filter((l) => !live[l.id]).map((l) => ['mine-', l] as const)];
   let n = 0;
   const tile = (l: League | { id: string; short: string; name: string }, path: string, pre = '') => {
     const t = leagueTheme(l.id);
@@ -44,16 +48,10 @@ export function LeagueDirectory() {
           </Focusable>
         ))}
       </FocusSection>
-      {only === 'all' && onNow.length > 0 && (
-        <FocusSection focusKey="LD-live" className="ld-group" row>
-          <h2 className="lg-h">Live now</h2>
-          <SlideRow><div className="ld-grid">{onNow.map((l) => tile(l, `/sports/league/${encodeURIComponent(l.id)}`, 'live-'))}</div></SlideRow>
-        </FocusSection>
-      )}
-      {only === 'all' && mine.length > 0 && (
-        <FocusSection focusKey="LD-mine" className="ld-group" row>
-          <h2 className="lg-h">Your teams’ leagues</h2>
-          <SlideRow><div className="ld-grid">{mine.map((l) => tile(l, `/sports/league/${encodeURIComponent(l.id)}`, 'mine-'))}</div></SlideRow>
+      {only === 'all' && quick.length > 0 && (
+        <FocusSection focusKey="LD-live" className="ld-group ld-quick" row>
+          <h2 className="lg-h">Live &amp; yours <small>{onNow.length > 0 ? `${onNow.length} with a game on` : 'your teams’ leagues'}</small></h2>
+          <SlideRow><div className="ld-grid">{quick.map(([pre, l]) => tile(l, `/sports/league/${encodeURIComponent(l.id)}`, pre))}</div></SlideRow>
         </FocusSection>
       )}
       {ORDER.filter((g) => only === 'all' || only === g).map((g) => {

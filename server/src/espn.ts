@@ -137,7 +137,16 @@ export function normalizeStandings(j: J, league: League): Standings {
             }
             const t = en.team ?? (en.athlete ? { ...en.athlete, logos: [], id: en.athlete.id, color: undefined } : {});
             const rank = Number(stats.rank ?? stats.playoffSeed ?? i + 1) || i + 1;
-            return { rank, teamId: str(t.id), team: { name: t.displayName ?? '', short: t.abbreviation ?? '', logo: https(arr(t.logos)[0]?.href) ?? https(t.logo), flag: https(t.flag?.href), color: hex(t.color), teamId: str(t.id) } as SportSide, values: Object.fromEntries(columns.map((c) => [c.key, stats[c.key] ?? '–'])) };
+            // ESPN's own qualification band for the row ("Champions League", "Relegation") and the last-ten record where it publishes one
+            const noteLabel = str(en.note?.description);
+            const noteColor = hex(String(en.note?.color ?? '').replace(/^#/, ''));
+            const l10 = /^\d+-\d+(-\d+)?$/.test(stats['Last Ten Games'] ?? '') ? stats['Last Ten Games'] : undefined;
+            return {
+              rank, teamId: str(t.id), team: { name: t.displayName ?? '', short: t.abbreviation ?? '', logo: https(arr(t.logos)[0]?.href) ?? https(t.logo), flag: https(t.flag?.href), color: hex(t.color), teamId: str(t.id) } as SportSide,
+              values: Object.fromEntries(columns.map((c) => [c.key, stats[c.key] ?? '–'])),
+              ...(noteLabel ? { note: { label: noteLabel, ...(noteColor ? { color: noteColor } : {}) } } : {}),
+              ...(l10 ? { l10 } : {}),
+            };
           })
           .sort((a, b) => a.rank - b.rank),
       });
@@ -146,6 +155,21 @@ export function normalizeStandings(j: J, league: League): Standings {
   };
   walk(j, '', 0);
   return { league: league.id, columns, groups };
+}
+
+/** pure: team id → colour (hex, no #) from ESPN's /teams list */
+export function teamColors(j: J): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const sp of arr(j.sports)) for (const lg of arr(sp.leagues)) for (const t of arr(lg.teams)) {
+    const id = str(t.team?.id);
+    const c = hex(t.team?.color);
+    if (id && c) out[id] = c;
+  }
+  return out;
+}
+/** pure: give standings rows that have no colour the team's colour from `colors` */
+export function withTeamColors(st: Standings, colors: Record<string, string>): Standings {
+  return { ...st, groups: st.groups.map((g) => ({ ...g, rows: g.rows.map((r) => (r.team.color || !r.teamId || !colors[r.teamId] ? r : { ...r, team: { ...r.team, color: colors[r.teamId] } })) })) };
 }
 
 export function normalizeNews(j: J): SportNewsItem[] {
@@ -343,7 +367,13 @@ export class EspnSports {
   async standings(leagueId: string): Promise<Standings> {
     const l = leagueById(leagueId);
     if (!l || !l.standings) return { league: leagueId, columns: [], groups: [] };
-    return this.cache.get(`sports:st:${l.id}`, 600_000, async () => normalizeStandings(await this.json(`${V2}/sports/${l.sport}/${l.slug}/standings`), l));
+    return this.cache.get(`sports:st:${l.id}`, 600_000, async () => {
+      const st = normalizeStandings(await this.json(`${V2}/sports/${l.sport}/${l.slug}/standings`), l);
+      // the table carries no team colours: the league's team list does (one cached call a day); a failure just leaves the rows plain
+      if (l.sport === 'racing' || !st.groups.some((g) => g.rows.some((r) => !r.team.color && r.teamId))) return st;
+      const colors = await this.cache.get(`sports:colors:${l.id}`, 86_400_000, async () => teamColors(await this.json(`${SITE}/sports/${l.sport}/${l.slug}/teams?limit=500`))).catch(() => ({}) as Record<string, string>);
+      return withTeamColors(st, colors);
+    });
   }
   /** season stat leaders: ESPN byathlete sorted per stat (US sports), or the core leaders feed (soccer) */
   async leaders(leagueId: string): Promise<LeagueLeaders> {

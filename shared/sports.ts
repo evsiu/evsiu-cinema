@@ -107,7 +107,18 @@ export interface Scoreboard {
 }
 
 export interface StandingColumn { key: string; label: string; title: string }
-export interface StandingRow { rank: number; team: SportSide; values: Record<string, string>; teamId?: string; /** places gained (+) or lost (-) in its group since the previous day's table */ move?: number }
+export interface StandingRow {
+  rank: number;
+  team: SportSide;
+  values: Record<string, string>;
+  teamId?: string;
+  /** places gained (+) or lost (-) in its group since the previous day's table */
+  move?: number;
+  /** ESPN's qualification / relegation band for this row ("Champions League"); colour is a hex without # when ESPN sends one */
+  note?: { label: string; color?: string };
+  /** record over the last ten games, "7-3", where ESPN publishes it (NBA, NHL, MLB) */
+  l10?: string;
+}
 export interface StandingGroup { name: string; rows: StandingRow[] }
 export interface Standings { league: string; columns: StandingColumn[]; groups: StandingGroup[] }
 

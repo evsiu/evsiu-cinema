@@ -1,0 +1,117 @@
+// The Watch stage (hub, Watch view): a rail of what is live on the left, a muted live picture of the focused one beside it.
+// Moving the D-pad down the rail changes the picture (after a short pause on a TV, so skimming never starts a stream);
+// OK plays it full screen. One preview stream at most on a TV (the same decoder budget as the time rail below).
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ChannelLogo } from '../components/ChannelLogo';
+import { Icon } from '../components/Icon';
+import { PreviewVideo, isTvLayout, usePreviewBudget, usePreviewSessions } from '../components/livePreviews';
+import { proc } from '../art/procedural';
+import { Focusable, FocusSection } from '../nav/spatial';
+import { leagueById } from '../../../shared/sports';
+import { leagueMark, type StageItem } from '../../../shared/sports-live';
+import { Badge } from './sportsHub';
+import '../styles/sports4.css';
+
+const playPath = (id: string) => `/play/${encodeURIComponent(id)}?channel=1`;
+
+export function LiveStage({ items, hide }: { items: StageItem[]; hide: boolean }) {
+  const nav = useNavigate();
+  const tv = isTvLayout();
+  const budget = usePreviewBudget();
+  const [sel, setSel] = useState(0);
+  const [dwell, setDwell] = useState<string | null>(null);
+  const [onScreen, setOnScreen] = useState(false);
+  const box = useRef<HTMLElement>(null);
+  const cur = items[Math.min(sel, items.length - 1)];
+  const curId = cur?.channel?.id ?? null;
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return setOnScreen(true);
+    const io = new IntersectionObserver(([e]) => setOnScreen(!!e?.isIntersecting && !document.hidden), { threshold: 0.25 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [items.length > 0]);
+  // a TV waits for focus to settle before it asks for a stream; a phone or desktop starts the first one at once
+  useEffect(() => {
+    if (!tv) return setDwell(curId);
+    const t = setTimeout(() => setDwell(curId), 500);
+    return () => clearTimeout(t);
+  }, [curId, tv]);
+  const wanted = useMemo(() => (dwell && dwell === curId && budget > 0 ? [dwell] : []), [dwell, curId, budget]);
+  const sessions = usePreviewSessions(wanted, onScreen);
+
+  if (!cur) return null;
+  const g = cur.game?.game;
+  const lg = cur.game ? leagueById(cur.game.league) : undefined;
+  const session = curId ? sessions[curId] : undefined;
+  const logo = cur.channel ? (cur.channel.logo ?? proc(cur.channel.logoSeed, cur.channel.name, 'logo')) : undefined;
+  const openGame = () => cur.game && nav(`/sports/game/${encodeURIComponent(cur.game.league)}/${encodeURIComponent(cur.game.game.id)}`);
+  return (
+    <section className="s4-stage" ref={box} data-testid="sports-stage" aria-label="Live now">
+      <FocusSection focusKey="STG-rail" className="s4-stage-rail" testId="stage-rail">
+        <h2 className="s4-stage-h"><i className="tl-dot" />Live now <small>{items.length}</small></h2>
+        {items.map((it, i) => {
+          const gg = it.game?.game;
+          const l = it.game ? leagueById(it.game.league) : undefined;
+          return (
+            <Focusable
+              key={it.id}
+              as="div"
+              focusKey={`STG-${i}`}
+              className={`s4-stage-item${i === sel ? ' on' : ''}${it.channel ? '' : ' nofeed'}`}
+              onEnter={() => (it.channel ? nav(playPath(it.channel.id)) : it.game && nav(`/sports/game/${encodeURIComponent(it.game.league)}/${encodeURIComponent(it.game.game.id)}`))}
+              onFocused={() => setSel(i)}
+              onPointerMove={() => setSel(i)}
+              testId={`stage-item-${i}`}
+              label={`${it.title}${it.channel ? `, on ${it.channel.name}` : ', not on your channels'}`}
+            >
+              <span className="s4-stage-lg">{l ? leagueMark(l.short) : 'LIVE'}</span>
+              <span className="s4-stage-t"><b>{it.title}</b><small>{it.sub}</small></span>
+              {gg?.sides && !hide && <em>{gg.sides[0].score}–{gg.sides[1].score}</em>}
+              {gg?.sides && hide && <em className="hid">·–·</em>}
+            </Focusable>
+          );
+        })}
+      </FocusSection>
+      <div className="s4-stage-view">
+        <div className="s4-stage-pic" data-testid="stage-pic">
+          {logo && <ChannelLogo image={logo} seed={cur.channel!.id} className="s4-stage-logo" />}
+          {session && <PreviewVideo key={session.url} session={session} />}
+          <span className="tl-badge live s4-stage-live"><i />LIVE</span>
+          {!cur.channel && <span className="s4-stage-nofeed">None of your channels carries this game</span>}
+        </div>
+        <div className="s4-stage-info">
+          <span className="s4-kick">{lg ? lg.name : 'On a sports channel'}</span>
+          {g?.sides ? (
+            <div className="s4-stage-board">
+              {g.sides.map((s) => (
+                <div key={s.name} className={`s4-stage-side${s.winner ? ' win' : ''}`}>
+                  <Badge s={s} size={56} />
+                  <b>{s.name}</b>
+                  <strong>{hide ? '·' : s.score ?? ''}</strong>
+                </div>
+              ))}
+              <small>{hide ? 'Scores hidden' : g.detail}{g.venue ? ` · ${g.venue}` : ''}</small>
+            </div>
+          ) : (
+            <h3 className="s4-stage-title">{cur.title}</h3>
+          )}
+          <FocusSection focusKey="STG-actions" className="s4-stage-actions" row>
+            {cur.channel && (
+              <Focusable className="btn btn-primary" onEnter={() => nav(playPath(cur.channel!.id))} testId="stage-watch" label={`Watch ${cur.title}`}>
+                <Icon name="play" size={18} /> Watch full screen
+              </Focusable>
+            )}
+            {cur.game && (
+              <Focusable className="btn" onEnter={openGame} testId="stage-details" label="Game details">
+                Game details
+              </Focusable>
+            )}
+          </FocusSection>
+        </div>
+      </div>
+    </section>
+  );
+}
