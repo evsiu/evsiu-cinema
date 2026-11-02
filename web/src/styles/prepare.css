@@ -54,3 +54,8 @@
   .prepare-actions { justify-content: center; }
 }
 @media (prefers-reduced-motion: reduce) { .prepare-bg .art, .prepare-beam, .prepare-halo, .prepare-poster, .prepare-sheen, .prepare-steps li.active .step-mark { animation: none !important; } }
+/* terminal "no release" state: nothing is loading, so nothing pulses, fills or glows */
+.prepare-bar.halted > span { width: 0; animation: none; box-shadow: none; }
+.prepare-steps li.halted { opacity: 1; }
+.prepare-steps li.halted .step-mark { background: rgba(255,255,255,.28); box-shadow: none; animation: none; }
+.prepare-steps li.halted .step-time { opacity: .75; }

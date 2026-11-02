@@ -796,7 +796,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     };
     const onTime = () => {
       if (t0 < 0) t0 = v.currentTime;
-      if (!v.paused && v.currentTime > t0 + 0.05 && v.readyState >= 3) setShown(true);
+      if (!v.paused && v.currentTime > t0 + 0.05 && (v.readyState >= 3 || v.currentTime > t0 + 0.4)) setShown(true); // the clock moving IS the picture moving: a readyState stuck at 2 must not keep the wheel up
     };
     const onWait = () => { if (!v.paused && !v.seeking) setShown(false); };
     v.addEventListener('playing', onPlaying);
@@ -805,8 +805,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     // the wheel never outlives the picture: a pause during a stall, a seek that landed while paused, or an autoplay that was
     // refused leaves no 'playing' event to clear it — whenever the element holds a frame it can show, the wheel goes
     const clear = setInterval(() => {
-      if (v.seeking || v.readyState < 2) return;
-      if (v.paused ? true : v.readyState >= 3 && v.currentTime > t0) setShown(true);
+      if (v.seeking) return;
+      if (v.readyState < 2 && !(!v.paused && t0 >= 0 && v.currentTime > t0 + 0.4)) return;
+      if (v.paused ? true : (v.readyState >= 3 && v.currentTime > t0) || v.currentTime > t0 + 0.4) setShown(true);
     }, 500);
     return () => {
       clearInterval(clear);

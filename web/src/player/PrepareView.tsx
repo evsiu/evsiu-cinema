@@ -109,18 +109,23 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
 
         <div className="prepare-meter" data-testid="prepare-meter">
           <div
-            className={`prepare-bar${m.measured || estimated ? '' : ' indeterminate'}`}
-            data-estimated={estimated ? '1' : '0'}
+            className={`prepare-bar${noRelease ? ' halted' : m.measured || estimated ? '' : ' indeterminate'}`}
+            data-estimated={!noRelease && estimated ? '1' : '0'}
             role="progressbar"
             aria-label={`Preparing ${title.title}`}
             aria-valuemin={0}
             aria-valuemax={100}
-            aria-valuenow={m.measured ? Math.round(m.fraction * 100) : undefined}
+            aria-valuenow={!noRelease && m.measured ? Math.round(m.fraction * 100) : undefined}
           >
-            <span style={m.measured ? { width: `${Math.max(2, m.fraction * 100)}%` } : estimated ? { width: `${Math.max(2, estHeld.current * 100)}%` } : undefined} />
+            <span style={noRelease ? { width: 0 } : m.measured ? { width: `${Math.max(2, m.fraction * 100)}%` } : estimated ? { width: `${Math.max(2, estHeld.current * 100)}%` } : undefined} />
           </div>
           <div className="prepare-numbers">
-            {m.measured ? (
+            {noRelease ? (
+              <>
+                <span data-testid="prepare-halted">Stopped at “{steps[activeIdx]?.label ?? 'Finding a source'}”</span>
+                <span data-testid="prepare-eta">Nothing to wait for right now</span>
+              </>
+            ) : m.measured ? (
               <>
                 <span className="prepare-pct" data-testid="prepare-pct">
                   {Math.round(m.fraction * 100)}%
@@ -139,9 +144,11 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
                 <span data-testid="prepare-eta">{last?.step === 'ready' ? 'Ready' : estimated ? ((live ?? last)?.etaSec !== undefined ? `${fmtEta((live ?? last)!.etaSec!)} left` : 'Taking a little longer than usual') : last?.step === 'mounted' || last?.step === 'library' ? 'Almost there' : last?.step === 'found' ? 'Waiting for the first data' : 'No time estimate until a source is found'}</span>
               </>
             )}
-            <span className="prepare-elapsed" data-testid="prepare-elapsed">
-              {fmtElapsed(now - startedAt)} elapsed
-            </span>
+            {!noRelease && (
+              <span className="prepare-elapsed" data-testid="prepare-elapsed">
+                {fmtElapsed(now - startedAt)} elapsed
+              </span>
+            )}
           </div>
         </div>
 
@@ -169,12 +176,13 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
             const done = i < activeIdx || last?.step === 'ready';
             const at = reachedAt.get(s.step);
             return (
-              <li key={s.step} className={done ? 'done' : i === activeIdx ? 'active' : ''} data-testid={`step-${s.step}`}>
+              <li key={s.step} className={done ? 'done' : i === activeIdx ? (noRelease ? 'halted' : 'active') : ''} data-testid={`step-${s.step}`}>
                 <span className="step-mark" aria-hidden="true">
                   {done ? <Icon name="check" size={14} /> : null}
                 </span>
                 <span className="step-label">{s.label}</span>
-                {at !== undefined && (done || i === activeIdx) && <span className="step-time">{fmtElapsed(at - startedAt)}</span>}
+                {noRelease && i === activeIdx && <span className="step-time">no copy found</span>}
+                {!noRelease && at !== undefined && (done || i === activeIdx) && <span className="step-time">{fmtElapsed(at - startedAt)}</span>}
               </li>
             );
           })}
@@ -195,7 +203,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
             </Focusable>
           )}
         </FocusSection>
-        <p className="muted small">{waiting ? 'You can leave; it keeps preparing on the NAS.' : 'Playback starts automatically. You can leave; it keeps preparing.'}</p>
+        <p className="muted small">{noRelease ? 'You can leave; the NAS keeps checking for new uploads.' : waiting ? 'You can leave; it keeps preparing on the NAS.' : 'Playback starts automatically. You can leave; it keeps preparing.'}</p>
         </div>
       </div>
     </div>
