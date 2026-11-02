@@ -69,6 +69,10 @@ export function sizedUrl(url: string, w?: number): string {
 
 export { measureWidth };
 
+/** what each remote picture last showed on screen (its sized URL, so the browser has it): a page that replaces this art by a sharper copy keeps it underneath until the copy has loaded */
+export const shownArt = new Map<string, string>();
+export const artRaw = (image?: ImageRef): string | undefined => imageUrl(image);
+
 /** how long an image may take before it is retried once (cache-busted), then replaced by procedural art */
 const IMAGE_TIMEOUT_MS = 6000;
 
@@ -86,7 +90,7 @@ type Fallback = Extract<ImageRef, { kind: 'proc' }>['variant'] | 'text' | 'none'
  *    procedural art (or the alt text for logos) — never a blank or stuck placeholder;
  *  - the BlurHash shows while it loads; the request width is measured (never a small image upscaled).
  */
-export function Art({ image, alt = '', className = '', eager, w, fb = 'still' }: { image?: ImageRef; alt?: string; className?: string; eager?: boolean; w?: number; fb?: Fallback }) {
+export function Art({ image, alt = '', className = '', eager, w, fb = 'still', under }: { image?: ImageRef; alt?: string; className?: string; eager?: boolean; w?: number; fb?: Fallback; /** a picture already on screen to keep showing until this one has loaded */ under?: string }) {
   const raw = imageUrl(image);
   const remote = !!raw && image?.kind === 'url';
   const [src, setSrc] = useState<string | undefined>(remote ? undefined : raw);
@@ -216,6 +220,7 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still' }:
     clearTimeout(timer.current);
     setLoaded(true);
     release.current?.();
+    if (raw && src) { shownArt.set(raw, src); if (shownArt.size > 80) shownArt.delete(shownArt.keys().next().value as string); }
   };
   return (
     <img
@@ -226,7 +231,7 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still' }:
       decoding="async"
       draggable={false}
       {...({ fetchpriority: eager ? 'high' : 'auto' } as Record<string, string>)}
-      style={ph && !loaded ? { backgroundImage: `url(${ph})`, backgroundSize: 'cover' } : undefined}
+      style={!loaded && under ? { backgroundImage: `url(${under})`, backgroundSize: 'cover', backgroundPosition: 'center' } : ph && !loaded ? { backgroundImage: `url(${ph})`, backgroundSize: 'cover' } : undefined}
       onLoad={src ? done : undefined}
       onError={src ? fail : undefined}
     />

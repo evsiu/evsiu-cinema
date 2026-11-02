@@ -53,20 +53,21 @@ export function pickLogo(logos: TmdbLogoEntry[] | undefined, lang = 'en'): strin
  * Undefined when nothing qualifies: the title keeps TMDB's own default backdrop.
  */
 export function pickBackdrop(list: TmdbLogoEntry[] | undefined, current?: string): string | undefined {
-  const okEntry = (b: TmdbLogoEntry) => !!b.file_path && PATH_OK.test(b.file_path) && (b.width ?? 0) >= 1920 && (b.height ?? 0) > 0 && (b.width! / b.height!) >= 1.7 && (b.width! / b.height!) <= 1.9;
-  // the art already shown (TMDB's own default for the title) stays when it is sharp and textless — it is TMDB's most-liked
-  // widescreen image, so most titles keep theirs. A small, oddly shaped or lettered default is replaced by the best textless frame.
-  const anyTextless = (list ?? []).some((b) => okEntry(b) && b.iso_639_1 == null);
-  if (current && (list ?? []).some((b) => b.file_path === current && okEntry(b) && (b.iso_639_1 == null || !anyTextless))) return current;
-  const ok = (list ?? []).filter(okEntry);
-  if (!ok.length) return undefined;
-  const score = (b: TmdbLogoEntry) => {
-    const n = b.vote_count ?? 0;
-    const bayes = (n * (b.vote_average ?? 0) + 3 * 5) / (n + 3);
-    const lang = b.iso_639_1 == null ? 0 : b.iso_639_1 === 'en' ? 6 : 9; // a lettered image costs more than any vote can win back
-    return bayes + (Math.min(b.width ?? 0, 2560) / 2560) * 1.5 - lang;
-  };
-  return [...ok].sort((a, b) => score(b) - score(a) || (b.width ?? 0) - (a.width ?? 0))[0]!.file_path;
+  const shape = (b: TmdbLogoEntry) => !!b.file_path && PATH_OK.test(b.file_path) && (b.height ?? 0) > 0 && (b.width! / b.height!) >= 1.7 && (b.width! / b.height!) <= 1.9;
+  const entries = (list ?? []).filter(shape);
+  const anyTextless = entries.some((b) => b.iso_639_1 == null && (b.width ?? 0) >= 1920);
+  // the art already shown (TMDB's own default: its most-liked widescreen frame) stays when it is sharp on a big screen (QHD+) and has no lettering
+  const cur = current ? entries.find((b) => b.file_path === current) : undefined;
+  if (cur && (cur.width ?? 0) >= 2560 && (cur.iso_639_1 == null || !anyTextless)) return current;
+  // otherwise the best-liked frame among the sharp textless ones (QHD+ if the title has any, else full HD), by a Bayesian vote so one
+  // lone vote never wins; a lettered image costs more than any vote can win back
+  let pool = entries.filter((b) => (b.width ?? 0) >= 2560 && b.iso_639_1 == null);
+  if (!pool.length) pool = entries.filter((b) => (b.width ?? 0) >= 1920 && b.iso_639_1 == null);
+  if (!pool.length) pool = entries.filter((b) => (b.width ?? 0) >= 1920).sort((x, y) => (x.iso_639_1 === 'en' ? 0 : 1) - (y.iso_639_1 === 'en' ? 0 : 1));
+  if (!pool.length) return undefined;
+  const score = (b: TmdbLogoEntry) => { const n = b.vote_count ?? 0; return (n * (b.vote_average ?? 0) + 3 * 5) / (n + 3) - (b.iso_639_1 == null ? 0 : b.iso_639_1 === 'en' ? 6 : 9); };
+  const best = [...pool].sort((x, y) => score(y) - score(x) || (y.width ?? 0) - (x.width ?? 0))[0]!;
+  return best.file_path;
 }
 
 const PATH_OK = /^\/[A-Za-z0-9_-]+\.(png|jpg|webp)$/;

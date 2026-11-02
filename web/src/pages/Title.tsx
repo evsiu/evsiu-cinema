@@ -22,6 +22,7 @@ import { DownloadSheet } from '../downloads/ui';
 import { serviceById } from '../../../shared/catalog/services';
 import { pointerLeave, pointerTilt } from '../nav/focusfx';
 import { Icon } from '../components/Icon';
+import { artRaw, shownArt } from '../components/art';
 import { Art, AvailabilityMark, Badge, ErrorNote, ProgressBar, Seal, Spinner } from '../components/ui';
 import { Focusable, FocusSection, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
 import { prefetchPreview, previewPosition, previewsAllowed, TITLE_DELAY_MS, TrailerPreview, useFocusDwell, usePreviewSound } from '../components/Preview';
@@ -70,11 +71,16 @@ export function TitlePage() {
   return <TitleView t={data} key={data.id} enter={!peek.current.t} />;
 }
 
+/** the backdrop the peek showed for a title (its raw art URL): the full page keeps that picture underneath until its own has loaded — no blank flash between the two */
+const peekedBackdrop = new Map<string, string>();
+
 /** The title page's hero from a TitleSummary (backdrop, logo/name, meta, badges, overview) with inert action shapes. */
 function TitlePeek({ t }: { t: TitleSummary }) {
   const badges = (t.badges ?? []).map((b) => (b === 'Atmos' ? 'Dolby Atmos' : b));
   const metaBits = [t.year ? String(t.year) : '', t.genres.slice(0, 2).join(', '), t.kind === 'movie' && t.runtimeMin ? formatRuntime(t.runtimeMin) : ''].filter(Boolean);
   const playable = isPlayable(t.availability);
+  const rawBd = artRaw(t.backdrop);
+  if (rawBd) { peekedBackdrop.set(t.id, rawBd); if (peekedBackdrop.size > 40) peekedBackdrop.delete(peekedBackdrop.keys().next().value as string); }
   return (
     <div className="page title-page title-peek" data-testid="title-page-peek" aria-busy="true">
       <div className="title-backdrop" aria-hidden="true">
@@ -284,7 +290,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   return (
     <div className={`page title-page${enter ? '' : ' no-enter'}`} data-testid="title-page" data-title-id={t.id}>
       <div className="title-backdrop" aria-hidden="true">
-        <Art image={t.backdrop} eager fb="backdrop" />
+        <Art image={t.backdrop} eager fb="backdrop" under={peekedBackdrop.get(t.id) ? shownArt.get(peekedBackdrop.get(t.id)!) : undefined} />
         {pvStarted && <TrailerPreview key={t.id} t={t} active={pvOn} sound={pvSound.sound} volume={pvSound.volume} onSoundBlocked={pvSound.onBlocked} onPlaying={setPvPlaying} className="title-preview" testId="title-preview" />}
         <div className="scrim-left" />
         <div className="scrim-bottom" />

@@ -281,13 +281,33 @@ export function buildM3u(entries: IptvEntry[]): string {
 
 type Fetch = typeof fetch;
 
-/** is this stream alive? An HLS playlist must answer 200 with #EXTM3U inside the first few KB (no media is downloaded). */
+/**
+ * is this stream alive? The playlist must answer 200 with #EXTM3U, and when it is a master list its first rendition must answer too with
+ * real segments (#EXTINF): a master that answers while every rendition is gone (or expired) used to count as a working channel and
+ * then sat on a spinner for the viewer. No media is downloaded.
+ */
 export async function probeStream(url: string, f: Fetch = fetch, timeoutMs = 6000): Promise<boolean> {
   try {
-    const r = await f(url, { signal: AbortSignal.timeout(timeoutMs), redirect: 'follow', headers: { range: 'bytes=0-2047', 'user-agent': 'evsiu-cinema/iptv-probe' } });
+    const r = await f(url, { signal: AbortSignal.timeout(timeoutMs), redirect: 'follow', headers: { 'user-agent': 'evsiu-cinema/iptv-probe' } });
     if (!r.ok) return false;
-    const head = (await r.text()).slice(0, 2048);
-    return head.includes('#EXTM3U') || head.includes('#EXT-X-');
+    const text = (await r.text()).slice(0, 200_000);
+    if (!(text.includes('#EXTM3U') || text.includes('#EXT-X-'))) return false;
+    if (!text.includes('#EXT-X-STREAM-INF')) return true;
+    const lines = text.split(/\r?\n/);
+    const vs: { bw: number; url: string }[] = [];
+    for (let i = 0; i < lines.length; i++) {
+      if (!lines[i]!.startsWith('#EXT-X-STREAM-INF')) continue;
+      const next = lines.slice(i + 1).find((x) => x && !x.startsWith('#'));
+      if (!next) continue;
+      try { vs.push({ bw: Number(/BANDWIDTH=(\d+)/.exec(lines[i]!)?.[1] ?? 0), url: new URL(next, r.url || url).toString() }); } catch { /* skip */ }
+    }
+    if (!vs.length) return true;
+    vs.sort((a, b) => a.bw - b.bw);
+    const v = vs[Math.floor((vs.length - 1) / 2)]!;
+    const r2 = await f(v.url, { signal: AbortSignal.timeout(timeoutMs), redirect: 'follow', headers: { 'user-agent': 'evsiu-cinema/iptv-probe' } });
+    if (!r2.ok) return false;
+    const t2 = (await r2.text()).slice(0, 200_000);
+    return t2.includes('#EXTINF') || t2.includes('#EXT-X-PART');
   } catch {
     return false;
   }
