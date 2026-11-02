@@ -415,9 +415,24 @@ function perfFrom(l: J | undefined): Performer | undefined {
 
 /** shots with a measured location: NHL (x -100..100, y -42.5..42.5) and NBA/WNBA (feet, basket at 25,0). Anything else, or a play without a real coordinate, is left out. */
 export function shotMap(plays: J[], league: League, idToSide: Map<string, 'away' | 'home'>): ShotMapData | undefined {
-  const kind = league.sport === 'hockey' ? 'hockey' : league.sport === 'basketball' ? 'basketball' : undefined;
+  const kind = league.sport === 'hockey' ? 'hockey' : league.sport === 'basketball' ? 'basketball' : league.sport === 'baseball' ? 'baseball' : undefined;
   if (!kind) return undefined;
   const points: ShotPoint[] = [];
+  if (kind === 'baseball') {
+    // where each ball in play landed: the play-result row carries the hit coordinate (250×250 field, home plate near 125,203)
+    for (const p of plays) {
+      const c = p.hitCoordinate;
+      if (!c || typeof c.x !== 'number' || typeof c.y !== 'number' || c.x < 0 || c.x > 250 || c.y < 0 || c.y > 250) continue;
+      if (String(p.type?.text ?? '') !== 'Play Result') continue;
+      const side = idToSide.get(String(p.team?.id));
+      if (!side) continue;
+      const text = String(p.text ?? '').trim();
+      const hr = /\bhomered\b|\bgrand slam\b/i.test(text);
+      const hit = hr || /\b(singled|doubled|tripled)\b/i.test(text);
+      points.push({ id: String(p.id ?? points.length), x: c.x, y: c.y, side, text, made: hit, result: hr ? 'hr' : hit ? 'hit' : 'out', player: text.replace(/\s+(homered|singled|doubled|tripled|flied|grounded|lined|popped|fouled|reached|hit into|out).*$/i, '') || undefined, period: p.period?.number ? String(p.period.number) : undefined });
+    }
+    return points.length >= 5 ? { kind, points } : undefined;
+  }
   for (const p of plays) {
     const c = p.coordinate;
     if (!c || typeof c.x !== 'number' || typeof c.y !== 'number' || Math.abs(c.x) > 150 || Math.abs(c.y) > 150) continue;

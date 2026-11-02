@@ -41,37 +41,55 @@ function Court() {
   );
 }
 
+function Diamond() {
+  // Gameday field: home plate (125,203); first base right, third base left; 45° foul lines; fence about 160 out
+  const hx = 125;
+  const hy = 203;
+  const d = (a: number, r: number) => `${(hx + Math.sin((a * Math.PI) / 180) * r).toFixed(1)} ${(hy - Math.cos((a * Math.PI) / 180) * r).toFixed(1)}`;
+  const base = 63.6;
+  return (
+    <g fill="none" strokeWidth={0.9} stroke={LINE}>
+      <path d={`M ${hx} ${hy} L ${d(-45, 210)} A 210 210 0 0 1 ${d(45, 210)} Z`} fill="rgba(255,255,255,.04)" />
+      <path d={`M ${d(-45, 160)} A 160 160 0 0 1 ${d(45, 160)}`} strokeWidth={1.4} />
+      <path d={`M ${hx} ${hy} L ${hx + base} ${hy - base} L ${hx} ${hy - base * 2} L ${hx - base} ${hy - base} Z`} />
+      <circle cx={hx} cy={hy - 43} r={9} />
+      {[[hx + base, hy - base], [hx, hy - base * 2], [hx - base, hy - base]].map(([x, y], i) => <rect key={i} x={x! - 3.5} y={y! - 3.5} width={7} height={7} fill={LINE} stroke="none" transform={`rotate(45 ${x} ${y})`} />)}
+    </g>
+  );
+}
+
 export function ShotMap({ data, away, home }: { data: ShotMapData; away: SportSide; home: SportSide }) {
   const [who, setWho] = useState<'both' | 'away' | 'home'>('both');
   const [only, setOnly] = useState<'all' | 'made' | 'miss'>('all');
   const hockey = data.kind === 'hockey';
+  const ball = data.kind === 'baseball';
   const shown = data.points.filter((p) => (who === 'both' || p.side === who) && (only === 'all' || (only === 'made') === p.made));
   const col = (p: ShotPoint) => (p.side === 'away' ? away.color : home.color) ?? (p.side === 'away' ? '#6fb1ff' : '#ffb347');
   const count = (side: 'away' | 'home', made: boolean) => data.points.filter((p) => p.side === side && p.made === made).length;
   // basketball: y runs up from the basket line, the SVG's y runs down — flip it so the basket is at the bottom
-  const pos = (p: ShotPoint) => (hockey ? { x: p.x, y: -p.y } : { x: p.x, y: 41.75 - p.y });
-  const view = hockey ? '-102 -44.5 204 89' : '-1 -3 52 50.5';
-  const dot = hockey ? 1.7 : 0.95;
+  const pos = (p: ShotPoint) => (ball ? { x: p.x, y: p.y } : hockey ? { x: p.x, y: -p.y } : { x: p.x, y: 41.75 - p.y });
+  const view = ball ? '10 25 230 192' : hockey ? '-102 -44.5 204 89' : '-1 -3 52 50.5';
+  const dot = ball ? 3.4 : hockey ? 1.7 : 0.95;
   return (
     <section className="gp-panel gp-shots" data-testid="shot-map">
-      <h3>Shot map <small className="gp-tier">Measured locations</small></h3>
+      <h3>{ball ? 'Spray chart' : 'Shot map'} <small className="gp-tier">Measured locations</small></h3>
       <FocusSection focusKey="GP-shot-filters" className="gp-seg" row>
         {([['both', 'Both teams'], ['away', away.short], ['home', home.short]] as const).map(([id, label]) => (
           <Focusable key={id} className={`chip sm${who === id ? ' on' : ''}`} selected={who === id} onEnter={() => setWho(id)} testId={`shots-who-${id}`}>{label}</Focusable>
         ))}
-        {([['all', 'All'], ['made', hockey ? 'Goals' : 'Makes'], ['miss', hockey ? 'No goal' : 'Misses']] as const).map(([id, label]) => (
+        {([['all', 'All'], ['made', ball ? 'Hits' : hockey ? 'Goals' : 'Makes'], ['miss', ball ? 'Outs' : hockey ? 'No goal' : 'Misses']] as const).map(([id, label]) => (
           <Focusable key={id} className={`chip sm${only === id ? ' on' : ''}`} selected={only === id} onEnter={() => setOnly(id)} testId={`shots-only-${id}`}>{label}</Focusable>
         ))}
       </FocusSection>
-      <svg className={`shot-svg ${data.kind}`} viewBox={view} role="img" aria-label={`${hockey ? 'Rink' : 'Half court'} with ${shown.length} shots`} preserveAspectRatio="xMidYMid meet">
-        {hockey ? <Rink /> : <Court />}
+      <svg className={`shot-svg ${data.kind}`} viewBox={view} role="img" aria-label={`${ball ? 'Field' : hockey ? 'Rink' : 'Half court'} with ${shown.length} shots`} preserveAspectRatio="xMidYMid meet">
+        {ball ? <Diamond /> : hockey ? <Rink /> : <Court />}
         {shown.map((p) => {
           const { x, y } = pos(p);
           const c = col(p);
           return (
             <g key={p.id} data-testid="shot-dot">
               <title>{[p.player ?? p.text, p.clock && `${p.period ? `P${p.period} ` : ''}${p.clock}`, p.result].filter(Boolean).join(' · ')}</title>
-              {p.made ? <circle cx={x} cy={y} r={dot * 1.15} fill={c} stroke="#fff" strokeWidth={0.35} /> : p.result === 'block' ? <rect x={x - dot * 0.7} y={y - dot * 0.7} width={dot * 1.4} height={dot * 1.4} fill="none" stroke={c} strokeWidth={0.4} opacity={0.8} /> : <path d={`M ${x - dot * 0.7} ${y - dot * 0.7} l ${dot * 1.4} ${dot * 1.4} m 0 ${-dot * 1.4} l ${-dot * 1.4} ${dot * 1.4}`} stroke={c} strokeWidth={0.45} opacity={0.75} />}
+              {p.made ? <circle cx={x} cy={y} r={dot * (p.result === 'hr' ? 1.5 : 1.15)} fill={c} stroke="#fff" strokeWidth={p.result === 'hr' ? 1.1 : 0.35} /> : p.result === 'block' ? <rect x={x - dot * 0.7} y={y - dot * 0.7} width={dot * 1.4} height={dot * 1.4} fill="none" stroke={c} strokeWidth={0.4} opacity={0.8} /> : <path d={`M ${x - dot * 0.7} ${y - dot * 0.7} l ${dot * 1.4} ${dot * 1.4} m 0 ${-dot * 1.4} l ${-dot * 1.4} ${dot * 1.4}`} stroke={c} strokeWidth={0.45} opacity={0.75} />}
             </g>
           );
         })}
@@ -81,8 +99,8 @@ export function ShotMap({ data, away, home }: { data: ShotMapData; away: SportSi
         </>}
       </svg>
       <p className="shot-legend">
-        <b>{away.short}</b> {count('away', true)} {hockey ? 'goals' : 'makes'} · {count('away', false)} {hockey ? 'other shots' : 'misses'} &nbsp;|&nbsp; <b>{home.short}</b> {count('home', true)} {hockey ? 'goals' : 'makes'} · {count('home', false)} {hockey ? 'other shots' : 'misses'}
-        <br />● {hockey ? 'goal' : 'make'} &nbsp; ✕ {hockey ? 'save / miss' : 'miss'} {hockey && <>&nbsp; ▢ blocked (where it was blocked)</>}
+        <b>{away.short}</b> {count('away', true)} {ball ? 'hits' : hockey ? 'goals' : 'makes'} · {count('away', false)} {ball ? 'outs' : hockey ? 'other shots' : 'misses'} &nbsp;|&nbsp; <b>{home.short}</b> {count('home', true)} {ball ? 'hits' : hockey ? 'goals' : 'makes'} · {count('home', false)} {ball ? 'outs' : hockey ? 'other shots' : 'misses'}
+        <br />● {ball ? 'hit (home runs outlined)' : hockey ? 'goal' : 'make'} &nbsp; ✕ {ball ? 'out' : hockey ? 'save / miss' : 'miss'} {hockey && <>&nbsp; ▢ blocked (where it was blocked)</>}
       </p>
     </section>
   );

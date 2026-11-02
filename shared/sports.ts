@@ -142,8 +142,9 @@ export interface StatPair { label: string; away: string; home: string; awayN: nu
 export interface BoxGroup { label: string; columns: string[]; rows: { athleteId?: string; name: string; pos?: string; headshot?: string; values: string[] }[]; totals?: string[] }
 export interface TimelineItem { id: string; clock: string; period?: string; text: string; side?: 'away' | 'home'; score?: string; scoring: boolean; kind?: string }
 /** one shot with a measured location (ESPN play coordinates). hockey: x -100..100 along the rink, y -42.5..42.5; basketball: x 0..50 across, y 0..47 up from the baseline (basket at 25,0), feet. */
-export interface ShotPoint { id: string; x: number; y: number; side: 'away' | 'home'; /** goal / basket */ made: boolean; /** hockey: shot on goal / missed / blocked */ result?: 'goal' | 'save' | 'miss' | 'block' | 'make'; value?: number; player?: string; text: string; period?: string; clock?: string }
-export interface ShotMapData { kind: 'hockey' | 'basketball'; points: ShotPoint[] }
+export interface ShotPoint { id: string; x: number; y: number; side: 'away' | 'home'; /** goal / basket */ made: boolean; /** hockey: shot on goal / missed / blocked */ result?: 'goal' | 'save' | 'miss' | 'block' | 'make' | 'hr' | 'hit' | 'out'; value?: number; player?: string; text: string; period?: string; clock?: string }
+/** baseball: balls in play on the 250×250 Gameday field (home plate near 125,203; up the field = smaller y) */
+export interface ShotMapData { kind: 'hockey' | 'basketball' | 'baseball'; points: ShotPoint[] }
 
 export interface GameDetail {
   league: string;
