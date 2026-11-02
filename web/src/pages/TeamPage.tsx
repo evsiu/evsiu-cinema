@@ -1,20 +1,25 @@
-// A team, the way the ESPN app shows one (round 22): colour-washed header (logo, record, standing, follow), the last results
-// and the next fixtures; each game opens its game page. Data: source.getTeamPage (ESPN through the BFF; nothing stored).
-import { useMemo } from 'react';
+// A team, built like a club front door (sports redesign): a banner in the team colours (huge logo, record, streak, home arena,
+// the next game as a card), then tabs: Overview (top numbers, form, next and last games, headlines) / Schedule / Roster (cutout
+// cards by position group) / Stats (every season number as a bar from the league median, from its rank) / News. A tab with no
+// data is not shown. Data: source.getTeamPage (ESPN through the BFF; nothing stored). Results stay hidden while spoilers are off.
+import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { Icon } from '../components/Icon';
 import { LiveRail } from '../components/SportsTimeline';
 import { ErrorNote, Spinner } from '../components/ui';
+import { CountUp, Face, heroColors, heroVars, isCutout, num } from '../components/athlete';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
-import { leagueById, teamKey, type SportGame, type SportSide } from '../../../shared/sports';
+import { LEAGUE_TEAMS, leagueById, rankFraction, rankNumber, streakOf, teamKey, type RosterPlayer, type SportGame, type SportSide } from '../../../shared/sports';
 import { Badge } from './sportsHub';
-import { playerPath } from './PlayerPage';
+import { playerPath, untilLabel } from './PlayerPage';
 import '../styles/sports2.css';
 import '../styles/sports.css';
+import '../styles/athlete.css';
 
 type Mine = (g: SportGame) => SportSide | undefined;
-const num = (v?: string | number) => Number.parseFloat(String(v ?? '')) || 0;
+type Tab = 'overview' | 'schedule' | 'roster' | 'stats' | 'news';
+
 /** form (W/L dots, oldest to newest) and the point margin of each of the last games as bars */
 function FormPanel({ games, mine }: { games: SportGame[]; mine: Mine }) {
   const rows = games.map((g) => {
@@ -25,7 +30,7 @@ function FormPanel({ games, mine }: { games: SportGame[]; mine: Mine }) {
   const max = Math.max(1, ...rows.map((r) => Math.abs(r.margin)));
   const w = rows.filter((r) => r.win).length;
   return (
-    <section className="gp-panel tp-wide" data-testid="tp-form">
+    <section className="gp-panel tm-wide" data-testid="tp-form">
       <h3>Form · last {rows.length}: {w}–{rows.length - w}</h3>
       <div className="tp-form" role="img" aria-label={`Last ${rows.length} results, ${w} wins`}>
         {rows.map((r, i) => (
@@ -40,6 +45,37 @@ function FormPanel({ games, mine }: { games: SportGame[]; mine: Mine }) {
   );
 }
 
+const GROUP_LABEL: Record<string, string> = { offense: 'Offense', defense: 'Defense', specialTeam: 'Special teams', injuredReserveOrOut: 'Injured reserve / out', practiceSquad: 'Practice squad', suspended: 'Suspended' };
+const GROUP_LAST = ['Injured reserve / out', 'Practice squad', 'Suspended'];
+const POS_GROUP: Record<string, Record<string, string>> = {
+  basketball: { G: 'Guards', F: 'Forwards', C: 'Centers', PG: 'Guards', SG: 'Guards', SF: 'Forwards', PF: 'Forwards' },
+  soccer: { G: 'Goalkeepers', GK: 'Goalkeepers', D: 'Defenders', M: 'Midfielders', F: 'Forwards', FW: 'Forwards', ST: 'Forwards' },
+  baseball: { P: 'Pitchers', SP: 'Pitchers', RP: 'Pitchers', CP: 'Pitchers', C: 'Catchers', '1B': 'Infield', '2B': 'Infield', '3B': 'Infield', SS: 'Infield', LF: 'Outfield', CF: 'Outfield', RF: 'Outfield', OF: 'Outfield', DH: 'Designated hitters' },
+};
+/** the roster in position groups, in feed order (injured / practice squad last) */
+export function rosterGroups(roster: RosterPlayer[], sport: string): { name: string; players: RosterPlayer[] }[] {
+  const map = new Map<string, RosterPlayer[]>();
+  for (const p of roster) {
+    const name = p.group ? GROUP_LABEL[p.group] ?? p.group.replace(/^./, (c) => c.toUpperCase()) : POS_GROUP[sport]?.[p.pos ?? ''] ?? 'Roster';
+    if (!map.has(name)) map.set(name, []);
+    map.get(name)!.push(p);
+  }
+  const out = [...map].map(([name, players]) => ({ name, players }));
+  return out.sort((a, b) => Number(GROUP_LAST.includes(a.name)) - Number(GROUP_LAST.includes(b.name)));
+}
+
+function RosterCard({ p, i, onOpen }: { p: RosterPlayer; i: number; onOpen: () => void }) {
+  const no = (p.jersey ?? '').replace(/[^0-9A-Za-z]/g, '').slice(0, 3);
+  return (
+    <Focusable as="div" focusKey={`TPP-${p.id}`} className={`tm-card${isCutout(p.headshot) ? ' cut' : ''}`} style={{ ['--i' as string]: Math.min(i, 14) }} onEnter={onOpen} testId={`tp-player-${p.id}`} label={`${p.name} player page`}>
+      {no && <b className="tm-card-no" aria-hidden="true">{no}</b>}
+      <Face src={p.headshot} name={p.name} height={190} className="tp-card-img" />
+      {p.status && <em className="tm-card-st">{p.status.replace(/^Injured Reserve$/, 'IR')}</em>}
+      <span className="tm-card-name"><b>{p.name}</b><small>{[p.jersey ? (p.jersey.startsWith('#') ? p.jersey : `#${p.jersey}`) : '', p.pos, p.age ? `${p.age}y` : ''].filter(Boolean).join(' · ')}</small></span>
+    </Focusable>
+  );
+}
+
 export function TeamPage() {
   const { league: lid = '', id = '' } = useParams();
   const { source, settings, setSettings } = useApp();
@@ -50,6 +86,8 @@ export function TeamPage() {
   const favs = useMemo(() => new Set(settings.favoriteTeams ?? []), [settings.favoriteTeams]);
   const on = !!key && favs.has(key);
   const hide = settings.spoilerFree !== false;
+  const [tab, setTab] = useState<Tab>('overview');
+  const [grp, setGrp] = useState('All');
   useInitialFocus(data ? 'TEAM-back' : null, [!!data]);
   if (!league) return <ErrorNote error={new Error('Unknown league')} retry={() => nav('/sports')} />;
   if (error && !data) return <ErrorNote error={error} retry={reload} />;
@@ -64,6 +102,7 @@ export function TeamPage() {
     setSettings({ ...settings, favoriteTeams: [...s] });
   };
   const mine = (g: SportGame) => g.sides?.find((s) => s.teamId === id || s.short === data.short);
+  const isHome = (g: SportGame) => !!g.sides && g.sides[1] === mine(g);
   const result = (g: SportGame) => {
     const m = mine(g);
     if (!m || hide) return 'Final';
@@ -71,82 +110,178 @@ export function TeamPage() {
   };
   // the source sometimes puts the date in `detail`; the row already shows it on the left, so show the kick-off time instead
   const isDateText = (d: string | undefined, start: string) => !d || d === new Date(start).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) || /^[A-Z][a-z]{2} \d{1,2}$/.test(d);
+  const open = (g: SportGame) => nav(`/sports/game/${encodeURIComponent(lid)}/${g.id}`);
   const row = (g: SportGame, i: number, prefix: string) => (
-    <Focusable
-      key={g.id}
-      as="div"
-      focusKey={`${prefix}-${i}`}
-      className={`tp-game k-${g.state}`}
-      onEnter={() => nav(`/sports/game/${encodeURIComponent(lid)}/${g.id}`)}
-      testId={`tp-game-${g.id}`}
-      label={g.name}
-    >
-      <span className="tp-date">{new Date(g.start).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>
-      <span className="tp-teams">
+    <Focusable key={g.id} as="div" focusKey={`${prefix}-${i}`} className={`tm-game k-${g.state}`} onEnter={() => open(g)} testId={`tp-game-${g.id}`} label={g.name}>
+      <span className="tm-date">{new Date(g.start).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</span>
+      <span className="tm-ha">{isHome(g) ? 'vs' : '@'}</span>
+      <span className="tm-teams">
         {g.sides?.map((s, k) => (
-          <span key={k} className={`tp-t${s === mine(g) ? ' me' : ''}`}>
-            <Badge s={s} size={24} />
+          <span key={k} className={`tm-t${s === mine(g) ? ' me' : ''}`}>
+            <Badge s={s} size={28} />
             {s.short}
             {g.state !== 'pre' && <b>{hide ? '·' : s.score}</b>}
           </span>
         ))}
       </span>
-      <span className={`tp-res r-${g.state === 'post' ? result(g) : 'pre'}`}>{g.state === 'post' ? result(g) : g.state === 'pre' && isDateText(g.detail, g.start) ? new Date(g.start).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : g.detail}</span>
+      <span className={`tm-res r-${g.state === 'post' ? result(g) : 'pre'}`}>{g.state === 'post' ? result(g) : g.state === 'pre' && isDateText(g.detail, g.start) ? new Date(g.start).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : g.detail}</span>
     </Focusable>
   );
+  const hasStats = !!data.teamStats?.length;
+  const tabs: [Tab, string][] = [['overview', 'Overview']];
+  if (data.games.length) tabs.push(['schedule', 'Schedule']);
+  if (data.roster?.length) tabs.push(['roster', 'Roster']);
+  if (hasStats) tabs.push(['stats', 'Stats']);
+  if (data.news?.length) tabs.push(['news', 'News']);
+  const cur: Tab = tabs.some(([k]) => k === tab) ? tab : 'overview';
+  const upNext = next.find((g) => g.state === 'in') ?? next[0];
+  const streak = hide ? undefined : streakOf([...done].reverse().map((g) => result(g)).filter((r) => r === 'W' || r === 'L' || r === 'T'));
+  const groups = data.roster?.length ? rosterGroups(data.roster, league.sport) : [];
+  const shownGroups = grp === 'All' ? groups : groups.filter((g) => g.name === grp);
+  const col = heroColors(data.color, data.alt);
+  const [wins, losses] = (data.record ?? '').split('-');
+  const nTeams = LEAGUE_TEAMS[lid];
   return (
-    <div className="page team-page" data-testid="team-page">
-      <header className="gp-hero" style={{ ['--a' as string]: `#${data.color ?? '3a4a6b'}`, ['--h' as string]: '#0b0b10' }}>
+    <div className="page team-page" data-testid="team-page" style={heroVars(data.color, data.alt)}>
+      <header className="tm-hero" style={heroVars(data.color, data.alt)}>
+        <div className="pp-wash" aria-hidden="true" />
+        {data.logo && <img className="tm-ghost" src={data.logo} alt="" aria-hidden="true" decoding="async" />}
         <Focusable className="chip sm gp-back" focusKey="TEAM-back" onEnter={() => nav(-1)} testId="team-back">
           <Icon name="back" size={16} /> {league.short}
         </Focusable>
-        <div className="tp-head">
-          <Badge s={{ name: data.name, short: data.short, logo: data.logo, color: data.color }} size={96} />
-          <div>
-            <h1 data-testid="team-name">{data.name}</h1>
-            <p className="muted">{[data.record, data.standing, data.location].filter(Boolean).join(' · ')}</p>
-            <FocusSection focusKey="TEAM-tools" row>
-              <Focusable className="chip" onEnter={toggle} testId="team-follow" selected={on}>
-                <Icon name={on ? 'check' : 'plus'} size={15} /> {on ? 'Following' : 'Follow'}
-              </Focusable>
-            </FocusSection>
+        <div className="tm-main">
+          <div className="tm-id">
+            <Badge s={{ name: data.name, short: data.short, logo: data.logo, color: data.color }} size={132} />
+            <div className="tm-who">
+              <p className="pp-kicker">{[league.short, data.location].filter(Boolean).join(' · ')}</p>
+              <h1 data-testid="team-name">{data.name}</h1>
+              <div className="pp-chips">
+                {data.record && <span className="tm-record"><b>{wins}</b>{losses !== undefined && <><i>–</i><b>{losses}</b></>}{data.record.split('-').length > 2 && <b>{`–${data.record.split('-').slice(2).join('–')}`}</b>}</span>}
+                {data.standing && <span className="pp-chip">{data.standing}</span>}
+                {streak && streak.n >= 2 && <span className={`pp-chip streak k-${streak.kind}`}>{streak.kind}{streak.n} streak</span>}
+                {data.venue && <span className="pp-chip dim">{data.venue}</span>}
+              </div>
+              <FocusSection focusKey="TEAM-tools" row>
+                <Focusable className="chip" onEnter={toggle} testId="team-follow" selected={on}>
+                  <Icon name={on ? 'check' : 'plus'} size={15} /> {on ? 'Following' : 'Follow'}
+                </Focusable>
+              </FocusSection>
+            </div>
           </div>
+          {upNext && upNext.sides && (
+            <Focusable as="div" className={`tm-nextcard${upNext.state === 'in' ? ' live' : ''}`} onEnter={() => open(upNext)} testId="tm-next" label="Open the next game">
+              <small>{upNext.state === 'in' ? 'Live now' : 'Next game'}</small>
+              <span className="tm-nx-teams">
+                {upNext.sides.map((s, k) => <Badge key={k} s={s} size={54} />)}
+              </span>
+              <b>{isHome(upNext) ? 'vs' : '@'} {upNext.sides.find((s) => s !== mine(upNext))?.name ?? upNext.name}</b>
+              <span className="tm-nx-when">{upNext.state === 'in' ? (hide ? 'In progress' : upNext.detail) : `${new Date(upNext.start).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} · ${new Date(upNext.start).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`}</span>
+              {upNext.state !== 'in' && <em>{untilLabel(Date.parse(upNext.start))}</em>}
+            </Focusable>
+          )}
         </div>
       </header>
-      <div className="tp-body">
-        <div className="tp-wide"><LiveRail scope={{ label: data.short || data.name, words: [data.name, data.name.trim().split(/\s+/).slice(-1)[0] ?? data.name] }} title="Watch" hideWhenEmpty idPrefix="TPT" /></div>
-        {!hide && done.length > 1 && <FormPanel games={[...done].reverse().slice(-12)} mine={mine} />}
-        {!!data.teamStats?.length && (
-          <section className="gp-panel tp-wide" data-testid="tp-stats">
-            <h3>Season numbers{data.coach ? ` · Coach ${data.coach}` : ''}</h3>
-            <div className="tp-stats">
-              {data.teamStats.slice(0, 12).map((x, i) => (
-                <div key={x.label} className="tp-stat" style={{ ['--i' as string]: i }}><strong>{x.value}</strong><span>{x.label}</span>{x.rank && <em>{x.rank}</em>}</div>
-              ))}
-            </div>
+      {tabs.length > 1 && (
+        <FocusSection focusKey="TP-tabs" className="gp-tabs pp-tabs" row testId="tp-tabs">
+          {tabs.map(([k, label]) => (
+            <Focusable key={k} focusKey={`TP-tab-${k}`} className={`chip${cur === k ? ' on' : ''}`} selected={cur === k} onEnter={() => setTab(k)} testId={`tp-tab-${k}`}>{label}</Focusable>
+          ))}
+        </FocusSection>
+      )}
+      <div className="tm-body" key={cur}>
+        {cur === 'overview' && (
+          <>
+            <div className="tm-wide"><LiveRail scope={{ label: data.short || data.name, words: [data.name, data.name.trim().split(/\s+/).slice(-1)[0] ?? data.name] }} title="Watch" hideWhenEmpty idPrefix="TPT" /></div>
+            {hasStats && (
+              <section className="tm-wide tm-top" data-testid="tp-top" style={{ ['--ar' as string]: col.ar, ['--a' as string]: col.a }}>
+                {data.teamStats!.slice(0, 4).map((x, i) => (
+                  <div key={x.label} className="pp-tile" style={{ ['--i' as string]: i }}>
+                    <strong><CountUp value={x.value} /></strong>
+                    <span>{x.label}</span>
+                    {x.rank && <em>{x.rank}</em>}
+                  </div>
+                ))}
+              </section>
+            )}
+            {!hide && done.length > 1 && <FormPanel games={[...done].reverse().slice(-12)} mine={mine} />}
+            {next.length > 0 && (
+              <section className="gp-panel" data-testid="tp-up">
+                <h3>Coming up</h3>
+                <FocusSection focusKey="TP-UP" className="tm-list">{next.slice(0, 3).map((g, i) => row(g, i, 'TPU'))}</FocusSection>
+              </section>
+            )}
+            {done.length > 0 && (
+              <section className="gp-panel" data-testid="tp-last">
+                <h3>Last results</h3>
+                <FocusSection focusKey="TP-LAST" className="tm-list">{done.slice(0, 3).map((g, i) => row(g, i, 'TPL'))}</FocusSection>
+              </section>
+            )}
+            {!!data.news?.length && (
+              <section className="gp-panel tm-wide" data-testid="tp-headlines">
+                <h3>Headlines</h3>
+                <ul className="pp-news">{data.news.slice(0, 3).map((n) => <li key={n.id}>{n.image && <img src={n.image} alt="" loading="lazy" width={160} height={90} />}<span><b>{n.headline}</b>{n.summary && <small>{n.summary}</small>}</span></li>)}</ul>
+              </section>
+            )}
+          </>
+        )}
+        {cur === 'schedule' && (
+          <>
+            <section className="gp-panel" data-testid="tp-next">
+              <h3>Upcoming<span className="pp-h3r">{next.length} games</span></h3>
+              {next.length ? <FocusSection focusKey="TP-N" className="tm-list">{next.map((g, i) => row(g, i, 'TPN'))}</FocusSection> : <p className="muted">No upcoming games listed.</p>}
+            </section>
+            <section className="gp-panel" data-testid="tp-results">
+              <h3>Results<span className="pp-h3r">{done.length} games</span></h3>
+              {done.length ? <FocusSection focusKey="TP-R" className="tm-list">{done.map((g, i) => row(g, i, 'TPR'))}</FocusSection> : <p className="muted">No results yet.</p>}
+            </section>
+          </>
+        )}
+        {cur === 'roster' && !!groups.length && (
+          <section className="tm-wide tm-rosterwrap" data-testid="tp-roster" style={{ ['--ar' as string]: col.ar, ['--hr' as string]: col.hr, ['--a' as string]: col.a }}>
+            {groups.length > 1 && (
+              <FocusSection focusKey="TP-groups" className="gp-tabs tm-groups" row>
+                {['All', ...groups.map((g) => g.name)].map((g) => <Focusable key={g} focusKey={`TP-grp-${g}`} className={`chip sm${grp === g ? ' on' : ''}`} selected={grp === g} onEnter={() => setGrp(g)} testId={`tp-grp-${g}`}>{g}{g !== 'All' && <small> {groups.find((x) => x.name === g)!.players.length}</small>}</Focusable>)}
+              </FocusSection>
+            )}
+            {data.coach && <p className="tm-coach muted">Head coach · <b>{data.coach}</b></p>}
+            {shownGroups.map((g) => (
+              <div key={g.name} className="tm-group">
+                {(groups.length > 1) && <h3>{g.name}<span className="pp-h3r">{g.players.length}</span></h3>}
+                <FocusSection focusKey={`TP-roster-${g.name}`} className="tm-cards">
+                  {g.players.map((p, i) => <RosterCard key={p.id} p={p} i={i} onOpen={() => nav(playerPath(lid, p.id))} />)}
+                </FocusSection>
+              </div>
+            ))}
           </section>
         )}
-        {!!data.roster?.length && (
-          <section className="gp-panel tp-wide" data-testid="tp-roster">
-            <h3>Roster</h3>
-            <FocusSection focusKey="TP-roster" className="tp-roster">
-              {data.roster.map((p, i) => (
-                <Focusable key={p.id} as="div" focusKey={`TPP-${i}`} className="tp-pl" style={{ ['--i' as string]: i }} onEnter={() => nav(playerPath(lid, p.id))} testId={`tp-player-${p.id}`} label={`${p.name} player page`}>
-                  {p.headshot ? <img src={p.headshot} alt="" loading="lazy" /> : <span className="ph">{p.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>}
-                  <span><b>{p.name}</b><small>{[p.jersey ? `#${p.jersey}` : '', p.pos, p.age ? `${p.age}y` : ''].filter(Boolean).join(' · ')}</small></span>
-                </Focusable>
-              ))}
+        {cur === 'stats' && hasStats && (
+          <section className="gp-panel tm-wide" data-testid="tp-stats">
+            <h3>Season numbers{data.coach ? ` · Coach ${data.coach}` : ''}<span className="pp-h3r">{nTeams ? `bars from the league median · rank of ${nTeams}` : 'league rank'}</span></h3>
+            <FocusSection focusKey="TP-stats" className="tm-statrows">
+              {data.teamStats!.map((x, i) => {
+                const r = rankNumber(x.rank);
+                const f = rankFraction(r, nTeams);
+                const d = f === undefined ? 0 : (f - 0.5) * 2;
+                return (
+                  <Focusable key={x.label} as="div" focusKey={`TP-st-${i}`} className="tm-statrow" style={{ ['--i' as string]: i, ['--w' as string]: Math.abs(d) }} testId={`tp-stat-${i}`} label={`${x.label}: ${x.value}${x.rank ? `, ${x.rank} in the league` : ''}`}>
+                    <span className="tm-sr-l">{x.label}</span>
+                    <strong>{x.value}</strong>
+                    {f !== undefined ? (
+                      <span className={`tm-sr-track ${d >= 0 ? 'up' : 'down'}`}><i /></span>
+                    ) : <span className="tm-sr-track none" />}
+                    <em className={f === undefined ? '' : f >= 0.66 ? 't-elite' : f >= 0.4 ? 't-good' : f >= 0.2 ? 't-avg' : 't-low'}>{x.rank ?? '–'}{r && nTeams && x.rank ? <small> of {nTeams}</small> : null}</em>
+                  </Focusable>
+                );
+              })}
             </FocusSection>
           </section>
         )}
-        <section className="gp-panel" data-testid="tp-next">
-          <h3>Schedule</h3>
-          {next.length ? <FocusSection focusKey="TP-N" className="tp-list">{next.map((g, i) => row(g, i, 'TPN'))}</FocusSection> : <p className="muted">No upcoming games listed.</p>}
-        </section>
-        <section className="gp-panel" data-testid="tp-results">
-          <h3>Results</h3>
-          {done.length ? <FocusSection focusKey="TP-R" className="tp-list">{done.map((g, i) => row(g, i, 'TPR'))}</FocusSection> : <p className="muted">No results yet.</p>}
-        </section>
+        {cur === 'news' && !!data.news?.length && (
+          <section className="gp-panel tm-wide" data-testid="tp-news">
+            <h3>Headlines</h3>
+            <ul className="pp-news">{data.news.map((n) => <li key={n.id}>{n.image && <img src={n.image} alt="" loading="lazy" width={160} height={90} />}<span><b>{n.headline}</b>{n.summary && <small>{n.summary}</small>}</span></li>)}</ul>
+          </section>
+        )}
       </div>
     </div>
   );

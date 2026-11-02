@@ -4,7 +4,7 @@
 //   GET {site}/sports/{sport}/{slug}/scoreboard?dates=YYYYMMDD     games / races / cards of the day
 //   GET {v2}/sports/{sport}/{slug}/standings                       conference / division tables
 //   GET {site}/sports/{sport}/{slug}/news?limit=12                 headlines
-import { leagueById, probFromMoneylines, type Matchup, type WinProbMark, standingColumns, leaderDefs, type LeagueLeaders, type LeaderBoard, type LeaderRow, type BoxGroup, type GameDetail, type ShotMapData, type ShotPoint, type TeamPage, type PlayerPage, type RosterPlayer, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup } from '../../shared/sports';
+import { leagueById, probFromMoneylines, type Matchup, standingColumns, leaderDefs, type LeagueLeaders, type LeaderBoard, type LeaderRow, type BoxGroup, type GameDetail, type ShotMapData, type ShotPoint, type TeamPage, type LeagueCompare, type PlayerPage, type RosterPlayer, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup, type WinProbMark } from '../../shared/sports';
 import type { SwrCache } from '../../shared/swr';
 import { extraBoards } from './sportsextra';
 
@@ -180,6 +180,8 @@ export function normalizeTeam(info: J, sched: J, league: League, id: string): Te
     short: t.abbreviation ?? t.shortDisplayName ?? '',
     logo: https(arr(t.logos)[0]?.href),
     color: hex(t.color),
+    alt: hex(t.alternateColor),
+    venue: str(t.franchise?.venue?.fullName),
     record: str(arr(t.record?.items)[0]?.summary),
     standing: str(t.standingSummary),
     location: str(t.location),
@@ -211,7 +213,7 @@ export function normalizeRoster(j: J): { roster: RosterPlayer[]; coach?: string 
   const out: RosterPlayer[] = [];
   const add = (a: J, group?: string) => {
     if (!a?.id) return;
-    out.push({ id: String(a.id), name: String(a.displayName ?? a.fullName ?? ''), jersey: str(a.jersey), pos: str(a.position?.abbreviation), headshot: https(a.headshot?.href), age: typeof a.age === 'number' ? a.age : undefined, height: str(a.displayHeight), weight: str(a.displayWeight), group });
+    out.push({ id: String(a.id), name: String(a.displayName ?? a.fullName ?? ''), jersey: str(a.jersey), pos: str(a.position?.abbreviation), headshot: https(a.headshot?.href), age: typeof a.age === 'number' ? a.age : undefined, height: str(a.displayHeight), weight: str(a.displayWeight), group, status: str(arr(a.injuries)[0]?.status) });
   };
   for (const g of arr(j.athletes)) {
     if (Array.isArray(g.items)) for (const a of arr(g.items)) add(a, str(g.position));
@@ -273,7 +275,7 @@ export function normalizePlayer(a: J, ov: J, gl: J, league: League, id: string):
     })
     .filter((g): g is NonNullable<typeof g> => !!g)
     .sort((x, y) => y.date.localeCompare(x.date))
-    .slice(0, 12);
+    .slice(0, 20);
   const g0 = arr(ov.nextGame?.league?.events)[0] ?? arr(ov.nextGame?.events)[0];
   const nc = arr(g0?.competitors).find((c) => String(c.id ?? c.team?.id) !== String(t.id));
   return {
@@ -283,6 +285,7 @@ export function normalizePlayer(a: J, ov: J, gl: J, league: League, id: string):
     headshot: https(at.headshot?.href),
     jersey: str(at.displayJersey ?? (at.jersey ? `#${at.jersey}` : undefined)),
     pos: str(at.position?.displayName ?? at.position?.abbreviation),
+    posAbbr: str(at.position?.abbreviation),
     team: t.id ? { id: str(t.id), name: String(t.displayName ?? ''), short: str(t.abbreviation), logo: https(arr(t.logos)[0]?.href) ?? https(t.logo), color: hex(t.color), alt: hex(t.alternateColor) } : undefined,
     active: typeof at.active === 'boolean' ? at.active : undefined,
     bio,
@@ -295,6 +298,73 @@ export function normalizePlayer(a: J, ov: J, gl: J, league: League, id: string):
     news: normalizeNews({ articles: arr(ov.news).slice(0, 6) }),
     next: g0?.id ? { id: String(g0.id), start: String(g0.date ?? ''), opp: String(nc?.team?.displayName ?? nc?.displayName ?? g0.name ?? ''), home: arr(g0.competitors).find((c) => String(c.id ?? c.team?.id) === String(t.id))?.homeAway === 'home', broadcast: str(arr(g0.broadcasts)[0]?.media?.shortName ?? arr(g0.broadcasts)[0]?.name) } : undefined,
   };
+}
+
+// ---- player vs the league (the "radar" and mirrored bars): ESPN's league-wide qualified table, percentiles computed here ----
+export interface LeaguePool { rows: { id: string; pos?: string; v: Record<string, number> }[] }
+/** pure: ESPN byathlete pages → one flat row per athlete, values keyed "category.stat" */
+export function normalizePool(pages: J[]): LeaguePool {
+  const rows: LeaguePool['rows'] = [];
+  for (const j of pages) {
+    const cats = arr(j.categories);
+    for (const a of arr(j.athletes)) {
+      const v: Record<string, number> = {};
+      arr(a.categories).forEach((c, ci) => {
+        const names = arr(cats[ci]?.names);
+        arr(c.values).forEach((x, i) => { if (typeof x === 'number' && names[i]) v[`${c.name}.${names[i]}`] = x; });
+      });
+      if (a.athlete?.id) rows.push({ id: String(a.athlete.id), pos: str(a.athlete.position?.abbreviation), v });
+    }
+  }
+  return { rows };
+}
+interface CmpStat { key: string; label: string; dp?: number; lower?: boolean; perGame?: boolean }
+interface CmpSpec { title: string; games: string; skipPos?: RegExp; stats: CmpStat[] }
+const BASKET: CmpSpec = {
+  title: 'vs league average', games: 'general.gamesPlayed',
+  stats: [{ key: 'offensive.avgPoints', label: 'PTS' }, { key: 'general.avgRebounds', label: 'REB' }, { key: 'offensive.avgAssists', label: 'AST' }, { key: 'defensive.avgSteals', label: 'STL' }, { key: 'defensive.avgBlocks', label: 'BLK' }, { key: 'offensive.fieldGoalPct', label: 'FG%' }, { key: 'offensive.threePointFieldGoalPct', label: '3P%' }, { key: 'offensive.freeThrowPct', label: 'FT%' }, { key: 'offensive.avgTurnovers', label: 'TO', lower: true }],
+};
+const COMPARE: Record<string, CmpSpec> = {
+  nba: BASKET,
+  wnba: BASKET,
+  nhl: {
+    title: 'vs league skaters, per game', games: 'general.games', skipPos: /^G$/,
+    stats: [{ key: 'offensive.goals', label: 'G/GP', perGame: true, dp: 2 }, { key: 'offensive.assists', label: 'A/GP', perGame: true, dp: 2 }, { key: 'offensive.points', label: 'PTS/GP', perGame: true, dp: 2 }, { key: 'offensive.shotsTotal', label: 'SOG/GP', perGame: true, dp: 1 }, { key: 'general.timeOnIcePerGame', label: 'TOI', dp: 1 }, { key: 'general.plusMinus', label: '+/-', dp: 0 }],
+  },
+  mlb: {
+    title: 'vs league hitters', games: 'batting.gamesPlayed', skipPos: /^(P|SP|RP|CP)$/,
+    stats: [{ key: 'batting.avg', label: 'AVG', dp: 3 }, { key: 'batting.onBasePct', label: 'OBP', dp: 3 }, { key: 'batting.slugAvg', label: 'SLG', dp: 3 }, { key: 'batting.OPS', label: 'OPS', dp: 3 }, { key: 'batting.homeRuns', label: 'HR/GP', perGame: true, dp: 2 }, { key: 'batting.RBIs', label: 'RBI/GP', perGame: true, dp: 2 }, { key: 'batting.runs', label: 'R/GP', perGame: true, dp: 2 }, { key: 'batting.strikeouts', label: 'K/GP', perGame: true, dp: 2, lower: true }],
+  },
+};
+const fmtN = (v: number, dp: number) => (dp === 3 ? v.toFixed(3).replace(/^0(?=\.)/, '') : v.toFixed(dp));
+/** pure: where one athlete stands among the league's qualified players, stat by stat (undefined when the league isn't covered or the athlete isn't in the table) */
+export function compareToLeague(pool: LeaguePool, id: string, leagueId: string): LeagueCompare | undefined {
+  const spec = COMPARE[leagueId];
+  if (!spec) return undefined;
+  const me = pool.rows.find((r) => r.id === id);
+  if (!me || (spec.skipPos && me.pos && spec.skipPos.test(me.pos))) return undefined;
+  const gp = (r: LeaguePool['rows'][number]) => r.v[spec.games] ?? 0;
+  const maxGp = Math.max(0, ...pool.rows.map(gp));
+  const peers = pool.rows.filter((r) => gp(r) >= Math.max(1, maxGp * 0.25) && !(spec.skipPos && r.pos && spec.skipPos.test(r.pos)));
+  if (peers.length < 20 || !peers.includes(me)) return undefined;
+  const val = (r: LeaguePool['rows'][number], st: CmpStat): number | undefined => {
+    const x = r.v[st.key];
+    if (x === undefined) return undefined;
+    return st.perGame ? (gp(r) ? x / gp(r) : undefined) : x;
+  };
+  const rows: LeagueCompare['rows'] = [];
+  for (const st of spec.stats) {
+    const mine = val(me, st);
+    if (mine === undefined) continue;
+    const all = peers.map((r) => val(r, st)).filter((x): x is number => x !== undefined);
+    if (all.length < 20) continue;
+    const dp = st.dp ?? 1;
+    const better = all.filter((x) => (st.lower ? x < mine : x > mine)).length;
+    const same = all.filter((x) => x === mine).length;
+    const worse = all.length - better - same;
+    rows.push({ label: st.label, value: fmtN(mine, dp), avg: fmtN(all.reduce((a, b) => a + b, 0) / all.length, dp), pct: Math.round((100 * (worse + same / 2)) / all.length), rank: better + 1, ...(st.lower ? { lower: true } : {}) });
+  }
+  return rows.length >= 3 ? { title: spec.title, pool: peers.length, rows } : undefined;
 }
 
 const day = (d: Date) => `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}`;
@@ -324,8 +394,10 @@ export class EspnSports {
     if (!l || !/^[a-z0-9-]{1,12}$/i.test(id)) throw new Error('unknown team');
     return this.cache.get(`sports:team:${l.id}:${id}`, 300_000, async () => {
       const base = `${SITE}/sports/${l.sport}/${l.slug}/teams/${id}`;
-      const [info, sched, ros, stats] = await Promise.all([this.json(base), this.json(`${base}/schedule`).catch(() => ({})), this.json(`${base}/roster`).catch(() => ({})), this.json(`${base}/statistics`).catch(() => ({}))]);
+      const [info, sched, ros, stats, news] = await Promise.all([this.json(base), this.json(`${base}/schedule`).catch(() => ({})), this.json(`${base}/roster`).catch(() => ({})), this.json(`${base}/statistics`).catch(() => ({})), this.json(`${SITE}/sports/${l.sport}/${l.slug}/news?team=${id}`).catch(() => ({}))]);
       const page = normalizeTeam(info, sched, l, id);
+      const nw = normalizeNews(news).slice(0, 8);
+      if (nw.length) page.news = nw;
       const r = normalizeRoster(ros);
       const ts = normalizeTeamStats(stats);
       return { ...page, ...(r.roster.length ? { roster: r.roster } : {}), ...(r.coach ? { coach: r.coach } : {}), ...(ts.length ? { teamStats: ts } : {}) };
@@ -337,8 +409,22 @@ export class EspnSports {
     return this.cache.get(`sports:player:${l.id}:${id}`, 300_000, async () => {
       const base = `https://site.web.api.espn.com/apis/common/v3/sports/${l.sport}/${l.slug}/athletes/${id}`;
       const [a, ov, gl] = await Promise.all([this.json(base), this.json(`${base}/overview`).catch(() => ({})), this.json(`${base}/gamelog`).catch(() => ({}))]);
-      return normalizePlayer(a, ov, gl, l, id);
+      const page = normalizePlayer(a, ov, gl, l, id);
+      const vs = await this.vsLeague(l, id).catch(() => undefined);
+      return vs ? { ...page, vsLeague: vs } : page;
     });
+  }
+  /** the league's qualified-player table (all pages, an hour in the cache) → this player's percentiles */
+  private async vsLeague(l: League, id: string): Promise<LeagueCompare | undefined> {
+    if (!COMPARE[l.id]) return undefined;
+    const pool = await this.cache.get(`sports:pool:${l.id}`, 3_600_000, async () => {
+      const url = (page: number) => `https://site.web.api.espn.com/apis/common/v3/sports/${l.sport}/${l.slug}/statistics/byathlete?isqualified=true&limit=400&page=${page}`;
+      const first = await this.json(url(1));
+      const pages = Math.min(4, Number(first.pagination?.pages) || 1);
+      const rest = await Promise.all(Array.from({ length: pages - 1 }, (_, i) => this.json(url(i + 2)).catch(() => ({}))));
+      return normalizePool([first, ...rest]);
+    });
+    return compareToLeague(pool, id, l.id);
   }
   async standings(leagueId: string): Promise<Standings> {
     const l = leagueById(leagueId);

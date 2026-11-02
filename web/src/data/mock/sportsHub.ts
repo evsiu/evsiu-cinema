@@ -237,9 +237,9 @@ export function mockTeamPage(leagueId: string, id: string, now = Date.now()): Te
     const sides: [SportSide, SportSide] = home ? [oppSide, mineSide] : [mineSide, oppSide];
     games.push({ id: String(900000 + hash(`${me[1]}${i}`) % 90000), name: `${sides[0].name} at ${sides[1].name}`, start: new Date(start).toISOString(), state, detail: state === 'post' ? 'Final' : new Date(start).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }), sides });
   }
-  const roster: RosterPlayer[] = Array.from({ length: 12 }, (_, i) => ({ id: mockPlayerId(NAMES[i % NAMES.length]!), name: NAMES[i % NAMES.length]!.replace(/^(\w)\./, (_m, c: string) => `${c}.`), jersey: String(3 + i * 4), pos: ['G', 'F', 'C'][i % 3], age: 20 + ((i * 3) % 14), height: `6' ${(i * 5) % 11}"`, weight: `${190 + i * 6} lbs` }));
+  const roster: RosterPlayer[] = Array.from({ length: 12 }, (_, i) => ({ id: mockPlayerId(NAMES[i % NAMES.length]!), name: NAMES[i % NAMES.length]!.replace(/^(\w)\./, (_m, c: string) => `${c}.`), jersey: String(3 + i * 4), pos: ['G', 'F', 'C'][i % 3], ...(i % 5 === 4 ? {} : { headshot: '/silhouette.png' }), ...(i === 6 ? { status: 'Day-To-Day' } : {}), age: 20 + ((i * 3) % 14), height: `6' ${(i * 5) % 11}"`, weight: `${190 + i * 6} lbs` }));
   const teamStats = [['Points', '112.4', '5th'], ['Rebounds', '44.1', '12th'], ['Assists', '26.8', '3rd'], ['Steals', '7.9', '9th'], ['Blocks', '5.2', '14th'], ['FG%', '47.6', '4th']].map(([label, value, rank]) => ({ label: label!, value: value!, rank }));
-  return { league: l.id, id: me[1], name: me[0], short: me[1], color: me[2], record: `${w + 20}-${lo + 14}`, standing: '3rd in the division', games, roster, coach: 'A. Whitfield', teamStats };
+  return { league: l.id, id: me[1], name: me[0], short: me[1], color: me[2], alt: pool[(pool.indexOf(me) + 7) % pool.length]![2], venue: `${me[0].split(' ')[0]} Arena`, record: `${w + 20}-${lo + 14}`, standing: '3rd in the division', games, roster, coach: 'A. Whitfield', teamStats };
 }
 
 // ---------- player page demo ----------
@@ -254,14 +254,14 @@ export function mockPlayerPage(leagueId: string, id: string, now = Date.now()): 
   const cols = ['GP', 'MIN', 'FG%', '3P%', 'FT%', 'REB', 'AST', 'STL', 'PTS'];
   const season = ['11', stat(30), stat(45), stat(35), stat(80), stat(8), stat(6), stat(1.4), stat(24)];
   const career = ['312', stat(30), stat(45), stat(35), stat(80), stat(8), stat(6), stat(1.4), stat(22)];
-  const games = Array.from({ length: 10 }, (_, i) => {
+  const games = Array.from({ length: 16 }, (_, i) => {
     const opp = pool.filter((t) => t !== team)[Math.floor(r() * (pool.length - 1))]!;
     const win = r() > 0.4;
     const pts = Math.floor(8 + r() * 32);
     return { id: String(800000 + i + (hash(id) % 1000)), date: new Date(now - (i + 1) * 2 * 86400_000).toISOString(), opp: opp[1], home: r() > 0.5, result: win ? 'W' : 'L', score: win ? '118-104' : '99-107', values: [String(Math.floor(24 + r() * 14)), `${Math.floor(r() * 12)}-${Math.floor(12 + r() * 10)}`, '45.0', '33.3', '80.0', String(Math.floor(r() * 12)), String(Math.floor(r() * 10)), String(Math.floor(r() * 4)), String(pts)], n: pts };
   });
   return {
-    league: l.id, id, name, jersey: `#${3 + (hash(id) % 40)}`, pos: ['Guard', 'Forward', 'Center'][hash(id) % 3],
+    league: l.id, id, name, headshot: '/silhouette.png', jersey: `#${3 + (hash(id) % 40)}`, pos: ['Guard', 'Forward', 'Center'][hash(id) % 3], posAbbr: ['G', 'F', 'C'][hash(id) % 3],
     team: { id: team[1], name: team[0], short: team[1], color: team[2] }, active: true,
     bio: [{ label: 'Height', value: `6' ${hash(id) % 11}"` }, { label: 'Weight', value: `${190 + (hash(id) % 50)} lbs` }, { label: 'Age', value: String(21 + (hash(id) % 12)) }, { label: 'Born', value: 'Lisbon, Portugal' }, { label: 'Experience', value: `${1 + (hash(id) % 10)}th Season` }, { label: 'Draft', value: '2019: Rd 1, Pk 7' }],
     headline: [{ label: 'PPG', value: season[8]!, rank: '4th', n: Number(season[8]) }, { label: 'RPG', value: season[5]!, rank: '21st', n: Number(season[5]) }, { label: 'APG', value: season[6]!, rank: '12th', n: Number(season[6]) }, { label: 'FG%', value: season[2]!, rank: '30th', n: Number(season[2]) }],
@@ -270,6 +270,7 @@ export function mockPlayerPage(leagueId: string, id: string, now = Date.now()): 
     gamelog: { columns: ['MIN', 'FG', 'FG%', '3P%', 'FT%', 'REB', 'AST', 'STL', 'PTS'], chart: 8, games },
     awards: [{ name: 'All-Star', count: '3x' }, { name: 'All-League 1st Team', count: '2x' }],
     note: { headline: `${name} posted ${games[0]!.n} points over the weekend`, text: 'A steady stretch continues for the guard.' },
+    vsLeague: { title: 'vs league average', pool: 214, rows: [['PTS', season[8]!, 21.4, 91], ['REB', season[5]!, 4.6, 78], ['AST', season[6]!, 3.9, 84], ['STL', season[7]!, 0.9, 66], ['BLK', stat(0.7), 0.5, 41], ['FG%', season[2]!, 46.8, 58], ['3P%', season[3]!, 35.9, 47], ['FT%', season[4]!, 78.1, 72]].map(([label, value, _avg, pct]) => ({ label: String(label), value: String(value), avg: (Number(value) * (1.25 - 0.5 * Number(pct) / 100)).toFixed(1), pct: Number(pct), rank: Math.max(1, Math.round(214 * (1 - Number(pct) / 100))) })) },
     news: [], next: { id: '900001', start: new Date(now + 86400_000).toISOString(), opp: pool.find((t) => t !== team)![0], home: true, broadcast: 'EVS' },
   };
 }
