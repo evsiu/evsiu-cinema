@@ -829,11 +829,13 @@ export class PreviewService {
   async status(s: Session, kind: string, id: string, maxHeight: number, prebuffer = false): Promise<PreviewStatus> {
     const t = await this.keyCached(s, kind, id);
     if (t.kind !== 'youtube') return { ready: false, kind: t.kind };
-    const r = this.resolver.get(t.key!);
+    let r = this.resolver.get(t.key!);
     if (!r) {
-      // not ready: resolve now (the client falls back to the YouTube embed this time; direct next time)
-      void this.resolver.resolve(t.key!, 'high').catch(() => null);
-      return { ready: false, kind: 'youtube', state: this.resolver.state(t.key!) };
+      // not resolved yet: wait for it a few seconds right here (a first ask used to answer "pending", and a client that gave up
+      // waiting showed the artwork — "previews don't always play"). Still not there: say so, it keeps resolving in the background.
+      const p = this.resolver.resolve(t.key!, 'high').catch(() => null);
+      r = (await Promise.race([p, new Promise<null>((res) => { const h = setTimeout(() => res(null), 7000); h.unref?.(); })])) ?? undefined;
+      if (!r) return { ready: false, kind: 'youtube', state: this.resolver.state(t.key!) };
     }
     const v = this.pickVariant(r, maxHeight);
     // a 360p fallback (mweb) is a blurry preview on a big screen: say "not ready" and the app shows the still / embed instead

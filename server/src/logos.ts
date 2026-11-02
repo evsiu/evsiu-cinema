@@ -43,6 +43,27 @@ export function pickLogo(logos: TmdbLogoEntry[] | undefined, lang = 'en'): strin
   return best.iso_639_1 && best.iso_639_1 !== lang ? undefined : best.file_path;
 }
 
+/**
+ * The page background of a title. TMDB lists every backdrop with its language, vote and size; the rules, the same for every title:
+ *  - textless art only (iso_639_1 null): the title's own wordmark is drawn over it, so a poster-like image with lettering never wins;
+ *    lettered art is a last resort (nothing textless on file), English before other languages;
+ *  - a real widescreen frame (1.7–1.9 : 1) at least 1920 wide — a smaller or odd-shaped image is blurry or cropped on a TV;
+ *  - then the best-liked: a Bayesian vote (a 10 from one vote does not beat an 8 from forty) plus a resolution bonus that stops at 2560 px
+ *    (a 6000 px original is a slow download with nothing more to see).
+ * Undefined when nothing qualifies: the title keeps TMDB's own default backdrop.
+ */
+export function pickBackdrop(list: TmdbLogoEntry[] | undefined): string | undefined {
+  const ok = (list ?? []).filter((b) => !!b.file_path && PATH_OK.test(b.file_path) && (b.width ?? 0) >= 1920 && (b.height ?? 0) > 0 && (b.width! / b.height!) >= 1.7 && (b.width! / b.height!) <= 1.9);
+  if (!ok.length) return undefined;
+  const score = (b: TmdbLogoEntry) => {
+    const n = b.vote_count ?? 0;
+    const bayes = (n * (b.vote_average ?? 0) + 3 * 5) / (n + 3);
+    const lang = b.iso_639_1 == null ? 0 : b.iso_639_1 === 'en' ? 6 : 9; // a lettered image costs more than any vote can win back
+    return bayes + (Math.min(b.width ?? 0, 2560) / 2560) * 1.5 - lang;
+  };
+  return [...ok].sort((a, b) => score(b) - score(a) || (b.width ?? 0) - (a.width ?? 0))[0]!.file_path;
+}
+
 const PATH_OK = /^\/[A-Za-z0-9_-]+\.(png|jpg|webp)$/;
 
 export class TmdbLogos {
@@ -124,7 +145,8 @@ export class TmdbLogos {
         }
         if (res.status === 401 || res.status === 403) return;   // a bad token: retrying cannot help
         if (!res.ok) continue;
-        const j = (await res.json()) as { logos?: TmdbLogoEntry[] };
+        const j = (await res.json()) as { logos?: TmdbLogoEntry[]; backdrops?: TmdbLogoEntry[] };
+        this.rememberBd(key, pickBackdrop(j.backdrops) ?? null);
         const first = pickLogo(j.logos, this.lang);
         if (first) return this.remember(key, first);
         // nothing in English: one more look at every language for a Latin-script wordmark
@@ -155,6 +177,39 @@ export class TmdbLogos {
       setTimeout(feed, 1500).unref?.();
     };
     feed();
+  }
+
+  // ---------- page backdrop (see pickBackdrop) ----------
+  private bd = new Map<string, { path: string | null; at: number }>();
+  private rememberBd(key: string, path: string | null): void {
+    const at = Date.now();
+    this.bd.set(key, { path, at });
+    try { this.state.kvPut('bd', key, path ?? NONE, at); } catch { /* best effort */ }
+  }
+  private loadBd(): void {
+    if (this.bdLoaded) return;
+    this.bdLoaded = true;
+    try { for (const r of this.state.kvAll('bd')) this.bd.set(r.key, { path: r.value === NONE ? null : r.value, at: r.at }); } catch { /* none */ }
+  }
+  private bdLoaded = false;
+  /** the chosen page backdrop of a title ("tmdb-movie-9479") when known, at full size; undefined = keep the default */
+  peekBackdrop(titleId: string): ImageRef | undefined {
+    this.loadBd();
+    const m = /^tmdb-(movie|tv)-(\d+)$/.exec(titleId);
+    const hit = m ? this.bd.get(`${m[1]}:${m[2]}`) : undefined;
+    return hit?.path ? tmdbImg('original', hit.path) : undefined;
+  }
+  /** look the title's artwork up now when its backdrop verdict is missing (the title page waits a moment for it) */
+  async warmBackdrop(titleId: string, ms = 1500): Promise<void> {
+    this.loadBd();
+    const m = /^tmdb-(movie|tv)-(\d+)$/.exec(titleId);
+    if (!m || !this.token) return;
+    const key = `${m[1]}:${m[2]}`;
+    const fresh = () => { const h = this.bd.get(key); return !!h && Date.now() - h.at < (h.path ? TTL_HIT : TTL_MISS); };
+    if (fresh()) return;
+    this.want(m[1] as 'movie' | 'tv', Number(m[2]), true);
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms && !fresh()) await new Promise((r) => setTimeout(r, 40));
   }
 
   private remember(key: string, path: string | null): void {

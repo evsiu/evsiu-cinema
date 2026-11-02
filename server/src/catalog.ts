@@ -944,6 +944,12 @@ export class LiveCatalog {
       const k = this.logoKey(base);
       if (k) await this.logos.warm([k], 2500);
       base = this.withLogo(base);
+      // the page background: the best textless widescreen art TMDB has for it (same rules for every title), full size
+      if (k) {
+        await this.logos.warmBackdrop(k, 1500);
+        const bd = this.logos.peekBackdrop(k);
+        if (bd) base = { ...base, backdrop: bd };
+      }
     }
     if (s.profile.isKids && !allowedForProfile(base, s.profile)) throw new HttpError(403, 'This title is not available on this profile');
     // not on the NAS (never was, or evicted): the ledger still knows this profile's place
