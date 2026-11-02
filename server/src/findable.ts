@@ -50,7 +50,7 @@ const envNum = (k: string, d: number) => (Number(process.env[k]) > 0 ? Number(pr
 
 export class Findable {
   private cache = new Map<string, { at: number; ok: boolean }>();
-  private indexers: { at: number; enabled: number; ask: number[] } | undefined;
+  private indexers: { at: number; enabled: number; ask: number[]; known: boolean } | undefined;
   /** search calls made in the last 24 h (the daily budget keeps this off the indexers' API limits) */
   private spent: number[] = [];
   private inflight = new Map<string, Promise<boolean | undefined>>();
@@ -65,7 +65,13 @@ export class Findable {
   private queued = 0;
 
   constructor(private cfg: ProwlarrEndpoint | undefined, private fetchImpl: Fetch = fetch, private concurrency = 8, private now: () => number = Date.now, private store?: FindableStore) {
-    for (const r of store?.load() ?? []) if (this.now() - r.at < (r.value === '1' ? FOUND_MS : MISSING_MS)) this.cache.set(r.key, { at: r.at, ok: r.value === '1' });
+    for (const r of store?.load() ?? []) {
+      // the daily search allowance survives a restart / deploy (it used to reset, and a day of deploys spent it several times over)
+      if (r.key.startsWith('~spent:')) {
+        if (this.now() - r.at < 86_400_000) this.spent.push(r.at);
+      } else if (this.now() - r.at < (r.value === '1' ? FOUND_MS : MISSING_MS)) this.cache.set(r.key, { at: r.at, ok: r.value === '1' });
+    }
+    this.spent.sort((a, b) => a - b);
   }
 
   /**
@@ -94,7 +100,7 @@ export class Findable {
       const ask = pool
         .sort((a, b) => Number(PREFERRED.test(b.name ?? '')) - Number(PREFERRED.test(a.name ?? '')) || (a.priority ?? 25) - (b.priority ?? 25) || a.id! - b.id!)
         .slice(0, envNum('FINDABLE_INDEXERS', 3)).map((i) => i.id!);
-      this.indexers = { at: this.now(), enabled: on.length, ask };
+      this.indexers = { at: this.now(), enabled: on.length, ask, known: on.every((i) => typeof i.id === 'number') };
       return this.indexers.enabled;
     } catch {
       return undefined;
@@ -105,7 +111,7 @@ export class Findable {
   private budgetLeft(): boolean {
     const cut = this.now() - 86_400_000;
     while (this.spent.length && this.spent[0]! < cut) this.spent.shift();
-    return this.spent.length < (this.usenetOnly ? envNum('FINDABLE_DAILY_USENET', 400) : envNum('FINDABLE_DAILY', 400));
+    return this.spent.length < (this.usenetOnly ? envNum('FINDABLE_DAILY_USENET', 250) : envNum('FINDABLE_DAILY', 400));
   }
 
   /** a real fetch (request / Get / next episode) is running: stay out of the indexers' way for `ms` */
@@ -163,7 +169,10 @@ export class Findable {
         await turn.finally(() => this.queued--);
         if (this.now() < this.holdUntil) return undefined;
       }
+      // every indexer that was asked is backed off or disabled: asking Prowlarr with no indexer ids would search ALL of them
+      if (this.indexers && this.indexers.enabled > 0 && this.indexers.ask.length === 0 && this.indexers.known) return undefined;
       this.spent.push(this.now());
+      this.store?.save(`~spent:${this.now()}:${Math.random().toString(36).slice(2, 8)}`, '0', this.now());
       const qs = new URLSearchParams({ query: t.kind === 'movie' && t.year ? `${searchName(t.title)} ${t.year}` : searchName(t.title), type: t.kind === 'movie' ? 'movie' : 'tvsearch', categories: t.kind === 'movie' ? '2000' : '5000', limit: '60' });
       for (const id of this.indexers?.ask ?? []) qs.append('indexerIds', String(id));
       const r = await this.fetchImpl(`${this.cfg!.url}/api/v1/search?${qs}`, { headers: { 'X-Api-Key': this.cfg!.apiKey, accept: 'application/json' }, signal: AbortSignal.timeout(15_000) });

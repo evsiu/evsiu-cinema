@@ -23,6 +23,29 @@ export interface NzbCtx {
   log?: (msg: string, detail?: Record<string, unknown>) => void;
 }
 
+/**
+ * Every search or NZB download that reaches an indexer (through Prowlarr or the arr) costs API quota, and NZBgeek disables a key
+ * that is asked too much (2026-11-02: ~800 searches an hour from the availability checks plus a full blocklist audit and the indexer
+ * was backed off for 24 h, so nothing could be fetched). The audit therefore has its own small daily allowance, shared by the whole process.
+ */
+export class IndexerBudget {
+  private stamps: number[] = [];
+  constructor(private perDay: () => number = () => envInt('BLOCKLIST_INDEXER_DAILY', 60), private now: () => number = Date.now) {}
+  /** true and counted if `n` more indexer requests fit in the last 24 h */
+  take(n = 1): boolean {
+    const cut = this.now() - 86_400_000;
+    while (this.stamps.length && this.stamps[0]! < cut) this.stamps.shift();
+    if (this.stamps.length + n > this.perDay()) return false;
+    for (let i = 0; i < n; i++) this.stamps.push(this.now());
+    return true;
+  }
+  get used(): number {
+    return this.stamps.length;
+  }
+}
+const envInt = (k: string, d: number): number => (Number(process.env[k]) >= 0 && process.env[k] !== undefined && process.env[k] !== '' ? Number(process.env[k]) : d);
+export const indexerBudget = new IndexerBudget();
+
 export interface NzbStrategy {
   name: string;
   run(ctx: NzbCtx): Promise<string | null>;
@@ -100,6 +123,7 @@ export const historyUrlStrategy: NzbStrategy = {
     if (!d) return null;
     for (const u of [d.downloadUrl, d.guid, d.nzbInfoUrl]) {
       if (!looksLikeDownload(u)) continue;
+      if (!indexerBudget.take(1)) throw new Error('indexer request allowance for today is spent (BLOCKLIST_INDEXER_DAILY)');
       try {
         const xml = await fetchText(ctx, u);
         parseNzb(xml);
@@ -141,6 +165,7 @@ export const prowlarrSearchStrategy: NzbStrategy = {
     if (!ctx.prowlarr || !ctx.entry.sourceTitle) return null;
     const d = await grabbedData(ctx).catch(() => null);
     const size = d?.size !== undefined ? Number(d.size) : undefined;
+    if (!indexerBudget.take(2)) throw new Error('indexer request allowance for today is spent (BLOCKLIST_INDEXER_DAILY)');
     const url = `${ctx.prowlarr.url.replace(/\/$/, '')}/api/v1/search?${new URLSearchParams({ query: ctx.entry.sourceTitle, type: 'search', limit: '100' })}`;
     const rows = JSON.parse(await fetchText(ctx, url)) as SearchRow[];
     const m = matchRelease(Array.isArray(rows) ? rows : [], ctx.entry.sourceTitle, { guid: d?.guid, size: size && Number.isFinite(size) ? size : undefined, indexer: ctx.entry.indexer });
@@ -160,6 +185,7 @@ export const arrReleaseStrategy: NzbStrategy = {
     if (!q) return null;
     const d = await grabbedData(ctx).catch(() => null);
     const size = d?.size !== undefined ? Number(d.size) : undefined;
+    if (!indexerBudget.take(3)) throw new Error('indexer request allowance for today is spent (BLOCKLIST_INDEXER_DAILY)');
     const rows = await arrCall<SearchRow[]>(fetchImpl, arr.e, 'GET', '/api/v3/release', q, undefined, 90_000);
     const m = matchRelease(Array.isArray(rows) ? rows : [], entry.sourceTitle, { guid: d?.guid, size: size && Number.isFinite(size) ? size : undefined, indexer: entry.indexer });
     if (!m?.downloadUrl) return null;

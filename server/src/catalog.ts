@@ -224,7 +224,7 @@ export class LiveCatalog {
     this.truth = new ArrTruth({ radarr: cfg.keepTag.radarr, sonarr: cfg.keepTag.sonarr }, fetchImpl, envNum(process.env, 'ARR_TRUTH_SEC', 30) * 1000);
     this.truth.onChange = (keys) => this.onTruthChange(keys);
     this.researcher = new Researcher(researchConfigFromEnv(process.env, cfg.keepTag.radarr, cfg.keepTag.sonarr), fetchImpl);
-    this.findable = new Findable(process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY ? { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY } : undefined, fetchImpl, 8, Date.now, { load: () => (this.state.kvPrune('findable', Date.now() - 86_400_000), this.state.kvAll('findable')), save: (k, v, at) => this.state.kvPut('findable', k, v, at) });
+    this.findable = new Findable(process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY ? { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY } : undefined, fetchImpl, 8, Date.now, { load: () => (this.state.kvPrune('findable', Date.now() - 3 * 86_400_000), this.state.kvAll('findable')), save: (k, v, at) => this.state.kvPut('findable', k, v, at) });
     for (const r of this.state.kvAll('seerrUser')) this.seerrUsers.set(r.key, r.value === '' ? undefined : Number(r.value));
     this.homeSnaps = new Snapshots<HomeData>((key) => this.buildHome(key), { freshMs: this.speed.homeFreshMs, maxStaleMs: this.speed.homeMaxStaleMs, retryMs: 1500, retries: 8 });
     this.pageSnaps = new Snapshots<HomeData | ServicePage>((key) => this.buildPage(key), { freshMs: this.speed.pageFreshMs, maxStaleMs: this.speed.homeMaxStaleMs, retryMs: 1500, retries: 8 });
@@ -1014,7 +1014,7 @@ export class LiveCatalog {
       // an episode Jellyfin lists but Sonarr says has no file any more (deleted) is a ghost: shown as "Get", not playable
       const gone = await epStatesP;
       if (gone) seasons = seasons.map((q) => ({ ...q, episodes: q.episodes.map((e) => (gone.get(`${e.season}:${e.number}`)?.state === 'get' ? { ...e, availability: { state: 'ondemand' as const } } : e)) }));
-      if (showTmdb && this.episodes.enabled) seasons = await withTimeout(this.withMissingEpisodes(s, showTmdb, base.id, seasons, await epStatesP), this.speed.homeBudgetMs, seasons);
+      if (showTmdb && this.episodes.enabled) seasons = await withTimeout(this.withMissingEpisodes(s, showTmdb, base.id, seasons, await epStatesP), this.speed.titleEpisodesBudgetMs, seasons, () => console.warn(`[title] episode list for tmdb ${showTmdb} not ready in ${this.speed.titleEpisodesBudgetMs} ms: showing only the episodes on the NAS`));
     } else if (seasons) {
       const st = await epStatesP;
       if (st) seasons = seasons.map((q) => ({ ...q, episodes: q.episodes.map((e) => ({ ...e, availability: episodeAvailability(st.get(`${e.season}:${e.number}`)?.state, e.availability) })) }));
@@ -2351,11 +2351,12 @@ export class LiveCatalog {
   /** a NAS show's seasons plus TMDB's episodes that aren't on the NAS — aired ones are on demand, the rest show when they come out (tmdbep ids) */
   private async withMissingEpisodes(s: Session, tmdbId: number, showId: string, seasons: Season[], states: Map<string, { state: EpisodeState }> | null): Promise<Season[]> {
     if (!this.cs) return seasons;
-    const d = await this.cs.tv(tmdbId, s.seerrUserId).catch(() => null);
+    // TMDB (through Seerr) is slow cold and the answer barely changes: cached, so a title page is complete the second time even if the first one timed out
+    const d = await this.cache.get(`tmdb:tv:${tmdbId}`, 30 * 60_000, () => this.cs!.tv(tmdbId, s.seerrUserId)).catch(() => null);
     if (!d?.seasons?.length) return seasons;
     const have = new Set(seasons.flatMap((q) => q.episodes.map((e) => `${e.season}:${e.number}`)));
     const wanted = d.seasons.filter((x) => x.seasonNumber > 0).slice(0, 30);
-    const full = await Promise.all(wanted.map((x) => this.cs!.season(tmdbId, x.seasonNumber, s.seerrUserId).catch(() => x)));
+    const full = await Promise.all(wanted.map((x) => this.cache.get(`tmdb:tv:${tmdbId}:s${x.seasonNumber}`, 30 * 60_000, () => this.cs!.season(tmdbId, x.seasonNumber, s.seerrUserId)).catch(() => x)));
     const out = new Map(seasons.map((q) => [q.number, { ...q, episodes: [...q.episodes] }]));
     for (const x of full) {
       const missing = (x.episodes ?? []).filter((e) => !have.has(`${e.seasonNumber}:${e.episodeNumber}`) && !!e.airDate);
@@ -2706,6 +2707,8 @@ export class LiveCatalog {
 export interface SpeedConfig {
   /** a cold Home / page answers after this long with what has arrived (the rest fills in on the next read) */
   homeBudgetMs: number;
+  /** how long a title page waits for TMDB's full episode list before showing only what is on the NAS (it keeps loading and is cached for the next view) */
+  titleEpisodesBudgetMs: number;
   /** a Home snapshot younger than this is served without a rebuild */
   homeFreshMs: number;
   /** Movies / Shows / service page snapshots */
@@ -2726,6 +2729,7 @@ export interface SpeedConfig {
 function speedConfigFromEnv(env: NodeJS.ProcessEnv = process.env): SpeedConfig {
   return {
     homeBudgetMs: envNum(env, 'HOME_BUDGET_MS', 1500),
+    titleEpisodesBudgetMs: envNum(env, 'TITLE_EPISODES_BUDGET_MS', 6000),
     homeFreshMs: envNum(env, 'HOME_FRESH_SEC', 20) * 1000,
     pageFreshMs: envNum(env, 'PAGE_FRESH_SEC', 120) * 1000,
     homeMaxStaleMs: envNum(env, 'HOME_MAX_STALE_MIN', 30) * 60_000,

@@ -1,3 +1,4 @@
+process.env.BLOCKLIST_INDEXER_DAILY = '1000000'; // the daily indexer allowance is tested on its own (indexer-quota.test.ts)
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { BlocklistAuditor, MemoryHealNotes, MemoryRetryStore, blocklistRetryConfigFromEnv, classifyEntry, classifyHealReason, type BlocklistArr, type BlocklistEntry, type BlocklistRetryConfig } from '../../server/src/blocklist-audit';
 import { Healer, healerConfigFromEnv, type LibFile } from '../../server/src/healer';
