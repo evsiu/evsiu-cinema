@@ -6,7 +6,7 @@ import { adClock, pickAds } from './ads';
 
 let lastShown: string | undefined;
 
-export function AdBreak({ ads, count, skippable, stop, onDone }: { ads: AdInfo[]; count: number; skippable: boolean; stop?: boolean; onDone: () => void }) {
+export function AdBreak({ ads, count, skippable, stop, until, kind, onDone }: { ads: AdInfo[]; count: number; skippable: boolean; stop?: boolean; /** a live break's announced end (epoch ms) */ until?: number; kind?: 'pre' | 'mid' | 'live'; onDone: () => void }) {
   const [queue, setQueue] = useState<AdInfo[]>(() => pickAds(ads, count || 1, lastShown));
   const [i, setI] = useState(0);
   const [left, setLeft] = useState(0);
@@ -31,6 +31,8 @@ export function AdBreak({ ads, count, skippable, stop, onDone }: { ads: AdInfo[]
     if (i + 1 >= queue.length) finish();
     else setI(i + 1);
   };
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { if (!until) return; const id = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(id); }, [until]);
   const total = count || undefined;
   const canSkip = skippable && ms >= 5000;
   return (
@@ -51,9 +53,12 @@ export function AdBreak({ ads, count, skippable, stop, onDone }: { ads: AdInfo[]
         />
       )}
       <div className="ad-hud">
-        <span className="ad-tag" data-testid="ad-counter">Ad{total ? ` ${i + 1} of ${total}` : ''} · {adClock(left)}</span>
-        {muted && <button className="ad-btn" onClick={() => { const el = v.current; if (el) { el.muted = false; setMuted(false); } }}>Sound on</button>}
-        {canSkip && <button className="ad-btn" autoFocus onClick={next} data-testid="ad-skip">Skip ad</button>}
+        <span className="ad-tag glass glass-dark" data-testid="ad-counter"><i className="ad-dot" />Ad{total ? ` ${i + 1} of ${total}` : ''} · {adClock(left)}</span>
+        {muted && <button className="ad-btn glass glass-dark" onClick={() => { const el = v.current; if (el) { el.muted = false; setMuted(false); } }}>Sound on</button>}
+        {canSkip && <button className="ad-btn ad-skip glass glass-dark" autoFocus onClick={next} data-testid="ad-skip">Skip ad</button>}
+      </div>
+      <div className="ad-foot glass glass-dark" data-testid="ad-foot">
+        {kind === 'live' ? (until ? `Back to live in ${adClock(Math.max(0, (until - now) / 1000))}` : 'Back to live when the break ends') : kind === 'pre' ? 'Your show starts right after' : 'Back to your show right after'}
       </div>
       <div className="ad-bar"><span style={{ width: `${v.current?.duration ? Math.min(100, (ms / 1000 / v.current.duration) * 100) : 0}%` }} /></div>
     </div>

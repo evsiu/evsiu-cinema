@@ -836,6 +836,35 @@ m;Throne of Blood;1957;;110;Drama;ja
 m;Ran;1985;R;162;Drama/War;ja
 m;Yojimbo;1961;;110;Action/Drama;ja
 m;High and Low;1963;;143;Crime/Thriller;ja
+s;Fullmetal Alchemist: Brotherhood;2009;TV-14;24;Animation/Action/Drama;ja
+s;Death Note;2006;TV-14;23;Animation/Mystery/Crime;ja
+s;Neon Genesis Evangelion;1995;TV-14;24;Animation/Sci-Fi/Drama;ja
+s;Naruto;2002;TV-PG;23;Animation/Action/Adventure;ja
+s;Code Geass: Lelouch of the Rebellion;2006;TV-14;24;Animation/Sci-Fi/Action;ja
+s;Hunter x Hunter;2011;TV-14;23;Animation/Action/Adventure;ja
+s;Mobile Suit Gundam;1979;TV-14;24;Animation/Sci-Fi/Action;ja
+s;Gintama;2006;TV-14;24;Animation/Comedy/Action;ja
+s;Konosuba;2016;TV-14;24;Animation/Comedy/Fantasy;ja
+s;The Disastrous Life of Saiki K.;2016;TV-14;24;Animation/Comedy;ja
+s;Kaguya-sama: Love Is War;2019;TV-14;24;Animation/Comedy/Romance;ja
+s;Nichijou;2011;TV-PG;24;Animation/Comedy;ja
+s;Violet Evergarden;2018;TV-14;24;Animation/Drama/Fantasy;ja
+s;Your Lie in April;2014;TV-14;23;Animation/Drama/Romance;ja
+s;Clannad;2007;TV-14;24;Animation/Drama/Romance;ja
+s;March Comes in Like a Lion;2016;TV-14;25;Animation/Drama;ja
+s;Monster;2004;TV-MA;24;Animation/Mystery/Thriller;ja
+s;Paranoia Agent;2004;TV-MA;25;Animation/Mystery/Thriller;ja
+s;Erased;2016;TV-14;23;Animation/Mystery/Thriller;ja
+s;Psycho-Pass;2012;TV-MA;23;Animation/Sci-Fi/Thriller;ja
+s;Ghost in the Shell: Stand Alone Complex;2002;TV-MA;24;Animation/Sci-Fi/Mystery;ja
+s;Haikyu!!;2014;TV-14;24;Animation/Comedy/Drama;ja
+s;Slam Dunk;1993;TV-14;24;Animation/Comedy/Drama;ja
+s;Kuroko's Basketball;2012;TV-14;24;Animation/Comedy/Drama;ja
+s;Yuri!!! on Ice;2016;TV-14;23;Animation/Drama/Romance;ja
+s;Ace of Diamond;2013;TV-14;24;Animation/Comedy/Drama;ja
+s;Hajime no Ippo;2000;TV-14;24;Animation/Comedy/Drama;ja
+m;Weathering with You;2019;PG-13;112;Animation/Romance/Drama;ja
+m;Perfect Blue;1997;R;81;Animation/Thriller/Mystery;ja
 `;
 
 const LISTS = `
@@ -924,6 +953,13 @@ true-story: The Social Network | Catch Me If You Can | Apollo 13 | The Wolf of W
 anime: Spirited Away | Your Name. | Attack on Titan | Demon Slayer: Kimetsu no Yaiba | Jujutsu Kaisen | Frieren: Beyond Journey's End | Spy x Family | Cowboy Bebop | Akira
 anime-action: Attack on Titan | Demon Slayer: Kimetsu no Yaiba | Jujutsu Kaisen | Cowboy Bebop | Akira | One Piece | Chainsaw Man
 anime-fantasy: Frieren: Beyond Journey's End | Spirited Away | Howl's Moving Castle | Mushoku Tensei: Jobless Reincarnation | Re:ZERO -Starting Life in Another World- | Princess Mononoke | That Time I Got Reincarnated as a Slime
+anime-essentials: Fullmetal Alchemist: Brotherhood | Death Note | Cowboy Bebop | Neon Genesis Evangelion | Naruto | Code Geass: Lelouch of the Rebellion | Hunter x Hunter | Spirited Away | Your Name. | Akira
+anime-scifi: Cowboy Bebop | Neon Genesis Evangelion | Code Geass: Lelouch of the Rebellion | Akira | Ghost in the Shell | Mobile Suit Gundam
+anime-comedy: Spy x Family | Gintama | Konosuba | The Disastrous Life of Saiki K. | Kaguya-sama: Love Is War | Nichijou
+anime-drama: Violet Evergarden | Your Lie in April | A Silent Voice | Your Name. | Clannad | March Comes in Like a Lion
+anime-mystery: Death Note | Monster | Paranoia Agent | Erased | Psycho-Pass | Ghost in the Shell: Stand Alone Complex
+anime-sports: Haikyu!! | Slam Dunk | Kuroko's Basketball | Yuri!!! on Ice | Ace of Diamond | Hajime no Ippo
+anime-films: Spirited Away | Your Name. | Akira | Princess Mononoke | Weathering with You | A Silent Voice | Ghost in the Shell | Perfect Blue
 anime-slice: My Neighbor Totoro | Kiki's Delivery Service | A Silent Voice | Whisper of the Heart | K-On! | Barakamon
 kids-family: Bluey | Toy Story | Paddington 2 | Finding Nemo | Frozen | The Lion King | Encanto | Moana
 documentaries: Free Solo | Planet Earth II | Won't You Be My Neighbor? | My Octopus Teacher | Jiro Dreams of Sushi | Man on Wire | The Last Dance

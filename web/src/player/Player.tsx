@@ -1449,6 +1449,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
   type Brk = { kind: 'pre' | 'mid' | 'live'; count: number };
   const [adBreak, setAdBreak] = useState<Brk | null>(null);
   const [adStop, setAdStop] = useState(false);
+  const [adUntil, setAdUntil] = useState<number | undefined>(undefined); // a live break's announced end (epoch ms), when the channel says how long it runs
   const mounted = useRef(true);
   useEffect(() => () => void (mounted.current = false), []);
   const adHold = useRef(false); // a break that stops the picture (VOD / pre-roll): the main video stays paused until it ends
@@ -1552,6 +1553,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
       cueOn.current = c.ad || c.cont ? 'frag' : 'tag';
       clearTimeout(cueTimer.current);
       cueTimer.current = setTimeout(() => setAdStop(true), ((typeof c.out === 'number' ? c.out : 300) + 4) * 1000);
+      setAdUntil(typeof c.out === 'number' ? Date.now() + c.out * 1000 : undefined);
       void startBreak('live', 0);
       return;
     }
@@ -1974,7 +1976,7 @@ function VideoPlayer({ session, title, paused: holdPaused, onExit, onSession, re
         </video>
       )}
 
-      {adBreak && <AdBreak ads={adList.current ?? []} count={adBreak.count} skippable={adBreak.kind !== 'live'} stop={adStop} onDone={endBreak} />}
+      {adBreak && <AdBreak ads={adList.current ?? []} count={adBreak.count} skippable={adBreak.kind !== 'live'} stop={adStop} until={adUntil} kind={adBreak.kind} onDone={endBreak} />}
       {!shown && !useAvPlay && !resumePrompt && !holdPaused && !freeze && !adBreak && (
         <div className="vp-loading" aria-hidden="true"><GlassLoader size={72} label="Starting" /></div>
       )}

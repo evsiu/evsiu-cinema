@@ -136,6 +136,9 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
       if (s.titles?.length) continue;
       if (kind === 'movie' && s.seeds?.some((x) => x.take === 'collection')) continue;
       if (kind === 'tv' && s.seeds?.some((x) => x.take === 'network') && !networks.length) continue;
+      // Seerr's discover filters series by NETWORK only (a production company applies to films): a studio recipe's series query would be
+      // plain popular TV (Love Boat on the National Geographic page). Series come in through a network seed or not at all.
+      if (kind === 'tv' && s.companies?.length && !networks.length && !kw.length) continue;
       const kq = (kind === 'movie' ? s.movie : s.tv)!;
       const floor = kind === 'movie' ? s.votes?.movie ?? FLOORS.movie : s.votes?.tv ?? FLOORS.tv;
       const lte = s.released?.lte && s.released.lte < today ? s.released.lte : today;

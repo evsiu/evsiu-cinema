@@ -146,8 +146,8 @@ export const BRANDS: readonly BrandDef[] = [
     look: { accent: '#ffb74d', deep: '#140c04', motif: 'watercolor', align: 'left', lettering: 'jost' } },
   { id: 'toho', label: 'Toho', tagline: 'Godzilla, Kurosawa and a century of Japanese film', kind: 'studio', tmdb: { kind: 'company', id: 882, match: 'toho' }, collections: ['toho'],
     look: { accent: '#e53935', deep: '#140505', motif: 'dread', align: 'left', lettering: 'condensed' } },
-  { id: 'anime', label: 'Anime', tagline: 'Series and films, subbed or dubbed', kind: 'franchise', collections: ['anime', 'anime-action', 'anime-fantasy', 'anime-slice'],
-    look: { accent: '#ff9a8a', deep: '#3a0e3a', motif: 'plain', align: 'center', lettering: 'jost' } },
+  { id: 'crunchyroll', label: 'Crunchyroll', tagline: 'Anime, subbed or dubbed — the classics and this season', kind: 'service', tmdb: { kind: 'network', id: 1112, match: 'crunchyroll' }, collections: ['anime-essentials', 'anime', 'anime-action', 'anime-fantasy', 'anime-scifi', 'anime-comedy', 'anime-drama', 'anime-mystery', 'anime-sports', 'anime-slice', 'anime-films'],
+    look: { accent: '#f47521', deep: '#1c0d04', motif: 'halftone', align: 'left', lettering: 'jost' } },
 ];
 
 export const brandById = (id: string): BrandDef | undefined => BRANDS.find((b) => b.id === id);

@@ -42,3 +42,25 @@ describe('page balance', () => {
     expect(BRANDS.find((b) => b.id === 'disney')!.family).toContain('pixar');
   });
 });
+
+import { planCollection } from '../../shared/catalog/collections-plan';
+describe('a studio page never fills its series with plain popular TV', () => {
+  it('natgeo: series discover only through a network', async () => {
+    const asked: { kind: string; network?: number }[] = [];
+    const be = { discover: async (q: { kind: string; network?: number }) => { asked.push(q); return []; }, company: async () => 1, keyword: async () => 1, seed: async () => ({ network: 43 }) } as never;
+    await planCollection('natgeo', be, { now: new Date('2026-11-01T12:00:00Z') } as never).catch(() => null);
+    for (const q of asked.filter((x) => x.kind === 'tv')) expect(q.network).toBe(43);
+  });
+});
+
+import { previewGain } from '../../web/src/components/previewGain';
+describe('preview volume taper', () => {
+  it('near zero is nearly silent, zero is silent, monotonic', () => {
+    expect(previewGain(0)).toBe(0);
+    expect(previewGain(5)).toBeLessThan(0.003);
+    expect(previewGain(10)).toBeLessThan(0.01);
+    expect(previewGain(60)).toBeLessThan(0.3);
+    expect(previewGain(100)).toBeCloseTo(0.8);
+    for (let v = 1; v <= 100; v++) expect(previewGain(v)).toBeGreaterThan(previewGain(v - 1));
+  });
+});

@@ -22,6 +22,7 @@
 //     outside the box), pointer-events none, and is shown only after ≥ 1.5 s of continuous PLAYING.
 // Sound (Settings → Preview sound, on by default): after the reveal, ramped over 400 ms, when the page has had a user
 // activation (TVs: always); refused → muted, and the toggle stays so one click enables it (saved as the setting).
+import { previewGain } from './previewGain';
 import { detectBars, fillTransform } from '../../../shared/letterbox';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CinemaSource, PreviewStatus, TitleSummary, TrailerRef } from '../../../shared/types';
@@ -375,7 +376,7 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
   const unmutedAt = useRef(0);
   const audible = useRef(false);
   /** the level the sound is at / ramping to (0–1); Settings → Preview volume */
-  const target = (Math.max(0, Math.min(100, volume)) / 100) * tvVolumeScale();
+  const target = previewGain(volume) * tvVolumeScale();
   const level = useRef(0);
   const targetRef = useRef(target);
   targetRef.current = target;
