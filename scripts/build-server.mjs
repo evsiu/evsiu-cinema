@@ -14,3 +14,13 @@ await build({
   banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
   logLevel: 'info',
 });
+// the blocklist-truth CLI (scripts/blocklist-truth.mjs) as a standalone bundle, for use inside the container
+await build({
+  entryPoints: [new URL('../server/src/blocklist-truth.ts', import.meta.url).pathname],
+  outfile: new URL('../server/dist/blocklist-truth.mjs', import.meta.url).pathname,
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  target: 'node20',
+  logLevel: 'warning',
+});

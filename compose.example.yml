@@ -65,6 +65,16 @@ services:
       # BLOCKLIST_RETRY_COOLDOWN_MIN: "5"
       # BLOCKLIST_RETRY_MAX: "1"
       # BLOCKLIST_RETRY_PER_SWEEP: "5"
+      # blocklist prober (server/src/nntp-prober.ts, docs/blocklist-policy.md): with NNTP_HOST set, every blocklist entry whose cause is not a hard
+      # fact is checked against the provider's articles: alive = un-blocklisted at once, dead = kept (7 days), unknown = untouched. Use AltMount's
+      # primary provider. Never logged. NNTP_PROBE_CONNS caps probe connections so AltMount's own pool is not starved.
+      # NNTP_HOST: ${NNTP_HOST:-}
+      # NNTP_PORT: "563"
+      # NNTP_USER: ${NNTP_USER:-}
+      # NNTP_PASS: ${NNTP_PASS:-}
+      # NNTP_PROBE_CONNS: "6"
+      # BLOCKLIST_VERIFY_PER_SWEEP: "6"
+      # BLOCKLIST_DEAD_FRAC: "0.01"                # dead at >= 1 % missing main-file segments, or 4 in a row, or any gap without par2
       VERIFY_MODE: ${VERIFY_MODE:-dry}             # dry = record + audit only; on = heal failed files and hide unverified-after-grace ones; off
       # VERIFY_INTERVAL_MIN: "5"
       # VERIFY_GRACE_MIN: "15"                     # an unverified file younger than this still counts as available

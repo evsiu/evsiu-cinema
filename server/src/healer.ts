@@ -18,6 +18,7 @@
 // is blocklisted, the title honestly ends up unavailable — better than a corrupt file. HEAL_DEGRADED=dry reports only, off ignores.
 import { open, realpath, stat } from 'node:fs/promises';
 import type { ArrEndpoint } from './arrstatus';
+import { classifyHealReason, type HealNoteStore } from './blocklist-audit';
 import { degradedReason, type DegradedDetector } from './degraded';
 
 export interface HealArr {
@@ -113,6 +114,8 @@ export interface HealerDeps {
   probe?: (path: string, points?: number, timeoutMs?: number) => Promise<ProbeResult>;
   /** knows which files AltMount imported with missing segments (default: none) */
   degraded?: DegradedDetector;
+  /** records WHY each release was marked failed, so the blocklist auditor can tell corruption (stays) from a timeout heal (re-verifiable) */
+  notes?: HealNoteStore;
   afterHeal?: (keys: string[]) => void;
   refreshLibrary?: (kind: 'movie' | 'tv') => Promise<unknown>;
   audit?: { add(e: { actor?: string; actorName?: string; action: string; target?: string; ok?: boolean; detail?: Record<string, unknown> }): void };
@@ -363,7 +366,7 @@ export class Healer {
           continue;
         }
         try {
-          await this.heal(f);
+          await this.heal(f, reason);
           res.outcomes.push({ file: f.path, title: f.title, label: f.label, action: 'healed', detail: reason, ...(isDegraded ? { degraded: true } : {}) });
           touched.add(f.kind === 'radarr' ? 'movie' : 'tv');
           if (f.tmdbId) keys.push(`${f.kind === 'radarr' ? 'movie' : 'tv'}:${f.tmdbId}`);
@@ -383,25 +386,41 @@ export class Healer {
     }
   }
 
+  /** remember the reason BEFORE the arr blocklists the release (the blocklist row only says "Manually marked as failed") */
+  private note(title: string | undefined, reason: string): void {
+    if (!title) return;
+    try {
+      this.d.notes?.put(title, { reason: reason.slice(0, 200), kind: classifyHealReason(reason), at: this.now() });
+    } catch {
+      /* a note is best effort */
+    }
+  }
+
   /** the arrs' own recovery: blocklist the grabbed release, drop the dead file, search again */
-  async heal(f: LibFile): Promise<void> {
+  async heal(f: LibFile, reason = 'unspecified'): Promise<void> {
     const inst = this.d.instances.find((i) => i.name === f.app);
     if (!inst) throw new Error(`unknown app ${f.app}`);
     const e = inst.e;
     if (f.kind === 'sonarr') {
       for (const eid of f.episodeIds.slice(0, 4)) {
-        const h = await this.call<{ records?: { id: number; eventType?: string; episodeId?: number }[] }>(e, 'GET', '/api/v3/history', { page: 1, pageSize: 20, episodeId: eid, sortKey: 'date', sortDirection: 'descending' }).catch(() => null);
+        const h = await this.call<{ records?: { id: number; eventType?: string; episodeId?: number; sourceTitle?: string }[] }>(e, 'GET', '/api/v3/history', { page: 1, pageSize: 20, episodeId: eid, sortKey: 'date', sortDirection: 'descending' }).catch(() => null);
         // (only a record that really belongs to this episode: a filter the arr ignores must never blocklist someone else's release)
         const grabbed = (h?.records ?? []).find((r) => r.eventType === 'grabbed' && r.episodeId === eid);
-        if (grabbed) await this.call(e, 'POST', `/api/v3/history/failed/${grabbed.id}`).catch((err) => this.d.log?.('healer: mark failed', { error: String(err) }));
+        if (grabbed) {
+          this.note(grabbed.sourceTitle, reason);
+          await this.call(e, 'POST', `/api/v3/history/failed/${grabbed.id}`).catch((err) => this.d.log?.('healer: mark failed', { error: String(err) }));
+        }
       }
       await this.call(e, 'DELETE', `/api/v3/episodefile/${f.fileId}`);
       if (f.episodeIds.length) await this.call(e, 'POST', '/api/v3/command', {}, { name: 'EpisodeSearch', episodeIds: f.episodeIds });
     } else {
       // Radarr's /history ignores movieId (it returned the newest grab of ANY movie); /history/movie is the per-movie list, a bare array
-      const h = await this.call<{ id: number; eventType?: string; movieId?: number }[]>(e, 'GET', '/api/v3/history/movie', { movieId: f.parentId }).catch(() => null);
+      const h = await this.call<{ id: number; eventType?: string; movieId?: number; sourceTitle?: string }[]>(e, 'GET', '/api/v3/history/movie', { movieId: f.parentId }).catch(() => null);
       const grabbed = (Array.isArray(h) ? h : []).filter((r) => r.eventType === 'grabbed' && r.movieId === f.parentId).sort((a, b) => b.id - a.id)[0];
-      if (grabbed) await this.call(e, 'POST', `/api/v3/history/failed/${grabbed.id}`).catch((err) => this.d.log?.('healer: mark failed', { error: String(err) }));
+      if (grabbed) {
+        this.note(grabbed.sourceTitle, reason);
+        await this.call(e, 'POST', `/api/v3/history/failed/${grabbed.id}`).catch((err) => this.d.log?.('healer: mark failed', { error: String(err) }));
+      }
       await this.call(e, 'DELETE', `/api/v3/moviefile/${f.fileId}`);
       await this.call(e, 'POST', '/api/v3/command', {}, { name: 'MoviesSearch', movieIds: [f.parentId] });
     }

@@ -27,7 +27,7 @@ function sim(opts: { verifyMode?: 'on' | 'dry' | 'off' } = {}) {
   const healer = new Healer({ ...healerConfigFromEnv({}), confirmSec: 0 }, { instances: [{ name: 'sonarr', kind: 'sonarr', e }], fetchImpl: arr.fetch, now: () => now, sleep: async () => undefined });
   const auditor = new BlocklistAuditor({ ...blocklistRetryConfigFromEnv({}) }, {
     instances: [{ name: 'sonarr', kind: 'sonarr', e }], fetchImpl: arr.fetch, store: new MemoryRetryStore(), now: () => now, audit: auditApi,
-    prober: { probe: async (entry) => (entry.sourceTitle === 'R-dead' ? { sampled: 40, missing: 40 } : null) },
+    prober: { probe: async (entry) => (entry.sourceTitle === 'R-dead' ? { verdict: 'dead', reason: '40/40 missing', segments: 40, missing: 40, errors: 0, par2: 1, longestRun: 40, bodyChecked: 0, bodyBad: 0 } : { verdict: 'alive', reason: 'all present', segments: 40, missing: 0, errors: 0, par2: 1, longestRun: 0, bodyChecked: 3, bodyBad: 0 }) },
   });
   const verifier = new Verifier({ ...verifyConfigFromEnv({ VERIFY_MODE: opts.verifyMode ?? 'on' }), minAgeSec: 0 }, {
     listFiles: () => healer.files(), heal: (f) => healer.heal(f), runner: fs.runner, store: new MemoryVerifyStore(), now: () => now, audit: auditApi,
@@ -126,8 +126,8 @@ describe('pipeline simulation (VERIFY_MODE=on)', () => {
     // E11: the false negative got one more chance (and only one) and then imported
     const bl = s.arr.blocklist.map((b) => b.sourceTitle).sort();
     expect(bl).not.toContain('R-transient');
-    const retries = s.audits.filter((a) => a.action === 'blocklist.retry');
-    expect(retries.filter((a) => a.target === 'R-transient' && a.detail?.outcome === 'retried')).toHaveLength(1);
+    const retries = s.audits.filter((a) => a.action === 'blocklist.retry' || a.action.startsWith('blocklist.verified-'));
+    expect(retries.filter((a) => a.target === 'R-transient' && a.detail?.outcome === 'alive')).toHaveLength(1);
     expect(s.arr.episodes.get(11)?.hasFile).toBe(true);
 
     // E12: truly gone -> probed dead, never un-blocklisted, no file
@@ -137,7 +137,10 @@ describe('pipeline simulation (VERIFY_MODE=on)', () => {
 
     // E17: failed again after its single retry -> blocklisted for good (one DELETE only)
     expect(bl).toContain('R-flaky');
-    expect(retries.filter((a) => a.target === 'R-flaky' && a.detail?.outcome === 'retried')).toHaveLength(1);
+    // (with a prober the one-retry rule is the alive-loop guard: verified alive at most maxAlive times a day, then left for a human)
+    const flaky = retries.filter((a) => a.target === 'R-flaky' && a.detail?.outcome === 'alive').length;
+    expect(flaky).toBeGreaterThanOrEqual(1);
+    expect(flaky).toBeLessThanOrEqual(3);
     expect(s.arr.episodes.get(17)?.hasFile).toBe(false);
 
     // E13 degraded: caught by the sampled decode, healed (blocklisted by the healer, file deleted), audited
@@ -160,7 +163,7 @@ describe('pipeline simulation (VERIFY_MODE=on)', () => {
     expect(st.imports.fastFail).toBeGreaterThanOrEqual(3);
     expect(st.imports.fastFailRate).toBeGreaterThan(0);
     expect(st.imports.medianGrabToReadySec).toBe(60);
-    expect(st.blocklist.retried).toBe(2); // R-transient and R-flaky (once each)
+    expect(st.blocklist.retried).toBe(4); // R-transient once, R-flaky until the alive-loop guard (3 in a day) leaves it for a human
     expect(st.blocklist.deadAfterProbe).toBe(1);
     expect(st.verify.audit.malwareSuspect).toBe(2);
     expect(st.verify.pass).toBeGreaterThanOrEqual(2);

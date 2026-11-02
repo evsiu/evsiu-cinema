@@ -104,24 +104,19 @@ describe('BlocklistAuditor', () => {
     expect((await s.a.sweep()).retried).toBe(2);
   });
 
-  it('a prober that says the articles are gone keeps the release blocklisted and never asks again', async () => {
-    const s = setup({}, { probe: async () => ({ sampled: 40, missing: 40 }) });
+  it('a prober that says the articles are gone keeps the release blocklisted and never asks again (7 days)', async () => {
+    let asked = 0;
+    const s = setup({}, { probe: async () => (asked++, { verdict: 'dead', reason: '40/40 missing', segments: 40, missing: 40, errors: 0, par2: 1, longestRun: 40, bodyChecked: 0, bodyBad: 0 }) });
     s.add(5);
     expect((await s.a.sweep()).retried).toBe(0);
     expect(s.arr.blocklist).toHaveLength(1);
-    expect(s.audits[0].detail?.outcome).toBe('dead');
-    s.audits.length = 0;
+    expect(s.audits[0]).toMatchObject({ action: 'blocklist.verified-dead', detail: { outcome: 'dead' } });
     await s.a.sweep();
-    expect(s.audits).toHaveLength(0);
+    expect(asked).toBe(1);
     expect(s.arr.calls.some((c) => c.startsWith('DELETE'))).toBe(false);
-  });
-
-  it('a prober that cannot tell (null) or finds the articles lets the retry go ahead', async () => {
-    for (const p of [null, { sampled: 40, missing: 0 }]) {
-      const s = setup({}, { probe: async () => p });
-      s.add(5);
-      expect((await s.a.sweep()).retried).toBe(1);
-    }
+    s.setNow(T0 + 8 * 86_400_000);
+    await s.a.sweep();
+    expect(asked).toBe(2);
   });
 
   it('dry mode only reports (once), off does nothing', async () => {

@@ -16,6 +16,14 @@
 // blocklisted (and is never asked again). No prober ships yet (interface only): without one the retry costs one grab.
 // Then the existing re-search path runs (Researcher.movie / .episodes; the arr's own search command as the fallback).
 // BLOCKLIST_RETRY=dry only audits what it would do; off ignores everything.
+//
+// WITH a prober (nntp-prober.ts; NNTP_HOST set) the policy is stronger — see docs/blocklist-policy.md: a release stays blocklisted ONLY
+// when the provider itself proves it bad. EVERY entry whose cause is not an explicit hard fact is verified against its NZB articles:
+//   alive   → un-blocklisted at once (no cooldown, no age limit) and searched again           (audit blocklist.verified-alive)
+//   dead    → kept, marked verified-dead for BLOCKLIST_DEAD_TTL_DAYS (7) and not probed again (audit blocklist.verified-dead)
+//   unknown → untouched, retried later with back-off; a probe error never decides anything
+// Hard facts that are never overridden: the healer's own manual failures for corruption / malware / degraded files, and arr messages about
+// passwords, viruses, executables, samples. A manual failure our healer made for a TIMEOUT is re-verifiable (heal notes, see HealNoteStore).
 import { arrCall, envMode, envNumber } from './arrhttp';
 import type { ArrEndpoint } from './arrstatus';
 
@@ -38,6 +46,16 @@ export interface BlocklistRetryConfig {
   transient: RegExp;
   /** a message matching this is never retried (checked first) */
   hard: RegExp;
+  /** prober path: entries verified per sweep (each costs an NZB download + a STAT pass) */
+  verifyPerSweep: number;
+  /** prober path: a verified-dead release is not probed again for this long */
+  deadTtlMs: number;
+  /** prober path: first back-off after an inconclusive probe (doubles, capped at 6 h) */
+  unknownBackoffMs: number;
+  /** prober path: a release verified alive and un-blocklisted this often within 24 h and failing again is left for a human */
+  maxAlive: number;
+  /** prober path: also verify "Manually marked as failed" rows that carry no healer note (a human may have made them) */
+  verifyUnnotedManual: boolean;
 }
 
 export const TRANSIENT_DEFAULT = /fast[- ]?fail|segment check|no regular files|validat|time(?:d)?[ -]?out|inconclusive|temporar|connection|nntp pool|eof|reset by peer/i;
@@ -63,6 +81,11 @@ export function blocklistRetryConfigFromEnv(env: NodeJS.ProcessEnv = process.env
     maxPages: envNumber(env.BLOCKLIST_RETRY_PAGES, 5),
     transient: rx(env.BLOCKLIST_RETRY_MATCH, TRANSIENT_DEFAULT),
     hard: rx(env.BLOCKLIST_RETRY_NEVER_MATCH, HARD_DEFAULT),
+    verifyPerSweep: envNumber(env.BLOCKLIST_VERIFY_PER_SWEEP, 6),
+    deadTtlMs: envNumber(env.BLOCKLIST_DEAD_TTL_DAYS, 7) * 86_400_000,
+    unknownBackoffMs: envNumber(env.BLOCKLIST_UNKNOWN_BACKOFF_MIN, 30) * 60_000,
+    maxAlive: envNumber(env.BLOCKLIST_MAX_ALIVE_UNBLOCKS, 3),
+    verifyUnnotedManual: ['1', 'on', 'true'].includes((env.BLOCKLIST_VERIFY_MANUAL ?? '').toLowerCase()),
   };
 }
 
@@ -87,6 +110,73 @@ export interface RetryRecord {
   /** true: the release is known gone / failed again; never retry */
   final?: boolean;
   reason?: string;
+  /** prober path */
+  verdict?: 'alive' | 'dead' | 'unknown';
+  /** do not look at this release again before this time (dead TTL / unknown back-off / dry report) */
+  until?: number;
+  unknownN?: number;
+  aliveN?: number;
+  aliveAt?: number;
+}
+
+/** what OUR healer recorded when it marked a release failed (kv, keyed by release title) */
+export interface HealNote {
+  reason: string;
+  /** `timeout`: the file was only slow / unverifiable — re-verifiable. `corrupt`: a hard fact (unreadable, degraded, malware, decode error) */
+  kind: 'timeout' | 'corrupt';
+  at: number;
+}
+export interface HealNoteStore {
+  get(title: string): HealNote | undefined;
+  put(title: string, note: HealNote): void;
+}
+export const noteKey = (title: string): string => title.trim().toLowerCase().slice(0, 300);
+export const classifyHealReason = (reason: string): HealNote['kind'] => (/time(?:d)?[ -]?out|\(x\d+\)|too slow/i.test(reason) ? 'timeout' : 'corrupt');
+export class MemoryHealNotes implements HealNoteStore {
+  readonly m = new Map<string, HealNote>();
+  get(t: string): HealNote | undefined {
+    return this.m.get(noteKey(t));
+  }
+  put(t: string, n: HealNote): void {
+    this.m.set(noteKey(t), n);
+  }
+}
+export function kvHealNotes(kv: { all(): { key: string; value: string }[]; put(key: string, value: string, at: number): void }): HealNoteStore {
+  const m = new Map<string, HealNote>();
+  for (const r of kv.all()) {
+    try {
+      m.set(r.key, JSON.parse(r.value) as HealNote);
+    } catch {
+      /* skip a damaged row */
+    }
+  }
+  return {
+    get: (t) => m.get(noteKey(t)),
+    put: (t, n) => {
+      m.set(noteKey(t), n);
+      try {
+        kv.put(noteKey(t), JSON.stringify(n), n.at);
+      } catch {
+        /* best effort */
+      }
+    },
+  };
+}
+
+/** provider facts (the arr says articles are gone): a probe can confirm or refute them, so they are verified, not trusted */
+export const FACT_RX = /missing (?:articles|segments)|article(?:s)? (?:not found|missing)|\b430\b|dmca/i;
+
+export type EntryClass = { verify: boolean; why: string };
+/** is this blocklist row's cause a hard fact (stays) or something the articles can settle (verify)? */
+export function classifyEntry(e: Pick<BlocklistEntry, 'message' | 'sourceTitle'>, cfg: Pick<BlocklistRetryConfig, 'hard' | 'verifyUnnotedManual'>, notes?: HealNoteStore, includeManual = false): EntryClass {
+  const msg = (e.message ?? '').trim();
+  if (/manually marked as failed/i.test(msg)) {
+    const n = e.sourceTitle ? notes?.get(e.sourceTitle) : undefined;
+    if (n) return n.kind === 'timeout' ? { verify: true, why: `healer timeout heal (${n.reason})` } : { verify: false, why: `healer: ${n.reason}` };
+    return includeManual || cfg.verifyUnnotedManual ? { verify: true, why: 'manual failure without healer note' } : { verify: false, why: 'manual failure (no healer note)' };
+  }
+  if (cfg.hard.test(msg)) return FACT_RX.test(msg) ? { verify: true, why: 'arr reports missing articles' } : { verify: false, why: `hard message: ${msg.slice(0, 80)}` };
+  return { verify: true, why: msg ? 'transient or unrecognised message' : 'no message' };
 }
 
 /** durable per-release memory (state DB kv_cache in production, a Map in tests) */
@@ -128,16 +218,30 @@ export function kvRetryStore(kv: { all(): { key: string; value: string }[]; put(
   };
 }
 
-/**
- * Optional pre-check. Samples the release's Usenet articles (NNTP STAT) before it is un-blocklisted. NOT implemented in this repo:
- * a prober needs the provider credentials and the NZB (Prowlarr download URL). `missing` > 0 of `sampled` ⇒ the release is gone.
- * Return null when it cannot tell (no NZB, provider down): the retry then goes ahead.
- */
-export interface ArticleProber {
-  probe(entry: BlocklistEntry, arr: BlocklistArr): Promise<{ sampled: number; missing: number } | null>;
+/** what a prober found out about one release (NntpArticleProber, nntp-prober.ts) */
+export interface ProbeResult {
+  verdict: 'alive' | 'dead' | 'unknown';
+  reason: string;
+  /** main-file segments in the NZB / how many the provider said are missing (or proved corrupt) / probe errors */
+  segments: number;
+  missing: number;
+  errors: number;
+  par2: number;
+  longestRun: number;
+  bodyChecked: number;
+  bodyBad: number;
+  strategy?: string;
 }
 
-export type RetryOutcome = 'retried' | 'dry' | 'dead' | 'not-wanted' | 'search-failed' | 'error';
+/**
+ * Verifies a blocklisted release against the provider. `dead` only on the provider's own 430s / corrupt bodies, `alive` only when every
+ * article answered, `unknown` for anything inconclusive (null = could not even start). Implementation: NntpArticleProber.
+ */
+export interface ArticleProber {
+  probe(entry: BlocklistEntry, arr: BlocklistArr): Promise<ProbeResult | null>;
+}
+
+export type RetryOutcome = 'retried' | 'dry' | 'dead' | 'alive' | 'alive-loop' | 'unknown' | 'not-wanted' | 'search-failed' | 'error';
 
 export interface RetryResult {
   app: string;
@@ -161,6 +265,8 @@ export interface BlocklistAuditDeps {
   store: RetryStore;
   fetchImpl?: typeof fetch;
   prober?: ArticleProber;
+  /** what our healer recorded for the manual failures it made (without it every manual failure counts as a human decision) */
+  notes?: HealNoteStore;
   /** the existing re-search path (Researcher); its outcome string is recorded. Missing / throwing → the arr's own search command. */
   research?: {
     movie(tmdbId: number): Promise<string>;
@@ -179,7 +285,7 @@ export class BlocklistAuditor {
   private lastNudge = 0;
   last: BlocklistSweep | null = null;
   /** lifetime counters (this process) */
-  counters = { sweeps: 0, retried: 0, dead: 0, notWanted: 0, errors: 0 };
+  counters = { sweeps: 0, retried: 0, dead: 0, alive: 0, unknown: 0, notWanted: 0, errors: 0 };
   private now: () => number;
   private fetchImpl: typeof fetch;
 
@@ -223,7 +329,7 @@ export class BlocklistAuditor {
     return this.cfg.transient.test(m);
   }
 
-  private async listBlocklist(a: BlocklistArr): Promise<BlocklistEntry[]> {
+  private async listBlocklist(a: BlocklistArr, all = false): Promise<BlocklistEntry[]> {
     const out: BlocklistEntry[] = [];
     for (let page = 1; page <= this.cfg.maxPages; page++) {
       const r = await arrCall<{ records?: BlocklistEntry[]; totalRecords?: number }>(this.fetchImpl, a.e, 'GET', '/api/v3/blocklist', { page, pageSize: this.cfg.pageSize, sortKey: 'date', sortDirection: 'descending' });
@@ -232,7 +338,7 @@ export class BlocklistAuditor {
       if (rows.length < this.cfg.pageSize || out.length >= (r.totalRecords ?? Infinity)) break;
       // newest first: once a whole page is older than the age limit nothing further is eligible
       const oldest = Date.parse(rows[rows.length - 1]?.date ?? '');
-      if (Number.isFinite(oldest) && this.now() - oldest > this.cfg.maxAgeMs) break;
+      if (!all && Number.isFinite(oldest) && this.now() - oldest > this.cfg.maxAgeMs) break;
     }
     return out;
   }
@@ -270,10 +376,87 @@ export class BlocklistAuditor {
     return outcome;
   }
 
-  private record(a: BlocklistArr, e: BlocklistEntry, outcome: RetryOutcome, detail: Record<string, unknown> = {}): RetryResult {
+  private record(a: BlocklistArr, e: BlocklistEntry, outcome: RetryOutcome, detail: Record<string, unknown> = {}, action = 'blocklist.retry'): RetryResult {
     const release = e.sourceTitle ?? `#${e.id}`;
-    this.d.audit?.add({ actor: 'blocklist-audit', actorName: 'Blocklist audit', action: 'blocklist.retry', target: release, ok: outcome !== 'error' && outcome !== 'search-failed', detail: { app: a.name, entryId: e.id, outcome, indexer: e.indexer, message: e.message, ...detail } });
+    this.d.audit?.add({ actor: 'blocklist-audit', actorName: 'Blocklist audit', action, target: release, ok: outcome !== 'error' && outcome !== 'search-failed', detail: { app: a.name, entryId: e.id, outcome, indexer: e.indexer, message: e.message, ...detail } });
     return { app: a.name, entryId: e.id, release, outcome, ...(typeof detail.reason === 'string' ? { detail: detail.reason } : {}) };
+  }
+
+  private verifyKey = (e: BlocklistEntry): string => `v|${releaseKey(e)}`;
+  private probesThisSweep = 0;
+
+  /** the prober path: verify every entry whose cause is not a hard fact. alive → un-blocklist now; dead → keep, remember; unknown → later */
+  private async verifyPass(a: BlocklistArr, rows: BlocklistEntry[], res: BlocklistSweep, prober: ArticleProber): Promise<void> {
+    const t0 = this.now();
+    const due = rows
+      .filter((e) => {
+        const t = Date.parse(e.date ?? '');
+        if (!Number.isFinite(t) || t0 - t < this.cfg.cooldownMs) return false;
+        if (!classifyEntry(e, this.cfg, this.d.notes).verify) return false;
+        const rec = this.d.store.get(this.verifyKey(e));
+        return !(rec?.until && rec.until > t0);
+      })
+      .sort((x, y) => Date.parse(y.date ?? '') - Date.parse(x.date ?? ''));
+    for (const e of due) {
+      if (this.probesThisSweep >= this.cfg.verifyPerSweep) break;
+      this.probesThisSweep++;
+      res.candidates++;
+      const key = this.verifyKey(e);
+      const rec = this.d.store.get(key);
+      let p: ProbeResult | null = null;
+      try {
+        p = await prober.probe(e, a);
+      } catch (err) {
+        this.d.log?.('blocklist probe threw', { release: e.sourceTitle, error: String(err).slice(0, 160) });
+      }
+      const now = this.now();
+      const facts = p ? { verdict: p.verdict, reason: p.reason, segments: p.segments, missing: p.missing, errors: p.errors, par2: p.par2, strategy: p.strategy } : { verdict: 'unknown', reason: 'probe failed' };
+      try {
+        if (!p || p.verdict === 'unknown') {
+          const n = (rec?.unknownN ?? 0) + 1;
+          this.d.store.put(key, { ...rec, n: rec?.n ?? 0, at: now, verdict: 'unknown', unknownN: n, until: now + Math.min(6 * 3_600_000, this.cfg.unknownBackoffMs * 2 ** (n - 1)), reason: p?.reason ?? 'probe failed' });
+          this.counters.unknown++;
+          if (n === 1) res.results.push(this.record(a, e, 'unknown', facts, 'blocklist.verify-unknown'));
+          continue;
+        }
+        if (p.verdict === 'dead') {
+          this.d.store.put(key, { n: rec?.n ?? 0, at: now, final: true, verdict: 'dead', until: now + this.cfg.deadTtlMs, reason: p.reason });
+          this.counters.dead++;
+          res.results.push(this.record(a, e, 'dead', facts, 'blocklist.verified-dead'));
+          continue;
+        }
+        // alive
+        if (rec?.aliveAt && now - rec.aliveAt < 86_400_000 && (rec.aliveN ?? 0) >= this.cfg.maxAlive) {
+          this.d.store.put(key, { ...rec, at: now, until: now + 6 * 3_600_000, reason: 'alive but keeps failing in AltMount' });
+          res.results.push(this.record(a, e, 'alive-loop', facts, 'blocklist.verified-alive'));
+          continue;
+        }
+        if (this.cfg.mode === 'dry') {
+          this.d.store.put(key, { n: rec?.n ?? 0, at: now, verdict: 'alive', until: now + 6 * 3_600_000, reason: 'dry-run seen' });
+          res.results.push(this.record(a, e, 'dry', { ...facts, dry: true }, 'blocklist.verified-alive'));
+          continue;
+        }
+        await arrCall(this.fetchImpl, a.e, 'DELETE', `/api/v3/blocklist/${e.id}`);
+        const fresh = rec?.aliveAt && now - rec.aliveAt < 86_400_000;
+        this.d.store.put(key, { n: rec?.n ?? 0, at: now, verdict: 'alive', aliveN: (fresh ? (rec?.aliveN ?? 0) : 0) + 1, aliveAt: fresh ? rec?.aliveAt : now, reason: p.reason });
+        this.counters.alive++;
+        let searched = 'not-wanted';
+        try {
+          const w = await this.wanted(a, e);
+          if (w.ok) {
+            searched = await this.search(a, w);
+            res.retried++;
+            this.counters.retried++;
+          } else this.counters.notWanted++;
+        } catch (err) {
+          searched = `search-failed: ${String(err).slice(0, 80)}`;
+        }
+        res.results.push(this.record(a, e, 'alive', { ...facts, search: searched }, 'blocklist.verified-alive'));
+      } catch (err) {
+        this.counters.errors++;
+        res.results.push(this.record(a, e, 'error', { reason: String(err) }));
+      }
+    }
   }
 
   async sweep(): Promise<BlocklistSweep> {
@@ -286,18 +469,23 @@ export class BlocklistAuditor {
         return (this.last = res);
       }
       this.counters.sweeps++;
+      this.probesThisSweep = 0;
       let budget = this.cfg.perSweep;
       for (const a of this.d.instances) {
         if (budget <= 0) break;
         let rows: BlocklistEntry[];
         try {
-          rows = await this.listBlocklist(a);
+          rows = await this.listBlocklist(a, !!this.d.prober);
         } catch (err) {
           this.counters.errors++;
           this.d.log?.('blocklist audit: listing failed', { app: a.name, error: String(err) });
           continue;
         }
         res.listed += rows.length;
+        if (this.d.prober) {
+          await this.verifyPass(a, rows, res, this.d.prober);
+          continue;
+        }
         // oldest eligible first: the longest-waiting title gets its second chance before a fresh one
         const eligible = rows
           .filter((e) => {
@@ -318,15 +506,6 @@ export class BlocklistAuditor {
             if (!w.ok) {
               this.counters.notWanted++;
               continue; // not worth an audit row: the title has its file (or isn't wanted); it will be seen again next sweep, cheaply
-            }
-            if (this.d.prober) {
-              const p = await this.d.prober.probe(e, a).catch(() => null);
-              if (p && p.sampled > 0 && p.missing > 0) {
-                this.d.store.put(key, { n: rec?.n ?? 0, at: this.now(), final: true, reason: `${p.missing}/${p.sampled} articles missing` });
-                this.counters.dead++;
-                res.results.push(this.record(a, e, 'dead', { reason: `${p.missing}/${p.sampled} articles missing` }));
-                continue;
-              }
             }
             if (this.cfg.mode === 'dry') {
               if (rec?.reason === 'dry-run seen') continue; // reported once

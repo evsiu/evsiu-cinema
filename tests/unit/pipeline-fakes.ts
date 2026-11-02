@@ -62,7 +62,7 @@ export class FakeFs {
 
 export interface BlEntry { id: number; sourceTitle: string; indexer: string; message: string; date: string; seriesId?: number; episodeIds?: number[]; movieId?: number }
 export interface Ep { id: number; seriesId: number; seasonNumber: number; episodeNumber: number; monitored: boolean; hasFile: boolean; runtime: number; episodeFileId?: number }
-export interface HistRow { id: number; eventType: string; episodeId?: number; movieId?: number; sourceTitle?: string; date: string; downloadId?: string; data?: { message?: string } }
+export interface HistRow { id: number; eventType: string; episodeId?: number; movieId?: number; sourceTitle?: string; date: string; downloadId?: string; data?: { message?: string; [k: string]: unknown } }
 
 /** Sonarr + Radarr in one: only the endpoints the guards use */
 export class FakeArr {
@@ -72,6 +72,8 @@ export class FakeArr {
   movies = new Map<number, { id: number; tmdbId: number; monitored: boolean; hasFile: boolean }>();
   files = new Map<number, { id: number; path: string; dateAdded: string; episodeIds: number[] }>();
   history: HistRow[] = [];
+  /** /api/v3/release answers (interactive search) */
+  releases: Record<string, unknown>[] = [];
   commands: { name: string; episodeIds?: number[]; movieIds?: number[] }[] = [];
   nextId = 1000;
   seriesId = 1;
@@ -143,6 +145,8 @@ export class FakeArr {
       this.onCommand?.(c);
       return j({ id: 1 });
     }
+    if (path === '/api/v3/history/movie') return j(this.history.filter((h) => h.movieId === Number(u.searchParams.get('movieId'))).sort((a, b) => b.id - a.id));
+    if (path === '/api/v3/release') return j(this.releases);
     if (path === '/api/v3/history/since') return j(this.history.filter((h) => Date.parse(h.date) >= Date.parse(String(u.searchParams.get('date')))));
     return j({});
   }) as unknown as typeof fetch;

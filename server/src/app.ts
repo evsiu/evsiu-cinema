@@ -35,7 +35,9 @@ import { registerDownloads } from './downloads';
 import { registerRound8, type Round8 } from './routes8';
 import { AltMountDetector, altMountConfigFromEnv } from './degraded';
 import { Healer, healerConfigFromEnv } from './healer';
-import { BlocklistAuditor, blocklistRetryConfigFromEnv, kvRetryStore } from './blocklist-audit';
+import { BlocklistAuditor, blocklistRetryConfigFromEnv, kvHealNotes, kvRetryStore } from './blocklist-audit';
+import { NntpClient, nntpConfigFromEnv } from './nntp';
+import { NntpArticleProber, probePolicyFromEnv } from './nntp-prober';
 import { Verifier, verifyConfigFromEnv } from './verify';
 import { pipelineStats } from './pipeline-stats';
 import { Janitor, janitorConfigFromEnv, registerJanitorRoutes, type ArrInstance } from './janitor';
@@ -823,6 +825,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const j = jan;
     if (process.env.NODE_ENV !== 'test') app.addHook('onReady', async () => j.start());
     app.addHook('onClose', async () => j.stop());
+    const healNotes = kvHealNotes({ all: () => (cat.state.kvPrune('heal-notes', Date.now() - 90 * 86_400_000), cat.state.kvAll('heal-notes')), put: (k, v, at) => cat.state.kvPut('heal-notes', k, v, at) });
     // library healer: finds files Usenet took down after import, blocklists the release, removes the dead file, searches again
     const healer = new Healer(healerConfigFromEnv(), {
       instances: arrs,
@@ -830,6 +833,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       // files AltMount imported with missing segments (ALTMOUNT_URL / ALTMOUNT_API_KEY; unset = disabled)
       degraded: new AltMountDetector(altMountConfigFromEnv(), fetchImpl, Date.now, undefined, (msg, detail) => app.log.info(detail ?? {}, msg)),
       refreshLibrary: (kind) => cat.jf.refreshLibraries(kind),
+      notes: healNotes,
       afterHeal: (keys) => cat.afterLibraryRemoval(keys),
       audit: cat.state.audit,
       log: (msg, detail) => app.log.info(detail ?? {}, msg),
@@ -839,9 +843,17 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     app.addHook('onClose', async () => healer.stop());
     // retry-before-blocklist (blocklist-audit.ts): AltMount's fast-fail false negatives get exactly one more grab
     const st = cat.state;
+    // NNTP_HOST set → blocklist entries are verified against the provider's articles (nntp-prober.ts, docs/blocklist-policy.md)
+    const nntpCfg = nntpConfigFromEnv();
+    const nntp = nntpCfg ? new NntpClient(nntpCfg, { log: (msg, detail) => app.log.info(detail ?? {}, msg) }) : null;
+    if (nntp) app.addHook('onClose', async () => nntp.close());
     const auditor = new BlocklistAuditor(blocklistRetryConfigFromEnv(), {
       instances: arrs,
       fetchImpl,
+      notes: healNotes,
+      prober: nntp
+        ? new NntpArticleProber({ src: nntp, fetchImpl, prowlarr: process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY ? { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY } : undefined, policy: probePolicyFromEnv(), log: (msg, detail) => app.log.info(detail ?? {}, msg) })
+        : undefined,
       store: kvRetryStore({ all: () => (st.kvPrune('blocklist-retry', Date.now() - 30 * 86_400_000), st.kvAll('blocklist-retry')), put: (k, v, at) => st.kvPut('blocklist-retry', k, v, at) }),
       research: { movie: (id) => cat.researcher.movie(id), episodes: (sid, ids) => cat.researcher.episodes(sid, ids) },
       audit: st.audit,
@@ -856,7 +868,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const verifier = new Verifier(vcfg, {
       listFiles: () => healer.files(),
       heal: async (f, reason) => {
-        await healer.heal(f);
+        await healer.heal(f, reason);
         void cat.jf.refreshLibraries(f.kind === 'radarr' ? 'movie' : 'tv').catch(() => undefined);
         if (f.tmdbId) cat.afterLibraryRemoval([`${f.kind === 'radarr' ? 'movie' : 'tv'}:${f.tmdbId}`]);
         app.log.info({ file: f.label, reason }, 'verify: healed');

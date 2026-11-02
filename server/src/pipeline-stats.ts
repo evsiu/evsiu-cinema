@@ -97,9 +97,10 @@ export async function pipelineStats(d: PipelineStatsDeps): Promise<Record<string
     blocklist: {
       enabled: d.blocklist?.enabled ?? false,
       mode: d.blocklist?.cfg.mode ?? 'off',
-      retried: count((r) => r.action === 'blocklist.retry' && r.detail?.outcome === 'retried'),
-      deadAfterProbe: count((r) => r.action === 'blocklist.retry' && r.detail?.outcome === 'dead'),
-      dry: count((r) => r.action === 'blocklist.retry' && r.detail?.outcome === 'dry'),
+      // retried = one more grab (no prober) or verified alive and un-blocklisted (prober); deadAfterProbe = verified dead (kept)
+      retried: count((r) => (r.action === 'blocklist.retry' && r.detail?.outcome === 'retried') || (r.action === 'blocklist.verified-alive' && r.detail?.outcome === 'alive')),
+      deadAfterProbe: count((r) => (r.action === 'blocklist.retry' || r.action === 'blocklist.verified-dead') && r.detail?.outcome === 'dead'),
+      dry: count((r) => (r.action === 'blocklist.retry' || r.action === 'blocklist.verified-alive') && r.detail?.outcome === 'dry'),
       process: d.blocklist?.counters ?? null,
       last: d.blocklist?.last ?? null,
     },
