@@ -8,6 +8,8 @@ import { PLAY_FOCUS_DWELL_MS } from '../../../shared/prewarm';
 import { fastLoad, preloadHls, warmPlay } from '../player/warmup';
 import { Modal } from '../components/ui';
 import { isOut, outLabel } from '../../../shared/release';
+import { isUnreleased } from '../../../shared/release-gate';
+import { gateProps, UnreleasedNote, useGate } from '../components/UnreleasedNote';
 import { comingLine, money } from '../../../shared/facts';
 import { effectivePrefs, LANGUAGES, ORIGINAL_AUDIO, withTitlePref, withoutTitlePref } from '../../../shared/title-prefs';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -97,7 +99,7 @@ function TitlePeek({ t }: { t: TitleSummary }) {
           <h1 className="title-name">{t.title}</h1>
         )}
         <div className="title-meta">
-          <AvailabilityMark a={t.availability} long />
+          <AvailabilityMark a={t.availability} long unreleased={t.unreleased} />
           {metaBits.map((m) => (
             <span key={m} className="tm-bit">
               {m}
@@ -109,7 +111,7 @@ function TitlePeek({ t }: { t: TitleSummary }) {
           ))}
         </div>
         <div className="title-actions peek-actions" aria-hidden="true">
-          <span className="btn btn-capsule btn-play-wide">
+          <span className={`btn btn-capsule btn-play-wide${isUnreleased(t) ? ' is-unavailable' : ''}`}>
             <span className="play-main">
               <Icon name="play" size={22} /> Play
             </span>
@@ -144,6 +146,8 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   const progress = nextEp?.user?.progress ?? (t.kind === 'movie' ? t.user?.progress : undefined);
   const resumable = !!progress && progress > 0.02 && progress < 0.95;
   const playable = isPlayable(t.availability) && (!nextEp || nextEp.availability.state === 'ready');
+  // not out yet (the title, or the episode Play would start): Play / Get / Download / versions are greyed with the reason, never a silent no-op
+  const gate = useGate(isUnreleased(nextEp) ? nextEp : t);
   let playLabel = resumable ? 'Resume' : 'Play';
   if (t.kind === 'show' && nextEp) playLabel += ` S${nextEp.season} E${nextEp.number}`;
   const runtimeSec = (nextEp?.runtimeMin ?? t.runtimeMin ?? 0) * 60;
@@ -304,7 +308,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
           <h1 className="title-name">{t.title}</h1>
         )}
         <div className="title-meta">
-          <AvailabilityMark a={t.availability} long />
+          <AvailabilityMark a={t.availability} long unreleased={t.unreleased} />
           {metaBits.map((m) => (
             <span key={m} className="tm-bit">
               {m}
@@ -340,6 +344,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
               if (fastLoad()) preloadHls();
               nav(playPath(t, nextEp?.id));
             }}
+            {...gate.props}
             testId="title-play"
             onFocused={() => {
               clearTimeout(playFocusTimer.current);
@@ -348,7 +353,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
                 if (!document.activeElement?.closest('[data-testid="title-play"]')) return;
                 // a Ready title only: its head + PlaybackInfo into the BFF's RAM from the NAS's own disk, player + hls.js
                 // chunks loaded (player/warmup.ts). Never a request / download (round 9).
-                if (isPlayable(t.availability) && (!nextEp || nextEp.availability.state === 'ready')) warmPlay(source, t.id, nextEp?.id);
+                if (!gate.label && isPlayable(t.availability) && (!nextEp || nextEp.availability.state === 'ready')) warmPlay(source, t.id, nextEp?.id);
               }, PLAY_FOCUS_DWELL_MS);
             }}
           >
@@ -361,9 +366,10 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
                 <span>{remainingLabel(progress! * runtimeSec, runtimeSec)}</span>
               </span>
             ) : (
-              !playable && t.availability.state === 'preparing' && <span className="btn-sub">Getting ready</span>
+              !playable && !gate.label && t.availability.state === 'preparing' && <span className="btn-sub">Getting ready</span>
             )}
           </Focusable>
+          <UnreleasedNote label={gate.label} testId="title-unreleased" />
           <Focusable className="btn btn-circle" label={listed ? 'Remove from My List' : 'Add to My List'} onEnter={toggleList} testId="title-mylist" selected={listed}>
             <Icon name={listed ? 'check' : 'plus'} size={24} />
           </Focusable>
@@ -447,9 +453,9 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
                 <span>{watched ? 'Mark as unwatched' : 'Mark as watched'}</span>
                 <Icon name="eye" size={18} />
               </Focusable>
-              {canDownload && playable && (
-                <Focusable className="season-opt" onEnter={() => (setActionsOpen(false), setDlOpen(true))} testId="title-download" label="Download to this device">
-                  <span>Download</span>
+              {canDownload && (playable || !!gate.label) && (
+                <Focusable className="season-opt" onEnter={() => (setActionsOpen(false), setDlOpen(true))} {...gate.props} testId="title-download" label="Download to this device">
+                  <span>{gate.label ? 'Download · not out yet' : 'Download'}</span>
                   <Icon name="download" size={18} />
                 </Focusable>
               )}
@@ -604,6 +610,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
                     className={`lane lane-${l.lane}`}
                     testId={`lane-${l.lane}`}
                     label={`${l.label}: ${l.video}, ${l.audio}`}
+                    {...gate.props}
                     onEnter={() => {
                       if (l.lane === 'best' && l.lossless && !caps.losslessBitstream) (setSheet(false), setBestInfo(true)); // one dialog at a time
                       else nav(playPath(t, undefined, { lane: l.lane }));
@@ -611,7 +618,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
                   >
                     <span className="lane-head">
                       <span className="lane-label">{l.label}</span>
-                      <AvailabilityMark a={l.availability} compact />
+                      <AvailabilityMark a={l.availability} compact unreleased={t.unreleased} />
                     </span>
                     <span className="lane-spec">{l.video}</span>
                     <span className="lane-spec">{l.audio}</span>
@@ -619,6 +626,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
                       {[l.container, l.sizeGb ? `${l.sizeGb} GB` : '', l.bitrateMbps ? `~${l.bitrateMbps} Mb/s avg${l.peakMbps ? ` · peaks ${l.peakMbps}` : ''}` : ''].filter(Boolean).join(' · ')}
                     </span>
                     {l.lane === 'best' && l.lossless && !caps.losslessBitstream && <span className="lane-note">Lossless audio needs a player like a Shield</span>}
+                    {gate.label && <UnreleasedNote label={gate.label} />}
                   </Focusable>
                 ))}
               </FocusSection>
@@ -656,9 +664,14 @@ function Episodes({ t, season, setSeason }: { t: TitleDetail; season: number; se
       <SeasonSelect seasons={t.seasons!} season={season} setSeason={setSeason} />
       <FocusSection focusKey={`EPISODES-${season}`} className="row-track episodes-track" row>
         {s.episodes.map((e, i) => {
-          const out = isOut(e.airDate);
+          // not aired yet: the server's field (with its date), else the air date alone (a stale cached page / a Jellyfin-listed episode)
+          const outAt = outLabel(e.airDate);
+          const notOut = isUnreleased(e) || (!e.unreleased && !isOut(e.airDate));
+          const out = !notOut;
+          const why = notOut ? (isUnreleased(e) ? e.unreleased!.label : `Not released yet — ${outAt}`) : '';
+          const gated = gateProps(why, toast);
           return (
-            <Focusable key={e.id} as="div" focusKey={`EP-${s.number}-${i}`} onArrow={(dir) => (dir === 'up' && seasonCount > 1 ? (setFocus('SEASONS-btn'), false) : true)} className="card episode-tile" onEnter={() => (out ? nav(playPath(t, e.id)) : toast(`S${e.season} E${e.number} comes out ${outLabel(e.airDate)}`, 'info'))} testId={`episode-${e.season}-${e.number}`} label={`Episode ${e.number}, ${e.title}${out ? '' : `, not out yet, comes out ${outLabel(e.airDate)}`}`}>
+            <Focusable key={e.id} as="div" focusKey={`EP-${s.number}-${i}`} onArrow={(dir) => (dir === 'up' && seasonCount > 1 ? (setFocus('SEASONS-btn'), false) : true)} className="card episode-tile" onEnter={() => nav(playPath(t, e.id))} {...gated} testId={`episode-${e.season}-${e.number}`} label={`Episode ${e.number}, ${e.title}`}>
               <div className="card-art land">
                 <Art image={e.still} />
                 <div className="land-scrim" />
@@ -672,7 +685,7 @@ function Episodes({ t, season, setSeason }: { t: TitleDetail; season: number; se
                 <p className="ep-overview">{e.overview}</p>
                 {!out && (
                   <span className="ep-soon" data-testid={`episode-soon-${e.season}-${e.number}`}>
-                    <Icon name="clock" size={14} /> Out {outLabel(e.airDate)}
+                    <Icon name="clock" size={14} /> {why}
                   </span>
                 )}
               </div>
@@ -755,10 +768,10 @@ function Details({ t, profileKids }: { t: TitleDetail; profileKids: boolean }) {
             {t.source.path && <p className="path">{t.source.path}</p>}
           </>
         ) : (
-          <p>Not on the NAS yet. Pressing Play requests it and streams as soon as it lands.</p>
+          <p>{isUnreleased(t) ? `${t.unreleased!.label}. It can’t be downloaded or played until it’s out.` : 'Not on the NAS yet. Pressing Play requests it and streams as soon as it lands.'}</p>
         )}
         <p>
-          <AvailabilityMark a={t.availability} long />
+          <AvailabilityMark a={t.availability} long unreleased={t.unreleased} />
         </p>
       </Focusable>
     </FocusSection>

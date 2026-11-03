@@ -6,6 +6,7 @@ import { useApp } from '../app/context';
 import { PosterCard, titlePath } from '../components/cards';
 import { Icon } from '../components/Icon';
 import { Art, AvailabilityMark, Spinner } from '../components/ui';
+import { isUnreleased } from '../../../shared/release-gate';
 import { cachedSearch, SEARCH_DEBOUNCE_MS, typeaheadNow, warmTypeahead } from '../data/typeahead';
 import { Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
 
@@ -249,7 +250,7 @@ export default function SearchPage() {
                     <span className="card-caption">
                       {res.top.title.kind === 'movie' ? 'Movie' : 'Series'} · {res.top.title.year} · {res.top.title.genres.slice(0, 2).join(', ')}
                     </span>
-                    <AvailabilityMark a={res.top.title.availability} />
+                    <AvailabilityMark a={res.top.title.availability} long={isUnreleased(res.top.title)} unreleased={res.top.title.unreleased} />
                   </div>
                 </Focusable>
               )}

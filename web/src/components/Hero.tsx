@@ -14,6 +14,7 @@ import { Focusable, FocusSection, getCurrentFocusKey, setFocus } from '../nav/sp
 import { playPath, titlePath } from './cards';
 import { Icon } from './Icon';
 import { Art, AvailabilityMark } from './ui';
+import { gateLabel, gateProps, UnreleasedNote } from './UnreleasedNote';
 import { HERO_DELAY_MS, HERO_RETURN_MS, prefetchPreview, previewsAllowed, TrailerPreview, usePreviewSound } from './Preview';
 import { VolumeControl } from './Volume';
 
@@ -261,6 +262,8 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   if (!n || !t) return null;
   const listed = inList[t.id] ?? !!t.user?.inMyList;
   const resume = t.user?.progress && t.user.progress > 0.02;
+  const gateLabelNow = gateLabel(t);
+  const gate = { label: gateLabelNow, props: gateProps(gateLabelNow, toast) };
   const playLabel = isPlayable(t.availability) ? (resume ? 'Resume' : 'Play') : t.availability.state === 'ondemand' ? 'Play' : 'Play when ready';
   const meta = [t.year || null, t.genres.slice(0, 2).join(' · ') || null, t.cert ?? null].filter(Boolean).join(' · ');
   // Up from the hero goes to the top tab bar (web layout) at once: geometry-based navigation finds nothing above the
@@ -307,14 +310,15 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
           <h1 className="hero-title">{t.title}</h1>
         )}
         <div className="hero-meta">
-          <AvailabilityMark a={t.availability} />
+          <AvailabilityMark a={t.availability} unreleased={t.unreleased} />
           {meta && <span>{meta}</span>}
         </div>
         {t.overview && <p className="hero-overview">{t.overview}</p>}
         <div className="hero-actions">
-          <Focusable className="btn btn-capsule" focusKey={`${focusKey}-play`} onEnter={() => nav(playPath(t))} onFocused={startPreviewTimer} onArrow={upToTabs} testId="hero-play">
+          <Focusable className="btn btn-capsule" focusKey={`${focusKey}-play`} onEnter={() => nav(playPath(t))} {...gate.props} onFocused={startPreviewTimer} onArrow={upToTabs} testId="hero-play">
             <Icon name="play" size={22} /> {playLabel}
           </Focusable>
+          <UnreleasedNote label={gate.label} testId="hero-unreleased" />
           <Focusable
             className="btn btn-circle"
             focusKey={`${focusKey}-list`}

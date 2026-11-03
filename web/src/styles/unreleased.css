@@ -1,0 +1,68 @@
+/* "Not released yet" (components/UnreleasedNote.tsx): greyed, still focusable, reason beside it. No :is / :where / aspect-ratio / dvh. */
+.unreleased-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--ink1);
+  font-size: 0.95rem;
+  line-height: 1.2;
+}
+.title-actions .unreleased-note,
+.hero-actions .unreleased-note {
+  align-self: center;
+  margin-left: 0.4rem;
+}
+/* a control that can't act yet: grey, not dimmed to illegibility (the label stays readable at 10 ft) */
+html .focusable.is-unavailable {
+  opacity: 0.62;
+  cursor: not-allowed;
+}
+html .btn.is-unavailable,
+html .btn-capsule.is-unavailable,
+html .btn-primary.is-unavailable,
+html .season-opt.is-unavailable {
+  background: rgba(255, 255, 255, 0.1) !important;
+  color: var(--ink1) !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16) !important;
+}
+:root[data-theme='day'] .btn.is-unavailable,
+:root[data-theme='day'] .season-opt.is-unavailable {
+  background: rgba(42, 43, 48, 0.06) !important;
+}
+/* focus still shows (a ring, no solid fill, no lift) so a D-pad user can land on it and read the reason */
+html .focusable.is-unavailable.is-focused,
+html.kbd .btn-capsule.is-unavailable.is-focused {
+  opacity: 0.9;
+  transform: none;
+  box-shadow: 0 0 0 3px var(--ink) !important;
+}
+.card.is-unavailable .card-art,
+.card.is-unavailable .land-scrim {
+  filter: saturate(0.55) brightness(0.8);
+}
+.card.is-unavailable {
+  opacity: 1;
+}
+/* tile corner badge */
+.coming-badge {
+  position: absolute;
+  left: 0.55rem;
+  bottom: 0.55rem;
+  z-index: 3;
+  padding: 0.18rem 0.5rem;
+  border-radius: 5px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #f5f1ea;
+  background: rgba(14, 15, 20, 0.82);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+}
+html.layout-tv .coming-badge {
+  font-size: 0.9rem;
+  padding: 0.25rem 0.65rem;
+}
+.hero-actions .btn-capsule + .unreleased-note,
+.title-actions .btn-capsule + .unreleased-note {
+  max-width: 22rem;
+}

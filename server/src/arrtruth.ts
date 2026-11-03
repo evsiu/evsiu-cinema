@@ -12,10 +12,11 @@
 // The arr wins over Seerr. When a title's verdict changes, `onChange` lets the BFF drop its cached pages.
 import type { Availability } from '../../shared/types';
 import type { ArrEndpoint } from './arrstatus';
+import { movieGate, type RadarrMovieDates, type ReleaseGate } from '../../shared/release-gate';
 
 export type Verdict = 'active' | 'stopped' | 'unknown';
 
-interface MovieRow {
+interface MovieRow extends RadarrMovieDates {
   id: number;
   tmdbId?: number;
   monitored?: boolean;
@@ -40,6 +41,8 @@ export interface TruthIndex {
   movieFiles?: Map<number, boolean> | null;
   /** tmdbId → episode files Sonarr has on disk */
   showFiles?: Map<number, number> | null;
+  /** tmdbId → Radarr's own release verdict (movieGate over the same /movie list: no extra call); only movies Radarr knows */
+  movieGates?: Map<number, ReleaseGate> | null;
 }
 
 export class ArrTruth {
@@ -70,6 +73,7 @@ export class ArrTruth {
   private async build(): Promise<TruthIndex> {
     const movieFiles = new Map<number, boolean>();
     const showFiles = new Map<number, number>();
+    const movieGates = new Map<number, ReleaseGate>();
     const movies = this.cfg.radarr
       ? (async () => {
           const e = this.cfg.radarr!;
@@ -77,6 +81,7 @@ export class ArrTruth {
           const m = new Map<number, Verdict>();
           for (const x of list) if (x.tmdbId) m.set(x.tmdbId, x.hasFile || queued.has(x.id) || x.monitored ? 'active' : 'stopped');
           for (const x of list) if (x.tmdbId) movieFiles.set(x.tmdbId, !!x.hasFile);
+          for (const x of list) if (x.tmdbId) movieGates.set(x.tmdbId, movieGate(x, this.now()));
           return m;
         })().catch(() => null)
       : Promise.resolve(null);
@@ -96,7 +101,7 @@ export class ArrTruth {
         })().catch(() => null)
       : Promise.resolve(null);
     const [mv, sh] = await Promise.all([movies, shows]);
-    return { at: this.now(), movies: mv, shows: sh, movieFiles: mv ? movieFiles : null, showFiles: sh ? showFiles : null };
+    return { at: this.now(), movies: mv, shows: sh, movieFiles: mv ? movieFiles : null, movieGates: mv ? movieGates : null, showFiles: sh ? showFiles : null };
   }
 
   /** the index (rebuilt when older than the TTL; concurrent readers share one rebuild) */
@@ -132,6 +137,11 @@ export class ArrTruth {
   ghost(idx: TruthIndex | null, kind: 'movie' | 'tv', tmdbId: number): boolean {
     if (kind === 'movie') return idx?.movieFiles?.get(tmdbId) === false;
     return idx?.showFiles?.get(tmdbId) === 0;
+  }
+
+  /** Radarr's verdict on a movie's release (undefined: Radarr does not know it / is not configured → fall back to TMDB's date) */
+  releaseGate(idx: TruthIndex | null, tmdbId: number): ReleaseGate | undefined {
+    return idx?.movieGates?.get(tmdbId);
   }
 
   /** the last index without waiting (null before the first rebuild) */

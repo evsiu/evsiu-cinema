@@ -134,6 +134,11 @@ function focusDomAfterPaint(el: HTMLElement | null): void {
   );
 }
 
+/** what Enter (D-pad) and a click do: an `unavailable` control never runs its action, it runs `onBlocked` (the reason) instead */
+export function activation(unavailable: string | undefined, onEnter?: () => void, onBlocked?: () => void): (() => void) | undefined {
+  return unavailable ? onBlocked : onEnter;
+}
+
 type FocusableProps = {
   as?: 'button' | 'div' | 'a' | 'li';
   focusKey?: string;
@@ -145,6 +150,13 @@ type FocusableProps = {
   onArrow?: UseFocusableConfig['onArrowPress'];
   label?: string;
   disabled?: boolean;
+  /**
+   * "Not available yet" (an unreleased title): the control stays focusable and readable on a TV / keyboard (unlike `disabled`, which
+   * takes it out of the D-pad graph), looks greyed (.is-unavailable), says aria-disabled and never runs onEnter: Enter / click call
+   * `onBlocked` instead (a toast with the reason), so a press is never a silent no-op. The value is the reason text.
+   */
+  unavailable?: string;
+  onBlocked?: () => void;
   testId?: string;
   focusable?: boolean;
   title?: string;
@@ -160,11 +172,11 @@ type FocusableProps = {
 /** the focus key that had focus before the current one (the sidebar uses it to restore content focus) */
 let currentKey: string | null = null;
 
-export function Focusable({ as = 'button', focusKey, className = '', style, children, onEnter, onFocused, onArrow, label, disabled, testId, focusable = true, title, role, selected, onKeyDown, onPointerMove, onPointerLeave, extraProps }: FocusableProps) {
+export function Focusable({ as = 'button', focusKey, className = '', style, children, onEnter, onFocused, onArrow, label, disabled, unavailable, onBlocked, testId, focusable = true, title, role, selected, onKeyDown, onPointerMove, onPointerLeave, extraProps }: FocusableProps) {
   const { ref, focused, focusKey: realKey } = useFocusable({
     focusKey,
     focusable: focusable && !disabled,
-    onEnterPress: () => onEnter?.(),
+    onEnterPress: () => activation(unavailable, onEnter, onBlocked)?.(),
     onArrowPress: onArrow,
     onFocus: () => {
       if (currentKey !== realKey) {
@@ -181,17 +193,18 @@ export function Focusable({ as = 'button', focusKey, className = '', style, chil
     as,
     {
       ref,
-      className: `focusable ${className}${focused ? ' is-focused' : ''}`,
+      className: `focusable ${className}${focused ? ' is-focused' : ''}${unavailable ? ' is-unavailable' : ''}`,
       style,
-      onClick: disabled ? undefined : onEnter,
-      'aria-label': label,
+      onClick: disabled ? undefined : activation(unavailable, onEnter, onBlocked),
+      'aria-label': unavailable && label ? `${label}, ${unavailable}` : label,
+      'aria-disabled': unavailable ? true : undefined,
       'data-testid': testId,
       'data-focused': focused ? 'true' : undefined,
       'data-fk': realKey,
       disabled: as === 'button' ? disabled : undefined,
       type: as === 'button' ? 'button' : undefined,
       tabIndex: as === 'button' ? undefined : -1,
-      title,
+      title: title ?? (unavailable || undefined),
       role,
       'aria-pressed': selected,
       onKeyDown,
