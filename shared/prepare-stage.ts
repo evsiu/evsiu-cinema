@@ -99,14 +99,21 @@ export function activeIndexers(message?: string | null): number | null {
 const INDEXER_DOWN = /^(IndexerStatusCheck|IndexerLongTermStatusCheck|IndexerSearchCheck|IndexerRssCheck)$/;
 const CLIENT_DOWN = /^(DownloadClientCheck|DownloadClientStatusCheck)$/;
 
-function indexersDown(health: ArrHealth[]): ArrHealth | undefined {
+export function indexersDown(health: ArrHealth[]): ArrHealth | undefined {
   // "warning" = some indexers failing (others still search); "error" = all of them, or none can search
   // Sonarr / Radarr report "All search-capable indexers are temporarily unavailable due to recent indexer errors" as a WARNING; a search
   // run in that state sees 0 indexers and "completes" with 0 reports, which is not "no release exists" (2026-11-02 false negatives)
   return health.find((h) => INDEXER_DOWN.test(h.source ?? '') && (h.type === 'error' || /all indexers|all (search|rss)-capable indexers|temporarily unavailable/i.test(h.message ?? '')));
 }
-function clientDown(health: ArrHealth[]): ArrHealth | undefined {
+export function clientDown(health: ArrHealth[]): ArrHealth | undefined {
   return health.find((h) => CLIENT_DOWN.test(h.source ?? '') && (h.type === 'error' || /all download clients/i.test(h.message ?? '')));
+}
+
+/** why the arr cannot find or fetch anything right now (health only); undefined = nothing known to be down */
+export function pipelineDown(health: ArrHealth[]): 'indexers-down' | 'downloader-down' | undefined {
+  if (indexersDown(health)) return 'indexers-down';
+  if (clientDown(health)) return 'downloader-down';
+  return undefined;
 }
 
 /** .NET TimeSpan as Radarr/Sonarr send `timeleft`: "00:12:30", or with days "1.02:03:04" */
@@ -129,7 +136,7 @@ export function stageFromArr(s: ArrSnapshot): StageResult | null {
     if (st === 'importBlocked') return { stage: 'import-blocked', message: `Found, but ${app(s)} can’t add it to the library${why ? `: ${why}` : ''}`, progress: 0.88, stalled: true };
     if (st === 'failedPending' || st === 'failed' || q.status === 'failed')
       return { stage: 'failed-download', message: `That release failed${why ? ` (${why})` : ''} · ${app(s)} is trying another`, progress: 0.3, stalled: false };
-    if (q.status === 'downloadClientUnavailable') return { stage: 'downloader-down', message: 'The loader isn’t answering (NzbDav) · it resumes when it’s back', progress: 0.3, stalled: true };
+    if (q.status === 'downloadClientUnavailable') return { stage: 'downloader-down', message: 'The download service (AltMount) isn’t answering · it resumes when it’s back', progress: 0.3, stalled: true };
     if (q.status === 'delay') return { stage: 'delayed', message: 'Waiting a little for a better source', progress: 0.25, stalled: false };
     if (q.status === 'queued' || q.status === 'paused') return { stage: 'queued', message: q.status === 'paused' ? 'Source found · paused' : 'Source found · waiting its turn', progress: 0.3, stalled: q.status === 'paused' };
     const size = q.size ?? 0;
@@ -164,8 +171,10 @@ export function stageFromArr(s: ArrSnapshot): StageResult | null {
   const down = indexersDown(s.health);
   if (down) return { stage: 'indexers-down', message: 'The search service is waking up · retrying in a moment (this is not a missing title)', progress: 0.18, stalled: true };
   const dc = clientDown(s.health);
-  if (dc) return { stage: 'downloader-down', message: `The loader isn’t answering${dc.message ? ` (${dc.message})` : ''}`, progress: 0.18, stalled: true };
+  if (dc) return { stage: 'downloader-down', message: `The download service (AltMount) isn’t answering${dc.message ? ` (${dc.message})` : ''}`, progress: 0.18, stalled: true };
   const c = s.search;
+  // health lags (cached 30 s, errors swallowed as []): a search that ran with "0 active indexers" found nothing because it could not look
+  if (c && c.status === 'completed' && activeIndexers(c.message) === 0) return { stage: 'indexers-down', message: 'The search service is waking up · retrying in a moment (this is not a missing title)', progress: 0.18, stalled: true };
   if (c && (c.status === 'queued' || c.status === 'started')) {
     const n = activeIndexers(c.message);
     if (n === 0) return { stage: 'indexers-down', message: 'No indexer is enabled for searching', progress: 0.15, stalled: true };

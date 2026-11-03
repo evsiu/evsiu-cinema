@@ -490,3 +490,54 @@ describe('head store: proven sources get priority', () => {
     expect(score(b)).toBeGreaterThan(score(c));
   });
 });
+
+describe('proven key fast path vs the current library listing', () => {
+  it('a record only counts for a title while its file is still the one the library lists', async () => {
+    const f = movie();
+    const r = rig([f]);
+    r.p.onVerified(f, { status: 'pass' });
+    expect(await r.p.isProvenKeyCurrent('movie:55')).toBe(true);
+    // wipe + re-import: same title, new file id / import time, the listing is cached
+    r.files.splice(0, 1, movie({ fileId: 77, importedAt: T0 + MIN }));
+    r.clock.t += 6 * MIN; // past the listing cache: the new listing reconciles and kills the stale record
+    expect(await r.p.isProvenKeyCurrent('movie:55')).toBe(false);
+    expect(r.p.record(f.path)!.status).toBe('invalid');
+  });
+  it('an unverified new file does not match a stale record even inside the listing cache', async () => {
+    const f = movie();
+    const r = rig([f]);
+    r.p.onVerified(f, { status: 'pass' });
+    await r.p.isProvenKeyCurrent('movie:55');
+    r.files.splice(0, 1, movie({ fileId: 77, importedAt: T0 + MIN, path: '/movies/Heat (1995)/heat.new.mkv' }));
+    r.clock.t += 6 * MIN;
+    expect(await r.p.isProvenKeyCurrent('movie:55')).toBe(false);
+  });
+  it('fails closed when the listing throws', async () => {
+    const f = movie();
+    let boom = false;
+    const r = rig([f], {}, { listFiles: async () => { if (boom) throw new Error('down'); return [f]; } });
+    r.p.onVerified(f, { status: 'pass' });
+    expect(await r.p.isProvenKeyCurrent('movie:55')).toBe(true);
+    boom = true;
+    r.clock.t += 6 * MIN;
+    expect(await r.p.isProvenKeyCurrent('movie:55')).toBe(false);
+  });
+});
+
+describe('reconcile with an empty listing', () => {
+  it('records die only after three empty listings in a row (an arr outage looks the same)', async () => {
+    const f = movie();
+    const r = rig([f]);
+    r.p.onVerified(f, { status: 'pass' });
+    await r.p.isProvenKeyCurrent('movie:55');
+    r.files.length = 0;
+    for (let i = 0; i < 2; i++) {
+      r.clock.t += 6 * MIN;
+      await r.p.isProvenKeyCurrent('movie:55');
+      expect(r.p.record(f.path)!.status).toBe('proven');
+    }
+    r.clock.t += 6 * MIN;
+    expect(await r.p.isProvenKeyCurrent('movie:55')).toBe(false);
+    expect(r.p.record(f.path)!.status).toBe('invalid');
+  });
+});

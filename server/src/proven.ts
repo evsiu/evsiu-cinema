@@ -177,6 +177,8 @@ interface PlaySess {
 }
 
 const FILES_TTL_MS = 5 * 60_000;
+/** consecutive empty library listings (each at least FILES_TTL_MS apart) before every record is treated as gone */
+const EMPTY_LISTINGS_TO_INVALIDATE = 3;
 const MAX_FAULTS_PER_SESSION = 12;
 const EVAL_COOLDOWN_MS = 30 * 60_000;
 
@@ -289,17 +291,20 @@ export class ProvenStore {
   private reconcile(list: LibFile[]): void {
     const byPath = new Map(list.map((f) => [f.path, f]));
     const apps = new Set(list.map((f) => f.app));
+    // an empty listing means every arr has zero files (a wipe) OR the listing failed (healer.files() swallows errors): no app is
+    // known to have answered, so records only die after EMPTY_LISTINGS_TO_INVALIDATE empty listings in a row
+    const emptyList = list.length === 0;
     for (const r of this.recs.values()) {
       if (r.status === 'invalid') continue;
       const f = byPath.get(r.path);
       if (f) {
         this.missing.delete(r.path);
         if (f.fileId !== r.fileId || f.importedAt !== r.importedAt) this.invalidate(r, 'replaced');
-      } else if (apps.has(r.app)) {
+      } else if (apps.has(r.app) || emptyList) {
         // (a partial listing after an arr outage must not wipe the records: two passes in a row, and the arr must have answered)
         const n = (this.missing.get(r.path) ?? 0) + 1;
         this.missing.set(r.path, n);
-        if (n >= 2) this.invalidate(r, 'gone');
+        if (n >= (emptyList ? EMPTY_LISTINGS_TO_INVALIDATE : 2)) this.invalidate(r, 'gone');
       }
     }
     // a file for a title that is being replaced, imported after the demotion: the replacement has arrived
@@ -338,6 +343,20 @@ export class ProvenStore {
   /** a proven source for this title ("movie:1") or episode ("tv:2:1:3") */
   isProvenKey(key: string): boolean {
     for (const r of this.recs.values()) if (r.status === 'proven' && r.itemKeys.includes(key)) return true;
+    return false;
+  }
+
+  /**
+   * a proven source for this title key whose file is STILL the file in the current library listing (same fileId + importedAt).
+   * After a wipe and re-import a stale record must not make the new, unverified file Ready. Fails closed (false) when the
+   * listing cannot be read.
+   */
+  async isProvenKeyCurrent(key: string): Promise<boolean> {
+    if (!this.isProvenKey(key)) return false;
+    try {
+      const lib = await this.library();
+      for (const f of lib.list) if (itemKeysOf(f).includes(key) && this.isProvenFile(f)) return true;
+    } catch { /* fail closed */ }
     return false;
   }
 

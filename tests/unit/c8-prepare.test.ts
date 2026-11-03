@@ -136,3 +136,22 @@ describe('r35: failed copies are reported from history', () => {
     expect(r?.message).toMatch(/2 copies came up incomplete/);
   });
 });
+
+describe('indexers-down when health lags', () => {
+  it('a completed search with 0 active indexers is indexers-down, not no-releases', () => {
+    const r = stageFromArr(snap({ search: { status: 'completed', message: 'Completed search for 1 movies. 0 active indexers, 0 reports downloaded.' } }));
+    expect(r).toMatchObject({ stage: 'indexers-down', stalled: true });
+    expect(r!.message).toMatch(/not a missing title/);
+  });
+  it('a completed search with active indexers and 0 reports is still no-releases', () => {
+    expect(stageFromArr(snap({ search: { status: 'completed', message: 'Completed search for 1 movies. 3 active indexers, 0 reports downloaded.' } }))!.stage).toBe('no-releases');
+  });
+  it('the downloader-down wording names AltMount, not NzbDav', () => {
+    const a = stageFromArr(snap({ health: [{ source: 'DownloadClientCheck', type: 'error', message: 'Unable to communicate' }] }))!;
+    const b = stageFromArr(snap({ queue: [{ status: 'downloadClientUnavailable' }] }))!;
+    for (const x of [a, b]) {
+      expect(x.message).toMatch(/download service \(AltMount\)/);
+      expect(x.message).not.toMatch(/NzbDav/);
+    }
+  });
+});

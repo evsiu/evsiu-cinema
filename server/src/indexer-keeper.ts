@@ -5,9 +5,13 @@
 // at once by TESTING each enabled indexer (POST /api/v3/indexer/test; a passing test clears the status), so searches resume in seconds.
 //
 //   · only when /health reports IndexerStatusCheck / IndexerSearchCheck / IndexerRssCheck (nothing is tested while healthy)
-//   · each indexer is tested at most once per KEEPER_MIN_GAP_SEC (default 90); one that has been failing > 6 h
-//     (IndexerLongTermStatusCheck) at most once per KEEPER_LONGTERM_GAP_MIN (default 60), because a dead indexer must not be hammered
-//   · a test is one cheap capabilities-style request, not a search, so it does not spend the indexer's daily search allowance
+//   · only the indexers NAMED in those health messages are tested ("Indexers unavailable due to failures: NZBgeek (Prowlarr)");
+//     a message that names none ("All search-capable indexers are temporarily unavailable") tests every enabled indexer
+//   · per indexer the spacing grows with every test that did not clear it: KEEPER_MIN_GAP_SEC (default 90), then 3 min, 9 min, 27 min,
+//     capped at 30 min; a passing test, or a clean /health, resets it. One that has been failing > 6 h (IndexerLongTermStatusCheck)
+//     waits at least KEEPER_LONGTERM_GAP_MIN (default 60), because a dead indexer (e.g. Usenet-Crawler answering 429) must not be hammered
+//   · a Newznab test issues one API query (a capabilities-style request): cheap, but it is NOT free — it can count against an indexer's
+//     API-hit limit, which is why failing indexers are spaced out instead of tested on every pass
 //   · ensure() is the on-demand path (a title found no release / a search saw 0 indexers); tick() is the periodic one
 import { arrCall, envNumber } from './arrhttp';
 import type { BlocklistArr } from './blocklist-audit';
@@ -24,6 +28,13 @@ export interface KeeperConfig {
   minGapMs: number;
   longTermGapMs: number;
   enabled: boolean;
+}
+
+/** 90 s (the configured minimum), then 3 min, 9 min, 27 min …, never more than 30 min */
+export const KEEPER_GAP_CAP_MS = 30 * 60_000;
+export function keeperGapMs(minGapMs: number, fails: number): number {
+  if (fails <= 0) return minGapMs;
+  return Math.min(KEEPER_GAP_CAP_MS, Math.max(minGapMs, 180_000 * 3 ** (fails - 1)));
 }
 
 export const keeperConfigFromEnv = (env: NodeJS.ProcessEnv = process.env): KeeperConfig => ({
@@ -43,6 +54,8 @@ export interface KeeperResult { instance: string; unavailable: boolean; tested: 
 
 export class IndexerKeeper {
   private last = new Map<string, number>();
+  /** consecutive tests that did not clear the indexer */
+  private fails = new Map<string, number>();
   private timer?: NodeJS.Timeout;
   private running?: Promise<KeeperResult[]>;
   private lastEnsure = 0;
@@ -93,21 +106,31 @@ export class IndexerKeeper {
     const call = <T>(m: 'GET' | 'POST', p: string, body?: unknown) => arrCall<T>(this.deps.fetchImpl, inst.e, m, p, {}, body, 60_000);
     const health = await call<Health[]>('GET', '/api/v3/health');
     const bad = (health ?? []).filter((h) => BACKOFF.test(h.source ?? ''));
-    if (!bad.length) return out;
+    if (!bad.length) {
+      // clean: forget the spacing so the next incident starts at the short gap again
+      for (const k of [...this.last.keys()]) if (k.startsWith(`${inst.name}:`)) this.last.delete(k);
+      for (const k of [...this.fails.keys()]) if (k.startsWith(`${inst.name}:`)) this.fails.delete(k);
+      return out;
+    }
     out.unavailable = true;
+    const named = bad.map((h) => h.message ?? '').join(' | ');
     const longTerm = (health ?? []).filter((h) => LONG.test(h.source ?? '')).map((h) => h.message ?? '').join(' ');
     const indexers = await call<ArrIndexer[]>('GET', '/api/v3/indexer');
-    for (const ix of indexers ?? []) {
-      if (!(ix.enableRss || ix.enableAutomaticSearch || ix.enableInteractiveSearch)) continue;
+    const enabled = (indexers ?? []).filter((ix) => ix.enableRss || ix.enableAutomaticSearch || ix.enableInteractiveSearch);
+    const mentioned = enabled.filter((ix) => ix.name && named.includes(ix.name));
+    for (const ix of mentioned.length ? mentioned : enabled) {
       const key = `${inst.name}:${ix.id}`;
-      const gap = longTerm.includes(ix.name) ? this.cfg.longTermGapMs : this.cfg.minGapMs;
+      const spaced = keeperGapMs(this.cfg.minGapMs, this.fails.get(key) ?? 0);
+      const gap = longTerm.includes(ix.name) ? Math.max(spaced, this.cfg.longTermGapMs) : spaced;
       if (this.now() - (this.last.get(key) ?? 0) < gap) continue;
       this.last.set(key, this.now());
       out.tested.push(ix.name);
       try {
         await call('POST', '/api/v3/indexer/test', ix);
         out.cleared.push(ix.name);
+        this.fails.delete(key);
       } catch (e) {
+        this.fails.set(key, (this.fails.get(key) ?? 0) + 1);
         out.failed.push(`${ix.name}: ${(e as Error).message}`);
       }
     }

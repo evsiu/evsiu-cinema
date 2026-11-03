@@ -224,7 +224,8 @@ export class LiveCatalog {
     // round 9: Preparing / Requested checked against what Radarr / Sonarr really do (≤ 30 s old)
     this.truth = new ArrTruth({ radarr: cfg.keepTag.radarr, sonarr: cfg.keepTag.sonarr }, fetchImpl, envNum(process.env, 'ARR_TRUTH_SEC', 30) * 1000);
     this.truth.onChange = (keys) => this.onTruthChange(keys);
-    this.researcher = new Researcher(researchConfigFromEnv(process.env, cfg.keepTag.radarr, cfg.keepTag.sonarr), fetchImpl);
+    this.researcher = new Researcher(researchConfigFromEnv(process.env, cfg.keepTag.radarr, cfg.keepTag.sonarr), fetchImpl, Date.now, { load: () => (this.state.kvPrune('research', Date.now() - 2 * 86_400_000), this.state.kvAll('research')), save: (k, v, at) => this.state.kvPut('research', k, v, at) });
+    this.researcher.start();
     this.findable = new Findable(process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY ? { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY } : undefined, fetchImpl, 8, Date.now, { load: () => (this.state.kvPrune('findable', Date.now() - 3 * 86_400_000), this.state.kvAll('findable')), save: (k, v, at) => this.state.kvPut('findable', k, v, at) });
     for (const r of this.state.kvAll('seerrUser')) this.seerrUsers.set(r.key, r.value === '' ? undefined : Number(r.value));
     this.homeSnaps = new Snapshots<HomeData>((key) => this.buildHome(key), { freshMs: this.speed.homeFreshMs, maxStaleMs: this.speed.homeMaxStaleMs, retryMs: 1500, retries: 8 });
@@ -1341,8 +1342,8 @@ export class LiveCatalog {
       const pk = `movie:${pid.tmdbId}`;
       // a source that was confirmed working and then really broke: the replacement is being found, say so (Preparing, not Play)
       if (this.proven.replacing(pk)) return { titleId, availability: { state: 'preparing', progress: 0.1, note: 'Searching' }, event: { step: 'searching', progress: 0.18, message: 'Finding a replacement source' }, jellyfinId: undefined };
-      // a confirmed-working source is on the NAS: Ready, without asking Seerr or the arrs anything
-      if (jfId && this.proven.isProvenKey(pk)) return { titleId, availability: { state: 'ready' }, event: { step: 'ready', progress: 1, message: 'Ready' }, jellyfinId: jfId };
+      // a confirmed-working source is on the NAS (and is still the file the library lists now): Ready, without asking Seerr or the arrs anything
+      if (jfId && (await this.proven.isProvenKeyCurrent(pk))) return { titleId, availability: { state: 'ready' }, event: { step: 'ready', progress: 1, message: 'Ready' }, jellyfinId: jfId };
     }
     const d = this.seerr ? await (pid.kind === 'movie' ? this.seerr.movie(pid.tmdbId, s.seerrUserId) : this.seerr.tv(pid.tmdbId, s.seerrUserId)) : undefined;
     if (!jfId && d?.mediaInfo && (d.mediaInfo.status === 4 || d.mediaInfo.status === 5)) {
@@ -2637,6 +2638,7 @@ export class LiveCatalog {
     if (this.warmTimer) clearInterval(this.warmTimer);
     if (this.persistTimer) clearInterval(this.persistTimer);
     this.warmTimer = this.persistTimer = null;
+    this.researcher.stop();
     this.homeSnaps.stop();
     this.pageSnaps.stop();
     if (this.speed.warmEveryMin > 0) await this.persistCaches().catch(() => undefined);
