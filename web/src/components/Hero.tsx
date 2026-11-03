@@ -266,8 +266,8 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   const gate = { label: gateLabelNow, props: gateProps(gateLabelNow, toast) };
   const playLabel = isPlayable(t.availability) ? (resume ? 'Resume' : 'Play') : t.availability.state === 'ondemand' ? 'Play' : 'Play when ready';
   const meta = [t.year || null, t.genres.slice(0, 2).join(' · ') || null, t.cert ?? null].filter(Boolean).join(' · ');
-  // Up from the hero goes to the top tab bar (web layout) at once: geometry-based navigation finds nothing above the
-  // hero while the smooth scroll back to the top is still running, so quick presses were dropped
+  // Up from the hero: with the top bar present the central router picks the nearest row above (rects are measured live
+  // per press and rapid presses scroll instantly); the TV Search-capsule case stays special
   const upToTabs = (dir: string) => {
     if (dir !== 'up') return true;
     const bar = document.querySelector('[data-testid="tabbar"] .tabbar');
@@ -279,8 +279,8 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
       }
       return true;
     }
-    setFocus('TABS');
-    return false;
+    // top bar present: the geometric router (nav/dpad.ts) picks the nearest row above (a find bar, else the tab bar)
+    return true;
   };
   const nextOnRight = (dir: string) => {
     if (dir === 'right' && n > 1) {
