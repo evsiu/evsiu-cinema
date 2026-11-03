@@ -22,6 +22,14 @@ budgets met) — see [BENCHMARKS.md](BENCHMARKS.md). [FEATURES.md](FEATURES.md) 
 | `node scripts/shots.mjs` | 1920×1080 and 390×844 screenshots of the round-4 surfaces → `test-results/screens/r4-*.png` | written |
 | `npm run bundle:report` | gzip size of the first-load assets | see Bundle below |
 
+## D-pad navigation (fix-dpad)
+
+| Area | Tests |
+|---|---|
+| Target selection | `tests/unit/dpad.test.ts` (25): fixture rectangles for rails, grids, short rows, hero buttons, a tall rail scrolled under the top bar, the seek bar, drawers outside the screen; every failing pattern the audit found (Down landing on a rail's first card, an in-line neighbour passed over, the top bar swallowing a nearer row, A → B → A asymmetry) |
+| Real key presses | `e2e/dpad.spec.ts` (6, TV layout): Down keeps the column from rail to rail and Up returns, Right/Left visit every card in order, Up from the hero enters the nearest tab (not the remembered one), Right from the last tab reaches settings, the title page's button row retraces, a dead end stays put |
+| Audit harness | `node scripts/dpad-audit.mjs --base http://127.0.0.1:<port> --out audit.json` (needs a `MODE=mock` server and Chromium): presses ← → ↑ ↓ from every focusable of 27 routes and counts skip / jump / rowjump / col / dead / lost / asym; rules in [docs/dpad-navigation.md](docs/dpad-navigation.md) |
+
 ## Audit fixes (2026-10-17): dead / silent controls
 
 | Area | Tests |
