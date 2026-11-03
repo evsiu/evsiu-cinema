@@ -15,7 +15,7 @@ import { isPlayable } from '../../../shared/availability';
 import { audioEffectsAvailable } from '../../../shared/quality/caps';
 
 import { activeSegment, formatClock, progressReportDue, trickplayTile } from '../../../shared/resume';
-import type { AdInfo, Lane, MediaSegment, PlaybackSession, PrepareEvent, RemoteDevice, Settings, TitleDetail, WarmInfo, WatchGroup } from '../../../shared/types';
+import type { AdInfo, Lane, LiveChannel, MediaSegment, PlaybackSession, PrepareEvent, RemoteDevice, Settings, TitleDetail, WarmInfo, WatchGroup } from '../../../shared/types';
 import { attachAss, attachPgs, attachVttOverlay, type Dispose } from './subs';
 import { useApp } from '../app/context';
 import { Icon } from '../components/Icon';
@@ -26,12 +26,13 @@ import { applyAudioFx } from './audioFx';
 import { PrepareView } from './PrepareView';
 import { isNoRelease, isNotReleased } from '../../../shared/prepare-stage';
 import type { Stamped } from '../../../shared/prepare-budget';
-import { isChannelKey, LiveBar, useZap } from './LiveBar';
+import { isChannelKey, LiveBar, liveLineup, useZap } from './LiveBar';
 import { fastLoad, preloadHls } from './warmup';
 import { attachStream, forceHlsJs, needsHlsJs, setAdsNeedHlsJs } from './hls';
 import { diagnoseStream } from './diagnose';
 import { fourKOffer } from '../../../shared/quality/path';
-import { handOffToNative, hasNativePlayer, type NativeHandoffOpts } from '../native/bridge';
+import { liveNativeBlock } from '../native/liveGate';
+import { handOffToNative, hasNativeLive, hasNativePlayer, type NativeHandoffOpts } from '../native/bridge';
 import { backoffMs, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, RecoveryPolicy, type RecoveryAction, type RecoveryOptions } from '../../../shared/player-recovery';
 import { AvPlayElement, avplayAvailable, preferAvPlay, setPreferAvPlay } from './avplay';
 import { castAvailable, castSession } from './cast';
@@ -133,6 +134,20 @@ export default function PlayerPage() {
       onFault: (f) => nativeFault.current?.(f),
     };
     nativeOpts.current = opts;
+    // a live channel: the native player takes it when the app advertises live:1 and the channel needs neither your ads nor the venue
+    // overlay (native/liveGate.ts); it needs the zapping lineup first, which never holds the start back for more than a moment
+    if (s.live && hasNativeLive() && !liveNativeBlock(s, settings, true)) {
+      setPhase('loading');
+      const timeout = new Promise<LiveChannel[]>((r) => setTimeout(() => r([]), 1500));
+      void Promise.race([liveLineup(() => source.getLiveGuide({ hours: 3 })), timeout]).then((lineup) => {
+        if (!alive.current) return void source.reportPlayback(s, 0, 'stop').catch(() => {});
+        opts.lineup = lineup;
+        if (handOffToNative(s, source, navRef.current, opts)) return;
+        setSession(s);
+        setPhase('playing');
+      });
+      return;
+    }
     if (handOffToNative(s, source, nav, opts)) return setPhase('loading');
     setSession(s);
     // a started title just carries on from where you were (Start over is in the player's More row); the question is opt-in

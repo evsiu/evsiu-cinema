@@ -41,6 +41,54 @@ data class PlayPrefs(
     val audioLang: String? = null,
 )
 
+data class LiveProgramSpec(val title: String, val startMs: Long, val endMs: Long)
+
+data class LiveChannelSpec(val id: String, val number: String, val name: String)
+
+/**
+ * A live channel session (web: `PlaybackSession.live`, only sent when this app advertises `live:1`). `channels` is the
+ * zapping lineup in guide order; empty = no channel keys (the web player's channel bar keeps working there).
+ */
+data class LiveSpec(
+    val channelId: String,
+    val number: String,
+    val name: String,
+    val now: LiveProgramSpec?,
+    val next: LiveProgramSpec?,
+    val channels: List<LiveChannelSpec>,
+    /** the channel's best rendition started slowly last time: start on the lowest and step up */
+    val safeStart: Boolean,
+) {
+    companion object {
+        private fun program(o: Map<String, Any?>?): LiveProgramSpec? {
+            o ?: return null
+            val a = o.num("startMs") ?: return null
+            val b = o.num("endMs") ?: return null
+            return LiveProgramSpec(o.str("title") ?: "", a.toLong(), b.toLong())
+        }
+
+        private fun label(o: Map<String, Any?>, k: String): String = o.str(k) ?: o.num(k)?.let { if (it == Math.floor(it)) it.toLong().toString() else it.toString() } ?: ""
+
+        fun parse(o: Map<String, Any?>?): LiveSpec? {
+            o ?: return null
+            val id = o.str("channelId") ?: return null
+            return LiveSpec(
+                channelId = id,
+                number = label(o, "number"),
+                name = o.str("name") ?: "",
+                now = program(o["now"].obj()),
+                next = program(o["next"].obj()),
+                channels = o["channels"].list().mapNotNull { c ->
+                    val m = c.obj() ?: return@mapNotNull null
+                    val cid = m.str("id") ?: return@mapNotNull null
+                    LiveChannelSpec(cid, label(m, "number"), m.str("name") ?: "")
+                },
+                safeStart = o.bool("safeStart") ?: false,
+            )
+        }
+    }
+}
+
 data class PlaySpec(
     val version: Int,
     val url: String,
@@ -72,7 +120,10 @@ data class PlaySpec(
     val trickplay: TrickplaySpec? = null,
     val chapters: List<ChapterSpec> = emptyList(),
     val prefs: PlayPrefs = PlayPrefs(),
+    /** a live channel (timeshift window instead of a duration, channel up/down, no resume/up-next) */
+    val live: LiveSpec? = null,
 ) {
+    val isLive: Boolean get() = live != null
     val isHls: Boolean get() = protocol == "hls" || url.contains(".m3u8")
 
     companion object {
@@ -135,6 +186,7 @@ data class PlaySpec(
                     val at = m.num("startSec") ?: return@mapNotNull null
                     ChapterSpec(m.str("name") ?: "", at)
                 }.sortedBy { it.startSec },
+                live = LiveSpec.parse(o["live"].obj()),
                 prefs = if (pp == null) PlayPrefs() else PlayPrefs(
                     flow = pp.bool("flow") ?: false,
                     autoplayNext = pp.bool("autoplayNext") ?: true,
@@ -157,6 +209,9 @@ object PlayerEvents {
     const val ENDED = "ended"
     const val ERROR = "error"
     const val CLOSED = "closed"
+
+    /** live: the viewer zapped; `channelId` says where. The activity stays open (tuning) until the web app hands over the new session, or `closePlayer()` */
+    const val ZAP = "zap"
 
     /** `closed` after an `error` that carries this: the web app starts a new session (or plays it itself) instead of going back */
     const val RECOVER_RESESSION = "resession"

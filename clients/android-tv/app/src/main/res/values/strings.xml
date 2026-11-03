@@ -48,4 +48,13 @@
     <string name="reconnecting">Reconnecting…</string>
     <string name="lower_quality">Lowered the quality to keep playing</string>
     <string name="chapters">Chapters</string>
+    <string name="live_pill">LIVE</string>
+    <string name="live_pill_dot">\u25CF LIVE</string>
+    <string name="go_live">Go live</string>
+    <string name="channel_up">Channel up</string>
+    <string name="channel_down">Channel down</string>
+    <string name="tuning">Tuning…</string>
+    <string name="next_programme">Next %1$s · %2$s</string>
+    <string name="back_at_live">That moment is no longer available. Back at live.</string>
+    <string name="channel_failed">Couldn’t tune that channel</string>
 </resources>

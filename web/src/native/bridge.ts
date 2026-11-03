@@ -12,18 +12,23 @@
 import { effectivePrefs } from '../../../shared/title-prefs';
 import type { NavigateFunction } from 'react-router-dom';
 import type { MediaCaps } from '../../../shared/quality/caps';
-import type { CinemaSource, Lane, PlaybackSession, Settings, Track } from '../../../shared/types';
+import type { CinemaSource, Lane, LiveChannel, LiveProgram, PlaybackSession, Settings, Track } from '../../../shared/types';
+import { liveNativeBlock } from './liveGate';
 
 interface EvsiuNative {
   capabilities(): string;
   play(specJson: string): boolean;
   version(): string;
+  /** comma-separated feature flags the installed app advertises ("live:1,touch:1"); absent in older apps */
+  features?(): string;
+  /** close the native player without events (the web app decided to play the session itself after a zap) */
+  closePlayer?(): void;
   changeServer?(): void;
   exitApp?(): void;
 }
 
 interface NativeEvent {
-  type: 'start' | 'progress' | 'pause' | 'stop' | 'ended' | 'error' | 'closed';
+  type: 'start' | 'progress' | 'pause' | 'stop' | 'ended' | 'error' | 'closed' | 'zap';
   playSessionId: string;
   positionSec: number;
   next?: { titleId: string; episodeId: string };
@@ -35,6 +40,8 @@ interface NativeEvent {
   reset?: boolean;
   message?: string;
   code?: string;
+  /** on `zap` (live): the channel the viewer tuned with the native channel keys */
+  channelId?: string;
   /** on `error`: what the native player wants next. 'resession' = start a new session and hand it back; 'web' = play it in the web player */
   recover?: 'resession' | 'web';
 }
@@ -49,6 +56,8 @@ export interface NativeHandoffOpts {
   settings: Pick<Settings, 'autoplayNext' | 'stillWatchingAfter' | 'subtitleSize' | 'subtitleStyle'>;
   /** the audio language to start on (shared/title-prefs effectivePrefs) */
   audioLang?: string;
+  /** live: the zapping lineup in guide order (channel up / down in the native player); absent = no channel keys natively */
+  lineup?: LiveChannel[];
   /** native playback failed past its own retries: carry on at `pos` with a fresh session (handed back to the native player) or in the web player */
   onFault?: (f: { pos: number; reason: string; recover: 'resession' | 'web' }) => void;
 }
@@ -59,6 +68,9 @@ let nativeStreak = 0;
 let nativeFaults = 0;
 const MAX_NATIVE_FAULTS = 2;
 
+/** a native zap asked the web app for another channel: if that session is not handed back, the native player (waiting) is closed */
+let zapPending = false;
+
 const w = window as unknown as { evsiuNative?: EvsiuNative; __evsiuNativeEvent?: (json: string) => void; __evsiuNativeLast?: NativeEvent };
 
 function native(): EvsiuNative | null {
@@ -68,6 +80,21 @@ function native(): EvsiuNative | null {
   } catch {
     return null;
   }
+}
+
+/** the feature flags the installed app advertises; empty for older apps (and outside the shell) */
+export function nativeFeatures(): ReadonlySet<string> {
+  const n = native();
+  try {
+    return new Set(((n && typeof n.features === 'function' ? n.features() : '') || '').split(',').map((x) => x.trim()).filter(Boolean));
+  } catch {
+    return new Set();
+  }
+}
+
+/** the installed app plays live channels itself ("live:1"); older apps keep them in the web player */
+export function hasNativeLive(): boolean {
+  return nativeFeatures().has('live:1');
 }
 
 /** true inside the Android TV shell: Play goes to the native player */
@@ -92,16 +119,37 @@ export function nativeCaps(): MediaCaps | null {
 const abs = (u: string): string => new URL(u, location.href).href;
 const absTrack = (t: Track): Track => (t.url ? { ...t, url: abs(t.url) } : t);
 /** URL() percent-encodes the braces of a `{index}` template: keep the placeholder literal */
+const programme = (p?: LiveProgram) => {
+  const startMs = p ? Date.parse(p.start) : NaN;
+  const endMs = p ? Date.parse(p.end) : NaN;
+  return p && isFinite(startMs) && isFinite(endMs) ? { title: p.title, startMs, endMs } : undefined;
+};
 const absTemplate = (u: string): string => abs(u.replace('{index}', '__IDX__')).replace('__IDX__', '{index}');
 
 /**
  * Hand a started session to the native player. Returns false (the web player plays it) when there is no shell, for
- * trailers/extras and live channels (the web player's channel bar and zapping stay in the page), or when the shell
- * refuses the spec. When the native player closes: the next episode's play route (Next Episode / credits) or back.
+ * trailers/extras, for live channels unless the app advertises `live:1` and the channel needs neither your ads nor the venue
+ * overlay (liveGate.ts: those are DOM overlays that stay in the web player), or when the shell refuses the spec. When the native player closes: the next episode's play route (Next Episode / credits) or back.
  */
 export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: NavigateFunction, opts?: NativeHandoffOpts): boolean {
   const n = native();
-  if (!n || s.ephemeral || s.live) return false;
+  if (!n) return false;
+  // a native zap is waiting for this answer: if the web player takes the channel, the waiting native player is closed
+  const zapping = zapPending;
+  zapPending = false;
+  const decline = (): false => {
+    if (zapping) {
+      try {
+        n.closePlayer?.();
+      } catch {
+        /* the player closes itself after its own timeout */
+      }
+    }
+    return false;
+  };
+  if (s.live) {
+    if (liveNativeBlock(s, source.getSettings(), hasNativeLive())) return decline();
+  } else if (s.ephemeral) return decline();
   const lang = effectivePrefs(source.getSettings(), s.titleId).subtitleLang;
   const spec = {
     v: 1,
@@ -125,11 +173,23 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
     segments: s.segments,
     next: s.next ? { titleId: s.next.titleId, episodeId: s.next.episodeId, label: s.next.label } : undefined,
     // the web player asks only when Settings say so and not when arriving by Next / autoplay / Start over
-    resumePrompt: s.startSec > 5 && (opts ? opts.askResume : true),
+    // (a live channel has no resume point)
+    resumePrompt: !s.live && s.startSec > 5 && (opts ? opts.askResume : true),
     audioOut: s.audioOut,
     prev: s.prev ? { titleId: s.prev.titleId, episodeId: s.prev.episodeId, label: s.prev.label } : undefined,
     chapters: s.chapters,
     trickplay: s.trickplay ? { ...s.trickplay, urlTemplate: absTemplate(s.trickplay.urlTemplate) } : undefined,
+    live: s.live
+      ? {
+          channelId: s.live.channelId,
+          number: s.live.number,
+          name: s.live.name,
+          now: programme(s.live.now),
+          next: programme(s.live.next),
+          channels: (opts?.lineup ?? []).map((c) => ({ id: c.id, number: c.number, name: c.name })),
+          safeStart: !!s.liveSafeStart,
+        }
+      : undefined,
     prefs: opts
       ? {
           flow: opts.flow,
@@ -148,7 +208,7 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
   } catch {
     accepted = false;
   }
-  if (!accepted) return false;
+  if (!accepted) return decline();
 
   let next: NativeEvent['next'];
   let prev: NativeEvent['prev'];
@@ -188,6 +248,16 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
           nativeFaults++;
           // the native player keeps failing: the web player (H.264-only when it was a decode fault) takes it from here
           fault = { pos: e.positionSec, reason: e.message ?? e.code ?? 'native playback error', recover: e.recover === 'web' || nativeFaults > MAX_NATIVE_FAULTS ? 'web' : 'resession' };
+        }
+        break;
+      case 'zap':
+        // live: the viewer tuned another channel with the native keys. This session is over (the native player sent its stop first);
+        // the channel route starts the new session here and hands it back to the waiting native player
+        if (e.channelId) {
+          delete w.__evsiuNativeEvent;
+          zapPending = true;
+          nativeStreak = 0;
+          nav(`/play/${encodeURIComponent(e.channelId)}?channel=1`, { replace: true });
         }
         break;
       case 'closed':

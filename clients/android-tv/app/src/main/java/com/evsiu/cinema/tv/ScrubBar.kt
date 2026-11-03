@@ -6,7 +6,9 @@ import android.animation.ValueAnimator
 import android.graphics.Paint
 import android.graphics.RectF
 import android.util.AttributeSet
+import android.view.MotionEvent
 import android.view.View
+import com.evsiu.cinema.core.TapTracker
 
 /**
  * The transport's progress line, drawn like the web player's: a thin well, buffered in a lighter line, played in ink,
@@ -62,6 +64,36 @@ class ScrubBar @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     /** 0 → 1 while the thumb grows in after the bar takes focus (and 1 → 0 when it leaves) */
     private var grow = 0f
     private var growAnim: ValueAnimator? = null
+
+    /**
+     * Touch: a tap or drag on the bar picks a position. Called with the position under the finger and `done = false` while the
+     * finger is down, `done = true` when it lifts (commit the seek), and with `null` when the gesture is cancelled.
+     * D-pad use is unchanged; this only runs when the screen is touched.
+     */
+    var onTouchScrub: ((ms: Long?, done: Boolean) -> Unit)? = null
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        val cb = onTouchScrub
+        if (cb == null || durationMs <= 0L) return super.onTouchEvent(e)
+        val at = { TapTracker.barPosition(e.x, paddingLeft.toFloat(), (width - paddingRight).toFloat(), durationMs) }
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                // a horizontal drag on the bar must not turn into a page gesture
+                parent?.requestDisallowInterceptTouchEvent(true)
+                cb(at(), false)
+            }
+            MotionEvent.ACTION_MOVE -> cb(at(), false)
+            MotionEvent.ACTION_UP -> {
+                cb(at(), true)
+                performClick()
+            }
+            MotionEvent.ACTION_CANCEL -> cb(null, true)
+            else -> return super.onTouchEvent(e)
+        }
+        return true
+    }
+
+    override fun performClick(): Boolean = super.performClick()
 
     private fun x(ms: Long): Float {
         val w = width - paddingLeft - paddingRight

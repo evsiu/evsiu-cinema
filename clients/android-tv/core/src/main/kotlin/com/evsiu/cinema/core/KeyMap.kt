@@ -3,7 +3,7 @@ package com.evsiu.cinema.core
 /** What a remote key does in the native player. */
 enum class PlayerAction {
     PLAY_PAUSE, PLAY, PAUSE, STOP, SEEK_BACK, SEEK_FORWARD, SKIP_BACK_BIG, SKIP_FORWARD_BIG,
-    NEXT, PREVIOUS, SHOW_CONTROLS, SELECT, BACK, UP, DOWN, INFO, SUBTITLES, AUDIO, NONE,
+    NEXT, PREVIOUS, CHANNEL_UP, CHANNEL_DOWN, SHOW_CONTROLS, SELECT, BACK, UP, DOWN, INFO, SUBTITLES, AUDIO, NONE,
 }
 
 /**
@@ -42,6 +42,14 @@ object KeyCodes {
     const val MEDIA_STEP_BACKWARD = 275
     const val SPACE = 62
     const val PROG_RED = 183
+    const val CHANNEL_UP = 166
+    const val CHANNEL_DOWN = 167
+    const val PAGE_UP = 92
+    const val PAGE_DOWN = 93
+    const val PLUS = 81
+    const val MINUS = 69
+    const val NUMPAD_ADD = 157
+    const val NUMPAD_SUBTRACT = 156
 }
 
 object KeyMap {
@@ -57,6 +65,9 @@ object KeyMap {
         KeyCodes.MEDIA_STOP -> PlayerAction.STOP
         KeyCodes.MEDIA_REWIND, KeyCodes.MEDIA_SKIP_BACKWARD, KeyCodes.MEDIA_STEP_BACKWARD -> PlayerAction.SEEK_BACK
         KeyCodes.MEDIA_FAST_FORWARD, KeyCodes.MEDIA_SKIP_FORWARD, KeyCodes.MEDIA_STEP_FORWARD -> PlayerAction.SEEK_FORWARD
+        // live: Channel up = the previous entry of the lineup (web isChannelKey: ChannelUp/PageUp/+ = -1)
+        KeyCodes.CHANNEL_UP, KeyCodes.PAGE_UP, KeyCodes.PLUS, KeyCodes.NUMPAD_ADD -> PlayerAction.CHANNEL_UP
+        KeyCodes.CHANNEL_DOWN, KeyCodes.PAGE_DOWN, KeyCodes.MINUS, KeyCodes.NUMPAD_SUBTRACT -> PlayerAction.CHANNEL_DOWN
         KeyCodes.MEDIA_NEXT -> PlayerAction.NEXT
         KeyCodes.MEDIA_PREVIOUS -> PlayerAction.PREVIOUS
         KeyCodes.BACK, KeyCodes.ESCAPE -> PlayerAction.BACK
