@@ -26,7 +26,7 @@ describe('probeLogo (real decode through sharp)', () => {
   ] as const)('%s on transparency: real size, contrast >= 3:1, expected tone', async (_n, c, tone) => {
     const m = await probeLogo(await mark(c), sharp);
     expect(m).not.toBeNull();
-    expect([m!.logoW, m!.logoH]).toEqual([200, 100]);
+    expect([m!.logoW, m!.logoH]).toEqual([100, 50]);
     expect(m!.tone).toBe(tone);
     const l = relLuminance(c.r, c.g, c.b);
     expect(Math.min(contrastRatio(l, lumHex(m!.logoBg)), contrastRatio(l, lumHex(m!.logoBg2)))).toBeGreaterThanOrEqual(3);
@@ -72,7 +72,7 @@ describe('IptvOrg logo cache', () => {
     expect(meta.width).toBe(1024); // vector: rendered at full quality, not at its nominal 200 px
     expect(meta.height).toBe(410);
     const m = o.logoMetaFor('Alpha')!;
-    expect([m.logoW, m.logoH]).toEqual([1024, 410]);
+    expect([m.logoW, m.logoH]).toEqual([922, 308]);
     expect(m.logoBg).toMatch(/^#[0-9a-f]{6}$/);
     expect(lumHex(m.logoBg)).toBeLessThan(0.05); // white mark -> dark ground
     expect(o.logoMetaFor('Unknown')).toBeUndefined();
@@ -87,7 +87,7 @@ describe('IptvOrg logo cache', () => {
     await o.refresh();
     const got = await o.logo(idOf(o.playlist(), 'Beta')!);
     expect(got?.type).toBe('image/png');
-    expect(o.logoMetaFor('Beta')).toMatchObject({ logoW: 400, logoH: 200 });
+    expect(o.logoMetaFor('Beta')).toMatchObject({ logoW: 200, logoH: 100 });
   });
 
   it('tv-logos replaces a weak database pick but never a strong one (CNN keeps its 960-px logo)', async () => {
@@ -128,17 +128,17 @@ describe('image proxy: channel logos', () => {
     if ('failed' in up) throw new Error(up.failed);
     expect(up.contentType).toBe('image/webp');
     const m1 = await sharp(up.body).metadata();
-    expect([m1.width, m1.height]).toEqual([400, 200]);
-    expect(m1.hasAlpha).toBe(true);
+    expect([m1.width, m1.height]).toEqual([200, 100]);
     const px = await sharp(up.body).ensureAlpha().raw().toBuffer();
-    expect(px[3]).toBe(0); // top-left corner still transparent
-    const mid = (100 * 400 + 200) * 4;
+    // the transparent margin is trimmed so the mark is centred; the remaining mark is opaque
+    expect(px[3]).toBe(255);
+    const mid = (50 * 200 + 100) * 4;
     expect([px[mid], px[mid + 1], px[mid + 2], px[mid + 3]]).toEqual([204, 0, 0, 255]); // exact colour: lossless
     // no WebP in Accept: PNG, and AVIF is never used for a logo
-    const p = await ic.get(`jfl:${ID}:t1`, { w: 240, format: 'orig', webpOk: false });
+    const p = await ic.get(`jfl:${ID}:t1`, { w: 150, format: 'orig', webpOk: false });
     if ('failed' in p) throw new Error(p.failed);
     expect(p.contentType).toBe('image/png');
-    expect((await sharp(p.body).metadata()).width).toBe(240);
+    expect((await sharp(p.body).metadata()).width).toBe(150);
     const av = await ic.get(`jfl:${ID}:t1`, { w: 240, format: 'avif', webpOk: true });
     if ('failed' in av) throw new Error(av.failed);
     expect(av.contentType).toBe('image/webp');
