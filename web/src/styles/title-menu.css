@@ -1,6 +1,15 @@
-/* Title page "..." menu (components/TitleMenu.tsx): a roomy glass popover anchored to its button. Position / size come from placeMenu()
-   (inline left / top / width / max-height, always inside the safe area). Chromium 85: no :is / :where / :has / aspect-ratio / dvh;
-   only transform + opacity animate. Under html.glass-lite and html.layout-tv (Fire TV / Tizen) the material is flat: no backdrop-filter. */
+/* Title page "..." menu (components/TitleMenu.tsx): one big Liquid Glass sheet in the middle of the screen, three columns (Audio language |
+   Subtitles | Options), nothing scrolls. Everything is in em from --tm-base (a vw / vh clamp) times --tm-k (the component steps it down only
+   when a very long language list would not fit). The scrim pads 6 % across / 5 % down (the TV safe area) and the sheet never leaves it.
+   Chromium 85: no :is / :where / :has / aspect-ratio / dvh / inset shorthand; only transform + opacity animate.
+
+   Glass without a blur (Fire TV / Tizen / html.glass-lite / reduced transparency), back to front:
+     1 body    a translucent blue-violet gradient (alpha .70-.80, so the dimmed page still shows through a little)
+     2 glow    two radial colour pools (violet top left, blue bottom right) = the "refracted" colour of the liquid material
+     3 sheen   ::before: a bright top specular band + a soft diagonal streak, clipped to the rounded rect
+     4 rim     inset 1.5px bright highlight (top left) + 1px ring + faint bottom-right return light
+     5 depth   inset bottom shadow, an outer soft violet ring and a big dark drop shadow
+   Full glass (not glass-lite) lowers the alpha and adds ONE backdrop-filter blur on this single popover. */
 .tmenu-scrim {
   position: fixed;
   top: 0;
@@ -8,129 +17,236 @@
   bottom: 0;
   left: 0;
   z-index: 310; /* above the tab bar, sidebar, trailer overlay and the about sheet */
-  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 5vh 6vw;
+  background: radial-gradient(120% 100% at 50% 40%, rgba(14, 14, 38, 0.62) 0%, rgba(4, 5, 16, 0.86) 100%);
+  animation: tmenu-scrim-in 160ms var(--ease);
 }
+@keyframes tmenu-scrim-in { from { opacity: 0; } }
+
 .tmenu {
-  --tmenu-w: 26rem;
-  position: fixed;
-  width: var(--tmenu-w);
+  --tm-base: clamp(11px, min(1.02vw, 1.86vh), 21px);
+  --tm-rim: rgba(255, 255, 255, 0.55);
+  position: relative;
+  font-size: calc(var(--tm-base) * var(--tm-k, 1));
+  width: 86em;
   max-width: 100%;
+  max-height: 100%;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  min-height: 0;
-  border-radius: 1.4rem;
-  overflow: hidden;
+  border-radius: 2.2em;
+  overflow-x: hidden;
+  overflow-y: auto; /* only ever used at the very floor of the scale; the bar is hidden */
+  scrollbar-width: none;
   color: var(--ink);
-  background: rgba(24, 26, 33, 0.9);
-  -webkit-backdrop-filter: blur(28px) saturate(1.4);
-  backdrop-filter: blur(28px) saturate(1.4);
-  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.18);
-  animation: tmenu-in 160ms var(--ease);
+  background:
+    radial-gradient(70% 90% at 0% 0%, rgba(165, 140, 255, 0.34) 0%, rgba(165, 140, 255, 0) 62%),
+    radial-gradient(70% 90% at 100% 100%, rgba(70, 140, 255, 0.3) 0%, rgba(70, 140, 255, 0) 62%),
+    linear-gradient(145deg, rgba(58, 62, 128, 0.86) 0%, rgba(34, 38, 92, 0.88) 52%, rgba(24, 30, 78, 0.9) 100%);
+  box-shadow:
+    inset 1.5px 1.5px 0 -0.5px rgba(255, 255, 255, 0.7),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.2),
+    inset -1px -1px 0 -0.5px rgba(255, 255, 255, 0.28),
+    inset 0 -2.2em 3em -2em rgba(10, 8, 40, 0.55),
+    0 0 0 1px rgba(150, 160, 255, 0.22),
+    0 0 3em rgba(120, 110, 255, 0.22),
+    0 2.2em 6em rgba(0, 0, 0, 0.6);
+  animation: tmenu-in 200ms var(--ease);
 }
-.tmenu-below { transform-origin: top left; }
-.tmenu-above { transform-origin: bottom left; }
+.tmenu::-webkit-scrollbar { display: none; }
+/* top specular band + a soft diagonal streak (decor only; never takes a click or a focus); both fade out well inside the sheet */
+.tmenu::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.09) 18%, rgba(255, 255, 255, 0) 42%),
+    linear-gradient(115deg, rgba(255, 255, 255, 0) 8%, rgba(255, 255, 255, 0.09) 22%, rgba(255, 255, 255, 0) 38%);
+}
 @keyframes tmenu-in {
-  from { opacity: 0; transform: translateY(-6px); }
-}
-.tmenu-above { animation-name: tmenu-in-up; }
-@keyframes tmenu-in-up {
-  from { opacity: 0; transform: translateY(6px); }
+  from { opacity: 0; transform: translateY(0.8em) scale(0.985); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .tmenu { animation: none; }
+  .tmenu, .tmenu-scrim { animation: none; }
 }
-.tmenu-in { display: flex; flex-direction: column; min-height: 0; max-height: inherit; }
-.tmenu-scroll {
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: none;
-  padding: 0.9rem 0.9rem 0.8rem;
-  max-height: inherit;
-  -webkit-overflow-scrolling: touch;
+.tmenu-in { position: relative; display: flex; flex-direction: column; min-height: 0; }
+
+.tmenu-body {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr);
+  column-gap: 2em;
+  padding: 2em 2.4em 2em;
 }
-.tmenu-scroll::-webkit-scrollbar { display: none; }
-.tmenu-sec { padding: 0.2rem 0 0.6rem; }
-.tmenu-sec + .tmenu-sec { border-top: 1px solid rgba(255, 255, 255, 0.09); padding-top: 0.8rem; }
+.tmenu-col { min-width: 0; }
+.tmenu-col + .tmenu-col { position: relative; }
+.tmenu-col + .tmenu-col::before { /* a hairline divider, lit on the left */
+  content: '';
+  position: absolute;
+  top: 0.2em;
+  bottom: 0.2em;
+  left: -1em;
+  width: 1px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.22) 20%, rgba(255, 255, 255, 0.12) 80%, rgba(255, 255, 255, 0));
+}
 .tmenu-h {
-  margin: 0 0.5rem 0.5rem;
+  margin: 0.3em 0 1em;
   font-family: var(--font-ui);
-  font-size: 0.78rem;
-  font-weight: 600;
-  letter-spacing: 0.1em;
+  font-size: 0.95em;
+  font-weight: 700;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--ink3);
+  color: rgba(226, 230, 255, 0.78);
+  line-height: 2.4em; /* the same height as the Close button, so the three headings line up */
+  margin-top: 0;
+  margin-bottom: 0.4em;
 }
-.tmenu-list { display: flex; flex-direction: column; gap: 0.2rem; }
+
+/* ---- language chips: glass pills that wrap (never a long list); selected = a filled, brighter pill with a check ---- */
+.tmenu-chips { display: flex; flex-wrap: wrap; gap: 0.6em; align-content: flex-start; }
+.tmenu-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  box-sizing: border-box;
+  min-height: 2.9em;
+  padding: 0.5em 1.1em;
+  border-radius: 999px;
+  font-size: 1.1em;
+  line-height: 1.1;
+  color: rgba(240, 242, 255, 0.92);
+  white-space: nowrap;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.06) 100%);
+  box-shadow: inset 1px 1px 0 -0.5px rgba(255, 255, 255, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.14), 0 0.15em 0.5em rgba(5, 6, 30, 0.35);
+}
+.tmenu-chip svg { flex: none; }
+.tmenu-chip.on {
+  color: #fff;
+  font-weight: 650;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.5) 0%, rgba(200, 205, 255, 0.28) 55%, rgba(150, 160, 255, 0.3) 100%);
+  box-shadow: inset 1.5px 1.5px 0 -0.5px rgba(255, 255, 255, 0.95), inset 0 0 0 1px rgba(255, 255, 255, 0.5), inset 0 -0.5em 0.8em -0.5em rgba(90, 100, 230, 0.55), 0 0.2em 0.9em rgba(110, 120, 255, 0.45);
+  text-shadow: 0 1px 2px rgba(20, 20, 80, 0.45);
+}
+
+.tmenu-note { margin: 1.1em 0.2em 0; font-size: 0.95em; line-height: 1.5; color: rgba(226, 230, 255, 0.7); }
+.tmenu-link { display: inline; padding: 0.2em 0.5em; border-radius: 0.5em; color: #cfe0ff; text-decoration: underline; }
+
+/* ---- options: a 2-column grid of big glass tiles; Rate is one full-width row of three icon buttons ---- */
+.tmenu-opts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.7em; align-content: start; }
 .tmenu-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
-  width: 100%;
+  gap: 0.6em;
   box-sizing: border-box;
-  min-height: 3.2rem;
-  padding: 0.6rem 1rem;
-  border-radius: 0.9rem;
-  font-size: 1.05rem;
-  text-align: left;
-  color: var(--ink1);
-}
-.tmenu-row svg { flex: none; opacity: 0.85; }
-.tmenu-row.on { color: var(--ink); font-weight: 600; }
-.tmenu-row.on svg { color: var(--accent, #7fd3e6); opacity: 1; }
-.tmenu-row:hover,
-.tmenu-row.is-focused,
-.tmenu-rate:hover,
-.tmenu-rate.is-focused { background: rgba(255, 255, 255, 0.18); color: var(--ink); }
-.tmenu-row.is-focused,
-.tmenu-rate.is-focused { box-shadow: 0 0 0 3px var(--ink); }
-.tmenu-row.danger { color: #ff8f8f; }
-.tmenu-close { justify-content: center; margin-top: 0.3rem; background: rgba(255, 255, 255, 0.07); }
-.tmenu-rates { display: flex; gap: 0.4rem; margin: 0.2rem 0; }
-.tmenu-rate {
-  flex: 1 1 0;
   min-width: 0;
+  min-height: 4.3em;
+  padding: 0.6em 1em 0.6em 1.1em;
+  border-radius: 1.3em;
+  font-size: 1.05em;
+  line-height: 1.15;
+  text-align: left;
+  color: rgba(240, 242, 255, 0.94);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.06) 100%);
+  box-shadow: inset 1.5px 1.5px 0 -0.5px rgba(255, 255, 255, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.13), 0 0.2em 0.7em rgba(5, 6, 30, 0.35);
+}
+.tmenu-row > span { min-width: 0; }
+.tmenu-row svg { flex: none; opacity: 0.9; }
+.tmenu-row.on { color: #fff; font-weight: 650; background: linear-gradient(180deg, rgba(255, 255, 255, 0.34) 0%, rgba(170, 180, 255, 0.2) 100%); box-shadow: inset 1.5px 1.5px 0 -0.5px rgba(255, 255, 255, 0.9), inset 0 0 0 1px rgba(255, 255, 255, 0.4), 0 0.2em 0.9em rgba(110, 120, 255, 0.4); }
+.tmenu-row.on svg { color: #bfe9ff; opacity: 1; }
+.tmenu-row.danger { color: #ffb4b4; }
+.tmenu-rates {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 0.6em;
+}
+.tmenu-rate-h { padding: 0 0.5em 0 0.3em; font-size: 0.95em; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: rgba(226, 230, 255, 0.78); }
+.tmenu-rate {
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.3rem;
-  min-height: 4.4rem;
-  padding: 0.5rem 0.4rem;
-  border-radius: 0.9rem;
-  font-size: 0.85rem;
-  text-align: center;
-  color: var(--ink1);
-  background: rgba(255, 255, 255, 0.05);
+  min-width: 0;
+  min-height: 3.6em;
+  border-radius: 1.3em;
+  color: rgba(240, 242, 255, 0.94);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.06) 100%);
+  box-shadow: inset 1.5px 1.5px 0 -0.5px rgba(255, 255, 255, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.13), 0 0.2em 0.7em rgba(5, 6, 30, 0.35);
 }
-.tmenu-rate.on { color: var(--ink); font-weight: 600; background: rgba(255, 255, 255, 0.14); }
-.tmenu-rate.on svg { color: var(--accent, #7fd3e6); }
-.tmenu-note { margin: 0.5rem 0.6rem 0; line-height: 1.5; }
-.tmenu-link { display: inline; padding: 0.25rem 0.5rem; border-radius: 0.5rem; color: var(--accent, #7fd3e6); text-decoration: underline; }
-.tmenu-link.is-focused { background: rgba(255, 255, 255, 0.18); box-shadow: 0 0 0 3px var(--ink); }
-:root[data-theme='day'] .tmenu { background: rgba(250, 248, 243, 0.94); }
+.tmenu-rate.on { color: #fff; background: linear-gradient(180deg, rgba(255, 255, 255, 0.4) 0%, rgba(170, 180, 255, 0.24) 100%); box-shadow: inset 1.5px 1.5px 0 -0.5px rgba(255, 255, 255, 0.9), inset 0 0 0 1px rgba(255, 255, 255, 0.45), 0 0.2em 0.9em rgba(110, 120, 255, 0.45); }
+.tmenu-rate.on svg { color: #bfe9ff; }
 
-/* phones: the same anchored popover, a little narrower; the safe inset is 12 px */
-@media (max-width: 560px) { .tmenu { --tmenu-w: 22rem; } }
+/* ---- Close: a small round glass button in the corner ---- */
+.tmenu-x {
+  position: absolute;
+  z-index: 1;
+  top: 1.7em;
+  right: 2em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.4em;
+  height: 2.4em;
+  border-radius: 50%;
+  color: #fff;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.3) 0%, rgba(255, 255, 255, 0.1) 100%);
+  box-shadow: inset 1.5px 1.5px 0 -0.5px rgba(255, 255, 255, 0.8), inset 0 0 0 1px rgba(255, 255, 255, 0.28), 0 0.2em 0.8em rgba(5, 6, 30, 0.4);
+}
 
-/* flat materials: Fire TV / Tizen (layout-tv), html.glass-lite, reduced transparency, no backdrop-filter support */
-html.glass-lite .tmenu,
-html.layout-tv .tmenu {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  background: #1b1e27;
+/* ---- focus (D-pad / keyboard): a solid white ring + a small lift (transform only) ---- */
+.tmenu-chip:hover, .tmenu-row:hover, .tmenu-rate:hover, .tmenu-x:hover { background: linear-gradient(180deg, rgba(255, 255, 255, 0.36) 0%, rgba(255, 255, 255, 0.16) 100%); color: #fff; }
+.tmenu-chip.is-focused,
+.tmenu-row.is-focused,
+.tmenu-rate.is-focused,
+.tmenu-x.is-focused {
+  color: #14163a;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(226, 230, 255, 0.94) 100%);
+  box-shadow: 0 0 0 0.18em rgba(255, 255, 255, 0.95), 0 0 1.6em rgba(190, 200, 255, 0.7);
+  text-shadow: none;
+  transform: scale(1.04);
+  position: relative;
+  z-index: 2;
+}
+.tmenu-row.is-focused svg, .tmenu-rate.is-focused svg, .tmenu-chip.is-focused svg { color: #14163a; opacity: 1; }
+.tmenu-row.danger.is-focused { color: #b00020; }
+.tmenu-link.is-focused { background: rgba(255, 255, 255, 0.9); color: #14163a; box-shadow: 0 0 0 0.15em #fff; }
+
+/* ---- full glass (every device that is not glass-lite): lighter body + ONE backdrop blur on this popover ---- */
+html:not(.glass-lite) .tmenu {
+  background:
+    radial-gradient(70% 90% at 0% 0%, rgba(165, 140, 255, 0.3) 0%, rgba(165, 140, 255, 0) 62%),
+    radial-gradient(70% 90% at 100% 100%, rgba(70, 140, 255, 0.26) 0%, rgba(70, 140, 255, 0) 62%),
+    linear-gradient(145deg, rgba(60, 64, 130, 0.52) 0%, rgba(34, 38, 92, 0.5) 52%, rgba(24, 30, 78, 0.58) 100%);
+  -webkit-backdrop-filter: blur(22px) saturate(1.7) brightness(1.05);
+  backdrop-filter: blur(22px) saturate(1.7) brightness(1.05);
 }
 @media (prefers-reduced-transparency: reduce) {
-  .tmenu { -webkit-backdrop-filter: none; backdrop-filter: none; background: #1b1e27; }
+  .tmenu { -webkit-backdrop-filter: none; backdrop-filter: none; background: linear-gradient(145deg, #3a3e80 0%, #222660 55%, #181e4e 100%); }
 }
-:root[data-theme='day'].glass-lite .tmenu,
-:root[data-theme='day'].layout-tv .tmenu { background: #f4f1ea; }
+:root[data-theme='day'] .tmenu { color: #14163a; }
 
-/* 10-foot: bigger type and targets for 3 m viewing; the popover is wider (placeMenu keeps it inside the 6 % / 5 % safe area) */
-html.layout-tv .tmenu { --tmenu-w: 38rem; border-radius: 1.6rem; }
-html.layout-tv .tmenu-scroll { padding: 1.3rem 1.3rem 1.1rem; }
-html.layout-tv .tmenu-h { font-size: 1rem; margin-bottom: 0.7rem; }
-html.layout-tv .tmenu-row { min-height: 4.2rem; font-size: 1.35rem; padding: 0.7rem 1.3rem; }
-html.layout-tv .tmenu-rate { min-height: 5.6rem; font-size: 1.1rem; }
-html.layout-tv .tmenu-note { font-size: 1.05rem; }
+/* ---- phones: one column stack, compact; scrolls only if the viewport is truly too small ---- */
+@media (max-width: 700px) {
+  .tmenu-scrim { padding: 12px; }
+  .tmenu { --tm-base: 13px; width: 100%; border-radius: 1.8em; }
+  .tmenu-body { grid-template-columns: minmax(0, 1fr); row-gap: 0.9em; padding: 1.2em 1.1em 1.3em; }
+  .tmenu-col + .tmenu-col::before { display: none; }
+  .tmenu-h { line-height: 1.6em; margin-bottom: 0.3em; }
+  .tmenu-x { top: 0.9em; right: 1em; }
+  .tmenu-chips { gap: 0.45em; }
+  .tmenu-chip { min-height: 2.5em; padding: 0.35em 0.85em; font-size: 1em; }
+  .tmenu-opts { gap: 0.5em; }
+  .tmenu-row { min-height: 3.3em; padding: 0.4em 0.8em; font-size: 1em; }
+  .tmenu-rate { min-height: 2.9em; }
+  .tmenu-note { margin-top: 0.6em; }
+}
