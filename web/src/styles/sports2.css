@@ -9,9 +9,9 @@
 /* clickable players in game pages and league leaders */
 .gp-perf.link, .gp-box-row.link { cursor: pointer; transition: background .15s, transform .15s; border-radius: 14px; }
 .gp-perf.link:hover, .gp-box-row.link:hover { background: rgba(255,255,255,.09); }
-.gp-perf.link[data-focused="true"], .gp-box-row.link[data-focused="true"], .lg-leader-top[data-focused="true"], .lg-leader-rest li[data-focused="true"] { outline: 2px solid var(--focus, #fff); outline-offset: -2px; background: rgba(255,255,255,.12); }
-.lg-leader-top, .lg-leader-rest li { cursor: pointer; border-radius: 14px; transition: background .15s; }
-.lg-leader-top:hover, .lg-leader-rest li:hover { background: rgba(255,255,255,.08); }
+.gp-perf.link[data-focused="true"], .gp-box-row.link[data-focused="true"], .lg-leader-rest li[data-focused="true"] { outline: 2px solid var(--focus, #fff); outline-offset: -2px; background: rgba(255,255,255,.12); }
+.lg-leader-rest li { cursor: pointer; border-radius: 14px; transition: background .15s; }
+.lg-leader-rest li:hover { background: rgba(255,255,255,.08); }
 
 /* Formula 1 analytics */
 .f1-title small { text-transform: uppercase; letter-spacing: .14em; opacity: .7; } .f1-title h1 { margin: 4px 0; }
