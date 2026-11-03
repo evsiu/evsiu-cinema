@@ -138,7 +138,9 @@ export class ProgressService {
       const meta = this.metaFor(it, it.SeriesId ? series.get(it.SeriesId) : undefined);
       if (!meta || !it.Id) continue;
       const ud = it.UserData;
-      const at = Date.parse(ud?.LastPlayedDate ?? '') || 0;
+      // a title marked watched in Jellyfin (or imported by Trakt / another tool) often has no LastPlayedDate: it still counts.
+      // Timestamp 1 = "older than any real report", so a genuine later event always wins but the watched state is never lost.
+      const at = Date.parse(ud?.LastPlayedDate ?? '') || (ud?.Played ? 1 : 0);
       if (!at) continue;
       const pos = secs(ud?.PlaybackPositionTicks);
       if (pos > 0) evs.push({ ...this.ev(meta, at, 'jellyfin'), positionSec: pos, itemId: it.Id });

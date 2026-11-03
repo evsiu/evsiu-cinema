@@ -835,6 +835,19 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     registerJanitorRoutes(app, jan, { adminSession: r5.adminSession, ip, limit: r5.limit });
     app.decorate('janitor', jan);
     const j = jan;
+    // watched state / resume points are copied from Jellyfin into the ledger every 20 min for every profile (not only at login):
+    // whatever is removed from the NAS afterwards (Maintainerr, the janitor, a wipe) has already been saved, and is written back on re-import
+    if (process.env.NODE_ENV !== 'test' && cfg.jellyfinApiKey) {
+      const key = cfg.jellyfinApiKey;
+      const syncAll = async () => {
+        try {
+          for (const u of await cat.jf.listUsers()) if (u.Id) await cat.progress.importFromJellyfin(u.Id, key, true);
+        } catch (e) { app.log.warn(`ledger sync from Jellyfin failed: ${(e as Error).message}`); }
+      };
+      let syncTimer: NodeJS.Timeout | undefined;
+      app.addHook('onReady', async () => { setTimeout(() => void syncAll(), 45_000).unref(); syncTimer = setInterval(() => void syncAll(), 20 * 60_000); syncTimer.unref(); });
+      app.addHook('onClose', async () => { if (syncTimer) clearInterval(syncTimer); });
+    }
     if (process.env.NODE_ENV !== 'test') app.addHook('onReady', async () => j.start());
     app.addHook('onClose', async () => j.stop());
     // one rolling-24h indexer budget for every spender (indexer-budget.ts), persisted in the state DB
