@@ -189,7 +189,8 @@ export function dropIncompleteTail(text: string, now = Date.now()): string {
 const AD_SEGMENT = /[_/%](?:5F)?ad(?:%2F|\/)\d{3,4}p|\/ads?\//i;
 
 /** insert `#EXT-X-EVSIU-AD` before every segment `isAd(absoluteUrl, index)` says is an ad */
-export function tagSegments(text: string, base: string, isAd: (abs: string, idx: number) => boolean): string {
+/** `isAd` may return attributes (`OFFSET=2.400,END=5.000`: the splice lies that many seconds into the segment) instead of true */
+export function tagSegments(text: string, base: string, isAd: (abs: string, idx: number) => boolean | string): string {
   const lines = text.split(/\r?\n/);
   const out: string[] = [];
   let pending: string[] = [];
@@ -200,7 +201,8 @@ export function tagSegments(text: string, base: string, isAd: (abs: string, idx:
     if (line && !line.startsWith('#')) {
       let abs = line;
       try { abs = new URL(line, base).toString(); } catch { /* keep as is */ }
-      if (isAd(abs, idx++)) { any = true; out.push('#EXT-X-EVSIU-AD', ...pending); } else out.push(...pending);
+      const ad = isAd(abs, idx++);
+      if (ad) { any = true; out.push(typeof ad === 'string' && ad ? `#EXT-X-EVSIU-AD:${ad}` : '#EXT-X-EVSIU-AD', ...pending); } else out.push(...pending);
       pending = [];
       out.push(line);
     } else if (line.startsWith('#EXTINF')) {

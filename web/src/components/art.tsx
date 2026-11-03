@@ -5,12 +5,14 @@ import type { ImageRef } from '../../../shared/types';
 import { hash, imageUrl } from '../art/procedural';
 import { currentCaps } from '../quality/detect';
 import { measureWidth } from '../art/sizes';
-import { decodedLru, imageQueue, scrollGate, startScrollWatch, syncQueueToLayout } from '../art/loader';
+import { decodedLru, imageQueue, scrollGate, startRowPrefetch, startScrollWatch, syncQueueToLayout } from '../art/loader';
 import { watch } from '../art/observe';
 import { blurhashColor } from '../art/placeholder';
 import { artPriority } from '../art/priority';
 
 startScrollWatch();
+// the row below / above a D-pad focus move is warmed in the cache (priority 3): sized as its own cards will ask, from the placeholder cards' final size
+startRowPrefetch((url, row) => sizedUrl(url, measureWidth(row.querySelector<HTMLElement>('.card-art'), 220)));
 
 const hashCache = new Map<string, string>();
 /** soft blurred stand-ins are drawn when the page is idle (never while it is being flung past), a few per slice: a canvas + PNG encode per card on the scroll path was main-thread time a TV cannot spare */

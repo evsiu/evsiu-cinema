@@ -771,6 +771,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     };
     v.addEventListener('error', onError);
     if (useAvPlay) {
+      // AVPlay plays the file as it is: start on the title's audio language / track (what the BFF chose), not the container's first track
+      const want = session.audioTracks.find((a) => a.index === audio);
+      (v as unknown as AvPlayElement).preferAudio({ lang: want?.language, ordinal: want ? session.audioTracks.indexOf(want) : undefined });
       v.src = new URL(session.url, location.href).href;
       v.addEventListener('loadedmetadata', start, { once: true });
     } else if (needsHlsJs(v, session.protocol)) {
@@ -1764,6 +1767,12 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   // (the relay tags stitched-in ads, and CUE-OUT-CONT carries on every ad segment). Both cut exactly at the segment edge.
   const cueOn = useRef<null | 'tag' | 'frag'>(null);
   const cueTimer = useRef<ReturnType<typeof setTimeout>>();
+  const cueStart = useRef<ReturnType<typeof setTimeout>>(); // the wait until a splice that lies inside the segment
+  /** the break ends `sec` into the segment that is playing now (a splice-out placed by PTS) */
+  const cueEndAt = (sec: number) => {
+    clearTimeout(cueTimer.current);
+    cueTimer.current = setTimeout(() => { cueOn.current = null; setAdStop(true); }, Math.max(0, sec) * 1000);
+  };
   onCue.current = (tags) => {
     if (!adsOn || !settings.adsOverLive || !session.live) return;
     const c = cueFromTags(tags);
@@ -1773,13 +1782,21 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       if (!inAd) return;
       cueOn.current = c.ad || c.cont ? 'frag' : 'tag';
       clearTimeout(cueTimer.current);
-      cueTimer.current = setTimeout(() => setAdStop(true), ((typeof c.out === 'number' ? c.out : 300) + 4) * 1000);
-      setAdUntil(typeof c.out === 'number' ? Date.now() + c.out * 1000 : undefined);
-      void startBreak('live', 0, () => cueOn.current !== null);
+      cueTimer.current = setTimeout(() => setAdStop(true), ((typeof c.out === 'number' ? c.out : 300) + 4 + Math.min(c.startOffset ?? 0, 30)) * 1000);
+      // splice-accurate: when the SCTE-35 splice lies inside this segment, the cover waits for that moment (the picture is only
+      // covered from the splice, not from the segment start); with no timing in the stream it starts now, as before
+      const lead = Math.min(c.startOffset ?? 0, 30) * 1000;
+      setAdUntil(typeof c.out === 'number' ? Date.now() + lead + c.out * 1000 : undefined);
+      clearTimeout(cueStart.current);
+      const go = () => { if (cueOn.current !== null) void startBreak('live', 0, () => cueOn.current !== null); };
+      if (lead > 50) cueStart.current = setTimeout(go, lead); else go();
+      if (c.endOffset !== undefined) cueEndAt(c.endOffset);
       return;
     }
     if (c.ad || c.cont) cueOn.current = 'frag';
+    if (c.endOffset !== undefined && inAd) { cueEndAt(c.endOffset); return; }
     if (c.inn || (cueOn.current === 'frag' && !inAd)) {
+      clearTimeout(cueStart.current);
       cueOn.current = null;
       clearTimeout(cueTimer.current);
       setAdStop(true);
@@ -1915,6 +1932,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     setAudio(index);
     const picked = session.audioTracks.find((a) => a.index === index);
     if (picked?.language && lang3(picked.language) !== 'und') rememberLang({ audioLang: lang2(picked.language) });
+    // Samsung AVPlay: the file's own audio tracks switch in place (no new stream, no re-buffer); a stream that cannot falls through to the restart below
+    if (useAvPlay && (video.current as unknown) instanceof AvPlayElement && (video.current as unknown as AvPlayElement).selectAudio({ lang: picked?.language, ordinal: picked ? session.audioTracks.indexOf(picked) : undefined })) return;
     const h = hls.current;
     if (h && h.audioTracks.length > 1) {
       // nextAudioTrack = the smooth switch: the new language is fetched at the playback position and the old audio is only

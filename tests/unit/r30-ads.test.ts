@@ -54,3 +54,15 @@ describe('ads folder', () => {
     expect(parseRange(undefined, 100)).toBeUndefined();
   });
 });
+
+describe('cueFromTags splice timing', () => {
+  it('reads the relay offsets and a DATERANGE start inside its segment', async () => {
+    const { cueFromTags } = await import('../../web/src/player/ads');
+    expect(cueFromTags([['EXT-X-EVSIU-AD', 'OFFSET=2.500,END=4']])).toMatchObject({ ad: true, startOffset: 2.5, endOffset: 4 });
+    expect(cueFromTags([['EXT-X-EVSIU-AD', '']])).toEqual({ ad: true });
+    const c = cueFromTags([['EXT-X-PROGRAM-DATE-TIME', '2026-01-01T10:00:00.000Z'], ['EXT-X-DATERANGE', 'ID="x",START-DATE="2026-01-01T10:00:03.500Z",DURATION=30,SCTE35-OUT=0xFC30']]);
+    expect(c.out).toBe(30);
+    expect(c.startOffset).toBeCloseTo(3.5, 3);
+    expect(cueFromTags([['EXT-X-DATERANGE', 'ID="x",START-DATE="2026-01-01T10:00:03Z",DURATION=30,SCTE35-OUT=0xFC30']]).startOffset).toBeUndefined();
+  });
+});

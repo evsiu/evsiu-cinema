@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Ajv from 'ajv';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { StatusResponse } from '../../shared/api';
 import type { TitleDetail } from '../../shared/types';
 import { buildApp } from '../../server/src/app';
@@ -79,6 +79,11 @@ const st = {
   movies: [] as { id: number; title: string; tmdbId: number; monitored: boolean; hasFile: boolean }[],
   radarrQueue: [] as { id: number; movieId: number }[],
 };
+/** list requests left before the freshly added series' episode list shows up (see the series POST) */
+let refreshPolls = 0;
+const fillEpisodes = () => {
+  for (const n of [1, 2]) for (let e = 1; e <= 6; e++) st.episodes.push({ id: 5000 + n * 100 + e, seriesId: 41, seasonNumber: n, episodeNumber: e, title: `Tide ${n}.${e}`, monitored: false, hasFile: n === 1 && e <= 3, airDateUtc: '2025-01-01T00:00:00Z' });
+};
 const LOOKUP = { title: 'Low Tide', tvdbId: 990101, tmdbId: 900101, year: 2024, seasons: [{ seasonNumber: 1, monitored: true }, { seasonNumber: 2, monitored: true }], images: [], titleSlug: 'low-tide', monitored: false };
 const statsFor = (id: number) => {
   const eps = st.episodes.filter((e) => e.seriesId === id);
@@ -113,14 +118,18 @@ async function startArr() {
   arr.post<{ Body: { tvdbId: number; seasons?: { seasonNumber: number; monitored: boolean }[] } }>('/sonarr/api/v3/series', async (req, reply) => {
     const s = { id: 41, title: 'Low Tide', tvdbId: req.body.tvdbId, tmdbId: 900101, monitored: true, seasons: req.body.seasons ?? [] };
     st.series.push(s);
-    // Sonarr fills the episode list from its refresh a moment later; addOptions.monitor 'none' → nothing monitored
-    setTimeout(() => {
-      for (const n of [1, 2]) for (let e = 1; e <= 6; e++) st.episodes.push({ id: 5000 + n * 100 + e, seriesId: 41, seasonNumber: n, episodeNumber: e, title: `Tide ${n}.${e}`, monitored: false, hasFile: n === 1 && e <= 3, airDateUtc: '2025-01-01T00:00:00Z' });
-    }, 300);
+    // Sonarr fills the episode list from its refresh a moment later: the first list request after the add still sees none (the client
+    // must retry), the next sees them. Counted in requests, not milliseconds, so a busy machine cannot make the fill late or early.
+    refreshPolls = 2;
     return reply.code(201).send(send('sonarr', ref('sonarr', 'SeriesResource'), s));
   });
   arr.get('/sonarr/api/v3/episode', async (req) => {
     const q = new URL(req.url, 'http://x').searchParams;
+    if (refreshPolls > 0) {
+      refreshPolls--;
+      if (refreshPolls === 0) fillEpisodes();
+      else return send('sonarr', arrOf('sonarr', 'EpisodeResource'), []);
+    }
     return send('sonarr', arrOf('sonarr', 'EpisodeResource'), st.episodes.filter((e) => String(e.seriesId) === q.get('seriesId') && (!q.get('seasonNumber') || String(e.seasonNumber) === q.get('seasonNumber'))));
   });
   arr.put<{ Body: { episodeIds: number[]; monitored: boolean } }>('/sonarr/api/v3/episode/monitor', async (req, reply) => {
@@ -250,7 +259,8 @@ describe('one episode at a time (Sonarr)', () => {
     const a = arrCalls.length;
     const r = await app.inject({ method: 'POST', url: '/api/prewarm', headers: H(), payload: { titleId: 'tmdb-tv-900101', reason: 'next-episode', episodeId: 'tmdbep-900101-2-4' } });
     expect(r.json().result).toBe('sent');
-    await new Promise((res) => setTimeout(res, 200));
+    // the pre-warm works in the background: wait for its monitor call (bounded), not a fixed 200 ms
+    await vi.waitFor(() => expect(arrCalls.slice(a).some((c) => c.method === 'PUT')).toBe(true), { timeout: 10_000, interval: 10 });
     expect(seerrPosts(fakes.calls.slice(n))).toEqual([]);
     expect(arrCalls.slice(a).filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([{ episodeIds: [5204], monitored: true }]);
     // without an episode a show is never pre-warmed (no season grabs)

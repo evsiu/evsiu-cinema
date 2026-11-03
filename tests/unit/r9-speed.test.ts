@@ -1,6 +1,6 @@
 // Round 9 · server-speed building blocks: deadlines, circuit breaker, in-flight dedupe, SWR snapshots, the planner's
 // prefetch (no category waterfall) and deadline (a cold page is bounded), SWR seeding for persisted caches.
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CircuitBreaker, CircuitOpenError, Inflight, Snapshots, withTimeout } from '../../server/src/speed';
 import { planHome, type CatalogBackend, type DiscoverQuery } from '../../shared/catalog/plan';
 import type { Candidate } from '../../shared/catalog/merge';
@@ -92,7 +92,8 @@ describe('Snapshots', () => {
     let n = 0;
     const s = new Snapshots<number>(async () => ({ value: ++n, partial: n < 3 }), { freshMs: 10_000, maxStaleMs: 60_000, retryMs: 5, retries: 5 });
     expect((await s.get('k')).partial).toBe(true);
-    await wait(60);
+    // the retries run on a 5 ms timer: wait for them (bounded) rather than a fixed 60 ms a busy machine can overrun
+    await vi.waitFor(() => expect(n).toBeGreaterThanOrEqual(3), { timeout: 5000, interval: 10 });
     const r = await s.get('k');
     expect([r.value, r.partial, r.from]).toEqual([3, false, 'fresh']);
     s.stop();
@@ -126,23 +127,34 @@ describe('planner: prefetch and deadline', () => {
     netflix: async () => null,
   });
 
+  // virtual time (fake timers): the assertions are about how the planner schedules calls, not about how fast this machine is
+  afterEach(() => { vi.useRealTimers(); });
+
   it('every list starts at once (the category rows no longer wait for each other)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     const log: { start: number; q: DiscoverQuery }[] = [];
     const t0 = Date.now();
-    await planHome(backend(() => 40, log), providers, { now: new Date('2026-10-17T00:00:00Z'), concurrency: 64 });
-    const elapsed = Date.now() - t0;
+    let doneAt = -1;
+    const run = planHome(backend(() => 40, log), providers, { now: new Date('2026-10-17T00:00:00Z'), concurrency: 64 }).then(() => { doneAt = Date.now(); });
+    await vi.advanceTimersByTimeAsync(5000);
+    await run;
     expect(log.length).toBeGreaterThan(20);
-    // 40 ms per call: a serial category waterfall would take ≥ 20 × 40 ms
-    expect(elapsed).toBeLessThan(400);
+    // 40 ms per call: a serial category waterfall would take >= 20 x 40 ms = 800 virtual ms; started together it is a handful of rounds
+    expect(doneAt - t0).toBeLessThan(400);
     expect(Math.max(...log.map((l) => l.start)) - t0).toBeLessThan(100);
   });
 
   it('past the deadline, missing lists count as empty and onPartial fires; the page still has its fast rows', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     const log: { start: number; q: DiscoverQuery }[] = [];
     let partial = 0;
     const t0 = Date.now();
-    const rows = await planHome(backend((q) => (q.genres ? 2000 : 20), log), providers, { now: new Date('2026-10-17T00:00:00Z'), concurrency: 64, deadline: Date.now() + 150, onPartial: () => partial++ });
-    expect(Date.now() - t0).toBeLessThan(600);
+    let doneAt = -1;
+    const run = planHome(backend((q) => (q.genres ? 2000 : 20), log), providers, { now: new Date('2026-10-17T00:00:00Z'), concurrency: 64, deadline: Date.now() + 150, onPartial: () => partial++ })
+      .then((r) => { doneAt = Date.now(); return r; });
+    await vi.advanceTimersByTimeAsync(5000);
+    const rows = await run;
+    expect(doneAt - t0).toBeLessThan(600); // the 2000 ms genre lists did not hold the page
     expect(partial).toBe(1);
     expect(rows.some((r) => r.id === 'top10-all')).toBe(true);
     expect(rows.some((r) => r.id.startsWith('cat-') && r.id !== 'cat-international')).toBe(false);

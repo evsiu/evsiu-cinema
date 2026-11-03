@@ -3,6 +3,7 @@
 import { LoadQueue } from './loadQueue';
 import { ScrollGate } from './scrollGate';
 import { DecodedLru } from './lru';
+import { RowPrefetcher } from './rowPrefetch';
 
 const doc = typeof document !== 'undefined' ? document : undefined;
 const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
@@ -67,4 +68,35 @@ export function syncQueueToLayout(): void {
     synced = true;
     imageQueue.setMax(6);
   }
+}
+
+let rowStarted = false;
+/** D-pad / keyboard focus moves prefetch the next row's pictures (art/rowPrefetch.ts): bounded, priority 3, held with the scroll gate */
+export function startRowPrefetch(sized: (url: string, row: Element) => string): void {
+  if (rowStarted || !doc || typeof window === 'undefined') return;
+  rowStarted = true;
+  const tv = isTvClient();
+  const pf = new RowPrefetcher({
+    queue: imageQueue,
+    maxUrls: tv ? 4 : 8,
+    backlog: tv ? 6 : 12,
+    fast: () => scrollGate.fast || imageQueue.isHeld,
+    size: sized,
+    load: (url, done) => {
+      const im = new Image();
+      im.decoding = 'async';
+      im.onload = im.onerror = () => done();
+      im.src = url;
+    },
+  });
+  let dir: 1 | -1 = 1;
+  window.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown') dir = 1; else if (e.key === 'ArrowUp') dir = -1; }, { capture: true, passive: true });
+  doc.addEventListener('focusin', (e) => {
+    // only a remote / keyboard moves focus this way (touch and mouse have no "next row"); the .kbd class is set by the first arrow key
+    if (!doc.documentElement.classList.contains('kbd')) return;
+    const el = e.target as Element | null;
+    if (!el || !el.closest) return;
+    syncQueueToLayout();
+    pf.focusMoved(el, dir);
+  }, { capture: true, passive: true });
 }

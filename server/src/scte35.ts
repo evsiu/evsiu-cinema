@@ -1,7 +1,15 @@
 // SCTE-35 ad markers carried inside MPEG-TS live segments (PMT stream type 0x86): what cable-style feeds use to say "an ad break
 // starts / ends here" when the playlist itself says nothing. Reads the sections out of one segment and returns the events.
 
-export interface SpliceEvent { kind: 'out' | 'in'; /** announced break length, seconds */ durationSec?: number }
+export interface SpliceEvent {
+  kind: 'out' | 'in';
+  /** announced break length, seconds */ durationSec?: number;
+  /** where in the stream the splice happens: splice_time().pts_time + pts_adjustment, seconds on the 90 kHz clock (33-bit, wraps); absent for "immediate" splices */
+  ptsSec?: number;
+}
+const PTS_MOD = 2 ** 33;
+/** pts_time + pts_adjustment on the 33-bit clock, in seconds */
+export const splicePts = (ptsTime: number, adj: number): number => ((ptsTime + adj) % PTS_MOD) / 90000;
 
 class Bits {
   pos = 0;
@@ -84,11 +92,15 @@ export function parseSpliceInfo(sec: Uint8Array): SpliceEvent[] {
     b.skip(8); // protocol_version
     const encrypted = b.read(1);
     if (encrypted) return ev;
-    b.skip(6 + 33 + 8 + 12);
+    b.skip(6); // encryption_algorithm
+    const adj = b.read(33);
+    b.skip(8 + 12); // cw_index, tier
     const cmdLen = b.read(12);
     const cmdType = b.read(8);
     const cmdStart = b.pos;
-    const spliceTime = () => { if (b.read(1)) b.skip(6 + 33); else b.skip(7); };
+    /** splice_time(): the pts_time in ticks when time_specified_flag is set */
+    const spliceTime = (): number | undefined => { if (b.read(1)) { b.skip(6); return b.read(33); } b.skip(7); return undefined; };
+    let cmdPts: number | undefined;
     if (cmdType === 0x05) {
       b.skip(32); // splice_event_id
       const cancel = b.read(1);
@@ -99,14 +111,14 @@ export function parseSpliceInfo(sec: Uint8Array): SpliceEvent[] {
         const dur = b.read(1);
         const immediate = b.read(1);
         b.skip(4);
-        if (program && !immediate) spliceTime();
+        if (program && !immediate) cmdPts = spliceTime();
         else if (!program) { const n = b.read(8); for (let i = 0; i < n; i++) { b.skip(8); if (!immediate) spliceTime(); } }
         let d: number | undefined;
         if (dur) { b.skip(7); d = b.read(33) / 90000; }
-        ev.push({ kind: out ? 'out' : 'in', ...(d ? { durationSec: d } : {}) });
+        ev.push({ kind: out ? 'out' : 'in', ...(d ? { durationSec: d } : {}), ...(cmdPts !== undefined ? { ptsSec: splicePts(cmdPts, adj) } : {}) });
       }
     } else if (cmdType === 0x06) {
-      spliceTime();
+      cmdPts = spliceTime();
     }
     // descriptor loop after the command (time_signal carries its meaning here; splice_insert may too)
     b.pos = cmdStart + cmdLen * 8;
@@ -133,8 +145,9 @@ export function parseSpliceInfo(sec: Uint8Array): SpliceEvent[] {
           b.skip(8); // upid_type
           b.skip(b.read(8) * 8);
           const type = b.read(8);
-          if (OUT_TYPES.has(type)) ev.push({ kind: 'out', ...(d ? { durationSec: d } : {}) });
-          else if (IN_TYPES.has(type)) ev.push({ kind: 'in' });
+          const at = cmdPts !== undefined ? { ptsSec: splicePts(cmdPts, adj) } : {};
+          if (OUT_TYPES.has(type)) ev.push({ kind: 'out', ...(d ? { durationSec: d } : {}), ...at });
+          else if (IN_TYPES.has(type)) ev.push({ kind: 'in', ...at });
         }
       }
       b.pos = next;
@@ -148,4 +161,39 @@ export function scte35Events(ts: Uint8Array): SpliceEvent[] {
   const out: SpliceEvent[] = [];
   for (const pid of scte35Pids(ts)) for (const s of pidSections(ts, pid)) out.push(...parseSpliceInfo(s));
   return out;
+}
+
+/**
+ * The presentation time (seconds, 90 kHz clock, 33-bit) of the first picture in a TS segment: the PTS of the first PES packet
+ * of a video stream (stream_id 0xE0-0xEF), else of any PES with a PTS. This is the clock SCTE-35 `pts_time` is on, which is
+ * what lets a splice point be placed inside the right segment (and how far into it) instead of at the segment holding the message.
+ */
+export function segmentStartPts(ts: Uint8Array): number | undefined {
+  let any: number | undefined;
+  for (let i = 0; i + 188 <= ts.length; i += 188) {
+    if (ts[i] !== 0x47 || !(ts[i + 1]! & 0x40)) continue; // payload_unit_start only
+    const pid = ((ts[i + 1]! & 0x1f) << 8) | ts[i + 2]!;
+    if (pid === 0 || pid === 0x1fff) continue;
+    const afc = (ts[i + 3]! >> 4) & 3;
+    if (afc === 0 || afc === 2) continue;
+    let o = i + 4;
+    if (afc === 3) o += 1 + ts[i + 4]!;
+    if (o + 14 > i + 188 || ts[o] !== 0 || ts[o + 1] !== 0 || ts[o + 2] !== 1) continue;
+    const sid = ts[o + 3]!;
+    if ((ts[o + 7]! & 0x80) === 0) continue; // no PTS
+    const p = o + 9;
+    const pts = ((ts[p]! >> 1) & 7) * 2 ** 30 + ts[p + 1]! * 2 ** 22 + (ts[p + 2]! >> 1) * 2 ** 15 + ts[p + 3]! * 2 ** 7 + (ts[p + 4]! >> 1);
+    if (sid >= 0xe0 && sid <= 0xef) return pts / 90000;
+    any ??= pts / 90000;
+  }
+  return any;
+}
+
+/** forward distance a -> b on the wrapping 33-bit clock, seconds (b after a = positive, up to half the range; before = negative) */
+export function ptsDelta(a: number, b: number): number {
+  const range = PTS_MOD / 90000;
+  let d = (b - a) % range;
+  if (d > range / 2) d -= range;
+  else if (d < -range / 2) d += range;
+  return d;
 }

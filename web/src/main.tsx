@@ -44,6 +44,7 @@ import './styles/play-dock.css';
 import './glass/boot'; // Liquid Glass: per-element lens + rim (Chromium), frost + rim elsewhere; inert on glass-lite
 
 startDiagnostics();
+import('./nav/railWatch').then((m) => m.installRailWatch()).catch(() => undefined);
 initSpatialNav();
 applyLayout();
 
