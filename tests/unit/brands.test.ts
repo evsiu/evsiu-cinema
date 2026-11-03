@@ -150,3 +150,15 @@ describe('season card rules (Nov 2026)', () => {
     expect(t('2026-11-29')?.live).not.toBe(true);
   });
 });
+
+describe('Black Friday stay-home tile', () => {
+  const bf = (d: string) => seasonTiles(new Date(`${d}T12:00:00-07:00`), {}).find((x) => x.key === 'season-black-friday');
+  it('is live Friday through Cyber Monday (2026-11-27..30) with its collection, and not on Thanksgiving or after', () => {
+    expect(bf('2026-11-26')?.live).not.toBe(true);
+    for (const d of ['2026-11-27', '2026-11-28', '2026-11-29', '2026-11-30']) {
+      expect(bf(d)?.live, d).toBe(true);
+      expect(bf(d)?.collections).toContain('black-friday-stay-home');
+    }
+    expect(bf('2026-12-01')?.live).not.toBe(true);
+  });
+});

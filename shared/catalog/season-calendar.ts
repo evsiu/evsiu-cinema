@@ -9,11 +9,11 @@
 
 export type EventId =
   | 'easter' | 'passover' | 'thanksgiving' | 'mothers-day' | 'fathers-day' | 'memorial-day' | 'labor-day' | 'mlk-day' | 'super-bowl'
-  | 'lunar-new-year' | 'diwali' | 'hanukkah' | 'ramadan' | 'eid-al-adha' | 'holi' | 'olympics' | 'world-cup';
+  | 'lunar-new-year' | 'diwali' | 'hanukkah' | 'ramadan' | 'eid-al-adha' | 'holi' | 'olympics' | 'world-cup' | 'black-friday';
 
 export const EVENT_IDS: readonly EventId[] = [
   'easter', 'passover', 'thanksgiving', 'mothers-day', 'fathers-day', 'memorial-day', 'labor-day', 'mlk-day', 'super-bowl',
-  'lunar-new-year', 'diwali', 'hanukkah', 'ramadan', 'eid-al-adha', 'holi', 'olympics', 'world-cup',
+  'lunar-new-year', 'diwali', 'hanukkah', 'ramadan', 'eid-al-adha', 'holi', 'olympics', 'world-cup', 'black-friday',
 ];
 
 /** days since 1970-01-01 of a calendar date */
@@ -169,6 +169,8 @@ export function eventSpans(id: EventId, y: number): [number, number][] {
     case 'easter': return one(easter(y));
     case 'passover': { const p = passover(y); return [[p, p + 7]]; }
     case 'thanksgiving': return one(nthWeekday(y, 11, 4, 4));
+    // the day after US Thanksgiving (Black Friday) through Cyber Monday: Friday .. Monday, four days
+    case 'black-friday': { const t = nthWeekday(y, 11, 4, 4); return [[t + 1, t + 4]]; }
     case 'mothers-day': return one(nthWeekday(y, 5, 0, 2));
     case 'fathers-day': return one(nthWeekday(y, 6, 0, 3));
     case 'memorial-day': return one(nthWeekday(y, 5, 1, -1));

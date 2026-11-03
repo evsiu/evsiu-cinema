@@ -947,6 +947,7 @@ summer-escapes: The Beach | Mamma Mia! | Cast Away | Jurassic Park | Moana
 summer-family: Finding Nemo | Moana | Lilo & Stitch | The Sandlot
 thanksgiving-feast: Julie & Julia | Ratatouille | Chef | Big Night
 thanksgiving-football: Rudy | Friday Night Lights | The Blind Side | Remember the Titans
+black-friday-stay-home: Home Alone | Elf | Knives Out | The Princess Bride | Back to the Future | Paddington 2 | The Holiday | The Office | Parks and Recreation | Schitt's Creek | Ted Lasso
 thanksgiving-family: Free Birds | Hotel Transylvania | Paddington | The Peanuts Movie | Charlotte's Web
 diwali-classics: 3 Idiots | Dangal | Lagaan: Once Upon a Time in India | Dilwale Dulhania Le Jayenge | Zindagi Na Milegi Dobara
 diwali-series: Sacred Games | Mirzapur | The Family Man | Scam 1992 | Panchayat
