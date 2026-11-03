@@ -107,8 +107,9 @@ class AudioFxTest {
         assertEquals(6f, d.preEq[2].gainDb)
         val n = assertNotNull(AudioFx.plan(false, true))
         assertTrue(n.preEq.isEmpty())
-        assertEquals(-30f, assertNotNull(n.limiter).thresholdDb)
-        assertEquals(10f, n.limiter!!.ratio)
+        val lim = assertNotNull(n.limiter)
+        assertEquals(-30f, lim.thresholdDb)
+        assertEquals(10f, lim.ratio)
     }
 }
 

@@ -1,7 +1,7 @@
 package com.evsiu.cinema.tv
 
 import android.media.audiofx.DynamicsProcessing
-import androidx.annotation.RequiresApi
+import android.annotation.TargetApi
 import com.evsiu.cinema.core.AudioFx
 
 /**
@@ -10,7 +10,7 @@ import com.evsiu.cinema.core.AudioFx
  * themselves live in core/Phone.kt `AudioFx` (tested). Only works on decoded audio: a bitstreamed track never reaches the effect.
  * Any failure (a firmware without the effect, a session that is gone) leaves the audio untouched.
  */
-@RequiresApi(28)
+@TargetApi(28)
 class FxEngine {
     private var dp: DynamicsProcessing? = null
     private var session = 0
