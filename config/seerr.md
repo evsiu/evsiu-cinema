@@ -1,7 +1,7 @@
 # Seerr (Jellyseerr) servers: regular, 4K and an optional 8K
 
 Seerr only knows two kinds of server per service: **regular** and **4K**. evsiu Media maps its two quality lanes onto
-them; Prowlarr, NzbDav and rclone are resolution-agnostic (they move whatever release Radarr/Sonarr pick).
+them; Prowlarr, AltMount and rclone are resolution-agnostic (they move whatever release Radarr/Sonarr pick).
 
 | Lane in the app | Seerr | Radarr / Sonarr instance | Profile (config/recyclarr.yml) | Root folder |
 |---|---|---|---|---|

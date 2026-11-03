@@ -2432,6 +2432,16 @@ export class LiveCatalog {
     return d?.externalIds?.tvdbId ?? undefined;
   }
 
+  /** TMDB-order absolute number of an episode (episodes of earlier seasons + this one; specials have none); only used for anime fallbacks */
+  private async absoluteFor(s: Session, tmdbId: number, season: number, episode: number): Promise<number | undefined> {
+    if (!this.cs || season < 1) return undefined;
+    const d = await this.cache.get(`tmdb:tv:${tmdbId}`, 30 * 60_000, () => this.cs!.tv(tmdbId, s.seerrUserId)).catch(() => null);
+    if (!d?.seasons?.length) return undefined;
+    let before = 0;
+    for (const x of d.seasons) if (x.seasonNumber > 0 && x.seasonNumber < season) before += x.episodeCount ?? 0;
+    return before + episode;
+  }
+
   /** Sonarr's per-episode state for a show ("s:e" → get / searching / importing); null without Sonarr or in time */
   private async episodeStates(s: Session, tmdbId: number): Promise<Map<string, { state: EpisodeState }> | null> {
     // episodes the verification gate holds back read as "Get" (like a ghost: the file is not shown until it is cleared or replaced)
@@ -2516,7 +2526,7 @@ export class LiveCatalog {
     }
     let r;
     try {
-      r = await this.episodes.getEpisode(tvdb, ep.season, ep.episode, lane);
+      r = await this.episodes.getEpisode(tvdb, ep.season, ep.episode, lane, await this.absoluteFor(s, pid.tmdbId, ep.season, ep.episode));
     } catch (e) {
       giveBack();
       const st = (e as { status?: number }).status;
@@ -2542,7 +2552,9 @@ export class LiveCatalog {
       if (it?.Id) return { titleId, availability: { state: 'ready' }, event: { step: 'ready', progress: 1, message: 'Ready' }, jellyfinId: seriesId };
     }
     const tvdb = await this.tvdbFor(s, ep.tmdb);
-    const got = tvdb && this.episodes.enabled ? (await this.episodes.episodeStates(tvdb, lane).catch(() => null))?.get(`${ep.season}:${ep.episode}`) : undefined;
+    const states = tvdb && this.episodes.enabled ? await this.episodes.episodeStates(tvdb, lane).catch(() => null) : null;
+    // anime: TMDB's season/episode may not exist in Sonarr (TVDB order); the absolute number finds it
+    const got = states?.get(`${ep.season}:${ep.episode}`) ?? (states && [...states.keys()].some((k) => k.startsWith('abs:')) ? states.get(`abs:${await this.absoluteFor(s, ep.tmdb, ep.season, ep.episode)}`) : undefined);
     const st = got?.state;
     // sitting in Searching while the page polls: search this one episode again (rate limited, Usenet only)
     if (st === 'searching' && got && lane === 'now') this.onNoRelease?.();
