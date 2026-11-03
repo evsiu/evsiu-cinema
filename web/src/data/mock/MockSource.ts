@@ -956,11 +956,14 @@ export class MockSource implements CinemaSource {
       const into = live.now ? (Date.now() - Date.parse(live.now.start)) / 1000 : 0;
       startSec = into % (REEL_SEC - 1);
     }
+    // test hook (e2e): a live channel plays the HLS reel from its start, so a playlist the test marks with ad cues reaches the player's break engine
+    let liveHls = false;
+    try { liveHls = !!live && localStorage.getItem('evsiu.mockLiveHls') === '1'; } catch { /* no storage */ }
     const title = t ? t.title : ev ? ev.title : live ? `${live.number} · ${live.name}` : rec!.title;
     const subtitle = t ? (extra === 'trailer' ? 'Official Trailer' : extra ? `Extra · ${extra}` : undefined) : ev ? ev.league : live ? live.now?.title ?? 'Live' : `Recorded ${new Date(rec!.start).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })} · ${rec!.channelName}`;
     return {
-      itemId: `${id}:${extra ?? 'live'}`, titleId: id, playSessionId: `mock-${Date.now()}`, mediaSourceId: 'ms-adhoc', url: REEL, protocol: 'direct',
-      startSec, durationSec: REEL_SEC, title, subtitle, segments: [], chapters: [], audioTracks: [{ index: 1, label: 'English · Stereo', language: 'en', isDefault: true }],
+      itemId: `${id}:${extra ?? 'live'}`, titleId: id, playSessionId: `mock-${Date.now()}`, mediaSourceId: 'ms-adhoc', url: liveHls ? HLS_URL : REEL, protocol: liveHls ? 'hls' : 'direct',
+      startSec: liveHls ? 0 : startSec, durationSec: REEL_SEC, title, subtitle, segments: [], chapters: [], audioTracks: [{ index: 1, label: 'English · Stereo', language: 'en', isDefault: true }],
       subtitleTracks: [{ index: 3, label: 'English', language: 'en', url: vttEn }], trickplay: { urlTemplate: trickSprite, width: 160, height: 90, tileCols: 10, tileRows: 6, intervalSec: 1, count: 60 },
       quality: 'Direct Play · test reel', ephemeral: true, live, ...(extra === 'trailer' ? { preview: true } : {}),
     };

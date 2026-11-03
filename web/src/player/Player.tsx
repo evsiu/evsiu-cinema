@@ -5,6 +5,7 @@ import { bestAudio, type AudioRendition } from './audioPick';
 import { AdSampler, loadGeo, saveGeo, type AdGeo } from './adCover';
 import { AdMemory, breakTick, planBreaks, suggestEveryMin } from '../../../shared/ad-breaks';
 import { adSpans, spanAt, type AdSpan } from '../../../shared/ad-spans';
+import { isSportsLive } from '../../../shared/sports-ads';
 import { effectivePrefs, ORIGINAL_AUDIO, withTitlePref } from '../../../shared/title-prefs';
 import { lang2, lang3 } from '../../../shared/quality/audio';
 import type Hls from 'hls.js';
@@ -1641,7 +1642,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   // A live channel: ONLY the channel's own breaks, read from the tags the channel (or the relay) puts in its playlist. The cover starts
   // when the playhead reaches the break and ends when it leaves it; in between your ads play back to back. No ad on tune-in, none by the
   // clock: a channel that marks no breaks (CNN's restreams carry nothing) gets no ads, because nothing would line up with its real breaks.
-  type Brk = { kind: 'pre' | 'mid' | 'live'; id: number };
+  type Brk = { kind: 'pre' | 'mid' | 'live'; id: number; /** a live break's announced length when it began (s) */ announcedSec?: number };
   const [adBreak, setAdBreak] = useState<Brk | null>(null);
   const [adStop, setAdStop] = useState(false);
   const [adUntil, setAdUntil] = useState<number | undefined>(undefined); // a live break's announced end (epoch ms), when the channel says how long it runs
@@ -1681,7 +1682,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         markIntent();
         v?.pause();
       }
-      setAdBreak({ kind, id: ++breakSeq.current });
+      const left = span?.announcedEnd !== undefined && v ? Math.max(0, span.announcedEnd - v.currentTime) : undefined;
+      setAdBreak({ kind, id: ++breakSeq.current, ...(left !== undefined ? { announcedSec: left } : {}) });
       if (kind === 'live' && sampler.current) {
         // the channel's own ad window: start where it was last time (only a window two measurements agreed on is remembered), then look at the
         // picture again every few seconds for the length of the break and settle into it (ads change, the window does not)
@@ -2242,7 +2244,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       )}
 
       {session.live?.game && !adBreak && !useAvPlay && <PlayerVenue game={session.live.game} />}
-      {adBreak && <AdBreak key={adBreak.id} ads={adList.current ?? []} endless={adBreak.kind === 'live'} skippable={adBreak.kind !== 'live'} stop={adStop} until={adUntil} kind={adBreak.kind} onEnd={endBreak} onDone={() => dropBreak(adBreak.id)} geo={adGeo} main={video.current} />}
+      {adBreak && <AdBreak key={adBreak.id} ads={adList.current ?? []} endless={adBreak.kind === 'live'} skippable={adBreak.kind !== 'live'} stop={adStop} until={adUntil} kind={adBreak.kind} onEnd={endBreak} onDone={() => dropBreak(adBreak.id)} geo={adGeo} main={video.current} sports={adBreak.kind === 'live' && isSportsLive(session.live)} announcedSec={adBreak.announcedSec} />}
       {!shown && !useAvPlay && !resumePrompt && !holdPaused && !freeze && !adBreak && (
         <div className="vp-loading" aria-hidden="true"><GlassLoader size={72} label="Starting" /></div>
       )}
