@@ -5,55 +5,64 @@ import type { ImageRef } from '../../../shared/types';
 import { hash, imageUrl } from '../art/procedural';
 import { currentCaps } from '../quality/detect';
 import { measureWidth } from '../art/sizes';
+import { decodedLru, imageQueue, scrollGate, startScrollWatch, syncQueueToLayout } from '../art/loader';
+import { watch } from '../art/observe';
+import { blurhashColor } from '../art/placeholder';
+import { artPriority } from '../art/priority';
 
-/** parallel image downloads: a TV's decoder/network is easily flooded (6); phones, tablets and browsers take 12 (HTTP/2 multiplexes them, and the Live guide has hundreds of logos) */
-const MAX_CONCURRENT = typeof document !== 'undefined' && /\b(tv|tizen|webos|firetv|android-tv)\b/i.test(document.documentElement.className + ' ' + (typeof navigator !== 'undefined' ? navigator.userAgent : '')) ? 6 : 12;
-let active = 0;
-const queue: (() => void)[] = [];
-/** a download slot; `urgent` (on screen now) jumps the queue ahead of the look-ahead images */
-function acquire(start: () => void, urgent = false): () => void {
-  let released = false;
-  let started = false;
-  const run = () => {
-    started = true;
-    active++;
-    start();
-  };
-  if (active < MAX_CONCURRENT) run();
-  else if (urgent) queue.unshift(run);
-  else queue.push(run);
-  return () => {
-    if (released) return;
-    released = true;
-    if (!started) {
-      const i = queue.indexOf(run);
-      if (i >= 0) queue.splice(i, 1);
-      return;
-    }
-    active--;
-    queue.shift()?.();
-  };
-}
+startScrollWatch();
 
 const hashCache = new Map<string, string>();
-async function blurhashUrl(hash: string): Promise<string | undefined> {
+/** soft blurred stand-ins are drawn when the page is idle (never while it is being flung past), a few per slice: a canvas + PNG encode per card on the scroll path was main-thread time a TV cannot spare */
+const blurTodo: { hash: string; done: (u: string | undefined) => void }[] = [];
+let blurPumping = false;
+type IdleDeadline = { timeRemaining(): number };
+const whenIdle = (fn: (d?: IdleDeadline) => void) => {
+  const ric = (window as unknown as { requestIdleCallback?: (f: (d: IdleDeadline) => void, o?: { timeout: number }) => void }).requestIdleCallback;
+  if (ric) ric(fn, { timeout: 1500 });
+  else setTimeout(() => fn(), 120);
+};
+function pumpBlur() {
+  if (blurPumping || !blurTodo.length) return;
+  blurPumping = true;
+  whenIdle((d) => {
+    blurPumping = false;
+    if (scrollGate.fast) return void setTimeout(pumpBlur, 200);
+    void import('blurhash').then(({ decode }) => {
+      let n = 0;
+      while (blurTodo.length && n < 6 && (!d || d.timeRemaining() > 2 || n === 0)) {
+        const t = blurTodo.shift()!;
+        n++;
+        const hit = hashCache.get(t.hash);
+        if (hit) { t.done(hit); continue; }
+        try {
+          // 16x16 is plenty for a blur (the browser scales it up smoothly); 32x32 cost four times the decode and PNG encode
+          const px = decode(t.hash, 16, 16);
+          const c = document.createElement('canvas');
+          c.width = c.height = 16;
+          const ctx = c.getContext('2d')!;
+          const img = ctx.createImageData(16, 16);
+          img.data.set(px);
+          ctx.putImageData(img, 0, 0);
+          const url = c.toDataURL();
+          if (hashCache.size > 400) hashCache.delete(hashCache.keys().next().value as string);
+          hashCache.set(t.hash, url);
+          t.done(url);
+        } catch {
+          t.done(undefined);
+        }
+      }
+      pumpBlur();
+    }, () => { blurTodo.length = 0; });
+  });
+}
+function blurhashUrl(hash: string): Promise<string | undefined> {
   const hit = hashCache.get(hash);
-  if (hit) return hit;
-  try {
-    const { decode } = await import('blurhash');
-    const px = decode(hash, 32, 32);
-    const c = document.createElement('canvas');
-    c.width = c.height = 32;
-    const ctx = c.getContext('2d')!;
-    const img = ctx.createImageData(32, 32);
-    img.data.set(px);
-    ctx.putImageData(img, 0, 0);
-    const url = c.toDataURL();
-    hashCache.set(hash, url);
-    return url;
-  } catch {
-    return undefined;
-  }
+  if (hit) return Promise.resolve(hit);
+  return new Promise((res) => {
+    blurTodo.push({ hash, done: res });
+    pumpBlur();
+  });
 }
 
 /**
@@ -149,6 +158,9 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
     start(sizedUrl(raw, measureWidth(el.current, w)));
   }, [raw, epoch]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const token = useRef({ near: false });
+  const startedAt = useRef(0);
+  const fade = useRef(false);
   useEffect(() => {
     if (!raw || !remote) {
       setSrc(raw);
@@ -161,55 +173,70 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
     setFailed(false);
     setLoaded(false);
     const img = el.current;
-    let io: IntersectionObserver | null = null;
-    const go = (urgent: boolean) => {
-      io?.disconnect();
-      release.current = acquire(() => start(sizedUrl(raw, measureWidth(el.current, w))), urgent);
+    let unwatch: (() => void) | undefined;
+    let prio = 9;
+    let started = false;
+    const cancel = () => {
+      release.current?.();
+      release.current = undefined;
+      prio = 9;
+      started = false;
     };
-    if (!img || typeof IntersectionObserver === 'undefined') go(true);
+    const go = (p: number, order: number) => {
+      if (release.current && (started || p >= prio)) return; // already queued at this priority or better
+      if (release.current) cancel(); // queued behind: this tile is now closer to the viewport
+      prio = p;
+      syncQueueToLayout();
+      release.current = imageQueue.request(() => {
+        started = true;
+        startedAt.current = performance.now();
+        start(sizedUrl(raw, measureWidth(el.current, w)));
+      }, p, order);
+    };
+    if (!img || typeof IntersectionObserver === 'undefined') go(1, 0);
     else {
       // the row's own scroller is the root: horizontally off-screen cards load one screen ahead, not never
       const root = img.closest('.row-track, [data-scroll]') as HTMLElement | null;
-      io = new IntersectionObserver(
-        (es) => {
-          const e = es[es.length - 1];
-          if (!e.isIntersecting) return;
-          const r = e.boundingClientRect;
-          go(r.right > 0 && r.left < window.innerWidth && r.bottom > 0 && r.top < window.innerHeight);
-        },
-        { root, rootMargin: root ? '0px 100% 0px 50%' : '50% 0px 50% 0px' },
-      );
-      io.observe(img);
+      unwatch = watch(img, root, root ? '0px 100% 0px 50%' : '50% 0px 50% 0px', (e) => {
+        token.current.near = e.isIntersecting;
+        if (!e.isIntersecting) {
+          // flung past before its turn (or while downloading): give the slot back; it asks again if it comes back
+          if (release.current && !loadedRef.current) {
+            cancel();
+            if (started) { clearTimeout(timer.current); setSrc(undefined); }
+          }
+          return;
+        }
+        if (loadedRef.current) { if (decodedLru.max !== Infinity) touchLru(); return; }
+        const q = artPriority(e.boundingClientRect, window.innerWidth, window.innerHeight, scrollGate.dirX, scrollGate.dirY);
+        go(q.prio, q.order);
+      });
     }
     return () => {
-      io?.disconnect();
+      unwatch?.();
       clearTimeout(timer.current);
       release.current?.();
+      release.current = undefined;
+      decodedLru.delete(token.current);
     };
   }, [raw, epoch]); // eslint-disable-line react-hooks/exhaustive-deps
+  const loadedRef = useRef(false);
+  loadedRef.current = loaded;
 
-  // TV layouts: a Fire Stick's WebView renderer is killed ("webpage crashed") when decoded images pile up as you scroll.
-  // Once art is more than ~3 screens away it gives its decoded bitmap back (src removed) and reloads from cache on return.
-  const tvLayout = typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv');
-  useEffect(() => {
-    if (!tvLayout || !remote || eager || !loaded || typeof IntersectionObserver === 'undefined') return;
-    const img = el.current;
-    if (!img) return;
-    const root = img.closest('.row-track, [data-scroll]') as HTMLElement | null;
-    const io = new IntersectionObserver(
-      (es) => {
-        const e = es[es.length - 1];
-        if (e.isIntersecting) return;
-        io.disconnect();
+  // Low-RAM clients (TV layouts, <= 2 GB): a Fire Stick's WebView renderer is killed ("webpage crashed") when decoded images pile up as you scroll.
+  // The decoded pictures kept are bounded (least recently seen go first, never one that is on or next to the screen): the evicted one gives its bitmap back
+  // (src removed) and reloads from the HTTP cache on return.
+  const touchLru = () => {
+    decodedLru.touch(
+      token.current,
+      () => {
         setSrc(undefined);
         setLoaded(false);
         setEpoch((n) => n + 1);
       },
-      { root, rootMargin: root ? '0px 300% 0px 200%' : '200% 0px 200% 0px' },
+      (k) => (k as { near: boolean }).near,
     );
-    io.observe(img);
-    return () => io.disconnect();
-  }, [loaded, tvLayout, remote, eager, raw]);
+  };
 
   // a person without a photo: their own procedural portrait (seeded by the name), never an empty circle
   if (!raw && fb === 'person' && alt) return <Art image={{ kind: 'proc', seed: alt, label: alt, variant: 'person' }} alt={alt} className={className} />;
@@ -217,21 +244,31 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
   if (failed && fb === 'text') return <span className={`art art-text ${className}`}>{alt}</span>;
   if (failed) return <Art image={{ kind: 'proc', seed: String(hash(raw)), label: alt, variant: fb as Exclude<Fallback, 'text' | 'none'> }} alt={alt} className={className} />;
   const done = () => {
+    const im = el.current;
     clearTimeout(timer.current);
-    setLoaded(true);
-    release.current?.();
-    if (raw && src) { shownArt.set(raw, src); if (shownArt.size > 80) shownArt.delete(shownArt.keys().next().value as string); }
+    release.current?.(); // the download is over: its slot is free while the picture decodes
+    release.current = undefined;
+    const reveal = () => {
+      if (im && !im.getAttribute('src')) return; // flung past while it decoded: nothing to show
+      if (!eager && performance.now() - startedAt.current > 60) fade.current = true;
+      setLoaded(true);
+      if (!eager && decodedLru.max !== Infinity) touchLru();
+      if (raw && src) { shownArt.set(raw, src); if (shownArt.size > 80) shownArt.delete(shownArt.keys().next().value as string); }
+    };
+    // decode off the main thread before the swap, so the first paint of a picture doesn't stall the frame
+    if (im && typeof im.decode === 'function') im.decode().then(reveal, reveal);
+    else reveal();
   };
   return (
     <img
       ref={el}
-      className={`art ${className}${loaded ? '' : ' art-loading'}`}
+      className={`art ${className}${loaded ? (fade.current ? ' art-fade' : '') : ' art-loading'}`}
       src={src}
       alt={alt}
       decoding="async"
       draggable={false}
       {...({ fetchpriority: eager ? 'high' : 'auto' } as Record<string, string>)}
-      style={!loaded && under ? { backgroundImage: `url(${under})`, backgroundSize: 'cover', backgroundPosition: 'center' } : ph && !loaded ? { backgroundImage: `url(${ph})`, backgroundSize: 'cover' } : undefined}
+      style={!loaded && under ? { backgroundImage: `url(${under})`, backgroundSize: 'cover', backgroundPosition: 'center' } : !loaded && remote && image?.kind === 'url' && image.blurhash ? { backgroundColor: blurhashColor(image.blurhash), ...(ph ? { backgroundImage: `url(${ph})`, backgroundSize: 'cover' } : null) } : undefined}
       onLoad={src ? done : undefined}
       onError={src ? fail : undefined}
     />

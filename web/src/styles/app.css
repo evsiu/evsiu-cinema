@@ -702,6 +702,7 @@ html.kbd .chip.is-focused .muted {
      will-change note at the end of this file */
   transition: transform var(--t-focus) var(--ease);
   corner-shape: squircle;
+  contain: layout paint; /* a card's art never changes the layout around it, and what it paints stays inside it */
 }
 .card-art::after {
   content: '';
@@ -2416,6 +2417,14 @@ html.glass-lite .land-play {
 }
 .art-loading {
   background-color: var(--surface);
+}
+/* a picture that arrived after its card was already on screen eases in (opacity only: compositor, no paint) instead of popping over its placeholder */
+.art-fade {
+  animation: art-in 0.22s ease-out;
+}
+@keyframes art-in {
+  from { opacity: 0.35; }
+  to { opacity: 1; }
 }
 
 /* quality lanes on the title page */

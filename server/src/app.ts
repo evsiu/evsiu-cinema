@@ -1018,6 +1018,11 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     // cached briefly, so the browser picks up the optimized copy on a later visit
     if (img.passthrough) reply.header('x-evsiu-image', 'original');
     // URLs are content-addressed (TMDB path / Jellyfin image tag + width), so they never change
+    // poster-smooth: a strong validator per finished variant (source + width + type + size; no body hashing). A browser that lost the picture from its
+    // cache (a low-RAM TV drops decoded art and may evict the HTTP entry) revalidates with a 304 of a few hundred bytes instead of the picture again.
+    const etag = img.passthrough ? undefined : `"${createHash('sha1').update(`${src}|${req.query.w ?? ''}|${img.contentType}|${img.body.length}`).digest('base64url').slice(0, 22)}"`;
+    if (etag && req.headers['if-none-match'] === etag) return reply.code(304).header('ETag', etag).header('Cache-Control', 'public, max-age=31536000, immutable').header('Vary', 'Accept').send();
+    if (etag) reply.header('ETag', etag);
     return reply
       .header('Cache-Control', img.passthrough ? 'public, max-age=600' : 'public, max-age=31536000, immutable')
       .header('Vary', 'Accept')

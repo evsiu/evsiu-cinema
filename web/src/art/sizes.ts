@@ -11,8 +11,13 @@ export const IMAGE_WIDTHS = [96, 160, 240, 320, 384, 480, 640, 800, 960, 1280, 1
 /** DPR is used as reported up to 3 (phones); beyond that the eye can't tell and the bytes add up */
 const MAX_DPR = 3;
 
-export function requestWidth(cssPx: number, dpr = 1, scale = 1): number {
-  const need = Math.ceil(Math.max(1, cssPx) * Math.min(MAX_DPR, Math.max(1, dpr || 1)) * Math.max(1, scale));
+/** a card's picture on a low-end device (≤ 2 GB / ≤ 4 cores, e.g. a phone at DPR 3): 2x is plenty at poster size, and a 3x bitmap is 2.25x the decoded memory */
+export const TILE_DPR_LOW_END = 2;
+/** the DPR a picture is requested at: the hero / backdrops get the full DPR, tiles on low-end devices are capped at 2 */
+export const dprFor = (dpr: number, tile: boolean, lowEnd: boolean): number => Math.min(tile && lowEnd ? TILE_DPR_LOW_END : MAX_DPR, Math.max(1, dpr || 1));
+
+export function requestWidth(cssPx: number, dpr = 1, scale = 1, maxDpr = MAX_DPR): number {
+  const need = Math.ceil(Math.max(1, cssPx) * Math.min(maxDpr, Math.max(1, dpr || 1)) * Math.max(1, scale));
   return IMAGE_WIDTHS.find((x) => x >= need) ?? IMAGE_WIDTHS[IMAGE_WIDTHS.length - 1];
 }
 
@@ -28,7 +33,16 @@ function displayScale(el: Element | null): number {
 }
 
 /** root font size → how a `w` hint written for the 16 px rem of a 1080p screen scales on this one */
-const remScale = () => (typeof document === 'undefined' ? 1 : (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16);
+let remCache: number | undefined;
+const remScale = () => {
+  if (typeof document === 'undefined') return 1;
+  // read once: a computed-style read per picture forces a style recalculation in the middle of a scroll
+  if (remCache === undefined) {
+    remCache = (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16;
+    window.addEventListener('resize', () => (remCache = undefined), { passive: true });
+  }
+  return remCache;
+};
 
 /**
  * Width to request for an <img> (round 9): its laid-out CSS width × DPR × the largest scale it is shown at, rounded up
@@ -48,6 +62,9 @@ export function measureWidth(img: HTMLElement | null, hint?: number): number {
   // a 3840 px backdrop per hero is what stalls a Fire Stick's decoder and GPU upload
   const tv = typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv');
   if (tv) return Math.min(1920, requestWidth(css, 1, 1));
-  return requestWidth(css, typeof window !== 'undefined' ? window.devicePixelRatio : 1, displayScale(img));
+  const nav = (typeof navigator !== 'undefined' ? navigator : {}) as { deviceMemory?: number; hardwareConcurrency?: number };
+  const lowEnd = (nav.deviceMemory ?? 8) <= 2 || (nav.hardwareConcurrency ?? 8) <= 4;
+  const tile = !!img && !!img.closest?.('.card');
+  return requestWidth(css, typeof window !== 'undefined' ? window.devicePixelRatio : 1, displayScale(img), dprFor(MAX_DPR, tile, lowEnd));
 }
 
