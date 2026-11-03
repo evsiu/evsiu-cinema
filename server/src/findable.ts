@@ -64,6 +64,8 @@ export class Findable {
   private lastAsk = 0;
   private turn: Promise<void> = Promise.resolve();
   private queued = 0;
+  /** titles known to be NOT RELEASED yet (Radarr isAvailable=false, via the wanted list): key → until. No indexer can have them: never asked, never cached "unavailable", always shown */
+  private unreleased = new Map<string, number>();
 
   constructor(private cfg: ProwlarrEndpoint | undefined, private fetchImpl: Fetch = fetch, private concurrency = 8, private now: () => number = Date.now, private store?: FindableStore, budget?: SharedIndexerBudget) {
     this.budget = budget ?? sharedIndexerBudget();
@@ -117,6 +119,29 @@ export class Findable {
     return this.budget.peek('findable', 1, { cap: this.cap(), at: this.now() }).ok;
   }
 
+  /**
+   * `kind:tmdbId` cannot exist on any indexer before `until` (ms; default 3 days): the filter keeps it, check() neither asks nor answers, and a
+   * "nobody has it" cached before is forgotten, so an unreleased title is never hidden for longer than the time it takes to look again.
+   */
+  markUnreleased(kind: 'movie' | 'show', tmdbId: number, until?: number): void {
+    const key = `${kind}:${tmdbId}`;
+    if (this.unreleased.size > 2000) this.unreleased.delete(this.unreleased.keys().next().value as string);
+    this.unreleased.set(key, until ?? this.now() + 3 * 86_400_000);
+    if (this.cache.get(key)?.ok === false) {
+      this.cache.delete(key);
+      try { this.store?.save(key, '', 0); } catch { /* best effort */ }
+    }
+  }
+  isUnreleased(key: string): boolean {
+    const u = this.unreleased.get(key);
+    if (u === undefined) return false;
+    if (u <= this.now()) {
+      this.unreleased.delete(key);
+      return false;
+    }
+    return true;
+  }
+
   /** a real fetch (request / Get / next episode) is running: stay out of the indexers' way for `ms` */
   hold(ms = 120_000): void {
     this.holdUntil = Math.max(this.holdUntil, this.now() + ms);
@@ -149,6 +174,7 @@ export class Findable {
   async check(t: Pick<TitleSummary, 'kind' | 'title' | 'year' | 'tmdbId'>): Promise<boolean | undefined> {
     if (!this.cfg) return undefined;
     const key = `${t.kind}:${t.tmdbId ?? t.title}`;
+    if (this.isUnreleased(key)) return undefined; // not out yet: nothing to ask, nothing to cache
     const hit = this.cache.get(key);
     if (hit && this.now() - hit.at < (hit.ok ? FOUND_MS : MISSING_MS)) return hit.ok;
     const running = this.inflight.get(key);
@@ -205,6 +231,7 @@ export class Findable {
       if (t.availability.state === 'ready' || t.availability.state === 'partial') keep.add(t.id);
       else if (!this.cfg) keep.add(t.id);
       // coming soon, or only just out (in cinemas, no web release yet): no indexer has it and that is expected — always shown
+      else if (this.isUnreleased(`${t.kind}:${t.tmdbId ?? t.title}`)) keep.add(t.id);
       else if (t.releaseDate || (t.released && this.now() - Date.parse(t.released) < RECENT_MS)) keep.add(t.id);
       else ask.push(t);
     }

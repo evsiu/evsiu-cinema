@@ -13,6 +13,7 @@
 // Per-episode state for the title page / Prepare: hasFile → importing; monitored without a file → being fetched;
 // not monitored → "Get".
 import type { ArrEndpoint } from './arrstatus';
+import { episodeGate } from '../../shared/release-gate';
 
 export interface SonarrEpisode {
   id: number;
@@ -21,6 +22,8 @@ export interface SonarrEpisode {
   episodeNumber: number;
   monitored?: boolean;
   hasFile?: boolean;
+  /** UTC air date; a date ahead means no indexer can have it yet (shared/release-gate.ts) */
+  airDateUtc?: string | null;
   title?: string | null;
   /** anime: Sonarr's absolute number (TVDB order), null/absent for other series */
   absoluteEpisodeNumber?: number | null;
@@ -145,7 +148,7 @@ export class EpisodeGetter {
    * Monitor and search exactly one episode. Returns what happened; throws when Sonarr isn't reachable or doesn't know
    * the show / episode.
    */
-  async getEpisode(tvdbId: number, season: number, episode: number, lane: 'now' | 'best' = 'now', absolute?: number): Promise<{ seriesId: number; episodeId: number; added: boolean; alreadyHad: boolean; wasMonitored: boolean }> {
+  async getEpisode(tvdbId: number, season: number, episode: number, lane: 'now' | 'best' = 'now', absolute?: number): Promise<{ seriesId: number; episodeId: number; added: boolean; alreadyHad: boolean; wasMonitored: boolean; unreleased?: { date?: string } }> {
     const e = this.ep(lane);
     if (!e) throw Object.assign(new Error('Sonarr is not configured (SONARR_URL / SONARR_API_KEY)'), { status: 503 });
     let s = await this.series(tvdbId, lane);
@@ -166,6 +169,9 @@ export class EpisodeGetter {
     if (!ep) throw Object.assign(new Error(`Sonarr has no S${season}E${episode}${absolute && s.seriesType === 'anime' ? ` (absolute ${absolute})` : ''} for this show`), { status: 404 });
     if (ep.hasFile) return { seriesId, episodeId: ep.id, added, alreadyHad: true, wasMonitored: !!ep.monitored };
     if (!ep.monitored) await this.call<unknown>(e, 'PUT', '/api/v3/episode/monitor', {}, { episodeIds: [ep.id], monitored: true });
+    // not aired yet: it stays monitored (Sonarr grabs it when it airs, and the wanted sweeper searches it) but no search is issued now
+    const gate = episodeGate(ep, Date.now());
+    if (gate.unreleased) return { seriesId, episodeId: ep.id, added, alreadyHad: false, wasMonitored: !!ep.monitored, unreleased: { date: gate.date } };
     await this.call<unknown>(e, 'POST', '/api/v3/command', {}, { name: 'EpisodeSearch', episodeIds: [ep.id] });
     return { seriesId, episodeId: ep.id, added, alreadyHad: false, wasMonitored: !!ep.monitored };
   }

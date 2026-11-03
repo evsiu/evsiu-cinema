@@ -54,6 +54,7 @@ import { EpisodeGetter, episodeGetConfigFromEnv, parseTmdbEpisode, type EpisodeS
 import { arrStatusConfigFromEnv } from './arrstatus';
 import { ArrTruth } from './arrtruth';
 import { Researcher, researchConfigFromEnv } from './research';
+import { WantedList } from './wanted';
 import { pathTail } from './verify';
 import type { ProvenStore } from './proven';
 import { access, lstat, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
@@ -226,9 +227,16 @@ export class LiveCatalog {
     // round 9: Preparing / Requested checked against what Radarr / Sonarr really do (≤ 30 s old)
     this.truth = new ArrTruth({ radarr: cfg.keepTag.radarr, sonarr: cfg.keepTag.sonarr }, fetchImpl, envNum(process.env, 'ARR_TRUTH_SEC', 30) * 1000);
     this.truth.onChange = (keys) => this.onTruthChange(keys);
-    this.researcher = new Researcher(researchConfigFromEnv(process.env, cfg.keepTag.radarr, cfg.keepTag.sonarr), fetchImpl, Date.now, { load: () => (this.state.kvPrune('research', Date.now() - 2 * 86_400_000), this.state.kvAll('research')), save: (k, v, at) => this.state.kvPut('research', k, v, at) });
+    this.wanted = new WantedList({ load: () => (this.state.kvPrune('wanted', Date.now() - 200 * 86_400_000), this.state.kvAll('wanted')), save: (k, v, at) => this.state.kvPut('wanted', k, v, at) });
+    this.researcher = new Researcher(researchConfigFromEnv(process.env, cfg.keepTag.radarr, cfg.keepTag.sonarr), fetchImpl, Date.now, { load: () => (this.state.kvPrune('research', Date.now() - 2 * 86_400_000), this.state.kvAll('research')), save: (k, v, at) => this.state.kvPut('research', k, v, at) }, undefined, this.wanted);
     this.researcher.start();
     this.findable = new Findable(process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY ? { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY } : undefined, fetchImpl, 8, Date.now, { load: () => (this.state.kvPrune('findable', Date.now() - 3 * 86_400_000), this.state.kvAll('findable')), save: (k, v, at) => this.state.kvPut('findable', k, v, at) });
+    // a movie pressed Play on before it is out: the availability filter must not cache "unavailable" for it (findable.ts markUnreleased)
+    const markWanted = (e: { kind: string; tmdbId?: number; date?: string }) => {
+      if (e.kind === 'movie' && e.tmdbId) this.findable.markUnreleased('movie', e.tmdbId, e.date ? Date.parse(`${e.date}T00:00:00Z`) + 86_400_000 : undefined);
+    };
+    for (const e of this.wanted.all()) markWanted(e);
+    this.wanted.onNote = markWanted;
     for (const r of this.state.kvAll('seerrUser')) this.seerrUsers.set(r.key, r.value === '' ? undefined : Number(r.value));
     this.homeSnaps = new Snapshots<HomeData>((key) => this.buildHome(key), { freshMs: this.speed.homeFreshMs, maxStaleMs: this.speed.homeMaxStaleMs, retryMs: 1500, retries: 8 });
     this.pageSnaps = new Snapshots<HomeData | ServicePage>((key) => this.buildPage(key), { freshMs: this.speed.pageFreshMs, maxStaleMs: this.speed.homeMaxStaleMs, retryMs: 1500, retries: 8 });
@@ -247,6 +255,8 @@ export class LiveCatalog {
   readonly truth: ArrTruth;
   /** asks the arr to search again for a title that sits in "Searching" while its page polls (rate limited, Usenet only) */
   readonly researcher: Researcher;
+  /** titles pressed Play / Get on while not released yet: the daily sweeper (wanted.ts) searches them once they can exist */
+  readonly wanted: WantedList;
   /**
    * Availability truth (verify.ts): files the post-import gate flagged, or has not cleared within its grace period, are not
    * "available". Set by app.ts when VERIFY_MODE=on; unset = no effect.
@@ -2534,7 +2544,12 @@ export class LiveCatalog {
     }
     // a retry of an episode that is already monitored (the "Not available right now · try again" button) searches again and
     // asks Sonarr for nothing new: it doesn't use up the daily budget
-    if (r.wasMonitored && !r.alreadyHad) giveBack();
+    // not aired yet: no search went out. Remember it (the daily wanted sweeper searches it once it has aired) and don't count it as a Get
+    if (r.unreleased) {
+      giveBack();
+      this.wanted.note({ key: `ep:${r.episodeId}`, kind: 'episode', seriesId: r.seriesId, arrId: r.episodeId, date: r.unreleased.date });
+    }
+    else if (r.wasMonitored && !r.alreadyHad) giveBack();
     this.cache.invalidate(`sonarr:eps:${tvdb}`);
     this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'get.episode', target: episodeId, ok: true, detail: { reason, lane, tvdb, seriesId: r.seriesId, episodeId: r.episodeId, addedSeries: r.added } });
     this.touchHome(s.userId);

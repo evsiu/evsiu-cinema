@@ -24,7 +24,7 @@ import { getTitleCached, invalidateTitles } from '../data/prefetch';
 import { doesFocusableExist, Focusable, FocusSection, getCurrentFocusKey, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
 import { applyAudioFx } from './audioFx';
 import { PrepareView } from './PrepareView';
-import { isNoRelease } from '../../../shared/prepare-stage';
+import { isNoRelease, isNotReleased } from '../../../shared/prepare-stage';
 import type { Stamped } from '../../../shared/prepare-budget';
 import { isChannelKey, LiveBar, useZap } from './LiveBar';
 import { fastLoad, preloadHls } from './warmup';
@@ -1309,6 +1309,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const [nextReady, setNextReady] = useState(false);
   /** the arr has no acceptable release of the next episode (all blocklisted / failed): shown on the Up Next card, retried by the schedule */
   const [nextNoRelease, setNextNoRelease] = useState(false);
+  const [nextNotOut, setNextNotOut] = useState('');
   const nextId = session.next?.episodeId;
   useEffect(() => {
     setNextReady(false);
@@ -1331,6 +1332,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       cancel = source.prepare(title, (ev) => {
         if (stopped) return;
         setNextNoRelease(isNoRelease(ev.stage));
+        setNextNotOut(isNotReleased(ev.stage) ? ev.message ?? 'Not released yet' : '');
         if (ev.step === 'ready') setNextReady(true);
         else if (ev.step === 'failed' && ++attempts < 4) timer = setTimeout(run, 60_000);
       }, { episodeId: epId, season: ep?.season, background: true });
@@ -2154,6 +2156,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           <div className="vp-next-meta">
             <span className="kicker">Next episode in {countdown}s</span>
             <span className="vp-next-title">{session.next.label}</span>
+            {nextNotOut && !nextReady && <span className="muted small" data-testid="next-not-released">{nextNotOut}</span>}
             {nextNoRelease && !nextReady && (
               <span className="muted small" data-testid="next-no-release">Not available right now · we’ll keep trying</span>
             )}
