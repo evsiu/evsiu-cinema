@@ -145,6 +145,8 @@ function hashSeed(s: string): number {
   return h >>> 0;
 }
 
+const SYNTH_HASHES = ['LEHV6nWB2yk8pyo0adR*.7kCMdnj', 'L6PZfSi_.AyE_3t7t7R**0o#DgR4', 'LKN]Rv%2Tw=w]~RBVZRi};RPxuwH', 'L9AS}j^-0000~qIU4n%M00xu~qoe'].map((h) => h);
+
 export class MockSource implements CinemaSource {
   readonly mode = 'mock' as const;
   private catalog = buildCatalog();
@@ -492,6 +494,9 @@ export class MockSource implements CinemaSource {
     // e2e / perf harness: /browse?browseSynth=2000 pads the demo catalog to N distinct titles (a long Browse list on a slow CPU)
     const synth = typeof location === 'undefined' ? 0 : Math.min(5000, Number(new URLSearchParams(location.search).get('browseSynth')) || 0);
     if (synth > all.length && all.length) all = Array.from({ length: synth }, (_, i) => (i < all.length ? all[i]! : { ...all[i % all.length]!, id: `${all[i % all.length]!.id}~${i}` }));
+    // perf harness: &synthRemote=1 gives every synthetic title a distinct proxied poster URL (+ BlurHash), so image loading is exercised like live (scripts/posterbench.mjs)
+    if (synth && typeof location !== 'undefined' && new URLSearchParams(location.search).get('synthRemote'))
+      all = all.map((t, i) => ({ ...t, poster: { kind: 'url' as const, url: `/api/img?src=${encodeURIComponent(`tmdb:w500:/synth${i}.jpg`)}&sig=x`, blurhash: SYNTH_HASHES[i % SYNTH_HASHES.length] } }));
     const page = Math.max(1, f.page ?? 1);
     const items = all.slice((page - 1) * BROWSE_PAGE, page * BROWSE_PAGE);
     return { items, total: all.length, page, hasMore: page * BROWSE_PAGE < all.length };
