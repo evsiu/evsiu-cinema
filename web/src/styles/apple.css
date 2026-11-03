@@ -1592,7 +1592,7 @@ html.kbd .lk-key.is-focused,
   background: rgba(255, 255, 255, 0.24);
   color: #fff;
 }
-/* the D-pad cursor of a strip tab lives in player-glass.css (circle-in-circle language) */
+/* the D-pad cursor of a strip tab lives in player-glass.css (a lit glass capsule) */
 .vp.strip-open .vp-panel {
   top: 6.4rem;
   bottom: auto;

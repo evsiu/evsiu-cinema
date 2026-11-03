@@ -15,7 +15,7 @@ import { detectTier, dispUrl, specUrl, type GlassTier } from './lens';
 
 const GROUPS: string[] = [
   // 0 overlays: sheets, menus, modals, toasts
-  '.modal, .actions-menu, .season-menu, .top-search-sheet, .about-sheet, .reauth-sheet, .program-sheet, .toast',
+  '.modal, .actions-menu, .season-menu, .top-search-sheet, .about-sheet, .reauth-sheet, .program-sheet, .toast, .tmenu',
   // 1 player chrome
   '.vp-panel, .vp-bottom, .vp-strip, .vp-back, .mv-audio, .vol-track-wrap',
   // 2 bars and floating buttons

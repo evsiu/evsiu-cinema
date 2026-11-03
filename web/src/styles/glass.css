@@ -9,7 +9,13 @@
      --gl-spec  the rim image (a hairline, strongest at the light-facing corner), the top background layer;
      data-gl    lens | clear (absent = flat); in Chromium a lens element also gets an inline backdrop-filter: url(#its own displacement filter) ... .
    Tiers: lens (Chromium) > clear (Safari / iPad / Firefox: the same stack without the bend) > flat (html.glass-lite, reduced transparency,
-   forced colours: an opaque tinted fill, no blur, no filter). TV layouts never get filters. Safari cannot run url() in backdrop-filter. */
+   forced colours: an opaque tinted fill, no blur, no filter). TV layouts never get filters. Safari cannot run url() in backdrop-filter.
+   rev 5 (Apple look, ALL tiers, tokens below): every surface gets the same five extras from shared tokens, never per component:
+     --lg-sheen   a soft top-left sheen (the light catching the curved face), one gradient layer on the background
+     --lg-chroma  a faint chromatic edge: warm fringe on the lit side, cool on the shadow side (the dispersion the lens tier also bends in)
+     --lg-glow    a light inner glow just inside the rim (thickness)
+     the rim hairline (managed --gl-spec, or the CSS-only inset line for cards and flat), and the layered soft shadow tokens.
+   Tiers:  lens (Chromium: bent backdrop) > clear (blur + saturate + all the highlights above) > flat (html.glass-lite: opaque tint + the same highlights, no blur). */
 :root {
   --lg-rgb: 14, 15, 20;
   --lg-a: 0.16;
@@ -30,8 +36,17 @@
   --lg-body: linear-gradient(135deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.07) 38%, rgba(255, 255, 255, 0.05) 62%, rgba(255, 255, 255, 0.14) 100%);
   --lg-spec: inset 1.5px 1.5px 0 -0.5px rgba(255, 255, 255, 0.6), inset -1px -1px 0 -0.5px rgba(255, 255, 255, 0.24), inset 0 0 24px -10px rgba(255, 255, 255, 0.22), 0 14px 34px -10px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.22);
   --lg-blur: blur(18px) saturate(190%) brightness(1.07);
+  --lg-sheen: linear-gradient(152deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.07) 20%, rgba(255, 255, 255, 0) 44%), linear-gradient(332deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0) 26%);
+  --lg-chroma: inset 1.5px 1.5px 0 -1px rgba(255, 140, 190, 0.2), inset -1.5px -1.5px 0 -1px rgba(110, 190, 255, 0.28);
+  --lg-glow: inset 0 0 18px -8px rgba(255, 255, 255, 0.16);
+  --lg-edge: var(--lg-chroma), var(--lg-glow);
+  --lg-flat-fill: rgba(44, 46, 56, 0.92);
 }
 :root[data-theme='day'] {
+  --lg-sheen: linear-gradient(152deg, rgba(255, 255, 255, 0.6) 0%, rgba(255, 255, 255, 0.2) 22%, rgba(255, 255, 255, 0) 46%), linear-gradient(332deg, rgba(255, 255, 255, 0.25) 0%, rgba(255, 255, 255, 0) 28%);
+  --lg-chroma: inset 1.5px 1.5px 0 -1px rgba(255, 140, 190, 0.14), inset -1.5px -1.5px 0 -1px rgba(90, 160, 240, 0.2);
+  --lg-glow: inset 0 0 18px -8px rgba(255, 255, 255, 0.7);
+  --lg-flat-fill: rgba(246, 243, 237, 0.94);
   --lg-rgb: 252, 250, 246;
   --lg-a: 0.34;
   --lg-a-bar: 0.5;
@@ -59,6 +74,10 @@
   --lg-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32), 0 6px 14px -8px rgba(0, 0, 0, 0.5);
   --lg-shadow-pop: 0 2px 6px rgba(0, 0, 0, 0.45), 0 26px 56px -18px rgba(0, 0, 0, 0.75);
   --lg-rim-grad: linear-gradient(135deg, rgba(255, 255, 255, 0.8) 0%, rgba(255, 255, 255, 0.1) 26%, rgba(255, 255, 255, 0.08) 70%, rgba(255, 255, 255, 0.34) 100%);
+  --lg-sheen: linear-gradient(152deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.07) 20%, rgba(255, 255, 255, 0) 44%), linear-gradient(332deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0) 26%);
+  --lg-chroma: inset 1.5px 1.5px 0 -1px rgba(255, 140, 190, 0.2), inset -1.5px -1.5px 0 -1px rgba(110, 190, 255, 0.28);
+  --lg-glow: inset 0 0 18px -8px rgba(255, 255, 255, 0.16);
+  --lg-flat-fill: rgba(44, 46, 56, 0.92);
 }
 
 /* ---------- the material (full glass only: html.glass-lite keeps the flat fills further down) ---------- */
@@ -68,9 +87,10 @@
 /* CLEAR: bars, pills, floating buttons, segmented controls, chips */
 :root:not(.glass-lite) :is(.glass, .tabbar, .phonebar, .route-back, .icon-btn:where(.glass), .page-find:where(.glass), .vp-back, .vp-bottom, .vp-strip, .mv-audio, .vol-track-wrap, .sg-rail, .sg-seg, .gp-seg, .glass-seg, .chip:where(:not(.on)), .btn:where(:not(.btn-primary, .btn-capsule)), .sg-day:where(:not(.on))):where(:not(:focus-visible)) {
   background-color: rgba(var(--lg-rgb), var(--gl-def, var(--lg-a-bar)));
+  background-image: var(--gl-spec, none), var(--lg-sheen);
   -webkit-backdrop-filter: blur(var(--gl-blur, 4px)) saturate(var(--lg-sat)) brightness(var(--lg-bri));
   backdrop-filter: blur(var(--gl-blur, 4px)) saturate(var(--lg-sat)) brightness(var(--lg-bri));
-  box-shadow: 0 0 0 0.5px var(--lg-hair), var(--gl-shadow, var(--lg-shadow));
+  box-shadow: var(--lg-edge), 0 0 0 0.5px var(--lg-hair), var(--gl-shadow, var(--lg-shadow));
   border: 0;
 }
 /* variants: variables only */
@@ -84,39 +104,42 @@
 /* hover on a chip or button: a little more tint, never a glow */
 :root:not(.glass-lite) :is(.chip, .btn):hover { --gl-def: 0.26; }
 /* REGULAR: reading surfaces. More tint and a real blur, so text holds 4.5:1 over any artwork */
-:root:not(.glass-lite) :is(.modal, .actions-menu, .season-menu, .top-search-sheet, .about-sheet, .reauth-sheet, .program-sheet, .toast, .vp-panel) {
+:root:not(.glass-lite) :is(.modal, .actions-menu, .season-menu, .top-search-sheet, .about-sheet, .reauth-sheet, .program-sheet, .toast, .vp-panel, .tmenu) {
   --gl-def: var(--lg-a-read);
   --gl-blur: 18px;
   background-color: rgba(var(--lg-rgb), var(--gl-def));
+  background-image: var(--gl-spec, none), var(--lg-sheen);
   -webkit-backdrop-filter: blur(var(--gl-blur)) saturate(var(--lg-sat)) brightness(var(--lg-bri));
   backdrop-filter: blur(var(--gl-blur)) saturate(var(--lg-sat)) brightness(var(--lg-bri));
-  box-shadow: 0 0 0 0.5px var(--lg-hair), var(--lg-shadow-pop);
+  box-shadow: var(--lg-edge), 0 0 0 0.5px var(--lg-hair), var(--lg-shadow-pop);
   border: 0;
 }
-:root:not(.glass-lite) :is(.toast) { box-shadow: 0 0 0 0.5px var(--lg-hair), var(--lg-shadow); }
+:root:not(.glass-lite) :is(.toast) { box-shadow: var(--lg-edge), 0 0 0 0.5px var(--lg-hair), var(--lg-shadow); }
+/* the title "..." menu keeps its own layout (title-menu.css); in full glass its violet body and decor are replaced by the shared material above */
+:root:not(.glass-lite) .tmenu::before { display: none; }
 /* CARDS: list rows and score cards (many on a page): regular tint, a lighter blur, a CSS-only corner-lit hairline, never a filter */
 :root:not(.glass-lite) :is(.sg-card, .sn-card, .gp-panel, .gp-recap, .st-row, .lane) {
   background-color: rgba(var(--lg-rgb), var(--lg-a-read));
+  background-image: var(--lg-sheen);
   -webkit-backdrop-filter: blur(14px) saturate(var(--lg-sat)) brightness(var(--lg-bri));
   backdrop-filter: blur(14px) saturate(var(--lg-sat)) brightness(var(--lg-bri));
-  box-shadow: inset 1px 1px 0 -0.5px rgba(255, 255, 255, 0.4), inset -1px -1px 0 -0.5px rgba(255, 255, 255, 0.14), 0 0 0 0.5px var(--lg-hair), var(--lg-shadow-sm);
+  box-shadow: inset 1px 1px 0 -0.5px rgba(255, 255, 255, 0.4), inset -1px -1px 0 -0.5px rgba(255, 255, 255, 0.14), var(--lg-edge), 0 0 0 0.5px var(--lg-hair), var(--lg-shadow-sm);
   border: 0;
 }
 :root[data-theme='day']:not(.glass-lite) :is(.sg-card, .sn-card, .gp-panel, .gp-recap, .st-row, .lane) {
-  box-shadow: inset 1px 1px 0 -0.5px rgba(255, 255, 255, 0.95), inset -1px -1px 0 -0.5px rgba(255, 255, 255, 0.5), 0 0 0 0.5px var(--lg-hair), var(--lg-shadow-sm);
+  box-shadow: inset 1px 1px 0 -0.5px rgba(255, 255, 255, 0.95), inset -1px -1px 0 -0.5px rgba(255, 255, 255, 0.5), var(--lg-edge), 0 0 0 0.5px var(--lg-hair), var(--lg-shadow-sm);
 }
 /* the unmanaged rim (before the first measure, or if the manager is absent): the old ring, now a hairline lit top left */
 :where(:root:not(.glass-lite)) .glass::before { padding: 1px; background: var(--lg-rim-grad); opacity: 0.85; }
 
 /* ---------- managed glass: the manager's rim image on top of the tint, and in Chromium the per-element lens ---------- */
 :where(:root:not(.glass-lite)) [data-gl][data-gl] {
-  background-image: var(--gl-spec);
   background-position: center;
   background-size: 100% 100%;
   background-repeat: no-repeat;
 }
 :where(:root:not(.glass-lite)) [data-gl][data-gl]::before { display: none; }
-:root:not(.glass-lite) [data-gl='lens'][data-gl]:not(.is-focused) { box-shadow: 0 0 0 0.5px var(--lg-hair), var(--lg-shadow-lens); }
+:root:not(.glass-lite) [data-gl='lens'][data-gl]:not(.is-focused) { box-shadow: var(--lg-edge), 0 0 0 0.5px var(--lg-hair), var(--lg-shadow-lens); }
 /* a lit lens under the current item of a glass bar: a small glass pill inside the glass (replaces the flat white wash) */
 :where(:root:not(.glass-lite)) .tabbar .tab.active { box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.45), 0 0 0 0.5px var(--lg-hair); }
 
@@ -130,13 +153,31 @@
 :where(:root:not(.glass-lite)) :is(.chip, .btn:not(.btn-primary), .seg, .rail-chip, .sg-card, .route-back, .icon-btn.glass, .vp-back):active { transform: scale(1.045); filter: brightness(1.12); }
 :where(:root:not(.glass-lite)) :is(.route-back, .icon-btn.glass, .vp-back) { transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.3, 1.35), filter 0.18s; }
 @media (hover: hover) { :where(:root:not(.glass-lite)) :is(.route-back, .icon-btn.glass, .vp-back):hover { transform: scale(1.03); } }
+/* gentle hover morph for small glass controls: a touch larger and lit, the sheen brightens (transform + filter only, never on lists or bars) */
+:where(:root:not(.glass-lite)) :is(.chip:not(.on), .btn:not(.btn-primary), .sg-day:not(.on)) { transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.3, 1.35), filter 0.18s; }
+@media (hover: hover) { :where(:root:not(.glass-lite)) :is(.chip:not(.on), .btn:not(.btn-primary), .sg-day:not(.on)):hover:not(:active) { transform: scale(1.02); filter: brightness(1.06); } }
 @media (prefers-reduced-motion: reduce) { :root :is(.route-back, .icon-btn.glass, .vp-back, .chip, .btn, .seg):is(:hover, :active) { transform: none; } }
 html.glass-lite .chip:active, html.glass-lite .btn:active, html.glass-lite .seg:active, html.glass-lite .rail-chip:active, html.glass-lite .sg-card:active { transform: scale(0.97); filter: brightness(1.15); }
 
 /* ---------- flat (html.glass-lite: TVs and low-end): the same fills as before, no blur, no filter, nothing from the manager ---------- */
 html.glass-lite .chip:not(.on), html.glass-lite .btn:not(.btn-primary):not(.btn-capsule), html.glass-lite .sg-rail, html.glass-lite .sg-seg, html.glass-lite .gp-seg,
-html.glass-lite .sg-card, html.glass-lite .sn-card, html.glass-lite .gp-panel, html.glass-lite .gp-recap, html.glass-lite .st-row, html.glass-lite .modal, html.glass-lite .toast, html.glass-lite .tabbar {
-  border: 0; -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(44, 46, 56, 0.9); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+html.glass-lite .sg-card, html.glass-lite .sn-card, html.glass-lite .gp-panel, html.glass-lite .gp-recap, html.glass-lite .st-row, html.glass-lite .modal, html.glass-lite .toast, html.glass-lite .tabbar,
+html.glass-lite .actions-menu, html.glass-lite .season-menu, html.glass-lite .top-search-sheet, html.glass-lite .about-sheet, html.glass-lite .reauth-sheet, html.glass-lite .program-sheet {
+  /* glass-lite = opaque tinted glass: no blur, no filter; the same sheen, rim and chromatic edge as the full tiers, drawn with plain gradients and inset shadows (cheap) */
+  border: 0; -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--lg-sheen), var(--lg-flat-fill);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), inset 0 0 0 1px rgba(255, 255, 255, 0.1), var(--lg-chroma), 0 6px 16px -8px rgba(0, 0, 0, 0.5);
+}
+/* glass-lite overlays: a PRE-BAKED backdrop instead of a live blur. PageBackdrop publishes the tiny, already blurred and scrimmed art of the page behind (--pb-soft, ~48 px wide);
+   the panel paints it viewport-aligned (fixed, 100vw x 100vh: upscaling a tiny image IS the blur) under a tint, the sheen and the rim. One static image per sheet: no filter, no
+   backdrop-filter, nothing re-rasterised per frame; the panel itself only ever animates transform / opacity. Chromium 85 safe (no :is / :where / inset / aspect-ratio). */
+html.glass-lite .modal, html.glass-lite .tmenu, html.glass-lite .actions-menu, html.glass-lite .season-menu, html.glass-lite .top-search-sheet, html.glass-lite .about-sheet,
+html.glass-lite .reauth-sheet, html.glass-lite .program-sheet {
+  background-color: #1b1d27;
+  background-image: var(--lg-sheen), linear-gradient(rgba(var(--lg-rgb), 0.5), rgba(var(--lg-rgb), 0.5)), var(--pb-soft, none);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 100vw 100vh;
+  background-repeat: no-repeat;
+  background-position: 0 0;
+  background-attachment: scroll, scroll, scroll, fixed;
 }
 /* (these two were never in the flat list: they keep their round-21 look in lite) */
 html.glass-lite .sg-day:not(.on), html.glass-lite .vol-track-wrap { background: var(--lg-body); box-shadow: var(--lg-spec); -webkit-backdrop-filter: var(--lg-blur); backdrop-filter: var(--lg-blur); border: 0; }

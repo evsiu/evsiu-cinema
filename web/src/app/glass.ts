@@ -3,7 +3,8 @@
 // low-end devices, or when the measured frame time exceeds 20 ms; Settings can force either mode.
 function lowEndDevice(): boolean {
   const n = navigator as Navigator & { deviceMemory?: number };
-  return /Tizen|Web0S|SMART-TV|AFT\w|evsiuCinemaTV/i.test(navigator.userAgent) || (n.hardwareConcurrency ?? 8) <= 4 || (n.deviceMemory ?? 8) <= 2;
+  // a TV layout (Fire TV stick at 4K, Tizen, webOS) never gets live backdrop blur in auto mode: one blurred layer at 3840x2160 costs more than the stick can spare
+  return document.documentElement.classList.contains('layout-tv') || /Tizen|Web0S|SMART-TV|AFT\w|evsiuCinemaTV/i.test(navigator.userAgent) || (n.hardwareConcurrency ?? 8) <= 4 || (n.deviceMemory ?? 8) <= 2;
 }
 
 /** Median frame interval over ~1 s of rAF (cheap, runs once after first paint). */

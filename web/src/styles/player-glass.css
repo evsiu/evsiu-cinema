@@ -1,16 +1,17 @@
 /* Player controls in the app's Liquid Glass language (the bar itself is already glass: glass.css / .glass rim).
    Here: the playhead (.vp-head: an outer ring around an inner dot, which GROWS when the scrubber has focus),
-   the track, the D-pad focus cursor of every control (a glass fill + a two-layer ring instead of the old solid cream pill),
+   the track, the D-pad focus state of every control (a lit glass capsule instead of the old solid cream pill),
    the trickplay / time bubble and the Audio / Subtitle menu rows.
    Motion: only transform and opacity animate; ring and fill changes are instant box-shadow / background swaps.
-   html.glass-lite and html.layout-tv: no backdrop-filter anywhere in this file, denser fills, the same rings (cheap box-shadows).
+   html.glass-lite and html.layout-tv: no backdrop-filter anywhere in this file, denser fills, the same lit edge (cheap box-shadows).
    Chromium 85: no :is / :where / :has / aspect-ratio. Key handling is untouched (these are visual rules only). */
 :root {
   --pg-ring: rgba(255, 255, 255, 0.98);
   --pg-ring-w: 3px;
   --pg-focus-fill: linear-gradient(145deg, rgba(255, 255, 255, 0.46) 0%, rgba(255, 255, 255, 0.18) 50%, rgba(255, 255, 255, 0.32) 100%);
   --pg-focus-fill-lite: linear-gradient(145deg, rgba(120, 128, 150, 0.92) 0%, rgba(78, 84, 104, 0.95) 100%);
-  --pg-bezel: inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.7), inset -1px -2px 3px rgba(110, 175, 255, 0.35);
+  /* the focus capsule's edge: a bright hairline all round plus a stronger lit corner (top left); one edge, no concentric ring */
+  --pg-edge: inset 0 0 0 1px rgba(255, 255, 255, 0.62), inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.55), inset -1px -2px 3px rgba(110, 175, 255, 0.22);
   --pg-lift: 0 6px 16px rgba(0, 0, 0, 0.45);
 }
 .vp { --pg-head: 16px; }
@@ -43,24 +44,20 @@ html.glass-lite .vp .vp-head { -webkit-backdrop-filter: none; backdrop-filter: n
 
 
 /* =====================================================================================================================
-   THE CURSOR LANGUAGE (authoritative; the last word on every focus ring in a player bar). "Circle in circle":
-   - round control : the control itself is the inner glass circle, then a dark GAP, then a bright outer ring, then a soft halo
-   - pill control  : the same stack on a pill (gap + ring + halo follow the border radius)
-   - scrub head    : an outer glass ring around an inner bright dot, grows on focus and is ALWAYS shown while the scrubber is focused
-   - list rows     : inset ring + inset gap (a scrolling panel clips an outer ring, an inset one never clips)
+   THE CURSOR LANGUAGE (authoritative; the last word on every focus state in a player bar).
+   - round / pill control : a lit glass capsule (brighter fill, a bright hairline edge, a small lift and scale). No ring, no gap, no halo.
+   - list rows            : the same lit glass fill with the hairline edge drawn inside the row (a scrolling panel never clips it)
+   - scrub head           : the ONE concentric look that stays: an outer glass ring around an inner bright dot, grows on focus and is
+                            ALWAYS shown while the scrubber is focused (it is the play bar's slider thumb)
    Only box-shadow / transform / opacity / border / background: no filter, no backdrop-filter on TV layouts.
    Why this block exists / what it replaces: the old cream-pill rules in app.css / apple.css / round8.css (removed) and round9's
    `.vp-track { transform: scaleY(1.67) }` on a focused scrubber, which stretched the playhead (a child of the track) into a tall
    oval and the time bubble with it. The track now thickens by height with a compensating margin (the row never changes height).
    ===================================================================================================================== */
 :root {
-  --pg-gap: rgba(10, 11, 16, 0.94);
-  --pg-gap-w: 3px;
-  --pg-r1: 6px; /* gap + ring */
-  --pg-r2: 11px; /* + halo */
-  --pg-halo: rgba(255, 255, 255, 0.22);
+  --pg-halo: rgba(255, 255, 255, 0.22); /* the scrub head's halo only */
 }
-html.layout-tv { --pg-gap-w: 4px; --pg-r1: 8px; --pg-r2: 14px; --pg-ring-w: 4px; }
+html.layout-tv { --pg-ring-w: 4px; }
 
 /* ---- scrub head: a ring around a dot ---- */
 .vp .vp-head {
@@ -101,7 +98,7 @@ html.kbd .vp .vp-scrubber.focusable.is-focused { background: rgba(255, 255, 255,
 }
 .vp .vp-fill { background-image: linear-gradient(rgba(255, 255, 255, 0.4), rgba(255, 255, 255, 0.0) 65%); }
 
-/* ---- round + pill controls: inner glass circle / pill, gap, ring, halo ---- */
+/* ---- round + pill controls: a lit glass capsule ---- */
 html.kbd .vp-btn.focusable.is-focused,
 html.kbd .vp-strip-tab.focusable.is-focused,
 html.kbd .vp-skip.focusable.is-focused,
@@ -109,27 +106,26 @@ html.kbd .vp .btn.focusable.is-focused,
 html.kbd .mv-audio .mv-mode.focusable.is-focused {
   background: var(--pg-focus-fill);
   color: #fff;
-  box-shadow: 0 0 0 var(--pg-gap-w) var(--pg-gap), 0 0 0 var(--pg-r1) var(--pg-ring), 0 0 0 var(--pg-r2) var(--pg-halo), var(--pg-bezel), var(--pg-lift);
+  box-shadow: var(--pg-edge), var(--pg-lift);
 }
 html.kbd .vp-btn.focusable.is-focused { transform: scale(1.12); }
 html.kbd .vp-strip-tab.focusable.is-focused { transform: scale(1.06); }
 html.kbd .vp .btn.focusable.is-focused .muted,
 html.kbd .vp .btn.focusable.is-focused svg { color: inherit; }
 html.kbd .vp-more-row .vp-btn.focusable.is-focused::after { color: inherit; }
-/* the bar needs room so the outer ring is not drawn over its own border */
 html.layout-tv .vp-buttons { padding: 10px 14px; }
 
-/* ---- list rows (menu rows, cast, episodes): the same stack drawn INSIDE the row so a scrolling panel never clips it ---- */
+/* ---- list rows (menu rows, cast, episodes): the same lit glass, edge drawn INSIDE the row so a scrolling panel never clips it ---- */
 html.kbd .vp .vp-opt.focusable.is-focused,
 html.kbd .vp .vp-cast-item.focusable.is-focused {
   background: var(--pg-focus-fill);
   color: #fff;
-  box-shadow: inset 0 0 0 var(--pg-ring-w) var(--pg-ring), inset 0 0 0 calc(var(--pg-ring-w) + 2px) var(--pg-gap), var(--pg-bezel);
+  box-shadow: var(--pg-edge);
 }
 html.kbd .vp .vp-opt { border-radius: 12px; }
 html.kbd .vp .vp-ep.focusable.is-focused { transform: scale(1.04); }
 html.kbd .vp .vp-ep.focusable.is-focused .vp-ep-art {
-  box-shadow: inset 0 0 0 var(--pg-ring-w) var(--pg-ring), inset 0 0 0 calc(var(--pg-ring-w) + 3px) var(--pg-gap);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.85);
 }
 
 /* blur behind the cursor only where the full glass tier is allowed (never on TV layouts: they never get filters) */
@@ -140,7 +136,7 @@ html.kbd:not(.glass-lite):not(.layout-tv) .vp .vp-opt.focusable.is-focused {
   -webkit-backdrop-filter: blur(6px) saturate(180%);
   backdrop-filter: blur(6px) saturate(180%);
 }
-/* weak devices and every TV layout: a denser, opaque tinted fill (nothing translucent to composite), the same rings */
+/* weak devices and every TV layout: a denser, opaque tinted fill (nothing translucent to composite), the same lit edge */
 html.layout-tv.kbd .vp-btn.focusable.is-focused,
 html.layout-tv.kbd .vp-strip-tab.focusable.is-focused,
 html.layout-tv.kbd .vp-skip.focusable.is-focused,
@@ -162,7 +158,7 @@ html.glass-lite.kbd .vp .vp-cast-item.focusable.is-focused {
 /* ---- trickplay frame + time bubble: glass pill with a second rim ---- */
 .vp .vp-trick-img {
   border-radius: 12px;
-  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.9), 0 0 0 5px rgba(255, 255, 255, 0.18), var(--shadow-deep);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.7), var(--shadow-deep);
 }
 .vp .vp-trick-time {
   padding: 0.18rem 0.8rem;
