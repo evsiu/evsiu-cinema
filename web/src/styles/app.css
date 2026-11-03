@@ -1904,9 +1904,6 @@ html.kbd .setting.is-focused .setting-val {
   cursor: pointer;
   transition: height var(--t-focus);
 }
-html.kbd .vp-scrubber.is-focused .vp-track {
-  height: 10px;
-}
 .vp-fill {
   position: absolute;
   left: 0;
@@ -1939,7 +1936,7 @@ html.kbd .vp-scrubber.is-focused .vp-track {
   opacity: 0;
   transition: opacity var(--t-focus);
 }
-html.kbd .vp-scrubber.is-focused .vp-head,
+/* the playhead's focus state (opacity, size, ring) lives in player-glass.css */
 .vp-track:hover .vp-head {
   opacity: 1;
 }
@@ -2000,11 +1997,6 @@ html.kbd .vp-scrubber.is-focused .vp-head,
   .vp-btn:hover {
     background: rgba(255, 255, 255, 0.14);
   }
-}
-html.kbd .vp-btn.is-focused {
-  background: #f5f1ea;
-  color: #0e0f14;
-  transform: scale(1.1);
 }
 .vp-skip-wrap {
   position: absolute;
@@ -2114,10 +2106,6 @@ html.kbd .vp-btn.is-focused {
 }
 .vp-opt:hover {
   background: rgba(255, 255, 255, 0.1);
-}
-html.kbd .vp-opt.is-focused {
-  background: #f5f1ea;
-  color: #0e0f14;
 }
 
 /* ---------- Phone (390 px) ---------- */
@@ -2634,9 +2622,6 @@ html.kbd .lane.is-focused::after,
   border-radius: 0.6rem;
   color: #fff;
   background: transparent;
-}
-html.kbd .vp-cast-item.is-focused {
-  background: rgba(255, 255, 255, 0.16);
 }
 .vp-cast-item b,
 .vp-cast-item small {

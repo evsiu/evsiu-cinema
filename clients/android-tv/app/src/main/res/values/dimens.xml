@@ -11,5 +11,5 @@
     <dimen name="text_small">10sp</dimen>
     <dimen name="text_time">11sp</dimen>
     <dimen name="track_h">5dp</dimen>
-    <dimen name="btn_h">32dp</dimen>
+    <dimen name="btn_h">42dp</dimen>
 </resources>
