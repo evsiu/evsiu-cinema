@@ -44,6 +44,7 @@ import { crumb, sendClientLog } from '../app/crumbs';
 import { liveResumeTarget, pauseNote, pauseTimeLeft } from './liveTimeshift';
 import { QualityGovernor, levelLabel } from './qualityGovernor';
 import { nextPrewarmDue } from '../../../shared/prewarm';
+import { PlayerVenue } from './PlayerVenue';
 
 // consecutive autoplayed episodes, for "Still watching?"
 let autoplayStreak = 0;
@@ -2166,6 +2167,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         </video>
       )}
 
+      {session.live?.game && !adBreak && !useAvPlay && <PlayerVenue game={session.live.game} />}
       {adBreak && <AdBreak ads={adList.current ?? []} count={adBreak.count} skippable={adBreak.kind !== 'live'} stop={adStop} until={adUntil} kind={adBreak.kind} onDone={endBreak} geo={adGeo} main={video.current} />}
       {!shown && !useAvPlay && !resumePrompt && !holdPaused && !freeze && !adBreak && (
         <div className="vp-loading" aria-hidden="true"><GlassLoader size={72} label="Starting" /></div>

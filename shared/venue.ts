@@ -97,7 +97,7 @@ export function venueGate(i: GateInput): VenueVerdict {
 }
 
 /** ids of events in `points` that were not in `seen` (the first look sees none: nothing flashes on arrival) */
-export function newEventIds(seen: Set<string> | undefined, points: ShotPoint[]): string[] {
+export function newEventIds(seen: Set<string> | undefined, points: { id: string }[]): string[] {
   if (!seen) return [];
   const out: string[] = [];
   for (const p of points) if (!seen.has(p.id)) out.push(p.id);

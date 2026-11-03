@@ -157,6 +157,19 @@ export interface ShotPoint { id: string; x: number; y: number; side: 'away' | 'h
 /** baseball: balls in play on the 250×250 Gameday field (home plate near 125,203; up the field = smaller y) */
 export interface ShotMapData { kind: 'hockey' | 'basketball' | 'baseball'; points: ShotPoint[] }
 
+/** one pitch of the current at-bat (MLB, ESPN play feed): where it crossed the plate in ESPN's pitch frame (x 0..250 across, y 0..300 down; the plate is near x 117 and the typical zone y 150..200, orientation not asserted), what it was and how fast */
+export interface PitchPoint { id: string; /** pitch number within the at-bat, 1-based */ n: number; x: number; y: number; result: 'ball' | 'strike' | 'foul' | 'inplay' | 'other'; /** ESPN's own label, "Four-seam FB" */ type?: string; abbr?: string; mph?: number; /** balls / strikes after this pitch */ balls: number; strikes: number; text: string }
+export interface PitchMapData {
+  atBatId: string;
+  /** the at-bat has a result already (the next batter has not started): nothing is "current" any more */
+  ended: boolean;
+  side?: 'away' | 'home';
+  bats?: 'L' | 'R' | 'S';
+  points: PitchPoint[];
+  /** the feed's own live count (summary situation), when it gave one: the gate checks the pitches against it */
+  count?: { balls: number; strikes: number };
+}
+
 export interface GameDetail {
   league: string;
   game: SportGame;
@@ -172,6 +185,8 @@ export interface GameDetail {
   timeline?: TimelineItem[];
   /** where the shots were taken — only the events ESPN located; never implies where anyone else stood */
   shots?: ShotMapData;
+  /** MLB, in progress only: the pitches of the current at-bat (pitch location, type, speed) */
+  pitches?: PitchMapData;
   info: { venue?: string; attendance?: string; weather?: string; officials?: string[]; broadcast?: string; /** every network the feed lists, national ones first */ broadcasts?: string[] };
   /** where the scoring plays sit on the win-probability line (position 0..1 along it) — lets the chart mark goals/baskets and scrub through them */
   winProbMarks?: WinProbMark[];

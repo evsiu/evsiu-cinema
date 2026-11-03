@@ -17,3 +17,15 @@
 /* glass-lite degrade: the TV / low-power path drops the 3D tilt and the ping */
 .glass-lite .vn-scene.tilt svg, .layout-tv .vn-scene.tilt svg { transform: none; }
 .glass-lite .vn-ping, .layout-tv .vn-ping { animation: none; }
+/* in the live player: above the video, below the controls; gone whenever the controls are up (never covers them); no input */
+.vp-venue { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; transition: opacity .2s linear; opacity: 1; }
+.vp.show .vp-venue { opacity: 0; }
+.vp-venue .vn-overlay { position: absolute; pointer-events: none; }
+/* TV: inside the overscan-safe area (5 % across, 3.5 % down) */
+.layout-tv .vp-venue .vn-overlay.vn-tr { top: 3.5%; right: 5%; } .layout-tv .vp-venue .vn-overlay.vn-tl { top: 3.5%; left: 5%; }
+.layout-tv .vp-venue .vn-overlay.vn-br { bottom: 8%; right: 5%; } .layout-tv .vp-venue .vn-overlay.vn-bl { bottom: 8%; left: 5%; }
+/* pitch card: no 3D tilt (a plate view), a gentler ping, the caption can hold count · type speed · note */
+.vn-scene.pitch svg { transform: none; }
+.vn-scene.pitch .vn-ping { animation-name: vn-ping-s; }
+@keyframes vn-ping-s { from { transform: scale(1); opacity: .9; } to { transform: scale(2.2); opacity: 0; } }
+.vn-pitch .vn-cap { flex-wrap: wrap; }

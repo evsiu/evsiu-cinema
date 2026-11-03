@@ -57,6 +57,8 @@ import { brotliCompressSync, constants as zc, gzipSync } from 'node:zlib';
 import { egressFetch } from './egress';
 import { LiveHistory, PrimeCache, startSegmentUrls, WarmLimiter, planRace, raceCandidates, resolveCandidate, type ResolveDeps, type Resolved } from './livestart';
 import { sportsOnlyGuide } from '../../shared/sports-timeline';
+import { linkLiveGame } from './livegame';
+import { rollSnap, withMovement, type RankSnap } from '../../shared/standings-move';
 import { allowedUpstream, decodeUpstream, dropIncompleteTail, looksLikePlaylist, markAdSegments, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './livehls';
 import { audioIdsOfInit, stripAudioInit, stripAudioSegment } from './fmp4';
 import { AudioSidecar, SEG_SEC, audioPlaylist, withAudioRenditions } from './audiohls';
@@ -519,6 +521,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   // Sports hub: scoreboards, standings and headlines (server/src/espn.ts, in-memory cache only); kids profiles get nothing
   const espn = new EspnSports(new SwrCache(), egress);
   const sportsOk = (req: FastifyRequest) => !session(req).profile.isKids;
+  // which live game the playing channel is airing (play-location overlay): strict, unique matches only (shared/venue-link.ts)
+  catalog.liveGameLink = (info) => linkLiveGame({ id: info.channelId, name: info.name, programs: [info.now].filter((p): p is NonNullable<typeof p> => !!p), now: info.now }, (l) => espn.scoreboard(l));
   app.get<{ Querystring: { league?: string; date?: string } }>(API.sportsScoreboard, async (req) => {
     const l = String(req.query.league ?? '');
     if (!leagueById(l)) throw new HttpError(400, 'Unknown league');
@@ -531,19 +535,11 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const st = await espn.standings(l).catch(() => { throw new HttpError(502, 'Standings are unavailable right now'); });
     try {
       // movement since the previous day: one table per league is kept per day (kv 'stmove'), the one before it is what today's is compared with
-      type Snap = { day: string; ranks: Record<string, number>; prev?: Record<string, number> };
-      const today = new Date().toISOString().slice(0, 10);
-      const keyOf = (g: string, t: string) => `${g}|${t}`;
-      const now: Record<string, number> = {};
-      for (const g of st.groups) for (const r of g.rows) now[keyOf(g.name, r.team.name)] = r.rank;
       const raw = catalog.state.kvAll('stmove').find((x) => x.key === l)?.value;
-      let snap: Snap | undefined = raw ? (JSON.parse(raw) as Snap) : undefined;
-      if (!snap || snap.day !== today) {
-        snap = { day: today, ranks: now, prev: snap?.ranks };
-        catalog.state.kvPut('stmove', l, JSON.stringify(snap));
-      }
-      const prev = snap.prev;
-      if (prev) return { ...st, groups: st.groups.map((g) => ({ ...g, rows: g.rows.map((r) => { const p0 = prev[keyOf(g.name, r.team.name)]; return p0 && p0 !== r.rank ? { ...r, move: p0 - r.rank } : r; }) })) };
+      const before: RankSnap | undefined = raw ? (JSON.parse(raw) as RankSnap) : undefined;
+      const snap = rollSnap(before, st, new Date().toISOString().slice(0, 10));
+      if (snap !== before) catalog.state.kvPut('stmove', l, JSON.stringify(snap));
+      return withMovement(st, snap.prev);
     } catch { /* movement is a nicety */ }
     return st;
   });

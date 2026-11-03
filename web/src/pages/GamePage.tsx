@@ -10,6 +10,7 @@ import { useApp, useData } from '../app/context';
 import { Icon } from '../components/Icon';
 import { ShotMap } from '../components/ShotMap';
 import { LiveVenue } from '../components/VenueScene';
+import { LivePitches } from '../components/PitchZone';
 import { LiveRail } from '../components/SportsTimeline';
 import { ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
@@ -203,6 +204,7 @@ export function GamePage() {
               <div className="gm-col main">
                 {ov.live && <LiveNow d={data} />}
                 {ov.live && <LiveVenue detail={data} league={lid} gameId={id} fetchedAt={fetchedAt} spoilerFree={!!hide} prefs={settings.sportsView} variant="panel" />}
+                {ov.live && <LivePitches detail={data} league={lid} gameId={id} fetchedAt={fetchedAt} spoilerFree={!!hide} prefs={settings.sportsView} variant="panel" />}
                 {ov.matchup && <MatchupPanel d={data} hide={hide} />}
                 {ov.wp && <WinProbChart d={data} />}
                 {ov.ls && <Linescore d={data} />}

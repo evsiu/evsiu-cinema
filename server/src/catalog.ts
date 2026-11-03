@@ -27,7 +27,7 @@ import { discoverParams, discoverParamsFromQuery } from '../../shared/search/dis
 import { parseQuery } from '../../shared/search/parse';
 import { personScore, rankAndGroup } from '../../shared/search/rank';
 import type {
-  BrowseFilters, BrowseResult, Credit, Episode, Genre, Lane, QualityLane, RemoteCommand, RemoteDevice, ServicePage, WatchGroup, HomeData, LiveChannel, PlaybackSession, Person, PersonCredit, Profile, Rating, Row, RowItem, SearchResults, Season,
+  BrowseFilters, BrowseResult, Credit, Episode, Genre, Lane, QualityLane, RemoteCommand, RemoteDevice, ServicePage, WatchGroup, HomeData, LiveChannel, LiveInfo, PlaybackSession, Person, PersonCredit, Profile, Rating, Row, RowItem, SearchResults, Season,
   SportsEvent, TitleDetail, TitleFacts, TitleKind, TitleSummary, TitleVideo, TrailerRef,
 } from '../../shared/types';
 import type { Config } from './config';
@@ -1557,7 +1557,7 @@ export class LiveCatalog {
     // independent upstream calls start together: media segments (skip intro) and, for live TV, the channel's now/next
     const serial = process.env.EVSIU_PLAY_SERIAL === '1';
     const segsP: ReturnType<JellyfinAdapter['segments']> | null = serial ? null : this.jf.segments(s.token, itemId);
-    const liveP = isLive ? this.liveTv.liveInfo({ token: s.token, userId: s.userId, isKids: s.profile.isKids }, item.Id!).catch(() => undefined) : undefined;
+    const liveP = isLive ? this.liveTv.liveInfo({ token: s.token, userId: s.userId, isKids: s.profile.isKids }, item.Id!).then((info) => this.withLiveGame(info, s.profile.isKids)).catch(() => undefined) : undefined;
     // live TV: a device without HEVC (or one that just failed to show a picture) never gets an HEVC-only source: the next
     // source is used, or Jellyfin transcodes the channel to H.264 when every source is HEVC
     let liveUp = isLive ? this.liveDirect?.(item.Name ?? '') : undefined;
@@ -1801,6 +1801,14 @@ export class LiveCatalog {
   /** the channel's best rendition was slow to its first segment last time (history): the player should start low and step up */
   liveStartSafe?: (name: string) => boolean;
   liveHeaders?: (url: string) => Record<string, string> | undefined;
+  /** the live game a channel airs right now (app.ts wires it to the sports feed); absent in tests that do not need it */
+  liveGameLink?: (info: LiveInfo) => Promise<LiveInfo['game']>;
+  /** adds `game` to a live channel's info when one game is confidently on it; never slows or fails the play (1.5 s cap) */
+  private async withLiveGame(info: LiveInfo, kids?: boolean): Promise<LiveInfo> {
+    if (!this.liveGameLink || kids) return info;
+    const game = await Promise.race([this.liveGameLink(info).catch(() => undefined), new Promise<undefined>((r) => setTimeout(() => r(undefined), 1500).unref())]);
+    return game ? { ...info, game } : info;
+  }
   /** play token → the live URL that actually answered (after a failover) */
   readonly liveChosen = new Map<string, string>();
   private liveStreams = new Map<string, string>();

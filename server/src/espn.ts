@@ -4,7 +4,7 @@
 //   GET {site}/sports/{sport}/{slug}/scoreboard?dates=YYYYMMDD     games / races / cards of the day
 //   GET {v2}/sports/{sport}/{slug}/standings                       conference / division tables
 //   GET {site}/sports/{sport}/{slug}/news?limit=12                 headlines
-import { leagueById, probFromMoneylines, type Matchup, standingColumns, leaderDefs, type LeagueLeaders, type LeaderBoard, type LeaderRow, type BoxGroup, type GameDetail, type ShotMapData, type ShotPoint, type TeamPage, type LeagueCompare, type PlayerPage, type RosterPlayer, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup, type WinProbMark } from '../../shared/sports';
+import { leagueById, probFromMoneylines, type Matchup, standingColumns, leaderDefs, type LeagueLeaders, type LeaderBoard, type LeaderRow, type BoxGroup, type GameDetail, type ShotMapData, type ShotPoint, type PitchMapData, type PitchPoint, type TeamPage, type LeagueCompare, type PlayerPage, type RosterPlayer, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup, type WinProbMark } from '../../shared/sports';
 import type { SwrCache } from '../../shared/swr';
 import { extraBoards } from './sportsextra';
 
@@ -529,6 +529,36 @@ function perfFrom(l: J | undefined): Performer | undefined {
   return { athleteId: str(a.id), name: a.displayName ?? a.fullName ?? '', short: a.shortName, headshot: https(a.headshot?.href), pos: a.position?.abbreviation, line: str(l.displayValue) ?? '' };
 }
 
+/** MLB: the pitches of the at-bat in progress, only those ESPN located (pitchCoordinate) and typed (pitchType); undefined when there is no current at-bat or no pitch yet */
+export function pitchMap(plays: J[], idToSide: Map<string, 'away' | 'home'>, sit?: J): PitchMapData | undefined {
+  let cur: string | undefined;
+  for (const p of plays) if (p.atBatId != null) cur = String(p.atBatId);
+  if (!cur) return undefined;
+  const mine = plays.filter((p) => String(p.atBatId) === cur);
+  const points: PitchPoint[] = [];
+  for (const p of mine) {
+    const c = p.pitchCoordinate;
+    if (!c || typeof c.x !== 'number' || typeof c.y !== 'number' || !p.pitchType || typeof p.atBatPitchNumber !== 'number') continue;
+    const t = String(p.type?.text ?? '');
+    const result: PitchPoint['result'] = t === 'Ball' ? 'ball' : /^Strike/.test(t) ? 'strike' : /^Foul Ball$/.test(t) ? 'foul' : 'inplay';
+    const rc = p.resultCount ?? {};
+    if (typeof rc.balls !== 'number' || typeof rc.strikes !== 'number') continue;
+    points.push({ id: String(p.id ?? `${cur}-${p.atBatPitchNumber}`), n: p.atBatPitchNumber, x: c.x, y: c.y, result, type: str(p.pitchType.text), abbr: str(p.pitchType.abbreviation), mph: typeof p.pitchVelocity === 'number' ? p.pitchVelocity : undefined, balls: rc.balls, strikes: rc.strikes, text: String(p.text ?? '').trim() });
+  }
+  if (points.length === 0) return undefined;
+  const first = mine.find((p) => p.pitchType);
+  const bats = str(first?.bats?.abbreviation);
+  const out: PitchMapData = {
+    atBatId: cur,
+    ended: mine.some((p) => p.type?.text === 'Play Result' || p.type?.text === 'End Batter/Pitcher'),
+    ...(idToSide.get(String(first?.team?.id)) ? { side: idToSide.get(String(first?.team?.id)) } : {}),
+    ...(bats === 'L' || bats === 'R' || bats === 'S' ? { bats } : {}),
+    points,
+  };
+  if (sit && typeof sit.balls === 'number' && typeof sit.strikes === 'number') out.count = { balls: sit.balls, strikes: sit.strikes };
+  return out;
+}
+
 /** shots with a measured location: NHL (x -100..100, y -42.5..42.5) and NBA/WNBA (feet, basket at 25,0). Anything else, or a play without a real coordinate, is left out. */
 export function shotMap(plays: J[], league: League, idToSide: Map<string, 'away' | 'home'>): ShotMapData | undefined {
   const kind = league.sport === 'hockey' ? 'hockey' : league.sport === 'basketball' ? 'basketball' : league.sport === 'baseball' ? 'baseball' : undefined;
@@ -690,6 +720,10 @@ export function normalizeSummary(j: J, league: League): GameDetail {
     })).filter((x) => x.text);
   const shots = shotMap(arr(j.plays), league, idToSide);
   if (shots) out.shots = shots;
+  if (league.sport === 'baseball' && state === 'in') {
+    const pm = pitchMap(arr(j.plays), idToSide, j.situation);
+    if (pm) out.pitches = pm;
+  }
   if (arr(j.scoringPlays).length) out.timeline = tl(arr(j.scoringPlays), (p) => str(p.type?.abbreviation));
   else if (arr(j.keyEvents).length) out.timeline = tl(arr(j.keyEvents).filter((e) => e.scoringPlay || /goal|card|substitution|penalty|half|full time|kickoff|var/i.test(String(e.type?.text ?? ''))), (p) => (/yellow/i.test(p.type?.text) ? 'yellow' : /red/i.test(p.type?.text) ? 'red' : p.scoringPlay ? 'goal' : /sub/i.test(p.type?.text) ? 'sub' : undefined)).slice(0, 80);
   else if (arr(j.plays).length) out.timeline = tl(arr(j.plays).filter((p) => p.scoringPlay), () => 'score').slice(-60);

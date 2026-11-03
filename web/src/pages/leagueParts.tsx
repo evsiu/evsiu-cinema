@@ -96,7 +96,7 @@ export function MiniTable({ data, league }: { data: Standings; league: League })
       <div className="lg-mini-head"><b>{g.name}</b><span>{col?.label}</span></div>
       {rows.map((r, i) => (
         <Focusable key={r.team.name} as="div" focusKey={`LG-MT-${i}`} className="lg-mini-row" onEnter={() => (league.kind === 'match' && r.teamId ? nav(`/sports/team/${encodeURIComponent(league.id)}/${encodeURIComponent(r.teamId)}`) : undefined)} style={{ ['--edge' as string]: r.note?.color ? `#${r.note.color}` : 'transparent' }}>
-          <i>{r.rank}</i>
+          <i>{r.rank}{!!r.move && <b className={`lg-mini-mv ${r.move > 0 ? 'up' : 'down'}`} aria-label={`${r.move > 0 ? 'up' : 'down'} ${Math.abs(r.move)}`}>{r.move > 0 ? '▲' : '▼'}</b>}</i>
           <Badge s={r.team} size={30} />
           <span>{r.team.name}</span>
           <em>{col ? r.values[col.key] : ''}</em>

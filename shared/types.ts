@@ -738,6 +738,8 @@ export interface LiveInfo {
   next?: LiveProgram;
   /** a recording of the current programme exists: Start over plays it from the beginning */
   startOverId?: string;
+  /** the live game this channel is airing right now, when exactly one known game matches (shared/venue-link.ts); drives the play-location overlay */
+  game?: { league: string; id: string; until: string };
 }
 
 export interface MediaSegment {
