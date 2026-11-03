@@ -74,6 +74,7 @@ export interface PipelineStatsDeps {
   verifier?: Verifier;
   proven?: { summary(): unknown };
   blocklist?: BlocklistAuditor;
+  stuck?: { counters: unknown };
   now?: () => number;
   windowH?: number;
   /** the shared indexer ledger (default: the process-wide one) */
@@ -114,6 +115,7 @@ export async function pipelineStats(d: PipelineStatsDeps): Promise<Record<string
     // the shared indexer budget: spent / remaining in the rolling 24 h, per consumer, and what was refused
     indexerBudget: (d.budget ?? sharedIndexerBudget()).stats(),
     ...(d.proven ? { proven: d.proven.summary() } : {}),
+    stuckImports: { ...(d.stuck ? (d.stuck.counters as object) : {}), audited24h: count((r) => r.action === 'stuck-import.remove' && r.detail?.reason === 'stuck-import') },
     healed: count((r) => r.action === 'heal.file'),
     ...(errors.length ? { errors } : {}),
   };

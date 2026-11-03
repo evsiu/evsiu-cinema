@@ -39,6 +39,7 @@ import { Healer, healerConfigFromEnv } from './healer';
 import { sharedIndexerBudget } from './indexer-budget';
 import { MountGuard, mountRootsFromEnv } from './mount-guard';
 import { IndexerKeeper, keeperConfigFromEnv } from './indexer-keeper';
+import { StuckImportWatchdog, stuckConfigFromEnv } from './stuck-import';
 import { BlocklistAuditor, blocklistRetryConfigFromEnv, kvHealNotes, kvRetryStore } from './blocklist-audit';
 import { NntpClient, nntpConfigFromEnv } from './nntp';
 import { NntpArticleProber, probePolicyFromEnv } from './nntp-prober';
@@ -911,6 +912,10 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     app.decorate('indexerKeeper', keeper);
     if (process.env.NODE_ENV !== 'test') app.addHook('onReady', async () => keeper.start());
     app.addHook('onClose', async () => keeper.stop());
+    // stuck-import watchdog (stuck-import.ts): removes + blocklists a usenet queue item with no progress for STUCK_IMPORT_SEC (AltMount's 10-minute RAR deadline)
+    const stuck = new StuckImportWatchdog(stuckConfigFromEnv(), { instances: arrs, fetchImpl, audit: st.audit, notes: healNotes, log: (msg, detail) => app.log.info(detail ?? {}, msg) });
+    if (process.env.NODE_ENV !== 'test') app.addHook('onReady', async () => stuck.start());
+    app.addHook('onClose', async () => stuck.stop());
     cat.onNoRelease = () => {
       auditor.nudge();
       void keeper.ensure().catch(() => undefined);
@@ -976,7 +981,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (vcfg.mode === 'on') cat.availabilityGate = verifier;
     if (process.env.NODE_ENV !== 'test') app.addHook('onReady', async () => verifier.start());
     app.addHook('onClose', async () => verifier.stop());
-    app.decorate('pipelineStats', () => pipelineStats({ instances: arrs, fetchImpl, audit: st.audit, verifier, blocklist: auditor, proven }));
+    app.decorate('pipelineStats', () => pipelineStats({ instances: arrs, fetchImpl, audit: st.audit, verifier, blocklist: auditor, proven, stuck }));
   }
   // tests and ops scripts reach the watcher etc. as app.round8
   app.decorate('round8', r8);

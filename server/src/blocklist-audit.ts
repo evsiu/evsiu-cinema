@@ -141,7 +141,7 @@ export const noteKey = (title: string): string => title.trim().toLowerCase().sli
  * the release: re-verifiable like a timeout, never a permanent hard-fact entry the prober would skip.
  */
 export const MOUNT_FAULT_RX = /ENOTCONN|EIO\b|ENOENT|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ESTALE|EHOSTDOWN|EHOSTUNREACH|ENOTDIR|EACCES|target missing|transport endpoint|\bstale\b|input\/output error|no such file|not connected|\bmount\b/i;
-export const classifyHealReason = (reason: string): HealNote['kind'] => (/time(?:d)?[ -]?out|\(x\d+\)|too slow/i.test(reason) || MOUNT_FAULT_RX.test(reason) ? 'timeout' : 'corrupt');
+export const classifyHealReason = (reason: string): HealNote['kind'] => (/stuck[- ]import|time(?:d)?[ -]?out|\(x\d+\)|too slow/i.test(reason) || MOUNT_FAULT_RX.test(reason) ? 'timeout' : 'corrupt');
 export class MemoryHealNotes implements HealNoteStore {
   readonly m = new Map<string, HealNote>();
   get(t: string): HealNote | undefined {
@@ -180,6 +180,8 @@ export type EntryClass = { verify: boolean; why: string };
 /** is this blocklist row's cause a hard fact (stays) or something the articles can settle (verify)? */
 export function classifyEntry(e: Pick<BlocklistEntry, 'message' | 'sourceTitle'>, cfg: Pick<BlocklistRetryConfig, 'hard' | 'verifyUnnotedManual'>, notes?: HealNoteStore, includeManual = false): EntryClass {
   const msg = (e.message ?? '').trim();
+  // the stuck-import watchdog (stuck-import.ts) removed it from the queue after ~4 min without progress: slow analysis, not a fact about the release
+  if (/stuck[- ]import/i.test(msg)) return { verify: true, why: 'stuck-import (soft, re-verifiable)' };
   if (/manually marked as failed/i.test(msg)) {
     const n = e.sourceTitle ? notes?.get(e.sourceTitle) : undefined;
     if (n) return n.kind === 'timeout' ? { verify: true, why: `healer timeout heal (${n.reason})` } : { verify: false, why: `healer: ${n.reason}` };
