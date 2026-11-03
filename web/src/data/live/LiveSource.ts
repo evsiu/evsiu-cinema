@@ -387,6 +387,17 @@ export class LiveSource implements CinemaSource {
   warmChannel(name: string, preview = false, ahead = false): void {
     void this.call(API.liveWarm, { method: 'POST', body: JSON.stringify({ name, ...(preview ? { preview: true } : {}), ...(ahead ? { ahead: true } : {}) }), background: true, noResume: true }).catch(() => undefined);
   }
+  /** `fetch` with the session header (an <img> cannot send one): the thumbnail as an object URL, null on 204 / any failure */
+  async liveThumb(name: string, kind: 'still' | 'anim' = 'still'): Promise<string | null> {
+    try {
+      const qs = new URLSearchParams({ name, kind });
+      const res = await fetch(`${this.base}${API.liveThumb}?${qs}`, { headers: this.session ? { [SESSION_HEADER]: this.session } : {} });
+      if (res.status !== 200) return null;
+      return URL.createObjectURL(await res.blob());
+    } catch {
+      return null;
+    }
+  }
   record(programId: string, series = false): Promise<Timer | SeriesTimer> {
     return this.call(API.liveRecord, { method: 'POST', body: JSON.stringify({ programId, series }) });
   }

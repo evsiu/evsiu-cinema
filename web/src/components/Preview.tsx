@@ -29,6 +29,7 @@ import type { CinemaSource, PreviewStatus, TitleSummary, TrailerRef } from '../.
 import { useApp } from '../app/context';
 import { Art } from './art';
 import { attachStream, needsHlsJs } from '../player/hls';
+import { inputIsTouch } from '../nav/railReveal';
 
 /** the zoom the last trailer needed: a new clip starts with it already applied, so no zoom is ever seen happening */
 
@@ -873,6 +874,9 @@ const emitTile = (x: Tile | null) => {
  */
 export function tileDwell(el: HTMLElement | null, t: TitleSummary, byFocus = false): void {
   if (!el) return;
+  // a finger has no hover and no resting focus: a tap focuses the card, and an expanded panel (video decode, a growing overlay over the
+  // rail the finger is about to drag) 1.2 s later is never wanted - D-pad / keyboard focus (which clears touch input) still dwells
+  if (byFocus && inputIsTouch()) return;
   // the browser's synthetic pointermove after a scroll (the mouse resting while the D-pad scrolls the rows) is not a
   // hover: it must not replace the focused card's dwell
   if (!byFocus && (!pointerReallyMoved || !pointerIsMouse)) return; // touch has no hover: no dwell, no pre-buffer

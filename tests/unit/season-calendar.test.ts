@@ -114,3 +114,28 @@ describe('seasonal calendar through the year', () => {
     for (const c of COLLECTIONS.filter((c) => c.kids && c.group === 'seasonal')) expect(c.id).not.toMatch(/twisted|supernatural|anti-/);
   });
 });
+
+describe('Black Friday stay-home window', () => {
+  it('runs from the day after US Thanksgiving through Cyber Monday, for every year', () => {
+    for (let y = 2025; y <= 2040; y++) {
+      const tg = nthWeekday(y, 11, 4, 4);
+      const [[a, b]] = eventSpans('black-friday', y);
+      expect(a, String(y)).toBe(tg + 1);
+      expect(new Date(a * 86_400_000).getUTCDay(), `${y} starts on a Friday`).toBe(5);
+      expect(new Date(b * 86_400_000).getUTCDay(), `${y} ends on a Monday`).toBe(1);
+      expect(b - a).toBe(3);
+    }
+  });
+  it('the tile is live exactly Fri-Mon (2026: Nov 27-30) and nowhere else', () => {
+    const def = COLLECTIONS.find((c) => c.id === 'black-friday-stay-home')!;
+    expect(def.window && isEventWindow(def.window)).toBe(true);
+    expect(inWindow(def.window!, at('2026-11-26'))).toBe(false); // Thanksgiving itself
+    expect(inWindow(def.window!, at('2026-11-27'))).toBe(true);
+    expect(inWindow(def.window!, at('2026-11-30'))).toBe(true);
+    expect(inWindow(def.window!, at('2026-12-01'))).toBe(false);
+  });
+  it('invents no TMDB ids', () => {
+    const def = COLLECTIONS.find((c) => c.id === 'black-friday-stay-home')!;
+    for (const t of def.source.titles ?? []) expect(t[3]).toBeUndefined();
+  });
+});

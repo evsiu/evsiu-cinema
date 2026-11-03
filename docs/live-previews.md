@@ -81,6 +81,17 @@ the fallback today.
 - VOD trailers from the NAS (`Preview.tsx`) asked `canPlayType('application/vnd.apple.mpegurl')` directly: current Chrome answers "maybe" and then cannot demux TS, so the trailer died. It now uses the player's `needsHlsJs` rule.
 - Tile rung: 720p-class (4.5 Mbit/s) was decoded for a ~400 px tile; now a 480p-class rung is preferred, and the master is trimmed so Safari / Tizen / webOS do not start on or adapt up to 1080p.
 
+## Server-made thumbnails for devices with no decoder
+
+A device whose policy is `still` with `engine: 'none'` (no MSE and no native HLS) gets a picture instead of only the channel logo:
+`GET /api/live/thumb?name=<channel>&kind=still|anim` (server/src/livethumb.ts). The BFF resolves the channel the way a tile preview does
+(`startChannel`, tile-sized rendition), takes the first segment out of its RAM cache and pipes it to `ffmpeg` on stdin (no ffmpeg network
+access, so the egress proxy / auth stays the relay's): one JPEG frame (`still`) or ~2 s of 5 fps animated WebP (`anim`, 320 px wide; the
+client asks for `still` under reduced motion / Data Saver). In-memory cache, 60 s TTL (120 s for an animation, `LIVE_THUMB_TTL_MS`), at most 150
+entries (`LIVE_THUMB_MAX`), one ffmpeg at a time (`LIVE_THUMB_CONCURRENCY`), failures remembered for 2 min. **No ffmpeg run at all** when
+every stream of the channel is known down, the channel has no stream, or ffmpeg is not installed (probed once; the Dockerfile installs it:
+`apk add ffmpeg`). Every "no" is a `204`, and the tile keeps its logo.
+
 ## What only a device can confirm
 
 - Fire TV Stick 4K: one stream is smooth at the 480p rung and the second tile (neighbour) never starts; the Watch stage and the rail hand the decoder over cleanly.

@@ -3,6 +3,7 @@
 // every starred channel is a tile (the row scrolls); on a TV only the focused tile streams, on a phone at most 2 and elsewhere 4 (the Multiview budget).
 // A tile shows its logo until its first frame is painted (never black), crossfades to the picture, and falls back to the logo if the stream fails.
 import { ChannelLogo, logoMetaOf } from './ChannelLogo';
+import { LiveThumb, thumbKindFor } from './LiveThumb';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { LiveChannel } from '../../../shared/types';
@@ -115,6 +116,7 @@ export function LivePreviewStrip({ channels, heading = 'your starred channels', 
               <div className="lps-pic">
                 {!c.logo && <span className="lps-fallback" aria-hidden="true">{c.name}</span>}
                 <ChannelLogo image={c.logo ?? proc(c.logoSeed, c.name, 'logo')} seed={c.id} meta={logoMetaOf(c)} className="lps-logo" />
+                {policy.mode === 'still' && policy.engine === 'none' && <LiveThumb name={c.name} kind={thumbKindFor(policy)} />}
                 {sessions[c.id] && plan.play.includes(c.id) && <PreviewVideo key={sessions[c.id]!.playSessionId} session={sessions[c.id]!} onFail={() => fail(c.id)} onFrame={() => setFramed((m) => (m[c.id] ? m : { ...m, [c.id]: true }))} />}
                 <span className="lps-badge">LIVE</span>
               </div>

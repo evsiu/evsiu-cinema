@@ -492,3 +492,16 @@ shorthand does.
 | `tests/unit/tile-audit.test.ts` | offline, with fakes: a tile's id vs kind / tmdbId, title (or original title), year ±1, TMDB poster URL shape, placeholder posters, repeats, one title+year behind two ids; remakes and namesakes (`matchTitle`, `pickTitle`), non-Latin titles, word-boundary near matches; every curated collection title has a sane year and no duplicate; the brand shelf's marks (no shared logo file, a mark source for every brand, `pending` until a lookup has a verdict) |
 | `shared/catalog/tile-audit.ts` | the pure checks (`auditTile`, `auditTiles`, `auditCurated`) |
 | **live audit** | `EVSIU_URL=http://<bff>:8080 EVSIU_PROFILE=<profileId> [EVSIU_PIN=…] npm run audit:tiles -- [--collections a,b] [--limit 120]` logs in, fetches every collection row (`/api/collections/:id`) and checks each curated title came back as that title/year with a real TMDB poster. Read-only, no paid API; exit 1 when anything is wrong |
+
+## Per-page tile picture + preview-policy audit (backlog 3)
+
+Do the tiles on every tile page actually show a picture, and do the live previews stay inside the device's preview policy?
+
+| Where | What |
+|---|---|
+| `shared/catalog/tile-visual-audit.ts` + `tests/unit/tile-visual-audit.test.ts` | pure rules: a tile resolves to a loaded picture / generated art / text (blank, missing, stuck-loading, broken and collapsed pictures are findings); previews playing vs `previewPolicy()` (budget, still reasons, strip attributes); pictures found in API payloads and the proxy's answer for each |
+| `e2e/r44-tile-pages.spec.ts` (mock build, `--project=mock`) | walks Home, Movies, Shows, the collections hub + four curated collections, brand and service pages, Browse, Live and Sports; scrolls every rail end to end; asserts every tile that comes into view resolves. Then the policy: desktop budget on `/live` and `/sports`, reduced motion keeps stills (`still:reduced-motion`, zero playing), a browser with no HLS engine keeps stills (`still:no-playback-engine`) |
+| `npm run audit:tiles:pages` (data level, **run it against the NAS**) | `EVSIU_URL=http://nas:8080 EVSIU_PROFILE=<profileId> [EVSIU_PIN=…] npm run audit:tiles:pages -- [--only home,movies,shows,services,collections,live,sports] [--images 80] [--no-images]`: every page's payload is read, placeholder posters are listed, every distinct `/api/img` picture is fetched through the proxy and must be a 200 `image/*`. Read-only, no paid API. Exit 1 on any finding |
+| `npm run audit:tiles:browser` (rendered tiles, **run it against the NAS**) | `EVSIU_URL=http://nas:8080 EVSIU_PROFILE_TESTID=profile-<id> npm run audit:tiles:browser` runs the same Playwright spec against the running server through `playwright.audit.config.ts` (starts and builds nothing; needs a PIN-less profile; `CHROME_PATH` for a browser outside Playwright's cache). `TILE_AUDIT_STRICT=1` also fails generated placeholder art |
+
+Neither NAS command has been run against the real NAS from this build environment.

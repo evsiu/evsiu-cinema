@@ -30,6 +30,8 @@ export const API = {
   live: '/api/live',
   /** a guide programme's synopsis (the guide ships without them) */
   liveWarm: '/api/live/warm',
+  /** a cached still / short animated WebP of a live channel for tiles on devices with no live decoder (204 = none: keep the logo) */
+  liveThumb: '/api/live/thumb',
   liveProgram: (id: string) => `/api/live/program/${encodeURIComponent(id)}`,
   myList: '/api/mylist',
   rate: '/api/rate',
