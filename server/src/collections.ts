@@ -56,6 +56,19 @@ export function pickTitle(results: SeerrResult[], kind: MediaKind, title: string
   return hits.sort((a, b) => Math.abs(yearOf(a) - year) - Math.abs(yearOf(b) - year))[0] ?? null;
 }
 
+/** durable store for built rows (state DB kv_cache): the same shape the Researcher / Findable stores use */
+export interface RowStore {
+  load(): { key: string; value: string; at: number }[];
+  save(key: string, value: string, at: number): void;
+  prune(before: number): number;
+}
+
+/** bump when the row shape or the planner changes: the old snapshot then lives in another namespace and is never read */
+export const ROW_SNAPSHOT_NS = 'colrows:v1';
+const ROW_SNAPSHOT_MAX_ROWS = 300;
+const ROW_SNAPSHOT_MAX_BYTES = 6_000_000;
+const ROW_SNAPSHOT_MAX_AGE = 2 * 86_400_000;
+
 export class CollectionsService {
   /** collection discovers and id resolutions: their own cache, so 100+ collections never evict the page caches */
   readonly cache: SwrCache;
@@ -66,6 +79,47 @@ export class CollectionsService {
   constructor(private seerr: SeerrClient, private merged: MergedCatalog | null, private region = 'US', private now: () => Date = () => new Date()) {
     this.cache = new SwrCache(() => this.now().getTime(), 6000);
     this.rows = new SwrCache(() => this.now().getTime(), 1500);
+  }
+
+  /**
+   * Save the last good row snapshot (newest first, bounded by row count and bytes). Returns how many rows were written.
+   * Only rows built today (the key carries the Phoenix day) are worth keeping.
+   */
+  persistRows(store: RowStore): number {
+    const today = `|${dayKey(localDay(this.now()))}|`;
+    const entries = this.rows.entries(['row:']).filter((e) => e.key.includes(today) && e.value).sort((a, b) => b.at - a.at);
+    let bytes = 0;
+    let n = 0;
+    for (const e of entries) {
+      if (n >= ROW_SNAPSHOT_MAX_ROWS) break;
+      const json = JSON.stringify(e.value);
+      if (bytes + json.length > ROW_SNAPSHOT_MAX_BYTES) continue;
+      bytes += json.length;
+      store.save(e.key, json, e.at);
+      n++;
+    }
+    store.prune(this.now().getTime() - ROW_SNAPSHOT_MAX_AGE);
+    return n;
+  }
+
+  /**
+   * Load the snapshot at start. Rows are seeded already stale (older than the row TTL) so they are served at once and a
+   * background refresh still runs on first use; a corrupt record is skipped.
+   */
+  restoreRows(store: RowStore): number {
+    const now = this.now().getTime();
+    const today = `|${dayKey(localDay(this.now()))}|`;
+    let n = 0;
+    for (const r of store.load()) {
+      if (now - r.at > ROW_SNAPSHOT_MAX_AGE || !r.key.startsWith('row:') || !r.key.includes(today)) continue;
+      try {
+        const v = JSON.parse(r.value) as PageRow<SeerrMedia>;
+        if (!v || !Array.isArray(v.items)) continue;
+        this.rows.seed(r.key, v, Math.min(r.at, now - COLLECTION_TTL.row - 1));
+        n++;
+      } catch { /* skip */ }
+    }
+    return n;
   }
 
   private async searchByName(kind: 'keyword' | 'company', name: string): Promise<number | null> {

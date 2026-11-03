@@ -47,7 +47,7 @@ import {
   tmdbTitleId, tracksFrom, sourceInfoFrom,
 } from './map';
 import { CERT_BUDGET_MS, MergedCatalog, type PlanBounds, type SeerrMedia } from './merged';
-import { CollectionsService } from './collections';
+import { CollectionsService, ROW_SNAPSHOT_NS, type RowStore } from './collections';
 import { TmdbLogos } from './logos';
 import { envNum, Snapshots, withTimeout, type SnapshotValue } from './speed';
 import { EpisodeGetter, episodeGetConfigFromEnv, parseTmdbEpisode, type EpisodeState } from './episodeget';
@@ -2747,7 +2747,12 @@ export class LiveCatalog {
   private get persistFile(): string {
     return join(this.cfg.cacheDir, 'catalog-cache.json');
   }
+  private get rowStore(): RowStore {
+    const st = this.state;
+    return { load: () => st.kvAll(ROW_SNAPSHOT_NS), save: (k, v, at) => st.kvPut(ROW_SNAPSHOT_NS, k, v, at), prune: (before) => st.kvPrune(ROW_SNAPSHOT_NS, before) };
+  }
   async persistCaches(): Promise<number> {
+    try { this.collections?.persistRows(this.rowStore); } catch { /* best effort */ }
     const entries = this.cache.entries(LiveCatalog.PERSIST);
     if (!entries.length) return 0;
     await mkdir(this.cfg.cacheDir, { recursive: true });
@@ -2759,6 +2764,7 @@ export class LiveCatalog {
 
   /** load the persisted caches (as stale entries: served at once, refreshed in the background) */
   async restoreCaches(): Promise<number> {
+    try { this.collections?.restoreRows(this.rowStore); } catch { /* best effort */ }
     const raw = await readFile(this.persistFile, 'utf8').catch(() => null);
     if (!raw) return 0;
     const j = JSON.parse(raw) as { v: number; entries: { key: string; value: unknown; at: number }[]; netflix?: unknown };
