@@ -10,7 +10,7 @@ import { SwrCache } from '../../shared/swr';
 import type { Candidate, MediaKind } from '../../shared/catalog/merge';
 import type { DiscoverQuery, PageRow } from '../../shared/catalog/plan';
 import { normName } from '../../shared/catalog/services';
-import { normTitle, sameTitle } from '../../shared/catalog/netflix';
+import { looseTitle, normTitle, sameTitle, titleQueries } from '../../shared/catalog/netflix';
 import { collectionById, dayKey, localDay, parseDateOverride, type Seed, type TitleRef } from '../../shared/catalog/collections';
 import { planCollection, type CollectionBackend, type SeedResult } from '../../shared/catalog/collections-plan';
 import { BRANDS } from '../../shared/catalog/brands';
@@ -57,12 +57,25 @@ const origOf = (r: SeerrMedia) => (r.mediaType === 'tv' ? r.originalName : r.ori
  * same year (a remake and its namesake released together) go to the better-known one, then the lower id, so the tile
  * never depends on the order the search happened to return.
  */
-export function pickTitle(results: SeerrResult[], kind: MediaKind, title: string, year: number): SeerrMedia | null {
-  const fits = (r: SeerrMedia) => sameTitle(titleOf(r) ?? '', title) || (!!origOf(r) && sameTitle(origOf(r)!, title));
-  const hits = results.filter(isMedia).filter((r) => r.mediaType === kind && fits(r) && yearOf(r) > 0 && Math.abs(yearOf(r) - year) <= 1);
+export function pickTitle(results: SeerrResult[], kind: MediaKind, title: string, year: number, o: { lenient?: boolean } = {}): SeerrMedia | null {
+  const media = results.filter(isMedia).filter((r) => r.mediaType === kind && yearOf(r) > 0);
+  const strict = (r: SeerrMedia) => sameTitle(titleOf(r) ?? '', title) || (!!origOf(r) && sameTitle(origOf(r)!, title));
   // an exact title match beats an original-title match at the same distance
   const exact = (r: SeerrMedia) => (sameTitle(titleOf(r) ?? '', title) ? 0 : 1);
-  return hits.sort((a, b) => Math.abs(yearOf(a) - year) - Math.abs(yearOf(b) - year) || exact(a) - exact(b) || (b.popularity ?? 0) - (a.popularity ?? 0) || a.id - b.id)[0] ?? null;
+  const rank = (hits: SeerrMedia[]) => hits.sort((a, b) => Math.abs(yearOf(a) - year) - Math.abs(yearOf(b) - year) || exact(a) - exact(b) || (b.popularity ?? 0) - (a.popularity ?? 0) || a.id - b.id)[0] ?? null;
+  const near = (r: SeerrMedia, d: number) => Math.abs(yearOf(r) - year) <= d;
+  const hit = rank(media.filter((r) => strict(r) && near(r, 1)));
+  if (hit) return hit;
+  // a regional / long TMDB title ("Lagaan: Once Upon a Time in India" for "Lagaan", "Ponniyin Selvan: I" for "Ponniyin Selvan: Part One"): same head, a different or
+  // missing subtitle, same year (±1) — only when no title matched exactly
+  const loose = rank(media.filter((r) => near(r, 1) && (looseTitle(titleOf(r) ?? '', title) || (!!origOf(r) && looseTitle(origOf(r)!, title)))));
+  if (loose) return loose;
+  // last resort (the final lookup only): the one exact title two years off (TMDB dates vary by region and festival premieres); two such titles are ambiguous, so none
+  if (o.lenient) {
+    const far = media.filter((r) => strict(r) && near(r, 2));
+    if (new Set(far.map((r) => r.id)).size === 1) return far[0]!;
+  }
+  return null;
 }
 
 /** durable store for built rows (state DB kv_cache): the same shape the Researcher / Findable stores use */
@@ -144,11 +157,35 @@ export class CollectionsService {
     });
   }
 
-  private search(title: string): Promise<SeerrResult[]> {
-    return this.cache.get(`col:search:${normTitle(title)}`, COLLECTION_TTL.resolve, async () => {
+  private search(title: string, page = 1): Promise<SeerrResult[]> {
+    return this.cache.get(`col:search:${normTitle(title)}${page > 1 ? `:p${page}` : ''}`, COLLECTION_TTL.resolve, async () => {
       this.lookups++;
-      return (await this.seerr.search(title)).results ?? [];
+      return (await this.seerr.search(title, undefined, page)).results ?? [];
     });
+  }
+
+  /**
+   * a curated title -> its TMDB record. A pinned id is fetched directly. Otherwise: search as written, then without the subtitle
+   * ("Pushpa: The Rise - Part 1" -> "Pushpa"), then the second result page of each; the first search whose results hold the title wins,
+   * and only when none does is the lenient year rule tried across everything found.
+   */
+  private async resolveTitle(k: 'm' | 's', title: string, year: number, tmdbId?: number): Promise<SeerrMedia | null> {
+    const kind: MediaKind = k === 'm' ? 'movie' : 'tv';
+    if (tmdbId) {
+      this.lookups++;
+      const d = kind === 'movie' ? await this.seerr.movie(tmdbId) : await this.seerr.tv(tmdbId);
+      return { ...(d as object), id: tmdbId, mediaType: kind, genreIds: (d as { genres?: { id: number }[] }).genres?.map((g) => g.id) } as unknown as SeerrMedia;
+    }
+    const seen: SeerrResult[] = [];
+    for (const page of [1, 2]) {
+      for (const q of titleQueries(title)) {
+        const res = await this.search(q, page);
+        seen.push(...res);
+        const hit = pickTitle(res, kind, title, year);
+        if (hit) return hit;
+      }
+    }
+    return pickTitle(seen, kind, title, year, { lenient: true });
   }
 
   readonly backend: CollectionBackend<SeerrMedia> = {
@@ -186,9 +223,9 @@ export class CollectionsService {
       }),
     titles: async (list: readonly TitleRef[]) => {
       const out = await Promise.all(
-        list.map(([k, title, year]) =>
-          this.cache.get(`col:title:${k}:${normTitle(title)}:${year}`, COLLECTION_TTL.resolve, async () => {
-            const hit = pickTitle(await this.search(title), k === 'm' ? 'movie' : 'tv', title, year);
+        list.map(([k, title, year, tmdbId]) =>
+          this.cache.get(`col:title:${k}:${normTitle(title)}:${year}${tmdbId ? `:#${tmdbId}` : ''}`, COLLECTION_TTL.resolve, async () => {
+            const hit = await this.resolveTitle(k, title, year, tmdbId);
             return hit ? candidateFromSeerr(hit) : null;
           }).catch(() => null),
         ),

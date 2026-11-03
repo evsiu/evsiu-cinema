@@ -155,6 +155,33 @@ export function sameTitle(a: string, b: string): boolean {
   return x === y || (x.length >= 5 && squash(x) === squash(y));
 }
 
+const SUBTITLE_SPLIT = /\s*(?::|\s[-\u2013\u2014]\s)\s*/;
+
+/** the part of a title before its subtitle: "Lagaan: Once Upon a Time in India" -> "Lagaan", "Pushpa: The Rise - Part 1" -> "Pushpa" */
+export function titleHead(s: string): string {
+  return s.split(SUBTITLE_SPLIT)[0]!.trim();
+}
+
+/**
+ * Looser than sameTitle for curated lists: the same title, or the same title with a different / missing subtitle
+ * ("Lagaan" vs "Lagaan: Once Upon a Time in India", "Ponniyin Selvan: Part One" vs "Ponniyin Selvan: I"). At least one side must
+ * carry a subtitle separator (so "Halloween" never matches "Halloween II" or "Halloween Kills") and the head must be 4+ characters.
+ * Callers pair it with a year check: a franchise's sequels differ by year.
+ */
+export function looseTitle(a: string, b: string): boolean {
+  if (sameTitle(a, b)) return true;
+  const ha = titleHead(a);
+  const hb = titleHead(b);
+  if (ha === a.trim() && hb === b.trim()) return false;
+  return normTitle(ha).length >= 4 && sameTitle(ha, hb);
+}
+
+/** the search queries to try for a curated title, best first: as written, then without its subtitle / part marker */
+export function titleQueries(title: string): string[] {
+  const head = titleHead(title);
+  return head && head !== title.trim() && normTitle(head).length >= 4 ? [title, head] : [title];
+}
+
 /** the shorter title sits inside the longer one on word boundaries ("love is" is not inside "glove island") */
 function wordsInside(a: string, b: string): boolean {
   return ` ${b} `.includes(` ${a} `);
