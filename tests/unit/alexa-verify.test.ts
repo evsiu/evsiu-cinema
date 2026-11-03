@@ -28,7 +28,7 @@ beforeAll(() => {
   ({ root: rootPem, chain: chainPem, key: leafKey } = good);
   otherRoot = makeChain('other', 'echo-api.amazon.com', 10).root;
   noSanChain = makeChain('nosan', 'example.com', 10).chain;
-});
+}, 120_000); // (several RSA-2048 keygens: slow when the machine is busy)
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 const T0 = Date.now();
