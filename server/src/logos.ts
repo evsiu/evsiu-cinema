@@ -249,6 +249,16 @@ export class TmdbLogos {
     return hit?.path ?? undefined;
   }
 
+  /** what is known about a brand's mark: found, looked up and none on file (within its 1-day verdict), or not (yet) known */
+  brandVerdict(kind: 'company' | 'network', id: number): 'logo' | 'none' | 'unknown' {
+    if (!this.token) return 'none'; // nothing can be looked up: the lettering is final
+    const key = `${kind}:${id}`;
+    const hit = this.brandMem.get(key) ?? this.loadBrand(key);
+    if (!hit) return 'unknown';
+    if (hit.path) return 'logo';
+    return Date.now() - hit.at > 86_400_000 ? 'unknown' : 'none';
+  }
+
   private loadBrand(key: string): { path: string | null; at: number } | undefined {
     try {
       const row = this.state.kvAll('brandlogo').find((r) => r.key === key);

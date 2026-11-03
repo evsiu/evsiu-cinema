@@ -476,3 +476,11 @@ shorthand does.
 - [ ] SyncPlay: two real clients (evsiu Media + jellyfin-web) in one group stay within ~1 s on pause/seek.
 - [ ] Docker image builds on the NAS (Docker Hub was blocked in this sandbox, so the build stages were simulated: clean
       `npm ci` → build → `npm prune --omit=dev` → runtime layout served `MODE=mock` correctly, with 34 MB of prod deps).
+
+## Tile accuracy audit (fix-bk-tiles)
+
+| Where | What |
+|---|---|
+| `tests/unit/tile-audit.test.ts` | offline, with fakes: a tile's id vs kind / tmdbId, title (or original title), year ±1, TMDB poster URL shape, placeholder posters, repeats, one title+year behind two ids; remakes and namesakes (`matchTitle`, `pickTitle`), non-Latin titles, word-boundary near matches; every curated collection title has a sane year and no duplicate; the brand shelf's marks (no shared logo file, a mark source for every brand, `pending` until a lookup has a verdict) |
+| `shared/catalog/tile-audit.ts` | the pure checks (`auditTile`, `auditTiles`, `auditCurated`) |
+| **live audit** | `EVSIU_URL=http://<bff>:8080 EVSIU_PROFILE=<profileId> [EVSIU_PIN=…] npm run audit:tiles -- [--collections a,b] [--limit 120]` logs in, fetches every collection row (`/api/collections/:id`) and checks each curated title came back as that title/year with a real TMDB poster. Read-only, no paid API; exit 1 when anything is wrong |
