@@ -1,9 +1,10 @@
 // D-pad / arrow-key navigation on top of @noriginmedia/norigin-spatial-navigation.
 import {
-  FocusContext, init, setFocus, getCurrentFocusKey, doesFocusableExist, useFocusable, type UseFocusableConfig,
+  FocusContext, init, setFocus as engineSetFocus, setKeyMap, getCurrentFocusKey, doesFocusableExist, useFocusable, type UseFocusableConfig,
 } from '@noriginmedia/norigin-spatial-navigation';
 import React, { createElement, useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { focusKick } from './focusfx';
+import { OPPOSITE, pickNext, type Box, type Cand, type Dir } from './dpad';
 import { inputIsTouch, railRevealLeft } from './railReveal';
 
 let inited = false;
@@ -20,6 +21,11 @@ export function initSpatialNav(): void {
     // more: Right from Get never reached Play, "H" on the search keyboard was unreachable.
     layoutAdapter: { measureLayout: async (component: { node: HTMLElement }) => ({ ...layoutRect(component.node), node: component.node }) } as never,
   });
+  // Arrow keys are routed by nav/dpad.ts (flat geometry over every focusable in the nearest focus boundary) instead of the
+  // engine's sibling-section scoring, which jumped rows / skipped in-line neighbours (docs/dpad-navigation.md). The engine keeps
+  // Enter, focus keys, setFocus and the lastFocusedChild bookkeeping.
+  setKeyMap({ left: [], right: [], up: [], down: [] });
+  window.addEventListener('keydown', onArrowKey);
   // Held ↑/↓ moves one row per press that has landed. The engine measures layouts asynchronously, so a press that arrives before the
   // previous one has moved focus is worked out from the old row: rows were skipped, or with the next row still unmounted focus ran
   // straight up to the top bar. A vertical press now waits for the focus to change (at most 280 ms), and key repeats in between are dropped.
@@ -55,7 +61,93 @@ export function initSpatialNav(): void {
   });
 }
 
-export { setFocus, getCurrentFocusKey, doesFocusableExist };
+export { getCurrentFocusKey, doesFocusableExist };
+
+/** the sections' elements by focus key: a page that answers an arrow with setFocus('<section>') lands on the section's child that
+ * lies in that direction from where the press started, not on the child the section remembers (that jumped columns) */
+const sectionEls = new Map<string, HTMLElement>();
+let arrowCtx: { el: HTMLElement; dir: Dir } | null = null;
+
+export function setFocus(key: string, details?: Parameters<typeof engineSetFocus>[1]): void {
+  const sec = arrowCtx ? sectionEls.get(key) : undefined;
+  if (arrowCtx && sec) {
+    const { el, dir } = arrowCtx;
+    const r = layoutRect(el);
+    const to = pickNext({ l: r.left, t: r.top, r: r.left + r.width, b: r.top + r.height }, dir, collect(sec, el), { viewportW: window.innerWidth });
+    if (to) {
+      engineSetFocus(to, details);
+      return;
+    }
+  }
+  engineSetFocus(key, details);
+}
+
+// ---- arrow routing (nav/dpad.ts picks the target; this is the DOM side) ----
+const arrowFns = new Map<string, (dir: Dir) => boolean | void>();
+const KEY_DIR: Record<number, Dir> = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' };
+const NAME_DIR: Record<string, Dir> = { ArrowLeft: 'left', ArrowUp: 'up', ArrowRight: 'right', ArrowDown: 'down' };
+/** the last move, for "back the way you came" (the remembered column is only a tiebreak) */
+let lastArrowAt = -1e9;
+let prevArrowAt = -1e9;
+let lastMove: { from: string; to: string; dir: Dir } | null = null;
+
+function elementOf(key: string): HTMLElement | null {
+  return document.querySelector(`[data-fk="${key.replace(/["\\]/g, '\\$&')}"]`);
+}
+
+/** every D-pad target under `scope` (focusable leaves with a box), measured once for this press */
+function collect(scope: ParentNode, skip: HTMLElement): Cand[] {
+  const out: Cand[] = [];
+  const nodes = scope.querySelectorAll<HTMLElement>('[data-fk]');
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    if (n === skip || n.closest('[data-nofocus]')) continue;
+    const r = layoutRect(n);
+    if (r.width < 1 || r.height < 1) continue;
+    out.push({ key: n.getAttribute('data-fk') as string, box: { l: r.left, t: r.top, r: r.left + r.width, b: r.top + r.height } });
+  }
+  return out;
+}
+
+/** Where an arrow press from `cur` goes (null: nowhere). Exported for the audit / e2e. */
+export function nextFocusKey(cur: string, dir: Dir): string | null {
+  const el = elementOf(cur);
+  if (!el) return null;
+  const r = layoutRect(el);
+  const from: Box = { l: r.left, t: r.top, r: r.left + r.width, b: r.top + r.height };
+  const scope: ParentNode = el.closest('[data-boundary]') ?? document;
+  const prefer = lastMove && lastMove.to === cur && OPPOSITE[lastMove.dir] === dir ? lastMove.from : null;
+  return pickNext(from, dir, collect(scope, el), { viewportW: window.innerWidth, prefer });
+}
+
+function onArrowKey(e: KeyboardEvent): void {
+  const dir = KEY_DIR[e.keyCode] ?? NAME_DIR[e.key];
+  if (!dir) return;
+  prevArrowAt = lastArrowAt;
+  lastArrowAt = performance.now();
+  e.preventDefault();
+  e.stopPropagation();
+  const cur = getCurrentFocusKey();
+  if (!cur) return;
+  // the focused control's own handler first: false = it dealt with the key (a slider, a seek bar, a custom jump)
+  const own = arrowFns.get(cur);
+  if (own) {
+    const curEl = elementOf(cur);
+    arrowCtx = curEl ? { el: curEl, dir } : null;
+    try {
+      if (own(dir) === false) return;
+    } finally {
+      arrowCtx = null;
+    }
+  }
+  const to = nextFocusKey(cur, dir);
+  if (!to) return;
+  lastMove = { from: cur, to, dir };
+  engineSetFocus(to, { event: e } as never);
+}
+
+// read-only hook for the D-pad audit (scripts/dpad-audit.mjs) and the e2e specs: set / read the focus without a key press
+if (typeof window !== 'undefined') (window as unknown as { __evsiuNav?: unknown }).__evsiuNav = { setFocus, getCurrentFocusKey, doesFocusableExist, nextFocusKey };
 
 /** the element's untransformed size, centred where it is drawn (scale / lift on focus don't change what is beside it) */
 function layoutRect(node: HTMLElement) {
@@ -87,6 +179,9 @@ const gutters = new WeakMap<HTMLElement, number>();
 function revealFocused(el: HTMLElement | null): void {
   if (!el) return;
   const behavior: ScrollBehavior = reduceMotion?.matches || document.documentElement.classList.contains('layout-tv') ? 'auto' : 'smooth';
+  // keys arriving faster than a smooth scroll can finish (a held Down, quick presses) scroll the page at once: the ring is never
+  // left several rows below the screen while the page catches up
+  const pageBehavior: ScrollBehavior = lastArrowAt - prevArrowAt < 350 && performance.now() - lastArrowAt < 350 ? 'auto' : behavior;
   const track = el.closest('.row-track') as HTMLElement | null;
   if (track) {
     let gutter = gutters.get(track);
@@ -109,13 +204,13 @@ function revealFocused(el: HTMLElement | null): void {
   const anchor = (el.closest('[data-row]') as HTMLElement | null) ?? el;
   const rect = anchor.getBoundingClientRect();
   if (anchor.hasAttribute('data-top')) {
-    (scroller ?? window).scrollTo({ top: 0, behavior });
+    (scroller ?? window).scrollTo({ top: 0, behavior: pageBehavior });
     return;
   }
   const vh = window.innerHeight;
   if (rect.top < vh * 0.12 || rect.bottom > vh * 0.92) {
     const target = (scroller ? scroller.scrollTop : window.scrollY) + rect.top - vh * 0.3;
-    (scroller ?? window).scrollTo({ top: Math.max(0, target), behavior });
+    (scroller ?? window).scrollTo({ top: Math.max(0, target), behavior: pageBehavior });
   }
 }
 
@@ -177,8 +272,8 @@ export function Focusable({ as = 'button', focusKey, className = '', style, chil
     focusKey,
     focusable: focusable && !disabled,
     onEnterPress: () => activation(unavailable, onEnter, onBlocked)?.(),
-    onArrowPress: onArrow,
     onFocus: () => {
+      if (lastMove && lastMove.to !== realKey) lastMove = null; // focus moved by something other than an arrow press
       if (currentKey !== realKey) {
         currentKey = realKey;
       }
@@ -189,6 +284,16 @@ export function Focusable({ as = 'button', focusKey, className = '', style, chil
     },
     accessibilityLabel: label,
   });
+  // the arrow router (onArrowKey) asks the focused control's own handler first; the latest closure is always the one called
+  const arrowRef = useRef(onArrow);
+  arrowRef.current = onArrow;
+  useEffect(() => {
+    const fn = (dir: Dir) => arrowRef.current?.(dir, { pressedKeys: {} } as never, {} as never);
+    arrowFns.set(realKey, fn);
+    return () => {
+      if (arrowFns.get(realKey) === fn) arrowFns.delete(realKey);
+    };
+  }, [realKey]);
   return createElement(
     as,
     {
@@ -201,6 +306,7 @@ export function Focusable({ as = 'button', focusKey, className = '', style, chil
       'data-testid': testId,
       'data-focused': focused ? 'true' : undefined,
       'data-fk': realKey,
+      'data-nofocus': focusable && !disabled ? undefined : '',
       disabled: as === 'button' ? disabled : undefined,
       type: as === 'button' ? 'button' : undefined,
       tabIndex: as === 'button' ? undefined : -1,
@@ -232,9 +338,16 @@ export function FocusSection({ focusKey, className, children, boundary, style, a
   ariaLabel?: string;
 }) {
   const { ref, focusKey: key } = useFocusable({ focusKey, trackChildren: true, saveLastFocusedChild: true, isFocusBoundary: boundary, focusable });
+  useEffect(() => {
+    const el = ref.current as HTMLElement | null;
+    if (el) sectionEls.set(key, el);
+    return () => {
+      if (sectionEls.get(key) === el) sectionEls.delete(key);
+    };
+  }, [key, ref]);
   return (
     <FocusContext.Provider value={key}>
-      {createElement(as, { ref, className, style, 'data-row': row ? '' : undefined, 'data-top': top ? '' : undefined, 'data-testid': testId, 'aria-label': ariaLabel }, children)}
+      {createElement(as, { ref, className, style, 'data-boundary': boundary ? '' : undefined, 'data-nofocus': focusable ? undefined : '', 'data-row': row ? '' : undefined, 'data-top': top ? '' : undefined, 'data-testid': testId, 'aria-label': ariaLabel }, children)}
     </FocusContext.Provider>
   );
 }
