@@ -27,3 +27,13 @@ describe('rail CSS', () => {
     }
   });
 });
+
+describe('touch never arms the focus dwell (expanded panel) of a tapped card', () => {
+  it('tileDwell returns early for focus from a finger', () => {
+    const src = readFileSync('web/src/components/Preview.tsx', 'utf8');
+    const fn = src.slice(src.indexOf('export function tileDwell'), src.indexOf('function armTile'));
+    expect(fn).toMatch(/if \(byFocus && inputIsTouch\(\)\) return;/);
+    // ... and the guard sits before anything is armed
+    expect(fn.indexOf('inputIsTouch')).toBeLessThan(fn.indexOf('armTile('));
+  });
+});
