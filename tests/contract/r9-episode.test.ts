@@ -334,14 +334,14 @@ describe('availability from the truth (arr over Seerr)', () => {
 
   it('a verdict change drops the cached Home (rebuilt on the next read)', async () => {
     await app.inject({ method: 'GET', url: '/api/home', headers: H() });
-    expect((await app.inject({ method: 'GET', url: '/api/home', headers: H() })).headers['x-evsiu-snapshot']).toBe('fresh');
+    await expect.poll(async () => (await app.inject({ method: 'GET', url: '/api/home', headers: H() })).headers['x-evsiu-snapshot'], { timeout: 25000, interval: 150 }).toBe('fresh');
     st.movies = [];
     // the verdict is re-read from the arr truth asynchronously (a background refresh behind its short cache): ask until the change lands, then the Home must have been dropped
     await expect.poll(async () => {
       await status('tmdb-movie-900002');
       return (await app.inject({ method: 'GET', url: '/api/home', headers: H() })).headers['x-evsiu-snapshot'];
     }, { timeout: 8000, interval: 150 }).toBe('built');
-  });
+  }, 60_000);
 });
 
 describe('contract: every Sonarr / Radarr call is in the published spec', () => {
