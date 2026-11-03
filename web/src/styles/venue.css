@@ -1,0 +1,19 @@
+/* Live venue overlay / panel. Chromium 85 safe: no aspect-ratio, :is/:where/:has, inset, color-mix; animation is transform + opacity only. */
+.vn { color: #fff; }
+.vn-panel { margin: 0 0 1.6rem; padding: 1rem 1.2rem; border-radius: 18px; background: rgba(255,255,255,.05); box-shadow: inset 0 1px 0 rgba(255,255,255,.12); }
+.vn-overlay { position: fixed; z-index: 30; padding: .6rem .8rem; border-radius: 16px; background: rgba(12,12,16,.82); pointer-events: none; }
+.glass-lite .vn-panel { box-shadow: none; }
+.vn-overlay.vn-tr { top: 4%; right: 3%; } .vn-overlay.vn-tl { top: 4%; left: 3%; } .vn-overlay.vn-br { bottom: 12%; right: 3%; } .vn-overlay.vn-bl { bottom: 12%; left: 3%; }
+.vn-s { width: 240px; } .vn-m { width: 340px; } .vn-l { width: 460px; }
+.vn-panel.vn-s, .vn-panel.vn-m, .vn-panel.vn-l { width: auto; max-width: 560px; }
+.vn-scene { perspective: 900px; }
+.vn-scene svg { display: block; width: 100%; height: auto; }
+.vn-scene.tilt svg { transform: rotateX(28deg); transform-origin: 50% 70%; }
+.vn-scene.baseball.tilt svg { transform: rotateX(18deg); }
+.vn-ping { transform-box: fill-box; transform-origin: center; animation: vn-ping 1.4s ease-out 3; }
+@keyframes vn-ping { from { transform: scale(1); opacity: .9; } to { transform: scale(4); opacity: 0; } }
+.vn-cap { margin: .4rem 0 0; font-size: .85rem; display: flex; gap: .5rem; align-items: baseline; justify-content: center; font-variant-numeric: tabular-nums; }
+.vn-cap i { font-style: normal; opacity: .55; font-size: .72rem; }
+/* glass-lite degrade: the TV / low-power path drops the 3D tilt and the ping */
+.glass-lite .vn-scene.tilt svg, .layout-tv .vn-scene.tilt svg { transform: none; }
+.glass-lite .vn-ping, .layout-tv .vn-ping { animation: none; }
