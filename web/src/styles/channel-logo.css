@@ -1,6 +1,6 @@
-/* a channel's mark: the whole logo, never cropped and never shown above its real pixel size, centred on its own ground (loaded with the component, so Live / Sports / Home strips all get it).
-   --lw / --lh (set inline from the logo's natural size / devicePixelRatio) cap the picture's box; object-fit: contain keeps its aspect inside that box.
+/* a channel's mark: the whole logo, never cropped, centred on its own ground (loaded with the component, so Live / Sports / Home strips all get it).
+   Every mark has the same optical weight: --lw / --lh are percentages of the tile (set inline from shared/logo.ts opticalSize: a target AREA at the mark's own aspect ratio, bounded to 88% x 72%).
+   The server serves each logo at >= 256 px on its long side (lanczos3), so enlarging a small mark never leaves it a blur.
    Only transform / opacity are animated elsewhere; nothing here needs aspect-ratio, :has, :is/:where, container queries or dvh (Chromium 85 on Fire TV). */
-.chlogo { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; box-sizing: border-box; padding: 9% 14%; }
-.chlogo > .art { width: 100%; height: 100%; max-width: var(--lw, none); max-height: var(--lh, none); object-fit: contain; object-position: center; box-sizing: border-box; padding: 0; background: transparent; }
-.ct-art > .chlogo { padding: 8% 10%; }
+.chlogo { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; box-sizing: border-box; padding: 0; }
+.chlogo > .art { width: var(--lw, 72%); height: var(--lh, 70%); object-fit: contain; object-position: center; box-sizing: border-box; padding: 0; background: transparent; }

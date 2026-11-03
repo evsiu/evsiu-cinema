@@ -524,7 +524,7 @@ export class IptvOrg {
     if (this.logoMeta.has(id) || this.measuring.has(id)) return;
     this.measuring.add(id);
     try {
-      const file = join(this.dir, 'logos', `${id}.meta3.json`);
+      const file = join(this.dir, 'logos', `${id}.meta4.json`);
       try { this.logoMeta.set(id, JSON.parse(readFileSync(file, 'utf8')) as LogoMeta); return; } catch { /* not measured yet */ }
       const sharp = await loadLogoSharp();
       const m = sharp ? await probeLogo(body, sharp) : null;
@@ -535,7 +535,7 @@ export class IptvOrg {
   /** channel name -> the id of its cached logo, read from the published playlist */
   private logoIds?: { src: string; map: Map<string, string> };
   /** a channel's logo size + ground, from the cache. Answers from memory; a logo cached before measuring existed is measured in the background (the next guide load has it). */
-  logoMetaFor(name: string): { logoW: number; logoH: number; logoBg: string; logoBg2: string } | undefined {
+  logoMetaFor(name: string): { logoW: number; logoH: number; logoBg: string; logoBg2: string; logoFill: number } | undefined {
     if (this.logoIds?.src !== this.m3u) {
       const map = new Map<string, string>();
       for (const m of this.m3u.matchAll(/tvg-logo="[^"]*\/iptv\/logo\/([0-9a-f]{16})\?[^"]*"[^\n]*?group-title="[^"]*",([^\n]*)/g)) map.set(m[2]!.trim().toLowerCase(), m[1]!);
@@ -546,12 +546,12 @@ export class IptvOrg {
     let m = this.logoMeta.get(id);
     if (m === undefined) {
       const file = join(this.dir, 'logos', id);
-      try { m = JSON.parse(readFileSync(`${file}.meta3.json`, 'utf8')) as LogoMeta; this.logoMeta.set(id, m); } catch {
+      try { m = JSON.parse(readFileSync(`${file}.meta4.json`, 'utf8')) as LogoMeta; this.logoMeta.set(id, m); } catch {
         try { void this.measureLogo(id, readFileSync(file)); } catch { /* not cached yet */ }
         return undefined;
       }
     }
-    return m ? { logoW: m.logoW, logoH: m.logoH, logoBg: m.logoBg, logoBg2: m.logoBg2 } : undefined;
+    return m ? { logoW: m.logoW, logoH: m.logoH, logoBg: m.logoBg, logoBg2: m.logoBg2, logoFill: m.logoFill } : undefined;
   }
   private loadLogoIndex(): Map<string, string> {
     if (this.logoSrc.size === 0) {

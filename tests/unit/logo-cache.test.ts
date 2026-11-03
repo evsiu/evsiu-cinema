@@ -28,6 +28,7 @@ describe('probeLogo (real decode through sharp)', () => {
     expect(m).not.toBeNull();
     expect([m!.logoW, m!.logoH]).toEqual([100, 50]);
     expect(m!.tone).toBe(tone);
+    expect(m!.logoFill).toBe(1); // trimmed to its own box: a solid block fills all of it
     const l = relLuminance(c.r, c.g, c.b);
     expect(Math.min(contrastRatio(l, lumHex(m!.logoBg)), contrastRatio(l, lumHex(m!.logoBg2)))).toBeGreaterThanOrEqual(3);
   });
@@ -119,26 +120,32 @@ describe('image proxy: channel logos', () => {
     expect(resolveImage('jfl:../../etc:abc', cfg)).toBeNull();
   });
 
-  it('serves lossless with alpha, never enlarges, and downsizes sharply', async () => {
+  it('serves lossless with alpha, brings a small mark up to 256 px (lanczos3), and downsizes a big one sharply', async () => {
     const src = await mark({ r: 204, g: 0, b: 0 }, 400, 200);
     const fetchImpl = (async () => new Response(src, { headers: { 'content-type': 'image/png' } })) as unknown as typeof fetch;
     const ic = new ImageCache(cfg as never, fetchImpl);
-    // asked for 960 px of a 400-px logo, WebP accepted: stays 400, lossless WebP, transparent corners kept
+    // a 400-px canvas whose mark is 200x100: trimmed, then brought to 256 px on the long side (never blurrier than needed), lossless WebP
     const up = await ic.get(`jfl:${ID}:t1`, { w: 960, format: 'webp', webpOk: true });
     if ('failed' in up) throw new Error(up.failed);
     expect(up.contentType).toBe('image/webp');
     const m1 = await sharp(up.body).metadata();
-    expect([m1.width, m1.height]).toEqual([200, 100]);
+    expect([m1.width, m1.height]).toEqual([256, 128]);
     const px = await sharp(up.body).ensureAlpha().raw().toBuffer();
     // the transparent margin is trimmed so the mark is centred; the remaining mark is opaque
     expect(px[3]).toBe(255);
-    const mid = (50 * 200 + 100) * 4;
+    const mid = (64 * 256 + 128) * 4;
     expect([px[mid], px[mid + 1], px[mid + 2], px[mid + 3]]).toEqual([204, 0, 0, 255]); // exact colour: lossless
     // no WebP in Accept: PNG, and AVIF is never used for a logo
     const p = await ic.get(`jfl:${ID}:t1`, { w: 150, format: 'orig', webpOk: false });
     if ('failed' in p) throw new Error(p.failed);
     expect(p.contentType).toBe('image/png');
-    expect((await sharp(p.body).metadata()).width).toBe(160);
+    expect((await sharp(p.body).metadata()).width).toBe(256); // upscaled instead of the requested 150: a small mark is never served small
+    // a big logo (800x400 mark) is only ever downsized
+    const bigSrc = await mark({ r: 204, g: 0, b: 0 }, 1600, 800);
+    const ic2 = new ImageCache(cfg as never, (async () => new Response(bigSrc, { headers: { 'content-type': 'image/png' } })) as unknown as typeof fetch);
+    const big = await ic2.get(`jfl:${ID}:t2`, { w: 150, format: 'orig', webpOk: false });
+    if ('failed' in big) throw new Error(big.failed);
+    expect((await sharp(big.body).metadata()).width).toBe(160); // widths snap to the proxy buckets (150 -> 160)
     const av = await ic.get(`jfl:${ID}:t1`, { w: 240, format: 'avif', webpOk: true });
     if ('failed' in av) throw new Error(av.failed);
     expect(av.contentType).toBe('image/webp');
@@ -149,7 +156,7 @@ describe('channel logo URL', () => {
   it('carries a version so browsers and CDNs drop pre-trim copies served as immutable', async () => {
     const { jfChannelLogo } = await import('../../server/src/map');
     const r = jfChannelLogo('0123456789abcdef0123456789abcdef', 'abc123');
-    expect(r && r.kind === 'url' && r.url).toMatch(/&lv=3$/);
+    expect(r && r.kind === 'url' && r.url).toMatch(/&lv=4$/);
     expect(jfChannelLogo(undefined, 'x')).toBeUndefined();
   });
 });
@@ -162,7 +169,7 @@ describe('channel logo URL signing', () => {
     const ref = jfChannelLogo('0123456789abcdef0123456789abcdef', 'abc123')!;
     const json = JSON.stringify({ logo: ref });
     const signed = signImageUrls(json, new Signer(Buffer.from('k'.repeat(32))));
-    expect(signed).toMatch(/&lv=3&sig=[A-Za-z0-9_-]+"/);
+    expect(signed).toMatch(/&lv=4&sig=[A-Za-z0-9_-]+"/);
     const out = annotateBlurhash(signed, () => 'LEHV6nWB2yk8pyo0adR*.7kCMdnj');
     expect(out).toContain('"blurhash"');
   });

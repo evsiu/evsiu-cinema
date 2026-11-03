@@ -34,6 +34,8 @@ export interface LogoFields {
   logoH?: number;
   logoBg?: string;
   logoBg2?: string;
+  /** share of the trimmed logo's box that is visible ink (0..1), see fillFactor */
+  logoFill?: number;
 }
 
 // ---------- colour maths ----------
@@ -169,4 +171,31 @@ export function displayCap(naturalW: number | undefined, naturalH: number | unde
   if (!naturalW || !naturalH || !(naturalW > 0) || !(naturalH > 0)) return null;
   const d = Math.max(1, Number.isFinite(dpr) ? dpr : 1);
   return { maxW: Math.max(1, Math.floor(naturalW / d)), maxH: Math.max(1, Math.floor(naturalH / d)) };
+}
+
+// ---------- optical size ----------
+/**
+ * One shared visual weight for every channel mark. The tile is fixed; a mark is sized by a target AREA (a fraction of the
+ * tile) at its own aspect ratio, so a square or tall mark gets taller and a long wordmark does not dominate:
+ *   w = sqrt(A * r / B), h = sqrt(A * B / r)   (fractions of the tile's width / height; r = mark aspect, B = tile aspect)
+ * then both are scaled down together (aspect kept) until w <= maxW and h <= maxH.
+ */
+export const LOGO_OPTICAL = { area: 0.22, maxW: 0.88, maxH: 0.72 } as const;
+
+/** a solid plate (fill ~1) weighs more than thin lettering (fill ~0.3) of the same box: scale the target area by sqrt(0.55 / fill), within 0.78 .. 1.3 (1 when the fill is unknown) */
+export function fillFactor(fill: number | undefined): number {
+  if (fill === undefined || !(fill > 0) || !Number.isFinite(fill)) return 1;
+  return Math.min(1.3, Math.max(0.78, Math.sqrt(0.55 / Math.min(1, fill))));
+}
+
+export function opticalSize(markAspect: number | undefined, boxAspect: number, fill?: number, o: { area: number; maxW: number; maxH: number } = LOGO_OPTICAL): { w: number; h: number } {
+  const r = markAspect && markAspect > 0 && Number.isFinite(markAspect) ? Math.min(12, Math.max(1 / 12, markAspect)) : 2.2;
+  const B = boxAspect > 0 && Number.isFinite(boxAspect) ? boxAspect : 1.5;
+  const A = o.area * fillFactor(fill);
+  let w = Math.sqrt((A * r) / B);
+  let h = Math.sqrt((A * B) / r);
+  const k = Math.min(1, o.maxW / w, o.maxH / h);
+  w *= k;
+  h *= k;
+  return { w, h };
 }

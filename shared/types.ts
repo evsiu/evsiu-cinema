@@ -666,6 +666,8 @@ export interface LiveChannel {
   logoH?: number;
   logoBg?: string;
   logoBg2?: string;
+  /** share of the (trimmed) logo's box its ink covers, 0..1: a solid plate is heavier than thin lettering, so it is shown a little smaller */
+  logoFill?: number;
   /** where it comes from: an antenna through the HDHomeRun, or a free streaming (FAST) playlist */
   source?: 'antenna' | 'streaming' | 'iptv';
   favorite?: boolean;

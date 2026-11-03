@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { analyzeRgba, contrastRatio, displayCap, groundCss, logoBackdrop, MIN_CONTRAST, relLuminance } from '../../shared/logo';
+import { analyzeRgba, contrastRatio, displayCap, fillFactor, groundCss, logoBackdrop, LOGO_OPTICAL, opticalSize, MIN_CONTRAST, relLuminance } from '../../shared/logo';
 
 const lumOfHex = (h: string) => relLuminance(parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16));
 /** worst contrast of a logo luminance with either gradient stop, computed from the emitted hex colours */
@@ -141,9 +141,10 @@ describe('the size cap: a raster is never shown above natural pixels / DPR', () 
 describe('channel-logo.css stays inside what Chromium 85 on Fire TV can do', () => {
   const css = readFileSync(new URL('../../web/src/styles/channel-logo.css', import.meta.url), 'utf8');
   const code = css.replace(/\/\*[\s\S]*?\*\//g, ''); // comments may name the banned features
-  it('caps the box from the logo size and contains the picture', () => {
-    expect(code).toMatch(/max-width:\s*var\(--lw/);
-    expect(code).toMatch(/max-height:\s*var\(--lh/);
+  it('sizes the box from the optical size (--lw / --lh, percentages of the tile) and contains the picture', () => {
+    expect(code).toMatch(/width:\s*var\(--lw/);
+    expect(code).toMatch(/height:\s*var\(--lh/);
+    expect(code).not.toMatch(/max-width|max-height/); // no natural-pixel cap any more: the server serves every logo at >= 256 px
     expect(code).toMatch(/object-fit:\s*contain/);
     expect(code).not.toMatch(/object-fit:\s*(cover|fill)/);
   });
@@ -156,5 +157,38 @@ describe('channel-logo.css stays inside what Chromium 85 on Fire TV can do', () 
   it('the component never uses Array.prototype.at', () => {
     const tsx = readFileSync(new URL('../../web/src/components/ChannelLogo.tsx', import.meta.url), 'utf8');
     expect(tsx).not.toMatch(/\.at\(/);
+  });
+});
+
+describe('optical size: every mark gets one visual weight', () => {
+  const B = 1.5; // a guide tile is 3:2
+  const area = (r: number, fill?: number) => { const o = opticalSize(r, B, fill); return o.w * o.h; };
+  it('a mark is sized by AREA at its own aspect: squares are taller, wordmarks wider, same area', () => {
+    for (const r of [0.7, 1, 1.5, 2.5, 4]) expect(area(r)).toBeCloseTo(LOGO_OPTICAL.area, 3);
+    expect(opticalSize(1, B).h).toBeGreaterThan(opticalSize(4, B).h);
+    expect(opticalSize(4, B).w).toBeGreaterThan(opticalSize(1, B).w);
+  });
+  it('the displayed aspect (w*B / h) equals the mark aspect, whatever the tile', () => {
+    for (const b of [1.5, 1.6, 16 / 9]) for (const r of [0.6, 1, 2, 5]) { const o = opticalSize(r, b); expect((o.w * b) / o.h).toBeCloseTo(r, 6); }
+  });
+  it('is bounded to 88% of the width and 72% of the height, aspect kept', () => {
+    for (const r of [0.2, 0.4, 8, 12]) for (const b of [1.5, 16 / 9]) {
+      const o = opticalSize(r, b);
+      expect(o.w).toBeLessThanOrEqual(LOGO_OPTICAL.maxW + 1e-9);
+      expect(o.h).toBeLessThanOrEqual(LOGO_OPTICAL.maxH + 1e-9);
+      expect((o.w * b) / o.h).toBeCloseTo(r, 6);
+    }
+    expect(opticalSize(12, B).w).toBeCloseTo(0.88, 6); // an extreme wordmark is capped, so it weighs less than the rest
+  });
+  it('a solid plate is shown a little smaller than thin lettering of the same box; unknown fill changes nothing', () => {
+    expect(fillFactor(undefined)).toBe(1);
+    expect(fillFactor(NaN)).toBe(1);
+    expect(fillFactor(1)).toBeCloseTo(0.78, 2);
+    expect(fillFactor(0.05)).toBe(1.3);
+    expect(area(2, 0.95)).toBeLessThan(area(2));
+    expect(area(2, 0.3)).toBeGreaterThan(area(2));
+  });
+  it('junk input falls back to a sane default instead of NaN', () => {
+    for (const o of [opticalSize(undefined, 1.5), opticalSize(NaN, 0), opticalSize(-3, -1)]) { expect(Number.isFinite(o.w)).toBe(true); expect(o.w).toBeGreaterThan(0); expect(o.h).toBeGreaterThan(0); }
   });
 });
