@@ -6,9 +6,13 @@
 //   · at most RESEARCH_MAX_TRIES (default 6) times per RESEARCH_WINDOW_H (default 24 h), then it stops until the window ends,
 //   · never while the arr is already downloading it (a queue row that is not failed),
 //   · a queue row that failed validation is first blocklisted and removed (so the same release is not picked again),
+//   · never while the arr's indexers or its download client are down (health): such a search finds nothing and must not use up a try;
+//     the title is remembered as skipped and searched as soon as the pipeline is healthy again (resume())
+//   · tries and skipped titles survive a restart (kv store)
 //   · only when every enabled indexer of that arr is Usenet (a torrent indexer anywhere → no search, fail closed).
 // It only calls the arr's own search command (MoviesSearch / EpisodeSearch): the indexers, quotas and rate limits stay the arr's.
 import type { ArrEndpoint } from './arrstatus';
+import { pipelineDown, type ArrHealth } from '../../shared/prepare-stage';
 
 export interface ResearchConfig {
   radarr?: ArrEndpoint;
@@ -28,7 +32,16 @@ export function researchConfigFromEnv(env: NodeJS.ProcessEnv, radarr?: ArrEndpoi
   };
 }
 
-export type ResearchOutcome = 'searched' | 'downloading' | 'rate-limited' | 'gave-up' | 'not-wanted' | 'not-usenet' | 'unknown' | 'off' | 'error';
+/** persistence for tries / skipped titles (a kv namespace; the caller prunes old rows) */
+export interface ResearchStore {
+  load(): { key: string; value: string; at: number }[];
+  save(key: string, value: string, at: number): void;
+}
+
+const MAX_SKIPPED = 200;
+const SKIP_TTL_MS = 24 * 3_600_000;
+
+export type ResearchOutcome = 'pipeline-down' | 'searched' | 'downloading' | 'rate-limited' | 'gave-up' | 'not-wanted' | 'not-usenet' | 'unknown' | 'off' | 'error';
 
 interface QueueRow {
   id: number;
@@ -53,9 +66,90 @@ export function queueRowFailed(r: QueueRow): boolean {
 export class Researcher {
   private tries = new Map<string, { first: number; last: number; n: number }>();
   private usenet = new Map<string, { at: number; ok: boolean }>();
+  /** titles whose search was skipped because the pipeline was down: key → when (searched again once it is healthy) */
+  private skipped = new Map<string, number>();
+  private health = new Map<string, { at: number; down?: 'indexers-down' | 'downloader-down' }>();
+  /** show(): last time a show passed the cheap gate (before any arr request) */
+  private showGate = new Map<string, number>();
+  private timer?: NodeJS.Timeout;
   searches = 0;
 
-  constructor(private cfg: ResearchConfig, private fetchImpl: typeof fetch = fetch, private now: () => number = Date.now) {}
+  constructor(private cfg: ResearchConfig, private fetchImpl: typeof fetch = fetch, private now: () => number = Date.now, private store?: ResearchStore) {
+    try {
+      for (const r of store?.load() ?? []) {
+        if (r.key.startsWith('try:')) {
+          const v = JSON.parse(r.value) as { first: number; last: number; n: number };
+          if (this.now() - v.first <= cfg.windowMs) this.tries.set(r.key.slice(4), v);
+        } else if (r.key.startsWith('skip:') && this.now() - r.at <= SKIP_TTL_MS) this.skipped.set(r.key.slice(5), r.at);
+      }
+    } catch { /* a bad row is not worth failing for */ }
+  }
+
+  private save(key: string, value: string): void {
+    try { this.store?.save(key, value, this.now()); } catch { /* best effort */ }
+  }
+
+  /** periodic: when the pipeline is healthy again, search the titles that were skipped meanwhile */
+  start(): void {
+    if (this.timer || !this.store) return;
+    this.timer = setInterval(() => void this.resume().catch(() => undefined), 60_000);
+    this.timer.unref?.();
+  }
+
+  stop(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = undefined;
+  }
+
+  /** the arr's indexers / download client are down right now (health cached 30 s; unreadable health → not known to be down) */
+  private async down(e: ArrEndpoint): Promise<'indexers-down' | 'downloader-down' | undefined> {
+    const hit = this.health.get(e.url);
+    if (hit && this.now() - hit.at < 30_000) return hit.down;
+    let down: 'indexers-down' | 'downloader-down' | undefined;
+    try {
+      const h = await this.call<ArrHealth[]>(e, 'GET', '/api/v3/health');
+      down = Array.isArray(h) ? pipelineDown(h) : undefined;
+    } catch {
+      down = undefined;
+    }
+    this.health.set(e.url, { at: this.now(), down });
+    return down;
+  }
+
+  private skip(key: string): void {
+    if (!this.skipped.has(key) && this.skipped.size >= MAX_SKIPPED) this.skipped.delete(this.skipped.keys().next().value as string);
+    this.skipped.set(key, this.now());
+    this.save(`skip:${key}`, '1');
+  }
+
+  /** titles waiting for the pipeline to recover (diagnostics) */
+  skippedKeys(): string[] {
+    return [...this.skipped.keys()];
+  }
+
+  /** search the skipped titles whose arr is healthy now (at most 3 per call, so a recovery does not stampede the indexers) */
+  async resume(): Promise<number> {
+    let n = 0;
+    for (const [key, at] of [...this.skipped]) {
+      if (n >= 3) break;
+      const e = key.startsWith('movie:') ? this.cfg.radarr : this.cfg.sonarr;
+      if (!e || this.now() - at > SKIP_TTL_MS) {
+        this.drop(key);
+        continue;
+      }
+      if (await this.down(e)) continue;
+      this.drop(key);
+      const parts = key.split(':');
+      const out = key.startsWith('movie:') ? await this.movie(Number(parts[1])) : key.startsWith('show:') ? await this.show(Number(parts[1])) : await this.episodes(Number(parts[1]), (parts[2] ?? '').split(',').map(Number).filter(Boolean));
+      if (out === 'searched') n++;
+    }
+    return n;
+  }
+
+  private drop(key: string): void {
+    this.skipped.delete(key);
+    try { this.store?.save(`skip:${key}`, '', 0); } catch { /* best effort */ } // at 0: the next load ignores it and the prune removes it
+  }
 
   get enabled(): boolean {
     return !!(this.cfg.radarr || this.cfg.sonarr) && this.cfg.maxTries > 0;
@@ -97,7 +191,9 @@ export class Researcher {
     if (s && t - s.last < this.cfg.minGapMs) return 'rate-limited';
     if (s && s.n >= this.cfg.maxTries) return 'gave-up';
     if (this.tries.size > 5000) this.tries.delete(this.tries.keys().next().value as string);
-    this.tries.set(key, { first: s?.first ?? t, last: t, n: (s?.n ?? 0) + 1 });
+    const v = { first: s?.first ?? t, last: t, n: (s?.n ?? 0) + 1 };
+    this.tries.set(key, v);
+    this.save(`try:${key}`, JSON.stringify(v));
     return 'ok';
   }
 
@@ -130,6 +226,7 @@ export class Researcher {
     const key = `movie:${tmdbId}`;
     const pk = this.peek(key);
     if (pk !== 'ok') return pk;
+    if (await this.down(e)) return this.skip(key), 'pipeline-down';
     try {
       const m = (await this.call<{ id: number; monitored?: boolean; hasFile?: boolean }[]>(e, 'GET', '/api/v3/movie', { tmdbId }))[0];
       if (!m) return 'unknown';
@@ -156,6 +253,7 @@ export class Researcher {
     const key = `series:${seriesId}:${[...ids].sort((a, b) => a - b).join(',')}`;
     const pk = this.peek(key);
     if (pk !== 'ok') return pk;
+    if (await this.down(e)) return this.skip(key), 'pipeline-down';
     try {
       const { live } = await this.cleanQueue(e, { seriesIds: seriesId }, (r) => r.seriesId === seriesId && (r.episodeId === undefined || ids.includes(r.episodeId)));
       if (live) return 'downloading';
@@ -174,6 +272,14 @@ export class Researcher {
   async show(tmdbId: number): Promise<ResearchOutcome> {
     const e = this.cfg.sonarr;
     if (!e || !this.enabled) return 'off';
+    const sk = `show:${tmdbId}`;
+    // a title page polls with heal=1 every few seconds: the gate (and the health check, cached) come before any series / episode fetch
+    if (await this.down(e)) return this.skip(sk), 'pipeline-down';
+    const t0 = this.now();
+    const last = this.showGate.get(sk);
+    if (last !== undefined && t0 - last < this.cfg.minGapMs) return 'rate-limited';
+    if (this.showGate.size > 5000) this.showGate.delete(this.showGate.keys().next().value as string);
+    this.showGate.set(sk, t0);
     try {
       const s = (await this.call<{ id: number; tmdbId?: number; monitored?: boolean }[]>(e, 'GET', '/api/v3/series')).find((x) => x.tmdbId === tmdbId);
       if (!s || s.monitored === false) return 'unknown';

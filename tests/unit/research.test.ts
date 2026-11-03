@@ -3,12 +3,13 @@ import { queueRowFailed, Researcher, type ResearchConfig } from '../../server/sr
 
 const cfg: ResearchConfig = { radarr: { url: 'http://r', apiKey: 'k' }, sonarr: { url: 'http://s', apiKey: 'k' }, minGapMs: 600_000, maxTries: 3, windowMs: 86_400_000 };
 
-function fake(opts: { queue?: unknown[]; indexers?: unknown[]; movie?: unknown } = {}) {
+function fake(opts: { queue?: unknown[]; indexers?: unknown[]; movie?: unknown; health?: { health: unknown[] } } = {}) {
   const calls: string[] = [];
   const fetchImpl = (async (url: string, init?: RequestInit) => {
     const u = new URL(url);
     calls.push(`${init?.method ?? 'GET'} ${u.pathname}${u.search}${init?.body ? ` ${init.body}` : ''}`);
     const j = (x: unknown) => new Response(JSON.stringify(x), { status: 200 });
+    if (u.pathname === '/api/v3/health') return j(opts.health?.health ?? []);
     if (u.pathname === '/api/v3/indexer') return j(opts.indexers ?? [{ protocol: 'usenet', enableAutomaticSearch: true }]);
     if (u.pathname === '/api/v3/queue') return j({ records: opts.queue ?? [] });
     if (u.pathname === '/api/v3/movie') return j([opts.movie ?? { id: 7, monitored: true, hasFile: false }]);
@@ -86,5 +87,69 @@ describe('Researcher', () => {
     expect(queueRowFailed({ id: 1, status: 'failed' })).toBe(true);
     expect(queueRowFailed({ id: 1, status: 'downloading', trackedDownloadState: 'downloading' })).toBe(false);
     expect(queueRowFailed({ id: 1, trackedDownloadState: 'importPending' })).toBe(false);
+  });
+});
+
+describe('Researcher: arr health, persistence, show gate', () => {
+  const down = { health: [{ source: 'IndexerSearchCheck', type: 'warning', message: 'All search-capable indexers are temporarily unavailable due to recent indexer errors' }] };
+  it('does not search or spend a try while indexers / the download client are down, then searches once healthy', async () => {
+    let t = 0;
+    const h = { health: down.health as unknown[] };
+    const f = fake({ health: h });
+    const r = new Researcher(cfg, f.fetchImpl, () => t);
+    for (let i = 0; i < 10; i++) {
+      expect(await r.movie(5)).toBe('pipeline-down');
+      t += 31_000;
+    }
+    expect(searches(f.calls)).toHaveLength(0);
+    expect(r.skippedKeys()).toEqual(['movie:5']);
+    expect(r.peek('movie:5')).toBe('ok'); // no try used
+    h.health = [];
+    t += 31_000;
+    expect(await r.resume()).toBe(1);
+    expect(searches(f.calls)).toHaveLength(1);
+    expect(r.skippedKeys()).toEqual([]);
+    h.health = [{ source: 'DownloadClientCheck', type: 'error', message: 'AltMount unavailable' }];
+    t += 700_000;
+    expect(await r.movie(5)).toBe('pipeline-down');
+  });
+  it('resume waits while still down', async () => {
+    const f = fake({ health: down });
+    const r = new Researcher(cfg, f.fetchImpl, () => 0);
+    await r.movie(5);
+    expect(await r.resume()).toBe(0);
+    expect(r.skippedKeys()).toEqual(['movie:5']);
+  });
+  it('tries and skipped titles persist across a restart', async () => {
+    const rows = new Map<string, { value: string; at: number }>();
+    const store = { load: () => [...rows].map(([key, v]) => ({ key, ...v })), save: (k: string, value: string, at: number) => void rows.set(k, { value, at }) };
+    let t = 1_000_000;
+    const f = fake();
+    const a = new Researcher(cfg, f.fetchImpl, () => t, store);
+    expect(await a.movie(5)).toBe('searched');
+    t += 601_000;
+    expect(await a.movie(5)).toBe('searched');
+    t += 601_000;
+    expect(await a.movie(5)).toBe('searched');
+    t += 601_000;
+    const b = new Researcher(cfg, f.fetchImpl, () => t, store); // a deploy
+    expect(await b.movie(5)).toBe('gave-up');
+    const d = fake({ health: down });
+    const c = new Researcher(cfg, d.fetchImpl, () => t, store);
+    expect(await c.movie(6)).toBe('pipeline-down');
+    expect(new Researcher(cfg, d.fetchImpl, () => t, store).skippedKeys()).toEqual(['movie:6']);
+  });
+  it('show(): the cheap gate comes before the series / episode fetch', async () => {
+    let t = 0;
+    const f = fake();
+    const r = new Researcher(cfg, f.fetchImpl, () => t);
+    await r.show(9);
+    const fetched = f.calls.filter((c) => c.includes('/api/v3/series')).length;
+    expect(fetched).toBe(1);
+    for (let i = 0; i < 20; i++) {
+      t += 4000;
+      expect(await r.show(9)).toBe('rate-limited');
+    }
+    expect(f.calls.filter((c) => c.includes('/api/v3/series')).length).toBe(1);
   });
 });
