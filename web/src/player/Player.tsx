@@ -2284,6 +2284,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           <Focusable
             as="div"
             focusKey="SCRUBBER"
+            focusable={!session.live}
             className="vp-scrubber"
             label={`Seek bar, ${formatClock(t)} of ${formatClock(dur)}. Left and right to seek.`}
             testId="scrubber"
@@ -2881,7 +2882,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         </div>
         <ResumeFocus open={stillWatching} k="STILL-yes" />
       </Modal>
-      <PlayerFocus hidden={!!resumePrompt || !!panel || countdown !== null || holdPaused} />
+      <PlayerFocus hidden={!!resumePrompt || !!panel || countdown !== null || holdPaused} live={!!session.live} />
     </div>
   );
 }
@@ -2924,7 +2925,8 @@ function ResumeFocus({ open, k = 'RESUME-resume' }: { open: boolean; k?: string 
   useInitialFocus(open ? k : null, [open]);
   return null;
 }
-function PlayerFocus({ hidden }: { hidden: boolean }) {
-  useInitialFocus(hidden ? null : 'SCRUBBER', [hidden]);
+// Live TV hides the seek row (display: none), so the D-pad must start on the transport instead of on an invisible scrubber
+function PlayerFocus({ hidden, live }: { hidden: boolean; live: boolean }) {
+  useInitialFocus(hidden ? null : live ? 'VP-play' : 'SCRUBBER', [hidden, live]);
   return null;
 }

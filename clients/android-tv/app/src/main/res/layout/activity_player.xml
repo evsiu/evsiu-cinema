@@ -92,7 +92,9 @@
             <com.evsiu.cinema.tv.ScrubBar
                 android:id="@+id/scrub"
                 android:layout_width="match_parent"
-                android:layout_height="18dp"
+                android:layout_height="30dp"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
                 android:focusable="true"
                 android:nextFocusDown="@id/btn_play" />
 
@@ -151,8 +153,8 @@
                         android:id="@+id/btn_back10"
                         android:nextFocusUp="@id/scrub"
                         style="@style/Evsiu.IconButton"
-                        android:layout_width="34dp"
-                        android:layout_height="34dp"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
                         android:contentDescription="@string/back_10"
                         android:src="@drawable/ic_back10" />
 
@@ -160,8 +162,8 @@
                         android:id="@+id/btn_play"
                         android:nextFocusUp="@id/scrub"
                         style="@style/Evsiu.IconButton"
-                        android:layout_width="42dp"
-                        android:layout_height="42dp"
+                        android:layout_width="50dp"
+                        android:layout_height="50dp"
                         android:layout_marginStart="18dp"
                         android:layout_marginEnd="18dp"
                         android:contentDescription="@string/pause"
@@ -171,8 +173,8 @@
                         android:id="@+id/btn_fwd10"
                         android:nextFocusUp="@id/scrub"
                         style="@style/Evsiu.IconButton"
-                        android:layout_width="34dp"
-                        android:layout_height="34dp"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
                         android:contentDescription="@string/forward_10"
                         android:src="@drawable/ic_forward10" />
                 </LinearLayout>
@@ -188,8 +190,8 @@
                         android:id="@+id/btn_next"
                         android:nextFocusUp="@id/scrub"
                         style="@style/Evsiu.IconButton"
-                        android:layout_width="34dp"
-                        android:layout_height="34dp"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
                         android:layout_marginEnd="8dp"
                         android:contentDescription="@string/next_episode"
                         android:src="@drawable/ic_next"
@@ -199,8 +201,8 @@
                         android:id="@+id/btn_speed"
                         android:nextFocusUp="@id/scrub"
                         style="@style/Evsiu.IconButton"
-                        android:layout_width="34dp"
-                        android:layout_height="34dp"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
                         android:layout_marginEnd="8dp"
                         android:contentDescription="@string/speed"
                         android:src="@drawable/ic_speed" />
@@ -209,8 +211,8 @@
                         android:id="@+id/btn_subs"
                         android:nextFocusUp="@id/scrub"
                         style="@style/Evsiu.IconButton"
-                        android:layout_width="34dp"
-                        android:layout_height="34dp"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
                         android:contentDescription="@string/subtitles"
                         android:src="@drawable/ic_subtitles" />
 
@@ -218,8 +220,8 @@
                         android:id="@+id/btn_audio"
                         android:nextFocusUp="@id/scrub"
                         style="@style/Evsiu.IconButton"
-                        android:layout_width="34dp"
-                        android:layout_height="34dp"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
                         android:layout_marginStart="8dp"
                         android:contentDescription="@string/audio"
                         android:src="@drawable/ic_audio" />
@@ -228,8 +230,8 @@
                         android:id="@+id/btn_info"
                         android:nextFocusUp="@id/scrub"
                         style="@style/Evsiu.IconButton"
-                        android:layout_width="34dp"
-                        android:layout_height="34dp"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
                         android:layout_marginStart="8dp"
                         android:contentDescription="@string/info"
                         android:src="@drawable/ic_info" />

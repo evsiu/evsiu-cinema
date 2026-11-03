@@ -479,11 +479,6 @@ html.glass-lite .page {
 .vp-track {
   transition: transform var(--t-focus-out) var(--ease-out);
 }
-html.kbd .vp-scrubber.is-focused .vp-track {
-  height: 6px;
-  transform: scaleY(1.67);
-  transition-duration: var(--t-focus-in);
-}
 .hero-dots button {
   transition: background var(--t-fade), opacity var(--t-fade);
 }

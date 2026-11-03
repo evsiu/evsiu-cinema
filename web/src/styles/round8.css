@@ -656,10 +656,6 @@ html.glass-lite .pb-layer.soft.on {
   --glass-bg: rgba(14, 15, 20, 0.74);
   background: rgba(14, 15, 20, 0.74);
 }
-html.kbd .vp-skip.is-focused {
-  background: #f5f1ea;
-  color: #0e0f14;
-}
 .live-page .guide2-corner {
   color: var(--ink1);
 }

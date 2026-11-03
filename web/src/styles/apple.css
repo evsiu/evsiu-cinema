@@ -1588,12 +1588,11 @@ html.kbd .lk-key.is-focused,
   background: rgba(255, 255, 255, 0.16);
   color: #fff;
 }
-html.kbd .vp-strip-tab.is-focused,
 .vp-strip-tab:hover {
-  background: #f5f1ea;
-  color: #0e0f14;
-  transform: scale(1.06);
+  background: rgba(255, 255, 255, 0.24);
+  color: #fff;
 }
+/* the D-pad cursor of a strip tab lives in player-glass.css (circle-in-circle language) */
 .vp.strip-open .vp-panel {
   top: 6.4rem;
   bottom: auto;

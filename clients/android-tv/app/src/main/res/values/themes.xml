@@ -47,10 +47,10 @@
     </style>
 
     <style name="Evsiu.IconButton">
-        <item name="android:background">@drawable/capsule</item>
+        <item name="android:background">@drawable/icon_button</item>
         <item name="android:tint">@color/capsule_text</item>
         <item name="android:focusable">true</item>
-        <item name="android:padding">8dp</item>
+        <item name="android:padding">10dp</item>
         <item name="android:scaleType">fitCenter</item>
     </style>
 </resources>
