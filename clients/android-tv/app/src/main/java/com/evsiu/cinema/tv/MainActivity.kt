@@ -37,11 +37,24 @@ import com.evsiu.cinema.core.ServerCheck
 class MainActivity : TvActivity() {
     private lateinit var web: WebView
     private lateinit var offline: View
+    private lateinit var updatePill: Button
+    private var updateDialog: UpdateDialog? = null
     private lateinit var prefs: Prefs
     private var bridge: NativeBridge? = null
     private var base: String = ""
     private var lastBack = 0L
     private val events: (String) -> Unit = { json -> deliver(json) }
+
+    /** "Update available (vX)": a small capsule over the page while the NAS has a newer build (Menu or a tap opens it) */
+    private val updateState: (Updater.State) -> Unit = { s ->
+        if (::updatePill.isInitialized) {
+            val offer = (s as? Updater.State.Available)?.info
+            updatePill.visibility = if (offer != null) View.VISIBLE else View.GONE
+            if (offer != null) {
+                updatePill.text = getString(R.string.update_pill, offer.versionName)
+            }
+        }
+    }
 
     /** HDMI hot-plug (TV / soundbar / AVR changed): capabilities must be measured again */
     private val hdmi = object : BroadcastReceiver() {
@@ -65,6 +78,9 @@ class MainActivity : TvActivity() {
         offline = findViewById(R.id.offline)
         findViewById<Button>(R.id.retry).setOnClickListener { load() }
         findViewById<Button>(R.id.change_server).setOnClickListener { changeServer() }
+        updatePill = findViewById(R.id.update_pill)
+        updatePill.setOnClickListener { openUpdates() }
+        Updater.addListener(updateState)
         setUpWebView()
         PlayerHub.attach(events)
         registerHdmiReceiver()
@@ -145,6 +161,12 @@ class MainActivity : TvActivity() {
         findViewById<Button>(R.id.retry).requestFocus()
     }
 
+    private fun openUpdates(forceCheck: Boolean = false) {
+        val d = UpdateDialog(this)
+        updateDialog = d
+        if (forceCheck) d.check(base) else d.show()
+    }
+
     fun changeServer() {
         prefs.server = null
         startActivity(Intent(this, SetupActivity::class.java))
@@ -167,8 +189,14 @@ class MainActivity : TvActivity() {
                     .setTitle(R.string.change_server)
                     .setMessage(getString(R.string.change_server_body, base))
                     .setPositiveButton(R.string.change_server) { _, _ -> changeServer() }
+                    .setNeutralButton(R.string.check_updates) { _, _ -> openUpdates(forceCheck = true) }
                     .setNegativeButton(android.R.string.cancel, null)
                     .show()
+                return true
+            }
+            // elsewhere Menu opens the update offer, when there is one (the pill is not on the D-pad's path)
+            if (Updater.state is Updater.State.Available) {
+                openUpdates()
                 return true
             }
         }
@@ -195,6 +223,11 @@ class MainActivity : TvActivity() {
             web.resumeTimers()
         }
         PlayerHub.playing = false
+        // back from the "Install unknown apps" screen; and the throttled (~6 h) launch check, never while a video plays
+        if (base.isNotEmpty()) {
+            Updater.onResume(this)
+            Updater.check(this, base, force = false)
+        }
     }
 
     override fun onPause() {
@@ -210,6 +243,8 @@ class MainActivity : TvActivity() {
 
     override fun onDestroy() {
         PlayerHub.detach(events)
+        Updater.removeListener(updateState)
+        updateDialog?.dismiss()
         if (::web.isInitialized) {
             try {
                 unregisterReceiver(hdmi)

@@ -23,6 +23,8 @@ class SetupActivity : Activity() {
     private lateinit var field: EditText
     private lateinit var connect: Button
     private lateinit var status: TextView
+    private var updateDialog: UpdateDialog? = null
+    private val prefs by lazy { Prefs(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -30,10 +32,11 @@ class SetupActivity : Activity() {
         field = findViewById(R.id.server)
         connect = findViewById(R.id.connect)
         status = findViewById(R.id.status)
-        val prefs = Prefs(this)
         field.setText(prefs.server ?: BuildConfig.DEFAULT_SERVER.ifEmpty { "http://" })
         field.setSelection(field.text.length)
         connect.setOnClickListener { submit() }
+        // updates work before the first connection too: ask the address in the field (or the saved one)
+        findViewById<Button>(R.id.check_updates).setOnClickListener { checkUpdates() }
         field.setOnEditorActionListener { _, actionId, event ->
             if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE || event?.keyCode == KeyEvent.KEYCODE_ENTER) {
                 submit()
@@ -48,6 +51,23 @@ class SetupActivity : Activity() {
     private fun show(msg: String?) {
         status.text = msg ?: ""
         status.visibility = if (msg == null) View.GONE else View.VISIBLE
+    }
+
+    private fun checkUpdates() {
+        val base = ServerCheck.normalize(field.text.toString()) ?: prefs.server
+        if (base == null) {
+            show(getString(R.string.setup_bad_address))
+            return
+        }
+        show(null)
+        val d = UpdateDialog(this)
+        updateDialog = d
+        d.check(base)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Updater.onResume(this)
     }
 
     private fun submit() {
@@ -102,6 +122,7 @@ class SetupActivity : Activity() {
     }
 
     override fun onDestroy() {
+        updateDialog?.dismiss()
         io.shutdownNow()
         super.onDestroy()
     }

@@ -34,3 +34,8 @@ fun <T : Any> assertNotNull(actual: T?, message: String? = null): T {
     if (actual == null) throw AssertionFailed(message ?: "expected a value")
     return actual
 }
+
+inline fun <reified T : Any> assertIs(value: Any?, message: String? = null): T {
+    if (value !is T) throw AssertionError((message ?: "") + " expected ${T::class.java.name} but was $value")
+    return value
+}

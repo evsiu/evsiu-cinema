@@ -4,6 +4,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- self-update: install the APK the NAS publishes (docs/app-updates.md). On Android 8+ the user switches "Install unknown apps" on once for this app. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- A TV app that also installs on Fire TV (which has no android.software.leanback feature flag of its own on
          every model) and on phones/tablets for testing: nothing is "required". -->
@@ -54,5 +56,17 @@
             android:launchMode="singleTop"
             android:screenOrientation="sensorLandscape"
             android:theme="@style/Theme.Evsiu.Player" />
+
+        <!-- PackageInstaller session results (the system adds extras, so only the system can usefully send to it) -->
+        <receiver
+            android:name=".InstallResultReceiver"
+            android:exported="false" />
+
+        <!-- serves the downloaded update (and nothing else) to the system installer for the ACTION_VIEW fallback -->
+        <provider
+            android:name=".UpdateFileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>
