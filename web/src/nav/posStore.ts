@@ -205,6 +205,10 @@ export function sameSnapshot(a: PosSnapshot, b: PosSnapshot): boolean {
 
 /** the restore keeps trying for this long, then applies what it can (clamped) and stops */
 export const RESTORE_FINAL_MS = 2000;
+/** while the page is still growing / mounting lanes (probe.busy) the restore keeps trying, but never longer than this */
+export const RESTORE_HARD_MS = 6000;
+/** a page that is still too short for the remembered scroll after this long is scrolled to its end (lazy lanes mount near the viewport, and grow the page) */
+export const RESTORE_NUDGE_MS = 500;
 /** a focus target that still does not exist after this long is replaced by its nearest existing neighbour */
 export const RESTORE_FALLBACK_MS = 1500;
 /** focus waits for the scroll offsets to be in place, but not longer than this */
@@ -224,10 +228,14 @@ export interface RestoreProbe {
   exists(focusKey: string): boolean;
   /** the existing focus keys that start with `prefix` (a list's items), for the nearest-neighbour fallback */
   keysWithPrefix?(prefix: string): string[];
+  /** the page is still changing (its height grew a moment ago, or a lane is still loading): lazy lanes that mount after the scroll may yet appear */
+  busy?: boolean;
 }
 
 export interface RestoreStep {
   y?: number;
+  /** the page is too short for the remembered scroll yet: scroll this far (its end) to make the lazy lanes below mount; y is not done */
+  nudgeY?: number;
   scrollers: [string, number, number][];
   focus?: string;
   /** nothing more to do (everything applied, or the time is up) */
@@ -237,7 +245,8 @@ export interface RestoreStep {
 }
 
 export function planRestore(snap: PosSnapshot, done: RestoreProgress, probe: RestoreProbe, elapsedMs: number): RestoreStep {
-  const final = elapsedMs >= RESTORE_FINAL_MS;
+  const busy = !!probe.busy && elapsedMs < RESTORE_HARD_MS;
+  const final = elapsedMs >= RESTORE_FINAL_MS && !busy;
   const out: RestoreStep = { scrollers: [], done: false, focusMissed: false };
   let yDone = done.y;
   if (!yDone) {
@@ -245,7 +254,7 @@ export function planRestore(snap: PosSnapshot, done: RestoreProgress, probe: Res
     else if (canApply(snap.y, probe.maxY) || final) {
       out.y = clampOffset(snap.y, probe.maxY);
       yDone = true;
-    }
+    } else if (elapsedMs >= RESTORE_NUDGE_MS && probe.maxY > 0) out.nudgeY = clampOffset(snap.y, probe.maxY);
   }
   let scDone = true;
   for (const id of Object.keys(snap.scrollers)) {
@@ -261,7 +270,7 @@ export function planRestore(snap: PosSnapshot, done: RestoreProgress, probe: Res
     if (probe.exists(snap.focus)) {
       out.focus = snap.focus;
       focusDone = true;
-    } else if (elapsedMs >= RESTORE_FALLBACK_MS) {
+    } else if (elapsedMs >= RESTORE_FALLBACK_MS && !busy) {
       const prefix = listPrefix(snap.focus);
       const f = resolveFocus(snap.focus, probe.exists) ?? (prefix !== null && probe.keysWithPrefix ? nearestSibling(snap.focus, probe.keysWithPrefix(prefix)) : null);
       if (f) {

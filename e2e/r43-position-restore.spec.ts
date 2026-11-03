@@ -204,6 +204,9 @@ test('held D-pad: a held Down then a tab round trip keeps the cursor row', async
   await page.waitForTimeout(800);
   await page.getByTestId('tab-home').click();
   await page.waitForTimeout(2300);
+  // the cursor may be on a lazily mounted collection lane that only mounts after the scroll is restored (it fetches, then renders):
+  // the restore keeps trying while the page is still growing (up to 6 s), so wait for it rather than sampling at a fixed time
+  await expect.poll(async () => (await st(page)).focus, { timeout: 6000, intervals: [200] }).toBe(before.focus);
   const after = await st(page);
   report('held-down-tab-roundtrip', before, after);
   sameState(before, after);

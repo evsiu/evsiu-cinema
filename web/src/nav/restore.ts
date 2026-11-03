@@ -6,7 +6,7 @@
 //  - saving: one trailing, idle-time capture after the last scroll / focus change (so a held D-pad costs two listener calls per
 //    key and one DOM read per ~350 ms), plus an exact capture right before history.pushState / on popstate (the old page is still
 //    on screen then) and when the page is hidden.
-//  - restoring: a short poll (≤ 2 s) applies scroll offsets as soon as the content is long enough, then focuses the remembered
+//  - restoring: a short poll (≤ 2 s; up to 6 s while the page is still growing / loading lanes, so a lazy lane that mounts after the scroll is still found) applies scroll offsets as soon as the content is long enough, then focuses the remembered
 //    key (or its nearest neighbour), while the page's own initial focus stands down (setRestoring). Any key / wheel / touch ends it.
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import { useLocation } from 'react-router-dom';
@@ -222,6 +222,9 @@ interface Run {
   /** the key the restore moved focus to, and when (the engine takes focus a tick later, so the restore waits to see it land) */
   applied: string | null;
   appliedAt: number;
+  /** the last document height seen and when it last changed (a page that is still growing is still mounting its lazy lanes) */
+  h: number;
+  hAt: number;
 }
 let run: Run | null = null;
 /** counts the user's own input (arrows, wheel, touch, pointer): once it changes during a restore, the restore stops */
@@ -242,7 +245,7 @@ export function commitRoute(locKey: string): boolean {
   endRun();
   if (!rec.snap || !deps) return false;
   const snap = rec.snap;
-  run = { rec, t0: performance.now(), progress: { y: false, scrollers: new Set(), focus: false }, timer: 0, presses: input, focusKey: snap.focus, applied: null, appliedAt: 0 };
+  run = { rec, t0: performance.now(), progress: { y: false, scrollers: new Set(), focus: false }, timer: 0, presses: input, focusKey: snap.focus, applied: null, appliedAt: 0, h: 0, hAt: performance.now() };
   if (snap.focus) deps.setRestoring(snap.focus);
   step();
   return true;
@@ -268,7 +271,13 @@ function step(): void {
   const snap = r.rec.snap as PosSnapshot;
   const elapsed = performance.now() - r.t0;
   const els = collectScrollers();
+  const height = document.documentElement.scrollHeight;
+  if (height !== r.h) {
+    r.h = height;
+    r.hAt = performance.now();
+  }
   const probe = {
+    busy: performance.now() - r.hAt < 1500 || !!document.querySelector('#main .lane-loading'),
     maxY: Math.max(0, document.documentElement.scrollHeight - window.innerHeight),
     scrollers: {} as Record<string, { maxL: number; maxT: number }>,
     exists: deps.exists,
@@ -289,6 +298,9 @@ function step(): void {
     if (Math.abs(window.scrollY - plan.y) > 1) window.scrollTo(0, plan.y);
     r.progress.y = true;
     r.rec.pendingY = null;
+  } else if (plan.nudgeY !== undefined) {
+    // too short for the remembered scroll: go to the end of what is there, which mounts the lazy lanes under it; the page grows and the real scroll follows
+    if (Math.abs(window.scrollY - plan.nudgeY) > 1) window.scrollTo(0, plan.nudgeY);
   } else if (snap.y <= 0) r.progress.y = true;
   for (const [id, l, t] of plan.scrollers) {
     const el = els.get(id);

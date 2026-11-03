@@ -2,7 +2,7 @@
 // focus fallbacks into changed content, and the tick-by-tick plan (scroll offsets wait for the content, focus waits for the offsets).
 import { describe, expect, it } from 'vitest';
 import {
-  PosStore, RESTORE_FALLBACK_MS, RESTORE_FINAL_MS, canApply, clampOffset, emptySnapshot, fallbackKeys, histKey, isContentKey, isTabRoot, planRestore,
+  PosStore, RESTORE_FALLBACK_MS, RESTORE_FINAL_MS, RESTORE_HARD_MS, RESTORE_NUDGE_MS, canApply, clampOffset, emptySnapshot, fallbackKeys, histKey, isContentKey, isTabRoot, planRestore,
   listPrefix, nearestSibling, resolveFocus, restoreKeyFor, sameSnapshot, tabKey, type PosSnapshot, type RestoreProbe,
 } from '../../web/src/nav/posStore';
 
@@ -108,6 +108,35 @@ describe('focus fallbacks (content that changed since the snapshot)', () => {
     expect(nearestSibling('TITLE-play', sib)).toBeNull();
     expect(listPrefix('ROW-col-Meridian Cycle-12')).toBe('ROW-col-Meridian Cycle-');
     expect(listPrefix('HERO-play')).toBeNull();
+  });
+
+  it('planRestore keeps waiting past the final time while the page is still busy (a lazy lane mounts after the scroll), up to the hard cap', () => {
+    const s = snap({ focus: 'ROW-col-X-0' });
+    const done = { y: true, scrollers: new Set<string>(), focus: false };
+    const busy = { maxY: 0, scrollers: {}, exists: () => false, keysWithPrefix: () => ['ROW-col-X-3'], busy: true };
+    const late = planRestore(s, done, busy, RESTORE_FINAL_MS + 500);
+    expect(late.done).toBe(false);
+    expect(late.focus).toBeUndefined(); // no early nearest-neighbour while a lane may still mount
+    const found = planRestore(s, done, { ...busy, exists: (k) => k === 'ROW-col-X-0' }, RESTORE_FINAL_MS + 500);
+    expect(found.focus).toBe('ROW-col-X-0');
+    const cap = planRestore(s, done, busy, RESTORE_HARD_MS);
+    expect(cap.focus).toBe('ROW-col-X-3');
+    const idle = planRestore(s, done, { ...busy, busy: false }, RESTORE_FINAL_MS);
+    expect(idle.focus).toBe('ROW-col-X-3');
+  });
+
+  it('planRestore nudges to the end of a page that is too short for the remembered scroll (so its lazy lanes mount), without finishing the scroll', () => {
+    const s = snap({ y: 10700, focus: 'ROW-col-X-0' });
+    const p0 = { y: false, scrollers: new Set<string>(), focus: false };
+    const probe: RestoreProbe = { maxY: 10600, scrollers: {}, exists: () => false, busy: true };
+    expect(planRestore(s, p0, probe, RESTORE_NUDGE_MS - 1).nudgeY).toBeUndefined();
+    const n = planRestore(s, p0, probe, RESTORE_NUDGE_MS);
+    expect(n.nudgeY).toBe(10600);
+    expect(n.y).toBeUndefined();
+    expect(n.done).toBe(false);
+    const grown = planRestore(s, p0, { ...probe, maxY: 13000 }, RESTORE_NUDGE_MS + 100);
+    expect(grown.y).toBe(10700);
+    expect(grown.nudgeY).toBeUndefined();
   });
 
   it('planRestore uses the sibling lookup when the exact key and the near fallbacks are all gone', () => {
