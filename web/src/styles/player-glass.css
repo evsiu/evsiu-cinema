@@ -1,6 +1,21 @@
-/* Play bar cursor only: a small Liquid Glass circle with a second glass circle inside it.
-   The bar, track, fill and buttons keep their original per-device designs (app.css and the later rounds);
-   this file just restyles the .vp-head handle. Visibility (hover / focus) is still decided by the original rules. */
+/* Player controls in the app's Liquid Glass language (the bar itself is already glass: glass.css / .glass rim).
+   Here: the playhead (.vp-head, a glass circle with a second glass circle inside it, which GROWS when the scrubber has focus),
+   the track, the D-pad focus cursor of every control (a glass fill + a two-layer ring instead of the old solid cream pill),
+   the trickplay / time bubble and the Audio / Subtitle menu rows.
+   Motion: only transform and opacity animate; ring and fill changes are instant box-shadow / background swaps.
+   html.glass-lite and html.layout-tv: no backdrop-filter anywhere in this file, denser fills, the same rings (cheap box-shadows).
+   Chromium 85: no :is / :where / :has / aspect-ratio. Key handling is untouched (these are visual rules only). */
+.vp {
+  --pg-ring: rgba(255, 255, 255, 0.95);
+  --pg-ring2: rgba(255, 255, 255, 0.2);
+  --pg-ring-w: 2px;
+  --pg-ring2-w: 6px;
+  --pg-focus-fill: linear-gradient(145deg, rgba(255, 255, 255, 0.46) 0%, rgba(255, 255, 255, 0.18) 50%, rgba(255, 255, 255, 0.32) 100%);
+  --pg-focus-fill-lite: linear-gradient(145deg, rgba(120, 128, 150, 0.9) 0%, rgba(78, 84, 104, 0.92) 100%);
+  --pg-bezel: inset 1.5px 1.5px 1px rgba(255, 255, 255, 0.7), inset -1px -2px 3px rgba(110, 175, 255, 0.35);
+  --pg-lift: 0 6px 16px rgba(0, 0, 0, 0.45);
+}
+html.layout-tv .vp { --pg-ring-w: 3px; --pg-ring2-w: 8px; }
 .vp { --pg-head: 13px; }
 html.layout-tv .vp { --pg-head: 20px; }
 @media (max-width: 760px) { .vp { --pg-head: 15px; } }
@@ -25,3 +40,91 @@ html.layout-tv .vp { --pg-head: 20px; }
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 -1px 2px rgba(90, 150, 230, 0.45);
 }
 html.glass-lite .vp .vp-head { -webkit-backdrop-filter: none; backdrop-filter: none; background: radial-gradient(circle at 32% 22%, rgba(255, 255, 255, 0.55) 0%, rgba(190, 215, 245, 0.35) 55%, rgba(150, 185, 225, 0.3) 100%); }
+
+
+/* ---- playhead: grows when the scrubber is focused / hovered / pressed (transform only), plus a soft outer glass ring ---- */
+.vp .vp-head {
+  transition: opacity var(--t-focus, 180ms), transform var(--t-focus, 180ms);
+}
+html.kbd .vp .vp-scrubber.is-focused .vp-head,
+.vp .vp-track:hover .vp-head,
+.vp .vp-track:active .vp-head {
+  transform: translate(-50%, -50%) scale(1.45);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.22), 0 2px 7px rgba(0, 0, 0, 0.42), inset 0 1.5px 1px rgba(255, 255, 255, 0.85), inset 0 -2px 3px rgba(110, 175, 255, 0.4);
+}
+html.glass-lite .vp .vp-head { transition: opacity var(--t-focus, 180ms); }
+
+/* ---- track + fill: a recessed glass groove with a lit fill ---- */
+.vp .vp-track {
+  background: rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 0.5px rgba(255, 255, 255, 0.16);
+}
+.vp .vp-fill { background-image: linear-gradient(rgba(255, 255, 255, 0.4), rgba(255, 255, 255, 0) 65%); }
+
+/* ---- scrubber focus: the whole seek row gets the double ring, so focus reads from 3 m even when the head is small ---- */
+html.kbd .vp .vp-scrubber.is-focused {
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 0 0 var(--pg-ring-w) rgba(255, 255, 255, 0.6), 0 0 0 var(--pg-ring2-w) var(--pg-ring2);
+}
+
+/* ---- D-pad focus cursor, double layer: glass fill + bright inner ring + soft outer ring + lit bezel (replaces the solid cream pill) ---- */
+html.kbd .vp .vp-btn.is-focused,
+html.kbd .vp .vp-strip-tab.is-focused,
+html.kbd .vp .vp-skip.is-focused {
+  background: var(--pg-focus-fill);
+  color: #fff;
+  box-shadow: 0 0 0 var(--pg-ring-w) var(--pg-ring), 0 0 0 var(--pg-ring2-w) var(--pg-ring2), var(--pg-bezel), var(--pg-lift);
+}
+html.kbd .vp .vp-btn.is-focused { transform: scale(1.12); }
+html.kbd .vp .vp-opt.is-focused {
+  background: var(--pg-focus-fill);
+  color: #fff;
+  box-shadow: 0 0 0 var(--pg-ring-w) var(--pg-ring), 0 0 0 var(--pg-ring2-w) var(--pg-ring2), var(--pg-bezel);
+}
+html.kbd .vp .vp-opt.on.is-focused {
+  box-shadow: 0 0 0 var(--pg-ring-w) var(--pg-ring), 0 0 0 var(--pg-ring2-w) var(--pg-ring2), var(--pg-bezel), inset 3px 0 0 var(--seal);
+}
+html.kbd .vp .vp-opt { border-radius: 12px; }
+html.kbd .vp .vp-ep.is-focused .vp-ep-art { box-shadow: 0 0 0 var(--pg-ring-w) var(--pg-ring), 0 0 0 var(--pg-ring2-w) var(--pg-ring2); }
+/* blur behind the cursor only where the full glass tier is allowed (never on TV layouts: they never get filters) */
+html.kbd:not(.glass-lite):not(.layout-tv) .vp .vp-btn.is-focused,
+html.kbd:not(.glass-lite):not(.layout-tv) .vp .vp-strip-tab.is-focused,
+html.kbd:not(.glass-lite):not(.layout-tv) .vp .vp-skip.is-focused,
+html.kbd:not(.glass-lite):not(.layout-tv) .vp .vp-opt.is-focused {
+  -webkit-backdrop-filter: blur(6px) saturate(180%);
+  backdrop-filter: blur(6px) saturate(180%);
+}
+/* weak devices: a denser, opaque tinted fill (no translucency to composite), the same rings */
+html.glass-lite.kbd .vp .vp-btn.is-focused,
+html.glass-lite.kbd .vp .vp-strip-tab.is-focused,
+html.glass-lite.kbd .vp .vp-skip.is-focused,
+html.glass-lite.kbd .vp .vp-opt.is-focused,
+html.glass-lite.kbd .vp .vp-scrubber.is-focused {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html.glass-lite.kbd .vp .vp-btn.is-focused,
+html.glass-lite.kbd .vp .vp-strip-tab.is-focused,
+html.glass-lite.kbd .vp .vp-skip.is-focused,
+html.glass-lite.kbd .vp .vp-opt.is-focused { background: var(--pg-focus-fill-lite); }
+html.glass-lite.kbd .vp .vp-scrubber.is-focused { background: rgba(255, 255, 255, 0.12); }
+html.kbd .vp .vp-more-row .vp-btn.is-focused::after { color: inherit; }
+
+/* ---- trickplay frame + time bubble: glass pill with a second rim ---- */
+.vp .vp-trick-img {
+  border-radius: 12px;
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.9), 0 0 0 5px rgba(255, 255, 255, 0.18), var(--shadow-deep);
+}
+.vp .vp-trick-time {
+  padding: 0.18rem 0.8rem;
+  border-radius: 999px;
+  color: #fff;
+  background: rgba(14, 15, 20, 0.5);
+  -webkit-backdrop-filter: blur(8px) saturate(170%);
+  backdrop-filter: blur(8px) saturate(170%);
+  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.5), inset 1px 1px 0 -0.5px rgba(255, 255, 255, 0.55), 0 3px 10px rgba(0, 0, 0, 0.4);
+}
+html.layout-tv .vp .vp-trick-time { font-size: 1.25rem; padding: 0.22rem 1rem; }
+html.layout-tv .vp .vp-trick-time,
+html.glass-lite .vp .vp-trick-time { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(14, 15, 20, 0.84); }
