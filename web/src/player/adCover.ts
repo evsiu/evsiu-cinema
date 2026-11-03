@@ -1,7 +1,7 @@
 // Samples the live picture to find the ad window and the channel's marks (shared/ad-box.ts does the maths).
 // The main video keeps playing under our ad, so it can be read at any time: the break starts at once, full picture, and the window
 // settles in a second later. What was found is remembered per channel, so the next break starts in the right place.
-import { detectAdBox, findBugs, type Frac, type Gray } from '../../../shared/ad-box';
+import { confirmBox, detectAdBox, findBugs, type Frac, type Gray } from '../../../shared/ad-box';
 
 export interface AdGeo { box: Frac | null; bugs: Frac[] }
 const W = 128;
@@ -48,11 +48,24 @@ export class AdSampler {
     clearInterval(this.timer);
     this.timer = undefined;
   }
-  /** frames to compare with from before the break; the ring is frozen for the break by the caller */
-  async measure(ms = 1500): Promise<AdGeo | null> {
-    if (this.broken) return null;
-    const before = this.ring.slice();
+  private before: Gray[] = [];
+  private history: (Frac | null)[] = [];
+  private duringAll: Gray[] = [];
+  /** a break starts: the frames of the programme just before it are kept for the marks, the ring stops, and the votes start over */
+  begin(): void {
+    this.before = this.ring.slice();
+    this.history = [];
+    this.duringAll = [];
     this.stopRing();
+  }
+  /**
+   * One measurement of the break in progress (`ms` of frames, 8 of them). The window is trusted once two of the last three measurements
+   * agree (shared/ad-box.ts `confirmBox`), so call it again every few seconds while the break runs. Marks (bugs) are the corner graphics
+   * that stay still through ALL the frames taken during the break, across the ads that come and go, as well as before it.
+   * undefined = nothing decided yet (keep what is shown), null = the picture cannot be read (the ad covers everything).
+   */
+  async measure(ms = 1500): Promise<AdGeo | null | undefined> {
+    if (this.broken) return null;
     const during: Gray[] = [];
     const n = 8;
     for (let i = 0; i < n; i++) {
@@ -60,11 +73,16 @@ export class AdSampler {
       const g = this.grab();
       if (g) during.push(g);
     }
-    if (during.length < 4) return null;
-    const box = detectAdBox(during, before);
-    return { box, bugs: findBugs(before, during, box) };
+    if (this.broken) return null;
+    if (during.length < 4) return undefined;
+    this.history.push(detectAdBox(during, this.before));
+    this.duringAll.push(...during.filter((_g, i) => i % 2 === 0));
+    while (this.duringAll.length > 24) this.duringAll.splice(1, 1); // keep the first frames (the start of the break) and the latest
+    const box = confirmBox(this.history);
+    if (box === undefined) return undefined;
+    return { box, bugs: findBugs(this.before, this.duringAll, box) };
   }
-  reset(): void { this.ring = []; }
+  reset(): void { this.ring = []; this.before = []; this.history = []; this.duringAll = []; }
 }
 
 const KEY = (k: string) => `evsiu.adgeo:${k}`;

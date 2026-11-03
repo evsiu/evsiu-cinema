@@ -51,8 +51,8 @@ const SETTING_OPTS: { key: keyof Settings; label: string; opts: { v: Settings[ke
   { key: 'prewarm', label: 'Background downloads', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
   { key: 'ads', label: 'Your own ads', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
   { key: 'adsOverLive', label: 'Cover live TV ad breaks', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
-  { key: 'adsPre', label: 'Ads before playback', opts: [0, 1, 2, 3].map((v) => ({ v, label: v === 0 ? 'None' : v === 1 ? '1 ad' : `${v} ads` })) },
-  { key: 'adsEvery', label: 'Ad break every', opts: [{ v: 0, label: 'Never' }, { v: -1, label: 'Automatic' }, ...[10, 20, 30, 45].map((v) => ({ v, label: `${v} min` }))] },
+  { key: 'adsPre', label: 'Ad before a film or episode', opts: [{ v: 0, label: 'Off' }, { v: 1, label: 'On' }] },
+  { key: 'adsEvery', label: 'Ad breaks in films and episodes', opts: [{ v: 0, label: 'Never' }, { v: -1, label: 'Automatic' }, ...[10, 20, 30, 45].map((v) => ({ v, label: `${v} min` }))] },
   { key: 'seasonalDecor', label: 'Seasonal decorations', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'glass', label: 'Glass effects', opts: [{ v: 'auto', label: 'Automatic' }, { v: 'full', label: 'Full (live blur)' }, { v: 'lite', label: 'Lite (faster on TVs)' }] },
   { key: 'spoilerFree', label: 'Sports scores', opts: [{ v: true, label: 'Hidden (spoiler-free)' }, { v: false, label: 'Shown' }] },
@@ -66,9 +66,10 @@ const HINTS: Record<string, string> = {
   autoplayPreviews: 'Trailers on featured titles and when you pause on a poster',
   prepareNext: 'Downloads one episode ahead while you watch',
   prewarm: 'Starts titles from Continue Watching early, using your indexers',
-  ads: 'Plays random mp4s from the server’s ads folder (cache/ads) — an ad counter shows the time left',
-  adsOverLive: 'When a channel signals an ad break, one of your ads plays over it and the channel returns when it ends',
-  adsEvery: 'For players without ads of their own: a break at this interval while you watch (Automatic follows the length: about every 8 min for a sitcom, 12 for a drama, 25 for a film; live channels get one at the next quarter hour)',
+  ads: 'Plays random mp4s from the server’s ads folder (cache/ads) — an ad counter shows the time left. The same ad never plays twice in a row',
+  adsOverLive: 'Live TV: when a channel signals an ad break, your ads play back to back for exactly as long as the real break lasts (the channel’s frame, logo and bugs stay), then the channel returns. Only channels that mark their breaks are covered (Pluto, FOX LiveNOW, Cheddar, CBS local news, …); a channel that marks none, such as CNN, gets no ads, never one on tuning in',
+  adsPre: 'One ad before a film or episode starts. Never on a live channel',
+  adsEvery: 'Films and episodes: one ad at a seam (a chapter, a commercial marker) every so often. Automatic follows the length: about every 8 min for a sitcom, 12 for a drama, 25 for a film. Not used on live TV',
   seasonalDecor: 'Halloween, holidays and other seasons',
   defaultLane: 'Play now starts fastest; Best is the highest quality file',
   quality: 'Auto plays the best this device can handle',
@@ -168,7 +169,9 @@ export default function SettingsPage() {
           <h2 className="row-title">{g.title}</h2>
           <FocusSection focusKey={`SETTINGS-${g.title}`} className="settings-list">
             {g.items.map((s) => {
-              const i = s.opts.findIndex((o) => o.v === settings[s.key]);
+              // (an older profile may hold 2 or 3 "ads before playback": that is one ad now, shown as On)
+              const stored = s.key === 'adsPre' ? Math.min(1, Math.max(0, Number(settings.adsPre) || 0)) : settings[s.key];
+              const i = s.opts.findIndex((o) => o.v === stored);
               const cur = s.opts[Math.max(0, i)];
               return (
                 <Focusable

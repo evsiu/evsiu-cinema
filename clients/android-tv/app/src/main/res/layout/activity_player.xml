@@ -661,15 +661,6 @@
                         android:textColor="@color/ink"
                         android:textSize="@dimen/text_body" />
                 </LinearLayout>
-
-                <Button
-                    android:id="@+id/ad_skip"
-                    style="@style/Evsiu.Capsule"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
-                    android:text="@string/ad_skip"
-                    android:visibility="gone" />
             </LinearLayout>
 
             <TextView

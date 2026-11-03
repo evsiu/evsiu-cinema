@@ -30,19 +30,16 @@ describe('liveGate', () => {
   it('a plain channel goes native', () => expect(liveNativeBlock(live(), none, true, NOW)).toBeNull());
   it('a tile preview never does', () => expect(liveNativeBlock(live({ preview: true }), none, true, NOW)).toBe('preview'));
 
-  it('your ads keep the channel in the web player (pre-roll, cue cover, every N minutes, automatic)', () => {
+  it('your ads keep the channel in the web player only for the cover of the channels own breaks (no pre-roll, no clock)', () => {
     expect(liveAdsActive({})).toBe(false);
     expect(liveAdsActive({ ads: false, adsOverLive: true })).toBe(false);
     expect(liveAdsActive({ ads: true })).toBe(false);
-    expect(liveAdsActive({ ads: true, adsPre: 1 })).toBe(true);
     expect(liveAdsActive({ ads: true, adsOverLive: true })).toBe(true);
-    expect(liveAdsActive({ ads: true, adsEvery: 15 })).toBe(true);
-    expect(liveAdsActive({ ads: true, adsEvery: -1 })).toBe(true);
     expect(liveNativeBlock(live(), { ads: true, adsOverLive: true }, true, NOW)).toBe('ads');
   });
 
   it('an app that advertises ads:1 takes the ad channels; the flag changes nothing else', () => {
-    const ads = { ads: true, adsOverLive: true, adsPre: 1, adsEvery: -1 };
+    const ads = { ads: true, adsOverLive: true };
     expect(liveNativeBlock(live(), ads, true, NOW, false)).toBe('ads');
     expect(liveNativeBlock(live(), ads, true, NOW, true)).toBeNull();
     expect(liveNativeBlock(live(), ads, false, NOW, true)).toBe('no-support');
@@ -118,21 +115,21 @@ describe('live hand-off', () => {
     expect(sent).toBeNull();
   });
 
-  it('ads:1 app: the channel goes native with the ads, the triggers and a relay-tagged URL', () => {
+  it('ads:1 app: the channel goes native with the ads and a relay-tagged URL (no pre-roll / clock fields: a live channel only has its own breaks covered)', () => {
     install('live:1,ads:1');
-    settings = { ads: true, adsOverLive: true, adsPre: 2, adsEvery: -1 };
+    settings = { ads: true, adsOverLive: true, adsPre: 1, adsEvery: -1 };
     const folder = [{ id: 'a1', name: 'Spot', url: '/api/ads/file/a1' }];
     expect(bridge.handOffToNative(live(), source, vi.fn() as never, opts({ ads: folder }))).toBe(true);
-    expect(sent!.ads).toEqual({ list: [{ id: 'a1', name: 'Spot', url: 'http://nas:8095/api/ads/file/a1' }], overLive: true, pre: 2, everyMin: 12 });
+    expect(sent!.ads).toEqual({ list: [{ id: 'a1', name: 'Spot', url: 'http://nas:8095/api/ads/file/a1' }], overLive: true });
     expect(sent!.url).toBe('http://nas:8095/api/live/hls/tok/ch1.m3u8?ads=1');
   });
 
-  it('ads:1 app: only the triggers that are on, and no ads= tag request without covering the breaks', () => {
+  it('ads:1 app: with only the film/episode ad settings on, a live channel gets no ads and no ads= tag request', () => {
     install('live:1,ads:1');
     const folder = [{ id: 'a1', name: 'Spot', url: '/api/ads/file/a1' }];
-    settings = { ads: true, adsEvery: 30 };
-    bridge.handOffToNative(live(), source, vi.fn() as never, opts({ ads: folder }));
-    expect(sent!.ads).toEqual({ list: [{ id: 'a1', name: 'Spot', url: 'http://nas:8095/api/ads/file/a1' }], overLive: false, pre: 0, everyMin: 30 });
+    settings = { ads: true, adsEvery: 30, adsPre: 1 };
+    expect(bridge.handOffToNative(live(), source, vi.fn() as never, opts({ ads: folder }))).toBe(true);
+    expect(sent!.ads).toBeUndefined();
     expect(sent!.url).toBe('http://nas:8095/api/live/hls/tok/ch1.m3u8');
   });
 
@@ -149,7 +146,7 @@ describe('live hand-off', () => {
 
   it('old app without ads:1: ad channels still stay in the web player, whatever the folder holds', () => {
     install('live:1');
-    settings = { ads: true, adsPre: 1 };
+    settings = { ads: true, adsOverLive: true };
     expect(bridge.handOffToNative(live(), source, vi.fn() as never, opts({ ads: [{ id: 'a1', name: 'Spot', url: '/x' }] }))).toBe(false);
     expect(sent).toBeNull();
   });

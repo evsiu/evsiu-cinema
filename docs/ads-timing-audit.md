@@ -6,7 +6,7 @@ Scope: `shared/ad-breaks.ts`, `web/src/player/Player.tsx` (ads section), `web/sr
 ## 1. How break positions are chosen
 
 ### VOD (films, episodes)
-- Pre-roll: `settings.adsPre` ads before the picture starts (`adHold` keeps the video paused).
+- Pre-roll (films and episodes only): `settings.adsPre` (Off/On, one ad) before the picture starts (`adHold` keeps the video paused).
 - Mid-rolls: `planBreaks()` once per `dur` change. Target every `everyMin` minutes (setting, or `suggestEveryMin`: 8 / 12 / 25 min by running time).
   Each target is moved onto the nearest seam (chapter start or `Commercial` segment start) within `min(240 s, every/3)`; never in the
   first 5 or last 5 minutes, never before an Outro minus 30 s; points inside Intro/Recap/Outro/Preview (+-2 s) move to `endSec + 3`;
@@ -15,12 +15,14 @@ Scope: `shared/ad-breaks.ts`, `web/src/player/Player.tsx` (ads section), `web/sr
   8 s counts as taken (a seek past it skips it).
 
 ### Live
-- Channel-marked breaks: hls.js `FRAG_CHANGED` hands the playing fragment's tag list to `cueFromTags` (CUE-OUT, CUE-OUT-CONT,
-  CUE-IN, DATERANGE SCTE35-OUT/IN, relay tag `EXT-X-EVSIU-AD`). So the cover starts when the first ad fragment *starts playing*, not
-  when it is loaded.
+- Channel-marked breaks (the ONLY ads on a live channel, see section 6): hls.js `LEVEL_UPDATED` hands every fragment's tag list to
+  `cueFromTags` (CUE-OUT, CUE-OUT-CONT, CUE-IN, DATERANGE SCTE35-OUT/IN, relay tag `EXT-X-EVSIU-AD`); `adSpans` (`shared/ad-spans.ts`,
+  ported to `AdCues.spans` in Kotlin) turns them into spans on the player clock, and a 50 ms poll of `video.currentTime` starts the
+  cover when the playhead enters a span and stops it when it leaves. The cover starts when the first ad fragment *plays*, not when it is
+  loaded, and a viewer who tunes in during a break joins it at once.
 - Channels with SCTE-35 only in the TS: `AdTracker.mark()` reads each segment once, follows out/in across the window and tags ad
   segments `EXT-X-EVSIU-AD`. Pluto-style stitched ads are tagged by URL pattern (`markAdSegments`).
-- Channels with no markers: a clock break (`liveBreakDue`) on the first quarter-hour mark after `everyMin`, window 25 s, one ad.
+- Channels with no markers: **no ads** (section 6). There is no pre-roll on tune-in and no clock break any more.
 
 ## 2. What happens at the end of a break
 
@@ -28,7 +30,7 @@ Scope: `shared/ad-breaks.ts`, `web/src/player/Player.tsx` (ads section), `web/sr
 |---|---|
 | VOD / pre-roll | Main video is paused (`v.pause()`) at the trigger; `resumeMain()` calls `play()` from the same `currentTime`. No seek, so **no overlap and no skipped content**. |
 | Live, channel-marked | Main video keeps playing muted, hidden on TV. Cover ends on CUE-IN, on the first non-ad fragment (`frag` mode), or after announced length + 4 s. Content resumes exactly at the segment edge, nothing is skipped (the live picture never paused). |
-| Live, clock break (`mid`) | Treated like VOD: the live video is **paused** for the ad and resumed from the paused point. |
+| Live, abrupt end | The ad is cut at once (main video restored first, then a 250 ms fade of the ad over it), so no real content is covered. |
 
 ## 3. Defects
 
@@ -58,8 +60,7 @@ Scope: `shared/ad-breaks.ts`, `web/src/player/Player.tsx` (ads section), `web/sr
 4. **Seek just past a point (within 8 s) triggers the break** instead of counting it as skipped, contradicting the code comment.
    `dueBreak` has no notion of "jumped" vs "played through"; would need the previous tick's time.
 5. **A 3 s+ main-thread stall on a TV can push playback > 8 s past a point** and silently drop that break.
-6. **Clock-based live break pauses the live video**, so each break moves the viewer further behind the live edge (hls.js may then
-   jump to the edge and cut content). Channel-marked breaks do not have this problem. Option: mute and hide instead of pausing.
+6. ~~Clock-based live break pauses the live video.~~ Gone: there is no clock break on live any more.
 7. **Live break can outlive the channel's break if the ad list is cold.** `startBreak` awaits `getAds()` once; if the CUE-IN arrives
    before it resolves, `setAdStop(true)` is reset by `setAdStop(false)` and the ad plays until the length timer. Rare (needs a
    multi-second `/api/ads`).
@@ -101,3 +102,54 @@ Design, end to end:
 Remaining limits: end of an announced-length break is still rounded to a segment edge when no `in` event carries a time; a v0 emsg in a
 segment without a `moof`/`tfdt` cannot be dated and falls back to the segment carrying it; `FRAG_CHANGED` is the playhead's segment, so a hidden-tab throttled timer can start the
 cover late.
+
+## 6. Precise live ads (branch `ads-precise`)
+
+### What the real streams carry (measured on the NAS, 2026-11-03)
+- **CNN** (`CNNFAST_GB` on CloudFront, and the alternate `p13.usnlive.com` feed): the media playlist has only `EXT-X-TARGETDURATION`,
+  `MEDIA-SEQUENCE`, `DISCONTINUITY-SEQUENCE:0`, one `PROGRAM-DATE-TIME` and `EXTINF` lines. No CUE-OUT/IN, no DATERANGE, no
+  DISCONTINUITY. The TS PMT lists only `0x1b` (video) and `0x0f` (AAC), no `0x86` SCTE-35 PID. PTS, SPS, ADTS and PIDs are continuous
+  across a whole ad break (the ads are stitched upstream into one constant-bitrate stream). **CNN carries no machine-readable break
+  signal.** The breaks look different in each feed (full-screen letterboxed ads with a small bug and a "CNN.com" strip on the FAST feed,
+  squeeze-backs in a window with an animated frame on the USN feed), and a visual detector gave a false positive on a plain studio frame
+  of the real feed, so it is not a trigger either. Per the rule "never fake alignment": **no ads run on CNN-like channels.**
+- **Cheddar**: `#EXT-X-CUE-OUT:DURATION=120` on a 4.004 s segment, then `#EXT-X-CUE-OUT-CONT:ElapsedTime=4.004,Duration=120,SCTE35=...`
+  on every following segment, then `#EXT-X-CUE-IN`.
+- **LiveNOW from FOX**: `#EXT-X-CUE-OUT:119.987`, `#EXT-OATCLS-SCTE35`, `#EXT-X-ASSET`, `#EXT-X-CUE-OUT-CONT:...ElapsedTime=108.675,Duration=119.987,...`
+  and three `#EXT-X-CUE-IN` on a 0.7 s segment (the 6.0 s segment is split 5.3 + 0.7 at the splice, so the break ends 5.3 s into it).
+- **CBS News Los Angeles**: `#EXT-X-DISCONTINUITY` + `#EXT-X-CUE-OUT:140.007` on a 5.005 s segment.
+- **Pluto-style channels** (MTV Spankin' New, CBS News New York): the relay tags the stitched-in ad segments `#EXT-X-EVSIU-AD` by URL pattern.
+- NBC (`ELE_RATING`/`ASSET` only), Fox Business, CNN International, CNN Originals, CNN en Espanol, ABC News Live, Newsmax: nothing.
+- **Lead time**: the CUE-OUT sits on the first ad segment and the player plays about five segments behind the live edge, so the tag is
+  known 20-30 s before the break is on screen.
+
+### Why the ad played at the start and missed the real break
+1. `adsPre` defaulted to 1 and a live tune ran `claimPreRoll` / a pre-roll: an ad on every tune, signalling or not.
+2. `adsEvery` raised a "clock break" on quarter-hour marks, unrelated to the channel's own breaks.
+3. A pre-roll or clock break has no "before" frames, so the old `detectAdBox(during, before)` could never find a window: the ad went
+   full-screen over the border, bugs and lower-thirds (and on a TV the web player also hides the main video).
+4. The old "outside the window must be still before and during" proof rejected real squeeze-backs, whose frame is animated chrome.
+5. A channel with no signalling (CNN) never entered the cover-on-tags mode at all.
+
+### What changed
+- **Live ads exist only as covers of the channel's own marked breaks** (web `Player.tsx`, native `LiveAdPlanner`). No pre-roll, no
+  clock break. A break already running on tune is joined at once at the right position (`ElapsedTime`/`Duration` of CUE-OUT-CONT are
+  parsed into `elapsed`/`total` so the announced end stays right).
+- **Back to back until the break ends**: no count anywhere (settings `adsPre` is Off/On for films only, `adsEvery` is films only; the
+  `count`/`everyMin`/`pre` fields are gone from the live spec). `AdBreak` pre-picks the next ad, never repeats the previous one, also
+  across breaks (`lastShown`); a single-ad folder repeats.
+- **Abrupt end**: the main video and its sound are restored the moment the span ends; the ad then fades out over 250 ms (none on TV).
+- **Ad box needs no "before" frames** (`shared/ad-box.ts` `detectAdBox(during)`, Kotlin `AdBox.detect(during)`): adaptive density
+  threshold, motion inside the window and a bounded amount outside it, 2 of the last 3 measurements must agree (`confirmBox`/`AdBox.confirm`),
+  repeated every 6 s through the break. Windows far from 16:9 (letterbox bands, columns) show the whole ad (`contain`) instead of cropping it.
+- Tested against real frames of the FAST feed (`tests/fixtures/ad-frames/real-cnn-frames.json`) and a synthetic copy of the USN squeeze-back
+  with animated chrome (identical generator in TS and Kotlin tests).
+
+### Compatibility
+No `ads:2` flag was needed: the new web sends `ads: {list, overLive: true}` only. An installed app reads the missing `pre`/`everyMin` as 0
+and so runs only the covers, which is the new behaviour. A new app ignores `pre`/`everyMin` from an older web. A web player without a
+signalling channel simply never starts a break.
+
+### Needs a device
+Fire TV `PixelCopy` returning real frames of the video surface and the box placement on a real squeeze-back; the 250 ms fade; and
+break alignment on Cheddar / LiveNOW / CBS LA / Pluto channels on the real stick.

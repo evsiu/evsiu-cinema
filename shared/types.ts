@@ -917,11 +917,11 @@ export interface Settings {
   seasonalDecor?: boolean;
   /** your own ads (mp4s in the server's ads folder): off by default */
   ads?: boolean;
-  /** live TV: cover the channel's own ad breaks (CUE-OUT / SCTE-35 markers) with one of your ads */
+  /** live TV: cover the channel's own ad breaks (CUE-OUT / SCTE-35 markers) with your ads, back to back, for exactly as long as the real break lasts */
   adsOverLive?: boolean;
-  /** how many of your ads play before a title or channel starts (0 = none) */
+  /** 1 = one ad before a film or episode (never on a live channel); 0 = none. (Older profiles may hold 2 or 3: read as 1) */
   adsPre?: number;
-  /** a break of your ads every N minutes of watching, for players that have no ads of their own (0 = never) */
+  /** a film or episode: one ad at a planned seam every N minutes (0 = never, -1 = automatic by running time). Not used on live TV */
   adsEvery?: number;
   /** Sports hub: followed teams ("nba:30"), shown first; and the league last viewed */
   favoriteTeams?: string[];

@@ -11,7 +11,7 @@ describe('ad-break markers', () => {
     expect(cueFromTags([['EXT-X-CUE-OUT', 'DURATION=15.5']])).toEqual({ out: 15.5 });
     expect(cueFromTags([['EXT-X-CUE-OUT']])).toEqual({ out: true });
     expect(cueFromTags([['EXT-X-CUE-IN']])).toEqual({ inn: true });
-    expect(cueFromTags([['EXT-X-CUE-OUT-CONT', '10/30']])).toEqual({ cont: true });
+    expect(cueFromTags([['EXT-X-CUE-OUT-CONT', '10/30']])).toEqual({ cont: true, elapsed: 10, total: 30 });
     expect(cueFromTags([['EXT-X-DATERANGE', 'ID="a",START-DATE="x",DURATION=30,SCTE35-OUT=0xFC30']])).toEqual({ out: 30 });
     expect(cueFromTags([['EXT-X-DATERANGE', 'ID="a",SCTE35-IN=0xFC30']])).toEqual({ inn: true });
     expect(cueFromTags([['INF', '6']])).toEqual({});
