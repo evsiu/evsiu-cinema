@@ -100,7 +100,7 @@ describe('verifyNzb against the fake provider', () => {
   });
   it('a corrupt BODY sample counts as a bad segment; a one-off glitch does not (re-fetched)', async () => {
     const small = [{ name: 'a.mkv', segments: 30 }, { name: 'a.par2', segments: 1 }];
-    const bad = await run(() => false, small, { corrupt: (_n, i) => (i === 0 ? { badCrc: true } : null) });
+    const bad = await run(() => false, small, { corrupt: (n, i) => (i === 0 ? { name: n, badCrc: true } : null) });
     expect(bad).toMatchObject({ verdict: 'dead', bodyBad: 1, missing: 1 });
   });
   it('probe errors never produce dead', async () => {

@@ -162,7 +162,7 @@ export class FakeNntp {
   async stop(): Promise<void> {
     await new Promise<void>((r) => {
       this.server.close(() => r());
-      this.server.closeAllConnections?.();
+      (this.server as { closeAllConnections?: () => void }).closeAllConnections?.();
     });
   }
 
