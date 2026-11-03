@@ -379,7 +379,8 @@ describe('every upstream call matches the real API surface', () => {
     const jfCalls = fakes.calls.filter((c) => c.server === 'jellyfin');
     expect(jfCalls.length).toBeGreaterThan(30);
     const unknown = jfCalls.filter((c) => !res.some((r) => r.test(c.path))).map((c) => `${c.method} ${c.path}`);
-    expect([...new Set(unknown)]).toEqual([`GET /videos/${IDS.ashfall}/master.m3u8`]);
+    // server-issued URLs: the TranscodingUrl, and the variant playlist the transcode prestart follows from it
+    expect([...new Set(unknown)].sort()).toEqual([`GET /videos/${IDS.ashfall}/main.m3u8`, `GET /videos/${IDS.ashfall}/master.m3u8`]);
   });
   it('Seerr calls all exist in seerr-api.yml with declared query params and valid bodies', () => {
     const seerrCalls = fakes.calls.filter((c) => c.server === 'seerr');

@@ -1056,6 +1056,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     // upstream URL must stay under /Videos/<this token's item>/ (else any Jellyfin GET with the viewer's token)
     const url = streamUpstreamUrl(cfg.jellyfinUrl, rest, qs, pt.itemId);
     if (!url) return reply.code(400).send({ error: 'path not allowed' });
+    // the client has reached the media itself: a transcode prestart (init segment + segment 0) stands down
+    catalog.prestart.noteClient(pt.playSessionId, rest);
     // a stream that is pulling bytes counts as a screen, whether or not its player sends progress reports
     catalog.streamActive(s, pt.playSessionId);
     const end = () => reply.raw.destroy();

@@ -412,6 +412,17 @@ export class Warmer {
     this.jobs.delete(id);
   }
 
+  /** a job started under a provisional id keeps running under the real one (the Play learns its PlaySessionId after PlaybackInfo) */
+  rename(from: string, to: string): boolean {
+    const j = this.jobs.get(from);
+    if (!j || from === to) return !!j;
+    this.stop(to);
+    this.jobs.delete(from);
+    j.id = to;
+    this.jobs.set(to, j);
+    return true;
+  }
+
   stopAll(): void {
     for (const id of [...this.jobs.keys()]) this.stop(id);
   }

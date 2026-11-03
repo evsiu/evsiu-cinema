@@ -15,12 +15,15 @@
 //   · ensure() is the on-demand path (a title found no release / a search saw 0 indexers); tick() is the periodic one
 import { arrCall, envNumber } from './arrhttp';
 import type { BlocklistArr } from './blocklist-audit';
+import { sharedIndexerBudget, type SharedIndexerBudget } from './indexer-budget';
 
 export interface KeeperDeps {
   instances: BlocklistArr[];
   fetchImpl: typeof fetch;
   log?: (msg: string, detail?: Record<string, unknown>) => void;
   now?: () => number;
+  /** the shared indexer ledger (default: the process-wide one); each indexer test costs one 'keeper' request */
+  budget?: SharedIndexerBudget;
 }
 
 export interface KeeperConfig {
@@ -50,7 +53,7 @@ interface ArrIndexer { id: number; name: string; enableRss?: boolean; enableAuto
 const BACKOFF = /^Indexer(Status|Search|Rss)Check$/;
 const LONG = /^IndexerLongTermStatusCheck$/;
 
-export interface KeeperResult { instance: string; unavailable: boolean; tested: string[]; cleared: string[]; failed: string[] }
+export interface KeeperResult { instance: string; unavailable: boolean; tested: string[]; cleared: string[]; failed: string[]; /** indexers left alone this pass because the shared budget refused */ budgetSkipped?: string[] }
 
 export class IndexerKeeper {
   private last = new Map<string, number>();
@@ -123,6 +126,11 @@ export class IndexerKeeper {
       const spaced = keeperGapMs(this.cfg.minGapMs, this.fails.get(key) ?? 0);
       const gap = longTerm.includes(ix.name) ? Math.max(spaced, this.cfg.longTermGapMs) : spaced;
       if (this.now() - (this.last.get(key) ?? 0) < gap) continue;
+      // the shared budget: a refusal skips this indexer for this pass (its spacing is not touched, the next pass asks again)
+      if (!(this.deps.budget ?? sharedIndexerBudget()).take('keeper').ok) {
+        (out.budgetSkipped ??= []).push(ix.name);
+        continue;
+      }
       this.last.set(key, this.now());
       out.tested.push(ix.name);
       try {

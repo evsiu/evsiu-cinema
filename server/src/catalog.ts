@@ -67,6 +67,7 @@ import { HttpError } from './errors';
 import { createHeadStore, HeadStore, PlaybackInfoCache, type HeadCandidate, type HeadReason } from './headstore';
 import { LiveTvService } from './livetv';
 import type { PlaybackInfoResponse } from './jellyfin';
+import { multiAudioGate, retargetInfo, retargetTranscodeUrl, TranscodePrestarter } from './play-latency';
 import type { MediaCaps } from '../../shared/quality/caps';
 import { ProgressService, type PlayMeta } from './progress';
 import { movieKey, resumable, rowProgress, titleKeyOf, type LedgerRow } from '../../shared/ledger';
@@ -189,6 +190,7 @@ export class LiveCatalog {
     this.cs = seerr ? cachedSeerr(seerr, this.cache) : null;
     this.merged = seerr ? new MergedCatalog(seerr, this.cache, cfg.catalog, fetchImpl) : null;
     this.warmer = warmer ?? new Warmer(warmConfigFromEnv());
+    this.prestart = new TranscodePrestarter({ fetchImpl, baseUrl: cfg.jellyfinUrl, authHeader: (t) => this.jf.authHeader(t), log: (m, d) => console.warn(m, JSON.stringify(d ?? {})) });
     this.state = state ?? new StateDb(cfg.stateFile);
     this.logos = new TmdbLogos(this.state, cfg.tmdbReadToken, cfg.tmdbApiBase);
     const secret = loadSecret(cfg.cacheDir);
@@ -1522,7 +1524,17 @@ export class LiveCatalog {
     // PlaybackInfo: the BFF's RAM cache answers repeat direct plays (Jellyfin is the slowest upstream call on this path)
     const pbKey = `${s.userId}:${itemId}:${chosenSourceId ?? ''}:${capsKey(caps)}:${audioIndex ?? ''}:${o.subtitleIndex ?? -1}:${maxBitrateMbps ?? ''}:${o.burnInSubtitles ? 1 : 0}`;
     // PBINFO_CACHE=off: every Play asks Jellyfin (TTFF measurements of a first play)
-    const cached = isLive || process.env.PBINFO_CACHE === 'off' ? undefined : this.pbCache.get(pbKey);
+    // a track other than the file's default can't be direct played: ask for the transcode at once instead of asking twice
+    const needNoDirect = (() => {
+      if (isLive || audioIndex === undefined) return false;
+      const auds = (chosenSource?.MediaStreams ?? item.MediaStreams ?? []).filter((x) => x.Type === 'Audio');
+      const def = auds.find((x) => x.IsDefault) ?? auds[0];
+      return !!def && def.Index !== audioIndex;
+    })();
+    const cacheOff = isLive || process.env.PBINFO_CACHE === 'off';
+    const hlsHit = cacheOff ? undefined : this.pbHlsCache.get(pbKey);
+    const directHit = cacheOff || hlsHit || needNoDirect ? undefined : this.pbCache.get(pbKey);
+    const cached = hlsHit ?? directHit;
     // independent upstream calls start together: media segments (skip intro) and, for live TV, the channel's now/next
     const serial = process.env.EVSIU_PLAY_SERIAL === '1';
     const segsP: ReturnType<JellyfinAdapter['segments']> | null = serial ? null : this.jf.segments(s.token, itemId);
@@ -1539,11 +1551,27 @@ export class LiveCatalog {
       });
     // EVSIU_PLAY_SERIAL=1: the round-5 order (ledger, then PlaybackInfo, then segments) — only for A/B measurements
     if (process.env.EVSIU_PLAY_SERIAL === '1') await ledgerP;
-    let [info, fromLedger] = await Promise.all([cached ? Promise.resolve({ ...cached, PlaySessionId: randomBytes(16).toString('hex') }) : liveUp ? Promise.resolve({ PlaySessionId: randomBytes(16).toString('hex'), MediaSources: [{ Id: itemId!, Protocol: 'Http', Container: 'hls', SupportsDirectPlay: false, SupportsDirectStream: false, MediaStreams: [] }] } as unknown as PlaybackInfoResponse) : askInfo(startSec), ledgerP]);
+    // The file's path is known from the library item already: the server-side pre-read starts now, in parallel with PlaybackInfo
+    // (under a provisional id, renamed to the real PlaySessionId below), and the tail (Cues) is kicked at the same time.
+    const earlySrc = chosenSource;
+    const earlyWarm = earlySrc?.Path && earlySrc.Size && o.extra !== 'trailer' && !o.download && !isLive ? this.startWarm(`pre-${randomBytes(8).toString('hex')}`, earlySrc, item, startSec, caps, o.rClientMbps, !!directHit) : undefined;
+    const dropEarly = () => {
+      if (earlyWarm) void earlyWarm.p.then(() => this.warmer.stop(earlyWarm.id), () => undefined);
+    };
+    if (earlyWarm && this.heads && !directHit) void this.heads.ensure({ path: earlySrc!.Path!, sizeBytes: earlySrc!.Size!, durationSec: ((earlySrc!.RunTimeTicks ?? item.RunTimeTicks ?? 0) / 1e7), avgMbps: earlySrc!.Bitrate ? earlySrc!.Bitrate / 1e6 : 20, container: earlySrc!.Container ?? undefined, reason: 'focus', itemId, title: item.Name ?? undefined }).catch(() => undefined);
+    let info: PlaybackInfoResponse;
+    let fromLedger: number | undefined;
+    try {
+      [info, fromLedger] = await Promise.all([hlsHit ? Promise.resolve(retargetInfo(hlsHit, { playSessionId: randomBytes(16).toString('hex'), startSec })) : directHit ? Promise.resolve({ ...directHit, PlaySessionId: randomBytes(16).toString('hex') }) : liveUp ? Promise.resolve({ PlaySessionId: randomBytes(16).toString('hex'), MediaSources: [{ Id: itemId!, Protocol: 'Http', Container: 'hls', SupportsDirectPlay: false, SupportsDirectStream: false, MediaStreams: [] }] } as unknown as PlaybackInfoResponse) : askInfo(startSec, needNoDirect), ledgerP]);
+    } catch (e) {
+      dropEarly();
+      throw e;
+    }
     if (o.startSec === undefined && fromLedger !== undefined && Math.abs(fromLedger - startSec) > 1) {
       startSec = fromLedger;
-      // only a transcode bakes the start position into its URL
-      if (info.MediaSources?.[0]?.TranscodingUrl) info = await askInfo(startSec);
+      // only a transcode bakes the start position into its URL: it is re-aimed here, Jellyfin is not asked again
+      const m0 = info.MediaSources?.[0];
+      if (m0?.TranscodingUrl) m0.TranscodingUrl = retargetTranscodeUrl(m0.TranscodingUrl, { startSec });
     }
     // A direct play (static file) always plays the file's own default audio track — whatever AudioStreamIndex was asked for.
     // When another track is wanted (English over an Italian-first file, a switch in the player) the file is served through
@@ -1557,12 +1585,16 @@ export class LiveCatalog {
       }
     }
     const src = info.MediaSources?.[0];
+    if (!src?.Id || !info.PlaySessionId) dropEarly();
     if (!src?.Id || !info.PlaySessionId) throw new HttpError(502, 'Jellyfin returned no playable media source');
     // The library entry outlived its file (deleted by hand, a clean-slate, Radarr/Sonarr removing it): Jellyfin would start a
     // transcode that can never open the input and the player would wait for a segment forever. The library entry is the
     // symlink itself, so when even that is gone the stale item is dropped and the person is told straight away; a symlink
     // whose Usenet target is unreachable is a different failure (the mount / the NZB) and is not touched here.
     if (!isLive && src.Path?.startsWith('/media/') && (await lstat(src.Path).then(() => false, (e: NodeJS.ErrnoException) => e.code === 'ENOENT'))) {
+      dropEarly();
+      this.pbHlsCache.invalidate(`${s.userId}:${itemId}:`);
+      this.pbCache.invalidate(`${s.userId}:${itemId}:`);
       void this.jf.deleteItem(itemId!).catch(() => undefined);
       this.cache.invalidate('seerr:');
       void this.tmdbIndex(true).catch(() => undefined);
@@ -1572,11 +1604,9 @@ export class LiveCatalog {
     // Jellyfin has been seen putting the file's default track in the transcode URL whatever was asked for: the URL is the
     // contract (its AudioStreamIndex decides which track ffmpeg maps), so the chosen track is set there
     if (!isLive && audioIndex !== undefined && src.TranscodingUrl) src.TranscodingUrl = withParam(src.TranscodingUrl, 'AudioStreamIndex', audioIndex);
-    if (!isLive && item.Type !== BaseItemKind.TvChannel) {
-      // which audio track was asked for and which one Jellyfin put in the stream URL (one line per Play)
-      console.warn('[play-audio]', JSON.stringify({ item: itemId, askIndex: o.audioIndex ?? null, askLang: o.audioLang ?? null, sessionLang: s.audioLanguage ?? null, picked: audioChoice?.index ?? null, sent: audioIndex ?? null, urlIndex: /[?&]AudioStreamIndex=(\d+)/i.exec(src.TranscodingUrl ?? '')?.[1] ?? null, direct: !!(src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl)), cached: !!cached }));
-    }
     if (!cached && !isLive && src.SupportsDirectPlay && !src.TranscodingUrl) this.pbCache.set(pbKey, info);
+    // a transcode decision is kept for a few minutes too (a repeat Play / resume / episode restart skips Jellyfin's slowest call); a hit is re-aimed at the new session + start
+    else if (!cached && !isLive && !liveUp && !preview && !src.SupportsDirectPlay && src.TranscodingUrl && process.env.PBINFO_HLS_CACHE !== 'off') this.pbHlsCache.set(pbKey, structuredClone(info));
     // stream URLs carry an opaque play token (bound to this user, item and play session), never the session id
     const direct = src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl);
     // the RAM head store: a direct play from its head/tail is spliced by the stream proxy
@@ -1599,21 +1629,37 @@ export class LiveCatalog {
     } else if (src.TranscodingUrl) {
       url = stream(src.TranscodingUrl);
       protocol = 'hls';
-    } else throw new HttpError(502, 'No direct play and no transcoding URL');
-    const segs = await (segsP ?? this.jf.segments(s.token, itemId));
+    } else {
+      dropEarly();
+      throw new HttpError(502, 'No direct play and no transcoding URL');
+    }
+    let prestartState: string | null = null;
+    // a transcode: ffmpeg starts now (init segment + segment 0, same PlaySessionId) while the client loads the playlists
+    if (protocol === 'hls' && !liveUp && !isLive && !direct && !o.download && src.TranscodingUrl && process.env.PRESTART !== 'off') prestartState = this.prestart.start(info.PlaySessionId, src.TranscodingUrl, s.token).outcome;
+    let segs: Awaited<ReturnType<JellyfinAdapter['segments']>>;
+    try {
+      segs = await (segsP ?? this.jf.segments(s.token, itemId));
+    } catch (e) {
+      dropEarly();
+      throw e;
+    }
     const streams = src.MediaStreams ?? item.MediaStreams ?? [];
     const tracks = tracksFrom(item, streams, stream, src.Id);
     // Gapless audio languages: a transcoded (HLS) play of a file with 2+ audio tracks is served as ONE master playlist with
     // every language as its own rendition (server/src/audiohls.ts), so switching language never reloads the stream.
     // Skipped for live TV, direct play, previews/trailers, Samsung's AVPlay (its own audio picker), a file this server cannot read itself, and MULTI_AUDIO=off.
-    if (protocol === 'hls' && !isLive && !preview && src.TranscodingUrl && /[?&]SegmentContainer=mp4(&|$)/i.test(src.TranscodingUrl) && src.Path && tracks.audio.length >= 2 && process.env.MULTI_AUDIO !== 'off' && o.clientClass !== 'tizen') {
+    let multiGate: string | null = multiAudioGate({ protocol, isLive, preview, transcodingUrl: src.TranscodingUrl, path: src.Path, audioTracks: tracks.audio.length, clientClass: o.clientClass, env: process.env.MULTI_AUDIO });
+    if (!multiGate) {
+      multiGate = 'unreadable-or-unparsed';
+      const mUrl = src.TranscodingUrl!;
+      const mPath = src.Path!;
       const ptok = this.playTokens.get(token);
-      const m = /^([^?]*master\.m3u8)\?(.*)$/i.exec(src.TranscodingUrl.replace(/^\/?/, '/'));
+      const m = /^([^?]*master\.m3u8)\?(.*)$/i.exec(mUrl.replace(/^\/?/, '/'));
       const dur = (src.RunTimeTicks ?? item.RunTimeTicks ?? 0) / 10_000_000;
       const chosen = tracks.audio.find((a) => a.index === (audioIndex ?? audioChoice?.index))?.index ?? tracks.audio.find((a) => a.isDefault)?.index ?? tracks.audio[0].index;
-      if (ptok && m && dur > 0 && (await access(src.Path).then(() => true, () => false))) {
+      if (ptok && m && dur > 0 && (await access(mPath).then(() => true, () => false))) {
         ptok.multi = {
-          file: src.Path,
+          file: mPath,
           durationSec: dur,
           renditions: tracks.audio.map((a) => ({ index: a.index, name: a.label, lang: a.language, isDefault: a.index === chosen })),
           selected: chosen,
@@ -1621,7 +1667,13 @@ export class LiveCatalog {
           jfQuery: m[2].replace(/(^|&)(api_key|ApiKey)=[^&]*/gi, ''),
         };
         url = `${streamBase}/evsiu/master.m3u8`;
-      }
+        multiGate = 'ok';
+      } else multiGate = !ptok ? 'no-play-token' : !m ? 'master-url-unparsed' : dur <= 0 ? 'no-duration' : 'file-unreadable';
+    }
+    if (!isLive && item.Type !== BaseItemKind.TvChannel) {
+      // which audio track was asked for and which one Jellyfin put in the stream URL (one line per Play), and whether the BFF AAC sidecar
+      // (audiohls: every language as its own rendition) carries the audio, or why not — enough to diagnose a silent stream from the logs
+      console.warn('[play-audio]', JSON.stringify({ item: itemId, askIndex: o.audioIndex ?? null, askLang: o.audioLang ?? null, sessionLang: s.audioLanguage ?? null, picked: audioChoice?.index ?? null, sent: audioIndex ?? null, urlIndex: /[?&]AudioStreamIndex=(\d+)/i.exec(src.TranscodingUrl ?? '')?.[1] ?? null, direct: !!(src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl)), cached: !!cached, cacheKind: hlsHit ? 'hls' : directHit ? 'direct' : null, audiohls: multiGate === 'ok', multiAudio: multiGate, audioTracks: tracks.audio.length, clientClass: o.clientClass ?? null, prestart: prestartState }));
     }
     const tpInfo = item.Trickplay?.[src.Id] ?? Object.values(item.Trickplay ?? {})[0];
     const tpWidth = tpInfo ? Object.keys(tpInfo).map(Number).sort((a, b) => a - b).find((w) => w >= 240) ?? Number(Object.keys(tpInfo)[0]) : undefined;
@@ -1646,23 +1698,30 @@ export class LiveCatalog {
       qualityPath = describeQualityPath(srcInfo, { decision: jPlan.decision, reasons: jPlan.reasons.length ? jPlan.reasons : local.reasons, audioOut, videoOut }, caps);
     }
     const bitrateMbps = srcInfo?.bitrateMbps;
-    // server-side pre-buffer: read the file ahead of playback through the rclone cache (only files on remote roots)
+    // server-side pre-buffer: read the file ahead of playback through the rclone cache (only files on remote roots).
+    // It was started before PlaybackInfo (earlyWarm); it is kept when it is for the same file and start, else restarted here.
     let warm: PlaybackSession['warm'];
-    if (src.Path && src.Size && o.extra !== 'trailer' && !o.download && !isLive) {
-      const durationSec = (src.RunTimeTicks ?? item.RunTimeTicks ?? 0) / 10_000_000;
-      const avgMbps = bitrateMbps ?? (src.Size * 8) / 1e6 / Math.max(1, (src.RunTimeTicks ?? 1) / 1e7);
-      const startByte = Math.max(0, Math.floor(src.Size * (startSec / Math.max(1, durationSec)) - src.Size * 0.005));
-      const st = await this.warmer.start(info.PlaySessionId, {
-        path: src.Path, sizeBytes: src.Size, durationSec, startSec, avgMbps,
-        // what is already local: the RAM head, else what rclone's VFS cache (NVMe) holds from the start position
-        rClient: o.rClientMbps, capMbps: caps.networkCapMbps, localBytes: head ? Math.max(0, head.headBytes - startByte) : await vfsCachedBytes(this.vfsCfg, src.Path, startByte),
-        // round 8: a cold play's Cues (end of the file) are read at once, in parallel with the header — unless the head store has the tail
-        tailLocal: !!head && head.tailBytes > 0,
-      });
+    const warmEligible = !!(src.Path && src.Size && o.extra !== 'trailer' && !o.download && !isLive);
+    let ew = earlyWarm;
+    if (ew && (!warmEligible || src.Path !== earlySrc?.Path || Math.abs(startSec - ew.startSec) > 1)) {
+      await ew.p.catch(() => undefined);
+      this.warmer.stop(ew.id);
+      ew = undefined;
+    }
+    if (warmEligible) {
+      if (ew) {
+        await ew.p.catch(() => undefined);
+        this.warmer.rename(ew.id, info.PlaySessionId);
+      } else ew = this.startWarm(info.PlaySessionId, src, item, startSec, caps, o.rClientMbps, !!direct);
+      const st = await ew.p.catch(() => undefined);
       // keep this file's head/tail for the next time (resume, rewatch, another profile)
-      if (this.heads && direct) void this.heads.consider([...this.headCandidates.values(), { path: src.Path, sizeBytes: src.Size, durationSec, avgMbps, container: src.Container ?? undefined, reason: 'playing', itemId, title: item.Name ?? undefined, ...(this.proven?.isProvenPath(src.Path) ? { proven: true } : {}) }]).catch(() => undefined);
+      if (this.heads && direct) {
+        const durationSec = (src.RunTimeTicks ?? item.RunTimeTicks ?? 0) / 10_000_000;
+        const avgMbps = bitrateMbps ?? (src.Size! * 8) / 1e6 / Math.max(1, (src.RunTimeTicks ?? 1) / 1e7);
+        void this.heads.consider([...this.headCandidates.values(), { path: src.Path!, sizeBytes: src.Size!, durationSec, avgMbps, container: src.Container ?? undefined, reason: 'playing', itemId, title: item.Name ?? undefined, ...(this.proven?.isProvenPath(src.Path!) ? { proven: true } : {}) }]).catch(() => undefined);
+      }
       this.warmOwners.set(info.PlaySessionId, s.id);
-      warm = { id: info.PlaySessionId, local: st.state === 'local' };
+      warm = { id: info.PlaySessionId, local: (this.warmer.status(info.PlaySessionId)?.state ?? st?.state) === 'local' };
     }
     if (this.proven && src.Path && o.extra !== 'trailer' && !o.download && !isLive && !preview) this.proven.beginPlay({ playSessionId: info.PlaySessionId, userId: s.userId, itemId, jfPath: src.Path });
     return {
@@ -1706,6 +1765,10 @@ export class LiveCatalog {
   /** head store (NVMe files warmed into the page cache + pinned tier), null when HEADSTORE=off */
   readonly heads: HeadStore | null;
   readonly pbCache = new PlaybackInfoCache<PlaybackInfoResponse>();
+  /** PlaybackInfo answers that are a transcode (HLS): a few minutes, re-aimed at the new PlaySessionId / start position on a hit; the key carries caps, audio track, subtitles, bitrate, so a change of any misses */
+  readonly pbHlsCache = new PlaybackInfoCache<PlaybackInfoResponse>(Number(process.env.PBINFO_HLS_TTL_SEC ?? 240) * 1000, 300);
+  /** init segment + segment 0 of a new transcode, fetched while the client still loads the playlists */
+  readonly prestart: TranscodePrestarter;
   /** rclone's VFS cache metadata (NVMe tier), for "how much of this file is local already" */
   private vfsCfg = vfsCacheConfigFromEnv();
   /** current candidate set (refreshed every 5 min and after home loads) */
@@ -1774,6 +1837,29 @@ export class LiveCatalog {
     const now = Date.now();
     for (const [k, at] of m) if (now - at > 90_000) m.delete(k);
     if (m.size >= max) throw new HttpError(429, `${s.profile.name} is already watching on ${m.size} screen${m.size > 1 ? 's' : ''} (limit ${max}). Stop one to start another.`, 30, 'stream_limit');
+  }
+
+  /**
+   * Start the server-side pre-read of a file (Warmer). Returns at once with the promise of the job's status; the job's id can be
+   * renamed to the real PlaySessionId once PlaybackInfo has answered (Warmer.rename), after `p` has settled.
+   */
+  private startWarm(id: string, ms: { Path?: string | null; Size?: number | null; RunTimeTicks?: number | null; Bitrate?: number | null; Container?: string | null; MediaStreams?: BaseItemDto['MediaStreams'] }, item: BaseItemDto, startSec: number, caps: MediaCaps, rClientMbps: number | undefined, useHead: boolean): { id: string; startSec: number; p: Promise<ReturnType<Warmer['status']>> } {
+    const path = ms.Path!;
+    const size = ms.Size!;
+    const durationSec = (ms.RunTimeTicks ?? item.RunTimeTicks ?? 0) / 10_000_000;
+    const bitrateMbps = sourceInfoFrom((ms.MediaStreams ?? item.MediaStreams ?? []) as never, ms.Container, ms.Bitrate)?.bitrateMbps;
+    const avgMbps = bitrateMbps ?? (size * 8) / 1e6 / Math.max(1, (ms.RunTimeTicks ?? 1) / 1e7);
+    const startByte = Math.max(0, Math.floor(size * (startSec / Math.max(1, durationSec)) - size * 0.005));
+    const head = useHead ? this.heads?.lookup(path, size) : undefined;
+    const p = (async () =>
+      this.warmer.start(id, {
+        path, sizeBytes: size, durationSec, startSec, avgMbps,
+        // what is already local: the RAM head, else what rclone's VFS cache (NVMe) holds from the start position
+        rClient: rClientMbps, capMbps: caps.networkCapMbps, localBytes: head ? Math.max(0, head.headBytes - startByte) : await vfsCachedBytes(this.vfsCfg, path, startByte),
+        // round 8: a cold play's Cues (end of the file) are read at once, in parallel with the header — unless the head store has the tail
+        tailLocal: !!head && head.tailBytes > 0,
+      }))();
+    return { id, startSec, p };
   }
 
   /**

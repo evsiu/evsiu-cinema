@@ -8,6 +8,7 @@ import { arrCall } from './arrhttp';
 import type { ArrEndpoint } from './arrstatus';
 import type { BlocklistAuditor } from './blocklist-audit';
 import type { Verifier } from './verify';
+import { sharedIndexerBudget } from './indexer-budget';
 
 export interface HistoryEvent {
   id?: number;
@@ -75,6 +76,8 @@ export interface PipelineStatsDeps {
   blocklist?: BlocklistAuditor;
   now?: () => number;
   windowH?: number;
+  /** the shared indexer ledger (default: the process-wide one) */
+  budget?: { stats(): unknown };
 }
 
 export async function pipelineStats(d: PipelineStatsDeps): Promise<Record<string, unknown>> {
@@ -108,6 +111,8 @@ export async function pipelineStats(d: PipelineStatsDeps): Promise<Record<string
     verify: d.verifier
       ? { ...d.verifier.summary(), audit: { fail: count((r) => r.action === 'verify.fail'), malwareSuspect: count((r) => r.action === 'verify.malware-suspect'), dry: count((r) => r.action.startsWith('verify.') && r.action.endsWith('.dry')) } }
       : { mode: 'off' },
+    // the shared indexer budget: spent / remaining in the rolling 24 h, per consumer, and what was refused
+    indexerBudget: (d.budget ?? sharedIndexerBudget()).stats(),
     ...(d.proven ? { proven: d.proven.summary() } : {}),
     healed: count((r) => r.action === 'heal.file'),
     ...(errors.length ? { errors } : {}),

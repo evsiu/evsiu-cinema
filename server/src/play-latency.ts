@@ -1,0 +1,155 @@
+// Play-start latency helpers (kept out of catalog.ts so they can be unit-tested with fakes):
+//   · retargetInfo(): re-aim a cached / earlier PlaybackInfo answer at a new PlaySessionId and start position. Only a transcode bakes
+//     either into its URL, so nothing has to be asked of Jellyfin again.
+//   · TranscodePrestarter: while the client is still loading the playlists, fetch the HLS init segment and segment 0 from Jellyfin
+//     with the same PlaySessionId, so ffmpeg is already running when the player asks. Fire and forget: errors are swallowed, it has a
+//     short timeout, it never blocks the Play response, and it stands down when the client got there first.
+//   · multiAudioGate(): the reason the gapless-audio (AAC sidecar) path was or was not chosen, for the [play-audio] log line.
+
+/** set (or, with undefined, remove) one query parameter, case-insensitively; the rest of the URL is untouched */
+export function setQueryParam(url: string, key: string, value: string | number | undefined): string {
+  const i = url.indexOf('?');
+  const path = i < 0 ? url : url.slice(0, i);
+  const qs = i < 0 ? '' : url.slice(i + 1);
+  const rest = qs.split('&').filter((kv) => kv && kv.split('=')[0]!.toLowerCase() !== key.toLowerCase());
+  if (value !== undefined) rest.push(`${key}=${value}`);
+  return rest.length ? `${path}?${rest.join('&')}` : path;
+}
+
+/** the Jellyfin transcode URL for another play session / start position (StartTimeTicks is left out at 0, as Jellyfin does) */
+export function retargetTranscodeUrl(url: string, o: { playSessionId?: string; startSec?: number }): string {
+  let u = url;
+  if (o.playSessionId !== undefined) u = setQueryParam(u, 'PlaySessionId', o.playSessionId);
+  if (o.startSec !== undefined) u = setQueryParam(u, 'StartTimeTicks', o.startSec > 0 ? Math.round(o.startSec * 10_000_000) : undefined);
+  return u;
+}
+
+interface InfoLike {
+  PlaySessionId?: string | null;
+  MediaSources?: { TranscodingUrl?: string | null }[] | null;
+}
+
+/** a copy of a PlaybackInfo answer for a new play session; a transcode's URL follows the new session id and start position */
+export function retargetInfo<T extends InfoLike>(info: T, o: { playSessionId?: string; startSec?: number }): T {
+  const c = structuredClone(info);
+  if (o.playSessionId !== undefined) c.PlaySessionId = o.playSessionId;
+  for (const m of c.MediaSources ?? []) if (m.TranscodingUrl) m.TranscodingUrl = retargetTranscodeUrl(m.TranscodingUrl, o);
+  return c;
+}
+
+export interface MultiAudioGateInput {
+  protocol: 'hls' | 'direct';
+  isLive: boolean;
+  preview: boolean;
+  transcodingUrl?: string | null;
+  path?: string | null;
+  audioTracks: number;
+  clientClass?: string;
+  env?: string;
+}
+
+/** null when the pre-checks pass (the file must still be readable / the master URL parse), else why the sidecar path is off */
+export function multiAudioGate(i: MultiAudioGateInput): string | null {
+  if (i.isLive) return 'live';
+  if (i.protocol !== 'hls') return 'direct';
+  if (i.preview) return 'preview';
+  if (!i.transcodingUrl) return 'no-transcoding-url';
+  if (!/[?&]SegmentContainer=mp4(&|$)/i.test(i.transcodingUrl)) return 'not-fmp4';
+  if (!i.path) return 'no-path';
+  if (i.audioTracks < 2) return 'single-audio';
+  if (i.env === 'off') return 'env-off';
+  if (i.clientClass === 'tizen') return 'tizen';
+  return null;
+}
+
+export interface PrestartOptions {
+  fetchImpl: typeof fetch;
+  /** Jellyfin's base URL */
+  baseUrl: string;
+  authHeader: (token: string) => string;
+  timeoutMs?: number;
+  max?: number;
+  log?: (msg: string, detail?: Record<string, unknown>) => void;
+}
+
+export type PrestartOutcome = 'started' | 'duplicate' | 'client-first' | 'failed' | 'off';
+
+const SEGMENT_PATH = /\.(mp4|m4s|ts|aac)(\?|$)|\/hls1\//i;
+/** a request the client makes for media (not a playlist) — from then on it has started the transcode itself */
+export const isSegmentRequest = (path: string): boolean => SEGMENT_PATH.test(path) && !/\.m3u8(\?|$)/i.test(path);
+
+export class TranscodePrestarter {
+  private seen = new Map<string, { clientAt?: number; outcome?: PrestartOutcome }>();
+  /** counters for diagnostics */
+  stats = { started: 0, duplicate: 0, clientFirst: 0, failed: 0 };
+
+  constructor(private o: PrestartOptions) {}
+
+  /** the client asked for this play session's media: a prestart still running stands down, a later one is not started */
+  noteClient(playSessionId: string, path: string): void {
+    if (!isSegmentRequest(path)) return;
+    const e = this.seen.get(playSessionId);
+    if (e) e.clientAt ??= Date.now();
+    else this.remember(playSessionId, { clientAt: Date.now() });
+  }
+
+  private remember(id: string, e: { clientAt?: number; outcome?: PrestartOutcome }): void {
+    this.seen.set(id, e);
+    const max = this.o.max ?? 300;
+    while (this.seen.size > max) this.seen.delete(this.seen.keys().next().value as string);
+  }
+
+  /**
+   * Start the init segment + segment 0 of this transcode in the background. Returns at once (the work is not awaited by the Play);
+   * the promise it hands back settles when the prestart is done and is for tests only. At most one per PlaySessionId.
+   */
+  start(playSessionId: string, transcodingUrl: string, token: string): { outcome: PrestartOutcome; done: Promise<PrestartOutcome> } {
+    const prior = this.seen.get(playSessionId);
+    if (prior) {
+      const outcome = prior.clientAt !== undefined ? 'client-first' : 'duplicate';
+      this.stats[outcome === 'client-first' ? 'clientFirst' : 'duplicate']++;
+      return { outcome, done: Promise.resolve(outcome) };
+    }
+    const entry: { clientAt?: number; outcome?: PrestartOutcome } = {};
+    this.remember(playSessionId, entry);
+    const done = this.run(entry, transcodingUrl, token).catch((): PrestartOutcome => 'failed').then((r) => {
+      entry.outcome = r;
+      if (r === 'started') this.stats.started++;
+      else if (r === 'client-first') this.stats.clientFirst++;
+      else this.stats.failed++;
+      return r;
+    });
+    return { outcome: 'started', done };
+  }
+
+  private async get(url: string, token: string, signal: AbortSignal): Promise<Response> {
+    const r = await this.o.fetchImpl(url, { headers: { Authorization: this.o.authHeader(token) }, signal });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r;
+  }
+
+  private async run(entry: { clientAt?: number }, transcodingUrl: string, token: string): Promise<PrestartOutcome> {
+    const signal = AbortSignal.timeout(this.o.timeoutMs ?? 12_000);
+    const base = `${this.o.baseUrl.replace(/\/$/, '')}/${transcodingUrl.replace(/^\/+/, '')}`;
+    const resolve = (rel: string, from: string) => new URL(rel, from).toString();
+    const first = (text: string): string | undefined => text.split(/\r?\n/).find((l) => l.trim() && !l.startsWith('#'))?.trim();
+    // master → the first variant playlist
+    const master = await (await this.get(base, token, signal)).text();
+    const variant = first(master);
+    if (!variant) return 'failed';
+    if (entry.clientAt !== undefined) return 'client-first';
+    const variantUrl = resolve(variant, base);
+    const main = await (await this.get(variantUrl, token, signal)).text();
+    const map = /#EXT-X-MAP:[^\r\n]*URI="([^"]+)"/i.exec(main)?.[1];
+    const seg0 = first(main);
+    if (!seg0) return 'failed';
+    // the client got to the media first: ffmpeg is running because of it
+    if (entry.clientAt !== undefined) return 'client-first';
+    const jobs: Promise<unknown>[] = [];
+    if (map) jobs.push(this.get(resolve(map, variantUrl), token, signal).then((r) => r.arrayBuffer()));
+    // segment 0 answers once ffmpeg has written it: headers are enough, the body is not needed
+    jobs.push(this.get(resolve(seg0, variantUrl), token, signal).then((r) => r.body?.cancel().catch(() => undefined)));
+    await Promise.all(jobs);
+    return 'started';
+  }
+}

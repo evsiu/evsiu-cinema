@@ -13,6 +13,7 @@
 // It only calls the arr's own search command (MoviesSearch / EpisodeSearch): the indexers, quotas and rate limits stay the arr's.
 import type { ArrEndpoint } from './arrstatus';
 import { pipelineDown, type ArrHealth } from '../../shared/prepare-stage';
+import { sharedIndexerBudget, type SharedIndexerBudget } from './indexer-budget';
 
 export interface ResearchConfig {
   radarr?: ArrEndpoint;
@@ -41,7 +42,7 @@ export interface ResearchStore {
 const MAX_SKIPPED = 200;
 const SKIP_TTL_MS = 24 * 3_600_000;
 
-export type ResearchOutcome = 'pipeline-down' | 'searched' | 'downloading' | 'rate-limited' | 'gave-up' | 'not-wanted' | 'not-usenet' | 'unknown' | 'off' | 'error';
+export type ResearchOutcome = 'pipeline-down' | 'searched' | 'downloading' | 'rate-limited' | 'gave-up' | 'not-wanted' | 'not-usenet' | 'unknown' | 'off' | 'error' | 'budget-deferred';
 
 interface QueueRow {
   id: number;
@@ -74,7 +75,7 @@ export class Researcher {
   private timer?: NodeJS.Timeout;
   searches = 0;
 
-  constructor(private cfg: ResearchConfig, private fetchImpl: typeof fetch = fetch, private now: () => number = Date.now, private store?: ResearchStore) {
+  constructor(private cfg: ResearchConfig, private fetchImpl: typeof fetch = fetch, private now: () => number = Date.now, private store?: ResearchStore, private budget?: SharedIndexerBudget) {
     try {
       for (const r of store?.load() ?? []) {
         if (r.key.startsWith('try:')) {
@@ -197,6 +198,13 @@ export class Researcher {
     return 'ok';
   }
 
+  /** one search costs one request of the shared indexer budget ('research'); a refusal spends no try and the title is retried by resume() */
+  private takeBudget(key: string): boolean {
+    if ((this.budget ?? sharedIndexerBudget()).take('research').ok) return true;
+    this.skip(key);
+    return false;
+  }
+
   /** would a search be allowed right now (no reservation); for tests and diagnostics */
   peek(key: string): 'ok' | 'rate-limited' | 'gave-up' {
     const s = this.tries.get(key);
@@ -234,6 +242,9 @@ export class Researcher {
       const { live } = await this.cleanQueue(e, { movieIds: m.id }, (r) => r.movieId === m.id);
       if (live) return 'downloading';
       if (!(await this.usenetOnly(e))) return 'not-usenet';
+      const pk2 = this.peek(key);
+      if (pk2 !== 'ok') return pk2;
+      if (!this.takeBudget(key)) return 'budget-deferred';
       const gate = this.reserve(key);
       if (gate !== 'ok') return gate;
       await this.call(e, 'POST', '/api/v3/command', {}, { name: 'MoviesSearch', movieIds: [m.id] });
@@ -258,6 +269,9 @@ export class Researcher {
       const { live } = await this.cleanQueue(e, { seriesIds: seriesId }, (r) => r.seriesId === seriesId && (r.episodeId === undefined || ids.includes(r.episodeId)));
       if (live) return 'downloading';
       if (!(await this.usenetOnly(e))) return 'not-usenet';
+      const pk2 = this.peek(key);
+      if (pk2 !== 'ok') return pk2;
+      if (!this.takeBudget(key)) return 'budget-deferred';
       const gate = this.reserve(key);
       if (gate !== 'ok') return gate;
       await this.call(e, 'POST', '/api/v3/command', {}, { name: 'EpisodeSearch', episodeIds: ids });
