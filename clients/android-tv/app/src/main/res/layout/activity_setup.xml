@@ -56,6 +56,15 @@
             android:text="@string/setup_connect" />
     </LinearLayout>
 
+    <Button
+        android:id="@+id/check_updates"
+        style="@style/Evsiu.Capsule"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:nextFocusUp="@id/connect"
+        android:text="@string/check_updates" />
+
     <TextView
         android:id="@+id/status"
         style="@style/Evsiu.Body"

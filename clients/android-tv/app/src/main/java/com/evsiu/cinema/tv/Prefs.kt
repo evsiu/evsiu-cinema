@@ -27,7 +27,14 @@ class Prefs(context: Context) {
         get() = sp.getString(KEY_SUB_SIZE, null)
         set(v) = sp.edit().apply { if (v == null) remove(KEY_SUB_SIZE) else putString(KEY_SUB_SIZE, v) }.apply()
 
+    /** when the app last asked the server for a newer build (epoch ms; 0 = never) — the ~6 h throttle of the self-updater */
+    var lastUpdateCheck: Long
+        get() = sp.getLong(KEY_UPDATE_CHECK, 0L)
+        set(v) = sp.edit().putLong(KEY_UPDATE_CHECK, v).apply()
+
     private companion object {
+        const val KEY_UPDATE_CHECK = "update_check"
+
         const val KEY_SUB_SIZE = "subtitle_size"
         const val KEY_SERVER = "server"
         const val KEY_TUNNELING = "tunneling"

@@ -12,6 +12,19 @@
         android:focusable="true"
         android:focusableInTouchMode="true" />
 
+    <!-- self-update offer (Updater): small, top-right, tap or press Menu -->
+    <Button
+        android:id="@+id/update_pill"
+        style="@style/Evsiu.Capsule"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="12dp"
+        android:layout_marginEnd="@dimen/gutter"
+        android:minHeight="32dp"
+        android:textSize="@dimen/text_small"
+        android:visibility="gone" />
+
     <!-- shown when the server doesn't answer (NAS off, TV on the guest Wi-Fi, …) -->
     <LinearLayout
         android:id="@+id/offline"

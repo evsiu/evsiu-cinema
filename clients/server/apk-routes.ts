@@ -3,6 +3,8 @@
 //   GET /get/firetv   → 302 → /get/<newest>.apk     (type this into Downloader on the Fire TV)
 //   GET /get/android  → 302 → /get/<newest>.apk     (Google TV / Shield: any browser or "Send Files to TV")
 //   GET /get/<newest>.apk → the APK (application/vnd.android.package-archive)
+//   GET /api/app/android/latest → {versionCode, versionName, sha256, size, url, minSdk, package} of that APK, for the app's
+//                                 self-updater (docs/app-updates.md); 404 when there is no APK file to describe
 //
 // The APK comes from ANDROID_APK_PATH (one file) or ANDROID_APK_DIR (newest *.apk by modification time), or the
 // routes redirect to ANDROID_APK_URL (e.g. a public GitHub release asset). Requests that arrive through the Cloudflare
@@ -13,6 +15,7 @@
 //   registerApkRoutes(app);
 import { createReadStream, readdirSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { apkInfo } from './apk-meta';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 export interface ApkRoutesOptions {
@@ -91,6 +94,23 @@ export function registerApkRoutes(app: FastifyInstance, opts: ApkRoutesOptions =
     if (!apk) return reply.code(404).type('text/plain; charset=utf-8').send(NOT_CONFIGURED);
     return reply.code(302).header('cache-control', 'no-store').redirect(`/get/${encodeURIComponent(apk.name)}`);
   };
+  // the self-updater's question: "what is the newest build?" (same LAN-only rule as the download itself)
+  app.get('/api/app/android/latest', async (req, reply) => {
+    if (!guard(req, reply)) return reply;
+    reply.header('cache-control', 'no-store');
+    const apk = currentApk(opts);
+    const info = apk ? await apkInfo(apk.path) : null;
+    if (!apk || !info) return reply.code(404).send({ error: 'No Android app build is published on this server.', code: 'no_apk' });
+    return {
+      versionCode: info.versionCode,
+      versionName: info.versionName,
+      sha256: info.sha256,
+      size: info.size,
+      url: `/get/${encodeURIComponent(apk.name)}`,
+      minSdk: info.minSdk,
+      package: info.packageName,
+    };
+  });
   app.get('/get/firetv', latest);
   app.get('/get/android', latest);
   app.get<{ Params: { file: string } }>('/get/:file', async (req, reply) => {
