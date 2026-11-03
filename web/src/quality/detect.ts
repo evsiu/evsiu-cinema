@@ -24,10 +24,11 @@ async function decodeInfo(cfg: DecodeCfg, kind: 'video' | 'audio'): Promise<Deco
           ? { type: 'media-source', video: { contentType: cfg.contentType, width: cfg.width ?? 3840, height: cfg.height ?? 2160, bitrate: cfg.bitrate ?? 20_000_000, framerate: cfg.framerate ?? 24, transferFunction: cfg.transferFunction, colorGamut: cfg.colorGamut, hdrMetadataType: cfg.hdrMetadataType } }
           : { type: 'media-source', audio: { contentType: cfg.contentType, channels: cfg.channels ?? '6', spatialRendering: cfg.spatialRendering } },
       );
-      if (r.supported) return { supported: true, smooth: !!r.smooth, mc: true };
+      // MediaCapabilities answered: its "no" is final (an MSE / canPlayType "yes" is about the container, and made desktop Chrome claim Dolby it cannot decode)
+      return { supported: !!r.supported, smooth: !!r.smooth, mc: true };
     }
   } catch {
-    /* fall through to canPlayType */
+    /* MediaCapabilities threw: fall through to canPlayType */
   }
   const fb = (ok: boolean): DecodeInfo => ({ supported: ok, smooth: false, mc: false });
   try {
@@ -50,6 +51,7 @@ export async function detectCaps(): Promise<MediaCaps> {
   const v = (contentType: string, extra: Partial<DecodeCfg> = {}) => decodes({ contentType, ...extra }, 'video');
   const a = (contentType: string, extra: Partial<DecodeCfg> = {}) => decodes({ contentType, ...extra }, 'audio');
   const i = (contentType: string, extra: Partial<DecodeCfg> = {}) => decodeInfo({ contentType, ...extra }, 'video');
+  const ai = (contentType: string, extra: Partial<DecodeCfg> = {}) => decodeInfo({ contentType, ...extra }, 'audio');
   const pqCfg = { transferFunction: 'pq', colorGamut: 'rec2020', hdrMetadataType: 'smpteSt2086' };
   const hlgCfg = { transferFunction: 'hlg', colorGamut: 'rec2020' };
   const av1Main10 = 'video/mp4; codecs="av01.0.12M.10"';
@@ -58,7 +60,7 @@ export async function detectCaps(): Promise<MediaCaps> {
   const uhdInfo = Promise.all([i(hevc), i(av1Main10), i(vp9p2), i('video/mp4; codecs="avc1.640033"', { width: 3840, height: 2160 })]);
   // HDR: PQ / HLG with any codec that direct-plays here (not only HEVC — an AV1-only GPU still decodes HDR10 AV1)
   const hdrInfo = Promise.all([v(av1Main10, pqCfg), v(vp9p2, pqCfg), v(av1Main10, hlgCfg), v(vp9p2, hlgCfg)]);
-  const [h264, hevcOk, hevc10, av1, vp9, hdr10, hlg, dv, aac, opus, flac, ac3, eac3, eac3Atmos, hevcL183, h264L51, h264L52, hevc8k, ac4, lpcm] = await Promise.all([
+  const [h264, hevcOk, hevc10, av1, vp9, hdr10, hlg, dv, aac, opus, flac, ac3Info, eac3Info, eac3AtmosInfo, hevcL183, h264L51, h264L52, hevc8k, ac4, lpcm] = await Promise.all([
     v('video/mp4; codecs="avc1.640028"', { width: 1920, height: 1080 }),
     // HEVC Main (8-bit) and Main 10 are separate capabilities; a Main-only decoder must not get 10-bit direct play
     v(hevcMain8),
@@ -71,9 +73,9 @@ export async function detectCaps(): Promise<MediaCaps> {
     a('audio/mp4; codecs="mp4a.40.2"'),
     a('audio/webm; codecs="opus"'),
     a('audio/mp4; codecs="flac"'),
-    a('audio/mp4; codecs="ac-3"'),
-    a('audio/mp4; codecs="ec-3"'),
-    a('audio/mp4; codecs="ec-3"', { spatialRendering: true }),
+    ai('audio/mp4; codecs="ac-3"'),
+    ai('audio/mp4; codecs="ec-3"'),
+    ai('audio/mp4; codecs="ec-3"', { spatialRendering: true }),
     v('video/mp4; codecs="hvc1.2.4.L183.B0"'),
     v('video/mp4; codecs="avc1.640033"', { width: 1920, height: 1080 }),
     v('video/mp4; codecs="avc1.640034"', { width: 1920, height: 1080 }),
@@ -82,6 +84,8 @@ export async function detectCaps(): Promise<MediaCaps> {
     a('audio/mp4; codecs="ac-4"'),
     a('audio/wav; codecs="1"', { channels: '8' }),
   ]);
+  const ac3 = ac3Info.supported, eac3 = eac3Info.supported, eac3Atmos = eac3AtmosInfo.supported;
+  const dolbyMc = (ac3 && ac3Info.mc) || (eac3 && eac3Info.mc);
   const u = await uhdInfo;
   const [av1Pq, vp9Pq, av1Hlg, vp9Hlg] = await hdrInfo;
   const screenPx = window.screen.width * (window.devicePixelRatio || 1);
@@ -109,7 +113,7 @@ export async function detectCaps(): Promise<MediaCaps> {
     panel8k = false;
   }
   const probe: ProbeResults = {
-    h264, hevcMain8: hevcOk, hevc: hevcOk || hevc10, hevcMain10: hevc10, av1, vp9, hdr10: hdrOk.hdr10, hdr10plus: false, hlg: hdrOk.hlg, dv, aac, opus, flac, ac3, eac3, eac3Atmos, hevcL183, h264L51, h264L52,
+    h264, hevcMain8: hevcOk, hevc: hevcOk || hevc10, hevcMain10: hevc10, av1, vp9, hdr10: hdrOk.hdr10, hdr10plus: false, hlg: hdrOk.hlg, dv, aac, opus, flac, ac3, eac3, eac3Atmos, dolbyMc, hevcL183, h264L51, h264L52,
     nativeHls: !!document.createElement('video').canPlayType('application/vnd.apple.mpegurl'),
     // round 9: 4K follows the decoder (smooth 4K decode), not the screen size — a 1440p monitor downscales locally
     uhd,

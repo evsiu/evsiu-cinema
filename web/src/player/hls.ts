@@ -22,6 +22,22 @@ export interface AttachOptions {
 /** Jellyfin serves one rendition: buffers sized for what a browser / TV can hold (~60 s ahead, ≤ 120 MB) */
 const HLS_DEFAULTS: Partial<HlsConfig> = { maxBufferLength: 60, maxMaxBufferLength: 60, maxBufferSize: 120 * 1000 * 1000, backBufferLength: 20 };
 
+/** VOD only: a cold Usenet article fetch + an ffmpeg start can take well over hls.js's default 10 s to first byte, which aborted
+ *  and retried the first segment / playlist. Same retry counts as the hls.js 1.7 defaults; live keeps its own settings. */
+const VOD_LOAD_POLICIES = {
+  fragLoadPolicy: {
+    default: { maxTimeToFirstByteMs: 30000, maxLoadTimeMs: 120000, timeoutRetry: { maxNumRetry: 4, retryDelayMs: 0, maxRetryDelayMs: 0 }, errorRetry: { maxNumRetry: 6, retryDelayMs: 1000, maxRetryDelayMs: 8000 } },
+  },
+  playlistLoadPolicy: {
+    default: { maxTimeToFirstByteMs: 20000, maxLoadTimeMs: 20000, timeoutRetry: { maxNumRetry: 2, retryDelayMs: 0, maxRetryDelayMs: 0 }, errorRetry: { maxNumRetry: 2, retryDelayMs: 1000, maxRetryDelayMs: 8000 } },
+  },
+} as unknown as Partial<HlsConfig>;
+
+/** live callers (the player's live branch, live preview tiles) tune the live edge / start rendition; they keep hls.js's own load policies */
+function isLiveConfig(c: Partial<HlsConfig> | undefined): boolean {
+  return !!c && (c.liveSyncDurationCount !== undefined || c.abrEwmaDefaultEstimate !== undefined);
+}
+
 /** Chrome / Edge / Firefox-class engines: since Chrome 142 canPlayType answers "maybe" for HLS, but its built-in HLS
  *  demuxer rejects live TS streams with DEMUXER_ERROR_COULD_NOT_PARSE (endless "Reconnecting…"). hls.js (MSE) is the
  *  reliable path there; Safari (macOS / iOS / iPadOS) keeps its native HLS. */
@@ -35,7 +51,7 @@ let adsNeedHlsJs = false;
 export function setAdsNeedHlsJs(on: boolean): void {
   adsNeedHlsJs = on;
 }
-function preferHlsJs(): boolean {
+export function preferHlsJs(): boolean {
   if (typeof navigator === 'undefined' || typeof window === 'undefined') return false;
   const w0 = window as unknown as { MediaSource?: unknown; ManagedMediaSource?: unknown };
   if (adsNeedHlsJs && (w0.MediaSource !== undefined || w0.ManagedMediaSource !== undefined)) return true;
@@ -69,7 +85,7 @@ export function attachStream(v: HTMLVideoElement, url: string, protocol: 'hls' |
         v.src = url;
         return;
       }
-      h = new Ctor({ startPosition: o.startSec || -1, ...HLS_DEFAULTS, ...o.config });
+      h = new Ctor({ startPosition: o.startSec || -1, ...HLS_DEFAULTS, ...(isLiveConfig(o.config) ? {} : VOD_LOAD_POLICIES), ...o.config });
       o.onHls?.(h, Ctor);
       h.on(Ctor.Events.ERROR, (_ev, data) => {
         if (destroyed || !data.fatal) return;

@@ -78,7 +78,15 @@ describe('DeviceProfile per client class', () => {
     expect(p.DirectPlayProfiles[0].AudioCodec).toBe('aac,mp3,opus,flac');
     expect(p.TranscodingProfiles[0]).toMatchObject({ Container: 'mp4', AudioCodec: 'aac,opus', MaxAudioChannels: '6', BreakOnNonKeyFrames: true });
     expect(allowedRanges(c)).toEqual(['SDR', 'HDR10', 'HDR10Plus', 'HLG']); // no DOVI* on HDR10-only browsers (Jellyfin strips the layer)
-    expect(buildDeviceProfile(caps('chromium', { eac3: true })).DirectPlayProfiles[0].AudioCodec).toContain('eac3');
+    expect(buildDeviceProfile(caps('chromium', { eac3: true, dolbyMc: true })).DirectPlayProfiles[0].AudioCodec).toContain('eac3');
+    // an MSE / canPlayType guess (no MediaCapabilities proof) never turns Dolby on: desktop Chrome plays that as silence
+    const guess = caps('chromium', { ac3: true, eac3: true, eac3Atmos: true, dts: true, truehd: true });
+    expect(guess.audio).toMatchObject({ ac3: false, eac3: false, eac3Atmos: false, dts: false, truehd: false });
+    expect(buildDeviceProfile(guess).DirectPlayProfiles[0].AudioCodec).not.toContain('eac3');
+    const proven = caps('chromium', { ac3: true, eac3: true, dts: true, truehd: true, dolbyMc: true });
+    expect(proven.audio).toMatchObject({ ac3: true, eac3: true, dts: false, truehd: false });
+    // native-shell classes are untouched by the Chromium rule
+    expect(caps('tizen').audio).toMatchObject({ ac3: true, eac3: true });
     expect(buildDeviceProfile(caps('chromium', { hevc: false })).DirectPlayProfiles[0].VideoCodec).toBe('h264,av1,vp9');
     expect(p.DirectPlayProfiles.find((d) => d.Container === 'webm')).toMatchObject({ VideoCodec: 'vp8,vp9,av1', AudioCodec: 'vorbis,opus' });
   });
