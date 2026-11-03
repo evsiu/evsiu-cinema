@@ -144,6 +144,22 @@ export function normTitle(s: string): string {
     .trim();
 }
 
+/** letters and digits only, no spaces: "Spider-Man" and "Spiderman" are the same word to a viewer (kept to 5+ characters so short titles never merge) */
+const squash = (n: string) => n.replace(/ /g, '');
+
+/** the same title after normalisation, tolerating a hyphen / space difference in a longer name */
+export function sameTitle(a: string, b: string): boolean {
+  const x = normTitle(a);
+  const y = normTitle(b);
+  if (!x || !y) return !x && !y && a.trim().toLowerCase() === b.trim().toLowerCase(); // non-Latin titles normalise to nothing: compare them as written
+  return x === y || (x.length >= 5 && squash(x) === squash(y));
+}
+
+/** the shorter title sits inside the longer one on word boundaries ("love is" is not inside "glove island") */
+function wordsInside(a: string, b: string): boolean {
+  return ` ${b} `.includes(` ${a} `);
+}
+
 /** Netflix's global TV list folds the season into the title ("The Gentlemen (S2)"); split it off. */
 export function splitSeason(title: string): { title: string; season?: string } {
   const m = title.match(/^(.*?)\s*\((?:S|Season\s*)(\d+)\)\s*$/i);
@@ -186,8 +202,10 @@ const yearOf = (d?: string) => (d && /^\d{4}/.test(d) ? Number(d.slice(0, 4)) : 
 export function matchTitle(e: Pick<NetflixEntry, 'title' | 'kind'> & MatchHints, results: MatchCandidate[]): MatchCandidate | undefined {
   const split = splitSeason(e.title);
   const want = normTitle(split.title);
-  if (!want) return undefined;
-  const same = results.filter((r) => r.kind === e.kind && (normTitle(r.title) === want || (r.originalTitle !== undefined && normTitle(r.originalTitle) === want)));
+  if (!split.title.trim()) return undefined;
+  const same = results.filter((r) => r.kind === e.kind && (sameTitle(r.title, split.title) || (r.originalTitle !== undefined && sameTitle(r.originalTitle, split.title))));
+  const season0 = e.season ?? split.season;
+  const weekYear0 = yearOf(e.week);
   if (!same.length) {
     // no exact title: Netflix's chart name and TMDB's differ by a prefix / subtitle ("Terry McMillan Presents: Preach, Pray, Love"
     // vs "Preach, Pray, Love") — take the most popular same-kind result whose title is wholly inside the other, never a shorter-than-2-word guess
@@ -195,9 +213,16 @@ export function matchTitle(e: Pick<NetflixEntry, 'title' | 'kind'> & MatchHints,
     const near = results.filter((r) => {
       if (r.kind !== e.kind) return false;
       const t = normTitle(r.title);
-      return t.split(' ').length >= 2 && (want.includes(t) || t.includes(want));
+      return t.split(' ').length >= 2 && (wordsInside(t, want) || wordsInside(want, t));
     });
-    return near.sort((a, b) => (b.onService ? 1 : 0) - (a.onService ? 1 : 0) || (b.popularity ?? 0) - (a.popularity ?? 0) || a.id - b.id)[0];
+    // the fewest extra words first ("Love Is Blind" before its "Love Is Blind: Brazil" spin-off), a date that fits the chart week, then popularity
+    const extra = (r: MatchCandidate) => Math.abs(normTitle(r.title).split(' ').length - want.split(' ').length);
+    const fresh0 = e.kind === 'movie' || !season0 || /^season 1$/i.test(season0) || /limited series|miniseries/i.test(season0);
+    const near0 = (r: MatchCandidate) => {
+      const y = yearOf(r.date);
+      return weekYear0 !== undefined && y !== undefined && fresh0 && y >= weekYear0 - 2 && y <= weekYear0 ? 1 : 0;
+    };
+    return near.sort((a, b) => (b.onService ? 1 : 0) - (a.onService ? 1 : 0) || near0(b) - near0(a) || extra(a) - extra(b) || (b.popularity ?? 0) - (a.popularity ?? 0) || a.id - b.id)[0];
   }
   const season = e.season ?? split.season;
   const weekYear = yearOf(e.week);
@@ -214,4 +239,8 @@ export function matchTitle(e: Pick<NetflixEntry, 'title' | 'kind'> & MatchHints,
   return [...same].sort((a, b) => score(b) - score(a) || (b.popularity ?? 0) - (a.popularity ?? 0) || a.id - b.id)[0];
 }
 
-export const netflixKey = (e: Pick<NetflixEntry, 'title' | 'kind'>) => `t:${e.kind}:${normTitle(splitSeason(e.title).title)}`;
+/** the cache key of a chart title; a non-Latin title (which normalises to nothing) keeps its own text so two never share one entry */
+export const netflixKey = (e: Pick<NetflixEntry, 'title' | 'kind'>) => {
+  const t = splitSeason(e.title).title;
+  return `t:${e.kind}:${normTitle(t) || t.trim().toLowerCase()}`;
+};

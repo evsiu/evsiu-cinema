@@ -17,18 +17,32 @@ import { BrandScene } from './BrandScene';
 
 // ---------- artwork (one fetch per session; absent in sources without it → wordmarks and plain glass) ----------
 
-let artPromise: Promise<BrandArt | null> | null = null;
+let artNow: BrandArt | null = null;
+let artFetch: Promise<void> | null = null;
+let artTries = 0;
+const artSubs = new Set<(a: BrandArt | null) => void>();
+/** one fetch per session, plus up to three more (4 s apart) while the BFF says some marks are still being looked up */
+function loadArt(source: ReturnType<typeof useApp>['source']): void {
+  if (artFetch || !source.getBrandArt) return;
+  artFetch = source
+    .getBrandArt()
+    .then((a) => {
+      artNow = a;
+      artSubs.forEach((f) => f(a));
+      if (a.pending?.length && artTries++ < 3) setTimeout(() => ((artFetch = null), loadArt(source)), 4000);
+    })
+    .catch(() => {
+      artFetch = null; // offline / hiccup: the next shelf mount tries again
+    });
+}
 export function useBrandArt(): BrandArt | null {
   const { source } = useApp();
-  const [art, setArt] = useState<BrandArt | null>(null);
+  const [art, setArt] = useState<BrandArt | null>(artNow);
   useEffect(() => {
-    if (!source.getBrandArt) return;
-    let live = true;
-    if (!artPromise) artPromise = source.getBrandArt().catch(() => ((artPromise = null), null));
-    void artPromise.then((a) => live && setArt(a));
-    return () => {
-      live = false;
-    };
+    artSubs.add(setArt);
+    setArt(artNow);
+    loadArt(source);
+    return () => void artSubs.delete(setArt);
   }, [source]);
   return art;
 }

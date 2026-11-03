@@ -23,6 +23,7 @@
     "lint:compat": "eslint --quiet --no-config-lookup -c eslint.compat.config.mjs web/src shared",
     "bench:keys": "npm run build:web && node scripts/keybench.mjs --runs 7 --budgets --out bench-results/keybench.json",
     "bench:ttff": "npm run build && node scripts/ttff.mjs --runs 7 --budgets",
+    "audit:tiles": "tsx scripts/tile-audit.ts",
     "validate:catalog": "VALIDATE_REPORT=1 vitest run tests/unit/round8-catalog-rows.test.ts",
     "bench:server": "tsx scripts/serverbench.ts --out bench-results/server-after.json",
     "bench:images": "tsx scripts/imagebench.ts",

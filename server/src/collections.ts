@@ -10,7 +10,7 @@ import { SwrCache } from '../../shared/swr';
 import type { Candidate, MediaKind } from '../../shared/catalog/merge';
 import type { DiscoverQuery, PageRow } from '../../shared/catalog/plan';
 import { normName } from '../../shared/catalog/services';
-import { normTitle } from '../../shared/catalog/netflix';
+import { normTitle, sameTitle } from '../../shared/catalog/netflix';
 import { collectionById, dayKey, localDay, parseDateOverride, type Seed, type TitleRef } from '../../shared/catalog/collections';
 import { planCollection, type CollectionBackend, type SeedResult } from '../../shared/catalog/collections-plan';
 import { BRANDS } from '../../shared/catalog/brands';
@@ -49,11 +49,20 @@ const isMedia = (r: SeerrResult): r is SeerrMedia => r.mediaType === 'movie' || 
 const yearOf = (r: SeerrMedia) => Number(((r.mediaType === 'tv' ? r.firstAirDate : r.releaseDate) ?? '').slice(0, 4)) || 0;
 const titleOf = (r: SeerrMedia) => (r.mediaType === 'tv' ? r.name : r.title);
 
-/** the search hit for a title + year: exact normalised title, same media type, year within ±1 (TMDB dates vary by region) */
+const origOf = (r: SeerrMedia) => (r.mediaType === 'tv' ? r.originalName : r.originalTitle);
+
+/**
+ * the search hit for a title + year: the same normalised title (or, for a film whose TMDB title is a regional one, its
+ * original title), same media type, year within ±1 (TMDB dates vary by region). The nearest year wins; two hits in the
+ * same year (a remake and its namesake released together) go to the better-known one, then the lower id, so the tile
+ * never depends on the order the search happened to return.
+ */
 export function pickTitle(results: SeerrResult[], kind: MediaKind, title: string, year: number): SeerrMedia | null {
-  const want = normTitle(title);
-  const hits = results.filter(isMedia).filter((r) => r.mediaType === kind && normTitle(titleOf(r)) === want && Math.abs(yearOf(r) - year) <= 1);
-  return hits.sort((a, b) => Math.abs(yearOf(a) - year) - Math.abs(yearOf(b) - year))[0] ?? null;
+  const fits = (r: SeerrMedia) => sameTitle(titleOf(r) ?? '', title) || (!!origOf(r) && sameTitle(origOf(r)!, title));
+  const hits = results.filter(isMedia).filter((r) => r.mediaType === kind && fits(r) && yearOf(r) > 0 && Math.abs(yearOf(r) - year) <= 1);
+  // an exact title match beats an original-title match at the same distance
+  const exact = (r: SeerrMedia) => (sameTitle(titleOf(r) ?? '', title) ? 0 : 1);
+  return hits.sort((a, b) => Math.abs(yearOf(a) - year) - Math.abs(yearOf(b) - year) || exact(a) - exact(b) || (b.popularity ?? 0) - (a.popularity ?? 0) || a.id - b.id)[0] ?? null;
 }
 
 /** durable store for built rows (state DB kv_cache): the same shape the Researcher / Findable stores use */
@@ -241,21 +250,25 @@ export function registerCollectionRoutes<S>(app: FastifyInstance, catalog: Colle
  * happens in the global onSend hook like any other image URL. Which tiles a profile sees is decided by the client from
  * the same registry (Kids: family houses only) and every title behind a tile still goes through the BFF's rating check.
  */
-export function registerBrandRoutes(app: FastifyInstance, resolver?: { brandLogo(kind: 'company' | 'network', id: number, match: string): string | undefined; resolveBrands(list: { kind: 'company' | 'network'; id: number; match: string }[], ms?: number): Promise<void> }, artDir?: string): void {
+export function registerBrandRoutes(app: FastifyInstance, resolver?: { brandLogo(kind: 'company' | 'network', id: number, match: string): string | undefined; brandVerdict?(kind: 'company' | 'network', id: number): 'logo' | 'none' | 'unknown'; resolveBrands(list: { kind: 'company' | 'network'; id: number; match: string }[], ms?: number): Promise<void> }, artDir?: string): void {
   app.get('/api/brands', async (_req, reply) => {
     const logos: Record<string, ImageRef> = {};
     // brands with no fixed logo file: their TMDB company / network mark (first call waits ≤1.5 s, then it is remembered)
     if (resolver) await resolver.resolveBrands(BRANDS.filter((b) => !b.logo && b.tmdb).map((b) => b.tmdb!));
+    const unresolved: string[] = [];
     for (const b of BRANDS) {
       const file = b.logo ?? (b.tmdb && resolver ? resolver.brandLogo(b.tmdb.kind, b.tmdb.id, b.tmdb.match) : undefined);
       const img = file ? tmdbImg('w500', file) : undefined;
       if (img) logos[b.id] = img;
+      // no mark yet and no "has none" verdict either (the lookup was still running / hit a hiccup): worth asking again soon
+      else if (b.tmdb && resolver?.brandVerdict && resolver.brandVerdict(b.tmdb.kind, b.tmdb.id) === 'unknown') unresolved.push(b.id);
     }
     // the studio's own tile art: files named <brand id>.jpg|png|webp in the brand-art folder (see docs); the tile uses it instead of the drawn scene
     const backgrounds: Record<string, string> = {};
     if (artDir) for (const b of BRANDS) { const f = brandArtFile(artDir, b.id); if (f) backgrounds[b.id] = `/api/brandart/${b.id}`; }
-    reply.header('cache-control', 'private, max-age=3600');
-    return { logos, backgrounds };
+    // an incomplete answer must not be cached for an hour (the browser would keep the lettering all that time)
+    reply.header('cache-control', unresolved.length ? 'private, no-store' : 'private, max-age=3600');
+    return { logos, backgrounds, ...(unresolved.length ? { pending: unresolved } : {}) };
   });
   app.get<{ Params: { id: string } }>('/api/brandart/:id', async (req, reply) => {
     const f = artDir && BRANDS.some((b) => b.id === req.params.id) ? brandArtFile(artDir, req.params.id) : undefined;

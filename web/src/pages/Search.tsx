@@ -4,6 +4,7 @@ import type { LiveChannel, SearchResults, TitleSummary } from '../../../shared/t
 import { proc } from '../art/procedural';
 import { useApp } from '../app/context';
 import { PosterCard, titlePath } from '../components/cards';
+import { tileDwell, tilePointerLeave } from '../components/Preview';
 import { Icon } from '../components/Icon';
 import { Art, AvailabilityMark, Spinner } from '../components/ui';
 import { isUnreleased } from '../../../shared/release-gate';
@@ -49,6 +50,7 @@ export default function SearchPage() {
   const [recent, setRecent] = useState(source.recentSearches());
   const [listening, setListening] = useState(false);
   const seq = useRef(0);
+  const topRef = useRef<HTMLDivElement>(null);
   const [indexReady, setIndexReady] = useState(() => typeaheadNow('a') !== null);
   // live channels are searchable too: the guide is read once (cached by the data layer) and matched by name / number / category
   const [guide, setGuide] = useState<LiveChannel[] | null>(null);
@@ -136,6 +138,7 @@ export default function SearchPage() {
   }, [SR]);
 
   const empty = chanHits.length === 0 && res && !res.top && !res.people.length && !res.movies.length && !res.shows.length && !res.genres.length && !res.places?.length;
+  const topTitle = res?.top?.type === 'title' ? res.top.title : null;
   return (
     <div className="page search-page" data-testid="search-page">
       <div className="search-top">
@@ -240,12 +243,20 @@ export default function SearchPage() {
             <FocusSection focusKey="S-TOP" className="top-hit" row>
               <h2 className="row-title">Top Results</h2>
               {res.top.type === 'title' && (
-                <Focusable as="div" className="card top-hit-card" onEnter={() => (remember(), nav(titlePath(res.top!.type === 'title' ? res.top!.title : (null as never))))} testId="top-hit">
+                <Focusable
+                  as="div"
+                  className="card top-hit-card"
+                  onEnter={() => (remember(), nav(titlePath(res.top!.type === 'title' ? res.top!.title : (null as never))))}
+                  onFocused={() => topTitle && tileDwell(topRef.current?.parentElement ?? null, topTitle, true)}
+                  onPointerMove={() => topTitle && tileDwell(topRef.current?.parentElement ?? null, topTitle)}
+                  onPointerLeave={tilePointerLeave}
+                  testId="top-hit"
+                >
                   <div className="card-art land">
                     <Art image={res.top.title.backdrop} />
                     <div className="land-scrim" />
                   </div>
-                  <div className="top-hit-meta">
+                  <div className="top-hit-meta" ref={topRef}>
                     <span className="top-hit-title">{res.top.title.title}</span>
                     <span className="card-caption">
                       {res.top.title.kind === 'movie' ? 'Movie' : 'Series'} · {res.top.title.year} · {res.top.title.genres.slice(0, 2).join(', ')}
