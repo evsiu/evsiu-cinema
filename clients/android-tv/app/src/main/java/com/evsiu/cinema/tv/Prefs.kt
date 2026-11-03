@@ -46,7 +46,15 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_FX_NIGHT, false)
         set(v) = sp.edit().putBoolean(KEY_FX_NIGHT, v).apply()
 
+    /** where a channel's own ad window was found last time (core/AdBox.kt `AdGeo` as JSON), so the next break starts in the right place */
+    fun adGeo(channel: String): String? = sp.getString(KEY_AD_GEO + channel, null)
+
+    fun setAdGeo(channel: String, json: String) {
+        sp.edit().putString(KEY_AD_GEO + channel, json).apply()
+    }
+
     private companion object {
+        const val KEY_AD_GEO = "adgeo:"
         const val KEY_LIVE_CC = "live_cc"
         const val KEY_FX_DIALOGUE = "fx_dialogue"
         const val KEY_FX_NIGHT = "fx_night"

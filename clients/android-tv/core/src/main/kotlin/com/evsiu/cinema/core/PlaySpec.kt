@@ -131,6 +131,8 @@ data class PlaySpec(
     val prefs: PlayPrefs = PlayPrefs(),
     /** a live channel (timeshift window instead of a duration, channel up/down, no resume/up-next) */
     val live: LiveSpec? = null,
+    /** the owner's own ads on a live channel (pre-roll, cover the channel's breaks, a break by the clock); only sent to apps that advertise `ads:1` */
+    val ads: AdsSpec? = null,
 ) {
     val isLive: Boolean get() = live != null
     val isHls: Boolean get() = protocol == "hls" || url.contains(".m3u8")
@@ -196,6 +198,7 @@ data class PlaySpec(
                     ChapterSpec(m.str("name") ?: "", at)
                 }.sortedBy { it.startSec },
                 live = LiveSpec.parse(o["live"].obj()),
+                ads = AdsSpec.parse(o["ads"].obj()),
                 prefs = if (pp == null) PlayPrefs() else PlayPrefs(
                     flow = pp.bool("flow") ?: false,
                     autoplayNext = pp.bool("autoplayNext") ?: true,

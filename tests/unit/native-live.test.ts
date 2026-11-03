@@ -41,6 +41,16 @@ describe('liveGate', () => {
     expect(liveNativeBlock(live(), { ads: true, adsOverLive: true }, true, NOW)).toBe('ads');
   });
 
+  it('an app that advertises ads:1 takes the ad channels; the flag changes nothing else', () => {
+    const ads = { ads: true, adsOverLive: true, adsPre: 1, adsEvery: -1 };
+    expect(liveNativeBlock(live(), ads, true, NOW, false)).toBe('ads');
+    expect(liveNativeBlock(live(), ads, true, NOW, true)).toBeNull();
+    expect(liveNativeBlock(live(), ads, false, NOW, true)).toBe('no-support');
+    expect(liveNativeBlock(live({ preview: true }), ads, true, NOW, true)).toBe('preview');
+    const game = { league: 'nba', id: 'g1', until: '2026-11-03T22:00:00Z' };
+    expect(liveNativeBlock(live({ live: { ...live().live!, game } }), ads, true, NOW, true)).toBe('venue');
+  });
+
   it('the venue overlay keeps the channel in the web player only while it would be drawn', () => {
     const game = { league: 'nba', id: 'g1', until: '2026-11-03T22:00:00Z' };
     const s = live({ live: { ...live().live!, game } });
@@ -105,6 +115,42 @@ describe('live hand-off', () => {
     install('live:1');
     settings = { ads: true, adsOverLive: true };
     expect(bridge.handOffToNative(live(), source, vi.fn() as never, opts())).toBe(false);
+    expect(sent).toBeNull();
+  });
+
+  it('ads:1 app: the channel goes native with the ads, the triggers and a relay-tagged URL', () => {
+    install('live:1,ads:1');
+    settings = { ads: true, adsOverLive: true, adsPre: 2, adsEvery: -1 };
+    const folder = [{ id: 'a1', name: 'Spot', url: '/api/ads/file/a1' }];
+    expect(bridge.handOffToNative(live(), source, vi.fn() as never, opts({ ads: folder }))).toBe(true);
+    expect(sent!.ads).toEqual({ list: [{ id: 'a1', name: 'Spot', url: 'http://nas:8095/api/ads/file/a1' }], overLive: true, pre: 2, everyMin: 12 });
+    expect(sent!.url).toBe('http://nas:8095/api/live/hls/tok/ch1.m3u8?ads=1');
+  });
+
+  it('ads:1 app: only the triggers that are on, and no ads= tag request without covering the breaks', () => {
+    install('live:1,ads:1');
+    const folder = [{ id: 'a1', name: 'Spot', url: '/api/ads/file/a1' }];
+    settings = { ads: true, adsEvery: 30 };
+    bridge.handOffToNative(live(), source, vi.fn() as never, opts({ ads: folder }));
+    expect(sent!.ads).toEqual({ list: [{ id: 'a1', name: 'Spot', url: 'http://nas:8095/api/ads/file/a1' }], overLive: false, pre: 0, everyMin: 30 });
+    expect(sent!.url).toBe('http://nas:8095/api/live/hls/tok/ch1.m3u8');
+  });
+
+  it('ads:1 app, no ads in the folder (or ads off): plays natively with none, like the web player would', () => {
+    install('live:1,ads:1');
+    settings = { ads: true, adsOverLive: true };
+    expect(bridge.handOffToNative(live(), source, vi.fn() as never, opts({ ads: [] }))).toBe(true);
+    expect(sent!.ads).toBeUndefined();
+    expect(String(sent!.url)).not.toContain('ads=1');
+    settings = { adsOverLive: true }; // master switch off
+    bridge.handOffToNative(live(), source, vi.fn() as never, opts({ ads: [{ id: 'a1', name: 'Spot', url: '/x' }] }));
+    expect(sent!.ads).toBeUndefined();
+  });
+
+  it('old app without ads:1: ad channels still stay in the web player, whatever the folder holds', () => {
+    install('live:1');
+    settings = { ads: true, adsPre: 1 };
+    expect(bridge.handOffToNative(live(), source, vi.fn() as never, opts({ ads: [{ id: 'a1', name: 'Spot', url: '/x' }] }))).toBe(false);
     expect(sent).toBeNull();
   });
 

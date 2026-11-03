@@ -31,8 +31,8 @@ import { fastLoad, preloadHls } from './warmup';
 import { attachStream, forceHlsJs, needsHlsJs, setAdsNeedHlsJs } from './hls';
 import { diagnoseStream } from './diagnose';
 import { fourKOffer } from '../../../shared/quality/path';
-import { liveNativeBlock } from '../native/liveGate';
-import { handOffToNative, hasNativeLive, hasNativePlayer, type NativeHandoffOpts } from '../native/bridge';
+import { liveAdsActive, liveNativeBlock } from '../native/liveGate';
+import { handOffToNative, hasNativeAds, hasNativeLive, hasNativePlayer, type NativeHandoffOpts } from '../native/bridge';
 import { backoffMs, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, RecoveryPolicy, type RecoveryAction, type RecoveryOptions } from '../../../shared/player-recovery';
 import { AvPlayElement, avplayAvailable, preferAvPlay, setPreferAvPlay } from './avplay';
 import { castAvailable, castSession } from './cast';
@@ -134,14 +134,19 @@ export default function PlayerPage() {
       onFault: (f) => nativeFault.current?.(f),
     };
     nativeOpts.current = opts;
-    // a live channel: the native player takes it when the app advertises live:1 and the channel needs neither your ads nor the venue
-    // overlay (native/liveGate.ts); it needs the zapping lineup first, which never holds the start back for more than a moment
-    if (s.live && hasNativeLive() && !liveNativeBlock(s, settings, true)) {
+    // a live channel: the native player takes it when the app advertises live:1 and the channel needs neither your ads (unless the app
+    // advertises ads:1: it plays them itself) nor the venue overlay (native/liveGate.ts); it needs the zapping lineup (and the ad
+    // folder) first, which never holds the start back for more than a moment
+    if (s.live && hasNativeLive() && !liveNativeBlock(s, settings, true, Date.now(), hasNativeAds())) {
       setPhase('loading');
       const timeout = new Promise<LiveChannel[]>((r) => setTimeout(() => r([]), 1500));
-      void Promise.race([liveLineup(() => source.getLiveGuide({ hours: 3 })), timeout]).then((lineup) => {
+      const adsTimeout = new Promise<AdInfo[]>((r) => setTimeout(() => r([]), 2500));
+      const wantAds = hasNativeAds() && liveAdsActive(settings);
+      const adFolder: Promise<AdInfo[]> = wantAds ? Promise.race([source.getAds().catch(() => [] as AdInfo[]), adsTimeout]) : Promise.resolve([]);
+      void Promise.all([Promise.race([liveLineup(() => source.getLiveGuide({ hours: 3 })), timeout]), adFolder]).then(([lineup, ads]) => {
         if (!alive.current) return void source.reportPlayback(s, 0, 'stop').catch(() => {});
         opts.lineup = lineup;
+        if (ads.length) opts.ads = ads;
         if (handOffToNative(s, source, navRef.current, opts)) return;
         setSession(s);
         setPhase('playing');
