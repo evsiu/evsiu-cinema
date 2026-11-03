@@ -268,7 +268,7 @@ describe('live tile previews (the Live strip)', () => {
       expect(hitsOf(/wide\/v1\/index\.m3u8/)).toBeGreaterThanOrEqual(1);
       expect(hitsOf(/wide\/v2\/index\.m3u8/)).toBe(0);
       // polling as a player does must not turn the preview into a screen
-      await app.inject({ method: 'GET', url: relayLinks(a.master.body)[1]! });
+      await app.inject({ method: 'GET', url: relayLinks(a.master.body)[0]! });
       const another = await app.inject({ method: 'POST', url: `/api/play/jf-${CHANNEL_IDS.desert3}`, headers: H(), payload: {} });
       expect(another.statusCode).toBe(429); // the full-screen play still holds the screen: the limit itself is intact
     } finally {
