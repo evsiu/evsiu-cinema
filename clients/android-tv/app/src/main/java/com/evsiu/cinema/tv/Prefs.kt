@@ -32,7 +32,24 @@ class Prefs(context: Context) {
         get() = sp.getLong(KEY_UPDATE_CHECK, 0L)
         set(v) = sp.edit().putLong(KEY_UPDATE_CHECK, v).apply()
 
+    /** live channels: closed captions were switched on (they come back on at the next channel) */
+    var liveCaptions: Boolean
+        get() = sp.getBoolean(KEY_LIVE_CC, false)
+        set(v) = sp.edit().putBoolean(KEY_LIVE_CC, v).apply()
+
+    /** sound adjustments (web: Enhance Dialogue / Reduce Loud Sounds) */
+    var fxDialogue: Boolean
+        get() = sp.getBoolean(KEY_FX_DIALOGUE, false)
+        set(v) = sp.edit().putBoolean(KEY_FX_DIALOGUE, v).apply()
+
+    var fxNight: Boolean
+        get() = sp.getBoolean(KEY_FX_NIGHT, false)
+        set(v) = sp.edit().putBoolean(KEY_FX_NIGHT, v).apply()
+
     private companion object {
+        const val KEY_LIVE_CC = "live_cc"
+        const val KEY_FX_DIALOGUE = "fx_dialogue"
+        const val KEY_FX_NIGHT = "fx_night"
         const val KEY_UPDATE_CHECK = "update_check"
 
         const val KEY_SUB_SIZE = "subtitle_size"

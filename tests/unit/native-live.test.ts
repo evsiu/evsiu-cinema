@@ -95,7 +95,7 @@ describe('live hand-off', () => {
     expect(bridge.handOffToNative(live(), source, vi.fn() as never, opts({ lineup }))).toBe(true);
     const l = sent!.live as Record<string, unknown>;
     expect(l).toMatchObject({ channelId: 'ch1', number: '7.1', name: 'News 7', safeStart: true });
-    expect(l.now).toEqual({ title: 'Evening News', startMs: Date.parse('2026-11-03T20:00:00Z'), endMs: Date.parse('2026-11-03T21:00:00Z') });
+    expect(l.now).toEqual({ id: 'p1', title: 'Evening News', startMs: Date.parse('2026-11-03T20:00:00Z'), endMs: Date.parse('2026-11-03T21:00:00Z') });
     expect(l.channels).toEqual([{ id: 'ch0', number: 6, name: 'Zero' }, { id: 'ch1', number: '7.1', name: 'News 7' }]);
     expect(sent!.resumePrompt).toBe(false);
     expect(sent!.url).toBe('http://nas:8095/api/live/hls/tok/ch1.m3u8');

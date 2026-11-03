@@ -204,22 +204,52 @@
 
             <!-- transport: back 10 · play/pause · forward 10 dead centre; subtitles / audio / info pinned to the right edge -->
             <FrameLayout
+                android:id="@+id/transport_row"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp">
 
-                <!-- live: back to the live edge, shown while behind it -->
-                <Button
-                    android:id="@+id/golive"
-                    style="@style/Evsiu.Capsule"
+                <!-- live: back to the live edge (while behind it), Start over, Record -->
+                <LinearLayout
+                    android:id="@+id/live_actions"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center_vertical|start"
-                    android:nextFocusUp="@id/scrub"
-                    android:text="@string/go_live"
-                    android:visibility="gone" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/golive"
+                        style="@style/Evsiu.Capsule"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:nextFocusUp="@id/scrub"
+                        android:text="@string/go_live"
+                        android:visibility="gone" />
+
+                    <Button
+                        android:id="@+id/btn_startover"
+                        style="@style/Evsiu.Capsule"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:nextFocusUp="@id/scrub"
+                        android:text="@string/live_start_over"
+                        android:visibility="gone" />
+
+                    <Button
+                        android:id="@+id/btn_record"
+                        style="@style/Evsiu.Capsule"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:nextFocusUp="@id/scrub"
+                        android:text="@string/record"
+                        android:visibility="gone" />
+                </LinearLayout>
 
                 <LinearLayout
+                    android:id="@+id/center_group"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center"
@@ -257,6 +287,7 @@
                 </LinearLayout>
 
                 <LinearLayout
+                    android:id="@+id/right_group"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center_vertical|end"
@@ -348,6 +379,27 @@
                         android:src="@drawable/ic_audio" />
 
                     <ImageButton
+                        android:id="@+id/btn_sleep"
+                        android:nextFocusUp="@id/scrub"
+                        style="@style/Evsiu.IconButton"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
+                        android:layout_marginStart="8dp"
+                        android:contentDescription="@string/sleep_timer"
+                        android:src="@drawable/ic_sleep" />
+
+                    <ImageButton
+                        android:id="@+id/btn_pip"
+                        android:nextFocusUp="@id/scrub"
+                        style="@style/Evsiu.IconButton"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
+                        android:layout_marginStart="8dp"
+                        android:contentDescription="@string/pip"
+                        android:src="@drawable/ic_pip"
+                        android:visibility="gone" />
+
+                    <ImageButton
                         android:id="@+id/btn_info"
                         android:nextFocusUp="@id/scrub"
                         style="@style/Evsiu.IconButton"
@@ -392,6 +444,18 @@
                 android:fontFeatureSettings="tnum"
                 android:textColor="@color/ink2"
                 android:textSize="@dimen/text_body" />
+
+            <ImageView
+                android:id="@+id/livebar_logo"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:adjustViewBounds="true"
+                android:contentDescription="@null"
+                android:maxWidth="120dp"
+                android:maxHeight="26dp"
+                android:scaleType="fitStart"
+                android:visibility="gone" />
 
             <TextView
                 android:id="@+id/livebar_name"
@@ -447,6 +511,42 @@
             android:textColor="@color/ink2"
             android:textSize="@dimen/text_small" />
     </LinearLayout>
+
+    <!-- sleep timer status, top right (shown with the controls) -->
+    <TextView
+        android:id="@+id/sleep_pill"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="24dp"
+        android:layout_marginEnd="@dimen/gutter"
+        android:background="@drawable/glass_panel"
+        android:fontFeatureSettings="tnum"
+        android:paddingStart="12dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="6dp"
+        android:textColor="@color/ink"
+        android:textSize="@dimen/text_small"
+        android:visibility="gone" />
+
+    <!-- touch: brightness / volume while dragging -->
+    <TextView
+        android:id="@+id/swipe_hud"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="48dp"
+        android:background="@drawable/glass_panel"
+        android:fontFamily="sans-serif-medium"
+        android:fontFeatureSettings="tnum"
+        android:paddingStart="16dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="8dp"
+        android:textColor="@color/ink"
+        android:textSize="@dimen/text_body"
+        android:visibility="gone" />
 
     <!-- touch: "+10 s" / "-10 s" feedback for double-taps -->
     <TextView

@@ -21,6 +21,10 @@ object PlayerHub {
     @Volatile
     var closeQuietly: (() -> Unit)? = null
 
+    /** set by the open PlayerActivity: the web app's answers to its live requests (guide refresh, record result), on the UI thread */
+    @Volatile
+    var liveUpdate: ((String) -> Unit)? = null
+
     fun attach(l: (String) -> Unit) {
         main.post {
             listener = l
