@@ -6,7 +6,7 @@
 // curated title came back as THAT title (same kind, exact normalised title, year within ±1) with a real TMDB poster; then
 // checks every other collection / page row for self-consistency (id vs kind, placeholder posters, repeats). Exit code 1 when
 // anything is wrong; the report lists each tile with its problems. Offline coverage of the same checks: tests/unit/tile-audit.test.ts.
-import { COLLECTIONS } from '../shared/catalog/collections';
+import { COLLECTIONS, sampleDayInWindow } from '../shared/catalog/collections';
 import { auditCurated, auditTiles, type TileTitle } from '../shared/catalog/tile-audit';
 
 const base = (process.env.EVSIU_URL ?? 'http://127.0.0.1:8080').replace(/\/$/, '');
@@ -22,16 +22,25 @@ async function main(): Promise<void> {
   if (!login.ok) throw new Error(`login failed: ${login.status}`);
   const session = ((await login.json()) as { session: string }).session;
   const get = async <T>(path: string): Promise<T> => {
-    const r = await fetch(`${base}${path}`, { headers: { 'x-evsiu-session': session } });
-    if (!r.ok) throw new Error(`${path}: ${r.status}`);
-    return (await r.json()) as T;
+    // the BFF rate-limits (429 + Retry-After): wait and retry instead of failing the rest of the run
+    for (let attempt = 0; ; attempt++) {
+      const r = await fetch(`${base}${path}`, { headers: { 'x-evsiu-session': session } });
+      if (r.status === 429 && attempt < 6) {
+        const wait = Number(r.headers.get('retry-after'));
+        await new Promise((ok) => setTimeout(ok, (Number.isFinite(wait) && wait > 0 ? Math.min(wait, 60) : 5) * 1000));
+        continue;
+      }
+      if (!r.ok) throw new Error(`${path}: ${r.status}`);
+      await new Promise((ok) => setTimeout(ok, 100));
+      return (await r.json()) as T;
+    }
   };
   let bad = 0;
   let tiles = 0;
   for (const c of COLLECTIONS) {
     if (only && !only.has(c.id)) continue;
     try {
-      const res = await get<{ row: { items: { title: TileTitle }[] } | null }>(`/api/collections/${encodeURIComponent(c.id)}?limit=${limit}${c.window ? `&date=${new Date().toISOString().slice(0, 10)}` : ''}`);
+      const res = await get<{ row: { items: { title: TileTitle }[] } | null }>(`/api/collections/${encodeURIComponent(c.id)}?limit=${limit}${c.window ? `&date=${sampleDayInWindow(c, new Date().getFullYear())}` : ''}`);
       const ts = (res.row?.items ?? []).map((i) => i.title);
       tiles += ts.length;
       const own = auditTiles(ts);
