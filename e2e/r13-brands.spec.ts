@@ -129,12 +129,17 @@ test('D-pad: Right walks the shelf, Enter opens the tile, Back returns to Home',
   }
   await expect(page.getByTestId('brand-tile-season')).toHaveAttribute('data-focused', 'true');
   // season-wide card, then the holiday cards, then the houses
-  for (let i = 0; i < 6; i++) {
-    const before = await page.evaluate(() => (window as unknown as { __evsiuNav?: { getCurrentFocusKey(): string } }).__evsiuNav?.getCurrentFocusKey());
-    await page.keyboard.press('ArrowRight');
-    await expect.poll(() => page.evaluate(() => (window as unknown as { __evsiuNav?: { getCurrentFocusKey(): string } }).__evsiuNav?.getCurrentFocusKey()), { timeout: 3000 }).not.toBe(before).catch(() => undefined);
-    if (!/brand-tile-season/.test((await focusedTile()) ?? '')) break;
-  }
+  // the season row is its own row now: Right walks it card by card (as many cards as the date has) and Left walks back; Down from its first
+  // card lands on the first house. (Right past the last season card is spatial and may land on any house below, so it is not asserted.)
+  const seasonIds = await page.getByTestId('season-shelf').locator('[data-testid^="brand-tile-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')!));
+  expect(seasonIds.length).toBeGreaterThanOrEqual(2);
+  const step = async (key: 'ArrowRight' | 'ArrowLeft' | 'ArrowDown', want: string) => {
+    await page.keyboard.press(key);
+    await expect.poll(focusedTile, { timeout: 3000 }).toBe(want);
+  };
+  for (let i = 1; i < seasonIds.length; i++) await step('ArrowRight', seasonIds[i]!);
+  for (let i = seasonIds.length - 2; i >= 0; i--) await step('ArrowLeft', seasonIds[i]!);
+  await page.keyboard.press('ArrowDown');
   await expect(page.locator('[data-testid^="brand-tile-"][data-focused="true"]')).toHaveAttribute('data-testid', 'brand-tile-disney');
   await page.keyboard.press('ArrowRight');
   await expect(page.locator('[data-testid^="brand-tile-"][data-focused="true"]')).toHaveAttribute('data-testid', 'brand-tile-netflix');

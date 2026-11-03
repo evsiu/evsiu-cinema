@@ -28,16 +28,31 @@ export function setLite(on: boolean): void {
   try { if (on) localStorage.setItem(KEY_LITE, '1'); else localStorage.removeItem(KEY_LITE); } catch { /* ignore */ }
 }
 
+/**
+ * Did the previous launch hang before painting? The pending flag holds the time the first unproven launch started. A launch that was only
+ * a few seconds old when the next one began (a deep link followed by another page load, a quick relaunch) has not had time to prove
+ * anything, so it must not flip the app into lite mode (that hid the season and brand shelf for two hours). "1" is the old format.
+ */
+export const BOOT_PROOF_MS = 12_000;
+export function bootPendingVerdict(raw: string | null, now: number): { neverPainted: boolean; next: string } {
+  if (!raw) return { neverPainted: false, next: String(now) };
+  const since = raw === '1' ? 0 : Number(raw);
+  if (!Number.isFinite(since)) return { neverPainted: true, next: String(now) };
+  if (now - since >= BOOT_PROOF_MS) return { neverPainted: true, next: String(now) };
+  return { neverPainted: false, next: String(since) }; // still unproven: keep the original start time
+}
+
 export function startDiagnostics(): void {
   if (typeof window === 'undefined') return;
   installCrumbs();
   try {
-    if (sessionStorage.getItem(KEY_PENDING) === '1' || localStorage.getItem(KEY_PENDING) === '1') {
+    const verdict = bootPendingVerdict(localStorage.getItem(KEY_PENDING) ?? sessionStorage.getItem(KEY_PENDING), Date.now());
+    if (verdict.neverPainted) {
       // the previous launch started but never painted Home: lite from now on until the user turns it off in Settings
       if (localStorage.getItem(KEY_LITE) !== '1') localStorage.setItem(KEY_LITE, `auto:${Date.now()}`);
       post('boot:previous-launch-never-painted', { lite: true });
     }
-    localStorage.setItem(KEY_PENDING, '1');
+    localStorage.setItem(KEY_PENDING, verdict.next);
     // a launch that is still running and drawing frames 10 s later worked, whichever page it opened on (Live, a title …)
     setTimeout(() => requestAnimationFrame(() => { try { localStorage.removeItem(KEY_PENDING); } catch { /* ignore */ } }), 10_000);
   } catch { /* ignore */ }
