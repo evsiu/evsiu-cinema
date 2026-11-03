@@ -1,6 +1,8 @@
 package com.evsiu.cinema.tv
 
+import android.annotation.TargetApi
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
@@ -35,6 +37,8 @@ class AdMarks(private val host: FrameLayout, private val surface: () -> SurfaceV
 
     /** show these marks (an empty list hides them all); the same marks again change nothing */
     fun show(list: List<MarkPlace>) {
+        // (copying a rectangle of a surface needs API 26; Android TV 7.x / Fire OS 5 simply show no marks)
+        if (Build.VERSION.SDK_INT < 26) return
         if (list == places && on) return
         clearViews()
         if (list.isEmpty() || broken) return
@@ -75,6 +79,7 @@ class AdMarks(private val host: FrameLayout, private val surface: () -> SurfaceV
         places = emptyList()
     }
 
+    @TargetApi(26)
     private fun copyAll() {
         val sv = surface()
         if (broken || sv == null || !sv.holder.surface.isValid) return

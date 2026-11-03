@@ -101,7 +101,7 @@ class SportsAdLayoutTest {
         val marks = bugs.map { SRect(it.x * 1920, it.y * 1080, it.w * 1920, it.h * 1080) }
         val l = SportsAdLayout.layout(1920.0, 1080.0, 1920.0, 1080.0, null, bugs, false, SportsLayout.FULL)
         assertNotNull(l.bug); assertNotNull(l.banner); assertNull(l.lowerThird)
-        assertFalse(hitsAny(l.bug, marks)); assertFalse(hitsAny(l.banner, marks)); assertTrue(l.banner!!.w < l.safe.w)
+        assertFalse(hitsAny(l.bug, marks)); assertFalse(hitsAny(l.banner, marks)); assertTrue(assertNotNull(l.banner).w < l.safe.w)
         val corners = listOf(Frac(0.0, 0.0, 0.2, 0.2), Frac(0.8, 0.0, 0.2, 0.2), Frac(0.0, 0.8, 0.2, 0.2), Frac(0.8, 0.8, 0.2, 0.2))
         val all = SportsAdLayout.layout(1920.0, 1080.0, 1920.0, 1080.0, null, corners, false, SportsLayout.FULL)
         assertNull(all.bug)
