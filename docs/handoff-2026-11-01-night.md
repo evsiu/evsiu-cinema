@@ -17,4 +17,10 @@
 1. Fire TV: read /api/client-log breadcrumbs after one relaunch on 89 (what: js-error, longtask, boot:home-slow, boot:previous-launch-never-painted).
 2. Needs a real device: ad-timing precision, live pause + adaptive quality, touch-rail stuck scroll.
 3. Needs Edison: second Usenet provider login.
-4. Not built yet: sports extras (PlayerCutoutCard + headshots, standings movement, F1 page, Olympics/Paralympics, VenueScene, live 2D/3D overlay, MLB pitch/spray, game-page spacing); previews on every tile page; Netflix tile art; persisting collection caches across restarts; per-tile TMDB accuracy audit run from the NAS (use the new audit + TMDB); alt-stream failover tuning (8 s per dead candidate).
+4. Built since this handoff (verified against `git log` / code on 2026-11-03; the old "Not built yet" list was stale):
+   - Sports: transparent ESPN headshots + `ap-cutout` player hero and roster cutout cards (36d713a, 4d5c05c; `isCutout` in `web/src/components/athlete.tsx`); standings movement vs the previous day (b920da2, a182dd5); F1 and Olympics pages redesigned league-style (8713b19); `VenueScene` live play-location overlay (rink / court / field, gated, 2D only) on the game page and the live player overlay (ad296a6, a182dd5); MLB pitch card and spray chart (a182dd5, 2aa335a); game-page redesign (217bb00). **The 3D court was scrapped by Edison**: there is no 3D overlay and none is planned.
+   - Tile previews: landscape/episode cards, Search top hit, hero and title page, louder on TV (ce5b083, e6212e7, 7801939, 75de73e). Poster-grid pages (Browse all, My List, collections, brand pages) use the same cards; no tile surface is known to lack them, but there is no automated per-page check.
+   - Netflix tile art (dea08a2, 6d9149e). Collection / brand / studio row caches persist across restarts (bdd3ce4 seerr, 1228d2c rows).
+   - TMDB accuracy audit: the tool exists (`npm run audit:tiles`, `shared/catalog/tile-audit.ts`, 429 retry b206e16) and fixes landed (e6212e7, a489e40). **Still open: a full run from the NAS against the live catalog and its findings.**
+   - Alt-stream failover tuning: done, 4.5 s per dead candidate (14a440e, was 8 s); fail-fast race with a remembered winner (3d6adc8).
+   Genuinely not built: nothing from the old list; the open items are the real-device checks in 2 and the NAS audit run above.

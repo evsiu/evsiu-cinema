@@ -7,4 +7,6 @@ Already in the registry (shared/catalog/collections.ts, mirrored in the demo sna
 
 How they show: the season tile on the brand shelf leads with the highest-priority live theme (Thanksgiving in November, Veterans Day wins the week of Nov 5–12); the tile page lists its collections; Home carries a rotating few; each is a normal collection page with the new covers, views and top-up rules. Windows end on the last day and drop out the next morning (America/Phoenix).
 
-Next windows: Hanukkah/Christmas/New Year (Dec), already present. Gaps to consider: Black Friday "stay home" (Nov 27–30), Native American Heritage Month (Nov), Diwali already present.
+Next windows: Hanukkah/Christmas/New Year (Dec), already present. Diwali already present. Native American Heritage Month (Nov 1–30) is already present (`native-heritage`, `native-docs`).
+
+Gaps: **Black Friday "stay home" (Nov 27–30) is not built.** Not trivial: it needs a new seasonal registry entry with a curated list or keyword source, a window that follows Thanksgiving (the fixed Nov 27–30 only holds in 2026; `{ event: 'thanksgiving', before: -1, after: 4 }` style offsets do not exist, `before` is a lead-in), a theme, the demo-snapshot mirror, and the collection-count / tile-audit tests that enumerate the registry. Do it together with the next seasonal pass.
