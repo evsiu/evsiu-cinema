@@ -14,7 +14,8 @@ import type { SportGroup } from '../../../shared/sports';
 import type { LiveChannel, RecordingsData } from '../../../shared/types';
 import { Art } from './ui';
 import { Icon } from './Icon';
-import { isTvLayout, PreviewVideo, usePreviewBudget, usePreviewSessions } from './livePreviews';
+import { isTvLayout, PreviewVideo, useLivePreviews, usePreviewBudget } from './livePreviews';
+import { usePreviewFailures } from './previewBudget';
 import '../styles/sports-timeline.css';
 
 type Seg = 'past' | 'live' | 'future';
@@ -156,8 +157,12 @@ export function SportsTimeline({ channels, rec, scope, liveGames = 0, title = 'L
     return () => clearTimeout(t);
   }, [focusId, tv]);
   const order = tl.live.map((i) => i.channelId);
-  const wanted = previews ? (tv ? order.filter((id) => id === dwellId && inView.includes(id)) : order.filter((id) => inView.includes(id))).slice(0, budget) : [];
-  const sessions = usePreviewSessions(wanted, onScreen);
+  // a tile the pointer / finger is on plays first (the rest by rail order), then the page-wide budget decides (previewBudget.ts)
+  const visibleLive = order.filter((id) => inView.includes(id));
+  const lead = !tv && focusId && visibleLive.includes(focusId) ? [focusId] : [];
+  const failures = usePreviewFailures();
+  const wanted = previews ? (tv ? order.filter((id) => id === dwellId && inView.includes(id)) : [...lead, ...visibleLive.filter((id) => id !== lead[0]), ]).slice(0, Math.max(1, budget)) : [];
+  const { sessions, bump, fail, policy } = useLivePreviews(`tl:${idPrefix}`, wanted, onScreen, failures);
 
   const record = (it: TlItem) => {
     if (!it.programId) return;
@@ -196,7 +201,8 @@ export function SportsTimeline({ channels, rec, scope, liveGames = 0, title = 'L
         focusKey={k(`T${i}`)}
         className={`tl-tile k-${it.kind}${it.status ? ` s-${it.status}` : ''}`}
         onEnter={() => open(it)}
-        onFocused={() => setFocusId(it.channelId)}
+        onFocused={() => (bump(), setFocusId(it.channelId))}
+        onPointerMove={it.kind === 'live' && !tv ? () => (bump(), focusId !== it.channelId && setFocusId(it.channelId)) : undefined}
         label={`${it.title}, ${it.kind === 'live' ? 'live now' : it.kind === 'rec' ? 'recording' : `${day(it.start)} ${clock(it.start)}`}, ${it.channelName}`}
         testId={`tl-${it.kind}-${it.key.split(':').slice(1).join('-')}`}
         extraProps={it.kind === 'live' ? { 'data-live-tile': '', 'data-cid': it.channelId } : undefined}
@@ -206,7 +212,7 @@ export function SportsTimeline({ channels, rec, scope, liveGames = 0, title = 'L
           <ChannelLogo image={logo} seed={it.channelId} meta={c ? logoMetaOf(c) : undefined} className="tl-logo" />
           {it.kind === 'rec' && it.image && <Art image={it.image} w={320} fb="none" className="tl-shot" />}
           {it.kind === 'rec' && it.still && <Art image={it.still} w={320} fb="none" className="tl-shot" />}
-          {it.kind === 'live' && sessions[it.channelId] && <PreviewVideo session={sessions[it.channelId]!} />}
+          {it.kind === 'live' && sessions[it.channelId] && <PreviewVideo key={sessions[it.channelId]!.playSessionId} session={sessions[it.channelId]!} onFail={() => fail(it.channelId)} />}
           {it.kind === 'live' && <span className="tl-badge live"><i />LIVE</span>}
           {it.kind === 'rec' && <span className={`tl-badge ${it.status === 'recording' ? 'rec' : 'done'}`}>{it.status === 'recording' ? 'REC' : 'RECORDED'}</span>}
           {it.kind === 'soon' && <span className="tl-when"><b>{clock(it.start)}</b><small>{day(it.start)} · {until(it.start, now)}</small></span>}
@@ -237,7 +243,7 @@ export function SportsTimeline({ channels, rec, scope, liveGames = 0, title = 'L
   );
 
   return (
-    <section className="tl" ref={section} data-testid="sports-timeline" data-seg={seg} aria-label={`${title}: live now, coming up and recorded`}>
+    <section className="tl" ref={section} data-testid="sports-timeline" data-preview={policy.mode === 'stream' ? 'stream' : `still:${policy.reason}`} data-engine={policy.engine} data-device={policy.device} data-seg={seg} aria-label={`${title}: live now, coming up and recorded`}>
       <div className="tl-head">
         <h2 className="tl-h">{tl.live.length > 0 && <i className="tl-dot" />}{title}{scope?.label ? <span className="muted"> · {scope.label}</span> : null}</h2>
         <span className="tl-sum" data-testid="tl-summary">{timelineSummary(tl)}</span>

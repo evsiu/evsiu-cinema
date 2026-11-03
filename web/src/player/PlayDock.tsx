@@ -52,6 +52,11 @@ export function PlayDockHost(): ReactNode {
     }
   }, [loc.pathname, loc.search]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // tile previews read this: a docked mini player holds a decoder (web/src/components/previewBudget.ts)
+  useEffect(() => {
+    document.documentElement.toggleAttribute('data-mini-player', mini);
+    return () => document.documentElement.removeAttribute('data-mini-player');
+  }, [mini]);
   const miniRef = useRef(mini);
   miniRef.current = mini;
   const dockRef = useRef(dock);

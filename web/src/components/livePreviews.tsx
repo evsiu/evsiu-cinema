@@ -6,14 +6,40 @@ import type { PlaybackSession } from '../../../shared/types';
 import { useApp } from '../app/context';
 import { attachStream } from '../player/hls';
 import { FIRST_FRAME_BUDGET_MS, pickPreviewLevel } from './livePreviewPlan';
+import { noteAutoplayBlocked, useDocVisible, usePreviewGrant, usePreviewPolicy } from './previewBudget';
+
+/** a stall (waiting without recovering) this long drops the tile back to its still and frees the decoder */
+const STALL_FAIL_MS = 15_000;
 
 export const isPhone = () => typeof matchMedia !== 'undefined' && matchMedia('(max-width: 760px)').matches;
 export const isTvLayout = () => typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv');
 
-/** how many previews may play at once: one on a TV (the focused tile), 2 on a phone, 4 elsewhere (the Multiview budget) */
+/**
+ * How many previews may play at once on this device, across every surface on the page: one on a TV (the focused tile), 1-2 on a phone,
+ * 2-3 on a tablet, 4 on a desktop (shared/live/previewDevice.ts baseBudget); 0 when the device keeps stills (reduced motion, Autoplay previews
+ * off, Data Saver, no HLS engine, autoplay refused, a main player in the way).
+ */
 export function usePreviewBudget(): number {
   const { source } = useApp();
-  return isTvLayout() ? 1 : Math.min(isPhone() ? 2 : 4, multiviewMax(source.caps().cls));
+  const p = usePreviewPolicy();
+  return Math.min(p.max, multiviewMax(source.caps().cls));
+}
+
+/**
+ * Everything a surface needs to run its live tiles: the policy, the page-wide budget, failure memory, tab visibility.
+ * `wanted` = the channels this surface would like to play (on screen, best first); `onScreen` = the surface itself is in view.
+ * `bump()` goes in onFocused / onPointerMove of its tiles (the surface the person is on is served first).
+ */
+export function useLivePreviews(owner: string, wanted: string[], onScreen: boolean, failures: { failed: ReadonlySet<string>; fail: (id: string) => void }) {
+  const { source } = useApp();
+  const policy = usePreviewPolicy();
+  const visible = useDocVisible();
+  const budget = Math.min(policy.max, multiviewMax(source.caps().cls));
+  const run = onScreen && visible && policy.mode === 'stream' && budget > 0;
+  const cand = run ? wanted.filter((id) => !failures.failed.has(id)) : [];
+  const { granted, bump } = usePreviewGrant(owner, cand, budget);
+  const sessions = usePreviewSessions(granted, true);
+  return { sessions, granted, bump, policy, fail: failures.fail };
 }
 
 /**
@@ -32,15 +58,30 @@ export function PreviewVideo({ session, onFail, onFrame }: { session: PlaybackSe
     if (!v) return;
     const t0 = Date.now();
     let dead = false;
+    let framed = false;
     let stallTimer: ReturnType<typeof setTimeout> | undefined;
+    let deadTimer: ReturnType<typeof setTimeout> | undefined;
     let armed = false;
+    // Safari / iOS / old WebViews read the muted + inline playback from the ATTRIBUTES (React sets only the property): without them autoplay is refused
+    v.defaultMuted = true;
+    v.muted = true;
+    v.volume = 0;
+    v.setAttribute('muted', '');
+    v.setAttribute('playsinline', '');
+    v.setAttribute('webkit-playsinline', '');
+    v.setAttribute('x-webkit-airplay', 'deny');
+    v.preload = 'auto';
+    v.disablePictureInPicture = true;
+    (v as HTMLVideoElement & { disableRemotePlayback?: boolean }).disableRemotePlayback = true;
     type RvfcVideo = HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number };
     const shown = () => {
       if (dead || !(v.videoWidth > 0) || v.readyState < 2) return;
-      setLive((was) => {
-        if (!was) cb.current.onFrame?.(Date.now() - t0);
-        return true;
-      });
+      clearTimeout(deadTimer);
+      if (!framed) {
+        framed = true;
+        cb.current.onFrame?.(Date.now() - t0);
+      }
+      setLive(true);
     };
     // a frame the compositor has presented; engines without it (older WebViews) accept a moving clock with a decoded size
     const arm = () => {
@@ -56,6 +97,7 @@ export function PreviewVideo({ session, onFail, onFrame }: { session: PlaybackSe
     };
     const onPlaying = () => {
       clearTimeout(stallTimer);
+      clearTimeout(deadTimer);
       arm();
       if (!(v as RvfcVideo).requestVideoFrameCallback && v.currentTime > 0) shown();
     };
@@ -65,6 +107,9 @@ export function PreviewVideo({ session, onFail, onFrame }: { session: PlaybackSe
     const onWaiting = () => {
       clearTimeout(stallTimer);
       stallTimer = setTimeout(() => setLive(false), 1_200);
+      // a stall that does not recover is a dead stream: give the decoder back instead of holding it on a frozen tile
+      clearTimeout(deadTimer);
+      deadTimer = setTimeout(() => (setLive(false), fail()), STALL_FAIL_MS);
     };
     const fail = () => {
       if (!dead) cb.current.onFail?.();
@@ -73,9 +118,16 @@ export function PreviewVideo({ session, onFail, onFrame }: { session: PlaybackSe
     v.addEventListener('timeupdate', onTime);
     v.addEventListener('waiting', onWaiting);
     v.addEventListener('error', fail);
+    // no PAINTED frame inside the budget (not just "no size yet": a paused or refused element has a size and never paints)
     const giveUp = setTimeout(() => {
-      if (!dead && !v.videoWidth) fail();
+      if (!dead && !framed) fail();
     }, FIRST_FRAME_BUDGET_MS);
+    // a tile that scrolls off or whose tab hides is stopped by its owner; if the element itself is hidden by the browser, hold the decoder no longer
+    const onVis = () => {
+      if (document.hidden) v.pause();
+      else void v.play().catch(() => undefined);
+    };
+    document.addEventListener('visibilitychange', onVis);
     arm();
     // small muted tiles: one rendition that fits a tile (720p-class), a short buffer, the same start segment the server primed (sync 5)
     const detach = attachStream(v, session.url, session.protocol, {
@@ -93,21 +145,30 @@ export function PreviewVideo({ session, onFail, onFrame }: { session: PlaybackSe
       onFatal: fail,
       onLoadError: fail,
     });
-    void v.play().catch(() => undefined);
+    // a refused muted play (iOS Low Power Mode, a strict policy) is final for this device: every tile keeps its still instead of retrying
+    void v.play().catch((e: unknown) => {
+      if ((e as { name?: string } | undefined)?.name === 'NotAllowedError' && !dead) {
+        noteAutoplayBlocked();
+        fail();
+      }
+    });
     return () => {
       dead = true;
+      document.removeEventListener('visibilitychange', onVis);
       clearTimeout(stallTimer);
+      clearTimeout(deadTimer);
       clearTimeout(giveUp);
       v.removeEventListener('playing', onPlaying);
       v.removeEventListener('timeupdate', onTime);
       v.removeEventListener('waiting', onWaiting);
       v.removeEventListener('error', fail);
       detach();
+      v.pause();
       v.removeAttribute('src');
       v.load();
     };
   }, [session]);
-  return <video ref={ref} className={`lps-video${live ? ' on' : ''}`} muted autoPlay playsInline data-testid="lps-video" />;
+  return <video ref={ref} className={`lps-video${live ? ' on' : ''}`} muted autoPlay playsInline preload="auto" tabIndex={-1} aria-hidden="true" disablePictureInPicture data-testid="lps-video" />;
 }
 
 /**

@@ -7,6 +7,7 @@
 // Nothing here lowers picture quality: the top-ranked stream keeps its head start, renditions are never filtered below the best.
 import { parseMaster } from './streamrank';
 import { looksLikePlaylist, playlistSegments } from './livehls';
+import { pickTileRung, TILE_MAX_BW } from '../../shared/live/previewDevice';
 
 // ---------- what the player will ask for first ----------
 
@@ -17,6 +18,11 @@ import { looksLikePlaylist, playlistSegments } from './livehls';
 export function pickStartVariant(master: string, base: string, maxBw = 19_000_000): { url: string; bw: number } | undefined {
   const vs = parseMaster(master, base);
   if (!vs.length) return undefined;
+  // a tile preview (maxBw at or under the tile cap) uses the one rule the client shares: best H.264 up to the cap, a 480p-class rung preferred
+  if (maxBw <= TILE_MAX_BW) {
+    const i = pickTileRung(vs.map((v) => ({ bw: v.bw, height: v.height, hevc: v.hevc })), maxBw);
+    return i >= 0 ? { url: vs[i]!.url, bw: vs[i]!.bw } : undefined;
+  }
   const fits = (x: { bw: number }) => x.bw <= maxBw;
   const byBw = (a: { bw: number }, b: { bw: number }) => b.bw - a.bw;
   const best = vs.filter((v) => !v.hevc && fits(v)).sort(byBw)[0] ?? vs.filter(fits).sort(byBw)[0] ?? [...vs].sort((a, b) => a.bw - b.bw)[0];
@@ -46,8 +52,8 @@ export function startSegmentUrls(media: string, base: string, syncCount: number,
   return segs.slice(from, Math.min(from + take, last + 1)).map((s) => s.url);
 }
 
-/** a live TILE preview starts on a rendition that fits a tile: the best H.264 up to ~5 Mbit/s (720p-class), not the 19 Mbit/s one a full screen starts on */
-export const PREVIEW_MAX_BW = 5_000_000;
+/** a live TILE preview starts on a rendition that fits a tile: the best H.264 up to ~5 Mbit/s, a 480p-class rung preferred, not the 19 Mbit/s one a full screen starts on */
+export const PREVIEW_MAX_BW = TILE_MAX_BW;
 
 // ---------- resolving one candidate: playlist -> start rendition -> start segment ----------
 
@@ -394,4 +400,36 @@ export class WarmLimiter {
     return 'ok';
   }
   release(): void { this.active = Math.max(0, this.active - 1); }
+}
+
+/**
+ * A tile preview's master playlist cut down to the one tile rendition (the rung pickStartVariant picks): a player that cannot cap its
+ * own level from script (Safari's native HLS on iPhone / iPad / Mac, Tizen, webOS) would otherwise start on, or adapt up to, the 1080p
+ * rung and decode it inside a 300-px tile. Rendition groups (#EXT-X-MEDIA) stay, I-frame playlists go. Anything that is not a master
+ * with at least two rungs comes back untouched.
+ */
+export function trimMasterToTile(master: string, base: string, maxBw = TILE_MAX_BW): string {
+  if (!master.includes('#EXT-X-STREAM-INF')) return master;
+  const vs = parseMaster(master, base);
+  if (vs.length < 2) return master;
+  const i = pickTileRung(vs.map((v) => ({ bw: v.bw, height: v.height, hevc: v.hevc })), maxBw);
+  if (i < 0) return master;
+  const lines = master.split(/\r?\n/);
+  const out: string[] = [];
+  // the nth STREAM-INF (parseMaster order) is the one kept: count them the same way
+  let n = -1;
+  for (let k = 0; k < lines.length; k++) {
+    const l = lines[k]!;
+    if (l.startsWith('#EXT-X-I-FRAME-STREAM-INF')) continue;
+    if (l.startsWith('#EXT-X-STREAM-INF')) {
+      const uriIdx = lines.findIndex((x, j) => j > k && x && !x.startsWith('#'));
+      if (uriIdx < 0) continue;
+      n++;
+      if (n === i) out.push(l, lines[uriIdx]!);
+      k = uriIdx;
+      continue;
+    }
+    out.push(l);
+  }
+  return out.join('\n');
 }

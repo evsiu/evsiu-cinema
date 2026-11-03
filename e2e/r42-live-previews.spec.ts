@@ -1,0 +1,211 @@
+// Live tile previews on every device class (docs/live-previews.md): the decoder budget per device, the playback engine per browser family,
+// stills when a device cannot / should not play, and the mini player keeping its decoder. The mock plays a looping reel through the same
+// PreviewVideo / budget / policy code the real channels use; device families are emulated with UA overrides and init-script stubs.
+import { expect, test, type Browser, type BrowserContextOptions, type Page } from '@playwright/test';
+
+const UA = {
+  iphone: 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.4 Mobile/15E148 Safari/604.1',
+  pixel: 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
+  fireTv: 'Mozilla/5.0 (Linux; Android 9; AFTMM Build/PS7233; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/85.0.4183.126 Mobile Safari/537.36',
+  tizen: 'Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.5 TV Safari/537.36',
+  webos: 'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/87.0.4280.88 Safari/537.36 WebAppManager',
+};
+/** Safari before 17.1 on iPhone: no MediaSource at all, the browser's own HLS player */
+const NO_MSE_NATIVE_HLS = () => {
+  const w = window as unknown as Record<string, unknown>;
+  delete w.MediaSource;
+  delete w.ManagedMediaSource;
+  delete w.WebKitMediaSource;
+  const real = HTMLMediaElement.prototype.canPlayType;
+  HTMLMediaElement.prototype.canPlayType = function (t: string) { return /mpegurl/i.test(t) ? 'maybe' : real.call(this, t); };
+};
+const NO_ENGINE = () => {
+  const w = window as unknown as Record<string, unknown>;
+  delete w.MediaSource;
+  delete w.ManagedMediaSource;
+  const real = HTMLMediaElement.prototype.canPlayType;
+  HTMLMediaElement.prototype.canPlayType = function (t: string) { return /mpegurl/i.test(t) ? '' : real.call(this, t); };
+};
+/** iPhone Safari without MSE whose muted autoplay is refused (Low Power Mode) */
+const NATIVE_HLS_PLAY_REFUSED = () => {
+  const w = window as unknown as Record<string, unknown>;
+  delete w.MediaSource;
+  delete w.ManagedMediaSource;
+  const real = HTMLMediaElement.prototype.canPlayType;
+  HTMLMediaElement.prototype.canPlayType = function (t: string) { return /mpegurl/i.test(t) ? 'maybe' : real.call(this, t); };
+  HTMLMediaElement.prototype.play = function () { return Promise.reject(new DOMException('refused', 'NotAllowedError')); };
+};
+
+async function ready(browser: Browser, opts: BrowserContextOptions, init?: () => void): Promise<Page> {
+  const ctx = await browser.newContext({ serviceWorkers: 'block', ...opts });
+  if (init) await ctx.addInitScript(init);
+  const page = await ctx.newPage();
+  await page.goto('/profiles?mockSpeed=6');
+  await page.evaluate(() => localStorage.clear());
+  await page.goto('/profiles?mockSpeed=6');
+  await page.getByTestId('profile-edison').click();
+  await expect(page.getByTestId('home')).toBeVisible();
+  return page;
+}
+/** star four channels so the Live page shows its "Live now" strip */
+async function starChannels(page: Page, n = 4) {
+  await page.goto('/live');
+  await page.waitForSelector('.ch-star');
+  for (let i = 0; i < n; i++) {
+    const s = page.locator('.ch-star:not(.on)').first();
+    await s.scrollIntoViewIfNeeded();
+    await s.click({ force: true });
+  }
+}
+const strip = (page: Page) => page.getByTestId('live-preview-strip');
+const vids = (page: Page, root = '[data-testid=live-preview-strip]') => page.locator(`${root} video.lps-video`);
+
+test.describe('Live strip per device', () => {
+  test('desktop: up to 4 tiles stream, a painted frame fades the picture in over the logo', async ({ browser }) => {
+    const page = await ready(browser, { viewport: { width: 1920, height: 1080 } });
+    await starChannels(page);
+    await page.goto('/live');
+    await expect(strip(page)).toHaveAttribute('data-preview', 'stream');
+    await expect(strip(page)).toHaveAttribute('data-device', 'desktop');
+    await expect.poll(() => vids(page).count(), { timeout: 15_000 }).toBeGreaterThan(0);
+    expect(await vids(page).count()).toBeLessThanOrEqual(4);
+    await expect(page.locator('[data-testid=live-preview-strip] video.lps-video.on').first()).toBeVisible({ timeout: 15_000 });
+    // the tile is muted + inline, with the attributes Safari reads
+    const a = await vids(page).first().evaluate((v: HTMLVideoElement) => ({ muted: v.muted, attr: v.hasAttribute('muted'), inline: v.hasAttribute('playsinline'), pip: v.disablePictureInPicture }));
+    expect(a).toEqual({ muted: true, attr: true, inline: true, pip: true });
+    await page.context().close();
+  });
+
+  test('hovering a tile moves the decoder to it (viewport devices)', async ({ browser }) => {
+    const page = await ready(browser, { viewport: { width: 1920, height: 1080 } });
+    await starChannels(page, 6);
+    await page.goto('/live');
+    await expect.poll(() => vids(page).count(), { timeout: 15_000 }).toBeGreaterThan(0);
+    const tiles = page.locator('.lps-tile');
+    const last = tiles.nth((await tiles.count()) - 1);
+    await last.scrollIntoViewIfNeeded();
+    const box = (await last.boundingBox())!;
+    await page.mouse.move(box.x + 20, box.y + 20);
+    await page.mouse.move(box.x + 40, box.y + 30);
+    await expect(last.locator('video.lps-video')).toHaveCount(1, { timeout: 15_000 });
+    expect(await vids(page).count()).toBeLessThanOrEqual(4);
+    await page.context().close();
+  });
+
+  test('Fire TV (layout-tv, WebView UA): exactly ONE decoder, the focused tile', async ({ browser }) => {
+    const page = await ready(browser, { viewport: { width: 1920, height: 1080 }, userAgent: UA.fireTv });
+    await page.goto('/live?layout=tv');
+    await starChannels(page);
+    await page.goto('/live');
+    await expect(strip(page)).toHaveAttribute('data-device', 'fire-tv');
+    await expect.poll(() => vids(page).count(), { timeout: 15_000 }).toBe(1);
+    await page.waitForTimeout(1500);
+    expect(await vids(page).count()).toBe(1);
+    await page.context().close();
+  });
+
+  test('Tizen: one decoder, the browser\'s native HLS engine; webOS: one decoder on hls.js', async ({ browser }) => {
+    for (const [ua, device, engine] of [[UA.tizen, 'tizen', 'native'], [UA.webos, 'webos', 'hlsjs']] as const) {
+      const page = await ready(browser, { viewport: { width: 1920, height: 1080 }, userAgent: ua });
+      await page.goto('/live?layout=tv');
+      await starChannels(page);
+      await page.goto('/live');
+      await expect(strip(page)).toHaveAttribute('data-device', device);
+      await expect(strip(page)).toHaveAttribute('data-engine', engine);
+      await expect.poll(() => vids(page).count(), { timeout: 15_000 }).toBe(1);
+      await page.context().close();
+    }
+  });
+
+  test('phone (touch, narrow): at most 2 decoders', async ({ browser }) => {
+    const page = await ready(browser, { viewport: { width: 390, height: 844 }, userAgent: UA.pixel, hasTouch: true, isMobile: true });
+    await starChannels(page);
+    await page.goto('/live');
+    await expect(strip(page)).toHaveAttribute('data-device', 'android-phone');
+    await expect.poll(() => vids(page).count(), { timeout: 15_000 }).toBeGreaterThan(0);
+    await page.waitForTimeout(1500);
+    expect(await vids(page).count()).toBeLessThanOrEqual(2);
+    await page.context().close();
+  });
+
+  test('iPhone on Safari without MSE: native HLS engine, tiles still stream', async ({ browser }) => {
+    const page = await ready(browser, { viewport: { width: 390, height: 844 }, userAgent: UA.iphone, hasTouch: true, isMobile: true }, NO_MSE_NATIVE_HLS);
+    await starChannels(page);
+    await page.goto('/live');
+    await expect(strip(page)).toHaveAttribute('data-device', 'iphone');
+    await expect(strip(page)).toHaveAttribute('data-engine', 'native');
+    await expect(strip(page)).toHaveAttribute('data-preview', 'stream');
+    await expect.poll(() => vids(page).count(), { timeout: 15_000 }).toBeGreaterThan(0);
+    await page.context().close();
+  });
+
+  test('a browser with no HLS engine keeps stills: no <video> at all, the channel logos stay', async ({ browser }) => {
+    const page = await ready(browser, { viewport: { width: 1280, height: 800 } }, NO_ENGINE);
+    await starChannels(page);
+    await page.goto('/live');
+    await expect(strip(page)).toHaveAttribute('data-preview', 'still:no-playback-engine');
+    await page.waitForTimeout(1500);
+    expect(await vids(page).count()).toBe(0);
+    await expect(page.locator('.lps-tile .chlogo').first()).toBeVisible();
+    await page.context().close();
+  });
+
+  test('reduced motion keeps stills', async ({ browser }) => {
+    const page = await ready(browser, { viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    await starChannels(page);
+    await page.goto('/live');
+    await expect(strip(page)).toHaveAttribute('data-preview', 'still:reduced-motion');
+    expect(await vids(page).count()).toBe(0);
+    await page.context().close();
+  });
+
+  test('a refused muted play (iOS Low Power Mode) drops every tile to its still and stops retrying', async ({ browser }) => {
+    const page = await ready(browser, { viewport: { width: 390, height: 844 }, userAgent: UA.iphone, hasTouch: true, isMobile: true }, NATIVE_HLS_PLAY_REFUSED);
+    await starChannels(page);
+    await page.goto('/live');
+    await expect(strip(page)).toHaveAttribute('data-preview', 'still:autoplay-blocked', { timeout: 15_000 });
+    await expect.poll(() => vids(page).count()).toBe(0);
+    await page.context().close();
+  });
+});
+
+test.describe('Sports hub surfaces share one budget', () => {
+  test('TV: the Watch stage and the time rail never decode two at once', async ({ browser }) => {
+    const page = await ready(browser, { viewport: { width: 1920, height: 1080 }, userAgent: UA.fireTv });
+    await page.goto('/sports?layout=tv');
+    await expect(page.getByTestId('sports-stage')).toBeVisible();
+    await expect.poll(() => page.locator('video.lps-video').count(), { timeout: 15_000 }).toBeGreaterThan(0);
+    // focus the rail's first live tile with the D-pad's own call: it takes the single slot, the stage gives it up
+    await page.locator('.tl-tile.k-live').first().scrollIntoViewIfNeeded();
+    await page.locator('.tl-tile.k-live').first().click({ force: true, trial: true });
+    for (let i = 0; i < 6; i++) {
+      await page.waitForTimeout(500);
+      expect(await page.locator('video.lps-video').count()).toBeLessThanOrEqual(1);
+    }
+    await page.context().close();
+  });
+
+  test('desktop hub: stage + rail together stay inside 4', async ({ browser }) => {
+    const page = await ready(browser, { viewport: { width: 1920, height: 1080 } });
+    await page.goto('/sports');
+    await expect.poll(() => page.locator('video.lps-video').count(), { timeout: 15_000 }).toBeGreaterThan(0);
+    await page.locator('.tl-rail').first().scrollIntoViewIfNeeded();
+    await page.waitForTimeout(4000);
+    expect(await page.locator('video.lps-video').count()).toBeLessThanOrEqual(4);
+    await page.context().close();
+  });
+});
+
+test('a docked mini player keeps its decoder: a narrow window keeps stills, a wide one gets at most 2', async ({ browser }) => {
+  const page = await ready(browser, { viewport: { width: 700, height: 1000 } });
+  await page.goto('/search');
+  await page.evaluate(() => { history.pushState({}, '', '/play/s-orbit?episode=s-orbit-s2e6&restart=1'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await expect.poll(() => page.evaluate(() => document.querySelector('video')?.currentTime ?? 0), { timeout: 20_000 }).toBeGreaterThan(0.5);
+  await page.goBack();
+  await expect(page.getByTestId('mini-player')).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-mini-player', '');
+  await page.evaluate(() => { history.pushState({}, '', '/sports'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await expect(page.getByTestId('sports-stage')).toHaveAttribute('data-preview', 'still:main-player', { timeout: 10_000 });
+  expect(await page.locator('video.lps-video').count()).toBe(0);
+  await page.context().close();
+});

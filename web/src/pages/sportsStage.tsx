@@ -5,7 +5,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ChannelLogo, logoMetaOf } from '../components/ChannelLogo';
 import { Icon } from '../components/Icon';
-import { PreviewVideo, isTvLayout, usePreviewBudget, usePreviewSessions } from '../components/livePreviews';
+import { PreviewVideo, isTvLayout, useLivePreviews, usePreviewBudget } from '../components/livePreviews';
+import { usePreviewFailures } from '../components/previewBudget';
 import { proc } from '../art/procedural';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { leagueById } from '../../../shared/sports';
@@ -40,7 +41,8 @@ export function LiveStage({ items, hide }: { items: StageItem[]; hide: boolean }
     return () => clearTimeout(t);
   }, [curId, tv]);
   const wanted = useMemo(() => (dwell && dwell === curId && budget > 0 ? [dwell] : []), [dwell, curId, budget]);
-  const sessions = usePreviewSessions(wanted, onScreen);
+  const failures = usePreviewFailures();
+  const { sessions, bump, fail, policy } = useLivePreviews('stage', wanted.filter((id) => !failures.failed.has(id)), onScreen, failures);
 
   if (!cur) return null;
   const g = cur.game?.game;
@@ -49,7 +51,7 @@ export function LiveStage({ items, hide }: { items: StageItem[]; hide: boolean }
   const logo = cur.channel ? (cur.channel.logo ?? proc(cur.channel.logoSeed, cur.channel.name, 'logo')) : undefined;
   const openGame = () => cur.game && nav(`/sports/game/${encodeURIComponent(cur.game.league)}/${encodeURIComponent(cur.game.game.id)}`);
   return (
-    <section className="s4-stage" ref={box} data-testid="sports-stage" aria-label="Live now">
+    <section className="s4-stage" ref={box} data-testid="sports-stage" data-preview={policy.mode === 'stream' ? 'stream' : `still:${policy.reason}`} data-engine={policy.engine} data-device={policy.device} aria-label="Live now">
       <FocusSection focusKey="STG-rail" className="s4-stage-rail" testId="stage-rail">
         <h2 className="s4-stage-h"><i className="tl-dot" />Live now <small>{items.length}</small></h2>
         {items.map((it, i) => {
@@ -62,8 +64,8 @@ export function LiveStage({ items, hide }: { items: StageItem[]; hide: boolean }
               focusKey={`STG-${i}`}
               className={`s4-stage-item${i === sel ? ' on' : ''}${it.channel ? '' : ' nofeed'}`}
               onEnter={() => (it.channel ? nav(playPath(it.channel.id)) : it.game && nav(`/sports/game/${encodeURIComponent(it.game.league)}/${encodeURIComponent(it.game.game.id)}`))}
-              onFocused={() => setSel(i)}
-              onPointerMove={() => setSel(i)}
+              onFocused={() => (bump(), setSel(i))}
+              onPointerMove={() => (bump(), setSel(i))}
               testId={`stage-item-${i}`}
               label={`${it.title}${it.channel ? `, on ${it.channel.name}` : ', not on your channels'}`}
             >
@@ -78,7 +80,7 @@ export function LiveStage({ items, hide }: { items: StageItem[]; hide: boolean }
       <div className="s4-stage-view">
         <div className="s4-stage-pic" data-testid="stage-pic">
           {logo && <ChannelLogo image={logo} seed={cur.channel!.id} meta={cur.channel ? logoMetaOf(cur.channel) : undefined} className="s4-stage-logo" />}
-          {session && <PreviewVideo key={session.url} session={session} />}
+          {session && <PreviewVideo key={session.url} session={session} onFail={() => curId && fail(curId)} />}
           <span className="tl-badge live s4-stage-live"><i />LIVE</span>
           {!cur.channel && <span className="s4-stage-nofeed">None of your channels carries this game</span>}
         </div>

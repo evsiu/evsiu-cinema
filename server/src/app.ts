@@ -56,7 +56,7 @@ import { registerApkRoutes } from '../../clients/server/apk-routes';
 import { registerPreviews, type PreviewService } from './previews';
 import { brotliCompressSync, constants as zc, gzipSync } from 'node:zlib';
 import { egressFetch } from './egress';
-import { LiveHistory, PREVIEW_MAX_BW, PrimeCache, startSegmentUrls, WarmLimiter, planRace, raceCandidates, resolveCandidate, type ResolveDeps, type Resolved } from './livestart';
+import { LiveHistory, PREVIEW_MAX_BW, PrimeCache, trimMasterToTile, startSegmentUrls, WarmLimiter, planRace, raceCandidates, resolveCandidate, type ResolveDeps, type Resolved } from './livestart';
 import { sportsOnlyGuide } from '../../shared/sports-timeline';
 import { linkLiveGame } from './livegame';
 import { rollSnap, withMovement, type RankSnap } from '../../shared/standings-move';
@@ -1464,8 +1464,9 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         if (serveStale(reply, staleKey)) return;
         return reply.code(502).send({ error: 'Not a playlist' });
       }
-      const text = dropIncompleteTail(raw);
       const finalUrl = upUrl || up.url || target.toString();
+      // a tile preview's master is cut to the one tile rendition: a native-HLS player (Safari, Tizen, webOS) cannot cap its own level
+      const text = dropIncompleteTail(pt.livePreview ? trimMasterToTile(raw, finalUrl) : raw);
       let tagged = markAdSegments(text, finalUrl);
       if (tagged === text && adsWanted.has(req.params.tok)) tagged = await adTrack.mark(finalUrl.replace(/[?#].*$/, ''), text, finalUrl).catch(() => text);
       // never the newest entry: origins list it while it is still being written

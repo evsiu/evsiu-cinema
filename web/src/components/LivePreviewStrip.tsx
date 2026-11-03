@@ -9,8 +9,9 @@ import type { LiveChannel } from '../../../shared/types';
 import { proc } from '../art/procedural';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { starredStrip } from './starredStrip';
-import { isTvLayout, PreviewVideo, usePreviewBudget, usePreviewSessions } from './livePreviews';
-import { planPreviews, RETRY_AFTER_MS, TV_DWELL_MS } from './livePreviewPlan';
+import { isTvLayout, PreviewVideo, useLivePreviews, usePreviewBudget } from './livePreviews';
+import { usePreviewFailures } from './previewBudget';
+import { planPreviews, TV_DWELL_MS } from './livePreviewPlan';
 import { useApp } from '../app/context';
 import { createWarmScheduler, type WarmScheduler } from '../../../shared/live/warm';
 
@@ -26,7 +27,10 @@ export function LivePreviewStrip({ channels, heading = 'your starred channels', 
   const favs = starredStrip(channels, starredOnly);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [dwellId, setDwellId] = useState<string | null>(null);
-  const [failedAt, setFailedAt] = useState<Record<string, number>>({});
+  const failures = usePreviewFailures();
+  const failed = failures.failed;
+  // tiles inside the row's window (a row scrolled sideways on a phone must not keep decoding what is off screen)
+  const [inView, setInView] = useState<string[] | null>(null);
   const [framed, setFramed] = useState<Record<string, boolean>>({});
   useEffect(() => {
     if (!tvLayout) return;
@@ -34,14 +38,6 @@ export function LivePreviewStrip({ channels, heading = 'your starred channels', 
     const t = setTimeout(() => setDwellId(focusId), focusId ? TV_DWELL_MS : 0);
     return () => clearTimeout(t);
   }, [focusId, tvLayout]);
-  const failed = new Set(Object.keys(failedAt).filter((id) => Date.now() - failedAt[id]! < RETRY_AFTER_MS));
-  useEffect(() => {
-    // a failed tile is tried again after RETRY_AFTER_MS (the strip re-plans then)
-    const next = Math.min(...Object.values(failedAt).map((t) => t + RETRY_AFTER_MS), Infinity);
-    if (next === Infinity) return;
-    const t = setTimeout(() => setFailedAt((m) => ({ ...m })), Math.max(50, next - Date.now()));
-    return () => clearTimeout(t);
-  }, [failedAt]);
   // TV: once the D-pad has been on the row and then left it (to the tabs or the guide below), nothing streams until it comes back
   const [rowFocused, setRowFocused] = useState(true);
   useEffect(() => {
@@ -60,16 +56,17 @@ export function LivePreviewStrip({ channels, heading = 'your starred channels', 
   }, [tvLayout, favs.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps
   const everFocused = focusId !== null;
   const held = tvLayout && ((everFocused && dwellId !== focusId) || (everFocused && !rowFocused));
-  const plan = held ? { play: [], warm: [] } : planPreviews({ ids: favs.map((c) => c.id), focusId: tvLayout ? dwellId : focusId, tv: tvLayout, max, failed });
+  const plan = held ? { play: [], warm: [] } : planPreviews({ ids: favs.map((c) => c.id).filter((id) => tvLayout || inView === null || inView.includes(id)), focusId: tvLayout ? dwellId : focusId, tv: tvLayout, max, failed });
   const playing = favs.filter((c) => plan.play.includes(c.id));
   const key = playing.map((c) => c.id).join(',');
+  const { sessions, bump, fail, policy } = useLivePreviews('strip', playing.map((c) => c.id), visible, failures);
   const scheduler = useRef<WarmScheduler>();
   if (!scheduler.current) scheduler.current = createWarmScheduler((name) => source.warmChannel?.(name, true), { restMs: 120, minGapMs: 1700, sameMs: 9000 });
   useEffect(() => () => scheduler.current?.dispose(), []);
   // once the lead tile shows its picture (or is already given up on), the neighbours' start is prepared, nearest first
   const lead = plan.play[0];
   const leadDone = !lead || !!framed[lead] || failed.has(lead);
-  const warmKey = leadDone ? plan.warm.join(',') : '';
+  const warmKey = leadDone && policy.mode === 'stream' ? plan.warm.join(',') : '';
   useEffect(() => {
     if (!warmKey || !source.warmChannel) return;
     const names = warmKey.split(',').map((id) => favs.find((c) => c.id === id)?.name).filter((n): n is string => !!n);
@@ -85,22 +82,40 @@ export function LivePreviewStrip({ channels, heading = 'your starred channels', 
     io.observe(el);
     return () => io.disconnect();
   }, [key]);
+  useEffect(() => {
+    const row = box.current?.querySelector<HTMLElement>('.lps-row');
+    if (tvLayout || !row || typeof IntersectionObserver === 'undefined') return setInView(null);
+    const seen = new Set<string>();
+    const io = new IntersectionObserver(
+      (es) => {
+        for (const e of es) {
+          const id = (e.target as HTMLElement).dataset.cid;
+          if (!id) continue;
+          if (e.isIntersecting) seen.add(id);
+          else seen.delete(id);
+        }
+        setInView([...seen]);
+      },
+      { root: row, threshold: 0.5 },
+    );
+    row.querySelectorAll<HTMLElement>('.lps-tile').forEach((n) => io.observe(n));
+    return () => io.disconnect();
+  }, [favs.map((c) => c.id).join(','), tvLayout]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const sessions = usePreviewSessions(playing.map((c) => c.id), visible);
 
   if (!favs.length) return null;
   return (
-    <section className="lps" ref={box} data-testid="live-preview-strip" aria-label="Your channels, live now">
+    <section className="lps" ref={box} data-testid="live-preview-strip" data-preview={policy.mode === 'stream' ? 'stream' : `still:${policy.reason}`} data-engine={policy.engine} data-device={policy.device} aria-label="Your channels, live now">
       <h2 className="lps-title">Live now <span className="muted">· {heading}</span></h2>
       <FocusSection focusKey="LPS" className="lps-row" row>
         {favs.map((c, i) => {
           const now = c.programs.find((p) => Date.parse(p.start) <= Date.now() && Date.parse(p.end) > Date.now());
           return (
-            <Focusable key={c.id} focusKey={`LPS-${i}`} className="lps-tile" onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} onFocused={() => setFocusId(c.id)} label={`${c.name}${now ? `, now ${now.title}` : ''}`} testId={`lps-${c.id}`}>
+            <Focusable key={c.id} focusKey={`LPS-${i}`} className="lps-tile" onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} onFocused={() => (bump(), setFocusId(c.id))} onPointerMove={() => (bump(), !tvLayout && focusId !== c.id && setFocusId(c.id))} extraProps={{ 'data-cid': c.id }} label={`${c.name}${now ? `, now ${now.title}` : ''}`} testId={`lps-${c.id}`}>
               <div className="lps-pic">
                 {!c.logo && <span className="lps-fallback" aria-hidden="true">{c.name}</span>}
                 <ChannelLogo image={c.logo ?? proc(c.logoSeed, c.name, 'logo')} seed={c.id} meta={logoMetaOf(c)} className="lps-logo" />
-                {sessions[c.id] && plan.play.includes(c.id) && <PreviewVideo key={sessions[c.id]!.playSessionId} session={sessions[c.id]!} onFail={() => setFailedAt((m) => ({ ...m, [c.id]: Date.now() }))} onFrame={() => setFramed((m) => (m[c.id] ? m : { ...m, [c.id]: true }))} />}
+                {sessions[c.id] && plan.play.includes(c.id) && <PreviewVideo key={sessions[c.id]!.playSessionId} session={sessions[c.id]!} onFail={() => fail(c.id)} onFrame={() => setFramed((m) => (m[c.id] ? m : { ...m, [c.id]: true }))} />}
                 <span className="lps-badge">LIVE</span>
               </div>
               <div className="lps-meta">

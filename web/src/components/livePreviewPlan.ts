@@ -6,8 +6,10 @@
 // D-pad has touched the row); every other tile keeps its logo, and the focus neighbours are only WARMED on the server (playlist +
 // start rendition + first segment in RAM, no decoder involved), so moving focus costs one request, not a cold tune-in.
 
+import { pickTileRung, TILE_MAX_BW } from '../../../shared/live/previewDevice';
+
 /** the highest start-rendition bandwidth of a tile preview; the same number the server primes with (server/src/livestart.ts PREVIEW_MAX_BW) */
-export const PREVIEW_MAX_BW = 5_000_000;
+export const PREVIEW_MAX_BW = TILE_MAX_BW;
 /** a tile with no first frame by now shows its logo for good and its session is dropped */
 export const FIRST_FRAME_BUDGET_MS = 9_000;
 /** after a failure the tile is not retried for this long (the user can still press it to open the channel) */
@@ -48,19 +50,12 @@ export function planPreviews({ ids, focusId, tv, max, failed }: PlanInput): Plan
 export interface LevelInfo { bitrate: number; height?: number; videoCodec?: string }
 
 /**
- * The rendition a tile starts on and is capped at: the best H.264 with bandwidth <= maxBw (720p-class), else the best that fits,
- * else the lowest. The same rule the server uses to prime the start rendition, so the first playlist + segment are already in RAM.
+ * The rendition a tile starts on and is capped at (shared/live/previewDevice.ts pickTileRung): the best H.264 with bandwidth <= maxBw, preferring a
+ * 480p-class rung, else the best that fits, else the lowest. The same rule the server uses to prime the start rendition, so the first playlist + segment are already in RAM.
  * Returns an index into `levels` (hls.js lists them by bitrate), -1 when there are none.
  */
 export function pickPreviewLevel(levels: LevelInfo[], maxBw = PREVIEW_MAX_BW): number {
-  if (!levels.length) return -1;
-  const hevc = (l: LevelInfo) => /hvc1|hev1|av01|vp09/i.test(l.videoCodec ?? '');
-  const idx = levels.map((_, i) => i);
-  const byBw = (a: number, b: number) => levels[b]!.bitrate - levels[a]!.bitrate;
-  const fits = idx.filter((i) => levels[i]!.bitrate <= maxBw);
-  const best = fits.filter((i) => !hevc(levels[i]!)).sort(byBw)[0] ?? fits.sort(byBw)[0];
-  if (best !== undefined) return best;
-  return idx.sort((a, b) => levels[a]!.bitrate - levels[b]!.bitrate)[0]!;
+  return pickTileRung(levels.map((l) => ({ bw: l.bitrate, height: l.height, hevc: /hvc1|hev1|av01|vp09/i.test(l.videoCodec ?? '') })), maxBw);
 }
 
 export type TileState = 'logo' | 'loading' | 'video';
