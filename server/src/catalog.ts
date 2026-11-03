@@ -1583,7 +1583,7 @@ export class LiveCatalog {
     // source is used, or Jellyfin transcodes the channel to H.264 when every source is HEVC
     let liveUp = isLive ? this.liveDirect?.(item.Name ?? '') : undefined;
     // (HEVC in MPEG-TS HLS gives sound and a black picture even on devices that decode HEVC in MP4, e.g. desktop Safari — so live always prefers H.264 sources)
-    if (liveUp) liveUp = (await this.liveAvc?.(item.Name ?? '').catch(() => undefined)) ?? undefined;
+    if (liveUp) liveUp = (await this.liveAvc?.(item.Name ?? '', 900).catch(() => undefined)) ?? undefined;
     const askInfo = (start: number, noDirectPlay = false) =>
       this.jf.playbackInfo(s.token, s.userId, itemId!, {
         noDirectPlay, live: isLive, startSec: start, audioIndex, subtitleIndex: o.subtitleIndex ?? -1, caps, maxBitrate: maxBitrateMbps && Number.isFinite(maxBitrateMbps) ? Math.round(maxBitrateMbps * 1e6) : undefined, mediaSourceId: chosenSourceId,
@@ -1661,6 +1661,7 @@ export class LiveCatalog {
     let url: string;
     let protocol: 'hls' | 'direct';
     if (liveUp) {
+      this.liveBegin?.(token, item.Name ?? '', liveUp, !!(isLive && o.preview));
       url = relayPath(API.liveHls, token, liveUp, 'm3u8');
       protocol = 'hls';
     } else if (src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl)) {
@@ -1797,7 +1798,7 @@ export class LiveCatalog {
       burnedInSubtitles: !!o.burnInSubtitles && (src.TranscodingUrl ?? '').includes('SubtitleMethod=Encode'),
       headCached: !!head,
       audioChoice: audioChoice ? { index: audioChoice.index, reason: audioChoice.reason, mode: audioChoice.mode } : undefined,
-      ...(isLive ? { ephemeral: true, live: await liveP, ...(liveUp && this.liveStartSafe?.(item.Name ?? '') ? { liveSafeStart: true } : {}) } : {}),
+      ...(isLive ? { ephemeral: true, live: await liveP, ...(liveUp && this.liveStartSafe?.(item.Name ?? '') ? { liveSafeStart: true } : {}), ...(liveUp && remoteCap && Number.isFinite(remoteCap) ? { liveLinkCapMbps: remoteCap } : {}) } : {}),
     };
   }
 
@@ -1817,10 +1818,12 @@ export class LiveCatalog {
   /** channel name → its own HLS URL (set by app.ts when the iptv-org playlist is on) */
   liveDirect?: (name: string) => string | undefined;
   liveBad?: (name: string) => void;
-  liveAvc?: (name: string) => Promise<string | undefined>;
+  liveAvc?: (name: string, budgetMs?: number) => Promise<string | undefined>;
   liveAlts?: (name: string) => string[];
   /** the channel's best rendition was slow to its first segment last time (history): the player should start low and step up */
   liveStartSafe?: (name: string) => boolean;
+  /** a live play was just issued: start resolving the channel now (server/src/app.ts), the player's first playlist request joins it */
+  liveBegin?: (token: string, name: string, firstUrl: string, preview: boolean) => void;
   liveHeaders?: (url: string) => Record<string, string> | undefined;
   /** the live game a channel airs right now (app.ts wires it to the sports feed); absent in tests that do not need it */
   liveGameLink?: (info: LiveInfo) => Promise<LiveInfo['game']>;

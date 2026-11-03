@@ -8,6 +8,15 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+class LiveBufferTest {
+    @Test
+    fun `the live load control numbers are accepted by DefaultLoadControl and start sooner than its defaults`() {
+        assertTrue(LiveBuffer.valid())
+        assertTrue(LiveBuffer.PLAYBACK_START_MS < 2_500, "earlier than the Media3 default start (2500 ms)")
+        assertTrue(LiveBuffer.AFTER_REBUFFER_MS >= 5_000, "a stall on live restarts on at least the default buffer")
+    }
+}
+
 class LiveShiftTest {
     private val span = LiveShift.Span(0, 60_000)
 

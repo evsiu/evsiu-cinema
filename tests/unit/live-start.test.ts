@@ -257,6 +257,25 @@ describe('PrimeCache', () => {
     t += 10_001;
     expect(c.takeMain('https://o/m.m3u8')).toBeUndefined();
   });
+  it('an entry never outlives ~40 % of what its playlist covers (the start segment must still be in the origin window), and a longer ttl is honoured below that', () => {
+    let t = 0;
+    const short = (): Resolved => ({ ...r(), variant: { url: 'https://o/hi/index.m3u8', raw: media(4, 3), finalUrl: 'https://o/hi/index.m3u8' } }); // 12 s window -> 6 s (floor)
+    const c = new PrimeCache(() => t, 10_000);
+    c.put(short());
+    t += 6_100;
+    expect(c.takeMain('https://o/m.m3u8')).toBeUndefined();
+    const long = (): Resolved => ({ ...r(), variant: { url: 'https://o/hi/index.m3u8', raw: media(10, 6), finalUrl: 'https://o/hi/index.m3u8' } }); // 60 s window -> 24 s
+    t = 0;
+    c.put(long(), 30_000);
+    t += 23_000;
+    expect(c.hasMain('https://o/m.m3u8')).toBe(true);
+    t += 2_000;
+    expect(c.hasMain('https://o/m.m3u8')).toBe(false);
+    t = 0;
+    c.put(long()); // the cache default (10 s) still applies when no longer ttl is given
+    t += 10_500;
+    expect(c.hasMain('https://o/m.m3u8')).toBe(false);
+  });
   it('does not keep an incomplete resolution', () => {
     const c = new PrimeCache();
     c.put(r(false));

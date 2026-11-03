@@ -38,6 +38,26 @@ describe('IptvOrg: what the relay learns survives a restart', () => {
     expect(await org.avcUrlFor('Slow', 100)).toBeUndefined();
   });
 
+  it('the codec check and the relay share ONE master-playlist fetch (a master only; a media playlist is always read fresh)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'iptv-share-'));
+    const hits: string[] = [];
+    const MASTER = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,CODECS="avc1.64001f"\nx.m3u8\n';
+    const f = (async (u: string) => { hits.push(u); return new Response(u.includes('/media/') ? '#EXTM3U\n#EXTINF:6,\ns1.ts\n' : MASTER); }) as unknown as typeof fetch;
+    const org = new IptvOrg(cfg, dir, 'k', f);
+    expect(org.sharedMaster('https://o/m/master.m3u8')).toBeUndefined();
+    const check = org.isHevc('https://o/m/master.m3u8');
+    // while the check is in flight, the relay can already join it
+    const joined = org.sharedMaster('https://o/m/master.m3u8');
+    expect(joined).toBeDefined();
+    expect(await check).toBe(false);
+    expect((await joined)?.text).toContain('#EXT-X-STREAM-INF');
+    expect(org.sharedMaster('https://o/m/master.m3u8')).toBeDefined(); // still shared right after
+    expect(hits).toEqual(['https://o/m/master.m3u8']);
+    await org.isHevc('https://o/media/index.m3u8');
+    await new Promise((r) => setTimeout(r, 10));
+    expect(org.sharedMaster('https://o/media/index.m3u8')).toBeUndefined();
+  });
+
   it('a stream a real play proved alive is not probed again by the next sweep', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'iptv-skip-'));
     const probed: string[] = [];

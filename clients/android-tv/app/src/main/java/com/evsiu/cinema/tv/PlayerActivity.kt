@@ -52,6 +52,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsManifest
@@ -84,6 +85,7 @@ import com.evsiu.cinema.core.FrameRateMatcher
 import com.evsiu.cinema.core.GuideRefresh
 import com.evsiu.cinema.core.KeyMap
 import com.evsiu.cinema.core.LiveAdPlanner
+import com.evsiu.cinema.core.LiveBuffer
 import com.evsiu.cinema.core.LiveChannelSpec
 import com.evsiu.cinema.core.LiveGuide
 import com.evsiu.cinema.core.LiveProgramSpec
@@ -579,6 +581,12 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val builder = ExoPlayer.Builder(this, renderers)
         // a live channel starts on the best rendition the LAN can carry (the web player: abrEwmaDefaultEstimate 20 Mbit/s), not on a cautious first guess
         if (isLive) builder.setBandwidthMeter(DefaultBandwidthMeter.Builder(this).setInitialBitrateEstimate(20_000_000L).build())
+        // ... and shows the first picture as soon as 1 s is buffered instead of 2.5 s (core/Live.kt LiveBuffer; the value after a stall is the default)
+        if (isLive) builder.setLoadControl(
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(LiveBuffer.MIN_BUFFER_MS, LiveBuffer.MAX_BUFFER_MS, LiveBuffer.PLAYBACK_START_MS, LiveBuffer.AFTER_REBUFFER_MS)
+                .build(),
+        )
         val p = builder
             .setTrackSelector(trackSelector)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)

@@ -45,14 +45,17 @@ export function hasSurround(master: string): boolean {
 }
 
 /** true when every rendition of a master playlist is HEVC (a media playlist or an unreadable one counts as not HEVC) */
+export function hevcOfMaster(text: string, base: string): boolean {
+  if (!text.includes('#EXT-X-STREAM-INF')) return false;
+  const vs = parseMaster(text, base);
+  return vs.length > 0 && vs.every((v) => v.hevc);
+}
+
 export async function isHevcStream(url: string, f: Fetch = fetch): Promise<boolean> {
   try {
     const r = await get(f, url, 8000);
     if (!r.ok) return false;
-    const text = await r.text();
-    if (!text.includes('#EXT-X-STREAM-INF')) return false;
-    const vs = parseMaster(text, r.url || url);
-    return vs.length > 0 && vs.every((v) => v.hevc);
+    return hevcOfMaster(await r.text(), r.url || url);
   } catch {
     return false;
   }

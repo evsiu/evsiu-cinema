@@ -259,7 +259,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       iptv = org;
       catalog.liveDirect = (name) => org.urlFor(name);
       catalog.liveBad = (name) => org.markBad(name);
-      catalog.liveAvc = (name) => org.avcUrlFor(name);
+      catalog.liveAvc = (name, budgetMs) => org.avcUrlFor(name, budgetMs);
       catalog.liveAlts = (name) => org.altsFor(name);
       catalog.liveStartSafe = (name) => org.history.startSafe(name);
       catalog.liveHeaders = (u) => org.headersFor(u);
@@ -1308,6 +1308,13 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   const liveFetchText = async (u: string, ms: number, signal: AbortSignal): Promise<{ text: string; url: string } | null> => {
     const tu = allowedUpstream(u);
     if (!tu) return null;
+    // the master playlist the codec check just fetched (or is fetching) for this very URL: one origin round trip instead of two
+    const shared = iptvOrgNow()?.sharedMaster?.(u);
+    if (shared) {
+      const m = await Promise.race([shared, new Promise<null>((res) => { const t = setTimeout(() => res(null), ms); t.unref?.(); signal.addEventListener('abort', () => res(null), { once: true }); })]);
+      if (m) return m;
+      if (signal.aborted) return null;
+    }
     try {
       const r = await egress(tu, { headers: { 'user-agent': 'Mozilla/5.0 (evsiu-cinema live relay)', accept: '*/*', ...catalog.liveHeaders?.(tu.toString()) }, redirect: 'follow', signal: AbortSignal.any([signal, AbortSignal.timeout(ms)]) });
       if (!r.ok) return null;
@@ -1331,7 +1338,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
    * Resolve a channel's candidate streams (quality order in `order`) to the first complete answer. `deep` also fetches the start rendition
    * and the first segment. Used by the first playlist request of a play and by prewarm.
    */
-  const startChannel = (name: string, order: string[], deep: boolean, deadlineMs: number, maxBw?: number) => {
+  const startChannel = (name: string, order: string[], deep: boolean, deadlineMs: number, maxBw?: number, take?: number) => {
     const h = history();
     const w = name ? h.winner(name) : undefined;
     const plan = planRace(order.filter((c) => !!allowedUpstream(c)), { winner: w?.url, winnerMs: w?.ms, failedRecently: h.failedRecently, timeouts: deep ? [8_000, 10_000, 12_000] : undefined });
@@ -1339,7 +1346,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       plan,
       async (p, signal, partial) => {
         const t0 = Date.now();
-        const r = await resolveCandidate(p.url, liveResolveDeps, { deep, maxBw, playlistMs: p.timeoutMs, signal, onPlaylist: (x) => partial(x) });
+        const r = await resolveCandidate(p.url, liveResolveDeps, { deep, maxBw, take, playlistMs: p.timeoutMs, signal, onPlaylist: (x) => partial(x) });
         return r ? { value: r, full: r.full, ms: Date.now() - t0 } : null;
       },
       {
@@ -1352,6 +1359,27 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       if (win && deep && win.full) { if (name) h.noteWin(name, win.url, win.ms, win.value.ms.segment); iptvOrgNow()?.noteHealthy(win.url); }
       return win;
     });
+  };
+  /**
+   * The press starts the resolve, not the player's first request: /api/play hands the play token to this hook, which starts the channel's
+   * one-pass resolve (playlist -> start rendition -> first segment) at once, so it runs while the response travels to the browser and while
+   * the player loads hls.js. The relay's first playlist request of that play then joins this promise. A fresh prewarm is used first.
+   */
+  const begun = new Map<string, Promise<{ url: string; value: Resolved; full: boolean; ms: number } | undefined>>();
+  catalog.liveBegin = (tok, name, first, preview) => {
+    if (!first) return;
+    const order = [first, ...(catalog.liveAlts?.(name) ?? [])].filter((u, i, a) => a.indexOf(u) === i);
+    const store = preview ? previewPrimes : primes;
+    const p = (async () => {
+      for (const c of order) {
+        const pr = store.takeMain(c);
+        if (pr) return { url: c, value: pr, full: true, ms: 0 };
+      }
+      return startChannel(name, order, true, 12_000, preview ? PREVIEW_MAX_BW : undefined);
+    })().catch(() => undefined);
+    begun.set(tok, p);
+    if (begun.size > 200) begun.delete(begun.keys().next().value as string);
+    setTimeout(() => begun.delete(tok), 30_000).unref();
   };
   const liveRelay = async (req: FastifyRequest<{ Params: { tok: string; u: string } }>, reply: FastifyReply) => {
     const pt = catalog.playTokens.get(req.params.tok, true);
@@ -1417,7 +1445,13 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       let got: Resolved | undefined;
       if (firstOfPlay) {
         for (const c of order) { const pr = pc.takeMain(c); if (pr) { got = pr; catalog.liveChosen.set(req.params.tok, c); break; } }
-        if (!got) {
+        const early = got ? undefined : begun.get(req.params.tok);
+        if (early) {
+          begun.delete(req.params.tok);
+          const win = await early;
+          if (win) { got = win.value; catalog.liveChosen.set(req.params.tok, win.url); }
+        }
+        if (!got && !early) {
           const win = await startChannel(pt.liveName ?? '', order, true, 12_000, pt.livePreview ? PREVIEW_MAX_BW : undefined);
           if (win) { got = win.value; catalog.liveChosen.set(req.params.tok, win.url); }
         }
@@ -1495,24 +1529,29 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   // Prewarm: the guide asks for a channel the viewer has rested on, so its playlist, start rendition and first segment are in RAM when the
   // press comes. Strictly capped (livestart.ts WarmLimiter: one at a time, 1.5 s apart, 10 a minute, a channel once per 8 s) and silent while
   // anything is playing: it must never compete with a picture on screen. Answers at once; the work goes on in the background.
-  app.post<{ Body: { name?: string; preview?: boolean } }>(API.liveWarm, async (req, reply) => {
+  // `ahead` = the channel BESIDE the one that is playing (a channel-up / down press is the likeliest next tune-in): allowed while something plays,
+  // but with a budget of its own (one at a time, 3 s apart, 4 a minute, a channel once per 15 s), one start segment and a longer-lived result.
+  const aheadLimit = new WarmLimiter({ minGapMs: 3_000, perMinute: 4, maxConcurrent: 1, cooldownMs: 15_000 });
+  app.post<{ Body: { name?: string; preview?: boolean; ahead?: boolean } }>(API.liveWarm, async (req, reply) => {
     session(req);
     const name = typeof req.body?.name === 'string' ? req.body.name.slice(0, 120) : '';
     const org = iptvOrgNow();
     if (!name || !org) return reply.code(202).send({ warmed: false, reason: org ? 'name' : 'off' });
-    if (Date.now() - lastLiveServe < 5_000) return reply.code(202).send({ warmed: false, reason: 'playing' });
+    const ahead = req.body?.ahead === true && req.body?.preview !== true;
+    if (!ahead && Date.now() - lastLiveServe < 5_000) return reply.code(202).send({ warmed: false, reason: 'playing' });
     const first = await org.avcUrlFor(name, 1500).catch(() => undefined);
     if (!first) return reply.code(202).send({ warmed: false, reason: 'unknown' });
     const order = [first, ...org.altsFor(name)].filter((u, i, a) => a.indexOf(u) === i);
     const forPreview = req.body?.preview === true;
     const store = forPreview ? previewPrimes : primes;
     if (order.some((c) => store.hasMain(c))) return reply.code(202).send({ warmed: true, reason: 'fresh' });
-    const slot = warmLimit.tryAcquire(name);
+    const lim = ahead ? aheadLimit : warmLimit;
+    const slot = lim.tryAcquire(name);
     if (slot !== 'ok') return reply.code(202).send({ warmed: false, reason: slot });
-    void startChannel(name, order, true, 9_000, forPreview ? PREVIEW_MAX_BW : undefined)
-      .then((win) => { if (win?.full) store.put(win.value); })
+    void startChannel(name, order, true, 9_000, forPreview ? PREVIEW_MAX_BW : undefined, ahead ? 1 : 2)
+      .then((win) => { if (win?.full) store.put(win.value, ahead ? 30_000 : undefined); })
       .catch(() => undefined)
-      .finally(() => warmLimit.release());
+      .finally(() => lim.release());
     return reply.code(202).send({ warmed: true, reason: 'started' });
   });
   app.get('/api/stream/:tok/*', proxy);

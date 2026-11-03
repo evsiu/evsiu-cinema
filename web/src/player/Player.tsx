@@ -28,6 +28,8 @@ import { isNoRelease, isNotReleased } from '../../../shared/prepare-stage';
 import type { Stamped } from '../../../shared/prepare-budget';
 import { isChannelKey, LiveBar, liveLineup, useZap } from './LiveBar';
 import { fastLoad, preloadHls } from './warmup';
+import { currentLinkMbps, liveHlsConfig } from './liveStart';
+import { linkSampler } from '../data/link';
 import { attachStream, forceHlsJs, needsHlsJs, setAdsNeedHlsJs } from './hls';
 import { diagnoseStream } from './diagnose';
 import { fourKOffer } from '../../../shared/quality/path';
@@ -790,7 +792,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         // live channels: start on the best rendition (the LAN is far faster than hls.js's 500 kbps first guess), sit a few
         // segments behind the live edge so one slow segment doesn't empty the buffer, and give slow origins time
         ...(session.live
-          ? { config: { abrEwmaDefaultEstimate: 20_000_000, ...(session.liveSafeStart ? { startLevel: 0 } : {}), capLevelToPlayerSize: false, liveSyncDurationCount: 5, liveMaxLatencyDurationCount: 14, maxBufferLength: 40, manifestLoadingTimeOut: 15_000, levelLoadingTimeOut: 15_000, fragLoadingTimeOut: 25_000, fragLoadingMaxRetry: 4, liveBackBufferLength: 20, levelLoadingMaxRetry: 8, levelLoadingRetryDelay: 1000, manifestLoadingMaxRetry: 2, startFragPrefetch: true, maxBufferHole: 1.5, nudgeMaxRetry: 12, nudgeOffset: 0.2 } }
+          ? { config: liveHlsConfig({ safeStart: session.liveSafeStart, linkMbps: currentLinkMbps(linkSampler.mbps, session.liveLinkCapMbps) }) }
           : {}),
         onHls: (h, Ctor) => {
           hls.current = h;
