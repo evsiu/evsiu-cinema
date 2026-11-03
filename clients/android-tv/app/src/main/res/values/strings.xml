@@ -34,4 +34,18 @@
     <string name="press_back_again">Press Back again to exit</string>
     <string name="next_episode">Next episode</string>
     <string name="speed">Playback speed</string>
+    <string name="previous_episode">Previous episode</string>
+    <string name="next_episode_in">Next episode in %1$d s</string>
+    <string name="play_now">Play now</string>
+    <string name="watch_credits">Watch credits</string>
+    <string name="still_watching">Still watching?</string>
+    <string name="keep_watching">Keep watching</string>
+    <string name="stop_watching">Stop</string>
+    <string name="subtitle_size">Text size: %1$s</string>
+    <string name="size_small">Small</string>
+    <string name="size_medium">Medium</string>
+    <string name="size_large">Large</string>
+    <string name="reconnecting">Reconnecting…</string>
+    <string name="lower_quality">Lowered the quality to keep playing</string>
+    <string name="chapters">Chapters</string>
 </resources>

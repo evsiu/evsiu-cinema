@@ -22,7 +22,13 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_AFR, true)
         set(v) = sp.edit().putBoolean(KEY_AFR, v).apply()
 
+    /** Subtitle size chosen in the player (small | medium | large); null = follow the profile's setting from the web app. */
+    var subtitleSize: String?
+        get() = sp.getString(KEY_SUB_SIZE, null)
+        set(v) = sp.edit().apply { if (v == null) remove(KEY_SUB_SIZE) else putString(KEY_SUB_SIZE, v) }.apply()
+
     private companion object {
+        const val KEY_SUB_SIZE = "subtitle_size"
         const val KEY_SERVER = "server"
         const val KEY_TUNNELING = "tunneling"
         const val KEY_AFR = "afr"

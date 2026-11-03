@@ -37,6 +37,62 @@
         android:layout_marginBottom="128dp"
         android:visibility="gone" />
 
+    <!-- Up next: the web player's "Next episode in N s" card (Play now / Watch credits) -->
+    <LinearLayout
+        android:id="@+id/upnext"
+        android:layout_width="320dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="@dimen/gutter"
+        android:layout_marginBottom="128dp"
+        android:background="@drawable/glass_panel"
+        android:orientation="vertical"
+        android:padding="14dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/upnext_kicker"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
+            android:textColor="@color/ink2"
+            android:textSize="@dimen/text_small" />
+
+        <TextView
+            android:id="@+id/upnext_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:textColor="@color/ink"
+            android:textSize="@dimen/text_body" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/upnext_play"
+                style="@style/Evsiu.Capsule"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:nextFocusRight="@id/upnext_stay"
+                android:text="@string/play_now" />
+
+            <Button
+                android:id="@+id/upnext_stay"
+                style="@style/Evsiu.Capsule"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:nextFocusLeft="@id/upnext_play"
+                android:text="@string/watch_credits" />
+        </LinearLayout>
+    </LinearLayout>
+
     <FrameLayout
         android:id="@+id/controls"
         android:layout_width="match_parent"
@@ -47,6 +103,14 @@
             android:layout_height="220dp"
             android:layout_gravity="bottom"
             android:background="@drawable/scrim_bottom" />
+
+        <!-- scrub preview (trickplay thumbnail + time), moved over the scrub bar by PlayerActivity -->
+        <com.evsiu.cinema.tv.TrickplayView
+            android:id="@+id/trick"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|start"
+            android:visibility="gone" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -185,6 +249,17 @@
                     android:layout_gravity="center_vertical|end"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
+
+                    <ImageButton
+                        android:id="@+id/btn_prev"
+                        android:nextFocusUp="@id/scrub"
+                        style="@style/Evsiu.IconButton"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
+                        android:layout_marginEnd="8dp"
+                        android:contentDescription="@string/previous_episode"
+                        android:src="@drawable/ic_prev"
+                        android:visibility="gone" />
 
                     <ImageButton
                         android:id="@+id/btn_next"

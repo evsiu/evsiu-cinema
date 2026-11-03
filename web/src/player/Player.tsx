@@ -31,7 +31,7 @@ import { fastLoad, preloadHls } from './warmup';
 import { attachStream, forceHlsJs, needsHlsJs, setAdsNeedHlsJs } from './hls';
 import { diagnoseStream } from './diagnose';
 import { fourKOffer } from '../../../shared/quality/path';
-import { handOffToNative, hasNativePlayer } from '../native/bridge';
+import { handOffToNative, hasNativePlayer, type NativeHandoffOpts } from '../native/bridge';
 import { backoffMs, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, RecoveryPolicy, type RecoveryAction, type RecoveryOptions } from '../../../shared/player-recovery';
 import { AvPlayElement, avplayAvailable, preferAvPlay, setPreferAvPlay } from './avplay';
 import { castAvailable, castSession } from './cast';
@@ -116,20 +116,35 @@ export default function PlayerPage() {
     return policy.current;
   };
 
+  /** the native player gave up on a session (past its own retries): resession() below carries on from `pos` */
+  const nativeFault = useRef<NativeHandoffOpts['onFault']>(undefined);
+  /** what the last native hand-off was told, so a recovered session is handed over the same way */
+  const nativeOpts = useRef<NativeHandoffOpts | null>(null);
+  const navRef = useRef(nav);
+  navRef.current = nav;
   const afterStart = useCallback((s: PlaybackSession) => {
     // Android TV / Fire TV shell: the native Media3 player takes the session (passthrough, HDR/frame-rate switching)
-    if (handOffToNative(s, source, nav)) return setPhase('loading');
+    const opts: NativeHandoffOpts = {
+      askResume: !restart && !flow && (settings.askResume || !!w.__evsiuAskResume),
+      flow,
+      lane,
+      settings,
+      audioLang: effectivePrefs(settings, s.titleId).audioLang,
+      onFault: (f) => nativeFault.current?.(f),
+    };
+    nativeOpts.current = opts;
+    if (handOffToNative(s, source, nav, opts)) return setPhase('loading');
     setSession(s);
     // a started title just carries on from where you were (Start over is in the player's More row); the question is opt-in
     setPhase(s.startSec > 5 && !restart && !flow && !s.ephemeral && (settings.askResume || !!w.__evsiuAskResume) ? 'resume' : 'playing');
-  }, [restart, flow, source, nav, settings.askResume]);
+  }, [restart, flow, lane, source, nav, settings]);
 
   /**
    * A new session at `pos`: POST /api/play again (fresh play token, fresh Jellyfin PlaybackInfo/transcode). Used when
    * the stream link expired (401), Jellyfin restarted (404), the proxy dropped, or after a long pause.
    */
   const resession = useCallback(
-    async (pos: number, reason: string, giveUp = false, played = true) => {
+    async (pos: number, reason: string, giveUp = false, played = true, toNative = false) => {
       // (the VideoPlayer already logged the decision; this logs the outcome: new-session / error)
       if (giveUp) {
         setReconnecting(null);
@@ -152,10 +167,17 @@ export default function PlayerPage() {
           if (!alive.current) return;
           try {
             // a refusal or decode error means this device can't take what it was sent: next session is H.264-only, and stays so
-            if (/refused|decode|unsupported/i.test(reason)) (avcOnly.current = true, forceHlsJs());
+            // (not for a native session: the native player decodes what the web player's engine can't)
+            if (!toNative && /refused|decode|unsupported/i.test(reason)) (avcOnly.current = true, forceHlsJs());
             const s = await source.startPlayback(id!, { episodeId, startSec: pos, extra: extra === 'event' || extra === 'live' ? undefined : extra, lane, avc: avcOnly.current || undefined });
             if (!alive.current) return;
             recoveryLog({ step: 'new-session', reason, pos });
+            // the native player asked for it: hand the fresh session back to it (no Resume? question, it carries on at `pos`)
+            if (toNative && nativeOpts.current && handOffToNative({ ...s, startSec: pos }, source, navRef.current, { ...nativeOpts.current, askResume: false, flow: true })) {
+              setReconnecting(null);
+              setPhase('loading');
+              return;
+            }
             setSession({ ...s, startSec: pos });
             // still at the resume prompt (the link failed before Play): keep asking; otherwise play on
             setPhase((p) => (p === 'resume' ? 'resume' : 'playing'));
@@ -195,6 +217,7 @@ export default function PlayerPage() {
     },
     [source, id, episodeId, extra, lane],
   );
+  nativeFault.current = (f) => void resession(f.pos, `native: ${f.reason}`, false, true, f.recover === 'resession');
 
   /**
    * Start a play. Big files wait for the server's measurement of how fast the file is arriving (warming through the

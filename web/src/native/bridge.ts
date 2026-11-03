@@ -12,7 +12,7 @@
 import { effectivePrefs } from '../../../shared/title-prefs';
 import type { NavigateFunction } from 'react-router-dom';
 import type { MediaCaps } from '../../../shared/quality/caps';
-import type { CinemaSource, PlaybackSession, Track } from '../../../shared/types';
+import type { CinemaSource, Lane, PlaybackSession, Settings, Track } from '../../../shared/types';
 
 interface EvsiuNative {
   capabilities(): string;
@@ -27,9 +27,37 @@ interface NativeEvent {
   playSessionId: string;
   positionSec: number;
   next?: { titleId: string; episodeId: string };
+  /** the previous episode (Previous in the first seconds of an episode) */
+  prev?: { titleId: string; episodeId: string };
+  /** `next` came from the up-next countdown / the end of the file (counts toward "Still watching?"), not from a press */
+  auto?: boolean;
+  /** "Still watching?" answered Yes: the autoplay streak starts again */
+  reset?: boolean;
   message?: string;
   code?: string;
+  /** on `error`: what the native player wants next. 'resession' = start a new session and hand it back; 'web' = play it in the web player */
+  recover?: 'resession' | 'web';
 }
+
+/** What the web app tells the native player about this play (every field is optional on the native side: older apps ignore them). */
+export interface NativeHandoffOpts {
+  /** the web player would ask "Resume or start over?" for this play */
+  askResume: boolean;
+  /** arrived by Next episode / autoplay */
+  flow: boolean;
+  lane?: Lane;
+  settings: Pick<Settings, 'autoplayNext' | 'stillWatchingAfter' | 'subtitleSize' | 'subtitleStyle'>;
+  /** the audio language to start on (shared/title-prefs effectivePrefs) */
+  audioLang?: string;
+  /** native playback failed past its own retries: carry on at `pos` with a fresh session (handed back to the native player) or in the web player */
+  onFault?: (f: { pos: number; reason: string; recover: 'resession' | 'web' }) => void;
+}
+
+/** consecutive autoplayed episodes, for "Still watching?" (the web player keeps its own count for its own plays) */
+let nativeStreak = 0;
+/** new-session requests from the native player since it last played well; past MAX_NATIVE_FAULTS the web player takes over */
+let nativeFaults = 0;
+const MAX_NATIVE_FAULTS = 2;
 
 const w = window as unknown as { evsiuNative?: EvsiuNative; __evsiuNativeEvent?: (json: string) => void; __evsiuNativeLast?: NativeEvent };
 
@@ -63,13 +91,15 @@ export function nativeCaps(): MediaCaps | null {
 
 const abs = (u: string): string => new URL(u, location.href).href;
 const absTrack = (t: Track): Track => (t.url ? { ...t, url: abs(t.url) } : t);
+/** URL() percent-encodes the braces of a `{index}` template: keep the placeholder literal */
+const absTemplate = (u: string): string => abs(u.replace('{index}', '__IDX__')).replace('__IDX__', '{index}');
 
 /**
  * Hand a started session to the native player. Returns false (the web player plays it) when there is no shell, for
  * trailers/extras and live channels (the web player's channel bar and zapping stay in the page), or when the shell
  * refuses the spec. When the native player closes: the next episode's play route (Next Episode / credits) or back.
  */
-export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: NavigateFunction): boolean {
+export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: NavigateFunction, opts?: NativeHandoffOpts): boolean {
   const n = native();
   if (!n || s.ephemeral || s.live) return false;
   const lang = effectivePrefs(source.getSettings(), s.titleId).subtitleLang;
@@ -94,8 +124,23 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
     subtitleIndex: s.subtitleTracks.find((t) => t.language === lang)?.index ?? -1,
     segments: s.segments,
     next: s.next ? { titleId: s.next.titleId, episodeId: s.next.episodeId, label: s.next.label } : undefined,
-    resumePrompt: s.startSec > 5,
+    // the web player asks only when Settings say so and not when arriving by Next / autoplay / Start over
+    resumePrompt: s.startSec > 5 && (opts ? opts.askResume : true),
     audioOut: s.audioOut,
+    prev: s.prev ? { titleId: s.prev.titleId, episodeId: s.prev.episodeId, label: s.prev.label } : undefined,
+    chapters: s.chapters,
+    trickplay: s.trickplay ? { ...s.trickplay, urlTemplate: absTemplate(s.trickplay.urlTemplate) } : undefined,
+    prefs: opts
+      ? {
+          flow: opts.flow,
+          autoplayNext: opts.settings.autoplayNext,
+          // the streak counts this advance too (Player.tsx playNext)
+          stillWatching: nativeStreak + 1 >= opts.settings.stillWatchingAfter,
+          subtitleSize: opts.settings.subtitleSize,
+          subtitleStyle: opts.settings.subtitleStyle,
+          audioLang: opts.audioLang,
+        }
+      : undefined,
   };
   let accepted = false;
   try {
@@ -106,7 +151,12 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
   if (!accepted) return false;
 
   let next: NativeEvent['next'];
+  let prev: NativeEvent['prev'];
+  let auto = false;
+  let reset = false;
+  let fault: { pos: number; reason: string; recover: 'resession' | 'web' } | null = null;
   const report = (pos: number, ev: 'start' | 'progress' | 'pause' | 'stop') => void source.reportPlayback(s, pos, ev).catch(() => {});
+  const lane = opts?.lane ? `&lane=${opts.lane}` : '';
   w.__evsiuNativeEvent = (json: string) => {
     let e: NativeEvent;
     try {
@@ -118,20 +168,50 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
     w.__evsiuNativeLast = e;
     switch (e.type) {
       case 'start':
-      case 'progress':
       case 'pause':
       case 'stop':
         report(e.positionSec, e.type);
         break;
+      case 'progress':
+        nativeFaults = 0; // it played well for a while
+        report(e.positionSec, e.type);
+        break;
       case 'ended':
+        if (e.next) {
+          next = e.next;
+          auto = e.auto ?? true;
+        }
+        break;
       case 'error':
         if (e.next) next = e.next;
+        if (e.recover && opts?.onFault) {
+          nativeFaults++;
+          // the native player keeps failing: the web player (H.264-only when it was a decode fault) takes it from here
+          fault = { pos: e.positionSec, reason: e.message ?? e.code ?? 'native playback error', recover: e.recover === 'web' || nativeFaults > MAX_NATIVE_FAULTS ? 'web' : 'resession' };
+        }
         break;
       case 'closed':
-        if (e.next) next = e.next;
+        if (e.next) {
+          next = e.next;
+          auto = e.auto ?? auto;
+        }
+        if (e.prev) prev = e.prev;
+        if (e.reset) reset = true;
         delete w.__evsiuNativeEvent;
-        if (next) nav(`/play/${encodeURIComponent(next.titleId)}?episode=${encodeURIComponent(next.episodeId)}`, { replace: true });
-        else nav(-1);
+        if (fault && opts?.onFault) {
+          opts.onFault(fault);
+        } else if (next) {
+          if (reset) nativeStreak = 0;
+          else if (auto) nativeStreak++;
+          else nativeStreak = 0;
+          nav(`/play/${encodeURIComponent(next.titleId)}?episode=${encodeURIComponent(next.episodeId)}&flow=1${lane}`, { replace: true });
+        } else if (prev) {
+          nativeStreak = 0;
+          nav(`/play/${encodeURIComponent(prev.titleId)}?episode=${encodeURIComponent(prev.episodeId)}&restart=1${lane}`, { replace: true });
+        } else {
+          nativeStreak = 0;
+          nav(-1);
+        }
         break;
     }
   };

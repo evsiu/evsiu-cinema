@@ -1,0 +1,147 @@
+// web/src/native/bridge.ts: inert without the Android shell; with it, the spec the native player gets and what comes back.
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CinemaSource, PlaybackSession } from '../../shared/types';
+
+const g = globalThis as unknown as Record<string, unknown>;
+g.window = globalThis;
+g.location = { href: 'http://nas:8095/play/x' };
+
+const bridge = await import('../../web/src/native/bridge');
+
+const session = (over: Partial<PlaybackSession> = {}): PlaybackSession =>
+  ({
+    itemId: 'i', titleId: 'tmdb-1', playSessionId: 'ps1', mediaSourceId: 'm', url: '/api/stream/t/Videos/i/stream', protocol: 'direct', startSec: 120, durationSec: 3000,
+    title: 'T', segments: [], chapters: [{ name: 'One', startSec: 0 }], audioTracks: [], subtitleTracks: [], quality: '4K',
+    trickplay: { urlTemplate: '/api/stream/t/Videos/i/Trickplay/320/{index}.jpg', width: 320, height: 180, tileCols: 10, tileRows: 10, intervalSec: 10, count: 200 },
+    next: { titleId: 'show', episodeId: 'e2', label: 'E2', still: {} as never }, prev: { titleId: 'show', episodeId: 'e0', label: 'E0', still: {} as never },
+    ...over,
+  }) as PlaybackSession;
+
+const source = { getSettings: () => ({}), reportPlayback: vi.fn(async () => {}) } as unknown as CinemaSource;
+const opts = (over = {}) => ({ askResume: true, flow: false, settings: { autoplayNext: true, stillWatchingAfter: 3, subtitleSize: 'large', subtitleStyle: 'box' } as never, ...over });
+let sent: Record<string, unknown>;
+const install = (accept = true) => {
+  g.evsiuNative = { capabilities: () => '{}', version: () => '1', play: (j: string) => ((sent = JSON.parse(j)), accept) };
+};
+const emit = (e: Record<string, unknown>) => (g.__evsiuNativeEvent as (j: string) => void)(JSON.stringify({ playSessionId: 'ps1', positionSec: 10, ...e }));
+
+describe('native bridge', () => {
+  beforeEach(() => {
+    delete g.evsiuNative;
+    delete g.__evsiuNativeEvent;
+  });
+
+  it('is inert without the shell', () => {
+    const nav = vi.fn();
+    expect(bridge.hasNativePlayer()).toBe(false);
+    expect(bridge.handOffToNative(session(), source, nav as never, opts())).toBe(false);
+    expect(nav).not.toHaveBeenCalled();
+  });
+
+  it('hands over trickplay, chapters, prev and prefs with absolute URLs', () => {
+    install();
+    expect(bridge.handOffToNative(session(), source, vi.fn() as never, opts())).toBe(true);
+    const tp = sent.trickplay as { urlTemplate: string };
+    expect(tp.urlTemplate).toBe('http://nas:8095/api/stream/t/Videos/i/Trickplay/320/{index}.jpg');
+    expect(sent.chapters).toEqual([{ name: 'One', startSec: 0 }]);
+    expect(sent.prev).toMatchObject({ episodeId: 'e0' });
+    expect(sent.prefs).toMatchObject({ autoplayNext: true, stillWatching: false, subtitleSize: 'large', subtitleStyle: 'box', flow: false });
+    expect(sent.resumePrompt).toBe(true);
+  });
+
+  it('asks Resume only when the web player would', () => {
+    install();
+    bridge.handOffToNative(session(), source, vi.fn() as never, opts({ askResume: false }));
+    expect(sent.resumePrompt).toBe(false);
+    bridge.handOffToNative(session({ startSec: 2 }), source, vi.fn() as never, opts());
+    expect(sent.resumePrompt).toBe(false);
+    bridge.handOffToNative(session(), source, vi.fn() as never); // no opts: the old behaviour
+    expect(sent.resumePrompt).toBe(true);
+    expect(sent.prefs).toBeUndefined();
+  });
+
+  it('reports progress and goes to the next episode with flow=1 after an autoplayed end', () => {
+    install();
+    const nav = vi.fn();
+    bridge.handOffToNative(session(), source, nav as never, opts({ lane: 'now' }));
+    emit({ type: 'start' });
+    emit({ type: 'progress', positionSec: 20 });
+    expect(source.reportPlayback).toHaveBeenCalledWith(expect.anything(), 20, 'progress');
+    emit({ type: 'ended', next: { titleId: 'show', episodeId: 'e2' }, auto: true });
+    emit({ type: 'closed' });
+    expect(nav).toHaveBeenCalledWith('/play/show?episode=e2&flow=1&lane=now', { replace: true });
+  });
+
+  it('counts autoplayed episodes toward Still watching and a Yes starts the count again', () => {
+    install();
+    const play = () => {
+      const nav = vi.fn();
+      bridge.handOffToNative(session(), source, nav as never, opts());
+      return nav;
+    };
+    const finish = (extra = {}) => (emit({ type: 'closed', next: { titleId: 'show', episodeId: 'e2' }, auto: true, ...extra }), undefined);
+    // streak is module state: earlier tests left it at 1 (one autoplayed advance); stillWatchingAfter = 3
+    play();
+    expect((sent.prefs as { stillWatching: boolean }).stillWatching).toBe(false); // 1 + 1 < 3
+    finish();
+    play();
+    expect((sent.prefs as { stillWatching: boolean }).stillWatching).toBe(true); // 2 + 1 >= 3
+    finish({ reset: true });
+    play();
+    expect((sent.prefs as { stillWatching: boolean }).stillWatching).toBe(false);
+    emit({ type: 'closed' }); // left: back
+  });
+
+  it('a manual Previous goes to the earlier episode with restart=1', () => {
+    install();
+    const nav = vi.fn();
+    bridge.handOffToNative(session(), source, nav as never, opts());
+    emit({ type: 'closed', prev: { titleId: 'show', episodeId: 'e0' } });
+    expect(nav).toHaveBeenCalledWith('/play/show?episode=e0&restart=1', { replace: true });
+  });
+
+  it('leaving without a next goes back', () => {
+    install();
+    const nav = vi.fn();
+    bridge.handOffToNative(session(), source, nav as never, opts());
+    emit({ type: 'closed' });
+    expect(nav).toHaveBeenCalledWith(-1);
+  });
+
+  it('hands a native failure to the web app instead of going back, and gives up on native after repeated faults', () => {
+    install();
+    const onFault = vi.fn();
+    const run = (recover: string) => {
+      const nav = vi.fn();
+      bridge.handOffToNative(session(), source, nav as never, opts({ onFault }));
+      emit({ type: 'error', message: 'gone', recover });
+      emit({ type: 'closed' });
+      expect(nav).not.toHaveBeenCalled();
+    };
+    run('resession');
+    expect(onFault).toHaveBeenLastCalledWith({ pos: 10, reason: 'gone', recover: 'resession' });
+    run('resession');
+    expect(onFault).toHaveBeenLastCalledWith({ pos: 10, reason: 'gone', recover: 'resession' });
+    run('resession'); // third fault with no healthy progress in between
+    expect(onFault).toHaveBeenLastCalledWith({ pos: 10, reason: 'gone', recover: 'web' });
+    run('web');
+    expect(onFault).toHaveBeenLastCalledWith({ pos: 10, reason: 'gone', recover: 'web' });
+  });
+
+  it('an older app (error without recover) still just goes back', () => {
+    install();
+    const nav = vi.fn();
+    bridge.handOffToNative(session(), source, nav as never, opts({ onFault: vi.fn() }));
+    emit({ type: 'error', message: 'x' });
+    emit({ type: 'closed' });
+    expect(nav).toHaveBeenCalledWith(-1);
+  });
+
+  it('ignores events of another play session', () => {
+    install();
+    const nav = vi.fn();
+    bridge.handOffToNative(session(), source, nav as never, opts());
+    (g.__evsiuNativeEvent as (j: string) => void)(JSON.stringify({ type: 'closed', playSessionId: 'other', positionSec: 0 }));
+    expect(nav).not.toHaveBeenCalled();
+  });
+});

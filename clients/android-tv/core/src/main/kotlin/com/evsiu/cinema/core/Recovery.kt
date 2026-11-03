@@ -1,0 +1,145 @@
+package com.evsiu.cinema.core
+
+/**
+ * Playback recovery, ported from shared/player-recovery.ts so the native player makes the same decisions as the web
+ * player: retry in place with backoff, then ask for a new session (new play token / new transcode), and give up after
+ * `maxResessions` without `healthyMs` of good playback in between. The web side owns what "new session" means: the
+ * native player reports `error` with `recover = "resession"` and closes; the web app starts a session again and hands
+ * it back (or plays it in the web player when the native one keeps failing, see web/src/native/bridge.ts).
+ */
+enum class FaultKind { NETWORK, MEDIA, AUTH, GONE, STALL, LONG_PAUSE, DECODE, UNSUPPORTED, OFFLINE }
+
+data class Fault(val kind: FaultKind, val status: Int? = null)
+
+enum class RecoveryStep { IGNORE, RETRY, RESESSION, WEB_FALLBACK, GIVE_UP }
+
+data class RecoveryAction(val step: RecoveryStep, val delayMs: Long, val reason: String)
+
+data class RecoveryOptions(
+    val maxNetworkRetries: Int = 3,
+    val maxResessions: Int = 6,
+    /** playback that ran this long resets every counter */
+    val healthyMs: Long = 15_000,
+    /** no progress while wanting to play this long = a stall */
+    val stallMs: Long = 20_000,
+    val longPauseHlsMs: Long = 30 * 60_000L,
+    val longPauseDirectMs: Long = 4 * 3600_000L,
+    /** decode/format faults: retried in place once (decoder fallback), then the web player takes over */
+    val maxDecodeRetries: Int = 1,
+)
+
+object Backoff {
+    private val STEPS = longArrayOf(500, 1000, 2000, 4000, 8000, 15000)
+    fun ms(n: Int): Long = STEPS[n.coerceIn(0, STEPS.size - 1)]
+}
+
+class RecoveryPolicy(val hls: Boolean, private val opts: RecoveryOptions = RecoveryOptions()) {
+    private var network = 0
+    private var media = 0
+    private var stalls = 0
+    private var resessions = 0
+
+    /** playback has been fine for `healthyMs`: start counting from zero again */
+    fun healthy() {
+        network = 0
+        media = 0
+        stalls = 0
+        resessions = 0
+    }
+
+    private fun resession(reason: String): RecoveryAction {
+        if (resessions >= opts.maxResessions) return RecoveryAction(RecoveryStep.GIVE_UP, 0, "$reason; gave up after $resessions new sessions")
+        val d = Backoff.ms(resessions)
+        resessions++
+        return RecoveryAction(RecoveryStep.RESESSION, d, reason)
+    }
+
+    fun decide(f: Fault): RecoveryAction {
+        val kind = when (f.status) {
+            401, 403 -> FaultKind.AUTH
+            404, 410 -> FaultKind.GONE
+            else -> f.kind
+        }
+        return when (kind) {
+            FaultKind.AUTH -> resession("stream link refused (${f.status ?: "auth"})")
+            FaultKind.GONE -> resession("stream gone upstream (${f.status ?: 404})")
+            FaultKind.LONG_PAUSE -> resession("resumed after a long pause")
+            FaultKind.NETWORK, FaultKind.OFFLINE ->
+                if (network < opts.maxNetworkRetries) {
+                    val d = Backoff.ms(network)
+                    network++
+                    RecoveryAction(RecoveryStep.RETRY, d, "network error, retry $network/${opts.maxNetworkRetries}")
+                } else resession("network kept failing")
+            FaultKind.MEDIA, FaultKind.DECODE, FaultKind.UNSUPPORTED -> {
+                media++
+                if (media <= opts.maxDecodeRetries) RecoveryAction(RecoveryStep.RETRY, 0, "playback error, retry")
+                else RecoveryAction(RecoveryStep.WEB_FALLBACK, 0, "this device could not decode it (${kind.name.lowercase()}); H.264-only session in the web player")
+            }
+            FaultKind.STALL -> {
+                stalls++
+                if (stalls == 1) RecoveryAction(RecoveryStep.RETRY, 0, "stalled") else resession("stalled again")
+            }
+        }
+    }
+
+    fun longPause(pausedMs: Long): Boolean = pausedMs >= (if (hls) opts.longPauseHlsMs else opts.longPauseDirectMs)
+}
+
+/** No progress while the viewer wants to play for `stallMs` = a stall (a watchdog on top of ExoPlayer's own error callback). */
+class StallWatch(private val stallMs: Long = RecoveryOptions().stallMs) {
+    private var pos = Long.MIN_VALUE
+    private var since = 0L
+
+    fun update(nowMs: Long, wantsToPlay: Boolean, positionMs: Long): Boolean {
+        if (!wantsToPlay || positionMs != pos) {
+            pos = positionMs
+            since = nowMs
+            return false
+        }
+        if (nowMs - since >= stallMs) {
+            since = nowMs
+            return true
+        }
+        return false
+    }
+}
+
+/** Media3 `PlaybackException.ERROR_CODE_*` (public, stable numbers) → fault. */
+object ExoFault {
+    const val BEHIND_LIVE_WINDOW = 1002
+    const val TIMEOUT = 1003
+    const val IO_UNSPECIFIED = 2000
+    const val IO_NETWORK_CONNECTION_FAILED = 2001
+    const val IO_NETWORK_CONNECTION_TIMEOUT = 2002
+    const val IO_INVALID_HTTP_CONTENT_TYPE = 2003
+    const val IO_BAD_HTTP_STATUS = 2004
+    const val IO_FILE_NOT_FOUND = 2005
+    const val IO_READ_POSITION_OUT_OF_RANGE = 2008
+    const val PARSING_CONTAINER_MALFORMED = 3001
+    const val PARSING_MANIFEST_MALFORMED = 3002
+    const val DECODER_INIT_FAILED = 4001
+    const val DECODER_QUERY_FAILED = 4002
+    const val DECODING_FAILED = 4003
+    const val DECODING_FORMAT_EXCEEDS_CAPABILITIES = 4004
+    const val DECODING_FORMAT_UNSUPPORTED = 4005
+    const val AUDIO_TRACK_INIT_FAILED = 5001
+    const val AUDIO_TRACK_WRITE_FAILED = 5002
+
+    /** @param httpStatus the response code when the cause chain holds an HTTP error (HttpDataSource.InvalidResponseCodeException) */
+    fun fault(errorCode: Int, httpStatus: Int?): Fault = when (errorCode) {
+        IO_BAD_HTTP_STATUS, IO_FILE_NOT_FOUND ->
+            when (httpStatus) {
+                401, 403 -> Fault(FaultKind.AUTH, httpStatus)
+                404, 410 -> Fault(FaultKind.GONE, httpStatus)
+                null -> if (errorCode == IO_FILE_NOT_FOUND) Fault(FaultKind.GONE, 404) else Fault(FaultKind.NETWORK)
+                else -> Fault(FaultKind.NETWORK, httpStatus)
+            }
+        IO_NETWORK_CONNECTION_FAILED, IO_NETWORK_CONNECTION_TIMEOUT, IO_UNSPECIFIED, IO_INVALID_HTTP_CONTENT_TYPE, TIMEOUT, IO_READ_POSITION_OUT_OF_RANGE ->
+            Fault(FaultKind.NETWORK)
+        BEHIND_LIVE_WINDOW -> Fault(FaultKind.MEDIA)
+        PARSING_CONTAINER_MALFORMED, PARSING_MANIFEST_MALFORMED -> Fault(FaultKind.MEDIA)
+        DECODER_INIT_FAILED, DECODER_QUERY_FAILED, DECODING_FAILED, AUDIO_TRACK_INIT_FAILED, AUDIO_TRACK_WRITE_FAILED -> Fault(FaultKind.DECODE)
+        DECODING_FORMAT_EXCEEDS_CAPABILITIES, DECODING_FORMAT_UNSUPPORTED -> Fault(FaultKind.UNSUPPORTED)
+        else -> Fault(FaultKind.MEDIA)
+    }
+}

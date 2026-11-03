@@ -20,6 +20,27 @@ data class SegmentSpec(val type: String, val startSec: Double, val endSec: Doubl
 
 data class NextSpec(val titleId: String, val episodeId: String, val label: String)
 
+data class ChapterSpec(val name: String, val startSec: Double)
+
+/**
+ * The web app's per-profile choices the native player must honour (all optional: an older web build sends none and the
+ * defaults reproduce the behaviour before they existed).
+ */
+data class PlayPrefs(
+    /** arrived by Next episode / autoplay (`flow=1`): carries on by itself, no up-next question for the previous one */
+    val flow: Boolean = false,
+    /** Settings → Autoplay next episode */
+    val autoplayNext: Boolean = true,
+    /** the web's autoplay streak reached "Still watching?" (Settings → stillWatchingAfter): ask instead of advancing */
+    val stillWatching: Boolean = false,
+    /** small | medium | large (Settings → subtitle size) */
+    val subtitleSize: String? = null,
+    /** plain | shadow | box (Settings → subtitle style) */
+    val subtitleStyle: String? = null,
+    /** the profile's audio language ("en") or "orig" = the file's own audio */
+    val audioLang: String? = null,
+)
+
 data class PlaySpec(
     val version: Int,
     val url: String,
@@ -45,6 +66,12 @@ data class PlaySpec(
     val resumePrompt: Boolean,
     /** passthrough audio expected (the BFF's audioOut.passthrough) */
     val passthroughExpected: Boolean,
+    /** the episode before this one (Previous episode) */
+    val prev: NextSpec? = null,
+    /** trickplay thumbnails for the scrub bar (Jellyfin sprite sheets behind the BFF's stream proxy) */
+    val trickplay: TrickplaySpec? = null,
+    val chapters: List<ChapterSpec> = emptyList(),
+    val prefs: PlayPrefs = PlayPrefs(),
 ) {
     val isHls: Boolean get() = protocol == "hls" || url.contains(".m3u8")
 
@@ -66,11 +93,13 @@ data class PlaySpec(
                 )
             }
             val qp = o["qualityPath"].obj()
-            val next = o["next"].obj()?.let { n ->
+            fun episodeRef(k: String): NextSpec? = o[k].obj()?.let { n ->
                 val tid = n.str("titleId")
                 val eid = n.str("episodeId")
                 if (tid != null && eid != null) NextSpec(tid, eid, n.str("label") ?: "") else null
             }
+            val next = episodeRef("next")
+            val pp = o["prefs"].obj()
             return PlaySpec(
                 version = o.num("v")?.toInt() ?: 1,
                 url = url,
@@ -99,6 +128,21 @@ data class PlaySpec(
                 next = next,
                 resumePrompt = o.bool("resumePrompt") ?: false,
                 passthroughExpected = o["audioOut"].obj()?.bool("passthrough") ?: false,
+                prev = episodeRef("prev"),
+                trickplay = TrickplaySpec.parse(o["trickplay"].obj()),
+                chapters = o["chapters"].list().mapNotNull { c ->
+                    val m = c.obj() ?: return@mapNotNull null
+                    val at = m.num("startSec") ?: return@mapNotNull null
+                    ChapterSpec(m.str("name") ?: "", at)
+                }.sortedBy { it.startSec },
+                prefs = if (pp == null) PlayPrefs() else PlayPrefs(
+                    flow = pp.bool("flow") ?: false,
+                    autoplayNext = pp.bool("autoplayNext") ?: true,
+                    stillWatching = pp.bool("stillWatching") ?: false,
+                    subtitleSize = pp.str("subtitleSize"),
+                    subtitleStyle = pp.str("subtitleStyle"),
+                    audioLang = pp.str("audioLang"),
+                ),
             )
         }
     }
@@ -113,6 +157,10 @@ object PlayerEvents {
     const val ENDED = "ended"
     const val ERROR = "error"
     const val CLOSED = "closed"
+
+    /** `closed` after an `error` that carries this: the web app starts a new session (or plays it itself) instead of going back */
+    const val RECOVER_RESESSION = "resession"
+    const val RECOVER_WEB = "web"
 
     fun json(type: String, playSessionId: String, positionSec: Double, extra: Map<String, Any?> = emptyMap()): String {
         val m = LinkedHashMap<String, Any?>()
@@ -144,7 +192,8 @@ class ProgressClock(private val everyMs: Long = 10_000) {
 object Segments {
     /** the skippable segment the position is in (skip buttons: "Skip Intro", "Skip Recap", "Next episode" in credits) */
     fun active(segments: List<SegmentSpec>, positionSec: Double): SegmentSpec? =
-        segments.firstOrNull { positionSec >= it.startSec && positionSec < it.endSec - 1.0 }
+        // (the web player shows no skip button for Commercial markers either)
+        segments.firstOrNull { it.type != "Commercial" && positionSec >= it.startSec && positionSec < it.endSec - 1.0 }
 
     fun label(s: SegmentSpec, hasNext: Boolean): String = when (s.type) {
         "Intro" -> "Skip Intro"

@@ -38,6 +38,13 @@ class ScrubBar @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
             invalidate()
         }
 
+    /** chapter starts (ms), drawn as small notches in the bar */
+    var chaptersMs: LongArray = LongArray(0)
+        set(v) {
+            field = v
+            invalidate()
+        }
+
     private val dp = resources.displayMetrics.density
     private val well = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.glass_line_a) and 0x40FFFFFF }
     private val buffered = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.ink2) and 0x80FFFFFF.toInt() }
@@ -95,6 +102,14 @@ class ScrubBar @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         val s = scrubMs
         r.set(paddingLeft.toFloat(), top, x(s ?: positionMs), top + h)
         canvas.drawRoundRect(r, rad, rad, played)
+        if (durationMs > 0) {
+            for (c in chaptersMs) {
+                if (c <= 0L || c >= durationMs) continue
+                val cx = x(c)
+                r.set(cx - dp, top, cx + dp, top + h)
+                canvas.drawRect(r, thumbGap)
+            }
+        }
         if (grow > 0f || s != null) {
             // the cursor: always drawn while the bar is focused (grow reaches 1 within 140 ms); 12 dp outer radius, 14 while scrubbing
             val tx = x(s ?: positionMs)
