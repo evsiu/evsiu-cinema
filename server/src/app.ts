@@ -13,6 +13,7 @@ import { HttpError, LiveCatalog, type PlayOptions, type Session } from './catalo
 import { LoginGuard, Signer, TokenStore, loadSecret, signImageUrls, viaTunnel } from './security';
 import type { Config } from './config';
 import { RecStills } from './recstills';
+import { LiveThumbs, parseKind } from './livethumb';
 import { annotateBlurhash, ImageCache, imageSelfTest, pickFormat, type ImageSelfTest } from './images';
 import { resolveClientClass, type ClientClass } from '../../shared/quality/caps';
 import { ThroughputEstimator } from '../../shared/quality/smartstart';
@@ -1515,6 +1516,32 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       .catch(() => undefined)
       .finally(() => warmLimit.release());
     return reply.code(202).send({ warmed: true, reason: 'started' });
+  });
+  // Live thumbnails (server/src/livethumb.ts) for tiles on devices that cannot run a live decoder: a cached still / short animated WebP cut by
+  // ffmpeg from one segment the relay itself fetched. 204 (the tile keeps its logo) when the channel is offline, unknown or ffmpeg is absent.
+  const liveThumbs = new LiveThumbs({
+    isOffline: (name) => {
+      const org = iptvOrgNow();
+      if (!org) return true;
+      const urls = [org.urlFor(name), ...org.altsFor(name)].filter((u): u is string => !!u);
+      return urls.length === 0 || urls.every((u) => history().failedRecently(u));
+    },
+    fetchChunk: async (name) => {
+      const org = iptvOrgNow();
+      const first = await org?.avcUrlFor(name, 1500).catch(() => undefined);
+      if (!org || !first) return undefined;
+      const order = [first, ...org.altsFor(name)].filter((u, i, a) => a.indexOf(u) === i);
+      const win = await startChannel(name, order, true, 9_000, PREVIEW_MAX_BW).catch(() => null);
+      const seg = win?.full && win.value.segUrl ? await segCache.get(win.value.segUrl).catch(() => null) : null;
+      return seg ? Buffer.from(seg.buf) : undefined;
+    },
+  });
+  app.get<{ Querystring: { name?: string; kind?: string } }>(API.liveThumb, async (req, reply) => {
+    session(req);
+    const name = typeof req.query.name === 'string' ? req.query.name.slice(0, 120) : '';
+    const t = name ? await liveThumbs.get(name, parseKind(req.query.kind)) : null;
+    if (!t) return reply.code(204).header('cache-control', 'private, max-age=20').send();
+    return reply.header('content-type', t.type).header('cache-control', 'private, max-age=30').send(t.buf);
   });
   app.get('/api/stream/:tok/*', proxy);
   return previews;

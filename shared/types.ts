@@ -991,6 +991,8 @@ export interface CinemaSource {
   setChannelFavorite(channelId: string, on: boolean): Promise<void>;
   /** the focus rested on this live channel: the server may resolve its stream ahead of the press (fire and forget; capped on both sides) */
   warmChannel?(name: string, preview?: boolean): void;
+  /** a still / short animation of a live channel for tiles on devices with no live decoder: an object URL, or null (offline, no ffmpeg on the server: keep the logo) */
+  liveThumb?(name: string, kind?: 'still' | 'anim'): Promise<string | null>;
   /** record one airing, or every airing of its series */
   record(programId: string, series?: boolean): Promise<Timer | SeriesTimer>;
   cancelRecording(timerId: string, series?: boolean): Promise<void>;
