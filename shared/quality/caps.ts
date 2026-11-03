@@ -51,12 +51,30 @@ export type ProbeResults = Partial<Record<
   boolean
 >>;
 
+/**
+ * UA tokens of WebViews / browsers that are Chromium-based but may not say "Chrome/" or "Chromium/" (Fire TV's Silk and
+ * WebView builds, Android TV, webOS' own browser, other set-top boxes): AFT* is every Fire TV model (AFTMM, AFTSS, AFTKRT, AFTT, ...).
+ */
+const CHROMIUM_TV = /\b(AFT[A-Z0-9]{1,6}|Silk|Android ?TV|Web0S|webOS|CrKey|SMART-TV|BRAVIA|Chromium|HbbTV)\b|\bwv\)/i;
+
 export function classifyClient(ua: string, hints: { tizen?: boolean; webkitPlaybackTarget?: boolean } = {}): ClientClass {
   if (hints.tizen || /Tizen|SMART-TV.*Samsung/i.test(ua)) return 'tizen';
   const apple = /(Macintosh|iPhone|iPad|AppleTV)/.test(ua) && /Safari/.test(ua) && !/(Chrome|Chromium|CriOS|Edg|Firefox|FxiOS)/.test(ua);
   if (apple || hints.webkitPlaybackTarget) return 'apple';
-  if (/(Chrome|Chromium|Edg|CriOS)\//.test(ua)) return 'chromium';
+  if (/(Chrome|Chromium|Edg|CriOS)\//.test(ua) || (/Android|Linux/.test(ua) && CHROMIUM_TV.test(ua))) return 'chromium';
   return 'generic';
+}
+
+/** a class only when the User-Agent positively says what the client is (Tizen, Apple, Chromium-family); undefined for anything else, so callers keep their default */
+export function classifyUserAgent(ua: string | undefined): ClientClass | undefined {
+  if (!ua) return undefined;
+  const c = classifyClient(ua);
+  return c === 'generic' ? undefined : c;
+}
+
+/** the class a server decision should use: what the client declared (caps.cls from detectCaps / the native shell, or an explicit clientClass), else what its User-Agent says, else undefined */
+export function resolveClientClass(declared: { caps?: { cls?: ClientClass } | null; clientClass?: ClientClass }, ua: string | undefined): ClientClass | undefined {
+  return declared.caps?.cls ?? declared.clientClass ?? classifyUserAgent(ua);
 }
 
 /**

@@ -14,6 +14,7 @@ import { LoginGuard, Signer, TokenStore, loadSecret, signImageUrls, viaTunnel } 
 import type { Config } from './config';
 import { RecStills } from './recstills';
 import { annotateBlurhash, ImageCache, imageSelfTest, pickFormat, type ImageSelfTest } from './images';
+import { resolveClientClass, type ClientClass } from '../../shared/quality/caps';
 import { ThroughputEstimator } from '../../shared/quality/smartstart';
 import type { PrewarmBody } from '../../shared/api';
 import type { Lane, RemoteCommand } from '../../shared/types';
@@ -744,7 +745,10 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const s = session(req);
     if (tunnel(req) && cfg.tunnelStreaming === 'block')
       throw new HttpError(403, 'Video doesn’t stream through the Cloudflare tunnel (it would ride your home upload and breaks Cloudflare’s terms). Use home Wi-Fi/Ethernet or Tailscale.');
-    return catalog.play(s, req.params.id, req.body ?? {});
+    // the web client sends caps (with cls), not clientClass: derive the class so audio / multi-audio decisions and the [play-audio] log know it
+    const body = req.body ?? {};
+    const clientClass = resolveClientClass(body as { caps?: { cls?: ClientClass }; clientClass?: ClientClass }, req.headers['user-agent']);
+    return catalog.play(s, req.params.id, clientClass && !body.clientClass ? { ...body, clientClass } : body);
   });
   app.get<{ Params: { id: string }; Querystring: { rClient?: string } }>('/api/warm/:id', async (req) => catalog.warmStatus(session(req), req.params.id, req.query.rClient ? Number(req.query.rClient) : undefined));
   // a player that gave up tells the server why (device, address it used, the recovery steps): phones can't show a console

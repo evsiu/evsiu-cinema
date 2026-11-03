@@ -109,7 +109,8 @@ const parseMatrix = (m: string) => {
 
 test('focus in / out: poster scale 1.10 + lift −8 px in 300 ms, tile 1.08, out 200 ms, cubic-bezier(0.2, 0.8, 0.2, 1); shadow with the focus', async ({ page }) => {
   await signIn(page);
-  await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)
+  await page.keyboard.press('ArrowDown'); // Seasons & holidays (Home's first stop under the hero since v39)
+  await page.keyboard.press('ArrowDown'); // brand shelf
   await page.keyboard.press('ArrowDown'); // Up Next (16:9 tiles)
   await expect.poll(async () => parseMatrix((await styleOf(page, '.land-card.is-focused .fx-lift', ['transform']))?.transform ?? ''), { timeout: 3000 }).toEqual({ scale: 1.08, ty: -8 });
   const r = await pace(page, 'focus-move (desktop)', () => page.keyboard.press('ArrowDown'), 450, { budget: false }); // first poster row
@@ -187,9 +188,10 @@ test('full glass: tilt toward the move + parallax art + sheen, relaxing over 600
 
 test('glass-lite (TVs): scale + shadow + sheen only — no tilt, no parallax, no wobble', async ({ page }) => {
   await signIn(page, '?glass=lite');
-  await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown'); // Seasons & holidays (Home's first stop under the hero since v39)
+  await page.keyboard.press('ArrowDown'); // brand shelf
+  await page.keyboard.press('ArrowDown'); // Up Next (16:9)
+  await page.keyboard.press('ArrowDown'); // the first poster row
   await page.keyboard.press('ArrowRight');
   await page.waitForTimeout(1600);
   expect(parseMatrix((await styleOf(page, '.is-focused .fx-lift', ['transform']))!.transform).scale).toBeCloseTo(1.1, 2);
@@ -245,9 +247,10 @@ test.describe('FLIP timing', () => {
   test.describe.configure({ retries: 2 });
   test('FLIP poster → title (400 ms zoom, then fade) and the reverse zoom into the card on Back; page push 400 ms', async ({ page }) => {
     await signIn(page, '?glass=full');
-    await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown'); // Seasons & holidays (Home's first stop under the hero since v39)
+    await page.keyboard.press('ArrowDown'); // brand shelf
+    await page.keyboard.press('ArrowDown'); // Up Next (16:9)
+    await page.keyboard.press('ArrowDown'); // the first poster row
     await page.waitForTimeout(500);
     await expect(page.locator('.poster-card.is-focused, .top10-card.is-focused')).toHaveCount(1);
     await page.keyboard.press('Enter');
