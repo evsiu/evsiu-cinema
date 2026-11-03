@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AdMemory, dueBreak, planBreaks } from '../../shared/ad-breaks';
+import { AdMemory, breakTick, dueBreak, planBreaks } from '../../shared/ad-breaks';
 import { parseSpliceInfo } from '../../server/src/scte35';
 
 /** a time_signal section carrying one segmentation_descriptor (type, optional duration in seconds, delivery_not_restricted flag, optional components) */
@@ -62,5 +62,30 @@ describe('AdMemory', () => {
     const { due } = dueBreak(plan, m.takenFor('ep1'), 603); // the new session starts at 603, inside the 8 s window
     expect(due).toBeUndefined();
     expect(m.takenFor('ep2').size).toBe(0);
+  });
+});
+
+describe('breakTick (poll-to-poll detection)', () => {
+  const plan = [600, 1200];
+  it('fires when the picture plays through a point, even if the poll ran 12 s late', () => {
+    expect(breakTick(plan, new Set(), 599.8, 600.3, 0.5).due).toBe(600);
+    // a 12 s main-thread stall: the playhead moved 12 s in 12 s of wall time, so it was played through, not jumped (old 8 s window dropped it)
+    expect(breakTick(plan, new Set(), 595, 607, 12).due).toBe(600);
+  });
+  it('treats a seek over or just behind a point as taken, not as a break', () => {
+    const jump = breakTick(plan, new Set(), 100, 603, 0.25);
+    expect(jump.due).toBeUndefined();
+    expect(jump.passed).toEqual([600]);
+    expect(breakTick(plan, new Set(), 1500, 300, 0.25).due).toBeUndefined(); // backwards: nothing due
+  });
+  it('a resume (playhead 0 -> 603 in the first poll) does not show the break at 600', () => {
+    const r = breakTick(plan, new Set(), 0, 603, 0.25);
+    expect(r.due).toBeUndefined();
+    expect(r.passed).toEqual([600]);
+  });
+  it('does not repeat a taken point and honours the playback rate', () => {
+    expect(breakTick(plan, new Set([600]), 599, 601, 0.5).due).toBeUndefined();
+    expect(breakTick(plan, new Set(), 598, 603, 0.5, 2).due).toBeUndefined(); // 5 s of picture in 0.5 s of wall time at 2x is a seek
+    expect(breakTick(plan, new Set(), 598, 603, 2.5, 2).due).toBe(600);
   });
 });

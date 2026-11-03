@@ -293,7 +293,7 @@ test.describe('FLIP timing', () => {
   });
 });
 
-test('player: transport fades in/out (300 ms) and hides after 4 s; tab strip slides in (400 ms); toasts rise (300 ms); Preparing ring (600 ms per step)', async ({ page }) => {
+test('player: transport fades in/out (300 ms) and hides after 4 s; tab strip slides in (400 ms); toasts rise (300 ms); Preparing bar (900 ms width)', async ({ page }) => {
   await signIn(page);
   await page.goto('/play/m-glasshouse?restart=1');
   await expect.poll(() => page.evaluate(() => (window as unknown as { __evsiuPlayer?: { video: HTMLVideoElement } }).__evsiuPlayer?.video.currentTime ?? 0), { timeout: 20_000 }).toBeGreaterThan(0.3);
@@ -314,12 +314,14 @@ test('player: transport fades in/out (300 ms) and hides after 4 s; tab strip sli
   const toast = page.locator('.toast').first();
   await expect(toast).toBeVisible();
   expect(await toast.evaluate((el) => [getComputedStyle(el).animationName, getComputedStyle(el).animationDuration])).toEqual(['rise', '0.3s']);
-  // Preparing ring: an On-demand title's pipeline steps advance the Coonley ring (stroke-dasharray, 600 ms)
+  // Preparing screen: an On-demand title's pipeline steps advance the progress bar (width, 900 ms) and the step markers (400 ms).
+  // (The old Coonley ring on this screen was replaced by the bar; the assertion followed the removed `.prepare-ring`.)
   await page.goto('/play/m-tangram?mockSpeed=2'); // On demand: Play goes straight to Preparing
-  await expect(page.locator('.prepare-ring .cr-value').first()).toBeVisible({ timeout: 10_000 });
-  expect(await styleOf(page, '.prepare-ring .cr-value', ['transition-duration', 'transition-property'])).toEqual({ 'transition-duration': '0.6s', 'transition-property': 'stroke-dasharray' });
-  const d0 = await page.locator('.prepare-ring .cr-value').first().evaluate((el) => getComputedStyle(el).strokeDasharray);
-  await expect.poll(() => page.locator('.prepare-ring .cr-value').first().evaluate((el) => getComputedStyle(el).strokeDasharray).catch(() => d0), { timeout: 20_000 }).not.toBe(d0);
+  await expect(page.getByTestId('prepare')).toBeVisible({ timeout: 10_000 });
+  expect(await styleOf(page, '.prepare-bar > span', ['transition-duration', 'transition-property'])).toEqual({ 'transition-duration': '0.9s', 'transition-property': 'width' });
+  expect(await styleOf(page, '.prepare-steps li .step-mark', ['transition-duration'])).toEqual({ 'transition-duration': '0.4s' });
+  const step0 = await page.getByTestId('prepare').getAttribute('data-step');
+  await expect.poll(() => page.getByTestId('prepare').getAttribute('data-step').catch(() => step0), { timeout: 20_000 }).not.toBe(step0);
 });
 
 test('prefers-reduced-motion: focus, sidebar, Ken Burns, page push and FLIP don’t move — opacity changes only', async ({ page }) => {
