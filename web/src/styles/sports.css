@@ -79,7 +79,7 @@
 .seg[data-focused="true"] { outline: 2px solid var(--focus, #fff); outline-offset: 1px; opacity: 1; }
 .sg-days { gap: 4px; }
 .sg-day { min-width: 48px; padding: 4px 8px; border-radius: 14px; }
-@media (max-width: 640px) { .sp-titlebar { padding-inline: 16px; } .sp-tool-label { display: none; } }
+@media (max-width: 640px) { .sp-titlebar { padding-inline: 16px; margin-top: 4.6rem; } .sp-tool-label { display: none; } }
 
 /* ---- game page ---- */
 .game-page { padding: 0 0 80px; }

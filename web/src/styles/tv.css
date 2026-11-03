@@ -30,7 +30,10 @@ html.native-tv .hero-bg,
 html.native-tv .hero-art { filter: none !important; }
 
 /* content scrolling under the top bar fades out behind it instead of showing through */
-html.layout-tv .tabbar-wrap.scrolled { background: linear-gradient(to bottom, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.8) 55%, rgba(0, 0, 0, 0) 100%); }
+/* solid through the logo + nav row (a page heading scrolling up never shows through the fixed logo), fading out below it */
+html.layout-tv .tabbar-wrap.scrolled { background: linear-gradient(to bottom, rgba(0, 0, 0, 0.97) 0%, rgba(0, 0, 0, 0.97) 82%, rgba(0, 0, 0, 0) 100%); }
+/* native scroll-into-view / anchor jumps stop below the fixed bar too (the D-pad scroll in nav/spatial.tsx sets its own offsets) */
+html.layout-tv { scroll-padding-top: calc(var(--tab-h) + 2rem); }
 
 /* the slow Ken Burns zoom on the hero picture repaints a 1080p layer every frame: too much for a Fire Stick, so the picture
    holds still (it still fades in and out and the preview video still plays over it) */
