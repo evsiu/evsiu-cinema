@@ -2,7 +2,7 @@
 # debug + release APKs. Release is signed with the keystore from repository secrets when present, else with the
 # debug key (still installs; see INSTALL-FIRETV.md).
 # Publishing (consumed by the NAS's apk-fetch service, deploy/setup/src/fetch-apk.ts, which verifies SHA256SUMS*):
-#   - every push to main → the rolling prerelease "android-latest" (tag moved to the commit; stable asset names
+#   - every push to main or integration (and a manual run on either) → the rolling prerelease "android-latest" (tag moved to the commit; stable asset names
 #     evsiu-cinema-androidtv.apk, evsiu-cinema-androidtv-debug.apk, SHA256SUMS-android — uploaded last);
 #   - tags v* / android-v* → a versioned release with evsiu-cinema-androidtv-<version>[-debug].apk + SHA256SUMS-android.
 #
@@ -12,7 +12,7 @@ name: Android TV app
 
 on:
   push:
-    branches: [main]
+    branches: [main, integration]
     tags: ["v*", "android-v*"]
     paths:
       - clients/android-tv/**
@@ -129,7 +129,7 @@ jobs:
             clients/android-tv/core/build/reports/tests/
           retention-days: 14
       - name: Rolling prerelease android-latest (main)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/integration')
         working-directory: ${{ github.workspace }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -148,7 +148,7 @@ jobs:
           gh release upload "$tag" rolling/evsiu-cinema-androidtv.apk rolling/evsiu-cinema-androidtv-debug.apk --clobber
           gh release upload "$tag" rolling/SHA256SUMS-android --clobber
       - name: Publish the rolling APK to the dist-apk branch (reachable with plain git)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/integration')
         working-directory: ${{ github.workspace }}/rolling
         env:
           VERSION: ${{ steps.version.outputs.name }}
