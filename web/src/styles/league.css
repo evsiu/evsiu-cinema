@@ -121,3 +121,8 @@ button.lg-pill, .lg-pill[role], .lg-chips .lg-pill { cursor: pointer; }
 .lg-custom-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 var(--gutter, 24px) 12px; padding: 10px 14px; border-radius: 14px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); }
 .lg-custom-panel small { flex: 1 1 100%; opacity: .7; letter-spacing: .04em; }
 .lg-custom-panel .chip.on { background: rgba(255,255,255,.18); }
+/* standings movement on the overview's mini table: a tiny arrow under the rank (colour + shape, never colour alone) */
+.lg-mini-row i { line-height: 1.05; }
+.lg-mini-mv { display: block; font-size: .5rem; font-style: normal; font-weight: 700; opacity: 1; line-height: 1; }
+.lg-mini-mv.up { color: #46d27a; } .lg-mini-mv.down { color: #ff6b6b; }
+html.layout-tv .lg-mini-mv { font-size: .65rem; }
