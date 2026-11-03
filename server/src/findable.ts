@@ -4,6 +4,7 @@
 // Results are cached (found: 24 h, nothing found: 3 h, indexers failing: not cached) and asked at most `concurrency` at a time.
 // When Prowlarr isn't configured or can't be reached the answer is "unknown" and the title is shown (never hide on a failure).
 import type { TitleSummary } from '../../shared/types';
+import { sharedIndexerBudget, type SharedIndexerBudget } from './indexer-budget';
 
 export interface ProwlarrEndpoint {
   url: string;
@@ -51,8 +52,8 @@ const envNum = (k: string, d: number) => (Number(process.env[k]) > 0 ? Number(pr
 export class Findable {
   private cache = new Map<string, { at: number; ok: boolean }>();
   private indexers: { at: number; enabled: number; ask: number[]; known: boolean } | undefined;
-  /** search calls made in the last 24 h (the daily budget keeps this off the indexers' API limits) */
-  private spent: number[] = [];
+  /** every search is paid from the shared indexer budget (indexer-budget.ts): findable is its lowest priority, keeps 30 % in reserve and yields to anything a person is waiting for */
+  private budget: SharedIndexerBudget;
   private inflight = new Map<string, Promise<boolean | undefined>>();
   private active = 0;
   private waiting: (() => void)[] = [];
@@ -64,14 +65,13 @@ export class Findable {
   private turn: Promise<void> = Promise.resolve();
   private queued = 0;
 
-  constructor(private cfg: ProwlarrEndpoint | undefined, private fetchImpl: Fetch = fetch, private concurrency = 8, private now: () => number = Date.now, private store?: FindableStore) {
+  constructor(private cfg: ProwlarrEndpoint | undefined, private fetchImpl: Fetch = fetch, private concurrency = 8, private now: () => number = Date.now, private store?: FindableStore, budget?: SharedIndexerBudget) {
+    this.budget = budget ?? sharedIndexerBudget();
     for (const r of store?.load() ?? []) {
-      // the daily search allowance survives a restart / deploy (it used to reset, and a day of deploys spent it several times over)
-      if (r.key.startsWith('~spent:')) {
-        if (this.now() - r.at < 86_400_000) this.spent.push(r.at);
-      } else if (this.now() - r.at < (r.value === '1' ? FOUND_MS : MISSING_MS)) this.cache.set(r.key, { at: r.at, ok: r.value === '1' });
+      // spends recorded by older versions in this store still count against today's shared budget (once: seeded by key)
+      if (r.key.startsWith('~spent:')) this.budget.seed(r.key, 'findable', r.at);
+      else if (this.now() - r.at < (r.value === '1' ? FOUND_MS : MISSING_MS)) this.cache.set(r.key, { at: r.at, ok: r.value === '1' });
     }
-    this.spent.sort((a, b) => a - b);
   }
 
   /**
@@ -95,7 +95,9 @@ export class Findable {
         for (const x of Array.isArray(rows) ? rows : []) if (typeof x.indexerId === 'number' && x.disabledTill && Date.parse(x.disabledTill) > this.now()) down.add(x.indexerId);
       } catch { /* status unknown: ask anyway */ }
       const usable = on.filter((i) => typeof i.id === 'number' && !down.has(i.id));
-      const pool = usable.some((i) => i.protocol === 'torrent') ? usable.filter((i) => i.protocol === 'torrent') : usable;
+      // torrent (public, quota-free) indexers only. With none, a Usenet indexer is asked ONLY under the shared budget's limits and only
+      // unless FINDABLE_USENET=off (a paid API key: NZBgeek was disabled after 2044 searches in 8 hours)
+      const pool = usable.some((i) => i.protocol === 'torrent') ? usable.filter((i) => i.protocol === 'torrent') : (process.env.FINDABLE_USENET ?? 'on').toLowerCase() === 'off' ? [] : usable;
       this.usenetOnly = pool.length > 0 && pool.every((i) => i.protocol !== 'torrent');
       const ask = pool
         .sort((a, b) => Number(PREFERRED.test(b.name ?? '')) - Number(PREFERRED.test(a.name ?? '')) || (a.priority ?? 25) - (b.priority ?? 25) || a.id! - b.id!)
@@ -108,15 +110,17 @@ export class Findable {
   }
 
   /** daily search budget (FINDABLE_DAILY, default 400; 400 when only Usenet indexers exist — measured 2026-10-31: ~330 searches in an hour did not trip NZBgeek): beyond it a title is shown rather than asked about */
+  private cap(): number {
+    return this.usenetOnly ? envNum('FINDABLE_DAILY_USENET', 250) : envNum('FINDABLE_DAILY', 400);
+  }
   private budgetLeft(): boolean {
-    const cut = this.now() - 86_400_000;
-    while (this.spent.length && this.spent[0]! < cut) this.spent.shift();
-    return this.spent.length < (this.usenetOnly ? envNum('FINDABLE_DAILY_USENET', 250) : envNum('FINDABLE_DAILY', 400));
+    return this.budget.peek('findable', 1, { cap: this.cap(), at: this.now() }).ok;
   }
 
   /** a real fetch (request / Get / next episode) is running: stay out of the indexers' way for `ms` */
   hold(ms = 120_000): void {
     this.holdUntil = Math.max(this.holdUntil, this.now() + ms);
+    this.budget.noteUserActivity(ms, this.now());
   }
 
   /** what the cache holds, for the logs and the admin view */
@@ -171,8 +175,8 @@ export class Findable {
       }
       // every indexer that was asked is backed off or disabled: asking Prowlarr with no indexer ids would search ALL of them
       if (this.indexers && this.indexers.enabled > 0 && this.indexers.ask.length === 0 && this.indexers.known) return undefined;
-      this.spent.push(this.now());
-      this.store?.save(`~spent:${this.now()}:${Math.random().toString(36).slice(2, 8)}`, '0', this.now());
+      // the real spend: refused (and the title shown) when the shared budget is short, below its 30 % reserve, or a person is waiting
+      if (!this.budget.take('findable', 1, { cap: this.cap(), at: this.now() }).ok) return undefined;
       const qs = new URLSearchParams({ query: t.kind === 'movie' && t.year ? `${searchName(t.title)} ${t.year}` : searchName(t.title), type: t.kind === 'movie' ? 'movie' : 'tvsearch', categories: t.kind === 'movie' ? '2000' : '5000', limit: '60' });
       for (const id of this.indexers?.ask ?? []) qs.append('indexerIds', String(id));
       const r = await this.fetchImpl(`${this.cfg!.url}/api/v1/search?${qs}`, { headers: { 'X-Api-Key': this.cfg!.apiKey, accept: 'application/json' }, signal: AbortSignal.timeout(15_000) });

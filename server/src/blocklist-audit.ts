@@ -26,6 +26,7 @@
 // passwords, viruses, executables, samples. A manual failure our healer made for a TIMEOUT is re-verifiable (heal notes, see HealNoteStore).
 import { arrCall, envMode, envNumber } from './arrhttp';
 import type { ArrEndpoint } from './arrstatus';
+import { sharedIndexerBudget, type SharedIndexerBudget } from './indexer-budget';
 
 export interface BlocklistArr {
   name: string;
@@ -117,6 +118,10 @@ export interface RetryRecord {
   unknownN?: number;
   aliveN?: number;
   aliveAt?: number;
+  /** lifetime count of "verified alive → un-blocklisted" for this release (the 24 h window above forgets; this does not) */
+  aliveTotal?: number;
+  /** verified alive by the provider, yet it failed AltMount's import again after being un-blocklisted twice: stays blocklisted for good, never probed again */
+  unimportable?: boolean;
 }
 
 /** what OUR healer recorded when it marked a release failed (kv, keyed by release title) */
@@ -131,7 +136,12 @@ export interface HealNoteStore {
   put(title: string, note: HealNote): void;
 }
 export const noteKey = (title: string): string => title.trim().toLowerCase().slice(0, 300);
-export const classifyHealReason = (reason: string): HealNote['kind'] => (/time(?:d)?[ -]?out|\(x\d+\)|too slow/i.test(reason) ? 'timeout' : 'corrupt');
+/**
+ * A reason that says the MOUNT or the provider failed (errno-style, a missing symlink target, a stale FUSE mount) is no evidence about
+ * the release: re-verifiable like a timeout, never a permanent hard-fact entry the prober would skip.
+ */
+export const MOUNT_FAULT_RX = /ENOTCONN|EIO\b|ENOENT|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ESTALE|EHOSTDOWN|EHOSTUNREACH|ENOTDIR|EACCES|target missing|transport endpoint|\bstale\b|input\/output error|no such file|not connected|\bmount\b/i;
+export const classifyHealReason = (reason: string): HealNote['kind'] => (/time(?:d)?[ -]?out|\(x\d+\)|too slow/i.test(reason) || MOUNT_FAULT_RX.test(reason) ? 'timeout' : 'corrupt');
 export class MemoryHealNotes implements HealNoteStore {
   readonly m = new Map<string, HealNote>();
   get(t: string): HealNote | undefined {
@@ -241,7 +251,7 @@ export interface ArticleProber {
   probe(entry: BlocklistEntry, arr: BlocklistArr): Promise<ProbeResult | null>;
 }
 
-export type RetryOutcome = 'retried' | 'dry' | 'dead' | 'alive' | 'alive-loop' | 'unknown' | 'not-wanted' | 'search-failed' | 'error';
+export type RetryOutcome = 'retried' | 'dry' | 'dead' | 'alive' | 'alive-loop' | 'alive-unimportable' | 'unknown' | 'not-wanted' | 'search-failed' | 'error';
 
 export interface RetryResult {
   app: string;
@@ -272,6 +282,8 @@ export interface BlocklistAuditDeps {
     movie(tmdbId: number): Promise<string>;
     episodes(seriesId: number, episodeIds: number[]): Promise<string>;
   };
+  /** the shared indexer budget (default: the process-wide one); the audit's own direct search fallback is paid from it */
+  budget?: SharedIndexerBudget;
   audit?: { add(e: { actor?: string; actorName?: string; action: string; target?: string; ok?: boolean; detail?: Record<string, unknown> }): void };
   log?: (msg: string, detail?: Record<string, unknown>) => void;
   now?: () => number;
@@ -285,7 +297,7 @@ export class BlocklistAuditor {
   private lastNudge = 0;
   last: BlocklistSweep | null = null;
   /** lifetime counters (this process) */
-  counters = { sweeps: 0, retried: 0, dead: 0, alive: 0, unknown: 0, notWanted: 0, errors: 0 };
+  counters = { sweeps: 0, retried: 0, dead: 0, alive: 0, unknown: 0, notWanted: 0, errors: 0, unimportable: 0 };
   private now: () => number;
   private fetchImpl: typeof fetch;
 
@@ -370,6 +382,12 @@ export class BlocklistAuditor {
     }
     // the Researcher spaces its own searches 10 minutes apart; one un-blocklist is already rate limited, so ask the arr directly when it declined
     if (outcome === 'off' || outcome === 'error' || outcome === 'rate-limited' || outcome === 'unknown') {
+      // this direct search bypasses the Researcher's own spacing, so it must be paid from the shared indexer budget
+      const t = (this.d.budget ?? sharedIndexerBudget()).take('audit');
+      if (!t.ok) {
+        this.d.log?.('blocklist audit: search deferred, the indexer budget is spent', { reason: t.reason });
+        return 'budget-deferred';
+      }
       await arrCall(this.fetchImpl, a.e, 'POST', '/api/v3/command', {}, a.kind === 'radarr' ? { name: 'MoviesSearch', movieIds: w.ids } : { name: 'EpisodeSearch', episodeIds: w.ids });
       outcome = 'searched';
     }
@@ -394,15 +412,25 @@ export class BlocklistAuditor {
         if (!Number.isFinite(t) || t0 - t < this.cfg.cooldownMs) return false;
         if (!classifyEntry(e, this.cfg, this.d.notes).verify) return false;
         const rec = this.d.store.get(this.verifyKey(e));
-        return !(rec?.until && rec.until > t0);
+        return !(rec?.unimportable || (rec?.until && rec.until > t0));
       })
       .sort((x, y) => Date.parse(y.date ?? '') - Date.parse(x.date ?? ''));
     for (const e of due) {
       if (this.probesThisSweep >= this.cfg.verifyPerSweep) break;
-      this.probesThisSweep++;
-      res.candidates++;
       const key = this.verifyKey(e);
       const rec = this.d.store.get(key);
+      if (rec?.unimportable) continue; // final: verified alive, still unimportable. Never probed again.
+      if ((rec?.aliveTotal ?? 0) >= 2) {
+        // verified alive and un-blocklisted twice, and it is back on the blocklist: the articles are fine but AltMount cannot import it.
+        // A third grab buys nothing — keep it blocklisted for good, with no probe (no indexer request, no provider load)
+        const now = this.now();
+        this.d.store.put(key, { ...rec, n: rec?.n ?? 0, at: now, final: true, unimportable: true, verdict: 'alive', until: Number.MAX_SAFE_INTEGER, reason: 'verified-alive-but-unimportable' });
+        this.counters.unimportable++;
+        res.results.push(this.record(a, e, 'alive-unimportable', { reason: `verified alive ${rec?.aliveTotal} times, failed to import each time: kept blocklisted, never re-probed` }, 'blocklist.verified-alive-unimportable'));
+        continue;
+      }
+      this.probesThisSweep++;
+      res.candidates++;
       let p: ProbeResult | null = null;
       try {
         p = await prober.probe(e, a);
@@ -432,13 +460,13 @@ export class BlocklistAuditor {
           continue;
         }
         if (this.cfg.mode === 'dry') {
-          this.d.store.put(key, { n: rec?.n ?? 0, at: now, verdict: 'alive', until: now + 6 * 3_600_000, reason: 'dry-run seen' });
+          this.d.store.put(key, { ...rec, n: rec?.n ?? 0, at: now, verdict: 'alive', until: now + 6 * 3_600_000, reason: 'dry-run seen' });
           res.results.push(this.record(a, e, 'dry', { ...facts, dry: true }, 'blocklist.verified-alive'));
           continue;
         }
         await arrCall(this.fetchImpl, a.e, 'DELETE', `/api/v3/blocklist/${e.id}`);
         const fresh = rec?.aliveAt && now - rec.aliveAt < 86_400_000;
-        this.d.store.put(key, { n: rec?.n ?? 0, at: now, verdict: 'alive', aliveN: (fresh ? (rec?.aliveN ?? 0) : 0) + 1, aliveAt: fresh ? rec?.aliveAt : now, reason: p.reason });
+        this.d.store.put(key, { n: rec?.n ?? 0, at: now, verdict: 'alive', aliveN: (fresh ? (rec?.aliveN ?? 0) : 0) + 1, aliveAt: fresh ? rec?.aliveAt : now, aliveTotal: (rec?.aliveTotal ?? 0) + 1, reason: p.reason });
         this.counters.alive++;
         let searched = 'not-wanted';
         try {

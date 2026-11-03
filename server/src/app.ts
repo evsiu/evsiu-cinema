@@ -36,6 +36,8 @@ import { registerDownloads } from './downloads';
 import { registerRound8, type Round8 } from './routes8';
 import { AltMountDetector, altMountConfigFromEnv } from './degraded';
 import { Healer, healerConfigFromEnv } from './healer';
+import { sharedIndexerBudget } from './indexer-budget';
+import { MountGuard, mountRootsFromEnv } from './mount-guard';
 import { IndexerKeeper, keeperConfigFromEnv } from './indexer-keeper';
 import { BlocklistAuditor, blocklistRetryConfigFromEnv, kvHealNotes, kvRetryStore } from './blocklist-audit';
 import { NntpClient, nntpConfigFromEnv } from './nntp';
@@ -835,6 +837,25 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const j = jan;
     if (process.env.NODE_ENV !== 'test') app.addHook('onReady', async () => j.start());
     app.addHook('onClose', async () => j.stop());
+    // one rolling-24h indexer budget for every spender (indexer-budget.ts), persisted in the state DB
+    sharedIndexerBudget().attach({ load: () => cat.state.kvAll('indexer-budget'), save: (k, v, at) => cat.state.kvPut('indexer-budget', k, v, at), prune: (before) => void cat.state.kvPrune('indexer-budget', before) });
+    // mount sentinel: nothing is healed, demoted or blocklisted while the rclone mount is stale or gone (mount-guard.ts)
+    const mountGuard = new MountGuard({
+      roots: mountRootsFromEnv(),
+      persist: {
+        load: () => {
+          try {
+            const r = cat.state.kvAll('mount-guard').find((x) => x.key === 'good');
+            return r ? (JSON.parse(r.value) as string[]) : [];
+          } catch {
+            return [];
+          }
+        },
+        save: (paths) => cat.state.kvPut('mount-guard', 'good', JSON.stringify(paths)),
+      },
+      log: (msg, detail) => app.log.warn(detail ?? {}, msg),
+    });
+    const mountOk = async () => (await mountGuard.check()).ok;
     const healNotes = kvHealNotes({ all: () => (cat.state.kvPrune('heal-notes', Date.now() - 90 * 86_400_000), cat.state.kvAll('heal-notes')), put: (k, v, at) => cat.state.kvPut('heal-notes', k, v, at) });
     // library healer: finds files Usenet took down after import, blocklists the release, removes the dead file, searches again
     const healer = new Healer(healerConfigFromEnv(), {
@@ -844,6 +865,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       degraded: new AltMountDetector(altMountConfigFromEnv(), fetchImpl, Date.now, undefined, (msg, detail) => app.log.info(detail ?? {}, msg)),
       refreshLibrary: (kind) => cat.jf.refreshLibraries(kind),
       notes: healNotes,
+      mount: mountGuard,
       afterHeal: (keys) => cat.afterLibraryRemoval(keys),
       audit: cat.state.audit,
       log: (msg, detail) => app.log.info(detail ?? {}, msg),
@@ -890,6 +912,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       onResult: (f, r) => proven?.onVerified(f, r),
       isProven: (f) => !!proven?.isProvenFile(f as Parameters<ProvenStore['isProvenFile']>[0]),
       listFiles: () => healer.files(),
+      mountOk,
       heal: async (f, reason) => {
         await healer.heal(f, reason);
         void cat.jf.refreshLibraries(f.kind === 'radarr' ? 'movie' : 'tv').catch(() => undefined);
@@ -912,6 +935,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       kv: { load: () => (st.kvPrune('proven', Date.now() - 365 * 86_400_000), st.kvAll('proven')), save: (k, v, at) => st.kvPut('proven', k, v, at) },
       listFiles: () => healer.files(),
       decodeCheck: async (f) => {
+        if (!(await mountOk())) return 'unknown'; // a dead mount proves nothing about the file
         const r = await verifier.verifyFile(f);
         if (r.status === 'fail' || r.status === 'malware') return 'bad';
         // a pass that only failed open (timeouts, unreadable) confirms nothing
@@ -919,6 +943,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       },
       nntpVerdict: nntpProber
         ? async (f) => {
+            if (!(await mountOk())) return 'unknown';
             const g = await healer.grabbedEntry(f);
             const inst = arrs.find((a) => a.name === f.app);
             if (!g || !inst) return 'unknown';

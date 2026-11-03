@@ -163,7 +163,7 @@ describe('pipeline simulation (VERIFY_MODE=on)', () => {
     expect(st.imports.fastFail).toBeGreaterThanOrEqual(3);
     expect(st.imports.fastFailRate).toBeGreaterThan(0);
     expect(st.imports.medianGrabToReadySec).toBe(60);
-    expect(st.blocklist.retried).toBe(4); // R-transient once, R-flaky until the alive-loop guard (3 in a day) leaves it for a human
+    expect(st.blocklist.retried).toBe(3); // R-transient once, R-flaky twice: its second alive-then-failed is final (verified-alive-but-unimportable, never probed again)
     expect(st.blocklist.deadAfterProbe).toBe(1);
     expect(st.verify.audit.malwareSuspect).toBe(2);
     expect(st.verify.pass).toBeGreaterThanOrEqual(2);

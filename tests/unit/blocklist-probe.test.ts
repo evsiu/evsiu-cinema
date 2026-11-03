@@ -173,7 +173,7 @@ class World {
     this.client = new NntpClient(this.srv.cfg({ retries: 1, ...nntpOver }), { sleep: async () => undefined, log: (m, d) => this.logs.push(`${m} ${JSON.stringify(d ?? {})}`) });
     this.arr.episodes.set(11, { id: 11, seriesId: 1, seasonNumber: 1, episodeNumber: 11, monitored: true, hasFile: false, runtime: 22 });
     this.arr.movies.set(7, { id: 7, tmdbId: 700, monitored: true, hasFile: false });
-    const prober = new NntpArticleProber({ src: this.client, fetchImpl: this.fetchImpl, prowlarr: { url: PROWLARR, apiKey: PKEY }, log: (m, d) => this.logs.push(`${m} ${JSON.stringify(d ?? {})}`) });
+    const prober = new NntpArticleProber({ src: this.client, fetchImpl: this.fetchImpl, prowlarr: { url: PROWLARR, apiKey: PKEY }, now: () => this.now, log: (m, d) => this.logs.push(`${m} ${JSON.stringify(d ?? {})}`) });
     const inst: BlocklistArr[] = [{ name: 'sonarr', kind: 'sonarr', e: { url: 'http://s', apiKey: 'sonarr-secret' } }, { name: 'radarr', kind: 'radarr', e: { url: 'http://r', apiKey: 'radarr-secret' } }];
     this.auditor = new BlocklistAuditor({ ...blocklistRetryConfigFromEnv({}), ...over }, {
       instances: inst.filter((i) => !this.only || i.kind === this.only), store: this.store, fetchImpl: this.fetchImpl, now: () => this.now, prober, notes: this.notes,
@@ -202,7 +202,7 @@ class World {
     await this.client.close();
     await this.srv.stop();
   }
-  statCount = () => this.srv.commands.filter((c) => c.startsWith('STAT')).length;
+  statCount = () => this.srv.commands.filter((c) => c.startsWith('STAT') && !c.includes('evsiu-precheck')).length; // (the provider precheck's STAT is not an article check)
 }
 const MKV: SegSpec[] = [{ name: 'a.mkv', segments: 60 }, { name: 'a.par2', segments: 2 }];
 
@@ -258,7 +258,7 @@ describe('the policy end to end (BlocklistAuditor + NntpArticleProber)', () => {
     expect(r.results[0].outcome).toBe('unknown');
     expect(w.arr.blocklist).toHaveLength(1);
     expect(w.arr.calls.some((c) => c.startsWith('DELETE'))).toBe(false);
-    expect(w.srv.commands.length).toBe(0); // never reached the provider
+    expect(w.srv.commands.filter((c) => /^(STAT|BODY)/.test(c) && !c.includes('evsiu-precheck')).length).toBe(0); // no article was checked (only the provider precheck ran)
     const searches = w.seen.length;
     await w.auditor.sweep();
     expect(w.seen.length).toBe(searches); // inside the back-off window
