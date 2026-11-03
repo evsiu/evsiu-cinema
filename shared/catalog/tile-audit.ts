@@ -9,7 +9,7 @@
 //   · poster    a TMDB poster is a signed /api/img?src=tmdb:<size>:/<file> URL; a procedural placeholder means TMDB had no poster
 //               and the tile is a blank card; a poster URL of the wrong shape (a backdrop path, a logo) is flagged too;
 //   · repeats   one TMDB id twice in a row, and one title + year behind two different ids (a duplicated listing).
-import { sameTitle } from './netflix';
+import { looseTitle } from './netflix';
 import type { ImageRef, TitleSummary } from '../types';
 
 export interface TileExpect {
@@ -52,7 +52,7 @@ export function auditTile(t: TileTitle, want?: TileExpect): string[] {
   else if (!/^w(185|342|500|780)$|^original$|^h632$/.test(poster.size)) out.push(`poster size ${poster.size} is not a poster size`);
   if (want) {
     if (want.kind !== t.kind) out.push(`expected a ${want.kind}, got a ${t.kind}`);
-    if (!sameTitle(t.title, want.title) && !(t.originalTitle && sameTitle(t.originalTitle, want.title))) out.push(`expected "${want.title}", got "${t.title}"`);
+    if (!looseTitle(t.title, want.title) && !(t.originalTitle && looseTitle(t.originalTitle, want.title))) out.push(`expected "${want.title}", got "${t.title}"`);
     if (want.year !== undefined) {
       if (!t.year) out.push(`no year (expected ${want.year})`);
       else if (Math.abs(t.year - want.year) > 1) out.push(`expected ${want.year}, got ${t.year}`);
@@ -94,7 +94,7 @@ export function auditCurated(refs: readonly (readonly ['m' | 's', string, number
   const used = new Set<number>();
   for (const [k, title, year] of refs) {
     const kind = k === 'm' ? 'movie' : 'show';
-    const idx = tiles.findIndex((t, i) => !used.has(i) && t.kind === kind && sameTitle(t.title, title));
+    const idx = tiles.findIndex((t, i) => !used.has(i) && t.kind === kind && looseTitle(t.title, title));
     if (idx < 0) {
       missing.push(`${title} (${year})`);
       continue;

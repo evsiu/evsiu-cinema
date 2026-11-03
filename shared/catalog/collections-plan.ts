@@ -1,6 +1,7 @@
 // Builds one collection's row from its recipe (shared/catalog/collections.ts) against any CollectionBackend — the
 // BFF's (Seerr: discover + /search/keyword + /search/company + seed details + /collection/{id}) or the demo's bundled
 // snapshot (`curated`). Pure apart from the backend calls; tested in tests/unit/collections.test.ts.
+import { normTitle } from './netflix';
 import { fuse, type Candidate, type MediaKind, type SourceList } from './merge';
 import { kidsCertOk, limiter, type CatalogBackend, type DiscoverQuery, type PageRow } from './plan';
 import { FLOORS, WEIGHTS } from './services';
@@ -42,6 +43,37 @@ export interface CollectionPlanOptions {
 /** a collection with fewer exact matches than this is topped up with same-genre, well-rated titles (never beyond it) */
 const TOP_UP_BELOW = 24;
 const exactCount = (lists: { items: { key: string }[] }[]): number => new Set(lists.flatMap((l) => l.items.map((c) => c.key))).size;
+
+/** the year of a candidate's release / first-air date ('' when undated) */
+const yearKey = (c: Candidate): string => (c.date ?? '').slice(0, 4);
+
+/**
+ * One title once per row: regional duplicates (two TMDB ids for the same title, year and kind — "Big Brother" US vs another region's) collapse to the
+ * best record: the most votes, then a poster, then the lower id. Undated titles are never merged (nothing says they are the same). Order is kept
+ * (the survivor takes the place of the first copy).
+ */
+export function dedupeSameTitle<T extends Candidate>(items: T[]): T[] {
+  const best = new Map<string, T>();
+  const better = (a: T, b: T) => (b.voteCount ?? 0) - (a.voteCount ?? 0) > 0 || ((b.voteCount ?? 0) === (a.voteCount ?? 0) && (b.hasPoster ? 1 : 0) - (a.hasPoster ? 1 : 0) > 0);
+  const keyOf = (c: T) => (yearKey(c) && normTitle(c.title) ? `${c.kind}|${normTitle(c.title)}|${yearKey(c)}` : '');
+  for (const c of items) {
+    const k = keyOf(c);
+    if (!k) continue;
+    const cur = best.get(k);
+    if (!cur || better(cur, c)) best.set(k, c);
+  }
+  const out: T[] = [];
+  const placed = new Set<string>();
+  for (const c of items) {
+    const k = keyOf(c);
+    if (!k) out.push(c);
+    else if (!placed.has(k)) {
+      placed.add(k);
+      out.push(best.get(k)!);
+    }
+  }
+  return out;
+}
 
 /** resolve `a|b` alias entries: the first alias that resolves, per entry */
 async function resolveAll(entries: string[] | undefined, fn: ((n: string) => Promise<number | null>) | undefined): Promise<number[] | null> {
@@ -218,6 +250,10 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
     lists.filter((l) => l.source === 'titles').forEach((l) => l.items.forEach((c, i) => order.set(c.key, i)));
     items = items.slice().sort((a, b2) => (order.get(a.key) ?? 999) - (order.get(b2.key) ?? 999));
   }
+  items = dedupeSameTitle(items);
+  // a studio / brand row ends with announced and untitled films that have no poster yet: a blank card. A released title stays; an unreleased one
+  // stays only with a poster (shown greyed, as before)
+  if (def.group === 'studios') items = items.filter((c) => c.hasPoster || released(c));
   items = items.slice(0, limit);
   if (items.length < 4) return null;
   return { id: collectionRowId(def.id), title: def.title, layout: 'poster', items, note: def.subtitle };

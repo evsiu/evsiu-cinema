@@ -49,7 +49,8 @@ export interface Seed {
   take: 'collection' | 'network';
 }
 
-export type TitleRef = readonly [kind: 'm' | 's', title: string, year: number];
+/** [kind, title, year, tmdbId?]: the optional TMDB id pins a title the name search cannot tell apart (it is fetched by id, never searched) */
+export type TitleRef = readonly [kind: 'm' | 's', title: string, year: number, tmdbId?: number];
 
 export interface CollectionSource {
   /** offered for films (with this part of the recipe); absent = not for films */
