@@ -4,7 +4,7 @@ import { AdBreak } from './AdBreak';
 import { bestAudio, type AudioRendition } from './audioPick';
 import { cueFromTags } from './ads';
 import { AdSampler, loadGeo, saveGeo, type AdGeo } from './adCover';
-import { AdMemory, dueBreak, liveBreakDue, planBreaks, suggestEveryMin } from '../../../shared/ad-breaks';
+import { AdMemory, breakTick, liveBreakDue, planBreaks, suggestEveryMin } from '../../../shared/ad-breaks';
 import { effectivePrefs, ORIGINAL_AUDIO, withTitlePref } from '../../../shared/title-prefs';
 import { lang2, lang3 } from '../../../shared/quality/audio';
 import type Hls from 'hls.js';
@@ -40,6 +40,9 @@ import { clampVol, rampVolume, VolumeControl, volumeSliderAllowed } from '../com
 import { playerGain } from '../components/previewGain';
 import { load, save } from '../data/store';
 import { reauth } from '../app/reauth';
+import { crumb, sendClientLog } from '../app/crumbs';
+import { liveResumeTarget, pauseNote, pauseTimeLeft } from './liveTimeshift';
+import { QualityGovernor, levelLabel } from './qualityGovernor';
 import { nextPrewarmDue } from '../../../shared/prewarm';
 
 // consecutive autoplayed episodes, for "Still watching?"
@@ -54,9 +57,8 @@ const mmss = (sec: number) => formatClock(Math.max(0, Math.round(sec)));
 
 /** best-effort breadcrumb to the BFF log (why a player is reconnecting): never throws, never blocks playback */
 function breadcrumb(what: string, detail: Record<string, unknown>): void {
-  try {
-    void fetch('/api/client-log', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'include', body: JSON.stringify({ what, ...detail, ua: navigator.userAgent.slice(0, 120) }) }).catch(() => undefined);
-  } catch { /* ignore */ }
+  crumb('p:' + what, detail.details ?? detail.code ?? detail.t); // ring entry + the post carries the recent trail (app/crumbs.ts)
+  sendClientLog(what, detail);
 }
 
 export default function PlayerPage() {
@@ -87,12 +89,7 @@ export default function PlayerPage() {
     const t = setTimeout(() => {
       const rec = ((w.__evsiuRecovery as { log?: RecoveryLogEntry[] } | undefined)?.log ?? []).slice(-20);
       const v = document.querySelector('video');
-      void fetch('/api/client-log', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ error, id, page: location.host, online: navigator.onLine, mediaError: v?.error ? { code: v.error.code, message: v.error.message } : null, rec }),
-      }).catch(() => undefined);
+      sendClientLog('player-gave-up', { error, id, page: location.host, online: navigator.onLine, mediaError: v?.error ? { code: v.error.code, message: v.error.message } : null, rec });
     }, 1500); // after the "why" sentence (diagnoseStream) has been appended
     return () => clearTimeout(t);
   }, [phase, error]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -824,6 +821,70 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     };
   }, [session, useAvPlay]);
 
+  // ---- live pause: timeupdate stops while paused, so the window the relay still serves is re-read every second and the viewer is told
+  //      how long this spot stays resumable (honest, not a silent jump to live later) ----
+  const [pauseLeft, setPauseLeft] = useState<number | null>(null);
+  useEffect(() => {
+    if (!session.live || playing) { setPauseLeft(null); return; }
+    const id = setInterval(() => {
+      const v = video.current;
+      if (!v || !v.paused || !v.seekable.length) return;
+      const sk = { a: v.seekable.start(0), b: v.seekable.end(v.seekable.length - 1) };
+      const buf: { a: number; b: number }[] = [];
+      for (let i = 0; i < v.buffered.length; i++) buf.push({ a: v.buffered.start(i), b: v.buffered.end(i) });
+      setWin((p) => (p && Math.abs(p.a - sk.a) < 0.5 && Math.abs(p.b - sk.b) < 0.5 ? p : sk));
+      setPauseLeft(pauseTimeLeft(v.currentTime, sk, buf));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [session.live, playing]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- live adaptive quality: hls.js ABR follows bandwidth; this follows what the viewer gets. Two rebuffers within 45 s cap the
+  //      rendition one level lower (a TV that cannot decode the top one downloads fine and ABR never notices), a long clean stretch tries
+  //      one level up again. Says so (toast); with a single rendition there is nothing to lower and it stays silent. ----
+  useEffect(() => {
+    const v = video.current;
+    if (!v || !session.live || useAvPlay) return;
+    const gov = new QualityGovernor();
+    let waitTimer: ReturnType<typeof setTimeout> | undefined;
+    const lv = () => hls.current as unknown as { levels?: { height?: number; width?: number }[]; currentLevel: number; loadLevel: number; autoLevelCapping: number; nextLevel: number } | null;
+    const apply = (c: { dir: 'down' | 'up'; cap: number; level: number } | null) => {
+      const h = lv();
+      if (!c || !h) return;
+      h.autoLevelCapping = c.cap;
+      if (c.dir === 'down') h.nextLevel = c.level; // switch at the next segment, no flush
+      const label = levelLabel(h.levels?.[c.level]);
+      crumb('q:' + c.dir, label ?? c.level);
+      toast(c.dir === 'down' ? `Picture lowered${label ? ` to ${label}` : ''} to keep the channel playing` : `Trying a sharper picture${label ? ` (${label})` : ''} again`, 'ok');
+    };
+    const onWaiting = () => {
+      if (!started.current || v.paused || v.seeking) return;
+      clearTimeout(waitTimer);
+      waitTimer = setTimeout(() => {
+        if (v.paused || v.seeking || v.readyState >= 3) return;
+        const h = lv();
+        const n = h?.levels?.length ?? 0;
+        if (n < 2) { crumb('q:single-level'); return; }
+        apply(gov.stall(Date.now(), h!.loadLevel >= 0 ? h!.loadLevel : h!.currentLevel, n));
+      }, 1500);
+    };
+    const onOk = () => clearTimeout(waitTimer);
+    v.addEventListener('waiting', onWaiting);
+    v.addEventListener('playing', onOk);
+    v.addEventListener('pause', onOk);
+    const tick = setInterval(() => {
+      const h = lv();
+      if (!h || v.paused || v.readyState < 3 || !started.current) return;
+      apply(gov.healthy(Date.now(), h.levels?.length ?? 0));
+    }, 5000);
+    return () => {
+      clearTimeout(waitTimer);
+      clearInterval(tick);
+      v.removeEventListener('waiting', onWaiting);
+      v.removeEventListener('playing', onOk);
+      v.removeEventListener('pause', onOk);
+    };
+  }, [session, useAvPlay]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // ---- stall watchdog + "healthy again": no progress for stallMs while playing → recover; healthyMs of good
   //      playback → reset the counters and drop the Reconnecting toast ----
   const progressAt = useRef(Date.now());
@@ -1536,11 +1597,15 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const sampler = useRef<AdSampler | null>(null);
   const [adGeo, setAdGeo] = useState<AdGeo | null>(null);
   const adsOn = !!settings.ads && !session.preview;
+  // fetch the ad list ahead of the first break, so a break (a live CUE-OUT above all) never waits on a cold /api/ads
+  useEffect(() => { if (adsOn && !adList.current) void source.getAds().then((l) => { if (!adList.current) adList.current = l; }).catch(() => undefined); }, [adsOn]); // eslint-disable-line react-hooks/exhaustive-deps
   setAdsNeedHlsJs(adsOn && !!settings.adsOverLive && !!session.live);
-  const startBreak = async (kind: Brk['kind'], count: number) => {
+  /** `wanted`: still true when the (possibly slow, cold) ad list arrives; a channel break whose CUE-IN came meanwhile must not start late and run on to the length timer */
+  const startBreak = async (kind: Brk['kind'], count: number, wanted?: () => boolean) => {
     if (adBreakRef.current) return;
     if (!adList.current) adList.current = await source.getAds().catch(() => []);
     if (!adList.current.length || !mounted.current || adBreakRef.current) return;
+    if (wanted && !wanted()) return;
     const v = video.current;
     adBreakRef.current = true;
     setAdStop(false);
@@ -1623,19 +1688,30 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   useEffect(() => {
     if (!adsOn || everyMinutes <= 0) return;
     lastBreakAt.current = Date.now();
+    // the playhead of the previous poll: a point is due when the picture PLAYED THROUGH it (even if this poll ran late), and counts as
+    // taken when the playhead jumped over it (seek, resume, new session) — shared/ad-breaks.ts breakTick
+    let prevT = video.current?.currentTime ?? 0;
+    let prevWall = performance.now();
     const id = setInterval(() => {
+      const wall = performance.now();
+      const el = video.current;
+      const nowT = el?.currentTime ?? 0;
+      const wallSec = (wall - prevWall) / 1000;
+      const before = prevT;
+      prevT = nowT;
+      prevWall = wall;
       if (!playingRef.current || adBreakRef.current) return;
       if (session.live) {
         // a channel that marks its own breaks is covered at those (below); the clock only drives channels that mark none
         if (Date.now() - cueSeenAt.current < 40 * 60_000) return;
-        if (liveBreakDue(Date.now(), lastBreakAt.current, everyMinutes)) { lastBreakAt.current = Date.now(); void startBreak('mid', 1); }
+        // the live picture keeps running (muted, hidden) under the ad instead of pausing: no drift behind the live edge from each break
+        if (liveBreakDue(Date.now(), lastBreakAt.current, everyMinutes)) { lastBreakAt.current = Date.now(); void startBreak('live', 1); }
         return;
       }
-      const now = video.current?.currentTime ?? 0;
-      const { due, passed } = dueBreak(breakPlan, takenBreaks.current, now);
+      const { due, passed } = breakTick(breakPlan, takenBreaks.current, before, nowT, wallSec, el?.playbackRate ?? 1);
       for (const p of passed) takenBreaks.current.add(p);
       if (due !== undefined) { takenBreaks.current.add(due); void startBreak('mid', 1); }
-    }, 500);
+    }, 250); // a poll is at most a quarter second after the seam (was 500 ms)
     return () => clearInterval(id);
   }, [adsOn, everyMinutes, breakPlan, session.live]); // eslint-disable-line react-hooks/exhaustive-deps
   // the channel's own ad break (CUE-OUT … CUE-IN, SCTE-35 date ranges): covered until it ends
@@ -1654,7 +1730,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       clearTimeout(cueTimer.current);
       cueTimer.current = setTimeout(() => setAdStop(true), ((typeof c.out === 'number' ? c.out : 300) + 4) * 1000);
       setAdUntil(typeof c.out === 'number' ? Date.now() + c.out * 1000 : undefined);
-      void startBreak('live', 0);
+      void startBreak('live', 0, () => cueOn.current !== null);
       return;
     }
     if (c.ad || c.cont) cueOn.current = 'frag';
@@ -1992,9 +2068,17 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     play: (v) => {
       // back after a long pause (overnight): the transcode was reaped / the stream link may be stale — re-create the
       // session at this position before playing on, instead of failing a few seconds in
-      // live: after a pause longer than the relay keeps segments (~30 s) the old position no longer exists: rejoin the live edge
-      if (session.live && pausedAt.current !== null && Date.now() - pausedAt.current > 25_000 && v.seekable.length) {
-        v.currentTime = Math.max(0, v.seekable.end(v.seekable.length - 1) - 4);
+      // live timeshift: play on from where it was paused as long as that spot (or what we hold of it) still joins the window the relay
+      // serves; only when it has expired is the live edge rejoined, and the viewer is told (liveTimeshift.ts)
+      if (session.live && pausedAt.current !== null && v.seekable.length) {
+        const buf: { a: number; b: number }[] = [];
+        for (let i = 0; i < v.buffered.length; i++) buf.push({ a: v.buffered.start(i), b: v.buffered.end(i) });
+        const to = liveResumeTarget(v.currentTime, { a: v.seekable.start(0), b: v.seekable.end(v.seekable.length - 1) }, buf);
+        if (to !== null) {
+          v.currentTime = to;
+          crumb('live:expired', Math.round(Date.now() - pausedAt.current) / 1000);
+          toast('That moment is no longer available. Back at live.', 'ok');
+        }
       }
       if (pausedAt.current !== null && !session.live && policy.longPause(Date.now() - pausedAt.current)) {
         pausedAt.current = null;
@@ -2323,6 +2407,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           ) : (
             <span>−{formatClock(Math.max(0, dur - scrubPos))}</span>
           )}
+          {session.live && !playing && win && behindLive > 0.5 && <span className="muted small" role="status" data-testid="live-pause-note">{pauseNote(behindLive, pauseLeft)}</span>}
         </div>
         <FocusSection focusKey="VP-BTNS" className="vp-buttons" row>
           <Focusable className="vp-btn" focusKey="VP-play" label={playing ? 'Pause' : 'Play'} onEnter={() => (video.current!.paused ? playNow() : pauseNow())} testId="vp-playpause">

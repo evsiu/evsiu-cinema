@@ -752,7 +752,12 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   // nothing was ever logged), tiny and truncated, written to the log only
   app.post<{ Body: Record<string, unknown> }>(API.clientLog, { bodyLimit: 8 * 1024 }, async (req) => {
     const b = typeof req.body === 'string' ? (() => { try { return JSON.parse(req.body as string) as Record<string, unknown>; } catch { return {}; } })() : (req.body ?? {});
-    req.log.warn({ clientLog: JSON.stringify(b).slice(0, 3000), ua: String(req.headers['user-agent'] ?? '').slice(0, 200), via: tunnel(req) ? 'tunnel' : 'lan', host: req.headers.host }, 'player breadcrumb');
+    // the client's recent-event ring (route/focus/playback state): logged as its own compact field so a long `rec` can't truncate it
+    const { crumbs, ...rest } = b;
+    const trail = Array.isArray(crumbs)
+      ? crumbs.slice(-20).map((c) => { const e = (c ?? {}) as { t?: unknown; k?: unknown; d?: unknown }; return `${String(e.t ?? '').slice(0, 8)} ${String(e.k ?? '').slice(0, 24)}${e.d ? ' ' + String(e.d).slice(0, 64) : ''}`; }).join(' | ').slice(0, 1600)
+      : undefined;
+    req.log.warn({ clientLog: JSON.stringify(rest).slice(0, 3000), ...(trail ? { trail } : {}), ua: String(req.headers['user-agent'] ?? '').slice(0, 200), via: tunnel(req) ? 'tunnel' : 'lan', host: req.headers.host }, 'player breadcrumb');
     return { ok: true };
   });
   app.post<{ Body: ReportBody }>(API.report, async (req) => {
