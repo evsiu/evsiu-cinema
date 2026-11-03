@@ -90,6 +90,14 @@ Design, end to end:
    `endOffset` ends it inside the last segment. No offsets -> exactly the previous behaviour (cover at segment edge); no cues at all
    -> clock break as before.
 
-Remaining limits: end of an announced-length break is still rounded to a segment edge when no `in` event carries a PTS; fragmented
-MP4 (`EXT-X-MAP`) SCTE-35 (emsg) is not read; `FRAG_CHANGED` is the playhead's segment, so a hidden-tab throttled timer can start the
+6. **fMP4 / CMAF (`server/src/emsg.ts`)**: playlists with `EXT-X-MAP` carry SCTE-35 as ISO-BMFF `emsg` boxes (scheme
+   `urn:scte:scte35:2013:bin`, v0 and v1). `parseEmsgBoxes` is a pure top-level box walker; the box timing is authoritative (v0:
+   `presentation_time_delta` after the start of the segment holding it; v1: absolute `presentation_time`, both over the box's
+   `timescale`), the section's own `pts_time` is dropped. A segment's start is the video traf's `tfdt` over the `mdhd` timescale of
+   the init segment (`parseInit`, fetched once per init URL; without an init the emsg timescale stands in, CMAF requires them equal).
+   The tracker then runs the same placement/offset/END pipeline as for TS. There is no probe (an emsg exists only in cue-carrying
+   segments), so every new fMP4 segment of an ads-wanted channel is read once (they are in the segment cache anyway). TS behaviour is unchanged.
+
+Remaining limits: end of an announced-length break is still rounded to a segment edge when no `in` event carries a time; a v0 emsg in a
+segment without a `moof`/`tfdt` cannot be dated and falls back to the segment carrying it; `FRAG_CHANGED` is the playhead's segment, so a hidden-tab throttled timer can start the
 cover late.
