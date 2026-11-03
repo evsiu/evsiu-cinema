@@ -5,21 +5,28 @@ import { useEffect, useRef, useState } from 'react';
 import type { AdInfo } from '../../../shared/types';
 import { adClock, pickAd } from './ads';
 import { frameRect, type AdGeo } from './adCover';
+import { SportsAdChrome } from './SportsAdChrome';
+import { chromeScript, classifyBreak, layoutFor, pickVariant, type BannerVariant, type Layout } from '../../../shared/sports-ads';
+import { LBAR_MIN_ASPECT, layoutSportsAd } from '../../../shared/sports-ad-layout';
 
 /** the ad that played last, across breaks: the next break never opens with it (a folder with one ad repeats it) */
 let lastShown: string | undefined;
+/** the banner style shown last (sports ads), also across breaks */
+let lastVariant: BannerVariant | undefined;
 /** the cut at the end of a live break: the picture and sound of the channel are back at once, the ad fades out over them */
 const FADE_MS = 250;
 /** ads are mastered far louder than a film or a channel (about -9 LUFS against -23): they play at under half level */
 const AD_VOLUME = 0.4;
 
-export function AdBreak({ ads, endless, skippable, stop, until, kind, onEnd, onDone, geo, main }: {
+export function AdBreak({ ads, endless, skippable, stop, until, kind, onEnd, onDone, geo, main, sports, announcedSec }: {
   ads: AdInfo[]; /** keep playing ads until `stop` (a live channel's break) */ endless: boolean; skippable: boolean; stop?: boolean;
   /** a live break's announced end (epoch ms) */ until?: number; kind?: 'pre' | 'mid' | 'live';
   /** the break is over (the last ad ended, was skipped, or `stop` came): the parent hands the channel back now */ onEnd: () => void;
   /** the overlay may go (after the fade-out) */ onDone: () => void;
   /** where the channel's own ad window is and which marks stay on top (null/undefined = the whole picture) */ geo?: AdGeo | null;
   /** the channel's picture, for drawing its marks back over our ad */ main?: HTMLVideoElement | null;
+  /** a sports channel's break: broadcast-style parts (corner icon, lower-third, banner, L-bar squeeze-back, stinger) over the ads */ sports?: boolean;
+  /** the channel's announced length (s) when the break began; picks timeout-class or break-class formats */ announcedSec?: number;
 }) {
   // (a live break holds the NEXT ad too, so it can be fetched into the cache while this one plays)
   const [queue, setQueue] = useState<AdInfo[]>(() => {
@@ -38,10 +45,20 @@ export function AdBreak({ ads, endless, skippable, stop, until, kind, onEnd, onD
   const [fading, setFading] = useState(false);
   // the break is over: the channel comes back first (picture + sound), the ad fades out on top of it (a TV cannot fade a video plane: cut)
   const mainVis = useRef<string | null>(null);
+  // an L-bar squeezes the channel's own picture into a corner (transform on its element); the end puts it back at once
+  const squeezed = useRef<{ t: string; o: string; tr: string } | null>(null);
+  const unsqueeze = () => {
+    if (!squeezed.current || !main) return;
+    main.style.transform = squeezed.current.t;
+    main.style.transformOrigin = squeezed.current.o;
+    main.style.transition = squeezed.current.tr;
+    squeezed.current = null;
+  };
   const finish = () => {
     if (done.current) return;
     done.current = true;
     if (mainVis.current !== null && main) main.style.visibility = mainVis.current;
+    unsqueeze();
     onEnd();
     const el = v.current;
     if (!tv && el && !el.paused) {
@@ -127,12 +144,42 @@ export function AdBreak({ ads, endless, skippable, stop, until, kind, onEnd, onD
     main.style.visibility = 'hidden';
     return () => { main.style.visibility = prev; };
   }, [tv, main]);
-  const boxed = !tv && !!b && dim.w > 0;
+  const boxed0 = !tv && !!b && dim.w > 0;
+  // ---- sports: which layout each ad of the break gets (fixed when the ad starts), where the parts go, when they show ----
+  const slots = useRef<{ layout: Layout; variant: BannerVariant }[]>([]);
+  const cls = classifyBreak(announcedSec);
+  let sl: { layout: Layout; variant: BannerVariant } | undefined;
+  if (sports && dim.w > 0) {
+    while (slots.current.length <= i) {
+      const k = slots.current.length;
+      const variant = pickVariant(slots.current[k - 1]?.variant ?? lastVariant, Math.random);
+      slots.current.push({ layout: layoutFor(cls, { canSqueeze: !tv && !!main, landscape: dim.w / Math.max(1, dim.h) >= LBAR_MIN_ASPECT }, boxed0, k), variant });
+    }
+    sl = slots.current[i];
+    lastVariant = sl?.variant;
+  }
+  const sp = sports && sl && dim.w > 0
+    ? layoutSportsAd({ stage: dim, video: { w: main?.videoWidth ?? 0, h: main?.videoHeight ?? 0 }, box: b, bugs: geo?.bugs ?? [], tv, layout: sl.layout })
+    : null;
+  const lbar = sp?.layout === 'lbar' && !!sp.squeeze && !!main;
+  const boxed = lbar ? false : boxed0;
+  const sq = lbar ? sp!.squeeze : undefined;
+  useEffect(() => {
+    if (!sq || !main) return;
+    if (!squeezed.current) squeezed.current = { t: main.style.transform, o: main.style.transformOrigin, tr: main.style.transition };
+    main.style.transformOrigin = '0 0';
+    main.style.transition = 'transform 300ms ease-out';
+    main.style.transform = `translate(${sq.x}px, ${sq.y}px) scale(${sq.scale})`;
+    return () => unsqueeze();
+  }, [sq?.scale, sq?.x, sq?.y, main]); // eslint-disable-line react-hooks/exhaustive-deps
+  const hole = lbar && sp?.main ? sp.main : null;
+  const stageStyle = boxed ? rect : hole ? { clipPath: `polygon(evenodd, 0 0, ${dim.w}px 0, ${dim.w}px ${dim.h}px, 0 ${dim.h}px, 0 0, ${hole.x}px ${hole.y}px, ${hole.x}px ${hole.y + hole.h}px, ${hole.x + hole.w}px ${hole.y + hole.h}px, ${hole.x + hole.w}px ${hole.y}px, ${hole.x}px ${hole.y}px)` } : undefined;
+  const script = sp && sl ? chromeScript(sp.layout, v.current?.duration && Number.isFinite(v.current.duration) ? v.current.duration : undefined, { first: i === 0, cls }) : null;
   // a window close to the ad's own 16:9 crops it a little to fill it; a very different one (a letterboxed 2.4:1 band, a tall column) shows the whole ad inside it
   const fit: 'cover' | 'contain' = rect.height > 0 && Math.abs(rect.width / rect.height / (16 / 9) - 1) < 0.25 ? 'cover' : 'contain';
   return (
-    <div ref={wrap} className={`ad-break${boxed ? ' boxed' : ''}${fading ? ' fading' : ''}`} data-testid="ad-break" data-boxed={boxed ? '1' : '0'} onClick={(e) => e.stopPropagation()}>
-      <div ref={box} className="ad-stage" style={boxed ? rect : undefined}>
+    <div ref={wrap} className={`ad-break${boxed ? ' boxed' : ''}${lbar ? ' lbar' : ''}${fading ? ' fading' : ''}`} data-testid="ad-break" data-boxed={boxed ? '1' : '0'} onClick={(e) => e.stopPropagation()}>
+      <div ref={box} className="ad-stage" style={stageStyle}>
         {cur && (
           <video
             key={cur.id + i}
@@ -161,6 +208,9 @@ export function AdBreak({ ads, endless, skippable, stop, until, kind, onEnd, onD
         )}
         <div className="ad-bar"><span style={{ width: `${v.current?.duration ? Math.min(100, (ms / 1000 / v.current.duration) * 100) : 0}%` }} /></div>
       </div>
+      {sp && sl && script && cur && (
+        <SportsAdChrome out={sp} script={script} ms={ms} sponsor={cur.name || 'Sponsor'} variant={sl.variant} slotKey={`${cur.id}:${i}`} foot={kind === 'live' ? (until ? `Back to live in ${adClock(Math.max(0, (until - now) / 1000))}` : 'Back to live when the break ends') : undefined} />
+      )}
       {boxed && main && (geo?.bugs ?? []).map((g, k) => <Bug key={k} g={g} fr={fr} main={main} />)}
     </div>
   );

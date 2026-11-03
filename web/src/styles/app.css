@@ -2977,3 +2977,24 @@ input[type='search']::-ms-clear { display: none; }
 /* a Home that is still a skeleton after 15 s says so and offers a way out */
 .boot-slow { position: fixed; left: 50%; bottom: 3rem; transform: translateX(-50%); z-index: 50; display: flex; gap: 0.8rem; align-items: center; padding: 0.8rem 1.2rem; border-radius: 999px; background: rgba(20, 20, 24, 0.92); border: 1px solid var(--line2); color: var(--ink); }
 .boot-slow p { margin: 0 0.4rem 0 0; }
+
+/* sports ads (docs/sports-ads.md): broadcast-style parts over a sports ad. Transform + opacity only (Fire TV, Chromium 85). */
+.sa-layer { position: absolute; inset: 0; z-index: 61; pointer-events: none; overflow: hidden; }
+.sa-bug { position: absolute; display: grid; place-items: center; border-radius: 22%; background: rgba(8,10,16,.62); color: #ffd27a; border: 1px solid rgba(255,210,122,.6); font: 800 11px/1 system-ui, sans-serif; letter-spacing: .08em; }
+.sa-lt { position: absolute; display: flex; flex-direction: column; justify-content: center; padding: 0 18px; color: #fff; background: linear-gradient(90deg, rgba(10,12,18,.9), rgba(10,12,18,.62)); border-left: 4px solid #ffd27a; transform: translateX(-110%); opacity: 0; transition: transform .35s cubic-bezier(.2,.8,.2,1), opacity .25s linear; }
+.sa-lt.on { transform: none; opacity: 1; }
+.sa-lt small { font-size: .62em; letter-spacing: .12em; text-transform: uppercase; color: #ffd27a; font-weight: 700; }
+.sa-lt b { font-size: 1.1em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sa-banner { position: absolute; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 22px; color: #fff; background: linear-gradient(90deg, #1b2338, #0d1220); border-top: 2px solid #ffd27a; opacity: 0; transition: transform .4s cubic-bezier(.2,.8,.2,1), opacity .3s linear; }
+.sa-banner b { font-size: 1.15em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sa-banner span { font-size: .8em; opacity: .8; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sa-banner.sa-v-slide { transform: translateX(-100%); }
+.sa-banner.sa-v-sweep { transform: translateX(100%); }
+.sa-banner.sa-v-rise { transform: translateY(100%); }
+.sa-banner.on { transform: none; opacity: 1; }
+.sa-banner.row { transition: none; border-top: 0; }
+.sa-stinger { position: absolute; inset: 0; display: grid; place-items: center; background: linear-gradient(105deg, #10131c 0 70%, #ffd27a 70% 76%, #10131c 76% 100%); transform: translateX(-110%); animation: sa-wipe 700ms cubic-bezier(.5,0,.2,1) forwards; }
+.sa-stinger span { color: #fff; font: 700 clamp(18px, 3vw, 44px)/1 system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+@keyframes sa-wipe { 0% { transform: translateX(-110%); } 40% { transform: translateX(0); } 62% { transform: translateX(0); } 100% { transform: translateX(110%); } }
+.ad-break.lbar .ad-foot { display: none; }
+@media (prefers-reduced-motion: reduce) { .sa-lt, .sa-banner { transition: none; } .sa-stinger { display: none; } }
