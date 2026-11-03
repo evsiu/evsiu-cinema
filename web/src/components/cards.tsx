@@ -16,6 +16,8 @@ import { Focusable, FocusSection } from '../nav/spatial';
 import { Icon } from './Icon';
 import { Art, AvailabilityMark, EmptyState, Modal, ProgressBar } from './ui';
 import { useApp } from '../app/context';
+import { comingBadge, isUnreleased } from '../../../shared/release-gate';
+import { ComingBadge, gateProps, UnreleasedNote } from './UnreleasedNote';
 
 export const titlePath = (t: Pick<TitleSummary, 'kind' | 'id'>) => `/title/${t.kind}/${encodeURIComponent(t.id)}`;
 /** a tile opens straight into playback when the title is on the NAS (the player offers Resume / Start over itself); anything else opens its page */
@@ -105,8 +107,9 @@ export function PosterCard({ t, focusKey, caption, onOpen, onFocused }: { t: Tit
       <FxArt image={t.poster} title={t.title} variant="poster" w={220}>
         {chip && <span className="poster-chip">{chip}</span>}
         <span className="poster-avail">
-          <AvailabilityMark a={t.availability} compact />
+          <AvailabilityMark a={t.availability} compact unreleased={t.unreleased} />
         </span>
+        <ComingBadge x={t} />
         {t.user?.progress ? <ProgressBar value={t.user.progress} className="on-art" /> : null}
       </FxArt>
       <div className="card-meta" ref={ref}>
@@ -119,7 +122,7 @@ export function PosterCard({ t, focusKey, caption, onOpen, onFocused }: { t: Tit
 
 /** "#3 on Netflix" / "Popular on Max · Hulu" / year · genre */
 function badgeLine(t: TitleSummary): string {
-  return soonLabel(t.releaseDate) ?? providerBadge(t, (id) => serviceById(id)?.label ?? id) ?? [t.year || '', t.genres[0] ?? ''].filter(Boolean).join(' · ');
+  return comingBadge(t) || soonLabel(t.releaseDate) || providerBadge(t, (id) => serviceById(id)?.label ?? id) || [t.year || '', t.genres[0] ?? ''].filter(Boolean).join(' · ');
 }
 
 function Top10Card({ t, rank, focusKey, onFocused }: { t: TitleSummary; rank: number; focusKey?: string; onFocused?: () => void }) {
@@ -145,7 +148,9 @@ function Top10Card({ t, rank, focusKey, onFocused }: { t: TitleSummary; rank: nu
       <span className="top10-num" aria-hidden="true" data-n={rank}>
         {rank}
       </span>
-      <FxArt image={t.poster} title={t.title} variant="poster" w={220} />
+      <FxArt image={t.poster} title={t.title} variant="poster" w={220}>
+        <ComingBadge x={t} />
+      </FxArt>
       <div className="card-meta" ref={ref}>
         <span className="card-title">{t.title}</span>
         <span className="card-caption">{badgeLine(t)}</span>
@@ -161,6 +166,9 @@ function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused, testPr
   const metaRef = useRef<HTMLDivElement>(null);
   const t = item.title;
   const ep = item.episode;
+  // Continue / Up Next / collection card of something not out yet: greyed, Play explains instead of starting
+  const gatedBy = isUnreleased(ep) ? ep : isUnreleased(t) ? t : undefined;
+  const gate = gatedBy ? gateProps(gatedBy.unreleased!.label, toast) : {};
   const progress = ep?.user?.progress ?? t.user?.progress ?? 0;
   const runtime = (ep?.runtimeMin ?? t.runtimeMin ?? 0) * 60;
   const play = () => nav(playPath(t, ep?.id));
@@ -176,6 +184,7 @@ function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused, testPr
         focusKey={focusKey}
         className="card land-card fx"
         onEnter={play}
+        {...gate}
         onKeyDown={(e) => {
           // options: ContextMenu / "i" / Tizen red key (403)
           if (removable && (e.key === 'ContextMenu' || e.key === 'i' || e.keyCode === 403)) setMenu(true);
@@ -193,7 +202,7 @@ function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused, testPr
         </FxArt>
         <div className="card-meta" ref={metaRef}>
           <span className="card-title">{ep ? `S${ep.season}, E${ep.number} · ${ep.title}` : t.title}</span>
-          <span className="card-caption">{caption}</span>
+          <span className="card-caption">{gatedBy ? gatedBy.unreleased!.label : caption}</span>
         </div>
         {removable && (
           <button
@@ -211,9 +220,10 @@ function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused, testPr
       </Focusable>
       <Modal open={menu} onClose={() => setMenu(false)} title={t.title} focusKey={`MENU-${t.id}`}>
         <div className="menu-list">
-          <Focusable className="btn btn-wide" onEnter={play} focusKey={`MENU-${t.id}-play`}>
+          <Focusable className="btn btn-wide" onEnter={play} focusKey={`MENU-${t.id}-play`} {...gate}>
             <Icon name="play" size={18} /> {progress ? 'Resume' : 'Play'}
           </Focusable>
+          {gatedBy && <UnreleasedNote label={gatedBy.unreleased!.label} />}
           <Focusable className="btn btn-wide" onEnter={() => nav(titlePath(t))}>
             <Icon name="info" size={18} /> Go to {t.kind === 'show' ? 'show' : 'movie'}
           </Focusable>
@@ -243,6 +253,8 @@ function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused, testPr
 
 function EpisodeCard({ t, ep, focusKey, onEnter, onFocused }: { t: TitleSummary; ep: Episode; focusKey?: string; onEnter?: () => void; onFocused?: () => void }) {
   const nav = useNavigate();
+  const { toast } = useApp();
+  const gatedBy = isUnreleased(ep) ? ep : isUnreleased(t) ? t : undefined;
   const metaRef = useRef<HTMLDivElement>(null);
   return (
     <Focusable
@@ -250,6 +262,7 @@ function EpisodeCard({ t, ep, focusKey, onEnter, onFocused }: { t: TitleSummary;
       focusKey={focusKey}
       className="card land-card episode-card"
       onEnter={onEnter ?? (() => nav(playPath(t, ep.id)))}
+      {...(gatedBy ? gateProps(gatedBy.unreleased!.label, toast) : {})}
       label={`${t.title}, season ${ep.season} episode ${ep.number}, ${ep.title}`}
       testId={`ep-${ep.id}`}
       onFocused={() => (tileDwell(metaRef.current?.parentElement ?? null, t, true), onFocused?.())}
@@ -266,6 +279,7 @@ function EpisodeCard({ t, ep, focusKey, onEnter, onFocused }: { t: TitleSummary;
         <span className="card-caption">
           S{ep.season} · E{ep.number} {ep.title}
         </span>
+        {gatedBy && <UnreleasedNote label={gatedBy.unreleased!.label} />}
       </div>
     </Focusable>
   );

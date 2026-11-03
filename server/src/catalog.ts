@@ -52,7 +52,8 @@ import { TmdbLogos } from './logos';
 import { envNum, Snapshots, withTimeout, type SnapshotValue } from './speed';
 import { EpisodeGetter, episodeGetConfigFromEnv, parseTmdbEpisode, type EpisodeState } from './episodeget';
 import { arrStatusConfigFromEnv } from './arrstatus';
-import { ArrTruth } from './arrtruth';
+import { ArrTruth, type TruthIndex } from './arrtruth';
+import { tmdbUnreleased, unreleasedFrom } from '../../shared/release-gate';
 import { Researcher, researchConfigFromEnv } from './research';
 import { WantedList } from './wanted';
 import { pathTail } from './verify';
@@ -977,7 +978,7 @@ export class LiveCatalog {
     }
     if (jfItem) {
       const local = fromJellyfin(jfItem);
-      base = { ...base, jellyfinId: jfItem.Id, availability: { state: 'ready' }, badges: local.badges, user: local.user, addedOn: local.addedOn, cert: base.cert ?? local.cert, runtimeMin: base.runtimeMin ?? local.runtimeMin };
+      base = { ...base, unreleased: undefined, jellyfinId: jfItem.Id, availability: { state: 'ready' }, badges: local.badges, user: local.user, addedOn: local.addedOn, cert: base.cert ?? local.cert, runtimeMin: base.runtimeMin ?? local.runtimeMin };
       if (!cast.length) ({ cast, crew } = creditsFromJellyfin(jfItem));
     }
     if (!jfItem && pid.src === 'tmdb') base = this.truthify(base, await this.truth.index().catch(() => null));
@@ -1038,6 +1039,14 @@ export class LiveCatalog {
       const eps = seasons.flatMap((q) => q.episodes);
       const lastPlayed = eps.map((e, i) => (e.user?.played ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
       nextEpisodeId = (eps.find((e) => e.user?.progress) ?? eps[lastPlayed + 1] ?? eps[0])?.id;
+    }
+    // episodes that have not aired and are not on the NAS: Play / Get are disabled with "Not released yet — <date>" (TMDB / Sonarr air date)
+    if (seasons) {
+      const nowMs = Date.now();
+      seasons = seasons.map((q) => ({ ...q, episodes: q.episodes.map((e) => {
+        const u = tmdbUnreleased(e.airDate, e.availability.state === 'ready' || e.availability.state === 'partial', nowMs);
+        return u ? { ...e, unreleased: u } : e;
+      }) }));
     }
     const src = jfItem?.MediaSources?.[0];
     const streams = jfItem?.MediaStreams ?? src?.MediaStreams ?? [];
@@ -2392,9 +2401,28 @@ export class LiveCatalog {
   // ---------- round 9: availability from the truth ----------
   /** a title's Preparing that Radarr / Sonarr no longer back becomes "Get" (uses the last index; never waits) */
   private truthify<T extends TitleSummary>(t: T, idx = this.truth.peek()): T {
-    if (!t.tmdbId || (t.availability.state !== 'preparing' && t.availability.state !== 'requested')) return t;
-    const av = this.truth.correct(idx, t.kind === 'show' ? 'tv' : 'movie', t.tmdbId, t.availability);
-    return av === t.availability ? t : { ...t, availability: av };
+    if (!t.tmdbId) return t;
+    let out = t;
+    if (t.availability.state === 'preparing' || t.availability.state === 'requested') {
+      const av = this.truth.correct(idx, t.kind === 'show' ? 'tv' : 'movie', t.tmdbId, t.availability);
+      if (av !== t.availability) out = { ...t, availability: av };
+    }
+    return this.releaseGate(out, idx);
+  }
+
+  /**
+   * "Not released yet": Radarr's own verdict (cinema-only, minimumAvailability) wins over TMDB's date where Radarr knows the movie
+   * (same /movie list the truth index already holds: no extra call); on the NAS never gated. Identity-preserving when nothing changes.
+   */
+  private releaseGate<T extends TitleSummary>(t: T, idx: TruthIndex | null): T {
+    const onNas = t.availability.state === 'ready' || t.availability.state === 'partial';
+    if (onNas) return t.unreleased ? ((({ unreleased: _u, ...rest }) => rest)(t) as T) : t;
+    if (t.kind !== 'movie' || !t.tmdbId) return t;
+    const g = this.truth.releaseGate(idx, t.tmdbId);
+    if (!g) return t;
+    const u = unreleasedFrom(g);
+    if (!u) return t.unreleased ? ((({ unreleased: _u, ...rest }) => rest)(t) as T) : t;
+    return t.unreleased && t.unreleased.until === u.until && t.unreleased.label === u.label ? t : { ...t, unreleased: u };
   }
 
   /** a title's arr state changed (removed, unmonitored, queue item deleted, or fetching again): drop what showed it */

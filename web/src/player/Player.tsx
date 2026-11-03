@@ -1483,6 +1483,12 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
 
   const playNext = (auto: boolean) => {
     if (!session.next) return;
+    // the next episode has not aired: never leave this one for the Prepare screen. Autoplay just ends the countdown, a press says why
+    if (nextNotOut && !nextReady) {
+      setCountdown(null);
+      if (!auto) toast(nextNotOut, 'info');
+      return;
+    }
     if (auto) autoplayStreak++;
     else autoplayStreak = 0;
     if (auto && autoplayStreak >= settings.stillWatchingAfter) {
@@ -2161,7 +2167,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
               <span className="muted small" data-testid="next-no-release">Not available right now · we’ll keep trying</span>
             )}
             <div className="vp-next-actions">
-              <Focusable className="btn btn-primary" focusKey="NEXT-play" onEnter={() => playNext(false)} testId="next-play">
+              <Focusable className="btn btn-primary" focusKey="NEXT-play" onEnter={() => playNext(false)} {...(nextNotOut && !nextReady ? { unavailable: nextNotOut, onBlocked: () => toast(nextNotOut, 'info') } : {})} testId="next-play">
                 <Icon name="play" size={18} /> Play now
               </Focusable>
               <Focusable
@@ -2353,7 +2359,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
             </Focusable>
           )}
           {session.next && (
-            <Focusable className="vp-btn" label="Next episode" onEnter={() => playNext(false)} testId="vp-next">
+            <Focusable className="vp-btn" label="Next episode" onEnter={() => playNext(false)} {...(nextNotOut && !nextReady ? { unavailable: nextNotOut, onBlocked: () => toast(nextNotOut, 'info') } : {})} testId="vp-next">
               <Icon name="next" size={22} />
             </Focusable>
           )}

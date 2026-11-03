@@ -114,7 +114,17 @@ export interface UserState {
 
 export type Rating = 'down' | 'up' | 'love';
 
+/** a title / episode that cannot be downloaded or played yet (shared/release-gate.ts): the UI greys Play / Get and says why */
+export interface Unreleased {
+  /** the day it can exist (ISO YYYY-MM-DD), when known; the UI stops honouring it once that day has come (stale cached pages) */
+  until?: string;
+  /** "Not released yet — Nov 20, 2026" / "Not released yet" */
+  label: string;
+}
+
 export interface TitleSummary {
+  /** set while the title is not out: Play / Get are disabled with this label (absent = no restriction) */
+  unreleased?: Unreleased;
   /** ISO date the title comes out, set only while it is still in the future (cards read "Coming Nov 7") */
   releaseDate?: string;
   /** ISO date it came out (or comes out), when known: lets 'available' tell "just released" from "nobody has it" */
@@ -214,6 +224,8 @@ export interface Episode {
   user?: UserState;
   airDate?: string;
   jellyfinId?: string;
+  /** set while the episode has not aired (and is not on the NAS) */
+  unreleased?: Unreleased;
 }
 
 export interface Season {

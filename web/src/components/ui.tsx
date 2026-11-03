@@ -4,6 +4,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { availabilityLabel } from '../../../shared/availability';
 import type { Availability } from '../../../shared/types';
+import { comingBadge, isUnreleased, type UnreleasedInfo } from '../../../shared/release-gate';
 import { useApp } from '../app/context';
 import { friendlyError } from '../app/errors';
 
@@ -34,10 +35,12 @@ export function CoonleyRing({ progress, size = 56, steps, label }: { progress: n
 }
 
 /** Availability is always mark + word, never colour alone. */
-export function AvailabilityMark({ a, long, compact }: { a: Availability; long?: boolean; compact?: boolean }) {
-  const label = availabilityLabel(a, long);
+export function AvailabilityMark({ a, long, compact, unreleased }: { a: Availability; long?: boolean; compact?: boolean; unreleased?: UnreleasedInfo }) {
+  // a title that isn't out cannot be fetched: "Get" would be a lie, so the mark says when it comes ("Not released yet — Nov 20, 2026")
+  const gated = a.state !== 'ready' && a.state !== 'partial' && isUnreleased({ unreleased });
+  const label = gated ? (long ? unreleased!.label : comingBadge({ unreleased }) || 'Coming soon') : availabilityLabel(a, long);
   return (
-    <span className={`avail avail-${a.state}${compact ? ' compact' : ''}`} data-availability={a.state}>
+    <span className={`avail avail-${a.state}${gated ? ' avail-unreleased' : ''}${compact ? ' compact' : ''}`} data-availability={a.state} data-unreleased={gated ? 'true' : undefined}>
       {a.state === 'preparing' ? (
         <CoonleyRing progress={a.progress ?? 0} size={compact ? 14 : 18} label={label} />
       ) : (

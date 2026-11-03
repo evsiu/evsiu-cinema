@@ -1,3 +1,5 @@
+import { soonLabel } from './facts';
+
 // "Not released yet": pure release-date logic shared by the Prepare screen (prepare-stage.ts), the Researcher (research.ts), the
 // findable availability filter and the daily wanted sweeper. A title that cannot exist on any indexer yet (cinema-only, announced,
 // a future air date) must never spend indexer budget, never be blocklisted or flagged unavailable, and is retried once a source can exist.
@@ -81,4 +83,47 @@ export function episodeGate(e: SonarrEpisodeDates | undefined, now: number): Rel
 export function tmdbDateGate(releaseDate: string | undefined | null, now: number): ReleaseGate {
   const at = ms(releaseDate);
   return at > now ? { unreleased: true, date: String(releaseDate).slice(0, 10) } : { unreleased: false };
+}
+
+// ---------- what the web sees (TitleSummary.unreleased / Episode.unreleased) ----------
+export interface UnreleasedInfo {
+  until?: string;
+  label: string;
+}
+
+/** a gate that says "not out" → the DTO field (undefined when the title is out) */
+export function unreleasedFrom(g: ReleaseGate): UnreleasedInfo | undefined {
+  return g.unreleased ? { ...(g.date ? { until: g.date } : {}), label: notReleasedMessage(g.date) } : undefined;
+}
+
+/**
+ * Still unreleased *now*? A cached page keeps the field after the day has come, so the UI asks again with today's date
+ * (the day itself counts as out). No date = unknown release = stays unreleased until the server drops the field.
+ */
+export function isUnreleased(x: { unreleased?: UnreleasedInfo } | undefined | null, now: number = Date.now()): boolean {
+  const u = x?.unreleased;
+  if (!u) return false;
+  if (!u.until) return true;
+  const at = Date.parse(`${u.until.slice(0, 10)}T00:00:00Z`);
+  return !(at <= now);
+}
+
+/** the label to show for an unreleased item ('' when it is out) */
+export function unreleasedLabel(x: { unreleased?: UnreleasedInfo } | undefined | null, now: number = Date.now()): string {
+  return isUnreleased(x, now) ? x!.unreleased!.label : '';
+}
+
+/** short badge text for a tile: "Coming Nov 20" (from the date), "Coming soon" without one */
+export function comingBadge(x: { unreleased?: UnreleasedInfo } | undefined | null, now: number = Date.now()): string {
+  if (!isUnreleased(x, now)) return '';
+  return soonLabel(x!.unreleased!.until, new Date(now)) ?? 'Coming soon';
+}
+
+/**
+ * The gate for something offered to play / get that is not on the NAS: a movie's TMDB date (future = not out), an episode's air
+ * date. `onNas` (ready / partial) items are never gated. Radarr's own verdict (arrtruth movieGates) overrides this where known.
+ */
+export function tmdbUnreleased(date: string | undefined | null, onNas: boolean, now: number): UnreleasedInfo | undefined {
+  if (onNas) return undefined;
+  return unreleasedFrom(tmdbDateGate(date, now));
 }

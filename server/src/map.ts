@@ -6,6 +6,7 @@ import { ticksToSec } from '../../shared/resume';
 import type { Credit, Episode, ImageRef, MediaSegment, Profile, TitleKind, TitleSummary, Track } from '../../shared/types';
 import type { SeerrCredit, SeerrMediaInfo, SeerrMovieResult, SeerrTvResult } from './seerr';
 import { recSource } from './recstills';
+import { tmdbUnreleased } from '../../shared/release-gate';
 
 // ---------- ids ----------
 export type ParsedId = { src: 'tmdb'; kind: 'movie' | 'tv'; tmdbId: number } | { src: 'jf'; itemId: string };
@@ -92,10 +93,14 @@ export function fromSeerr(r: SeerrMovieResult | SeerrTvResult | SeerrCredit, inL
   const mi: SeerrMediaInfo | undefined = r.mediaInfo;
   const jfId = inLibrary ?? (mi?.jellyfinMediaId && (mi.status === 4 || mi.status === 5) ? mi.jellyfinMediaId : undefined);
   const id = tmdbTitleId(r.mediaType === 'tv' ? 'tv' : 'movie', r.id);
+  const availability = availabilityFromSeerr(mi, !!jfId, kind);
+  // not out yet (a future TMDB date) and not on the NAS: Play / Get are disabled in the UI (Radarr's own verdict refines it: catalog.releaseGate)
+  const unreleased = tmdbUnreleased(date, availability.state === 'ready' || availability.state === 'partial', Date.now());
   return {
     id,
     kind,
     tmdbId: r.id,
+    ...(unreleased ? { unreleased } : {}),
     jellyfinId: jfId ?? undefined,
     title: name,
     year: year(date),
@@ -107,7 +112,7 @@ export function fromSeerr(r: SeerrMovieResult | SeerrTvResult | SeerrCredit, inL
     overview: r.overview ?? '',
     poster: tmdbImg('w500', r.posterPath) ?? fallback(id, name, 'poster'),
     backdrop: tmdbImg('w1280', r.backdropPath) ?? fallback(id, name, 'backdrop'),
-    availability: availabilityFromSeerr(mi, !!jfId, kind),
+    availability,
     language: 'originalLanguage' in r ? r.originalLanguage : undefined,
   };
 }
