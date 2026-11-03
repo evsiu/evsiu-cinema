@@ -95,6 +95,12 @@ export const API = {
   adminJanitorRun: '/api/admin/janitor/run',
   /** remove one title from the NAS now: body { titleId } */
   adminJanitorRemove: '/api/admin/janitor/remove',
+  /** break-detector audit trail (server/src/breakroutes.ts): spans with their pictures, labels, per-feed switch */
+  adminBreaks: '/api/admin/breaks',
+  adminBreaksSummary: '/api/admin/breaks/summary',
+  adminBreakLabel: (id: string) => `/api/admin/breaks/${encodeURIComponent(id)}/label`,
+  adminBreakShot: (id: string, kind: string) => `/api/admin/breaks/${encodeURIComponent(id)}/shot/${kind}`,
+  adminBreakFeed: (feed: string) => `/api/admin/breaks/feed/${encodeURIComponent(feed)}`,
   twoFactor: '/api/2fa',
   twoFactorSetup: '/api/2fa/setup',
   twoFactorConfirm: '/api/2fa/confirm',

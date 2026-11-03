@@ -2,7 +2,7 @@
 import { registerBrandRoutes, registerCollectionRoutes } from './collections';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import fastifyCompress from '@fastify/compress';
 import { Readable } from 'node:stream';
 import fastifyStatic from '@fastify/static';
@@ -28,7 +28,9 @@ import { IptvOrg, iptvConfigFromEnv } from './iptvorg';
 import { EspnSports } from './espn';
 import { F1Source } from './f1';
 import { AdTracker } from './adtrack';
-import { BreakDetector } from './breakdetect';
+import { BreakDetector, enabledProfiles } from './breakdetect';
+import { BreakLog, breakLogEnabled, logConfigFromEnv } from './breaklog';
+import { registerBreakRoutes } from './breakroutes';
 import { adPath, listAds, openAd, parseRange as parseAdRange } from './ads';
 import { leagueById } from '../../shared/sports';
 import { SwrCache } from '../../shared/swr';
@@ -1295,7 +1297,14 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   // cable-style feeds: SCTE-35 inside the TS segments (read only for plays whose client asked for ad covering: `?ads=1` on the playlist link)
   const adTrack = new AdTracker((u) => segCache.get(u).then((h) => (h ? new Uint8Array(h.buf) : null)));
   // feeds that carry no signalling at all (CNN: ads stitched upstream): the break is read from the picture, conservatively (server/src/breakdetect.ts; BREAK_DETECT=off disables)
-  const breakDetect = new BreakDetector((u) => segCache.get(u).then((h) => (h ? new Uint8Array(h.buf) : null)));
+  // every declared span is logged with three pictures for review, and labelled false positives switch a feed off (server/src/breaklog.ts; BREAK_LOG=off keeps only the detector)
+  const breakProfiles = enabledProfiles();
+  const breakLog = breakLogEnabled() && breakProfiles.length ? new BreakLog(logConfigFromEnv(dirname(cfg.stateFile)), undefined, Date.now, (m) => app.log.warn(m)) : undefined;
+  const breakDetect = new BreakDetector((u) => segCache.get(u).then((h) => (h ? new Uint8Array(h.buf) : null)), undefined, breakProfiles, Date.now, breakLog);
+  if (breakLog) {
+    registerBreakRoutes(app, breakLog, { adminSession: r5.adminSession, feeds: () => breakProfiles.map((p) => p.id) });
+    app.decorate('breakLog', breakLog);
+  }
   const adsWanted = new Set<string>();
   const liveUpgrade = new Map<string, { ok: number; at: number; busy: boolean }>();
   // ---- live start-up (server/src/livestart.ts): a channel is resolved server-side in one pass (playlist -> start rendition -> first segment, which

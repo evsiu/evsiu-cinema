@@ -123,10 +123,47 @@ Honest limits of these numbers:
   15 s on USN), so FAST is always in time; on USN the margin is 1-6 s, and when it is not enough the cover starts a few seconds late (the player already joins a
   break that is running).
 
+## Audit trail, review page and auto-safety (week-long logging)
+
+Step 1 below is now built: `server/src/breaklog.ts` (log + pure helpers), `server/src/breakroutes.ts` (admin API), `BreakAuditSection` in
+`web/src/pages/profiles5.tsx` (Settings, admin only, "Live TV ad breaks (detector log)").
+
+* **What is logged.** Every span the detector declares, ends, cuts at 420 s, drops (undecodable segment / playlist jump), or abandons (channel unwatched
+  for 10 min, or the feed switched off) is one JSON line in `events.jsonl`: time, feed, segment names, start / declared / end offsets on the relay
+  timeline, durations, the picture measures that triggered it (medians over the confirming run; the picture that ended it) and the reason it ended.
+  Label changes and feed switches are lines too. Files rotate by size and the total is capped.
+* **Pictures.** 320x180 JPEGs from the decode that already runs (one extra cheap `ffmpeg` run per picture on the raw frame): the first break picture
+  (the span's start), one around the middle (refreshed at 1.5x the span's age, so it ends up around the middle of the span) and the first programme
+  picture (the end). FIFO-evicted by count and bytes; evicting pictures keeps the span record. Nothing is decoded or saved unless a `?ads=1` player is
+  polling the channel (unchanged).
+* **API** (admin session, same guard as the janitor: Kids/guests 403, no session 401): `GET /api/admin/breaks?feed=&label=unlabelled|good|fp&limit=&before=`,
+  `GET /api/admin/breaks/summary`, `GET /api/admin/breaks/:id/shot/(start|mid|end)` (JPEG), `POST /api/admin/breaks/:id/label {label:"good"|"fp"|null}`,
+  `POST /api/admin/breaks/feed/:feed {enabled:true|false}`. The summary has, per feed and in total: spans, open, covered seconds, good / false / not reviewed,
+  labelled false-positive rate (false / (good + false)) and whether the feed is switched off, by whom and why.
+* **Auto-safety.** When `BREAK_FP_DISABLE_N` (default 2) spans of one feed declared within the last `BREAK_FP_WINDOW_H` (default 24) hours are labelled
+  false-positive, that feed's detector is switched off: its playlists are no longer read or tagged (a running span ends as `disabled`), the state is
+  persisted in `disabled.json` across restarts, and the summary and the Settings section show it. Re-enable it with the feed button in the Settings section
+  or `POST /api/admin/breaks/feed/:feed {enabled:true}`. Labelling a week later does not count spans older than the window, so review each day.
+* **Config** (all optional):
+
+| variable | default | meaning |
+|---|---|---|
+| `BREAK_LOG` | on | `off` keeps the detector but writes nothing, saves no pictures and removes the API and the Settings section |
+| `BREAK_LOG_DIR` | `<dir of STATE_FILE>/breakdetect` | where `events*.jsonl`, `spans.json`, `disabled.json`, `shots/` live |
+| `BREAK_LOG_MAX_MB` | 20 | cap of all `events*.jsonl` together (10 files of a tenth each) |
+| `BREAK_SPANS_MAX` | 500 | span records kept in the review index |
+| `BREAK_SHOTS_MAX` / `BREAK_SHOTS_MAX_MB` | 900 / 25 | pictures kept (about 8-15 KB each) |
+| `BREAK_FP_DISABLE_N` / `BREAK_FP_WINDOW_H` | 2 / 24 | the auto-safety |
+
+* **Review routine for the week.** Open Settings, "Review spans", open each span, look at the three pictures: Good if the start picture is already an ad / bumper
+  and the end picture is the programme, False if any of the three shows news. The spans not reviewed yet are listed first by default.
+* Caveats: the log lives wherever `STATE_FILE`'s directory is (the state volume); a span still open when the server stops is closed as `abandoned` on the next start.
+
 ## Recommended next steps (not done)
 
 1. Enable for a week with logging of every declared span and a screenshot at its start/end on a weekday daytime schedule (taped packages, ordinary
-   studio layouts) before trusting it; a single declared span over programme means turning `BREAK_DETECT` off.
+   studio layouts) before trusting it (the logging, review page and auto-safety are built: section above); a single declared span over programme means
+   labelling it False, which with the default settings needs a second one to switch the feed off, or `BREAK_DETECT=off`.
 2. If the player's `?ads=1` rendition is the 1080p FAST one, point the relay's detector at the 360p rendition's segments (3x cheaper); the tags are by playlist, so
    this needs the same break timeline mapped onto the other rendition (same MEDIA-SEQUENCE).
 3. Repeated-creative fingerprinting (audio + video hashes of 6 s windows seen >= 2 times across the day) would generalise beyond CNN's graphics.

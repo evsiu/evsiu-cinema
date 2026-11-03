@@ -1027,6 +1027,13 @@ export interface CinemaSource {
   runJanitor?(): Promise<JanitorRunView>;
   /** remove one title (all copies, files included) from the NAS now */
   removeFromNas?(titleId: string): Promise<{ title: string; removed: number; freedBytes: number; errors: string[] }>;
+  /** break-detector audit trail (admin, live BFF only): spans with their pictures, good / false-positive labels, per-feed switch */
+  breakSpans?(o?: { label?: 'unlabelled' | 'good' | 'fp'; limit?: number }): Promise<BreakSpanView[]>;
+  breakSummary?(): Promise<BreakSummaryView>;
+  breakLabel?(id: string, label: 'good' | 'fp' | null): Promise<{ span: BreakSpanView; disabledNow: boolean; summary: BreakSummaryView }>;
+  breakFeed?(feed: string, enabled: boolean): Promise<BreakSummaryView>;
+  /** the picture as an object URL (the endpoint needs the session header, so an <img src> cannot fetch it) */
+  breakShot?(id: string, kind: 'start' | 'mid' | 'end'): Promise<string>;
   auditLog(): Promise<AuditEntry[]>;
   twoFactorStatus(): Promise<TwoFactorStatus>;
   startTwoFactor(): Promise<TwoFactorSetup>;
@@ -1149,3 +1156,33 @@ export const DEFAULT_SETTINGS: Settings = {
   adsPre: 1,
   adsEvery: 0,
 };
+
+/** server/src/breaklog.ts: one declared ad-break span of the picture-based detector */
+export interface BreakSpanView {
+  id: string;
+  feed: string;
+  declaredAt: number;
+  startedAt: number;
+  endedAt?: number;
+  dur?: number;
+  confirmedAfter: number;
+  reason?: string;
+  shots: ('start' | 'mid' | 'end')[];
+  label?: 'good' | 'fp';
+}
+export interface BreakFeedSummaryView {
+  feed: string;
+  declared: number;
+  open: number;
+  coveredSec: number;
+  good: number;
+  falsePositive: number;
+  unlabelled: number;
+  fpRate: number | null;
+  disabled: { at: number; by: 'auto' | 'admin'; why: string } | null;
+}
+export interface BreakSummaryView {
+  total: BreakFeedSummaryView;
+  feeds: BreakFeedSummaryView[];
+  autoDisable: { n: number; windowH: number };
+}
