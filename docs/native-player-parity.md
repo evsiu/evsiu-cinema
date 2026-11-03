@@ -1,6 +1,6 @@
 # Native player parity (Android TV / Fire TV app vs the web player)
 
-Branches `feat-native-parity` (VOD parity) and `feat-native-live` (live TV, touch, chapter list; on top of it). The native app (`clients/android-tv`) is a WebView around the web app; **Play** hands a
+Branches `feat-native-parity` (VOD parity), `feat-native-live` (live TV, touch, chapter list; on top of it) and `feat-native-gaps` (the remaining gaps: live captions, Start over / Record / guide refresh / logo, phone layout + PiP + swipes, sleep timer, sound adjustments, PGS audit). The native app (`clients/android-tv`) is a WebView around the web app; **Play** hands a
 BFF session to `PlayerActivity` (Media3 ExoPlayer) through `window.evsiuNative.play(spec)` (`web/src/native/bridge.ts`).
 Everything that is not the video itself (browse, title page, Prepare screen, profile, settings) stays web.
 Progress/stop events flow back as `window.__evsiuNativeEvent` and are reported to the BFF by the web app.
@@ -30,7 +30,7 @@ Where the logic is pure it lives in `clients/android-tv/core` (plain Kotlin, tes
 | 12 | Chapters (names, ticks on the bar) | MISSING | HAVE `[dev]` | P3 | Ticks on `ScrubBar`, chapter name in the scrub preview, Previous goes to chapter start, and (`feat-native-live`) a Chapters button (shown with 2+ chapters) opening a list panel with times; the panel scrolls when long. Still no dedicated chapter-jump key (Previous covers going back) |
 | 13 | Subtitles: external VTT/ASS, embedded text, on/off, per-profile default language | HAVE | HAVE | P1 | Ordinal matching of embedded tracks by language (`SubtitlePick`) |
 | 14 | Subtitle size / style (Settings small/medium/large, plain/shadow/box) | PARTIAL (one fixed look) | HAVE `[dev]` | P2 | Profile settings are sent as `prefs.subtitleSize/Style`; "Text size" item in the subtitles panel (stored on the device, wins over the profile) |
-| 15 | PGS (bitmap) / ASS rendering | PARTIAL | PARTIAL | P3 | Embedded PGS/DVB in a direct-played file is rendered by Media3; external PGS is not offered natively (`format=pgs` tracks are dropped); burn-in sessions come from the BFF. Media3 draws ASS as plain text (no libass), the web uses libass-wasm |
+| 15 | PGS (bitmap) / ASS rendering | PARTIAL | PARTIAL `[dev]` | P3 | `feat-native-gaps` audit: embedded PGS/DVB in a direct-played file is rendered by Media3 and **is listed** in the subtitles panel; selecting it used to do nothing (the BFF gives PGS tracks a URL, so the old ordinal count, which only counted URL-less tracks, never found the container track). Now `SubtitlePick.embeddedOrdinal` counts all tracks of the language in index order, and a track that is not in the stream (a transcode has no PGS) turns text off and says so. External sidecars: SRT arrives from the BFF as WebVTT (`Stream.vtt`), ASS/SSA as-is; both are side-loaded (`SubtitlePick.sideLoaded`). External PGS stays unsupported (bitmaps are only read from the container; burn-in sessions come from the BFF). **libass is not feasible natively**: it is a C library with no Media3 module and no Maven artifact; Media3's `SsaParser` draws ASS as styled text (colours, bold/italic, alignment; no karaoke, drawing commands or fonts), and the web keeps libass-wasm |
 | 16 | Audio track pick (BFF choice, picker panel) | PARTIAL | HAVE `[dev]` | P2 | Native only applied the BFF's `audioIndex` and did nothing without one. `AudioPick.best` (port of `audioPick.ts`, extended: profile language, channels, TrueHD/DTS-HD/Atmos/DD+/DTS/DD/AAC rank, playable tracks only) now fills that gap using `prefs.audioLang` (effective title/profile language). Panel labels use codec + 5.1/7.1 |
 | 17 | Info panel (what reaches TV/soundbar, quality path) | HAVE | HAVE | P2 | Better than web for passthrough/display facts |
 | 18 | Playback speed | HAVE | HAVE | P3 | Cycle button 1 / 1.25 / 1.5 / 2 / 0.75× |
@@ -41,15 +41,21 @@ Where the logic is pure it lives in `clients/android-tv/core` (plain Kotlin, tes
 | 23 | Quality governor (two stalls step the cap down, climbs back up, 10 min back-off) | MISSING | PARTIAL `[dev]` | P2 | `core/QualityGovernor.kt` is an exact port with tests, driven by rebuffers and `setMaxVideoBitrate`. Only acts on streams that expose ≥ 2 video renditions with known bitrates; BFF VOD transcodes are single-rendition today, so this matters once live channels play natively |
 | 24 | MediaSession (lock screen / voice / remote media keys) | MISSING | HAVE `[dev]` | P1 | Platform `android.media.session.MediaSession` (no new dependency): title, duration, position, play/pause/seek/ffwd/rewind/prev/next/stop. "Alexa, pause/resume/skip" on Fire TV and the system now-playing on phones. Foreground key events are still handled first by the activity |
 | 25 | Watching mini-player / dock that survives navigation | MISSING | MISSING | P3 | By design: the native player is a full-screen activity. Back returns to the web page |
-| 26 | Live TV channels (channel bar, zapping, now/next, start over, record) | MISSING | PARTIAL `[dev]` | P1 | `feat-native-live`: native live HLS, compact channel bar (number, name, LIVE, now with progress, next), channel up/down (keys, buttons, Next/Previous on remotes without channel keys) with a 600 ms debounce. **Not native**: Start over and Record (still the web player's channel bar; they need the page, see "Live TV" below) and the channel logo image. Only when the app advertises `live:1` and the channel needs neither your ads nor the venue overlay |
+| 26 | Live TV channels (channel bar, zapping, now/next, start over, record) | MISSING | HAVE `[dev]` (see 35-38) | P1 | (history of `feat-native-live`:) `feat-native-live`: native live HLS, compact channel bar (number, name, LIVE, now with progress, next), channel up/down (keys, buttons, Next/Previous on remotes without channel keys) with a 600 ms debounce. Start over, Record, the channel logo, guide refresh and captions came later (rows 35-38). Only when the app advertises `live:1` and the channel needs neither your ads nor the venue overlay |
 | 27 | Live pause / timeshift window, "rejoin live" (`liveTimeshift.ts`) | MISSING | HAVE `[dev]` | P1 | `core/Live.kt` `LiveShift`: port of `liveResumeTarget` / `pauseTimeLeft` / `pauseNote`, window-clamped seeking, behind-live (8 s) and the Go live button; `BEHIND_LIVE_WINDOW` rejoins live |
 | 28 | Ad breaks, ad cover, ad box detection | MISSING | MISSING (by rule) | P3 | Web-only by design: the ads are DOM overlays and `adCover` samples decoded frames in JS. **A live session whose profile has ads on stays in the web player** (rule below); VOD hand-off still skips pre/mid-roll ads |
 | 29 | Venue / sports overlay on live | MISSING | MISSING (by rule) | P3 | DOM overlay. **A channel with a linked live game whose overlay would be drawn stays in the web player** (rule below) |
 | 30 | Prepare screen (searching / mounting / warming) | n/a | n/a | | Runs before the hand-off in the web app, unchanged |
-| 31 | Audio effects (Enhance Dialogue / Reduce Loud Sounds) | MISSING | MISSING | P3 | Web Audio graph. Not possible on passthrough paths anyway. Native alternative: `LoudnessEnhancer`/`DynamicsProcessing` on the decoded path |
-| 32 | Sleep timer, Cast, watch party, PiP, stream-info export | MISSING | MISSING | P3 | Web-only controls. PiP/sleep timer are easy later; Cast is not meaningful on the TV itself |
+| 31 | Audio effects (Enhance Dialogue / Reduce Loud Sounds) | MISSING | HAVE `[dev]` (API 28+, decoded audio) | P3 | Items at the end of the Audio panel. `core AudioFx.plan` maps the web graph to `DynamicsProcessing` (Dialogue: pre-EQ below 90 Hz -12 dB, 1.8-4 kHz +6 dB; Reduce Loud Sounds: limiter stage -30 dB, 10:1, 4 ms / 250 ms, +4 dB make-up = the web's 1.6x). Disabled with the web's reason on passthrough tracks and below Android 9 (hidden there). Choice stored on the device (`Prefs`), re-applied on every audio-session change. Shaping is an approximation: EQ bands are shelves, not the web's peaking filter |
+| 32 | Sleep timer, Cast, watch party, PiP, stream-info export | MISSING | PARTIAL `[dev]` | P3 | **Sleep timer** (moon button, Off / End of episode|movie / 15 / 30 / 60 min, "Sleep in 12:30" pill; at expiry pause + toast; End-of-episode suppresses the up-next card and autoplay, like the web; live offers only the timers) and **PiP** (phones/tablets only, see 39) are native now. Cast, watch party and stream-info export stay web-only (Cast is not meaningful on the TV itself) |
 | 33 | Gave-up diagnostics (`diagnoseStream`, `player-gave-up` client log) | n/a | PARTIAL | P3 | A native fault that falls back to the web player is logged by the web recovery path (`recoveryLog` step `new-session`, reason prefixed `native:`); the final give-up page still needs the web player to show it |
 | 34 | Touch (phones / tablets): tap to show/hide, tap or drag on the bar, double-tap left/right, play/pause button | MISSING | HAVE `[dev]` | P2 | `feat-native-live`, no Leanback dependency. See "Touch" below. D-pad behaviour unchanged |
+| 35 | Live closed captions (CEA-608/708) and a subtitle button on live | MISSING | HAVE `[dev]` | P2 | The subtitles button appears on a live channel once the player reports a supported text track; its panel is a Captions list (\"Captions CC1\", \"Captions (708 service 2)\", or the track's own name; `CaptionLabel`) with Off and Text size. Choosing one is remembered on the device and re-applied to the next channel (`Prefs.liveCaptions`); off otherwise. Media3's HLS extractor declares one CEA-608 channel when the playlist says nothing about closed captions, so Jellyfin/ffmpeg playlists without `CLOSED-CAPTIONS` should still expose CC1 **if the captions survive the relay's remux in the H.264 SEI**; that is the on-device question |
+| 36 | Start over on live | MISSING | HAVE `[dev]` | P2 | Button next to Go live. With `livectl`: the programme's recording when the web app found one (`session.live.startOverId`; the app sends `startover`, the web navigates to `/play/<id>?restart=1` exactly like `LiveBar`, and hands the recording back through the same path as a zap). Otherwise (and in older web builds) inside the DVR window the relay serves: `LiveShift.startOver` seeks to the programme's start (`windowMs - (wall - start)`), or to the window's start with a toast when the programme began earlier; hidden when the window is under 30 s or you are already there |
+| 37 | Record / Stop recording on live | MISSING | HAVE `[dev]` | P2 | Needs the sign-in the app does not have, so the app sends `record{programId,on,timerId}` and the web app calls `source.record` / `cancelRecording` (same calls and messages as `LiveBar`, `web/src/native/liveCtl.ts`), answering through `evsiuNative.liveUpdate()`; the app toggles its label on the answer and toasts the message. Only shown when the web app sent `live.ctl` and the programme has an id |
+| 38 | Guide refresh and channel logo in the channel bar | MISSING | HAVE `[dev]` | P2 | `GuideRefresh`: the app asks (`guide`) 60 s after tuning, every 60 s, and as soon as the programme on screen ends (not more often than every 15 s). The web app fetches `getLiveGuide({hours:3})`, picks now/next by the wall clock (`guideSnapshot`) and answers with `liveUpdate`. The logo is `logoUrl` (the image proxy at `w=240`, no sign-in) loaded by `LogoLoader` (single thread, 4 MB LRU, same-origin only like `TrickplayLoader`); the channel name shows until it loads or when the logo is a printed one |
+| 39 | Phones: portrait layout, picture-in-picture, display cutouts, brightness / volume swipes | MISSING | HAVE `[dev]` | P3 | See "Phones" below. TVs: nothing changes |
+| 40 | Sleep timer, sound adjustments, PGS/ASS | | | | see 31, 32, 15 |
 
 ## What was implemented on this branch
 
@@ -116,9 +122,7 @@ The existing quality governor works on live masters (>= 2 renditions with bitrat
 Go live capsule. Left/Right scrub (10 s, then 30 s, 60 s), touch scrub, +/-10 s and the media-session seek work inside the window (last second excluded).
 Paused: the centre text becomes the web's pause note ("Paused, 12 s behind live. Resumes from here for about 20 s more"); resuming a spot that left the window rejoins live with a toast.
 
-**Not native / differences.** Start over and Record (and the channel logo) stay in the web player's channel bar; the native bar shows number, name and now/next text.
-Programme data is the one from tuning (it rolls to "next" when the programme ends, but is not refreshed from the guide). Closed captions embedded in the channel are not listed
-(the subtitle button is hidden on live; Media3 renders CEA-608/708 only if selected, which this player does not offer yet).
+**Not native / differences.** (`feat-native-live` left Start over, Record, the logo, guide refresh and captions in the web player; `feat-native-gaps` moved them over, see "Live extras" below.)
 
 ## Touch (`feat-native-live`)
 
@@ -126,17 +130,46 @@ Programme data is the one from tuning (it rolls to "next" when the programme end
 double tap), a second tap in the left third seeks -10 s, in the right third +10 s (keep tapping to add up, with a "+20 s" hint), in the middle plays/pauses. A tap outside an
 open list closes it (not the resume question). Taps on the transport, a panel, Skip or the up-next card go to those views. The scrub bar takes a tap or a drag
 (`ScrubBar.onTouchScrub`, same preview as the D-pad scrub, committed on lift) and is 44 dp tall on touch devices. The play/pause button was already clickable.
-Orientation: `PlayerActivity` is `sensorLandscape` (the transport is a one-row landscape layout; there is no portrait layout), system bars are hidden (swipe from the edge shows them briefly).
+Orientation: `PlayerActivity` is `fullSensor` since `feat-native-gaps` (portrait layout, see "Phones"); system bars are hidden (swipe from the edge shows them briefly).
 Only the scrub thumb keeps the ring + dot; no other styling was touched (another branch removes circle-in-circle elsewhere).
+
+## Live extras (`feat-native-gaps`)
+
+**Contract (additive).** `NativeBridge.FEATURES` = `live:1,touch:1,chapters:1,livectl:1,cc:1,pip:1,sleep:1,gestures:1,fx:1`. Only `livectl:1` matters to the web app
+(`hasNativeLiveCtl()`); the others document what the build can do.
+
+| Web | App | Result |
+|---|---|---|
+| new | old (no `livectl:1`) | the spec has no `live.ctl`/`logoUrl`/`startOverId`; the web never expects the new events |
+| old | new | `live.ctl` is absent, so the app hides Record, never asks for a guide, and Start over uses only the DVR window; captions, sleep timer, PiP, swipes and sound work (they need no web help). An old web build would ignore the `guide`/`record`/`startover` events anyway |
+| new | new | everything |
+
+Web to app: `evsiuNative.liveUpdate(json)` (a `@JavascriptInterface`; `PlayerHub.liveUpdate` to the open activity on the UI thread): `{"type":"guide","channelId","now","next"}` and
+`{"type":"record","programId","ok","recording","timerId","message"}`. App to web (new `PlayerEvents`): `guide`, `record`, `startover`. Programmes in the spec now carry `id`
+and `timerId`. A Start over from a recording uses the zap hand-over: the app sends `stop`, then `startover`, shows "Starting over...", and `onNewIntent` accepts the next session
+(a recording, so the activity switches from live to VOD in place); if the web player takes it instead, `closePlayer()` closes the waiting native player (same as a zap).
+
+Pure logic (all in `core`, tests in `NativeGapsTests.kt`): `LiveShift.startOver`, `GuideRefresh`, `LiveUpdate.parse`, `SleepTimer`, `AudioFx`, `CaptionLabel`, `SwipeAdjust`, `Pip`,
+`SubtitlePick.embeddedOrdinal/sideLoaded`. Web: `web/src/native/liveCtl.ts`, `tests/unit/native-live-ctl.test.ts`.
+
+## Phones (`feat-native-gaps`)
+
+- **Portrait**: `screenOrientation=fullSensor`. In portrait on a touch device the play cluster stays on top and the live actions + icon buttons move into a second, horizontally scrolling
+  row; the panel spans the width, skip / up-next sit above the taller transport. Landscape and TVs keep the original one-row layout (nothing is moved unless a touch device is in portrait).
+- **Picture-in-picture**: `supportsPictureInPicture`; a PiP button (touch devices where `FEATURE_PICTURE_IN_PICTURE` exists) and Home while playing enter PiP with the video's aspect
+  (`Pip.aspect`, clamped to Android's 1:2.39..2.39:1). Controls are hidden in the small window; dismissing it stops playback as before. **Not automatic on TVs** (Home keeps stopping the
+  stream and freeing the BFF screen); Fire OS builds without the feature skip it silently (no button).
+- **Cutouts**: `layoutInDisplayCutoutMode=shortEdges` (API 28+), the picture fills the screen, the controls are padded by the cutout's safe insets.
+- **Swipes**: a vertical drag that starts on the left half changes the window brightness, on the right half the media volume (`SwipeAdjust`: a full-height drag = 120 % of the range, up raises it),
+  with a glass HUD (`Brightness 60%`). Ignored on devices with fixed volume and for drags that start on the controls or an open list; taps and double-taps are unchanged.
 
 ## What remains and why
 
-1. **Start over / Record / channel logo on live**: need the page (guide, recordings API) or image loading; they remain in the web player's bar.
-2. **Ads (28) and venue overlay (29)**: DOM overlays, kept in the web player by rule (above). A native ad player or a transparent WebView layer above the native surface would be the way to lift the rule.
-3. **PGS external, libass (15)**, **audio effects, sleep timer (31, 32)**: low value for personal use; each is self-contained.
-4. **Phones**: portrait layout (the player is landscape-locked), picture-in-picture, a bigger two-row transport for small screens, cutout insets. Gestures are in; brightness/volume swipes are not.
-5. **Live closed captions** (CEA-608/708) and a subtitle button for live.
-6. **Guide refresh** for the channel bar while a channel is open (only the programmes known at tuning are shown, rolling now -> next).
+1. **Ads (28) and venue overlay (29)**: DOM overlays, kept in the web player by rule (above). A native ad player or a transparent WebView layer above the native surface would be the way to lift the rule.
+2. **libass, external PGS** (15): not feasible natively (above).
+3. **Cast, watch party, stream-info export** (32): web-only; not meaningful on the TV itself.
+4. **PiP on TVs** (automatic): deliberately off (it would end the stop-on-Home behaviour that frees the BFF screen).
+5. **Server side**: nothing changed. If the relay's playlists carry captions only in the H.264 SEI and Media3 shows no CC track, the fix would be a `CLOSED-CAPTIONS` declaration in the relay's master playlist (and the web player's hls.js would then also see it).
 
 ## Not verifiable without a device (please check on hardware)
 
@@ -167,3 +200,17 @@ CI compiles the app; none of this ran on a device. Re-read against Media3 1.11.1
 - Back out of a live channel returns to the live page; the BFF screen is freed (stop reported) both on Back and after a zap.
 - Touch (phone/tablet or a touch Fire tablet): tap, double-tap thirds, hint position, scrub drag with trick-play, tap outside a list, rotation to landscape on entry, system bars hidden. On a TV (no touch) nothing changes.
 - Chapters panel: the list scrolls and focuses the current chapter; select seeks.
+
+### `feat-native-gaps`: please check on hardware
+
+CI compiles the app (and runs lint, `abortOnError`); none of this ran on a device. Re-read against Media3 1.11.1 and the Android SDK (`DynamicsProcessing`, `PictureInPictureParams`, `WindowInsets.getDisplayCutout`).
+
+- **Live captions**: on a news channel with captions: does the subtitles button appear, and does CC1 show text? If the button never appears, the relay's remux drops the SEI captions (see "What remains" 5). Turn captions on, zap: they stay on; Off stays off.
+- **Start over (window)**: after ~10 min on a channel, Start over seeks to the programme start; for a programme older than the window it goes to the window start and toasts. Check the window the relay really serves (`Player.duration`), and that the bar position/label agree.
+- **Start over (recording)**: on a channel being recorded (web shows Start over in `LiveBar`): the native player shows "Starting over...", the recording plays from 0:00, Back returns to the live page. If the web player takes it instead, the native player must close.
+- **Record**: Record -> toast "Recording X", label becomes "Stop recording"; Stop -> toast "Stopped recording X". After the programme rolls over the label resets. Check the recording shows in the web Recordings page.
+- **Guide refresh**: leave a channel open across a programme boundary; the now/next lines roll and refresh within ~15 s (and a guide change within a minute). Logo: appears instead of the name for a channel with a real logo; falls back to the name for printed logos.
+- **Subtitles**: a film with embedded PGS (Blu-ray rip, direct play): choose the PGS track, the bitmap subtitles show; choose it in a transcode: toast "isn't available", text off. External SRT/ASS: pick them, they show. ASS styling: expect plain styled text.
+- **Sleep timer**: 15 min (use a short value while testing: temporarily change `SleepTimer.MINUTES`) pauses with a toast; End of episode: no up-next card at the credits, the player closes at the end and does not autoplay.
+- **Sound**: Audio panel -> Enhance dialogue / Reduce loud sounds on a decoded (AAC/stereo or transcoded) track: audible change; on a passthrough track: the toast with the reason. 5.1 decoded tracks may not be processed (the effect is configured for 2 channels).
+- **Phone**: portrait: the second button row scrolls, panel spans the width; rotate while playing; Home enters PiP with the right aspect and the play/pause media keys still work; the notch does not cover the title or buttons; left/right vertical drags show the HUD and change brightness/volume; a single tap and double taps still work. On the Fire TV and Shield nothing visible changes (no PiP button, no swipes, one-row transport).

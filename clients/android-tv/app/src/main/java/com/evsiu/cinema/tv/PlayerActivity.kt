@@ -1,10 +1,13 @@
 package com.evsiu.cinema.tv
 
+import android.app.PictureInPictureParams
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.graphics.Typeface
+import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
@@ -14,6 +17,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
+import android.util.Rational
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -26,7 +31,9 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -54,32 +61,40 @@ import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import com.evsiu.cinema.core.AudioCandidate
+import com.evsiu.cinema.core.AudioFx
 import com.evsiu.cinema.core.AudioPick
+import com.evsiu.cinema.core.CaptionLabel
 import com.evsiu.cinema.core.ChannelZap
 import com.evsiu.cinema.core.Chapters
 import com.evsiu.cinema.core.ExoFault
 import com.evsiu.cinema.core.Fault
 import com.evsiu.cinema.core.FaultKind
 import com.evsiu.cinema.core.FrameRateMatcher
+import com.evsiu.cinema.core.GuideRefresh
 import com.evsiu.cinema.core.KeyMap
 import com.evsiu.cinema.core.LiveChannelSpec
 import com.evsiu.cinema.core.LiveGuide
+import com.evsiu.cinema.core.LiveProgramSpec
+import com.evsiu.cinema.core.LiveUpdate
 import com.evsiu.cinema.core.LiveShift
 import com.evsiu.cinema.core.NextSpec
 import com.evsiu.cinema.core.PlaySpec
 import com.evsiu.cinema.core.PlayerAction
 import com.evsiu.cinema.core.PlayerEvents
+import com.evsiu.cinema.core.Pip
 import com.evsiu.cinema.core.ProgressClock
 import com.evsiu.cinema.core.QualityGovernor
 import com.evsiu.cinema.core.RecoveryOptions
 import com.evsiu.cinema.core.RecoveryPolicy
 import com.evsiu.cinema.core.RecoveryStep
 import com.evsiu.cinema.core.SegmentSpec
+import com.evsiu.cinema.core.SleepTimer
 import com.evsiu.cinema.core.Segments
 import com.evsiu.cinema.core.ServerCheck
 import com.evsiu.cinema.core.StallWatch
 import com.evsiu.cinema.core.SubtitleLook
 import com.evsiu.cinema.core.SubtitlePick
+import com.evsiu.cinema.core.SwipeAdjust
 import com.evsiu.cinema.core.TapTracker
 import com.evsiu.cinema.core.TransportRules
 import com.evsiu.cinema.core.UpNext
@@ -108,6 +123,9 @@ import kotlin.math.roundToLong
  *    for the new session to arrive through [onNewIntent];
  *  - touch (phones / tablets, no Leanback): tap shows/hides the controls, tap or drag on the bar seeks, double-tap left/right
  *    seeks -10/+10 s, double-tap in the middle plays/pauses; landscape only. D-pad behaviour is unchanged.
+ *  - live extras: closed captions (CEA-608/708) in the subtitle panel, Start over (the programme's recording through the web app, else
+ *    the DVR window), Record, a guide refresh every minute, the channel logo; a sleep timer; sound adjustments (DynamicsProcessing);
+ *  - phones: portrait layout, picture-in-picture, display-cutout insets, brightness / volume swipes (left / right half).
  * Progress goes back to the web app as events (PlayerHub), which reports to the BFF like its own player.
  */
 @OptIn(UnstableApi::class)
@@ -163,6 +181,17 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private lateinit var liveBarProgress: ProgressBar
     private lateinit var seekHint: TextView
     private lateinit var panelScroll: ScrollView
+    private lateinit var liveActions: View
+    private lateinit var btnStartOver: Button
+    private lateinit var btnRecord: Button
+    private lateinit var livebarLogo: ImageView
+    private lateinit var sleepPill: TextView
+    private lateinit var swipeHud: TextView
+    private lateinit var btnSleep: ImageButton
+    private lateinit var btnPip: ImageButton
+    private lateinit var rightGroup: LinearLayout
+    private lateinit var centerGroup: View
+    private lateinit var transportRow: FrameLayout
 
     private val ui = Handler(Looper.getMainLooper())
     private val clock = ProgressClock()
@@ -190,6 +219,34 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private var behindWindowRetries = 0
     private var forceLowest = false
     private val tlWindow = Timeline.Window()
+
+    // live controls: the programmes the bar shows (refreshed from the guide through the web app), Start over, Record
+    private var liveNow: LiveProgramSpec? = null
+    private var liveNext: LiveProgramSpec? = null
+    private var startOverId: String? = null
+    private var startOverForMs = 0L
+    private var recording = false
+    private var recordTimerId: String? = null
+    private var recordProgramId: String? = null
+    private var recordBusyUntil = 0L
+    private var guideRefresh = GuideRefresh()
+    private var logoLoader: LogoLoader? = null
+    private var shownLogo: Bitmap? = null
+
+    // sleep timer, sound adjustments
+    private val sleep = SleepTimer()
+    private var fx: FxEngine? = null
+
+    // phones: swipes, picture-in-picture, portrait
+    private var swiping = false
+    private var swipeSide = SwipeAdjust.Side.LEFT
+    private var swipeStart = 0f
+    private val hideSwipeHud = Runnable { swipeHud.visibility = View.GONE }
+    private var pipSupported = false
+    private var inPip = false
+    private var portrait = false
+    private var rightScroll: HorizontalScrollView? = null
+    private var portraitRow: LinearLayout? = null
 
     // touch
     private var touchUi = false
@@ -239,14 +296,21 @@ class PlayerActivity : TvActivity(), Player.Listener {
         prefs = Prefs(this)
         touchUi = packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN) &&
             (resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) != Configuration.UI_MODE_TYPE_TELEVISION
+        pipSupported = Build.VERSION.SDK_INT >= 26 && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
         resetSession()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // phones with a notch: the picture runs into the cutout area, the controls stay inside the safe area (applyInsets)
+        if (Build.VERSION.SDK_INT >= 28) {
+            window.attributes = window.attributes.also { it.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
+        }
         setContentView(R.layout.activity_player)
         bindViews()
         bindSpec()
         buildPlayer()
         buildMediaSession()
         applyImmersive()
+        applyOrientationLayout()
+        PlayerHub.liveUpdate = { onLiveUpdate(it) }
         PlayerHub.closeQuietly = {
             // the web app plays the channel itself: leave without a word (the stop was sent before the zap)
             closing = true
@@ -288,6 +352,16 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val live = spec.live
         zap = if (live != null && live.channels.size > 1) ChannelZap(live.channels, live.channelId) else null
         forceLowest = live?.safeStart == true
+        liveNow = live?.now
+        liveNext = live?.next
+        startOverId = live?.startOverId
+        startOverForMs = live?.now?.startMs ?: 0L
+        recordProgramId = live?.now?.id
+        recording = live?.now?.timerId != null
+        recordTimerId = live?.now?.timerId
+        recordBusyUntil = 0L
+        guideRefresh = GuideRefresh()
+        guideRefresh.start(SystemClock.elapsedRealtime())
     }
 
     private fun bindViews() {
@@ -331,6 +405,26 @@ class PlayerActivity : TvActivity(), Player.Listener {
         liveBarProgress = findViewById(R.id.livebar_progress)
         seekHint = findViewById(R.id.seek_hint)
         panelScroll = findViewById(R.id.panel_scroll)
+        liveActions = findViewById(R.id.live_actions)
+        btnStartOver = findViewById(R.id.btn_startover)
+        btnRecord = findViewById(R.id.btn_record)
+        livebarLogo = findViewById(R.id.livebar_logo)
+        sleepPill = findViewById(R.id.sleep_pill)
+        swipeHud = findViewById(R.id.swipe_hud)
+        btnSleep = findViewById(R.id.btn_sleep)
+        btnPip = findViewById(R.id.btn_pip)
+        rightGroup = findViewById(R.id.right_group)
+        centerGroup = findViewById(R.id.center_group)
+        transportRow = findViewById(R.id.transport_row)
+        btnStartOver.setOnClickListener { startOver() }
+        btnRecord.setOnClickListener { toggleRecord() }
+        btnSleep.setOnClickListener { showSleepPanel() }
+        btnPip.visibility = if (pipSupported && touchUi) View.VISIBLE else View.GONE
+        btnPip.setOnClickListener { enterPip() }
+        root.setOnApplyWindowInsetsListener { _, insets ->
+            applyInsets(insets)
+            insets
+        }
         playBtn.setOnClickListener { togglePlay() }
         findViewById<ImageButton>(R.id.btn_back10).setOnClickListener { seekBy(-10_000) }
         findViewById<ImageButton>(R.id.btn_fwd10).setOnClickListener { seekBy(10_000) }
@@ -359,7 +453,9 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val dp = resources.displayMetrics.density
         transportBar.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
             val want = v.height + (16 * dp).toInt() + (8 * dp).toInt()
-            for (target in listOf(panel, trick)) {
+            // the skip button and the up-next card sit at a fixed 128 dp over the one-row landscape transport; the taller portrait one needs more
+            val above = if (portrait) listOf(panel, trick, skip, upnext) else listOf(panel, trick)
+            for (target in above) {
                 val lp = target.layoutParams as? android.view.ViewGroup.MarginLayoutParams ?: continue
                 if (lp.bottomMargin != want) {
                     lp.bottomMargin = want
@@ -381,10 +477,13 @@ class PlayerActivity : TvActivity(), Player.Listener {
         btnNext.visibility = if (spec.next != null) View.VISIBLE else View.GONE
         btnPrev.visibility = if (spec.prev != null) View.VISIBLE else View.GONE
         btnChapters.visibility = if (live == null && spec.chapters.size >= 2) View.VISIBLE else View.GONE
-        // live: the channel bar carries the name; no speed (1x keeps passthrough), no subtitle list (channel captions are the TV's); channel buttons when there is a lineup
+        // live: the channel bar carries the name; no speed (1x keeps passthrough); captions when the channel has them; channel buttons when there is a lineup
         titleBlock.visibility = if (live != null) View.GONE else View.VISIBLE
         btnSpeed.visibility = if (live != null) View.GONE else View.VISIBLE
-        btnSubs.visibility = if (live != null) View.GONE else View.VISIBLE
+        btnSubs.visibility = if (live != null) View.GONE else View.VISIBLE // live: shown once the channel carries captions (onTracksChanged)
+        btnStartOver.visibility = View.GONE
+        btnRecord.visibility = View.GONE
+        updateSubsButton()
         btnChUp.visibility = if (zap != null) View.VISIBLE else View.GONE
         btnChDown.visibility = if (zap != null) View.VISIBLE else View.GONE
         goLive.visibility = View.GONE
@@ -447,7 +546,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
     }
 
     private fun mediaItem(): MediaItem {
-        val subs = spec.subtitleTracks.filter { it.url != null && (it.format == null || it.format == "vtt" || it.format == "ass") }.map {
+        // text sidecars (srt arrives from the BFF as WebVTT, ass/ssa as-is); bitmap tracks (PGS) are read from the container by Media3, never side-loaded
+        val subs = spec.subtitleTracks.filter { SubtitlePick.sideLoaded(it) }.map {
             MediaItem.SubtitleConfiguration.Builder(Uri.parse(it.url))
                 .setMimeType(if (it.format == "ass") MimeTypes.TEXT_SSA else MimeTypes.TEXT_VTT)
                 .setLanguage(it.language)
@@ -565,6 +665,11 @@ class PlayerActivity : TvActivity(), Player.Listener {
             }
             val next = spec.next
             when {
+                // the sleep timer's "end of episode": nothing follows
+                sleep.atEnd -> {
+                    sleep.off()
+                    emit(PlayerEvents.ENDED, at = end)
+                }
                 next != null && spec.prefs.autoplayNext && spec.prefs.stillWatching -> {
                     // the web player pauses and asks after N autoplayed episodes in a row
                     emit(PlayerEvents.ENDED, at = end)
@@ -727,6 +832,9 @@ class PlayerActivity : TvActivity(), Player.Listener {
             applyInitialAudio(tracks)
             applySubtitle(subtitleIndex, tracks)
         }
+        if (isLive) applyLiveCaptions(tracks)
+        updateSubsButton(tracks)
+        applyFx()
         val video = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
         val fmt = video?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } }
         val fps = fmt?.frameRate ?: Format.NO_VALUE.toFloat()
@@ -734,6 +842,10 @@ class PlayerActivity : TvActivity(), Player.Listener {
             lastFps = fps
             matchFrameRate(fps)
         }
+    }
+
+    override fun onAudioSessionIdChanged(audioSessionId: Int) {
+        applyFx()
     }
 
     // ---------------------------------------------------------------- tracks
@@ -766,26 +878,91 @@ class PlayerActivity : TvActivity(), Player.Listener {
         return AudioCandidate(f.language, max(0, f.channelCount), f.sampleMimeType, (f.selectionFlags and C.SELECTION_FLAG_DEFAULT) != 0, g.isTrackSupported(0))
     }
 
-    private fun applySubtitle(index: Int, tracks: Tracks = player?.currentTracks ?: Tracks.EMPTY) {
-        val p = player ?: return
+    /** @return false when the wanted track is not in this stream (a bitmap track in a transcode, say): text is then off */
+    private fun applySubtitle(index: Int, tracks: Tracks = player?.currentTracks ?: Tracks.EMPTY): Boolean {
+        val p = player ?: return false
         subtitleIndex = index
         val b = p.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_TEXT)
         if (index < 0) {
             p.trackSelectionParameters = b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
-            return
+            return true
         }
-        b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
         val text = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
         val external = text.firstOrNull { g -> g.length > 0 && g.getTrackFormat(0).id?.endsWith("ext-$index") == true }
         val group = external ?: run {
-            // embedded (direct-played MKV/MP4): the n-th track of that language in file order
-            val (lang, nth) = SubtitlePick.ordinalInLanguage(spec.subtitleTracks, index) ?: return@run null
+            // embedded (direct-played MKV/MP4: SRT/ASS/PGS/DVB read from the container): the n-th track of that language in file order.
+            // Bitmap tracks (PGS) are never side-loaded, and the BFF gives them a URL too, so the ordinal counts all tracks of the language
+            val (lang, nth) = SubtitlePick.ordinalInLanguage(spec.subtitleTracks, index) ?: SubtitlePick.embeddedOrdinal(spec.subtitleTracks, index) ?: return@run null
             val embedded = text.filter { g -> g.length > 0 && g.getTrackFormat(0).id?.contains("ext-") != true }
             val sameLang = embedded.filter { g -> SubtitlePick.sameLanguage(g.getTrackFormat(0).language, lang) }
             sameLang.getOrNull(nth) ?: embedded.getOrNull(nth)
         }
-        if (group != null) b.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0))
-        p.trackSelectionParameters = b.build()
+        if (group == null) {
+            p.trackSelectionParameters = b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+            return false
+        }
+        p.trackSelectionParameters = b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0)).build()
+        return true
+    }
+
+    // ---------------------------------------------------------------- closed captions on live (CEA-608/708 in the channel)
+
+    private fun textGroups(tracks: Tracks = player?.currentTracks ?: Tracks.EMPTY): List<Tracks.Group> = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+
+    /** the subtitle button: always on VOD; on live only when the channel carries text tracks (HLS declares or implies CEA-608; see docs) */
+    private fun updateSubsButton(tracks: Tracks = player?.currentTracks ?: Tracks.EMPTY) {
+        if (!::btnSubs.isInitialized) return
+        btnSubs.visibility = if (!isLive || textGroups(tracks).any { it.isSupported }) View.VISIBLE else View.GONE
+    }
+
+    /** captions the viewer switched on stay on for the next channel; otherwise text stays off (the initial applySubtitle(-1)) */
+    private fun applyLiveCaptions(tracks: Tracks) {
+        if (!prefs.liveCaptions) return
+        val groups = textGroups(tracks)
+        if (groups.any { it.isSelected }) return
+        val first = groups.firstOrNull { it.isSupported } ?: return
+        selectText(first)
+    }
+
+    private fun selectText(g: Tracks.Group?) {
+        val p = player ?: return
+        val b = p.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_TEXT)
+        p.trackSelectionParameters = if (g == null) b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+        else b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, 0)).build()
+    }
+
+    private fun showCaptionsPanel() {
+        val groups = textGroups().filter { it.isSupported }
+        if (groups.isEmpty()) return
+        val items = mutableListOf<Pair<String, () -> Unit>>(getString(R.string.captions_off) to {
+            prefs.liveCaptions = false
+            selectText(null)
+            hidePanel()
+        })
+        groups.forEachIndexed { i, g ->
+            val f = g.getTrackFormat(0)
+            items += CaptionLabel.of(f.label, f.language, f.sampleMimeType, f.codecs, f.accessibilityChannel, i) to {
+                prefs.liveCaptions = true
+                selectText(g)
+                hidePanel()
+            }
+        }
+        items += subtitleSizeItem { showCaptionsPanel() }
+        val on = groups.indexOfFirst { it.isSelected }
+        showPanel(getString(R.string.captions), items, if (on >= 0) on + 1 else 0)
+    }
+
+    private fun subtitleSizeItem(reopen: () -> Unit): Pair<String, () -> Unit> {
+        val sizeName = when (subtitleSize()) {
+            "small" -> R.string.size_small
+            "large" -> R.string.size_large
+            else -> R.string.size_medium
+        }
+        return getString(R.string.subtitle_size, getString(sizeName)) to {
+            prefs.subtitleSize = SubtitleLook.nextSize(subtitleSize())
+            applySubtitleLook()
+            reopen()
+        }
     }
 
     // ---------------------------------------------------------------- frame rate
@@ -836,6 +1013,13 @@ class PlayerActivity : TvActivity(), Player.Listener {
             elapsed.text = formatClock(shown)
             remaining.text = "-${formatClock(max(0L, dur - shown))}"
         }
+        if (sleep.due(now)) {
+            p.pause()
+            Toast.makeText(this, R.string.sleep_paused, Toast.LENGTH_LONG).show()
+        }
+        val pill = if (controls.visibility == View.VISIBLE) sleep.pill(now, spec.next == null) else ""
+        if (sleepPill.text.toString() != pill) sleepPill.text = pill
+        sleepPill.visibility = if (pill.isEmpty()) View.GONE else View.VISIBLE
         val seg = Segments.active(spec.segments, pos / 1000.0)
         if (seg != activeSegment) {
             activeSegment = seg
@@ -849,7 +1033,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
         if (!started || closing) return
         // up next: the countdown card in the credits (core/UpNext.kt)
         if (spec.next != null) {
-            val near = UpNext.nearEnd(pos / 1000.0, dur / 1000.0, creditsAtSec)
+            // (a sleep timer set to the end of the episode: no countdown, nothing follows)
+            val near = !sleep.atEnd && UpNext.nearEnd(pos / 1000.0, dur / 1000.0, creditsAtSec)
             when (upNext.update(now, near, p.isPlaying)) {
                 UpNextStep.SHOW -> showUpNext()
                 UpNextStep.UPDATE -> upnextKicker.text = getString(R.string.next_episode_in, upNext.secondsLeft)
@@ -938,30 +1123,153 @@ class PlayerActivity : TvActivity(), Player.Listener {
             spec.qualityLine ?: spec.quality
         }
         if (quality.text.toString() != centre) quality.text = centre
+        liveControls(pos, dur, now)
         updateLiveBar(now)
     }
 
-    /** the compact channel bar: number, name, LIVE, now (with progress) and next; with the controls, and a few seconds after a zap */
+    /** Start over / Record visibility, and the guide refresh (through the web app: it holds the sign-in) */
+    private fun liveControls(pos: Long, dur: Long, now: Long) {
+        val live = spec.live ?: return
+        val wall = System.currentTimeMillis()
+        val np = LiveGuide.nowNext(liveNow, liveNext, wall).first
+        syncRecordState(np)
+        val recordingStart = startOverId != null && live.ctl && np != null && np.startMs == startOverForMs
+        val inWindow = np != null && LiveShift.startOver(wall, np.startMs, dur, pos) != null
+        setShown(btnStartOver, recordingStart || inWindow)
+        setShown(btnRecord, live.ctl && np?.id != null)
+        val label = getString(if (recording) R.string.stop_recording else R.string.record)
+        if (btnRecord.text.toString() != label) btnRecord.text = label
+        btnRecord.alpha = if (now < recordBusyUntil) 0.5f else 1f
+        if (live.ctl && guideRefresh.due(now, wall, np?.endMs)) {
+            guideRefresh.asked(now)
+            emit(PlayerEvents.GUIDE, mapOf("channelId" to live.channelId))
+        }
+    }
+
+    private fun setShown(v: View, on: Boolean) {
+        val want = if (on) View.VISIBLE else View.GONE
+        if (v.visibility != want) v.visibility = want
+    }
+
+    /** a new programme on screen: its recording state replaces the previous one's */
+    private fun syncRecordState(np: LiveProgramSpec?) {
+        if (np?.id == recordProgramId) return
+        recordProgramId = np?.id
+        recording = np?.timerId != null
+        recordTimerId = np?.timerId
+    }
+
+    /** the web app's answers: a fresh guide for this channel, the result of Record */
+    private fun onLiveUpdate(json: String) {
+        val live = spec.live ?: return
+        when (val u = LiveUpdate.parse(json) ?: return) {
+            is LiveUpdate.Guide -> {
+                if (u.channelId != live.channelId || tuning || closing || (u.now == null && u.next == null)) return
+                liveNow = u.now
+                liveNext = u.next
+                updateSessionMetadata()
+                updateLiveBar(SystemClock.elapsedRealtime())
+            }
+            is LiveUpdate.RecordResult -> {
+                recordBusyUntil = 0L
+                if (u.ok) {
+                    recording = u.recording
+                    recordTimerId = u.timerId
+                    recordProgramId = u.programId
+                }
+                val msg = u.message ?: if (u.ok) null else getString(R.string.record_failed)
+                if (msg != null) Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun toggleRecord() {
+        val live = spec.live ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (!live.ctl || now < recordBusyUntil) return
+        val np = LiveGuide.nowNext(liveNow, liveNext, System.currentTimeMillis()).first ?: return
+        val id = np.id ?: return
+        recordBusyUntil = now + 15_000L
+        emit(PlayerEvents.RECORD, linkedMapOf("programId" to id, "title" to np.title, "on" to !recording, "timerId" to recordTimerId))
+    }
+
+    /**
+     * Start over: the programme's recording when the web app found one (it plays from the beginning, like the web player's button),
+     * else the programme's start inside the DVR window the relay serves (or the window's start when the programme began before it).
+     */
+    private fun startOver() {
+        val p = player ?: return
+        val live = spec.live ?: return
+        val wall = System.currentTimeMillis()
+        val np = LiveGuide.nowNext(liveNow, liveNext, wall).first ?: return
+        val id = startOverId
+        if (id != null && live.ctl && np.startMs == startOverForMs) return startOverFromRecording(id)
+        val window = liveWindowMs(p)
+        val so = LiveShift.startOver(wall, np.startMs, window, p.currentPosition) ?: return
+        lastSeekAt = SystemClock.elapsedRealtime()
+        p.seekTo(so.targetMs)
+        p.play()
+        if (!so.exact) Toast.makeText(this, getString(R.string.start_over_window, formatClock(window)), Toast.LENGTH_SHORT).show()
+        scheduleHide()
+    }
+
+    /** leave the live stream for the programme's recording: like a zap, the web app navigates and hands the new session over (onNewIntent) */
+    private fun startOverFromRecording(id: String) {
+        val p = player ?: return
+        ui.removeCallbacks(retryRun)
+        sendStop()
+        emit(PlayerEvents.STARTOVER, mapOf("startOverId" to id))
+        tuning = true
+        tuningSince = SystemClock.elapsedRealtime()
+        tuningTarget = null
+        retryPending = false
+        liveBarUntil = tuningSince + 4000
+        p.stop()
+        p.clearMediaItems()
+        buffering.visibility = View.VISIBLE
+        updateSession()
+    }
+
+    private fun logos(): LogoLoader {
+        logoLoader?.let { return it }
+        val base = prefs.server
+        return LogoLoader({ u -> base != null && ServerCheck.sameOrigin(base, u) }, { updateLiveBar(SystemClock.elapsedRealtime()) }).also { logoLoader = it }
+    }
+
+    /** the compact channel bar: number, name or logo, LIVE, now (with progress) and next; with the controls, and a few seconds after a zap */
     private fun updateLiveBar(now: Long) {
         val live = spec.live ?: return
-        val show = controls.visibility == View.VISIBLE || now < liveBarUntil || tuning || zap?.waiting == true
+        val show = !inPip && (controls.visibility == View.VISIBLE || now < liveBarUntil || tuning || zap?.waiting == true)
         liveBar.visibility = if (show) View.VISIBLE else View.GONE
         if (!show) return
         val target = zap?.highlighted ?: tuningTarget
-        if (target != null) {
-            // the channel the presses landed on (its programme is only known once it is tuned)
-            setLine(liveBarNum, target.number)
-            setLine(liveBarName, target.name)
+        if (target != null || tuning) {
+            // the channel the presses landed on (its programme is only known once it is tuned); or this one while starting over
+            setLine(liveBarNum, target?.number ?: live.number)
+            setLine(liveBarName, target?.name ?: live.name)
+            livebarLogo.visibility = View.GONE
             liveBarPill.visibility = View.GONE
-            setLine(liveBarNow, if (tuning) getString(R.string.tuning) else "")
+            setLine(liveBarNow, if (tuning) getString(if (target == null) R.string.starting_over else R.string.tuning) else "")
             liveBarProgress.visibility = View.GONE
             setLine(liveBarNext, "")
             return
         }
         val wall = System.currentTimeMillis()
-        val (np, nx) = LiveGuide.nowNext(live.now, live.next, wall)
+        val (np, nx) = LiveGuide.nowNext(liveNow, liveNext, wall)
         setLine(liveBarNum, live.number)
-        setLine(liveBarName, live.name)
+        // the channel's logo instead of its name once it has loaded (the web bar does the same); the name until then
+        val logo = live.logoUrl?.let { u -> logos().also { it.request(u) }.get(u) }
+        if (logo != null) {
+            if (shownLogo !== logo) {
+                livebarLogo.setImageBitmap(logo)
+                shownLogo = logo
+            }
+            livebarLogo.visibility = View.VISIBLE
+            liveBarName.visibility = View.GONE
+        } else {
+            livebarLogo.visibility = View.GONE
+            setLine(liveBarName, live.name)
+        }
         liveBarPill.visibility = View.VISIBLE
         setLine(liveBarNow, np?.let { "${it.title}  ${LiveGuide.clock(it.startMs)} \u2013 ${LiveGuide.clock(it.endMs)}" } ?: "")
         liveBarProgress.visibility = if (np != null) View.VISIBLE else View.GONE
@@ -1021,14 +1329,15 @@ class PlayerActivity : TvActivity(), Player.Listener {
         } catch (_: IllegalArgumentException) {
             null
         }
-        // only a live zap hands this player a new session; anything else is not for an open player
-        if (next == null || next.live == null || !tuning || closing) return
+        // only the answer to a zap / Start over (we are waiting for it) is for an open player
+        if (next == null || !tuning || closing) return
         setIntent(intent)
         spec = next
         resetSession()
         bindSpec()
         updateSessionMetadata()
-        startLive()
+        // a live channel, or (Start over) the programme's recording from its beginning
+        if (isLive) startLive() else start(spec.startSec)
         updateSession()
     }
 
@@ -1170,7 +1479,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private fun updateSessionMetadata() {
         val b = MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, spec.live?.let { listOf(it.number, it.name).filter { x -> x.isNotEmpty() }.joinToString("  ") } ?: spec.title)
-            .putString(MediaMetadata.METADATA_KEY_ARTIST, spec.live?.now?.title ?: spec.subtitle ?: "")
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, (if (spec.live != null) liveNow?.title else null) ?: spec.subtitle ?: "")
         // a live channel has no length
         if (!isLive) b.putLong(MediaMetadata.METADATA_KEY_DURATION, (spec.durationSec * 1000).roundToLong())
         mediaSession?.setMetadata(b.build())
@@ -1202,6 +1511,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
     }
 
     private fun setControls(visible: Boolean) {
+        if (inPip && visible) return // the small window shows the picture only
         controls.visibility = if (visible) View.VISIBLE else View.GONE
         if (visible) {
             if (currentFocus == null || currentFocus == playerView) scrub.requestFocus()
@@ -1330,6 +1640,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
     }
 
     private fun showSubtitlePanel() {
+        if (isLive) return showCaptionsPanel()
         val tracks = spec.subtitleTracks.filter { it.format != "burn-in" }
         val items = mutableListOf<Pair<String, () -> Unit>>(getString(R.string.subtitles_off) to {
             applySubtitle(-1)
@@ -1337,20 +1648,11 @@ class PlayerActivity : TvActivity(), Player.Listener {
         })
         tracks.forEach { t ->
             items += t.label.ifEmpty { t.language } to {
-                applySubtitle(t.index)
+                if (!applySubtitle(t.index)) Toast.makeText(this, R.string.subtitle_unavailable, Toast.LENGTH_SHORT).show()
                 hidePanel()
             }
         }
-        val sizeName = when (subtitleSize()) {
-            "small" -> R.string.size_small
-            "large" -> R.string.size_large
-            else -> R.string.size_medium
-        }
-        items += getString(R.string.subtitle_size, getString(sizeName)) to {
-            prefs.subtitleSize = SubtitleLook.nextSize(subtitleSize())
-            applySubtitleLook()
-            showSubtitlePanel()
-        }
+        items += subtitleSizeItem { showSubtitlePanel() }
         showPanel(getString(R.string.subtitles), items, 1 + tracks.indexOfFirst { it.index == subtitleIndex }.coerceAtLeast(-1))
     }
 
@@ -1366,7 +1668,69 @@ class PlayerActivity : TvActivity(), Player.Listener {
             }
         }
         if (items.isEmpty()) return
-        showPanel(getString(R.string.audio), items, groups.indexOfFirst { it.isSelected }.coerceAtLeast(0))
+        val all = items.toMutableList()
+        if (Build.VERSION.SDK_INT >= 28) {
+            // the web's Sound panel: Enhance Dialogue / Reduce Loud Sounds (decoded audio only)
+            val av = AudioFx.availability(Build.VERSION.SDK_INT, isPassthrough())
+            fun fxItem(nameRes: Int, on: Boolean, flip: () -> Unit) {
+                all += "${getString(nameRes)}: ${getString(if (on) R.string.on else R.string.off)}" to {
+                    if (av.ok) {
+                        flip()
+                        applyFx()
+                        showAudioPanel()
+                    } else Toast.makeText(this, av.reason ?: "", Toast.LENGTH_LONG).show()
+                }
+            }
+            fxItem(R.string.fx_dialogue, prefs.fxDialogue) { prefs.fxDialogue = !prefs.fxDialogue }
+            fxItem(R.string.fx_night, prefs.fxNight) { prefs.fxNight = !prefs.fxNight }
+        }
+        showPanel(getString(R.string.audio), all, groups.indexOfFirst { it.isSelected }.coerceAtLeast(0))
+    }
+
+    /** does the current audio track reach the TV / soundbar as a bitstream? (decoded on this device otherwise) */
+    private fun isPassthrough(): Boolean {
+        val a = player?.audioFormat ?: return false
+        val ac = AudioCapabilities.getCapabilities(this, AudioAttributes.DEFAULT, null, emptyList())
+        val encoding = a.sampleMimeType?.let { MimeTypes.getEncoding(it, a.codecs) } ?: C.ENCODING_INVALID
+        return encoding != C.ENCODING_INVALID && ac.supportsEncoding(encoding)
+    }
+
+    /** put the sound adjustments (Prefs) on the player's current audio session; nothing on passthrough or below Android 9 */
+    private fun applyFx() {
+        if (Build.VERSION.SDK_INT < 28) return
+        val p = player ?: return
+        val wanted = AudioFx.plan(prefs.fxDialogue, prefs.fxNight)
+        if (wanted == null && fx == null) return
+        val plan = if (AudioFx.availability(Build.VERSION.SDK_INT, isPassthrough()).ok) wanted else null
+        (fx ?: FxEngine().also { fx = it }).configure(p.audioSessionId, plan)
+    }
+
+    // ---------------------------------------------------------------- sleep timer (the web's Sleep panel)
+
+    private fun showSleepPanel() {
+        val items = mutableListOf<Pair<String, () -> Unit>>()
+        items += getString(R.string.sleep_off) to {
+            sleep.off()
+            hidePanel()
+        }
+        if (!isLive) {
+            items += getString(if (spec.next != null) R.string.sleep_end_episode else R.string.sleep_end_movie) to {
+                sleep.endOfEpisode()
+                hidePanel()
+            }
+        }
+        SleepTimer.MINUTES.forEach { m ->
+            items += getString(R.string.sleep_minutes, m) to {
+                sleep.startTimer(SystemClock.elapsedRealtime(), m)
+                hidePanel()
+            }
+        }
+        val selected = when (sleep.kind) {
+            SleepTimer.Kind.OFF -> 0
+            SleepTimer.Kind.END -> 1
+            SleepTimer.Kind.TIMER -> (if (isLive) 1 else 2) + SleepTimer.MINUTES.indexOf(sleep.minutes).coerceAtLeast(0)
+        }
+        showPanel(getString(R.string.sleep_timer), items, selected)
     }
 
     private fun audioName(f: Format): String? = AudioPick.codecName(f.sampleMimeType)
@@ -1432,8 +1796,19 @@ class PlayerActivity : TvActivity(), Player.Listener {
             MotionEvent.ACTION_MOVE -> {
                 val slop = ViewConfiguration.get(this).scaledTouchSlop
                 if (abs(ev.x - downX) > slop || abs(ev.y - downY) > slop) moved = true
+                // phones: a vertical drag on the left half = brightness, on the right half = volume
+                if (touchUi && !downOnChrome && !inPip && panel.visibility != View.VISIBLE && ev.pointerCount == 1) {
+                    if (!swiping && SwipeAdjust.axis(ev.x - downX, ev.y - downY, slop.toFloat()) == SwipeAdjust.Axis.VERTICAL) beginSwipe()
+                    if (swiping) {
+                        updateSwipe(ev.y - downY)
+                        return true
+                    }
+                }
             }
-            MotionEvent.ACTION_UP -> if (!downOnChrome && !moved) onScreenTap(ev.x)
+            MotionEvent.ACTION_UP -> {
+                if (swiping) endSwipe() else if (!downOnChrome && !moved) onScreenTap(ev.x)
+            }
+            MotionEvent.ACTION_CANCEL -> if (swiping) endSwipe()
         }
         return super.dispatchTouchEvent(ev)
     }
@@ -1454,6 +1829,52 @@ class PlayerActivity : TvActivity(), Player.Listener {
             TapTracker.Action.SEEK_FORWARD -> doubleTapSeek(10_000L)
             TapTracker.Action.TOGGLE_PLAY -> togglePlay()
         }
+    }
+
+    private fun currentBrightness(): Float {
+        val b = window.attributes.screenBrightness
+        if (b >= 0f) return b
+        return try {
+            Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255f
+        } catch (_: Exception) {
+            0.5f
+        }
+    }
+
+    private fun audioManager(): AudioManager = getSystemService(AUDIO_SERVICE) as AudioManager
+
+    private fun beginSwipe() {
+        val side = SwipeAdjust.side(downX, root.width.toFloat())
+        val start = if (side == SwipeAdjust.Side.LEFT) currentBrightness() else {
+            val am = audioManager()
+            // a box with fixed (HDMI) volume has nothing to move
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            if (am.isVolumeFixed || max <= 0) return
+            am.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max
+        }
+        swiping = true
+        swipeSide = side
+        swipeStart = start
+        ui.removeCallbacks(hideSwipeHud)
+    }
+
+    private fun updateSwipe(dy: Float) {
+        val level = SwipeAdjust.level(swipeStart, dy, root.height.toFloat())
+        if (swipeSide == SwipeAdjust.Side.LEFT) {
+            window.attributes = window.attributes.also { it.screenBrightness = SwipeAdjust.brightness(level) }
+            swipeHud.text = getString(R.string.brightness_pct, SwipeAdjust.percent(level))
+        } else {
+            val am = audioManager()
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, SwipeAdjust.volumeStep(level, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)), 0)
+            swipeHud.text = getString(R.string.volume_pct, SwipeAdjust.percent(level))
+        }
+        swipeHud.visibility = View.VISIBLE
+    }
+
+    private fun endSwipe() {
+        swiping = false
+        ui.removeCallbacks(hideSwipeHud)
+        ui.postDelayed(hideSwipeHud, 700L)
     }
 
     private fun toggleControls() {
@@ -1497,6 +1918,138 @@ class PlayerActivity : TvActivity(), Player.Listener {
         if (done) {
             commitScrub()
             scheduleHide()
+        }
+    }
+
+    // ---------------------------------------------------------------- picture-in-picture, portrait, cutouts (phones; TVs unaffected)
+
+    private fun enterPip() {
+        if (Build.VERSION.SDK_INT < 26) return
+        if (!pipSupported || closing) return
+        val v = player?.videoSize
+        val (n, d) = Pip.aspect(v?.width ?: 0, v?.height ?: 0, v?.pixelWidthHeightRatio ?: 1f)
+        try {
+            enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(n, d)).build())
+        } catch (_: Exception) {
+            // not allowed right now (e.g. the system refused): stay full screen
+        }
+    }
+
+    /** Home on a phone / tablet while playing: keep the picture in a small window instead of stopping */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Pip.shouldEnter(pipSupported, touchUi, player?.isPlaying == true, tuning, closing)) enterPip()
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        if (Build.VERSION.SDK_INT >= 26) super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        inPip = isInPictureInPictureMode
+        if (inPip) {
+            hidePanel()
+            setControls(false)
+            seekHint.visibility = View.GONE
+            swipeHud.visibility = View.GONE
+            sleepPill.visibility = View.GONE
+            liveBar.visibility = View.GONE
+        } else {
+            setControls(true)
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyOrientationLayout()
+    }
+
+    /**
+     * Portrait on a phone: the one-row landscape transport does not fit, so the button groups (live actions + the right-hand icons)
+     * move into a second, horizontally scrolling row under the play cluster; the panel spans the width. Landscape and TVs: untouched.
+     */
+    private fun applyOrientationLayout() {
+        val port = touchUi && resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+        if (port == portrait) return
+        portrait = port
+        val dp = resources.displayMetrics.density
+        val side = if (port) (12 * dp).toInt() else resources.getDimension(R.dimen.gutter).toInt()
+        (transportBar.layoutParams as FrameLayout.LayoutParams).also {
+            it.marginStart = side
+            it.marginEnd = side
+            transportBar.layoutParams = it
+        }
+        for (v in listOf(skip, upnext)) {
+            (v.layoutParams as FrameLayout.LayoutParams).also {
+                it.marginEnd = side
+                if (!port) it.bottomMargin = (128 * dp).toInt()
+                v.layoutParams = it
+            }
+        }
+        (panel.layoutParams as FrameLayout.LayoutParams).also {
+            it.width = if (port) FrameLayout.LayoutParams.MATCH_PARENT else (360 * dp).toInt()
+            it.marginStart = if (port) side else 0
+            it.marginEnd = side
+            panel.layoutParams = it
+        }
+        if (port) {
+            val row = portraitRow ?: LinearLayout(this).also {
+                it.orientation = LinearLayout.HORIZONTAL
+                it.gravity = Gravity.CENTER_VERTICAL
+                portraitRow = it
+            }
+            val scroll = rightScroll ?: HorizontalScrollView(this).also {
+                it.isHorizontalScrollBarEnabled = false
+                it.isFillViewport = true
+                it.addView(row, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+                rightScroll = it
+            }
+            transportRow.removeView(liveActions)
+            transportRow.removeView(rightGroup)
+            row.addView(liveActions, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            row.addView(rightGroup, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.marginStart = (12 * dp).toInt() })
+            transportRow.minimumHeight = (112 * dp).toInt()
+            (centerGroup.layoutParams as FrameLayout.LayoutParams).also {
+                it.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                centerGroup.layoutParams = it
+            }
+            transportRow.addView(scroll, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        } else {
+            val scroll = rightScroll
+            val row = portraitRow
+            if (scroll != null && row != null) {
+                row.removeView(liveActions)
+                row.removeView(rightGroup)
+                transportRow.removeView(scroll)
+                transportRow.addView(liveActions, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL or Gravity.START))
+                transportRow.addView(rightGroup, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL or Gravity.END))
+            }
+            transportRow.minimumHeight = 0
+            (centerGroup.layoutParams as FrameLayout.LayoutParams).also {
+                it.gravity = Gravity.CENTER
+                centerGroup.layoutParams = it
+            }
+        }
+        transportBar.requestLayout()
+    }
+
+    /** the display cutout (notch): controls keep inside the safe area, the picture keeps filling the whole screen */
+    private fun applyInsets(insets: WindowInsets) {
+        var l = 0
+        var t = 0
+        var r = 0
+        var b = 0
+        if (Build.VERSION.SDK_INT >= 28) {
+            insets.displayCutout?.let {
+                l = it.safeInsetLeft
+                t = it.safeInsetTop
+                r = it.safeInsetRight
+                b = it.safeInsetBottom
+            }
+        }
+        if (root.paddingLeft == l && root.paddingTop == t && root.paddingRight == r && root.paddingBottom == b) return
+        root.clipToPadding = false
+        root.setPadding(l, t, r, b)
+        (playerView.layoutParams as FrameLayout.LayoutParams).also {
+            it.setMargins(-l, -t, -r, -b)
+            playerView.layoutParams = it
         }
     }
 
@@ -1600,7 +2153,11 @@ class PlayerActivity : TvActivity(), Player.Listener {
             (playerView.videoSurfaceView as? SurfaceView)?.holder?.surface?.takeIf { it.isValid }?.setFrameRate(0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT, Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS)
         }
         PlayerHub.closeQuietly = null
+        PlayerHub.liveUpdate = null
         trickLoader?.close()
+        logoLoader?.close()
+        if (Build.VERSION.SDK_INT >= 28) fx?.release()
+        fx = null
         mediaSession?.let {
             it.isActive = false
             it.release()

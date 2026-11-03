@@ -3,6 +3,7 @@ package com.evsiu.cinema.core
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToLong
@@ -72,6 +73,26 @@ object LiveShift {
         }
     }
 
+    /** the window must hold at least this much for a Start over inside it to mean anything */
+    const val MIN_START_OVER_WINDOW_MS = 30_000L
+
+    /** Start over inside the DVR window: where to seek and whether that is exactly the programme's start */
+    data class StartOver(val targetMs: Long, val exact: Boolean)
+
+    /**
+     * Start over without a recording: the programme's start inside the window the relay serves. The window's end is "now" on the
+     * wall clock, so a wall time T sits at `windowMs - (wall - T)`. A programme that began before the window's start restarts from
+     * the window's start instead (`exact` = false). Null: no usable window, or the viewer is already at the start.
+     */
+    fun startOver(wallMs: Long, programStartMs: Long, windowMs: Long, positionMs: Long): StartOver? {
+        if (windowMs < MIN_START_OVER_WINDOW_MS) return null
+        val at = windowMs - (wallMs - programStartMs)
+        val exact = at >= 0L
+        val target = clampSeek(max(0L, at), windowMs) ?: return null
+        if (abs(positionMs - target) < 3_000L) return null
+        return StartOver(target, exact)
+    }
+
     /** the bar's left label: nothing at live, else "−m:ss" behind it */
     fun behindLabel(behindMs: Long): String {
         if (behindMs <= AT_LIVE_MS) return ""
@@ -120,6 +141,55 @@ class ChannelZap(private val channels: List<LiveChannelSpec>, private val curren
 
     /** a press is waiting for its quiet period (the bar shows the highlighted channel) */
     val waiting: Boolean get() = pending != null
+}
+
+/**
+ * When to ask the web app for a fresh guide while a channel is open: every [everyMs], and as soon as the programme on screen has
+ * ended (at most every [minGapMs], so a guide with a gap is not hammered). The first ask comes [everyMs] after tuning (the session
+ * just carried fresh data).
+ */
+class GuideRefresh(private val everyMs: Long = 60_000L, private val minGapMs: Long = 15_000L) {
+    private var last = Long.MIN_VALUE
+
+    fun start(nowMs: Long) {
+        last = nowMs
+    }
+
+    /** @param programEndWallMs end of the programme shown as "now" (wall clock), null when none; @param wallMs the wall clock */
+    fun due(nowMs: Long, wallMs: Long, programEndWallMs: Long?): Boolean {
+        if (last == Long.MIN_VALUE) {
+            last = nowMs
+            return false
+        }
+        val since = nowMs - last
+        if (since >= everyMs) return true
+        return programEndWallMs != null && wallMs >= programEndWallMs && since >= minGapMs
+    }
+
+    fun asked(nowMs: Long) {
+        last = nowMs
+    }
+}
+
+/** What the web app answers through `evsiuNative.liveUpdate(json)`. */
+sealed class LiveUpdate {
+    data class Guide(val channelId: String, val now: LiveProgramSpec?, val next: LiveProgramSpec?) : LiveUpdate()
+    data class RecordResult(val programId: String, val ok: Boolean, val recording: Boolean, val timerId: String?, val message: String?) : LiveUpdate()
+
+    companion object {
+        fun parse(json: String): LiveUpdate? {
+            val o = try {
+                Json.parse(json).obj()
+            } catch (_: IllegalArgumentException) {
+                null
+            } ?: return null
+            return when (o.str("type")) {
+                "guide" -> Guide(o.str("channelId") ?: return null, LiveSpec.program(o["now"].obj()), LiveSpec.program(o["next"].obj()))
+                "record" -> RecordResult(o.str("programId") ?: return null, o.bool("ok") ?: false, o.bool("recording") ?: false, o.str("timerId"), o.str("message"))
+                else -> null
+            }
+        }
+    }
 }
 
 /** Now / next for the channel bar. */

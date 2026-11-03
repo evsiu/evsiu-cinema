@@ -12,8 +12,9 @@
 import { effectivePrefs } from '../../../shared/title-prefs';
 import type { NavigateFunction } from 'react-router-dom';
 import type { MediaCaps } from '../../../shared/quality/caps';
-import type { CinemaSource, Lane, LiveChannel, LiveProgram, PlaybackSession, Settings, Track } from '../../../shared/types';
+import type { CinemaSource, Lane, LiveChannel, PlaybackSession, Settings, Track } from '../../../shared/types';
 import { liveNativeBlock } from './liveGate';
+import { guideSnapshot, logoUrl, nativeProgram, recordToggle } from './liveCtl';
 
 interface EvsiuNative {
   capabilities(): string;
@@ -21,6 +22,8 @@ interface EvsiuNative {
   version(): string;
   /** comma-separated feature flags the installed app advertises ("live:1,touch:1"); absent in older apps */
   features?(): string;
+  /** answer to the app's live requests (guide refresh, record result): JSON; only in apps that advertise "livectl:1" */
+  liveUpdate?(json: string): void;
   /** close the native player without events (the web app decided to play the session itself after a zap) */
   closePlayer?(): void;
   changeServer?(): void;
@@ -28,7 +31,7 @@ interface EvsiuNative {
 }
 
 interface NativeEvent {
-  type: 'start' | 'progress' | 'pause' | 'stop' | 'ended' | 'error' | 'closed' | 'zap';
+  type: 'start' | 'progress' | 'pause' | 'stop' | 'ended' | 'error' | 'closed' | 'zap' | 'startover' | 'record' | 'guide';
   playSessionId: string;
   positionSec: number;
   next?: { titleId: string; episodeId: string };
@@ -42,6 +45,13 @@ interface NativeEvent {
   code?: string;
   /** on `zap` (live): the channel the viewer tuned with the native channel keys */
   channelId?: string;
+  /** on `startover` (live): the recording of the programme on air; play it from the beginning */
+  startOverId?: string;
+  /** on `record` (live): the airing, whether to start (`on`) or stop recording, and the timer when known */
+  programId?: string;
+  title?: string;
+  on?: boolean;
+  timerId?: string | null;
   /** on `error`: what the native player wants next. 'resession' = start a new session and hand it back; 'web' = play it in the web player */
   recover?: 'resession' | 'web';
 }
@@ -68,7 +78,7 @@ let nativeStreak = 0;
 let nativeFaults = 0;
 const MAX_NATIVE_FAULTS = 2;
 
-/** a native zap asked the web app for another channel: if that session is not handed back, the native player (waiting) is closed */
+/** a native zap / Start over asked the web app for another session: if that session is not handed back, the native player (waiting) is closed */
 let zapPending = false;
 
 const w = window as unknown as { evsiuNative?: EvsiuNative; __evsiuNativeEvent?: (json: string) => void; __evsiuNativeLast?: NativeEvent };
@@ -97,6 +107,11 @@ export function hasNativeLive(): boolean {
   return nativeFeatures().has('live:1');
 }
 
+/** the installed app asks for guide refreshes, Record and the recording Start over ("livectl:1") */
+export function hasNativeLiveCtl(): boolean {
+  return nativeFeatures().has('livectl:1');
+}
+
 /** true inside the Android TV shell: Play goes to the native player */
 export function hasNativePlayer(): boolean {
   return native() !== null;
@@ -119,11 +134,7 @@ export function nativeCaps(): MediaCaps | null {
 const abs = (u: string): string => new URL(u, location.href).href;
 const absTrack = (t: Track): Track => (t.url ? { ...t, url: abs(t.url) } : t);
 /** URL() percent-encodes the braces of a `{index}` template: keep the placeholder literal */
-const programme = (p?: LiveProgram) => {
-  const startMs = p ? Date.parse(p.start) : NaN;
-  const endMs = p ? Date.parse(p.end) : NaN;
-  return p && isFinite(startMs) && isFinite(endMs) ? { title: p.title, startMs, endMs } : undefined;
-};
+const programme = nativeProgram;
 const absTemplate = (u: string): string => abs(u.replace('{index}', '__IDX__')).replace('__IDX__', '{index}');
 
 /**
@@ -188,6 +199,8 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
           next: programme(s.live.next),
           channels: (opts?.lineup ?? []).map((c) => ({ id: c.id, number: c.number, name: c.name })),
           safeStart: !!s.liveSafeStart,
+          // only for apps that answer them (livectl:1): an older app ignores unknown fields anyway, but then it has nothing to ask with
+          ...(hasNativeLiveCtl() ? { ctl: true, logoUrl: logoUrl(s.live.logo, abs), startOverId: s.live.startOverId } : {}),
         }
       : undefined,
     prefs: opts
@@ -217,6 +230,13 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
   let fault: { pos: number; reason: string; recover: 'resession' | 'web' } | null = null;
   const report = (pos: number, ev: 'start' | 'progress' | 'pause' | 'stop') => void source.reportPlayback(s, pos, ev).catch(() => {});
   const lane = opts?.lane ? `&lane=${opts.lane}` : '';
+  const answer = (o: object) => {
+    try {
+      n.liveUpdate?.(JSON.stringify(o));
+    } catch {
+      /* the player closed meanwhile */
+    }
+  };
   w.__evsiuNativeEvent = (json: string) => {
     let e: NativeEvent;
     try {
@@ -258,6 +278,33 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
           zapPending = true;
           nativeStreak = 0;
           nav(`/play/${encodeURIComponent(e.channelId)}?channel=1`, { replace: true });
+        }
+        break;
+      case 'startover':
+        // live: Start over from the programme's recording (LiveBar's button): same hand-over as a zap
+        if (e.startOverId) {
+          delete w.__evsiuNativeEvent;
+          zapPending = true;
+          nativeStreak = 0;
+          nav(`/play/${encodeURIComponent(e.startOverId)}?restart=1`, { replace: true });
+        }
+        break;
+      case 'guide':
+        if (s.live) {
+          const channelId = s.live.channelId;
+          void source
+            .getLiveGuide({ hours: 3 })
+            .then((channels) => {
+              const snap = guideSnapshot(channels, channelId, Date.now());
+              if (snap) answer({ type: 'guide', channelId, ...snap });
+            })
+            .catch(() => {});
+        }
+        break;
+      case 'record':
+        if (e.programId) {
+          const programId = e.programId;
+          void recordToggle(source, { programId, title: e.title ?? 'this programme', on: !!e.on, timerId: e.timerId }).then((r) => answer({ type: 'record', programId, ...r }));
         }
         break;
       case 'closed':

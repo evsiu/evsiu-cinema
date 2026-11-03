@@ -92,4 +92,25 @@
     <string name="update_blocked">Android blocked the install. Allow installs from this app (Open settings), then try again.</string>
     <string name="update_signature">The new build is signed with a different key, so Android won’t replace this app. Uninstall it once and install again from the server’s /get/firetv link.</string>
     <string name="update_no_installer">This device has no screen that can install apps.</string>
+    <string name="live_start_over">Start over</string>
+    <string name="record">Record</string>
+    <string name="stop_recording">Stop recording</string>
+    <string name="starting_over">Starting over…</string>
+    <string name="start_over_window">Back to the start of what\u2019s saved (%1$s)</string>
+    <string name="record_failed">Couldn\u2019t change the recording</string>
+    <string name="captions_off">Captions off</string>
+    <string name="captions">Captions</string>
+    <string name="subtitle_unavailable">That subtitle isn\u2019t available in this stream</string>
+    <string name="sleep_timer">Sleep timer</string>
+    <string name="sleep_off">Off</string>
+    <string name="sleep_minutes">%1$d minutes</string>
+    <string name="sleep_end_episode">End of episode</string>
+    <string name="sleep_end_movie">End of movie</string>
+    <string name="sleep_paused">Sleep timer: paused</string>
+    <string name="pip">Picture in picture</string>
+    <string name="brightness_pct">Brightness %1$d%%</string>
+    <string name="volume_pct">Volume %1$d%%</string>
+    <string name="sound">Sound</string>
+    <string name="fx_dialogue">Enhance dialogue</string>
+    <string name="fx_night">Reduce loud sounds</string>
 </resources>

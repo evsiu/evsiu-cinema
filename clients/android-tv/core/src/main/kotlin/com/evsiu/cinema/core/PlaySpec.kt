@@ -41,7 +41,7 @@ data class PlayPrefs(
     val audioLang: String? = null,
 )
 
-data class LiveProgramSpec(val title: String, val startMs: Long, val endMs: Long)
+data class LiveProgramSpec(val title: String, val startMs: Long, val endMs: Long, val id: String? = null, val timerId: String? = null)
 
 data class LiveChannelSpec(val id: String, val number: String, val name: String)
 
@@ -58,13 +58,19 @@ data class LiveSpec(
     val channels: List<LiveChannelSpec>,
     /** the channel's best rendition started slowly last time: start on the lowest and step up */
     val safeStart: Boolean,
+    /** the channel's logo as a same-origin image URL (the web's /api/img), null = show the name */
+    val logoUrl: String? = null,
+    /** a recording of the current programme exists: Start over plays it from the beginning (web route /play/<id>?restart=1) */
+    val startOverId: String? = null,
+    /** the web app can serve guide refreshes, Record and the recording Start over (it advertised support); false = those stay hidden */
+    val ctl: Boolean = false,
 ) {
     companion object {
-        private fun program(o: Map<String, Any?>?): LiveProgramSpec? {
+        fun program(o: Map<String, Any?>?): LiveProgramSpec? {
             o ?: return null
             val a = o.num("startMs") ?: return null
             val b = o.num("endMs") ?: return null
-            return LiveProgramSpec(o.str("title") ?: "", a.toLong(), b.toLong())
+            return LiveProgramSpec(o.str("title") ?: "", a.toLong(), b.toLong(), o.str("id"), o.str("timerId"))
         }
 
         private fun label(o: Map<String, Any?>, k: String): String = o.str(k) ?: o.num(k)?.let { if (it == Math.floor(it)) it.toLong().toString() else it.toString() } ?: ""
@@ -84,6 +90,9 @@ data class LiveSpec(
                     LiveChannelSpec(cid, label(m, "number"), m.str("name") ?: "")
                 },
                 safeStart = o.bool("safeStart") ?: false,
+                logoUrl = o.str("logoUrl"),
+                startOverId = o.str("startOverId"),
+                ctl = o.bool("ctl") ?: false,
             )
         }
     }
@@ -213,6 +222,15 @@ object PlayerEvents {
     /** live: the viewer zapped; `channelId` says where. The activity stays open (tuning) until the web app hands over the new session, or `closePlayer()` */
     const val ZAP = "zap"
 
+    /** live (ctl): Start over from the recording of this programme; the web app navigates to it and hands the new session over like a zap */
+    const val STARTOVER = "startover"
+
+    /** live (ctl): Record / Stop recording (`programId`, `on`, `timerId`); the answer comes back through `evsiuNative.liveUpdate` */
+    const val RECORD = "record"
+
+    /** live (ctl): please send the current guide for this channel (answer: `liveUpdate` type "guide") */
+    const val GUIDE = "guide"
+
     /** `closed` after an `error` that carries this: the web app starts a new session (or plays it itself) instead of going back */
     const val RECOVER_RESESSION = "resession"
     const val RECOVER_WEB = "web"
@@ -276,6 +294,22 @@ object SubtitlePick {
         val n = same.indexOfFirst { it.index == wantedIndex }
         return if (n < 0) null else t.language to n
     }
+
+    /**
+     * The n-th track of the wanted track's language among ALL the session's subtitle tracks in index order (Jellyfin lists the
+     * container's tracks in file order, files next to the video after them). For a track that is not side-loaded (PGS / DVB
+     * bitmaps, which the player reads from the container) this is the position among the player's embedded text tracks of that
+     * language. Null when the index is unknown.
+     */
+    fun embeddedOrdinal(tracks: List<TrackSpec>, wantedIndex: Int): Pair<String, Int>? {
+        val t = tracks.firstOrNull { it.index == wantedIndex } ?: return null
+        val same = tracks.filter { sameLanguage(it.language, t.language) || it.language == t.language }.sortedBy { it.index }
+        val n = same.indexOfFirst { it.index == wantedIndex }
+        return if (n < 0) null else t.language to n
+    }
+
+    /** can the player show this track from an external file? (Media3 text sidecars; bitmaps are only read from the container) */
+    fun sideLoaded(t: TrackSpec): Boolean = t.url != null && (t.format == null || t.format == "vtt" || t.format == "ass")
 
     /** ISO 639-2/B ↔ 639-1 for matching ExoPlayer's normalised language tags against Jellyfin's 3-letter codes */
     fun sameLanguage(a: String?, b: String?): Boolean {

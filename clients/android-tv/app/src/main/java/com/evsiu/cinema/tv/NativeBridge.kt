@@ -12,6 +12,7 @@ import com.evsiu.cinema.core.PlaySpec
  *   version(): string           "<appVersion> (<versionCode>)"
  *   features(): string          comma-separated flags this build supports ("live:1,touch:1,chapters:1"); the web app hands live
  *                               channels over only when "live:1" is present, so an older app keeps playing them in the web player
+ *   liveUpdate(json): void      guide refresh / record result for the open live channel (answer to the `guide` / `record` events)
  *   closePlayer(): void         close the native player without events (web took over after a channel zap)
  *   changeServer(): void        forget the server and show the first-run screen
  *   exitApp(): void             leave the app (Back on the profile screen / home root)
@@ -22,8 +23,12 @@ import com.evsiu.cinema.core.PlaySpec
  */
 class NativeBridge(private val activity: MainActivity) {
     companion object {
-        /** live: native live HLS (timeshift, Go live, channel up/down); touch: tap/double-tap/scrub gestures; chapters: chapter list panel */
-        const val FEATURES = "live:1,touch:1,chapters:1"
+        /**
+         * live: native live HLS (timeshift, Go live, channel up/down); touch: tap/double-tap/scrub gestures; chapters: chapter list panel;
+         * livectl: Start over / Record / guide refresh / channel logo (the web app answers through liveUpdate(); it sends `live.ctl` only when
+         * this flag is present); cc, pip, sleep, gestures (brightness/volume swipes), fx: native-only, listed for completeness.
+         */
+        const val FEATURES = "live:1,touch:1,chapters:1,livectl:1,cc:1,pip:1,sleep:1,gestures:1,fx:1"
     }
 
     @Volatile
@@ -68,6 +73,12 @@ class NativeBridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun closePlayer() {
         activity.runOnUiThread { PlayerHub.closeQuietly?.invoke() }
+    }
+
+    /** the web app's answer to a live request (guide refresh, record result): JSON, see core/Live.kt `LiveUpdate` */
+    @JavascriptInterface
+    fun liveUpdate(json: String) {
+        activity.runOnUiThread { PlayerHub.liveUpdate?.invoke(json) }
     }
 
     @JavascriptInterface
