@@ -6,6 +6,7 @@
 //   - the hls.js chunk, on browsers without native HLS (Chrome/Edge), which only needs it for remux/transcode sessions;
 //   - the player chunk itself.
 import type { CinemaSource } from '../../../shared/types';
+import { preferHlsJs } from './hls';
 
 let hlsP: Promise<unknown> | null = null;
 let playerP: Promise<unknown> | null = null;
@@ -20,9 +21,10 @@ export const fastLoad = (): boolean => {
   }
 };
 
+/** the same decision hls.ts makes: native only when canPlayType says so AND hls.js is not preferred (Chrome 142+ answers "maybe" for HLS yet is forced onto hls.js) */
 function nativeHls(): boolean {
   try {
-    return !!document.createElement('video').canPlayType('application/vnd.apple.mpegurl');
+    return !!document.createElement('video').canPlayType('application/vnd.apple.mpegurl') && !preferHlsJs();
   } catch {
     return false;
   }

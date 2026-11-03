@@ -829,6 +829,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const progressAt = useRef(Date.now());
   const noPicture = useRef(false);
   const noAudio = useRef(false);
+  const silentSamples = useRef(0);
+  const silentSampleT = useRef(0);
   const healthySince = useRef<number | null>(null);
   useEffect(() => {
     const id = setInterval(() => {
@@ -853,11 +855,17 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         // straight to a new H.264-only session (a 'decode' fault would first try recoverMediaError on the same feed)
         act.current(policy.decide({ kind: 'unsupported' }));
       }
+      if (v.muted || v.volume === 0) silentSamples.current = 0;
       // picture and clock run but the decoder has produced no audio at all (a device that claims Dolby support and plays silence):
       // once per session, remember it for this device and start a new session that carries AAC instead
-      if (!noAudio.current && !silentRetried.has(session.itemId) && v.currentTime > 8 && !v.paused && v.readyState >= 3) {
+      if (!noAudio.current && !silentRetried.has(session.itemId) && v.currentTime > 8 && !v.paused && v.readyState >= 3 && !v.muted && v.volume > 0) {
         const decoded = (v as HTMLVideoElement & { webkitAudioDecodedByteCount?: number }).webkitAudioDecodedByteCount;
-        if (decoded === 0) {
+        // one 8 s sample is not proof (a seek, a slow start, an audio-track switch): need two silent checks in a row, ≥ 8 s of playback apart
+        if (decoded !== 0) silentSamples.current = 0;
+        else if (silentSamples.current === 0) {
+          silentSamples.current = 1;
+          silentSampleT.current = v.currentTime;
+        } else if (v.currentTime - silentSampleT.current >= 8) {
           noAudio.current = true;
           silentRetried.add(session.itemId); // once per title per page load: the new session remounts this player, so a ref would loop forever
           breadcrumb('no-audio', { t: v.currentTime, engine: (w.__evsiuPlayer as { engine?: string } | undefined)?.engine });

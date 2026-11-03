@@ -45,7 +45,9 @@ export type ProbeResults = Partial<Record<
   | 'aac' | 'opus' | 'flac' | 'ac3' | 'eac3' | 'eac3Atmos' | 'truehd' | 'dts' | 'nativeHls' | 'uhd' | 'ethernet' | 'wifi'
   | 'hevcMain8' | 'hevcL183' | 'h264L52' | 'h264L51'
   /** decodes 7680×4320 (MediaCapabilities, or Samsung productinfo 8K panel) */
-  | 'uhd8k' | 'ac4' | 'lpcm',
+  | 'uhd8k' | 'ac4' | 'lpcm'
+  /** the AC-3 / E-AC-3 answer came from MediaCapabilities (not the MSE / canPlayType guess, which desktop Chrome answers yes to and then plays silence) */
+  | 'dolbyMc',
   boolean
 >>;
 
@@ -111,7 +113,9 @@ export function capsFromProbe(cls: ClientClass, p: ProbeResults): MediaCaps {
       return {
         ...base,
         hdr: { ...base.hdr, dv: false, hdr10plus: false },
-        audio: { ...base.audio, ac3: !!p.ac3, eac3: !!p.eac3, eac3Atmos: false, truehd: false, dts: false, maxChannels: 6, ac4: false, dtsHd: false },
+        // Dolby only when MediaCapabilities positively proved it: desktop Chrome without a Dolby decoder says yes to the MSE
+        // / canPlayType guess and then plays silence. DTS / TrueHD are never decoded by a Chromium page.
+        audio: { ...base.audio, ac3: !!p.ac3 && p.dolbyMc === true, eac3: !!p.eac3 && p.dolbyMc === true, eac3Atmos: false, truehd: false, dts: false, maxChannels: 6, ac4: false, dtsHd: false },
         containers: ['mp4', 'm4v', 'webm'],
       };
     default:

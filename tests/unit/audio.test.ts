@@ -9,7 +9,7 @@ const tizen = capsFromProbe('tizen', { ethernet: true });
 const tizen8k = capsFromProbe('tizen', { uhd8k: true });
 const apple = capsFromProbe('apple', { hevc: true, hevcMain10: true, hdr10: true, dv: true, eac3: true, ac3: true, flac: true });
 const chrome = capsFromProbe('chromium', { h264: true, hevc: true, hevcMain10: true, aac: true, opus: true, flac: true, ac3: false, eac3: false });
-const edge = capsFromProbe('chromium', { h264: true, hevc: true, hevcMain10: true, aac: true, opus: true, flac: true, ac3: true, eac3: true });
+const edge = capsFromProbe('chromium', { h264: true, hevc: true, hevcMain10: true, aac: true, opus: true, flac: true, ac3: true, eac3: true, dolbyMc: true });
 const shield = shieldCaps();
 
 // a typical UHD Blu-ray remux + a streaming release's tracks
