@@ -1,6 +1,7 @@
 // "Live now" strip on the Live page: your starred channels as small muted live pictures. Select a tile to open the
 // channel full screen. Streams start only while the strip is on screen and stop when it leaves or the page closes;
-// every starred channel is a tile (the row scrolls), but at most 2 stream on a phone and 4 elsewhere (the same decoder budget as Multiview).
+// every starred channel is a tile (the row scrolls); on a TV only the focused tile streams, on a phone at most 2 and elsewhere 4 (the Multiview budget).
+// A tile shows its logo until its first frame is painted (never black), crossfades to the picture, and falls back to the logo if the stream fails.
 import { ChannelLogo, logoMetaOf } from './ChannelLogo';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -9,25 +10,73 @@ import { proc } from '../art/procedural';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { starredStrip } from './starredStrip';
 import { isTvLayout, PreviewVideo, usePreviewBudget, usePreviewSessions } from './livePreviews';
+import { planPreviews, RETRY_AFTER_MS, TV_DWELL_MS } from './livePreviewPlan';
+import { useApp } from '../app/context';
+import { createWarmScheduler, type WarmScheduler } from '../../../shared/live/warm';
 
 export function LivePreviewStrip({ channels, heading = 'your starred channels', starredOnly = true }: { channels: LiveChannel[]; heading?: string; starredOnly?: boolean }) {
   const nav = useNavigate();
+  const { source } = useApp();
   const box = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(false);
-  // TVs (a Fire Stick has two hardware decoders and a WebView that composites <video> poorly): every tile is shown, but
-  // only the FOCUSED one plays (after a short dwell), at the lowest rung; four simultaneous streams were the grey tiles.
+  const [visible, setVisible] = useState(true);
+  // TVs (a Fire Stick decodes one stream well, a second one poorly): every tile is shown, but only the FOCUSED one plays (the first tile until the
+  // D-pad has touched the row), at a tile-sized rendition; the focus neighbours are warmed on the server so the next move starts fast (livePreviewPlan.ts).
   const tvLayout = isTvLayout();
   const max = usePreviewBudget();
   const favs = starredStrip(channels, starredOnly);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [dwellId, setDwellId] = useState<string | null>(null);
+  const [failedAt, setFailedAt] = useState<Record<string, number>>({});
+  const [framed, setFramed] = useState<Record<string, boolean>>({});
   useEffect(() => {
     if (!tvLayout) return;
-    const t = setTimeout(() => setDwellId(focusId), focusId ? 450 : 0);
+    // the first tile starts at once; a focus move waits a beat so a held D-pad sweeping the row starts nothing
+    const t = setTimeout(() => setDwellId(focusId), focusId ? TV_DWELL_MS : 0);
     return () => clearTimeout(t);
   }, [focusId, tvLayout]);
-  const playing = tvLayout ? favs.filter((c) => c.id === dwellId) : favs.slice(0, max);
+  const failed = new Set(Object.keys(failedAt).filter((id) => Date.now() - failedAt[id]! < RETRY_AFTER_MS));
+  useEffect(() => {
+    // a failed tile is tried again after RETRY_AFTER_MS (the strip re-plans then)
+    const next = Math.min(...Object.values(failedAt).map((t) => t + RETRY_AFTER_MS), Infinity);
+    if (next === Infinity) return;
+    const t = setTimeout(() => setFailedAt((m) => ({ ...m })), Math.max(50, next - Date.now()));
+    return () => clearTimeout(t);
+  }, [failedAt]);
+  // TV: once the D-pad has been on the row and then left it (to the tabs or the guide below), nothing streams until it comes back
+  const [rowFocused, setRowFocused] = useState(true);
+  useEffect(() => {
+    const el = box.current;
+    if (!tvLayout || !el || typeof MutationObserver === 'undefined') return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      const has = !!el.querySelector('[data-focused="true"]');
+      clearTimeout(timer);
+      if (has) return setRowFocused(true);
+      timer = setTimeout(() => setRowFocused(false), 500); // a focus move between two tiles passes through no-focus for a moment
+    };
+    const mo = new MutationObserver(check);
+    mo.observe(el, { attributes: true, attributeFilter: ['data-focused'], subtree: true });
+    return () => { mo.disconnect(); clearTimeout(timer); };
+  }, [tvLayout, favs.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  const everFocused = focusId !== null;
+  const held = tvLayout && ((everFocused && dwellId !== focusId) || (everFocused && !rowFocused));
+  const plan = held ? { play: [], warm: [] } : planPreviews({ ids: favs.map((c) => c.id), focusId: tvLayout ? dwellId : focusId, tv: tvLayout, max, failed });
+  const playing = favs.filter((c) => plan.play.includes(c.id));
   const key = playing.map((c) => c.id).join(',');
+  const scheduler = useRef<WarmScheduler>();
+  if (!scheduler.current) scheduler.current = createWarmScheduler((name) => source.warmChannel?.(name, true), { restMs: 120, minGapMs: 1700, sameMs: 9000 });
+  useEffect(() => () => scheduler.current?.dispose(), []);
+  // once the lead tile shows its picture (or is already given up on), the neighbours' start is prepared, nearest first
+  const lead = plan.play[0];
+  const leadDone = !lead || !!framed[lead] || failed.has(lead);
+  const warmKey = leadDone ? plan.warm.join(',') : '';
+  useEffect(() => {
+    if (!warmKey || !source.warmChannel) return;
+    const names = warmKey.split(',').map((id) => favs.find((c) => c.id === id)?.name).filter((n): n is string => !!n);
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    names.forEach((n, i) => timers.push(setTimeout(() => scheduler.current?.rest(n), i * 1800)));
+    return () => timers.forEach(clearTimeout);
+  }, [warmKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const el = box.current;
@@ -51,7 +100,7 @@ export function LivePreviewStrip({ channels, heading = 'your starred channels', 
               <div className="lps-pic">
                 {!c.logo && <span className="lps-fallback" aria-hidden="true">{c.name}</span>}
                 <ChannelLogo image={c.logo ?? proc(c.logoSeed, c.name, 'logo')} seed={c.id} meta={logoMetaOf(c)} className="lps-logo" />
-                {sessions[c.id] && <PreviewVideo session={sessions[c.id]!} />}
+                {sessions[c.id] && plan.play.includes(c.id) && <PreviewVideo key={sessions[c.id]!.playSessionId} session={sessions[c.id]!} onFail={() => setFailedAt((m) => ({ ...m, [c.id]: Date.now() }))} onFrame={() => setFramed((m) => (m[c.id] ? m : { ...m, [c.id]: true }))} />}
                 <span className="lps-badge">LIVE</span>
               </div>
               <div className="lps-meta">

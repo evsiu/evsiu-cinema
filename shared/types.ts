@@ -990,7 +990,7 @@ export interface CinemaSource {
   getProgramOverview(programId: string): Promise<string>;
   setChannelFavorite(channelId: string, on: boolean): Promise<void>;
   /** the focus rested on this live channel: the server may resolve its stream ahead of the press (fire and forget; capped on both sides) */
-  warmChannel?(name: string): void;
+  warmChannel?(name: string, preview?: boolean): void;
   /** record one airing, or every airing of its series */
   record(programId: string, series?: boolean): Promise<Timer | SeriesTimer>;
   cancelRecording(timerId: string, series?: boolean): Promise<void>;

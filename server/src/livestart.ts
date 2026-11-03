@@ -46,6 +46,9 @@ export function startSegmentUrls(media: string, base: string, syncCount: number,
   return segs.slice(from, Math.min(from + take, last + 1)).map((s) => s.url);
 }
 
+/** a live TILE preview starts on a rendition that fits a tile: the best H.264 up to ~5 Mbit/s (720p-class), not the 19 Mbit/s one a full screen starts on */
+export const PREVIEW_MAX_BW = 5_000_000;
+
 // ---------- resolving one candidate: playlist -> start rendition -> start segment ----------
 
 export interface FetchedText { text: string; url: string }
@@ -68,7 +71,7 @@ export interface Resolved {
   full: boolean;
   ms: { playlist: number; variant: number; segment: number; total: number };
 }
-export interface ResolveOpts { deep: boolean; playlistMs: number; variantMs?: number; segmentMs?: number; syncCount?: number; signal: AbortSignal; onPlaylist?: (r: Resolved) => void }
+export interface ResolveOpts { deep: boolean; /** the highest bandwidth the start rendition may have (default 19 Mbit/s) */ maxBw?: number; playlistMs: number; variantMs?: number; segmentMs?: number; syncCount?: number; signal: AbortSignal; onPlaylist?: (r: Resolved) => void }
 
 export async function resolveCandidate(candidate: string, deps: ResolveDeps, o: ResolveOpts): Promise<Resolved | null> {
   const t0 = deps.now();
@@ -81,7 +84,7 @@ export async function resolveCandidate(candidate: string, deps: ResolveDeps, o: 
   let mediaText = p.text;
   let mediaUrl = p.url;
   if (p.text.includes('#EXT-X-STREAM-INF')) {
-    const v = pickStartVariant(p.text, p.url);
+    const v = pickStartVariant(p.text, p.url, o.maxBw);
     if (!v) return out;
     const vr = await deps.fetchText(v.url, o.variantMs ?? 6000, o.signal);
     out.ms.variant = deps.now() - t1;
