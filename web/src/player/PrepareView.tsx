@@ -6,6 +6,7 @@ import type { PrepareEvent, PrepareStep, TitleDetail } from '../../../shared/typ
 import { Icon } from '../components/Icon';
 import { Art } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
+import { clearPrepareStart, prepareStartedAt } from '../data/store';
 
 // evsiu Media streams from Usenet: nothing here says "download".
 const STEPS: { step: PrepareStep; label: string }[] = [
@@ -42,6 +43,9 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
+  // when the server supplies no elapsedMs the clock is kept on this device, per title / episode (30 min), so leaving and coming back continues it
+  const startKey = `${title.id}:${episodeLabel ?? ''}`;
+  const [firstSeen] = useState(() => prepareStartedAt(startKey));
   const stampList = stamps ?? events.map((e) => ({ e, at: now }));
   const last = events[events.length - 1];
   const steps = STEPS;
@@ -60,8 +64,12 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   // pairing its elapsed time with a newer arrival time pushed the start later on every poll, so the count stalled or jumped back)
   const live = lastStamp?.e;
   const serverKnown = live?.elapsedMs !== undefined && lastStamp;
-  const startedAt = serverKnown ? lastStamp.at - live!.elapsedMs! : stampList[0]?.at ?? now;
+  const startedAt = serverKnown ? lastStamp.at - live!.elapsedMs! : Math.min(firstSeen, stampList[0]?.at ?? now);
   if (serverKnown && live?.reachedMs) for (const [k, ms] of Object.entries(live.reachedMs)) reachedAt.set(k as PrepareStep, startedAt + ms!);
+  const stepNow = last?.step;
+  useEffect(() => {
+    if (stepNow === 'ready' || stepNow === 'failed') clearPrepareStart(startKey);
+  }, [stepNow, startKey]);
   // the bar only moves forward: once a release has been measured it stays determinate, a smaller reading (a retry with a new
   // release, a different queue item) never pulls it back, and once the source is connected it is full
   const held = useRef<Measure | null>(null);

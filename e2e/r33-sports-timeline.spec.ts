@@ -104,6 +104,8 @@ test('slide buttons page the rails and disable at the ends', async ({ page }) =>
   await expect.poll(() => grid.evaluate((e) => e.scrollLeft)).toBeGreaterThan(100);
   await expect(left).toBeEnabled();
   // a sideways wheel (thumb wheel on a mouse) scrolls it too
+  // (the right button paged this row all the way to its end, so there is nothing left to scroll: go back to the middle first)
+  await grid.evaluate((e) => { e.scrollLeft = 100; });
   const before = await grid.evaluate((e) => e.scrollLeft);
   await grid.hover();
   await page.mouse.wheel(300, 0);

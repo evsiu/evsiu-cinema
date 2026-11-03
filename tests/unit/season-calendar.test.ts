@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { COLLECTIONS, inWindow, isEventWindow, seasonalNow, daysUntilWindowOpens, leadTheme, parseDateOverride, validateRegistry } from '../../shared/catalog/collections';
 import { seasonTiles } from '../../shared/catalog/brands';
-import { dayNum, easter, eventSpans, fromDayNum, hanukkah, lunarNewYear, nthWeekday, passover, EVENT_IDS } from '../../shared/catalog/season-calendar';
+import { dayNum, easter, eidAlAdha, holiFullMoon, eventSpans, fromDayNum, hanukkah, lunarNewYear, nthWeekday, passover, EVENT_IDS } from '../../shared/catalog/season-calendar';
 
 const ymd = (n: number) => { const d = fromDayNum(n); return `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}`; };
 const at = (s: string) => parseDateOverride(s, new Date());
@@ -23,6 +23,18 @@ describe('season calendar', () => {
   it('Lunar New Year within a day of the real dates (2025–2031)', () => {
     const real: Record<number, string> = { 2025: '2025-01-29', 2026: '2026-02-17', 2027: '2027-02-06', 2028: '2028-01-26', 2029: '2029-02-13', 2030: '2030-02-03', 2031: '2031-01-23' };
     for (const [y, d] of Object.entries(real)) expect(Math.abs(lunarNewYear(Number(y)) - dayNum(...(d.split('-').map(Number) as [number, number, number]))), y).toBeLessThanOrEqual(1);
+  });
+  it('Eid al-Adha follows the Islamic calendar (within a day of the real dates, 2026–2035)', () => {
+    const real: Record<number, string> = { 2026: '2026-05-27', 2027: '2027-05-17', 2028: '2028-05-05', 2029: '2029-04-24', 2030: '2030-04-13', 2031: '2031-04-02', 2032: '2032-03-22', 2033: '2033-03-11', 2034: '2034-03-01', 2035: '2035-02-18' };
+    for (const [y, d] of Object.entries(real)) {
+      const got = eidAlAdha(Number(y));
+      expect(got, y).toHaveLength(1);
+      expect(Math.abs(got[0]! - dayNum(...(d.split('-').map(Number) as [number, number, number]))), y).toBeLessThanOrEqual(1);
+    }
+  });
+  it('Holi follows the Phalguna full moon (within a day of the real full moons, 2026–2035)', () => {
+    const real: Record<number, string> = { 2026: '2026-03-03', 2027: '2027-03-22', 2028: '2028-03-09', 2029: '2029-02-28', 2030: '2030-03-19', 2031: '2031-03-08', 2032: '2032-03-25', 2033: '2033-03-14', 2034: '2034-03-03', 2035: '2035-03-22' };
+    for (const [y, d] of Object.entries(real)) expect(Math.abs(holiFullMoon(Number(y)) - dayNum(...(d.split('-').map(Number) as [number, number, number]))), y).toBeLessThanOrEqual(1);
   });
   it('every event resolves for every year to 2040 (the quadrennial ones in their host years)', () => {
     for (const id of EVENT_IDS) for (let y = 2025; y <= 2040; y++) {
@@ -52,6 +64,20 @@ describe('seasonal calendar through the year', () => {
     const ramadan = COLLECTIONS.find((c) => c.id === 'ramadan')!.window!;
     expect(inWindow(ramadan, at('2026-03-01'))).toBe(true);
     expect(inWindow(ramadan, at('2026-06-01'))).toBe(false);
+  });
+  it('Holi and Eid al-Adha windows move with the year instead of using fixed dates', () => {
+    const holi = COLLECTIONS.find((c) => c.id === 'holi')!.window!;
+    const eid = COLLECTIONS.find((c) => c.id === 'eid-al-adha')!.window!;
+    expect(isEventWindow(holi)).toBe(true);
+    expect(isEventWindow(eid)).toBe(true);
+    expect(inWindow(holi, at('2026-03-04'))).toBe(true); // Holi 2026 was Mar 3-4
+    expect(inWindow(holi, at('2026-03-20'))).toBe(false); // the old fixed window (03-08..03-28) was still open here
+    expect(inWindow(holi, at('2027-03-20'))).toBe(true);
+    expect(inWindow(eid, at('2026-05-27'))).toBe(true);
+    expect(inWindow(eid, at('2026-06-04'))).toBe(false);
+    expect(inWindow(eid, at('2028-05-05'))).toBe(true); // ~11 days earlier each year
+    expect(inWindow(eid, at('2028-05-20'))).toBe(false);
+    expect(inWindow(eid, at('2030-04-13'))).toBe(true);
   });
   it('a window can run across New Year (Ramadan 2030 starts Jan 5 and again Dec 26)', () => {
     const ramadan = COLLECTIONS.find((c) => c.id === 'ramadan')!.window!;

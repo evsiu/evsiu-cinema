@@ -660,10 +660,11 @@ html.layout-tv .guide2-scroll {
   transition: transform var(--t-focus) var(--ease);
 }
 html.kbd .channel-tile.is-focused,
-.channel-tile:hover {
+html:not(.kbd) .channel-tile:hover {
   transform: scale(1.04);
   box-shadow: 0 0 0 3px var(--ink), var(--shadow-deep);
 }
+/* D-pad / keyboard mode: the focus ring is the ONLY indicator (a stale mouse hover must not draw a second one) */
 .ct-art {
   position: relative;
   width: 7.5rem;

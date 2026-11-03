@@ -278,3 +278,15 @@ html.layout-tv .hub-head .page-title { margin-top: calc(var(--tab-h) + 3rem); }
 .cp-bar .find-band { background: none; border: 0; box-shadow: none; }
 .cp-bar > :first-child { max-width: 34rem; }
 @media (max-width: 760px) { .cp-fan { width: 100%; height: auto; } .cp-fan .ccover.banner { width: 6rem; height: 9rem; } }
+
+/* the Collections strip on Browse: compact group tiles. The poster-cover rules above (2:3 aspect, no background) are for the
+   cover cards; without this override the strip's tiles were 277px-tall transparent boxes and the focused one showed a tall black ring. */
+.collections-strip .row-track { align-items: flex-start; }
+.collection-tile.group-tile {
+  display: flex; align-items: center; gap: 0.9rem; flex: none; width: 17rem; height: auto; aspect-ratio: auto; min-height: 5.6rem;
+  padding: 0.8rem 0.9rem; border-radius: var(--radius, 14px); overflow: hidden; border: 1px solid hsl(var(--ch, 200) 40% 40% / 0.45);
+  background: linear-gradient(135deg, hsl(var(--ch, 200) 45% 22% / 0.9), hsl(calc(var(--ch, 200) + 30) 40% 12% / 0.95));
+}
+.collection-tile.group-tile .tile-sub { -webkit-line-clamp: 2; }
+.collection-tile.group-tile.is-focused, .collection-tile.group-tile:hover { transform: scale(1.03); border-radius: var(--radius, 14px); }
+@media (max-width: 760px) { .collection-tile.group-tile { width: 14rem; } }

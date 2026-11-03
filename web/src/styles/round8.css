@@ -783,7 +783,12 @@ html.glass-lite .pb-layer.soft.on {
 }
 
 /* Browse: the page's own search sits on the title line (TV: a full-size capsule, same height as the filter chips) */
-.browse-head { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; flex-wrap: wrap; }
+.browse-head { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; flex-wrap: wrap; padding-right: var(--gutter); } /* the title carries its own left gutter; the search takes the right one */
+@media (max-width: 760px) {
+  .browse-head .page-find { flex: 1 1 100%; width: auto; margin-left: var(--gutter); }
+  /* clear of the floating Back control (top 3.6rem + 3rem tall) */
+  .browse-head .page-title { margin-top: 7rem; }
+}
 .browse-head .page-find { flex: 0 1 460px; }
 .layout-tv .browse-head .page-find { flex-basis: 640px; }
 /* TV: the Movies / Shows action band reads as one control — same type size and height for every item, search fills the rest */

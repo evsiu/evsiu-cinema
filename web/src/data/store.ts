@@ -28,3 +28,29 @@ export function remove(key: string): void {
 }
 
 export const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** how long a Preparing screen's start time is remembered on this device (when the server supplies no elapsedMs) */
+export const PREPARE_START_TTL_MS = 30 * 60_000;
+type PrepareStarts = Record<string, number>;
+/** When this title / episode first showed the Preparing screen on this device: leaving and coming back continues the same count
+ *  instead of restarting at 0:00. Entries older than the TTL are dropped, so a later request starts a fresh clock. */
+export function prepareStartedAt(key: string, now: number = Date.now(), ttl: number = PREPARE_START_TTL_MS): number {
+  const all = load<PrepareStarts>('prepareStarts', {});
+  const live: PrepareStarts = {};
+  for (const k of Object.keys(all)) {
+    const t = all[k];
+    if (typeof t === 'number' && now - t >= 0 && now - t < ttl) live[k] = t;
+  }
+  const started = live[key] ?? now;
+  live[key] = started;
+  save('prepareStarts', live);
+  return started;
+}
+/** forget a title's start time (it is ready, or the request failed) */
+export function clearPrepareStart(key: string): void {
+  const all = load<PrepareStarts>('prepareStarts', {});
+  if (key in all) {
+    delete all[key];
+    save('prepareStarts', all);
+  }
+}

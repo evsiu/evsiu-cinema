@@ -1,7 +1,7 @@
 // The calendar behind the seasonal collections. Fixed holidays are MM-DD windows (collections.ts); this file computes the
 // ones that move every year, for ANY year (no table to run out): Easter (Gregorian computus), the weekday-of-month holidays
 // (Thanksgiving, Mother's / Father's Day, Memorial / Labor Day, MLK Day, Super Bowl Sunday), the Hebrew calendar (Hanukkah,
-// Passover), the tabular Islamic calendar (Ramadan → Eid al-Fitr), and the lunar ones (Lunar New Year, Diwali) from the mean new
+// Passover), the tabular Islamic calendar (Ramadan → Eid al-Fitr, Eid al-Adha), and the lunar ones (Lunar New Year, Diwali, Holi) from the mean new
 // moon. The lunar / Islamic dates can be a day off the observed ones, so every window carries a margin around the event.
 // The quadrennial events (Olympics, World Cup) follow their official host-year schedule.
 //
@@ -9,11 +9,11 @@
 
 export type EventId =
   | 'easter' | 'passover' | 'thanksgiving' | 'mothers-day' | 'fathers-day' | 'memorial-day' | 'labor-day' | 'mlk-day' | 'super-bowl'
-  | 'lunar-new-year' | 'diwali' | 'hanukkah' | 'ramadan' | 'olympics' | 'world-cup';
+  | 'lunar-new-year' | 'diwali' | 'hanukkah' | 'ramadan' | 'eid-al-adha' | 'holi' | 'olympics' | 'world-cup';
 
 export const EVENT_IDS: readonly EventId[] = [
   'easter', 'passover', 'thanksgiving', 'mothers-day', 'fathers-day', 'memorial-day', 'labor-day', 'mlk-day', 'super-bowl',
-  'lunar-new-year', 'diwali', 'hanukkah', 'ramadan', 'olympics', 'world-cup',
+  'lunar-new-year', 'diwali', 'hanukkah', 'ramadan', 'eid-al-adha', 'holi', 'olympics', 'world-cup',
 ];
 
 /** days since 1970-01-01 of a calendar date */
@@ -99,6 +99,12 @@ const eid1 = (hy: number): number => {
   return Math.floor(jd - 2_440_587.5 + 0.5);
 };
 
+/** Eid al-Adha = 10 Dhu al-Hijjah (month 12) of Hijri year `hy` (tabular calendar, so it can be a day off the observed date) */
+const eidAdha = (hy: number): number => {
+  const jd = 10 + Math.ceil(29.5 * 11) + (hy - 1) * 354 + Math.floor((3 + 11 * hy) / 30) + 1_948_439.5 - 1;
+  return Math.floor(jd - 2_440_587.5 + 0.5);
+};
+
 // ---------- mean new moons ----------
 /** the day (Phoenix, UTC−7) of the k-th mean new moon after 2000-01-06 */
 const newMoonDay = (k: number, utcOffsetH = -7): number => {
@@ -123,6 +129,25 @@ export function lunarNewYear(y: number): number {
 /** Diwali: the new moon of late October / early November (Kartik amavasya) */
 export function diwali(y: number): number {
   return newMoonsBetween(dayNum(y, 10, 17), dayNum(y, 11, 16))[0]!;
+}
+
+/** Holi (Rangwali Holi): the day after the Phalguna full moon, i.e. the first full moon on or after 26 Feb. Holika Dahan is the evening before.
+ *  Returns the day of the full moon; the festival is [full moon, full moon + 1]. (Mean full moon, so it can be a day off.) */
+export function holiFullMoon(y: number): number {
+  const full = (k: number, off = -7): number => Math.floor(2_451_550.09766 + 29.530588861 * (k + 0.5) - 2_440_587.5 + off / 24);
+  let k = kNear(dayNum(y, 2, 1)) - 2;
+  while (full(k) < dayNum(y, 2, 26)) k++;
+  return full(k);
+}
+/** Eid al-Adha in Gregorian year `y` (it moves ~11 days earlier each year, so it can occur twice in a year only in theory) */
+export function eidAlAdha(y: number): number[] {
+  const hy0 = Math.floor(((y - 622) * 33) / 32);
+  const out: number[] = [];
+  for (const hy of [hy0 - 1, hy0, hy0 + 1, hy0 + 2]) {
+    const n = eidAdha(hy);
+    if (fromDayNum(n).y === y) out.push(n);
+  }
+  return out;
 }
 
 // ---------- quadrennial events (host-year schedules) ----------
@@ -163,6 +188,8 @@ export function eventSpans(id: EventId, y: number): [number, number][] {
       }
       return out;
     }
+    case 'eid-al-adha': return eidAlAdha(y).map((n): [number, number] => [n, n + 3]); // the day of sacrifice and the three days after it
+    case 'holi': { const n = holiFullMoon(y); return [[n, n + 1]]; } // Holika Dahan (full-moon evening) and Rangwali Holi
     case 'olympics': return OLYMPICS[y] ? [OLYMPICS[y]!] : [];
     case 'world-cup': return WORLD_CUP[y] ? [WORLD_CUP[y]!] : [];
   }
