@@ -21,6 +21,7 @@ import '../styles/sports.css';
 import '../styles/league.css';
 import '../styles/sports3.css';
 import '../styles/sports4.css';
+import { usePageState, usePageStateOf } from '../nav/restore';
 
 type Tab = 'overview' | 'scores' | 'standings' | 'leaders' | 'news';
 const CARD_CAP = 24; // game cards mounted at once on Scores (a college Saturday has 60+)
@@ -44,10 +45,10 @@ function LeagueBody({ league }: { league: League }) {
   const flip = (g: string) => setSettings({ ...settings, sportsView: { ...sv, hidden: shown(g) ? [...sv.hidden, gkey(g)] : sv.hidden.filter((k) => k !== gkey(g)) } });
   const [custom, setCustom] = useState(false);
   const favs = useMemo(() => new Set(settings.favoriteTeams ?? []), [settings.favoriteTeams]);
-  const [tab, setTab] = useState<Tab>('overview');
-  const [offset, setOffset] = useState(0);
+  const [tab, setTab] = usePageStateOf<Tab>('tab', 'overview');
+  const [offset, setOffset] = usePageState('offset', 0, true);
   const [cap, setCap] = useState(CARD_CAP);
-  const [leaderIx, setLeaderIx] = useState(0);
+  const [leaderIx, setLeaderIx] = usePageState('leaderIx', 0, true);
   const [game, setGame] = useState<SportGame | null>(null);
   const date = ymd(addDays(offset));
   const today = ymd(addDays(0));
@@ -63,7 +64,7 @@ function LeagueBody({ league }: { league: League }) {
   const games = useMemo(() => sb.data?.games ?? [], [sb.data]);
   const todays = useMemo(() => (date === today ? sb.data : todayBoard.data)?.games ?? [], [date, today, sb.data, todayBoard.data]);
   const live = useMemo(() => todays.filter((g) => g.state === 'in'), [todays]);
-  const [pill, setPill] = useState<null | 'live' | 'today'>(null);
+  const [pill, setPill] = usePageStateOf<null | 'live' | 'today'>('pill', null, true);
   // the featured game: a followed team's live game, else the closest live game, else the next to start
   const feature = useMemo(() => {
     const m = todays.filter((g) => g.sides);

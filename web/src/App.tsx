@@ -1,4 +1,4 @@
-import { createElement, lazy, Suspense, useEffect, useRef, type ComponentType } from 'react';
+import { createElement, lazy, Suspense, useEffect, useLayoutEffect, useRef, type ComponentType } from 'react';
 import { BrowserRouter, HashRouter, MemoryRouter, Navigate, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { flipBack } from './nav/flip';
 import { useApp } from './app/context';
@@ -10,7 +10,8 @@ import { TilePreviewLayer } from './components/Preview';
 import { sidebar } from './nav/sidebar';
 import { Spinner, Toasts } from './components/ui';
 import { ReauthSheet } from './components/ReauthSheet';
-import { isBackKey, runBackStack } from './nav/spatial';
+import { doesFocusableExist, getCurrentFocusKey, isBackKey, runBackStack, setFocus, setRestoring } from './nav/spatial';
+import { commitRoute, installPositionMemory, prepareRoute, resetPositions } from './nav/restore';
 import { ProfilesPage } from './pages/Profiles';
 import { HomePage } from './pages/Home';
 import { KindPage } from './pages/Kind';
@@ -107,6 +108,9 @@ export function prefetchChunks(): void {
   // Live TV, Browse, Person and the profile/invite screens load on a focus dwell or on demand (small chunks)
 }
 
+// remembers where each page was left and restores it on Back / a tab return (nav/restore.ts); before the router makes its first navigation
+installPositionMemory({ exists: doesFocusableExist, focus: (k) => setFocus(k), current: getCurrentFocusKey, setRestoring });
+
 const TOP_LEVEL = ['/', '/movies', '/shows', '/sports', '/live', '/mylist', '/downloads', '/search'];
 
 function useHashRouter(): boolean {
@@ -160,6 +164,19 @@ function Shell() {
 
   // Back from a title page: the poster zooms back into its card (nav/flip.ts)
   const navType = useNavigationType();
+  // what this visit restores (render phase, before its components render) and, once on screen, the restore itself (nav/restore.ts)
+  prepareRoute(loc.key, loc.pathname, navType);
+  const restoring = useRef(false);
+  useLayoutEffect(() => {
+    restoring.current = commitRoute(loc.key);
+  }, [loc.key]);
+  // another profile sees its own pages: nothing of the previous one's positions is restored
+  const profileId = profile?.id;
+  const lastProfile = useRef(profileId);
+  useEffect(() => {
+    if (lastProfile.current && profileId && lastProfile.current !== profileId) resetPositions();
+    if (profileId) lastProfile.current = profileId;
+  }, [profileId]);
   const prevPath = useRef(loc.pathname);
   const returning = useRef(false);
   useEffect(() => {
@@ -169,7 +186,7 @@ function Shell() {
 
   useEffect(() => {
     // Back restores focus to the card (nav/flip.ts), which scrolls it into view; anything else starts at the top
-    if (!loc.pathname.startsWith('/play') && !returning.current) window.scrollTo(0, 0);
+    if (!loc.pathname.startsWith('/play') && !returning.current && !restoring.current) window.scrollTo(0, 0);
     if (sidebar.isOpen()) sidebar.close(false);
   }, [loc.pathname]);
 

@@ -15,6 +15,7 @@ import { FindBand, narrowRows } from '../components/FindBand';
 import { ErrorNote } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { CatalogSkeleton, CatalogView } from './Home';
+import { usePageState } from '../nav/restore';
 
 interface BrandPageData {
   home: HomeData;
@@ -129,7 +130,7 @@ export function BrandPageView() {
   const known = isSeasonId(id) ? !!tile : !!brand;
   const blocked = !!brand && kids && !brand.kids;
   const { data, error, reload } = useBrandPage(known && !blocked ? id : '', tile, brand);
-  const [find, setFind] = useState('');
+  const [find, setFind] = usePageState('find', '', true);
   useEffect(() => focusBackdrop(undefined, true), []);
   useInitialFocus(data ? (data.home.hero.length ? 'HERO-brand-play' : data.home.rows.length ? 'BRAND-back' : 'BRAND-back') : null, [id, data === undefined]);
   if (!known || blocked) {

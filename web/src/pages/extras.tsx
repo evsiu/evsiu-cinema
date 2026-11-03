@@ -14,6 +14,7 @@ import { multiviewIdFor } from '../../../shared/live/guide';
 import { FindBand } from '../components/FindBand';
 import { matchesAll } from '../components/PageFind';
 import { Focusable, FocusSection, useBackHandler, useInitialFocus } from '../nav/spatial';
+import { usePageState } from '../nav/restore';
 
 /**
  * Up to 4 games at once; audio follows the selected tile. Samsung TVs: the S95 has two hardware decoders but a
@@ -407,7 +408,7 @@ export function CollectionPage() {
   const { id } = useParams();
   const { source } = useApp();
   const { data, error, reload } = useData(() => source.getCollection(id!), [id]);
-  const [find, setFind] = useState('');
+  const [find, setFind] = usePageState('find', '', true);
   useInitialFocus(data?.items.length ? 'COL-0' : null, [!!data]);
   if (error) return <ErrorNote error={error} retry={reload} />;
   if (!data) return <Spinner />;

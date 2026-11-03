@@ -14,6 +14,7 @@ import type { Episode, Genre, ImageRef, Row, RowItem, TitleSummary } from '../..
 import { imageUrl, proc, typeStyleFor } from '../art/procedural';
 import { registerRow } from '../art/rowPrefetch';
 import { Focusable, FocusSection } from '../nav/spatial';
+import { applyRemembered, usePageState } from '../nav/restore';
 import { Icon } from './Icon';
 import { Art, AvailabilityMark, EmptyState, Modal, ProgressBar } from './ui';
 import { useApp } from '../app/context';
@@ -319,7 +320,8 @@ export function RowView({ row, index, onChanged }: { row: Row; index: number; on
   const key = `ROW-${row.id}`;
   const ref = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(index < 3);
-  const [limit, setLimit] = useState(CARD_MIN);
+  // the number of mounted cards is remembered with the page: Back must find the card the cursor was on (and the scroll offset it needs)
+  const [limit, setLimit] = usePageState(`lim:${key}`, CARD_MIN, true);
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof IntersectionObserver === 'undefined') return setNear(true);
@@ -404,7 +406,7 @@ export function RowView({ row, index, onChanged }: { row: Row; index: number; on
             </h2>
             {row.note && <span className="row-note">{row.note}</span>}
           </div>
-          <div className="row-track" onScroll={total > limit ? onScroll : undefined} style={{ ['--rise-delay' as string]: `${Math.min(index, 6) * 40}ms` }}>
+          <div ref={applyRemembered} className="row-track" onScroll={total > limit ? onScroll : undefined} style={{ ['--rise-delay' as string]: `${Math.min(index, 6) * 40}ms` }}>
             {row.layout === 'genre' && row.genres?.slice(0, limit).map((g, i) => <MGenre key={g.id} g={g} focusKey={`${key}-${i}`} onFocused={onFocusAt(i)} />)}
             {row.items.slice(0, limit).map((it, i) => {
               const fk = `${key}-${i}`;

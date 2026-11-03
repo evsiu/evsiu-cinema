@@ -18,6 +18,7 @@ import { ChannelLogo, logoMetaOf } from '../components/ChannelLogo';
 import { Art, EmptyState, ErrorNote, Modal, ProgressBar, Spinner } from '../components/ui';
 import { Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
 import '../styles/round5.css';
+import { hasRemembered, rememberedUi, usePageState, useUiEcho } from '../nav/restore';
 
 /** synopses fetched so far (the guide payload omits them); a programme's text never changes */
 const overviews = new Map<string, string>();
@@ -60,9 +61,9 @@ export function LivePage() {
   const { tab = 'guide' } = useParams();
   const { source, version, bump } = useApp();
   const nav = useNavigate();
-  const [favOnly, setFavOnly] = useState(false);
-  const [group, setGroup] = useState('');
-  const [find, setFind] = useState('');
+  const [favOnly, setFavOnly] = usePageState('favOnly', false, true);
+  const [group, setGroup] = usePageState('group', '', true);
+  const [find, setFind] = usePageState('find', '', true);
   // two stages: the next 6 hours answer fast (small programme query) and the page is usable at once; the full 24 h replaces it
   const quick = useData(() => source.getLiveGuide({ hours: 6 }), [version], 'live:guide:6');
   const full = useData(() => source.getLiveGuide({ hours: 24 }), [version], 'live:guide');
@@ -160,7 +161,14 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen }: { channel
   const win = useMemo(() => guideWindow(now, 24), [Math.floor(now / SLOT_MS)]); // eslint-disable-line react-hooks/exhaustive-deps
   const scroller = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, left: 0, w: 1400, h: 700 });
-  const [focus, setFocusState] = useState<GuideFocus>({ row: 0, t: now });
+  // the guide's cursor (channel row + time) is remembered with the page; clamped to the guide as it is now
+  const [focus, setFocusState] = useState<GuideFocus>(() => {
+    const row = Math.min(Math.max(0, Math.round(rememberedUi('gRow', 0))), Math.max(0, channels.length - 1));
+    const t = rememberedUi('gT', now);
+    return { row, t: t >= win.start && t < win.end ? t : now };
+  });
+  useUiEcho('gRow', focus.row);
+  useUiEcho('gT', focus.t);
   const [active, setActive] = useState(false);
   const warm = useWarmScheduler();
   const warmName = active ? channels[focus.row]?.name : undefined;
@@ -184,7 +192,8 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen }: { channel
   // start with "now" near the left edge
   useEffect(() => {
     const el = scroller.current;
-    if (el) el.scrollLeft = Math.max(0, xOf(Math.floor(Date.now() / SLOT_MS) * SLOT_MS) - g.slotPx * 0.5);
+    // (not when Back is putting the guide back where it was left)
+    if (el && !hasRemembered(el)) el.scrollLeft = Math.max(0, xOf(Math.floor(Date.now() / SLOT_MS) * SLOT_MS) - g.slotPx * 0.5);
     measure();
   }, [channels.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -241,7 +250,7 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen }: { channel
         return false;
       }}
     >
-      <div className="guide2-scroll" ref={scroller} onScroll={measure} style={{ ['--row-h' as string]: `${g.rowH}px`, ['--ch-w' as string]: `${g.chW}px`, ['--head-h' as string]: `${g.headH}px` }}>
+      <div className="guide2-scroll" data-rk="live-guide" ref={scroller} onScroll={measure} style={{ ['--row-h' as string]: `${g.rowH}px`, ['--ch-w' as string]: `${g.chW}px`, ['--head-h' as string]: `${g.headH}px` }}>
         <div className="guide2-canvas" style={{ width: width + g.chW, height: height + g.headH }}>
           <div className="guide2-times" style={{ width: width + g.chW }}>
             <span className="guide2-corner">{new Date(Math.max(win.start, tFrom)).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</span>

@@ -16,6 +16,7 @@ import { Badge } from './sportsHub';
 import '../styles/sports.css';
 import '../styles/sports2.css';
 import '../styles/athlete.css';
+import { usePageStateOf } from '../nav/restore';
 
 export const playerPath = (league: string, id: string) => `/sports/player/${encodeURIComponent(league)}/${encodeURIComponent(id)}`;
 export { CountUp };
@@ -163,7 +164,7 @@ export function PlayerPage() {
   const league = leagueById(lid);
   const { data, error, reload } = useData(() => source.getPlayerPage(lid, id), [lid, id, profile?.id], `player:${lid}:${id}`);
   const top = useRef<HTMLDivElement>(null);
-  const [tab, setTab] = useState<Tab>('overview');
+  const [tab, setTab] = usePageStateOf<Tab>('tab', 'overview', true);
   useInitialFocus(data ? 'PP-back' : null, [!!data]);
   useEffect(() => { top.current?.scrollIntoView?.({ block: 'start' }); setTab('overview'); }, [id]);
   if (!league) return <ErrorNote error={new Error('Unknown league')} retry={() => nav('/sports')} />;

@@ -20,6 +20,7 @@ import { BoxScore, countdown, KeyPlays, Linescore, LiveNow, MatchupPanel, Mirror
 import '../styles/sports.css';
 import '../styles/sports-game.css';
 import '../styles/venue.css';
+import { usePageStateOf } from '../nav/restore';
 
 /**
  * Record a game that has not been played yet: finds the airing in the guide (a programme starting within 45 min of the game whose
@@ -90,7 +91,7 @@ export function GamePage() {
   const favs = useMemo(() => new Set(settings.favoriteTeams ?? []), [settings.favoriteTeams]);
   const hide = settings.spoilerFree && data?.game.state !== 'pre';
   type GTab = 'overview' | 'stats' | 'plays' | 'box' | 'shots';
-  const [tabSel, setTab] = useState<GTab>('overview');
+  const [tabSel, setTab] = usePageStateOf<GTab>('tab', 'overview', true);
   const [more, setMore] = useState(false);
   const state = data?.game.state;
   // when the current data arrived: the venue overlay's accuracy gate refuses a feed that has gone stale

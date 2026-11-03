@@ -5,6 +5,7 @@ import { Focusable, FocusSection } from '../nav/spatial';
 import { Icon } from './Icon';
 import { ProfileAvatar } from './Avatar';
 import { prefetchPage } from '../data/pages';
+import { tabTarget } from '../nav/restore';
 
 const TABS = [
   { path: '/search', label: 'Search', icon: 'search', iconOnly: true },
@@ -74,7 +75,7 @@ export function TabBar() {
               key={t.path}
               focusKey={`TAB-${t.label}`}
               className={`tab${active(t.path) ? ' active' : ''}${t.iconOnly ? ' tab-icon' : ''}`}
-              onEnter={() => nav(t.path)}
+              onEnter={() => nav(tabTarget(t.path))}
               onFocused={() => prefetchPage(source, t.path)}
               onPointerMove={() => prefetchPage(source, t.path)}
               label={t.label}
@@ -101,7 +102,7 @@ export function TabBar() {
       </header>
       <nav className="phonebar glass" aria-label="Main">
         {TABS.filter((t) => PHONE_TABS.includes(t.path)).map((t) => (
-          <button key={t.path} className={`phonetab${active(t.path) ? ' active' : ''}`} onPointerDown={() => prefetchPage(source, t.path, 0)} onClick={() => nav(t.path)} data-testid={`ptab-${t.label.toLowerCase().replace(' ', '')}`}>
+          <button key={t.path} className={`phonetab${active(t.path) ? ' active' : ''}`} onPointerDown={() => prefetchPage(source, t.path, 0)} onClick={() => nav(tabTarget(t.path))} data-testid={`ptab-${t.label.toLowerCase().replace(' ', '')}`}>
             <Icon name={t.icon} size={22} />
             <span>{t.label}</span>
           </button>
