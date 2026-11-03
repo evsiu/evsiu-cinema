@@ -1,31 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- D-pad cursor of a pill (Skip, panel rows, setup buttons): the same "circle in circle" stack as icon_button.xml on a pill:
-     outer bright ring (3dp) → dark gap (3dp) → inner cream glass pill. Radii are larger than half the height on purpose
-     (GradientDrawable clamps them), so every layer is a true pill. -->
+<!-- D-pad focus of a pill (Skip, panel rows, setup buttons): a lit glass capsule (bright fill, hairline edge), no ring and no gap.
+     Radii are larger than half the height on purpose (GradientDrawable clamps them), so it is a true pill. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
-        <layer-list>
-            <item>
-                <shape android:shape="rectangle">
-                    <corners android:radius="@dimen/capsule" />
-                    <solid android:color="@color/transparent" />
-                    <stroke android:width="3dp" android:color="@color/ink" />
-                </shape>
-            </item>
-            <item android:left="3dp" android:top="3dp" android:right="3dp" android:bottom="3dp">
-                <shape android:shape="rectangle">
-                    <corners android:radius="@dimen/capsule" />
-                    <solid android:color="@color/cursor_gap" />
-                </shape>
-            </item>
-            <item android:left="6dp" android:top="6dp" android:right="6dp" android:bottom="6dp">
-                <shape android:shape="rectangle">
-                    <corners android:radius="@dimen/capsule" />
-                    <gradient android:angle="270" android:startColor="#FFFFFFFF" android:endColor="#FFD6E2F0" />
-                    <stroke android:width="1dp" android:color="#B3FFFFFF" />
-                </shape>
-            </item>
-        </layer-list>
+        <shape android:shape="rectangle">
+            <corners android:radius="@dimen/capsule" />
+            <gradient android:angle="270" android:startColor="#FFFFFFFF" android:endColor="#FFD6E2F0" />
+            <stroke android:width="1dp" android:color="#B3FFFFFF" />
+        </shape>
     </item>
     <item>
         <shape android:shape="rectangle">

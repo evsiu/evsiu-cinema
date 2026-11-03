@@ -1,6 +1,7 @@
-// The D-pad cursor of the player bars ("circle in circle", web/src/styles/player-glass.css) must not be overridable by an
-// older / later rule. Owner report 2026-11-02: the cursor was not seen on the TV, so the rules below are pinned:
-//  - every control that can take focus in a player bar has a rule in player-glass.css with the gap + ring + halo stack,
+// The D-pad focus of the player bars (web/src/styles/player-glass.css) must not be overridable by an older / later rule.
+// Owner request 2026-11-03: the "circle in circle" look (ring + dark gap + disc) is gone everywhere EXCEPT the play-bar scrub thumb
+// (web .vp-head, native ScrubBar ring + dot); every other control gets a lit glass capsule. The rules below are pinned:
+//  - every control that can take focus in a player bar has a rule in player-glass.css with the lit-glass-capsule stack (no ring / gap),
 //  - no other stylesheet styles the focus state of those controls (the old cream-pill rules are gone),
 //  - nothing sets those box-shadows with !important, and nothing in a TV layout puts a filter on the cursor,
 //  - the focused scrubber never scales the track (the playhead and the time bubble are its children and were stretched).
@@ -37,16 +38,22 @@ const layers = (v: string) => v.split(/,(?![^(]*\))/).map((x) => x.trim()).filte
 const CONTROLS = ['vp-btn', 'vp-strip-tab', 'vp-skip', 'vp-opt', 'vp-scrubber', 'vp-cast-item'];
 const focusRule = (cls: string) => rules.filter((r) => r.file === 'player-glass.css' && r.selector.includes(`.${cls}`) && r.selector.includes('.is-focused') && !r.selector.includes('::') && r.decls.has('box-shadow') && !/layout-tv|glass-lite|:not\(/.test(r.selector));
 
-describe('player cursor CSS (circle in circle)', () => {
-  it.each(CONTROLS.filter((c) => c !== 'vp-scrubber'))('%s: focused rule in player-glass.css with the gap + ring + halo stack and >= 3px ring', (c) => {
+describe('player focus CSS (lit glass capsule; only the scrub head keeps ring + dot)', () => {
+  it.each(CONTROLS.filter((c) => c !== 'vp-scrubber'))('%s: focused rule in player-glass.css with the lit edge + lift and the glass fill, no ring / gap / halo', (c) => {
     const r = focusRule(c);
     expect(r.length, `no focus rule for .${c}`).toBeGreaterThan(0);
     const bs = r[0]!.decls.get('box-shadow')!.value;
-    expect(layers(bs).length).toBeGreaterThanOrEqual(3);
-    // the ring width variable is at least 3px in every layout
-    const all = css('player-glass.css');
-    for (const m of all.matchAll(/--pg-ring-w:\s*(\d+)px/g)) expect(Number(m[1])).toBeGreaterThanOrEqual(3);
+    expect(bs).toContain('--pg-edge');
+    expect(bs).not.toMatch(/--pg-(gap|ring|halo|r1|r2)\b/);
     expect(r[0]!.decls.get('background')!.value).toContain('--pg-focus-fill');
+  });
+
+  it('no concentric tokens left outside the scrub head: --pg-gap / --pg-r1 / --pg-r2 / --pg-bezel are gone, --pg-ring(-w) / --pg-halo are used by .vp-head only', () => {
+    const all = css('player-glass.css');
+    expect(all).not.toMatch(/--pg-(gap|gap-w|r1|r2|bezel)\b/);
+    const users = rules.filter((r) => r.file === 'player-glass.css' && [...r.decls.values()].some((d) => /--pg-(ring|halo)/.test(d.value)));
+    for (const u of users) expect(u.selector, u.selector).toMatch(/vp-head/);
+    for (const m of all.matchAll(/--pg-ring-w:\s*(\d+)px/g)) expect(Number(m[1])).toBeGreaterThanOrEqual(3);
   });
 
   it('the scrub head is a ring around a dot: focused head has opacity 1, a >= 3px border and an inner dot pseudo-element', () => {
@@ -69,7 +76,7 @@ describe('player cursor CSS (circle in circle)', () => {
     expect(bad.map((r) => `${r.file}: ${r.selector}`)).toEqual([]);
   });
 
-  it('every cursor selector out-ranks the generic .focusable.is-focused / .btn.is-focused rules', () => {
+  it('every focus selector out-ranks the generic .focusable.is-focused / .btn.is-focused rules', () => {
     for (const c of CONTROLS.filter((x) => x !== 'vp-scrubber')) {
       const r = focusRule(c)[0]!;
       expect(gte(specificity(r.selector), [0, 4, 1]), r.selector).toBe(true);
@@ -109,19 +116,20 @@ describe('player cursor CSS (circle in circle)', () => {
   });
 });
 
-describe('native Fire TV / Android TV player cursor (clients/android-tv)', () => {
+describe('native Fire TV / Android TV focus (clients/android-tv)', () => {
   const res = 'clients/android-tv/app/src/main/res/';
-  it('icon buttons and capsules have a focused state that is three stacked shapes: ring, gap, inner disc', () => {
+  it('icon buttons and capsules have a focused state that is ONE lit glass shape: no ring, no gap layer', () => {
     for (const f of ['icon_button.xml', 'capsule.xml']) {
       const x = readFileSync(res + 'drawable/' + f, 'utf8');
-      const focused = x.slice(x.indexOf('state_focused="true"'), x.indexOf('</layer-list>'));
-      expect((focused.match(/<item/g) ?? []).length).toBe(3);
-      expect(focused).toMatch(/<stroke android:width="3dp"/);
-      expect(focused).toContain('@color/cursor_gap');
+      const focused = x.slice(x.indexOf('state_focused="true"'), x.indexOf('</item>', x.indexOf('state_focused="true"')));
+      expect(focused).not.toContain('layer-list');
+      expect(focused).not.toContain('@color/cursor_gap');
+      expect((focused.match(/<shape/g) ?? []).length).toBe(1);
+      expect(focused).toMatch(/<stroke android:width="1dp"/);
     }
     expect(readFileSync(res + 'values/themes.xml', 'utf8')).toMatch(/Evsiu\.IconButton[\s\S]*?@drawable\/icon_button/);
   });
-  it('the scrub bar draws a ring + dot thumb whenever it has focus', () => {
+  it('the scrub bar keeps its ring + dot thumb whenever it has focus', () => {
     const k = readFileSync('clients/android-tv/app/src/main/java/com/evsiu/cinema/tv/ScrubBar.kt', 'utf8');
     expect(k).toContain('thumbRing');
     expect(k).toContain('thumbDot');

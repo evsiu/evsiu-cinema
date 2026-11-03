@@ -121,7 +121,12 @@ export function PageBackdrop() {
       }
       void paletteOf(img.kind === 'url' ? sizedUrl(url, 240) : url).then((p) => n === seq && setGlow(p ?? AMBIENT_DEFAULT));
       // the proxied BFF image at a small width is plenty for a 48 px wide source
-      void softBackdrop(img.kind === 'url' ? sizedUrl(url, 240) : url).then((s) => n === seq && show({ img, soft: s }));
+      void softBackdrop(img.kind === 'url' ? sizedUrl(url, 240) : url).then((s) => {
+        if (n !== seq) return;
+        // glass-lite overlays (glass.css) paint this same tiny pre-blurred image behind their panel (--pb-soft): a static, pre-baked "backdrop blur" with no live filter
+        try { if (document.documentElement.classList.contains('glass-lite')) document.documentElement.style.setProperty('--pb-soft', s ? `url(${s})` : 'none'); } catch { /* old engine */ }
+        show({ img, soft: s });
+      });
     };
     subs.add(f);
     return () => void subs.delete(f);

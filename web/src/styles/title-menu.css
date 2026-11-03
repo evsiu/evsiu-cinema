@@ -9,7 +9,7 @@
      3 sheen   ::before: a bright top specular band + a soft diagonal streak, clipped to the rounded rect
      4 rim     inset 1.5px bright highlight (top left) + 1px ring + faint bottom-right return light
      5 depth   inset bottom shadow, an outer soft violet ring and a big dark drop shadow
-   Full glass (not glass-lite) lowers the alpha and adds ONE backdrop-filter blur on this single popover. */
+   Full glass (not glass-lite) uses the shared material in glass.css (one backdrop-filter on this single popover). */
 .tmenu-scrim {
   position: fixed;
   top: 0;
@@ -46,7 +46,7 @@
   background:
     radial-gradient(70% 90% at 0% 0%, rgba(165, 140, 255, 0.34) 0%, rgba(165, 140, 255, 0) 62%),
     radial-gradient(70% 90% at 100% 100%, rgba(70, 140, 255, 0.3) 0%, rgba(70, 140, 255, 0) 62%),
-    linear-gradient(145deg, rgba(58, 62, 128, 0.86) 0%, rgba(34, 38, 92, 0.88) 52%, rgba(24, 30, 78, 0.9) 100%);
+    linear-gradient(145deg, rgba(58, 62, 128, 0.97) 0%, rgba(34, 38, 92, 0.97) 52%, rgba(24, 30, 78, 0.98) 100%);
   box-shadow:
     inset 1.5px 1.5px 0 -0.5px rgba(255, 255, 255, 0.7),
     inset 0 0 0 1px rgba(255, 255, 255, 0.2),
@@ -221,15 +221,7 @@
 .tmenu-row.danger.is-focused { color: #b00020; }
 .tmenu-link.is-focused { background: rgba(255, 255, 255, 0.9); color: #14163a; box-shadow: 0 0 0 0.15em #fff; }
 
-/* ---- full glass (every device that is not glass-lite): lighter body + ONE backdrop blur on this popover ---- */
-html:not(.glass-lite) .tmenu {
-  background:
-    radial-gradient(70% 90% at 0% 0%, rgba(165, 140, 255, 0.3) 0%, rgba(165, 140, 255, 0) 62%),
-    radial-gradient(70% 90% at 100% 100%, rgba(70, 140, 255, 0.26) 0%, rgba(70, 140, 255, 0) 62%),
-    linear-gradient(145deg, rgba(60, 64, 130, 0.52) 0%, rgba(34, 38, 92, 0.5) 52%, rgba(24, 30, 78, 0.58) 100%);
-  -webkit-backdrop-filter: blur(22px) saturate(1.7) brightness(1.05);
-  backdrop-filter: blur(22px) saturate(1.7) brightness(1.05);
-}
+/* ---- full glass (every device that is not glass-lite): the shared Liquid Glass material, web/src/styles/glass.css (.tmenu is in its REGULAR group and in the lens manager); this file keeps the glass-lite body above ---- */
 @media (prefers-reduced-transparency: reduce) {
   .tmenu { -webkit-backdrop-filter: none; backdrop-filter: none; background: linear-gradient(145deg, #3a3e80 0%, #222660 55%, #181e4e 100%); }
 }

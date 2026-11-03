@@ -1,4 +1,4 @@
-// The player's D-pad cursor ("circle in circle") must really reach the screen in the TV layout: computed styles of the focused
+// The player's D-pad focus (a lit glass capsule; only the scrubber head keeps ring + dot) must really reach the screen in the TV layout: computed styles of the focused
 // play button, a pill and the scrubber head (headless Chromium, 1920x1080, DPR 1, html.layout-tv + html.kbd, full and lite glass),
 // and the Live player must start with the cursor on a visible control (its seek row is display:none).
 import { expect, test, type Page } from '@playwright/test';
@@ -60,8 +60,9 @@ for (const lite of [false, true]) {
     await page.screenshot({ path: `test-results/shots/cursor-${tag}-scrubber.png` });
     await reach(page, 'vp-playpause');
     const play = await style(page, '[data-testid="vp-playpause"]', ['boxShadow', 'backgroundImage', 'transform', 'backdropFilter', 'borderRadius']);
-    expect(layerCount(play.boxShadow!)).toBeGreaterThanOrEqual(3);
-    expect(play.boxShadow).toContain('rgba(255, 255, 255, 0.98) 0px 0px 0px 8px'); // the outer ring (gap 4 px + ring 4 px)
+    expect(layerCount(play.boxShadow!)).toBeGreaterThanOrEqual(3); // lit edge (3 inset layers) + lift
+    expect(play.boxShadow).not.toContain('rgba(255, 255, 255, 0.98) 0px 0px 0px'); // no outer ring, no gap, no halo
+    expect(play.boxShadow).not.toContain('rgba(10, 11, 16, 0.94)');
     expect(play.backgroundImage).toContain('linear-gradient');
     expect(play.transform).not.toBe('none');
     expect(play.backdropFilter).toBe('none');
