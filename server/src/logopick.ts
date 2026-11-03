@@ -98,14 +98,65 @@ type SharpFn = typeof import('sharp').default;
  * The logo with its empty margin removed (transparent border, or a flat-colour border the same as the corner pixel), so the
  * visible mark is centred in its file. null = nothing to trim / could not (the original is used). Never trims below 8 px a side.
  */
+/** alpha below this (of 255) is a faint glow / drop shadow / fringe, not ink: it never widens the box */
+const TRIM_ALPHA = 40;
+/** a logo is brought to at least this many pixels on its long side (lanczos3), so a 90-px mark is not a blur and not tiny */
+export const LOGO_MIN_LONG = 256;
+/** ... but never enlarged more than this (a 48-px raster would otherwise be a smear) */
+const LOGO_MAX_UPSCALE = 6;
+
+/**
+ * Size to bring a logo to so its long side is at least LOGO_MIN_LONG; null when it is already that big (or unmeasurable).
+ * Pure; the aspect ratio is kept to within a pixel.
+ */
+export function logoUpscale(w: number | undefined, h: number | undefined): { width: number; height: number } | null {
+  if (!w || !h || !(w > 0) || !(h > 0)) return null;
+  const long = Math.max(w, h);
+  if (long >= LOGO_MIN_LONG) return null;
+  const k = Math.min(LOGO_MIN_LONG / long, LOGO_MAX_UPSCALE);
+  return { width: Math.max(1, Math.round(w * k)), height: Math.max(1, Math.round(h * k)) };
+}
+
+/**
+ * The logo with its empty margin removed, so the visible mark is centred in its file and its size is the mark's size.
+ * A logo on transparency is trimmed to the box of pixels with alpha >= TRIM_ALPHA (a soft glow or shadow around the mark
+ * does not count). A logo on a flat plate (opaque corners) is trimmed by colour.
+ * null = nothing to trim / could not (the original is used). Never trims below 8 px a side.
+ */
 export async function trimMargin(body: Buffer, sharp: SharpFn): Promise<Buffer | null> {
   try {
-    const src = sharp(body, { failOn: 'none', limitInputPixels: 64e6 }).ensureAlpha();
-    const { data, info } = await src.trim({ threshold: 12 }).png().toBuffer({ resolveWithObject: true });
-    const meta = await sharp(body, { failOn: 'none', limitInputPixels: 64e6 }).metadata();
-    if (!meta.width || !meta.height || info.width < 8 || info.height < 8) return null;
-    if (info.width === meta.width && info.height === meta.height) return null;
-    return data;
+    const { data, info } = await sharp(body, { failOn: 'none', limitInputPixels: 64e6 }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const W = info.width, H = info.height;
+    if (!W || !H) return null;
+    const cornerA = Math.max(data[3]!, data[(W - 1) * 4 + 3]!, data[((H - 1) * W) * 4 + 3]!, data[((H - 1) * W + W - 1) * 4 + 3]!);
+    let l = 0, t = 0, w = W, h = H;
+    if (cornerA < 200) {
+      let x0 = W, x1 = -1, y0 = H, y1 = -1;
+      for (let y = 0; y < H; y++) {
+        const row = y * W * 4 + 3;
+        for (let x = 0; x < W; x++) {
+          if (data[row + x * 4]! >= TRIM_ALPHA) {
+            if (x < x0) x0 = x;
+            if (x > x1) x1 = x;
+            if (y < y0) y0 = y;
+            y1 = y;
+          }
+        }
+      }
+      if (x1 < 0) return null; // nothing visible
+      l = x0;
+      t = y0;
+      w = x1 - x0 + 1;
+      h = y1 - y0 + 1;
+    } else {
+      const tr = await sharp(body, { failOn: 'none', limitInputPixels: 64e6 }).ensureAlpha().trim({ threshold: 12 }).png().toBuffer({ resolveWithObject: true });
+      if (tr.info.width < 8 || tr.info.height < 8) return null;
+      if (tr.info.width === W && tr.info.height === H) return null;
+      return tr.data;
+    }
+    if (w < 8 || h < 8) return null;
+    if (w === W && h === H) return null;
+    return await sharp(body, { failOn: 'none', limitInputPixels: 64e6 }).ensureAlpha().extract({ left: l, top: t, width: w, height: h }).png().toBuffer();
   } catch {
     return null;
   }
@@ -119,7 +170,7 @@ export async function probeLogo(body0: Buffer, sharp: SharpFn): Promise<LogoMeta
     const { data, info } = await sharp(body, { failOn: 'none', limitInputPixels: 64e6 }).resize(64, 64, { fit: 'inside' }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
     const stats = analyzeRgba(data, info.width, info.height);
     const g = logoBackdrop(stats);
-    return { logoW: meta.width, logoH: meta.height, logoBg: g.bg, logoBg2: g.bg2, tone: g.tone };
+    return { logoW: meta.width, logoH: meta.height, logoBg: g.bg, logoBg2: g.bg2, logoFill: Math.round(stats.coverage * 100) / 100, tone: g.tone };
   } catch {
     return null;
   }
