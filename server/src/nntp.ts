@@ -422,6 +422,16 @@ export class NntpClient {
     return this.single(id, 'STAT', 0);
   }
 
+  /**
+   * Cheap provider precheck: log in (a pooled connection) and STAT a message-id that cannot exist. Any answer from the server
+   * (223 or 430) means the provider is reachable and the login works; only connect / auth / protocol errors are `ok: false`.
+   * Costs no indexer request: the prober runs it BEFORE it fetches an NZB.
+   */
+  async ping(): Promise<{ ok: boolean; detail?: string }> {
+    const r = await this.single('evsiu-precheck.invalid@probe.invalid', 'STAT', 0);
+    return r.state === 'error' ? { ok: false, detail: r.detail } : { ok: true };
+  }
+
   close(): Promise<void> {
     return this.pool.close();
   }
@@ -431,4 +441,6 @@ export class NntpClient {
 export interface ArticleSource {
   statMany(ids: string[], opts?: StatOpts): Promise<StatResult[]>;
   body(id: string): Promise<FetchResult>;
+  /** provider reachable and the login accepted (optional: a fake without it is assumed reachable) */
+  ping?(): Promise<{ ok: boolean; detail?: string }>;
 }

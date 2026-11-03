@@ -371,6 +371,8 @@ export interface VerifyDeps {
   now?: () => number;
   /** every verdict of the sweep, in any mode (proven sources: a pass is proof, a fail ends it) */
   onResult?: (f: LibFile, r: VerifyRecord) => void;
+  /** the mount sentinel (mount-guard.ts): while it says the mount is unhealthy no verdict is acted on or recorded (a dead mount is no evidence about a file) */
+  mountOk?: () => Promise<boolean>;
   /** a file that played fault-free for minutes (proven source): not verified again, and never hidden by the gate */
   isProven?: (f: Pick<LibFile, 'path' | 'fileId' | 'importedAt'>) => boolean;
 }
@@ -644,10 +646,18 @@ export class Verifier {
         res.outage = true;
         this.d.log?.('verify: looks like an outage, not corruption — leaving everything alone', { checked: results.length, failed: hard });
       }
+      // a stale / unmounted remote makes reads fail like corrupt files: before any demotion ask the sentinel; if it fails, record nothing
+      // (no strike, no heal) and look again next sweep
+      let mountDown = false;
+      if (this.d.mountOk && results.some((x) => x.r.status === 'fail' || x.r.status === 'malware') && !(await this.d.mountOk().catch(() => false))) {
+        mountDown = true;
+        res.outage = true;
+        this.d.log?.('verify: the mount is not healthy — failures not acted on or recorded, will retry', { checked: results.length });
+      }
       const changed: string[] = [];
       let heals = 0;
       for (const { f, r } of results) {
-        if (res.outage && r.status === 'fail') {
+        if ((res.outage && r.status === 'fail') || (mountDown && r.status === 'malware')) {
           // not recorded: it will be looked at again
           continue;
         }

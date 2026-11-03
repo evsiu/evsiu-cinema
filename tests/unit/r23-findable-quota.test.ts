@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { SharedIndexerBudget, resetSharedIndexerBudget } from '../../server/src/indexer-budget';
 import { Findable } from '../../server/src/findable';
 
 const T = (n: number) => ({ kind: 'movie' as const, title: `Film ${n}`, year: 2020, tmdbId: n });
@@ -16,6 +17,8 @@ function fake() {
   }) as unknown as typeof fetch;
   return { f, searches };
 }
+
+beforeEach(() => resetSharedIndexerBudget(new SharedIndexerBudget())); // the shared indexer budget is process-wide: every test starts with a fresh one
 
 describe('round 23 · availability checks stay off the indexers\' API limits', () => {
   it('asks at most 3 public torrent indexers, never a usenet one, never an auto-disabled one', async () => {

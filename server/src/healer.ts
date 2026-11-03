@@ -8,8 +8,10 @@
 // release failed (blocklists it), delete the dead file, and search again. The title then shows what is true (preparing /
 // "Get") instead of a Play button that can't work.
 //
-// Safety: never acts when the sweep looks like an outage rather than takedowns (the mount is gone, or ≥ 85 % of at least
-// 5 probed files fail; at most 6 files are healed per sweep), never touches a file younger than 3 minutes, dry mode (HEALER=dry) only reports.
+// Safety: never acts when the sweep looks like an outage rather than takedowns (the mount sentinel in mount-guard.ts says the mount is
+// not healthy, or ≥ 85 % of at least 5 probed files fail; at most 6 files are healed per sweep), never touches a file younger than
+// 3 minutes, dry mode (HEALER=dry) only reports. heal() itself re-checks the sentinel, so verify and proven demotions are covered too,
+// and takes a per-file lock so two callers can never run the same heal twice. Its re-search is paid from the shared indexer budget.
 //
 // Degraded files: a read probe cannot see a file AltMount imported with missing segments (damage_policy "tolerant" zero-fills
 // the holes, every read succeeds) — yet it plays with a corrupt stream. When a DegradedDetector is configured (server/src/degraded.ts,
@@ -20,6 +22,8 @@ import { open, realpath, stat } from 'node:fs/promises';
 import type { ArrEndpoint } from './arrstatus';
 import { classifyHealReason, type HealNoteStore } from './blocklist-audit';
 import { degradedReason, type DegradedDetector } from './degraded';
+import { sharedIndexerBudget, type SharedIndexerBudget } from './indexer-budget';
+import { MountDownError, type MountSentinel } from './mount-guard';
 
 export interface HealArr {
   name: string;
@@ -117,6 +121,10 @@ export interface HealerDeps {
   /** records WHY each release was marked failed, so the blocklist auditor can tell corruption (stays) from a timeout heal (re-verifiable) */
   notes?: HealNoteStore;
   afterHeal?: (keys: string[]) => void;
+  /** the mount sentinel (mount-guard.ts). Unset = no check (tests); the app always sets it. */
+  mount?: MountSentinel;
+  /** the shared indexer budget (default: the process-wide one) */
+  budget?: SharedIndexerBudget;
   refreshLibrary?: (kind: 'movie' | 'tv') => Promise<unknown>;
   audit?: { add(e: { actor?: string; actorName?: string; action: string; target?: string; ok?: boolean; detail?: Record<string, unknown> }): void };
   log?: (msg: string, detail?: Record<string, unknown>) => void;
@@ -136,6 +144,10 @@ export class Healer {
   /** consecutive sweeps in which a file only read slowly (a busy NAS looks exactly like this; a takedown does not) */
   private strikes = new Map<string, number>();
   private urgent = false;
+  /** heals in flight, by file path: a second caller for the same file joins the first instead of running it again */
+  private healing = new Map<string, Promise<void>>();
+  /** re-searches the indexer budget declined: sent when it has room again */
+  private pendingSearches: { app: string; name: 'EpisodeSearch' | 'MoviesSearch'; ids: number[] }[] = [];
 
   constructor(readonly cfg: HealerConfig, private d: HealerDeps) {
     this.fetchImpl = d.fetchImpl ?? fetch;
@@ -260,6 +272,7 @@ export class Healer {
         ]);
         if (got < Math.min(n, size - off)) return { ok: false, reason: `short read at ${Math.round((off / size) * 100)}%` };
       }
+      this.d.mount?.noteGood(local);
       return { ok: true };
     } catch (e) {
       const msg = (e as NodeJS.ErrnoException).code ?? (e as Error).message;
@@ -294,6 +307,7 @@ export class Healer {
     this.running = true;
     try {
       const res: SweepResult = { at: this.now(), probed: 0, broken: 0, outage: false, outcomes: [] };
+      await this.drainPendingSearches();
       const all = await this.files();
       const files = this.pick(all).filter((f) => this.now() - f.importedAt > 3 * 60_000);
       const urgent = this.urgent;
@@ -310,8 +324,13 @@ export class Healer {
       let dead: typeof suspects = [];
       let slow = 0;
       if (suspects.length) {
+        // a dead or stale mount makes every file look taken down: ask the sentinel before it can count as a strike
+        const m = await this.mountCheck();
+        if (!m.ok) return this.mountDown(res, m.reason);
         // transient (rclone restart, a slow provider): look again after a pause, with three times the patience
         await this.sleep(this.cfg.confirmSec * 1000);
+        const m2 = await this.mountCheck();
+        if (!m2.ok) return this.mountDown(res, m2.reason);
         for (const s of suspects) {
           const p = await this.probe(s.f.path, this.now() - s.f.importedAt < 2 * 86_400_000 ? 14 : 4, this.cfg.probeTimeoutMs * 3);
           if (p.ok) { this.strikes.delete(s.f.path); continue; }
@@ -386,6 +405,54 @@ export class Healer {
     }
   }
 
+  private async mountCheck(): Promise<{ ok: boolean; reason?: string }> {
+    if (!this.d.mount) return { ok: true };
+    try {
+      return await this.d.mount.check();
+    } catch (e) {
+      return { ok: false, reason: String(e) };
+    }
+  }
+
+  /** the sweep ends here: nothing is healed, no strike is counted, the next sweep looks again */
+  private mountDown(res: SweepResult, reason?: string): SweepResult {
+    res.outage = true;
+    res.skipped = `mount-down: ${reason ?? 'unhealthy'}`;
+    this.d.log?.('healer: the mount is not healthy — leaving the library alone, will retry', { reason, probed: res.probed });
+    this.last = res;
+    return res;
+  }
+
+  /** re-searches the indexer budget declined earlier */
+  private async drainPendingSearches(): Promise<void> {
+    const budget = this.d.budget ?? sharedIndexerBudget();
+    while (this.pendingSearches.length) {
+      const next = this.pendingSearches[0]!;
+      const inst = this.d.instances.find((i) => i.name === next.app);
+      if (!inst) {
+        this.pendingSearches.shift();
+        continue;
+      }
+      if (!budget.take('heal').ok) return;
+      this.pendingSearches.shift();
+      budget.noteUserActivity();
+      await this.call(inst.e, 'POST', '/api/v3/command', {}, next.name === 'EpisodeSearch' ? { name: 'EpisodeSearch', episodeIds: next.ids } : { name: 'MoviesSearch', movieIds: next.ids }).catch((e) => this.d.log?.('healer: queued search failed', { error: String(e) }));
+    }
+  }
+
+  /** a re-search through the shared indexer budget; declined → queued for the next sweep (the file is already gone, the title shows "preparing") */
+  private async research(inst: HealArr, name: 'EpisodeSearch' | 'MoviesSearch', ids: number[]): Promise<void> {
+    const budget = this.d.budget ?? sharedIndexerBudget();
+    const t = budget.take('heal');
+    if (!t.ok) {
+      this.pendingSearches.push({ app: inst.name, name, ids });
+      this.d.log?.('healer: re-search deferred, the indexer budget is spent', { reason: t.reason, app: inst.name });
+      return;
+    }
+    budget.noteUserActivity();
+    await this.call(inst.e, 'POST', '/api/v3/command', {}, name === 'EpisodeSearch' ? { name, episodeIds: ids } : { name, movieIds: ids });
+  }
+
   /** remember the reason BEFORE the arr blocklists the release (the blocklist row only says "Manually marked as failed") */
   private note(title: string | undefined, reason: string): void {
     if (!title) return;
@@ -412,8 +479,27 @@ export class Healer {
     return g ? { id: g.id, sourceTitle: g.sourceTitle!, movieId: f.parentId } : null;
   }
 
-  /** the arrs' own recovery: blocklist the grabbed release, drop the dead file, search again */
-  async heal(f: LibFile, reason = 'unspecified'): Promise<void> {
+  /**
+   * The arrs' own recovery: blocklist the grabbed release, drop the dead file, search again. Refuses (MountDownError) when the mount
+   * sentinel is unhealthy — a dead mount is no evidence about a file — and runs at most once at a time per file (the verifier, the
+   * healer sweep and the proven store can all reach for the same one).
+   */
+  heal(f: LibFile, reason = 'unspecified'): Promise<void> {
+    const running = this.healing.get(f.path);
+    if (running) return running;
+    const p = (async () => {
+      const m = await this.mountCheck();
+      if (!m.ok) {
+        this.d.log?.('healer: heal refused, the mount is not healthy', { file: f.label, reason: m.reason });
+        throw new MountDownError(m.reason ?? 'unhealthy');
+      }
+      await this.doHeal(f, reason);
+    })().finally(() => this.healing.delete(f.path));
+    this.healing.set(f.path, p);
+    return p;
+  }
+
+  private async doHeal(f: LibFile, reason: string): Promise<void> {
     const inst = this.d.instances.find((i) => i.name === f.app);
     if (!inst) throw new Error(`unknown app ${f.app}`);
     const e = inst.e;
@@ -428,7 +514,7 @@ export class Healer {
         }
       }
       await this.call(e, 'DELETE', `/api/v3/episodefile/${f.fileId}`);
-      if (f.episodeIds.length) await this.call(e, 'POST', '/api/v3/command', {}, { name: 'EpisodeSearch', episodeIds: f.episodeIds });
+      if (f.episodeIds.length) await this.research(inst, 'EpisodeSearch', f.episodeIds);
     } else {
       // Radarr's /history ignores movieId (it returned the newest grab of ANY movie); /history/movie is the per-movie list, a bare array
       const h = await this.call<{ id: number; eventType?: string; movieId?: number; sourceTitle?: string }[]>(e, 'GET', '/api/v3/history/movie', { movieId: f.parentId }).catch(() => null);
@@ -438,7 +524,7 @@ export class Healer {
         await this.call(e, 'POST', `/api/v3/history/failed/${grabbed.id}`).catch((err) => this.d.log?.('healer: mark failed', { error: String(err) }));
       }
       await this.call(e, 'DELETE', `/api/v3/moviefile/${f.fileId}`);
-      await this.call(e, 'POST', '/api/v3/command', {}, { name: 'MoviesSearch', movieIds: [f.parentId] });
+      await this.research(inst, 'MoviesSearch', [f.parentId]);
     }
   }
 }

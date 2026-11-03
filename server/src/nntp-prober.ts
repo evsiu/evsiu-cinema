@@ -151,13 +151,56 @@ export interface NntpProberDeps {
   prowlarr?: ProwlarrEndpoint;
   strategies?: NzbStrategy[];
   policy?: ProbePolicy;
+  /** most probes (NZB fetches) per blocklist entry in a rolling 24 h (default 3, PROBE_MAX_PER_ENTRY_DAY) */
+  maxPerEntryPerDay?: number;
+  now?: () => number;
   log?: (msg: string, detail?: Record<string, unknown>) => void;
 }
 
+const unknownResult = (reason: string, errors = 0): Omit<ProbeResult, 'strategy'> => ({ verdict: 'unknown', reason, segments: 0, missing: 0, errors, par2: 0, longestRun: 0, bodyChecked: 0, bodyBad: 0 });
+
 export class NntpArticleProber implements ArticleProber {
+  /** probes per release key, last 24 h */
+  private tries = new Map<string, number[]>();
+  /** provider precheck result, reused briefly so a sweep of 6 entries pings once */
+  private provider: { at: number; ok: boolean; detail?: string } | null = null;
+
   constructor(private d: NntpProberDeps) {}
 
+  private now = (): number => (this.d.now ?? Date.now)();
+
+  /** provider reachable? (login + STAT, no indexer involved). A failure is remembered for a minute, a success for 30 s. */
+  private async providerUp(): Promise<{ ok: boolean; detail?: string }> {
+    if (!this.d.src.ping) return { ok: true };
+    const t = this.now();
+    if (this.provider && t - this.provider.at < (this.provider.ok ? 30_000 : 60_000)) return this.provider;
+    let r: { ok: boolean; detail?: string };
+    try {
+      r = await this.d.src.ping();
+    } catch (e) {
+      r = { ok: false, detail: String((e as Error).message).slice(0, 100) };
+    }
+    this.provider = { at: t, ...r };
+    return r;
+  }
+
   async probe(entry: BlocklistEntry, arr: BlocklistArr): Promise<ProbeResult | null> {
+    // 1. the provider first: an outage must not cost an indexer grab per probe (every one of them would end 'unknown')
+    const up = await this.providerUp();
+    if (!up.ok) {
+      this.d.log?.('blocklist probe: provider unreachable, probe skipped (no indexer request)', { release: entry.sourceTitle, detail: up.detail });
+      return unknownResult(`provider unreachable (${up.detail ?? 'no answer'}): probe skipped, no indexer request`, 1);
+    }
+    // 2. at most N probes per release per day
+    const key = `${entry.indexer ?? ''}|${entry.sourceTitle ?? entry.id}`.toLowerCase();
+    const t = this.now();
+    const recent = (this.tries.get(key) ?? []).filter((x) => t - x < 86_400_000);
+    if (recent.length >= (this.d.maxPerEntryPerDay ?? 3)) {
+      this.tries.set(key, recent);
+      return unknownResult(`probed ${recent.length} times in 24 h already: not again today`);
+    }
+    this.tries.set(key, [...recent, t]);
+    if (this.tries.size > 2000) this.tries.delete(this.tries.keys().next().value as string);
     const ctx: NzbCtx = { entry, arr, fetchImpl: this.d.fetchImpl ?? fetch, prowlarr: this.d.prowlarr, log: this.d.log };
     const got = await obtainNzb(ctx, this.d.strategies ?? DEFAULT_STRATEGIES);
     if ('tried' in got) {

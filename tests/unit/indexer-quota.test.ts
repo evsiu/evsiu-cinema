@@ -1,7 +1,8 @@
 // 2026-11-02: availability checks (no restart-proof allowance) + a blocklist audit sent ~800 searches an hour to NZBgeek and Prowlarr
 // backed it off for 24 h. These pin the guards: the allowance survives a restart, nothing is searched when every indexer is backed off,
 // and the blocklist audit has its own small daily allowance.
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { SharedIndexerBudget, resetSharedIndexerBudget } from '../../server/src/indexer-budget';
 import { Findable } from '../../server/src/findable';
 import { IndexerBudget } from '../../server/src/nzb-source';
 import type { TitleSummary } from '../../shared/types';
@@ -18,6 +19,8 @@ function prowlarr(opts: { indexers: object[]; status?: object[]; searches: strin
     return { ok: true, status: 200, json: async () => [] };
   }) as unknown as typeof fetch;
 }
+
+beforeEach(() => resetSharedIndexerBudget(new SharedIndexerBudget())); // the shared indexer budget is process-wide: every test starts with a fresh one
 
 describe('indexer quota guards', () => {
   it('searches nothing when every enabled indexer is backed off (no indexer ids would mean "search all of them")', async () => {
