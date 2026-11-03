@@ -7,8 +7,8 @@ import kotlin.math.roundToInt
 
 /**
  * Sports ads that follow the broadcast's flow: port of `shared/sports-ads.ts` and `shared/sports-ad-layout.ts` (same cases in `SportsAdsTests.kt`).
- * Pure; the app module (not wired yet, see docs/sports-ads.md) would draw what this decides. The break SIGNAL is still only the channel's own
- * marks ([AdCues]); this decides what is shown while one runs.
+ * Pure; the app module's `SportsAdView` draws what this decides (see docs/sports-ads.md section 5). The break SIGNAL is still only the
+ * channel's own marks ([AdCues]); this decides what is shown while one runs.
  */
 enum class SportsBreakClass { SHORT, STANDARD, LONG, UNKNOWN }
 enum class SportsLayout { FULL, LBAR }
@@ -23,6 +23,26 @@ data class PlanItem(
 )
 
 object SportsAds {
+    /**
+     * L-BAR HOOK. The native player can NOT squeeze the channel's picture into a corner yet: that scales the channel's `PlayerView` (a hardware
+     * `SurfaceView` plane) while the ad plays on a second plane, and whether a Fire TV Stick composes a scaled video plane next to a texture
+     * view without a flash, a stall or a wrong crop is untested (docs/sports-ads.md section 5). So this stays false and [nativeCaps] tells
+     * [layoutFor] that no squeeze exists: every layout is [SportsLayout.FULL] (plain cover + parts). To turn it on after a Stick test: flip this
+     * to true, implement `PlayerActivity.applySqueeze` (it is the only place that scales the channel; today it only resets), and draw the
+     * `SportsLayoutOut.ad` rectangle with the hole `SportsLayoutOut.main` (the layout calculator already returns both, unit-tested).
+     */
+    const val NATIVE_CAN_SQUEEZE = false
+
+    /** what the native player can do with a stage (landscape = at least [SportsAdLayout.LBAR_MIN_ASPECT]) */
+    fun nativeCaps(stageW: Double, stageH: Double): SportsCaps =
+        SportsCaps(NATIVE_CAN_SQUEEZE, stageW / max(1.0, stageH) >= SportsAdLayout.LBAR_MIN_ASPECT)
+
+    /** the sports ads apply to a live session when it is a game (linked) or its current programme is flagged sports (`isSportsLive` of shared/sports-ads.ts) */
+    fun isSportsLive(linkedGame: Boolean, programmeIsSports: Boolean): Boolean = linkedGame || programmeIsSports
+
+    /** is a chrome element (`Window` of the script) on [ms] into its creative (`onAt`) */
+    fun onAt(w: Window?, ms: Long): Boolean = w != null && ms >= w.at && ms < w.at + w.dur
+
     const val SHORT_MAX_SEC = 45.0
     const val LONG_MIN_SEC = 150.0
     const val ASSUMED_CREATIVE_SEC = 15.0
@@ -132,11 +152,15 @@ object SportsAdLayout {
     }
 
     /** [box] and [bugs] are fractions of the channel's picture ([Frac] from AdBox); [vw] x [vh] = the picture size (0 = unknown) */
-    fun layout(stageW: Double, stageH: Double, vw: Double, vh: Double, box: Frac?, bugs: List<Frac>, tv: Boolean, want: SportsLayout): SportsLayoutOut {
+    fun layout(
+        stageW: Double, stageH: Double, vw: Double, vh: Double, box: Frac?, bugs: List<Frac>, tv: Boolean, want: SportsLayout,
+        /** may the ad sit in the channel's own window? The web's TV has one video plane, so no (the default); the native player's ad is a texture view, so it passes true */
+        boxOk: Boolean = !tv,
+    ): SportsLayoutOut {
         val fr = AdBox.frameRect(stageW, stageH, vw, vh)
         val frame = SRect(fr.x, fr.y, fr.w, fr.h)
         val margin = if (tv) TV_MARGIN else OTHER_MARGIN
-        val useBox = box != null && !tv
+        val useBox = box != null && boxOk
         val base = if (useBox) SRect(frame.x + box.x * frame.w, frame.y + box.y * frame.h, box.w * frame.w, box.h * frame.h) else frame
         val safe = inset(base, base.w * margin, base.h * margin)
         val marks = bugs.map { SRect(frame.x + it.x * frame.w, frame.y + it.y * frame.h, it.w * frame.w, it.h * frame.h) }.filter { it.hits(safe) }
@@ -188,5 +212,50 @@ object SportsAdLayout {
                 .firstOrNull { c -> marks.none { c.hits(it) } && (bug == null || !c.hits(bug)) }
         }
         return SportsLayoutOut(layout, safe, ad, main, scale, sx, sy, cover, bug, banner, lt)
+    }
+}
+
+/** What to draw at one instant of one creative (the views only apply it) */
+data class SportsFrame(
+    val out: SportsLayoutOut, val script: ChromeScript, val variant: BannerVariant,
+    /** the corner "AD" tile is drawn */ val bugOn: Boolean,
+    /** the lower-third is in (its slide / fade runs when this flips) */ val lowerThirdOn: Boolean,
+    /** the banner strip is in */ val bannerOn: Boolean,
+)
+
+/**
+ * The parts of one sports break, creative by creative (web `AdBreak` `slots` + `SportsAdChrome`): which layout each creative gets (fixed when it
+ * starts), the banner style (rotating, never the same twice in a row, also across breaks through [lastVariant]), and, for a stage, a window,
+ * the channel's marks and the creative's length, the positions and the on/off state of each part. Pure and cheap: [frame] is called a few times
+ * a second.
+ */
+class SportsAdDirector(announcedSec: Double?, private val tvMargin: Boolean, lastVariant: BannerVariant?, private val rnd: () -> Double = { Math.random() }) {
+    val cls: SportsBreakClass = SportsAds.classify(announcedSec)
+    private var lastV: BannerVariant? = lastVariant
+    private var index = -1
+    private var variant: BannerVariant = BannerVariant.SLIDE
+    private var layout: SportsLayout = SportsLayout.FULL
+
+    /** the banner style that was used last (store it in [AdMemory.lastVariant]) */
+    val lastVariantUsed: BannerVariant? get() = lastV
+
+    /** a creative starts: its layout and banner style are chosen once; [stageW] x [stageH] decides whether the stage is wide enough for a squeeze (it never is today, [SportsAds.NATIVE_CAN_SQUEEZE]) */
+    fun startCreative(stageW: Double, stageH: Double, boxed: Boolean) {
+        index++
+        variant = SportsAds.pickVariant(lastV, rnd)
+        lastV = variant
+        layout = SportsAds.layoutFor(cls, SportsAds.nativeCaps(stageW, stageH), boxed, index)
+    }
+
+    /** the creative on screen: [durSec] its length when known, [box] / [bugs] what the sampler found, [vw] x [vh] the channel's picture size, [ms] into the creative */
+    fun frame(stageW: Double, stageH: Double, vw: Double, vh: Double, box: Frac?, bugs: List<Frac>, durSec: Double?, ms: Long): SportsFrame {
+        val out = SportsAdLayout.layout(stageW, stageH, vw, vh, box, bugs, tvMargin, layout, boxOk = true)
+        val script = SportsAds.chromeScript(out.layout, durSec, index == 0, cls)
+        return SportsFrame(
+            out = out, script = script, variant = variant,
+            bugOn = script.bug && out.bug != null,
+            lowerThirdOn = out.lowerThird != null && SportsAds.onAt(script.lowerThird, ms),
+            bannerOn = out.banner != null && script.banner != null && (out.layout == SportsLayout.LBAR || SportsAds.onAt(script.banner, ms)),
+        )
     }
 }

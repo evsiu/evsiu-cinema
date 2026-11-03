@@ -15,6 +15,7 @@ import type { MediaCaps } from '../../../shared/quality/caps';
 import type { AdInfo, CinemaSource, Lane, LiveChannel, PlaybackSession, Settings, Track } from '../../../shared/types';
 import { liveAdsActive, liveNativeBlock } from './liveGate';
 import { guideSnapshot, logoUrl, nativeProgram, recordToggle } from './liveCtl';
+import { isSportsLive } from '../../../shared/sports-ads';
 
 interface EvsiuNative {
   capabilities(): string;
@@ -68,7 +69,7 @@ export interface NativeHandoffOpts {
   audioLang?: string;
   /** live: the zapping lineup in guide order (channel up / down in the native player); absent = no channel keys natively */
   lineup?: LiveChannel[];
-  /** live: your ads folder (`source.getAds()`); the native player plays them (over the channel's own breaks) when the app advertises `ads:1` and Settings turn ads on */
+  /** your ads folder (`source.getAds()`): live, the native player plays them over the channel's own breaks when the app advertises `ads:1` and Settings turn ads on; films and episodes, before the picture and at planned seams when it advertises `adsvod:1` */
   ads?: AdInfo[];
   /** native playback failed past its own retries: carry on at `pos` with a fresh session (handed back to the native player) or in the web player */
   onFault?: (f: { pos: number; reason: string; recover: 'resession' | 'web' }) => void;
@@ -119,6 +120,11 @@ export function hasNativeAds(): boolean {
   return nativeFeatures().has('ads:1');
 }
 
+/** the installed app plays the ad before a film or episode and its mid-roll breaks itself ("adsvod:1"); older apps play such a title without those ads */
+export function hasNativeVodAds(): boolean {
+  return nativeFeatures().has('adsvod:1');
+}
+
 /** true inside the Android TV shell: Play goes to the native player */
 export function hasNativePlayer(): boolean {
   return native() !== null;
@@ -152,6 +158,23 @@ export function nativeAds(st: Partial<Settings>, list: AdInfo[] | undefined): { 
   if (!hasNativeAds() || !liveAdsActive(st) || !list?.length) return undefined;
   return { list: list.map((a) => ({ id: a.id, name: a.name, url: abs(a.url) })), overLive: true };
 }
+/**
+ * Would the web player run ads before or inside this film or episode? Mirrors Player.tsx: `adsOn = settings.ads`, then one ad before it
+ * (`adsPre` on) and one at planned seams (`adsEvery` not Never). The native player does the same itself when the app advertises `adsvod:1`.
+ */
+export function vodAdsActive(st: Partial<Settings>): boolean {
+  return !!st.ads && ((st.adsPre ?? 0) >= 1 || (st.adsEvery ?? 0) !== 0);
+}
+
+/**
+ * What the native player needs to run your ads in a film or episode: the ad list, `pre` (1 = one ad before the picture) and `everyMin`
+ * (0 never, -1 automatic by running time, else minutes between mid-roll ads; the app plans the seams with the same rules as
+ * shared/ad-breaks.ts from the chapters and segments it already gets). Only for an app that advertises `adsvod:1`.
+ */
+export function nativeVodAds(st: Partial<Settings>, list: AdInfo[] | undefined): { list: AdInfo[]; overLive: false; pre: 0 | 1; everyMin: number } | undefined {
+  if (!hasNativeVodAds() || !vodAdsActive(st) || !list?.length) return undefined;
+  return { list: list.map((a) => ({ id: a.id, name: a.name, url: abs(a.url) })), overLive: false, pre: (st.adsPre ?? 0) >= 1 ? 1 : 0, everyMin: st.adsEvery ?? 0 };
+}
 const absTrack = (t: Track): Track => (t.url ? { ...t, url: abs(t.url) } : t);
 /** URL() percent-encodes the braces of a `{index}` template: keep the placeholder literal */
 const programme = nativeProgram;
@@ -182,7 +205,7 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
     if (liveNativeBlock(s, source.getSettings(), hasNativeLive(), Date.now(), hasNativeAds())) return decline();
   } else if (s.ephemeral) return decline();
   const lang = effectivePrefs(source.getSettings(), s.titleId).subtitleLang;
-  const ads = s.live ? nativeAds(source.getSettings(), opts?.ads) : undefined;
+  const ads = s.live ? nativeAds(source.getSettings(), opts?.ads) : nativeVodAds(source.getSettings(), opts?.ads);
   const spec = {
     v: 1,
     // a channel whose own breaks are covered is requested with `ads=1`, so the relay tags them (`#EXT-X-EVSIU-AD`); the native player reads the tags
@@ -221,6 +244,8 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
           next: programme(s.live.next),
           channels: (opts?.lineup ?? []).map((c) => ({ id: c.id, number: c.number, name: c.name })),
           safeStart: !!s.liveSafeStart,
+          // a game is linked or the programme is sports: the app draws the broadcast-style ad parts (icon, lower-third, banner) over the ads
+          sports: isSportsLive(s.live),
           // only for apps that answer them (livectl:1): an older app ignores unknown fields anyway, but then it has nothing to ask with
           ...(hasNativeLiveCtl() ? { ctl: true, logoUrl: logoUrl(s.live.logo, abs), startOverId: s.live.startOverId } : {}),
         }

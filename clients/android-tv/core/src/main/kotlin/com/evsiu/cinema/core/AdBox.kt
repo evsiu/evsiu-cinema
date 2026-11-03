@@ -11,16 +11,29 @@ data class Frac(val x: Double, val y: Double, val w: Double, val h: Double)
 /** A small grey frame (the player samples 128 x 72), values 0..255 */
 class Gray(val w: Int, val h: Int, val px: IntArray)
 
-/** What was found for a channel: where its own ad window is (null = the whole picture). The web also keeps the channel's marks (bugs); the native player does not draw them. */
-data class AdGeo(val box: Frac?) {
+/**
+ * What was found for a channel: where its own ad window is (null = the whole picture) and the marks of the channel (logo, score bug, clock;
+ * [AdBox.findBugs]) that stay on top of our ad when it sits in the window. Older stored values have no `bugs`: they read as none.
+ */
+data class AdGeo(val box: Frac?, val bugs: List<Frac> = emptyList()) {
     fun toJson(): String {
         val m = LinkedHashMap<String, Any?>()
         val b = box
         m["box"] = if (b == null) null else linkedMapOf<String, Any?>("x" to b.x, "y" to b.y, "w" to b.w, "h" to b.h)
+        m["bugs"] = bugs.map { linkedMapOf<String, Any?>("x" to it.x, "y" to it.y, "w" to it.w, "h" to it.h) }
         return Json.stringify(m)
     }
 
     companion object {
+        private fun frac(b: Map<String, Any?>): Frac? {
+            val x = b.num("x") ?: return null
+            val y = b.num("y") ?: return null
+            val w = b.num("w") ?: return null
+            val h = b.num("h") ?: return null
+            if (w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > 1.0001 || y + h > 1.0001) return null
+            return Frac(x, y, w, h)
+        }
+
         fun parse(text: String?): AdGeo? {
             if (text == null) return null
             val o = try {
@@ -28,14 +41,13 @@ data class AdGeo(val box: Frac?) {
             } catch (_: IllegalArgumentException) {
                 null
             } ?: return null
-            val b = o["box"].obj() ?: return AdGeo(null)
-            val x = b.num("x") ?: return null
-            val y = b.num("y") ?: return null
-            val w = b.num("w") ?: return null
-            val h = b.num("h") ?: return null
-            if (w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > 1.0001 || y + h > 1.0001) return null
-            return AdGeo(Frac(x, y, w, h))
+            val bugs = o["bugs"].list().mapNotNull { frac(it.obj() ?: return@mapNotNull null) }.take(MAX_BUGS)
+            val b = o["box"].obj() ?: return AdGeo(null, bugs)
+            val box = frac(b) ?: return null
+            return AdGeo(box, bugs)
         }
+
+        const val MAX_BUGS = 6
     }
 }
 
@@ -161,6 +173,89 @@ object AdBox {
         return Frac(x0, y0, min(1 - x0, box.w + 2 * px), min(1 - y0, box.h + 2 * py))
     }
 
+    private const val STILL = 5 // a static pixel changes by less than this
+
+    /**
+     * Marks that sit on the picture across the break (port of `findBugs`): static in [before] (the programme just ahead of the break) AND in
+     * [during], inside the [box] (or the whole frame when there is none), as connected blobs no bigger than 8 % of the picture, only in the
+     * corners of the window (a quarter of its width and height). Each is returned as a padded rectangle (fractions of the picture).
+     */
+    fun findBugs(before: List<Gray>, during: List<Gray>, box: Frac?): List<Frac> {
+        if (before.size < 3 || during.size < 3) return emptyList()
+        val w = during[0].w
+        val h = during[0].h
+        val rg = range(before + during)
+        val b = box ?: Frac(0.0, 0.0, 1.0, 1.0)
+        val x0 = floor(b.x * w).toInt()
+        val y0 = floor(b.y * h).toInt()
+        val x1 = min(w, ceil((b.x + b.w) * w).toInt())
+        val y1 = min(h, ceil((b.y + b.h) * h).toInt())
+        val last = during[during.size - 1].px
+        val cand = BooleanArray(w * h)
+        for (y in y0 + 1 until y1 - 1) {
+            for (x in x0 + 1 until x1 - 1) {
+                val i = y * w + x
+                if (rg[i] >= STILL) continue
+                val e = Math.abs(last[i] - last[i + 1]) + Math.abs(last[i] - last[i + w])
+                if (e >= 24) cand[i] = true
+            }
+        }
+        val cw = max(2, floor((x1 - x0) * 0.28).toInt())
+        val ch = max(2, floor((y1 - y0) * 0.28).toInt())
+        val seen = BooleanArray(w * h)
+        val out = ArrayList<Frac>()
+        val maxArea = w * h * 0.08
+        for (y in y0 until y1) {
+            for (x in x0 until x1) {
+                val s = y * w + x
+                if (!cand[s] || seen[s] || !inCorner(x, y, x0, y0, x1, y1, cw, ch)) continue
+                var minX = x
+                var maxX = x
+                var minY = y
+                var maxY = y
+                var n = 0
+                val stack = ArrayList<Int>()
+                stack.add(s)
+                seen[s] = true
+                while (stack.isNotEmpty()) {
+                    val c = stack.removeAt(stack.size - 1)
+                    val cx = c % w
+                    val cy = (c - cx) / w
+                    n++
+                    if (cx < minX) minX = cx
+                    if (cx > maxX) maxX = cx
+                    if (cy < minY) minY = cy
+                    if (cy > maxY) maxY = cy
+                    for (dy in -2..2) {
+                        for (dx in -2..2) {
+                            val nx = cx + dx
+                            val ny = cy + dy
+                            if (nx < x0 || nx >= x1 || ny < y0 || ny >= y1) continue
+                            val ni = ny * w + nx
+                            if (cand[ni] && !seen[ni] && inCorner(nx, ny, x0, y0, x1, y1, cw, ch)) {
+                                seen[ni] = true
+                                stack.add(ni)
+                            }
+                        }
+                    }
+                }
+                val area = (maxX - minX + 1) * (maxY - minY + 1)
+                if (n < 6 || area > maxArea) continue
+                val pad = 1
+                out.add(
+                    Frac(
+                        max(0, minX - pad).toDouble() / w, max(0, minY - pad).toDouble() / h,
+                        min(w, maxX - minX + 1 + 2 * pad).toDouble() / w, min(h, maxY - minY + 1 + 2 * pad).toDouble() / h,
+                    ),
+                )
+            }
+        }
+        return out.take(AdGeo.MAX_BUGS)
+    }
+
+    private fun inCorner(x: Int, y: Int, x0: Int, y0: Int, x1: Int, y1: Int, cw: Int, ch: Int): Boolean =
+        (x < x0 + cw || x >= x1 - cw) && (y < y0 + ch || y >= y1 - ch)
+
     /** overlap of two boxes over their union (1 = the same box) */
     fun iou(a: Frac, b: Frac): Double {
         val ix = max(0.0, min(a.x + a.w, b.x + b.w) - max(a.x, b.x))
@@ -206,5 +301,33 @@ object AdBox {
     fun placed(box: Frac?, frame: Frac): Frac? {
         val b = box ?: return null
         return Frac(frame.x + b.x * frame.w, frame.y + b.y * frame.h, b.w * frame.w, b.h * frame.h)
+    }
+}
+
+/** One mark of the channel redrawn over the ad window: where it goes on screen and which pixels of the channel's video surface it is copied from */
+data class MarkPlace(val dstX: Int, val dstY: Int, val w: Int, val h: Int, val srcLeft: Int, val srcTop: Int)
+
+/**
+ * The channel's marks (logo, score bug) drawn live from its own picture on top of our ad, exactly where they are on air (the web's `Bug`
+ * canvases). [frame] = the rectangle (stage pixels) the channel's picture occupies ([AdBox.frameRect]); [surfaceW] x [surfaceH] = the pixels of
+ * the video surface being copied (the surface is the picture's frame, so a mark's fraction of the picture is the same fraction of it).
+ * Marks that fall outside the surface or are tiny are dropped.
+ */
+object MarkPlacement {
+    private const val MIN_PX = 2
+
+    fun place(bugs: List<Frac>, frame: Frac, surfaceW: Int, surfaceH: Int): List<MarkPlace> {
+        if (surfaceW < MIN_PX || surfaceH < MIN_PX || frame.w <= 0.0 || frame.h <= 0.0) return emptyList()
+        val out = ArrayList<MarkPlace>()
+        for (g in bugs) {
+            val sl = (g.x * surfaceW).toInt().coerceIn(0, surfaceW - MIN_PX)
+            val st = (g.y * surfaceH).toInt().coerceIn(0, surfaceH - MIN_PX)
+            val sw = (g.w * surfaceW).toInt().coerceIn(MIN_PX, surfaceW - sl)
+            val sh = (g.h * surfaceH).toInt().coerceIn(MIN_PX, surfaceH - st)
+            val dx = (frame.x + g.x * frame.w).toInt()
+            val dy = (frame.y + g.y * frame.h).toInt()
+            out.add(MarkPlace(dx, dy, sw, sh, sl, st))
+        }
+        return out
     }
 }

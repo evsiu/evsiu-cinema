@@ -64,6 +64,8 @@ data class LiveSpec(
     val startOverId: String? = null,
     /** the web app can serve guide refreshes, Record and the recording Start over (it advertised support); false = those stay hidden */
     val ctl: Boolean = false,
+    /** a game is linked or the programme is flagged sports (`isSportsLive`): the ads get broadcast-style parts (corner icon, lower-third, banner) */
+    val sports: Boolean = false,
 ) {
     companion object {
         fun program(o: Map<String, Any?>?): LiveProgramSpec? {
@@ -93,6 +95,7 @@ data class LiveSpec(
                 logoUrl = o.str("logoUrl"),
                 startOverId = o.str("startOverId"),
                 ctl = o.bool("ctl") ?: false,
+                sports = o.bool("sports") ?: false,
             )
         }
     }
@@ -131,7 +134,7 @@ data class PlaySpec(
     val prefs: PlayPrefs = PlayPrefs(),
     /** a live channel (timeshift window instead of a duration, channel up/down, no resume/up-next) */
     val live: LiveSpec? = null,
-    /** the owner's own ads on a live channel (pre-roll, cover the channel's breaks, a break by the clock); only sent to apps that advertise `ads:1` */
+    /** the owner's own ads: the covers of a live channel's own breaks, or a film's pre-roll / mid-rolls; only sent to apps that advertise `ads:1` */
     val ads: AdsSpec? = null,
 ) {
     val isLive: Boolean get() = live != null

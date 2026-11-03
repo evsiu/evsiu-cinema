@@ -30,7 +30,7 @@ class NativeBridge(private val activity: MainActivity) {
          * ads: the owner's own ads on a live channel (cover the channel's own breaks, back to back until they end; no pre-roll, no clock break; the web app sends `ads` in the
          * spec and keeps ad channels in the web player when this flag is absent).
          */
-        const val FEATURES = "live:1,touch:1,chapters:1,livectl:1,cc:1,pip:1,sleep:1,gestures:1,fx:1,ads:1"
+        const val FEATURES = "live:1,touch:1,chapters:1,livectl:1,cc:1,pip:1,sleep:1,gestures:1,fx:1,ads:1,adsvod:1"
     }
 
     @Volatile
