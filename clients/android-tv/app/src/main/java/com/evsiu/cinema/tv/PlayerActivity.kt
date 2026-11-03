@@ -115,6 +115,7 @@ import com.evsiu.cinema.core.VodAds
 import com.evsiu.cinema.core.VodBreaks
 import com.evsiu.cinema.core.Segments
 import com.evsiu.cinema.core.ServerCheck
+import com.evsiu.cinema.core.SessionActions
 import com.evsiu.cinema.core.StallWatch
 import com.evsiu.cinema.core.SubtitleLook
 import com.evsiu.cinema.core.SubtitlePick
@@ -2074,7 +2075,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
                     if (adRun == null) player?.pause()
                 }
                 override fun onStop() = close()
-                override fun onSeekTo(pos: Long) = seekTo(pos.coerceAtLeast(0L))
+                // Alexa's "rewind 30 seconds" / "restart" arrive as a position; keep it inside the file
+                override fun onSeekTo(pos: Long) = seekTo(SessionActions.clampSeek(pos, player?.duration?.takeIf { it > 0L } ?: 0L, isLive))
                 override fun onFastForward() = seekBy(30_000)
                 override fun onRewind() = seekBy(-10_000)
                 override fun onSkipToNext() {
@@ -2111,9 +2113,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
             p.playbackState == Player.STATE_ENDED -> PlaybackState.STATE_STOPPED
             else -> PlaybackState.STATE_PAUSED
         }
-        var actions = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or
-            PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_FAST_FORWARD or PlaybackState.ACTION_REWIND or PlaybackState.ACTION_SKIP_TO_PREVIOUS
-        if (spec.next != null || zap != null) actions = actions or PlaybackState.ACTION_SKIP_TO_NEXT
+        // what Alexa / the media keys may ask for (core/VoiceLink.kt SessionActions): an ad can only be stopped, live seeks need the DVR window
+        val actions = SessionActions.mask(adRun != null, spec.next != null || zap != null, isLive, isLive && liveWindowMs(p) > 0L)
         val speed = if (p.isPlaying) p.playbackParameters.speed else 0f
         s.setPlaybackState(PlaybackState.Builder().setActions(actions).setState(state, p.currentPosition, speed, SystemClock.elapsedRealtime()).build())
     }

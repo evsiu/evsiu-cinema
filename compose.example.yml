@@ -40,6 +40,14 @@ services:
       STATE_BACKUP_DIR: /backups                  # nightly VACUUM INTO copy (on tank), 14 kept
       STATE_BACKUP_AT: "03:30"
       PUBLIC_URL: https://media.evsiu.com        # used in invite links / QR codes
+      # Alexa voice control (docs/alexa.md) — all off unless ALEXA_ENABLED=1 and all four secrets are set
+      # ALEXA_ENABLED: "1"
+      # ALEXA_SKILL_ID: amzn1.ask.skill.xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx   # Alexa developer console > your skill > Endpoint
+      # ALEXA_CLIENT_ID: evsiu-alexa                                           # you choose; typed into Account Linking
+      # ALEXA_CLIENT_SECRET: <openssl rand -base64 24>                         # you choose; typed into Account Linking
+      # ALEXA_LINK_PASSPHRASE: <something only you know, 8+ chars>             # typed on the link page; keeps strangers from linking a profile
+      # ALEXA_ALLOW_KIDS: "0"                                                  # 1 lets kids profiles be linked
+      # ALEXA_REDIRECT_URIS: ""                                                # optional exact list of the console's Alexa Redirect URLs
       SERVER_NAME: evsiu
       TRUSTED_PROXIES: 172.16.0.0/12              # only NPM's / cloudflared's docker network may set CF-Connecting-IP / X-Forwarded-For
       LAN_CIDRS: 192.168.1.0/24                   # "home" for per-profile remote bitrate caps (Tailscale 100.64/10 counts as remote)

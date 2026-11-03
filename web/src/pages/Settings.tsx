@@ -14,6 +14,7 @@ import '../styles/sports.css';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { ProfileAvatar } from '../components/Avatar';
 import { notificationPath } from '../../../shared/links';
+import { VoiceSettings } from '../voice/VoiceSettings';
 // the round-5 sections (sharing / invites, history, security) are their own chunk, loaded when Settings opens
 const Round5Sections = lazy(() =>
   import('./profiles5').then((m) => ({
@@ -237,6 +238,7 @@ export default function SettingsPage() {
         </Focusable>
         </FocusSection>
       </section>
+      <VoiceSettings />
       <Suspense fallback={null}>
         <Round5Sections />
       </Suspense>

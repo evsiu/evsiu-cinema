@@ -24,6 +24,7 @@ import android.widget.Button
 import android.widget.TextView
 import com.evsiu.cinema.core.Json
 import com.evsiu.cinema.core.ServerCheck
+import com.evsiu.cinema.core.VoiceLink
 
 /**
  * Hosts the evsiu Media web UI (served by the BFF on the LAN) in a WebView — the same React app the browser and the
@@ -43,6 +44,9 @@ class MainActivity : TvActivity() {
     private var bridge: NativeBridge? = null
     private var base: String = ""
     private var lastBack = 0L
+
+    /** a voice / deep-link request that arrived before the page was ready (cold start): the first load opens it */
+    private var pendingPath: String? = null
     private val events: (String) -> Unit = { json -> deliver(json) }
 
     /** "Update available (vX)": a small capsule over the page while the NAS has a newer build (Menu or a tap opens it) */
@@ -84,7 +88,8 @@ class MainActivity : TvActivity() {
         setUpWebView()
         PlayerHub.attach(events)
         registerHdmiReceiver()
-        if (savedInstanceState == null) load() else web.restoreState(savedInstanceState)
+        pendingPath = voicePath(intent)
+        if (savedInstanceState == null || pendingPath != null) load() else web.restoreState(savedInstanceState)
     }
 
     // ACTION_HDMI_AUDIO_PLUG is a protected system broadcast; the exported/not-exported flag only exists on API 33+
@@ -150,8 +155,26 @@ class MainActivity : TvActivity() {
         offline.visibility = View.GONE
         web.visibility = View.VISIBLE
         // ?layout=tv: the web app remembers it, so Google TV / Shield (whose UA it doesn't know) get the 10-foot layout
-        web.loadUrl("$base/?layout=tv")
+        val path = pendingPath ?: "/"
+        pendingPath = null
+        web.loadUrl(base + VoiceLink.withTvLayout(path))
         web.requestFocus()
+    }
+
+    /** the path inside the web app that an incoming voice search / evsiu:// intent asks for (core/VoiceLink.kt), or null */
+    private fun voicePath(i: Intent?): String? {
+        if (i == null) return null
+        return VoiceLink.path(i.action, i.dataString, i.getStringExtra("query"))
+    }
+
+    // singleTask: a voice request or evsiu:// link while the app is open arrives here; the web app's /voice route resolves it
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val path = voicePath(intent) ?: return
+        if (!::web.isInitialized || base.isEmpty()) return
+        pendingPath = path
+        load()
     }
 
     private fun showOffline(detail: String) {

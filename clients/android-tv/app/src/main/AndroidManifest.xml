@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- self-update: install the APK the NAS publishes (docs/app-updates.md). On Android 8+ the user switches "Install unknown apps" on once for this app. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Fire OS: lets the Alexa voice remote's pause / resume / rewind / fast-forward / next / previous / restart reach the player's media session
+         (developer.amazon.com/docs/fire-tv/mediasession-api-integration.html; Fire OS 14+ no longer needs it). Unknown to other Android versions: harmless. -->
+    <uses-permission android:name="com.amazon.permission.media.session.voicecommandcontrol" />
 
     <!-- A TV app that also installs on Fire TV (which has no android.software.leanback feature flag of its own on
          every model) and on phones/tablets for testing: nothing is "required". -->
@@ -40,6 +43,24 @@
                 <!-- TV launcher only. With the plain LAUNCHER category too, Fire TV treats this as a phone-style app and squeezes the
                      square icon into its home tile instead of showing the 16:9 banner (Fire OS 6+ is Android 7.1+, which needs no LAUNCHER). -->
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+
+            <!-- evsiu://play?q=…, evsiu://resume, evsiu://search?q=…, evsiu://title/movie/<id> (core/VoiceLink.kt turns these into a path inside the web app;
+                 anything else is ignored). Used by automation (adb, Tasker, Home Assistant) and by Android TV / Google TV voice search. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="evsiu" />
+            </intent-filter>
+            <!-- voice search handed to the app by the system (Android TV / Google TV Assistant); Fire OS does not do this for a sideloaded app -->
+            <intent-filter>
+                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
 

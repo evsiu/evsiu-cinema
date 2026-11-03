@@ -36,6 +36,7 @@ import { SecretBox } from './totp';
 import { registerRound5 } from './routes5';
 import { registerDownloads } from './downloads';
 import { registerRound8, type Round8 } from './routes8';
+import { registerAlexa, type AlexaDeps } from './alexa';
 import { AltMountDetector, altMountConfigFromEnv } from './degraded';
 import { Healer, healerConfigFromEnv } from './healer';
 import { sharedIndexerBudget } from './indexer-budget';
@@ -127,6 +128,8 @@ export interface AppDeps {
   warmer?: Warmer;
   /** the janitor's Radarr / Sonarr (default: RADARR_* / SONARR_* and the optional 4K ones) — the live-fake stack injects its fakes */
   janitorArrs?: ArrInstance[];
+  /** tests: replace the Alexa request-signature check (alexa-verify.ts); production never sets this */
+  alexaVerify?: AlexaDeps['verify'];
 }
 
 export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: FastifyInstance; catalog: LiveCatalog | null }> {
@@ -282,7 +285,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       app.addHook('onReady', async () => org.start(() => org.register(cfg.jellyfinUrl, jf.authHeader(cfg.jellyfinApiKey)).catch((e) => app.log.warn(`iptv-org: Jellyfin registration failed: ${(e as Error).message}`))));
       app.addHook('onClose', async () => org.stop());
     }
-    previews = registerLive(app, cfg, catalog, new ImageCache(cfg, fetchImpl, () => jf.authHeader(cfg.jellyfinApiKey), (line) => app.log.warn(line), new RecStills({ dir: join(cfg.cacheDir, 'recstills'), jellyfinUrl: cfg.jellyfinUrl, auth: () => jf.authHeader(cfg.jellyfinApiKey), log: (line) => app.log.warn(line) })), fetchImpl, new Signer(loadSecret(cfg.cacheDir)), deps.janitorArrs, egress);
+    previews = registerLive(app, cfg, catalog, new ImageCache(cfg, fetchImpl, () => jf.authHeader(cfg.jellyfinApiKey), (line) => app.log.warn(line), new RecStills({ dir: join(cfg.cacheDir, 'recstills'), jellyfinUrl: cfg.jellyfinUrl, auth: () => jf.authHeader(cfg.jellyfinApiKey), log: (line) => app.log.warn(line) })), fetchImpl, new Signer(loadSecret(cfg.cacheDir)), deps.janitorArrs, egress, deps.alexaVerify);
   } else {
     app.all('/api/*', async (_req, reply) => reply.code(404).send({ error: 'MODE=mock: the browser runs MockSource; no live API' }));
   }
@@ -337,7 +340,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   return { app, catalog };
 }
 
-function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, images: ImageCache, fetchImpl: typeof fetch, signer: Signer, janitorArrs?: ArrInstance[], egress: typeof fetch = fetchImpl): PreviewService {
+function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, images: ImageCache, fetchImpl: typeof fetch, signer: Signer, janitorArrs?: ArrInstance[], egress: typeof fetch = fetchImpl, alexaVerify?: AlexaDeps['verify']): PreviewService {
   const guard = new LoginGuard();
   const sseTokens = new TokenStore<string>(60_000);
   const limiter = new RateLimiter();
@@ -785,6 +788,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     gate,
   });
   r8 = registerRound8(app, cfg, catalog, { session: (req) => session(req), fetchImpl });
+  // Alexa voice control (docs/alexa.md): the /alexa/* endpoints exist only with ALEXA_ENABLED=1 and the skill secrets; /api/voice/* and /api/alexa/status are always there
+  registerAlexa(app, cfg, catalog, { session: (req) => session(req), ip, fetchImpl, verify: alexaVerify });
   // downloads & offline licences: the device keeps the bytes, this keeps who has what and when it ends
   registerDownloads(app, catalog, {
     session: (req) => session(req),
