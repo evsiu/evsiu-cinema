@@ -151,6 +151,50 @@ describe('live hand-off', () => {
     expect(sent).toBeNull();
   });
 
+  it('sports channels tell the app (a linked game or a sports programme) so it draws the ad parts', () => {
+    install('live:1,ads:1');
+    settings = { ads: true, adsOverLive: true };
+    const folder = [{ id: 'a1', name: 'Spot', url: '/api/ads/file/a1' }];
+    bridge.handOffToNative(live(), source, vi.fn() as never, opts({ ads: folder }));
+    expect((sent!.live as Record<string, unknown>).sports).toBe(false);
+    const sportsNow = { id: 'p1', title: 'Game', start: '2026-11-03T20:00:00Z', end: '2026-11-03T21:00:00Z', isSports: true } as never;
+    bridge.handOffToNative(live({ live: { ...live().live!, now: sportsNow } }), source, vi.fn() as never, opts({ ads: folder }));
+    expect((sent!.live as Record<string, unknown>).sports).toBe(true);
+  });
+
+  it('adsvod:1 app: a film or episode goes native with the ad list, pre and everyMin from the existing settings', () => {
+    install('live:1,ads:1,adsvod:1');
+    const folder = [{ id: 'a1', name: 'Spot', url: '/api/ads/file/a1' }];
+    const film = { ...live(), ephemeral: false, live: undefined, url: '/api/stream/x', protocol: 'direct', startSec: 0, durationSec: 3000 } as PlaybackSession;
+    settings = { ads: true, adsPre: 1, adsEvery: -1 };
+    expect(bridge.handOffToNative(film, source, vi.fn() as never, opts({ ads: folder }))).toBe(true);
+    expect(sent!.ads).toEqual({ list: [{ id: 'a1', name: 'Spot', url: 'http://nas:8095/api/ads/file/a1' }], overLive: false, pre: 1, everyMin: -1 });
+    expect(sent!.url).toBe('http://nas:8095/api/stream/x');
+    settings = { ads: true, adsPre: 0, adsEvery: 20 };
+    bridge.handOffToNative(film, source, vi.fn() as never, opts({ ads: folder }));
+    expect(sent!.ads).toMatchObject({ pre: 0, everyMin: 20 });
+    // ads off, or both film settings off, or an empty folder: nothing is sent
+    for (const st of [{ ads: false, adsPre: 1, adsEvery: 20 }, { ads: true, adsPre: 0, adsEvery: 0 }] as Partial<Settings>[]) {
+      settings = st;
+      bridge.handOffToNative(film, source, vi.fn() as never, opts({ ads: folder }));
+      expect(sent!.ads).toBeUndefined();
+    }
+    settings = { ads: true, adsPre: 1 };
+    bridge.handOffToNative(film, source, vi.fn() as never, opts({ ads: [] }));
+    expect(sent!.ads).toBeUndefined();
+  });
+
+  it('an app without adsvod:1 gets no film ads (it would not play them); the web player does as before', () => {
+    install('live:1,ads:1');
+    const film = { ...live(), ephemeral: false, live: undefined, url: '/api/stream/x', protocol: 'direct' } as PlaybackSession;
+    settings = { ads: true, adsPre: 1, adsEvery: 20 };
+    expect(bridge.hasNativeVodAds()).toBe(false);
+    bridge.handOffToNative(film, source, vi.fn() as never, opts({ ads: [{ id: 'a1', name: 'Spot', url: '/x' }] }));
+    expect(sent!.ads).toBeUndefined();
+    expect(bridge.vodAdsActive({ ads: true, adsPre: 1 })).toBe(true);
+    expect(bridge.vodAdsActive({ ads: true })).toBe(false);
+  });
+
   it('trailers and extras still play in the web player', () => {
     install('live:1');
     expect(bridge.handOffToNative({ ...live(), live: undefined }, source, vi.fn() as never, opts())).toBe(false);

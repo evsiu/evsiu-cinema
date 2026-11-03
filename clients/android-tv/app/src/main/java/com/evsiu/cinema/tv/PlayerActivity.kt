@@ -68,6 +68,9 @@ import com.evsiu.cinema.core.AdCarry
 import com.evsiu.cinema.core.AdCues
 import com.evsiu.cinema.core.AdDecision
 import com.evsiu.cinema.core.AdGeo
+import com.evsiu.cinema.core.AdKind
+import com.evsiu.cinema.core.AdPrefetch
+import com.evsiu.cinema.core.AdSkip
 import com.evsiu.cinema.core.AdRun
 import com.evsiu.cinema.core.AdSpan
 import com.evsiu.cinema.core.AdsSpec
@@ -86,6 +89,7 @@ import com.evsiu.cinema.core.GuideRefresh
 import com.evsiu.cinema.core.KeyMap
 import com.evsiu.cinema.core.LiveAdPlanner
 import com.evsiu.cinema.core.LiveBuffer
+import com.evsiu.cinema.core.MarkPlacement
 import com.evsiu.cinema.core.LiveChannelSpec
 import com.evsiu.cinema.core.LiveGuide
 import com.evsiu.cinema.core.LiveProgramSpec
@@ -103,6 +107,12 @@ import com.evsiu.cinema.core.RecoveryPolicy
 import com.evsiu.cinema.core.RecoveryStep
 import com.evsiu.cinema.core.SegmentSpec
 import com.evsiu.cinema.core.SleepTimer
+import com.evsiu.cinema.core.SportsAdDirector
+import com.evsiu.cinema.core.SportsAds
+import com.evsiu.cinema.core.SportsFrame
+import com.evsiu.cinema.core.SportsLayoutOut
+import com.evsiu.cinema.core.VodAds
+import com.evsiu.cinema.core.VodBreaks
 import com.evsiu.cinema.core.Segments
 import com.evsiu.cinema.core.ServerCheck
 import com.evsiu.cinema.core.StallWatch
@@ -155,6 +165,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         private const val TUNE_TIMEOUT_MS = 20_000L
         private const val SAFE_START_MS = 12_000L
         private const val AD_TICK_MS = 50L
+        private const val VOD_POLL_MS = 250L
         private const val AD_HUD_MS = 250L
         private const val AD_MEASURES = 40
         private const val AD_MEASURE_GAP_MS = 1_500L
@@ -224,6 +235,9 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private lateinit var adFoot: TextView
     private lateinit var adBar: View
     private lateinit var adBarFill: View
+    private lateinit var adSkip: Button
+    private lateinit var adMarksHost: FrameLayout
+    private lateinit var adSportsView: SportsAdView
 
     private val ui = Handler(Looper.getMainLooper())
     private val clock = ProgressClock()
@@ -306,6 +320,19 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private var adSampler: AdSampler? = null
     private var adBox: Frac? = null
     private var adBoxed = false
+    private var adKind = AdKind.LIVE
+    private var adBugs: List<Frac> = emptyList()
+    private var adMarks: AdMarks? = null
+    private var adDirector: SportsAdDirector? = null
+    // films and episodes: one ad before the picture and the mid-roll clock (core/VodAds.kt)
+    private var vodBreaks: VodBreaks? = null
+    private var vodPre = false
+    private var vodPrevSec = 0.0
+    private var vodPrevAt = 0L
+    private var vodPollAt = 0L
+    private var vodPrefetch: AdRun? = null
+    private var adPrefetchedUrl: String? = null
+    private var preHold = false
     private var adBarShown = -1
     private var adHudAt = 0L
     private val adTick = object : Runnable {
@@ -317,6 +344,10 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private val adListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED) onAdEnded()
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) onAdAdvanced()
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -489,6 +520,11 @@ class PlayerActivity : TvActivity(), Player.Listener {
         adFoot = findViewById(R.id.ad_foot)
         adBar = findViewById(R.id.ad_bar)
         adBarFill = findViewById(R.id.ad_bar_fill)
+        adSkip = findViewById(R.id.ad_skip)
+        adMarksHost = findViewById(R.id.ad_marks)
+        adSportsView = findViewById(R.id.ad_sports)
+        adSkip.setOnClickListener { skipAd() }
+        adMarks = AdMarks(adMarksHost) { playerView.videoSurfaceView as? SurfaceView }
         btnStartOver.setOnClickListener { startOver() }
         btnRecord.setOnClickListener { toggleRecord() }
         btnSleep.setOnClickListener { showSleepPanel() }
@@ -674,6 +710,10 @@ class PlayerActivity : TvActivity(), Player.Listener {
         hidePanel()
         p.setMediaItem(mediaItem(), (sec * 1000).roundToLong())
         p.prepare()
+        // a film's or episode's pre-roll: the picture is already loading and waits behind the ad
+        val pre = vodPre
+        vodPre = false
+        if (pre && beginVodBreak(AdKind.PRE)) return
         p.playWhenReady = true
         setControls(true)
     }
@@ -722,11 +762,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
         buffering.visibility = if (playbackState == Player.STATE_BUFFERING || retryPending || tuning) View.VISIBLE else View.GONE
         updateSession()
         if (closing) return
-        if (playbackState == Player.STATE_READY && !started) {
-            started = true
-            emit(PlayerEvents.START)
-            clock.reset(SystemClock.elapsedRealtime())
-        }
+        // (a film's pre-roll holds the start: the picture only starts when the ad is over, see resumeAfterFilmAd)
+        if (playbackState == Player.STATE_READY && !started && !preHold) markStarted()
         // a rebuffer the viewer felt (not the first load, not a seek they asked for): the quality governor's input
         if (playbackState == Player.STATE_BUFFERING && before == Player.STATE_READY && started && player?.playWhenReady == true &&
             SystemClock.elapsedRealtime() - lastSeekAt > 4000
@@ -762,11 +799,17 @@ class PlayerActivity : TvActivity(), Player.Listener {
         }
     }
 
+    private fun markStarted() {
+        started = true
+        emit(PlayerEvents.START)
+        clock.reset(SystemClock.elapsedRealtime())
+    }
+
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         playBtn.setImageResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
         playBtn.contentDescription = getString(if (isPlaying) R.string.pause else R.string.play)
         val p = player ?: return
-        if (!isPlaying && started && !closing && p.playbackState == Player.STATE_READY && !p.playWhenReady) {
+        if (!isPlaying && started && !closing && adRun == null && p.playbackState == Player.STATE_READY && !p.playWhenReady) {
             emit(PlayerEvents.PAUSE)
             if (pausedAt == 0L) pausedAt = SystemClock.elapsedRealtime()
         }
@@ -1424,23 +1467,44 @@ class PlayerActivity : TvActivity(), Player.Listener {
         updateSession()
     }
 
-    // ---------------------------------------------------------------- your own ads on a live channel (core/AdBreaks.kt, AdCues.kt, AdBox.kt)
+    // ---------------------------------------------------------------- your own ads (core/AdBreaks.kt, AdCues.kt, AdBox.kt, SportsAds.kt, VodAds.kt)
 
-    /** set the ads up for this session (a zap hands this activity a new one): the planner and the sampler */
+    /** set the ads up for this session (a zap hands this activity a new one): a live channel gets the planner and the sampler, a film or episode its pre-roll flag and mid-roll clock */
     private fun initAds() {
         ui.removeCallbacks(adTick)
         endAdNow()
+        adSampler?.stopRing()
         adSampler?.cancel()
         adSampler = null
         adPlanner = null
         adsCfg = null
+        vodBreaks = null
+        vodPre = false
+        vodPrefetch = null
+        adPrefetchedUrl = null
+        preHold = false
         adIgnoreAbsStart = Long.MIN_VALUE
-        val cfg = spec.ads
-        if (!spec.isLive || cfg == null || !cfg.any) return
-        adsCfg = cfg
-        adPlanner = LiveAdPlanner(cfg.overLive)
-        adSampler = AdSampler { playerView.videoSurfaceView as? SurfaceView }
-        // (no ad on tune-in and none by the clock: the only ads on a live channel are the covers of the channel's own breaks)
+        val cfg = spec.ads ?: return
+        if (spec.isLive) {
+            if (!cfg.any) return
+            adsCfg = cfg
+            adPlanner = LiveAdPlanner(cfg.overLive)
+            val sampler = AdSampler { playerView.videoSurfaceView as? SurfaceView }
+            // (the last seconds of the programme are kept, for the marks that stay on top of an ad window)
+            sampler.startRing()
+            adSampler = sampler
+            // (no ad on tune-in and none by the clock: the only ads on a live channel are the covers of the channel's own breaks)
+        } else {
+            if (!cfg.anyVod) return
+            adsCfg = cfg
+            val memory = PlayerHub.adMemory
+            // one ad before the picture, once per title (a recovery's new session of the same item does not repeat it)
+            vodPre = cfg.pre > 0 && memory.claimPreRoll(spec.itemId)
+            val plan = VodAds.planBreaks(spec.durationSec, VodAds.everyMinutes(cfg.everyMin, spec.durationSec), spec.chapters, spec.segments)
+            if (plan.isNotEmpty()) vodBreaks = VodBreaks(plan, memory.takenFor(spec.itemId))
+            vodPrevSec = spec.startSec
+            vodPrevAt = SystemClock.elapsedRealtime()
+        }
         ui.post(adTick)
     }
 
@@ -1456,31 +1520,90 @@ class PlayerActivity : TvActivity(), Player.Listener {
     }
 
     private fun onAdTick() {
-        val planner = adPlanner ?: return
         val cfg = adsCfg ?: return
         val p = player ?: return
         if (closing || tuning) return
-        if (started) {
-            var span: AdSpan? = null
-            if (cfg.overLive) {
-                refreshAdSpans(p)
-                span = AdCues.at(adSpans, p.currentPosition)
-                // a break that gave up (its ads would not play) is not started again while the playhead stays in it
-                val s = span
-                if (s != null && abs(s.startMs + livePeriodOffsetMs(p) - adIgnoreAbsStart) < 1500L) span = null
-            }
-            when (planner.tick(adRun != null, span)) {
-                AdDecision.START_TAG -> startAdBreak(span)
-                AdDecision.STOP_TAG -> endAdBreak()
-                AdDecision.NONE -> Unit
-            }
-        }
+        if (spec.isLive) tickLiveAds(cfg, p) else tickVodAds(cfg, p)
         // the tag text and the bar change a few times a second, not 20
         val now = SystemClock.uptimeMillis()
         if (now - adHudAt >= AD_HUD_MS) {
             adHudAt = now
             updateAdHud(p)
         }
+    }
+
+    private fun tickLiveAds(cfg: AdsSpec, p: ExoPlayer) {
+        val planner = adPlanner ?: return
+        if (!started) return
+        var span: AdSpan? = null
+        if (cfg.overLive) {
+            refreshAdSpans(p)
+            span = AdCues.at(adSpans, p.currentPosition)
+            // a break that gave up (its ads would not play) is not started again while the playhead stays in it
+            val s = span
+            if (s != null && abs(s.startMs + livePeriodOffsetMs(p) - adIgnoreAbsStart) < 1500L) span = null
+        }
+        when (planner.tick(adRun != null, span)) {
+            AdDecision.START_TAG -> startAdBreak(span)
+            AdDecision.STOP_TAG -> endAdBreak()
+            AdDecision.NONE -> Unit
+        }
+    }
+
+    /**
+     * A film or episode: the mid-roll clock (web: the 250 ms poll of the playhead against the planned seams). A seam the picture played through
+     * starts the break; a seek over one takes it without an ad. A few seconds before the next seam its ad is chosen and loaded.
+     */
+    private fun tickVodAds(cfg: AdsSpec, p: ExoPlayer) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - vodPollAt < VOD_POLL_MS) return
+        vodPollAt = now
+        val posSec = p.currentPosition / 1000.0
+        val before = vodPrevSec
+        val wallSec = (now - vodPrevAt) / 1000.0
+        vodPrevSec = posSec
+        vodPrevAt = now
+        if (adRun != null || !p.isPlaying) return
+        val breaks = vodBreaks ?: return
+        if (breaks.tick(before, posSec, wallSec, p.playbackParameters.speed.toDouble()) != null) {
+            beginVodBreak(AdKind.MID)
+            return
+        }
+        if (vodPrefetch == null && breaks.prefetchPoint(posSec) != null) prefetchVodAd(cfg)
+    }
+
+    /** the next mid-roll's ad is chosen now and loaded (paused) into the ad player, so it starts the moment the picture reaches the seam */
+    private fun prefetchVodAd(cfg: AdsSpec) {
+        val run = AdRun(cfg.list, PlayerHub.adMemory.lastShown, AdKind.MID)
+        vodPrefetch = run
+        val a = run.current ?: return
+        val base = prefs.server
+        if (base == null || !ServerCheck.sameOrigin(base, a.url)) return
+        val ap = ensureAdPlayer()
+        ap.setMediaItem(MediaItem.fromUri(a.url))
+        ap.prepare()
+        ap.playWhenReady = false
+        adPrefetchedUrl = a.url
+    }
+
+    /** a film's or episode's ad (before the picture, or at a seam): the picture waits, the ad is skippable after 5 s */
+    private fun beginVodBreak(kind: AdKind): Boolean {
+        val cfg = adsCfg ?: return false
+        val p = player ?: return false
+        if (adRun != null || closing) return false
+        val ahead = vodPrefetch
+        vodPrefetch = null
+        val run = if (ahead != null && ahead.kind == kind) ahead else AdRun(cfg.list, PlayerHub.adMemory.lastShown, kind)
+        if (run.empty()) return false
+        adRun = run
+        adSpan = null
+        // the film waits (web: v.pause()); for a pre-roll it keeps loading behind the ad and the start is reported when the ad is over
+        p.playWhenReady = false
+        preHold = kind == AdKind.PRE && !started
+        hidePanel()
+        setControls(false)
+        openAdLayer(run, null)
+        return true
     }
 
     /** the playhead is inside a break the channel marked: cover it, with ads back to back until it ends */
@@ -1502,19 +1625,69 @@ class PlayerActivity : TvActivity(), Player.Listener {
         muteMain(true)
         hidePanel()
         setControls(false)
+        openAdLayer(run, span?.announcedEndMs?.let { (it - p.currentPosition) / 1000.0 })
+        // ... then look at the picture again every few seconds for the length of the break and settle into it (ads change, the window does not)
+        adSampler?.begin()
+        measureAdBox(run, 0)
+        updateAdHud(p)
+    }
+
+    /** show the ad layer and start the first ad; [announcedSec] = how long the channel says its break lasts (picks the sports formats) */
+    private fun openAdLayer(run: AdRun, announcedSec: Double?) {
         adBarShown = -1
-        // the channel's own ad window: start where it was last time (only a window two measurements agreed on is remembered)
-        adBox = AdGeo.parse(prefs.adGeo(spec.itemId))?.box
+        adKind = run.kind
+        // the channel's own ad window and marks: start where they were last time (only a window two measurements agreed on is remembered)
+        val geo = if (run.kind == AdKind.LIVE) AdGeo.parse(prefs.adGeo(spec.itemId)) else null
+        adBox = geo?.box
+        adBugs = geo?.bugs ?: emptyList()
+        startSports(announcedSec)
         layoutAdStage()
         adLayer.animate().cancel()
         adLayer.alpha = 0f
         adLayer.visibility = View.VISIBLE
         adLayer.animate().alpha(1f).setDuration(AD_FADE_MS).start()
         playAd(run)
-        // ... then look at the picture again every few seconds for the length of the break and settle into it (ads change, the window does not)
-        adSampler?.begin()
-        measureAdBox(run, 0)
-        updateAdHud(p)
+    }
+
+    /** a sports channel's break: the broadcast-style parts over the ads (the foot line moves to the top so it does not sit under the banner) */
+    private fun startSports(announcedSec: Double?) {
+        val lp = adFoot.layoutParams as? FrameLayout.LayoutParams
+        if (spec.live?.sports != true) {
+            adDirector = null
+            adSportsView.clear()
+            adSportsView.visibility = View.GONE
+            if (lp != null && lp.gravity != (Gravity.BOTTOM or Gravity.START)) {
+                lp.gravity = Gravity.BOTTOM or Gravity.START
+                adFoot.layoutParams = lp
+            }
+            return
+        }
+        adDirector = SportsAdDirector(announcedSec, !touchUi, PlayerHub.adMemory.lastVariant)
+        adSportsView.visibility = View.VISIBLE
+        if (lp != null) {
+            lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            adFoot.layoutParams = lp
+        }
+    }
+
+    private fun sponsorOf(run: AdRun): String = run.current?.name?.takeIf { it.isNotBlank() } ?: "Sponsor"
+
+    /** what the sports parts show for the creative on screen now, or null while the stage has no size */
+    private fun sportsFrame(d: SportsAdDirector, durSec: Double?, ms: Long): SportsFrame? {
+        if (root.width <= 0 || root.height <= 0) return null
+        val vs = player?.videoSize
+        val vw = if (vs == null) 0.0 else vs.width * vs.pixelWidthHeightRatio.toDouble()
+        val vh = if (vs == null) 0.0 else vs.height.toDouble()
+        return d.frame(root.width.toDouble(), root.height.toDouble(), vw, vh, adBox, adBugs, durSec, ms)
+    }
+
+    /** a creative starts (the first of a break, the next one, a retry): its layout and banner style are chosen, the stinger wipes over the cut */
+    private fun onCreativeStart(run: AdRun) {
+        val d = adDirector ?: return
+        d.startCreative(root.width.toDouble(), root.height.toDouble(), adBoxed)
+        val f = sportsFrame(d, null, 0L) ?: return
+        adSportsView.startCreative(sponsorOf(run), f.script.stingerMs)
+        adSportsView.apply(f, sponsorOf(run), null)
     }
 
     private fun measureAdBox(run: AdRun, n: Int) {
@@ -1527,7 +1700,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 is AdSampler.Measured.Pending -> ui.postDelayed({ measureAdBox(run, n + 1) }, AD_MEASURE_GAP_MS)
                 is AdSampler.Measured.Decided -> {
                     adBox = m.box
-                    prefs.setAdGeo(spec.itemId, AdGeo(m.box).toJson())
+                    adBugs = m.bugs
+                    prefs.setAdGeo(spec.itemId, AdGeo(m.box, m.bugs).toJson())
                     layoutAdStage()
                     ui.postDelayed({ measureAdBox(run, n + 1) }, AD_MEASURE_LONG_MS)
                 }
@@ -1549,6 +1723,10 @@ class PlayerActivity : TvActivity(), Player.Listener {
         return ap
     }
 
+    /**
+     * Play the run's current ad. A live break loads the ad AFTER it too (a two-item playlist), so the next ad is already buffered when this one
+     * ends and back-to-back ads have no gap; a film's ad that was chosen and loaded ahead of its seam starts from that.
+     */
     private fun playAd(run: AdRun) {
         val a = run.current ?: return endAdBreak()
         PlayerHub.adMemory.lastShown = a.id
@@ -1556,9 +1734,32 @@ class PlayerActivity : TvActivity(), Player.Listener {
         // (an ad comes from the chosen server, like every other stream)
         if (base == null || !ServerCheck.sameOrigin(base, a.url)) return onAdFailed()
         val ap = ensureAdPlayer()
-        ap.setMediaItem(MediaItem.fromUri(a.url))
-        ap.prepare()
+        if (adPrefetchedUrl == a.url && ap.mediaItemCount == 1 && ap.playerError == null) {
+            ap.seekTo(0L)
+        } else {
+            val items = ArrayList<MediaItem>()
+            items.add(MediaItem.fromUri(a.url))
+            val up = run.upcoming
+            if (up != null && ServerCheck.sameOrigin(base, up.url)) items.add(MediaItem.fromUri(up.url))
+            ap.setMediaItems(items)
+            ap.prepare()
+        }
+        adPrefetchedUrl = null
         ap.playWhenReady = true
+        onCreativeStart(run)
+    }
+
+    /** the player moved on to the prefetched ad by itself: the run follows, the one after it is loaded, what played is dropped */
+    private fun onAdAdvanced() {
+        val run = adRun ?: return
+        val ap = adPlayer ?: return
+        if (run.next() != AdRun.Step.PLAY) return endAdBreak()
+        run.current?.let { PlayerHub.adMemory.lastShown = it.id }
+        val base = prefs.server
+        val up = AdPrefetch.missing(ap.mediaItemCount - ap.currentMediaItemIndex - 1, run.upcoming)
+        if (up != null && base != null && ServerCheck.sameOrigin(base, up.url)) ap.addMediaItem(MediaItem.fromUri(up.url))
+        if (ap.currentMediaItemIndex > 0) ap.removeMediaItems(0, ap.currentMediaItemIndex)
+        onCreativeStart(run)
     }
 
     private fun onAdEnded() {
@@ -1571,17 +1772,25 @@ class PlayerActivity : TvActivity(), Player.Listener {
         if (run.failed() == AdRun.Step.PLAY) playAd(run) else endAdBreak()
     }
 
-    /** the break is over: the ad fades out over the channel, which has been playing all along; its sound comes back */
+    /** a film's or episode's ad is skipped (OK / Enter / Play after 5 s, or the button) */
+    private fun skipAd() {
+        val run = adRun ?: return
+        if (AdSkip.canSkip(run.kind, run.playedMs)) onAdEnded()
+    }
+
+    /** the break is over: the ad fades out over the channel, which has been playing all along (its sound comes back); a film's picture goes on */
     private fun endAdBreak() {
         val run = adRun ?: return
         adRun = null
         adSpan = null
         // a break that gave up must not start again at once while the playhead is still inside the marked span
-        if (run.finished) adIgnoreAbsStart = adTagStartAbs
+        if (run.finished && run.kind == AdKind.LIVE) adIgnoreAbsStart = adTagStartAbs
         adSampler?.cancel()
+        adSampler?.startRing()
         // the channel is back this very moment (its sound too); the ad is cut and fades out over it
         adPlayer?.pause()
-        muteMain(false)
+        if (run.kind == AdKind.LIVE) muteMain(false) else resumeAfterFilmAd()
+        closeSports()
         adLayer.animate().cancel()
         adLayer.animate().alpha(0f).setDuration(AD_FADE_MS).withEndAction {
             if (adRun == null) {
@@ -1591,10 +1800,50 @@ class PlayerActivity : TvActivity(), Player.Listener {
         }.start()
     }
 
+    /** the ad is over: the film goes on (a pre-roll reports its start now: the picture only starts here) */
+    private fun resumeAfterFilmAd() {
+        preHold = false
+        val p = player ?: return
+        if (!started && p.playbackState == Player.STATE_READY && !closing) markStarted()
+        p.playWhenReady = true
+    }
+
+    /** the sports parts and the channel's redrawn marks go; the banner style is remembered for the next break */
+    private fun closeSports() {
+        adDirector?.lastVariantUsed?.let { PlayerHub.adMemory.lastVariant = it }
+        adDirector = null
+        adBugs = emptyList()
+        if (::adSportsView.isInitialized) {
+            adSportsView.clear()
+            adSportsView.visibility = View.GONE
+        }
+        adMarks?.hide()
+        applySqueeze(null)
+    }
+
+    /**
+     * THE L-BAR HOOK. The only place that would scale the channel's own picture into a corner while a sports ad plays on the rest of the screen
+     * (web: `transform: translate() scale()` on the channel's `<video>`). Not used yet: `SportsAds.NATIVE_CAN_SQUEEZE` is false, so no layout
+     * ever asks for it, and this only puts the picture back. Whether a Fire TV Stick composes a scaled hardware video plane next to the ad's
+     * texture view without a flash or a stall is untested (docs/sports-ads.md section 5). To enable after a Stick test: flip the flag and,
+     * when [out] has a `squeezeScale`, set `playerView.pivotX = 0`, `pivotY = 0`, `scaleX = scaleY = squeezeScale`, `translationX = squeezeX`,
+     * `translationY = squeezeY` (the layout calculator returns all four, unit-tested), call this again with null at the end of the break
+     * (`closeSports`), and punch the hole `out.main` into `ad_stage` (the web uses a `clip-path` evenodd).
+     */
+    private fun applySqueeze(out: SportsLayoutOut?) {
+        if (out == null || !SportsAds.NATIVE_CAN_SQUEEZE) {
+            playerView.scaleX = 1f
+            playerView.scaleY = 1f
+            playerView.translationX = 0f
+            playerView.translationY = 0f
+        }
+    }
+
     /** tear a break down at once (a zap, a new session, the channel closing): no fade */
     private fun endAdNow() {
         if (!::adLayer.isInitialized) return
         val had = adRun != null
+        val kind = adKind
         adRun = null
         adSpan = null
         adSpans = emptyList()
@@ -1603,19 +1852,23 @@ class PlayerActivity : TvActivity(), Player.Listener {
         adLayer.animate().cancel()
         adLayer.visibility = View.GONE
         adLayer.alpha = 1f
+        closeSports()
         stopAdPlayback()
-        if (had) muteMain(false)
+        if (had && kind == AdKind.LIVE) muteMain(false)
     }
 
     private fun stopAdPlayback() {
         val ap = adPlayer ?: return
         ap.stop()
         ap.clearMediaItems()
+        adPrefetchedUrl = null
     }
 
     private fun releaseAds() {
+        adSampler?.stopRing()
         adSampler?.cancel()
         adSampler = null
+        adMarks?.hide()
         adPlayer?.let {
             it.removeListener(adListener)
             it.release()
@@ -1631,7 +1884,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         playerView.subtitleView?.visibility = if (on) View.GONE else View.VISIBLE
     }
 
-    /** the ad fills the screen, or sits in the channel's own ad window (its frame stays the channel's) once that has been found */
+    /** the ad fills the screen, or sits in the channel's own ad window (its frame stays the channel's) once that has been found; the channel's marks are drawn back over the window */
     private fun layoutAdStage() {
         val lp = adStage.layoutParams as? FrameLayout.LayoutParams ?: return
         val vs = player?.videoSize
@@ -1658,9 +1911,13 @@ class PlayerActivity : TvActivity(), Player.Listener {
         }
         adBoxed = rect != null
         adStage.layoutParams = lp
+        // the channel's own marks stay on top of its window, exactly where they are on air (copied from its picture a few times a second)
+        val sv = playerView.videoSurfaceView as? SurfaceView
+        val marks = if (rect != null && adBugs.isNotEmpty() && sv != null) MarkPlacement.place(adBugs, frame, sv.width, sv.height) else emptyList()
+        adMarks?.show(marks)
     }
 
-    /** the tag ("Ad · 0:06"), the line at the bottom (not in a window), and the progress hairline */
+    /** the tag ("Ad · 0:06"), the line at the bottom (not in a window), the progress hairline, Skip ad (films), and the sports parts */
     private fun updateAdHud(p: ExoPlayer) {
         val run = adRun ?: return
         val ap = adPlayer
@@ -1674,6 +1931,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
         if (adFoot.text.toString() != foot) adFoot.text = foot
         val footWant = if (adBoxed) View.GONE else View.VISIBLE
         if (adFoot.visibility != footWant) adFoot.visibility = footWant
+        val skipWant = if (AdSkip.canSkip(run.kind, run.playedMs)) View.VISIBLE else View.GONE
+        if (adSkip.visibility != skipWant) adSkip.visibility = skipWant
         val width = (adBar.width * run.fraction(dur)).toInt()
         if (width != adBarShown) {
             adBarShown = width
@@ -1681,12 +1940,20 @@ class PlayerActivity : TvActivity(), Player.Listener {
             lp.width = width
             adBarFill.layoutParams = lp
         }
+        val dir = adDirector
+        if (dir != null) {
+            val f = sportsFrame(dir, if (dur > 0L) dur / 1000.0 else null, ap?.currentPosition ?: 0L)
+            if (f != null) adSportsView.apply(f, sponsorOf(run), null)
+        }
     }
 
-    /** keys while an ad is up: the volume keys work, every other key is kept from the player behind it (Back still leaves) */
+    /** keys while an ad is up: the volume keys work, OK / Enter / Play skip a film's ad once it can be skipped, every other key is kept from the player behind it (Back still leaves) */
     private fun adKey(event: KeyEvent): Boolean {
         val k = event.keyCode
         if (k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN || k == KeyEvent.KEYCODE_VOLUME_MUTE) return super.dispatchKeyEvent(event)
+        val select = k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+            k == KeyEvent.KEYCODE_BUTTON_A || k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || k == KeyEvent.KEYCODE_MEDIA_PLAY
+        if (select && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) skipAd()
         return true
     }
 

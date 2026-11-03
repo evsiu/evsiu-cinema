@@ -37,6 +37,7 @@
     <string name="previous_episode">Previous episode</string>
     <string name="next_episode_in">Next episode in %1$d s</string>
     <string name="play_now">Play now</string>
+    <string name="ad_skip">Skip ad</string>
     <string name="watch_credits">Watch credits</string>
     <string name="still_watching">Still watching?</string>
     <string name="keep_watching">Keep watching</string>

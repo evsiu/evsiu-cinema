@@ -35,7 +35,7 @@ import { attachStream, forceHlsJs, needsHlsJs, setAdsNeedHlsJs } from './hls';
 import { diagnoseStream } from './diagnose';
 import { fourKOffer } from '../../../shared/quality/path';
 import { liveAdsActive, liveNativeBlock } from '../native/liveGate';
-import { handOffToNative, hasNativeAds, hasNativeLive, hasNativePlayer, type NativeHandoffOpts } from '../native/bridge';
+import { handOffToNative, hasNativeAds, hasNativeLive, hasNativePlayer, hasNativeVodAds, vodAdsActive, type NativeHandoffOpts } from '../native/bridge';
 import { backoffMs, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, RecoveryPolicy, type RecoveryAction, type RecoveryOptions } from '../../../shared/player-recovery';
 import { AvPlayElement, avplayAvailable, preferAvPlay, setPreferAvPlay } from './avplay';
 import { castAvailable, castSession } from './cast';
@@ -153,6 +153,20 @@ export default function PlayerPage() {
         if (handOffToNative(s, source, navRef.current, opts)) return;
         setSession(s);
         setPhase('playing');
+      });
+      return;
+    }
+    // a film or episode with ads on: the native player (an app that advertises adsvod:1) plays the ad before it and the mid-roll ads itself,
+    // so the ad folder goes with the hand-off (never holding the start back for more than a moment)
+    if (!s.live && !s.ephemeral && hasNativePlayer() && hasNativeVodAds() && vodAdsActive(settings)) {
+      setPhase('loading');
+      const adsTimeout = new Promise<AdInfo[]>((r) => setTimeout(() => r([]), 2500));
+      void Promise.race([source.getAds().catch(() => [] as AdInfo[]), adsTimeout]).then((ads) => {
+        if (!alive.current) return void source.reportPlayback(s, 0, 'stop').catch(() => {});
+        if (ads.length) opts.ads = ads;
+        if (handOffToNative(s, source, navRef.current, opts)) return;
+        setSession(s);
+        setPhase(s.startSec > 5 && !restart && !flow && (settings.askResume || !!w.__evsiuAskResume) ? 'resume' : 'playing');
       });
       return;
     }

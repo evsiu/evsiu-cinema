@@ -661,6 +661,16 @@
                         android:textColor="@color/ink"
                         android:textSize="@dimen/text_body" />
                 </LinearLayout>
+
+                <!-- a film's or episode's ad can be skipped after 5 s (OK / Enter / play also skip it); a live break's never -->
+                <Button
+                    android:id="@+id/ad_skip"
+                    style="@style/Evsiu.Capsule"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:text="@string/ad_skip"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <TextView
@@ -694,5 +704,16 @@
                     android:background="@color/wait" />
             </FrameLayout>
         </FrameLayout>
+        <!-- the channel's marks (logo, score bug) redrawn over the ad window, and the sports parts (corner AD tile, lower-third, banner, stinger) -->
+        <FrameLayout
+            android:id="@+id/ad_marks"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <com.evsiu.cinema.tv.SportsAdView
+            android:id="@+id/ad_sports"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone" />
     </FrameLayout>
 </FrameLayout>

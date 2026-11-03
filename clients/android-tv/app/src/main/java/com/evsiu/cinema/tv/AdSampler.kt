@@ -10,7 +10,7 @@ import com.evsiu.cinema.core.Frac
 import com.evsiu.cinema.core.Gray
 
 /**
- * Samples the live picture to find where a channel's own ad window is (core/AdBox.kt does the maths; web: web/src/player/adCover.ts).
+ * Samples the live picture to find where a channel's own ad window is and which of the channel's marks (logo, score bug) stay on top of it (core/AdBox.kt does the maths; web: web/src/player/adCover.ts).
  * The channel keeps playing under our ad, so its decoder surface can be read at any time with [PixelCopy] (a 128 x 72 copy of the
  * SurfaceView, API 24+). [measure] takes a few frames of the break in progress and adds one vote; the window is trusted once two of the last
  * three measurements agree ([AdBox.confirm]), so the caller measures again every few seconds for as long as the break runs. A surface that
@@ -27,10 +27,43 @@ class AdSampler(private val surface: () -> SurfaceView?) {
     private var busy = false
     private var gen = 0
 
-    /** a break starts: drop the votes of the last one and any measurement still running */
+    // the programme just before a break (for the channel's marks) and the frames of the break so far
+    private val ring = ArrayList<Gray>()
+    private var before: List<Gray> = emptyList()
+    private val duringAll = ArrayList<Gray>()
+    private var ringOn = false
+    private val ringStep = object : Runnable {
+        override fun run() {
+            if (!ringOn) return
+            grab { g ->
+                if (g != null && ringOn) {
+                    ring.add(g)
+                    if (ring.size > RING_SIZE) ring.removeAt(0)
+                }
+            }
+            main.postDelayed(this, RING_GAP_MS)
+        }
+    }
+
+    /** keep the last few seconds of the programme: the marks that were already there before a break */
+    fun startRing() {
+        if (ringOn || broken) return
+        ringOn = true
+        main.postDelayed(ringStep, RING_GAP_MS)
+    }
+
+    fun stopRing() {
+        ringOn = false
+        main.removeCallbacks(ringStep)
+    }
+
+    /** a break starts: the frames of the programme just before it are kept, the ring stops, and the votes of the last break and any measurement still running are dropped */
     fun begin() {
         gen++
         history.clear()
+        duringAll.clear()
+        before = ArrayList(ring)
+        stopRing()
     }
 
     /** drop a measurement in progress (the break ended, the channel changed) */
@@ -65,8 +98,11 @@ class AdSampler(private val surface: () -> SurfaceView?) {
                             done(Measured.Pending)
                         } else {
                             history.add(AdBox.detect(during))
+                            // (every other frame of the break, the first ones kept: the marks must stay still across the ads that come and go)
+                            for (i in during.indices) if (i % 2 == 0) duringAll.add(during[i])
+                            while (duringAll.size > DURING_KEEP) duringAll.removeAt(1)
                             val v = AdBox.confirm(history)
-                            done(if (v == null) Measured.Pending else Measured.Decided(v.box))
+                            done(if (v == null) Measured.Pending else Measured.Decided(v.box, AdBox.findBugs(before, duringAll, v.box)))
                         }
                     }
                 }
@@ -78,7 +114,7 @@ class AdSampler(private val surface: () -> SurfaceView?) {
     sealed class Measured {
         object Unreadable : Measured()
         object Pending : Measured()
-        class Decided(val box: Frac?) : Measured()
+        class Decided(val box: Frac?, val bugs: List<Frac>) : Measured()
     }
 
     private fun grab(cb: (Gray?) -> Unit) {
@@ -129,5 +165,8 @@ class AdSampler(private val surface: () -> SurfaceView?) {
         const val GAP_MS = 190L
         const val MIN_FRAMES = 4
         const val MAX_FAILURES = 4
+        const val RING_SIZE = 6
+        const val RING_GAP_MS = 600L
+        const val DURING_KEEP = 24
     }
 }
