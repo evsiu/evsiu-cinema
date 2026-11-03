@@ -1,0 +1,71 @@
+// hls.js settings for a live channel, in one place (the player passes them to attachStream). Measured in a real browser with
+// scripts/live-ttff.mjs; the numbers and the reasons are in docs/live-startup.md section 5.
+import type { HlsConfig } from 'hls.js';
+
+/** what hls.js assumes about the line before it has measured it: the LAN. A start on the best rendition (it fits ~19 Mbit/s). */
+export const LAN_ESTIMATE_BPS = 20_000_000;
+
+/**
+ * What the page knows about the line, in Mbit/s, or undefined when it knows nothing (then: the LAN).
+ *  - `sampled`: data/link.ts, a passive measurement of real traffic
+ *  - `downlink`: the engine's own estimate (navigator.connection.downlink); Chromium caps it at 10, so 10 means "fast", not "10"
+ *  - `capMbps`: the most the NAS lets this session carry (a remote session's profile cap, `liveLinkCapMbps`)
+ * The slowest of what is known wins: a start that is too ambitious costs a stall, a start that is too modest costs a few seconds of a softer picture.
+ */
+export function knownLinkMbps(o: { sampled?: number | null; downlink?: number | null; capMbps?: number | null }): number | undefined {
+  const xs: number[] = [];
+  if (typeof o.sampled === 'number' && o.sampled > 0) xs.push(o.sampled);
+  if (typeof o.downlink === 'number' && o.downlink > 0 && o.downlink < 9.9) xs.push(o.downlink);
+  if (typeof o.capMbps === 'number' && o.capMbps > 0) xs.push(o.capMbps);
+  return xs.length ? Math.min(...xs) : undefined;
+}
+
+/**
+ * The bandwidth hls.js starts with. On the LAN (or when the line is not known) the best rendition the LAN can carry; when a thinner line
+ * is known the start rendition is chosen for THAT line, so the first segment is not a download the line cannot do in a few seconds and the
+ * picture that appears does not outrun the line (with `progressive` a too-big start rung paints at once and then stalls: measured, 4 stalls
+ * in 15 s at 4 Mbit/s against 0 with the estimate). 85 % of the known speed, never below 1 Mbit/s: the lowest rendition is the floor.
+ */
+export function startEstimateBps(linkMbps: number | null | undefined): number {
+  if (typeof linkMbps !== 'number' || !Number.isFinite(linkMbps) || linkMbps <= 0) return LAN_ESTIMATE_BPS;
+  return Math.min(LAN_ESTIMATE_BPS, Math.max(1_000_000, Math.round(linkMbps * 1e6 * 0.85)));
+}
+
+/**
+ * - `progressive`: the first picture is painted from the first bytes of the first segment, not after the whole segment (a 10 s segment of a
+ *   3.5 Mbit/s channel is 4.4 MB: 4 s on an 8 Mbit/s line). hls.js uses fetch + ReadableStream for it where the engine has them and the
+ *   plain XHR loader everywhere else (Tizen 4 / webOS 4 included), so there is nothing to detect here.
+ * - the start rendition follows the measured line (`startEstimateBps`); `safeStart` (the channel's best rendition took too long last time)
+ *   starts on the lowest and lets ABR climb as before.
+ * - the live edge, buffer and retry settings are the ones that kept channels stable (liveSyncDurationCount 5: five segments behind the edge).
+ */
+export function liveHlsConfig(o: { safeStart?: boolean; linkMbps?: number | null } = {}): Partial<HlsConfig> {
+  return {
+    abrEwmaDefaultEstimate: startEstimateBps(o.linkMbps),
+    ...(o.safeStart ? { startLevel: 0 } : {}),
+    progressive: true,
+    capLevelToPlayerSize: false,
+    liveSyncDurationCount: 5,
+    liveMaxLatencyDurationCount: 14,
+    maxBufferLength: 40,
+    manifestLoadingTimeOut: 15_000,
+    levelLoadingTimeOut: 15_000,
+    fragLoadingTimeOut: 25_000,
+    fragLoadingMaxRetry: 4,
+    liveBackBufferLength: 20,
+    levelLoadingMaxRetry: 8,
+    levelLoadingRetryDelay: 1000,
+    manifestLoadingMaxRetry: 2,
+    startFragPrefetch: true,
+    maxBufferHole: 1.5,
+    nudgeMaxRetry: 12,
+    nudgeOffset: 0.2,
+  };
+}
+
+/** the line speed the page knows right now (see knownLinkMbps), read from the browser */
+export function currentLinkMbps(sampled: number | null | undefined, capMbps?: number | null): number | undefined {
+  let downlink: number | undefined;
+  try { downlink = (navigator as unknown as { connection?: { downlink?: number } }).connection?.downlink; } catch { /* no Network Information API */ }
+  return knownLinkMbps({ sampled, downlink, capMbps });
+}

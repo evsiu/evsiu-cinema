@@ -6,7 +6,7 @@
 //          channel, skip streams that need a custom user-agent or referrer (Jellyfin's M3U tuner can't send them),
 //          probe each playlist (dead links are the norm) and publish only the ones that answered.
 //   guide: optional IPTV_EPG_URL (XMLTV, e.g. your own ghcr.io/iptv-org/epg container); channels carry tvg-id so it matches.
-import { isHevcStream, rankStreams } from './streamrank';
+import { hevcOfMaster, rankStreams } from './streamrank';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -384,11 +384,39 @@ export class IptvOrg {
   async isHevc(url: string): Promise<boolean> {
     const hit = this.hevcSeen.get(url);
     if (hit && Date.now() - hit.at < 6 * 3600_000) return hit.hevc;
-    const hevc = await isHevcStream(url, this.hf);
+    // the codec check IS a master-playlist fetch: it is shared with the relay's start-up resolve (sharedMaster), which would otherwise
+    // fetch the same playlist a moment later (one origin round trip, 150-1500 ms on a first tune-in)
+    const m = await this.fetchMaster(url);
+    const hevc = m ? hevcOfMaster(m.text, m.url) : false;
     this.hevcSeen.set(url, { hevc, at: Date.now() });
     if (this.hevcSeen.size > 3000) this.hevcSeen.delete(this.hevcSeen.keys().next().value as string);
     this.hevcDirty = true;
     return hevc;
+  }
+  private masters = new Map<string, { p: Promise<{ text: string; url: string } | null>; at: number }>();
+  private fetchMaster(url: string): Promise<{ text: string; url: string } | null> {
+    const have = this.sharedMaster(url);
+    if (have) return have;
+    const p = (async () => {
+      try {
+        const r = await this.hf(url, { signal: AbortSignal.timeout(8000), redirect: 'follow', headers: { 'user-agent': 'evsiu-cinema/iptv-rank' } });
+        if (!r.ok) return null;
+        const text = await r.text();
+        // only a MASTER playlist is shared: a media playlist is polled and must always be read fresh
+        return { text, url: r.url || url };
+      } catch {
+        return null;
+      }
+    })();
+    this.masters.set(url, { p, at: Date.now() });
+    if (this.masters.size > 64) this.masters.delete(this.masters.keys().next().value as string);
+    void p.then((m) => { if (!m || !m.text.includes('#EXT-X-STREAM-INF')) this.masters.delete(url); });
+    return p;
+  }
+  /** the master playlist the codec check fetched (or is fetching) in the last 8 s, for the relay's resolve to use instead of fetching it again */
+  sharedMaster(url: string): Promise<{ text: string; url: string } | null> | undefined {
+    const e = this.masters.get(url);
+    return e && Date.now() - e.at < 8_000 ? e.p : undefined;
   }
   private hevcDirty = false;
   /** write the little state the relay learns (winners, codec checks) to disk; called on a timer and at shutdown */

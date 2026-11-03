@@ -77,7 +77,7 @@ export interface Resolved {
   full: boolean;
   ms: { playlist: number; variant: number; segment: number; total: number };
 }
-export interface ResolveOpts { deep: boolean; /** the highest bandwidth the start rendition may have (default 19 Mbit/s) */ maxBw?: number; playlistMs: number; variantMs?: number; segmentMs?: number; syncCount?: number; signal: AbortSignal; onPlaylist?: (r: Resolved) => void }
+export interface ResolveOpts { deep: boolean; /** how many start segments to fetch (default 2: the first gates the picture, the second rides along); an ahead-of-time warm takes 1 */ take?: number; /** the highest bandwidth the start rendition may have (default 19 Mbit/s) */ maxBw?: number; playlistMs: number; variantMs?: number; segmentMs?: number; syncCount?: number; signal: AbortSignal; onPlaylist?: (r: Resolved) => void }
 
 export async function resolveCandidate(candidate: string, deps: ResolveDeps, o: ResolveOpts): Promise<Resolved | null> {
   const t0 = deps.now();
@@ -99,7 +99,7 @@ export async function resolveCandidate(candidate: string, deps: ResolveDeps, o: 
     mediaText = vr.text;
     mediaUrl = vr.url;
   } else if (!p.text.includes('#EXTINF')) return out;
-  const segs = startSegmentUrls(mediaText, mediaUrl, o.syncCount ?? 5, 2);
+  const segs = startSegmentUrls(mediaText, mediaUrl, o.syncCount ?? 5, o.take ?? 2);
   const t2 = deps.now();
   if (!segs.length) return out;
   out.segUrl = segs[0];
@@ -337,38 +337,50 @@ export class LiveHistory {
 
 /** channels resolved ahead of the press (prewarm): the main playlist + start rendition playlist, short-lived, consumed once */
 export class PrimeCache {
-  private mains = new Map<string, { r: Resolved; at: number }>();
-  private variants = new Map<string, { raw: string; finalUrl: string; at: number }>();
+  private mains = new Map<string, { r: Resolved; at: number; ttl: number }>();
+  private variants = new Map<string, { raw: string; finalUrl: string; at: number; ttl: number }>();
   constructor(private now: () => number = Date.now, private ttlMs = 10_000) {}
-  put(r: Resolved): void {
+  /**
+   * `ttlMs` lets one entry live longer than the cache default (a neighbour channel warmed while another one plays). Whatever the ttl, an
+   * entry is never used past ~40 % of the time its playlist covers: its start segment has to still be in the origin's window, and the
+   * player is handed that playlist.
+   */
+  put(r: Resolved, ttlMs?: number): void {
     if (!r.full) return;
+    const ttl = this.ttlFor(r, ttlMs);
     this.mains.delete(r.candidate);
-    this.mains.set(r.candidate, { r, at: this.now() });
+    this.mains.set(r.candidate, { r, at: this.now(), ttl });
     if (this.mains.size > 24) this.mains.delete(this.mains.keys().next().value as string);
-    this.putVariant(r);
+    this.putVariant(r, ttl);
   }
-  putVariant(r: Resolved): void {
+  private ttlFor(r: Resolved, ttlMs = this.ttlMs): number {
+    const media = r.variant?.raw ?? r.raw;
+    let sec = 0;
+    for (const m of media.matchAll(/#EXTINF:(\d+(?:\.\d+)?)/g)) sec += Number(m[1]);
+    return sec > 0 ? Math.min(ttlMs, Math.max(6_000, Math.round(sec * 400))) : ttlMs;
+  }
+  putVariant(r: Resolved, ttl = this.ttlMs): void {
     if (!r.variant) return;
     const key = new URL(r.variant.url).toString();
     this.variants.delete(key);
-    this.variants.set(key, { raw: r.variant.raw, finalUrl: r.variant.finalUrl, at: this.now() });
+    this.variants.set(key, { raw: r.variant.raw, finalUrl: r.variant.finalUrl, at: this.now(), ttl });
     if (this.variants.size > 48) this.variants.delete(this.variants.keys().next().value as string);
   }
   /** a fresh primed answer for this candidate (removed: a second tune-in resolves again) */
   takeMain(candidate: string): Resolved | undefined {
     const e = this.mains.get(candidate);
     this.mains.delete(candidate);
-    return e && this.now() - e.at < this.ttlMs ? e.r : undefined;
+    return e && this.now() - e.at < e.ttl ? e.r : undefined;
   }
   hasMain(candidate: string): boolean {
     const e = this.mains.get(candidate);
-    return !!e && this.now() - e.at < this.ttlMs;
+    return !!e && this.now() - e.at < e.ttl;
   }
   /** the start rendition's playlist, once, if the relay already fetched it */
   takeVariant(url: string): { raw: string; finalUrl: string } | undefined {
     const e = this.variants.get(url);
     this.variants.delete(url);
-    return e && this.now() - e.at < this.ttlMs * 1.5 ? e : undefined;
+    return e && this.now() - e.at < e.ttl * 1.5 ? e : undefined;
   }
 }
 

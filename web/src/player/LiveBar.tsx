@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { LiveChannel, LiveInfo } from '../../../shared/types';
+import { aheadSchedule, neighbourNames } from '../../../shared/live/warm';
 import { useApp } from '../app/context';
 import { Icon } from '../components/Icon';
 import { Art } from '../components/ui';
@@ -133,6 +134,12 @@ export function useZap(live: LiveInfo | undefined): (dir: -1 | 1) => void {
   useEffect(() => {
     if (live) void liveLineup(() => source.getLiveGuide({ hours: 3 })).then(setList);
   }, [live, source]);
+  // the neighbours of the playing channel are resolved ahead (shared/live/warm.ts): a channel up / down press then finds them in RAM
+  useEffect(() => {
+    if (!live || list.length < 2 || !source.warmChannel) return;
+    const timers = aheadSchedule(neighbourNames(list, live.channelId)).map(([ms, name]) => setTimeout(() => { if (document.visibilityState !== 'hidden') source.warmChannel?.(name, false, true); }, ms));
+    return () => timers.forEach(clearTimeout);
+  }, [live, list, source]);
   return useMemo(
     () => (dir: -1 | 1) => {
       if (!live || !list.length) return;

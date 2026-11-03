@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createWarmScheduler } from '../../shared/live/warm';
+import { AHEAD_GAP_MS, AHEAD_WAVES_MS, aheadSchedule, createWarmScheduler, neighbourNames } from '../../shared/live/warm';
 
 describe('createWarmScheduler', () => {
   beforeEach(() => void vi.useFakeTimers());
@@ -58,5 +58,26 @@ describe('createWarmScheduler', () => {
     w.dispose();
     await vi.advanceTimersByTimeAsync(5000);
     expect(sent).toEqual([]);
+  });
+});
+
+describe('the neighbours of the playing channel', () => {
+  const list = ['A', 'B', 'C', 'D'].map((n) => ({ id: `id-${n}`, name: n }));
+  it('channel up first, then down, wrapping around the lineup', () => {
+    expect(neighbourNames(list, 'id-B')).toEqual(['C', 'A']);
+    expect(neighbourNames(list, 'id-D')).toEqual(['A', 'C']);
+    expect(neighbourNames(list, 'id-A')).toEqual(['B', 'D']);
+  });
+  it('nothing for a lineup of one, an unknown channel, or a lineup whose neighbours are the same channel', () => {
+    expect(neighbourNames(list.slice(0, 1), 'id-A')).toEqual([]);
+    expect(neighbourNames(list, 'nope')).toEqual([]);
+    expect(neighbourNames([{ id: 'x', name: 'A' }, { id: 'y', name: 'A' }], 'x')).toEqual([]);
+    expect(neighbourNames(list.slice(0, 2), 'id-A')).toEqual(['B']);
+  });
+  it('two waves, each channel of a wave a few seconds after the one before it', () => {
+    const sch = aheadSchedule(['C', 'A']);
+    expect(sch).toEqual([[AHEAD_WAVES_MS[0]!, 'C'], [AHEAD_WAVES_MS[0]! + AHEAD_GAP_MS, 'A'], [AHEAD_WAVES_MS[1]!, 'C'], [AHEAD_WAVES_MS[1]! + AHEAD_GAP_MS, 'A']]);
+    expect(AHEAD_GAP_MS).toBeGreaterThanOrEqual(3000); // the server allows one ahead-warm per 3 s
+    expect(aheadSchedule([])).toEqual([]);
   });
 });

@@ -16,6 +16,24 @@ import kotlin.math.roundToLong
  * (0 = the oldest second the relay still serves, `windowMs` = its newest), `defaultPositionMs` is where "live" is for
  * the player (the target offset behind the newest segment), all in milliseconds.
  */
+/**
+ * Media3 DefaultLoadControl numbers for a live channel, tuned for time to first frame. The defaults start playing once 2500 ms are
+ * buffered (and 5000 ms after a stall); a live HLS chunk is parsed while it downloads, so waiting for 2.5 s of picture holds the first
+ * frame back for a good part of the first chunk. 1000 ms starts about 1.5 s of picture earlier on a slow line and costs nothing on a
+ * LAN. The value after a stall stays at the default (a stall on live is the line struggling: restarting on a thin buffer would stall again),
+ * and so does the buffer ceiling (the quality governor, not the buffer, decides what to show). DefaultLoadControl rejects
+ * a start value above the minimum buffer, which [valid] checks.
+ */
+object LiveBuffer {
+    const val MIN_BUFFER_MS = 30_000
+    const val MAX_BUFFER_MS = 50_000
+    const val PLAYBACK_START_MS = 1_000
+    const val AFTER_REBUFFER_MS = 5_000
+
+    fun valid(): Boolean =
+        PLAYBACK_START_MS in 1..AFTER_REBUFFER_MS && AFTER_REBUFFER_MS <= MIN_BUFFER_MS && MIN_BUFFER_MS <= MAX_BUFFER_MS
+}
+
 object LiveShift {
     /** within this many ms of the live position counts as "live" (the web bar: `behindLive > 8`) */
     const val AT_LIVE_MS = 8_000L

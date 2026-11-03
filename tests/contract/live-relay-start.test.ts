@@ -96,6 +96,26 @@ describe('live relay start-up (real BFF, fake origin)', () => {
     expect(hitsOf(/alt\//)).toBe(0); // the second stream never started: the best answered inside its head start
   });
 
+  it('the press starts the resolve: the origin sees the channel before the player has asked for anything, and the player\'s first request joins it (no second resolve)', async () => {
+    origin.hits.length = 0;
+    const urls = ['best'].map((s) => `http://${s}.origin.test/master.m3u8`);
+    catalog.liveDirect = () => urls[0];
+    catalog.liveAlts = () => [];
+    catalog.liveAvc = async () => urls[0];
+    const play = await app.inject({ method: 'POST', url: `/api/play/jf-${CHANNEL_IDS.desert3}`, headers: H(), payload: {} });
+    expect(play.statusCode).toBe(200);
+    const session = play.json() as PlaybackSession;
+    await new Promise((r) => setTimeout(r, 250)); // (the browser is still receiving the play response / loading hls.js)
+    expect(hitsOf(/best\/master\.m3u8/)).toBe(1);
+    expect(hitsOf(/best\/v1\/index\.m3u8/)).toBe(1);
+    const master = await app.inject({ method: 'GET', url: session.url, headers: H() });
+    expect(master.statusCode).toBe(200);
+    const variant = await app.inject({ method: 'GET', url: relayLinks(master.body)[1]! });
+    expect(variant.statusCode).toBe(200);
+    expect(hitsOf(/best\/master\.m3u8/)).toBe(1); // still once
+    expect(hitsOf(/best\/v1\/index\.m3u8/)).toBe(1);
+  });
+
   it('a dead best stream (404) fails over at once, the alternative is remembered, and the next tune-in starts it directly', async () => {
     origin.hits.length = 0;
     const t0 = Date.now();
@@ -177,6 +197,42 @@ describe('live relay start-up (real BFF, fake origin)', () => {
       expect(variant.statusCode).toBe(200);
       expect(hitsOf(/best\/master\.m3u8/)).toBe(0);
       expect(hitsOf(/best\/v1\/index\.m3u8/)).toBe(0);
+    } finally {
+      delete (app as unknown as { iptvOrg?: unknown }).iptvOrg;
+    }
+  });
+
+  it('ahead warm: the neighbour of the playing channel is resolved even though something plays, within a budget of its own; the next press finds it ready', async () => {
+    const { LiveHistory } = await import('../../server/src/livestart');
+    const urls = ['alt'].map((s) => `http://${s}.origin.test/master.m3u8`);
+    const stub = { history: new LiveHistory(), urlFor: () => urls[0], altsFor: () => [] as string[], avcUrlFor: async () => urls[0], noteHealthy: () => undefined };
+    (app as unknown as { iptvOrg?: unknown }).iptvOrg = stub;
+    try {
+      await tune(['best']); // something is playing now
+      origin.hits.length = 0;
+      const plain = await app.inject({ method: 'POST', url: '/api/live/warm', headers: H(), payload: { name: 'Neighbour 1' } });
+      expect(plain.json()).toMatchObject({ warmed: false, reason: 'playing' });
+      const ahead = await app.inject({ method: 'POST', url: '/api/live/warm', headers: H(), payload: { name: 'Neighbour 1', ahead: true } });
+      expect(ahead.json()).toMatchObject({ warmed: true, reason: 'started' });
+      // one at a time, a gap between two, a channel once per cooldown
+      expect((await app.inject({ method: 'POST', url: '/api/live/warm', headers: H(), payload: { name: 'Neighbour 2', ahead: true } })).json()).toMatchObject({ warmed: false });
+      expect((await app.inject({ method: 'POST', url: '/api/live/warm', headers: H(), payload: { name: 'Neighbour 1', ahead: true } })).json()).toMatchObject({ warmed: false });
+      await new Promise((r) => setTimeout(r, 300));
+      expect(hitsOf(/alt\/master\.m3u8/)).toBe(1);
+      expect(hitsOf(/alt\/v1\/index\.m3u8/)).toBe(1);
+      // only ONE start segment (the second rides along on a normal warm)
+      expect(origin.hits.filter((h) => /alt\/v1\/seg\d+\.ts/.test(h.path))).toHaveLength(1);
+      // the press on that neighbour: nothing more for the origin to do
+      origin.hits.length = 0;
+      catalog.liveDirect = () => urls[0];
+      catalog.liveAlts = () => [];
+      catalog.liveAvc = async () => urls[0];
+      const play = (await app.inject({ method: 'POST', url: `/api/play/jf-${CHANNEL_IDS.desert3}`, headers: H(), payload: {} })).json() as PlaybackSession;
+      const master = await app.inject({ method: 'GET', url: play.url });
+      expect(master.statusCode).toBe(200);
+      await app.inject({ method: 'GET', url: relayLinks(master.body)[1]! });
+      expect(hitsOf(/alt\/master\.m3u8/)).toBe(0);
+      expect(hitsOf(/alt\/v1\/index\.m3u8/)).toBe(0);
     } finally {
       delete (app as unknown as { iptvOrg?: unknown }).iptvOrg;
     }

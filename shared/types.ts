@@ -778,6 +778,8 @@ export interface AdInfo { id: string; name: string; url: string }
 export interface PlaybackSession {
   /** live channel whose best rendition delivered its first segment slowly last time: the player starts on the lowest rendition and steps up (instead of starting on the best) */
   liveSafeStart?: boolean;
+  /** a live play from outside the home network: the most Mbit/s this session may carry (the profile's remote cap); the player starts on a rendition that fits it */
+  liveLinkCapMbps?: number;
   itemId: string;
   titleId: string;
   playSessionId: string;
@@ -989,8 +991,8 @@ export interface CinemaSource {
   /** a guide programme's synopsis: the guide payload omits them (fetched for the focused / opened programme) */
   getProgramOverview(programId: string): Promise<string>;
   setChannelFavorite(channelId: string, on: boolean): Promise<void>;
-  /** the focus rested on this live channel: the server may resolve its stream ahead of the press (fire and forget; capped on both sides) */
-  warmChannel?(name: string, preview?: boolean): void;
+  /** the focus rested on this live channel (or, with `ahead`, it is the neighbour of the one playing): the server may resolve its stream ahead of the press (fire and forget; capped on both sides) */
+  warmChannel?(name: string, preview?: boolean, ahead?: boolean): void;
   /** record one airing, or every airing of its series */
   record(programId: string, series?: boolean): Promise<Timer | SeriesTimer>;
   cancelRecording(timerId: string, series?: boolean): Promise<void>;

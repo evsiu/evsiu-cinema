@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest';
+import { knownLinkMbps, LAN_ESTIMATE_BPS, liveHlsConfig, startEstimateBps } from '../../web/src/player/liveStart';
+
+describe('live hls.js start settings', () => {
+  it('knows nothing -> the LAN: the best rendition the LAN carries', () => {
+    expect(knownLinkMbps({})).toBeUndefined();
+    expect(startEstimateBps(undefined)).toBe(LAN_ESTIMATE_BPS);
+    expect(startEstimateBps(null)).toBe(LAN_ESTIMATE_BPS);
+    expect(startEstimateBps(0)).toBe(LAN_ESTIMATE_BPS);
+    expect(startEstimateBps(Number.NaN)).toBe(LAN_ESTIMATE_BPS);
+  });
+  it('a known thin line is started on a rendition that fits it (85 %), a fast line never goes above the LAN estimate, nothing below 1 Mbit/s', () => {
+    expect(startEstimateBps(4)).toBe(3_400_000);
+    expect(startEstimateBps(8)).toBe(6_800_000);
+    expect(startEstimateBps(500)).toBe(LAN_ESTIMATE_BPS);
+    expect(startEstimateBps(0.5)).toBe(1_000_000);
+  });
+  it('the slowest signal wins; the engine\'s downlink of 10 (its ceiling) means fast, not 10', () => {
+    expect(knownLinkMbps({ sampled: 40, downlink: 10 })).toBe(40);
+    expect(knownLinkMbps({ sampled: 40, downlink: 10, capMbps: 8 })).toBe(8);
+    expect(knownLinkMbps({ sampled: null, downlink: 3.5 })).toBe(3.5);
+    expect(knownLinkMbps({ sampled: 2, downlink: 9 })).toBe(2);
+    expect(knownLinkMbps({ downlink: 10 })).toBeUndefined();
+  });
+  it('keeps the settings that make a channel stable and starts the picture from the first bytes', () => {
+    const c = liveHlsConfig({}) as Record<string, unknown>;
+    expect(c.progressive).toBe(true);
+    expect(c.liveSyncDurationCount).toBe(5);
+    expect(c.liveMaxLatencyDurationCount).toBe(14);
+    expect(c.maxBufferLength).toBe(40);
+    expect(c.fragLoadingTimeOut).toBe(25_000);
+    expect(c.capLevelToPlayerSize).toBe(false);
+    expect(c.abrEwmaDefaultEstimate).toBe(LAN_ESTIMATE_BPS);
+    expect('startLevel' in c).toBe(false); // the best rendition is allowed from the first segment: no permanent cap, no forced low start
+  });
+  it('a slow-starting channel starts low (as before); a known thin line lowers the start estimate', () => {
+    expect((liveHlsConfig({ safeStart: true }) as Record<string, unknown>).startLevel).toBe(0);
+    expect((liveHlsConfig({ linkMbps: 4 }) as Record<string, unknown>).abrEwmaDefaultEstimate).toBe(3_400_000);
+  });
+});
