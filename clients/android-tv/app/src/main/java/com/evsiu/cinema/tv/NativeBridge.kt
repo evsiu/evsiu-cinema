@@ -27,8 +27,10 @@ class NativeBridge(private val activity: MainActivity) {
          * live: native live HLS (timeshift, Go live, channel up/down); touch: tap/double-tap/scrub gestures; chapters: chapter list panel;
          * livectl: Start over / Record / guide refresh / channel logo (the web app answers through liveUpdate(); it sends `live.ctl` only when
          * this flag is present); cc, pip, sleep, gestures (brightness/volume swipes), fx: native-only, listed for completeness.
+         * ads: the owner's own ads on a live channel (pre-roll, cover the channel's breaks, a break by the clock; the web app sends `ads` in the
+         * spec and keeps ad channels in the web player when this flag is absent).
          */
-        const val FEATURES = "live:1,touch:1,chapters:1,livectl:1,cc:1,pip:1,sleep:1,gestures:1,fx:1"
+        const val FEATURES = "live:1,touch:1,chapters:1,livectl:1,cc:1,pip:1,sleep:1,gestures:1,fx:1,ads:1"
     }
 
     @Volatile

@@ -12,8 +12,8 @@
 import { effectivePrefs } from '../../../shared/title-prefs';
 import type { NavigateFunction } from 'react-router-dom';
 import type { MediaCaps } from '../../../shared/quality/caps';
-import type { CinemaSource, Lane, LiveChannel, PlaybackSession, Settings, Track } from '../../../shared/types';
-import { liveNativeBlock } from './liveGate';
+import type { AdInfo, CinemaSource, Lane, LiveChannel, PlaybackSession, Settings, Track } from '../../../shared/types';
+import { liveAdsActive, liveNativeBlock } from './liveGate';
 import { guideSnapshot, logoUrl, nativeProgram, recordToggle } from './liveCtl';
 
 interface EvsiuNative {
@@ -68,6 +68,8 @@ export interface NativeHandoffOpts {
   audioLang?: string;
   /** live: the zapping lineup in guide order (channel up / down in the native player); absent = no channel keys natively */
   lineup?: LiveChannel[];
+  /** live: your ads folder (`source.getAds()`); the native player plays them when the app advertises `ads:1` and Settings turn ads on */
+  ads?: AdInfo[];
   /** native playback failed past its own retries: carry on at `pos` with a fresh session (handed back to the native player) or in the web player */
   onFault?: (f: { pos: number; reason: string; recover: 'resession' | 'web' }) => void;
 }
@@ -112,6 +114,11 @@ export function hasNativeLiveCtl(): boolean {
   return nativeFeatures().has('livectl:1');
 }
 
+/** the installed app plays your own ads on a live channel itself ("ads:1"); older apps keep ad channels in the web player */
+export function hasNativeAds(): boolean {
+  return nativeFeatures().has('ads:1');
+}
+
 /** true inside the Android TV shell: Play goes to the native player */
 export function hasNativePlayer(): boolean {
   return native() !== null;
@@ -132,6 +139,22 @@ export function nativeCaps(): MediaCaps | null {
 }
 
 const abs = (u: string): string => new URL(u, location.href).href;
+const withAdsParam = (u: string): string => `${u}${u.includes('?') ? '&' : '?'}ads=1`;
+
+/**
+ * What the native player needs to run your ads on a live channel (Player.tsx does the same in the page): the ad list and the three
+ * triggers. Only for an app that advertises `ads:1`, only while Settings turn ads on and the folder has ads; `adsEvery` < 0 is "Automatic" (12 min on live).
+ */
+export function nativeAds(st: Partial<Settings>, list: AdInfo[] | undefined): { list: AdInfo[]; overLive: boolean; pre: number; everyMin: number } | undefined {
+  if (!hasNativeAds() || !liveAdsActive(st) || !list?.length) return undefined;
+  const every = st.adsEvery ?? 0;
+  return {
+    list: list.map((a) => ({ id: a.id, name: a.name, url: abs(a.url) })),
+    overLive: !!st.adsOverLive,
+    pre: Math.max(0, Math.min(5, Math.floor(st.adsPre ?? 0))),
+    everyMin: every < 0 ? 12 : Math.max(0, Math.floor(every)),
+  };
+}
 const absTrack = (t: Track): Track => (t.url ? { ...t, url: abs(t.url) } : t);
 /** URL() percent-encodes the braces of a `{index}` template: keep the placeholder literal */
 const programme = nativeProgram;
@@ -159,12 +182,14 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
     return false;
   };
   if (s.live) {
-    if (liveNativeBlock(s, source.getSettings(), hasNativeLive())) return decline();
+    if (liveNativeBlock(s, source.getSettings(), hasNativeLive(), Date.now(), hasNativeAds())) return decline();
   } else if (s.ephemeral) return decline();
   const lang = effectivePrefs(source.getSettings(), s.titleId).subtitleLang;
+  const ads = s.live ? nativeAds(source.getSettings(), opts?.ads) : undefined;
   const spec = {
     v: 1,
-    url: abs(s.url),
+    // a channel whose own breaks are covered is requested with `ads=1`, so the relay tags them (`#EXT-X-EVSIU-AD`); the native player reads the tags
+    url: abs(ads?.overLive ? withAdsParam(s.url) : s.url),
     protocol: s.protocol,
     itemId: s.itemId,
     titleId: s.titleId,
@@ -203,6 +228,7 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
           ...(hasNativeLiveCtl() ? { ctl: true, logoUrl: logoUrl(s.live.logo, abs), startOverId: s.live.startOverId } : {}),
         }
       : undefined,
+    ads,
     prefs: opts
       ? {
           flow: opts.flow,

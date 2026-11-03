@@ -41,10 +41,10 @@ Where the logic is pure it lives in `clients/android-tv/core` (plain Kotlin, tes
 | 23 | Quality governor (two stalls step the cap down, climbs back up, 10 min back-off) | MISSING | PARTIAL `[dev]` | P2 | `core/QualityGovernor.kt` is an exact port with tests, driven by rebuffers and `setMaxVideoBitrate`. Only acts on streams that expose ≥ 2 video renditions with known bitrates; BFF VOD transcodes are single-rendition today, so this matters once live channels play natively |
 | 24 | MediaSession (lock screen / voice / remote media keys) | MISSING | HAVE `[dev]` | P1 | Platform `android.media.session.MediaSession` (no new dependency): title, duration, position, play/pause/seek/ffwd/rewind/prev/next/stop. "Alexa, pause/resume/skip" on Fire TV and the system now-playing on phones. Foreground key events are still handled first by the activity |
 | 25 | Watching mini-player / dock that survives navigation | MISSING | MISSING | P3 | By design: the native player is a full-screen activity. Back returns to the web page |
-| 26 | Live TV channels (channel bar, zapping, now/next, start over, record) | MISSING | HAVE `[dev]` (see 35-38) | P1 | (history of `feat-native-live`:) `feat-native-live`: native live HLS, compact channel bar (number, name, LIVE, now with progress, next), channel up/down (keys, buttons, Next/Previous on remotes without channel keys) with a 600 ms debounce. Start over, Record, the channel logo, guide refresh and captions came later (rows 35-38). Only when the app advertises `live:1` and the channel needs neither your ads nor the venue overlay |
+| 26 | Live TV channels (channel bar, zapping, now/next, start over, record) | MISSING | HAVE `[dev]` (see 35-38) | P1 | (history of `feat-native-live`:) `feat-native-live`: native live HLS, compact channel bar (number, name, LIVE, now with progress, next), channel up/down (keys, buttons, Next/Previous on remotes without channel keys) with a 600 ms debounce. Start over, Record, the channel logo, guide refresh and captions came later (rows 35-38). Only when the app advertises `live:1` and the channel needs no venue overlay (and, in an app without `ads:1`, none of your ads; see row 28) |
 | 27 | Live pause / timeshift window, "rejoin live" (`liveTimeshift.ts`) | MISSING | HAVE `[dev]` | P1 | `core/Live.kt` `LiveShift`: port of `liveResumeTarget` / `pauseTimeLeft` / `pauseNote`, window-clamped seeking, behind-live (8 s) and the Go live button; `BEHIND_LIVE_WINDOW` rejoins live |
-| 28 | Ad breaks, ad cover, ad box detection | MISSING | MISSING (by rule) | P3 | Web-only by design: the ads are DOM overlays and `adCover` samples decoded frames in JS. **A live session whose profile has ads on stays in the web player** (rule below); VOD hand-off still skips pre/mid-roll ads |
-| 29 | Venue / sports overlay on live | MISSING | MISSING (by rule) | P3 | DOM overlay. **A channel with a linked live game whose overlay would be drawn stays in the web player** (rule below) |
+| 28 | Your own ads on live: pre-roll, cover for the channel's own breaks (relay `#EXT-X-EVSIU-AD`, CUE-OUT/IN, SCTE-35 date ranges), a break by the clock; ad counter, Skip ad, ad box | MISSING (web-only by rule) | HAVE `[dev]` (`native-ads`, needs `ads:1`) | P2 | See "Ads on live" below. **In an app without `ads:1` a live session whose profile has ads on still stays in the web player.** VOD hand-off still skips pre/mid-roll ads (unchanged) |
+| 29 | Venue / sports overlay on live | MISSING | MISSING (by rule, final) | P3 | DOM/SVG overlay fed by the web app's game feed and accuracy gate. **A channel with a linked live game whose overlay would be drawn stays in the web player** (rule below). Why it is not native: see "Venue overlay: web-only" below |
 | 30 | Prepare screen (searching / mounting / warming) | n/a | n/a | | Runs before the hand-off in the web app, unchanged |
 | 31 | Audio effects (Enhance Dialogue / Reduce Loud Sounds) | MISSING | HAVE `[dev]` (API 28+, decoded audio) | P3 | Items at the end of the Audio panel. `core AudioFx.plan` maps the web graph to `DynamicsProcessing` (Dialogue: pre-EQ below 90 Hz -12 dB, 1.8-4 kHz +6 dB; Reduce Loud Sounds: limiter stage -30 dB, 10:1, 4 ms / 250 ms, +4 dB make-up = the web's 1.6x). Disabled with the web's reason on passthrough tracks and below Android 9 (hidden there). Choice stored on the device (`Prefs`), re-applied on every audio-session change. Shaping is an approximation: EQ bands are shelves, not the web's peaking filter |
 | 32 | Sleep timer, Cast, watch party, PiP, stream-info export | MISSING | PARTIAL `[dev]` | P3 | **Sleep timer** (moon button, Off / End of episode|movie / 15 / 30 / 60 min, "Sleep in 12:30" pill; at expiry pause + toast; End-of-episode suppresses the up-next card and autoplay, like the web; live offers only the timers) and **PiP** (phones/tablets only, see 39) are native now. Cast, watch party and stream-info export stay web-only (Cast is not meaningful on the TV itself) |
@@ -80,7 +80,7 @@ so old web code goes back. Old app + new web: unknown JSON fields are ignored; `
 
 ## Live TV (`feat-native-live`)
 
-**Contract (all additive, old/new combinations stay safe).** The app advertises `window.evsiuNative.features()` = `"live:1,touch:1,chapters:1"`
+**Contract (all additive, old/new combinations stay safe).** The app advertises `window.evsiuNative.features()` = `"live:1,touch:1,chapters:1"` (see the later sections for the flags added since)
 (`NativeBridge.FEATURES`). `bridge.ts` `hasNativeLive()` is true only when that list has `live:1`.
 
 | Web | App | Result |
@@ -94,11 +94,11 @@ again after every zap):
 
 1. the app does not advertise `live:1`;
 2. it is a tile preview (`session.preview`): those are `<video>` tiles inside the page (and the server caps them at `PREVIEW_MAX_BW`, a full-screen play is never capped);
-3. **ads**: `settings.ads` is on and any of pre-roll (`adsPre >= 1`), covering the channel's own breaks (`adsOverLive`) or breaks every N minutes (`adsEvery` set: N, or automatic) would run on this session, which is the same predicate `Player.tsx` uses. Ads are DOM overlays and the cover samples decoded frames in JS, so they cannot move native;
+3. **ads** (only while the app does **not** advertise `ads:1`): `settings.ads` is on and any of pre-roll (`adsPre >= 1`), covering the channel's own breaks (`adsOverLive`) or breaks every N minutes (`adsEvery` set: N, or automatic) would run on this session, which is the same predicate `Player.tsx` uses. With `ads:1` the native player runs them itself (next sections);
 4. **venue overlay**: `session.live.game` is set and `venueWanted(game, sportsView, spoilerFree, now)` is true (the component's own predicate; it is false once the programme link expired, with spoiler-free mode, or with the profile's overlay mode `off`).
 
-Everything else, including "ads switched on in Settings but all three triggers off", plays natively. The native request never adds `?ads=1`, so the relay
-does not tag ad cues for it.
+Everything else, including "ads switched on in Settings but all three triggers off", plays natively. The native request adds `?ads=1` (so the relay tags the channel's
+breaks) only when the app advertises `ads:1`, ads are on and the channel's own breaks are to be covered; otherwise the relay does not tag ad cues for it.
 
 **Session lifecycle (BFF).** The BFF session is started by the web page as always (`startPlayback`), then handed over with `spec.live`
 (channel id/number/name, now/next as epoch ms, the zapping lineup, `safeStart` = `liveSafeStart`). Events flow back like VOD: `start` on the first frame,
@@ -136,7 +136,7 @@ Only the scrub thumb keeps the ring + dot; no other styling was touched (another
 
 ## Live extras (`feat-native-gaps`)
 
-**Contract (additive).** `NativeBridge.FEATURES` = `live:1,touch:1,chapters:1,livectl:1,cc:1,pip:1,sleep:1,gestures:1,fx:1`. Only `livectl:1` matters to the web app
+**Contract (additive).** `NativeBridge.FEATURES` = `live:1,touch:1,chapters:1,livectl:1,cc:1,pip:1,sleep:1,gestures:1,fx:1`. Only `livectl:1` (and, since `native-ads`, `ads:1`) matter to the web app
 (`hasNativeLiveCtl()`); the others document what the build can do.
 
 | Web | App | Result |
@@ -164,15 +164,75 @@ Pure logic (all in `core`, tests in `NativeGapsTests.kt`): `LiveShift.startOver`
 - **Swipes**: a vertical drag that starts on the left half changes the window brightness, on the right half the media volume (`SwipeAdjust`: a full-height drag = 120 % of the range, up raises it),
   with a glass HUD (`Brightness 60%`). Ignored on devices with fixed volume and for drags that start on the controls or an open list; taps and double-taps are unchanged.
 
+## Ads on live (`native-ads`)
+
+**Contract.** `NativeBridge.FEATURES` now ends in `,ads:1`. `bridge.ts` `hasNativeAds()` is true only when that flag is present. `liveNativeBlock(session, settings, supportsLive, now, supportsAds)`
+has the new last argument; with `supportsAds = false` (every older app, and every app outside the shell) it behaves exactly as before, so an old installed app keeps sending ad channels to the web player.
+
+| Web | App | Result |
+|---|---|---|
+| new | old (no `ads:1`) | channels with pre-roll / cover / every-N ads stay in the web player, as before |
+| old | new | the old web never hands over an ad channel; nothing else changes |
+| new | new (`ads:1`) | the channel is handed over with `spec.ads`; the web player is not involved (no web ads run) |
+
+**Spec.** `spec.ads = { list: [{id,name,url}], overLive, pre, everyMin }` (only for a live session, only when ads are on and the ads folder has files). `list` is `source.getAds()`
+(fetched in `Player.tsx` `afterStart` next to the zapping lineup, 2.5 s cap; a cold list means no ads for that one play). `overLive` = `settings.adsOverLive`, `pre` = `adsPre` (0..5),
+`everyMin` = `adsEvery` (Automatic = 12 min on live, as the page does). When `overLive` is on the stream URL gets `&ads=1`, so the relay (`adsWanted`) tags ad segments exactly as for the web player.
+Ad files are the BFF's `/api/ads/file/<id>` (no sign-in, as for the page's `<video src>`); the app refuses any ad that is not on the chosen server's origin.
+
+**What the app does** (`PlayerActivity` "your own ads" section; pure logic in `core/AdCues.kt`, `AdBreaks.kt`, `AdBox.kt`, 32 new tests in `AdsTests.kt`):
+
+- **Reading the cues.** Media3 keeps every `#EXT...` line of the loaded media playlist (`HlsManifest.mediaPlaylist.tags`, in order, `#EXTINF` included). `AdCues.spans` groups them per segment, applies
+  the web's `cueFromTags` (port of `web/src/player/ads.ts`: `EXT-X-EVSIU-AD[:OFFSET,END]`, `CUE-OUT[:DURATION]`, `CUE-OUT-CONT`, `CUE-IN`, `DATERANGE SCTE35-OUT/IN` with `START-DATE` against `PROGRAM-DATE-TIME`) and the
+  same break rules as `Player.tsx` `onCue`: a break starts at the first cue / ad segment, `OFFSET` delays the cover into the segment (splice-accurate), tagged segments end it at the first clean one or at `END`,
+  a bare CUE-OUT ends at the CUE-IN, and no break outlasts its announced length (300 s when none) + 4 s. The result is a list of spans in window milliseconds; the activity checks the playhead against them every 250 ms
+  (the page's `FRAG_CHANGED` is the same moment: the segment under the playhead). A bare-CUE-OUT break whose first segment slid out of the live window is carried (`AdCarry`) until its bound.
+- **Break kinds** (`LiveAdPlanner`, port of the page's interval): *the channel's own break* (playhead inside a span, `overLive`) is covered until the span ends; *pre-roll* (`adsPre` ads, once per channel visit through `AdMemory`, so a recovery's
+  new session does not repeat it); *a break by the clock* (`liveBreakDue`, first quarter hour after N minutes, one ad) only on channels that marked no break in the last 40 minutes.
+- **UI** (same texts and timings as `AdBreak.tsx`): tag `Ad 1 of 1 · 0:06` (a channel's own break has no count: `Ad · 0:06`), `Skip ad` after 5 s (pre-roll only; a channel's own break and the clock break cannot be skipped, as on the web),
+  the pill `Your show starts right after` (pre-roll) / `Back to live in m:ss` (the channel announced its length) / `Back to live when the break ends`, a progress hairline, ads at 0.4 volume, no repeat of the previous ad,
+  three failed ads in a row end the break (and the same span is not started again). OK / Enter / Space / Play skip when allowed; every other key waits; Back leaves the player. The ad fades in and out over 250 ms.
+- **How it is drawn.** A second `ExoPlayer` plays the ad into a `PlayerView` on a **texture view** (no second hardware plane; the web needed to hide the channel's `<video>` on a TV for that reason). The channel keeps playing underneath;
+  its audio renderer is disabled for the break (a passthrough track has no volume) and its captions hidden; it comes back exactly at the live position when the break ends, like the page's channel-marked breaks.
+  The ad player takes no audio focus (it would pause the channel's player).
+- **Ad box.** The ad starts on the whole screen, or in the window found for this channel last time (`Prefs.adGeo`, per channel); `AdSampler` keeps 6 frames from before the break and takes 8 more during it (`PixelCopy` of the video surface at 128 x 72),
+  `AdBox.detect` (port of `shared/ad-box.ts detectAdBox`, same thresholds) finds the moving window and proves the frame around it was still, then `AdBox.frameRect/placed` (port of `adCover.frameRect`) lays it over the letterboxed picture; the ad is cropped to
+  fill the window (`RESIZE_MODE_ZOOM`) and the bottom pill is hidden, like the web's `boxed` mode. A surface that cannot be read leaves the ad full screen. Unlike the page, a TV may be boxed too (the plane limit does not apply).
+
+**Differences from the web player (please check).** The channel's own **marks (logos / bugs) are not redrawn on top of the ad window** (the page copies live crops of the channel's picture into canvases; the sampler only produces the box);
+a VOD hand-off still skips pre/mid-roll ads; the next ad is not pre-fetched; the pre-roll lets the channel start underneath (so you land on the live edge after it, instead of the page's paused-then-resume).
+
+## Venue overlay: web-only (final)
+
+`PlayerVenue` is `LiveVenue` + `LivePitches` (`web/src/components/VenueScene.tsx`, `venueSurfaces.tsx`, `PitchZone.tsx`: SVG rink / half court / diamond with tilt and ping animations, a pitch zone) over the game feed
+(`source.getGameDetail`, re-read every 20 s with the profile's session header, which the app does not have) and the accuracy gate in `shared/venue.ts` (`venueGate`, staleness, side/surface checks, spoiler-free and overlay-mode rules).
+Doing it natively means: relaying the feed through the bridge (a new event/answer pair like the guide), **porting the gate** (a second copy of an accuracy rule that is deliberately conservative and single-sourced today, so any drift would show
+wrong plays), re-drawing three sports surfaces plus the pitch zone with canvas paths and animations, and keeping all of it right per sport and per `sportsView` setting, none of it testable without the Android SDK or a device. The alternative, a transparent
+WebView above the video surface, costs a second WebView (memory on a Stick) and cross-layer focus handling. The overlay is a corner scene that is only drawn when the programme is linked to one live game with confidence,
+so the cost of leaving it web-only is small: **such a channel stays in the web player** (`liveVenueActive`, unchanged). Revisit only if the owner wants it on the Stick.
+
 ## What remains and why
 
-1. **Ads (28) and venue overlay (29)**: DOM overlays, kept in the web player by rule (above). A native ad player or a transparent WebView layer above the native surface would be the way to lift the rule.
+1. **Venue overlay (29)**: stays in the web player by rule (above). Ads (28) are native in apps that advertise `ads:1`; the channel's logos are not redrawn over the ad window.
 2. **libass, external PGS** (15): not feasible natively (above).
 3. **Cast, watch party, stream-info export** (32): web-only; not meaningful on the TV itself.
 4. **PiP on TVs** (automatic): deliberately off (it would end the stop-on-Home behaviour that frees the BFF screen).
 5. **Server side**: nothing changed. If the relay's playlists carry captions only in the H.264 SEI and Media3 shows no CC track, the fix would be a `CLOSED-CAPTIONS` declaration in the relay's master playlist (and the web player's hls.js would then also see it).
 
 ## Not verifiable without a device (please check on hardware)
+
+### Ads on live (`native-ads`)
+
+CI compiles the app; none of it ran on a device. Re-read against Media3 1.11.1 (`HlsManifest.mediaPlaylist`, `HlsPlaylist.tags`, `PlayerView` texture surface, `TrackSelectionParameters.Builder.setTrackTypeDisabled`) and `PixelCopy` (API 24).
+
+- **Tags reach the app**: on a channel with `adsOverLive` the relay's `#EXT-X-EVSIU-AD` (or CUE-OUT) must show up in `HlsPlaylist.tags` and `AdCues.spans` must find the break. If no break ever starts, log `(p.currentManifest as HlsManifest).mediaPlaylist.tags` first.
+- **Playhead against the tags**: the span times assume window position 0 = start of the first segment (Media3's live window). If the cover starts or ends a fraction of a segment off, this is the assumption to check (`Timeline.Window.positionInFirstPeriodMs`).
+- **Audio swap**: the channel's sound must stop when the ad starts and come back at the end without a long gap or a stall (disabling the audio renderer on a muxed TS stream, also with passthrough).
+- **Two players**: the ad (H.264 mp4) must start quickly on a Fire TV Stick while the channel decodes; picture on the texture view, no flicker of the channel's frame at the start and end; fade in/out.
+- **Pre-roll**: `adsPre` 1 and 2: "Ad 1 of 2 ...", Skip ad after 5 s with focus on the button, OK skips, "Your show starts right after"; the channel appears live afterwards; a recovery's new session does not repeat the pre-roll; zapping does it again on the new channel.
+- **Ad box**: on a news channel that squeezes its ads into a window: first break full screen, the next ones start in the window; check `PixelCopy` returns real frames on the Stick (if it returns black or fails, the ad stays full screen).
+- **Clock break**: a channel with no markers and "every 15/30 min": one ad at the quarter-hour, then back to live.
+- **Back / keys during an ad**: Back leaves the player (the stop is reported); channel keys, seek keys and the media session do nothing meanwhile.
 
 CI compiles the app; I could not (no Android SDK / Media3 jars in the sandbox). Every edit was re-read against the
 Media3 1.11.1 API, but these need an eyes-on test:

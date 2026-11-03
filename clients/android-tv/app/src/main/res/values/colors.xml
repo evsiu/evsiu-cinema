@@ -26,6 +26,8 @@
     <color name="glass_line_b">#0FFFFFFF</color>
     <!-- the dark ring between the two circles of the D-pad cursor -->
     <color name="cursor_gap">#F20A0B10</color>
+    <!-- your own ads over a live channel: the hairline track under the progress -->
+    <color name="ad_track">#2EFFFFFF</color>
     <color name="scrim">#990E0F14</color>
     <color name="transparent">#00000000</color>
 </resources>

@@ -1,9 +1,10 @@
 // When does a live channel play in the native Android TV / Fire TV player, and when must the web player keep it?
 //
 // The native player does the picture (HLS, passthrough audio, HDR) and a compact channel bar (channel up / down, now / next,
-// timeshift, Go live). It does NOT do what lives in the web page as DOM: your own ads (pre-roll, a break every N minutes, covering
-// the channel's CUE-OUT / SCTE-35 breaks) and the venue overlay (PlayerVenue, the play-location scene for a live game). Rather than
-// lose them, a channel that needs one of them stays in the web player: decided per channel, per play, here.
+// timeshift, Go live). Your own ads (pre-roll, a break every N minutes, covering the channel's CUE-OUT / SCTE-35 breaks) are native
+// too, but only in an app that advertises `ads:1` (an older app has no ad player). It does NOT do the venue overlay (PlayerVenue, the
+// play-location scene for a live game: DOM/SVG fed by the web app's game feed and accuracy gate). Rather than lose what it cannot
+// do, a channel that needs it stays in the web player: decided per channel, per play, here.
 //
 // Pure and unit-tested (tests/unit/native-live-gate.test.ts).
 import { venueWanted } from '../../../shared/venue-link';
@@ -33,10 +34,17 @@ export function liveVenueActive(session: PlaybackSession, s: LiveSettings, now: 
 }
 
 /** null = the native player may take this live session; otherwise the reason the web player keeps it */
-export function liveNativeBlock(session: PlaybackSession, settings: LiveSettings, supportsLive: boolean, now: number = Date.now()): LiveBlock | null {
+export function liveNativeBlock(
+  session: PlaybackSession,
+  settings: LiveSettings,
+  supportsLive: boolean,
+  now: number = Date.now(),
+  /** the installed app advertises `ads:1`: it plays your ads itself (pre-roll, the channel's breaks, a break by the clock) */
+  supportsAds = false,
+): LiveBlock | null {
   if (!supportsLive) return 'no-support';
   if (session.preview) return 'preview'; // a tile preview is a <video> inside the page, never a full-screen play
-  if (liveAdsActive(settings)) return 'ads';
+  if (!supportsAds && liveAdsActive(settings)) return 'ads';
   if (liveVenueActive(session, settings, now)) return 'venue';
   return null;
 }

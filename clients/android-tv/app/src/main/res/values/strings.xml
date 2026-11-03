@@ -51,6 +51,7 @@
     <string name="live_pill">LIVE</string>
     <string name="live_pill_dot">\u25CF LIVE</string>
     <string name="go_live">Go live</string>
+    <string name="ad_skip">Skip ad</string>
     <string name="channel_up">Channel up</string>
     <string name="channel_down">Channel down</string>
     <string name="tuning">Tuning…</string>

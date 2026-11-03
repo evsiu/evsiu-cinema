@@ -601,4 +601,107 @@
                 android:orientation="vertical" />
         </ScrollView>
     </LinearLayout>
+    <!-- your own ads over a live channel (web AdBreak): the ad plays in a second player on a texture view; the whole picture, or only the
+         channel's own ad window (ad_stage is moved there by PlayerActivity), the "Ad 1 of 1 · 0:06" tag, Skip ad, the line at the bottom -->
+    <FrameLayout
+        android:id="@+id/ad_layer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone">
+
+        <FrameLayout
+            android:id="@+id/ad_stage"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/black">
+
+            <androidx.media3.ui.PlayerView
+                android:id="@+id/ad_view"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:focusable="false"
+                app:resize_mode="fit"
+                app:shutter_background_color="@android:color/black"
+                app:surface_type="texture_view"
+                app:use_controller="false" />
+
+            <LinearLayout
+                android:id="@+id/ad_hud"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top|end"
+                android:layout_marginTop="18dp"
+                android:layout_marginEnd="18dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/glass_panel"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="12dp"
+                    android:paddingTop="6dp"
+                    android:paddingEnd="12dp"
+                    android:paddingBottom="6dp">
+
+                    <View
+                        android:layout_width="7dp"
+                        android:layout_height="7dp"
+                        android:background="@drawable/ad_dot" />
+
+                    <TextView
+                        android:id="@+id/ad_tag"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:fontFeatureSettings="tnum"
+                        android:textColor="@color/ink"
+                        android:textSize="@dimen/text_body" />
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/ad_skip"
+                    style="@style/Evsiu.Capsule"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:text="@string/ad_skip"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/ad_foot"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|start"
+                android:layout_marginStart="18dp"
+                android:layout_marginBottom="20dp"
+                android:background="@drawable/glass_panel"
+                android:fontFamily="sans-serif-medium"
+                android:fontFeatureSettings="tnum"
+                android:paddingStart="14dp"
+                android:paddingTop="6dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="6dp"
+                android:textColor="@color/ink1"
+                android:textSize="@dimen/text_small" />
+
+            <FrameLayout
+                android:id="@+id/ad_bar"
+                android:layout_width="match_parent"
+                android:layout_height="4dp"
+                android:layout_gravity="bottom"
+                android:background="@color/ad_track">
+
+                <View
+                    android:id="@+id/ad_bar_fill"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:background="@color/wait" />
+            </FrameLayout>
+        </FrameLayout>
+    </FrameLayout>
 </FrameLayout>
