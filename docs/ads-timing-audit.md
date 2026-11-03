@@ -153,3 +153,5 @@ signalling channel simply never starts a break.
 ### Needs a device
 Fire TV `PixelCopy` returning real frames of the video surface and the box placement on a real squeeze-back; the 250 ms fade; and
 break alignment on Cheddar / LiveNOW / CBS LA / Pluto channels on the real stick.
+
+> Update: a conservative picture-based detector for the two CNN feeds exists since branch `break-detect`; see docs/ads-break-detection.md (measurements, limits, `BREAK_DETECT` switch).
