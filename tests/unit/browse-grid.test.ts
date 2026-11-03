@@ -103,11 +103,25 @@ describe('Browse filters', () => {
 });
 
 describe('preview volume', () => {
-  it('the default setting is clearly audible on a TV (was 0.115 after the taper x 0.4 TV scale)', async () => {
-    const { previewGain } = await import('../../web/src/components/previewGain');
-    const TV = 0.6; // TV_VOLUME_SCALE in Preview.tsx
-    expect(previewGain(60) * TV).toBeGreaterThan(0.24); // the original linear 0.6 x 0.4
-    expect(previewGain(60) * 0.4).toBeLessThan(0.2); // what made them too quiet
-    expect(previewGain(100) * TV).toBeLessThanOrEqual(1);
+  it('the default setting is clearly audible on a TV: about 0.45-0.5 (was 0.28 at TV scale 0.6, 0.115 before that)', async () => {
+    const { previewGain, previewLevel, TV_VOLUME_SCALE } = await import('../../web/src/components/previewGain');
+    expect(TV_VOLUME_SCALE).toBeGreaterThanOrEqual(0.9);
+    expect(TV_VOLUME_SCALE).toBeLessThanOrEqual(1);
+    const def = previewLevel(60, true);
+    expect(def).toBeGreaterThanOrEqual(0.43);
+    expect(def).toBeLessThanOrEqual(0.5);
+    expect(def).toBeGreaterThan(previewGain(60) * 0.6 * 1.4); // clearly louder than the old 0.28
+    expect(previewLevel(60, false)).toBeCloseTo(previewGain(60));
+  });
+  it('0 stays silent, the user setting is honoured step by step and the level never exceeds 1', async () => {
+    const { previewLevel } = await import('../../web/src/components/previewGain');
+    expect(previewLevel(0, true)).toBe(0);
+    expect(previewLevel(0, false)).toBe(0);
+    for (let v = 1; v <= 100; v++) expect(previewLevel(v, true)).toBeGreaterThan(previewLevel(v - 1, true));
+    for (let v = -20; v <= 300; v += 7) {
+      expect(previewLevel(v, true)).toBeLessThanOrEqual(1);
+      expect(previewLevel(v, true)).toBeGreaterThanOrEqual(0);
+    }
+    expect(previewLevel(100, true)).toBe(1);
   });
 });

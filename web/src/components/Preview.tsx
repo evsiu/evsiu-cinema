@@ -22,7 +22,7 @@
 //     outside the box), pointer-events none, and is shown only after ≥ 1.5 s of continuous PLAYING.
 // Sound (Settings → Preview sound, on by default): after the reveal, ramped over 400 ms, when the page has had a user
 // activation (TVs: always); refused → muted, and the toggle stays so one click enables it (saved as the setting).
-import { previewGain } from './previewGain';
+import { previewLevel, TV_VOLUME_SCALE } from './previewGain';
 import { detectBars, fillTransform } from '../../../shared/letterbox';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CinemaSource, PreviewStatus, TitleSummary, TrailerRef } from '../../../shared/types';
@@ -88,9 +88,7 @@ function youtubeAllowed(): boolean {
 }
 /** the Fire TV / Android TV app's WebView (the app adds `native-tv` to <html>; the UA names Fire TV models "AFT…") */
 const nativeTv = (): boolean => typeof document !== 'undefined' && (document.documentElement.classList.contains('native-tv') || /AFT\w|evsiuCinemaTV/.test(navigator.userAgent));
-/** a living-room speaker is louder than a laptop's: on a TV the preview level is scaled to 60 % (default 60 % setting → 0.28, as audible as the original linear 0.24) */
-export const TV_VOLUME_SCALE = 0.6;
-const tvVolumeScale = (): number => (nativeTv() || tvLike() ? TV_VOLUME_SCALE : 1);
+export { TV_VOLUME_SCALE, previewLevel };
 
 // ---------- lookups (cached; failures retried after 60 s) ----------
 const trailerCache = new Map<string, { p: Promise<TrailerRef | null>; at: number; failed: boolean; empty?: boolean }>();
@@ -379,7 +377,7 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
   const unmutedAt = useRef(0);
   const audible = useRef(false);
   /** the level the sound is at / ramping to (0–1); Settings → Preview volume */
-  const target = previewGain(volume) * tvVolumeScale();
+  const target = previewLevel(volume, nativeTv() || tvLike());
   const level = useRef(0);
   const targetRef = useRef(target);
   targetRef.current = target;

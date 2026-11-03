@@ -1907,48 +1907,9 @@ html.kbd .profile.is-focused .profile-avatar,
   background: rgba(250, 248, 243, 0.96);
 }
 
-/* Title page: the "⋯" menu (restart, rate, watched, share, offline) hangs under the action row like the season menu */
+/* Title page: the "..." menu lives in styles/title-menu.css (TitleMenu.tsx) */
 .title-actions {
   position: relative;
-}
-.actions-menu {
-  position: absolute;
-  z-index: 30;
-  top: calc(100% + 0.5rem);
-  left: 0;
-  min-width: 16rem;
-  padding: 0.4rem;
-  border-radius: 1.1rem;
-  background: rgba(22, 24, 32, 0.95);
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  animation: season-menu-in 150ms var(--ease);
-}
-.actions-menu .season-opt svg {
-  opacity: 0.8;
-}
-.actions-menu .season-opt.on svg {
-  color: var(--accent, #7fd3e6);
-  opacity: 1;
-}
-.actions-menu.glass {
-  background: #171a22 !important; /* solid: the sheet sits over text and must not let it show through */
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-/* phones: a sheet above the tab bar (the menu would otherwise run off the bottom of the screen) */
-@media (max-width: 760px) {
-  .actions-menu {
-    position: fixed;
-    top: auto;
-    left: 12px;
-    right: 12px;
-    bottom: calc(5.6rem + env(safe-area-inset-bottom, 0px));
-    max-height: 60vh;
-    overflow-y: auto;
-    box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.5);
-  }
 }
 
 /* Live: the channel banner lives inside the bottom bar (one panel, no floating card above it).

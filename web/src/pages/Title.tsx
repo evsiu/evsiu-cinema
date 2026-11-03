@@ -7,15 +7,15 @@ import { titleTrailer } from '../../../shared/links';
 import { PLAY_FOCUS_DWELL_MS } from '../../../shared/prewarm';
 import { fastLoad, preloadHls, warmPlay } from '../player/warmup';
 import { Modal } from '../components/ui';
+import { TitleMenu } from '../components/TitleMenu';
 import { isOut, outLabel } from '../../../shared/release';
 import { isUnreleased } from '../../../shared/release-gate';
 import { gateProps, UnreleasedNote, useGate } from '../components/UnreleasedNote';
 import { comingLine, money } from '../../../shared/facts';
-import { effectivePrefs, LANGUAGES, ORIGINAL_AUDIO, withTitlePref, withoutTitlePref } from '../../../shared/title-prefs';
 import { useNavigate, useParams } from 'react-router-dom';
 import { isPlayable } from '../../../shared/availability';
 import { formatRuntime, remainingLabel } from '../../../shared/resume';
-import type { Credit, Rating, TitlePrefs, TitleDetail, TitleKind, TitleSummary } from '../../../shared/types';
+import type { Credit, Rating, TitleDetail, TitleKind, TitleSummary } from '../../../shared/types';
 import { useApp, useData } from '../app/context';
 import { proc } from '../art/procedural';
 import { FxArt, PosterCard, playPath } from '../components/cards';
@@ -191,8 +191,6 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   const pvSound = usePreviewSound(t.id);
   const playFocusTimer = useRef<ReturnType<typeof setTimeout>>();
   const [watched, setWatched] = useState(!!t.user?.played);
-  const [bestInfo, setBestInfo] = useState(false);
-  const caps = source.caps();
 
   // round 10 (flow audit): a failed write says so instead of an unhandled rejection with nothing on screen
   const failed = (what: string) => (e: unknown) => toast(`Couldn’t ${what} — ${(e as Error).message || 'try again'}`, 'err');
@@ -258,13 +256,6 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   const [actionsOpen, setActionsOpen] = useState(false);
   const [dlOpen, setDlOpen] = useState(false);
   const canDownload = supportsDownloads(source) && !(t.availability.state === 'unavailable');
-  useBackHandler(() => (setActionsOpen(false), setFocus('TITLE-more-actions'), true), actionsOpen);
-  useEffect(() => {
-    if (!actionsOpen) return;
-    const away = (e: PointerEvent) => !(e.target as Element).closest?.('.actions-menu, [data-testid="title-actions-more"]') && setActionsOpen(false);
-    document.addEventListener('pointerdown', away);
-    return () => document.removeEventListener('pointerdown', away);
-  }, [actionsOpen]);
   // "Notify me when it's ready" (live: the BFF's per-profile watch) — and its Cancel (DELETE /api/notify/:id)
   const notifier = source.notifyWhenReady && source.cancelNotify ? source : null;
   const [notifying, setNotifying] = useState(!!t.user?.notify);
@@ -398,13 +389,10 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
           <Focusable
             className={`btn btn-circle${actionsOpen ? ' on' : ''}`}
             focusKey="TITLE-more-actions"
-            label="More actions: rate, mark watched, share"
+            label="More options: audio, subtitles, watched, share"
             selected={actionsOpen}
             testId="title-actions-more"
-            onEnter={() => {
-              setActionsOpen((o) => !o);
-              setTimeout(() => setFocus('ACTIONS-first'), 30);
-            }}
+            onEnter={() => setActionsOpen((o) => !o)}
           >
             <Icon name="more" size={22} />
           </Focusable>
@@ -420,57 +408,70 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
               onChange={pvSound.setVolume}
             />
           )}
-          {actionsOpen && (
-            <FocusSection focusKey="ACTIONS" className="actions-menu glass" testId="actions-menu" boundary>
-              {resumable && (
-                <Focusable className="season-opt" focusKey="ACTIONS-first" onEnter={() => (setActionsOpen(false), nav(playPath(t, nextEp?.id, { restart: true })))} testId="title-restart">
-                  <span>Play from beginning</span>
-                  <Icon name="restart" size={18} />
-                </Focusable>
-              )}
-              {(['up', 'love', 'down'] as Rating[]).map((r, k) => (
-                <Focusable key={r} focusKey={!resumable && k === 0 ? 'ACTIONS-first' : undefined} className={`season-opt rate${rating === r ? ' on' : ''}`} onEnter={() => rate(r)} selected={rating === r} testId={`rate-${r}`} label={{ down: 'Not for me', up: 'I like this', love: 'Love this!' }[r]}>
+          <TitleMenu open={actionsOpen} onClose={() => setActionsOpen(false)} titleId={t.id} audioCodes={t.audioLangCodes} subtitleCodes={t.subtitleLangCodes}>
+            {resumable && (
+              <Focusable className="tmenu-row" onEnter={() => (setActionsOpen(false), nav(playPath(t, nextEp?.id, { restart: true })))} testId="title-restart">
+                <span>Play from beginning</span>
+                <Icon name="restart" size={20} />
+              </Focusable>
+            )}
+            <Focusable className={`tmenu-row${listed ? ' on' : ''}`} label={listed ? 'Remove from My List' : 'Add to My List'} selected={listed} onEnter={toggleList} testId="menu-mylist">
+              <span>{listed ? 'Remove from My List' : 'Add to My List'}</span>
+              <Icon name={listed ? 'check' : 'plus'} size={20} />
+            </Focusable>
+            {notifier && (notifying || t.availability.state === 'requested' || t.availability.state === 'preparing') && (
+              <Focusable className={`tmenu-row${notifying ? ' on' : ''}`} label={notifying ? 'Cancel notify me' : 'Notify me when it’s ready'} selected={notifying} onEnter={toggleNotify} testId="menu-notify">
+                <span>{notifying ? 'Cancel notify me' : 'Notify me when it’s ready'}</span>
+                <Icon name="bell" size={20} />
+              </Focusable>
+            )}
+            <FocusSection focusKey="TMENU-rate" className="tmenu-rates" row>
+              {(['down', 'up', 'love'] as Rating[]).map((r) => (
+                <Focusable key={r} className={`tmenu-rate${rating === r ? ' on' : ''}`} onEnter={() => rate(r)} selected={rating === r} testId={`rate-${r}`} label={{ down: 'Not for me', up: 'I like this', love: 'Love this!' }[r]}>
+                  <Icon name={r === 'down' ? 'thumbDown' : r === 'up' ? 'thumbUp' : 'love'} size={22} />
                   <span>{{ down: 'Not for me', up: 'I like this', love: 'Love this!' }[r]}</span>
-                  <Icon name={r === 'down' ? 'thumbDown' : r === 'up' ? 'thumbUp' : 'love'} size={18} />
                 </Focusable>
               ))}
-              <Focusable
-                className={`season-opt${watched ? ' on' : ''}`}
-                label={watched ? 'Mark as unwatched' : 'Mark as watched'}
-                selected={watched}
-                testId="title-watched"
-                onEnter={async () => {
-                  try {
-                    await source.markWatched(t, !watched);
-                  } catch (e) {
-                    return failed('mark it')(e);
-                  }
-                  setWatched(!watched);
-                  invalidateTitles();
-                  toast(watched ? 'Marked as unwatched' : 'Marked as watched', 'ok');
-                }}
-              >
-                <span>{watched ? 'Mark as unwatched' : 'Mark as watched'}</span>
-                <Icon name="eye" size={18} />
-              </Focusable>
-              {canDownload && (playable || !!gate.label) && (
-                <Focusable className="season-opt" onEnter={() => (setActionsOpen(false), setDlOpen(true))} {...gate.props} testId="title-download" label="Download to this device">
-                  <span>{gate.label ? 'Download · not out yet' : 'Download'}</span>
-                  <Icon name="download" size={18} />
-                </Focusable>
-              )}
-              <Focusable className="season-opt" onEnter={() => (setActionsOpen(false), share())} testId="title-share" label="Share">
-                <span>Share</span>
-                <Icon name="share" size={18} />
-              </Focusable>
-              {canDrop && (
-                <Focusable className="season-opt danger" onEnter={() => (setActionsOpen(false), setDropAsk(true))} testId="title-remove-nas" label="Remove from the NAS">
-                  <span>Remove from the NAS</span>
-                  <Icon name="close" size={18} />
-                </Focusable>
-              )}
             </FocusSection>
-          )}
+            <Focusable
+              className={`tmenu-row${watched ? ' on' : ''}`}
+              label={watched ? 'Mark as unwatched' : 'Mark as watched'}
+              selected={watched}
+              testId="title-watched"
+              onEnter={async () => {
+                try {
+                  await source.markWatched(t, !watched);
+                } catch (e) {
+                  return failed('mark it')(e);
+                }
+                setWatched(!watched);
+                invalidateTitles();
+                toast(watched ? 'Marked as unwatched' : 'Marked as watched', 'ok');
+              }}
+            >
+              <span>{watched ? 'Mark as unwatched' : 'Mark as watched'}</span>
+              <Icon name="eye" size={20} />
+            </Focusable>
+            {canDownload && (playable || !!gate.label) && (
+              <Focusable className="tmenu-row" onEnter={() => (setActionsOpen(false), setDlOpen(true))} {...gate.props} testId="title-download" label="Download to this device">
+                <span>{gate.label ? 'Download · not out yet' : 'Download'}</span>
+                <Icon name="download" size={20} />
+              </Focusable>
+            )}
+            <Focusable className="tmenu-row" onEnter={() => (setActionsOpen(false), share())} testId="title-share" label="Share">
+              <span>Share</span>
+              <Icon name="share" size={20} />
+            </Focusable>
+            {canDrop && (
+              <Focusable className="tmenu-row danger" onEnter={() => (setActionsOpen(false), setDropAsk(true))} testId="title-remove-nas" label="Remove from the NAS">
+                <span>Remove from the NAS</span>
+                <Icon name="close" size={20} />
+              </Focusable>
+            )}
+            <Focusable className="tmenu-row tmenu-close" onEnter={() => (setActionsOpen(false), setTimeout(() => setFocus('TITLE-more-actions'), 30))} testId="actions-close">
+              <span>Close</span>
+            </Focusable>
+          </TitleMenu>
         </FocusSection>
         {canDownload && <DownloadSheet t={t} open={dlOpen} onClose={() => setDlOpen(false)} season={season} />}
         <Modal open={dropAsk} onClose={() => setDropAsk(false)} title={`Remove ${t.title} from the NAS?`} focusKey="TITLE-REMOVE">
@@ -585,7 +586,6 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
           <Details t={t} profileKids={!!profile?.isKids} />
         </TitleSection>
       </div>
-      <BestQualityExplainer open={bestInfo} onClose={() => setBestInfo(false)} t={t} />
       {ytOpen && trailer?.kind === 'youtube' && <TrailerOverlay ytKey={trailer.key} title={t.title} onClose={() => setYtOpen(false)} />}
       {video && <TrailerOverlay ytKey={video.key} title={`${t.title} · ${video.name}`} onClose={() => setVideo(null)} />}
       <Modal open={sheet} onClose={() => setSheet(false)} title={t.title} focusKey="SHEET" className="about-modal">
@@ -595,43 +595,6 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
             <p className="as-overview">{t.overview}</p>
             {t.cast.length > 0 && <p className="as-cast">Starring {t.cast.slice(0, 8).map((c) => c.name).join(', ')}</p>}
           </section>
-          <section className="as-card" aria-label="Language">
-            <h3 className="sheet-h">Language</h3>
-            <PlaybackPrefs titleId={t.id} audioCodes={t.audioLangCodes} subtitleCodes={t.subtitleLangCodes} />
-          </section>
-          {t.lanes && t.lanes.length > 1 && (
-            <section className="as-card" aria-label="Versions">
-              <h3 className="sheet-h">Versions</h3>
-              <FocusSection focusKey="TITLE-lanes" className="lanes as-lanes" testId="lanes">
-                {t.lanes.map((l) => (
-                  <Focusable
-                    key={l.lane}
-                    as="div"
-                    className={`lane lane-${l.lane}`}
-                    testId={`lane-${l.lane}`}
-                    label={`${l.label}: ${l.video}, ${l.audio}`}
-                    {...gate.props}
-                    onEnter={() => {
-                      if (l.lane === 'best' && l.lossless && !caps.losslessBitstream) (setSheet(false), setBestInfo(true)); // one dialog at a time
-                      else nav(playPath(t, undefined, { lane: l.lane }));
-                    }}
-                  >
-                    <span className="lane-head">
-                      <span className="lane-label">{l.label}</span>
-                      <AvailabilityMark a={l.availability} compact unreleased={t.unreleased} />
-                    </span>
-                    <span className="lane-spec">{l.video}</span>
-                    <span className="lane-spec">{l.audio}</span>
-                    <span className="lane-meta mono">
-                      {[l.container, l.sizeGb ? `${l.sizeGb} GB` : '', l.bitrateMbps ? `~${l.bitrateMbps} Mb/s avg${l.peakMbps ? ` · peaks ${l.peakMbps}` : ''}` : ''].filter(Boolean).join(' · ')}
-                    </span>
-                    {l.lane === 'best' && l.lossless && !caps.losslessBitstream && <span className="lane-note">Lossless audio needs a player like a Shield</span>}
-                    {gate.label && <UnreleasedNote label={gate.label} />}
-                  </Focusable>
-                ))}
-              </FocusSection>
-            </section>
-          )}
           <Focusable className="btn btn-wide as-close" focusKey="SHEET-close" onEnter={() => setSheet(false)}>
             Close
           </Focusable>
@@ -830,69 +793,6 @@ function Facts({ t }: { t: TitleDetail }) {
   );
 }
 
-/** Best quality on a device that can't bitstream lossless audio: explain, offer handoff to a lossless-capable player. */
-function BestQualityExplainer({ open, onClose, t }: { open: boolean; onClose: () => void; t: TitleDetail }) {
-  const { source, toast } = useApp();
-  const nav = useNavigate();
-  const [devices, setDevices] = useState<import('../../../shared/types').RemoteDevice[]>([]);
-  useEffect(() => {
-    if (open) void source.remoteDevices().then(setDevices).catch(() => setDevices([]));
-  }, [open, source]);
-  const shield = devices.find((d) => d.lossless && !d.isSelf);
-  const caps = source.caps();
-  const where = caps.cls === 'tizen' ? 'this TV' : 'this browser';
-  return (
-    <Modal open={open} onClose={onClose} title="Best quality" focusKey="BEST">
-      <div className="explainer" data-testid="best-explainer">
-        <p>
-          Lossless audio (TrueHD Atmos, DTS-HD MA) needs a player like a Shield; on {where} you'll get{' '}
-          <strong>{caps.audio.eac3 ? 'E-AC-3 Atmos' : 'AAC 5.1'}</strong>
-          {caps.audio.eac3 ? ' (the Play-now version already has it)' : ''}.
-        </p>
-        <p className="muted small">
-          {caps.cls === 'tizen'
-            ? 'Samsung TV apps can’t bitstream TrueHD and Samsung has no DTS, so Jellyfin would convert the remux’s audio to E-AC-3 5.1 (no Atmos objects). The 4K picture stays untouched.'
-            : 'Browsers can’t bitstream lossless audio to a receiver, so Jellyfin converts it.'}
-        </p>
-        <div className="menu-list">
-          {shield && (
-            <Focusable
-              className="btn btn-primary btn-wide"
-              focusKey="BEST-send"
-              testId="send-to-shield"
-              onEnter={async () => {
-                try {
-                  await source.handoff(shield.id, t.id, { lane: 'best', startSec: t.user?.positionSec });
-                } catch (e) {
-                  // the sheet stays open: Play here / Play now are still one press away
-                  toast(`Couldn’t send it to ${shield.name} — ${(e as Error).message || 'try again'}`, 'err');
-                  return;
-                }
-                toast(`Playing on ${shield.name}`, 'ok');
-                onClose();
-              }}
-            >
-              <Icon name="share" size={18} /> Send to {shield.name}
-            </Focusable>
-          )}
-          <Focusable className="btn btn-wide" onEnter={() => (onClose(), nav(playPath(t, undefined, { lane: 'best' })))} testId="best-play-here">
-            <Icon name="play" size={18} /> Play here anyway
-          </Focusable>
-          <Focusable className="btn btn-wide" onEnter={() => (onClose(), nav(playPath(t)))}>
-            Play now version (E-AC-3 Atmos)
-          </Focusable>
-        </div>
-      </div>
-      <BestFocus open={open} hasShield={!!shield} />
-    </Modal>
-  );
-}
-
-function BestFocus({ open, hasShield }: { open: boolean; hasShield: boolean }) {
-  useInitialFocus(open ? (hasShield ? 'BEST-send' : 'BEST') : null, [open, hasShield]);
-  return null;
-}
-
 /** "Season 2 ▾": one glass button that opens a menu of seasons (a row of chips ran off the screen for long shows) */
 function SeasonSelect({ seasons, season, setSeason }: { seasons: NonNullable<TitleDetail['seasons']>; season: number; setSeason: (n: number) => void }) {
   const [open, setOpen] = useState(false);
@@ -956,71 +856,6 @@ function SeasonSelect({ seasons, season, setSeason }: { seasons: NonNullable<Tit
           ))}
         </FocusSection>
       )}
-    </div>
-  );
-}
-
-/** Audio language, subtitles and quality for this title only; anything not changed follows the profile's Settings */
-function langLabel(code: string): string {
-  const known = LANGUAGES.find((l) => l.code === code)?.label;
-  if (known) return known;
-  try {
-    return new Intl.DisplayNames(['en'], { type: 'language' }).of(code) ?? code.toUpperCase();
-  } catch {
-    return code.toUpperCase();
-  }
-}
-/** only the languages the file carries (plus the one currently chosen, so it never vanishes); every language when the title's tracks are unknown */
-function langOpts(codes: string[] | undefined, cur: string): { v: string; label: string }[] {
-  if (!codes) return LANGUAGES.map((l) => ({ v: l.code, label: l.label }));
-  const all = [...codes];
-  if (cur !== 'off' && cur !== ORIGINAL_AUDIO && !all.includes(cur)) all.push(cur);
-  return all.sort((a, b) => (a === 'en' ? -1 : b === 'en' ? 1 : langLabel(a).localeCompare(langLabel(b)))).map((c) => ({ v: c, label: langLabel(c) }));
-}
-
-function PlaybackPrefs({ titleId, audioCodes, subtitleCodes }: { titleId: string; audioCodes?: string[]; subtitleCodes?: string[] }) {
-  const { settings, setSettings } = useApp();
-  const eff = effectivePrefs(settings, titleId);
-  const changed = !!settings.titlePrefs?.[titleId];
-  const set = (patch: TitlePrefs) => setSettings(withTitlePref(settings, titleId, patch));
-  // per-title quality is gone from this sheet: Auto + the player's own Quality menu cover it (the profile's cap is in Settings)
-  const rows: { key: 'audioLang' | 'subtitleLang'; label: string; opts: { v: string; label: string }[]; cur: string }[] = [
-    { key: 'audioLang', label: 'Audio', cur: eff.audioLang, opts: [...langOpts(audioCodes, eff.audioLang), { v: ORIGINAL_AUDIO, label: 'Original' }] },
-    { key: 'subtitleLang', label: 'Subtitles', cur: eff.subtitleLang, opts: [{ v: 'off', label: 'Off' }, ...langOpts(subtitleCodes, eff.subtitleLang)] },
-  ];
-  const why =
-    eff.source === 'title'
-      ? 'Just for this title.'
-      : eff.source === 'anime'
-        ? 'Anime plays the way you set it for anime (Settings → Language).'
-        : eff.source === 'foreign'
-          ? 'Original audio with subtitles in your language (Settings → Language).'
-          : 'Your profile’s defaults.';
-  return (
-    <div className="playback-prefs" data-testid="playback-prefs">
-      {rows.map((r) => (
-        <FocusSection key={r.key} focusKey={`TITLE-pref-${r.key}`} className={`quality-chips pref-${r.key}`} row testId={`pref-${r.key}`}>
-          <span className="muted pref-label">{r.label}</span>
-          <span className="pref-chips">
-            {r.opts.map((o) => {
-              const on = r.cur === o.v;
-              return (
-                <Focusable key={o.v} className={`chip${on ? ' on' : ''}`} selected={on} label={`${r.label}: ${o.label}`} onEnter={() => set({ [r.key]: o.v } as TitlePrefs)} testId={`title-${r.key}-${o.v}`}>
-                  {o.label}
-                </Focusable>
-              );
-            })}
-          </span>
-        </FocusSection>
-      ))}
-      <p className="small muted pref-note">
-        {why}{' '}
-        {changed && (
-          <button className="link" onClick={() => setSettings(withoutTitlePref(settings, titleId))} data-testid="pref-reset">
-            Use the default
-          </button>
-        )}
-      </p>
     </div>
   );
 }

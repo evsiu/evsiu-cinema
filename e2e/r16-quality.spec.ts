@@ -35,11 +35,11 @@ test('player Quality button: 720p restarts at the same spot with a lower bitrate
   await expect(page.getByTestId('quality-720p')).toHaveClass(/on/);
 });
 
-test('title page: the More sheet has no per-title Quality chips any more (Auto + the player menu cover it)', async ({ page }) => {
+test('title page: no per-title Quality chips (Auto + the player menu cover it); the "..." menu has the language rows', async ({ page }) => {
   await signIn(page);
   await page.goto('/title/movie/m-meridian');
-  await page.getByTestId('title-more').click();
-  await expect(page.getByTestId('about-sheet')).toBeVisible();
+  await page.getByTestId('title-actions-more').click();
+  await expect(page.getByTestId('actions-menu')).toBeVisible();
   await expect(page.getByTestId('title-quality-auto')).toHaveCount(0);
   await expect(page.getByTestId('title-audioLang-en')).toHaveClass(/on/);
 });
@@ -50,7 +50,7 @@ test('title page: audio / subtitles are per title; the profile defaults stay Eng
   await expect(page.getByTestId('setting-defaultAudioLang')).toContainText('English');
   await expect(page.getByTestId('setting-defaultSubtitleLang')).toContainText('Off');
   await page.goto('/title/movie/m-meridian');
-  await page.getByTestId('title-more').click();
+  await page.getByTestId('title-actions-more').click();
   await expect(page.getByTestId('title-audioLang-en')).toHaveClass(/on/);
   await expect(page.getByTestId('title-subtitleLang-off')).toHaveClass(/on/);
   await page.getByTestId('title-audioLang-es').click();
@@ -59,11 +59,11 @@ test('title page: audio / subtitles are per title; the profile defaults stay Eng
   await expect(page.getByTestId('pref-reset')).toBeVisible();
   // another title is untouched
   await page.goto('/title/movie/m-glasshouse');
-  await page.getByTestId('title-more').click();
+  await page.getByTestId('title-actions-more').click();
   await expect(page.getByTestId('title-audioLang-en')).toHaveClass(/on/);
   // the choice survives a reload, and the player starts with it: Spanish audio, English subtitles on
   await page.goto('/title/movie/m-meridian');
-  await page.getByTestId('title-more').click();
+  await page.getByTestId('title-actions-more').click();
   await expect(page.getByTestId('title-audioLang-es')).toHaveClass(/on/);
   await page.getByTestId('pref-reset').click();
   await expect(page.getByTestId('title-audioLang-en')).toHaveClass(/on/);
@@ -76,14 +76,14 @@ test('profile default language is per profile: changing Audio language in Settin
   await page.getByTestId('setting-defaultAudioLang').click(); // English → Spanish
   await expect(page.getByTestId('setting-defaultAudioLang')).toContainText('Spanish');
   await page.goto('/title/movie/m-meridian');
-  await page.getByTestId('title-more').click();
+  await page.getByTestId('title-actions-more').click();
   await expect(page.getByTestId('title-audioLang-es')).toHaveClass(/on/);
 });
 
 test('language rules: an anime defaults to Japanese audio + English subtitles; English on that title is its own choice', async ({ page }) => {
   await signIn(page);
   await page.goto('/title/movie/m-wren'); // the demo's anime-style title (Japanese, animation)
-  await page.getByTestId('title-more').click();
+  await page.getByTestId('title-actions-more').click();
   await expect(page.getByTestId('title-audioLang-ja')).toHaveClass(/on/);
   await expect(page.getByTestId('title-subtitleLang-en')).toHaveClass(/on/);
   await expect(page.getByTestId('playback-prefs')).toContainText('anime');
@@ -94,6 +94,6 @@ test('language rules: an anime defaults to Japanese audio + English subtitles; E
   await expect(page.getByTestId('title-audioLang-ja')).toHaveClass(/on/);
   // an ordinary English title is untouched
   await page.goto('/title/movie/m-meridian');
-  await page.getByTestId('title-more').click();
+  await page.getByTestId('title-actions-more').click();
   await expect(page.getByTestId('title-audioLang-en')).toHaveClass(/on/);
 });

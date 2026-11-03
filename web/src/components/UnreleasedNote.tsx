@@ -1,5 +1,5 @@
 // "Not released yet": the one place the web turns TitleSummary.unreleased / Episode.unreleased (shared/release-gate.ts, set by the BFF)
-// into UI. Play / Get / Download / quality-lane controls of an unreleased title are greyed (Focusable `unavailable`: still focusable
+// into UI. Play / Get / Download controls (never the + My List button) of an unreleased title are greyed (Focusable `unavailable`: still focusable
 // and readable on a TV, aria-disabled, never runs its action), with this note beside them and a toast on press: never a silent no-op.
 // Plain flex / opacity only (Chromium 85 / Fire TV).
 import { useMemo } from 'react';

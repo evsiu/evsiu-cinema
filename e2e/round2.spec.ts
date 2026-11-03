@@ -27,25 +27,24 @@ const remoteLog = (page: Page) => page.evaluate(() => ((window as unknown as { _
 
 test.describe.configure({ mode: 'serial' });
 
-test('title page: Play now / Best quality lanes with sizes; Best on a non-lossless device explains and hands off to the Shield', async ({ page }) => {
+test('title page: no Versions / quality lanes anywhere (the app picks the best itself); the "..." menu carries audio + subtitles instead', async ({ page }) => {
   await signIn(page);
   await page.goto('/title/movie/m-meridian');
-  await expect(page.getByTestId('lanes')).toHaveCount(0); // the page itself stays clean: one Play button; versions live in More
+  await expect(page.getByTestId('lanes')).toHaveCount(0);
   await page.getByTestId('title-more').click();
-  const lanes = page.getByTestId('lanes');
-  await expect(lanes).toBeVisible();
-  await expect(page.getByTestId('lane-now')).toContainText('Play now');
-  await expect(page.getByTestId('lane-now')).toContainText(/GB/);
-  await expect(page.getByTestId('lane-best')).toContainText(/TrueHD|DTS/);
-  await expect(page.getByTestId('lane-best')).toContainText('Lossless audio needs a player like a Shield');
-  await shot(page, '20-title-lanes-1080');
-  await page.getByTestId('lane-best').click();
-  const ex = page.getByTestId('best-explainer');
-  await expect(ex).toContainText('Lossless audio');
-  await expect(ex).toContainText(/you'll get/);
-  await shot(page, '21-best-explainer-1080');
-  await page.getByTestId('send-to-shield').click();
-  await expect.poll(() => remoteLog(page)).toContainEqual(expect.stringMatching(/^dev-shield:handoff:m-meridian@\d+:best$/));
+  await expect(page.getByTestId('about-sheet')).toBeVisible();
+  await expect(page.getByTestId('lanes')).toHaveCount(0);
+  await expect(page.getByTestId('lane-now')).toHaveCount(0);
+  await expect(page.getByTestId('lane-best')).toHaveCount(0);
+  await expect(page.getByTestId('about-sheet')).not.toContainText('Versions');
+  await page.keyboard.press('Escape');
+  await page.getByTestId('title-actions-more').click();
+  await expect(page.getByTestId('actions-menu')).toBeVisible();
+  await expect(page.getByTestId('actions-menu')).toContainText('Audio language');
+  await expect(page.getByTestId('actions-menu')).not.toContainText(/Best quality|Play now|Versions/);
+  await shot(page, '20-title-menu-1080');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('actions-menu')).toHaveCount(0);
   // collection link
   await page.getByTestId('collection-link').click();
   await expect(page.getByTestId('collection-page')).toContainText('Meridian Cycle');
