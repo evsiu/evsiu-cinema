@@ -28,6 +28,47 @@ export interface AVPlayApi {
   setSpeed?(speed: number): void;
   setStreamingProperty?(key: string, value: string): void;
   setListener(l: AVPlayListener): void;
+  /** every audio / video / text track of the stream: `extra_info` is a JSON string ({"language":"eng","channels":"6","fourCC":"EAC3",...}) */
+  getTotalTrackInfo?(): AVPlayTrackInfo[];
+  /** switch the audio (or text) track in place, without re-opening the stream */
+  setSelectTrack?(type: 'AUDIO' | 'TEXT', index: number): void;
+}
+
+export interface AVPlayTrackInfo { index: number; type: 'VIDEO' | 'AUDIO' | 'TEXT' | string; extra_info?: string }
+export interface AvAudioTrack { /** AVPlay's own track index (what setSelectTrack takes) */ index: number; /** ISO 639-2, lower-case, '' when the stream does not say */ lang: string; channels: number; codec: string }
+export interface AudioWish { /** wanted language, any of 'en' / 'eng' / 'English-ish' codes lang3() understands */ lang?: string; /** the track's position among the title's audio tracks (tie-break when several share a language) */ ordinal?: number }
+
+const L3: Record<string, string> = { en: 'eng', es: 'spa', fr: 'fre', de: 'ger', it: 'ita', ja: 'jpn', ko: 'kor', zh: 'chi', pt: 'por', fra: 'fre', deu: 'ger', zho: 'chi' };
+/** ISO 639-1/-2 (B or T) → the 639-2/B code AVPlay and Jellyfin both use, lower-case; '' for unknown / undetermined */
+export function langCode(l?: string): string {
+  const x = (l ?? '').trim().toLowerCase().slice(0, 3);
+  if (!x || x === 'und' || x === 'unk') return '';
+  return L3[x] ?? x;
+}
+
+/** AVPlay's track list → its audio tracks (language, channels, codec read from the JSON in `extra_info`) */
+export function parseAudioTracks(info: readonly AVPlayTrackInfo[] | undefined): AvAudioTrack[] {
+  const out: AvAudioTrack[] = [];
+  for (const t of info ?? []) {
+    if (t.type !== 'AUDIO') continue;
+    let x: { language?: string; channels?: string | number; fourCC?: string; codec?: string } = {};
+    try { x = JSON.parse(t.extra_info ?? '{}') as typeof x; } catch { /* not JSON: language unknown */ }
+    out.push({ index: t.index, lang: langCode(x.language), channels: Number(x.channels) || 0, codec: String(x.fourCC ?? x.codec ?? '') });
+  }
+  return out;
+}
+
+/**
+ * Which of AVPlay's audio tracks to select for a wish: the one at the same position when it speaks the wanted language (several tracks
+ * can share one), else the first in that language, else (no language wanted / none matches) nothing: the stream's own default stays.
+ */
+export function pickAvAudio(tracks: readonly AvAudioTrack[], wish: AudioWish): AvAudioTrack | null {
+  if (tracks.length < 1) return null;
+  const want = langCode(wish.lang);
+  const at = wish.ordinal !== undefined ? tracks[wish.ordinal] : undefined;
+  if (!want) return at ?? null; // language unknown for the wanted track: trust the position
+  if (at && (at.lang === want || at.lang === '')) return at;
+  return tracks.find((t) => t.lang === want) ?? null;
 }
 
 export interface AVPlayListener {
@@ -94,6 +135,8 @@ export class AvPlayElement extends EventTarget {
   private rate = 1;
   private url = '';
   private resize = () => this.place();
+  private wish: AudioWish | null = null;
+  private chosen: number | null = null;
 
   constructor(private readonly host: HTMLElement) {
     super();
@@ -161,6 +204,7 @@ export class AvPlayElement extends EventTarget {
       () => {
         this.prepared = true;
         this.dur = this.av.getDuration() / 1000;
+        if (this.wish) this.selectAudio(this.wish); // start on the language the title asked for, not the file's first track
         this.fire('loadedmetadata');
         this.fire('durationchange');
         if (this.t > 0) this.av.seekTo(Math.round(this.t * 1000));
@@ -171,6 +215,36 @@ export class AvPlayElement extends EventTarget {
         this.fire('error');
       },
     );
+  }
+
+  /** the language to start on (applied once the stream is prepared); the player sets it before `src` */
+  preferAudio(w: AudioWish): void {
+    this.wish = w;
+    if (this.prepared) this.selectAudio(w);
+  }
+
+  /** the stream's audio tracks (empty before prepare / when AVPlay cannot list them) */
+  audioTracks(): AvAudioTrack[] {
+    try { return parseAudioTracks(this.av.getTotalTrackInfo?.()); } catch { return []; }
+  }
+
+  /** switch audio in place; false when this stream cannot (one track, no such language, API missing): the caller then restarts the stream */
+  selectAudio(w: AudioWish): boolean {
+    this.wish = w;
+    if (!this.prepared || !this.av.setSelectTrack) return false;
+    const tracks = this.audioTracks();
+    if (tracks.length < 2) return false;
+    const t = pickAvAudio(tracks, w);
+    if (!t) return false;
+    if (this.chosen === t.index) return true;
+    try {
+      this.av.setSelectTrack('AUDIO', t.index);
+      this.chosen = t.index;
+      this.fire('audiotrackchange');
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   get currentTime(): number {

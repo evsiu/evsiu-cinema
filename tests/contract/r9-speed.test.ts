@@ -7,7 +7,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { HomeData, TitleDetail } from '../../shared/types';
 import { buildApp } from '../../server/src/app';
 import type { LiveCatalog } from '../../server/src/catalog';
@@ -23,6 +23,16 @@ process.env.NODE_ENV = 'test';
 type Fakes = Awaited<ReturnType<typeof startFakes>>;
 const H = (s: string, extra: Record<string, string> = {}) => ({ 'x-evsiu-session': s, ...extra });
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** how late timers fire on this machine right now (ms): wall-clock budgets below are widened by it, so a busy CPU is not a failing test while a real stall still is */
+async function loopLag(): Promise<number> {
+  let worst = 0;
+  for (let i = 0; i < 12; i++) {
+    const t = Date.now();
+    await wait(5);
+    worst = Math.max(worst, Date.now() - t - 5);
+  }
+  return worst;
+}
 
 async function stack(o: { env?: Record<string, string>; fakes?: Parameters<typeof startFakes>[0]; cache?: string } = {}) {
   const prev: Record<string, string | undefined> = {};
@@ -84,7 +94,8 @@ describe('Home snapshots, precompute and invalidation', () => {
   it('a play that stops rebuilds Home at once (Up Next moves), after Jellyfin got the stop', async () => {
     const n = s.fakes.calls.length;
     await s.app.inject({ method: 'POST', url: '/api/playback/report', headers: H(sid), payload: { itemId: IDS.meridian, mediaSourceId: IDS.meridian, playSessionId: 'ps-x', positionSec: 60, event: 'stop' } });
-    await wait(50);
+    // the rebuild starts after the stop is forwarded: wait for it (bounded), not a fixed 50 ms
+    await vi.waitFor(() => expect(since(s.fakes, n).some((c) => c.path === '/UserItems/Resume')).toBe(true), { timeout: 10_000, interval: 10 });
     const cs = since(s.fakes, n);
     const stop = cs.findIndex((c) => c.path === '/Sessions/Playing/Stopped');
     const resume = cs.findIndex((c) => c.path === '/UserItems/Resume');
@@ -134,24 +145,25 @@ describe('a slow or hanging Seerr never blocks Home', () => {
 
   it('cold Home with Seerr hanging answers within the budget with the Jellyfin rows, marked partial', async () => {
     hang = true;
+    const lag = await loopLag();
     const t0 = Date.now();
     const sid = await s.login();
-    expect(Date.now() - t0).toBeLessThan(1500); // sign-in doesn't wait for the Seerr user lookup
+    expect(Date.now() - t0).toBeLessThan(1500 + lag * 5); // sign-in doesn't wait for the Seerr user lookup (the gate hangs for 5 s)
     const t1 = Date.now();
     const r = await s.app.inject({ method: 'GET', url: '/api/home', headers: H(sid) });
-    expect(Date.now() - t1).toBeLessThan(1500);
+    expect(Date.now() - t1).toBeLessThan(1500 + lag * 5);
     expect(r.statusCode).toBe(200);
     expect(r.headers['x-evsiu-partial']).toBe('1');
     expect((r.json() as HomeData).rows.map((x) => x.id)).toContain('upnext');
   });
 
   it('repeated timeouts open the circuit: Seerr calls then fail at once', async () => {
-    await wait(900);
     const b = s.catalog.seerr!.breaker;
-    expect(b.state).toBe('open');
+    await vi.waitFor(() => expect(b.state).toBe('open'), { timeout: 15_000, interval: 25 }); // three 700 ms timeouts, however long a busy machine takes
+    const lag = await loopLag();
     const t0 = Date.now();
     await expect(s.catalog.seerr!.trending()).rejects.toThrow(/circuit open/);
-    expect(Date.now() - t0).toBeLessThan(50);
+    expect(Date.now() - t0).toBeLessThan(50 + lag * 4); // at once: far below the 700 ms a real call would wait
   });
 
   it('once Seerr is back (half-open trial succeeds), Home fills in completely', async () => {

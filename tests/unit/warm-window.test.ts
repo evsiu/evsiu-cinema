@@ -2,7 +2,7 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Warmer, warmConfigFromEnv } from '../../server/src/warm';
 
 const root = mkdtempSync(join(tmpdir(), 'evsiu-win-'));
@@ -64,9 +64,11 @@ describe('Warmer.prefetchWindow', () => {
   it('only one window at a time', async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
-    const w = new Warmer(cfg, { read: async (_p, _o, len) => { await gate; return len; } });
+    let entered = false;
+    const w = new Warmer(cfg, { read: async (_p, _o, len) => { entered = true; await gate; return len; } });
     const first = w.prefetchWindow(file, { sizeBytes: SIZE, durationSec: DUR, resumeSec: 1000, avgMbps: 20 });
-    await new Promise((r) => setTimeout(r, 20));
+    // wait until the first window is really reading (event-driven; a fixed 20 ms sleep was shorter than a loaded machine's hiccup)
+    await vi.waitFor(() => expect(entered).toBe(true), { timeout: 5000, interval: 5 });
     expect(await w.prefetchWindow(file, { sizeBytes: SIZE, durationSec: DUR, resumeSec: 5000, avgMbps: 20 })).toBe(0);
     release();
     expect(await first).toBeGreaterThan(0);

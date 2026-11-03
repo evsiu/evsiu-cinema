@@ -47,7 +47,7 @@ Scope: `shared/ad-breaks.ts`, `web/src/player/Player.tsx` (ads section), `web/sr
    next). `AdBreak` now gives up after three consecutive failures. (Not unit-tested: component behaviour; covered by tsc/lint only.)
 
 ### Open (not fixed; need a design decision or real stream data)
-1. **SCTE-35 `pts_time` / `pts_adjustment` are ignored.** `AdTracker` puts the break at the segment that *contains the message*.
+1. **(FIXED, see section 5)** ~~SCTE-35 `pts_time` / `pts_adjustment` are ignored.~~ `AdTracker` puts the break at the segment that *contains the message*.
    Cue messages normally precede the splice point by several seconds, so the ad cover can start 1-2 segments early and show less of the
    content than intended. Fix needs the segment's PTS (from the TS PES header) compared to `pts_time + pts_adjustment`.
 2. **Whole-segment granularity at the end.** With a announced length, the break ends when `left <= 0.5` at a segment boundary, so with
@@ -68,3 +68,28 @@ Scope: `shared/ad-breaks.ts`, `web/src/player/Player.tsx` (ads section), `web/sr
    with slow origins.
 9. **`ads=1` playlist rewrite and the player's `FRAG_CHANGED` cover both depend on hls.js**; Safari's native player never covers
    channel breaks (documented in `hls.ts`).
+
+## 5. Splice-accurate timing (SCTE-35 PTS)
+
+Design, end to end:
+
+1. **Parse** (`server/src/scte35.ts`): `parseSpliceInfo` now returns `ptsSec` = `splice_time().pts_time + pts_adjustment` (33-bit,
+   90 kHz, seconds) for splice_insert (program splice, not immediate) and time_signal (the descriptor events share the command's
+   time). Immediate splices have no `ptsSec`. `segmentStartPts(ts)` reads the PTS of the first video PES (any PES as fallback) of a
+   segment: that is the clock `pts_time` is on. `ptsDelta` compares two values across the 33-bit wrap.
+2. **Place** (`server/src/adtrack.ts`, `placeEvent`): an event goes to the segment whose first-picture PTS is the last one <= the
+   splice PTS, with the offset into it. A splice beyond the last visible segment covers nothing yet (it is applied when the playlist
+   grows). With no timestamps (no PES PTS readable) it falls back to the segment carrying the message, as before.
+3. **Announced length** counts from the splice (`left = duration + offset`), not from the start of the segment.
+4. **Expose**: the relay already passes `EXT-X-CUE-OUT/IN`, `EXT-X-DATERANGE` and `EXT-OATCLS-SCTE35` through untouched (it only
+   rewrites URI lines) and skips tracking when they are present. For TS-only SCTE-35 it tags segments
+   `#EXT-X-EVSIU-AD[:OFFSET=<s>][,END=<s>]`; OFFSET = the splice lies that many seconds into this (first ad) segment, END = the break
+   ends that many seconds into this (last) segment. Plain `#EXT-X-EVSIU-AD` (no PTS available) is unchanged.
+5. **Client** (`web/src/player/ads.ts` `cueFromTags`, `Player.tsx` `onCue`): `startOffset` (relay OFFSET, or a DATERANGE
+   `START-DATE` minus the segment's `PROGRAM-DATE-TIME`) delays the cover start by that long after the segment starts playing;
+   `endOffset` ends it inside the last segment. No offsets -> exactly the previous behaviour (cover at segment edge); no cues at all
+   -> clock break as before.
+
+Remaining limits: end of an announced-length break is still rounded to a segment edge when no `in` event carries a PTS; fragmented
+MP4 (`EXT-X-MAP`) SCTE-35 (emsg) is not read; `FRAG_CHANGED` is the playhead's segment, so a hidden-tab throttled timer can start the
+cover late.

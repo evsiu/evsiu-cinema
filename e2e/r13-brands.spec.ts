@@ -119,17 +119,21 @@ test('Kids: only the family houses on the shelf; a grown-up brand page says it i
 test('D-pad: Right walks the shelf, Enter opens the tile, Back returns to Home', async ({ page }) => {
   await signIn(page);
   await page.goto('/?date=2026-10-20');
-  // the remote: Down from the hero's buttons lands on the shelf's first card (the season)
-  for (let i = 0; i < 4 && !(await page.getByTestId('brand-tile-season').getAttribute('data-focused')); i++) {
+  // the remote: Down from the hero's buttons lands on the shelf's first card (the season). Each press waits for focus to actually move
+  // (event-driven) instead of sleeping a fixed time that a loaded machine can overrun.
+  const focusedTile = () => page.locator('[data-testid^="brand-tile-"][data-focused="true"]').first().getAttribute('data-testid', { timeout: 500 }).catch(() => null);
+  for (let i = 0; i < 4 && (await focusedTile()) !== 'brand-tile-season'; i++) {
+    const before = await page.evaluate(() => (window as unknown as { __evsiuNav?: { getCurrentFocusKey(): string } }).__evsiuNav?.getCurrentFocusKey());
     await page.keyboard.press('ArrowDown');
-    await page.waitForTimeout(250);
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __evsiuNav?: { getCurrentFocusKey(): string } }).__evsiuNav?.getCurrentFocusKey()), { timeout: 3000 }).not.toBe(before).catch(() => undefined); // a press that raced the page's first focus is simply pressed again
   }
   await expect(page.getByTestId('brand-tile-season')).toHaveAttribute('data-focused', 'true');
   // season-wide card, then the holiday cards, then the houses
   for (let i = 0; i < 6; i++) {
+    const before = await page.evaluate(() => (window as unknown as { __evsiuNav?: { getCurrentFocusKey(): string } }).__evsiuNav?.getCurrentFocusKey());
     await page.keyboard.press('ArrowRight');
-    await page.waitForTimeout(150);
-    if (!/brand-tile-season/.test((await page.locator('[data-testid^="brand-tile-"][data-focused="true"]').getAttribute('data-testid')) ?? '')) break;
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __evsiuNav?: { getCurrentFocusKey(): string } }).__evsiuNav?.getCurrentFocusKey()), { timeout: 3000 }).not.toBe(before).catch(() => undefined);
+    if (!/brand-tile-season/.test((await focusedTile()) ?? '')) break;
   }
   await expect(page.locator('[data-testid^="brand-tile-"][data-focused="true"]')).toHaveAttribute('data-testid', 'brand-tile-disney');
   await page.keyboard.press('ArrowRight');

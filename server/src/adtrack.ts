@@ -2,14 +2,36 @@
 // (a PMT stream of type 0x86). Segments are read once each (they are cached for playback anyway); the break's state is followed
 // across the playlist window and the ad segments are tagged `#EXT-X-EVSIU-AD`, exactly like Pluto-style stitched ads.
 import { HAS_MARKERS, playlistSegments, tagSegments } from './livehls';
-import { scte35Events, scte35Pids, type SpliceEvent } from './scte35';
+import { ptsDelta, scte35Events, scte35Pids, segmentStartPts, type SpliceEvent } from './scte35';
 
 interface St { ad: boolean; left?: number }
+/** what is known of one segment: its SCTE-35 events and the PTS of its first picture */
+interface Seg { events: SpliceEvent[]; pts?: number }
 const PROBE_TTL = 20 * 60_000;
+
+/** where an event lands: the segment holding the splice point (by PTS when both are known, else the segment carrying the message) and how far into it */
+export function placeEvent(e: SpliceEvent, own: number, segs: readonly { dur: number; pts?: number }[]): { idx: number; offset: number } | null {
+  if (e.ptsSec === undefined) return { idx: own, offset: 0 };
+  let hit = -1;
+  let off = 0;
+  for (let j = own; j < segs.length; j++) {
+    const p = segs[j]!.pts;
+    if (p === undefined) continue;
+    const d = ptsDelta(p, e.ptsSec);
+    if (d < -0.05) break; // this segment starts after the splice: the previous one holds it
+    hit = j;
+    off = Math.max(0, d);
+  }
+  if (hit < 0) return { idx: own, offset: 0 }; // no timestamps to go by: the segment with the message (the old behaviour)
+  // the splice is past the end of the last segment we can see: it has not arrived yet, so nothing is covered yet
+  if (hit === segs.length - 1 && off > segs[hit]!.dur + 0.5) return null;
+  if (hit < segs.length - 1 && segs[hit + 1]!.pts === undefined && off > segs[hit]!.dur + 0.5) return null; // an unread segment follows
+  return { idx: hit, offset: Math.min(off, segs[hit]!.dur) };
+}
 
 export class AdTracker {
   private probes = new Map<string, { scte: boolean; at: number }>();
-  private events = new Map<string, SpliceEvent[]>();
+  private info = new Map<string, Seg>();
   private enter = new Map<string, St>();
   constructor(private getSeg: (url: string) => Promise<Uint8Array | null>, private now: () => number = Date.now) {}
 
@@ -27,30 +49,51 @@ export class AdTracker {
     }
     if (!pr.scte) return text;
     // read the segments not seen yet (a few at a time, within the budget; unread ones are retried on the next poll)
-    const todo = segs.filter((s) => !this.events.has(s.url));
+    const todo = segs.filter((s) => !this.info.has(s.url));
     const deadline = this.now() + budgetMs;
     let i = 0;
     await Promise.all(Array.from({ length: Math.min(4, todo.length) }, async () => {
       while (i < todo.length && this.now() < deadline) {
         const s = todo[i++]!;
         const b = await this.getSeg(s.url).catch(() => null);
-        if (b) this.events.set(s.url, scte35Events(b));
+        if (b) { const pts = segmentStartPts(b); this.info.set(s.url, { events: scte35Events(b), ...(pts !== undefined ? { pts } : {}) }); }
       }
     }));
+    // place every event: in the segment its PTS falls in (the cue message normally travels a few seconds ahead of the splice)
+    const sp = segs.map((s) => ({ dur: s.dur, pts: this.info.get(s.url)?.pts }));
+    const at: { kind: 'out' | 'in'; dur?: number; offset: number; pts: number }[][] = segs.map(() => []);
+    segs.forEach((s, k) => {
+      for (const e of this.info.get(s.url)?.events ?? []) {
+        const pl = placeEvent(e, k, sp);
+        if (pl) at[pl.idx]!.push({ kind: e.kind, ...(e.durationSec ? { dur: e.durationSec } : {}), offset: pl.offset, pts: e.ptsSec ?? 0 });
+      }
+    });
     // follow the break across the window
     let st: St = { ...(this.enter.get(segs[0]!.url) ?? { ad: false }) };
-    const ad: boolean[] = [];
+    const tags: (boolean | string)[] = [];
     segs.forEach((s, k) => {
       if (k > 0 && st.left !== undefined) {
         st.left -= segs[k - 1]!.dur;
         if (st.left <= 0.5) st = { ad: false };
       }
       this.enter.set(s.url, { ...st });
-      for (const e of this.events.get(s.url) ?? []) st = e.kind === 'out' ? { ad: true, ...(e.durationSec ? { left: e.durationSec } : {}) } : { ad: false };
-      ad.push(st.ad);
+      const wasAd = st.ad;
+      let offset: number | undefined;
+      let end: number | undefined;
+      for (const e of at[k]!.sort((a, b) => a.offset - b.offset)) {
+        if (e.kind === 'out') { st = { ad: true, ...(e.dur ? { left: e.dur + e.offset } : {}) }; if (!wasAd && e.offset > 0.05) offset = e.offset; end = undefined; }
+        else { if (st.ad) end = e.offset; st = { ad: false }; }
+      }
+      const attrs: string[] = [];
+      if (offset !== undefined) attrs.push(`OFFSET=${offset.toFixed(3)}`);
+      if (st.ad || wasAd || offset !== undefined) {
+        if (!st.ad && end !== undefined && end > 0.05) attrs.push(`END=${end.toFixed(3)}`);
+      }
+      // a segment holding only the tail of a break (the in at some offset) is still an ad segment for that long
+      tags.push(st.ad || (wasAd && end !== undefined && end > 0.05) || (offset !== undefined && end !== undefined) ? attrs.join(',') || true : false);
     });
-    while (this.events.size > 600) this.events.delete(this.events.keys().next().value as string);
+    while (this.info.size > 600) this.info.delete(this.info.keys().next().value as string);
     while (this.enter.size > 600) this.enter.delete(this.enter.keys().next().value as string);
-    return ad.some(Boolean) ? tagSegments(text, base, (_abs, idx) => ad[idx] === true) : text;
+    return tags.some(Boolean) ? tagSegments(text, base, (_abs, idx) => tags[idx] ?? false) : text;
   }
 }

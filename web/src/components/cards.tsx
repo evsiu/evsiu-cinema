@@ -11,7 +11,8 @@ import { tileDwell, tilePointerLeave } from './Preview';
 import { useNavigate } from 'react-router-dom';
 import { remainingLabel } from '../../../shared/resume';
 import type { Episode, Genre, ImageRef, Row, RowItem, TitleSummary } from '../../../shared/types';
-import { proc, typeStyleFor } from '../art/procedural';
+import { imageUrl, proc, typeStyleFor } from '../art/procedural';
+import { registerRow } from '../art/rowPrefetch';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { Icon } from './Icon';
 import { Art, AvailabilityMark, EmptyState, Modal, ProgressBar } from './ui';
@@ -336,6 +337,17 @@ export function RowView({ row, index, onChanged }: { row: Row; index: number; on
     return () => (io.disconnect(), clearTimeout(drop));
   }, []);
   const total = row.items.length + (row.genres?.length ?? 0);
+  // the next-row prefetch (art/rowPrefetch.ts) reads this row's pictures while its cards are not mounted yet
+  const nearRef = useRef(near);
+  nearRef.current = near;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    return registerRow(el, {
+      mounted: () => nearRef.current,
+      urls: () => row.items.map((it) => imageUrl(row.layout === 'poster' || row.layout === 'top10' ? it.title.poster : row.layout === 'episode' ? it.episode?.still : (it.episode?.still ?? it.title.backdrop))).filter((u): u is string => !!u),
+    });
+  }, [row]);
   // grow in chunks so moving right re-renders the row once every few cards, not on every press
   // the mount itself is deferred to idle time (there are always ≥ CARD_AHEAD cards mounted ahead of focus), so a key
   // press never pays for mounting new cards
