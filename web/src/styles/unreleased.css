@@ -66,3 +66,7 @@ html.layout-tv .coming-badge {
 .title-actions .btn-capsule + .unreleased-note {
   max-width: 22rem;
 }
+/* Fire TV: Play / + / info stay on one row; the reason beside Play shrinks instead of pushing the buttons down */
+html.layout-tv .hero-actions,
+html.layout-tv .title-actions { flex-wrap: nowrap; }
+html.layout-tv .title-actions .unreleased-note { min-width: 0; max-width: 16rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

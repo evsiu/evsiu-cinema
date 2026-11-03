@@ -358,7 +358,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
             }}
           >
             <span className="play-main">
-              <Icon name="play" size={22} /> {playLabel}
+              {gate.label ? 'Not available' : (<><Icon name="play" size={22} /> {playLabel}</>)}
             </span>
             {resumable ? (
               <span className="play-progress">

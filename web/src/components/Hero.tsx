@@ -14,7 +14,7 @@ import { Focusable, FocusSection, getCurrentFocusKey, setFocus } from '../nav/sp
 import { playPath, titlePath } from './cards';
 import { Icon } from './Icon';
 import { Art, AvailabilityMark } from './ui';
-import { gateLabel, gateProps, UnreleasedNote } from './UnreleasedNote';
+import { gateLabel, gateProps } from './UnreleasedNote';
 import { HERO_DELAY_MS, HERO_RETURN_MS, prefetchPreview, previewsAllowed, TrailerPreview, usePreviewSound } from './Preview';
 import { VolumeControl } from './Volume';
 
@@ -316,9 +316,8 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
         {t.overview && <p className="hero-overview">{t.overview}</p>}
         <div className="hero-actions">
           <Focusable className="btn btn-capsule" focusKey={`${focusKey}-play`} onEnter={() => nav(playPath(t))} {...gate.props} onFocused={startPreviewTimer} onArrow={upToTabs} testId="hero-play">
-            <Icon name="play" size={22} /> {playLabel}
+            {gate.label ? 'Not available' : (<><Icon name="play" size={22} /> {playLabel}</>)}
           </Focusable>
-          <UnreleasedNote label={gate.label} testId="hero-unreleased" />
           <Focusable
             className="btn btn-circle"
             focusKey={`${focusKey}-list`}
