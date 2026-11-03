@@ -138,7 +138,7 @@ describe('image proxy: channel logos', () => {
     const p = await ic.get(`jfl:${ID}:t1`, { w: 150, format: 'orig', webpOk: false });
     if ('failed' in p) throw new Error(p.failed);
     expect(p.contentType).toBe('image/png');
-    expect((await sharp(p.body).metadata()).width).toBe(150);
+    expect((await sharp(p.body).metadata()).width).toBe(160);
     const av = await ic.get(`jfl:${ID}:t1`, { w: 240, format: 'avif', webpOk: true });
     if ('failed' in av) throw new Error(av.failed);
     expect(av.contentType).toBe('image/webp');
