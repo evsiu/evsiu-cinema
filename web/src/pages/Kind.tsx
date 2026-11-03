@@ -58,10 +58,7 @@ export function KindPage({ kind }: { kind: TitleKind }) {
         <Focusable className="seg" onEnter={() => nav(`/browse?kind=${kind}`)} testId="browse-all" label={`Browse all ${label.toLowerCase()}`}>
           <Icon name="grid" size={18} /> <span className="seg-label">Browse all {label.toLowerCase()}</span>
         </Focusable>
-        <Focusable className="seg" onEnter={() => nav(`/browse?kind=${kind}&is4k=1`)} label="Only 4K" testId={`kind-${kind}-4k`}>
-          4K
-        </Focusable>
-        <Focusable className="seg" onEnter={() => nav(`/browse?kind=${kind}&language=any`)} testId={`kind-${kind}-language`} label="Filter by language">
+        <Focusable className="seg" onEnter={() => nav(`/browse?kind=${kind}&pick=language`)} testId={`kind-${kind}-language`} label="Filter by language">
           <Icon name="filter" size={18} /> <span className="seg-label">Language</span>
         </Focusable>
         <PageFind value={find} onChange={setFind} placeholder={kind === 'movie' ? 'Search movies' : 'Search TV shows'} focusKey={`KIND-${kind}-find`} testId={`kind-${kind}-find`} scope={noMatches ? (kind === 'movie' ? 'movie' : 'show') : undefined} />

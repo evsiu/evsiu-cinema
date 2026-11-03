@@ -80,3 +80,20 @@ html.glass-lite .seasonal-backdrop .mote {
 html.glass-lite .sk { background: rgba(255, 255, 255, 0.08); }
 /* big blurs are re-rasterised whenever anything under them changes */
 html.glass-lite .prepare-halo { filter: none; opacity: 0.5; }
+
+/* Browse-all grid (windowed: components/VirtualGrid.tsx). Rows are one fixed height, only the rows near the screen exist. On the
+   low-power WebView (layout-tv / glass-lite) a card costs: no standing compositor layer (will-change only while it has the focus),
+   no sheen / edge / shadow pieces until focused, style + layout contained so a focus move never re-lays out the other cards. */
+.vgrid .poster-card { contain: layout style; }
+.vgrid .card-meta { overflow: hidden; }
+html.layout-tv .vgrid .fx-lift,
+html.glass-lite .vgrid .fx-lift { will-change: auto; }
+html.layout-tv .vgrid .fx.is-focused .fx-lift,
+html.glass-lite .vgrid .fx.is-focused .fx-lift { will-change: transform; }
+html.layout-tv .vgrid .fx:not(.is-focused) .fx-sheen,
+html.layout-tv .vgrid .fx:not(.is-focused) .fx-edge,
+html.layout-tv .vgrid .fx:not(.is-focused) .fx-shadow,
+html.glass-lite .vgrid .fx:not(.is-focused) .fx-sheen,
+html.glass-lite .vgrid .fx:not(.is-focused) .fx-edge,
+html.glass-lite .vgrid .fx:not(.is-focused) .fx-shadow { display: none; }
+.lang-pick { flex-wrap: wrap; }

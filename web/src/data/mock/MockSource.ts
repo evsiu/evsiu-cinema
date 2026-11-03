@@ -53,8 +53,8 @@ import { TmdbClient } from '../tmdb/client';
 import { getTmdbKey, parseTmdbId, setTmdbKey, summaryFromTmdb, TmdbCatalog, type TmdbMedia } from '../tmdb/catalog';
 
 const DEMO = import.meta.env.VITE_DEMO === '1';
-/** browse page size (the live BFF returns one TMDB discover page per media type: 20 + 20) */
-const BROWSE_PAGE = 40;
+/** browse page size (the live BFF returns three TMDB discover pages per media type: 60) */
+const BROWSE_PAGE = 60;
 /** marks rows of the demo's NAS library, whose titles are invented placeholders */
 const LIBRARY_NOTE = 'Demo library · placeholder titles';
 /** Pick the reel the browser can decode: H.264/AAC where available, else VP9/Opus (open-source Chromium, some TVs). */
@@ -488,7 +488,10 @@ export class MockSource implements CinemaSource {
   /** Browse pages through everything (40 per page, like the live BFF's discover pages); Kids only see rated titles. */
   async browse(f: BrowseFilters): Promise<BrowseResult> {
     await this.lat();
-    const all = applyFilters(this.summaries(), f).filter(this.allowed);
+    let all = applyFilters(this.summaries(), f).filter(this.allowed);
+    // e2e / perf harness: /browse?browseSynth=2000 pads the demo catalog to N distinct titles (a long Browse list on a slow CPU)
+    const synth = typeof location === 'undefined' ? 0 : Math.min(5000, Number(new URLSearchParams(location.search).get('browseSynth')) || 0);
+    if (synth > all.length && all.length) all = Array.from({ length: synth }, (_, i) => (i < all.length ? all[i]! : { ...all[i % all.length]!, id: `${all[i % all.length]!.id}~${i}` }));
     const page = Math.max(1, f.page ?? 1);
     const items = all.slice((page - 1) * BROWSE_PAGE, page * BROWSE_PAGE);
     return { items, total: all.length, page, hasMore: page * BROWSE_PAGE < all.length };

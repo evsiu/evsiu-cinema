@@ -146,20 +146,22 @@ describe('kids (ceiling PG / TV-PG) through the live BFF', () => {
 });
 
 describe('the whole catalog: Browse pages through Seerr discover', () => {
-  it('page 1 → hasMore; page 2 asks Seerr for page 2; the last page ends it', async () => {
+  it('one Browse page = 3 TMDB pages (60 titles per type); page 2 asks Seerr for pages 4-6; the last page ends it', async () => {
     const n = fakes.calls.length;
     const p1 = await get<BrowseResult>('/api/browse?kind=movie&genre=drama', sid);
     expect(p1).toMatchObject({ page: 1, hasMore: true });
-    expect(p1.items.length).toBeGreaterThan(0);
+    expect(p1.items.length).toBeGreaterThan(20);
     expect(p1.total).toBeGreaterThanOrEqual(p1.items.length);
+    const upstream = (from: number) => fakes.calls.slice(from).filter((c) => c.path === '/api/v1/discover/movies').map((c) => c.query.page ?? '1').sort();
+    expect(upstream(n)).toEqual(['1', '2', '3']);
+    const n2 = fakes.calls.length;
     const p2 = await get<BrowseResult>('/api/browse?kind=movie&genre=drama&page=2', sid);
-    expect(p2).toMatchObject({ page: 2, hasMore: true });
+    // the fake catalog has 5 TMDB pages: 4 and 5 are asked, 6 is past the end and skipped
+    expect(upstream(n2).filter((x) => x !== '6')).toEqual(['4', '5']);
+    expect(p2).toMatchObject({ page: 2, hasMore: false });
     const calls = fakes.calls.slice(n).filter((c) => c.path === '/api/v1/discover/movies');
-    expect(calls.map((c) => c.query.page ?? '1')).toEqual(['1', '2'].filter((x) => calls.some((c) => (c.query.page ?? '1') === x)));
-    expect(calls.some((c) => c.query.page === '2')).toBe(true);
     expect(calls.every((c) => c.query.genre === '18')).toBe(true); // filtered upstream, not after the fact
-    const last = await get<BrowseResult>('/api/browse?kind=movie&genre=drama&page=5', sid);
-    expect(last.hasMore).toBe(false);
+    expect(new Set(p1.items.map((t) => t.id)).size).toBe(p1.items.length); // no title twice within a page (the client drops repeats across pages)
   });
   it('genre page rows link to See all (Browse with the genre and media type)', async () => {
     const g = await get<{ rows: Row[] }>('/api/genre/drama', sid);
