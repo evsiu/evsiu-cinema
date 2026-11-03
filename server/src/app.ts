@@ -27,6 +27,7 @@ import { IptvOrg, iptvConfigFromEnv } from './iptvorg';
 import { EspnSports } from './espn';
 import { F1Source } from './f1';
 import { AdTracker } from './adtrack';
+import { BreakDetector } from './breakdetect';
 import { adPath, listAds, openAd, parseRange as parseAdRange } from './ads';
 import { leagueById } from '../../shared/sports';
 import { SwrCache } from '../../shared/swr';
@@ -1287,6 +1288,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   };
   // cable-style feeds: SCTE-35 inside the TS segments (read only for plays whose client asked for ad covering: `?ads=1` on the playlist link)
   const adTrack = new AdTracker((u) => segCache.get(u).then((h) => (h ? new Uint8Array(h.buf) : null)));
+  // feeds that carry no signalling at all (CNN: ads stitched upstream): the break is read from the picture, conservatively (server/src/breakdetect.ts; BREAK_DETECT=off disables)
+  const breakDetect = new BreakDetector((u) => segCache.get(u).then((h) => (h ? new Uint8Array(h.buf) : null)));
   const adsWanted = new Set<string>();
   const liveUpgrade = new Map<string, { ok: number; at: number; busy: boolean }>();
   // ---- live start-up (server/src/livestart.ts): a channel is resolved server-side in one pass (playlist -> start rendition -> first segment, which
@@ -1503,6 +1506,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       const text = dropIncompleteTail(pt.livePreview ? trimMasterToTile(raw, finalUrl) : raw);
       let tagged = markAdSegments(text, finalUrl);
       if (tagged === text && adsWanted.has(req.params.tok)) tagged = await adTrack.mark(finalUrl.replace(/[?#].*$/, ''), text, finalUrl).catch(() => text);
+      if (tagged === text && adsWanted.has(req.params.tok)) tagged = breakDetect.mark(finalUrl.replace(/[?#].*$/, ''), text, finalUrl);
       // never the newest entry: origins list it while it is still being written
       for (const su of segmentUrls(text, finalUrl).slice(-4, -1)) segCache.prefetch(su);
       // hls.js starts liveSyncDurationCount (5) segments behind the live edge, which the "newest three" above do not cover: have the start segments too
