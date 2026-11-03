@@ -18,12 +18,13 @@ import { SportsWatch, useSportsWatch } from './sportsWatch';
 import { SportsTimeline } from '../components/SportsTimeline';
 import { multiviewIdFor } from '../../../shared/live/guide';
 import type { LiveChannel, RecordingsData } from '../../../shared/types';
+import { usePageState } from '../nav/restore';
 
 export function GenrePage() {
   const { id } = useParams();
   const { source } = useApp();
   const { data, error, reload } = useData(() => source.getGenre(id!), [id], `genre:${id}`);
-  const [find, setFind] = useState('');
+  const [find, setFind] = usePageState('find', '', true);
   useInitialFocus(data?.rows[0] ? `ROW-${data.rows[0].id}-0` : null, [id, !!data]);
   if (error) return <ErrorNote error={error} retry={reload} />;
   if (!data) return <Spinner />;
@@ -54,7 +55,7 @@ export function GenrePage() {
 export function MyListPage() {
   const { source, profile } = useApp();
   const { data, error, reload } = useData(() => source.getMyList(), [profile?.id], pageKeys.mylist());
-  const [find, setFind] = useState('');
+  const [find, setFind] = usePageState('find', '', true);
   const shown = data ? data.filter((t) => matchesAll(find, `${t.title} ${t.genres.join(' ')} ${t.year || ''}`)) : data;
   useInitialFocus(data?.length ? 'MYLIST-0' : null, [!!data]);
   return (
@@ -73,7 +74,7 @@ export function SportsPage() {
   const { data, error, reload } = useData(() => source.getSports(), [], pageKeys.sports());
   const guide = useData(() => source.getLiveGuide({ hours: 36, sports: true }).catch(() => [] as LiveChannel[]), [version], 'live:guide:sports');
   const rec = useData(() => source.getRecordings().catch(() => ({ recordings: [], scheduled: [], series: [] }) as RecordingsData), [version], 'live:recordings');
-  const [find, setFind] = useState('');
+  const [find, setFind] = usePageState('find', '', true);
   const watch = useSportsWatch(guide.data, rec.data, data);
   // today's games across the big leagues: one fetch shared by the stage (live scores), the hero carousel and the directory
   const leagues = useMemo(() => aroundLeagues(settings.favoriteTeams), [settings.favoriteTeams]);

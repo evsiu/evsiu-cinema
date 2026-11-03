@@ -6,6 +6,7 @@ import React, { createElement, useEffect, useRef, type CSSProperties, type React
 import { focusKick } from './focusfx';
 import { OPPOSITE, pickNext, type Box, type Cand, type Dir } from './dpad';
 import { inputIsTouch, railRevealLeft } from './railReveal';
+import { noteFocus } from './restore';
 
 let inited = false;
 export function initSpatialNav(): void {
@@ -278,6 +279,7 @@ export function Focusable({ as = 'button', focusKey, className = '', style, chil
         currentKey = realKey;
       }
       revealFocused(ref.current as HTMLElement);
+      noteFocus(realKey, ref.current as HTMLElement);
       focusKick(ref.current as HTMLElement);
       focusDomAfterPaint(ref.current as HTMLElement);
       onFocused?.();
@@ -347,7 +349,7 @@ export function FocusSection({ focusKey, className, children, boundary, style, a
   }, [key, ref]);
   return (
     <FocusContext.Provider value={key}>
-      {createElement(as, { ref, className, style, 'data-boundary': boundary ? '' : undefined, 'data-nofocus': focusable ? undefined : '', 'data-row': row ? '' : undefined, 'data-top': top ? '' : undefined, 'data-testid': testId, 'aria-label': ariaLabel }, children)}
+      {createElement(as, { ref, className, style, 'data-sk': key, 'data-boundary': boundary ? '' : undefined, 'data-nofocus': focusable ? undefined : '', 'data-row': row ? '' : undefined, 'data-top': top ? '' : undefined, 'data-testid': testId, 'aria-label': ariaLabel }, children)}
     </FocusContext.Provider>
   );
 }
@@ -380,8 +382,8 @@ export function useInitialFocus(key: string | null, deps: unknown[] = []): void 
     // returns true when settled. Round 9: first try on the next task (after this commit's other effects — the Back
     // restore in App's Shell registers there), then every 50 ms; the old poll-only version always waited ≥ 50 ms
     const attempt = (): boolean => {
+      if (restoringKey) return false; // wait for the restore to finish (its own time limit; the page's patience counts from then)
       tries++;
-      if (restoringKey) return false; // wait for the restore to finish
       const cur = getCurrentFocusKey();
       if (arrowPresses !== presses.current && cur && doesFocusableExist(cur)) {
         done.current = true;

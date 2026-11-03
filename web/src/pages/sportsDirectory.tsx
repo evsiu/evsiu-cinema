@@ -1,6 +1,6 @@
 // Sports → Leagues (round 26): every league as a themed tile, grouped by sport; your followed teams' leagues come first.
 // A tile opens that league's own page (pages/leaguePage.tsx); Olympics has its own (pages/olympics.tsx).
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
@@ -12,6 +12,7 @@ import { liveByLeague } from './sportsLive';
 import '../styles/league.css';
 import '../styles/sports3.css';
 import '../styles/sports4.css';
+import { usePageStateOf } from '../nav/restore';
 
 const ORDER: SportGroup[] = ['Football', 'Basketball', 'Baseball', 'Hockey', 'Soccer', 'College', 'Racing', 'Combat', 'Golf & Tennis'];
 
@@ -19,7 +20,7 @@ const ORDER: SportGroup[] = ['Football', 'Basketball', 'Baseball', 'Hockey', 'So
 export function LeagueDirectory({ around }: { around: AroundGame[] | undefined }) {
   const { settings } = useApp();
   const nav = useNavigate();
-  const [only, setOnly] = useState<SportGroup | 'all'>('all');
+  const [only, setOnly] = usePageStateOf<SportGroup | 'all'>('only', 'all', true);
   const favLeagues = useMemo(() => new Set((settings.favoriteTeams ?? []).map((k) => k.split(':')[0])), [settings.favoriteTeams]);
   const mine = LEAGUES.filter((l) => favLeagues.has(l.id));
   const live = useMemo(() => liveByLeague(around), [around]);

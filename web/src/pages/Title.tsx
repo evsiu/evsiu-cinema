@@ -30,6 +30,7 @@ import { Focusable, FocusSection, setFocus, useBackHandler, useInitialFocus } fr
 import { prefetchPreview, previewPosition, previewsAllowed, TITLE_DELAY_MS, TrailerPreview, useFocusDwell, usePreviewSound } from '../components/Preview';
 import { VolumeControl } from '../components/Volume';
 import { pageKeys, peekTitle } from '../data/pages';
+import { usePageState } from '../nav/restore';
 
 
 export function TitlePage() {
@@ -136,10 +137,9 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   const [sheet, setSheet] = useState(false);
   const [listed, setListed] = useState(!!t.user?.inMyList);
   const [rating, setRating] = useState<Rating | undefined>(t.user?.rating);
-  const [season, setSeason] = useState(() => {
-    const ep = t.seasons?.flatMap((s) => s.episodes).find((e) => e.id === t.nextEpisodeId);
-    return ep?.season ?? 1;
-  });
+  // the selected season is remembered with the page (Back from an episode returns to the season that was open)
+  const [season, setSeason] = usePageState('season', 0, true);
+  const seasonShown = t.seasons?.some((s) => s.number === season) ? season : (t.seasons?.flatMap((s) => s.episodes).find((e) => e.id === t.nextEpisodeId)?.season ?? 1);
   const more = useData(() => source.getMoreLikeThis(t.kind, t.id), [t.id], `more:${t.kind}:${t.id}`);
 
   const nextEp = t.seasons?.flatMap((s) => s.episodes).find((e) => e.id === t.nextEpisodeId);
@@ -470,7 +470,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
             </FocusSection>
           </TitleMenu>
         </FocusSection>
-        {canDownload && <DownloadSheet t={t} open={dlOpen} onClose={() => setDlOpen(false)} season={season} />}
+        {canDownload && <DownloadSheet t={t} open={dlOpen} onClose={() => setDlOpen(false)} season={seasonShown} />}
         <Modal open={dropAsk} onClose={() => setDropAsk(false)} title={`Remove ${t.title} from the NAS?`} focusKey="TITLE-REMOVE">
           <p className="muted">This deletes its files from the NAS and from Radarr / Sonarr, and it won’t be fetched again until someone requests it. Everyone’s place in it is kept.</p>
           <FocusSection focusKey="TITLE-REMOVE-ACT" className="modal-actions" row>
@@ -507,7 +507,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
       <div className="title-sections">
         {t.kind === 'show' && t.seasons && t.seasons.length > 0 && (
           <TitleSection title="Episodes" id="episodes">
-            <Episodes t={t} season={season} setSeason={setSeason} />
+            <Episodes t={t} season={seasonShown} setSeason={setSeason} />
           </TitleSection>
         )}
         {t.collectionId && t.collection && (
@@ -615,8 +615,11 @@ function Episodes({ t, season, setSeason }: { t: TitleDetail; season: number; se
   const { toast } = useApp();
   const s = t.seasons!.find((x) => x.number === season) ?? t.seasons![0];
   const seasonCount = t.seasons!.length;
+  const seasonSeen = useRef(season);
   useEffect(() => {
-    // keep the row scrolled to the start when switching seasons
+    // keep the row scrolled to the start when switching seasons (not on the first render: Back restores the rail's offset)
+    if (seasonSeen.current === season) return;
+    seasonSeen.current = season;
     document.querySelector('.episodes-track')?.scrollTo({ left: 0 });
   }, [season]);
   return (

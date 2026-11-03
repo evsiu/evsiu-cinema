@@ -2,7 +2,7 @@
 // the next game as a card), then tabs: Overview (top numbers, form, next and last games, headlines) / Schedule / Roster (cutout
 // cards by position group) / Stats (every season number as a bar from the league median, from its rank) / News. A tab with no
 // data is not shown. Data: source.getTeamPage (ESPN through the BFF; nothing stored). Results stay hidden while spoilers are off.
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { Icon } from '../components/Icon';
@@ -16,6 +16,7 @@ import { playerPath, untilLabel } from './PlayerPage';
 import '../styles/sports2.css';
 import '../styles/sports.css';
 import '../styles/athlete.css';
+import { usePageState, usePageStateOf } from '../nav/restore';
 
 type Mine = (g: SportGame) => SportSide | undefined;
 type Tab = 'overview' | 'schedule' | 'roster' | 'stats' | 'news';
@@ -86,8 +87,8 @@ export function TeamPage() {
   const favs = useMemo(() => new Set(settings.favoriteTeams ?? []), [settings.favoriteTeams]);
   const on = !!key && favs.has(key);
   const hide = settings.spoilerFree !== false;
-  const [tab, setTab] = useState<Tab>('overview');
-  const [grp, setGrp] = useState('All');
+  const [tab, setTab] = usePageStateOf<Tab>('tab', 'overview', true);
+  const [grp, setGrp] = usePageState('grp', 'All', true);
   useInitialFocus(data ? 'TEAM-back' : null, [!!data]);
   if (!league) return <ErrorNote error={new Error('Unknown league')} retry={() => nav('/sports')} />;
   if (error && !data) return <ErrorNote error={error} retry={reload} />;

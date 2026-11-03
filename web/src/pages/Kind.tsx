@@ -11,6 +11,7 @@ import { CatalogSkeleton, CatalogView, useSkeleton } from './Home';
 import { pageKeys } from '../data/pages';
 import { CollectionLanes } from '../components/SeasonalRows';
 import { matchesAll, PageFind } from '../components/PageFind';
+import { usePageState } from '../nav/restore';
 
 /** Movies / TV Shows: the merged catalog for one media type, then your NAS. */
 export function KindPage({ kind }: { kind: TitleKind }) {
@@ -18,7 +19,7 @@ export function KindPage({ kind }: { kind: TitleKind }) {
   const nav = useNavigate();
   const { data, error, reload } = useData(() => source.getKindHome(kind), [kind, profile?.id], pageKeys.kind(kind));
   useInitialFocus(data ? `HERO-${kind}-list` : null, [kind, data === undefined]);
-  const [find, setFind] = useState('');
+  const [find, setFind] = usePageState('find', '', true);
   const skel = useSkeleton(!data && !error);
   // this page's own search covers ALL of this category (every movie / every show, not only the rows on screen) and nothing else — the
   // big Search page is the way to look across everything. Same engine and ranking as that page, limited to this kind.

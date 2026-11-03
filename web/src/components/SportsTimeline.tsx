@@ -16,6 +16,7 @@ import { Art } from './ui';
 import { Icon } from './Icon';
 import { isTvLayout, PreviewVideo, usePreviewBudget, usePreviewSessions } from './livePreviews';
 import '../styles/sports-timeline.css';
+import { hasRemembered } from '../nav/restore';
 
 type Seg = 'past' | 'live' | 'future';
 
@@ -103,6 +104,8 @@ export function SportsTimeline({ channels, rec, scope, liveGames = 0, title = 'L
     const k = `${scopeKey}|${sport}|${total > 0}`;
     if (anchored.current === k || total === 0) return;
     anchored.current = k;
+    // Back puts the rail where it was left: it is not parked on "now" again
+    if (hasRemembered(getRail())) return;
     goLive(false);
     setSeg('live');
   });

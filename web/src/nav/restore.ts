@@ -1,0 +1,423 @@
+// Position memory (DOM side): remembers where each page was left (page scroll, scrolled rails / lists, the D-pad cursor, the page's own
+// selections) and puts it back on history Back / Forward and on a return to a tab, like a native app. Design and matrix:
+// docs/position-restore-audit.md. The store and the restore plan are pure (nav/posStore.ts, unit-tested); this file reads and writes
+// the DOM and hooks the router's history calls.
+//
+//  - saving: one trailing, idle-time capture after the last scroll / focus change (so a held D-pad costs two listener calls per
+//    key and one DOM read per ~350 ms), plus an exact capture right before history.pushState / on popstate (the old page is still
+//    on screen then) and when the page is hidden.
+//  - restoring: a short poll (≤ 2 s) applies scroll offsets as soon as the content is long enough, then focuses the remembered
+//    key (or its nearest neighbour), while the page's own initial focus stands down (setRestoring). Any key / wheel / touch ends it.
+import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
+import { useLocation } from 'react-router-dom';
+import {
+  PosStore, histKey, isContentKey, isTabRoot, planRestore, restoreKeyFor, sameSnapshot, tabKey,
+  type PosSnapshot, type RestoreProgress,
+} from './posStore';
+
+export type UiVal = string | number | boolean | null;
+type Mem = Map<string, [number, number]>;
+
+/** one page visit (a history entry) */
+interface Rec {
+  key: string;
+  path: string;
+  ui: Record<string, UiVal>;
+  /** scrolled containers remembered for this visit (includes rows that are not mounted right now) */
+  mem: Mem;
+  focus: string | null;
+  /** the snapshot this visit is being restored from */
+  snap?: PosSnapshot;
+  /** the window scroll still waiting to be applied (kept in the snapshot meanwhile) */
+  pendingY: number | null;
+}
+
+export interface RestoreDeps {
+  exists(key: string): boolean;
+  focus(key: string): void;
+  current(): string;
+  setRestoring(key: string | null, restored?: string | null): void;
+}
+
+const STORAGE_KEY = 'evsiu.pos.v1';
+const SCROLLERS = '.row-track:not(.sk-track), .tl-rail, .sx-ticker, .ld-grid, [data-scroll], [data-rk]';
+
+export const store = new PosStore();
+let deps: RestoreDeps | null = null;
+let cur: Rec = newRec('', '');
+/** the route being rendered / just committed: what a mounting component reads its remembered state from */
+let target: Rec = cur;
+const recs = new Map<string, Rec>();
+
+function newRec(key: string, path: string): Rec {
+  return { key, path, ui: {}, mem: new Map(), focus: null, pendingY: null };
+}
+
+// ---------------------------------------------------------------------------------------------- scrollers
+
+function scrollerId(el: HTMLElement, lists: Map<Element, HTMLElement[]>): string {
+  const rk = el.getAttribute('data-rk');
+  if (rk) return rk;
+  // the nearest named section (the engine's auto keys `sn:…` change from visit to visit)
+  let base = el.closest('[data-sk]') as HTMLElement | null;
+  while (base && (base.getAttribute('data-sk') ?? '').startsWith('sn:')) base = (base.parentElement?.closest('[data-sk]') as HTMLElement | null) ?? null;
+  if (!base) base = el.closest('[data-row-id]') as HTMLElement | null;
+  const name = base ? (base.getAttribute('data-sk') ?? `row:${base.getAttribute('data-row-id')}`) : 'doc';
+  const root: ParentNode = base ?? document;
+  let list = lists.get(base ?? document.documentElement);
+  if (!list) {
+    list = Array.from(root.querySelectorAll<HTMLElement>(SCROLLERS));
+    if (base && base.matches(SCROLLERS)) list.unshift(base);
+    lists.set(base ?? document.documentElement, list);
+  }
+  return `${name}#${list.indexOf(el)}`;
+}
+
+function collectScrollers(): Map<string, HTMLElement> {
+  const out = new Map<string, HTMLElement>();
+  const lists = new Map<Element, HTMLElement[]>();
+  const nodes = document.querySelectorAll<HTMLElement>(SCROLLERS);
+  for (let i = 0; i < nodes.length; i++) out.set(scrollerId(nodes[i], lists), nodes[i]);
+  return out;
+}
+
+/** a rail that mounts later than the page (rows are mounted when they come near the viewport) takes the offset remembered for it */
+export function applyRemembered(el: HTMLElement | null): void {
+  if (!el || !target.mem.size) return;
+  const id = scrollerId(el, new Map());
+  const v = target.mem.get(id);
+  if (!v) return;
+  if (el.scrollLeft === 0 && v[0] > 0 && el.scrollWidth - el.clientWidth + 1 >= v[0]) el.scrollLeft = v[0];
+  if (el.scrollTop === 0 && v[1] > 0 && el.scrollHeight - el.clientHeight + 1 >= v[1]) el.scrollTop = v[1];
+}
+
+/** true when an offset is remembered for this scroller: the page must not re-park it (e.g. a timeline that snaps to "now" when its data arrives) */
+export function hasRemembered(el: HTMLElement | null): boolean {
+  if (!el || !target.mem.size) return false;
+  const v = target.mem.get(scrollerId(el, new Map()));
+  return !!v && (v[0] > 0 || v[1] > 0);
+}
+
+// ---------------------------------------------------------------------------------------------- capture
+
+function capture(): PosSnapshot | null {
+  const rec = cur;
+  if (!rec.key || typeof document === 'undefined') return null;
+  const els = collectScrollers();
+  for (const [id, el] of els) {
+    const l = Math.round(el.scrollLeft);
+    const t = Math.round(el.scrollTop);
+    if (l || t) rec.mem.set(id, [l, t]);
+    else if (!run || run.rec !== rec || run.progress.scrollers.has(id) || !rec.mem.has(id)) rec.mem.delete(id); // not yet restored: keep what is waiting
+  }
+  const y = run && run.rec === rec && rec.pendingY !== null ? rec.pendingY : Math.round(window.scrollY);
+  const scrollers: PosSnapshot['scrollers'] = {};
+  for (const [id, v] of rec.mem) scrollers[id] = v;
+  return { at: Date.now(), path: rec.path, y, scrollers, focus: rec.focus, ui: { ...rec.ui } };
+}
+
+function flush(): void {
+  timer = 0;
+  const snap = capture();
+  if (!snap) return;
+  const prev = store.get(histKey(cur.key));
+  if (prev && sameSnapshot(prev, snap)) {
+    prev.at = snap.at; // unchanged: just keep it fresh
+  } else {
+    store.put(histKey(cur.key), snap);
+  }
+  if (isTabRoot(cur.path)) {
+    store.put(tabKey(cur.path), snap);
+    if (cur.path.startsWith('/live')) lastLive = cur.path;
+  }
+  dirtyPersist = true;
+}
+
+let timer = 0;
+let dirtyPersist = false;
+/** the Live sub-page (guide / channels / recordings) the Live tab was last left on */
+let lastLive = '';
+const idle = (fn: () => void) => {
+  const ric = (window as unknown as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+  if (ric) ric(fn, { timeout: 800 });
+  else fn();
+};
+
+/** one trailing capture ~350 ms after the first change since the last one (a held D-pad key only pays for this call) */
+function schedule(): void {
+  if (timer) return;
+  timer = window.setTimeout(() => idle(flush), 350);
+}
+
+/** called by Focusable when it takes focus: remember the cursor if it is page content */
+export function noteFocus(key: string, el: HTMLElement | null): void {
+  if (!isContentKey(key) || key.startsWith('sn:')) return;
+  if (el && (!el.closest('#main') || el.closest('.modal'))) return;
+  if (cur.focus === key) return;
+  cur.focus = key;
+  if (target !== cur) target.focus = key;
+  schedule();
+}
+
+// ---------------------------------------------------------------------------------------------- persistence
+
+function persist(): void {
+  if (!dirtyPersist) return;
+  dirtyPersist = false;
+  try {
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(store.toJSON()));
+  } catch {
+    /* storage full / blocked: the in-memory store still works */
+  }
+}
+
+function load(): void {
+  try {
+    const raw = sessionStorage.getItem(STORAGE_KEY);
+    if (raw) store.load(JSON.parse(raw));
+  } catch {
+    /* ignore */
+  }
+}
+
+// ---------------------------------------------------------------------------------------------- routes
+
+/** Render phase of the router shell (idempotent per location key): decide what this visit restores, before its components render. */
+export function prepareRoute(locKey: string, path: string, navType: 'POP' | 'PUSH' | 'REPLACE'): void {
+  if (target.key === locKey && target.path === path) return;
+  // (a history entry that is visited again gets a new visit record: it restores from the store, not from the earlier visit's leftovers)
+  const rec = newRec(locKey, path);
+  {
+    if (cur.key && cur.path === path && navType !== 'POP') {
+      // the same page with another query (search text, a filter): it stays mounted, so it keeps what it has
+      rec.ui = cur.ui;
+      rec.mem = cur.mem;
+      rec.focus = cur.focus;
+      rec.snap = cur.snap;
+      rec.pendingY = cur.pendingY;
+    } else {
+      const k = restoreKeyFor(navType, locKey, path, cur.key ? cur.path : null);
+      const snap = k ? store.get(k) : undefined;
+      if (snap && snap.path === path) {
+        rec.snap = snap;
+        rec.ui = { ...snap.ui };
+        rec.mem = new Map(Object.entries(snap.scrollers));
+        rec.focus = snap.focus;
+        rec.pendingY = snap.y > 0 ? snap.y : null;
+      }
+    }
+    recs.set(locKey, rec);
+    if (recs.size > 12) recs.delete(recs.keys().next().value as string);
+  }
+  target = rec;
+}
+
+interface Run {
+  rec: Rec;
+  t0: number;
+  progress: { y: boolean; scrollers: Set<string>; focus: boolean };
+  timer: number;
+  presses: number;
+  focusKey: string | null;
+  /** the key the restore moved focus to, and when (the engine takes focus a tick later, so the restore waits to see it land) */
+  applied: string | null;
+  appliedAt: number;
+}
+let run: Run | null = null;
+/** counts the user's own input (arrows, wheel, touch, pointer): once it changes during a restore, the restore stops */
+let input = 0;
+
+/** Commit phase (layout effect): the new visit is on screen. Returns true when it is being restored (the shell then leaves the scroll alone). */
+export function commitRoute(locKey: string): boolean {
+  const rec = recs.get(locKey);
+  if (!rec) return false;
+  const prev = cur;
+  cur = rec;
+  target = rec;
+  // the page replaced its own URL (search text, a filter) while it was being restored: the same visit goes on
+  if (run && run.rec === prev && prev.path === rec.path && rec.snap === prev.snap) {
+    run.rec = rec;
+    return true;
+  }
+  endRun();
+  if (!rec.snap || !deps) return false;
+  const snap = rec.snap;
+  run = { rec, t0: performance.now(), progress: { y: false, scrollers: new Set(), focus: false }, timer: 0, presses: input, focusKey: snap.focus, applied: null, appliedAt: 0 };
+  if (snap.focus) deps.setRestoring(snap.focus);
+  step();
+  return true;
+}
+
+function endRun(clearBlock = true): void {
+  if (!run) return;
+  clearTimeout(run.timer);
+  const r = run;
+  run = null;
+  if (clearBlock && r.focusKey && deps) deps.setRestoring(null, r.applied);
+}
+
+function step(): void {
+  const r = run;
+  if (!r || !deps) return;
+  if (r.rec !== cur) return endRun();
+  if (input !== r.presses) {
+    // the user moved: their focus and scroll win
+    r.rec.pendingY = null;
+    return endRun();
+  }
+  const snap = r.rec.snap as PosSnapshot;
+  const elapsed = performance.now() - r.t0;
+  const els = collectScrollers();
+  const probe = {
+    maxY: Math.max(0, document.documentElement.scrollHeight - window.innerHeight),
+    scrollers: {} as Record<string, { maxL: number; maxT: number }>,
+    exists: deps.exists,
+    keysWithPrefix: (prefix: string) => {
+      const out: string[] = [];
+      const nodes = document.querySelectorAll<HTMLElement>('#main [data-fk]');
+      for (let i = 0; i < nodes.length; i++) {
+        const k = nodes[i].getAttribute('data-fk') as string;
+        if (k.startsWith(prefix)) out.push(k);
+      }
+      return out;
+    },
+  };
+  for (const [id, el] of els) if (id in snap.scrollers) probe.scrollers[id] = { maxL: el.scrollWidth - el.clientWidth, maxT: el.scrollHeight - el.clientHeight };
+  const progress: RestoreProgress = r.progress;
+  const plan = planRestore(snap, progress, probe, elapsed);
+  if (plan.y !== undefined) {
+    if (Math.abs(window.scrollY - plan.y) > 1) window.scrollTo(0, plan.y);
+    r.progress.y = true;
+    r.rec.pendingY = null;
+  } else if (snap.y <= 0) r.progress.y = true;
+  for (const [id, l, t] of plan.scrollers) {
+    const el = els.get(id);
+    if (el) {
+      if (l !== Math.round(el.scrollLeft)) el.scrollLeft = l;
+      if (t !== Math.round(el.scrollTop)) el.scrollTop = t;
+    }
+    r.progress.scrollers.add(id);
+  }
+  if (plan.focus) {
+    r.progress.focus = true;
+    r.rec.focus = plan.focus;
+    r.applied = plan.focus;
+    r.appliedAt = performance.now();
+    if (deps.current() !== plan.focus) deps.focus(plan.focus);
+  }
+  // done once the focus has actually landed (or after 400 ms): the page's own initial focus stands down until then
+  const landing = r.applied !== null && deps.current() !== r.applied && performance.now() - r.appliedAt < 400;
+  if (plan.done && !landing) {
+    r.rec.pendingY = null;
+    if (plan.focusMissed) r.progress.focus = false;
+    return endRun();
+  }
+  r.timer = window.setTimeout(step, 50);
+}
+
+/** where a tab press goes: the Live tab returns to the Live sub-page it was left on (like switching apps), every other tab to its root */
+export function tabTarget(root: string): string {
+  return root === '/live' && lastLive && store.get(tabKey(lastLive)) ? lastLive : root;
+}
+
+// ---------------------------------------------------------------------------------------------- page state hook
+
+/**
+ * useState that is remembered with the page visit: Back / a tab return brings it back (a selected season, a tab, a filter). Values must
+ * be plain (string / number / boolean / null). With `omitInit` the initial value is not stored (for state that is usually the default).
+ */
+type Widen<T> = T extends string ? string : T extends number ? number : T extends boolean ? boolean : T;
+export function usePageStateOf<T extends UiVal>(name: string, init: T, omitInit = false): [T, Dispatch<SetStateAction<T>>] {
+  const loc = useLocation();
+  const [v, set] = useState<T>(() => {
+    const rec = recs.get(loc.key) ?? target;
+    const saved = rec.ui[name];
+    return saved === undefined ? init : (saved as T);
+  });
+  useEffect(() => {
+    const rec = recs.get(loc.key) ?? target;
+    const prev = rec.ui[name];
+    if (omitInit && v === init) {
+      if (prev !== undefined) {
+        delete rec.ui[name];
+        schedule();
+      }
+    } else if (prev !== v) {
+      rec.ui[name] = v;
+      schedule();
+    }
+  });
+  return [v, set];
+}
+
+/** usePageStateOf with the literal initial value widened (0 → number, 'All' → string, false → boolean) */
+export const usePageState = usePageStateOf as <I extends UiVal>(name: string, init: I, omitInit?: boolean) => [Widen<I>, Dispatch<SetStateAction<Widen<I>>>];
+
+/** remember a value that is held in a component's own state shape (an object, a cursor): write-only; read the start value with rememberedUi */
+export function useUiEcho(name: string, value: UiVal): void {
+  const loc = useLocation();
+  useEffect(() => {
+    const rec = recs.get(loc.key) ?? target;
+    if (rec.ui[name] !== value) {
+      rec.ui[name] = value;
+      schedule();
+    }
+  });
+}
+
+/** read a remembered value once (for state that lives in a non-React store) */
+export function rememberedUi<T extends UiVal>(name: string, init: T): T {
+  const saved = target.ui[name];
+  return saved === undefined ? init : (saved as T);
+}
+
+// ---------------------------------------------------------------------------------------------- install
+
+/** forget every stored position (another profile signed in); the visit on screen keeps working */
+export function resetPositions(): void {
+  store.clear();
+  for (const k of [...recs.keys()]) if (recs.get(k) !== cur && recs.get(k) !== target) recs.delete(k);
+  dirtyPersist = true;
+  persist();
+}
+
+// read-only hook for the e2e specs and the audit (like window.__evsiuNav)
+if (typeof window !== 'undefined') (window as unknown as { __evsiuPos?: unknown }).__evsiuPos = { store, flush: () => flush() };
+
+let installed = false;
+export function installPositionMemory(d: RestoreDeps): void {
+  if (installed || typeof window === 'undefined') return;
+  installed = true;
+  deps = d;
+  load();
+  // the browser must not also restore the scroll (it would clamp to a half-loaded page and fight this)
+  try {
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+  } catch {
+    /* ignore */
+  }
+  window.addEventListener('scroll', schedule, { capture: true, passive: true });
+  // an exact capture before the router changes the page: pushState (open something) and popstate (Back / Forward / WebView goBack)
+  const push = history.pushState;
+  history.pushState = function (this: History, ...args: Parameters<History['pushState']>) {
+    try {
+      clearTimeout(timer);
+      flush();
+    } catch {
+      /* never block a navigation */
+    }
+    return push.apply(this, args);
+  };
+  window.addEventListener('popstate', () => { try { clearTimeout(timer); flush(); } catch { /* ignore */ } }, { capture: true });
+  const save = () => { try { clearTimeout(timer); flush(); persist(); } catch { /* ignore */ } };
+  window.addEventListener('pagehide', save);
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && save());
+  // persisted only now and then (at most every 5 s) and when the page goes away
+  setInterval(persist, 5000);
+  // the user's own input ends a restore in progress
+  const bump = () => void input++;
+  window.addEventListener('keydown', (e) => (e.key.startsWith('Arrow') || e.key === 'Enter') && bump(), { capture: true, passive: true });
+  window.addEventListener('wheel', bump, { capture: true, passive: true });
+  window.addEventListener('touchstart', bump, { capture: true, passive: true });
+  window.addEventListener('mousedown', bump, { capture: true, passive: true });
+}
