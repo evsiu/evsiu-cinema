@@ -22,11 +22,15 @@ export interface SonarrEpisode {
   monitored?: boolean;
   hasFile?: boolean;
   title?: string | null;
+  /** anime: Sonarr's absolute number (TVDB order), null/absent for other series */
+  absoluteEpisodeNumber?: number | null;
 }
 
 interface SonarrSeries {
   id?: number;
   title?: string | null;
+  /** 'standard' | 'daily' | 'anime' */
+  seriesType?: string;
   tvdbId?: number;
   tmdbId?: number;
   monitored?: boolean;
@@ -41,6 +45,19 @@ export interface EpisodeGetConfig {
   rootFolderPath?: string;
   /** tags put on series this adds (the pre-warm tag, so Maintainerr can evict) */
   tags?: number[];
+}
+
+/**
+ * Sonarr numbers episodes in TVDB order, the UI sends TMDB's. For a standard series the two agree (that is the
+ * assumption this file has always made) and the (season, episode) match is the only one. For an anime series TMDB often
+ * splits or merges seasons differently, so when the exact pair is missing the absolute number (the count of earlier
+ * TMDB episodes + this one, supplied by the caller) picks the episode. Specials (season 0) never match by absolute.
+ */
+export function resolveEpisode(eps: SonarrEpisode[], season: number, episode: number, anime: boolean, absolute?: number): SonarrEpisode | undefined {
+  const exact = eps.find((x) => x.seasonNumber === season && x.episodeNumber === episode);
+  if (exact || !anime || !absolute || absolute < 1 || season === 0) return exact;
+  const hits = eps.filter((x) => x.seasonNumber > 0 && x.absoluteEpisodeNumber === absolute);
+  return hits.length === 1 ? hits[0] : undefined;
 }
 
 export type EpisodeState = 'get' | 'searching' | 'importing';
@@ -84,7 +101,10 @@ export class EpisodeGetter {
     const s = e ? await this.series(tvdbId, lane) : undefined;
     if (!e || !s?.id) return out;
     for (const ep of await this.call<SonarrEpisode[]>(e, 'GET', '/api/v3/episode', { seriesId: s.id })) {
-      out.set(`${ep.seasonNumber}:${ep.episodeNumber}`, { ep, state: ep.hasFile ? 'importing' : ep.monitored ? 'searching' : 'get' });
+      const v = { ep, state: ep.hasFile ? 'importing' : ep.monitored ? 'searching' : ('get' as EpisodeState) };
+      out.set(`${ep.seasonNumber}:${ep.episodeNumber}`, v);
+      // anime: also addressable by absolute number ("abs:N"), for TMDB numbering that differs from TVDB's
+      if (s.seriesType === 'anime' && ep.seasonNumber > 0 && ep.absoluteEpisodeNumber) out.set(`abs:${ep.absoluteEpisodeNumber}`, v);
     }
     return out;
   }
@@ -100,7 +120,8 @@ export class EpisodeGetter {
 
   /** add the series monitoring nothing and searching nothing (the episode is monitored on its own afterwards) */
   private async addSeries(e: ArrEndpoint, tvdbId: number): Promise<SonarrSeries> {
-    const [found] = await this.call<SonarrSeries[]>(e, 'GET', '/api/v3/series/lookup', { term: `tvdb:${tvdbId}` });
+    // the lookup can return several results (a remake, a similarly named show): only the one with exactly this TVDB id counts
+    const found = (await this.call<SonarrSeries[]>(e, 'GET', '/api/v3/series/lookup', { term: `tvdb:${tvdbId}` })).find((x) => x.tvdbId === tvdbId);
     if (!found) throw Object.assign(new Error(`Sonarr can't find TVDB ${tvdbId}`), { status: 404 });
     const d = await this.defaults(e);
     const body: SonarrSeries = {
@@ -124,7 +145,7 @@ export class EpisodeGetter {
    * Monitor and search exactly one episode. Returns what happened; throws when Sonarr isn't reachable or doesn't know
    * the show / episode.
    */
-  async getEpisode(tvdbId: number, season: number, episode: number, lane: 'now' | 'best' = 'now'): Promise<{ seriesId: number; episodeId: number; added: boolean; alreadyHad: boolean; wasMonitored: boolean }> {
+  async getEpisode(tvdbId: number, season: number, episode: number, lane: 'now' | 'best' = 'now', absolute?: number): Promise<{ seriesId: number; episodeId: number; added: boolean; alreadyHad: boolean; wasMonitored: boolean }> {
     const e = this.ep(lane);
     if (!e) throw Object.assign(new Error('Sonarr is not configured (SONARR_URL / SONARR_API_KEY)'), { status: 503 });
     let s = await this.series(tvdbId, lane);
@@ -139,8 +160,10 @@ export class EpisodeGetter {
     for (let i = 0; i < (added ? 12 : 1) && !ep; i++) {
       if (i) await this.sleep(750);
       ep = (await this.call<SonarrEpisode[]>(e, 'GET', '/api/v3/episode', { seriesId, seasonNumber: season })).find((x) => x.episodeNumber === episode);
+      // anime: TMDB's season/episode may not exist in TVDB's order; fall back to the absolute number over the whole series
+      if (!ep && s.seriesType === 'anime' && absolute) ep = resolveEpisode(await this.call<SonarrEpisode[]>(e, 'GET', '/api/v3/episode', { seriesId }), season, episode, true, absolute);
     }
-    if (!ep) throw Object.assign(new Error(`Sonarr has no S${season}E${episode} for this show`), { status: 404 });
+    if (!ep) throw Object.assign(new Error(`Sonarr has no S${season}E${episode}${absolute && s.seriesType === 'anime' ? ` (absolute ${absolute})` : ''} for this show`), { status: 404 });
     if (ep.hasFile) return { seriesId, episodeId: ep.id, added, alreadyHad: true, wasMonitored: !!ep.monitored };
     if (!ep.monitored) await this.call<unknown>(e, 'PUT', '/api/v3/episode/monitor', {}, { episodeIds: [ep.id], monitored: true });
     await this.call<unknown>(e, 'POST', '/api/v3/command', {}, { name: 'EpisodeSearch', episodeIds: [ep.id] });

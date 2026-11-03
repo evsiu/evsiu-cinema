@@ -2,7 +2,7 @@
 
 Edison's private streaming app for the evsiu homelab. The whole TMDB catalog is the library: titles already on the NAS
 show **Ready** and play straight away; everything else shows **On demand**, and pressing Play requests it through Seerr,
-shows the real pipeline (searching indexers → release found → mounted via NzbDav → added to Jellyfin) and starts playing
+shows the real pipeline (searching indexers → release found → grabbed by AltMount and mounted via rclone → added to Jellyfin) and starts playing
 when it lands.
 
 - Looks and moves like the **Apple TV app** (tvOS 17.2 → 26): a glass left sidebar with a Services group, full-bleed heroes
@@ -68,7 +68,7 @@ MODE=mock node server/dist/index.js     # serve the built app on :8080
                                           │  @jellyfin/sdk         SeerrClient
                                           │      ▼                    ▼
                                           │   Jellyfin 10.11       Seerr API v1 ──► Radarr/Sonarr/Sportarr
-                                          │   (library, users,     (TMDB search,        └► Prowlarr → NzbDav (Usenet, tier 0)
+                                          │   (library, users,     (TMDB search,        └► Prowlarr → AltMount (Usenet, tier 0)
                                           │    resume, playback)    discovery, requests)    └► qBittorrent (tier 1)
 ```
 
@@ -99,7 +99,7 @@ The SPA picks its source at startup:
 
 **MockSource** runs entirely in the browser. It holds about 44 fictional movies, 15 shows with seasons and episodes, sports
 events and a live guide. It simulates latency and the acquisition pipeline: about 19 s for Usenet (request → searching
-indexers → release found → mounted via NzbDav → added to library → ready) and about 35 s for the torrent-only path (Copper Canyon),
+indexers → release found → grabbed by AltMount and mounted via rclone → added to library → ready) and about 35 s for the torrent-only path (Copper Canyon),
 with progress events throughout. Resume points, My List, ratings, recent searches, downloads, notifications and settings are
 stored per profile in `localStorage`, and every read and write is wrapped in try/catch. Append `?mockSpeed=6` to any URL to speed
 the pipeline up; the e2e tests do this. Profiles are open: there are no PINs or passwords.
@@ -160,7 +160,7 @@ and average/peak bitrate. Choosing Best quality on a device that can't pass loss
 a player like a Shield; on this TV you'll get E-AC-3 Atmos"* and offers **Send to Shield** (Jellyfin remote-session
 handoff at the current position).
 
-**Server-side pre-buffering ("warming").** Media lives on Usenet behind NzbDav, mounted with rclone; a cold read is only
+**Server-side pre-buffering ("warming").** Media lives on Usenet behind AltMount (SABnzbd API, import strategy SYMLINK), mounted with rclone (FUSE, `usenet:` WebDAV remote); a cold read is only
 as fast as the Usenet ingest (often 20–60 Mbps in the evening). Buffering that in the browser would need gigabytes of RAM
 on a TV, so the BFF does it on the NAS instead: it mounts `/mnt/remote` **read-only** (same paths as Jellyfin) and, on
 Play, reads the file sequentially from the start position into rclone's VFS cache (`server/src/warm.ts`). At most
@@ -169,7 +169,7 @@ the reported position, and it is cancelled on stop. The player's own buffer stay
 `maxBufferSize` 120 MB, `backBufferLength` 20 s. rclone must keep what was warmed:
 
 ```
-rclone mount nzbdav: /mnt/remote --allow-other --vfs-cache-mode full \
+rclone mount usenet: /mnt/remote --allow-other --vfs-cache-mode full \
   --vfs-cache-max-size 30G --vfs-cache-max-age 3h --vfs-cache-min-free-space 20G \
   --vfs-read-chunk-size 32M --vfs-read-chunk-size-limit 32M --buffer-size 64M --vfs-read-ahead 256M \
   --dir-cache-time 30s --poll-interval 0
@@ -214,7 +214,7 @@ Maintainerr rule group per library (properties as named in Maintainerr's `rules.
 | AND Jellyfin | Times viewed | equals | 0 |
 | AND Jellyfin | Date added | before | 2 days ago (custom days: 2) |
 
-Action: delete (unmonitor + remove files; for NzbDav that only drops the mount entry). Run it daily.
+Action: delete (unmonitor + remove files; for AltMount that only drops the mount entry and its symlink). Run it daily.
 
 Exclude the on-demand library from Jellyfin's heavy scheduled work until a title is actually played, otherwise every
 pre-warm reads the whole file through Usenet: in the on-demand library's settings untick **trickplay image extraction**,
@@ -347,7 +347,7 @@ keeps its own ledger (SQLite, `STATE_DIR`, nightly `VACUUM INTO` backup to `STAT
   On demand" — pressing Play requests it and resumes at the ledger's position;
 - export / import per profile (Settings → History, JSON `evsiu-ledger` v1); deleting a profile downloads its history.
 
-Nothing has to be "uploaded and offloaded" per episode: on-demand files live on Usenet (NzbDav symlinks), the ledger
+Nothing has to be "uploaded and offloaded" per episode: on-demand files live on Usenet (AltMount symlinks into the rclone mount), the ledger
 is a few KB per profile, and [MAINTAINERR.md](MAINTAINERR.md) explains the keep-while-watching rule the ledger feeds
 (any profile active in the last 30 days, or mid-way and idle < 60 days, plus the next 2 episodes; tagged
 `evsiu-keep` in Radarr/Sonarr; `GET /api/admin/protected`).
@@ -405,7 +405,7 @@ snippets and the transcode tmpfs: [RAM-CACHE.md](RAM-CACHE.md).
 ### Security
 
 Admin two-factor (TOTP), an audit log, per-profile rate limits and limits, the real client IP behind NPM, and the
-traffic paths (LAN, Tailscale, Cloudflare Access, Mullvad only for torrents, Usenet over TLS, optional NzbDav through
+traffic paths (LAN, Tailscale, Cloudflare Access, Mullvad only for torrents, Usenet over TLS, optional Usenet backend through
 Gluetun): [SECURITY.md](SECURITY.md).
 
 ## Round 6: 8K, the best audio end to end, the fastest start, everything validated
@@ -483,6 +483,7 @@ Gluetun): [SECURITY.md](SECURITY.md).
 | `DEFAULT_MOVIE_QUOTA` / `DEFAULT_TV_QUOTA` / `DEFAULT_QUOTA_DAYS` | – / – / `7` | Seerr request quotas for new profiles |
 | `RADARR_URL` / `RADARR_API_KEY` / `SONARR_URL` / `SONARR_API_KEY` | – | keep-while-watching tag sync (MAINTAINERR.md) |
 | `KEEP_TAG` / `KEEP_TAG_EVERY_MIN` | `evsiu-keep` / `60` | the tag and how often it is synced |
+| *(pipeline)* | – | the whole request-to-playable flow and every variable that changes it (indexer budget, keeper, mount guard, prober, prestart): [docs/pipeline.md](docs/pipeline.md) |
 | `HEALER` / `HEAL_INTERVAL_MIN` / `HEAL_RECENT_DAYS` | `on` / `30` / `14` | library healer (server/src/healer.ts): finds files Usenet took down, blocklists the release, deletes the file, searches again; `dry` only reports |
 | `ALTMOUNT_URL` / `ALTMOUNT_API_KEY` | – | AltMount's HTTP port and API key. Enables the degraded-file guard: files AltMount imported with missing Usenet segments (`damage_policy: tolerant` zero-fills them, every read succeeds, the stream is corrupt) are healed like dead ones. Unset = disabled |
 | `HEAL_DEGRADED` | `on` | `dry`: only report degraded files (audit `heal.degraded.dry`), `off`: ignore. Healed ones are audited as `heal.file` with `reason: "degraded:<n> missing"` and `degraded: true` |
@@ -547,7 +548,7 @@ Gluetun): [SECURITY.md](SECURITY.md).
 6. **Split-horizon DNS** so `media.evsiu.com` resolves to the LAN at home: in AdGuard Home → Filters → DNS rewrites, add
    `media.evsiu.com → <NPM's LAN IP>`. NPM already holds a valid certificate for the name, so HTTPS works on the LAN with no
    warnings and no traffic leaves the house. (Without a rewrite, use `http://<nas>:8095` on the LAN.)
-7. Mount the rclone/NzbDav mount into the container **read-only** (`/mnt/remote`, `rslave` propagation; see
+7. Mount the rclone/AltMount mount into the container **read-only** (`/mnt/remote`, `rslave` propagation; see
    `compose.example.yml`) and use the rclone flags under "Server-side pre-buffering". The image includes `ffprobe`.
 8. Smoke test: `curl https://media.evsiu.com/api/config` should return `{"mode":"live","via":"lan"|"tunnel",…}`. Then sign in
    on the TV and check that Continue Watching matches Jellyfin.
@@ -637,7 +638,7 @@ and the go-live checklist of what can only be verified against your servers.
   tile) play a Jellyfin local trailer when the NAS has one, else TMDB's YouTube trailer through the IFrame API (round 9/10:
   shown only after 3 s of clean playback, sound on by default after a user activation, volume slider on desktop); the
   real YouTube player's chrome timing is unverified here (the e2e uses a stubbed API).
-- **Needs real hardware/services to validate:** the warming rate against a real NzbDav/rclone mount, ffprobe on a real
+- **Needs real hardware/services to validate:** the warming rate against a real AltMount/rclone mount, ffprobe on a real
   remux head, AVPlay-free HEVC/HDR playback and the two-decoder check on the S95, PGS/ASS rendering cost on the TV, the
   Maintainerr rule, and Cloudflare Access headers. The tests use fakes built from Jellyfin 10.11.11, jellyfin-web,
   Seerr and Maintainerr sources (TESTING.md lists what was checked against what).

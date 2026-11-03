@@ -70,11 +70,11 @@ HDR transcode (with tone mapping) is **unverified** — assume it does not, and 
   long), **Save recording NFO** on.
 - Deinterlacing comes from the transcoding settings above (BWDIF, double rate).
 
-## Libraries (the on-demand ones on the NzbDav/rclone mount)
+## Libraries (the on-demand ones on the AltMount/rclone mount)
 
 - **Trickplay**: off for on-demand libraries (it would read every file from Usenet); on for kept libraries.
 - **Chapter images**: off for on-demand libraries.
-- **Real-time monitoring**: on for the NzbDav mount path, so a fresh import flips to "Ready" within a poll.
+- **Real-time monitoring**: on for the AltMount mount path, so a fresh import flips to "Ready" within a poll.
 - **Media segments** provider (intro/credits): on; the BFF fetches segments in parallel with PlaybackInfo.
 - Metadata: TMDB provider ids on (the BFF's TMDB index).
 

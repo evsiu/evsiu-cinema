@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest';
+import { EpisodeGetter, resolveEpisode, type SonarrEpisode } from '../../server/src/episodeget';
+
+const E = { url: 'http://sonarr', apiKey: 'k' };
+const ep = (id: number, s: number, n: number, abs?: number, extra: Partial<SonarrEpisode> = {}): SonarrEpisode => ({ id, seriesId: 1, seasonNumber: s, episodeNumber: n, monitored: false, hasFile: false, absoluteEpisodeNumber: abs ?? null, ...extra });
+
+interface World { series: Record<string, unknown>[]; lookup: Record<string, unknown>[]; episodes: SonarrEpisode[] }
+function fake(w: World) {
+  const calls: string[] = [];
+  const fetchImpl = (async (url: string, init?: RequestInit) => {
+    const u = new URL(url);
+    const m = init?.method ?? 'GET';
+    calls.push(`${m} ${u.pathname}${u.search}`);
+    const j = (x: unknown) => new Response(JSON.stringify(x), { status: 200 });
+    if (u.pathname === '/api/v3/series' && m === 'GET') return j(w.series);
+    if (u.pathname === '/api/v3/series/lookup') return j(w.lookup);
+    if (u.pathname === '/api/v3/series' && m === 'POST') {
+      const b = JSON.parse(String(init!.body));
+      w.series.push({ ...b, id: 1 });
+      return j({ ...b, id: 1 });
+    }
+    if (u.pathname === '/api/v3/qualityprofile') return j([{ id: 4, name: 'WEB-1080p' }]);
+    if (u.pathname === '/api/v3/rootfolder') return j([{ path: '/tv' }]);
+    if (u.pathname === '/api/v3/episode') {
+      const sn = u.searchParams.get('seasonNumber');
+      return j(w.episodes.filter((x) => sn === null || x.seasonNumber === Number(sn)));
+    }
+    return j({});
+  }) as unknown as typeof fetch;
+  return { calls, g: new EpisodeGetter({ now: E }, fetchImpl, async () => undefined) };
+}
+
+describe('episode resolution: anime and foreign titles', () => {
+  it('resolveEpisode: exact pair wins; anime falls back to a unique absolute number; never for standard series or specials', () => {
+    const eps = [ep(1, 1, 1, 1), ep(2, 2, 1, 13), ep(3, 0, 1, 13)];
+    expect(resolveEpisode(eps, 1, 1, false)?.id).toBe(1);
+    expect(resolveEpisode(eps, 1, 13, true, 13)?.id).toBe(2); // TMDB: S1E13, TVDB: S2E1
+    expect(resolveEpisode(eps, 1, 13, false, 13)).toBeUndefined();
+    expect(resolveEpisode(eps, 0, 5, true, 13)).toBeUndefined();
+    expect(resolveEpisode([ep(1, 2, 1, 13), ep(2, 3, 1, 13)], 1, 13, true, 13)).toBeUndefined(); // ambiguous: nothing guessed
+  });
+
+  it('anime: TMDB S1E13 is TVDB S2E1 in Sonarr, found by absolute number and only that episode is monitored', async () => {
+    const w: World = { series: [{ id: 1, tvdbId: 100, seriesType: 'anime', title: 'Shingeki' }], lookup: [], episodes: [ep(10, 1, 12, 12), ep(11, 2, 1, 13), ep(12, 2, 2, 14)] };
+    const { g, calls } = fake(w);
+    const r = await g.getEpisode(100, 1, 13, 'now', 13);
+    expect(r.episodeId).toBe(11);
+    expect(calls).toContain('PUT /api/v3/episode/monitor');
+  });
+
+  it('without an absolute number (or a non-anime series) a miss is still a 404', async () => {
+    const w: World = { series: [{ id: 1, tvdbId: 100, seriesType: 'anime' }, { id: 2, tvdbId: 200, seriesType: 'standard' }], lookup: [], episodes: [ep(11, 2, 1, 13)] };
+    const { g } = fake(w);
+    await expect(g.getEpisode(100, 1, 13, 'now')).rejects.toMatchObject({ status: 404 });
+    await expect(g.getEpisode(200, 1, 13, 'now', 13)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('a standard series is unchanged: exact season/episode, one episode query', async () => {
+    const w: World = { series: [{ id: 1, tvdbId: 100, seriesType: 'standard' }], lookup: [], episodes: [ep(10, 1, 2)] };
+    const { g, calls } = fake(w);
+    expect((await g.getEpisode(100, 1, 2, 'now', 2)).episodeId).toBe(10);
+    expect(calls.filter((c) => c.startsWith('GET /api/v3/episode'))).toHaveLength(1);
+  });
+
+  it('adding a series takes the lookup result with the same TVDB id, never a similarly titled first result', async () => {
+    const w: World = {
+      series: [],
+      lookup: [{ title: 'Death Note (2017)', tvdbId: 999, seasons: [] }, { title: '死亡笔记', tvdbId: 100, seriesType: 'anime', seasons: [{ seasonNumber: 1, monitored: true }] }],
+      episodes: [ep(10, 1, 1, 1)],
+    };
+    const { g } = fake(w);
+    const r = await g.getEpisode(100, 1, 1);
+    expect(r.added).toBe(true);
+    expect(w.series[0]).toMatchObject({ tvdbId: 100 });
+  });
+
+  it('adding a series: a lookup with no exact TVDB match fails with 404 instead of adding another show', async () => {
+    const w: World = { series: [], lookup: [{ title: 'Similar Title', tvdbId: 5 }], episodes: [] };
+    const { g, calls } = fake(w);
+    await expect(g.getEpisode(100, 1, 1)).rejects.toMatchObject({ status: 404 });
+    expect(calls.some((c) => c.startsWith('POST /api/v3/series'))).toBe(false);
+  });
+
+  it('series(): a Sonarr list that ignores the tvdbId filter still yields only the matching series (foreign title differs from TMDB name)', async () => {
+    const w: World = { series: [{ id: 7, tvdbId: 1, title: 'Other' }, { id: 8, tvdbId: 100, title: 'Original-language title' }], lookup: [], episodes: [] };
+    expect((await fake(w).g.series(100))?.id).toBe(8);
+  });
+
+  it('episodeStates: anime series also expose abs:N keys; standard series do not', async () => {
+    const eps = [ep(11, 2, 1, 13, { monitored: true }), ep(5, 0, 1, 13)];
+    const a = await fake({ series: [{ id: 1, tvdbId: 100, seriesType: 'anime' }], lookup: [], episodes: eps }).g.episodeStates(100);
+    expect(a.get('abs:13')?.ep.id).toBe(11);
+    expect(a.get('abs:13')?.state).toBe('searching');
+    const b = await fake({ series: [{ id: 1, tvdbId: 100, seriesType: 'standard' }], lookup: [], episodes: eps }).g.episodeStates(100);
+    expect([...b.keys()].some((k) => k.startsWith('abs:'))).toBe(false);
+  });
+});
