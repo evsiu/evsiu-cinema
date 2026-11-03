@@ -1,0 +1,207 @@
+package com.evsiu.cinema.core
+
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToLong
+
+/**
+ * Live TV in the native player. Everything here is pure (no Android, no ExoPlayer) so the rules can be tested; the
+ * activity only feeds it numbers from the player and carries out what it returns.
+ *
+ * Coordinates: ExoPlayer reports a live stream as a sliding window. `position` and `windowMs` below are in that window
+ * (0 = the oldest second the relay still serves, `windowMs` = its newest), `defaultPositionMs` is where "live" is for
+ * the player (the target offset behind the newest segment), all in milliseconds.
+ */
+object LiveShift {
+    /** within this many ms of the live position counts as "live" (the web bar: `behindLive > 8`) */
+    const val AT_LIVE_MS = 8_000L
+
+    /** how far behind the newest segment live sits: a few segments of safety so one slow segment doesn't empty the buffer (web: liveSyncDurationCount 5) */
+    const val TARGET_OFFSET_MS = 15_000L
+    const val MIN_OFFSET_MS = 6_000L
+    const val MAX_OFFSET_MS = 60_000L
+
+    /** the last second of the window is not seekable (the web: `win.b - 1`) */
+    private const val SEEK_TAIL_MS = 1_000L
+
+    /** behind the newest segment when rejoining live after an expired pause (web liveTimeshift.ts EDGE_BACK) */
+    private const val EDGE_BACK_MS = 4_000L
+    private const val MARGIN_MS = 1_500L
+
+    data class Span(val a: Long, val b: Long)
+
+    /** ms behind live (0 when at or past it) */
+    fun behindMs(defaultPositionMs: Long, positionMs: Long): Long = max(0L, defaultPositionMs - positionMs)
+
+    fun isLive(defaultPositionMs: Long, positionMs: Long): Boolean = behindMs(defaultPositionMs, positionMs) <= AT_LIVE_MS
+
+    /** a seek target inside what the relay still serves; null = the window is not known yet (no seeking) */
+    fun clampSeek(targetMs: Long, windowMs: Long): Long? = if (windowMs <= 0L) null else targetMs.coerceIn(0L, max(0L, windowMs - SEEK_TAIL_MS))
+
+    /**
+     * Where to continue after a pause: null = right where it stopped, else the position to seek to (the live edge).
+     * Port of web/src/player/liveTimeshift.ts `liveResumeTarget`: a paused spot is resumable while it lies inside the
+     * served window, or the data already held for it reaches into that window (the next segment can still be fetched).
+     */
+    fun resumeTarget(positionMs: Long, seekable: Span?, buffered: List<Span>): Long? {
+        if (seekable == null) return null
+        if (positionMs >= seekable.a + MARGIN_MS) return null
+        val held = buffered.firstOrNull { positionMs >= it.a - 250 && positionMs <= it.b + 250 }
+        if (held != null && held.b >= seekable.a - 500) return null
+        return max(seekable.a, seekable.b - EDGE_BACK_MS)
+    }
+
+    /** seconds until a paused spot can no longer be resumed in place (null = not at risk / unknown); port of `pauseTimeLeft` */
+    fun pauseTimeLeftSec(positionMs: Long, seekable: Span?, buffered: List<Span>): Int? {
+        if (seekable == null) return null
+        val held = buffered.firstOrNull { positionMs >= it.a - 250 && positionMs <= it.b + 250 }
+        val reach = max(positionMs, held?.b ?: positionMs)
+        return max(0L, ((reach - seekable.a) / 1000.0).roundToLong()).toInt()
+    }
+
+    /** "Paused, 12 s behind live. Resumes from here for about 20 s more" (port of `pauseNote`) */
+    fun pauseNote(behindSec: Double, leftSec: Int?): String {
+        val behind = if (behindSec >= 60) "${(behindSec / 60).toInt()} min ${Math.round(behindSec % 60)} s" else "${Math.round(behindSec)} s"
+        return when {
+            leftSec == null || leftSec > 45 -> "Paused, $behind behind live"
+            leftSec <= 2 -> "Paused, $behind behind live. This spot is about to expire; play rejoins live"
+            else -> "Paused, $behind behind live. Resumes from here for about $leftSec s more"
+        }
+    }
+
+    /** the bar's left label: nothing at live, else "−m:ss" behind it */
+    fun behindLabel(behindMs: Long): String {
+        if (behindMs <= AT_LIVE_MS) return ""
+        val s = behindMs / 1000
+        return "−" + (if (s >= 3600) String.format(Locale.US, "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60) else String.format(Locale.US, "%d:%02d", s / 60, s % 60))
+    }
+}
+
+/**
+ * Channel up / down: the lineup is a ring in guide order, Up = the previous entry, Down = the next (the web's `useZap`,
+ * `isChannelKey`). A press only moves the highlight; the channel is tuned once the presses went quiet for [quietMs] (a
+ * viewer pressing Down five times starts one stream, not five).
+ */
+class ChannelZap(private val channels: List<LiveChannelSpec>, private val currentId: String, private val quietMs: Long = 600L) {
+    private var pending: String? = null
+    private var lastPressAt = 0L
+
+    val canZap: Boolean get() = channels.size > 1
+
+    /** the channel highlighted by the presses so far (null = none pending) */
+    val highlighted: LiveChannelSpec? get() = pending?.let { id -> channels.firstOrNull { it.id == id } }
+
+    /** @param dir -1 = Channel up, +1 = Channel down; returns the channel now highlighted, null when there is nothing to zap to */
+    fun press(nowMs: Long, dir: Int): LiveChannelSpec? {
+        if (!canZap || dir == 0) return null
+        val from = channels.indexOfFirst { it.id == (pending ?: currentId) }
+        val to = when {
+            from >= 0 -> Math.floorMod(from + dir, channels.size)
+            dir > 0 -> 0
+            else -> channels.size - 1
+        }
+        val ch = channels[to]
+        lastPressAt = nowMs
+        // back on the channel that is playing: nothing to tune
+        pending = if (ch.id == currentId) null else ch.id
+        return ch
+    }
+
+    /** call every tick: the channel to tune once presses went quiet (returned once), else null */
+    fun due(nowMs: Long): LiveChannelSpec? {
+        val id = pending ?: return null
+        if (nowMs - lastPressAt < quietMs) return null
+        pending = null
+        return channels.firstOrNull { it.id == id }
+    }
+
+    /** a press is waiting for its quiet period (the bar shows the highlighted channel) */
+    val waiting: Boolean get() = pending != null
+}
+
+/** Now / next for the channel bar. */
+object LiveGuide {
+    /** when the programme on screen has ended, the next one takes its place (the session only knows now and next at the time of tuning) */
+    fun nowNext(now: LiveProgramSpec?, next: LiveProgramSpec?, nowMs: Long): Pair<LiveProgramSpec?, LiveProgramSpec?> {
+        if (now != null && nowMs >= now.endMs) {
+            if (next != null && nowMs >= next.startMs) return next to null
+            return null to next
+        }
+        return now to next
+    }
+
+    fun progress(p: LiveProgramSpec?, nowMs: Long): Float {
+        if (p == null || p.endMs <= p.startMs) return 0f
+        return ((nowMs - p.startMs).toFloat() / (p.endMs - p.startMs)).coerceIn(0f, 1f)
+    }
+
+    /** "8:30 PM" (the web's `toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })`) */
+    fun clock(epochMs: Long, tz: TimeZone = TimeZone.getDefault()): String =
+        SimpleDateFormat("h:mm a", Locale.US).also { it.timeZone = tz }.format(java.util.Date(epochMs))
+}
+
+/**
+ * Touch: one tap shows / hides the controls, a second tap in the same third of the screen within [doubleMs] seeks (left
+ * third -10 s, right third +10 s; keep tapping to keep seeking), a second tap in the middle plays / pauses. The single tap
+ * action is delayed by [doubleMs] so it can be told from the first half of a double tap: post it with the [seq] returned by
+ * [tap] and run it only if [singleDue] still says so.
+ */
+class TapTracker(private val doubleMs: Long = 300L) {
+    enum class Zone { LEFT, CENTER, RIGHT }
+    enum class Action { WAIT, SEEK_BACK, SEEK_FORWARD, TOGGLE_PLAY }
+
+    private var lastAt = Long.MIN_VALUE / 2
+    private var lastZone = Zone.CENTER
+    private var pendingSingle = false
+
+    /** the tap counter; a delayed single-tap action carries the value it was posted with */
+    var seq = 0
+        private set
+
+    fun zone(x: Float, width: Float): Zone = when {
+        width <= 0f -> Zone.CENTER
+        x < width / 3f -> Zone.LEFT
+        x > width * 2f / 3f -> Zone.RIGHT
+        else -> Zone.CENTER
+    }
+
+    fun tap(nowMs: Long, x: Float, width: Float): Action {
+        val z = zone(x, width)
+        val chained = nowMs - lastAt <= doubleMs && z == lastZone
+        lastAt = nowMs
+        lastZone = z
+        seq++
+        if (!chained) {
+            pendingSingle = true
+            return Action.WAIT
+        }
+        pendingSingle = false
+        return when (z) {
+            Zone.LEFT -> Action.SEEK_BACK
+            Zone.RIGHT -> Action.SEEK_FORWARD
+            Zone.CENTER -> Action.TOGGLE_PLAY
+        }
+    }
+
+    /** true once for the delayed single tap posted with [seq] (no later tap has come) */
+    fun singleDue(seq: Int): Boolean {
+        if (!pendingSingle || seq != this.seq) return false
+        pendingSingle = false
+        return true
+    }
+
+    /** x of a touch on a horizontal bar → a position, for tap-to-seek on the scrub bar */
+    companion object {
+        fun barPosition(x: Float, left: Float, right: Float, durationMs: Long): Long {
+            val w = right - left
+            if (w <= 0f || durationMs <= 0L) return 0L
+            return (durationMs * ((x - left) / w).coerceIn(0f, 1f)).toLong().coerceIn(0L, durationMs)
+        }
+
+        /** "+20 s" / "−10 s": the seek hint, accumulated while the taps keep coming */
+        fun hintText(totalMs: Long): String = (if (totalMs < 0) "−" else "+") + (min(Math.abs(totalMs), 3_600_000L) / 1000) + " s"
+    }
+}

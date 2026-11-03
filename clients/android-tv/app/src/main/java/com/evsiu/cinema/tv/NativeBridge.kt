@@ -10,6 +10,9 @@ import com.evsiu.cinema.core.PlaySpec
  *   capabilities(): string      MediaCaps JSON (shared/quality/caps.ts shape, cls "generic", + `native` block)
  *   play(specJson): boolean     hand a BFF PlaybackSession to the native Media3 player; false = web plays it itself
  *   version(): string           "<appVersion> (<versionCode>)"
+ *   features(): string          comma-separated flags this build supports ("live:1,touch:1,chapters:1"); the web app hands live
+ *                               channels over only when "live:1" is present, so an older app keeps playing them in the web player
+ *   closePlayer(): void         close the native player without events (web took over after a channel zap)
  *   changeServer(): void        forget the server and show the first-run screen
  *   exitApp(): void             leave the app (Back on the profile screen / home root)
  *
@@ -18,6 +21,11 @@ import com.evsiu.cinema.core.PlaySpec
  * Methods run on a WebView binder thread; anything touching UI is posted to the activity.
  */
 class NativeBridge(private val activity: MainActivity) {
+    companion object {
+        /** live: native live HLS (timeshift, Go live, channel up/down); touch: tap/double-tap/scrub gestures; chapters: chapter list panel */
+        const val FEATURES = "live:1,touch:1,chapters:1"
+    }
+
     @Volatile
     private var capsJson: String? = null
 
@@ -53,6 +61,14 @@ class NativeBridge(private val activity: MainActivity) {
 
     @JavascriptInterface
     fun version(): String = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+
+    @JavascriptInterface
+    fun features(): String = FEATURES
+
+    @JavascriptInterface
+    fun closePlayer() {
+        activity.runOnUiThread { PlayerHub.closeQuietly?.invoke() }
+    }
 
     @JavascriptInterface
     fun changeServer() {

@@ -17,6 +17,10 @@ object PlayerHub {
     @Volatile
     var playing: Boolean = false
 
+    /** set by the open PlayerActivity: closes it without sending events (the web app took over a channel the player was waiting for) */
+    @Volatile
+    var closeQuietly: (() -> Unit)? = null
+
     fun attach(l: (String) -> Unit) {
         main.post {
             listener = l

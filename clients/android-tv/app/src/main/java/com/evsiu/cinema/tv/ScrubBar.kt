@@ -6,7 +6,9 @@ import android.animation.ValueAnimator
 import android.graphics.Paint
 import android.graphics.RectF
 import android.util.AttributeSet
+import android.view.MotionEvent
 import android.view.View
+import com.evsiu.cinema.core.TapTracker
 
 /**
  * The transport's progress line, drawn like the web player's: a thin well, buffered in a lighter line, played in ink,
@@ -38,6 +40,13 @@ class ScrubBar @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
             invalidate()
         }
 
+    /** chapter starts (ms), drawn as small notches in the bar */
+    var chaptersMs: LongArray = LongArray(0)
+        set(v) {
+            field = v
+            invalidate()
+        }
+
     private val dp = resources.displayMetrics.density
     private val well = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.glass_line_a) and 0x40FFFFFF }
     private val buffered = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.ink2) and 0x80FFFFFF.toInt() }
@@ -55,6 +64,36 @@ class ScrubBar @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     /** 0 → 1 while the thumb grows in after the bar takes focus (and 1 → 0 when it leaves) */
     private var grow = 0f
     private var growAnim: ValueAnimator? = null
+
+    /**
+     * Touch: a tap or drag on the bar picks a position. Called with the position under the finger and `done = false` while the
+     * finger is down, `done = true` when it lifts (commit the seek), and with `null` when the gesture is cancelled.
+     * D-pad use is unchanged; this only runs when the screen is touched.
+     */
+    var onTouchScrub: ((ms: Long?, done: Boolean) -> Unit)? = null
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        val cb = onTouchScrub
+        if (cb == null || durationMs <= 0L) return super.onTouchEvent(e)
+        val at = { TapTracker.barPosition(e.x, paddingLeft.toFloat(), (width - paddingRight).toFloat(), durationMs) }
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                // a horizontal drag on the bar must not turn into a page gesture
+                parent?.requestDisallowInterceptTouchEvent(true)
+                cb(at(), false)
+            }
+            MotionEvent.ACTION_MOVE -> cb(at(), false)
+            MotionEvent.ACTION_UP -> {
+                cb(at(), true)
+                performClick()
+            }
+            MotionEvent.ACTION_CANCEL -> cb(null, true)
+            else -> return super.onTouchEvent(e)
+        }
+        return true
+    }
+
+    override fun performClick(): Boolean = super.performClick()
 
     private fun x(ms: Long): Float {
         val w = width - paddingLeft - paddingRight
@@ -95,6 +134,14 @@ class ScrubBar @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         val s = scrubMs
         r.set(paddingLeft.toFloat(), top, x(s ?: positionMs), top + h)
         canvas.drawRoundRect(r, rad, rad, played)
+        if (durationMs > 0) {
+            for (c in chaptersMs) {
+                if (c <= 0L || c >= durationMs) continue
+                val cx = x(c)
+                r.set(cx - dp, top, cx + dp, top + h)
+                canvas.drawRect(r, thumbGap)
+            }
+        }
         if (grow > 0f || s != null) {
             // the cursor: always drawn while the bar is focused (grow reaches 1 within 140 ms); 12 dp outer radius, 14 while scrubbing
             val tx = x(s ?: positionMs)
