@@ -9,6 +9,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { Icon } from '../components/Icon';
 import { ShotMap } from '../components/ShotMap';
+import { LiveVenue } from '../components/VenueScene';
 import { LiveRail } from '../components/SportsTimeline';
 import { ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
@@ -17,6 +18,7 @@ import { Badge } from './sportsHub';
 import { BoxScore, countdown, KeyPlays, Linescore, LiveNow, MatchupPanel, MirrorBars, nick, pairColors, Performers, PlaysPanel, rgba, startWord, useNow, WinProbChart } from './gameParts';
 import '../styles/sports.css';
 import '../styles/sports-game.css';
+import '../styles/venue.css';
 
 /**
  * Record a game that has not been played yet: finds the airing in the guide (a programme starting within 45 min of the game whose
@@ -90,6 +92,9 @@ export function GamePage() {
   const [tabSel, setTab] = useState<GTab>('overview');
   const [more, setMore] = useState(false);
   const state = data?.game.state;
+  // when the current data arrived: the venue overlay's accuracy gate refuses a feed that has gone stale
+  const [fetchedAt, setFetchedAt] = useState(0);
+  useEffect(() => { if (data) setFetchedAt(Date.now()); }, [data]);
   const now = useNow(state === 'pre' ? 20_000 : 60_000, state === 'pre');
   useInitialFocus(data ? 'GP-back' : null, [!!data]);
   // a game in progress refreshes itself (the BFF caches the summary for 30 s)
@@ -197,6 +202,7 @@ export function GamePage() {
             <div className="gm-cols">
               <div className="gm-col main">
                 {ov.live && <LiveNow d={data} />}
+                {ov.live && <LiveVenue detail={data} league={lid} gameId={id} fetchedAt={fetchedAt} spoilerFree={!!hide} prefs={settings.sportsView} variant="panel" />}
                 {ov.matchup && <MatchupPanel d={data} hide={hide} />}
                 {ov.wp && <WinProbChart d={data} />}
                 {ov.ls && <Linescore d={data} />}
