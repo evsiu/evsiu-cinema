@@ -1,0 +1,62 @@
+/* Round 45: phone / tablet touch polish. Loaded last. Everything here is gated on a coarse pointer and "not the TV layout", so the
+   10-foot layout (layout-tv, driven by a remote) and mouse desktops are untouched. Rule of thumb: a finger needs 44 CSS px (Apple HIG;
+   Android asks 48 dp, a 4 px visual gap makes up for the rest). Small VISUAL controls grow a transparent hit box (padding + the same
+   negative margin, or a ::after) instead of looking bigger. e2e/r45-phone-tablet.spec.ts measures all of it. */
+@media (pointer: coarse) {
+  /* controls that can simply be 44 px tall */
+  html:not(.layout-tv) :is(.seg, .chip, .rail-chip, .btn, .tab, .tl-jump, .lg-pill, .filter-chip, .route-back, .phonetab, .page-find) { min-height: 44px; }
+  html:not(.layout-tv) :is(.seg, .rail-chip, .tab-icon, .chip.icon, .btn-circle, .icon-btn, .avatar-btn, .route-back, .phonetab, .tl-jump) { min-width: 44px; }
+  html:not(.layout-tv) .tabbar-wrap :is(.icon-btn, .avatar-btn) { width: 44px; height: 44px; }
+  /* a text field is a 44 px box all the way across: the field's own padding is where a finger lands too */
+  html:not(.layout-tv) .page-find { padding-block: 0; }
+  html:not(.layout-tv) :is(input[type=search], input[type=text], input[type=email], input[type=password], input[type=url], input[type=tel], input:not([type])) { min-height: 44px; }
+
+  /* text-like links and tiny buttons: a bigger hit box that does not move the layout */
+  html:not(.layout-tv) :is(.btn-text, .link, .row-title-link, button.link, .collection-link) { position: relative; }
+  html:not(.layout-tv) :is(.btn-text, .link, .row-title-link, .about-credits a, [data-testid="collection-link"], [data-testid="title-more"]) { padding: 15px 6px; margin: -15px -6px; }
+  html:not(.layout-tv) .ch-star { position: absolute; }
+  html:not(.layout-tv) :is(.ch-star, .card-more)::after { content: ''; position: absolute; inset: -9px; }
+}
+
+/* Live guide on a phone: the channel column (a number and a star) is 100 px: the number must not run under the star */
+@media (max-width: 760px) {
+  .guide2-ch { gap: 0.3rem; padding: 0 0.2rem 0 0.35rem; }
+  .guide2-ch .ch-num { min-width: 0; font-size: 0.8rem; }
+  .guide2-ch .ch-star { right: 4px; }
+}
+
+/* ---- notch / Dynamic Island / home indicator ---- */
+/* the fixed top bar and the bottom tab bar honour the side insets (a phone on its side has a notch to the left or right), and the top
+   bar is as tall as its content PLUS the top inset (it used to be squeezed into 3.6rem, notch included) */
+:root { --pb-h: 4rem; }
+@media (max-width: 760px) {
+  .tabbar-wrap { height: calc(3.6rem + env(safe-area-inset-top, 0px)); padding-left: max(var(--gutter), env(safe-area-inset-left, 0px)); padding-right: max(var(--gutter), env(safe-area-inset-right, 0px)); }
+  .phonebar { left: max(10px, env(safe-area-inset-left, 0px)); right: max(10px, env(safe-area-inset-right, 0px)); height: var(--pb-h); }
+  .main { padding-bottom: calc(var(--pb-h) + 2rem + env(safe-area-inset-bottom, 0px)); }
+  /* the mini player sits above the tab bar: bar bottom margin + bar height + a gap, both on the same inset */
+  .play-host.mini { bottom: calc(env(safe-area-inset-bottom, 0px) + 10px + var(--pb-h) + 10px); right: max(12px, env(safe-area-inset-right, 0px)); }
+}
+/* between a phone and a tablet (a big phone on its side, a small tablet upright) there is no bottom bar: the mini player rests in the corner */
+@media (min-width: 761px) and (max-width: 899px) {
+  .play-host.mini { bottom: max(14px, env(safe-area-inset-bottom, 0px)); }
+}
+
+/* ---- a phone on its side (about 340 px tall): one slim bottom bar, a short title hero so Play is on the first screen ---- */
+@media (max-width: 760px) and (max-height: 520px) {
+  :root { --pb-h: 3rem; }
+  .phonetab { flex-direction: row; gap: 0.4rem; padding: 0 0.3rem; font-size: 0.8rem; }
+  .phonetab svg { width: 1.2rem; height: 1.2rem; }
+  .title-page .title-hero { padding: 5rem var(--gutter) 1rem; min-height: 0; }
+  .title-page .title-name { font-size: 1.9rem; margin-bottom: 0.4rem; }
+  .title-page .title-actions { flex-wrap: nowrap; margin-bottom: 0.7rem; }
+  .title-page .btn-play-wide { min-width: 0; padding: 0.3rem 1.4rem; }
+  .title-page .title-desc { -webkit-line-clamp: 2; line-clamp: 2; }
+}
+@media (pointer: coarse) {
+  html:not(.layout-tv) .play-host.mini .pd-btn { width: 44px; height: 44px; }
+  html:not(.layout-tv) .play-host.mini .pd-main { width: 44px; height: 44px; }
+}
+
+/* a tablet / iPad in a standalone window: the top bar's buttons start below the status bar inset, not under it */
+.tabbar-wrap { padding-top: env(safe-area-inset-top, 0px); }
+@media (min-width: 761px) { .tabbar-wrap { height: calc(var(--tab-h) + 1.6rem + env(safe-area-inset-top, 0px)); } }
