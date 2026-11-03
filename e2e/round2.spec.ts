@@ -42,6 +42,17 @@ test('title page: no Versions / quality lanes anywhere (the app picks the best i
   await expect(page.getByTestId('actions-menu')).toBeVisible();
   await expect(page.getByTestId('actions-menu')).toContainText('Audio language');
   await expect(page.getByTestId('actions-menu')).not.toContainText(/Best quality|Play now|Versions/);
+  // one glass sheet, every control on screen at once: nothing scrolls, and it sits inside the TV safe area (6 % / 5 %)
+  const box = await page.getByTestId('actions-menu').evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { sh: el.scrollHeight, ch: el.clientHeight, l: r.left, t: r.top, r: r.right, b: r.bottom, w: window.innerWidth, h: window.innerHeight };
+  });
+  expect(box.sh).toBeLessThanOrEqual(box.ch + 1);
+  expect(box.l).toBeGreaterThanOrEqual(box.w * 0.06 - 1);
+  expect(box.r).toBeLessThanOrEqual(box.w * 0.94 + 1);
+  expect(box.t).toBeGreaterThanOrEqual(box.h * 0.05 - 1);
+  expect(box.b).toBeLessThanOrEqual(box.h * 0.95 + 1);
+  for (const id of ['title-audioLang-en', 'title-subtitleLang-off', 'menu-mylist', 'title-watched', 'title-share', 'rate-down', 'rate-up', 'rate-love', 'actions-close']) await expect(page.getByTestId(id)).toBeInViewport();
   await shot(page, '20-title-menu-1080');
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('actions-menu')).toHaveCount(0);

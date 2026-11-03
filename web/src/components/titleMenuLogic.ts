@@ -1,32 +1,24 @@
 // The title page "..." menu: pure logic (placement next to its button, language rows), kept apart from the React so vitest (no jsdom) can test it.
 import { LANGUAGES, ORIGINAL_AUDIO } from '../../../shared/title-prefs';
 
-export type Box = { left: number; top: number; right: number; bottom: number };
-export type Placement = { left: number; top: number; width: number; maxHeight: number; side: 'below' | 'above' };
+/**
+ * The menu is one big sheet in the middle of the screen. It is sized in CSS from the viewport (vw / vh clamps inside the TV safe area,
+ * 6 % across and 5 % down); this is the same maths for the code that has to know it (and for the tests): the box the sheet may use.
+ */
+export type SafeBox = { left: number; top: number; width: number; height: number };
+export function safeBox(vw: number, vh: number, tv: boolean): SafeBox {
+  const x = tv ? Math.round(vw * 0.06) : Math.min(12, Math.round(vw * 0.03));
+  const y = tv ? Math.round(vh * 0.05) : Math.min(12, Math.round(vh * 0.02));
+  return { left: x, top: y, width: Math.max(0, vw - 2 * x), height: Math.max(0, vh - 2 * y) };
+}
 
 /**
- * Where the menu goes: under its button when it fits, over it when that fits, otherwise on the roomier side with a max-height (the
- * menu scrolls). Horizontally it starts at the button's left edge and is shifted left so it never crosses the right safe edge.
- * Everything stays inside `safe` (TV overscan margins) so nothing clips off screen.
+ * No scrolling: when the content is taller than the room (very many languages, a small viewport) the sheet's type scale is stepped down
+ * (x0.92 a time, never under `floor`) until it fits; at the floor it falls back to scrolling. Returns the next scale, or the same one when done.
  */
-export function placeMenu(args: { anchor: Box; menuW: number; menuH: number; vw: number; vh: number; safeX: number; safeY: number; gap?: number }): Placement {
-  const { anchor, vw, vh, safeX, safeY } = args;
-  const gap = args.gap ?? 10;
-  const width = Math.max(0, Math.min(args.menuW, vw - 2 * safeX));
-  let left = anchor.left;
-  if (left + width > vw - safeX) left = vw - safeX - width;
-  if (left < safeX) left = safeX;
-  const below = vh - safeY - anchor.bottom - gap;
-  const above = anchor.top - safeY - gap;
-  const h = args.menuH;
-  if (h <= below) return { left, top: anchor.bottom + gap, width, maxHeight: below, side: 'below' };
-  if (h <= above) return { left, top: anchor.top - gap - h, width, maxHeight: above, side: 'above' };
-  // neither side holds it: use the larger one, but never a sliver (a button near the middle of a short screen): then take the whole safe height
-  const roomy = Math.max(below, above);
-  const full = vh - 2 * safeY;
-  if (roomy < Math.min(full, 280)) return { left, top: safeY, width, maxHeight: full, side: 'below' };
-  if (below >= above) return { left, top: anchor.bottom + gap, width, maxHeight: below, side: 'below' };
-  return { left, top: safeY, width, maxHeight: above, side: 'above' };
+export function nextScale(scale: number, contentH: number, roomH: number, floor: number): number {
+  if (contentH <= roomH + 1 || scale <= floor) return scale;
+  return Math.max(floor, Math.round(scale * 0.92 * 1000) / 1000);
 }
 
 export function langLabel(code: string): string {

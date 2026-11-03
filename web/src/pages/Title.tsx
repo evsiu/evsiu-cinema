@@ -425,14 +425,6 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
                 <Icon name="bell" size={20} />
               </Focusable>
             )}
-            <FocusSection focusKey="TMENU-rate" className="tmenu-rates" row>
-              {(['down', 'up', 'love'] as Rating[]).map((r) => (
-                <Focusable key={r} className={`tmenu-rate${rating === r ? ' on' : ''}`} onEnter={() => rate(r)} selected={rating === r} testId={`rate-${r}`} label={{ down: 'Not for me', up: 'I like this', love: 'Love this!' }[r]}>
-                  <Icon name={r === 'down' ? 'thumbDown' : r === 'up' ? 'thumbUp' : 'love'} size={22} />
-                  <span>{{ down: 'Not for me', up: 'I like this', love: 'Love this!' }[r]}</span>
-                </Focusable>
-              ))}
-            </FocusSection>
             <Focusable
               className={`tmenu-row${watched ? ' on' : ''}`}
               label={watched ? 'Mark as unwatched' : 'Mark as watched'}
@@ -468,9 +460,14 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
                 <Icon name="close" size={20} />
               </Focusable>
             )}
-            <Focusable className="tmenu-row tmenu-close" onEnter={() => (setActionsOpen(false), setTimeout(() => setFocus('TITLE-more-actions'), 30))} testId="actions-close">
-              <span>Close</span>
-            </Focusable>
+            <FocusSection focusKey="TMENU-rate" className="tmenu-rates" row>
+              <span className="tmenu-rate-h">Rate</span>
+              {(['down', 'up', 'love'] as Rating[]).map((r) => (
+                <Focusable key={r} className={`tmenu-rate${rating === r ? ' on' : ''}`} onEnter={() => rate(r)} selected={rating === r} testId={`rate-${r}`} label={{ down: 'Not for me', up: 'I like this', love: 'Love this!' }[r]}>
+                  <Icon name={r === 'down' ? 'thumbDown' : r === 'up' ? 'thumbUp' : 'love'} size={26} />
+                </Focusable>
+              ))}
+            </FocusSection>
           </TitleMenu>
         </FocusSection>
         {canDownload && <DownloadSheet t={t} open={dlOpen} onClose={() => setDlOpen(false)} season={season} />}
