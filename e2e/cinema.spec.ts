@@ -52,8 +52,8 @@ test('profiles → PIN → home with hero and ≥8 rows', async ({ page }) => {
 
 test('D-pad: arrows move focus across rows; Enter opens a title; Backspace goes back', async ({ page }) => {
   await signIn(page);
-  await page.keyboard.press('ArrowDown'); // brand shelf (Home's first stop under the hero)
-  await page.keyboard.press('ArrowDown');
+  // the shelf is two rows now (the season row, then the houses): Down walks them, then Up Next
+  for (let i = 0; i < 4 && (await focusedRow(page)) !== 'row-upnext'; i++) await page.keyboard.press('ArrowDown');
   expect(await focusedRow(page)).toBe('row-upnext'); // Apple-TV-style Up Next queue comes first
   await page.keyboard.press('ArrowDown');
   expect(await focusedRow(page)).toBe('row-mylist'); // personal rows (Up Next, My List) lead, then the ranked / fresh ones
