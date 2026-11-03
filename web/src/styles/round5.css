@@ -831,3 +831,34 @@ html:not(.kbd) .channel-tile:hover {
 .rec-fb-title { color: var(--ink2); font-size: 0.9rem; line-height: 1.25; max-height: 2.5em; overflow: hidden; }
 .rec-tile .rec-pic { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
 .rec-tile .art-loading, .rec-tile .art-empty { background: transparent; }
+
+/* break-detector review (profiles5.tsx BreakAuditSection) */
+.break-list li.break-item {
+  display: block;
+}
+.break-head {
+  display: flex;
+  gap: 1rem;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.break-shots {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  margin: 0.6rem 0;
+}
+.break-shots figure {
+  margin: 0;
+}
+.break-shots img,
+.break-shot-empty {
+  width: 320px;
+  max-width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 0.5rem;
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}

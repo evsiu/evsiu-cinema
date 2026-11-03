@@ -14,7 +14,7 @@ import type { MediaCaps } from '../../../../shared/quality/caps';
 import type { AdInfo } from '../../../../shared/types';
 import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, Standings, LeagueLeaders } from '../../../../shared/sports';
 import type {
-  AdminProfile, TrailerRef, PreviewStatus, AuditEntry, CreatedInvite, Invite, InvitePublic, Lane, LedgerExportFile, NewProfileInput, ProfileLimits, ProfilePatch, ProtectedTitleView, JanitorStatus, JanitorRunView, RecordingsData, RedeemInput, RemoteCommand,
+  AdminProfile, TrailerRef, PreviewStatus, AuditEntry, CreatedInvite, Invite, InvitePublic, Lane, LedgerExportFile, NewProfileInput, ProfileLimits, ProfilePatch, ProtectedTitleView, JanitorStatus, JanitorRunView, BreakSpanView, BreakSummaryView, RecordingsData, RedeemInput, RemoteCommand,
   RemoteDevice, SeriesTimer, ServicePage, Timer, TwoFactorSetup, TwoFactorStatus, WarmInfo, WatchTogether,
 } from '../../../../shared/types';
 import { linkSampler } from '../link';
@@ -486,6 +486,25 @@ export class LiveSource implements CinemaSource {
   }
   runJanitor(): Promise<JanitorRunView> {
     return this.call(API.adminJanitorRun, { method: 'POST', body: '{}' });
+  }
+  breakSpans(o: { label?: 'unlabelled' | 'good' | 'fp'; limit?: number } = {}): Promise<BreakSpanView[]> {
+    return this.call<{ spans: BreakSpanView[] }>(API.adminBreaks, { query: { label: o.label, limit: o.limit } }).then((r) => r.spans);
+  }
+  breakSummary(): Promise<BreakSummaryView> {
+    return this.call(API.adminBreaksSummary);
+  }
+  breakLabel(id: string, label: 'good' | 'fp' | null): Promise<{ span: BreakSpanView; disabledNow: boolean; summary: BreakSummaryView }> {
+    return this.call(API.adminBreakLabel(id), { method: 'POST', body: JSON.stringify({ label }) });
+  }
+  breakFeed(feed: string, enabled: boolean): Promise<BreakSummaryView> {
+    return this.call(API.adminBreakFeed(feed), { method: 'POST', body: JSON.stringify({ enabled }) });
+  }
+  async breakShot(id: string, kind: 'start' | 'mid' | 'end'): Promise<string> {
+    const admin = this.elevated ?? null;
+    const sess = admin ? admin.session : this.session;
+    const res = await fetch(this.base + API.adminBreakShot(id, kind), { headers: sess ? { [SESSION_HEADER]: sess } : {} });
+    if (!res.ok) throw new Error('No picture');
+    return URL.createObjectURL(await res.blob());
   }
   stackHealth(): Promise<{ at: number; ok: boolean; services: Array<{ name: string; ok: boolean; ms: number; detail: string }> }> {
     return this.call('/api/admin/stack');

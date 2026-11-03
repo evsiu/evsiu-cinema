@@ -31,6 +31,7 @@ import type {
 } from "../../../shared/types";
 import { useApp, useData } from "../app/context";
 import { leavesPhrase } from "../../../shared/janitor-policy";
+import type { BreakSpanView, BreakSummaryView } from "../../../shared/types";
 import { AvatarTile, ProfileAvatar } from "../components/Avatar";
 import { load, save } from "../data/store";
 import { Icon } from "../components/Icon";
@@ -2000,6 +2001,148 @@ export function StorageSection() {
           </Focusable>
         </FocusSection>
       </Modal>
+      {prompt}
+    </section>
+  );
+}
+
+// ---------- live TV ad-break detector: review of the spans it declared (admin) ----------
+const breakWhen = (ms: number) => new Date(ms).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" });
+const breakFeedName = (f: string) => (f === "usn" ? "CNN (USN)" : f === "fast" ? "CNN FAST" : f);
+
+/**
+ * Every span the picture-based break detector declared (server/src/breaklog.ts), with its start / middle / end picture and Good / False buttons.
+ * Two false ones inside a day switch that feed off (shown here, with a button to switch it back on). Cheap: nothing loads until the admin opens it,
+ * and only the pictures of the one span being looked at are fetched.
+ */
+export function BreakAuditSection() {
+  const { source, profile, toast } = useApp();
+  const { run, prompt } = useAdminCall();
+  const [sum, setSum] = useState<BreakSummaryView | null>(null);
+  const [spans, setSpans] = useState<BreakSpanView[] | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [pics, setPics] = useState<Record<string, string>>({});
+  const [err, setErr] = useState("");
+  const only = useRef<"unlabelled" | "all">("unlabelled");
+  const [mode, setMode] = useState<"unlabelled" | "all">("unlabelled");
+  useEffect(() => () => Object.values(pics).forEach((u) => URL.revokeObjectURL(u)), [pics]);
+  if (!profile?.isAdmin || !source.breakSummary || !source.breakSpans) return null;
+  const load = (m: "unlabelled" | "all" = only.current) => {
+    only.current = m;
+    setMode(m);
+    void run(() => Promise.all([source.breakSummary!(), source.breakSpans!({ label: m === "all" ? undefined : "unlabelled", limit: 30 })]))
+      .then(([a, b]) => {
+        setSum(a);
+        setSpans(b);
+        setErr("");
+      })
+      .catch((e: Error) => setErr(`Couldn’t read the break log — ${e.message || "try again"}`));
+  };
+  const show = (sp: BreakSpanView) => {
+    setPics((old) => {
+      Object.values(old).forEach((u) => URL.revokeObjectURL(u));
+      return {};
+    });
+    setOpen(sp.id);
+    for (const k of sp.shots)
+      void source.breakShot?.(sp.id, k).then((u) => setPics((o) => ({ ...o, [`${sp.id}-${k}`]: u }))).catch(() => undefined);
+  };
+  const mark = async (sp: BreakSpanView, label: "good" | "fp" | null) => {
+    try {
+      const r = await run(() => source.breakLabel!(sp.id, label));
+      setSum(r.summary);
+      setSpans((l) => (l ? l.map((x) => (x.id === sp.id ? r.span : x)) : l));
+      if (r.disabledNow) toast(`${breakFeedName(sp.feed)} detector switched off: ${r.summary.autoDisable.n} false positives in ${r.summary.autoDisable.windowH} h`, "err");
+    } catch (e) {
+      toast((e as Error).message, "err");
+    }
+  };
+  const feedSwitch = async (feed: string, enabled: boolean) => {
+    try {
+      setSum(await run(() => source.breakFeed!(feed, enabled)));
+    } catch (e) {
+      toast((e as Error).message, "err");
+    }
+  };
+  const pct = (x: number | null) => (x === null ? "no labels yet" : `${Math.round(x * 100)} % false`);
+  return (
+    <section className="settings-section" id="breaks" data-testid="breaks-section">
+      <h2 className="row-title">Live TV ad breaks (detector log)</h2>
+      <p className="muted">
+        CNN has no ad markers, so the server reads its breaks from the picture. Each span it declared is kept with three pictures: mark it Good if it
+        covered a real break, False if it covered news. {sum ? `${sum.autoDisable.n} false ones in ${sum.autoDisable.windowH} h switch that feed off.` : ""}
+      </p>
+      <FocusSection focusKey="BREAKS" className="settings-list">
+        <Focusable className="setting" testId="breaks-open" onEnter={() => load()}>
+          <span>Review spans</span>
+          <span className="setting-val">
+            {sum ? `${sum.total.unlabelled} to review` : "Show"} <Icon name="chevronRight" size={16} />
+          </span>
+        </Focusable>
+        {sum && (
+          <Focusable className="setting" testId="breaks-mode" onEnter={() => load(mode === "all" ? "unlabelled" : "all")}>
+            <span>Showing</span>
+            <span className="setting-val">{mode === "all" ? "All spans" : "Not reviewed yet"}</span>
+          </Focusable>
+        )}
+        {sum?.feeds.map((f) => (
+          <Focusable key={f.feed} className="setting" testId={`breaks-feed-${f.feed}`} onEnter={() => void feedSwitch(f.feed, !!f.disabled)}>
+            <span>{breakFeedName(f.feed)}</span>
+            <span className="setting-val">{f.disabled ? `Off (${f.disabled.by}) · tap to re-enable` : "On · tap to switch off"}</span>
+          </Focusable>
+        ))}
+      </FocusSection>
+      {err && <ErrorNote error={new Error(err)} retry={() => load()} />}
+      {sum && (
+        <ul className="protected-list" data-testid="breaks-summary">
+          {[...sum.feeds, sum.total].map((f) => (
+            <li key={f.feed}>
+              <span className="pt-title">{f.feed === "all" ? "All feeds" : breakFeedName(f.feed)}</span>
+              <span className="muted small">
+                {f.declared} spans · {Math.round(f.coveredSec / 60)} min covered · {f.good} good · {f.falsePositive} false ({pct(f.fpRate)})
+                {f.disabled ? ` · OFF: ${f.disabled.why}` : ""}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {spans && (
+        <ul className="protected-list break-list" data-testid="breaks-list">
+          {spans.length === 0 && <li className="muted">{mode === "all" ? "No spans declared yet." : "Nothing left to review."}</li>}
+          {spans.map((sp) => (
+            <li key={sp.id} className="break-item" data-testid="break-item">
+              <Focusable className="break-head" label={`Look at the ${breakFeedName(sp.feed)} span from ${breakWhen(sp.startedAt)}`} onEnter={() => (open === sp.id ? setOpen(null) : show(sp))}>
+                <span className="pt-title">{breakFeedName(sp.feed)} · {breakWhen(sp.startedAt)}</span>
+                <span className="muted small">
+                  {sp.dur !== undefined ? `${Math.round(sp.dur)} s` : "running"}
+                  {sp.reason && sp.reason !== "programme" ? ` · ${sp.reason}` : ""}
+                  {sp.label ? ` · marked ${sp.label === "good" ? "Good" : "False"}` : ""}
+                </span>
+              </Focusable>
+              {open === sp.id && (
+                <div className="break-detail">
+                  <div className="break-shots">
+                    {(["start", "mid", "end"] as const).map((k) => (
+                      <figure key={k}>
+                        {pics[`${sp.id}-${k}`] ? <img src={pics[`${sp.id}-${k}`]} alt={`${k} of the span`} width={320} height={180} /> : <div className="break-shot-empty">{sp.shots.includes(k) ? "…" : "no picture"}</div>}
+                        <figcaption className="muted small">{k === "start" ? "Start" : k === "mid" ? "Middle" : "End"}</figcaption>
+                      </figure>
+                    ))}
+                  </div>
+                  <FocusSection focusKey={`BREAK-${sp.id}`} className="modal-actions" row>
+                    <Focusable className="btn btn-pill" testId="break-good" onEnter={() => void mark(sp, sp.label === "good" ? null : "good")}>
+                      {sp.label === "good" ? "Good (marked)" : "Good: a real break"}
+                    </Focusable>
+                    <Focusable className="btn btn-pill btn-danger" testId="break-fp" onEnter={() => void mark(sp, sp.label === "fp" ? null : "fp")}>
+                      {sp.label === "fp" ? "False (marked)" : "False: this was news"}
+                    </Focusable>
+                  </FocusSection>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
       {prompt}
     </section>
   );

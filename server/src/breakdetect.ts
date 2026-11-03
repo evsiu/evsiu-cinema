@@ -150,6 +150,28 @@ const GAP_SEC = 4; // unknown pictures tolerated inside a candidate run
 
 export interface Span { start: number; end?: number }
 
+/** why a declared span ended: the programme look came back / the 420 s cut / the stream stopped being continuous / the channel went unwatched or the feed was switched off */
+export type EndReason = 'programme' | 'cut' | 'dropped' | 'abandoned' | 'disabled';
+/** what the audit trail (breaklog.ts) is told by the machine; `scores` are the picture measures that triggered it */
+export type BreakEvent =
+  | { kind: 'declared'; t: number; start: number; pictures: number; scores: Partial<Feat> }
+  | { kind: 'ended'; t: number; start: number; end: number; reason: EndReason; scores: Partial<Feat> };
+
+const SCORE_KEYS: (keyof Feat)[] = ['live', 'plate', 'plateRed', 'ltWhite', 'tick', 'left', 'centre'];
+const round3 = (n: number): number => Math.round(n * 1000) / 1000;
+/** median of every measure over the run (what the second test looked at) */
+export function medianScores(feats: readonly Feat[]): Partial<Feat> {
+  const out: Partial<Feat> = {};
+  if (!feats.length) return out;
+  for (const k of SCORE_KEYS) out[k] = round3(median(feats.map((f) => f[k])));
+  return out;
+}
+const pictureScores = (f: Feat | undefined): Partial<Feat> => {
+  const out: Partial<Feat> = {};
+  if (f) for (const k of SCORE_KEYS) out[k] = round3(f[k]);
+  return out;
+};
+
 /** the pure state machine: feed it the pictures in order, read the breaks */
 export class BreakMachine {
   readonly spans: Span[] = [];
@@ -159,10 +181,14 @@ export class BreakMachine {
   private pStart = 0;
   private lockout = false;
   private last = 0;
+  private lastFeat?: Feat;
+  /** optional listener (the audit trail): called synchronously from push() / reset() */
+  onEvent?: (e: BreakEvent) => void;
   constructor(private p: Profile) {}
 
   push(t: number, f: Feat): void {
     this.last = t;
+    this.lastFeat = f;
     const look = this.p.look(f);
     if (!this.open) {
       if (look === 'P') { this.run = null; this.lockout = false; return; }
@@ -175,6 +201,7 @@ export class BreakMachine {
           this.open = true;
           this.pRun = 0;
           this.spans.push({ start: this.run.t0 });
+          this.onEvent?.({ kind: 'declared', t, start: this.run.t0, pictures: this.run.feats.length, scores: medianScores(this.run.feats) });
         }
       } else if (this.run) {
         if (t - this.run.lastE > GAP_SEC) this.run = null;
@@ -195,15 +222,18 @@ export class BreakMachine {
     this.run = null;
     this.pRun = 0;
     this.lockout = forced; // a break that never ends is not trusted: wait for the programme look before another one can start
+    this.onEvent?.({ kind: 'ended', t: this.last, start: sp.start, end: at, reason: forced ? 'cut' : 'programme', scores: pictureScores(this.lastFeat) });
   }
 
   /** the stream is not continuous any more (a gap, an undecodable segment): a running break ends where it was last seen, nothing is carried */
-  reset(): void {
+  reset(reason: EndReason = 'dropped'): void {
     const sp = this.spans[this.spans.length - 1];
-    if (this.open && sp) sp.end = this.last + SAMPLE_SEC;
+    const was = this.open && !!sp;
+    if (was) sp!.end = this.last + SAMPLE_SEC;
     this.open = false;
     this.run = null;
     this.pRun = 0;
+    if (was) this.onEvent?.({ kind: 'ended', t: this.last, start: sp!.start, end: sp!.end!, reason, scores: pictureScores(this.lastFeat) });
   }
 
   get isOpen(): boolean { return this.open; }
@@ -247,10 +277,88 @@ export function enabledProfiles(env: NodeJS.ProcessEnv = process.env): Profile[]
   return v.split(',').map((s) => PROFILES[s.trim()]).filter((p): p is Profile => !!p);
 }
 
+/** a 320x180 rgb24 picture the audit trail may keep (always a private copy) */
+export type Shot = Uint8Array;
+
+/** where the audit trail (server/src/breaklog.ts) plugs in; absent = no logging, no copies, no cost */
+export interface SpanSink {
+  /** false = this feed's detector is switched off (persisted by the sink: the auto-safety or the admin) */
+  feedEnabled(feed: string): boolean;
+  declared(e: { feed: string; key: string; start: number; declaredT: number; startSeg?: string; declaredSeg?: string; pictures: number; scores: Partial<Feat>; start_shot?: Shot; mid_shot?: Shot }): string;
+  midShot(id: string, shot: Shot): void;
+  ended(id: string, e: { end: number; endT: number; endSeg?: string; reason: EndReason; scores: Partial<Feat>; end_shot?: Shot }): void;
+}
+
+/**
+ * Keeps the few pictures the audit trail wants (the first picture of the candidate run = the span's start, one from the middle, the first
+ * programme picture = the span's end) and nothing else: at most four copies of 173 KB per channel, and only while a sink is attached.
+ */
+class SpanRecorder {
+  private cand?: { t: number; rgb: Shot };
+  private lastE = -1e9;
+  private firstP?: { t: number; rgb: Shot };
+  private prevLook: Look = 'U';
+  private cur?: { t: number; rgb: Uint8Array };
+  private prev?: { t: number; rgb: Uint8Array };
+  private mid?: { age: number };
+  private openId: string | null = null;
+  private startT = 0;
+  segOf: (t: number) => string | undefined = () => undefined;
+  constructor(private feed: string, private key: string, private sink: SpanSink) {}
+
+  /** call before machine.push for every picture */
+  before(t: number, rgb: Uint8Array, look: Look): void {
+    this.prev = this.cur;
+    this.cur = { t, rgb };
+    if (this.openId) {
+      if (look === 'P' && this.prevLook !== 'P') this.firstP = { t, rgb: rgb.slice() };
+      else if (look !== 'P') this.firstP = undefined;
+    } else if (look === 'P') this.cand = undefined;
+    else if (look === 'E') {
+      if (!this.cand || t - this.lastE > GAP_SEC) this.cand = { t, rgb: rgb.slice() };
+      this.lastE = t;
+    } else if (this.cand && t - this.lastE > GAP_SEC) this.cand = undefined;
+    this.prevLook = look;
+  }
+
+  /** call after machine.push: refreshes the middle picture at 1.5x the age of the last one, so it ends up around the middle of the span */
+  after(): void {
+    if (!this.openId || !this.cur) return;
+    const age = this.cur.t - this.startT;
+    if (this.mid && age >= this.mid.age * 1.5) {
+      this.mid.age = age;
+      this.sink.midShot(this.openId, this.cur.rgb.slice());
+    }
+  }
+
+  onEvent(e: BreakEvent): void {
+    if (e.kind === 'declared') {
+      const frame = this.cur?.rgb;
+      this.startT = e.start;
+      this.openId = this.sink.declared({
+        feed: this.feed, key: this.key, start: e.start, declaredT: e.t, startSeg: this.segOf(e.start), declaredSeg: this.segOf(e.t), pictures: e.pictures, scores: e.scores,
+        start_shot: this.cand?.rgb, mid_shot: frame?.slice(),
+      });
+      this.mid = { age: e.t - e.start };
+      this.cand = undefined;
+      this.firstP = undefined;
+      return;
+    }
+    if (!this.openId) return;
+    const pic = e.reason === 'programme' ? this.firstP?.rgb : e.reason === 'cut' ? this.cur?.rgb.slice() : (this.cur ?? this.prev)?.rgb.slice();
+    this.sink.ended(this.openId, { end: e.end, endT: e.t, endSeg: this.segOf(Math.max(0, e.end - 0.01)), reason: e.reason, scores: e.scores, end_shot: pic });
+    this.openId = null;
+    this.firstP = undefined;
+    this.mid = undefined;
+    this.cand = undefined;
+  }
+}
+
 interface SegT { t0: number; dur: number }
 interface KeyState {
   profile: Profile;
   machine: BreakMachine;
+  rec?: SpanRecorder;
   segs: Map<string, SegT>;
   lastUrl?: string;
   nextT: number;
@@ -269,6 +377,7 @@ export class BreakDetector {
     private decode: Decoder = ffmpegDecoder(),
     private profiles: Profile[] = enabledProfiles(),
     private now: () => number = Date.now,
+    private sink?: SpanSink,
   ) {}
 
   profileFor(url: string, firstSeg?: string): Profile | undefined {
@@ -285,9 +394,26 @@ export class BreakDetector {
     if (segs.length < 2) return text;
     const profile = this.profileFor(base, segs[0]!.url);
     if (!profile) return text;
+    if (this.sink && !this.sink.feedEnabled(profile.id)) {
+      // switched off (auto-safety after false positives, or the admin): a running span ends here and nothing more is read or tagged
+      const old = this.keys.get(key);
+      if (old) { old.machine.reset('disabled'); this.keys.delete(key); }
+      return text;
+    }
     let st = this.keys.get(key);
     if (!st) {
-      st = { profile, machine: new BreakMachine(profile), segs: new Map(), nextT: 0, running: null, used: this.now() };
+      const machine = new BreakMachine(profile);
+      st = { profile, machine, segs: new Map(), nextT: 0, running: null, used: this.now() };
+      if (this.sink) {
+        const rec = new SpanRecorder(profile.id, key, this.sink);
+        const s0 = st;
+        rec.segOf = (t) => {
+          for (const [u, g] of s0.segs) if (t >= g.t0 - 1e-6 && t < g.t0 + g.dur - 1e-6) return u.replace(/[?#].*$/, '').split('/').pop();
+          return undefined;
+        };
+        machine.onEvent = (e) => rec.onEvent(e);
+        st.rec = rec;
+      }
       this.keys.set(key, st);
     }
     st.used = this.now();
@@ -311,7 +437,7 @@ export class BreakDetector {
   private evict(): void {
     if (this.keys.size < 2) return;
     const cut = this.now() - KEY_TTL;
-    for (const [k, v] of this.keys) if (v.used < cut && !v.running) this.keys.delete(k);
+    for (const [k, v] of this.keys) if (v.used < cut && !v.running) { v.machine.reset('abandoned'); this.keys.delete(k); }
   }
 
   private async pump(st: KeyState, segs: readonly { url: string; dur: number }[]): Promise<void> {
@@ -344,7 +470,10 @@ export class BreakDetector {
       frames.forEach((rgb, j) => {
         const { feat, thumb } = frameFeatures(rgb, st.prev);
         st.prev = thumb;
-        st.machine.push(t0 + j * SAMPLE_SEC, feat);
+        const t = t0 + j * SAMPLE_SEC;
+        st.rec?.before(t, rgb, st.profile.look(feat));
+        st.machine.push(t, feat);
+        st.rec?.after();
       });
     }
     while (st.segs.size > 200) st.segs.delete(st.segs.keys().next().value as string);
