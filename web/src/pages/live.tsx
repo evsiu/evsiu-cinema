@@ -149,7 +149,7 @@ interface Geo {
   chW: number;
   headH: number;
 }
-const geo = (): Geo => (isPhone() ? { rowH: 64, slotPx: 168, chW: 92, headH: 36 } : isTv() ? { rowH: 86, slotPx: 300, chW: 260, headH: 44 } : { rowH: 76, slotPx: 260, chW: 230, headH: 42 });
+const geo = (): Geo => (isPhone() ? { rowH: 64, slotPx: 168, chW: 100, headH: 36 } : isTv() ? { rowH: 86, slotPx: 300, chW: 260, headH: 44 } : { rowH: 76, slotPx: 260, chW: 230, headH: 42 });
 
 export const GuideGrid = memo(function GuideGrid({ channels, onOpen }: { channels: LiveChannel[]; onOpen: (ch: LiveChannel, p: LiveProgram) => void }) {
   const g = useMemo(geo, []);

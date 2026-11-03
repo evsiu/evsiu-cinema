@@ -118,7 +118,15 @@ export function nextFocusKey(cur: string, dir: Dir): string | null {
   const from: Box = { l: r.left, t: r.top, r: r.left + r.width, b: r.top + r.height };
   const scope: ParentNode = el.closest('[data-boundary]') ?? document;
   const prefer = lastMove && lastMove.to === cur && OPPOSITE[lastMove.dir] === dir ? lastMove.from : null;
-  return pickNext(from, dir, collect(scope, el), { viewportW: window.innerWidth, prefer });
+  const to = pickNext(from, dir, collect(scope, el), { viewportW: window.innerWidth, prefer });
+  // Left / Right never hop from one shelf row to another: at the end of a row focus stays put (the fallback "about one row off" target
+  // used to send Right from the last Seasons card to the first brand tile whenever the Seasons row was shorter than the screen)
+  if (to && (dir === 'left' || dir === 'right')) {
+    const track = el.closest('.row-track');
+    const target = track ? elementOf(to) : null;
+    if (track && target && target.closest('.row-track') && target.closest('.row-track') !== track) return null;
+  }
+  return to;
 }
 
 function onArrowKey(e: KeyboardEvent): void {

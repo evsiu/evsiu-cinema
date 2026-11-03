@@ -131,7 +131,9 @@ test('title: scroll down to a lower rail, open a related title, Back restores pa
 test('home: scroll down, move along a row, open a title, Back restores row offset, focus and page scroll', async ({ page }) => {
   await signIn(page);
   await page.waitForTimeout(800);
-  await press(page, 'ArrowDown', 4, 140);
+  // Down to the first catalog row (past the hero, the Seasons row and the brand row: Right at the end of a shelf row stays put, so the rail
+  // to walk along is a catalog row, not a shelf)
+  for (let i = 0; i < 8 && !(await st(page)).focus.startsWith('ROW-trending'); i++) await press(page, 'ArrowDown', 1, 160); // (Up Next resumes playback on Enter, My List is short)
   await press(page, 'ArrowRight', 9, 80);
   await page.waitForTimeout(800);
   const before = await st(page);
