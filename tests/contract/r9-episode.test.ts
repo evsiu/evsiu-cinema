@@ -336,8 +336,11 @@ describe('availability from the truth (arr over Seerr)', () => {
     await app.inject({ method: 'GET', url: '/api/home', headers: H() });
     expect((await app.inject({ method: 'GET', url: '/api/home', headers: H() })).headers['x-evsiu-snapshot']).toBe('fresh');
     st.movies = [];
-    await status('tmdb-movie-900002');
-    expect((await app.inject({ method: 'GET', url: '/api/home', headers: H() })).headers['x-evsiu-snapshot']).toBe('built');
+    // the verdict is re-read from the arr truth asynchronously (a background refresh behind its short cache): ask until the change lands, then the Home must have been dropped
+    await expect.poll(async () => {
+      await status('tmdb-movie-900002');
+      return (await app.inject({ method: 'GET', url: '/api/home', headers: H() })).headers['x-evsiu-snapshot'];
+    }, { timeout: 8000, interval: 150 }).toBe('built');
   });
 });
 
