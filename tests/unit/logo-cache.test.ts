@@ -144,3 +144,12 @@ describe('image proxy: channel logos', () => {
     expect(av.contentType).toBe('image/webp');
   });
 });
+
+describe('channel logo URL', () => {
+  it('carries a version so browsers and CDNs drop pre-trim copies served as immutable', async () => {
+    const { jfChannelLogo } = await import('../../server/src/map');
+    const r = jfChannelLogo('0123456789abcdef0123456789abcdef', 'abc123');
+    expect(r && r.kind === 'url' && r.url).toMatch(/&lv=3$/);
+    expect(jfChannelLogo(undefined, 'x')).toBeUndefined();
+  });
+});

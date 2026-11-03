@@ -72,7 +72,7 @@ export const jfImg = (itemId: string | undefined, type: 'Primary' | 'Backdrop' |
 
 /** a live channel's logo: served by the image proxy at its true pixel size and losslessly (see images.ts JFL_RE) */
 export const jfChannelLogo = (itemId: string | undefined, tag?: string | null): ImageRef | undefined =>
-  itemId && tag ? { kind: 'url', url: `/api/img?src=${encodeURIComponent(`jfl:${itemId}:${tag}`)}` } : undefined;
+  itemId && tag ? { kind: 'url', url: `/api/img?src=${encodeURIComponent(`jfl:${itemId}:${tag}`)}&lv=3` } : undefined; // lv: bump when the logo encoding changes (the image proxy answers immutable for a year, so a new URL is the only way past a browser / CDN copy)
 
 /** a frame cut from a completed recording (see recstills.ts) */
 export const recStillImg = (itemId: string | undefined | null, durationSec: number | undefined): ImageRef | undefined => {
