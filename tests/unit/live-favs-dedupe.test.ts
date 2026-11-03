@@ -1,0 +1,64 @@
+// Starred channels: a channel Jellyfin lists twice (Bloomberg TV from two playlists) is one channel with its alternates kept,
+// its favourite is not lost on either copy, and the "Live now" strip shows every starred channel exactly once, uncapped.
+import { describe, expect, it, vi } from 'vitest';
+import { SwrCache } from '../../shared/swr';
+import { LiveTvService } from '../../server/src/livetv';
+import { starredStrip } from '../../web/src/components/starredStrip';
+import type { LiveChannel } from '../../shared/types';
+
+const NOW = Date.parse('2026-11-02T15:10:00Z');
+const prog = (id: string, ch: string) => ({ Id: id, ChannelId: ch, Name: 'Show', StartDate: '2026-11-02T15:00:00Z', EndDate: '2026-11-02T16:00:00Z' });
+
+function service(items: unknown[], progs: unknown[] = [], stored: Array<[string, string]> = []) {
+  const setFavorite = vi.fn(async () => undefined);
+  const jf = { liveTv: () => ({ getLiveTvChannels: async () => ({ data: { Items: items } }), getPrograms: async () => ({ data: { Items: progs } }) }), setFavorite };
+  const map = new Map<string, string>(stored);
+  const favs = { get: () => map, set: (_u: string, k: string, n: string, on: boolean) => { if (on) map.set(k, n); else map.delete(k); } };
+  return { svc: new LiveTvService(jf as never, new SwrCache(), () => NOW, favs), setFavorite, map };
+}
+const s = { token: 't', userId: 'u1' };
+const bloomA = { Id: 'a1', Name: 'Bloomberg TV', ChannelNumber: '43' };
+const bloomB = { Id: 'b2', Name: 'Bloomberg  TV', ChannelNumber: '43', ImageTags: { Primary: 'tag' } };
+
+describe('duplicate channels', () => {
+  it('lists Bloomberg once, leads with the copy that has a logo, keeps the other id and fills the guide from a twin', async () => {
+    const { svc } = service([bloomA, bloomB, { Id: 'e1', Name: 'ESPN', ChannelNumber: '1384' }], [prog('p1', 'a1'), prog('p2', 'a1')]);
+    const g = await svc.guide(s, 24);
+    expect(g.map((c) => c.name)).toEqual(['Bloomberg  TV', 'ESPN']);
+    expect(g[0]!.id).toBe('jf-b2');
+    expect(g[0]!.logo).toBeDefined();
+    expect(g[0]!.altIds).toEqual(['jf-a1']);
+    expect(g[0]!.programs).toHaveLength(2);
+  });
+  it('a favourite on either duplicate id marks the one channel', async () => {
+    for (const fav of ['a1', 'b2']) {
+      const items = [bloomA, bloomB].map((c) => (c.Id === fav ? { ...c, UserData: { IsFavorite: true } } : c));
+      const g = await service(items).svc.guide(s, 24);
+      expect(g).toHaveLength(1);
+      expect(g[0]!.favorite).toBe(true);
+    }
+  });
+  it('a favourite stored by name (older ids) still applies, and un-starring clears every copy', async () => {
+    const { svc, setFavorite, map } = service([bloomA, bloomB], [], [['bloombergtv', 'Bloomberg TV']]);
+    expect((await svc.guide(s, 24))[0]!.favorite).toBe(true);
+    await svc.favorite(s, 'jf-a1', false);
+    expect(map.size).toBe(0);
+    expect(setFavorite.mock.calls.filter((c) => (c as unknown[])[3] === false).map((c) => (c as unknown[])[2]).sort()).toEqual(['a1', 'b2']);
+  });
+  it('channels with different names or sources stay separate', async () => {
+    const g = await service([{ Id: 'x', Name: 'ABC', ChannelNumber: '7.1' }, { Id: 'y', Name: 'ABC', ChannelNumber: '60' }, { Id: 'z', Name: 'CNN', ChannelNumber: '60' }]).svc.guide(s, 24);
+    expect(g).toHaveLength(3);
+  });
+});
+
+describe('starred strip', () => {
+  const ch = (id: string, name: string, favorite?: boolean): LiveChannel => ({ id, name, number: id, logoSeed: id, favorite, programs: [] });
+  it('shows every starred channel (no cap of 4), once each, in order', () => {
+    const all = ['Bloomberg Television', 'Yahoo! Finance', 'CNN', 'Fox', 'ESPN', 'NBC'].map((n, i) => ch(`c${i}`, n, true)).concat(ch('z', 'Other'));
+    expect(starredStrip(all).map((c) => c.name)).toEqual(['Bloomberg Television', 'Yahoo! Finance', 'CNN', 'Fox', 'ESPN', 'NBC']);
+  });
+  it('drops a duplicate id or name even if the server sent both', () => {
+    const all = [ch('a', 'Bloomberg TV', true), ch('b', 'Bloomberg TV', true), ch('a', 'Bloomberg TV', true), ch('e', 'ESPN', true)];
+    expect(starredStrip(all).map((c) => c.id)).toEqual(['a', 'e']);
+  });
+});

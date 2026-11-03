@@ -56,6 +56,35 @@ export function programFrom(p: BaseItemDto, withOverview = false): LiveProgram {
   };
 }
 
+export interface MergedChannel { c: BaseItemDto; number: string; alts: string[]; programs: LiveProgram[] }
+
+/**
+ * One row per channel. Jellyfin lists a channel once per tuner / playlist that carries it (Bloomberg TV from the iptv-org
+ * playlist AND from a FAST playlist, both number 43): same normalised name + same kind of source = the same channel. The
+ * best copy leads (it has a logo, then the longer guide, then comes first), the others' ids are kept as `alts` (playback
+ * is resolved by channel name, so every copy's streams stay failover candidates), and a missing logo / guide is filled from a twin.
+ */
+export function mergeDuplicateChannels(channels: BaseItemDto[], byChannel: Map<string, LiveProgram[]>, keyOf: (name: string | null | undefined) => string): MergedChannel[] {
+  const groups = new Map<string, BaseItemDto[]>();
+  const order: Array<BaseItemDto[]> = [];
+  channels.forEach((c, i) => {
+    const k = keyOf(c.Name);
+    const gk = k ? `${k}|${channelSource(c.ChannelNumber)}` : `#${i}`;
+    const g = groups.get(gk);
+    if (g) g.push(c);
+    else { const n = [c]; groups.set(gk, n); order.push(n); }
+  });
+  const progs = (c: BaseItemDto) => byChannel.get(c.Id ?? '') ?? [];
+  return order.map((g) => {
+    const lead = g.find((c) => c.ImageTags?.Primary) ?? g[0]!;
+    const withProgs = progs(lead).length ? lead : g.reduce((a, b) => (progs(b).length > progs(a).length ? b : a), lead);
+    const first = g[0]!;
+    const number = first.ChannelNumber ?? String(channels.indexOf(first) + 1);
+    const merged: BaseItemDto = g.some((c) => c.UserData?.IsFavorite) && !lead.UserData?.IsFavorite ? { ...lead, UserData: { ...(lead.UserData ?? {}), IsFavorite: true } as BaseItemDto['UserData'] } : lead;
+    return { c: merged, number: lead.ChannelNumber ?? number, alts: g.filter((c) => c !== lead && c.Id).map((c) => c.Id!), programs: progs(withProgs) };
+  });
+}
+
 export class LiveTvService {
   /** programme id -> overview, filled as the guide loads (ids are global; bounded) so the lazy endpoint costs no upstream call */
   private overviews = new Map<string, string>();
@@ -124,9 +153,10 @@ export class LiveTvService {
         else if (!jfFav && mine.has(k) && c.Id) void this.jf.setFavorite(s.token, s.userId, c.Id, true).catch(() => {});
       }
     }
-    const out = channels.map((c, i) => ({
-      id: `jf-${c.Id}`, number: c.ChannelNumber ?? String(i + 1), name: c.Name ?? '', logoSeed: c.Id ?? '', logo: jfChannelLogo(c.Id, c.ImageTags?.Primary),
-      source: channelSource(c.ChannelNumber), favorite: !!c.UserData?.IsFavorite || (!!mine && mine.has(this.favKey(c.Name))), hd: !!c.IsHD, programs: byChannel.get(c.Id!) ?? [],
+    const out = mergeDuplicateChannels(channels, byChannel, this.favKey).map(({ c, number, alts, programs }) => ({
+      id: `jf-${c.Id}`, number, name: c.Name ?? '', logoSeed: c.Id ?? '', logo: jfChannelLogo(c.Id, c.ImageTags?.Primary),
+      source: channelSource(c.ChannelNumber), favorite: !!c.UserData?.IsFavorite || (!!mine && mine.has(this.favKey(c.Name))), hd: !!c.IsHD, programs,
+      ...(alts.length ? { altIds: alts.map((a) => `jf-${a}`) } : {}),
     }));
     if (this.assembled.size >= 24) this.assembled.delete(this.assembled.keys().next().value as string);
     this.assembled.set(memoKey, { channels, progs, out });
@@ -134,12 +164,17 @@ export class LiveTvService {
   }
 
   async favorite(s: LiveSession, channelId: string, on: boolean): Promise<void> {
-    if (this.favs) {
-      const ch = { Name: this.chNames.get(s.userId)?.get(jfId(channelId)) };
-      const name = ch?.Name ?? '';
-      if (name) this.favs.set(s.userId, this.favKey(name), name, on);
+    const names = this.chNames.get(s.userId);
+    const name = names?.get(jfId(channelId)) ?? '';
+    if (this.favs && name) this.favs.set(s.userId, this.favKey(name), name, on);
+    // a channel listed twice (same name) is one channel: star / unstar every copy, so none of them contradicts the stored favourite
+    const key = this.favKey(name);
+    const ids = new Set<string>([jfId(channelId)]);
+    if (key && names) for (const [id, n] of names) if (this.favKey(n) === key) ids.add(id);
+    for (const id of ids) {
+      if (id === jfId(channelId)) await this.jf.setFavorite(s.token, s.userId, id, on);
+      else await this.jf.setFavorite(s.token, s.userId, id, on).catch(() => undefined);
     }
-    await this.jf.setFavorite(s.token, s.userId, jfId(channelId), on);
     this.cache.invalidate(`live:ch:${s.userId}`);
   }
 

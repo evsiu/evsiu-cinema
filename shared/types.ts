@@ -671,6 +671,8 @@ export interface LiveChannel {
   /** where it comes from: an antenna through the HDHomeRun, or a free streaming (FAST) playlist */
   source?: 'antenna' | 'streaming' | 'iptv';
   favorite?: boolean;
+  /** ids of the same channel listed again by another tuner / playlist (merged into this one; playback resolves by name, so their streams stay failover candidates) */
+  altIds?: string[];
   hd?: boolean;
   /** a category (News, Sports, Movies …): from the iptv-org playlist's group, when the channel comes from it */
   group?: string;
