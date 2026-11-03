@@ -154,46 +154,29 @@ class AdPlannerTest {
 
     @Test
     fun aMarkedBreakStartsWhileTheSpanIsUnderThePlayheadAndStopsWhenItIsNot() {
-        val p = LiveAdPlanner(overLive = true, everyMin = 0, startWallMs = 0)
-        assertEquals(AdDecision.NONE, p.tick(1000, false, false, null, true))
-        assertEquals(AdDecision.START_TAG, p.tick(2000, false, false, span, true))
-        assertEquals(AdDecision.NONE, p.tick(2250, true, true, span, true))
-        assertEquals(AdDecision.STOP_TAG, p.tick(12_000, true, true, null, true))
+        val p = LiveAdPlanner(overLive = true)
+        assertEquals(AdDecision.NONE, p.tick(false, null))
+        assertEquals(AdDecision.START_TAG, p.tick(false, span))
+        assertEquals(AdDecision.NONE, p.tick(true, span))
+        assertEquals(AdDecision.STOP_TAG, p.tick(true, null))
     }
 
     @Test
     fun withoutOverLiveTheTagsAreIgnored() {
-        val p = LiveAdPlanner(overLive = false, everyMin = 0, startWallMs = 0)
-        assertEquals(AdDecision.NONE, p.tick(2000, false, false, span, true))
+        val p = LiveAdPlanner(overLive = false)
+        assertEquals(AdDecision.NONE, p.tick(false, span))
     }
 
     @Test
-    fun aClockBreakIsNeverStoppedByTheTagLogicAndNeedsPlayback() {
-        val q = 15 * 60_000L
-        val p = LiveAdPlanner(overLive = true, everyMin = 30, startWallMs = 0)
-        // the first quarter-hour mark after 30 min (less the 5 min a snap may borrow): at 30:00 exactly
-        assertEquals(AdDecision.NONE, p.tick(2 * q + 60_000, false, false, null, true), "past the mark window")
-        assertEquals(AdDecision.NONE, p.tick(2 * q + 5_000, false, false, null, false), "paused")
-        assertEquals(AdDecision.START_CLOCK, p.tick(2 * q + 5_000, false, false, null, true))
-        assertEquals(AdDecision.NONE, p.tick(2 * q + 5_250, true, false, null, true), "a clock break ends with its ad, not with the tags")
+    fun noMarkedBreakNeverStartsAnAdNotOnTuneNorByTheClock() {
+        val p = LiveAdPlanner(overLive = true)
+        for (i in 0 until 1000) assertEquals(AdDecision.NONE, p.tick(false, null))
     }
 
     @Test
-    fun aChannelThatMarkedABreakRecentlyGetsNoClockBreak() {
-        val q = 15 * 60_000L
-        val p = LiveAdPlanner(overLive = true, everyMin = 30, startWallMs = 0)
-        assertEquals(AdDecision.START_TAG, p.tick(q, false, false, span, true))
-        assertEquals(AdDecision.NONE, p.tick(2 * q + 5_000, false, false, null, true))
-    }
-
-    @Test
-    fun breakClockMatchesTheWeb() {
-        val q = 15 * 60_000L
-        assertFalse(LiveBreakClock.due(10 * q + 5_000, 10 * q, 0))
-        assertFalse(LiveBreakClock.due(q + 5_000, 0, 30), "too early")
-        assertTrue(LiveBreakClock.due(2 * q + 5_000, 0, 30))
-        assertFalse(LiveBreakClock.due(2 * q + 30_000, 0, 30), "26 s into the quarter hour: outside the 25 s window")
-        assertFalse(LiveBreakClock.due(2 * q + 5_000, 2 * q - 60_000, 30), "tuned in a minute ago")
+    fun joiningInsideARunningBreakStartsAtOnce() {
+        val p = LiveAdPlanner(overLive = true)
+        assertEquals(AdDecision.START_TAG, p.tick(false, AdSpan(0, 90_000, 120_000, 100_000, true)))
     }
 }
 
@@ -202,11 +185,7 @@ class AdRunTest {
 
     @Test
     fun counterAndFooterTexts() {
-        val r = AdRun(AdRun.Kind.PRE, 1, ads, null) { 0.0 }
-        r.onTime(1_000, 7_200)
-        assertEquals("Ad 1 of 1 · 0:06", r.counter())
-        assertEquals("Your show starts right after", r.footer(null))
-        val live = AdRun(AdRun.Kind.LIVE, 0, ads, null) { 0.0 }
+        val live = AdRun(ads, null) { 0.0 }
         live.onTime(0, 65_000)
         assertEquals("Ad · 1:05", live.counter())
         assertEquals("Back to live when the break ends", live.footer(null))
@@ -215,36 +194,12 @@ class AdRunTest {
     }
 
     @Test
-    fun skipComesAfterFiveSecondsAndOnlyBeforeTheChannel() {
-        val pre = AdRun(AdRun.Kind.PRE, 2, ads, null) { 0.0 }
-        pre.onTime(4_999, 20_000)
-        assertFalse(pre.canSkip())
-        pre.onTime(5_000, 20_000)
-        assertTrue(pre.canSkip())
-        val live = AdRun(AdRun.Kind.LIVE, 0, ads, null) { 0.0 }
-        live.onTime(20_000, 30_000)
-        assertFalse(live.canSkip(), "a channel's own break cannot be skipped")
-    }
-
-    @Test
-    fun countedBreakEndsAfterItsLastAdAndCountsUp() {
-        val r = AdRun(AdRun.Kind.PRE, 2, ads, null) { 0.0 }
-        assertNotNull(r.current)
-        assertEquals("Ad 1 of 2 · 0:00", r.counter())
-        assertEquals(AdRun.Step.PLAY, r.next())
-        assertEquals("Ad 2 of 2 · 0:00", r.counter())
-        assertEquals(0L, r.playedMs)
-        assertEquals(AdRun.Step.DONE, r.next())
-        assertTrue(r.finished)
-    }
-
-    @Test
-    fun anEndlessBreakKeepsAppendingAndNeverRepeatsBackToBack() {
+    fun aBreakKeepsAppendingAndNeverRepeatsBackToBack() {
         var n = 0.0
-        val r = AdRun(AdRun.Kind.LIVE, 0, ads, "a") { n = (n + 0.37) % 1.0; n }
+        val r = AdRun(ads, "a") { n = (n + 0.37) % 1.0; n }
         val seen = ArrayList<String>()
         seen.add(r.current!!.id)
-        for (i in 0 until 12) {
+        for (i in 0 until 30) {
             assertEquals(AdRun.Step.PLAY, r.next())
             seen.add(r.current!!.id)
         }
@@ -253,12 +208,33 @@ class AdRunTest {
     }
 
     @Test
+    fun theNextAdIsChosenAheadAndIsTheOneThatPlays() {
+        var n = 0.0
+        val r = AdRun(ads, null) { n = (n + 0.41) % 1.0; n }
+        for (i in 0 until 10) {
+            val up = r.upcoming
+            assertNotNull(up)
+            assertEquals(AdRun.Step.PLAY, r.next())
+            assertEquals(up.id, r.current!!.id)
+        }
+    }
+
+    @Test
+    fun aFolderWithOneAdRepeatsIt() {
+        val one = listOf(ads[0])
+        val r = AdRun(one, "a") { 0.5 }
+        assertEquals("a", r.current!!.id)
+        assertEquals(AdRun.Step.PLAY, r.next())
+        assertEquals("a", r.current!!.id)
+    }
+
+    @Test
     fun threeFailuresInARowGiveUpButProgressResetsTheCount() {
-        val r = AdRun(AdRun.Kind.LIVE, 0, ads, null) { 0.0 }
+        val r = AdRun(ads, null) { 0.0 }
         assertEquals(AdRun.Step.PLAY, r.failed())
         assertEquals(AdRun.Step.PLAY, r.failed())
         assertEquals(AdRun.Step.DONE, r.failed())
-        val ok = AdRun(AdRun.Kind.LIVE, 0, ads, null) { 0.0 }
+        val ok = AdRun(ads, null) { 0.0 }
         assertEquals(AdRun.Step.PLAY, ok.failed())
         assertEquals(AdRun.Step.PLAY, ok.failed())
         ok.onTime(1_000, 10_000)
@@ -268,10 +244,9 @@ class AdRunTest {
 
     @Test
     fun noAdsMeansNothingToPlay() {
-        val r = AdRun(AdRun.Kind.PRE, 1, emptyList(), null)
+        val r = AdRun(emptyList(), null)
         assertTrue(r.empty())
-        val e = AdRun(AdRun.Kind.LIVE, 0, emptyList(), null)
-        assertEquals(AdRun.Step.DONE, e.next())
+        assertEquals(AdRun.Step.DONE, r.next())
     }
 
     @Test
@@ -279,7 +254,7 @@ class AdRunTest {
         assertEquals("0:00", adClock(-3.0))
         assertEquals("1:05", adClock(65.9))
         assertEquals("10:00", adClock(600.0))
-        val r = AdRun(AdRun.Kind.PRE, 1, ads, null) { 0.0 }
+        val r = AdRun(ads, null) { 0.0 }
         r.onTime(5_000, 20_000)
         assertEquals(0.25, r.fraction(20_000))
         assertEquals(0.0, r.fraction(0))
@@ -288,37 +263,36 @@ class AdRunTest {
 
 class AdMemoryAndSpecTest {
     @Test
-    fun preRollOncePerItem() {
+    fun theLastAdIsRememberedAcrossBreaks() {
+        val ads = listOf(AdSpec("a", "A", "http://nas/a.mp4"), AdSpec("b", "B", "http://nas/b.mp4"))
         val m = AdMemory()
-        assertTrue(m.claimPreRoll("ch1"))
-        assertFalse(m.claimPreRoll("ch1"), "a recovery's fresh session of the same channel")
-        assertTrue(m.claimPreRoll("ch2"))
-        assertTrue(m.claimPreRoll("ch1"), "back on the first channel is a new visit")
+        val first = AdRun(ads, m.lastShown) { 0.0 }
+        m.lastShown = first.current!!.id
+        val second = AdRun(ads, m.lastShown) { 0.0 }
+        assertFalse(second.current!!.id == first.current!!.id, "the next break never opens with the last ad")
     }
 
     @Test
-    fun specParsingKeepsOnlyUsableAdsAndClampsTheTriggers() {
+    fun specParsingKeepsOnlyUsableAdsAndIgnoresTheOldTriggers() {
         val json = """{"list":[{"id":"a","name":"A","url":"http://nas/api/ads/file/a"},{"id":"b","url":"file:///x"},{"name":"no id","url":"http://nas/x"}],
-            "overLive":true,"pre":9,"everyMin":-4}"""
+            "overLive":true,"pre":9,"everyMin":4}"""
         val s = AdsSpec.parse(Json.parse(json).obj())
         assertNotNull(s)
         assertEquals(1, s.list.size)
         assertEquals("a", s.list[0].id)
         assertTrue(s.overLive)
-        assertEquals(5, s.pre)
-        assertEquals(0, s.everyMin)
         assertTrue(s.any)
-        assertFalse(AdsSpec(emptyList(), true, 1, 12).any, "no ads in the folder: nothing to run")
-        assertFalse(AdsSpec(s.list, false, 0, 0).any)
+        assertFalse(AdsSpec(emptyList(), true).any, "no ads in the folder: nothing to run")
+        assertFalse(AdsSpec(s.list, false).any)
         assertNull(AdsSpec.parse(null))
     }
 
     @Test
-    fun playSpecCarriesAds() {
+    fun aNewWebSpecWithoutTheOldFieldsStillParses() {
         val base = """{"v":1,"url":"http://nas/api/live/hls/t/c.m3u8?ads=1","protocol":"hls","live":{"channelId":"c1","number":"7","name":"N"},
-            "ads":{"list":[{"id":"a","name":"A","url":"http://nas/api/ads/file/a"}],"overLive":true,"pre":1,"everyMin":12}}"""
+            "ads":{"list":[{"id":"a","name":"A","url":"http://nas/api/ads/file/a"}],"overLive":true}}"""
         val spec = PlaySpec.parse(base)
-        assertEquals(12, spec.ads?.everyMin)
+        assertTrue(spec.ads!!.any)
         assertNull(PlaySpec.parse("""{"v":1,"url":"http://nas/x.m3u8","protocol":"hls"}""").ads)
     }
 }
@@ -340,29 +314,73 @@ class AdBoxTest {
     }
 
     @Test
-    fun findsTheFramedWindowAndNothingWithoutProof() {
-        val before = List(5) { frame(it, false) }
+    fun findsTheFramedWindowWithoutAnyFramesFromBeforeTheBreak() {
         val during = List(8) { frame(it, true) }
-        val box = AdBox.detect(during, before)
+        val box = AdBox.detect(during)
         assertNotNull(box)
         assertTrue(box.x > 0.2 && box.x < 0.3, "x ${box.x}")
         assertTrue(box.w > 0.45 && box.w < 0.6, "w ${box.w}")
         assertTrue(box.y > 0.1 && box.y < 0.3, "y ${box.y}")
-        assertNull(AdBox.detect(during, emptyList()), "no frames from before the break: stay full-picture")
-        assertNull(AdBox.detect(during.take(3), before), "too few frames")
+        assertNull(AdBox.detect(during.take(3)), "too few frames")
+    }
+
+    /** a squeeze-back as CNN's election-night feed really shows it (same generator as tests/unit/ad-box.test.ts): window top-right, animated chrome around it */
+    private fun squeeze(t: Int): Gray {
+        val W = 128
+        val H = 72
+        val px = IntArray(W * H)
+        for (y in 0 until H) for (x in 0 until W) {
+            var v = 200 - ((x + y) % 7) * 3
+            if (x in 35 until 123 && y in 5 until 52) v = ((x * 11 + y * 17 + t * 53) % 200) + 20
+            else if (x < 33 && y in 4 until 22) v = if (x % 3 != 0) 250 else 20
+            else if (x < 33 && y in 30 until 44) v = ((x * 5 + y * 7 + t * 61) % 180) + 30
+            else if (y in 58 until 66 && x in 20 until 100) v = if ((x + t * 3) % 6 < 3) 20 else 235
+            else if (y in 58 until 66 && x >= 100) v = if ((t * 7) % 3 != 0) 240 else 30
+            px[y * W + x] = v
+        }
+        return Gray(W, H, px)
+    }
+
+    @Test
+    fun aSqueezeBackWithAnimatedChromeStillGivesTheWindowAndDoesNotWidenIt() {
+        val box = AdBox.detect(List(8) { squeeze(it) })
+        assertNotNull(box)
+        assertTrue(Math.abs(box.x - 35.0 / 128) < 0.05, "x ${box.x}")
+        assertTrue(Math.abs(box.y - 5.0 / 72) < 0.05, "y ${box.y}")
+        assertTrue(Math.abs(box.w - 88.0 / 128) < 0.05, "w ${box.w}")
+        assertTrue(Math.abs(box.h - 47.0 / 72) < 0.06, "h ${box.h}")
     }
 
     @Test
     fun aWholePictureOfMotionIsNotABox() {
         val moving = List(8) { t -> Gray(w, h, IntArray(w * h) { i -> if ((i + t) % 2 == 0) 30 else 230 }) }
-        val still = List(5) { Gray(w, h, IntArray(w * h) { 100 }) }
-        assertNull(AdBox.detect(moving, still))
+        assertNull(AdBox.detect(moving))
     }
 
     @Test
-    fun aStillAdHasNothingToMeasure() {
+    fun aStillPictureHasNothingToMeasure() {
         val still = List(8) { frame(0, false) }
-        assertNull(AdBox.detect(still, List(5) { frame(0, false) }))
+        assertNull(AdBox.detect(still))
+    }
+
+    @Test
+    fun aWindowIsOnlyTrustedWhenTwoOfTheLastThreeMeasurementsAgree() {
+        val a = Frac(0.25, 0.1, 0.5, 0.6)
+        val near = Frac(0.26, 0.1, 0.5, 0.6)
+        val other = Frac(0.0, 0.0, 0.3, 0.3)
+        assertNull(AdBox.confirm(listOf(a)))
+        assertNull(AdBox.confirm(listOf(a, other)))
+        assertNotNull(AdBox.confirm(listOf(a, near)))
+        assertNotNull(AdBox.confirm(listOf(other, a, near)))
+        assertTrue(AdBox.iou(a, a) > 0.99)
+        assertTrue(AdBox.iou(a, other) < 0.1)
+    }
+
+    @Test
+    fun twoUnreadableMeasurementsInARowSettleOnTheFullPicture() {
+        val v = AdBox.confirm(listOf(null, null))
+        assertNotNull(v)
+        assertNull(v.box)
     }
 
     @Test

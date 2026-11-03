@@ -71,20 +71,6 @@ export function suggestEveryMin(durationSec: number): number {
 }
 
 /**
- * A live channel without ad markers: break points follow the clock the way a broadcaster's do. Pods sit on the quarter hours (the
- * hour, the half hour, the segments in between), so a break is due at the first quarter-hour mark after `everyMin` has passed since
- * the last one (or since you tuned in), and for 25 seconds from that mark; never in the first minute after tuning in.
- */
-export function liveBreakDue(nowMs: number, sinceMs: number, everyMin: number, windowSec = 25): boolean {
-  if (!(everyMin > 0) || nowMs - sinceMs < Math.max(60_000, everyMin * 60_000 - 5 * 60_000)) return false;
-  const q = 15 * 60_000;
-  const mark = Math.floor(nowMs / q) * q;
-  if (nowMs - mark > windowSec * 1000) return false;
-  // the mark itself must come after the full interval (minus the 5 minutes a quarter-hour snap can borrow)
-  return mark - sinceMs >= everyMin * 60_000 - q / 2;
-}
-
-/**
  * What the ad logic must remember across a play's re-created sessions. An audio or subtitle switch, a burn-in and every recovery
  * make a new playback session (a new VideoPlayer), so refs inside the player forgot which break had been shown: the pre-roll played
  * again after each switch and a mid-roll point was taken a second time when the new session resumed within its window.

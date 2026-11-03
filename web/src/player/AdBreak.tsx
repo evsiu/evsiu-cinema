@@ -1,21 +1,32 @@
-// A break of your own ads, laid over the player. `count` ads play one after the other (random picks from the ads folder);
-// count 0 = keep going until the parent says `stop` (a live channel's own ad break: your ads stand in for it until it ends).
+// A break of your own ads, laid over the player. A film or episode gets ONE ad (random pick from the ads folder: pre-roll, mid-roll).
+// A live channel's own break (`endless`) keeps playing ads back to back, each a random pick that is never the one before it, until the
+// parent says `stop` (the real break ended): the ad in the air is cut at that moment and fades out over the channel, which is already back.
 import { useEffect, useRef, useState } from 'react';
 import type { AdInfo } from '../../../shared/types';
-import { adClock, pickAds } from './ads';
+import { adClock, pickAd } from './ads';
 import { frameRect, type AdGeo } from './adCover';
 
+/** the ad that played last, across breaks: the next break never opens with it (a folder with one ad repeats it) */
 let lastShown: string | undefined;
+/** the cut at the end of a live break: the picture and sound of the channel are back at once, the ad fades out over them */
+const FADE_MS = 250;
 /** ads are mastered far louder than a film or a channel (about -9 LUFS against -23): they play at under half level */
 const AD_VOLUME = 0.4;
 
-export function AdBreak({ ads, count, skippable, stop, until, kind, onDone, geo, main }: {
-  ads: AdInfo[]; count: number; skippable: boolean; stop?: boolean;
-  /** a live break's announced end (epoch ms) */ until?: number; kind?: 'pre' | 'mid' | 'live'; onDone: () => void;
+export function AdBreak({ ads, endless, skippable, stop, until, kind, onEnd, onDone, geo, main }: {
+  ads: AdInfo[]; /** keep playing ads until `stop` (a live channel's break) */ endless: boolean; skippable: boolean; stop?: boolean;
+  /** a live break's announced end (epoch ms) */ until?: number; kind?: 'pre' | 'mid' | 'live';
+  /** the break is over (the last ad ended, was skipped, or `stop` came): the parent hands the channel back now */ onEnd: () => void;
+  /** the overlay may go (after the fade-out) */ onDone: () => void;
   /** where the channel's own ad window is and which marks stay on top (null/undefined = the whole picture) */ geo?: AdGeo | null;
   /** the channel's picture, for drawing its marks back over our ad */ main?: HTMLVideoElement | null;
 }) {
-  const [queue, setQueue] = useState<AdInfo[]>(() => pickAds(ads, count || 1, lastShown));
+  // (a live break holds the NEXT ad too, so it can be fetched into the cache while this one plays)
+  const [queue, setQueue] = useState<AdInfo[]>(() => {
+    const a = pickAd(ads, lastShown);
+    const b = a && endless ? pickAd(ads, a.id) : undefined;
+    return a ? (b ? [a, b] : [a]) : [];
+  });
   const [i, setI] = useState(0);
   const [left, setLeft] = useState(0);
   const [ms, setMs] = useState(0);
@@ -23,7 +34,25 @@ export function AdBreak({ ads, count, skippable, stop, until, kind, onDone, geo,
   const v = useRef<HTMLVideoElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const done = useRef(false);
-  const finish = () => { if (!done.current) { done.current = true; onDone(); } };
+  const tv = typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv');
+  const [fading, setFading] = useState(false);
+  // the break is over: the channel comes back first (picture + sound), the ad fades out on top of it (a TV cannot fade a video plane: cut)
+  const mainVis = useRef<string | null>(null);
+  const finish = () => {
+    if (done.current) return;
+    done.current = true;
+    if (mainVis.current !== null && main) main.style.visibility = mainVis.current;
+    onEnd();
+    const el = v.current;
+    if (!tv && el && !el.paused) {
+      setFading(true);
+      const v0 = el.volume;
+      const t0 = performance.now();
+      const ramp = () => { const k = Math.min(1, (performance.now() - t0) / FADE_MS); try { el.volume = Math.max(0, v0 * (1 - k)); } catch { /* read-only volume (iOS) */ } if (k < 1) requestAnimationFrame(ramp); };
+      requestAnimationFrame(ramp);
+      setTimeout(onDone, FADE_MS);
+    } else onDone();
+  };
   const cur = queue[i];
   const nextAd = queue[i + 1];
   // the next ad is fetched into the HTTP cache while this one plays (NOT a second <video>: a TV has few hardware decoders, and a
@@ -44,13 +73,17 @@ export function AdBreak({ ads, count, skippable, stop, until, kind, onDone, geo,
   const errs = useRef(0);
   const failed = () => { errs.current++; if (errs.current >= 3) finish(); else next(); };
   const next = () => {
-    if (count === 0) { setQueue((q) => [...q, ...pickAds(ads, 1, q[q.length - 1]?.id)]); setI((x) => x + 1); return; }
-    if (i + 1 >= queue.length) finish();
-    else setI(i + 1);
+    if (done.current) return;
+    if (endless) {
+      // back to back until the real break ends; never the same ad twice in a row (the queue always holds the one after the next)
+      setQueue((q) => { const a = pickAd(ads, q[q.length - 1]?.id); return a ? [...q, a] : q; });
+      setI((x) => x + 1);
+      return;
+    }
+    finish();
   };
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { if (!until) return; const id = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(id); }, [until]);
-  const total = count || undefined;
   const canSkip = skippable && ms >= 5000;
   // the remote: OK / Enter / Space / play skips an ad that may be skipped. The player's own keys wait while an ad is up and the
   // spatial navigation would take the press for a button behind the ad, so this listens first and keeps the press to itself.
@@ -87,22 +120,25 @@ export function AdBreak({ ads, count, skippable, stop, until, kind, onDone, geo,
   // a TV draws each <video> on its own hardware plane and has room for one that is visible: with the channel's picture still shown
   // the ad had sound and no picture. So on a TV the channel's picture is hidden for the length of the break (it keeps playing
   // underneath) and the ad takes the whole screen; the boxed window with the channel's own frame is for phones and computers.
-  const tv = typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv');
   useEffect(() => {
     if (!tv || !main) return;
     const prev = main.style.visibility;
+    mainVis.current = prev;
     main.style.visibility = 'hidden';
     return () => { main.style.visibility = prev; };
   }, [tv, main]);
   const boxed = !tv && !!b && dim.w > 0;
+  // a window close to the ad's own 16:9 crops it a little to fill it; a very different one (a letterboxed 2.4:1 band, a tall column) shows the whole ad inside it
+  const fit: 'cover' | 'contain' = rect.height > 0 && Math.abs(rect.width / rect.height / (16 / 9) - 1) < 0.25 ? 'cover' : 'contain';
   return (
-    <div ref={wrap} className={`ad-break${boxed ? ' boxed' : ''}`} data-testid="ad-break" data-boxed={boxed ? '1' : '0'} onClick={(e) => e.stopPropagation()}>
+    <div ref={wrap} className={`ad-break${boxed ? ' boxed' : ''}${fading ? ' fading' : ''}`} data-testid="ad-break" data-boxed={boxed ? '1' : '0'} onClick={(e) => e.stopPropagation()}>
       <div ref={box} className="ad-stage" style={boxed ? rect : undefined}>
         {cur && (
           <video
             key={cur.id + i}
             ref={v}
             className="ad-video"
+            style={boxed ? { objectFit: fit } : undefined}
             src={cur.url}
             playsInline
             autoPlay
@@ -114,7 +150,7 @@ export function AdBreak({ ads, count, skippable, stop, until, kind, onDone, geo,
           />
         )}
         <div className="ad-hud">
-          <span className="ad-tag glass glass-dark" data-testid="ad-counter"><i className="ad-dot" />Ad{total ? ` ${i + 1} of ${total}` : ''} · {adClock(left)}</span>
+          <span className="ad-tag glass glass-dark" data-testid="ad-counter"><i className="ad-dot" />Ad · {adClock(left)}</span>
           {muted && <button className="ad-btn glass glass-dark" onClick={() => { const el = v.current; if (el) { el.muted = false; setMuted(false); } }}>Sound on</button>}
           {canSkip && <button className="ad-btn ad-skip glass glass-dark" autoFocus onClick={next} data-testid="ad-skip">Skip ad</button>}
         </div>

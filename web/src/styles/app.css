@@ -2922,6 +2922,7 @@ html.kbd .remote-btn.is-focused {
 /* your own ads over the player */
 .ad-break { position: absolute; inset: 0; z-index: 60; background: transparent; }
 /* the stage holds the ad: the whole picture, or (boxed) only the window the channel's own ad runs in */
+.ad-break.fading { opacity: 0; transition: opacity 250ms linear; pointer-events: none; } /* the end of a live break: not on a TV (see below) */
 .ad-stage { position: absolute; inset: 0; background: #000; } /* no opacity/overflow/transition here: on a TV they drop the video plane (sound, no picture) */
 .ad-break.boxed .ad-stage { inset: auto; }
 .ad-video { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }

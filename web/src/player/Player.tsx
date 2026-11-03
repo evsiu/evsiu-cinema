@@ -2,9 +2,9 @@ import { disablePlatformAudio } from '../quality/detect';
 import { useMediaSession } from './mediaSession';
 import { AdBreak } from './AdBreak';
 import { bestAudio, type AudioRendition } from './audioPick';
-import { cueFromTags } from './ads';
 import { AdSampler, loadGeo, saveGeo, type AdGeo } from './adCover';
-import { AdMemory, breakTick, liveBreakDue, planBreaks, suggestEveryMin } from '../../../shared/ad-breaks';
+import { AdMemory, breakTick, planBreaks, suggestEveryMin } from '../../../shared/ad-breaks';
+import { adSpans, spanAt, type AdSpan } from '../../../shared/ad-spans';
 import { effectivePrefs, ORIGINAL_AUDIO, withTitlePref } from '../../../shared/title-prefs';
 import { lang2, lang3 } from '../../../shared/quality/audio';
 import type Hls from 'hls.js';
@@ -613,7 +613,6 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const playingRef = useRef(false);
   playingRef.current = playing;
   const adBreakRef = useRef(false);
-  const onCue = useRef<(tags: string[][]) => void>(() => undefined);
   // seek bar: how far ahead is buffered (fractions of the bar), the pointer's hover position, and the live channel's seekable window
   const [buf, setBuf] = useState<{ a: number; b: number }[]>([]);
   const [hoverAt, setHoverAt] = useState<number | null>(null);
@@ -801,7 +800,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
             const i = bestAudio(h.audioTracks as unknown as AudioRendition[], prefs.audioLang, (c) => !ms?.isTypeSupported || ms.isTypeSupported(`audio/mp4;codecs="${c}"`));
             if (i >= 0 && i !== h.audioTrack) h.audioTrack = i;
           });
-          h.on(Ctor.Events.FRAG_CHANGED, (_e, d) => onCue.current((d.frag.tagList ?? []) as string[][]));
+          // the playlist's segments with their tags: the ad-break engine below reads them (a live channel's own breaks)
+          h.on(Ctor.Events.LEVEL_UPDATED, (_e, d) => { cueFrags.current = d.details.fragments as unknown as { start: number; duration: number; tagList?: string[][] }[]; });
           w.__evsiuHlsInstance = h;
           w.__evsiuHls = { maxBufferLength: h.config.maxBufferLength, maxBufferSize: h.config.maxBufferSize };
         },
@@ -1636,11 +1636,16 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     playNow();
   };
 
-  // ---- your own ads (settings.ads): pre-roll, a break every N minutes, and a live channel's own ad breaks covered by one of yours ----
-  type Brk = { kind: 'pre' | 'mid' | 'live'; count: number };
+  // ---- your own ads (settings.ads) ----
+  // A film or episode: one ad before it starts (settings.adsPre) and one at planned seams every N minutes (settings.adsEvery).
+  // A live channel: ONLY the channel's own breaks, read from the tags the channel (or the relay) puts in its playlist. The cover starts
+  // when the playhead reaches the break and ends when it leaves it; in between your ads play back to back. No ad on tune-in, none by the
+  // clock: a channel that marks no breaks (CNN's restreams carry nothing) gets no ads, because nothing would line up with its real breaks.
+  type Brk = { kind: 'pre' | 'mid' | 'live'; id: number };
   const [adBreak, setAdBreak] = useState<Brk | null>(null);
   const [adStop, setAdStop] = useState(false);
   const [adUntil, setAdUntil] = useState<number | undefined>(undefined); // a live break's announced end (epoch ms), when the channel says how long it runs
+  const breakSeq = useRef(0);
   const mounted = useRef(true);
   useEffect(() => () => void (mounted.current = false), []);
   const adHold = useRef(false); // a break that stops the picture (VOD / pre-roll): the main video stays paused until it ends
@@ -1653,43 +1658,66 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   // fetch the ad list ahead of the first break, so a break (a live CUE-OUT above all) never waits on a cold /api/ads
   useEffect(() => { if (adsOn && !adList.current) void source.getAds().then((l) => { if (!adList.current) adList.current = l; }).catch(() => undefined); }, [adsOn]); // eslint-disable-line react-hooks/exhaustive-deps
   setAdsNeedHlsJs(adsOn && !!settings.adsOverLive && !!session.live);
-  /** `wanted`: still true when the (possibly slow, cold) ad list arrives; a channel break whose CUE-IN came meanwhile must not start late and run on to the length timer */
-  const startBreak = async (kind: Brk['kind'], count: number, wanted?: () => boolean) => {
-    if (adBreakRef.current) return;
-    if (!adList.current) adList.current = await source.getAds().catch(() => []);
-    if (!adList.current.length || !mounted.current || adBreakRef.current) return;
-    if (wanted && !wanted()) return;
-    const v = video.current;
-    adBreakRef.current = true;
-    setAdStop(false);
-    adMuted.current = v ? v.muted : null;
-    if (kind === 'live') {
-      // the channel's own ad break: its picture keeps running under your ad, silent, and is back exactly where the break ends
-      if (v) v.muted = true;
-      adHold.current = false;
-    } else {
-      adHold.current = true;
-      markIntent();
-      v?.pause();
-    }
-    setAdBreak({ kind, count });
-    if (kind === 'live' && sampler.current) {
-      const key = session.itemId;
-      setAdGeo(loadGeo(key));
-      void sampler.current.measure().then((g) => {
-        if (!g || !adBreakRef.current || !mounted.current) return;
-        setAdGeo(g);
-        saveGeo(key, g);
-      });
+  const starting = useRef(false);
+  /** `wanted`: still true when the (possibly slow, cold) ad list arrives; a channel break that ended meanwhile must not start late */
+  const startBreak = async (kind: Brk['kind'], wanted?: () => boolean, span?: AdSpan) => {
+    if (adBreakRef.current || starting.current) return;
+    starting.current = true;
+    try {
+      if (!adList.current) adList.current = await source.getAds().catch(() => []);
+      if (!adList.current.length || !mounted.current || adBreakRef.current) return;
+      if (wanted && !wanted()) return;
+      const v = video.current;
+      adBreakRef.current = true;
+      liveSpan.current = kind === 'live' ? span : undefined;
+      setAdStop(false);
+      adMuted.current = v ? v.muted : null;
+      if (kind === 'live') {
+        // the channel's own ad break: its picture keeps running under your ad, silent, and is back exactly where the break ends
+        if (v) v.muted = true;
+        adHold.current = false;
+      } else {
+        adHold.current = true;
+        markIntent();
+        v?.pause();
+      }
+      setAdBreak({ kind, id: ++breakSeq.current });
+      if (kind === 'live' && sampler.current) {
+        // the channel's own ad window: start where it was last time (only a window two measurements agreed on is remembered), then look at the
+        // picture again every few seconds for the length of the break and settle into it (ads change, the window does not)
+        const key = session.itemId;
+        const sm = sampler.current;
+        const mine = breakSeq.current;
+        setAdGeo(loadGeo(key));
+        sm.begin();
+        void (async () => {
+          for (let k = 0; k < 40 && adBreakRef.current && mounted.current && breakSeq.current === mine; k++) {
+            const g = await sm.measure();
+            if (!adBreakRef.current || !mounted.current || breakSeq.current !== mine) return;
+            if (g === null) return; // unreadable picture: the ad stays full-picture
+            if (g) { setAdGeo(g); saveGeo(key, g); }
+            await new Promise((r) => setTimeout(r, g ? 6000 : 1500));
+          }
+        })();
+      }
+    } finally {
+      starting.current = false;
     }
   };
+  /** the break is over (its last ad ended / was skipped / the channel's break ended): the channel is handed back NOW; the overlay fades out after */
   const endBreak = () => {
     adBreakRef.current = false;
-    setAdGeo(null);
     sampler.current?.startRing();
     adHold.current = false;
-    setAdBreak(null);
+    // a break that gave up (its ads would not play) while the channel's own break goes on must not start again at once
+    if (liveSpan.current) cueIgnore.current = liveSpan.current.start;
+    liveSpan.current = undefined;
     void resumeMain();
+  };
+  const dropBreak = (id: number) => {
+    setAdBreak((b) => (b && b.id === id ? null : b));
+    if (!adBreakRef.current) setAdGeo(null);
+    setAdUntil(undefined);
   };
   /** after an ad: the picture goes on by itself. Browsers that refuse an unmuted play() without a fresh tap (iOS) get a muted one,
    *  unmuted once it runs; a few retries cover a browser that paused the element while the ad played; if it still won't, the controls appear. */
@@ -1716,31 +1744,29 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     sm.startRing();
     return () => { sm.stopRing(); sampler.current = null; };
   }, [adsOn, session.live, session.itemId, useAvPlay]); // eslint-disable-line react-hooks/exhaustive-deps
-  // pre-roll: once per title / episode / channel (a recovery's fresh session keeps the same item and does not repeat it)
+  // pre-roll: ONE ad before a film or episode, once per title (a recovery's fresh session keeps the same item and does not repeat it).
+  // Never on a live channel: tuning in is not an ad break.
   useEffect(() => {
-    if (!adsOn || (settings.adsPre ?? 0) < 1 || !adMem.claimPreRoll(session.itemId)) return;
+    if (!adsOn || session.live || (settings.adsPre ?? 0) < 1 || !adMem.claimPreRoll(session.itemId)) return;
     adHold.current = true; // closed before the picture can start
-    void startBreak('pre', settings.adsPre ?? 1).then(() => {
+    void startBreak('pre').then(() => {
       if (adBreakRef.current) return;
       adHold.current = false; // no ads in the folder (or it failed): carry on as if nothing happened
       const v = video.current;
       if (v?.paused) void v.play().catch(() => undefined);
     });
   }, [session.itemId, adsOn]); // eslint-disable-line react-hooks/exhaustive-deps
-  // breaks every N minutes: a live channel by the clock; a show or film at planned seams (chapters, commercial markers), never in
-  // an intro or the credits (shared/ad-breaks.ts). Seeking past a point counts it as taken, so nothing replays after a skip.
+  // breaks every N minutes of a show or film, at planned seams (chapters, commercial markers), never in an intro or the credits
+  // (shared/ad-breaks.ts). Seeking past a point counts it as taken, so nothing replays after a skip.
   const takenBreaks = { current: adMem.takenFor(session.itemId) };
-  const lastBreakAt = useRef(Date.now()); // live: when you tuned in / the last break ended
-  const cueSeenAt = useRef(0); // live: the last time the channel marked one of its own breaks
-  /** minutes between breaks: the setting, or ("Automatic") by running time; a live channel has no length, so 12 */
-  const everyMinutes = (settings.adsEvery ?? 0) < 0 ? (session.live ? 12 : suggestEveryMin(dur || session.durationSec)) : (settings.adsEvery ?? 0);
+  /** minutes between breaks: the setting, or ("Automatic") by running time */
+  const everyMinutes = (settings.adsEvery ?? 0) < 0 ? suggestEveryMin(dur || session.durationSec) : (settings.adsEvery ?? 0);
   const breakPlan = useMemo(
     () => (adsOn && everyMinutes > 0 && !session.live ? planBreaks({ durationSec: dur || session.durationSec, everyMin: everyMinutes, chapters: session.chapters, segments: session.segments }) : []),
     [adsOn, everyMinutes, session.live, dur, session.durationSec, session.chapters, session.segments],
   );
   useEffect(() => {
-    if (!adsOn || everyMinutes <= 0) return;
-    lastBreakAt.current = Date.now();
+    if (!adsOn || everyMinutes <= 0 || session.live) return;
     // the playhead of the previous poll: a point is due when the picture PLAYED THROUGH it (even if this poll ran late), and counts as
     // taken when the playhead jumped over it (seek, resume, new session) — shared/ad-breaks.ts breakTick
     let prevT = video.current?.currentTime ?? 0;
@@ -1754,59 +1780,45 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       prevT = nowT;
       prevWall = wall;
       if (!playingRef.current || adBreakRef.current) return;
-      if (session.live) {
-        // a channel that marks its own breaks is covered at those (below); the clock only drives channels that mark none
-        if (Date.now() - cueSeenAt.current < 40 * 60_000) return;
-        // the live picture keeps running (muted, hidden) under the ad instead of pausing: no drift behind the live edge from each break
-        if (liveBreakDue(Date.now(), lastBreakAt.current, everyMinutes)) { lastBreakAt.current = Date.now(); void startBreak('live', 1); }
-        return;
-      }
       const { due, passed } = breakTick(breakPlan, takenBreaks.current, before, nowT, wallSec, el?.playbackRate ?? 1);
       for (const p of passed) takenBreaks.current.add(p);
-      if (due !== undefined) { takenBreaks.current.add(due); void startBreak('mid', 1); }
+      if (due !== undefined) { takenBreaks.current.add(due); void startBreak('mid'); }
     }, 250); // a poll is at most a quarter second after the seam (was 500 ms)
     return () => clearInterval(id);
   }, [adsOn, everyMinutes, breakPlan, session.live]); // eslint-disable-line react-hooks/exhaustive-deps
-  // the channel's own ad break (CUE-OUT … CUE-IN, SCTE-35 date ranges): covered until it ends
-  // `mode` says what ends the break: 'tag' = a CUE-IN (or the announced length); 'frag' = the first segment that is no longer an ad
-  // (the relay tags stitched-in ads, and CUE-OUT-CONT carries on every ad segment). Both cut exactly at the segment edge.
-  const cueOn = useRef<null | 'tag' | 'frag'>(null);
-  const cueTimer = useRef<ReturnType<typeof setTimeout>>();
-  const cueStart = useRef<ReturnType<typeof setTimeout>>(); // the wait until a splice that lies inside the segment
-  /** the break ends `sec` into the segment that is playing now (a splice-out placed by PTS) */
-  const cueEndAt = (sec: number) => {
-    clearTimeout(cueTimer.current);
-    cueTimer.current = setTimeout(() => { cueOn.current = null; setAdStop(true); }, Math.max(0, sec) * 1000);
+  // the channel's own ad break (CUE-OUT … CUE-IN, SCTE-35 date ranges, the relay's tagged stitched ads): hls.js hands over the playlist's
+  // segments with their tags (LEVEL_UPDATED); shared/ad-spans.ts turns them into spans on the player's own clock, and a 50 ms poll of the
+  // playhead starts the cover when it enters a span and stops it when it leaves it (inside a segment too, when the splice is: OFFSET / END).
+  const cueFrags = useRef<{ start: number; duration: number; tagList?: string[][] }[] | null>(null);
+  const liveSpan = useRef<AdSpan | undefined>(undefined);
+  const cueIgnore = useRef<number | undefined>(undefined);
+  const spansNow = (): AdSpan[] => {
+    const fr = cueFrags.current;
+    if (!fr?.length) return [];
+    const segs = fr.map((f) => ({ start: f.start, dur: f.duration, tags: f.tagList ?? [] }));
+    // a bare CUE-OUT whose tag slid out of the window carries on to its bound
+    const open = liveSpan.current;
+    return adSpans(segs, open && !open.frag ? { hardEnd: open.hardEnd } : null);
   };
-  onCue.current = (tags) => {
-    if (!adsOn || !settings.adsOverLive || !session.live) return;
-    const c = cueFromTags(tags);
-    const inAd = !!(c.out || c.cont || c.ad);
-    if (inAd) cueSeenAt.current = Date.now();
-    if (!cueOn.current) {
-      if (!inAd) return;
-      cueOn.current = c.ad || c.cont ? 'frag' : 'tag';
-      clearTimeout(cueTimer.current);
-      cueTimer.current = setTimeout(() => setAdStop(true), ((typeof c.out === 'number' ? c.out : 300) + 4 + Math.min(c.startOffset ?? 0, 30)) * 1000);
-      // splice-accurate: when the SCTE-35 splice lies inside this segment, the cover waits for that moment (the picture is only
-      // covered from the splice, not from the segment start); with no timing in the stream it starts now, as before
-      const lead = Math.min(c.startOffset ?? 0, 30) * 1000;
-      setAdUntil(typeof c.out === 'number' ? Date.now() + lead + c.out * 1000 : undefined);
-      clearTimeout(cueStart.current);
-      const go = () => { if (cueOn.current !== null) void startBreak('live', 0, () => cueOn.current !== null); };
-      if (lead > 50) cueStart.current = setTimeout(go, lead); else go();
-      if (c.endOffset !== undefined) cueEndAt(c.endOffset);
-      return;
-    }
-    if (c.ad || c.cont) cueOn.current = 'frag';
-    if (c.endOffset !== undefined && inAd) { cueEndAt(c.endOffset); return; }
-    if (c.inn || (cueOn.current === 'frag' && !inAd)) {
-      clearTimeout(cueStart.current);
-      cueOn.current = null;
-      clearTimeout(cueTimer.current);
-      setAdStop(true);
-    }
-  };
+  useEffect(() => {
+    if (!adsOn || !settings.adsOverLive || !session.live || useAvPlay) return;
+    const id = setInterval(() => {
+      const el = video.current;
+      if (!el || !cueFrags.current) return;
+      const span = spanAt(spansNow(), el.currentTime);
+      if (!adBreakRef.current) {
+        if (!span || (cueIgnore.current !== undefined && Math.abs(span.start - cueIgnore.current) < 1.5)) return;
+        const mine = span.start;
+        void startBreak('live', () => { const s = spanAt(spansNow(), video.current?.currentTime ?? 0); return !!s && Math.abs(s.start - mine) < 1.5; }, span);
+        return;
+      }
+      if (!liveSpan.current) return; // a pre / mid break of a film: not ours
+      if (!span) { liveSpan.current = undefined; setAdStop(true); return; }
+      liveSpan.current = span;
+      setAdUntil(span.announcedEnd !== undefined ? Date.now() + Math.max(0, span.announcedEnd - el.currentTime) * 1000 / Math.max(0.25, el.playbackRate || 1) : undefined);
+    }, 50);
+    return () => clearInterval(id);
+  }, [adsOn, settings.adsOverLive, session.live, useAvPlay]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // the OS sees a media player: lock-screen controls, "now playing", and the screen stays awake while it plays (the iPad dimmed otherwise)
   useMediaSession(
@@ -2230,7 +2242,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       )}
 
       {session.live?.game && !adBreak && !useAvPlay && <PlayerVenue game={session.live.game} />}
-      {adBreak && <AdBreak ads={adList.current ?? []} count={adBreak.count} skippable={adBreak.kind !== 'live'} stop={adStop} until={adUntil} kind={adBreak.kind} onDone={endBreak} geo={adGeo} main={video.current} />}
+      {adBreak && <AdBreak key={adBreak.id} ads={adList.current ?? []} endless={adBreak.kind === 'live'} skippable={adBreak.kind !== 'live'} stop={adStop} until={adUntil} kind={adBreak.kind} onEnd={endBreak} onDone={() => dropBreak(adBreak.id)} geo={adGeo} main={video.current} />}
       {!shown && !useAvPlay && !resumePrompt && !holdPaused && !freeze && !adBreak && (
         <div className="vp-loading" aria-hidden="true"><GlassLoader size={72} label="Starting" /></div>
       )}

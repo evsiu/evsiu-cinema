@@ -17,6 +17,9 @@ data class AdCue(
     val ad: Boolean = false,
     val startOffsetSec: Double? = null,
     val endOffsetSec: Double? = null,
+    /** CUE-OUT-CONT (`ElapsedTime=40.04,Duration=120` or `40.04/120`): how far into the break this segment lies, and the break's announced length */
+    val elapsedSec: Double? = null,
+    val totalSec: Double? = null,
 ) {
     val inAd: Boolean get() = out || cont || ad
 }
@@ -46,6 +49,9 @@ object AdCues {
     private fun leadingFloat(s: String): Double? = floatOf(Regex("^\\s*([0-9]*\\.?[0-9]+)"), s)
 
     private val DURATION = Regex("DURATION=([\\d.]+)", RegexOption.IGNORE_CASE)
+    private val ELAPSED = Regex("ElapsedTime=([\\d.]+)", RegexOption.IGNORE_CASE)
+    private val CONT_DURATION = Regex("Duration=([\\d.]+)", RegexOption.IGNORE_CASE)
+    private val CONT_SLASH = Regex("^\\s*([\\d.]+)\\s*/\\s*([\\d.]+)")
     private val OFFSET = Regex("OFFSET=([\\d.]+)", RegexOption.IGNORE_CASE)
     private val END = Regex("END=([\\d.]+)", RegexOption.IGNORE_CASE)
     private val START_DATE = Regex("START-DATE=\"([^\"]+)\"", RegexOption.IGNORE_CASE)
@@ -62,6 +68,8 @@ object AdCues {
         var ad = false
         var startOffset: Double? = null
         var endOffset: Double? = null
+        var elapsed: Double? = null
+        var total: Double? = null
         for (line in tags) {
             val name = nameOf(line)
             val value = valueOf(line)
@@ -71,7 +79,17 @@ object AdCues {
                     val d = floatOf(DURATION, value) ?: leadingFloat(value)
                     outSec = if (d != null && d > 0) d else null
                 }
-                "EXT-X-CUE-OUT-CONT" -> cont = true
+                "EXT-X-CUE-OUT-CONT" -> {
+                    cont = true
+                    // a player that joins (or a playlist that slides) mid-break still learns how much of it is left
+                    val slash = CONT_SLASH.find(value)
+                    val el = floatOf(ELAPSED, value) ?: slash?.groupValues?.get(1)?.toDoubleOrNull()
+                    val du = floatOf(CONT_DURATION, value) ?: slash?.groupValues?.get(2)?.toDoubleOrNull()
+                    if (el != null && du != null && du > 0) {
+                        elapsed = el
+                        total = du
+                    }
+                }
                 "EXT-X-EVSIU-AD" -> {
                     ad = true
                     val o = floatOf(OFFSET, value)
@@ -96,7 +114,7 @@ object AdCues {
                 }
             }
         }
-        return AdCue(out, outSec, inn, cont, ad, startOffset, endOffset)
+        return AdCue(out, outSec, inn, cont, ad, startOffset, endOffset, elapsed, total)
     }
 
     private fun pdtOf(tags: List<String>): Long? {
@@ -164,14 +182,26 @@ object AdCues {
         var start = 0L
         var hardEnd = 0L
         var announcedEnd: Long? = null
+        var announcedKnown = false
         if (carry != null && segs.isNotEmpty()) {
             open = true
+            start = segs[0].startMs
             hardEnd = carry.hardEndMs
         }
         fun close(at: Long) {
             out.add(AdSpan(start, max(start, min(at, hardEnd)), hardEnd, announcedEnd, frag))
             open = false
             announcedEnd = null
+            announcedKnown = false
+        }
+        // a CUE-OUT-CONT says how long is left from THIS segment's start: that is the freshest end there is
+        fun remainder(segStart: Long, c: AdCue) {
+            val el = c.elapsedSec ?: return
+            val total = c.totalSec ?: return
+            if (announcedKnown) return
+            val end = segStart + (max(0.0, total - el) * 1000.0).roundToLong()
+            announcedEnd = end
+            hardEnd = end + (SLACK_SEC * 1000.0).roundToLong()
         }
         for (s in segs) {
             val c = s.cue
@@ -185,11 +215,14 @@ object AdCues {
                 val announced = c.outSec
                 hardEnd = start + (((announced ?: DEFAULT_SEC) + SLACK_SEC) * 1000.0).roundToLong()
                 announcedEnd = if (announced != null) start + (announced * 1000.0).roundToLong() else null
+                announcedKnown = announced != null
+                if (announced == null) remainder(s.startMs, c)
                 val e = c.endOffsetSec
                 if (e != null) close(s.startMs + (e * 1000.0).roundToLong())
                 continue
             }
             if (c.ad || c.cont) frag = true
+            if (c.cont) remainder(s.startMs, c)
             val e = c.endOffsetSec
             if (e != null && c.inAd) {
                 close(s.startMs + (e * 1000.0).roundToLong())
@@ -204,6 +237,7 @@ object AdCues {
                     start = s.startMs
                     hardEnd = start + ((DEFAULT_SEC + SLACK_SEC) * 1000.0).roundToLong()
                     announcedEnd = null
+                    announcedKnown = false
                 }
             }
         }

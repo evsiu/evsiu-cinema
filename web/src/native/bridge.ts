@@ -68,7 +68,7 @@ export interface NativeHandoffOpts {
   audioLang?: string;
   /** live: the zapping lineup in guide order (channel up / down in the native player); absent = no channel keys natively */
   lineup?: LiveChannel[];
-  /** live: your ads folder (`source.getAds()`); the native player plays them when the app advertises `ads:1` and Settings turn ads on */
+  /** live: your ads folder (`source.getAds()`); the native player plays them (over the channel's own breaks) when the app advertises `ads:1` and Settings turn ads on */
   ads?: AdInfo[];
   /** native playback failed past its own retries: carry on at `pos` with a fresh session (handed back to the native player) or in the web player */
   onFault?: (f: { pos: number; reason: string; recover: 'resession' | 'web' }) => void;
@@ -142,18 +142,15 @@ const abs = (u: string): string => new URL(u, location.href).href;
 const withAdsParam = (u: string): string => `${u}${u.includes('?') ? '&' : '?'}ads=1`;
 
 /**
- * What the native player needs to run your ads on a live channel (Player.tsx does the same in the page): the ad list and the three
- * triggers. Only for an app that advertises `ads:1`, only while Settings turn ads on and the folder has ads; `adsEvery` < 0 is "Automatic" (12 min on live).
+ * What the native player needs to run your ads on a live channel (Player.tsx does the same in the page): the ad list, and `overLive`
+ * (always true here: the only ads on a live channel are the covers of the channel's own breaks, played back to back until the break
+ * ends). Only for an app that advertises `ads:1`, only while Settings turn ads on and the folder has ads.
+ * No `pre` / `everyMin`: there is no ad on tune-in and none by the clock. An installed app from before that change reads a spec without
+ * them as pre = 0, everyMin = 0, so it behaves the same (it only needs `overLive`), which is why no new feature flag was needed.
  */
-export function nativeAds(st: Partial<Settings>, list: AdInfo[] | undefined): { list: AdInfo[]; overLive: boolean; pre: number; everyMin: number } | undefined {
+export function nativeAds(st: Partial<Settings>, list: AdInfo[] | undefined): { list: AdInfo[]; overLive: true } | undefined {
   if (!hasNativeAds() || !liveAdsActive(st) || !list?.length) return undefined;
-  const every = st.adsEvery ?? 0;
-  return {
-    list: list.map((a) => ({ id: a.id, name: a.name, url: abs(a.url) })),
-    overLive: !!st.adsOverLive,
-    pre: Math.max(0, Math.min(5, Math.floor(st.adsPre ?? 0))),
-    everyMin: every < 0 ? 12 : Math.max(0, Math.floor(every)),
-  };
+  return { list: list.map((a) => ({ id: a.id, name: a.name, url: abs(a.url) })), overLive: true };
 }
 const absTrack = (t: Track): Track => (t.url ? { ...t, url: abs(t.url) } : t);
 /** URL() percent-encodes the braces of a `{index}` template: keep the placeholder literal */

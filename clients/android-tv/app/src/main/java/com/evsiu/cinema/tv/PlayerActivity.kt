@@ -138,8 +138,8 @@ import kotlin.math.roundToLong
  *  - live extras: closed captions (CEA-608/708) in the subtitle panel, Start over (the programme's recording through the web app, else
  *    the DVR window), Record, a guide refresh every minute, the channel logo; a sleep timer; sound adjustments (DynamicsProcessing);
  *  - phones: portrait layout, picture-in-picture, display-cutout insets, brightness / volume swipes (left / right half).
- *  - your own ads on a live channel (spec.ads, `ads:1`): a pre-roll, a cover for the channel's own breaks (read from the relay's
- *    `#EXT-X-EVSIU-AD` / CUE-OUT tags in the loaded media playlist), a break by the clock; a second player draws the ad on a texture
+ *  - your own ads on a live channel (spec.ads, `ads:1`): a cover for the channel's own breaks (read from the relay's
+ *    `#EXT-X-EVSIU-AD` / CUE-OUT tags in the loaded media playlist; no ad on tune-in, none by the clock); a second player draws the ad on a texture
  *    view over the picture (the whole screen or the channel's own ad window, found with [AdSampler]) while the channel keeps playing
  *    silently underneath. Pure parts in core/AdCues.kt, AdBreaks.kt, AdBox.kt.
  * Progress goes back to the web app as events (PlayerHub), which reports to the BFF like its own player.
@@ -152,7 +152,11 @@ class PlayerActivity : TvActivity(), Player.Listener {
         private const val SCRUB_COMMIT_MS = 700L
         private const val TUNE_TIMEOUT_MS = 20_000L
         private const val SAFE_START_MS = 12_000L
-        private const val AD_TICK_MS = 250L
+        private const val AD_TICK_MS = 50L
+        private const val AD_HUD_MS = 250L
+        private const val AD_MEASURES = 40
+        private const val AD_MEASURE_GAP_MS = 1_500L
+        private const val AD_MEASURE_LONG_MS = 6_000L
         private const val AD_FADE_MS = 250L
         private const val AD_VOLUME = 0.4f
     }
@@ -215,7 +219,6 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private lateinit var adStage: FrameLayout
     private lateinit var adView: PlayerView
     private lateinit var adTag: TextView
-    private lateinit var adSkip: Button
     private lateinit var adFoot: TextView
     private lateinit var adBar: View
     private lateinit var adBarFill: View
@@ -290,7 +293,6 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private var adsCfg: AdsSpec? = null
     private var adPlanner: LiveAdPlanner? = null
     private var adRun: AdRun? = null
-    private var adTagBreak = false
     private var adTagFrag = true
     private var adTagStartAbs = 0L
     private var adTagHardEndAbs = 0L
@@ -303,6 +305,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private var adBox: Frac? = null
     private var adBoxed = false
     private var adBarShown = -1
+    private var adHudAt = 0L
     private val adTick = object : Runnable {
         override fun run() {
             onAdTick()
@@ -481,11 +484,9 @@ class PlayerActivity : TvActivity(), Player.Listener {
         adStage = findViewById(R.id.ad_stage)
         adView = findViewById(R.id.ad_view)
         adTag = findViewById(R.id.ad_tag)
-        adSkip = findViewById(R.id.ad_skip)
         adFoot = findViewById(R.id.ad_foot)
         adBar = findViewById(R.id.ad_bar)
         adBarFill = findViewById(R.id.ad_bar_fill)
-        adSkip.setOnClickListener { skipAd() }
         btnStartOver.setOnClickListener { startOver() }
         btnRecord.setOnClickListener { toggleRecord() }
         btnSleep.setOnClickListener { showSleepPanel() }
@@ -1417,11 +1418,10 @@ class PlayerActivity : TvActivity(), Player.Listener {
 
     // ---------------------------------------------------------------- your own ads on a live channel (core/AdBreaks.kt, AdCues.kt, AdBox.kt)
 
-    /** set the ads up for this session (a zap hands this activity a new one): the planner, the sampler, and the pre-roll when it is due */
+    /** set the ads up for this session (a zap hands this activity a new one): the planner and the sampler */
     private fun initAds() {
         ui.removeCallbacks(adTick)
         endAdNow()
-        adSampler?.stopRing()
         adSampler?.cancel()
         adSampler = null
         adPlanner = null
@@ -1430,10 +1430,10 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val cfg = spec.ads
         if (!spec.isLive || cfg == null || !cfg.any) return
         adsCfg = cfg
-        adPlanner = LiveAdPlanner(cfg.overLive, cfg.everyMin, System.currentTimeMillis())
-        adSampler = AdSampler({ playerView.videoSurfaceView as? SurfaceView }, { player?.isPlaying == true && adRun == null }).also { it.startRing() }
+        adPlanner = LiveAdPlanner(cfg.overLive)
+        adSampler = AdSampler { playerView.videoSurfaceView as? SurfaceView }
+        // (no ad on tune-in and none by the clock: the only ads on a live channel are the covers of the channel's own breaks)
         ui.post(adTick)
-        if (cfg.pre >= 1 && PlayerHub.adMemory.claimPreRoll(spec.itemId)) startAdBreak(AdRun.Kind.PRE, cfg.pre, false, null)
     }
 
     /** the media playlist the player has loaded, and the breaks its tags mark (recomputed only when the playlist changed) */
@@ -1443,7 +1443,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         if (playlist === adPlaylist) return
         adPlaylist = playlist
         // a bare-CUE-OUT break whose first segment slid out of the window carries no tag any more: it still runs until its bound
-        val carry = if (adRun != null && adTagBreak && !adTagFrag) AdCarry(adTagHardEndAbs - livePeriodOffsetMs(p)) else null
+        val carry = if (adRun != null && !adTagFrag) AdCarry(adTagHardEndAbs - livePeriodOffsetMs(p)) else null
         adSpans = AdCues.spans(playlist.tags, carry)
     }
 
@@ -1452,7 +1452,6 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val cfg = adsCfg ?: return
         val p = player ?: return
         if (closing || tuning) return
-        // (before the first frame only a pre-roll can be up: nothing to plan yet, but its tag and Skip ad still need updating)
         if (started) {
             var span: AdSpan? = null
             if (cfg.overLive) {
@@ -1462,24 +1461,28 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 val s = span
                 if (s != null && abs(s.startMs + livePeriodOffsetMs(p) - adIgnoreAbsStart) < 1500L) span = null
             }
-            when (planner.tick(System.currentTimeMillis(), adRun != null, adTagBreak, span, p.isPlaying)) {
-                AdDecision.START_TAG -> startAdBreak(AdRun.Kind.LIVE, 0, true, span)
-                AdDecision.START_CLOCK -> startAdBreak(AdRun.Kind.LIVE, 1, false, null)
+            when (planner.tick(adRun != null, span)) {
+                AdDecision.START_TAG -> startAdBreak(span)
                 AdDecision.STOP_TAG -> endAdBreak()
                 AdDecision.NONE -> Unit
             }
         }
-        updateAdHud(p)
+        // the tag text and the bar change a few times a second, not 20
+        val now = SystemClock.uptimeMillis()
+        if (now - adHudAt >= AD_HUD_MS) {
+            adHudAt = now
+            updateAdHud(p)
+        }
     }
 
-    private fun startAdBreak(kind: AdRun.Kind, count: Int, tag: Boolean, span: AdSpan?) {
+    /** the playhead is inside a break the channel marked: cover it, with ads back to back until it ends */
+    private fun startAdBreak(span: AdSpan?) {
         val cfg = adsCfg ?: return
         val p = player ?: return
         if (adRun != null || closing || tuning) return
-        val run = AdRun(kind, count, cfg.list, PlayerHub.adMemory.lastShown)
+        val run = AdRun(cfg.list, PlayerHub.adMemory.lastShown)
         if (run.empty()) return
         adRun = run
-        adTagBreak = tag
         adSpan = span
         if (span != null) {
             val off = livePeriodOffsetMs(p)
@@ -1491,26 +1494,37 @@ class PlayerActivity : TvActivity(), Player.Listener {
         muteMain(true)
         hidePanel()
         setControls(false)
-        adSkip.visibility = View.GONE
         adBarShown = -1
-        // a channel's own break: start where its ad window was last time, then look at the picture and settle into it
-        adBox = if (kind == AdRun.Kind.LIVE) AdGeo.parse(prefs.adGeo(spec.itemId))?.box else null
+        // the channel's own ad window: start where it was last time (only a window two measurements agreed on is remembered)
+        adBox = AdGeo.parse(prefs.adGeo(spec.itemId))?.box
         layoutAdStage()
         adLayer.animate().cancel()
         adLayer.alpha = 0f
         adLayer.visibility = View.VISIBLE
         adLayer.animate().alpha(1f).setDuration(AD_FADE_MS).start()
         playAd(run)
-        if (kind == AdRun.Kind.LIVE) {
-            adSampler?.measure { geo ->
-                if (geo != null && adRun === run) {
-                    adBox = geo.box
-                    prefs.setAdGeo(spec.itemId, geo.toJson())
+        // ... then look at the picture again every few seconds for the length of the break and settle into it (ads change, the window does not)
+        adSampler?.begin()
+        measureAdBox(run, 0)
+        updateAdHud(p)
+    }
+
+    private fun measureAdBox(run: AdRun, n: Int) {
+        val sampler = adSampler ?: return
+        if (n >= AD_MEASURES) return
+        sampler.measure { m ->
+            if (adRun !== run) return@measure
+            when (m) {
+                is AdSampler.Measured.Unreadable -> Unit // the picture cannot be read: the ad stays full-picture
+                is AdSampler.Measured.Pending -> ui.postDelayed({ measureAdBox(run, n + 1) }, AD_MEASURE_GAP_MS)
+                is AdSampler.Measured.Decided -> {
+                    adBox = m.box
+                    prefs.setAdGeo(spec.itemId, AdGeo(m.box).toJson())
                     layoutAdStage()
+                    ui.postDelayed({ measureAdBox(run, n + 1) }, AD_MEASURE_LONG_MS)
                 }
             }
         }
-        updateAdHud(p)
     }
 
     private fun ensureAdPlayer(): ExoPlayer {
@@ -1549,24 +1563,17 @@ class PlayerActivity : TvActivity(), Player.Listener {
         if (run.failed() == AdRun.Step.PLAY) playAd(run) else endAdBreak()
     }
 
-    private fun skipAd() {
-        val run = adRun ?: return
-        if (run.canSkip()) onAdEnded()
-    }
-
     /** the break is over: the ad fades out over the channel, which has been playing all along; its sound comes back */
     private fun endAdBreak() {
         val run = adRun ?: return
         adRun = null
         adSpan = null
         // a break that gave up must not start again at once while the playhead is still inside the marked span
-        if (run.finished && adTagBreak) adIgnoreAbsStart = adTagStartAbs
-        adTagBreak = false
+        if (run.finished) adIgnoreAbsStart = adTagStartAbs
         adSampler?.cancel()
-        adSampler?.startRing()
+        // the channel is back this very moment (its sound too); the ad is cut and fades out over it
         adPlayer?.pause()
         muteMain(false)
-        adSkip.visibility = View.GONE
         adLayer.animate().cancel()
         adLayer.animate().alpha(0f).setDuration(AD_FADE_MS).withEndAction {
             if (adRun == null) {
@@ -1582,14 +1589,12 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val had = adRun != null
         adRun = null
         adSpan = null
-        adTagBreak = false
         adSpans = emptyList()
         adPlaylist = null
         adSampler?.cancel()
         adLayer.animate().cancel()
         adLayer.visibility = View.GONE
         adLayer.alpha = 1f
-        adSkip.visibility = View.GONE
         stopAdPlayback()
         if (had) muteMain(false)
     }
@@ -1601,7 +1606,6 @@ class PlayerActivity : TvActivity(), Player.Listener {
     }
 
     private fun releaseAds() {
-        adSampler?.stopRing()
         adSampler?.cancel()
         adSampler = null
         adPlayer?.let {
@@ -1640,14 +1644,15 @@ class PlayerActivity : TvActivity(), Player.Listener {
             lp.leftMargin = rect.x.toInt()
             lp.topMargin = rect.y.toInt()
             lp.gravity = Gravity.TOP or Gravity.START
-            // cropped to fit the window, never letterboxed inside it
-            adView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            // a window close to the ad's own 16:9 crops it a little to fill it; a very different one (a letterboxed 2.4:1 band, a tall column) shows the whole ad inside it
+            val near = abs(rect.w / rect.h / (16.0 / 9.0) - 1.0) < 0.25
+            adView.resizeMode = if (near) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
         }
         adBoxed = rect != null
         adStage.layoutParams = lp
     }
 
-    /** the tag ("Ad 1 of 1 · 0:06"), Skip ad after 5 s, the line at the bottom (not in a window), and the progress hairline */
+    /** the tag ("Ad · 0:06"), the line at the bottom (not in a window), and the progress hairline */
     private fun updateAdHud(p: ExoPlayer) {
         val run = adRun ?: return
         val ap = adPlayer
@@ -1656,10 +1661,6 @@ class PlayerActivity : TvActivity(), Player.Listener {
         if (ap != null && ap.playbackState == Player.STATE_READY) run.onTime(ap.currentPosition, dur)
         val tagText = run.counter()
         if (adTag.text.toString() != tagText) adTag.text = tagText
-        if (run.canSkip() && adSkip.visibility != View.VISIBLE) {
-            adSkip.visibility = View.VISIBLE
-            adSkip.requestFocus()
-        }
         val untilLeft = adSpan?.announcedEndMs?.let { it - p.currentPosition }
         val foot = run.footer(untilLeft)
         if (adFoot.text.toString() != foot) adFoot.text = foot
@@ -1674,13 +1675,10 @@ class PlayerActivity : TvActivity(), Player.Listener {
         }
     }
 
-    /** keys while an ad is up: OK / Enter / Space / play skip an ad that may be skipped; every other key is kept from the player behind it */
+    /** keys while an ad is up: the volume keys work, every other key is kept from the player behind it (Back still leaves) */
     private fun adKey(event: KeyEvent): Boolean {
         val k = event.keyCode
         if (k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN || k == KeyEvent.KEYCODE_VOLUME_MUTE) return super.dispatchKeyEvent(event)
-        val select = k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER ||
-            k == KeyEvent.KEYCODE_SPACE || k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || k == KeyEvent.KEYCODE_MEDIA_PLAY
-        if (select && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) skipAd()
         return true
     }
 
@@ -2126,7 +2124,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
     /** a touch that starts on the transport, a panel, the skip button or the up-next card belongs to that view, not to the tap gestures */
     private fun onChrome(ev: MotionEvent): Boolean =
         (controls.visibility == View.VISIBLE && hits(transportBar, ev.rawX, ev.rawY)) || hits(panel, ev.rawX, ev.rawY) ||
-            hits(skip, ev.rawX, ev.rawY) || hits(upnext, ev.rawX, ev.rawY) || hits(adSkip, ev.rawX, ev.rawY)
+            hits(skip, ev.rawX, ev.rawY) || hits(upnext, ev.rawX, ev.rawY)
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (!::root.isInitialized) return super.dispatchTouchEvent(ev)
@@ -2423,7 +2421,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
     @android.annotation.SuppressLint("GestureBackNavigation")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.keyCode == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
-        // an ad is up: the remote only skips it (OK / play when it may be skipped); everything else waits, like the web player's ad overlay
+        // an ad is up (a channel's own break): the remote waits, like the web player's ad overlay
         if (adRun != null) return adKey(event)
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
         if (panel.visibility == View.VISIBLE) return super.dispatchKeyEvent(event)

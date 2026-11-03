@@ -24,7 +24,7 @@ test('ads on: a pre-roll with a counter plays first, then the title starts', asy
   await page.getByTestId('setting-ads').click(); // Off → On
   await page.goto('/play/m-glasshouse?restart=1');
   await expect(page.getByTestId('ad-break')).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByTestId('ad-counter')).toContainText(/Ad 1 of 1 · \d+:\d\d/);
+  await expect(page.getByTestId('ad-counter')).toContainText(/Ad · \d+:\d\d/);
   // the title waits behind the ad
   expect(await page.getByTestId('video').evaluate((v: HTMLVideoElement) => v.paused)).toBe(true);
   await page.screenshot({ path: 'test-results/shots/r30-ad.png' });
@@ -34,19 +34,16 @@ test('ads on: a pre-roll with a counter plays first, then the title starts', asy
   await expect.poll(() => page.getByTestId('video').evaluate((v: HTMLVideoElement) => !v.paused), { timeout: 20_000 }).toBe(true);
 });
 
-test('live channel: after the pre-roll the channel plays on by itself, and the keys wait while the ad is up', async ({ page }) => {
+test('live channel: no ad on tuning in (nor by the clock); the channel plays at once', async ({ page }) => {
   await signIn(page);
   await page.goto('/settings');
   await page.getByTestId('setting-ads').click();
   await page.goto('/live/channels');
   await page.locator('.channel-tile').first().click();
-  await expect(page.getByTestId('ad-break')).toBeVisible({ timeout: 20_000 });
-  await page.keyboard.press('Space'); // must not start the channel under the ad
-  expect(await page.getByTestId('video').evaluate((v: HTMLVideoElement) => v.paused)).toBe(true);
-  await expect(page.getByTestId('ad-skip')).toBeVisible({ timeout: 15_000 });
-  await page.getByTestId('ad-skip').click();
-  await expect(page.getByTestId('ad-break')).toHaveCount(0);
   await expect.poll(() => page.getByTestId('video').evaluate((v: HTMLVideoElement) => !v.paused && v.currentTime > 0), { timeout: 20_000 }).toBe(true);
-  await page.waitForTimeout(1500);
+  // the pre-roll used to cover the first seconds: nothing may cover them now
+  await expect(page.getByTestId('ad-break')).toHaveCount(0);
+  await page.waitForTimeout(2500);
+  await expect(page.getByTestId('ad-break')).toHaveCount(0);
   expect(await page.getByTestId('video').evaluate((v: HTMLVideoElement) => v.paused)).toBe(false);
 });
