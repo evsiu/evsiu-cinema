@@ -8,6 +8,7 @@ import { adSpans, spanAt, type AdSpan } from '../../../shared/ad-spans';
 import { isSportsLive } from '../../../shared/sports-ads';
 import { effectivePrefs, ORIGINAL_AUDIO, withTitlePref } from '../../../shared/title-prefs';
 import { lang2, lang3 } from '../../../shared/quality/audio';
+import { enableNativeAudio, nativeAudioOrdinal, type NativeAudioTrack } from './nativeAudio';
 import type Hls from 'hls.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -1953,6 +1954,12 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     if (picked?.language && lang3(picked.language) !== 'und') rememberLang({ audioLang: lang2(picked.language) });
     // Samsung AVPlay: the file's own audio tracks switch in place (no new stream, no re-buffer); a stream that cannot falls through to the restart below
     if (useAvPlay && (video.current as unknown) instanceof AvPlayElement && (video.current as unknown as AvPlayElement).selectAudio({ lang: picked?.language, ordinal: picked ? session.audioTracks.indexOf(picked) : undefined })) return;
+    // Direct play in an engine that lists the file's audio tracks (WebKit): enable the other one in place, no new stream (player/nativeAudio.ts)
+    if (session.protocol === 'direct' && !hls.current) {
+      const native = (video.current as unknown as { audioTracks?: ArrayLike<NativeAudioTrack> } | null)?.audioTracks;
+      const at = nativeAudioOrdinal(native, session.audioTracks, index);
+      if (native && at >= 0 && enableNativeAudio(native, at)) return;
+    }
     const h = hls.current;
     if (h && h.audioTracks.length > 1) {
       // nextAudioTrack = the smooth switch: the new language is fetched at the playback position and the old audio is only
