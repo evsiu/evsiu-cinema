@@ -28,10 +28,11 @@ beforeAll(() => {
   ({ root: rootPem, chain: chainPem, key: leafKey } = good);
   otherRoot = makeChain('other', 'echo-api.amazon.com', 10).root;
   noSanChain = makeChain('nosan', 'example.com', 10).chain;
+  T0 = Date.now() + 1500;
 }, 120_000); // (several RSA-2048 keygens: slow when the machine is busy)
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-const T0 = Date.now();
+let T0 = Date.now(); // reset after the certificates exist (their notBefore is the moment they were made: on a busy machine that is later than module load)
 const envelope = (over: Record<string, unknown> = {}, ts = new Date(T0).toISOString()) =>
   Buffer.from(JSON.stringify({ version: '1.0', session: { new: true, sessionId: 'amzn1.echo-api.session.1', application: { applicationId: SKILL }, user: { userId: 'amzn1.ask.account.X' } }, request: { type: 'LaunchRequest', requestId: 'amzn1.echo-api.request.1', timestamp: ts, locale: 'en-US' }, ...over }));
 const sign = (body: Buffer, algo = 'sha256') => createSign(algo).update(body).sign(leafKey, 'base64');
