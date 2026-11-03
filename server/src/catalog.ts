@@ -156,6 +156,9 @@ export { HttpError };
 
 const isMediaResult = (r: SeerrResult): r is SeerrMovieResult | SeerrTvResult => r.mediaType === 'movie' || r.mediaType === 'tv';
 
+/** TMDB pages (20 titles each) behind one Browse page */
+export const BROWSE_UPSTREAM_PAGES = 3;
+
 export class LiveCatalog {
   /** sign-in sessions, durable in the state DB (sessions.ts): a restart or an update signs nobody out */
   readonly sessions: SessionStore<Session>;
@@ -870,7 +873,7 @@ export class LiveCatalog {
     // English by default; 'any' lifts the language filter, anything else is that original language
     const f: BrowseFilters = { ...f0, language: f0.language === 'any' ? undefined : f0.language || (f0.where === 'nas' ? undefined : 'en') };
     const kinds: TitleKind[] = f.kind === 'movie' ? ['movie'] : f.kind === 'show' ? ['show'] : ['movie', 'show'];
-    const page = Math.max(1, Math.min(500, Math.floor(f.page ?? 1)));
+    const page = Math.max(1, Math.min(Math.floor(500 / BROWSE_UPSTREAM_PAGES), Math.floor(f.page ?? 1)));
     let items: TitleSummary[] = [];
     let total = 0;
     let hasMore = false;
@@ -885,15 +888,30 @@ export class LiveCatalog {
       });
       items = local.map(fromJellyfin);
     } else {
-      const q = { ...f, page };
-      const pages = await Promise.all(kinds.map((k) => (k === 'movie' ? this.cs!.discoverMovies({ ...discoverParams('movie', q), ...this.kidsParams(s, 'movie') }, s.seerrUserId) : this.cs!.discoverTv({ ...discoverParams('show', q), ...this.kidsParams(s, 'show') }, s.seerrUserId)).catch(() => null)));
-      for (const p of pages) {
-        if (!p) continue;
-        // belt and braces on top of the upstream filter: a title whose original language is known and differs stays out
-        const rs = f.language ? p.results.filter((r) => !(r as { originalLanguage?: string }).originalLanguage || (r as { originalLanguage?: string }).originalLanguage === f.language) : p.results;
-        items.push(...(await this.mapSeerr(rs, s)));
-        total += p.totalResults ?? 0;
-        if ((p.totalPages ?? 0) > page) hasMore = true;
+      // one Browse page = BROWSE_UPSTREAM_PAGES TMDB pages (3 × 20 = 60 per media type): a TV client fetches few, big pages instead of many small
+      // ones. Pages past TMDB's last one are skipped; the answers of one kind are merged without repeats (discover can repeat a title across pages).
+      const first = (page - 1) * BROWSE_UPSTREAM_PAGES + 1;
+      const perKind = await Promise.all(kinds.map(async (k) => {
+        const one = (n: number) => (k === 'movie' ? this.cs!.discoverMovies({ ...discoverParams('movie', { ...f, page: n }), ...this.kidsParams(s, 'movie'), page: n }, s.seerrUserId) : this.cs!.discoverTv({ ...discoverParams('show', { ...f, page: n }), ...this.kidsParams(s, 'show'), page: n }, s.seerrUserId)).catch(() => null);
+        const got = await Promise.all(Array.from({ length: BROWSE_UPSTREAM_PAGES }, (_, i) => one(first + i)));
+        return got.map((p, i) => (p && first + i <= (p.totalPages ?? first + i) ? p : null));
+      }));
+      for (const pages of perKind) {
+        const seen = new Set<number>();
+        let last = 0;
+        for (const p of pages) {
+          if (!p) continue;
+          const fresh = p.results.filter((r) => !seen.has(r.id) && !!seen.add(r.id));
+          // belt and braces on top of the upstream filter: a title whose original language is known and differs stays out
+          const rs = f.language ? fresh.filter((r) => !(r as { originalLanguage?: string }).originalLanguage || (r as { originalLanguage?: string }).originalLanguage === f.language) : fresh;
+          items.push(...(await this.mapSeerr(rs, s)));
+          last = Math.max(last, p.page ?? 0);
+        }
+        const any = pages.find((p) => p);
+        if (any) {
+          total += any.totalResults ?? 0;
+          if ((any.totalPages ?? 0) > Math.max(last, first + BROWSE_UPSTREAM_PAGES - 1)) hasMore = true;
+        }
       }
       // both media types on one page: interleave by popularity so a page isn't all films then all shows
       if (kinds.length > 1 && (f.sort ?? 'popular') === 'popular') items.sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0));

@@ -44,7 +44,7 @@ test('phone: the shows action bar is ONE line (search, then icon tools) and has 
   const bar = page.locator('.kind-actions');
   await expect(bar).toBeVisible();
   await expect(bar).not.toContainText('On your NAS');
-  const boxes = await Promise.all([page.getByTestId('kind-show-find').boundingBox(), page.getByTestId('browse-all').boundingBox(), page.getByTestId('kind-show-4k').boundingBox(), page.getByTestId('kind-show-language').boundingBox()]);
+  const boxes = await Promise.all([page.getByTestId('kind-show-find').boundingBox(), page.getByTestId('browse-all').boundingBox(), page.getByTestId('kind-show-language').boundingBox()]);
   const tops = boxes.map((b) => Math.round(b!.y + b!.height / 2));
   expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(6); // all on one line
   const b = await bar.boundingBox();

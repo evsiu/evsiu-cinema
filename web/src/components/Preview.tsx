@@ -88,8 +88,9 @@ function youtubeAllowed(): boolean {
 }
 /** the Fire TV / Android TV app's WebView (the app adds `native-tv` to <html>; the UA names Fire TV models "AFT…") */
 const nativeTv = (): boolean => typeof document !== 'undefined' && (document.documentElement.classList.contains('native-tv') || /AFT\w|evsiuCinemaTV/.test(navigator.userAgent));
-/** a living-room speaker is far louder than a laptop's: on a TV the Settings volume is scaled to 40 % (60 % → about 25 %) */
-const tvVolumeScale = (): number => (nativeTv() || tvLike() ? 0.4 : 1);
+/** a living-room speaker is louder than a laptop's: on a TV the preview level is scaled to 60 % (default 60 % setting → 0.28, as audible as the original linear 0.24) */
+export const TV_VOLUME_SCALE = 0.6;
+const tvVolumeScale = (): number => (nativeTv() || tvLike() ? TV_VOLUME_SCALE : 1);
 
 // ---------- lookups (cached; failures retried after 60 s) ----------
 const trailerCache = new Map<string, { p: Promise<TrailerRef | null>; at: number; failed: boolean; empty?: boolean }>();
