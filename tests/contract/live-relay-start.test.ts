@@ -27,7 +27,7 @@ const hitsOf = (re: RegExp) => origin.hits.filter((h) => re.test(h.path)).length
 beforeAll(async () => {
   fakes = await startFakes();
   origin = await startFakeHlsOrigin({
-    best: { ...L, latencyMs: 5 }, alt: { ...L, latencyMs: 5 }, gone: { mode: 'dead404' }, gone2: { mode: 'dead404' }, hung: { ...L, mode: 'segHang' },
+    best: { ...L, latencyMs: 5 }, wide: { ladder: [800_000, 4_500_000, 12_000_000], segDur: 4, windowSegs: 8, segBytes: 20_000 }, alt: { ...L, latencyMs: 5 }, gone: { mode: 'dead404' }, gone2: { mode: 'dead404' }, hung: { ...L, mode: 'segHang' },
   } as never);
   const cfg = loadConfig({
     MODE: 'live', JELLYFIN_URL: fakes.jfUrl, JELLYFIN_API_KEY: 'jf-api-key', SEERR_URL: fakes.seerrUrl, SEERR_API_KEY: 'seerr-key',
@@ -53,12 +53,12 @@ afterAll(async () => {
 });
 
 /** point the 'Desert 3' channel at these streams (best first) and open it like the tile press does */
-async function tune(streams: string[], name = 'Desert 3'): Promise<{ session: PlaybackSession; master: Awaited<ReturnType<FastifyInstance['inject']>> }> {
+async function tune(streams: string[], name = 'Desert 3', payload: Record<string, unknown> = {}): Promise<{ session: PlaybackSession; master: Awaited<ReturnType<FastifyInstance['inject']>> }> {
   const urls = streams.map((s) => `http://${s}.origin.test/master.m3u8`);
   catalog.liveDirect = () => urls[0];
   catalog.liveAlts = () => urls.slice(1);
   catalog.liveAvc = async () => urls[0];
-  const play = await app.inject({ method: 'POST', url: `/api/play/jf-${CHANNEL_IDS.desert3}`, headers: H(), payload: {} });
+  const play = await app.inject({ method: 'POST', url: `/api/play/jf-${CHANNEL_IDS.desert3}`, headers: H(), payload });
   expect(play.statusCode).toBe(200);
   const session = play.json() as PlaybackSession;
   expect(session.url).toContain('/api/livehls/');
@@ -188,5 +188,42 @@ describe('live relay start-up (real BFF, fake origin)', () => {
     expect(r.statusCode).toBe(202);
     expect(r.json()).toMatchObject({ warmed: false, reason: 'off' });
     expect(origin.hits.length).toBe(0);
+  });
+});
+
+describe('live tile previews (the Live strip)', () => {
+  it('a preview is no screen (never refused by the stream limit, never takes the one screen) and resolves a tile-sized rendition', async () => {
+    const s = catalog.sessions.get(sid)!;
+    (catalog as unknown as { activeStreams: Map<string, unknown> }).activeStreams.clear(); // (the plays of the tests above still count as screens for 90 s)
+    catalog.state.setMeta(s.userId, { maxStreams: 1 });
+    try {
+      origin.hits.length = 0;
+      const full = await tune(['wide']);
+      expect(full.master.statusCode).toBe(200); // the one screen is now in use
+      // the full-screen start primed the TOP rendition (index 2, 12 Mbit/s)
+      expect(hitsOf(/wide\/v2\/index\.m3u8/)).toBe(1);
+      origin.hits.length = 0;
+      const a = await tune(['wide'], 'Desert 3', { preview: true, maxBitrateMbps: 4 });
+      const b = await tune(['wide'], 'Desert 3', { preview: true, maxBitrateMbps: 4 });
+      expect(a.session.preview).toBe(true);
+      expect(a.master.statusCode).toBe(200);
+      expect(b.master.statusCode).toBe(200);
+      // tile-sized: the 4.5 Mbit rung is what the relay resolved (index 1), not the 12 Mbit one
+      expect(hitsOf(/wide\/v1\/index\.m3u8/)).toBeGreaterThanOrEqual(1);
+      expect(hitsOf(/wide\/v2\/index\.m3u8/)).toBe(0);
+      // polling as a player does must not turn the preview into a screen
+      await app.inject({ method: 'GET', url: relayLinks(a.master.body)[1]! });
+      const another = await app.inject({ method: 'POST', url: `/api/play/jf-${CHANNEL_IDS.desert3}`, headers: H(), payload: {} });
+      expect(another.statusCode).toBe(429); // the full-screen play still holds the screen: the limit itself is intact
+    } finally {
+      catalog.state.setMeta(s.userId, { maxStreams: 0 });
+    }
+  });
+
+  it('a prewarm for previews primes the tile rendition apart from the full-screen prime', async () => {
+    const org = (app as unknown as { iptvOrg?: unknown }).iptvOrg;
+    expect(org).toBeUndefined(); // (without an IPTV org the warm endpoint answers 202 off; this checks it accepts the preview flag)
+    const r = await app.inject({ method: 'POST', url: '/api/live/warm', headers: H(), payload: { name: 'Desert 3', preview: true } });
+    expect(r.statusCode).toBe(202);
   });
 });

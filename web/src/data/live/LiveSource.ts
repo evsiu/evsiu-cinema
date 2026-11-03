@@ -384,8 +384,8 @@ export class LiveSource implements CinemaSource {
   async setChannelFavorite(channelId: string, on: boolean): Promise<void> {
     await this.call(API.liveFavorite, { method: 'POST', body: JSON.stringify({ channelId, on }) });
   }
-  warmChannel(name: string): void {
-    void this.call(API.liveWarm, { method: 'POST', body: JSON.stringify({ name }), background: true, noResume: true }).catch(() => undefined);
+  warmChannel(name: string, preview = false): void {
+    void this.call(API.liveWarm, { method: 'POST', body: JSON.stringify({ name, ...(preview ? { preview: true } : {}) }), background: true, noResume: true }).catch(() => undefined);
   }
   record(programId: string, series = false): Promise<Timer | SeriesTimer> {
     return this.call(API.liveRecord, { method: 'POST', body: JSON.stringify({ programId, series }) });

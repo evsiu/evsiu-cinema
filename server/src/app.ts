@@ -56,7 +56,7 @@ import { registerApkRoutes } from '../../clients/server/apk-routes';
 import { registerPreviews, type PreviewService } from './previews';
 import { brotliCompressSync, constants as zc, gzipSync } from 'node:zlib';
 import { egressFetch } from './egress';
-import { LiveHistory, PrimeCache, startSegmentUrls, WarmLimiter, planRace, raceCandidates, resolveCandidate, type ResolveDeps, type Resolved } from './livestart';
+import { LiveHistory, PREVIEW_MAX_BW, PrimeCache, startSegmentUrls, WarmLimiter, planRace, raceCandidates, resolveCandidate, type ResolveDeps, type Resolved } from './livestart';
 import { sportsOnlyGuide } from '../../shared/sports-timeline';
 import { allowedUpstream, decodeUpstream, dropIncompleteTail, looksLikePlaylist, markAdSegments, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './livehls';
 import { audioIdsOfInit, stripAudioInit, stripAudioSegment } from './fmp4';
@@ -1295,6 +1295,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   const iptvOrgNow = () => (app as unknown as { iptvOrg?: IptvOrg }).iptvOrg;
   const history = () => iptvOrgNow()?.history ?? ownHistory;
   const primes = new PrimeCache();
+  /** channels resolved ahead for tile previews (start rendition capped at PREVIEW_MAX_BW): kept apart so a full-screen play never takes a 720p-class prime */
+  const previewPrimes = new PrimeCache(Date.now, 30_000);
   const racedTokens = new Set<string>();
   /** play token -> until when every stream of its channel is known to be down: the player's own retries get the answer at once; a new play races afresh */
   const liveDown = new Map<string, number>();
@@ -1328,7 +1330,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
    * Resolve a channel's candidate streams (quality order in `order`) to the first complete answer. `deep` also fetches the start rendition
    * and the first segment. Used by the first playlist request of a play and by prewarm.
    */
-  const startChannel = (name: string, order: string[], deep: boolean, deadlineMs: number) => {
+  const startChannel = (name: string, order: string[], deep: boolean, deadlineMs: number, maxBw?: number) => {
     const h = history();
     const w = name ? h.winner(name) : undefined;
     const plan = planRace(order.filter((c) => !!allowedUpstream(c)), { winner: w?.url, winnerMs: w?.ms, failedRecently: h.failedRecently, timeouts: deep ? [8_000, 10_000, 12_000] : undefined });
@@ -1336,7 +1338,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       plan,
       async (p, signal, partial) => {
         const t0 = Date.now();
-        const r = await resolveCandidate(p.url, liveResolveDeps, { deep, playlistMs: p.timeoutMs, signal, onPlaylist: (x) => partial(x) });
+        const r = await resolveCandidate(p.url, liveResolveDeps, { deep, maxBw, playlistMs: p.timeoutMs, signal, onPlaylist: (x) => partial(x) });
         return r ? { value: r, full: r.full, ms: Date.now() - t0 } : null;
       },
       {
@@ -1379,7 +1381,9 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     let up: Response | undefined;
     /** the final URL of a playlist the relay resolved itself (a Response built from text carries none) */
     let upUrl = '';
-    lastLiveServe = Date.now();
+    // (a tile preview does not count as 'playing': the prewarm of the neighbouring tiles must still run while one tile streams)
+    if (!pt.livePreview) lastLiveServe = Date.now();
+    const pc = pt.livePreview ? previewPrimes : primes;
     if (isMain) {
       // a stream that failed over to a lower one keeps trying to get back to the best: every 20 s the best is asked for its playlist
       // in the background; after 3 good answers in a row (about a minute of a steady origin) the play moves back to it
@@ -1411,9 +1415,9 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       if ((liveDown.get(req.params.tok) ?? 0) > Date.now()) return reply.code(503).header('retry-after', '30').send({ error: 'This channel isn’t on air right now', code: 'channel_unavailable' });
       let got: Resolved | undefined;
       if (firstOfPlay) {
-        for (const c of order) { const pr = primes.takeMain(c); if (pr) { got = pr; catalog.liveChosen.set(req.params.tok, c); break; } }
+        for (const c of order) { const pr = pc.takeMain(c); if (pr) { got = pr; catalog.liveChosen.set(req.params.tok, c); break; } }
         if (!got) {
-          const win = await startChannel(pt.liveName ?? '', order, true, 12_000);
+          const win = await startChannel(pt.liveName ?? '', order, true, 12_000, pt.livePreview ? PREVIEW_MAX_BW : undefined);
           if (win) { got = win.value; catalog.liveChosen.set(req.params.tok, win.url); }
         }
         if (got) racedTokens.add(req.params.tok);
@@ -1425,7 +1429,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       if (got) {
         up = new Response(got.raw, { status: 200, headers: { 'content-type': 'application/vnd.apple.mpegurl' } });
         upUrl = got.finalUrl;
-        if (got.variant) primes.putVariant(got);
+        if (got.variant) pc.putVariant(got);
       }
       if (catalog.liveChosen.size > 500) catalog.liveChosen.delete(catalog.liveChosen.keys().next().value as string);
       if (!up) {
@@ -1438,7 +1442,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       }
     } else {
       try {
-        const pv = /\.m3u8?$/i.test(target.pathname) ? primes.takeVariant(target.toString()) : undefined;
+        const pv = /\.m3u8?$/i.test(target.pathname) ? pc.takeVariant(target.toString()) : undefined;
         if (pv) { up = new Response(pv.raw, { status: 200, headers: { 'content-type': 'application/vnd.apple.mpegurl' } }); upUrl = pv.finalUrl; }
         else up = await get(target, 15_000);
       } catch {
@@ -1490,7 +1494,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   // Prewarm: the guide asks for a channel the viewer has rested on, so its playlist, start rendition and first segment are in RAM when the
   // press comes. Strictly capped (livestart.ts WarmLimiter: one at a time, 1.5 s apart, 10 a minute, a channel once per 8 s) and silent while
   // anything is playing: it must never compete with a picture on screen. Answers at once; the work goes on in the background.
-  app.post<{ Body: { name?: string } }>(API.liveWarm, async (req, reply) => {
+  app.post<{ Body: { name?: string; preview?: boolean } }>(API.liveWarm, async (req, reply) => {
     session(req);
     const name = typeof req.body?.name === 'string' ? req.body.name.slice(0, 120) : '';
     const org = iptvOrgNow();
@@ -1499,11 +1503,13 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const first = await org.avcUrlFor(name, 1500).catch(() => undefined);
     if (!first) return reply.code(202).send({ warmed: false, reason: 'unknown' });
     const order = [first, ...org.altsFor(name)].filter((u, i, a) => a.indexOf(u) === i);
-    if (order.some((c) => primes.hasMain(c))) return reply.code(202).send({ warmed: true, reason: 'fresh' });
+    const forPreview = req.body?.preview === true;
+    const store = forPreview ? previewPrimes : primes;
+    if (order.some((c) => store.hasMain(c))) return reply.code(202).send({ warmed: true, reason: 'fresh' });
     const slot = warmLimit.tryAcquire(name);
     if (slot !== 'ok') return reply.code(202).send({ warmed: false, reason: slot });
-    void startChannel(name, order, true, 9_000)
-      .then((win) => { if (win?.full) primes.put(win.value); })
+    void startChannel(name, order, true, 9_000, forPreview ? PREVIEW_MAX_BW : undefined)
+      .then((win) => { if (win?.full) store.put(win.value); })
       .catch(() => undefined)
       .finally(() => warmLimit.release());
     return reply.code(202).send({ warmed: true, reason: 'started' });

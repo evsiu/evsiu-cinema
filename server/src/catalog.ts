@@ -109,6 +109,8 @@ export interface PlayToken {
   /** live TV direct path: the channel's own HLS URL, relayed by /api/livehls (no Jellyfin transcode) */
   liveUrl?: string;
   liveName?: string;
+  /** a muted live tile preview (the Live strip): not a screen, resolved at a tile-sized rendition (server/src/livestart.ts PREVIEW_MAX_BW) */
+  livePreview?: boolean;
   /** gapless audio: every language as its own rendition next to Jellyfin's video (server/src/audiohls.ts); memory only */
   multi?: MultiAudio;
 }
@@ -1538,7 +1540,8 @@ export class LiveCatalog {
     const remoteCap = s.remote ? this.state.meta(s.userId)?.remoteMbps ?? this.cfg.profileDefaults.remoteMbps : undefined;
     const maxBitrateMbps = remoteCap ? Math.min(o.maxBitrateMbps ?? Infinity, remoteCap) : o.maxBitrateMbps;
     // a trailer / preview isn't a screen: it never counts against (or is refused by) the profile's stream limit
-    const preview = o.extra === 'trailer' || !!o.download;
+    // (a muted live tile preview is no screen either: with four tiles, or one tile beside a channel that is playing, the stream limit refused it and the tile stayed on its logo)
+    const preview = o.extra === 'trailer' || !!o.download || (isLive && !!o.preview);
     if (!preview) this.checkStreams(s);
     // PlaybackInfo: the BFF's RAM cache answers repeat direct plays (Jellyfin is the slowest upstream call on this path)
     const pbKey = `${s.userId}:${itemId}:${chosenSourceId ?? ''}:${capsKey(caps)}:${audioIndex ?? ''}:${o.subtitleIndex ?? -1}:${maxBitrateMbps ?? ''}:${o.burnInSubtitles ? 1 : 0}`;
@@ -1630,7 +1633,7 @@ export class LiveCatalog {
     const direct = src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl);
     // the RAM head store: a direct play from its head/tail is spliced by the stream proxy
     const head = direct && src.Path && src.Size && !isLive ? this.heads?.lookup(src.Path, src.Size) : undefined;
-    const token = this.playTokens.issue({ sid: s.id, itemId, playSessionId: info.PlaySessionId, est: new ThroughputEstimator(), head: head?.id, liveUrl: liveUp, liveName: liveUp ? item.Name ?? undefined : undefined });
+    const token = this.playTokens.issue({ sid: s.id, itemId, playSessionId: info.PlaySessionId, est: new ThroughputEstimator(), head: head?.id, liveUrl: liveUp, liveName: liveUp ? item.Name ?? undefined : undefined, ...(liveUp && isLive && o.preview ? { livePreview: true } : {}) });
     if (meta) this.progress.begin(info.PlaySessionId, s.userId, itemId, meta);
     if (!preview) this.streamStarted(s, info.PlaySessionId);
     else this.notePreviewPlay(info.PlaySessionId);
@@ -1823,7 +1826,13 @@ export class LiveCatalog {
   /** play sessions that reported `stop` (a trailing range request right after doesn't count as a screen again) */
   private stoppedAt = new Map<string, number>();
   /** the stream proxy saw bytes for this play: it counts as a screen whether or not its player sends reports */
+  /** a trailer / live-tile preview play (it never counts as a screen) */
+  isPreviewPlay(playSessionId: string): boolean {
+    return this.previewPlays.has(playSessionId);
+  }
+
   streamActive(s: Session, playSessionId: string): void {
+    if (this.previewPlays.has(playSessionId)) return;
     const stop = this.stoppedAt.get(playSessionId);
     if (stop !== undefined && Date.now() - stop < 20_000) return;
     this.stoppedAt.delete(playSessionId);

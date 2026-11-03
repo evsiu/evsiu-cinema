@@ -718,7 +718,7 @@ html.kbd .vp-skip.is-focused {
 .lps-fallback { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: grid; place-items: center; padding: 10%; text-align: center; font-weight: 700; font-size: 1.1rem; color: rgba(255,255,255,.82); z-index: 1; }
 .lps-tile { display: flex; flex-direction: column; gap: 8px; border-radius: 14px; cursor: pointer; min-width: 0; }
 .lps-pic { position: relative; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: linear-gradient(135deg, #171a22, #0b0c10); box-shadow: 0 6px 22px rgba(0,0,0,.35); }
-.lps-video { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .4s ease; background: #000; }
+.lps-video { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .4s ease; background: transparent; }
 .lps-video.on { opacity: 1; }
 .lps-badge { position: absolute; left: 10px; top: 10px; font-size: .68rem; font-weight: 700; letter-spacing: .08em; padding: 3px 8px; border-radius: 6px; background: #e5483b; color: #fff; z-index: 2; }
 .lps-meta { display: flex; flex-direction: column; gap: 2px; padding: 0 4px; min-width: 0; }
