@@ -208,6 +208,17 @@ describe('watched, ETag, compression, images, probe', () => {
     expect(avif.headers['content-type']).toBe('image/avif');
     expect(webp.headers['cache-control']).toBe('public, max-age=31536000, immutable');
     expect(webp.rawPayload.length).toBeLessThan(orig.rawPayload.length / 2);
+    // poster-smooth: a finished variant carries a validator; revalidating it is a bodyless 304 (a cold passthrough has none)
+    const tag = String(webp.headers.etag ?? '');
+    if (tag) {
+      const again = await app.inject({ method: 'GET', url: `/api/img?src=${src}&w=360`, headers: { accept: 'image/webp,*/*', 'if-none-match': tag } });
+      expect(again.statusCode).toBe(304);
+      expect(again.rawPayload.length).toBe(0);
+      expect(again.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+      const other = await app.inject({ method: 'GET', url: `/api/img?src=${src}&w=360`, headers: { accept: 'image/avif,image/webp,*/*', 'if-none-match': tag } });
+      expect(other.statusCode).toBe(200); // another encoding of the same picture has another validator
+    }
+    expect(tag).toMatch(/^"[\w-]{22}"$/);
     const { default: sharp } = await import('sharp');
     expect((await sharp(webp.rawPayload).metadata()).width).toBe(384); // 360 → the next whitelisted width, from TMDB w500 (smallest ≥ w)
     // widths are whitelisted: an odd width maps to the same cached variant

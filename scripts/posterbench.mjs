@@ -19,6 +19,8 @@ const ITEMS = Number(args.items ?? 1200);
 const OUT = args.out ?? 'bench-results/posterbench.json';
 const VARIANTS = String(args.variants ?? 'after=dist/web').split(',').map((s) => s.trim().split('=')).map(([n, d]) => ({ name: n, dir: d }));
 const PORT = Number(args.port ?? 4366);
+const STUB = !!args.stub; // control: every image is a tiny file, answered at once (what the page costs without image work)
+const STEP = Number(args.step ?? 90); // px per frame of the fling
 const FIRETV_UA = 'Mozilla/5.0 (Linux; Android 9; AFTMM Build/PS7233; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/85.0.4183.127 Mobile Safari/537.36';
 /** fake proxy: TTFB and bandwidth of a NAS box behind a home link */
 const LATENCY_MS = Number(args.latency ?? 90);
@@ -80,9 +82,10 @@ async function run(browser, base) {
     const webp = /image\/webp/.test(route.request().headers().accept || '');
     const rec = { start: Date.now(), end: 0, bytes: 0, w };
     reqs.set(route.request().url(), rec);
-    const body = await artBytes(w, webp);
+    rec.idx = Number((decodeURIComponent(u.searchParams.get('src') || '').match(/synth(\d+)/) || [])[1]);
+    const body = STUB ? await artBytes(8, webp) : await artBytes(w, webp);
     rec.bytes = body.length;
-    await new Promise((r) => setTimeout(r, LATENCY_MS + body.length / BYTES_PER_MS));
+    if (!STUB) await new Promise((r) => setTimeout(r, LATENCY_MS + body.length / BYTES_PER_MS));
     try {
       await route.fulfill({ status: 200, contentType: webp ? 'image/webp' : 'image/jpeg', headers: { 'cache-control': 'public, max-age=31536000, immutable' }, body });
       rec.end = Date.now();
@@ -99,28 +102,42 @@ async function run(browser, base) {
   await page.waitForTimeout(500);
   const cdp = await ctx.newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: CPU });
-  await page.evaluate(() => { window.__frames = []; window.__long = []; window.__peak = 0; window.__t0 = performance.now(); });
+  await page.evaluate(() => { window.__frames = []; window.__long = []; window.__peak = 0; window.__blank = []; window.__t0 = performance.now();
+    window.__sample = setInterval(() => {
+      const vh = innerHeight;
+      const cards = [...document.querySelectorAll('.poster-card')].filter((c) => { const r = c.getBoundingClientRect(); return r.bottom > 0 && r.top < vh && r.width > 0; });
+      let blank = 0, bare = 0;
+      for (const c of cards) {
+        const i = c.querySelector('img.art');
+        const ok = i && i.complete && i.naturalWidth > 0 && !i.classList.contains('art-loading');
+        if (!ok) { blank++; if (!(i && (i.style.backgroundImage || i.style.backgroundColor))) bare++; }
+      }
+      if (cards.length) window.__blank.push([blank / cards.length, bare / cards.length]);
+    }, 150); });
   reqs.clear();
   // the fling: wheel-like jumps (a held D-pad / a swipe): 1000 px every 50 ms for 3.5 s, then stop
   const flingMs = 3500;
   const t0 = Date.now();
-  await page.evaluate(async (ms) => {
+  await page.evaluate(async ([ms, STEP]) => {
     const sc = document.querySelector('[data-scroll]') || document.scrollingElement;
     const t = performance.now();
     await new Promise((res) => {
+      const y0 = (sc === document.scrollingElement ? window.scrollY : sc.scrollTop);
       const step = () => {
         const now = performance.now();
         if (now - t > ms) return res();
-        (sc === document.scrollingElement ? window : sc).scrollBy(0, 55);
+        // time-based: the same distance (STEP px per 16.7 ms) whatever frame rate this run manages
+        const y = y0 + ((now - t) / 16.7) * STEP;
+        (sc === document.scrollingElement ? window : sc).scrollTo(0, y);
         const bm = [...document.querySelectorAll('img.art')].filter((i) => i.getAttribute('src')).length;
         window.__peak = Math.max(window.__peak, bm);
         requestAnimationFrame(step);
       };
       step();
     });
-  }, flingMs);
+  }, [flingMs, STEP]);
   const flingEnd = Date.now();
-  const during = await page.evaluate(() => ({ frames: window.__frames.slice(), long: window.__long.slice() }));
+  const during = await page.evaluate(() => { clearInterval(window.__sample); return { frames: window.__frames.slice(), long: window.__long.slice(), blank: window.__blank.slice() }; });
   // right after the fling: how many visible posters are blank (no picture yet)
   const visible = () => page.evaluate(() => {
     const vh = innerHeight;
@@ -139,7 +156,9 @@ async function run(browser, base) {
   // requests: started, finished after the fling began; "wasted" = response finished while the fling was still moving (tile long gone) or aborted
   const all = [...reqs.values()];
   const started = all.length;
-  const wasted = all.filter((r) => r.aborted || (r.end && r.end < flingEnd - 300)).length; // answered mid-fling: its tile was flung past (the grid unmounts rows ~3 screens behind)
+  const fin = await page.evaluate(() => [...document.querySelectorAll('.poster-card img.art')].map((i) => Number((decodeURIComponent(i.currentSrc || i.src || '').match(/synth(\d+)/) || [])[1])).filter((n) => n >= 0));
+  const lo = Math.min(...fin) - 12, hi = Math.max(...fin) + 12; // the mounted window at rest (+ about a row each way): anything else was flung past
+  const wasted = all.filter((r) => r.idx < lo || r.idx > hi).length;
   const bytes = all.reduce((s, r) => s + (r.aborted ? 0 : r.bytes), 0);
   await ctx.close();
   const fr = during.frames.filter((f) => f > 0);
@@ -148,6 +167,8 @@ async function run(browser, base) {
     jankPct: fr.length ? (100 * fr.filter((f) => f > 33.4).length) / fr.length : 0,
     longTasks: during.long.length, longTaskMs: during.long.reduce((a, b) => a + b, 0),
     started, wasted, mb: bytes / 1e6,
+    blankDuringPct: during.blank.length ? (100 * during.blank.reduce((a, b) => a + b[0], 0)) / during.blank.length : 0,
+    bareDuringPct: during.blank.length ? (100 * during.blank.reduce((a, b) => a + b[1], 0)) / during.blank.length : 0,
     blankAtStopPct: v0.total ? (100 * (v0.total - v0.done)) / v0.total : 0,
     settleMs: settleMs ?? 8000, peakDecoded: peak, flingMs: flingEnd - t0,
   };
@@ -160,9 +181,11 @@ for (let r = 0; r < RUNS; r++) {
   const order = r % 2 ? [...VARIANTS].reverse() : VARIANTS;
   for (const v of order) {
     const base = await baseFor(v.dir);
-    const res = await run(browser, base);
+    // a run that wedges the (shared, loaded) machine is dropped after 90 s instead of hanging the bench
+    const res = await Promise.race([run(browser, base), new Promise((r) => setTimeout(() => r(null), 90_000))]);
+    if (!res) { console.error(`run ${r + 1}/${RUNS} ${v.name}: timed out, skipped`); continue; }
     results[v.name].push(res);
-    console.error(`run ${r + 1}/${RUNS} ${v.name}: p95 ${res.frameP95.toFixed(1)} ms, jank ${res.jankPct.toFixed(0)}%, long ${res.longTasks}/${res.longTaskMs.toFixed(0)} ms, req ${res.started} (wasted ${res.wasted}), ${res.mb.toFixed(1)} MB, blank ${res.blankAtStopPct.toFixed(0)}%, settle ${res.settleMs} ms, peak ${res.peakDecoded}`);
+    console.error(`run ${r + 1}/${RUNS} ${v.name}: p95 ${res.frameP95.toFixed(1)} ms, jank ${res.jankPct.toFixed(0)}%, long ${res.longTasks}/${res.longTaskMs.toFixed(0)} ms, req ${res.started} (wasted ${res.wasted}), ${res.mb.toFixed(1)} MB, blank during ${res.blankDuringPct.toFixed(0)}% (bare ${res.bareDuringPct.toFixed(0)}%) at stop ${res.blankAtStopPct.toFixed(0)}%, settle ${res.settleMs} ms, peak ${res.peakDecoded}`);
   }
 }
 await browser.close();

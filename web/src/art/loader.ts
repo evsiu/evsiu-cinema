@@ -1,0 +1,70 @@
+// The app-wide image loading machinery: one LoadQueue (concurrency cap by device), one ScrollGate fed by a passive capture listener
+// (every scroller in the app, rails included), and shared IntersectionObservers (one per scroller, not one per picture).
+import { LoadQueue } from './loadQueue';
+import { ScrollGate } from './scrollGate';
+import { DecodedLru } from './lru';
+
+const doc = typeof document !== 'undefined' ? document : undefined;
+const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+export const isTvClient = (): boolean => !!doc && (/\b(tv|tizen|webos|firetv|android-tv)\b/i.test(doc.documentElement.className + ' ' + ua) || doc.documentElement.classList.contains('layout-tv'));
+/** low-RAM / slow-CPU box: a TV, or a device that says it has ≤ 2 GB / ≤ 4 cores */
+export const isLowEnd = (): boolean => {
+  const n = (typeof navigator !== 'undefined' ? navigator : {}) as { deviceMemory?: number; hardwareConcurrency?: number };
+  return isTvClient() || (n.deviceMemory ?? 8) <= 2 || (n.hardwareConcurrency ?? 8) <= 4;
+};
+
+/** parallel image downloads: a TV's decoder/network is easily flooded (6); phones, tablets and browsers take 12 (HTTP/2 multiplexes them) */
+export const imageQueue = new LoadQueue({ max: isTvClient() ? 6 : 12, urgentExtra: 4 });
+export const scrollGate = new ScrollGate();
+/** decoded pictures kept on low-RAM clients (a Fire Stick's renderer is killed when decoded bitmaps pile up) */
+export const decodedLru = new DecodedLru<object>(isLowEnd() ? 160 : Infinity);
+
+let started = false;
+let idleTimer: ReturnType<typeof setTimeout> | undefined;
+/** feed the gate from every scroll in the document; hold the queue while the page is being flung past */
+export function startScrollWatch(): void {
+  if (started || !doc) return;
+  started = true;
+  let raf = 0;
+  let target: EventTarget | null = null;
+  const apply = (changed: boolean) => {
+    if (changed) imageQueue.hold(scrollGate.fast);
+  };
+  const read = () => {
+    raf = 0;
+    const el = target;
+    target = null;
+    if (!el) return;
+    const t = performance.now();
+    const isDoc = el === doc || el === doc.documentElement || el === doc.body;
+    const sy = isDoc ? window.scrollY : (el as HTMLElement).scrollTop;
+    const sx = isDoc ? window.scrollX : (el as HTMLElement).scrollLeft;
+    const vh = isDoc ? window.innerHeight : (el as HTMLElement).clientHeight;
+    const vw = isDoc ? window.innerWidth : (el as HTMLElement).clientWidth;
+    // key the position per scroller: a rail's scrollLeft must not be compared with the page's
+    const id = (el as { __sid?: number }).__sid ?? ((el as { __sid?: number }).__sid = ++sid);
+    apply(scrollGate.sample('y', sy, vh, t, String(id)));
+    apply(scrollGate.sample('x', sx, vw, t, String(id)));
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => apply(scrollGate.idle(performance.now())), 140);
+  };
+  let sid = 0;
+  doc.addEventListener(
+    'scroll',
+    (e) => {
+      target = e.target;
+      if (!raf) raf = requestAnimationFrame(read);
+    },
+    { capture: true, passive: true },
+  );
+}
+
+let synced = false;
+/** the layout class is set after this module loads: once it says TV, take the TV's smaller download cap (called before a request is queued) */
+export function syncQueueToLayout(): void {
+  if (synced || !doc) return;
+  if (doc.documentElement.classList.contains('layout-tv')) {
+    synced = true;
+    imageQueue.setMax(6);
+  }
+}
