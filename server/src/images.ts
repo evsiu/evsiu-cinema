@@ -393,7 +393,7 @@ export class ImageCache {
 
 /** Add `"blurhash":"…"` next to every proxied image URL whose hash is known. */
 export function annotateBlurhash(json: string, lookup: (src: string) => string | undefined): string {
-  return json.replace(/"url":"\/api\/img\?src=([^"&]+)(?:&sig=[^"]*)?"/g, (whole, enc: string) => {
+  return json.replace(/"url":"\/api\/img\?src=([^"&]+)(?:&[^"]*)?"/g, (whole, enc: string) => {
     const h = lookup(decodeURIComponent(enc));
     return h ? `${whole},"blurhash":${JSON.stringify(h)}` : whole;
   });

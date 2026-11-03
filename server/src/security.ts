@@ -41,7 +41,7 @@ export class Signer {
 
 /** Append `&sig=` to every proxied image URL in a JSON payload (the browser can't send headers for <img>). */
 export function signImageUrls(json: string, signer: Signer): string {
-  return json.replace(/"(\/api\/img\?src=([^"&]+))"/g, (_m, url: string, enc: string) => `"${url}&sig=${signer.sign(decodeURIComponent(enc))}"`);
+  return json.replace(/"(\/api\/img\?src=([^"&]+)(?:&(?!sig=)[^"&]*)*)"/g, (_m, url: string, enc: string) => `"${url}&sig=${signer.sign(decodeURIComponent(enc))}"`);
 }
 
 /** Opaque short-lived tokens (stream URLs, SSE) mapped to server-side data. Sliding expiry on touch. */

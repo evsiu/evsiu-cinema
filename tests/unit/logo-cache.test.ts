@@ -153,3 +153,17 @@ describe('channel logo URL', () => {
     expect(jfChannelLogo(undefined, 'x')).toBeUndefined();
   });
 });
+
+describe('channel logo URL signing', () => {
+  it('still gets its signature and blurhash with the version parameter present', async () => {
+    const { signImageUrls, Signer } = await import('../../server/src/security');
+    const { annotateBlurhash } = await import('../../server/src/images');
+    const { jfChannelLogo } = await import('../../server/src/map');
+    const ref = jfChannelLogo('0123456789abcdef0123456789abcdef', 'abc123')!;
+    const json = JSON.stringify({ logo: ref });
+    const signed = signImageUrls(json, new Signer(Buffer.from('k'.repeat(32))));
+    expect(signed).toMatch(/&lv=3&sig=[A-Za-z0-9_-]+"/);
+    const out = annotateBlurhash(signed, () => 'LEHV6nWB2yk8pyo0adR*.7kCMdnj');
+    expect(out).toContain('"blurhash"');
+  });
+});
