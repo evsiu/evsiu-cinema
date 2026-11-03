@@ -127,12 +127,20 @@ object AudioFx {
      * that becomes: below 90 Hz down 12 dB, 90 Hz-1.8 kHz flat, 1.8-4 kHz +6 dB, above flat. Night: the web compressor (-30 dB,
      * 10:1, 4 ms / 250 ms) with 1.6x make-up gain (about +4 dB) as the limiter stage. Null = nothing to do.
      */
-    fun plan(dialogue: Boolean, night: Boolean): Plan? {
-        if (!dialogue && !night) return null
+    fun plan(dialogue: Boolean, night: Boolean, boostDb: Float = 0f): Plan? {
+        val boost = boostDb.coerceIn(0f, 9f)
+        if (!dialogue && !night && boost <= 0f) return null
         val eq = if (dialogue) listOf(EqBand(90f, -12f), EqBand(1800f, 0f), EqBand(4000f, 6f), EqBand(20000f, 0f)) else emptyList()
-        val lim = if (night) Limiter(4f, 250f, 10f, -30f, 4f) else null
+        // night: the web compressor (-30 dB, 10:1) with +4 dB make-up. A boost alone (web: gain 1.7 behind a -10 dB / 3:1 limiter)
+        // is a gentle limiter so the extra level never clips on a loud ad; with night mode the boost only adds to the make-up gain.
+        val lim = if (night) Limiter(4f, 250f, 10f, -30f, 4f + boost) else if (boost > 0f) Limiter(4f, 250f, 3f, -10f, boost) else null
         return Plan(eq, lim)
     }
+
+    /** web Player.tsx: live channels on a TV get gain 1.7 (about +4.6 dB); films and phones are left alone */
+    const val LIVE_TV_BOOST_DB = 4.6f
+
+    fun liveBoostDb(live: Boolean, tv: Boolean): Float = if (live && tv) LIVE_TV_BOOST_DB else 0f
 }
 
 /** Names for the tracks of the text-track panel, including the CEA-608/708 captions inside a live channel. */

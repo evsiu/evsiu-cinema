@@ -56,6 +56,7 @@ Where the logic is pure it lives in `clients/android-tv/core` (plain Kotlin, tes
 | 38 | Guide refresh and channel logo in the channel bar | MISSING | HAVE `[dev]` | P2 | `GuideRefresh`: the app asks (`guide`) 60 s after tuning, every 60 s, and as soon as the programme on screen ends (not more often than every 15 s). The web app fetches `getLiveGuide({hours:3})`, picks now/next by the wall clock (`guideSnapshot`) and answers with `liveUpdate`. The logo is `logoUrl` (the image proxy at `w=240`, no sign-in) loaded by `LogoLoader` (single thread, 4 MB LRU, same-origin only like `TrickplayLoader`); the channel name shows until it loads or when the logo is a printed one |
 | 39 | Phones: portrait layout, picture-in-picture, display cutouts, brightness / volume swipes | MISSING | HAVE `[dev]` | P3 | See "Phones" below. TVs: nothing changes |
 | 40 | Sleep timer, sound adjustments, PGS/ASS | | | | see 31, 32, 15 |
+| 41 | Live TV volume boost on a TV (web: gain 1.7, about +4.6 dB behind a -10 dB / 3:1 limiter) | MISSING | HAVE `[dev]` | P2 | `AudioFx.liveBoostDb(live, tv)` feeds the same `DynamicsProcessing` limiter stage; decoded audio only, adds to the night-mode make-up gain |
 
 ## What was implemented on this branch
 

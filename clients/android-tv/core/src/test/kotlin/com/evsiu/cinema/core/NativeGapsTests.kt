@@ -111,6 +111,21 @@ class AudioFxTest {
         assertEquals(-30f, lim.thresholdDb)
         assertEquals(10f, lim.ratio)
     }
+
+    @Test
+    fun liveOnATvGetsTheWebBoost() {
+        assertEquals(0f, AudioFx.liveBoostDb(live = false, tv = true))
+        assertEquals(0f, AudioFx.liveBoostDb(live = true, tv = false))
+        assertEquals(4.6f, AudioFx.liveBoostDb(live = true, tv = true))
+        assertNull(AudioFx.plan(false, false, 0f))
+        val b = assertNotNull(AudioFx.plan(false, false, 4.6f))
+        val lim = assertNotNull(b.limiter)
+        assertEquals(-10f, lim.thresholdDb)
+        assertEquals(3f, lim.ratio)
+        assertEquals(4.6f, lim.postGainDb)
+        val nb = assertNotNull(AudioFx.plan(false, true, 4.6f))
+        assertEquals(4f + 4.6f, assertNotNull(nb.limiter).postGainDb)
+    }
 }
 
 class CaptionLabelTest {

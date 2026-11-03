@@ -1699,7 +1699,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private fun applyFx() {
         if (Build.VERSION.SDK_INT < 28) return
         val p = player ?: return
-        val wanted = AudioFx.plan(prefs.fxDialogue, prefs.fxNight)
+        val wanted = AudioFx.plan(prefs.fxDialogue, prefs.fxNight, AudioFx.liveBoostDb(isLive, !touchUi))
         if (wanted == null && fx == null) return
         val plan = if (AudioFx.availability(Build.VERSION.SDK_INT, isPassthrough()).ok) wanted else null
         (fx ?: FxEngine().also { fx = it }).configure(p.audioSessionId, plan)
