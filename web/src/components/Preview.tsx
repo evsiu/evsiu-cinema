@@ -28,6 +28,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CinemaSource, PreviewStatus, TitleSummary, TrailerRef } from '../../../shared/types';
 import { useApp } from '../app/context';
 import { Art } from './art';
+import { attachStream, needsHlsJs } from '../player/hls';
 
 /** the zoom the last trailer needed: a new clip starts with it already applied, so no zoom is ever seen happening */
 
@@ -514,28 +515,33 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
     if (!src || src.kind === 'youtube') return;
     if (src.kind === 'file' || src.kind === 'direct') return setVideoUrl(src.url);
     let alive = true;
-    let hls: { destroy(): void } | null = null;
+    let detach: (() => void) | null = null;
     void source
       .startPlayback(t.id, { extra: 'trailer', preview: true, maxBitrateMbps: 12 })
-      .then(async (s) => {
+      .then((s) => {
         if (!alive || !video.current) return;
         const v = video.current;
-        if (s.protocol === 'hls' && !v.canPlayType('application/vnd.apple.mpegurl')) {
-          const { default: Hls } = await import('hls.js');
-          if (!alive) return;
-          if (!Hls.isSupported()) return giveUp('no HLS here');
-          const h = new Hls({ maxBufferLength: 10, capLevelToPlayerSize: true });
-          h.loadSource(s.url);
-          h.attachMedia(v);
-          hls = h;
+        // the player's own rule (hls.js on MSE, native HLS on Safari): a bare canPlayType() answers "maybe" on current Chrome, whose built-in HLS demuxer then rejects TS streams
+        if (needsHlsJs(v, s.protocol)) {
+          detach = attachStream(v, s.url, s.protocol, { config: { maxBufferLength: 10, capLevelToPlayerSize: true }, onFatal: () => giveUp('NAS trailer failed'), onLoadError: () => giveUp('no HLS here') });
         } else setVideoUrl(s.url);
       })
       .catch(() => giveUp('NAS trailer did not start'));
     return () => {
       alive = false;
-      hls?.destroy();
+      detach?.();
     };
   }, [src]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Safari / iOS / older WebViews take muted + inline playback from the attributes (React sets only the property)
+  useEffect(() => {
+    const v = video.current;
+    if (!v) return;
+    v.defaultMuted = true;
+    v.setAttribute('muted', '');
+    v.setAttribute('webkit-playsinline', '');
+    v.setAttribute('x-webkit-airplay', 'deny');
+    (v as HTMLVideoElement & { disableRemotePlayback?: boolean }).disableRemotePlayback = true;
+  }, [src]);
   /** reveal on the first decoded frame: `playing`, then a painted frame (rVFC) or the clock moving */
   // ...but not before the letterbox check has had its say (a picture shown first and zoomed a moment later is a visible jump);
   // a frame that cannot be checked (black, fading, unreadable) is shown after 900 ms anyway

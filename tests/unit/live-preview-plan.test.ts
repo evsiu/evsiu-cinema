@@ -50,8 +50,9 @@ describe('pickPreviewLevel: the rendition a tile starts on', () => {
     { bitrate: 8_000_000, height: 1080, videoCodec: 'avc1.640028' },
     { bitrate: 4_900_000, height: 1080, videoCodec: 'hvc1.2.4.L150' },
   ];
-  it('best H.264 that fits a tile (720p-class), not the lowest and not the 1080p one', () => {
-    expect(pickPreviewLevel(ladder)).toBe(2);
+  it('best H.264 that fits a tile, a 480p-class (<= 540p) rung preferred: not the lowest, not the 720p or 1080p one', () => {
+    expect(pickPreviewLevel(ladder)).toBe(1);
+    expect(pickPreviewLevel(ladder.map(({ height: _h, ...l }) => l))).toBe(2); // no RESOLUTION in the playlist: the best that fits
   });
   it('falls back to HEVC when that is all that fits, and to the lowest when everything is bigger', () => {
     expect(pickPreviewLevel([{ bitrate: 3_000_000, videoCodec: 'hvc1.1.6.L93' }])).toBe(0);
@@ -59,9 +60,9 @@ describe('pickPreviewLevel: the rendition a tile starts on', () => {
     expect(pickPreviewLevel([])).toBe(-1);
   });
   it('is the same rendition the server primes (one rule on both sides)', () => {
-    const master = ['#EXTM3U', ...ladder.flatMap((l, i) => [`#EXT-X-STREAM-INF:BANDWIDTH=${l.bitrate},CODECS="${l.videoCodec},mp4a.40.2"`, `v${i}.m3u8`])].join('\n');
+    const master = ['#EXTM3U', ...ladder.flatMap((l, i) => [`#EXT-X-STREAM-INF:BANDWIDTH=${l.bitrate},RESOLUTION=${Math.round((l.height! * 16) / 9)}x${l.height},CODECS="${l.videoCodec},mp4a.40.2"`, `v${i}.m3u8`])].join('\n');
     expect(SERVER_MAX_BW).toBe(PREVIEW_MAX_BW);
-    expect(pickStartVariant(master, 'https://o/m.m3u8', SERVER_MAX_BW)?.url).toBe('https://o/v2.m3u8');
+    expect(pickStartVariant(master, 'https://o/m.m3u8', SERVER_MAX_BW)?.url).toBe('https://o/v1.m3u8');
   });
 });
 
