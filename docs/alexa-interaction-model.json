@@ -1,0 +1,46 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "home cinema",
+      "intents": [
+        { "name": "AMAZON.CancelIntent", "samples": [] },
+        { "name": "AMAZON.HelpIntent", "samples": [] },
+        { "name": "AMAZON.StopIntent", "samples": [] },
+        { "name": "AMAZON.NavigateHomeIntent", "samples": [] },
+        { "name": "AMAZON.FallbackIntent", "samples": [] },
+        {
+          "name": "PlayTitleIntent",
+          "slots": [{ "name": "query", "type": "AMAZON.SearchQuery" }],
+          "samples": [
+            "play {query}",
+            "watch {query}",
+            "put on {query}",
+            "start {query}",
+            "find {query}",
+            "play me {query}",
+            "i want to watch {query}",
+            "play the movie {query}",
+            "play the show {query}",
+            "play the series {query}"
+          ]
+        },
+        {
+          "name": "ContinueIntent",
+          "slots": [],
+          "samples": ["continue", "continue watching", "resume", "resume watching", "keep watching", "carry on", "pick up where i left off"]
+        },
+        {
+          "name": "NextEpisodeIntent",
+          "slots": [{ "name": "query", "type": "AMAZON.SearchQuery" }],
+          "samples": ["next episode", "play the next episode", "play the next episode of {query}", "next episode of {query}"]
+        },
+        {
+          "name": "ChooseIntent",
+          "slots": [{ "name": "choice", "type": "AMAZON.SearchQuery" }],
+          "samples": ["the {choice} one", "i mean {choice}", "number {choice}", "choose {choice}", "pick {choice}"]
+        }
+      ],
+      "types": []
+    }
+  }
+}

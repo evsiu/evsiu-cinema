@@ -792,6 +792,27 @@ export class LiveSource implements CinemaSource {
       if (mine && Object.keys(mine).length) void this.call(API.settings, { method: 'PUT', body: JSON.stringify({ settings: mine }), background: true }).catch(() => undefined);
     }
   }
+  /** Alexa / voice: commands queued for this profile (server/src/alexa.ts), consumed once. Empty unless Alexa is enabled and linked. */
+  async voicePending(): Promise<import('../../voice/voice').VoiceCommand[]> {
+    const r = await this.call<{ commands: import('../../voice/voice').VoiceCommand[] }>('/api/voice/pending', { background: true });
+    return r.commands || [];
+  }
+
+  /** Alexa set-up state for Settings (server/src/alexa.ts AlexaStatus) */
+  voiceStatus(): Promise<import('../../voice/voice').VoiceStatus> {
+    return this.call('/api/alexa/status', { background: true });
+  }
+
+  /** forget this profile's Alexa link */
+  async voiceUnlink(): Promise<void> {
+    await this.call('/api/alexa/link', { method: 'DELETE' });
+  }
+
+  /** what a spoken phrase would play for this profile (the /voice route; deep links from the TV shell's search intents) */
+  voiceResolve(q: string): Promise<import('../../voice/voice').VoiceResolution> {
+    return this.call('/api/voice/resolve', { query: { q } });
+  }
+
   notifications(): AppNotification[] {
     return load<AppNotification[]>(this.key('notifications'), []);
   }

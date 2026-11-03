@@ -45,6 +45,7 @@ function route<P extends object>(load: Loader, name: string): ComponentType<P> &
   return Object.assign(C, { preload });
 }
 import { PlayDockHost } from './player/PlayDock';
+import { VoiceBridge, VoiceRoute } from './voice/VoiceBridge';
 const loadPlayer = () => import('./player/Player');
 const loadSearch = () => import('./pages/Search');
 const loadSettings = () => import('./pages/Settings');
@@ -222,6 +223,7 @@ function Shell() {
             <Route path="/mylist" element={<MyListPage />} />
             <Route path="/downloads" element={<DownloadsPage />} />
             <Route path="/search" element={<SearchPage />} />
+            <Route path="/voice" element={<VoiceRoute />} />
             <Route path="/browse" element={<BrowsePage />} />
             <Route path="/genre/:id" element={<GenrePage />} />
             <Route path="/title/:type/:id" element={<TitlePage />} />
@@ -241,6 +243,7 @@ function Shell() {
         </Suspense>
       </main>
       <PlayDockHost />
+      <VoiceBridge />
       <Toasts toasts={toasts} />
       <ReauthSheet />
     </div>
