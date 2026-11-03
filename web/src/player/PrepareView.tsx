@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { prepareVerdict, type Stamped } from '../../../shared/prepare-budget';
-import { isNoRelease } from '../../../shared/prepare-stage';
+import { isNoRelease, isNotReleased } from '../../../shared/prepare-stage';
 import { fmtBytes, fmtElapsed, fmtEta, fmtSpeed, measure, type Measure } from '../../../shared/prepare-eta';
 import type { PrepareEvent, PrepareStep, TitleDetail } from '../../../shared/types';
 import { Icon } from '../components/Icon';
@@ -81,10 +81,12 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   const verdict = prepareVerdict(stampList, now);
   const waiting = verdict.state !== 'ok';
   // the arr has no acceptable release (every copy blocklisted / failed / rejected): terminal, honest, with a retry
-  const noRelease = isNoRelease((live ?? last)?.stage);
-  const kicker = noRelease ? 'Not available right now' : verdict.state === 'stuck' ? 'Waiting on your NAS' : verdict.state === 'slow' ? 'Taking longer than usual' : episodeLabel ? 'Getting your episode' : 'Getting it ready';
+  // not out yet (a date, or none known): calm and honest, nothing failed, nothing to retry by hand; the server fetches it once it can exist
+  const notOut = isNotReleased((live ?? last)?.stage);
+  const noRelease = isNoRelease((live ?? last)?.stage) || notOut;
+  const kicker = notOut ? 'Not released yet' : noRelease ? 'Not available right now' : verdict.state === 'stuck' ? 'Waiting on your NAS' : verdict.state === 'slow' ? 'Taking longer than usual' : episodeLabel ? 'Getting your episode' : 'Getting it ready';
   return (
-    <div className="prepare" data-testid="prepare" data-step={last?.step ?? 'requested'} data-stage={last?.stage ?? ''} data-verdict={noRelease ? 'no-release' : verdict.state} data-measured={m.measured ? '1' : '0'}>
+    <div className="prepare" data-testid="prepare" data-step={last?.step ?? 'requested'} data-stage={last?.stage ?? ''} data-verdict={notOut ? 'not-released' : noRelease ? 'no-release' : verdict.state} data-measured={m.measured ? '1' : '0'}>
       <div className="prepare-bg" aria-hidden="true">
         <Art image={title.backdrop} eager />
         <div className="prepare-veil" />
@@ -122,8 +124,8 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
           <div className="prepare-numbers">
             {noRelease ? (
               <>
-                <span data-testid="prepare-halted">Stopped at “{steps[activeIdx]?.label ?? 'Finding a source'}”</span>
-                <span data-testid="prepare-eta">Nothing to wait for right now</span>
+                <span data-testid="prepare-halted">{notOut ? 'Waiting for its release' : `Stopped at “${steps[activeIdx]?.label ?? 'Finding a source'}”`}</span>
+                <span data-testid="prepare-eta">{notOut ? 'Nothing to fetch yet' : 'Nothing to wait for right now'}</span>
               </>
             ) : m.measured ? (
               <>
@@ -155,7 +157,12 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
         <p className="prepare-msg" data-testid="prepare-msg" role="status" aria-live="polite">
           {last?.message ?? 'Getting started…'}
         </p>
-        {noRelease && (
+        {notOut && (
+          <p className="prepare-msg muted" data-testid="prepare-not-released">
+            This isn’t out yet, so there is nothing to fetch. Nothing is wrong: it is kept on your list and fetched automatically once it can be found.
+          </p>
+        )}
+        {noRelease && !notOut && (
           <p className="prepare-msg muted" data-testid="prepare-no-release">
             No working copy of this is available on Usenet right now. Nothing is wrong on your side: we’ll keep checking for new uploads, and you can search again at any time.
           </p>
@@ -181,7 +188,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
                   {done ? <Icon name="check" size={14} /> : null}
                 </span>
                 <span className="step-label">{s.label}</span>
-                {noRelease && i === activeIdx && <span className="step-time">no copy found</span>}
+                {noRelease && i === activeIdx && <span className="step-time">{notOut ? 'not out yet' : 'no copy found'}</span>}
                 {!noRelease && at !== undefined && (done || i === activeIdx) && <span className="step-time">{fmtElapsed(at - startedAt)}</span>}
               </li>
             );
@@ -189,7 +196,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
         </ol>
 
         <FocusSection focusKey="PREP" className="prepare-actions" row>
-          {noRelease && onRetry && (
+          {noRelease && !notOut && onRetry && (
             <Focusable className="btn btn-primary" focusKey="PREP-retry" onEnter={onRetry} testId="prepare-retry">
               <Icon name="restart" size={18} /> Search again
             </Focusable>
@@ -203,7 +210,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
             </Focusable>
           )}
         </FocusSection>
-        <p className="muted small">{noRelease ? 'You can leave; the NAS keeps checking for new uploads.' : waiting ? 'You can leave; it keeps preparing on the NAS.' : 'Playback starts automatically. You can leave; it keeps preparing.'}</p>
+        <p className="muted small">{notOut ? 'You can leave; it is fetched automatically once it is out.' : noRelease ? 'You can leave; the NAS keeps checking for new uploads.' : waiting ? 'You can leave; it keeps preparing on the NAS.' : 'Playback starts automatically. You can leave; it keeps preparing.'}</p>
         </div>
       </div>
     </div>

@@ -11,6 +11,7 @@
 // Field names and enums are the published OpenAPI specs' (contracts/radarr-openapi.json, sonarr-openapi.json).
 import type { PrepareEvent, PrepareStage, PrepareStep } from './types';
 import { parseTimeLeft } from './availability';
+import { notReleasedMessage } from './release-gate';
 
 export interface ArrQueueItem {
   /** Sonarr: the episode this queue item is for (episode-scoped snapshots filter on it) */
@@ -58,6 +59,8 @@ export interface ArrSnapshot {
   history: ArrHistoryItem[];
   /** the latest search command that covers this movie / series (episode scope: this episode) */
   search?: ArrCommand;
+  /** the title / episode cannot exist on any indexer yet (release-gate.ts): Radarr isAvailable=false, or a future Sonarr airDateUtc */
+  unreleased?: { date?: string };
   /** the snapshot is scoped to one episode (queue / history / search were filtered to it) */
   episodeScoped?: boolean;
   health: ArrHealth[];
@@ -157,6 +160,8 @@ export function stageFromArr(s: ArrSnapshot): StageResult | null {
   const failed = s.history.find((h) => h.eventType === 'downloadFailed' && t(h.date) >= since - 60_000);
   // grabbed, not in the queue yet (the download client is taking it)
   if (grabbed && (!failed || t(failed.date) < t(grabbed.date))) return { stage: 'grabbed', message: 'Source chosen · starting', progress: 0.28, stalled: false };
+  // not released yet: nothing to look for, nothing failed, nothing to retry by hand. Honest and calm; it moves on by itself on the day
+  if (s.unreleased) return { stage: 'not-released', message: notReleasedMessage(s.unreleased.date), progress: 0.1, stalled: false };
   // a copy came up incomplete on Usenet and Sonarr/Radarr has not queued the next one yet: say so, with the real count
   const searchRunning = !!s.search && (s.search.status === 'queued' || s.search.status === 'started');
   if (failed && !searchRunning && s.now - Math.max(t(failed.date), t(s.search?.ended)) > NO_RELEASE_AFTER_MS) {
@@ -201,6 +206,8 @@ export function stageFromArr(s: ArrSnapshot): StageResult | null {
 
 /** the stage means "nothing can be had right now" and the UI offers a retry (terminal, but a later grab moves it on) */
 export const isNoRelease = (stage?: string | null): boolean => stage === 'no-release' || stage === 'no-releases';
+/** the title is not out yet (a date, or none known): not an error, and the UI says when */
+export const isNotReleased = (stage?: string | null): boolean => stage === 'not-released';
 
 const RANK_STEP: Record<PrepareStep, number> = { requested: 0, searching: 1, found: 2, mounted: 3, library: 4, ready: 5, failed: 5 };
 
@@ -215,6 +222,7 @@ const STEP: Record<PrepareStage, PrepareStep | null> = {
   'failed-download': null,
   'no-releases': 'searching',
   'no-release': 'searching',
+  'not-released': 'searching',
   'indexers-down': 'searching',
   'downloader-down': null,
 };

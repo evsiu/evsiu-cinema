@@ -8,12 +8,16 @@
 //   · a queue row that failed validation is first blocklisted and removed (so the same release is not picked again),
 //   · never while the arr's indexers or its download client are down (health): such a search finds nothing and must not use up a try;
 //     the title is remembered as skipped and searched as soon as the pipeline is healthy again (resume())
+//   · never while the title is NOT RELEASED yet (Radarr isAvailable=false / a future Sonarr airDateUtc, shared/release-gate.ts): no try is reserved,
+//     no budget is taken, nothing is blocklisted; the title goes into the wanted list (wanted.ts) and the daily sweeper searches it once it can exist
 //   · tries and skipped titles survive a restart (kv store)
 //   · only when every enabled indexer of that arr is Usenet (a torrent indexer anywhere → no search, fail closed).
 // It only calls the arr's own search command (MoviesSearch / EpisodeSearch): the indexers, quotas and rate limits stay the arr's.
 import type { ArrEndpoint } from './arrstatus';
 import { pipelineDown, type ArrHealth } from '../../shared/prepare-stage';
 import { sharedIndexerBudget, type SharedIndexerBudget } from './indexer-budget';
+import { episodeGate, movieGate, type RadarrMovieDates, type ReleaseGate, type SonarrEpisodeDates } from '../../shared/release-gate';
+import type { WantedList } from './wanted';
 
 export interface ResearchConfig {
   radarr?: ArrEndpoint;
@@ -42,7 +46,7 @@ export interface ResearchStore {
 const MAX_SKIPPED = 200;
 const SKIP_TTL_MS = 24 * 3_600_000;
 
-export type ResearchOutcome = 'pipeline-down' | 'searched' | 'downloading' | 'rate-limited' | 'gave-up' | 'not-wanted' | 'not-usenet' | 'unknown' | 'off' | 'error' | 'budget-deferred';
+export type ResearchOutcome = 'pipeline-down' | 'searched' | 'downloading' | 'rate-limited' | 'gave-up' | 'not-wanted' | 'not-usenet' | 'unknown' | 'off' | 'error' | 'budget-deferred' | 'not-released';
 
 interface QueueRow {
   id: number;
@@ -72,10 +76,12 @@ export class Researcher {
   private health = new Map<string, { at: number; down?: 'indexers-down' | 'downloader-down' }>();
   /** show(): last time a show passed the cheap gate (before any arr request) */
   private showGate = new Map<string, number>();
+  /** titles found not released yet: key → when it was checked (re-checked at most every 5 minutes while a title page polls) and the day it can exist */
+  private unreleased = new Map<string, { at: number; date?: string }>();
   private timer?: NodeJS.Timeout;
   searches = 0;
 
-  constructor(private cfg: ResearchConfig, private fetchImpl: typeof fetch = fetch, private now: () => number = Date.now, private store?: ResearchStore, private budget?: SharedIndexerBudget) {
+  constructor(private cfg: ResearchConfig, private fetchImpl: typeof fetch = fetch, private now: () => number = Date.now, private store?: ResearchStore, private budget?: SharedIndexerBudget, private wanted?: WantedList) {
     try {
       for (const r of store?.load() ?? []) {
         if (r.key.startsWith('try:')) {
@@ -145,6 +151,24 @@ export class Researcher {
       if (out === 'searched') n++;
     }
     return n;
+  }
+
+  /** a title that cannot exist on any indexer yet: remembered for 5 minutes (a polling page costs no request), and handed to the wanted list */
+  private noteUnreleased(key: string, g: ReleaseGate, entry: Parameters<WantedList['note']>[0]): 'not-released' {
+    if (this.unreleased.size > 2000) this.unreleased.delete(this.unreleased.keys().next().value as string);
+    this.unreleased.set(key, { at: this.now(), date: g.date });
+    try { this.wanted?.note({ ...entry, date: g.date }); } catch { /* best effort */ }
+    return 'not-released';
+  }
+
+  /** the day a title found not released can exist (diagnostics, tests) */
+  unreleasedInfo(key: string): { at: number; date?: string } | undefined {
+    return this.unreleased.get(key);
+  }
+
+  private recentlyUnreleased(key: string): boolean {
+    const u = this.unreleased.get(key);
+    return !!u && this.now() - u.at < 300_000;
   }
 
   private drop(key: string): void {
@@ -232,13 +256,18 @@ export class Researcher {
     const e = this.cfg.radarr;
     if (!e || !this.enabled) return 'off';
     const key = `movie:${tmdbId}`;
+    if (this.recentlyUnreleased(key)) return 'not-released';
     const pk = this.peek(key);
     if (pk !== 'ok') return pk;
     if (await this.down(e)) return this.skip(key), 'pipeline-down';
     try {
-      const m = (await this.call<{ id: number; monitored?: boolean; hasFile?: boolean }[]>(e, 'GET', '/api/v3/movie', { tmdbId }))[0];
+      const m = (await this.call<({ id: number; monitored?: boolean; hasFile?: boolean } & RadarrMovieDates)[]>(e, 'GET', '/api/v3/movie', { tmdbId }))[0];
       if (!m) return 'unknown';
       if (!m.monitored || m.hasFile) return 'not-wanted';
+      // not released yet: no try, no budget, no blocklist; the wanted sweeper searches it once it can exist
+      const g = movieGate(m, this.now());
+      if (g.unreleased) return this.noteUnreleased(key, g, { key, kind: 'movie', tmdbId, arrId: m.id });
+      this.unreleased.delete(key);
       const { live } = await this.cleanQueue(e, { movieIds: m.id }, (r) => r.movieId === m.id);
       if (live) return 'downloading';
       if (!(await this.usenetOnly(e))) return 'not-usenet';
@@ -262,10 +291,21 @@ export class Researcher {
     const ids = [...new Set(episodeIds)].slice(0, 5);
     if (!ids.length) return 'not-wanted';
     const key = `series:${seriesId}:${[...ids].sort((a, b) => a - b).join(',')}`;
+    if (this.recentlyUnreleased(key)) return 'not-released';
     const pk = this.peek(key);
     if (pk !== 'ok') return pk;
     if (await this.down(e)) return this.skip(key), 'pipeline-down';
     try {
+      // episodes that have not aired yet cannot be found: drop them from the search; when none is left, no try and no budget are spent
+      const rows = await this.call<({ id: number; monitored?: boolean } & SonarrEpisodeDates)[]>(e, 'GET', `/api/v3/episode?${ids.map((i) => `episodeIds=${i}`).join('&')}`);
+      const future = (Array.isArray(rows) ? rows : []).filter((x) => episodeGate(x, this.now()).unreleased);
+      if (future.length) {
+        const first = future.map((x) => episodeGate(x, this.now())).sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''))[0]!;
+        for (const x of future) try { this.wanted?.note({ key: `ep:${x.id}`, kind: 'episode', seriesId, arrId: x.id, date: episodeGate(x, this.now()).date }); } catch { /* best effort */ }
+        const futureIds = new Set(future.map((x) => x.id));
+        ids.splice(0, ids.length, ...ids.filter((i) => !futureIds.has(i)));
+        if (!ids.length) return this.noteUnreleased(key, first, { key: `ep:${future[0]!.id}`, kind: 'episode', seriesId, arrId: future[0]!.id });
+      } else this.unreleased.delete(key);
       const { live } = await this.cleanQueue(e, { seriesIds: seriesId }, (r) => r.seriesId === seriesId && (r.episodeId === undefined || ids.includes(r.episodeId)));
       if (live) return 'downloading';
       if (!(await this.usenetOnly(e))) return 'not-usenet';
@@ -300,6 +340,7 @@ export class Researcher {
       const eps = await this.call<{ id: number; monitored?: boolean; hasFile?: boolean; airDateUtc?: string | null }[]>(e, 'GET', '/api/v3/episode', { seriesId: s.id });
       const t = this.now();
       const wanted = eps.filter((x) => x.monitored && !x.hasFile && (!x.airDateUtc || Date.parse(x.airDateUtc) <= t)).map((x) => x.id);
+      if (!wanted.length && eps.some((x) => x.monitored && !x.hasFile && x.airDateUtc && Date.parse(x.airDateUtc) > t)) return 'not-released';
       return await this.episodes(s.id, wanted);
     } catch {
       return 'error';

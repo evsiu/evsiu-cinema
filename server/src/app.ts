@@ -39,6 +39,7 @@ import { Healer, healerConfigFromEnv } from './healer';
 import { sharedIndexerBudget } from './indexer-budget';
 import { MountGuard, mountRootsFromEnv } from './mount-guard';
 import { IndexerKeeper, keeperConfigFromEnv } from './indexer-keeper';
+import { WantedSweeper, wantedConfigFromEnv } from './wanted';
 import { StuckImportWatchdog, stuckConfigFromEnv } from './stuck-import';
 import { BlocklistAuditor, blocklistRetryConfigFromEnv, kvHealNotes, kvRetryStore } from './blocklist-audit';
 import { NntpClient, nntpConfigFromEnv } from './nntp';
@@ -912,6 +913,18 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     app.decorate('indexerKeeper', keeper);
     if (process.env.NODE_ENV !== 'test') app.addHook('onReady', async () => keeper.start());
     app.addHook('onClose', async () => keeper.stop());
+    // wanted sweeper (wanted.ts): once a day, searches the titles that were pressed Play on before release once they can exist (RSS sync is 0 here); WANTED_SWEEP=off disables
+    const wantedSweeper = new WantedSweeper(wantedConfigFromEnv(), {
+      list: cat.wanted,
+      radarr: arrs.find((a) => a.name === 'radarr'),
+      sonarr: arrs.find((a) => a.name === 'sonarr'),
+      fetchImpl,
+      last: { get: () => Number(st.kvAll('wanted').find((r) => r.key === '~last')?.value ?? 0), set: (at) => st.kvPut('wanted', '~last', String(at), at) },
+      log: (msg, detail) => app.log.info(detail ?? {}, msg),
+    });
+    app.decorate('wantedSweeper', wantedSweeper);
+    if (process.env.NODE_ENV !== 'test') app.addHook('onReady', async () => wantedSweeper.start());
+    app.addHook('onClose', async () => wantedSweeper.stop());
     // stuck-import watchdog (stuck-import.ts): removes + blocklists a usenet queue item with no progress for STUCK_IMPORT_SEC (AltMount's 10-minute RAR deadline)
     const stuck = new StuckImportWatchdog(stuckConfigFromEnv(), { instances: arrs, fetchImpl, audit: st.audit, notes: healNotes, log: (msg, detail) => app.log.info(detail ?? {}, msg) });
     if (process.env.NODE_ENV !== 'test') app.addHook('onReady', async () => stuck.start());
