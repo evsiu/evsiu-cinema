@@ -4,6 +4,7 @@
 // - `w` asks for an exact display width (snapped to 32 px so variants stay cacheable). TMDB: the smallest CDN size ≥ w;
 //   Jellyfin: fillWidth=w. The result is re-encoded to AVIF or WebP (by Accept) with sharp and cached on disk.
 // - A BlurHash of every original is computed once and attached to later API responses as an instant placeholder.
+import { trimMargin } from './logopick';
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -38,7 +39,7 @@ export const ENCODE = { avif: { quality: 62, effort: 2 }, webp: { quality: 85, e
  * q85, and a hero's first view shouldn't wait for that. Wider art goes out as WebP when the client takes WebP.
  */
 const AVIF_MAX_W = Number(process.env.IMAGE_AVIF_MAX_W ?? 1280);
-const IMAGE_CACHE_VERSION = 'v2';
+const IMAGE_CACHE_VERSION = 'v3'; // v3: channel logos are trimmed of their empty border so the mark sits exactly in the middle of its tile
 
 /** is this source a channel logo (served lossless)? */
 export const isLogoSrc = (src: string): boolean => JFL_RE.test(src);
@@ -339,6 +340,12 @@ export class ImageCache {
       this.encodesActive++;
       out = await this.encodeLim(async () => {
         let img = sharp(original.body, { failOn: 'none', density: svg ? 144 : undefined, limitInputPixels: 64e6 });
+        // a channel logo is centred on its CONTENT, not on its canvas: logos come with uneven transparent / flat-colour margins
+        // (a mark drawn to one side of its file reads as off-centre in every tile). Trim the margin first (shared with probeLogo).
+        if (isLogoSrc(src)) {
+          const t = await trimMargin(original.body, sharp);
+          if (t) img = sharp(t, { failOn: 'none', limitInputPixels: 64e6 });
+        }
         if (w) img = img.resize({ width: w, withoutEnlargement: !svg });
         if (fmt === 'lwebp') return { body: await img.webp({ lossless: true, effort: 4 }).toBuffer(), contentType: 'image/webp' };
         if (fmt === 'png') return { body: await img.png({ compressionLevel: 9 }).toBuffer(), contentType: 'image/png' };

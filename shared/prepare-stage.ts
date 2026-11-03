@@ -101,7 +101,9 @@ const CLIENT_DOWN = /^(DownloadClientCheck|DownloadClientStatusCheck)$/;
 
 function indexersDown(health: ArrHealth[]): ArrHealth | undefined {
   // "warning" = some indexers failing (others still search); "error" = all of them, or none can search
-  return health.find((h) => INDEXER_DOWN.test(h.source ?? '') && (h.type === 'error' || /all indexers/i.test(h.message ?? '')));
+  // Sonarr / Radarr report "All search-capable indexers are temporarily unavailable due to recent indexer errors" as a WARNING; a search
+  // run in that state sees 0 indexers and "completes" with 0 reports, which is not "no release exists" (2026-11-02 false negatives)
+  return health.find((h) => INDEXER_DOWN.test(h.source ?? '') && (h.type === 'error' || /all indexers|all (search|rss)-capable indexers|temporarily unavailable/i.test(h.message ?? '')));
 }
 function clientDown(health: ArrHealth[]): ArrHealth | undefined {
   return health.find((h) => CLIENT_DOWN.test(h.source ?? '') && (h.type === 'error' || /all download clients/i.test(h.message ?? '')));
@@ -160,7 +162,7 @@ export function stageFromArr(s: ArrSnapshot): StageResult | null {
   }
   // ---- nothing downloading: why? ----
   const down = indexersDown(s.health);
-  if (down) return { stage: 'indexers-down', message: `Your indexers aren’t answering, so nothing can be found right now${down.message ? ` (${down.message})` : ''}`, progress: 0.18, stalled: true };
+  if (down) return { stage: 'indexers-down', message: 'The search service is waking up · retrying in a moment (this is not a missing title)', progress: 0.18, stalled: true };
   const dc = clientDown(s.health);
   if (dc) return { stage: 'downloader-down', message: `The loader isn’t answering${dc.message ? ` (${dc.message})` : ''}`, progress: 0.18, stalled: true };
   const c = s.search;

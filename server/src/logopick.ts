@@ -94,7 +94,25 @@ type SharpFn = typeof import('sharp').default;
  * Real pixel size + the tile ground for decoded bytes (done once, when the logo is cached; the guide only reads the result).
  * Samples a 64-px copy; returns null if the bytes cannot be decoded.
  */
-export async function probeLogo(body: Buffer, sharp: SharpFn): Promise<LogoMeta | null> {
+/**
+ * The logo with its empty margin removed (transparent border, or a flat-colour border the same as the corner pixel), so the
+ * visible mark is centred in its file. null = nothing to trim / could not (the original is used). Never trims below 8 px a side.
+ */
+export async function trimMargin(body: Buffer, sharp: SharpFn): Promise<Buffer | null> {
+  try {
+    const src = sharp(body, { failOn: 'none', limitInputPixels: 64e6 }).ensureAlpha();
+    const { data, info } = await src.trim({ threshold: 12 }).png().toBuffer({ resolveWithObject: true });
+    const meta = await sharp(body, { failOn: 'none', limitInputPixels: 64e6 }).metadata();
+    if (!meta.width || !meta.height || info.width < 8 || info.height < 8) return null;
+    if (info.width === meta.width && info.height === meta.height) return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+export async function probeLogo(body0: Buffer, sharp: SharpFn): Promise<LogoMeta | null> {
+  const body = (await trimMargin(body0, sharp)) ?? body0;
   try {
     const meta = await sharp(body, { failOn: 'none', limitInputPixels: 64e6 }).metadata();
     if (!meta.width || !meta.height) return null;

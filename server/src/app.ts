@@ -36,6 +36,7 @@ import { registerDownloads } from './downloads';
 import { registerRound8, type Round8 } from './routes8';
 import { AltMountDetector, altMountConfigFromEnv } from './degraded';
 import { Healer, healerConfigFromEnv } from './healer';
+import { IndexerKeeper, keeperConfigFromEnv } from './indexer-keeper';
 import { BlocklistAuditor, blocklistRetryConfigFromEnv, kvHealNotes, kvRetryStore } from './blocklist-audit';
 import { NntpClient, nntpConfigFromEnv } from './nntp';
 import { NntpArticleProber, probePolicyFromEnv } from './nntp-prober';
@@ -870,7 +871,15 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       log: (msg, detail) => app.log.info(detail ?? {}, msg),
     });
     app.decorate('blocklistAuditor', auditor);
-    cat.onNoRelease = () => auditor.nudge();
+    // indexer keeper (indexer-keeper.ts): resets Sonarr / Radarr's indexer back-off so a search never runs with "0 active indexers"
+    const keeper = new IndexerKeeper(keeperConfigFromEnv(), { instances: arrs, fetchImpl, log: (msg, detail) => app.log.info(detail ?? {}, msg) });
+    app.decorate('indexerKeeper', keeper);
+    if (process.env.NODE_ENV !== 'test') app.addHook('onReady', async () => keeper.start());
+    app.addHook('onClose', async () => keeper.stop());
+    cat.onNoRelease = () => {
+      auditor.nudge();
+      void keeper.ensure().catch(() => undefined);
+    };
     if (process.env.NODE_ENV !== 'test') app.addHook('onReady', async () => auditor.start());
     app.addHook('onClose', async () => auditor.stop());
     // post-import verification gate (verify.ts): signature, ffprobe and sampled decode of new files; VERIFY_MODE=off|dry|on (default dry)

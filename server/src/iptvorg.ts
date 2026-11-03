@@ -524,7 +524,7 @@ export class IptvOrg {
     if (this.logoMeta.has(id) || this.measuring.has(id)) return;
     this.measuring.add(id);
     try {
-      const file = join(this.dir, 'logos', `${id}.meta2.json`);
+      const file = join(this.dir, 'logos', `${id}.meta3.json`);
       try { this.logoMeta.set(id, JSON.parse(readFileSync(file, 'utf8')) as LogoMeta); return; } catch { /* not measured yet */ }
       const sharp = await loadLogoSharp();
       const m = sharp ? await probeLogo(body, sharp) : null;
@@ -546,7 +546,7 @@ export class IptvOrg {
     let m = this.logoMeta.get(id);
     if (m === undefined) {
       const file = join(this.dir, 'logos', id);
-      try { m = JSON.parse(readFileSync(`${file}.meta2.json`, 'utf8')) as LogoMeta; this.logoMeta.set(id, m); } catch {
+      try { m = JSON.parse(readFileSync(`${file}.meta3.json`, 'utf8')) as LogoMeta; this.logoMeta.set(id, m); } catch {
         try { void this.measureLogo(id, readFileSync(file)); } catch { /* not cached yet */ }
         return undefined;
       }
