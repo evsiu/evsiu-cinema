@@ -7,13 +7,14 @@
 import { drawPrice, parseEspnOdds, parseEspnWinProb } from './odds';
 import { leagueById, hasTable, rankingColumns, rankingKind, probFromMoneylines, type Matchup, standingColumns, leaderDefs, type LeagueLeaders, type LeaderBoard, type LeaderRow, type BoxGroup, type GameDetail, type ShotMapData, type ShotPoint, type PitchMapData, type PitchPoint, type TeamPage, type LeagueCompare, type PlayerPage, type RosterPlayer, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup, type WinProbMark } from '../../shared/sports';
 import type { StandingRow } from '../../shared/sports';
-import type { SwrCache } from '../../shared/swr';
+import { SwrCache as SwrCacheCtor, type SwrCache } from '../../shared/swr';
+import { gameModels } from './models/game';
 import { extraBoards } from './sportsextra';
 import { ballSpot, baseSituation, footballDrives, soccerShots } from './espn-modules';
 import { broadcastsOf, normalizeAthleteStats, normalizeByTeam, normalizeCoreTeamStats, normalizeDepth, normalizeGameLogs, normalizeSplits, runningMax, seasonYear, sliceInjuries, teamResults, venueInfoOf, withExtraColumns } from './espn-data';
 import { DiskCache, politeFetch, RateLimiter, TTL_CLASS } from './sports-infra';
 import type { HealthBook } from './source-health';
-import type { InjuryItem, LeagueTeamStats, PlayerCareer, PlayerGameLog, PlayerSplits, TeamDepth } from '../../shared/sports-data';
+import type { GameModels, InjuryItem, LeagueTeamStats, PlayerCareer, PlayerGameLog, PlayerSplits, TeamDepth } from '../../shared/sports-data';
 
 type J = Record<string, any>; // ESPN's JSON is untyped; every access below is optional-chained
 
@@ -498,10 +499,31 @@ export class EspnSports {
     const today = new Date(this.now() - 5 * 3600_000).toISOString().slice(0, 10);
     return this.cache.get(`sports:sb:${l.id}:${d}`, d === today ? 20_000 : 300_000, async () => normalizeScoreboard(await this.json(`${SITE}/sports/${l.sport}/${l.slug}/scoreboard?dates=${day(new Date(`${d}T12:00:00Z`))}&limit=100`), l, d));
   }
+  /** the raw summary, kept 30 s in a small cache of its own (the model assembly reads fields the page payload drops) */
+  private raw = new SwrCacheCtor(() => this.now(), 24);
+  private rawSummary(l: League, id: string): Promise<J> {
+    return this.raw.get(`sum:${l.id}:${id}`, 30_000, () => this.json(`${SITE}/sports/${l.sport}/${l.slug}/summary?event=${id}`));
+  }
   async game(leagueId: string, id: string): Promise<GameDetail> {
     const l = leagueById(leagueId);
     if (!l || !/^[A-Za-z0-9-]{3,24}$/.test(id)) throw new Error('unknown game');
-    return this.cache.get(`sports:game:${l.id}:${id}`, 30_000, async () => normalizeSummary(await this.json(`${SITE}/sports/${l.sport}/${l.slug}/summary?event=${id}`), l));
+    return this.cache.get(`sports:game:${l.id}:${id}`, 30_000, async () => normalizeSummary(await this.rawSummary(l, id), l));
+  }
+  /** model estimates for a game (shared/models.ts via server/src/models/game.ts). Adult profiles with the win-probability switch on only: the route decides. `useLine`: the Odds switch is on too, so the pregame spread / line may be an input. */
+  async models(leagueId: string, id: string, o: { useLine: boolean }): Promise<GameModels | undefined> {
+    const l = leagueById(leagueId);
+    if (!l || !/^[A-Za-z0-9-]{3,24}$/.test(id)) throw new Error('unknown game');
+    const [j, d] = await Promise.all([this.rawSummary(l, id), this.game(leagueId, id)]);
+    const od = o.useLine ? parseEspnOdds(j, { away: d.game.sides?.[0]?.short ?? '', home: d.game.sides?.[1]?.short ?? '' }, this.now(), l.sport === 'soccer') : undefined;
+    return gameModels(l, j, d, { useLine: o.useLine, homeSpread: od?.spread?.line, pregameHome: od?.fair?.home });
+  }
+  /** the venue name / city of a game, for the weather lookup */
+  async venueOf(leagueId: string, id: string): Promise<{ name: string; city?: string; state?: string; espnId?: string; indoor?: boolean } | undefined> {
+    const l = leagueById(leagueId);
+    if (!l) return undefined;
+    const j = await this.rawSummary(l, id);
+    const v = j.gameInfo?.venue;
+    return v?.fullName ? { name: String(v.fullName), city: str(v.address?.city), state: str(v.address?.state), espnId: str(v.id), indoor: typeof v.indoor === 'boolean' ? v.indoor : undefined } : undefined;
   }
   async team(leagueId: string, id: string): Promise<TeamPage> {
     const l = leagueById(leagueId);
