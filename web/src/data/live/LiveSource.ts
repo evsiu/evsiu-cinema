@@ -357,8 +357,8 @@ export class LiveSource implements CinemaSource {
   getStandings(league: string): Promise<Standings> {
     return this.call(API.sportsStandings, { query: { league } });
   }
-  getGameDetail(league: string, id: string): Promise<GameDetail> {
-    return this.call(API.sportsGame, { query: { league, id } });
+  getGameDetail(league: string, id: string, market?: { odds?: boolean; prob?: boolean }): Promise<GameDetail> {
+    return this.call(API.sportsGame, { query: { league, id, ...(market?.odds ? { odds: '1' } : {}), ...(market?.prob ? { prob: '1' } : {}) } });
   }
   getPlayerPage(league: string, id: string): Promise<PlayerPage> {
     return this.call(API.sportsPlayer, { query: { league, id } });

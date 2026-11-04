@@ -1,9 +1,10 @@
 // Sports data for the hub (server/src/espn.ts): ESPN's public site API (no key; undocumented, so every read is defensive and
 // a failure just means that panel says "unavailable"). It is normalised into shared/sports.ts shapes and cached in memory for
-// seconds (live scores) to minutes (standings, headlines); nothing is persisted. Odds/betting data is deliberately left out.
+// seconds (live scores) to minutes (standings, headlines); nothing is persisted. Market data (lines, predictor) is parsed by server/src/odds.ts and only sent when the profile turned it on.
 //   GET {site}/sports/{sport}/{slug}/scoreboard?dates=YYYYMMDD     games / races / cards of the day
 //   GET {v2}/sports/{sport}/{slug}/standings                       conference / division tables
 //   GET {site}/sports/{sport}/{slug}/news?limit=12                 headlines
+import { parseEspnOdds, parseEspnWinProb } from './odds';
 import { leagueById, probFromMoneylines, type Matchup, standingColumns, leaderDefs, type LeagueLeaders, type LeaderBoard, type LeaderRow, type BoxGroup, type GameDetail, type ShotMapData, type ShotPoint, type PitchMapData, type PitchPoint, type TeamPage, type LeagueCompare, type PlayerPage, type RosterPlayer, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup, type WinProbMark } from '../../shared/sports';
 import type { SwrCache } from '../../shared/swr';
 import { extraBoards } from './sportsextra';
@@ -747,6 +748,14 @@ export function normalizeSummary(j: J, league: League): GameDetail {
   if (arr(j.scoringPlays).length) out.timeline = tl(arr(j.scoringPlays), (p) => str(p.type?.abbreviation));
   else if (arr(j.keyEvents).length) out.timeline = tl(arr(j.keyEvents).filter((e) => e.scoringPlay || /goal|card|substitution|penalty|half|full time|kickoff|var/i.test(String(e.type?.text ?? ''))), (p) => (/yellow/i.test(p.type?.text) ? 'yellow' : /red/i.test(p.type?.text) ? 'red' : p.scoringPlay ? 'goal' : /sub/i.test(p.type?.text) ? 'sub' : undefined)).slice(0, 80);
   else if (arr(j.plays).length) out.timeline = tl(arr(j.plays).filter((p) => p.scoringPlay), () => 'score').slice(-60);
+  {
+    // normalised market data (shared/odds.ts); the route strips it unless the profile asked for it
+    const now = Date.now();
+    const od = parseEspnOdds(j, { away: sides[0]?.short ?? '', home: sides[1]?.short ?? '' }, now);
+    if (od) out.odds = od;
+    const wps = parseEspnWinProb(j, state, now);
+    if (wps) out.winProbSeries = wps;
+  }
   const marks = winProbMarks(wp, arr(j.plays).length ? arr(j.plays) : arr(j.scoringPlays), idToSide);
   if (out.winProb && marks.length) out.winProbMarks = marks;
   const playsAll = arr(j.plays);

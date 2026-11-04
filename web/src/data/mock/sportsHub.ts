@@ -1,5 +1,6 @@
 // Demo data for the Sports hub: deterministic per league + day, every sport family (team match, ranked field, fight card,
 // tennis draw), live / final / upcoming by the clock. Invented clubs and athletes; badges are drawn from the team colour.
+import { fromMoneylines } from '../../../../shared/odds';
 import { leagueById, leaderDefs, type PlayerPage, type RosterPlayer, standingColumns, type LeagueLeaders, type FieldEntry, type GameState, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type TeamPage } from '../../../../shared/sports';
 
 const hash = (s: string) => {
@@ -234,6 +235,12 @@ export function mockGameDetail(leagueId: string, id: string, now = Date.now()): 
   const ml = (p: number) => Math.round(p >= 0.5 ? -(p / (1 - p)) * 100 : ((1 - p) / p) * 100);
   const formOf = () => Array.from({ length: 5 }, () => (r() > 0.45 ? 'W' : 'L'));
   detail.matchup = { prob: { away: pa, home: 1 - pa, source: 'projection' }, odds: { provider: 'Demo book', line: `${sides[1].short} -${(1 + Math.floor(r() * 9) + 0.5).toFixed(1)}`, total: 210 + Math.floor(r() * 20) + 0.5, mlAway: ml(pa), mlHome: ml(1 - pa) }, form: { away: formOf(), home: formOf() }, series: { summary: `${sides[1].short} lead the season series 1-0`, games: [{ date: 'Oct 14', text: `${sides[1].short} 112, ${sides[0].short} 104` }] } };
+  {
+    const f = fromMoneylines(ml(Math.min(0.95, 1 - pa + 0.023)), ml(Math.min(0.95, pa + 0.023))); // each side priced a little over its chance: the margin the page reports
+    const line = -(1 + Math.floor(r() * 9) + 0.5);
+    detail.odds = { provider: 'Demo book', asOf: now - Math.floor(r() * 4) * 60_000, spread: { line, homePrice: 1.91, awayPrice: 1.91 }, total: { line: 210 + Math.floor(r() * 20) + 0.5, overPrice: 1.91, underPrice: 1.91 }, ...(f ?? {}), movement: { spread: { open: line + 1, now: line } } };
+    detail.winProbSeries = { source: game.state === 'pre' ? 'predictor' : 'live', asOf: now, points: detail.winProb?.length ? detail.winProb : [1 - pa], predictor: { home: 1 - pa, away: pa } };
+  }
   detail.recap = game.state === 'post' ? { headline: game.headline ?? `${sides[1].name} finish strong`, summary: 'A late run decided it after a back-and-forth middle stretch.' } : undefined;
   return detail;
 }

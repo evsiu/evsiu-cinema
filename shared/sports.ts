@@ -191,6 +191,9 @@ export interface GameDetail {
   boxscore?: { team: SportSide; groups: BoxGroup[] }[];
   /** home win probability 0..1 across the game */
   winProb?: number[];
+  /** normalised market data (shared/odds.ts); present only when the request asked for it (Settings → Sports → Odds / Win probability) */
+  odds?: import('./odds').GameOdds;
+  winProbSeries?: import('./odds').WinProbSeries;
   timeline?: TimelineItem[];
   /** where the shots were taken — only the events ESPN located; never implies where anyone else stood */
   shots?: ShotMapData;

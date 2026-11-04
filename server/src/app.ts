@@ -14,6 +14,7 @@ import { LoginGuard, Signer, TokenStore, loadSecret, signImageUrls, viaTunnel } 
 import type { Config } from './config';
 import { RecStills } from './recstills';
 import { LiveThumbs, parseKind } from './livethumb';
+import { gateMarket } from '../../shared/odds';
 import { Portraits, proxyHeadshots, registerPortraitRoute } from './portraits';
 import { annotateBlurhash, ImageCache, imageSelfTest, pickFormat, type ImageSelfTest } from './images';
 import { resolveClientClass, type ClientClass } from '../../shared/quality/caps';
@@ -559,11 +560,11 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     } catch { /* movement is a nicety */ }
     return st;
   });
-  app.get<{ Querystring: { league?: string; id?: string } }>(API.sportsGame, async (req) => {
+  app.get<{ Querystring: { league?: string; id?: string; odds?: string; prob?: string } }>(API.sportsGame, async (req) => {
     const l = String(req.query.league ?? '');
     if (!leagueById(l) || !/^\d{3,14}$/.test(String(req.query.id ?? ''))) throw new HttpError(400, 'Unknown game');
     if (!sportsOk(req)) throw new HttpError(403, 'Not available on this profile');
-    return espn.game(l, String(req.query.id)).then((d) => px(l, d)).catch(() => { throw new HttpError(502, 'This game is unavailable right now'); });
+    return espn.game(l, String(req.query.id)).then((d) => gateMarket(px(l, d), { odds: req.query.odds === '1', prob: req.query.prob === '1' })).catch(() => { throw new HttpError(502, 'This game is unavailable right now'); });
   });
   app.get<{ Querystring: { league?: string; id?: string } }>(API.sportsTeam, async (req) => {
     const l = String(req.query.league ?? '');

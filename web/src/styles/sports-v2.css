@@ -337,3 +337,23 @@ html.layout-tv .sx2 .bk-round { flex-basis: 22rem; min-width: 22rem; }
 html.layout-tv .sx2 .ev-tr { grid-template-columns: 6rem minmax(0, 1fr) 9rem; }
 html.layout-tv .sx2 .ev-bouts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
+/* ---------- stage 3: market strip + chance bar (opt-in, informational only) ---------- */
+.mk { display: grid; gap: .7rem; margin: .2rem 0 1rem; padding: 1rem 1.1rem; border-radius: 20px; background: var(--sx-g1); border: 1px solid var(--sx-line); }
+.mk-head { display: flex; align-items: center; justify-content: space-between; gap: .8rem; }
+.mk-label { font-size: .8rem; letter-spacing: .12em; text-transform: uppercase; font-weight: 800; color: var(--sx-mute); }
+.mk-info { font-size: .8rem; font-weight: 700; padding: .15rem .7rem; border-radius: 999px; border: 1px solid var(--sx-line); color: var(--sx-mute); }
+.mk-names { display: flex; justify-content: space-between; align-items: baseline; gap: .6rem; font-weight: 700; }
+.mk-names small { color: var(--sx-mute); font-weight: 600; text-align: center; }
+.mk-nums { display: flex; justify-content: space-between; font-size: 2.2rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.mk-bar { display: flex; height: .7rem; border-radius: 6px; overflow: hidden; background: rgba(255, 255, 255, .1); }
+.mk-bar i { display: block; height: 100%; }
+.mk-tbl { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.mk-tbl th { text-align: right; font-size: .8rem; letter-spacing: .1em; text-transform: uppercase; color: var(--sx-mute); font-weight: 700; padding: 0 .3rem .3rem; }
+.mk-tbl td { text-align: right; padding: .35rem .3rem; border-top: 1px solid var(--sx-line); font-weight: 700; }
+.mk-tbl td:first-child { text-align: left; }
+.mk-move, .mk-foot { margin: 0; font-size: .85rem; color: var(--sx-mute); }
+.mk-stale { color: #ffd166; font-weight: 700; }
+html.layout-tv .mk-label, html.layout-tv .mk-info, html.layout-tv .mk-tbl th, html.layout-tv .mk-move, html.layout-tv .mk-foot, html.layout-tv .mk-names small { font-size: max(1.375rem, 22px); }
+html.layout-tv .mk-tbl td, html.layout-tv .mk-names { font-size: max(1.75rem, 28px); }
+html.layout-tv .mk-nums { font-size: 3.4rem; }
+@media (max-width: 760px) { .mk-nums { font-size: 1.8rem; } .mk-names small { display: none; } }

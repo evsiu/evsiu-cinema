@@ -4,12 +4,13 @@
 // TV WebView (Chromium 85) rules: no aspect-ratio / :has / color-mix / container queries; colours are computed here as rgba().
 import { useEffect, useState } from 'react';
 import { usePortrait } from '../components/portrait';
+import { ago, fmtLine, fmtMoney, isStale, pct as pctText } from '../../../shared/odds';
 import { useNavigate } from 'react-router-dom';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { Badge } from './sportsHub';
 import { playerPath } from './PlayerPage';
 import { boxColumns, layoutStats, stepPath } from '../../../shared/sports-ui';
-import { leagueById, type BoxGroup, type GameDetail, type LeaderPair, type Performer, type SportSide, type TimelineItem, type WinProbMark } from '../../../shared/sports';
+import { leagueById, type BoxGroup, type GameDetail, type LeaderPair, type Matchup, type Performer, type SportSide, type TimelineItem, type WinProbMark } from '../../../shared/sports';
 
 // ---------- colour helpers ----------
 const rgbOf = (hex: string): [number, number, number] => [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) || 0) as [number, number, number];
@@ -275,39 +276,70 @@ export function WinProbChart({ d }: { d: GameDetail }) {
   );
 }
 
-// ---------- pre-game matchup: predictor, odds strip, form, series ----------
-export function MatchupPanel({ d, hide }: { d: GameDetail; hide: boolean }) {
-  const m = d.matchup!;
+// ---------- pre-game matchup: market strip + chance bar (opt-in), form, series ----------
+/** Market strip + chance bar (Option A of the odds board). Informational only: no links, no "picks". Rendered only when the profile switched it on
+ *  (Settings → Sports), never on a kids profile, never while scores are hidden; the BFF does not even send the numbers otherwise. */
+export function MarketStrip({ d, now, showOdds, showProb }: { d: GameDetail; now: number; showOdds: boolean; showProb: boolean }) {
+  const o = showOdds ? d.odds : undefined;
+  const pred = showProb ? d.winProbSeries?.predictor : undefined;
   const [away, home] = d.game.sides!;
   const [ca, ch] = pairColors(away, home);
+  // the bar is the market's chance (vig removed) when the odds are on, else the ESPN predictor when win probability is on
+  const chance = o?.fair ? { away: o.fair.away, home: o.fair.home, label: 'Market-implied chance' } : pred ? { away: pred.away, home: pred.home, label: 'ESPN matchup predictor' } : undefined;
+  if (!o && !chance) return null;
+  const asOf = o?.asOf ?? d.winProbSeries?.asOf ?? now;
+  const stale = isStale(asOf, now);
+  return (
+    <div className="mk" data-testid="market-strip">
+      <div className="mk-head">
+        <span className="mk-label">{o ? 'Market' : 'Win probability'}</span>
+        <span className="mk-info" data-testid="market-informational">Informational only</span>
+      </div>
+      {chance && (
+        <div className="mk-chance" data-testid="market-chance">
+          <div className="mk-names"><span>{away.short}</span><small>{chance.label}</small><span>{home.short}</span></div>
+          <div className="mk-nums"><b style={{ color: `#${ca}` }}>{pct2(chance.away)}</b><b style={{ color: `#${ch}` }}>{pct2(chance.home)}</b></div>
+          <div className="mk-bar" role="img" aria-label={`${away.short} ${pct2(chance.away)}, ${home.short} ${pct2(chance.home)}`}>
+            <i style={{ width: `${chance.away * 100}%`, background: `#${ca}` }} /><i style={{ width: `${chance.home * 100}%`, background: `#${ch}` }} />
+          </div>
+        </div>
+      )}
+      {o && (o.spread || o.total || o.moneyline) && (
+        <table className="mk-tbl" data-testid="market-table">
+          <thead><tr><th /><th>Spread</th><th>Total</th><th>ML</th></tr></thead>
+          <tbody>
+            {([['away', away], ['home', home]] as const).map(([k, s]) => (
+              <tr key={k}>
+                <td>{s.short}</td>
+                <td>{o.spread ? fmtLine(k === 'home' ? o.spread.line : -o.spread.line) : '–'}</td>
+                <td>{o.total ? `${k === 'away' ? 'O' : 'U'} ${o.total.line}` : '–'}</td>
+                <td>{o.moneyline ? fmtMoney(o.moneyline[k]) : '–'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {o?.movement && (o.movement.spread || o.movement.total) && (
+        <p className="mk-move" data-testid="market-movement">Line moved{o.movement.spread ? `: spread ${fmtLine(o.movement.spread.open)} to ${fmtLine(o.movement.spread.now)}` : ''}{o.movement.total ? `${o.movement.spread ? ', ' : ': '}total ${o.movement.total.open} to ${o.movement.total.now}` : ''}.</p>
+      )}
+      <p className="mk-foot">
+        {o?.vig != null ? `Vig removed (${(o.vig * 100).toFixed(1)}%). ` : ''}{o?.provider ? `${o.provider}. ` : ''}
+        <span className={stale ? 'mk-stale' : undefined} data-testid="market-asof">{stale ? `Stale: updated ${ago(asOf, now)}` : `Updated ${ago(asOf, now)}`}</span>
+      </p>
+    </div>
+  );
+}
+const pct2 = (p: number) => pctText(p);
+
+export function MatchupPanel({ d, hide, showOdds, showProb }: { d: GameDetail; hide: boolean; showOdds: boolean; showProb: boolean }) {
+  const m: Matchup = d.matchup ?? {};
+  const [away, home] = d.game.sides!;
   const pre = d.game.state === 'pre';
-  const fmtMl = (n?: number) => (n == null ? '' : n > 0 ? `+${n}` : String(n));
+  const now = useNow(60_000);
   return (
     <section className="gm-panel" data-testid="matchup">
       <h3 className="gm-h">{pre ? 'Matchup' : 'Before the game'}</h3>
-      {m.prob && (
-        <div className="gm-prob" data-testid="matchup-prob">
-          <div className="gm-prob-nums">
-            <span><Badge s={away} size={34} /><b style={{ color: `#${ca}` }}>{pct(m.prob.away)}%</b></span>
-            <span><b style={{ color: `#${ch}` }}>{pct(m.prob.home)}%</b><Badge s={home} size={34} /></span>
-          </div>
-          <div className="gm-prob-bar" role="img" aria-label={`${away.short} ${pct(m.prob.away)} percent, ${home.short} ${pct(m.prob.home)} percent`}>
-            <i style={{ width: `${m.prob.away * 100}%`, background: `#${ca}` }} />
-            <i style={{ width: `${m.prob.home * 100}%`, background: `#${ch}` }} />
-          </div>
-          <small>{m.prob.source === 'projection' ? 'ESPN matchup predictor' : 'Implied by the betting line, margin removed'}{pre ? '' : ' · pre-game'}</small>
-        </div>
-      )}
-      {m.odds && (
-        <div className="gm-odds" data-testid="matchup-odds">
-          <div className="gm-odds-cells">
-            {m.odds.line && <span><em>Spread</em><b>{m.odds.line}</b></span>}
-            {m.odds.total != null && <span><em>Total</em><b>{m.odds.total}</b></span>}
-            {m.odds.mlAway != null && m.odds.mlHome != null && <span><em>Moneyline</em><b>{away.short} {fmtMl(m.odds.mlAway)}<i> · </i>{home.short} {fmtMl(m.odds.mlHome)}</b></span>}
-          </div>
-          <small>{m.odds.provider ? `${m.odds.provider} · ` : ''}For information only.</small>
-        </div>
-      )}
+      <MarketStrip d={d} now={now} showOdds={showOdds} showProb={showProb} />
       {m.form && (
         <div className="gm-form" data-testid="matchup-form">
           <em>Last five</em>

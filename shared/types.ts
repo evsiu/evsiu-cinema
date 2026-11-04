@@ -907,6 +907,10 @@ export interface Settings {
   /** Liquid Glass with live blur, or the pre-blurred "lite" version for TVs/low-end devices */
   glass: 'auto' | 'full' | 'lite';
   spoilerFree: boolean;
+  /** Sports: show betting lines and the market-implied chance on a game page. Off by default; never on a kids profile; hidden while scores are hidden. Informational only. */
+  sportsOdds?: boolean;
+  /** Sports: show win probability (the pre-game predictor and the live win-probability line). A separate switch from the odds. Off by default; same rules. */
+  sportsWinProb?: boolean;
   /**
    * Sports views, remembered per profile: the 2D event view laid over a live stream (never shrinking it), which stat groups are hidden,
    * and odds. `perSport` overrides `liveOverlay` for one league ("nba" → "events"). Hide-by-exclusion: a stat group added later shows by default.
@@ -979,7 +983,8 @@ export interface CinemaSource {
   getStandings(league: string): Promise<Standings>;
   getSportsNews(league: string): Promise<SportNewsItem[]>;
   getSportsLeaders(league: string): Promise<LeagueLeaders>;
-  getGameDetail(league: string, id: string): Promise<GameDetail>;
+  /** `market`: what the profile turned on (Settings → Sports → Odds / Win probability). Nothing market-related is returned unless asked for, and never for a kids profile. */
+  getGameDetail(league: string, id: string, market?: { odds?: boolean; prob?: boolean }): Promise<GameDetail>;
   getTeamPage(league: string, id: string): Promise<TeamPage>;
   getPlayerPage(league: string, id: string): Promise<PlayerPage>;
   getF1Season(): Promise<F1Season>;
@@ -1149,6 +1154,8 @@ export const DEFAULT_SETTINGS: Settings = {
   prepareNext: true,
   glass: 'auto',
   spoilerFree: true,
+  sportsOdds: false,
+  sportsWinProb: false,
   sportsView: DEFAULT_SPORTS_VIEW,
   mockLine: 'median',
   defaultLane: 'now',

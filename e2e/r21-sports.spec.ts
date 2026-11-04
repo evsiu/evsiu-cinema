@@ -64,7 +64,7 @@ test('game page: opens from a score, shows the panels, follow a team, it is firs
   await expect(page.getByTestId('game-page')).toBeVisible();
   await expect(page.getByTestId('linescore')).toBeVisible();
   await expect(page.getByTestId('leaders')).toBeVisible();
-  await expect(page.getByTestId('winprob')).toBeVisible();
+  await expect(page.getByTestId('winprob')).toHaveCount(0); // win probability is opt-in (Settings → Sports data), off by default
   // one tab at a time instead of one long page
   await expect(page.getByTestId('game-strip')).toBeVisible();
   await expect(page.getByTestId('teamstats')).toBeVisible();

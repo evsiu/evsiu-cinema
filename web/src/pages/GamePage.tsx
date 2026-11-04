@@ -15,6 +15,7 @@ import { BaseballModule, FootballModule, HockeyModule, SoccerModule } from '../c
 import { LiveRail } from '../components/SportsTimeline';
 import { ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
+import { oddsVisible } from '../../../shared/odds';
 import { leagueById, teamKey, type GameDetail, type SportSide } from '../../../shared/sports';
 import { Badge } from './sportsHub';
 import { BoxScore, countdown, KeyPlays, Linescore, LiveNow, MatchupPanel, MirrorBars, nick, pairColors, Performers, PlaysPanel, rgba, startWord, useNow, WinProbChart } from './gameParts';
@@ -88,7 +89,9 @@ export function GamePage() {
   const { source, settings, setSettings, profile } = useApp();
   const nav = useNavigate();
   const league = leagueById(lid);
-  const { data, error, reload } = useData(() => source.getGameDetail(lid, id), [lid, id, profile?.id], `game:${lid}:${id}`);
+  // market data (lines, predictor, win probability) is opt-in: off by default, never for a kids profile, never while scores are hidden
+  const market = { odds: oddsVisible({ oddsOn: settings.sportsOdds, kids: profile?.isKids, hideScores: settings.spoilerFree }, 'odds'), prob: oddsVisible({ probOn: settings.sportsWinProb, kids: profile?.isKids, hideScores: settings.spoilerFree }, 'prob') };
+  const { data, error, reload } = useData(() => source.getGameDetail(lid, id, market), [lid, id, profile?.id, market.odds, market.prob], `game:${lid}:${id}:${market.odds ? 'o' : ''}${market.prob ? 'p' : ''}`);
   const favs = useMemo(() => new Set(settings.favoriteTeams ?? []), [settings.favoriteTeams]);
   const hide = settings.spoilerFree && data?.game.state !== 'pre';
   type GTab = 'overview' | 'plays' | 'box' | 'shots';
@@ -154,9 +157,9 @@ export function GamePage() {
   const clockLine = g.state === 'pre' ? when : hide && g.state === 'in' ? 'In progress' : g.detail;
   const ov = {
     recap: data.recap && !hide,
-    matchup: !!data.matchup,
+    matchup: !!data.matchup || (market.odds && !!data.odds) || (market.prob && !!data.winProbSeries?.predictor),
     live: !!data.live && g.state === 'in' && !hide,
-    wp: !!data.winProb && !hide,
+    wp: !!data.winProb && !hide && market.prob,
     ls: !!data.periods && !hide,
     perf: !!data.leaders && !(hide && g.state !== 'pre'),
     stats: !!data.stats && (g.state === 'pre' || !hide),
@@ -218,7 +221,7 @@ export function GamePage() {
                 {ov.centre && <FootballModule d={data} />}
                 {ov.centre && <SoccerModule d={data} />}
                 {ov.centre && <HockeyModule d={data} />}
-                {ov.matchup && <MatchupPanel d={data} hide={hide} />}
+                {ov.matchup && <MatchupPanel d={data} hide={hide} showOdds={market.odds} showProb={market.prob} />}
                 {ov.wp && <WinProbChart d={data} />}
                 {ov.ls && <Linescore d={data} />}
                 {ov.plays && g.state === 'in' && <KeyPlays d={data} kind={sport} onAll={() => setTab('plays')} />}

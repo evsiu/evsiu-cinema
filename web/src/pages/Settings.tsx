@@ -58,6 +58,8 @@ const SETTING_OPTS: { key: keyof Settings; label: string; opts: { v: Settings[ke
   { key: 'seasonalDecor', label: 'Seasonal decorations', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'glass', label: 'Glass effects', opts: [{ v: 'auto', label: 'Automatic' }, { v: 'full', label: 'Full (live blur)' }, { v: 'lite', label: 'Lite (faster on TVs)' }] },
   { key: 'spoilerFree', label: 'Sports scores', opts: [{ v: true, label: 'Hidden (spoiler-free)' }, { v: false, label: 'Shown' }] },
+  { key: 'sportsOdds', label: 'Odds on game pages', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
+  { key: 'sportsWinProb', label: 'Win probability', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
 ];
 
 const MOCK_OPTS: typeof SETTING_OPTS = [
@@ -79,6 +81,8 @@ const HINTS: Record<string, string> = {
   foreignFilms: 'Titles not originally in English play in their own language with subtitles in yours',
   stillWatchingAfter: 'Asks before playing on and on',
   spoilerFree: 'Hide scores until you choose to see them',
+  sportsOdds: 'Betting lines and the market-implied chance on a game page. Informational only, off by default. Not shown while scores are hidden, and never on kids profiles',
+  sportsWinProb: 'The pre-game predictor and the live win-probability line. A separate switch from odds. Not shown while scores are hidden, and never on kids profiles',
 };
 const GROUPS: { title: string; keys: string[] }[] = [
   { title: 'Playback', keys: ['quality', 'defaultLane', 'autoplayNext', 'askResume', 'stillWatchingAfter', 'prepareNext', 'prewarm'] },
@@ -86,15 +90,17 @@ const GROUPS: { title: string; keys: string[] }[] = [
   { title: 'Ads', keys: ['ads', 'adsOverLive', 'adsPre', 'adsEvery'] },
   { title: 'Previews', keys: ['autoplayPreviews', 'previewSound', 'previewVolume'] },
   { title: 'Appearance', keys: ['theme', 'glass', 'seasonalDecor', 'spoilerFree'] },
+  { title: 'Sports data', keys: ['sportsOdds', 'sportsWinProb'] },
 ];
 /** the options in titled groups; anything not named above lands in a last group so a new setting is never hidden */
-function groupedOpts(mock: boolean) {
+function groupedOpts(mock: boolean, kids = false) {
   const all = [...SETTING_OPTS, ...(mock ? MOCK_OPTS : [])];
   const used = new Set(GROUPS.flatMap((g) => g.keys));
   const groups = GROUPS.map((g) => ({ title: g.title, items: g.keys.map((k) => all.find((o) => o.key === k)).filter((o): o is (typeof all)[number] => !!o) }));
   const rest = all.filter((o) => !used.has(o.key));
   if (rest.length) groups.push({ title: mock ? 'Demo' : 'Other', items: rest });
-  return groups.filter((g) => g.items.length);
+  // market data is never offered on a kids profile
+  return groups.filter((g) => !(kids && g.title === 'Sports data')).filter((g) => g.items.length);
 }
 
 /** jump chips for every section on the page (one row, scrolls sideways); the chip of the section in view is lit */
@@ -144,7 +150,7 @@ export default function SettingsPage() {
   return (
     <div className="page settings-page" data-testid="settings-page">
       <h1 className="page-title">Settings</h1>
-      <SectionRail groups={groupedOpts(source.mode === 'mock').map((g) => g.title)} />
+      <SectionRail groups={groupedOpts(source.mode === 'mock', !!profile?.isKids).map((g) => g.title)} />
       {profile && (
         <section className="settings-section settings-profile-section" id="profile">
           <h2 className="row-title">Profile</h2>
@@ -166,7 +172,7 @@ export default function SettingsPage() {
           {profile.isAdmin && <StackHealth source={source} />}
         </section>
       )}
-      {groupedOpts(source.mode === 'mock').map((g) => (
+      {groupedOpts(source.mode === 'mock', !!profile?.isKids).map((g) => (
         <section key={g.title} className="settings-section" id={`group-${g.title.toLowerCase().replace(/[^a-z]+/g, '-')}`}>
           <h2 className="row-title">{g.title}</h2>
           <FocusSection focusKey={`SETTINGS-${g.title}`} className="settings-list">

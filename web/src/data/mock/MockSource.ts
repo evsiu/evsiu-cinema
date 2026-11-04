@@ -1,5 +1,6 @@
 // MockSource: the whole product running in the browser with no server.
 // Simulates latency, the request → index → NzbDav mount → library pipeline, playback reporting and persistence.
+import { gateMarket } from '../../../../shared/odds';
 import reelMp4 from '../../assets/media/reel.mp4?url';
 import reelWebm from '../../assets/media/reel.webm?url';
 import trickSprite from '../../assets/media/trickplay-0.jpg?url';
@@ -630,9 +631,10 @@ export class MockSource implements CinemaSource {
     await this.lat();
     return this.profile?.isKids ? { league, columns: [], groups: [] } : mockStandings(league);
   }
-  async getGameDetail(league: string, id: string): Promise<GameDetail> {
+  async getGameDetail(league: string, id: string, market?: { odds?: boolean; prob?: boolean }): Promise<GameDetail> {
     await this.lat();
-    return mockGameDetail(league, id);
+    // the same rule the BFF applies: market data only when the profile asked for it, never on a kids profile
+    return gateMarket(mockGameDetail(league, id), { odds: !!market?.odds && !this.profile?.isKids, prob: !!market?.prob && !this.profile?.isKids });
   }
   async getPlayerPage(league: string, id: string): Promise<PlayerPage> {
     await this.lat();
