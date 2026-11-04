@@ -446,6 +446,19 @@ export default function PlayerPage() {
           stamps={stamps}
           onLeave={back}
           onRetry={() => setRetryN((n) => n + 1)}
+          onCancel={
+            'cancelPrepare' in source
+              ? async () => {
+                  try {
+                    const r = await (source as unknown as { cancelPrepare: (t: TitleDetail, o: { lane?: Lane; episodeId?: string }) => Promise<{ kept: boolean; fileDeleted: boolean }> }).cancelPrepare(title, { lane, episodeId });
+                    toast(r.kept ? `${title.title} is already in your library, so it was kept` : 'Cancelled. Nothing was kept.', 'ok');
+                    back();
+                  } catch (e) {
+                    toast(`Couldn’t cancel: ${(e as Error).message}`);
+                  }
+                }
+              : undefined
+          }
           onNotify={
             'notifyWhenReady' in source
               ? () => {

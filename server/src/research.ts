@@ -180,7 +180,7 @@ export class Researcher {
     return !!(this.cfg.radarr || this.cfg.sonarr) && this.cfg.maxTries > 0;
   }
 
-  private async call<T>(e: ArrEndpoint, method: 'GET' | 'POST' | 'DELETE', path: string, query: Record<string, string | number | boolean> = {}, body?: unknown): Promise<T> {
+  private async call<T>(e: ArrEndpoint, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, query: Record<string, string | number | boolean> = {}, body?: unknown): Promise<T> {
     const qs = new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)]));
     const r = await this.fetchImpl(`${e.url}${path}${qs.size ? `?${qs}` : ''}`, {
       method,
@@ -249,6 +249,34 @@ export class Researcher {
       } else if (!queueRowFailed(r)) live++;
     }
     return { live, dropped };
+  }
+
+  /**
+   * "Cancel" on the Preparing screen, for a film: un-monitor it, stop an unfinished search, drop its queue row (removed from the
+   * downloader, not blocklisted) and — only when the caller says the library does not hold it — delete the imported file.
+   */
+  async cancelMovie(tmdbId: number, deleteFile: boolean): Promise<{ found: boolean; unmonitored: boolean; queueRemoved: number; commandsCancelled: number; fileDeleted: boolean }> {
+    const out = { found: false, unmonitored: false, queueRemoved: 0, commandsCancelled: 0, fileDeleted: false };
+    const e = this.cfg.radarr;
+    if (!e) return out;
+    const m = (await this.call<{ id: number; monitored?: boolean; hasFile?: boolean; movieFile?: { id?: number } }[]>(e, 'GET', '/api/v3/movie', { tmdbId }))[0];
+    if (!m) return out;
+    out.found = true;
+    if (m.monitored) {
+      await this.call(e, 'PUT', '/api/v3/movie/editor', {}, { movieIds: [m.id], monitored: false });
+      out.unmonitored = true;
+    }
+    const cmds = await this.call<{ id: number; name?: string; status?: string; body?: { movieIds?: number[] } }[]>(e, 'GET', '/api/v3/command').catch(() => []);
+    for (const c of cmds) {
+      if (c.name !== 'MoviesSearch' || !['queued', 'started'].includes(c.status ?? '') || !c.body?.movieIds?.includes(m.id)) continue;
+      await this.call(e, 'DELETE', `/api/v3/command/${c.id}`).then(() => out.commandsCancelled++, () => undefined);
+    }
+    const q = await this.call<{ records?: QueueRow[] }>(e, 'GET', '/api/v3/queue', { page: 1, pageSize: 200 }).catch(() => ({ records: [] as QueueRow[] }));
+    for (const r of (q.records ?? []).filter((x) => x.movieId === m.id)) {
+      await this.call(e, 'DELETE', `/api/v3/queue/${r.id}`, { removeFromClient: true, blocklist: false, skipRedownload: true }).then(() => out.queueRemoved++, () => undefined);
+    }
+    if (deleteFile && m.hasFile && m.movieFile?.id) await this.call(e, 'DELETE', `/api/v3/moviefile/${m.movieFile.id}`).then(() => (out.fileDeleted = true), () => undefined);
+    return out;
   }
 
   /** a film that is wanted and has no file: search again (Radarr's MoviesSearch) */

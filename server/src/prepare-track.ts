@@ -58,6 +58,11 @@ export class PrepareTracker {
     this.recs.set(key, { startedAt: t, furthest: 0, progress: 0, message: '', reached: { requested: 0 }, seen: t });
   }
 
+  /** the person cancelled this request: its clock and steps are forgotten */
+  forget(key: string): void {
+    this.recs.delete(key);
+  }
+
   typical(kind: string): { sec: number; from: 'history' | 'default' } {
     const h = [...(this.history[kind] ?? [])].sort((a, b) => a - b);
     if (h.length >= 3) return { sec: Math.max(10, h[Math.floor(h.length / 2)]!), from: 'history' };

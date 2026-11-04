@@ -47,6 +47,8 @@ export const API = {
   stream: '/api/stream',
   liveHls: '/api/livehls',
   prewarm: '/api/prewarm',
+  /** "Cancel" on the Preparing screen: stop the fetch, drop the queue row, un-monitor, delete what was imported for it */
+  prepareCancel: '/api/prepare/cancel',
   watched: '/api/watched',
   collection: (id: string) => `/api/collection/${encodeURIComponent(id)}`,
   index: '/api/index',
@@ -169,6 +171,20 @@ export interface FaultBody {
   status?: number;
   detail?: string;
   positionSec?: number;
+}
+
+export interface PrepareCancelBody {
+  titleId: string;
+  episodeId?: string;
+  lane?: 'now' | 'best';
+}
+export interface PrepareCancelResult {
+  ok: boolean;
+  /** the title is already in the library: nothing was cancelled or deleted */
+  kept?: boolean;
+  queueRemoved: number;
+  fileDeleted: boolean;
+  unmonitored: boolean;
 }
 
 export interface ReportBody {

@@ -76,7 +76,7 @@ export class EpisodeGetter {
     return (lane === 'best' ? this.cfg.best : undefined) ?? this.cfg.now;
   }
 
-  private async call<T>(e: ArrEndpoint, method: 'GET' | 'POST' | 'PUT', path: string, query: Record<string, string | number | undefined> = {}, body?: unknown): Promise<T> {
+  private async call<T>(e: ArrEndpoint, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, query: Record<string, string | number | boolean | undefined> = {}, body?: unknown): Promise<T> {
     const qs = new URLSearchParams();
     for (const [k, v] of Object.entries(query)) if (v !== undefined) qs.set(k, String(v));
     const r = await this.fetchImpl(`${e.url}${path}${qs.size ? `?${qs}` : ''}`, {
@@ -174,6 +174,47 @@ export class EpisodeGetter {
     if (gate.unreleased) return { seriesId, episodeId: ep.id, added, alreadyHad: false, wasMonitored: !!ep.monitored, unreleased: { date: gate.date } };
     await this.call<unknown>(e, 'POST', '/api/v3/command', {}, { name: 'EpisodeSearch', episodeIds: [ep.id] });
     return { seriesId, episodeId: ep.id, added, alreadyHad: false, wasMonitored: !!ep.monitored };
+  }
+
+  /**
+   * Cancel one episode's fetch and leave nothing behind: stop a queued/running search for it, drop its queue row (removed
+   * from the downloader too, NOT blocklisted: asking for it again later may use the same release), un-monitor it so no sweeper
+   * or the arr's own search brings it back, and — only when the caller says it is safe (the library does not hold it yet) —
+   * delete the file Sonarr already imported. Nothing else of the show is touched.
+   */
+  async cancelEpisode(tvdbId: number, season: number, episode: number, opts: { lane?: 'now' | 'best'; absolute?: number; deleteFile: boolean }): Promise<{ found: boolean; unmonitored: boolean; queueRemoved: number; commandsCancelled: number; fileDeleted: boolean }> {
+    const lane = opts.lane ?? 'now';
+    const e = this.ep(lane);
+    const none = { found: false, unmonitored: false, queueRemoved: 0, commandsCancelled: 0, fileDeleted: false };
+    if (!e) return none;
+    const s = await this.series(tvdbId, lane);
+    if (!s?.id) return none;
+    const all = await this.call<(SonarrEpisode & { episodeFileId?: number })[]>(e, 'GET', '/api/v3/episode', { seriesId: s.id });
+    const ep = resolveEpisode(all, season, episode, s.seriesType === 'anime', opts.absolute) as (SonarrEpisode & { episodeFileId?: number }) | undefined;
+    if (!ep) return none;
+    const out = { ...none, found: true };
+    // un-monitor first: nothing may start a new search for it while the rest is cleaned up
+    if (ep.monitored) {
+      await this.call<unknown>(e, 'PUT', '/api/v3/episode/monitor', {}, { episodeIds: [ep.id], monitored: false });
+      out.unmonitored = true;
+    }
+    // a search for it that has not finished
+    const cmds = await this.call<{ id: number; name?: string; status?: string; body?: { episodeIds?: number[] } }[]>(e, 'GET', '/api/v3/command').catch(() => []);
+    for (const c of cmds) {
+      if (c.name !== 'EpisodeSearch' || !['queued', 'started'].includes(c.status ?? '') || !c.body?.episodeIds?.includes(ep.id)) continue;
+      await this.call(e, 'DELETE', `/api/v3/command/${c.id}`).then(() => out.commandsCancelled++, () => undefined);
+    }
+    // its download queue row(s): stop the transfer, forget it, no blocklist
+    const q = await this.call<{ records?: { id: number; episodeId?: number }[] }>(e, 'GET', '/api/v3/queue', { page: 1, pageSize: 200 }).catch(() => ({ records: [] }));
+    for (const r of q.records ?? []) {
+      if (r.episodeId !== ep.id) continue;
+      await this.call(e, 'DELETE', `/api/v3/queue/${r.id}`, { removeFromClient: true, blocklist: false, skipRedownload: true }).then(() => out.queueRemoved++, () => undefined);
+    }
+    // what was already imported for this request
+    if (opts.deleteFile && ep.hasFile && ep.episodeFileId) {
+      await this.call(e, 'DELETE', `/api/v3/episodefile/${ep.episodeFileId}`).then(() => (out.fileDeleted = true), () => undefined);
+    }
+    return out;
   }
 }
 

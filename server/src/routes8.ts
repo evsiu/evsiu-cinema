@@ -154,6 +154,8 @@ export interface Round8 {
   episodeStatus(s: Session, titleId: string, episodeId: string, lane: Lane): Promise<StatusResponse>;
   /** a request just went out for this title / episode: start the Preparing clock now */
   trackStart(titleId: string, lane: Lane, episodeId?: string): void;
+  /** the request was cancelled: forget its clock and any "notify me" waiting on it */
+  trackForget(profile: string, titleId: string, lane: Lane, episodeId?: string): void;
   rate(s: Session, titleId: string, rating: Rating | null): Promise<void>;
   title(s: Session, t: TitleDetail): TitleDetail;
   home(s: Session, h: HomeData): Promise<HomeData>;
@@ -429,6 +431,11 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     status,
     episodeStatus,
     trackStart: (titleId, lane, episodeId) => tracker.start(trackKey(titleId, lane, episodeId)),
+    trackForget: (profile, titleId, _lane, episodeId) => {
+      tracker.forget(trackKey(titleId, 'now', episodeId));
+      tracker.forget(trackKey(titleId, 'best', episodeId));
+      store.removeWatch(profile, titleId);
+    },
     async rate(s, titleId, rating) {
       // Jellyfin keeps the rating of anything on the NAS (likes); everything else — and a copy of everything — lives here
       await catalog.rate(s, titleId, rating);

@@ -17,7 +17,7 @@ import { LiveThumbs, parseKind } from './livethumb';
 import { annotateBlurhash, ImageCache, imageSelfTest, pickFormat, type ImageSelfTest } from './images';
 import { resolveClientClass, type ClientClass } from '../../shared/quality/caps';
 import { ThroughputEstimator } from '../../shared/quality/smartstart';
-import type { PrewarmBody } from '../../shared/api';
+import type { PrepareCancelBody, PrewarmBody } from '../../shared/api';
 import type { Lane, RemoteCommand } from '../../shared/types';
 import { JellyfinAdapter } from './jellyfin';
 import { Warmer, warmConfigFromEnv } from './warm';
@@ -674,6 +674,16 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (req.query.episode) return r8 ? r8.episodeStatus(s, req.params.id, req.query.episode, lane) : catalog.episodeStatus(s, req.params.id, req.query.episode, lane);
     const heal = req.query.heal === '1';
     return r8 ? r8.status(s, req.params.id, lane, heal) : catalog.status(s, req.params.id, lane, heal);
+  });
+  app.post<{ Body: PrepareCancelBody }>(API.prepareCancel, async (req) => {
+    const s = session(req);
+    const b = req.body ?? ({} as PrepareCancelBody);
+    if (typeof b.titleId !== 'string') throw new HttpError(400, 'Bad title id');
+    const lane: Lane = b.lane === 'best' ? 'best' : 'now';
+    const r = await catalog.cancelPrepare(s, b.titleId, typeof b.episodeId === 'string' ? b.episodeId : undefined, lane);
+    r8?.trackForget(s.userId, b.titleId, lane, typeof b.episodeId === 'string' ? b.episodeId : undefined);
+    catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'prepare.cancel', target: `${b.titleId} ${b.episodeId ?? ''}`.trim(), ip: req.ip, ok: true });
+    return r;
   });
   app.post<{ Body: PrewarmBody }>(API.prewarm, async (req) => ({ result: await catalog.prewarm(session(req), req.body.titleId, req.body.reason, req.body.season, req.body.episodeId) }));
   app.post<{ Body: { titleId: string; watched: boolean; episodeId?: string } }>(API.watched, async (req) => (await catalog.markWatched(session(req), req.body.titleId, !!req.body.watched, req.body.episodeId), { ok: true }));

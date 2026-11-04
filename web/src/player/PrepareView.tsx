@@ -29,6 +29,8 @@ interface Props {
   onNotify?: () => void;
   /** "Search again" on the not-available state: ask the arr to look once more (episodes: a new EpisodeSearch) */
   onRetry?: () => void;
+  /** "Cancel": stop the fetch and keep nothing (server/src/catalog.ts cancelPrepare); the parent leaves when it is done */
+  onCancel?: () => Promise<void> | void;
 }
 
 /**
@@ -36,7 +38,8 @@ interface Props {
  * and — only while a release is actually loading — real bytes, speed and a time left worked out from that speed (shared/prepare-eta.ts).
  * Before and after that there is no measurable progress, so there is no percentage: a moving bar and the elapsed time instead.
  */
-export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNotify, onRetry }: Props) {
+export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNotify, onRetry, onCancel }: Props) {
+  const [cancelling, setCancelling] = useState(false);
   useInitialFocus('PREP-notify', []);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -215,6 +218,20 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
           {onNotify && (
             <Focusable className="btn" focusKey="PREP-leave" onEnter={onLeave} testId="prepare-leave">
               Back
+            </Focusable>
+          )}
+          {onCancel && last?.step !== 'ready' && (
+            <Focusable
+              className="btn"
+              focusKey="PREP-cancel"
+              onEnter={() => {
+                if (cancelling) return;
+                setCancelling(true);
+                void Promise.resolve(onCancel()).finally(() => setCancelling(false));
+              }}
+              testId="prepare-cancel"
+            >
+              <Icon name="close" size={18} /> {cancelling ? 'Cancelling…' : 'Cancel'}
             </Focusable>
           )}
         </FocusSection>

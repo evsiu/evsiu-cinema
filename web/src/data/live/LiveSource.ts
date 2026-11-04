@@ -1,6 +1,6 @@
 // LiveSource: the same CinemaSource interface backed by the BFF (server/), which talks to Jellyfin + Seerr.
 import type { DownloadView } from '../../../../shared/downloads';
-import { API, SESSION_HEADER, type LoginResponse, type StatusResponse } from '../../../../shared/api';
+import { API, SESSION_HEADER, type LoginResponse, type PrepareCancelResult, type StatusResponse } from '../../../../shared/api';
 import {
   DEFAULT_SETTINGS, type AppNotification, type BrandArt, type BrowseFilters, type CinemaSource, type Genre, type HomeData, type LiveChannel,
   type PlaybackSession, type Person, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults, type Settings, type SportsEvent,
@@ -151,7 +151,8 @@ export class LiveSource implements CinemaSource {
     for (let i = 0; ; i++) {
       try {
         res = await fetch(url, { ...init, headers: { ...headers, ...(init.headers as Record<string, string>) } });
-        if (!(get && res.status === 503 && i < RESTART_RETRY_MS.length)) break;
+        // (the reverse proxy answers 502/504 with its own HTML page while the container restarts)
+        if (!(get && (res.status === 503 || res.status === 502 || res.status === 504) && i < RESTART_RETRY_MS.length)) break;
       } catch (e) {
         if (!get || i >= RESTART_RETRY_MS.length || (e as Error).name === 'AbortError') throw e;
       }
@@ -203,6 +204,8 @@ export class LiveSource implements CinemaSource {
       } catch {
         /* plain text */
       }
+      // never show a proxy's HTML error page (openresty "502 Bad Gateway") as the message
+      if (/^\s*</.test(msg)) msg = res.status === 502 || res.status === 503 || res.status === 504 ? 'The server is restarting or busy. Try again in a moment.' : `The server answered ${res.status}.`;
       throw new HttpError(res.status, msg, code);
     }
     if (res.status === 204) return undefined as T;
@@ -616,6 +619,12 @@ export class LiveSource implements CinemaSource {
     const r = await this.call<{ ok: boolean; push: boolean }>(API8.notify, { method: 'POST', body: JSON.stringify({ titleId: title.id, title: title.title, kind: title.kind, lane: opts.lane, season: opts.season, episodeId: opts.episodeId }) });
     if (!r.push) return 'in-app';
     return (await this.subscribePush().catch(() => false)) ? 'push' : 'in-app';
+  }
+
+  /** "Cancel" on the Preparing screen: POST /api/prepare/cancel */
+  async cancelPrepare(title: TitleSummary, opts: { lane?: Lane; episodeId?: string } = {}): Promise<{ kept: boolean; fileDeleted: boolean }> {
+    const r = await this.call<PrepareCancelResult>(API.prepareCancel, { method: 'POST', body: JSON.stringify({ titleId: title.id, lane: opts.lane, episodeId: opts.episodeId }) });
+    return { kept: !!r.kept, fileDeleted: r.fileDeleted };
   }
 
   /** "Cancel notify me" (title page): DELETE /api/notify/:id */

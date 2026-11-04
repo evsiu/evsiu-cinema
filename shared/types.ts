@@ -1095,6 +1095,8 @@ export interface CinemaSource {
 
 
   /** live: "Notify me when it's ready" (a BFF watch; in-app and Web Push) and its cancel (DELETE /api/notify/:id) */
+  /** stop a pending fetch and keep nothing (Preparing screen "Cancel"); resolves with what was undone */
+  cancelPrepare?(title: TitleSummary, opts?: { lane?: Lane; episodeId?: string }): Promise<{ kept: boolean; fileDeleted: boolean }>;
   notifyWhenReady?(title: TitleSummary, opts?: { lane?: Lane; season?: number; episodeId?: string }): Promise<'push' | 'in-app'>;
   cancelNotify?(titleId: string): Promise<void>;
 

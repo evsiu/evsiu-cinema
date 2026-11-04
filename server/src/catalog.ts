@@ -16,7 +16,7 @@ import { vfsCacheConfigFromEnv, vfsCachedBytes } from './vfscache';
 import type { IndexEntry } from '../../shared/search/local-index';
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/index.js';
 import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/index.js';
-import { API, prepareEventFrom, type FaultBody, type ReportBody, type StatusResponse } from '../../shared/api';
+import { API, prepareEventFrom, type FaultBody, type PrepareCancelResult, type ReportBody, type StatusResponse } from '../../shared/api';
 import { availabilityFromSeerr } from '../../shared/availability';
 import { allowedForProfile, applyFilters, certLevel } from '../../shared/filters';
 import { GENRES, genreById, jellyfinGenreNames } from '../../shared/genres';
@@ -1481,6 +1481,34 @@ export class LiveCatalog {
     await this.jf.refreshLibraries(kind).catch(() => 0);
     this.index = null; // re-read the TMDB index on the next poll
     return true;
+  }
+
+  /**
+   * "Cancel" on the Preparing screen. A film or one episode that is NOT in the library yet: stop its search, drop its queue row
+   * (removed from the downloader, not blocklisted), un-monitor it so nothing fetches it again, and delete the file the arr
+   * already imported for it. In the library already: nothing is touched (kept). Seasons / whole shows are not cancellable here.
+   */
+  async cancelPrepare(s: Session, titleId: string, episodeId: string | undefined, lane: Lane = 'now'): Promise<PrepareCancelResult> {
+    const pid = parseTitleId(titleId);
+    if (!pid || pid.src !== 'tmdb') throw new HttpError(400, 'Only requested titles can be cancelled');
+    const none: PrepareCancelResult = { ok: true, queueRemoved: 0, fileDeleted: false, unmonitored: false };
+    if (pid.kind === 'tv' && !episodeId) throw new HttpError(400, 'Cancel works for a film or a single episode');
+    const jfId = (await this.tmdbIndex(true)).get(`${pid.kind}:${pid.tmdbId}`);
+    if (episodeId) {
+      const ep = parseTmdbEpisode(episodeId);
+      if (!ep) throw new HttpError(400, 'Bad episode id');
+      if (jfId && (await this.jf.episodeBySE(s.token, s.userId, jfId, ep.season, ep.episode).catch(() => undefined))?.Id) return { ...none, kept: true };
+      const tvdb = await this.tvdbFor(s, pid.tmdbId);
+      if (!tvdb || !this.episodes.enabled) return none;
+      const r = await this.episodes.cancelEpisode(tvdb, ep.season, ep.episode, { lane, absolute: await this.absoluteFor(s, pid.tmdbId, ep.season, ep.episode), deleteFile: true });
+      this.cache.invalidate(`sonarr:eps:${tvdb}`);
+      return { ok: true, queueRemoved: r.queueRemoved, fileDeleted: r.fileDeleted, unmonitored: r.unmonitored };
+    }
+    if (jfId) return { ...none, kept: true };
+    const r = await this.researcher.cancelMovie(pid.tmdbId, true);
+    this.recentAsks.delete(`movie:${pid.tmdbId}`);
+    this.cache.invalidate('seerr:movie:');
+    return { ok: true, queueRemoved: r.queueRemoved, fileDeleted: r.fileDeleted, unmonitored: r.unmonitored };
   }
 
   private lastSeriesScan = new Map<string, number>();
