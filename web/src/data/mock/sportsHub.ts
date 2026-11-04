@@ -192,6 +192,13 @@ export function mockGameDetail(leagueId: string, id: string, now = Date.now()): 
   const n = l.sport === 'soccer' ? 2 : l.sport === 'baseball' ? 9 : l.sport === 'hockey' ? 3 : 4;
   const lab = (i: number) => (l.sport === 'soccer' ? (i === 0 ? '1st' : '2nd') : l.sport === 'baseball' ? String(i + 1) : l.sport === 'hockey' ? `P${i + 1}` : `Q${i + 1}`);
   const detail: GameDetail = { league: l.id, game, info: { venue: game.venue, broadcast: game.broadcast, attendance: game.state === 'pre' ? undefined : `${(14000 + Math.floor(r() * 40000)).toLocaleString('en-US')}`, officials: ['A. Rivera', 'M. Chen', 'D. Osei'] } };
+  // outdoor sports only: the BFF adds `venue.weather` (Open-Meteo) to the payload; indoor games carry none
+  if (l.sport === 'baseball' || l.sport === 'football' || l.sport === 'soccer') {
+    const conds = ['clear', 'rain', 'snow', 'storm', 'partly', 'fog', 'cloudy'];
+    const labels: Record<string, string> = { clear: 'Clear sky', rain: 'Rain', snow: 'Snow', storm: 'Thunderstorm', partly: 'Partly cloudy', fog: 'Fog', cloudy: 'Overcast' };
+    const cond = conds[Math.floor(r() * conds.length)]!;
+    (detail as unknown as { venue: unknown }).venue = { name: game.venue ?? 'Stadium', roof: 'open', weather: { cond, intensity: 2, icy: false, isDay: r() > 0.35, label: labels[cond], tempF: 38 + Math.round(r() * 50), windMph: 2 + Math.round(r() * 18), precipIn: 0, at: Date.now(), source: 'open-meteo', attribution: 'Weather data by Open-Meteo.com' } };
+  }
   if (game.state !== 'pre') detail.periods = { labels: [...Array.from({ length: n }, (_, i) => lab(i)), 'T'], rows: sides.map((s, i) => ({ side: s, scores: split(total[i]!, n).map(String), total: s.score })) };
   const stat = (label: string, base: number, pct = false): StatPair => {
     const a = Math.round(base * (0.7 + r() * 0.6)), b = Math.round(base * (0.7 + r() * 0.6));

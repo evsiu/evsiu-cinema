@@ -141,6 +141,13 @@ function SectionRail({ groups }: { groups: string[] }) {
   );
 }
 
+/** the open weather backdrops' renderer, tier and frame rate (set by components/weather/WeatherBackdrop while one is on screen) */
+function weatherDiag(): string {
+  const f = (window as unknown as { __evsiuWeather?: () => { renderer: string; tier: string; fps: number; size: string; degraded: boolean }[] }).__evsiuWeather;
+  const d = f?.() ?? [];
+  return d.length ? d.map((x) => `${x.renderer} ${x.tier} ${x.size} ${Math.round(x.fps)} fps${x.degraded ? ' (degraded)' : ''}`).join('; ') : 'none open';
+}
+
 /** Effects: how much motion the app uses (this device; app/fx.ts). Shows what Automatic resolved to. */
 function EffectsSetting() {
   const [pref, setPref] = useState<FxPref>(loadFxPref);
@@ -306,6 +313,17 @@ export default function SettingsPage() {
           </a>
           . Nothing is stored on the server except small ids.
         </p>
+        <p className="small muted" data-testid="weather-credits">
+          Weather data by{' '}
+          <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">
+            Open-Meteo.com
+          </a>{' '}
+          (CC BY 4.0). The weather backdrop is drawn by our own shader; its signed-distance shape helpers follow formulas published by Inigo Quilez (
+          <a href="https://iquilezles.org/" target="_blank" rel="noreferrer">
+            iquilezles.org
+          </a>
+          ).
+        </p>
       </section>
       <section className="settings-section mono muted">
         <p>
@@ -315,8 +333,9 @@ export default function SettingsPage() {
         <p>
           Device: {caps.cls} · {caps.hdr.dv ? 'Dolby Vision' : caps.hdr.hdr10 ? 'HDR10' : 'SDR'}
           {caps.hdr.hdr10plus ? ' · HDR10+' : ''} · audio {caps.passthrough ? 'passthrough' : 'decoded'}
-          {caps.networkCapMbps ? ` · Ethernet cap ${caps.networkCapMbps} Mbps` : ''} · glass {document.documentElement.dataset.glass ?? 'full'}
+          {caps.networkCapMbps ? ` · Ethernet cap ${caps.networkCapMbps} Mbps` : ''} · glass {document.documentElement.dataset.glass ?? 'full'} · effects {document.documentElement.dataset.fx ?? 'full'}
         </p>
+        <p data-testid="weather-diag">Weather backdrop: {weatherDiag()}</p>
         <p>Build {__BUILD_TIME__}</p>
       </section>
     </div>

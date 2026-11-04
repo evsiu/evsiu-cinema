@@ -26,6 +26,7 @@ import '../styles/venue.css';
 import { usePageStateOf } from '../nav/restore';
 import '../styles/sports-fit.css';
 import { Roll } from '../components/Roll';
+import { VenueWeather } from '../components/weather/VenueWeather';
 
 /**
  * Record a game that has not been played yet: finds the airing in the guide (a programme starting within 45 min of the game whose
@@ -237,6 +238,7 @@ export function GamePage() {
             </div>
             <section className="gm-panel gm-info">
               <h3 className="gm-h">Game info</h3>
+              <VenueWeather weather={data.venue?.weather} />
               <dl>
                 {data.info.venue && <><dt>Venue</dt><dd>{data.info.venue}</dd></>}
                 {data.info.attendance && <><dt>Attendance</dt><dd>{data.info.attendance}</dd></>}

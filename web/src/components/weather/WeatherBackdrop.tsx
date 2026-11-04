@@ -3,7 +3,7 @@
 // `aspect-ratio`, so give the host an explicit height). Exactly one <canvas> is added.
 import { useEffect, useRef } from 'react';
 import { report } from '../../app/diag';
-import { create, trackWeather, wxOverride, type Condition, type RendererKind, type Size, type Tier, type Weather } from './wx';
+import { create, trackWeather, weatherDiagnostics, wxOverride, type Condition, type RendererKind, type Size, type Tier, type Weather } from './wx';
 
 export interface WeatherBackdropProps {
   condition: Condition;
@@ -27,6 +27,7 @@ export default function WeatherBackdrop({ condition, isDay, tier = 'auto', size 
     w.onTier = (t, why) => report('weather:tier', { tier: t, why, renderer: w.kind, fps: w.info().fps });
     api.current = w;
     const untrack = trackWeather(w);
+    (window as unknown as { __evsiuWeather?: typeof weatherDiagnostics }).__evsiuWeather = weatherDiagnostics; // read by Settings -> About (no renderer code there)
     if (w.degraded || w.fallback) report('weather:renderer', { wanted: kind, got: w.fallback ? 'static' : w.kind });
     return () => { untrack(); w.destroy(); api.current = null; };
   }, [kind]); // one canvas for the life of the host
