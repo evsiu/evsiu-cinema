@@ -187,7 +187,7 @@ export function PlayerPage() {
   const radar: RadarRow[] = data.vsLeague ? data.vsLeague.rows.slice(0, 8).map((r) => ({ label: r.label, pct: r.pct })) : [];
   const facts = data.bio.slice(0, 4);
   return (
-    <div className="page athlete-page" data-testid="player-page" ref={top} style={heroVars(t?.color, t?.alt)}>
+    <div className="page athlete-page sx2" data-testid="player-page" ref={top} style={heroVars(t?.color, t?.alt)}>
       <header className={`pp-hero${cut ? ' cut' : ''}`} style={heroVars(t?.color, t?.alt)}>
         <div className="pp-wash" aria-hidden="true" />
         <Focusable className="chip sm gp-back" focusKey="PP-back" onEnter={() => nav(-1)} testId="player-back"><Icon name="back" size={16} /> Back</Focusable>

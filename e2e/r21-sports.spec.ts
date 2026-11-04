@@ -66,13 +66,15 @@ test('game page: opens from a score, shows the panels, follow a team, it is firs
   await expect(page.getByTestId('leaders')).toBeVisible();
   await expect(page.getByTestId('winprob')).toBeVisible();
   // one tab at a time instead of one long page
-  await page.getByTestId('gp-tab-stats').click();
+  await expect(page.getByTestId('game-strip')).toBeVisible();
   await expect(page.getByTestId('teamstats')).toBeVisible();
-  await expect(page.getByTestId('linescore')).toHaveCount(0);
+  expect(await page.locator('[data-testid^="gp-tab-"]').count()).toBeLessThanOrEqual(4);
   await page.getByTestId('gp-tab-plays').click();
   await expect(page.getByTestId('timeline')).toBeVisible();
+  await expect(page.getByTestId('linescore')).toHaveCount(0);
   await page.getByTestId('gp-tab-box').click();
   await expect(page.getByTestId('boxscore')).toBeVisible();
+  await expect(page.getByTestId('game-strip')).toBeVisible();
   await page.getByTestId('gp-tab-overview').click();
   await page.locator('[data-testid^="follow-"]').first().click();
   await expect(page.locator('[data-testid^="follow-"]').first()).toContainText('Following');

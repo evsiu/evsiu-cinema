@@ -143,7 +143,7 @@ export function TeamPage() {
   const [wins, losses] = (data.record ?? '').split('-');
   const nTeams = LEAGUE_TEAMS[lid];
   return (
-    <div className="page team-page" data-testid="team-page" style={heroVars(data.color, data.alt)}>
+    <div className="page team-page sx2" data-testid="team-page" style={heroVars(data.color, data.alt)}>
       <header className="tm-hero" style={heroVars(data.color, data.alt)}>
         <div className="pp-wash" aria-hidden="true" />
         {data.logo && <img className="tm-ghost" src={data.logo} alt="" aria-hidden="true" decoding="async" />}

@@ -55,3 +55,32 @@ html.layout-tv .sx2 { --gutter: 6rem; padding-bottom: 3.4rem; }
   .sx2 .lm-row { gap: .6rem .9rem; }
 }
 html.layout-tv .sx2 .lm-head { padding-top: calc(var(--tab-h) + 2.4rem); }
+
+/* ---------- phase 3: game page ---------- */
+.game-page.sx2 .gm-panel { background: var(--sx-g2); border: 1px solid var(--sx-line); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08); }
+.game-page.sx2 .gm-tabs .chip { background: var(--sx-g1); border: 1px solid var(--sx-line); border-radius: 999px; }
+.game-page.sx2 .gm-tabs .chip.on { background: var(--sx-ink); color: #0b1017; }
+.game-page.sx2 .gm-tabs { max-width: 100%; }
+/* the persistent score strip: sits above the tabs and sticks with them, so the score never scrolls away */
+.gx-strip { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .5rem 1.1rem; margin-bottom: .5rem; border-radius: 18px; background: var(--sx-g2); border: 1px solid var(--sx-line); font-weight: 800; }
+.gx-t { display: inline-flex; align-items: center; gap: .6rem; min-width: 0; padding: .1rem .8rem; border-left: 5px solid; font-size: 1.15rem; }
+.gx-t.r { border-left: 0; border-right: 5px solid; }
+.gx-t b { font-size: 1.8rem; line-height: 1; font-variant-numeric: tabular-nums; }
+.gx-t:not(.win) b { opacity: .8; }
+.gx-mid { display: inline-flex; align-items: center; gap: .5rem; font-size: .95rem; font-weight: 700; color: var(--sx-mute); white-space: nowrap; }
+.gx-mid.live { color: var(--sx-live); }
+html.layout-tv .gx-t { font-size: 1.5rem; } html.layout-tv .gx-t b { font-size: 2.4rem; } html.layout-tv .gx-mid { font-size: 1.3rem; }
+/* ONE box table, 8 stat columns at most, no horizontal scroll */
+.game-page.sx2 .gm-bx-scroll { overflow: visible; }
+.game-page.sx2 .gm-bx { min-width: 0; }
+.game-page.sx2 .gm-bx-row { grid-template-columns: minmax(8rem, 1.6fr) repeat(var(--c), minmax(0, 1fr)); }
+.game-page.sx2 .gm-bx-row > span:first-child { position: static; box-shadow: none; background: transparent; }
+.game-page.sx2 .gm-bx-row:nth-child(even) > span:first-child { background: transparent; }
+html.layout-tv .game-page.sx2 .gm-bx-row { padding: .7rem 0; }
+.game-page.sx2 .gm-wp { background: rgba(0, 0, 0, .28); }
+@media (max-width: 760px) { .gx-t { font-size: .95rem; padding: .1rem .4rem; } .gx-t b { font-size: 1.4rem; } .game-page.sx2 .gm-bx-row { grid-template-columns: minmax(5.5rem, 1.3fr) repeat(var(--c), minmax(0, 1fr)); font-size: .8em; } }
+
+/* ---------- phase 4: team and player pages ---------- */
+.sx2 .gp-panel { background: var(--sx-g2); border: 1px solid var(--sx-line); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08); }
+.sx2 .ap-silh { display: inline-flex; align-items: flex-end; justify-content: center; overflow: hidden; border-radius: 50% 50% 0 0; background: linear-gradient(180deg, rgba(var(--ar, 90, 100, 120), .55), rgba(var(--ar, 90, 100, 120), .12)); color: rgba(255, 255, 255, .8); font-weight: 800; letter-spacing: .02em; }
+.sx2 .ap-silh > b { align-self: center; }

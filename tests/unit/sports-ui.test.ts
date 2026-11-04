@@ -142,3 +142,25 @@ describe('scoreShare', () => {
     expect(scoreShareT(undefined, '2')).toBeUndefined();
   });
 });
+
+import { boxColumns, initialsOf, stepPath } from '../../shared/sports-ui';
+describe('game page helpers', () => {
+  it('stepPath holds each value until the next sample', () => {
+    expect(stepPath([0.5, 1, 0], 100, 100)).toBe('M0,50.0 L50.0,50.0 L50.0,0.0 L100.0,0.0 L100.0,100.0');
+    expect(stepPath([0.5], 100, 100)).toBe('');
+    expect(stepPath([2, -1], 10, 10)).toBe('M0,0.0 L10.0,0.0 L10.0,10.0');
+  });
+  it('boxColumns keeps everything up to 8 and the readable ones beyond', () => {
+    expect(boxColumns(['A', 'B'])).toEqual([0, 1]);
+    const cols = ['MIN', 'FG', '3PT', 'FT', 'OREB', 'DREB', 'REB', 'AST', 'STL', 'BLK', 'TO', 'PF', '+/-', 'PTS'];
+    const k = boxColumns(cols);
+    expect(k).toHaveLength(8);
+    expect(k).toEqual([...k].sort((a, b) => a - b));
+    for (const c of ['MIN', 'PTS', 'REB', 'AST', 'STL', 'BLK', '+/-']) expect(k.map((i) => cols[i])).toContain(c);
+  });
+  it('initialsOf', () => {
+    expect(initialsOf('Marcus Okafor')).toBe('MO');
+    expect(initialsOf('Okafor')).toBe('O');
+    expect(initialsOf('')).toBe('');
+  });
+});

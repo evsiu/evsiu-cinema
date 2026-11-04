@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { Badge } from './sportsHub';
 import { playerPath } from './PlayerPage';
+import { boxColumns, stepPath } from '../../../shared/sports-ui';
 import { leagueById, type BoxGroup, type GameDetail, type LeaderPair, type Performer, type SportSide, type TimelineItem, type WinProbMark } from '../../../shared/sports';
 
 // ---------- colour helpers ----------
@@ -199,7 +200,7 @@ export function WinProbChart({ d }: { d: GameDetail }) {
   const W = 1000, H = 300;
   const x = (f: number) => f * W;
   const y = (p: number) => (1 - p) * H;
-  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${x(i / (pts.length - 1)).toFixed(1)},${y(p).toFixed(1)}`).join(' ');
+  const line = stepPath(pts, W, H);
   const last = pts[pts.length - 1]!;
   const many = marks.length > 30;
   const m = sel !== null ? marks[sel] : undefined;
@@ -415,20 +416,24 @@ export function BoxScore({ d }: { d: GameDetail }) {
           </Focusable>
         ))}
       </FocusSection>
-      {team.groups.map((g: BoxGroup) => (
-        <div key={g.label} className="gm-bx-scroll">
-          <div className="gm-bx" style={{ ['--c' as string]: g.columns.length }}>
-            <div className="gm-bx-row head"><span>{g.label}</span>{g.columns.map((c) => <b key={c}>{c}</b>)}</div>
-            {g.rows.map((r) => (
-              <Focusable key={r.name} as="div" className={`gm-bx-row${r.athleteId ? ' link' : ''}`} onEnter={() => r.athleteId && nav(playerPath(d.league, r.athleteId))} testId={`box-player-${r.athleteId ?? r.name}`} label={`${r.name} player page`}>
-                <span>{r.name}{r.pos && <small>{r.pos}</small>}</span>
-                {r.values.map((v, i) => <em key={i}>{v}</em>)}
-              </Focusable>
-            ))}
-            {g.totals && <div className="gm-bx-row tot"><span>Totals</span>{g.totals.map((v, i) => <em key={i}>{v}</em>)}</div>}
+      {team.groups.map((g: BoxGroup) => {
+        const keep = boxColumns(g.columns);
+        const pick = <T,>(a: T[]) => keep.map((i) => a[i] as T);
+        return (
+          <div key={g.label} className="gm-bx-scroll">
+            <div className="gm-bx" style={{ ['--c' as string]: keep.length }}>
+              <div className="gm-bx-row head"><span>{g.label}</span>{pick(g.columns).map((c) => <b key={c}>{c}</b>)}</div>
+              {g.rows.map((r) => (
+                <Focusable key={r.name} as="div" className={`gm-bx-row${r.athleteId ? ' link' : ''}`} onEnter={() => r.athleteId && nav(playerPath(d.league, r.athleteId))} testId={`box-player-${r.athleteId ?? r.name}`} label={`${r.name} player page`}>
+                  <span>{r.name}{r.pos && <small>{r.pos}</small>}</span>
+                  {pick(r.values).map((v, i) => <em key={i}>{v}</em>)}
+                </Focusable>
+              ))}
+              {g.totals && <div className="gm-bx-row tot"><span>Totals</span>{pick(g.totals).map((v, i) => <em key={i}>{v}</em>)}</div>}
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </section>
   );
 }

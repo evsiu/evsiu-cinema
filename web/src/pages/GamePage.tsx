@@ -90,7 +90,7 @@ export function GamePage() {
   const { data, error, reload } = useData(() => source.getGameDetail(lid, id), [lid, id, profile?.id], `game:${lid}:${id}`);
   const favs = useMemo(() => new Set(settings.favoriteTeams ?? []), [settings.favoriteTeams]);
   const hide = settings.spoilerFree && data?.game.state !== 'pre';
-  type GTab = 'overview' | 'stats' | 'plays' | 'box' | 'shots';
+  type GTab = 'overview' | 'plays' | 'box' | 'shots';
   const [tabSel, setTab] = usePageStateOf<GTab>('tab', 'overview', true);
   const [more, setMore] = useState(false);
   const state = data?.game.state;
@@ -113,11 +113,11 @@ export function GamePage() {
   if (!away || !home) return <ErrorNote error={new Error('No details for this game')} retry={() => nav('/sports')} />;
   const [ca, ch] = pairColors(away, home);
   // the page is tabs, not one long scroll: only the panels this game has data for get a tab
-  const tabs: [GTab, string][] = [['overview', 'Overview']];
-  if (data.stats) tabs.push(['stats', 'Team stats']);
+  // (at most four: Summary, Box, Plays, Shots. Team stats live in the Summary)
+  const tabs: [GTab, string][] = [['overview', 'Summary']];
+  if (data.boxscore && !hide) tabs.push(['box', 'Box score']);
   if (data.timeline && !hide) tabs.push(['plays', g.state === 'pre' ? 'Key events' : 'Plays']);
   if (data.shots && !hide && g.state !== 'pre') tabs.push(['shots', data.shots.kind === 'baseball' ? 'Spray chart' : 'Shot map']);
-  if (data.boxscore && !hide) tabs.push(['box', 'Box score']);
   const tab = tabs.some(([k]) => k === tabSel) ? tabSel : 'overview';
   const toggle = (s: SportSide) => {
     const k = teamKey(lid, s.teamId);
@@ -162,7 +162,7 @@ export function GamePage() {
     plays: !!data.timeline && !hide && g.state !== 'pre',
   };
   return (
-    <div className="page game-page" data-testid="game-page">
+    <div className="page game-page sx2" data-testid="game-page">
       <header className="gm-hero" style={{ ['--ca' as string]: `#${ca}`, ['--ch' as string]: `#${ch}`, ['--ca7' as string]: rgba(ca, 0.72), ['--ch7' as string]: rgba(ch, 0.72), ['--ca2' as string]: rgba(ca, 0.2), ['--ch2' as string]: rgba(ch, 0.2) }}>
         {away.logo && <img className="gm-wm l" src={away.logo} alt="" aria-hidden="true" />}
         {home.logo && <img className="gm-wm r" src={home.logo} alt="" aria-hidden="true" />}
@@ -183,15 +183,20 @@ export function GamePage() {
       </header>
       <div className="gm-body">
         <LiveRail scope={{ label: `${away.short} @ ${home.short}`, words: [away.name, home.name, nick(away.name), nick(home.name)], broadcasts: g.state === 'in' ? [g.broadcast] : [] }} title="Watch this game" hideWhenEmpty idPrefix="GPT" />
-        {tabs.length > 1 && (
-          <div className="gm-tabs-wrap">
+        <div className="gm-tabs-wrap">
+          <div className="gx-strip" data-testid="game-strip" aria-label={hide ? `${away.short} at ${home.short}` : `${away.short} ${away.score ?? ''}, ${home.short} ${home.score ?? ''}, ${clockLine}`}>
+            <span className={`gx-t${!hide && away.winner ? ' win' : ''}`} style={{ borderColor: `#${ca}` }}><Badge s={away} size={34} />{away.short}{g.state !== 'pre' && <b>{hide ? '\u00b7' : away.score}</b>}</span>
+            <span className={`gx-mid${g.state === 'in' ? ' live' : ''}`}>{g.state === 'in' ? <i className="gm-pulse" /> : null}{clockLine}</span>
+            <span className={`gx-t r${!hide && home.winner ? ' win' : ''}`} style={{ borderColor: `#${ch}` }}>{g.state !== 'pre' && <b>{hide ? '\u00b7' : home.score}</b>}{home.short}<Badge s={home} size={34} /></span>
+          </div>
+          {tabs.length > 1 && (
             <FocusSection focusKey="GP-tabs" className="gm-tabs" row testId="gp-tabs">
               {tabs.map(([k, label]) => (
                 <Focusable key={k} focusKey={`GP-tab-${k}`} className={`chip${tab === k ? ' on' : ''}`} selected={tab === k} onEnter={() => setTab(k)} testId={`gp-tab-${k}`}>{label}</Focusable>
               ))}
             </FocusSection>
-          </div>
-        )}
+          )}
+        </div>
         {hide && g.state !== 'pre' && (
           <p className="gm-note" data-testid="spoiler-note">
             Scores, plays and the box score are hidden (spoiler-free).{' '}
@@ -210,8 +215,7 @@ export function GamePage() {
                 {ov.wp && <WinProbChart d={data} />}
                 {ov.ls && <Linescore d={data} />}
                 {ov.plays && g.state === 'in' && <KeyPlays d={data} kind={sport} onAll={() => setTab('plays')} />}
-                {ov.stats && <MirrorBars d={data} limit={g.state === 'pre' ? 6 : 5} id="teamstats-preview" />}
-                {ov.stats && (g.state !== 'pre' || (data.stats?.length ?? 0) > 6) && <Focusable className="chip sm gm-more" onEnter={() => setTab('stats')} testId="stats-all">All team stats</Focusable>}
+                {ov.stats && <MirrorBars d={data} />}
               </div>
               <div className="gm-col side">
                 {ov.perf && <Performers d={data} expanded={more} onMore={() => setMore(!more)} />}
@@ -230,7 +234,6 @@ export function GamePage() {
             </section>
           </div>
         )}
-        {tab === 'stats' && data.stats && <MirrorBars d={data} />}
         {tab === 'plays' && data.timeline && !hide && <PlaysPanel d={data} kind={sport} />}
         {tab === 'shots' && data.shots && !hide && <ShotMap data={data.shots} away={away} home={home} />}
         {tab === 'box' && data.boxscore && !hide && <BoxScore d={data} />}

@@ -84,3 +84,32 @@ export function scoreShare(a: string | undefined, b: string | undefined): number
   if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x + y === 0) return undefined;
   return x / (x + y);
 }
+
+// ---------- game page (phase 3) ----------
+/** a stepped win-probability path: the line holds its value until the next sample, then jumps (no sloping between plays).
+ *  `pts` are home win chances 0..1, x runs 0..w, y runs h (0 %) .. 0 (100 %). Returns '' for fewer than two samples. */
+export function stepPath(pts: number[], w: number, h: number): string {
+  if (pts.length < 2) return '';
+  const y = (p: number) => ((1 - Math.min(1, Math.max(0, p))) * h).toFixed(1);
+  let d = `M0,${y(pts[0]!)}`;
+  for (let i = 1; i < pts.length; i++) {
+    const x = ((i / (pts.length - 1)) * w).toFixed(1);
+    d += ` L${x},${y(pts[i - 1]!)} L${x},${y(pts[i]!)}`;
+  }
+  return d;
+}
+
+/** the stat columns a one-screen box table keeps (never more than `max`, 8 on the TV): the ones people read first come first, then the
+ *  feed's own order. Returns the kept column indexes in display order. */
+const BOX_FIRST = ['MIN', 'PTS', 'REB', 'AST', 'STL', 'BLK', '+/-', 'FG', '3PT', 'FT', 'TO', 'G', 'A', 'SOG', 'TOI', 'H', 'R', 'RBI', 'HR', 'BB', 'K', 'SO', 'IP', 'ER', 'ERA', 'YDS', 'TD', 'C/ATT', 'CAR', 'REC', 'TOT', 'SH', 'SV'];
+export function boxColumns(columns: string[], max = 8): number[] {
+  if (columns.length <= max) return columns.map((_, i) => i);
+  const rank = (c: string) => { const i = BOX_FIRST.indexOf(c.toUpperCase()); return i < 0 ? 999 : i; };
+  const keep = columns.map((c, i) => ({ i, r: rank(c) })).sort((a, b) => a.r - b.r || a.i - b.i).slice(0, max).map((x) => x.i);
+  return keep.sort((a, b) => a - b);
+}
+
+/** up to two letters for a name with no picture: "Marcus Okafor" → "MO", "Okafor" → "O" */
+export function initialsOf(name: string): string {
+  return name.split(/\s+/).map((w) => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase();
+}
