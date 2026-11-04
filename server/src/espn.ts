@@ -4,7 +4,7 @@
 //   GET {site}/sports/{sport}/{slug}/scoreboard?dates=YYYYMMDD     games / races / cards of the day
 //   GET {v2}/sports/{sport}/{slug}/standings                       conference / division tables
 //   GET {site}/sports/{sport}/{slug}/news?limit=12                 headlines
-import { parseEspnOdds, parseEspnWinProb } from './odds';
+import { drawPrice, parseEspnOdds, parseEspnWinProb } from './odds';
 import { leagueById, hasTable, rankingColumns, rankingKind, probFromMoneylines, type Matchup, standingColumns, leaderDefs, type LeagueLeaders, type LeaderBoard, type LeaderRow, type BoxGroup, type GameDetail, type ShotMapData, type ShotPoint, type PitchMapData, type PitchPoint, type TeamPage, type LeagueCompare, type PlayerPage, type RosterPlayer, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup, type WinProbMark } from '../../shared/sports';
 import type { StandingRow } from '../../shared/sports';
 import type { SwrCache } from '../../shared/swr';
@@ -65,19 +65,20 @@ function gameFrom(e: J, comp: J, league: League, name?: string): SportGame | nul
 
 /** pure: ESPN scoreboard JSON → the hub's games (tennis groupings and UFC cards become `bouts`) */
 /** the matchup block of an ESPN summary: predictor / odds win chance, the line, last five per side, season series — each only if the feed has it */
-export function matchupFrom(j: J, idToSide: Map<string, 'away' | 'home'>): Matchup | undefined {
+export function matchupFrom(j: J, idToSide: Map<string, 'away' | 'home'>, threeWay = false): Matchup | undefined {
   const m: Matchup = {};
   const pick = arr(j.pickcenter)[0];
   const mlAway = Number(pick?.awayTeamOdds?.moneyLine ?? pick?.awayTeamOdds?.current?.moneyLine?.american);
   const mlHome = Number(pick?.homeTeamOdds?.moneyLine ?? pick?.homeTeamOdds?.current?.moneyLine?.american);
   if (pick) {
-    const odds = { provider: str(pick.provider?.name), line: str(pick.details), total: Number.isFinite(Number(pick.overUnder)) && pick.overUnder != null ? Number(pick.overUnder) : undefined, mlAway: Number.isFinite(mlAway) ? mlAway : undefined, mlHome: Number.isFinite(mlHome) ? mlHome : undefined };
+    const mlDraw = drawPrice(pick);
+    const odds = { provider: str(pick.provider?.name), line: str(pick.details), total: Number.isFinite(Number(pick.overUnder)) && pick.overUnder != null ? Number(pick.overUnder) : undefined, mlAway: Number.isFinite(mlAway) ? mlAway : undefined, mlHome: Number.isFinite(mlHome) ? mlHome : undefined, ...(mlDraw !== undefined ? { mlDraw } : {}) };
     if (odds.line || odds.total != null || odds.mlAway != null) m.odds = odds;
   }
   const ph = Number(j.predictor?.homeTeam?.gameProjection), pa = Number(j.predictor?.awayTeam?.gameProjection);
   if (Number.isFinite(ph) && Number.isFinite(pa) && ph + pa > 0) m.prob = { home: ph / (ph + pa), away: pa / (ph + pa), source: 'projection' };
   else if (m.odds?.mlAway != null && m.odds.mlHome != null) {
-    const p = probFromMoneylines(m.odds.mlAway, m.odds.mlHome);
+    const p = probFromMoneylines(m.odds.mlAway, m.odds.mlHome, m.odds.mlDraw, threeWay);
     if (p) m.prob = { ...p, source: 'odds' };
   }
   const five = arr(j.lastFiveGames);
@@ -811,7 +812,7 @@ export function normalizeSummary(j: J, league: League): GameDetail {
   {
     // normalised market data (shared/odds.ts); the route strips it unless the profile asked for it
     const now = Date.now();
-    const od = parseEspnOdds(j, { away: sides[0]?.short ?? '', home: sides[1]?.short ?? '' }, now);
+    const od = parseEspnOdds(j, { away: sides[0]?.short ?? '', home: sides[1]?.short ?? '' }, now, league.sport === 'soccer');
     if (od) out.odds = od;
     const wps = parseEspnWinProb(j, state, now);
     if (wps) out.winProbSeries = wps;
@@ -831,7 +832,7 @@ export function normalizeSummary(j: J, league: League): GameDetail {
     const sit = liveSituation(j.situation);
     if (sit.length) out.live = { situation: sit };
   }
-  const mu = matchupFrom(j, idToSide);
+  const mu = matchupFrom(j, idToSide, league.sport === 'soccer');
   if (mu) out.matchup = mu;
   if (j.article?.headline) out.recap = { headline: String(j.article.headline), summary: str(j.article.description) };
   return out;

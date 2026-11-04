@@ -3,6 +3,8 @@
 // (F1, NASCAR, golf), or a card of bouts (UFC). The server (server/src/espn.ts) normalises ESPN's public site API into
 // this; the mock source builds the same shapes. Nothing is stored: scoreboards are cached for seconds, standings for minutes.
 
+import { fromAmerican } from './odds-math';
+
 export type SportKind = 'match' | 'field' | 'card';
 export type SportGroup = 'Football' | 'Basketball' | 'Baseball' | 'Hockey' | 'Soccer' | 'Racing' | 'Combat' | 'Golf & Tennis' | 'College';
 
@@ -240,8 +242,8 @@ export interface GameDetail {
 export interface WinProbMark { at: number; wp: number; side?: 'away' | 'home'; text: string; clock?: string; period?: string; /** "away–home" after the play */ score?: string }
 export interface Matchup {
   /** win chance 0..1 for each side, and where it came from */
-  prob?: { away: number; home: number; source: 'projection' | 'odds' };
-  odds?: { provider?: string; line?: string; total?: number; mlAway?: number; mlHome?: number };
+  prob?: { away: number; home: number; /** soccer: the draw chance (home + draw + away = 1) when the chance came from a three-way betting line */ draw?: number; source: 'projection' | 'odds' };
+  odds?: { provider?: string; line?: string; total?: number; mlAway?: number; mlHome?: number; /** soccer draw price (American) */ mlDraw?: number };
   /** last five results per side, oldest first: 'W' | 'L' | 'D' */
   form?: { away: string[]; home: string[] };
   series?: { summary: string; games: { date: string; text: string }[] };
@@ -249,11 +251,14 @@ export interface Matchup {
 
 /** American moneyline → implied probability */
 export const mlImplied = (ml: number): number => (ml < 0 ? -ml / (-ml + 100) : 100 / (ml + 100));
-/** two moneylines → win chances with the bookmaker's margin removed (they sum to 1) */
-export function probFromMoneylines(away: number, home: number): { away: number; home: number } | undefined {
+/** moneylines → win chances with the bookmaker's margin removed (they sum to 1): multiplicative for two outcomes, Shin for home / draw / away. `threeWay` (soccer) without a draw price gives undefined: a two-way line for a three-outcome sport is wrong. */
+export function probFromMoneylines(away: number, home: number, draw?: number, threeWay = false): { away: number; home: number; draw?: number } | undefined {
   if (!Number.isFinite(away) || !Number.isFinite(home) || away === 0 || home === 0) return undefined;
-  const a = mlImplied(away), h = mlImplied(home);
-  return { away: a / (a + h), home: h / (a + h) };
+  const hasDraw = draw !== undefined && Number.isFinite(draw) && draw !== 0;
+  if (threeWay && !hasDraw) return undefined;
+  const m = fromAmerican(hasDraw ? [home, draw!, away] : [home, away]);
+  if (!m) return undefined;
+  return hasDraw ? { home: m.fair[0]!, draw: m.fair[1]!, away: m.fair[2]! } : { home: m.fair[0]!, away: m.fair[1]! };
 }
 
 // ---------- team page (round 22) ----------
