@@ -91,6 +91,8 @@ export interface Measure { page: string; vp: string; scrollW: number; clientW: n
 /** run inside the page: every check on the current document. `scale` shrinks the 1080p limits for the 720p TV viewport. */
 export async function measure(page: Page, vp: Vp, name: string): Promise<Measure> {
   const r = await page.evaluate(({ tv, touch, scale, vpName }) => {
+    // entrance animations (the F1 chart's labels pop in over ~2s with a scale) are measured at their resting state, not mid-flight
+    try { document.getAnimations().forEach((an) => { try { an.finish(); } catch { /* infinite loop */ } }); } catch { /* old engine */ }
     const de = document.documentElement;
     const vw = de.clientWidth, vh = innerHeight;
     const defects: { kind: string; where: string; detail: string }[] = [];
