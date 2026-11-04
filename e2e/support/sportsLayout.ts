@@ -281,6 +281,21 @@ export async function measure(page: Page, vp: Vp, name: string): Promise<Measure
       });
       if (small.size) add('tap-target', '44px', [...small].slice(0, 10).join(' | '));
     }
+    // the brand stamp (seal + wordmark) in the top bar stays: present, painted, the size its stylesheet gives it (TV 2.8rem seal; the word is hidden by design only on a portrait tablet, 761-1100px)
+    {
+      const seal = document.querySelector('.tabbar-wrap .brand-seal') as HTMLElement | null;
+      const word = document.querySelector('.tabbar-wrap .brand-word') as HTMLElement | null;
+      const rem = parseFloat(getComputedStyle(de).fontSize);
+      if (!seal || !visible(seal)) add('brand', 'seal', 'the brand seal is missing or hidden');
+      else {
+        const r = seal.getBoundingClientRect();
+        if (r.width < 20 || Math.abs(r.width - r.height) > 2) add('brand', 'seal', `seal ${Math.round(r.width)}x${Math.round(r.height)}`);
+        if (tv && Math.abs(r.width - 2.8 * rem) > 1.5) add('brand', 'seal', `TV seal ${r.width.toFixed(1)}px, want ${(2.8 * rem).toFixed(1)}`);
+        if (r.left < 0 || r.right > vw || r.top < 0) add('brand', 'seal', `seal off screen at ${Math.round(r.left)},${Math.round(r.top)}`);
+      }
+      const hiddenByDesign = vw >= 761 && vw <= 1100;
+      if (!hiddenByDesign && (!word || !visible(word) || word.getBoundingClientRect().width < 10)) add('brand', 'word', 'the brand wordmark is missing or hidden');
+    }
     // images: an <img> with an empty / missing src is a request for the page itself (and a broken-image box); a same-origin image that failed to load is broken.
     // (cross-origin images cannot load in the offline mock, so only empty / template-placeholder URLs are judged for those)
     const badImg = new Set<string>();
