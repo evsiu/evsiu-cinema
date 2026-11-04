@@ -2,6 +2,7 @@
 // shots-on-goal by period and rink, the soccer shot map with a shots-per-quarter-hour strip, the football drive chart. Each takes the
 // GameDetail and draws only what the feed gave: a module without its data returns null (the page never shows an empty frame).
 // Spoiler rules live in GamePage; Chromium 85 safe (no aspect-ratio / :has / color-mix), transform + opacity animation only.
+import { memo } from 'react';
 import { Focusable } from '../nav/spatial';
 import type { GameDetail, SportSide } from '../../../shared/sports';
 import { driveBar, driveTally, driveX, pitchPos, shotBins, shotTally, sogByPeriod } from '../../../shared/sports-ui';
@@ -23,7 +24,7 @@ const cols = (d: GameDetail): [string, string] => { const s = sides(d)!; const [
 // ---------- baseball ----------
 const BASE_AT: [number, number][] = [[168, 120], [120, 72], [72, 120]];
 /** the diamond: the three bases lit when a runner is on, the count as lamps, the batter and pitcher by name */
-export function BaseballModule({ d }: { d: GameDetail }) {
+function BaseballModuleBase({ d }: { d: GameDetail }) {
   const b = d.bases;
   const s = sides(d);
   if (!b || !s || d.game.state !== 'in') return null;
@@ -58,7 +59,7 @@ export function BaseballModule({ d }: { d: GameDetail }) {
 }
 
 // ---------- hockey ----------
-export function HockeyModule({ d }: { d: GameDetail }) {
+function HockeyModuleBase({ d }: { d: GameDetail }) {
   const s = sides(d);
   if (!d.shots || d.shots.kind !== 'hockey' || !s) return null;
   const sog = sogByPeriod(d.shots.points);
@@ -125,7 +126,7 @@ function Pitch() {
     </g>
   );
 }
-export function SoccerModule({ d }: { d: GameDetail }) {
+function SoccerModuleBase({ d }: { d: GameDetail }) {
   const s = sides(d);
   const shots = d.soccerShots;
   if (!shots || !s) return null;
@@ -178,7 +179,7 @@ export function SoccerModule({ d }: { d: GameDetail }) {
 
 // ---------- football ----------
 const KIND_WORD: Record<string, string> = { td: 'TD', fg: 'FG', turnover: 'TO', punt: 'PUNT', other: '' };
-export function FootballModule({ d }: { d: GameDetail }) {
+function FootballModuleBase({ d }: { d: GameDetail }) {
   const s = sides(d);
   const dr = d.drives;
   if (!dr || dr.length < 2 || !s) return null;
@@ -216,3 +217,9 @@ export function FootballModule({ d }: { d: GameDetail }) {
     </Mod>
   );
 }
+
+// memoised: the live poll replaces `d` every few seconds, but these SVG scenes only change when their own inputs do
+export const BaseballModule = memo(BaseballModuleBase);
+export const HockeyModule = memo(HockeyModuleBase);
+export const SoccerModule = memo(SoccerModuleBase);
+export const FootballModule = memo(FootballModuleBase);

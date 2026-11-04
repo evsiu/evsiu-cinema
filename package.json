@@ -16,6 +16,7 @@
     "start": "node server/dist/index.js",
     "gen:media": "bash scripts/gen-media.sh",
     "bundle:report": "node scripts/bundle-report.mjs",
+    "bundle:sports": "node scripts/sports-budget.mjs",
     "build:tizen": "node scripts/build-tizen.mjs",
     "bench": "npm run build && node scripts/bench.mjs --out bench-results/latest.json --label \"after (round 6)\"; s=$?; node scripts/bench-report.mjs; exit $s",
     "bench:report": "node scripts/bench-report.mjs",

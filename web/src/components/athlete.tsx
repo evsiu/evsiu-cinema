@@ -58,8 +58,8 @@ export const initials = initialsOf;
 export function Face({ src: raw, name, height, className = '' }: { src?: string; name: string; height: number; className?: string }) {
   const [bad, setBad] = useState(false);
   const src = usePortrait(raw, height * 0.8);
-  if (src && !bad && isCutout(src)) return <img className={`ap-cutout ${className}`} src={src} height={height} alt={name} decoding="async" onError={() => setBad(true)} />;
-  if (src && !bad) return <img className={`ap-circle ${className}`} src={src} width={height * 0.62} height={height * 0.62} alt={name} loading="lazy" onError={() => setBad(true)} />;
+  if (src && !bad && isCutout(src)) return <img className={`ap-cutout ${className}`} src={src} width={Math.round(height * 0.8)} height={height} alt={name} loading="lazy" decoding="async" onError={() => setBad(true)} />;
+  if (src && !bad) return <img className={`ap-circle ${className}`} src={src} width={height * 0.62} height={height * 0.62} alt={name} loading="lazy" decoding="async" onError={() => setBad(true)} />;
   // no picture (or a miss, or a kids profile): a silhouette in the team colour with the initials, same size as a photo so nothing shifts
   return <span className={`ap-circle ph ap-silh ${className}`} role="img" aria-label={name} style={{ width: height * 0.62, height: height * 0.62, fontSize: height * 0.2 }}><b>{initials(name)}</b></span>;
 }
