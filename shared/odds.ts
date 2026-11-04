@@ -1,7 +1,9 @@
 // Odds and win probability, normalised. Informational only: nothing here links to a sportsbook, nudges a bet or ranks a "pick".
-// Pure functions (unit tested in tests/unit/odds.test.ts); the ESPN adapter is server/src/odds.ts. Rules that live in the UI too:
+// De-vig maths lives in shared/odds-math.ts (Shin for three-way markets). Pure functions (unit tested in tests/unit/odds.test.ts); the ESPN adapter is server/src/odds.ts. Rules that live in the UI too:
 // off by default (Settings → Sports → Odds, and a separate Win probability toggle), never on a kids profile, nothing at all while scores are hidden
 // (a line, a predictor or its movement can give a result away), always labelled "Informational only".
+
+import { fromAmerican } from './odds-math';
 
 /** one game's market, as ESPN's feed reports it. Sides are the game's own: `home` / `away` match GameDetail.game.sides[1] / [0]. */
 export interface GameOdds {
@@ -12,13 +14,18 @@ export interface GameOdds {
   /** the spread from the HOME side's view: -3.5 = home gives 3.5 points. Prices are decimal. */
   spread?: { line: number; homePrice?: number; awayPrice?: number };
   total?: { line: number; overPrice?: number; underPrice?: number };
-  /** American moneylines and the same prices as decimals */
-  moneyline?: { home: number; away: number; homeDecimal: number; awayDecimal: number };
+  /** American moneylines and the same prices as decimals. `draw` is present for three-way (soccer) markets. */
+  moneyline?: { home: number; away: number; draw?: number; homeDecimal: number; awayDecimal: number; drawDecimal?: number };
   /** raw implied chance per side (sums to more than 1: the margin is in it) and the de-vigged fair chance (sums to 1) */
-  implied?: { home: number; away: number };
-  fair?: { home: number; away: number };
+  implied?: { home: number; away: number; draw?: number };
+  /** absent when the market is three-way and the draw price is missing: a two-way "fair" line for soccer would overstate the home side by about 14 points */
+  fair?: { home: number; away: number; draw?: number };
   /** the bookmaker's margin on the moneyline, as a fraction (0.046 = 4.6 %) */
   vig?: number;
+  /** how `fair` was computed: multiplicative for two outcomes, Shin (1993) for three; the page tooltip reads "Margin 4.6 %. Method: Shin (3-way)" */
+  fairMethod?: 'multiplicative' | 'shin';
+  /** true for a three-outcome sport whose feed lacked the draw price: only the raw implied chances are given, never a fair line */
+  partial?: boolean;
   /** opening line to now, where the feed has both */
   movement?: { spread?: { open: number; now: number }; total?: { open: number; now: number } };
 }
@@ -70,20 +77,41 @@ export function oddsVisible(s: { oddsOn?: boolean; probOn?: boolean; kids?: bool
   return kind === 'odds' ? s.oddsOn === true : s.probOn === true;
 }
 
-/** the favourite side by the fair chance, for the bar's emphasis: undefined at a coin flip */
+/** the favourite side by the fair chance, for the bar's emphasis: undefined at a coin flip. With a draw in the market the draw is a side too: a draw-favoured match has no favourite. */
 export function favourite(o: Pick<GameOdds, 'fair'>): 'home' | 'away' | undefined {
   if (!o.fair || Math.abs(o.fair.home - o.fair.away) < 0.005) return undefined;
+  if (o.fair.draw !== undefined && o.fair.draw > Math.max(o.fair.home, o.fair.away)) return undefined;
   return o.fair.home > o.fair.away ? 'home' : 'away';
 }
 
-/** the price and probability maths for two American moneylines (home, away) */
-export function fromMoneylines(home: number, away: number): Pick<GameOdds, 'moneyline' | 'implied' | 'fair' | 'vig'> | undefined {
+/**
+ * The price and probability maths for the moneylines of one game, home first.
+ *  - two outcomes: multiplicative de-vig;
+ *  - three outcomes (`draw` given): Shin de-vig over home / draw / away;
+ *  - `threeWay` (a sport with a draw, i.e. soccer) but no draw price: NO fair line and no vig (a two-way line for a three-outcome sport
+ *    is wrong by about 14 points on the home side); the raw implied chances are returned with `partial: true`.
+ */
+export function fromMoneylines(home: number, away: number, draw?: number, threeWay = false): Pick<GameOdds, 'moneyline' | 'implied' | 'fair' | 'vig' | 'fairMethod' | 'partial'> | undefined {
   const hd = americanToDecimal(home), ad = americanToDecimal(away);
   if (hd === undefined || ad === undefined) return undefined;
+  const dd = draw === undefined ? undefined : americanToDecimal(draw);
+  if (draw !== undefined && dd === undefined) draw = undefined; // an unusable draw price counts as missing
+  if (draw !== undefined && dd !== undefined) {
+    const m = fromAmerican([home, draw, away]);
+    if (!m) return undefined;
+    return {
+      moneyline: { home, away, draw, homeDecimal: hd, awayDecimal: ad, drawDecimal: dd },
+      implied: { home: m.implied[0]!, draw: m.implied[1]!, away: m.implied[2]! },
+      fair: { home: m.fair[0]!, draw: m.fair[1]!, away: m.fair[2]! },
+      vig: m.margin,
+      fairMethod: 'shin',
+    };
+  }
   const implied = { home: impliedFromDecimal(hd), away: impliedFromDecimal(ad) };
-  const d = devig([implied.home, implied.away]);
-  if (!d) return undefined;
-  return { moneyline: { home, away, homeDecimal: hd, awayDecimal: ad }, implied, fair: { home: d.fair[0]!, away: d.fair[1]! }, vig: d.vig };
+  if (threeWay) return { moneyline: { home, away, homeDecimal: hd, awayDecimal: ad }, implied, partial: true };
+  const m = fromAmerican([home, away]);
+  if (!m) return undefined;
+  return { moneyline: { home, away, homeDecimal: hd, awayDecimal: ad }, implied, fair: { home: m.fair[0]!, away: m.fair[1]! }, vig: m.margin, fairMethod: 'multiplicative' };
 }
 
 /** what a game detail may carry for the toggles in force (the server gates with this; the page never sees what the profile did not ask for) */

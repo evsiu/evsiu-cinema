@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ago, americanToDecimal, devig, favourite, fmtLine, fmtMoney, fromMoneylines, gateMarket, impliedFromDecimal, isStale, oddsVisible, pct, STALE_MS } from '../../shared/odds';
 import { parseEspnOdds, parseEspnWinProb } from '../../server/src/odds';
+import { matchupFrom } from '../../server/src/espn';
+import { probFromMoneylines } from '../../shared/sports';
 
 describe('American to decimal, implied probability, de-vig', () => {
   it('converts prices', () => {
@@ -183,5 +186,51 @@ describe('no betting nudges in what the page renders', () => {
     expect(body).not.toMatch(/<a[\s>]|href=|window\.open|target="_blank"/);
     expect(body).not.toMatch(/\b(bet now|place a bet|wager|parlay|sportsbook|best bet|sure thing|lock of the|free pick|sign up|bonus)\b/i);
     expect(body).toMatch(/Informational only/);
+  });
+});
+
+const NOW = 1_800_000_000_000;
+describe('soccer three-way markets (real DraftKings payload via ESPN, EPL 2026-11-04)', () => {
+  const three = JSON.parse(readFileSync(new URL('../fixtures/espn/odds_epl_3way.json', import.meta.url), 'utf8'));
+  const noDraw = JSON.parse(readFileSync(new URL('../fixtures/espn/odds_epl_nodraw.json', import.meta.url), 'utf8'));
+  it('de-vigs home / draw / away with Shin and sums to 1', () => {
+    const o = parseEspnOdds(three, three.sides, NOW, true)!;
+    expect(o.moneyline).toMatchObject({ home: -140, draw: 300, away: 360 });
+    expect(o.fairMethod).toBe('shin');
+    expect(o.fair!.home + o.fair!.draw! + o.fair!.away).toBeCloseTo(1, 9);
+    expect(o.implied!.home + o.implied!.draw! + o.implied!.away).toBeCloseTo(1 + o.vig!, 9);
+    expect(o.vig!).toBeGreaterThan(0.02);
+    expect(o.vig!).toBeLessThan(0.08);
+    // the old two-way line would have shown the home side well above the three-way number
+    const two = fromMoneylines(-140, 360)!;
+    expect(two.fair!.home - o.fair!.home).toBeGreaterThan(0.05);
+    expect(favourite({ fair: o.fair })).toBe('home');
+  });
+  it('a soccer market without a draw price gets NO fair numbers (raw implied only, partial)', () => {
+    const o = parseEspnOdds(noDraw, noDraw.sides, NOW, true)!;
+    expect(o.partial).toBe(true);
+    expect(o.fair).toBeUndefined();
+    expect(o.vig).toBeUndefined();
+    expect(o.fairMethod).toBeUndefined();
+    expect(o.implied!.home).toBeGreaterThan(0);
+  });
+  it('a two-way sport is unchanged (multiplicative)', () => {
+    const o = parseEspnOdds(noDraw, noDraw.sides, NOW, false)!;
+    expect(o.fairMethod).toBe('multiplicative');
+    expect(o.fair!.home + o.fair!.away).toBeCloseTo(1, 12);
+    expect(o.partial).toBeUndefined();
+  });
+  it('the legacy matchup chance follows the same rule', () => {
+    const ids = new Map<string, 'away' | 'home'>();
+    const m = matchupFrom(three, ids, true)!;
+    expect(m.odds!.mlDraw).toBe(300);
+    expect(m.prob!.draw).toBeGreaterThan(0.15);
+    expect(m.prob!.home + m.prob!.away + m.prob!.draw!).toBeCloseTo(1, 9);
+    expect(matchupFrom(noDraw, ids, true)!.prob).toBeUndefined();
+    expect(matchupFrom(noDraw, ids, false)!.prob).toBeDefined();
+  });
+  it('probFromMoneylines: three-way needs the draw, two-way does not', () => {
+    expect(probFromMoneylines(360, -140, undefined, true)).toBeUndefined();
+    expect(probFromMoneylines(360, -140)!.home).toBeGreaterThan(probFromMoneylines(360, -140, 300, true)!.home);
   });
 });

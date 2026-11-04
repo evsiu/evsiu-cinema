@@ -1,0 +1,103 @@
+{
+ "pickcenter": [
+  {
+   "provider": {
+    "id": "100",
+    "name": "DraftKings",
+    "priority": 1
+   },
+   "details": "EVE -140",
+   "overUnder": 2.5,
+   "spread": -0.5,
+   "overOdds": -140,
+   "underOdds": 115,
+   "awayTeamOdds": {
+    "favorite": false,
+    "underdog": true,
+    "moneyLine": 360,
+    "spreadOdds": 110,
+    "favoriteAtOpen": false
+   },
+   "homeTeamOdds": {
+    "favorite": true,
+    "underdog": false,
+    "moneyLine": -140,
+    "spreadOdds": -155,
+    "favoriteAtOpen": true
+   },
+   "moneyline": {
+    "displayName": "Moneyline",
+    "shortDisplayName": "ML",
+    "home": {
+     "close": {
+      "odds": "-140"
+     },
+     "open": {
+      "odds": "-155"
+     }
+    },
+    "away": {
+     "close": {
+      "odds": "+360"
+     },
+     "open": {
+      "odds": "+370"
+     }
+    }
+   },
+   "pointSpread": {
+    "displayName": "Spread",
+    "shortDisplayName": "Spread",
+    "home": {
+     "close": {
+      "line": "-0.5",
+      "odds": "-155"
+     },
+     "open": {
+      "line": "-0.5",
+      "odds": "-170"
+     }
+    },
+    "away": {
+     "close": {
+      "line": "+0.5",
+      "odds": "+110"
+     },
+     "open": {
+      "line": "+0.5",
+      "odds": "+110"
+     }
+    }
+   },
+   "total": {
+    "displayName": "Total",
+    "shortDisplayName": "Total",
+    "over": {
+     "close": {
+      "line": "o2.5",
+      "odds": "-140"
+     },
+     "open": {
+      "line": "o2.5",
+      "odds": "-145"
+     }
+    },
+    "under": {
+     "close": {
+      "line": "u2.5",
+      "odds": "+115"
+     },
+     "open": {
+      "line": "u2.5",
+      "odds": "+105"
+     }
+    }
+   }
+  }
+ ],
+ "sides": {
+  "away": "COV",
+  "home": "EVE"
+ },
+ "note": "trimmed from site.api.espn.com eng.1 summary?event=401879242 on 2026-11-04 (links, logos, team blocks stripped) ; draw price removed"
+}

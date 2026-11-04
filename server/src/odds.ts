@@ -34,7 +34,13 @@ function homeSpread(pick: J, sides: { away: string; home: string }): number | un
   return num(pick.spread); // ESPN's bare field is from the home view
 }
 
-export function parseEspnOdds(j: J, sides: { away: string; home: string }, now: number): GameOdds | undefined {
+/** the draw price (American) of a three-way market: the summary's `drawOdds.moneyLine`, else the scoreboard's `moneyline.draw.close/open.odds` */
+export function drawPrice(pick: J): number | undefined {
+  return num(pick.drawOdds?.moneyLine ?? pick.moneyline?.draw?.close?.odds ?? pick.moneyline?.draw?.current?.odds ?? pick.moneyline?.draw?.open?.odds);
+}
+
+/** `threeWay`: the sport has a draw (soccer). Without a draw price such a market gets raw implied chances and `partial: true`, never a fair line. */
+export function parseEspnOdds(j: J, sides: { away: string; home: string }, now: number, threeWay = false): GameOdds | undefined {
   const pick = arr(j.pickcenter).find((p) => p.awayTeamOdds || p.homeTeamOdds || p.overUnder != null || p.details) ?? arr(j.odds)[0];
   if (!pick) return undefined;
   const out: GameOdds = { asOf: now };
@@ -59,7 +65,7 @@ export function parseEspnOdds(j: J, sides: { away: string; home: string }, now: 
   }
   const mlH = num(hOdds.moneyLine ?? hOdds.current?.moneyLine?.american ?? hOdds.moneyline), mlA = num(aOdds.moneyLine ?? aOdds.current?.moneyLine?.american ?? aOdds.moneyline);
   if (mlH !== undefined && mlA !== undefined) {
-    const f = fromMoneylines(mlH, mlA);
+    const f = fromMoneylines(mlH, mlA, drawPrice(pick), threeWay);
     if (f) Object.assign(out, f);
   }
   // opening line → now, where the feed reports the open (a newer ESPN shape: pointSpread.home.open.line, total.over.open.line)
