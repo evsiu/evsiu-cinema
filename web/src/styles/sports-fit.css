@@ -189,3 +189,9 @@ html.layout-tv body .sx2 :is(.s4-stage-item > em, .sx-t-row > em, .gm-mb-v) { fo
 /* the hub's live-card titles and the app's toasts (a "ready to watch" notice lands on top of a sports page) at the floors */
 html:not(.layout-tv) body :is(.sx2 .card-title, .toast) { font-size: max(14px, .98rem); }
 html.layout-tv body :is(.sx2 .card-title, .toast) { font-size: max(1.4rem, var(--tv-lab)); }
+/* 13.7px (.98rem on a 14px root) and 11.9px (.85rem) slipped under the 14px floor: the audit's tolerance used to hide them */
+html:not(.layout-tv) body :is(.sx2 .oly-tags span, .sx2 .f1h-sub, .f1p .f1h-sub, .f1p .f1-round, .sx2 .f1-round, .f1p .f1-round b, .sx2 .f1-round b) { font-size: max(14px, .98rem); }
+html:not(.layout-tv) body .sx2 .bk-live { font-size: max(14px, .9rem); }
+/* a standings row on a phone (eight columns) has room for the code OR a crest beside it: the fallback badge is already hidden there, a real crest goes the same way (the code never ends in an ellipsis); a featured team's name wraps */
+@media (max-width: 760px) { .sx2 .st-team img.tb { display: none; } }
+.sx2 .s4-feat-name b { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
