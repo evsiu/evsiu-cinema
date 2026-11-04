@@ -34,8 +34,10 @@
 .prepare-steps li.done::before, .prepare-steps li.active::before { background: linear-gradient(90deg, #ffb48a, #ff7a55); box-shadow: 0 0 10px rgba(255,130,90,.6); }
 .prepare-steps li .step-mark { position: relative; z-index: 1; width: 1.5rem; height: 1.5rem; border-radius: 50%; display: grid; place-items: center; background: #1b1c24; box-shadow: inset 0 0 0 2px rgba(255,255,255,.22); transition: all .4s; }
 .prepare-steps li.done .step-mark { background: linear-gradient(135deg, #ff9468, #d6422b); box-shadow: 0 0 16px rgba(255,120,80,.6); color: #fff; }
-.prepare-steps li.active .step-mark { background: #fff3e6; box-shadow: 0 0 0 4px rgba(255,150,100,.35), 0 0 22px rgba(255,170,120,.9); animation: prep-node 1.6s ease-in-out infinite; }
-@keyframes prep-node { 50% { box-shadow: 0 0 0 9px rgba(255,150,100,0), 0 0 30px rgba(255,170,120,.9); } }
+.prepare-steps li.active .step-mark { background: #fff3e6; box-shadow: 0 0 0 4px rgba(255,150,100,.35), 0 0 22px rgba(255,170,120,.9); }
+/* the active node's pulse is a ring (transform + opacity); it used to animate box-shadow */
+.prepare-steps li.active .step-mark::after { content: ''; position: absolute; left: 0; top: 0; width: 100%; height: 100%; border-radius: 50%; background: rgba(255,150,100,.55); opacity: 0; z-index: -1; --ping: 1.8; animation: fx-ping 1.6s var(--fx-ease-out, ease-out) infinite; }
+.prepare-steps li.halted .step-mark::after { display: none; }
 .prepare-steps li .step-label { flex: none; font-size: .82rem; line-height: 1.2; max-width: 7.2em; }
 .prepare-steps li .step-time { font-size: .75rem; }
 
@@ -53,7 +55,7 @@
   .prepare-steps li .step-label { max-width: none; flex: 1; }
   .prepare-actions { justify-content: center; }
 }
-@media (prefers-reduced-motion: reduce) { .prepare-bg .art, .prepare-beam, .prepare-halo, .prepare-poster, .prepare-sheen, .prepare-steps li.active .step-mark { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .prepare-bg .art, .prepare-beam, .prepare-halo, .prepare-poster, .prepare-sheen, .prepare-steps li.active .step-mark::after { animation: none !important; } }
 /* terminal "no release" state: nothing is loading, so nothing pulses, fills or glows */
 .prepare-bar.halted > span { width: 0; animation: none; box-shadow: none; }
 .prepare-steps li.halted { opacity: 1; }

@@ -24,6 +24,7 @@ import '../styles/sports-game.css';
 import '../styles/venue.css';
 import { usePageStateOf } from '../nav/restore';
 import '../styles/sports-fit.css';
+import { Roll } from '../components/Roll';
 
 /**
  * Record a game that has not been played yet: finds the airing in the guide (a programme starting within 45 min of the game whose
@@ -144,7 +145,7 @@ export function GamePage() {
           <b>{s.name}</b>
         </Focusable>
         {s.record && <small>{s.record}</small>}
-        {g.state !== 'pre' && <strong className="gm-score" style={win ? { boxShadow: `0 4px 0 -0px #${c}` } : undefined}>{hide ? '\u00b7' : s.score}</strong>}
+        {g.state !== 'pre' && <strong className="gm-score" style={win ? { boxShadow: `0 4px 0 -0px #${c}` } : undefined}>{hide ? '\u00b7' : <Roll value={s.score ?? ''} />}</strong>}
         <Focusable className="chip sm" onEnter={() => toggle(s)} testId={`follow-${s.teamId}`} selected={on}>
           <Icon name={on ? 'check' : 'plus'} size={14} /> {on ? 'Following' : 'Follow'}
         </Focusable>
@@ -192,9 +193,9 @@ export function GamePage() {
         <LiveRail scope={{ label: `${away.short} @ ${home.short}`, words: [away.name, home.name, nick(away.name), nick(home.name)], broadcasts: g.state === 'in' ? [g.broadcast] : [] }} title="Watch this game" hideWhenEmpty idPrefix="GPT" />
         <div className="gm-tabs-wrap">
           <div className="gx-strip" data-testid="game-strip" aria-label={hide ? `${away.short} at ${home.short}` : `${away.short} ${away.score ?? ''}, ${home.short} ${home.score ?? ''}, ${clockLine}`}>
-            <span className={`gx-t${!hide && away.winner ? ' win' : ''}`} style={{ borderColor: `#${ca}` }}><Badge s={away} size={34} />{away.short}{g.state !== 'pre' && <b>{hide ? '\u00b7' : away.score}</b>}</span>
+            <span className={`gx-t${!hide && away.winner ? ' win' : ''}`} style={{ borderColor: `#${ca}` }}><Badge s={away} size={34} />{away.short}{g.state !== 'pre' && <b>{hide ? '\u00b7' : <Roll value={away.score ?? ''} />}</b>}</span>
             <span className={`gx-mid${g.state === 'in' ? ' live' : ''}`}>{g.state === 'in' ? <i className="gm-pulse" /> : null}{clockLine}</span>
-            <span className={`gx-t r${!hide && home.winner ? ' win' : ''}`} style={{ borderColor: `#${ch}` }}>{g.state !== 'pre' && <b>{hide ? '\u00b7' : home.score}</b>}{home.short}<Badge s={home} size={34} /></span>
+            <span className={`gx-t r${!hide && home.winner ? ' win' : ''}`} style={{ borderColor: `#${ch}` }}>{g.state !== 'pre' && <b>{hide ? '\u00b7' : <Roll value={home.score ?? ''} />}</b>}{home.short}<Badge s={home} size={34} /></span>
           </div>
           {tabs.length > 1 && (
             <FocusSection focusKey="GP-tabs" className="gm-tabs" row testId="gp-tabs">

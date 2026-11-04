@@ -23,6 +23,7 @@ import { startUpdateCheck } from './app/updateCheck';
 import { startDiagnostics } from './app/diag';
 import { detectCaps } from './quality/detect';
 import { applyGlassMode } from './app/glass';
+import { applyFx, loadFxPref } from './app/fx';
 import { applyLayout, glassOverride } from './app/layout';
 import './styles/apple.css';
 import './styles/round8.css';
@@ -42,12 +43,14 @@ import './styles/title-menu.css';
 import './styles/player-glass.css';
 import './styles/play-dock.css';
 import './styles/phone-touch.css';
+import './styles/fx.css';
 import './glass/boot'; // Liquid Glass: per-element lens + rim (Chromium), frost + rim elsewhere; inert on glass-lite
 
 startDiagnostics();
 import('./nav/railWatch').then((m) => m.installRailWatch()).catch(() => undefined);
 initSpatialNav();
 applyLayout();
+applyFx(loadFxPref());
 
 // Samsung Tizen: media/colour keys are only delivered to the app after registration (Back/arrows/Enter are always on).
 type TizenInput = { tvinputdevice?: { registerKey: (k: string) => void } };

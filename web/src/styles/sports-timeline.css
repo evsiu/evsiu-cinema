@@ -2,8 +2,9 @@
 .tl { margin: 0 0 2rem; padding: 0; position: relative; }
 .tl-head { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 1.1rem; padding: 0 var(--gutter); margin-bottom: 0.8rem; }
 .tl-h { margin: 0; font-size: 1.2rem; font-weight: 650; display: flex; align-items: center; gap: 0.55rem; }
-.tl-dot { width: 0.6rem; height: 0.6rem; border-radius: 50%; background: #ff453a; box-shadow: 0 0 0 0 rgba(255, 69, 58, 0.6); animation: tl-pulse 1.8s infinite; }
-@keyframes tl-pulse { 70% { box-shadow: 0 0 0 0.55rem rgba(255, 69, 58, 0); } 100% { box-shadow: 0 0 0 0 rgba(255, 69, 58, 0); } }
+.tl-dot { width: 0.6rem; height: 0.6rem; border-radius: 50%; background: #ff453a; position: relative; }
+/* the LIVE ping is a ring that scales and fades (transform + opacity), not a growing box-shadow */
+.tl-dot::after { content: ''; position: absolute; left: 0; top: 0; width: 100%; height: 100%; border-radius: 50%; background: #ff453a; opacity: 0; animation: fx-ping 1.8s var(--fx-ease-out, ease-out) infinite; }
 .tl-sum { font-size: 0.85rem; opacity: 0.65; }
 .tl-jumps { margin-left: auto; display: inline-flex; gap: 0.3rem; padding: 0.22rem; border-radius: 999px; background: rgba(255, 255, 255, 0.07); }
 .tl-jump { border: 0; background: transparent; color: inherit; font: inherit; font-size: 0.82rem; padding: 0.38rem 0.85rem; border-radius: 999px; cursor: pointer; opacity: 0.72; display: inline-flex; gap: 0.35rem; align-items: center; transition: background 0.18s, opacity 0.18s; }
@@ -75,7 +76,7 @@ html.layout-tv .tl-tile { width: 21rem; }
 html.layout-tv .tl-tile.k-live { width: 25rem; }
 html.layout-tv .tl-h { font-size: 1.6rem; }
 html.layout-tv .tl-rail { scroll-snap-type: none; }
-html.layout-tv .tl-dot { animation: none; }
+html.layout-tv .tl-dot::after { animation: none; }
 @media (prefers-reduced-motion: reduce) { .tl-dot { animation: none; } .tl-tile { transition: none; } }
 
 /* slide buttons (SlideRow): sit on the row's vertical middle, show on hover / pointer devices, hidden on touch and TV (swipe and focus already move the row) */

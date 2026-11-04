@@ -19,6 +19,7 @@ import '../styles/league.css'; // before sports4.css so the redesign always has 
 import '../styles/sports4.css';
 import '../styles/sports-v2.css';
 import '../styles/sports-fit.css'; // the redesign layer: tokens, glass tiers, safe zone, score card B
+import { Roll } from '../components/Roll';
 
 export const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const addDays = (n: number) => {
@@ -69,7 +70,7 @@ function SideRow({ s, hide, state, followed }: { s: SportSide; hide: boolean; st
         {followed && <Icon name="check" size={13} className="sg-follow" />}
         {s.record && <small className="sg-rec">{s.record}</small>}
       </span>
-      {state !== 'pre' && (s.sets?.length ? <span className="sg-score sets">{hide ? '·' : s.sets.join(' ')}</span> : <span className="sg-score">{hide ? '·' : s.score ?? ''}</span>)}
+      {state !== 'pre' && (s.sets?.length ? <span className="sg-score sets">{hide ? '·' : s.sets.join(' ')}</span> : <span className="sg-score">{hide ? '·' : <Roll value={s.score ?? ''} />}</span>)}
     </div>
   );
 }

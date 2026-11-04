@@ -1,0 +1,121 @@
+/* fx.css: motion tokens + the small CSS-only motion kit (batch 2). Rules, in order of importance:
+   1. Animate transform and opacity only (a compositor job). stroke-dashoffset is allowed ONLY for one-shot draw-ins (tests/unit/fx-kit.test.ts).
+   2. Every loop is gated by html[data-fx] (app/fx.ts: full | lite | off). Lite keeps one-shots + the LIVE ping; Off keeps nothing longer than a fade.
+   3. TV (layout-tv / glass-lite): focus is ring + lift only. No decorative infinite animation (tv.css); nothing here wraps a <video>.
+   4. Chromium 85 safe: no aspect-ratio, inset, :is(), :has(), container queries. */
+:root {
+  --fx-ease-out: cubic-bezier(.22, 1, .36, 1);     /* arriving, focus lift */
+  --fx-ease-in: cubic-bezier(.64, 0, .78, 0);      /* leaving */
+  --fx-ease-io: cubic-bezier(.65, 0, .35, 1);      /* ambient loops, sweeps */
+  --fx-ease-pop: cubic-bezier(.34, 1.56, .64, 1);  /* confirm / favourite (overshoot) */
+  --fx-d-instant: 90ms;
+  --fx-d-fast: 160ms;
+  --fx-d-base: 260ms;
+  --fx-d-slow: 420ms;
+  --fx-d-hero: 700ms;
+  --fx-stagger: 40ms;
+  --fx-accent: #db8675;
+  --fx-live: #ff453a;
+  --fx-ok: #9da073;
+}
+html.layout-tv, html.native-tv { --fx-d-base: 200ms; --fx-d-slow: 320ms; --fx-d-hero: 480ms; --fx-stagger: 24ms; }
+
+/* ---- Effects: Off (and an Auto that resolved to Off) = no loops, no one-shot longer than a fade ---- */
+html[data-fx="off"] *, html[data-fx="off"] *::before, html[data-fx="off"] *::after {
+  animation-duration: .001ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
+  transition-duration: .001ms !important; transition-delay: 0s !important; scroll-behavior: auto !important;
+}
+/* before the tier is known (first paint) the system setting still counts */
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-fx]) *, html:not([data-fx]) *::before, html:not([data-fx]) *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
+}
+/* Lite: the same list tv.css silences on glass-lite, now also for a person who picks Lite on a fast device */
+html[data-fx="lite"] .amb-1, html[data-fx="lite"] .amb-2, html[data-fx="lite"] .amb-3,
+html[data-fx="lite"] .profiles-page::before, html[data-fx="lite"] .profiles-page::after,
+html[data-fx="lite"] .prepare-bg .art, html[data-fx="lite"] .prepare-beam, html[data-fx="lite"] .prepare-halo, html[data-fx="lite"] .prepare-poster, html[data-fx="lite"] .prepare-sheen,
+html[data-fx="lite"] .lg-hero, html[data-fx="lite"] .sg-card.k-in, html[data-fx="lite"] .sx-hero.k-in::before, html[data-fx="lite"] .sk::after,
+html[data-fx="lite"] .fx-breathe, html[data-fx="lite"] .bm-sparkle .bp-motif, html[data-fx="lite"] .bm-stars .bp-motif, html[data-fx="lite"] .seasonal-backdrop .mote,
+html[data-fx="lite"] .fx-loop { animation: none !important; will-change: auto !important; }
+html[data-fx="lite"] .sk { background: rgba(255, 255, 255, .08); }
+html[data-fx="lite"] .sk::after, html[data-fx="lite"] .fx-skel::after { display: none; }
+
+/* ---- shimmer skeleton: a sheen layer slid with transform (compositor), not background-position (repaint) ---- */
+.fx-skel { position: relative; overflow: hidden; background: rgba(255, 255, 255, .06); border-radius: 12px; }
+.fx-skel::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 60%; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .12), transparent); transform: translateX(-100%); animation: fx-sk 1.5s var(--fx-ease-io) infinite; }
+@keyframes fx-sk { to { transform: translateX(280%); } }
+html.glass-lite .fx-skel::after { display: none; }
+/* a thin progress sliver at the top of a loading page (appears after 250 ms so quick loads never flash it) */
+.fx-sliver { position: fixed; left: 0; top: 0; width: 100%; height: 3px; z-index: 60; overflow: hidden; pointer-events: none; opacity: 0; animation: fx-fade-in var(--fx-d-base) 250ms forwards; }
+.fx-sliver::after { content: ""; position: absolute; left: 0; top: 0; width: 40%; height: 100%; background: var(--fx-accent); border-radius: 3px; animation: fx-sliver 1.2s var(--fx-ease-io) infinite; }
+@keyframes fx-sliver { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+@keyframes fx-fade-in { to { opacity: 1; } }
+
+/* ---- LIVE ping: a ring that scales and fades (was a growing box-shadow) ---- */
+.fx-live { position: relative; display: inline-block; width: .6em; height: .6em; border-radius: 50%; background: var(--fx-live); }
+.fx-live::after { content: ""; position: absolute; left: 0; top: 0; width: 100%; height: 100%; border-radius: 50%; background: var(--fx-live); opacity: 0; animation: fx-ping 1.8s var(--fx-ease-out) infinite; }
+@keyframes fx-ping { from { transform: scale(1); opacity: .7; } to { transform: scale(var(--ping, 3.2)); opacity: 0; } }
+
+/* ---- press feedback: a small, fast squeeze (pointer / touch). TV has no pointer, the focus lift is its feedback ---- */
+html[data-fx="full"] .btn:active, html[data-fx="full"] .chip:active, html[data-fx="full"] .icon-btn:active, html[data-fx="full"] .fx-press:active { transform: scale(.96); transition-duration: var(--fx-d-instant); }
+
+/* ---- staggered entrance (one-shot; Lite and Off: none). Put .fx-rise on a list/grid; its children rise in turn ---- */
+html[data-fx="full"] .fx-rise > * { opacity: 0; animation: fx-rs var(--fx-d-slow) var(--fx-ease-out) forwards; animation-delay: calc(var(--i, 0) * var(--fx-stagger)); }
+html[data-fx="full"] .fx-rise > *:nth-child(1) { --i: 0; } html[data-fx="full"] .fx-rise > *:nth-child(2) { --i: 1; } html[data-fx="full"] .fx-rise > *:nth-child(3) { --i: 2; }
+html[data-fx="full"] .fx-rise > *:nth-child(4) { --i: 3; } html[data-fx="full"] .fx-rise > *:nth-child(5) { --i: 4; } html[data-fx="full"] .fx-rise > *:nth-child(6) { --i: 5; }
+html[data-fx="full"] .fx-rise > *:nth-child(7) { --i: 6; } html[data-fx="full"] .fx-rise > *:nth-child(8) { --i: 7; } html[data-fx="full"] .fx-rise > *:nth-child(n+9) { --i: 8; }
+@keyframes fx-rs { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+
+/* ---- page enter: the existing page-in / page-push keyframes, timed from the tokens; Lite is a bare fade ---- */
+html[data-fx="lite"] .page { animation-duration: var(--fx-d-fast); }
+
+/* ---- focus: ring + lift everywhere, and ONE sheen sweep per focus on desktop Full (never on TV, never a loop) ---- */
+html[data-fx="lite"] .fx-sheen, html[data-fx="off"] .fx-sheen, html.layout-tv .fx-sheen, html.native-tv .fx-sheen { display: none; }
+
+/* ---- icon micro-animations: Icon sets data-ic; state comes from the parent (hover / focus / aria-pressed / .is-on).
+        One-shots run on Full and Lite; the looping ones (download, cast) are Full only and never on a TV ---- */
+svg[data-ic] { transform-box: fill-box; transform-origin: 50% 50%; }
+@keyframes fx-pop { 0% { transform: scale(.7); } 45% { transform: scale(1.28); } 100% { transform: scale(1); } }
+@keyframes fx-ring { 0%, 100% { transform: rotate(0); } 15% { transform: rotate(16deg); } 30% { transform: rotate(-14deg); } 45% { transform: rotate(9deg); } 60% { transform: rotate(-6deg); } 75% { transform: rotate(3deg); } }
+@keyframes fx-nudge { 0% { transform: translateX(0); } 50% { transform: translateX(3px) scale(1.12); } 100% { transform: translateX(0); } }
+@keyframes fx-dl { 0% { transform: translateY(-3px); } 55% { transform: translateY(3px); } 100% { transform: translateY(0); } }
+@keyframes fx-scan { 50% { transform: translate(2px, 2px) scale(1.1); } }
+@keyframes fx-wave { 40% { transform: scale(1.15); } 100% { transform: scale(1); } }
+@keyframes fx-draw-in { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+html:not([data-fx="off"]) :focus > svg[data-ic="play"], html:not([data-fx="off"]) :hover > svg[data-ic="play"] { animation: fx-nudge 420ms var(--fx-ease-out) 1; }
+html:not([data-fx="off"]) :focus > svg[data-ic="bell"], html:not([data-fx="off"]) :hover > svg[data-ic="bell"] { transform-origin: 50% 12%; animation: fx-ring 900ms ease-in-out 1; }
+html:not([data-fx="off"]) :focus > svg[data-ic="search"], html:not([data-fx="off"]) :hover > svg[data-ic="search"] { animation: fx-scan 700ms var(--fx-ease-io) 1; }
+html:not([data-fx="off"]) :focus > svg[data-ic="airplay"], html:not([data-fx="off"]) :hover > svg[data-ic="airplay"] { animation: fx-wave 600ms var(--fx-ease-out) 1; }
+html:not([data-fx="off"]) :focus > svg[data-ic="download"], html:not([data-fx="off"]) :hover > svg[data-ic="download"] { animation: fx-dl 600ms var(--fx-ease-out) 1; }
+html[data-fx="full"]:not(.layout-tv):not(.native-tv):not(.glass-lite) .fx-busy > svg[data-ic="download"] { animation: fx-dl 1.2s var(--fx-ease-io) infinite; }
+/* favourite / rating heart: fills and pops when it turns on */
+[aria-pressed="true"] > svg[data-ic="love"], [aria-pressed="true"] > svg[data-ic="heart"], .is-on > svg[data-ic="love"], .is-on > svg[data-ic="heart"] { fill: var(--fx-accent); stroke: var(--fx-accent); }
+html:not([data-fx="off"]) [aria-pressed="true"] > svg[data-ic="love"], html:not([data-fx="off"]) .is-on > svg[data-ic="love"],
+html:not([data-fx="off"]) [aria-pressed="true"] > svg[data-ic="heart"], html:not([data-fx="off"]) .is-on > svg[data-ic="heart"] { animation: fx-pop 480ms var(--fx-ease-pop) 1; }
+/* a tick draws itself in when it appears (pathLength is 1 on the check glyph) */
+html:not([data-fx="off"]) svg[data-ic="check"] path { stroke-dasharray: 1; stroke-dashoffset: 0; animation: fx-draw-in 340ms var(--fx-ease-out) 1 both; }
+
+/* ---- number digit-roll (components/Roll.tsx): a digit that changes rises into place (transform + opacity). The text stays real text
+        (copy, find, screen readers, spoiler checks); Lite is a shorter fade-rise, Off is the value at once ---- */
+.fx-roll { font-variant-numeric: tabular-nums; }
+.fx-d-in { display: inline-block; animation: fx-d-in 520ms var(--fx-ease-out) 1 both; }
+@keyframes fx-d-in { from { opacity: 0; transform: translateY(.45em); } to { opacity: 1; transform: none; } }
+html[data-fx="lite"] .fx-d-in { animation-duration: var(--fx-d-fast); }
+.fx-flash { display: inline-block; animation: fx-flash 900ms var(--fx-ease-out) 1; }
+@keyframes fx-flash { 0% { transform: scale(1.18); } 100% { transform: scale(1); } }
+
+/* ---- art wash behind hero art: two soft blobs of the artwork's own colour, painted once (static; allowed on TV) ---- */
+.fx-wash { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0;
+  background: radial-gradient(60% 70% at 18% 20%, rgba(var(--wash, 161, 41, 21), .38), transparent 70%), radial-gradient(50% 60% at 88% 90%, rgba(var(--wash, 161, 41, 21), .22), transparent 70%);
+  opacity: 0; transition: opacity var(--fx-d-hero) var(--fx-ease-out); }
+.fx-wash.on { opacity: 1; }
+html.glass-lite .fx-wash, html[data-fx="lite"] .fx-wash { transition: none; }
+
+/* ---- shared empty / error / loading scenes (components/ui.tsx). Own art: a soft disc, a glyph, one slow float ---- */
+.state-mark { position: relative; }
+.state-scene { display: block; width: 7.5rem; height: 7.5rem; margin: 0 auto 1rem; position: relative; }
+.state-scene svg { width: 100%; height: 100%; display: block; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.state-scene::before { content: ""; position: absolute; left: 8%; top: 8%; width: 84%; height: 84%; border-radius: 50%; background: radial-gradient(circle at 35% 30%, rgba(219, 134, 117, .32), rgba(219, 134, 117, .06) 70%); }
+.state-scene svg { position: relative; opacity: .9; }
+html[data-fx="full"]:not(.layout-tv):not(.native-tv):not(.glass-lite) .state-scene svg { animation: fx-float 6s ease-in-out infinite; }
+@keyframes fx-float { 50% { transform: translateY(-6px); } }
+.state-loading { display: flex; flex-direction: column; align-items: center; gap: .9rem; padding: 4rem 0; }

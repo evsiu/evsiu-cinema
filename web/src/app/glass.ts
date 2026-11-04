@@ -1,7 +1,7 @@
 // "Glass lite": live backdrop-filter blur is one of the most expensive things a TV GPU can do. Lite mode swaps it for a
 // translucent fill + specular border (and pre-blurred artwork where blur is part of the look). Auto-selected on Tizen,
 // low-end devices, or when the measured frame time exceeds 20 ms; Settings can force either mode.
-function lowEndDevice(): boolean {
+export function lowEndDevice(): boolean {
   const n = navigator as Navigator & { deviceMemory?: number };
   // a TV layout (Fire TV stick at 4K, Tizen, webOS) never gets live backdrop blur in auto mode: one blurred layer at 3840x2160 costs more than the stick can spare
   return document.documentElement.classList.contains('layout-tv') || /Tizen|Web0S|SMART-TV|AFT\w|evsiuCinemaTV/i.test(navigator.userAgent) || (n.hardwareConcurrency ?? 8) <= 4 || (n.deviceMemory ?? 8) <= 2;
@@ -28,6 +28,11 @@ export function applyGlassMode(mode: 'auto' | 'full' | 'lite'): void {
   const set = (lite: boolean) => {
     html.classList.toggle('glass-lite', lite);
     html.dataset.glass = lite ? 'lite' : 'full';
+    try {
+      window.dispatchEvent(new Event('evsiu-glass')); // Effects (Auto) follows
+    } catch {
+      /* no window */
+    }
   };
   if (mode !== 'auto') return set(mode === 'lite');
   set(lowEndDevice());

@@ -75,7 +75,7 @@ html.glass-lite .prepare-sheen,
 html.glass-lite .lg-hero,
 html.glass-lite .sg-card.k-in,
 html.glass-lite .sx-hero.k-in::before,
-html.glass-lite .sk,
+html.glass-lite .sk::after,
 html.glass-lite .fx-breathe,
 html.glass-lite .bm-sparkle .bp-motif,
 html.glass-lite .bm-stars .bp-motif,
@@ -84,6 +84,7 @@ html.glass-lite .seasonal-backdrop .mote {
   will-change: auto !important;
 }
 html.glass-lite .sk { background: rgba(255, 255, 255, 0.08); }
+html.glass-lite .sk::after { display: none; }
 /* big blurs are re-rasterised whenever anything under them changes */
 html.glass-lite .prepare-halo { filter: none; opacity: 0.5; }
 
