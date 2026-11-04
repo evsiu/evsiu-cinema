@@ -128,3 +128,4 @@ html:not(.layout-tv) body .sx2 :is(.gx-t, .f1-tname, .f1-name, .f1-pos, .f1-pts,
 html.layout-tv body .sx2 :is(.f1-name, .f1-slot > span) { font-size: max(1.4rem, var(--tv-lab)); }
 /* a table of a name and three or four figures (rankings) keeps its figures near the names on a wide screen */
 @media (min-width: 1101px) { .sx2 .st-cols.few { max-width: 66rem; } }
+@media (max-width: 380px) { html .f1p .f1-row { grid-template-columns: 1.6rem minmax(0, 1fr) 5.6rem 2.4rem; } .f1p .f1-row .f1-name { white-space: normal; } }
