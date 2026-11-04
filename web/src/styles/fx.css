@@ -22,12 +22,12 @@ html.layout-tv, html.native-tv { --fx-d-base: 200ms; --fx-d-slow: 320ms; --fx-d-
 
 /* ---- Effects: Off (and an Auto that resolved to Off) = no loops, no one-shot longer than a fade ---- */
 html[data-fx="off"] *, html[data-fx="off"] *::before, html[data-fx="off"] *::after {
-  animation-duration: .001ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
-  transition-duration: .001ms !important; transition-delay: 0s !important; scroll-behavior: auto !important;
+  animation-duration: 0s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
+  transition-duration: 0s !important; transition-delay: 0s !important; scroll-behavior: auto !important;
 }
 /* before the tier is known (first paint) the system setting still counts */
 @media (prefers-reduced-motion: reduce) {
-  html:not([data-fx]) *, html:not([data-fx]) *::before, html:not([data-fx]) *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
+  html:not([data-fx]) *, html:not([data-fx]) *::before, html:not([data-fx]) *::after { animation-duration: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0s !important; }
 }
 /* Lite: the same list tv.css silences on glass-lite, now also for a person who picks Lite on a fast device */
 html[data-fx="lite"] .amb-1, html[data-fx="lite"] .amb-2, html[data-fx="lite"] .amb-3,
@@ -96,7 +96,7 @@ html:not([data-fx="off"]) svg[data-ic="check"] path { stroke-dasharray: 1; strok
 
 /* ---- number digit-roll (components/Roll.tsx): a digit that changes rises into place (transform + opacity). The text stays real text
         (copy, find, screen readers, spoiler checks); Lite is a shorter fade-rise, Off is the value at once ---- */
-.fx-roll { font-variant-numeric: tabular-nums; }
+.fx-roll { display: inline-block; font-variant-numeric: tabular-nums; }
 .fx-d-in { display: inline-block; animation: fx-d-in 520ms var(--fx-ease-out) 1 both; }
 @keyframes fx-d-in { from { opacity: 0; transform: translateY(.45em); } to { opacity: 1; transform: none; } }
 html[data-fx="lite"] .fx-d-in { animation-duration: var(--fx-d-fast); }
@@ -135,3 +135,9 @@ html.layout-tv .dl-empty p, html.layout-tv .search-none .state-body, html.layout
   html:not(.layout-tv) .error-note.compact { margin-top: 3.8rem; }
   html:not(.layout-tv) .f1h { padding-top: calc(env(safe-area-inset-top, 0px) + 4.2rem); }
 }
+
+/* ---- Live guide on a TV: the subtitle is one line (it wrapped under the top bar), the detail tooltip never covers guide cells ---- */
+html.layout-tv .live-head .page-sub { max-width: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- title page on a TV: the "Leaves the NAS" note meets the 22 px floor; the wash sits under the scrims ---- */
+html.layout-tv .title-page .leaving { font-size: 1.375rem; }

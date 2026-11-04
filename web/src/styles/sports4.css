@@ -399,7 +399,7 @@ html.layout-tv .s4-stage-item { min-height: 5rem; grid-template-columns: 4.4rem 
 html.layout-tv .s4-stage-lg { font-size: 1.05rem; height: 3rem; }
 html.layout-tv .s4-stage-t b { font-size: 1.35rem; }
 html.layout-tv .s4-stage-t small { font-size: 1.1rem; }
-html.layout-tv .s4-stage-item em { font-size: 1.35rem; }
+html.layout-tv .s4-stage-item em { font-size: 1.75rem; } /* a score is data: 28 px floor */
 html.layout-tv .s4-stage-title { font-size: 2.1rem; }
 html.layout-tv .s4-stage-side b { font-size: 1.5rem; }
 html.layout-tv .s4-stage-side strong { font-size: 3.4rem; }
