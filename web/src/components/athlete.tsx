@@ -1,6 +1,7 @@
 // Shared pieces of the player and team pages (sports redesign): team-colour helpers, the count-up number, the pop-out cutout,
 // the radar chart and the mirrored comparison bars. Everything is plain SVG / CSS (transform + opacity animations only, so it
 // stays cheap on the Fire TV WebView) and every animation is switched off for prefers-reduced-motion in athlete.css.
+import { usePortrait } from './portrait';
 import { useEffect, useState } from 'react';
 import { initialsOf } from '../../../shared/sports-ui';
 
@@ -50,12 +51,13 @@ export const heroVars = (color?: string, alt?: string): React.CSSProperties => {
 };
 
 /** ESPN's "full" headshots are transparent PNGs of the player alone: those stand up out of the card instead of sitting in a circle */
-export const isCutout = (src?: string): boolean => !!src && (/espncdn\.com\/.*\/players\/full\//.test(src) || /\/silhouette\.png$/.test(src));
+export const isCutout = (src?: string): boolean => !!src && (/espncdn\.com\/.*\/players\/full\//.test(src) || /\/silhouette\.png$/.test(src) || /\/api\/img\/portrait\/[^?]+\?[^#]*kind=cutout/.test(src));
 export const initials = initialsOf;
 
 /** the player's picture: a pop-out cutout (transparent PNG), else a headshot in a circle, else initials */
-export function Face({ src, name, height, className = '' }: { src?: string; name: string; height: number; className?: string }) {
+export function Face({ src: raw, name, height, className = '' }: { src?: string; name: string; height: number; className?: string }) {
   const [bad, setBad] = useState(false);
+  const src = usePortrait(raw, height * 0.8);
   if (src && !bad && isCutout(src)) return <img className={`ap-cutout ${className}`} src={src} height={height} alt={name} decoding="async" onError={() => setBad(true)} />;
   if (src && !bad) return <img className={`ap-circle ${className}`} src={src} width={height * 0.62} height={height * 0.62} alt={name} loading="lazy" onError={() => setBad(true)} />;
   // no picture (or a miss, or a kids profile): a silhouette in the team colour with the initials, same size as a photo so nothing shifts

@@ -14,6 +14,7 @@ import { LoginGuard, Signer, TokenStore, loadSecret, signImageUrls, viaTunnel } 
 import type { Config } from './config';
 import { RecStills } from './recstills';
 import { LiveThumbs, parseKind } from './livethumb';
+import { Portraits, proxyHeadshots, registerPortraitRoute } from './portraits';
 import { annotateBlurhash, ImageCache, imageSelfTest, pickFormat, type ImageSelfTest } from './images';
 import { resolveClientClass, type ClientClass } from '../../shared/quality/caps';
 import { ThroughputEstimator } from '../../shared/quality/smartstart';
@@ -529,6 +530,13 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   // Sports hub: scoreboards, standings and headlines (server/src/espn.ts, in-memory cache only); kids profiles get nothing
   const espn = new EspnSports(new SwrCache(), egress);
   const sportsOk = (req: FastifyRequest) => !session(req).profile.isKids;
+  // athlete portraits: the browser never calls a photo CDN. Sports responses carry signed /api/img/portrait URLs (adult profiles only: a kids profile
+  // gets no sports data and so no portrait URL); the route validates, resizes, caches and answers a miss with a 404 the page turns into its silhouette.
+  // SPORTS_PORTRAITS=off keeps the old behaviour (the feed's own URLs) and makes the route answer 404.
+  const portraitsOn = () => process.env.SPORTS_PORTRAITS !== 'off';
+  const portraits = new Portraits({ dir: join(cfg.cacheDir, 'portraits'), fetchImpl: egress, log: (l) => app.log.warn(l) });
+  registerPortraitRoute(app, portraits, signer, portraitsOn);
+  const px = <T,>(league: string, data: T): T => (portraitsOn() ? proxyHeadshots(data, league, signer) : data);
   // which live game the playing channel is airing (play-location overlay): strict, unique matches only (shared/venue-link.ts)
   catalog.liveGameLink = (info) => linkLiveGame({ id: info.channelId, name: info.name, programs: [info.now].filter((p): p is NonNullable<typeof p> => !!p), now: info.now }, (l) => espn.scoreboard(l));
   app.get<{ Querystring: { league?: string; date?: string } }>(API.sportsScoreboard, async (req) => {
@@ -555,19 +563,19 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const l = String(req.query.league ?? '');
     if (!leagueById(l) || !/^\d{3,14}$/.test(String(req.query.id ?? ''))) throw new HttpError(400, 'Unknown game');
     if (!sportsOk(req)) throw new HttpError(403, 'Not available on this profile');
-    return espn.game(l, String(req.query.id)).catch(() => { throw new HttpError(502, 'This game is unavailable right now'); });
+    return espn.game(l, String(req.query.id)).then((d) => px(l, d)).catch(() => { throw new HttpError(502, 'This game is unavailable right now'); });
   });
   app.get<{ Querystring: { league?: string; id?: string } }>(API.sportsTeam, async (req) => {
     const l = String(req.query.league ?? '');
     if (!leagueById(l) || !/^[a-z0-9-]{1,12}$/i.test(String(req.query.id ?? ''))) throw new HttpError(400, 'Unknown team');
     if (!sportsOk(req)) throw new HttpError(403, 'Not available on this profile');
-    return espn.team(l, String(req.query.id)).catch(() => { throw new HttpError(502, 'This team is unavailable right now'); });
+    return espn.team(l, String(req.query.id)).then((d) => px(l, d)).catch(() => { throw new HttpError(502, 'This team is unavailable right now'); });
   });
   app.get<{ Querystring: { league?: string; id?: string } }>(API.sportsPlayer, async (req) => {
     const l = String(req.query.league ?? '');
     if (!leagueById(l) || !/^\d{1,12}$/.test(String(req.query.id ?? ''))) throw new HttpError(400, 'Unknown player');
     if (!sportsOk(req)) throw new HttpError(403, 'Not available on this profile');
-    return espn.player(l, String(req.query.id)).catch(() => { throw new HttpError(502, 'This player is unavailable right now'); });
+    return espn.player(l, String(req.query.id)).then((d) => px(l, d)).catch(() => { throw new HttpError(502, 'This player is unavailable right now'); });
   });
   // your own ads: mp4s dropped in the ads folder (default <cache>/ads), served to signed-in sessions with Range support
   const adsDir = process.env.ADS_DIR || join(cfg.cacheDir, 'ads');
@@ -597,7 +605,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.get<{ Querystring: { league?: string } }>(API.sportsLeaders, async (req) => {
     const l = String(req.query.league ?? '');
     if (!leagueById(l)) throw new HttpError(400, 'Unknown league');
-    return sportsOk(req) ? espn.leaders(l).catch(() => ({ league: l, boards: [] })) : { league: l, boards: [] };
+    return sportsOk(req) ? espn.leaders(l).then((d) => px(l, d)).catch(() => ({ league: l, boards: [] })) : { league: l, boards: [] };
   });
   app.get<{ Querystring: { league?: string } }>(API.sportsNews, async (req) => {
     const l = String(req.query.league ?? '');

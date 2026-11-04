@@ -3,6 +3,7 @@
 // leak the result while scores are hidden); nothing here decides what to hide.
 // TV WebView (Chromium 85) rules: no aspect-ratio / :has / color-mix / container queries; colours are computed here as rgba().
 import { useEffect, useState } from 'react';
+import { usePortrait } from '../components/portrait';
 import { useNavigate } from 'react-router-dom';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { Badge } from './sportsHub';
@@ -115,6 +116,7 @@ export function MirrorBars({ d, limit, id = 'teamstats' }: { d: GameDetail; limi
 function Cutout({ p, color, label, sport, leagueId }: { p: Performer; color: string; label: string; sport?: string; leagueId: string }) {
   const nav = useNavigate();
   const [bad, setBad] = useState(false);
+  const shot = usePortrait(p.headshot, 200, 'cutout');
   const init = p.name.split(' ').map((w) => w[0]).slice(0, 2).join('');
   return (
     <Focusable as="div" className="gm-pf" style={{ background: `linear-gradient(120deg, ${rgba(color, 0.9)} 0%, ${rgba(color, 0.38)} 62%, rgba(255,255,255,.05) 100%)` }} onEnter={() => p.athleteId && nav(playerPath(leagueId, p.athleteId))} testId={`perf-${p.athleteId ?? p.name}`} label={`${p.name}, ${label}: ${p.line}. Player page`}>
@@ -123,7 +125,7 @@ function Cutout({ p, color, label, sport, leagueId }: { p: Performer; color: str
         <b>{p.short ?? p.name}</b>
         <span className="gm-pf-line">{p.line}</span>
       </div>
-      {p.headshot && !bad ? <img className="gm-pf-img" src={p.headshot} alt="" loading="lazy" decoding="async" onError={() => setBad(true)} /> : <span className="gm-pf-ph" aria-hidden="true">{init}</span>}
+      {shot && !bad ? <img className="gm-pf-img" src={shot} alt="" loading="lazy" decoding="async" onError={() => setBad(true)} /> : <span className="gm-pf-ph" aria-hidden="true">{init}</span>}
     </Focusable>
   );
 }

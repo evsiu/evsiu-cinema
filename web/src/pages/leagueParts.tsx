@@ -3,6 +3,7 @@
 import { memo, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
+import { usePortrait } from '../components/portrait';
 import { ChannelLogo, logoMetaOf } from '../components/ChannelLogo';
 import { SlideRow } from '../components/SlideRow';
 import { proc } from '../art/procedural';
@@ -16,8 +17,9 @@ import { addDays, Badge, StateText } from './sportsHub';
 
 const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
 
-export function Face({ src, name, size = 56 }: { src?: string; name: string; size?: number }) {
+export function Face({ src: raw, name, size = 56 }: { src?: string; name: string; size?: number }) {
   const [bad, setBad] = useState(false);
+  const src = usePortrait(raw, size, size <= 64 ? 'crest' : 'cutout');
   return !src || bad ? (
     <span className="lg-face ph" style={{ width: size, height: size, fontSize: size * 0.34 }} aria-hidden="true">{initials(name)}</span>
   ) : (

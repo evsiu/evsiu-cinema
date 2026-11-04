@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
+import { isPortraitUrl, usePortrait } from '../components/portrait';
 import { Icon } from '../components/Icon';
 import { LiveRail } from '../components/SportsTimeline';
 import { ErrorNote, Spinner } from '../components/ui';
@@ -97,10 +98,12 @@ function NextGame({ p, onOpen }: { p: PP; onOpen: (id: string) => void }) {
 /** a 4:5 portrait of the player cropped to the upper body, for the Bio tab; a team-colour silhouette with initials when there is no picture */
 function BioCrop({ p }: { p: PP }) {
   const [bad, setBad] = useState(false);
-  const src = p.headshot && !bad ? p.headshot : undefined;
-  const cut = isCutout(src);
+  const portrait = usePortrait(p.headshot, 340, 'bio');
+  const src = portrait && !bad ? portrait : undefined;
+  const cut = false; // the bio kind is already cropped to 4:5 by the BFF; an unproxied transparent cutout is still drawn oversize
+  const rawCut = !isPortraitUrl(src) && isCutout(src);
   return (
-    <div className={`pp-biocrop${cut ? ' cut' : ''}`} data-testid="pp-biocrop" style={heroVars(p.team?.color, p.team?.alt)}>
+    <div className={`pp-biocrop${cut || rawCut ? ' cut' : ''}`} data-testid="pp-biocrop" style={heroVars(p.team?.color, p.team?.alt)}>
       {src
         ? <img src={src} alt={p.name} loading="lazy" decoding="async" onError={() => setBad(true)} />
         : <span className="pp-biocrop-ph" role="img" aria-label={p.name}><b>{initialsOf(p.name)}</b></span>}
