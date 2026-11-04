@@ -1,0 +1,33 @@
+{
+ "model": "xg_nhl_v1",
+ "features": [
+  "log_dist",
+  "angle",
+  "pp",
+  "sh",
+  "rebound",
+  "wrist",
+  "snap",
+  "slap",
+  "backhand",
+  "tip-in",
+  "deflected",
+  "wrap-around"
+ ],
+ "coef": [
+  -1.2369305805199402,
+  -0.18560214915769882,
+  0.28290657403703556,
+  0.3658606273693809,
+  -0.3113630332959107,
+  0.31287701168770693,
+  0.8010395864648568,
+  0.6813810847324324,
+  -0.09685171925173065,
+  -0.3589929312123323,
+  -0.174147490104916,
+  -1.4078701421112694
+ ],
+ "intercept": 0.8784695506604443,
+ "note": "api-web coords in feet, goal at x=+-89; attack dir from homeTeamDefendingSide; angle=atan2(6*dx,dx^2+dy^2-9) mod pi; shots = SOG+missed+goal, empty net and shootout excluded; blocked shots excluded (no location of origin guarantee)"
+}

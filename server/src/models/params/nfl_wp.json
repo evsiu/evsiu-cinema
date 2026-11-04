@@ -1,0 +1,29 @@
+{
+ "model": "nfl_wp_v1",
+ "features": [
+  "diff_time_ratio",
+  "spread_time",
+  "ydl_x_remaining",
+  "ydl",
+  "down1",
+  "down2",
+  "down3",
+  "log_ydstogo",
+  "timeout_diff",
+  "elapsed"
+ ],
+ "coef": [
+  0.011807374992789506,
+  0.28231353676100424,
+  -1.9741224954761059,
+  2.0045234100227254,
+  0.4060210787148449,
+  0.3136379289728764,
+  0.19662757218005888,
+  -0.07488340244020315,
+  0.019124169289216498,
+  -0.24906395850970384
+ ],
+ "intercept": -0.26289683343115505,
+ "note": "posteam win prob; spread = posteam view (positive favoured); ex=exp(-4*elapsed_share)"
+}

@@ -1,0 +1,24 @@
+{
+ "model": "xg_soccer_v1",
+ "features": [
+  "log_dist",
+  "angle",
+  "head",
+  "free_kick",
+  "corner",
+  "counter",
+  "logdist_x_head"
+ ],
+ "coef": [
+  -1.9028752300129794,
+  0.43414439992707715,
+  -0.4356842678016546,
+  0.699710383347975,
+  -0.7675480596921785,
+  0.8920558331894881,
+  -0.1287955211857175
+ ],
+ "intercept": 2.73513540045204,
+ "penalty": 0.8135593220338984,
+ "note": "StatsBomb pitch 120x80 attacking x=120; dist to (120,40); angle = visible angle between posts (y=36,44) = atan2(8*dx, dx^2+dy^2-16) mod pi; excludes penalty shootouts"
+}

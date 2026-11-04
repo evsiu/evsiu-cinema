@@ -1,0 +1,16 @@
+{
+ "model": "nhl_wp_v1",
+ "formula": "skellam: lh=rate*exp(d/2)*t/60, la=rate*exp(-d/2)*t/60, d=kappa*logit(pregame)+home_edge; P=P(D>-diff)+q*P(D=-diff)",
+ "full": {
+  "rate_per60": 3.2608746092645378,
+  "kappa": 0.21733609552063113,
+  "home_edge": 0.0008700500428421041,
+  "q_tiebreak_home": 0.42391884100254
+ },
+ "lead_only": {
+  "rate_per60": 3.217939811922245,
+  "kappa": 0.5,
+  "home_edge": 0.031462651135230384,
+  "q_tiebreak_home": 0.4229912570937903
+ }
+}

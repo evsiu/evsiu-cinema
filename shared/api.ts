@@ -25,6 +25,21 @@ export const API = {
   sportsTeam: '/api/sports/team',
   sportsPlayer: '/api/sports/player',
   sportsF1: '/api/sports/f1',
+  /** career by year / splits / game log (any season, postseason included) of one player: ?league=&id=[&season=] */
+  sportsPlayerCareer: '/api/sports/player/career',
+  sportsPlayerSplits: '/api/sports/player/splits',
+  sportsPlayerGameLog: '/api/sports/player/gamelog',
+  /** depth chart / injuries of one team: ?league=&id= */
+  sportsTeamDepth: '/api/sports/team/depth',
+  sportsTeamInjuries: '/api/sports/team/injuries',
+  /** the whole league's team statistics with ranks in one call: ?league= */
+  sportsLeagueTeamStats: '/api/sports/league/team-stats',
+  /** Elo ratings (rank / rating, "est.") of a league: ?league= */
+  sportsRatings: '/api/sports/ratings',
+  /** state of every outside sports source (ok / stale / hidden), last success and age */
+  sportsSourceHealth: '/api/sports/source-health',
+  /** open-data modules (free sources, nightly sync): MLB Statcast, NHL xG, NFL plays, F1 sessions, cricket, StatsBomb */
+  sportsOpen: '/api/sports/open',
   ads: '/api/ads',
   adFile: '/api/ads/file/:id',
   live: '/api/live',

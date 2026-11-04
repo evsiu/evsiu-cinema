@@ -66,6 +66,9 @@ import { egressFetch } from './egress';
 import { LiveHistory, PREVIEW_MAX_BW, PrimeCache, trimMasterToTile, startSegmentUrls, WarmLimiter, planRace, raceCandidates, resolveCandidate, type ResolveDeps, type Resolved } from './livestart';
 import { sportsOnlyGuide } from '../../shared/sports-timeline';
 import { linkLiveGame } from './livegame';
+import { DiskCache, RateLimiter as SportsRateLimiter } from './sports-infra';
+import { HealthBook } from './source-health';
+import { registerSportsDataRoutes } from './sports-routes';
 import { rollSnap, withMovement, type RankSnap } from '../../shared/standings-move';
 import { allowedUpstream, decodeUpstream, dropIncompleteTail, looksLikePlaylist, markAdSegments, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './livehls';
 import { audioIdsOfInit, stripAudioInit, stripAudioSegment } from './fmp4';
@@ -529,7 +532,12 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     return r8 ? r8.sports(s, ev) : ev;
   });
   // Sports hub: scoreboards, standings and headlines (server/src/espn.ts, in-memory cache only); kids profiles get nothing
-  const espn = new EspnSports(new SwrCache(), egress);
+  // batch 1: a request budget for ESPN (about 2 req/s), a gzip disk cache for the heavy feeds, and the health book of every outside source (state ok / stale / hidden, kept in kv across restarts)
+  const sportsLimiter = new SportsRateLimiter(2, 6);
+  const sportsDisk = new DiskCache(join(cfg.cacheDir, 'sports'));
+  const savedHealth = (() => { try { const raw = catalog.state.kvAll('srchealth').find((x) => x.key === 'book')?.value; return raw ? JSON.parse(raw) : undefined; } catch { return undefined; } })();
+  const sportsHealth = new HealthBook(Date.now, (e) => app.log.warn(e, 'sports source state changed'), (snap) => { try { catalog.state.kvPut('srchealth', 'book', JSON.stringify(snap)); } catch { /* a health note is not worth a failure */ } }, savedHealth);
+  const espn = new EspnSports(new SwrCache(), egress, Date.now, { disk: sportsDisk, health: sportsHealth, limiter: sportsLimiter });
   const sportsOk = (req: FastifyRequest) => !session(req).profile.isKids;
   // athlete portraits: the browser never calls a photo CDN. Sports responses carry signed /api/img/portrait URLs (adult profiles only: a kids profile
   // gets no sports data and so no portrait URL); the route validates, resizes, caches and answers a miss with a 404 the page turns into its silhouette.
@@ -590,6 +598,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (r) return reply.code(206).header('content-range', `bytes ${r.start}-${r.end}/${ad.bytes}`).header('content-length', r.end - r.start + 1).send(openAd(ad.path, { start: r.start, end: r.end }));
     return reply.header('content-length', ad.bytes).send(openAd(ad.path));
   });
+  registerSportsDataRoutes(app, { espn, sportsOk, px, health: sportsHealth, limiter: sportsLimiter, fetchImpl: egress });
   const f1 = new F1Source(new SwrCache(), egress);
   if (process.env.NODE_ENV !== 'test') {
     // the season fold is ~3 s cold (40 rounds of results): warm it at boot and keep it fresh, so the F1 page never pays it

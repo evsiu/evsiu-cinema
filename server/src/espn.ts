@@ -10,10 +10,16 @@ import type { StandingRow } from '../../shared/sports';
 import type { SwrCache } from '../../shared/swr';
 import { extraBoards } from './sportsextra';
 import { ballSpot, baseSituation, footballDrives, soccerShots } from './espn-modules';
+import { broadcastsOf, normalizeAthleteStats, normalizeByTeam, normalizeCoreTeamStats, normalizeDepth, normalizeGameLogs, normalizeSplits, runningMax, seasonYear, sliceInjuries, teamResults, venueInfoOf, withExtraColumns } from './espn-data';
+import { DiskCache, politeFetch, RateLimiter, TTL_CLASS } from './sports-infra';
+import type { HealthBook } from './source-health';
+import type { InjuryItem, LeagueTeamStats, PlayerCareer, PlayerGameLog, PlayerSplits, TeamDepth } from '../../shared/sports-data';
 
 type J = Record<string, any>; // ESPN's JSON is untyped; every access below is optional-chained
 
 const SITE = 'https://site.api.espn.com/apis/site/v2';
+const CORE = 'https://sports.core.api.espn.com/v2/sports';
+const WEB = 'https://site.web.api.espn.com/apis/common/v3/sports';
 const V2 = 'https://site.api.espn.com/apis/v2';
 const arr = (x: unknown): J[] => (Array.isArray(x) ? (x as J[]) : []);
 const str = (x: unknown): string | undefined => (typeof x === 'string' && x ? x : x == null || typeof x === 'object' ? undefined : String(x));
@@ -45,6 +51,8 @@ function gameFrom(e: J, comp: J, league: League, name?: string): SportGame | nul
     id: String(comp.id ?? e.id), name: name ?? e.name ?? '', start: comp.startDate ?? comp.date ?? e.date ?? '', state: stateOf(type.state),
     detail: str(type.shortDetail) ?? str(type.detail) ?? str(type.description) ?? '', venue, broadcast, headline: head, note: str(e.week?.number ? `Week ${e.week.number}` : arr(comp.notes)[0]?.headline),
   };
+  const bcs = broadcastsOf(comp);
+  if (bcs.length) g.broadcasts = bcs;
   const kind = cs[0]?.type === 'athlete' ? 'athlete' : 'team';
   if (cs.length === 2) {
     const ordered = [...cs].sort((a, b) => (a.homeAway === 'away' ? -1 : b.homeAway === 'away' ? 1 : Number(a.order ?? 0) - Number(b.order ?? 0)));
@@ -450,12 +458,37 @@ export function compareToLeague(pool: LeaguePool, id: string, leagueId: string):
 
 const day = (d: Date) => `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}`;
 
+/** the byteam columns kept per sport (the feed has ~70): scoring, shooting, rebounding, passing, defence, the usual team-table set */
+const HEADLINE_BYTEAM: Record<string, string[]> = {
+  basketball: ['avgPoints', 'avgRebounds', 'avgAssists', 'avgSteals', 'avgBlocks', 'avgTurnovers', 'fieldGoalPct', 'threePointFieldGoalPct', 'freeThrowPct', 'avgPointsDifferential'],
+  football: ['totalPointsPerGame', 'netPassingYardsPerGame', 'rushingYardsPerGame', 'turnOverDifferential', 'thirdDownConvPct', 'sacks'],
+  hockey: ['avgGoals', 'avgGoalsAgainst', 'powerPlayPct', 'penaltyKillPct', 'avgShots', 'avgShotsAgainst'],
+  baseball: ['avg', 'onBasePct', 'slugAvg', 'OPS', 'homeRuns', 'ERA', 'WHIP'],
+};
+
+/** ESPN is asked for about 2 requests a second at most (6 in flight); a 429 or 5xx is recorded in the health book and the cached copy is served */
 export class EspnSports {
-  constructor(private cache: SwrCache, private f: typeof fetch = fetch, private now: () => number = Date.now) {}
-  private async json(url: string): Promise<J> {
-    const r = await this.f(url, { signal: AbortSignal.timeout(8000), headers: { accept: 'application/json' } });
-    if (!r.ok) throw new Error(`ESPN ${r.status}`);
-    return (await r.json()) as J;
+  private get: ReturnType<typeof politeFetch>;
+  constructor(private cache: SwrCache, private f: typeof fetch = fetch, private now: () => number = Date.now, private opts: { disk?: DiskCache; health?: HealthBook; limiter?: RateLimiter } = {}) {
+    this.get = politeFetch(f, opts.limiter); // the app passes the shared ~2 req/s limiter; unit tests run unthrottled
+  }
+  private async json(url: string, source: 'espn' | 'espn-core' = 'espn'): Promise<J> {
+    const h = this.opts.health;
+    if (h && !h.mayFetch(source)) throw new Error(`${source} is not available`);
+    try {
+      const r = await this.get(url);
+      const j = (await r.json()) as J;
+      h?.success(source);
+      return j;
+    } catch (e) {
+      h?.failure(source, e);
+      throw e;
+    }
+  }
+  /** the stored copy of an expensive feed (disk, gzip, TTL by class), falling back to the stale copy when ESPN fails */
+  private async disk<T>(key: string, ttl: keyof typeof TTL_CLASS, load: () => Promise<T>): Promise<T> {
+    if (!this.opts.disk) return load();
+    return (await this.opts.disk.get(key, TTL_CLASS[ttl], load)).value;
   }
   /** `date` YYYY-MM-DD (the US-evening convention: the day is read in UTC-5 so late games stay on their day); default today */
   async scoreboard(leagueId: string, date?: string): Promise<Scoreboard> {
@@ -475,14 +508,104 @@ export class EspnSports {
     if (!l || !/^[a-z0-9-]{1,12}$/i.test(id)) throw new Error('unknown team');
     return this.cache.get(`sports:team:${l.id}:${id}`, 300_000, async () => {
       const base = `${SITE}/sports/${l.sport}/${l.slug}/teams/${id}`;
-      const [info, sched, ros, stats, news] = await Promise.all([this.json(base), this.json(`${base}/schedule`).catch(() => ({})), this.json(`${base}/roster`).catch(() => ({})), this.json(`${base}/statistics`).catch(() => ({})), this.json(`${SITE}/sports/${l.sport}/${l.slug}/news?team=${id}`).catch(() => ({}))]);
+      const [info, sched, ros, stats, news, core, inj] = await Promise.all([
+        this.json(base), this.json(`${base}/schedule`).catch(() => ({})), this.json(`${base}/roster`).catch(() => ({})), this.json(`${base}/statistics`).catch(() => ({})),
+        this.json(`${SITE}/sports/${l.sport}/${l.slug}/news?team=${id}`).catch(() => ({})),
+        this.coreTeamStats(l, id).catch(() => undefined),
+        this.teamInjuries(l.id, id).catch(() => undefined),
+      ]);
       const page = normalizeTeam(info, sched, l, id);
       const nw = normalizeNews(news).slice(0, 8);
       if (nw.length) page.news = nw;
       const r = normalizeRoster(ros);
-      const ts = normalizeTeamStats(stats);
-      return { ...page, ...(r.roster.length ? { roster: r.roster } : {}), ...(r.coach ? { coach: r.coach } : {}), ...(ts.length ? { teamStats: ts } : {}) };
+      // the core feed carries ranks (and for soccer the ~120 stats); the site feed is the fallback
+      const ts = core && core.headline.length ? core.headline.map((c) => ({ label: `${c.desc && c.desc.length < 28 ? c.desc : c.label}${c.perGame ? ' per game' : ''}`, value: c.perGame ?? c.value, rank: c.rankText, rankNum: c.rank, ...(c.perGame ? { perGame: c.perGame } : {}), name: c.name })) : normalizeTeamStats(stats);
+      const res = teamResults(page.games, id);
+      return {
+        ...page,
+        ...(r.roster.length ? { roster: r.roster } : {}), ...(r.coach ? { coach: r.coach } : {}),
+        ...(ts.length ? { teamStats: ts, teamStatsSource: core && core.headline.length ? ('core' as const) : ('site' as const) } : {}),
+        ...(core?.all.length ? { teamStatsAll: core.all } : {}),
+        ...(inj?.items.length ? { injuries: inj.items } : {}),
+        ...(res ? { results: res } : {}),
+      };
     });
+  }
+  /** core `seasons/{y}/types/2/teams/{id}/statistics` (ranks, per-game values, ~120 stats for soccer); this season, else last season (the first weeks of a season, or a league between seasons) */
+  async coreTeamStats(l: League, id: string): Promise<{ headline: ReturnType<typeof normalizeCoreTeamStats>['headline']; all: ReturnType<typeof normalizeCoreTeamStats>['all'] } | undefined> {
+    const y = seasonYear(l, this.now());
+    const type = l.sport === 'soccer' ? 1 : 2;
+    return this.cache.get(`sports:coreteam:${l.id}:${id}:${y}`, TTL_CLASS.teamStats, async () => {
+      for (const yr of [y, y - 1]) {
+        const j = await this.json(`${CORE}/${l.sport}/leagues/${l.slug}/seasons/${yr}/types/${type}/teams/${id}/statistics`, 'espn-core').catch(() => undefined);
+        if (j && arr(j.splits?.categories).length) return normalizeCoreTeamStats(j, l);
+      }
+      return undefined;
+    });
+  }
+  /** `statistics/byteam`: every team of the league, own and opponent values with ranks, in one call (cached 30 min). Where the endpoint does not exist the answer is undefined. */
+  async leagueTeamStats(leagueId: string): Promise<LeagueTeamStats | undefined> {
+    const l = leagueById(leagueId);
+    if (!l) throw new Error('unknown league');
+    const y = seasonYear(l, this.now());
+    return this.cache.get(`sports:byteam:${l.id}:${y}`, TTL_CLASS.teamStats, async () =>
+      this.disk(`byteam:${l.id}:${y}`, 'teamStats', async () => {
+        for (const yr of [y, y - 1]) {
+          const j = await this.json(`${WEB}/${l.sport}/${l.slug}/statistics/byteam?season=${yr}&seasontype=2`).catch(() => undefined);
+          if (j && arr(j.teams).length) return normalizeByTeam(j, l.id, String(yr), this.now(), (HEADLINE_BYTEAM[l.sport] ?? []).slice());
+        }
+        return undefined;
+      }),
+    );
+  }
+  /** the league-wide injuries feed, fetched once per TTL (10 min) and sliced per team; the NFL feed is 8.7 MB raw, so only the slices are kept (memory and disk, gzip) */
+  private async injuryBook(l: League): Promise<Record<string, InjuryItem[]>> {
+    return this.cache.get(`sports:inj:${l.id}`, TTL_CLASS.injuries, async () =>
+      this.disk(`inj:${l.id}`, 'injuries', async () => Object.fromEntries(sliceInjuries(await this.json(`${SITE}/sports/${l.sport}/${l.slug}/injuries`)))),
+    );
+  }
+  async teamInjuries(leagueId: string, teamId: string): Promise<{ league: string; teamId: string; items: InjuryItem[]; asOf: number; source: 'espn' }> {
+    const l = leagueById(leagueId);
+    if (!l || !/^[a-z0-9-]{1,12}$/i.test(teamId)) throw new Error('unknown team');
+    const book = await this.injuryBook(l);
+    return { league: l.id, teamId, items: book[teamId] ?? [], asOf: this.now(), source: 'espn' };
+  }
+  async depth(leagueId: string, teamId: string): Promise<TeamDepth> {
+    const l = leagueById(leagueId);
+    if (!l || !['basketball', 'football', 'baseball', 'hockey'].includes(l.sport) || !/^[a-z0-9-]{1,12}$/i.test(teamId)) throw new Error('unknown team');
+    return this.cache.get(`sports:depth:${l.id}:${teamId}`, TTL_CLASS.depth, async () => {
+      const j = await this.json(`${SITE}/sports/${l.sport}/${l.slug}/teams/${teamId}/depthcharts`);
+      return { league: l.id, teamId, formations: normalizeDepth(j), asOf: this.now(), source: 'espn' as const };
+    });
+  }
+  private athleteBase(l: League, id: string): string {
+    if (!/^\d{1,12}$/.test(id)) throw new Error('unknown player');
+    return `${WEB}/${l.sport}/${l.slug}/athletes/${id}`;
+  }
+  /** `athletes/{id}/stats`: career by year (12 h) */
+  async playerCareer(leagueId: string, id: string): Promise<PlayerCareer> {
+    const l = leagueById(leagueId);
+    if (!l) throw new Error('unknown league');
+    const base = this.athleteBase(l, id);
+    return this.cache.get(`sports:pcareer:${l.id}:${id}`, TTL_CLASS.playerCareer, async () =>
+      this.disk(`pcareer:${l.id}:${id}`, 'playerCareer', async () => normalizeAthleteStats(await this.json(`${base}/stats`), l.id, id, this.now())));
+  }
+  /** `athletes/{id}/splits` (15 min) */
+  async playerSplits(leagueId: string, id: string): Promise<PlayerSplits> {
+    const l = leagueById(leagueId);
+    if (!l) throw new Error('unknown league');
+    const base = this.athleteBase(l, id);
+    return this.cache.get(`sports:psplits:${l.id}:${id}`, TTL_CLASS.player, async () => normalizeSplits(await this.json(`${base}/splits`), l.id, id, this.now()));
+  }
+  /** `athletes/{id}/gamelog?season=`: every season type including the postseason; a finished season is cached for 7 days */
+  async playerGameLog(leagueId: string, id: string, season?: number): Promise<PlayerGameLog> {
+    const l = leagueById(leagueId);
+    if (!l) throw new Error('unknown league');
+    const base = this.athleteBase(l, id);
+    const cur = seasonYear(l, this.now());
+    const y = season && season >= 1990 && season <= cur ? season : cur;
+    const past = y < cur;
+    return this.cache.get(`sports:pgl:${l.id}:${id}:${y}`, past ? TTL_CLASS.pastSeason : TTL_CLASS.player, async () => normalizeGameLogs(await this.json(`${base}/gamelog?season=${y}`), l.id, id, y, this.now()));
   }
   async player(leagueId: string, id: string): Promise<PlayerPage> {
     const l = leagueById(leagueId);
@@ -517,7 +640,8 @@ export class EspnSports {
         : normalizeRankings(await this.json(`${SITE}/sports/${l.sport}/${l.slug}/rankings`), l)));
     }
     return this.cache.get(`sports:st:${l.id}`, 600_000, async () => {
-      const st = normalizeStandings(await this.json(`${V2}/sports/${l.sport}/${l.slug}/standings`), l);
+      const rawSt = await this.json(`${V2}/sports/${l.sport}/${l.slug}/standings`);
+      const st = withExtraColumns(normalizeStandings(rawSt, l), rawSt, l);
       // the table carries no team colours: the league's team list does (one cached call a day); a failure just leaves the rows plain
       if (l.sport === 'racing' || !st.groups.some((g) => g.rows.some((r) => !r.team.color && r.teamId))) return st;
       const colors = await this.cache.get(`sports:colors:${l.id}`, 86_400_000, async () => teamColors(await this.json(`${SITE}/sports/${l.sport}/${l.slug}/teams?limit=500`))).catch(() => ({}) as Record<string, string>);
@@ -689,13 +813,14 @@ export function winProbMarks(wp: J[], plays: J[], idToSide: Map<string, 'away' |
   const at = new Map<string, number>();
   wp.forEach((w, i) => { if (w.playId != null) at.set(String(w.playId), i); });
   const out: WinProbMark[] = [];
-  for (const p of plays) {
+  const rm = runningMax(plays); // scores can drop back in ESPN's lists: the running maximum is what is shown
+  for (const [pi, p] of plays.entries()) {
     if (p.scoringPlay !== true) continue;
     const i = at.get(String(p.id));
     if (i === undefined) continue;
     const text = String(p.text ?? p.shortText ?? p.type?.text ?? '').trim();
     if (!text) continue;
-    out.push({ at: i / (wp.length - 1), wp: Math.max(0, Math.min(1, Number(wp[i]!.homeWinPercentage ?? 0.5))), side: idToSide.get(String(p.team?.id)), text, clock: str(p.clock?.displayValue), period: p.period?.number ? String(p.period.number) : undefined, score: p.awayScore != null && p.homeScore != null ? `${p.awayScore}–${p.homeScore}` : undefined });
+    out.push({ at: i / (wp.length - 1), wp: Math.max(0, Math.min(1, Number(wp[i]!.homeWinPercentage ?? 0.5))), side: idToSide.get(String(p.team?.id)), text, clock: str(p.clock?.displayValue), period: p.period?.number ? String(p.period.number) : undefined, score: p.awayScore != null && p.homeScore != null ? `${rm[pi]!.away}–${rm[pi]!.home}` : undefined });
   }
   return out.slice(0, 160);
 }
@@ -776,11 +901,13 @@ export function normalizeSummary(j: J, league: League): GameDetail {
     const step = Math.max(1, Math.ceil(wp.length / 140));
     out.winProb = wp.filter((_, i) => i % step === 0 || i === wp.length - 1).map((w) => Math.max(0, Math.min(1, Number(w.homeWinPercentage ?? 0.5))));
   }
-  const tl = (list: J[], kindOf: (p: J) => string | undefined): TimelineItem[] =>
-    list.map((p, i) => ({
+  const tl = (list: J[], kindOf: (p: J) => string | undefined): TimelineItem[] => {
+    const rm = runningMax(list);
+    return list.map((p, i) => ({
       id: String(p.id ?? i), clock: str(p.clock?.displayValue) ?? '', period: p.period?.number ? String(p.period.number) : undefined, text: String(p.text ?? p.shortText ?? p.type?.text ?? '').trim(), side: idToSide.get(String(p.team?.id)), kind: kindOf(p),
-      score: p.awayScore != null && p.homeScore != null ? `${p.awayScore}–${p.homeScore}` : undefined, scoring: p.scoringPlay === true || p.awayScore != null,
+      score: p.awayScore != null && p.homeScore != null ? `${rm[i]!.away}–${rm[i]!.home}` : undefined, scoring: p.scoringPlay === true || p.awayScore != null,
     })).filter((x) => x.text);
+  };
   const shots = shotMap(arr(j.plays), league, idToSide);
   if (shots) out.shots = shots;
   if (league.sport === 'baseball' && state === 'in') {
@@ -821,7 +948,8 @@ export function normalizeSummary(j: J, league: League): GameDetail {
   if (out.winProb && marks.length) out.winProbMarks = marks;
   const playsAll = arr(j.plays);
   if (playsAll.length > 10 && state !== 'pre') {
-    const mapped = playsAll.map((p, i): TimelineItem => ({ id: String(p.id ?? i), clock: str(p.clock?.displayValue) ?? '', period: p.period?.number ? String(p.period.number) : undefined, text: String(p.text ?? p.shortText ?? p.type?.text ?? '').trim(), side: idToSide.get(String(p.team?.id)), scoring: p.scoringPlay === true, score: p.scoringPlay === true && p.awayScore != null && p.homeScore != null ? `${p.awayScore}\u2013${p.homeScore}` : undefined })).filter((x) => x.text);
+    const rmAll = runningMax(playsAll);
+    const mapped = playsAll.map((p, i): TimelineItem => ({ id: String(p.id ?? i), clock: str(p.clock?.displayValue) ?? '', period: p.period?.number ? String(p.period.number) : undefined, text: String(p.text ?? p.shortText ?? p.type?.text ?? '').trim(), side: idToSide.get(String(p.team?.id)), scoring: p.scoringPlay === true, score: p.scoringPlay === true && p.awayScore != null && p.homeScore != null ? `${rmAll[i]!.away}\u2013${rmAll[i]!.home}` : undefined })).filter((x) => x.text);
     if (mapped.length > 10) out.allPlays = mapped.slice(-200);
     if (state === 'in') {
       const sit = liveSituation(j.situation);
@@ -831,6 +959,12 @@ export function normalizeSummary(j: J, league: League): GameDetail {
   } else if (state === 'in') {
     const sit = liveSituation(j.situation);
     if (sit.length) out.live = { situation: sit };
+  }
+  {
+    const vi = venueInfoOf(j.gameInfo?.venue, { attendance: j.gameInfo?.attendance, officials: j.gameInfo?.officials, indoor: comp.venue?.indoor ?? j.header?.competitions?.[0]?.venue?.indoor });
+    if (vi) out.venue = vi;
+    const bs = broadcastsOf({ broadcasts: j.broadcasts ?? [], geoBroadcasts: [] });
+    if (bs.length) out.broadcasts = bs;
   }
   const mu = matchupFrom(j, idToSide, league.sport === 'soccer');
   if (mu) out.matchup = mu;
