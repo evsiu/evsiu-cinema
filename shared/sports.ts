@@ -134,7 +134,7 @@ export interface SportNewsItem { id: string; headline: string; summary?: string;
 export function rankingColumns(kind: RankingKind): StandingColumn[] {
   switch (kind) {
     case 'golf':
-      return [{ key: 'cupPoints', label: 'Pts', title: 'FedExCup points' }, { key: 'wins', label: 'W', title: 'Wins' }, { key: 'topTen', label: 'T10', title: 'Top-10 finishes' }, { key: 'events', label: 'Evt', title: 'Events played' }, { key: 'earnings', label: 'Earn', title: 'Official money' }];
+      return [{ key: 'cupPoints', label: 'Pts', title: 'FedExCup points' }, { key: 'wins', label: 'W', title: 'Wins' }, { key: 'topTen', label: 'T10', title: 'Top-10 finishes' }, { key: 'events', label: 'Evt', title: 'Events played' }];
     case 'tennis':
       return [{ key: 'points', label: 'Pts', title: 'Ranking points' }, { key: 'trend', label: 'Chg', title: 'Change since the last ranking' }];
     default:

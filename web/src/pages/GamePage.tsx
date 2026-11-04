@@ -23,6 +23,7 @@ import '../styles/sports.css';
 import '../styles/sports-game.css';
 import '../styles/venue.css';
 import { usePageStateOf } from '../nav/restore';
+import '../styles/sports-fit.css';
 
 /**
  * Record a game that has not been played yet: finds the airing in the guide (a programme starting within 45 min of the game whose
@@ -180,7 +181,7 @@ export function GamePage() {
           {side(away, 'l', ca)}
           <div className="gm-mid">
             {statePill}
-            {cd ? <><strong className="gm-count" data-testid="game-countdown">{cd.big}</strong><span className="gm-clockline">{cd.small}{' \u00b7 '}{when}</span></> : <strong className="gm-clockline big">{clockLine}</strong>}
+            {cd ? <><strong className="gm-count" data-testid="game-countdown">{cd.big}</strong><span className="gm-clockline">{cd.small}{' \u00b7 '}{when}</span></> : (g.state === 'post' && clockLine.trim().toLowerCase() === 'final' ? null : <strong className="gm-clockline big">{clockLine}</strong>)}
             {g.venue && <small>{g.venue}</small>}
             {nets.length > 0 && <span className="gm-nets">{nets.map((n) => <i key={n}>{n}</i>)}</span>}
           </div>

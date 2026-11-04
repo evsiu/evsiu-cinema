@@ -17,6 +17,7 @@ import '../styles/sports.css';
 import '../styles/league.css';
 import '../styles/sports4.css';
 import '../styles/sports-v2.css';
+import '../styles/sports-fit.css';
 
 const when = (g: SportGame) => new Date(g.start).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 

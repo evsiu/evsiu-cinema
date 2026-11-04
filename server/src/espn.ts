@@ -104,7 +104,7 @@ export function normalizeScoreboard(j: J, league: League, date: string): Scorebo
   for (const e of arr(j.events)) {
     const comps: J[] = arr(e.groupings).length ? arr(e.groupings).flatMap((g) => arr(g.competitions).map((c) => ({ ...c, _g: g.grouping?.displayName }))) : arr(e.competitions);
     if (league.kind === 'card') {
-      const bouts = comps.map((c) => gameFrom(e, c, league, c._g ? `${c._g}` : undefined)).filter((x): x is SportGame => !!x && !!x.sides);
+      const bouts = comps.map((c) => gameFrom(e, c, league, c._g ? `${c._g}` : league.slug === 'ufc' ? str(c.type?.abbreviation) : undefined)).filter((x): x is SportGame => !!x && !!x.sides);
       if (!bouts.length) continue;
       // main event first (ESPN lists the prelims first); live bouts above finished ones, for a tournament
       const ordered = league.slug === 'ufc' ? [...bouts].reverse() : [...bouts].sort((a, b) => (a.state === 'in' ? -1 : 0) - (b.state === 'in' ? -1 : 0));
@@ -197,7 +197,7 @@ export function normalizeGolfCup(j: J, league: League, cap = 50): Standings {
     const at = (n: string) => (ix(n) >= 0 ? str(t[ix(n)]) ?? '–' : '–');
     const a = (x.athlete ?? {}) as J;
     const pts = at('cupPoints');
-    return { rank: i + 1, teamId: str(a.id), team: athSide(a), values: { cupPoints: pts, wins: at('wins'), topTen: at('topTenFinishes'), events: at('tournamentsPlayed'), earnings: at('amount') } } as StandingRow;
+    return { rank: i + 1, teamId: str(a.id), team: athSide(a), values: { cupPoints: pts, wins: at('wins'), topTen: at('topTenFinishes'), events: at('tournamentsPlayed') } } as StandingRow;
   });
   return { league: league.id, columns, groups: rows.length ? [{ name: `FedExCup ${str(j.currentSeason?.displayName) ?? ''}`.trim(), rows }] : [] };
 }

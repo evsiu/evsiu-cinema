@@ -487,7 +487,7 @@ html.layout-tv .top10-card .card-meta {
 /* ---------- Phone: legible tab labels and chips ---------- */
 @media (max-width: 760px) {
   .phonetab {
-    font-size: 0.82rem;
+    font-size: max(14px, 0.82rem);
     font-weight: 500;
   }
   .poster-chip {

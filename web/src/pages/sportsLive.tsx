@@ -16,6 +16,7 @@ import { NewsBlock, useNearScreen } from './leagueParts';
 import '../styles/sports3.css';
 import '../styles/sports4.css';
 import '../styles/sports-v2.css';
+import '../styles/sports-fit.css';
 
 export { useNow } from './useNow';
 import { useNow } from './useNow';

@@ -17,7 +17,8 @@ import '../styles/sports.css';
 import '../styles/sports3.css';
 import '../styles/league.css'; // before sports4.css so the redesign always has the last word
 import '../styles/sports4.css';
-import '../styles/sports-v2.css'; // the redesign layer: tokens, glass tiers, safe zone, score card B
+import '../styles/sports-v2.css';
+import '../styles/sports-fit.css'; // the redesign layer: tokens, glass tiers, safe zone, score card B
 
 export const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const addDays = (n: number) => {
@@ -113,7 +114,7 @@ export const GameCard = memo(function GameCard({ g, i, league, hide, favs, open,
         ) : g.broadcast ? <span className="sg-cast">{g.broadcast}</span> : null}
       </div>
       {g.sides ? (
-        <div className="sg-sides">
+        <div className={`sg-sides${when ? ' has-when' : ''}`}>
           <SideRow s={g.sides[0]} hide={hide} state={g.state} followed={isFav(g.sides[0])} />
           <SideRow s={g.sides[1]} hide={hide} state={g.state} followed={isFav(g.sides[1])} />
           {when && <div className="g4-when"><b>{when.t}</b><small>{when.ap}</small></div>}
@@ -239,6 +240,11 @@ export function StandingsView({ data, league, favs, toggle }: { data: Standings;
   const bk = barKey(data.columns);
   const hasL10 = data.groups.some((g) => g.rows.some((r) => r.l10));
   const cols = data.columns.length + (hasL10 ? 1 : 0);
+  // rows are separate grids, so the columns line up only if the widths are fixed: each column is as wide as its widest figure (or its heading), no wider,
+  // which leaves the team name the rest of the row
+  const lens = data.columns.map((c) => Math.max((c.label ?? '').length * 0.8, ...data.groups.flatMap((g) => g.rows.map((r) => (r.values[c.key] ?? '').length))));
+  const tpl = lens.map((l) => `${Math.max(2.8, l * 1.1 + 0.5).toFixed(1)}rem`).join(' ');
+  const tplm = lens.map((l) => `${Math.max(2.1, l * 0.62 + 0.4).toFixed(1)}rem`).join(' ');
   let n = 0;
   return (
     <div className="st-wrap" data-testid="standings">
@@ -251,7 +257,7 @@ export function StandingsView({ data, league, favs, toggle }: { data: Standings;
           ))}
         </FocusSection>
       )}
-      <div className={`st-cols${shown.length > 1 ? ' multi' : ''}`}>
+      <div className={`st-cols${shown.length > 1 ? ' multi' : data.columns.length <= 4 ? ' few' : ''}`} style={{ ['--tpl' as string]: tpl, ['--tplm' as string]: tplm }}>
         {shown.map((g) => {
           const fills = bk ? barFills(g.rows, bk) : undefined;
           const legend = noteLegend(g.rows);
@@ -267,7 +273,7 @@ export function StandingsView({ data, league, favs, toggle }: { data: Standings;
               </div>
               <div className={`st-grid st-head${hasL10 ? ' l10' : ''}`} style={{ ['--cols' as string]: cols, ['--colsm' as string]: data.columns.length }}>
                 <span>#</span>
-                <span>Team</span>
+                <span>{rankingKind(league) === 'mma' ? 'Fighter' : rankingKind(league) ? 'Player' : 'Team'}</span>
                 {data.columns.map((c) => <span key={c.key} title={c.title}>{c.label}</span>)}
                 {hasL10 && <span className="st-l10c" title="Last ten games">L10</span>}
               </div>
@@ -287,9 +293,9 @@ export function StandingsView({ data, league, favs, toggle }: { data: Standings;
                     label={`${r.rank}. ${r.team.name}${r.note ? `, ${r.note.label}` : ''}`}
                   >
                     <span className="st-rank">{r.rank}{!!r.move && <em className={`st-move ${r.move > 0 ? 'up' : 'down'}`} aria-label={`${r.move > 0 ? 'up' : 'down'} ${Math.abs(r.move)}`}>{r.move > 0 ? '▲' : '▼'}{Math.abs(r.move)}</em>}</span>
-                    <span className="st-team">
+                    <span className={`st-team${r.team.short && r.team.short.length <= 4 ? ' ab' : ''}`}>
                       <Badge s={r.team} size={32} />
-                      <span className="st-name">{r.team.name}</span>
+                      <span className="st-name"><span className="st-full">{r.team.name}</span>{r.team.short && r.team.short.length <= 4 && <span className="st-abbr" aria-hidden="true">{r.team.short}</span>}</span>
                       {fav && <Icon name="check" size={14} className="sg-follow" />}
                       {fills && <i className="st-bar" style={{ transform: `scaleX(${fills[ri]!.toFixed(3)})` }} />}
                     </span>
@@ -314,7 +320,7 @@ export function StandingsView({ data, league, favs, toggle }: { data: Standings;
           );
         })}
       </div>
-      <p className="muted st-hint">Select a team to open it{league.kind === 'match' ? '' : ' or follow it'}. Bars show each team against the others in its table.</p>
+      <p className="muted st-hint">{rankingKind(league) ? 'Select a player to open their page.' : `Select a team to open it${league.kind === 'match' ? '' : ' or follow it'}. Bars show each team against the others in its table.`}</p>
     </div>
   );
 }

@@ -104,12 +104,12 @@ test('standings and headlines tabs', async ({ page }) => {
   await expect(page.locator('.st-row').first()).toBeVisible();
   await page.getByTestId('league-tab-news').click();
   await expect(page.getByTestId('news-0')).toBeVisible();
-  // a league without a table has no Standings tab
+  // ESPN publishes rankings, not standings, for UFC and tennis: the same tab is there, called Rankings
   await page.goBack();
   await openLeague(page, 'ufc', 'overview');
-  await expect(page.getByTestId('league-tab-standings')).toHaveCount(0);
+  await expect(page.getByTestId('league-tab-standings')).toHaveText('Rankings');
   await openLeague(page, 'atp', 'overview');
-  await expect(page.getByTestId('league-tab-standings')).toHaveCount(0);
+  await expect(page.getByTestId('league-tab-standings')).toHaveText('Rankings');
 });
 
 test('kids profile sees no scores', async ({ page }) => {

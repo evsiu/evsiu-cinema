@@ -23,6 +23,7 @@ import '../styles/league.css';
 import '../styles/sports3.css';
 import '../styles/sports4.css';
 import '../styles/sports-v2.css';
+import '../styles/sports-fit.css';
 import { usePageState, usePageStateOf } from '../nav/restore';
 
 // four tabs at most (the TV rule): Scores carries what used to be the Overview (featured game, today, standings, Watch)
@@ -167,7 +168,7 @@ function LeagueBody({ league }: { league: League }) {
               <span className="sp-tool-label">Customize</span>
             </Focusable>
             <Focusable className="chip icon lg-spoil" onEnter={() => setSettings({ ...settings, spoilerFree: !settings.spoilerFree })} testId="spoiler-toggle" selected={!settings.spoilerFree} label={settings.spoilerFree ? 'Scores hidden. Show scores' : 'Scores shown. Hide scores'}>
-              <Icon name="eye" size={18} />
+              <Icon name={settings.spoilerFree ? 'eyeOff' : 'eye'} size={18} />
               <span className="sp-tool-label">{settings.spoilerFree ? 'Scores hidden' : 'Scores shown'}</span>
             </Focusable>
           </FocusSection>

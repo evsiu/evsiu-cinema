@@ -3,7 +3,7 @@
 // space bar, the remote) stay as small round-capped paths of our own. Only the glyphs listed here are bundled.
 import type { CSSProperties } from 'react';
 import {
-  Airplay, Bell, Captions, Check, ChevronDown, ChevronLeft, ChevronRight, CircleDot, Clapperboard, Clock, Delete, Download, Ellipsis, Eye, Flag, Flower2,
+  Airplay, Bell, Captions, Check, ChevronDown, ChevronLeft, ChevronRight, CircleDot, Clapperboard, Clock, Delete, Download, Ellipsis, Eye, EyeOff, Flag, Flower2,
   Gauge, GraduationCap, Heart, House, Info, LayoutGrid, Leaf, ListPlus, Lock, Mic, Moon, Pause, PanelLeft, PictureInPicture2, Play, Plus, Radio, Rainbow,
   RotateCcw, Search, Settings, Share, SkipForward, SlidersHorizontal, SlidersVertical, Snowflake, Sparkles, Sun, ThumbsDown, ThumbsUp, Trash2, Trophy, Tv,
   Users, Video, Volume2, VolumeX, Wifi, X,
@@ -22,7 +22,7 @@ const L: Record<string, { n: Node; fill?: boolean }> = {
   thumbUp: { n: ThumbsUp as Node }, thumbDown: { n: ThumbsDown as Node }, love: { n: Heart as Node }, download: { n: Download as Node }, clock: { n: Clock as Node },
   settings: { n: Settings as Node }, bell: { n: Bell as Node }, mic: { n: Mic as Node }, grid: { n: LayoutGrid as Node }, grid4: { n: LayoutGrid as Node },
   filter: { n: SlidersHorizontal as Node }, chevronRight: { n: ChevronRight as Node }, chevronDown: { n: ChevronDown as Node }, trash: { n: Trash2 as Node },
-  lock: { n: Lock as Node }, backspace: { n: Delete as Node }, ring: { n: CircleDot as Node }, eye: { n: Eye as Node }, moon: { n: Moon as Node },
+  lock: { n: Lock as Node }, backspace: { n: Delete as Node }, ring: { n: CircleDot as Node }, eye: { n: Eye as Node }, eyeOff: { n: EyeOff as Node }, moon: { n: Moon as Node },
   pip: { n: PictureInPicture2 as Node }, airplay: { n: Airplay as Node }, people: { n: Users as Node }, leaf: { n: Leaf as Node }, snowflake: { n: Snowflake as Node },
   sparkle: { n: Sparkles as Node }, heart: { n: Heart as Node }, flag: { n: Flag as Node }, trophy: { n: Trophy as Node }, flower: { n: Flower2 as Node },
   rainbow: { n: Rainbow as Node }, sun: { n: Sun as Node }, cap: { n: GraduationCap as Node }, wifi: { n: Wifi as Node },

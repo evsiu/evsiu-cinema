@@ -107,7 +107,7 @@ function mockRankings(l: League, kind: RankingKind): Standings {
     const id = `${l.id}-${i + 1}`;
     return { rank: i + 1, teamId: id, team: { name: nm, short: nm, teamId: id, flag: flagUrl(FLAGS[(i * 5 + 1) % FLAGS.length]!) } as SportSide, values: vals(i), ...(kind === 'tennis' && i % 4 === 1 ? { move: 1 } : {}) };
   });
-  if (kind === 'golf') return { league: l.id, columns, groups: [{ name: 'FedExCup 2026', rows: mkRows(16, (i) => ({ cupPoints: String(4900 - i * 230 - Math.floor(r() * 40)), wins: String(Math.max(0, 3 - (i >> 2))), topTen: String(12 - (i >> 1)), events: String(20 + (i % 5)), earnings: `$${(30 - i * 1.4).toFixed(1)}M` })) }] };
+  if (kind === 'golf') return { league: l.id, columns, groups: [{ name: 'FedExCup 2026', rows: mkRows(16, (i) => ({ cupPoints: String(4900 - i * 230 - Math.floor(r() * 40)), wins: String(Math.max(0, 3 - (i >> 2))), topTen: String(12 - (i >> 1)), events: String(20 + (i % 5)) })) }] };
   if (kind === 'tennis') return { league: l.id, columns, groups: [{ name: `${l.short} Rankings`, rows: mkRows(20, (i) => ({ points: (9550 - i * 410).toLocaleString('en-US'), trend: i % 4 === 1 ? '+1' : '–' })) }] };
   return { league: l.id, columns, groups: ['Pound for Pound', 'Heavyweight', 'Lightweight'].map((name) => ({ name, rows: mkRows(10, (i) => ({ record: `${24 - i}-${3 + (i >> 1)}-0`, defenses: String(Math.max(0, 3 - i)) })) })) };
 }

@@ -93,13 +93,15 @@ export function SportsTimeline({ channels, rec, scope, liveGames = 0, title = 'L
 
   // ---- default view = live: park the rail so the NOW marker sits at the left edge (once per scope / sport) ----
   const anchored = useRef('');
+  // the marker rests at the rail's own gutter (96px on the TV), never inside the safe zone
+  const padL = (r: HTMLElement) => parseFloat(getComputedStyle(r).paddingLeft) || 8;
   const goLive = useCallback((smooth: boolean) => {
     const r = getRail();
     const a = liveAnchor.current;
     if (!r || !a) return;
-    r.scrollTo({ left: Math.max(0, a.offsetLeft - 8), behavior: smooth && !tv ? 'smooth' : 'auto' });
+    r.scrollTo({ left: Math.max(0, a.offsetLeft - padL(r)), behavior: smooth && !tv ? 'smooth' : 'auto' });
   }, [tv, getRail]);
-  const goFuture = () => futureAnchor.current && getRail()?.scrollTo({ left: Math.max(0, futureAnchor.current.offsetLeft - 8), behavior: tv ? 'auto' : 'smooth' });
+  const goFuture = () => futureAnchor.current && getRail()?.scrollTo({ left: Math.max(0, futureAnchor.current.offsetLeft - padL(getRail()!)), behavior: tv ? 'auto' : 'smooth' });
   const goPast = () => getRail()?.scrollTo({ left: 0, behavior: tv ? 'auto' : 'smooth' });
   useLayoutEffect(() => {
     const k = `${scopeKey}|${sport}|${total > 0}`;

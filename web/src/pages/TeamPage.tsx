@@ -17,6 +17,7 @@ import '../styles/sports2.css';
 import '../styles/sports.css';
 import '../styles/athlete.css';
 import { usePageState, usePageStateOf } from '../nav/restore';
+import '../styles/sports-fit.css';
 
 type Mine = (g: SportGame) => SportSide | undefined;
 type Tab = 'overview' | 'schedule' | 'roster' | 'stats' | 'news';

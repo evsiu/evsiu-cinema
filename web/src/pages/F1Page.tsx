@@ -19,6 +19,7 @@ import '../styles/sports.css';
 import '../styles/sports2.css';
 import '../styles/f1.css';
 import '../styles/sports-v2.css';
+import '../styles/sports-fit.css';
 
 const W = 760;
 const H = 300;

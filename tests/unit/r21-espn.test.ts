@@ -126,7 +126,7 @@ describe('sports hub: rankings (golf, tennis, UFC)', () => {
     expect(rows[0]!.rank).toBe(1);
     expect(rows[0]!.team.name).toBe('Scottie Scheffler');
     expect(rows[0]!.values.cupPoints).toBe('4986');
-    expect(rows[0]!.values.earnings).toMatch(/^\$/);
+    expect(rows[0]!.values.events).toBe('20');
     expect(Number(rows[1]!.values.cupPoints)).toBeLessThan(Number(rows[0]!.values.cupPoints));
   });
   it('an empty payload gives an empty table (the tab hides), not a throw', async () => {
