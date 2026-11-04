@@ -30,6 +30,8 @@ const L: Record<string, { n: Node; fill?: boolean }> = {
 const attrs = (a: Record<string, string | number>) => Object.entries(a).map(([k, v]) => `${k}="${v}"`).join(' ');
 const html = (i: { n: Node; fill?: boolean }) => i.n.map(([tag, a]) => `<${tag} ${attrs(a)}${i.fill ? ' fill="currentColor"' : ''}/>`).join('');
 const LUCIDE: Record<string, string> = Object.fromEntries(Object.entries(L).map(([k, v]) => [k, html(v)]));
+// the tick draws itself in (styles/fx.css): its path is normalised to length 1
+LUCIDE.check = LUCIDE.check!.replace('<path ', '<path pathLength="1" ');
 
 const P: Record<string, string> = {
   sidebar: '<rect x="3" y="4" width="18" height="16"/><path d="M9 4v16M5 8h2M5 11h2M5 14h2"/>',
@@ -110,6 +112,7 @@ export function Icon({ name, size = 24, style, className }: { name: keyof typeof
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
+      data-ic={name}
       className={className}
       style={style}
       dangerouslySetInnerHTML={{ __html: LUCIDE[name] ?? P[name] ?? LUCIDE.info }}

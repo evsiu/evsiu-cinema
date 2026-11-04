@@ -170,7 +170,6 @@ html.layout-tv .tb-fallback { --tb-floor: var(--tv-lab, 22px); }
 /* ---- round 35 (game-card glow + breathing removed in the round-41 redesign: sports4.css owns the card look) ---- */
 .sg-dot { animation: sg-blink 1.2s ease-in-out infinite; }
 @keyframes sg-blink { 50% { opacity: .35; } }
-@keyframes lg-sheen { to { background-position: 100% 60%; } }
 
 /* matchup panel: projection bar, line, last five, season series */
 .gp-dots .r-W { background: #34c759; } .gp-dots .r-L { background: #ff5a4d; } .gp-dots .r-D { background: #aeb4c4; }

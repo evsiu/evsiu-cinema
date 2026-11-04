@@ -1,6 +1,6 @@
 // Settings (code-split: not needed for first paint).
 import { LANGUAGES, ORIGINAL_AUDIO } from '../../../shared/title-prefs';
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useState } from 'react';
 import { ATTRIBUTION } from '../../../shared/catalog/services';
 import type { MockSource } from '../data/mock/MockSource';
 import { useNavigate } from 'react-router-dom';
@@ -8,6 +8,7 @@ import { LINE_PROFILES, type LineProfile } from '../../../shared/quality/smartst
 import type { Settings } from '../../../shared/types';
 import { useApp } from '../app/context';
 import { applyGlassMode } from '../app/glass';
+import { FX_LABEL, FX_PREFS, currentFx, loadFxPref, setFxPref, type FxPref } from '../app/fx';
 import { forgetServer, savedServer } from '../app/ServerSetup';
 import { Icon } from '../components/Icon';
 import '../styles/sports.css';
@@ -140,6 +141,33 @@ function SectionRail({ groups }: { groups: string[] }) {
   );
 }
 
+/** Effects: how much motion the app uses (this device; app/fx.ts). Shows what Automatic resolved to. */
+function EffectsSetting() {
+  const [pref, setPref] = useState<FxPref>(loadFxPref);
+  const [tier, setTier] = useState(currentFx);
+  return (
+    <Focusable
+      focusKey="SET-fx"
+      className="setting"
+      onEnter={() => {
+        const next = FX_PREFS[(FX_PREFS.indexOf(pref) + 1) % FX_PREFS.length]!;
+        setPref(next);
+        setTier(setFxPref(next));
+      }}
+      testId="setting-fx"
+      label={`Effects: ${FX_LABEL[pref]}`}
+    >
+      <span className="setting-label">
+        Effects
+        <small>Motion and animation on this device. Automatic is calm on TVs and when your system asks for reduced motion</small>
+      </span>
+      <span className="setting-val" data-fx-pref={pref} data-fx-tier={tier}>
+        {pref === 'auto' ? `Automatic · ${tier === 'full' ? 'Full' : tier === 'lite' ? 'Lite' : 'Off'}` : FX_LABEL[pref]} <Icon name="chevronRight" size={16} />
+      </span>
+    </Focusable>
+  );
+}
+
 export default function SettingsPage() {
   const { settings, setSettings, profile, source, setProfile } = useApp();
   const nav = useNavigate();
@@ -182,8 +210,8 @@ export default function SettingsPage() {
               const i = s.opts.findIndex((o) => o.v === stored);
               const cur = s.opts[Math.max(0, i)];
               return (
+                <Fragment key={s.key}>
                 <Focusable
-                  key={s.key}
                   focusKey={`SET-${s.key}`}
                   className="setting"
                   onEnter={() => {
@@ -202,6 +230,8 @@ export default function SettingsPage() {
                     {cur.label} <Icon name="chevronRight" size={16} />
                   </span>
                 </Focusable>
+                {s.key === 'glass' && <EffectsSetting />}
+                </Fragment>
               );
             })}
           </FocusSection>
