@@ -217,11 +217,22 @@ export function withTeamColors(st: Standings, colors: Record<string, string>): S
   return { ...st, groups: st.groups.map((g) => ({ ...g, rows: g.rows.map((r) => (r.team.color || !r.teamId || !colors[r.teamId] ? r : { ...r, team: { ...r.team, color: colors[r.teamId] } })) })) };
 }
 
+/** pure: the first usable picture of an ESPN article. ESPN also lists generated banners whose URL carries `?templateId=espn.applewatch.awayhome.1` (a watch-face template that
+ *  needs team parameters and returns an error on its own): they are skipped, and an article with only those gets no picture. */
+export function newsImage(images: unknown): string | undefined {
+  for (const im of arr(images)) {
+    const u = https(im?.url);
+    if (!u || /[?&]templateId=/i.test(u) || /applewatch/i.test(u)) continue;
+    return u;
+  }
+  return undefined;
+}
+
 export function normalizeNews(j: J): SportNewsItem[] {
   return arr(j.articles)
     .filter((a) => a.headline && !a.premium)
     .slice(0, 12)
-    .map((a) => ({ id: String(a.id ?? a.dataSourceIdentifier ?? a.headline), headline: String(a.headline), summary: str(a.description), published: str(a.published) ?? '', image: https(arr(a.images)[0]?.url), url: str(a.links?.web?.href), byline: str(a.byline) }));
+    .map((a) => ({ id: String(a.id ?? a.dataSourceIdentifier ?? a.headline), headline: String(a.headline), summary: str(a.description), published: str(a.published) ?? '', image: newsImage(a.images), url: str(a.links?.web?.href), byline: str(a.byline) }));
 }
 
 /** pure: ESPN team + schedule JSON → the team page (schedule scores arrive as {displayValue}, flattened for gameFrom) */

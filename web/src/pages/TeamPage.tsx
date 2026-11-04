@@ -2,6 +2,7 @@
 // the next game as a card), then tabs: Overview (top numbers, form, next and last games, headlines) / Schedule / Roster (cutout
 // cards by position group) / Stats (every season number as a bar from the league median, from its rank) / News. A tab with no
 // data is not shown. Data: source.getTeamPage (ESPN through the BFF; nothing stored). Results stay hidden while spoilers are off.
+import { NewsPic } from '../components/NewsPic';
 import { useMemo } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
@@ -221,7 +222,7 @@ export function TeamPage() {
             {!!data.news?.length && (
               <section className="gp-panel tm-wide" data-testid="tp-headlines">
                 <h3>Headlines</h3>
-                <ul className="pp-news">{data.news.slice(0, 3).map((n) => <li key={n.id}>{n.image && <img src={n.image} alt="" loading="lazy" width={160} height={90} />}<span><b>{n.headline}</b>{n.summary && <small>{n.summary}</small>}</span></li>)}</ul>
+                <ul className="pp-news">{data.news.slice(0, 3).map((n) => <li key={n.id}><NewsPic src={n.image} width={160} height={90} /><span><b>{n.headline}</b>{n.summary && <small>{n.summary}</small>}</span></li>)}</ul>
               </section>
             )}
           </>
@@ -281,7 +282,7 @@ export function TeamPage() {
         {cur === 'news' && !!data.news?.length && (
           <section className="gp-panel tm-wide" data-testid="tp-news">
             <h3>Headlines</h3>
-            <ul className="pp-news">{data.news.map((n) => <li key={n.id}>{n.image && <img src={n.image} alt="" loading="lazy" width={160} height={90} />}<span><b>{n.headline}</b>{n.summary && <small>{n.summary}</small>}</span></li>)}</ul>
+            <ul className="pp-news">{data.news.map((n) => <li key={n.id}><NewsPic src={n.image} width={160} height={90} /><span><b>{n.headline}</b>{n.summary && <small>{n.summary}</small>}</span></li>)}</ul>
           </section>
         )}
       </div>

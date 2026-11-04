@@ -3,6 +3,7 @@
 // tabs: Overview (form chart, next game, latest, honours, headlines) / Game log / Splits (season rows, home-away and win-loss
 // mirrored bars) / vs League (radar + mirrored bars from ESPN's qualified-player table) / Bio. A tab with no data is not shown.
 // Data: source.getPlayerPage (ESPN through the BFF).
+import { NewsPic } from '../components/NewsPic';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
@@ -301,7 +302,7 @@ export function PlayerPage() {
             {!!data.news.length && (
               <section className="gp-panel pp-span" data-testid="pp-news">
                 <h3>Headlines</h3>
-                <ul className="pp-news">{data.news.slice(0, 5).map((n) => <li key={n.id}>{n.image && <img src={n.image} alt="" loading="lazy" width={160} height={90} />}<span><b>{n.headline}</b>{n.summary && <small>{n.summary}</small>}</span></li>)}</ul>
+                <ul className="pp-news">{data.news.slice(0, 5).map((n) => <li key={n.id}><NewsPic src={n.image} width={160} height={90} /><span><b>{n.headline}</b>{n.summary && <small>{n.summary}</small>}</span></li>)}</ul>
               </section>
             )}
           </>

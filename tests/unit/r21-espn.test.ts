@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { normalizeNews, normalizeScoreboard, normalizeStandings } from '../../server/src/espn';
+import { newsImage, normalizeNews, normalizeScoreboard, normalizeStandings } from '../../server/src/espn';
 import { leagueById, LEAGUES } from '../../shared/sports';
 
 const fx = (n: string) => JSON.parse(readFileSync(`tests/fixtures/espn/${n}.json`, 'utf8'));
@@ -56,6 +56,20 @@ describe('sports hub: ESPN → shared shapes', () => {
     const n = normalizeNews(fx('news'));
     expect(n[0]!.headline).toBeTruthy();
     expect(n[0]!.url).toMatch(/^https:/);
+  });
+  it('news never carries an ESPN template placeholder as its picture (the ?templateId= watch-face banner fails to load)', () => {
+    const tmpl = 'https://a.espncdn.com/combiner/i?img=/i/teamlogos/nba/500/phi.png&templateId=espn.applewatch.awayhome.1';
+    const real = 'https://a.espncdn.com/photo/2026/1103/r1234_1296x729_16-9.jpg';
+    expect(newsImage([{ url: tmpl }])).toBeUndefined();
+    expect(newsImage([{ url: tmpl }, { url: real }])).toBe(real); // a real picture later in the list is used
+    expect(newsImage([{ url: real }, { url: tmpl }])).toBe(real);
+    expect(newsImage([])).toBeUndefined();
+    expect(newsImage(undefined)).toBeUndefined();
+    expect(newsImage([{ url: 'http://example.com/x.jpg' }, { url: '' }, {}])).toBeUndefined(); // only ESPN's https CDN
+    const n = normalizeNews({ articles: [{ id: 1, headline: 'Template only', images: [{ url: tmpl }] }, { id: 2, headline: 'Has photo', images: [{ url: tmpl }, { url: real }] }, ...(fx('news').articles ?? []).slice(0, 3)] });
+    expect(n[0]!.image).toBeUndefined();
+    expect(n[1]!.image).toBe(real);
+    expect(n.every((x) => !/templateId=/i.test(x.image ?? ''))).toBe(true);
   });
 });
 
