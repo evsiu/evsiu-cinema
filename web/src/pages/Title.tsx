@@ -1,4 +1,5 @@
 import { leavesPhrase } from '../../../shared/janitor-policy';
+import { ArtWash } from '../components/ArtWash';
 import { useEffect, useRef, useState } from 'react';
 import { getTitleCached, invalidateTitle, invalidateTitles } from '../data/prefetch';
 import { titlePollActive, titlePollDelayMs } from '../../../shared/prepare-budget';
@@ -287,6 +288,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
       <div className="title-backdrop" aria-hidden="true">
         <Art image={t.backdrop} eager fb="backdrop" under={peekedBackdrop.get(t.id) ? shownArt.get(peekedBackdrop.get(t.id)!) : undefined} />
         {pvStarted && <TrailerPreview key={t.id} t={t} active={pvOn} sound={pvSound.sound} volume={pvSound.volume} onSoundBlocked={pvSound.onBlocked} onPlaying={setPvPlaying} className="title-preview" testId="title-preview" />}
+        <ArtWash image={t.backdrop} />
         <div className="scrim-left" />
         <div className="scrim-bottom" />
       </div>

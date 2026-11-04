@@ -135,6 +135,7 @@ export function GlassLoader({ size = 48, label = 'Loading' }: { size?: number; l
 export function Spinner({ label = 'Loading' }: { label?: string }) {
   return (
     <div className="spinner" role="status" aria-label={label}>
+      <span className="fx-sliver" aria-hidden="true" />
       <GlassLoader size={48} label={label} />
     </div>
   );

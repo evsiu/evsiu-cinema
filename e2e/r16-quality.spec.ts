@@ -86,7 +86,7 @@ test('language rules: an anime defaults to Japanese audio + English subtitles; E
   await page.getByTestId('title-actions-more').click();
   await expect(page.getByTestId('title-audioLang-ja')).toHaveClass(/on/);
   await expect(page.getByTestId('title-subtitleLang-en')).toHaveClass(/on/);
-  await expect(page.getByTestId('playback-prefs')).toContainText('anime');
+  await expect(page.locator('.tmenu-note')).toContainText(/anime/i); // the explanation moved from the audio column to the note under Subtitles
   await page.getByTestId('title-audioLang-en').click();
   await expect(page.getByTestId('title-audioLang-en')).toHaveClass(/on/);
   await expect(page.getByTestId('title-subtitleLang-off')).toHaveClass(/on/);
