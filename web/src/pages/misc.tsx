@@ -104,7 +104,7 @@ export function SportsPage() {
   if (error && !data) return <ErrorNote error={error} retry={reload} />;
   if (!data)
     return (
-      <div className="page sports-page" data-testid="sports-page">
+      <div className="page sports-page sx2" data-testid="sports-page">
         <div className="sp-titlebar"><h1 className="page-title">Sports</h1></div>
         <div className="sx-pulse"><SkeletonHero /><SkeletonRows n={6} /></div>
       </div>
@@ -112,7 +112,7 @@ export function SportsPage() {
   // Multiview plays channel ids for live games and title ids for recordings — never a Sportarr fixture id
   const mvIds = [...new Set([...data.filter((e) => e.status !== 'upcoming').map((e) => multiviewIdFor(e)).filter((x): x is string => !!x), ...watch.onNow.map((x) => x.c.id)])];
   return (
-    <div className="page sports-page" data-testid="sports-page">
+    <div className="page sports-page sx2" data-testid="sports-page">
       <div className="sp-titlebar">
         <h1 className="page-title">Sports</h1>
         <FocusSection focusKey="SPORTS-view" className="sg-seg glass-seg sp-views" row>

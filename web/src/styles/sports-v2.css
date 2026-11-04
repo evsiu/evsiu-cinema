@@ -1,0 +1,57 @@
+/* Sports redesign layer (phases 1-2). Loaded after sports4.css so it has the last word; everything is scoped to .sx2 (league page + hub).
+   Design boards: "Sports Redesign Explorations" canvas; plan: docs/sports-redesign-plan.md.
+   Rules kept from the plan: Chromium-85 safe (no color-mix / aspect-ratio / :is / :where / :has / dvh), transform + opacity only for motion,
+   no backdrop-filter on big areas (G2 plates are solid-alpha), TV safe zone 96px sides / 54px top-bottom, focus = scale 1.04 + 4px ring. */
+.sx2 {
+  --sx-ink: #eef2f7; --sx-mute: #a3afc0; --sx-line: rgba(255, 255, 255, .13);
+  --sx-g1: rgba(255, 255, 255, .08);         /* G1 chrome: small controls (blur allowed on small chips only) */
+  --sx-g2: rgba(18, 24, 34, .86);            /* G2 plate: tables, cards, anything with numerals */
+  --sx-g0: rgba(255, 255, 255, .04);         /* G0 flat: rails, secondary */
+  --sx-live: #ff5a5f; --sx-win: #7be0a4;
+}
+.sx2 .sx-g1 { background: var(--sx-g1); border: 1px solid var(--sx-line); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2); }
+.sx2 .sx-g2 { background: var(--sx-g2); border: 1px solid var(--sx-line); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1), 0 14px 34px rgba(0, 0, 0, .4); }
+.sx2 .sx-g0 { background: var(--sx-g0); border: 1px solid rgba(255, 255, 255, .08); }
+
+/* TV safe zone: the content keeps 96px at the sides and 54px at the bottom; washes and art still bleed to the edge */
+html.layout-tv .sx2 { --gutter: 6rem; padding-bottom: 3.4rem; }
+
+/* score card B: team wash split left/right, team slivers on the edges, lead bar under the sides */
+.sx2 .sg-card.g4.has-sides { background: var(--sx-g2); box-shadow: inset 6px 0 0 var(--ta), inset -6px 0 0 var(--tb); }
+.sx2 .sg-card.g4.has-sides::before, .sx2 .sg-card.g4.has-sides::after { top: 0; bottom: 0; height: auto; width: 58%; opacity: .46; }
+.sx2 .sg-card.g4.has-sides::before { left: 0; right: auto; background: linear-gradient(90deg, var(--ta), transparent); }
+.sx2 .sg-card.g4.has-sides::after { left: auto; right: 0; bottom: 0; background: linear-gradient(270deg, var(--tb), transparent); }
+.sx2 .sg-card.g4.k-post.has-sides::before, .sx2 .sg-card.g4.k-post.has-sides::after { opacity: .28; }
+.sx2 .sg-card.g4.k-in { border-color: var(--sx-live); }
+.sx2 .sg-card.g4 .sg-score { font-variant-numeric: tabular-nums; }
+.sx-lead { position: relative; display: block; height: .5rem; margin-top: .55rem; border-radius: 4px; overflow: hidden; background: var(--tb, #3b6fe0); }
+.sx-lead i { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; background: var(--ta, #d8344a); transform-origin: left center; }
+.sx2 .s4-slide .sx-lead { max-width: 34rem; margin: 1rem auto 0; --ta: var(--ha); --tb: var(--hb); }
+
+/* the hub's Game Block hero and rails */
+.sx2 .s4-hero { background: var(--sx-g2); border: 1px solid var(--sx-line); }
+.sx2 .sx-mine .sx-t { box-shadow: inset 0 -4px 0 var(--ta); }
+.sx2 .sx-mine .sx-ticker-head { margin-bottom: .2rem; }
+.sx2 .sx-t { background: var(--sx-g2); border: 1px solid var(--sx-line); }
+.sx2 .sx-t.k-in { border-color: var(--sx-live); }
+.sx2 .sx-chip.live { background: var(--sx-live); color: #0b1017; }
+
+/* league page chrome: compact header, plates under numerals, pill tabs */
+.sx2 .lm-head { padding-bottom: 1.1rem; }
+.sx2 .lm-title .lg-kicker { color: var(--sx-mute); }
+.sx2 .lm-title h1 { letter-spacing: .005em; }
+.sx2 .s4-tabs { background: var(--sx-g1); border: 1px solid var(--sx-line); }
+.sx2 .s4-tabs .seg.on { background: var(--sx-ink); color: #0b1017; }
+.sx2 .lg-mini { background: var(--sx-g2); border: 1px solid var(--sx-line); }
+.sx2 .lg-leader { background: var(--sx-g2); border: 1px solid var(--sx-line); }
+.sx2 .lg-pill.live { background: var(--sx-live); color: #0b1017; }
+.sx2 .sx-foot { margin-top: .4rem; }
+.sx2 .sx-foot .lg-mini { max-width: none; }
+.sx2 .lg-mini-row[data-focused="true"], .sx2 .sg-card.g4[data-focused="true"], .sx2 .sx-t[data-focused="true"] { outline: 4px solid #fff; outline-offset: 4px; transform: scale(1.04); }
+
+/* phone: the page starts under the app's top bar, so the back button and mark never sit behind the logo */
+@media (max-width: 760px) {
+  .sx2 .lm-head { padding-top: 4.6rem; }
+  .sx2 .lm-row { gap: .6rem .9rem; }
+}
+html.layout-tv .sx2 .lm-head { padding-top: calc(var(--tab-h) + 2.4rem); }

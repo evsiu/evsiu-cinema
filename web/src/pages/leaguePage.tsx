@@ -21,6 +21,7 @@ import '../styles/sports.css';
 import '../styles/league.css';
 import '../styles/sports3.css';
 import '../styles/sports4.css';
+import '../styles/sports-v2.css';
 import { usePageState, usePageStateOf } from '../nav/restore';
 
 type Tab = 'overview' | 'scores' | 'standings' | 'leaders' | 'news';
@@ -131,7 +132,7 @@ function LeagueBody({ league }: { league: League }) {
   const leadStat = (g: SportGame) => (g.sides ? `${g.sides[0].short} · ${g.sides[1].short}` : g.name);
 
   return (
-    <div className="page league-page lm" data-testid="league-page" style={{ ['--la' as string]: theme.a, ['--lb' as string]: theme.b }}>
+    <div className="page league-page lm sx2" data-testid="league-page" style={{ ['--la' as string]: theme.a, ['--lb' as string]: theme.b }}>
       <header className="lm-head">
         <span className="lm-mark" aria-hidden="true">{leagueMark(league.short)}</span>
         <div className="lm-row">
@@ -238,7 +239,12 @@ function LeagueBody({ league }: { league: League }) {
         )}
         {tab === 'scores' && (sb.error && !sb.data ? <ErrorNote error={sb.error} retry={sb.reload} /> : !sb.data ? <SkeletonRows n={6} tall /> : !games.length ? (
           <p className="empty lg-empty" data-testid="sports-empty">No {league.short} {noun} on {offset === 0 ? 'today' : new Date(`${date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}. Try another day.</p>
-        ) : sections(games))}
+        ) : <>{sections(games)}{st.data && st.data.groups.length > 0 && (
+          <section className="lg-block sx-foot" data-testid="scores-standings">
+            <h2 className="lg-h">Standings <Focusable className="chip sm lg-more lg-h-more" onEnter={() => pick('standings')}>Full table</Focusable></h2>
+            <MiniTable data={st.data} league={league} limit={5} />
+          </section>
+        )}</>)}
         {tab === 'standings' && (st.error && !st.data ? <ErrorNote error={st.error} retry={st.reload} /> : st.data ? <StandingsView data={st.data} league={league} favs={favs} toggle={toggle} /> : <SkeletonRows n={6} />)}
         {tab === 'leaders' && boards.length > 0 && (
           <div className="s4-lead" data-testid="leaders">

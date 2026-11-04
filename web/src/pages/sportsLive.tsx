@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { Icon } from '../components/Icon';
+import { LeadBar } from '../components/LeadBar';
 import { SlideRow } from '../components/SlideRow';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { channelForBroadcast, leagueById, leagueTheme, teamKey, type League, type SportGame, type SportNewsItem } from '../../../shared/sports';
@@ -14,6 +15,7 @@ import { Badge, StateText, ymd } from './sportsHub';
 import { NewsBlock, useNearScreen } from './leagueParts';
 import '../styles/sports3.css';
 import '../styles/sports4.css';
+import '../styles/sports-v2.css';
 
 export { useNow } from './useNow';
 import { useNow } from './useNow';
@@ -91,6 +93,7 @@ function HeroSlide({ item, hide }: { item: AroundGame; hide: boolean }) {
         </div>
         <HeroSide s={y} />
       </div>
+      <LeadBar g={g} hide={hide} />
     </div>
   );
 }
@@ -143,7 +146,7 @@ function HeroCarousel({ items, channels, hide }: { items: AroundGame[]; channels
 }
 
 /** a compact score chip; opens the game */
-function TickerChip({ a, i, hide, favs }: { a: AroundGame; i: number; hide: boolean; favs: Set<string> }) {
+function TickerChip({ a, i, hide, favs, pre = 'SX-T' }: { a: AroundGame; i: number; hide: boolean; favs: Set<string>; pre?: string }) {
   const nav = useNavigate();
   const g = a.game;
   if (!g.sides) return null;
@@ -153,7 +156,7 @@ function TickerChip({ a, i, hide, favs }: { a: AroundGame; i: number; hide: bool
   return (
     <Focusable
       as="div"
-      focusKey={`SX-T-${i}`}
+      focusKey={`${pre}-${i}`}
       className={`sx-t k-${g.state}${mine ? ' mine' : ''}`}
       style={{ ['--ta' as string]: accent(g.sides[0], th.a), ['--tb' as string]: accent(g.sides[1], th.b) }}
       onEnter={() => nav(`/sports/game/${encodeURIComponent(a.league)}/${encodeURIComponent(g.id)}`)}
@@ -231,13 +234,24 @@ export function SportsPulse({ channels, around }: { channels: LiveChannel[]; aro
   const data = around ?? own.data;
   const items = useMemo(() => data ?? [], [data]);
   const heroes = useMemo(() => pickHeroes(items, favs, now), [items, favs, now]);
-  const ticker = useMemo(() => tickerOrder(items, favs).filter((a) => !heroes.includes(a)).slice(0, 18), [items, favs, heroes]);
+  const isMine = useCallback((a: AroundGame) => !!a.game.sides?.some((x) => favs.has(teamKey(a.league, x.teamId) ?? '-')), [favs]);
+  // "My teams today": followed teams' games (not already the hero) get their own rail above the rest
+  const mine = useMemo(() => items.filter((a) => a.game.sides && isMine(a) && !heroes.includes(a)).slice(0, 8), [items, isMine, heroes]);
+  const ticker = useMemo(() => tickerOrder(items, favs).filter((a) => !heroes.includes(a) && !mine.includes(a)).slice(0, 18), [items, favs, heroes, mine]);
   if (!data) return <div className="sx-pulse"><SkeletonHero /></div>;
-  if (!heroes.length && !ticker.length) return null;
+  if (!heroes.length && !ticker.length && !mine.length) return null;
   const liveCount = items.filter((a) => a.game.state === 'in').length;
   return (
     <div className="sx-pulse" data-testid="sports-pulse">
       {heroes.length > 0 && <HeroCarousel items={heroes} channels={channels} hide={settings.spoilerFree} />}
+      {mine.length > 0 && (
+        <div className="sx-ticker-wrap sx-mine" data-testid="sports-mine">
+          <div className="sx-ticker-head"><h2 className="sx-h">My teams today</h2></div>
+          <SlideRow><FocusSection focusKey="SX-mine" className="sx-ticker" row>
+            {mine.map((a, i) => <TickerChip key={`${a.league}:${a.game.id}`} a={a} i={i} hide={settings.spoilerFree} favs={favs} pre="SX-M" />)}
+          </FocusSection></SlideRow>
+        </div>
+      )}
       {ticker.length > 0 && (
         <div className="sx-ticker-wrap">
           <div className="sx-ticker-head">

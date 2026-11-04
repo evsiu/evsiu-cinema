@@ -240,3 +240,16 @@ test('Olympics page: phone width stays inside the screen', async ({ browser }) =
   expect(over).toBeLessThanOrEqual(1);
   await ctx.close();
 });
+
+test('redesign: Scores ends with a standings footer; phone header clears the top bar', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await ctx.newPage();
+  await signIn(page);
+  await openLeague(page, 'nba', 'scores');
+  await expect(page.getByTestId('scores-standings')).toBeVisible();
+  expect(await page.getByTestId('scores-standings').getByTestId('mini-table').locator('.lg-mini-row').count()).toBeLessThanOrEqual(5);
+  // the back button sits below the app's top bar (no overlap with the logo)
+  const back = await page.getByTestId('league-back').boundingBox();
+  expect(back!.y).toBeGreaterThan(56);
+  await ctx.close();
+});

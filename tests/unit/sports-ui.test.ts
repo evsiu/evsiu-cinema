@@ -128,3 +128,17 @@ describe('standings team colours from the real /teams list', () => {
     expect(keep.groups[0]!.rows[0]!.team.color).toBe('abcdef');
   });
 });
+
+import { scoreShare as scoreShareT } from '../../shared/sports-ui';
+describe('scoreShare', () => {
+  it('splits the points between the two sides', () => {
+    expect(scoreShareT('108', '104')).toBeCloseTo(108 / 212, 5);
+    expect(scoreShareT('0', '3')).toBe(0);
+  });
+  it('is undefined for nothing scored, negatives and non-numbers', () => {
+    expect(scoreShareT('0', '0')).toBeUndefined();
+    expect(scoreShareT('-1', '2')).toBeUndefined();
+    expect(scoreShareT('W', '2')).toBeUndefined();
+    expect(scoreShareT(undefined, '2')).toBeUndefined();
+  });
+});

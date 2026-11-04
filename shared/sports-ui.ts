@@ -75,3 +75,12 @@ export function capSections<T extends { length: number }>(sections: T[], max: nu
   }
   return { kept, hidden };
 }
+
+/** the first side's share of the points on the board (0..1), or undefined when either score is not a plain number or nothing is scored yet.
+ *  Drives the lead bar on score cards; it is the score split, not a win probability. */
+export function scoreShare(a: string | undefined, b: string | undefined): number | undefined {
+  const x = num(a);
+  const y = num(b);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x + y === 0) return undefined;
+  return x / (x + y);
+}

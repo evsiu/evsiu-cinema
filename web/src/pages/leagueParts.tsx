@@ -83,13 +83,13 @@ export function FeaturedGame({ league, g, hide, channels }: { league: League; g:
 }
 
 /** a compact table: rank, team, one stat and a bar showing it against the rest of the group */
-export function MiniTable({ data, league }: { data: Standings; league: League }) {
+export function MiniTable({ data, league, limit = 8 }: { data: Standings; league: League; limit?: number }) {
   const nav = useNavigate();
   const g = data.groups[0];
   if (!g) return null;
   const key = barKey(data.columns);
   const col = data.columns.find((c) => c.key === key) ?? data.columns[0];
-  const rows = g.rows.slice(0, 8);
+  const rows = g.rows.slice(0, limit);
   const fills = key ? barFills(rows, key) : undefined;
   return (
     <div className="lg-mini" data-testid="mini-table">

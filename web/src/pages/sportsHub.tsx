@@ -4,6 +4,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
+import { LeadBar } from '../components/LeadBar';
 import { Modal } from '../components/ui';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { channelForBroadcast, teamKey, type League, type SportGame, type SportSide, type StandingRow, type Standings } from '../../../shared/sports';
@@ -15,6 +16,7 @@ import '../styles/sports.css';
 import '../styles/sports3.css';
 import '../styles/league.css'; // before sports4.css so the redesign always has the last word
 import '../styles/sports4.css';
+import '../styles/sports-v2.css'; // the redesign layer: tokens, glass tiers, safe zone, score card B
 
 export const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const addDays = (n: number) => {
@@ -114,6 +116,7 @@ export const GameCard = memo(function GameCard({ g, i, league, hide, favs, open,
           <SideRow s={g.sides[0]} hide={hide} state={g.state} followed={isFav(g.sides[0])} />
           <SideRow s={g.sides[1]} hide={hide} state={g.state} followed={isFav(g.sides[1])} />
           {when && <div className="g4-when"><b>{when.t}</b><small>{when.ap}</small></div>}
+          <LeadBar g={g} hide={hide} />
         </div>
       ) : g.field ? (
         <>
