@@ -431,7 +431,7 @@ export function RowView({ row, index, onChanged }: { row: Row; index: number; on
 }
 
 export function TitleGrid({ items, focusPrefix = 'GRID', empty }: { items: TitleSummary[]; focusPrefix?: string; empty?: string }) {
-  if (!items.length) return <EmptyState title={empty ?? 'Nothing here yet.'} />;
+  if (!items.length) return <EmptyState title={empty ?? 'Nothing here yet.'} scene="list" />;
   return (
     <FocusSection focusKey={focusPrefix} className="title-grid">
       {items.map((t, i) => (

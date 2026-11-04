@@ -112,10 +112,26 @@ html.glass-lite .fx-wash, html[data-fx="lite"] .fx-wash { transition: none; }
 
 /* ---- shared empty / error / loading scenes (components/ui.tsx). Own art: a soft disc, a glyph, one slow float ---- */
 .state-mark { position: relative; }
-.state-scene { display: block; width: 7.5rem; height: 7.5rem; margin: 0 auto 1rem; position: relative; }
+.state-scene { display: block; width: 7.5rem; height: 7.5rem; margin: 0 0 .4rem; position: relative; flex: none; }
+html.layout-tv .state-scene { width: 10rem; height: 10rem; }
+.dl-empty .state-scene, .search-none .state-scene { margin-left: auto; margin-right: auto; }
 .state-scene svg { width: 100%; height: 100%; display: block; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .state-scene::before { content: ""; position: absolute; left: 8%; top: 8%; width: 84%; height: 84%; border-radius: 50%; background: radial-gradient(circle at 35% 30%, rgba(219, 134, 117, .32), rgba(219, 134, 117, .06) 70%); }
 .state-scene svg { position: relative; opacity: .9; }
 html[data-fx="full"]:not(.layout-tv):not(.native-tv):not(.glass-lite) .state-scene svg { animation: fx-float 6s ease-in-out infinite; }
 @keyframes fx-float { 50% { transform: translateY(-6px); } }
 .state-loading { display: flex; flex-direction: column; align-items: center; gap: .9rem; padding: 4rem 0; }
+.search-none { display: flex; flex-direction: column; align-items: center; text-align: center; gap: .6rem; padding: 2.5rem var(--gutter) 3rem; }
+.search-none .state-title { font-size: 1.7rem; }
+.dl-empty .state-actions { justify-content: center; margin-top: 1rem; }
+.dl-empty h2 { margin: 0; font-family: var(--font-display); font-weight: 400; font-size: 1.7rem; color: var(--ink); }
+html.layout-tv .dl-empty h2, html.layout-tv .search-none .state-title { font-size: 2.4rem; }
+html.layout-tv .dl-empty p, html.layout-tv .search-none .state-body, html.layout-tv .state-actions .btn { font-size: 1.375rem; }
+
+/* ---- phone: the fixed Back arrow (and the top bar) own the first 3.6rem; headings start to its right, cards below it ---- */
+@media (max-width: 760px) {
+  html:not(.layout-tv) .settings-page .page-title, html:not(.layout-tv) .remote-page .page-title,
+  html:not(.layout-tv) .collections-hub .page-title { padding-left: 3.8rem; }
+  html:not(.layout-tv) .error-note.compact { margin-top: 3.8rem; }
+  html:not(.layout-tv) .f1h { padding-top: calc(env(safe-area-inset-top, 0px) + 4.2rem); }
+}

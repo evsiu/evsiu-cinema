@@ -140,6 +140,23 @@ export function Spinner({ label = 'Loading' }: { label?: string }) {
   );
 }
 
+/** The picture on an empty / error scene: own line art on a soft disc (styles/fx.css .state-scene). One slow float on Full, still otherwise. */
+const SCENES: Record<string, string> = {
+  downloads: '<path d="M12 14v34m0 0-11-11m11 11 11-11"/><path d="M4 56h40"/>',
+  search: '<circle cx="26" cy="26" r="15"/><path d="M37 37l16 16"/><path d="M20 26h12"/>',
+  multiview: '<rect x="6" y="10" width="23" height="18" rx="4"/><rect x="35" y="10" width="23" height="18" rx="4"/><rect x="6" y="36" width="23" height="18" rx="4"/><rect x="35" y="36" width="23" height="18" rx="4" stroke-dasharray="3 5"/>',
+  list: '<path d="M18 8h28a4 4 0 0 1 4 4v44l-18-12-18 12V12a4 4 0 0 1 4-4z"/><path d="M32 20v14M25 27h14"/>',
+  error: '<path d="M10 40a14 14 0 0 1 4-27 18 18 0 0 1 34 6 11 11 0 0 1 2 21z"/><path d="M32 26v10M32 43v1"/>',
+  empty: '<circle cx="32" cy="32" r="22"/><path d="M22 28h.1M42 28h.1M24 43c5-5 11-5 16 0"/>',
+};
+export function StateScene({ kind = 'empty' }: { kind?: keyof typeof SCENES | string }) {
+  return (
+    <span className="state-scene" aria-hidden="true" data-scene={kind}>
+      <svg viewBox="0 0 64 64" dangerouslySetInnerHTML={{ __html: SCENES[kind] ?? SCENES.empty! }} />
+    </span>
+  );
+}
+
 /** Back (history) and Home actions every dead-end state offers; the first action takes focus on arrival (TV). */
 function StateActions({ prefix, primary }: { prefix: string; primary?: { label: string; onEnter: () => void; testId?: string } }) {
   const nav = useNavigate();
@@ -185,10 +202,10 @@ export function ErrorNote({ error, retry }: { error: Error; retry?: () => void }
 }
 
 /** An empty page (nothing downloaded, nothing to show): a sentence, then actions that always lead somewhere. */
-export function EmptyState({ title, body, primary, testId = 'empty-state' }: { title: string; body?: string; primary?: { label: string; onEnter: () => void; testId?: string }; testId?: string }) {
+export function EmptyState({ title, body, primary, testId = 'empty-state', scene }: { title: string; body?: string; primary?: { label: string; onEnter: () => void; testId?: string }; testId?: string; scene?: string }) {
   return (
     <div className="state-page empty-state" data-testid={testId}>
-      <span className="state-mark" aria-hidden="true" />
+      <StateScene kind={scene ?? 'empty'} />
       <h2 className="state-title">{title}</h2>
       {body && <p className="state-body">{body}</p>}
       <StateActions prefix="EMPTY" primary={primary} />

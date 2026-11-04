@@ -122,7 +122,7 @@ export function LivePage() {
         )}
       </header>
       {/* the guide failing (Jellyfin's Live TV unreachable / erroring) is not "no channels" */}
-      {error && !data && <EmptyState title="Live TV unavailable" body={`The guide couldn’t be loaded from your server (${error.message || 'no answer'}). Recordings and everything else still work.`} primary={{ label: 'Try again', onEnter: reload, testId: 'live-retry' }} testId="live-unavailable" />}
+      {error && !data && <EmptyState title="Live TV unavailable" body={`The guide couldn’t be loaded from your server (${error.message || 'no answer'}). Recordings and everything else still work.`} primary={{ label: 'Try again', onEnter: reload, testId: 'live-retry' }} testId="live-unavailable" scene="error" />}
       {!data && !error && <Spinner />}
       {data && data.length === 0 && <p className="empty" data-testid="live-no-channels">No channels yet. Add an HDHomeRun or an M3U playlist in Jellyfin → Live TV, with an XMLTV or Schedules Direct guide.</p>}
       {data && data.length > 0 && channels.length === 0 && tab !== 'recordings' && <p className="empty" data-testid="live-find-empty">No channel matches{find ? ` “${find}”` : ' these filters'}.</p>}
