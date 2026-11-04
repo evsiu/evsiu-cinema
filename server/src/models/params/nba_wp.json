@@ -1,0 +1,15 @@
+{
+ "model": "nba_wp_v1",
+ "formula": "Phi((diff + s*mu*t/48)/(sigma*sqrt(t/48+eps))) where t=min remaining in regulation (OT: min remaining in the OT period, <=5), mu=-homeSpread (use home_adv when spread missing)",
+ "A": {
+  "sigma": 18.7666007251688,
+  "eps": 0.004036347493341464,
+  "home_adv": 3.410488243045164
+ },
+ "C": {
+  "sigma": 18.7666007251688,
+  "eps": 0.004036347493341464,
+  "spread_scale": 0.8632283353498731,
+  "home_const": 1.3621786535919715
+ }
+}

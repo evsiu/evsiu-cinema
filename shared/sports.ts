@@ -97,6 +97,8 @@ export interface SportGame {
   detail: string;
   venue?: string;
   broadcast?: string;
+  /** every broadcast the feed lists, national first */
+  broadcasts?: import('./sports-data').BroadcastInfo[];
   /** sides[0] = away / first, sides[1] = home / second */
   sides?: [SportSide, SportSide];
   field?: FieldEntry[];
@@ -126,9 +128,17 @@ export interface StandingRow {
   note?: { label: string; color?: string };
   /** record over the last ten games, "7-3", where ESPN publishes it (NBA, NHL, MLB) */
   l10?: string;
+  /** the extra columns' values (Standings.moreColumns keys) */
+  more?: Record<string, string>;
 }
 export interface StandingGroup { name: string; rows: StandingRow[] }
-export interface Standings { league: string; columns: StandingColumn[]; groups: StandingGroup[] }
+export interface Standings {
+  league: string;
+  columns: StandingColumn[];
+  groups: StandingGroup[];
+  /** columns beyond the default few (home / road, vs division, points for / against, playoff chance …); each row carries `more` keyed the same way */
+  moreColumns?: StandingColumn[];
+}
 
 export interface SportNewsItem { id: string; headline: string; summary?: string; published: string; image?: string; url?: string; byline?: string }
 
@@ -237,6 +247,12 @@ export interface GameDetail {
   recap?: { headline: string; summary?: string };
   /** the matchup before / around the game: ESPN's projection, the betting line, each side's last five, the season series */
   matchup?: Matchup;
+  /** venue facts; `venue.weather` only for outdoor venues (server/src/weather.ts) */
+  venue?: import('./sports-data').VenueInfo;
+  /** every broadcast the feed lists, national first */
+  broadcasts?: import('./sports-data').BroadcastInfo[];
+  /** model estimates (shared/models.ts): only for adult profiles with the win-probability toggle on, always flagged est. */
+  models?: import('./sports-data').GameModels;
 }
 /** one scoring play on the win-probability line: `at` is its position along the line (0 = start, 1 = end), `wp` the home win chance right after it */
 export interface WinProbMark { at: number; wp: number; side?: 'away' | 'home'; text: string; clock?: string; period?: string; /** "away–home" after the play */ score?: string }
@@ -282,7 +298,13 @@ export interface TeamPage {
   roster?: RosterPlayer[];
   coach?: string;
   /** season team stats (points per game, goals against …) */
-  teamStats?: { label: string; value: string; rank?: string }[];
+  teamStats?: { label: string; value: string; rank?: string; /** rank as a number (1 = best) */ rankNum?: number; perGame?: string; name?: string }[];
+  /** every stat of the core feed by category (ranked where the feed ranks), headline set excluded nothing: the full list */
+  teamStatsAll?: import('./sports-data').TeamStatGroup[];
+  /** where teamStats came from: the core feed carries ranks, the site feed does not */
+  teamStatsSource?: 'core' | 'site';
+  injuries?: import('./sports-data').InjuryItem[];
+  results?: import('./sports-data').TeamResults;
   /** home arena / stadium */
   venue?: string;
   /** the team's latest headlines */

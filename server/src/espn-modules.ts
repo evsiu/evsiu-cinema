@@ -86,7 +86,12 @@ const SHOT_TYPES: Record<string, SoccerShot['result']> = { 'Goal': 'goal', 'Pena
 
 /** soccer shots with a measured pitch position (commentary plays carry fieldPositionX/Y on a 0..100 pitch, x towards the goal that team attacks). Fewer than five located shots → nothing. */
 export function soccerShots(commentary: J[], nameToSide: Map<string, Side>): SoccerShot[] | undefined {
-  const out: SoccerShot[] = [];
+  const raw = soccerShotsWithText(commentary, nameToSide);
+  return raw.length >= 5 ? raw.map(({ text: _t, ...s }) => s) : undefined;
+}
+/** the same shots with the commentary line (body part / situation are read from it for the xG estimate; never sent to the page) */
+export function soccerShotsWithText(commentary: J[], nameToSide: Map<string, Side>): (SoccerShot & { text: string })[] {
+  const out: (SoccerShot & { text: string })[] = [];
   for (const c of commentary) {
     const p = c?.play;
     const result = SHOT_TYPES[String(p?.type?.text ?? '')];
@@ -99,7 +104,8 @@ export function soccerShots(commentary: J[], nameToSide: Map<string, Side>): Soc
     out.push({
       id: String(p.id ?? c.sequence ?? out.length), x, y, side, result, minute: Math.floor(secs / 60), clock: str(p.clock?.displayValue) ?? `${Math.floor(secs / 60)}'`,
       ...(str(p.participants?.[0]?.athlete?.displayName) ? { player: str(p.participants[0].athlete.displayName) } : {}),
+      text: String(c.text ?? p.text ?? ''),
     });
   }
-  return out.length >= 5 ? out : undefined;
+  return out;
 }
