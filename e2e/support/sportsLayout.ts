@@ -1,0 +1,263 @@
+// Shared by e2e/r47-sports-layout.spec.ts (the gate) and scripts/sports-audit/sports-layout.spec.ts (the full audit with pictures):
+// the sports pages, the viewports, and ONE in-page measurement that returns every layout defect it can find as plain data.
+import { expect, type Page } from '@playwright/test';
+
+export interface Vp { name: string; w: number; h: number; tv: boolean; touch: boolean; scale: number }
+/** scale = CSS px per 1920-wide px: a 1280x720 Fire TV viewport is the 1080p UI at DPR 1.5, so its safe zone and text floors are 2/3 of the 1080p ones */
+export const VPS: Vp[] = [
+  { name: 'tv1080', w: 1920, h: 1080, tv: true, touch: false, scale: 1 },
+  { name: 'tv720', w: 1280, h: 720, tv: true, touch: false, scale: 1280 / 1920 },
+  { name: 'desk1080', w: 1920, h: 1080, tv: false, touch: false, scale: 1 },
+  { name: 'tablet', w: 820, h: 1180, tv: false, touch: true, scale: 1 },
+  { name: 'phone', w: 390, h: 844, tv: false, touch: true, scale: 1 },
+  { name: 'small', w: 360, h: 640, tv: false, touch: true, scale: 1 },
+];
+
+export async function signIn(page: Page) {
+  await page.addInitScript(() => {
+    (window as any).__cls = 0;
+    try { new PerformanceObserver((l) => { for (const e of l.getEntries() as any[]) if (!e.hadRecentInput) { (window as any).__cls += e.value; const w = window as any; w.__clsSrc = (w.__clsSrc ?? []).concat((e.sources ?? []).map((x: any) => `${x.node?.className ?? x.node?.nodeName}:${Math.round(e.value * 1000) / 1000}@${Math.round(e.startTime)}ms y${Math.round(x.previousRect?.y ?? 0)}>${Math.round(x.currentRect?.y ?? 0)} h${Math.round(x.previousRect?.height ?? 0)}>${Math.round(x.currentRect?.height ?? 0)}`)).slice(0, 6); } }).observe({ type: 'layout-shift', buffered: true } as any); } catch { /* not supported */ }
+  });
+  await page.goto('/profiles?mockSpeed=6');
+  await page.evaluate(() => localStorage.clear());
+  await page.goto('/profiles?mockSpeed=6');
+  await page.getByTestId('profile-edison').click();
+  await expect(page.getByTestId('home')).toBeVisible();
+  // scores shown: spoiler-free hides the numerals, which are the widest things on the page
+  await page.goto('/settings');
+  await page.getByTestId('setting-spoilerFree').click();
+}
+export async function setVp(page: Page, vp: Vp) {
+  await page.setViewportSize({ width: vp.w, height: vp.h });
+  await page.evaluate((tv) => {
+    const h = document.documentElement;
+    if (tv) { h.classList.add('layout-tv', 'kbd', 'glass-lite'); h.classList.remove('layout-web'); }
+    else { h.classList.remove('layout-tv', 'kbd', 'glass-lite'); h.classList.add('layout-web'); }
+  }, vp.tv);
+}
+export async function go(page: Page, url: string, vp?: Vp) {
+  await page.evaluate(() => { (window as any).__cls = 0; (window as any).__clsSrc = []; });
+  await page.evaluate((u) => { history.pushState({}, '', u); window.dispatchEvent(new PopStateEvent('popstate')); }, url);
+  await page.waitForTimeout(600);
+  // the route swap itself (the old page's <main> giving way to the new one, a lazy chunk arriving) is not the page's own shift; what loads after it is
+  await page.evaluate(() => { (window as any).__cls = 0; (window as any).__clsSrc = []; });
+  await page.waitForTimeout(700);
+  await page.evaluate(() => { window.scrollTo(0, 0); document.querySelectorAll('.page, main').forEach((e) => { (e as HTMLElement).scrollTop = 0; }); });
+  if (vp) {
+    // the harness's own class switch / resize is not the page's doing: its shift is taken back out
+    const c0 = await page.evaluate(() => (window as any).__cls ?? 0);
+    await setVp(page, vp);
+    await page.waitForTimeout(250);
+    await page.evaluate((c) => { (window as any).__cls = c; }, c0);
+  }
+}
+
+const yesterday = () => new Date(Date.now() - 5 * 3600_000 - 86400_000).toISOString().slice(0, 10);
+export interface PageDef { name: string; url: string; tab?: string; click?: string; bracket?: boolean }
+export function pageDefs(): PageDef[] {
+  const y = yesterday();
+  const tabs = (id: string, name: string, which = ['scores', 'standings', 'leaders', 'news']): PageDef[] => which.map((t) => ({ name: `${name}-${t}`, url: `/sports/league/${id}`, tab: t }));
+  return [
+    { name: 'hub', url: '/sports' }, { name: 'olympics', url: '/sports/olympics' }, { name: 'f1-analytics', url: '/sports/f1' },
+    ...tabs('nba', 'nba'), ...tabs('nhl', 'nhl', ['scores', 'standings']), ...tabs('mlb', 'mlb', ['scores', 'standings']), ...tabs('nfl', 'nfl', ['scores', 'standings']),
+    ...tabs('eng.1', 'epl', ['scores', 'standings', 'leaders']), ...tabs('usa.1', 'mls', ['scores', 'standings']),
+    ...tabs('atp', 'atp', ['scores', 'standings', 'leaders', 'news']), ...tabs('pga', 'pga', ['scores', 'standings', 'leaders']), ...tabs('ufc', 'ufc', ['scores', 'standings']),
+    ...tabs('f1', 'f1', ['scores', 'standings', 'leaders']),
+    { name: 'ncaa-bracket', url: '/sports/league/mens-college-basketball', tab: 'standings', bracket: true },
+    { name: 'game-nba', url: `/sports/game/nba/nba-${y}-0` }, { name: 'game-nhl', url: `/sports/game/nhl/nhl-${y}-0` }, { name: 'game-mlb', url: `/sports/game/mlb/mlb-${y}-0` },
+    { name: 'game-nfl', url: `/sports/game/nfl/nfl-${y}-0` }, { name: 'game-epl', url: `/sports/game/eng.1/eng.1-${y}-0` },
+    { name: 'team-nba', url: '/sports/league/nba', tab: 'standings', click: '[data-testid^="st-"]' },
+    { name: 'player-nba', url: '/sports/league/nba', tab: 'leaders', click: '[data-testid^="leader-row-"]' },
+    { name: 'event-atp', url: '/sports/league/atp', tab: 'scores', click: '.sg-card' }, { name: 'event-pga', url: '/sports/league/pga', tab: 'scores', click: '.sg-card' }, { name: 'event-ufc', url: '/sports/league/ufc', tab: 'scores', click: '.sg-card' },
+    { name: 'event-f1', url: '/sports/league/f1', tab: 'scores', click: '.sg-card' },
+  ];
+}
+
+export async function openPage(page: Page, d: PageDef, vp: Vp) {
+  await go(page, d.url, vp);
+  if (d.tab) { await page.getByTestId(`league-tab-${d.tab}`).click({ timeout: 2500 }).catch(() => undefined); await page.waitForTimeout(500); }
+  if (d.bracket) { await page.getByTestId('stview-bracket').click({ timeout: 2500 }).catch(() => undefined); await page.waitForTimeout(800); }
+  if (d.click) { await page.locator(d.click).first().click({ timeout: 2500 }).catch(() => undefined); await page.waitForTimeout(1200); }
+  await page.waitForLoadState('networkidle').catch(() => undefined);
+  await page.waitForTimeout(500);
+}
+
+export interface Defect { kind: string; where: string; detail: string }
+export interface Measure { page: string; vp: string; scrollW: number; clientW: number; cls: number; minLeft: number; maxRight: number; radii: string[]; defects: Defect[] }
+
+/** run inside the page: every check on the current document. `scale` shrinks the 1080p limits for the 720p TV viewport. */
+export async function measure(page: Page, vp: Vp, name: string): Promise<Measure> {
+  const r = await page.evaluate(({ tv, touch, scale, vpName }) => {
+    const de = document.documentElement;
+    const vw = de.clientWidth, vh = innerHeight;
+    const defects: { kind: string; where: string; detail: string }[] = [];
+    const add = (kind: string, where: string, detail: string) => defects.push({ kind, where, detail });
+    const own = (el: Element) => (el.getAttribute('data-testid') ? `[${el.getAttribute('data-testid')}]` : '') + '.' + (typeof el.className === 'string' && el.className ? el.className.split(/\s+/).filter((c) => c && !/^(focusable|is-focused|fx)$/.test(c)).slice(0, 3).join('.') : el.tagName.toLowerCase());
+    const cn = (el: Element) => (typeof el.className === 'string' && el.className) || el.getAttribute('data-testid') || !el.parentElement ? own(el) : `${own(el.parentElement)}>${el.tagName.toLowerCase()}`;
+    const fixedOf = (el: Element) => { for (let a: Element | null = el; a && a !== document.body; a = a.parentElement) if (getComputedStyle(a).position === 'fixed') return a; return null; };
+    const visible = (el: Element) => {
+      const cs = getComputedStyle(el);
+      if (cs.visibility === 'hidden' || cs.display === 'none' || +cs.opacity === 0) return false;
+      if (el.closest('[aria-hidden="true"],script,style,svg,.sr-only,[hidden]')) return false;
+      return true;
+    };
+    const SAFE_X = 96 * scale, SAFE_Y = 54 * scale;
+    const floorData = tv ? 28 * scale : 14, floorLabel = tv ? 22 * scale : 14;
+    // overflow
+    if (de.scrollWidth > de.clientWidth + 1) add('overflow-x', 'document', `scrollWidth ${de.scrollWidth} > ${de.clientWidth}`);
+    if (document.body.scrollWidth > de.clientWidth + 1 && de.scrollWidth <= de.clientWidth + 1) add('overflow-x', 'body', `body scrollWidth ${document.body.scrollWidth}`);
+    const wide: string[] = [];
+    document.querySelectorAll('.page *').forEach((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.width > vw + 2 && visible(el)) {
+        let scroller = false; // wide on purpose: inside its own horizontal scroller (a line score, a bracket, a rail)
+        for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) { const o = getComputedStyle(a).overflowX; if (o === 'auto' || o === 'scroll' || o === 'hidden') { scroller = true; break; } }
+        if (!scroller) wide.push(`${cn(el)} ${Math.round(r.width)}`);
+      }
+    });
+    if (wide.length) add('overflow-x', 'wide-elements', [...new Set(wide)].slice(0, 5).join(' | '));
+    // text nodes with their rects
+    interface T { el: Element; text: string; r: DOMRect; fs: number }
+    const texts: T[] = [];
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      const t = (n.textContent ?? '').trim(); const el = n.parentElement;
+      if (!t || !el || !visible(el)) continue;
+      const rg = document.createRange(); rg.selectNodeContents(n);
+      const r = rg.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) continue;
+      // clipped away by a scroller / overflow:hidden ancestor, or off a horizontally scrolling rail
+      let clipped = false;
+      for (let a: Element | null = el; a && a !== document.body; a = a.parentElement) {
+        const cs = getComputedStyle(a);
+        if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
+          const ar = a.getBoundingClientRect();
+          if (r.right < ar.left + 1 || r.left > ar.right - 1 || r.bottom < ar.top + 1 || r.top > ar.bottom - 1) { clipped = true; break; }
+        }
+      }
+      if (clipped) continue;
+      // the visible part: an ellipsised / overflow-hidden box shows only its own area
+      let vr = r;
+      // a tight line-height (score numerals) makes the glyph box taller than the line box: only the line box counts vertically
+      if (getComputedStyle(el).display !== 'inline') { const er = el.getBoundingClientRect(); vr = new DOMRect(r.left, Math.max(r.top, er.top), r.width, Math.max(0, Math.min(r.bottom, er.bottom) - Math.max(r.top, er.top))); }
+      for (let a: Element | null = el; a && a !== document.body; a = a.parentElement) {
+        const cs = getComputedStyle(a);
+        if (cs.overflowX !== 'visible' && cs.display !== 'inline') {
+          const ar = a.getBoundingClientRect();
+          vr = new DOMRect(Math.max(vr.left, ar.left), vr.top, Math.max(0, Math.min(vr.right, ar.right) - Math.max(vr.left, ar.left)), vr.height);
+        }
+      }
+      if (vr.width < 2 || vr.height < 2) continue;
+      texts.push({ el, text: t, r: vr, fs: parseFloat(getComputedStyle(el).fontSize) });
+    }
+    const onScreenX = (t: T) => t.r.right > 0 && t.r.left < vw;
+    // safe zone / gutters
+    let minLeft = 1e9, maxRight = 0, maxEl = '';
+    const out = new Set<string>();
+    for (const t of texts) {
+      if (!onScreenX(t)) continue;
+      if (t.el.closest('.s4-bleed,.sx-rail,[data-rail],.rail-scroll,.tl-rail,.tl-chips,.row-track,.s4-rail,.sg-days')) continue; // rails scroll to the edge by design
+      { let sc: Element | null = t.el.parentElement, inSc = false; while (sc && sc !== document.body) { const o = getComputedStyle(sc).overflowX; if ((o === 'auto' || o === 'scroll') && sc.scrollWidth > sc.clientWidth + 2) { inSc = true; break; } sc = sc.parentElement; } if (inSc) continue; } // any horizontally scrolling strip runs to the edge by design
+      if (t.r.left < minLeft) minLeft = t.r.left;
+      if (t.r.right > maxRight) { maxRight = t.r.right; maxEl = cn(t.el); }
+      const inRail = !!t.el.closest('.tl-rail,.tl-chips,.row-track,.s4-rail,.sg-days'); // a rail runs off the right edge by design; its first tile still starts at the gutter
+      if (tv && (t.r.left < SAFE_X - 1 || (!inRail && t.r.right > vw - SAFE_X + 1))) out.add(`${cn(t.el)}@${Math.round(t.r.left)}-${Math.round(t.r.right)}`);
+    }
+    if (out.size) add('safe-zone-x', `${SAFE_X}px`, [...out].slice(0, 8).join(' | '));
+    if (!tv && minLeft < 15) add('gutter', 'phone', `content starts at ${Math.round(minLeft)}px (want 16)`);
+    if (!tv && vw - maxRight < 15 && maxRight > 0) add('gutter', 'phone', `content ends ${Math.round(vw - maxRight)}px from the right edge (want 16) by ${maxEl}`);
+    // fixed / sticky chrome inside the top and bottom safe bands (TV)
+    if (tv) {
+      const fx = new Set<string>();
+      document.querySelectorAll('body *').forEach((el) => {
+        const cs = getComputedStyle(el);
+        if (cs.position !== 'fixed') return; // sticky chrome flows with the page until it sticks; only pinned chrome holds the band
+        if (!visible(el)) return;
+        const tx = texts.filter((t) => el.contains(t.el));
+        for (const t of tx) if (t.r.bottom > vh - SAFE_Y + 1 || t.r.top < SAFE_Y - 1) fx.add(`${cn(t.el)} y${Math.round(t.r.top)}-${Math.round(t.r.bottom)}`);
+      });
+      if (fx.size) add('safe-zone-y', `${SAFE_Y}px`, [...fx].slice(0, 6).join(' | '));
+    }
+    // text floors
+    const low = new Map<string, number>();
+    for (const t of texts) {
+      if (!onScreenX(t)) continue;
+      // data = a figure with no letters (a score, a stat, a rank); movement arrows and badges are marks, not data
+      const data = /\d/.test(t.text) && !/[A-Za-z]/.test(t.el.textContent ?? '') && !t.el.closest('small,sub,.st-move,.lg-mini-mv,.f1-move,.sw-badge,.st-hint,.st-rank-sub,.tl-jump');
+      const floor = data ? floorData : floorLabel;
+      if (t.el.closest('.st-move,.lg-mini-mv,.sw-badge')) continue; // directional glyphs / count badges: marks with an aria-label, not text
+      if (t.fs < floor - 0.4) low.set(`${cn(t.el)}${data ? ' (data)' : ''}`, Math.round(t.fs * 10) / 10);
+    }
+    if (low.size) add('text-floor', tv ? `${Math.round(floorLabel)}/${Math.round(floorData)}px` : '14px', [...low.entries()].slice(0, 14).map(([k, v]) => `${k}=${v}`).join(' | '));
+    // overlapping text boxes (siblings, not ancestors) — vertical or horizontal intersection of at least 3px each way
+    const ov = new Set<string>();
+    const vis = texts.filter(onScreenX);
+    for (let i = 0; i < vis.length; i++) {
+      for (let j = i + 1; j < vis.length; j++) {
+        const a = vis[i]!, b = vis[j]!;
+        if (a.el === b.el || a.el.contains(b.el) || b.el.contains(a.el)) continue;
+        const ix = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
+        const iy = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
+        if (ix > 3 && iy > 3) {
+          // different stacking layers (a sheet over the page, a hover card) are not layout overlaps
+          const za = a.el.closest('.modal,.sheet,[role="dialog"]'), zb = b.el.closest('.modal,.sheet,[role="dialog"]');
+          if (za !== zb || fixedOf(a.el) !== fixedOf(b.el)) continue;
+          if (a.el.closest('.slide-btn') || b.el.closest('.slide-btn')) continue; // hover-only rail arrows float over the rail by design
+          ov.add(`${cn(a.el)}:"${a.text.slice(0, 14)}" x ${cn(b.el)}:"${b.text.slice(0, 14)}" (${Math.round(ix)}x${Math.round(iy)})`);
+        }
+      }
+    }
+    if (ov.size) add('overlap', 'text', [...ov].slice(0, 6).join(' | '));
+    // clipped / ellipsised text
+    const cl = new Set<string>();
+    for (const t of texts) {
+      if (!onScreenX(t)) continue;
+      const el = t.el as HTMLElement;
+      const cs = getComputedStyle(el);
+      const hidden = cs.overflowX !== 'visible' || cs.textOverflow === 'ellipsis';
+      if (hidden && el.scrollWidth > el.clientWidth + 2 && el.clientWidth > 0) cl.add(`${cn(el)}:"${t.text.slice(0, 22)}" ${el.scrollWidth}>${el.clientWidth}${cs.textOverflow === 'ellipsis' ? ' ellipsis' : ''}`);
+      // an inline span inside an ellipsis block: the block is the one that clips
+      for (let an = el.parentElement, k = 0; an && k < 4; an = an.parentElement, k++) {
+        const ac = getComputedStyle(an);
+        if (ac.textOverflow === 'ellipsis' && an.scrollWidth > an.clientWidth + 2 && an.clientWidth > 0) { cl.add(`${cn(an)}:"${t.text.slice(0, 22)}" ${an.scrollWidth}>${an.clientWidth} ellipsis`); break; }
+      }
+      if ((cs.overflowY !== 'visible' || (cs as any).webkitLineClamp !== 'none') && el.scrollHeight > el.clientHeight + 3 && el.clientHeight > 0) cl.add(`${cn(el)}:"${t.text.slice(0, 22)}" h ${el.scrollHeight}>${el.clientHeight}`);
+    }
+    if (cl.size) add('clipped-text', 'text', [...cl].slice(0, 8).join(' | '));
+    // tap targets (touch only): anything focusable / clickable that is smaller than 44px in its short side
+    if (touch) {
+      const small = new Set<string>();
+      document.querySelectorAll('.page button, .page a, .page [role="button"], .page .focusable, .tabbar-wrap button, .tabbar-wrap a, .tabbar-wrap .tab').forEach((el) => {
+        if (!visible(el)) return;
+        const r = el.getBoundingClientRect();
+        if (r.width < 1 || r.right < 0 || r.left > vw) return;
+        if (el.closest('.sx-rail,[data-rail]') && r.height > 60) return;
+        if (el.closest('.pp-bars')) return; // ten form bars share one 358px row: a tall bar, tapped for its game; no room for 44px columns
+        if (Math.min(r.width, r.height) < 43.5) small.add(`${cn(el)} ${Math.round(r.width)}x${Math.round(r.height)}`);
+      });
+      if (small.size) add('tap-target', '44px', [...small].slice(0, 10).join(' | '));
+    }
+    // radii of card-like boxes
+    const radii = new Set<string>();
+    document.querySelectorAll('.page *').forEach((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.width < 140 || r.height < 56 || !visible(el)) return;
+      const cs = getComputedStyle(el);
+      const hasBg = cs.backgroundColor !== 'rgba(0, 0, 0, 0)' || cs.backgroundImage !== 'none';
+      const bd = parseFloat(cs.borderTopLeftRadius);
+      if (hasBg && bd > 0 && bd < 200) radii.add(`${Math.round(bd)}`);
+    });
+    // focus ring (TV): the focused element has a visible outline or ring
+    if (tv) {
+      const f = document.querySelector('[data-focused="true"]') as HTMLElement | null;
+      if (f) {
+        const cs = getComputedStyle(f);
+        const ring = (parseFloat(cs.outlineWidth) > 0 && cs.outlineStyle !== 'none') || (cs.boxShadow !== 'none' && /\d/.test(cs.boxShadow)) || cs.transform !== 'none';
+        if (!ring) add('focus-ring', cn(f), `outline ${cs.outlineStyle} ${cs.outlineWidth}, shadow ${cs.boxShadow.slice(0, 30)}`);
+      } else add('focus-ring', 'page', 'no element holds the D-pad focus');
+    }
+    return { scrollW: de.scrollWidth, clientW: de.clientWidth, cls: (window as any).__cls ?? 0, clsSrc: (window as any).__clsSrc ?? [], minLeft: Math.round(minLeft), maxRight: Math.round(maxRight), radii: [...radii].sort((a, b) => +a - +b), defects, vw, vh, vpName };
+  }, { tv: vp.tv, touch: vp.touch, scale: vp.scale, vpName: vp.name });
+  if (r.cls > 0.1) r.defects.push({ kind: 'cls', where: 'page', detail: r.cls.toFixed(3) + ' ' + String(((r as any).clsSrc ?? []).join(' | ')) });
+  return { page: name, vp: vp.name, scrollW: r.scrollW, clientW: r.clientW, cls: r.cls, minLeft: r.minLeft, maxRight: r.maxRight, radii: r.radii, defects: r.defects };
+}
