@@ -67,7 +67,7 @@ export class Weather {
     if (!isEnabled('open-meteo') || (this.health && !this.health.visible('open-meteo'))) return undefined;
     const key = `${lat.toFixed(3)},${lon.toFixed(3)}`;
     try {
-      return await this.cache.get(`wx:${key}`, TTL_CLASS.weather, async () => {
+      const w = await this.cache.get(`wx:${key}`, TTL_CLASS.weather, async () => {
         if (this.health && !this.health.mayFetch('open-meteo')) throw new Error('backed off');
         try {
           const r = await this.get(weatherUrl(lat, lon), { timeoutMs: 6000 });
@@ -81,6 +81,8 @@ export class Weather {
           throw e;
         }
       });
+      // the cache serves the old reading while it refreshes: say so when it is older than its TTL (the refresh failed or is pending)
+      return this.now() - w.at > TTL_CLASS.weather ? { ...w, stale: true } : w;
     } catch {
       const prev = this.last.get(key);
       return prev ? { ...prev, stale: true } : undefined;

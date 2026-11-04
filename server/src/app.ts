@@ -15,6 +15,8 @@ import type { Config } from './config';
 import { RecStills } from './recstills';
 import { LiveThumbs, parseKind } from './livethumb';
 import { gateMarket } from '../../shared/odds';
+import { ATTRIBUTION, Weather } from './weather';
+import { resolveVenue, wantsWeather } from './venues';
 import { Portraits, proxyHeadshots, registerPortraitRoute } from './portraits';
 import { annotateBlurhash, ImageCache, imageSelfTest, pickFormat, type ImageSelfTest } from './images';
 import { resolveClientClass, type ClientClass } from '../../shared/quality/caps';
@@ -537,6 +539,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   const sportsDisk = new DiskCache(join(cfg.cacheDir, 'sports'));
   const savedHealth = (() => { try { const raw = catalog.state.kvAll('srchealth').find((x) => x.key === 'book')?.value; return raw ? JSON.parse(raw) : undefined; } catch { return undefined; } })();
   const sportsHealth = new HealthBook(Date.now, (e) => app.log.warn(e, 'sports source state changed'), (snap) => { try { catalog.state.kvPut('srchealth', 'book', JSON.stringify(snap)); } catch { /* a health note is not worth a failure */ } }, savedHealth);
+  const weather = new Weather(new SwrCache(), egress, sportsHealth, sportsLimiter);
   const espn = new EspnSports(new SwrCache(), egress, Date.now, { disk: sportsDisk, health: sportsHealth, limiter: sportsLimiter });
   const sportsOk = (req: FastifyRequest) => !session(req).profile.isKids;
   // athlete portraits: the browser never calls a photo CDN. Sports responses carry signed /api/img/portrait URLs (adult profiles only: a kids profile
@@ -572,7 +575,21 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const l = String(req.query.league ?? '');
     if (!leagueById(l) || !/^[A-Za-z0-9-]{3,24}$/.test(String(req.query.id ?? ''))) throw new HttpError(400, 'Unknown game');
     if (!sportsOk(req)) throw new HttpError(403, 'Not available on this profile');
-    return espn.game(l, String(req.query.id)).then((d) => gateMarket(px(l, d), { odds: req.query.odds === '1', prob: req.query.prob === '1' })).catch(() => { throw new HttpError(502, 'This game is unavailable right now'); });
+    const id = String(req.query.id);
+    const want = { odds: req.query.odds === '1', prob: req.query.prob === '1' };
+    const d = await espn.game(l, id).then((g) => gateMarket(px(l, g), want)).catch(() => { throw new HttpError(502, 'This game is unavailable right now'); });
+    // model estimates: adult profile + the win-probability switch only (the pregame line is an input only when Odds is on too). Never fatal.
+    if (want.prob) { const m = await espn.models(l, id, { useLine: want.odds }).catch(() => undefined); if (m) d.models = m; }
+    // weather: open-air venues only, never fatal, source off / hidden -> nothing
+    try {
+      const raw = await espn.venueOf(l, id);
+      const rec = raw ? resolveVenue(l, raw) : undefined;
+      if (raw && d.game.state !== 'post' && wantsWeather(rec, raw.indoor)) { // current conditions mean nothing for a finished game
+        const wx = await weather.at(rec.lat, rec.lon);
+        d.venue = { ...(d.venue ?? { name: raw.name }), roof: rec.roof, ...(wx ? { weather: wx, weatherAttribution: wx.attribution ?? ATTRIBUTION } : {}) };
+      } else if (rec && d.venue) d.venue = { ...d.venue, roof: rec.roof };
+    } catch { /* weather is a nicety */ }
+    return d;
   });
   app.get<{ Querystring: { league?: string; id?: string } }>(API.sportsTeam, async (req) => {
     const l = String(req.query.league ?? '');
