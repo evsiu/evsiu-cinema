@@ -8,7 +8,7 @@ import { LeadBar } from '../components/LeadBar';
 import { ParChip, SetBars } from '../components/sportMini';
 import { Modal } from '../components/ui';
 import { Focusable, FocusSection } from '../nav/spatial';
-import { channelForBroadcast, teamKey, type League, type SportGame, type SportSide, type StandingRow, type Standings } from '../../../shared/sports';
+import { channelForBroadcast, rankingKind, teamKey, type League, type SportGame, type SportSide, type StandingRow, type Standings } from '../../../shared/sports';
 import type { LiveChannel } from '../../../shared/types';
 import { accent, countdownLabel } from '../../../shared/sports-live';
 import { barFills, barKey, defaultGroup, l10Parts, noteLegend, streakTone } from '../../../shared/sports-ui';
@@ -282,7 +282,7 @@ export function StandingsView({ data, league, favs, toggle }: { data: Standings;
                     focusKey={`ST-${i}`}
                     className={`st-grid st-row${hasL10 ? ' l10' : ''}${fav ? ' fav' : ''}${r.rank <= 1 ? ' top' : ''}${r.note ? ' band' : ''}`}
                     style={{ ['--cols' as string]: cols, ['--colsm' as string]: data.columns.length, ['--edge' as string]: r.note?.color ? `#${r.note.color}` : accent(r.team, 'transparent') }}
-                    onEnter={() => (league.kind === 'match' && r.teamId ? nav(teamHref(league, r)) : toggle(r.team))}
+                    onEnter={() => (league.kind === 'match' && r.teamId ? nav(teamHref(league, r)) : rankingKind(league) && r.teamId ? nav(`/sports/player/${encodeURIComponent(league.id)}/${encodeURIComponent(r.teamId)}`) : toggle(r.team))}
                     testId={`st-${r.teamId}`}
                     label={`${r.rank}. ${r.team.name}${r.note ? `, ${r.note.label}` : ''}`}
                   >

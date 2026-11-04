@@ -1,0 +1,538 @@
+{
+ "rankings": [
+  {
+   "id": "1",
+   "name": "Men's Pound for Pound Rankings",
+   "shortName": "Men's Pound for Pound Rankings",
+   "type": "pound-for-pound",
+   "gender": "MALE",
+   "ranks": [
+    {
+     "current": 1,
+     "hasAccolade": true,
+     "defenses": 2,
+     "trend": "-",
+     "recordSummary": "21-5-0",
+     "athlete": {
+      "id": "3088812",
+      "displayName": "Kamaru Usman",
+      "shortname": "K. Usman",
+      "nickname": "Nigerian Nightmare",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/ngr.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/3088812.png"
+     }
+    },
+    {
+     "current": 3,
+     "hasAccolade": true,
+     "defenses": 2,
+     "trend": "-",
+     "recordSummary": "24-6-0",
+     "athlete": {
+      "id": "4285679",
+      "displayName": "Israel Adesanya",
+      "shortname": "I. Adesanya",
+      "nickname": "The Last Stylebender",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/ngr.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/4285679.png"
+     }
+    },
+    {
+     "current": 4,
+     "hasAccolade": true,
+     "defenses": 0,
+     "trend": "-",
+     "recordSummary": "19-3-0",
+     "athlete": {
+      "id": "3933168",
+      "displayName": "Francis Ngannou",
+      "shortname": "F. Ngannou",
+      "nickname": "The Predator",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/cmr.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/3933168.png"
+     }
+    },
+    {
+     "current": 5,
+     "hasAccolade": true,
+     "defenses": 1,
+     "trend": "-",
+     "recordSummary": "29-4-0",
+     "athlete": {
+      "id": "3949584",
+      "displayName": "Alexander Volkanovski",
+      "shortname": "A. Volkanovski",
+      "nickname": "The Great",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/aus.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/3949584.png"
+     }
+    },
+    {
+     "current": 6,
+     "hasAccolade": true,
+     "defenses": 1,
+     "trend": "-",
+     "recordSummary": "29-12-2",
+     "athlete": {
+      "id": "2506250",
+      "displayName": "Jan Blachowicz",
+      "shortname": "J. Blachowicz",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/pol.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/2506250.png"
+     }
+    },
+    {
+     "current": 7,
+     "hasAccolade": false,
+     "defenses": 0,
+     "trend": "-",
+     "recordSummary": "30-10-0",
+     "athlete": {
+      "id": "2506549",
+      "displayName": "Dustin Poirier",
+      "shortname": "D. Poirier",
+      "nickname": "The Diamond",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/usa.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/2506549.png"
+     }
+    }
+   ]
+  },
+  {
+   "id": "2",
+   "name": "Women's Pound for Pound Rankings",
+   "shortName": "Women's Pound for Pound Rankings",
+   "type": "womens-pound-for-pound",
+   "ranks": [
+    {
+     "current": 1,
+     "hasAccolade": true,
+     "defenses": 7,
+     "trend": "-",
+     "recordSummary": "23-5-0",
+     "athlete": {
+      "id": "2516131",
+      "displayName": "Amanda Nunes",
+      "shortname": "A. Nunes",
+      "nickname": "The Lioness",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/bra.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/2516131.png"
+     }
+    },
+    {
+     "current": 2,
+     "hasAccolade": true,
+     "defenses": 5,
+     "trend": "-",
+     "recordSummary": "26-4-1",
+     "athlete": {
+      "id": "2554705",
+      "displayName": "Valentina Shevchenko",
+      "shortname": "V. Shevchenko",
+      "nickname": "Bullet",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/kgz.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/2554705.png"
+     }
+    },
+    {
+     "current": 3,
+     "hasAccolade": true,
+     "defenses": 2,
+     "trend": "-",
+     "recordSummary": "30-2-0",
+     "athlete": {
+      "id": "2354564",
+      "displayName": "Cris Cyborg",
+      "shortname": "C. Cyborg",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/bra.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/2354564.png"
+     }
+    },
+    {
+     "current": 4,
+     "hasAccolade": true,
+     "defenses": 0,
+     "trend": "-",
+     "recordSummary": "15-8-0",
+     "athlete": {
+      "id": "3032973",
+      "displayName": "Rose Namajunas",
+      "shortname": "R. Namajunas",
+      "nickname": "Thug",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/usa.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/3032973.png"
+     }
+    },
+    {
+     "current": 5,
+     "hasAccolade": false,
+     "defenses": 0,
+     "trend": "-",
+     "recordSummary": "26-4-0",
+     "athlete": {
+      "id": "4350762",
+      "displayName": "Zhang Weili",
+      "shortname": "Z. Weili",
+      "nickname": "Magnum",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/chn.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/4350762.png"
+     }
+    },
+    {
+     "current": 6,
+     "hasAccolade": false,
+     "defenses": 0,
+     "trend": "-",
+     "recordSummary": "26-15-0",
+     "athlete": {
+      "id": "3024395",
+      "displayName": "Jessica Andrade",
+      "shortname": "J. Andrade",
+      "nickname": "Bate Estaca",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/bra.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/3024395.png"
+     }
+    }
+   ]
+  },
+  {
+   "id": "13",
+   "name": "Heavyweight Division Rankings (Up to 265 pounds)",
+   "shortName": "Heavyweight Division Rankings",
+   "type": "heavyweight",
+   "gender": "MALE",
+   "weightClass": {
+    "id": "982",
+    "text": "Heavyweight",
+    "shortName": "Heavyweight",
+    "slug": "heavyweight"
+   },
+   "ranks": [
+    {
+     "current": 1,
+     "hasAccolade": true,
+     "defenses": 0,
+     "trend": "-",
+     "recordSummary": "19-3-0",
+     "athlete": {
+      "id": "3933168",
+      "displayName": "Francis Ngannou",
+      "shortname": "F. Ngannou",
+      "nickname": "The Predator",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/cmr.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/3933168.png"
+     }
+    },
+    {
+     "current": 2,
+     "hasAccolade": false,
+     "defenses": 0,
+     "trend": "-",
+     "recordSummary": "20-5-0",
+     "athlete": {
+      "id": "2504951",
+      "displayName": "Stipe Miocic",
+      "shortname": "S. Miocic",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/usa.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/2504951.png"
+     }
+    },
+    {
+     "current": 3,
+     "hasAccolade": false,
+     "defenses": 0,
+     "trend": "-",
+     "recordSummary": "29-14-0",
+     "athlete": {
+      "id": "2560713",
+      "displayName": "Derrick Lewis",
+      "shortname": "D. Lewis",
+      "nickname": "The Black Beast",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/usa.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/2560713.png"
+     }
+    },
+    {
+     "current": 4,
+     "hasAccolade": false,
+     "defenses": 0,
+     "trend": "-",
+     "recordSummary": "14-2-0",
+     "athlete": {
+      "id": "4426000",
+      "displayName": "Ciryl Gane",
+      "shortname": "C. Gane",
+      "nickname": "Bon Gamin",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/fra.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/4426000.png"
+     }
+    },
+    {
+     "current": 5,
+     "hasAccolade": false,
+     "defenses": 0,
+     "trend": "-",
+     "recordSummary": "20-6-0",
+     "athlete": {
+      "id": "3922557",
+      "displayName": "Curtis Blaydes",
+      "shortname": "C. Blaydes",
+      "nickname": "Razor",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/usa.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/3922557.png"
+     }
+    },
+    {
+     "current": 6,
+     "hasAccolade": false,
+     "defenses": 0,
+     "trend": "-",
+     "recordSummary": "41-11-0",
+     "athlete": {
+      "id": "2993650",
+      "displayName": "Alexander Volkov",
+      "shortname": "A. Volkov",
+      "nickname": "Drago",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/rus.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/2993650.png"
+     }
+    }
+   ]
+  },
+  {
+   "id": "14",
+   "name": "Light Heavyweight Division Rankings (Up to 205 pounds)",
+   "shortName": "Light Heavyweight Division Rankings",
+   "type": "light-heavyweight",
+   "gender": "MALE",
+   "weightClass": {
+    "id": "990",
+    "text": "Light Heavyweight",
+    "shortName": "Light Heavyweight",
+    "slug": "light-heavyweight"
+   },
+   "ranks": [
+    {
+     "current": 2,
+     "hasAccolade": true,
+     "defenses": 1,
+     "trend": "-",
+     "recordSummary": "29-12-2",
+     "athlete": {
+      "id": "2506250",
+      "displayName": "Jan Blachowicz",
+      "shortname": "J. Blachowicz",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/pol.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/2506250.png"
+     }
+    },
+    {
+     "current": 3,
+     "hasAccolade": false,
+     "defenses": 0,
+     "trend": "-",
+     "recordSummary": "33-9-0",
+     "athlete": {
+      "id": "2504929",
+      "displayName": "Glover Teixeira",
+      "shortname": "G. Teixeira",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/bra.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/2504929.png"
+     }
+    },
+    {
+     "current": 4,
+     "hasAccolade": false,
+     "defenses": 0,
+     "trend": "-",
+     "recordSummary": "32-6-1",
+     "athlete": {
+      "id": "3156612",
+      "displayName": "Ji\u0159\u00ed Proch\u00e1zka",
+      "shortname": "J. Proch\u00e1zka",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/cze.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/3156612.png"
+     }
+    },
+    {
+     "current": 5,
+     "hasAccolade": false,
+     "defenses": 0,
+     "trend": "-",
+     "recordSummary": "15-6-0",
+     "athlete": {
+      "id": "4079314",
+      "displayName": "Aleksandar Rakic",
+      "shortname": "A. Rakic",
+      "nickname": "Rocket",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/ser.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/4079314.png"
+     }
+    },
+    {
+     "current": 6,
+     "hasAccolade": true,
+     "defenses": 1,
+     "trend": "-",
+     "recordSummary": "20-2-0",
+     "athlete": {
+      "id": "3955014",
+      "displayName": "Vadim Nemkov",
+      "shortname": "V. Nemkov",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/rus.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/3955014.png"
+     }
+    },
+    {
+     "current": 7,
+     "hasAccolade": false,
+     "defenses": 0,
+     "trend": "-",
+     "recordSummary": "17-5-0",
+     "athlete": {
+      "id": "4233039",
+      "displayName": "Dominick Reyes",
+      "shortname": "D. Reyes",
+      "nickname": "The Devastator",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/usa.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/4233039.png"
+     }
+    }
+   ]
+  },
+  {
+   "id": "15",
+   "name": "Middleweight Division Rankings (Up to 185 pounds)",
+   "shortName": "Middleweight Division Rankings",
+   "type": "middleweight",
+   "gender": "MALE",
+   "weightClass": {
+    "id": "972",
+    "text": "Middleweight",
+    "shortName": "Middleweight",
+    "slug": "middleweight"
+   },
+   "ranks": [
+    {
+     "current": 1,
+     "hasAccolade": true,
+     "defenses": 2,
+     "trend": "-",
+     "recordSummary": "24-6-0",
+     "athlete": {
+      "id": "4285679",
+      "displayName": "Israel Adesanya",
+      "shortname": "I. Adesanya",
+      "nickname": "The Last Stylebender",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/ngr.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/4285679.png"
+     }
+    },
+    {
+     "current": 2,
+     "hasAccolade": false,
+     "defenses": 0,
+     "trend": "-",
+     "recordSummary": "28-9-0",
+     "athlete": {
+      "id": "3009717",
+      "displayName": "Robert Whittaker",
+      "shortname": "R. Whittaker",
+      "nickname": "The Reaper",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/aus.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/3009717.png"
+     }
+    },
+    {
+     "current": 3,
+     "hasAccolade": false,
+     "defenses": 0,
+     "trend": "-",
+     "recordSummary": "16-4-0",
+     "athlete": {
+      "id": "4080826",
+      "displayName": "Paulo Costa",
+      "shortname": "P. Costa",
+      "nickname": "The Eraser",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/bra.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/4080826.png"
+     }
+    },
+    {
+     "current": 5,
+     "hasAccolade": false,
+     "defenses": 0,
+     "trend": "-",
+     "recordSummary": "18-10-0",
+     "athlete": {
+      "id": "3154860",
+      "displayName": "Jared Cannonier",
+      "shortname": "J. Cannonier",
+      "nickname": "The Killa Gorilla",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/usa.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/3154860.png"
+     }
+    },
+    {
+     "current": 6,
+     "hasAccolade": false,
+     "defenses": 0,
+     "trend": "-",
+     "recordSummary": "19-11-1",
+     "athlete": {
+      "id": "4001851",
+      "displayName": "Marvin Vettori",
+      "shortname": "M. Vettori",
+      "nickname": "The Italian Dream",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/ita.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/4001851.png"
+     }
+    },
+    {
+     "current": 7,
+     "hasAccolade": false,
+     "defenses": 0,
+     "trend": "-",
+     "recordSummary": "24-9-0",
+     "athlete": {
+      "id": "2560056",
+      "displayName": "Derek Brunson",
+      "shortname": "D. Brunson",
+      "nickname": "Blonde",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/usa.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/2560056.png"
+     }
+    }
+   ]
+  },
+  {
+   "id": "11",
+   "name": "Women's Bantamweight Division Champions (Up to 135 pounds)",
+   "shortName": "Women's Bantamweight Division Champions",
+   "type": "womens-bantamweight-champions",
+   "weightClass": {
+    "id": "1003",
+    "text": "Women's Bantamweight",
+    "shortName": "W Bantamweight",
+    "slug": "womens-bantamweight"
+   },
+   "ranks": [
+    {
+     "current": 1,
+     "hasAccolade": true,
+     "defenses": 5,
+     "trend": "-",
+     "recordSummary": "23-5-0",
+     "athlete": {
+      "id": "2516131",
+      "displayName": "Amanda Nunes",
+      "shortname": "A. Nunes",
+      "nickname": "The Lioness",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/bra.png",
+      "headshot": "https://a.espncdn.com/i/headshots/mma/players/full/2516131.png"
+     }
+    }
+   ]
+  }
+ ]
+}

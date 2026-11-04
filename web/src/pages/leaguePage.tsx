@@ -9,7 +9,7 @@ import { Icon } from '../components/Icon';
 import { SportsTimeline } from '../components/SportsTimeline';
 import { ErrorNote } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
-import { channelsForLeague, leagueById, leagueTheme, teamKey, type League, type LeagueLeaders, type SportGame, type SportNewsItem, type SportSide } from '../../../shared/sports';
+import { channelsForLeague, hasTable, leagueById, rankingKind, leagueTheme, teamKey, type League, type LeagueLeaders, type SportGame, type SportNewsItem, type SportSide } from '../../../shared/sports';
 import type { LiveChannel, RecordingsData } from '../../../shared/types';
 import { DEFAULT_SPORTS_VIEW } from '../../../shared/types';
 import { leagueMark, margin } from '../../../shared/sports-live';
@@ -64,14 +64,14 @@ function LeagueBody({ league }: { league: League }) {
   // the DVR list is only for the Watch rail, which only the overview shows
   const wantRec = tab === 'scores' && offset === 0 && shown('timeline');
   const rec = useData(() => (wantRec ? source.getRecordings().catch(() => ({ recordings: [], scheduled: [], series: [] }) as RecordingsData) : Promise.resolve(undefined)), [wantRec], wantRec ? 'live:recordings' : undefined);
-  const st = useData(() => (league.standings ? source.getStandings(league.id) : Promise.resolve(undefined)), [league.id, profile?.id], league.standings ? `st:${league.id}` : undefined);
+  const st = useData(() => (hasTable(league) ? source.getStandings(league.id) : Promise.resolve(undefined)), [league.id, profile?.id], hasTable(league) ? `st:${league.id}` : undefined);
   const leaders = useData<LeagueLeaders | undefined>(() => source.getSportsLeaders(league.id).catch(() => undefined), [league.id, profile?.id], `ld:${league.id}`);
   const news = useData(() => source.getSportsNews(league.id).catch(() => [] as SportNewsItem[]), [league.id, profile?.id], `news:${league.id}`);
   const games = useMemo(() => sb.data?.games ?? [], [sb.data]);
   // a tournament league (a game carries a round note) gets a Bracket view; its rounds are read from the days around today, only when it is opened
   const dayBracket = useMemo(() => buildBracket([...games, ...(todayBoard.data?.games ?? [])]), [games, todayBoard.data]);
   const bracketOn = league.kind === 'match' && dayBracket.length > 0;
-  const wantBracket = bracketOn && tab === 'standings' && (stView === 'bracket' || !league.standings);
+  const wantBracket = bracketOn && tab === 'standings' && (stView === 'bracket' || !hasTable(league));
   const wide = useData(() => (wantBracket ? Promise.all(Array.from({ length: BRACKET_DAYS * 2 + 1 }, (_, k) => source.getScoreboard(league.id, ymd(addDays(k - BRACKET_DAYS))).catch(() => undefined))) : Promise.resolve(undefined)), [wantBracket, league.id, profile?.id], wantBracket ? `bk:${league.id}:${today}` : undefined);
   const rounds = useMemo(() => wide.data ? buildBracket(wide.data.flatMap((b) => b?.games ?? [])) : dayBracket, [wide.data, dayBracket]);
   const todays = useMemo(() => (date === today ? sb.data : todayBoard.data)?.games ?? [], [date, today, sb.data, todayBoard.data]);
@@ -107,8 +107,8 @@ function LeagueBody({ league }: { league: League }) {
   }, [league.id, favs, settings, setSettings]);
   const open = useCallback((g: SportGame) => (g.sides && league.kind === 'match' ? nav(`/sports/game/${encodeURIComponent(league.id)}/${encodeURIComponent(g.id)}`) : g.field || g.bouts ? nav(`/sports/event/${encodeURIComponent(league.id)}/${encodeURIComponent(g.id)}?d=${date}`) : setGame(g)), [league, nav, date]);
   const boards = leaders.data?.boards ?? [];
-  const tabs: Tab[] = ['scores', ...(league.standings || bracketOn ? (['standings'] as Tab[]) : []), ...(boards.length ? (['leaders'] as Tab[]) : []), 'news'];
-  const label: Record<Tab, string> = { scores: league.kind === 'field' ? 'Results' : 'Scores', standings: 'Standings', leaders: 'Leaders', news: 'News' };
+  const tabs: Tab[] = ['scores', ...((hasTable(league) && !(st.data && !st.data.groups.length) && !(st.error && !st.data && !league.standings)) || bracketOn ? (['standings'] as Tab[]) : []), ...(boards.length ? (['leaders'] as Tab[]) : []), 'news'];
+  const label: Record<Tab, string> = { scores: league.kind === 'field' ? 'Results' : 'Scores', standings: rankingKind(league) ? 'Rankings' : 'Standings', leaders: 'Leaders', news: 'News' };
   const noun = league.kind === 'field' ? 'events' : 'games';
   const pick = (t: Tab) => { setTab(t); setCap(CARD_CAP); };
 
@@ -215,7 +215,7 @@ function LeagueBody({ league }: { league: League }) {
               </div>
               {shown('standings') && st.data && st.data.groups.length > 0 && (
                 <aside className="lg-block lg-side s4-ov-side" data-testid="scores-standings">
-                  <h2 className="lg-h">Standings</h2>
+                  <h2 className="lg-h">{rankingKind(league) ? 'Rankings' : 'Standings'}</h2>
                   <MiniTable data={st.data} league={league} />
                   <Focusable className="chip sm lg-more" onEnter={() => pick('standings')}>Full table</Focusable>
                 </aside>
@@ -227,10 +227,10 @@ function LeagueBody({ league }: { league: League }) {
         ))}
         {tab === 'standings' && (
           <>
-            {bracketOn && league.standings && (
+            {bracketOn && hasTable(league) && (
               <FocusSection focusKey="LG-stview" className="s4-cats" row>
                 {(['table', 'bracket'] as const).map((v) => (
-                  <Focusable key={v} focusKey={`LG-stview-${v}`} className={`chip${stView === v ? ' on' : ''}`} selected={stView === v} onEnter={() => setStView(v)} testId={`stview-${v}`}>{v === 'table' ? 'Standings' : 'Bracket'}</Focusable>
+                  <Focusable key={v} focusKey={`LG-stview-${v}`} className={`chip${stView === v ? ' on' : ''}`} selected={stView === v} onEnter={() => setStView(v)} testId={`stview-${v}`}>{v === 'table' ? label.standings : 'Bracket'}</Focusable>
                 ))}
               </FocusSection>
             )}

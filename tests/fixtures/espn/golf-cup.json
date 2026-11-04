@@ -1,0 +1,639 @@
+{
+ "categories": [
+  {
+   "name": "general",
+   "labels": [
+    "EARNINGS",
+    "CUPPTS",
+    "EVENTS",
+    "RNDS",
+    "CUTS",
+    "TOP10",
+    "WINS",
+    "AVG",
+    "YDS/DRV",
+    "DRV ACC",
+    "GIRPCT",
+    "STROKESPERHOLE",
+    "SAVES",
+    "SAVEPCT",
+    "BIRD/RND"
+   ],
+   "names": [
+    "amount",
+    "cupPoints",
+    "tournamentsPlayed",
+    "roundsPlayed",
+    "cutsMade",
+    "topTenFinishes",
+    "wins",
+    "scoringAverage",
+    "yardsPerDrive",
+    "driveAccuracyPct",
+    "greensInRegPct",
+    "strokesPerHole",
+    "sandSaves",
+    "savePct",
+    "birdiesPerRound"
+   ]
+  }
+ ],
+ "athletes": [
+  {
+   "athlete": {
+    "id": "9478",
+    "displayName": "Scottie Scheffler",
+    "shortName": "S. Scheffler",
+    "headshot": {
+     "href": "https://a.espncdn.com/i/headshots/golf/players/full/9478.png",
+     "alt": "Scottie Scheffler"
+    },
+    "flag": {
+     "href": "https://a.espncdn.com/i/teamlogos/countries/500/usa.png",
+     "alt": "USA",
+     "rel": [
+      "country-flag"
+     ]
+    }
+   },
+   "categories": [
+    {
+     "name": "general",
+     "totals": [
+      "$30,937,524",
+      "4986",
+      "20",
+      "78",
+      "19",
+      "13",
+      "3",
+      "67.9",
+      "312.7",
+      "63.9",
+      "72.9",
+      "1.694",
+      "0",
+      "53.0",
+      "4.821"
+     ],
+     "values": [
+      30937524.0,
+      4986.0,
+      20.0,
+      78.0,
+      19.0,
+      13.0,
+      3.0,
+      67.85897,
+      312.7,
+      63.944954,
+      72.86324,
+      1.6940372,
+      null,
+      53.04348,
+      4.820513
+     ],
+     "ranks": [
+      "-",
+      "1",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-"
+     ]
+    }
+   ]
+  },
+  {
+   "athlete": {
+    "id": "9037",
+    "displayName": "Matt Fitzpatrick",
+    "shortName": "M. Fitzpatrick",
+    "headshot": {
+     "href": "https://a.espncdn.com/i/headshots/golf/players/full/9037.png",
+     "alt": "Matt Fitzpatrick"
+    },
+    "flag": {
+     "href": "https://a.espncdn.com/i/teamlogos/countries/500/eng.png",
+     "alt": "England",
+     "rel": [
+      "country-flag"
+     ]
+    }
+   },
+   "categories": [
+    {
+     "name": "general",
+     "totals": [
+      "$14,679,817",
+      "3463",
+      "21",
+      "78",
+      "19",
+      "8",
+      "3",
+      "69.0",
+      "306.3",
+      "66.4",
+      "69.7",
+      "1.757",
+      "0",
+      "51.5",
+      "4.167"
+     ],
+     "values": [
+      14679817.0,
+      3463.0,
+      21.0,
+      78.0,
+      19.0,
+      8.0,
+      3.0,
+      69.03846,
+      306.3,
+      66.42066,
+      69.72935,
+      1.7568948,
+      null,
+      51.53846,
+      4.1666665
+     ],
+     "ranks": [
+      "-",
+      "2",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-"
+     ]
+    }
+   ]
+  },
+  {
+   "athlete": {
+    "id": "11119",
+    "displayName": "Wyndham Clark",
+    "shortName": "W. Clark",
+    "headshot": {
+     "href": "https://a.espncdn.com/i/headshots/golf/players/full/11119.png",
+     "alt": "Wyndham Clark"
+    },
+    "flag": {
+     "href": "https://a.espncdn.com/i/teamlogos/countries/500/usa.png",
+     "alt": "USA",
+     "rel": [
+      "country-flag"
+     ]
+    }
+   },
+   "categories": [
+    {
+     "name": "general",
+     "totals": [
+      "$14,661,436",
+      "3292",
+      "25",
+      "84",
+      "18",
+      "6",
+      "3",
+      "69.2",
+      "313.2",
+      "58.5",
+      "66.1",
+      "1.698",
+      "0",
+      "53.1",
+      "4.381"
+     ],
+     "values": [
+      14661436.0,
+      3292.0,
+      25.0,
+      84.0,
+      18.0,
+      6.0,
+      3.0,
+      69.166664,
+      313.2,
+      58.54701,
+      66.07143,
+      1.6976976,
+      null,
+      53.076923,
+      4.3809524
+     ],
+     "ranks": [
+      "-",
+      "3",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-"
+     ]
+    }
+   ]
+  },
+  {
+   "athlete": {
+    "id": "4425906",
+    "displayName": "Cameron Young",
+    "shortName": "C. Young",
+    "headshot": {
+     "href": "https://a.espncdn.com/i/headshots/golf/players/full/4425906.png",
+     "alt": "Cameron Young"
+    },
+    "flag": {
+     "href": "https://a.espncdn.com/i/teamlogos/countries/500/usa.png",
+     "alt": "USA",
+     "rel": [
+      "country-flag"
+     ]
+    }
+   },
+   "categories": [
+    {
+     "name": "general",
+     "totals": [
+      "$15,068,482",
+      "3206",
+      "20",
+      "80",
+      "20",
+      "8",
+      "2",
+      "69.2",
+      "318.3",
+      "61.1",
+      "68.4",
+      "1.762",
+      "0",
+      "52.3",
+      "4.088"
+     ],
+     "values": [
+      15068482.0,
+      3206.0,
+      20.0,
+      80.0,
+      20.0,
+      8.0,
+      2.0,
+      69.2375,
+      318.3,
+      61.071426,
+      68.40278,
+      1.7624365,
+      null,
+      52.272724,
+      4.0875
+     ],
+     "ranks": [
+      "-",
+      "4",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-"
+     ]
+    }
+   ]
+  },
+  {
+   "athlete": {
+    "id": "7081",
+    "displayName": "Si Woo Kim",
+    "shortName": "S. Kim",
+    "headshot": {
+     "href": "https://a.espncdn.com/i/headshots/golf/players/full/7081.png",
+     "alt": "Si Woo Kim"
+    },
+    "flag": {
+     "href": "https://a.espncdn.com/i/teamlogos/countries/500/sko.png",
+     "alt": "South Korea",
+     "rel": [
+      "country-flag"
+     ]
+    }
+   },
+   "categories": [
+    {
+     "name": "general",
+     "totals": [
+      "$10,271,694",
+      "2729",
+      "24",
+      "94",
+      "23",
+      "11",
+      "0",
+      "69.0",
+      "302.2",
+      "68.6",
+      "68.9",
+      "1.710",
+      "0",
+      "55.2",
+      "4.436"
+     ],
+     "values": [
+      10271694.0,
+      2729.0,
+      24.0,
+      94.0,
+      23.0,
+      11.0,
+      0.0,
+      68.96809,
+      302.2,
+      68.597565,
+      68.853424,
+      1.7098713,
+      null,
+      55.191254,
+      4.43617
+     ],
+     "ranks": [
+      "-",
+      "5",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-"
+     ]
+    }
+   ]
+  },
+  {
+   "athlete": {
+    "id": "4690755",
+    "displayName": "Chris Gotterup",
+    "shortName": "C. Gotterup",
+    "headshot": {
+     "href": "https://a.espncdn.com/i/headshots/golf/players/full/4690755.png",
+     "alt": "Chris Gotterup"
+    },
+    "flag": {
+     "href": "https://a.espncdn.com/i/teamlogos/countries/500/usa.png",
+     "alt": "USA",
+     "rel": [
+      "country-flag"
+     ]
+    }
+   },
+   "categories": [
+    {
+     "name": "general",
+     "totals": [
+      "$10,446,028",
+      "2588",
+      "23",
+      "88",
+      "21",
+      "7",
+      "3",
+      "69.1",
+      "322.9",
+      "54.5",
+      "68.9",
+      "1.734",
+      "0",
+      "58.9",
+      "4.102"
+     ],
+     "values": [
+      10446028.0,
+      2588.0,
+      23.0,
+      88.0,
+      21.0,
+      7.0,
+      3.0,
+      69.14773,
+      322.9,
+      54.49346,
+      68.93939,
+      1.7335165,
+      null,
+      58.914726,
+      4.1022725
+     ],
+     "ranks": [
+      "-",
+      "6",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-"
+     ]
+    }
+   ]
+  },
+  {
+   "athlete": {
+    "id": "10592",
+    "displayName": "Collin Morikawa",
+    "shortName": "C. Morikawa",
+    "headshot": {
+     "href": "https://a.espncdn.com/i/headshots/golf/players/full/10592.png",
+     "alt": "Collin Morikawa"
+    },
+    "flag": {
+     "href": "https://a.espncdn.com/i/teamlogos/countries/500/usa.png",
+     "alt": "USA",
+     "rel": [
+      "country-flag"
+     ]
+    }
+   },
+   "categories": [
+    {
+     "name": "general",
+     "totals": [
+      "$10,034,478",
+      "2542",
+      "18",
+      "66",
+      "16",
+      "7",
+      "1",
+      "68.9",
+      "306.3",
+      "68.5",
+      "69.4",
+      "1.704",
+      "0",
+      "61.0",
+      "4.515"
+     ],
+     "values": [
+      10034478.0,
+      2542.0,
+      18.0,
+      66.0,
+      16.0,
+      7.0,
+      1.0,
+      68.93939,
+      306.3,
+      68.534485,
+      69.36027,
+      1.7038835,
+      null,
+      61.0,
+      4.5151515
+     ],
+     "ranks": [
+      "-",
+      "7",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-"
+     ]
+    }
+   ]
+  },
+  {
+   "athlete": {
+    "id": "9938",
+    "displayName": "Sam Burns",
+    "shortName": "S. Burns",
+    "headshot": {
+     "href": "https://a.espncdn.com/i/headshots/golf/players/full/9938.png",
+     "alt": "Sam Burns"
+    },
+    "flag": {
+     "href": "https://a.espncdn.com/i/teamlogos/countries/500/usa.png",
+     "alt": "USA",
+     "rel": [
+      "country-flag"
+     ]
+    }
+   },
+   "categories": [
+    {
+     "name": "general",
+     "totals": [
+      "$9,356,540",
+      "2453",
+      "20",
+      "74",
+      "17",
+      "6",
+      "0",
+      "69.1",
+      "314.9",
+      "57.7",
+      "69.0",
+      "1.728",
+      "0",
+      "55.1",
+      "4.189"
+     ],
+     "values": [
+      9356540.0,
+      2453.0,
+      20.0,
+      74.0,
+      17.0,
+      6.0,
+      0.0,
+      69.14865,
+      314.9,
+      57.655037,
+      68.99399,
+      1.7279652,
+      null,
+      55.10204,
+      4.189189
+     ],
+     "ranks": [
+      "-",
+      "8",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-",
+      "-"
+     ]
+    }
+   ]
+  }
+ ],
+ "currentSeason": {
+  "year": 2026,
+  "displayName": "2026"
+ }
+}

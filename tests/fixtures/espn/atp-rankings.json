@@ -1,0 +1,165 @@
+{
+ "rankings": [
+  {
+   "id": "1",
+   "name": "ATP",
+   "shortName": "ATP",
+   "type": "atp",
+   "update": "2026-10-29T07:00Z",
+   "ranks": [
+    {
+     "current": 1,
+     "previous": 2,
+     "points": 9550.0,
+     "trend": "+1",
+     "athlete": {
+      "id": "2375",
+      "displayName": "Alexander Zverev",
+      "shortname": "A. Zverev",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/ger.png",
+      "headshot": "https://a.espncdn.com/i/headshots/tennis/players/full/2375.png"
+     }
+    },
+    {
+     "current": 2,
+     "previous": 1,
+     "points": 9450.0,
+     "trend": "-1",
+     "athlete": {
+      "id": "3623",
+      "displayName": "Jannik Sinner",
+      "shortname": "J. Sinner",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/ita.png",
+      "headshot": "https://a.espncdn.com/i/headshots/tennis/players/full/3623.png"
+     }
+    },
+    {
+     "current": 3,
+     "previous": 3,
+     "points": 6100.0,
+     "trend": "-",
+     "athlete": {
+      "id": "3782",
+      "displayName": "Carlos Alcaraz",
+      "shortname": "C. Alcaraz",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/esp.png",
+      "headshot": "https://a.espncdn.com/i/headshots/tennis/players/full/3782.png"
+     }
+    },
+    {
+     "current": 4,
+     "previous": 4,
+     "points": 4530.0,
+     "trend": "-",
+     "athlete": {
+      "id": "9250",
+      "displayName": "Ben Shelton",
+      "shortname": "B. Shelton",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/usa.png"
+     }
+    },
+    {
+     "current": 5,
+     "previous": 5,
+     "points": 3860.0,
+     "trend": "-",
+     "athlete": {
+      "id": "2383",
+      "displayName": "Daniil Medvedev",
+      "shortname": "D. Medvedev",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/rus.png",
+      "headshot": "https://a.espncdn.com/i/headshots/tennis/players/full/2383.png"
+     }
+    },
+    {
+     "current": 6,
+     "previous": 6,
+     "points": 3690.0,
+     "trend": "-",
+     "athlete": {
+      "id": "7602",
+      "displayName": "Flavio Cobolli",
+      "shortname": "F. Cobolli",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/ita.png"
+     }
+    },
+    {
+     "current": 7,
+     "previous": 8,
+     "points": 3525.0,
+     "trend": "+1",
+     "athlete": {
+      "id": "10052",
+      "displayName": "Arthur Fils",
+      "shortname": "A. Fils",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/fra.png"
+     }
+    },
+    {
+     "current": 8,
+     "previous": 9,
+     "points": 3430.0,
+     "trend": "+1",
+     "athlete": {
+      "id": "2708",
+      "displayName": "Frances Tiafoe",
+      "shortname": "F. Tiafoe",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/usa.png",
+      "headshot": "https://a.espncdn.com/i/headshots/tennis/players/full/2708.png"
+     }
+    },
+    {
+     "current": 9,
+     "previous": 10,
+     "points": 3410.0,
+     "trend": "+1",
+     "athlete": {
+      "id": "2651",
+      "displayName": "Alex de Minaur",
+      "shortname": "A. De Minaur",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/aus.png",
+      "headshot": "https://a.espncdn.com/i/headshots/tennis/players/full/2651.png"
+     }
+    },
+    {
+     "current": 10,
+     "previous": 11,
+     "points": 3209.0,
+     "trend": "+1",
+     "athlete": {
+      "id": "12657",
+      "displayName": "Rafael Jodar",
+      "shortname": "R. Jodar",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/esp.png"
+     }
+    },
+    {
+     "current": 11,
+     "previous": 12,
+     "points": 3140.0,
+     "trend": "+1",
+     "athlete": {
+      "id": "296",
+      "displayName": "Novak Djokovic",
+      "shortname": "N. Djokovic",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/ser.png",
+      "headshot": "https://a.espncdn.com/i/headshots/tennis/players/full/296.png"
+     }
+    },
+    {
+     "current": 12,
+     "previous": 13,
+     "points": 3095.0,
+     "trend": "+1",
+     "athlete": {
+      "id": "2946",
+      "displayName": "Taylor Fritz",
+      "shortname": "T. Fritz",
+      "flag": "https://a.espncdn.com/i/teamlogos/countries/500/usa.png",
+      "headshot": "https://a.espncdn.com/i/headshots/tennis/players/full/2946.png"
+     }
+    }
+   ]
+  }
+ ]
+}

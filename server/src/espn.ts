@@ -5,7 +5,8 @@
 //   GET {v2}/sports/{sport}/{slug}/standings                       conference / division tables
 //   GET {site}/sports/{sport}/{slug}/news?limit=12                 headlines
 import { parseEspnOdds, parseEspnWinProb } from './odds';
-import { leagueById, probFromMoneylines, type Matchup, standingColumns, leaderDefs, type LeagueLeaders, type LeaderBoard, type LeaderRow, type BoxGroup, type GameDetail, type ShotMapData, type ShotPoint, type PitchMapData, type PitchPoint, type TeamPage, type LeagueCompare, type PlayerPage, type RosterPlayer, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup, type WinProbMark } from '../../shared/sports';
+import { leagueById, hasTable, rankingColumns, rankingKind, probFromMoneylines, type Matchup, standingColumns, leaderDefs, type LeagueLeaders, type LeaderBoard, type LeaderRow, type BoxGroup, type GameDetail, type ShotMapData, type ShotPoint, type PitchMapData, type PitchPoint, type TeamPage, type LeagueCompare, type PlayerPage, type RosterPlayer, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup, type WinProbMark } from '../../shared/sports';
+import type { StandingRow } from '../../shared/sports';
 import type { SwrCache } from '../../shared/swr';
 import { extraBoards } from './sportsextra';
 import { ballSpot, baseSituation, footballDrives, soccerShots } from './espn-modules';
@@ -157,6 +158,48 @@ export function normalizeStandings(j: J, league: League): Standings {
   };
   walk(j, '', 0);
   return { league: league.id, columns, groups };
+}
+
+const athSide = (a: J): SportSide => ({ name: str(a.displayName) ?? '', short: str(a.shortName ?? a.shortname) ?? '', logo: https(a.headshot?.href ?? a.headshot), flag: https(a.flag?.href ?? a.flag), teamId: str(a.id) });
+
+/** pure: ESPN {rankings:[{name, ranks:[{current, points, trend, recordSummary, defenses, athlete}]}]} → a ranking table (ATP / WTA: one group; UFC: pound-for-pound lists then each weight class) */
+export function normalizeRankings(j: J, league: League, cap = 100): Standings {
+  const kind = rankingKind(league) === 'mma' ? 'mma' : 'tennis';
+  const columns = rankingColumns(kind);
+  const groups: StandingGroup[] = [];
+  for (const rk of arr(j.rankings)) {
+    const name0 = String(rk.shortName ?? rk.name ?? '');
+    if (/Champions\b/.test(name0) && !/Rankings/.test(name0)) continue; // a division's champion is #1 of its Rankings list too
+    const pound = /Pound for Pound/i.test(name0);
+    const name = kind === 'tennis' ? str(rk.shortName ?? rk.name) ?? league.short : pound ? name0.replace(/\s*Rankings$/, '') : (str(rk.weightClass?.text) ?? name0.replace(/\s*(Division\s*)?Rankings.*$/, '')) + (/women/i.test(String(rk.gender)) && !/women/i.test(String(rk.weightClass?.text)) ? " (Women's)" : '');
+    const rows = arr(rk.ranks).slice(0, cap).map((r, i) => {
+      const a = (r.athlete ?? {}) as J;
+      const rank = Number(r.current) || i + 1;
+      const trend = String(r.trend ?? '');
+      const values: Record<string, string> = kind === 'tennis'
+        ? { points: r.points != null ? Number(r.points).toLocaleString('en-US') : '–', trend: trend && trend !== '-' ? trend : '–' }
+        : { record: str(r.recordSummary) ?? '–', defenses: r.defenses != null ? String(r.defenses) : '–' };
+      const move = kind === 'tennis' && r.previous != null && Number(r.previous) > 0 ? Number(r.previous) - rank : undefined;
+      return { rank, teamId: str(a.id), team: athSide(a), values, ...(move ? { move } : {}), ...(kind === 'mma' && rank === 1 && !pound && r.hasAccolade ? { note: { label: 'Champion', color: 'f2c14e' } } : {}) } as StandingRow;
+    });
+    if (rows.length) groups.push({ name, rows });
+  }
+  return { league: league.id, columns, groups };
+}
+
+/** pure: ESPN byathlete sorted by FedExCup points → one ranked group (the order ESPN sends is the rank) */
+export function normalizeGolfCup(j: J, league: League, cap = 50): Standings {
+  const columns = rankingColumns('golf');
+  const names: string[] = arr(j.categories)[0]?.names ?? [];
+  const ix = (n: string) => names.indexOf(n);
+  const rows = arr(j.athletes).slice(0, cap).map((x, i) => {
+    const t: string[] = arr(x.categories)[0]?.totals ?? [];
+    const at = (n: string) => (ix(n) >= 0 ? str(t[ix(n)]) ?? '–' : '–');
+    const a = (x.athlete ?? {}) as J;
+    const pts = at('cupPoints');
+    return { rank: i + 1, teamId: str(a.id), team: athSide(a), values: { cupPoints: pts, wins: at('wins'), topTen: at('topTenFinishes'), events: at('tournamentsPlayed'), earnings: at('amount') } } as StandingRow;
+  });
+  return { league: league.id, columns, groups: rows.length ? [{ name: `FedExCup ${str(j.currentSeason?.displayName) ?? ''}`.trim(), rows }] : [] };
 }
 
 /** pure: team id → colour (hex, no #) from ESPN's /teams list */
@@ -454,7 +497,13 @@ export class EspnSports {
   }
   async standings(leagueId: string): Promise<Standings> {
     const l = leagueById(leagueId);
-    if (!l || !l.standings) return { league: leagueId, columns: [], groups: [] };
+    if (!l || !hasTable(l)) return { league: leagueId, columns: [], groups: [] };
+    const rk = rankingKind(l);
+    if (rk) {
+      return this.cache.get(`sports:st:${l.id}`, 1_800_000, async () => (rk === 'golf'
+        ? normalizeGolfCup(await this.json(`https://site.web.api.espn.com/apis/common/v3/sports/golf/${l.slug}/statistics/byathlete?limit=50&sort=${encodeURIComponent('general.cupPoints:desc')}`), l)
+        : normalizeRankings(await this.json(`${SITE}/sports/${l.sport}/${l.slug}/rankings`), l)));
+    }
     return this.cache.get(`sports:st:${l.id}`, 600_000, async () => {
       const st = normalizeStandings(await this.json(`${V2}/sports/${l.sport}/${l.slug}/standings`), l);
       // the table carries no team colours: the league's team list does (one cached call a day); a failure just leaves the rows plain

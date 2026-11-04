@@ -95,3 +95,48 @@ describe('game page summary', () => {
     expect(normalizeSummary(fx('sum_nhl'), L('nhl')).game.sides).toHaveLength(2);
   });
 });
+
+describe('sports hub: rankings (golf, tennis, UFC)', () => {
+  it('ATP rankings become one ranked group with points and movement', async () => {
+    const { normalizeRankings } = await import('../../server/src/espn');
+    const st = normalizeRankings(fx('atp-rankings'), L('atp'));
+    expect(st.groups).toHaveLength(1);
+    expect(st.columns.map((c) => c.key)).toEqual(['points', 'trend']);
+    const r = st.groups[0]!.rows;
+    expect(r[0]!.rank).toBe(1);
+    expect(r[0]!.team.name).toBeTruthy();
+    expect(r[0]!.team.flag).toMatch(/^https:\/\/a\.espncdn\.com\//);
+    expect(r[0]!.values.points).toMatch(/^[\d,]+$/);
+    expect(r.every((x, i) => i === 0 || x.rank > r[i - 1]!.rank)).toBe(true);
+  });
+  it('UFC rankings: pound-for-pound lists and weight classes, champions list folded into the division', async () => {
+    const { normalizeRankings } = await import('../../server/src/espn');
+    const st = normalizeRankings(fx('ufc-rankings'), L('ufc'));
+    expect(st.groups.length).toBeGreaterThan(2);
+    expect(st.groups[0]!.name).toMatch(/Pound for Pound/);
+    expect(st.groups.some((g) => /Heavyweight/.test(g.name))).toBe(true);
+    expect(st.groups.every((g) => !/Champions/.test(g.name))).toBe(true);
+    expect(st.groups[0]!.rows[0]!.values.record).toMatch(/^\d+-\d+-\d+$/);
+  });
+  it('PGA FedExCup: ranked by points in the order ESPN sends', async () => {
+    const { normalizeGolfCup } = await import('../../server/src/espn');
+    const st = normalizeGolfCup(fx('golf-cup'), L('pga'));
+    const rows = st.groups[0]!.rows;
+    expect(st.groups[0]!.name).toMatch(/FedExCup 2026/);
+    expect(rows[0]!.rank).toBe(1);
+    expect(rows[0]!.team.name).toBe('Scottie Scheffler');
+    expect(rows[0]!.values.cupPoints).toBe('4986');
+    expect(rows[0]!.values.earnings).toMatch(/^\$/);
+    expect(Number(rows[1]!.values.cupPoints)).toBeLessThan(Number(rows[0]!.values.cupPoints));
+  });
+  it('an empty payload gives an empty table (the tab hides), not a throw', async () => {
+    const { normalizeRankings, normalizeGolfCup } = await import('../../server/src/espn');
+    expect(normalizeRankings({}, L('atp')).groups).toEqual([]);
+    expect(normalizeGolfCup({}, L('pga')).groups).toEqual([]);
+  });
+  it('rankingKind / hasTable', async () => {
+    const { rankingKind, hasTable } = await import('../../shared/sports');
+    expect(['pga', 'atp', 'wta', 'ufc'].map((i) => rankingKind(L(i)))).toEqual(['golf', 'tennis', 'tennis', 'mma']);
+    expect(hasTable(L('pga')) && hasTable(L('nba'))).toBe(true);
+  });
+});
