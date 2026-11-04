@@ -1351,7 +1351,12 @@ export class LiveCatalog {
     const pid = parseTitleId(titleId);
     if (!pid || pid.src !== 'tmdb') throw new HttpError(400, 'Only TMDB titles can be requested');
     // round 9: one episode → Sonarr, that episode only ("Get season" sends seasons and keeps the Seerr path)
-    if (episodeId) return this.getEpisode(s, titleId, episodeId, lane, 'get');
+    if (episodeId) {
+      const pe = parseTmdbEpisode(episodeId);
+      if (pe) this.endCancelSweep(`ep:${pe.tmdb}:${pe.season}:${pe.episode}`);
+      return this.getEpisode(s, titleId, episodeId, lane, 'get');
+    }
+    this.endCancelSweep(`movie:${pid.tmdbId}`);
     if (!this.seerr) throw new HttpError(503, 'Seerr is not configured');
     await this.assertKidsRequestable(s, pid.kind, pid.tmdbId);
     const actor = await this.seerrActor(s);
@@ -1500,15 +1505,45 @@ export class LiveCatalog {
       if (jfId && (await this.jf.episodeBySE(s.token, s.userId, jfId, ep.season, ep.episode).catch(() => undefined))?.Id) return { ...none, kept: true };
       const tvdb = await this.tvdbFor(s, pid.tmdbId);
       if (!tvdb || !this.episodes.enabled) return none;
-      const r = await this.episodes.cancelEpisode(tvdb, ep.season, ep.episode, { lane, absolute: await this.absoluteFor(s, pid.tmdbId, ep.season, ep.episode), deleteFile: true });
+      const abs = await this.absoluteFor(s, pid.tmdbId, ep.season, ep.episode);
+      const run = () => this.episodes.cancelEpisode(tvdb, ep.season, ep.episode, { lane, absolute: abs, deleteFile: true });
+      const r = await run();
+      this.sweepCancel(`ep:${pid.tmdbId}:${ep.season}:${ep.episode}`, run);
       this.cache.invalidate(`sonarr:eps:${tvdb}`);
       return { ok: true, queueRemoved: r.queueRemoved, fileDeleted: r.fileDeleted, unmonitored: r.unmonitored };
     }
     if (jfId) return { ...none, kept: true };
-    const r = await this.researcher.cancelMovie(pid.tmdbId, true);
+    const run = () => this.researcher.cancelMovie(pid.tmdbId, true);
+    const r = await run();
+    this.sweepCancel(`movie:${pid.tmdbId}`, run);
     this.recentAsks.delete(`movie:${pid.tmdbId}`);
     this.cache.invalidate('seerr:movie:');
     return { ok: true, queueRemoved: r.queueRemoved, fileDeleted: r.fileDeleted, unmonitored: r.unmonitored };
+  }
+
+  /** key -> generation: a newer request (or cancel) for the same item stops an older cancel sweep */
+  private cancelGen = new Map<string, number>();
+  /**
+   * Sonarr/Radarr re-search a failed grab by themselves (a few seconds later, even for an item just un-monitored), so one
+   * cancel is not enough: repeat it every 4 s for about 48 s, until the item is requested again.
+   */
+  private sweepCancel(key: string, run: () => Promise<unknown>): void {
+    const gen = (this.cancelGen.get(key) ?? 0) + 1;
+    this.cancelGen.set(key, gen);
+    let n = 0;
+    const tick = (): void => {
+      if (this.cancelGen.get(key) !== gen) return;
+      void run().catch(() => undefined).finally(() => {
+        if (this.cancelGen.get(key) !== gen) return;
+        if (++n < 12) setTimeout(tick, 4_000).unref();
+        else this.cancelGen.delete(key);
+      });
+    };
+    setTimeout(tick, 4_000).unref();
+  }
+  /** a fresh request for an item ends any cancel sweep still running for it */
+  private endCancelSweep(key: string): void {
+    if (this.cancelGen.has(key)) this.cancelGen.set(key, (this.cancelGen.get(key) ?? 0) + 1);
   }
 
   private lastSeriesScan = new Map<string, number>();
