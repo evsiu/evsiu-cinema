@@ -16,6 +16,10 @@ import { RecStills } from './recstills';
 import { LiveThumbs, parseKind } from './livethumb';
 import { gateMarket } from '../../shared/odds';
 import { ATTRIBUTION, Weather } from './weather';
+import { OpenData } from './open';
+import { OpenCtx } from './open/ctx';
+import { NflverseStore } from './sync/nflverse';
+import { startNightlySync } from './sync';
 import { resolveVenue, wantsWeather } from './venues';
 import { Portraits, proxyHeadshots, registerPortraitRoute } from './portraits';
 import { annotateBlurhash, ImageCache, imageSelfTest, pickFormat, type ImageSelfTest } from './images';
@@ -615,7 +619,12 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (r) return reply.code(206).header('content-range', `bytes ${r.start}-${r.end}/${ad.bytes}`).header('content-length', r.end - r.start + 1).send(openAd(ad.path, { start: r.start, end: r.end }));
     return reply.header('content-length', ad.bytes).send(openAd(ad.path));
   });
-  registerSportsDataRoutes(app, { espn, sportsOk, px, health: sportsHealth, limiter: sportsLimiter, fetchImpl: egress });
+  // free open-data modules (MLB / Savant, NHL / MoneyPuck, F1, Cricsheet, StatsBomb) and the nflverse table synced nightly into SQLite
+  const openCtx = new OpenCtx({ f: egress, disk: sportsDisk, health: sportsHealth, limiter: sportsLimiter });
+  const nflStore = new NflverseStore(join(cfg.cacheDir, 'open', 'nflverse.sqlite'));
+  app.addHook('onClose', async () => { try { nflStore.close(); } catch { /* already closed */ } });
+  if (process.env.NODE_ENV !== 'test') startNightlySync({ ctx: openCtx, nfl: nflStore, health: sportsHealth, log: app.log });
+  registerSportsDataRoutes(app, { espn, sportsOk, px, health: sportsHealth, limiter: sportsLimiter, fetchImpl: egress, open: new OpenData(openCtx, nflStore) });
   const f1 = new F1Source(new SwrCache(), egress);
   if (process.env.NODE_ENV !== 'test') {
     // the season fold is ~3 s cold (40 rounds of results): warm it at boot and keep it fresh, so the F1 page never pays it

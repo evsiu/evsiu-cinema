@@ -86,7 +86,7 @@ export function registerSportsDataRoutes(app: FastifyInstance, d: SportsRouteDep
   app.get<{ Querystring: Record<string, string | undefined> & { kind?: string } }>(API.sportsOpen, async (req) => {
     need(req);
     if (!d.open) return { kind: req.query.kind ?? '', available: false };
-    return d.open.handle(String(req.query.kind ?? ''), req.query).catch(fail('That data'));
+    return d.open.handle(String(req.query.kind ?? ''), req.query).catch((e) => { if (e instanceof HttpError) throw e; return fail('That data')(); });
   });
 
   // probe the canaries a minute after boot and then every night at about 03:10 server time (never in tests)
