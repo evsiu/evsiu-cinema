@@ -122,7 +122,7 @@ export async function measure(page: Page, vp: Vp, name: string): Promise<Measure
     });
     if (wide.length) add('overflow-x', 'wide-elements', [...new Set(wide)].slice(0, 5).join(' | '));
     // text nodes with their rects
-    interface T { el: Element; text: string; r: DOMRect; fs: number; wm: boolean }
+    interface T { el: Element; text: string; r: DOMRect; fs: number; wm: boolean; raw: DOMRect }
     const texts: T[] = [];
     const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n = w.nextNode(); n; n = w.nextNode()) {
@@ -130,6 +130,7 @@ export async function measure(page: Page, vp: Vp, name: string): Promise<Measure
       if (!t || !el || !visible(el)) continue;
       const rg = document.createRange(); rg.selectNodeContents(n);
       const r = rg.getBoundingClientRect();
+      const raw = r;
       if (r.width < 2 || r.height < 2) continue;
       // clipped away by a scroller / overflow:hidden ancestor, or off a horizontally scrolling rail
       let clipped = false;
@@ -159,7 +160,7 @@ export async function measure(page: Page, vp: Vp, name: string): Promise<Measure
       // a watermark (giant, <=15% alpha, pointer-events none: .lm-mark, .f1h-mark) is decoration: it still owes the size floor, never the gutter / overlap checks
       const col = getComputedStyle(el).color.match(/rgba?\(([^)]+)\)/);
       const alpha = col && col[1]!.split(',').length > 3 ? parseFloat(col[1]!.split(',')[3]!) : 1;
-      texts.push({ el, text: t, r: vr, fs, wm: alpha <= 0.15 && getComputedStyle(el).pointerEvents === 'none' });
+      texts.push({ el, text: t, r: vr, raw, fs, wm: alpha <= 0.15 && getComputedStyle(el).pointerEvents === 'none' });
     }
     const onScreenX = (t: T) => t.r.right > 0 && t.r.left < vw;
     // safe zone / gutters
@@ -237,6 +238,36 @@ export async function measure(page: Page, vp: Vp, name: string): Promise<Measure
       if ((cs.overflowY !== 'visible' || (cs as any).webkitLineClamp !== 'none') && el.scrollHeight > el.clientHeight + 3 && el.clientHeight > 0) cl.add(`${cn(el)}:"${t.text.slice(0, 22)}" h ${el.scrollHeight}>${el.clientHeight}`);
     }
     if (cl.size) add('clipped-text', 'text', [...cl].slice(0, 8).join(' | '));
+    // text that spills out of its own card: the nearest ancestor that paints a background / border and is narrower than the screen is the card; a line that runs past its edge
+    // is hidden by the next tile or the rail (a "Starts in 3 h 52 m" chip cut off at the tile's side)
+    const spill = new Set<string>();
+    for (const t of texts) {
+      if (!onScreenX(t) || t.wm) continue;
+      let card: Element | null = null;
+      for (let a: Element | null = t.el; a && a !== document.body; a = a.parentElement) {
+        const cs = getComputedStyle(a);
+        const ar = a.getBoundingClientRect();
+        if (ar.width < 60 || ar.height < 30 || ar.width > vw - 4) continue;
+        const painted = (cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && +(cs.backgroundColor.match(/[\d.]+\)$/)?.[0].slice(0, -1) ?? 1) > 0.02) || cs.backgroundImage !== 'none' || parseFloat(cs.borderTopWidth) > 0;
+        if (painted && a !== t.el && parseFloat(cs.borderTopLeftRadius) >= 6) { card = a; break; }
+      }
+      if (!card) continue;
+      const cr = card.getBoundingClientRect();
+      if (t.r.right > cr.right + 1.5 || t.r.left < cr.left - 1.5) spill.add(`${cn(t.el)}:"${t.text.slice(0, 22)}" ${Math.round(t.r.left)}-${Math.round(t.r.right)} outside ${cn(card)} ${Math.round(cr.left)}-${Math.round(cr.right)}`);
+    }
+    // ... and text cut by an overflow:hidden ancestor (its unclipped line is wider than the box that clips it); scrollers (auto / scroll) and ellipsis boxes are judged elsewhere
+    for (const t of texts) {
+      if (!onScreenX(t) || t.wm) continue;
+      for (let a: Element | null = t.el; a && a !== document.body; a = a.parentElement) {
+        const cs = getComputedStyle(a);
+        if (cs.overflowX !== 'hidden' && cs.overflowX !== 'clip') continue;
+        if (cs.textOverflow === 'ellipsis' || a.closest('.s4-pic,.art,.row-track,[data-rail]') === a) continue;
+        const ar = a.getBoundingClientRect();
+        if (ar.width > vw - 4 || ar.width < 30) continue;
+        if (t.raw.right > ar.right + 1.5 || t.raw.left < ar.left - 1.5) { spill.add(`${cn(t.el)}:"${t.text.slice(0, 22)}" ${Math.round(t.raw.left)}-${Math.round(t.raw.right)} cut by ${cn(a)} ${Math.round(ar.left)}-${Math.round(ar.right)}`); break; }
+      }
+    }
+    if (spill.size) add('spill', 'text', [...spill].slice(0, 6).join(' | '));
     // tap targets (touch only): anything focusable / clickable that is smaller than 44px in its short side
     if (touch) {
       const small = new Set<string>();

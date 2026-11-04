@@ -159,3 +159,6 @@ html body .sx2 svg text.sm-t:not(.end), html body .sx2 svg text.f1-axis, html bo
 /* the matchup strip's date wraps in the room between the two team codes */
 .sx2 .gx-mid { white-space: normal; flex: 1 1 0; min-width: 0; justify-content: center; text-align: center; }
 @media (max-width: 420px) { .sx2 .gm-pf-ph { width: 3.4rem; height: 3.4rem; right: .6rem; font-size: 1.2rem; } .sx2 .gm-pf-txt.has-ph { max-width: none; padding-right: 4.4rem; } }
+/* ticker tile header: the league mark and a long state chip ("Starts in 3 h 49 min") share the tile; the chip drops under the mark instead of running past the tile's edge */
+.sx2 .sx-t-head { flex-wrap: wrap; gap: .3rem .5rem; justify-content: flex-start; }
+.sx2 .sx-t-head .sx-chip { white-space: normal; max-width: 100%; }
