@@ -150,14 +150,14 @@ export function MultiviewPage() {
   if (!ids.length)
     return (
       <div className="page">
-        <EmptyState title="No games picked" body="Choose two or more live games in Sports or the Live guide to watch them side by side." primary={{ label: 'Open Live TV', onEnter: () => nav('/live'), testId: 'mv-open-live' }} testId="mv-empty" />
+        <EmptyState title="No games picked" body="Choose two or more live games in Sports or the Live guide to watch them side by side." primary={{ label: 'Open Live TV', onEnter: () => nav('/live'), testId: 'mv-open-live' }} testId="mv-empty" scene="multiview" />
       </div>
     );
   if (!tiles.length) return <Spinner label="Starting games" />;
   if (tiles.every((t) => t.error))
     return (
       <div className="page">
-        <EmptyState title="None of these games can play right now" body={tiles[0].error} primary={{ label: 'Try again', onEnter: () => (setTiles([]), setRetry((x) => x + 1)), testId: 'mv-retry' }} testId="mv-all-failed" />
+        <EmptyState title="None of these games can play right now" body={tiles[0].error} primary={{ label: 'Try again', onEnter: () => (setTiles([]), setRetry((x) => x + 1)), testId: 'mv-retry' }} testId="mv-all-failed" scene="error" />
       </div>
     );
   // which tiles decode video: the selected one first, then the next ones up to the decoder budget

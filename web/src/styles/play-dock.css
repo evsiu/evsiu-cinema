@@ -50,3 +50,15 @@
   .play-host.mini .pd-btn[data-testid='mini-pip'] { display: none; }
   .play-host.mini .pd-name { padding: 8px 10px 14px; font-size: 12px; }
 }
+
+/* ---- TV text floor (batch 2): every word in the player dock and its sheets is at least 22 px at 1080p (1.375rem) ---- */
+html.layout-tv .vp .vp-times,
+html.layout-tv .vp .vp-chapter-name,
+html.layout-tv .vp .vp-lang-label,
+html.layout-tv .vp .vp-meta,
+html.layout-tv .vp .vp-why,
+html.layout-tv .vp .vp-why li,
+html.layout-tv .vp .vp-opt-time,
+html.layout-tv .vp .vp-state,
+html.layout-tv .vp .vp-status { font-size: 1.375rem; }
+html.layout-tv .vp .vp-btn.vp-lang { gap: 0.7rem; padding: 0 1.3rem 0 1.1rem; }

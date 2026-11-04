@@ -6,7 +6,7 @@ import { useApp } from '../app/context';
 import { PosterCard, titlePath } from '../components/cards';
 import { tileDwell, tilePointerLeave } from '../components/Preview';
 import { Icon } from '../components/Icon';
-import { Art, AvailabilityMark, Spinner } from '../components/ui';
+import { Art, AvailabilityMark, Spinner, StateScene } from '../components/ui';
 import { isUnreleased } from '../../../shared/release-gate';
 import { cachedSearch, SEARCH_DEBOUNCE_MS, typeaheadNow, warmTypeahead } from '../data/typeahead';
 import { Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
@@ -238,7 +238,13 @@ export default function SearchPage() {
               </Focusable>
             </FocusSection>
           )}
-          {empty && <p className="empty">No matches for “{q}”. Try a person, a genre or a decade.</p>}
+          {empty && (
+            <div className="search-none" data-testid="search-none">
+              <StateScene kind="search" />
+              <h2 className="state-title">No matches for “{q}”</h2>
+              <p className="state-body">Try a person, a genre or a decade.</p>
+            </div>
+          )}
           {res?.top && (
             <FocusSection focusKey="S-TOP" className="top-hit" row>
               <h2 className="row-title">Top Results</h2>

@@ -2,7 +2,8 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '../app/context';
 import { Icon } from '../components/Icon';
-import { Modal, Spinner } from '../components/ui';
+import { Modal, Spinner, StateScene } from '../components/ui';
+import { useNavigate } from 'react-router-dom';
 import { fmtBytes, getEngine } from '../downloads';
 import { OfflinePlayer, remainingLabel, useDownloads } from '../downloads/ui';
 import type { LocalDownload } from '../downloads/store';
@@ -18,6 +19,7 @@ const stateLine = (d: LocalDownload): string => {
 
 export function DownloadsPage() {
   const { source, toast } = useApp();
+  const nav = useNavigate();
   const { items, ready, supported, reload } = useDownloads();
   const [play, setPlay] = useState<LocalDownload | null>(null);
   const [ask, setAsk] = useState<LocalDownload | 'all' | null>(null);
@@ -33,7 +35,7 @@ export function DownloadsPage() {
   useEffect(() => {
     void (navigator as unknown as { storage?: { estimate?: () => Promise<{ usage?: number; quota?: number }> } }).storage?.estimate?.().then((e) => setUsage({ used: e.usage ?? 0, quota: e.quota ?? 0 })).catch(() => undefined);
   }, [items.length]);
-  useInitialFocus(items.length ? 'DL-0' : null, [items.length]);
+  useInitialFocus(items.length ? 'DL-0' : ready && supported ? 'DL-EMPTY-movies' : null, [items.length, ready, supported]);
   const total = items.reduce((n, d) => n + (d.bytesDone || 0), 0);
   const del = async (d: LocalDownload | 'all') => {
     const e = getEngine(source);
@@ -53,9 +55,17 @@ export function DownloadsPage() {
         <Spinner />
       ) : items.length === 0 ? (
         <div className="dl-empty" data-testid="downloads-empty">
-          <Icon name="download" size={40} />
+          <StateScene kind="downloads" />
           <h2>Nothing downloaded yet</h2>
           <p className="muted">Open a movie or episode and choose ⋯ → Download.</p>
+          <FocusSection focusKey="DL-EMPTY" className="state-actions" row>
+            <Focusable className="btn btn-capsule btn-solid" focusKey="DL-EMPTY-movies" onEnter={() => nav('/movies')} testId="downloads-browse-movies">
+              Browse movies
+            </Focusable>
+            <Focusable className="btn btn-pill" focusKey="DL-EMPTY-shows" onEnter={() => nav('/shows')} testId="downloads-browse-shows">
+              Browse shows
+            </Focusable>
+          </FocusSection>
         </div>
       ) : (
         <>
