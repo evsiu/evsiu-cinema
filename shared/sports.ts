@@ -170,6 +170,15 @@ export interface PitchMapData {
   count?: { balls: number; strikes: number };
 }
 
+/** MLB, in progress: the bases, outs and count, and who is up (ESPN summary situation). Drawn as the diamond on the Summary tab. */
+export interface BaseSituation { outs: number; balls: number; strikes: number; /** runner on first, second, third */ bases: [boolean, boolean, boolean]; batter?: string; pitcher?: string; /** the team at bat */ side?: 'away' | 'home' }
+/** NFL / college football, in progress: where the ball is. `progress` is yards gained from the offence's own goal line (0) towards the end zone it attacks (100). */
+export interface BallSpot { side: 'away' | 'home'; progress: number; down?: number; distance?: number; text?: string }
+/** one drive of a football game (ESPN summary drives). start/end are `progress` values: yards from the offence's own goal line, so the bar always points the way the team attacks. */
+export interface Drive { id: string; side: 'away' | 'home'; period?: number; start: number; end: number; plays?: number; yards?: number; /** "4:50" */ time?: string; /** ESPN's short result: "TD", "FG", "PUNT", "INT", "FUMBLE", "DOWNS", "END HALF" */ result: string; kind: 'td' | 'fg' | 'turnover' | 'punt' | 'other'; scoring: boolean }
+/** one soccer shot ESPN located on the pitch (commentary plays with fieldPositionX/Y, 0..100). x runs towards the goal the team attacks, y across the pitch. */
+export interface SoccerShot { id: string; x: number; y: number; side: 'away' | 'home'; result: 'goal' | 'on' | 'off' | 'block'; /** whole minutes played, stoppage added to its half */ minute: number; clock: string; player?: string }
+
 export interface GameDetail {
   league: string;
   game: SportGame;
@@ -187,6 +196,14 @@ export interface GameDetail {
   shots?: ShotMapData;
   /** MLB, in progress only: the pitches of the current at-bat (pitch location, type, speed) */
   pitches?: PitchMapData;
+  /** MLB, in progress only: bases, outs and count */
+  bases?: BaseSituation;
+  /** football, in progress only: the ball's spot and the down */
+  ball?: BallSpot;
+  /** football: every drive of the game so far, oldest first */
+  drives?: Drive[];
+  /** soccer: the shots ESPN gave a pitch location */
+  soccerShots?: SoccerShot[];
   info: { venue?: string; attendance?: string; weather?: string; officials?: string[]; broadcast?: string; /** every network the feed lists, national ones first */ broadcasts?: string[] };
   /** where the scoring plays sit on the win-probability line (position 0..1 along it) — lets the chart mark goals/baskets and scrub through them */
   winProbMarks?: WinProbMark[];

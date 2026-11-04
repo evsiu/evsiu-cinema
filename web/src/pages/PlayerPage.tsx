@@ -12,6 +12,7 @@ import { ErrorNote, Spinner } from '../components/ui';
 import { CountUp, Face, MirrorBar, Radar, heroVars, isCutout, ordinal, splitAverages, tone, type RadarRow } from '../components/athlete';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { leagueById, type PlayerPage as PP } from '../../../shared/sports';
+import { initialsOf } from '../../../shared/sports-ui';
 import { Badge } from './sportsHub';
 import '../styles/sports.css';
 import '../styles/sports2.css';
@@ -69,17 +70,42 @@ function NextGame({ p, onOpen }: { p: PP; onOpen: (id: string) => void }) {
   const n = p.next!;
   const start = Date.parse(n.start);
   const when = Number.isFinite(start) ? new Date(start) : undefined;
+  const t = p.team;
   return (
     <section className="gp-panel pp-next" data-testid="pp-next">
       <h3>Next game</h3>
       <Focusable as="div" className="pp-nextcard" onEnter={() => onOpen(n.id)} testId="pp-next-open" label="Open the next game">
-        <span className="pp-nx-vs">{n.home ? 'vs' : '@'}</span>
-        <span className="pp-nx-opp">{n.opp}</span>
-        {when && <span className="pp-nx-when">{when.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} · {when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span>}
-        <span className="pp-nx-chips">{when && <em>{untilLabel(start)}</em>}{n.broadcast && <em>{n.broadcast}</em>}</span>
+        {when && (
+          <span className="pp-nx-date" aria-hidden="true">
+            <small>{when.toLocaleDateString('en-US', { weekday: 'short' })}</small>
+            <b>{when.getDate()}</b>
+            <small>{when.toLocaleDateString('en-US', { month: 'short' })}</small>
+          </span>
+        )}
+        <span className="pp-nx-body">
+          <span className="pp-nx-vs">{t?.short || t?.name || ''} {n.home ? 'vs' : '@'}</span>
+          <span className="pp-nx-opp">{n.opp}</span>
+          {when && <span className="pp-nx-when">{when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span>}
+          <span className="pp-nx-chips">{when && <em>{untilLabel(start)}</em>}<em>{n.home ? 'Home' : 'Away'}</em>{n.broadcast && <em>{n.broadcast}</em>}</span>
+        </span>
         <Icon name="chevronRight" size={20} />
       </Focusable>
     </section>
+  );
+}
+
+/** a 4:5 portrait of the player cropped to the upper body, for the Bio tab; a team-colour silhouette with initials when there is no picture */
+function BioCrop({ p }: { p: PP }) {
+  const [bad, setBad] = useState(false);
+  const src = p.headshot && !bad ? p.headshot : undefined;
+  const cut = isCutout(src);
+  return (
+    <div className={`pp-biocrop${cut ? ' cut' : ''}`} data-testid="pp-biocrop" style={heroVars(p.team?.color, p.team?.alt)}>
+      {src
+        ? <img src={src} alt={p.name} loading="lazy" decoding="async" onError={() => setBad(true)} />
+        : <span className="pp-biocrop-ph" role="img" aria-label={p.name}><b>{initialsOf(p.name)}</b></span>}
+      <span className="pp-biocrop-cap">{[p.jersey ? (p.jersey.startsWith('#') ? p.jersey : `#${p.jersey}`) : undefined, p.pos].filter(Boolean).join(' · ')}</span>
+    </div>
   );
 }
 
@@ -212,9 +238,15 @@ export function PlayerPage() {
               </dl>
             )}
           </div>
-          <div className="pp-stage">
-            {no && <b className="pp-bignum" aria-hidden="true">{no}</b>}
+          <div className="pp-stage" data-testid="pp-stage">
+            {no && <b className="pp-bignum" aria-hidden="true" data-testid="pp-bignum">{no}</b>}
             <Face src={data.headshot} name={data.name} height={cut ? 440 : 360} />
+            {t && (
+              <span className="pp-stage-foot">
+                <Badge s={{ name: t.name, short: t.short ?? '', logo: t.logo, color: t.color }} size={44} />
+                <span><small>{t.name}</small><b>{[data.pos, ...facts.slice(0, 2).map((f) => f.value)].filter(Boolean).join(' · ')}</b></span>
+              </span>
+            )}
           </div>
           {radar.length >= 3 && (
             <div className="pp-hero-radar" aria-hidden="true">
@@ -289,9 +321,12 @@ export function PlayerPage() {
         {cur === 'bio' && (
           <>
             {!!data.bio.length && (
-              <section className="gp-panel pp-span" data-testid="pp-bio">
-                <h3>About {data.name}</h3>
-                <dl className="pp-bio-grid">{data.bio.map((b) => <div key={b.label}><dt>{b.label}</dt><dd>{b.value}</dd></div>)}</dl>
+              <section className="gp-panel pp-span pp-bio-wrap" data-testid="pp-bio">
+                <BioCrop p={data} />
+                <div>
+                  <h3>About {data.name}</h3>
+                  <dl className="pp-bio-grid">{data.bio.map((b) => <div key={b.label}><dt>{b.label}</dt><dd>{b.value}</dd></div>)}</dl>
+                </div>
               </section>
             )}
           </>

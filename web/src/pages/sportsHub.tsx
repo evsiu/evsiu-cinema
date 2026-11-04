@@ -5,6 +5,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { LeadBar } from '../components/LeadBar';
+import { ParChip, SetBars } from '../components/sportMini';
 import { Modal } from '../components/ui';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { channelForBroadcast, teamKey, type League, type SportGame, type SportSide, type StandingRow, type Standings } from '../../../shared/sports';
@@ -190,11 +191,12 @@ export function Detail({ g, league, hide, favs, toggle, onClose }: { g: SportGam
                   <b>{f.pos}</b>
                   <Badge s={{ name: f.name, short: f.name, flag: f.flag }} size={22} />
                   <span>{f.name}</span>
-                  <em>{hide && g.state !== 'pre' ? '·' : f.value ?? ''}</em>
+                  <em>{hide && g.state !== 'pre' ? '·' : league.sport === 'golf' ? <ParChip value={f.value} /> : f.value ?? ''}</em>
                 </li>
               ))}
             </ol>
           )}
+          {g.sides && g.state !== 'pre' && !hide && league.sport === 'tennis' && <SetBars away={g.sides[0]} home={g.sides[1]} />}
           {g.bouts && (
             <ul className="sg-bouts full">
               {g.bouts.map((b) => (
@@ -206,6 +208,7 @@ export function Detail({ g, league, hide, favs, toggle, onClose }: { g: SportGam
                   <span className={b.sides![1].winner ? 'win' : ''}>{b.sides![1].name}</span>
                   <Badge s={b.sides![1]} size={26} />
                   <em className={b.state === 'in' ? 'live' : ''}>{b.state === 'in' ? 'Live' : b.state === 'post' ? 'Final' : b.detail}</em>
+                  {!hide && b.state !== 'pre' && b.sides && league.sport === 'tennis' && <SetBars away={b.sides[0]} home={b.sides[1]} />}
                 </li>
               ))}
             </ul>

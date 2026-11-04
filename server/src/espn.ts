@@ -7,6 +7,7 @@
 import { leagueById, probFromMoneylines, type Matchup, standingColumns, leaderDefs, type LeagueLeaders, type LeaderBoard, type LeaderRow, type BoxGroup, type GameDetail, type ShotMapData, type ShotPoint, type PitchMapData, type PitchPoint, type TeamPage, type LeagueCompare, type PlayerPage, type RosterPlayer, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup, type WinProbMark } from '../../shared/sports';
 import type { SwrCache } from '../../shared/swr';
 import { extraBoards } from './sportsextra';
+import { ballSpot, baseSituation, footballDrives, soccerShots } from './espn-modules';
 
 type J = Record<string, any>; // ESPN's JSON is untyped; every access below is optional-chained
 
@@ -723,6 +724,25 @@ export function normalizeSummary(j: J, league: League): GameDetail {
   if (league.sport === 'baseball' && state === 'in') {
     const pm = pitchMap(arr(j.plays), idToSide, j.situation);
     if (pm) out.pitches = pm;
+  }
+  if (state === 'in' && league.sport === 'baseball') {
+    const sideOfBat = /^top\b/i.test(detail) ? 'away' : /^bot/i.test(detail) ? 'home' : undefined;
+    const bs = baseSituation(j.situation, sideOfBat);
+    if (bs) out.bases = bs;
+  }
+  if (league.sport === 'football') {
+    const abbr = { away: sides[0]?.short ?? '', home: sides[1]?.short ?? '' };
+    const dr = footballDrives(j.drives, idToSide, abbr);
+    if (dr.length >= 2) out.drives = dr;
+    if (state === 'in') {
+      const bl = ballSpot(j.situation, idToSide);
+      if (bl) out.ball = bl;
+    }
+  }
+  if (league.sport === 'soccer' && state !== 'pre') {
+    const names = new Map<string, 'away' | 'home'>(ordered.slice(0, 2).map((c, i) => [String(c.team?.displayName ?? ''), i === 0 ? 'away' : 'home']));
+    const ss = soccerShots(arr(j.commentary), names);
+    if (ss) out.soccerShots = ss;
   }
   if (arr(j.scoringPlays).length) out.timeline = tl(arr(j.scoringPlays), (p) => str(p.type?.abbreviation));
   else if (arr(j.keyEvents).length) out.timeline = tl(arr(j.keyEvents).filter((e) => e.scoringPlay || /goal|card|substitution|penalty|half|full time|kickoff|var/i.test(String(e.type?.text ?? ''))), (p) => (/yellow/i.test(p.type?.text) ? 'yellow' : /red/i.test(p.type?.text) ? 'red' : p.scoringPlay ? 'goal' : /sub/i.test(p.type?.text) ? 'sub' : undefined)).slice(0, 80);

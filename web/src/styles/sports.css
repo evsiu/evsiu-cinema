@@ -38,7 +38,7 @@
 .sg-field li { display: flex; align-items: center; gap: 8px; font-size: .88rem; }
 .sg-field li b { width: 1.6em; opacity: .6; font-variant-numeric: tabular-nums; } .sg-field li span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sg-field li em, .sg-bouts li em { font-style: normal; opacity: .8; font-variant-numeric: tabular-nums; }
-.sg-bouts li { display: flex; align-items: center; gap: 8px; font-size: .88rem; } .sg-bouts li i { opacity: .5; font-style: normal; font-size: .75rem; }
+.sg-bouts li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: .88rem; } .sg-bouts li i { opacity: .5; font-style: normal; font-size: .75rem; }
 .sg-bouts li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .sg-bouts li em { margin-left: auto; } .sg-bouts li em.live { color: #ff5a5f; font-weight: 700; }
 .sg-bouts li small { opacity: .55; width: 5.5em; flex: none; } .sg-bouts.full li span.win { font-weight: 800; }
 .sg-more { font-size: .78rem; opacity: .6; }

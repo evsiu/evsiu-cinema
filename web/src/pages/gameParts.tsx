@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { Badge } from './sportsHub';
 import { playerPath } from './PlayerPage';
-import { boxColumns, stepPath } from '../../../shared/sports-ui';
+import { boxColumns, layoutStats, stepPath } from '../../../shared/sports-ui';
 import { leagueById, type BoxGroup, type GameDetail, type LeaderPair, type Performer, type SportSide, type TimelineItem, type WinProbMark } from '../../../shared/sports';
 
 // ---------- colour helpers ----------
@@ -75,35 +75,34 @@ export function periodName(sport: string, p?: string): string {
 }
 
 // ---------- mirrored team-stat bars ----------
-const LOWER_BETTER = /turnover|foul|penalt|error|giveaway|sack|interception|offside|card|fumble|lost/i;
-const leaderOf = (s: { label: string; awayN: number; homeN: number }): 'away' | 'home' | undefined => {
-  if (s.awayN === s.homeN) return undefined;
-  const low = LOWER_BETTER.test(s.label);
-  return (s.awayN < s.homeN) === low ? 'away' : 'home';
-};
-
 export function MirrorBars({ d, limit, id = 'teamstats' }: { d: GameDetail; limit?: number; id?: string }) {
   const [away, home] = d.game.sides!;
   const ca = teamHex(away, '3a6fb0');
   const [, ch] = pairColors(away, home);
-  const rows = d.stats!.slice(0, limit ?? 99);
+  // the sport's own stats first and in its own order; possession is one split bar, percentages are scaled to 100 (shared/sports-ui layoutStats)
+  const sport = leagueById(d.league)?.sport ?? '';
+  const rows = layoutStats(sport, d.stats!, limit ?? 10);
   return (
     <section className="gm-panel" data-testid={id}>
       <h3 className="gm-h">{d.statsLabel ?? 'Team stats'}</h3>
       <div className="gm-mb-head"><span><Badge s={away} size={26} />{away.name}</span><span>{home.name}<Badge s={home} size={26} /></span></div>
       <div className="gm-mb">
-        {rows.map((s) => {
-          const max = Math.max(s.awayN, s.homeN) || 1;
-          const lead = leaderOf(s);
+        {rows.map((r) => {
+          const s = r.pair;
+          const lead = r.a === r.h ? undefined : (r.a < r.h) === r.lowerBetter ? 'away' : 'home';
           return (
-            <Focusable as="div" key={s.label} className="gm-mb-row" testId={`stat-${s.label}`} label={`${s.label}: ${away.short} ${s.away}, ${home.short} ${s.home}`}>
+            <Focusable as="div" key={s.label} className={`gm-mb-row k-${r.kind}`} testId={`stat-${s.label}`} label={`${s.label}: ${away.short} ${s.away}, ${home.short} ${s.home}`}>
               <b className={`gm-mb-v a${lead === 'away' ? ' lead' : ''}`} style={lead === 'away' ? { color: `#${ca}` } : undefined}>{s.away}</b>
               <span className="gm-mb-l">{s.label}</span>
               <b className={`gm-mb-v h${lead === 'home' ? ' lead' : ''}`} style={lead === 'home' ? { color: `#${ch}` } : undefined}>{s.home}</b>
-              <span className="gm-mb-bars" aria-hidden="true">
-                <span className="gm-mb-half a"><i style={{ width: `${(s.awayN / max) * 100}%`, background: `#${ca}`, opacity: lead === 'home' ? 0.45 : 1 }} /></span>
-                <span className="gm-mb-half h"><i style={{ width: `${(s.homeN / max) * 100}%`, background: `#${ch}`, opacity: lead === 'away' ? 0.45 : 1 }} /></span>
-              </span>
+              {r.kind === 'split' ? (
+                <span className="gm-mb-split" aria-hidden="true" data-testid="stat-split"><i style={{ width: `${r.af * 100}%`, background: `#${ca}` }} /><i style={{ width: `${r.hf * 100}%`, background: `#${ch}` }} /></span>
+              ) : (
+                <span className="gm-mb-bars" aria-hidden="true">
+                  <span className="gm-mb-half a"><i style={{ width: `${r.af * 100}%`, background: `#${ca}`, opacity: lead === 'home' ? 0.45 : 1 }} /></span>
+                  <span className="gm-mb-half h"><i style={{ width: `${r.hf * 100}%`, background: `#${ch}`, opacity: lead === 'away' ? 0.45 : 1 }} /></span>
+                </span>
+              )}
             </Focusable>
           );
         })}

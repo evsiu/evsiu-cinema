@@ -11,6 +11,7 @@ import { LiveRail } from '../components/SportsTimeline';
 import { ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { leagueById, type F1Driver, type F1Result, type F1Round, type F1Season } from '../../../shared/sports';
+import { TimingTower } from '../components/sportMini';
 import { countdown, driverMoves, fastestLap, gapLabel, lastRound, moveLabel, nextRound, nextSession, sessionState, sessionTime, sessionsFor, startingGrid, teamMoves } from '../../../shared/f1-ui';
 import { CountUp } from './PlayerPage';
 import { useNow } from './useNow';
@@ -299,6 +300,7 @@ export function F1Page() {
               <section className="gp-panel tp-wide" data-testid="f1-last">
                 <h3>{data.last.name} · {data.last.locality}</h3>
                 <p className="muted">{data.last.circuit} · {data.last.date}. Bars show places gained (green) or lost (red) from the starting grid.</p>
+                <TimingTower results={data.last.results} />
                 <div className="f1-results">
                   {data.last.results.map((r, i) => (
                     <div key={r.code + i} className="f1-row" style={{ ['--c' as string]: r.color, ['--i' as string]: i }} data-testid={`f1-res-${i + 1}`}>

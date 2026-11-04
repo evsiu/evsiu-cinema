@@ -143,8 +143,12 @@ const NAMES = ['J. Okafor', 'M. Lind', 'T. Halvorsen', 'D. Ferrante', 'K. Moreau
 
 export function mockGameDetail(leagueId: string, id: string, now = Date.now()): GameDetail {
   const l = leagueById(leagueId) ?? leagueById('nba')!;
+  // an id ending "~in" asks for that game as if it were in progress (demo and tests: whether a game is live otherwise depends on the clock)
+  const forceLive = id.endsWith('~in');
+  if (forceLive) id = id.slice(0, -3);
   const date = /(\d{4}-\d{2}-\d{2})/.exec(id)?.[1];
-  const game = mockScoreboard(l.id, date, now).games.find((g) => g.id === id) ?? mockScoreboard(l.id, date, now).games[0]!;
+  const found = mockScoreboard(l.id, date, now).games.find((g) => g.id === id) ?? mockScoreboard(l.id, date, now).games[0]!;
+  const game: SportGame = forceLive ? { ...found, state: 'in', detail: l.sport === 'baseball' ? 'Top 7th' : l.sport === 'football' ? 'Q3 4:12' : found.detail, headline: undefined, sides: found.sides?.map((s) => ({ ...s, winner: undefined, score: s.score ?? '2' })) as SportGame['sides'] } : found;
   const r = rng(`gd:${id}`);
   const sides = game.sides!;
   const total = sides.map((s) => Number(s.score ?? 0));
@@ -202,8 +206,23 @@ export function mockGameDetail(leagueId: string, id: string, now = Date.now()): 
         const made = r() > 0.78;
         const x = hockey ? (side === 'away' ? 1 : -1) * (55 + r() * 40) : 5 + r() * 40;
         const y = hockey ? (r() - 0.5) * 60 : r() * 26;
-        return { id: `s${i}`, x, y, side, made, result: hockey ? (made ? 'goal' as const : r() > 0.5 ? 'save' as const : 'miss' as const) : made ? 'make' as const : 'miss' as const, value: hockey ? undefined : y > 18 ? 3 : 2, text: 'Shot', period: '1', clock: '5:00' };
+        return { id: `s${i}`, x, y, side, made, result: hockey ? (made ? 'goal' as const : r() > 0.5 ? 'save' as const : 'miss' as const) : made ? 'make' as const : 'miss' as const, value: hockey ? undefined : y > 18 ? 3 : 2, text: 'Shot', period: String(1 + (i % 3)), clock: '5:00' };
       }) };
+    }
+    // demo situation / drive / shot-position data for the per-sport centrepieces (generated, same shapes as the normaliser's)
+    if (l.sport === 'baseball' && game.state === 'in') detail.bases = { outs: 1, balls: 2, strikes: 1, bases: [true, false, true], batter: 'R. Alvarado', pitcher: 'L. Hendricks', side: 'away' };
+    if (l.sport === 'football') {
+      const kinds = ['td', 'punt', 'fg', 'turnover', 'punt', 'td', 'fg', 'punt', 'td', 'turnover'] as const;
+      detail.drives = kinds.map((k, i) => {
+        const start = 15 + Math.floor(r() * 40);
+        const gain = k === 'td' ? 100 - start : k === 'fg' ? Math.min(100 - start - 8, 35 + Math.floor(r() * 20)) : Math.floor(r() * 25);
+        return { id: `dr${i}`, side: i % 2 ? 'home' as const : 'away' as const, period: 1 + Math.floor(i / 3), start, end: start + gain, plays: 3 + Math.floor(r() * 9), yards: gain, time: `${1 + Math.floor(r() * 5)}:${String(10 + Math.floor(r() * 49))}`, result: k === 'td' ? 'TD' : k === 'fg' ? 'FG' : k === 'punt' ? 'PUNT' : 'INT', kind: k, scoring: k === 'td' || k === 'fg' };
+      });
+      if (game.state === 'in') detail.ball = { side: 'home', progress: 62, down: 2, distance: 7, text: '2nd & 7 at SEA 31' };
+    }
+    if (l.sport === 'soccer') {
+      const res = ['goal', 'on', 'off', 'block', 'on', 'off', 'off', 'goal', 'block', 'on', 'on', 'off'] as const;
+      detail.soccerShots = res.map((rs, i) => ({ id: `ss${i}`, side: i % 2 ? 'home' as const : 'away' as const, result: rs, x: 70 + r() * 27, y: 20 + r() * 60, minute: 4 + i * 7, clock: `${4 + i * 7}'`, player: NAMES[i % NAMES.length] }));
     }
   }
   detail.info.broadcasts = game.broadcast ? [game.broadcast, 'ESPN+'] : ['ESPN+'];

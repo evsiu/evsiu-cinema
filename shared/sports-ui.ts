@@ -1,6 +1,6 @@
 // Pure helpers for the redesigned sports pages (hub, league, standings): bar scaling, streak tone, grouping and capping.
 // Unit tested in tests/unit/sports-ui.test.ts. Nothing here invents data: every figure comes from the rows it is given.
-import type { SportGame, StandingGroup, StandingRow } from './sports';
+import type { Drive, ShotPoint, SoccerShot, SportGame, StandingGroup, StandingRow, StatPair } from './sports';
 
 /** "12", ".650", "+5", "−3", "1:31.2" → a number, or NaN when it is not one */
 export function num(s: string | undefined): number {
@@ -112,4 +112,114 @@ export function boxColumns(columns: string[], max = 8): number[] {
 /** up to two letters for a name with no picture: "Marcus Okafor" → "MO", "Okafor" → "O" */
 export function initialsOf(name: string): string {
   return name.split(/\s+/).map((w) => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase();
+}
+
+// ---------- per-sport centrepiece modules (game page Summary) ----------
+/** shots on goal per period, each side (hockey): a goal or a save counts, a miss or a block does not. Periods keep their order; overtime is "OT". */
+export function sogByPeriod(points: ShotPoint[]): { labels: string[]; away: number[]; home: number[] } | undefined {
+  const keys = [...new Set(points.map((p) => p.period).filter((p): p is string => !!p))].sort((a, b) => Number(a) - Number(b));
+  if (keys.length === 0) return undefined;
+  const on = points.filter((p) => p.result === 'goal' || p.result === 'save');
+  if (on.length === 0) return undefined;
+  const count = (side: 'away' | 'home', k: string) => on.filter((p) => p.side === side && p.period === k).length;
+  return { labels: keys.map((k) => (Number(k) <= 3 ? `P${k}` : 'OT')), away: keys.map((k) => count('away', k)), home: keys.map((k) => count('home', k)) };
+}
+
+/** the x position (0..100 across the field) of a point on a drive row: the away side attacks to the right, the home side to the left */
+export const driveX = (side: 'away' | 'home', progress: number): number => (side === 'away' ? progress : 100 - progress);
+/** a drive row's bar as { x, w } on the 0..100 field, always drawn left to right */
+export function driveBar(d: Pick<Drive, 'side' | 'start' | 'end'>): { x: number; w: number } {
+  const a = driveX(d.side, d.start), b = driveX(d.side, d.end);
+  return { x: Math.min(a, b), w: Math.max(0.8, Math.abs(a - b)) };
+}
+/** scoring drives, per side, for the caption under the chart */
+export function driveTally(drives: Drive[]): { away: { drives: number; yards: number }; home: { drives: number; yards: number } } {
+  const t = { away: { drives: 0, yards: 0 }, home: { drives: 0, yards: 0 } };
+  for (const d of drives) { t[d.side].drives++; t[d.side].yards += Math.max(0, d.yards ?? 0); }
+  return t;
+}
+
+/** soccer: the shot's place on a full pitch drawn 0..100 × 0..100, away attacking right. Home shots are turned round (the feed gives each team its own attacking direction). */
+export function pitchPos(s: Pick<SoccerShot, 'x' | 'y' | 'side'>): { x: number; y: number } {
+  return s.side === 'away' ? { x: s.x, y: s.y } : { x: 100 - s.x, y: 100 - s.y };
+}
+/** shots per slice of the match (default 15 minutes) for each side: the "who was pressing when" strip. Stoppage time falls into the last slice of its half. */
+export function shotBins(shots: SoccerShot[], size = 15, end = 90): { label: string; away: number; home: number; goals: number }[] {
+  // up to minute 100 it is stoppage time of a normal match (it stays in the last slice); beyond that the game went to extra time
+  const latest = Math.max(0, ...shots.map((s) => s.minute));
+  const n = Math.ceil((latest <= 100 ? end : Math.min(latest + 1, 120)) / size);
+  const bins = Array.from({ length: n }, (_, i) => ({ label: `${i * size}-${(i + 1) * size}'`, away: 0, home: 0, goals: 0 }));
+  for (const s of shots) {
+    const i = Math.min(n - 1, Math.floor(s.minute / size));
+    bins[i]![s.side]++;
+    if (s.result === 'goal') bins[i]!.goals++;
+  }
+  return bins;
+}
+export function shotTally(shots: SoccerShot[], side: 'away' | 'home'): { total: number; on: number; goals: number; blocked: number; off: number } {
+  const mine = shots.filter((s) => s.side === side);
+  const c = (f: (s: SoccerShot) => boolean) => mine.filter(f).length;
+  return { total: mine.length, on: c((s) => s.result === 'on' || s.result === 'goal'), goals: c((s) => s.result === 'goal'), blocked: c((s) => s.result === 'block'), off: c((s) => s.result === 'off') };
+}
+
+// ---------- team-stat bars specialised per sport ----------
+export interface StatRow { pair: StatPair; /** how the bar is drawn: a share split (possession), a percentage scaled to 100, or a count scaled to the larger side */ kind: 'split' | 'pct' | 'count'; a: number; h: number; /** 0..1 widths for the two bars */ af: number; hf: number; lowerBetter: boolean }
+const PRIORITY: Record<string, RegExp[]> = {
+  soccer: [/possession/, /^shots$|total shots/, /on target|on goal/, /corner/, /pass/, /foul/, /offside/, /yellow/, /red/, /save/],
+  football: [/total yards/, /passing/, /rushing/, /1st|first down/, /3rd|third/, /4th|fourth/, /turnover/, /penalt/, /sack/, /possession/],
+  basketball: [/field goal|fg/, /3-point|three|3pt/, /free throw|ft/, /rebound/, /assist/, /turnover/, /steal/, /block/, /paint/, /fast/],
+  hockey: [/shots on goal|^shots/, /power play/, /hit/, /faceoff|face-off/, /block/, /takeaway/, /giveaway/, /penalty|pim/],
+  baseball: [/^hits/, /^runs/, /home run/, /error/, /strikeout/, /walk/, /left on/],
+};
+const LOWER = /turnover|foul|penalt|error|giveaway|sack|interception|offside|card|fumble|lost|pim/i;
+/** "30:12" → 1812 (time of possession), "46%" / "46.2" → the number, "5-12" → 5 */
+export function statValue(v: string): number {
+  const t = /^(\d+):(\d{2})$/.exec(v.trim());
+  if (t) return Number(t[1]) * 60 + Number(t[2]);
+  const m = /-?\d+(\.\d+)?/.exec(v);
+  return m ? Number(m[0]) : 0;
+}
+/**
+ * The Summary's team-stat bars per sport: the sport's own stats first and in its own order (shots before fouls in soccer, yards
+ * before turnovers in football), possession as ONE split bar, percentages scaled to 100 instead of to each other, and the rest of
+ * the feed's list after those. Never more than `limit` rows; nothing is invented, a stat the feed lacks is not shown.
+ */
+export function layoutStats(sport: string, stats: StatPair[], limit = 10): StatRow[] {
+  const order = PRIORITY[sport] ?? [];
+  const rank = (s: StatPair) => { const i = order.findIndex((re) => re.test(s.label.toLowerCase())); return i < 0 ? 99 : i; };
+  const sorted = stats.map((s, i) => ({ s, i, r: rank(s) })).sort((x, y) => x.r - y.r || x.i - y.i).slice(0, limit);
+  return sorted.map(({ s }) => {
+    const a = /:\d{2}$/.test(s.away) || /:\d{2}$/.test(s.home) ? statValue(s.away) : s.awayN, h = /:\d{2}$/.test(s.away) || /:\d{2}$/.test(s.home) ? statValue(s.home) : s.homeN;
+    const label = s.label.toLowerCase();
+    const poss = /possession/.test(label) && a + h > 0;
+    const pct = !poss && (/%|pct|percent/.test(label) || (/%/.test(s.away) && /%/.test(s.home)));
+    const max = Math.max(a, h, 1e-9);
+    return {
+      pair: s, a, h, lowerBetter: LOWER.test(s.label),
+      kind: poss ? 'split' : pct ? 'pct' : 'count',
+      af: poss ? a / (a + h) : pct ? Math.min(1, a / 100) : a / max,
+      hf: poss ? h / (a + h) : pct ? Math.min(1, h / 100) : h / max,
+    } as StatRow;
+  });
+}
+
+// ---------- tennis, golf, F1: smaller modules ----------
+/** tennis: per set, who won more games: { a, h, leader } for each set ("6-4" style entries) so the bars show how the match swung. Needs matching, readable set scores. */
+export function setMargins(away: string[] | undefined, home: string[] | undefined): { a: number; h: number; lead: 'away' | 'home' | 'tie' }[] | undefined {
+  if (!away?.length || away.length !== home?.length) return undefined;
+  const out: { a: number; h: number; lead: 'away' | 'home' | 'tie' }[] = [];
+  for (let i = 0; i < away.length; i++) {
+    const a = parseInt(away[i]!, 10), h = parseInt(home[i]!, 10);
+    if (!Number.isFinite(a) || !Number.isFinite(h)) return undefined;
+    out.push({ a, h, lead: a === h ? 'tie' : a > h ? 'away' : 'home' });
+  }
+  return out;
+}
+/** golf: a score to par as a chip: "-16" → { text: '−16', tone: 'under' }, "E" → even, "+3" → over; anything else is shown as given */
+export function parChip(v: string | undefined): { text: string; tone: 'under' | 'even' | 'over' | 'none' } {
+  const t = (v ?? '').replace('−', '-').trim();
+  if (/^(E|0|even)$/i.test(t)) return { text: 'E', tone: 'even' };
+  const n = /^[-+]\d+$/.test(t) ? parseInt(t, 10) : NaN;
+  if (!Number.isFinite(n)) return { text: v ?? '–', tone: 'none' };
+  return { text: n < 0 ? `−${-n}` : `+${n}`, tone: n < 0 ? 'under' : n > 0 ? 'over' : 'even' };
 }

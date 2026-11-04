@@ -11,6 +11,7 @@ import { Icon } from '../components/Icon';
 import { ShotMap } from '../components/ShotMap';
 import { LiveVenue } from '../components/VenueScene';
 import { LivePitches } from '../components/PitchZone';
+import { BaseballModule, FootballModule, HockeyModule, SoccerModule } from '../components/sportModules';
 import { LiveRail } from '../components/SportsTimeline';
 import { ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
@@ -160,6 +161,8 @@ export function GamePage() {
     perf: !!data.leaders && !(hide && g.state !== 'pre'),
     stats: !!data.stats && (g.state === 'pre' || !hide),
     plays: !!data.timeline && !hide && g.state !== 'pre',
+    // the sport's own centrepiece (diamond, drive chart, shot map, shots on goal): only for a game that has started and only with scores shown
+    centre: !hide && g.state !== 'pre',
   };
   return (
     <div className="page game-page sx2" data-testid="game-page">
@@ -211,6 +214,10 @@ export function GamePage() {
                 {ov.live && <LiveNow d={data} />}
                 {ov.live && <LiveVenue detail={data} league={lid} gameId={id} fetchedAt={fetchedAt} spoilerFree={!!hide} prefs={settings.sportsView} variant="panel" />}
                 {ov.live && <LivePitches detail={data} league={lid} gameId={id} fetchedAt={fetchedAt} spoilerFree={!!hide} prefs={settings.sportsView} variant="panel" />}
+                {ov.centre && <BaseballModule d={data} />}
+                {ov.centre && <FootballModule d={data} />}
+                {ov.centre && <SoccerModule d={data} />}
+                {ov.centre && <HockeyModule d={data} />}
                 {ov.matchup && <MatchupPanel d={data} hide={hide} />}
                 {ov.wp && <WinProbChart d={data} />}
                 {ov.ls && <Linescore d={data} />}
