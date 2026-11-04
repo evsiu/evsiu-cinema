@@ -135,17 +135,18 @@ test('D-pad: a module takes focus with the ring and 1.04 scale', async ({ page }
   expect(tf).toMatch(/matrix\(1\.0[34]/);
 });
 
-test('tennis: set-by-set bars in the sheet; golf: score chips', async ({ page }) => {
+test('tennis: set-by-set bars on the event page; golf: score chips', async ({ page }) => {
   await signIn(page);
   await showScores(page);
   await page.goto('/sports/league/pga');
   await page.getByTestId('league-tab-scores').click();
   await page.locator('.sg-card').first().click();
-  await expect(page.getByTestId('game-detail').getByTestId('par-chip').first()).toBeVisible();
+  await expect(page.getByTestId('event-page').getByTestId('par-chip').first()).toBeVisible();
   await page.goto('/sports/league/atp');
   await page.getByTestId('league-tab-scores').click();
   await page.locator('.sg-card').first().click();
-  await expect(page.getByTestId('game-detail')).toBeVisible();
+  await expect(page.getByTestId('event-page')).toBeVisible();
+  await expect(page.getByTestId('event-card').first()).toBeVisible();
   await shot(page, 'tennis-sheet');
 });
 

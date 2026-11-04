@@ -55,7 +55,10 @@ export function mockScoreboard(leagueId: string, date: string | undefined, now =
   const games: SportGame[] = [];
   if (l.kind === 'match') {
     const pool = [...teamsFor(l.id)];
-    const n = Math.min(Math.floor(pool.length / 2), l.sport === 'football' ? 4 : 5);
+    // the mock college-hoops league runs a tournament: round notes by day so the Bracket view has something to show
+    const dayOff = Math.round((Date.parse(`${d}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86400_000);
+    const round = l.id === 'mens-college-basketball' && dayOff >= -3 && dayOff <= 3 ? [['Round of 16', 4], ['Round of 16', 4], ['Quarterfinal', 2], ['Quarterfinal', 2], ['Semifinal', 1], ['Semifinal', 1], ['National Championship', 1]][dayOff + 3] as [string, number] : undefined;
+    const n = round ? round[1] : Math.min(Math.floor(pool.length / 2), l.sport === 'football' ? 4 : 5);
     for (let i = 0; i < n; i++) {
       const a = pool.splice(Math.floor(r() * pool.length), 1)[0]!;
       const h = pool.splice(Math.floor(r() * pool.length), 1)[0]!;
@@ -68,6 +71,7 @@ export function mockScoreboard(leagueId: string, date: string | undefined, now =
         id: `${l.id}-${d}-${i}`, name: `${a[0]} at ${h[0]}`, start: new Date(start).toISOString(), state: st, detail: clockDetail(l.sport, st, start, now, r), venue: `${h[0].split(' ')[0]} Arena`, broadcast: ['ESPN', 'ABC', 'TNT', 'NBC', 'Peacock'][i % 5],
         sides: [side(a, st === 'pre' ? undefined : sa, rec(), st === 'post' ? sa > sh : undefined), side(h, st === 'pre' ? undefined : sh, rec(), st === 'post' ? sh >= sa : undefined)],
         headline: st === 'post' ? `${sh >= sa ? h[0] : a[0]} close it out ${Math.max(sa, sh)}–${Math.min(sa, sh)}` : undefined,
+        ...(round ? { note: round[0] } : {}),
       });
     }
   } else if (l.kind === 'field') {

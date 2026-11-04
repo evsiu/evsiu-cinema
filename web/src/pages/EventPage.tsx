@@ -1,0 +1,130 @@
+// One event of a field or card league on its own page (the Detail sheet was a modal): a golf leaderboard, a race classification,
+// an MMA fight card (main event as a red / blue corner head-to-head, then main card, prelims), a tennis tournament's matches.
+// Everything comes from the scoreboard game the league page already has (fields, bouts, sides); no figure is invented. With scores
+// hidden, results, positions of a started event and winners are not shown. Styles: styles/sports-v2.css (.ev-*).
+import { useMemo } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useApp, useData } from '../app/context';
+import { Icon } from '../components/Icon';
+import { ParChip, SetBars } from '../components/sportMini';
+import { ErrorNote, Spinner } from '../components/ui';
+import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
+import { channelForBroadcast, leagueById, leagueTheme, type SportGame, type SportSide } from '../../../shared/sports';
+import type { LiveChannel } from '../../../shared/types';
+import { cardSegments } from '../../../shared/sports-ui';
+import { Badge, StateText, addDays, ymd } from './sportsHub';
+import '../styles/sports.css';
+import '../styles/league.css';
+import '../styles/sports4.css';
+import '../styles/sports-v2.css';
+
+const when = (g: SportGame) => new Date(g.start).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+function Corner({ s, red, hide, done }: { s: SportSide; red: boolean; hide: boolean; done: boolean }) {
+  return (
+    <div className={`ev-corner ${red ? 'red' : 'blue'}${!hide && done && s.winner ? ' win' : ''}`}>
+      <small>{red ? 'Red corner' : 'Blue corner'}</small>
+      <Badge s={s} size={96} />
+      <b>{s.name}</b>
+      {s.record && <span>{s.record}</span>}
+    </div>
+  );
+}
+
+export function EventPage() {
+  const { league: lid = '', id = '' } = useParams();
+  const [q] = useSearchParams();
+  const league = leagueById(lid);
+  const nav = useNavigate();
+  const { source, settings } = useApp();
+  const hide = settings.spoilerFree;
+  const date = q.get('d') ?? ymd(addDays(0));
+  const board = useData(() => source.getScoreboard(lid, date), [lid, date], `sb:${lid}:${date}`);
+  const guide = useData(() => source.getLiveGuide({ hours: 36, sports: true }).catch(() => [] as LiveChannel[]), [], 'live:guide:sports');
+  const g = useMemo(() => board.data?.games.find((x) => x.id === id), [board.data, id]);
+  useInitialFocus(g ? 'EV-back' : null, [!!g]);
+  if (!league) return <ErrorNote error={new Error('Unknown league')} retry={() => nav('/sports')} />;
+  if (board.error && !board.data) return <ErrorNote error={board.error} retry={board.reload} />;
+  if (!board.data) return <Spinner />;
+  if (!g) return <ErrorNote error={new Error('That event is no longer on the schedule')} retry={() => nav(`/sports/league/${encodeURIComponent(lid)}`)} />;
+  const theme = leagueTheme(league.id);
+  const carrier = g.state === 'post' ? undefined : channelForBroadcast(g.broadcast, guide.data ?? []);
+  const started = g.state !== 'pre';
+  const golf = league.sport === 'golf';
+  const mma = league.sport === 'mma';
+  const tennis = league.sport === 'tennis';
+  const bouts = g.bouts ?? [];
+  const main = mma ? bouts.find((b) => /main event/i.test(b.name)) ?? bouts[0] : undefined;
+  const segs = mma ? cardSegments(bouts.filter((b) => b !== main)) : [];
+  return (
+    <div className="page league-page lm sx2 ev" data-testid="event-page" style={{ ['--la' as string]: theme.a, ['--lb' as string]: theme.b }}>
+      <header className="lm-head">
+        <div className="lm-row">
+          <Focusable focusKey="EV-back" className="chip sm lg-back" onEnter={() => nav(`/sports/league/${encodeURIComponent(league.id)}`)} testId="event-back" label={`${league.short}`}>
+            <Icon name="back" size={16} /> {league.short}
+          </Focusable>
+          <div className="lm-title">
+            <small className="lg-kicker">{[g.detail && g.state !== 'pre' ? g.detail : when(g), g.venue].filter(Boolean).join(' · ')}</small>
+            <h1>{g.name}</h1>
+          </div>
+          <div className="lm-tools">
+            <span className={`lg-pill${g.state === 'in' ? ' live' : ''}`}>{g.state === 'in' && <i className="sg-dot" />}<StateText g={g} hide={hide} /></span>
+            {carrier && (
+              <Focusable className="btn btn-primary" onEnter={() => nav(`/play/${encodeURIComponent(carrier.id)}?channel=1`)} testId="event-watch" label={`Watch on ${carrier.name}`}>
+                <Icon name="play" size={18} /> {g.state === 'in' ? 'Watch live' : 'Watch'}
+              </Focusable>
+            )}
+          </div>
+        </div>
+      </header>
+      <div className="lg-body s4-body ev-body">
+        {main?.sides && (
+          <section className="ev-main sx-g2" data-testid="event-main">
+            <small className="s4-kick">{main.name}{main.state === 'in' ? ' · live' : ''}</small>
+            <div className="ev-vs">
+              <Corner s={main.sides[0]} red hide={hide} done={main.state === 'post'} />
+              <span className="ev-vsmark">VS</span>
+              <Corner s={main.sides[1]} red={false} hide={hide} done={main.state === 'post'} />
+            </div>
+            <p className="ev-sub">{main.state === 'post' ? (hide ? 'Final' : main.detail) : main.state === 'in' ? 'Live now' : main.detail}</p>
+          </section>
+        )}
+        {g.field && (
+          <section className="lg-block" data-testid="event-field">
+            <h2 className="lg-h">{golf ? 'Leaderboard' : 'Classification'} <small>{g.field.length} {golf ? 'players' : 'entries'}</small></h2>
+            <FocusSection focusKey="EV-field" className="ev-table sx-g2">
+              <div className="ev-tr ev-th"><span>Pos</span><span>{golf ? 'Player' : 'Driver'}</span><span>{golf ? 'To par' : started ? 'Gap' : ''}</span></div>
+              {g.field.map((f, i) => (
+                <Focusable key={f.pos + f.name} as="div" focusKey={`EV-f${i}`} className="ev-tr" testId={`event-row-${i}`} label={`${f.pos}. ${f.name}`} onEnter={() => undefined}>
+                  <b>{hide && started ? '·' : f.pos}</b>
+                  <span className="ev-who"><Badge s={{ name: f.name, short: f.name, flag: f.flag }} size={34} />{f.name}</span>
+                  <em>{hide && started ? '·' : golf ? <ParChip value={f.value} /> : f.value ?? ''}</em>
+                </Focusable>
+              ))}
+            </FocusSection>
+          </section>
+        )}
+        {bouts.length > 0 && (mma ? segs : [{ label: tennis ? 'Matches' : 'Card', bouts }]).map((seg, si) => (
+          <section key={seg.label} className="lg-block" data-testid="event-card">
+            <h2 className="lg-h">{seg.label} <small>{seg.bouts.length}</small></h2>
+            <FocusSection focusKey={`EV-card${si}`} className="ev-bouts">
+              {seg.bouts.map((b, bi) => (
+                <Focusable key={b.id} as="div" focusKey={`EV-b${si}-${bi}`} className={`ev-bout sx-g2 k-${b.state}`} testId={`event-bout-${b.id}`} onEnter={() => undefined}
+                  label={`${b.sides![0].name} versus ${b.sides![1].name}`}>
+                  <small className="ev-bw">{b.name}</small>
+                  {[b.sides![0], b.sides![1]].map((s, k) => (
+                    <span key={k} className={`ev-bs${!hide && b.state === 'post' && s.winner ? ' w' : ''}`}><Badge s={s} size={34} /><b>{s.name}</b>{s.record && <small>{s.record}</small>}</span>
+                  ))}
+                  <em className={b.state === 'in' ? 'live' : ''}>{b.state === 'in' ? 'Live' : b.state === 'post' ? (hide ? 'Final' : tennis ? 'Final' : b.detail) : b.detail}</em>
+                  {tennis && !hide && b.state !== 'pre' && b.sides && <SetBars away={b.sides[0]} home={b.sides[1]} />}
+                </Focusable>
+              ))}
+            </FocusSection>
+          </section>
+        ))}
+        {!g.field && !bouts.length && <p className="empty lg-empty">No field or card has been published for this event yet.</p>}
+      </div>
+    </div>
+  );
+}
+export default EventPage;

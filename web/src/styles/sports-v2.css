@@ -183,3 +183,157 @@ html.layout-tv .sm-t { font-size: 4.2px; }
   .pp-biocrop { width: 13rem; height: 16.25rem; }
 }
 .sm-mom .sm-t.dim { font-size: 3.2px; } .sm-mom .sm-t { font-size: 3.6px; }
+
+/* ---------- stage 1: pages in the .sx2 style (standings, leaders, bracket, event, Olympics, F1, directory) ---------- */
+/* tables and cards under numerals are G2 plates; zones keep their colour on the left edge */
+.sx2 .st-group { background: var(--sx-g2); border: 1px solid var(--sx-line); border-radius: 24px; padding: .5rem .6rem .8rem; }
+.sx2 .st-row { border-left: 6px solid var(--edge, transparent); }
+.sx2 .st-row[data-focused="true"] { outline: 4px solid #fff; outline-offset: 4px; transform: scale(1.04); z-index: 2; }
+.sx2 .s4-ld-top { background: linear-gradient(135deg, var(--la, #3b6fe0), rgba(14, 19, 27, .9) 70%); }
+.sx2 .s4-ld-top[data-focused="true"], .sx2 .s4-ld-rest > [data-focused="true"], .sx2 .s4-news-lead[data-focused="true"], .sx2 .s4-news-card[data-focused="true"], .sx2 .ld-tile[data-focused="true"], .sx2 .ev-bout[data-focused="true"], .sx2 .ev-tr[data-focused="true"], .sx2 .bk-game[data-focused="true"], .sx2 .oly-game[data-focused="true"] { outline: 4px solid #fff; outline-offset: 4px; transform: scale(1.04); z-index: 2; }
+.sx2 .s4-news-lead, .sx2 .s4-news-card, .sx2 .oly-game, .sx2 .oly-hero { background: var(--sx-g2); border: 1px solid var(--sx-line); }
+.sx2 .oly-tags span { background: var(--sx-g1); border: 1px solid var(--sx-line); }
+
+/* bracket: one column per round, cards sized in the column so a later round sits between its feeders */
+.bk-rounds { display: flex; gap: 1.4rem; align-items: stretch; overflow-x: auto; padding: .3rem .3rem 1.2rem; scrollbar-width: none; }
+.bk-rounds::-webkit-scrollbar { display: none; }
+.bk-round { flex: 1 0 17rem; min-width: 17rem; display: flex; flex-direction: column; }
+.bk-h { margin: 0 0 .7rem; font-size: 1.1rem; letter-spacing: .1em; text-transform: uppercase; color: var(--sx-mute); display: flex; gap: .6rem; align-items: baseline; }
+.bk-h small { font-size: .85em; opacity: .7; }
+.bk-col { flex: 1; display: flex; flex-direction: column; justify-content: space-around; gap: .9rem; }
+.bk-game { position: relative; display: grid; gap: .3rem; padding: .7rem 1rem; border-radius: 18px; background: var(--sx-g2); border: 1px solid var(--sx-line); box-shadow: inset 5px 0 0 var(--ta), inset -5px 0 0 var(--tb); }
+.bk-game.k-in { border-color: var(--sx-live); }
+.bk-side { display: grid; grid-template-columns: 2rem minmax(0, 1fr) auto; align-items: center; gap: .6rem; color: var(--sx-mute); }
+.bk-side b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bk-side em { font-style: normal; font-weight: 800; font-variant-numeric: tabular-nums; min-width: 1.6em; text-align: right; }
+.bk-side.w { color: var(--sx-ink); } .bk-side.w b { font-weight: 800; } .bk-side.l { opacity: .7; }
+.bk-live, .bk-when { font-size: .85em; font-style: normal; font-weight: 700; color: var(--sx-live); display: inline-flex; gap: .4rem; align-items: center; }
+.bk-when { color: var(--sx-mute); }
+
+/* event page: leaderboard, classification, fight card */
+.ev-body { gap: 1.6rem; }
+.ev-main { padding: 1.4rem 1.6rem 1.2rem; border-radius: 28px; background-image: linear-gradient(100deg, rgba(216, 52, 74, .38), rgba(14, 19, 27, 0) 45%, rgba(59, 111, 224, .38)); }
+.ev-vs { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 1rem; margin-top: .6rem; }
+.ev-corner { display: grid; justify-items: center; gap: .35rem; text-align: center; }
+.ev-corner small { letter-spacing: .14em; text-transform: uppercase; font-weight: 800; color: var(--sx-mute); }
+.ev-corner.red small { color: #ff8a8e; } .ev-corner.blue small { color: #8ec1ff; }
+.ev-corner b { font-size: 2.2rem; line-height: 1.05; } .ev-corner span { color: var(--sx-mute); font-weight: 700; font-variant-numeric: tabular-nums; }
+.ev-corner.win b { text-shadow: 0 0 22px rgba(123, 224, 164, .6); }
+.ev-vsmark { font-size: 2.6rem; font-weight: 900; letter-spacing: .06em; opacity: .55; }
+.ev-sub { text-align: center; margin: .5rem 0 0; font-weight: 700; color: var(--sx-mute); }
+.ev-table { padding: .4rem .8rem .8rem; border-radius: 24px; display: grid; gap: 2px; }
+.ev-tr { display: grid; grid-template-columns: 4.2rem minmax(0, 1fr) 7rem; align-items: center; gap: .8rem; padding: .55rem .8rem; border-radius: 14px; font-variant-numeric: tabular-nums; }
+.ev-tr:nth-child(even) { background: rgba(255, 255, 255, .04); }
+.ev-th { color: var(--sx-mute); font-size: .85em; letter-spacing: .1em; text-transform: uppercase; font-weight: 700; background: none !important; }
+.ev-tr > b { color: var(--sx-mute); } .ev-tr > em { font-style: normal; text-align: right; font-weight: 800; }
+.ev-who { display: inline-flex; align-items: center; gap: .7rem; min-width: 0; font-weight: 700; }
+.ev-bouts { display: grid; grid-template-columns: repeat(auto-fill, minmax(26rem, 1fr)); gap: 1rem; }
+.ev-bout { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .3rem .8rem; align-items: center; padding: .9rem 1.1rem; border-radius: 20px; }
+.ev-bout.k-in { border-color: var(--sx-live); }
+.ev-bw { grid-column: 1 / -1; color: var(--sx-mute); letter-spacing: .08em; text-transform: uppercase; font-weight: 700; }
+.ev-bs { display: inline-flex; align-items: center; gap: .6rem; grid-column: 1; min-width: 0; color: var(--sx-mute); }
+.ev-bs b { font-weight: 600; } .ev-bs small { opacity: .8; font-variant-numeric: tabular-nums; } .ev-bs.w { color: var(--sx-ink); } .ev-bs.w b { font-weight: 800; }
+.ev-bout > em { grid-column: 2; grid-row: 2 / span 2; font-style: normal; font-weight: 800; text-align: right; }
+.ev-bout > em.live { color: var(--sx-live); }
+.ev-bout .sm-sets { grid-column: 1 / -1; }
+
+/* Olympics, F1 and the league directory sit under the same header rhythm */
+.sx2.oly .lm-head, .sx2.f1p .lm-head { padding-bottom: 1.1rem; }
+
+/* phone pass: every sports page fits 390 px with no sideways scroll; the score strip and tabs stay put */
+@media (max-width: 760px) {
+  .sx2 { overflow-x: hidden; }
+  .sx2 .s4-ov { grid-template-columns: minmax(0, 1fr); }
+  .sx2 .s4-ov-side { position: static; }
+  .sx2 .lg-games, .sx2 .s4-ov-main .lg-games { grid-template-columns: minmax(0, 1fr); }
+  .bk-round { flex-basis: 78vw; min-width: 78vw; }
+  .ev-vs { grid-template-columns: 1fr auto 1fr; } .ev-corner b { font-size: 1.3rem; } .ev-vsmark { font-size: 1.4rem; }
+  .ev-tr { grid-template-columns: 2.6rem minmax(0, 1fr) 4.6rem; }
+  .ev-bouts { grid-template-columns: minmax(0, 1fr); }
+  .gx-strip { position: sticky; top: calc(var(--tab-h, 3.5rem) + .2rem); z-index: 31; }
+}
+
+/* TV text floor: secondary text 22 px, primary 28 px, for the sports pages (found by scripts/sports-audit/sports-pages.spec.ts). Badges and crest codes are marks, not text. */
+html.layout-tv .sx2 .tab,
+html.layout-tv .sx2 .chip,
+html.layout-tv .sx2 .seg,
+html.layout-tv .sx2 .lm .lg-pill,
+html.layout-tv .sx2 .lg-pill,
+html.layout-tv .sx2 .sp-tool-label,
+html.layout-tv .sx2 .lg-kicker,
+html.layout-tv .sx2 .s4-kick,
+html.layout-tv .sx2 .sg-state,
+html.layout-tv .sx2 .sg-cast,
+html.layout-tv .sx2 .sg-rec,
+html.layout-tv .sx2 .sg-sub,
+html.layout-tv .sx2 .sg-more,
+html.layout-tv .sx2 .sg-story,
+html.layout-tv .sx2 .st-l10c,
+html.layout-tv .sx2 .st-head > span,
+html.layout-tv .sx2 .st-legend,
+html.layout-tv .sx2 .s4-stage-lg,
+html.layout-tv .sx2 .sg-sub,
+html.layout-tv .sx2 .st-streak,
+html.layout-tv .sx2 .st-hint,
+html.layout-tv .sx2 .btn,
+html.layout-tv .sx2 .card-caption,
+html.layout-tv .sx2 .card-title,
+html.layout-tv .sx2 .avail-word,
+html.layout-tv .sx2 .tl-sum,
+html.layout-tv .sx2 .tl-jump,
+html.layout-tv .sx2 .tl-title,
+html.layout-tv .sx2 .tl-sub,
+html.layout-tv .sx2 .tl-act,
+html.layout-tv .sx2 .tl-badge,
+html.layout-tv .sx2 .tl-empty,
+html.layout-tv .sx2 .oly-city,
+html.layout-tv .sx2 .lg-note,
+html.layout-tv .sx2 .muted,
+html.layout-tv .sx2 .f1h-sub,
+html.layout-tv .sx2 .f1h-nextsess,
+html.layout-tv .sx2 .f1h-hidden,
+html.layout-tv .sx2 .f1-sess-name,
+html.layout-tv .sx2 .f1-sess-day,
+html.layout-tv .sx2 .f1-sess-time,
+html.layout-tv .sx2 .f1-tz,
+html.layout-tv .sx2 .bk-h,
+html.layout-tv .sx2 .bk-when,
+html.layout-tv .sx2 .bk-live,
+html.layout-tv .sx2 .ev-bw,
+html.layout-tv .sx2 .ev-sub,
+html.layout-tv .sx2 .ev-th,
+html.layout-tv .sx2 .ev-corner small,
+html.layout-tv .sx2 .ev-bs small,
+html.layout-tv .sx2 .sm-key,
+html.layout-tv .sx2 .lg-mini-head,
+html.layout-tv .sx2 .lg-mini-row i,
+html.layout-tv .sx2 .s4-feat-note,
+html.layout-tv .sx2 .s4-feat-info small,
+html.layout-tv .sx2 .s4-ld-who small,
+html.layout-tv .sx2 .s4-lt-txt small,
+html.layout-tv .sx2 .s4-news-txt small,
+html.layout-tv .sx2 .lg-pl-s,
+html.layout-tv .sx2 .lg-pl-t,
+html.layout-tv .sx2 .sg-field li,
+html.layout-tv .sx2 .sg-bouts li,
+html.layout-tv .sx2 .oly-game small,
+html.layout-tv .sx2 .s4-chan small,
+html.layout-tv .sx2 .lg-empty,
+html.layout-tv .sx2 .empty { font-size: max(1.375rem, 22px); }
+html.layout-tv .sx2 .st-name,
+html.layout-tv .sx2 .st-rank,
+html.layout-tv .sx2 .st-row strong,
+html.layout-tv .sx2 .st-row > span,
+html.layout-tv .sx2 .ev-tr,
+html.layout-tv .sx2 .ev-tr .ev-who,
+html.layout-tv .sx2 .ev-bs b,
+html.layout-tv .sx2 .ev-bout > em,
+html.layout-tv .sx2 .bk-side b,
+html.layout-tv .sx2 .bk-side em,
+html.layout-tv .sx2 .s4-ld-rest > li,
+html.layout-tv .sx2 .lg-mini-row span,
+html.layout-tv .sx2 .s4-ld-who span { font-size: max(1.75rem, 28px); }
+html.layout-tv .sx2 .bk-round { flex-basis: 22rem; min-width: 22rem; }
+html.layout-tv .sx2 .ev-tr { grid-template-columns: 6rem minmax(0, 1fr) 9rem; }
+html.layout-tv .sx2 .ev-bouts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+

@@ -18,6 +18,7 @@ import '../styles/sports.css';
 import '../styles/league.css';
 import '../styles/sports4.css';
 import '../styles/olympics.css';
+import '../styles/sports-v2.css';
 
 const SUMMER = ['Athletics', 'Swimming', 'Gymnastics', 'Basketball', 'Football', 'Tennis', 'Cycling', 'Rowing', 'Boxing', 'Judo', 'Volleyball', 'Surfing', 'Skateboarding', 'Sailing', 'Fencing', 'Diving', 'Archery', 'Weightlifting', 'Rugby sevens', 'Flag football', 'Cricket', 'Lacrosse', 'Squash', 'Baseball & softball'];
 const WINTER = ['Alpine skiing', 'Biathlon', 'Bobsled', 'Curling', 'Figure skating', 'Freestyle skiing', 'Ice hockey', 'Luge', 'Short track', 'Ski jumping', 'Snowboard', 'Speed skating'];
@@ -53,7 +54,7 @@ export function OlympicsPage() {
   const inGames = on.length > 0;
   useInitialFocus('OLY-back', []);
   return (
-    <div className="page league-page olympics oly" data-testid="olympics-page" style={{ ['--la' as string]: theme.a, ['--lb' as string]: theme.b }}>
+    <div className="page league-page olympics oly sx2" data-testid="olympics-page" style={{ ['--la' as string]: theme.a, ['--lb' as string]: theme.b }}>
       <header className="lm-head oly-head">
         <span className="lm-mark" aria-hidden="true">Games</span>
         <div className="lm-row">

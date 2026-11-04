@@ -223,3 +223,53 @@ export function parChip(v: string | undefined): { text: string; tone: 'under' | 
   if (!Number.isFinite(n)) return { text: v ?? '–', tone: 'none' };
   return { text: n < 0 ? `−${-n}` : `+${n}`, tone: n < 0 ? 'under' : n > 0 ? 'over' : 'even' };
 }
+
+/** a tournament round from a game's note ("Round of 16", "Sweet 16", "Elite Eight", "Quarterfinal", "Final Four", "National Championship"); order 1 = earliest */
+export function roundOf(note: string | undefined): { label: string; order: number } | undefined {
+  const t = (note ?? '').toLowerCase();
+  if (!t) return undefined;
+  const r = /round of (\d+)/.exec(t);
+  if (r) { const n = parseInt(r[1]!, 10); return { label: `Round of ${n}`, order: n >= 64 ? 1 : n >= 32 ? 2 : n >= 16 ? 3 : n >= 8 ? 4 : 5 }; }
+  if (/first round/.test(t)) return { label: 'First round', order: 1 };
+  if (/second round/.test(t)) return { label: 'Second round', order: 2 };
+  if (/sweet (16|sixteen)/.test(t)) return { label: 'Sweet 16', order: 3 };
+  if (/elite (8|eight)|quarter/.test(t)) return { label: 'Quarterfinals', order: 4 };
+  if (/final four|semi/.test(t)) return { label: 'Semifinals', order: 5 };
+  if (/championship|final/.test(t)) return { label: 'Final', order: 6 };
+  return undefined;
+}
+export interface BracketRound { label: string; order: number; games: SportGame[] }
+/** group already-loaded games into tournament rounds, earliest round first, games in start order. Empty unless at least one game carries a round note,
+ *  so ordinary league days never show a bracket. Nothing is projected: rounds that have no games yet simply are not listed. */
+export function buildBracket(games: SportGame[]): BracketRound[] {
+  const by = new Map<number, BracketRound>();
+  const seen = new Set<string>();
+  for (const g of games) {
+    const r = roundOf(g.note);
+    if (!r || !g.sides || seen.has(g.id)) continue;
+    seen.add(g.id);
+    const cur = by.get(r.order) ?? { label: r.label, order: r.order, games: [] };
+    cur.games.push(g);
+    by.set(r.order, cur);
+  }
+  return [...by.values()].sort((a, b) => a.order - b.order).map((r) => ({ ...r, games: r.games.sort((a, b) => Date.parse(a.start) - Date.parse(b.start)) }));
+}
+
+/** a golf field with the cut line: the first position (a number, ties "T12" count) worse than the cut, or -1 when there is no cut to show.
+ *  `cut` is the cut score to par ("+2"); players at or inside it are kept. Uses only the values the field already carries. */
+export function cutIndex(field: { pos: number; value?: string }[], cut: string | undefined): number {
+  const c = num(cut?.replace(/^E$/i, '0'));
+  if (!Number.isFinite(c)) return -1;
+  for (let i = 0; i < field.length; i++) {
+    const v = num((field[i]!.value ?? '').replace(/^E$/i, '0'));
+    if (Number.isFinite(v) && v > c) return i;
+  }
+  return -1;
+}
+
+/** an MMA card in the order fans read it: main event first, then by the card segment its name carries (main card, prelims, early prelims) */
+export function cardSegments(bouts: SportGame[]): { label: string; bouts: SportGame[] }[] {
+  const seg = (b: SportGame) => (/early/i.test(b.name) ? 'Early prelims' : /prelim/i.test(b.name) ? 'Prelims' : 'Main card');
+  const order = ['Main card', 'Prelims', 'Early prelims'];
+  return order.map((label) => ({ label, bouts: bouts.filter((b) => seg(b) === label) })).filter((s) => s.bouts.length);
+}

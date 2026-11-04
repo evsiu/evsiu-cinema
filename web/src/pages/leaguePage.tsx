@@ -13,9 +13,10 @@ import { channelsForLeague, leagueById, leagueTheme, teamKey, type League, type 
 import type { LiveChannel, RecordingsData } from '../../../shared/types';
 import { DEFAULT_SPORTS_VIEW } from '../../../shared/types';
 import { leagueMark, margin } from '../../../shared/sports-live';
-import { capSections, sectionGames } from '../../../shared/sports-ui';
+import { buildBracket, capSections, sectionGames } from '../../../shared/sports-ui';
 import { addDays, Detail, GameCard, StandingsView, ymd } from './sportsHub';
-import { ChannelChips, DayStrip, FeaturedGame, LeaderBoardPanel, LeaderTeaser, MiniTable, NewsBlock } from './leagueParts';
+import { ChannelChips, DayStrip, FeaturedGame, LeaderBoardPanel, MiniTable, NewsBlock } from './leagueParts';
+import { BracketView } from './sportsBracket';
 import { SkeletonRows } from './sportsLive';
 import '../styles/sports.css';
 import '../styles/league.css';
@@ -24,7 +25,9 @@ import '../styles/sports4.css';
 import '../styles/sports-v2.css';
 import { usePageState, usePageStateOf } from '../nav/restore';
 
-type Tab = 'overview' | 'scores' | 'standings' | 'leaders' | 'news';
+// four tabs at most (the TV rule): Scores carries what used to be the Overview (featured game, today, standings, Watch)
+type Tab = 'scores' | 'standings' | 'leaders' | 'news';
+const BRACKET_DAYS = 6; // a tournament view reads this many days either side of today
 const CARD_CAP = 24; // game cards mounted at once on Scores (a college Saturday has 60+)
 
 export function LeaguePage() {
@@ -41,12 +44,14 @@ function LeagueBody({ league }: { league: League }) {
   const hide = settings.spoilerFree;
   // hide-by-exclusion, per profile (saved with the settings): a group added later shows by default
   const sv = settings.sportsView ?? DEFAULT_SPORTS_VIEW;
-  const gkey = (g: string) => `${league.id}.overview.${g}`;
+  const gkey = (g: string) => `${league.id}.overview.${g}`; // kept: saved choices from before the Overview tab was folded into Scores
   const shown = (g: string) => !sv.hidden.includes(gkey(g));
   const flip = (g: string) => setSettings({ ...settings, sportsView: { ...sv, hidden: shown(g) ? [...sv.hidden, gkey(g)] : sv.hidden.filter((k) => k !== gkey(g)) } });
   const [custom, setCustom] = useState(false);
   const favs = useMemo(() => new Set(settings.favoriteTeams ?? []), [settings.favoriteTeams]);
-  const [tab, setTab] = usePageStateOf<Tab>('tab', 'overview');
+  const [tabRaw, setTab] = usePageStateOf<Tab | 'overview'>('tab', 'scores');
+  const tab: Tab = tabRaw === 'overview' ? 'scores' : tabRaw;
+  const [stView, setStView] = usePageStateOf<'table' | 'bracket'>('stview', 'table', true);
   const [offset, setOffset] = usePageState('offset', 0, true);
   const [cap, setCap] = useState(CARD_CAP);
   const [leaderIx, setLeaderIx] = usePageState('leaderIx', 0, true);
@@ -57,12 +62,18 @@ function LeagueBody({ league }: { league: League }) {
   const todayBoard = useData(() => (date === today ? Promise.resolve(undefined) : source.getScoreboard(league.id, today)), [league.id, date, today, profile?.id], date === today ? undefined : `sb:${league.id}:${today}`);
   const guide = useData(() => source.getLiveGuide({ hours: 36, sports: true }).catch(() => [] as LiveChannel[]), [], 'live:guide:sports');
   // the DVR list is only for the Watch rail, which only the overview shows
-  const wantRec = tab === 'overview' && shown('timeline');
+  const wantRec = tab === 'scores' && offset === 0 && shown('timeline');
   const rec = useData(() => (wantRec ? source.getRecordings().catch(() => ({ recordings: [], scheduled: [], series: [] }) as RecordingsData) : Promise.resolve(undefined)), [wantRec], wantRec ? 'live:recordings' : undefined);
   const st = useData(() => (league.standings ? source.getStandings(league.id) : Promise.resolve(undefined)), [league.id, profile?.id], league.standings ? `st:${league.id}` : undefined);
   const leaders = useData<LeagueLeaders | undefined>(() => source.getSportsLeaders(league.id).catch(() => undefined), [league.id, profile?.id], `ld:${league.id}`);
   const news = useData(() => source.getSportsNews(league.id).catch(() => [] as SportNewsItem[]), [league.id, profile?.id], `news:${league.id}`);
   const games = useMemo(() => sb.data?.games ?? [], [sb.data]);
+  // a tournament league (a game carries a round note) gets a Bracket view; its rounds are read from the days around today, only when it is opened
+  const dayBracket = useMemo(() => buildBracket([...games, ...(todayBoard.data?.games ?? [])]), [games, todayBoard.data]);
+  const bracketOn = league.kind === 'match' && dayBracket.length > 0;
+  const wantBracket = bracketOn && tab === 'standings' && (stView === 'bracket' || !league.standings);
+  const wide = useData(() => (wantBracket ? Promise.all(Array.from({ length: BRACKET_DAYS * 2 + 1 }, (_, k) => source.getScoreboard(league.id, ymd(addDays(k - BRACKET_DAYS))).catch(() => undefined))) : Promise.resolve(undefined)), [wantBracket, league.id, profile?.id], wantBracket ? `bk:${league.id}:${today}` : undefined);
+  const rounds = useMemo(() => wide.data ? buildBracket(wide.data.flatMap((b) => b?.games ?? [])) : dayBracket, [wide.data, dayBracket]);
   const todays = useMemo(() => (date === today ? sb.data : todayBoard.data)?.games ?? [], [date, today, sb.data, todayBoard.data]);
   const live = useMemo(() => todays.filter((g) => g.state === 'in'), [todays]);
   const [pill, setPill] = usePageStateOf<null | 'live' | 'today'>('pill', null, true);
@@ -85,7 +96,7 @@ function LeagueBody({ league }: { league: League }) {
     const t = setInterval(refresh, 30_000);
     return () => clearInterval(t);
   }, [liveNow, refresh]);
-  useInitialFocus('LG-tab-overview', [league.id]);
+  useInitialFocus('LG-tab-scores', [league.id]);
   const toggle = useCallback((s: SportSide) => {
     const k = teamKey(league.id, s.teamId);
     if (!k) return;
@@ -94,10 +105,10 @@ function LeagueBody({ league }: { league: League }) {
     else next.add(k);
     setSettings({ ...settings, favoriteTeams: [...next] });
   }, [league.id, favs, settings, setSettings]);
-  const open = useCallback((g: SportGame) => (g.sides && league.kind === 'match' ? nav(`/sports/game/${encodeURIComponent(league.id)}/${encodeURIComponent(g.id)}`) : setGame(g)), [league, nav]);
+  const open = useCallback((g: SportGame) => (g.sides && league.kind === 'match' ? nav(`/sports/game/${encodeURIComponent(league.id)}/${encodeURIComponent(g.id)}`) : g.field || g.bouts ? nav(`/sports/event/${encodeURIComponent(league.id)}/${encodeURIComponent(g.id)}?d=${date}`) : setGame(g)), [league, nav, date]);
   const boards = leaders.data?.boards ?? [];
-  const tabs: Tab[] = ['overview', 'scores', ...(league.standings ? (['standings'] as Tab[]) : []), ...(boards.length ? (['leaders'] as Tab[]) : []), 'news'];
-  const label: Record<Tab, string> = { overview: 'Overview', scores: league.kind === 'field' ? 'Results' : 'Scores', standings: 'Standings', leaders: 'Leaders', news: 'News' };
+  const tabs: Tab[] = ['scores', ...(league.standings || bracketOn ? (['standings'] as Tab[]) : []), ...(boards.length ? (['leaders'] as Tab[]) : []), 'news'];
+  const label: Record<Tab, string> = { scores: league.kind === 'field' ? 'Results' : 'Scores', standings: 'Standings', leaders: 'Leaders', news: 'News' };
   const noun = league.kind === 'field' ? 'events' : 'games';
   const pick = (t: Tab) => { setTab(t); setCap(CARD_CAP); };
 
@@ -174,10 +185,10 @@ function LeagueBody({ league }: { league: League }) {
           </ul>
         )}
       </header>
-      {custom && tab === 'overview' && (
+      {custom && tab === 'scores' && (
         <FocusSection focusKey="LG-custom" className="lg-custom-panel" row testId="customize-panel">
-          <small>Show on {league.short} overview (saved to your profile)</small>
-          {([['timeline', 'Watch'], ['channels', 'Channels'], ['standings', 'Standings'], ['leaders', 'Season leaders'], ['headlines', 'Headlines']] as const).map(([g, t]) => (
+          <small>Show on {league.short} Scores (saved to your profile)</small>
+          {([['timeline', 'Watch'], ['channels', 'Channels'], ['standings', 'Standings']] as const).map(([g, t]) => (
             <Focusable key={g} className={`chip sm${shown(g) ? ' on' : ''}`} onEnter={() => flip(g)} testId={`customize-${g}`} selected={shown(g)} label={`${t}: ${shown(g) ? 'shown' : 'hidden'}`}>{shown(g) ? '✓ ' : ''}{t}</Focusable>
           ))}
         </FocusSection>
@@ -193,59 +204,40 @@ function LeagueBody({ league }: { league: League }) {
         {tab === 'scores' && <DayStrip offset={offset} setOffset={(d) => { setOffset(d); setCap(CARD_CAP); }} />}
       </div>
       <div className="lg-body s4-body">
-        {tab === 'overview' && (
+        {tab === 'scores' && (sb.error && !sb.data ? <ErrorNote error={sb.error} retry={sb.reload} /> : !sb.data ? <SkeletonRows n={6} tall /> : (
           <>
             <div className="s4-ov">
               <div className="s4-ov-main">
-                {sb.error && !sb.data ? <ErrorNote error={sb.error} retry={sb.reload} /> : !sb.data ? <SkeletonRows n={4} tall /> : (
-                  <>
-                    {feature && league.kind === 'match' && <FeaturedGame league={league} g={feature} hide={hide} channels={channels} />}
-                    <section className="lg-block">
-                      <h2 className="lg-h">{live.length ? 'On now & today' : 'Today'}{todays.length > 0 && <small>{todays.length}</small>}</h2>
-                      {!todays.length ? (
-                        <p className="empty lg-empty" data-testid="sports-empty">No {league.short} {noun} today. Open {label.scores} for another day.</p>
-                      ) : (
-                        <>{grid(todays.filter((g) => g !== feature || league.kind !== 'match').slice(0, 6))}{todays.length > 7 && <Focusable className="chip sm lg-more" onEnter={() => pick('scores')}>All {todays.length} on {label.scores}</Focusable>}</>
-                      )}
-                    </section>
-                  </>
-                )}
+                {offset === 0 && feature && league.kind === 'match' && <FeaturedGame league={league} g={feature} hide={hide} channels={channels} />}
+                {!games.length ? (
+                  <p className="empty lg-empty" data-testid="sports-empty">No {league.short} {noun} on {offset === 0 ? 'today' : new Date(`${date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}. Try another day.</p>
+                ) : sections(offset === 0 && feature && league.kind === 'match' ? games.filter((g) => g !== feature) : games)}
               </div>
               {shown('standings') && st.data && st.data.groups.length > 0 && (
-                <aside className="lg-block lg-side s4-ov-side">
+                <aside className="lg-block lg-side s4-ov-side" data-testid="scores-standings">
                   <h2 className="lg-h">Standings</h2>
                   <MiniTable data={st.data} league={league} />
                   <Focusable className="chip sm lg-more" onEnter={() => pick('standings')}>Full table</Focusable>
                 </aside>
               )}
             </div>
-            {shown('timeline') && <div className="s4-bleed"><SportsTimeline channels={guide.data} rec={rec.data} scope={{ label: league.short, league, broadcasts: todays.map((g) => g.broadcast) }} title="Watch" liveGames={live.length} reload={() => { guide.reload(); rec.reload(); }} idPrefix="LGT" /></div>}
-            {shown('channels') && carriers.length > 0 && <ChannelChips league={league} items={carriers} onAir={onAir} />}
-            {shown('leaders') && boards.length > 0 && (
-              <section className="lg-block">
-                <h2 className="lg-h">Season leaders {boards.length > 3 && <Focusable className="chip sm lg-more lg-h-more" onEnter={() => pick('leaders')}>All {boards.length}</Focusable>}</h2>
-                <FocusSection focusKey="LG-leaders-ov" className="s4-lts" row>
-                  {boards.slice(0, 3).map((b, i) => <LeaderTeaser key={b.key} b={b} k={`LG-LD-${i}`} onOpen={() => { setLeaderIx(i); pick('leaders'); }} />)}
-                </FocusSection>
-              </section>
+            {offset === 0 && shown('timeline') && <div className="s4-bleed"><SportsTimeline channels={guide.data} rec={rec.data} scope={{ label: league.short, league, broadcasts: todays.map((g) => g.broadcast) }} title="Watch" liveGames={live.length} reload={() => { guide.reload(); rec.reload(); }} idPrefix="LGT" /></div>}
+            {offset === 0 && shown('channels') && carriers.length > 0 && <ChannelChips league={league} items={carriers} onAir={onAir} />}
+          </>
+        ))}
+        {tab === 'standings' && (
+          <>
+            {bracketOn && league.standings && (
+              <FocusSection focusKey="LG-stview" className="s4-cats" row>
+                {(['table', 'bracket'] as const).map((v) => (
+                  <Focusable key={v} focusKey={`LG-stview-${v}`} className={`chip${stView === v ? ' on' : ''}`} selected={stView === v} onEnter={() => setStView(v)} testId={`stview-${v}`}>{v === 'table' ? 'Standings' : 'Bracket'}</Focusable>
+                ))}
+              </FocusSection>
             )}
-            {shown('headlines') && news.data && news.data.length > 0 && (
-              <section className="lg-block">
-                <h2 className="lg-h">Headlines <Focusable className="chip sm lg-more lg-h-more" onEnter={() => pick('news')}>More news</Focusable></h2>
-                <NewsBlock items={news.data} prefix="LGN" variant="brief" />
-              </section>
-            )}
+            {wantBracket ? (wide.loading && !wide.data ? <SkeletonRows n={4} tall /> : <BracketView rounds={rounds} leagueId={league.id} hide={hide} />)
+              : st.error && !st.data ? <ErrorNote error={st.error} retry={st.reload} /> : st.data ? <StandingsView data={st.data} league={league} favs={favs} toggle={toggle} /> : <SkeletonRows n={6} />}
           </>
         )}
-        {tab === 'scores' && (sb.error && !sb.data ? <ErrorNote error={sb.error} retry={sb.reload} /> : !sb.data ? <SkeletonRows n={6} tall /> : !games.length ? (
-          <p className="empty lg-empty" data-testid="sports-empty">No {league.short} {noun} on {offset === 0 ? 'today' : new Date(`${date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}. Try another day.</p>
-        ) : <>{sections(games)}{st.data && st.data.groups.length > 0 && (
-          <section className="lg-block sx-foot" data-testid="scores-standings">
-            <h2 className="lg-h">Standings <Focusable className="chip sm lg-more lg-h-more" onEnter={() => pick('standings')}>Full table</Focusable></h2>
-            <MiniTable data={st.data} league={league} limit={5} />
-          </section>
-        )}</>)}
-        {tab === 'standings' && (st.error && !st.data ? <ErrorNote error={st.error} retry={st.reload} /> : st.data ? <StandingsView data={st.data} league={league} favs={favs} toggle={toggle} /> : <SkeletonRows n={6} />)}
         {tab === 'leaders' && boards.length > 0 && (
           <div className="s4-lead" data-testid="leaders">
             <FocusSection focusKey="LG-leaders-cats" className="s4-cats" row>
