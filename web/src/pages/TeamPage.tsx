@@ -3,6 +3,7 @@
 // cards by position group) / Stats (every season number as a bar from the league median, from its rank) / News. A tab with no
 // data is not shown. Data: source.getTeamPage (ESPN through the BFF; nothing stored). Results stay hidden while spoilers are off.
 import { NewsPic } from '../components/NewsPic';
+import { imgUrl } from '../components/imgUrl';
 import { useMemo } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
@@ -148,7 +149,7 @@ export function TeamPage() {
     <div className="page team-page sx2" data-testid="team-page" style={heroVars(data.color, data.alt)}>
       <header className="tm-hero" style={heroVars(data.color, data.alt)}>
         <div className="pp-wash" aria-hidden="true" />
-        {data.logo && <img className="tm-ghost" src={data.logo} alt="" aria-hidden="true" decoding="async" />}
+        {imgUrl(data.logo) && <img className="tm-ghost" src={imgUrl(data.logo)} alt="" aria-hidden="true" decoding="async" />}
         <Focusable className="chip sm gp-back" focusKey="TEAM-back" onEnter={() => nav(-1)} testId="team-back">
           <Icon name="back" size={16} /> {league.short}
         </Focusable>

@@ -9,27 +9,32 @@ const GATE_PAGES = ['hub', 'olympics', 'nba-scores', 'nba-standings', 'nba-leade
   // the views the first audit never opened: the hub's Leagues + Watch views, upcoming games (countdown line), a soccer game (charts), the F1 analytics chart
   'hub-watch', 'hub-leagues', 'game-nba-pre', 'game-nfl', 'game-epl', 'game-epl-pre', 'f1-analytics'];
 
-for (const vp of VPS) { // all six: the 14px floor holds on a tablet and a 1920 desktop too (TV floors only where html.layout-tv)
-  test(`no overflow, safe zone, overlap, text below the floor, clipped text or small tap target: ${vp.name}`, async ({ browser }) => {
-    test.setTimeout(400_000);
-    const ctx = await browser.newContext({ viewport: { width: vp.w, height: vp.h }, hasTouch: vp.touch, isMobile: vp.touch, deviceScaleFactor: 1, serviceWorkers: 'block', baseURL: `http://127.0.0.1:${process.env.E2E_PORT ?? 4318}` });
-    const page = await ctx.newPage();
-    await signIn(page);
-    await go(page, '/sports', vp); // classes first: switching the layout class after the page is up is itself a layout shift
-    await setVp(page, vp);
-    const bad: string[] = [];
-    for (const d of pageDefs().filter((x) => GATE_PAGES.includes(x.name))) {
-      await openPage(page, d, vp);
-      const m = await measure(page, vp, d.name);
-      for (const x of m.defects) if (GATED.has(x.kind)) bad.push(`${d.name} ${x.kind}: ${x.detail.slice(0, 300)}`);
-    }
-    await ctx.close();
-    expect(bad, bad.join('\n')).toEqual([]);
-  });
+// the default mock keeps a game in progress by the clock; the quiet day (?mockQuiet=1) is the real-shaped off day: nothing live anywhere, no scripted guide event,
+// upcoming games with broadcasts, networks the guide carries ("Watch · ESPN"), teams without a logo. Both are gated on every viewport.
+const QUIET_PAGES = [...GATE_PAGES, 'nba-news', 'hub-leagues'];
+for (const quiet of [false, true]) {
+  for (const vp of VPS) { // all six: the 14px floor holds on a tablet and a 1920 desktop too (TV floors only where html.layout-tv)
+    test(`no overflow, safe zone, overlap, text below the floor, clipped text or small tap target: ${vp.name}${quiet ? ' (quiet day)' : ''}`, async ({ browser }) => {
+      test.setTimeout(400_000);
+      const ctx = await browser.newContext({ viewport: { width: vp.w, height: vp.h }, hasTouch: vp.touch, isMobile: vp.touch, deviceScaleFactor: 1, serviceWorkers: 'block', baseURL: `http://127.0.0.1:${process.env.E2E_PORT ?? 4318}` });
+      const page = await ctx.newPage();
+      await signIn(page, vp, quiet);
+      await go(page, '/sports', vp); // classes first: switching the layout class after the page is up is itself a layout shift
+      await setVp(page, vp);
+      const bad: string[] = [];
+      for (const d of pageDefs().filter((x) => (quiet ? QUIET_PAGES : GATE_PAGES).includes(x.name))) {
+        await openPage(page, d, vp);
+        const m = await measure(page, vp, d.name);
+        for (const x of m.defects) if (GATED.has(x.kind)) bad.push(`${d.name} ${x.kind}: ${x.detail.slice(0, 300)}`);
+      }
+      await ctx.close();
+      expect(bad, bad.join('\n')).toEqual([]);
+    });
+  }
 }
 
 test('1080p TV: the league header, back button and first tab sit at the 96px gutter; the top bar clears 54px', async ({ page }) => {
-  await signIn(page);
+  await signIn(page, VPS[0]);
   for (const id of ['nba', 'atp', 'pga', 'ufc', 'f1']) {
     await go(page, `/sports/league/${id}`, VPS[0]);
     const x = await page.evaluate(() => {
@@ -47,7 +52,7 @@ test('1080p TV: the league header, back button and first tab sit at the 96px gut
 });
 
 test('a wide results card in a one-column grid does not widen the page', async ({ page }) => {
-  await signIn(page);
+  await signIn(page, VPS[0]);
   await go(page, '/sports/league/atp', VPS[0]);
   const sw = await page.evaluate(async () => {
     const g = document.querySelector('.lg-games') as HTMLElement | null;
@@ -71,7 +76,7 @@ for (const vp of [VPS[4]!, VPS[5]!]) {
   test(`the league header buttons show a word, not only an icon, and fit: ${vp.name}`, async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width: vp.w, height: vp.h }, hasTouch: true, isMobile: true, serviceWorkers: 'block', baseURL: `http://127.0.0.1:${process.env.E2E_PORT ?? 4318}` });
     const page = await ctx.newPage();
-    await signIn(page);
+    await signIn(page, vp);
     await go(page, '/sports/league/nba', vp);
     await setVp(page, vp);
     const tools = await page.evaluate(() => {
@@ -93,23 +98,28 @@ for (const vp of [VPS[4]!, VPS[5]!]) {
 }
 
 test('an empty timeline note (a league with nothing on) sits at the page gutter: 96px on the TV, 16px on a phone', async ({ browser }) => {
-  for (const [vp, want] of [[VPS[0]!, 96], [VPS[4]!, 16]] as const) {
+  for (const [vp, want] of [[VPS[0]!, 96], [VPS[4]!, 16], [VPS[5]!, 16]] as const) {
     const ctx = await browser.newContext({ viewport: { width: vp.w, height: vp.h }, hasTouch: vp.touch, isMobile: vp.touch, serviceWorkers: 'block', baseURL: `http://127.0.0.1:${process.env.E2E_PORT ?? 4318}` });
     const page = await ctx.newPage();
-    await signIn(page);
-    for (const id of ['f1', 'nba']) {
+    await signIn(page, vp, true);
+    let seen = 0; // the quiet day must really have empty notes to check, or the test checks nothing
+    for (const id of ['f1', 'nba', 'atp', 'ufc', 'pga', 'eng.1']) {
       await go(page, `/sports/league/${id}`, vp);
       await setVp(page, vp);
       await page.waitForTimeout(400);
-      const left = await page.evaluate(() => {
-        const p = document.querySelector('[data-testid="tl-empty"]');
-        if (!p) return -1;
+      // EVERY empty note on the page (the league's bled Watch rail, any second one further down), not only the first
+      const lefts = await page.evaluate(() => [...document.querySelectorAll('.tl-empty')].map((p) => {
         const rg = document.createRange(); rg.selectNodeContents(p);
-        return Math.round(rg.getBoundingClientRect().left);
-      });
-      if (left === -1) continue; // this league has something on: no empty note to place
-      expect(left, `${vp.name} ${id}`).toBeGreaterThanOrEqual(want - 1);
+        const r = rg.getBoundingClientRect();
+        return { left: Math.round(r.left), right: Math.round(r.right), vw: document.documentElement.clientWidth };
+      }));
+      seen += lefts.length;
+      for (const [i, l] of lefts.entries()) {
+        expect(l.left, `${vp.name} ${id} note ${i}`).toBeGreaterThanOrEqual(want - 1);
+        expect(l.vw - l.right, `${vp.name} ${id} note ${i} right gap`).toBeGreaterThanOrEqual(want - 1);
+      }
     }
+    expect(seen, `${vp.name}: empty timeline notes found`).toBeGreaterThan(0);
     await ctx.close();
   }
 });

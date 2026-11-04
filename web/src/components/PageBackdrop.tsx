@@ -8,6 +8,7 @@
 // human-cadence case (tvSlowV*) exposed. Now: one opaque quad at rest, two during a crossfade, no filter. If a
 // backdrop can't be read back (a cross-origin image without CORS) the old filtered <img> + scrim is used for it.
 import { useEffect, useState } from 'react';
+import { imgUrl } from './imgUrl';
 import type { ImageRef } from '../../../shared/types';
 import { imageUrl } from '../art/procedural';
 import { Art, sizedUrl } from './art';
@@ -132,7 +133,7 @@ export function PageBackdrop() {
     return () => void subs.delete(f);
   }, []);
   const render = (l: Layer) =>
-    l.soft ? <img className="art pb-soft" src={l.soft} alt="" draggable={false} /> : l.img ? <Art image={l.img} eager w={320} /> : null;
+    imgUrl(l.soft) ? <img className="art pb-soft" src={imgUrl(l.soft)} alt="" draggable={false} /> : l.img ? <Art image={l.img} eager w={320} /> : null;
   const top = layers.top === 'a' ? layers.a : layers.b;
   return (
     <div className={`page-backdrop${top.soft ? ' baked' : ''}`} aria-hidden="true" data-testid="page-backdrop" style={{ '--amb1': glow[0], '--amb2': glow[1], '--amb3': glow[2] } as React.CSSProperties}>

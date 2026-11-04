@@ -5,6 +5,7 @@
 // glass capsules) but dresses it differently: a tinted wash, a motif, the brand's lettering. Registry and art sources:
 // shared/catalog/brands.ts; the artwork itself arrives from GET /api/brands (signed proxy URLs).
 import { useEffect, useMemo, useState } from 'react';
+import { imgUrl } from './imgUrl';
 import { useNavigate } from 'react-router-dom';
 import { brandById, seasonTiles, shelfBrands, type BrandDef, type SeasonTile } from '../../../shared/catalog/brands';
 import type { BrandArt, ImageRef } from '../../../shared/types';
@@ -157,7 +158,7 @@ export function BrandTileView({ brand, art, focusKey }: { brand: BrandDef; art: 
       label={brand.label}
       testId={`brand-tile-${brand.id}`}
     >
-      {art?.backgrounds?.[brand.id] ? <img className="bt-art bt-art-img" src={art.backgrounds[brand.id]} alt="" decoding="async" /> : <BrandScene id={brand.id} className="bt-art" look={brand.look} />}
+      {imgUrl(art?.backgrounds?.[brand.id]) ? <img className="bt-art bt-art-img" src={imgUrl(art?.backgrounds?.[brand.id])} alt="" decoding="async" /> : <BrandScene id={brand.id} className="bt-art" look={brand.look} />}
       <span className="bt-sheen" aria-hidden="true" />
       <BrandMark brand={brand} image={art?.logos[brand.id]} className="bt-mark" />
     </Focusable>

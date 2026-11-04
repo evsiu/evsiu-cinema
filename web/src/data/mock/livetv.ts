@@ -4,6 +4,7 @@
 // network, station or service brand appears.
 import type { LiveChannel, LiveProgram, Recording, RecordingsData, SeriesTimer, Timer } from '../../../../shared/types';
 import { load, save } from '../store';
+import { mockQuiet } from './quiet';
 
 interface ChannelSeed {
   n: string;
@@ -42,6 +43,11 @@ const CHANNELS: ChannelSeed[] = [
   { n: '1014', name: 'Trailhead Outdoors', source: 'streaming', kind: 'sports' },
   { n: '1015', name: 'Porch & Patio', source: 'streaming', kind: 'food' },
   { n: '1016', name: 'Western Trails', source: 'streaming', kind: 'movies' },
+  // the national networks a scoreboard names in its `broadcast` ("ESPN", "TNT", "NBC", "ABC"): a game that one of them carries gets a "Watch · ESPN" / "On · ESPN" button
+  { n: '1101', name: 'ESPN', source: 'streaming', kind: 'sports', hd: true },
+  { n: '1102', name: 'ABC', source: 'streaming', kind: 'sports', hd: true },
+  { n: '1103', name: 'TNT', source: 'streaming', kind: 'sports', hd: true },
+  { n: '1104', name: 'NBC', source: 'streaming', kind: 'sports', hd: true },
 ];
 
 type Show = { t: string; len: number[]; ep?: boolean; sports?: boolean; news?: boolean; kids?: boolean; movie?: boolean };
@@ -111,7 +117,7 @@ export function buildGuide(now: number, from = Math.floor(now / SLOT) * SLOT - 2
 function injectEvents(c: ChannelSeed, programs: LiveProgram[], now: number): LiveProgram[] {
   const at = (h: number) => Math.round((now + h * 3600_000) / SLOT) * SLOT;
   const ev = c.name === 'Racing Live' ? { title: 'Night Race · Harbour Circuit', start: at(-0.5), len: 150, series: 'series-night-race' } : c.name === 'Canyon 12' ? { title: 'Coastal Football League: Harbour City vs Lakeshore', start: at(2), len: 180, series: 'series-coastal-football' } : null;
-  if (!ev) return programs;
+  if (!ev || mockQuiet()) return programs; // a quiet day carries no scripted live event
   const s = ev.start;
   const e = s + ev.len * 60_000;
   const kept = programs

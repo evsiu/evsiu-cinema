@@ -2,6 +2,7 @@
 // pages/leaguePage.tsx (one full page per league), pages/sportsLive.tsx (the hub's hero + ticker) and pages/olympics.tsx.
 // Design (sports4.css): team-tinted cards with big tabular numerals; a card is a fixed-height block so grids stay even.
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { imgUrl } from '../components/imgUrl';
 import { useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { LeadBar } from '../components/LeadBar';
@@ -35,9 +36,9 @@ const readableOn = (hex?: string) => {
 /** a team's mark: its logo, else a badge in the team colour with the abbreviation; an athlete gets the country flag */
 export function Badge({ s, size = 40 }: { s: SportSide; size?: number }) {
   const [bad, setBad] = useState(false);
-  const img = (!bad && (s.logo || s.flag)) || undefined;
+  const img = (!bad && (imgUrl(s.logo) || imgUrl(s.flag))) || undefined;
   if (img)
-    return <img className={`tb${s.flag && !s.logo ? ' flag' : ''}`} src={img} width={size} height={size} alt="" loading="lazy" decoding="async" onError={() => setBad(true)} />;
+    return <img className={`tb${imgUrl(s.flag) && !imgUrl(s.logo) ? ' flag' : ''}`} src={img} width={size} height={size} alt="" loading="lazy" decoding="async" onError={() => setBad(true)} />;
   const initials = (s.short || s.name).replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase();
   return (
     // the letters follow the text floor (sports.css): the badge is a `size` circle that grows into a pill (min-width: max-content) when three letters need more room, never a smaller font

@@ -1,6 +1,7 @@
 // The pieces of a league page (pages/leaguePage.tsx): featured scoreboard, day strip, standings panel, leader cutouts, headlines,
 // channel chips. All of them take plain data and callbacks; none of them fetch. Styles: styles/sports4.css.
 import { NewsPic } from '../components/NewsPic';
+import { imgUrl } from '../components/imgUrl';
 import { memo, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
@@ -150,7 +151,7 @@ export const LeaderBoardPanel = memo(function LeaderBoardPanel({ b, lid, prefix 
         <div className="s4-ld-who">
           <small>#1 · {b.label}</small>
           <b>{top.name}</b>
-          <span>{top.teamLogo ? <img src={top.teamLogo} alt="" width={28} height={28} loading="lazy" /> : null}{top.team ?? ''}</span>
+          <span>{imgUrl(top.teamLogo) ? <img src={imgUrl(top.teamLogo)} alt="" width={28} height={28} loading="lazy" /> : null}{top.team ?? ''}</span>
           <strong className="s4-ld-val">{top.value}</strong>
         </div>
       </Focusable>
@@ -195,7 +196,7 @@ export function NewsBlock({ items, prefix, variant }: { items: SportNewsItem[]; 
   return (
     <FocusSection focusKey={`LG-${prefix}`} className={`s4-news ${variant}`} testId="sports-news">
       <Focusable as="div" focusKey={`${prefix}-0`} className="s4-news-lead" onEnter={() => go(lead)} testId="news-0" label={lead.headline}>
-        <span className="s4-pic">{lead.image ? <img src={lead.image} alt="" loading="lazy" decoding="async" /> : null}</span>
+        <span className="s4-pic">{imgUrl(lead.image) ? <img src={imgUrl(lead.image)} alt="" loading="lazy" decoding="async" /> : null}</span>
         <span className="s4-news-txt">
           <b>{lead.headline}</b>
           {lead.summary && <p>{lead.summary}</p>}

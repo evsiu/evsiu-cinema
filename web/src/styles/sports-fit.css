@@ -164,3 +164,28 @@ html body .sx2 svg text.sm-t:not(.end), html body .sx2 svg text.f1-axis, html bo
 .sx2 .sx-t-head .sx-chip { white-space: normal; max-width: 100%; }
 /* timeline tiles: a long title or subtitle wraps to a second line instead of ending in an ellipsis */
 .sx2 .tl-title, .sx2 .tl-sub { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-overflow: clip; }
+
+/* ---- round 3: shapes the real feeds have and the first mock did not (a network on every game, a "Watch · ESPN" carrier button, a quiet day) ---- */
+/* the sports buttons ("Watch · ESPN", "Game details") were 13.7px on a phone; the phone, tablet and desktop floor is 14px, the base size where it is larger */
+html:not(.layout-tv) .sx2 .btn { font-size: max(14px, 1.05rem); }
+/* the "On · ESPN" pill on a game card: 14px, and on a phone a 44px target (its negative margin keeps the card header as tall as before). Wrap, never an ellipsis */
+html:not(.layout-tv) .sx2 .sg-card.g4 .sg-watch { font-size: max(14px, .85rem); white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.2; }
+html.layout-tv .sx2 .sg-card.g4 .sg-watch { font-size: max(1.4rem, var(--tv-lab)); white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.15; max-width: 70%; padding: .3rem 1rem; }
+/* 44px touch targets by width, not only by pointer type (a narrow window with a mouse, or an emulated phone, has the same fingers) */
+@media (max-width: 760px), (pointer: coarse) {
+  html:not(.layout-tv) .sx2 .sg-card.g4 .sg-watch { min-height: 44px; margin: -.6rem 0; }
+  html:not(.layout-tv) .sx2 :is(.lg-spoil, .seg) { min-height: 44px; }
+}
+/* the live-now "LIVE" pill on the hub's Watch list and the live chip are labels: they take the label floors */
+html:not(.layout-tv) body .sx2 .live-pill { font-size: max(14px, .9rem); }
+html.layout-tv body .sx2 .live-pill { font-size: max(1.4rem, var(--tv-lab)); }
+/* an empty timeline's note (every instance: a league page's bled Watch rail, the F1 and team rails, the hub) holds the page gutter and does not move with the bleed */
+html body .sx2 .tl-empty, html body .sx2 .s4-bleed .tl-empty { box-sizing: border-box; margin-left: 0; margin-right: 0; padding-left: var(--gutter, 16px); padding-right: var(--gutter, 16px); text-align: left; }
+/* TV: what measured 21.7px (1.35rem) or less against the 22px label floor / 28px figure floor. Long text wraps; nothing ends in an ellipsis */
+html.layout-tv body .sx2 :is(.s4-stage-t > b, .sx-t-row > span, .s4-chan-meta > b, .gm-clock, .tl-quiet b, .tl-quiet small, .tl-when b) { font-size: max(1.4rem, var(--tv-lab)); }
+html.layout-tv body .sx2 :is(.s4-stage-item > em, .sx-t-row > em, .gm-mb-v) { font-size: max(1.75rem, var(--tv-dat)); }
+.sx2 :is(.sx-t-row > span, .s4-chan-meta > b) { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.sx2 .tl-quiet { aspect-ratio: auto; min-height: 9rem; }
+/* the hub's live-card titles and the app's toasts (a "ready to watch" notice lands on top of a sports page) at the floors */
+html:not(.layout-tv) body :is(.sx2 .card-title, .toast) { font-size: max(14px, .98rem); }
+html.layout-tv body :is(.sx2 .card-title, .toast) { font-size: max(1.4rem, var(--tv-lab)); }

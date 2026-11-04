@@ -1,6 +1,7 @@
 // Demo data for the Sports hub: deterministic per league + day, every sport family (team match, ranked field, fight card,
 // tennis draw), live / final / upcoming by the clock. Invented clubs and athletes; badges are drawn from the team colour.
 import { fromMoneylines } from '../../../../shared/odds';
+import { mockQuiet } from './quiet';
 import { leagueById, rankingColumns, rankingKind, type RankingKind, type League, leaderDefs, type PlayerPage, type RosterPlayer, standingColumns, type LeagueLeaders, type FieldEntry, type GameState, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type TeamPage } from '../../../../shared/sports';
 
 const hash = (s: string) => {
@@ -27,7 +28,9 @@ const POOLS: Record<string, T[]> = {
   'eng.1': [['Arsenal Gunners', 'ARS', 'ef0107'], ['Chelsea Blues', 'CHE', '034694'], ['Liverpool Reds', 'LIV', 'c8102e'], ['Manchester Sky', 'MCI', '6cabdd'], ['Newcastle Magpies', 'NEW', '241f20'], ['Spurs', 'TOT', '132257'], ['Villa', 'AVL', '670e36'], ['Brighton Seagulls', 'BHA', '0057b8']],
 };
 const teamsFor = (league: string): T[] => POOLS[league] ?? POOLS[league === 'usa.1' || league.endsWith('.1') ? 'eng.1' : ''] ?? GENERIC;
-const side = (t: T, score?: number, record?: string, winner?: boolean): SportSide => ({ name: t[0], short: t[1], color: t[2], teamId: t[1], score: score == null ? undefined : String(score), record, winner });
+/** a crest picture as an inline SVG for most clubs; every third has no logo URL at all (the feed does not always have one), so the badge fallback is exercised too */
+const crest = (t: T) => (hash(t[1]) % 3 === 0 ? undefined : `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><circle cx="20" cy="20" r="19" fill="#${t[2]}"/><path d="M8 24l12-14 12 14z" fill="#fff" opacity=".85"/></svg>`)}`);
+const side = (t: T, score?: number, record?: string, winner?: boolean): SportSide => ({ name: t[0], short: t[1], color: t[2], teamId: t[1], logo: crest(t), score: score == null ? undefined : String(score), record, winner });
 
 const DRIVERS = ['M. Halvorsen', 'C. Ferrante', 'L. Okafor', 'J. Lind', 'S. Moreau', 'A. Tanaka', 'R. Castellan', 'P. Novak', 'E. Duarte', 'T. Whitfield', 'K. Brandt', 'N. Alvarez', 'D. Kessler', 'F. Oyelaran', 'H. Sato', 'B. Lindqvist'];
 const FLAGS = ['usa', 'gbr', 'fra', 'esp', 'ger', 'ita', 'jpn', 'bra', 'aus', 'can', 'mon', 'ned'];
@@ -53,6 +56,8 @@ export function mockScoreboard(leagueId: string, date: string | undefined, now =
   const d = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : today;
   const r = rng(`${l.id}:${d}`);
   const base = new Date(`${d}T17:00:00-05:00`).getTime();
+  // a quiet day (mockQuiet): nothing is in progress today, whatever the clock says; what would be live starts later
+  const quiet = mockQuiet() && d === today;
   const games: SportGame[] = [];
   if (l.kind === 'match') {
     const pool = [...teamsFor(l.id)];
@@ -63,7 +68,8 @@ export function mockScoreboard(leagueId: string, date: string | undefined, now =
     for (let i = 0; i < n; i++) {
       const a = pool.splice(Math.floor(r() * pool.length), 1)[0]!;
       const h = pool.splice(Math.floor(r() * pool.length), 1)[0]!;
-      const start = base + i * 75 * 60_000 + Math.floor(r() * 3) * 900_000;
+      const start0 = base + i * 75 * 60_000 + Math.floor(r() * 3) * 900_000;
+      const start = quiet && stateAt(start0, (DUR[l.sport] ?? 2.5) * 3600_000, now) === 'in' ? Math.round((now + (1.5 + i * 0.5) * 3600_000) / 900_000) * 900_000 : start0;
       const st = d < today ? 'post' : d > today ? 'pre' : stateAt(start, (DUR[l.sport] ?? 2.5) * 3600_000, now);
       const hi = l.sport === 'basketball' ? 112 : l.sport === 'football' ? 27 : l.sport === 'baseball' ? 6 : l.sport === 'hockey' ? 4 : 3;
       const sa = Math.round(r() * hi), sh = Math.round(r() * hi);
@@ -76,7 +82,7 @@ export function mockScoreboard(leagueId: string, date: string | undefined, now =
       });
     }
   } else if (l.kind === 'field') {
-    const st = d < today ? 'post' : d > today ? 'pre' : 'in';
+    const st = d < today ? 'post' : d > today ? 'pre' : quiet ? 'pre' : 'in';
     const names = DRIVERS.map((n, i) => ({ n, f: FLAGS[(i * 5 + hash(l.id)) % FLAGS.length]! }));
     const order = names.sort(() => r() - 0.5);
     const field: FieldEntry[] = order.map((o, i) => ({ pos: i + 1, name: o.n, flag: flagUrl(o.f), value: st === 'pre' ? undefined : l.sport === 'golf' ? (i - 12 < 0 ? String(i - 12) : i === 12 ? 'E' : `+${i - 12}`) : i === 0 ? 'Leader' : `+${(i * 2.3 + r()).toFixed(1)}s` }));
@@ -86,7 +92,7 @@ export function mockScoreboard(leagueId: string, date: string | undefined, now =
     const bouts: SportGame[] = Array.from({ length: l.sport === 'mma' ? 6 : 4 }, (_, i) => {
       const a = names.splice(Math.floor(r() * names.length), 1)[0]!;
       const b = names.splice(Math.floor(r() * names.length), 1)[0]!;
-      const st: GameState = d < today ? 'post' : d > today ? 'pre' : i < 2 ? 'post' : i === 2 ? 'in' : 'pre';
+      const st: GameState = d < today ? 'post' : d > today ? 'pre' : i < 2 ? 'post' : i === 2 && !quiet ? 'in' : 'pre';
       const w = r() > 0.5;
       const mk = (n: string, win: boolean): SportSide => ({ name: n, short: n, flag: flagUrl(FLAGS[hash(n) % FLAGS.length]!), winner: st === 'post' ? win : undefined, record: l.sport === 'mma' ? `${10 + (hash(n) % 14)}-${hash(n) % 4}-0` : undefined, sets: l.sport === 'tennis' && st !== 'pre' ? ['6', '4', st === 'post' ? '7' : '2'] : undefined });
       return { id: `${l.id}-${d}-b${i}`, name: l.sport === 'mma' ? (i === 5 ? 'Main event' : i === 4 ? 'Co-main' : 'Prelim') : "Men's Singles", start: new Date(base + i * 3600_000).toISOString(), state: st, detail: st === 'post' ? (l.sport === 'mma' ? 'KO/TKO · R2' : 'Final') : st === 'in' ? 'Live now' : new Date(base + i * 3600_000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), sides: [mk(a, w), mk(b, !w)] };

@@ -4,6 +4,7 @@
 // cards). Every panel exists only if the data does. Spoiler-free keeps its exact rules: with scores hidden no score, play, box score,
 // win probability, line score or performer line is rendered for a game that has started.
 import { addIntent, hasIntent, matchProgram, removeIntent } from '../app/pendingRec';
+import { imgUrl } from '../components/imgUrl';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
@@ -171,8 +172,8 @@ export function GamePage() {
   return (
     <div className="page game-page sx2" data-testid="game-page">
       <header className="gm-hero" style={{ ['--ca' as string]: `#${ca}`, ['--ch' as string]: `#${ch}`, ['--ca7' as string]: rgba(ca, 0.72), ['--ch7' as string]: rgba(ch, 0.72), ['--ca2' as string]: rgba(ca, 0.2), ['--ch2' as string]: rgba(ch, 0.2) }}>
-        {away.logo && <img className="gm-wm l" src={away.logo} alt="" aria-hidden="true" />}
-        {home.logo && <img className="gm-wm r" src={home.logo} alt="" aria-hidden="true" />}
+        {imgUrl(away.logo) && <img className="gm-wm l" src={imgUrl(away.logo)} alt="" aria-hidden="true" />}
+        {imgUrl(home.logo) && <img className="gm-wm r" src={imgUrl(home.logo)} alt="" aria-hidden="true" />}
         <div className="gm-bar">
           <Focusable className="chip sm gm-back" focusKey="GP-back" onEnter={() => nav(`/sports/league/${encodeURIComponent(league.id)}`)} testId="game-back"><Icon name="back" size={16} /> {league.short}</Focusable>
           <RecordGame g={g} away={away} home={home} />

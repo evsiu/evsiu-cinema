@@ -27,6 +27,7 @@ import {
   type RecordingsData, type RedeemInput, type SeriesTimer, type Timer, type TwoFactorSetup, type TwoFactorStatus, type LiveInfo,
 } from '../../../../shared/types';
 import { MockAdmin, CodedError } from './admin';
+import { mockQuiet } from './quiet';
 import { buildGuide, KIDS_CHANNELS, MockDvr } from './livetv';
 import { linkSportsToGuide, programIndexAt } from '../../../../shared/live/guide';
 import { protectedTitles } from '../../../../shared/protect';
@@ -166,6 +167,7 @@ export class MockSource implements CinemaSource {
   private tmdb: TmdbCatalog | null = null;
 
   constructor() {
+    mockQuiet(); // `?mockQuiet=1|0` is remembered here, before the first sports call (the query is gone after the first navigation)
     // the demo's discovery rows are real titles (Netflix's official Top 10 snapshot); they live in the same catalog so
     // they can be opened, requested and "played" (the mock pipeline) like everything else
     for (const e of REAL.all.values()) if (!this.catalog.has(e.detail.id)) this.catalog.set(e.detail.id, { ...e.detail });

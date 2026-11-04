@@ -3,6 +3,7 @@
 // leak the result while scores are hidden); nothing here decides what to hide.
 // TV WebView (Chromium 85) rules: no aspect-ratio / :has / color-mix / container queries; colours are computed here as rgba().
 import { useEffect, useState } from 'react';
+import { imgUrl } from '../components/imgUrl';
 import { usePortrait } from '../components/portrait';
 import { ago, fmtLine, fmtMoney, isStale, pct as pctText } from '../../../shared/odds';
 import { useNavigate } from 'react-router-dom';
@@ -126,7 +127,7 @@ function Cutout({ p, color, label, sport, leagueId }: { p: Performer; color: str
         <b>{p.short ?? p.name}</b>
         <span className="gm-pf-line">{p.line}</span>
       </div>
-      {shot && !bad ? <img className="gm-pf-img" src={shot} alt="" loading="lazy" decoding="async" onError={() => setBad(true)} /> : <span className="gm-pf-ph" aria-hidden="true">{init}</span>}
+      {imgUrl(shot) && !bad ? <img className="gm-pf-img" src={imgUrl(shot)} alt="" loading="lazy" decoding="async" onError={() => setBad(true)} /> : <span className="gm-pf-ph" aria-hidden="true">{init}</span>}
     </Focusable>
   );
 }

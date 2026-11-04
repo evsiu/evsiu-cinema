@@ -13,14 +13,20 @@ export const VPS: Vp[] = [
   { name: 'small', w: 360, h: 640, tv: false, touch: true, scale: 1 },
 ];
 
-export async function signIn(page: Page) {
+/**
+ * The app decides its own layout (web/src/app/layout.ts): a TV user agent, or `?layout=tv|web` (remembered). The audit takes the SAME path, so it sees real TV
+ * mode (html.layout-tv + kbd + the glass mode the app picks), never a class it pasted on. `quiet` is the mock's real-shaped off day (nothing live anywhere,
+ * no scripted guide event: the empty timeline, F1 between sessions); the default mock keeps a game in progress by the clock.
+ */
+export const entryQuery = (vp?: Vp, quiet = false) => `mockSpeed=6${quiet ? '&mockQuiet=1' : '&mockQuiet=0'}${vp ? `&layout=${vp.tv ? 'tv' : 'web'}` : ''}`;
+export async function signIn(page: Page, vp?: Vp, quiet = false) {
   await page.addInitScript(() => {
     (window as any).__cls = 0;
     try { new PerformanceObserver((l) => { for (const e of l.getEntries() as any[]) if (!e.hadRecentInput) { (window as any).__cls += e.value; const w = window as any; w.__clsSrc = (w.__clsSrc ?? []).concat((e.sources ?? []).map((x: any) => `${x.node?.className ?? x.node?.nodeName}:${Math.round(e.value * 1000) / 1000}@${Math.round(e.startTime)}ms y${Math.round(x.previousRect?.y ?? 0)}>${Math.round(x.currentRect?.y ?? 0)} h${Math.round(x.previousRect?.height ?? 0)}>${Math.round(x.currentRect?.height ?? 0)}`)).slice(0, 6); } }).observe({ type: 'layout-shift', buffered: true } as any); } catch { /* not supported */ }
   });
-  await page.goto('/profiles?mockSpeed=6');
+  await page.goto(`/profiles?${entryQuery(vp, quiet)}`);
   await page.evaluate(() => localStorage.clear());
-  await page.goto('/profiles?mockSpeed=6');
+  await page.goto(`/profiles?${entryQuery(vp, quiet)}`);
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
   // scores shown: spoiler-free hides the numerals, which are the widest things on the page
@@ -29,11 +35,9 @@ export async function signIn(page: Page) {
 }
 export async function setVp(page: Page, vp: Vp) {
   await page.setViewportSize({ width: vp.w, height: vp.h });
-  await page.evaluate((tv) => {
-    const h = document.documentElement;
-    if (tv) { h.classList.add('layout-tv', 'kbd', 'glass-lite'); h.classList.remove('layout-web'); }
-    else { h.classList.remove('layout-tv', 'kbd', 'glass-lite'); h.classList.add('layout-web'); }
-  }, vp.tv);
+  // the layout class comes from the app (UA / ?layout= via signIn(page, vp)); a mismatch is an audit setup bug, not something to paper over with a pasted class
+  const tv = await page.evaluate(() => document.documentElement.classList.contains('layout-tv'));
+  if (tv !== vp.tv) throw new Error(`audit viewport ${vp.name} wants layout-${vp.tv ? 'tv' : 'web'} but the app is in layout-${tv ? 'tv' : 'web'}: pass the viewport to signIn(page, vp)`);
 }
 export async function go(page: Page, url: string, vp?: Vp) {
   await page.evaluate(() => { (window as any).__cls = 0; (window as any).__clsSrc = []; });
@@ -109,7 +113,8 @@ export async function measure(page: Page, vp: Vp, name: string): Promise<Measure
       return true;
     };
     const SAFE_X = 96 * scale, SAFE_Y = 54 * scale;
-    const floorData = tv ? 28 * scale : 14, floorLabel = tv ? 22 * scale : 14;
+    // the floors the CSS promises: 28 / 22px on a 1080p TV, 19 / 15px at a 1280x720 viewport (html.layout-tv --tv-dat / --tv-lab), 14px everywhere else
+    const floorData = tv ? (scale < 1 ? 19 : 28) : 14, floorLabel = tv ? (scale < 1 ? 15 : 22) : 14;
     // overflow
     if (de.scrollWidth > de.clientWidth + 1) add('overflow-x', 'document', `scrollWidth ${de.scrollWidth} > ${de.clientWidth}`);
     if (document.body.scrollWidth > de.clientWidth + 1 && de.scrollWidth <= de.clientWidth + 1) add('overflow-x', 'body', `body scrollWidth ${document.body.scrollWidth}`);
@@ -198,10 +203,10 @@ export async function measure(page: Page, vp: Vp, name: string): Promise<Measure
     for (const t of texts) {
       if (!onScreenX(t)) continue;
       // data = a figure with no letters (a score, a stat, a rank); movement arrows and badges are marks, not data
-      const data = /\d/.test(t.text) && !/[A-Za-z]/.test(t.el.textContent ?? '') && !t.el.closest('small,sub,.st-move,.lg-mini-mv,.f1-move,.sw-badge,.st-hint,.st-rank-sub,.tl-jump');
+      const data = /\d/.test(t.text) && !/[A-Za-z]/.test(t.el.textContent ?? '') && !t.el.closest('small,sub,.sx-chip,.st-move,.lg-mini-mv,.f1-move,.sw-badge,.st-hint,.st-rank-sub,.tl-jump');
       const floor = data ? floorData : floorLabel;
       if (t.el.closest('.st-move,.lg-mini-mv,.sw-badge')) continue; // directional glyphs / count badges: marks with an aria-label, not text
-      if (t.fs < floor - 0.4) low.set(`${cn(t.el)}${data ? ' (data)' : ''}`, Math.round(t.fs * 10) / 10);
+      if (t.fs < floor - 0.1) low.set(`${cn(t.el)}${data ? ' (data)' : ''}`, Math.round(t.fs * 10) / 10);
     }
     if (low.size) add('text-floor', tv ? `${Math.round(floorLabel)}/${Math.round(floorData)}px` : '14px', [...low.entries()].slice(0, 40).map(([k, v]) => `${k}=${v}`).join(' | '));
     // overlapping text boxes (siblings, not ancestors) — vertical or horizontal intersection of at least 3px each way
@@ -304,8 +309,11 @@ export async function measure(page: Page, vp: Vp, name: string): Promise<Measure
     document.querySelectorAll('img').forEach((im) => {
       if (im.closest('[hidden]') || getComputedStyle(im).display === 'none') return;
       const raw = im.getAttribute('src');
-      // src="" is always a defect; no src attribute at all is what a lazy <Art> tile holds until it scrolls near (art-loading), which is by design
-      if (raw === null ? !im.classList.contains('art') : raw.trim() === '') { badImg.add(`${cn(im)} ${raw === null ? 'no' : 'empty'} src`); return; }
+      // src="" (or only blanks) is always a defect, and so is an <img> with no src attribute: a team or network logo with no URL must draw its badge, not an <img>.
+      // The one exception is a lazy <Art> tile that has not scrolled near yet (art-loading); an <Art> in or next to the viewport after the page settled has no excuse.
+      const r = im.getBoundingClientRect();
+      const nearView = r.bottom > -vh && r.top < vh * 2 && r.right > -vw && r.left < vw * 2;
+      if (raw === null ? !im.classList.contains('art') || nearView : raw.trim() === '') { badImg.add(`${cn(im)} ${raw === null ? 'no' : 'empty'} src${im.parentElement ? ` in ${cn(im.parentElement)}` : ''}`); return; }
       if (raw === null) return;
       if (/[?&]templateId=/i.test(raw)) { badImg.add(`${cn(im)} template placeholder ${raw.slice(-40)}`); return; }
       if (im.complete && im.naturalWidth === 0 && new URL(raw, location.href).origin === location.origin) badImg.add(`${cn(im)} broken ${raw.slice(0, 50)}`);
