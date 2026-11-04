@@ -306,6 +306,13 @@ export default function SettingsPage() {
           </a>
           . Nothing is stored on the server except small ids.
         </p>
+        <p className="small muted" data-testid="weather-credits">
+          Weather data by{' '}
+          <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">
+            Open-Meteo.com
+          </a>{' '}
+          (CC BY 4.0). Weather artwork shapes from Meteocons by Bas Milius, MIT licence, copyright (c) Bas Milius.
+        </p>
       </section>
       <section className="settings-section mono muted">
         <p>
@@ -315,7 +322,7 @@ export default function SettingsPage() {
         <p>
           Device: {caps.cls} · {caps.hdr.dv ? 'Dolby Vision' : caps.hdr.hdr10 ? 'HDR10' : 'SDR'}
           {caps.hdr.hdr10plus ? ' · HDR10+' : ''} · audio {caps.passthrough ? 'passthrough' : 'decoded'}
-          {caps.networkCapMbps ? ` · Ethernet cap ${caps.networkCapMbps} Mbps` : ''} · glass {document.documentElement.dataset.glass ?? 'full'}
+          {caps.networkCapMbps ? ` · Ethernet cap ${caps.networkCapMbps} Mbps` : ''} · glass {document.documentElement.dataset.glass ?? 'full'} · effects {document.documentElement.dataset.fx ?? 'full'}
         </p>
         <p>Build {__BUILD_TIME__}</p>
       </section>

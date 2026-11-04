@@ -1,0 +1,76 @@
+/* wx-scene.css - cartoon weather backdrop. Animates transform and opacity only (compositor friendly).
+   Shapes: Meteocons by Bas Milius (MIT). See THIRD-PARTY notice in wx-scene.js. */
+.wx{position:absolute;left:0;top:0;width:100%;height:100%;overflow:hidden;--u:1px;pointer-events:none;--scr:linear-gradient(90deg,rgba(6,10,22,.4),rgba(6,10,22,0) 55%),linear-gradient(0deg,rgba(6,10,22,.26),rgba(6,10,22,0) 45%);background:var(--scr),var(--sky,#243a5e)}
+.wx *{box-sizing:border-box}
+.wx-noscrim{--scr:linear-gradient(transparent,transparent)}
+.wx-p{position:absolute;left:calc(var(--x)*1% - var(--s)*var(--u)/2);top:calc(var(--y)*1% - var(--s)*var(--u)*var(--h,1)/2);width:calc(var(--s)*var(--u));height:calc(var(--s)*var(--u)*var(--h,1));opacity:var(--o,1)}
+.wxs{display:block;background-repeat:no-repeat;background-size:100% 100%}.wx-p>.wxs,.wx-rays>.wxs{width:100%;height:100%}
+/* sky per condition and day/night */
+.wx-k-clear-d{--sky:linear-gradient(180deg,#2f7fd6 0%,#6fb4ee 62%,#a8d8f7 100%)}
+.wx-k-clear-n{--sky:linear-gradient(180deg,#0b1636 0%,#1b2c63 60%,#33468a 100%)}
+.wx-k-partly-d{--sky:linear-gradient(180deg,#3d86d3 0%,#7db9ea 65%,#b4dbf5 100%)}
+.wx-k-partly-n{--sky:linear-gradient(180deg,#0e1a3f 0%,#233671 62%,#3a4d8d 100%)}
+.wx-k-cloudy-d{--sky:linear-gradient(180deg,#5d7694 0%,#8ca1ba 60%,#b3c3d4 100%)}
+.wx-k-cloudy-n{--sky:linear-gradient(180deg,#141c36 0%,#26335a 60%,#3b4a74 100%)}
+.wx-k-rain-d{--sky:linear-gradient(180deg,#34445e 0%,#5a6e8b 60%,#7a8ea8 100%)}
+.wx-k-rain-n{--sky:linear-gradient(180deg,#0e1526 0%,#1d2a47 60%,#2d3d62 100%)}
+.wx-k-storm-d{--sky:linear-gradient(180deg,#232a40 0%,#3c4560 60%,#565f7c 100%)}
+.wx-k-storm-n{--sky:linear-gradient(180deg,#080b18 0%,#161b36 60%,#262c52 100%)}
+.wx-k-snow-d{--sky:linear-gradient(180deg,#6f87aa 0%,#a5b9d3 60%,#d2deec 100%)}
+.wx-k-snow-n{--sky:linear-gradient(180deg,#16213f 0%,#2c3e6c 60%,#4a6194 100%)}
+.wx-k-fog-d{--sky:linear-gradient(180deg,#7f90a3 0%,#a6b3c1 60%,#c8d1da 100%)}
+.wx-k-fog-n{--sky:linear-gradient(180deg,#1c2536 0%,#323f55 60%,#4b596f 100%)}
+/* sprites (background images are injected by wx-scene.js as .wxs-NAME) */
+.wx-sun .wx-glow{position:absolute;left:-60%;top:-60%;width:220%;height:220%;border-radius:50%;background:radial-gradient(circle,rgba(255,214,102,.55) 0%,rgba(255,200,80,.18) 38%,rgba(255,200,80,0) 68%)}
+.wx-sun .wx-rays{position:absolute;left:0;top:0;width:100%;height:100%}
+.wx-sun .wx-core{position:absolute;left:30.5%;top:30.5%;width:39%;height:39%;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffe98a 0%,#ffc531 55%,#f7a113 100%);box-shadow:inset 0 -2px 0 rgba(224,130,0,.35)}
+.wx-moonglow{position:absolute;left:-45%;top:-45%;width:190%;height:190%;border-radius:50%;background:radial-gradient(circle,rgba(170,205,255,.35) 0%,rgba(170,205,255,0) 66%)}
+.wx-bolt-glow{position:absolute;left:-90%;top:-60%;width:280%;height:220%;border-radius:50%;background:radial-gradient(circle,rgba(255,225,120,.55) 0%,rgba(255,225,120,0) 65%)}
+.wx-flash{position:absolute;left:0;top:0;width:100%;height:100%;background:#d9e4ff;opacity:0}
+.wx-lane{position:absolute;left:calc(var(--x)*1% - var(--s)*var(--u)/2);top:0;width:calc(var(--s)*var(--u));height:100%}.wx-lane>.wxs{width:100%;height:calc(var(--s)*var(--u)*var(--h,1));opacity:var(--o,1)}.wx-drop>.wxs{transform:rotate(14deg)}
+.wx-sp{position:absolute;left:calc(var(--x)*1% + var(--sl,0)*var(--u) - var(--s)*var(--u)/2);top:calc(var(--y)*1%);width:calc(var(--s)*var(--u));height:calc(var(--s)*var(--u)*.3);border-radius:50%;border:calc(var(--u)*.35 + .5px) solid rgba(200,230,255,.85);opacity:0}
+.wx-puddle{position:absolute;left:-5%;top:88%;width:110%;height:16%;background:linear-gradient(180deg,rgba(150,190,240,.0),rgba(150,190,240,.22) 40%,rgba(150,190,240,.34));}
+.wx-hill{position:absolute;left:calc(var(--x)*1% - var(--w)*.5%);top:calc(var(--y)*1%);width:calc(var(--w)*1%);height:calc(var(--hh)*var(--u));border-radius:50%;background:var(--c,#eef5ff)}
+.wx-fog{position:absolute;left:calc(var(--x)*1%);top:calc(var(--y)*1% - var(--s)*var(--u)/2);width:calc(var(--w)*1%);height:calc(var(--s)*var(--u));border-radius:50%;background:radial-gradient(ellipse at 50% 50%,rgba(240,245,250,var(--o,.5)) 0%,rgba(240,245,250,calc(var(--o,.5)*.55)) 45%,rgba(240,245,250,0) 70%)}
+.wx-k-fog-n .wx-fog{background:radial-gradient(ellipse at 50% 50%,rgba(150,166,200,var(--o,.4)) 0%,rgba(150,166,200,calc(var(--o,.4)*.55)) 45%,rgba(150,166,200,0) 70%)}
+/* motion */
+.wx-c{animation:wx-drift var(--t) ease-in-out var(--d) infinite alternate}
+.wx-bob{animation:wx-bob var(--bt,5s) ease-in-out var(--bd,0s) infinite alternate}
+.wx-spin{animation:wx-spin 70s linear infinite}
+.wx-breathe{animation:wx-breathe 5s ease-in-out var(--d,0s) infinite alternate}
+.wx-sway{animation:wx-sway 5s ease-in-out infinite alternate}
+.wx-tw{animation:wx-tw var(--t) ease-in-out var(--d) infinite alternate}
+.wx-drop{animation:wx-fall var(--t) cubic-bezier(.45,0,.85,.55) var(--d) infinite}
+.wx-sp{animation:wx-splash var(--t) linear var(--d) infinite}
+.wx-sf{animation:wx-sfall var(--t) linear var(--d) infinite}
+.wx-sw{animation:wx-swing var(--st) cubic-bezier(.35,1.45,.6,1) var(--sd) infinite alternate}
+.wx-fog{animation:wx-fogd var(--t) ease-in-out var(--d) infinite alternate}
+.wx-bolt{animation:wx-bolt var(--t) linear var(--d) infinite}
+.wx-flash{animation:wx-flash var(--t) linear var(--d) infinite}
+@keyframes wx-drift{from{transform:translate3d(-8%,-5%,0)}to{transform:translate3d(8%,5%,0)}}
+@keyframes wx-bob{from{transform:translate3d(0,-4%,0)}to{transform:translate3d(0,4%,0)}}
+@keyframes wx-spin{to{transform:rotate(360deg)}}
+@keyframes wx-breathe{from{transform:scale(1)}to{transform:scale(1.06)}}
+@keyframes wx-sway{from{transform:rotate(-6deg)}to{transform:rotate(6deg)}}
+@keyframes wx-tw{from{opacity:.18;transform:scale(.65)}to{opacity:1;transform:scale(1.1)}}
+@keyframes wx-fall{0%{opacity:0;transform:translate3d(0,24%,0)}6%{opacity:1}86%{opacity:1;transform:translate3d(-110%,84%,0)}88%,100%{opacity:0;transform:translate3d(-110%,84%,0)}}
+@keyframes wx-splash{0%,86%{opacity:0;transform:scale(.2)}88%{opacity:.9;transform:scale(.4)}100%{opacity:0;transform:scale(1.5,1.25)}}
+@keyframes wx-sfall{0%{opacity:0;transform:translate3d(0,-8%,0)}8%{opacity:1}92%{opacity:1}100%{opacity:0;transform:translate3d(0,96%,0)}}
+@keyframes wx-swing{from{transform:translate3d(-70%,0,0) rotate(-24deg)}to{transform:translate3d(70%,0,0) rotate(24deg)}}
+@keyframes wx-fogd{from{opacity:.55;transform:translate3d(-9%,0,0)}to{opacity:1;transform:translate3d(9%,0,0)}}
+@keyframes wx-bolt{0%,58%,100%{opacity:0}60%{opacity:1}63%{opacity:.15}66%{opacity:1}74%{opacity:.85}82%{opacity:0}}
+@keyframes wx-flash{0%,58%,100%{opacity:0}60%{opacity:.26}63%{opacity:.04}66%{opacity:.22}74%{opacity:.08}82%{opacity:0}}
+/* tiers */
+.wx-lite .wx-bob,.wx-lite .wx-breathe,.wx-lite .wx-sway,.wx-lite .wx-flash,.wx-lite .wx-sp{animation:none}
+.wx-lite .wx-sp,.wx-lite .wx-flash{display:none}
+.wx-still *{animation-play-state:paused!important}
+.wx-still .wx-bolt{animation:none;opacity:.95}
+.wx-still .wx-flash,.wx-still .wx-sp{display:none}
+@media (prefers-reduced-motion:reduce){.wx:not(.wx-force) *{animation-play-state:paused!important}.wx:not(.wx-force) .wx-bolt{animation:none;opacity:.95}.wx:not(.wx-force) .wx-flash{display:none}}
+
+/* Effects Off: the global kill-switch (fx.css) would end every loop at its last frame; the scene instead holds a frozen mid-cycle frame (negative delays) */
+html[data-fx="off"] .wx *{animation-duration:var(--t,40s)!important;animation-delay:var(--d,0s)!important;animation-iteration-count:infinite!important}
+html[data-fx="off"] .wx-still *{animation-play-state:paused!important}
+.wx-host{position:absolute;left:0;top:0;width:100%;height:100%;overflow:hidden;border-radius:inherit;pointer-events:none}
+.wxl{position:absolute;left:0;top:0;width:100%;height:100%;opacity:0;transition:opacity 700ms ease}
+.wxl.in{opacity:1}

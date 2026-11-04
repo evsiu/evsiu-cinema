@@ -1,0 +1,10 @@
+/* venue weather card (components/weather/VenueWeather.tsx). The sky is the scene; the text sits on its left scrim. */
+.vw { position: relative; display: flex; align-items: flex-end; min-height: 9.5rem; margin: 0 0 1rem; border-radius: 22px; overflow: hidden; background: #243a5e; box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); }
+.vw-sky { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.vw-text { position: relative; z-index: 1; display: grid; gap: .15rem; padding: 1rem 1.3rem; color: #fff; text-shadow: 0 1px 6px rgba(0,0,0,.45); }
+.vw-label { font-size: 1.6rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; }
+.vw-line { font-size: 1.05rem; opacity: .92; font-variant-numeric: tabular-nums; }
+.vw-credit { font-size: .85rem; color: rgba(255,255,255,.85); text-decoration: underline; text-underline-offset: 2px; margin-top: .35rem; }
+html.layout-tv .vw { min-height: 12rem; }
+html.layout-tv .vw-label { font-size: 2.4rem; }
+html.layout-tv .vw-line, html.layout-tv .vw-credit { font-size: 1.375rem; }
