@@ -12,9 +12,8 @@ import com.evsiu.cinema.core.TapTracker
 
 /**
  * The transport's progress line, drawn like the web player's: a thin well, buffered in a lighter line, played in ink,
- * and the D-pad cursor: while the bar has focus a "circle in circle" thumb (inner bright dot, dark gap, outer bright ring)
- * sits on the playhead, growing in when focus arrives; while scrubbing it follows the pending target (inner dot in the
- * seal colour) and the played part follows it. Times are in milliseconds.
+ * and the D-pad cursor: while the bar has focus a single glass pill (a slim lit capsule, thin dark edge) stands on the
+ * playhead, growing in when focus arrives; while scrubbing it follows the pending target and the played part follows it. Times are in milliseconds.
  */
 class ScrubBar @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
     var durationMs: Long = 0
@@ -51,14 +50,8 @@ class ScrubBar @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     private val well = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.glass_line_a) and 0x40FFFFFF }
     private val buffered = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.ink2) and 0x80FFFFFF.toInt() }
     private val played = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.ink) }
-    private val target = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.seal) }
     private val thumbGap = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.cursor_gap) }
-    private val thumbRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = context.getColor(R.color.ink)
-        style = Paint.Style.STROKE
-        strokeWidth = 3 * dp
-    }
-    private val thumbDot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.ink) }
+    private val thumbPill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.ink) }
     private val r = RectF()
 
     /** 0 → 1 while the thumb grows in after the bar takes focus (and 1 → 0 when it leaves) */
@@ -143,14 +136,17 @@ class ScrubBar @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
             }
         }
         if (grow > 0f || s != null) {
-            // the cursor: always drawn while the bar is focused (grow reaches 1 within 140 ms); 12 dp outer radius, 14 while scrubbing
+            // the cursor: ONE glass pill standing on the line (no ring, no dot, no accent colour); it grows in on focus
+            // and a little more while scrubbing. Opaque fills only (TV GPUs).
             val tx = x(s ?: positionMs)
             val t = if (s != null) 1f else grow
-            val outer = (if (s != null) 14 else 12) * dp * (0.55f + 0.45f * t)
-            canvas.drawCircle(tx, cy, outer, thumbGap)
-            canvas.drawCircle(tx, cy, outer - thumbRing.strokeWidth / 2, thumbRing)
-            thumbDot.color = if (s != null) target.color else context.getColor(R.color.ink)
-            canvas.drawCircle(tx, cy, outer * 0.42f, thumbDot)
+            val k = (0.6f + 0.4f * t) * (if (s != null) 1.12f else 1f)
+            val halfW = 4.5f * dp * k
+            val halfH = 16f * dp * k
+            r.set(tx - halfW - dp, cy - halfH - dp, tx + halfW + dp, cy + halfH + dp)
+            canvas.drawRoundRect(r, halfW + dp, halfW + dp, thumbGap)
+            r.set(tx - halfW, cy - halfH, tx + halfW, cy + halfH)
+            canvas.drawRoundRect(r, halfW, halfW, thumbPill)
         }
     }
 }

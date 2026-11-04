@@ -66,6 +66,15 @@ describe('player focus CSS (lit glass capsule; only the scrub head keeps ring + 
     expect(rules.some((r) => r.file === 'player-glass.css' && /\.vp-head::before$/.test(r.selector) && r.decls.has('position'))).toBe(true);
   });
 
+  it('TV layouts: the scrub head is one slim pill (taller than wide), no inner dot, no accent colour', () => {
+    const tvHead = rules.filter((r) => r.file === 'player-glass.css' && /^html\.layout-tv \.vp \.vp-head$/.test(r.selector)).pop();
+    expect(tvHead).toBeTruthy();
+    expect(parseFloat(tvHead!.decls.get('height')!.value)).toBeGreaterThan(parseFloat(tvHead!.decls.get('width')!.value));
+    expect(tvHead!.decls.get('border-radius')!.value).toMatch(/\dpx/);
+    const dot = rules.filter((r) => r.file === 'player-glass.css' && /layout-tv.*\.vp-head::before$/.test(r.selector));
+    expect(dot.some((r) => r.decls.get('display')?.value === 'none')).toBe(true);
+  });
+
   it('no other stylesheet styles the focus state of these controls (old cream-pill rules are gone)', () => {
     const stray = rules.filter((r) => r.file !== 'player-glass.css' && !r.selector.includes('::') && CONTROLS.some((c) => r.selector.includes(`.${c}`)) && /\.is-focused|\.focused/.test(r.selector) && /\.vp-(btn|strip-tab|skip|opt|cast-item|scrubber)(\.is-focused|\.focused)/.test(r.selector) && [...r.decls.keys()].some((p) => /^(background|background-color|box-shadow|color|transform|outline)$/.test(p)));
     expect(stray.map((r) => `${r.file}: ${r.selector}`)).toEqual([]);
@@ -129,10 +138,13 @@ describe('native Fire TV / Android TV focus (clients/android-tv)', () => {
     }
     expect(readFileSync(res + 'values/themes.xml', 'utf8')).toMatch(/Evsiu\.IconButton[\s\S]*?@drawable\/icon_button/);
   });
-  it('the scrub bar keeps its ring + dot thumb whenever it has focus', () => {
+  it('the scrub bar thumb is ONE glass pill (no ring, no dot, no accent colour) whenever it has focus', () => {
     const k = readFileSync('clients/android-tv/app/src/main/java/com/evsiu/cinema/tv/ScrubBar.kt', 'utf8');
-    expect(k).toContain('thumbRing');
-    expect(k).toContain('thumbDot');
+    expect(k).toContain('thumbPill');
+    expect(k).not.toContain('thumbRing');
+    expect(k).not.toContain('thumbDot');
+    expect(k).not.toContain('drawCircle');
+    expect(k).not.toContain('R.color.seal');
     expect(k).toMatch(/grow > 0f \|\| s != null/);
   });
 });

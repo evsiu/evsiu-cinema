@@ -172,3 +172,26 @@ html.glass-lite.kbd .vp .vp-cast-item.focusable.is-focused {
 html.layout-tv .vp .vp-trick-time { font-size: 1.25rem; padding: 0.22rem 1rem; }
 html.layout-tv .vp .vp-trick-time,
 html.glass-lite .vp .vp-trick-time { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(14, 15, 20, 0.84); }
+
+/* ---- Fire TV / TV layouts: the scrub head is ONE glass pill, not a ring around a dot (the circle-in-circle look is gone on TV).
+   A slim lit capsule standing on the track; it grows a little and brightens when the scrubber has focus. Opaque fills and
+   hairline edges only (no backdrop-filter, no accent colour). Last word on .vp-head for html.layout-tv. ---- */
+html.layout-tv .vp .vp-head {
+  width: 9px;
+  height: 32px;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #ffffff 0%, #d9e4f2 100%);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5), inset 0 -2px 3px rgba(110, 175, 255, 0.35);
+}
+html.layout-tv .vp .vp-head::before { display: none; }
+html.layout-tv.kbd .vp .vp-scrubber.focusable.is-focused .vp-head,
+html.layout-tv .vp .vp-track:active .vp-head {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1.25, 1.18);
+  background: #ffffff;
+  border: 1px solid #ffffff;
+  box-shadow: 0 0 0 3px var(--pg-halo), 0 3px 10px rgba(0, 0, 0, 0.55);
+}
+html.layout-tv.kbd .vp .vp-scrubber.focusable.is-focused .vp-head::before,
+html.layout-tv .vp .vp-track:active .vp-head::before { display: none; }

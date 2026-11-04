@@ -49,14 +49,12 @@ for (const lite of [false, true]) {
     await reach(page, 'scrubber');
     const head = await style(page, '[data-testid="scrubber"] .vp-head', ['opacity', 'transform', 'boxShadow', 'borderTopWidth', 'borderRadius', 'backdropFilter']);
     expect(head.opacity).toBe('1');
-    expect(parseFloat(head.borderTopWidth!)).toBeGreaterThanOrEqual(3);
     expect(layerCount(head.boxShadow!)).toBeGreaterThanOrEqual(2);
     expect(head.backdropFilter).toBe('none');
-    const m = /matrix\(([\d.]+), 0, 0, ([\d.]+)/.exec(head.transform!);
-    expect(Number(m![1])).toBeCloseTo(Number(m![2]), 2); // a circle, not an oval: the track is not scaled
-    const dot = await page.evaluate(() => { const r = getComputedStyle(document.querySelector('[data-testid="scrubber"] .vp-head')!, '::before'); return { w: r.width, h: r.height, pos: r.position }; });
-    expect(dot.pos).toBe('absolute');
-    expect(parseFloat(dot.w)).toBeGreaterThan(6);
+    // TV: ONE slim glass pill (no ring around a dot): taller than wide, no inner dot
+    const box = await page.evaluate(() => { const e = document.querySelector('[data-testid="scrubber"] .vp-head') as HTMLElement; const c = getComputedStyle(e); return { w: parseFloat(c.width), h: parseFloat(c.height), dot: getComputedStyle(e, '::before').display }; });
+    expect(box.h).toBeGreaterThan(box.w * 2);
+    expect(box.dot).toBe('none');
     await page.screenshot({ path: `test-results/shots/cursor-${tag}-scrubber.png` });
     await reach(page, 'vp-playpause');
     const play = await style(page, '[data-testid="vp-playpause"]', ['boxShadow', 'backgroundImage', 'transform', 'backdropFilter', 'borderRadius']);
