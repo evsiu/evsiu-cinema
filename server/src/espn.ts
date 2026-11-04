@@ -412,7 +412,7 @@ export class EspnSports {
   }
   async game(leagueId: string, id: string): Promise<GameDetail> {
     const l = leagueById(leagueId);
-    if (!l || !/^\d{3,14}$/.test(id)) throw new Error('unknown game');
+    if (!l || !/^[A-Za-z0-9-]{3,24}$/.test(id)) throw new Error('unknown game');
     return this.cache.get(`sports:game:${l.id}:${id}`, 30_000, async () => normalizeSummary(await this.json(`${SITE}/sports/${l.sport}/${l.slug}/summary?event=${id}`), l));
   }
   async team(leagueId: string, id: string): Promise<TeamPage> {

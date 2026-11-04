@@ -562,7 +562,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   });
   app.get<{ Querystring: { league?: string; id?: string; odds?: string; prob?: string } }>(API.sportsGame, async (req) => {
     const l = String(req.query.league ?? '');
-    if (!leagueById(l) || !/^\d{3,14}$/.test(String(req.query.id ?? ''))) throw new HttpError(400, 'Unknown game');
+    if (!leagueById(l) || !/^[A-Za-z0-9-]{3,24}$/.test(String(req.query.id ?? ''))) throw new HttpError(400, 'Unknown game');
     if (!sportsOk(req)) throw new HttpError(403, 'Not available on this profile');
     return espn.game(l, String(req.query.id)).then((d) => gateMarket(px(l, d), { odds: req.query.odds === '1', prob: req.query.prob === '1' })).catch(() => { throw new HttpError(502, 'This game is unavailable right now'); });
   });
