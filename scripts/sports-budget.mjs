@@ -5,7 +5,7 @@ import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 const dir = new URL('../dist/web/assets/', import.meta.url).pathname;
 const LIMITS = { // gz KB
-  GamePage: 16, leaguePage: 7, EventPage: 4, F1Page: 7, olympics: 5, PlayerPage: 7, TeamPage: 7, sportsHub: 11, sportsLive: 8,
+  GamePage: 16, WeatherBackdrop: 12, leaguePage: 7, EventPage: 4, F1Page: 7, olympics: 5, PlayerPage: 7, TeamPage: 7, sportsHub: 11, sportsLive: 8,
 };
 const kb = (n) => n / 1024;
 let bad = 0;
