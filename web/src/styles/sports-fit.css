@@ -162,3 +162,5 @@ html body .sx2 svg text.sm-t:not(.end), html body .sx2 svg text.f1-axis, html bo
 /* ticker tile header: the league mark and a long state chip ("Starts in 3 h 49 min") share the tile; the chip drops under the mark instead of running past the tile's edge */
 .sx2 .sx-t-head { flex-wrap: wrap; gap: .3rem .5rem; justify-content: flex-start; }
 .sx2 .sx-t-head .sx-chip { white-space: normal; max-width: 100%; }
+/* timeline tiles: a long title or subtitle wraps to a second line instead of ending in an ellipsis */
+.sx2 .tl-title, .sx2 .tl-sub { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-overflow: clip; }

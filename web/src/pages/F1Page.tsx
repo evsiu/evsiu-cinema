@@ -42,7 +42,7 @@ function PointsRace({ s, sel, onSel }: { s: F1Season; sel: string | null; onSel:
   // end-of-line labels: pushed apart so a tight pack stays readable; a team's second driver gets a thinner, lighter line
   const ly = new Map<string, number>();
   [...top].sort((a, b) => y(a.points) - y(b.points)).reduce((prev, d) => {
-    const v = Math.max(y(d.points), prev + 1.1 * fp * u);
+    const v = Math.max(y(d.points), prev + 1.4 * fp * u);
     ly.set(d.id, v);
     return v;
   }, -99);
