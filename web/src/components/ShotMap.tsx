@@ -4,9 +4,11 @@
 import { useState } from 'react';
 import type { ShotMapData, ShotPoint, SportSide } from '../../../shared/sports';
 import { Focusable, FocusSection } from '../nav/spatial';
+import { useSvgUnit } from './useSvgUnit';
 import { Court, Diamond, Rink, venueDot, venuePos, venueViewBox } from './venueSurfaces';
 
 export function ShotMap({ data, away, home }: { data: ShotMapData; away: SportSide; home: SportSide }) {
+  const svg = useSvgUnit<SVGSVGElement>();
   const [who, setWho] = useState<'both' | 'away' | 'home'>('both');
   const [only, setOnly] = useState<'all' | 'made' | 'miss'>('all');
   const hockey = data.kind === 'hockey';
@@ -29,7 +31,7 @@ export function ShotMap({ data, away, home }: { data: ShotMapData; away: SportSi
           <Focusable key={id} className={`chip sm${only === id ? ' on' : ''}`} selected={only === id} onEnter={() => setOnly(id)} testId={`shots-only-${id}`}>{label}</Focusable>
         ))}
       </FocusSection>
-      <svg className={`shot-svg ${data.kind}`} viewBox={view} role="img" aria-label={`${ball ? 'Field' : hockey ? 'Rink' : 'Half court'} with ${shown.length} shots`} preserveAspectRatio="xMidYMid meet">
+      <svg ref={svg.ref} className={`shot-svg ${data.kind}`} viewBox={view} role="img" aria-label={`${ball ? 'Field' : hockey ? 'Rink' : 'Half court'} with ${shown.length} shots`} preserveAspectRatio="xMidYMid meet">
         {ball ? <Diamond /> : hockey ? <Rink /> : <Court />}
         {shown.map((p) => {
           const { x, y } = pos(p);

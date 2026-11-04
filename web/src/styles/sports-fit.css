@@ -129,3 +129,33 @@ html.layout-tv body .sx2 :is(.f1-name, .f1-slot > span) { font-size: max(1.4rem,
 /* a table of a name and three or four figures (rankings) keeps its figures near the names on a wide screen */
 @media (min-width: 1101px) { .sx2 .st-cols.few { max-width: 66rem; } }
 @media (max-width: 380px) { html .f1p .f1-row { grid-template-columns: 1.6rem minmax(0, 1fr) 5.6rem 2.4rem; } .f1p .f1-row .f1-name { white-space: normal; } }
+
+/* ---- floors, round 2 (the audit now measures aria-hidden text, the hub's Leagues view, upcoming-game pages and the empty timeline) ---- */
+/* standings rows, ticker tiles and mini tables print the team's name or code right beside its badge, so a fallback badge there is a colour dot (no duplicate letters) */
+.sx2 :is(.st-team, .sx-t-row, .lg-mini-row, .gx-t, .bk-side, .gm-ls-team) .tb-fallback { font-size: 0 !important; padding: 0; min-width: 0; }
+@media (max-width: 760px) { .sx2 .st-team .tb-fallback { display: none; } }
+html:not(.layout-tv) body .sx2 :is(.tl-mark span, .sx-kicker, .sx-chip, .sx-t-head > b, .sx-t-head .sx-chip, .sx-meta, .ld-name, .ld-fav, .ld-live, .ld-short, .st-abbr, .sm-fb-q, .sm-fb-y, .sm-fb-res, .gm-clockline) { font-size: max(14px, .9rem); }
+html.layout-tv body .sx2 :is(.tl-mark span, .sx-kicker, .sx-chip, .sx-t-head > b, .sx-t-head .sx-chip, .sx-meta, .ld-name, .ld-fav, .ld-live, .gm-clockline, .sm-fb-q, .sm-fb-y, .sm-fb-res) { font-size: max(1.4rem, var(--tv-lab)); }
+html.layout-tv body .sx2 :is(.f1-ring > b) { font-size: max(1.75rem, var(--tv-dat)); }
+/* the time rail's vertical captions (Recorded / Live / Coming up) take the width a 14px line needs */
+.sx2 .tl-mark span { letter-spacing: .1em; }
+/* an empty timeline's note sits at the page gutter wherever the rail bleeds to the edge (.s4-bleed cancels the gutter, so the note puts it back) */
+.sx2 .tl-empty { padding-left: var(--gutter, 16px); padding-right: var(--gutter, 16px); box-sizing: border-box; }
+
+/* ---- chart text: <svg> text is held to the same floors in real pixels. useSvgUnit() puts --u (user units per screen px) on each chart ---- */
+.sx2 svg, .f1p svg { --svg-floor: calc(var(--u, 1) * 14.3px); --svg-floor-d: calc(var(--u, 1) * 14.3px); }
+html.layout-tv .sx2 svg, html.layout-tv .f1p svg { --svg-floor: calc(var(--u, 1) * var(--tv-lab, 22px) * 1.03); --svg-floor-d: calc(var(--u, 1) * var(--tv-dat, 28px) * 1.03); }
+html body .sx2 svg text.sm-t, html body .sx2 svg text.shot-end, html body .sx2 svg text.f1-code { font-size: max(1px, var(--svg-floor)) !important; }
+html body .sx2 svg text.sm-t:not(.end), html body .sx2 svg text.f1-axis, html body .sx2 svg text.pz-n { font-size: max(1px, var(--svg-floor-d)) !important; }
+.sx2 .tb-fallback, .sx2 .lg-face.ph { overflow: visible; text-overflow: clip; }
+/* the initials disc of a top performer without a photo is 4.8rem wide at the card's right edge: the text stops before it */
+.sx2 .gm-pf-txt.has-ph { padding-right: 5.9rem; box-sizing: border-box; }
+/* game hero on a phone: the centre column (countdown + "to go · Thu, Nov 5, 3:30 PM" at 14px) is capped so it wraps instead of squeezing the teams and their Follow buttons off the screen */
+@media (max-width: 860px) {
+  .sx2 .gm-board { grid-template-columns: minmax(0, 1fr) minmax(5.5rem, 10.5rem) minmax(0, 1fr); }
+  .sx2 .gm-clockline { overflow-wrap: anywhere; text-align: center; }
+  .sx2 .gm-teamlink { padding-inline: .3rem; }
+}
+/* the matchup strip's date wraps in the room between the two team codes */
+.sx2 .gx-mid { white-space: normal; flex: 1 1 0; min-width: 0; justify-content: center; text-align: center; }
+@media (max-width: 420px) { .sx2 .gm-pf-ph { width: 3.4rem; height: 3.4rem; right: .6rem; font-size: 1.2rem; } .sx2 .gm-pf-txt.has-ph { max-width: none; padding-right: 4.4rem; } }

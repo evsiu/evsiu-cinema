@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { GameDetail, PitchPoint } from '../../../shared/sports';
 import { countLine, pitchGate, pitchLine, visiblePitches, ZONE } from '../../../shared/pitch';
 import { EVENT_MS, newEventIds, overlayMode } from '../../../shared/venue';
+import { useSvgUnit } from './useSvgUnit';
 import { DEFAULT_SPORTS_VIEW, type SportsViewPrefs } from '../../../shared/types';
 
 const COLOR: Record<PitchPoint['result'], string> = { ball: '#7fb6ff', strike: '#ff6b61', foul: '#ffc247', inplay: '#ffffff', other: '#ffffff' };
@@ -13,17 +14,18 @@ const VIEW = { x: 20, y: 100, w: 220, h: 180 };
 
 /** pure drawing */
 export function PitchScene({ points, fresh = [] }: { points: PitchPoint[]; fresh?: string[] }) {
+  const svg = useSvgUnit<SVGSVGElement>();
   const isFresh = new Set(fresh);
   const last = points[points.length - 1];
   return (
     <div className="vn-scene pitch" data-testid="pitch-scene">
-      <svg viewBox={`${VIEW.x} ${VIEW.y} ${VIEW.w} ${VIEW.h}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label={`Pitch locations, ${countLine(points)}, last pitch ${last ? WORD[last.result] : ''} ${pitchLine(last)}`.trim()}>
+      <svg ref={svg.ref} viewBox={`${VIEW.x} ${VIEW.y} ${VIEW.w} ${VIEW.h}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label={`Pitch locations, ${countLine(points)}, last pitch ${last ? WORD[last.result] : ''} ${pitchLine(last)}`.trim()}>
         <rect x={ZONE.x1} y={ZONE.y1} width={ZONE.x2 - ZONE.x1} height={ZONE.y2 - ZONE.y1} fill="rgba(255,255,255,.06)" stroke="#fff" strokeOpacity={0.55} strokeWidth={1} strokeDasharray="4 3" />
         {points.map((p) => (
           <g key={p.id} data-testid="pitch-dot" className={isFresh.has(p.id) ? 'vn-new' : undefined}>
             {isFresh.has(p.id) && <circle className="vn-ping" cx={p.x} cy={p.y} r={8} fill="none" stroke={COLOR[p.result]} strokeWidth={1.5} />}
             <circle cx={p.x} cy={p.y} r={8} fill={COLOR[p.result]} fillOpacity={p.result === 'ball' ? 0.35 : 0.9} stroke={COLOR[p.result]} strokeWidth={1.5} />
-            <text x={p.x} y={p.y + 3.2} textAnchor="middle" fontSize={9} fontWeight={700} fill={p.result === 'inplay' ? '#111' : '#fff'}>{p.n}</text>
+            <text x={p.x} y={p.y + 3.2} textAnchor="middle" className="pz-n" fontWeight={700} fill={p.result === 'inplay' ? '#111' : '#fff'}>{p.n}</text>
           </g>
         ))}
       </svg>

@@ -4,10 +4,12 @@
 import { expect, test } from '@playwright/test';
 import { go, measure, openPage, pageDefs, setVp, signIn, VPS } from './support/sportsLayout';
 
-const GATED = new Set(['overflow-x', 'safe-zone-x', 'safe-zone-y', 'overlap', 'tap-target', 'gutter', 'text-floor', 'clipped-text']);
-const GATE_PAGES = ['hub', 'olympics', 'nba-scores', 'nba-standings', 'nba-leaders', 'atp-scores', 'atp-standings', 'pga-scores', 'pga-standings', 'ufc-scores', 'ufc-standings', 'f1-scores', 'f1-standings', 'ncaa-bracket', 'game-nba', 'game-mlb', 'team-nba', 'player-nba', 'event-pga', 'event-ufc'];
+const GATED = new Set(['overflow-x', 'safe-zone-x', 'safe-zone-y', 'overlap', 'tap-target', 'gutter', 'text-floor', 'clipped-text', 'img']);
+const GATE_PAGES = ['hub', 'olympics', 'nba-scores', 'nba-standings', 'nba-leaders', 'atp-scores', 'atp-standings', 'pga-scores', 'pga-standings', 'ufc-scores', 'ufc-standings', 'f1-scores', 'f1-standings', 'ncaa-bracket', 'game-nba', 'game-mlb', 'team-nba', 'player-nba', 'event-pga', 'event-ufc',
+  // the views the first audit never opened: the hub's Leagues + Watch views, upcoming games (countdown line), a soccer game (charts), the F1 analytics chart
+  'hub-watch', 'hub-leagues', 'game-nba-pre', 'game-nfl', 'game-epl', 'game-epl-pre', 'f1-analytics'];
 
-for (const vp of VPS.filter((v) => v.name !== 'desk1080' && v.name !== 'tablet')) {
+for (const vp of VPS) { // all six: the 14px floor holds on a tablet and a 1920 desktop too (TV floors only where html.layout-tv)
   test(`no overflow, safe zone, overlap, text below the floor, clipped text or small tap target: ${vp.name}`, async ({ browser }) => {
     test.setTimeout(400_000);
     const ctx = await browser.newContext({ viewport: { width: vp.w, height: vp.h }, hasTouch: vp.touch, isMobile: vp.touch, deviceScaleFactor: 1, serviceWorkers: 'block', baseURL: `http://127.0.0.1:${process.env.E2E_PORT ?? 4318}` });
@@ -65,14 +67,49 @@ test('a wide results card in a one-column grid does not widen the page', async (
   expect(sw).toBeLessThanOrEqual(1920);
 });
 
-test('the league header buttons are labelled: no unnamed circular button', async ({ browser }) => {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: 'block', baseURL: `http://127.0.0.1:${process.env.E2E_PORT ?? 4318}` });
-  const page = await ctx.newPage();
-  await signIn(page);
-  await go(page, '/sports/league/nba', VPS[3]);
-  const names = await page.evaluate(() => [...document.querySelectorAll('.lm-tools button, .lm-tools [role="button"]')].map((b) => ({ n: b.getAttribute('aria-label') || (b.textContent ?? '').trim(), svg: !!b.querySelector('svg'), w: Math.round(b.getBoundingClientRect().width), h: Math.round(b.getBoundingClientRect().height) })));
-  expect(names.length).toBeGreaterThan(1);
-  for (const b of names) { expect(b.n.length, JSON.stringify(b)).toBeGreaterThan(2); expect(b.w).toBeGreaterThanOrEqual(44); expect(b.h).toBeGreaterThanOrEqual(44); }
-  await setVp(page, VPS[3]);
-  await ctx.close();
+for (const vp of [VPS[4]!, VPS[5]!]) {
+  test(`the league header buttons show a word, not only an icon, and fit: ${vp.name}`, async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width: vp.w, height: vp.h }, hasTouch: true, isMobile: true, serviceWorkers: 'block', baseURL: `http://127.0.0.1:${process.env.E2E_PORT ?? 4318}` });
+    const page = await ctx.newPage();
+    await signIn(page);
+    await go(page, '/sports/league/nba', vp);
+    await setVp(page, vp);
+    const tools = await page.evaluate(() => {
+      const de = document.documentElement;
+      const out = [...document.querySelectorAll('.lm-tools button, .lm-tools [role="button"]')].map((b) => {
+        const r = b.getBoundingClientRect();
+        // the VISIBLE words: text nodes of the button that are painted (display none / aria-hidden-only labels do not count)
+        const words = [...b.querySelectorAll('*')].concat([b as Element]).filter((e) => getComputedStyle(e).display !== 'none').map((e) => [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => (n.textContent ?? '').trim()).join('')).join('').trim();
+        return { testid: b.getAttribute('data-testid'), words, w: Math.round(r.width), h: Math.round(r.height), right: Math.round(r.right) };
+      });
+      return { out, scrollW: de.scrollWidth, clientW: de.clientWidth };
+    });
+    expect(tools.out.length).toBeGreaterThan(1);
+    for (const b of tools.out) { expect(b.words.length, JSON.stringify(b)).toBeGreaterThan(2); expect(b.w).toBeGreaterThanOrEqual(44); expect(b.h).toBeGreaterThanOrEqual(44); expect(b.right, JSON.stringify(b)).toBeLessThanOrEqual(vp.w); }
+    expect(tools.out.some((b) => b.testid === 'spoiler-toggle' && /scores/i.test(b.words))).toBe(true);
+    expect(tools.scrollW).toBeLessThanOrEqual(tools.clientW + 1);
+    await ctx.close();
+  });
+}
+
+test('an empty timeline note (a league with nothing on) sits at the page gutter: 96px on the TV, 16px on a phone', async ({ browser }) => {
+  for (const [vp, want] of [[VPS[0]!, 96], [VPS[4]!, 16]] as const) {
+    const ctx = await browser.newContext({ viewport: { width: vp.w, height: vp.h }, hasTouch: vp.touch, isMobile: vp.touch, serviceWorkers: 'block', baseURL: `http://127.0.0.1:${process.env.E2E_PORT ?? 4318}` });
+    const page = await ctx.newPage();
+    await signIn(page);
+    for (const id of ['f1', 'nba']) {
+      await go(page, `/sports/league/${id}`, vp);
+      await setVp(page, vp);
+      await page.waitForTimeout(400);
+      const left = await page.evaluate(() => {
+        const p = document.querySelector('[data-testid="tl-empty"]');
+        if (!p) return -1;
+        const rg = document.createRange(); rg.selectNodeContents(p);
+        return Math.round(rg.getBoundingClientRect().left);
+      });
+      if (left === -1) continue; // this league has something on: no empty note to place
+      expect(left, `${vp.name} ${id}`).toBeGreaterThanOrEqual(want - 1);
+    }
+    await ctx.close();
+  }
 });

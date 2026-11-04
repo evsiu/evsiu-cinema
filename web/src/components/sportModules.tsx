@@ -7,6 +7,7 @@ import { Focusable } from '../nav/spatial';
 import type { GameDetail, SportSide } from '../../../shared/sports';
 import { driveBar, driveTally, driveX, pitchPos, shotBins, shotTally, sogByPeriod } from '../../../shared/sports-ui';
 import { pairColors } from '../pages/gameParts';
+import { useSvgUnit } from './useSvgUnit';
 import { Rink, venueDot, venuePos, venueViewBox } from './venueSurfaces';
 
 function Mod({ title, sub, id, label, children }: { title: string; sub?: string; id: string; label: string; children: React.ReactNode }) {
@@ -60,6 +61,7 @@ function BaseballModuleBase({ d }: { d: GameDetail }) {
 
 // ---------- hockey ----------
 function HockeyModuleBase({ d }: { d: GameDetail }) {
+  const sogSvg = useSvgUnit<SVGSVGElement>(); // before the early returns: hooks keep their order
   const s = sides(d);
   if (!d.shots || d.shots.kind !== 'hockey' || !s) return null;
   const sog = sogByPeriod(d.shots.points);
@@ -74,7 +76,7 @@ function HockeyModuleBase({ d }: { d: GameDetail }) {
     <Mod title="Shots on goal" sub="by period" id="mod-hockey" label={label}>
       <div className="sm-hk">
         <div className="sm-sog">
-          <svg viewBox="0 0 100 62" preserveAspectRatio="xMidYMid meet" role="img" aria-label={label}>
+          <svg ref={sogSvg.ref} viewBox="0 0 100 62" preserveAspectRatio="xMidYMid meet" role="img" aria-label={label}>
             <line x1="0" y1="48" x2="100" y2="48" stroke="rgba(255,255,255,.25)" strokeWidth=".6" />
             {sog.labels.map((l, i) => {
               const x0 = i * W + W * 0.16, bw = W * 0.3;
@@ -127,6 +129,8 @@ function Pitch() {
   );
 }
 function SoccerModuleBase({ d }: { d: GameDetail }) {
+  const pitchSvg = useSvgUnit<SVGSVGElement>();
+  const momSvg = useSvgUnit<SVGSVGElement>();
   const s = sides(d);
   const shots = d.soccerShots;
   if (!shots || !s) return null;
@@ -138,7 +142,7 @@ function SoccerModuleBase({ d }: { d: GameDetail }) {
   const BW = 100 / bins.length;
   return (
     <Mod title="Shot map" sub={`${shots.length} located shots`} id="mod-soccer" label={label}>
-      <svg className="sm-pitch" viewBox={`-3 -3 ${PW + 6} ${PH + 6}`} role="img" aria-label={label}>
+      <svg ref={pitchSvg.ref} className="sm-pitch" viewBox={`-3 -3 ${PW + 6} ${PH + 6}`} role="img" aria-label={label}>
         <Pitch />
         {shots.map((q) => {
           const p = pitchPos(q);
@@ -150,8 +154,8 @@ function SoccerModuleBase({ d }: { d: GameDetail }) {
           if (q.result === 'block') return <g key={q.id} data-testid="soccer-shot" data-r="block">{title}<rect x={x - 1.3} y={y - 1.3} width="2.6" height="2.6" fill="none" stroke={c} strokeWidth=".55" /></g>;
           return <g key={q.id} data-testid="soccer-shot" data-r="off">{title}<circle cx={x} cy={y} r="1.4" fill="none" stroke={c} strokeWidth=".55" opacity=".85" /></g>;
         })}
-        <text x="2" y="-0.8" className="sm-t dim" style={{ fontSize: 2.6 }}>{s[1].short} attacks ←</text>
-        <text x={PW - 2} y="-0.8" textAnchor="end" className="sm-t dim" style={{ fontSize: 2.6 }}>→ {s[0].short} attacks</text>
+        <text x="2" y="-0.8" className="sm-t dim end">{s[1].short} attacks ←</text>
+        <text x={PW - 2} y="-0.8" textAnchor="end" className="sm-t dim end">→ {s[0].short} attacks</text>
       </svg>
       <p className="sm-key">
         <span>● goal</span><span>● on target</span><span>▢ blocked</span><span>○ off target</span>
@@ -162,7 +166,7 @@ function SoccerModuleBase({ d }: { d: GameDetail }) {
         ))}
       </div>
       <h4 className="sm-sub">Shots by quarter hour</h4>
-      <svg className="sm-mom" viewBox="0 0 100 44" role="img" aria-label="Shots per 15 minutes, away above the line, home below">
+      <svg ref={momSvg.ref} className="sm-mom" viewBox="0 0 100 44" role="img" aria-label="Shots per 15 minutes, away above the line, home below">
         <line x1="0" y1="22" x2="100" y2="22" stroke="rgba(255,255,255,.3)" strokeWidth=".4" />
         {bins.map((b, i) => (
           <g key={b.label}>

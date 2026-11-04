@@ -52,13 +52,14 @@ export async function go(page: Page, url: string, vp?: Vp) {
   }
 }
 
+const tomorrow = () => new Date(Date.now() - 5 * 3600_000 + 86400_000).toISOString().slice(0, 10);
 const yesterday = () => new Date(Date.now() - 5 * 3600_000 - 86400_000).toISOString().slice(0, 10);
-export interface PageDef { name: string; url: string; tab?: string; click?: string; bracket?: boolean }
+export interface PageDef { name: string; url: string; tab?: string; click?: string; bracket?: boolean; hubView?: 'watch' | 'scores' }
 export function pageDefs(): PageDef[] {
-  const y = yesterday();
+  const y = yesterday(), tm = tomorrow();
   const tabs = (id: string, name: string, which = ['scores', 'standings', 'leaders', 'news']): PageDef[] => which.map((t) => ({ name: `${name}-${t}`, url: `/sports/league/${id}`, tab: t }));
   return [
-    { name: 'hub', url: '/sports' }, { name: 'olympics', url: '/sports/olympics' }, { name: 'f1-analytics', url: '/sports/f1' },
+    { name: 'hub', url: '/sports' }, { name: 'hub-watch', url: '/sports', hubView: 'watch' }, { name: 'hub-leagues', url: '/sports', hubView: 'scores' }, { name: 'olympics', url: '/sports/olympics' }, { name: 'f1-analytics', url: '/sports/f1' },
     ...tabs('nba', 'nba'), ...tabs('nhl', 'nhl', ['scores', 'standings']), ...tabs('mlb', 'mlb', ['scores', 'standings']), ...tabs('nfl', 'nfl', ['scores', 'standings']),
     ...tabs('eng.1', 'epl', ['scores', 'standings', 'leaders']), ...tabs('usa.1', 'mls', ['scores', 'standings']),
     ...tabs('atp', 'atp', ['scores', 'standings', 'leaders', 'news']), ...tabs('pga', 'pga', ['scores', 'standings', 'leaders']), ...tabs('ufc', 'ufc', ['scores', 'standings']),
@@ -66,6 +67,7 @@ export function pageDefs(): PageDef[] {
     { name: 'ncaa-bracket', url: '/sports/league/mens-college-basketball', tab: 'standings', bracket: true },
     { name: 'game-nba', url: `/sports/game/nba/nba-${y}-0` }, { name: 'game-nhl', url: `/sports/game/nhl/nhl-${y}-0` }, { name: 'game-mlb', url: `/sports/game/mlb/mlb-${y}-0` },
     { name: 'game-nfl', url: `/sports/game/nfl/nfl-${y}-0` }, { name: 'game-epl', url: `/sports/game/eng.1/eng.1-${y}-0` },
+    { name: 'game-nba-pre', url: `/sports/game/nba/nba-${tm}-0` }, { name: 'game-nfl-pre', url: `/sports/game/nfl/nfl-${tm}-0` }, { name: 'game-epl-pre', url: `/sports/game/eng.1/eng.1-${tm}-0` },
     { name: 'team-nba', url: '/sports/league/nba', tab: 'standings', click: '[data-testid^="st-"]' },
     { name: 'player-nba', url: '/sports/league/nba', tab: 'leaders', click: '[data-testid^="leader-row-"]' },
     { name: 'event-atp', url: '/sports/league/atp', tab: 'scores', click: '.sg-card' }, { name: 'event-pga', url: '/sports/league/pga', tab: 'scores', click: '.sg-card' }, { name: 'event-ufc', url: '/sports/league/ufc', tab: 'scores', click: '.sg-card' },
@@ -75,6 +77,7 @@ export function pageDefs(): PageDef[] {
 
 export async function openPage(page: Page, d: PageDef, vp: Vp) {
   await go(page, d.url, vp);
+  if (d.hubView) { await page.getByTestId(`sports-view-${d.hubView}`).click({ timeout: 2500 }).catch(() => undefined); await page.waitForTimeout(700); }
   if (d.tab) { await page.getByTestId(`league-tab-${d.tab}`).click({ timeout: 2500 }).catch(() => undefined); await page.waitForTimeout(500); }
   if (d.bracket) { await page.getByTestId('stview-bracket').click({ timeout: 2500 }).catch(() => undefined); await page.waitForTimeout(800); }
   if (d.click) { await page.locator(d.click).first().click({ timeout: 2500 }).catch(() => undefined); await page.waitForTimeout(1200); }
@@ -95,10 +98,12 @@ export async function measure(page: Page, vp: Vp, name: string): Promise<Measure
     const own = (el: Element) => (el.getAttribute('data-testid') ? `[${el.getAttribute('data-testid')}]` : '') + '.' + (typeof el.className === 'string' && el.className ? el.className.split(/\s+/).filter((c) => c && !/^(focusable|is-focused|fx)$/.test(c)).slice(0, 3).join('.') : el.tagName.toLowerCase());
     const cn = (el: Element) => (typeof el.className === 'string' && el.className) || el.getAttribute('data-testid') || !el.parentElement ? own(el) : `${own(el.parentElement)}>${el.tagName.toLowerCase()}`;
     const fixedOf = (el: Element) => { for (let a: Element | null = el; a && a !== document.body; a = a.parentElement) if (getComputedStyle(a).position === 'fixed') return a; return null; };
+    // aria-hidden hides from the accessibility tree, NOT from the eye: a decorative label ("Live", a team-code badge) is painted text and
+    // must meet the floors. Only what is really not painted (display/visibility/opacity, sr-only clip, [hidden], script/style) is skipped.
     const visible = (el: Element) => {
       const cs = getComputedStyle(el);
       if (cs.visibility === 'hidden' || cs.display === 'none' || +cs.opacity === 0) return false;
-      if (el.closest('[aria-hidden="true"],script,style,svg,.sr-only,[hidden]')) return false;
+      if (el.closest('script,style,.sr-only,[hidden],title,desc')) return false; // <title> / <desc> inside an svg are tooltips, never painted
       return true;
     };
     const SAFE_X = 96 * scale, SAFE_Y = 54 * scale;
@@ -117,7 +122,7 @@ export async function measure(page: Page, vp: Vp, name: string): Promise<Measure
     });
     if (wide.length) add('overflow-x', 'wide-elements', [...new Set(wide)].slice(0, 5).join(' | '));
     // text nodes with their rects
-    interface T { el: Element; text: string; r: DOMRect; fs: number }
+    interface T { el: Element; text: string; r: DOMRect; fs: number; wm: boolean }
     const texts: T[] = [];
     const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n = w.nextNode(); n; n = w.nextNode()) {
@@ -148,15 +153,22 @@ export async function measure(page: Page, vp: Vp, name: string): Promise<Measure
         }
       }
       if (vr.width < 2 || vr.height < 2) continue;
-      texts.push({ el, text: t, r: vr, fs: parseFloat(getComputedStyle(el).fontSize) });
+      // text inside an <svg> is sized in user units: its painted size is font-size x the transform scale
+      let fs = parseFloat(getComputedStyle(el).fontSize);
+      if (el.closest('svg')) { const m = (el as unknown as SVGGraphicsElement).getScreenCTM?.(); if (m) fs *= Math.hypot(m.a, m.b); }
+      // a watermark (giant, <=15% alpha, pointer-events none: .lm-mark, .f1h-mark) is decoration: it still owes the size floor, never the gutter / overlap checks
+      const col = getComputedStyle(el).color.match(/rgba?\(([^)]+)\)/);
+      const alpha = col && col[1]!.split(',').length > 3 ? parseFloat(col[1]!.split(',')[3]!) : 1;
+      texts.push({ el, text: t, r: vr, fs, wm: alpha <= 0.15 && getComputedStyle(el).pointerEvents === 'none' });
     }
     const onScreenX = (t: T) => t.r.right > 0 && t.r.left < vw;
     // safe zone / gutters
     let minLeft = 1e9, maxRight = 0, maxEl = '';
     const out = new Set<string>();
     for (const t of texts) {
-      if (!onScreenX(t)) continue;
-      if (t.el.closest('.s4-bleed,.sx-rail,[data-rail],.rail-scroll,.tl-rail,.tl-chips,.row-track,.s4-rail,.sg-days')) continue; // rails scroll to the edge by design
+      if (!onScreenX(t) || t.wm) continue;
+      // .s4-bleed is NOT skipped: it only cancels the page gutter so a rail can scroll to the edge; any text that is not inside a real rail (a timeline's empty-state note) sits at the gutter
+      if (t.el.closest('.sx-rail,[data-rail],.rail-scroll,.tl-rail,.tl-chips,.row-track,.s4-rail,.sg-days')) continue; // rails scroll to the edge by design
       { let sc: Element | null = t.el.parentElement, inSc = false; while (sc && sc !== document.body) { const o = getComputedStyle(sc).overflowX; if ((o === 'auto' || o === 'scroll') && sc.scrollWidth > sc.clientWidth + 2) { inSc = true; break; } sc = sc.parentElement; } if (inSc) continue; } // any horizontally scrolling strip runs to the edge by design
       if (t.r.left < minLeft) minLeft = t.r.left;
       if (t.r.right > maxRight) { maxRight = t.r.right; maxEl = cn(t.el); }
@@ -188,13 +200,14 @@ export async function measure(page: Page, vp: Vp, name: string): Promise<Measure
       if (t.el.closest('.st-move,.lg-mini-mv,.sw-badge')) continue; // directional glyphs / count badges: marks with an aria-label, not text
       if (t.fs < floor - 0.4) low.set(`${cn(t.el)}${data ? ' (data)' : ''}`, Math.round(t.fs * 10) / 10);
     }
-    if (low.size) add('text-floor', tv ? `${Math.round(floorLabel)}/${Math.round(floorData)}px` : '14px', [...low.entries()].slice(0, 14).map(([k, v]) => `${k}=${v}`).join(' | '));
+    if (low.size) add('text-floor', tv ? `${Math.round(floorLabel)}/${Math.round(floorData)}px` : '14px', [...low.entries()].slice(0, 40).map(([k, v]) => `${k}=${v}`).join(' | '));
     // overlapping text boxes (siblings, not ancestors) — vertical or horizontal intersection of at least 3px each way
     const ov = new Set<string>();
     const vis = texts.filter(onScreenX);
     for (let i = 0; i < vis.length; i++) {
       for (let j = i + 1; j < vis.length; j++) {
         const a = vis[i]!, b = vis[j]!;
+        if (a.wm || b.wm) continue;
         if (a.el === b.el || a.el.contains(b.el) || b.el.contains(a.el)) continue;
         const ix = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
         const iy = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
@@ -237,6 +250,19 @@ export async function measure(page: Page, vp: Vp, name: string): Promise<Measure
       });
       if (small.size) add('tap-target', '44px', [...small].slice(0, 10).join(' | '));
     }
+    // images: an <img> with an empty / missing src is a request for the page itself (and a broken-image box); a same-origin image that failed to load is broken.
+    // (cross-origin images cannot load in the offline mock, so only empty / template-placeholder URLs are judged for those)
+    const badImg = new Set<string>();
+    document.querySelectorAll('img').forEach((im) => {
+      if (im.closest('[hidden]') || getComputedStyle(im).display === 'none') return;
+      const raw = im.getAttribute('src');
+      // src="" is always a defect; no src attribute at all is what a lazy <Art> tile holds until it scrolls near (art-loading), which is by design
+      if (raw === null ? !im.classList.contains('art') : raw.trim() === '') { badImg.add(`${cn(im)} ${raw === null ? 'no' : 'empty'} src`); return; }
+      if (raw === null) return;
+      if (/[?&]templateId=/i.test(raw)) { badImg.add(`${cn(im)} template placeholder ${raw.slice(-40)}`); return; }
+      if (im.complete && im.naturalWidth === 0 && new URL(raw, location.href).origin === location.origin) badImg.add(`${cn(im)} broken ${raw.slice(0, 50)}`);
+    });
+    if (badImg.size) add('img', 'img', [...badImg].slice(0, 6).join(' | '));
     // radii of card-like boxes
     const radii = new Set<string>();
     document.querySelectorAll('.page *').forEach((el) => {

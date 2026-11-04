@@ -35,7 +35,7 @@
 /* mini standings */
 .lg-mini { display: grid; gap: 4px; padding: .9rem; border-radius: 22px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.07); }
 .lg-mini-head { display: flex; justify-content: space-between; padding: 0 .5rem .5rem; font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; opacity: .65; }
-.lg-mini-row { display: grid; grid-template-columns: 1.4rem 24px minmax(0, 1fr) auto; align-items: center; gap: .7rem; padding: .5rem; border-radius: 12px; font-size: .92rem; }
+.lg-mini-row { display: grid; grid-template-columns: 1.4rem minmax(24px, auto) minmax(0, 1fr) auto; align-items: center; gap: .7rem; padding: .5rem; border-radius: 12px; font-size: .92rem; }
 .lg-mini-row[data-focused="true"] { outline: 2px solid var(--focus, #fff); background: rgba(255,255,255,.08); }
 .lg-mini-row i { opacity: .5; font-style: normal; font-variant-numeric: tabular-nums; }
 .lg-mini-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
@@ -59,7 +59,8 @@
 .lg-leader-rest li small { opacity: .5; }
 .lg-leader-rest li em { font-style: normal; font-weight: 700; font-variant-numeric: tabular-nums; }
 .lg-face { border-radius: 50%; object-fit: cover; background: rgba(255,255,255,.1); flex: none; }
-.lg-face.ph { display: inline-grid; place-items: center; font-weight: 800; }
+.lg-face.ph { --tb-floor: 14px; display: inline-grid; place-items: center; font-weight: 800; font-size: max(var(--tb-floor), calc(var(--bs, 40) * .34px)); padding: 0 .3em; box-sizing: border-box; min-width: max-content; white-space: nowrap; overflow: visible; text-overflow: clip; }
+html.layout-tv .lg-face.ph { --tb-floor: var(--tv-lab, 22px); }
 
 /* directory tiles */
 .ld { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); gap: 2.4rem 2.2rem; align-items: start; padding: 2rem var(--gutter) 5rem; }
@@ -91,7 +92,6 @@
 @media (max-width: 640px) {
   .lg-hero { min-height: 14rem; padding: calc(var(--tab-h) + 4.4rem) 16px 1.6rem; flex-direction: column; align-items: flex-start; justify-content: flex-end; }
   .lg-back { left: 16px; } .lg-nav, .lg-body { padding-inline: 16px; } .ld { padding-inline: 16px; }
-  .lg-spoil .sp-tool-label { display: none; }
   .lg-games { grid-template-columns: 1fr; } .lg-leaders { grid-template-columns: 1fr; }
   .ld-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; } .ld-tile { min-height: 7rem; padding: .9rem 1rem; } .ld-short { font-size: 1.2rem; }
   .oly-row { grid-template-columns: 5.5rem minmax(0, 1fr); } .oly-row em { grid-column: 2; }

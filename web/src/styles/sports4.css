@@ -430,7 +430,8 @@ html.layout-tv .s4-hero.k-in::before, html.layout-tv .s4-slide { animation: none
   .lm-title { flex-basis: 100%; order: 2; }
   .lm .lg-back { order: 1; }
   .lm-tools { order: 3; width: 100%; }
-  .lm .lg-spoil .sp-tool-label, .lm .lg-custom .sp-tool-label { display: none; }
+  /* the header toggles keep their words on a phone (Scores shown / Customize): an icon alone is an unlabelled circle */
+  .lm .lg-spoil, .lm .lg-custom { padding-inline: .9rem; gap: .45rem; }
   .s4-nav { position: static; padding: .6rem 16px; }
   .s4-nav .s4-tabs { width: 100%; }
   .s4-tabs .seg { font-size: .92rem; padding: .45rem .8rem; }

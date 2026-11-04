@@ -40,7 +40,8 @@ export function Badge({ s, size = 40 }: { s: SportSide; size?: number }) {
     return <img className={`tb${s.flag && !s.logo ? ' flag' : ''}`} src={img} width={size} height={size} alt="" loading="lazy" decoding="async" onError={() => setBad(true)} />;
   const initials = (s.short || s.name).replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase();
   return (
-    <span className="tb tb-fallback" aria-hidden="true" style={{ width: size, height: size, background: `#${s.color ?? '5a6270'}`, color: readableOn(s.color), fontSize: size * 0.34 }}>
+    // the letters follow the text floor (sports.css): the badge is a `size` circle that grows into a pill (min-width: max-content) when three letters need more room, never a smaller font
+    <span className="tb tb-fallback" aria-hidden="true" style={{ ['--bs' as string]: size, width: size, height: size, background: `#${s.color ?? '5a6270'}`, color: readableOn(s.color) }}>
       {initials}
     </span>
   );

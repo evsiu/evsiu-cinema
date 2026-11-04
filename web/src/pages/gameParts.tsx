@@ -121,7 +121,7 @@ function Cutout({ p, color, label, sport, leagueId }: { p: Performer; color: str
   const init = p.name.split(' ').map((w) => w[0]).slice(0, 2).join('');
   return (
     <Focusable as="div" className="gm-pf" style={{ background: `linear-gradient(120deg, ${rgba(color, 0.9)} 0%, ${rgba(color, 0.38)} 62%, rgba(255,255,255,.05) 100%)` }} onEnter={() => p.athleteId && nav(playerPath(leagueId, p.athleteId))} testId={`perf-${p.athleteId ?? p.name}`} label={`${p.name}, ${label}: ${p.line}. Player page`}>
-      <div className="gm-pf-txt">
+      <div className={`gm-pf-txt${shot && !bad ? '' : ' has-ph'}`}>
         <small>{[p.pos, sport].filter(Boolean).join(' · ')}</small>
         <b>{p.short ?? p.name}</b>
         <span className="gm-pf-line">{p.line}</span>

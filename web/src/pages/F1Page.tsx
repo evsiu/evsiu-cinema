@@ -11,6 +11,7 @@ import { LiveRail } from '../components/SportsTimeline';
 import { ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { leagueById, type F1Driver, type F1Result, type F1Round, type F1Season } from '../../../shared/sports';
+import { useSvgUnit } from '../components/useSvgUnit';
 import { TimingTower } from '../components/sportMini';
 import { countdown, driverMoves, fastestLap, gapLabel, lastRound, moveLabel, nextRound, nextSession, sessionState, sessionTime, sessionsFor, startingGrid, teamMoves } from '../../../shared/f1-ui';
 import { CountUp } from './PlayerPage';
@@ -26,15 +27,22 @@ const H = 300;
 const PAD = { l: 38, r: 54, t: 14, b: 26 };
 
 function PointsRace({ s, sel, onSel }: { s: F1Season; sel: string | null; onSel: (id: string | null) => void }) {
+  const svg = useSvgUnit<SVGSVGElement>();
+  // chart text is held to 14px on screen (u = user units per px, fp = the floor in px): the labels' spacing and the right margin that holds the driver codes follow
+  const u = Math.max(0.1, svg.u);
+  const fp = document.documentElement.classList.contains('layout-tv') ? (window.innerWidth <= 1500 ? 19 : 28) : 14; // the text floor in px (sports-fit.css)
+  const padR = Math.max(PAD.r, 3.2 * fp * u + 12);
+  const padL = Math.max(PAD.l, String(Math.max(10, ...s.drivers.slice(0, 8).map((d) => d.points))).length * 0.64 * fp * u + 12);
+  const padB = Math.max(PAD.b, fp * u + 10);
   const top = s.drivers.slice(0, 8);
   const n = Math.max(2, top[0]?.progression.length ?? 2);
   const max = Math.max(10, ...top.map((d) => d.points));
-  const x = (i: number) => PAD.l + (i / (n - 1)) * (W - PAD.l - PAD.r);
-  const y = (v: number) => H - PAD.b - (v / max) * (H - PAD.t - PAD.b);
+  const x = (i: number) => padL + (i / (n - 1)) * (W - padL - padR);
+  const y = (v: number) => H - padB - (v / max) * (H - PAD.t - padB);
   // end-of-line labels: pushed apart so a tight pack stays readable; a team's second driver gets a thinner, lighter line
   const ly = new Map<string, number>();
   [...top].sort((a, b) => y(a.points) - y(b.points)).reduce((prev, d) => {
-    const v = Math.max(y(d.points), prev + 13);
+    const v = Math.max(y(d.points), prev + 1.1 * fp * u);
     ly.set(d.id, v);
     return v;
   }, -99);
@@ -43,15 +51,15 @@ function PointsRace({ s, sel, onSel }: { s: F1Season; sel: string | null; onSel:
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(max * f));
   return (
     <div className="f1-chart-wrap">
-      <svg viewBox={`0 0 ${W} ${H}`} className="f1-chart" role="img" aria-label={`Championship points after ${n} rounds: ${top.slice(0, 3).map((d) => `${d.name} ${d.points}`).join(', ')}`}>
+      <svg ref={svg.ref} viewBox={`0 0 ${W} ${H}`} className="f1-chart" role="img" aria-label={`Championship points after ${n} rounds: ${top.slice(0, 3).map((d) => `${d.name} ${d.points}`).join(', ')}`}>
         {ticks.map((t) => (
           <g key={t}>
-            <line x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} className="f1-grid" />
-            <text x={PAD.l - 6} y={y(t) + 4} textAnchor="end" className="f1-axis">{t}</text>
+            <line x1={padL} x2={W - padR} y1={y(t)} y2={y(t)} className="f1-grid" />
+            <text x={padL - 6} y={y(t) + 0.35 * fp * u} textAnchor="end" className="f1-axis">{t}</text>
           </g>
         ))}
         {Array.from({ length: n }, (_, i) => (
-          <text key={i} x={x(i)} y={H - 8} textAnchor="middle" className="f1-axis">{s.rounds.filter((r) => r.done)[i]?.round ?? i + 1}</text>
+          <text key={i} x={x(i)} y={H - 6} textAnchor="middle" className="f1-axis">{s.rounds.filter((r) => r.done)[i]?.round ?? i + 1}</text>
         ))}
         {top.map((d, k) => {
           const pts = d.progression.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
@@ -60,7 +68,7 @@ function PointsRace({ s, sel, onSel }: { s: F1Season; sel: string | null; onSel:
             <g key={d.id} className={`f1-line${dim ? ' dim' : ''}${sel === d.id ? ' on' : ''}${dashed.has(d.id) ? ' alt' : ''}`} style={{ ['--c' as string]: d.color, ['--i' as string]: k }}>
               <polyline points={pts} pathLength={1} />
               <circle cx={x(d.progression.length - 1)} cy={y(d.points)} r={4.5} />
-              <text x={x(d.progression.length - 1) + 9} y={(ly.get(d.id) ?? y(d.points)) + 4} className="f1-code">{d.code}</text>
+              <text x={x(d.progression.length - 1) + 9} y={(ly.get(d.id) ?? y(d.points)) + 0.35 * fp * u} className="f1-code">{d.code}</text>
             </g>
           );
         })}

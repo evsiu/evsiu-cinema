@@ -33,7 +33,9 @@
 .sg-story { font-size: .8rem; opacity: .7; line-height: 1.35; }
 .tb { border-radius: 50%; object-fit: contain; flex: none; display: inline-block; }
 .tb.flag { object-fit: cover; box-shadow: 0 0 0 1px rgba(255,255,255,.15); }
-.tb-fallback { display: inline-grid; place-items: center; font-weight: 800; letter-spacing: .02em; }
+/* letters in a fallback badge: 14px floor (22px on the TV, 15px at 1280); the circle (--bs = its size) grows into a pill when three letters need more room */
+.tb-fallback { --tb-floor: 14px; display: inline-grid; place-items: center; font-weight: 800; letter-spacing: 0; font-size: max(var(--tb-floor), calc(var(--bs, 40) * .34px)); line-height: 1; padding: 0 .3em; box-sizing: border-box; min-width: max-content; border-radius: 999px; white-space: nowrap; overflow: visible; text-overflow: clip; }
+html.layout-tv .tb-fallback { --tb-floor: var(--tv-lab, 22px); }
 .sg-field, .sg-bouts { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
 .sg-field li { display: flex; align-items: center; gap: 8px; font-size: .88rem; }
 .sg-field li b { width: 1.6em; opacity: .6; font-variant-numeric: tabular-nums; } .sg-field li span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -79,7 +81,7 @@
 .seg[data-focused="true"] { outline: 2px solid var(--focus, #fff); outline-offset: 1px; opacity: 1; }
 .sg-days { gap: 4px; }
 .sg-day { min-width: 48px; padding: 4px 8px; border-radius: 14px; }
-@media (max-width: 640px) { .sp-titlebar { padding-inline: 16px; margin-top: 4.6rem; } .sp-tool-label { display: none; } }
+@media (max-width: 640px) { .sp-titlebar { padding-inline: 16px; margin-top: 4.6rem; } .sp-tools .chip.icon { padding-inline: .9rem; gap: .45rem; } }
 
 /* ---- game page ---- */
 .game-page { padding: 0 0 80px; }

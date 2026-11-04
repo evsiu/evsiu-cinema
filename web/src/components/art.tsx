@@ -265,7 +265,7 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
     <img
       ref={el}
       className={`art ${className}${loaded ? (fade.current ? ' art-fade' : '') : ' art-loading'}`}
-      src={src}
+      src={src || undefined}
       alt={alt}
       decoding="async"
       draggable={false}

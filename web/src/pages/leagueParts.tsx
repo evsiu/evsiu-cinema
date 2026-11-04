@@ -1,5 +1,6 @@
 // The pieces of a league page (pages/leaguePage.tsx): featured scoreboard, day strip, standings panel, leader cutouts, headlines,
 // channel chips. All of them take plain data and callbacks; none of them fetch. Styles: styles/sports4.css.
+import { NewsPic } from '../components/NewsPic';
 import { memo, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
@@ -21,7 +22,7 @@ export function Face({ src: raw, name, size = 56 }: { src?: string; name: string
   const [bad, setBad] = useState(false);
   const src = usePortrait(raw, size, size <= 64 ? 'crest' : 'cutout');
   return !src || bad ? (
-    <span className="lg-face ph" style={{ width: size, height: size, fontSize: size * 0.34 }} aria-hidden="true">{initials(name)}</span>
+    <span className="lg-face ph" style={{ ['--bs' as string]: size, width: size, height: size }} aria-hidden="true">{initials(name)}</span>
   ) : (
     <img className="lg-face" src={src} width={size} height={size} alt="" loading="lazy" decoding="async" onError={() => setBad(true)} />
   );
@@ -204,7 +205,7 @@ export function NewsBlock({ items, prefix, variant }: { items: SportNewsItem[]; 
       <div className="s4-news-rest">
         {rest.map((n, i) => (
           <Focusable key={n.id} as="div" focusKey={`${prefix}-${i + 1}`} className="s4-news-card" onEnter={() => go(n)} testId={`news-${i + 1}`} label={n.headline}>
-            <span className="s4-pic">{n.image ? <img src={n.image} alt="" loading="lazy" decoding="async" /> : null}</span>
+            <span className="s4-pic"><NewsPic src={n.image} decoding="async" /></span>
             <span className="s4-news-txt"><b>{n.headline}</b><small>{when(n)}</small></span>
           </Focusable>
         ))}
