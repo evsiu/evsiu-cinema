@@ -1483,6 +1483,19 @@ export class LiveCatalog {
     return true;
   }
 
+  private lastSeriesScan = new Map<string, number>();
+  /**
+   * A file Sonarr imported that Jellyfin has not seen: refresh just that show's folder (seconds) when the show is already
+   * in the library, every 8 s at most; a brand-new show still needs the library scan.
+   */
+  private async scanImportedEpisode(seriesId: string | undefined): Promise<void> {
+    if (!seriesId) { await this.triggerScan('tv'); return; }
+    const t = Date.now();
+    if (t - (this.lastSeriesScan.get(seriesId) ?? 0) < 8_000) return;
+    this.lastSeriesScan.set(seriesId, t);
+    await this.jf.refreshSeries(seriesId).catch(() => this.triggerScan('tv'));
+  }
+
   // ---------- playback ----------
   async play(s: Session, titleId: string, o: PlayOptions): Promise<PlaybackSession> {
     const pid = parseTitleId(titleId);
@@ -2641,7 +2654,7 @@ export class LiveCatalog {
     if (st === 'searching' && got && lane === 'now') this.onNoRelease?.();
     if (st === 'searching' && got && lane === 'now') void this.researcher.episodes(got.ep.seriesId, [got.ep.id]).catch(() => undefined);
     // a file Sonarr imported that Jellyfin hasn't scanned yet: scan now
-    if (st === 'importing') void this.triggerScan('tv');
+    if (st === 'importing') void this.scanImportedEpisode(seriesId);
     const availability = episodeAvailability(st, { state: 'ondemand' });
     return { titleId, availability, event: prepareEventFrom(availability, false) };
   }

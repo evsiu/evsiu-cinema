@@ -372,6 +372,11 @@ export class JellyfinAdapter {
     return ids.length;
   }
 
+  /** one item's folder only (a new episode of a show already in the library shows up in seconds; a whole-library scan can take minutes) */
+  async refreshSeries(itemId: string): Promise<void> {
+    await getLibraryApi(this.serverApi()).refreshItem({ itemId, metadataRefreshMode: MetadataRefreshMode.Default, imageRefreshMode: MetadataRefreshMode.Default, replaceAllMetadata: false, replaceAllImages: false });
+  }
+
   private sportsLibCache: { at: number; ids: string[] } | null = null;
   /**
    * Libraries that hold real sports (Sportarr's imports): a library named like "Sports" or whose folder path contains
