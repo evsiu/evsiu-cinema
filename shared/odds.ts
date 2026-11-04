@@ -115,12 +115,12 @@ export function fromMoneylines(home: number, away: number, draw?: number, threeW
 }
 
 /** what a game detail may carry for the toggles in force (the server gates with this; the page never sees what the profile did not ask for) */
-export function gateMarket<T extends { odds?: unknown; winProbSeries?: unknown; winProb?: unknown; winProbMarks?: unknown; matchup?: { prob?: unknown; odds?: unknown } }>(d: T, want: { odds: boolean; prob: boolean }): T {
+export function gateMarket<T extends { odds?: unknown; winProbSeries?: unknown; winProb?: unknown; winProbMarks?: unknown; models?: unknown; matchup?: { prob?: unknown; odds?: unknown } }>(d: T, want: { odds: boolean; prob: boolean }): T {
   const out: T = { ...d };
   // the legacy fields (matchup.odds / matchup.prob / winProb) are market data too: they follow the same two switches
   if (!want.odds) { delete out.odds; if (out.matchup) { const { odds: _o, ...rest } = out.matchup; out.matchup = rest; } }
   // a matchup chance that was DERIVED from the betting line is odds data, not the predictor
   if (want.prob && !want.odds && out.matchup && (out.matchup.prob as { source?: string } | undefined)?.source === 'odds') { const { prob: _q, ...rest } = out.matchup; out.matchup = rest; }
-  if (!want.prob) { delete out.winProbSeries; delete out.winProb; delete out.winProbMarks; if (out.matchup) { const { prob: _p, ...rest } = out.matchup; out.matchup = rest; } }
+  if (!want.prob) { delete out.winProbSeries; delete out.winProb; delete out.winProbMarks; delete out.models; if (out.matchup) { const { prob: _p, ...rest } = out.matchup; out.matchup = rest; } }
   return out;
 }

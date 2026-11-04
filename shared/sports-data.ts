@@ -111,6 +111,8 @@ export interface VenueInfo {
   country?: string;
   indoor?: boolean;
   grass?: boolean;
+  /** 'open' air, 'retractable' roof or 'dome' (server/src/data/venues.json); weather only for 'open' */
+  roof?: 'open' | 'retractable' | 'dome';
   capacity?: number;
   attendance?: number;
   /** only for outdoor venues */

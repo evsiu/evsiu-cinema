@@ -79,7 +79,7 @@ function fakeRenderer(over: { init?: (c: any, lost: () => void) => boolean } = {
 let F: Fake;
 const saved = { gl: renderers.gl, d2: renderers['2d'] };
 beforeEach(() => { vi.spyOn(performance, 'now').mockImplementation(() => F.clock()); });
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); renderers.gl = saved.gl; renderers['2d'] = saved['2d']; });
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); renderers.gl = saved.gl; renderers['2d'] = saved.d2; });
 
 // ---- state vectors ----------------------------------------------------------------------------------------------------------
 describe('weather scene state', () => {
@@ -308,7 +308,7 @@ describe('storm flash is photosensitivity-safe', () => {
         get: (_t, k) => (k === 'createLinearGradient' || k === 'createRadialGradient' ? () => grad : () => ctx),
         set: (_t, k, v) => { if (k === 'fillStyle' && typeof v === 'string' && v.startsWith('rgba(82,92,140')) n++; return true; },
       });
-      const r = canvas2dRenderer(); r.init({ getContext: () => ctx });
+      const r: any = canvas2dRenderer(); r.init({ getContext: () => ctx });
       r.draw(vec('storm', true), ph, { w: 280, h: 160, sc: 1, ...q });
       return n;
     };
