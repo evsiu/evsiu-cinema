@@ -30,6 +30,7 @@ import { isNoRelease, isNotReleased } from '../../../shared/prepare-stage';
 import type { Stamped } from '../../../shared/prepare-budget';
 import { isChannelKey, LiveBar, liveLineup, useZap } from './LiveBar';
 import { fastLoad, preloadHls } from './warmup';
+import { resolveEpisodeAhead, resolveItemAhead } from '../data/resolve';
 import { currentLinkMbps, liveHlsConfig } from './liveStart';
 import { linkSampler } from '../data/link';
 import { attachStream, forceHlsJs, needsHlsJs, setAdsNeedHlsJs } from './hls';
@@ -354,6 +355,9 @@ export default function PlayerPage() {
         if (ready) return begin();
         // not on the NAS yet: Play goes straight to the Preparing screen (load / offload — nothing is asked, nothing is "downloaded")
         setPhase('preparing');
+        // the item about to be prepared: its release is resolved first (a no-op when the title page already did)
+        if (ep) resolveEpisodeAhead(source, t.id, ep.id, 'play-focus');
+        else resolveItemAhead(source, t.id, 'play-focus');
         cancel = source.prepare(t, (e) => {
           if (!alive) return;
           // every poll is stamped (the time budget needs "nothing changed for N minutes"); the visible list only grows
@@ -1489,6 +1493,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       }
       // an episode the title page lists as ready is still verified once; tmdbep ids are Gets
       const epId = ep?.id ?? nextId;
+      // resolve-ahead first: the release is found and verified before the background prepare asks for the episode
+      resolveEpisodeAhead(source, title.id, epId, 'next-episode');
       cancel = source.prepare(title, (ev) => {
         if (stopped) return;
         setNextNoRelease(isNoRelease(ev.stage));

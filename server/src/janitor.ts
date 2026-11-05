@@ -26,7 +26,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { API } from '../../shared/api';
 import { keepSet, keptBy } from '../../shared/protect';
 import { insideRoots, janitorPlan, type JanitorMode, type JanitorMovieInput, type JanitorPlan, type JanitorSeriesInput, type PlanItem } from '../../shared/janitor-policy';
-import type { LedgerRow } from '../../shared/ledger';
+import { keepEntriesHold, type KeepEntry, type LedgerRow } from '../../shared/ledger';
 import type { ClearMediaView, JanitorOnNasView, JanitorPlanView, JanitorRunView, JanitorStatus, TitleDetail } from '../../shared/types';
 import type { ArrEndpoint } from './arrstatus';
 import { HttpError } from './errors';
@@ -89,6 +89,8 @@ export interface JanitorDeps {
   seerr: SeerrClient | null;
   /** every profile's ledger rows */
   ledgerRows: () => LedgerRow[];
+  /** the ledger's own keep list (ProgressService.keepSet = shared/ledger keepEntries): in-progress rows and the queued-next episode, a second guard beside protect.keepSet */
+  keepEntries?: () => KeepEntry[];
   /** pull Jellyfin's Played / positions of every profile into the ledger; throws when Jellyfin can't be read */
   syncJellyfin?: () => Promise<void>;
   /**
@@ -235,6 +237,16 @@ export class Janitor {
     return plan;
   }
 
+  /** the ledger's keep list (keepEntries) holds this target? Never throws: a broken keep list must not turn a guard off silently, so an error holds the item */
+  private ledgerKeeps(t: { kind: 'movie' | 'episode' | 'series'; tmdbId?: number; tvdbId?: number; season?: number; episodes?: number[] }): KeepEntry | { reason: string } | undefined {
+    if (!this.d.keepEntries) return undefined;
+    try {
+      return keepEntriesHold(this.d.keepEntries(), t);
+    } catch {
+      return { reason: 'keep list unreadable' };
+    }
+  }
+
   private titleIdOf(i: { kind: string; tmdbId?: number }): string | undefined {
     return i.tmdbId ? tmdbTitleId(i.kind === 'movie' ? 'movie' : 'tv', i.tmdbId) : undefined;
   }
@@ -333,9 +345,12 @@ export class Janitor {
         continue;
       }
       // last line of defence (retention keep set): somebody started playing between the plan and this delete -> this item stays
-      const held = !o.guard ? undefined : keptBy(keepSet(this.d.ledgerRows(), { now: this.clock(), activeDays: 0, abandonDays: this.cfg.idleDays, nextEpisodes: this.cfg.nextEpisodes }), { kind: item.action === 'delete-movie' ? 'movie' : item.action === 'delete-series' ? 'series' : 'episode', tmdbId: item.tmdbId, tvdbId: item.tvdbId, season: item.season, episodes: item.episodes });
-      if (held) {
-        this.d.audit.add({ ...who, action: 'janitor.keep-guard', target, ok: true, detail: { ...detail, heldBy: held.profiles.length, episodes: held.episodes } });
+      const tgt = { kind: item.action === 'delete-movie' ? 'movie' as const : item.action === 'delete-series' ? 'series' as const : 'episode' as const, tmdbId: item.tmdbId, tvdbId: item.tvdbId, season: item.season, episodes: item.episodes };
+      const held = !o.guard ? undefined : keptBy(keepSet(this.d.ledgerRows(), { now: this.clock(), activeDays: 0, abandonDays: this.cfg.idleDays, nextEpisodes: this.cfg.nextEpisodes }), tgt);
+      // batch 16: the ledger's own keep list (in progress anywhere in the resume window + the queued-next episode) is asked too
+      const ledgerHeld = !o.guard || held ? undefined : this.ledgerKeeps(tgt);
+      if (held || ledgerHeld) {
+        this.d.audit.add({ ...who, action: 'janitor.keep-guard', target, ok: true, detail: { ...detail, heldBy: held ? held.profiles.length : 1, episodes: held ? held.episodes : [], ...(ledgerHeld ? { ledger: ledgerHeld.reason } : {}) } });
         out.actions.push({ title: item.title, action: item.action, reason: 'kept: someone is watching it', ok: true, dry: true });
         continue;
       }
@@ -535,7 +550,10 @@ export class Janitor {
       }
     }
     // what a viewer is part-way through stays, unless the admin chose to include it (the same keep-guard the janitor uses)
-    const watching = (it: PlanItem) => keptBy(keepSet(this.d.ledgerRows(), { now, activeDays: 0, abandonDays: this.cfg.idleDays, nextEpisodes: this.cfg.nextEpisodes }), { kind: it.action === 'delete-movie' ? 'movie' : 'series', tmdbId: it.tmdbId, tvdbId: it.tvdbId });
+    const watching = (it: PlanItem) => {
+      const t = { kind: it.action === 'delete-movie' ? 'movie' as const : 'series' as const, tmdbId: it.tmdbId, tvdbId: it.tvdbId };
+      return keptBy(keepSet(this.d.ledgerRows(), { now, activeDays: 0, abandonDays: this.cfg.idleDays, nextEpisodes: this.cfg.nextEpisodes }), t) ?? this.ledgerKeeps(t);
+    };
     const go = o.includeWatching ? items : items.filter((it) => {
       if (!watching(it)) return true;
       skipped.push({ title: it.title, why: 'someone is watching it' });

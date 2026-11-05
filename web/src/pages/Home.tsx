@@ -11,6 +11,7 @@ import { pageKeys } from '../data/pages';
 import { CollectionLanes, SeasonalAmbient } from '../components/SeasonalRows';
 import { BrandShelf } from '../components/Brands';
 import { isLite, markPainted, report, setLite } from '../app/diag';
+import { resolveRowsAhead } from '../data/resolve';
 
 /** Hero + rows + data attribution: Home, Movies, TV Shows and the service pages share it. */
 export function CatalogView({ data, kicker, heroKey = 'HERO', testId, onChanged, children, enter = true, slot, slotAt = 2, tail, shelf }: { data: HomeData; kicker?: string; heroKey?: string; testId: string; onChanged?: () => void; children?: React.ReactNode; enter?: boolean; /** rendered before row `slotAt` (Home's seasonal rows) */ slot?: React.ReactNode; slotAt?: number; /** rendered after the rows (lazy collection rows) */ tail?: React.ReactNode; /** rendered above the first row, under the hero (Home's brand shelf) */ shelf?: React.ReactNode }) {
@@ -115,6 +116,12 @@ export function HomePage() {
     a = requestAnimationFrame(() => { b = requestAnimationFrame(() => markPainted('home')); });
     return () => { cancelAnimationFrame(a); cancelAnimationFrame(b); };
   }, [!!data]); // eslint-disable-line react-hooks/exhaustive-deps
+  // resolve-ahead: the first Up Next / Continue / My List cards that are not on the NAS get their release found and verified now (nothing is fetched)
+  useEffect(() => {
+    if (!data) return;
+    const id = setTimeout(() => resolveRowsAhead(source, data.rows), 1500);
+    return () => clearTimeout(id);
+  }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
   // still a skeleton after 15 s: tell the server why (data in hand or not) and offer the lighter page
   useEffect(() => {
     if (data || error) { setSlow(false); return; }

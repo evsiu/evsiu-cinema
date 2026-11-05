@@ -1594,6 +1594,11 @@ export class MockSource implements CinemaSource {
     this.ramWarm.add(titleId);
   }
 
+  /** the demo fetches nothing; e2e tests read what was resolved ahead */
+  resolveAhead(titleId: string, reason: string, episodeId?: string): void {
+    ((globalThis as { __evsiuResolves?: unknown[] }).__evsiuResolves ??= []).push({ titleId, reason, episodeId });
+  }
+
   /** titles whose head is "in the NAS's RAM head store": hinted (dwell), or in Up Next / Continue Watching */
   private ramWarm = new Set<string>();
   /**

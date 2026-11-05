@@ -326,6 +326,8 @@ export class LiveCatalog {
   private lastPlaybackReport = 0;
   /** duplicate Get / request for the same item inside 15 s share one result (a double click, a client retry) */
   private readonly requestOnce = new Coalescer<StatusResponse>(15_000);
+  /** one Get of one episode per person per 3 s: a prewarm and a Play (or a double click) that arrive together make one Sonarr call, one budget unit, one audit line */
+  private readonly episodeGetOnce = new Coalescer<StatusResponse>(3_000);
   /** the pipeline timings sink (routes8.ts): one note per release decision, keyed like the PrepareTracker */
   onPrepareNote?: (key: string, note: { action: string; reason: string; picked?: { title: string; group: string; indexer: string; sizeMb: number; rank: number }; droppedGroups?: string[]; droppedCount?: number; considered?: number; searchMs?: number; grabMs?: number }) => void;
   /** the last TMDB index rebuild: how long it took and how many Jellyfin items it covered */
@@ -1051,13 +1053,15 @@ export class LiveCatalog {
           const seasons = (d.seasons ?? []).filter((x) => x.seasonNumber > 0);
           const full: typeof seasons = [];
           for (let i = 0; i < seasons.length; i += 6) full.push(...(await Promise.all(seasons.slice(i, i + 6).map((x) => this.cs!.season(pid.tmdbId, x.seasonNumber, s.seerrUserId).catch(() => x)))));
+          // a series-only match (Seerr says the show is available / partly there, but no Jellyfin item) is not an episode being Ready: Play on it would find nothing
+          const epAvail = seriesOnlyEpisodeAvailability(base.availability);
           seerrSeasons = full.map((x) => ({
             number: x.seasonNumber,
             name: x.name ?? `Season ${x.seasonNumber}`,
-            availability: base.availability,
+            availability: epAvail,
             episodes: (x.episodes ?? []).map((e) => ({
               id: `tmdbep-${pid.tmdbId}-${e.seasonNumber}-${e.episodeNumber}`, showId: id, season: e.seasonNumber, number: e.episodeNumber, title: e.name, overview: e.overview ?? '',
-              runtimeMin: d.episodeRunTime?.[0] ?? 0, still: tmdbImg('w500', e.stillPath) ?? { kind: 'proc', seed: `${id}-${e.id}`, label: e.name, variant: 'still' }, availability: base.availability, airDate: e.airDate ?? undefined,
+              runtimeMin: d.episodeRunTime?.[0] ?? 0, still: tmdbImg('w500', e.stillPath) ?? { kind: 'proc', seed: `${id}-${e.id}`, label: e.name, variant: 'still' }, availability: epAvail, airDate: e.airDate ?? undefined,
             })),
           }));
         }
@@ -3053,6 +3057,14 @@ export class LiveCatalog {
    * seasons); attribution goes to the audit log.
    */
   async getEpisode(s: Session, titleId: string, episodeId: string, lane: Lane = 'now', reason = 'get'): Promise<StatusResponse> {
+    const once = this.episodeGetOnce.run(`ep|${s.userId}|${titleId}|${lane}|${episodeId}`, () => this.getEpisodeNow(s, titleId, episodeId, lane, reason));
+    if (!once.shared) return once.p;
+    const first = await once.p;
+    // the shared answer is a moment old: report the state as it is now
+    return this.episodeStatus(s, titleId, episodeId, lane).catch(() => first);
+  }
+
+  private async getEpisodeNow(s: Session, titleId: string, episodeId: string, lane: Lane = 'now', reason = 'get'): Promise<StatusResponse> {
     this.findable.hold();
     // a person asking again ("try again" after a not-found) starts a fresh search; the schedule's own retries do not come through here
     if (reason === 'get') this.notFound.forget(`${titleId}|${lane}|${episodeId}`);
@@ -3496,6 +3508,11 @@ function episodeAvailability(st: EpisodeState | undefined, fallback: import('../
   if (st === 'searching') return { state: 'preparing', progress: 0.1, note: 'Searching' };
   if (st === 'get') return { state: 'ondemand' };
   return fallback;
+}
+
+/** an episode's availability when only the SERIES matched (no Jellyfin item): never Ready/partial, those need the episode's own file */
+export function seriesOnlyEpisodeAvailability(a: import('../../shared/types').Availability): import('../../shared/types').Availability {
+  return a.state === 'ready' || a.state === 'partial' ? { state: 'ondemand' } : a;
 }
 
 export type { Episode };

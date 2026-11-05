@@ -18,7 +18,7 @@ PRAGMA synchronous = NORMAL;
 CREATE TABLE IF NOT EXISTS progress (
   profile TEXT NOT NULL, key TEXT NOT NULL, kind TEXT NOT NULL, tmdb INTEGER, tvdb INTEGER, season INTEGER, episode INTEGER,
   title TEXT, episode_title TEXT, position_sec REAL NOT NULL DEFAULT 0, duration_sec REAL, played INTEGER NOT NULL DEFAULT 0, played_at INTEGER,
-  updated_at INTEGER NOT NULL, item_id TEXT, synced_at INTEGER, source TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL, item_id TEXT, synced_at INTEGER, source TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, credits_at_sec REAL,
   PRIMARY KEY (profile, key)
 );
 CREATE INDEX IF NOT EXISTS progress_key ON progress(key);
@@ -56,6 +56,9 @@ export class StateDb {
     // round 11: the avatar version (bumped on every picture change; other devices refresh on it) — older files lack it
     const cols = (this.db.prepare('PRAGMA table_info(profile_meta)').all() as Rec[]).map((c) => String(c.name));
     if (!cols.includes('avatar_ver')) this.db.exec('ALTER TABLE profile_meta ADD COLUMN avatar_ver INTEGER NOT NULL DEFAULT 0');
+    // batch 16: the credits marker rides on the ledger row — older files lack the column
+    const pcols = (this.db.prepare('PRAGMA table_info(progress)').all() as Rec[]).map((c) => String(c.name));
+    if (!pcols.includes('credits_at_sec')) this.db.exec('ALTER TABLE progress ADD COLUMN credits_at_sec REAL');
     this.ledger = new ProgressLedger(this.db);
     this.audit = new AuditLog(this.db);
   }
@@ -268,7 +271,7 @@ function rowFrom(r: Rec): LedgerRow {
   return {
     profile: String(r.profile), key: String(r.key), kind: r.kind === 'episode' ? 'episode' : 'movie', tmdb: num(r.tmdb), tvdb: num(r.tvdb), season: num(r.season), episode: num(r.episode),
     title: str(r.title), episodeTitle: str(r.episode_title), positionSec: Number(r.position_sec), durationSec: num(r.duration_sec), played: !!r.played, playedAt: num(r.played_at),
-    updatedAt: Number(r.updated_at), itemId: str(r.item_id), syncedAt: num(r.synced_at), source: (str(r.source) ?? 'report') as LedgerRow['source'], hidden: !!r.hidden,
+    updatedAt: Number(r.updated_at), itemId: str(r.item_id), syncedAt: num(r.synced_at), source: (str(r.source) ?? 'report') as LedgerRow['source'], hidden: !!r.hidden, creditsAtSec: num(r.credits_at_sec),
   };
 }
 
@@ -314,13 +317,13 @@ export class ProgressLedger {
 
   private put(r: LedgerRow): void {
     this.db
-      .prepare(`INSERT INTO progress (profile, key, kind, tmdb, tvdb, season, episode, title, episode_title, position_sec, duration_sec, played, played_at, updated_at, item_id, synced_at, source, hidden)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(profile, key) DO UPDATE SET kind=excluded.kind, tmdb=excluded.tmdb, tvdb=excluded.tvdb, season=excluded.season,
+      .prepare(`INSERT INTO progress (profile, key, kind, tmdb, tvdb, season, episode, title, episode_title, position_sec, duration_sec, played, played_at, updated_at, item_id, synced_at, source, hidden, credits_at_sec)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(profile, key) DO UPDATE SET kind=excluded.kind, tmdb=excluded.tmdb, tvdb=excluded.tvdb, season=excluded.season,
         episode=excluded.episode, title=excluded.title, episode_title=excluded.episode_title, position_sec=excluded.position_sec, duration_sec=excluded.duration_sec,
-        played=excluded.played, played_at=excluded.played_at, updated_at=excluded.updated_at, item_id=excluded.item_id, synced_at=excluded.synced_at, source=excluded.source, hidden=excluded.hidden`)
+        played=excluded.played, played_at=excluded.played_at, updated_at=excluded.updated_at, item_id=excluded.item_id, synced_at=excluded.synced_at, source=excluded.source, hidden=excluded.hidden, credits_at_sec=excluded.credits_at_sec`)
       .run(
         r.profile, r.key, r.kind, r.tmdb ?? null, r.tvdb ?? null, r.season ?? null, r.episode ?? null, r.title ?? null, r.episodeTitle ?? null, r.positionSec, r.durationSec ?? null,
-        r.played ? 1 : 0, r.playedAt ?? null, r.updatedAt, r.itemId ?? null, r.syncedAt ?? null, r.source, r.hidden ? 1 : 0,
+        r.played ? 1 : 0, r.playedAt ?? null, r.updatedAt, r.itemId ?? null, r.syncedAt ?? null, r.source, r.hidden ? 1 : 0, r.creditsAtSec ?? null,
       );
   }
 

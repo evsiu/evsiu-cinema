@@ -7,6 +7,7 @@ import { TrailerOverlay } from '../components/TrailerOverlay';
 import { titleTrailer } from '../../../shared/links';
 import { PLAY_FOCUS_DWELL_MS } from '../../../shared/prewarm';
 import { fastLoad, preloadHls, warmPlay } from '../player/warmup';
+import { resolvePlayFocus, resolveTitleAhead } from '../data/resolve';
 import { Modal } from '../components/ui';
 import { TitleMenu } from '../components/TitleMenu';
 import { isOut, outLabel } from '../../../shared/release';
@@ -153,6 +154,8 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   const more = useData(() => source.getMoreLikeThis(t.kind, t.id), [t.id], `more:${t.kind}:${t.id}`);
 
   const nextEp = t.seasons?.flatMap((s) => s.episodes).find((e) => e.id === t.nextEpisodeId);
+  // resolve-ahead: opening a title that is not on the NAS finds and verifies its release now (nothing is fetched); Play then grabs it at once
+  useEffect(() => { resolveTitleAhead(source, t); }, [t.id, t.nextEpisodeId, t.availability.state]); // eslint-disable-line react-hooks/exhaustive-deps
   const progress = nextEp?.user?.progress ?? (t.kind === 'movie' ? t.user?.progress : undefined);
   const playable = isPlayable(t.availability) && (!nextEp || nextEp.availability.state === 'ready');
   // not out yet (the title, or the episode Play would start): Play / Get / Download / versions are greyed with the reason, never a silent no-op
@@ -364,6 +367,8 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
                 // a Ready title only: its head + PlaybackInfo into the BFF's RAM from the NAS's own disk, player + hls.js
                 // chunks loaded (player/warmup.ts). Never a request / download (round 9).
                 if (!gate.label && isPlayable(t.availability) && (!nextEp || nextEp.availability.state === 'ready')) warmPlay(source, t.id, nextEp?.id);
+                // not on the NAS: Play focused is intent, so the release is resolved (again, if the open was long ago); still nothing is fetched
+                else if (!gate.label) resolvePlayFocus(source, t);
               }, PLAY_FOCUS_DWELL_MS);
             }}
           >

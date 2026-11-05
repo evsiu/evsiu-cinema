@@ -39,6 +39,8 @@ export interface LedgerRow {
   source: LedgerSource;
   /** removed from Continue Watching by the person (cleared by the next real progress) */
   hidden: boolean;
+  /** where the credits start (the player's Outro marker), last reported: the server can tell "finished" without the player */
+  creditsAtSec?: number;
 }
 
 export interface LedgerEvent {
@@ -123,6 +125,7 @@ export function mergeProgress(prev: LedgerRow | undefined, profile: string, ev: 
     episodeTitle: ev.episodeTitle ?? base.episodeTitle,
     durationSec: ev.durationSec && ev.durationSec > 0 ? ev.durationSec : base.durationSec,
     itemId: ev.itemId ?? base.itemId,
+    creditsAtSec: ev.creditsAtSec && ev.creditsAtSec > 0 ? ev.creditsAtSec : base.creditsAtSec,
   };
   // 1. latest timestamp wins for the position
   const newer = ev.at > base.updatedAt;
@@ -134,7 +137,7 @@ export function mergeProgress(prev: LedgerRow | undefined, profile: string, ev: 
     if (ev.positionSec > 0) row.hidden = false;
   }
   // 3. finishing marks played and resets the position
-  const done = ev.played === true || (ev.positionSec !== undefined && newer && finished(ev.positionSec, row.durationSec, rules, ev.creditsAtSec));
+  const done = ev.played === true || (ev.positionSec !== undefined && newer && finished(ev.positionSec, row.durationSec, rules, ev.creditsAtSec ?? row.creditsAtSec));
   if (done) {
     if (!row.played || (row.playedAt ?? 0) < ev.at) row.playedAt = ev.at;
     row.played = true;
@@ -259,6 +262,21 @@ export function keepEntries(rows: LedgerRow[], next: { last: LedgerRow; season: 
   for (const r of rows) if (resumable(r, rules)) out.push({ profile: r.profile, key: r.key, titleKey: titleKeyOf(r.key), kind: r.kind, tmdb: r.tmdb, tvdb: r.tvdb, season: r.season, episode: r.episode, reason: 'in-progress' });
   for (const n of next) out.push({ profile: n.last.profile, key: `${titleKeyOf(n.last.key)}:s${n.season}e${n.episode}`, titleKey: titleKeyOf(n.last.key), kind: 'episode', tmdb: n.last.tmdb, tvdb: n.last.tvdb, season: n.season, episode: n.episode, reason: 'up-next' });
   return out;
+}
+
+/**
+ * Does the ledger's keep list (keepEntries) hold this deletion target? A film by its TMDB id; a series by TMDB / TVDB id (any held episode of it holds the
+ * whole series); a set of episodes of one season only when one of them is held. Pure; the janitor asks this as a second guard beside protect.keepSet.
+ */
+export function keepEntriesHold(entries: KeepEntry[], t: { kind: 'movie' | 'episode' | 'series'; tmdbId?: number; tvdbId?: number; season?: number; episodes?: number[] }): KeepEntry | undefined {
+  return entries.find((e) => {
+    if (t.kind === 'movie') return e.kind === 'movie' && !!t.tmdbId && e.tmdb === t.tmdbId;
+    if (e.kind !== 'episode') return false;
+    const same = (!!t.tmdbId && e.tmdb === t.tmdbId) || (!!t.tvdbId && e.tvdb === t.tvdbId);
+    if (!same) return false;
+    if (t.kind === 'series') return true;
+    return (t.episodes ?? []).some((n) => e.season === t.season && e.episode === n);
+  });
 }
 
 /** a report that arrives late (queued while offline, or after the app was killed) never moves the position backwards in time and never zeroes it */

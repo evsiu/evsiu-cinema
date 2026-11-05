@@ -25,11 +25,14 @@ export const users: UserDto[] = [
 
 export const authResult: AuthenticationResult = { AccessToken: 'user-token-edison', ServerId: 'srv1', User: users[0] };
 
+/** played-at times are relative to now: a fixed date drifts out of every "idle for N hours" window (the janitor keeps what was played in the last 12 h) */
+const hoursAgo = (h: number): string => new Date(Date.now() - h * 3_600_000).toISOString();
+
 export const meridian: BaseItemDto = {
   Id: IDS.meridian, Name: 'The Long Meridian', Type: 'Movie', ProductionYear: 2026, OfficialRating: 'PG-13', RunTimeTicks: 134 * 60 * 10_000_000,
   Overview: 'A retired surveyor and his estranged son walk the length of an abandoned orbital tether line.', Genres: ['Drama', 'Science Fiction'],
   CommunityRating: 8.6, ProviderIds: { Tmdb: '900001', Imdb: 'tt0000001' }, ImageTags: { Primary: 'p1' }, BackdropImageTags: ['b1'], DateCreated: '2026-10-10T10:00:00Z',
-  UserData: { PlaybackPositionTicks: 1800 * 10_000_000, PlayedPercentage: 22.4, Played: false, IsFavorite: true, Key: 'k', ItemId: IDS.meridian, LastPlayedDate: '2026-10-12T20:00:00Z' },
+  UserData: { PlaybackPositionTicks: 1800 * 10_000_000, PlayedPercentage: 22.4, Played: false, IsFavorite: true, Key: 'k', ItemId: IDS.meridian, LastPlayedDate: hoursAgo(3) },
   MediaStreams: [
     { Type: 'Video', Index: 0, Codec: 'hevc', Width: 3840, Height: 2160, VideoRangeType: 'DOVIWithHDR10', DisplayTitle: '4K Dolby Vision HEVC' },
     { Type: 'Audio', Index: 1, Codec: 'truehd', Language: 'eng', Profile: 'Dolby TrueHD + Dolby Atmos', DisplayTitle: 'English - Dolby TrueHD Atmos 7.1', IsDefault: true },
@@ -66,7 +69,7 @@ const ep = (id: string, n: number, extra: Partial<BaseItemDto> = {}): BaseItemDt
   Id: id, Name: ['Undertow', 'Sea Wall', 'Low Water'][n - 1], Type: 'Episode', SeriesId: IDS.lowtide, SeriesName: 'Low Tide', SeasonId: IDS.lowtideS1, ParentIndexNumber: 1, IndexNumber: n,
   RunTimeTicks: 52 * 60 * 10_000_000, ImageTags: { Primary: `e${n}` }, Overview: `Episode ${n}.`, UserData: { Played: n < 3, Key: `ek${n}`, ItemId: id }, ...extra,
 });
-export const episodes = [ep(IDS.ep1, 1), ep(IDS.ep2, 2), ep(IDS.ep3, 3, { UserData: { PlaybackPositionTicks: 600 * 10_000_000, PlayedPercentage: 19, Played: false, Key: 'ek3', ItemId: IDS.ep3, LastPlayedDate: '2026-10-13T08:00:00Z' } })];
+export const episodes = [ep(IDS.ep1, 1), ep(IDS.ep2, 2), ep(IDS.ep3, 3, { UserData: { PlaybackPositionTicks: 600 * 10_000_000, PlayedPercentage: 19, Played: false, Key: 'ek3', ItemId: IDS.ep3, LastPlayedDate: hoursAgo(2) } })];
 
 export const resume: BaseItemDtoQueryResult = { Items: [meridian, episodes[2]], TotalRecordCount: 2, StartIndex: 0 };
 export const nextUp: BaseItemDtoQueryResult = { Items: [episodes[2]], TotalRecordCount: 1, StartIndex: 0 };
