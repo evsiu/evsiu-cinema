@@ -58,7 +58,7 @@ export async function go(page: Page, url: string, vp?: Vp) {
 
 const tomorrow = () => new Date(Date.now() - 5 * 3600_000 + 86400_000).toISOString().slice(0, 10);
 const yesterday = () => new Date(Date.now() - 5 * 3600_000 - 86400_000).toISOString().slice(0, 10);
-export interface PageDef { name: string; url: string; tab?: string; click?: string; bracket?: boolean; hubView?: 'home' | 'watch' | 'scores' }
+export interface PageDef { name: string; url: string; tab?: string; click?: string; /** testids clicked, in order, after `click` (a tab on the page that opened) */ then?: string[]; bracket?: boolean; hubView?: 'home' | 'watch' | 'scores' }
 export function pageDefs(): PageDef[] {
   const y = yesterday(), tm = tomorrow();
   const tabs = (id: string, name: string, which = ['scores', 'standings', 'leaders', 'news']): PageDef[] => which.map((t) => ({ name: `${name}-${t}`, url: `/sports/league/${id}`, tab: t }));
@@ -74,6 +74,17 @@ export function pageDefs(): PageDef[] {
     { name: 'game-nba-pre', url: `/sports/game/nba/nba-${tm}-0` }, { name: 'game-nfl-pre', url: `/sports/game/nfl/nfl-${tm}-0` }, { name: 'game-epl-pre', url: `/sports/game/eng.1/eng.1-${tm}-0` },
     { name: 'team-nba', url: '/sports/league/nba', tab: 'standings', click: '[data-testid^="st-"]' },
     { name: 'player-nba', url: '/sports/league/nba', tab: 'leaders', click: '[data-testid^="leader-row-"]' },
+    // batch 4: the game modules (a final and a game in progress), team depth / injuries / rank strips, the player career and season log, the playoff picture
+    { name: 'game-nba-live', url: `/sports/game/nba/nba-${y}-0~in` }, { name: 'game-nfl-live', url: `/sports/game/nfl/nfl-${y}-0~in` },
+    { name: 'team-nfl', url: '/sports/league/nfl', tab: 'standings', click: '[data-testid^="st-"]:not([data-testid^="st-pic"]):not([data-testid^="st-group"])' },
+    { name: 'team-nfl-depth', url: '/sports/league/nfl', tab: 'standings', click: '[data-testid^="st-"]:not([data-testid^="st-pic"]):not([data-testid^="st-group"])', then: ['tp-tab-depth'] },
+    { name: 'team-nfl-injuries', url: '/sports/league/nfl', tab: 'standings', click: '[data-testid^="st-"]:not([data-testid^="st-pic"]):not([data-testid^="st-group"])', then: ['tp-tab-injuries'] },
+    { name: 'team-nba-stats', url: '/sports/league/nba', tab: 'standings', click: '[data-testid^="st-"]:not([data-testid^="st-pic"]):not([data-testid^="st-group"])', then: ['tp-tab-stats'] },
+    { name: 'player-nfl', url: '/sports/league/nfl', tab: 'leaders', click: '[data-testid^="leader-row-"]' },
+    { name: 'player-nfl-career', url: '/sports/league/nfl', tab: 'leaders', click: '[data-testid^="leader-row-"]', then: ['pp-tab-career'] },
+    { name: 'player-nba-log', url: '/sports/league/nba', tab: 'leaders', click: '[data-testid^="leader-row-"]', then: ['pp-tab-log'] },
+    { name: 'player-nba-splits', url: '/sports/league/nba', tab: 'leaders', click: '[data-testid^="leader-row-"]', then: ['pp-tab-splits'] },
+    { name: 'nfl-playoff', url: '/sports/league/nfl', tab: 'standings', then: ['st-pic-picture'] }, { name: 'nba-playoff', url: '/sports/league/nba', tab: 'standings', then: ['st-pic-picture'] },
     { name: 'event-atp', url: '/sports/league/atp', tab: 'scores', click: '.sg-card' }, { name: 'event-pga', url: '/sports/league/pga', tab: 'scores', click: '.sg-card' }, { name: 'event-ufc', url: '/sports/league/ufc', tab: 'scores', click: '.sg-card' },
     { name: 'event-f1', url: '/sports/league/f1', tab: 'scores', click: '.sg-card' },
   ];
@@ -85,6 +96,7 @@ export async function openPage(page: Page, d: PageDef, vp: Vp) {
   if (d.tab) { await page.getByTestId(`league-tab-${d.tab}`).click({ timeout: 2500 }).catch(() => undefined); await page.waitForTimeout(500); }
   if (d.bracket) { await page.getByTestId('stview-bracket').click({ timeout: 2500 }).catch(() => undefined); await page.waitForTimeout(800); }
   if (d.click) { await page.locator(d.click).first().click({ timeout: 2500 }).catch(() => undefined); await page.waitForTimeout(1200); }
+  for (const t of d.then ?? []) { await page.getByTestId(t).click({ timeout: 2500 }).catch(() => undefined); await page.waitForTimeout(900); }
   await page.waitForLoadState('networkidle').catch(() => undefined);
   await page.waitForTimeout(500);
 }

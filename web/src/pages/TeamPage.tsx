@@ -279,7 +279,7 @@ export function TeamPage() {
         )}
         {cur === 'depth' && depth && <div className="tm-wide"><Later h={14}><DepthChart league={lid} depth={depth} /></Later></div>}
         {cur === 'injuries' && injuries && <div className="tm-wide"><Later h={10}><InjuryList league={lid} items={injuries} /></Later></div>}
-        {cur === 'stats' && leagueStats && <Later h={16}><RankBoard stats={leagueStats} teamId={id} nTeams={nTeams} /></Later>}
+        {cur === 'stats' && leagueStats && <Later h={16}><RankBoard stats={leagueStats} teamId={id} /></Later>}
         {cur === 'stats' && elo && <Later h={8}><PowerRating table={elo} team={data.name} /></Later>}
         {cur === 'stats' && hasStats && (
           <section className="gp-panel tm-wide" data-testid="tp-stats">

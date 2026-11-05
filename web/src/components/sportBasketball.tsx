@@ -74,7 +74,7 @@ export function BBZones({ d }: { d: GameDetail }) {
           <p className="b4-note">Darker = more attempts. {cur.made} of {cur.att} located shots made.</p>
         </div>
         <div className="b4-zrows" data-testid="zone-rows">
-          <div className="b4-zrow head"><span /><b>{away.short}</b><span /><b>{home.short}</b></div>
+          <div className="b4-zrow head"><span /><b>{away.short}</b><span className="b4-zl mid" /><b>{home.short}</b></div>
           {ZONES.map((z) => {
             const a = cell(za, z.key), h = cell(zh, z.key);
             return (
@@ -115,7 +115,7 @@ export function BBBox({ d }: { d: GameDetail }) {
   const topPts = Math.max(0, ...g.rows.map((r) => Number(r.values[g.columns.findIndex((c) => c.toUpperCase() === 'PTS')]) || 0));
   const ptsI = g.columns.findIndex((c) => c.toUpperCase() === 'PTS');
   const row = (r: BoxRow) => (
-    <Focusable key={r.name} as="div" className={`gm-bx-row b4-bx-row${r.athleteId ? ' link' : ''}`} onEnter={() => r.athleteId && nav(playerPath(d.league, r.athleteId))} testId={`box-player-${r.athleteId ?? r.name}`} label={`${r.name}${r.pos ? `, ${r.pos}` : ''}: ${keep.map((i) => `${g.columns[i]} ${r.values[i] ?? '–'}`).join(', ')}. Player page`}>
+    <Focusable key={r.name} as="div" className={`gm-bx-row b4-bx-row${r.athleteId ? ' plink' : ''}`} onEnter={() => r.athleteId && nav(playerPath(d.league, r.athleteId))} testId={`box-player-${r.athleteId ?? r.name}`} label={`${r.name}${r.pos ? `, ${r.pos}` : ''}: ${keep.map((i) => `${g.columns[i]} ${r.values[i] ?? '–'}`).join(', ')}. Player page`}>
       <span className="b4-bx-name">{r.name}{r.pos && <small>{r.pos}</small>}</span>
       {keep.map((i) => {
         const c = g.columns[i]!.toUpperCase();
