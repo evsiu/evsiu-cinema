@@ -273,3 +273,5 @@ html.layout-tv .sx2 .b4-inj-row { grid-template-columns: 15rem minmax(0, 1fr) mi
 html.layout-tv .sx2 .b4-rk-row { grid-template-columns: minmax(14rem, 1.2fr) minmax(0, 2fr) 7rem 9rem; min-height: 3.4rem; }
 html.layout-tv .sx2 .b4-cb-list, html.layout-tv .sx2 .b4-gl-bars { height: 12rem; }
 html.layout-tv .sx2 .b4-cb, html.layout-tv .sx2 .b4-gl-b { flex-basis: 48px; max-width: 80px; }
+/* TV: the season-year chips of the player game log are bare figures, so they meet the 28px data floor (they were 24px) */
+html.layout-tv body .sx2 .chip.sm.b4-yr { font-size: max(1.75rem, var(--tv-dat)) !important; height: auto; min-height: 2.6rem; }
