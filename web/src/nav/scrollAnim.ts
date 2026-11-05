@@ -61,10 +61,6 @@ export function scrollTo(el: Scroller, axis: 'x' | 'y', want: number): void {
     write({ el, axis, pos: 0, to, seen: 0 }, to);
     return;
   }
-  if ((window as unknown as { __scrollMode?: string }).__scrollMode === 'native') {
-    (el as HTMLElement).scrollTo({ [axis === 'y' ? 'top' : 'left']: to, behavior: 'smooth' });
-    return;
-  }
   if (cur) cur.to = to;
   else {
     const pos = read({ el, axis, pos: 0, to, seen: 0 });

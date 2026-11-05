@@ -149,8 +149,11 @@ test.describe('D-pad Up / Down visits every row in order', () => {
       await page.waitForTimeout(500);
       await page.evaluate(() => { (window as any).__rec.length = 0; });
       await mash(page, 'ArrowDown', 14, 40);
-      const mashed = dedupe((await rec(page)).map((r) => r.k));
-      if (!p.loose) expect(contiguous(mashed, slow), `mashed Down skipped a row: ${mashed.join(' > ')}`).toBeTruthy();
+      const mashedRec = await rec(page);
+      const mashed = dedupe(mashedRec.map((r) => r.k));
+      const diag = await page.evaluate(() => `ph=${document.querySelectorAll('[data-ph]').length} rows=${document.querySelectorAll('[data-row-id]').length}`);
+      console.log(`MASH ${p.name}: ${mashed.join(' > ')} | ${diag} | t=${mashedRec.map((r) => Math.round(r.t % 100000)).join(',')}`);
+      if (!p.loose) expect(contiguous(mashed, slow), `mashed Down skipped a row: ${mashed.join(" > ")} || slow: ${slow.join(" > ")}`).toBeTruthy();
     });
   }
 });
