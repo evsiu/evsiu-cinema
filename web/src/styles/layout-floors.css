@@ -1,0 +1,87 @@
+/* Layout floors (Batch 5). Theme-neutral: sizes and hit areas only, no colours, radii or new tokens.
+   Found by e2e/b5-app-layout.spec.ts (npm run e2e): small text under the 14 px floor on phone / tablet / desktop,
+   a hero dot and a card menu that were not a finger wide, and a sliver of poster shadow that made My list scroll sideways.
+   A floor must never lose a specificity fight with a component rule, hence !important on the font sizes only. */
+
+/* ---- 14 px floor, phone / tablet / desktop ---- */
+html:not(.layout-tv) :is(
+  .avail-word, .badge, .card-title, .card-caption, .ch-num, .chip, .seg, .seg-label, .rail-chip, .btn-pill, .btn-text,
+  .details-col h3, .details-col p, .ep-num, .ep-overview, .gd-ov, .gp-sub, .gp-title,
+  .guide2-corner, .guide2-nowchip, .guide2-slot, .info-pair h3, .info-pair p, .kicker, .link, .muted, .path,
+  .play-left, .poster-chip, .prepare-numbers > span, .prepare-elapsed, .profile-tag, .row-note,
+  .setting-label small, .share-profile > span, .side-h, .small, .sp-tool-label, .step-label, .step-time,
+  .tile-sub, .title-credits, .vp-chapter-name, .vp-lang-label, .vp-times > span, .watched-mark,
+  .attribution p, .bt-sub, .leaving, .poster-type > span, .fx-logo.poster-type > span
+) { font-size: 14px !important; }
+
+/* ---- the hero's pagination dots: a finger-wide hit box (44 px) with the same small dot drawn inside it ---- */
+@media (pointer: coarse) {
+  html:not(.layout-tv) .hero-dots { gap: 0; }
+  html:not(.layout-tv) .hero-dots button { position: relative; width: 44px; height: 44px; background: none; border-radius: 0; }
+  html:not(.layout-tv) .hero-dots button::before { content: ''; position: absolute; left: 50%; top: 50%; width: 0.55rem; height: 0.55rem; margin: -0.275rem 0 0 -0.275rem; border-radius: 50%; background: rgba(255, 255, 255, 0.35); }
+  html:not(.layout-tv) .hero-dots button.on { width: 44px; background: none; }
+  html:not(.layout-tv) .hero-dots button.on::before { width: 1.6rem; margin-left: -0.8rem; border-radius: 999px; background: var(--ink); }
+}
+
+/* ---- the phone search button keeps its icon in the middle (inline-flex alone left it against the left edge of the 44 px box) ---- */
+.phone-search { align-items: center; justify-content: center; }
+
+/* ---- the seasonal tile's sub line wraps inside its plate instead of running 2 px past it ---- */
+.bt-sub { white-space: normal; overflow-wrap: anywhere; }
+
+/* ---- My list / Browse: the soft poster shadow bleeds 4% past the card; on a phone it widened the page by 3 px ---- */
+@media (max-width: 760px) {
+  .title-grid .fx-shadow { left: 0; right: 0; }
+}
+
+/* ---- My list / Browse / Search / Genre on a phone: three equal columns that cannot be pushed wider by a long caption
+   (1fr is minmax(auto, 1fr): a nowrap title made the grid 4-9 px wider than the screen and cut the third poster) ---- */
+@media (max-width: 760px) {
+  .title-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .title-grid > * { min-width: 0; }
+}
+
+/* ---- a settings row grows with its label (title + help line) instead of a fixed 3.6rem that two lines overflowed ---- */
+.setting { height: auto; min-height: 3.6rem; padding-top: 0.55rem; padding-bottom: 0.55rem; }
+
+/* ---- Settings on a phone: the heading starts below the floating Back button, not under it ---- */
+@media (max-width: 760px) {
+  .settings-page > .page-title { margin-top: calc(env(safe-area-inset-top, 0px) + 6.9rem); }
+}
+
+/* ---- the preparing screen: the poster fills a box whose size comes from the card alone, so a late image cannot move the card ---- */
+.prepare-hero > .prepare-poster { position: absolute; top: 0; left: 0; right: 0; bottom: 0; width: auto; height: auto; }
+.prepare-leave, .prepare .btn { font-size: 14px !important; }
+
+/* ---- "lighter animations" (html[data-lite]) trims decoration only: blur and the ambient wash; every tile stays ---- */
+html[data-lite] .amb, html[data-lite] .fx-shadow { display: none; }
+html[data-lite] * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+
+/* ---- the TMDB score is a rating box like the age rating and quality tags (same rim, radius and height as .badge) ---- */
+.title-meta .tm-score { display: inline-flex; align-items: center; height: 1.5rem; padding: 0 0.5rem; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--ink2); }
+
+/* ---- a card's title and caption never grow wider than the card (they ellipsize inside it) ---- */
+.card-meta .card-title, .card-meta .card-caption { max-width: 100%; min-width: 0; }
+
+/* ---- the preparing card on a phone fills the screen: it is anchored at the top so a line that appears (the source, the speed) grows it downward instead of re-centring and nudging everything ---- */
+@media (max-width: 860px) { .prepare-card { align-self: flex-start; } }
+
+/* the floors' tokens, defined here as well as in sports-fit.css (that file only ships with the sports pages, and an undefined var() would drop the size) */
+html.layout-tv { --tv-lab: 22px; --tv-dat: 28px; }
+@media (max-width: 1500px) { html.layout-tv { --tv-lab: 15px; --tv-dat: 19px; } }
+
+/* ---- TV floors: 22 px labels / 28 px figures (15 / 19 at a 1280x720 viewport) from the --tv-lab / --tv-dat tokens in sports-fit.css ---- */
+html.layout-tv :is(
+  .poster-chip, .badge, .side-h, .tile-sub, .seg, .seg-label, .rail-chip, .step-label, .kicker, .bt-sub, .attribution p, .poster-type > span,
+  .btn, .prepare-msg, .result-count, .leaving, .avail-word, .row-note, .chip, .profile-tag, .muted, .small, .info-pair h3, .details-col h3,
+  .details-col p, .play-left, .watched-mark, .ep-num, .ep-overview, .prepare-numbers > span, .prepare-eta, .prepare-elapsed,
+  .hero-meta > span, .hero-overview, .bt-title, .land-title, .card-title, .card-caption, .title-overview, .btn-text, .title-credits, .link, .ch-name, .ch-star, .genre-name, .tile-title, .settings-profile-name, .setting, .setting > span, .setting-label, .share-profile > span, .tile-preview-meta, .tile-preview-title, .guide2-corner, .guide2-slot, .guide2-nowchip, .gp-sub, .ch-num, .vp-chapter-name, .vp-lang-label, .vp-times > span, .path
+) { font-size: max(var(--tv-lab), 1em) !important; }
+html.layout-tv :is(.lk-key, .ch-num, .setting-val, .prepare-pct, .tm-bit, .tm-score, .info-pair p, .step-time, .vp-times > span, .time-current) { font-size: max(var(--tv-dat), 1em) !important; }
+html.layout-tv .title-meta .tm-score, html.layout-tv .badge { height: auto; min-height: 1.5rem; padding-top: 0.1rem; padding-bottom: 0.1rem; }
+
+/* ---- Live guide on a TV: inside the 96 / 54 px safe zone like every other page (it ran edge to edge, its channel column at 14 px) ---- */
+html.layout-tv .guide2 { margin-left: var(--gutter); margin-right: var(--gutter); }
+
+/* ---- TV: the side margin is the 5% safe zone (96 px at 1080p, 64 px at 720p); 5rem alone left 80 px ---- */
+html.layout-tv { --gutter: max(5rem, 5vw); }

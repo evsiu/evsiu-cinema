@@ -2,6 +2,7 @@
 // BFF log, and a launch that never reached a painted Home is logged (it no longer hides tiles). Never throws, never blocks.
 import { crumb, installCrumbs, sendClientLog } from './crumbs';
 
+declare const __BUILD_TIME__: string | undefined; // injected by vite (web/vite.config.ts); not defined under vitest
 const KEY_PENDING = 'evsiu-boot-pending';
 const KEY_LITE = 'evsiu-lite';
 
