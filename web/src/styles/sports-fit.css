@@ -195,3 +195,7 @@ html:not(.layout-tv) body .sx2 .bk-live { font-size: max(14px, .9rem); }
 /* a standings row on a phone (eight columns) has room for the code OR a crest beside it: the fallback badge is already hidden there, a real crest goes the same way (the code never ends in an ellipsis); a featured team's name wraps */
 @media (max-width: 760px) { .sx2 .st-team img.tb { display: none; } }
 .sx2 .s4-feat-name b { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+/* the post-game story line on a game card: sports4's TV size (1.15rem = 18.5px) sat under the 22px label floor; it wraps */
+html.layout-tv body .sx2 .sg-card.g4 .sg-story { font-size: max(1.4rem, var(--tv-lab)); }
+html:not(.layout-tv) body .sx2 .sg-card.g4 .sg-story { font-size: max(14px, .9rem); }
+html.layout-tv body .sx2 .s4-stage-item.nofeed > em, html.layout-tv body .sx2 .s4-stage-item > em.hid { font-size: max(1.75rem, var(--tv-dat)); }
