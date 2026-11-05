@@ -40,9 +40,10 @@ export const resolveAliases: AliasOptions = [
   { find: /^\.\/Validator\/StyleValidator\.js$/, replacement: fileURLToPath(new URL('./src/vendor/dicebear-style-validator-stub.ts', import.meta.url)) },
 ];
 
-// <link rel=preload> for the fonts the first screen sets (hero title Jost 300, rows Jost 500, UI Plex Sans 400) and a
-// low-priority modulepreload of the Player chunk (the code a Play press waits for). Main build only: the Tizen package
-// loads from local files and the single-file demo inlines everything.
+// <link rel=preload> for the fonts the first screen sets (hero title Jost 300, rows Jost 500, UI Plex Sans 400). Main build
+// only: the Tizen package loads from local files and the single-file demo inlines everything.
+// Batch 9: the Player chunk is NOT preloaded from index.html any more (44 KB gz on the first-load path of every page, 271 KB
+// against a 250 KB budget); main.tsx prefetchChunks() imports it 2.5 s after launch, in idle time, which is long before a Play press.
 export function preloadHints(): Plugin {
   const FONTS = [/jost-latin-300-normal-[\w-]+\.woff2$/, /jost-latin-500-normal-[\w-]+\.woff2$/, /ibm-plex-sans-latin-400-normal-[\w-]+\.woff2$/];
   let base = '/';
@@ -61,8 +62,6 @@ export function preloadHints(): Plugin {
           const f = files.find((x) => re.test(x));
           if (f) tags.push({ tag: 'link', attrs: { rel: 'preload', as: 'font', type: 'font/woff2', href: base + f, crossorigin: '' }, injectTo: 'head' as const });
         }
-        const player = files.find((x) => /^assets\/Player-[\w-]+\.js$/.test(x));
-        if (player) tags.push({ tag: 'link', attrs: { rel: 'modulepreload', href: base + player, fetchpriority: 'low' }, injectTo: 'head' as const });
         return tags;
       },
     },
