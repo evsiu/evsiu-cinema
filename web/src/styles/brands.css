@@ -158,6 +158,11 @@ html.glass-lite .brand-tile {
   margin: 0.55rem;
   max-width: calc(100% - 1.1rem);
   box-sizing: border-box;
+  /* one plate size on every tile: full width, one height, content centred (the plate used to hug its text, so each tile's was a different size) */
+  width: calc(100% - 1.1rem);
+  min-height: 5.4rem; /* the same plate on every tile; a long holiday name grows it, up to the tile */
+  max-height: calc(100% - 1.1rem);
+  overflow: hidden;
   padding: 0.55rem 0.8rem;
   border-radius: 1rem;
   display: flex;
@@ -177,6 +182,8 @@ html.glass-lite .bt-plate {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  flex: 1 1 auto;
+  justify-content: center;
   line-height: 1.15;
 }
 .bt-title {
@@ -197,6 +204,8 @@ html.glass-lite .bt-plate {
   letter-spacing: 0.04em;
   color: rgba(255, 255, 255, 0.82);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .brand-tile-season.upcoming .bt-photo {
   filter: saturate(0.7) brightness(0.85);
