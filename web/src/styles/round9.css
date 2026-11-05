@@ -13,11 +13,11 @@
   animation: none;
 }
 .hero[data-rotated] .hero-content {
-  animation: rise var(--t-rise) var(--ease) both;
+  animation: rise var(--t-rise) var(--ease) backwards;
 }
 /* content replacing its own skeleton / peek: a short fade over it, not a second push */
 .page.after-skeleton {
-  animation: page-in 180ms var(--ease) both;
+  animation: page-in 180ms var(--ease) backwards;
 }
 .page.no-enter {
   animation: none;
@@ -178,7 +178,7 @@ html.kbd .fx.is-focused .fx-breathe {
   background: var(--surface);
   box-shadow: 0 30px 60px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
   pointer-events: none;
-  animation: tile-grow 260ms var(--ease-out) both;
+  animation: tile-grow 260ms var(--ease-out) backwards;
 }
 .tile-preview.out {
   animation: tile-shrink 200ms var(--ease-out) both;
@@ -414,13 +414,13 @@ html.kbd .focusable.is-focused {
 
 /* page push and its variants */
 .page {
-  animation: page-push var(--t-page) var(--ease-out) both;
+  animation: page-push var(--t-page) var(--ease-out) backwards;
 }
 html.glass-lite .page {
   animation-name: page-in;
 }
 .page.after-skeleton {
-  animation: page-in 350ms var(--ease-out) both;
+  animation: page-in 350ms var(--ease-out) backwards;
 }
 .page.no-enter,
 .page.title-peek.no-enter {
@@ -446,7 +446,7 @@ html.glass-lite .page {
   animation: page-in var(--t-fade) var(--ease-out);
 }
 .modal {
-  animation: sheet-in var(--t-sheet) var(--ease-spring) both;
+  animation: sheet-in var(--t-sheet) var(--ease-spring) backwards;
 }
 @keyframes sheet-in {
   from {
@@ -461,7 +461,7 @@ html.glass-lite .page {
 
 /* fades: transport, toasts, captions */
 .toast {
-  animation: rise var(--t-fade) var(--ease-out) both;
+  animation: rise var(--t-fade) var(--ease-out) backwards;
 }
 .vp-top,
 .vp-bottom {
@@ -504,7 +504,7 @@ html.glass-lite .page {
   .page.after-skeleton,
   .modal,
   .toast {
-    animation: page-in 200ms ease both;
+    animation: page-in 200ms ease backwards;
   }
   .sidebar,
   .sidebar.open,

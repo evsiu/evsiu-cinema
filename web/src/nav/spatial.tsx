@@ -8,6 +8,7 @@ import { focusKick } from './focusfx';
 import { OPPOSITE, pickNext, type Box, type Cand, type Dir } from './dpad';
 import { inputIsTouch, railRevealLeft } from './railReveal';
 import { noteFocus } from './restore';
+import './perfProbe';
 
 let inited = false;
 export function initSpatialNav(): void {
@@ -193,11 +194,28 @@ function lock(t0: number): void {
   );
 }
 
+/** html.nav-hold while a direction key is in use: decorative transitions and previews wait (tv.css, Hero, Preview), resumed 250 ms after the last key */
+let holdTimer: ReturnType<typeof setTimeout> | undefined;
+let holding = false;
+export const navHolding = (): boolean => holding;
+function noteHold(): void {
+  if (!holding) {
+    holding = true;
+    document.documentElement.classList.add('nav-hold');
+  }
+  clearTimeout(holdTimer);
+  holdTimer = setTimeout(() => {
+    holding = false;
+    document.documentElement.classList.remove('nav-hold');
+  }, 250);
+}
+
 function onArrowKey(e: KeyboardEvent): void {
   const dir = KEY_DIR[e.keyCode] ?? NAME_DIR[e.key];
   if (!dir) return;
   e.preventDefault();
   e.stopPropagation();
+  if (e.repeat) noteHold();
   if (busy) {
     // a repeat is simply dropped (the next one will find the screen caught up); a distinct press is kept, the newest only
     if (!e.repeat) pending = e;
