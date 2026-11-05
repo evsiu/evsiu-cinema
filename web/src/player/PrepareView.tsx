@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { prepareVerdict, type Stamped } from '../../../shared/prepare-budget';
-import { isNoRelease, isNotReleased } from '../../../shared/prepare-stage';
+import { isNoRelease, isNotReleased, prepareNotice } from '../../../shared/prepare-stage';
 import { fmtBytes, fmtElapsed, fmtEta, fmtSpeed, measure, type Measure } from '../../../shared/prepare-eta';
 import type { PrepareEvent, PrepareStep, TitleDetail } from '../../../shared/types';
 import { Icon } from '../components/Icon';
@@ -93,9 +93,11 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   const noRelease = isNoRelease((live ?? last)?.stage) || notOut;
   // the request itself failed (the arr gave up): honest, with Retry; and the short state while a cancel is being carried out
   const failed = last?.step === 'failed' && !noRelease;
-  const kicker = cancelling ? 'Cancelling…' : failed ? 'Could not finish' : notOut ? 'Not released yet' : noRelease ? 'Not available right now' : verdict.state === 'stuck' ? 'Waiting on your NAS' : verdict.state === 'slow' ? 'Taking longer than usual' : episodeLabel ? 'Getting your episode' : 'Getting it ready';
+  // the file is here and being added to the library, or the source found did not work (another is being tried; the person may ask for one now)
+  const notice = noRelease || failed || cancelling ? null : prepareNotice((live ?? last)?.stage);
+  const kicker = cancelling ? 'Cancelling…' : failed ? 'Could not finish' : notOut ? 'Not released yet' : noRelease ? 'Not available right now' : notice === 'importing' ? 'Importing' : notice === 'try-another' ? 'That source didn’t work' : verdict.state === 'stuck' ? 'Waiting on your NAS' : verdict.state === 'slow' ? 'Taking longer than usual' : episodeLabel ? 'Getting your episode' : 'Getting it ready';
   return (
-    <div className="prepare" data-testid="prepare" data-step={last?.step ?? 'requested'} data-stage={last?.stage ?? ''} data-cancelling={cancelling ? '1' : '0'} data-failed={failed ? '1' : '0'} data-verdict={notOut ? 'not-released' : noRelease ? 'no-release' : verdict.state} data-measured={m.measured ? '1' : '0'}>
+    <div className="prepare" data-testid="prepare" data-step={last?.step ?? 'requested'} data-stage={last?.stage ?? ''} data-cancelling={cancelling ? '1' : '0'} data-failed={failed ? '1' : '0'} data-notice={notice ?? ''} data-verdict={notOut ? 'not-released' : noRelease ? 'no-release' : verdict.state} data-measured={m.measured ? '1' : '0'}>
       <div className="prepare-bg" aria-hidden="true">
         <Art image={title.backdrop} eager />
         <div className="prepare-veil" />
@@ -182,6 +184,16 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
             No working copy of this is available on Usenet right now. Nothing is wrong on your side: we’ll keep checking for new uploads, and you can search again at any time.
           </p>
         )}
+        {notice === 'importing' && (
+          <p className="prepare-msg muted" data-testid="prepare-importing">
+            It is on the NAS and is being added to your library. This takes a few seconds, then it plays.
+          </p>
+        )}
+        {notice === 'try-another' && (
+          <p className="prepare-msg muted" data-testid="prepare-try-another-note">
+            The copy that was found can’t be used. Another one is already being tried; you can also ask for a different source right now.
+          </p>
+        )}
         {verdict.state === 'slow' && !noRelease && (
           <p className="prepare-msg muted" data-testid="prepare-verdict" data-state="slow">
             {verdict.reason} You don’t have to wait here: we’ll tell you when it’s ready.
@@ -211,6 +223,11 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
         </ol>
 
         <FocusSection focusKey="PREP" className="prepare-actions" row>
+          {notice === 'try-another' && onRetry && (
+            <Focusable className="btn btn-primary" focusKey="PREP-another" onEnter={onRetry} testId="prepare-try-another">
+              <Icon name="restart" size={18} /> Try another source
+            </Focusable>
+          )}
           {(failed || (noRelease && !notOut)) && onRetry && (
             <Focusable className="btn btn-primary" focusKey="PREP-retry" onEnter={onRetry} testId="prepare-retry">
               <Icon name="restart" size={18} /> {failed ? 'Retry' : 'Search again'}

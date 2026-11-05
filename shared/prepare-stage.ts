@@ -209,6 +209,19 @@ export const isNoRelease = (stage?: string | null): boolean => stage === 'no-rel
 /** the title is not out yet (a date, or none known): not an error, and the UI says when */
 export const isNotReleased = (stage?: string | null): boolean => stage === 'not-released';
 
+/**
+ * Two states of the Preparing screen that used to read as plain "Getting it ready":
+ *   - `importing`: the file is here and the arr is adding it to the library (a short, honest "Importing" with its own line, not a stall);
+ *   - `try-another`: the source that was found did not work (an incomplete copy, a failed download, an import it cannot make); the arr
+ *     is moving on by itself and the person may ask for another source at once ("Try another source").
+ */
+export type PrepareNotice = 'importing' | 'try-another' | null;
+export function prepareNotice(stage?: string | null): PrepareNotice {
+  if (stage === 'importing') return 'importing';
+  if (stage === 'failed-download' || stage === 'import-blocked') return 'try-another';
+  return null;
+}
+
 const RANK_STEP: Record<PrepareStep, number> = { requested: 0, searching: 1, found: 2, mounted: 3, library: 4, ready: 5, failed: 5 };
 
 const STEP: Record<PrepareStage, PrepareStep | null> = {

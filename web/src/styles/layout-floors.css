@@ -238,3 +238,9 @@ html.layout-tv .bt-title { -webkit-line-clamp: 3; }
 @media (min-width: 600px) { html:not(.layout-tv) .title-page .title-actions { flex-wrap: wrap; row-gap: 0.7rem; } }
 .title-page .btn-play-wide { max-width: 100%; }
 .title-page .btn-play-wide .play-main { flex-wrap: wrap; justify-content: center; }
+
+/* poster corner marks: the chip (NETFLIX, left) and the availability mark (right) share one height and one centre line (they sat 1 to 3 px apart) */
+:root { --chip-h: 1.5rem; }
+html.layout-tv { --chip-h: 1.7rem; }
+.poster-chip { height: var(--chip-h); box-sizing: border-box; }
+.poster-avail { height: var(--chip-h); display: flex; align-items: center; justify-content: flex-end; }

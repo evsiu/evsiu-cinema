@@ -8,7 +8,7 @@ import { resetResolveMemo, resolveEpisodeAhead, resolveItemAhead, resolvePlayFoc
 const ep = (id: string, state: 'ready' | 'ondemand' | 'preparing' = 'ondemand', extra: object = {}) => ({ id, showId: 's', season: 1, number: 2, title: 'x', overview: '', runtimeMin: 40, availability: { state }, ...extra });
 const summary = (id: string, kind: 'movie' | 'show', state: 'ready' | 'ondemand' | 'preparing' = 'ondemand', extra: object = {}) => ({ id, kind, title: id, availability: { state }, ...extra });
 const movie = (state: 'ready' | 'ondemand' | 'preparing' = 'ondemand', extra: object = {}) => summary('tmdb-1', 'movie', state, extra) as unknown as TitleDetail;
-const show = (e: ReturnType<typeof ep>): TitleDetail => ({ ...summary('tmdb-2', 'show', 'partial'), nextEpisodeId: e.id, seasons: [{ number: 1, name: 'S1', availability: { state: 'partial' }, episodes: [e] }] }) as unknown as TitleDetail;
+const show = (e: ReturnType<typeof ep>): TitleDetail => ({ ...summary('tmdb-2', 'show', 'ondemand'), nextEpisodeId: e.id, seasons: [{ number: 1, name: 'S1', availability: { state: 'partial' }, episodes: [e] }] }) as unknown as TitleDetail;
 
 function fakeSource() {
   const calls: unknown[][] = [];
@@ -37,8 +37,8 @@ describe('what is worth resolving', () => {
   it('Home: the first two off-NAS cards of Up Next / Continue / My List, three at most, with the right reason', () => {
     const item = (t: ReturnType<typeof summary>, e?: ReturnType<typeof ep>) => ({ title: t, episode: e });
     const rows = [
-      { id: 'continue', items: [item(summary('tmdb-9', 'show', 'partial'), ep('jf-1', 'ready')), item(summary('tmdb-8', 'show', 'partial'), ep('tmdbep-8-1-3'))] },
-      { id: 'upnext', items: [item(summary('tmdb-7', 'show', 'partial'), ep('tmdbep-7-2-1')), item(summary('tmdb-6', 'show', 'partial'), ep('tmdbep-6-1-1')), item(summary('tmdb-5', 'show', 'partial'), ep('tmdbep-5-1-1'))] },
+      { id: 'continue', items: [item(summary('tmdb-9', 'show', 'ondemand'), ep('jf-1', 'ready')), item(summary('tmdb-8', 'show', 'ondemand'), ep('tmdbep-8-1-3'))] },
+      { id: 'upnext', items: [item(summary('tmdb-7', 'show', 'ondemand'), ep('tmdbep-7-2-1')), item(summary('tmdb-6', 'show', 'ondemand'), ep('tmdbep-6-1-1')), item(summary('tmdb-5', 'show', 'ondemand'), ep('tmdbep-5-1-1'))] },
       { id: 'mylist', items: [item(summary('tmdb-4', 'movie')), item(summary('tmdb-3', 'movie'))] },
       { id: 'trending', items: [item(summary('tmdb-100', 'movie'))] },
     ] as unknown as Row[];
