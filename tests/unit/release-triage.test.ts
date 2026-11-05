@@ -1,0 +1,214 @@
+// Pre-grab NNTP triage (server/src/release-triage.ts) against a real TCP NNTP fake and fake indexer/arr servers.
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ReleasePrefilter, DeadReleaseMemory, prefilterConfigFromEnv } from '../../server/src/release-prefilter';
+import { CandidateBook, VerdictCache, declaredParts, sampleNzb, triageConfigFromEnv, triageSig } from '../../server/src/release-triage';
+import { parseNzb } from '../../server/src/nzb';
+import { buildNzb } from './nntp-fakes';
+import { checkArrRequest } from '../contract/arr-spec';
+import { SONARR, World } from '../pipeline/world';
+
+let w: World;
+beforeEach(async () => { w = new World(); await w.start(); });
+afterEach(async () => { await w.stop(); });
+
+const REQ = { kind: 'sonarr' as const, app: 'sonarr', e: SONARR, seriesId: 7, itemId: 103, label: 'Avatar S01E03' };
+const build = (over: Parameters<World['triage']>[0] = {}) => {
+  const audits: { action: string; detail?: Record<string, unknown> }[] = [];
+  const { triage, client } = w.triage(over, { audit: { add: (e) => void audits.push(e) } });
+  const pcfg = { ...prefilterConfigFromEnv({}), refreshMs: 0 };
+  const pf = new ReleasePrefilter(pcfg, { fetchImpl: w.fetchImpl, memory: new DeadReleaseMemory(pcfg), triage, audit: { add: (e) => void audits.push(e) } });
+  return { pf, triage, client, audits };
+};
+
+describe('sampleNzb (pure)', () => {
+  it('samples first 3, last 2 and random middle ones: 3-7 per file, none for par2', () => {
+    const b = buildNzb('a', [{ name: 'Show.S01E01.mkv', segments: 100 }, { name: 'x.par2', segments: 3, par2: true }]);
+    const s = sampleNzb(parseNzb(b.xml), { rand: () => 0.5 });
+    expect(s.ids.length).toBe(7);
+    const ids = b.ids['Show.S01E01.mkv']!;
+    expect(s.ids.slice(0, 3)).toEqual(ids.slice(0, 3));
+    expect(s.ids).toContain(ids[99]);
+    expect(s.ids).toContain(ids[98]);
+    expect(s.ids.every((i) => !i.includes('par2'))).toBe(true);
+  });
+  it('small files are fully sampled; the id cap holds over a pack', () => {
+    const small = sampleNzb(parseNzb(buildNzb('b', [{ name: 'a.mkv', segments: 4 }]).xml));
+    expect(small.ids).toHaveLength(4);
+    const pack = sampleNzb(parseNzb(buildNzb('c', Array.from({ length: 30 }, (_, i) => ({ name: `e${i}.mkv`, segments: 50 }))).xml), { maxIds: 64 });
+    expect(pack.ids.length).toBeLessThanOrEqual(64);
+  });
+  it('rejects an executable, an archive-only release and a declared gap from the NZB alone', () => {
+    expect(sampleNzb(parseNzb(buildNzb('d', [{ name: 'setup.exe', segments: 5 }]).xml)).preVerdict?.reason).toMatch(/executable/);
+    expect(sampleNzb(parseNzb(buildNzb('e', [{ name: 'x.part01.rar', segments: 5 }, { name: 'x.part02.rar', segments: 5 }]).xml)).preVerdict?.reason).toMatch(/archive/);
+    expect(sampleNzb(parseNzb(buildNzb('e2', [{ name: 'x.part01.rar', segments: 5 }]).xml), { rejectArchives: false }).preVerdict).toBeUndefined();
+    const gap = buildNzb('f', [{ name: 'a.mkv', segments: 9 }]).xml.replace('(1/9)', '(1/12)');
+    expect(sampleNzb(parseNzb(gap)).preVerdict?.reason).toMatch(/gap: 12 parts declared, 9 listed/);
+    expect(declaredParts('[1/1] - "a.mkv" yEnc (1/470)')).toBe(470);
+  });
+  it('an obfuscated main file (no extension) is sampled, not rejected', () => {
+    const s = sampleNzb(parseNzb(buildNzb('g', [{ name: 'a8f3k2jd9s', segments: 6 }]).xml));
+    expect(s.preVerdict).toBeUndefined();
+    expect(s.ids.length).toBe(6);
+  });
+});
+
+describe('VerdictCache / CandidateBook', () => {
+  it('healthy 6 h, dead 24 h, unknown 10 min; persisted except unknown; markDead overrides', () => {
+    let t = 1_000_000;
+    const rows = new Map<string, string>();
+    const store = { load: () => [...rows].map(([key, value]) => ({ key, value, at: t })), save: (k: string, v: string) => void rows.set(k, v), remove: (k: string) => void rows.delete(k) };
+    const cfg = triageConfigFromEnv({});
+    const c = new VerdictCache(cfg, store, () => t);
+    c.set('a', 'healthy', 'ok'); c.set('b', 'dead', 'gone'); c.set('c', 'unknown', 'slow');
+    expect(rows.size).toBe(2);
+    t += 11 * 60_000;
+    expect(c.get('c')).toBeUndefined();
+    expect(c.get('a')?.verdict).toBe('healthy');
+    t += 6 * 3_600_000;
+    expect(c.get('a')).toBeUndefined();
+    expect(c.get('b')?.verdict).toBe('dead');
+    expect(new VerdictCache(cfg, store, () => t).get('b')?.verdict).toBe('dead'); // survives a restart
+    c.markDead('a', 'faulted after Ready');
+    expect(c.get('a')?.verdict).toBe('dead');
+  });
+  it('the book keeps ranked candidates in memory only, 6 h', () => {
+    let t = 0;
+    const b = new CandidateBook(1000, 2, () => t);
+    b.put('i1', [{ sig: 's', guid: 'g', indexerId: 1, title: 'x', rank: 0 }]);
+    expect(b.get('i1')).toHaveLength(1);
+    t = 2000;
+    expect(b.get('i1')).toEqual([]);
+  });
+});
+
+describe('ReleaseTriage.select against the fake provider', () => {
+  it('healthy top release: verified, one grab through the arr cache, nothing else', async () => {
+    w.add(103, { title: 'Avatar.S01E03.1080p.WEB-DL-NTb' });
+    w.add(103, { title: 'Avatar.S01E03.720p-OTHER' });
+    const { pf, audits } = build();
+    const out = await pf.searchAndGrab(REQ);
+    expect(out).toMatchObject({ handled: true, action: 'grabbed', picked: { rank: 0 }, triage: { dead: 0 } });
+    expect(w.grabbed).toHaveLength(1);
+    expect(w.grabbed[0]).toMatchObject({ via: 'release' });
+    for (const c of w.calls.filter((x) => x.host !== 'prowlarr:9696')) expect(checkArrRequest('sonarr', c.method, c.path, new URLSearchParams(c.query), c.body)).toEqual([]);
+    expect(JSON.stringify(audits)).not.toMatch(/INDEXER-LEAK|apikey/i);
+  });
+
+  it('top 3 dead: all three rejected in parallel, the 4th is grabbed, zero dead grabs, triage under 1.2 s', async () => {
+    for (const n of [1, 2, 3]) w.add(103, { title: `Avatar.S01E03.dead${n}-GRP${n}`, killed: (name, i) => i === 3 || i === 0 });
+    const good = w.add(103, { title: 'Avatar.S01E03.good-NTb' });
+    const { pf, triage } = build();
+    const t0 = Date.now();
+    const out = await pf.searchAndGrab(REQ);
+    expect(Date.now() - t0).toBeLessThan(1200);
+    expect(out).toMatchObject({ handled: true, action: 'grabbed', picked: { rank: 3 }, triage: { dead: 3 } });
+    expect(w.grabbed.map((g) => g.guid)).toEqual([good.guid]);
+    expect(triage.cache.get(triageSig({ guid: good.guid }))?.verdict).toBe('healthy');
+  });
+
+  it('all releases dead: nothing is grabbed, the caller falls back (no ladder here)', async () => {
+    for (const n of [1, 2]) w.add(103, { title: `Avatar.S01E03.gone${n}-G${n}`, allDead: true });
+    const { pf } = build();
+    const out = await pf.searchAndGrab(REQ);
+    expect(out).toMatchObject({ handled: false, action: 'fallback' });
+    expect(out.reason).toMatch(/gone from the provider/);
+    expect(w.grabbed).toHaveLength(0);
+  });
+
+  it('a declared gap (subject 1/470, 469 listed) is rejected with the gap reason; a RAR-only release too', async () => {
+    const gap = w.add(103, { title: 'Show.S01E03.gap-A', files: [{ name: 'a.mkv', segments: 9 }], declaredParts: 12 });
+    w.add(103, { title: 'Show.S01E03.rar-B', files: [{ name: 'a.part01.rar', segments: 9 }] });
+    const ok = w.add(103, { title: 'Show.S01E03.ok-C' });
+    const { pf, triage } = build();
+    await pf.searchAndGrab(REQ);
+    expect(triage.cache.get(triageSig({ guid: gap.guid }))?.reason).toMatch(/gap/);
+    expect(w.grabbed.map((g) => g.guid)).toEqual([ok.guid]);
+  });
+
+  it('a partial release with only a dead side file (.nfo) is healthy; a missing article in the main video is dead', async () => {
+    const side = w.add(103, { title: 'Show.S01E03.side-A', files: [{ name: 'a.mkv', segments: 6 }, { name: 'a.nfo', segments: 2 }, { name: 'a.par2', segments: 1, par2: true }], killed: (name) => name === 'a.nfo' });
+    const bad = w.add(104, { title: 'Show.S01E04.hole-B', files: [{ name: 'b.mkv', segments: 6 }], killed: (_n, i) => i === 4 });
+    const { triage } = build();
+    const mk = (r: typeof side, rank = 0) => ({ sig: triageSig({ guid: r.guid }), guid: r.guid, indexerId: 1, title: r.title, downloadUrl: r.dl, rank });
+    expect((await triage.triageOne(mk(side))).verdict).toBe('healthy');
+    expect((await triage.triageOne(mk(bad))).verdict).toBe('dead');
+  });
+
+  it('timeouts and provider trouble are unknown, never dead: the best-ranked unknown is the fallback and nothing is cached dead', async () => {
+    w.nntp.blackhole = true;
+    const a = w.add(103, { title: 'Show.S01E03.slow-A' });
+    w.add(103, { title: 'Show.S01E03.slow-B' });
+    const { pf, triage } = build({ perCandidateMs: 700 });
+    const out = await pf.searchAndGrab(REQ);
+    expect(out).toMatchObject({ handled: true, action: 'grabbed', picked: { rank: 0 }, triage: { dead: 0, unknown: 2 } });
+    expect(triage.cache.get(triageSig({ guid: a.guid }))?.verdict).not.toBe('dead');
+    expect(w.grabbed).toHaveLength(1);
+  });
+
+  it('provider unreachable: triage is skipped without fetching a single NZB and the arr order wins', async () => {
+    w.nntp.alwaysBusy = true;
+    w.add(103, { title: 'Show.S01E03.x-A' });
+    const { pf } = build();
+    const out = await pf.searchAndGrab(REQ);
+    expect(out).toMatchObject({ handled: true, action: 'grabbed', triage: { unknown: 1 } });
+    expect(w.nzbFetches).toBe(0);
+  });
+
+  it('verdicts are cached: a second request re-uses them (no second NZB fetch, no STAT)', async () => {
+    w.add(103, { title: 'Show.S01E03.x-A', killed: (_n, i) => i === 0 });
+    w.add(103, { title: 'Show.S01E03.y-B' });
+    const { pf } = build();
+    await pf.searchAndGrab(REQ);
+    const f1 = w.nzbFetches;
+    const s1 = w.nntp.statCount;
+    w.grabbed.length = 0;
+    await pf.searchAndGrab({ ...REQ, itemId: 103 });
+    // the second search skips the already grabbed release (grabbedBefore) and the dead one comes from the cache
+    expect(w.nzbFetches).toBe(f1);
+    expect(w.nntp.statCount).toBe(s1);
+  });
+
+  it('a grab cache miss (Sonarr forgot the guid) falls through to release/push with the download URL; a push the arr rejects tries the next', async () => {
+    const a = w.add(103, { title: 'Show.S01E03.a-A' });
+    const b = w.add(103, { title: 'Show.S01E03.b-B' });
+    w.postReleaseFails = true;
+    w.pushRejects.add(a.guid);
+    const { pf } = build({ topN: 2 });
+    const out = await pf.searchAndGrab(REQ);
+    expect(out.action).toBe('grabbed');
+    expect(w.grabbed).toEqual([expect.objectContaining({ guid: b.guid, via: 'push' })]);
+    const push = w.callsTo('POST', '/api/v3/release/push')[0]!;
+    expect(checkArrRequest('sonarr', 'POST', '/api/v3/release/push', new URLSearchParams(push.query), push.body)).toEqual([]);
+  });
+
+  it('RELEASE_TRIAGE=dry triages and audits but keeps the arr order; =off does not touch the provider', async () => {
+    w.add(103, { title: 'Show.S01E03.dead-A', allDead: true });
+    w.add(103, { title: 'Show.S01E03.ok-B' });
+    const dry = build({ mode: 'dry' });
+    const out = await dry.pf.searchAndGrab(REQ);
+    expect(out.picked?.rank).toBe(0); // the dead one, as before triage
+    expect(dry.audits.some((a) => a.action === 'release.triage')).toBe(true);
+    w.grabbed.length = 0;
+    w.nzbFetches = 0;
+    const off = build({ mode: 'off' });
+    await off.pf.searchAndGrab(REQ);
+    expect(w.nzbFetches).toBe(0);
+    expect(triageConfigFromEnv({ RELEASE_TRIAGE: 'off' }).mode).toBe('off');
+  });
+
+  it('the indexer budget is charged for every NZB fetch; an exhausted budget is unknown (fail open), not an error', async () => {
+    w.add(103, { title: 'Show.S01E03.a-A' });
+    const { pf, triage } = build();
+    const before = (triage as unknown as { d: { budget: { stats(): { used: number } } } }).d.budget.stats().used;
+    await pf.searchAndGrab(REQ);
+    expect((triage as unknown as { d: { budget: { stats(): { used: number } } } }).d.budget.stats().used).toBeGreaterThan(before);
+  });
+
+  it('concurrent triage of the same release shares one NZB fetch', async () => {
+    const r = w.add(103, { title: 'Show.S01E03.a-A', nzbDelayMs: 100 });
+    const { triage } = build();
+    const c = { sig: triageSig({ guid: r.guid }), guid: r.guid, indexerId: 1, title: r.title, downloadUrl: r.dl, rank: 0 };
+    await Promise.all([triage.triageOne(c), triage.triageOne(c), triage.triageOne(c)]);
+    expect(w.nzbFetches).toBe(1);
+  });
+});

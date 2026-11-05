@@ -58,6 +58,7 @@ import { StuckImportWatchdog, stuckConfigFromEnv } from './stuck-import';
 import { BlocklistAuditor, blocklistRetryConfigFromEnv, kvHealNotes, kvRetryStore } from './blocklist-audit';
 import { NntpClient, nntpConfigFromEnv } from './nntp';
 import { NntpArticleProber, probePolicyFromEnv } from './nntp-prober';
+import { ReleaseTriage, triageConfigFromEnv } from './release-triage';
 import { Verifier, verifyConfigFromEnv } from './verify';
 import { ProvenStore, provenConfigFromEnv } from './proven';
 import { pipelineStats } from './pipeline-stats';
@@ -966,6 +967,23 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const nntpCfg = nntpConfigFromEnv();
     const nntp = nntpCfg ? new NntpClient(nntpCfg, { log: (msg, detail) => app.log.info(detail ?? {}, msg) }) : null;
     if (nntp) app.addHook('onClose', async () => nntp.close());
+    // pre-grab triage (release-triage.ts, RELEASE_TRIAGE=off|dry|on): its own small pool with short command timeouts, so a hung provider
+    // cannot hold the prober's or AltMount's connections. Fails open everywhere.
+    const triCfg = triageConfigFromEnv();
+    if (nntpCfg && triCfg.mode !== 'off') {
+      const triNntp = new NntpClient({ ...nntpCfg, maxConns: Math.max(1, Math.min(12, Number(process.env.NNTP_TRIAGE_CONNS ?? 4))), cmdTimeoutMs: 4_000, connectTimeoutMs: 5_000, retries: 1, retryBaseMs: 200 }, { log: (msg, detail) => app.log.info(detail ?? {}, msg) });
+      app.addHook('onClose', async () => triNntp.close());
+      const triage = new ReleaseTriage(triCfg, {
+        src: triNntp,
+        fetchImpl,
+        prowlarr: process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY ? { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY } : undefined,
+        store: { load: () => (cat.state.kvPrune('triage-verdicts', Date.now() - triCfg.ttlDeadMs), cat.state.kvAll('triage-verdicts')), save: (k, v, at) => cat.state.kvPut('triage-verdicts', k, v, at), remove: (k) => void cat.state.db.prepare('DELETE FROM kv_cache WHERE ns = ? AND key = ?').run('triage-verdicts', k) },
+        audit: cat.state.audit,
+        log: (msg, detail) => app.log.info(detail ?? {}, msg),
+      });
+      cat.prefilter.attach({ triage });
+      app.decorate('triage', triage);
+    }
     const nntpProber = nntp
       ? new NntpArticleProber({ src: nntp, fetchImpl, prowlarr: process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY ? { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY } : undefined, policy: probePolicyFromEnv(), log: (msg, detail) => app.log.info(detail ?? {}, msg) })
       : undefined;

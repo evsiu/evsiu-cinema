@@ -16,6 +16,8 @@ import { arrCall, envNumber } from './arrhttp';
 import type { ArrEndpoint } from './arrstatus';
 import { createHash } from 'node:crypto';
 import { itemKeyOf, type LedgerHistoryRow, type ReleaseLedger } from './release-ledger';
+import { sharedIndexerBudget } from './indexer-budget';
+import { triageSig, type ReleaseTriage, type SelectResult, type TriageCandidate } from './release-triage';
 
 export type PrefilterMode = 'off' | 'dry' | 'on';
 
@@ -192,6 +194,11 @@ export interface ArrRelease {
   fullSeason?: boolean;
   qualityWeight?: number;
   customFormatScore?: number;
+  /** where the NZB can be fetched (carries the indexer key: used for triage only, never logged, never stored on disk) */
+  downloadUrl?: string;
+  publishDate?: string;
+  age?: number;
+  ageHours?: number;
 }
 
 export interface BlocklistRow {
@@ -219,12 +226,14 @@ export interface PrefilterRequest {
   ledgerScope?: string;
   season?: number;
   episode?: number;
+  /** asked right before a grab: false = the arr started its own download meanwhile (a film Seerr handed to Radarr), grab nothing */
+  stillWanted?: () => Promise<boolean>;
 }
 
 export type PrefilterOutcome = {
   /** true: a release was grabbed (or, in dry mode, would have been) and the caller must NOT start the automatic search */
   handled: boolean;
-  action: 'grabbed' | 'dry' | 'skipped' | 'fallback';
+  action: 'grabbed' | 'dry' | 'skipped' | 'fallback' | 'not-found';
   /** how the release was chosen: the ledger's remembered release (pushed or picked), series reputation, or the dead-group filter */
   via?: 'ledger-push' | 'ledger-pick' | 'reputation' | 'filter';
   reason: string;
@@ -233,6 +242,10 @@ export type PrefilterOutcome = {
   considered?: number;
   searchMs?: number;
   grabMs?: number;
+  /** the pre-grab NNTP triage (release-triage.ts) */
+  triage?: { ms: number; triaged: number; dead: number; unknown: number; pickedRank?: number };
+  /** the fallback-ladder rungs that ran (search-ladder.ts) */
+  rungs?: string[];
 };
 
 export interface PrefilterDeps {
@@ -243,6 +256,19 @@ export interface PrefilterDeps {
   audit?: { add(e: { actor?: string; actorName?: string; action: string; target?: string; ok?: boolean; detail?: Record<string, unknown> }): void };
   log?: (msg: string, detail?: Record<string, unknown>) => void;
   now?: () => number;
+  /** pre-grab NNTP triage of the top candidates (release-triage.ts); unset / mode off = the choice is the arr's order, as in batch 6 */
+  triage?: ReleaseTriage;
+  /** the fallback ladder (search-ladder.ts); unset = the arr's interactive search only */
+  ladder?: SearchLadderHook;
+  /** hedged per-indexer search (hedged-search.ts): gets the arr search as a function it may race; unset = the arr's interactive search */
+  search?: (req: PrefilterRequest, arrSearch: () => Promise<ArrRelease[]>) => Promise<ArrRelease[]>;
+}
+
+/** the part of the fallback ladder the pre-filter calls when the arr's own list gives nothing usable (search-ladder.ts implements it) */
+export interface SearchLadderHook {
+  readonly enabled: boolean;
+  /** extra candidates (never grabbed by it): called in order of rungs until `accept` takes one */
+  run(req: PrefilterRequest, ctx: { list: ArrRelease[]; tried: Set<string>; accept: (cands: TriageCandidate[], rung: string) => Promise<boolean> }): Promise<{ found: boolean; rungs: string[]; ms: number }>;
 }
 
 const LEDGER_MS = 15 * 60_000;
@@ -252,7 +278,7 @@ export class ReleasePrefilter {
   private now: () => number;
   private refreshed = new Map<string, { at: number; titles: Set<string> }>();
   private ledger = new Map<string, { at: number; sigs: Set<string> }>();
-  counters = { requests: 0, grabbed: 0, fallback: 0, skipped: 0, dropped: 0 };
+  counters = { requests: 0, grabbed: 0, fallback: 0, skipped: 0, dropped: 0, notFound: 0 };
 
   constructor(readonly cfg: PrefilterConfig, private d: PrefilterDeps) {
     this.fetchImpl = d.fetchImpl ?? fetch;
@@ -261,6 +287,15 @@ export class ReleasePrefilter {
 
   get enabled(): boolean {
     return this.cfg.mode !== 'off';
+  }
+
+  /** the later-built parts (app.ts builds the NNTP client after the catalog): triage, hedged search, fallback ladder */
+  attach(parts: Partial<Pick<PrefilterDeps, 'triage' | 'ladder' | 'search'>>): void {
+    Object.assign(this.d, parts);
+  }
+
+  get triage(): ReleaseTriage | undefined {
+    return this.d.triage;
   }
 
   get memory(): DeadReleaseMemory {
@@ -377,6 +412,70 @@ export class ReleasePrefilter {
     return g ? `release group "${g}" failed for ${this.cfg.minFails}+ items in the last ${Math.round(this.cfg.ttlMs / 3_600_000)} h` : undefined;
   }
 
+  /** the arr's interactive search for one item (its own ranking, profile and rejections applied) */
+  async arrSearch(req: Pick<PrefilterRequest, 'kind' | 'e' | 'itemId'>): Promise<ArrRelease[]> {
+    const r = await arrCall<ArrRelease[]>(this.fetchImpl, req.e, 'GET', '/api/v3/release', req.kind === 'sonarr' ? { episodeId: req.itemId } : { movieId: req.itemId }, undefined, this.cfg.searchTimeoutMs);
+    return Array.isArray(r) ? r : [];
+  }
+
+  /**
+   * Grab one candidate. A release from the arr's own search is taken from its interactive cache (POST /release, valid ~25 min); one found
+   * outside it (hedged search, ladder) or after the cache expired goes through POST /release/push with its download URL, where the arr's
+   * decision engine (profile, cutoff, blocklist, monitored) still decides: 'rejected' means nothing was grabbed.
+   */
+  async grabCandidate(req: PrefilterRequest, c: TriageCandidate, searchedAt?: number): Promise<'ok' | 'rejected' | 'error'> {
+    const fresh = c.source !== 'prowlarr' && (searchedAt === undefined || this.now() - searchedAt < 25 * 60_000);
+    if (fresh && c.guid) {
+      try {
+        await arrCall(this.fetchImpl, req.e, 'POST', '/api/v3/release', {}, { guid: c.guid, indexerId: c.indexerId }, 20_000);
+        return 'ok';
+      } catch { /* the cache entry is gone: push it */ }
+    }
+    if (!c.downloadUrl) return 'error';
+    try {
+      const res = await arrCall<(Partial<ArrRelease> & { rejections?: string[] })[]>(this.fetchImpl, req.e, 'POST', '/api/v3/release/push', {}, { title: c.title, downloadUrl: c.downloadUrl, protocol: 'usenet', publishDate: c.publishDate ?? new Date().toISOString(), ...(c.indexer ? { indexer: c.indexer } : {}) }, 20_000);
+      const first = Array.isArray(res) ? res[0] : undefined;
+      if (first && (first.rejected === true || first.approved === false)) return 'rejected';
+      return 'ok';
+    } catch {
+      return 'error';
+    }
+  }
+
+  /**
+   * Triage the ranked candidates (when enabled) and grab the first one that is there; at most 3 grab attempts. `sel` tells what the triage saw.
+   * Nothing healthy and nothing unknown (every candidate is gone from the provider) grabs nothing: the caller goes on to the ladder.
+   */
+  async chooseAndGrab(req: PrefilterRequest, itemKey: string, cands: TriageCandidate[]): Promise<{ grabbed?: { c: TriageCandidate; grabMs: number }; sel?: SelectResult; lastErr: string }> {
+    const tri = this.d.triage?.enabled ? this.d.triage : undefined;
+    let order = cands;
+    let sel: SelectResult | undefined;
+    if (tri) {
+      tri.book.put(itemKey, cands.slice(0, 12));
+      try { sel = await tri.select(cands, { itemKey: req.label, consumer: 'user' }); } catch { sel = undefined; }
+      if (sel && tri.cfg.mode === 'on') {
+        const dead = (c: TriageCandidate) => sel!.results.get(c.sig)?.verdict === 'dead';
+        const first = sel.pick ?? sel.fallback;
+        if (!first && sel.allDead) return { sel, lastErr: 'every candidate is gone from the provider' };
+        order = first ? [first, ...cands.filter((c) => c !== first && !dead(c))] : cands.filter((c) => !dead(c));
+      }
+    }
+    let lastErr = '';
+    if (req.stillWanted && !(await req.stillWanted().catch(() => true))) return { ...(sel ? { sel } : {}), lastErr: 'superseded' };
+    for (const c of order.slice(0, 3)) {
+      const g0 = this.now();
+      const r = await this.grabCandidate(req, c);
+      if (r !== 'ok') {
+        lastErr = r === 'rejected' ? 'the arr rejected it' : 'grab refused';
+        continue;
+      }
+      this.noteGrab(itemKey, { guid: c.guid, title: c.title, size: c.size });
+      this.counters.grabbed++;
+      return { grabbed: { c, grabMs: this.now() - g0 }, ...(sel ? { sel } : {}), lastErr };
+    }
+    return { ...(sel ? { sel } : {}), lastErr };
+  }
+
   /**
    * The search for one item. `handled: true` → a release was grabbed (or would have been: dry) and the caller must not search;
    * `handled: false` → run the normal automatic search (reason says why).
@@ -410,14 +509,17 @@ export class ReleasePrefilter {
       }
       const dead = new Set([...this.d.memory.deadGroups(req.app, scope), ...(ledger && lscope ? ledger.distrustedGroups(req.app, lscope) : [])]);
       const trusted = ledger && lscope ? ledger.trustedGroups(req.app, lscope) : new Map<string, number>();
-      // nothing known to be dead, trusted or good: Sonarr's automatic search is exactly as good, and costs no second round trip
-      if (!dead.size && !trusted.size && !known) return skip('skipped', 'no dead release groups known');
+      const tri = this.d.triage?.enabled ? this.d.triage : undefined;
+      const ladder = this.d.ladder?.enabled ? this.d.ladder : undefined;
+      // nothing known to be dead, trusted or good, no triage, no ladder: the arr's automatic search is exactly as good, and costs no second round trip
+      if (!dead.size && !trusted.size && !known && !tri && !ladder) return skip('skipped', 'no dead release groups known');
 
       const t0 = this.now();
       let list: ArrRelease[];
       try {
-        const r = await arrCall<ArrRelease[]>(this.fetchImpl, req.e, 'GET', '/api/v3/release', req.kind === 'sonarr' ? { episodeId: req.itemId } : { movieId: req.itemId }, undefined, this.cfg.searchTimeoutMs);
-        list = Array.isArray(r) ? r : [];
+        // the interactive search spends indexer queries: counted for the shared budget, never refused (a person is waiting)
+        sharedIndexerBudget().take('user');
+        list = await (this.d.search ? this.d.search(req, () => this.arrSearch(req)) : this.arrSearch(req));
       } catch (err) {
         return skip('fallback', `interactive search failed: ${String(err).slice(0, 100)}`, { searchMs: this.now() - t0 });
       }
@@ -461,33 +563,64 @@ export class ReleasePrefilter {
       }
       this.counters.dropped += droppedN;
       const dropInfo = { count: droppedN, groups: dropped };
-      if (!candidates.length) return skip('fallback', list.length ? 'no usable release left after the filter' : 'interactive search found nothing', { considered: list.length, dropped: dropInfo, searchMs });
+      const tried = new Set<string>(list.map((r) => triageSig(r)));
+      const pickedOf = (c: TriageCandidate) => ({ title: c.title.slice(0, 140), group: c.group ?? releaseGroupOf(c.title), indexer: c.indexer ?? String(c.indexerId), sizeMb: Math.round((c.size ?? 0) / 1_048_576), rank: c.rank });
+      const toCand = (x: { r: ArrRelease; rank: number }): TriageCandidate => ({ sig: triageSig(x.r), guid: x.r.guid, indexerId: x.r.indexerId, title: (x.r.title ?? '').trim(), size: x.r.size, downloadUrl: x.r.downloadUrl, rank: x.rank, source: 'arr', publishDate: x.r.publishDate, group: releaseGroupOf(x.r.title, x.r.releaseGroup), indexer: x.r.indexer ?? undefined });
 
       if (this.cfg.mode === 'dry') {
-        const c = candidates[0]!;
-        const picked = { title: (c.r.title ?? '').slice(0, 140), group: releaseGroupOf(c.r.title, c.r.releaseGroup), indexer: c.r.indexer ?? String(c.r.indexerId), sizeMb: Math.round((c.r.size ?? 0) / 1_048_576), rank: c.rank };
+        const c = candidates[0];
+        if (!c) return skip('fallback', list.length ? 'no usable release left after the filter' : 'interactive search found nothing', { considered: list.length, dropped: dropInfo, searchMs });
+        const picked = pickedOf(toCand(c));
         this.audit('release.prefilter.dry', req.label, true, { app: req.app, picked, dropped: dropInfo, considered: list.length, searchMs });
         return { handled: false, action: 'dry', reason: 'dry run: the automatic search runs', picked, dropped: dropInfo, considered: list.length, searchMs };
       }
 
-      // grab the best; if Sonarr no longer holds that release (its cache expired / indexer changed) try the next, at most 3
-      let lastErr = '';
-      for (const c of candidates.slice(0, 3)) {
-        const g0 = this.now();
-        try {
-          await arrCall(this.fetchImpl, req.e, 'POST', '/api/v3/release', {}, { guid: c.r.guid, indexerId: c.r.indexerId }, 20_000);
-        } catch (err) {
-          lastErr = String(err).slice(0, 100);
-          continue;
+      let triInfo: PrefilterOutcome['triage'];
+      let rungs: string[] | undefined;
+      const st: { won?: { c: TriageCandidate; grabMs: number }; superseded?: boolean } = {};
+      const attempt = async (cands: TriageCandidate[]): Promise<{ c: TriageCandidate; grabMs: number } | undefined> => {
+        const r = await this.chooseAndGrab(req, itemKey, cands);
+        if (r.sel) triInfo = { ms: (triInfo?.ms ?? 0) + r.sel.ms, triaged: (triInfo?.triaged ?? 0) + r.sel.triaged, dead: (triInfo?.dead ?? 0) + r.sel.deadCount, unknown: (triInfo?.unknown ?? 0) + r.sel.unknownCount, ...(r.sel.pick ? { pickedRank: r.sel.pick.rank } : {}) };
+        for (const c of cands) tried.add(c.sig);
+        if (r.grabbed) st.won = r.grabbed;
+        if (r.lastErr === 'superseded') st.superseded = true;
+        return r.grabbed;
+      };
+      if (candidates.length) await attempt(candidates.map(toCand));
+      if (!st.won && ladder) {
+        const lr = await ladder.run(req, {
+          list,
+          tried,
+          accept: async (cands) => !!(await attempt(cands)),
+        });
+        rungs = lr.rungs;
+        if (!lr.found) {
+          this.counters.notFound++;
+          this.audit('release.prefilter.not-found', req.label, false, { app: req.app, considered: list.length, rungs: lr.rungs, ladderMs: lr.ms, searchMs });
+          return { handled: true, action: 'not-found', reason: `nothing usable after ${lr.rungs.length} search step(s) in ${Math.round((this.now() - t0) / 100) / 10} s`, considered: list.length, dropped: dropInfo, searchMs, rungs: lr.rungs, ...(triInfo ? { triage: triInfo } : {}) };
         }
-        this.noteGrab(itemKey, c.r);
-        this.counters.grabbed++;
-        const picked = { title: (c.r.title ?? '').slice(0, 140), group: releaseGroupOf(c.r.title, c.r.releaseGroup), indexer: c.r.indexer ?? String(c.r.indexerId), sizeMb: Math.round((c.r.size ?? 0) / 1_048_576), rank: c.rank };
-        const out: PrefilterOutcome = { handled: true, action: 'grabbed', reason: via === 'ledger-pick' ? 'the release that imported for this item before' : via === 'reputation' ? 'a release group that imported fine for other episodes of this series' : droppedN ? `skipped ${droppedN} release(s) of dead group(s) ${dropped.join(', ')}` : 'best release by Sonarr\'s ranking', ...(via ? { via } : {}), picked, dropped: dropInfo, considered: list.length, searchMs, grabMs: this.now() - g0 };
-        this.audit('release.prefilter.grab', req.label, true, { app: req.app, via, picked, dropped: dropInfo, considered: list.length, searchMs, grabMs: out.grabMs });
-        return out;
       }
-      return skip('fallback', `grab refused: ${lastErr}`, { considered: list.length, dropped: dropInfo, searchMs });
+      const won = st.won;
+      if (!won && st.superseded) return skip('skipped', 'the arr started its own download meanwhile');
+      if (!won) return skip('fallback', candidates.length ? (triInfo && triInfo.dead >= triInfo.triaged ? 'every release checked is gone from the provider' : 'grab refused') : list.length ? 'no usable release left after the filter' : 'interactive search found nothing', { considered: list.length, dropped: dropInfo, searchMs, ...(triInfo ? { triage: triInfo } : {}) });
+      const c = won.c;
+      const picked = pickedOf(c);
+      const viaTri = triInfo && triInfo.pickedRank !== undefined;
+      const out: PrefilterOutcome = {
+        handled: true,
+        action: 'grabbed',
+        reason: rungs?.length ? `found by the fallback ladder (${rungs.join(' > ')})` : viaTri && triInfo!.dead ? `skipped ${triInfo!.dead} release(s) the provider no longer has, picked a verified one` : via === 'ledger-pick' ? 'the release that imported for this item before' : via === 'reputation' ? 'a release group that imported fine for other episodes of this series' : droppedN ? `skipped ${droppedN} release(s) of dead group(s) ${dropped.join(', ')}` : viaTri ? 'best release by Sonarr\'s ranking, verified on the provider' : 'best release by Sonarr\'s ranking',
+        ...(via ? { via } : {}),
+        picked,
+        dropped: dropInfo,
+        considered: list.length,
+        searchMs,
+        grabMs: won.grabMs,
+        ...(triInfo ? { triage: triInfo } : {}),
+        ...(rungs?.length ? { rungs } : {}),
+      };
+      this.audit('release.prefilter.grab', req.label, true, { app: req.app, via, picked, dropped: dropInfo, considered: list.length, searchMs, grabMs: out.grabMs, triage: triInfo, rungs });
+      return out;
     } catch (err) {
       return skip('fallback', `prefilter error: ${String(err).slice(0, 100)}`);
     }

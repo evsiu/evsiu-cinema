@@ -7,13 +7,15 @@
 //   research  the Researcher's automatic re-searches        heal      the healer's re-search after it dropped a dead file
 //   prober    NZB grabs for the blocklist prober            audit     the blocklist audit's own search fallback     keeper  indexer keeper
 //   findable  "is this title findable" availability checks (lowest: the first to be starved)
+//   resolve   resolve-ahead (search + NNTP triage for next episode / My list / hovered titles; nothing is grabbed): capped at 15 % of the day, yields to users
+//   canary    the nightly pipeline canary: 20 queries a day, keeps 20 % of the day for everyone else
 // A consumer may only spend while the budget left AFTER its spend is still above its reserve (findable keeps 30 %, so it stops
 // first), and never more than its own per-day cap. The total is INDEXER_DAILY_TOTAL (default 1500; NZBgeek-class Usenet indexers
 // tolerate roughly 1-2 thousand a day, and 2044 in 8 hours got the key disabled). Per-consumer caps: INDEXER_CAP_<NAME> (absolute).
 // Persisted in the kv store so a deploy / restart does not hand out a fresh allowance.
 //
 // The Researcher (research.ts) and the indexer keeper adopt it later with `sharedIndexerBudget().take('research')` / `take('keeper')`.
-export type BudgetConsumer = 'user' | 'research' | 'heal' | 'prober' | 'audit' | 'keeper' | 'findable';
+export type BudgetConsumer = 'user' | 'research' | 'heal' | 'prober' | 'audit' | 'keeper' | 'findable' | 'resolve' | 'canary';
 
 export interface ConsumerSpec {
   /** 0 = highest */
@@ -26,7 +28,7 @@ export interface ConsumerSpec {
 
 export interface BudgetConfig {
   total: number;
-  consumers: Record<BudgetConsumer, ConsumerSpec>;
+  consumers: Record<Exclude<BudgetConsumer, 'resolve' | 'canary'>, ConsumerSpec> & Partial<Record<'resolve' | 'canary', ConsumerSpec>>;
 }
 
 const envInt = (env: NodeJS.ProcessEnv, k: string, d: number): number => {
@@ -47,6 +49,8 @@ export function budgetConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Budge
       audit: spec(2, 0.15, 0.1, 'audit'),
       keeper: spec(2, 0.15, 0.05, 'keeper'),
       findable: spec(3, 0.3, 0.27, 'findable'),
+      resolve: spec(3, 0.25, 0.15, 'resolve'),
+      canary: { priority: 3, reserve: 0.2, cap: envInt(env, 'INDEXER_CAP_CANARY', 20) },
     },
   };
 }
@@ -144,7 +148,7 @@ export class SharedIndexerBudget {
     const now = o.at ?? this.clock();
     this.prune(now);
     const cfg = this.cfg;
-    const spec = cfg.consumers[c];
+    const spec = cfg.consumers[c] ?? { priority: 3, reserve: 0.3, cap: Math.floor(cfg.total * 0.1) };
     const used = this.stamps.length;
     const remaining = Math.max(0, cfg.total - used);
     const deny = (reason: DenyReason): TakeResult => ({ ok: false, reason, remaining });
