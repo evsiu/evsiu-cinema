@@ -96,7 +96,7 @@ p {
   padding: 0;
 }
 .page {
-  animation: page-in var(--t-rise) var(--ease) both;
+  animation: page-in var(--t-rise) var(--ease) backwards;
 }
 @keyframes page-in {
   from {
@@ -529,7 +529,7 @@ html.kbd .chip.is-focused .muted {
   inset: 0;
 }
 .hero-img.in {
-  animation: hero-in var(--t-hero) var(--ease) both;
+  animation: hero-in var(--t-hero) var(--ease) backwards;
 }
 .hero-img.out {
   animation: hero-out var(--t-hero) var(--ease) both;
@@ -557,7 +557,7 @@ html.kbd .chip.is-focused .muted {
 .hero-content {
   position: relative;
   max-width: 44rem;
-  animation: rise var(--t-rise) var(--ease) both;
+  animation: rise var(--t-rise) var(--ease) backwards;
 }
 @keyframes rise {
   from {
@@ -656,7 +656,7 @@ html.kbd .chip.is-focused .muted {
 }
 .row {
   margin-bottom: 2.6rem;
-  animation: rise var(--t-rise) var(--ease) both;
+  animation: rise var(--t-rise) var(--ease) backwards;
 }
 .row-head {
   display: flex;
@@ -1139,7 +1139,7 @@ html.kbd .pin-key.is-focused,
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  animation: rise 240ms var(--ease) both;
+  animation: rise 240ms var(--ease) backwards;
 }
 .error-note {
   padding: calc(var(--tab-h) + 4rem) var(--gutter);

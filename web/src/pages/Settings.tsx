@@ -17,6 +17,7 @@ import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { ProfileAvatar } from '../components/Avatar';
 import { notificationPath } from '../../../shared/links';
 import { VoiceSettings } from '../voice/VoiceSettings';
+import { perfLine, perfReset } from '../nav/perfProbe';
 // the round-5 sections (sharing / invites, history, security) are their own chunk, loaded when Settings opens
 const Round5Sections = lazy(() =>
   import('./profiles5').then((m) => ({
@@ -336,6 +337,7 @@ export default function SettingsPage() {
           {caps.hdr.hdr10plus ? ' · HDR10+' : ''} · audio {caps.passthrough ? 'passthrough' : 'decoded'}
           {caps.networkCapMbps ? ` · Ethernet cap ${caps.networkCapMbps} Mbps` : ''} · glass {document.documentElement.dataset.glass ?? 'full'} · effects {document.documentElement.dataset.fx ?? 'full'}
         </p>
+        <p data-testid="nav-diag">Navigation: {perfLine()} <Focusable className="chip" onEnter={perfReset} testId="nav-diag-reset" label="Reset the navigation measurement">reset</Focusable></p>
         <p data-testid="weather-diag">Weather backdrop: {weatherDiag()}</p>
         <p data-testid="perf-diag">Launch speed (last page opened at launch): {perfLine()}</p>
         <p>Build {__BUILD_TIME__}</p>

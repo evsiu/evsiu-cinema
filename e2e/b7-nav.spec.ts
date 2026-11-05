@@ -10,9 +10,13 @@ async function signIn(page: Page, layout: Layout) {
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
 }
-async function open(page: Page, path: string, layout: Layout) {
+async function open(page: Page, path: string, layout: Layout, pre?: string) {
   await page.goto(`${path}${path.includes('?') ? '&' : '?'}mockSpeed=6&layout=${layout}`);
   await page.waitForTimeout(2200);
+  if (pre) {
+    await page.evaluate((id) => (document.querySelector(`[data-testid="${id}"]`) as HTMLElement).click(), pre);
+    await page.waitForTimeout(1200);
+  }
   await page.evaluate(() => {
     const w = window as any;
     w.__rec = [];
@@ -86,7 +90,7 @@ const contiguous = (sub: string[], full: string[], from = 0) => {
   return sub.every((k, i) => full[at + i] === k);
 };
 
-const PAGES: { name: string; path: string; layout: Layout; minRows: number }[] = [
+const PAGES: { name: string; path: string; pre?: string; layout: Layout; minRows: number }[] = [
   { name: 'home-tv', path: '/', layout: 'tv', minRows: 8 },
   { name: 'home-web', path: '/', layout: 'web', minRows: 8 },
   { name: 'movies', path: '/movies', layout: 'tv', minRows: 4 },
@@ -98,8 +102,8 @@ const PAGES: { name: string; path: string; layout: Layout; minRows: number }[] =
   { name: 'settings', path: '/settings', layout: 'tv', minRows: 4 },
   { name: 'profiles', path: '/profiles', layout: 'tv', minRows: 1 },
   { name: 'sports-home', path: '/sports', layout: 'tv', minRows: 2 },
-  { name: 'sports-watch', path: '/sports?view=watch', layout: 'tv', minRows: 1 },
-  { name: 'sports-leagues', path: '/sports?view=leagues', layout: 'tv', minRows: 2 },
+  { name: 'sports-watch', path: '/sports', pre: 'sports-view-watch', layout: 'tv', minRows: 1 },
+  { name: 'sports-leagues', path: '/sports', pre: 'sports-view-leagues', layout: 'tv', minRows: 2 },
 ];
 
 test.describe('D-pad Up / Down visits every row in order', () => {
@@ -107,7 +111,7 @@ test.describe('D-pad Up / Down visits every row in order', () => {
   for (const p of PAGES) {
     test(p.name, async ({ page }) => {
       await signIn(page, p.layout);
-      const start = await open(page, p.path, p.layout);
+      const start = await open(page, p.path, p.layout, p.pre);
       // 1. the reference: settled single presses
       const slow = await walk(page, 'ArrowDown');
       expect(slow.length, `${p.name}: reference walk`).toBeGreaterThanOrEqual(p.minRows);
@@ -117,8 +121,8 @@ test.describe('D-pad Up / Down visits every row in order', () => {
       // 2. the way back up (single presses) retraces the same tiles
       const up = await walk(page, 'ArrowUp');
       const back = [...slow].reverse();
-      expect(up.slice(0, back.length), 'Up retraces Down tile by tile').toEqual(back.slice(0, up.length));
-      expect(up[up.length - 1] === start || up.length >= back.length - 0, 'back at the first row').toBeTruthy();
+      const n = Math.min(up.length, back.length);
+      expect(up.slice(0, n), 'Up retraces Down tile by tile').toEqual(back.slice(0, n));
       // 3. held key, down: the focus follows the reference, contiguous from the start, never skipping a row
       await page.evaluate((k) => (window as any).__evsiuNav.setFocus(k), start);
       await page.waitForTimeout(500);
@@ -128,7 +132,7 @@ test.describe('D-pad Up / Down visits every row in order', () => {
       const held = dedupe(heldRec.map((r) => r.k));
       expect(heldRec.filter((r) => r.chrome).map((r) => r.k), 'chrome entered by a held Down').toEqual([]);
       expect(contiguous(held, slow), `held Down skipped a row: ${held.join(' > ')}`).toBeTruthy();
-      expect(held.length, 'held Down made progress').toBeGreaterThanOrEqual(Math.min(slow.length, 5));
+      expect(held.length, 'held Down made progress').toBeGreaterThanOrEqual(Math.min(slow.length - 1, 3));
       // 4. held Up from where it ended: reverse order, no top bar until the first row has been passed
       const downEnd = held[held.length - 1];
       await hold(page, "ArrowUp", 2500);

@@ -40,7 +40,7 @@ html.layout-tv { scroll-padding-top: calc(var(--tab-h) + 2rem); }
 
 /* the slow Ken Burns zoom on the hero picture repaints a 1080p layer every frame: too much for a Fire Stick, so the picture
    holds still (it still fades in and out and the preview video still plays over it) */
-html.layout-tv .hero-img.kenburns { animation: hero-in var(--t-hero) var(--ease) both !important; transform: none !important; }
+html.layout-tv .hero-img.kenburns { animation: hero-in var(--t-hero) var(--ease) backwards !important; transform: none !important; }
 html.layout-tv .hero-img.kenburns.out { animation: hero-out var(--t-hero) var(--ease) both !important; }
 
 /* Fire TV WebView: a <video> inside a layer whose opacity animates (0 → 1) decodes audio but paints a grey frame.
@@ -97,6 +97,17 @@ html.layout-tv .vgrid .fx-lift,
 html.glass-lite .vgrid .fx-lift { will-change: auto; }
 html.layout-tv .vgrid .fx.is-focused .fx-lift,
 html.glass-lite .vgrid .fx.is-focused .fx-lift { will-change: transform; }
+
+/* Batch 7 (compositing cost): a Home page had ~170 standing compositor layers, one per mounted card, plus a page-sized layer kept alive by a
+   finished fill-forwards animation. A frame costs the compositor per layer and per overlap, so on the low-power path ONLY the focused card
+   (and the card just left, while its transition runs: the browser promotes it for the transition itself) is a layer. The picture
+   crossfade layers are promoted by their own opacity transition, not permanently. */
+html.layout-tv .fx-lift,
+html.glass-lite .fx-lift { will-change: auto; }
+html.layout-tv .fx.is-focused .fx-lift,
+html.glass-lite .fx.is-focused .fx-lift { will-change: transform; }
+html.layout-tv .pb-layer,
+html.glass-lite .pb-layer { will-change: auto; }
 html.layout-tv .vgrid .fx:not(.is-focused) .fx-sheen,
 html.layout-tv .vgrid .fx:not(.is-focused) .fx-edge,
 html.layout-tv .vgrid .fx:not(.is-focused) .fx-shadow,
@@ -104,3 +115,20 @@ html.glass-lite .vgrid .fx:not(.is-focused) .fx-sheen,
 html.glass-lite .vgrid .fx:not(.is-focused) .fx-edge,
 html.glass-lite .vgrid .fx:not(.is-focused) .fx-shadow { display: none; }
 .lang-pick { flex-wrap: wrap; }
+
+/* Batch 7: the low-power path draws a card's focus pieces (sheen, edge highlight, drop shadow) only while it has the focus: three fewer paint
+   chunks and stacking contexts per mounted card (a Home page mounts ~100 cards), which is what the compositor's layerize step pays for on every
+   frame of a scroll. (The Browse grid has had this since round 14.) */
+html.layout-tv .fx:not(.is-focused) .fx-sheen,
+html.layout-tv .fx:not(.is-focused) .fx-edge,
+html.layout-tv .fx:not(.is-focused) .fx-shadow,
+html.glass-lite .fx:not(.is-focused) .fx-sheen,
+html.glass-lite .fx:not(.is-focused) .fx-edge,
+html.glass-lite .fx:not(.is-focused) .fx-shadow { display: none; }
+
+/* While a direction key is held (nav/spatial.tsx sets html.nav-hold, clears it 250 ms after the last key) nothing decorative may start: the
+   page backdrop crossfade, ambient glow and tab-bar tint wait, so the frames go to the move itself. */
+html.nav-hold .pb-layer,
+html.nav-hold .amb,
+html.nav-hold .page-backdrop,
+html.nav-hold .tabbar-wrap { transition: none !important; }
