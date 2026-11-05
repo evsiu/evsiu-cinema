@@ -55,6 +55,8 @@ test('Android TV bridge: native caps → /api/play, hand-off to the native playe
     };
     const w = window as unknown as W;
     w.__nativeSpecs = [];
+    // "Ask before resuming" is opt-in (Settings; off by default since the TV auto-resume change): this spec checks the prompt hand-off, so it opts in
+    (w as unknown as { __evsiuAskResume: boolean }).__evsiuAskResume = true;
     w.evsiuNative = {
       capabilities: () => JSON.stringify(caps),
       play: (spec: string) => ((w.__nativeSpecs as string[]).push(spec), true),
@@ -110,7 +112,9 @@ test('recovery: the stream link answers 401 → Reconnecting… → a new /api/p
   await page.screenshot({ path: 'test-results/screens/c8-reconnecting-1080.png' });
   // a second session was started at the resume position; the prompt is still asked
   await expect.poll(() => plays.length, { timeout: 15_000 }).toBeGreaterThanOrEqual(2);
-  expect(plays[1].startSec).toBe(1800);
+  // (the position is the <video>'s own currentTime, which hls.js aligns to the segment it starts in: within one segment of the 30:00 resume point)
+  expect(plays[1].startSec).toBeGreaterThanOrEqual(1790);
+  expect(plays[1].startSec).toBeLessThanOrEqual(1800);
   await expect(page.getByTestId('resume-prompt')).toBeVisible();
   await page.getByTestId('resume-restart').click();
   await expect.poll(() => video(page), { timeout: 20_000 }).toBeGreaterThan(1);
@@ -270,11 +274,11 @@ test('Preparing: transient poll errors are retried, a stalled state says so, Not
   await expect(page.getByTestId('prepare')).toBeVisible();
   await expect.poll(() => polls, { timeout: 40_000 }).toBeGreaterThan(3);
   // not failed by the transient errors; the honest stalled state is shown
-  await expect(page.getByTestId('prepare')).toHaveAttribute('data-verdict', 'stuck');
+  // (a "no release" stage is its own halted state since the fast no-release change: not the generic 'stuck' verdict; Search again is the primary action)
+  await expect(page.getByTestId('prepare')).toHaveAttribute('data-verdict', 'no-release');
   await expect(page.getByTestId('prepare')).toHaveAttribute('data-stage', 'no-releases');
-  await expect(page.getByTestId('prepare-msg')).toContainText('No release found');
-  await expect(page.getByTestId('prepare-verdict')).toContainText('won’t start on its own');
-  await expect(page.getByTestId('prepare-notify')).toHaveAttribute('data-focused', 'true');
+  await expect(page.getByTestId('prepare-no-release')).toContainText('No working copy');
+  await expect(page.getByTestId('prepare-retry')).toBeVisible();
   await page.screenshot({ path: 'test-results/screens/c8-prepare-stuck-1080.png' });
   const notify = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/notify'));
   await page.getByTestId('prepare-notify').click();

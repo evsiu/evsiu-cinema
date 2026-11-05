@@ -31,6 +31,19 @@ async function st(page: Page) {
 }
 type S = Awaited<ReturnType<typeof st>>;
 
+/** the state once it has stopped moving (smooth scroll, a rail easing, late-mounting rows): two reads 250 ms apart agree. A fixed sleep before the
+ * "before" snapshot was the flake: on a loaded machine the page was still settling and the snapshot was taken mid-motion. */
+async function settled(page: Page, tries = 24): Promise<S> {
+  let prev = await st(page);
+  for (let i = 0; i < tries; i++) {
+    await page.waitForTimeout(250);
+    const cur = await st(page);
+    if (JSON.stringify(cur) === JSON.stringify(prev)) return cur;
+    prev = cur;
+  }
+  return prev;
+}
+
 async function railLeft(page: Page, sel: string): Promise<number> {
   return page.evaluate((s) => Math.round((document.querySelector(s) as HTMLElement | null)?.scrollLeft ?? -1), sel);
 }
@@ -72,8 +85,7 @@ for (const how of ['history', 'key'] as const) {
     await focusTo(page, 'EP-1-0');
     await press(page, 'ArrowRight', 6);
     await expect.poll(() => railLeft(page, '.episodes-track')).toBeGreaterThan(100);
-    await page.waitForTimeout(700);
-    const before = await st(page);
+    const before = await settled(page);
     expect(before.focus).toBe('EP-1-6');
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/play\//);
@@ -97,8 +109,7 @@ test('title: season 2 selected, deep in its episodes, open an episode, Back rest
   await page.waitForTimeout(500);
   await focusTo(page, 'EP-2-0');
   await press(page, 'ArrowRight', 5);
-  await page.waitForTimeout(700);
-  const before = await st(page);
+  const before = await settled(page);
   expect(before.focus).toBe('EP-2-5');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/play\//);
@@ -115,8 +126,7 @@ test('title: scroll down to a lower rail, open a related title, Back restores pa
   await expect(page.getByTestId('section-more')).toBeVisible();
   await focusTo(page, 'MORE-0');
   await press(page, 'ArrowRight', 5);
-  await page.waitForTimeout(700);
-  const before = await st(page);
+  const before = await settled(page);
   expect(before.focus).toBe('MORE-5');
   expect(before.y).toBeGreaterThan(200);
   await page.keyboard.press('Enter');
@@ -135,8 +145,7 @@ test('home: scroll down, move along a row, open a title, Back restores row offse
   // to walk along is a catalog row, not a shelf)
   for (let i = 0; i < 8 && !(await st(page)).focus.startsWith('ROW-trending'); i++) await press(page, 'ArrowDown', 1, 160); // (Up Next resumes playback on Enter, My List is short)
   await press(page, 'ArrowRight', 9, 80);
-  await page.waitForTimeout(800);
-  const before = await st(page);
+  const before = await settled(page);
   expect(before.y).toBeGreaterThan(100);
   expect(Object.keys(before.rails).length).toBeGreaterThan(0);
   await page.keyboard.press('Enter');
@@ -153,8 +162,7 @@ test('tabs: Home (scrolled, rail moved) -> Live -> Home returns to the same stat
   await page.waitForTimeout(800);
   await press(page, 'ArrowDown', 3, 140);
   await press(page, 'ArrowRight', 6, 80);
-  await page.waitForTimeout(800);
-  const before = await st(page);
+  const before = await settled(page);
   expect(before.y).toBeGreaterThan(50);
   await page.getByTestId('tab-live').click();
   await expect(page).toHaveURL(/\/live/);
@@ -173,8 +181,7 @@ test('tabs: Movies -> My List -> Movies via the top bar with the D-pad (focus on
   await page.waitForTimeout(1200);
   await press(page, 'ArrowDown', 3, 140);
   await press(page, 'ArrowRight', 4, 80);
-  await page.waitForTimeout(800);
-  const before = await st(page);
+  const before = await settled(page);
   await focusTo(page, 'TAB-My List');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/mylist/);
@@ -218,8 +225,7 @@ test('browse: scroll the grid, open a title, Back lands on the same card and scr
   await page.waitForTimeout(1500);
   await focusTo(page, 'BROWSE-0');
   await press(page, 'ArrowDown', 6, 120);
-  await page.waitForTimeout(800);
-  const before = await st(page);
+  const before = await settled(page);
   expect(before.y).toBeGreaterThan(100);
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/title\//);
@@ -254,11 +260,11 @@ test('sports hub: scroll, focus a tile, open it, Back restores focus and scroll'
   await signIn(page);
   await page.goto('/sports');
   await page.waitForTimeout(1800);
-  await focusTo(page, 'SW-3');
+  await focusTo(page, 'HB-3'); // (the hub's live band cards: HB-n; they were SW-n tiles before the Home redesign)
   await page.keyboard.press('ArrowLeft'); // a key press: the focus ring / scroll-into-view behave as with a remote
   await page.waitForTimeout(900);
   const before = await st(page);
-  expect(before.focus).toMatch(/^SW-/);
+  expect(before.focus).toMatch(/^HB-/);
   await page.keyboard.press('Enter');
   await page.waitForTimeout(1200);
   expect(new URL(page.url()).pathname).not.toBe('/sports');
@@ -276,8 +282,7 @@ test('live: channels tab, a lower channel focused, leave to Home and come back t
   expect(keys.length).toBeGreaterThan(6);
   await focusTo(page, 'CHT-0');
   await press(page, 'ArrowDown', 6, 120);
-  await page.waitForTimeout(800);
-  const before = await st(page);
+  const before = await settled(page);
   await page.getByTestId('tab-home').click();
   await page.waitForTimeout(1000);
   await page.getByTestId('tab-live').click();
@@ -295,8 +300,7 @@ test('brand page: scroll + rail + focus survive opening a title and Back', async
   await page.waitForTimeout(1800);
   await press(page, 'ArrowDown', 3, 160);
   await press(page, 'ArrowRight', 11, 80);
-  await page.waitForTimeout(800);
-  const before = await st(page);
+  const before = await settled(page);
   expect(Object.keys(before.rails).length).toBeGreaterThan(0);
   await page.keyboard.press('Enter');
   await page.waitForTimeout(1000);

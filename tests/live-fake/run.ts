@@ -44,8 +44,8 @@ const janitorArrs = [
 ];
 const seedArrs = () => {
   const now = Date.now();
-  // nobody started it, imported 9 days ago → due; The Long Meridian imported 2 days ago → on the NAS
-  arrs.state.movies = [fakeArrMovie(61, 990006, 'Family Animated Feature', now - 9 * 86_400_000, 3.2e9), fakeArrMovie(62, 900001, 'The Long Meridian', now - 2 * 86_400_000, 21e9)];
+  // nobody started it, imported 9 days ago → due; The Long Meridian imported 6 hours ago → on the NAS (unstarted titles stay 24 h: JANITOR_UNSTARTED_H)
+  arrs.state.movies = [fakeArrMovie(61, 990006, 'Family Animated Feature', now - 9 * 86_400_000, 3.2e9), fakeArrMovie(62, 900001, 'The Long Meridian', now - 6 * 3_600_000, 21e9)];
   arrs.state.series = [];
   arrs.state.episodes = [];
   arrs.state.episodeFiles = [];

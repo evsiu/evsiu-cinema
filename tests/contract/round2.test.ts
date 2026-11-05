@@ -199,10 +199,20 @@ describe('watched, ETag, compression, images, probe', () => {
   it('images: exact width + WebP/AVIF by Accept, immutable caching, BlurHash attached to later JSON', async () => {
     const src = `${encodeURIComponent('tmdb:w500:/ashfall.jpg')}&sig=${signer.sign('tmdb:w500:/ashfall.jpg')}`;
     const orig = await app.inject({ method: 'GET', url: `/api/img?src=${src}` });
-    const webp = await app.inject({ method: 'GET', url: `/api/img?src=${src}&w=360`, headers: { accept: 'image/webp,*/*' } });
-    const avif = await app.inject({ method: 'GET', url: `/api/img?src=${src}&w=360`, headers: { accept: 'image/avif,image/webp,*/*' } });
+    // A cold miss answers with the upstream original (x-evsiu-image: original) when the encode takes longer than IMAGE_ENCODE_WAIT_MS, which it does
+    // on a busy CPU (the whole suite in parallel): that was the flake. The variant is what this test is about, so ask again until it is served.
+    const variant = async (url: string, accept: string) => {
+      let r = await app.inject({ method: 'GET', url, headers: { accept } });
+      for (let i = 0; i < 50 && r.headers['x-evsiu-image']; i++) {
+        await new Promise((res) => setTimeout(res, 100));
+        r = await app.inject({ method: 'GET', url, headers: { accept } });
+      }
+      return r;
+    };
+    const webp = await variant(`/api/img?src=${src}&w=360`, 'image/webp,*/*');
+    const avif = await variant(`/api/img?src=${src}&w=360`, 'image/avif,image/webp,*/*');
     // the TV asks for WebP explicitly (no AVIF decoder in Tizen's Chromium 85) even if its Accept says otherwise
-    const tv = await app.inject({ method: 'GET', url: `/api/img?src=${src}&w=360&f=webp`, headers: { accept: 'image/avif,*/*' } });
+    const tv = await variant(`/api/img?src=${src}&w=360&f=webp`, 'image/avif,*/*');
     expect(tv.headers['content-type']).toBe('image/webp');
     expect(webp.headers['content-type']).toBe('image/webp');
     expect(avif.headers['content-type']).toBe('image/avif');
