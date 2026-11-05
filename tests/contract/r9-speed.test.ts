@@ -253,7 +253,12 @@ describe('image proxy: resolution, quality, caching', () => {
     const r = await s.app.inject({ method: 'GET', url: img('tmdb:w1280:/heroB.jpg', 3440), headers: { accept: 'image/avif,image/webp' } });
     // wider than IMAGE_AVIF_MAX_W (1280): WebP q85 (AVIF at this size costs > 1 s to encode on first view)
     expect(r.headers['content-type']).toBe('image/webp');
-    const small = await s.app.inject({ method: 'GET', url: img('tmdb:w500:/heroPoster.jpg', 480), headers: { accept: 'image/avif,image/webp' } });
+    // (a cold small picture may also go out as the original while the encode slot is busy: wait for its variant)
+    let small = await s.app.inject({ method: 'GET', url: img('tmdb:w500:/heroPoster.jpg', 480), headers: { accept: 'image/avif,image/webp' } });
+    for (let i = 0; i < 50 && small.headers['x-evsiu-image']; i++) {
+      await wait(100);
+      small = await s.app.inject({ method: 'GET', url: img('tmdb:w500:/heroPoster.jpg', 480), headers: { accept: 'image/avif,image/webp' } });
+    }
     expect(small.headers['content-type']).toBe('image/avif');
     expect(r.headers['cache-control']).toBe('public, max-age=31536000, immutable');
     expect(since(s.fakes, n).find((c) => c.server === 'tmdb')!.path).toBe('/t/p/original/heroB.jpg');
