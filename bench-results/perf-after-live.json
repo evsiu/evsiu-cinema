@@ -1,0 +1,3253 @@
+{
+ "base": "http://127.0.0.1:5419",
+ "at": "2026-11-05T10:19:57.702Z",
+ "results": [
+  {
+   "route": "home",
+   "profile": "tv",
+   "path": "/",
+   "warm": false,
+   "lcp": 2528,
+   "lcpVideo": null,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": 978,
+   "firstCardImg": null,
+   "visDone": 978,
+   "visImgs": 0,
+   "firstTile": 2132,
+   "cls": 0,
+   "longTasks": 13,
+   "longMs": 2139,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 1579,
+   "requests": 48,
+   "totalKB": 303,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 26,
+     "kb": 204.1
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 40.4
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 2,
+     "kb": 5.2
+    },
+    "Fetch": {
+     "n": 8,
+     "kb": 5
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 0,
+   "naturalMPx": 0,
+   "wallMs": 4878
+  },
+  {
+   "route": "home",
+   "profile": "tv",
+   "path": "/",
+   "warm": true,
+   "lcp": 5284,
+   "lcpVideo": 6216,
+   "lcpEl": "IMG.art brand-logo logo-color bt-mark",
+   "firstImg": 1430,
+   "firstCardImg": null,
+   "visDone": 1430,
+   "visImgs": 9,
+   "firstTile": 2825,
+   "cls": 0,
+   "longTasks": 35,
+   "longMs": 5990,
+   "decodeMs": 72,
+   "decodeN": 95,
+   "dcl": 1413,
+   "requests": 83,
+   "totalKB": 14,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 1.1
+    },
+    "Script": {
+     "n": 27,
+     "kb": 1.8
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 0
+    },
+    "Font": {
+     "n": 4,
+     "kb": 0
+    },
+    "Image": {
+     "n": 26,
+     "kb": 0.9
+    },
+    "Fetch": {
+     "n": 15,
+     "kb": 9.2
+    },
+    "Other": {
+     "n": 2,
+     "kb": 0.9
+    },
+    "Media": {
+     "n": 1,
+     "kb": 0
+    }
+   },
+   "imgReqs": 24,
+   "imgMime": {
+    "image/png": 18,
+    "image/avif": 6
+   },
+   "imgsTotal": 18,
+   "naturalMPx": 0.4,
+   "wallMs": 13501
+  },
+  {
+   "route": "movies",
+   "profile": "tv",
+   "path": "/movies",
+   "warm": false,
+   "lcp": 2644,
+   "lcpVideo": 8164,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": 1346,
+   "firstCardImg": null,
+   "visDone": 1346,
+   "visImgs": 2,
+   "firstTile": 2280,
+   "cls": 0,
+   "longTasks": 44,
+   "longMs": 7383,
+   "decodeMs": 460,
+   "decodeN": 93,
+   "dcl": 1326,
+   "requests": 81,
+   "totalKB": 1221,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 26,
+     "kb": 334.7
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 28,
+     "kb": 27.7
+    },
+    "Fetch": {
+     "n": 13,
+     "kb": 19.9
+    },
+    "Other": {
+     "n": 2,
+     "kb": 5.3
+    },
+    "Media": {
+     "n": 1,
+     "kb": 717.5
+    }
+   },
+   "imgReqs": 26,
+   "imgMime": {
+    "image/webp": 1,
+    "image/avif": 21,
+    "image/png": 4
+   },
+   "imgsTotal": 26,
+   "naturalMPx": 0,
+   "wallMs": 17525
+  },
+  {
+   "route": "movies",
+   "profile": "tv",
+   "path": "/movies",
+   "warm": true,
+   "lcp": 3948,
+   "lcpVideo": 7508,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": 1841,
+   "firstCardImg": null,
+   "visDone": 1841,
+   "visImgs": 2,
+   "firstTile": 3415,
+   "cls": 0,
+   "longTasks": 27,
+   "longMs": 5361,
+   "decodeMs": 415,
+   "decodeN": 92,
+   "dcl": 1828,
+   "requests": 80,
+   "totalKB": 729,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 1.1
+    },
+    "Script": {
+     "n": 26,
+     "kb": 0.4
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 0
+    },
+    "Font": {
+     "n": 3,
+     "kb": 0
+    },
+    "Image": {
+     "n": 28,
+     "kb": 0.9
+    },
+    "Fetch": {
+     "n": 12,
+     "kb": 7.7
+    },
+    "Other": {
+     "n": 2,
+     "kb": 0.9
+    },
+    "Media": {
+     "n": 1,
+     "kb": 717.5
+    }
+   },
+   "imgReqs": 26,
+   "imgMime": {
+    "image/webp": 1,
+    "image/avif": 25
+   },
+   "imgsTotal": 26,
+   "naturalMPx": 0,
+   "wallMs": 13208
+  },
+  {
+   "route": "shows",
+   "profile": "tv",
+   "path": "/shows",
+   "warm": false,
+   "lcp": 1036,
+   "lcpVideo": null,
+   "lcpEl": "IMG.",
+   "firstImg": 556,
+   "firstCardImg": null,
+   "visDone": 556,
+   "visImgs": 2,
+   "firstTile": 1874,
+   "cls": 0,
+   "longTasks": 22,
+   "longMs": 3505,
+   "decodeMs": 358,
+   "decodeN": 93,
+   "dcl": 985,
+   "requests": 77,
+   "totalKB": 498,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 26,
+     "kb": 334.7
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 28,
+     "kb": 26.5
+    },
+    "Fetch": {
+     "n": 11,
+     "kb": 18.8
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    }
+   },
+   "imgReqs": 26,
+   "imgMime": {
+    "image/webp": 1,
+    "image/avif": 18,
+    "image/png": 7
+   },
+   "imgsTotal": 26,
+   "naturalMPx": 0,
+   "wallMs": 9031
+  },
+  {
+   "route": "shows",
+   "profile": "tv",
+   "path": "/shows",
+   "warm": true,
+   "lcp": 2744,
+   "lcpVideo": null,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": 696,
+   "firstCardImg": null,
+   "visDone": 696,
+   "visImgs": 2,
+   "firstTile": 2252,
+   "cls": 0,
+   "longTasks": 15,
+   "longMs": 2114,
+   "decodeMs": 194,
+   "decodeN": 93,
+   "dcl": 1168,
+   "requests": 77,
+   "totalKB": 10,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 1.1
+    },
+    "Script": {
+     "n": 26,
+     "kb": 0.4
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 0
+    },
+    "Font": {
+     "n": 3,
+     "kb": 0
+    },
+    "Image": {
+     "n": 28,
+     "kb": 0.9
+    },
+    "Fetch": {
+     "n": 11,
+     "kb": 7.2
+    },
+    "Other": {
+     "n": 1,
+     "kb": 0.5
+    }
+   },
+   "imgReqs": 26,
+   "imgMime": {
+    "image/webp": 1,
+    "image/avif": 25
+   },
+   "imgsTotal": 26,
+   "naturalMPx": 0,
+   "wallMs": 7440
+  },
+  {
+   "route": "title",
+   "profile": "tv",
+   "path": "/title/show/tmdb-tv-900101",
+   "warm": false,
+   "lcp": 2084,
+   "lcpVideo": null,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": null,
+   "firstCardImg": null,
+   "visDone": 3601,
+   "visImgs": 2,
+   "firstTile": 3031,
+   "cls": 0,
+   "longTasks": 24,
+   "longMs": 3800,
+   "decodeMs": 101,
+   "decodeN": 39,
+   "dcl": 1335,
+   "requests": 62,
+   "totalKB": 587,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 27,
+     "kb": 432.6
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 4,
+     "kb": 58.3
+    },
+    "Image": {
+     "n": 10,
+     "kb": 12.1
+    },
+    "Fetch": {
+     "n": 12,
+     "kb": 9.2
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.4
+    }
+   },
+   "imgReqs": 8,
+   "imgMime": {
+    "image/webp": 1,
+    "image/avif": 4,
+    "image/png": 3
+   },
+   "imgsTotal": 7,
+   "naturalMPx": 0,
+   "wallMs": 10420
+  },
+  {
+   "route": "title",
+   "profile": "tv",
+   "path": "/title/show/tmdb-tv-900101",
+   "warm": true,
+   "lcp": 1988,
+   "lcpVideo": null,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": null,
+   "firstCardImg": null,
+   "visDone": 902,
+   "visImgs": 2,
+   "firstTile": 3114,
+   "cls": 0,
+   "longTasks": 23,
+   "longMs": 3351,
+   "decodeMs": 47,
+   "decodeN": 41,
+   "dcl": 885,
+   "requests": 62,
+   "totalKB": 14,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 1.1
+    },
+    "Script": {
+     "n": 27,
+     "kb": 0.4
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 0
+    },
+    "Font": {
+     "n": 4,
+     "kb": 0
+    },
+    "Image": {
+     "n": 10,
+     "kb": 4
+    },
+    "Fetch": {
+     "n": 12,
+     "kb": 7.6
+    },
+    "Other": {
+     "n": 1,
+     "kb": 1.1
+    }
+   },
+   "imgReqs": 8,
+   "imgMime": {
+    "image/webp": 1,
+    "image/avif": 7
+   },
+   "imgsTotal": 7,
+   "naturalMPx": 0,
+   "wallMs": 9031
+  },
+  {
+   "route": "live",
+   "profile": "tv",
+   "path": "/live",
+   "warm": false,
+   "lcp": 4528,
+   "lcpVideo": 5412,
+   "lcpEl": "IMG.art ",
+   "firstImg": 552,
+   "firstCardImg": null,
+   "visDone": 552,
+   "visImgs": 1,
+   "firstTile": null,
+   "cls": 0.101,
+   "longTasks": 22,
+   "longMs": 3521,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 1539,
+   "requests": 63,
+   "totalKB": 752,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 28,
+     "kb": 440.6
+    },
+    "Stylesheet": {
+     "n": 8,
+     "kb": 73.1
+    },
+    "Font": {
+     "n": 4,
+     "kb": 58.3
+    },
+    "Image": {
+     "n": 3,
+     "kb": 5.2
+    },
+    "Fetch": {
+     "n": 13,
+     "kb": 10.8
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    },
+    "XHR": {
+     "n": 5,
+     "kb": 159.3
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 1,
+   "naturalMPx": 0,
+   "wallMs": 9752
+  },
+  {
+   "route": "live",
+   "profile": "tv",
+   "path": "/live",
+   "warm": true,
+   "lcp": 4020,
+   "lcpVideo": null,
+   "lcpEl": "IMG.art  art-fade",
+   "firstImg": 594,
+   "firstCardImg": null,
+   "visDone": 594,
+   "visImgs": 1,
+   "firstTile": null,
+   "cls": 0.101,
+   "longTasks": 25,
+   "longMs": 3999,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 1117,
+   "requests": 63,
+   "totalKB": 171,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 1.1
+    },
+    "Script": {
+     "n": 28,
+     "kb": 0.4
+    },
+    "Stylesheet": {
+     "n": 8,
+     "kb": 0
+    },
+    "Font": {
+     "n": 4,
+     "kb": 0
+    },
+    "Image": {
+     "n": 3,
+     "kb": 0.9
+    },
+    "Fetch": {
+     "n": 13,
+     "kb": 8.7
+    },
+    "Other": {
+     "n": 1,
+     "kb": 0.5
+    },
+    "XHR": {
+     "n": 5,
+     "kb": 159.3
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 1,
+   "naturalMPx": 0,
+   "wallMs": 9766
+  },
+  {
+   "route": "browse",
+   "profile": "tv",
+   "path": "/browse",
+   "warm": false,
+   "lcp": 4976,
+   "lcpVideo": null,
+   "lcpEl": "IMG.art  art-fade",
+   "firstImg": 588,
+   "firstCardImg": 2584,
+   "visDone": 588,
+   "visImgs": 15,
+   "firstTile": 2584,
+   "cls": 0,
+   "longTasks": 40,
+   "longMs": 6329,
+   "decodeMs": 2191,
+   "decodeN": 108,
+   "dcl": 1230,
+   "requests": 93,
+   "totalKB": 495,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 28,
+     "kb": 344.2
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 42,
+     "kb": 19.8
+    },
+    "Fetch": {
+     "n": 11,
+     "kb": 13.1
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    }
+   },
+   "imgReqs": 21,
+   "imgMime": {
+    "image/avif": 8,
+    "image/png": 13
+   },
+   "imgsTotal": 47,
+   "naturalMPx": 0.8,
+   "wallMs": 15656
+  },
+  {
+   "route": "browse",
+   "profile": "tv",
+   "path": "/browse",
+   "warm": true,
+   "lcp": 5772,
+   "lcpVideo": null,
+   "lcpEl": "IMG.art  art-fade",
+   "firstImg": 536,
+   "firstCardImg": 3787,
+   "visDone": 536,
+   "visImgs": 15,
+   "firstTile": 3787,
+   "cls": 0,
+   "longTasks": 26,
+   "longMs": 4951,
+   "decodeMs": 147,
+   "decodeN": 98,
+   "dcl": 1434,
+   "requests": 92,
+   "totalKB": 10,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 1.1
+    },
+    "Script": {
+     "n": 28,
+     "kb": 0.4
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 0
+    },
+    "Font": {
+     "n": 3,
+     "kb": 0
+    },
+    "Image": {
+     "n": 42,
+     "kb": 0.9
+    },
+    "Fetch": {
+     "n": 10,
+     "kb": 6.7
+    },
+    "Other": {
+     "n": 1,
+     "kb": 0.5
+    }
+   },
+   "imgReqs": 21,
+   "imgMime": {
+    "image/avif": 21
+   },
+   "imgsTotal": 47,
+   "naturalMPx": 0.8,
+   "wallMs": 11942
+  },
+  {
+   "route": "search",
+   "profile": "tv",
+   "path": "/search",
+   "warm": false,
+   "lcp": 3576,
+   "lcpVideo": null,
+   "lcpEl": "H2.row-title",
+   "firstImg": 1470,
+   "firstCardImg": null,
+   "visDone": 4318,
+   "visImgs": 7,
+   "firstTile": 3484,
+   "cls": 0,
+   "longTasks": 25,
+   "longMs": 2815,
+   "decodeMs": 1166,
+   "decodeN": 61,
+   "dcl": 1454,
+   "requests": 61,
+   "totalKB": 495,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 26,
+     "kb": 334.7
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 14,
+     "kb": 16.5
+    },
+    "Fetch": {
+     "n": 9,
+     "kb": 25.7
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    }
+   },
+   "imgReqs": 12,
+   "imgMime": {
+    "image/avif": 12
+   },
+   "imgsTotal": 12,
+   "naturalMPx": 0,
+   "wallMs": 10063
+  },
+  {
+   "route": "search",
+   "profile": "tv",
+   "path": "/search",
+   "warm": true,
+   "lcp": 1980,
+   "lcpVideo": null,
+   "lcpEl": "",
+   "firstImg": 812,
+   "firstCardImg": null,
+   "visDone": 812,
+   "visImgs": 7,
+   "firstTile": 3031,
+   "cls": 0,
+   "longTasks": 20,
+   "longMs": 2632,
+   "decodeMs": 115,
+   "decodeN": 52,
+   "dcl": 1871,
+   "requests": 61,
+   "totalKB": 9,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 1.1
+    },
+    "Script": {
+     "n": 26,
+     "kb": 0.4
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 0
+    },
+    "Font": {
+     "n": 3,
+     "kb": 0
+    },
+    "Image": {
+     "n": 14,
+     "kb": 0.9
+    },
+    "Fetch": {
+     "n": 9,
+     "kb": 6.3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 0.5
+    }
+   },
+   "imgReqs": 12,
+   "imgMime": {
+    "image/avif": 12
+   },
+   "imgsTotal": 12,
+   "naturalMPx": 0,
+   "wallMs": 10899
+  },
+  {
+   "route": "settings",
+   "profile": "tv",
+   "path": "/settings",
+   "warm": false,
+   "lcp": 1996,
+   "lcpVideo": null,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": 1164,
+   "firstCardImg": null,
+   "visDone": null,
+   "visImgs": 0,
+   "firstTile": null,
+   "cls": 0.078,
+   "longTasks": 13,
+   "longMs": 2012,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 1152,
+   "requests": 57,
+   "totalKB": 501,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 27,
+     "kb": 348.7
+    },
+    "Stylesheet": {
+     "n": 8,
+     "kb": 73.1
+    },
+    "Font": {
+     "n": 4,
+     "kb": 58.3
+    },
+    "Image": {
+     "n": 2,
+     "kb": 5.2
+    },
+    "Fetch": {
+     "n": 14,
+     "kb": 10.6
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 0,
+   "naturalMPx": 0,
+   "wallMs": 8988
+  },
+  {
+   "route": "settings",
+   "profile": "tv",
+   "path": "/settings",
+   "warm": true,
+   "lcp": 2192,
+   "lcpVideo": null,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": 1320,
+   "firstCardImg": null,
+   "visDone": null,
+   "visImgs": 0,
+   "firstTile": null,
+   "cls": 0.078,
+   "longTasks": 19,
+   "longMs": 2717,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 1319,
+   "requests": 57,
+   "totalKB": 12,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 1.1
+    },
+    "Script": {
+     "n": 27,
+     "kb": 0.4
+    },
+    "Stylesheet": {
+     "n": 8,
+     "kb": 0
+    },
+    "Font": {
+     "n": 4,
+     "kb": 0
+    },
+    "Image": {
+     "n": 2,
+     "kb": 0.9
+    },
+    "Fetch": {
+     "n": 14,
+     "kb": 8.9
+    },
+    "Other": {
+     "n": 1,
+     "kb": 0.5
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 0,
+   "naturalMPx": 0,
+   "wallMs": 9025
+  },
+  {
+   "route": "sports",
+   "profile": "tv",
+   "path": "/sports",
+   "warm": false,
+   "lcp": 6168,
+   "lcpVideo": null,
+   "lcpEl": "B.",
+   "firstImg": 1310,
+   "firstCardImg": null,
+   "visDone": null,
+   "visImgs": 0,
+   "firstTile": null,
+   "cls": 0.082,
+   "longTasks": 18,
+   "longMs": 2767,
+   "decodeMs": 255,
+   "decodeN": 81,
+   "dcl": 1297,
+   "requests": 71,
+   "totalKB": 1303,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 26,
+     "kb": 334.7
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 14,
+     "kb": 832
+    },
+    "Fetch": {
+     "n": 19,
+     "kb": 18.4
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 15,
+   "naturalMPx": 3,
+   "wallMs": 10413
+  },
+  {
+   "route": "sports",
+   "profile": "tv",
+   "path": "/sports",
+   "warm": true,
+   "lcp": 4928,
+   "lcpVideo": null,
+   "lcpEl": "B.",
+   "firstImg": 1443,
+   "firstCardImg": null,
+   "visDone": null,
+   "visImgs": 0,
+   "firstTile": null,
+   "cls": 0.082,
+   "longTasks": 13,
+   "longMs": 2531,
+   "decodeMs": 133,
+   "decodeN": 42,
+   "dcl": 1430,
+   "requests": 71,
+   "totalKB": 14,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 1.1
+    },
+    "Script": {
+     "n": 26,
+     "kb": 0.4
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 0
+    },
+    "Font": {
+     "n": 3,
+     "kb": 0
+    },
+    "Image": {
+     "n": 14,
+     "kb": 0.9
+    },
+    "Fetch": {
+     "n": 19,
+     "kb": 11
+    },
+    "Other": {
+     "n": 1,
+     "kb": 0.5
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 15,
+   "naturalMPx": 3,
+   "wallMs": 7554
+  },
+  {
+   "route": "home",
+   "profile": "phone",
+   "path": "/",
+   "warm": false,
+   "lcp": 3676,
+   "lcpVideo": 6232,
+   "lcpEl": "IMG.art brand-logo logo-color bt-mark",
+   "firstImg": 727,
+   "firstCardImg": null,
+   "visDone": 727,
+   "visImgs": 7,
+   "firstTile": 1641,
+   "cls": 0,
+   "longTasks": 11,
+   "longMs": 1596,
+   "decodeMs": 143,
+   "decodeN": 126,
+   "dcl": 1287,
+   "requests": 93,
+   "totalKB": 1258,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 27,
+     "kb": 336.1
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 4,
+     "kb": 58.3
+    },
+    "Image": {
+     "n": 40,
+     "kb": 43.7
+    },
+    "Fetch": {
+     "n": 12,
+     "kb": 28.2
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    },
+    "Media": {
+     "n": 1,
+     "kb": 717.5
+    }
+   },
+   "imgReqs": 38,
+   "imgMime": {
+    "image/webp": 1,
+    "image/avif": 28,
+    "image/png": 9
+   },
+   "imgsTotal": 26,
+   "naturalMPx": 0.4,
+   "wallMs": 9316
+  },
+  {
+   "route": "home",
+   "profile": "phone",
+   "path": "/",
+   "warm": true,
+   "lcp": 3380,
+   "lcpVideo": 5212,
+   "lcpEl": "IMG.art brand-logo logo-color bt-mark",
+   "firstImg": 889,
+   "firstCardImg": null,
+   "visDone": 889,
+   "visImgs": 7,
+   "firstTile": 1656,
+   "cls": 0.035,
+   "longTasks": 10,
+   "longMs": 1912,
+   "decodeMs": 155,
+   "decodeN": 105,
+   "dcl": 885,
+   "requests": 86,
+   "totalKB": 728,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 1.1
+    },
+    "Script": {
+     "n": 27,
+     "kb": 0.4
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 0
+    },
+    "Font": {
+     "n": 4,
+     "kb": 0
+    },
+    "Image": {
+     "n": 33,
+     "kb": 0.9
+    },
+    "Fetch": {
+     "n": 12,
+     "kb": 7.6
+    },
+    "Other": {
+     "n": 1,
+     "kb": 0.5
+    },
+    "Media": {
+     "n": 1,
+     "kb": 717.5
+    }
+   },
+   "imgReqs": 31,
+   "imgMime": {
+    "image/webp": 1,
+    "image/avif": 30
+   },
+   "imgsTotal": 26,
+   "naturalMPx": 0.2,
+   "wallMs": 8716
+  },
+  {
+   "route": "movies",
+   "profile": "phone",
+   "path": "/movies",
+   "warm": false,
+   "lcp": 780,
+   "lcpVideo": 6360,
+   "lcpEl": "IMG.",
+   "firstImg": 683,
+   "firstCardImg": null,
+   "visDone": 683,
+   "visImgs": 4,
+   "firstTile": 1575,
+   "cls": 0,
+   "longTasks": 11,
+   "longMs": 1781,
+   "decodeMs": 140,
+   "decodeN": 95,
+   "dcl": 1291,
+   "requests": 78,
+   "totalKB": 1218,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 26,
+     "kb": 334.7
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 30,
+     "kb": 29.2
+    },
+    "Fetch": {
+     "n": 9,
+     "kb": 18
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    },
+    "Media": {
+     "n": 1,
+     "kb": 717.5
+    }
+   },
+   "imgReqs": 28,
+   "imgMime": {
+    "image/webp": 1,
+    "image/avif": 22,
+    "image/png": 5
+   },
+   "imgsTotal": 34,
+   "naturalMPx": 0,
+   "wallMs": 10216
+  },
+  {
+   "route": "movies",
+   "profile": "phone",
+   "path": "/movies",
+   "warm": true,
+   "lcp": 880,
+   "lcpVideo": 6288,
+   "lcpEl": "IMG.",
+   "firstImg": 477,
+   "firstCardImg": null,
+   "visDone": 477,
+   "visImgs": 4,
+   "firstTile": 2545,
+   "cls": 0,
+   "longTasks": 14,
+   "longMs": 2868,
+   "decodeMs": 69,
+   "decodeN": 93,
+   "dcl": 823,
+   "requests": 78,
+   "totalKB": 727,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 1.1
+    },
+    "Script": {
+     "n": 26,
+     "kb": 0.4
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 0
+    },
+    "Font": {
+     "n": 3,
+     "kb": 0
+    },
+    "Image": {
+     "n": 30,
+     "kb": 0.9
+    },
+    "Fetch": {
+     "n": 9,
+     "kb": 6.3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 0.5
+    },
+    "Media": {
+     "n": 1,
+     "kb": 717.5
+    }
+   },
+   "imgReqs": 28,
+   "imgMime": {
+    "image/webp": 1,
+    "image/avif": 27
+   },
+   "imgsTotal": 34,
+   "naturalMPx": 0,
+   "wallMs": 10296
+  },
+  {
+   "route": "shows",
+   "profile": "phone",
+   "path": "/shows",
+   "warm": false,
+   "lcp": 800,
+   "lcpVideo": null,
+   "lcpEl": "IMG.",
+   "firstImg": 714,
+   "firstCardImg": null,
+   "visDone": 714,
+   "visImgs": 4,
+   "firstTile": 1738,
+   "cls": 0,
+   "longTasks": 11,
+   "longMs": 1573,
+   "decodeMs": 862,
+   "decodeN": 87,
+   "dcl": 1415,
+   "requests": 75,
+   "totalKB": 498,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 26,
+     "kb": 334.7
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 28,
+     "kb": 26.9
+    },
+    "Fetch": {
+     "n": 9,
+     "kb": 17.8
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    }
+   },
+   "imgReqs": 26,
+   "imgMime": {
+    "image/webp": 1,
+    "image/png": 6,
+    "image/avif": 19
+   },
+   "imgsTotal": 34,
+   "naturalMPx": 0,
+   "wallMs": 7478
+  },
+  {
+   "route": "shows",
+   "profile": "phone",
+   "path": "/shows",
+   "warm": true,
+   "lcp": 812,
+   "lcpVideo": null,
+   "lcpEl": "IMG.",
+   "firstImg": 757,
+   "firstCardImg": null,
+   "visDone": 1801,
+   "visImgs": 4,
+   "firstTile": 1582,
+   "cls": 0,
+   "longTasks": 12,
+   "longMs": 1808,
+   "decodeMs": 52,
+   "decodeN": 86,
+   "dcl": 757,
+   "requests": 75,
+   "totalKB": 9,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 1.1
+    },
+    "Script": {
+     "n": 26,
+     "kb": 0.4
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 0
+    },
+    "Font": {
+     "n": 3,
+     "kb": 0
+    },
+    "Image": {
+     "n": 28,
+     "kb": 0.9
+    },
+    "Fetch": {
+     "n": 9,
+     "kb": 6.3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 0.5
+    }
+   },
+   "imgReqs": 26,
+   "imgMime": {
+    "image/webp": 1,
+    "image/avif": 25
+   },
+   "imgsTotal": 34,
+   "naturalMPx": 0,
+   "wallMs": 7156
+  },
+  {
+   "route": "title",
+   "profile": "phone",
+   "path": "/title/show/tmdb-tv-900101",
+   "warm": false,
+   "lcp": 1868,
+   "lcpVideo": null,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": null,
+   "firstCardImg": null,
+   "visDone": 713,
+   "visImgs": 2,
+   "firstTile": 2595,
+   "cls": 0,
+   "longTasks": 8,
+   "longMs": 1098,
+   "decodeMs": 288,
+   "decodeN": 60,
+   "dcl": 1303,
+   "requests": 60,
+   "totalKB": 586,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 27,
+     "kb": 432.6
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 4,
+     "kb": 58.3
+    },
+    "Image": {
+     "n": 10,
+     "kb": 12.1
+    },
+    "Fetch": {
+     "n": 10,
+     "kb": 8.3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.4
+    }
+   },
+   "imgReqs": 8,
+   "imgMime": {
+    "image/webp": 1,
+    "image/avif": 4,
+    "image/png": 3
+   },
+   "imgsTotal": 7,
+   "naturalMPx": 0,
+   "wallMs": 7705
+  },
+  {
+   "route": "title",
+   "profile": "phone",
+   "path": "/title/show/tmdb-tv-900101",
+   "warm": true,
+   "lcp": 1460,
+   "lcpVideo": null,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": null,
+   "firstCardImg": null,
+   "visDone": 2303,
+   "visImgs": 2,
+   "firstTile": 2303,
+   "cls": 0,
+   "longTasks": 10,
+   "longMs": 1608,
+   "decodeMs": 30,
+   "decodeN": 40,
+   "dcl": 828,
+   "requests": 60,
+   "totalKB": 13,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 1.1
+    },
+    "Script": {
+     "n": 27,
+     "kb": 0.4
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 0
+    },
+    "Font": {
+     "n": 4,
+     "kb": 0
+    },
+    "Image": {
+     "n": 10,
+     "kb": 4
+    },
+    "Fetch": {
+     "n": 10,
+     "kb": 6.7
+    },
+    "Other": {
+     "n": 1,
+     "kb": 1.1
+    }
+   },
+   "imgReqs": 8,
+   "imgMime": {
+    "image/webp": 1,
+    "image/avif": 7
+   },
+   "imgsTotal": 7,
+   "naturalMPx": 0,
+   "wallMs": 7182
+  },
+  {
+   "route": "live",
+   "profile": "phone",
+   "path": "/live",
+   "warm": false,
+   "lcp": 3232,
+   "lcpVideo": null,
+   "lcpEl": "IMG.art ",
+   "firstImg": 860,
+   "firstCardImg": null,
+   "visDone": 860,
+   "visImgs": 1,
+   "firstTile": null,
+   "cls": 0.081,
+   "longTasks": 8,
+   "longMs": 1469,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 1447,
+   "requests": 61,
+   "totalKB": 751,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 28,
+     "kb": 440.6
+    },
+    "Stylesheet": {
+     "n": 8,
+     "kb": 73.1
+    },
+    "Font": {
+     "n": 4,
+     "kb": 58.3
+    },
+    "Image": {
+     "n": 3,
+     "kb": 5.2
+    },
+    "Fetch": {
+     "n": 11,
+     "kb": 9.8
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    },
+    "XHR": {
+     "n": 5,
+     "kb": 159.3
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 1,
+   "naturalMPx": 0,
+   "wallMs": 7826
+  },
+  {
+   "route": "live",
+   "profile": "phone",
+   "path": "/live",
+   "warm": true,
+   "lcp": 2432,
+   "lcpVideo": null,
+   "lcpEl": "IMG.art ",
+   "firstImg": 515,
+   "firstCardImg": null,
+   "visDone": 2401,
+   "visImgs": 1,
+   "firstTile": null,
+   "cls": 0.081,
+   "longTasks": 17,
+   "longMs": 1601,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 770,
+   "requests": 61,
+   "totalKB": 170,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 1.1
+    },
+    "Script": {
+     "n": 28,
+     "kb": 0.4
+    },
+    "Stylesheet": {
+     "n": 8,
+     "kb": 0
+    },
+    "Font": {
+     "n": 4,
+     "kb": 0
+    },
+    "Image": {
+     "n": 3,
+     "kb": 0.9
+    },
+    "Fetch": {
+     "n": 11,
+     "kb": 7.8
+    },
+    "Other": {
+     "n": 1,
+     "kb": 0.5
+    },
+    "XHR": {
+     "n": 5,
+     "kb": 159.3
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 1,
+   "naturalMPx": 0,
+   "wallMs": 6241
+  },
+  {
+   "route": "browse",
+   "profile": "phone",
+   "path": "/browse",
+   "warm": false,
+   "lcp": 2732,
+   "lcpVideo": null,
+   "lcpEl": "IMG.art  art-fade",
+   "firstImg": 697,
+   "firstCardImg": 2444,
+   "visDone": 697,
+   "visImgs": 9,
+   "firstTile": 2444,
+   "cls": 0,
+   "longTasks": 11,
+   "longMs": 1169,
+   "decodeMs": 15,
+   "decodeN": 58,
+   "dcl": 1330,
+   "requests": 80,
+   "totalKB": 490,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 28,
+     "kb": 344.2
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 33,
+     "kb": 16.5
+    },
+    "Fetch": {
+     "n": 7,
+     "kb": 11.2
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    }
+   },
+   "imgReqs": 12,
+   "imgMime": {
+    "image/avif": 12
+   },
+   "imgsTotal": 34,
+   "naturalMPx": 0.8,
+   "wallMs": 8562
+  },
+  {
+   "route": "browse",
+   "profile": "phone",
+   "path": "/browse",
+   "warm": true,
+   "lcp": 3324,
+   "lcpVideo": null,
+   "lcpEl": "IMG.art  art-fade",
+   "firstImg": 1339,
+   "firstCardImg": 2900,
+   "visDone": 2900,
+   "visImgs": 9,
+   "firstTile": 2900,
+   "cls": 0,
+   "longTasks": 14,
+   "longMs": 1841,
+   "decodeMs": 37,
+   "decodeN": 57,
+   "dcl": 1331,
+   "requests": 80,
+   "totalKB": 8,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 1.1
+    },
+    "Script": {
+     "n": 28,
+     "kb": 0.4
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 0
+    },
+    "Font": {
+     "n": 3,
+     "kb": 0
+    },
+    "Image": {
+     "n": 33,
+     "kb": 0.9
+    },
+    "Fetch": {
+     "n": 7,
+     "kb": 5.3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 0.5
+    }
+   },
+   "imgReqs": 12,
+   "imgMime": {
+    "image/avif": 12
+   },
+   "imgsTotal": 34,
+   "naturalMPx": 0.8,
+   "wallMs": 8290
+  },
+  {
+   "route": "search",
+   "profile": "phone",
+   "path": "/search",
+   "warm": false,
+   "lcp": 784,
+   "lcpVideo": null,
+   "lcpEl": "IMG.",
+   "firstImg": 683,
+   "firstCardImg": null,
+   "visDone": 683,
+   "visImgs": 3,
+   "firstTile": 2175,
+   "cls": 0,
+   "longTasks": 4,
+   "longMs": 514,
+   "decodeMs": 15,
+   "decodeN": 27,
+   "dcl": 1251,
+   "requests": 53,
+   "totalKB": 488,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 26,
+     "kb": 334.7
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 8,
+     "kb": 10.9
+    },
+    "Fetch": {
+     "n": 7,
+     "kb": 24.7
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    }
+   },
+   "imgReqs": 6,
+   "imgMime": {
+    "image/avif": 6
+   },
+   "imgsTotal": 12,
+   "naturalMPx": 0,
+   "wallMs": 7616
+  },
+  {
+   "route": "search",
+   "profile": "phone",
+   "path": "/search",
+   "warm": true,
+   "lcp": 604,
+   "lcpVideo": null,
+   "lcpEl": "IMG.",
+   "firstImg": 583,
+   "firstCardImg": null,
+   "visDone": 1590,
+   "visImgs": 3,
+   "firstTile": 1590,
+   "cls": 0,
+   "longTasks": 3,
+   "longMs": 387,
+   "decodeMs": 16,
+   "decodeN": 26,
+   "dcl": 535,
+   "requests": 53,
+   "totalKB": 8,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 1.1
+    },
+    "Script": {
+     "n": 26,
+     "kb": 0.4
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 0
+    },
+    "Font": {
+     "n": 3,
+     "kb": 0
+    },
+    "Image": {
+     "n": 8,
+     "kb": 0.9
+    },
+    "Fetch": {
+     "n": 7,
+     "kb": 5.4
+    },
+    "Other": {
+     "n": 1,
+     "kb": 0.5
+    }
+   },
+   "imgReqs": 6,
+   "imgMime": {
+    "image/avif": 6
+   },
+   "imgsTotal": 12,
+   "naturalMPx": 0,
+   "wallMs": 5933
+  },
+  {
+   "route": "settings",
+   "profile": "phone",
+   "path": "/settings",
+   "warm": false,
+   "lcp": 932,
+   "lcpVideo": null,
+   "lcpEl": "IMG.",
+   "firstImg": 787,
+   "firstCardImg": null,
+   "visDone": 787,
+   "visImgs": 0,
+   "firstTile": null,
+   "cls": 0.076,
+   "longTasks": 8,
+   "longMs": 1115,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 1360,
+   "requests": 55,
+   "totalKB": 500,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 27,
+     "kb": 348.7
+    },
+    "Stylesheet": {
+     "n": 8,
+     "kb": 73.1
+    },
+    "Font": {
+     "n": 4,
+     "kb": 58.3
+    },
+    "Image": {
+     "n": 2,
+     "kb": 5.2
+    },
+    "Fetch": {
+     "n": 12,
+     "kb": 9.7
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 0,
+   "naturalMPx": 0,
+   "wallMs": 7972
+  },
+  {
+   "route": "settings",
+   "profile": "phone",
+   "path": "/settings",
+   "warm": true,
+   "lcp": 784,
+   "lcpVideo": null,
+   "lcpEl": "IMG.",
+   "firstImg": 534,
+   "firstCardImg": null,
+   "visDone": null,
+   "visImgs": 0,
+   "firstTile": null,
+   "cls": 0.076,
+   "longTasks": 9,
+   "longMs": 945,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 750,
+   "requests": 55,
+   "totalKB": 11,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 1.1
+    },
+    "Script": {
+     "n": 27,
+     "kb": 0.4
+    },
+    "Stylesheet": {
+     "n": 8,
+     "kb": 0
+    },
+    "Font": {
+     "n": 4,
+     "kb": 0
+    },
+    "Image": {
+     "n": 2,
+     "kb": 0.9
+    },
+    "Fetch": {
+     "n": 12,
+     "kb": 8
+    },
+    "Other": {
+     "n": 1,
+     "kb": 0.5
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 0,
+   "naturalMPx": 0,
+   "wallMs": 4654
+  },
+  {
+   "route": "sports",
+   "profile": "phone",
+   "path": "/sports",
+   "warm": false,
+   "lcp": 2944,
+   "lcpVideo": null,
+   "lcpEl": "P.empty b3-none",
+   "firstImg": 686,
+   "firstCardImg": null,
+   "visDone": 686,
+   "visImgs": 0,
+   "firstTile": null,
+   "cls": 0.002,
+   "longTasks": 8,
+   "longMs": 1075,
+   "decodeMs": 188,
+   "decodeN": 165,
+   "dcl": 1288,
+   "requests": 69,
+   "totalKB": 1302,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 26,
+     "kb": 334.7
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 14,
+     "kb": 832
+    },
+    "Fetch": {
+     "n": 17,
+     "kb": 17.4
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 15,
+   "naturalMPx": 3,
+   "wallMs": 8722
+  },
+  {
+   "route": "sports",
+   "profile": "phone",
+   "path": "/sports",
+   "warm": true,
+   "lcp": 2364,
+   "lcpVideo": null,
+   "lcpEl": "P.empty b3-none",
+   "firstImg": 589,
+   "firstCardImg": null,
+   "visDone": 589,
+   "visImgs": 0,
+   "firstTile": null,
+   "cls": 0.135,
+   "longTasks": 4,
+   "longMs": 1052,
+   "decodeMs": 112,
+   "decodeN": 56,
+   "dcl": 1400,
+   "requests": 69,
+   "totalKB": 13,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 1.1
+    },
+    "Script": {
+     "n": 26,
+     "kb": 0.4
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 0
+    },
+    "Font": {
+     "n": 3,
+     "kb": 0
+    },
+    "Image": {
+     "n": 14,
+     "kb": 1.1
+    },
+    "Fetch": {
+     "n": 17,
+     "kb": 10
+    },
+    "Other": {
+     "n": 1,
+     "kb": 0.5
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 15,
+   "naturalMPx": 3,
+   "wallMs": 5935
+  },
+  {
+   "route": "home",
+   "profile": "desktop",
+   "path": "/",
+   "warm": false,
+   "lcp": 3828,
+   "lcpVideo": null,
+   "lcpEl": "IMG.art brand-logo logo-color bt-mark",
+   "firstImg": 447,
+   "firstCardImg": null,
+   "visDone": 447,
+   "visImgs": 9,
+   "firstTile": 1006,
+   "cls": 0.02,
+   "longTasks": 10,
+   "longMs": 2030,
+   "decodeMs": 738,
+   "decodeN": 86,
+   "dcl": 925,
+   "requests": 79,
+   "totalKB": 1246,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 27,
+     "kb": 336.1
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 4,
+     "kb": 58.3
+    },
+    "Image": {
+     "n": 26,
+     "kb": 30.9
+    },
+    "Fetch": {
+     "n": 12,
+     "kb": 28.2
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    },
+    "Media": {
+     "n": 1,
+     "kb": 717.5
+    }
+   },
+   "imgReqs": 24,
+   "imgMime": {
+    "image/webp": 1,
+    "image/avif": 23
+   },
+   "imgsTotal": 18,
+   "naturalMPx": 0.1,
+   "wallMs": 8249
+  },
+  {
+   "route": "home",
+   "profile": "desktop",
+   "path": "/",
+   "warm": true,
+   "lcp": 2768,
+   "lcpVideo": 2792,
+   "lcpEl": "IMG.art brand-logo logo-color bt-mark",
+   "firstImg": 384,
+   "firstCardImg": null,
+   "visDone": 384,
+   "visImgs": 9,
+   "firstTile": 989,
+   "cls": 0,
+   "longTasks": 12,
+   "longMs": 1935,
+   "decodeMs": 682,
+   "decodeN": 94,
+   "dcl": 500,
+   "requests": 79,
+   "totalKB": 728,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 1.1
+    },
+    "Script": {
+     "n": 27,
+     "kb": 0.4
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 0
+    },
+    "Font": {
+     "n": 4,
+     "kb": 0
+    },
+    "Image": {
+     "n": 26,
+     "kb": 0.9
+    },
+    "Fetch": {
+     "n": 12,
+     "kb": 7.6
+    },
+    "Other": {
+     "n": 1,
+     "kb": 0.5
+    },
+    "Media": {
+     "n": 1,
+     "kb": 717.5
+    }
+   },
+   "imgReqs": 24,
+   "imgMime": {
+    "image/webp": 1,
+    "image/avif": 23
+   },
+   "imgsTotal": 18,
+   "naturalMPx": 0.1,
+   "wallMs": 7066
+  },
+  {
+   "route": "movies",
+   "profile": "desktop",
+   "path": "/movies",
+   "warm": false,
+   "lcp": 1184,
+   "lcpVideo": 2944,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": 387,
+   "firstCardImg": null,
+   "visDone": 387,
+   "visImgs": 8,
+   "firstTile": 888,
+   "cls": 0,
+   "longTasks": 8,
+   "longMs": 994,
+   "decodeMs": 321,
+   "decodeN": 91,
+   "dcl": 797,
+   "requests": 76,
+   "totalKB": 1218,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 26,
+     "kb": 334.7
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 28,
+     "kb": 29.3
+    },
+    "Fetch": {
+     "n": 9,
+     "kb": 18.5
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    },
+    "Media": {
+     "n": 1,
+     "kb": 717.5
+    }
+   },
+   "imgReqs": 26,
+   "imgMime": {
+    "image/webp": 1,
+    "image/avif": 25
+   },
+   "imgsTotal": 26,
+   "naturalMPx": 0,
+   "wallMs": 9037
+  },
+  {
+   "route": "movies",
+   "profile": "desktop",
+   "path": "/movies",
+   "warm": true,
+   "lcp": 984,
+   "lcpVideo": null,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": 119,
+   "firstCardImg": null,
+   "visDone": 659,
+   "visImgs": 8,
+   "firstTile": 624,
+   "cls": 0,
+   "longTasks": 10,
+   "longMs": 1138,
+   "decodeMs": 144,
+   "decodeN": 85,
+   "dcl": 386,
+   "requests": 76,
+   "totalKB": 727,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 1.1
+    },
+    "Script": {
+     "n": 26,
+     "kb": 0.4
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 0
+    },
+    "Font": {
+     "n": 3,
+     "kb": 0
+    },
+    "Image": {
+     "n": 28,
+     "kb": 0.9
+    },
+    "Fetch": {
+     "n": 9,
+     "kb": 6.3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 0.5
+    },
+    "Media": {
+     "n": 1,
+     "kb": 717.5
+    }
+   },
+   "imgReqs": 26,
+   "imgMime": {
+    "image/webp": 1,
+    "image/avif": 25
+   },
+   "imgsTotal": 26,
+   "naturalMPx": 0,
+   "wallMs": 8143
+  },
+  {
+   "route": "shows",
+   "profile": "desktop",
+   "path": "/shows",
+   "warm": false,
+   "lcp": 1520,
+   "lcpVideo": null,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": 319,
+   "firstCardImg": null,
+   "visDone": 1591,
+   "visImgs": 8,
+   "firstTile": 645,
+   "cls": 0,
+   "longTasks": 4,
+   "longMs": 777,
+   "decodeMs": 535,
+   "decodeN": 95,
+   "dcl": 568,
+   "requests": 75,
+   "totalKB": 500,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 26,
+     "kb": 334.7
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 28,
+     "kb": 29.3
+    },
+    "Fetch": {
+     "n": 9,
+     "kb": 18.1
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    }
+   },
+   "imgReqs": 26,
+   "imgMime": {
+    "image/webp": 1,
+    "image/avif": 25
+   },
+   "imgsTotal": 26,
+   "naturalMPx": 0,
+   "wallMs": 5984
+  },
+  {
+   "route": "shows",
+   "profile": "desktop",
+   "path": "/shows",
+   "warm": true,
+   "lcp": 1612,
+   "lcpVideo": null,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": 773,
+   "firstCardImg": null,
+   "visDone": 1207,
+   "visImgs": 8,
+   "firstTile": 981,
+   "cls": 0,
+   "longTasks": 11,
+   "longMs": 1226,
+   "decodeMs": 1273,
+   "decodeN": 95,
+   "dcl": 772,
+   "requests": 75,
+   "totalKB": 9,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 1.1
+    },
+    "Script": {
+     "n": 26,
+     "kb": 0.4
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 0
+    },
+    "Font": {
+     "n": 3,
+     "kb": 0
+    },
+    "Image": {
+     "n": 28,
+     "kb": 0.9
+    },
+    "Fetch": {
+     "n": 9,
+     "kb": 6.3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 0.5
+    }
+   },
+   "imgReqs": 26,
+   "imgMime": {
+    "image/webp": 1,
+    "image/avif": 25
+   },
+   "imgsTotal": 26,
+   "naturalMPx": 0,
+   "wallMs": 6792
+  },
+  {
+   "route": "title",
+   "profile": "desktop",
+   "path": "/title/show/tmdb-tv-900101",
+   "warm": false,
+   "lcp": 604,
+   "lcpVideo": null,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": null,
+   "firstCardImg": null,
+   "visDone": 1003,
+   "visImgs": 2,
+   "firstTile": 880,
+   "cls": 0,
+   "longTasks": 3,
+   "longMs": 363,
+   "decodeMs": 68,
+   "decodeN": 36,
+   "dcl": 395,
+   "requests": 60,
+   "totalKB": 587,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 27,
+     "kb": 432.6
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 4,
+     "kb": 58.3
+    },
+    "Image": {
+     "n": 10,
+     "kb": 13.3
+    },
+    "Fetch": {
+     "n": 10,
+     "kb": 8.3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.4
+    }
+   },
+   "imgReqs": 8,
+   "imgMime": {
+    "image/webp": 1,
+    "image/avif": 7
+   },
+   "imgsTotal": 7,
+   "naturalMPx": 0,
+   "wallMs": 5819
+  },
+  {
+   "route": "title",
+   "profile": "desktop",
+   "path": "/title/show/tmdb-tv-900101",
+   "warm": true,
+   "lcp": 776,
+   "lcpVideo": null,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": null,
+   "firstCardImg": null,
+   "visDone": 698,
+   "visImgs": 2,
+   "firstTile": 698,
+   "cls": 0,
+   "longTasks": 1,
+   "longMs": 112,
+   "decodeMs": 25,
+   "decodeN": 33,
+   "dcl": 463,
+   "requests": 60,
+   "totalKB": 13,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 1.1
+    },
+    "Script": {
+     "n": 27,
+     "kb": 0.4
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 0
+    },
+    "Font": {
+     "n": 4,
+     "kb": 0
+    },
+    "Image": {
+     "n": 10,
+     "kb": 4
+    },
+    "Fetch": {
+     "n": 10,
+     "kb": 6.7
+    },
+    "Other": {
+     "n": 1,
+     "kb": 1.1
+    }
+   },
+   "imgReqs": 8,
+   "imgMime": {
+    "image/webp": 1,
+    "image/avif": 7
+   },
+   "imgsTotal": 7,
+   "naturalMPx": 0,
+   "wallMs": 5910
+  },
+  {
+   "route": "live",
+   "profile": "desktop",
+   "path": "/live",
+   "warm": false,
+   "lcp": 1328,
+   "lcpVideo": null,
+   "lcpEl": "IMG.art  art-fade",
+   "firstImg": 276,
+   "firstCardImg": null,
+   "visDone": 783,
+   "visImgs": 1,
+   "firstTile": null,
+   "cls": 0.083,
+   "longTasks": 6,
+   "longMs": 708,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 273,
+   "requests": 61,
+   "totalKB": 751,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 28,
+     "kb": 440.6
+    },
+    "Stylesheet": {
+     "n": 8,
+     "kb": 73.1
+    },
+    "Font": {
+     "n": 4,
+     "kb": 58.3
+    },
+    "Image": {
+     "n": 3,
+     "kb": 5.2
+    },
+    "Fetch": {
+     "n": 11,
+     "kb": 9.8
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    },
+    "XHR": {
+     "n": 5,
+     "kb": 159.3
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 1,
+   "naturalMPx": 0,
+   "wallMs": 5838
+  },
+  {
+   "route": "live",
+   "profile": "desktop",
+   "path": "/live",
+   "warm": true,
+   "lcp": 812,
+   "lcpVideo": null,
+   "lcpEl": "IMG.art  art-fade",
+   "firstImg": 118,
+   "firstCardImg": null,
+   "visDone": 783,
+   "visImgs": 1,
+   "firstTile": null,
+   "cls": 0.085,
+   "longTasks": 5,
+   "longMs": 293,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 245,
+   "requests": 62,
+   "totalKB": 221,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 1.1
+    },
+    "Script": {
+     "n": 28,
+     "kb": 0.4
+    },
+    "Stylesheet": {
+     "n": 8,
+     "kb": 0
+    },
+    "Font": {
+     "n": 4,
+     "kb": 0
+    },
+    "Image": {
+     "n": 3,
+     "kb": 0.9
+    },
+    "Fetch": {
+     "n": 11,
+     "kb": 7.8
+    },
+    "Other": {
+     "n": 1,
+     "kb": 0.5
+    },
+    "XHR": {
+     "n": 6,
+     "kb": 210.5
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 1,
+   "naturalMPx": 0,
+   "wallMs": 6200
+  },
+  {
+   "route": "browse",
+   "profile": "desktop",
+   "path": "/browse",
+   "warm": false,
+   "lcp": 2124,
+   "lcpVideo": null,
+   "lcpEl": "IMG.art  art-fade",
+   "firstImg": 181,
+   "firstCardImg": 836,
+   "visDone": 836,
+   "visImgs": 15,
+   "firstTile": 836,
+   "cls": 0,
+   "longTasks": 8,
+   "longMs": 910,
+   "decodeMs": 92,
+   "decodeN": 76,
+   "dcl": 371,
+   "requests": 89,
+   "totalKB": 499,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 28,
+     "kb": 344.2
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 42,
+     "kb": 25
+    },
+    "Fetch": {
+     "n": 7,
+     "kb": 11.2
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    }
+   },
+   "imgReqs": 21,
+   "imgMime": {
+    "image/avif": 21
+   },
+   "imgsTotal": 47,
+   "naturalMPx": 0.8,
+   "wallMs": 5344
+  },
+  {
+   "route": "browse",
+   "profile": "desktop",
+   "path": "/browse",
+   "warm": true,
+   "lcp": 1680,
+   "lcpVideo": null,
+   "lcpEl": "IMG.art  art-fade",
+   "firstImg": 92,
+   "firstCardImg": 453,
+   "visDone": 453,
+   "visImgs": 15,
+   "firstTile": 453,
+   "cls": 0,
+   "longTasks": 5,
+   "longMs": 781,
+   "decodeMs": 227,
+   "decodeN": 103,
+   "dcl": 250,
+   "requests": 89,
+   "totalKB": 8,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 1.1
+    },
+    "Script": {
+     "n": 28,
+     "kb": 0.4
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 0
+    },
+    "Font": {
+     "n": 3,
+     "kb": 0
+    },
+    "Image": {
+     "n": 42,
+     "kb": 0.9
+    },
+    "Fetch": {
+     "n": 7,
+     "kb": 5.3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 0.5
+    }
+   },
+   "imgReqs": 21,
+   "imgMime": {
+    "image/avif": 21
+   },
+   "imgsTotal": 47,
+   "naturalMPx": 0.8,
+   "wallMs": 5421
+  },
+  {
+   "route": "search",
+   "profile": "desktop",
+   "path": "/search",
+   "warm": false,
+   "lcp": 880,
+   "lcpVideo": null,
+   "lcpEl": "H2.row-title",
+   "firstImg": 131,
+   "firstCardImg": null,
+   "visDone": 994,
+   "visImgs": 8,
+   "firstTile": 833,
+   "cls": 0,
+   "longTasks": 4,
+   "longMs": 438,
+   "decodeMs": 181,
+   "decodeN": 59,
+   "dcl": 322,
+   "requests": 59,
+   "totalKB": 494,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 26,
+     "kb": 334.7
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 14,
+     "kb": 16.5
+    },
+    "Fetch": {
+     "n": 7,
+     "kb": 24.7
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    }
+   },
+   "imgReqs": 12,
+   "imgMime": {
+    "image/avif": 12
+   },
+   "imgsTotal": 12,
+   "naturalMPx": 0,
+   "wallMs": 3628
+  },
+  {
+   "route": "search",
+   "profile": "desktop",
+   "path": "/search",
+   "warm": true,
+   "lcp": 784,
+   "lcpVideo": null,
+   "lcpEl": "H2.row-title",
+   "firstImg": 373,
+   "firstCardImg": null,
+   "visDone": 818,
+   "visImgs": 8,
+   "firstTile": 729,
+   "cls": 0,
+   "longTasks": 2,
+   "longMs": 252,
+   "decodeMs": 237,
+   "decodeN": 69,
+   "dcl": 372,
+   "requests": 32,
+   "totalKB": 8,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 1.1
+    },
+    "Script": {
+     "n": 5,
+     "kb": 0.4
+    },
+    "Stylesheet": {
+     "n": 1,
+     "kb": 0
+    },
+    "Font": {
+     "n": 3,
+     "kb": 0
+    },
+    "Image": {
+     "n": 14,
+     "kb": 0.9
+    },
+    "Fetch": {
+     "n": 7,
+     "kb": 5.4
+    },
+    "Other": {
+     "n": 1,
+     "kb": 0.5
+    }
+   },
+   "imgReqs": 12,
+   "imgMime": {
+    "image/avif": 12
+   },
+   "imgsTotal": 12,
+   "naturalMPx": 0,
+   "wallMs": 2953
+  },
+  {
+   "route": "settings",
+   "profile": "desktop",
+   "path": "/settings",
+   "warm": false,
+   "lcp": 876,
+   "lcpVideo": null,
+   "lcpEl": "H3.row-title",
+   "firstImg": 158,
+   "firstCardImg": null,
+   "visDone": null,
+   "visImgs": 0,
+   "firstTile": null,
+   "cls": 0.083,
+   "longTasks": 2,
+   "longMs": 225,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 243,
+   "requests": 55,
+   "totalKB": 500,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 27,
+     "kb": 348.7
+    },
+    "Stylesheet": {
+     "n": 8,
+     "kb": 73.1
+    },
+    "Font": {
+     "n": 4,
+     "kb": 58.3
+    },
+    "Image": {
+     "n": 2,
+     "kb": 5.2
+    },
+    "Fetch": {
+     "n": 12,
+     "kb": 9.7
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 0,
+   "naturalMPx": 0,
+   "wallMs": 3148
+  },
+  {
+   "route": "settings",
+   "profile": "desktop",
+   "path": "/settings",
+   "warm": true,
+   "lcp": 908,
+   "lcpVideo": null,
+   "lcpEl": "IMG.",
+   "firstImg": 526,
+   "firstCardImg": null,
+   "visDone": 526,
+   "visImgs": 0,
+   "firstTile": null,
+   "cls": 0.083,
+   "longTasks": 4,
+   "longMs": 881,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 869,
+   "requests": 55,
+   "totalKB": 11,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 1.1
+    },
+    "Script": {
+     "n": 27,
+     "kb": 0.4
+    },
+    "Stylesheet": {
+     "n": 8,
+     "kb": 0
+    },
+    "Font": {
+     "n": 4,
+     "kb": 0
+    },
+    "Image": {
+     "n": 2,
+     "kb": 0.9
+    },
+    "Fetch": {
+     "n": 12,
+     "kb": 8
+    },
+    "Other": {
+     "n": 1,
+     "kb": 0.5
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 0,
+   "naturalMPx": 0,
+   "wallMs": 3986
+  },
+  {
+   "route": "sports",
+   "profile": "desktop",
+   "path": "/sports",
+   "warm": false,
+   "lcp": 1264,
+   "lcpVideo": null,
+   "lcpEl": "B.",
+   "firstImg": 326,
+   "firstCardImg": null,
+   "visDone": null,
+   "visImgs": 0,
+   "firstTile": null,
+   "cls": 0.067,
+   "longTasks": 2,
+   "longMs": 124,
+   "decodeMs": 120,
+   "decodeN": 49,
+   "dcl": 398,
+   "requests": 69,
+   "totalKB": 1302,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 26,
+     "kb": 334.7
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 14,
+     "kb": 832
+    },
+    "Fetch": {
+     "n": 17,
+     "kb": 17.4
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 15,
+   "naturalMPx": 3,
+   "wallMs": 5347
+  },
+  {
+   "route": "sports",
+   "profile": "desktop",
+   "path": "/sports",
+   "warm": true,
+   "lcp": 1008,
+   "lcpVideo": null,
+   "lcpEl": "B.",
+   "firstImg": 169,
+   "firstCardImg": null,
+   "visDone": null,
+   "visImgs": 0,
+   "firstTile": null,
+   "cls": 0.067,
+   "longTasks": 1,
+   "longMs": 108,
+   "decodeMs": 230,
+   "decodeN": 42,
+   "dcl": 325,
+   "requests": 54,
+   "totalKB": 13,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 1.1
+    },
+    "Script": {
+     "n": 13,
+     "kb": 0.4
+    },
+    "Stylesheet": {
+     "n": 6,
+     "kb": 0
+    },
+    "Font": {
+     "n": 3,
+     "kb": 0
+    },
+    "Image": {
+     "n": 14,
+     "kb": 0.9
+    },
+    "Fetch": {
+     "n": 16,
+     "kb": 9.6
+    },
+    "Other": {
+     "n": 1,
+     "kb": 0.5
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 15,
+   "naturalMPx": 3,
+   "wallMs": 2789
+  }
+ ]
+}
