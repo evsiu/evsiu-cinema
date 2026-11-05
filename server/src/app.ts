@@ -1525,6 +1525,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   const racedTokens = new Set<string>();
   /** play token -> until when every stream of its channel is known to be down: the player's own retries get the answer at once; a new play races afresh */
   const liveDown = new Map<string, number>();
+  /** plays whose first segment has arrived (channel health: a later 404 is the window rolling, not a dead channel) */
+  const segOk = new Set<string>();
   const startPrefetched = new Set<string>();
   /** the last time the relay served anything to a player: prewarm stays out of the way while a channel is playing */
   let lastLiveServe = 0;
@@ -1693,6 +1695,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       if (catalog.liveChosen.size > 500) catalog.liveChosen.delete(catalog.liveChosen.keys().next().value as string);
       if (!up) {
         catalog.liveBad?.(pt.liveName ?? '');
+        catalog.channelHealth.fail(pt.liveName ?? '', 'all-down');
         // every stream of the channel failed: say so plainly (the player shows "not on air" instead of retrying for minutes) and answer the
         // player's own retries at once for a few seconds, so they cost it nothing
         liveDown.set(req.params.tok, Date.now() + 12_000);
@@ -1703,7 +1706,23 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       try {
         const pv = /\.m3u8?$/i.test(target.pathname) ? pc.takeVariant(target.toString()) : undefined;
         if (pv) { up = new Response(pv.raw, { status: 200, headers: { 'content-type': 'application/vnd.apple.mpegurl' } }); upUrl = pv.finalUrl; }
-        else up = await get(target, 15_000);
+        else {
+          up = await get(target, 15_000);
+          // the FIRST segment of a play that is gone (404/410) is retried once shortly after (an origin that rolled its window); a second miss
+          // counts against the channel's health, a segment that arrives clears it (shared/channel-health.ts)
+          const isSeg = !/\.m3u8?$/i.test(target.pathname);
+          if (isSeg && !segOk.has(req.params.tok)) {
+            if (up.status === 404 || up.status === 410) {
+              await new Promise((r) => setTimeout(r, Number(process.env.LIVE_SEG_RETRY_MS ?? 250)));
+              up = await get(target, 15_000);
+            }
+            if (up.ok || up.status === 206) {
+              segOk.add(req.params.tok);
+              if (segOk.size > 2000) segOk.delete(segOk.values().next().value as string);
+              catalog.channelHealth.ok(pt.liveName ?? '');
+            } else if (up.status === 404 || up.status === 410) catalog.channelHealth.fail(pt.liveName ?? '', 'segment-404');
+          }
+        }
       } catch {
         if (/\.m3u8?$/i.test(target.pathname) && serveStale(reply, `${req.params.tok}|${target}`)) return;
         return reply.code(504).send({ error: 'The channel didn’t answer', code: 'upstream_timeout' });

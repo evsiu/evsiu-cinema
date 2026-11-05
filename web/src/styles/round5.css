@@ -862,3 +862,7 @@ html:not(.kbd) .channel-tile:hover {
   align-items: center;
   justify-content: center;
 }
+
+/* b16: a channel that is off air right now (shared/channel-health.ts) is greyed and listed last; it can still be pressed (a press is a fresh probe) */
+.guide2-ch.dead, .guide2-row.dead, .channel-tile.dead { opacity: 0.45; filter: grayscale(1); }
+.channel-tile.dead .ct-off { font-size: 0.85rem; color: var(--muted, #9aa); }

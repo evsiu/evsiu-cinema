@@ -82,6 +82,7 @@ import { multiAudioGate, retargetInfo, retargetTranscodeUrl, TranscodePrestarter
 import type { MediaCaps } from '../../shared/quality/caps';
 import { ProgressService, type PlayMeta } from './progress';
 import { movieKey, resumable, rowActivity, rowProgress, type LedgerRow } from '../../shared/ledger';
+import { ChannelHealth, markDeadChannels } from '../../shared/channel-health';
 import type { IndexedItem } from './tmdbindex';
 
 export interface Session {
@@ -327,6 +328,9 @@ export class LiveCatalog {
   /** duplicate Get / request for the same item inside 15 s share one result (a double click, a client retry) */
   private readonly requestOnce = new Coalescer<StatusResponse>(15_000);
   /** one Get of one episode per person per 3 s: a prewarm and a Play (or a double click) that arrive together make one Sonarr call, one budget unit, one audit line */
+  /** which live channels are off air right now (shared/channel-health.ts): the relay and /api/play report into it, the guide reads it */
+  readonly channelHealth = new ChannelHealth();
+  private deadGuide: { ref: LiveChannel[]; version: number; out: LiveChannel[] } | null = null;
   private readonly episodeGetOnce = new Coalescer<StatusResponse>(3_000);
   /** the pipeline timings sink (routes8.ts): one note per release decision, keyed like the PrepareTracker */
   onPrepareNote?: (key: string, note: { action: string; reason: string; picked?: { title: string; group: string; indexer: string; sizeMb: number; rank: number }; droppedGroups?: string[]; droppedCount?: number; considered?: number; searchMs?: number; grabMs?: number }) => void;
@@ -1346,7 +1350,14 @@ export class LiveCatalog {
   /** the guide; Jellyfin's Live TV failing is a 502 "Live TV unavailable", not an empty list ("no channels") */
   async live(s: Session, hours = 24): Promise<LiveChannel[]> {
     try {
-      return await this.liveTv.guide({ token: s.token, userId: s.userId, isKids: s.profile.isKids }, hours);
+      const g = await this.liveTv.guide({ token: s.token, userId: s.userId, isKids: s.profile.isKids }, hours);
+      // channels that are off air carry `dead` (the guide greys them); the same array is handed back while nothing is dead or nothing changed
+      const dead = this.channelHealth.dead();
+      if (!dead.size) return g;
+      if (this.deadGuide && this.deadGuide.ref === g && this.deadGuide.version === this.channelHealth.version) return this.deadGuide.out;
+      const out = markDeadChannels(g, this.channelHealth);
+      this.deadGuide = { ref: g, version: this.channelHealth.version, out };
+      return out;
     } catch (e) {
       const status = (e as { response?: { status?: number } }).response?.status;
       throw new HttpError(502, `Live TV unavailable${status ? ` (Jellyfin answered ${status})` : ''}`, undefined, 'live_unavailable');
@@ -1993,7 +2004,31 @@ export class LiveCatalog {
   }
 
   // ---------- playback ----------
+  /**
+   * Play. A live channel gets one retry when Jellyfin / the tuner answers 5xx (a tuner busy for a moment is common), and a second failure is
+   * recorded in the channel's health (shared/channel-health.ts) so the guide can grey it. Everything else plays as it always did.
+   */
   async play(s: Session, titleId: string, o: PlayOptions): Promise<PlaybackSession> {
+    const pid = parseTitleId(titleId);
+    const ch = pid?.src === 'jf' ? await this.jf.itemCached(s.token, s.userId, pid.itemId).then((it) => (it?.Type === BaseItemKind.TvChannel ? it : undefined), () => undefined) : undefined;
+    if (!ch || o.preview) return this.playOnce(s, titleId, o);
+    const name = ch.Name ?? '';
+    const status = (e: unknown): number => (e as { status?: number; response?: { status?: number } }).status ?? (e as { response?: { status?: number } }).response?.status ?? 500;
+    try {
+      return await this.playOnce(s, titleId, o);
+    } catch (e1) {
+      if (status(e1) < 500) throw e1;
+      await new Promise((r) => setTimeout(r, Number(process.env.LIVE_PLAY_RETRY_MS ?? 300)));
+      try {
+        return await this.playOnce(s, titleId, o);
+      } catch (e2) {
+        if (status(e2) >= 500) this.channelHealth.fail(name, 'play-500');
+        throw e2;
+      }
+    }
+  }
+
+  private async playOnce(s: Session, titleId: string, o: PlayOptions): Promise<PlaybackSession> {
     const pid = parseTitleId(titleId);
     if (!pid) throw new HttpError(400, 'Bad title id');
     const lane: Lane = o.lane === 'best' ? 'best' : 'now';

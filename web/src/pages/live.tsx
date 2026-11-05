@@ -8,6 +8,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { createWarmScheduler, type WarmScheduler } from '../../../shared/live/warm';
 import { guideWindow, moveFocus, programBox, programIndexAt, programsBetween, SLOT_MS, visibleRows, type GuideFocus } from '../../../shared/live/guide';
 import { multiviewMax } from '../../../shared/quality/caps';
+import { orderByHealth } from '../../../shared/channel-health';
 import type { LiveChannel, LiveProgram, RecordingsData } from '../../../shared/types';
 import { useApp, useData } from '../app/context';
 import { proc } from '../art/procedural';
@@ -79,7 +80,7 @@ export function LivePage() {
     const end = new Date(t.getTime() + 24 * 3600_000).toISOString();
     return (data ?? []).map((c) => (c.programs.length ? c : { ...c, programs: [{ id: `${c.id}:live`, title: 'Live', start, end }] }));
   }, [data]);
-  const channels = useMemo(() => (data ? withBlocks.filter((c) => (!favOnly || c.favorite) && (!group || c.group === group) && matchesAll(find, `${c.name} ${c.number} ${c.group ?? ''}`)) : []), [data, withBlocks, favOnly, group, find]);
+  const channels = useMemo(() => (data ? orderByHealth(withBlocks.filter((c) => (!favOnly || c.favorite) && (!group || c.group === group) && matchesAll(find, `${c.name} ${c.number} ${c.group ?? ''}`))) : []), [data, withBlocks, favOnly, group, find]);
   useInitialFocus(data ? (tab === 'guide' ? 'GUIDE' : tab === 'channels' ? 'CHT-0' : 'LIVE-TAB-recordings') : null, [!!data, tab]);
   const max = multiviewMax(source.caps().cls);
   const mvIds = (data ?? []).filter((c) => c.favorite).slice(0, max);
@@ -267,7 +268,7 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen }: { channel
             {channels.slice(rows.first, rows.last + 1).map((c, i) => {
               const r = rows.first + i;
               return (
-                <div key={c.id} className={`guide2-ch${r === focus.row && active ? ' row-on' : ''}`} style={{ transform: `translateY(${r * g.rowH}px)` }} data-testid={`guide-ch-${c.id}`}>
+                <div key={c.id} className={`guide2-ch${r === focus.row && active ? ' row-on' : ''}${c.dead ? ' dead' : ''}`} title={c.dead ? 'Off air right now' : undefined} style={{ transform: `translateY(${r * g.rowH}px)` }} data-testid={`guide-ch-${c.id}`}>
                   <span className={`src-mark ${c.source ?? 'streaming'}`} title={c.source === 'antenna' ? 'Antenna (HDHomeRun)' : 'Free streaming (M3U)'} />
                   <span className="ch-num mono">{c.number}</span>
                   <span className="ch-name">{c.name}</span>
@@ -280,7 +281,7 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen }: { channel
             {channels.slice(rows.first, rows.last + 1).map((c, i) => {
               const r = rows.first + i;
               return (
-                <div key={c.id} className="guide2-row" style={{ transform: `translateY(${r * g.rowH}px)` }}>
+                <div key={c.id} className={`guide2-row${c.dead ? ' dead' : ''}`} style={{ transform: `translateY(${r * g.rowH}px)` }}>
                   {programsBetween(c.programs, Math.max(win.start, tFrom), Math.min(win.end, tTo)).map((p) => {
                     const { x, w } = programBox(p, win.start, win.end, g.slotPx);
                     const on = active && r === focus.row && focused?.id === p.id;
@@ -443,7 +444,7 @@ function ChannelsView({ channels }: { channels: LiveChannel[] }) {
         const p = k >= 0 ? c.programs[k] : undefined;
         const n = k >= 0 ? c.programs[k + 1] : undefined;
         return (
-          <Focusable key={c.id} as="div" focusKey={`CHT-${i}`} className="channel-tile" onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} onFocused={() => warm.rest(c.name)} label={`${c.number} ${c.name}${p ? `, now ${p.title}` : ''}`} testId={`chtile-${c.id}`}>
+          <Focusable key={c.id} as="div" focusKey={`CHT-${i}`} className={`channel-tile${c.dead ? ' dead' : ''}`} onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} onFocused={() => warm.rest(c.name)} label={`${c.number} ${c.name}${c.dead ? ', off air right now' : p ? `, now ${p.title}` : ''}`} testId={`chtile-${c.id}`}>
             <div className="ct-art">
               <ChannelLogo image={c.logo ?? proc(c.logoSeed, c.name, 'logo')} seed={c.id} meta={logoMetaOf(c)} />
               <span className="ct-num mono">{c.number}</span>
@@ -453,7 +454,8 @@ function ChannelsView({ channels }: { channels: LiveChannel[] }) {
               <span className="ct-name">
                 <span className={`src-mark ${c.source ?? 'streaming'}`} /> {c.name}
               </span>
-              {p && (
+              {c.dead && <span className="ct-off" data-testid={`ct-off-${c.id}`}>Off air right now</span>}
+              {p && !c.dead && (
                 <>
                   <span className="ct-now">{p.title}</span>
                   <ProgressBar value={(now - Date.parse(p.start)) / (Date.parse(p.end) - Date.parse(p.start))} />
