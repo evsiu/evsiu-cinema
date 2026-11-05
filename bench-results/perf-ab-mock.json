@@ -1,0 +1,2574 @@
+{
+ "base": "http://127.0.0.1:5419",
+ "at": "2026-11-05T10:41:54.646Z",
+ "results": [
+  {
+   "route": "home",
+   "profile": "desktop",
+   "path": "/",
+   "warm": false,
+   "lcp": 1184,
+   "lcpVideo": 4628,
+   "lcpEl": "IMG.",
+   "firstImg": 266,
+   "firstCardImg": null,
+   "visDone": 266,
+   "visImgs": 1,
+   "firstTile": 2559,
+   "cls": 0,
+   "longTasks": 11,
+   "longMs": 2026,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 1151,
+   "requests": 67,
+   "totalKB": 1126,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.7
+    },
+    "Script": {
+     "n": 27,
+     "kb": 475.1
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 86.1
+    },
+    "Font": {
+     "n": 4,
+     "kb": 58.2
+    },
+    "Image": {
+     "n": 23,
+     "kb": 6.1
+    },
+    "Fetch": {
+     "n": 3,
+     "kb": 3.7
+    },
+    "Other": {
+     "n": 1,
+     "kb": 3.1
+    },
+    "Media": {
+     "n": 1,
+     "kb": 491.1
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 21,
+   "naturalMPx": 0.5,
+   "wallMs": 8908,
+   "cpuMs": 2360,
+   "cpuRenderMs": 1200,
+   "base": "http://127.0.0.1:5428"
+  },
+  {
+   "route": "home",
+   "profile": "desktop",
+   "path": "/",
+   "warm": false,
+   "lcp": 1004,
+   "lcpVideo": 3372,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": 525,
+   "firstCardImg": null,
+   "visDone": 1289,
+   "visImgs": 1,
+   "firstTile": 1289,
+   "cls": 0,
+   "longTasks": 10,
+   "longMs": 878,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 524,
+   "requests": 68,
+   "totalKB": 1043,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 28,
+     "kb": 410.6
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 4,
+     "kb": 58.3
+    },
+    "Image": {
+     "n": 23,
+     "kb": 5.2
+    },
+    "Fetch": {
+     "n": 3,
+     "kb": 3.4
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    },
+    "Media": {
+     "n": 1,
+     "kb": 491.1
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 21,
+   "naturalMPx": 0.5,
+   "wallMs": 7240,
+   "cpuMs": 2370,
+   "cpuRenderMs": 1140,
+   "base": "http://127.0.0.1:5418"
+  },
+  {
+   "route": "home",
+   "profile": "desktop",
+   "path": "/",
+   "warm": false,
+   "lcp": 576,
+   "lcpVideo": null,
+   "lcpEl": "IMG.",
+   "firstImg": 437,
+   "firstCardImg": null,
+   "visDone": 437,
+   "visImgs": 1,
+   "firstTile": 1619,
+   "cls": 0,
+   "longTasks": 7,
+   "longMs": 677,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 651,
+   "requests": 67,
+   "totalKB": 1126,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.7
+    },
+    "Script": {
+     "n": 27,
+     "kb": 475.1
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 86.1
+    },
+    "Font": {
+     "n": 4,
+     "kb": 58.2
+    },
+    "Image": {
+     "n": 23,
+     "kb": 6.1
+    },
+    "Fetch": {
+     "n": 3,
+     "kb": 3.7
+    },
+    "Other": {
+     "n": 1,
+     "kb": 3.1
+    },
+    "Media": {
+     "n": 1,
+     "kb": 491.1
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 21,
+   "naturalMPx": 0.5,
+   "wallMs": 4060,
+   "cpuMs": 1740,
+   "cpuRenderMs": 950,
+   "base": "http://127.0.0.1:5428"
+  },
+  {
+   "route": "home",
+   "profile": "desktop",
+   "path": "/",
+   "warm": false,
+   "lcp": 968,
+   "lcpVideo": 4068,
+   "lcpEl": "IMG.",
+   "firstImg": 432,
+   "firstCardImg": null,
+   "visDone": 432,
+   "visImgs": 1,
+   "firstTile": 2100,
+   "cls": 0,
+   "longTasks": 12,
+   "longMs": 1699,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 926,
+   "requests": 68,
+   "totalKB": 1043,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 28,
+     "kb": 410.6
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 4,
+     "kb": 58.3
+    },
+    "Image": {
+     "n": 23,
+     "kb": 5.2
+    },
+    "Fetch": {
+     "n": 3,
+     "kb": 3.4
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    },
+    "Media": {
+     "n": 1,
+     "kb": 491.1
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 21,
+   "naturalMPx": 0.5,
+   "wallMs": 8454,
+   "cpuMs": 2990,
+   "cpuRenderMs": 1240,
+   "base": "http://127.0.0.1:5418"
+  },
+  {
+   "route": "home",
+   "profile": "desktop",
+   "path": "/",
+   "warm": false,
+   "lcp": 360,
+   "lcpVideo": 4380,
+   "lcpEl": "IMG.",
+   "firstImg": 198,
+   "firstCardImg": null,
+   "visDone": 198,
+   "visImgs": 1,
+   "firstTile": 1933,
+   "cls": 0,
+   "longTasks": 7,
+   "longMs": 1246,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 638,
+   "requests": 67,
+   "totalKB": 1126,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.7
+    },
+    "Script": {
+     "n": 27,
+     "kb": 475.1
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 86.1
+    },
+    "Font": {
+     "n": 4,
+     "kb": 58.2
+    },
+    "Image": {
+     "n": 23,
+     "kb": 6.1
+    },
+    "Fetch": {
+     "n": 3,
+     "kb": 3.7
+    },
+    "Other": {
+     "n": 1,
+     "kb": 3.1
+    },
+    "Media": {
+     "n": 1,
+     "kb": 491.1
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 21,
+   "naturalMPx": 0.5,
+   "wallMs": 7168,
+   "cpuMs": 2910,
+   "cpuRenderMs": 1210,
+   "base": "http://127.0.0.1:5428"
+  },
+  {
+   "route": "home",
+   "profile": "desktop",
+   "path": "/",
+   "warm": false,
+   "lcp": 1660,
+   "lcpVideo": 3868,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": 343,
+   "firstCardImg": null,
+   "visDone": 1367,
+   "visImgs": 1,
+   "firstTile": 1367,
+   "cls": 0,
+   "longTasks": 7,
+   "longMs": 1002,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 342,
+   "requests": 68,
+   "totalKB": 1043,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 28,
+     "kb": 410.6
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 4,
+     "kb": 58.3
+    },
+    "Image": {
+     "n": 23,
+     "kb": 5.2
+    },
+    "Fetch": {
+     "n": 3,
+     "kb": 3.4
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    },
+    "Media": {
+     "n": 1,
+     "kb": 491.1
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 21,
+   "naturalMPx": 0.5,
+   "wallMs": 6989,
+   "cpuMs": 2960,
+   "cpuRenderMs": 1300,
+   "base": "http://127.0.0.1:5418"
+  },
+  {
+   "route": "movies",
+   "profile": "desktop",
+   "path": "/movies",
+   "warm": false,
+   "lcp": 636,
+   "lcpVideo": null,
+   "lcpEl": "IMG.",
+   "firstImg": 243,
+   "firstCardImg": 1339,
+   "visDone": 243,
+   "visImgs": 9,
+   "firstTile": 1339,
+   "cls": 0,
+   "longTasks": 11,
+   "longMs": 1179,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 458,
+   "requests": 68,
+   "totalKB": 1116,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 4.7
+    },
+    "Script": {
+     "n": 27,
+     "kb": 475.1
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 86.1
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.3
+    },
+    "Image": {
+     "n": 25,
+     "kb": 6.1
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3.3
+    },
+    "Other": {
+     "n": 2,
+     "kb": 6.1
+    },
+    "Media": {
+     "n": 1,
+     "kb": 491.1
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 25,
+   "naturalMPx": 0.4,
+   "wallMs": 4280,
+   "cpuMs": 1550,
+   "cpuRenderMs": 880,
+   "base": "http://127.0.0.1:5428"
+  },
+  {
+   "route": "movies",
+   "profile": "desktop",
+   "path": "/movies",
+   "warm": false,
+   "lcp": 560,
+   "lcpVideo": 4036,
+   "lcpEl": "IMG.",
+   "firstImg": 297,
+   "firstCardImg": 1883,
+   "visDone": 1883,
+   "visImgs": 9,
+   "firstTile": 1883,
+   "cls": 0,
+   "longTasks": 12,
+   "longMs": 1737,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 480,
+   "requests": 68,
+   "totalKB": 1028,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 28,
+     "kb": 410.6
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 25,
+     "kb": 5.2
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    },
+    "Media": {
+     "n": 1,
+     "kb": 491.1
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 25,
+   "naturalMPx": 0.4,
+   "wallMs": 8061,
+   "cpuMs": 2410,
+   "cpuRenderMs": 1110,
+   "base": "http://127.0.0.1:5418"
+  },
+  {
+   "route": "movies",
+   "profile": "desktop",
+   "path": "/movies",
+   "warm": false,
+   "lcp": 428,
+   "lcpVideo": null,
+   "lcpEl": "IMG.",
+   "firstImg": 164,
+   "firstCardImg": 1276,
+   "visDone": 164,
+   "visImgs": 9,
+   "firstTile": 1276,
+   "cls": 0,
+   "longTasks": 7,
+   "longMs": 747,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 393,
+   "requests": 68,
+   "totalKB": 1116,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 4.7
+    },
+    "Script": {
+     "n": 27,
+     "kb": 475.1
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 86.1
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.3
+    },
+    "Image": {
+     "n": 25,
+     "kb": 6.1
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3.3
+    },
+    "Other": {
+     "n": 2,
+     "kb": 6.1
+    },
+    "Media": {
+     "n": 1,
+     "kb": 491.1
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 25,
+   "naturalMPx": 0.4,
+   "wallMs": 3977,
+   "cpuMs": 1590,
+   "cpuRenderMs": 870,
+   "base": "http://127.0.0.1:5428"
+  },
+  {
+   "route": "movies",
+   "profile": "desktop",
+   "path": "/movies",
+   "warm": false,
+   "lcp": 1964,
+   "lcpVideo": null,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": 652,
+   "firstCardImg": 1463,
+   "visDone": 1463,
+   "visImgs": 9,
+   "firstTile": 1463,
+   "cls": 0,
+   "longTasks": 7,
+   "longMs": 921,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 649,
+   "requests": 68,
+   "totalKB": 880,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 28,
+     "kb": 291.6
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 40.4
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 25,
+     "kb": 5.2
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    },
+    "Media": {
+     "n": 1,
+     "kb": 491.1
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 25,
+   "naturalMPx": 0.4,
+   "wallMs": 3468,
+   "cpuMs": 1400,
+   "cpuRenderMs": 810,
+   "base": "http://127.0.0.1:5418"
+  },
+  {
+   "route": "movies",
+   "profile": "desktop",
+   "path": "/movies",
+   "warm": false,
+   "lcp": 480,
+   "lcpVideo": null,
+   "lcpEl": "IMG.",
+   "firstImg": 358,
+   "firstCardImg": 1553,
+   "visDone": 358,
+   "visImgs": 9,
+   "firstTile": 1553,
+   "cls": 0,
+   "longTasks": 4,
+   "longMs": 621,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 598,
+   "requests": 67,
+   "totalKB": 1113,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 4.7
+    },
+    "Script": {
+     "n": 27,
+     "kb": 475.1
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 86.1
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.3
+    },
+    "Image": {
+     "n": 25,
+     "kb": 6.1
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3.3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 3.1
+    },
+    "Media": {
+     "n": 1,
+     "kb": 491.1
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 25,
+   "naturalMPx": 0.4,
+   "wallMs": 4126,
+   "cpuMs": 1630,
+   "cpuRenderMs": 920,
+   "base": "http://127.0.0.1:5428"
+  },
+  {
+   "route": "movies",
+   "profile": "desktop",
+   "path": "/movies",
+   "warm": false,
+   "lcp": 1268,
+   "lcpVideo": null,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": 462,
+   "firstCardImg": 1567,
+   "visDone": 462,
+   "visImgs": 9,
+   "firstTile": 1567,
+   "cls": 0,
+   "longTasks": 3,
+   "longMs": 806,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 460,
+   "requests": 68,
+   "totalKB": 1028,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 28,
+     "kb": 410.6
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 25,
+     "kb": 5.2
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    },
+    "Media": {
+     "n": 1,
+     "kb": 491.1
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 25,
+   "naturalMPx": 0.4,
+   "wallMs": 3810,
+   "cpuMs": 1510,
+   "cpuRenderMs": 840,
+   "base": "http://127.0.0.1:5418"
+  },
+  {
+   "route": "title",
+   "profile": "desktop",
+   "path": "/title/show/tmdb-tv-900101",
+   "warm": false,
+   "lcp": 1012,
+   "lcpVideo": null,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": null,
+   "firstCardImg": null,
+   "visDone": 189,
+   "visImgs": 0,
+   "firstTile": null,
+   "cls": 0.071,
+   "longTasks": 4,
+   "longMs": 452,
+   "decodeMs": 1,
+   "decodeN": 12,
+   "dcl": 496,
+   "requests": 23,
+   "totalKB": 520,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 4.7
+    },
+    "Script": {
+     "n": 13,
+     "kb": 406.1
+    },
+    "Stylesheet": {
+     "n": 1,
+     "kb": 51.3
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.3
+    },
+    "Image": {
+     "n": 2,
+     "kb": 6.6
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3.3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 4.7
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 0,
+   "naturalMPx": 0,
+   "wallMs": 3196,
+   "cpuMs": 970,
+   "cpuRenderMs": 580,
+   "base": "http://127.0.0.1:5428"
+  },
+  {
+   "route": "title",
+   "profile": "desktop",
+   "path": "/title/show/tmdb-tv-900101",
+   "warm": false,
+   "lcp": 1492,
+   "lcpVideo": null,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": null,
+   "firstCardImg": null,
+   "visDone": 232,
+   "visImgs": 0,
+   "firstTile": null,
+   "cls": 0.071,
+   "longTasks": 3,
+   "longMs": 691,
+   "decodeMs": 237,
+   "decodeN": 8,
+   "dcl": 894,
+   "requests": 23,
+   "totalKB": 408,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 13,
+     "kb": 309.7
+    },
+    "Stylesheet": {
+     "n": 1,
+     "kb": 40.4
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 2,
+     "kb": 6.2
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.4
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 0,
+   "naturalMPx": 0,
+   "wallMs": 3615,
+   "cpuMs": 1100,
+   "cpuRenderMs": 670,
+   "base": "http://127.0.0.1:5418"
+  },
+  {
+   "route": "title",
+   "profile": "desktop",
+   "path": "/title/show/tmdb-tv-900101",
+   "warm": false,
+   "lcp": 1008,
+   "lcpVideo": null,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": null,
+   "firstCardImg": null,
+   "visDone": null,
+   "visImgs": 0,
+   "firstTile": null,
+   "cls": 0.071,
+   "longTasks": 2,
+   "longMs": 187,
+   "decodeMs": 1,
+   "decodeN": 13,
+   "dcl": 698,
+   "requests": 23,
+   "totalKB": 520,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 4.7
+    },
+    "Script": {
+     "n": 13,
+     "kb": 406.1
+    },
+    "Stylesheet": {
+     "n": 1,
+     "kb": 51.3
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.3
+    },
+    "Image": {
+     "n": 2,
+     "kb": 6.6
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3.3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 4.7
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 0,
+   "naturalMPx": 0,
+   "wallMs": 3053,
+   "cpuMs": 1040,
+   "cpuRenderMs": 580,
+   "base": "http://127.0.0.1:5428"
+  },
+  {
+   "route": "title",
+   "profile": "desktop",
+   "path": "/title/show/tmdb-tv-900101",
+   "warm": false,
+   "lcp": 1516,
+   "lcpVideo": null,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": null,
+   "firstCardImg": null,
+   "visDone": null,
+   "visImgs": 0,
+   "firstTile": null,
+   "cls": 0.071,
+   "longTasks": 3,
+   "longMs": 322,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 801,
+   "requests": 23,
+   "totalKB": 408,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 13,
+     "kb": 309.7
+    },
+    "Stylesheet": {
+     "n": 1,
+     "kb": 40.4
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 2,
+     "kb": 6.2
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.4
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 0,
+   "naturalMPx": 0,
+   "wallMs": 3172,
+   "cpuMs": 770,
+   "cpuRenderMs": 470,
+   "base": "http://127.0.0.1:5418"
+  },
+  {
+   "route": "title",
+   "profile": "desktop",
+   "path": "/title/show/tmdb-tv-900101",
+   "warm": false,
+   "lcp": 2016,
+   "lcpVideo": null,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": null,
+   "firstCardImg": null,
+   "visDone": 599,
+   "visImgs": 0,
+   "firstTile": null,
+   "cls": 0.071,
+   "longTasks": 5,
+   "longMs": 813,
+   "decodeMs": 1,
+   "decodeN": 24,
+   "dcl": 1420,
+   "requests": 23,
+   "totalKB": 520,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 4.7
+    },
+    "Script": {
+     "n": 13,
+     "kb": 406.1
+    },
+    "Stylesheet": {
+     "n": 1,
+     "kb": 51.3
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.3
+    },
+    "Image": {
+     "n": 2,
+     "kb": 6.6
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3.3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 4.7
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 0,
+   "naturalMPx": 0,
+   "wallMs": 3904,
+   "cpuMs": 1090,
+   "cpuRenderMs": 610,
+   "base": "http://127.0.0.1:5428"
+  },
+  {
+   "route": "title",
+   "profile": "desktop",
+   "path": "/title/show/tmdb-tv-900101",
+   "warm": false,
+   "lcp": 700,
+   "lcpVideo": null,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": null,
+   "firstCardImg": null,
+   "visDone": null,
+   "visImgs": 0,
+   "firstTile": null,
+   "cls": 0.071,
+   "longTasks": 2,
+   "longMs": 160,
+   "decodeMs": 1,
+   "decodeN": 9,
+   "dcl": 306,
+   "requests": 23,
+   "totalKB": 408,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 13,
+     "kb": 309.7
+    },
+    "Stylesheet": {
+     "n": 1,
+     "kb": 40.4
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 2,
+     "kb": 6.2
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.4
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 0,
+   "naturalMPx": 0,
+   "wallMs": 2670,
+   "cpuMs": 1010,
+   "cpuRenderMs": 640,
+   "base": "http://127.0.0.1:5418"
+  },
+  {
+   "route": "sports",
+   "profile": "desktop",
+   "path": "/sports",
+   "warm": false,
+   "lcp": 2016,
+   "lcpVideo": null,
+   "lcpEl": "B.",
+   "firstImg": 477,
+   "firstCardImg": null,
+   "visDone": 477,
+   "visImgs": 0,
+   "firstTile": null,
+   "cls": 0.067,
+   "longTasks": 8,
+   "longMs": 918,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 772,
+   "requests": 49,
+   "totalKB": 623,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 4.7
+    },
+    "Script": {
+     "n": 27,
+     "kb": 475.1
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 86.1
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.3
+    },
+    "Image": {
+     "n": 8,
+     "kb": 7.1
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3.3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 3.1
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 6,
+   "naturalMPx": 0.1,
+   "wallMs": 6510,
+   "cpuMs": 1240,
+   "cpuRenderMs": 830,
+   "base": "http://127.0.0.1:5428"
+  },
+  {
+   "route": "sports",
+   "profile": "desktop",
+   "path": "/sports",
+   "warm": false,
+   "lcp": 1820,
+   "lcpVideo": null,
+   "lcpEl": "B.",
+   "firstImg": 529,
+   "firstCardImg": null,
+   "visDone": null,
+   "visImgs": 0,
+   "firstTile": null,
+   "cls": 0.067,
+   "longTasks": 4,
+   "longMs": 655,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 521,
+   "requests": 50,
+   "totalKB": 538,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 28,
+     "kb": 410.6
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 8,
+     "kb": 6.2
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 6,
+   "naturalMPx": 0.1,
+   "wallMs": 4005,
+   "cpuMs": 1060,
+   "cpuRenderMs": 680,
+   "base": "http://127.0.0.1:5418"
+  },
+  {
+   "route": "sports",
+   "profile": "desktop",
+   "path": "/sports",
+   "warm": false,
+   "lcp": 2012,
+   "lcpVideo": null,
+   "lcpEl": "B.",
+   "firstImg": 856,
+   "firstCardImg": null,
+   "visDone": null,
+   "visImgs": 0,
+   "firstTile": null,
+   "cls": 0.067,
+   "longTasks": 4,
+   "longMs": 523,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 962,
+   "requests": 49,
+   "totalKB": 623,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 4.7
+    },
+    "Script": {
+     "n": 27,
+     "kb": 475.1
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 86.1
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.3
+    },
+    "Image": {
+     "n": 8,
+     "kb": 7.1
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3.3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 3.1
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 6,
+   "naturalMPx": 0.1,
+   "wallMs": 4588,
+   "cpuMs": 1110,
+   "cpuRenderMs": 680,
+   "base": "http://127.0.0.1:5428"
+  },
+  {
+   "route": "sports",
+   "profile": "desktop",
+   "path": "/sports",
+   "warm": false,
+   "lcp": 1880,
+   "lcpVideo": null,
+   "lcpEl": "B.",
+   "firstImg": 235,
+   "firstCardImg": null,
+   "visDone": 235,
+   "visImgs": 0,
+   "firstTile": null,
+   "cls": 0.076,
+   "longTasks": 7,
+   "longMs": 898,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 566,
+   "requests": 50,
+   "totalKB": 538,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 28,
+     "kb": 410.6
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 8,
+     "kb": 6.2
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 6,
+   "naturalMPx": 0.1,
+   "wallMs": 3881,
+   "cpuMs": 1170,
+   "cpuRenderMs": 760,
+   "base": "http://127.0.0.1:5418"
+  },
+  {
+   "route": "sports",
+   "profile": "desktop",
+   "path": "/sports",
+   "warm": false,
+   "lcp": 2228,
+   "lcpVideo": null,
+   "lcpEl": "B.",
+   "firstImg": 445,
+   "firstCardImg": null,
+   "visDone": 445,
+   "visImgs": 0,
+   "firstTile": null,
+   "cls": 0.067,
+   "longTasks": 6,
+   "longMs": 885,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 1010,
+   "requests": 49,
+   "totalKB": 623,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 4.7
+    },
+    "Script": {
+     "n": 27,
+     "kb": 475.1
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 86.1
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.3
+    },
+    "Image": {
+     "n": 8,
+     "kb": 7.1
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3.3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 3.1
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 6,
+   "naturalMPx": 0.1,
+   "wallMs": 4058,
+   "cpuMs": 1360,
+   "cpuRenderMs": 840,
+   "base": "http://127.0.0.1:5428"
+  },
+  {
+   "route": "sports",
+   "profile": "desktop",
+   "path": "/sports",
+   "warm": false,
+   "lcp": 1496,
+   "lcpVideo": null,
+   "lcpEl": "B.",
+   "firstImg": 201,
+   "firstCardImg": null,
+   "visDone": 201,
+   "visImgs": 0,
+   "firstTile": null,
+   "cls": 0.076,
+   "longTasks": 3,
+   "longMs": 495,
+   "decodeMs": 0,
+   "decodeN": 0,
+   "dcl": 707,
+   "requests": 50,
+   "totalKB": 538,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 28,
+     "kb": 410.6
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 8,
+     "kb": 6.2
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.6
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 6,
+   "naturalMPx": 0.1,
+   "wallMs": 3535,
+   "cpuMs": 1210,
+   "cpuRenderMs": 780,
+   "base": "http://127.0.0.1:5418"
+  },
+  {
+   "route": "game",
+   "profile": "desktop",
+   "path": "/sports/game/nba/nba-2026-11-04-0",
+   "warm": false,
+   "lcp": 1304,
+   "lcpVideo": null,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": 1610,
+   "firstCardImg": null,
+   "visDone": 297,
+   "visImgs": 4,
+   "firstTile": null,
+   "cls": 0,
+   "longTasks": 6,
+   "longMs": 719,
+   "decodeMs": 1,
+   "decodeN": 17,
+   "dcl": 459,
+   "requests": 47,
+   "totalKB": 644,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 4.7
+    },
+    "Script": {
+     "n": 28,
+     "kb": 490.3
+    },
+    "Stylesheet": {
+     "n": 8,
+     "kb": 90.7
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.3
+    },
+    "Image": {
+     "n": 4,
+     "kb": 6.6
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3.3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 4.7
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 8,
+   "naturalMPx": 0.2,
+   "wallMs": 3955,
+   "cpuMs": 1380,
+   "cpuRenderMs": 830,
+   "base": "http://127.0.0.1:5428"
+  },
+  {
+   "route": "game",
+   "profile": "desktop",
+   "path": "/sports/game/nba/nba-2026-11-04-0",
+   "warm": false,
+   "lcp": 1100,
+   "lcpVideo": null,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": 1260,
+   "firstCardImg": null,
+   "visDone": 408,
+   "visImgs": 4,
+   "firstTile": null,
+   "cls": 0,
+   "longTasks": 7,
+   "longMs": 551,
+   "decodeMs": 70,
+   "decodeN": 9,
+   "dcl": 552,
+   "requests": 37,
+   "totalKB": 472,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 18,
+     "kb": 340.9
+    },
+    "Stylesheet": {
+     "n": 8,
+     "kb": 73.6
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 4,
+     "kb": 6.2
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.4
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 8,
+   "naturalMPx": 0.2,
+   "wallMs": 3133,
+   "cpuMs": 1310,
+   "cpuRenderMs": 780,
+   "base": "http://127.0.0.1:5418"
+  },
+  {
+   "route": "game",
+   "profile": "desktop",
+   "path": "/sports/game/nba/nba-2026-11-04-0",
+   "warm": false,
+   "lcp": 1356,
+   "lcpVideo": null,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": 1555,
+   "firstCardImg": null,
+   "visDone": 263,
+   "visImgs": 4,
+   "firstTile": null,
+   "cls": 0,
+   "longTasks": 4,
+   "longMs": 313,
+   "decodeMs": 1,
+   "decodeN": 32,
+   "dcl": 484,
+   "requests": 47,
+   "totalKB": 644,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 4.7
+    },
+    "Script": {
+     "n": 28,
+     "kb": 490.3
+    },
+    "Stylesheet": {
+     "n": 8,
+     "kb": 90.7
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.3
+    },
+    "Image": {
+     "n": 4,
+     "kb": 6.6
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3.3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 4.7
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 8,
+   "naturalMPx": 0.2,
+   "wallMs": 3967,
+   "cpuMs": 1380,
+   "cpuRenderMs": 800,
+   "base": "http://127.0.0.1:5428"
+  },
+  {
+   "route": "game",
+   "profile": "desktop",
+   "path": "/sports/game/nba/nba-2026-11-04-0",
+   "warm": false,
+   "lcp": 664,
+   "lcpVideo": null,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": 960,
+   "firstCardImg": null,
+   "visDone": 960,
+   "visImgs": 4,
+   "firstTile": null,
+   "cls": 0,
+   "longTasks": 8,
+   "longMs": 823,
+   "decodeMs": 2,
+   "decodeN": 5,
+   "dcl": 282,
+   "requests": 37,
+   "totalKB": 472,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 18,
+     "kb": 340.9
+    },
+    "Stylesheet": {
+     "n": 8,
+     "kb": 73.6
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 4,
+     "kb": 6.2
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.4
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 8,
+   "naturalMPx": 0.2,
+   "wallMs": 2880,
+   "cpuMs": 1190,
+   "cpuRenderMs": 690,
+   "base": "http://127.0.0.1:5418"
+  },
+  {
+   "route": "game",
+   "profile": "desktop",
+   "path": "/sports/game/nba/nba-2026-11-04-0",
+   "warm": false,
+   "lcp": 2032,
+   "lcpVideo": null,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": 2203,
+   "firstCardImg": null,
+   "visDone": 1104,
+   "visImgs": 4,
+   "firstTile": null,
+   "cls": 0,
+   "longTasks": 7,
+   "longMs": 1347,
+   "decodeMs": 94,
+   "decodeN": 6,
+   "dcl": 1561,
+   "requests": 47,
+   "totalKB": 644,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 4.7
+    },
+    "Script": {
+     "n": 28,
+     "kb": 490.3
+    },
+    "Stylesheet": {
+     "n": 8,
+     "kb": 90.7
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.3
+    },
+    "Image": {
+     "n": 4,
+     "kb": 6.6
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3.3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 4.7
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 8,
+   "naturalMPx": 0.2,
+   "wallMs": 4773,
+   "cpuMs": 1320,
+   "cpuRenderMs": 800,
+   "base": "http://127.0.0.1:5428"
+  },
+  {
+   "route": "game",
+   "profile": "desktop",
+   "path": "/sports/game/nba/nba-2026-11-04-0",
+   "warm": false,
+   "lcp": 1380,
+   "lcpVideo": null,
+   "lcpEl": "SPAN.brand-seal",
+   "firstImg": 1652,
+   "firstCardImg": null,
+   "visDone": 1652,
+   "visImgs": 4,
+   "firstTile": null,
+   "cls": 0,
+   "longTasks": 6,
+   "longMs": 1040,
+   "decodeMs": 32,
+   "decodeN": 3,
+   "dcl": 447,
+   "requests": 48,
+   "totalKB": 555,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 29,
+     "kb": 423.9
+    },
+    "Stylesheet": {
+     "n": 8,
+     "kb": 73.6
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 4,
+     "kb": 6.2
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.4
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 8,
+   "naturalMPx": 0.2,
+   "wallMs": 5865,
+   "cpuMs": 1410,
+   "cpuRenderMs": 830,
+   "base": "http://127.0.0.1:5418"
+  },
+  {
+   "route": "team",
+   "profile": "desktop",
+   "path": "/sports/team/nba/1",
+   "warm": false,
+   "lcp": 3052,
+   "lcpVideo": null,
+   "lcpEl": "STRONG.",
+   "firstImg": 2459,
+   "firstCardImg": null,
+   "visDone": 90,
+   "visImgs": 1,
+   "firstTile": null,
+   "cls": 0,
+   "longTasks": 11,
+   "longMs": 1307,
+   "decodeMs": 6,
+   "decodeN": 41,
+   "dcl": 1155,
+   "requests": 47,
+   "totalKB": 630,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 4.7
+    },
+    "Script": {
+     "n": 28,
+     "kb": 480.4
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 86.1
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.3
+    },
+    "Image": {
+     "n": 5,
+     "kb": 7.1
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3.3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 4.7
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 9,
+   "naturalMPx": 0.2,
+   "wallMs": 4712,
+   "cpuMs": 1580,
+   "cpuRenderMs": 880,
+   "base": "http://127.0.0.1:5428"
+  },
+  {
+   "route": "team",
+   "profile": "desktop",
+   "path": "/sports/team/nba/1",
+   "warm": false,
+   "lcp": 1796,
+   "lcpVideo": null,
+   "lcpEl": "STRONG.",
+   "firstImg": 1052,
+   "firstCardImg": null,
+   "visDone": 1052,
+   "visImgs": 1,
+   "firstTile": null,
+   "cls": 0,
+   "longTasks": 6,
+   "longMs": 648,
+   "decodeMs": 3,
+   "decodeN": 7,
+   "dcl": 451,
+   "requests": 48,
+   "totalKB": 465,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 29,
+     "kb": 339
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 68.5
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 5,
+     "kb": 6.7
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.4
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 9,
+   "naturalMPx": 0.2,
+   "wallMs": 3333,
+   "cpuMs": 1170,
+   "cpuRenderMs": 680,
+   "base": "http://127.0.0.1:5418"
+  },
+  {
+   "route": "team",
+   "profile": "desktop",
+   "path": "/sports/team/nba/1",
+   "warm": false,
+   "lcp": 2780,
+   "lcpVideo": null,
+   "lcpEl": "STRONG.",
+   "firstImg": 1783,
+   "firstCardImg": null,
+   "visDone": 132,
+   "visImgs": 1,
+   "firstTile": null,
+   "cls": 0,
+   "longTasks": 3,
+   "longMs": 513,
+   "decodeMs": 8,
+   "decodeN": 26,
+   "dcl": 698,
+   "requests": 47,
+   "totalKB": 630,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 4.7
+    },
+    "Script": {
+     "n": 28,
+     "kb": 480.4
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 86.1
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.3
+    },
+    "Image": {
+     "n": 5,
+     "kb": 7.1
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3.3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 4.7
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 9,
+   "naturalMPx": 0.2,
+   "wallMs": 4748,
+   "cpuMs": 1300,
+   "cpuRenderMs": 760,
+   "base": "http://127.0.0.1:5428"
+  },
+  {
+   "route": "team",
+   "profile": "desktop",
+   "path": "/sports/team/nba/1",
+   "warm": false,
+   "lcp": 2188,
+   "lcpVideo": null,
+   "lcpEl": "STRONG.",
+   "firstImg": 1562,
+   "firstCardImg": null,
+   "visDone": 1562,
+   "visImgs": 1,
+   "firstTile": null,
+   "cls": 0.002,
+   "longTasks": 6,
+   "longMs": 549,
+   "decodeMs": 1,
+   "decodeN": 14,
+   "dcl": 762,
+   "requests": 48,
+   "totalKB": 543,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 29,
+     "kb": 415.3
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 5,
+     "kb": 6.7
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.4
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 9,
+   "naturalMPx": 0.2,
+   "wallMs": 4215,
+   "cpuMs": 1320,
+   "cpuRenderMs": 770,
+   "base": "http://127.0.0.1:5418"
+  },
+  {
+   "route": "team",
+   "profile": "desktop",
+   "path": "/sports/team/nba/1",
+   "warm": false,
+   "lcp": 2184,
+   "lcpVideo": null,
+   "lcpEl": "STRONG.",
+   "firstImg": 1728,
+   "firstCardImg": null,
+   "visDone": 394,
+   "visImgs": 1,
+   "firstTile": null,
+   "cls": 0,
+   "longTasks": 10,
+   "longMs": 1023,
+   "decodeMs": 1,
+   "decodeN": 13,
+   "dcl": 528,
+   "requests": 47,
+   "totalKB": 629,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 4.7
+    },
+    "Script": {
+     "n": 28,
+     "kb": 480.4
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 86.1
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.3
+    },
+    "Image": {
+     "n": 5,
+     "kb": 6.4
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3.3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 4.7
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 9,
+   "naturalMPx": 0.2,
+   "wallMs": 3971,
+   "cpuMs": 1540,
+   "cpuRenderMs": 800,
+   "base": "http://127.0.0.1:5428"
+  },
+  {
+   "route": "team",
+   "profile": "desktop",
+   "path": "/sports/team/nba/1",
+   "warm": false,
+   "lcp": 2652,
+   "lcpVideo": null,
+   "lcpEl": "STRONG.",
+   "firstImg": 2231,
+   "firstCardImg": null,
+   "visDone": 255,
+   "visImgs": 1,
+   "firstTile": null,
+   "cls": 0,
+   "longTasks": 12,
+   "longMs": 1344,
+   "decodeMs": 71,
+   "decodeN": 15,
+   "dcl": 609,
+   "requests": 48,
+   "totalKB": 543,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 29,
+     "kb": 415.3
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 5,
+     "kb": 6.7
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.4
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 9,
+   "naturalMPx": 0.2,
+   "wallMs": 4556,
+   "cpuMs": 1600,
+   "cpuRenderMs": 860,
+   "base": "http://127.0.0.1:5418"
+  },
+  {
+   "route": "player",
+   "profile": "desktop",
+   "path": "/sports/player/nba/1",
+   "warm": false,
+   "lcp": 2596,
+   "lcpVideo": null,
+   "lcpEl": "STRONG.",
+   "firstImg": 1991,
+   "firstCardImg": null,
+   "visDone": 1991,
+   "visImgs": 1,
+   "firstTile": null,
+   "cls": 0,
+   "longTasks": 7,
+   "longMs": 721,
+   "decodeMs": 6,
+   "decodeN": 8,
+   "dcl": 565,
+   "requests": 44,
+   "totalKB": 636,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 4.7
+    },
+    "Script": {
+     "n": 27,
+     "kb": 475.1
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 86.1
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.3
+    },
+    "Image": {
+     "n": 3,
+     "kb": 19.2
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3.3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 4.7
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 1,
+   "naturalMPx": 0.3,
+   "wallMs": 4124,
+   "cpuMs": 1540,
+   "cpuRenderMs": 900,
+   "base": "http://127.0.0.1:5428"
+  },
+  {
+   "route": "player",
+   "profile": "desktop",
+   "path": "/sports/player/nba/1",
+   "warm": false,
+   "lcp": 2084,
+   "lcpVideo": null,
+   "lcpEl": "STRONG.",
+   "firstImg": 1440,
+   "firstCardImg": null,
+   "visDone": 1440,
+   "visImgs": 1,
+   "firstTile": null,
+   "cls": 0,
+   "longTasks": 6,
+   "longMs": 455,
+   "decodeMs": 17,
+   "decodeN": 7,
+   "dcl": 626,
+   "requests": 45,
+   "totalKB": 551,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 28,
+     "kb": 410.6
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 3,
+     "kb": 19.5
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.4
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 1,
+   "naturalMPx": 0.3,
+   "wallMs": 3488,
+   "cpuMs": 1640,
+   "cpuRenderMs": 860,
+   "base": "http://127.0.0.1:5418"
+  },
+  {
+   "route": "player",
+   "profile": "desktop",
+   "path": "/sports/player/nba/1",
+   "warm": false,
+   "lcp": 2548,
+   "lcpVideo": null,
+   "lcpEl": "STRONG.",
+   "firstImg": 1542,
+   "firstCardImg": null,
+   "visDone": 436,
+   "visImgs": 1,
+   "firstTile": null,
+   "cls": 0,
+   "longTasks": 9,
+   "longMs": 1197,
+   "decodeMs": 29,
+   "decodeN": 20,
+   "dcl": 796,
+   "requests": 44,
+   "totalKB": 637,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 4.7
+    },
+    "Script": {
+     "n": 27,
+     "kb": 475.1
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 86.1
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.3
+    },
+    "Image": {
+     "n": 3,
+     "kb": 19.9
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3.3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 4.7
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 1,
+   "naturalMPx": 0.3,
+   "wallMs": 4088,
+   "cpuMs": 1500,
+   "cpuRenderMs": 830,
+   "base": "http://127.0.0.1:5428"
+  },
+  {
+   "route": "player",
+   "profile": "desktop",
+   "path": "/sports/player/nba/1",
+   "warm": false,
+   "lcp": 2020,
+   "lcpVideo": null,
+   "lcpEl": "STRONG.",
+   "firstImg": 1220,
+   "firstCardImg": null,
+   "visDone": 1220,
+   "visImgs": 1,
+   "firstTile": null,
+   "cls": 0,
+   "longTasks": 7,
+   "longMs": 811,
+   "decodeMs": 85,
+   "decodeN": 16,
+   "dcl": 281,
+   "requests": 45,
+   "totalKB": 551,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 28,
+     "kb": 410.6
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 3,
+     "kb": 19.5
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.4
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 1,
+   "naturalMPx": 0.3,
+   "wallMs": 3791,
+   "cpuMs": 1560,
+   "cpuRenderMs": 890,
+   "base": "http://127.0.0.1:5418"
+  },
+  {
+   "route": "player",
+   "profile": "desktop",
+   "path": "/sports/player/nba/1",
+   "warm": false,
+   "lcp": 1812,
+   "lcpVideo": null,
+   "lcpEl": "STRONG.",
+   "firstImg": 1521,
+   "firstCardImg": null,
+   "visDone": 281,
+   "visImgs": 1,
+   "firstTile": null,
+   "cls": 0,
+   "longTasks": 5,
+   "longMs": 447,
+   "decodeMs": 11,
+   "decodeN": 21,
+   "dcl": 520,
+   "requests": 44,
+   "totalKB": 637,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 4.7
+    },
+    "Script": {
+     "n": 27,
+     "kb": 475.1
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 86.1
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.3
+    },
+    "Image": {
+     "n": 3,
+     "kb": 19.9
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3.3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 4.7
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 1,
+   "naturalMPx": 0.3,
+   "wallMs": 3712,
+   "cpuMs": 1760,
+   "cpuRenderMs": 870,
+   "base": "http://127.0.0.1:5428"
+  },
+  {
+   "route": "player",
+   "profile": "desktop",
+   "path": "/sports/player/nba/1",
+   "warm": false,
+   "lcp": 1688,
+   "lcpVideo": null,
+   "lcpEl": "STRONG.",
+   "firstImg": 1310,
+   "firstCardImg": null,
+   "visDone": 1310,
+   "visImgs": 1,
+   "firstTile": null,
+   "cls": 0,
+   "longTasks": 11,
+   "longMs": 871,
+   "decodeMs": 24,
+   "decodeN": 14,
+   "dcl": 432,
+   "requests": 45,
+   "totalKB": 551,
+   "byType": {
+    "Document": {
+     "n": 1,
+     "kb": 2.4
+    },
+    "Script": {
+     "n": 28,
+     "kb": 410.6
+    },
+    "Stylesheet": {
+     "n": 7,
+     "kb": 69.7
+    },
+    "Font": {
+     "n": 3,
+     "kb": 43.4
+    },
+    "Image": {
+     "n": 3,
+     "kb": 19.5
+    },
+    "Fetch": {
+     "n": 2,
+     "kb": 3
+    },
+    "Other": {
+     "n": 1,
+     "kb": 2.4
+    }
+   },
+   "imgReqs": 0,
+   "imgMime": {},
+   "imgsTotal": 1,
+   "naturalMPx": 0.3,
+   "wallMs": 3331,
+   "cpuMs": 1530,
+   "cpuRenderMs": 810,
+   "base": "http://127.0.0.1:5418"
+  }
+ ]
+}

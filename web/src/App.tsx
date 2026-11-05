@@ -201,7 +201,7 @@ function Shell() {
       {!bare && <TilePreviewLayer />}
       <div className="sidebar-scrim" aria-hidden="true" onClick={() => sidebar.close()} />
       <main className="main" id="main">
-        <Suspense fallback={<Spinner />}>
+        <Suspense fallback={<Spinner overlay />}>
           <Routes>
             <Route path="/profiles" element={<ProfilesPage />} />
             <Route path="/profiles/new" element={<ProfileEditorPage />} />
