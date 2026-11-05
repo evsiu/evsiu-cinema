@@ -10,7 +10,8 @@ html.layout-tv .sx2 { --b3-w: 21rem; --b3-gap: 1.25rem; }
 .sx2 .b3-stage .s4-stage-pic { grid-column: 1; grid-row: 1 / span 2; height: auto; padding-top: 0; align-self: stretch; border-radius: 24px; }
 .sx2 .b3-stage .s4-stage-pic::before { content: ''; display: block; padding-top: 56.25%; }
 .sx2 .b3-stage .s4-stage-info { grid-column: 2; grid-row: 1; align-content: start; gap: .9rem; padding: 1.1rem 1.3rem 1.2rem; border-radius: 24px; background: var(--sx-g2); border: 1px solid var(--sx-line); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1), 0 14px 34px rgba(0, 0, 0, .35); }
-.sx2 .b3-stage .s4-stage-info .s4-kick { display: flex; align-items: center; gap: .55rem; letter-spacing: .08em; text-transform: uppercase; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sx2 .b3-stage .s4-stage-info .s4-kick { display: flex; align-items: flex-start; gap: .55rem; letter-spacing: .08em; text-transform: uppercase; font-weight: 750; white-space: normal; overflow: visible; text-overflow: clip; }
+.sx2 .b3-stage .s4-stage-info .s4-kick .b3-livedot { margin-top: .35em; }
 .b3-livedot { flex: none; width: .6rem; height: .6rem; border-radius: 50%; background: var(--sx-live); }
 .sx2 .b3-stage .s4-stage-title { font-size: 1.9rem; }
 .sx2 .b3-stage .s4-stage-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
@@ -74,7 +75,7 @@ html.layout-tv .sx2 .b3-stage { grid-template-columns: minmax(0, 1.55fr) minmax(
 .sx2 .ld-row[data-focused="true"] { background: rgba(255, 255, 255, .14); outline: 4px solid #fff; outline-offset: -4px; border-radius: 14px; transform: scale(1.04); position: relative; z-index: 2; }
 .sx2 .ld-row.is-live .ld-short { border-color: var(--sx-live); color: #fff; }
 .sx2 .ld-short { justify-self: start; display: grid; place-items: center; min-width: 3.4rem; height: 2.4rem; padding: 0 .5rem; box-sizing: border-box; border: 2px solid rgba(255, 255, 255, .35); border-radius: 999px; font-size: max(14px, .85rem); font-weight: 800; letter-spacing: .03em; background: none; }
-.sx2 .ld-row .ld-name { display: flex; align-items: center; gap: .7rem; font-size: 1.2rem; font-weight: 650; opacity: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sx2 .ld-row .ld-name { display: flex; align-items: center; gap: .7rem; font-size: 1.2rem; font-weight: 650; opacity: 1; min-width: 0; white-space: normal; overflow: visible; text-overflow: clip; flex-wrap: wrap; }
 .sx2 .ld-row .ld-fav { position: static; font-size: max(14px, .78rem); font-weight: 700; padding: .1rem .55rem; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .35); background: none; opacity: .85; white-space: nowrap; }
 .sx2 .ld-row .ld-live { position: static; padding: .15rem .6rem; border-radius: 999px; background: var(--sx-live); color: #0b1017; font-style: normal; font-weight: 800; font-size: max(14px, .78rem); display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap; }
 .sx2 .ld-row .ld-live .sg-dot { background: #0b1017; }
@@ -98,8 +99,8 @@ html.layout-tv .sx2 .ld-row .ld-next em { font-size: max(1.75rem, var(--tv-dat))
 
 /* ---------- Live dock: a capsule in the top bar (left of Settings) on every sports page ---------- */
 .b3-dock { position: relative; flex: none; order: -1; }
-.b3-dock-cap { display: flex; align-items: center; gap: .1rem; height: 2.9rem; padding: 0 .3rem; border-radius: 999px; background: rgba(255, 255, 255, .1); border: 1px solid rgba(255, 255, 255, .22); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2); }
-.b3-dk { display: inline-flex; align-items: center; gap: .4rem; height: 2.3rem; padding: 0 .65rem; border-radius: 999px; font-size: max(14px, .9rem); color: inherit; cursor: pointer; white-space: nowrap; min-width: 44px; justify-content: center; box-sizing: border-box; }
+.b3-dock-cap { display: flex; align-items: center; gap: .1rem; height: 3rem; padding: 0 .3rem; border-radius: 999px; background: rgba(255, 255, 255, .1); border: 1px solid rgba(255, 255, 255, .22); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2); }
+.b3-dk { display: inline-flex; align-items: center; gap: .4rem; height: 44px; padding: 0 .65rem; border-radius: 999px; font-size: max(14px, .9rem); color: inherit; cursor: pointer; white-space: nowrap; min-width: 44px; justify-content: center; box-sizing: border-box; }
 .b3-dk b { font-variant-numeric: tabular-nums; font-weight: 800; }
 .b3-dk .b3-dk-word { display: none; opacity: .8; }
 .b3-dk.on, .b3-dk:hover { background: rgba(255, 255, 255, .2); }
@@ -109,8 +110,7 @@ html.layout-tv .sx2 .ld-row .ld-next em { font-size: max(1.75rem, var(--tv-dat))
 @media (min-width: 1500px) { html:not(.layout-tv) .b3-dk .b3-dk-word { display: inline; } }
 /* phone: collapsed to the live count */
 @media (max-width: 760px) {
-  .b3-dock-cap { height: 44px; padding: 0 .2rem; }
-  .b3-dk { height: 40px; }
+  .b3-dock-cap { height: 48px; padding: 0 .2rem; }
   .b3-dk-rec, .b3-dk-soon { display: none; }
 }
 html.layout-tv .b3-dock-cap { height: 3.5rem; padding: 0 .4rem; }
@@ -152,9 +152,9 @@ html.layout-tv .b3-dp-item { min-height: 5rem; }
 .b3-card.k-in { border-color: rgba(255, 90, 95, .6); }
 .b3-card.mine { box-shadow: inset 0 -4px 0 var(--sx-win), inset 0 1px 0 rgba(255, 255, 255, .1), 0 12px 28px rgba(0, 0, 0, .35); }
 .b3-card[data-focused="true"], .b3-team[data-focused="true"], .b3-trow[data-focused="true"] { outline: 4px solid #fff; outline-offset: 4px; transform: scale(1.04); position: relative; z-index: 2; }
-.b3-card-h { display: flex; align-items: center; justify-content: space-between; gap: .6rem; min-height: 1.9rem; }
+.b3-card-h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .1rem .6rem; min-height: 1.9rem; }
 .b3-k { font-size: max(14px, .85rem); font-weight: 800; letter-spacing: .1em; text-transform: uppercase; opacity: .75; white-space: nowrap; }
-.b3-st { display: inline-flex; align-items: center; gap: .4rem; font-size: max(14px, .85rem); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.b3-st { display: inline-flex; align-items: center; gap: .4rem; font-size: max(14px, .85rem); font-weight: 700; white-space: nowrap; min-width: 0; }
 .b3-st.live { color: #fff; }
 .b3-cr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .7rem; min-height: 2.6rem; }
 .b3-cr b { font-size: 1.15rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -7,7 +7,7 @@ import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { SlideRow } from '../components/SlideRow';
 import { leagueById, teamKey, type SportGame, type SportSide } from '../../../shared/sports';
-import { leagueMark, pickHeroes, type AroundGame } from '../../../shared/sports-live';
+import { leagueMark, pickHeroes, tickerOrder, type AroundGame } from '../../../shared/sports-live';
 import { Badge, StateText } from './sportsHub';
 import { HubHeadlines, SkeletonRows, useNow } from './sportsLive';
 import '../styles/sports-b3.css';
@@ -35,7 +35,7 @@ function BandCard({ a, i, hide, mine }: { a: AroundGame; i: number; hide: boolea
     <Focusable as="div" focusKey={`HB-${i}`} className={`b3-card k-${g.state}${mine ? ' mine' : ''}`} onEnter={() => nav(gameHref(a))} testId={`band-${g.id}`} label={`${g.sides[0].name} versus ${g.sides[1].name}`}>
       <div className="b3-card-h">
         <span className="b3-k">{lg ? leagueMark(lg.short) : a.league}{mine ? ' · yours' : ''}</span>
-        <span className={`b3-st${g.state === 'in' ? ' live' : ''}`}>{g.state === 'in' && <i className="b3-livedot" />}<StateText g={g} hide={hide} /></span>
+        <span className={`b3-st${g.state === 'in' ? ' live' : ''}`}>{g.state === 'in' && <i className="b3-livedot" />}{g.state === 'pre' ? clock(g.start) : <StateText g={g} hide={hide} />}</span>
       </div>
       <Row s={g.sides[0]} g={g} hide={hide} dim={lead >= 0 && Number(g.sides[0].score) < lead} />
       <Row s={g.sides[1]} g={g} hide={hide} dim={lead >= 0 && Number(g.sides[1].score) < lead} />
@@ -49,7 +49,10 @@ export function SportsHome({ around, hide, onWatch, onLeagues }: { around: Aroun
   const now = useNow();
   const favs = useMemo(() => new Set(settings.favoriteTeams ?? []), [settings.favoriteTeams]);
   const items = useMemo(() => around ?? [], [around]);
-  const band = useMemo(() => pickHeroes(items, favs, now, 6, 3), [items, favs, now]);
+  // live first, then what starts next; on a night with neither, today's finals (so the band is never an empty box)
+  const coming = useMemo(() => pickHeroes(items, favs, now, 6, 3), [items, favs, now]);
+  const finals = useMemo(() => (coming.length ? [] : tickerOrder(items, favs).filter((a) => a.game.state === 'post').slice(0, 6)), [items, favs, coming]);
+  const band = coming.length ? coming : finals;
   const liveCount = items.filter((a) => a.game.state === 'in').length;
   // my teams: the followed side of each of today's games (live first, then by start)
   const mine = useMemo(() => {
@@ -63,9 +66,9 @@ export function SportsHome({ around, hide, onWatch, onLeagues }: { around: Aroun
   if (!around) return <div className="b3-home"><SkeletonRows n={6} /></div>;
   return (
     <div className="b3-home" data-testid="sports-home">
-      <section className="b3-band" data-testid="sports-band" aria-label={liveCount ? 'What is on now' : 'Up next'}>
+      <section className="b3-band" data-testid="sports-band" aria-label={liveCount ? 'What is on now' : coming.length ? 'Up next' : 'Today’s results'}>
         <div className="b3-sec-h">
-          <h2 className="b3-h">{liveCount > 0 ? <><i className="b3-livedot" />What’s on now <small>{liveCount} live</small></> : 'Up next'}</h2>
+          <h2 className="b3-h">{liveCount > 0 ? <><i className="b3-livedot" />What’s on now <small>{liveCount} live</small></> : coming.length ? 'Up next' : finals.length ? 'Today’s results' : 'Up next'}</h2>
           <FocusSection focusKey="HB-links" className="b3-links" row>
             <Focusable className="b3-link" onEnter={onWatch} testId="band-watch-all" label="Watch all live games">Watch all ›</Focusable>
           </FocusSection>
