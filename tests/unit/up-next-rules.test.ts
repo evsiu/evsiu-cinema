@@ -79,9 +79,9 @@ describe('creditsStart / inCredits: when the Up Next card opens', () => {
     expect(creditsStart({ dur: 100, chapters: [{ name: 'Act one', startSec: 10 }, { name: 'End Credits', startSec: 90 }] })).toBe(90);
     expect(creditsStart({ dur: 100, chapters: [{ name: 'End Credits', startSec: 40 }] })).toBeUndefined();
   });
-  it('no marker: the last 40 s, or the last tenth of a short episode', () => {
-    expect(inCredits(2661, 2700, undefined)).toBe(true);
-    expect(inCredits(2600, 2700, undefined)).toBe(false);
+  it('no marker: the last 20 s, or the last tenth of a short episode', () => {
+    expect(inCredits(2681, 2700, undefined)).toBe(true);
+    expect(inCredits(2670, 2700, undefined)).toBe(false);
     expect(inCredits(55, 60, undefined)).toBe(true);
     expect(inCredits(50, 60, undefined)).toBe(false);
     expect(inCredits(10, 0, undefined)).toBe(false);

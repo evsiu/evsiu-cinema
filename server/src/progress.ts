@@ -125,7 +125,7 @@ export class ProgressService {
     if (event === 'start' && positionSec <= 0) return null;
     const at = this.stamp(o.at);
     // a 0 from a player that has not got going yet, or a report older than what is stored, never moves the resume point
-    if (!acceptReport(this.ledger.get(profile, a.key), positionSec, at, !!a.reported)) return this.ledger.get(profile, a.key) ?? null;
+    if (!acceptReport(this.ledger.get(profile, a.key), positionSec, at, !!a.reported, event)) return this.ledger.get(profile, a.key) ?? null;
     if (positionSec >= 1) a.reported = true;
     const row = this.ledger.record(profile, { ...this.ev(a, at, 'report'), positionSec, itemId: a.itemId, creditsAtSec: o.creditsAtSec });
     // Jellyfin gets the same report from us, so its copy matches
@@ -255,7 +255,8 @@ export class ProgressService {
     const out: { last: LedgerRow; season: number; episode: number }[] = [];
     for (const rs of bySeries.values()) {
       if (rs.some((r) => resumable(r))) continue;
-      const played = rs.filter((r) => r.played && r.season !== undefined && r.episode !== undefined).sort((a, b) => b.season! - a.season! || b.episode! - a.episode!);
+      // the MOST RECENTLY played episode, then the one after it (not the highest number ever played: finishing E12 after E13 was played earlier must queue E13, not a non-existent E14)
+      const played = rs.filter((r) => r.played && r.season !== undefined && r.episode !== undefined).sort((a, b) => (b.playedAt ?? b.updatedAt) - (a.playedAt ?? a.updatedAt) || b.season! - a.season! || b.episode! - a.episode!);
       if (!played.length || played[0].hidden) continue;
       out.push({ last: played[0], season: played[0].season!, episode: played[0].episode! + 1 });
     }

@@ -24,6 +24,7 @@
 .season-crescent { --season-a: #e8c35a; --season-b: #4da6b5; }
 .season-sports { --season-a: #5fb97a; --season-b: #e6e1d7; }
 .season-winter { --season-a: #8cc8e8; --season-b: #e6f2f8; }
+.season-blackfriday { --season-a: #f5c518; --season-b: #c2674a; }
 .season-family { --season-a: #f08aa0; --season-b: #f4c542; }
 .season-earth { --season-a: #5fb97a; --season-b: #5aa8d8; }
 :root[data-theme='day'] .season-halloween { --season-a: #a85a1c; --season-b: #7a3a1c; }

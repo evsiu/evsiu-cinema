@@ -95,3 +95,26 @@ html.layout-tv { --gutter: max(5rem, 5vw); }
 html.layout-tv .setting-label small { font-size: max(var(--tv-lab), 1em) !important; }
 html.layout-tv :is(.gp-title, .gd-ov, .gd-title, .gd-sub) { font-size: max(var(--tv-lab), 1em) !important; }
 html.layout-tv .bt-title { -webkit-line-clamp: 3; }
+
+/* ---- Live guide (approved punch list): the programme details are a strip under the guide, not an overlay on its last row; the NOW pill sits on the edge under the time ruler, not over the slot labels; channel names ellipsize before the star ---- */
+.guide2-detail { position: static; right: auto; bottom: auto; max-width: none; min-height: 5.6rem; margin: 0; border-radius: 0; background: rgba(255, 255, 255, 0.04); box-shadow: inset 0 1px 0 var(--line); -webkit-backdrop-filter: none; backdrop-filter: none; }
+@media (min-width: 761px) { .guide2 .guide2-scroll { height: calc(100vh - 21rem - 5.6rem); } }
+.guide2-nowchip, .live-page .guide2-nowchip { top: auto; bottom: -0.55rem; margin: 0 0 0 -2.2rem; z-index: 3; }
+.guide2-ch .ch-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 2.2rem; }
+
+/* ---- approved punch list (current look) ---- */
+/* streaming-service marks: one optical height (40 px at 1080p) so no wordmark reads bigger than its neighbour */
+.brand-logo:not(.art-text) { height: 2.5rem; max-height: 64%; width: auto; max-width: 74%; }
+/* Browse / Categories tiles: the same radius as the Seasons tiles */
+.genre-tile .card-art { border-radius: var(--radius-lg); }
+/* Settings: 12 px between rows, 28 px between groups */
+.settings-list { gap: 0.75rem; }
+.settings-section { padding-top: 1.75rem; }
+/* on-screen keyboard: one 8 px radius on the keys and their focus ring */
+.lk-key { border-radius: 8px; }
+/* poster corner badges: one size, one corner, outlined like the title page badges */
+.poster-chip { height: 1.5rem; display: inline-flex; align-items: center; padding: 0 0.45rem; border-radius: 4px; box-shadow: inset 0 0 0 1.5px rgba(245, 241, 234, 0.7); font-weight: 600; letter-spacing: 0.02em; }
+
+/* Up Next: the countdown ring inside Play now (the arc is set per second, nothing animates) */
+.vp-ring { flex: none; vertical-align: middle; }
+.play-main .play-progress { display: inline-flex; font-size: inherit !important; opacity: 0.85; white-space: nowrap; gap: 0; }

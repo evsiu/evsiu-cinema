@@ -368,14 +368,15 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
           >
             <span className="play-main">
               {gate.label ? 'Not available' : (<><PlayWheel cta={cta} size={26} /> {playLabel}</>)}
+              {/* approved variant A: "Resume · 1h 12m left" on one line inside the pill */}
+              {resumable && cta.left && !gate.label ? (
+                <span className="play-progress" data-testid="play-left">
+                  {' · '}
+                  <span className="play-left">{cta.left}</span>
+                </span>
+              ) : null}
             </span>
-            {resumable && cta.left && !gate.label ? (
-              <span className="play-progress" data-testid="play-left">
-                <span className="play-left">{cta.left}</span>
-              </span>
-            ) : (
-              !playable && !gate.label && t.availability.state === 'preparing' && <span className="btn-sub">Getting ready</span>
-            )}
+            {!(resumable && cta.left) && !playable && !gate.label && t.availability.state === 'preparing' && <span className="btn-sub">Getting ready</span>}
           </Focusable>
           <UnreleasedNote label={gate.label} testId="title-unreleased" />
           <Focusable className="btn btn-circle" label={listed ? 'Remove from My List' : 'Add to My List'} onEnter={toggleList} testId="title-mylist" selected={listed}>
