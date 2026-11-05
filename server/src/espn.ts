@@ -38,7 +38,7 @@ function sideFrom(c: J, kind: 'team' | 'athlete', pre = false): SportSide {
   const base: SportSide =
     kind === 'team'
       ? { name: t.displayName ?? t.name ?? '', short: t.abbreviation ?? t.shortDisplayName ?? '', logo: https(t.logo), color: hex(t.color), teamId: str(t.id) }
-      : { name: a.displayName ?? a.fullName ?? '', short: a.shortName ?? a.displayName ?? '', flag: https(a.flag?.href), teamId: str(a.id ?? c.id) };
+      : { name: a.displayName ?? a.fullName ?? '', short: a.shortName ?? a.displayName ?? '', flag: https(a.flag?.href), headshot: https(a.headshot?.href ?? a.headshot), teamId: str(a.id ?? c.id) };
   return { ...base, score: pre ? undefined : str(c.score), record: str(record), winner: c.winner === true ? true : undefined, sets: kind === 'athlete' && sets.length > 1 && c.score == null ? sets : undefined };
 }
 
@@ -64,7 +64,7 @@ function gameFrom(e: J, comp: J, league: League, name?: string): SportGame | nul
   }
   if (cs.length > 2) {
     g.field = cs
-      .map((c, i) => ({ pos: Number(c.order ?? i + 1), name: c.athlete?.displayName ?? c.team?.displayName ?? '', flag: https(c.athlete?.flag?.href), value: str(c.score) ?? str(c.statistics?.[0]?.displayValue) }))
+      .map((c, i) => ({ pos: Number(c.order ?? i + 1), name: c.athlete?.displayName ?? c.team?.displayName ?? '', flag: https(c.athlete?.flag?.href), headshot: https(c.athlete?.headshot?.href ?? c.athlete?.headshot), value: str(c.score) ?? str(c.statistics?.[0]?.displayValue) }))
       .filter((f) => f.name)
       .sort((a, b) => a.pos - b.pos)
       .slice(0, 40);
@@ -895,8 +895,8 @@ export function normalizeSummary(j: J, league: League): GameDetail {
   if (nets.length) out.info.broadcasts = [...new Set(nets)].slice(0, 4);
   const ls = ordered.slice(0, 2).map((c) => arr(c.linescores).map((l) => str(l.displayValue) ?? '0'));
   if (ls.length === 2 && ls[0]!.length && state !== 'pre') {
-    const n = Math.max(ls[0]!.length, ls[1]!.length);
-    const label = (i: number) => (league.sport === 'soccer' ? (i === 0 ? '1st' : i === 1 ? '2nd' : 'ET') : league.sport === 'baseball' ? String(i + 1) : league.sport === 'hockey' ? (i < 3 ? `P${i + 1}` : 'OT') : i < 4 ? `Q${i + 1}` : 'OT');
+    const n = (league.sport === 'rugby' || league.sport === 'rugby-league') ? Math.min(2, Math.max(ls[0]!.length, ls[1]!.length)) : Math.max(ls[0]!.length, ls[1]!.length); // rugby is two halves; ESPN pads the line score
+    const label = (i: number) => (league.sport === 'soccer' || league.sport === 'rugby' || league.sport === 'rugby-league' ? (i === 0 ? '1st' : i === 1 ? '2nd' : 'ET') : league.sport === 'baseball' ? String(i + 1) : league.sport === 'hockey' ? (i < 3 ? `P${i + 1}` : 'OT') : i < 4 ? `Q${i + 1}` : 'OT');
     out.periods = { labels: [...Array.from({ length: n }, (_, i) => label(i)), 'T'], rows: ordered.slice(0, 2).map((_c, i) => ({ side: sides[i]!, scores: Array.from({ length: n }, (_, k) => ls[i]![k] ?? '–'), total: sides[i]!.score })) };
   }
   // team stats: the two teams' statistics lists matched by name (game stats once played, season averages before)

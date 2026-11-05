@@ -179,7 +179,11 @@ export interface EloTable {
   ratings: { team: string; rating: number; rank: number }[];
 }
 
-export type ExtraQuery = { league: string; id?: string; season?: number };
+export type ExtraQuery = { league: string; id?: string; season?: number; /** /api/sports/open only: which open-data module */ kind?: string };
+/** one finished cricket match from Cricsheet's ball-by-ball files (server/src/open/cricket.ts) */
+export interface CricketInnings { team: string; runs: number; wickets: number; balls: number; overs: string }
+export interface CricketMatch { id: string; date: string; type: string; teams: string[]; venue?: string; event?: string; winner?: string; margin?: string; playerOfMatch?: string; innings: CricketInnings[] }
+export interface OpenAnswer<T> { kind: string; available: boolean; source?: string; credit?: string; stale?: boolean; asOf?: number; data?: T }
 /** the batch 4 endpoints by route name (/api/sports/<kind>): what source.sx(kind, league, id?, season?) answers */
 export interface SportsExtra {
   'player/career': PlayerCareer;
@@ -189,4 +193,6 @@ export interface SportsExtra {
   'team/injuries': TeamInjuries;
   'league/team-stats': LeagueTeamStats;
   ratings: EloTable;
+  /** the open-data modules (kind in the query); the cricket page reads kind=cricket-recent */
+  open: OpenAnswer<CricketMatch[]>;
 }

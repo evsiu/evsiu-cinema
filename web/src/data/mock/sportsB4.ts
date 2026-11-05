@@ -2,6 +2,7 @@
 // statistics. Invented players and numbers, deterministic per id (same rng as sportsHub.ts); the shapes are exactly the BFF's (shared/sports-data.ts).
 import { clockPlan, periodClock } from '../../../../shared/score-track';
 import { leagueById, type BoxGroup, type GameState, type ScoreStep, type ScoreTrack, type TimelineItem } from '../../../../shared/sports';
+import type { CricketMatch, OpenAnswer } from '../../../../shared/sports-data';
 import type { DepthFormation, EloTable, InjuryItem, LeagueTeamStats, PlayerCareer, PlayerGameLog, PlayerSplits, TeamDepth, TeamInjuries, TeamStatGroup } from '../../../../shared/sports-data';
 import { hash, mockPlayerId, rng, teamsFor, teamsPadded } from './sportsHub';
 
@@ -245,4 +246,23 @@ export function mockRatings(leagueId: string): EloTable {
   const pool = teamsFor(leagueId);
   const ratings = pool.map((t) => ({ team: t[0], rating: 1380 + (hash(`elo:${t[1]}`) % 280) })).sort((a, b) => b.rating - a.rating).map((x, i) => ({ ...x, rank: i + 1 }));
   return { league: leagueId, shipped: leagueId === 'nba' || leagueId === 'nfl', use: 'rank', est: true, method: 'Elo rating (K 20, home edge 65), fitted on past results', caveat: 'Rating and rank only: in testing the betting line beat it, so it is not turned into a win percentage.', ratings };
+}
+
+/** a handful of finished matches in the shape Cricsheet's recent zip gives (the demo has no network): fictional teams, no real players */
+export function mockCricket(): OpenAnswer<CricketMatch[]> {
+  const day = (n: number) => new Date(Date.now() - n * 86400_000).toISOString().slice(0, 10);
+  const teams: [string, string][] = [['Harbour Kings', 'Desert Falcons'], ['Northern Lions', 'Coastal Sharks'], ['Valley Tigers', 'Ridge Riders'], ['Capital Chargers', 'Island Eagles'], ['Lakeside Stags', 'Metro Mavericks'], ['Summit Royals', 'Bayside Bulls']];
+  const data: CricketMatch[] = teams.map(([a, b], i) => {
+    const t20 = i % 3 !== 2;
+    const r1 = t20 ? 148 + i * 9 : 262 + i * 6, r2 = r1 + (i % 2 ? 7 : -12);
+    const o1 = t20 ? '20.0' : '50.0', o2 = i % 2 ? (t20 ? '19.2' : '49.1') : (t20 ? '20.0' : '50.0');
+    const balls = (o: string) => { const [x, y] = o.split('.').map(Number); return x! * 6 + (y ?? 0); };
+    const win = r2 > r1 ? b : a;
+    return {
+      id: `m${i}`, date: day(i + 1), type: t20 ? 'T20' : 'ODI', teams: [a, b], venue: ['Harbour Oval', 'Falcon Park', 'North Ground', 'Shark Bay', 'Tiger Park', 'Ridge Stadium'][i], event: t20 ? 'Demo T20 League' : 'Demo One-Day Cup',
+      winner: win, margin: win === b ? `${10 - (i % 4)} wickets` : `${12 + i} runs`, playerOfMatch: ['A. Rahman', 'J. Ferreira', 'M. Okafor', 'T. Lindqvist', 'S. Whitfield', 'D. Osei'][i],
+      innings: [{ team: a, runs: r1, wickets: 6 + (i % 3), balls: balls(o1), overs: o1 }, { team: b, runs: r2, wickets: 4 + (i % 4), balls: balls(o2), overs: o2 }],
+    };
+  });
+  return { kind: 'cricket-recent', available: true, source: 'cricsheet', credit: 'Ball-by-ball cricket data from Cricsheet (ODC-By)', asOf: Date.now(), data };
 }

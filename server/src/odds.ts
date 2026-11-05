@@ -75,7 +75,9 @@ export function parseEspnOdds(j: J, sides: { away: string; home: string }, now: 
   const mv: NonNullable<GameOdds['movement']> = {};
   if (so !== undefined && line !== undefined && so !== line) mv.spread = { open: so, now: line };
   if (to !== undefined && total !== undefined && to !== total) mv.total = { open: to, now: total };
-  if (mv.spread || mv.total) out.movement = mv;
+  const mho = num(pick.moneyline?.home?.open?.odds), mao = num(pick.moneyline?.away?.open?.odds);
+  if (mho !== undefined && mao !== undefined && mlH !== undefined && mlA !== undefined && (mho !== mlH || mao !== mlA)) mv.moneyline = { open: { home: mho, away: mao }, now: { home: mlH, away: mlA } };
+  if (mv.spread || mv.total || mv.moneyline) out.movement = mv;
   return out.spread || out.total || out.moneyline ? out : undefined;
 }
 

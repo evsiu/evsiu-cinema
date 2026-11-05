@@ -7,6 +7,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { Icon } from '../components/Icon';
 import { ParChip, SetBars } from '../components/sportMini';
+import { Cutout, FaceOff, Podium } from '../components/eventCutouts';
 import { ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { channelForBroadcast, leagueById, leagueTheme, type SportGame, type SportSide } from '../../../shared/sports';
@@ -18,6 +19,7 @@ import '../styles/league.css';
 import '../styles/sports4.css';
 import '../styles/sports-v2.css';
 import '../styles/sports-fit.css';
+import '../styles/sports-b5.css';
 import LiveDock from '../components/LiveDock';
 
 const when = (g: SportGame) => new Date(g.start).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -26,7 +28,7 @@ function Corner({ s, red, hide, done }: { s: SportSide; red: boolean; hide: bool
   return (
     <div className={`ev-corner ${red ? 'red' : 'blue'}${!hide && done && s.winner ? ' win' : ''}`}>
       <small>{red ? 'Red corner' : 'Blue corner'}</small>
-      <Badge s={s} size={96} />
+      {s.headshot ? <Cutout s={s} h={300} /> : <Badge s={s} size={96} />}
       <b>{s.name}</b>
       {s.record && <span>{s.record}</span>}
     </div>
@@ -57,6 +59,7 @@ export function EventPage() {
   const tennis = league.sport === 'tennis';
   const bouts = g.bouts ?? [];
   const main = mma ? bouts.find((b) => /main event/i.test(b.name)) ?? bouts[0] : undefined;
+  const feat = tennis ? bouts.find((b) => b.state === 'in' && b.sides) ?? bouts.find((b) => b.state === 'post' && b.sides) ?? bouts.find((b) => b.sides) : undefined;
   const segs = mma ? cardSegments(bouts.filter((b) => b !== main)) : [];
   return (
     <div className="page league-page lm sx2 ev" data-testid="event-page" style={{ ['--la' as string]: theme.a, ['--lb' as string]: theme.b }}>
@@ -92,6 +95,14 @@ export function EventPage() {
             <p className="ev-sub">{main.state === 'post' ? (hide ? 'Final' : main.detail) : main.state === 'in' ? 'Live now' : main.detail}</p>
           </section>
         )}
+        {tennis && feat?.sides && (
+          <section className="ev-main sx-g2" data-testid="event-featured">
+            <small className="s4-kick">{feat.state === 'in' ? 'Live match' : feat.state === 'post' ? 'Latest result' : 'Next match'} · {feat.name}</small>
+            <FaceOff a={feat.sides[0]} b={feat.sides[1]} hide={hide} done={feat.state === 'post'}
+              mid={feat.state === 'pre' ? <b>{feat.detail}</b> : hide ? <b>{feat.state === 'in' ? 'Live' : 'Final'}</b> : <span className="ev-fo-sets">{[0, 1].map((k) => <span key={k}>{(feat.sides![k]!.sets ?? []).join('  ')}</span>)}<small>{feat.state === 'in' ? 'Live now' : 'Final'}</small></span>} />
+          </section>
+        )}
+        {g.field && g.state !== 'pre' && !(hide && started) && (golf || league.sport === 'racing') && <Podium field={g.field} golf={golf} />}
         {g.field && (
           <section className="lg-block" data-testid="event-field">
             <h2 className="lg-h">{golf ? 'Leaderboard' : 'Classification'} <small>{g.field.length} {golf ? 'players' : 'entries'}</small></h2>

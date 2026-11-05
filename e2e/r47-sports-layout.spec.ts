@@ -9,7 +9,10 @@ const GATE_PAGES = ['hub', 'olympics', 'nba-scores', 'nba-standings', 'nba-leade
   // the views the first audit never opened: the hub's Leagues + Watch views, upcoming games (countdown line), a soccer game (charts), the F1 analytics chart
   'hub-home', 'hub-watch', 'hub-leagues', 'game-nba-pre', 'game-nfl', 'game-epl', 'game-epl-pre', 'f1-analytics',
   // batch 4: basketball / football game modules (final and in progress), team depth / injuries / rank strips, player career / log / splits, the playoff picture
-  'game-nba-live', 'game-nfl-live', 'team-nfl', 'team-nfl-depth', 'team-nfl-injuries', 'team-nba-stats', 'player-nfl', 'player-nfl-career', 'player-nba-log', 'player-nba-splits', 'nfl-playoff', 'nba-playoff'];
+  'game-nba-live', 'game-nfl-live', 'team-nfl', 'team-nfl-depth', 'team-nfl-injuries', 'team-nba-stats', 'player-nfl', 'player-nfl-career', 'player-nba-log', 'player-nba-splits', 'nfl-playoff', 'nba-playoff',
+  // batch 13: per-sport game pages in progress, rugby, cricket, team and player pages of every team sport, event cutouts, odds line movement (last: the switches stay on)
+  'game-mlb-live', 'game-nhl-live', 'game-epl-live', 'rugby-scores', 'rugby-standings', 'game-rugby', 'cricket', 'team-mlb', 'player-mlb', 'team-nhl', 'player-nhl', 'team-eng.1', 'player-eng.1', 'team-usa.1', 'player-usa.1', 'team-180659', 'player-180659', 'team-mlb-roster', 'player-mlb-log', 'event-atp', 'event-f1',
+  'game-epl-odds', 'game-nba-pre-odds', 'game-nfl-odds'];
 
 // the default mock keeps a game in progress by the clock; the quiet day (?mockQuiet=1) is the real-shaped off day: nothing live anywhere, no scripted guide event,
 // upcoming games with broadcasts, networks the guide carries ("Watch · ESPN"), teams without a logo. Both are gated on every viewport.

@@ -575,7 +575,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.get<{ Querystring: { league?: string; date?: string } }>(API.sportsScoreboard, async (req) => {
     const l = String(req.query.league ?? '');
     if (!leagueById(l)) throw new HttpError(400, 'Unknown league');
-    return sportsOk(req) ? espn.scoreboard(l, req.query.date).catch(() => { throw new HttpError(502, 'Scores are unavailable right now'); }) : { league: l, date: req.query.date ?? '', games: [] };
+    return sportsOk(req) ? espn.scoreboard(l, req.query.date).then((d) => px(l, d)).catch(() => { throw new HttpError(502, 'Scores are unavailable right now'); }) : { league: l, date: req.query.date ?? '', games: [] };
   });
   app.get<{ Querystring: { league?: string } }>(API.sportsStandings, async (req) => {
     const l = String(req.query.league ?? '');

@@ -21,6 +21,7 @@ import '../styles/sports2.css';
 import '../styles/f1.css';
 import '../styles/sports-v2.css';
 import '../styles/sports-fit.css';
+import '../styles/sports-b5.css';
 import LiveDock from '../components/LiveDock';
 
 const W = 760;

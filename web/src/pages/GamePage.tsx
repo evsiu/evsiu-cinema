@@ -25,10 +25,11 @@ import '../styles/sports-game.css';
 import '../styles/venue.css';
 import { usePageStateOf } from '../nav/restore';
 import '../styles/sports-fit.css';
+import '../styles/sports-b5.css';
 import { Roll } from '../components/Roll';
 import { VenueWeather } from '../components/weather/VenueWeather';
 import LiveDock from '../components/LiveDock';
-import { BBBox, BBZones, FBDrives, FBField, FBLeaders, FBScoring, Later, LeadTracker, QuarterBars } from '../components/b4Lazy';
+import { BBBox, BBZones, FBDrives, FBField, FBLeaders, FBScoring, Later, LeadTracker, LineMovement, MatchRail, QuarterBars } from '../components/b4Lazy';
 
 /**
  * Record a game that has not been played yet: finds the airing in the guide (a programme starting within 45 min of the game whose
@@ -174,7 +175,10 @@ export function GamePage() {
     centre: !hide && g.state !== 'pre',
     // batch 4: the score track (lead tracker), period bars, shot zones, football field / drives / leaders / scoring; every one needs scores shown and a started game
     track: !!data.track && !hide && g.state !== 'pre' && (sport === 'basketball' || sport === 'football'),
-    quarters: !!data.periods && !hide && g.state !== 'pre' && (sport === 'basketball' || sport === 'football'),
+    quarters: !!data.periods && !hide && g.state !== 'pre' && ['basketball', 'football', 'baseball', 'hockey', 'soccer', 'rugby', 'rugby-league'].includes(sport),
+    rail: !hide && g.state !== 'pre' && (sport === 'soccer' || sport === 'rugby' || sport === 'rugby-league') && !!data.timeline?.length,
+    // line movement rides the same gate as the odds strip: profile switch on, adult profile, scores shown (market.odds), and the feed must carry an opening line
+    move: market.odds && !!data.odds?.movement,
     zones: sport === 'basketball' && data.shots?.kind === 'basketball' && !hide && g.state !== 'pre',
     fbField: sport === 'football' && !hide && g.state !== 'pre' && (!!data.ball || (data.drives?.length ?? 0) >= 2),
     fbDrives: sport === 'football' && !hide && g.state !== 'pre' && (data.drives?.length ?? 0) >= 4,
@@ -237,11 +241,13 @@ export function GamePage() {
                 {ov.centre && <SoccerModule d={data} />}
                 {ov.centre && <HockeyModule d={data} />}
                 {ov.matchup && <MatchupPanel d={data} hide={hide} showOdds={market.odds} showProb={market.prob} />}
+                {ov.move && <Later h={10}><LineMovement d={data} /></Later>}
                 {ov.fbField && <Later h={8}><FBField d={data} /></Later>}
                 {ov.fbDrives && <Later h={14}><FBDrives d={data} /></Later>}
                 {ov.wp && <WinProbChart d={data} />}
                 {ov.track && <Later h={26}><LeadTracker d={data} /></Later>}
                 {ov.ls && <Linescore d={data} />}
+                {ov.rail && <Later h={14}><MatchRail d={data} /></Later>}
                 {ov.quarters && <Later h={12}><QuarterBars d={data} /></Later>}
                 {ov.plays && g.state === 'in' && sport !== 'football' && <KeyPlays d={data} kind={sport} onAll={() => setTab('plays')} />}
                 {ov.zones && <Later h={20}><BBZones d={data} /></Later>}

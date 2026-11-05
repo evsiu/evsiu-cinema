@@ -6,7 +6,7 @@
 import { fromAmerican } from './odds-math';
 
 export type SportKind = 'match' | 'field' | 'card';
-export type SportGroup = 'Football' | 'Basketball' | 'Baseball' | 'Hockey' | 'Soccer' | 'Racing' | 'Combat' | 'Golf & Tennis' | 'College';
+export type SportGroup = 'Football' | 'Basketball' | 'Baseball' | 'Hockey' | 'Soccer' | 'Racing' | 'Combat' | 'Golf & Tennis' | 'College' | 'Rugby';
 
 export interface League {
   /** stable id used in URLs: "nba", "eng.1" */
@@ -39,6 +39,10 @@ export const LEAGUES: League[] = [
   L('soccer', 'uefa.champions', 'Champions League', 'UEFA Champions League', 'Soccer'),
   L('soccer', 'uefa.europa', 'Europa League', 'UEFA Europa League', 'Soccer'),
   L('soccer', 'mex.1', 'Liga MX', 'Mexican Liga MX', 'Soccer'),
+  L('rugby', '267979', 'Premiership', 'Gallagher Premiership Rugby', 'Rugby'),
+  L('rugby', '180659', 'Six Nations', 'Six Nations Championship', 'Rugby'),
+  L('rugby', '164205', 'Rugby World Cup', 'Rugby World Cup', 'Rugby'),
+  L('rugby-league', '3', 'NRL', 'National Rugby League', 'Rugby'),
   L('basketball', 'wnba', 'WNBA', "Women's National Basketball Association", 'Basketball'),
   L('football', 'college-football', 'College Football', 'NCAA Football', 'College'),
   L('basketball', 'mens-college-basketball', 'College Hoops', "NCAA Men's Basketball", 'College'),
@@ -72,6 +76,8 @@ export interface SportSide {
   winner?: boolean;
   /** an athlete's country flag */
   flag?: string;
+  /** an athlete's picture (a signed /api/img/portrait URL for adult profiles): the event pages draw it as a large cutout, falling back to the flag */
+  headshot?: string;
   /** set-by-set scores (tennis) */
   sets?: string[];
   /** stable team id for following */
@@ -82,6 +88,8 @@ export interface FieldEntry {
   pos: number;
   name: string;
   flag?: string;
+  /** the driver's / player's picture (signed portrait URL), when the feed has one */
+  headshot?: string;
   /** "−16", "1:31.204", "+4.2 s" */
   value?: string;
 }
@@ -163,6 +171,12 @@ export function standingColumns(sport: string): StandingColumn[] {
       return [
         { key: 'gamesPlayed', label: 'P', title: 'Played' }, { key: 'wins', label: 'W', title: 'Won' }, { key: 'ties', label: 'D', title: 'Drawn' }, { key: 'losses', label: 'L', title: 'Lost' },
         { key: 'pointDifferential', label: 'GD', title: 'Goal difference' }, { key: 'points', label: 'Pts', title: 'Points' },
+      ];
+    case 'rugby':
+    case 'rugby-league':
+      return [
+        { key: 'gamesPlayed', label: 'P', title: 'Played' }, { key: 'gamesWon', label: 'W', title: 'Won' }, { key: 'gamesDrawn', label: 'D', title: 'Drawn' }, { key: 'gamesLost', label: 'L', title: 'Lost' },
+        { key: 'pointsDifference', label: 'PD', title: 'Points difference' }, { key: 'points', label: 'Pts', title: 'Table points' },
       ];
     case 'hockey':
       return [{ key: 'gamesPlayed', label: 'GP', title: 'Games played' }, { key: 'wins', label: 'W', title: 'Wins' }, { key: 'losses', label: 'L', title: 'Losses' }, { key: 'otLosses', label: 'OTL', title: 'Overtime losses' }, { key: 'points', label: 'Pts', title: 'Points' }, { key: 'streak', label: 'Strk', title: 'Streak' }];
@@ -323,7 +337,7 @@ export interface TeamPage {
 export interface RosterPlayer { id: string; name: string; jersey?: string; pos?: string; headshot?: string; age?: number; height?: string; weight?: string; group?: string; /** "Injured Reserve", "Day-To-Day" … when the feed lists one */ status?: string }
 
 /** teams per league, to turn a rank ("5th") into a position on the scale; a league missing here just shows the rank chip */
-export const LEAGUE_TEAMS: Record<string, number> = { nfl: 32, nba: 30, wnba: 13, mlb: 30, nhl: 32, 'eng.1': 20, 'usa.1': 30, 'esp.1': 20, 'ger.1': 18, 'ita.1': 20, 'fra.1': 18 };
+export const LEAGUE_TEAMS: Record<string, number> = { nfl: 32, nba: 30, wnba: 13, mlb: 30, nhl: 32, 'eng.1': 20, 'usa.1': 30, 'esp.1': 20, 'ger.1': 18, 'ita.1': 20, 'fra.1': 18, '267979': 10, '180659': 6, '3': 17 };
 /** "Tied-22nd" / "5th" → 22 / 5 */
 export function rankNumber(rank?: string): number | undefined {
   const m = /(\d+)/.exec(rank ?? '');
@@ -432,6 +446,10 @@ const THEME: Record<string, LeagueTheme> = {
   pga: { a: '#0d5c2e', b: '#b7d84b', tagline: 'PGA Tour' },
   atp: { a: '#1a5a2c', b: '#c9e265', tagline: 'ATP Tour' },
   wta: { a: '#5b2a86', b: '#c9e265', tagline: 'WTA Tour' },
+  '267979': { a: '#0a2a5e', b: '#e30613', tagline: 'Premiership Rugby' },
+  '180659': { a: '#0c3b2e', b: '#e8c547', tagline: 'The Six Nations' },
+  '164205': { a: '#1a1f5c', b: '#c9a227', tagline: 'Rugby World Cup' },
+  '3': { a: '#00493a', b: '#f4b400', tagline: 'National Rugby League' },
   olympics: { a: '#0081c8', b: '#f4c300', tagline: 'Five rings, one world' },
 };
 export const leagueTheme = (id: string): LeagueTheme => THEME[id] ?? { a: '#26324a', b: '#4aa3ff', tagline: '' };
@@ -507,6 +525,7 @@ export const GROUP_WORDS: Record<SportGroup, string[]> = {
   Combat: ['ufc', 'mma', 'boxing', 'wwe', 'fight', 'wrestling', 'bellator'],
   'Golf & Tennis': ['golf', 'pga', 'tennis', 'atp', 'wta', 'wimbledon', 'us open'],
   College: ['ncaa', 'college', 'big ten', 'sec network', 'acc network', 'espnu', 'march madness'],
+  Rugby: ['rugby', 'six nations', 'premiership rugby', 'nrl', 'super rugby', 'rugby world cup'],
 };
 export const groupMention = (g: SportGroup): RegExp => wordRe(GROUP_WORDS[g]);
 

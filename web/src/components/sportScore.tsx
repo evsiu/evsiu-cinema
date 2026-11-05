@@ -5,6 +5,8 @@
 // HTML labels over plain SVG shapes (no SVG text), so the text floors hold on every viewport; Chromium 85 safe; no animation beyond a transform.
 import { useMemo, useState } from 'react';
 import { Focusable } from '../nav/spatial';
+import { periodNoun } from '../../../shared/sports-b5';
+import { leagueById } from '../../../shared/sports';
 import { clockLabel, leadStats, marginPath, quarterRows, scoringRuns, trackEnd } from '../../../shared/score-track';
 import type { GameDetail, SportSide } from '../../../shared/sports';
 import { Badge } from '../pages/sportsHub';
@@ -129,9 +131,11 @@ export function QuarterBars({ d }: { d: GameDetail }) {
   if (rows.length < 2) return null;
   const max = Math.max(1, ...rows.map((r) => Math.max(r.away, r.home)));
   const wonA = rows.filter((r) => r.margin > 0).length, wonH = rows.filter((r) => r.margin < 0).length;
-  const word = (l: string) => (/^(Q|H|OT)/.test(l) ? l : `Period ${l}`);
+  const sport = leagueById(d.league)?.sport ?? '';
+  const noun = periodNoun(sport);
+  const word = (l: string) => (sport === 'baseball' ? `Inning ${l}` : sport === 'soccer' || sport === 'rugby' || sport === 'rugby-league' ? (l === 'ET' ? 'Extra time' : `${l} half`) : /^(Q|H|OT)/.test(l) ? l : `Period ${l}`);
   return (
-    <Mod title="Period by period" sub={`${away.short} won ${wonA}, ${home.short} won ${wonH}`} id="mod-quarters" label={`Points by period: ${rows.map((r) => `${r.label} ${away.short} ${r.away}, ${home.short} ${r.home}`).join('; ')}`}>
+    <Mod title={noun.title} sub={`${away.short} won ${wonA}, ${home.short} won ${wonH}`} id="mod-quarters" label={`Points by period: ${rows.map((r) => `${r.label} ${away.short} ${r.away}, ${home.short} ${r.home}`).join('; ')}`}>
       <div className="b4-qb-head"><span><Badge s={away} size={24} />{away.short}</span><span>{home.short}<Badge s={home} size={24} /></span></div>
       <ol className="b4-qb">
         {rows.map((r) => (
