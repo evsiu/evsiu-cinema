@@ -156,3 +156,13 @@ export function quarterRows(periods: NonNullable<GameDetail['periods']>): Quarte
   });
   return out;
 }
+
+/** the period number and the clock string ("8:12") of an elapsed time: the inverse of elapsedAt */
+export function periodClock(track: Pick<ScoreTrack, 'per' | 'n' | 'ot'>, e: number): { p: number; clock: string } {
+  const reg = track.per * track.n;
+  let p: number, left: number;
+  if (e < reg) { p = Math.floor(e / track.per) + 1; left = track.per - (e - (p - 1) * track.per); }
+  else { const k = Math.floor((e - reg) / track.ot); p = track.n + k + 1; left = track.ot - (e - reg - k * track.ot); }
+  const l = Math.max(0, Math.round(left));
+  return { p, clock: `${Math.floor(l / 60)}:${String(l % 60).padStart(2, '0')}` };
+}

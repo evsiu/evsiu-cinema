@@ -13,6 +13,7 @@ import type { IndexEntry } from '../../../../shared/search/local-index';
 import type { MediaCaps } from '../../../../shared/quality/caps';
 import type { AdInfo } from '../../../../shared/types';
 import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, Standings, LeagueLeaders } from '../../../../shared/sports';
+import type { EloTable, LeagueTeamStats, PlayerCareer, PlayerGameLog, PlayerSplits, TeamDepth, TeamInjuries } from '../../../../shared/sports-data';
 import type {
   AdminProfile, TrailerRef, PreviewStatus, AuditEntry, CreatedInvite, Invite, InvitePublic, Lane, LedgerExportFile, NewProfileInput, ProfileLimits, ProfilePatch, ProtectedTitleView, JanitorStatus, JanitorRunView, BreakSpanView, BreakSummaryView, RecordingsData, RedeemInput, RemoteCommand,
   RemoteDevice, SeriesTimer, ServicePage, Timer, TwoFactorSetup, TwoFactorStatus, WarmInfo, WatchTogether,
@@ -362,6 +363,27 @@ export class LiveSource implements CinemaSource {
   }
   getPlayerPage(league: string, id: string): Promise<PlayerPage> {
     return this.call(API.sportsPlayer, { query: { league, id } });
+  }
+  getPlayerCareer(league: string, id: string): Promise<PlayerCareer> {
+    return this.call(API.sportsPlayerCareer, { query: { league, id } });
+  }
+  getPlayerSplits(league: string, id: string): Promise<PlayerSplits> {
+    return this.call(API.sportsPlayerSplits, { query: { league, id } });
+  }
+  getPlayerGameLog(league: string, id: string, season?: number): Promise<PlayerGameLog> {
+    return this.call(API.sportsPlayerGameLog, { query: { league, id, ...(season ? { season: String(season) } : {}) } });
+  }
+  getTeamDepth(league: string, id: string): Promise<TeamDepth> {
+    return this.call(API.sportsTeamDepth, { query: { league, id } });
+  }
+  getTeamInjuries(league: string, id: string): Promise<TeamInjuries> {
+    return this.call(API.sportsTeamInjuries, { query: { league, id } });
+  }
+  getLeagueTeamStats(league: string): Promise<LeagueTeamStats> {
+    return this.call(API.sportsLeagueTeamStats, { query: { league } });
+  }
+  getSportsRatings(league: string): Promise<EloTable> {
+    return this.call(API.sportsRatings, { query: { league } });
   }
   getAds(): Promise<AdInfo[]> {
     return this.call(API.ads);

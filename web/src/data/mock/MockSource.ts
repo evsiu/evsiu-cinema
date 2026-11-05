@@ -9,8 +9,10 @@ import vttEs from '../../assets/media/reel.es.vtt?url';
 import supEn from '../../assets/media/reel.en.sup?url';
 import assEn from '../../assets/media/reel.en.ass?url';
 import { allowedForProfile, applyFilters, isOnNas } from '../../../../shared/filters';
+import { mockLeagueTeamStats, mockPlayerCareer, mockPlayerGameLog, mockPlayerSplits, mockRatings, mockTeamDepth, mockTeamInjuries } from './sportsB4';
 import { mockF1Season, mockLeaders, mockPlayerPage, mockTeamPage, mockGameDetail, mockScoreboard, mockSportsNews, mockStandings } from './sportsHub';
 import type { AdInfo } from '../../../../shared/types';
+import type { EloTable, LeagueTeamStats, PlayerCareer, PlayerGameLog, PlayerSplits, TeamDepth, TeamInjuries } from '../../../../shared/sports-data';
 import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, Standings, LeagueLeaders } from '../../../../shared/sports';
 import { GENRES, genreById } from '../../../../shared/genres';
 import { resumeDecision } from '../../../../shared/resume';
@@ -641,6 +643,38 @@ export class MockSource implements CinemaSource {
   async getPlayerPage(league: string, id: string): Promise<PlayerPage> {
     await this.lat();
     return mockPlayerPage(league, id);
+  }
+  // batch 4: the extra ESPN-backed sports data; a kids profile gets nothing (the BFF answers 403)
+  private noKidsSports(): void {
+    if (this.profile?.isKids) throw new CodedError('Not available on this profile', undefined, 403);
+  }
+  async getPlayerCareer(league: string, id: string): Promise<PlayerCareer> {
+    await this.lat(); this.noKidsSports();
+    return mockPlayerCareer(league, id);
+  }
+  async getPlayerSplits(league: string, id: string): Promise<PlayerSplits> {
+    await this.lat(); this.noKidsSports();
+    return mockPlayerSplits(league, id);
+  }
+  async getPlayerGameLog(league: string, id: string, season?: number): Promise<PlayerGameLog> {
+    await this.lat(); this.noKidsSports();
+    return mockPlayerGameLog(league, id, season);
+  }
+  async getTeamDepth(league: string, id: string): Promise<TeamDepth> {
+    await this.lat(); this.noKidsSports();
+    return mockTeamDepth(league, id);
+  }
+  async getTeamInjuries(league: string, id: string): Promise<TeamInjuries> {
+    await this.lat(); this.noKidsSports();
+    return mockTeamInjuries(league, id);
+  }
+  async getLeagueTeamStats(league: string): Promise<LeagueTeamStats> {
+    await this.lat(); this.noKidsSports();
+    return mockLeagueTeamStats(league);
+  }
+  async getSportsRatings(league: string): Promise<EloTable> {
+    await this.lat(); this.noKidsSports();
+    return mockRatings(league);
   }
   async getAds(): Promise<AdInfo[]> {
     return [{ id: 'demo', name: 'Demo ad', url: '/media/demo-ad.webm' }];

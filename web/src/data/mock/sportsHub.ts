@@ -1,20 +1,21 @@
 // Demo data for the Sports hub: deterministic per league + day, every sport family (team match, ranked field, fight card,
 // tennis draw), live / final / upcoming by the clock. Invented clubs and athletes; badges are drawn from the team colour.
 import { fromMoneylines } from '../../../../shared/odds';
+import { mockBasketBox, mockFootballBox, mockScoringPlays, mockTeamInjuries, mockTeamStatGroups, mockTrack } from './sportsB4';
 import { mockQuiet } from './quiet';
 import { leagueById, rankingColumns, rankingKind, type RankingKind, type League, leaderDefs, type PlayerPage, type RosterPlayer, standingColumns, type LeagueLeaders, type FieldEntry, type GameState, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type TeamPage } from '../../../../shared/sports';
 
-const hash = (s: string) => {
+export const hash = (s: string) => {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
   return h >>> 0;
 };
-const rng = (seed: string) => {
+export const rng = (seed: string) => {
   let a = hash(seed);
   return () => ((a = (Math.imul(a ^ (a >>> 15), 2246822507) + 0x9e3779b9) >>> 0) / 4294967296);
 };
 
-type T = [name: string, abbr: string, color: string];
+export type T = [name: string, abbr: string, color: string];
 const GENERIC: T[] = [
   ['Harbor City', 'HAR', '1d6fa5'], ['Summit Peaks', 'SUM', '7a3fb0'], ['Ironworks', 'IRN', '8a8f98'], ['Cedar Falls', 'CED', '2f8f4e'], ['Redwood Rangers', 'RWD', 'b3392f'], ['Lakeshore Gulls', 'LAK', '2a9fb8'],
   ['Prairie Hawks', 'PRH', 'c98a1a'], ['Granite State', 'GRN', '4b5563'], ['Copper Canyon', 'COP', 'b8602a'], ['Bayview Pilots', 'BAY', '1f4e8c'], ['Northgate', 'NTG', '23704f'], ['Riverside Kings', 'RIV', 'a1275a'],
@@ -27,7 +28,7 @@ const POOLS: Record<string, T[]> = {
   nhl: [['Boston Bruisers', 'BBR', 'fcb514'], ['Colorado Avalanche', 'COL', '6f263d'], ['Dallas Stars', 'DAL', '006847'], ['Edmonton Forge', 'EDM', 'fc4c02'], ['Montreal Voyageurs', 'MTL', 'af1e2d'], ['New Jersey Pines', 'NJP', 'ce1126'], ['Toronto Maples', 'TML', '00205b'], ['Vegas Aces', 'VGA', 'b4975a']],
   'eng.1': [['Arsenal Gunners', 'ARS', 'ef0107'], ['Chelsea Blues', 'CHE', '034694'], ['Liverpool Reds', 'LIV', 'c8102e'], ['Manchester Sky', 'MCI', '6cabdd'], ['Newcastle Magpies', 'NEW', '241f20'], ['Spurs', 'TOT', '132257'], ['Villa', 'AVL', '670e36'], ['Brighton Seagulls', 'BHA', '0057b8']],
 };
-const teamsFor = (league: string): T[] => POOLS[league] ?? POOLS[league === 'usa.1' || league.endsWith('.1') ? 'eng.1' : ''] ?? GENERIC;
+export const teamsFor = (league: string): T[] => POOLS[league] ?? POOLS[league === 'usa.1' || league.endsWith('.1') ? 'eng.1' : ''] ?? GENERIC;
 /** a crest picture as an inline SVG for most clubs; every third has no logo URL at all (the feed does not always have one), so the badge fallback is exercised too */
 const crest = (t: T) => (hash(t[1]) % 3 === 0 ? undefined : `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><circle cx="20" cy="20" r="19" fill="#${t[2]}"/><path d="M8 24l12-14 12 14z" fill="#fff" opacity=".85"/></svg>`)}`);
 const side = (t: T, score?: number, record?: string, winner?: boolean): SportSide => ({ name: t[0], short: t[1], color: t[2], teamId: t[1], logo: crest(t), score: score == null ? undefined : String(score), record, winner });
@@ -72,7 +73,9 @@ export function mockScoreboard(leagueId: string, date: string | undefined, now =
       const start = quiet && stateAt(start0, (DUR[l.sport] ?? 2.5) * 3600_000, now) === 'in' ? Math.round((now + (1.5 + i * 0.5) * 3600_000) / 900_000) * 900_000 : start0;
       const st = d < today ? 'post' : d > today ? 'pre' : stateAt(start, (DUR[l.sport] ?? 2.5) * 3600_000, now);
       const hi = l.sport === 'basketball' ? 112 : l.sport === 'football' ? 27 : l.sport === 'baseball' ? 6 : l.sport === 'hockey' ? 4 : 3;
-      const sa = Math.round(r() * hi), sh = Math.round(r() * hi);
+      // basketball and football finish in real-looking ranges (a 7-point NBA final looked wrong beside the new score-track modules)
+      const pts = () => (l.sport === 'basketball' ? 84 + Math.round(r() * 40) : l.sport === 'football' ? 6 + Math.round(r() * 34) : Math.round(r() * hi));
+      const sa = pts(), sh = pts();
       const rec = () => `${Math.floor(r() * 9)}-${Math.floor(r() * 9)}`;
       games.push({
         id: `${l.id}-${d}-${i}`, name: `${a[0]} at ${h[0]}`, start: new Date(start).toISOString(), state: st, detail: clockDetail(l.sport, st, start, now, r), venue: `${h[0].split(' ')[0]} Arena`, broadcast: ['ESPN', 'ABC', 'TNT', 'NBC', 'Peacock'][i % 5],
@@ -134,10 +137,10 @@ export function mockStandings(leagueId: string): Standings {
       const vals: Record<string, string> = { wins: String(w), losses: String(lo), ties: String(tie), gamesPlayed: String(w + lo + tie), winPercent: (w / Math.max(1, w + lo)).toFixed(3).replace(/^0/, ''), gamesBehind: i === 0 ? '–' : String(((recs[0]!.w - w + lo - recs[0]!.lo) / 2).toFixed(1).replace(/\.0$/, '')), streak: `${r() > 0.5 ? 'W' : 'L'}${1 + Math.floor(r() * 4)}`, pointDifferential: `${i < 3 ? '+' : '-'}${Math.floor(r() * 30)}`, points: String(w * 3 + tie), otLosses: String(Math.floor(r() * 3)), pts: String(w * 25 + tie * 3) };
       const note = l.sport === 'soccer' ? (i < 2 ? { label: 'Champions League', color: '81d6ac' } : i === 2 ? { label: 'Europa League', color: '4a9fe0' } : i >= ts.length - 1 ? { label: 'Relegation', color: 'ff7f7f' } : undefined) : undefined;
       const l10 = l.sport === 'soccer' || l.sport === 'football' ? undefined : `${Math.min(10, w)}-${Math.max(0, 10 - Math.min(10, w))}`;
-      return { rank: i + 1, teamId: t[1], team: side(t), values: Object.fromEntries(columns.map((c) => [c.key, vals[c.key] ?? '–'])), ...(note ? { note } : {}), ...(l10 ? { l10 } : {}) };
+      return { rank: i + 1, ...(l.sport === 'football' || l.sport === 'basketball' ? { seed: i + 1 } : {}), teamId: t[1], team: side(t), values: Object.fromEntries(columns.map((c) => [c.key, vals[c.key] ?? '–'])), ...(note ? { note } : {}), ...(l10 ? { l10 } : {}) };
     });
   };
-  const groups = l.sport === 'soccer' ? [{ name: l.short, rows: mk(pool) }] : [{ name: 'East', rows: mk(pool.slice(0, half)) }, { name: 'West', rows: mk(pool.slice(half)) }];
+  const groups = l.sport === 'soccer' ? [{ name: l.short, rows: mk(pool) }] : [{ name: l.sport === 'football' ? 'AFC' : 'East', rows: mk(pool.slice(0, half)) }, { name: l.sport === 'football' ? 'NFC' : 'West', rows: mk(pool.slice(half)) }];
   return { league: l.id, columns, groups };
 }
 
@@ -166,7 +169,7 @@ export function mockLeaders(leagueId: string): LeagueLeaders {
 // ---------- game page demo ----------
 import type { F1Season, GameDetail, LeaderPair, StatPair, TimelineItem } from '../../../../shared/sports';
 
-const NAMES = ['J. Okafor', 'M. Lind', 'T. Halvorsen', 'D. Ferrante', 'K. Moreau', 'A. Tanaka', 'R. Castellan', 'P. Novak', 'E. Duarte', 'S. Whitfield', 'B. Brandt', 'C. Alvarez'];
+export const NAMES = ['J. Okafor', 'M. Lind', 'T. Halvorsen', 'D. Ferrante', 'K. Moreau', 'A. Tanaka', 'R. Castellan', 'P. Novak', 'E. Duarte', 'S. Whitfield', 'B. Brandt', 'C. Alvarez'];
 
 export function mockGameDetail(leagueId: string, id: string, now = Date.now()): GameDetail {
   const l = leagueById(leagueId) ?? leagueById('nba')!;
@@ -213,7 +216,12 @@ export function mockGameDetail(leagueId: string, id: string, now = Date.now()): 
   const perf = (i: number, line: string): LeaderPair['away'] => ({ athleteId: mockPlayerId(NAMES[(i * 3 + hash(id)) % NAMES.length]!), name: NAMES[(i * 3 + hash(id)) % NAMES.length]!, pos: ['G', 'F', 'QB', 'WR', 'C', 'P'][i % 6], line });
   detail.leaders = (l.sport === 'basketball' ? ['Points', 'Rebounds', 'Assists'] : l.sport === 'football' ? ['Passing yards', 'Rushing yards', 'Receiving yards'] : l.sport === 'soccer' ? ['Goals', 'Shots', 'Saves'] : l.sport === 'hockey' ? ['Goals', 'Assists', 'Saves'] : ['Hits', 'Home runs', 'Strikeouts']).map((label, i) => ({ label, away: perf(i, `${10 + Math.floor(r() * 25)} ${label.toLowerCase()}`), home: perf(i + 5, `${10 + Math.floor(r() * 25)} ${label.toLowerCase()}`) }));
   if (game.state !== 'pre') {
-    detail.boxscore = sides.map((s, k) => ({ team: s, groups: [{ label: l.sport === 'basketball' ? 'Players' : 'Skaters', columns: ['MIN', 'PTS', 'REB', 'AST'], rows: NAMES.slice(k * 5, k * 5 + 5).map((nm) => ({ athleteId: mockPlayerId(nm), name: nm, pos: 'F', values: [String(18 + Math.floor(r() * 18)), String(Math.floor(r() * 28)), String(Math.floor(r() * 12)), String(Math.floor(r() * 9))] })), totals: ['240', s.score ?? '0', '44', '24'] }] }));
+    detail.boxscore = l.sport === 'basketball' ? sides.map((s, k) => ({ team: s, groups: [mockBasketBox(s.short, total[k]!, r)] }))
+      : l.sport === 'football' ? sides.map((s) => ({ team: s, groups: mockFootballBox(s.short, r) }))
+      : sides.map((s, k) => ({ team: s, groups: [{ label: 'Skaters', columns: ['MIN', 'PTS', 'REB', 'AST'], rows: NAMES.slice(k * 5, k * 5 + 5).map((nm) => ({ athleteId: mockPlayerId(nm), name: nm, pos: 'F', values: [String(18 + Math.floor(r() * 18)), String(Math.floor(r() * 28)), String(Math.floor(r() * 12)), String(Math.floor(r() * 9))] })), totals: ['240', s.score ?? '0', '44', '24'] }] }));
+    // basketball / football: every scoring change on one clock (the lead tracker), and the scoring plays that go with it
+    const track = l.sport === 'basketball' || l.sport === 'football' ? mockTrack(l.id, [total[0]!, total[1]!], r, game.state, game.detail) : undefined;
+    if (track) detail.track = track;
     let p = 0.5;
     detail.winProb = Array.from({ length: 80 }, () => (p = Math.max(0.03, Math.min(0.97, p + (r() - 0.5) * 0.12))));
     if (game.state === 'post') detail.winProb[79] = total[1]! >= total[0]! ? 1 : 0;
@@ -226,6 +234,7 @@ export function mockGameDetail(leagueId: string, id: string, now = Date.now()): 
       if (home) h += pts; else a += pts;
       tl.push({ id: `e${i}`, clock: l.sport === 'soccer' ? `${5 + i * 6}'` : `${11 - (i % 12)}:${String(10 + i * 3).padStart(2, '0')}`, period: String(1 + Math.floor((i / evs) * n)), text: `${NAMES[i % NAMES.length]} ${l.sport === 'soccer' ? 'scores' : l.sport === 'basketball' ? `makes ${pts}-pt shot` : 'scores'}`, side: home ? 'home' : 'away', score: `${a}–${h}`, scoring: true, kind: l.sport === 'soccer' ? 'goal' : undefined });
     }
+    if (track) tl.splice(0, tl.length, ...mockScoringPlays(track, sides[0].short, sides[1].short, l.id, r));
     detail.timeline = tl;
     // demo extras for the redesigned page (generated, like the rest of the mock): scoring markers on the win-probability line, every play, the live situation
     detail.winProbMarks = tl.map((t, i) => { const idx = Math.min(79, Math.round(((i + 1) / (tl.length + 1)) * 79)); return { at: idx / 79, wp: detail.winProb![idx]!, side: t.side, text: t.text, clock: t.clock, period: t.period, score: t.score }; });
@@ -233,14 +242,28 @@ export function mockGameDetail(leagueId: string, id: string, now = Date.now()): 
     detail.allPlays = tl.flatMap((t, i) => [{ id: `f${i}a`, clock: t.clock, period: t.period, text: `${NAMES[(i + 3) % NAMES.length]} ${filler[i % filler.length]!.toLowerCase()}`, side: t.side === 'home' ? 'away' as const : 'home' as const, scoring: false }, { id: `f${i}b`, clock: t.clock, period: t.period, text: `${NAMES[(i + 5) % NAMES.length]} ${filler[(i + 2) % filler.length]!.toLowerCase()}`, scoring: false }, t]);
     if (game.state === 'in') detail.live = { lastPlay: detail.allPlays[detail.allPlays.length - 1], situation: l.sport === 'baseball' ? ['1-2 count, 1 out', 'Runners on 1st, 3rd'] : l.sport === 'football' ? ['2nd & 7 at SEA 31'] : undefined };
     // demo shot locations (generated, in the same coordinate system as ESPN's)
-    if (l.sport === 'hockey' || l.sport === 'basketball') {
-      const hockey = l.sport === 'hockey';
-      detail.shots = { kind: hockey ? 'hockey' : 'basketball', points: Array.from({ length: 44 }, (_, i) => {
+    if (l.sport === 'hockey') {
+      detail.shots = { kind: 'hockey', points: Array.from({ length: 44 }, (_, i) => {
         const side = i % 2 ? 'home' as const : 'away' as const;
         const made = r() > 0.78;
-        const x = hockey ? (side === 'away' ? 1 : -1) * (55 + r() * 40) : 5 + r() * 40;
-        const y = hockey ? (r() - 0.5) * 60 : r() * 26;
-        return { id: `s${i}`, x, y, side, made, result: hockey ? (made ? 'goal' as const : r() > 0.5 ? 'save' as const : 'miss' as const) : made ? 'make' as const : 'miss' as const, value: hockey ? undefined : y > 18 ? 3 : 2, text: 'Shot', period: String(1 + (i % 3)), clock: '5:00' };
+        const x = (side === 'away' ? 1 : -1) * (55 + r() * 40);
+        const y = (r() - 0.5) * 60;
+        return { id: `s${i}`, x, y, side, made, result: made ? 'goal' as const : r() > 0.5 ? 'save' as const : 'miss' as const, text: 'Shot', period: String(1 + (i % 3)), clock: '5:00' };
+      }) };
+    }
+    if (l.sport === 'basketball') {
+      // located shots across every zone (at the rim, paint, mid-range, corner three, above the break), in the feed's feet: x across 0..50, y up from the baseline
+      detail.shots = { kind: 'basketball', points: Array.from({ length: 84 }, (_, i) => {
+        const side = i % 2 ? 'home' as const : 'away' as const;
+        const z = r();
+        let x: number, y: number, value: number, p: number;
+        if (z < 0.3) { x = 25 + (r() - 0.5) * 7; y = 3 + r() * 4; value = 2; p = 0.64; }
+        else if (z < 0.42) { x = 25 + (r() - 0.5) * 14; y = 9 + r() * 9; value = 2; p = 0.42; }
+        else if (z < 0.58) { const a = r() * Math.PI; const d = 10 + r() * 11; x = 25 + Math.cos(a) * d; y = 5.25 + Math.sin(a) * d; value = 2; p = 0.4; }
+        else if (z < 0.68) { x = r() > 0.5 ? 1.5 + r() * 1.5 : 47 + r() * 1.5; y = 1 + r() * 12; value = 3; p = 0.39; }
+        else { const a = (0.18 + r() * 0.64) * Math.PI; const d = 24.5 + r() * 3; x = 25 + Math.cos(a) * d; y = 5.25 + Math.sin(a) * d; value = 3; p = 0.35; }
+        const made = r() < p;
+        return { id: `s${i}`, x: Math.max(0.5, Math.min(49.5, x)), y: Math.max(0.5, y), side, made, result: made ? 'make' as const : 'miss' as const, value, text: 'Shot', period: String(1 + (i % 4)), clock: '5:00' };
       }) };
     }
     // demo situation / drive / shot-position data for the per-sport centrepieces (generated, same shapes as the normaliser's)
@@ -301,7 +324,12 @@ export function mockTeamPage(leagueId: string, id: string, now = Date.now()): Te
   }
   const roster: RosterPlayer[] = Array.from({ length: 12 }, (_, i) => ({ id: mockPlayerId(NAMES[i % NAMES.length]!), name: NAMES[i % NAMES.length]!.replace(/^(\w)\./, (_m, c: string) => `${c}.`), jersey: String(3 + i * 4), pos: ['G', 'F', 'C'][i % 3], ...(i % 5 === 4 ? {} : { headshot: '/silhouette.png' }), ...(i === 6 ? { status: 'Day-To-Day' } : {}), age: 20 + ((i * 3) % 14), height: `6' ${(i * 5) % 11}"`, weight: `${190 + i * 6} lbs` }));
   const teamStats = [['Points', '112.4', '5th'], ['Rebounds', '44.1', '12th'], ['Assists', '26.8', '3rd'], ['Steals', '7.9', '9th'], ['Blocks', '5.2', '14th'], ['FG%', '47.6', '4th']].map(([label, value, rank]) => ({ label: label!, value: value!, rank }));
-  return { league: l.id, id: me[1], name: me[0], short: me[1], color: me[2], alt: pool[(pool.indexOf(me) + 7) % pool.length]![2], venue: `${me[0].split(' ')[0]} Arena`, record: `${w + 20}-${lo + 14}`, standing: '3rd in the division', games, roster, coach: 'A. Whitfield', teamStats };
+  const doneGames = games.filter((g) => g.state === 'post');
+  const results = {
+    items: doneGames.map((g) => { const m = g.sides!.find((x) => x.short === me[1])!; const o = g.sides!.find((x) => x !== m)!; const margin = Number(m.score) - Number(o.score); return { id: g.id, date: g.start, opp: o.short, home: g.sides![1] === m, result: (margin > 0 ? 'W' : margin < 0 ? 'L' : 'D') as 'W' | 'L' | 'D', score: `${m.score}-${o.score}`, margin }; }),
+    streak: { kind: 'W' as const, n: 2 },
+  };
+  return { league: l.id, id: me[1], name: me[0], short: me[1], color: me[2], alt: pool[(pool.indexOf(me) + 7) % pool.length]![2], venue: `${me[0].split(' ')[0]} Arena`, record: `${w + 20}-${lo + 14}`, standing: '3rd in the division', games, roster, coach: 'A. Whitfield', teamStats, teamStatsAll: mockTeamStatGroups(l.id, me[1]), teamStatsSource: 'core' as const, injuries: mockTeamInjuries(l.id, me[1], now).items, results };
 }
 
 // ---------- player page demo ----------
