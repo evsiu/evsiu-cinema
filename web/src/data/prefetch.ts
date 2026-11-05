@@ -38,8 +38,10 @@ export function dwellPrefetch(source: CinemaSource, kind: TitleKind, id: string,
   clearTimeout(timer);
   timer = setTimeout(() => {
     warmChunk('/title/');
-    void getTitleCached(source, kind, id).catch(() => {});
-    prefetchTitleArt(peekTitle(kind, id)); // batch 9: its backdrop too, at the width the title page will ask for
+    // batch 9: its backdrop too, at the width the title page will ask for (from the card's summary at once; an episode card has none: from the detail)
+    const peek = peekTitle(kind, id);
+    prefetchTitleArt(peek);
+    getTitleCached(source, kind, id).then((d) => (peek ? undefined : prefetchTitleArt(d)), () => {});
     source.hintPlay?.(id, episodeId);
   }, ms);
 }
