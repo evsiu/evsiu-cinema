@@ -89,8 +89,8 @@ export interface JanitorDeps {
   seerr: SeerrClient | null;
   /** every profile's ledger rows */
   ledgerRows: () => LedgerRow[];
-  /** the ledger's own keep list (ProgressService.keepSet = shared/ledger keepEntries): in-progress rows and the queued-next episode, a second guard beside protect.keepSet */
-  keepEntries?: () => KeepEntry[];
+  /** the ledger's own keep list (ProgressService.keepSet = shared/ledger keepEntries): in-progress rows and the queued-next episode, a second guard beside protect.keepSet; asked for the janitor's own idle window (a title idle longer than that leaves, as policy says) */
+  keepEntries?: (sinceDays: number, now: number) => KeepEntry[];
   /** pull Jellyfin's Played / positions of every profile into the ledger; throws when Jellyfin can't be read */
   syncJellyfin?: () => Promise<void>;
   /**
@@ -241,7 +241,7 @@ export class Janitor {
   private ledgerKeeps(t: { kind: 'movie' | 'episode' | 'series'; tmdbId?: number; tvdbId?: number; season?: number; episodes?: number[] }): KeepEntry | { reason: string } | undefined {
     if (!this.d.keepEntries) return undefined;
     try {
-      return keepEntriesHold(this.d.keepEntries(), t);
+      return keepEntriesHold(this.d.keepEntries(this.cfg.idleDays, this.clock()), t);
     } catch {
       return { reason: 'keep list unreadable' };
     }

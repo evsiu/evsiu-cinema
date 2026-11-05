@@ -153,11 +153,11 @@ export class ProgressService {
   }
 
   /** what retention must keep, per profile: everything in progress and the episode queued after a finished one */
-  keepSet(sinceDays = 120): ReturnType<typeof keepEntries> {
+  keepSet(sinceDays = 120, now = this.now()): ReturnType<typeof keepEntries> {
     const rows = this.ledger.all();
     const profiles = [...new Set(rows.map((r) => r.profile))];
-    const next = profiles.flatMap((p) => this.nextUpRows(p, sinceDays));
-    return keepEntries(rows.filter((r) => r.updatedAt >= this.now() - sinceDays * 86_400_000), next);
+    const next = profiles.flatMap((p) => this.nextUpRows(p, sinceDays, now));
+    return keepEntries(rows.filter((r) => r.updatedAt >= now - sinceDays * 86_400_000), next);
   }
 
   /** explicit watched / unwatched from the app */
@@ -289,8 +289,8 @@ export class ProgressService {
    * Where the profile is in each series, from the most recently played episode of each (shared/ledger.ts showPlace), newest play first.
    * `resume`: that episode is part-way; `again`: just started; `next`: finished, the episode after it is the candidate.
    */
-  showPlaces(profile: string, sinceDays = 120): ShowPlace[] {
-    const rows = this.ledger.list(profile, { since: this.now() - sinceDays * 86_400_000, limit: 5000 }).filter((r) => r.kind === 'episode');
+  showPlaces(profile: string, sinceDays = 120, now = this.now()): ShowPlace[] {
+    const rows = this.ledger.list(profile, { since: now - sinceDays * 86_400_000, limit: 5000 }).filter((r) => r.kind === 'episode');
     const bySeries = new Map<string, LedgerRow[]>();
     for (const r of rows) bySeries.set(titleKeyOf(r.key), [...(bySeries.get(titleKeyOf(r.key)) ?? []), r]);
     const out: ShowPlace[] = [];
@@ -315,9 +315,9 @@ export class ProgressService {
   }
 
   /** series whose most recent play was finished (or just started): the episode after it (or the same one, `again`); in-progress shows are not here */
-  nextUpRows(profile: string, sinceDays = 120): { last: LedgerRow; season: number; episode: number; at: number }[] {
+  nextUpRows(profile: string, sinceDays = 120, now = this.now()): { last: LedgerRow; season: number; episode: number; at: number }[] {
     const out: { last: LedgerRow; season: number; episode: number; at: number }[] = [];
-    for (const p of this.showPlaces(profile, sinceDays)) {
+    for (const p of this.showPlaces(profile, sinceDays, now)) {
       if (p.kind === 'next') out.push({ last: p.row, season: p.season, episode: p.episode, at: p.at });
       else if (p.kind === 'again') out.push({ last: p.row, season: p.row.season!, episode: p.row.episode!, at: p.at });
     }

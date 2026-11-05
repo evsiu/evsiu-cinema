@@ -925,7 +925,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       instances: arrs,
       seerr: cat.seerr,
       ledgerRows: () => cat.state.ledger.all(),
-      keepEntries: () => cat.progress.keepSet(),
+      keepEntries: (sinceDays, now) => cat.progress.keepSet(sinceDays, now),
       // Played / positions from Jellyfin's own apps (Swiftfin, Infuse, TV apps) count too: imported for every profile
       syncJellyfin: cfg.jellyfinApiKey
         ? async () => {
