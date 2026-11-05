@@ -1006,10 +1006,14 @@ export function TilePreviewLayer() {
   const r = art.getBoundingClientRect();
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const w = Math.min(vw - 32, Math.max(r.width * 1.9, Math.min(560, vw * 0.3)));
+  // on a TV the panel (and its text) stays inside the safe zone (5 % sides, 5 % top / bottom); elsewhere 16 px from the edge
+  const tvSafe = document.documentElement.classList.contains('layout-tv');
+  const mx = tvSafe ? Math.round(vw * 0.05) : 16;
+  const my = tvSafe ? Math.round(vh * 0.05) : 16;
+  const w = Math.min(vw - 2 * mx, Math.max(r.width * 1.9, Math.min(560, vw * 0.3)));
   const h = (w * 9) / 16 + 92;
-  const left = Math.max(16, Math.min(vw - w - 16, r.left + r.width / 2 - w / 2));
-  const top = Math.max(16, Math.min(vh - h - 16, r.top + r.height / 2 - h / 2));
+  const left = Math.max(mx, Math.min(vw - w - mx, r.left + r.width / 2 - w / 2));
+  const top = Math.max(my, Math.min(vh - h - my, r.top + r.height / 2 - h / 2));
   // grows out of the card: starts at the card's scale and position, settles at 1 (compositor-only)
   const s0 = Math.min(1, r.width / w);
   const origin = `${r.left + r.width / 2 - left}px ${r.top + r.height / 2 - top}px`;

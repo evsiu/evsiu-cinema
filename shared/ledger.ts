@@ -60,6 +60,8 @@ export interface LedgerEvent {
   itemId?: string;
   source: LedgerSource;
   hide?: boolean;
+  /** where the credits start (the player's Outro / credits marker): reaching it counts as finished */
+  creditsAtSec?: number;
 }
 
 export const movieKey = (tmdb: number): string => `movie:tmdb:${tmdb}`;
@@ -95,8 +97,16 @@ export const titleKeyOf = (key: string): string => key.replace(/:s\d+e\d+$/, '')
 
 /** Same thresholds as Jellyfin's defaults (shared/resume.ts): < 5 % = not started, > 90 % = finished. */
 const LEDGER_RESUME = { minPct: 0.05, maxPct: 0.9, minDurationSec: 300 };
+/** the finish threshold is configurable (server env RESUME_FINISH_PCT, 0.5 .. 1): where "in progress" ends and "finished" begins when no credits marker is known */
+export function configureResume(o: Partial<typeof LEDGER_RESUME>): void {
+  if (o.maxPct !== undefined && o.maxPct >= 0.5 && o.maxPct <= 1) LEDGER_RESUME.maxPct = o.maxPct;
+  if (o.minPct !== undefined && o.minPct >= 0 && o.minPct < 0.5) LEDGER_RESUME.minPct = o.minPct;
+  if (o.minDurationSec !== undefined && o.minDurationSec >= 0) LEDGER_RESUME.minDurationSec = o.minDurationSec;
+}
 
-function finished(positionSec: number, durationSec: number | undefined, rules = LEDGER_RESUME): boolean {
+function finished(positionSec: number, durationSec: number | undefined, rules = LEDGER_RESUME, creditsAtSec?: number): boolean {
+  // the credits marker, when the player knows it, is the truth: at or after it the episode / film is over
+  if (creditsAtSec && creditsAtSec > 0 && durationSec && creditsAtSec < durationSec && positionSec >= creditsAtSec && positionSec / durationSec > 0.5) return true;
   return !!durationSec && durationSec >= rules.minDurationSec && positionSec / durationSec > rules.maxPct;
 }
 
@@ -124,7 +134,7 @@ export function mergeProgress(prev: LedgerRow | undefined, profile: string, ev: 
     if (ev.positionSec > 0) row.hidden = false;
   }
   // 3. finishing marks played and resets the position
-  const done = ev.played === true || (ev.positionSec !== undefined && newer && finished(ev.positionSec, row.durationSec, rules));
+  const done = ev.played === true || (ev.positionSec !== undefined && newer && finished(ev.positionSec, row.durationSec, rules, ev.creditsAtSec));
   if (done) {
     if (!row.played || (row.playedAt ?? 0) < ev.at) row.playedAt = ev.at;
     row.played = true;
@@ -202,4 +212,26 @@ export function needsWriteBack(r: LedgerRow, jf: { positionSec?: number; played?
   if (!jf) return true;
   if (!!jf.played !== r.played) return true;
   return Math.abs((jf.positionSec ?? 0) - r.positionSec) > 5;
+}
+
+/** one title the retention janitor must not remove for this profile */
+export interface KeepEntry { profile: string; key: string; titleKey: string; kind: LedgerKind; tmdb?: number; tvdb?: number; season?: number; episode?: number; reason: 'in-progress' | 'up-next' }
+
+/**
+ * What must stay available (or be re-fetchable) per profile: every episode / film in progress (in the resume window, not hidden)
+ * and the episode queued after the last finished one of a series that has nothing in progress. Pure: the server supplies the rows and
+ * the "next" rows (ProgressService.nextUpRows); library maintenance reads this and never removes these.
+ */
+export function keepEntries(rows: LedgerRow[], next: { last: LedgerRow; season: number; episode: number }[], rules = LEDGER_RESUME): KeepEntry[] {
+  const out: KeepEntry[] = [];
+  for (const r of rows) if (resumable(r, rules)) out.push({ profile: r.profile, key: r.key, titleKey: titleKeyOf(r.key), kind: r.kind, tmdb: r.tmdb, tvdb: r.tvdb, season: r.season, episode: r.episode, reason: 'in-progress' });
+  for (const n of next) out.push({ profile: n.last.profile, key: `${titleKeyOf(n.last.key)}:s${n.season}e${n.episode}`, titleKey: titleKeyOf(n.last.key), kind: 'episode', tmdb: n.last.tmdb, tvdb: n.last.tvdb, season: n.season, episode: n.episode, reason: 'up-next' });
+  return out;
+}
+
+/** a report that arrives late (queued while offline, or after the app was killed) never moves the position backwards in time and never zeroes it */
+export function acceptReport(prev: Pick<LedgerRow, 'updatedAt' | 'positionSec'> | undefined, positionSec: number, at: number, hasPlayedBefore: boolean): boolean {
+  if (positionSec < 1 && !hasPlayedBefore) return false; // a player that has not started yet reports 0: that is not "back to the start"
+  if (prev && at <= prev.updatedAt) return false;         // an older (or duplicate) report: the stored one is newer
+  return true;
 }

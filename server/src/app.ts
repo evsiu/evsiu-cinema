@@ -1,4 +1,5 @@
 // Fastify BFF: serves the built SPA and /api/*. Secrets (Jellyfin API key, Seerr API key, user tokens) never leave here.
+import { configureResume } from '../../shared/ledger';
 import { registerBrandRoutes, registerCollectionRoutes } from './collections';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -827,6 +828,13 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     return { ok: true };
   });
 
+  // retention reads this: what must not be removed (an episode in progress, the episode queued after the last finished one), per profile
+  app.get(API.keep, async (req) => {
+    const s = session(req);
+    if (!s.profile.isAdmin) throw new HttpError(403, 'Admin only', undefined, 'forbidden');
+    return { keep: catalog.progress.keepSet() };
+  });
+
   app.post<{ Body: FaultBody }>(API.fault, { bodyLimit: 4 * 1024 }, async (req) => {
     const body = typeof req.body === 'string' ? (() => { try { return JSON.parse(req.body as string) as FaultBody; } catch { return {} as FaultBody; } })() : req.body;
     return catalog.playFault(session(req), body ?? ({} as FaultBody));
@@ -834,6 +842,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
 
   // avatars are fun default icons drawn from shared/avatar-icons.ts (no pictures to fetch); the Jellyfin user image is rendered from the same glyph
   // round 5: ledger, hints, Live TV, profiles & invites, keep-while-watching, audit, 2FA
+  { const f = Number(process.env.RESUME_FINISH_PCT); if (f) configureResume({ maxPct: f > 1 ? f / 100 : f }); } // where a title counts as finished when no credits marker is known (default 90 %)
   const secret = loadSecret(cfg.cacheDir);
   const r5 = registerRound5(app, cfg, catalog, {
     session: (req) => session(req),

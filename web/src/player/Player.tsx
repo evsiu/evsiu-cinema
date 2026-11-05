@@ -1306,8 +1306,12 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       stopped.current = session;
       report('stop');
     };
+    // the app is hidden (Home button, another app, screen off): the position is saved NOW, not at the next 10 s tick that may never come
+    const hide = () => { if (document.visibilityState === 'hidden' && started.current && stopped.current !== session) report('progress'); };
+    document.addEventListener('visibilitychange', hide);
     window.addEventListener('pagehide', stop);
     return () => {
+      document.removeEventListener('visibilitychange', hide);
       window.removeEventListener('pagehide', stop);
       stop();
     };

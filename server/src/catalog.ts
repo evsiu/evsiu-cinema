@@ -9,6 +9,7 @@ import { extraVideos, personFacts, titleFacts } from '../../shared/facts';
 import { SwrCache, TTL } from '../../shared/swr';
 import { resolveNext } from '../../shared/next-episode';
 import { decideNext, epRef } from '../../shared/up-next-rules';
+import { resumeStart } from '../../shared/resume';
 import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../shared/prewarm';
 import { audioLabel, codecLabel, rangeLabel, resLabel } from '../../shared/quality/path';
 import { ThroughputEstimator } from '../../shared/quality/smartstart';
@@ -1617,7 +1618,7 @@ export class LiveCatalog {
     // the ledger check (and its write-back) runs in parallel with PlaybackInfo; Jellyfin only uses the start position
     // for transcodes, so a direct play never waits for it (a transcode whose start moved is re-asked below)
     const ledgerP = meta ? this.progress.beforePlay(s.userId, s.token, meta, item).catch(() => undefined) : Promise.resolve(undefined);
-    const jfStart = item.UserData?.PlaybackPositionTicks ? item.UserData.PlaybackPositionTicks / 10_000_000 : 0;
+    const jfStart = item.UserData?.PlaybackPositionTicks ? resumeStart(item.UserData.PlaybackPositionTicks / 10_000_000) : 0;
     let startSec = o.download ? 0 : o.startSec ?? jfStart;
     const caps = resolveCaps(o.caps, o.clientClass);
     // the lane picked the item; if that item merges several versions, pick the version by library root (and never an
@@ -2950,7 +2951,15 @@ export class LiveCatalog {
   }
 
   async report(s: Session, b: ReportBody): Promise<void> {
-    this.progress.report(s.userId, b.playSessionId, b.positionSec, b.event);
+    const held = this.progress.report(s.userId, b.playSessionId, b.positionSec, b.event, { at: b.at, creditsAtSec: b.creditsAtSec });
+    if (!held && b.itemId && !this.previewPlays.has(b.playSessionId) && (b.queued || b.event !== 'start')) {
+      // no live play session (the server restarted, or the report was held on the device and arrives late): the item says what it is
+      try {
+        const it = await this.jf.itemCached(s.token, s.userId, b.itemId);
+        const meta = it && (it.Type === BaseItemKind.Movie || it.Type === BaseItemKind.Episode) ? await this.metaForItem(s, it) : null;
+        if (meta) this.progress.reportLate(s.userId, meta, b.itemId, b.positionSec, b.at, { creditsAtSec: b.creditsAtSec, durationSec: b.durationSec });
+      } catch { /* the position is best effort: Jellyfin still gets the report below */ }
+    }
     if (this.proven && !this.previewPlays.has(b.playSessionId)) void this.proven.report(b.playSessionId, b.positionSec, b.event).catch(() => undefined);
     if (b.event === 'pause') this.jf.invalidateUser(s.userId);
     const plays = this.activeStreams.get(s.userId);

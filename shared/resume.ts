@@ -96,3 +96,9 @@ export function playCta(i: { progress?: number; played?: boolean; runtimeSec?: n
   if (resumable && pct >= JELLYFIN_RESUME_DEFAULTS.minResumePct) return { kind: 'resume', fraction: p, label: 'Resume', left: runtimeSec ? remainingLabel(p * runtimeSec, runtimeSec) : '' };
   return { kind: 'play', fraction: 0, label: 'Play', left: '' };
 }
+
+/** Where playback starts for a saved position: a few seconds earlier, so the sentence being spoken when it stopped is heard again (no rewind near the very start). */
+export const RESUME_REWIND_SEC = 4;
+export function resumeStart(positionSec: number, rewindSec = RESUME_REWIND_SEC): number {
+  return positionSec > rewindSec * 4 ? Math.max(0, positionSec - rewindSec) : positionSec;
+}
