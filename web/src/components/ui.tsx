@@ -1,4 +1,5 @@
 import { Icon } from './Icon';
+import { MetaLoader } from '../fx/MetaLoader';
 import { createPortal } from 'react-dom';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -71,65 +72,10 @@ export function ProgressBar({ value, className = '' }: { value: number; classNam
   );
 }
 
-// Indeterminate loader: a flat wheel of twelve gradient dots that turns while each dot flaps open and shut, the opening rippling round the ring; one
-// period for both, so it loops seamlessly.
-// Written straight to the SVG per frame (no React re-render); a still wheel when the device asks for reduced motion.
-const N = 12;
-const RING = Array.from({ length: N }, (_, i) => [Math.sin((i / N) * Math.PI * 2) * 30, -Math.cos((i / N) * Math.PI * 2) * 30] as const);
-const TURN_S = 3.6; // one lap of the ring = one full open-and-close of every dot
-const TAU = Math.PI * 2;
-
-export function GlassLoader({ size = 48, label = 'Loading' }: { size?: number; label?: string }) {
-  const g = useRef<SVGGElement>(null);
-  useEffect(() => {
-    const root = g.current;
-    if (!root) return;
-    const dots = Array.from(root.children) as SVGGElement[];
-    const still = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let raf = 0;
-    const t0 = performance.now();
-    const draw = (now: number) => {
-      // The ring turns once per TURN_S, and every dot opens and closes (a lit face waxing and waning, like a flap) once per
-      // TURN_S with a phase of exactly i / N of a cycle, so the opening ripples round the ring. Everything has the same period,
-      // so lap after lap is the same picture — no seam where it starts over.
-      const cyc = still ? 0 : (((now - t0) / 1000 / TURN_S) % 1 + 1) % 1;
-      const c = Math.cos(cyc * TAU), s = Math.sin(cyc * TAU);
-      for (let i = 0; i < N; i++) {
-        const x = RING[i]![0] * c - RING[i]![1] * s;
-        const y = RING[i]![0] * s + RING[i]![1] * c;
-        const lit = Math.cos((cyc * 2 - i / N) * TAU); // two flaps per lap, travelling round
-        const el = dots[i]!;
-        el.setAttribute('transform', `translate(${x.toFixed(2)} ${y.toFixed(2)})`);
-        const body = el.children[1] as SVGEllipseElement;
-        body.setAttribute('rx', Math.abs(lit * 3.8).toFixed(2));
-        body.setAttribute('class', lit >= 0 ? 'gl-lit' : 'gl-dark');
-      }
-      if (!still) raf = requestAnimationFrame(draw);
-    };
-    raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
-  }, []);
-  return (
-    <span className="glass-loader" role="status" aria-label={label} style={{ ['--gl' as string]: `${size}px` }}>
-      <svg viewBox="-42 -42 84 84" width={size * 1.5} height={size * 1.5} aria-hidden="true">
-        <defs>
-          <linearGradient id="gl-orb" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#5b49e0" />
-            <stop offset=".55" stopColor="#4a86f5" />
-            <stop offset="1" stopColor="#ecd2ff" />
-          </linearGradient>
-        </defs>
-        <g ref={g}>
-          {Array.from({ length: N }, (_, i) => (
-            <g key={i}>
-              <circle r="3.8" className="gl-base" />
-              <ellipse ry="3.8" rx="3.8" className="gl-lit" />
-            </g>
-          ))}
-        </g>
-      </svg>
-    </span>
-  );
+/** The site's loader. Was a frosted square holding a ring of flaps; now the metaball loader (fx/MetaLoader): no square, visible on any art,
+ *  GPU shader / small canvas / plain ring by device. `progress` (0..1) and `art` (same-origin image URL) are optional. */
+export function GlassLoader({ size = 48, label = 'Loading', progress, art }: { size?: number; label?: string; progress?: number; art?: string }) {
+  return <MetaLoader size={Math.round(size * 1.25)} label={label} progress={progress} art={art} />;
 }
 
 export function Spinner({ label = 'Loading', overlay = false }: { label?: string; /** batch 9: drawn over the page instead of in its flow, so the page that replaces it does not push anything (route-level Suspense) */ overlay?: boolean }) {

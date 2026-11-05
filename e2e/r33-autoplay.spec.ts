@@ -78,7 +78,7 @@ test('autoplay next episode starts by itself (no loader left, no press needed); 
   await page.evaluate(() => { const v = (window as any).__evsiuPlayer.video; v.currentTime = v.duration - 2; });
   await expect(page).toHaveURL(/episode=s-lowtide-s1e3/, { timeout: 40_000 });
   await expect.poll(() => page.evaluate(() => { const v = (window as any).__evsiuPlayer?.video; return v ? !v.paused && v.currentTime > 0.5 : false; }), { timeout: 30_000 }).toBe(true);
-  await expect(page.locator('.vp-loading, .player-center .glass-loader')).toHaveCount(0);
+  await expect(page.locator('.vp-loading, .player-center .meta-loader')).toHaveCount(0);
   await expect(page.getByTestId('vp-playpause')).toHaveAttribute('aria-label', 'Pause');
   // Previous episode
   await page.mouse.move(500, 500);
