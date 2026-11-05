@@ -119,6 +119,8 @@ export interface Scoreboard {
 export interface StandingColumn { key: string; label: string; title: string }
 export interface StandingRow {
   rank: number;
+  /** the playoff seed ESPN lists (basketball, football), when it lists one */
+  seed?: number;
   team: SportSide;
   values: Record<string, string>;
   teamId?: string;
@@ -180,7 +182,8 @@ export const teamKey = (league: string, teamId?: string): string | undefined => 
 export interface Performer { athleteId?: string; name: string; short?: string; headshot?: string; pos?: string; line: string }
 export interface LeaderPair { label: string; away?: Performer; home?: Performer }
 export interface StatPair { label: string; away: string; home: string; awayN: number; homeN: number }
-export interface BoxGroup { label: string; columns: string[]; rows: { athleteId?: string; name: string; pos?: string; headshot?: string; values: string[] }[]; totals?: string[] }
+export interface BoxRow { athleteId?: string; name: string; pos?: string; headshot?: string; values: string[]; /** basketball: in the starting five (the feed's `starter` flag) */ starter?: boolean; /** basketball: did not play, with the feed's reason ("COACH'S DECISION") */ dnp?: string }
+export interface BoxGroup { label: string; /** the feed's own group name ("passing", "rushing", "defensive"), when it gives one */ key?: string; columns: string[]; rows: BoxRow[]; totals?: string[] }
 export interface TimelineItem { id: string; clock: string; period?: string; text: string; side?: 'away' | 'home'; score?: string; scoring: boolean; kind?: string }
 /** one shot with a measured location (ESPN play coordinates). hockey: x -100..100 along the rink, y -42.5..42.5; basketball: x 0..50 across, y 0..47 up from the baseline (basket at 25,0), feet. */
 export interface ShotPoint { id: string; x: number; y: number; side: 'away' | 'home'; /** goal / basket */ made: boolean; /** hockey: shot on goal / missed / blocked */ result?: 'goal' | 'save' | 'miss' | 'block' | 'make' | 'hr' | 'hit' | 'out'; value?: number; player?: string; text: string; period?: string; clock?: string }
@@ -209,6 +212,11 @@ export interface Drive { id: string; side: 'away' | 'home'; period?: number; sta
 /** one soccer shot ESPN located on the pitch (commentary plays with fieldPositionX/Y, 0..100). x runs towards the goal the team attacks, y across the pitch. */
 export interface SoccerShot { id: string; x: number; y: number; side: 'away' | 'home'; result: 'goal' | 'on' | 'off' | 'block'; /** whole minutes played, stoppage added to its half */ minute: number; clock: string; player?: string }
 
+/** one scoring change: elapsed game seconds (regulation periods first, then overtime), the running score after it and the period it fell in */
+export interface ScoreStep { e: number; a: number; h: number; p: number }
+/** `per` = seconds in one regulation period, `n` = regulation periods (4 quarters, or 2 halves), `ot` = seconds in one overtime */
+export interface ScoreTrack { per: number; n: number; ot: number; steps: ScoreStep[] }
+
 export interface GameDetail {
   league: string;
   game: SportGame;
@@ -235,6 +243,8 @@ export interface GameDetail {
   ball?: BallSpot;
   /** football: every drive of the game so far, oldest first */
   drives?: Drive[];
+  /** basketball / football: every scoring change of the game on one clock (elapsed seconds), for the lead tracker; from the play-by-play, exact arithmetic */
+  track?: ScoreTrack;
   /** soccer: the shots ESPN gave a pitch location */
   soccerShots?: SoccerShot[];
   info: { venue?: string; attendance?: string; weather?: string; officials?: string[]; broadcast?: string; /** every network the feed lists, national ones first */ broadcasts?: string[] };
