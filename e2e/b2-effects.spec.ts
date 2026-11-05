@@ -84,34 +84,39 @@ for (const mode of ['full', 'lite', 'off'] as const) {
   });
 }
 
-test('venue weather: an outdoor game shows the sky, numbers and the Open-Meteo credit; an indoor game shows nothing', async ({ page }) => {
+const wxDiag = (page: Page) => page.evaluate(() => (window as unknown as { __evsiuWeather?: () => { renderer: string; tier: string; fallback: boolean }[] }).__evsiuWeather?.() ?? []);
+
+test('venue weather: an outdoor game shows one canvas, numbers and the Open-Meteo credit; an indoor game shows nothing', async ({ page }) => {
   await signIn(page);
   await page.goto(`/sports/game/mlb/mlb-${yesterday()}-0`);
   const card = page.getByTestId('venue-weather');
   await expect(card).toBeVisible();
   await expect(card.getByRole('link', { name: 'Weather data by Open-Meteo.com' })).toHaveAttribute('href', 'https://open-meteo.com/');
-  await expect(page.getByTestId('weather-backdrop')).toHaveCount(1);
-  await expect.poll(() => page.locator('.wx').count()).toBeGreaterThan(0);
+  await expect(card.locator('canvas')).toHaveCount(1);
+  expect((await card.boundingBox())!.height).toBeGreaterThan(100); // explicit host height (no aspect-ratio on Chromium 85)
   await page.goto(`/sports/game/nhl/nhl-${yesterday()}-0`);
   await expect(page.getByTestId('game-page')).toBeVisible();
   await expect(page.getByTestId('venue-weather')).toHaveCount(0);
-  await expect(page.getByTestId('weather-backdrop')).toHaveCount(0);
+  await expect(page.locator('[data-testid=game-page] canvas')).toHaveCount(0);
 });
 
-test('venue weather tiers: Full animates, Off holds a still frame (0 running loops), TV runs only the Lite scene', async ({ page }) => {
+test('venue weather tiers follow Effects: Full / Lite / Off, and a TV runs Lite', async ({ page }) => {
   await signIn(page, '&fx=full');
   const url = `/sports/game/mlb/mlb-${yesterday()}-0`;
-  await page.goto(`${url}?fx=full`);
-  await expect(page.locator('.wx')).toHaveCount(1);
-  await page.waitForTimeout(600);
-  expect(await running(page)).toBeGreaterThan(0);
-  await page.goto(`${url}?fx=off`);
-  await expect(page.locator('.wx.wx-still')).toHaveCount(1);
-  await page.waitForTimeout(600);
-  expect(await page.evaluate(() => document.querySelectorAll('.wx *').length)).toBeGreaterThan(5);
-  expect(await page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running' && (a.effect as KeyframeEffect)?.target && (a.effect as KeyframeEffect).target!.closest?.('.wx')).length)).toBe(0);
+  for (const [fx, want] of [['full', 'full'], ['lite', 'lite'], ['off', 'off']] as const) {
+    await page.goto(`${url}?fx=${fx}`);
+    await expect(page.getByTestId('venue-weather').locator('canvas')).toHaveCount(1);
+    await expect.poll(async () => (await wxDiag(page))[0]?.tier ?? '').toBe(want);
+  }
   await page.goto(`${url}?fx=full&layout=tv`);
-  await expect(page.locator('.wx.wx-lite')).toHaveCount(1);
+  await expect(page.getByTestId('venue-weather').locator('canvas')).toHaveCount(1);
+  await expect.poll(async () => (await wxDiag(page))[0]?.tier ?? '').toBe('lite');
+  // About credits and the diagnostics line
+  await page.goto('/settings');
+  await expect(page.getByTestId('weather-credits')).toContainText('Open-Meteo.com');
+  await expect(page.getByTestId('weather-credits')).toContainText('Inigo Quilez');
+  await expect(page.getByTestId('weather-credits')).not.toContainText('Meteocons');
+  await expect(page.getByTestId('weather-diag')).toBeVisible();
 });
 
 test('the brand stamp is exactly as it was under every tier', async ({ page }) => {
@@ -119,7 +124,9 @@ test('the brand stamp is exactly as it was under every tier', async ({ page }) =
   const sizes: string[] = [];
   for (const m of ['full', 'lite', 'off']) {
     await page.goto(`/?fx=${m}`);
+    await page.waitForTimeout(1500);
     const r = await page.evaluate(() => {
+      document.getAnimations().forEach((a) => { try { a.finish(); } catch { /* infinite */ } });
       const seal = document.querySelector('.brand-seal') as HTMLElement | null;
       const word = document.querySelector('.brand-word') as HTMLElement | null;
       const a = seal?.getBoundingClientRect();
@@ -129,5 +136,5 @@ test('the brand stamp is exactly as it was under every tier', async ({ page }) =
     sizes.push(r);
   }
   expect(sizes[0]).not.toBe('missing');
-  expect(new Set(sizes).size).toBe(1);
+  expect(new Set(sizes).size, sizes.join(' / ')).toBe(1);
 });

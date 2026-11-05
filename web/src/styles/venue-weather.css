@@ -4,7 +4,7 @@
 .vw-text { position: relative; z-index: 1; display: grid; gap: .15rem; padding: 1rem 1.3rem; color: #fff; text-shadow: 0 1px 6px rgba(0,0,0,.45); }
 .vw-label { font-size: 1.6rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; }
 .vw-line { font-size: 1.05rem; opacity: .92; font-variant-numeric: tabular-nums; }
-.vw-credit { font-size: .85rem; color: rgba(255,255,255,.85); text-decoration: underline; text-underline-offset: 2px; margin-top: .35rem; }
+.vw-credit { display: inline-flex; align-items: center; min-height: 44px; font-size: 1.05rem; color: rgba(255,255,255,.85); text-decoration: underline; text-underline-offset: 2px; }
 html.layout-tv .vw { height: 13rem; }
 html.layout-tv .vw-label { font-size: 2.4rem; }
 html.layout-tv .vw-line, html.layout-tv .vw-credit { font-size: 1.375rem; }
