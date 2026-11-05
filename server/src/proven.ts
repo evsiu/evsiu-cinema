@@ -28,6 +28,8 @@ export interface ProvenConfig {
   reverifyTickMs: number;
   rewatchPerProfile: number;
   rewatchMs: number;
+  /** a file fault on a file imported less than this long ago is judged at once (prober / decode), not after 2 sessions; 0 = off */
+  fastReplaceAgeMs: number;
 }
 
 export function provenConfigFromEnv(env: NodeJS.ProcessEnv = process.env): ProvenConfig {
@@ -46,6 +48,7 @@ export function provenConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Prove
     reverifyTickMs: Math.max(1, envNumber(env.PROVEN_REVERIFY_TICK_MIN, 20)) * 60_000,
     rewatchPerProfile: Math.max(0, Math.floor(envNumber(env.PROVEN_REWATCH_PER_PROFILE, 6))),
     rewatchMs: envNumber(env.PROVEN_REWATCH_DAYS, 60) * 86_400_000,
+    fastReplaceAgeMs: Math.max(0, envNumber(env.PROVEN_FAST_REPLACE_MIN, 30)) * 60_000,
   };
 }
 
@@ -208,7 +211,7 @@ export class ProvenStore {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private now: () => number;
   private kv: ProvenKv;
-  counters = { recorded: 0, playedOk: 0, verifyPass: 0, fileFaults: 0, slowFaults: 0, neutralFaults: 0, invalidated: 0, demoted: 0, demoteDry: 0, unconfirmed: 0, reverified: 0, reverifyBad: 0 };
+  counters = { recorded: 0, playedOk: 0, verifyPass: 0, fileFaults: 0, slowFaults: 0, neutralFaults: 0, invalidated: 0, demoted: 0, demoteDry: 0, unconfirmed: 0, reverified: 0, reverifyBad: 0, fastReplace: 0 };
 
   constructor(readonly cfg: ProvenConfig, private d: ProvenDeps) {
     this.now = d.now ?? Date.now;
@@ -529,7 +532,13 @@ export class ProvenStore {
     }
     this.put(rec);
     const sessions = new Set(rec.faults.filter((x) => x.cls === 'file').map((x) => x.sid));
-    if (sessions.size >= this.cfg.faultSessions && rec.status !== 'demoted') void this.evaluate(file, `${sessions.size} fresh play sessions hit file faults`, 'fault').catch((e) => this.d.log?.('proven: evaluate failed', { error: String(e) }));
+    // first-fault fast replace: a file that was imported minutes ago and already faults is judged NOW (the NNTP prober and the decode check
+    // still have to confirm it; an unconfirmed fault changes nothing), instead of waiting for a second person to hit it
+    const fresh = this.cfg.fastReplaceAgeMs > 0 && t - file.importedAt < this.cfg.fastReplaceAgeMs && sessions.size < this.cfg.faultSessions;
+    if (fresh && rec.status !== 'demoted') {
+      this.counters.fastReplace++;
+      void this.evaluate(file, 'first fault on a file imported minutes ago', 'fault').catch((e) => this.d.log?.('proven: evaluate failed', { error: String(e) }));
+    } else if (sessions.size >= this.cfg.faultSessions && rec.status !== 'demoted') void this.evaluate(file, `${sessions.size} fresh play sessions hit file faults`, 'fault').catch((e) => this.d.log?.('proven: evaluate failed', { error: String(e) }));
     return cls;
   }
 

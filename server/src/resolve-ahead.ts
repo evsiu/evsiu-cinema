@@ -1,0 +1,194 @@
+// Resolve-ahead (pipeline phase 2, item 5). The slowest part of a first play is often finding a release that is really on the provider.
+// This does that work BEFORE the person presses Play, for the title they opened or focused, the next episode, continue-watching and My list:
+//
+//   search (hedged per-indexer, by ID) -> pre-grab NNTP triage -> remember the verified release(s) in memory
+//
+// and NOTHING else: no grab, no Sonarr / Radarr / Seerr write, nothing stored on disk but the triage verdicts (health of a release, no
+// download URL). Pressing Play then asks `take(key)` and grabs the already-verified release at once (release-prefilter.ts `resolveKey`).
+//
+// Guard rails: RESOLVE_AHEAD=off|dry|on (default on), the indexer budget's own `resolve` consumer (priority 3, capped at 15 % of the shared
+// daily total, keeps a reserve), a per-profile rate limit, a per-item cooldown, at most 2 resolves in flight, kids only for titles they
+// may request, an audit event per resolve. Everything fails open: no Prowlarr / no triage = nothing happens and Play works as before.
+import { hedgeConfigFromEnv, type HedgedSearch, type HedgeQuery, type Hit } from './hedged-search';
+import type { ReleaseTriage, TriageCandidate } from './release-triage';
+import { triageSig } from './release-triage';
+
+export type ResolveReason = 'title-open' | 'play-focus' | 'next-episode' | 'continue-watching' | 'my-list';
+export const RESOLVE_REASONS: readonly ResolveReason[] = ['title-open', 'play-focus', 'next-episode', 'continue-watching', 'my-list'];
+
+export interface ResolveConfig {
+  mode: 'off' | 'dry' | 'on';
+  perProfilePerMin: number;
+  perProfilePerHour: number;
+  /** a resolution is reused this long; a failed one (nothing healthy) is not retried for failCooldownMs */
+  freshMs: number;
+  failCooldownMs: number;
+  maxInflight: number;
+  /** candidates kept per item */
+  keep: number;
+}
+
+export function resolveConfigFromEnv(env: NodeJS.ProcessEnv = process.env): ResolveConfig {
+  const n = (v: string | undefined, d: number) => (v !== undefined && v !== '' && Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : d);
+  const m = (env.RESOLVE_AHEAD ?? 'on').toLowerCase();
+  return {
+    mode: m === 'off' || m === 'false' || m === '0' ? 'off' : m === 'dry' ? 'dry' : 'on',
+    perProfilePerMin: n(env.RESOLVE_PER_PROFILE_MIN, 6),
+    perProfilePerHour: n(env.RESOLVE_PER_PROFILE_HOUR, 60),
+    freshMs: n(env.RESOLVE_FRESH_MIN, 20) * 60_000,
+    failCooldownMs: n(env.RESOLVE_FAIL_COOLDOWN_MIN, 10) * 60_000,
+    maxInflight: n(env.RESOLVE_MAX_INFLIGHT, 2),
+    keep: n(env.RESOLVE_KEEP, 4),
+  };
+}
+
+export interface ResolveRequest {
+  /** `movie:603` or `tv:1396:1:2` */
+  key: string;
+  profile: string;
+  reason: ResolveReason;
+  query: HedgeQuery;
+  label: string;
+}
+
+export interface ResolveOutcome {
+  action: 'resolved' | 'cached' | 'dry' | 'skipped' | 'none';
+  why?: string;
+  pick?: { title: string; group?: string; sizeMb: number; rank: number };
+  ms?: number;
+  candidates?: number;
+}
+
+interface Resolved {
+  at: number;
+  cands: TriageCandidate[];
+}
+
+export class ResolveAhead {
+  private done = new Map<string, Resolved>();
+  private failed = new Map<string, number>();
+  private inflight = new Map<string, Promise<ResolveOutcome>>();
+  private perProfile = new Map<string, number[]>();
+  counters = { requests: 0, resolved: 0, cached: 0, none: 0, rateLimited: 0, used: 0, skipped: 0, budgetDenied: 0 };
+
+  constructor(
+    readonly cfg: ResolveConfig,
+    private d: {
+      hedge?: HedgedSearch;
+      triage?: ReleaseTriage;
+      audit?: { add(e: { actor?: string; actorName?: string; action: string; target?: string; ok?: boolean; detail?: Record<string, unknown> }): void };
+      now?: () => number;
+    },
+  ) {}
+
+  private now(): number {
+    return (this.d.now ?? Date.now)();
+  }
+
+  get enabled(): boolean {
+    return this.cfg.mode !== 'off' && !!this.d.hedge?.enabled && !!this.d.triage?.enabled;
+  }
+
+  private limited(profile: string): boolean {
+    const t = this.now();
+    const q = (this.perProfile.get(profile) ?? []).filter((x) => t - x < 3_600_000);
+    const lastMin = q.filter((x) => t - x < 60_000).length;
+    if (lastMin >= this.cfg.perProfilePerMin || q.length >= this.cfg.perProfilePerHour) {
+      this.perProfile.set(profile, q);
+      return true;
+    }
+    q.push(t);
+    this.perProfile.set(profile, q);
+    if (this.perProfile.size > 500) this.perProfile.delete(this.perProfile.keys().next().value as string);
+    return false;
+  }
+
+  async resolve(req: ResolveRequest): Promise<ResolveOutcome> {
+    this.counters.requests++;
+    const skip = (why: string): ResolveOutcome => {
+      this.counters.skipped++;
+      return { action: 'skipped', why };
+    };
+    if (this.cfg.mode === 'off') return skip('RESOLVE_AHEAD=off');
+    if (!this.d.hedge?.enabled) return skip('no Prowlarr search');
+    if (!this.d.triage?.enabled) return skip('triage is off: nothing to verify with');
+    const t = this.now();
+    const have = this.done.get(req.key);
+    if (have && t - have.at < this.cfg.freshMs) { this.counters.cached++; return { action: 'cached', pick: pickOf(have.cands[0]!) }; }
+    if (t - (this.failed.get(req.key) ?? 0) < this.cfg.failCooldownMs) return skip('looked recently, nothing healthy');
+    const running = this.inflight.get(req.key);
+    if (running) return running;
+    if (this.inflight.size >= this.cfg.maxInflight) return skip('busy');
+    if (this.limited(req.profile)) { this.counters.rateLimited++; return skip('rate limited'); }
+    if (this.cfg.mode === 'dry') {
+      this.d.audit?.add({ actor: req.profile, actorName: 'Resolve-ahead', action: 'resolve.ahead.dry', target: req.label, ok: true, detail: { reason: req.reason, key: req.key } });
+      return { action: 'dry', why: 'dry run: nothing searched' };
+    }
+    const p = this.run(req).finally(() => this.inflight.delete(req.key));
+    this.inflight.set(req.key, p);
+    return p;
+  }
+
+  private async run(req: ResolveRequest): Promise<ResolveOutcome> {
+    const t0 = this.now();
+    try {
+      const res = await this.d.hedge!.search(req.query, 'resolve');
+      const hits = [...res.hits];
+      if (!hits.length && res.perIndexer.length && res.perIndexer.every((x) => x.status === 'budget')) { this.counters.budgetDenied++; return { action: 'skipped', why: 'indexer budget', ms: this.now() - t0 }; }
+      const cands = hits.slice(0, 12).map((h, rank) => toCand(h, rank));
+      if (!cands.length) return this.none(req, 'nothing found by ID', t0);
+      const sel = await this.d.triage!.select(cands, { itemKey: req.label, consumer: 'resolve' });
+      const dead = (c: TriageCandidate) => sel.results.get(c.sig)?.verdict === 'dead';
+      const first = sel.pick;
+      if (!first) return this.none(req, sel.allDead ? 'every candidate is gone from the provider' : 'nothing verified', t0);
+      const keep = [first, ...cands.filter((c) => c !== first && !dead(c))].slice(0, this.cfg.keep);
+      this.done.set(req.key, { at: this.now(), cands: keep });
+      if (this.done.size > 200) this.done.delete(this.done.keys().next().value as string);
+      this.counters.resolved++;
+      const ms = this.now() - t0;
+      this.d.audit?.add({ actor: req.profile, actorName: 'Resolve-ahead', action: 'resolve.ahead', target: req.label, ok: true, detail: { reason: req.reason, ms, candidates: cands.length, dead: sel.deadCount, pickedRank: first.rank } });
+      return { action: 'resolved', pick: pickOf(first), ms, candidates: cands.length };
+    } catch (e) {
+      return this.none(req, `error: ${String((e as Error).message).slice(0, 80)}`, t0);
+    }
+  }
+
+  private none(req: ResolveRequest, why: string, t0: number): ResolveOutcome {
+    this.failed.set(req.key, this.now());
+    if (this.failed.size > 500) this.failed.delete(this.failed.keys().next().value as string);
+    this.counters.none++;
+    this.d.audit?.add({ actor: req.profile, actorName: 'Resolve-ahead', action: 'resolve.ahead', target: req.label, ok: false, detail: { reason: req.reason, why } });
+    return { action: 'none', why, ms: this.now() - t0 };
+  }
+
+  /** the verified release(s) for an item, once: Play uses them and the entry is gone (a failed grab goes on to the normal search) */
+  take(key: string): TriageCandidate[] | undefined {
+    const r = this.done.get(key);
+    this.done.delete(key);
+    if (!r || this.now() - r.at > this.cfg.freshMs) return undefined;
+    this.counters.used++;
+    return r.cands;
+  }
+
+  peek(key: string): boolean {
+    const r = this.done.get(key);
+    return !!r && this.now() - r.at < this.cfg.freshMs;
+  }
+
+  forget(key: string): void {
+    this.done.delete(key);
+    this.failed.delete(key);
+  }
+
+  summary(): Record<string, unknown> {
+    return { mode: this.cfg.mode, enabled: this.enabled, held: this.done.size, inflight: this.inflight.size, counters: this.counters, hedgeDeadlineMs: hedgeConfigFromEnv().deadlineMs };
+  }
+}
+
+function toCand(h: Hit, rank: number): TriageCandidate {
+  return { sig: triageSig(h), guid: h.guid, indexerId: h.indexerId, title: (h.title ?? '').trim(), size: h.size, downloadUrl: h.downloadUrl, rank, source: 'prowlarr', publishDate: h.publishDate, indexer: h.indexer ?? undefined };
+}
+
+function pickOf(c: TriageCandidate): { title: string; group?: string; sizeMb: number; rank: number } {
+  return { title: c.title.slice(0, 140), group: c.group, sizeMb: Math.round((c.size ?? 0) / 1_048_576), rank: c.rank };
+}

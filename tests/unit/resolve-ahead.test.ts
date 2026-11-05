@@ -1,0 +1,140 @@
+// Resolve-ahead (server/src/resolve-ahead.ts): search + triage only, then Play grabs the verified release with no search.
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { HedgedSearch, hedgeConfigFromEnv } from '../../server/src/hedged-search';
+import { SharedIndexerBudget } from '../../server/src/indexer-budget';
+import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv } from '../../server/src/release-prefilter';
+import { ResolveAhead, resolveConfigFromEnv, type ResolveRequest } from '../../server/src/resolve-ahead';
+import { PROWLARR, SONARR, World } from '../pipeline/world';
+
+let w: World;
+beforeEach(async () => { w = new World(); await w.start(); });
+afterEach(async () => { await w.stop(); });
+
+const budget = (resolveCap = 100) => new SharedIndexerBudget({ config: () => ({ total: 1000, consumers: { user: { priority: 0, reserve: 0, cap: 1000 }, research: { priority: 1, reserve: 0, cap: 1 }, heal: { priority: 1, reserve: 0, cap: 1 }, prober: { priority: 2, reserve: 0, cap: 1 }, audit: { priority: 2, reserve: 0, cap: 1 }, keeper: { priority: 2, reserve: 0, cap: 1 }, findable: { priority: 3, reserve: 0, cap: 1 }, resolve: { priority: 3, reserve: 0, cap: resolveCap }, canary: { priority: 3, reserve: 0, cap: 1 } } }) });
+const REQ: ResolveRequest = { key: 'tv:5:1:3', profile: 'edison', reason: 'title-open', label: 'Avatar S01E03', query: { kind: 'tv', tvdbId: 99, season: 1, episode: 3 } };
+const mk = (env: Record<string, string> = {}, resolveCap = 100) => {
+  const hedge = new HedgedSearch({ ...hedgeConfigFromEnv({}), deadlineMs: 600, afterMs: 100 }, { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: budget(resolveCap) });
+  const { triage } = w.triage();
+  const audit: { action: string; detail?: Record<string, unknown> }[] = [];
+  const r = new ResolveAhead({ ...resolveConfigFromEnv(env as never) }, { hedge, triage, audit: { add: (e) => audit.push(e) } });
+  return { r, hedge, triage, audit };
+};
+const arrPostsOrWrites = () => w.calls.filter((c) => c.method !== 'GET' && c.host !== 'prowlarr:9696');
+
+describe('resolve', () => {
+  it('finds and verifies a release by ID and writes nothing: no grab, no arr call at all', async () => {
+    w.addIndexer(1, 'NZBgeek');
+    w.add(103, { title: 'Avatar.S01E03.1080p.WEB-DL-DEAD', indexerId: 1, allDead: true });
+    w.add(103, { title: 'Avatar.S01E03.1080p.WEB-DL-GOOD', indexerId: 1 });
+    const { r, audit } = mk();
+    const out = await r.resolve(REQ);
+    expect(out.action).toBe('resolved');
+    expect(out.pick?.title).toContain('GOOD');
+    expect(out.ms).toBeLessThan(1500);
+    expect(w.grabbed).toHaveLength(0);
+    expect(w.calls.filter((c) => /sonarr|radarr/.test(c.host))).toHaveLength(0);
+    expect(arrPostsOrWrites()).toHaveLength(0);
+    expect(audit.map((a) => a.action)).toContain('resolve.ahead');
+    // a second ask is answered from memory
+    expect((await r.resolve(REQ)).action).toBe('cached');
+    expect(w.prowlarrSearches).toHaveLength(1);
+  });
+
+  it('Play after resolve: the verified release is grabbed with NO arr search (the stage saved is the whole search + triage)', async () => {
+    w.addIndexer(1, 'NZBgeek');
+    const good = w.add(103, { title: 'Avatar.S01E03.1080p.WEB-DL-GOOD', indexerId: 1 });
+    const { r, triage } = mk();
+    await r.resolve(REQ);
+    const pcfg = { ...prefilterConfigFromEnv({}), refreshMs: 0 };
+    const pf = new ReleasePrefilter(pcfg, { fetchImpl: w.fetchImpl, memory: new DeadReleaseMemory(pcfg), triage, resolved: r });
+    const searchesBefore = w.callsTo('GET', '/api/v3/release').length;
+    const t0 = Date.now();
+    const out = await pf.searchAndGrab({ kind: 'sonarr', app: 'sonarr', e: SONARR, seriesId: 7, itemId: 103, label: REQ.label, season: 1, episode: 3, resolveKey: REQ.key, ids: { tvdbId: 99 } });
+    expect(out).toMatchObject({ handled: true, action: 'grabbed', resolved: true, searchMs: 0 });
+    expect(Date.now() - t0).toBeLessThan(400);
+    expect(w.callsTo('GET', '/api/v3/release')).toHaveLength(searchesBefore);
+    expect(w.grabbed).toEqual([expect.objectContaining({ guid: good.guid, via: 'push' })]);
+    // consumed: a second Play searches normally
+    expect(r.peek(REQ.key)).toBe(false);
+  });
+
+  it('the arr rejects the resolved release: the normal search and triage follow', async () => {
+    w.addIndexer(1, 'NZBgeek');
+    const a = w.add(103, { title: 'Avatar.S01E03.1080p.WEB-DL-A', indexerId: 1 });
+    const b = w.add(103, { title: 'Avatar.S01E03.720p.WEB-DL-B', indexerId: 1 });
+    const { r, triage } = mk({ RESOLVE_KEEP: '1' });
+    await r.resolve(REQ);
+    w.pushRejects.add(a.guid);
+    w.pushRejects.add(b.guid);
+    const pcfg = { ...prefilterConfigFromEnv({}), refreshMs: 0 };
+    const pf = new ReleasePrefilter(pcfg, { fetchImpl: w.fetchImpl, memory: new DeadReleaseMemory(pcfg), triage, resolved: r });
+    const out = await pf.searchAndGrab({ kind: 'sonarr', app: 'sonarr', e: SONARR, seriesId: 7, itemId: 103, label: REQ.label, season: 1, episode: 3, resolveKey: REQ.key, ids: { tvdbId: 99 } });
+    // the first (resolved) push is rejected, then the arr's own list is searched: its releases are grabbed through /release (guid), not rejected
+    expect(w.callsTo('GET', '/api/v3/release').length).toBeGreaterThanOrEqual(1);
+    expect(out.resolved).toBeUndefined();
+  });
+
+  it('nothing healthy: honest "none", and the same item is not searched again for the cooldown', async () => {
+    w.addIndexer(1, 'NZBgeek');
+    w.add(103, { title: 'Avatar.S01E03.1080p-DEAD', indexerId: 1, allDead: true });
+    const { r } = mk();
+    expect((await r.resolve(REQ)).action).toBe('none');
+    const second = await r.resolve(REQ);
+    expect(second.action).toBe('skipped');
+    expect(w.prowlarrSearches).toHaveLength(1);
+  });
+});
+
+describe('guard rails', () => {
+  it('per-profile rate limit: 6 a minute by default, another profile unaffected', async () => {
+    w.addIndexer(1, 'NZBgeek');
+    const { r } = mk({ RESOLVE_PER_PROFILE_MIN: '2' });
+    const res = [];
+    for (let i = 0; i < 4; i++) res.push((await r.resolve({ ...REQ, key: `tv:5:1:${10 + i}`, query: { ...REQ.query, episode: 10 + i } })).action);
+    expect(res.filter((x) => x === 'skipped')).toHaveLength(2);
+    expect(r.counters.rateLimited).toBe(2);
+    expect((await r.resolve({ ...REQ, profile: 'other', key: 'tv:9:1:1' })).action).not.toBe('skipped');
+  });
+
+  it('kill switch: off does nothing, dry only audits', async () => {
+    w.addIndexer(1, 'NZBgeek');
+    w.add(103, { title: 'Avatar.S01E03.1080p-A', indexerId: 1 });
+    const off = mk({ RESOLVE_AHEAD: 'off' });
+    expect((await off.r.resolve(REQ)).action).toBe('skipped');
+    const dry = mk({ RESOLVE_AHEAD: 'dry' });
+    expect((await dry.r.resolve(REQ)).action).toBe('dry');
+    expect(dry.audit.map((a) => a.action)).toEqual(['resolve.ahead.dry']);
+    expect(w.prowlarrSearches).toHaveLength(0);
+  });
+
+  it('the resolve budget caps indexer spend: when the consumer is exhausted nothing is searched, user searches are unaffected', async () => {
+    w.addIndexer(1, 'NZBgeek'); w.addIndexer(2, 'Crawler');
+    w.add(103, { title: 'Avatar.S01E03.1080p-A', indexerId: 1 });
+    const { r } = mk({}, 1);
+    const out = await r.resolve(REQ);
+    // 2 indexers, a cap of 1: one is asked, the other refused
+    expect(w.prowlarrSearches).toHaveLength(1);
+    expect(['resolved', 'none']).toContain(out.action);
+    const out2 = await r.resolve({ ...REQ, key: 'tv:5:1:4', query: { ...REQ.query, episode: 4 } });
+    expect(out2.action).toBe('skipped');
+    expect(out2.why).toBe('indexer budget');
+    expect(w.prowlarrSearches).toHaveLength(1);
+  });
+
+  it('concurrent resolves of one item share a single search; in-flight cap', async () => {
+    w.addIndexer(1, 'NZBgeek', { delayMs: 150 });
+    w.add(103, { title: 'Avatar.S01E03.1080p-A', indexerId: 1 });
+    const { r } = mk({ RESOLVE_MAX_INFLIGHT: '1' });
+    const [a, b, c] = await Promise.all([r.resolve(REQ), r.resolve(REQ), r.resolve({ ...REQ, key: 'tv:5:1:7', query: { ...REQ.query, episode: 7 } })]);
+    expect(a.action).toBe('resolved');
+    expect(b.action).toBe('resolved');
+    expect(c).toMatchObject({ action: 'skipped', why: 'busy' });
+    expect(w.prowlarrSearches).toHaveLength(1);
+  });
+
+  it('without Prowlarr or triage it is skipped quietly (fails open)', async () => {
+    const r = new ResolveAhead(resolveConfigFromEnv({} as never), {});
+    expect(r.enabled).toBe(false);
+    expect((await r.resolve(REQ)).action).toBe('skipped');
+  });
+});

@@ -15,7 +15,7 @@ import type { JanitorRunView, JanitorStatus, PlaybackSession, TitleDetail } from
 import { buildApp } from '../../server/src/app';
 import type { LiveCatalog } from '../../server/src/catalog';
 import { loadConfig } from '../../server/src/config';
-import type { Janitor } from '../../server/src/janitor';
+import { janitorConfigFromEnv, type Janitor } from '../../server/src/janitor';
 import * as J from '../fixtures/jellyfin';
 import { fakeArrMovie, fakeArrSeries, startFakeArrs, startFakes, type Call } from './fakes';
 import { matchOperation, validateQuery } from './seerr-spec';
@@ -62,7 +62,12 @@ async function untilReady(titleId: string): Promise<StatusResponse> {
   return st!;
 }
 
+// This file exercises the janitor's MECHANICS (plan, delete, unmonitor, Seerr reset, re-request, resume) at the original long windows;
+// the production defaults are the short ones (2 h / 12 h / 24 h, next 1) and are asserted in 'configuration' below and in tests/unit/retention.test.ts.
+const LEGACY = { JANITOR_FINISHED_GRACE_H: '24', JANITOR_UNSTARTED_H: '168', JANITOR_IDLE_H: '72', KEEP_NEXT_EPISODES: '2' };
+const SAVED: Record<string, string | undefined> = {};
 beforeAll(async () => {
+  for (const [k, v] of Object.entries(LEGACY)) { SAVED[k] = process.env[k]; process.env[k] = v; }
   fakes = await startFakes();
   // Radarr's delete makes the file (and so the Jellyfin item) disappear; Seerr isn't told — still "available"
   arrs = await startFakeArrs({
@@ -84,14 +89,17 @@ beforeAll(async () => {
   kids = await login(J.IDS.kids);
 });
 afterAll(async () => {
+  for (const [k, v] of Object.entries(SAVED)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   await app?.close();
   await fakes?.close();
   await arrs?.close();
 });
 
 describe('configuration', () => {
-  it('defaults: on, every 30 min, 24 h / 7 days / 3 days, /media/movies + /media/tv', () => {
-    expect(jan.cfg).toMatchObject({ mode: 'on', everyMin: 30, firstMin: 5, finishedGraceH: 24, unstartedDays: 7, idleDays: 3, roots: ['/media/movies', '/media/tv'] });
+  it('this file runs with the long windows (env), the production defaults are 2 h / 24 h / 12 h and the next 1 episode', () => {
+    expect(jan.cfg).toMatchObject({ mode: 'on', everyMin: 30, firstMin: 5, finishedGraceH: 24, unstartedDays: 7, idleDays: 3, nextEpisodes: 2, roots: ['/media/movies', '/media/tv'] });
+    expect(janitorConfigFromEnv({})).toMatchObject({ finishedGraceH: 2, unstartedDays: 1, idleDays: 0.5, nextEpisodes: 1 });
+    expect(janitorConfigFromEnv({ JANITOR_FINISHED_GRACE_H: '6', JANITOR_IDLE_H: '36', JANITOR_UNSTARTED_H: '48' })).toMatchObject({ finishedGraceH: 6, idleDays: 1.5, unstartedDays: 2 });
   });
 });
 

@@ -62,6 +62,7 @@ export const API = {
   stream: '/api/stream',
   liveHls: '/api/livehls',
   prewarm: '/api/prewarm',
+  resolve: '/api/resolve',
   /** "Cancel" on the Preparing screen: stop the fetch, drop the queue row, un-monitor, delete what was imported for it */
   prepareCancel: '/api/prepare/cancel',
   watched: '/api/watched',
@@ -163,6 +164,13 @@ export interface RequestBody {
   /** round 9: "Get" one episode (tmdbep-<tmdb>-<season>-<episode>): Sonarr monitors and searches that episode only */
   episodeId?: string;
   lane?: 'now' | 'best';
+}
+
+/** resolve-ahead: search + verify only, nothing is fetched (POST /api/resolve) */
+export interface ResolveBody {
+  titleId: string;
+  reason: 'title-open' | 'play-focus' | 'next-episode' | 'continue-watching' | 'my-list';
+  episodeId?: string;
 }
 
 export interface PrewarmBody {

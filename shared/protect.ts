@@ -1,17 +1,20 @@
-// Keep-while-watching: which titles Maintainerr must not evict, computed from every profile's progress ledger.
+// Keep-while-watching: which titles / episodes must not be deleted right now, computed from every profile's progress ledger.
 //
-// A title (movie, or a whole series) is protected when ANY profile
-//   (a) had activity on it in the last `activeDays` (30) days — watching, finishing, anything; or
-//   (b) started it, hasn't finished it, and hasn't been idle on it for more than `abandonDays` (60) days.
-// So it can only be evicted once every profile that started it has finished it or abandoned it, and nobody touched it
-// for 30 days. For series, the next `nextEpisodes` (2) unwatched episodes after each active viewer's place are
-// listed too, so the episode they're about to watch is never the one that gets deleted (and the BFF pre-warms them).
+// Retention is time-based and short (the owner's rule: nothing stays on the NAS; the ledger keeps every resume point, so a
+// re-request is back at the saved position in seconds). What is protected is only what a person is in the middle of:
+//   - the ACTIVE viewer's current movie / episode: the row they touched last (not the highest-numbered one), while it is in
+//     progress (position > 0 and under 90 %: a Played episode that is being rewatched counts as in progress), and
+//   - the single queued-next episode after their current place (`nextEpisodes`, 1),
+// for as long as that viewer has been active within `abandonDays` (the janitor's idle window, 12 h by default).
+// The library-wide defaults below (30 / 60 days, 2 episodes) are the old Maintainerr behaviour; routes and the janitor pass
+// `KEEP_OPTIONS`-style options (`keepOptionsFromEnv`) so every deletion path uses the same short rules.
 import { parseKey, titleKeyOf, type LedgerRow } from './ledger';
 
 export interface ProtectOptions {
   now: number;
   activeDays?: number;
   abandonDays?: number;
+  /** episodes kept after the viewer's place (1: the queued next one) */
   nextEpisodes?: number;
   /** per series title key ("ep:tmdb:123"): episodes per season, when known (TMDB season data) */
   episodeCounts?: Record<string, Record<number, number>>;
@@ -43,6 +46,12 @@ export interface ProtectedTitle {
 }
 
 const DAY = 86_400_000;
+const HOUR = 3_600_000;
+const rowLast = (r: LedgerRow) => Math.max(r.updatedAt, r.playedAt ?? 0);
+/** part-way through: a position, and not past 90 % (Jellyfin's rule). Played does not matter: a rewatch sets a position again. */
+/** finished: Played with no position (not mid-rewatch), or past 90 % */
+const finishedRow = (r: LedgerRow) => (r.played && r.positionSec === 0) || (!!r.durationSec && r.positionSec / r.durationSec > 0.9);
+const inProgressRow = (r: LedgerRow) => r.positionSec > 0 && !(r.durationSec && r.positionSec / r.durationSec > 0.9);
 const iso = (t: number) => new Date(t).toISOString();
 
 /** Episode after (s, e): next in season when counts are known, else e+1 (marked `assumed`). */
@@ -65,7 +74,7 @@ function lastEpisode(counts?: Record<number, number>): { season: number; episode
 export function protectedTitles(rows: LedgerRow[], o: ProtectOptions): ProtectedTitle[] {
   const activeMs = (o.activeDays ?? 30) * DAY;
   const abandonMs = (o.abandonDays ?? 60) * DAY;
-  const nextN = o.nextEpisodes ?? 2;
+  const nextN = o.nextEpisodes ?? 1;
   const byTitle = new Map<string, LedgerRow[]>();
   for (const r of rows) {
     const k = titleKeyOf(r.key);
@@ -92,21 +101,24 @@ export function protectedTitles(rows: LedgerRow[], o: ProtectOptions): Protected
       let place: string | undefined;
       if (!isSeries) {
         const r = rs[0];
-        const done = r.played && r.positionSec === 0;
+        const done = finishedRow(r);
         state = done ? 'finished' : o.now - last > abandonMs ? 'abandoned' : 'watching';
         place = done ? 'finished' : r.durationSec ? `${Math.round((r.positionSec / r.durationSec) * 100)} %` : undefined;
       } else {
-        // furthest episode the profile has reached (in progress, or played)
-        const eps = rs.filter((r) => r.season !== undefined && r.episode !== undefined).sort((a, b) => a.season! - b.season! || a.episode! - b.episode!);
-        const reached = eps[eps.length - 1];
-        const inProgress = eps.filter((r) => !r.played && r.positionSec > 0);
-        const cur = inProgress[inProgress.length - 1];
+        // the viewer's ACTUAL place is the episode they touched last (a skip-around or a finale-first watch must not move it to the
+        // highest-numbered episode they ever reached)
+        const eps = rs.filter((r) => r.season !== undefined && r.episode !== undefined);
+        const lastRow = eps.reduce<LedgerRow | undefined>((best, r) => (!best || rowLast(r) >= rowLast(best) ? r : best), undefined);
+        // in progress: part-way, Played or not (a rewatch of a Played episode has a position again)
+        const cur = lastRow && inProgressRow(lastRow) ? lastRow : undefined;
         const finale = lastEpisode(counts);
-        const doneAll = !!finale && !!reached && reached.played && reached.season === finale.season && reached.episode === finale.episode && !cur;
+        // done with the series only when the episode touched last is the finale, finished, and nothing is part-way: having played the
+        // finale earlier (finale-first, or a rewatch) says nothing
+        const doneAll = !!finale && !!lastRow && finishedRow(lastRow) && !cur && lastRow.season === finale.season && lastRow.episode === finale.episode;
         state = doneAll ? 'finished' : o.now - last > abandonMs ? 'abandoned' : 'watching';
-        if (reached) place = `S${reached.season} · E${reached.episode}`;
-        if (state === 'watching' && reached) {
-          let at: { season: number; episode: number; assumed?: boolean } | null = cur ? { season: cur.season!, episode: cur.episode! } : { season: reached.season!, episode: reached.episode! };
+        if (lastRow) place = `S${lastRow.season} · E${lastRow.episode}`;
+        if (state === 'watching' && lastRow) {
+          let at: { season: number; episode: number; assumed?: boolean } | null = { season: lastRow.season!, episode: lastRow.episode! };
           if (cur) keep.set(`${at.season}:${at.episode}`, at);
           for (let i = 0; i < nextN && at; i++) {
             at = nextEpisode(at.season, at.episode, counts);
@@ -134,4 +146,54 @@ export function protectedTitles(rows: LedgerRow[], o: ProtectOptions): Protected
     });
   }
   return out.sort((a, b) => b.protectedUntil.localeCompare(a.protectedUntil));
+}
+
+// ---------- the keep set: the one list every deletion path consults ----------
+
+/** The short retention rules in one place (env: JANITOR_IDLE_H = how long a viewer counts as active, default 12; KEEP_NEXT_EPISODES, default 1). */
+export function keepOptionsFromEnv(env: Record<string, string | undefined> = {}): Pick<ProtectOptions, 'activeDays' | 'abandonDays' | 'nextEpisodes'> {
+  const n = (v: string | undefined, d: number) => (v !== undefined && v !== '' && Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : d);
+  return { activeDays: 0, abandonDays: n(env.JANITOR_IDLE_H, 12) / 24, nextEpisodes: Math.floor(n(env.KEEP_NEXT_EPISODES, 1)) };
+}
+
+export interface KeepEntry {
+  titleKey: string;
+  kind: 'movie' | 'series';
+  db: 'tmdb' | 'tvdb';
+  id: number;
+  title?: string;
+  /** series: the episodes held (the current one while in progress + the queued next); empty for a movie */
+  episodes: { season: number; episode: number }[];
+  /** profiles that hold it */
+  profiles: string[];
+  /** when it stops being kept if nobody touches it again (ms epoch) */
+  until: number;
+}
+
+/** What may not be deleted at this moment, per profile activity (active within the idle window) and no more. */
+export function keepSet(rows: LedgerRow[], o: ProtectOptions): KeepEntry[] {
+  const idleMs = (o.abandonDays ?? 0.5) * DAY;
+  const out: KeepEntry[] = [];
+  for (const p of protectedTitles(rows, { activeDays: 0, abandonDays: 0.5, nextEpisodes: 1, ...o })) {
+    const watching = p.viewers.filter((v) => v.state === 'watching');
+    if (!watching.length) continue;
+    if (p.kind === 'series' && !p.keepEpisodes.length) continue;
+    const last = Math.max(...watching.map((v) => Date.parse(v.lastActivity)));
+    out.push({ titleKey: p.titleKey, kind: p.kind, db: p.db, id: p.id, title: p.title, episodes: p.keepEpisodes.map((e) => ({ season: e.season, episode: e.episode })), profiles: watching.map((v) => v.profile), until: last + idleMs });
+  }
+  void HOUR;
+  return out;
+}
+
+/** Is this library item in the keep set? `target` names what is about to be deleted (a movie, an episode file, or a whole series). */
+export function keptBy(set: KeepEntry[], t: { kind: 'movie' | 'episode' | 'series'; tmdbId?: number; tvdbId?: number; season?: number; episodes?: number[] }): KeepEntry | undefined {
+  return set.find((e) => {
+    const same = (e.db === 'tmdb' && t.tmdbId === e.id) || (e.db === 'tvdb' && t.tvdbId === e.id);
+    if (!same) return false;
+    if (t.kind === 'movie') return e.kind === 'movie';
+    if (e.kind !== 'series') return false;
+    // a whole series goes only when nothing of it is held; an episode file only when none of its episodes is held
+    if (t.kind === 'series') return true;
+    return (t.episodes ?? []).some((n) => e.episodes.some((k) => k.season === t.season && k.episode === n));
+  });
 }

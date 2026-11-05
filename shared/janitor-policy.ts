@@ -2,20 +2,26 @@
 // (shared/ledger.ts — our own reports plus what Jellyfin's Played / position said, imported before each run) and
 // what Radarr / Sonarr have on disk (files, sizes, import dates, queue). server/src/janitor.ts acts on the plan.
 //
-// Owner's rule: nothing streamed is kept on the NAS for good. A title stays while somebody needs it, then goes; the
-// ledger keeps every resume point and watched mark, so a re-request picks up where everyone left off.
+// Owner's rule: nothing streamed stays on the NAS. Retention is purely time-based and SHORT, and does not depend on finishing;
+// the ledger keeps every resume point and watched mark, so a re-request is back at the saved position in seconds (known-good
+// release ledger + resolve-ahead make the re-fetch near-instant). Defaults (phase 2, item 8):
+//   finished grace  2 h   (JANITOR_FINISHED_GRACE_H)  after the last profile finished it
+//   idle           12 h   (JANITOR_IDLE_H)            since the last activity of anyone who started it
+//   unstarted      24 h   (JANITOR_UNSTARTED_H)       after the import, when nobody started it
 //
 //   Movie (one Radarr movie with a file)
-//     a. finished: every profile that started it finished it (Played, or > 90 %), last activity > grace (24 h) ago
-//     b. unstarted: nobody started it within `unstartedDays` (7) of the import
-//     c. idle: started, not finished by everyone, and every starter idle for > `idleDays` (3: Play is temporary; the ledger keeps the resume point, so a re-request continues there)
+//     a. finished: every profile that started it finished it (Played, or > 90 %), last activity > grace (2 h) ago
+//     b. unstarted: nobody started it within `unstartedDays` (24 h) of the import
+//     c. idle: started, not finished by everyone, and every starter idle for > `idleDays` (12 h)
 //   Episode file (one Sonarr episode file)
-//     a. finished: every profile watching the series finished that episode (or is already past it) + 24 h grace
-//     b. unstarted: nobody started that episode within 7 days of its import
-//     c. idle: every profile that watched the series idle for > 3 days
-//     never: an active viewer's current episode or the next 2 (shared/protect.ts keepEpisodes)
-//   Series: no file left (or every remaining file leaving now), nothing still wanted, nobody mid-series → removed from
-//     Sonarr altogether.
+//     a. finished: every profile watching the series finished that episode (or is already past it) + 2 h grace
+//     b. unstarted: nobody started that episode within 24 h of its import
+//     c. idle: every profile that watched the series idle for > 12 h (skipping around or never finishing changes nothing)
+//     never: the active viewer's CURRENT episode (the row they touched last, while in progress) and the single queued-next
+//            episode (shared/protect.ts keepEpisodes, `nextEpisodes` 1)
+//   Series: no file left (or every remaining file leaving now), nothing still wanted/downloading, nobody holding an
+//     episode → removed from Sonarr altogether (no unmonitored record is kept, and it does not matter whether every aired
+//     episode was played).
 //   Always skipped: a title that is still downloading (in the arr's queue), a file without a known import date when
 //   that date decides, and anything outside the allowed root folders (personal data, sports, …).
 //
@@ -35,13 +41,13 @@ export type JanitorAction = 'delete-movie' | 'delete-episode' | 'delete-series';
 
 export interface JanitorPolicyOptions {
   now: number;
-  /** hours after the last profile finished (JANITOR_FINISHED_GRACE_H, 24) */
+  /** hours after the last profile finished (JANITOR_FINISHED_GRACE_H, 2) */
   finishedGraceH?: number;
-  /** days after the import when nobody started it (JANITOR_UNSTARTED_DAYS, 7) */
+  /** days after the import when nobody started it (JANITOR_UNSTARTED_H / 24 = 1) */
   unstartedDays?: number;
-  /** days every starter has been idle (JANITOR_IDLE_DAYS, 3) */
+  /** days every starter has been idle (JANITOR_IDLE_H / 24 = 0.5) */
   idleDays?: number;
-  /** episodes kept after an active viewer's place (2) */
+  /** episodes kept after an active viewer's place (1: the queued next one) */
   nextEpisodes?: number;
   /** watched share that counts as finished without a Played mark (0.9, like Jellyfin) */
   finishedPct?: number;
@@ -178,6 +184,8 @@ function rowsByProfile(rows: LedgerRow[]): Map<string, LedgerRow[]> {
 }
 
 const fmtEp = (s: number, e: number) => `S${s} · E${e}`;
+/** 0.5 -> "12 h", 3 -> "3 days" */
+const span = (days: number): string => (days < 2 ? `${Math.round(days * 24)} h` : `${Math.round(days)} days`);
 
 // ---------- movies ----------
 interface Verdict {
@@ -202,7 +210,7 @@ function movieVerdict(rows: LedgerRow[], m: JanitorMovieInput, o: Required<Omit<
   }
   const at = Math.max(...starters.map(eff)) + o.idleDays * DAY;
   const watching = starters.filter((r) => !rowFinished(r, pct) && o.now - eff(r) <= o.idleDays * DAY).length;
-  return at <= o.now ? { at, reason: 'idle', why: `Nobody watched it for ${o.idleDays} days` } : { at, reason: 'idle', why: watching ? `${watching > 1 ? `${watching} profiles are` : 'Someone is'} watching — leaves if nobody plays it for ${o.idleDays} days` : `Leaves if nobody plays it for ${o.idleDays} days` };
+  return at <= o.now ? { at, reason: 'idle', why: `Nobody watched it for ${span(o.idleDays)}` } : { at, reason: 'idle', why: watching ? `${watching > 1 ? `${watching} profiles are` : 'Someone is'} watching — leaves if nobody plays it for ${span(o.idleDays)}` : `Leaves if nobody plays it for ${span(o.idleDays)}` };
 }
 
 // ---------- series ----------
@@ -253,7 +261,7 @@ function episodeVerdict(
   }
   if (!active.length) {
     const at = Math.max(...viewers.map((v) => eff(v.last))) + o.idleDays * DAY;
-    return { at, reason: 'idle', why: `Nobody watched the series for ${o.idleDays} days` };
+    return { at, reason: 'idle', why: `Nobody watched the series for ${span(o.idleDays)}` };
   }
   if (active.every(doneFor)) {
     const finishers = active.filter((v) => v.row && rowFinished(v.row, pct));
@@ -268,7 +276,7 @@ function episodeVerdict(
 
 /** The plan: what is due now, every scheduled removal, and every title on the NAS with when it leaves and why. */
 export function janitorPlan(rows: LedgerRow[], movies: JanitorMovieInput[], series: JanitorSeriesInput[], opts: JanitorPolicyOptions): JanitorPlan {
-  const o = { now: opts.now, finishedGraceH: opts.finishedGraceH ?? 24, unstartedDays: opts.unstartedDays ?? 7, idleDays: opts.idleDays ?? 3, nextEpisodes: opts.nextEpisodes ?? 2, finishedPct: opts.finishedPct ?? 0.9 };
+  const o = { now: opts.now, finishedGraceH: opts.finishedGraceH ?? 2, unstartedDays: opts.unstartedDays ?? 1, idleDays: opts.idleDays ?? 0.5, nextEpisodes: opts.nextEpisodes ?? 1, finishedPct: opts.finishedPct ?? 0.9 };
   const scheduled: PlanItem[] = [];
   const onNas: OnNasEntry[] = [];
   const skipped: JanitorPlan['skipped'] = [];

@@ -123,6 +123,11 @@ export interface HealerDeps {
   /** records WHY each release was marked failed, so the blocklist auditor can tell corruption (stays) from a timeout heal (re-verifiable) */
   notes?: HealNoteStore;
   afterHeal?: (keys: string[]) => void;
+  /**
+   * Replace a healed file through the pre-grab triage (release-prefilter.ts replaceNext) instead of a blind arr search: true = a verified
+   * release was grabbed and no search command is needed. Unset / false = the arr's own EpisodeSearch / MoviesSearch as before.
+   */
+  replace?: (inst: HealArr, ctx: { itemId: number; label: string; seriesId?: number; season?: number; episode?: number }) => Promise<boolean>;
   /** the mount sentinel (mount-guard.ts). Unset = no check (tests); the app always sets it. */
   mount?: MountSentinel;
   /** the shared indexer budget (default: the process-wide one) */
@@ -444,7 +449,16 @@ export class Healer {
   }
 
   /** a re-search through the shared indexer budget; declined → queued for the next sweep (the file is already gone, the title shows "preparing") */
-  private async research(inst: HealArr, name: 'EpisodeSearch' | 'MoviesSearch', ids: number[]): Promise<void> {
+  private async research(inst: HealArr, name: 'EpisodeSearch' | 'MoviesSearch', ids: number[], ctx: { label: string; seriesId?: number; season?: number; episode?: number } = { label: '' }): Promise<void> {
+    if (this.d.replace && ids.length) {
+      const left: number[] = [];
+      for (const id of ids) {
+        const ok = await this.d.replace(inst, { itemId: id, ...ctx }).catch((e) => { this.d.log?.('healer: replace failed', { error: String(e) }); return false; });
+        if (!ok) left.push(id);
+      }
+      if (!left.length) return;
+      ids = left;
+    }
     const budget = this.d.budget ?? sharedIndexerBudget();
     const t = budget.take('heal');
     if (!t.ok) {
@@ -517,7 +531,7 @@ export class Healer {
         }
       }
       await this.call(e, 'DELETE', `/api/v3/episodefile/${f.fileId}`);
-      if (f.episodeIds.length) await this.research(inst, 'EpisodeSearch', f.episodeIds);
+      if (f.episodeIds.length) await this.research(inst, 'EpisodeSearch', f.episodeIds, { label: f.label, seriesId: f.parentId, season: f.episodes?.[0]?.season, episode: f.episodes?.[0]?.episode });
     } else {
       // Radarr's /history ignores movieId (it returned the newest grab of ANY movie); /history/movie is the per-movie list, a bare array
       const h = await this.call<{ id: number; eventType?: string; movieId?: number; sourceTitle?: string }[]>(e, 'GET', '/api/v3/history/movie', { movieId: f.parentId }).catch(() => null);
@@ -527,7 +541,7 @@ export class Healer {
         await this.call(e, 'POST', `/api/v3/history/failed/${grabbed.id}`).catch((err) => this.d.log?.('healer: mark failed', { error: String(err) }));
       }
       await this.call(e, 'DELETE', `/api/v3/moviefile/${f.fileId}`);
-      await this.research(inst, 'MoviesSearch', [f.parentId]);
+      await this.research(inst, 'MoviesSearch', [f.parentId], { label: f.label });
     }
   }
 }

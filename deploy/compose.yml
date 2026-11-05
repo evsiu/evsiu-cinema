@@ -593,9 +593,9 @@ services:
       # ephemeral library janitor (server/src/janitor.ts): streamed titles leave the NAS once done; dry = audit only
       JANITOR: ${JANITOR:-on}
       JANITOR_EVERY_MIN: "30"
-      JANITOR_FINISHED_GRACE_H: "24"
-      JANITOR_UNSTARTED_DAYS: "7"
-      JANITOR_IDLE_DAYS: "3"
+      JANITOR_FINISHED_GRACE_H: "2"
+      JANITOR_UNSTARTED_H: "24"
+      JANITOR_IDLE_H: "12"
       JANITOR_ROOTS: /media/movies,/media/tv
       LIBRARY_4K_PATHS: /mnt/media/movies-4k,/mnt/media/tv-4k
       WARM_ROOTS: /mnt/remote

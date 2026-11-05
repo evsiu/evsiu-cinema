@@ -24,7 +24,9 @@ const files = (tmdb: number, n: number, importedAt = NOW - 2 * D, season = 1): J
 const show = (tmdb: number, n: number, o: Partial<JanitorSeriesInput> = {}): JanitorSeriesInput => ({
   app: 'sonarr', arrId: tmdb, tmdbId: tmdb, title: `Show ${tmdb}`, path: `/media/tv/Show ${tmdb}`, downloading: false, wanted: false, files: files(tmdb, n), episodeCounts: { 1: n }, addedAt: NOW - 30 * D, ...o,
 });
-const plan = (rows: LedgerRow[], movies: JanitorMovieInput[], series: JanitorSeriesInput[] = [], now = NOW) => janitorPlan(rows, movies, series, { now, roots: ROOTS });
+// the mechanics below are tested at the original long windows; the short production defaults have their own tests at the end of this file
+const LONG = { finishedGraceH: 24, unstartedDays: 7, idleDays: 3, nextEpisodes: 2 };
+const plan = (rows: LedgerRow[], movies: JanitorMovieInput[], series: JanitorSeriesInput[] = [], now = NOW) => janitorPlan(rows, movies, series, { now, roots: ROOTS, ...LONG });
 const dueKeys = (p: ReturnType<typeof plan>) => p.due.map((i) => `${i.action}:${i.key}`);
 const epDue = (p: ReturnType<typeof plan>) => p.due.filter((i) => i.action === 'delete-episode').map((i) => i.episodes![0]).sort((a, b) => a - b);
 
@@ -254,5 +256,59 @@ describe('leavesPhrase', () => {
     expect(leavesPhrase(NOW + 20 * D, NOW)).toMatch(/^Nov \d+$/);
     expect(leavesPhrase(NOW - H, NOW)).toBe('at the next clean-up');
     expect(leavesPhrase(null, NOW)).toBe('not while someone needs it');
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Phase 2 item 8: the production defaults. Retention is purely time-based and short (finished 2 h, idle 12 h, unstarted 24 h after the
+// import); only the active viewer's current episode / movie and the single queued-next episode are held.
+describe('short retention defaults (2 h / 12 h / 24 h, next 1)', () => {
+  const short = (rows: LedgerRow[], movies: JanitorMovieInput[], series: JanitorSeriesInput[] = [], now = NOW) => janitorPlan(rows, movies, series, { now, roots: ROOTS });
+
+  it('movie: finished leaves 2 h after the last finish; unstarted 24 h after the import; started-and-idle 12 h after the last play', () => {
+    const fin = [movieRow('ed', 1, { played: true, at: NOW - 3 * H })];
+    expect(dueKeys(short(fin, [movie(1)]))).toEqual(['delete-movie:movie:tmdb:1']);
+    expect(short([movieRow('ed', 1, { played: true, at: NOW - H })], [movie(1)]).due).toEqual([]);
+    expect(dueKeys(short([], [movie(2, { importedAt: NOW - 25 * H })]))).toEqual(['delete-movie:movie:tmdb:2']);
+    expect(short([], [movie(2, { importedAt: NOW - 23 * H })]).due).toEqual([]);
+    const idle = (h: number) => short([movieRow('ed', 3, { pos: 1800, at: NOW - h * H })], [movie(3, { importedAt: NOW - 3 * D })]);
+    expect(dueKeys(idle(13))).toEqual(['delete-movie:movie:tmdb:3']);
+    expect(idle(11).due).toEqual([]);
+    expect(idle(13).due[0].why).toBe('Nobody watched it for 12 h');
+  });
+
+  it('skipping around / never finishing changes nothing: everything but the current episode and the next one leaves once the window lapses', () => {
+    // E2 played earlier, then jumped to E6 (part-way, touched an hour ago); E7 is the queued next; E1..E10 are on the NAS
+    const rows = [epRow('ed', 5, 1, 2, { played: true, at: NOW - 6 * H }), epRow('ed', 5, 1, 6, { pos: 900, at: NOW - H })];
+    const p = short(rows, [], [show(5, 10, { files: files(5, 10, NOW - 30 * H) })]);
+    // E6 (current) and E7 (queued next) are held. Due now: E2 (finished 6 h ago, 2 h grace) and E8-E10 (never started, 24 h after their import)
+    expect(epDue(p)).toEqual([2, 8, 9, 10]);
+    // 2 h later the viewer's last activity is 3 h old: the episodes behind the current one (past, unplayed) have lapsed their grace too
+    expect(epDue(short(rows, [], [show(5, 10, { files: files(5, 10, NOW - 30 * H) })], NOW + 2 * H))).toEqual([1, 2, 3, 4, 5, 8, 9, 10]);
+    // 13 h later the viewer is idle: the rest goes, including the series
+    const later = short(rows, [], [show(5, 10, { files: files(5, 10, NOW - 30 * H) })], NOW + 13 * H);
+    expect(dueKeys(later)).toContain('delete-series:ep:tmdb:5');
+  });
+
+  it('finale first: the viewer\'s place is the episode touched last, not the highest-numbered one', () => {
+    const rows = [epRow('ed', 6, 1, 8, { played: true, at: NOW - 5 * H }), epRow('ed', 6, 1, 2, { pos: 600, at: NOW - H })];
+    const p = short(rows, [], [show(6, 8, { files: files(6, 8, NOW - 30 * H) })]);
+    expect(epDue(p)).toEqual([8]); // the finale played earlier is just a finished episode (2 h grace over)
+    const later = epDue(short(rows, [], [show(6, 8, { files: files(6, 8, NOW - 30 * H) })], NOW + 2 * H));
+    expect(later).not.toContain(2); // the current episode
+    expect(later).not.toContain(3); // the single queued-next episode
+    expect(later).toContain(1);
+  });
+
+  it('a rewatch of a Played episode holds it; the series is removed from Sonarr once nothing is held, wanted or downloading', () => {
+    const rows = [epRow('ed', 7, 1, 3, { played: true, pos: 900, at: NOW - H })];
+    const held = short(rows, [], [show(7, 3, { files: files(7, 3, NOW - 30 * H) })]);
+    expect(epDue(held)).not.toContain(3);
+    expect(held.due.some((i) => i.action === 'delete-series')).toBe(false);
+    // nobody has been near it for 13 h, no file left: the Sonarr entry goes (no unmonitored record kept, no "all aired played" gate)
+    const gone = short(rows, [], [show(7, 3, { files: [] })], NOW + 13 * H);
+    expect(gone.due).toEqual([expect.objectContaining({ action: 'delete-series', reason: 'series-done' })]);
+    expect(short(rows, [], [show(7, 3, { files: [], downloading: true })], NOW + 13 * H).due).toEqual([]);
+    expect(short(rows, [], [show(7, 3, { files: [], wanted: true })], NOW + 13 * H).due).toEqual([]);
   });
 });

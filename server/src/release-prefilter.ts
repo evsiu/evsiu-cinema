@@ -234,6 +234,10 @@ export interface PrefilterRequest {
   background?: boolean;
   /** a scheduled retry, not a person's click */
   noRetryMark?: boolean;
+  /** who pays for the triage's NZB fetches (default: the person waiting) */
+  consumer?: 'user' | 'heal';
+  /** `movie:603` / `tv:1396:1:2`: a release resolve-ahead already verified for this item is grabbed first, with no search */
+  resolveKey?: string;
   /** ids the hedged search and the ladder query by (never by name first) */
   ids?: { tvdbId?: number; tmdbId?: number; imdbId?: string; title?: string; year?: number; alt?: string[]; anime?: boolean; absolute?: number };
   /** asked right before a grab: false = the arr started its own download meanwhile (a film Seerr handed to Radarr), grab nothing */
@@ -254,6 +258,8 @@ export type PrefilterOutcome = {
   grabMs?: number;
   /** the pre-grab NNTP triage (release-triage.ts) */
   triage?: { ms: number; triaged: number; dead: number; unknown: number; pickedRank?: number };
+  /** the grab came from resolve-ahead (no search at all) */
+  resolved?: boolean;
   /** the fallback-ladder rungs that ran (search-ladder.ts) */
   rungs?: string[];
   /** the release came from a soft-rejected tier (size window / retention): said honestly on the Preparing screen */
@@ -274,6 +280,8 @@ export interface PrefilterDeps {
   ladder?: SearchLadderHook;
   /** items the ladder gave up on (search-ladder.ts) */
   notFound?: { note(key: string, rungs: string[]): unknown; forget(key: string): void };
+  /** resolve-ahead (resolve-ahead.ts): verified releases found before Play was pressed, consumed once */
+  resolved?: { take(key: string): TriageCandidate[] | undefined };
   /** a background ladder finished */
   onLadderDone?: (req: PrefilterRequest, out: PrefilterOutcome) => void;
   /** hedged per-indexer search (hedged-search.ts): gets the arr search as a function it may race; unset = the arr's interactive search */
@@ -306,7 +314,7 @@ export class ReleasePrefilter {
   }
 
   /** the later-built parts (app.ts builds the NNTP client after the catalog): triage, hedged search, fallback ladder */
-  attach(parts: Partial<Pick<PrefilterDeps, 'triage' | 'ladder' | 'search' | 'notFound' | 'onLadderDone'>>): void {
+  attach(parts: Partial<Pick<PrefilterDeps, 'triage' | 'ladder' | 'search' | 'notFound' | 'onLadderDone' | 'resolved'>>): void {
     Object.assign(this.d, parts);
   }
 
@@ -479,7 +487,7 @@ export class ReleasePrefilter {
     let sel: SelectResult | undefined;
     if (tri) {
       tri.book.put(itemKey, cands.slice(0, 12));
-      try { sel = await tri.select(cands, { itemKey: req.label, consumer: 'user' }); } catch { sel = undefined; }
+      try { sel = await tri.select(cands, { itemKey: req.label, consumer: req.consumer ?? 'user' }); } catch { sel = undefined; }
       if (sel && tri.cfg.mode === 'on') {
         const dead = (c: TriageCandidate) => sel!.results.get(c.sig)?.verdict === 'dead';
         const first = sel.pick ?? sel.fallback;
@@ -501,6 +509,35 @@ export class ReleasePrefilter {
       return { grabbed: { c, grabMs: this.now() - g0 }, ...(sel ? { sel } : {}), lastErr };
     }
     return { ...(sel ? { sel } : {}), lastErr };
+  }
+
+  /**
+   * Replace a file that just proved bad (first-fault fast replace / the healer's re-search): the verified candidates of the earlier search are
+   * still in the candidate book, so the next healthy one is grabbed with no search at all; only when none is left does the normal search
+   * (hedged, triaged, ladder) run. The release that failed was blocklisted first, so the arr's decision engine refuses it by itself.
+   */
+  async replaceNext(req: PrefilterRequest): Promise<{ handled: boolean; via: 'book' | 'search' | 'none'; reason: string }> {
+    if (!this.enabled || this.cfg.mode !== 'on') return { handled: false, via: 'none', reason: 'RELEASE_PREFILTER is not on' };
+    const itemKey = `${req.app}:${req.kind}:${req.itemId}`;
+    const tri = this.d.triage?.enabled ? this.d.triage : undefined;
+    const r0 = { ...req, consumer: req.consumer ?? 'heal', noRetryMark: true } as PrefilterRequest;
+    try {
+      if (tri) {
+        const blocklisted = await this.refresh(r0, true).catch(() => new Set<string>());
+        const cands = tri.book.get(itemKey).filter((c) => !blocklisted.has(c.title.toLowerCase()) && !this.grabbedBefore(itemKey, { guid: c.guid, title: c.title, size: c.size }) && tri.verdictOf(c.sig)?.verdict !== 'dead');
+        if (cands.length) {
+          const r = await this.chooseAndGrab(r0, itemKey, cands);
+          if (r.grabbed) {
+            this.audit('release.prefilter.replace', req.label, true, { app: req.app, via: 'book', picked: { title: r.grabbed.c.title.slice(0, 140), rank: r.grabbed.c.rank }, grabMs: r.grabbed.grabMs });
+            return { handled: true, via: 'book', reason: 'the next verified release from the earlier search' };
+          }
+        }
+      }
+      const out = await this.searchAndGrab(r0);
+      return { handled: out.handled && out.action === 'grabbed', via: 'search', reason: out.reason };
+    } catch (e) {
+      return { handled: false, via: 'none', reason: String((e as Error).message).slice(0, 100) };
+    }
   }
 
   /**
@@ -546,11 +583,26 @@ export class ReleasePrefilter {
       if (!dead.size && !trusted.size && !known && !tri && !ladder) return skip('skipped', 'no dead release groups known');
 
       const t0 = this.now();
+      // resolve-ahead found and verified a release before Play was pressed: grab it now (the arr's decision engine still decides); if that fails the normal search follows
+      if (req.resolveKey && this.d.resolved && this.cfg.mode === 'on') {
+        const pre = this.d.resolved.take(req.resolveKey);
+        if (pre?.length) {
+          const ik = `${req.app}:${req.kind}:${req.itemId}`;
+          const r = await this.chooseAndGrab(req, ik, pre);
+          if (r.grabbed) {
+            this.d.notFound?.forget(req.noteKey ?? ik);
+            const c = r.grabbed.c;
+            this.audit('release.prefilter.grab', req.label, true, { app: req.app, via: 'resolved', picked: { title: c.title.slice(0, 140), rank: c.rank }, grabMs: r.grabbed.grabMs });
+            return { handled: true, action: 'grabbed', via: 'filter', resolved: true, reason: 'the release was found and verified before Play was pressed', picked: { title: c.title.slice(0, 140), group: c.group ?? releaseGroupOf(c.title), indexer: c.indexer ?? String(c.indexerId), sizeMb: Math.round((c.size ?? 0) / 1_048_576), rank: c.rank }, considered: pre.length, searchMs: 0, grabMs: r.grabbed.grabMs };
+          }
+        }
+      }
       let list: ArrRelease[];
       let lateArr: Promise<ArrRelease[]> | undefined;
       try {
         // the interactive search spends indexer queries: counted for the shared budget, never refused (a person is waiting)
-        sharedIndexerBudget().take('user');
+        const tk = sharedIndexerBudget().take(req.consumer ?? 'user');
+        if (req.consumer === 'heal' && !tk.ok) return skip('fallback', 'the heal share of the indexer budget is spent');
         const got = await (this.d.search ? this.d.search(req, () => this.arrSearch(req)) : this.arrSearch(req));
         if (Array.isArray(got)) list = got;
         else { list = got.list; lateArr = got.late; }

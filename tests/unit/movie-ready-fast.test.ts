@@ -12,6 +12,11 @@ function world(appearsAfterSec: number) {
   const self = {
     recentAsks: new Map([['movie:603', t0]]),
     movieProbeAt: new Map<number, number>(),
+    libraryGap: new Map<string, { since: number; tries: number }>(),
+    libraryGapTries: 6,
+    seerrMemo: new Map(),
+    waiters: { notify: () => undefined },
+    targetedReady: () => undefined,
     scanImportedEpisode: async () => undefined,
     movieReadyGapMs: 3000,
     truth: { index: async () => (calls.truth++, { movieFiles: new Map([[603, true]]), movies: new Map([[603, 'active']]) }), verdict: () => 'active' },

@@ -24,6 +24,7 @@
 // JANITOR_ROOTS, so a Sonarr series pointing there is skipped too.
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { API } from '../../shared/api';
+import { keepSet, keptBy } from '../../shared/protect';
 import { janitorPlan, type JanitorMode, type JanitorMovieInput, type JanitorPlan, type JanitorSeriesInput, type PlanItem } from '../../shared/janitor-policy';
 import type { LedgerRow } from '../../shared/ledger';
 import type { JanitorOnNasView, JanitorPlanView, JanitorRunView, JanitorStatus, TitleDetail } from '../../shared/types';
@@ -39,6 +40,8 @@ export interface JanitorConfig {
   finishedGraceH: number;
   unstartedDays: number;
   idleDays: number;
+  /** episodes kept after a viewer's place (KEEP_NEXT_EPISODES, 1) */
+  nextEpisodes: number;
   roots: string[];
 }
 
@@ -47,16 +50,21 @@ const num = (v: string | undefined, d: number, min = 0) => {
   return v !== undefined && v !== '' && Number.isFinite(n) && n >= min ? n : d;
 };
 
-/** JANITOR=on|dry|off (default on), JANITOR_EVERY_MIN, JANITOR_FIRST_MIN, JANITOR_FINISHED_GRACE_H, JANITOR_UNSTARTED_DAYS, JANITOR_IDLE_DAYS, JANITOR_ROOTS */
+/**
+ * JANITOR=on|dry|off (default on), JANITOR_EVERY_MIN, JANITOR_FIRST_MIN, JANITOR_ROOTS and the retention windows (phase 2 item 8: short and
+ * time-based): JANITOR_FINISHED_GRACE_H (2), JANITOR_IDLE_H (12, since the last activity), JANITOR_UNSTARTED_H (24, after the import).
+ * The older JANITOR_IDLE_DAYS / JANITOR_UNSTARTED_DAYS still work when the hour variable is not set.
+ */
 export function janitorConfigFromEnv(env: NodeJS.ProcessEnv = process.env): JanitorConfig {
   const m = (env.JANITOR ?? 'on').toLowerCase();
   return {
     mode: m === 'off' || m === 'false' || m === '0' ? 'off' : m === 'dry' ? 'dry' : 'on',
     everyMin: num(env.JANITOR_EVERY_MIN, 30, 1),
     firstMin: num(env.JANITOR_FIRST_MIN, 5, 0),
-    finishedGraceH: num(env.JANITOR_FINISHED_GRACE_H, 24),
-    unstartedDays: num(env.JANITOR_UNSTARTED_DAYS, 7),
-    idleDays: num(env.JANITOR_IDLE_DAYS, 3),
+    finishedGraceH: num(env.JANITOR_FINISHED_GRACE_H, 2),
+    unstartedDays: env.JANITOR_UNSTARTED_H !== undefined && env.JANITOR_UNSTARTED_H !== '' ? num(env.JANITOR_UNSTARTED_H, 24) / 24 : num(env.JANITOR_UNSTARTED_DAYS, 1),
+    idleDays: env.JANITOR_IDLE_H !== undefined && env.JANITOR_IDLE_H !== '' ? num(env.JANITOR_IDLE_H, 12) / 24 : num(env.JANITOR_IDLE_DAYS, 0.5),
+    nextEpisodes: Math.floor(num(env.KEEP_NEXT_EPISODES, 1)),
     roots: (env.JANITOR_ROOTS ?? '/media/movies,/media/tv').split(',').map((x) => x.trim().replace(/\/+$/, '')).filter((x) => x.startsWith('/') && x.length > 1),
   };
 }
@@ -218,7 +226,7 @@ export class Janitor {
   /** the plan as of now (reads the arrs) */
   async plan(): Promise<JanitorPlan> {
     const { movies, series } = await this.inputs();
-    const plan = janitorPlan(this.d.ledgerRows(), movies, series, { now: this.clock(), finishedGraceH: this.cfg.finishedGraceH, unstartedDays: this.cfg.unstartedDays, idleDays: this.cfg.idleDays, roots: this.cfg.roots });
+    const plan = janitorPlan(this.d.ledgerRows(), movies, series, { now: this.clock(), finishedGraceH: this.cfg.finishedGraceH, unstartedDays: this.cfg.unstartedDays, idleDays: this.cfg.idleDays, nextEpisodes: this.cfg.nextEpisodes, roots: this.cfg.roots });
     this.cached = { at: this.clock(), plan };
     return plan;
   }
@@ -306,6 +314,13 @@ export class Janitor {
         if (trigger === 'manual' || !this.dryAudited.has(k)) this.d.audit.add({ ...who, action, target, ok: true, detail: { ...detail, dryRun: true, ...(out.held ? { held: out.held } : {}) } });
         this.dryAudited.add(k);
         out.actions.push({ title: item.title, action: item.action, reason: item.why, ok: true, dry: true });
+        continue;
+      }
+      // last line of defence (retention keep set): somebody started playing between the plan and this delete -> this item stays
+      const held = keptBy(keepSet(this.d.ledgerRows(), { now: this.clock(), activeDays: 0, abandonDays: this.cfg.idleDays, nextEpisodes: this.cfg.nextEpisodes }), { kind: item.action === 'delete-movie' ? 'movie' : item.action === 'delete-series' ? 'series' : 'episode', tmdbId: item.tmdbId, tvdbId: item.tvdbId, season: item.season, episodes: item.episodes });
+      if (held) {
+        this.d.audit.add({ ...who, action: 'janitor.keep-guard', target, ok: true, detail: { ...detail, heldBy: held.profiles.length, episodes: held.episodes } });
+        out.actions.push({ title: item.title, action: item.action, reason: 'kept: someone is watching it', ok: true, dry: true });
         continue;
       }
       try {

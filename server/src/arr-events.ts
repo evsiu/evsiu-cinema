@@ -1,0 +1,339 @@
+// Event-driven readiness (pipeline phase 2, item 4). Everything here is an ACCELERATOR: polling stays as the fallback, every
+// piece fails open, and nothing in a webhook body is trusted beyond ids (a path or a title in a payload is never used; the state
+// is re-read from the arr's own API by the callers).
+//
+//   hookTokenOk       constant-time compare of the shared secret (header X-Evsiu-Hook, or ?token= for old setups)
+//   parseHook         a hostile-input-safe reader for Radarr / Sonarr webhook bodies (event whitelist, bounded numbers)
+//   StageMachine      forward-only per item stage (idempotent: a repeated or late event never moves it back)
+//   StatusWaiters     long-poll wake-ups: GET /api/status/:id?wait=N holds until something changed for that item
+//   AltMountWatcher   while a request is active: poll AltMount's SAB history every ~400 ms; the moment an item is complete AND its
+//                     path is visible, tell Sonarr / Radarr RefreshMonitoredDownloads (their own monitor runs once a minute)
+//
+// Kill switches: ARR_EVENTS=off (the extra events; Download/Upgrade stay as in batch 6), ALTMOUNT_WATCH=off, STATUS_WAIT=off,
+// JF_DIRECT_REFRESH=off (see catalog.ts).
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { stat } from 'node:fs/promises';
+import type { ArrEndpoint } from './arrstatus';
+import { arrCall } from './arrhttp';
+
+export type ArrEventType = 'Grab' | 'Download' | 'Upgrade' | 'SeriesAdd' | 'MovieAdded' | 'EpisodeFileDelete' | 'MovieFileDelete' | 'ManualInteractionRequired' | 'Health' | 'HealthRestored' | 'DownloadFailure' | 'Test';
+const EVENTS = new Set<string>(['Grab', 'Download', 'Upgrade', 'SeriesAdd', 'MovieAdded', 'EpisodeFileDelete', 'MovieFileDelete', 'ManualInteractionRequired', 'Health', 'HealthRestored', 'DownloadFailure', 'Test']);
+
+export interface ArrEventsConfig {
+  /** ARR_EVENTS=off: only Download / Upgrade are handled (the batch 6 behaviour) */
+  extra: boolean;
+  /** ARR_HOOK_MAX_BYTES: the webhook body limit (default 65536; Sonarr bodies are a few KB) */
+  maxBodyBytes: number;
+  /** ALTMOUNT_WATCH=off turns the SAB history watcher off */
+  watch: boolean;
+  watchPollMs: number;
+  /** how long a completed item's path may take to appear before the kick goes out anyway */
+  pathWaitMs: number;
+  /** STATUS_WAIT=off: /api/status/:id ignores ?wait */
+  statusWait: boolean;
+  /** JF_DIRECT_REFRESH=off: the import event only scans the library as in batch 6 */
+  directRefresh: boolean;
+  /** the targeted Jellyfin poll after an import event */
+  targetedPollMs: number;
+  targetedPollMaxMs: number;
+}
+
+export function arrEventsConfigFromEnv(env: NodeJS.ProcessEnv = process.env): ArrEventsConfig {
+  const n = (v: string | undefined, d: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Number.isFinite(Number(v)) && v !== undefined && v !== '' ? Number(v) : d));
+  const off = (v: string | undefined) => (v ?? '').toLowerCase() === 'off' || v === '0' || (v ?? '').toLowerCase() === 'false';
+  return {
+    extra: !off(env.ARR_EVENTS),
+    maxBodyBytes: n(env.ARR_HOOK_MAX_BYTES, 65_536, 4_096, 1_048_576),
+    watch: !off(env.ALTMOUNT_WATCH),
+    watchPollMs: n(env.ALTMOUNT_WATCH_POLL_MS, 400, 150, 5_000),
+    pathWaitMs: n(env.ALTMOUNT_PATH_WAIT_MS, 6_000, 0, 30_000),
+    statusWait: !off(env.STATUS_WAIT),
+    directRefresh: !off(env.JF_DIRECT_REFRESH),
+    targetedPollMs: n(env.JF_TARGETED_POLL_MS, 300, 100, 3_000),
+    targetedPollMaxMs: n(env.JF_TARGETED_POLL_MAX_MS, 15_000, 1_000, 60_000),
+  };
+}
+
+/** constant-time secret compare (hashing first, so length differences leak nothing either) */
+export function hookTokenOk(given: unknown, expected: string): boolean {
+  if (!expected) return false;
+  const h = (v: string) => createHash('sha256').update(v).digest();
+  return timingSafeEqual(h(typeof given === 'string' ? given : ''), h(expected));
+}
+
+export interface HookEvent {
+  type: ArrEventType;
+  app: 'radarr' | 'sonarr' | 'unknown';
+  tmdbId?: number;
+  tvdbId?: number;
+  imdbId?: string;
+  /** episodes named by the event (numbers only) */
+  episodes: { id?: number; season?: number; episode?: number }[];
+  downloadId?: string;
+  /** Health events: level + type only (the message is never stored verbatim) */
+  health?: { level: string; type: string };
+}
+
+const posInt = (v: unknown): number | undefined => (typeof v === 'number' && Number.isInteger(v) && v > 0 && v < 1e9 ? v : undefined);
+const small = (v: unknown, max = 64): string | undefined => (typeof v === 'string' && v.length > 0 ? v.slice(0, max).replace(/[^\w .:/-]/g, '') : undefined);
+
+/** a webhook body → the few facts we use; null for anything that is not a known event. Paths and titles are dropped on purpose. */
+export function parseHook(body: unknown): HookEvent | null {
+  if (!body || typeof body !== 'object') return null;
+  const b = body as Record<string, unknown>;
+  const type = typeof b.eventType === 'string' && EVENTS.has(b.eventType) ? (b.eventType as ArrEventType) : null;
+  if (!type) return null;
+  const movie = b.movie && typeof b.movie === 'object' ? (b.movie as Record<string, unknown>) : undefined;
+  const series = b.series && typeof b.series === 'object' ? (b.series as Record<string, unknown>) : undefined;
+  const app: HookEvent['app'] = movie ? 'radarr' : series ? 'sonarr' : typeof b.applicationUrl === 'string' || typeof b.instanceName === 'string' ? (/radarr/i.test(String(b.instanceName ?? '')) ? 'radarr' : /sonarr/i.test(String(b.instanceName ?? '')) ? 'sonarr' : 'unknown') : 'unknown';
+  const eps = Array.isArray(b.episodes) ? (b.episodes as unknown[]).slice(0, 50) : [];
+  const ev: HookEvent = {
+    type,
+    app,
+    tmdbId: posInt((movie ?? series)?.tmdbId),
+    tvdbId: posInt(series?.tvdbId),
+    imdbId: small((movie ?? series)?.imdbId, 16),
+    episodes: eps.map((e) => (e && typeof e === 'object' ? { id: posInt((e as Record<string, unknown>).id), season: typeof (e as Record<string, unknown>).seasonNumber === 'number' ? (e as { seasonNumber: number }).seasonNumber : undefined, episode: posInt((e as Record<string, unknown>).episodeNumber) } : {})),
+    downloadId: small(b.downloadId, 80),
+  };
+  if (type === 'Health' || type === 'HealthRestored') ev.health = { level: small(b.level, 16) ?? '', type: small(b.type, 48) ?? '' };
+  return ev;
+}
+
+// ---------- forward-only stages ----------
+export type ItemStage = 'searching' | 'grabbed' | 'downloading' | 'importing' | 'library' | 'ready';
+const ORDER: ItemStage[] = ['searching', 'grabbed', 'downloading', 'importing', 'library', 'ready'];
+
+export class StageMachine {
+  private m = new Map<string, { stage: ItemStage; at: number; attention?: string }>();
+  constructor(private readonly ttlMs = 60 * 60_000, private readonly now: () => number = Date.now) {}
+  /** moves forward only; returns whether it moved (false = a repeated or late event: nothing to do) */
+  advance(key: string, stage: ItemStage): boolean {
+    this.prune();
+    const cur = this.m.get(key);
+    if (cur && ORDER.indexOf(cur.stage) >= ORDER.indexOf(stage)) return false;
+    this.m.set(key, { stage, at: this.now(), attention: cur?.attention });
+    return true;
+  }
+  get(key: string): ItemStage | undefined {
+    const e = this.m.get(key);
+    return e && this.now() - e.at < this.ttlMs ? e.stage : undefined;
+  }
+  /** the file went away (EpisodeFileDelete) or the item was asked for again: start over */
+  reset(key: string): void {
+    this.m.delete(key);
+  }
+  /** a human is needed (ManualInteractionRequired / import blocked); cleared by the next forward move */
+  flag(key: string, why: string): void {
+    const cur = this.m.get(key);
+    this.m.set(key, { stage: cur?.stage ?? 'searching', at: this.now(), attention: why.slice(0, 60) });
+  }
+  attention(key: string): string | undefined {
+    return this.m.get(key)?.attention;
+  }
+  get size(): number {
+    return this.m.size;
+  }
+  private prune(): void {
+    if (this.m.size < 2000) return;
+    const t = this.now();
+    for (const [k, e] of this.m) if (t - e.at > this.ttlMs) this.m.delete(k);
+    while (this.m.size >= 2000) this.m.delete(this.m.keys().next().value as string);
+  }
+}
+
+// ---------- long-poll wake-ups ----------
+export class StatusWaiters {
+  private w = new Map<string, Set<() => void>>();
+  private total = 0;
+  constructor(private readonly cap = 300) {}
+  /** resolves true when notified, false on the timeout (or at once when too many are waiting) */
+  wait(key: string, ms: number): Promise<boolean> {
+    if (this.total >= this.cap || ms <= 0) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      let done = false;
+      const set = this.w.get(key) ?? new Set();
+      const fin = (v: boolean) => {
+        if (done) return;
+        done = true;
+        clearTimeout(t);
+        set.delete(wake);
+        if (!set.size) this.w.delete(key);
+        this.total--;
+        resolve(v);
+      };
+      const wake = () => fin(true);
+      const t = setTimeout(() => fin(false), ms);
+      t.unref?.();
+      set.add(wake);
+      this.w.set(key, set);
+      this.total++;
+    });
+  }
+  /** wake the waiters of one item (`movie:123`, `tv:456`); no key wakes everyone (an event we cannot place) */
+  notify(key?: string): void {
+    const sets = key ? [this.w.get(key)] : [...this.w.values()];
+    for (const s of sets) if (s) for (const f of [...s]) f();
+  }
+  get waiting(): number {
+    return this.total;
+  }
+}
+
+// ---------- AltMount completion watcher ----------
+export interface AltMountWatchConfig {
+  url: string;
+  apiKey: string;
+  pathMap: [string, string][];
+  timeoutMs: number;
+}
+
+export interface WatchDeps {
+  fetchImpl: typeof fetch;
+  arrs: () => { sonarr?: ArrEndpoint; radarr?: ArrEndpoint };
+  /** is the completed item visible on the BFF's filesystem (default: fs.stat) */
+  exists?: (path: string) => Promise<boolean>;
+  now?: () => number;
+  /** an item finished and the arr was kicked */
+  onKicked?: (info: { nzoId: string; category: string; kicked: ('sonarr' | 'radarr')[]; pathMs: number; visible: boolean }) => void;
+  log?: (msg: string, d?: Record<string, unknown>) => void;
+}
+
+interface SabSlot { nzo_id?: string; status?: string; storage?: string; path?: string; category?: string; name?: string; completed?: number | string }
+
+export class AltMountWatcher {
+  private active = new Map<string, number>();
+  private seen = new Map<string, number>();
+  private timer?: ReturnType<typeof setTimeout>;
+  private running = false;
+  private primed = false;
+  readonly counters = { polls: 0, kicks: 0, pathTimeouts: 0, errors: 0 };
+  constructor(readonly cfg: AltMountWatchConfig & { pollMs: number; pathWaitMs: number }, private readonly deps: WatchDeps) {}
+
+  /** a user request is active: poll fast for a while (the entry expires by itself after `forMs`) */
+  activate(key: string, forMs = 10 * 60_000): void {
+    this.active.set(key, (this.deps.now ?? Date.now)() + forMs);
+    if (!this.timer && !this.running) this.schedule(0);
+  }
+  release(key: string): void {
+    this.active.delete(key);
+  }
+  get activeCount(): number {
+    this.expire();
+    return this.active.size;
+  }
+  stop(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = undefined;
+    this.active.clear();
+  }
+  private expire(): void {
+    const t = (this.deps.now ?? Date.now)();
+    for (const [k, until] of this.active) if (until < t) this.active.delete(k);
+  }
+  private schedule(ms: number): void {
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      void this.tick().finally(() => {
+        if (this.activeCount > 0) this.schedule(this.cfg.pollMs);
+        else this.primed = false;
+      });
+    }, ms);
+    this.timer.unref?.();
+  }
+  private mapPath(p: string): string {
+    for (const [from, to] of this.cfg.pathMap) if (p === from || p.startsWith(`${from}/`)) return to + p.slice(from.length);
+    return p;
+  }
+  /** one history read; exported for the tests */
+  async tick(): Promise<void> {
+    if (this.running) return;
+    this.running = true;
+    try {
+      this.counters.polls++;
+      const now = (this.deps.now ?? Date.now)();
+      const r = await this.deps.fetchImpl(`${this.cfg.url}/sabnzbd/api?mode=history&output=json&limit=20&apikey=${encodeURIComponent(this.cfg.apiKey)}`, { headers: { 'X-API-Key': this.cfg.apiKey, accept: 'application/json' }, signal: AbortSignal.timeout(this.cfg.timeoutMs) });
+      if (!r.ok) throw new Error(`history HTTP ${r.status}`);
+      const j = (await r.json()) as { history?: { slots?: SabSlot[] } };
+      const slots = j.history?.slots ?? [];
+      const first = !this.primed;
+      this.primed = true;
+      for (const sl of slots) {
+        const id = sl.nzo_id;
+        if (!id || this.seen.has(id) || String(sl.status ?? '').toLowerCase() !== 'completed') continue;
+        this.seen.set(id, now);
+        // what finished before we started looking (or long ago) is not news
+        const doneAt = Number(sl.completed) * 1000;
+        if (first && (!Number.isFinite(doneAt) || now - doneAt > 120_000)) continue;
+        if (Number.isFinite(doneAt) && now - doneAt > 120_000) continue;
+        await this.kick(sl);
+      }
+      if (this.seen.size > 500) for (const k of [...this.seen.keys()].slice(0, 250)) this.seen.delete(k);
+    } catch (e) {
+      this.counters.errors++;
+      this.deps.log?.('altmount-watch', { error: (e as Error).message });
+    } finally {
+      this.running = false;
+    }
+  }
+  private async kick(sl: SabSlot): Promise<void> {
+    const t0 = (this.deps.now ?? Date.now)();
+    const raw = sl.storage || sl.path || '';
+    const exists = this.deps.exists ?? (async (p: string) => stat(p).then(() => true, () => false));
+    let visible = !raw;
+    if (raw) {
+      const p = this.mapPath(raw);
+      // the import is done on AltMount's side; the arr can only import what its own mount shows: wait for the path (bounded)
+      for (let waited = 0; ; waited += 200) {
+        if (await exists(p)) { visible = true; break; }
+        if (waited >= this.cfg.pathWaitMs) { this.counters.pathTimeouts++; break; }
+        await new Promise((res) => setTimeout(res, 200));
+      }
+    }
+    const cat = String(sl.category ?? '').toLowerCase();
+    const arrs = this.deps.arrs();
+    const targets: ('sonarr' | 'radarr')[] = /tv|sonarr|series|show/.test(cat) ? ['sonarr'] : /movie|radarr|film/.test(cat) ? ['radarr'] : ['sonarr', 'radarr'];
+    const kicked: ('sonarr' | 'radarr')[] = [];
+    await Promise.all(targets.map(async (k) => {
+      const e = arrs[k];
+      if (!e) return;
+      try {
+        await arrCall(this.deps.fetchImpl, e, 'POST', '/api/v3/command', {}, { name: 'RefreshMonitoredDownloads' }, 8_000);
+        kicked.push(k);
+        this.counters.kicks++;
+      } catch (err) {
+        this.counters.errors++;
+        this.deps.log?.('altmount-watch kick', { k, error: (err as Error).message });
+      }
+    }));
+    this.deps.onKicked?.({ nzoId: sl.nzo_id ?? '', category: cat, kicked, pathMs: (this.deps.now ?? Date.now)() - t0, visible });
+  }
+}
+
+export function altMountWatchConfigFromEnv(env: NodeJS.ProcessEnv = process.env): (AltMountWatchConfig & { pollMs: number; pathWaitMs: number }) | null {
+  const c = arrEventsConfigFromEnv(env);
+  const url = (env.ALTMOUNT_URL ?? '').trim().replace(/\/+$/, '');
+  const apiKey = (env.ALTMOUNT_API_KEY ?? '').trim();
+  if (!c.watch || !url || !apiKey) return null;
+  return {
+    url,
+    apiKey,
+    pathMap: (env.ALTMOUNT_PATH_MAP ?? '').split(',').map((p) => p.split('=').map((x) => x.trim()) as [string, string]).filter((p) => p.length === 2 && p[0] && p[1]),
+    timeoutMs: Number(env.ALTMOUNT_TIMEOUT_SEC ?? 5) * 1000,
+    pollMs: c.watchPollMs,
+    pathWaitMs: c.pathWaitMs,
+  };
+}
+
+// ---------- the restart guard ----------
+/**
+ * Our own jobs must never restart Jellyfin or the mount while somebody is watching (a restart makes Jellyfin drop on-demand
+ * items whose symlinks dangle for a moment). `streaming` is catalog.anyStreaming(); `lastReportAt` the newest playback report.
+ */
+export function restartGuard(o: { streams: number; lastReportAt: number; now?: number; windowMs?: number }): { allowed: boolean; reason?: string } {
+  const now = o.now ?? Date.now();
+  if (o.streams > 0) return { allowed: false, reason: `${o.streams} active stream(s)` };
+  const w = o.windowMs ?? 15 * 60_000;
+  if (o.lastReportAt && now - o.lastReportAt < w) return { allowed: false, reason: `playback report ${Math.round((now - o.lastReportAt) / 1000)} s ago` };
+  return { allowed: true };
+}

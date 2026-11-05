@@ -424,7 +424,7 @@ export class ReleaseTriage {
    * Walk the ranked candidates in batches of topN. Within a batch every candidate is checked in parallel; the best-ranked healthy one wins
    * (a better-ranked one still running is waited for at most graceMs). Dead candidates are skipped without any network call.
    */
-  async select(cands: TriageCandidate[], o: { itemKey?: string; consumer?: 'user' | 'resolve' | 'canary'; maxBatches?: number } = {}): Promise<SelectResult> {
+  async select(cands: TriageCandidate[], o: { itemKey?: string; consumer?: 'user' | 'resolve' | 'canary' | 'heal'; maxBatches?: number } = {}): Promise<SelectResult> {
     const t0 = this.now();
     this.counters.selects++;
     const results = new Map<string, TriageResult>();

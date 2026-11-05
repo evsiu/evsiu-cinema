@@ -4,7 +4,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import QRCode from 'qrcode';
 import { API } from '../../shared/api';
-import { protectedTitles } from '../../shared/protect';
+import { keepOptionsFromEnv, protectedTitles } from '../../shared/protect';
 import { resolveAvatarId } from '../../shared/avatars';
 import type { AdminProfile, Profile, ProfileLimits, ProtectedTitleView, TwoFactorStatus } from '../../shared/types';
 import type { LiveCatalog, Session } from './catalog';
@@ -247,7 +247,7 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
   // ---------- keep-while-watching ----------
   const protectedView = async (): Promise<ProtectedTitleView[]> => {
     const users = new Map((await catalog.jf.listUsers().catch(() => [])).map((u) => [u.Id!, u.Name ?? 'Profile']));
-    const list = protectedTitles(state.ledger.all(Date.now() - 400 * 86_400_000), { now: Date.now() });
+    const list = protectedTitles(state.ledger.all(Date.now() - 400 * 86_400_000), { now: Date.now(), ...keepOptionsFromEnv(process.env) });
     return list.map((p) => ({
       titleId: p.db === 'tmdb' ? tmdbTitleId(p.kind === 'movie' ? 'movie' : 'tv', p.id) : undefined,
       title: p.title ?? `${p.kind === 'movie' ? 'Movie' : 'Series'} ${p.db.toUpperCase()} ${p.id}`,
@@ -259,7 +259,7 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
   // periodic sync (KEEP_TAG_EVERY_MIN): Maintainerr runs on its own schedule, so the tag must already be there
   if (d.keep.enabled && cfg.keepTag.everyMin > 0 && process.env.NODE_ENV !== 'test') {
     const tick = async () => {
-      const r = await d.keep.sync(protectedTitles(state.ledger.all(Date.now() - 400 * 86_400_000), { now: Date.now() })).catch((e: Error) => ({ error: e.message }));
+      const r = await d.keep.sync(protectedTitles(state.ledger.all(Date.now() - 400 * 86_400_000), { now: Date.now(), ...keepOptionsFromEnv(process.env) })).catch((e: Error) => ({ error: e.message }));
       if ((r as { error?: string }).error) app.log.warn({ keepSync: r }, 'keep-tag sync failed');
     };
     const first = setTimeout(() => void tick(), 60_000);
@@ -274,7 +274,7 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
   app.post(API.adminProtectedSync, async (req) => {
     const s = adminSession(req);
     if (!d.keep.enabled) throw new HttpError(409, 'Set RADARR_URL/RADARR_API_KEY and/or SONARR_URL/SONARR_API_KEY to sync the keep tag');
-    const r = await d.keep.sync(protectedTitles(state.ledger.all(Date.now() - 400 * 86_400_000), { now: Date.now() }));
+    const r = await d.keep.sync(protectedTitles(state.ledger.all(Date.now() - 400 * 86_400_000), { now: Date.now(), ...keepOptionsFromEnv(process.env) }));
     state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'keep.sync', ip: ip(req), ok: !r.error, detail: r as unknown as Record<string, unknown> });
     return r;
   });

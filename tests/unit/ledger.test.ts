@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { episodeKey, episodeKeys, exportRows, importEvents, mergeProgress, movieKey, needsWriteBack, parseKey, resumable, resumeCaption, titleKeyOf, userDataFor, type LedgerEvent, type LedgerRow } from '../../shared/ledger';
-import { nextEpisode, protectedTitles } from '../../shared/protect';
+import { keepOptionsFromEnv, keepSet, keptBy, nextEpisode, protectedTitles } from '../../shared/protect';
 import { StateDb } from '../../server/src/state';
 
 const K = movieKey(42);
@@ -185,12 +185,11 @@ describe('keep-while-watching (Maintainerr)', () => {
     expect(list.find((p) => p.id === 1)!.viewers[0].state).toBe('watching');
     expect(list.find((p) => p.id === 4)!.reason).toMatch(/30 days/);
   });
-  it('series: the episode in progress plus the next two (rolling into the next season)', () => {
+  it('series: the episode in progress plus the next one (rolling into the next season); nextEpisodes: 2 is still available', () => {
     const counts = { 'ep:tmdb:9': { 1: 6, 2: 8 } };
-    const [p] = protectedTitles(
-      [row('a', 'ep:tmdb:9:s1e5', now - day, { played: true, positionSec: 0 }), row('a', 'ep:tmdb:9:s1e6', now - day / 2, { positionSec: 900 })],
-      { now, episodeCounts: counts },
-    );
+    const rows = [row('a', 'ep:tmdb:9:s1e5', now - day, { played: true, positionSec: 0 }), row('a', 'ep:tmdb:9:s1e6', now - day / 2, { positionSec: 900 })];
+    expect(protectedTitles(rows, { now, episodeCounts: counts })[0].keepEpisodes).toEqual([{ season: 1, episode: 6 }, { season: 2, episode: 1 }]);
+    const [p] = protectedTitles(rows, { now, episodeCounts: counts, nextEpisodes: 2 });
     expect(p.kind).toBe('series');
     expect(p.keepEpisodes).toEqual([{ season: 1, episode: 6 }, { season: 2, episode: 1 }, { season: 2, episode: 2 }]);
     expect(nextEpisode(2, 8, counts['ep:tmdb:9'])).toBeNull();
@@ -200,5 +199,53 @@ describe('keep-while-watching (Maintainerr)', () => {
     const counts = { 'ep:tmdb:7': { 1: 2 } };
     const [p] = protectedTitles([row('a', 'ep:tmdb:7:s1e2', now - 50 * day, { played: true, positionSec: 0 }), row('b', 'ep:tmdb:7:s1e1', now - 50 * day, { positionSec: 300 })], { now, episodeCounts: counts });
     expect(p.viewers.map((v) => `${v.profile}:${v.state}`).sort()).toEqual(['a:finished', 'b:watching']);
+  });
+});
+
+describe('keep set (phase 2, item 8): the viewer\'s actual place, short rules', () => {
+  const now = Date.UTC(2026, 9, 13);
+  const row = (profile: string, key: string, at: number, x: Partial<LedgerRow> = {}): LedgerRow => {
+    const pk = parseKey(key)!;
+    return { profile, key, kind: pk.kind, tmdb: pk.id, season: pk.season, episode: pk.episode, positionSec: 600, durationSec: 3000, played: false, updatedAt: at, source: 'report', hidden: false, ...x };
+  };
+  const H = 3_600_000;
+  const opts = { now, ...keepOptionsFromEnv({}) };
+  const eps = { 'ep:tmdb:5': { 1: 10 } };
+  it('keys off the row touched last, not the highest-numbered episode (skip-around, finale first)', () => {
+    // played E10 (the finale) long ago, then went back to E2 and is part-way through it
+    const rows = [row('a', 'ep:tmdb:5:s1e10', now - 5 * H, { played: true, positionSec: 0 }), row('a', 'ep:tmdb:5:s1e2', now - H, { positionSec: 600 })];
+    const [k] = keepSet(rows, { ...opts, episodeCounts: eps });
+    expect(k.episodes).toEqual([{ season: 1, episode: 2 }, { season: 1, episode: 3 }]);
+    expect(k.profiles).toEqual(['a']);
+  });
+  it('the finale played earlier never marks the series done; finishing the finale last does', () => {
+    const early = [row('a', 'ep:tmdb:5:s1e10', now - 5 * H, { played: true, positionSec: 0 }), row('a', 'ep:tmdb:5:s1e4', now - H, { positionSec: 300 })];
+    expect(protectedTitles(early, { now, ...keepOptionsFromEnv({}), episodeCounts: eps })[0].viewers[0].state).toBe('watching');
+    const last = [row('a', 'ep:tmdb:5:s1e4', now - 5 * H, { played: true, positionSec: 0 }), row('a', 'ep:tmdb:5:s1e10', now - H, { played: true, positionSec: 0 })];
+    expect(keepSet(last, { ...opts, episodeCounts: eps })).toEqual([]);
+  });
+  it('a Played episode being rewatched (position inside the resume window) is in progress and is kept', () => {
+    const [k] = keepSet([row('a', 'ep:tmdb:5:s1e3', now - H, { played: true, positionSec: 900 })], { ...opts, episodeCounts: eps });
+    expect(k.episodes).toEqual([{ season: 1, episode: 3 }, { season: 1, episode: 4 }]);
+  });
+  it('a finished episode keeps only the queued next one, and only while the viewer is active (12 h)', () => {
+    const rows = (at: number) => [row('a', 'ep:tmdb:5:s1e3', at, { played: true, positionSec: 0 })];
+    expect(keepSet(rows(now - H), { ...opts, episodeCounts: eps })[0].episodes).toEqual([{ season: 1, episode: 4 }]);
+    expect(keepSet(rows(now - 13 * H), { ...opts, episodeCounts: eps })).toEqual([]);
+  });
+  it('a movie: kept while part-way and active; finished (> 90 %) or idle for 12 h it is not', () => {
+    const m = (pos: number, at: number) => [row('a', 'movie:tmdb:7', at, { positionSec: pos })];
+    expect(keepSet(m(1800, now - H), opts).map((k) => k.titleKey)).toEqual(['movie:tmdb:7']);
+    expect(keepSet(m(3300, now - H), opts)).toEqual([]);
+    expect(keepSet(m(1800, now - 13 * H), opts)).toEqual([]);
+  });
+  it('keptBy answers for an episode file, a whole series and a movie', () => {
+    const set = keepSet([row('a', 'ep:tmdb:5:s1e3', now - H, { positionSec: 600 }), row('b', 'movie:tmdb:7', now - H, { positionSec: 1800 })], { ...opts, episodeCounts: eps });
+    expect(keptBy(set, { kind: 'episode', tmdbId: 5, season: 1, episodes: [3] })).toBeTruthy();
+    expect(keptBy(set, { kind: 'episode', tmdbId: 5, season: 1, episodes: [4] })).toBeTruthy();
+    expect(keptBy(set, { kind: 'episode', tmdbId: 5, season: 1, episodes: [1, 2] })).toBeUndefined();
+    expect(keptBy(set, { kind: 'series', tmdbId: 5 })).toBeTruthy();
+    expect(keptBy(set, { kind: 'movie', tmdbId: 7 })).toBeTruthy();
+    expect(keptBy(set, { kind: 'movie', tmdbId: 8 })).toBeUndefined();
   });
 });

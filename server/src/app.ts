@@ -25,7 +25,8 @@ import { Portraits, proxyHeadshots, registerPortraitRoute } from './portraits';
 import { annotateBlurhash, ImageCache, imageSelfTest, pickFormat, type ImageSelfTest } from './images';
 import { resolveClientClass, type ClientClass } from '../../shared/quality/caps';
 import { ThroughputEstimator } from '../../shared/quality/smartstart';
-import type { PrepareCancelBody, PrewarmBody } from '../../shared/api';
+import type { PrepareCancelBody, PrewarmBody, ResolveBody, StatusResponse } from '../../shared/api';
+import { parseTitleId } from './map';
 import type { Lane, RemoteCommand } from '../../shared/types';
 import { JellyfinAdapter } from './jellyfin';
 import { Warmer, warmConfigFromEnv } from './warm';
@@ -60,6 +61,7 @@ import { NntpClient, nntpConfigFromEnv } from './nntp';
 import { NntpArticleProber, probePolicyFromEnv } from './nntp-prober';
 import { ReleaseTriage, triageConfigFromEnv } from './release-triage';
 import { HedgedSearch, hedgeConfigFromEnv } from './hedged-search';
+import { ResolveAhead, resolveConfigFromEnv } from './resolve-ahead';
 import { SearchLadder, ladderConfigFromEnv } from './search-ladder';
 import { Verifier, verifyConfigFromEnv } from './verify';
 import { ProvenStore, provenConfigFromEnv } from './proven';
@@ -166,6 +168,8 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   const hostOk = hostAllowList({ publicUrl: cfg.publicUrl, tunnelHosts: cfg.tunnelHosts, corsOrigins: cfg.corsOrigins, extra: (process.env.ALLOWED_HOSTS ?? '').split(',').map((x) => x.trim()).filter(Boolean) });
   app.addHook('onRequest', async (req, reply) => {
     if (!req.url.startsWith('/api/')) return;
+    // the arr webhooks come from the arr containers by their own host name and carry a secret: the host check does not apply to them
+    if (process.env.ARR_WEBHOOK_TOKEN && /^\/api\/hooks\/(arr|restart-guard|keep-set)(\?|$)/.test(req.url)) return;
     if (!hostOk(req.headers.host) || (req.headers['x-forwarded-host'] && !hostOk(String(req.headers['x-forwarded-host']).split(',')[0]))) return reply.code(421).send({ error: 'Unknown host name', code: 'bad_host' });
     if (crossSiteWrite(req.headers, req.method, cfg.corsOrigins) && !req.url.startsWith('/api/stream/')) return reply.code(403).send({ error: 'Cross-site request refused', code: 'cross_site' });
   });
@@ -717,13 +721,27 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     r8?.trackStart(req.body.titleId, req.body.lane === 'best' ? 'best' : 'now', req.body.episodeId);
     return catalog.request(session(req), req.body.titleId, req.body.seasons, req.body.lane, req.body.episodeId);
   });
-  app.get<{ Params: { id: string }; Querystring: { lane?: Lane; episode?: string; heal?: string } }>('/api/status/:id', async (req) => {
+  app.get<{ Params: { id: string }; Querystring: { lane?: Lane; episode?: string; heal?: string; wait?: string; sig?: string } }>('/api/status/:id', async (req) => {
     const s = session(req);
     const lane = req.query.lane === 'best' ? 'best' : 'now';
-    // round 9: one episode's state (Get → Searching → Adding to library → Ready)
-    if (req.query.episode) return r8 ? r8.episodeStatus(s, req.params.id, req.query.episode, lane) : catalog.episodeStatus(s, req.params.id, req.query.episode, lane);
-    const heal = req.query.heal === '1';
-    return r8 ? r8.status(s, req.params.id, lane, heal) : catalog.status(s, req.params.id, lane, heal);
+    const read = (): Promise<StatusResponse> => {
+      // round 9: one episode's state (Get → Searching → Adding to library → Ready)
+      if (req.query.episode) return r8 ? r8.episodeStatus(s, req.params.id, req.query.episode, lane) : catalog.episodeStatus(s, req.params.id, req.query.episode, lane);
+      const heal = req.query.heal === '1';
+      return r8 ? r8.status(s, req.params.id, lane, heal) : catalog.status(s, req.params.id, lane, heal);
+    };
+    // Long-poll (phase 2 item 4): ?wait=<seconds, ≤ 3>&sig=<what the client last saw>. When nothing changed since `sig`, the reply is held until
+    // an arr event / AltMount completion / import wakes this item (or `wait` passes), so the client sees the change in milliseconds instead
+    // of at its next fixed poll. A client that sends neither gets the plain answer as before (STATUS_WAIT=off does the same for all).
+    const wait = Math.min(3, Math.max(0, Number(req.query.wait) || 0));
+    if (!wait || !catalog.arrEventsCfg.statusWait) return read();
+    const first = await read();
+    const sigOf = (r: StatusResponse) => `${r.event.step}|${Math.round(r.event.progress * 100)}|${r.event.message}`;
+    if (first.event.step === 'ready' || first.event.step === 'failed' || sigOf(first) !== (req.query.sig ?? '')) return first;
+    const pid = parseTitleId(req.params.id);
+    if (!pid || pid.src !== 'tmdb') return first;
+    await catalog.waiters.wait(`${pid.kind}:${pid.tmdbId}`, wait * 1000);
+    return read();
   });
   app.post<{ Body: PrepareCancelBody }>(API.prepareCancel, async (req) => {
     const s = session(req);
@@ -734,6 +752,12 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     r8?.trackForget(s.userId, b.titleId, lane, typeof b.episodeId === 'string' ? b.episodeId : undefined);
     catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'prepare.cancel', target: `${b.titleId} ${b.episodeId ?? ''}`.trim(), ip: req.ip, ok: true });
     return r;
+  });
+  // resolve-ahead: search + verify, never a download (the per-profile rate limit lives in resolve-ahead.ts)
+  app.post<{ Body: ResolveBody }>(API.resolve, async (req) => {
+    const b = req.body ?? ({} as ResolveBody);
+    if (typeof b.titleId !== 'string') throw new HttpError(400, 'Bad title id');
+    return catalog.resolveAhead(session(req), b.titleId, b.reason, typeof b.episodeId === 'string' ? b.episodeId : undefined);
   });
   app.post<{ Body: PrewarmBody }>(API.prewarm, async (req) => ({ result: await catalog.prewarm(session(req), req.body.titleId, req.body.reason, req.body.season, req.body.episodeId) }));
   app.post<{ Body: { titleId: string; watched: boolean; episodeId?: string } }>(API.watched, async (req) => (await catalog.markWatched(session(req), req.body.titleId, !!req.body.watched, req.body.episodeId), { ok: true }));
@@ -957,6 +981,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       busy: () => prepareGate().busy(),
       mount: mountGuard,
       afterHeal: (keys) => cat.afterLibraryRemoval(keys),
+      // the re-search after a heal goes through the pre-grab triage (the next verified release from the earlier search, no new search); HEAL_VIA_PREFILTER=off = the arr's own search command
+      replace: (process.env.HEAL_VIA_PREFILTER ?? 'on').toLowerCase() === 'off' ? undefined : (inst, ctx) => cat.prefilter.replaceNext({ kind: inst.kind, app: inst.name, e: inst.e, itemId: ctx.itemId, seriesId: ctx.seriesId, label: ctx.label, season: ctx.season, episode: ctx.episode, consumer: 'heal' }).then((r) => r.handled),
       audit: cat.state.audit,
       log: (msg, detail) => app.log.info(detail ?? {}, msg),
     });
@@ -997,6 +1023,11 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const ladder = new SearchLadder(ladderConfigFromEnv(), { hedge: (app as unknown as { hedge?: HedgedSearch }).hedge });
     cat.prefilter.attach({ ladder });
     app.decorate('ladder', ladder);
+    // resolve-ahead (resolve-ahead.ts, RESOLVE_AHEAD=off|dry|on): search + triage only, for what a person is about to play; Play then grabs the verified release at once
+    {
+      const resolver = new ResolveAhead(resolveConfigFromEnv(), { hedge: (app as unknown as { hedge?: HedgedSearch }).hedge, triage: cat.prefilter.triage, audit: cat.state.audit });
+      cat.attachResolver(resolver);
+    }
     const nntpProber = nntp
       ? new NntpArticleProber({ src: nntp, fetchImpl, prowlarr: process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY ? { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY } : undefined, policy: probePolicyFromEnv(), log: (msg, detail) => app.log.info(detail ?? {}, msg) })
       : undefined;

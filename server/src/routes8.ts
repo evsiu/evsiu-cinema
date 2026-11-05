@@ -10,14 +10,16 @@
 import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/index.js';
 import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { statfsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import type { StatusResponse } from '../../shared/api';
+import { keepOptionsFromEnv, keepSet } from '../../shared/protect';
 import { linkSportsToGuide } from '../../shared/live/guide';
 import { stageFromArr, withStage } from '../../shared/prepare-stage';
 import type { AppNotification, HomeData, Lane, Rating, Row, SportsEvent, TitleDetail, TitleKind, TitleSummary } from '../../shared/types';
 import { ArrStatus, arrStatusConfigFromEnv } from './arrstatus';
+import { hookTokenOk, parseHook } from './arr-events';
 import { parseTmdbEpisode } from './episodeget';
 import type { LiveCatalog, Session } from './catalog';
 import type { Config } from './config';
@@ -387,21 +389,45 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     const guards = await ((app as unknown as { pipelineStats?: () => Promise<Record<string, unknown>> }).pipelineStats?.() ?? Promise.resolve({})).catch((e) => ({ error: String(e) }));
     return { count: done.length, medianSec: q(0.5), p90Sec: q(0.9), slowestSec: done.at(-1) ?? null, recent: finished.slice(-20).reverse(), ...guards };
   });
-  // Event-driven readiness (ARR_WEBHOOK_TOKEN set): Radarr / Sonarr -> Settings -> Connect -> Webhook, URL
-  // http://<cinema>/api/hooks/arr?token=<ARR_WEBHOOK_TOKEN>, trigger "On Import / On Upgrade". Without the token the route does not exist.
+  // Event-driven readiness (ARR_WEBHOOK_TOKEN set): Radarr / Sonarr -> Settings -> Connect -> Webhook (POST), URL
+  // http://<cinema>/api/hooks/arr, header "X-Evsiu-Hook: <ARR_WEBHOOK_TOKEN>" (?token= still works), events: On Grab, On Import,
+  // On Upgrade, On Series Add / Movie Added, On Episode/Movie File Delete, On Manual Interaction Required, On Health Issue.
+  // Without the token the route does not exist. The host check (421) is skipped for this route only: it is token-authenticated and the
+  // arr calls it by its container host name. The body is limited (ARR_HOOK_MAX_BYTES) and only ids are read from it (arr-events.ts).
   const hookToken = env.ARR_WEBHOOK_TOKEN ?? '';
+  /** the retention keep set (shared/protect.ts keepSet): the current movie / episode of each active viewer + the single queued-next episode */
+  const currentKeepSet = () => {
+    const opts = keepOptionsFromEnv(env);
+    const now = Date.now();
+    return { now, rules: { idleH: Math.round((opts.abandonDays ?? 0.5) * 24 * 10) / 10, nextEpisodes: opts.nextEpisodes }, entries: keepSet(catalog.state.ledger.all(now - 400 * 86_400_000), { now, ...opts }) };
+  };
+  app.get('/api/admin/keep-set', async (req) => {
+    const s = d.session(req);
+    if (!s.profile.isAdmin) throw new HttpError(403, 'Admins only');
+    return currentKeepSet();
+  });
   if (hookToken) {
-    app.post<{ Querystring: { token?: string }; Body: { eventType?: string; movie?: { tmdbId?: number }; series?: { tmdbId?: number } } }>('/api/hooks/arr', async (req, reply) => {
-      const given = String(req.query.token ?? req.headers['x-evsiu-hook'] ?? '');
-      const a = Buffer.from(given);
-      const b = Buffer.from(hookToken);
-      if (a.length !== b.length || !timingSafeEqual(a, b)) return reply.code(401).send({ error: 'bad token' });
-      const body = req.body ?? {};
-      if (body.eventType === 'Download' || body.eventType === 'Upgrade') {
-        if (body.movie?.tmdbId) await catalog.onArrImported('movie', body.movie.tmdbId);
-        else if (body.series) await catalog.onArrImported('tv', body.series.tmdbId);
-      }
-      return { ok: true };
+    const hookCfg = catalog.arrEventsCfg;
+    app.post<{ Querystring: { token?: string }; Body: unknown }>('/api/hooks/arr', { bodyLimit: hookCfg.maxBodyBytes }, async (req, reply) => {
+      if (!hookTokenOk(req.headers['x-evsiu-hook'] ?? req.query.token, hookToken)) return reply.code(401).send({ error: 'bad token' });
+      const ev = parseHook(req.body);
+      if (!ev) return { ok: true, ignored: true };
+      if (ev.type === 'Test') return { ok: true, test: true };
+      const r = await catalog.handleArrHook(ev).catch((e: Error) => {
+        req.log.warn({ err: e.message }, 'arr hook failed');
+        return { handled: false };
+      });
+      return { ok: true, ...r };
+    });
+    // external cleaners (the cloud / NAS cleaner scripts): what is held right now? Anything listed here must not be deleted.
+    app.get<{ Querystring: { token?: string } }>('/api/hooks/keep-set', async (req, reply) => {
+      if (!hookTokenOk(req.headers['x-evsiu-hook'] ?? req.query.token, hookToken)) return reply.code(401).send({ error: 'bad token' });
+      return currentKeepSet();
+    });
+    // for ops scripts (a cron that would restart Jellyfin or the mount): is anybody watching right now?
+    app.get<{ Querystring: { token?: string } }>('/api/hooks/restart-guard', async (req, reply) => {
+      if (!hookTokenOk(req.headers['x-evsiu-hook'] ?? req.query.token, hookToken)) return reply.code(401).send({ error: 'bad token' });
+      return catalog.restartAllowed();
     });
   }
   /** persisted stage timings of the last requests (30 days), the release decisions and attempts: why was that one slow? */
@@ -415,6 +441,8 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
       summary: timings.summary(),
       prefilter: { mode: pre.cfg.mode, counters: pre.counters, deadGroups: pre.memory.summary() },
       ledger: { enabled: catalog.releaseLedger.enabled, ...catalog.releaseLedger.summary(), counters: catalog.releaseLedger.counters },
+      triage: pre.triage ? { mode: pre.triage.cfg.mode, ...pre.triage.summary() } : null,
+      events: { hooks: catalog.hookCounters, waiting: catalog.waiters.waiting, stages: catalog.stages.size, watcher: catalog.watcher ? { active: catalog.watcher.activeCount, ...catalog.watcher.counters } : null, restartGuard: catalog.restartAllowed() },
       gate: { busy: gate.busy(), keys: gate.keys() },
       readyProbe: readyProbe ? { enabled: readyProbe.enabled, counters: readyProbe.counters } : null,
       index: catalog.indexStats,

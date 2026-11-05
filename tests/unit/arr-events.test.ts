@@ -1,0 +1,187 @@
+import { describe, expect, it, vi } from 'vitest';
+import { AltMountWatcher, StageMachine, StatusWaiters, arrEventsConfigFromEnv, hookTokenOk, parseHook, restartGuard } from '../../server/src/arr-events';
+
+describe('hookTokenOk', () => {
+  it('accepts only the exact secret, whatever the length', () => {
+    expect(hookTokenOk('s3cret', 's3cret')).toBe(true);
+    expect(hookTokenOk('s3cre', 's3cret')).toBe(false);
+    expect(hookTokenOk('s3cret!', 's3cret')).toBe(false);
+    expect(hookTokenOk(undefined, 's3cret')).toBe(false);
+    expect(hookTokenOk(['s3cret'], 's3cret')).toBe(false);
+    expect(hookTokenOk('', '')).toBe(false);
+  });
+});
+
+describe('parseHook', () => {
+  it('reads ids only; paths, titles and messages never survive', () => {
+    const ev = parseHook({ eventType: 'Download', movie: { tmdbId: 603, title: 'EVIL', folderPath: '/etc/passwd' }, movieFile: { path: '/etc/shadow' }, downloadId: 'ABC123' });
+    expect(ev).toEqual({ type: 'Download', app: 'radarr', tmdbId: 603, tvdbId: undefined, imdbId: undefined, episodes: [], downloadId: 'ABC123' });
+    expect(JSON.stringify(ev)).not.toMatch(/etc|EVIL/);
+  });
+  it('Sonarr episodes: season / episode numbers and ids, bounded', () => {
+    const ev = parseHook({ eventType: 'Grab', series: { tvdbId: 81189, tmdbId: 1396 }, episodes: [{ id: 5, seasonNumber: 1, episodeNumber: 2, title: 'x' }, ...Array.from({ length: 80 }, () => ({}))] });
+    expect(ev?.app).toBe('sonarr');
+    expect(ev?.episodes.length).toBe(50);
+    expect(ev?.episodes[0]).toEqual({ id: 5, season: 1, episode: 2 });
+  });
+  it('unknown events, junk and hostile numbers are ignored or dropped', () => {
+    expect(parseHook(null)).toBeNull();
+    expect(parseHook('x')).toBeNull();
+    expect(parseHook({ eventType: 'Rename' })).toBeNull();
+    expect(parseHook({ eventType: 'Download', movie: { tmdbId: -1 } })?.tmdbId).toBeUndefined();
+    expect(parseHook({ eventType: 'Download', movie: { tmdbId: 1.5 } })?.tmdbId).toBeUndefined();
+    expect(parseHook({ eventType: 'Download', movie: { tmdbId: '603' } })?.tmdbId).toBeUndefined();
+  });
+  it('Health keeps level and type, not the message', () => {
+    const ev = parseHook({ eventType: 'Health', level: 'warning', type: 'IndexerStatusCheck', message: 'http://secret?apikey=zzz' });
+    expect(ev?.health).toEqual({ level: 'warning', type: 'IndexerStatusCheck' });
+    expect(JSON.stringify(ev)).not.toContain('zzz');
+  });
+});
+
+describe('StageMachine', () => {
+  it('moves forward only and says whether it moved', () => {
+    const m = new StageMachine();
+    expect(m.advance('tv:1', 'grabbed')).toBe(true);
+    expect(m.advance('tv:1', 'grabbed')).toBe(false);
+    expect(m.advance('tv:1', 'searching')).toBe(false);
+    expect(m.advance('tv:1', 'importing')).toBe(true);
+    expect(m.get('tv:1')).toBe('importing');
+    m.reset('tv:1');
+    expect(m.advance('tv:1', 'searching')).toBe(true);
+  });
+  it('flags an item that needs a human and keeps the stage', () => {
+    const m = new StageMachine();
+    m.advance('movie:1', 'grabbed');
+    m.flag('movie:1', 'ManualInteractionRequired');
+    expect(m.get('movie:1')).toBe('grabbed');
+    expect(m.attention('movie:1')).toBe('ManualInteractionRequired');
+  });
+  it('expires', () => {
+    let t = 0;
+    const m = new StageMachine(1000, () => t);
+    m.advance('a', 'ready');
+    t = 1500;
+    expect(m.get('a')).toBeUndefined();
+  });
+});
+
+describe('StatusWaiters', () => {
+  it('wakes the waiters of one item, times out the rest', async () => {
+    const w = new StatusWaiters();
+    const a = w.wait('movie:1', 5000);
+    const b = w.wait('movie:2', 40);
+    w.notify('movie:1');
+    expect(await a).toBe(true);
+    expect(await b).toBe(false);
+    expect(w.waiting).toBe(0);
+  });
+  it('notify() without a key wakes everyone; a full house answers at once', async () => {
+    const w = new StatusWaiters(2);
+    const a = w.wait('x', 5000);
+    const b = w.wait('y', 5000);
+    expect(await w.wait('z', 5000)).toBe(false);
+    w.notify();
+    expect(await Promise.all([a, b])).toEqual([true, true]);
+  });
+});
+
+describe('restartGuard', () => {
+  it('refuses while streaming or within 15 min of a playback report', () => {
+    const now = 1_000_000_000;
+    expect(restartGuard({ streams: 1, lastReportAt: 0, now }).allowed).toBe(false);
+    expect(restartGuard({ streams: 0, lastReportAt: now - 14 * 60_000, now }).allowed).toBe(false);
+    expect(restartGuard({ streams: 0, lastReportAt: now - 16 * 60_000, now }).allowed).toBe(true);
+    expect(restartGuard({ streams: 0, lastReportAt: 0, now }).allowed).toBe(true);
+  });
+});
+
+describe('config', () => {
+  it('has kill switches', () => {
+    expect(arrEventsConfigFromEnv({ ARR_EVENTS: 'off', ALTMOUNT_WATCH: 'off', STATUS_WAIT: 'off', JF_DIRECT_REFRESH: 'off' } as never)).toMatchObject({ extra: false, watch: false, statusWait: false, directRefresh: false });
+    expect(arrEventsConfigFromEnv({} as never)).toMatchObject({ extra: true, watch: true, statusWait: true, maxBodyBytes: 65536, watchPollMs: 400 });
+  });
+});
+
+describe('AltMountWatcher', () => {
+  const mk = (slots: () => unknown[], opts: { exists?: (p: string) => Promise<boolean>; pathWaitMs?: number } = {}) => {
+    const calls: { url: string; method: string; body?: string }[] = [];
+    const now = Date.now();
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      calls.push({ url: String(url), method: init?.method ?? 'GET', body: init?.body as string | undefined });
+      if (String(url).includes('/sabnzbd/api')) return new Response(JSON.stringify({ history: { slots: slots() } }), { status: 200 });
+      return new Response('{}', { status: 201 });
+    }) as unknown as typeof fetch;
+    const kicked: unknown[] = [];
+    const w = new AltMountWatcher({ url: 'http://am:8080', apiKey: 'K', pathMap: [['/mnt/altmount', '/mnt/remote']], timeoutMs: 2000, pollMs: 400, pathWaitMs: opts.pathWaitMs ?? 1000 }, {
+      fetchImpl,
+      arrs: () => ({ sonarr: { url: 'http://sonarr:8989', apiKey: 'SK' }, radarr: { url: 'http://radarr:7878', apiKey: 'RK' } }),
+      exists: opts.exists ?? (async () => true),
+      onKicked: (i) => kicked.push(i),
+    });
+    return { w, calls, kicked, now };
+  };
+  const doneNow = () => Math.floor(Date.now() / 1000);
+
+  it('kicks Sonarr (and only Sonarr) the moment a tv item completes and its path is visible', async () => {
+    const { w, calls, kicked } = mk(() => [{ nzo_id: 'n1', status: 'Completed', storage: '/mnt/altmount/tv/Show.S01E01', category: 'tv', completed: doneNow() }]);
+    await w.tick(); // first tick primes; a completion within the last 2 min still counts
+    const kick = calls.filter((c) => c.method === 'POST');
+    expect(kick).toHaveLength(1);
+    expect(kick[0].url).toBe('http://sonarr:8989/api/v3/command');
+    expect(JSON.parse(kick[0].body!)).toEqual({ name: 'RefreshMonitoredDownloads' });
+    expect(kicked).toHaveLength(1);
+    await w.tick(); // the same item is never kicked twice
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+  });
+
+  it('waits for the path to appear (mapped to the BFF mount) before kicking', async () => {
+    const seen: string[] = [];
+    let n = 0;
+    const { w, calls } = mk(() => [{ nzo_id: 'n2', status: 'Completed', storage: '/mnt/altmount/movies/Film.2024', category: 'movies', completed: doneNow() }], {
+      exists: async (p) => { seen.push(p); return ++n >= 3; },
+    });
+    await w.tick();
+    expect(seen[0]).toBe('/mnt/remote/movies/Film.2024');
+    expect(n).toBeGreaterThanOrEqual(3);
+    expect(calls.find((c) => c.method === 'POST')?.url).toBe('http://radarr:7878/api/v3/command');
+  });
+
+  it('a path that never appears does not block the kick forever', async () => {
+    const { w, calls, kicked } = mk(() => [{ nzo_id: 'n3', status: 'Completed', storage: '/mnt/altmount/x', category: 'tv', completed: doneNow() }], { exists: async () => false, pathWaitMs: 300 });
+    await w.tick();
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+    expect(w.counters.pathTimeouts).toBe(1);
+    expect((kicked[0] as { visible: boolean }).visible).toBe(false);
+  });
+
+  it('old history and unfinished items are not news; unknown category kicks both arrs', async () => {
+    const { w, calls } = mk(() => [
+      { nzo_id: 'old', status: 'Completed', storage: '/mnt/altmount/a', category: 'tv', completed: doneNow() - 3600 },
+      { nzo_id: 'run', status: 'Downloading', storage: '/mnt/altmount/b', category: 'tv', completed: doneNow() },
+      { nzo_id: 'any', status: 'Completed', storage: '/mnt/altmount/c', category: '', completed: doneNow() },
+    ]);
+    await w.tick();
+    const urls = calls.filter((c) => c.method === 'POST').map((c) => c.url).sort();
+    expect(urls).toEqual(['http://radarr:7878/api/v3/command', 'http://sonarr:8989/api/v3/command']);
+  });
+
+  it('polls only while a request is active, and a failing AltMount is just counted', async () => {
+    vi.useFakeTimers();
+    try {
+      const { w, calls } = mk(() => []);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(calls).toHaveLength(0);
+      w.activate('tv:1');
+      await vi.advanceTimersByTimeAsync(1300);
+      expect(calls.length).toBeGreaterThanOrEqual(3);
+      w.release('tv:1');
+      const n = calls.length;
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(calls.length).toBeLessThanOrEqual(n + 1);
+      w.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

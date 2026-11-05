@@ -209,7 +209,7 @@ export class HedgedSearch {
   }
 
   /** ask every usenet indexer, in parallel, by ID; settle at the deadline with what arrived */
-  async search(q: HedgeQuery): Promise<HedgeResult> {
+  async search(q: HedgeQuery, consumer: 'user' | 'resolve' | 'canary' = 'user'): Promise<HedgeResult> {
     this.counters.searches++;
     const t0 = this.now();
     const all = await this.indexers();
@@ -222,7 +222,7 @@ export class HedgedSearch {
       const rec: HedgeResult['perIndexer'][number] = { id: ix.id, name: ix.name, ms: 0, status: 'pending', count: 0 };
       per.push(rec);
       if ((this.parked.get(ix.id) ?? 0) > this.now()) { rec.status = 'parked'; continue; }
-      if (!budget.take('user').ok) { rec.status = 'budget'; this.counters.budgetDenied++; continue; }
+      if (!budget.take(consumer).ok) { rec.status = 'budget'; this.counters.budgetDenied++; continue; }
       this.counters.queries++;
       pendingIdx.add(ix.id);
       jobs.push((async () => {

@@ -554,6 +554,11 @@ export class LiveSource implements CinemaSource {
     await this.call(API.continueItem(titleId), { method: 'DELETE' });
   }
 
+  /** resolve-ahead: the server finds and verifies a release for what is about to be played; nothing is fetched. Fire and forget. */
+  resolveAhead(titleId: string, reason: 'title-open' | 'play-focus' | 'next-episode' | 'continue-watching' | 'my-list', episodeId?: string): void {
+    this.call(API.resolve, { method: 'POST', body: JSON.stringify({ titleId, reason, episodeId }), background: true }).catch(() => undefined);
+  }
+
   /**
    * Request (if needed) and poll /api/status until ready. Transient poll errors (network, 408/429/5xx) are retried
    * with backoff and never end the wait on their own; `maxPollErrors` in a row (≈ 2 min) does, as does a real answer
@@ -573,11 +578,15 @@ export class LiveSource implements CinemaSource {
       if (stopped) return;
       try {
         // round 9: an episode Get is polled per episode (searching → library → ready)
-        const s = await this.call<StatusResponse>(API.status(title.id), { query: { lane: opts.lane, heal: 1, episode: opts.episodeId?.startsWith('tmdbep-') ? opts.episodeId : undefined } });
+        // long-poll: the server holds the answer up to 3 s until an arr event / import wakes it (an old server just answers at once)
+        const t0 = Date.now();
+        const s = await this.call<StatusResponse>(API.status(title.id), { query: { lane: opts.lane, heal: 1, episode: opts.episodeId?.startsWith('tmdbep-') ? opts.episodeId : undefined, wait: 3, sig: last ? `${last.step}|${Math.round(last.progress * 100)}|${last.message}` : undefined } });
         if (stopped) return;
         errors = 0;
         emit(s.event);
         if (s.event.step === 'ready' || s.event.step === 'failed') return;
+        // a held answer (>= 1 s) already waited for us: ask again at once; an immediate one keeps the old back-off
+        if (Date.now() - t0 >= 1000) { timer = setTimeout(poll, 50); return; }
       } catch (e) {
         if (stopped) return;
         const status = (e as HttpError).status;
