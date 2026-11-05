@@ -2284,6 +2284,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       // autoplay on: the next episode (or "Still watching?"). Nothing started (autoplay off, next not out, no next): the series is over
       // for now -- a finished series gets its own card instead of a silent exit
       if (session.next && settings.autoplayNext && playNext(true)) return;
+      // autoplay off: the card stays up with Play now (nothing starts by itself, and the player does not vanish under the person)
+      if (session.next && !settings.autoplayNext && !session.preview) { dismissedNext.current = false; setCountdown(-1); return; }
       if (!session.next && isEpisode && !session.preview) return setFinale(true);
       onExit();
     },

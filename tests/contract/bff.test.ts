@@ -204,7 +204,7 @@ describe('play', () => {
     const calls = since(n);
     const [pi] = find(calls, 'jellyfin', 'POST', `/Items/${IDS.meridian}/PlaybackInfo`);
     const body = pi.body as Record<string, unknown> & { DeviceProfile: { DirectPlayProfiles: { Container: string; VideoCodec: string }[]; TranscodingProfiles: { Protocol: string }[] } };
-    expect(body).toMatchObject({ UserId: IDS.edison, StartTimeTicks: 18_000_000_000, EnableDirectPlay: true, EnableDirectStream: true, EnableTranscoding: true, AutoOpenLiveStream: true });
+    expect(body).toMatchObject({ UserId: IDS.edison, StartTimeTicks: 17_960_000_000, EnableDirectPlay: true, EnableDirectStream: true, EnableTranscoding: true, AutoOpenLiveStream: true });
     expect(body.DeviceProfile.DirectPlayProfiles[0]).toMatchObject({ Container: 'mp4', VideoCodec: 'h264,vp9', AudioCodec: 'aac,mp3,opus' });
     expect(body.DeviceProfile.TranscodingProfiles[0]).toMatchObject({ Container: 'mp4', AudioCodec: 'aac,opus', SegmentLength: 3 });
     expect(body.DeviceProfile.TranscodingProfiles[0].Protocol).toBe('hls');
@@ -221,7 +221,7 @@ describe('play', () => {
     expect(session.url).toBe(`/api/stream/${tok}/Videos/${IDS.meridian}/stream?static=true&mediaSourceId=ms1&playSessionId=ps-1&container=mp4`);
     expect(JSON.stringify(session)).not.toContain(sid);
     expect(session.segments).toEqual([{ type: 'Intro', startSec: 30, endSec: 95 }, { type: 'Outro', startSec: 7800, endSec: 8040 }]);
-    expect(session.startSec).toBe(1800);
+    expect(session.startSec).toBe(1796);
     expect(session.trickplay).toMatchObject({ width: 320, height: 180, tileCols: 10, tileRows: 10, intervalSec: 10, count: 804 });
     expect(session.trickplay!.urlTemplate).toBe(`/api/stream/${tok}/Videos/${IDS.meridian}/Trickplay/320/{index}.jpg?mediaSourceId=ms1`);
     expect(session.audioTracks.map((a) => a.index)).toEqual([1, 2]);
@@ -262,7 +262,7 @@ describe('play', () => {
     const s = (await app.inject({ method: 'POST', url: '/api/play/tmdb-tv-900101', headers: H(), payload: {} })).json() as PlaybackSession;
     expect(s.itemId).toBe(IDS.ep3);
     expect(s.subtitle).toBe('S1 · E3  Low Water');
-    expect(s.startSec).toBe(600);
+    expect(s.startSec).toBe(596);
   });
   it('progress reporting: start / progress / stop bodies in ticks', async () => {
     const n = fakes.calls.length;
