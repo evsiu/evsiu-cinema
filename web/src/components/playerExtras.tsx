@@ -80,7 +80,7 @@ export function RealSplits({ league, id }: { league: string; id: string }) {
     <>
       {groups.map((g) => (
         <section key={g.key} className="gp-panel pp-span b4-splits" data-testid={`pp-split-${g.key}`}>
-          <h3>{g.label}<span className="pp-h3r">{data.season ?? ''}</span></h3>
+          <h3>{g.label}<span className="pp-h3r">{data.season ? `Season ${data.season}` : ''}</span></h3>
           <div className="pp-table" style={{ ['--c' as string]: data.columns.length }}>
             <div className="pp-tr head"><span /> {data.columns.map((c) => <b key={c}>{c}</b>)}</div>
             {g.rows.map((r) => (
@@ -118,7 +118,7 @@ export function SeasonLog({ league, id, fallback }: { league: string; id: string
       <div className="b4-glog-ctl">
         {data.seasons.length > 1 && (
           <FocusSection focusKey="PP-glog-seasons" className="gp-tabs tm-groups" row>
-            {data.seasons.slice(0, 6).map((s) => <Focusable key={s} className={`chip sm${s === data.season ? ' on' : ''}`} selected={s === data.season} onEnter={() => { setSeason(s); setTy(0); setCi(undefined); }} testId={`glog-season-${s}`}>{s}</Focusable>)}
+            {data.seasons.slice(0, 6).map((s) => <Focusable key={s} className={`chip sm b4-yr${s === data.season ? ' on' : ''}`} selected={s === data.season} onEnter={() => { setSeason(s); setTy(0); setCi(undefined); }} testId={`glog-season-${s}`}>{s}</Focusable>)}
           </FocusSection>
         )}
         {types.length > 1 && (
