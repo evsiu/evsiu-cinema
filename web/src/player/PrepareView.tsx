@@ -80,14 +80,9 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   if (fresh.measured && (!held.current || fresh.fraction >= held.current.fraction)) held.current = fresh;
   let m: Measure = held.current ?? fresh;
   if (held.current && activeIdx >= idx('mounted')) m = { ...held.current, fraction: 1, doneBytes: held.current.sizeBytes, leftBytes: 0, etaSec: 0, speedBps: undefined };
-  // no download numbers (Usenet is mounted, not downloaded): a bar worked out from what this step usually takes here, held so it never
-  // moves back, and never claims "done" before the title is ready
-  const FLOOR: Record<PrepareStep, number> = { requested: 0.04, searching: 0.1, found: 0.4, mounted: 0.7, library: 0.85, ready: 1, failed: 0 };
+  // no download numbers (Usenet is mounted, not downloaded): the bar stays indeterminate (nothing is measured, so no percentage is drawn);
+  // only the written time left may use what this step usually takes here, and it says "about"
   const typical = live?.typicalSec ?? last?.typicalSec;
-  const elapsedSec = Math.max(0, (now - startedAt) / 1000);
-  const estRaw = typical ? Math.min(0.95, Math.max(FLOOR[steps[activeIdx]?.step ?? 'requested'], (elapsedSec / typical) * 0.9)) : 0;
-  const estHeld = useRef(0);
-  estHeld.current = Math.max(estHeld.current, estRaw);
   const estimated = !m.measured && typical !== undefined;
   const verdict = prepareVerdict(stampList, now);
   const waiting = verdict.state !== 'ok';
@@ -122,15 +117,15 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
 
         <div className="prepare-meter" data-testid="prepare-meter">
           <div
-            className={`prepare-bar${noRelease ? ' halted' : m.measured || estimated ? '' : ' indeterminate'}`}
-            data-estimated={!noRelease && estimated ? '1' : '0'}
+            className={`prepare-bar${noRelease ? ' halted' : m.measured ? '' : ' indeterminate'}`}
+            data-estimated="0"
             role="progressbar"
             aria-label={`Preparing ${title.title}`}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={!noRelease && m.measured ? Math.round(m.fraction * 100) : undefined}
           >
-            <span style={noRelease ? { width: 0 } : m.measured ? { width: `${Math.max(2, m.fraction * 100)}%` } : estimated ? { width: `${Math.max(2, estHeld.current * 100)}%` } : undefined} />
+            <span style={noRelease ? { width: 0 } : m.measured ? { width: `${Math.max(2, m.fraction * 100)}%` } : undefined} />
           </div>
           <div className="prepare-numbers">
             {noRelease ? (
@@ -154,7 +149,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
                 <span>
                   Step {Math.min(activeIdx + 1, steps.length)} of {steps.length}
                 </span>
-                <span data-testid="prepare-eta">{last?.step === 'ready' ? 'Ready' : estimated ? ((live ?? last)?.etaSec !== undefined ? `${fmtEta((live ?? last)!.etaSec!)} left` : 'Taking a little longer than usual') : last?.step === 'mounted' || last?.step === 'library' ? 'Almost there' : last?.step === 'found' ? 'Waiting for the first data' : 'No time estimate until a source is found'}</span>
+                <span data-testid="prepare-eta">{last?.step === 'ready' ? 'Ready' : estimated ? ((live ?? last)?.etaSec !== undefined ? `about ${fmtEta((live ?? last)!.etaSec!)} left` : 'Taking a little longer than usual') : last?.step === 'mounted' || last?.step === 'library' ? 'Almost there' : last?.step === 'found' ? 'Waiting for the first data' : 'No time estimate until a source is found'}</span>
               </>
             )}
             {!noRelease && (
@@ -227,6 +222,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
               onEnter={() => {
                 if (cancelling) return;
                 setCancelling(true);
+                clearPrepareStart(startKey); // a later attempt at this title starts its own clock
                 void Promise.resolve(onCancel()).finally(() => setCancelling(false));
               }}
               testId="prepare-cancel"
