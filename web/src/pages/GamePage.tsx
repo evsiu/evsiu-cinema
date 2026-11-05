@@ -28,6 +28,7 @@ import '../styles/sports-fit.css';
 import { Roll } from '../components/Roll';
 import { VenueWeather } from '../components/weather/VenueWeather';
 import LiveDock from '../components/LiveDock';
+import { BBBox, BBZones, FBDrives, FBField, FBLeaders, FBScoring, Later, LeadTracker, QuarterBars } from '../components/b4Lazy';
 
 /**
  * Record a game that has not been played yet: finds the airing in the guide (a programme starting within 45 min of the game whose
@@ -171,6 +172,14 @@ export function GamePage() {
     plays: !!data.timeline && !hide && g.state !== 'pre',
     // the sport's own centrepiece (diamond, drive chart, shot map, shots on goal): only for a game that has started and only with scores shown
     centre: !hide && g.state !== 'pre',
+    // batch 4: the score track (lead tracker), period bars, shot zones, football field / drives / leaders / scoring; every one needs scores shown and a started game
+    track: !!data.track && !hide && g.state !== 'pre' && (sport === 'basketball' || sport === 'football'),
+    quarters: !!data.periods && !hide && g.state !== 'pre' && (sport === 'basketball' || sport === 'football'),
+    zones: sport === 'basketball' && data.shots?.kind === 'basketball' && !hide && g.state !== 'pre',
+    fbField: sport === 'football' && !hide && g.state !== 'pre' && (!!data.ball || (data.drives?.length ?? 0) >= 2),
+    fbDrives: sport === 'football' && !hide && g.state !== 'pre' && (data.drives?.length ?? 0) >= 4,
+    fbLeaders: sport === 'football' && !!data.boxscore && !hide && g.state !== 'pre',
+    fbScoring: sport === 'football' && !!data.timeline?.length && !hide && g.state !== 'pre',
   };
   return (
     <div className="page game-page sx2" data-testid="game-page">
@@ -228,14 +237,21 @@ export function GamePage() {
                 {ov.centre && <SoccerModule d={data} />}
                 {ov.centre && <HockeyModule d={data} />}
                 {ov.matchup && <MatchupPanel d={data} hide={hide} showOdds={market.odds} showProb={market.prob} />}
+                {ov.fbField && <Later h={8}><FBField d={data} /></Later>}
+                {ov.fbDrives && <Later h={14}><FBDrives d={data} /></Later>}
                 {ov.wp && <WinProbChart d={data} />}
+                {ov.track && <Later h={26}><LeadTracker d={data} /></Later>}
                 {ov.ls && <Linescore d={data} />}
-                {ov.plays && g.state === 'in' && <KeyPlays d={data} kind={sport} onAll={() => setTab('plays')} />}
+                {ov.quarters && <Later h={12}><QuarterBars d={data} /></Later>}
+                {ov.plays && g.state === 'in' && sport !== 'football' && <KeyPlays d={data} kind={sport} onAll={() => setTab('plays')} />}
+                {ov.zones && <Later h={20}><BBZones d={data} /></Later>}
                 {ov.stats && <MirrorBars d={data} />}
               </div>
               <div className="gm-col side">
                 {ov.perf && <Performers d={data} expanded={more} onMore={() => setMore(!more)} />}
-                {ov.plays && g.state === 'post' && <KeyPlays d={data} kind={sport} onAll={() => setTab('plays')} />}
+                {ov.fbLeaders && <Later h={16}><FBLeaders d={data} /></Later>}
+                {ov.fbScoring && <Later h={12}><FBScoring d={data} /></Later>}
+                {ov.plays && g.state === 'post' && sport !== 'football' && <KeyPlays d={data} kind={sport} onAll={() => setTab('plays')} />}
               </div>
             </div>
             <section className="gm-panel gm-info">
@@ -253,7 +269,7 @@ export function GamePage() {
         )}
         {tab === 'plays' && data.timeline && !hide && <PlaysPanel d={data} kind={sport} />}
         {tab === 'shots' && data.shots && !hide && <ShotMap data={data.shots} away={away} home={home} />}
-        {tab === 'box' && data.boxscore && !hide && <BoxScore d={data} />}
+        {tab === 'box' && data.boxscore && !hide && (sport === 'basketball' && data.boxscore[0]?.groups[0]?.columns.some((c) => c.toUpperCase() === 'PTS') ? <Later h={24}><BBBox d={data} /></Later> : <BoxScore d={data} />)}
       </div>
     </div>
   );
