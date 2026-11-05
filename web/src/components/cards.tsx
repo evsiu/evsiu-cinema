@@ -9,7 +9,8 @@ import { dwellPrefetch } from '../data/prefetch';
 import { noteTitle } from '../data/pages';
 import { tileDwell, tilePointerLeave } from './Preview';
 import { useNavigate } from 'react-router-dom';
-import { remainingLabel } from '../../../shared/resume';
+import { playCta } from '../../../shared/resume';
+import { PlayWheel } from './PlayCta';
 import type { Episode, Genre, ImageRef, Row, RowItem, TitleSummary } from '../../../shared/types';
 import { imageUrl, proc, typeStyleFor } from '../art/procedural';
 import { registerRow } from '../art/rowPrefetch';
@@ -81,6 +82,7 @@ export function PosterCard({ t, focusKey, caption, onOpen, onFocused }: { t: Tit
   const { source } = useApp();
   const ref = useRef<HTMLDivElement>(null);
   const chip = serviceChip(t);
+  const posterCta = playCta({ progress: t.user?.progress, played: t.user?.played, runtimeSec: (t.runtimeMin ?? 0) * 60 });
   return (
     <Focusable
       as="div"
@@ -112,7 +114,12 @@ export function PosterCard({ t, focusKey, caption, onOpen, onFocused }: { t: Tit
           <AvailabilityMark a={t.availability} compact unreleased={t.unreleased} />
         </span>
         <ComingBadge x={t} />
-        {t.user?.progress ? <ProgressBar value={t.user.progress} className="on-art" /> : null}
+        {posterCta.kind === 'resume' && (
+          <>
+            <span className="pw-chip" data-testid="poster-wheel"><PlayWheel cta={posterCta} /></span>
+            <ProgressBar value={t.user!.progress!} className="on-art" />
+          </>
+        )}
       </FxArt>
       <div className="card-meta" ref={ref}>
         <span className="card-title">{t.title}</span>
@@ -175,10 +182,11 @@ function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused, testPr
   const runtime = (ep?.runtimeMin ?? t.runtimeMin ?? 0) * 60;
   const play = () => nav(playPath(t, ep?.id));
   // Apple TV app: "Resume · 23 min left" / "Next · S1, E4" / "Just arrived"
-  const left = progress > 0.02 && runtime ? remainingLabel(progress * runtime, runtime) : '';
+  const cta = playCta({ progress, played: ep?.user?.played ?? t.user?.played, runtimeSec: runtime });
+  const resuming = cta.kind === 'resume';
   // the progress ledger keeps titles the NAS no longer has (Maintainerr evicted them): Play requests them again and
   // resumes at the same place
-  const caption = (progress > 0.02 ? `Resume${left ? ` · ${left}` : ''}` : item.caption ?? '');
+  const caption = resuming ? `Resume${cta.left ? ` · ${cta.left}` : ''}` : item.caption ?? '';
   return (
     <>
       <Focusable
@@ -191,7 +199,7 @@ function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused, testPr
           // options: ContextMenu / "i" / Tizen red key (403)
           if (removable && (e.key === 'ContextMenu' || e.key === 'i' || e.keyCode === 403)) setMenu(true);
         }}
-        label={`${t.title}${ep ? `, ${item.caption}` : ''}, ${Math.round(progress * 100)}% watched`}
+        label={`${t.title}${ep ? `, ${item.caption}` : ''}${resuming ? `, ${Math.round(progress * 100)}% watched` : ''}`}
         testId={`${testPrefix}-${t.id}`}
         onFocused={() => (focusBackdrop(t.backdrop), dwellPrefetch(source, t.kind, t.id, 300, ep?.id), tileDwell(metaRef.current?.parentElement ?? null, t, true), onFocused?.())}
         onPointerMove={(e) => (pointerTilt(e), tileDwell(metaRef.current?.parentElement ?? null, t))}
@@ -200,7 +208,12 @@ function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused, testPr
         <FxArt image={ep?.still ?? t.backdrop} title={t.title} logo={t.logo} variant="land" w={400}>
           <div className="land-scrim" />
           <span className="land-title" aria-hidden="true">{t.title}</span>
-          {progress > 0.02 ? <ProgressBar value={progress} className="on-art" /> : null}
+          {resuming && (
+            <>
+              <span className="pw-chip" data-testid="land-wheel"><PlayWheel cta={cta} /></span>
+              <ProgressBar value={progress} className="on-art" />
+            </>
+          )}
         </FxArt>
         <div className="card-meta" ref={metaRef}>
           <span className="card-title">{ep ? `S${ep.season}, E${ep.number} · ${ep.title}` : t.title}</span>
@@ -223,7 +236,7 @@ function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused, testPr
       <Modal open={menu} onClose={() => setMenu(false)} title={t.title} focusKey={`MENU-${t.id}`}>
         <div className="menu-list">
           <Focusable className="btn btn-wide" onEnter={play} focusKey={`MENU-${t.id}-play`} {...gate}>
-            <Icon name="play" size={18} /> {progress ? 'Resume' : 'Play'}
+            <PlayWheel cta={cta} size={22} /> {cta.label}
           </Focusable>
           {gatedBy && <UnreleasedNote label={gatedBy.unreleased!.label} />}
           <Focusable className="btn btn-wide" onEnter={() => nav(titlePath(t))}>

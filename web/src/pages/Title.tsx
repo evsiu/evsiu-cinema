@@ -15,7 +15,8 @@ import { gateProps, UnreleasedNote, useGate } from '../components/UnreleasedNote
 import { comingLine, money } from '../../../shared/facts';
 import { useNavigate, useParams } from 'react-router-dom';
 import { isPlayable } from '../../../shared/availability';
-import { formatRuntime, remainingLabel } from '../../../shared/resume';
+import { formatRuntime, playCta } from '../../../shared/resume';
+import { ctaLabel, PlayWheel, useCta } from '../components/PlayCta';
 import type { Credit, Rating, TitleDetail, TitleKind, TitleSummary } from '../../../shared/types';
 import { useApp, useData } from '../app/context';
 import { proc } from '../art/procedural';
@@ -145,13 +146,14 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
 
   const nextEp = t.seasons?.flatMap((s) => s.episodes).find((e) => e.id === t.nextEpisodeId);
   const progress = nextEp?.user?.progress ?? (t.kind === 'movie' ? t.user?.progress : undefined);
-  const resumable = !!progress && progress > 0.02 && progress < 0.95;
   const playable = isPlayable(t.availability) && (!nextEp || nextEp.availability.state === 'ready');
   // not out yet (the title, or the episode Play would start): Play / Get / Download / versions are greyed with the reason, never a silent no-op
   const gate = useGate(isUnreleased(nextEp) ? nextEp : t);
-  let playLabel = resumable ? 'Resume' : 'Play';
-  if (t.kind === 'show' && nextEp) playLabel += ` S${nextEp.season} E${nextEp.number}`;
   const runtimeSec = (nextEp?.runtimeMin ?? t.runtimeMin ?? 0) * 60;
+  // Play / Resume / Watch again: the label, wheel and time left come from one rule (shared/resume.ts playCta)
+  const cta = useCta({ progress, played: nextEp ? nextEp.user?.played : t.kind === 'movie' ? t.user?.played : undefined, runtimeSec });
+  const resumable = cta.kind === 'resume';
+  const playLabel = ctaLabel(cta, t.kind === 'show' && nextEp ? `S${nextEp.season} E${nextEp.number}` : '');
 
   // evsiu Media streams on demand: there is no "Get" / download step. Opening or focusing a title never requests anything;
   // Play on one that isn't on the NAS yet goes straight to the Preparing screen (the load / offload system).
@@ -351,12 +353,11 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
             }}
           >
             <span className="play-main">
-              {gate.label ? 'Not available' : (<><Icon name="play" size={22} /> {playLabel}</>)}
+              {gate.label ? 'Not available' : (<><PlayWheel cta={cta} size={26} /> {playLabel}</>)}
             </span>
-            {resumable ? (
-              <span className="play-progress">
-                <ProgressBar value={progress!} />
-                <span>{remainingLabel(progress! * runtimeSec, runtimeSec)}</span>
+            {resumable && cta.left && !gate.label ? (
+              <span className="play-progress" data-testid="play-left">
+                <span className="play-left">{cta.left}</span>
               </span>
             ) : (
               !playable && !gate.label && t.availability.state === 'preparing' && <span className="btn-sub">Getting ready</span>
@@ -635,18 +636,24 @@ function Episodes({ t, season, setSeason }: { t: TitleDetail; season: number; se
           const out = !notOut;
           const why = notOut ? (isUnreleased(e) ? e.unreleased!.label : `Not released yet — ${outAt}`) : '';
           const gated = gateProps(why, toast);
+          const ecta = playCta({ progress: e.user?.progress, played: e.user?.played, runtimeSec: (e.runtimeMin ?? 0) * 60 });
           return (
             <Focusable key={e.id} as="div" focusKey={`EP-${s.number}-${i}`} onArrow={(dir) => (dir === 'up' && seasonCount > 1 ? (setFocus('SEASONS-btn'), false) : true)} className="card episode-tile" onEnter={() => nav(playPath(t, e.id))} {...gated} testId={`episode-${e.season}-${e.number}`} label={`Episode ${e.number}, ${e.title}`}>
               <div className="card-art land">
                 <Art image={e.still} />
                 <div className="land-scrim" />
-                {e.user?.played && <span className="watched-mark">Watched</span>}
-                {e.user?.progress ? <ProgressBar value={e.user.progress} className="on-art" /> : null}
+                {ecta.kind === 'again' && e.user?.played && <span className="watched-mark">Watched</span>}
+                {ecta.kind === 'resume' && (
+                  <>
+                    <span className="pw-chip" data-testid={`episode-wheel-${e.season}-${e.number}`}><PlayWheel cta={ecta} /></span>
+                    <ProgressBar value={e.user!.progress!} className="on-art" />
+                  </>
+                )}
               </div>
               <div className="ep-meta">
                 <span className="ep-num">Episode {e.number}</span>
                 <span className="card-title">{e.title}</span>
-                <span className="card-caption">{formatRuntime(e.runtimeMin)}</span>
+                <span className="card-caption">{ecta.kind === 'resume' && ecta.left ? `Resume · ${ecta.left}` : formatRuntime(e.runtimeMin)}</span>
                 <p className="ep-overview">{e.overview}</p>
                 {!out && (
                   <span className="ep-soon" data-testid={`episode-soon-${e.season}-${e.number}`}>
