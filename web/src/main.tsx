@@ -1,3 +1,4 @@
+import { perfSnapshot, startPerfMetrics } from './app/perfmetrics';
 import '@fontsource/jost/latin-300.css';
 import '@fontsource/jost/latin-400.css';
 import '@fontsource/jost/latin-500.css';
@@ -67,7 +68,7 @@ if (tizen?.tvinputdevice) {
 
 function start(source: CinemaSource) {
   applyGlassMode(glassOverride() ?? source.getSettings().glass);
-  (window as unknown as { __evsiu: unknown }).__evsiu = { mode: source.mode, build: __BUILD_TIME__ };
+  (window as unknown as { __evsiu: unknown }).__evsiu = { mode: source.mode, build: __BUILD_TIME__, perf: perfSnapshot };
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <AppProvider source={source}>
@@ -107,6 +108,7 @@ const doneWaiting = () => {
   offlineShown = false;
 };
 
+startPerfMetrics(); // from the first line of the launch: LCP / first picture / CLS / long tasks (Settings > About)
 Promise.all([createSource({ onWaiting }), detectCaps().catch(() => null)]).then(([source]) => {
   doneWaiting();
   if (source) return start(source);

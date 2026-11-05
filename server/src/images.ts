@@ -41,6 +41,34 @@ export const ENCODE = { avif: { quality: 62, effort: 2 }, webp: { quality: 85, e
 const AVIF_MAX_W = Number(process.env.IMAGE_AVIF_MAX_W ?? 1280);
 const IMAGE_CACHE_VERSION = 'v4'; // v4: channel logos: faint glow / shadow no longer widens the trim box, and a small raster is brought to >= 256 px (lanczos3) so every mark can be sized by optical weight. v3: trimmed of their empty border
 
+/** the kind of picture a source is: its recent display widths are learned per kind (posters 240-480 px, backdrops 1280-1920 px, logos ...) */
+export function imageClass(src: string): 'poster' | 'backdrop' | 'logo' | null {
+  if (JFL_RE.test(src)) return 'logo';
+  let m = src.match(JF_RE);
+  if (m) return m[2] === 'Backdrop' || m[2] === 'Thumb' || m[2] === 'Banner' ? 'backdrop' : m[2] === 'Logo' ? 'logo' : 'poster';
+  m = src.match(TMDB_RE);
+  if (m) return /\.(?:png|svg)$/.test(m[2]) ? 'logo' : m[1] === 'w1280' || m[1] === 'original' || m[1] === 'w780' ? 'backdrop' : 'poster';
+  return null;
+}
+
+/** the distinct proxied sources in a JSON payload, in page order (at most `max`) */
+export function imageSrcs(json: string, max: number): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const re = /\/api\/img\?src=([^"&]+)/g;
+  for (let m = re.exec(json); m && out.length < max; m = re.exec(json)) {
+    if (seen.has(m[1]!)) continue;
+    seen.add(m[1]!);
+    try {
+      const src = decodeURIComponent(m[1]!);
+      if (imageClass(src)) out.push(src);
+    } catch {
+      /* malformed: skip */
+    }
+  }
+  return out;
+}
+
 /** is this source a channel logo (served lossless)? */
 export const isLogoSrc = (src: string): boolean => JFL_RE.test(src);
 
@@ -215,6 +243,74 @@ export class ImageCache {
   blurhash(src: string): string | undefined {
     return this.hashes.get(src);
   }
+
+  // ---- batch 9: prewarm ----
+  // A picture seen for the first time went out as the upstream original (a q96 Jellyfin JPEG, or TMDB's own JPEG: 2-5x the bytes of
+  // the AVIF / WebP) while the real variant was made behind it, so the first view of every new row was the heaviest one. Now the art
+  // a Home answer is about to show is requested by the BFF itself, at the widths and format real clients asked for lately, as soon as the
+  // answer goes out: by the time the browser asks, the variant is in memory (and its BlurHash is known for the next payload).
+  private recent = new Map<string, Map<string, { w: number | undefined; format: ImageFormat; webpOk: boolean; at: number }>>();
+  private prewarmed = new Set<string>();
+  private prewarmRunning = false;
+  prewarmStats = { queued: 0, warmed: 0, skipped: 0 };
+
+  /** remember which (width, format) a real client asked for, per kind of picture (poster / backdrop / logo) */
+  noteRequest(src: string, w: number | undefined, format: ImageFormat, webpOk: boolean): void {
+    const cls = imageClass(src);
+    if (!cls) return;
+    const m = this.recent.get(cls) ?? new Map();
+    const sw = snapWidth(w);
+    m.set(`${sw ?? ''}|${format}`, { w: sw, format, webpOk, at: Date.now() });
+    if (m.size > 6) m.delete([...m.entries()].sort((a, b) => a[1].at - b[1].at)[0]![0]);
+    this.recent.set(cls, m);
+  }
+
+  /**
+   * Warm these sources (the order is the page's: hero first). At most `perSrc` most-recent shapes per source, never while the encode pool
+   * is busy, one at a time, and each shape once per boot (a snapshot rebuilt every 20 s asks again and again).
+   */
+  prewarm(srcs: string[], opts: { max?: number; perSrc?: number } = {}): void {
+    const todo: { src: string; w: number | undefined; format: ImageFormat; webpOk: boolean; id: string }[] = [];
+    for (const src of srcs.slice(0, opts.max ?? 48)) {
+      const cls = imageClass(src);
+      const shapes = cls ? [...(this.recent.get(cls)?.values() ?? [])].sort((a, b) => b.at - a.at).slice(0, opts.perSrc ?? 2) : [];
+      for (const sh of shapes) {
+        const id = `${src}|${sh.w ?? ''}|${sh.format}`;
+        if (this.prewarmed.has(id)) continue;
+        this.prewarmed.add(id);
+        if (this.prewarmed.size > 20000) this.prewarmed.clear();
+        todo.push({ src, ...sh, id });
+      }
+    }
+    if (!todo.length) return;
+    this.prewarmStats.queued += todo.length;
+    void this.runPrewarm(todo);
+  }
+
+  private async runPrewarm(todo: { src: string; w: number | undefined; format: ImageFormat; webpOk: boolean; id: string }[]): Promise<void> {
+    if (this.prewarmRunning) {
+      // a batch is running: this one follows it (the page that asked is the newer one)
+      this.pendingPrewarm.push(...todo);
+      return;
+    }
+    this.prewarmRunning = true;
+    try {
+      let batch: typeof todo | undefined = todo;
+      while (batch) {
+        for (const t of batch) {
+          // user-facing work first: wait out a busy encode pool (bounded), then go
+          for (let i = 0; i < 20 && this.encodesActive >= this.encodeSlots; i++) await new Promise((r) => setTimeout(r, 100));
+          const r = await this.get(t.src, { w: t.w, format: t.format, webpOk: t.webpOk }).catch(() => ({ failed: 'upstream-error' as const }));
+          if ('failed' in r) this.prewarmStats.skipped++;
+          else this.prewarmStats.warmed++;
+        }
+        batch = this.pendingPrewarm.length ? this.pendingPrewarm.splice(0, this.pendingPrewarm.length) : undefined;
+      }
+    } finally {
+      this.prewarmRunning = false;
+    }
+  }
+  private pendingPrewarm: { src: string; w: number | undefined; format: ImageFormat; webpOk: boolean; id: string }[] = [];
 
   /** the image, or why not (never throws, never waits longer than ~2 × the fetch timeout) */
   async get(src: string, opts: { w?: number; format?: ImageFormat; webpOk?: boolean } = {}): Promise<ImageAnswer | { failed: ImageFailure }> {

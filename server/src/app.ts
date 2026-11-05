@@ -22,7 +22,7 @@ import { NflverseStore } from './sync/nflverse';
 import { startNightlySync } from './sync';
 import { resolveVenue, wantsWeather } from './venues';
 import { Portraits, proxyHeadshots, registerPortraitRoute } from './portraits';
-import { annotateBlurhash, ImageCache, imageSelfTest, pickFormat, type ImageSelfTest } from './images';
+import { annotateBlurhash, ImageCache, imageSelfTest, imageSrcs, pickFormat, type ImageSelfTest } from './images';
 import { resolveClientClass, type ClientClass } from '../../shared/quality/caps';
 import { ThroughputEstimator } from '../../shared/quality/smartstart';
 import type { PrepareCancelBody, PrewarmBody } from '../../shared/api';
@@ -197,6 +197,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   // round 8: memory status (warm/pinned bytes, controller budget, PSI) when the head store runs
   // round 9: the image pipeline (sharp on the alpine image) is checked once at startup and reported here
   let images: ImageSelfTest | null = null;
+  let imageCache: ImageCache | undefined;
   const imagesTest = imageSelfTest().then((r) => {
     images = r;
     if (!r.sharp || r.formats.length < 3) app.log.error({ images: r }, 'image proxy degraded: sharp is missing or cannot encode — artwork is served unresized from the source');
@@ -205,7 +206,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   let previews: PreviewService | null = null;
   let iptv: IptvOrg | null = null;
   // round 11: trailer previews (yt-dlp resolver, ffmpeg copy-mux, RAM clips) — counts and states, never keys or URLs
-  app.get('/healthz', async () => ({ ok: true, mode: cfg.mode, ...(openStatus.attempts ? { openProfiles: openStatus } : {}), images: images ?? (await imagesTest), ...(catalog?.heads ? { memory: catalog.heads.health() } : {}), ...(catalog ? { speed: catalog.speedStats() } : {}), ...(previews ? { previews: previews.health() } : {}), ...(iptv ? { iptv: iptv.status() } : {}), ...(catalog?.merged ? { netflix: catalog.merged.netflixStatus() } : {}) }));
+  app.get('/healthz', async () => ({ ok: true, mode: cfg.mode, ...(openStatus.attempts ? { openProfiles: openStatus } : {}), images: images ?? (await imagesTest), ...(imageCache ? { imageCache: { ...imageCache.stats, prewarm: imageCache.prewarmStats, disk: imageCache.diskUsage } } : {}), ...(catalog?.heads ? { memory: catalog.heads.health() } : {}), ...(catalog ? { speed: catalog.speedStats() } : {}), ...(previews ? { previews: previews.health() } : {}), ...(iptv ? { iptv: iptv.status() } : {}), ...(catalog?.merged ? { netflix: catalog.merged.netflixStatus() } : {}) }));
 
   let catalog: LiveCatalog | null = null;
   const openStatus: { attempts: number; cleared: number; remaining: number | null; lastError?: string } = { attempts: 0, cleared: 0, remaining: null };
@@ -302,7 +303,8 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       app.addHook('onReady', async () => org.start(() => org.register(cfg.jellyfinUrl, jf.authHeader(cfg.jellyfinApiKey)).catch((e) => app.log.warn(`iptv-org: Jellyfin registration failed: ${(e as Error).message}`))));
       app.addHook('onClose', async () => org.stop());
     }
-    previews = registerLive(app, cfg, catalog, new ImageCache(cfg, fetchImpl, () => jf.authHeader(cfg.jellyfinApiKey), (line) => app.log.warn(line), new RecStills({ dir: join(cfg.cacheDir, 'recstills'), jellyfinUrl: cfg.jellyfinUrl, auth: () => jf.authHeader(cfg.jellyfinApiKey), log: (line) => app.log.warn(line) })), fetchImpl, new Signer(loadSecret(cfg.cacheDir)), deps.janitorArrs, egress, deps.alexaVerify);
+    imageCache = new ImageCache(cfg, fetchImpl, () => jf.authHeader(cfg.jellyfinApiKey), (line) => app.log.warn(line), new RecStills({ dir: join(cfg.cacheDir, 'recstills'), jellyfinUrl: cfg.jellyfinUrl, auth: () => jf.authHeader(cfg.jellyfinApiKey), log: (line) => app.log.warn(line) }));
+    previews = registerLive(app, cfg, catalog, imageCache, fetchImpl, new Signer(loadSecret(cfg.cacheDir)), deps.janitorArrs, egress, deps.alexaVerify);
   } else {
     app.all('/api/*', async (_req, reply) => reply.code(404).send({ error: 'MODE=mock: the browser runs MockSource; no live API' }));
   }
@@ -1105,7 +1107,9 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const src = req.query.src;
     if (!src || !signer.verify(src, req.query.sig)) return reply.code(403).send({ error: 'unsigned image URL' });
     const forced = req.query.f === 'webp' || req.query.f === 'jpeg' || req.query.f === 'avif' ? req.query.f : undefined;
-    const img = await images.get(src, { w: req.query.w ? Number(req.query.w) : undefined, format: forced ?? pickFormat(req.headers.accept), webpOk: forced ? forced !== 'avif' || /image\/webp/.test(req.headers.accept ?? '') : /image\/webp/.test(req.headers.accept ?? '') }).catch(() => ({ failed: 'upstream-error' as const }));
+    const want = { w: req.query.w ? Number(req.query.w) : undefined, format: forced ?? pickFormat(req.headers.accept), webpOk: forced ? forced !== 'avif' || /image\/webp/.test(req.headers.accept ?? '') : /image\/webp/.test(req.headers.accept ?? '') };
+    images.noteRequest(src, want.w, want.format, want.webpOk);
+    const img = await images.get(src, want).catch(() => ({ failed: 'upstream-error' as const }));
     // round 9: a failure answers at once (negative-cached server-side) and says why; the client retries once, then
     // draws its procedural art for this title — never a hung <img>
     if ('failed' in img) return reply.code(img.failed === 'missing' || img.failed === 'unsupported' ? 404 : 502).header('Cache-Control', 'no-store').header('x-evsiu-fallback', img.failed).send({ error: `image ${img.failed}`, fallback: 'proc' });
@@ -1130,11 +1134,24 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   // (big payloads, e.g. the Live guide, come back as the very same string while cached: remember what they signed to, so the
   // regex pass over several MB runs once per snapshot, not once per request)
   const signedBig = new BigMemo<string>();
+  const homeArt = new WeakMap<object, string>();
   app.addHook('onSend', async (req, _reply, payload) => {
     if (typeof payload !== 'string' || !req.url.startsWith('/api/') || !payload.includes('/api/img?src=')) return payload;
     const done = signedBig.get(payload);
     if (done !== undefined) return done;
     return signedBig.set(payload, annotateBlurhash(signImageUrls(payload, signer), (src) => images.blurhash(src)));
+  });
+  // batch 9: once a Home / Movies / Shows answer is on its way, warm the art it shows (hero and first rows first) at the shapes clients asked for lately
+  app.addHook('onResponse', async (req, reply) => {
+    if (req.method !== 'GET' || reply.statusCode !== 200 || !/^\/api\/home(\/(movie|show))?(\?|$)/.test(req.url)) return;
+    const body = homeArt.get(req.raw);
+    if (!body) return;
+    homeArt.delete(req.raw);
+    images.prewarm(imageSrcs(body, 48));
+  });
+  app.addHook('onSend', async (req, _reply, payload) => {
+    if (typeof payload === 'string' && req.method === 'GET' && /^\/api\/home(\/(movie|show))?(\?|$)/.test(req.url)) homeArt.set(req.raw, payload);
+    return payload;
   });
 
   // Media: /api/stream/<play token>/Videos/<item>/... → Jellyfin with the user's token in the Authorization header.
