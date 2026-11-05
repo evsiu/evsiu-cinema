@@ -13,7 +13,8 @@ import { remainingLabel } from '../../../shared/resume';
 import type { Episode, Genre, ImageRef, Row, RowItem, TitleSummary } from '../../../shared/types';
 import { imageUrl, proc, typeStyleFor } from '../art/procedural';
 import { registerRow } from '../art/rowPrefetch';
-import { Focusable, FocusSection } from '../nav/spatial';
+import { flushSync } from 'react-dom';
+import { Focusable, FocusSection, registerPlaceholder } from '../nav/spatial';
 import { applyRemembered, usePageState } from '../nav/restore';
 import { Icon } from './Icon';
 import { Art, AvailabilityMark, EmptyState, Modal, ProgressBar } from './ui';
@@ -338,6 +339,14 @@ export function RowView({ row, index, onChanged }: { row: Row; index: number; on
     io.observe(el);
     return () => (io.disconnect(), clearTimeout(drop));
   }, []);
+  // a row that is not built yet still counts as a row for Up / Down: the press builds it on the spot (nav/spatial.tsx), so a held key can
+  // never run past it
+  const phRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = phRef.current;
+    if (near || !el) return;
+    return registerPlaceholder(el, () => flushSync(() => setNear(true)));
+  }, [near]);
   const total = row.items.length + (row.genres?.length ?? 0);
   // the next-row prefetch (art/rowPrefetch.ts) reads this row's pictures while its cards are not mounted yet
   const nearRef = useRef(near);
@@ -383,7 +392,7 @@ export function RowView({ row, index, onChanged }: { row: Row; index: number; on
   return (
     <div ref={ref} className={`row-shell row-shell-${row.layout}`} data-row-id={row.id}>
       {!near ? (
-        <section className={`row row-${row.layout} row-placeholder`} aria-label={row.title} aria-busy="true" data-testid={`row-${row.id}`}>
+        <section ref={phRef} data-ph="" className={`row row-${row.layout} row-placeholder`} aria-label={row.title} aria-busy="true" data-testid={`row-${row.id}`}>
           <div className="row-head">
             <h2 className="row-title">{row.title}</h2>
             {row.note && <span className="row-note">{row.note}</span>}

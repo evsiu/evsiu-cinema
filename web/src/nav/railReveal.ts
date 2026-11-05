@@ -9,7 +9,11 @@
 export function railRevealLeft(o: { offsetLeft: number; offsetWidth: number; scrollLeft: number; clientWidth: number; gutter: number; byTouch: boolean }): number | null {
   if (o.byTouch) return null;
   const { offsetLeft, offsetWidth, scrollLeft, clientWidth, gutter } = o;
-  if (offsetLeft - scrollLeft < gutter || offsetLeft + offsetWidth - scrollLeft > clientWidth - gutter) return Math.max(0, offsetLeft - gutter);
+  // the least scroll that clears the edge, with a part of the next card showing ahead (the row reads as continuing): a card past the right
+  // edge brings itself plus a peek in, instead of jumping to the left gutter, which moved the whole rail by a screen on one press
+  if (offsetLeft - scrollLeft < gutter) return Math.max(0, offsetLeft - gutter);
+  const peek = Math.min(offsetWidth * 0.3, 80);
+  if (offsetLeft + offsetWidth - scrollLeft > clientWidth - gutter) return Math.max(0, offsetLeft + offsetWidth + gutter + peek - clientWidth);
   return null;
 }
 
