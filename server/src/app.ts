@@ -341,6 +341,9 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
     await app.register(fastifyStatic, {
       root: cfg.webDir,
       wildcard: false,
+      // batch 9: scripts/precompress.mjs writes <file>.br / .gz at build time (brotli q11); serve those as is instead of
+      // compressing per request (the global compress plugin skips a response that already has a content-encoding)
+      preCompressed: true,
       setHeaders: (res, path) => {
         if (/\/assets\//.test(path)) res.header('Cache-Control', 'public, max-age=31536000, immutable');
         else res.header('Cache-Control', 'no-cache');

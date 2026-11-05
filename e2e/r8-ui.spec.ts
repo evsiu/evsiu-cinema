@@ -104,10 +104,10 @@ test('day theme: Play is a solid ink capsule with light text; the hero scrim is 
   expect(scrim).toContain('rgba(242, 242, 247');
 });
 
-test('bundle: font preloads + a Player modulepreload in index.html; the mock catalogue is its own chunk', async ({ request }) => {
+test('bundle: font preloads and NO Player modulepreload in index.html (batch 9: idle prefetch instead); the mock catalogue is its own chunk', async ({ request }) => {
   const html = await (await request.get('/')).text();
   expect(html).toMatch(/<link rel="preload" as="font" type="font\/woff2" href="[^"]*jost-latin-300-normal-[^"]+\.woff2" crossorigin/);
-  expect(html).toMatch(/<link rel="modulepreload" href="[^"]*assets\/Player-[^"]+\.js"/);
+  expect(html).not.toMatch(/modulepreload[^>]*assets\/Player-/);
   expect(html).not.toMatch(/MockSource-/);
   const entry = html.match(/<script type="module" crossorigin src="([^"]+)"/)![1];
   const js = await (await request.get(entry)).text();
