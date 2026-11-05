@@ -1,5 +1,5 @@
 import { balanceRows, groupFranchises, organizeRows } from '../../../shared/rows';
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { HomeData } from '../../../shared/types';
 import { useApp, useData } from '../app/context';
 import { RowView } from '../components/cards';
@@ -89,6 +89,18 @@ export function useSkeleton(showing: boolean): boolean {
   return shown.current;
 }
 
+/** mounts its content after first paint, in stages (rAF, then idle), behind a fixed-height box so nothing shifts; never omits it */
+function Staged({ stage, h, id, children }: { stage: number; h: string; id?: string; children: ReactNode }) {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    let t = 0, r1 = 0, r2 = 0;
+    const go = () => setOn(true);
+    r1 = requestAnimationFrame(() => { r2 = requestAnimationFrame(() => { t = window.setTimeout(go, stage * 120); }); });
+    return () => { cancelAnimationFrame(r1); cancelAnimationFrame(r2); clearTimeout(t); };
+  }, [stage]);
+  return on ? <>{children}</> : <div id={id} aria-hidden="true" style={{ minHeight: h }} />;
+}
+
 export function HomePage() {
   const { source, profile, bump } = useApp();
   const { data, error, reload } = useData(() => source.getHome(), [profile?.id], pageKeys.home());
@@ -118,11 +130,11 @@ export function HomePage() {
           <div className="boot-slow" role="status" data-testid="home-slow">
             <p>Taking longer than usual…</p>
             <button className="btn btn-capsule" onClick={reload}>Try again</button>
-            {!lite && <button className="btn btn-capsule" onClick={() => { setLite(true); location.reload(); }}>Use the lighter page</button>}
+            {!lite && <button className="btn btn-capsule" onClick={() => { setLite(true); location.reload(); }}>Lighter animations (keeps every tile)</button>}
           </div>
         )}
       </>
     );
   }
-  return <CatalogView data={data} kicker={profile?.isKids ? 'For Kids' : 'Featured'} testId="home" onChanged={bump} enter={!skel} shelf={lite ? undefined : <BrandShelf />} slot={lite ? undefined : <SeasonalAmbient />} tail={lite ? undefined : <CollectionLanes page="home" pageRows={data.rows} />} />;
+  return <CatalogView data={data} kicker={profile?.isKids ? 'For Kids' : 'Featured'} testId="home" onChanged={bump} enter={!skel} shelf={<Staged stage={0} h="9rem" id="brand-shelf-stage"><BrandShelf /></Staged>} slot={<Staged stage={1} h="0"><SeasonalAmbient /></Staged>} tail={<Staged stage={2} h="24rem" id="lanes-stage"><CollectionLanes page="home" pageRows={data.rows} /></Staged>} />;
 }
