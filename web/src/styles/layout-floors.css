@@ -104,7 +104,7 @@ html[data-lite] * { -webkit-backdrop-filter: none !important; backdrop-filter: n
 .badge.tm-score { box-shadow: inset 0 0 0 1.5px #f5c518 !important; gap: 0.3rem; color: var(--ink); }
 .badge.tm-score i { color: #f5c518; font-style: normal; }
 /* availability ("Leaves the NAS in 4 days") sits on its own line under the facts */
-.leaving-line { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; margin: 0.5rem 0 0; padding: 0 var(--gutter); }
+.leaving-line { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; margin: 0.5rem 0 0.7rem; padding: 0 var(--gutter); }
 .title-hero .leaving-line { padding: 0; }
 
 /* ---- a card's title and caption never grow wider than the card (they ellipsize inside it) ---- */
@@ -190,6 +190,10 @@ html.layout-tv .info-pair p,
 html.layout-tv .step-time,
 html.layout-tv .vp-times > span,
 html.layout-tv .time-current { font-size: max(var(--tv-dat), 1em) !important; }
+/* a figure inside a label's span (.setting > span, .prepare-numbers > span) must not lose to the label size on specificity */
+html.layout-tv .setting .setting-val,
+html.layout-tv .prepare-numbers .prepare-pct,
+html.layout-tv .vp-times > span.time-current { font-size: max(var(--tv-dat), 1em) !important; }
 html.layout-tv .badge { height: auto; min-height: 1.5rem; padding-top: 0.1rem; padding-bottom: 0.1rem; }
 
 /* ---- Live guide on a TV: inside the 96 / 54 px safe zone like every other page (it ran edge to edge, its channel column at 14 px) ---- */
@@ -207,7 +211,8 @@ html.layout-tv .gd-sub { font-size: max(var(--tv-lab), 1em) !important; }
 html.layout-tv .bt-title { -webkit-line-clamp: 3; }
 
 /* ---- Live guide (approved punch list): the programme details are a strip under the guide, not an overlay on its last row; the NOW pill sits on the edge under the time ruler, not over the slot labels; channel names ellipsize before the star ---- */
-.guide2-detail { position: static; right: auto; bottom: auto; max-width: none; min-height: 5.6rem; margin: 0; border-radius: 0; background: rgba(255, 255, 255, 0.04); box-shadow: inset 0 1px 0 var(--line); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.guide2-detail,
+.live-page .guide2-detail { position: static; right: auto; bottom: auto; max-width: none; min-height: 5.6rem; margin: 0; border-radius: 0; background: rgba(255, 255, 255, 0.04); color: inherit; box-shadow: inset 0 1px 0 var(--line); -webkit-backdrop-filter: none; backdrop-filter: none; }
 @media (min-width: 761px) { .guide2 .guide2-scroll { height: calc(100vh - 21rem - 5.6rem); } }
 .guide2-nowchip, .live-page .guide2-nowchip { top: auto; bottom: -0.55rem; margin: 0 0 0 -2.2rem; z-index: 3; }
 .guide2-ch .ch-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 2.2rem; }
@@ -228,3 +233,8 @@ html.layout-tv .bt-title { -webkit-line-clamp: 3; }
 /* Up Next: the countdown ring inside Play now (the arc is set per second, nothing animates) */
 .vp-ring { flex: none; vertical-align: middle; }
 .play-main .play-progress { display: inline-flex; font-size: inherit !important; opacity: 0.85; white-space: nowrap; gap: 0; }
+
+/* the one-line "Resume S1 E3 · 31m left" pill is wider than "Play": on a tablet the row wraps instead of poking out of the screen edge */
+@media (min-width: 600px) { html:not(.layout-tv) .title-page .title-actions { flex-wrap: wrap; row-gap: 0.7rem; } }
+.title-page .btn-play-wide { max-width: 100%; }
+.title-page .btn-play-wide .play-main { flex-wrap: wrap; justify-content: center; }
