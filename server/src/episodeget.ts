@@ -151,7 +151,7 @@ export class EpisodeGetter {
    * Monitor and search exactly one episode. Returns what happened; throws when Sonarr isn't reachable or doesn't know
    * the show / episode.
    */
-  async getEpisode(tvdbId: number, season: number, episode: number, lane: 'now' | 'best' = 'now', absolute?: number): Promise<{ seriesId: number; episodeId: number; added: boolean; alreadyHad: boolean; wasMonitored: boolean; unreleased?: { date?: string }; prefilter?: PrefilterOutcome }> {
+  async getEpisode(tvdbId: number, season: number, episode: number, lane: 'now' | 'best' = 'now', absolute?: number, opts: { noteKey?: string } = {}): Promise<{ seriesId: number; episodeId: number; added: boolean; alreadyHad: boolean; wasMonitored: boolean; unreleased?: { date?: string }; prefilter?: PrefilterOutcome }> {
     const e = this.ep(lane);
     if (!e) throw Object.assign(new Error('Sonarr is not configured (SONARR_URL / SONARR_API_KEY)'), { status: 503 });
     let s = await this.series(tvdbId, lane);
@@ -179,7 +179,7 @@ export class EpisodeGetter {
     let pre: PrefilterOutcome | undefined;
     if (this.prefilter?.enabled) {
       const tag = `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`;
-      pre = await this.prefilter.searchAndGrab({ kind: 'sonarr', app: lane === 'best' && this.cfg.best ? 'sonarr4k' : 'sonarr', e, seriesId, itemId: ep.id, label: `${s.title ?? `series ${seriesId}`} ${tag}`, ledgerScope: s.tmdbId ? `tmdb:${s.tmdbId}` : `tvdb:${tvdbId}`, season, episode, ids: { tvdbId, tmdbId: s.tmdbId, imdbId: (s as { imdbId?: string }).imdbId, title: s.title ?? undefined, year: (s as { year?: number }).year, alt: ((s as { alternateTitles?: { title?: string }[] }).alternateTitles ?? []).map((a) => a.title ?? '').filter(Boolean), anime: s.seriesType === 'anime', absolute: ep.absoluteEpisodeNumber ?? undefined } });
+      pre = await this.prefilter.searchAndGrab({ kind: 'sonarr', app: lane === 'best' && this.cfg.best ? 'sonarr4k' : 'sonarr', e, seriesId, itemId: ep.id, label: `${s.title ?? `series ${seriesId}`} ${tag}`, ledgerScope: s.tmdbId ? `tmdb:${s.tmdbId}` : `tvdb:${tvdbId}`, season, episode, noteKey: opts.noteKey, background: !!opts.noteKey, ids: { tvdbId, tmdbId: s.tmdbId, imdbId: (s as { imdbId?: string }).imdbId, title: s.title ?? undefined, year: (s as { year?: number }).year, alt: ((s as { alternateTitles?: { title?: string }[] }).alternateTitles ?? []).map((a) => a.title ?? '').filter(Boolean), anime: s.seriesType === 'anime', absolute: ep.absoluteEpisodeNumber ?? undefined } });
     }
     if (!pre?.handled) await this.call<unknown>(e, 'POST', '/api/v3/command', {}, { name: 'EpisodeSearch', episodeIds: [ep.id] });
     return { seriesId, episodeId: ep.id, added, alreadyHad: false, wasMonitored: !!ep.monitored, ...(pre ? { prefilter: pre } : {}) };

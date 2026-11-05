@@ -57,6 +57,7 @@ import { tmdbUnreleased, unreleasedFrom } from '../../shared/release-gate';
 import { Researcher, researchConfigFromEnv } from './research';
 import { Coalescer } from './prepare-gate';
 import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv } from './release-prefilter';
+import { NotFoundBook, ladderConfigFromEnv } from './search-ladder';
 import { ReleaseLedger, ledgerConfigFromEnv } from './release-ledger';
 import { arrCall } from './arrhttp';
 import { WantedList } from './wanted';
@@ -247,6 +248,8 @@ export class LiveCatalog {
         audit: st.audit,
       });
       this.episodes.prefilter = this.prefilter;
+      this.notFound = new NotFoundBook(ladderConfigFromEnv(), { load: () => (st.kvPrune('not-found', Date.now() - 86_400_000), st.kvAll('not-found')), save: (k, v, at) => st.kvPut('not-found', k, v, at), remove: (k) => void st.db.prepare('DELETE FROM kv_cache WHERE ns = ? AND key = ?').run('not-found', k) });
+      this.prefilter.attach({ notFound: this.notFound });
     }
     // round 9: Preparing / Requested checked against what Radarr / Sonarr really do (≤ 30 s old)
     this.truth = new ArrTruth({ radarr: cfg.keepTag.radarr, sonarr: cfg.keepTag.sonarr }, fetchImpl, envNum(process.env, 'ARR_TRUTH_SEC', 30) * 1000);
@@ -302,6 +305,8 @@ export class LiveCatalog {
   onPrepareNote?: (key: string, note: { action: string; reason: string; picked?: { title: string; group: string; indexer: string; sizeMb: number; rank: number }; droppedGroups?: string[]; droppedCount?: number; considered?: number; searchMs?: number; grabMs?: number }) => void;
   /** the last TMDB index rebuild: how long it took and how many Jellyfin items it covered */
   indexStats: { ms: number; items: number; statMs: number; at: number } | null = null;
+  /** items the fallback ladder could not find (search-ladder.ts): the status says so honestly, a schedule searches again */
+  readonly notFound: NotFoundBook;
   /** extra Home rows computed alongside (round 8: Leaving Soon from Maintainerr) */
   homeExtra: ((s: Session) => Promise<Row | null>) | null = null;
 
@@ -1419,6 +1424,7 @@ export class LiveCatalog {
       this.cache.invalidate(`seerr:${pid.kind === 'movie' ? 'movie' : 'tv'}:`);
       this.cache.invalidate(`seerrreq:${s.seerrUserId}`);
       this.recentAsks.set(`${pid.kind}:${pid.tmdbId}`, Date.now());
+      this.notFound.forget(`${titleId}|${lane}|`);
       if (pid.kind === 'movie' && lane === 'now' && (process.env.RELEASE_PREFILTER_MOVIES ?? 'on').toLowerCase() !== 'off') void this.prefilterMovie(pid.tmdbId, `${titleId}|${lane}|`).catch(() => undefined);
       this.touchHome(s.userId);
     } catch (e) {
@@ -1562,7 +1568,7 @@ export class LiveCatalog {
       const q = await arrCall<{ records?: unknown[] }>(this.fetchImpl, e, 'GET', '/api/v3/queue', { page: 1, pageSize: 10, movieIds: m.id });
       if (q.records?.length) return;
       const out = await this.prefilter.searchAndGrab({
-        kind: 'radarr', app: 'radarr', e, itemId: m.id, label: m.title ?? `movie ${tmdbId}`, ledgerScope: `tmdb:${tmdbId}`, ids: { tmdbId, imdbId: m.imdbId, title: m.title, year: m.year, alt: (m.alternateTitles ?? []).map((a) => a.title ?? '').filter(Boolean) },
+        kind: 'radarr', app: 'radarr', e, itemId: m.id, label: m.title ?? `movie ${tmdbId}`, ledgerScope: `tmdb:${tmdbId}`, noteKey, background: true, ids: { tmdbId, imdbId: m.imdbId, title: m.title, year: m.year, alt: (m.alternateTitles ?? []).map((a) => a.title ?? '').filter(Boolean) },
         stillWanted: async () => !(await arrCall<{ records?: unknown[] }>(this.fetchImpl, e, 'GET', '/api/v3/queue', { page: 1, pageSize: 10, movieIds: m.id })).records?.length,
       });
       if (out.action !== 'skipped') this.onPrepareNote?.(noteKey, { action: out.action, reason: out.reason, picked: out.picked, droppedGroups: out.dropped?.groups, droppedCount: out.dropped?.count, considered: out.considered, searchMs: out.searchMs, grabMs: out.grabMs });
@@ -2778,6 +2784,8 @@ export class LiveCatalog {
    */
   async getEpisode(s: Session, titleId: string, episodeId: string, lane: Lane = 'now', reason = 'get'): Promise<StatusResponse> {
     this.findable.hold();
+    // a person asking again ("try again" after a not-found) starts a fresh search; the schedule's own retries do not come through here
+    if (reason === 'get') this.notFound.forget(`${titleId}|${lane}|${episodeId}`);
     const ep = parseTmdbEpisode(episodeId);
     const pid = parseTitleId(titleId);
     if (!ep || !pid || pid.src !== 'tmdb' || pid.kind !== 'tv' || ep.tmdb !== pid.tmdbId) throw new HttpError(400, 'Not an episode of this show');
@@ -2810,7 +2818,7 @@ export class LiveCatalog {
     }
     let r;
     try {
-      r = await this.episodes.getEpisode(tvdb, ep.season, ep.episode, lane, await this.absoluteFor(s, pid.tmdbId, ep.season, ep.episode));
+      r = await this.episodes.getEpisode(tvdb, ep.season, ep.episode, lane, await this.absoluteFor(s, pid.tmdbId, ep.season, ep.episode), { noteKey: `${titleId}|${lane}|${episodeId}` });
     } catch (e) {
       giveBack();
       const st = (e as { status?: number }).status;

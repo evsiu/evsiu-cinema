@@ -182,6 +182,11 @@ export interface StatusResponse {
    * Ready check or AltMount's health check removed it. `since` is epoch ms; the item is NOT Ready until the replacement imports.
    */
   replacing?: { since: number; reason: string };
+  /**
+   * Optional, backwards compatible. The search (every indexer, alternate titles, year +/-1, season pack ...) found nothing usable within ~30 s.
+   * The item stays monitored and is searched again on a schedule; `step` is 'failed' with an honest message and the client may offer "notify me".
+   */
+  notFound?: { since: number; tried: number; message: string };
 }
 
 export interface FaultBody {

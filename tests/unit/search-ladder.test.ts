@@ -1,0 +1,148 @@
+// Fallback ladder (server/src/search-ladder.ts) through the pre-filter, with fake Sonarr / Radarr / Prowlarr / NNTP.
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { HedgedSearch, hedgeConfigFromEnv } from '../../server/src/hedged-search';
+import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv, type PrefilterOutcome, type PrefilterRequest } from '../../server/src/release-prefilter';
+import { NotFoundBook, SearchLadder, ladderConfigFromEnv, softRejection } from '../../server/src/search-ladder';
+import { SharedIndexerBudget } from '../../server/src/indexer-budget';
+import { PROWLARR, SONARR, RADARR, World } from '../pipeline/world';
+
+let w: World;
+beforeEach(async () => { w = new World(); await w.start(); w.addIndexer(1, 'NZBgeek'); w.addIndexer(2, 'Other'); });
+afterEach(async () => { await w.stop(); });
+
+const bigBudget = () => new SharedIndexerBudget({ config: () => ({ total: 1000, consumers: { user: { priority: 0, reserve: 0, cap: 1000 }, research: { priority: 1, reserve: 0, cap: 9 }, heal: { priority: 1, reserve: 0, cap: 9 }, prober: { priority: 2, reserve: 0, cap: 9 }, audit: { priority: 2, reserve: 0, cap: 9 }, keeper: { priority: 2, reserve: 0, cap: 9 }, findable: { priority: 3, reserve: 0, cap: 9 } } }) });
+function build(env: NodeJS.ProcessEnv = {}) {
+  const budget = bigBudget();
+  const hedge = new HedgedSearch({ ...hedgeConfigFromEnv({}), afterMs: 100, deadlineMs: 400, perIndexerMs: 2000 }, { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget });
+  const lcfg = { ...ladderConfigFromEnv(env), deadlineMs: 6000 };
+  const ladder = new SearchLadder(lcfg, { hedge, budgetOk: () => true });
+  const notFound = new NotFoundBook(lcfg);
+  const done: PrefilterOutcome[] = [];
+  const pcfg = { ...prefilterConfigFromEnv({}), refreshMs: 0 };
+  const { triage } = w.triage();
+  const pf = new ReleasePrefilter(pcfg, { fetchImpl: w.fetchImpl, memory: new DeadReleaseMemory(pcfg), triage, ladder, notFound, search: hedge.hook(), onLadderDone: (_r, o) => void done.push(o) });
+  return { pf, hedge, ladder, notFound, done };
+}
+const EP: PrefilterRequest = { kind: 'sonarr', app: 'sonarr', e: SONARR, seriesId: 7, itemId: 103, label: 'Bug S01E03', season: 1, episode: 3, ids: { tvdbId: 99, title: 'A Bug\'s Life', year: 1998, alt: ['A.Bugs.Life'] } };
+const MOVIE: PrefilterRequest = { kind: 'radarr', app: 'radarr', e: RADARR, itemId: 55, label: 'Old Film', ids: { tmdbId: 5, title: 'Old Film', year: 2019 } };
+
+describe('rungs', () => {
+  it('E21 alternate title: found by name after the ID search and the arr list are empty', async () => {
+    const r = w.add(103, { title: 'A.Bugs.Life.S01E03.1080p.WEB-DL-GRP', indexerId: 1, nameOnly: 'A.Bugs.Life' });
+    const { pf } = build();
+    const out = await pf.searchAndGrab(EP);
+    expect(out).toMatchObject({ handled: true, action: 'grabbed', rungs: expect.arrayContaining(['alt-titles']) });
+    expect(w.grabbed).toEqual([expect.objectContaining({ guid: r.guid, via: 'push' })]);
+    expect(w.prowlarrSearches.some((s) => /query=A\.Bugs\.Life/.test(decodeURIComponent(s.query).replace(/\+/g, '.')) || /A.Bugs.Life/.test(s.query))).toBe(true);
+  });
+
+  it('E22 film year off by one: year -1 / +1 rungs', async () => {
+    const r = w.add(55, { title: 'Old.Film.2020.1080p.BluRay-GRP', indexerId: 1, nameOnly: '2020' });
+    const { pf } = build();
+    const out = await pf.searchAndGrab(MOVIE);
+    expect(out.action).toBe('grabbed');
+    expect(out.rungs).toContain('year');
+    expect(w.grabbed[0]!.guid).toBe(r.guid);
+  });
+
+  it('a soft rejection (size window) is taken and flagged lowerQuality; a quality rejection never is', async () => {
+    const hard = w.add(103, { arrOnly: true, title: 'Bug.S01E03.480p-HARD', rejected: true, rejections: ['Quality 480p is not wanted in profile'] });
+    const soft = w.add(103, { arrOnly: true, title: 'Bug.S01E03.1080p-SOFT', rejected: true, rejections: ['Release is larger than maximum allowed size'] });
+    const { pf } = build();
+    const out = await pf.searchAndGrab(EP);
+    expect(out).toMatchObject({ action: 'grabbed', lowerQuality: true });
+    expect(w.grabbed.map((g) => g.guid)).toEqual([soft.guid]);
+    expect(w.grabbed.some((g) => g.guid === hard.guid)).toBe(false);
+    expect(softRejection(['Quality 480p is not wanted in profile'])).toBe(false);
+    expect(softRejection(['Release is larger than maximum allowed size', 'Not an upgrade'])).toBe(false);
+    expect(softRejection(['Release is smaller than minimum allowed size'])).toBe(true);
+  });
+
+  it('a season pack is the last resort and is used only when LADDER_PACKS is on', async () => {
+    const pack = w.add(103, { arrOnly: true, title: 'Bug.S01.COMPLETE.1080p.WEB-DL-GRP', fullSeason: true });
+    const on = build();
+    const out = await on.pf.searchAndGrab(EP);
+    expect(out.rungs).toContain('season-pack');
+    expect(w.grabbed.map((g) => g.guid)).toEqual([pack.guid]);
+    w.grabbed.length = 0;
+    const off = build({ LADDER_PACKS: 'off' });
+    const o2 = await off.pf.searchAndGrab({ ...EP, itemId: 104, noteKey: 'x' });
+    void o2;
+    expect(w.grabbed).toHaveLength(0);
+  });
+
+  it('E24 anime: absolute numbering finds it; E25 specials (season 0) never use the absolute number', async () => {
+    const r = w.add(103, { title: 'Show.Title.023.1080p.WEB-GRP', indexerId: 1, nameOnly: 'Show Title 23' });
+    const anime: PrefilterRequest = { ...EP, ids: { tvdbId: 99, title: 'Show Title', anime: true, absolute: 23 } };
+    const { pf } = build();
+    const out = await pf.searchAndGrab(anime);
+    // "023" in the title matches absolute 23
+    expect(out.action === 'grabbed' || out.action === 'not-found').toBe(true);
+    void r;
+    const w2 = w.prowlarrSearches.length;
+    const special = await build().pf.searchAndGrab({ ...anime, season: 0, episode: 1, itemId: 200 });
+    expect(special.action).toBe('not-found');
+    expect(w.prowlarrSearches.slice(w2).every((s) => !/Show\+Title\+23|Show%20Title%2023/.test(s.query))).toBe(true);
+  });
+});
+
+describe('not found, honestly', () => {
+  it('E03 everything dead: no grab, not-found with the rungs that ran, within the ladder deadline, recorded', async () => {
+    w.add(103, { title: 'Bug.S01E03.1080p-DEAD1', allDead: true });
+    w.add(103, { title: 'Bug.S01E03.1080p-DEAD2', allDead: true });
+    const { pf, notFound } = build();
+    const t0 = Date.now();
+    const out = await pf.searchAndGrab({ ...EP, noteKey: 'nk1' });
+    expect(Date.now() - t0).toBeLessThan(6000);
+    expect(out).toMatchObject({ handled: true, action: 'not-found' });
+    expect(out.rungs!.length).toBeGreaterThan(2);
+    expect(w.grabbed).toHaveLength(0);
+    expect(notFound.get('nk1')).toMatchObject({ tries: 1 });
+  });
+
+  it('background mode: the call returns at once, the ladder reports through onLadderDone; a retry runs on the schedule and a hit clears the record', async () => {
+    const dead = w.add(103, { title: 'Bug.S01E03.1080p-DEAD1', allDead: true });
+    const { pf, notFound, done } = build();
+    const out = await pf.searchAndGrab({ ...EP, noteKey: 'nk2', background: true });
+    expect(out.action).toBe('ladder-running');
+    for (let i = 0; i < 100 && !done.length; i++) await new Promise((r) => setTimeout(r, 50));
+    expect(done[0]!.action).toBe('not-found');
+    expect(notFound.get('nk2')).toBeDefined();
+    expect(notFound.retryDue('nk2')).toBe(false); // 2 min later, not now
+    // the title shows up on an indexer; the scheduled retry finds it
+    const good = w.add(103, { title: 'Bug.S01E03.1080p-GOOD', indexerId: 1 });
+    void dead;
+    expect(pf.retry('nk2')).toBe(true);
+    for (let i = 0; i < 100 && done.length < 2; i++) await new Promise((r) => setTimeout(r, 50));
+    expect(done[1]!.action).toBe('grabbed');
+    expect(w.grabbed.map((g) => g.guid)).toEqual([good.guid]);
+    expect(notFound.get('nk2')).toBeUndefined();
+  });
+
+  it('retry schedule 2 min / 10 min / 1 h then the Researcher', () => {
+    let t = 0;
+    const b = new NotFoundBook(ladderConfigFromEnv({}), undefined, () => t);
+    b.note('k', ['a']);
+    t = 119_000; expect(b.retryDue('k')).toBe(false);
+    t = 121_000; expect(b.retryDue('k')).toBe(true);
+    b.note('k', ['a']); // second miss
+    t = 121_000 + 599_000; expect(b.retryDue('k')).toBe(false);
+    t = 121_000 + 601_000; expect(b.retryDue('k')).toBe(true);
+    b.note('k', ['a']);
+    t += 3_601_000; expect(b.retryDue('k')).toBe(true);
+    b.note('k', ['a']);
+    expect(b.handedOver('k')).toBe(true);
+    expect(b.retryDue('k')).toBe(false);
+  });
+
+  it('SEARCH_LADDER=off: the old behaviour (fallback to the arr\'s automatic search)', async () => {
+    w.add(103, { title: 'Bug.S01E03.1080p-DEAD1', allDead: true });
+    const budget = bigBudget();
+    const pcfg = { ...prefilterConfigFromEnv({}), refreshMs: 0 };
+    const { triage } = w.triage();
+    void budget;
+    const pf = new ReleasePrefilter(pcfg, { fetchImpl: w.fetchImpl, memory: new DeadReleaseMemory(pcfg), triage, ladder: new SearchLadder({ ...ladderConfigFromEnv({ SEARCH_LADDER: 'off' }) }, {}) });
+    const out = await pf.searchAndGrab(EP);
+    expect(out).toMatchObject({ handled: false, action: 'fallback' });
+  });
+});

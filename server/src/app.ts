@@ -60,6 +60,7 @@ import { NntpClient, nntpConfigFromEnv } from './nntp';
 import { NntpArticleProber, probePolicyFromEnv } from './nntp-prober';
 import { ReleaseTriage, triageConfigFromEnv } from './release-triage';
 import { HedgedSearch, hedgeConfigFromEnv } from './hedged-search';
+import { SearchLadder, ladderConfigFromEnv } from './search-ladder';
 import { Verifier, verifyConfigFromEnv } from './verify';
 import { ProvenStore, provenConfigFromEnv } from './proven';
 import { pipelineStats } from './pipeline-stats';
@@ -992,6 +993,10 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       cat.prefilter.attach({ search: hedge.hook() });
       app.decorate('hedge', hedge);
     }
+    // fallback ladder (search-ladder.ts, SEARCH_LADDER=off): alternate titles, year +/-1, soft-rejected, season pack, anime; honest not-found at ~30 s
+    const ladder = new SearchLadder(ladderConfigFromEnv(), { hedge: (app as unknown as { hedge?: HedgedSearch }).hedge });
+    cat.prefilter.attach({ ladder });
+    app.decorate('ladder', ladder);
     const nntpProber = nntp
       ? new NntpArticleProber({ src: nntp, fetchImpl, prowlarr: process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY ? { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY } : undefined, policy: probePolicyFromEnv(), log: (msg, detail) => app.log.info(detail ?? {}, msg) })
       : undefined;

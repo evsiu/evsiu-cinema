@@ -280,14 +280,26 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
       replacing: { since: Date.now(), reason: `The imported file failed a read check (${v.reason ?? 'unreadable'}); fetching another` },
     };
   };
+  /**
+   * The ladder gave up on this item (nothing usable on any indexer within ~30 s): say so honestly, with the additive `notFound` field, and
+   * run the next scheduled retry (2 min, 10 min, 1 h) while someone is looking at it. A Ready item is never touched.
+   */
+  const withNotFound = (r: StatusResponse, key: string): StatusResponse => {
+    if (r.event.step === 'ready') { catalog.notFound.forget(key); return r; }
+    const nf = catalog.notFound.get(key);
+    if (!nf) return r;
+    if (catalog.notFound.retryDue(key)) catalog.prefilter.retry(key);
+    const message = 'Not found on your indexers right now. It stays on the list and is searched again; tap Notify me to hear when it is ready.';
+    return { ...r, availability: { state: 'unavailable', note: message }, event: { step: 'failed', progress: 0, message }, notFound: { since: nf.since, tried: nf.tries, message } };
+  };
   const status = async (s: Session, titleId: string, lane: Lane, heal = false): Promise<StatusResponse> => {
-    const r = await probed(await overlay(await catalog.status(s, titleId, lane, heal), titleId, lane), titleId, lane);
+    const r = withNotFound(await probed(await overlay(await catalog.status(s, titleId, lane, heal), titleId, lane), titleId, lane), trackKey(titleId, lane));
     observe(titleId, lane, r);
     if (r.event.step === 'ready' || r.event.step === 'failed') catalog.forgetRequest(s.userId, titleId, lane);
     return track(r, titleId, lane);
   };
   const episodeStatus = async (s: Session, titleId: string, episodeId: string, lane: Lane): Promise<StatusResponse> => {
-    const r = await probed(await overlay(await catalog.episodeStatus(s, titleId, episodeId, lane), titleId, lane, episodeId), titleId, lane, episodeId);
+    const r = withNotFound(await probed(await overlay(await catalog.episodeStatus(s, titleId, episodeId, lane), titleId, lane, episodeId), titleId, lane, episodeId), trackKey(titleId, lane, episodeId));
     if (r.event.step === 'ready' || r.event.step === 'failed') catalog.forgetRequest(s.userId, titleId, lane, episodeId);
     return track(r, titleId, lane, episodeId);
   };

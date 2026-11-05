@@ -34,6 +34,12 @@ export interface ReleaseSpec {
   /** do not publish any article */
   allDead?: boolean;
   qualityWeight?: number;
+  /** soft/hard rejection texts */
+  rejections?: string[];
+  /** the release only turns up for a NAME query containing this text (not for an ID query) and is NOT in the arr's own list */
+  nameOnly?: string;
+  /** in no indexer search, only in the arr list */
+  arrOnly?: boolean;
 }
 
 export interface Release extends Required<Pick<ReleaseSpec, 'title' | 'guid' | 'indexerId'>> {
@@ -96,9 +102,11 @@ export class World {
     if (!spec.allDead) this.nntp.publish(built, spec.killed ?? (() => false));
     const rel: Release = { title: spec.title, guid, indexerId: spec.indexerId ?? 1, spec, built, xml, dl: `http://prowlarr:9696/1/download?apikey=INDEXER-LEAK&link=${id}&file=x` };
     this.releases.set(guid, rel);
-    const l = this.lists.get(itemId) ?? [];
-    l.push(guid);
-    this.lists.set(itemId, l);
+    if (!spec.nameOnly) {
+      const l = this.lists.get(itemId) ?? [];
+      l.push(guid);
+      this.lists.set(itemId, l);
+    }
     return rel;
   }
 
@@ -106,7 +114,7 @@ export class World {
 
   private row(r: Release) {
     const s = r.spec;
-    return { guid: r.guid, indexerId: r.indexerId, indexer: s.indexer ?? 'NZBgeek', title: r.title, size: s.size ?? 1_500_000_000, protocol: s.protocol ?? 'usenet', approved: s.approved ?? !s.rejected, rejected: s.rejected ?? false, downloadAllowed: true, rejections: s.rejected ? ['Quality not wanted'] : [], releaseGroup: s.group ?? null, fullSeason: s.fullSeason ?? false, qualityWeight: s.qualityWeight ?? 10, downloadUrl: r.dl, publishDate: new Date(Date.now() - (s.ageHours ?? 5) * 3_600_000).toISOString(), ageHours: s.ageHours ?? 5 };
+    return { guid: r.guid, indexerId: r.indexerId, indexer: s.indexer ?? 'NZBgeek', title: r.title, size: s.size ?? 1_500_000_000, protocol: s.protocol ?? 'usenet', approved: s.approved ?? !s.rejected, rejected: s.rejected ?? false, downloadAllowed: true, rejections: s.rejections ?? (s.rejected ? ['Quality not wanted'] : []), releaseGroup: s.group ?? null, fullSeason: s.fullSeason ?? false, qualityWeight: s.qualityWeight ?? 10, downloadUrl: r.dl, publishDate: new Date(Date.now() - (s.ageHours ?? 5) * 3_600_000).toISOString(), ageHours: s.ageHours ?? 5 };
   }
 
   fetchImpl = (async (url: string, init?: { method?: string; body?: string; headers?: Record<string, string> }) => {
@@ -131,7 +139,9 @@ export class World {
       if (!ix) return new Response('no', { status: 404 });
       if (ix.delayMs) await new Promise((r) => setTimeout(r, ix.delayMs));
       if (ix.status !== 200) return new Response('x', { status: ix.status });
-      return json([...this.releases.values()].filter((r) => r.indexerId === id).map((r) => ({ guid: r.guid, indexerId: id, indexer: ix.name, title: r.title, size: r.spec.size ?? 1_500_000_000, protocol: 'usenet', downloadUrl: r.dl, publishDate: new Date().toISOString(), age: 0 })));
+      const qq = u.searchParams.get('query') ?? '';
+      const byId = !!(u.searchParams.get('tvdbId') || u.searchParams.get('tmdbId') || u.searchParams.get('imdbId'));
+      return json([...this.releases.values()].filter((r) => r.indexerId === id && !r.spec.arrOnly && (r.spec.nameOnly ? !byId && qq.toLowerCase().includes(r.spec.nameOnly.toLowerCase()) : true)).map((r) => ({ guid: r.guid, indexerId: id, indexer: ix.name, title: r.title, size: r.spec.size ?? 1_500_000_000, protocol: 'usenet', downloadUrl: r.dl, publishDate: new Date().toISOString(), age: 0 })));
     }
     if (u.pathname === '/api/v3/blocklist') return json({ records: this.blocklist.map((b, i) => ({ id: i, date: new Date().toISOString(), message: 'fast-fail segment check failed: no regular files', ...b })) });
     if (u.pathname === '/api/v3/release' && method === 'GET') {
