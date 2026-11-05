@@ -164,3 +164,17 @@ export interface SourceHealth {
   enabled: boolean;
 }
 export interface SourceHealthReport { asOf: number; sources: SourceHealth[] }
+
+// ---------- Elo ratings (server/src/models/elo.ts eloTable) ----------
+export interface EloTable {
+  league: string;
+  /** false: the study found no skill, nothing is shown */
+  shipped: boolean;
+  /** "rank" = rating and rank only; "pregame" = may also be turned into a pregame chance */
+  use: 'rank' | 'pregame' | 'none';
+  est: true;
+  method: string;
+  caveat: string;
+  asOf?: string;
+  ratings: { team: string; rating: number; rank: number }[];
+}
