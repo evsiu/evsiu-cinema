@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
@@ -20,9 +20,6 @@ const TABS = [
 
 // the top bar's search pill is gone: Search is the magnifier tab at the left of the bar (a small icon button up top on a phone)
 const PHONE_TABS = ['/', '/movies', '/shows', '/sports', '/live', '/mylist'];
-
-// the live dock is a sports-only extra: its own lazy chunk, never part of the first paint
-const LiveDock = lazy(() => import('./LiveDock').then((m) => ({ default: m.LiveDock })));
 
 export function TabBar() {
   const loc = useLocation();
@@ -64,7 +61,6 @@ export function TabBar() {
   const active = (p: string) => (p === '/' ? loc.pathname === '/' : loc.pathname.startsWith(p));
   // round 10 (TV audit): the top bar is hidden in the 10-foot layout (sidebar only) — its controls must not be D-pad
   // targets there (Up from a title's buttons used to land on an invisible tab and focus was lost)
-  const tv = false; // the TV layout uses this top bar for navigation (no sidebar), so its controls are D-pad targets there too
   return (
     <>
       <header className={`tabbar-wrap${scrolled ? ' scrolled' : ''}`} data-testid="tabbar">
@@ -72,7 +68,7 @@ export function TabBar() {
           <span className="brand-seal" aria-hidden="true" />
           <span className="brand-word">media</span>
         </div>
-        <FocusSection as="nav" focusKey="TABS" className="tabbar glass" ariaLabel="Main" focusable={!tv}>
+        <FocusSection as="nav" focusKey="TABS" className="tabbar glass" ariaLabel="Main">
           {TABS.map((t) => (
             <Focusable
               key={t.path}
@@ -84,22 +80,21 @@ export function TabBar() {
               label={t.label}
               testId={`tab-${t.label.toLowerCase().replace(' ', '')}`}
               onArrow={(dir) => dir !== 'up'}
-              focusable={!tv}
+             
             >
               {t.iconOnly ? <Icon name={t.icon} size={22} /> : t.label}
             </Focusable>
           ))}
         </FocusSection>
-        <FocusSection focusKey="TOPRIGHT" className="top-right" focusable={!tv}>
-          {loc.pathname.startsWith('/sports') && <Suspense fallback={null}><LiveDock /></Suspense>}
+        <FocusSection focusKey="TOPRIGHT" className="top-right">
           <button className="icon-btn glass phone-search" aria-label="Search" data-testid="phone-search" onClick={() => nav('/search')}>
             <Icon name="search" size={20} />
           </button>
-          <Focusable className="icon-btn glass" focusKey="TOP-bell" focusable={!tv} label={`Settings${unread ? `, ${unread} unread notifications` : ''}`} onEnter={() => nav(unread ? '/settings#notifications' : '/settings')} testId="top-settings">
+          <Focusable className="icon-btn glass" focusKey="TOP-bell" label={`Settings${unread ? `, ${unread} unread notifications` : ''}`} onEnter={() => nav(unread ? '/settings#notifications' : '/settings')} testId="top-settings">
             <Icon name="settings" size={20} />
             {unread > 0 && <span className="dot-seal" aria-hidden="true" />}
           </Focusable>
-          <Focusable className="avatar-btn" focusKey="TOP-avatar" focusable={!tv} label={`Profile ${profile?.name ?? ''}, switch profile`} onEnter={() => nav('/profiles')} testId="avatar">
+          <Focusable className="avatar-btn" focusKey="TOP-avatar" label={`Profile ${profile?.name ?? ''}, switch profile`} onEnter={() => nav('/profiles')} testId="avatar">
             {profile ? <ProfileAvatar p={profile} className="tb-avatar" deferred /> : null}
           </Focusable>
         </FocusSection>

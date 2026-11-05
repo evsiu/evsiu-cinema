@@ -27,6 +27,7 @@ import { usePageStateOf } from '../nav/restore';
 import '../styles/sports-fit.css';
 import { Roll } from '../components/Roll';
 import { VenueWeather } from '../components/weather/VenueWeather';
+import LiveDock from '../components/LiveDock';
 
 /**
  * Record a game that has not been played yet: finds the airing in the guide (a programme starting within 45 min of the game whose
@@ -173,6 +174,7 @@ export function GamePage() {
   };
   return (
     <div className="page game-page sx2" data-testid="game-page">
+      <LiveDock />
       <header className="gm-hero" style={{ ['--ca' as string]: `#${ca}`, ['--ch' as string]: `#${ch}`, ['--ca7' as string]: rgba(ca, 0.72), ['--ch7' as string]: rgba(ch, 0.72), ['--ca2' as string]: rgba(ca, 0.2), ['--ch2' as string]: rgba(ch, 0.2) }}>
         {imgUrl(away.logo) && <img className="gm-wm l" src={imgUrl(away.logo)} alt="" aria-hidden="true" />}
         {imgUrl(home.logo) && <img className="gm-wm r" src={imgUrl(home.logo)} alt="" aria-hidden="true" />}

@@ -20,6 +20,7 @@ import '../styles/sports.css';
 import '../styles/athlete.css';
 import { usePageState, usePageStateOf } from '../nav/restore';
 import '../styles/sports-fit.css';
+import LiveDock from '../components/LiveDock';
 
 type Mine = (g: SportGame) => SportSide | undefined;
 type Tab = 'overview' | 'schedule' | 'roster' | 'stats' | 'news';
@@ -147,6 +148,7 @@ export function TeamPage() {
   const nTeams = LEAGUE_TEAMS[lid];
   return (
     <div className="page team-page sx2" data-testid="team-page" style={heroVars(data.color, data.alt)}>
+      <LiveDock />
       <header className="tm-hero" style={heroVars(data.color, data.alt)}>
         <div className="pp-wash" aria-hidden="true" />
         {imgUrl(data.logo) && <img className="tm-ghost" src={imgUrl(data.logo)} alt="" aria-hidden="true" decoding="async" />}

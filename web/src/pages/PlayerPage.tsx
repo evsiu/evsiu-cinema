@@ -21,6 +21,7 @@ import '../styles/sports2.css';
 import '../styles/athlete.css';
 import { usePageStateOf } from '../nav/restore';
 import '../styles/sports-fit.css';
+import LiveDock from '../components/LiveDock';
 
 export const playerPath = (league: string, id: string) => `/sports/player/${encodeURIComponent(league)}/${encodeURIComponent(id)}`;
 export { CountUp };
@@ -219,6 +220,7 @@ export function PlayerPage() {
   const facts = data.bio.slice(0, 4);
   return (
     <div className="page athlete-page sx2" data-testid="player-page" ref={top} style={heroVars(t?.color, t?.alt)}>
+      <LiveDock />
       <header className={`pp-hero${cut ? ' cut' : ''}`} style={heroVars(t?.color, t?.alt)}>
         <div className="pp-wash" aria-hidden="true" />
         <Focusable className="chip sm gp-back" focusKey="PP-back" onEnter={() => nav(-1)} testId="player-back"><Icon name="back" size={16} /> Back</Focusable>

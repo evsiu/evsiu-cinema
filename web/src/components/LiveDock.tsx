@@ -3,6 +3,7 @@
 // panel lists the next few items of that kind; it never replaces the Timeline row. Phone: collapses to the live count only.
 // Scores never appear here (titles and channels only), so hide-scores needs no special case.
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
@@ -19,7 +20,14 @@ const dayOf = (iso: string) => {
   return d.toDateString() === new Date().toDateString() ? 'Today' : d.toLocaleDateString('en-US', { weekday: 'short' });
 };
 
-export function LiveDock() {
+/** Mount once at the top of each sports page: the capsule is portalled into the top bar's right-hand group (left of Settings). */
+export default function LiveDock() {
+  const [host, setHost] = useState<Element | null>(null);
+  useEffect(() => setHost(document.querySelector('.tabbar-wrap .top-right')), []);
+  return host ? createPortal(<Dock />, host) : null;
+}
+
+function Dock() {
   const { source, version } = useApp();
   const nav = useNavigate();
   const guide = useData(() => source.getLiveGuide({ hours: 36, sports: true }).catch(() => [] as LiveChannel[]), [version], 'live:guide:sports');

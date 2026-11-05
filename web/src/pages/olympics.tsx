@@ -20,6 +20,7 @@ import '../styles/sports4.css';
 import '../styles/olympics.css';
 import '../styles/sports-v2.css';
 import '../styles/sports-fit.css';
+import LiveDock from '../components/LiveDock';
 
 const SUMMER = ['Athletics', 'Swimming', 'Gymnastics', 'Basketball', 'Football', 'Tennis', 'Cycling', 'Rowing', 'Boxing', 'Judo', 'Volleyball', 'Surfing', 'Skateboarding', 'Sailing', 'Fencing', 'Diving', 'Archery', 'Weightlifting', 'Rugby sevens', 'Flag football', 'Cricket', 'Lacrosse', 'Squash', 'Baseball & softball'];
 const WINTER = ['Alpine skiing', 'Biathlon', 'Bobsled', 'Curling', 'Figure skating', 'Freestyle skiing', 'Ice hockey', 'Luge', 'Short track', 'Ski jumping', 'Snowboard', 'Speed skating'];
@@ -56,6 +57,7 @@ export function OlympicsPage() {
   useInitialFocus('OLY-back', []);
   return (
     <div className="page league-page olympics oly sx2" data-testid="olympics-page" style={{ ['--la' as string]: theme.a, ['--lb' as string]: theme.b }}>
+      <LiveDock />
       <header className="lm-head oly-head">
         <span className="lm-mark" aria-hidden="true">Games</span>
         <div className="lm-row">

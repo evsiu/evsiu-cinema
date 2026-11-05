@@ -21,6 +21,7 @@ import '../styles/sports2.css';
 import '../styles/f1.css';
 import '../styles/sports-v2.css';
 import '../styles/sports-fit.css';
+import LiveDock from '../components/LiveDock';
 
 const W = 760;
 const H = 300;
@@ -252,6 +253,7 @@ export function F1Page() {
   const leadTeam = Math.max(1, data.constructors[0]?.points ?? 1);
   return (
     <div className="page f1-page f1p sx2" data-testid="f1-page">
+      <LiveDock />
       <header className="f1h">
         <span className="f1h-mark" aria-hidden="true">F1</span>
         <div className="f1h-row">

@@ -20,6 +20,7 @@ import { SportsTimeline } from '../components/SportsTimeline';
 import { multiviewIdFor } from '../../../shared/live/guide';
 import type { LiveChannel, RecordingsData } from '../../../shared/types';
 import { usePageState } from '../nav/restore';
+import LiveDock from '../components/LiveDock';
 
 export function GenrePage() {
   const { id } = useParams();
@@ -116,6 +117,7 @@ export function SportsPage() {
   const mvIds = [...new Set([...data.filter((e) => e.status !== 'upcoming').map((e) => multiviewIdFor(e)).filter((x): x is string => !!x), ...watch.onNow.map((x) => x.c.id)])];
   return (
     <div className="page sports-page sx2" data-testid="sports-page">
+      <LiveDock />
       <div className="sp-titlebar">
         <h1 className="page-title">Sports</h1>
         <FocusSection focusKey="SPORTS-view" className="sg-seg glass-seg sp-views" row>

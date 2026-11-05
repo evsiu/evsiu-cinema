@@ -25,6 +25,7 @@ import '../styles/sports4.css';
 import '../styles/sports-v2.css';
 import '../styles/sports-fit.css';
 import { usePageState, usePageStateOf } from '../nav/restore';
+import LiveDock from '../components/LiveDock';
 
 // four tabs at most (the TV rule): Scores carries what used to be the Overview (featured game, today, standings, Watch)
 type Tab = 'scores' | 'standings' | 'leaders' | 'news';
@@ -145,6 +146,7 @@ function LeagueBody({ league }: { league: League }) {
 
   return (
     <div className="page league-page lm sx2" data-testid="league-page" style={{ ['--la' as string]: theme.a, ['--lb' as string]: theme.b }}>
+      <LiveDock />
       <header className="lm-head">
         <span className="lm-mark" aria-hidden="true">{leagueMark(league.short)}</span>
         <div className="lm-row">

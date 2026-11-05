@@ -18,6 +18,7 @@ import '../styles/league.css';
 import '../styles/sports4.css';
 import '../styles/sports-v2.css';
 import '../styles/sports-fit.css';
+import LiveDock from '../components/LiveDock';
 
 const when = (g: SportGame) => new Date(g.start).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
@@ -59,6 +60,7 @@ export function EventPage() {
   const segs = mma ? cardSegments(bouts.filter((b) => b !== main)) : [];
   return (
     <div className="page league-page lm sx2 ev" data-testid="event-page" style={{ ['--la' as string]: theme.a, ['--lb' as string]: theme.b }}>
+      <LiveDock />
       <header className="lm-head">
         <div className="lm-row">
           <Focusable focusKey="EV-back" className="chip sm lg-back" onEnter={() => nav(`/sports/league/${encodeURIComponent(league.id)}`)} testId="event-back" label={`${league.short}`}>
