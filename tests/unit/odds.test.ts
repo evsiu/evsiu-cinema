@@ -121,6 +121,13 @@ describe('ESPN adapter', () => {
     const json = JSON.stringify(o);
     expect(json).not.toMatch(/https?:|href|link|bet\/|sportsbook|book\.example/i);
   });
+  it('drops a bare spread that is really a moneyline (NHL: -166), keeps real handicaps', () => {
+    const o = parseEspnOdds({ pickcenter: [{ spread: -166, overUnder: 6.5, homeTeamOdds: { moneyLine: -166 }, awayTeamOdds: { moneyLine: 140 } }] }, sides, NOW)!;
+    expect(o.spread).toBeUndefined();
+    expect(o.total!.line).toBe(6.5);
+    expect(parseEspnOdds({ pickcenter: [{ spread: -1.5, overUnder: 6.5 }] }, sides, NOW)!.spread!.line).toBe(-1.5);
+    expect(parseEspnOdds({ pickcenter: [{ spread: -52.5, overUnder: 70 }] }, sides, NOW)!.spread!.line).toBe(-52.5);
+  });
   it('reads the spread from the team named in the details, not the bare number', () => {
     expect(parseEspnOdds({ pickcenter: [{ details: 'GSB -2.5', spread: -2.5, overUnder: 200 }] }, sides, NOW)!.spread!.line).toBe(2.5);
     expect(parseEspnOdds({ pickcenter: [{ details: 'EVEN', overUnder: 200 }] }, sides, NOW)!.spread!.line).toBe(0);

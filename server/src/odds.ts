@@ -47,7 +47,9 @@ export function parseEspnOdds(j: J, sides: { away: string; home: string }, now: 
   const provider = typeof pick.provider?.name === 'string' ? pick.provider.name : undefined;
   if (provider) out.provider = provider;
   const hOdds = pick.homeTeamOdds ?? {}, aOdds = pick.awayTeamOdds ?? {};
-  const line = homeSpread(pick, sides);
+  const raw = homeSpread(pick, sides);
+  // no real handicap is this large; ESPN fills the bare `spread` of some sports (NHL) with the moneyline, so such a number is dropped, not shown as a spread
+  const line = raw !== undefined && Math.abs(raw) <= 60 ? raw : undefined;
   if (line !== undefined) {
     const sp: NonNullable<GameOdds['spread']> = { line };
     const hp = dec(hOdds.spreadOdds ?? hOdds.current?.pointSpread?.american), ap = dec(aOdds.spreadOdds ?? aOdds.current?.pointSpread?.american);
