@@ -15,6 +15,7 @@ import { aroundLeagues, HubHeadlines, SkeletonHero, SkeletonRows, SportsPulse, u
 import { LiveStage } from './sportsStage';
 import { stageItems } from '../../../shared/sports-live';
 import { SportsWatch, useSportsWatch } from './sportsWatch';
+import { SportsHome } from './sportsHome';
 import { SportsTimeline } from '../components/SportsTimeline';
 import { multiviewIdFor } from '../../../shared/live/guide';
 import type { LiveChannel, RecordingsData } from '../../../shared/types';
@@ -68,6 +69,8 @@ export function MyListPage() {
   );
 }
 
+type View = 'home' | 'watch' | 'scores';
+
 export function SportsPage() {
   const { source, version, settings, setSettings } = useApp();
   const nav = useNavigate();
@@ -82,17 +85,17 @@ export function SportsPage() {
   const favs = useMemo(() => new Set(settings.favoriteTeams ?? []), [settings.favoriteTeams]);
   const stage = useMemo(() => stageItems(watch.onNow, around.data ?? [], guide.data ?? [], favs), [watch.onNow, around.data, guide.data, favs]);
   // Watch opens first when there is something to watch (live now, recorded, scheduled); otherwise the scores
-  const [picked, setPicked] = useState<'watch' | 'scores' | null>(() => {
+  const [picked, setPicked] = useState<View | null>(() => {
     try {
       const v = sessionStorage.getItem('evsiu.sports.view');
-      return v === 'watch' || v === 'scores' ? v : null;
+      return v === 'home' || v === 'watch' || v === 'scores' ? v : null;
     } catch {
       return null;
     }
   });
   const loaded = !!data && !!guide.data && !!rec.data;
-  const view = picked ?? (loaded && !watch.empty ? 'watch' : 'scores');
-  const choose = (v: 'watch' | 'scores') => {
+  const view: View = picked ?? 'home';
+  const choose = (v: View) => {
     setPicked(v);
     try {
       sessionStorage.setItem('evsiu.sports.view', v);
@@ -100,7 +103,7 @@ export function SportsPage() {
       /* private mode */
     }
   };
-  useInitialFocus(loaded ? 'SPORTS-view-watch' : null, [loaded]);
+  useInitialFocus(loaded ? `SPORTS-view-${view}` : null, [loaded]);
   if (error && !data) return <ErrorNote error={error} retry={reload} />;
   if (!data)
     return (
@@ -116,9 +119,9 @@ export function SportsPage() {
       <div className="sp-titlebar">
         <h1 className="page-title">Sports</h1>
         <FocusSection focusKey="SPORTS-view" className="sg-seg glass-seg sp-views" row>
-          {(['watch', 'scores'] as const).map((v) => (
+          {(['home', 'watch', 'scores'] as const).map((v) => (
             <Focusable key={v} focusKey={`SPORTS-view-${v}`} className={`seg${view === v ? ' on' : ''}`} selected={view === v} onEnter={() => choose(v)} testId={`sports-view-${v}`}>
-              {v === 'watch' ? <>Watch{watch.onNow.length > 0 && <span className="sw-badge">{watch.onNow.length} live</span>}</> : 'Leagues'}
+              {v === 'watch' ? <>Watch{watch.onNow.length > 0 && <span className="sw-badge">{watch.onNow.length} live</span>}</> : v === 'home' ? 'Home' : 'Leagues'}
             </Focusable>
           ))}
         </FocusSection>
@@ -136,7 +139,9 @@ export function SportsPage() {
           )}
         </FocusSection>
       </div>
-      {view === 'watch' ? (
+      {view === 'home' ? (
+        <SportsHome around={around.data} hide={settings.spoilerFree} onWatch={() => choose('watch')} onLeagues={() => choose('scores')} />
+      ) : view === 'watch' ? (
         <>
           <LiveStage items={stage} hide={settings.spoilerFree} />
           <SportsTimeline channels={guide.data} rec={rec.data} chips previews={stage.length === 0} title="Timeline" reload={() => { guide.reload(); rec.reload(); }} idPrefix="HUB" />

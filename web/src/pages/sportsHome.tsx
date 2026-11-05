@@ -1,0 +1,134 @@
+// Sports → Home (Round 3 "Band + teams"): a scoreboard-first hub. The band on top is one glance at what is live (then what starts next),
+// then your teams' games today, tonight's starts and the top stories. No video here: Watch is the place to put a game on.
+// Data: `around` (today's scoreboards across the leagues you follow and the big ones), the same fetch the Leagues view and the Watch stage use.
+import { useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useApp } from '../app/context';
+import { Focusable, FocusSection } from '../nav/spatial';
+import { SlideRow } from '../components/SlideRow';
+import { leagueById, teamKey, type SportGame, type SportSide } from '../../../shared/sports';
+import { leagueMark, pickHeroes, type AroundGame } from '../../../shared/sports-live';
+import { Badge, StateText } from './sportsHub';
+import { HubHeadlines, SkeletonRows, useNow } from './sportsLive';
+import '../styles/sports-b3.css';
+
+const gameHref = (a: AroundGame) => `/sports/game/${encodeURIComponent(a.league)}/${encodeURIComponent(a.game.id)}`;
+const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+
+function Row({ s, g, hide, dim }: { s: SportSide; g: SportGame; hide: boolean; dim?: boolean }) {
+  return (
+    <div className={`b3-cr${s.winner ? ' win' : ''}${dim ? ' dim' : ''}`}>
+      <Badge s={s} size={32} />
+      <b>{s.short || s.name}</b>
+      {g.state !== 'pre' && <strong>{hide ? '·' : s.score ?? ''}</strong>}
+    </div>
+  );
+}
+
+function BandCard({ a, i, hide, mine }: { a: AroundGame; i: number; hide: boolean; mine: boolean }) {
+  const nav = useNavigate();
+  const g = a.game;
+  if (!g.sides) return null;
+  const lg = leagueById(a.league);
+  const lead = g.state === 'in' && !hide ? Math.max(Number(g.sides[0].score), Number(g.sides[1].score)) : -1;
+  return (
+    <Focusable as="div" focusKey={`HB-${i}`} className={`b3-card k-${g.state}${mine ? ' mine' : ''}`} onEnter={() => nav(gameHref(a))} testId={`band-${g.id}`} label={`${g.sides[0].name} versus ${g.sides[1].name}`}>
+      <div className="b3-card-h">
+        <span className="b3-k">{lg ? leagueMark(lg.short) : a.league}{mine ? ' · yours' : ''}</span>
+        <span className={`b3-st${g.state === 'in' ? ' live' : ''}`}>{g.state === 'in' && <i className="b3-livedot" />}<StateText g={g} hide={hide} /></span>
+      </div>
+      <Row s={g.sides[0]} g={g} hide={hide} dim={lead >= 0 && Number(g.sides[0].score) < lead} />
+      <Row s={g.sides[1]} g={g} hide={hide} dim={lead >= 0 && Number(g.sides[1].score) < lead} />
+    </Focusable>
+  );
+}
+
+export function SportsHome({ around, hide, onWatch, onLeagues }: { around: AroundGame[] | undefined; hide: boolean; onWatch: () => void; onLeagues: () => void }) {
+  const { settings } = useApp();
+  const nav = useNavigate();
+  const now = useNow();
+  const favs = useMemo(() => new Set(settings.favoriteTeams ?? []), [settings.favoriteTeams]);
+  const items = useMemo(() => around ?? [], [around]);
+  const band = useMemo(() => pickHeroes(items, favs, now, 6, 3), [items, favs, now]);
+  const liveCount = items.filter((a) => a.game.state === 'in').length;
+  // my teams: the followed side of each of today's games (live first, then by start)
+  const mine = useMemo(() => {
+    const rows = items
+      .filter((a) => a.game.sides?.some((s) => favs.has(teamKey(a.league, s.teamId) ?? '-')))
+      .sort((x, y) => Number(y.game.state === 'in') - Number(x.game.state === 'in') || Date.parse(x.game.start) - Date.parse(y.game.start));
+    return rows.slice(0, 8);
+  }, [items, favs]);
+  const tonight = useMemo(() => items.filter((a) => a.game.state === 'pre' && a.game.sides && Date.parse(a.game.start) > now).sort((x, y) => Date.parse(x.game.start) - Date.parse(y.game.start)).slice(0, 4), [items, now]);
+  const leagues = useMemo(() => [...new Set(items.map((a) => a.league))].map((id) => leagueById(id)).filter((l): l is NonNullable<ReturnType<typeof leagueById>> => !!l), [items]);
+  if (!around) return <div className="b3-home"><SkeletonRows n={6} /></div>;
+  return (
+    <div className="b3-home" data-testid="sports-home">
+      <section className="b3-band" data-testid="sports-band" aria-label={liveCount ? 'What is on now' : 'Up next'}>
+        <div className="b3-sec-h">
+          <h2 className="b3-h">{liveCount > 0 ? <><i className="b3-livedot" />What’s on now <small>{liveCount} live</small></> : 'Up next'}</h2>
+          <FocusSection focusKey="HB-links" className="b3-links" row>
+            <Focusable className="b3-link" onEnter={onWatch} testId="band-watch-all" label="Watch all live games">Watch all ›</Focusable>
+          </FocusSection>
+        </div>
+        {band.length > 0 ? (
+          <FocusSection focusKey="HB-band" className="b3-band-row" row testId="band-row">
+            {band.map((a, i) => <BandCard key={`${a.league}:${a.game.id}`} a={a} i={i} hide={hide} mine={!!a.game.sides?.some((s) => favs.has(teamKey(a.league, s.teamId) ?? '-'))} />)}
+          </FocusSection>
+        ) : (
+          <p className="empty b3-none" data-testid="band-empty">No games on the leagues you follow right now. Open Leagues to browse every league.</p>
+        )}
+      </section>
+      <section className="b3-cols">
+        <div className="b3-mine" data-testid="sports-mine-teams">
+          <div className="b3-sec-h"><h2 className="b3-h">My teams</h2></div>
+          {mine.length > 0 ? (
+            <SlideRow>
+              <FocusSection focusKey="HB-mine" className="b3-mine-row" row>
+                {mine.map((a, i) => {
+                  const g = a.game;
+                  const me = g.sides!.find((s) => favs.has(teamKey(a.league, s.teamId) ?? '-')) ?? g.sides![0];
+                  const opp = g.sides!.find((s) => s !== me) ?? g.sides![1];
+                  const lg = leagueById(a.league);
+                  return (
+                    <Focusable key={`${a.league}:${g.id}`} as="div" focusKey={`HM-${i}`} className={`b3-team k-${g.state}`} onEnter={() => nav(gameHref(a))} testId={`mine-${g.id}`} label={`${me.name} against ${opp.name}`}>
+                      <Badge s={me} size={56} />
+                      <b className="b3-tn">{me.short || me.name}</b>
+                      <span className="b3-tk">{lg ? leagueMark(lg.short) : a.league} · vs {opp.short || opp.name}</span>
+                      <span className={`b3-ts${g.state === 'in' ? ' live' : ''}`}>
+                        {g.state === 'in' && <i className="b3-livedot" />}
+                        {g.state === 'pre' ? `Today ${clock(g.start)}` : hide ? <StateText g={g} hide /> : <><StateText g={g} hide={false} /> · {me.score}–{opp.score}</>}
+                      </span>
+                    </Focusable>
+                  );
+                })}
+              </FocusSection>
+            </SlideRow>
+          ) : (
+            <p className="empty b3-none" data-testid="mine-empty">{(settings.favoriteTeams ?? []).length ? 'None of your teams plays today.' : 'Follow a team from a game or league page and its games land here.'}</p>
+          )}
+          <div className="b3-sec-h b3-tonight-h"><h2 className="b3-h">Tonight</h2></div>
+          {tonight.length > 0 ? (
+            <FocusSection focusKey="HB-tonight" className="b3-tonight" testId="band-tonight">
+              {tonight.map((a, i) => (
+                <Focusable key={`${a.league}:${a.game.id}`} as="div" focusKey={`HT-${i}`} className="b3-trow" onEnter={() => nav(gameHref(a))} testId={`tonight-${a.game.id}`} label={`${a.game.sides![0].name} versus ${a.game.sides![1].name}`}>
+                  <b className="b3-tt">{clock(a.game.start)}</b>
+                  <span className="b3-tm">{a.game.sides![0].short || a.game.sides![0].name} v {a.game.sides![1].short || a.game.sides![1].name}</span>
+                  <small>{leagueById(a.league)?.short ?? a.league}{a.game.broadcast ? ` · ${a.game.broadcast}` : ''}</small>
+                </Focusable>
+              ))}
+            </FocusSection>
+          ) : (
+            <p className="empty b3-none">Nothing else starts today.</p>
+          )}
+        </div>
+        <div className="b3-news">
+          <div className="b3-sec-h"><h2 className="b3-h">Top stories</h2></div>
+          <HubHeadlines leagues={leagues} />
+        </div>
+      </section>
+      <FocusSection focusKey="HB-foot" className="b3-foot" row>
+        <Focusable className="chip" onEnter={onLeagues} testId="home-open-leagues">Browse all leagues ›</Focusable>
+      </FocusSection>
+    </div>
+  );
+}
