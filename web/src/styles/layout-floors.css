@@ -4,15 +4,57 @@
    A floor must never lose a specificity fight with a component rule, hence !important on the font sizes only. */
 
 /* ---- 14 px floor, phone / tablet / desktop ---- */
-html:not(.layout-tv) :is(
-  .avail-word, .badge, .card-title, .card-caption, .ch-num, .chip, .seg, .seg-label, .rail-chip, .btn-pill, .btn-text,
-  .details-col h3, .details-col p, .ep-num, .ep-overview, .gd-ov, .gp-sub, .gp-title,
-  .guide2-corner, .guide2-nowchip, .guide2-slot, .info-pair h3, .info-pair p, .kicker, .link, .muted, .path,
-  .play-left, .poster-chip, .prepare-numbers > span, .prepare-elapsed, .profile-tag, .row-note,
-  .setting-label small, .share-profile > span, .side-h, .small, .sp-tool-label, .step-label, .step-time,
-  .tile-sub, .title-credits, .vp-chapter-name, .vp-lang-label, .vp-times > span, .watched-mark,
-  .attribution p, .bt-sub, .leaving, .poster-type > span, .fx-logo.poster-type > span
-) { font-size: 14px !important; }
+html:not(.layout-tv) .avail-word,
+html:not(.layout-tv) .badge,
+html:not(.layout-tv) .card-title,
+html:not(.layout-tv) .card-caption,
+html:not(.layout-tv) .ch-num,
+html:not(.layout-tv) .chip,
+html:not(.layout-tv) .seg,
+html:not(.layout-tv) .seg-label,
+html:not(.layout-tv) .rail-chip,
+html:not(.layout-tv) .btn-pill,
+html:not(.layout-tv) .btn-text,
+html:not(.layout-tv) .details-col h3,
+html:not(.layout-tv) .details-col p,
+html:not(.layout-tv) .ep-num,
+html:not(.layout-tv) .ep-overview,
+html:not(.layout-tv) .gd-ov,
+html:not(.layout-tv) .gp-sub,
+html:not(.layout-tv) .gp-title,
+html:not(.layout-tv) .guide2-corner,
+html:not(.layout-tv) .guide2-nowchip,
+html:not(.layout-tv) .guide2-slot,
+html:not(.layout-tv) .info-pair h3,
+html:not(.layout-tv) .info-pair p,
+html:not(.layout-tv) .kicker,
+html:not(.layout-tv) .link,
+html:not(.layout-tv) .muted,
+html:not(.layout-tv) .path,
+html:not(.layout-tv) .play-left,
+html:not(.layout-tv) .poster-chip,
+html:not(.layout-tv) .prepare-numbers > span,
+html:not(.layout-tv) .prepare-elapsed,
+html:not(.layout-tv) .profile-tag,
+html:not(.layout-tv) .row-note,
+html:not(.layout-tv) .setting-label small,
+html:not(.layout-tv) .share-profile > span,
+html:not(.layout-tv) .side-h,
+html:not(.layout-tv) .small,
+html:not(.layout-tv) .sp-tool-label,
+html:not(.layout-tv) .step-label,
+html:not(.layout-tv) .step-time,
+html:not(.layout-tv) .tile-sub,
+html:not(.layout-tv) .title-credits,
+html:not(.layout-tv) .vp-chapter-name,
+html:not(.layout-tv) .vp-lang-label,
+html:not(.layout-tv) .vp-times > span,
+html:not(.layout-tv) .watched-mark,
+html:not(.layout-tv) .attribution p,
+html:not(.layout-tv) .bt-sub,
+html:not(.layout-tv) .leaving,
+html:not(.layout-tv) .poster-type > span,
+html:not(.layout-tv) .fx-logo.poster-type > span { font-size: 14px !important; }
 
 /* ---- the hero's pagination dots: a finger-wide hit box (44 px) with the same small dot drawn inside it ---- */
 @media (pointer: coarse) {
@@ -76,13 +118,78 @@ html.layout-tv { --tv-lab: 22px; --tv-dat: 28px; }
 @media (max-width: 1500px) { html.layout-tv { --tv-lab: 15px; --tv-dat: 19px; } }
 
 /* ---- TV floors: 22 px labels / 28 px figures (15 / 19 at a 1280x720 viewport) from the --tv-lab / --tv-dat tokens in sports-fit.css ---- */
-html.layout-tv :is(
-  .poster-chip, .badge, .side-h, .tile-sub, .seg, .seg-label, .rail-chip, .step-label, .kicker, .bt-sub, .attribution p, .poster-type > span,
-  .btn, .prepare-msg, .result-count, .leaving, .avail-word, .row-note, .chip, .profile-tag, .muted, .small, .info-pair h3, .details-col h3,
-  .details-col p, .play-left, .watched-mark, .ep-num, .ep-overview, .prepare-numbers > span, .prepare-eta, .prepare-elapsed,
-  .hero-meta > span, .hero-overview, .bt-title, .land-title, .card-title, .card-caption, .title-overview, .btn-text, .title-credits, .link, .ch-name, .ch-star, .genre-name, .tile-title, .settings-profile-name, .setting, .setting > span, .setting-label, .share-profile > span, .tile-preview-meta, .tile-preview-title, .guide2-corner, .guide2-slot, .guide2-nowchip, .gp-sub, .ch-num, .vp-chapter-name, .vp-lang-label, .vp-times > span, .path
-) { font-size: max(var(--tv-lab), 1em) !important; }
-html.layout-tv :is(.lk-key, .ch-num, .setting-val, .prepare-pct, .tm-bit, .tm-score, .info-pair p, .step-time, .vp-times > span, .time-current) { font-size: max(var(--tv-dat), 1em) !important; }
+html.layout-tv .poster-chip,
+html.layout-tv .badge,
+html.layout-tv .side-h,
+html.layout-tv .tile-sub,
+html.layout-tv .seg,
+html.layout-tv .seg-label,
+html.layout-tv .rail-chip,
+html.layout-tv .step-label,
+html.layout-tv .kicker,
+html.layout-tv .bt-sub,
+html.layout-tv .attribution p,
+html.layout-tv .poster-type > span,
+html.layout-tv .btn,
+html.layout-tv .prepare-msg,
+html.layout-tv .result-count,
+html.layout-tv .leaving,
+html.layout-tv .avail-word,
+html.layout-tv .row-note,
+html.layout-tv .chip,
+html.layout-tv .profile-tag,
+html.layout-tv .muted,
+html.layout-tv .small,
+html.layout-tv .info-pair h3,
+html.layout-tv .details-col h3,
+html.layout-tv .details-col p,
+html.layout-tv .play-left,
+html.layout-tv .watched-mark,
+html.layout-tv .ep-num,
+html.layout-tv .ep-overview,
+html.layout-tv .prepare-numbers > span,
+html.layout-tv .prepare-eta,
+html.layout-tv .prepare-elapsed,
+html.layout-tv .hero-meta > span,
+html.layout-tv .hero-overview,
+html.layout-tv .bt-title,
+html.layout-tv .land-title,
+html.layout-tv .card-title,
+html.layout-tv .card-caption,
+html.layout-tv .title-overview,
+html.layout-tv .btn-text,
+html.layout-tv .title-credits,
+html.layout-tv .link,
+html.layout-tv .ch-name,
+html.layout-tv .ch-star,
+html.layout-tv .genre-name,
+html.layout-tv .tile-title,
+html.layout-tv .settings-profile-name,
+html.layout-tv .setting,
+html.layout-tv .setting > span,
+html.layout-tv .setting-label,
+html.layout-tv .share-profile > span,
+html.layout-tv .tile-preview-meta,
+html.layout-tv .tile-preview-title,
+html.layout-tv .guide2-corner,
+html.layout-tv .guide2-slot,
+html.layout-tv .guide2-nowchip,
+html.layout-tv .gp-sub,
+html.layout-tv .ch-num,
+html.layout-tv .vp-chapter-name,
+html.layout-tv .vp-lang-label,
+html.layout-tv .vp-times > span,
+html.layout-tv .path { font-size: max(var(--tv-lab), 1em) !important; }
+html.layout-tv .lk-key,
+html.layout-tv .ch-num,
+html.layout-tv .setting-val,
+html.layout-tv .prepare-pct,
+html.layout-tv .tm-bit,
+html.layout-tv .tm-score,
+html.layout-tv .info-pair p,
+html.layout-tv .step-time,
+html.layout-tv .vp-times > span,
+html.layout-tv .time-current { font-size: max(var(--tv-dat), 1em) !important; }
 html.layout-tv .badge { height: auto; min-height: 1.5rem; padding-top: 0.1rem; padding-bottom: 0.1rem; }
 
 /* ---- Live guide on a TV: inside the 96 / 54 px safe zone like every other page (it ran edge to edge, its channel column at 14 px) ---- */
@@ -93,7 +200,10 @@ html.layout-tv { --gutter: max(5rem, 5vw); }
 
 /* ---- a Settings row's help line and the guide's programme text on a TV; the seasonal tile title may take a third line instead of clipping ---- */
 html.layout-tv .setting-label small { font-size: max(var(--tv-lab), 1em) !important; }
-html.layout-tv :is(.gp-title, .gd-ov, .gd-title, .gd-sub) { font-size: max(var(--tv-lab), 1em) !important; }
+html.layout-tv .gp-title,
+html.layout-tv .gd-ov,
+html.layout-tv .gd-title,
+html.layout-tv .gd-sub { font-size: max(var(--tv-lab), 1em) !important; }
 html.layout-tv .bt-title { -webkit-line-clamp: 3; }
 
 /* ---- Live guide (approved punch list): the programme details are a strip under the guide, not an overlay on its last row; the NOW pill sits on the edge under the time ruler, not over the slot labels; channel names ellipsize before the star ---- */
