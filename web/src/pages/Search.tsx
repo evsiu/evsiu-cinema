@@ -6,6 +6,7 @@ import { useApp } from '../app/context';
 import { PosterCard, titlePath } from '../components/cards';
 import { tileDwell, tilePointerLeave } from '../components/Preview';
 import { Icon } from '../components/Icon';
+import { LineBeam, StatusOrb } from '../fx/Libs';
 import { Art, AvailabilityMark, Spinner, StateScene } from '../components/ui';
 import { isUnreleased } from '../../../shared/release-gate';
 import { cachedSearch, SEARCH_DEBOUNCE_MS, typeaheadNow, warmTypeahead } from '../data/typeahead';
@@ -142,7 +143,7 @@ export default function SearchPage() {
   return (
     <div className="page search-page" data-testid="search-page">
       <div className="search-top">
-        <label className="search-box">
+        <LineBeam><label className="search-box">
           <Icon name="search" size={26} />
           <input
             value={q}
@@ -154,12 +155,13 @@ export default function SearchPage() {
             autoComplete="off"
             spellCheck={false}
           />
+          {loading && q && <StatusOrb />}
           {q && (
             <button className="clear" aria-label="Clear search" onClick={() => setQ('')}>
               <Icon name="close" size={18} />
             </button>
           )}
-        </label>
+        </label></LineBeam>
         <LinearKeyboard setQ={setQ} voice={SR ? voice : undefined} listening={listening} />
       </div>
       <div className="search-layout">

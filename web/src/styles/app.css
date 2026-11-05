@@ -3024,3 +3024,4 @@ input[type='search']::-ms-clear { display: none; }
 .meta-loader.ml-done .ml-arc { stroke: #6fd49a; }
 @keyframes ml-turn { to { transform: rotate(270deg); } }
 html[data-fx='off'] .meta-loader .ml-arc.ml-spin { animation-duration: 6s; }
+.status-orb { display: inline-flex; width: 20px; height: 20px; margin-right: 0.4rem; flex: none; }
