@@ -108,7 +108,10 @@ describe('GET /api/status/:id long-poll', () => {
     const r = await held;
     expect(r.statusCode).toBe(200);
     const dt = Date.now() - t;
-    expect(dt).toBeGreaterThanOrEqual(250);
     expect(dt).toBeLessThan(2000);
+    // the mock pipeline moves on by itself within ~250 ms (searching -> found -> ready), so a changed signature may legitimately answer at once;
+    // only an unchanged one proves the hold (StatusWaiters' own wake / timeout are covered in tests/unit/arr-events.test.ts)
+    const now = r.json().event as { step: string; progress: number; message: string };
+    if (`${now.step}|${Math.round(now.progress * 100)}|${now.message}` === sig) expect(dt).toBeGreaterThanOrEqual(250);
   });
 });
