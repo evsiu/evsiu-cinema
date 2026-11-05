@@ -5,8 +5,11 @@ import { railRevealLeft } from '../../web/src/nav/railReveal';
 const base = { offsetLeft: 1500, offsetWidth: 200, scrollLeft: 0, clientWidth: 1000, gutter: 40 };
 
 describe('rail focus reveal', () => {
-  it('D-pad focus off the right edge scrolls the card to the gutter', () => {
-    expect(railRevealLeft({ ...base, byTouch: false })).toBe(1460);
+  it('D-pad focus off the right edge scrolls just enough to show the card, its gutter and a peek of the next card', () => {
+    expect(railRevealLeft({ ...base, byTouch: false })).toBe(800);
+  });
+  it('a card just past the right edge moves the rail by about one card, not by a screen', () => {
+    expect(railRevealLeft({ ...base, offsetLeft: 800, scrollLeft: 0, byTouch: false })).toBe(100);
   });
   it('a visible card is left alone', () => {
     expect(railRevealLeft({ ...base, offsetLeft: 300, byTouch: false })).toBeNull();

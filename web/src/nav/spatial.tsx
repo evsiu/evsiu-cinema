@@ -3,6 +3,7 @@ import {
   FocusContext, init, setFocus as engineSetFocus, setKeyMap, getCurrentFocusKey, doesFocusableExist, useFocusable, type UseFocusableConfig,
 } from '@noriginmedia/norigin-spatial-navigation';
 import React, { createElement, useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+import { scrollTo as animateScroll } from './scrollAnim';
 import { focusKick } from './focusfx';
 import { OPPOSITE, pickNext, type Box, type Cand, type Dir } from './dpad';
 import { inputIsTouch, railRevealLeft } from './railReveal';
@@ -27,23 +28,6 @@ export function initSpatialNav(): void {
   // Enter, focus keys, setFocus and the lastFocusedChild bookkeeping.
   setKeyMap({ left: [], right: [], up: [], down: [] });
   window.addEventListener('keydown', onArrowKey);
-  // Held ↑/↓ moves one row per press that has landed. The engine measures layouts asynchronously, so a press that arrives before the
-  // previous one has moved focus is worked out from the old row: rows were skipped, or with the next row still unmounted focus ran
-  // straight up to the top bar. A vertical press now waits for the focus to change (at most 280 ms), and key repeats in between are dropped.
-  let vKey = '';
-  let vAt = 0;
-  window.addEventListener('keydown', (e) => {
-    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
-    const now = performance.now();
-    const cur = getCurrentFocusKey();
-    const settled = cur !== vKey || now - vAt > 280;
-    if (!settled || (e.repeat && now - vAt < 55)) {
-      if (e.repeat) { e.stopImmediatePropagation(); e.preventDefault(); return; }
-      if (now - vAt < 55) { e.stopImmediatePropagation(); return; }
-    }
-    vKey = cur;
-    vAt = now;
-  }, true);
   // Show focus rings only once a remote/keyboard is used; pointer/touch hides them again.
   const html = document.documentElement;
   const isTV = /Tizen|Web0S|SMART-TV|SmartTV|AFT|BRAVIA|evsiuCinemaTV/i.test(navigator.userAgent);
@@ -74,7 +58,7 @@ export function setFocus(key: string, details?: Parameters<typeof engineSetFocus
   if (arrowCtx && sec) {
     const { el, dir } = arrowCtx;
     const r = layoutRect(el);
-    const to = pickNext({ l: r.left, t: r.top, r: r.left + r.width, b: r.top + r.height }, dir, collect(sec, el), { viewportW: window.innerWidth });
+    const to = pickNext({ l: r.left, t: r.top, r: r.left + r.width, b: r.top + r.height }, dir, collect(sec, el).cands, { viewportW: window.innerWidth });
     if (to) {
       engineSetFocus(to, details);
       return;
@@ -89,36 +73,87 @@ const KEY_DIR: Record<number, Dir> = { 37: 'left', 38: 'up', 39: 'right', 40: 'd
 const NAME_DIR: Record<string, Dir> = { ArrowLeft: 'left', ArrowUp: 'up', ArrowRight: 'right', ArrowDown: 'down' };
 /** the last move, for "back the way you came" (the remembered column is only a tiebreak) */
 let lastArrowAt = -1e9;
-let prevArrowAt = -1e9;
 let lastMove: { from: string; to: string; dir: Dir } | null = null;
 
 function elementOf(key: string): HTMLElement | null {
   return document.querySelector(`[data-fk="${key.replace(/["\\]/g, '\\$&')}"]`);
 }
 
-/** every D-pad target under `scope` (focusable leaves with a box), measured once for this press */
-function collect(scope: ParentNode, skip: HTMLElement): Cand[] {
-  const out: Cand[] = [];
-  const nodes = scope.querySelectorAll<HTMLElement>('[data-fk]');
+/** rows whose cards are not mounted yet (far from the screen): a page registers each one so Up / Down can count it as a row and build it
+ * on the spot, instead of passing over it to whatever happens to be mounted beyond (that was the skip to the top bar / the bottom of the page) */
+const placeholders = new WeakMap<HTMLElement, () => void>();
+export function registerPlaceholder(el: HTMLElement, mount: () => void): () => void {
+  placeholders.set(el, mount);
+  return () => placeholders.delete(el);
+}
+
+const skipPh = new Set<HTMLElement>();
+interface Collected { cands: Cand[]; chrome: Set<string>; ph: Map<string, HTMLElement> }
+
+/** every D-pad target under `scope` (focusable leaves with a box), measured once for this press; unmounted rows too when `rows` */
+function collect(scope: ParentNode, skip: HTMLElement, rows = false): Collected {
+  const cands: Cand[] = [];
+  const chrome = new Set<string>();
+  const ph = new Map<string, HTMLElement>();
+  const nodes = scope.querySelectorAll<HTMLElement>(rows ? '[data-fk], [data-ph]' : '[data-fk]');
   for (let i = 0; i < nodes.length; i++) {
     const n = nodes[i];
     if (n === skip || n.closest('[data-nofocus]')) continue;
     const r = layoutRect(n);
     if (r.width < 1 || r.height < 1) continue;
-    out.push({ key: n.getAttribute('data-fk') as string, box: { l: r.left, t: r.top, r: r.left + r.width, b: r.top + r.height } });
+    let key = n.getAttribute('data-fk');
+    if (!key) {
+      if (!placeholders.has(n) || skipPh.has(n)) continue;
+      key = `PH:${ph.size}`;
+      ph.set(key, n);
+    } else if (n.closest('.tabbar-wrap')) chrome.add(key);
+    cands.push({ key, box: { l: r.left, t: r.top, r: r.left + r.width, b: r.top + r.height } });
   }
-  return out;
+  return { cands, chrome, ph };
 }
 
-/** Where an arrow press from `cur` goes (null: nowhere). Exported for the audit / e2e. */
-export function nextFocusKey(cur: string, dir: Dir): string | null {
+interface Step { from: string; to: string; dir: Dir }
+/** the vertical run so far, newest last: Up after Down (any number of rows) retraces the very tiles it came through */
+let trail: Step[] = [];
+/** where the vertical run started (its x centre): the column Up / Down hold to across rows of differently sized cards */
+let runX: number | null = null;
+const vert = (d: Dir) => d === 'up' || d === 'down';
+
+function reverseOf(cur: string, dir: Dir): Step | null {
+  const top = trail[trail.length - 1];
+  return top && top.to === cur && OPPOSITE[top.dir] === dir ? top : null;
+}
+function anchorFor(cur: string, dir: Dir): number | null {
+  return vert(dir) && runX !== null && lastMove && lastMove.to === cur && vert(lastMove.dir) ? runX : null;
+}
+
+/** Where an arrow press from `cur` goes (null: nowhere). Exported for the audit / e2e. `commit` builds an unmounted row in the way. */
+export function nextFocusKey(cur: string, dir: Dir, commit = false): string | null {
   const el = elementOf(cur);
   if (!el) return null;
   const r = layoutRect(el);
   const from: Box = { l: r.left, t: r.top, r: r.left + r.width, b: r.top + r.height };
   const scope: ParentNode = el.closest('[data-boundary]') ?? document;
-  const prefer = lastMove && lastMove.to === cur && OPPOSITE[lastMove.dir] === dir ? lastMove.from : null;
-  const to = pickNext(from, dir, collect(scope, el), { viewportW: window.innerWidth, prefer });
+  const rev = reverseOf(cur, dir);
+  const prefer = rev ? rev.from : lastMove && lastMove.to === cur && OPPOSITE[lastMove.dir] === dir ? lastMove.from : null;
+  const anchor = anchorFor(cur, dir);
+  const inChrome = !!el.closest('.tabbar-wrap');
+  let to: string | null = null;
+  // an unmounted row in the way is built and the press is worked out again (at most a few rows of them)
+  for (let round = 0; round < 8; round++) {
+    const c = collect(scope, el, vert(dir));
+    // the top bar is the row above the FIRST row only: while any row of the page lies above, Up takes that one
+    const body = dir === 'up' && !inChrome ? c.cands.filter((x) => !c.chrome.has(x.key)) : c.cands;
+    const opts = { viewportW: window.innerWidth, prefer, anchor };
+    to = pickNext(from, dir, body, opts) ?? (body !== c.cands ? pickNext(from, dir, c.cands, opts) : null);
+    const ph = to ? c.ph.get(to) : undefined;
+    if (!ph) break;
+    if (!commit) return null; // a read-only question (audit): the row is not built; "there is a row there"
+    placeholders.get(ph)?.();
+    if (ph.isConnected) { skipPh.add(ph); } // would not build: leave it out of the next round
+  }
+  skipPh.clear();
+  if (to && to.startsWith('PH:')) return null;
   // Left / Right never hop from one shelf row to another: at the end of a row focus stays put (the fallback "about one row off" target
   // used to send Right from the last Seasons card to the first brand tile whenever the Seasons row was shorter than the screen)
   if (to && (dir === 'left' || dir === 'right')) {
@@ -129,13 +164,46 @@ export function nextFocusKey(cur: string, dir: Dir): string | null {
   return to;
 }
 
+// ---- the key governor: one move per painted frame, repeats dropped, a distinct press kept (the newest only) ----
+// A held key repeats every 30-40 ms; a Fire Stick needs far longer than that to follow a move (focus ring, row reveal, newly mounted
+// cards). Moves worked out from a screen that had not caught up skipped rows or ran to the end of the page. Now a move is made, then
+// nothing else is until its frame has been painted (two rAFs) and a minimum gap has passed; a repeat that arrives meanwhile is dropped,
+// the last distinct press waits its turn. The gap grows with the measured frame time, so a slow device is never fed faster than it paints.
+let busy = false;
+let pending: KeyboardEvent | null = null;
+let frameMs = 16;
+const GAP_REPEAT = 70;
+
+function release(): void {
+  busy = false;
+  const p = pending;
+  pending = null;
+  if (p) onArrowKey(p);
+}
+function lock(t0: number): void {
+  busy = true;
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      const now = performance.now();
+      frameMs = frameMs * 0.7 + Math.min(100, now - t0) * 0.15;
+      const wait = Math.max(0, Math.min(GAP_REPEAT, frameMs * 2.5) - (now - t0));
+      if (wait > 4) setTimeout(release, wait);
+      else release();
+    }),
+  );
+}
+
 function onArrowKey(e: KeyboardEvent): void {
   const dir = KEY_DIR[e.keyCode] ?? NAME_DIR[e.key];
   if (!dir) return;
-  prevArrowAt = lastArrowAt;
-  lastArrowAt = performance.now();
   e.preventDefault();
   e.stopPropagation();
+  if (busy) {
+    // a repeat is simply dropped (the next one will find the screen caught up); a distinct press is kept, the newest only
+    if (!e.repeat) pending = e;
+    return;
+  }
+  lastArrowAt = performance.now();
   const cur = getCurrentFocusKey();
   if (!cur) return;
   // the focused control's own handler first: false = it dealt with the key (a slider, a seek bar, a custom jump)
@@ -144,14 +212,42 @@ function onArrowKey(e: KeyboardEvent): void {
     const curEl = elementOf(cur);
     arrowCtx = curEl ? { el: curEl, dir } : null;
     try {
-      if (own(dir) === false) return;
+      if (own(dir) === false) {
+        lock(lastArrowAt);
+        return;
+      }
     } finally {
       arrowCtx = null;
     }
   }
-  const to = nextFocusKey(cur, dir);
-  if (!to) return;
+  const to = nextFocusKey(cur, dir, true);
+  if (!to) {
+    lock(lastArrowAt);
+    return;
+  }
+  // the vertical run: its column anchor and the tiles it passed through
+  const rev = reverseOf(cur, dir);
+  const anchor = anchorFor(cur, dir);
+  if (vert(dir)) {
+    if (runX === null || anchor === null) {
+      const ce = elementOf(cur);
+      if (ce) {
+        const lr = layoutRect(ce);
+        runX = lr.left + lr.width / 2;
+      }
+    }
+    if (rev) trail.pop();
+    else {
+      if (trail.length && trail[trail.length - 1].to !== cur) trail = [];
+      trail.push({ from: cur, to, dir });
+      if (trail.length > 60) trail.shift();
+    }
+  } else {
+    trail = [];
+    runX = null;
+  }
   lastMove = { from: cur, to, dir };
+  lock(lastArrowAt);
   engineSetFocus(to, { event: e } as never);
 }
 
@@ -181,46 +277,57 @@ function layoutRect(node: HTMLElement) {
   };
 }
 
-/** Keep the focused element visible TV-style: horizontal rows scroll to keep the card off the edge; the page keeps the row near the upper third. */
-const reduceMotion = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+/** Keep the focused element visible TV-style: a horizontal rail moves just enough to clear its edge (with a peek of the next card), the
+ * page keeps the focused row on one steady line (30 % down the screen) so every Down is one row of scroll, not a surge every other row.
+ * All of it goes through nav/scrollAnim.ts: one rAF ease-out that a held key retargets in place. Reads first, writes after. */
 const gutters = new WeakMap<HTMLElement, number>();
 
 function revealFocused(el: HTMLElement | null): void {
   if (!el) return;
-  const behavior: ScrollBehavior = reduceMotion?.matches || document.documentElement.classList.contains('layout-tv') ? 'auto' : 'smooth';
-  // keys arriving faster than a smooth scroll can finish (a held Down, quick presses) scroll the page at once: the ring is never
-  // left several rows below the screen while the page catches up
-  const pageBehavior: ScrollBehavior = lastArrowAt - prevArrowAt < 350 && performance.now() - lastArrowAt < 350 ? 'auto' : behavior;
   const track = el.closest('.row-track') as HTMLElement | null;
+  const sheet = el.closest('.modal') as HTMLElement | null;
+  const kbd = document.documentElement.classList.contains('kbd');
+  const scroller = (el.closest('[data-scroll]') as HTMLElement | null) ?? null;
+  const anchor = (el.closest('[data-row]') as HTMLElement | null) ?? el;
+  // --- reads ---
+  let railLeft: number | null = null;
   if (track) {
     let gutter = gutters.get(track);
     if (gutter === undefined) gutters.set(track, (gutter = parseFloat(getComputedStyle(track).paddingLeft) || 32));
-    const left = railRevealLeft({ offsetLeft: el.offsetLeft, offsetWidth: el.offsetWidth, scrollLeft: track.scrollLeft, clientWidth: track.clientWidth, gutter, byTouch: inputIsTouch() });
-    if (left !== null) track.scrollTo({ left, behavior });
+    railLeft = railRevealLeft({ offsetLeft: el.offsetLeft, offsetWidth: el.offsetWidth, scrollLeft: track.scrollLeft, clientWidth: track.clientWidth, gutter, byTouch: inputIsTouch() });
   }
-  // a focus inside a sheet scrolls the sheet (never the page behind it): keep the focused control fully in view with a margin
-  const sheet = el.closest('.modal') as HTMLElement | null;
+  let sheetTop: number | null = null;
   if (sheet && sheet.scrollHeight > sheet.clientHeight + 2) {
     const box = sheet.getBoundingClientRect();
     const r = el.getBoundingClientRect();
     const pad = 24;
-    if (r.top < box.top + pad) sheet.scrollTo({ top: Math.max(0, sheet.scrollTop - (box.top + pad - r.top)), behavior });
-    else if (r.bottom > box.bottom - pad) sheet.scrollTo({ top: sheet.scrollTop + (r.bottom - (box.bottom - pad)), behavior });
+    if (r.top < box.top + pad) sheetTop = Math.max(0, sheet.scrollTop - (box.top + pad - r.top));
+    else if (r.bottom > box.bottom - pad) sheetTop = sheet.scrollTop + (r.bottom - (box.bottom - pad));
+  }
+  let pageTop: number | null = null;
+  if (!sheet && kbd) {
+    const rect = anchor.getBoundingClientRect();
+    const cur = scroller ? scroller.scrollTop : window.scrollY;
+    if (anchor.hasAttribute('data-top')) pageTop = 0;
+    else {
+      const vh = window.innerHeight;
+      const line = vh * 0.3;
+      if (anchor.hasAttribute('data-row') && rect.height < vh * 0.62) {
+        // a shelf row: its top rests on the line; within a few px of it nothing moves
+        if (Math.abs(rect.top - line) > 6) pageTop = cur + rect.top - line;
+      } else if (rect.top < vh * 0.14 || rect.bottom > vh * 0.9) {
+        // anything else (a settings line, a form field, a tall block): the least scroll that brings it back inside the comfortable band
+        pageTop = rect.top < vh * 0.14 ? cur + rect.top - vh * 0.24 : cur + rect.bottom - vh * 0.78;
+      }
+    }
+  }
+  // --- writes ---
+  if (railLeft !== null && track) animateScroll(track, 'x', railLeft);
+  if (sheet) {
+    if (sheetTop !== null) animateScroll(sheet, 'y', sheetTop);
     return;
   }
-  if (!document.documentElement.classList.contains('kbd')) return;
-  const scroller = (el.closest('[data-scroll]') as HTMLElement | null) ?? null;
-  const anchor = (el.closest('[data-row]') as HTMLElement | null) ?? el;
-  const rect = anchor.getBoundingClientRect();
-  if (anchor.hasAttribute('data-top')) {
-    (scroller ?? window).scrollTo({ top: 0, behavior: pageBehavior });
-    return;
-  }
-  const vh = window.innerHeight;
-  if (rect.top < vh * 0.12 || rect.bottom > vh * 0.92) {
-    const target = (scroller ? scroller.scrollTop : window.scrollY) + rect.top - vh * 0.3;
-    (scroller ?? window).scrollTo({ top: Math.max(0, target), behavior: pageBehavior });
-  }
+  if (pageTop !== null) animateScroll(scroller ?? window, 'y', Math.max(0, pageTop));
 }
 
 let domFocusToken = 0;

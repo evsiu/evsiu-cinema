@@ -21,6 +21,8 @@ export interface PickOpts {
   viewportW?: number;
   /** the element the focus came from by the opposite key (taken when it is a valid target in the direction) */
   prefer?: string | null;
+  /** Up / Down: the x the run of vertical moves started at; the column is measured from it, so rows of different card widths cannot drift it */
+  anchor?: number | null;
 }
 
 export const OPPOSITE: Record<Dir, Dir> = { left: 'right', right: 'left', up: 'down', down: 'up' };
@@ -54,6 +56,12 @@ function beamOf(a: Frame, c: Frame): boolean {
 export function pickNext(from: Box, dir: Dir, cands: Cand[], opts: PickOpts = {}): string | null {
   const a = frame(from, dir);
   const vertical = dir === 'up' || dir === 'down';
+  if (vertical && opts.anchor != null) {
+    // measure the column from the run's anchor: the focused box slides sideways to be centred on it
+    const d = opts.anchor - (a.s0 + a.s1) / 2;
+    a.s0 += d;
+    a.s1 += d;
+  }
   const acp = (a.p0 + a.p1) / 2;
   const acs = (a.s0 + a.s1) / 2;
   // a focused element spanning most of the screen (over 70 %) (the player's seek bar, a wide grid) has no meaningful centre: measure from its
