@@ -199,3 +199,27 @@ html:not(.layout-tv) body .sx2 .bk-live { font-size: max(14px, .9rem); }
 html.layout-tv body .sx2 .sg-card.g4 .sg-story { font-size: max(1.4rem, var(--tv-lab)); }
 html:not(.layout-tv) body .sx2 .sg-card.g4 .sg-story { font-size: max(14px, .9rem); }
 html.layout-tv body .sx2 .s4-stage-item.nofeed > em, html.layout-tv body .sx2 .s4-stage-item > em.hid { font-size: max(1.75rem, var(--tv-dat)); }
+
+/* batch 4: the 1080p TV text floors for the tables of the player page (career, game log, splits) and the team page's season numbers, which the layout audit
+   now opens: 22px for a label, 28px for a figure, columns wide enough for them (the table scrolls inside its own box when there are many columns) */
+html.layout-tv .sx2 .pp-table .pp-tr { grid-template-columns: minmax(26rem, 2.2fr) repeat(var(--c), minmax(5.4rem, 1fr)); min-width: calc(26rem + var(--c) * 5.8rem); }
+html.layout-tv .sx2 .pp-table .pp-tr > span, html.layout-tv .sx2 .pp-table .pp-tr > span small, html.layout-tv .sx2 .pp-table .pp-tr.head > b, html.layout-tv .sx2 .pp-table .pp-tr.head > span { font-size: max(1.4rem, var(--tv-lab)); }
+html.layout-tv .sx2 .pp-table .pp-tr > em, html.layout-tv .sx2 .pp-table .pp-tr > b { font-size: max(1.75rem, var(--tv-dat)); }
+html.layout-tv .sx2 .pp-table .pp-tr.head > b { font-size: max(1.4rem, var(--tv-lab)); }
+html.layout-tv .sx2 .tm-sr-l, html.layout-tv .sx2 .tm-statrow em, html.layout-tv .sx2 .tm-statrow em small { font-size: max(1.4rem, var(--tv-lab)); }
+html.layout-tv .sx2 .tm-statrow strong { font-size: max(1.75rem, var(--tv-dat)); }
+html.layout-tv .sx2 .mr-head > span, html.layout-tv .sx2 .mr-label, html.layout-tv .sx2 .mr-label small { font-size: max(1.4rem, var(--tv-lab)); }
+html.layout-tv .sx2 .mr-v { font-size: max(1.75rem, var(--tv-dat)); }
+html.layout-tv .sx2 .mr-row, html.layout-tv .sx2 .mr-row.static { grid-template-columns: 5rem minmax(0, 1fr) minmax(8rem, auto) minmax(0, 1fr) 5rem auto; }
+html.layout-tv .sx2 .mr-row.static { grid-template-columns: 5rem minmax(0, 1fr) minmax(8rem, auto) minmax(0, 1fr) 5rem; }
+html:not(.layout-tv) .sx2 .tm-sr-l, html:not(.layout-tv) .sx2 .tm-statrow em, html:not(.layout-tv) .sx2 .tm-statrow em small { font-size: max(14px, .9rem); }
+/* a 360px phone with a three-digit score (an NBA final): the sticky score strip gives up padding and gaps so both scores stay inside the 16px gutter */
+@media (max-width: 400px) { .sx2 .gx-strip { padding-left: .5rem; padding-right: .5rem; gap: .3rem; } .sx2 .gx-t { gap: .3rem; padding: .1rem .3rem; border-left-width: 4px; } .sx2 .gx-t.r { border-left-width: 0; border-right-width: 4px; } }
+html.layout-tv .sx2 .tm-statrow { grid-template-columns: minmax(10rem, 1.1fr) auto minmax(0, 2fr) auto; }
+html.layout-tv .sx2 .tm-statrow em { white-space: nowrap; }
+html:not(.layout-tv) .sx2 .pp-table .pp-tr, html:not(.layout-tv) .sx2 .pp-table .pp-tr > span, html:not(.layout-tv) .sx2 .pp-table .pp-tr > span small, html:not(.layout-tv) .sx2 .pp-table .pp-tr > em, html:not(.layout-tv) .sx2 .pp-table .pp-tr > b { font-size: max(14px, .9rem); }
+html:not(.layout-tv) .sx2 .pp-table .pp-tr:not(.head) { min-height: 44px; box-sizing: border-box; }
+/* a half-width panel whose heading note is long (the splits panels: "last 16 games · In wins 8 · In losses 8") puts the note under the title on the TV instead of floating it into the rows below */
+html.layout-tv .sx2 .pp-half .pp-h3r { float: none; display: block; margin-top: .2rem; }
+html:not(.layout-tv) .sx2 .mr-head > span, html:not(.layout-tv) .sx2 .mr-label, html:not(.layout-tv) .sx2 .mr-label small, html:not(.layout-tv) .sx2 .mr-v { font-size: max(14px, .9rem); }
+@media (max-width: 400px) { .sx2 .gm-score { font-size: 3rem; } }
