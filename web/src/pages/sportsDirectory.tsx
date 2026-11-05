@@ -4,14 +4,14 @@ import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
-import { SlideRow } from '../components/SlideRow';
-import { LEAGUES, leagueTheme, type League, type SportGroup } from '../../../shared/sports';
+import { LEAGUES, type League, type SportGroup } from '../../../shared/sports';
 import { leagueMark } from '../../../shared/sports-live';
 import type { AroundGame } from '../../../shared/sports-live';
 import { liveByLeague } from './sportsLive';
 import '../styles/league.css';
 import '../styles/sports3.css';
 import '../styles/sports4.css';
+import '../styles/sports-b3.css';
 import { usePageStateOf } from '../nav/restore';
 
 const ORDER: SportGroup[] = ['Football', 'Basketball', 'Baseball', 'Hockey', 'Soccer', 'College', 'Racing', 'Combat', 'Golf & Tennis'];
@@ -27,20 +27,35 @@ export function LeagueDirectory({ around }: { around: AroundGame[] | undefined }
   const onNow = LEAGUES.filter((l) => live[l.id]);
   // one quick row: leagues with a game on right now, then the leagues of the teams you follow
   const quick = [...onNow.map((l) => ['live-', l] as const), ...mine.filter((l) => !live[l.id]).map((l) => ['mine-', l] as const)];
+  // each league's next game today (a live one first); only the leagues the hub polls have one
+  const next = useMemo(() => {
+    const out: Record<string, { when: string; text: string }> = {};
+    const sorted = [...(around ?? [])].filter((a) => a.game.state !== 'post' && a.game.sides).sort((x, y) => Number(y.game.state === 'in') - Number(x.game.state === 'in') || Date.parse(x.game.start) - Date.parse(y.game.start));
+    for (const a of sorted) {
+      if (out[a.league]) continue;
+      const g = a.game;
+      const d = new Date(g.start);
+      const t = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+      const same = d.toDateString() === new Date().toDateString();
+      out[a.league] = { when: g.state === 'in' ? 'On now' : same ? `Today ${t}` : `${d.toLocaleDateString('en-US', { weekday: 'short' })} ${t}`, text: `${g.sides![0].short || g.sides![0].name} v ${g.sides![1].short || g.sides![1].name}` };
+    }
+    return out;
+  }, [around]);
   let n = 0;
+  // the ledger row: one column grid shared by every row (mark | name | live | next game), no coloured tiles
   const tile = (l: League | { id: string; short: string; name: string }, path: string, pre = '') => {
-    const t = leagueTheme(l.id);
+    const nx = next[l.id];
     return (
-      <Focusable key={pre + l.id} as="div" focusKey={`LD-${n++}`} className={`ld-tile${live[l.id] ? ' is-live' : ''}`} extraProps={{ "data-mark": leagueMark(l.short) }} style={{ ['--la' as string]: t.a, ['--lb' as string]: t.b }} onEnter={() => nav(path)} testId={`${pre || 'league-'}${l.id}`} label={l.name}>
-        {live[l.id] ? <i className="ld-live"><i className="sg-dot" />{live[l.id]} LIVE</i> : null}
-        <b className="ld-short">{l.short}</b>
-        <span className="ld-name">{l.name}</span>
-        {favLeagues.has(l.id) && <i className="ld-fav">Following</i>}
+      <Focusable key={pre + l.id} as="div" focusKey={`LD-${n++}`} className={`ld-row${live[l.id] ? ' is-live' : ''}`} extraProps={{ 'data-mark': leagueMark(l.short) }} onEnter={() => nav(path)} testId={`${pre || 'league-'}${l.id}`} label={l.name}>
+        <b className="ld-short">{leagueMark(l.short)}</b>
+        <span className="ld-name">{l.name}{favLeagues.has(l.id) && <i className="ld-fav">Following</i>}</span>
+        <span className="ld-livecol">{live[l.id] ? <i className="ld-live"><i className="sg-dot" />{live[l.id]} LIVE</i> : null}</span>
+        <span className="ld-next">{nx ? <><small>{nx.when}</small> <em>{nx.text}</em></> : <small className="ld-none">{l.id === 'olympics' ? 'Summer and Winter Games' : 'Open league'}</small>}</span>
       </Focusable>
     );
   };
   return (
-    <div className="ld" data-testid="sports-leagues">
+    <div className="ld ld-ledger" data-testid="sports-leagues">
       <FocusSection focusKey="LD-chips" className="ld-chips" row testId="ld-chips">
         {(['all', ...ORDER] as const).map((g) => (
           <Focusable key={g} focusKey={`LD-chip-${g}`} className={`chip${only === g ? ' on' : ''}`} selected={only === g} onEnter={() => setOnly(g)} testId={`ld-chip-${g}`}>
@@ -50,24 +65,24 @@ export function LeagueDirectory({ around }: { around: AroundGame[] | undefined }
         ))}
       </FocusSection>
       {only === 'all' && quick.length > 0 && (
-        <FocusSection focusKey="LD-live" className="ld-group ld-quick" row>
+        <FocusSection focusKey="LD-live" className="ld-group ld-quick">
           <h2 className="lg-h">Live &amp; yours <small>{onNow.length > 0 ? `${onNow.length} with a game on` : 'your teams’ leagues'}</small></h2>
-          <SlideRow><div className="ld-grid">{quick.map(([pre, l]) => tile(l, `/sports/league/${encodeURIComponent(l.id)}`, pre))}</div></SlideRow>
+          <div className="ld-list">{quick.map(([pre, l]) => tile(l, `/sports/league/${encodeURIComponent(l.id)}`, pre))}</div>
         </FocusSection>
       )}
       {ORDER.filter((g) => only === 'all' || only === g).map((g) => {
         const list = LEAGUES.filter((l) => l.group === g);
         if (!list.length) return null;
         return (
-          <FocusSection key={g} focusKey={`LD-${g}`} className="ld-group" row>
+          <FocusSection key={g} focusKey={`LD-${g}`} className="ld-group">
             <h2 className="lg-h">{g}</h2>
-            <SlideRow><div className="ld-grid">{list.map((l) => tile(l, `/sports/league/${encodeURIComponent(l.id)}`))}</div></SlideRow>
+            <div className="ld-list">{list.map((l) => tile(l, `/sports/league/${encodeURIComponent(l.id)}`))}</div>
           </FocusSection>
         );
       })}
-      {(only === 'all') && <FocusSection focusKey="LD-games" className="ld-group" row>
+      {(only === 'all') && <FocusSection focusKey="LD-games" className="ld-group">
         <h2 className="lg-h">The Games</h2>
-        <SlideRow><div className="ld-grid">{tile({ id: 'olympics', short: 'Olympics', name: 'Summer & Winter Olympic Games' }, '/sports/olympics')}</div></SlideRow>
+        <div className="ld-list">{tile({ id: 'olympics', short: 'Olympics', name: 'Summer & Winter Olympic Games' }, '/sports/olympics')}</div>
       </FocusSection>}
     </div>
   );

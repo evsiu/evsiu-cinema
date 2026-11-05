@@ -77,14 +77,14 @@ test('Leagues: sport chips narrow the directory and All sports restores it', asy
   await page.goto('/sports');
   await page.getByTestId('sports-view-scores').click();
   await expect(page.getByTestId('sports-leagues')).toBeVisible();
-  const all = await page.locator('.ld-tile').count();
+  const all = await page.locator('.ld-row').count();
   await page.getByTestId('ld-chip-Basketball').click();
   await expect(page.locator('.ld-group')).toHaveCount(1);
-  const some = await page.locator('.ld-tile').count();
+  const some = await page.locator('.ld-row').count();
   expect(some).toBeGreaterThan(0);
   expect(some).toBeLessThan(all);
   await page.getByTestId('ld-chip-all').click();
-  await expect.poll(() => page.locator('.ld-tile').count()).toBe(all);
+  await expect.poll(() => page.locator('.ld-row').count()).toBe(all);
 });
 
 test('slide buttons page the rails and disable at the ends', async ({ page }) => {
