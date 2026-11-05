@@ -11,12 +11,12 @@ test('line movement: absent by default, present once the market switches are on,
   await go(page, '/sports', vp);
   await openPage(page, def('game-nba-pre'), vp);
   await expect(page.getByTestId('main').or(page.locator('main')).first()).toBeVisible();
-  await expect(page.locator('#mod-linemove')).toHaveCount(0);
+  await expect(page.getByTestId('mod-linemove')).toHaveCount(0);
   await expect(page.getByTestId('move-spread')).toHaveCount(0);
   await setMarketOn(page);
   await go(page, '/sports', vp);
   await openPage(page, def('game-nba-pre-odds'), vp);
-  await expect(page.locator('#mod-linemove')).toHaveCount(1);
+  await expect(page.getByTestId('mod-linemove')).toHaveCount(1);
   await expect(page.getByTestId('move-info')).toContainText('Informational only');
 });
 
@@ -27,7 +27,7 @@ test('line movement is hidden with hide-scores even when the market is on', asyn
   await page.getByTestId('setting-spoilerFree').click(); // scores hidden again
   await go(page, '/sports', vp);
   await openPage(page, def('game-nba-pre-odds'), vp);
-  await expect(page.locator('#mod-linemove')).toHaveCount(0);
+  await expect(page.getByTestId('mod-linemove')).toHaveCount(0);
 });
 
 test('soccer game in progress has a steppable match rail', async ({ page }) => {
@@ -42,7 +42,7 @@ test('soccer game in progress has a steppable match rail', async ({ page }) => {
 test('rugby league page, rugby game and cricket page render', async ({ page }) => {
   await signIn(page, vp);
   await openPage(page, def('rugby-standings'), vp);
-  await expect(page.locator('h1').first()).toContainText(/rugby|premiership|top 14|nrl|urc/i);
+  await expect(page.locator('h1').first()).toContainText(/six nations|rugby|premiership|nrl|urc/i);
   await openPage(page, def('game-rugby'), vp);
   await expect(page.locator('.sx2').first()).toBeVisible();
   await openPage(page, def('cricket'), vp);
