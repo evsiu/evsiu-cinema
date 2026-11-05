@@ -16,6 +16,7 @@ import { BaseballModule, FootballModule, HockeyModule, SoccerModule } from '../c
 import { LiveRail } from '../components/SportsTimeline';
 import { ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
+import { LiveBeam } from '../fx/Libs';
 import { oddsVisible } from '../../../shared/odds';
 import { leagueById, teamKey, type GameDetail, type SportSide } from '../../../shared/sports';
 import { Badge } from './sportsHub';
@@ -159,7 +160,7 @@ export function GamePage() {
   };
   const nets = data.info.broadcasts ?? (g.broadcast ? [g.broadcast] : []);
   const statePill = g.state === 'in'
-    ? <span className="gm-state live"><i className="gm-pulse" />LIVE</span>
+    ? <LiveBeam inline><span className="gm-state live"><i className="gm-pulse" />LIVE</span></LiveBeam>
     : g.state === 'post' ? <span className="gm-state">FINAL</span> : <span className="gm-state soon">{startWord(sport)}</span>;
   const clockLine = g.state === 'pre' ? when : hide && g.state === 'in' ? 'In progress' : g.detail;
   const ov = {

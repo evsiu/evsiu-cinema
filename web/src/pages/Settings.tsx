@@ -10,6 +10,8 @@ import type { Settings } from '../../../shared/types';
 import { useApp } from '../app/context';
 import { applyGlassMode } from '../app/glass';
 import { FX_LABEL, FX_PREFS, currentFx, loadFxPref, setFxPref, type FxPref } from '../app/fx';
+import { HOLD_SPEEDS } from '../nav/hold';
+import { holdMs, setHoldMs } from '../nav/holdKeys';
 import { forgetServer, savedServer } from '../app/ServerSetup';
 import { Icon } from '../components/Icon';
 import '../styles/sports.css';
@@ -178,6 +180,33 @@ function EffectsSetting() {
   );
 }
 
+/** Hold speed: how long OK is held on a tile before its options open (this device) */
+function HoldSpeedSetting() {
+  const [ms, setMs] = useState(holdMs);
+  const word = (v: number) => (v === 350 ? 'Quick' : v === 600 ? 'Slow' : 'Normal');
+  return (
+    <Focusable
+      focusKey="SET-hold"
+      className="setting"
+      onEnter={() => {
+        const next = HOLD_SPEEDS[(HOLD_SPEEDS.indexOf(ms as never) + 1) % HOLD_SPEEDS.length]!;
+        setHoldMs(next);
+        setMs(next);
+      }}
+      testId="setting-hold"
+      label={`Hold speed: ${word(ms)}`}
+    >
+      <span className="setting-label">
+        Hold speed
+        <small>How long to hold OK on a title for its options. Menu opens them at once</small>
+      </span>
+      <span className="setting-val" data-hold-ms={ms}>
+        {word(ms)} · {ms} ms <Icon name="chevronRight" size={16} />
+      </span>
+    </Focusable>
+  );
+}
+
 export default function SettingsPage() {
   const { settings, setSettings, profile, source, setProfile } = useApp();
   const nav = useNavigate();
@@ -241,6 +270,7 @@ export default function SettingsPage() {
                   </span>
                 </Focusable>
                 {s.key === 'glass' && <EffectsSetting />}
+                {s.key === 'glass' && <HoldSpeedSetting />}
                 </Fragment>
               );
             })}

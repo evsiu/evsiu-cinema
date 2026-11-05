@@ -29,6 +29,7 @@ import { Icon } from '../components/Icon';
 import { artRaw, shownArt } from '../components/art';
 import { Art, AvailabilityMark, Badge, ErrorNote, ProgressBar, Seal, Spinner } from '../components/ui';
 import { Focusable, FocusSection, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
+import { MetalPill } from '../fx/Libs';
 import { prefetchPreview, previewPosition, previewsAllowed, TITLE_DELAY_MS, TrailerPreview, useFocusDwell, usePreviewSound } from '../components/Preview';
 import { VolumeControl } from '../components/Volume';
 import { pageKeys, peekTitle } from '../data/pages';
@@ -345,7 +346,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
           </p>
         )}
         <FocusSection focusKey="TITLE-actions" className="title-actions" row top>
-          <Focusable
+          <MetalPill><Focusable
             className="btn btn-capsule btn-play-wide"
             focusKey="TITLE-play"
             onEnter={() => {
@@ -377,7 +378,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
               ) : null}
             </span>
             {!(resumable && cta.left) && !playable && !gate.label && t.availability.state === 'preparing' && <span className="btn-sub">Getting ready</span>}
-          </Focusable>
+          </Focusable></MetalPill>
           <UnreleasedNote label={gate.label} testId="title-unreleased" />
           <Focusable className="btn btn-circle" label={listed ? 'Remove from My List' : 'Add to My List'} onEnter={toggleList} testId="title-mylist" selected={listed}>
             <Icon name={listed ? 'check' : 'plus'} size={24} />

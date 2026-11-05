@@ -20,6 +20,7 @@ import type { BootWaiting } from './app/boot';
 import { LiveSource } from './data/live/LiveSource';
 import type { CinemaSource } from '../../shared/types';
 import { initSpatialNav } from './nav/spatial';
+import { initHold } from './nav/holdKeys';
 import { startUpdateCheck } from './app/updateCheck';
 import { startDiagnostics } from './app/diag';
 import { detectCaps } from './quality/detect';
@@ -47,11 +48,13 @@ import './styles/phone-touch.css';
 import './styles/fx.css';
 import './styles/resume-ring.css';
 import './styles/layout-floors.css';
+import './styles/subtile.css';
 import './glass/boot'; // Liquid Glass: per-element lens + rim (Chromium), frost + rim elsewhere; inert on glass-lite
 
 startDiagnostics();
 import('./nav/railWatch').then((m) => m.installRailWatch()).catch(() => undefined);
 initSpatialNav();
+initHold();
 applyLayout();
 applyFx(loadFxPref());
 

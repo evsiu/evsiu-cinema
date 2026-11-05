@@ -8,6 +8,7 @@ import { franchiseKey, groupFranchises } from '../../../shared/rows';
 import { collectionById, COLLECTIONS, GROUPS, hubGroups, inWindow, type CollectionDef } from '../../../shared/catalog/collections';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
+import { useSubtiles } from './useSubtiles';
 import { TitleGrid } from './cards';
 import { Art } from './art';
 import { CollectionCover, hueOf } from './CollectionCover';
@@ -19,8 +20,9 @@ import { CollectionGlyph, SeasonalBackdrop, SeasonOrnament, useCollectionsDate, 
 /** hub tile: the collection's generative cover, its glyph and title set on the cover; the first of a shelf is a wide spotlight */
 function CollectionTile({ def, focusKey, feature }: { def: CollectionDef; focusKey: string; feature?: boolean }) {
   const nav = useNavigate();
+  const hold = useSubtiles('collection', { def }, def.title);
   return (
-    <Focusable as="div" focusKey={focusKey} className={`collection-tile${feature ? ' feature' : ''}${def.theme ? ` season-${def.theme}` : ''}`} style={{ '--ch': hueOf(def) } as React.CSSProperties} onEnter={() => nav(`/collections/${def.id}`)} label={`${def.title}. ${def.subtitle}`} testId={`collection-tile-${def.id}`}>
+    <Focusable as="div" focusKey={focusKey} extraProps={hold} className={`collection-tile${feature ? ' feature' : ''}${def.theme ? ` season-${def.theme}` : ''}`} style={{ '--ch': hueOf(def) } as React.CSSProperties} onEnter={() => nav(`/collections/${def.id}`)} label={`${def.title}. ${def.subtitle}`} testId={`collection-tile-${def.id}`}>
       <CollectionCover def={def} size={feature ? 'lead' : 'card'}>
         <span className="cc-glyph"><CollectionGlyph def={def} /></span>
         <span className="tile-text">
@@ -28,6 +30,21 @@ function CollectionTile({ def, focusKey, feature }: { def: CollectionDef; focusK
           <span className="tile-sub">{def.subtitle}</span>
         </span>
       </CollectionCover>
+    </Focusable>
+  );
+}
+
+/** the "Collections" shelf's group tile */
+function GroupTile({ group, def, n, focusKey }: { group: { id: string; title: string }; def: CollectionDef; n: number; focusKey: string }) {
+  const nav = useNavigate();
+  const hold = useSubtiles('collectionGroup', { id: group.id, title: group.title }, group.title);
+  return (
+    <Focusable as="div" focusKey={focusKey} extraProps={hold} className="collection-tile group-tile" onEnter={() => nav(`/collections?group=${group.id}`)} label={`${group.title}: ${n} collections`} testId={`collections-group-${group.id}`}>
+      <CollectionGlyph def={def} />
+      <span className="tile-text">
+        <span className="tile-title">{group.title}</span>
+        <span className="tile-sub">{n} collections</span>
+      </span>
     </Focusable>
   );
 }
@@ -259,13 +276,7 @@ export function CollectionsStrip() {
       </div>
       <div className="row-track">
         {groups.map(({ group, items }, i) => (
-          <Focusable as="div" key={group.id} focusKey={`COLLS-${i}`} className="collection-tile group-tile" onEnter={() => nav(`/collections?group=${group.id}`)} label={`${group.title}: ${items.length} collections`} testId={`collections-group-${group.id}`}>
-            <CollectionGlyph def={items[0]} />
-            <span className="tile-text">
-              <span className="tile-title">{group.title}</span>
-              <span className="tile-sub">{items.length} collections</span>
-            </span>
-          </Focusable>
+          <GroupTile key={group.id} group={group} def={items[0]} n={items.length} focusKey={`COLLS-${i}`} />
         ))}
       </div>
     </FocusSection>

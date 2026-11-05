@@ -11,6 +11,7 @@ import type { TitleSummary } from '../../../shared/types';
 import { useApp } from '../app/context';
 import { noteTitle } from '../data/pages';
 import { Focusable, FocusSection, getCurrentFocusKey, setFocus } from '../nav/spatial';
+import { MetalPill } from '../fx/Libs';
 import { playPath, titlePath } from './cards';
 import { Icon } from './Icon';
 import { PlayWheel } from './PlayCta';
@@ -317,9 +318,9 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
         </div>
         {t.overview && <p className="hero-overview">{t.overview}</p>}
         <div className="hero-actions">
-          <Focusable className="btn btn-capsule" focusKey={`${focusKey}-play`} onEnter={() => nav(playPath(t))} {...gate.props} onFocused={startPreviewTimer} onArrow={upToTabs} testId="hero-play">
+          <MetalPill><Focusable className="btn btn-capsule" focusKey={`${focusKey}-play`} onEnter={() => nav(playPath(t))} {...gate.props} onFocused={startPreviewTimer} onArrow={upToTabs} testId="hero-play">
             {gate.label ? 'Not available' : (<><PlayWheel cta={cta} size={26} /> {playLabel}</>)}
-          </Focusable>
+          </Focusable></MetalPill>
           <Focusable
             className="btn btn-circle"
             focusKey={`${focusKey}-list`}

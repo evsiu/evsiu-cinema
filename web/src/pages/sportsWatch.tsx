@@ -8,6 +8,7 @@ import { useApp } from '../app/context';
 import { Art, AvailabilityMark } from '../components/ui';
 import { SlideRow } from '../components/SlideRow';
 import { Focusable, FocusSection } from '../nav/spatial';
+import { LiveBeam } from '../fx/Libs';
 import { isSportsChannel, isSportsRecording } from '../../../shared/sports';
 import { sportsEventAction } from '../../../shared/live/guide';
 import type { LiveChannel, RecordingsData, SportsEvent } from '../../../shared/types';
@@ -75,7 +76,7 @@ export function SportsWatch({ guide, rec, events }: { guide?: LiveChannel[]; rec
               <div className="card-art land">
                 <Art image={e.art} />
                 <div className="land-scrim" />
-                {e.status === 'live' && <span className="live-pill">LIVE</span>}
+                {e.status === 'live' && <LiveBeam><span className="live-pill">LIVE</span></LiveBeam>}
               </div>
               <div className="card-meta">
                 <span className="card-caption">{e.league} · {time(e.startsAt)}</span>

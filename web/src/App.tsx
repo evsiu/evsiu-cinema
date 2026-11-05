@@ -10,6 +10,8 @@ import { TilePreviewLayer } from './components/Preview';
 import { sidebar } from './nav/sidebar';
 import { Spinner, Toasts } from './components/ui';
 import { ReauthSheet } from './components/ReauthSheet';
+import { SubtileHost } from './components/SubtileHost';
+import { FocusBeam } from './fx/Libs';
 import { doesFocusableExist, getCurrentFocusKey, isBackKey, runBackStack, setFocus, setRestoring } from './nav/spatial';
 import { commitRoute, installPositionMemory, prepareRoute, resetPositions } from './nav/restore';
 import { ProfilesPage } from './pages/Profiles';
@@ -250,6 +252,8 @@ function Shell() {
       <VoiceBridge />
       <Toasts toasts={toasts} />
       <ReauthSheet />
+      <SubtileHost />
+      <FocusBeam />
     </div>
   );
 }

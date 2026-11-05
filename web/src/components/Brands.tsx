@@ -11,6 +11,7 @@ import { brandById, seasonTiles, shelfBrands, type BrandDef, type SeasonTile } f
 import type { BrandArt, ImageRef } from '../../../shared/types';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
+import { useSubtiles } from './useSubtiles';
 import { Art, sizedUrl } from './art';
 import { SeasonOrnament, useCollectionsDate, useSeasonalFilled, useSeasonalOn } from './SeasonalDecor';
 import { SeasonScene } from './SeasonSceneLazy';
@@ -124,10 +125,12 @@ export const styleOf = (b: BrandDef) => ({ ['--b-accent' as string]: b.look.acce
 function SeasonTileView({ tile, focusKey }: { tile: SeasonTile; focusKey: string }) {
   const nav = useNavigate();
   const decor = useSeasonalOn();
+  const hold = useSubtiles('season', { key: tile.key, label: tile.label }, tile.label);
   return (
     <Focusable
       as="div"
       focusKey={focusKey}
+      extraProps={hold}
       className={`brand-tile brand-tile-season season-${tile.theme}${tile.live ? ' live' : ' upcoming'}${tile.kind === 'season' ? ' wide' : ''}`}
       onEnter={() => nav(`/brand/${tile.key}`)}
       label={`${tile.label} — ${tile.line}`}
@@ -148,10 +151,12 @@ function SeasonTileView({ tile, focusKey }: { tile: SeasonTile; focusKey: string
 
 export function BrandTileView({ brand, art, focusKey }: { brand: BrandDef; art: BrandArt | null; focusKey: string }) {
   const nav = useNavigate();
+  const hold = useSubtiles('brand', { brand }, brand.label);
   return (
     <Focusable
       as="div"
       focusKey={focusKey}
+      extraProps={hold}
       className={`brand-tile has-art brand-${brand.id} bm-${brand.look.motif}`}
       style={styleOf(brand)}
       onEnter={() => nav(`/brand/${brand.id}`)}

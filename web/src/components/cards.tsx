@@ -16,9 +16,10 @@ import { imageUrl, proc, typeStyleFor } from '../art/procedural';
 import { registerRow } from '../art/rowPrefetch';
 import { flushSync } from 'react-dom';
 import { Focusable, FocusSection, registerPlaceholder } from '../nav/spatial';
+import { useSubtiles } from './useSubtiles';
+import { openFor, shakeTile } from './subtileStore';
 import { applyRemembered, usePageState } from '../nav/restore';
-import { Icon } from './Icon';
-import { Art, AvailabilityMark, EmptyState, Modal, ProgressBar } from './ui';
+import { Art, AvailabilityMark, EmptyState, ProgressBar } from './ui';
 import { useApp } from '../app/context';
 import { comingBadge, isUnreleased } from '../../../shared/release-gate';
 import { ComingBadge, gateProps, UnreleasedNote } from './UnreleasedNote';
@@ -84,10 +85,12 @@ export function PosterCard({ t, focusKey, caption, onOpen, onFocused }: { t: Tit
   const ref = useRef<HTMLDivElement>(null);
   const chip = serviceChip(t);
   const posterCta = playCta({ progress: t.user?.progress, played: t.user?.played, runtimeSec: (t.runtimeMin ?? 0) * 60 });
+  const hold = useSubtiles('poster', { t }, t.title);
   return (
     <Focusable
       as="div"
       focusKey={focusKey}
+      extraProps={hold}
       className="card poster-card fx"
       onEnter={
         onOpen ??
@@ -139,10 +142,12 @@ function Top10Card({ t, rank, focusKey, onFocused }: { t: TitleSummary; rank: nu
   const nav = useNavigate();
   const { source } = useApp();
   const ref = useRef<HTMLDivElement>(null);
+  const hold = useSubtiles('top10', { t, rank }, t.title);
   return (
     <Focusable
       as="div"
       focusKey={focusKey}
+      extraProps={hold}
       className={`card top10-card fx${rank > 9 ? ' two' : ''}`}
       onEnter={() => {
         noteTitle(t);
@@ -172,7 +177,6 @@ function Top10Card({ t, rank, focusKey, onFocused }: { t: TitleSummary; rank: nu
 function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused, testPrefix = 'continue' }: { item: RowItem; focusKey?: string; removable?: boolean; onRemoved?: () => void; onFocused?: () => void; testPrefix?: string }) {
   const nav = useNavigate();
   const { source, toast } = useApp();
-  const [menu, setMenu] = useState(false);
   const metaRef = useRef<HTMLDivElement>(null);
   const t = item.title;
   const ep = item.episode;
@@ -188,82 +192,51 @@ function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused, testPr
   // the progress ledger keeps titles the NAS no longer has (Maintainerr evicted them): Play requests them again and
   // resumes at the same place
   const caption = resuming ? `Resume${cta.left ? ` · ${cta.left}` : ''}` : item.caption ?? '';
+  // Hold OK / Menu / "..." : Resume, Go to show, Mark watched and (Up Next) Remove - the old Remove menu is one of the layer's lists now
+  const hold = useSubtiles('continue', { t, ep, removable, onRemoved }, t.title);
   return (
-    <>
-      <Focusable
-        as="div"
-        focusKey={focusKey}
-        className={`card land-card fx${resuming ? ' is-resuming' : ''}`}
-        onEnter={play}
-        {...gate}
-        onKeyDown={(e) => {
-          // options: ContextMenu / "i" / Tizen red key (403)
-          if (removable && (e.key === 'ContextMenu' || e.key === 'i' || e.keyCode === 403)) setMenu(true);
-        }}
-        label={`${t.title}${ep ? `, ${item.caption}` : ''}${resuming ? `, ${Math.round(progress * 100)}% watched` : ''}`}
-        testId={`${testPrefix}-${t.id}`}
-        onFocused={() => (focusBackdrop(t.backdrop), dwellPrefetch(source, t.kind, t.id, 300, ep?.id), tileDwell(metaRef.current?.parentElement ?? null, t, true), onFocused?.())}
-        onPointerMove={(e) => (pointerTilt(e), tileDwell(metaRef.current?.parentElement ?? null, t))}
-        onPointerLeave={(e) => (pointerLeave(e), tilePointerLeave())}
-      >
-        <FxArt image={ep?.still ?? t.backdrop} title={t.title} logo={t.logo} variant="land" w={400}>
-          <div className="land-scrim" />
-          <span className="land-title" aria-hidden="true">{t.title}</span>
-          {resuming && (
-            <>
-              <span className="pw-chip" data-testid="land-wheel"><PlayWheel cta={cta} /></span>
-              <ProgressBar value={progress} className="on-art" />
-            </>
-          )}
-        </FxArt>
-        <div className="card-meta" ref={metaRef}>
-          <span className="card-title">{ep ? `S${ep.season}, E${ep.number} · ${ep.title}` : t.title}</span>
-          <span className="card-caption">{gatedBy ? gatedBy.unreleased!.label : caption}</span>
-        </div>
-        {removable && (
-          <button
-            className="card-more"
-            aria-label={`Options for ${t.title}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              setMenu(true);
-            }}
-            onPointerDown={(e) => e.stopPropagation()}
-          >
-            ⋯
-          </button>
+    <Focusable
+      as="div"
+      focusKey={focusKey}
+      extraProps={hold}
+      className={`card land-card fx${resuming ? ' is-resuming' : ''}`}
+      onEnter={play}
+      {...gate}
+      label={`${t.title}${ep ? `, ${item.caption}` : ''}${resuming ? `, ${Math.round(progress * 100)}% watched` : ''}`}
+      testId={`${testPrefix}-${t.id}`}
+      onFocused={() => (focusBackdrop(t.backdrop), dwellPrefetch(source, t.kind, t.id, 300, ep?.id), tileDwell(metaRef.current?.parentElement ?? null, t, true), onFocused?.())}
+      onPointerMove={(e) => (pointerTilt(e), tileDwell(metaRef.current?.parentElement ?? null, t))}
+      onPointerLeave={(e) => (pointerLeave(e), tilePointerLeave())}
+    >
+      <FxArt image={ep?.still ?? t.backdrop} title={t.title} logo={t.logo} variant="land" w={400}>
+        <div className="land-scrim" />
+        <span className="land-title" aria-hidden="true">{t.title}</span>
+        {resuming && (
+          <>
+            <span className="pw-chip" data-testid="land-wheel"><PlayWheel cta={cta} /></span>
+            <ProgressBar value={progress} className="on-art" />
+          </>
         )}
-      </Focusable>
-      <Modal open={menu} onClose={() => setMenu(false)} title={t.title} focusKey={`MENU-${t.id}`}>
-        <div className="menu-list">
-          <Focusable className="btn btn-wide" onEnter={play} focusKey={`MENU-${t.id}-play`} {...gate}>
-            <PlayWheel cta={cta} size={22} /> {cta.label}
-          </Focusable>
-          {gatedBy && <UnreleasedNote label={gatedBy.unreleased!.label} />}
-          <Focusable className="btn btn-wide" onEnter={() => nav(titlePath(t))}>
-            <Icon name="info" size={18} /> Go to {t.kind === 'show' ? 'show' : 'movie'}
-          </Focusable>
-          <Focusable
-            className="btn btn-wide"
-            testId="remove-continue"
-            onEnter={async () => {
-              try {
-                await source.removeFromContinue(t.id);
-              } catch (e) {
-                // still in Up Next: the menu stays open so Remove can be tried again
-                toast(`Couldn’t remove ${t.title} from Up Next — ${(e as Error).message || 'try again'}`, 'err');
-                return;
-              }
-              setMenu(false);
-              toast(`Removed ${t.title} from Up Next`, 'info');
-              onRemoved?.();
-            }}
-          >
-            <Icon name="close" size={18} /> Remove from Up Next
-          </Focusable>
-        </div>
-      </Modal>
-    </>
+      </FxArt>
+      <div className="card-meta" ref={metaRef}>
+        <span className="card-title">{ep ? `S${ep.season}, E${ep.number} · ${ep.title}` : t.title}</span>
+        <span className="card-caption">{gatedBy ? gatedBy.unreleased!.label : caption}</span>
+      </div>
+      {removable && (
+        <button
+          className="card-more"
+          aria-label={`Options for ${t.title}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            const card = e.currentTarget.closest<HTMLElement>('[data-hold]');
+            if (card && !openFor(card, 'menu')) shakeTile(card);
+          }}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          {'⋯'}
+        </button>
+      )}
+    </Focusable>
   );
 }
 
@@ -272,10 +245,12 @@ function EpisodeCard({ t, ep, focusKey, onEnter, onFocused }: { t: TitleSummary;
   const { toast } = useApp();
   const gatedBy = isUnreleased(ep) ? ep : isUnreleased(t) ? t : undefined;
   const metaRef = useRef<HTMLDivElement>(null);
+  const hold = useSubtiles('episode', { t, ep }, `${t.title}, ${ep.title}`);
   return (
     <Focusable
       as="div"
       focusKey={focusKey}
+      extraProps={hold}
       className="card land-card episode-card"
       onEnter={onEnter ?? (() => nav(playPath(t, ep.id)))}
       {...(gatedBy ? gateProps(gatedBy.unreleased!.label, toast) : {})}
@@ -303,8 +278,9 @@ function EpisodeCard({ t, ep, focusKey, onEnter, onFocused }: { t: TitleSummary;
 
 export function GenreTile({ g, focusKey, onFocused }: { g: Genre; focusKey?: string; onFocused?: () => void }) {
   const nav = useNavigate();
+  const hold = useSubtiles('genre', { g }, g.name);
   return (
-    <Focusable as="div" focusKey={focusKey} className="card genre-tile" onEnter={() => nav(`/genre/${g.id}`)} label={g.name} testId={`genre-${g.id}`} onFocused={onFocused}>
+    <Focusable as="div" focusKey={focusKey} extraProps={hold} className="card genre-tile" onEnter={() => nav(`/genre/${g.id}`)} label={g.name} testId={`genre-${g.id}`} onFocused={onFocused}>
       <div className="card-art land">
         <Art image={proc(g.seed, g.name, 'still')} alt="" />
         <span className="genre-name">{g.name}</span>
