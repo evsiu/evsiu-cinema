@@ -10,7 +10,7 @@ import { useApp } from '../app/context';
 import { BrandFamily, BrandMark, styleOf, useBrandArt } from '../components/Brands';
 import { focusBackdrop } from '../components/PageBackdrop';
 import { SeasonOrnament, SeasonalBackdrop, useCollectionsDate, useSeasonalFilled, useSeasonalOn } from '../components/SeasonalDecor';
-import { SeasonScene } from '../components/SeasonScene';
+import { SeasonScene } from '../components/SeasonSceneLazy';
 import { FindBand, narrowRows } from '../components/FindBand';
 import { ErrorNote } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
