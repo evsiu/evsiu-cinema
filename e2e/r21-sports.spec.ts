@@ -250,7 +250,7 @@ test('redesign: Scores ends with a standings footer; phone header clears the top
   await signIn(page);
   await openLeague(page, 'nba', 'scores');
   await expect(page.getByTestId('scores-standings')).toBeVisible();
-  expect(await page.getByTestId('scores-standings').getByTestId('mini-table').locator('.lg-mini-row').count()).toBeLessThanOrEqual(5);
+  expect(await page.getByTestId('scores-standings').getByTestId('mini-table').locator('.lg-mini-row').count()).toBeLessThanOrEqual(8); // the footer is capped at MiniTable's limit (8); it was 5 only while the mock NBA table had 5 rows a side (batch 4 pads it to 12 for the playoff picture)
   // the back button sits below the app's top bar (no overlap with the logo)
   const back = await page.getByTestId('league-back').boundingBox();
   expect(back!.y).toBeGreaterThan(56);
