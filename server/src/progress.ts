@@ -6,8 +6,9 @@
 //     (POST /UserItems/{itemId}/UserData), so every client resumes at the right place;
 //   • Continue Watching / Up Next include titles that are NOT on the NAS any more ("On demand").
 import type { BaseItemDto } from './jellyfin';
+import { resumeStart } from '../../shared/resume';
 import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/index.js';
-import { episodeKey, episodeKeys, movieKey, needsWriteBack, parseKey, resumable, titleKeyOf, userDataFor, type LedgerEvent, type LedgerRow } from '../../shared/ledger';
+import { acceptReport, episodeKey, episodeKeys, keepEntries, movieKey, needsWriteBack, parseKey, resumable, titleKeyOf, userDataFor, type LedgerEvent, type LedgerRow } from '../../shared/ledger';
 import type { JellyfinAdapter } from './jellyfin';
 import type { ProgressLedger } from './state';
 import type { IndexedItem } from './tmdbindex';
@@ -28,6 +29,8 @@ export interface PlayMeta {
 interface ActivePlay extends PlayMeta {
   profile: string;
   itemId: string;
+  /** a real position (>= 1 s) has been reported in this session */
+  reported?: boolean;
 }
 
 const ticks = (sec: number) => Math.round(sec * 10_000_000);
@@ -80,7 +83,7 @@ export class ProgressService {
     const jfAt = Date.parse(ud?.LastPlayedDate ?? '') || 0;
     if (!row) {
       if (jf.positionSec > 0 || jf.played) row = this.ledger.record(profile, { ...this.ev(meta, jfAt || this.now(), 'jellyfin'), positionSec: jf.positionSec, played: jf.played || undefined, itemId: item.Id ?? undefined });
-      return row && resumable(row) ? row.positionSec : undefined;
+      return row && resumable(row) ? resumeStart(row.positionSec) : undefined;
     }
     const differs = needsWriteBack(row, jf);
     if (differs && (row.updatedAt >= jfAt || row.itemId !== item.Id)) {
@@ -88,7 +91,7 @@ export class ProgressService {
     } else if (differs && jfAt > row.updatedAt) {
       row = this.ledger.record(profile, { ...this.ev(meta, jfAt, 'jellyfin'), positionSec: jf.positionSec, played: jf.played || undefined, itemId: item.Id ?? undefined });
     } else if (row.itemId !== item.Id && item.Id) this.ledger.markSynced(profile, row.key, item.Id, this.now());
-    return resumable(row) ? row.positionSec : row.played && row.positionSec === 0 ? 0 : undefined;
+    return resumable(row) ? resumeStart(row.positionSec) : row.played && row.positionSec === 0 ? 0 : undefined;
   }
 
   private ev(meta: PlayMeta, at: number, source: LedgerEvent['source']): LedgerEvent {
@@ -107,16 +110,43 @@ export class ProgressService {
     if (this.active.size > 2000) this.active.delete(this.active.keys().next().value as string);
   }
 
+  /** the time a report happened: the device's own clock when it sent one (a queued report keeps its time), never in the future, never older than a week */
+  private stamp(at?: number): number {
+    const now = this.now();
+    if (!at || !Number.isFinite(at)) return now;
+    return Math.min(now, Math.max(at, now - 7 * 86_400_000));
+  }
+
   /** progress / pause / stop reports from our player */
-  report(profile: string, playSessionId: string, positionSec: number, event: 'start' | 'progress' | 'pause' | 'stop'): LedgerRow | null {
+  report(profile: string, playSessionId: string, positionSec: number, event: 'start' | 'progress' | 'pause' | 'stop', o: { at?: number; creditsAtSec?: number } = {}): LedgerRow | null {
     const a = this.active.get(playSessionId);
     if (!a || a.profile !== profile) return null;
     if (event === 'stop') this.active.delete(playSessionId);
     if (event === 'start' && positionSec <= 0) return null;
-    const row = this.ledger.record(profile, { ...this.ev(a, this.now(), 'report'), positionSec, itemId: a.itemId });
+    const at = this.stamp(o.at);
+    // a 0 from a player that has not got going yet, or a report older than what is stored, never moves the resume point
+    if (!acceptReport(this.ledger.get(profile, a.key), positionSec, at, !!a.reported)) return this.ledger.get(profile, a.key) ?? null;
+    if (positionSec >= 1) a.reported = true;
+    const row = this.ledger.record(profile, { ...this.ev(a, at, 'report'), positionSec, itemId: a.itemId, creditsAtSec: o.creditsAtSec });
     // Jellyfin gets the same report from us, so its copy matches
     this.ledger.markSynced(profile, row.key, a.itemId, this.now());
     return row;
+  }
+
+  /** a report delivered late (held on the device while offline, or sent after the app was killed): no play session any more, so the item gives the meta */
+  reportLate(profile: string, meta: PlayMeta, itemId: string, positionSec: number, at: number | undefined, o: { creditsAtSec?: number; durationSec?: number } = {}): LedgerRow | null {
+    const t = this.stamp(at);
+    const prev = this.ledger.get(profile, meta.key);
+    if (!acceptReport(prev, positionSec, t, positionSec >= 1)) return prev ?? null;
+    return this.ledger.record(profile, { ...this.ev({ ...meta, durationSec: o.durationSec ?? meta.durationSec }, t, 'report'), positionSec, itemId, creditsAtSec: o.creditsAtSec });
+  }
+
+  /** what retention must keep, per profile: everything in progress and the episode queued after a finished one */
+  keepSet(sinceDays = 120): ReturnType<typeof keepEntries> {
+    const rows = this.ledger.all();
+    const profiles = [...new Set(rows.map((r) => r.profile))];
+    const next = profiles.flatMap((p) => this.nextUpRows(p, sinceDays));
+    return keepEntries(rows.filter((r) => r.updatedAt >= this.now() - sinceDays * 86_400_000), next);
   }
 
   /** explicit watched / unwatched from the app */

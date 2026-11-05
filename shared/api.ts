@@ -55,6 +55,8 @@ export const API = {
   status: (titleId: string) => `/api/status/${encodeURIComponent(titleId)}`,
   play: (titleId: string) => `/api/play/${encodeURIComponent(titleId)}`,
   report: '/api/playback/report',
+  /** what retention must keep per profile (in-progress + queued next): admin profile only */
+  keep: '/api/progress/keep',
   /** the player tells the server what went wrong (proven sources: server/src/proven.ts classifies it) */
   fault: '/api/playback/fault',
   clientLog: '/api/client-log',
@@ -228,6 +230,13 @@ export interface ReportBody {
   event: 'start' | 'progress' | 'pause' | 'stop';
   audioIndex?: number;
   subtitleIndex?: number;
+  /** when the position was read on the device (ms epoch): a queued / retried report keeps its own time, so a late one cannot overwrite a newer one */
+  at?: number;
+  /** where the credits start (the Outro marker), if the player has one: reaching it counts as finished */
+  creditsAtSec?: number;
+  /** this report was held on the device (offline / app killed) and is being delivered late: the server may not have the play session any more */
+  queued?: boolean;
+  durationSec?: number;
 }
 
 /**

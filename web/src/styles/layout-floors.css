@@ -85,3 +85,8 @@ html.layout-tv .guide2 { margin-left: var(--gutter); margin-right: var(--gutter)
 
 /* ---- TV: the side margin is the 5% safe zone (96 px at 1080p, 64 px at 720p); 5rem alone left 80 px ---- */
 html.layout-tv { --gutter: max(5rem, 5vw); }
+
+/* ---- a Settings row's help line and the guide's programme text on a TV; the seasonal tile title may take a third line instead of clipping ---- */
+html.layout-tv .setting-label small { font-size: max(var(--tv-lab), 1em) !important; }
+html.layout-tv :is(.gp-title, .gd-ov, .gd-title, .gd-sub) { font-size: max(var(--tv-lab), 1em) !important; }
+html.layout-tv .bt-title { -webkit-line-clamp: 3; }

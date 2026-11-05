@@ -78,6 +78,11 @@ function start(source: CinemaSource) {
       </AppProvider>
     </StrictMode>,
   );
+  // positions the device held (offline, app killed) go to the server now, when the network returns and when the app comes to the front
+  const flush = () => { void (source as unknown as { flushPositions?: () => Promise<void> }).flushPositions?.().catch(() => undefined); };
+  setTimeout(flush, 2500);
+  window.addEventListener('online', flush);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flush(); });
   // a new server build reloads at the next route change (never mid-playback)
   startUpdateCheck({ isBusy: () => location.pathname.startsWith('/play') || location.hash.startsWith('#/play') });
   // passive client-link sampling from real traffic starts right away (no speed test on app start)

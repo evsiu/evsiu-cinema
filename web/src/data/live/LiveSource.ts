@@ -28,6 +28,7 @@ import { continuePrewarmTargets } from '../../../../shared/prewarm';
 import { applyStreamingQuality } from '../../../../shared/quality/caps';
 import { categoryOf, effectivePrefs, ORIGINAL_AUDIO, rememberCategory } from '../../../../shared/title-prefs';
 import { LiveTogether } from './together';
+import { ackReport, pending, queueReport, type QueuedReport } from '../progress-queue';
 import { adminScoped } from '../../../../shared/links';
 
 /** round 8 BFF routes (server/src/routes8.ts) */
@@ -692,7 +693,9 @@ export class LiveSource implements CinemaSource {
     const audioLang = eff.audioLang === ORIGINAL_AUDIO ? undefined : eff.audioLang;
     // `avc`: the last session ended in "format not supported" / a decode error, so the next one is H.264-only (always plays)
     const caps = opts.avc ? { ...q.caps, video: { ...q.caps.video, hevc: false, hevcMain10: false, av1: false, vp9: false } } : q.caps;
-    return this.call(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...opts, audioLang, maxBitrateMbps: q.maxBitrateMbps, rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps }), interactive: true });
+    // a position the device still holds (app killed mid-play) reaches the server first, so the resume point below is the newest of the two
+    const held = pending(localStorage).length ? Promise.race([this.flushPositions(), new Promise<void>((r) => setTimeout(r, 1500))]) : Promise.resolve();
+    return held.then(() => this.call<PlaybackSession>(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...opts, audioLang, maxBitrateMbps: q.maxBitrateMbps, rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps }), interactive: true }));
   }
 
   /** a session for a Google Cast receiver (H.264 + AAC, MP4/HLS): the BFF transcodes whatever it can't decode */
@@ -709,17 +712,35 @@ export class LiveSource implements CinemaSource {
     // closes a live channel's Jellyfin live stream and frees the screen. Live channels also report start / progress (a
     // screen in use for the per-profile limit); trailers / previews only ever send the stop.
     if (s.ephemeral && s.preview && event !== 'stop') return;
-    const body = JSON.stringify({ itemId: s.itemId, mediaSourceId: s.mediaSourceId, playSessionId: s.playSessionId, positionSec, event });
-    if (event === 'stop' && this.session) {
+    const at = Date.now();
+    const q: QueuedReport = { itemId: s.itemId, mediaSourceId: s.mediaSourceId, playSessionId: s.playSessionId, positionSec, event, at, ...(s.durationSec ? { durationSec: s.durationSec } : {}), ...(s.segments?.find((x) => x.type === 'Outro')?.startSec ? { creditsAtSec: s.segments.find((x) => x.type === 'Outro')!.startSec } : {}) };
+    const kv = typeof localStorage !== 'undefined' ? localStorage : undefined;
+    // written first: if the app is killed before the answer, the next launch delivers it (with this time)
+    if (kv && !s.ephemeral) queueReport(kv, q);
+    const body = JSON.stringify({ itemId: s.itemId, mediaSourceId: s.mediaSourceId, playSessionId: s.playSessionId, positionSec, event, at, durationSec: q.durationSec, creditsAtSec: q.creditsAtSec });
+    const done = () => { if (kv && !s.ephemeral) ackReport(kv, s.itemId, at); };
+    const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    if ((event === 'stop' || hidden) && this.session) {
       // the page may be unloading: keepalive fetch (unlike sendBeacon) can carry the session header, so no id in URLs
       // when the BFF has taken the stop (it rebuilds this profile's Up Next then), the app refetches its pages: a Home that was
       // asked for while the stop was still on its way would otherwise keep showing the old Up Next as if it were fresh
       void fetch(`${this.base}${API.report}`, { method: 'POST', keepalive: true, body, headers: { 'content-type': 'application/json', [SESSION_HEADER]: this.session } })
-        .then(() => { if (!s.ephemeral) window.dispatchEvent(new Event('evsiu:playback-stopped')); })
+        .then((r) => { if (r.ok) done(); if (event === 'stop' && !s.ephemeral) window.dispatchEvent(new Event('evsiu:playback-stopped')); })
         .catch(() => {});
       return;
     }
-    await this.call(API.report, { method: 'POST', body, background: true });
+    await this.call(API.report, { method: 'POST', body, background: true }).then(done);
+  }
+
+  /** deliver reports the device held (offline, app killed): at launch, when the network returns, when the app comes back to the front, and before a play */
+  async flushPositions(): Promise<void> {
+    if (typeof localStorage === 'undefined' || !this.session) return;
+    for (const r of pending(localStorage)) {
+      try {
+        await this.call(API.report, { method: 'POST', body: JSON.stringify({ ...r, queued: true }), background: true });
+        ackReport(localStorage, r.itemId, r.at);
+      } catch { return; /* still offline: they stay queued */ }
+    }
   }
 
   async reportFault(s: PlaybackSession, fault: { kind: string; status?: number; detail?: string }, positionSec?: number): Promise<void> {
