@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
@@ -20,6 +20,9 @@ const TABS = [
 
 // the top bar's search pill is gone: Search is the magnifier tab at the left of the bar (a small icon button up top on a phone)
 const PHONE_TABS = ['/', '/movies', '/shows', '/sports', '/live', '/mylist'];
+
+// the live dock is a sports-only extra: its own lazy chunk, never part of the first paint
+const LiveDock = lazy(() => import('./LiveDock').then((m) => ({ default: m.LiveDock })));
 
 export function TabBar() {
   const loc = useLocation();
@@ -88,6 +91,7 @@ export function TabBar() {
           ))}
         </FocusSection>
         <FocusSection focusKey="TOPRIGHT" className="top-right" focusable={!tv}>
+          {loc.pathname.startsWith('/sports') && <Suspense fallback={null}><LiveDock /></Suspense>}
           <button className="icon-btn glass phone-search" aria-label="Search" data-testid="phone-search" onClick={() => nav('/search')}>
             <Icon name="search" size={20} />
           </button>

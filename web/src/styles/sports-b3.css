@@ -95,3 +95,47 @@ html.layout-tv .sx2 .ld-row .ld-next em { font-size: max(1.75rem, var(--tv-dat))
   .sx2 .ld-row .ld-next { grid-column: 2 / span 2; grid-row: 2; }
   .sx2 .ld-row .ld-name { font-size: 1.05rem; }
 }
+
+/* ---------- Live dock: a capsule in the top bar (left of Settings) on every sports page ---------- */
+.b3-dock { position: relative; flex: none; }
+.b3-dock-cap { display: flex; align-items: center; gap: .1rem; height: 2.9rem; padding: 0 .3rem; border-radius: 999px; background: rgba(255, 255, 255, .1); border: 1px solid rgba(255, 255, 255, .22); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2); }
+.b3-dk { display: inline-flex; align-items: center; gap: .4rem; height: 2.3rem; padding: 0 .65rem; border-radius: 999px; font-size: max(14px, .9rem); color: inherit; cursor: pointer; white-space: nowrap; min-width: 44px; justify-content: center; box-sizing: border-box; }
+.b3-dk b { font-variant-numeric: tabular-nums; font-weight: 800; }
+.b3-dk .b3-dk-word { display: none; opacity: .8; }
+.b3-dk.on, .b3-dk:hover { background: rgba(255, 255, 255, .2); }
+.b3-dk[data-focused="true"] { outline: 4px solid #fff; outline-offset: 2px; transform: scale(1.04); }
+.b3-dk-dot { width: .6rem; height: .6rem; border-radius: 50%; background: #ff453a; display: inline-block; flex: none; }
+.b3-dk-dot.rec { background: transparent; border: 2px solid #ff453a; box-sizing: border-box; }
+@media (min-width: 1500px) { html:not(.layout-tv) .b3-dk .b3-dk-word { display: inline; } }
+/* phone: collapsed to the live count */
+@media (max-width: 760px) {
+  .b3-dock-cap { height: 44px; padding: 0 .2rem; }
+  .b3-dk { height: 40px; }
+  .b3-dk-rec, .b3-dk-soon { display: none; }
+}
+html.layout-tv .b3-dock-cap { height: 3.5rem; padding: 0 .4rem; }
+html.layout-tv .b3-dk { height: 2.9rem; padding: 0 .8rem; font-size: max(1.75rem, var(--tv-dat)); gap: .5rem; }
+html.layout-tv .b3-dk-dot { width: .8rem; height: .8rem; }
+html.layout-tv .b3-dk svg { width: 24px; height: 24px; }
+
+.b3-dock-panel { position: fixed; z-index: 80; top: calc(var(--tab-h) + 1.9rem); right: var(--gutter); width: min(27rem, calc(100vw - 2 * var(--gutter))); display: grid; gap: .3rem; padding: .6rem; border-radius: 22px; background: #121822; border: 1px solid rgba(255, 255, 255, .16); box-shadow: 0 18px 44px rgba(0, 0, 0, .55); }
+.b3-dp-tabs { display: flex; gap: .25rem; padding: .15rem; border-radius: 999px; background: rgba(255, 255, 255, .08); }
+.b3-dp-tab { flex: 1 1 0; text-align: center; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: .35rem; padding: 0 .4rem; border-radius: 999px; font-size: max(14px, .88rem); cursor: pointer; white-space: nowrap; }
+.b3-dp-tab em { font-style: normal; opacity: .7; font-variant-numeric: tabular-nums; }
+.b3-dp-tab.on { background: #eef2f7; color: #0b1017; }
+.b3-dp-tab[data-focused="true"] { outline: 4px solid #fff; outline-offset: 2px; transform: scale(1.04); }
+.b3-dp-item { display: flex; align-items: center; min-height: 3.6rem; padding: .35rem .8rem; border-radius: 14px; cursor: pointer; }
+.b3-dp-item:hover { background: rgba(255, 255, 255, .08); }
+.b3-dp-item[data-focused="true"] { background: rgba(255, 255, 255, .14); outline: 4px solid #fff; outline-offset: -4px; transform: scale(1.04); }
+.b3-dp-t { display: grid; min-width: 0; }
+.b3-dp-t b { font-size: 1.02rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.b3-dp-t small { font-size: max(14px, .85rem); opacity: .7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.b3-dp-none { margin: .5rem .8rem; font-size: max(14px, .95rem); opacity: .75; }
+.b3-dp-foot { display: flex; align-items: center; justify-content: space-between; gap: .8rem; padding: .2rem .2rem .1rem; }
+.b3-dp-more { font-size: max(14px, .85rem); opacity: .7; }
+@media (max-width: 760px) { .b3-dock-panel { top: calc(3.6rem + env(safe-area-inset-top, 0px) + .3rem); right: 16px; left: 16px; width: auto; } }
+html.layout-tv .b3-dock-panel { width: 40rem; top: calc(var(--tab-h) + 3rem); }
+html.layout-tv .b3-dp-tab { font-size: max(1.4rem, var(--tv-lab)); min-height: 3.4rem; }
+html.layout-tv .b3-dp-t b { font-size: max(1.75rem, var(--tv-dat)); }
+html.layout-tv .b3-dp-t small, html.layout-tv .b3-dp-none, html.layout-tv .b3-dp-more { font-size: max(1.4rem, var(--tv-lab)); }
+html.layout-tv .b3-dp-item { min-height: 5rem; }
