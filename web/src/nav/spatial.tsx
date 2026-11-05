@@ -169,29 +169,36 @@ export function nextFocusKey(cur: string, dir: Dir, commit = false): string | nu
 // A held key repeats every 30-40 ms; a Fire Stick needs far longer than that to follow a move (focus ring, row reveal, newly mounted
 // cards). Moves worked out from a screen that had not caught up skipped rows or ran to the end of the page. Now a move is made, then
 // nothing else is until its frame has been painted (two rAFs) and a minimum gap has passed; a repeat that arrives meanwhile is dropped,
-// the last distinct press waits its turn. The gap grows with the measured frame time, so a slow device is never fed faster than it paints.
+// distinct presses wait their turn (at most four). The gap grows with the measured frame time, so a slow device is never fed faster than it paints.
 let busy = false;
-let pending: KeyboardEvent | null = null;
+/** distinct presses (not auto-repeats) that arrived while a move was being painted: kept in order, at most four, the rest are dropped */
+const pending: KeyboardEvent[] = [];
 let frameMs = 16;
 const GAP_REPEAT = 70;
 
-function release(): void {
+let lockToken = 0;
+function release(token: number): void {
+  if (token !== lockToken || !busy) return; // already released by the other path (frame or watchdog)
   busy = false;
-  const p = pending;
-  pending = null;
+  // a press that has waited longer than half a second is stale (the person has moved on): it is not replayed late
+  let p = pending.shift();
+  while (p && performance.now() - p.timeStamp > 500) p = pending.shift();
   if (p) onArrowKey(p);
 }
 function lock(t0: number): void {
   busy = true;
+  const token = ++lockToken;
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
       const now = performance.now();
       frameMs = frameMs * 0.7 + Math.min(100, now - t0) * 0.15;
       const wait = Math.max(0, Math.min(GAP_REPEAT, frameMs * 2.5) - (now - t0));
-      if (wait > 4) setTimeout(release, wait);
-      else release();
+      if (wait > 4) setTimeout(() => release(token), wait);
+      else release(token);
     }),
   );
+  // a browser that holds back animation frames (a hidden tab, some TV engines, a starved page) must never leave the remote dead
+  setTimeout(() => release(token), 220);
 }
 
 /** html.nav-hold while a direction key is in use: decorative transitions and previews wait (tv.css, Hero, Preview), resumed 250 ms after the last key */
@@ -217,13 +224,16 @@ function onArrowKey(e: KeyboardEvent): void {
   e.stopPropagation();
   if (e.repeat) noteHold();
   if (busy) {
-    // a repeat is simply dropped (the next one will find the screen caught up); a distinct press is kept, the newest only
-    if (!e.repeat) pending = e;
+    // a repeat is simply dropped (the next one will find the screen caught up); a distinct press waits its turn (four at most)
+    if (!e.repeat && pending.length < 4) pending.push(e);
     return;
   }
   lastArrowAt = performance.now();
   const cur = getCurrentFocusKey();
-  if (!cur) return;
+  if (!cur) {
+    pending.length = 0;
+    return;
+  }
   // the focused control's own handler first: false = it dealt with the key (a slider, a seek bar, a custom jump)
   const own = arrowFns.get(cur);
   if (own) {
@@ -265,6 +275,14 @@ function onArrowKey(e: KeyboardEvent): void {
     runX = null;
   }
   lastMove = { from: cur, to, dir };
+  // a row that has nothing under the run's column (a lone list on the right, a shorter rail) takes the column over: the run continues from where it landed
+  if (vert(dir) && runX !== null) {
+    const te = elementOf(to);
+    if (te) {
+      const tr = layoutRect(te);
+      if (runX < tr.left - tr.width * 0.5 || runX > tr.left + tr.width * 1.5) runX = tr.left + tr.width / 2;
+    }
+  }
   lock(lastArrowAt);
   engineSetFocus(to, { event: e } as never);
 }
@@ -300,7 +318,7 @@ function layoutRect(node: HTMLElement) {
  * All of it goes through nav/scrollAnim.ts: one rAF ease-out that a held key retargets in place. Reads first, writes after. */
 const gutters = new WeakMap<HTMLElement, number>();
 
-function revealFocused(el: HTMLElement | null): void {
+function revealFocused(el: HTMLElement | null, byArrow = false): void {
   if (!el) return;
   const track = el.closest('.row-track') as HTMLElement | null;
   const sheet = el.closest('.modal') as HTMLElement | null;
@@ -330,12 +348,13 @@ function revealFocused(el: HTMLElement | null): void {
     else {
       const vh = window.innerHeight;
       const line = vh * 0.3;
-      if (anchor.hasAttribute('data-row') && rect.height < vh * 0.62) {
+      if (byArrow && anchor.hasAttribute('data-row') && rect.height < vh * 0.62) {
         // a shelf row: its top rests on the line; within a few px of it nothing moves
         if (Math.abs(rect.top - line) > 6) pageTop = cur + rect.top - line;
-      } else if (rect.top < vh * 0.14 || rect.bottom > vh * 0.9) {
-        // anything else (a settings line, a form field, a tall block): the least scroll that brings it back inside the comfortable band
-        pageTop = rect.top < vh * 0.14 ? cur + rect.top - vh * 0.24 : cur + rect.bottom - vh * 0.78;
+      } else if (byArrow ? rect.top < vh * 0.14 || rect.bottom > vh * 0.9 : rect.top < vh * 0.12 || rect.bottom > vh * 0.92) {
+        // anything else (a settings line, a form field, a tall block; or a focus that did not come from an arrow, such as a position restore,
+        // which must keep the page where it put it unless the focus is off screen): the least scroll that brings it back inside the band
+        pageTop = byArrow ? (rect.top < vh * 0.14 ? cur + rect.top - vh * 0.24 : cur + rect.bottom - vh * 0.78) : cur + rect.top - vh * 0.3;
       }
     }
   }
@@ -411,7 +430,7 @@ export function Focusable({ as = 'button', focusKey, className = '', style, chil
       if (currentKey !== realKey) {
         currentKey = realKey;
       }
-      revealFocused(ref.current as HTMLElement);
+      revealFocused(ref.current as HTMLElement, !!lastMove && lastMove.to === realKey);
       noteFocus(realKey, ref.current as HTMLElement);
       focusKick(ref.current as HTMLElement);
       focusDomAfterPaint(ref.current as HTMLElement);

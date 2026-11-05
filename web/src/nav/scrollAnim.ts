@@ -5,7 +5,7 @@
 // Writes are plain scrollLeft / scrollTop / scrollTo(x, y): no layout read happens inside the loop apart from the scroller's own offset.
 
 type Scroller = Window | HTMLElement;
-interface Job { el: Scroller; axis: 'x' | 'y'; pos: number; to: number }
+interface Job { el: Scroller; axis: 'x' | 'y'; pos: number; to: number; /** what the scroller read after our last write */ seen: number }
 
 const jobs: Job[] = [];
 let raf = 0;
@@ -27,11 +27,16 @@ function instant(): boolean {
 
 function frame(now: number): void {
   raf = 0;
-  const dt = Math.min(64, Math.max(1, now - last));
+  const dt = Math.min(100, Math.max(1, now - last));
   last = now;
   const k = 1 - Math.exp(-dt / TAU);
   for (let i = jobs.length - 1; i >= 0; i--) {
     const j = jobs[i];
+    // someone else moved it since our last write (a position restore, a finger, a jump): that wins, this animation stops
+    if (Math.abs(read(j) - j.seen) > 2) {
+      jobs.splice(i, 1);
+      continue;
+    }
     const left = j.to - j.pos;
     if (Math.abs(left) < 0.6) {
       write(j, j.to);
@@ -40,6 +45,7 @@ function frame(now: number): void {
     }
     j.pos += left * k;
     write(j, Math.round(j.pos * 2) / 2);
+    j.seen = read(j);
   }
   if (jobs.length) raf = requestAnimationFrame(frame);
 }
@@ -52,7 +58,7 @@ export function scrollTo(el: Scroller, axis: 'x' | 'y', want: number): void {
   const cur = jobs.find((j) => j.el === el && j.axis === axis);
   if (instant()) {
     if (cur) jobs.splice(jobs.indexOf(cur), 1);
-    write({ el, axis, pos: 0, to }, to);
+    write({ el, axis, pos: 0, to, seen: 0 }, to);
     return;
   }
   if ((window as unknown as { __scrollMode?: string }).__scrollMode === 'native') {
@@ -60,7 +66,10 @@ export function scrollTo(el: Scroller, axis: 'x' | 'y', want: number): void {
     return;
   }
   if (cur) cur.to = to;
-  else jobs.push({ el, axis, pos: read({ el, axis, pos: 0, to }), to });
+  else {
+    const pos = read({ el, axis, pos: 0, to, seen: 0 });
+    jobs.push({ el, axis, pos, to, seen: pos });
+  }
   if (!raf) {
     last = performance.now();
     raf = requestAnimationFrame(frame);

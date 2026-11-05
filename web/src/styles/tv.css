@@ -132,3 +132,20 @@ html.nav-hold .pb-layer,
 html.nav-hold .amb,
 html.nav-hold .page-backdrop,
 html.nav-hold .tabbar-wrap { transition: none !important; }
+
+/* Batch 7: the low-power path promotes only the focused card's artwork (the lift wrapper above carries the layer; the artwork itself must not
+   be a second one per card: a Home page had 160 will-change: transform artworks). */
+html.layout-tv .card-art,
+html.glass-lite .card-art { will-change: auto; }
+html.layout-tv .fx.is-focused .card-art,
+html.glass-lite .fx.is-focused .card-art { will-change: transform; }
+
+/* Batch 7: backdrop-filter is a render surface plus a blur of whatever is behind it, redone whenever anything under it moves; the Settings page
+   alone had 38 of them (each setting row), the guide's channel stars 12, the sports day strip 6. On the low-power path the page content keeps
+   its translucent fill and loses only the blur (the player and sheets, outside #main, keep theirs). */
+html.glass-lite #main *,
+html.glass-lite #main *::before,
+html.glass-lite #main *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+
+/* a scroll that is being animated by a key (nav/scrollAnim.ts) must not also be re-anchored by the engine when a row above it is built */
+html.layout-tv, html.layout-tv #main { overflow-anchor: none; }
