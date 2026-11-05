@@ -8,7 +8,7 @@
 import type { BaseItemDto } from './jellyfin';
 import { resumeStart } from '../../shared/resume';
 import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/index.js';
-import { acceptReport, episodeKey, episodeKeys, keepEntries, movieKey, needsWriteBack, parseKey, resumable, titleKeyOf, userDataFor, type LedgerEvent, type LedgerRow } from '../../shared/ledger';
+import { acceptReport, episodeKey, episodeKeys, keepEntries, movieKey, needsWriteBack, parseKey, resumable, rowActivity, showPlace, titleKeyOf, userDataFor, type LedgerEvent, type LedgerRow, type ShowPlace } from '../../shared/ledger';
 import type { JellyfinAdapter } from './jellyfin';
 import type { ProgressLedger } from './state';
 import type { IndexedItem } from './tmdbindex';
@@ -37,7 +37,18 @@ const ticks = (sec: number) => Math.round(sec * 10_000_000);
 const secs = (t?: number | null) => (t ? t / 10_000_000 : 0);
 const num = (v: unknown) => Number(v ?? 0) || undefined;
 
+/**
+ * How long a play stays in the Recently played row: RECENT_PLAYED_DAYS (default 30). An entry whose last play is older drops out of the
+ * row (and a title not played again never comes back until it is). Only the row expires: watched marks, resume points and Up Next stay.
+ */
+export function recentDaysFromEnv(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.RECENT_PLAYED_DAYS);
+  return env.RECENT_PLAYED_DAYS !== undefined && env.RECENT_PLAYED_DAYS !== '' && Number.isFinite(n) && n >= 1 && n <= 3650 ? n : 30;
+}
+
 export class ProgressService {
+  /** the Recently played window, days (tests and the admin page read it) */
+  recentDays = recentDaysFromEnv();
   private active = new Map<string, ActivePlay>();
   private imported = new Map<string, number>();
   /** write-backs done (for tests and the admin page) */
@@ -242,23 +253,73 @@ export class ProgressService {
     return this.ledger.list(profile, { since: this.now() - sinceDays * 86_400_000, limit: 300 }).filter((r) => resumable(r));
   }
 
-  /** every title the profile started or finished lately (any percentage), newest first; hidden-from-Continue rows still count */
-  recentRows(profile: string, limit = 20, sinceDays = 90): LedgerRow[] {
-    return this.ledger.list(profile, { since: this.now() - sinceDays * 86_400_000, limit: 300 }).filter((r) => r.positionSec > 0 || r.played).slice(0, limit * 3);
+  /**
+   * Every title the profile started or finished within the Recently played window (RECENT_PLAYED_DAYS), newest play first, ONE row per
+   * show / film (the latest thing played of it: dedupe happens before the limit, so one binge cannot push every other show out).
+   * Hidden-from-Continue rows still count. Plays at or before the profile's "Clear Recently played" time are left out unless
+   * `honorClear` is false (the sequel / "started films" lookups, which are not the row). Nothing here deletes anything.
+   */
+  recentRows(profile: string, o: { limit?: number; sinceDays?: number; honorClear?: boolean } = {}): LedgerRow[] {
+    const since = this.now() - (o.sinceDays ?? this.recentDays) * 86_400_000;
+    const cut = o.honorClear === false ? 0 : this.ledger.recentClearedAt(profile);
+    const seen = new Set<string>();
+    const out: LedgerRow[] = [];
+    for (const r of this.ledger.list(profile, { since, limit: 2000 })) {
+      if (!(r.positionSec > 0 || r.played) || rowActivity(r) <= cut) continue;
+      const tk = titleKeyOf(r.key);
+      if (seen.has(tk)) continue;
+      seen.add(tk);
+      out.push(r);
+      if (out.length >= (o.limit ?? 20)) break;
+    }
+    return out;
   }
 
-  /** series where the profile finished an episode and has nothing in progress: the episode after it */
-  nextUpRows(profile: string, sinceDays = 120): { last: LedgerRow; season: number; episode: number }[] {
-    const rows = this.ledger.list(profile, { since: this.now() - sinceDays * 86_400_000, limit: 1000 }).filter((r) => r.kind === 'episode');
+  /** "Clear Recently played" for one profile: the row starts empty; the ledger (watched, resume, Up Next) is not touched */
+  clearRecent(profile: string): void {
+    this.ledger.clearRecent(profile, this.now());
+  }
+
+  /** TMDB ids of every film this profile has started or finished, any time in `sinceDays` (not subject to the row's expiry or clear) */
+  startedMovies(profile: string, sinceDays = 400): Set<number> {
+    return new Set(this.ledger.list(profile, { since: this.now() - sinceDays * 86_400_000, limit: 5000 }).filter((r) => r.kind === 'movie' && r.tmdb && (r.positionSec > 0 || r.played)).map((r) => r.tmdb!));
+  }
+
+  /**
+   * Where the profile is in each series, from the most recently played episode of each (shared/ledger.ts showPlace), newest play first.
+   * `resume`: that episode is part-way; `again`: just started; `next`: finished, the episode after it is the candidate.
+   */
+  showPlaces(profile: string, sinceDays = 120): ShowPlace[] {
+    const rows = this.ledger.list(profile, { since: this.now() - sinceDays * 86_400_000, limit: 5000 }).filter((r) => r.kind === 'episode');
     const bySeries = new Map<string, LedgerRow[]>();
     for (const r of rows) bySeries.set(titleKeyOf(r.key), [...(bySeries.get(titleKeyOf(r.key)) ?? []), r]);
-    const out: { last: LedgerRow; season: number; episode: number }[] = [];
+    const out: ShowPlace[] = [];
     for (const rs of bySeries.values()) {
-      if (rs.some((r) => resumable(r))) continue;
-      // the MOST RECENTLY played episode, then the one after it (not the highest number ever played: finishing E12 after E13 was played earlier must queue E13, not a non-existent E14)
-      const played = rs.filter((r) => r.played && r.season !== undefined && r.episode !== undefined).sort((a, b) => (b.playedAt ?? b.updatedAt) - (a.playedAt ?? a.updatedAt) || b.season! - a.season! || b.episode! - a.episode!);
-      if (!played.length || played[0].hidden) continue;
-      out.push({ last: played[0], season: played[0].season!, episode: played[0].episode! + 1 });
+      const p = showPlace(rs);
+      if (p) out.push(p);
+    }
+    return out.sort((a, b) => b.at - a.at);
+  }
+
+  /** identity keys (shared/upnext.ts titleKeys: TMDB id, plain name) of every series this profile has an episode row for: the ledger decides these, Jellyfin's Next Up only fills the rest */
+  knownShows(profile: string, sinceDays = 120): string[] {
+    const out = new Set<string>();
+    for (const r of this.ledger.list(profile, { since: this.now() - sinceDays * 86_400_000, limit: 5000 })) {
+      if (r.kind !== 'episode') continue;
+      const pk = parseKey(r.key);
+      if (r.tmdb || (pk?.db === 'tmdb' && pk.id)) out.add(`tmdb:show:${r.tmdb ?? pk!.id}`);
+      const name = (r.title ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+      if (name) out.add(`name:show:${name}`);
+    }
+    return [...out];
+  }
+
+  /** series whose most recent play was finished (or just started): the episode after it (or the same one, `again`); in-progress shows are not here */
+  nextUpRows(profile: string, sinceDays = 120): { last: LedgerRow; season: number; episode: number; at: number }[] {
+    const out: { last: LedgerRow; season: number; episode: number; at: number }[] = [];
+    for (const p of this.showPlaces(profile, sinceDays)) {
+      if (p.kind === 'next') out.push({ last: p.row, season: p.season, episode: p.episode, at: p.at });
+      else if (p.kind === 'again') out.push({ last: p.row, season: p.row.season!, episode: p.row.episode!, at: p.at });
     }
     return out;
   }

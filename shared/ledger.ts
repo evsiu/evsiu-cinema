@@ -164,6 +164,38 @@ export function resumable(r: LedgerRow, rules = LEDGER_RESUME): boolean {
   return p >= rules.minPct && p <= rules.maxPct;
 }
 
+/** when this row was last played (a position change or a finish), ms epoch */
+export const rowActivity = (r: Pick<LedgerRow, 'updatedAt' | 'playedAt'>): number => Math.max(r.updatedAt, r.playedAt ?? 0);
+
+/**
+ * Where a profile is in ONE series, decided from the MOST RECENTLY played episode only (never the highest number played or downloaded):
+ *   - that episode is part-way (5 %..90 %): `resume` it;
+ *   - it was only just started (< 5 %, nothing to resume): `again`, the same episode from the start;
+ *   - it is finished: `next`, the episode after it (the caller applies season rollover / finale / unaired, shared/next-episode.ts).
+ * A rewatch of an earlier episode is the most recent play, so it wins over a later episode watched yesterday. Ties (events with the same
+ * timestamp, e.g. a watched import without dates) go to the higher season / episode. A series the person removed from Continue (hidden)
+ * yields null, as does one with no played or started episode. Pure: `rows` are the episode rows of one series.
+ */
+export type ShowPlace =
+  | { kind: 'resume'; row: LedgerRow; at: number }
+  | { kind: 'again'; row: LedgerRow; at: number }
+  | { kind: 'next'; row: LedgerRow; season: number; episode: number; at: number };
+export function showPlace(rows: LedgerRow[], rules = LEDGER_RESUME): ShowPlace | null {
+  let last: LedgerRow | undefined;
+  for (const r of rows) {
+    if (r.kind !== 'episode' || r.season === undefined || r.episode === undefined || !(r.played || r.positionSec > 0)) continue;
+    if (!last) { last = r; continue; }
+    const d = rowActivity(r) - rowActivity(last);
+    if (d > 0 || (d === 0 && (r.season > last.season! || (r.season === last.season && r.episode > last.episode!)))) last = r;
+  }
+  if (!last || last.hidden) return null;
+  const at = rowActivity(last);
+  if (resumable(last, rules)) return { kind: 'resume', row: last, at };
+  const pct = last.durationSec ? last.positionSec / last.durationSec : 0;
+  if (last.positionSec > 0 && pct <= rules.maxPct) return { kind: 'again', row: last, at };
+  return { kind: 'next', row: last, season: last.season!, episode: last.episode! + 1, at };
+}
+
 /** "Resume S2 · E4 · 31 min left · On demand" */
 export function resumeCaption(r: Pick<LedgerRow, 'season' | 'episode' | 'positionSec' | 'durationSec'>, onNas: boolean): string {
   const parts = ['Resume'];

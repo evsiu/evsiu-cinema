@@ -338,6 +338,18 @@ export class ProgressLedger {
     return (this.db.prepare('SELECT * FROM progress WHERE profile = ? AND updated_at >= ? ORDER BY MAX(updated_at, COALESCE(played_at, 0)) DESC LIMIT ?').all(profile, o.since ?? 0, o.limit ?? 10_000) as Rec[]).map(rowFrom);
   }
 
+  /**
+   * "Clear Recently played": a per-profile cut-off time. Plays up to it no longer show in that row; nothing is deleted (watched marks,
+   * resume points and Up Next are untouched). Kept in kv_cache (ns 'recent-cleared'), so it survives a restart.
+   */
+  recentClearedAt(profile: string): number {
+    const r = this.db.prepare("SELECT value FROM kv_cache WHERE ns = 'recent-cleared' AND key = ?").get(profile) as Rec | undefined;
+    return r ? Number(r.value) || 0 : 0;
+  }
+  clearRecent(profile: string, at = Date.now()): void {
+    this.db.prepare("INSERT INTO kv_cache (ns, key, value, at) VALUES ('recent-cleared', ?, ?, ?) ON CONFLICT(ns, key) DO UPDATE SET value = excluded.value, at = excluded.at").run(profile, String(at), at);
+  }
+
   /** every profile's row for a key (write-back when the item reappears) */
   byKey(key: string): LedgerRow[] {
     return (this.db.prepare('SELECT * FROM progress WHERE key = ?').all(key) as Rec[]).map(rowFrom);

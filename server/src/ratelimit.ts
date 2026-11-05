@@ -19,6 +19,8 @@ const RATE_CLASSES = {
   totp: { perMinute: 5, burst: 5 },
   /** "Clean up now" (the ephemeral library janitor), per admin profile */
   janitor: { perMinute: 2, burst: 3 },
+  /** the full clear's read-only preview (it reads Radarr / Sonarr), per admin profile; the confirmed delete uses 'janitor' */
+  clearpreview: { perMinute: 10, burst: 10 },
   /** stream start (play), per profile */
   play: { perMinute: 30, burst: 15 },
 } satisfies Record<string, BucketSpec>;

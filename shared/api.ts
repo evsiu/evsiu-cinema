@@ -115,6 +115,10 @@ export const API = {
   adminJanitorRun: '/api/admin/janitor/run',
   /** remove one title from the NAS now: body { titleId } */
   adminJanitorRemove: '/api/admin/janitor/remove',
+  /** "Clear all downloaded media" (admin, two-step): body { dryRun?, confirm?, includeWatching? } -> ClearMediaView (a dry run returns the counts and a confirm token) */
+  adminClearMedia: '/api/admin/clear-media',
+  /** "Clear Recently played" for the signed-in profile (the row only: watched, resume and Up Next are untouched) */
+  recentClear: '/api/recent/clear',
   /** break-detector audit trail (server/src/breakroutes.ts): spans with their pictures, labels, per-feed switch */
   adminBreaks: '/api/admin/breaks',
   adminBreaksSummary: '/api/admin/breaks/summary',
@@ -210,7 +214,10 @@ export interface FaultBody {
 
 export interface PrepareCancelBody {
   titleId: string;
+  /** one episode; leave out (a film, or a show / season) to cancel everything this request created */
   episodeId?: string;
+  /** a show: only this season (default: every season) */
+  season?: number;
   lane?: 'now' | 'best';
 }
 export interface PrepareCancelResult {
@@ -220,6 +227,14 @@ export interface PrepareCancelResult {
   queueRemoved: number;
   fileDeleted: boolean;
   unmonitored: boolean;
+  /** a show / season: how many episodes were stopped, how many imported files were removed, how many episodes already in the library were left alone */
+  episodes?: number;
+  filesDeleted?: number;
+  keptInLibrary?: number;
+  /** searches that were still running and were stopped */
+  searchesStopped?: number;
+  /** Seerr requests of this profile that were withdrawn */
+  requestsWithdrawn?: number;
 }
 
 export interface ReportBody {

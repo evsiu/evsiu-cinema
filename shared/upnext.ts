@@ -19,6 +19,14 @@ export const titleKeys = (t: TitleSummary): string[] => {
   return [`id:${t.id}`, ...(t.tmdbId ? [`tmdb:${t.kind}:${t.tmdbId}`] : []), ...(name ? [`name:${t.kind}:${name}`] : [])];
 };
 
+/**
+ * Jellyfin's own Next Up (it can name another episode, e.g. after the highest one played or downloaded) only fills in shows the ledger has never
+ * seen: for a show the ledger knows (`known` = identity keys from ProgressService.knownShows) the ledger's most-recent-play decision is the only one.
+ */
+export function withoutKnownShows<T extends { title: TitleSummary }>(items: T[], known: Set<string>): T[] {
+  return items.filter((n) => !titleKeys(n.title).some((k) => known.has(k)));
+}
+
 export function upNextRow(i: UpNextInput): Row | null {
   const out: RowItem[] = [];
   const seen = new Set<string>();
@@ -37,14 +45,21 @@ export function upNextRow(i: UpNextInput): Row | null {
     for (const k of keys) { seen.add(k); at.set(k, it); }
     out.push(it);
   };
-  for (const e of [...i.inProgress].filter((x) => playCta({ progress: x.progress }).kind === 'resume' /* the ledger already applied its own length rule: a short item it holds is listed */).sort((a, b) => b.lastPlayed.localeCompare(a.lastPlayed)))
-    // audit fix: in-progress items can be removed ("Remove from Up Next" had no way in on a live install)
-    push({ title: { ...e.title, user: { ...e.title.user, progress: e.progress } }, episode: e.episode, caption: e.episode ? `Resume S${e.episode.season} · E${e.episode.number}` : 'Resume', removable: true });
-  // a new episode (aired in the last three weeks) after the one you finished: tagged "New" and listed first among the next ones
+  // ONE order for the shows you are watching: the show played most recently is leftmost, down to the least recent. What a show offers is
+  // decided before it gets here (progress.showPlaces: the most recently played episode, resumed if unfinished, else the one after it);
+  // when two sources name the same show (Jellyfin's resume / Next Up and the ledger), the one with the newer play wins the dedupe.
+  // A "New" episode keeps its tag but not a place at the front. Entries with no date (Jellyfin's Next Up for a show the ledger does not know)
+  // come after the dated ones, in the order they were given.
   const fresh = (n: (typeof i.nextEpisodes)[number]) => n.fresh || (!!n.episode.airDate && Date.now() - Date.parse(n.episode.airDate) < 21 * 86_400_000 && Date.parse(n.episode.airDate) <= Date.now());
-  // then the show you watched most recently first (Jellyfin's own Next Up is already in that order and carries no date: it keeps its place at the front)
-  const nexts = i.nextEpisodes.map((n, k) => ({ n, k })).sort((a, b) => Number(fresh(b.n)) - Number(fresh(a.n)) || (b.n.lastPlayed ?? '9999').localeCompare(a.n.lastPlayed ?? '9999') || a.k - b.k).map((x) => x.n);
-  for (const n of nexts) push({ title: n.title, episode: n.episode, caption: `${fresh(n) ? 'New' : 'Next'} · S${n.episode.season} · E${n.episode.number}` });
+  const watching: { k: number; at: string; make: () => RowItem }[] = [];
+  for (const e of i.inProgress)
+    // the ledger already applied its own length rule: a short item it holds is listed
+    if (playCta({ progress: e.progress }).kind === 'resume')
+      // audit fix: in-progress items can be removed ("Remove from Up Next" had no way in on a live install)
+      watching.push({ k: watching.length, at: e.lastPlayed, make: () => ({ title: { ...e.title, user: { ...e.title.user, progress: e.progress } }, episode: e.episode, caption: e.episode ? `Resume S${e.episode.season} · E${e.episode.number}` : 'Resume', removable: true }) });
+  for (const n of i.nextEpisodes) watching.push({ k: watching.length, at: n.lastPlayed ?? '', make: () => ({ title: n.title, episode: n.episode, caption: `${fresh(n) ? 'New' : 'Next'} · S${n.episode.season} · E${n.episode.number}` }) });
+  watching.sort((a, b) => (a.at && b.at ? Date.parse(b.at) - Date.parse(a.at) || 0 : a.at ? -1 : b.at ? 1 : 0) || a.k - b.k);
+  for (const w of watching) push(w.make());
   for (const m of i.nextMovies ?? []) push({ title: m.title, caption: `Next in ${m.collection}` });
   for (const t of i.readyRequests.filter((t) => t.availability.state === 'ready')) push({ title: t, caption: 'Just arrived' });
   for (const t of i.myList.filter((t) => t.availability.state === 'ready' || t.availability.state === 'partial')) push({ title: t, caption: 'From My List' });

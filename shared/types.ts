@@ -496,6 +496,34 @@ export interface JanitorRunView {
   actions: { title: string; action: string; reason: string; ok: boolean; dry: boolean }[];
 }
 
+/** POST /api/admin/clear-media: "Clear all downloaded media" (dry-run counts, then the confirmed run) */
+export interface ClearMediaView {
+  /** nothing was deleted (a preview, or a gate was closed) */
+  dryRun: boolean;
+  movies: number;
+  /** series that hold downloaded episodes (removed whole, files included) */
+  series: number;
+  /** downloaded episode files in those series */
+  episodeFiles: number;
+  totalBytes: number;
+  /** titles that would go (or went) */
+  items: { title: string; kind: 'movie' | 'series'; sizeBytes: number; files: number }[];
+  /** left alone, with the reason (outside the allowed folders, still downloading, someone is watching) */
+  skipped: { title: string; why: string }[];
+  /** the keys the real run needs: JANITOR=on and FULL_CLEAR_DELETE=on */
+  gates: { janitor: 'on' | 'dry' | 'off'; fullClearDelete: boolean; canDelete: boolean; missing: string[] };
+  /** a preview hands back a one-time token (10 minutes, bound to this exact list) that the confirmed run must send */
+  confirm?: string;
+  /** the confirmed run: what was removed */
+  done?: number;
+  freedBytes?: number;
+  errors?: string[];
+  /** nothing was removed because a safety check failed (Jellyfin's watch state couldn't be saved first, …) */
+  held?: string;
+  /** what is never touched, for the screen */
+  kept: string[];
+}
+
 /** GET /api/admin/janitor */
 export interface JanitorStatus {
   mode: 'on' | 'dry' | 'off';
@@ -1034,6 +1062,9 @@ export interface CinemaSource {
   janitor?(): Promise<JanitorStatus>;
   runJanitor?(): Promise<JanitorRunView>;
   /** remove one title (all copies, files included) from the NAS now */
+  clearAllMedia?(o: { dryRun?: boolean; confirm?: string; includeWatching?: boolean }): Promise<ClearMediaView>;
+  /** "Clear Recently played" for this profile: only the row; watched, resume and Up Next stay */
+  clearRecentlyPlayed?(): Promise<void>;
   removeFromNas?(titleId: string): Promise<{ title: string; removed: number; freedBytes: number; errors: string[] }>;
   /** break-detector audit trail (admin, live BFF only): spans with their pictures, good / false-positive labels, per-feed switch */
   breakSpans?(o?: { label?: 'unlabelled' | 'good' | 'fp'; limit?: number }): Promise<BreakSpanView[]>;
@@ -1104,7 +1135,7 @@ export interface CinemaSource {
 
   /** live: "Notify me when it's ready" (a BFF watch; in-app and Web Push) and its cancel (DELETE /api/notify/:id) */
   /** stop a pending fetch and keep nothing (Preparing screen "Cancel"); resolves with what was undone */
-  cancelPrepare?(title: TitleSummary, opts?: { lane?: Lane; episodeId?: string }): Promise<{ kept: boolean; fileDeleted: boolean }>;
+  cancelPrepare?(title: TitleSummary, opts?: { lane?: Lane; episodeId?: string; season?: number }): Promise<{ kept: boolean; fileDeleted: boolean; keptInLibrary?: number }>;
   notifyWhenReady?(title: TitleSummary, opts?: { lane?: Lane; season?: number; episodeId?: string }): Promise<'push' | 'in-app'>;
   cancelNotify?(titleId: string): Promise<void>;
 

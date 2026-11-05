@@ -456,8 +456,8 @@ export default function PlayerPage() {
             'cancelPrepare' in source
               ? async () => {
                   try {
-                    const r = await (source as unknown as { cancelPrepare: (t: TitleDetail, o: { lane?: Lane; episodeId?: string }) => Promise<{ kept: boolean; fileDeleted: boolean }> }).cancelPrepare(title, { lane, episodeId });
-                    toast(r.kept ? `${title.title} is already in your library, so it was kept` : 'Cancelled. Nothing was kept.', 'ok');
+                    const r = await (source as unknown as { cancelPrepare: (t: TitleDetail, o: { lane?: Lane; episodeId?: string }) => Promise<{ kept: boolean; fileDeleted: boolean; keptInLibrary?: number }> }).cancelPrepare(title, { lane, episodeId });
+                    toast(r.kept ? `${title.title} is already in your library, so it was kept` : r.keptInLibrary ? `Cancelled. The ${r.keptInLibrary} episode${r.keptInLibrary === 1 ? '' : 's'} already in your library stayed.` : 'Cancelled. Nothing was kept.', 'ok');
                     back();
                   } catch (e) {
                     toast(`Couldn’t cancel: ${(e as Error).message}`);

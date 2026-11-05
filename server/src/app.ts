@@ -724,6 +724,14 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     await catalog.clearContinue(session(req), req.params.id);
     return reply.code(204).send();
   });
+  // "Clear Recently played": this profile's row starts empty (a cut-off time); watched marks, resume points and Up Next are not touched
+  app.post(API.recentClear, async (req) => {
+    const s = session(req);
+    catalog.progress.clearRecent(s.userId);
+    catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'recent.clear', target: s.userId, ip: req.ip, ok: true });
+    catalog.touchHome(s.userId, true);
+    return { ok: true };
+  });
   app.post<{ Body: RequestBody }>(API.request, async (req) => {
     r8?.trackStart(req.body.titleId, req.body.lane === 'best' ? 'best' : 'now', req.body.episodeId);
     return catalog.request(session(req), req.body.titleId, req.body.seasons, req.body.lane, req.body.episodeId);
@@ -755,9 +763,9 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const b = req.body ?? ({} as PrepareCancelBody);
     if (typeof b.titleId !== 'string') throw new HttpError(400, 'Bad title id');
     const lane: Lane = b.lane === 'best' ? 'best' : 'now';
-    const r = await catalog.cancelPrepare(s, b.titleId, typeof b.episodeId === 'string' ? b.episodeId : undefined, lane);
+    const r = await catalog.cancelPrepare(s, b.titleId, typeof b.episodeId === 'string' ? b.episodeId : undefined, lane, { season: Number.isInteger(b.season) && (b.season as number) >= 0 ? b.season : undefined });
     r8?.trackForget(s.userId, b.titleId, lane, typeof b.episodeId === 'string' ? b.episodeId : undefined);
-    catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'prepare.cancel', target: `${b.titleId} ${b.episodeId ?? ''}`.trim(), ip: req.ip, ok: true });
+    catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'prepare.cancel', target: `${b.titleId} ${b.episodeId ?? ''}`.trim(), ip: req.ip, ok: true, detail: { lane, ...(typeof b.season === 'number' ? { season: b.season } : {}), queueRemoved: r.queueRemoved, filesDeleted: r.filesDeleted ?? (r.fileDeleted ? 1 : 0), kept: !!r.kept } });
     return r;
   });
   // resolve-ahead: search + verify, never a download (the per-profile rate limit lives in resolve-ahead.ts)

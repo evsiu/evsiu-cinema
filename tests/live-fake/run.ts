@@ -8,6 +8,8 @@ import { buildApp } from '../../server/src/app';
 import { loadConfig } from '../../server/src/config';
 import { fakeArrMovie, startFakeArrs, startFakes } from '../contract/fakes';
 
+// the full clear's second key (FULL_CLEAR_DELETE, off by default in production) is on here: this stack only talks to the fake Radarr / Sonarr
+process.env.FULL_CLEAR_DELETE ??= 'on';
 const root = new URL('../../', import.meta.url).pathname;
 const port = Number(process.env.LIVE_PORT ?? 4319);
 // the "remote" mount: the Play-now file lives here, so playback exercises server-side warming (real reads + rates)
