@@ -22,7 +22,7 @@ export interface SportsRouteDeps {
   open?: { handle: (kind: string, q: Record<string, string | undefined>) => Promise<unknown> };
 }
 
-const LG = /^[a-z0-9.-]{2,32}$/i;
+const LG = /^[a-z0-9.-]{1,32}$/i;
 const ID = /^\d{1,12}$/;
 const TID = /^[a-z0-9-]{1,12}$/i;
 

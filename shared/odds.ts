@@ -27,7 +27,7 @@ export interface GameOdds {
   /** true for a three-outcome sport whose feed lacked the draw price: only the raw implied chances are given, never a fair line */
   partial?: boolean;
   /** opening line to now, where the feed has both */
-  movement?: { spread?: { open: number; now: number }; total?: { open: number; now: number } };
+  movement?: { spread?: { open: number; now: number }; total?: { open: number; now: number }; /** American prices, both sides, at the open and now */ moneyline?: { open: { home: number; away: number }; now: { home: number; away: number } } };
 }
 
 /** a win-probability series for the HOME side, 0..1 per point (oldest first). `predictor` is the pre-game projection. */
