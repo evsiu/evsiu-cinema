@@ -6,6 +6,8 @@ import { join } from 'node:path';
 const dir = new URL('../dist/web/assets/', import.meta.url).pathname;
 const LIMITS = { // gz KB
   GamePage: 16, WeatherBackdrop: 12, leaguePage: 7, EventPage: 4, F1Page: 7, olympics: 5, PlayerPage: 7, TeamPage: 7, sportsHub: 11, sportsLive: 8,
+  // batch 4: lazy chunks, loaded only by the page that needs them (measured 3.0 / 3.3 / 3.7 / 1.4 / 2.7 / 2.5 KB gz, limits leave ~25 % headroom)
+  sportScore: 4, sportBasketball: 4.5, sportFootball: 5, playoffPicture: 2, teamExtras: 3.5, playerExtras: 3.5,
 };
 const kb = (n) => n / 1024;
 let bad = 0;

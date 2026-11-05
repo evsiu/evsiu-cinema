@@ -178,3 +178,15 @@ export interface EloTable {
   asOf?: string;
   ratings: { team: string; rating: number; rank: number }[];
 }
+
+export type ExtraQuery = { league: string; id?: string; season?: number };
+/** the batch 4 endpoints by route name (/api/sports/<kind>): what source.sx(kind, league, id?, season?) answers */
+export interface SportsExtra {
+  'player/career': PlayerCareer;
+  'player/splits': PlayerSplits;
+  'player/gamelog': PlayerGameLog;
+  'team/depth': TeamDepth;
+  'team/injuries': TeamInjuries;
+  'league/team-stats': LeagueTeamStats;
+  ratings: EloTable;
+}

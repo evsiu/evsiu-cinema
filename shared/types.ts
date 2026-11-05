@@ -616,7 +616,7 @@ export interface SearchPlace {
 export type SearchHit = { type: 'title'; title: TitleSummary } | { type: 'person'; person: Person } | { type: 'genre'; genre: Genre };
 
 import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, Standings, LeagueLeaders } from './sports';
-import type { EloTable, LeagueTeamStats, PlayerCareer, PlayerGameLog, PlayerSplits, TeamDepth, TeamInjuries } from './sports-data';
+import type { ExtraQuery, SportsExtra } from './sports-data';
 
 export interface SportsEvent {
   id: string;
@@ -989,14 +989,7 @@ export interface CinemaSource {
   getTeamPage(league: string, id: string): Promise<TeamPage>;
   getPlayerPage(league: string, id: string): Promise<PlayerPage>;
   /** batch 4: ESPN career-by-year, splits and a whole season's game log of one player; depth chart, injuries and the league's team statistics of a team. Each can fail (the page then simply leaves the panel out). */
-  getPlayerCareer(league: string, id: string): Promise<PlayerCareer>;
-  getPlayerSplits(league: string, id: string): Promise<PlayerSplits>;
-  getPlayerGameLog(league: string, id: string, season?: number): Promise<PlayerGameLog>;
-  getTeamDepth(league: string, id: string): Promise<TeamDepth>;
-  getTeamInjuries(league: string, id: string): Promise<TeamInjuries>;
-  getLeagueTeamStats(league: string): Promise<LeagueTeamStats>;
-  /** Elo ratings (an estimate, rank only for NBA / NFL) of a league; `shipped: false` when the study found no skill */
-  getSportsRatings(league: string): Promise<EloTable>;
+  sx<K extends keyof SportsExtra>(kind: K, q: ExtraQuery): Promise<SportsExtra[K]>;
   getF1Season(): Promise<F1Season>;
   /** your own ad videos (the server's ads folder); empty when there are none */
   getAds(): Promise<AdInfo[]>;

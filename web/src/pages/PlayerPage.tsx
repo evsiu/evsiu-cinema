@@ -16,6 +16,7 @@ import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { leagueById, type PlayerPage as PP } from '../../../shared/sports';
 import { initialsOf } from '../../../shared/sports-ui';
 import { Badge } from './sportsHub';
+import { Later, PlayerCareer, PlayerLog, PlayerSplitsReal } from '../components/b4Lazy';
 import '../styles/sports.css';
 import '../styles/sports2.css';
 import '../styles/athlete.css';
@@ -26,7 +27,7 @@ import LiveDock from '../components/LiveDock';
 export const playerPath = (league: string, id: string) => `/sports/player/${encodeURIComponent(league)}/${encodeURIComponent(id)}`;
 export { CountUp };
 
-type Tab = 'overview' | 'log' | 'splits' | 'league' | 'bio';
+type Tab = 'overview' | 'log' | 'career' | 'splits' | 'league' | 'bio';
 const fmtDate = (iso: string) => (iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '');
 const jerseyNo = (j?: string) => (j ?? '').replace(/[^0-9A-Za-z]/g, '').slice(0, 3);
 
@@ -195,6 +196,11 @@ export function PlayerPage() {
   const nav = useNavigate();
   const league = leagueById(lid);
   const { data, error, reload } = useData(() => source.getPlayerPage(lid, id), [lid, id, profile?.id], `player:${lid}:${id}`);
+  const richL = league?.sport === 'football' || league?.sport === 'basketball';
+  const careerQ = useData(() => (richL ? source.sx('player/career', { league: lid, id }) : Promise.resolve(undefined)), [lid, id, richL], `career:${lid}:${id}`);
+  const splitsQ = useData(() => (richL ? source.sx('player/splits', { league: lid, id }) : Promise.resolve(undefined)), [lid, id, richL], `splits:${lid}:${id}`);
+  const hasCareer = !!careerQ.data?.tables.some((t) => t.rows.length);
+  const hasRealSplits = !!splitsQ.data?.groups.some((g) => g.rows.length);
   const top = useRef<HTMLDivElement>(null);
   const [tab, setTab] = usePageStateOf<Tab>('tab', 'overview', true);
   useInitialFocus(data ? 'PP-back' : null, [!!data]);
@@ -212,10 +218,25 @@ export function PlayerPage() {
   const hasSplits = !!data.table || (!!data.gamelog && data.gamelog.games.length >= 4);
   const tabs: [Tab, string][] = [['overview', 'Overview']];
   if (data.gamelog) tabs.push(['log', 'Game log']);
-  if (hasSplits) tabs.push(['splits', 'Splits']);
+  if (hasCareer) tabs.push(['career', 'Career']);
+  if (hasSplits || hasRealSplits) tabs.push(['splits', 'Splits']);
   if (data.vsLeague) tabs.push(['league', 'vs League']);
   if (data.bio.length) tabs.push(['bio', 'Bio']);
   const cur: Tab = tabs.some(([k]) => k === tab) ? tab : 'overview';
+  const logPanel = data.gamelog ? (
+          <section className="gp-panel pp-span" data-testid="pp-gamelog">
+            <h3>Game log<span className="pp-h3r">last {data.gamelog.games.length} games</span></h3>
+            <FocusSection focusKey="PP-log" className="pp-table pp-log" style={{ ['--c' as string]: data.gamelog.columns.length }}>
+              <div className="pp-tr head"><span>Game</span>{data.gamelog.columns.map((c, k) => <b key={c + k} className={k === data.gamelog!.chart ? 'hot' : undefined}>{c}</b>)}</div>
+              {data.gamelog.games.map((g, i) => (
+                <Focusable key={g.id} as="div" className="pp-tr pp-lg" focusKey={`PP-log-${i}`} onEnter={() => openGame(g.id)} testId={`pp-game-${g.id}`} label={`${fmtDate(g.date)} ${g.home ? 'vs' : '@'} ${g.opp}`}>
+                  <span><i className={`pp-dot r-${g.result ?? 'x'}`} />{fmtDate(g.date)} {g.home ? 'vs' : '@'} {g.opp}{g.score ? <small>{g.result} {g.score}</small> : null}</span>
+                  {g.values.map((v, k) => <em key={k} className={k === data.gamelog!.chart ? 'hot' : undefined}>{v}</em>)}
+                </Focusable>
+              ))}
+            </FocusSection>
+          </section>
+  ) : null;
   const radar: RadarRow[] = data.vsLeague ? data.vsLeague.rows.slice(0, 8).map((r) => ({ label: r.label, pct: r.pct })) : [];
   const facts = data.bio.slice(0, 4);
   return (
@@ -309,21 +330,9 @@ export function PlayerPage() {
             )}
           </>
         )}
-        {cur === 'log' && data.gamelog && (
-          <section className="gp-panel pp-span" data-testid="pp-gamelog">
-            <h3>Game log<span className="pp-h3r">last {data.gamelog.games.length} games</span></h3>
-            <FocusSection focusKey="PP-log" className="pp-table pp-log" style={{ ['--c' as string]: data.gamelog.columns.length }}>
-              <div className="pp-tr head"><span>Game</span>{data.gamelog.columns.map((c, k) => <b key={c + k} className={k === data.gamelog!.chart ? 'hot' : undefined}>{c}</b>)}</div>
-              {data.gamelog.games.map((g, i) => (
-                <Focusable key={g.id} as="div" className="pp-tr pp-lg" focusKey={`PP-log-${i}`} onEnter={() => openGame(g.id)} testId={`pp-game-${g.id}`} label={`${fmtDate(g.date)} ${g.home ? 'vs' : '@'} ${g.opp}`}>
-                  <span><i className={`pp-dot r-${g.result ?? 'x'}`} />{fmtDate(g.date)} {g.home ? 'vs' : '@'} {g.opp}{g.score ? <small>{g.result} {g.score}</small> : null}</span>
-                  {g.values.map((v, k) => <em key={k} className={k === data.gamelog!.chart ? 'hot' : undefined}>{v}</em>)}
-                </Focusable>
-              ))}
-            </FocusSection>
-          </section>
-        )}
-        {cur === 'splits' && <SplitsTab p={data} />}
+        {cur === 'career' && <Later h={14}><PlayerCareer league={lid} id={id} /></Later>}
+        {cur === 'log' && data.gamelog && (richL ? <Later h={14}><PlayerLog league={lid} id={id} fallback={logPanel} /></Later> : logPanel)}
+        {cur === 'splits' && <>{hasRealSplits && <Later h={10}><PlayerSplitsReal league={lid} id={id} /></Later>}{(hasSplits) && <SplitsTab p={data} />}</>}
         {cur === 'league' && data.vsLeague && <div className="pp-span"><LeagueTab p={data} /></div>}
         {cur === 'bio' && (
           <>

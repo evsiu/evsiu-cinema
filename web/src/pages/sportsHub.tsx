@@ -21,6 +21,7 @@ import '../styles/sports4.css';
 import '../styles/sports-v2.css';
 import '../styles/sports-fit.css'; // the redesign layer: tokens, glass tiers, safe zone, score card B
 import { Roll } from '../components/Roll';
+import { Later, PlayoffPicture } from '../components/b4Lazy';
 
 export const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const addDays = (n: number) => {
@@ -237,6 +238,8 @@ export function StandingsView({ data, league, favs, toggle }: { data: Standings;
   const isFav = (r: StandingRow) => favs.has(teamKey(league.id, r.teamId) ?? '-');
   const def = useMemo(() => defaultGroup(data.groups, isFav), [data, favs]); // eslint-disable-line react-hooks/exhaustive-deps
   const [sel, setSel] = useState<number | null>(null);
+  const [view, setView] = useState<'table' | 'picture'>('table');
+  const seeded = (league.id === 'nfl' || league.id === 'nba') && data.groups.some((g) => g.rows.some((r) => r.seed !== undefined));
   const cur = sel !== null && sel < data.groups.length ? sel : def;
   if (!data.groups.length) return <p className="empty">No table for this league right now.</p>;
   const shown = cur < 0 ? data.groups : [data.groups[cur]!];
@@ -251,7 +254,14 @@ export function StandingsView({ data, league, favs, toggle }: { data: Standings;
   let n = 0;
   return (
     <div className="st-wrap" data-testid="standings">
-      {data.groups.length > 2 && (
+      {seeded && (
+        <FocusSection focusKey="ST-view" className="st-groups" row>
+          <Focusable className={`chip sm${view === 'table' ? ' on' : ''}`} selected={view === 'table'} onEnter={() => setView('table')} testId="st-pic-table">Table</Focusable>
+          <Focusable className={`chip sm${view === 'picture' ? ' on' : ''}`} selected={view === 'picture'} onEnter={() => setView('picture')} testId="st-pic-picture">Playoff picture</Focusable>
+        </FocusSection>
+      )}
+      {seeded && view === 'picture' && <Later h={24}><PlayoffPicture data={data} league={league} favs={favs} /></Later>}
+      {data.groups.length > 2 && view === 'table' && (
         <FocusSection focusKey="ST-groups" className="st-groups" row>
           {[-1, ...data.groups.map((_, k) => k)].map((k) => (
             <Focusable key={k} focusKey={`ST-g${k}`} className={`chip sm${cur === k ? ' on' : ''}`} selected={cur === k} onEnter={() => setSel(k)} testId={`st-group-${k}`}>
@@ -260,7 +270,7 @@ export function StandingsView({ data, league, favs, toggle }: { data: Standings;
           ))}
         </FocusSection>
       )}
-      <div className={`st-cols${shown.length > 1 ? ' multi' : data.columns.length <= 4 ? ' few' : ''}`} style={{ ['--tpl' as string]: tpl, ['--tplm' as string]: tplm }}>
+      {(!seeded || view === 'table') && <div className={`st-cols${shown.length > 1 ? ' multi' : data.columns.length <= 4 ? ' few' : ''}`} style={{ ['--tpl' as string]: tpl, ['--tplm' as string]: tplm }}>
         {shown.map((g) => {
           const fills = bk ? barFills(g.rows, bk) : undefined;
           const legend = noteLegend(g.rows);
@@ -322,7 +332,7 @@ export function StandingsView({ data, league, favs, toggle }: { data: Standings;
             </section>
           );
         })}
-      </div>
+      </div>}
       <p className="muted st-hint">{rankingKind(league) ? 'Select a player to open their page.' : `Select a team to open it${league.kind === 'match' ? '' : ' or follow it'}. Bars show each team against the others in its table.`}</p>
     </div>
   );
