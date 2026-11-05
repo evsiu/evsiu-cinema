@@ -108,10 +108,10 @@ html.kbd .brand-tile.is-focused::after,
   max-width: 82%;
 }
 .brand-lt-jost { font-family: var(--font-display); font-weight: 500; letter-spacing: 0.01em; }
-.brand-lt-plex { font-family: var(--font-ui); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
-.brand-lt-serif { font-family: 'Iowan Old Style', 'Palatino Linotype', Georgia, serif; font-weight: 600; letter-spacing: 0.02em; }
+.brand-lt-plex { font-family: var(--font-ui); font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; }
+.brand-lt-serif { font-family: 'Iowan Old Style', 'Palatino Linotype', Georgia, serif; font-weight: 500; letter-spacing: 0.02em; }
 .brand-lt-mono { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-weight: 400; letter-spacing: 0.14em; text-transform: uppercase; }
-.brand-lt-condensed { font-family: var(--font-display); font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
+.brand-lt-condensed { font-family: var(--font-display); font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; }
 :root[data-theme='day'] .brand-tile {
   color: #1d1f26;
   background:

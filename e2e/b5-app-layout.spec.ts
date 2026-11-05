@@ -3,8 +3,9 @@
 // 44px touch targets, icons centred in their buttons, boxed rating badges. Pictures: AUDIT_SHOTS=1. Narrow the run: AUDIT_VP=phone,tv1080 AUDIT_PAGE=search.
 import { expect, test } from '@playwright/test';
 import { APP_PAGES, auditApp, signIn, VPS } from './support/appLayout';
+import { measureType } from './support/sportsLayout';
 
-const GATED = new Set(['overflow-x', 'safe-zone-x', 'safe-zone-y', 'tap-target', 'text-floor', 'clipped-text', 'img', 'brand', 'icon-centre']);
+const GATED = new Set(['overflow-x', 'safe-zone-x', 'safe-zone-y', 'tap-target', 'text-floor', 'clipped-text', 'img', 'brand', 'icon-centre', 'heavy-type', 'collision']);
 const only = (process.env.AUDIT_VP ?? '').split(',').filter(Boolean);
 const onlyPage = (process.env.AUDIT_PAGE ?? '').split(',').filter(Boolean);
 
@@ -46,4 +47,27 @@ test('Home still shows the streaming-service shelf, the seasonal / holiday shelf
   await page.getByTestId('home').evaluate((e) => e.scrollIntoView());
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await expect(page.locator('[data-testid^="collection-lanes-"]').first()).toBeAttached({ timeout: 20_000 });
+});
+
+// the type / collision audit must itself catch what the user reported (heavy type, a label touching its value), or it gates nothing
+test('type audit: flags heavy text and touching pieces, passes the real thing', async ({ page }) => {
+  await signIn(page, VPS[2]);
+  await page.goto('/?mockSpeed=6');
+  await expect(page.getByTestId('home')).toBeVisible();
+  expect((await measureType(page)).filter((d) => d.kind === 'heavy-type')).toEqual([]);
+  await page.evaluate(() => {
+    const host = document.querySelector('.page') as HTMLElement;
+    const h = document.createElement('h2');
+    h.textContent = 'Heavy title';
+    h.setAttribute('style', 'font-weight:800;position:relative;z-index:99');
+    host.prepend(h);
+    const c = document.createElement('div');
+    c.className = 'setting';
+    c.setAttribute('style', 'position:relative;z-index:99;display:flex;justify-content:flex-start;width:300px;gap:0');
+    c.innerHTML = '<span class="setting-label" style="flex:none">Label text here</span><span class="setting-val" style="margin-left:-4px;flex:none">Value</span>';
+    host.prepend(c);
+  });
+  const d = await measureType(page);
+  expect(d.some((x) => x.kind === 'heavy-type' && /800/.test(x.detail))).toBe(true);
+  expect(d.some((x) => x.kind === 'collision' && /setting-label/.test(x.detail))).toBe(true);
 });

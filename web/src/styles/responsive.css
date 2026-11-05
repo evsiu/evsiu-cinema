@@ -53,7 +53,7 @@
   color: var(--ink);
   font: inherit;
   font-size: 1.1rem;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
@@ -74,7 +74,7 @@
   padding: 0 0.95rem 0 0.8rem;
   border-radius: 999px;
 }
-.vp-lang-label { font-size: 0.9rem; font-weight: 600; letter-spacing: 0.01em; }
+.vp-lang-label { font-size: 0.9rem; font-weight: 500; letter-spacing: 0.01em; }
 @media (max-width: 420px) { .vp-lang-label { display: none; } .vp-btn.vp-lang { padding: 0 0.7rem; } }
 .vp-more-row {
   display: grid;
@@ -127,7 +127,7 @@
 @keyframes prep-slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 @media (prefers-reduced-motion: reduce) { .prepare-bar.indeterminate > span { animation: none; width: 100%; opacity: 0.35; } }
 .prepare-numbers { display: flex; flex-wrap: wrap; gap: 0.3rem 1.1rem; align-items: baseline; font-size: 0.98rem; color: var(--ink2, #cfc9ba); font-variant-numeric: tabular-nums; }
-.prepare-numbers .prepare-pct { position: static; font-size: 1.5rem; font-weight: 600; color: #f5f1ea; }
+.prepare-numbers .prepare-pct { position: static; font-size: 1.5rem; font-weight: 500; color: #f5f1ea; }
 .prepare-elapsed { margin-left: auto; opacity: 0.8; }
 .prepare-msg { margin: 0; font-size: 1.05rem; }
 .prepare-steps { margin: 0.2rem 0 0.4rem; gap: 0.5rem; }

@@ -352,6 +352,57 @@ export async function measure(page: Page, vp: Vp, name: string): Promise<Measure
     }
     return { scrollW: de.scrollWidth, clientW: de.clientWidth, cls: (window as any).__cls ?? 0, clsSrc: (window as any).__clsSrc ?? [], minLeft: Math.round(minLeft), maxRight: Math.round(maxRight), radii: [...radii].sort((a, b) => +a - +b), defects, vw, vh, vpName };
   }, { tv: vp.tv, touch: vp.touch, scale: vp.scale, vpName: vp.name });
+  r.defects.push(...(await measureType(page)));
   if (r.cls > 0.1) r.defects.push({ kind: 'cls', where: 'page', detail: r.cls.toFixed(3) + ' ' + String(((r as any).clsSrc ?? []).join(' | ')) });
   return { page: name, vp: vp.name, scrollW: r.scrollW, clientW: r.clientW, cls: r.cls, minLeft: r.minLeft, maxRight: r.maxRight, radii: r.radii, defects: r.defects };
+}
+
+/**
+ * Type and collisions, shared by the sports and the app audits (batch 12: "fonts feel too thick", elements touching).
+ *   heavy-type  painted text heavier than 500 (the thin Apple TV look is Regular body + Medium headings; the Fire TV WebView has Roboto 400 / 500 / 700 only, so
+ *               600+ lands on 700 and, with font-synthesis on, a missing face is faked bold); html must also say font-synthesis: none
+ *   collision   two pieces of text / icons that touch or overlap although they are separate things: the part-watched wheel and the tile title, a setting's
+ *               label and its value, a standings team name and its figure, two of the six Preparing step labels
+ */
+export async function measureType(page: Page): Promise<Defect[]> {
+  return page.evaluate(() => {
+    const out: { kind: string; where: string; detail: string }[] = [];
+    const nm = (el: Element) => (el.getAttribute('data-testid') ? `[${el.getAttribute('data-testid')}]` : '') + '.' + (typeof el.className === 'string' ? el.className.split(/\s+/).filter(Boolean).slice(0, 3).join('.') : el.tagName);
+    const vis = (el: Element) => { const cs = getComputedStyle(el); const r = el.getBoundingClientRect(); return cs.visibility !== 'hidden' && cs.display !== 'none' && +cs.opacity > 0 && r.width > 0 && r.height > 0; };
+    const syn = (getComputedStyle(document.documentElement) as unknown as { fontSynthesis?: string }).fontSynthesis;
+    if (syn !== undefined && syn !== 'none') out.push({ kind: 'heavy-type', where: 'html', detail: `font-synthesis is "${syn}": a missing weight is faked bold` });
+    const heavy = new Map<string, string>();
+    document.querySelectorAll('body *').forEach((el) => {
+      if (el.closest('script,style,.sr-only,video,.poster-type') || !vis(el)) return;
+      let own = false;
+      el.childNodes.forEach((n) => { if (n.nodeType === 3 && (n.textContent ?? '').trim()) own = true; });
+      if (!own) return;
+      const fw = parseInt(getComputedStyle(el).fontWeight, 10);
+      if (fw > 500) { const k = nm(el); if (!heavy.has(k)) heavy.set(k, `${fw} "${(el.textContent ?? '').trim().slice(0, 18)}"`); }
+    });
+    if (heavy.size) out.push({ kind: 'heavy-type', where: 'text', detail: Array.from(heavy.entries()).slice(0, 10).map(([k, v]) => `${k} ${v}`).join(' | ') });
+    const textRect = (el: Element) => { const rg = document.createRange(); rg.selectNodeContents(el); const rs = Array.from(rg.getClientRects()).filter((q) => q.width > 0); if (!rs.length) return el.getBoundingClientRect(); let l = Infinity, t = Infinity, rt = -Infinity, b = -Infinity; rs.forEach((q) => { l = Math.min(l, q.left); t = Math.min(t, q.top); rt = Math.max(rt, q.right); b = Math.max(b, q.bottom); }); return { left: l, top: t, right: rt, bottom: b, width: rt - l, height: b - t } as DOMRect; };
+    // two boxes side by side on one line: the horizontal gap must be at least `min` (negative = they overlap); boxes stacked above each other are fine
+    const touch = (a: DOMRect, b: DOMRect, min: number) => { const vo = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top); if (vo < 4) return null; const gap = Math.max(b.left - a.right, a.left - b.right); return gap < min ? gap : null; };
+    const pairs: [string, string, string, number, boolean][] = [
+      ['.land-card', '.pw-chip', '.land-title, .land-logo', 0, false],
+      ['.setting', '.setting-label', '.setting-val', 8, true],
+      ['.lg-mini-row', 'span', 'em', 8, true],
+    ];
+    const seen = new Set<string>();
+    for (const [box, A, B, min, text] of pairs) document.querySelectorAll(box).forEach((bx) => {
+      const a = bx.querySelector(A), b = bx.querySelector(B);
+      if (!a || !b || !vis(a) || !vis(b) || !vis(bx)) return;
+      const r = bx.getBoundingClientRect();
+      if (r.right < 0 || r.left > innerWidth) return;
+      const g = touch(text ? textRect(a) : a.getBoundingClientRect(), text ? textRect(b) : b.getBoundingClientRect(), min);
+      const k = `${box}|${A}|${B}`;
+      if (g !== null && !seen.has(k)) { seen.add(k); out.push({ kind: 'collision', where: nm(bx), detail: `${A} and ${B} ${g < 0 ? 'overlap by ' + Math.round(-g) : 'are ' + Math.round(g) + 'px apart (min ' + min + ')'} in ${nm(bx)}` }); }
+    });
+    document.querySelectorAll('.prepare-steps').forEach((ol) => {
+      const ls = Array.from(ol.querySelectorAll('.step-label')).filter(vis).map(textRect);
+      for (let i = 1; i < ls.length; i++) { const g = touch(ls[i - 1], ls[i], 4); if (g !== null) { out.push({ kind: 'collision', where: nm(ol), detail: `step labels ${i} and ${i + 1} are ${Math.round(g)}px apart (min 4)` }); break; } }
+    });
+    return out;
+  });
 }
