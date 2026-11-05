@@ -1,5 +1,5 @@
 // Settings (code-split: not needed for first paint).
-import { perfLine } from '../app/perfmetrics';
+import { perfLine as launchPerfLine } from '../app/perfmetrics';
 import { LANGUAGES, ORIGINAL_AUDIO } from '../../../shared/title-prefs';
 import { Fragment, lazy, Suspense, useEffect, useState } from 'react';
 import { ATTRIBUTION } from '../../../shared/catalog/services';
@@ -339,7 +339,7 @@ export default function SettingsPage() {
         </p>
         <p data-testid="nav-diag">Navigation: {perfLine()} <Focusable className="chip" onEnter={perfReset} testId="nav-diag-reset" label="Reset the navigation measurement">reset</Focusable></p>
         <p data-testid="weather-diag">Weather backdrop: {weatherDiag()}</p>
-        <p data-testid="perf-diag">Launch speed (last page opened at launch): {perfLine()}</p>
+        <p data-testid="perf-diag">Launch speed (last page opened at launch): {launchPerfLine()}</p>
         <p>Build {__BUILD_TIME__}</p>
       </section>
     </div>
