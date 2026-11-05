@@ -213,7 +213,7 @@ html.layout-tv .bt-title { -webkit-line-clamp: 3; }
 /* ---- Live guide (approved punch list): the programme details are a strip under the guide, not an overlay on its last row; the NOW pill sits on the edge under the time ruler, not over the slot labels; channel names ellipsize before the star ---- */
 .guide2-detail,
 .live-page .guide2-detail { position: static; right: auto; bottom: auto; max-width: none; min-height: 5.6rem; margin: 0; border-radius: 0; background: rgba(255, 255, 255, 0.04); color: inherit; box-shadow: inset 0 1px 0 var(--line); -webkit-backdrop-filter: none; backdrop-filter: none; }
-@media (min-width: 761px) { .guide2 .guide2-scroll { height: calc(100vh - 21rem - 5.6rem); } }
+@media (min-width: 761px) { .guide2 .guide2-scroll { height: calc(100vh - 25.5rem - 5.6rem); } }
 .guide2-nowchip, .live-page .guide2-nowchip { top: auto; bottom: -0.55rem; margin: 0 0 0 -2.2rem; z-index: 3; }
 .guide2-ch .ch-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 2.2rem; }
 
