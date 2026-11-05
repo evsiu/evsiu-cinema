@@ -10,6 +10,8 @@ export const FBField = lazy(() => import('./sportFootball').then((m) => ({ defau
 export const FBDrives = lazy(() => import('./sportFootball').then((m) => ({ default: m.FBDrives })));
 export const FBLeaders = lazy(() => import('./sportFootball').then((m) => ({ default: m.FBLeaders })));
 export const FBScoring = lazy(() => import('./sportFootball').then((m) => ({ default: m.FBScoring })));
+export const MatchRail = lazy(() => import('./sportB5').then((m) => ({ default: m.MatchRail })));
+export const LineMovement = lazy(() => import('./sportB5').then((m) => ({ default: m.LineMovement })));
 export const PlayoffPicture = lazy(() => import('./playoffPicture'));
 export const DepthChart = lazy(() => import('./teamExtras').then((m) => ({ default: m.DepthChart })));
 export const InjuryList = lazy(() => import('./teamExtras').then((m) => ({ default: m.InjuryList })));

@@ -9,7 +9,7 @@ import vttEs from '../../assets/media/reel.es.vtt?url';
 import supEn from '../../assets/media/reel.en.sup?url';
 import assEn from '../../assets/media/reel.en.ass?url';
 import { allowedForProfile, applyFilters, isOnNas } from '../../../../shared/filters';
-import { mockLeagueTeamStats, mockPlayerCareer, mockPlayerGameLog, mockPlayerSplits, mockRatings, mockTeamDepth, mockTeamInjuries } from './sportsB4';
+import { mockCricket, mockLeagueTeamStats, mockPlayerCareer, mockPlayerGameLog, mockPlayerSplits, mockRatings, mockTeamDepth, mockTeamInjuries } from './sportsB4';
 import { mockF1Season, mockLeaders, mockPlayerPage, mockTeamPage, mockGameDetail, mockScoreboard, mockSportsNews, mockStandings } from './sportsHub';
 import type { AdInfo } from '../../../../shared/types';
 import type { ExtraQuery, SportsExtra } from '../../../../shared/sports-data';
@@ -651,7 +651,7 @@ export class MockSource implements CinemaSource {
   async sx<K extends keyof SportsExtra>(kind: K, { league, id = '', season }: ExtraQuery): Promise<SportsExtra[K]> {
     await this.lat(); this.noKidsSports();
     const r = kind === 'player/career' ? mockPlayerCareer(league, id) : kind === 'player/splits' ? mockPlayerSplits(league, id) : kind === 'player/gamelog' ? mockPlayerGameLog(league, id, season)
-      : kind === 'team/depth' ? mockTeamDepth(league, id) : kind === 'team/injuries' ? mockTeamInjuries(league, id) : kind === 'league/team-stats' ? mockLeagueTeamStats(league) : mockRatings(league);
+      : kind === 'open' ? mockCricket() : kind === 'team/depth' ? mockTeamDepth(league, id) : kind === 'team/injuries' ? mockTeamInjuries(league, id) : kind === 'league/team-stats' ? mockLeagueTeamStats(league) : mockRatings(league);
     return r as SportsExtra[K];
   }
   async getAds(): Promise<AdInfo[]> {

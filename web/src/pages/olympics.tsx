@@ -20,6 +20,7 @@ import '../styles/sports4.css';
 import '../styles/olympics.css';
 import '../styles/sports-v2.css';
 import '../styles/sports-fit.css';
+import '../styles/sports-b5.css';
 import LiveDock from '../components/LiveDock';
 
 const SUMMER = ['Athletics', 'Swimming', 'Gymnastics', 'Basketball', 'Football', 'Tennis', 'Cycling', 'Rowing', 'Boxing', 'Judo', 'Volleyball', 'Surfing', 'Skateboarding', 'Sailing', 'Fencing', 'Diving', 'Archery', 'Weightlifting', 'Rugby sevens', 'Flag football', 'Cricket', 'Lacrosse', 'Squash', 'Baseball & softball'];

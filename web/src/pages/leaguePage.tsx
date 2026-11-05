@@ -24,6 +24,7 @@ import '../styles/sports3.css';
 import '../styles/sports4.css';
 import '../styles/sports-v2.css';
 import '../styles/sports-fit.css';
+import '../styles/sports-b5.css';
 import { usePageState, usePageStateOf } from '../nav/restore';
 import LiveDock from '../components/LiveDock';
 

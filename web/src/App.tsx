@@ -75,6 +75,7 @@ const TeamPage = route(() => import('./pages/TeamPage'), 'TeamPage');
 const AthletePage = route(() => import('./pages/PlayerPage'), 'PlayerPage');
 const F1AnalyticsPage = route(() => import('./pages/F1Page'), 'F1Page');
 const LeaguePage = route(() => import('./pages/leaguePage'), 'LeaguePage');
+const CricketPage = route(() => import('./pages/CricketPage'), 'CricketPage');
 const OlympicsPage = route(() => import('./pages/olympics'), 'OlympicsPage');
 const EventPage = route(() => import('./pages/EventPage'), 'EventPage');
 // round 5: profiles / invites / settings sections and Live TV are their own chunks
@@ -215,6 +216,7 @@ function Shell() {
             <Route path="/sports" element={<SportsPage />} />
             <Route path="/sports/league/:id" element={<LeaguePage />} />
             <Route path="/sports/olympics" element={<OlympicsPage />} />
+            <Route path="/sports/cricket" element={<CricketPage />} />
             <Route path="/sports/event/:league/:id" element={<EventPage />} />
             <Route path="/sports/game/:league/:id" element={<GamePage />} />
             <Route path="/sports/team/:league/:id" element={<TeamPage />} />

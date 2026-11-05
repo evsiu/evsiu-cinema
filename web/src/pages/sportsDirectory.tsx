@@ -15,9 +15,9 @@ import '../styles/sports-b3.css';
 import { usePageStateOf } from '../nav/restore';
 
 /** the ledger's mark column is fixed-width: a long short name is abbreviated here (the row's label still carries the full name) */
-const ledgerMark = (short: string) => ({ NASCAR: 'NAS', IndyCar: 'INDY', Olympics: 'OLY' } as Record<string, string>)[short] ?? leagueMark(short).slice(0, 4);
+const ledgerMark = (short: string) => ({ NASCAR: 'NAS', IndyCar: 'INDY', Olympics: 'OLY', Cricket: 'CRK' } as Record<string, string>)[short] ?? leagueMark(short).slice(0, 4);
 
-const ORDER: SportGroup[] = ['Football', 'Basketball', 'Baseball', 'Hockey', 'Soccer', 'College', 'Racing', 'Combat', 'Golf & Tennis'];
+const ORDER: SportGroup[] = ['Football', 'Basketball', 'Baseball', 'Hockey', 'Soccer', 'College', 'Racing', 'Combat', 'Golf & Tennis', 'Rugby'];
 
 /** `around` is today's games across the big leagues (the hub fetches it once for the stage, the hero and this page) */
 export function LeagueDirectory({ around }: { around: AroundGame[] | undefined }) {
@@ -53,7 +53,7 @@ export function LeagueDirectory({ around }: { around: AroundGame[] | undefined }
         <b className="ld-short">{ledgerMark(l.short)}</b>
         <span className="ld-name">{l.name}{favLeagues.has(l.id) && <i className="ld-fav">Following</i>}</span>
         <span className="ld-livecol">{live[l.id] ? <i className="ld-live"><i className="sg-dot" />{live[l.id]} LIVE</i> : null}</span>
-        <span className="ld-next">{nx ? <><small>{nx.when}</small> <em>{nx.text}</em></> : <small className="ld-none">{l.id === 'olympics' ? 'Summer and Winter Games' : 'Open league'}</small>}</span>
+        <span className="ld-next">{nx ? <><small>{nx.when}</small> <em>{nx.text}</em></> : <small className="ld-none">{l.id === 'olympics' ? 'Summer and Winter Games' : l.id === 'cricket' ? 'Results, once a day' : 'Open league'}</small>}</span>
       </Focusable>
     );
   };
@@ -84,8 +84,11 @@ export function LeagueDirectory({ around }: { around: AroundGame[] | undefined }
         );
       })}
       {(only === 'all') && <FocusSection focusKey="LD-games" className="ld-group">
-        <h2 className="lg-h">The Games</h2>
-        <div className="ld-list">{tile({ id: 'olympics', short: 'Olympics', name: 'Summer & Winter Olympic Games' }, '/sports/olympics')}</div>
+        <h2 className="lg-h">The Games and more</h2>
+        <div className="ld-list">
+          {tile({ id: 'olympics', short: 'Olympics', name: 'Summer & Winter Olympic Games' }, '/sports/olympics')}
+          {tile({ id: 'cricket', short: 'Cricket', name: 'Cricket: recent matches' }, '/sports/cricket')}
+        </div>
       </FocusSection>}
     </div>
   );

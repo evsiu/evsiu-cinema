@@ -16,6 +16,7 @@ import { LiveStage } from './sportsStage';
 import { stageItems } from '../../../shared/sports-live';
 import { SportsWatch, useSportsWatch } from './sportsWatch';
 import { SportsHome } from './sportsHome';
+import '../styles/sports-b5.css';
 import { SportsTimeline } from '../components/SportsTimeline';
 import { multiviewIdFor } from '../../../shared/live/guide';
 import type { LiveChannel, RecordingsData } from '../../../shared/types';

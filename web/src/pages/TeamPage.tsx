@@ -22,6 +22,7 @@ import '../styles/sports.css';
 import '../styles/athlete.css';
 import { usePageState, usePageStateOf } from '../nav/restore';
 import '../styles/sports-fit.css';
+import '../styles/sports-b5.css';
 import LiveDock from '../components/LiveDock';
 
 type Mine = (g: SportGame) => SportSide | undefined;
@@ -74,7 +75,7 @@ export function rosterGroups(roster: RosterPlayer[], sport: string): { name: str
 function RosterCard({ p, i, onOpen }: { p: RosterPlayer; i: number; onOpen: () => void }) {
   const no = (p.jersey ?? '').replace(/[^0-9A-Za-z]/g, '').slice(0, 3);
   return (
-    <Focusable as="div" focusKey={`TPP-${p.id}`} className={`tm-card${isCutout(p.headshot) ? ' cut' : ''}`} style={{ ['--i' as string]: Math.min(i, 14) }} onEnter={onOpen} testId={`tp-player-${p.id}`} label={`${p.name} player page`}>
+    <Focusable as="div" focusKey={`TPP-${p.id}`} className={`tm-card${isCutout(p.headshot) ? ' cut' : ''}${p.headshot ? '' : ' nopic'}`} style={{ ['--i' as string]: Math.min(i, 14) }} onEnter={onOpen} testId={`tp-player-${p.id}`} label={`${p.name} player page`}>
       {no && <b className="tm-card-no" aria-hidden="true">{no}</b>}
       <Face src={p.headshot} name={p.name} height={190} className="tp-card-img" />
       {p.status && <em className="tm-card-st">{p.status.replace(/^Injured Reserve$/, 'IR')}</em>}

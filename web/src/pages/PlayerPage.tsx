@@ -22,6 +22,7 @@ import '../styles/sports2.css';
 import '../styles/athlete.css';
 import { usePageStateOf } from '../nav/restore';
 import '../styles/sports-fit.css';
+import '../styles/sports-b5.css';
 import LiveDock from '../components/LiveDock';
 
 export const playerPath = (league: string, id: string) => `/sports/player/${encodeURIComponent(league)}/${encodeURIComponent(id)}`;
