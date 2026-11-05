@@ -349,7 +349,7 @@ export class ReleaseTriage {
   }
 
   /** triage ONE candidate (cache first; concurrent callers share the work) */
-  triageOne(c: TriageCandidate, budgetConsumer: 'user' | 'resolve' | 'canary' = 'user'): Promise<TriageResult> {
+  triageOne(c: TriageCandidate, budgetConsumer: 'user' | 'resolve' | 'canary' | 'heal' = 'user'): Promise<TriageResult> {
     const hit = this.cache.get(c.sig);
     if (hit && hit.verdict !== 'unknown') {
       this.counters.cacheHits++;
@@ -363,7 +363,7 @@ export class ReleaseTriage {
     return p;
   }
 
-  private async run(c: TriageCandidate, consumer: 'user' | 'resolve' | 'canary'): Promise<TriageResult> {
+  private async run(c: TriageCandidate, consumer: 'user' | 'resolve' | 'canary' | 'heal'): Promise<TriageResult> {
     const t0 = this.now();
     const out = (verdict: TriageVerdict, reason: string, extra: Partial<TriageResult> = {}): TriageResult => {
       this.counters[verdict]++;
@@ -384,7 +384,7 @@ export class ReleaseTriage {
     }
   }
 
-  private async inner(c: TriageCandidate, consumer: 'user' | 'resolve' | 'canary', out: (v: TriageVerdict, r: string, x?: Partial<TriageResult>) => TriageResult): Promise<TriageResult> {
+  private async inner(c: TriageCandidate, consumer: 'user' | 'resolve' | 'canary' | 'heal', out: (v: TriageVerdict, r: string, x?: Partial<TriageResult>) => TriageResult): Promise<TriageResult> {
     if (!c.downloadUrl) return out('unknown', 'no NZB download URL on this candidate');
     if (!(await this.providerUp())) return out('unknown', 'usenet provider unreachable: not triaged');
     const b = this.d.budget ?? sharedIndexerBudget();

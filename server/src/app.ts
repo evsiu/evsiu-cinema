@@ -62,6 +62,7 @@ import { NntpArticleProber, probePolicyFromEnv } from './nntp-prober';
 import { ReleaseTriage, triageConfigFromEnv } from './release-triage';
 import { HedgedSearch, hedgeConfigFromEnv } from './hedged-search';
 import { ResolveAhead, resolveConfigFromEnv } from './resolve-ahead';
+import { Canary, arrCanaryOps, canaryConfigFromEnv } from './canary';
 import { SearchLadder, ladderConfigFromEnv } from './search-ladder';
 import { Verifier, verifyConfigFromEnv } from './verify';
 import { ProvenStore, provenConfigFromEnv } from './proven';
@@ -1027,6 +1028,27 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     {
       const resolver = new ResolveAhead(resolveConfigFromEnv(), { hedge: (app as unknown as { hedge?: HedgedSearch }).hedge, triage: cat.prefilter.triage, audit: cat.state.audit });
       cat.attachResolver(resolver);
+    }
+    // pipeline canary (canary.ts): CANARY=off by default; dry reports only; on needs CANARY_DELETE=on to remove what it added (its own tag + ledger)
+    {
+      const ccfg = canaryConfigFromEnv();
+      const canary = new Canary(ccfg, {
+        ops: ccfg.mode === 'off' ? undefined : arrCanaryOps({ sonarr: arrs.find((a) => a.name === 'sonarr')?.e, radarr: arrs.find((a) => a.name === 'radarr')?.e, cfg: ccfg, fetchImpl }),
+        store: { load: () => st.kvAll('canary').map((r) => r.key), save: (ids) => { for (const r of st.kvAll('canary')) if (!ids.includes(r.key)) st.db.prepare('DELETE FROM kv_cache WHERE ns = ? AND key = ?').run('canary', r.key); for (const id of ids) st.kvPut('canary', id, '1', Date.now()); } },
+        audit: st.audit,
+        busy: () => prepareGate().busy(),
+      });
+      cat.canary = canary;
+      if (canary.enabled && process.env.NODE_ENV !== 'test') {
+        let last = '';
+        const tick = setInterval(() => {
+          const n = new Date();
+          const day = n.toISOString().slice(0, 10);
+          if (n.getHours() === ccfg.hour && last !== day) { last = day; void canary.runAll().catch(() => undefined); }
+        }, 5 * 60_000);
+        tick.unref();
+        app.addHook('onClose', async () => clearInterval(tick));
+      }
     }
     const nntpProber = nntp
       ? new NntpArticleProber({ src: nntp, fetchImpl, prowlarr: process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY ? { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY } : undefined, policy: probePolicyFromEnv(), log: (msg, detail) => app.log.info(detail ?? {}, msg) })

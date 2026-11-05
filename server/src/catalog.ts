@@ -307,6 +307,8 @@ export class LiveCatalog {
   readonly releaseLedger: ReleaseLedger;
   /** phase 2 item 5: search + triage ahead of Play (resolve-ahead.ts), set by app.ts */
   resolver?: ResolveAhead;
+  /** pipeline canary (canary.ts), set by app.ts; CANARY=off by default */
+  canary?: import('./canary').Canary;
   attachResolver(r: ResolveAhead): void {
     this.resolver = r;
     this.prefilter.attach({ resolved: r });
