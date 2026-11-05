@@ -25,7 +25,7 @@ import {
   type BrowseResult, type HomeData, type LiveChannel, type PlaybackSession, type Person, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults,
   type ServicePage, type Settings, type SportsEvent, type Season, type TitleDetail, type TitleKind, type TitleSummary, type Lane, type QualityLane, type RemoteCommand, type RemoteDevice, type WatchTogether, type WarmInfo,
   type AdminProfile, type AuditEntry, type CreatedInvite, type Invite, type InvitePublic, type LedgerExportFile, type NewProfileInput, type ProfileLimits, type ProfilePatch, type ProtectedTitleView,
-  type JanitorRunView, type JanitorStatus,
+  type ClearMediaView, type JanitorRunView, type JanitorStatus,
   type RecordingsData, type RedeemInput, type SeriesTimer, type Timer, type TwoFactorSetup, type TwoFactorStatus, type LiveInfo,
 } from '../../../../shared/types';
 import { MockAdmin, CodedError } from './admin';
@@ -1498,6 +1498,40 @@ export class MockSource implements CinemaSource {
     this.admin.log(me, 'janitor.run', undefined, true, { done: out.done, freedBytes: out.freedBytes });
     this.janitorLast = out;
     return out;
+  }
+
+  /** the mock library's two-step "Clear all downloaded media": a preview with counts and a token, then the confirmed clear (demo and tests) */
+  private clearToken: string | null = null;
+  async clearAllMedia(o: { dryRun?: boolean; confirm?: string; includeWatching?: boolean }): Promise<ClearMediaView> {
+    await this.lat();
+    const me = this.admin.requireAdmin(this.adminActor);
+    const { plan, byTmdb } = this.janitorPlanNow();
+    const items = plan.onNas.map((x) => ({ title: x.title, kind: x.kind === 'movie' ? ('movie' as const) : ('series' as const), sizeBytes: x.sizeBytes, files: 1, tmdbId: x.tmdbId }));
+    const view = (extra: Partial<ClearMediaView> = {}): ClearMediaView => ({
+      dryRun: true, movies: items.filter((i) => i.kind === 'movie').length, series: items.filter((i) => i.kind === 'series').length, episodeFiles: items.filter((i) => i.kind === 'series').length,
+      totalBytes: items.reduce((n, i) => n + i.sizeBytes, 0), items: items.map(({ tmdbId: _t, ...i }) => i), skipped: [],
+      gates: { janitor: 'on', fullClearDelete: true, canDelete: true, missing: [] },
+      kept: ['Watched marks, resume points and Up Next (the progress ledger)', 'Recently played', 'Pictures and the art cache', 'Anything outside the NAS media folders (personal files)'], ...extra,
+    });
+    if (o.dryRun || !o.confirm) {
+      this.clearToken = `mock-${Date.now()}`;
+      this.admin.log(me, 'janitor.fullclear.preview', undefined, true, { movies: view().movies, series: view().series });
+      return view({ confirm: this.clearToken });
+    }
+    if (o.confirm !== this.clearToken) throw new Error('The confirmation expired. Preview the clear again.');
+    this.clearToken = null;
+    for (const i of items) {
+      const t = i.tmdbId ? byTmdb.get(`${i.kind === 'movie' ? 'movie' : 'tv'}:${i.tmdbId}`) : undefined;
+      if (!t) continue;
+      this.catalog.set(t.id, { ...t, availability: { state: 'ondemand' }, seasons: t.seasons?.map((q) => ({ ...q, availability: { state: 'ondemand' as const }, episodes: q.episodes.map((e) => ({ ...e, availability: { state: 'ondemand' as const } })) })) });
+    }
+    this.admin.log(me, 'janitor.fullclear', undefined, true, { done: items.length });
+    return view({ dryRun: false, done: items.length, freedBytes: items.reduce((n, i) => n + i.sizeBytes, 0), errors: [] });
+  }
+
+  /** "Clear Recently played": the demo has no such row, so there is nothing to empty (watched / resume state stays) */
+  async clearRecentlyPlayed(): Promise<void> {
+    await this.lat();
   }
 
   async removeFromNas(titleId: string): Promise<{ title: string; removed: number; freedBytes: number; errors: string[] }> {

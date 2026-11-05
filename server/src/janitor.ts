@@ -25,13 +25,14 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { API } from '../../shared/api';
 import { keepSet, keptBy } from '../../shared/protect';
-import { janitorPlan, type JanitorMode, type JanitorMovieInput, type JanitorPlan, type JanitorSeriesInput, type PlanItem } from '../../shared/janitor-policy';
+import { insideRoots, janitorPlan, type JanitorMode, type JanitorMovieInput, type JanitorPlan, type JanitorSeriesInput, type PlanItem } from '../../shared/janitor-policy';
 import type { LedgerRow } from '../../shared/ledger';
-import type { JanitorOnNasView, JanitorPlanView, JanitorRunView, JanitorStatus, TitleDetail } from '../../shared/types';
+import type { ClearMediaView, JanitorOnNasView, JanitorPlanView, JanitorRunView, JanitorStatus, TitleDetail } from '../../shared/types';
 import type { ArrEndpoint } from './arrstatus';
 import { HttpError } from './errors';
 import { parseTitleId, tmdbTitleId } from './map';
 import type { SeerrClient, SeerrMediaInfo } from './seerr';
+import { createHash, randomBytes } from 'node:crypto';
 
 export interface JanitorConfig {
   mode: JanitorMode;
@@ -43,6 +44,8 @@ export interface JanitorConfig {
   /** episodes kept after a viewer's place (KEEP_NEXT_EPISODES, 1) */
   nextEpisodes: number;
   roots: string[];
+  /** FULL_CLEAR_DELETE=on: the second key the "clear all downloaded media" action needs (the first is JANITOR=on); default off */
+  fullClearDelete: boolean;
 }
 
 const num = (v: string | undefined, d: number, min = 0) => {
@@ -65,6 +68,7 @@ export function janitorConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Jani
     unstartedDays: env.JANITOR_UNSTARTED_H !== undefined && env.JANITOR_UNSTARTED_H !== '' ? num(env.JANITOR_UNSTARTED_H, 24) / 24 : num(env.JANITOR_UNSTARTED_DAYS, 1),
     idleDays: env.JANITOR_IDLE_H !== undefined && env.JANITOR_IDLE_H !== '' ? num(env.JANITOR_IDLE_H, 12) / 24 : num(env.JANITOR_IDLE_DAYS, 0.5),
     nextEpisodes: Math.floor(num(env.KEEP_NEXT_EPISODES, 1)),
+    fullClearDelete: (env.FULL_CLEAR_DELETE ?? 'off').toLowerCase() === 'on',
     roots: (env.JANITOR_ROOTS ?? '/media/movies,/media/tv').split(',').map((x) => x.trim().replace(/\/+$/, '')).filter((x) => x.startsWith('/') && x.length > 1),
   };
 }
@@ -297,18 +301,30 @@ export class Janitor {
       return out;
     }
     const dry = mode === 'dry' || !!out.held;
+    await this.execute(plan.due, dry, out, who, trigger, { prefix: 'janitor', guard: true });
+    this.finish(out, who, trigger);
+    return out;
+  }
+
+  /**
+   * Carry out a list of planned removals (the schedule, "Clean up now", and the full clear share this): the keep-guard, the arr deletes,
+   * un-monitoring of deleted episodes, Jellyfin item removal, the Seerr reset, the library scan, cache invalidation. `dry` only logs
+   * and audits. The progress ledger is never touched. `o.guard` false = no keep-guard (the full clear's own explicit "include what is being watched").
+   */
+  private async execute(items: PlanItem[], dry: boolean, out: JanitorRunView, who: Record<string, unknown>, trigger: 'schedule' | 'manual', o: { prefix: string; guard: boolean }): Promise<void> {
+    const mode = this.cfg.mode;
     const inst = new Map(this.d.instances.map((i) => [i.name, i]));
-    const seriesGoing = new Set(plan.due.filter((i) => i.action === 'delete-series').map((i) => `${i.app}:${i.arrId}`));
+    const seriesGoing = new Set(items.filter((i) => i.action === 'delete-series').map((i) => `${i.app}:${i.arrId}`));
     const unmonitor = new Map<string, number[]>();
     const removed: PlanItem[] = [];
     const kinds = new Set<'movie' | 'tv'>();
-    for (const item of plan.due) {
+    for (const item of items) {
       if (item.action === 'delete-episode' && seriesGoing.has(`${item.app}:${item.arrId}`)) continue;
       const i = inst.get(item.app);
       if (!i) continue;
       const detail: Record<string, unknown> = { reason: item.reason, why: item.why, sizeBytes: item.sizeBytes, app: item.app, arrId: item.arrId, ...(item.fileId ? { fileId: item.fileId } : {}), dueAt: new Date(item.at).toISOString(), mode, trigger };
       const target = this.titleIdOf(item) ?? item.key;
-      const action = `janitor.${item.action}`;
+      const action = `${o.prefix}.${item.action}`;
       if (dry) {
         const k = `${item.action}:${item.app}:${item.arrId}:${item.fileId ?? ''}`;
         if (trigger === 'manual' || !this.dryAudited.has(k)) this.d.audit.add({ ...who, action, target, ok: true, detail: { ...detail, dryRun: true, ...(out.held ? { held: out.held } : {}) } });
@@ -317,7 +333,7 @@ export class Janitor {
         continue;
       }
       // last line of defence (retention keep set): somebody started playing between the plan and this delete -> this item stays
-      const held = keptBy(keepSet(this.d.ledgerRows(), { now: this.clock(), activeDays: 0, abandonDays: this.cfg.idleDays, nextEpisodes: this.cfg.nextEpisodes }), { kind: item.action === 'delete-movie' ? 'movie' : item.action === 'delete-series' ? 'series' : 'episode', tmdbId: item.tmdbId, tvdbId: item.tvdbId, season: item.season, episodes: item.episodes });
+      const held = !o.guard ? undefined : keptBy(keepSet(this.d.ledgerRows(), { now: this.clock(), activeDays: 0, abandonDays: this.cfg.idleDays, nextEpisodes: this.cfg.nextEpisodes }), { kind: item.action === 'delete-movie' ? 'movie' : item.action === 'delete-series' ? 'series' : 'episode', tmdbId: item.tmdbId, tvdbId: item.tvdbId, season: item.season, episodes: item.episodes });
       if (held) {
         this.d.audit.add({ ...who, action: 'janitor.keep-guard', target, ok: true, detail: { ...detail, heldBy: held.profiles.length, episodes: held.episodes } });
         out.actions.push({ title: item.title, action: item.action, reason: 'kept: someone is watching it', ok: true, dry: true });
@@ -395,8 +411,6 @@ export class Janitor {
       this.d.afterRemoval([...new Set(removed.filter((r) => r.tmdbId).map((r) => `${r.action === 'delete-movie' ? 'movie' : 'tv'}:${r.tmdbId}`))]);
       await this.plan().catch(() => null);
     }
-    this.finish(out, who, trigger);
-    return out;
   }
 
   private async resetSeerr(g: { kind: 'movie' | 'tv'; tmdbId: number; title: string }, who: Record<string, unknown>, out: JanitorRunView): Promise<void> {
@@ -478,6 +492,104 @@ export class Janitor {
     return out;
   }
 
+  private clearTokens = new Map<string, { sig: string; exp: number; who: string }>();
+
+  /**
+   * "Clear all downloaded media" (admin): every film and every series that holds downloaded episodes in Radarr / Sonarr, removed from the NAS
+   * (files included) with the same steps and audit trail as a janitor run. Two steps and two keys, so it cannot happen by accident:
+   *   1. a PREVIEW (dryRun, or no confirm token) reads the arrs and returns the counts, the list, what is skipped and a one-time token;
+   *      it deletes nothing and works in any mode, so the screen can always show what the clear would do;
+   *   2. the confirmed run needs JANITOR=on (not dry / off) AND FULL_CLEAR_DELETE=on (default off: the same two-key idea as CANARY=on + CANARY_DELETE=on),
+   *      the token from step 1 for this same list (the library changed since: preview again), and Jellyfin's watch state saved into the ledger first.
+   * Only paths inside JANITOR_ROOTS and the arr's own root folders are touched (personal media elsewhere is never listed); anything still downloading
+   * is skipped; what a viewer is part-way through is skipped unless `includeWatching`. The progress ledger (watched marks, resume points, Up Next),
+   * Recently played, and the image / art caches are NOT touched: a title requested again resumes where each profile was.
+   */
+  async clearAll(o: { dryRun?: boolean; confirm?: string; includeWatching?: boolean; actor: { id: string; name: string; ip?: string } }): Promise<ClearMediaView> {
+    if (!this.enabled) throw new HttpError(409, 'Radarr / Sonarr are not configured');
+    const who = { actor: o.actor.id, actorName: o.actor.name, ip: o.actor.ip };
+    const mode = this.cfg.mode;
+    const missing: string[] = [];
+    if (mode !== 'on') missing.push(mode === 'dry' ? 'JANITOR=on (it is dry: deletes nothing)' : 'JANITOR=on (it is off)');
+    if (!this.cfg.fullClearDelete) missing.push('FULL_CLEAR_DELETE=on');
+    const gates: ClearMediaView['gates'] = { janitor: mode, fullClearDelete: this.cfg.fullClearDelete, canDelete: missing.length === 0, missing };
+    const kept = ['Watched marks, resume points and Up Next (the progress ledger)', 'Recently played', 'Pictures and the art cache', 'Anything outside the NAS media folders (personal files)'];
+    const { movies, series } = await this.inputs();
+    const allowed = (path: string | undefined, arrRoots?: string[]) => insideRoots(path, this.cfg.roots) && (!arrRoots || insideRoots(path, arrRoots));
+    const items: PlanItem[] = [];
+    const skipped: { title: string; why: string }[] = [];
+    const now = this.clock();
+    for (const m of movies) {
+      if (m.downloading) skipped.push({ title: m.title, why: 'still downloading' });
+      else if (!allowed(m.path, m.arrRoots) || (m.filePath && !allowed(m.filePath, m.arrRoots))) skipped.push({ title: m.title, why: 'outside the NAS media folders' });
+      else items.push({ key: `movie:tmdb:${m.tmdbId}`, kind: 'movie', action: 'delete-movie', reason: 'finished', why: 'Full clear', at: now, app: m.app, arrId: m.arrId, tmdbId: m.tmdbId, title: m.title, sizeBytes: m.sizeBytes });
+    }
+    const fileCount = new Map<string, number>();
+    for (const x of series) {
+      if (!x.files.length) continue; // nothing downloaded: not media on the NAS (a request that has not arrived yet is left alone)
+      if (x.downloading) skipped.push({ title: x.title, why: 'still downloading' });
+      else if (!allowed(x.path, x.arrRoots) || x.files.some((f) => !allowed(f.path, x.arrRoots))) skipped.push({ title: x.title, why: 'outside the NAS media folders' });
+      else {
+        items.push({ key: x.tmdbId ? `ep:tmdb:${x.tmdbId}` : `ep:tvdb:${x.tvdbId}`, kind: 'series', action: 'delete-series', reason: 'series-done', why: 'Full clear', at: now, app: x.app, arrId: x.arrId, tmdbId: x.tmdbId, tvdbId: x.tvdbId, title: x.title, sizeBytes: x.files.reduce((n, f) => n + f.sizeBytes, 0) });
+        fileCount.set(`${x.app}:${x.arrId}`, x.files.reduce((n, f) => n + f.episodes.length, 0));
+      }
+    }
+    // what a viewer is part-way through stays, unless the admin chose to include it (the same keep-guard the janitor uses)
+    const watching = (it: PlanItem) => keptBy(keepSet(this.d.ledgerRows(), { now, activeDays: 0, abandonDays: this.cfg.idleDays, nextEpisodes: this.cfg.nextEpisodes }), { kind: it.action === 'delete-movie' ? 'movie' : 'series', tmdbId: it.tmdbId, tvdbId: it.tvdbId });
+    const go = o.includeWatching ? items : items.filter((it) => {
+      if (!watching(it)) return true;
+      skipped.push({ title: it.title, why: 'someone is watching it' });
+      return false;
+    });
+    const view = (extra: Partial<ClearMediaView> = {}): ClearMediaView => ({
+      dryRun: true,
+      movies: go.filter((i) => i.action === 'delete-movie').length,
+      series: go.filter((i) => i.action === 'delete-series').length,
+      episodeFiles: go.reduce((n, i) => n + (i.action === 'delete-series' ? fileCount.get(`${i.app}:${i.arrId}`) ?? 0 : 0), 0),
+      totalBytes: go.reduce((n, i) => n + i.sizeBytes, 0),
+      items: go.map((i) => ({ title: i.title, kind: i.action === 'delete-movie' ? 'movie' as const : 'series' as const, sizeBytes: i.sizeBytes, files: i.action === 'delete-series' ? fileCount.get(`${i.app}:${i.arrId}`) ?? 0 : 1 })),
+      skipped,
+      gates,
+      kept,
+      ...extra,
+    });
+    const sig = createHash('sha256').update(JSON.stringify([go.map((i) => `${i.app}:${i.action}:${i.arrId}`).sort(), !!o.includeWatching])).digest('hex');
+    // 1. the preview
+    if (o.dryRun || !o.confirm) {
+      for (const [t, v] of this.clearTokens) if (v.exp < now) this.clearTokens.delete(t);
+      const token = randomBytes(16).toString('hex');
+      this.clearTokens.set(token, { sig, exp: now + 10 * 60_000, who: o.actor.id });
+      this.d.audit.add({ ...who, action: 'janitor.fullclear.preview', ok: true, detail: { movies: view().movies, series: view().series, totalBytes: view().totalBytes, skipped: skipped.length, canDelete: gates.canDelete, missing } });
+      return view({ confirm: token });
+    }
+    // 2. the confirmed run: the keys, then the token, then the ledger is saved, then the same executor as a janitor run
+    if (!gates.canDelete) {
+      this.d.audit.add({ ...who, action: 'janitor.fullclear', ok: false, detail: { refused: 'gates closed', missing } });
+      throw new HttpError(409, `The full clear is switched off. It needs ${missing.join(' and ')}.`);
+    }
+    const tok = this.clearTokens.get(o.confirm);
+    this.clearTokens.delete(o.confirm);
+    if (!tok || tok.exp < now || tok.who !== o.actor.id) throw new HttpError(409, 'The confirmation expired. Preview the clear again.');
+    if (tok.sig !== sig) throw new HttpError(409, 'The library changed since the preview. Preview the clear again.');
+    const out: JanitorRunView = { at: new Date(now).toISOString(), trigger: 'manual', mode, done: 0, freedBytes: 0, errors: [], actions: [] };
+    if (this.d.syncJellyfin) {
+      try {
+        await this.d.syncJellyfin();
+      } catch (e) {
+        out.held = `Jellyfin's watch state couldn't be saved first (${(e as Error).message}) — nothing removed`;
+      }
+    }
+    if (out.held) {
+      this.d.audit.add({ ...who, action: 'janitor.fullclear', ok: false, detail: { held: out.held } });
+      return view({ held: out.held, done: 0, freedBytes: 0, errors: [] });
+    }
+    await this.execute(go, false, out, who, 'manual', { prefix: 'janitor.fullclear', guard: !o.includeWatching });
+    this.lastRun = out;
+    this.d.audit.add({ ...who, action: 'janitor.fullclear', ok: !out.errors.length, detail: { done: out.done, freedBytes: out.freedBytes, errors: out.errors.length, includeWatching: !!o.includeWatching } });
+    this.cached = null;
+    return view({ dryRun: false, done: out.done, freedBytes: out.freedBytes, errors: out.errors });
+  }
+
   /** the schedule: first run after JANITOR_FIRST_MIN, then every JANITOR_EVERY_MIN */
   start(): void {
     if (this.started || this.cfg.mode === 'off' || !this.enabled) return;
@@ -525,6 +637,13 @@ export function registerJanitorRoutes(app: FastifyInstance, jan: Janitor, d: Jan
     const s = d.adminSession(req);
     d.limit('janitor', s.userId);
     return jan.run('manual', { id: s.userId, name: s.profile.name, ip: d.ip(req) });
+  });
+  app.post(API.adminClearMedia, async (req) => {
+    const s = d.adminSession(req);
+    const b = (req.body ?? {}) as { dryRun?: unknown; confirm?: unknown; includeWatching?: unknown };
+    // the preview only reads; the confirmed delete shares the strict "Clean up now" budget
+    d.limit(b.dryRun !== true && typeof b.confirm === 'string' ? 'janitor' : 'clearpreview', s.userId);
+    return jan.clearAll({ dryRun: b.dryRun === true, confirm: typeof b.confirm === 'string' ? b.confirm : undefined, includeWatching: b.includeWatching === true, actor: { id: s.userId, name: s.profile.name, ip: d.ip(req) } });
   });
   app.post(API.adminJanitorRemove, async (req) => {
     const s = d.adminSession(req);

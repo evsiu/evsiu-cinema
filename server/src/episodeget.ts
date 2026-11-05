@@ -64,6 +64,19 @@ export function resolveEpisode(eps: SonarrEpisode[], season: number, episode: nu
   return hits.length === 1 ? hits[0] : undefined;
 }
 
+/** what a whole-show / season cancel did (server/src/episodeget.ts cancelSeries) */
+export interface SeriesCancelResult {
+  found: boolean;
+  /** episodes of the request that were stopped (un-monitored, or had a search / queue row / imported file) */
+  episodes: number;
+  unmonitored: boolean;
+  queueRemoved: number;
+  commandsCancelled: number;
+  filesDeleted: number;
+  /** episodes the library already had: left exactly as they are */
+  keptInLibrary: number;
+}
+
 export type EpisodeState = 'get' | 'searching' | 'importing';
 
 export class EpisodeGetter {
@@ -223,6 +236,74 @@ export class EpisodeGetter {
     if (opts.deleteFile && ep.hasFile && ep.episodeFileId) {
       await this.call(e, 'DELETE', `/api/v3/episodefile/${ep.episodeFileId}`).then(() => (out.fileDeleted = true), () => undefined);
     }
+    return out;
+  }
+
+  /**
+   * Cancel a whole show's request (or one season of it) and leave nothing of it behind: the episodes the library does NOT have are
+   * un-monitored, their running searches (EpisodeSearch / SeasonSearch / SeriesSearch) stopped, their queue rows (single episodes and
+   * season packs) removed from the downloader without a blocklist, and the files Sonarr already imported for them deleted. An episode the
+   * library already had (`keep`) is never touched, and neither is a file older than `importedWithinMs` (not this request's).
+   */
+  async cancelSeries(tvdbId: number, opts: { lane?: 'now' | 'best'; season?: number; keep: (season: number, episode: number) => boolean; deleteFiles: boolean; importedWithinMs?: number; now?: number }): Promise<SeriesCancelResult> {
+    const lane = opts.lane ?? 'now';
+    const out: SeriesCancelResult = { found: false, episodes: 0, unmonitored: false, queueRemoved: 0, commandsCancelled: 0, filesDeleted: 0, keptInLibrary: 0 };
+    const e = this.ep(lane);
+    if (!e) return out;
+    const s = await this.series(tvdbId, lane);
+    if (!s?.id) return out;
+    out.found = true;
+    const all = await this.call<(SonarrEpisode & { episodeFileId?: number })[]>(e, 'GET', '/api/v3/episode', { seriesId: s.id });
+    const scope = all.filter((x) => opts.season === undefined || x.seasonNumber === opts.season);
+    // what the library already had is not this request's: never un-monitored, never deleted
+    const have = scope.filter((x) => opts.keep(x.seasonNumber, x.episodeNumber));
+    out.keptInLibrary = have.length;
+    const mine = scope.filter((x) => !opts.keep(x.seasonNumber, x.episodeNumber));
+    const mineIds = new Set(mine.map((x) => x.id));
+    const keptFiles = new Set(have.map((x) => x.episodeFileId).filter((x): x is number => !!x));
+    const touched = new Set<number>();
+    // 1. un-monitor first: nothing may start a new search for them while the rest is cleaned up
+    const monitored = mine.filter((x) => x.monitored);
+    if (monitored.length) {
+      await this.call<unknown>(e, 'PUT', '/api/v3/episode/monitor', {}, { episodeIds: monitored.map((x) => x.id), monitored: false });
+      out.unmonitored = true;
+      for (const x of monitored) touched.add(x.id);
+    }
+    // 2. searches that have not finished: one episode's, a season's, the whole series'
+    const cmds = await this.call<{ id: number; name?: string; status?: string; body?: { episodeIds?: number[]; seriesId?: number; seasonNumber?: number } }[]>(e, 'GET', '/api/v3/command').catch(() => []);
+    for (const c of Array.isArray(cmds) ? cmds : []) {
+      if (!['queued', 'started'].includes(c.status ?? '')) continue;
+      const b = c.body ?? {};
+      const hit =
+        (c.name === 'EpisodeSearch' && (b.episodeIds ?? []).some((i) => mineIds.has(i))) ||
+        (c.name === 'SeasonSearch' && b.seriesId === s.id && (opts.season === undefined || b.seasonNumber === opts.season)) ||
+        (c.name === 'SeriesSearch' && b.seriesId === s.id);
+      if (hit) await this.call(e, 'DELETE', `/api/v3/command/${c.id}`).then(() => out.commandsCancelled++, () => undefined);
+    }
+    // 3. their download queue rows (single episodes and season packs): stop the transfer, forget it, no blocklist
+    const q = await this.call<{ records?: { id: number; seriesId?: number; episodeId?: number; seasonNumber?: number }[] }>(e, 'GET', '/api/v3/queue', { page: 1, pageSize: 1000 }).catch(() => ({ records: [] }));
+    for (const r of q.records ?? []) {
+      if (r.seriesId !== s.id) continue;
+      const ours = r.episodeId === undefined ? opts.season === undefined || r.seasonNumber === opts.season || r.seasonNumber === undefined : mineIds.has(r.episodeId);
+      if (!ours) continue;
+      await this.call(e, 'DELETE', `/api/v3/queue/${r.id}`, { removeFromClient: true, blocklist: false, skipRedownload: true }).then(() => { out.queueRemoved++; if (r.episodeId) touched.add(r.episodeId); }, () => undefined);
+    }
+    // 4. what was already imported for this request (never a file the library already had, nor one that also holds a kept episode)
+    if (opts.deleteFiles) {
+      const files = await this.call<{ id: number; dateAdded?: string }[]>(e, 'GET', '/api/v3/episodefile', { seriesId: s.id }).catch(() => []);
+      const added = new Map((Array.isArray(files) ? files : []).map((f) => [f.id, Date.parse(f.dateAdded ?? '') || 0]));
+      const since = (opts.now ?? Date.now()) - (opts.importedWithinMs ?? 24 * 3_600_000);
+      const done = new Set<number>();
+      for (const x of mine) {
+        const fid = x.episodeFileId;
+        if (!x.hasFile || !fid || done.has(fid) || keptFiles.has(fid)) continue;
+        const at = added.get(fid);
+        if (!at || at < since) continue; // unknown or old import: not this request's, left alone
+        done.add(fid);
+        await this.call(e, 'DELETE', `/api/v3/episodefile/${fid}`).then(() => { out.filesDeleted++; touched.add(x.id); }, () => undefined);
+      }
+    }
+    out.episodes = touched.size;
     return out;
   }
 }

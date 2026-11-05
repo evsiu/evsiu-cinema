@@ -23,7 +23,7 @@ import { availabilityFromSeerr } from '../../shared/availability';
 import { allowedForProfile, applyFilters, certLevel } from '../../shared/filters';
 import { GENRES, genreById, jellyfinGenreNames } from '../../shared/genres';
 import { filterRowsForProfile, myListRow, pickHero, readyRow, recentRow } from '../../shared/rows';
-import { upNextRow } from '../../shared/upnext';
+import { upNextRow, withoutKnownShows } from '../../shared/upnext';
 import { correctQuery } from '../../shared/search/fuzzy';
 import { discoverParams, discoverParamsFromQuery } from '../../shared/search/discover';
 import { parseQuery } from '../../shared/search/parse';
@@ -81,7 +81,7 @@ import type { PlaybackInfoResponse } from './jellyfin';
 import { multiAudioGate, retargetInfo, retargetTranscodeUrl, TranscodePrestarter } from './play-latency';
 import type { MediaCaps } from '../../shared/quality/caps';
 import { ProgressService, type PlayMeta } from './progress';
-import { movieKey, resumable, rowProgress, titleKeyOf, type LedgerRow } from '../../shared/ledger';
+import { movieKey, resumable, rowActivity, rowProgress, type LedgerRow } from '../../shared/ledger';
 import type { IndexedItem } from './tmdbindex';
 
 export interface Session {
@@ -706,10 +706,14 @@ export class LiveCatalog {
       return { title: seriesTitle, episode: episodeFrom(ep, seriesTitle.id) };
     });
     const myList = favs.map(fromJellyfin);
-    const upNext = upNextRow({ inProgress: [...resumeEntries, ...fromLedger.inProgress], nextEpisodes: [...nextItems, ...fromLedger.next], nextMovies: fromLedger.nextMovies ?? [], readyRequests: [], myList, limit: 40 });
+    // the ledger decides every show it knows (the most recently played episode: resumed if unfinished, else the one after it); Jellyfin's own
+    // Next Up (it can pick another episode, e.g. after the highest one played) only fills in shows the ledger has never seen
+    const known = new Set(fromLedger.knownShows ?? []);
+    const jfNext = withoutKnownShows(nextItems, known);
+    const upNext = upNextRow({ inProgress: [...resumeEntries, ...fromLedger.inProgress], nextEpisodes: [...jfNext, ...fromLedger.next], nextMovies: fromLedger.nextMovies ?? [], readyRequests: [], myList, limit: 40 });
     const rows: (Row | null)[] = [
       upNext,
-      recentRow([...fromLedger.recent, ...resumeEntries], upNext),
+      recentRow([...fromLedger.recent, ...resumeEntries], { maxAgeDays: this.progress.recentDays, clearedAt: this.state.ledger.recentClearedAt(s.userId) }),
       ...merged.rows.flatMap((r) => (r.id === 'trending' ? [r, readyRow(latest.map(fromJellyfin))] : [r])),
       byw,
       myListRow(myList),
@@ -1436,10 +1440,11 @@ export class LiveCatalog {
     // round 9: one episode → Sonarr, that episode only ("Get season" sends seasons and keeps the Seerr path)
     if (episodeId) {
       const pe = parseTmdbEpisode(episodeId);
-      if (pe) this.endCancelSweep(`ep:${pe.tmdb}:${pe.season}:${pe.episode}`);
+      if (pe) { this.endCancelSweep(`ep:${pe.tmdb}:${pe.season}:${pe.episode}`); this.endCancelSweep(`series:${pe.tmdb}`); }
       return this.getEpisode(s, titleId, episodeId, lane, 'get');
     }
     this.endCancelSweep(`movie:${pid.tmdbId}`);
+    this.endCancelSweep(`series:${pid.tmdbId}`);
     if (!this.seerr) throw new HttpError(503, 'Seerr is not configured');
     await this.assertKidsRequestable(s, pid.kind, pid.tmdbId);
     const actor = await this.seerrActor(s);
@@ -1856,18 +1861,22 @@ export class LiveCatalog {
   }
 
   /**
-   * "Cancel" on the Preparing screen. A film or one episode that is NOT in the library yet: stop its search, drop its queue row
-   * (removed from the downloader, not blocklisted), un-monitor it so nothing fetches it again, and delete the file the arr
-   * already imported for it. In the library already: nothing is touched (kept). Seasons / whole shows are not cancellable here.
+   * "Cancel" on the Preparing screen. It works for ANY preparation: a film, one episode (an on-demand Get, the next episode that autoplay
+   * fetched), a whole show or a season (what Play / Get on a show asked Seerr for, several queued episodes, season packs). Everything the
+   * request created is stopped: its running searches, its queue rows (removed from the downloader, not blocklisted), the monitoring
+   * (so nothing fetches it again), the files the arr already imported for it, and this profile's open Seerr request. What the library
+   * already held (a Jellyfin item) is never touched: "kept". The watched / resume state is never touched (it is the ledger's).
    */
-  async cancelPrepare(s: Session, titleId: string, episodeId: string | undefined, lane: Lane = 'now'): Promise<PrepareCancelResult> {
+  async cancelPrepare(s: Session, titleId: string, episodeId: string | undefined, lane: Lane = 'now', opts: { season?: number } = {}): Promise<PrepareCancelResult> {
     const pid = parseTitleId(titleId);
     if (!pid || pid.src !== 'tmdb') throw new HttpError(400, 'Only requested titles can be cancelled');
     const none: PrepareCancelResult = { ok: true, queueRemoved: 0, fileDeleted: false, unmonitored: false };
     this.requestOnce.forget(`req|${s.userId}|${titleId}|${lane}||${episodeId ?? ''}`);
-    if (pid.kind === 'tv' && !episodeId) throw new HttpError(400, 'Cancel works for a film or a single episode');
     const jfId = (await this.tmdbIndex(true)).get(`${pid.kind}:${pid.tmdbId}`);
+    if (pid.kind === 'tv' && !episodeId) return this.cancelShow(s, pid.tmdbId, jfId, lane, opts.season);
     if (episodeId) {
+      // an episode the library lists is the library's, not a request's
+      if (episodeId.startsWith('jfep-')) return { ...none, kept: true };
       const ep = parseTmdbEpisode(episodeId);
       if (!ep) throw new HttpError(400, 'Bad episode id');
       if (jfId && (await this.jf.episodeBySE(s.token, s.userId, jfId, ep.season, ep.episode).catch(() => undefined))?.Id) return { ...none, kept: true };
@@ -1878,15 +1887,67 @@ export class LiveCatalog {
       const r = await run();
       this.sweepCancel(`ep:${pid.tmdbId}:${ep.season}:${ep.episode}`, run);
       this.cache.invalidate(`sonarr:eps:${tvdb}`);
-      return { ok: true, queueRemoved: r.queueRemoved, fileDeleted: r.fileDeleted, unmonitored: r.unmonitored };
+      return { ok: true, queueRemoved: r.queueRemoved, fileDeleted: r.fileDeleted, unmonitored: r.unmonitored, searchesStopped: r.commandsCancelled };
     }
     if (jfId) return { ...none, kept: true };
     const run = () => this.researcher.cancelMovie(pid.tmdbId, true);
     const r = await run();
     this.sweepCancel(`movie:${pid.tmdbId}`, run);
     this.recentAsks.delete(`movie:${pid.tmdbId}`);
+    const requestsWithdrawn = await this.withdrawRequests(s, 'movie', pid.tmdbId, lane);
     this.cache.invalidate('seerr:movie:');
-    return { ok: true, queueRemoved: r.queueRemoved, fileDeleted: r.fileDeleted, unmonitored: r.unmonitored };
+    return { ok: true, queueRemoved: r.queueRemoved, fileDeleted: r.fileDeleted, unmonitored: r.unmonitored, searchesStopped: r.commandsCancelled, requestsWithdrawn };
+  }
+
+  /**
+   * Cancel for a show (no single episode): every episode of the request that the library does not have, or only one `season`. The library's
+   * own episodes (what the person had before) are listed from Jellyfin and left exactly as they are; sweeps repeat the cancel for ~48 s
+   * because Sonarr re-searches by itself.
+   */
+  private async cancelShow(s: Session, tmdbId: number, jfId: string | undefined, lane: Lane, season?: number): Promise<PrepareCancelResult> {
+    const have = new Set<string>();
+    if (jfId) for (const e of await this.jf.episodes(s.token, s.userId, jfId).catch(() => [])) if (e.IndexNumber !== undefined && e.IndexNumber !== null) have.add(`${e.ParentIndexNumber ?? 1}:${e.IndexNumber}`);
+    const keep = (sn: number, ep: number): boolean => have.has(`${sn}:${ep}`);
+    const tvdb = await this.tvdbFor(s, tmdbId);
+    const r = tvdb && this.episodes.enabled ? await this.episodes.cancelSeries(tvdb, { lane, season, keep, deleteFiles: true }) : undefined;
+    if (r && tvdb) {
+      const run = () => this.episodes.cancelSeries(tvdb, { lane, season, keep, deleteFiles: true });
+      this.sweepCancel(`series:${tmdbId}`, run);
+      this.cache.invalidate(`sonarr:eps:${tvdb}`);
+    }
+    this.recentAsks.delete(`tv:${tmdbId}`);
+    // nothing of the show is in the library: the open Seerr request goes too (else Seerr keeps handing it to Sonarr)
+    const requestsWithdrawn = have.size === 0 && season === undefined ? await this.withdrawRequests(s, 'tv', tmdbId, lane) : 0;
+    this.cache.invalidate('seerr:tv:');
+    const stopped = (r?.episodes ?? 0) + (r?.queueRemoved ?? 0) + (r?.commandsCancelled ?? 0);
+    return {
+      ok: true,
+      kept: have.size > 0 && stopped === 0,
+      queueRemoved: r?.queueRemoved ?? 0,
+      fileDeleted: (r?.filesDeleted ?? 0) > 0,
+      unmonitored: !!r?.unmonitored,
+      episodes: r?.episodes ?? 0,
+      filesDeleted: r?.filesDeleted ?? 0,
+      keptInLibrary: have.size,
+      searchesStopped: r?.commandsCancelled ?? 0,
+      requestsWithdrawn,
+    };
+  }
+
+  /** this profile's open (pending / approved) Seerr request(s) for a title that is not in the library: withdrawn, so nothing re-queues it; best effort */
+  private async withdrawRequests(s: Session, kind: 'movie' | 'tv', tmdbId: number, lane: Lane): Promise<number> {
+    if (!this.seerr || !s.seerrUserId) return 0;
+    let n = 0;
+    try {
+      const d = await this.seerr.call<SeerrMovieDetails | SeerrTvDetails>({ method: 'GET', path: `/${kind}/${tmdbId}`, userId: s.seerrUserId });
+      const reqs = ((d.mediaInfo?.requests ?? []) as { id?: number; status: number; is4k?: boolean; requestedBy?: { id?: number } }[]).filter((r) => typeof r.id === 'number' && (r.status === 1 || r.status === 2) && !!r.is4k === (lane === 'best') && r.requestedBy?.id === s.seerrUserId);
+      for (const r of reqs) await this.seerr.deleteRequest(r.id!).then(() => n++, () => undefined);
+      if (n) {
+        this.seerrMemo.clear();
+        this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'prepare.cancel.seerr', target: `${kind}:${tmdbId}`, ok: true, detail: { requests: reqs.map((r) => r.id) } });
+      }
+    } catch { /* Seerr unreachable: the arr side is already cancelled */ }
+    return n;
   }
 
   /** key -> generation: a newer request (or cancel) for the same item stops an older cancel sweep */
@@ -2745,18 +2806,17 @@ export class LiveCatalog {
    * Continue Watching / Up Next entries that only the ledger knows: titles evicted from the NAS (or not re-imported
    * yet) that this profile was in the middle of, and the next episode of series whose last episode they finished.
    */
-  async ledgerUpNext(s: Session, alreadyShown: string[], _deadline?: number, _onPartial?: () => void): Promise<{ inProgress: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string }[]; next: { title: TitleSummary; episode: Episode; fresh?: boolean; lastPlayed?: string }[]; recent: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string }[]; nextMovies?: { title: TitleSummary; collection: string }[] }> {
-    const empty = { inProgress: [], next: [], recent: [], nextMovies: [] };
+  async ledgerUpNext(s: Session, alreadyShown: string[], _deadline?: number, _onPartial?: () => void): Promise<{ inProgress: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string }[]; next: { title: TitleSummary; episode: Episode; fresh?: boolean; lastPlayed?: string }[]; recent: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string }[]; nextMovies?: { title: TitleSummary; collection: string }[]; knownShows?: string[] }> {
+    const empty = { inProgress: [], next: [], recent: [], nextMovies: [], knownShows: [] };
     if (!this.cs) return empty;
     const idx = await this.tmdbIndex();
-    const shown = new Set(alreadyShown);
+    // the ledger is authoritative for what it knows: a show Jellyfin's resume list also carries is still built here (the row dedupes by title and the newer play wins)
+    void alreadyShown;
     const inProgress: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string }[] = [];
     const next: { title: TitleSummary; episode: Episode; fresh?: boolean; lastPlayed?: string }[] = [];
-    const titleOf = async (r: LedgerRow, anyway = false): Promise<{ t: TitleSummary; seasons?: SeerrTvDetails['seasons'] } | null> => {
+    const titleOf = async (r: LedgerRow): Promise<{ t: TitleSummary; seasons?: SeerrTvDetails['seasons'] } | null> => {
       if (!r.tmdb) return null;
       const kind = r.kind === 'movie' ? 'movie' : 'tv';
-      const id = tmdbTitleId(kind, r.tmdb);
-      if (shown.has(id) && !anyway) return null;
       const d = await (kind === 'movie' ? this.cs!.movie(r.tmdb, s.seerrUserId) : this.cs!.tv(r.tmdb, s.seerrUserId)).catch(() => null);
       if (!d) return null;
       const t = fromSeerr({ ...(d as object), id: r.tmdb, mediaType: kind, genreIds: d.genres?.map((g) => g.id) } as SeerrMovieResult | SeerrTvResult, idx.get(`${kind}:${r.tmdb}`));
@@ -2767,38 +2827,28 @@ export class LiveCatalog {
       still: t.backdrop, availability: idx.has(`tv:${tmdb}`) ? { state: 'ready' } : { state: 'ondemand' },
       user: r ? { progress: rowProgress(r), positionSec: r.positionSec, played: r.played } : undefined,
     });
-    const rows = this.progress.continueRows(s.userId).slice(0, 60);
-    const seenTitles = new Set<string>();
-    // every title's Seerr detail at once (they were fetched one after another), then assembled in ledger order
-    const firsts = rows.filter((r) => {
-      const tk = titleKeyOf(r.key);
-      if (seenTitles.has(tk)) return false;
-      seenTitles.add(tk);
-      return true;
-    });
-    const nextRows = this.progress.nextUpRows(s.userId).slice(0, 60).filter((n) => !seenTitles.has(titleKeyOf(n.last.key)));
-    // Recently played: everything this profile started or finished lately, whatever the percentage (Continue Watching hides < 5 % and > 90 %)
-    const seenRecent = new Set<string>();
-    const recentRows = this.progress.recentRows(s.userId, 20).filter((r) => {
-      const tk = titleKeyOf(r.key);
-      if (seenRecent.has(tk)) return false;
-      seenRecent.add(tk);
-      return true;
-    });
-    const [details, nextDetails, recentDetails] = await Promise.all([Promise.all(firsts.map((r) => titleOf(r))), Promise.all(nextRows.map((n) => titleOf(n.last))), Promise.all(recentRows.map((r) => titleOf(r, true)))]);
+    // what each show offers comes from its MOST RECENTLY played episode (progress.showPlaces): part-way = resume it; finished = the one after it
+    // (resolveNext below); never "the highest episode played or downloaded". Films in progress join the resume list.
+    const places = this.progress.showPlaces(s.userId);
+    const rows = [...this.progress.continueRows(s.userId).filter((r) => r.kind === 'movie'), ...places.filter((p) => p.kind === 'resume').map((p) => p.row)].sort((a, b) => rowActivity(b) - rowActivity(a)).slice(0, 60);
+    const firsts = rows;
+    const nextRows = places.flatMap((p) => (p.kind === 'next' ? [{ last: p.row, season: p.season, episode: p.episode, at: p.at, again: false }] : p.kind === 'again' ? [{ last: p.row, season: p.row.season!, episode: p.row.episode!, at: p.at, again: true }] : [])).slice(0, 60);
+    // Recently played: every title this profile started or finished in the last RECENT_PLAYED_DAYS (30), whatever the percentage (Continue Watching hides < 5 % and > 90 %); one per show, newest first
+    const recentRows = this.progress.recentRows(s.userId, { limit: 20 });
+    const [details, nextDetails, recentDetails] = await Promise.all([Promise.all(firsts.map((r) => titleOf(r))), Promise.all(nextRows.map((n) => titleOf(n.last))), Promise.all(recentRows.map((r) => titleOf(r)))]);
     const recent: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string }[] = [];
     for (const [i, r] of recentRows.entries()) {
       const x = recentDetails[i];
       if (!x) continue;
       const pr = r.played ? 1 : rowProgress(r);
       const t = { ...x.t, user: { ...x.t.user, progress: pr, positionSec: r.positionSec } };
-      recent.push({ title: t, episode: r.kind === 'episode' ? epStub(t, r.tmdb!, r.season!, r.episode!, r) : undefined, progress: pr, lastPlayed: new Date(r.updatedAt).toISOString() });
+      recent.push({ title: t, episode: r.kind === 'episode' ? epStub(t, r.tmdb!, r.season!, r.episode!, r) : undefined, progress: pr, lastPlayed: new Date(rowActivity(r)).toISOString() });
     }
     for (const [i, r] of firsts.entries()) {
       const x = details[i];
       if (!x) continue;
       const t = { ...x.t, user: { ...x.t.user, progress: rowProgress(r), positionSec: r.positionSec } };
-      inProgress.push({ title: t, episode: r.kind === 'episode' ? epStub(t, r.tmdb!, r.season!, r.episode!, r) : undefined, progress: rowProgress(r), lastPlayed: new Date(r.updatedAt).toISOString() });
+      inProgress.push({ title: t, episode: r.kind === 'episode' ? epStub(t, r.tmdb!, r.season!, r.episode!, r) : undefined, progress: rowProgress(r), lastPlayed: new Date(rowActivity(r)).toISOString() });
     }
     for (const [i, n] of nextRows.entries()) {
       const x = nextDetails[i];
@@ -2807,6 +2857,11 @@ export class LiveCatalog {
       // the same rule the player uses for "Next" (shared/next-episode.ts): season rollover, a finished series, an episode that has not aired,
       // a special (season 0) which never rolls into season 1. This used to be a second copy of the rule that disagreed with it
       // (it rolled a finished special into S1E1 and showed an unprobed episode when TMDB's season call failed).
+      // just started (< 5 %, nothing to resume): the same episode again, no "next" to work out
+      if (n.again) {
+        next.push({ title: x.t, episode: epStub(x.t, n.last.tmdb!, n.season, n.episode, n.last), lastPlayed: new Date(n.at).toISOString() });
+        continue;
+      }
       const cur = { season: n.last.season ?? n.season, episode: n.last.episode ?? n.episode - 1 };
       const r = await resolveNext(
         cur,
@@ -2820,12 +2875,12 @@ export class LiveCatalog {
       const episode = r.episode;
       const airDate: string | undefined = r.airDate;
       const fresh = !!airDate && Date.now() - Date.parse(airDate) < 21 * 86_400_000;
-      next.push({ title: x.t, episode: { ...epStub(x.t, n.last.tmdb!, season, episode), ...(airDate ? { airDate } : {}) }, lastPlayed: new Date(n.last.updatedAt).toISOString(), ...(fresh ? { fresh: true } : {}) });
+      next.push({ title: x.t, episode: { ...epStub(x.t, n.last.tmdb!, season, episode), ...(airDate ? { airDate } : {}) }, lastPlayed: new Date(n.at).toISOString(), ...(fresh ? { fresh: true } : {}) });
     }
     // films: when a film of a series has been finished, the next part (by release date) is Up Next too
     const nextMovies: { title: TitleSummary; collection: string }[] = [];
-    const doneMovies = recentRows.filter((r) => r.kind === 'movie' && r.played && r.tmdb).slice(0, 8);
-    const startedTmdb = new Set(this.progress.recentRows(s.userId, 200, 400).filter((r) => r.kind === 'movie' && r.tmdb).map((r) => r.tmdb));
+    const doneMovies = this.progress.recentRows(s.userId, { limit: 20, sinceDays: 90, honorClear: false }).filter((r) => r.kind === 'movie' && r.played && r.tmdb).slice(0, 8);
+    const startedTmdb = this.progress.startedMovies(s.userId);
     const seenCol = new Set<number>();
     await Promise.all(doneMovies.map(async (r) => {
       try {
@@ -2841,7 +2896,7 @@ export class LiveCatalog {
         nextMovies.push({ title: fromSeerr({ ...(nxt as object), mediaType: 'movie' } as SeerrMovieResult, idx.get(`movie:${nxt.id}`)), collection: col.name.replace(/\s*(Collection|Saga)$/i, '') });
       } catch { /* no sequel info: nothing added */ }
     }));
-    return { inProgress, next, recent, nextMovies };
+    return { inProgress, next, recent, nextMovies, knownShows: this.progress.knownShows(s.userId) };
   }
 
   private logoKey(t: TitleSummary): string | undefined {

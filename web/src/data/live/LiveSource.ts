@@ -16,7 +16,7 @@ import type { AdInfo } from '../../../../shared/types';
 import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, Standings, LeagueLeaders } from '../../../../shared/sports';
 import type { ExtraQuery, SportsExtra } from '../../../../shared/sports-data';
 import type {
-  AdminProfile, TrailerRef, PreviewStatus, AuditEntry, CreatedInvite, Invite, InvitePublic, Lane, LedgerExportFile, NewProfileInput, ProfileLimits, ProfilePatch, ProtectedTitleView, JanitorStatus, JanitorRunView, BreakSpanView, BreakSummaryView, RecordingsData, RedeemInput, RemoteCommand,
+  AdminProfile, TrailerRef, PreviewStatus, AuditEntry, CreatedInvite, Invite, InvitePublic, Lane, LedgerExportFile, NewProfileInput, ProfileLimits, ProfilePatch, ProtectedTitleView, JanitorStatus, JanitorRunView, ClearMediaView, BreakSpanView, BreakSummaryView, RecordingsData, RedeemInput, RemoteCommand,
   RemoteDevice, SeriesTimer, ServicePage, Timer, TwoFactorSetup, TwoFactorStatus, WarmInfo, WatchTogether,
 } from '../../../../shared/types';
 import { linkSampler } from '../link';
@@ -638,9 +638,19 @@ export class LiveSource implements CinemaSource {
   }
 
   /** "Cancel" on the Preparing screen: POST /api/prepare/cancel */
-  async cancelPrepare(title: TitleSummary, opts: { lane?: Lane; episodeId?: string } = {}): Promise<{ kept: boolean; fileDeleted: boolean }> {
-    const r = await this.call<PrepareCancelResult>(API.prepareCancel, { method: 'POST', body: JSON.stringify({ titleId: title.id, lane: opts.lane, episodeId: opts.episodeId }) });
-    return { kept: !!r.kept, fileDeleted: r.fileDeleted };
+  async cancelPrepare(title: TitleSummary, opts: { lane?: Lane; episodeId?: string; season?: number } = {}): Promise<{ kept: boolean; fileDeleted: boolean; keptInLibrary?: number }> {
+    const r = await this.call<PrepareCancelResult>(API.prepareCancel, { method: 'POST', body: JSON.stringify({ titleId: title.id, lane: opts.lane, episodeId: opts.episodeId, season: opts.season }) });
+    return { kept: !!r.kept, fileDeleted: r.fileDeleted, keptInLibrary: r.keptInLibrary };
+  }
+
+  /** "Clear all downloaded media" (admin): a dry run returns the counts and a confirm token, the confirmed run deletes */
+  clearAllMedia(o: { dryRun?: boolean; confirm?: string; includeWatching?: boolean }): Promise<ClearMediaView> {
+    return this.call(API.adminClearMedia, { method: 'POST', body: JSON.stringify(o) });
+  }
+
+  /** "Clear Recently played" for this profile (the row only) */
+  async clearRecentlyPlayed(): Promise<void> {
+    await this.call(API.recentClear, { method: 'POST', body: '{}' });
   }
 
   /** "Cancel notify me" (title page): DELETE /api/notify/:id */

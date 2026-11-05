@@ -1,0 +1,274 @@
+// Batch 14 · "Cancel" on the Preparing screen works for ANY preparation (POST /api/prepare/cancel):
+//   · a whole show / a season / several queued episodes / a season pack: every search stopped (EpisodeSearch, SeasonSearch, SeriesSearch), every
+//     queue row removed (no blocklist), the episodes un-monitored, the files the request imported deleted, the open Seerr request withdrawn;
+//   · what the library already had (Jellyfin lists it) is never un-monitored or deleted, nor is a file the arr held long ago;
+//   · a film: Radarr un-monitored, search stopped, queue row removed, imported file deleted, the Seerr request withdrawn;
+//   · one episode keeps working; an episode the library lists is kept.
+// Every Sonarr / Radarr path + method is checked against contracts/*-openapi.json.
+import { mkdtempSync, readFileSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import Fastify, { type FastifyInstance } from 'fastify';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { PrepareCancelResult } from '../../shared/api';
+import { buildApp } from '../../server/src/app';
+import type { LiveCatalog } from '../../server/src/catalog';
+import { loadConfig } from '../../server/src/config';
+import { IDS } from '../fixtures/jellyfin';
+import { seerrFixture, startFakes } from './fakes';
+
+process.env.NODE_ENV = 'test';
+
+type Op = { parameters?: { name: string; in: string }[] };
+type Spec = { paths: Record<string, Record<string, Op>> };
+const load = (f: string) => JSON.parse(readFileSync(new URL(`../../contracts/${f}`, import.meta.url), 'utf8')) as Spec;
+const SPECS = { radarr: load('radarr-openapi.json'), sonarr: load('sonarr-openapi.json') };
+function specProblem(app: 'radarr' | 'sonarr', method: string, path: string, query: URLSearchParams): string | null {
+  for (const [tpl, ops] of Object.entries(SPECS[app].paths)) {
+    if (!new RegExp(`^${tpl.replace(/\{[^}]+\}/g, '[^/]+')}$`).test(path)) continue;
+    const op = ops[method.toLowerCase()];
+    if (!op) continue;
+    const declared = new Set((op.parameters ?? []).filter((p) => p.in === 'query').map((p) => p.name));
+    const bad = [...query.keys()].filter((k) => !declared.has(k));
+    return bad.length ? `${method} ${path}: undeclared query ${bad.join(',')}` : null;
+  }
+  return `${method} ${path} is not in ${app}-openapi.json`;
+}
+
+const NOW = Date.now();
+const OLD = new Date(NOW - 40 * 86_400_000).toISOString();
+const FRESH = new Date(NOW - 5 * 60_000).toISOString();
+interface Ep { id: number; seriesId: number; seasonNumber: number; episodeNumber: number; monitored: boolean; hasFile: boolean; episodeFileId: number; title: string }
+const arrCalls: { app: 'radarr' | 'sonarr'; method: string; path: string; query: Record<string, string>; body: unknown }[] = [];
+const problems: string[] = [];
+const st = {
+  episodes: [] as Ep[],
+  files: [] as { id: number; seriesId: number; dateAdded: string }[],
+  queue: [] as { id: number; seriesId: number; episodeId?: number; seasonNumber?: number }[],
+  commands: [] as { id: number; name: string; status: string; body: Record<string, unknown> }[],
+  movie: { id: 7, tmdbId: 900002, monitored: true, hasFile: true, movieFile: { id: 70 } },
+  radarrQueue: [{ id: 91, movieId: 7 }],
+  radarrCommands: [{ id: 92, name: 'MoviesSearch', status: 'started', body: { movieIds: [7] } }],
+};
+let arr: FastifyInstance;
+let arrUrl = '';
+const reset = () => {
+  st.episodes = [];
+  st.files = [];
+  // series 41 (Low Tide, tvdb 990101): S1E1-3 are in the library (Jellyfin lists them; files imported long ago), S1E4 and S1E5 are being fetched
+  // (queue + searches), S1E6 has a file Sonarr held long ago that Jellyfin does not list, S2E1 was imported a few minutes ago (not scanned yet),
+  // S2E2 is monitored and in a season-pack queue row, S2E3 is not wanted
+  const mk = (s: number, e: number, o: Partial<Ep> = {}) => st.episodes.push({ id: 5000 + s * 100 + e, seriesId: 41, seasonNumber: s, episodeNumber: e, monitored: false, hasFile: false, episodeFileId: 0, title: `T${s}.${e}`, ...o });
+  for (let e = 1; e <= 3; e++) { mk(1, e, { monitored: true, hasFile: true, episodeFileId: 100 + e }); st.files.push({ id: 100 + e, seriesId: 41, dateAdded: OLD }); }
+  mk(1, 4, { monitored: true });
+  mk(1, 5, { monitored: true });
+  mk(1, 6, { hasFile: true, episodeFileId: 106 }); st.files.push({ id: 106, seriesId: 41, dateAdded: OLD });
+  mk(2, 1, { monitored: true, hasFile: true, episodeFileId: 201 }); st.files.push({ id: 201, seriesId: 41, dateAdded: FRESH });
+  mk(2, 2, { monitored: true });
+  mk(2, 3);
+  st.queue = [{ id: 31, seriesId: 41, episodeId: 5104 }, { id: 32, seriesId: 41, episodeId: 5105 }, { id: 33, seriesId: 41, episodeId: 5202, seasonNumber: 2 }, { id: 34, seriesId: 99, episodeId: 9001 }];
+  st.commands = [
+    { id: 1, name: 'EpisodeSearch', status: 'started', body: { episodeIds: [5104] } },
+    { id: 2, name: 'SeasonSearch', status: 'queued', body: { seriesId: 41, seasonNumber: 2 } },
+    { id: 3, name: 'SeriesSearch', status: 'queued', body: { seriesId: 41 } },
+    { id: 4, name: 'EpisodeSearch', status: 'started', body: { episodeIds: [5101] } }, // a library episode: not this request's
+    { id: 5, name: 'SeasonSearch', status: 'started', body: { seriesId: 99, seasonNumber: 1 } }, // another show
+    { id: 6, name: 'RssSync', status: 'started', body: {} },
+    { id: 7, name: 'EpisodeSearch', status: 'completed', body: { episodeIds: [5105] } },
+  ];
+  st.movie = { id: 7, tmdbId: 900002, monitored: true, hasFile: true, movieFile: { id: 70 } };
+  st.radarrQueue = [{ id: 91, movieId: 7 }];
+  st.radarrCommands = [{ id: 92, name: 'MoviesSearch', status: 'started', body: { movieIds: [7] } }];
+};
+const sonarr = () => arrCalls.filter((c) => c.app === 'sonarr' && c.method !== 'GET');
+const writes = (a: number) => arrCalls.slice(a).filter((c) => c.method !== 'GET').map((c) => `${c.app} ${c.method} ${c.path}${c.path.endsWith('/queue/31') || /\/queue\/\d+$/.test(c.path) ? `?${new URLSearchParams(c.query)}` : ''}`);
+
+async function startArr() {
+  arr = Fastify();
+  arr.addHook('preHandler', async (req) => {
+    const u = new URL(req.url, 'http://x');
+    const [, app, ...rest] = u.pathname.split('/');
+    const path = `/${rest.join('/')}`;
+    const query: Record<string, string> = {};
+    for (const [k, v] of u.searchParams) query[k] = v;
+    arrCalls.push({ app: app as 'radarr' | 'sonarr', method: req.method, path, query, body: req.body });
+    const p = specProblem(app as 'radarr' | 'sonarr', req.method, path, u.searchParams);
+    if (p) problems.push(p);
+  });
+  arr.get('/sonarr/api/v3/series', async () => {
+    const eps = st.episodes.filter((e) => e.seriesId === 41);
+    return [{ id: 41, title: 'Low Tide', tvdbId: 990101, tmdbId: 900101, monitored: true, seriesType: 'standard', statistics: { episodeCount: eps.filter((e) => e.monitored).length, episodeFileCount: eps.filter((e) => e.hasFile).length, totalEpisodeCount: eps.length } }];
+  });
+  arr.get('/sonarr/api/v3/episode', async (req) => st.episodes.filter((e) => String(e.seriesId) === new URL(req.url, 'http://x').searchParams.get('seriesId')));
+  arr.get('/sonarr/api/v3/episodefile', async () => st.files);
+  arr.delete<{ Params: { id: string } }>('/sonarr/api/v3/episodefile/:id', async (req, reply) => {
+    const id = Number(req.params.id);
+    st.files = st.files.filter((f) => f.id !== id);
+    for (const e of st.episodes) if (e.episodeFileId === id) Object.assign(e, { hasFile: false, episodeFileId: 0 });
+    return reply.code(200).send();
+  });
+  arr.put<{ Body: { episodeIds: number[]; monitored: boolean } }>('/sonarr/api/v3/episode/monitor', async (req, reply) => {
+    for (const e of st.episodes) if (req.body.episodeIds.includes(e.id)) e.monitored = req.body.monitored;
+    return reply.code(202).send();
+  });
+  arr.get('/sonarr/api/v3/command', async () => st.commands);
+  arr.delete<{ Params: { id: string } }>('/sonarr/api/v3/command/:id', async (req, reply) => {
+    st.commands = st.commands.filter((c) => String(c.id) !== req.params.id);
+    return reply.code(200).send();
+  });
+  arr.get('/sonarr/api/v3/queue', async () => ({ page: 1, pageSize: 1000, totalRecords: st.queue.length, records: st.queue }));
+  arr.delete<{ Params: { id: string } }>('/sonarr/api/v3/queue/:id', async (req, reply) => {
+    st.queue = st.queue.filter((q) => String(q.id) !== req.params.id);
+    return reply.code(200).send();
+  });
+  for (const app of ['radarr', 'sonarr']) {
+    arr.get(`/${app}/api/v3/health`, async () => []);
+    arr.get(`/${app}/api/v3/tag`, async () => []);
+    arr.get(`/${app}/api/v3/history/movie`, async () => []);
+    arr.get(`/${app}/api/v3/history/series`, async () => []);
+  }
+  arr.get('/radarr/api/v3/movie', async () => [st.movie]);
+  arr.put('/radarr/api/v3/movie/editor', async (req, reply) => { st.movie.monitored = (req.body as { monitored: boolean }).monitored; return reply.code(202).send(); });
+  arr.get('/radarr/api/v3/command', async () => st.radarrCommands);
+  arr.delete<{ Params: { id: string } }>('/radarr/api/v3/command/:id', async (req, reply) => { st.radarrCommands = st.radarrCommands.filter((c) => String(c.id) !== req.params.id); return reply.code(200).send(); });
+  arr.get('/radarr/api/v3/queue', async () => ({ page: 1, pageSize: 500, totalRecords: st.radarrQueue.length, records: st.radarrQueue }));
+  arr.delete<{ Params: { id: string } }>('/radarr/api/v3/queue/:id', async (req, reply) => { st.radarrQueue = st.radarrQueue.filter((q) => String(q.id) !== req.params.id); return reply.code(200).send(); });
+  arr.delete<{ Params: { id: string } }>('/radarr/api/v3/moviefile/:id', async (_req, reply) => { st.movie.hasFile = false; return reply.code(200).send(); });
+  await arr.listen({ port: 0, host: '127.0.0.1' });
+  arrUrl = `http://127.0.0.1:${(arr.server.address() as AddressInfo).port}`;
+}
+
+let fakes: Awaited<ReturnType<typeof startFakes>>;
+let app: FastifyInstance;
+let catalog: LiveCatalog;
+let sid = '';
+let seerrUser = 0;
+const H = () => ({ 'x-evsiu-session': sid });
+const cancel = async (payload: Record<string, unknown>) => {
+  const r = await app.inject({ method: 'POST', url: '/api/prepare/cancel', headers: H(), payload });
+  expect(r.statusCode, r.body).toBe(200);
+  return r.json() as PrepareCancelResult;
+};
+// Seerr: an open request (approved) of THIS profile for a show nobody has in the library, and for the film
+const requests = (id: number, mine = true) => [{ id, status: 2, is4k: false, requestedBy: { id: mine ? seerrUser : seerrUser + 50 } }];
+const tvNone = (id: number) => ({ ...(seerrFixture('tv-lowtide') as object), id, name: `Show ${id}`, externalIds: { tvdbId: 990101 }, mediaInfo: { id: 5, tmdbId: id, status: 3, mediaType: 'tv', requests: requests(555) } });
+
+beforeAll(async () => {
+  await startArr();
+  reset();
+  process.env.ARR_TRUTH_SEC = '0';
+  fakes = await startFakes({
+    seerrOverrides: {
+      '/api/v1/tv/900303': () => tvNone(900303),
+      '/api/v1/movie/900002': () => ({ ...(seerrFixture('movie-ashfall-processing') as object), mediaInfo: { id: 12, tmdbId: 900002, status: 3, mediaType: 'movie', requests: [...requests(777), ...requests(778, false)] } }),
+    },
+  });
+  const cfg = loadConfig({
+    MODE: 'live', JELLYFIN_URL: fakes.jfUrl, JELLYFIN_API_KEY: 'jf-api-key', SEERR_URL: fakes.seerrUrl, SEERR_API_KEY: 'seerr-key',
+    TMDB_IMAGE_BASE: `${fakes.seerrUrl}/t/p`, CACHE_DIR: mkdtempSync(join(tmpdir(), 'evsiu-b14c-')), WEB_DIR: '/nonexistent',
+    RADARR_URL: `${arrUrl}/radarr`, RADARR_API_KEY: 'radarr-key', SONARR_URL: `${arrUrl}/sonarr`, SONARR_API_KEY: 'sonarr-key',
+  });
+  const built = await buildApp(cfg);
+  app = built.app;
+  catalog = built.catalog!;
+  await app.ready();
+  sid = (await app.inject({ method: 'POST', url: '/api/login', payload: { profileId: IDS.edison, pin: '1234' } })).json().session;
+  seerrUser = catalog.sessions.get(sid)!.seerrUserId ?? 0;
+});
+afterAll(async () => {
+  delete process.env.ARR_TRUTH_SEC;
+  await app?.close();
+  await fakes?.close();
+  await arr?.close();
+});
+
+describe('Cancel a whole show (no episode id): everything the request created, nothing the library had', () => {
+  it('stops searches, drops queue rows, un-monitors, deletes the fresh import; keeps the library\'s episodes and old files', async () => {
+    reset();
+    const a = arrCalls.length;
+    const r = await cancel({ titleId: 'tmdb-tv-900101' });
+    expect(r).toMatchObject({ ok: true, kept: false, unmonitored: true, fileDeleted: true, filesDeleted: 1, queueRemoved: 3, searchesStopped: 3, keptInLibrary: 3 });
+    // un-monitored: exactly the episodes that were wanted and are not in the library (S1E4, S1E5, S2E1, S2E2), never S1E1-3
+    expect(arrCalls.slice(a).find((c) => c.method === 'PUT' && c.path === '/api/v3/episode/monitor')?.body).toEqual({ episodeIds: [5104, 5105, 5201, 5202], monitored: false });
+    expect(st.episodes.filter((e) => e.monitored).map((e) => e.id)).toEqual([5101, 5102, 5103]);
+    // the running searches of this show (episode, season, series), not another show's, not a library episode's, not RssSync
+    expect(st.commands.map((c) => c.id)).toEqual([4, 5, 6, 7]);
+    // the queue rows of this show: single episodes and the season pack; another show's row stays; removed from the client, not blocklisted
+    expect(st.queue.map((q) => q.id)).toEqual([34]);
+    const qd = arrCalls.slice(a).filter((c) => c.method === 'DELETE' && c.path.startsWith('/api/v3/queue/'));
+    expect(qd).toHaveLength(3);
+    for (const c of qd) expect(c.query).toEqual({ removeFromClient: 'true', blocklist: 'false', skipRedownload: 'true' });
+    // only the fresh import is deleted: the library's files and the old one Jellyfin does not list (not this request's) stay
+    expect(st.files.map((f) => f.id).sort()).toEqual([101, 102, 103, 106]);
+    expect(catalog.state.audit.list({ limit: 20 }).find((x) => x.action === 'prepare.cancel')).toMatchObject({ target: 'tmdb-tv-900101', ok: true });
+    expect(problems).toEqual([]);
+  });
+
+  it('one season only: the other season\'s episodes stay as they were', async () => {
+    reset();
+    const r = await cancel({ titleId: 'tmdb-tv-900101', season: 2 });
+    expect(r).toMatchObject({ ok: true, unmonitored: true, filesDeleted: 1, queueRemoved: 1, searchesStopped: 2 });
+    expect(st.episodes.filter((e) => e.monitored).map((e) => e.id)).toEqual([5101, 5102, 5103, 5104, 5105]); // season 1 untouched
+    expect(st.queue.map((q) => q.id)).toEqual([31, 32, 34]);
+    expect(st.commands.map((c) => c.id)).toEqual([1, 4, 5, 6, 7]);
+  });
+
+  it('cancelling again is harmless (nothing left to stop) and repeats nothing destructive', async () => {
+    reset();
+    await cancel({ titleId: 'tmdb-tv-900101' });
+    const a = arrCalls.length;
+    const r = await cancel({ titleId: 'tmdb-tv-900101' });
+    expect(r).toMatchObject({ ok: true, unmonitored: false, filesDeleted: 0, queueRemoved: 0, searchesStopped: 0 });
+    expect(writes(a)).toEqual([]);
+  });
+
+  it('a show nothing of which is in the library: this profile\'s open Seerr request is withdrawn too (another profile\'s is not)', async () => {
+    reset();
+    for (const e of st.episodes) e.hasFile = false;
+    const before = fakes.state.seerrDeleted.requests.length;
+    const r = await cancel({ titleId: 'tmdb-tv-900303' });
+    expect(r.ok).toBe(true);
+    expect(r.keptInLibrary).toBe(0);
+    expect(r.requestsWithdrawn).toBe(1);
+    expect(fakes.state.seerrDeleted.requests.slice(before)).toEqual([555]);
+  });
+});
+
+describe('Cancel one episode and a film (unchanged behaviour, now with the Seerr request withdrawn for films)', () => {
+  it('one episode that is not in the library: its search, queue row and monitoring go; the others stay', async () => {
+    reset();
+    const r = await cancel({ titleId: 'tmdb-tv-900101', episodeId: 'tmdbep-900101-1-4' });
+    expect(r).toMatchObject({ ok: true, unmonitored: true, queueRemoved: 1 });
+    expect(st.episodes.find((e) => e.id === 5104)!.monitored).toBe(false);
+    expect(st.episodes.find((e) => e.id === 5105)!.monitored).toBe(true);
+    expect(st.queue.map((q) => q.id)).toEqual([32, 33, 34]);
+  });
+  it('an episode the library lists is kept: nothing is touched', async () => {
+    reset();
+    const a = arrCalls.length;
+    expect(await cancel({ titleId: 'tmdb-tv-900101', episodeId: 'tmdbep-900101-1-2' })).toMatchObject({ ok: true, kept: true });
+    expect(await cancel({ titleId: 'tmdb-tv-900101', episodeId: `jfep-${IDS.lowtide}` })).toMatchObject({ ok: true, kept: true });
+    expect(writes(a)).toEqual([]);
+  });
+  it('a film not in the library: Radarr un-monitored, search stopped, queue row removed, file deleted, this profile\'s Seerr request withdrawn', async () => {
+    reset();
+    const before = fakes.state.seerrDeleted.requests.length;
+    const r = await cancel({ titleId: 'tmdb-movie-900002' });
+    expect(r).toMatchObject({ ok: true, unmonitored: true, queueRemoved: 1, fileDeleted: true, searchesStopped: 1, requestsWithdrawn: 1 });
+    expect(st.radarrQueue).toEqual([]);
+    expect(st.radarrCommands).toEqual([]);
+    expect(fakes.state.seerrDeleted.requests.slice(before)).toEqual([777]);
+  });
+  it('a film already in the library is kept', async () => {
+    reset();
+    expect(await cancel({ titleId: 'tmdb-movie-900001' })).toMatchObject({ ok: true, kept: true });
+  });
+  it('the watched / resume ledger is never touched by a cancel', async () => {
+    const before = catalog.state.ledger.all().length;
+    await cancel({ titleId: 'tmdb-tv-900101' });
+    expect(catalog.state.ledger.all().length).toBe(before);
+    expect(sonarr().every((c) => !c.path.includes('/progress'))).toBe(true);
+    expect(problems).toEqual([]);
+  });
+});

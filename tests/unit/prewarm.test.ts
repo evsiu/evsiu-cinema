@@ -76,12 +76,12 @@ describe('Up Next', () => {
     expect(upNextRow({ inProgress: [], nextEpisodes: [], readyRequests: [], myList: [] })).toBeNull();
   });
 
-  it('an episode that came out in the last three weeks is tagged New and listed before the other next episodes', () => {
+  it('an episode that came out in the last three weeks is tagged New, but the order is by the most recent play, not by freshness', () => {
     const mk = (id: string, airDate?: string) => ({ id, showId: 's', season: 2, number: 5, title: 'x', overview: '', runtimeMin: 50, still: T.lowtide.poster, availability: { state: 'ondemand' as const }, airDate });
     const day = new Date(Date.now() - 2 * 86_400_000).toISOString();
     const old = new Date(Date.now() - 90 * 86_400_000).toISOString();
-    const r = upNextRow({ inProgress: [], nextEpisodes: [{ title: T.vector, episode: mk('a', old) }, { title: T.lowtide, episode: mk('b', day) }], readyRequests: [], myList: [] })!;
-    expect(r.items.map((i) => i.caption)).toEqual(['New · S2 · E5', 'Next · S2 · E5']);
+    const r = upNextRow({ inProgress: [], nextEpisodes: [{ title: T.vector, episode: mk('a', old), lastPlayed: '2026-11-04T10:00:00Z' }, { title: T.lowtide, episode: mk('b', day), lastPlayed: '2026-11-01T10:00:00Z' }], readyRequests: [], myList: [] })!;
+    expect(r.items.map((i) => i.caption)).toEqual(['Next · S2 · E5', 'New · S2 · E5']);
   });
 });
 

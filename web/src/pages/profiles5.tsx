@@ -16,6 +16,7 @@ import { AVATAR_CATALOG, AVATAR_CATEGORIES, AVATAR_COUNT, avatarEntry, isAvatarI
 import type {
   AdminProfile,
   AuditEntry,
+  ClearMediaView,
   CreatedInvite,
   Invite,
   InvitePublic,
@@ -1881,7 +1882,37 @@ export function StorageSection() {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [drop, setDrop] = useState<{ titleId: string; title: string; sizeBytes: number } | null>(null);
+  const [clr, setClr] = useState<ClearMediaView | null>(null);
   if (!profile?.isAdmin || !source.janitor) return null;
+  // "Clear all downloaded media": step 1 is a dry run (counts + a one-time token), step 2 the confirmed clear
+  const previewClear = async () => {
+    if (!source.clearAllMedia) return;
+    setBusy(true);
+    try {
+      setClr(await run(() => source.clearAllMedia!({ dryRun: true })));
+    } catch (e) {
+      toast((e as Error).message, "err");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const doClear = async () => {
+    if (!clr?.confirm || !source.clearAllMedia) return;
+    setBusy(true);
+    try {
+      const r = await run(() => source.clearAllMedia!({ confirm: clr.confirm }));
+      setClr(null);
+      if (r.held) toast(r.held, "err");
+      else toast(r.errors?.length ? r.errors[0]! : `Cleared ${r.done ?? 0} ${r.done === 1 ? "title" : "titles"} · freed ${fmtBytes(r.freedBytes ?? 0)}`, r.errors?.length ? "err" : "ok");
+      bump();
+      load();
+    } catch (e) {
+      toast((e as Error).message, "err");
+      setClr(null);
+    } finally {
+      setBusy(false);
+    }
+  };
   const removeOne = async () => {
     if (!drop || !source.removeFromNas) return;
     setBusy(true);
@@ -1945,6 +1976,14 @@ export function StorageSection() {
             </span>
           </Focusable>
         )}
+        {st && source.clearAllMedia && (
+          <Focusable className="setting" testId="storage-clearall" onEnter={() => void (busy ? undefined : previewClear())}>
+            <span>Clear all downloaded media</span>
+            <span className="setting-val">
+              Count first <Icon name="chevronRight" size={16} />
+            </span>
+          </Focusable>
+        )}
       </FocusSection>
       {err && <ErrorNote error={new Error(err)} retry={load} />}
       {st && (
@@ -1986,6 +2025,39 @@ export function StorageSection() {
           </Focusable>
         </FocusSection>
       </Modal>
+      <Modal open={!!clr} onClose={() => setClr(null)} title="Clear all downloaded media?" focusKey="CLEAR-ALL">
+        {clr && (
+          <>
+            <p className="muted" data-testid="clearall-summary">
+              {clr.movies + clr.series === 0
+                ? "Nothing downloaded is on the NAS right now."
+                : `${clr.movies} ${clr.movies === 1 ? "film" : "films"} and ${clr.series} ${clr.series === 1 ? "show" : "shows"} (${clr.episodeFiles} episode ${clr.episodeFiles === 1 ? "file" : "files"}) · ${fmtBytes(clr.totalBytes)} will be deleted from the NAS and from Radarr / Sonarr. They stay requestable.`}
+            </p>
+            <p className="muted small" data-testid="clearall-kept">
+              Not touched: {clr.kept.join(" · ")}.
+            </p>
+            {clr.skipped.length > 0 && (
+              <p className="muted small" data-testid="clearall-skipped">
+                Left alone: {clr.skipped.slice(0, 5).map((x) => `${x.title} (${x.why})`).join(", ")}
+                {clr.skipped.length > 5 ? " …" : ""}
+              </p>
+            )}
+            {!clr.gates.canDelete && (
+              <p className="muted small" data-testid="clearall-gates">
+                This is switched off on the server. To allow it, set {clr.gates.missing.join(" and ")} and restart.
+              </p>
+            )}
+          </>
+        )}
+        <FocusSection focusKey="CLEAR-ALL-ACT" className="modal-actions" row>
+          <Focusable className="btn btn-pill" onEnter={() => setClr(null)}>
+            Keep
+          </Focusable>
+          <Focusable className="btn btn-pill btn-danger" onEnter={() => void (busy || !clr?.gates.canDelete || clr.movies + clr.series === 0 ? undefined : doClear())} testId="clearall-confirm">
+            {busy ? "Clearing…" : "Clear all"}
+          </Focusable>
+        </FocusSection>
+      </Modal>
       <Modal open={confirm} onClose={() => setConfirm(false)} title="Clean up the NAS now?" focusKey="JANITOR">
         <p className="muted">
           {st?.plan.length
@@ -2002,6 +2074,55 @@ export function StorageSection() {
         </FocusSection>
       </Modal>
       {prompt}
+    </section>
+  );
+}
+
+/**
+ * "Clear Recently played": empties this profile's Recently played row (it also expires by itself after RECENT_PLAYED_DAYS, 30). Watched marks,
+ * resume points and Up Next are not touched. POST /api/recent/clear.
+ */
+export function RecentlyPlayedSection() {
+  const { source, toast, bump } = useApp();
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (!source.clearRecentlyPlayed) return null;
+  const clear = async () => {
+    setBusy(true);
+    try {
+      await source.clearRecentlyPlayed!();
+      setConfirm(false);
+      toast("Recently played cleared", "ok");
+      bump();
+    } catch (e) {
+      toast((e as Error).message, "err");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="settings-section" id="recently-played" data-testid="recent-section">
+      <h2 className="row-title">Recently played</h2>
+      <p className="muted">Titles drop off this row by themselves after 30 days without playing them. Clearing it empties the row now; what you have watched, where you stopped and Up Next are kept.</p>
+      <FocusSection focusKey="RECENT" className="settings-list">
+        <Focusable className="setting" testId="recent-clear" onEnter={() => setConfirm(true)}>
+          <span>Clear Recently played</span>
+          <span className="setting-val">
+            <Icon name="chevronRight" size={16} />
+          </span>
+        </Focusable>
+      </FocusSection>
+      <Modal open={confirm} onClose={() => setConfirm(false)} title="Clear Recently played?" focusKey="RECENT-CONFIRM">
+        <p className="muted">The row starts empty. Your watched marks, resume points and Up Next stay.</p>
+        <FocusSection focusKey="RECENT-ACT" className="modal-actions" row>
+          <Focusable className="btn btn-pill" onEnter={() => setConfirm(false)}>
+            Keep
+          </Focusable>
+          <Focusable className="btn btn-pill btn-danger" onEnter={() => void (busy ? undefined : clear())} testId="recent-clear-confirm">
+            {busy ? "Clearing…" : "Clear"}
+          </Focusable>
+        </FocusSection>
+      </Modal>
     </section>
   );
 }

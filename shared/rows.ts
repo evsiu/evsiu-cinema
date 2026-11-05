@@ -27,19 +27,24 @@ export function continueWatchingRow(entries: ContinueEntry[], hidden: Set<string
   return items.length ? { id: 'continue', title: 'Continue Watching', layout: 'landscape', items, removable: true } : null;
 }
 
-/** Recently played: what this profile watched lately, whatever the percentage (finished and barely-started included). */
-export function recentRow(entries: ContinueEntry[], upNext?: Row | null): Row | null {
-  // Up Next and Recently played always agree: a show or film in Up Next that you resumed or are continuing (not a My List
-  // suggestion) has been played, so it is listed here too even when the watch ledger doesn't hold it (older history, other source)
-  const known = new Set(entries.flatMap((e) => titleKeys(e.title)));
-  const extra: ContinueEntry[] = (upNext?.items ?? [])
-    .filter((it) => /^(Resume|Next|New)\b/.test(it.caption ?? '') && !titleKeys(it.title).some((k) => known.has(k)))
-    .map((it) => ({ title: it.title, episode: it.episode, progress: it.title.user?.progress ?? 0, lastPlayed: '' }));
-  entries = [...entries, ...extra];
-  // cover art (poster cards that open the title's page), one per show / film: the latest thing played of it
+/** how long a play stays in the Recently played row (server: RECENT_PLAYED_DAYS) */
+export const RECENT_PLAYED_DAYS = 30;
+
+/**
+ * Recently played: what this profile watched lately, whatever the percentage (finished and barely-started included), newest play first,
+ * ONE card per show / film (the latest thing played of it). It EXPIRES: an entry whose last play is older than `maxAgeDays` (default
+ * 30), has no known date, or is at or before `clearedAt` ("Clear Recently played") is not listed. The row is a view of play history,
+ * so a show that is only in Up Next (no play in the window) is not added here. Watched marks and resume points are not affected.
+ */
+export function recentRow(entries: ContinueEntry[], o: { now?: number; maxAgeDays?: number; clearedAt?: number } = {}): Row | null {
+  const now = o.now ?? Date.now();
+  const oldest = now - (o.maxAgeDays ?? RECENT_PLAYED_DAYS) * 86_400_000;
+  const at = (e: ContinueEntry): number => Date.parse(e.lastPlayed) || 0;
   const seen = new Set<string>();
-  const items = [...entries]
-    .sort((a, b) => b.lastPlayed.localeCompare(a.lastPlayed))
+  const items = entries
+    .filter((e) => at(e) > oldest && at(e) > (o.clearedAt ?? 0))
+    .sort((a, b) => at(b) - at(a))
+    // cover art (poster cards that open the title's page), one per show / film: the latest thing played of it
     .filter((e) => {
       const ks = titleKeys(e.title);
       if (ks.some((k) => seen.has(k))) return false;
