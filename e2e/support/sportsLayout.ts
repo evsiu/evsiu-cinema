@@ -58,12 +58,12 @@ export async function go(page: Page, url: string, vp?: Vp) {
 
 const tomorrow = () => new Date(Date.now() - 5 * 3600_000 + 86400_000).toISOString().slice(0, 10);
 const yesterday = () => new Date(Date.now() - 5 * 3600_000 - 86400_000).toISOString().slice(0, 10);
-export interface PageDef { name: string; url: string; tab?: string; click?: string; bracket?: boolean; hubView?: 'watch' | 'scores' }
+export interface PageDef { name: string; url: string; tab?: string; click?: string; bracket?: boolean; hubView?: 'home' | 'watch' | 'scores' }
 export function pageDefs(): PageDef[] {
   const y = yesterday(), tm = tomorrow();
   const tabs = (id: string, name: string, which = ['scores', 'standings', 'leaders', 'news']): PageDef[] => which.map((t) => ({ name: `${name}-${t}`, url: `/sports/league/${id}`, tab: t }));
   return [
-    { name: 'hub', url: '/sports' }, { name: 'hub-watch', url: '/sports', hubView: 'watch' }, { name: 'hub-leagues', url: '/sports', hubView: 'scores' }, { name: 'olympics', url: '/sports/olympics' }, { name: 'f1-analytics', url: '/sports/f1' },
+    { name: 'hub', url: '/sports' }, { name: 'hub-home', url: '/sports', hubView: 'home' }, { name: 'hub-watch', url: '/sports', hubView: 'watch' }, { name: 'hub-leagues', url: '/sports', hubView: 'scores' }, { name: 'olympics', url: '/sports/olympics' }, { name: 'f1-analytics', url: '/sports/f1' },
     ...tabs('nba', 'nba'), ...tabs('nhl', 'nhl', ['scores', 'standings']), ...tabs('mlb', 'mlb', ['scores', 'standings']), ...tabs('nfl', 'nfl', ['scores', 'standings']),
     ...tabs('eng.1', 'epl', ['scores', 'standings', 'leaders']), ...tabs('usa.1', 'mls', ['scores', 'standings']),
     ...tabs('atp', 'atp', ['scores', 'standings', 'leaders', 'news']), ...tabs('pga', 'pga', ['scores', 'standings', 'leaders']), ...tabs('ufc', 'ufc', ['scores', 'standings']),

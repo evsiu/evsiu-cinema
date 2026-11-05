@@ -172,6 +172,7 @@ test.describe('Live strip per device', () => {
 test.describe('Sports hub surfaces share one budget', () => {
   test('TV: the Watch stage and the time rail never decode two at once', async ({ browser }) => {
     const page = await ready(browser, { viewport: { width: 1920, height: 1080 }, userAgent: UA.fireTv });
+    await page.addInitScript(() => { try { sessionStorage.setItem('evsiu.sports.view', 'watch'); } catch { /* none */ } }); // the hub opens on Home
     await page.goto('/sports?layout=tv');
     await expect(page.getByTestId('sports-stage')).toBeVisible();
     await expect.poll(() => page.locator('video.lps-video').count(), { timeout: 15_000 }).toBeGreaterThan(0);
@@ -187,6 +188,7 @@ test.describe('Sports hub surfaces share one budget', () => {
 
   test('desktop hub: stage + rail together stay inside 4', async ({ browser }) => {
     const page = await ready(browser, { viewport: { width: 1920, height: 1080 } });
+    await page.addInitScript(() => { try { sessionStorage.setItem('evsiu.sports.view', 'watch'); } catch { /* none */ } }); // the hub opens on Home
     await page.goto('/sports');
     await expect.poll(() => page.locator('video.lps-video').count(), { timeout: 15_000 }).toBeGreaterThan(0);
     await page.locator('.tl-rail').first().scrollIntoViewIfNeeded();
@@ -204,7 +206,7 @@ test('a docked mini player keeps its decoder: a narrow window keeps stills, a wi
   await page.goBack();
   await expect(page.getByTestId('mini-player')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-mini-player', '');
-  await page.evaluate(() => { history.pushState({}, '', '/sports'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await page.evaluate(() => { sessionStorage.setItem('evsiu.sports.view', 'watch'); history.pushState({}, '', '/sports'); window.dispatchEvent(new PopStateEvent('popstate')); });
   await expect(page.getByTestId('sports-stage')).toHaveAttribute('data-preview', 'still:main-player', { timeout: 10_000 });
   expect(await page.locator('video.lps-video').count()).toBe(0);
   await page.context().close();

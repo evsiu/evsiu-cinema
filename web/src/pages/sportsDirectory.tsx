@@ -14,6 +14,9 @@ import '../styles/sports4.css';
 import '../styles/sports-b3.css';
 import { usePageStateOf } from '../nav/restore';
 
+/** the ledger's mark column is fixed-width: a long short name is abbreviated here (the row's label still carries the full name) */
+const ledgerMark = (short: string) => ({ NASCAR: 'NAS', IndyCar: 'INDY', Olympics: 'OLY' } as Record<string, string>)[short] ?? leagueMark(short).slice(0, 4);
+
 const ORDER: SportGroup[] = ['Football', 'Basketball', 'Baseball', 'Hockey', 'Soccer', 'College', 'Racing', 'Combat', 'Golf & Tennis'];
 
 /** `around` is today's games across the big leagues (the hub fetches it once for the stage, the hero and this page) */
@@ -47,7 +50,7 @@ export function LeagueDirectory({ around }: { around: AroundGame[] | undefined }
     const nx = next[l.id];
     return (
       <Focusable key={pre + l.id} as="div" focusKey={`LD-${n++}`} className={`ld-row${live[l.id] ? ' is-live' : ''}`} extraProps={{ 'data-mark': leagueMark(l.short) }} onEnter={() => nav(path)} testId={`${pre || 'league-'}${l.id}`} label={l.name}>
-        <b className="ld-short">{leagueMark(l.short)}</b>
+        <b className="ld-short">{ledgerMark(l.short)}</b>
         <span className="ld-name">{l.name}{favLeagues.has(l.id) && <i className="ld-fav">Following</i>}</span>
         <span className="ld-livecol">{live[l.id] ? <i className="ld-live"><i className="sg-dot" />{live[l.id]} LIVE</i> : null}</span>
         <span className="ld-next">{nx ? <><small>{nx.when}</small> <em>{nx.text}</em></> : <small className="ld-none">{l.id === 'olympics' ? 'Summer and Winter Games' : 'Open league'}</small>}</span>

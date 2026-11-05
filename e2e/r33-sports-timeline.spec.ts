@@ -7,6 +7,7 @@ async function signIn(page: Page) {
   await page.goto('/profiles?mockSpeed=6');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
+  await page.evaluate(() => sessionStorage.setItem('evsiu.sports.view', 'watch')); // the hub opens on Home; these tests drive the Watch view
 }
 
 const railState = (page: Page) =>
@@ -14,7 +15,7 @@ const railState = (page: Page) =>
     const r = document.querySelector('.tl-rail') as HTMLElement;
     const live = document.querySelector('.tl-mark.now') as HTMLElement;
     const soon = document.querySelector('.tl-mark.soon') as HTMLElement;
-    return { left: r.scrollLeft, live: live.offsetLeft, soon: soon.offsetLeft, width: r.clientWidth, max: r.scrollWidth - r.clientWidth };
+    return { pad: parseFloat(getComputedStyle(r).paddingLeft) || 8, left: r.scrollLeft, live: live.offsetLeft, soon: soon.offsetLeft, width: r.clientWidth, max: r.scrollWidth - r.clientWidth };
   });
 
 test('hub: the rail opens on LIVE, scroll right = coming up, scroll left = recorded, Live snaps back', async ({ page }) => {
@@ -26,7 +27,7 @@ test('hub: the rail opens on LIVE, scroll right = coming up, scroll left = recor
   await expect(tl).toHaveAttribute('data-seg', 'live');
   // parked on the NOW marker (within a tile of it), not at the far left, when something is recorded
   const s0 = await railState(page);
-  expect(Math.abs(s0.left - Math.min(s0.max, Math.max(0, s0.live - 8)))).toBeLessThan(40);
+  expect(Math.abs(s0.left - Math.min(s0.max, Math.max(0, s0.live - s0.pad)))).toBeLessThan(6);
   await expect(page.locator('.tl-tile.k-live').first()).toBeVisible();
   // coming up (right)
   await page.getByTestId('tl-jump-future').click();
@@ -87,29 +88,32 @@ test('Leagues: sport chips narrow the directory and All sports restores it', asy
   await expect.poll(() => page.locator('.ld-row').count()).toBe(all);
 });
 
-test('slide buttons page the rails and disable at the ends', async ({ page }) => {
+test('slide buttons page the Timeline rail and disable at the ends; the Leagues ledger never slides sideways', async ({ page }) => {
   await signIn(page);
   await page.goto('/sports');
-  await page.getByTestId('sports-view-scores').click();
-  await expect(page.getByTestId('sports-leagues')).toBeVisible();
-  // the Soccer group is wider than the screen: it is one row with a right button that moves it
-  const grid = page.locator('.ld-group:has(h2:text-is("Soccer"))').locator('.ld-grid').first();
-  await expect.poll(() => grid.evaluate((e) => e.scrollWidth > e.clientWidth)).toBeTruthy();
-  await grid.hover();
-  const right = page.locator('.ld-group:has(h2:text-is("Soccer"))').getByTestId('slide-right');
-  const left = page.locator('.ld-group:has(h2:text-is("Soccer"))').getByTestId('slide-left');
-  await grid.evaluate((e) => { e.scrollLeft = 0; });
+  await expect(page.getByTestId('tl-rail')).toBeVisible();
+  // the Timeline is one row wider than the screen: a right button moves it
+  const rail = page.getByTestId('tl-rail');
+  await expect.poll(() => rail.evaluate((e) => e.scrollWidth > e.clientWidth)).toBeTruthy();
+  await rail.hover();
+  const frame = page.locator('.tl-frame');
+  const right = frame.getByTestId('slide-right');
+  const left = frame.getByTestId('slide-left');
+  await rail.evaluate((e) => { e.scrollLeft = 0; });
   await expect(left).toBeDisabled();
   await right.click();
-  await expect.poll(() => grid.evaluate((e) => e.scrollLeft)).toBeGreaterThan(100);
+  await expect.poll(() => rail.evaluate((e) => e.scrollLeft)).toBeGreaterThan(100);
   await expect(left).toBeEnabled();
   // a sideways wheel (thumb wheel on a mouse) scrolls it too
-  // (the right button paged this row all the way to its end, so there is nothing left to scroll: go back to the middle first)
-  await grid.evaluate((e) => { e.scrollLeft = 100; });
-  const before = await grid.evaluate((e) => e.scrollLeft);
-  await grid.hover();
+  await rail.evaluate((e) => { e.scrollLeft = 100; });
+  const before = await rail.evaluate((e) => e.scrollLeft);
+  await rail.hover();
   await page.mouse.wheel(300, 0);
-  await expect.poll(() => grid.evaluate((e) => e.scrollLeft)).toBeGreaterThan(before);
+  await expect.poll(() => rail.evaluate((e) => e.scrollLeft)).toBeGreaterThan(before);
+  // Leagues is a ledger: a column, no sliding rows
+  await page.getByTestId('sports-view-scores').click();
+  await expect(page.getByTestId('sports-leagues')).toBeVisible();
+  expect(await page.locator('[data-testid="sports-leagues"] .slide-row').count()).toBe(0);
 });
 
 test('Record starts a recording and the same button stops it', async ({ page }) => {

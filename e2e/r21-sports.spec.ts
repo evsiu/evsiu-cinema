@@ -186,6 +186,7 @@ test('Live guide: a channel with no programme data still gets a "Live" block', a
 test('Sports → Watch: live sports channels, coming up with Record, recordings; switching to Scores and back', async ({ page }) => {
   await signIn(page);
   await page.goto('/sports');
+  await page.getByTestId('sports-view-watch').click(); // the hub opens on Home (the live band); Watch is one tap away
   await expect(page.getByTestId('sports-timeline')).toBeVisible();
   await expect(page.locator('.tl-tile.k-live').first()).toBeVisible();
   // an upcoming airing carries Record; selecting it schedules it
