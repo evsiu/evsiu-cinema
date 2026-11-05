@@ -1,0 +1,144 @@
+// Hedged per-indexer search (server/src/hedged-search.ts) with a fake Prowlarr and Sonarr.
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { HedgedSearch, hedgeConfigFromEnv, looksLikePack, queryOf, roughRank, titleMatchesEpisode } from '../../server/src/hedged-search';
+import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv } from '../../server/src/release-prefilter';
+import { SharedIndexerBudget } from '../../server/src/indexer-budget';
+import { PROWLARR, SONARR, World } from '../pipeline/world';
+
+let w: World;
+beforeEach(async () => { w = new World(); await w.start(); });
+afterEach(async () => { await w.stop(); });
+
+const cfg = (o = {}) => ({ ...hedgeConfigFromEnv({}), afterMs: 120, deadlineMs: 500, perIndexerMs: 3000, ...o });
+const REQ = { kind: 'sonarr' as const, app: 'sonarr', e: SONARR, seriesId: 7, itemId: 103, label: 'Avatar S01E03', season: 1, episode: 3, ids: { tvdbId: 99, tmdbId: 5 } };
+const budget = () => new SharedIndexerBudget({ config: () => ({ total: 100, consumers: { user: { priority: 0, reserve: 0, cap: 100 }, research: { priority: 1, reserve: 0, cap: 1 }, heal: { priority: 1, reserve: 0, cap: 1 }, prober: { priority: 2, reserve: 0, cap: 1 }, audit: { priority: 2, reserve: 0, cap: 1 }, keeper: { priority: 2, reserve: 0, cap: 1 }, findable: { priority: 3, reserve: 0, cap: 1 } } }) });
+
+describe('title helpers', () => {
+  it('matches the episode, multi-episode files and 1x03; a season pack is not an episode', () => {
+    expect(titleMatchesEpisode('Avatar.S01E03.1080p.WEB-DL-NTb', 1, 3)).toBe(true);
+    expect(titleMatchesEpisode('Avatar.S01E02E03.1080p', 1, 3)).toBe(true);
+    expect(titleMatchesEpisode('Avatar 1x03 720p', 1, 3)).toBe(true);
+    expect(titleMatchesEpisode('Avatar.S01E04.1080p', 1, 3)).toBe(false);
+    expect(titleMatchesEpisode('Avatar.S02E03.1080p', 1, 3)).toBe(false);
+    expect(looksLikePack('Avatar.S01.COMPLETE.1080p')).toBe(true);
+    expect(looksLikePack('Avatar.S01E03.1080p')).toBe(false);
+  });
+  it('rough rank: preferred resolution first, cams last, brand-new posts a little lower', () => {
+    expect(roughRank({ title: 'x 1080p WEB-DL' })).toBeGreaterThan(roughRank({ title: 'x 720p WEB-DL' }));
+    expect(roughRank({ title: 'x 1080p HDCAM' })).toBeLessThan(0);
+    expect(roughRank({ title: 'x 1080p WEB-DL', ageHours: 0.2 })).toBeLessThan(roughRank({ title: 'x 1080p WEB-DL', ageHours: 5 }));
+  });
+  it('queryOf builds ID queries only', () => {
+    expect(queryOf(REQ)).toMatchObject({ kind: 'tv', tvdbId: 99, season: 1, episode: 3 });
+    expect(queryOf({ kind: 'radarr', ids: { tmdbId: 5 } })).toMatchObject({ kind: 'movie', tmdbId: 5 });
+    expect(queryOf({ kind: 'sonarr' })).toBeUndefined();
+  });
+});
+
+describe('HedgedSearch', () => {
+  it('queries every usenet indexer by ID in parallel and returns at the deadline with what arrived; the slow one is kept as late', async () => {
+    w.addIndexer(1, 'NZBgeek'); w.addIndexer(2, 'Crawler', { delayMs: 1500 }); w.addIndexer(3, 'Torrenty', { protocol: 'torrent' });
+    w.add(103, { title: 'Avatar.S01E03.1080p.WEB-DL-A', indexerId: 1 });
+    w.add(103, { title: 'Avatar.S01E03.720p-B', indexerId: 2 });
+    const h = new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: budget() });
+    const t0 = Date.now();
+    const r = await h.search({ kind: 'tv', tvdbId: 99, season: 1, episode: 3 });
+    expect(Date.now() - t0).toBeLessThan(900);
+    expect(r.complete).toBe(false);
+    expect(r.hits.map((x) => x.title)).toEqual(['Avatar.S01E03.1080p.WEB-DL-A']);
+    expect(r.perIndexer.map((p) => p.status)).toEqual(['ok', 'pending']);
+    // ID query, no name; torrent indexer never asked
+    const q = w.prowlarrSearches[0]!.query;
+    expect(q).toContain('tvdbId=99'); expect(q).toContain('season=1'); expect(q).toContain('ep=3'); expect(q).not.toContain('query=');
+    expect(w.prowlarrSearches.map((s) => s.id).sort()).toEqual([1, 2]);
+    const late = await r.late;
+    expect(late.map((x) => x.title)).toEqual(['Avatar.S01E03.720p-B']);
+    expect(h.lateFor({ kind: 'tv', tvdbId: 99, season: 1, episode: 3 })).toHaveLength(1);
+  });
+
+  it('an indexer that answers 429 is parked: the next search does not ask it again; each query is charged to the budget', async () => {
+    w.addIndexer(1, 'NZBgeek'); w.addIndexer(2, 'Crawler', { status: 429 });
+    w.add(103, { title: 'Avatar.S01E03.1080p-A', indexerId: 1 });
+    const b = budget();
+    const h = new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: b });
+    const q = { kind: 'tv' as const, tvdbId: 99, season: 1, episode: 3 };
+    const r1 = await h.search(q);
+    expect(r1.perIndexer.find((p) => p.id === 2)!.status).toBe('rate-limited');
+    expect(b.stats().used).toBe(2);
+    const r2 = await h.search(q);
+    expect(r2.perIndexer.find((p) => p.id === 2)!.status).toBe('parked');
+    expect(w.prowlarrSearches.filter((s) => s.id === 2)).toHaveLength(1);
+    expect(b.stats().used).toBe(3);
+  });
+
+  it('an indexer the budget refuses is not asked', async () => {
+    w.addIndexer(1, 'NZBgeek');
+    const b = new SharedIndexerBudget({ config: () => ({ total: 0, consumers: { user: { priority: 0, reserve: 0, cap: 0 }, research: { priority: 1, reserve: 0, cap: 0 }, heal: { priority: 1, reserve: 0, cap: 0 }, prober: { priority: 2, reserve: 0, cap: 0 }, audit: { priority: 2, reserve: 0, cap: 0 }, keeper: { priority: 2, reserve: 0, cap: 0 }, findable: { priority: 3, reserve: 0, cap: 0 } } }) });
+    const h = new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: b });
+    const r = await h.search({ kind: 'tv', tvdbId: 99, season: 1, episode: 3 });
+    expect(r.perIndexer[0]!.status).toBe('budget');
+    expect(w.prowlarrSearches).toHaveLength(0);
+  });
+});
+
+describe('the prefilter hook', () => {
+  const mk = (hedge: HedgedSearch) => {
+    const pcfg = { ...prefilterConfigFromEnv({}), refreshMs: 0 };
+    const { triage } = w.triage();
+    return new ReleasePrefilter(pcfg, { fetchImpl: w.fetchImpl, memory: new DeadReleaseMemory(pcfg), triage, search: hedge.hook() });
+  };
+
+  it('arr search slow (5 s) + one slow indexer: the search phase ends near the deadline, the hedged hit is triaged and pushed', async () => {
+    w.addIndexer(1, 'NZBgeek'); w.addIndexer(2, 'Crawler', { delayMs: 4000 });
+    const hit = w.add(103, { title: 'Avatar.S01E03.1080p.WEB-DL-A', indexerId: 1 });
+    w.searchDelayMs = 3000;
+    const h = new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: budget() });
+    const t0 = Date.now();
+    const out = await mk(h).searchAndGrab(REQ);
+    const total = Date.now() - t0;
+    expect(out).toMatchObject({ handled: true, action: 'grabbed' });
+    expect(w.grabbed).toEqual([expect.objectContaining({ guid: hit.guid })]);
+    expect(out.searchMs).toBeLessThan(1000); // vs 3000+ for the arr's own list
+    expect(total).toBeLessThan(2000);
+    expect(h.counters.usedHedge).toBe(1);
+  });
+
+  it('arr search fast: no hedge query is made at all (no extra indexer cost)', async () => {
+    w.addIndexer(1, 'NZBgeek');
+    w.add(103, { title: 'Avatar.S01E03.1080p-A', indexerId: 1 });
+    const h = new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: budget() });
+    await mk(h).searchAndGrab(REQ);
+    expect(h.counters.hedged).toBe(0);
+    expect(w.prowlarrSearches).toHaveLength(0);
+  });
+
+  it('hedge hits all dead: the arr\'s late list is the fallback and its release is grabbed', async () => {
+    w.addIndexer(1, 'NZBgeek');
+    w.add(103, { title: 'Avatar.S01E03.1080p-DEAD', indexerId: 1, allDead: true });
+    const good = w.add(103, { title: 'Avatar.S01E03.1080p-GOOD', indexerId: 9 });
+    w.searchDelayMs = 700;
+    const h = new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: budget() });
+    const out = await mk(h).searchAndGrab(REQ);
+    expect(out.action).toBe('grabbed');
+    expect(w.grabbed.map((g) => g.guid)).toEqual([good.guid]);
+  });
+
+  it('no hedge hits at all: waits for the arr and uses its list', async () => {
+    w.addIndexer(1, 'NZBgeek', { status: 503 });
+    const good = w.add(103, { title: 'Avatar.S01E03.1080p-GOOD', indexerId: 9 });
+    w.searchDelayMs = 600;
+    const h = new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: budget() });
+    const out = await mk(h).searchAndGrab(REQ);
+    expect(out.action).toBe('grabbed');
+    expect(w.grabbed[0]!.guid).toBe(good.guid);
+  });
+
+  it('kill switch: HEDGED_SEARCH=off never queries Prowlarr', async () => {
+    w.addIndexer(1, 'NZBgeek');
+    w.add(103, { title: 'Avatar.S01E03.1080p-A', indexerId: 1 });
+    w.searchDelayMs = 400;
+    const h = new HedgedSearch(cfg({ mode: 'off' }), { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: budget() });
+    await mk(h).searchAndGrab(REQ);
+    expect(w.prowlarrSearches).toHaveLength(0);
+  });
+});

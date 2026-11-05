@@ -67,6 +67,12 @@ export class World {
   pushRejects = new Set<string>();
   postReleaseFails = false;
   nzbFetches = 0;
+  /** Prowlarr's indexers: per-indexer latency / status; their rows are the releases added with that indexerId */
+  indexers = new Map<number, { name: string; delayMs: number; status: number; protocol?: string }>();
+  prowlarrSearches: { id: number; query: string }[] = [];
+  addIndexer(id: number, name: string, o: { delayMs?: number; status?: number; protocol?: string } = {}): void {
+    this.indexers.set(id, { name, delayMs: o.delayMs ?? 0, status: o.status ?? 200, protocol: o.protocol });
+  }
   private t0 = Date.now();
   private n = 0;
 
@@ -116,6 +122,16 @@ export class World {
       if (rel.spec.nzbDelayMs) await new Promise((r) => setTimeout(r, rel.spec.nzbDelayMs));
       if (rel.spec.nzbStatus) return new Response('err', { status: rel.spec.nzbStatus });
       return new Response(rel.xml, { status: 200 });
+    }
+    if (u.host === 'prowlarr:9696' && u.pathname === '/api/v1/indexer') return json([...this.indexers].map(([id, x]) => ({ id, name: x.name, enable: true, protocol: x.protocol ?? 'usenet', priority: 25 })));
+    if (u.host === 'prowlarr:9696' && u.pathname === '/api/v1/search') {
+      const id = Number(u.searchParams.get('indexerIds'));
+      const ix = this.indexers.get(id);
+      this.prowlarrSearches.push({ id, query: u.search });
+      if (!ix) return new Response('no', { status: 404 });
+      if (ix.delayMs) await new Promise((r) => setTimeout(r, ix.delayMs));
+      if (ix.status !== 200) return new Response('x', { status: ix.status });
+      return json([...this.releases.values()].filter((r) => r.indexerId === id).map((r) => ({ guid: r.guid, indexerId: id, indexer: ix.name, title: r.title, size: r.spec.size ?? 1_500_000_000, protocol: 'usenet', downloadUrl: r.dl, publishDate: new Date().toISOString(), age: 0 })));
     }
     if (u.pathname === '/api/v3/blocklist') return json({ records: this.blocklist.map((b, i) => ({ id: i, date: new Date().toISOString(), message: 'fast-fail segment check failed: no regular files', ...b })) });
     if (u.pathname === '/api/v3/release' && method === 'GET') {

@@ -196,6 +196,8 @@ export interface ArrRelease {
   customFormatScore?: number;
   /** where the NZB can be fetched (carries the indexer key: used for triage only, never logged, never stored on disk) */
   downloadUrl?: string;
+  /** 'prowlarr': found by the hedged search / ladder, not by the arr (enters through release/push) */
+  source?: 'prowlarr';
   publishDate?: string;
   age?: number;
   ageHours?: number;
@@ -226,6 +228,8 @@ export interface PrefilterRequest {
   ledgerScope?: string;
   season?: number;
   episode?: number;
+  /** ids the hedged search and the ladder query by (never by name first) */
+  ids?: { tvdbId?: number; tmdbId?: number; imdbId?: string; title?: string; year?: number; alt?: string[]; anime?: boolean; absolute?: number };
   /** asked right before a grab: false = the arr started its own download meanwhile (a film Seerr handed to Radarr), grab nothing */
   stillWanted?: () => Promise<boolean>;
 }
@@ -261,7 +265,7 @@ export interface PrefilterDeps {
   /** the fallback ladder (search-ladder.ts); unset = the arr's interactive search only */
   ladder?: SearchLadderHook;
   /** hedged per-indexer search (hedged-search.ts): gets the arr search as a function it may race; unset = the arr's interactive search */
-  search?: (req: PrefilterRequest, arrSearch: () => Promise<ArrRelease[]>) => Promise<ArrRelease[]>;
+  search?: (req: PrefilterRequest, arrSearch: () => Promise<ArrRelease[]>) => Promise<ArrRelease[] | { list: ArrRelease[]; late?: Promise<ArrRelease[]> }>;
 }
 
 /** the part of the fallback ladder the pre-filter calls when the arr's own list gives nothing usable (search-ladder.ts implements it) */
@@ -516,10 +520,13 @@ export class ReleasePrefilter {
 
       const t0 = this.now();
       let list: ArrRelease[];
+      let lateArr: Promise<ArrRelease[]> | undefined;
       try {
         // the interactive search spends indexer queries: counted for the shared budget, never refused (a person is waiting)
         sharedIndexerBudget().take('user');
-        list = await (this.d.search ? this.d.search(req, () => this.arrSearch(req)) : this.arrSearch(req));
+        const got = await (this.d.search ? this.d.search(req, () => this.arrSearch(req)) : this.arrSearch(req));
+        if (Array.isArray(got)) list = got;
+        else { list = got.list; lateArr = got.late; }
       } catch (err) {
         return skip('fallback', `interactive search failed: ${String(err).slice(0, 100)}`, { searchMs: this.now() - t0 });
       }
@@ -527,24 +534,28 @@ export class ReleasePrefilter {
       const itemKey = `${req.app}:${req.kind}:${req.itemId}`;
       const dropped: string[] = [];
       let droppedN = 0;
-      const candidates: { r: ArrRelease; rank: number }[] = [];
-      list.forEach((r, rank) => {
-        if (!r?.guid || typeof r.indexerId !== 'number') return;
-        // the quality profile, cutoff, language and blocklist stay Sonarr's call: a release its decision engine rejects is never grabbed
-        if (r.rejected === true || r.approved === false || r.downloadAllowed === false) return;
-        if (String(r.protocol ?? '').toLowerCase() !== 'usenet') return;
-        if (req.kind === 'sonarr' && r.fullSeason) return;
-        const title = (r.title ?? '').trim();
-        if (title && blocklisted.has(title.toLowerCase())) return;
-        if (this.grabbedBefore(itemKey, r)) return;
-        const g = this.d.memory.match(req.app, scope, title, r.releaseGroup) ?? (dead.has(releaseGroupOf(title, r.releaseGroup)) ? releaseGroupOf(title, r.releaseGroup) : undefined) ?? (ledger && lscope && ledger.isBad(req.app, lscope, title) ? 'known-bad-release' : undefined);
-        if (g) {
-          droppedN++;
-          if (!dropped.includes(g)) dropped.push(g);
-          return;
-        }
-        candidates.push({ r, rank });
-      });
+      const filterList = (src: ArrRelease[]): { r: ArrRelease; rank: number }[] => {
+        const out: { r: ArrRelease; rank: number }[] = [];
+        src.forEach((r, rank) => {
+          if (!r?.guid || typeof r.indexerId !== 'number') return;
+          // the quality profile, cutoff, language and blocklist stay Sonarr's call: a release its decision engine rejects is never grabbed
+          if (r.rejected === true || r.approved === false || r.downloadAllowed === false) return;
+          if (String(r.protocol ?? '').toLowerCase() !== 'usenet') return;
+          if (req.kind === 'sonarr' && r.fullSeason) return;
+          const title = (r.title ?? '').trim();
+          if (title && blocklisted.has(title.toLowerCase())) return;
+          if (this.grabbedBefore(itemKey, r)) return;
+          const g = this.d.memory.match(req.app, scope, title, r.releaseGroup) ?? (dead.has(releaseGroupOf(title, r.releaseGroup)) ? releaseGroupOf(title, r.releaseGroup) : undefined) ?? (ledger && lscope && ledger.isBad(req.app, lscope, title) ? 'known-bad-release' : undefined);
+          if (g) {
+            droppedN++;
+            if (!dropped.includes(g)) dropped.push(g);
+            return;
+          }
+          out.push({ r, rank });
+        });
+        return out;
+      };
+      const candidates = filterList(list);
       // (b) series reputation: the release that imported for this item before, then groups that imported fine for other episodes of the series —
       // but only inside the best quality tier Sonarr itself ranked first, so a profile / cutoff is never traded for a favourite group
       let via: PrefilterOutcome['via'] = droppedN ? 'filter' : undefined;
@@ -565,7 +576,7 @@ export class ReleasePrefilter {
       const dropInfo = { count: droppedN, groups: dropped };
       const tried = new Set<string>(list.map((r) => triageSig(r)));
       const pickedOf = (c: TriageCandidate) => ({ title: c.title.slice(0, 140), group: c.group ?? releaseGroupOf(c.title), indexer: c.indexer ?? String(c.indexerId), sizeMb: Math.round((c.size ?? 0) / 1_048_576), rank: c.rank });
-      const toCand = (x: { r: ArrRelease; rank: number }): TriageCandidate => ({ sig: triageSig(x.r), guid: x.r.guid, indexerId: x.r.indexerId, title: (x.r.title ?? '').trim(), size: x.r.size, downloadUrl: x.r.downloadUrl, rank: x.rank, source: 'arr', publishDate: x.r.publishDate, group: releaseGroupOf(x.r.title, x.r.releaseGroup), indexer: x.r.indexer ?? undefined });
+      const toCand = (x: { r: ArrRelease; rank: number }): TriageCandidate => ({ sig: triageSig(x.r), guid: x.r.guid, indexerId: x.r.indexerId, title: (x.r.title ?? '').trim(), size: x.r.size, downloadUrl: x.r.downloadUrl, rank: x.rank, source: x.r.source === 'prowlarr' ? 'prowlarr' : 'arr', publishDate: x.r.publishDate, group: releaseGroupOf(x.r.title, x.r.releaseGroup), indexer: x.r.indexer ?? undefined });
 
       if (this.cfg.mode === 'dry') {
         const c = candidates[0];
@@ -587,6 +598,13 @@ export class ReleasePrefilter {
         return r.grabbed;
       };
       if (candidates.length) await attempt(candidates.map(toCand));
+      // the arr's own answer arrived after the hedge's deadline: it is the fallback when the hedged hits gave nothing
+      if (!st.won && lateArr && !st.superseded) {
+        const more = await lateArr.catch(() => [] as ArrRelease[]);
+        const fresh = filterList(more.filter((r) => !tried.has(triageSig(r))));
+        if (fresh.length) await attempt(fresh.map(toCand));
+        for (const r of more) tried.add(triageSig(r));
+      }
       if (!st.won && ladder) {
         const lr = await ladder.run(req, {
           list,

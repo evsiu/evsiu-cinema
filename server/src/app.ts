@@ -59,6 +59,7 @@ import { BlocklistAuditor, blocklistRetryConfigFromEnv, kvHealNotes, kvRetryStor
 import { NntpClient, nntpConfigFromEnv } from './nntp';
 import { NntpArticleProber, probePolicyFromEnv } from './nntp-prober';
 import { ReleaseTriage, triageConfigFromEnv } from './release-triage';
+import { HedgedSearch, hedgeConfigFromEnv } from './hedged-search';
 import { Verifier, verifyConfigFromEnv } from './verify';
 import { ProvenStore, provenConfigFromEnv } from './proven';
 import { pipelineStats } from './pipeline-stats';
@@ -983,6 +984,13 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       });
       cat.prefilter.attach({ triage });
       app.decorate('triage', triage);
+    }
+    // hedged per-indexer search (hedged-search.ts, HEDGED_SEARCH=off): needs Prowlarr
+    const hedgeCfg = hedgeConfigFromEnv();
+    if (process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY && hedgeCfg.mode === 'on') {
+      const hedge = new HedgedSearch(hedgeCfg, { prowlarr: { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY }, fetchImpl, audit: cat.state.audit });
+      cat.prefilter.attach({ search: hedge.hook() });
+      app.decorate('hedge', hedge);
     }
     const nntpProber = nntp
       ? new NntpArticleProber({ src: nntp, fetchImpl, prowlarr: process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY ? { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY } : undefined, policy: probePolicyFromEnv(), log: (msg, detail) => app.log.info(detail ?? {}, msg) })
