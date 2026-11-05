@@ -14,6 +14,7 @@
 // not monitored → "Get".
 import type { ArrEndpoint } from './arrstatus';
 import { episodeGate } from '../../shared/release-gate';
+import type { PrefilterOutcome, ReleasePrefilter } from './release-prefilter';
 
 export interface SonarrEpisode {
   id: number;
@@ -66,6 +67,8 @@ export function resolveEpisode(eps: SonarrEpisode[], season: number, episode: nu
 export type EpisodeState = 'get' | 'searching' | 'importing';
 
 export class EpisodeGetter {
+  /** the dead-release-group pre-filter (release-prefilter.ts); set by the catalog. Unset = the arr's automatic search, as always */
+  prefilter?: ReleasePrefilter;
   constructor(private cfg: EpisodeGetConfig, private fetchImpl: typeof fetch = fetch, private sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))) {}
 
   get enabled(): boolean {
@@ -148,7 +151,7 @@ export class EpisodeGetter {
    * Monitor and search exactly one episode. Returns what happened; throws when Sonarr isn't reachable or doesn't know
    * the show / episode.
    */
-  async getEpisode(tvdbId: number, season: number, episode: number, lane: 'now' | 'best' = 'now', absolute?: number): Promise<{ seriesId: number; episodeId: number; added: boolean; alreadyHad: boolean; wasMonitored: boolean; unreleased?: { date?: string } }> {
+  async getEpisode(tvdbId: number, season: number, episode: number, lane: 'now' | 'best' = 'now', absolute?: number): Promise<{ seriesId: number; episodeId: number; added: boolean; alreadyHad: boolean; wasMonitored: boolean; unreleased?: { date?: string }; prefilter?: PrefilterOutcome }> {
     const e = this.ep(lane);
     if (!e) throw Object.assign(new Error('Sonarr is not configured (SONARR_URL / SONARR_API_KEY)'), { status: 503 });
     let s = await this.series(tvdbId, lane);
@@ -172,8 +175,14 @@ export class EpisodeGetter {
     // not aired yet: it stays monitored (Sonarr grabs it when it airs, and the wanted sweeper searches it) but no search is issued now
     const gate = episodeGate(ep, Date.now());
     if (gate.unreleased) return { seriesId, episodeId: ep.id, added, alreadyHad: false, wasMonitored: !!ep.monitored, unreleased: { date: gate.date } };
-    await this.call<unknown>(e, 'POST', '/api/v3/command', {}, { name: 'EpisodeSearch', episodeIds: [ep.id] });
-    return { seriesId, episodeId: ep.id, added, alreadyHad: false, wasMonitored: !!ep.monitored };
+    // dead release groups known for this series → pick the best live release ourselves; otherwise (and on any hiccup) the arr's own search
+    let pre: PrefilterOutcome | undefined;
+    if (this.prefilter?.enabled) {
+      const tag = `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`;
+      pre = await this.prefilter.searchAndGrab({ kind: 'sonarr', app: lane === 'best' && this.cfg.best ? 'sonarr4k' : 'sonarr', e, seriesId, itemId: ep.id, label: `${s.title ?? `series ${seriesId}`} ${tag}`, ledgerScope: s.tmdbId ? `tmdb:${s.tmdbId}` : `tvdb:${tvdbId}`, season, episode });
+    }
+    if (!pre?.handled) await this.call<unknown>(e, 'POST', '/api/v3/command', {}, { name: 'EpisodeSearch', episodeIds: [ep.id] });
+    return { seriesId, episodeId: ep.id, added, alreadyHad: false, wasMonitored: !!ep.monitored, ...(pre ? { prefilter: pre } : {}) };
   }
 
   /**

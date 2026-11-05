@@ -18,6 +18,8 @@ export interface TrackedEvent extends PrepareEvent {
   /** what this usually takes here (seconds): the median of finished ones, or a default */
   typicalSec: number;
   typicalFrom: 'history' | 'default';
+  /** the Ready was withdrawn (AltMount repaired / replaced the file, or the Ready probe failed): when it was noticed */
+  replacingSince?: number;
 }
 
 interface Rec {
@@ -28,6 +30,11 @@ interface Rec {
   reached: Partial<Record<PrepareStep, number>>;
   seen: number;
   doneAt?: number;
+  failedNoted?: boolean;
+  /** since when a preparation that reported Ready has stopped being Ready (its file went away again) */
+  regress?: number;
+  replacingSince?: number;
+  learned?: boolean;
 }
 
 export interface TrackStore {
@@ -42,20 +49,52 @@ const STALE_MS = 45 * 60_000;
 /** a finished one stays long enough for a re-entered screen to say "Ready" with its real time */
 const DONE_MS = 10 * 60_000;
 
+/** hooks for the persisted timings (prepare-timings.ts) */
+export interface TrackListener {
+  onStart?(key: string, kind: 'movie' | 'episode'): void;
+  onStep?(key: string, step: PrepareStep, ms: number): void;
+  onFinish?(key: string, kind: 'movie' | 'episode', outcome: 'ready' | 'failed', ms: number): void;
+}
+
+/** a preparation that reached Ready stays known this long, so "the file went away again" can be told apart from "never there" */
+const READY_MEMORY_MS = 60 * 60_000;
+
 export class PrepareTracker {
   private recs = new Map<string, Rec>();
   private history: Record<string, number[]>;
+  private readyAt = new Map<string, number>();
+  listener?: TrackListener;
 
   constructor(private store?: TrackStore, private now: () => number = Date.now) {
     this.history = store?.load() ?? {};
+  }
+
+  /** a preparation we watched from its request that has not reported Ready yet (the Ready probe only looks at these) */
+  pendingReady(key: string): boolean {
+    const r = this.recs.get(key);
+    return !!r && r.doneAt === undefined && this.now() - r.seen < STALE_MS;
+  }
+
+  /** when this item last reported Ready (within the last hour), else undefined */
+  recentReady(key: string): number | undefined {
+    const at = this.readyAt.get(key);
+    return at !== undefined && this.now() - at < READY_MEMORY_MS ? at : undefined;
+  }
+
+  /** the Ready was withdrawn (the file failed its check): the next Ready counts as a new one */
+  unready(key: string): void {
+    const r = this.recs.get(key);
+    if (r) { r.doneAt = undefined; r.furthest = Math.min(r.furthest, idx('library')); }
   }
 
   /** a request just went out: that is the true start (a poll that finds nothing recorded starts the clock only then) */
   start(key: string): void {
     const t = this.now();
     const r = this.recs.get(key);
+    this.readyAt.delete(key);
     if (r && !r.doneAt && t - r.seen < STALE_MS) return;
     this.recs.set(key, { startedAt: t, furthest: 0, progress: 0, message: '', reached: { requested: 0 }, seen: t });
+    this.listener?.onStart?.(key, key.split('|')[2] || key.includes('tmdb-tv') ? 'episode' : 'movie');
   }
 
   /** the person cancelled this request: its clock and steps are forgotten */
@@ -81,7 +120,23 @@ export class PrepareTracker {
     }
     r.seen = t;
     const elapsed = t - r.startedAt;
+    // it said Ready and now the library no longer has it: not a glitch if that holds for 4 s. Report the real step again, flagged as a replacement
+    if (r.doneAt !== undefined && ev.step !== 'ready' && ev.step !== 'failed') {
+      r.regress ??= t;
+      if (t - r.regress >= 4_000) {
+        r.doneAt = undefined;
+        r.furthest = idx(ev.step);
+        r.progress = ev.progress;
+        r.message = ev.message;
+        r.replacingSince = r.regress;
+        r.learned = true;
+      }
+    } else if (ev.step === 'ready') r.regress = undefined;
     let out: PrepareEvent = ev;
+    if (ev.step === 'failed' && !r.failedNoted) {
+      r.failedNoted = true;
+      this.listener?.onFinish?.(key, kind, 'failed', elapsed);
+    }
     if (ev.step !== 'failed') {
       const i = idx(ev.step);
       if (i > r.furthest) {
@@ -91,13 +146,18 @@ export class PrepareTracker {
         r.message = ev.message;
       }
       // reached steps are stamped, including any the arrs skipped past (a title that was already searching when we looked)
-      for (let j = 0; j <= r.furthest; j++) if (r.reached[ORDER[j]!] === undefined) r.reached[ORDER[j]!] = elapsed;
+      for (let j = 0; j <= r.furthest; j++) if (r.reached[ORDER[j]!] === undefined) { r.reached[ORDER[j]!] = elapsed; this.listener?.onStep?.(key, ORDER[j]!, elapsed); }
       r.progress = Math.max(r.progress, ev.progress);
       out = { ...ev, step: ORDER[r.furthest]!, progress: r.progress, message: i < r.furthest ? r.message : ev.message };
       if (ev.step === 'ready' && r.doneAt === undefined) {
         r.doneAt = t;
+        this.readyAt.set(key, t);
+        if (this.readyAt.size > 300) this.readyAt.delete(this.readyAt.keys().next().value as string);
+        this.listener?.onFinish?.(key, kind, 'ready', elapsed);
         // only a preparation we watched from near its start teaches the next estimate
-        if (elapsed >= 2_000 && elapsed <= 30 * 60_000) this.learn(kind, elapsed / 1000);
+        if (!r.learned && elapsed >= 2_000 && elapsed <= 30 * 60_000) this.learn(kind, elapsed / 1000);
+        r.learned = true;
+        r.replacingSince = undefined;
       }
     }
     const typ = this.typical(kind);
@@ -107,7 +167,7 @@ export class PrepareTracker {
       // past the typical time there is no honest number: say nothing rather than count down from a guess
       etaSec = left > 3 ? Math.ceil(left) : undefined;
     }
-    return { ...out, etaSec, elapsedMs: elapsed, reachedMs: { ...r.reached }, typicalSec: typ.sec, typicalFrom: typ.from };
+    return { ...out, etaSec, elapsedMs: elapsed, reachedMs: { ...r.reached }, typicalSec: typ.sec, typicalFrom: typ.from, ...(r.replacingSince !== undefined && out.step !== 'ready' ? { replacingSince: r.replacingSince } : {}) };
   }
 
   private learn(kind: string, sec: number): void {

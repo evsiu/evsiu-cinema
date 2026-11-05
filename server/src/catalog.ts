@@ -55,6 +55,10 @@ import { arrStatusConfigFromEnv } from './arrstatus';
 import { ArrTruth, type TruthIndex } from './arrtruth';
 import { tmdbUnreleased, unreleasedFrom } from '../../shared/release-gate';
 import { Researcher, researchConfigFromEnv } from './research';
+import { Coalescer } from './prepare-gate';
+import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv } from './release-prefilter';
+import { ReleaseLedger, ledgerConfigFromEnv } from './release-ledger';
+import { arrCall } from './arrhttp';
 import { WantedList } from './wanted';
 import { pathTail } from './verify';
 import type { ProvenStore } from './proven';
@@ -193,7 +197,9 @@ export class LiveCatalog {
   /** the progress ledger ↔ Jellyfin user data */
   readonly progress: ProgressService;
 
+  private readonly fetchImpl: typeof fetch;
   constructor(private cfg: Config, readonly jf: JellyfinAdapter, readonly seerr: SeerrClient | null, warmer?: Warmer, fetchImpl: typeof fetch = fetch, state?: StateDb) {
+    this.fetchImpl = fetchImpl;
     this.cs = seerr ? cachedSeerr(seerr, this.cache) : null;
     this.merged = seerr ? new MergedCatalog(seerr, this.cache, cfg.catalog, fetchImpl) : null;
     this.warmer = warmer ?? new Warmer(warmConfigFromEnv());
@@ -230,6 +236,18 @@ export class LiveCatalog {
     }
     // round 9: single-episode "Get" straight through Sonarr (the keep-tag Sonarr; SONARR_4K_* for Best quality)
     this.episodes = new EpisodeGetter(episodeGetConfigFromEnv(process.env, cfg.keepTag.sonarr, arrStatusConfigFromEnv().sonarr4k, cfg.prewarmTags.tv), fetchImpl);
+    {
+      const pcfg = prefilterConfigFromEnv();
+      const st = this.state;
+      this.releaseLedger = new ReleaseLedger(ledgerConfigFromEnv(), { load: () => st.kvAll('release-ledger'), save: (k, v, at) => st.kvPut('release-ledger', k, v, at), remove: (k) => void st.db.prepare('DELETE FROM kv_cache WHERE ns = ? AND key = ?').run('release-ledger', k) }, Date.now, (action, target, detail) => st.audit.add({ actor: 'release-ledger', actorName: 'Release ledger', action, target, ok: true, detail }));
+      this.prefilter = new ReleasePrefilter(pcfg, {
+        fetchImpl,
+        ledger: this.releaseLedger,
+        memory: new DeadReleaseMemory(pcfg, { load: () => (st.kvPrune('dead-releases', Date.now() - pcfg.ttlMs), st.kvAll('dead-releases')), save: (k, v, at) => st.kvPut('dead-releases', k, v, at) }),
+        audit: st.audit,
+      });
+      this.episodes.prefilter = this.prefilter;
+    }
     // round 9: Preparing / Requested checked against what Radarr / Sonarr really do (≤ 30 s old)
     this.truth = new ArrTruth({ radarr: cfg.keepTag.radarr, sonarr: cfg.keepTag.sonarr }, fetchImpl, envNum(process.env, 'ARR_TRUTH_SEC', 30) * 1000);
     this.truth.onChange = (keys) => this.onTruthChange(keys);
@@ -274,6 +292,16 @@ export class LiveCatalog {
   onNoRelease?: () => void;
   /** round 9: one episode at a time through Sonarr (never a whole season unless asked for) */
   readonly episodes: EpisodeGetter;
+  /** dead release-group memory + interactive-search pre-filter (release-prefilter.ts); RELEASE_PREFILTER=off|dry|on */
+  readonly prefilter: ReleasePrefilter;
+  /** known-good / known-bad releases per item and series (release-ledger.ts); RELEASE_LEDGER=off */
+  readonly releaseLedger: ReleaseLedger;
+  /** duplicate Get / request for the same item inside 15 s share one result (a double click, a client retry) */
+  private readonly requestOnce = new Coalescer<StatusResponse>(15_000);
+  /** the pipeline timings sink (routes8.ts): one note per release decision, keyed like the PrepareTracker */
+  onPrepareNote?: (key: string, note: { action: string; reason: string; picked?: { title: string; group: string; indexer: string; sizeMb: number; rank: number }; droppedGroups?: string[]; droppedCount?: number; considered?: number; searchMs?: number; grabMs?: number }) => void;
+  /** the last TMDB index rebuild: how long it took and how many Jellyfin items it covered */
+  indexStats: { ms: number; items: number; statMs: number; at: number } | null = null;
   /** extra Home rows computed alongside (round 8: Leaving Soon from Maintainerr) */
   homeExtra: ((s: Session) => Promise<Row | null>) | null = null;
 
@@ -390,16 +418,20 @@ export class LiveCatalog {
     // poll that expects a new import — waits for the rebuild)
     const stale = !force && this.index ? this.index.idx : null;
     if (!this.indexing) {
+      const t0 = Date.now();
       this.indexing = this.jf
         .tmdbIndex()
         .then(async (map) => {
+          const tJf = Date.now() - t0;
           // ghosts: Jellyfin still lists a title (or episode file) Radarr / Sonarr no longer have on disk
           const truth = await this.truth.index().catch(() => null);
           if (truth) for (const k of [...map.keys()]) {
             const [kind, id] = k.split(':');
             if (this.truth.ghost(truth, kind === 'tv' ? 'tv' : 'movie', Number(id))) map.delete(k);
           }
+          const tStat = Date.now();
           await this.dropMissingOnDisk(map);
+          const statMs = Date.now() - tStat;
           this.dropGated(map);
           const idx = new TmdbIndex(map, this.cfg.library4kPaths);
           const prev = this.indexMap;
@@ -407,6 +439,8 @@ export class LiveCatalog {
           // titles that left the NAS (Maintainerr): Seerr's cached details still say "available"
           if (prev) for (const k of prev.keys()) if (!map.has(k)) this.cache.invalidate(`seerr:${k.startsWith('tv:') ? 'tv' : 'movie'}:[${k.split(':')[1]},`);
           this.index = { at: Date.now(), idx };
+          this.indexStats = { ms: Date.now() - t0, items: [...map.values()].reduce((n, x) => n + x.length, 0), statMs, at: Date.now() };
+          if (this.indexStats.ms >= 1500) console.info(`[library] TMDB index rebuilt in ${this.indexStats.ms} ms (jellyfin ${tJf} ms, disk check ${statMs} ms, ${this.indexStats.items} items)`);
           this.logos.backfill([...map.keys()]);
           // something arrived on (or left) the NAS: pages, rows and collections that showed it re-read
           if (prev) {
@@ -447,18 +481,23 @@ export class LiveCatalog {
    * Entries whose path no longer exists are dropped from the index here and removed from Jellyfin in the background.
    * Only a definite ENOENT counts (an unreachable mount or a permission error keeps the entry).
    */
+  private diskSeen = new Map<string, number>();
   private async dropMissingOnDisk(map: Map<string, IndexedItem[]>): Promise<void> {
     const checks: Array<{ key: string; item: IndexedItem }> = [];
-    for (const [key, items] of map) for (const item of items) if (item.path?.startsWith('/media/')) checks.push({ key, item });
+    // a file seen on disk in the last 2 minutes is not stat'ed again: a rebuild stats only paths that are new (or not looked at lately)
+    const t = Date.now();
+    for (const [key, items] of map) for (const item of items) if (item.path?.startsWith('/media/') && t - (this.diskSeen.get(item.path) ?? 0) > 120_000) checks.push({ key, item });
     const gone = new Set<IndexedItem>();
     for (let i = 0; i < checks.length; i += 24) {
       await Promise.all(
         checks.slice(i, i + 24).map(async (c) => {
           const missing = await lstat(c.item.path!).then(() => false, (e: NodeJS.ErrnoException) => e.code === 'ENOENT');
           if (missing) gone.add(c.item);
+          else this.diskSeen.set(c.item.path!, Date.now());
         }),
       );
     }
+    if (this.diskSeen.size > 20_000) this.diskSeen.clear();
     if (!gone.size) return;
     for (const [key, items] of [...map]) {
       const keep = items.filter((x) => !gone.has(x));
@@ -1347,6 +1386,20 @@ export class LiveCatalog {
 
   // ---------- requests & polling ----------
   async request(s: Session, titleId: string, seasons?: number[], lane: Lane = 'now', episodeId?: string): Promise<StatusResponse> {
+    // the same person asking for the same thing again inside 15 s (double click, client retry): one request, one search
+    const once = this.requestOnce.run(`req|${s.userId}|${titleId}|${lane}|${(seasons ?? []).join(',')}|${episodeId ?? ''}`, () => this.requestNow(s, titleId, seasons, lane, episodeId));
+    if (!once.shared) return once.p;
+    const first = await once.p;
+    // the shared answer is a few seconds old: report the state as it is now
+    return episodeId ? this.episodeStatus(s, titleId, episodeId, lane).catch(() => first) : first;
+  }
+
+  /** the item reached Ready / failed: a later request for it is a new one, not a duplicate of the earlier click */
+  forgetRequest(userId: string, titleId: string, lane: Lane, episodeId?: string): void {
+    this.requestOnce.forget(`req|${userId}|${titleId}|${lane}||${episodeId ?? ''}`);
+  }
+
+  private async requestNow(s: Session, titleId: string, seasons?: number[], lane: Lane = 'now', episodeId?: string): Promise<StatusResponse> {
     this.findable.hold();
     const pid = parseTitleId(titleId);
     if (!pid || pid.src !== 'tmdb') throw new HttpError(400, 'Only TMDB titles can be requested');
@@ -1366,6 +1419,7 @@ export class LiveCatalog {
       this.cache.invalidate(`seerr:${pid.kind === 'movie' ? 'movie' : 'tv'}:`);
       this.cache.invalidate(`seerrreq:${s.seerrUserId}`);
       this.recentAsks.set(`${pid.kind}:${pid.tmdbId}`, Date.now());
+      if (pid.kind === 'movie' && lane === 'now' && process.env.RELEASE_PREFILTER_MOVIES === 'on') void this.prefilterMovie(pid.tmdbId, `${titleId}|${lane}|`).catch(() => undefined);
       this.touchHome(s.userId);
     } catch (e) {
       const st = e instanceof Error && 'status' in e ? (e as { status: number }).status : 0;
@@ -1405,6 +1459,9 @@ export class LiveCatalog {
         jfId = (await this.jf.findByNameYear(s.token, s.userId, name, y, pid.kind, pid.tmdbId).catch(() => undefined))?.Id;
       }
     }
+    // a film the arr has imported but Jellyfin has not listed yet: look for exactly that film now instead of waiting for the 60 s index
+    // (Seerr stays at PROCESSING and AltMount imports in seconds, so no poll ever sees "downloading" or 4/5)
+    if (!jfId && lane === 'now' && pid.kind === 'movie' && d) jfId = (await this.fastMovieLookup(s, pid.tmdbId, d)) ?? jfId;
     // remember fallback matches so play/detail/person pages see the title as Ready immediately
     const wasIndexed = !!this.index?.idx.has(`${pid.kind}:${pid.tmdbId}`);
     if (jfId) this.index?.idx.add(`${pid.kind}:${pid.tmdbId}`, jfId);
@@ -1479,13 +1536,83 @@ export class LiveCatalog {
   private wasDownloading = new Set<string>();
   private lastScan = new Map<string, number>();
   /** at most one library scan per kind every 10 s (a fresh import shows up in seconds, not minutes) */
-  async triggerScan(kind: 'movie' | 'tv'): Promise<boolean> {
+  async triggerScan(kind: 'movie' | 'tv', gapMs = 10_000, dropIndex = true): Promise<boolean> {
     const t = Date.now();
-    if (t - (this.lastScan.get(kind) ?? 0) < 10_000) return false;
+    if (t - (this.lastScan.get(kind) ?? 0) < gapMs) return false;
     this.lastScan.set(kind, t);
     await this.jf.refreshLibraries(kind).catch(() => 0);
-    this.index = null; // re-read the TMDB index on the next poll
+    if (dropIndex) this.index = null; // re-read the TMDB index on the next poll
     return true;
+  }
+
+  /**
+   * Opt-in (RELEASE_PREFILTER_MOVIES=on): Seerr hands a film to Radarr, which searches by itself within seconds. When dead release groups
+   * are known and Radarr has not queued anything yet, pick the best live release from the interactive search instead. Off by default: it
+   * races Seerr's own search, so it only acts when the queue is still empty.
+   */
+  private async prefilterMovie(tmdbId: number, noteKey: string): Promise<void> {
+    const e = this.cfg.keepTag.radarr;
+    if (!e || !this.prefilter.enabled) return;
+    for (let i = 0; i < 10; i++) {
+      await new Promise((r) => setTimeout(r, 2_000));
+      const m = (await arrCall<{ id: number; tmdbId?: number; title?: string; monitored?: boolean; hasFile?: boolean }[]>(this.fetchImpl, e, 'GET', '/api/v3/movie', { tmdbId })).find((x) => x.tmdbId === tmdbId);
+      if (!m) continue;
+      if (!m.monitored || m.hasFile) return;
+      const q = await arrCall<{ records?: unknown[] }>(this.fetchImpl, e, 'GET', '/api/v3/queue', { page: 1, pageSize: 10, movieIds: m.id });
+      if (q.records?.length) return;
+      const out = await this.prefilter.searchAndGrab({ kind: 'radarr', app: 'radarr', e, itemId: m.id, label: m.title ?? `movie ${tmdbId}` });
+      if (out.action !== 'skipped') this.onPrepareNote?.(noteKey, { action: out.action, reason: out.reason, picked: out.picked, droppedGroups: out.dropped?.groups, droppedCount: out.dropped?.count, considered: out.considered, searchMs: out.searchMs, grabMs: out.grabMs });
+      return;
+    }
+  }
+
+  /**
+   * Event-driven readiness: Radarr / Sonarr tell us the moment an import finished (their "On Import" webhook, routes8.ts
+   * POST /api/hooks/arr). The throttle for that film is lifted, the library is scanned now and the arr truth is re-read, so the very next
+   * status poll finds the file instead of waiting for the next throttle slot. Polling stays as the fallback.
+   */
+  async onArrImported(kind: 'movie' | 'tv', tmdbId?: number): Promise<void> {
+    if (kind === 'movie' && tmdbId) this.movieProbeAt.delete(tmdbId);
+    if (tmdbId) this.recentAsks.set(`${kind}:${tmdbId}`, Math.max(this.recentAsks.get(`${kind}:${tmdbId}`) ?? 0, Date.now() - 60_000));
+    void this.truth.index(true).catch(() => null);
+    if (kind === 'movie') await this.triggerScan('movie', 1_000, false).catch(() => false);
+    else {
+      const seriesId = tmdbId ? (await this.tmdbIndex()).get(`tv:${tmdbId}`) : undefined;
+      await this.scanImportedEpisode(seriesId).catch(() => undefined);
+    }
+  }
+
+  private movieProbeAt = new Map<number, number>();
+  /** ms between targeted Jellyfin lookups / library scans for one film that is imported but not listed yet (MOVIE_READY_GAP_MS, default 3000) */
+  private readonly movieReadyGapMs = Number(process.env.MOVIE_READY_GAP_MS ?? 3000);
+  /**
+   * The film-Ready fast path. A film Radarr already holds (hasFile) that Jellyfin has not listed: scan the movie library now (not only
+   * when Seerr says 4/5 or a download was seen) and look for exactly this film by name + year, at most once per MOVIE_READY_GAP_MS per
+   * film. One Jellyfin search per 3 s per waiting film is the whole cost: no index rebuild, no request storm. Nothing happens for a
+   * title nobody asked for in the last 30 minutes or that Radarr has no file for.
+   */
+  async fastMovieLookup(s: Session, tmdbId: number, d: SeerrMovieDetails | SeerrTvDetails): Promise<string | undefined> {
+    const key = `movie:${tmdbId}`;
+    const asked = Date.now() - (this.recentAsks.get(key) ?? 0) < 30 * 60_000;
+    const t = Date.now();
+    if (t - (this.movieProbeAt.get(tmdbId) ?? 0) < this.movieReadyGapMs) return undefined;
+    // the arr's truth, fresh while a request is active (the 30 s index would add up to half a minute)
+    const truth = await (asked ? this.truth.index(true) : this.truth.index()).catch(() => null);
+    const hasFile = truth?.movieFiles?.get(tmdbId);
+    if (!asked && this.truth.verdict(truth, 'movie', tmdbId) !== 'active') return undefined;
+    if (hasFile !== true) return undefined;
+    this.movieProbeAt.set(tmdbId, t);
+    if (this.movieProbeAt.size > 200) this.movieProbeAt.delete(this.movieProbeAt.keys().next().value as string & number);
+    void this.triggerScan('movie', this.movieReadyGapMs * 2, false).catch(() => undefined);
+    const name = 'title' in d ? d.title : d.name;
+    const y = Number(('releaseDate' in d ? d.releaseDate : (d as SeerrTvDetails).firstAirDate)?.slice(0, 4)) || undefined;
+    const it = await this.jf.findByNameYear(s.token, s.userId, name, y, 'movie', tmdbId).catch(() => undefined);
+    if (!it?.Id) return undefined;
+    this.index?.idx.add(key, it.Id);
+    // the next full index read picks it up properly (ghost / disk checks); this lookup is only the shortcut
+    void this.tmdbIndex(true).catch(() => undefined);
+    this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'movie.ready-fast', target: key, ok: true });
+    return it.Id;
   }
 
   /**
@@ -1497,6 +1624,7 @@ export class LiveCatalog {
     const pid = parseTitleId(titleId);
     if (!pid || pid.src !== 'tmdb') throw new HttpError(400, 'Only requested titles can be cancelled');
     const none: PrepareCancelResult = { ok: true, queueRemoved: 0, fileDeleted: false, unmonitored: false };
+    this.requestOnce.forget(`req|${s.userId}|${titleId}|${lane}||${episodeId ?? ''}`);
     if (pid.kind === 'tv' && !episodeId) throw new HttpError(400, 'Cancel works for a film or a single episode');
     const jfId = (await this.tmdbIndex(true)).get(`${pid.kind}:${pid.tmdbId}`);
     if (episodeId) {
@@ -2693,7 +2821,10 @@ export class LiveCatalog {
     }
     else if (r.wasMonitored && !r.alreadyHad) giveBack();
     this.cache.invalidate(`sonarr:eps:${tvdb}`);
-    this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'get.episode', target: episodeId, ok: true, detail: { reason, lane, tvdb, seriesId: r.seriesId, episodeId: r.episodeId, addedSeries: r.added } });
+    // the search is under way: the status polls that follow must not start a second one (research.ts noteSearched)
+    if (!r.alreadyHad && !r.unreleased) this.researcher.noteSearched('episodes', { seriesId: r.seriesId, episodeIds: [r.episodeId] });
+    if (r.prefilter && r.prefilter.action !== 'skipped') this.onPrepareNote?.(`${titleId}|${lane}|${episodeId}`, { action: r.prefilter.action, reason: r.prefilter.reason, picked: r.prefilter.picked, droppedGroups: r.prefilter.dropped?.groups, droppedCount: r.prefilter.dropped?.count, considered: r.prefilter.considered, searchMs: r.prefilter.searchMs, grabMs: r.prefilter.grabMs });
+    this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'get.episode', target: episodeId, ok: true, detail: { reason, lane, tvdb, seriesId: r.seriesId, episodeId: r.episodeId, addedSeries: r.added, ...(r.prefilter ? { prefilter: r.prefilter.action } : {}) } });
     this.touchHome(s.userId);
     return this.episodeStatus(s, titleId, episodeId, lane);
   }

@@ -356,6 +356,8 @@ export class MemoryVerifyStore implements VerifyStore {
 }
 
 export interface VerifyDeps {
+  /** true while a person waits on a Preparing screen (prepare-gate.ts): AltMount imports serially, so this job yields and runs on its next tick */
+  busy?: () => boolean;
   /** every file the arrs have on disk (Healer.files) */
   listFiles: () => Promise<LibFile[]>;
   /** the arrs' own recovery (Healer.heal): blocklist the release, delete the file, search again */
@@ -590,6 +592,7 @@ export class Verifier {
     const res: VerifySweep = { at: this.now(), considered: 0, checked: 0, pass: 0, fail: 0, malware: 0, inconclusive: 0, healed: 0, outage: false };
     try {
       if (!this.enabled) return (this.last = { ...res, skipped: 'off' });
+      if (this.d.busy?.()) return (this.last = { ...res, skipped: 'user-prepare-active' });
       this.counters.sweeps++;
       const all = await this.d.listFiles();
       this.known = new Map(all.map((f) => [f.path, { importedAt: f.importedAt, fileId: f.fileId, tmdbKey: f.tmdbId ? `${f.kind === 'radarr' ? 'movie' : 'tv'}:${f.tmdbId}` : undefined, episodes: (f.episodes ?? []).map((e) => `${e.season}:${e.episode}`), label: f.label }]));

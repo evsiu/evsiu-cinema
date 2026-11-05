@@ -46,7 +46,7 @@ export interface ResearchStore {
 const MAX_SKIPPED = 200;
 const SKIP_TTL_MS = 24 * 3_600_000;
 
-export type ResearchOutcome = 'pipeline-down' | 'searched' | 'downloading' | 'rate-limited' | 'gave-up' | 'not-wanted' | 'not-usenet' | 'unknown' | 'off' | 'error' | 'budget-deferred' | 'not-released';
+export type ResearchOutcome = 'pipeline-down' | 'searched' | 'downloading' | 'rate-limited' | 'gave-up' | 'not-wanted' | 'not-usenet' | 'unknown' | 'off' | 'error' | 'budget-deferred' | 'not-released' | 'search-running';
 
 interface QueueRow {
   id: number;
@@ -208,6 +208,26 @@ export class Researcher {
     return ok;
   }
 
+  /**
+   * A search for this item went out from somewhere else (the person's Get, the pre-filter's grab): count it as a try. The first status
+   * poll two seconds later used to find "no try yet" and start a SECOND EpisodeSearch while the first was still walking the same
+   * releases: the same dead release was grabbed and blocklisted twice (4 Nov, Sonarr blocklist ids 98/104, 107/110).
+   */
+  noteSearched(kind: 'movie' | 'episodes', id: number | { seriesId: number; episodeIds: number[] }): void {
+    const key = kind === 'movie' ? `movie:${id as number}` : `series:${(id as { seriesId: number }).seriesId}:${[...new Set((id as { episodeIds: number[] }).episodeIds)].slice(0, 5).sort((a, b) => a - b).join(',')}`;
+    this.reserve(key);
+  }
+
+  /** is this arr already running (or has queued) a search command for these items? */
+  private async searchRunning(e: ArrEndpoint, name: 'MoviesSearch' | 'EpisodeSearch', field: 'movieIds' | 'episodeIds', ids: number[]): Promise<boolean> {
+    try {
+      const cmds = await this.call<{ name?: string; status?: string; body?: Record<string, unknown> }[]>(e, 'GET', '/api/v3/command');
+      return (Array.isArray(cmds) ? cmds : []).some((c) => c.name === name && ['queued', 'started'].includes(c.status ?? '') && Array.isArray(c.body?.[field]) && (c.body![field] as number[]).some((x) => ids.includes(Number(x))));
+    } catch {
+      return false;
+    }
+  }
+
   /** reserve a try for `key`; false when it was searched less than minGap ago or the window's tries are used up */
   private reserve(key: string): 'ok' | 'rate-limited' | 'gave-up' {
     const t = this.now();
@@ -299,6 +319,7 @@ export class Researcher {
       const { live } = await this.cleanQueue(e, { movieIds: m.id }, (r) => r.movieId === m.id);
       if (live) return 'downloading';
       if (!(await this.usenetOnly(e))) return 'not-usenet';
+      if (await this.searchRunning(e, 'MoviesSearch', 'movieIds', [m.id])) return 'search-running';
       const pk2 = this.peek(key);
       if (pk2 !== 'ok') return pk2;
       if (!this.takeBudget(key)) return 'budget-deferred';
@@ -337,6 +358,7 @@ export class Researcher {
       const { live } = await this.cleanQueue(e, { seriesIds: seriesId }, (r) => r.seriesId === seriesId && (r.episodeId === undefined || ids.includes(r.episodeId)));
       if (live) return 'downloading';
       if (!(await this.usenetOnly(e))) return 'not-usenet';
+      if (await this.searchRunning(e, 'EpisodeSearch', 'episodeIds', ids)) return 'search-running';
       const pk2 = this.peek(key);
       if (pk2 !== 'ok') return pk2;
       if (!this.takeBudget(key)) return 'budget-deferred';

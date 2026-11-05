@@ -112,6 +112,8 @@ export interface SweepResult {
 }
 
 export interface HealerDeps {
+  /** true while a person waits on a Preparing screen (prepare-gate.ts): AltMount imports serially, so this job yields and runs on its next tick */
+  busy?: () => boolean;
   instances: HealArr[];
   fetchImpl?: typeof fetch;
   /** probe override (tests); default reads ranges from the mount */
@@ -307,6 +309,7 @@ export class Healer {
     this.running = true;
     try {
       const res: SweepResult = { at: this.now(), probed: 0, broken: 0, outage: false, outcomes: [] };
+      if (this.d.busy?.() && !this.urgent) return (this.last = { ...res, skipped: 'user-prepare-active' });
       await this.drainPendingSearches();
       const all = await this.files();
       const files = this.pick(all).filter((f) => this.now() - f.importedAt > 3 * 60_000);

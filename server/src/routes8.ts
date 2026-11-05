@@ -10,7 +10,7 @@
 import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/index.js';
 import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { statfsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import type { StatusResponse } from '../../shared/api';
@@ -26,6 +26,9 @@ import { lastAudit, runCatalogAudit } from './catalog-audit';
 import { MaintainerrClient } from './maintainerr';
 import { fromJellyfin, parseTitleId } from './map';
 import { PrepareTracker } from './prepare-track';
+import { PrepareTimings, attemptsFromHistory } from './prepare-timings';
+import { prepareGate, type PrepareGate } from './prepare-gate';
+import type { ReadyProbe } from './ready-probe';
 import { SportarrClient, mergeSports, sportsFromSportarr } from './sportarr';
 import { allowedPushEndpoint, loadVapid, sendPush, type PushSubscriptionJson, type VapidKeys } from './webpush';
 
@@ -154,6 +157,10 @@ export interface Round8 {
   episodeStatus(s: Session, titleId: string, episodeId: string, lane: Lane): Promise<StatusResponse>;
   /** a request just went out for this title / episode: start the Preparing clock now */
   trackStart(titleId: string, lane: Lane, episodeId?: string): void;
+  /** the Ready probe (ready-probe.ts), set by app.ts once the healer exists */
+  setReadyProbe(p: ReadyProbe | undefined): void;
+  /** persisted stage timings (30 days) */
+  timings: PrepareTimings;
   /** the request was cancelled: forget its clock and any "notify me" waiting on it */
   trackForget(profile: string, titleId: string, lane: Lane, episodeId?: string): void;
   rate(s: Session, titleId: string, rating: Rating | null): Promise<void>;
@@ -214,13 +221,76 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     save: (h) => { try { catalog.state.kvPut('prepare-times', 'history', JSON.stringify(h)); } catch { /* best effort */ } },
   });
   const trackKey = (titleId: string, lane: Lane, episodeId?: string) => `${titleId}|${lane}|${episodeId ?? ''}`;
-  const track = (r: StatusResponse, titleId: string, lane: Lane, episodeId?: string): StatusResponse => ({ ...r, event: tracker.observe(trackKey(titleId, lane, episodeId), episodeId || titleId.includes('tv') ? 'episode' : 'movie', r.event) });
+  // persisted stage timings, 30 days (prepare-timings.ts; GET /api/admin/prepare-timings)
+  const timings = new PrepareTimings({
+    load: () => catalog.state.kvAll('prepare-timings'),
+    save: (k, v, at) => { try { catalog.state.kvPut('prepare-timings', k, v, at); } catch { /* best effort */ } },
+    prune: (before) => { try { catalog.state.kvPrune('prepare-timings', before); } catch { /* best effort */ } },
+    remove: (k) => { try { catalog.state.db.prepare('DELETE FROM kv_cache WHERE ns = ? AND key = ?').run('prepare-timings', k); } catch { /* best effort */ } },
+  });
+  const gate: PrepareGate = prepareGate();
+  const keyParts = (key: string) => { const [titleId = '', lane = 'now', episodeId = ''] = key.split('|'); return { titleId, lane: (lane === 'best' ? 'best' : 'now') as Lane, episodeId: episodeId || undefined }; };
+  tracker.listener = {
+    onStart: (key, kind) => timings.start(key, { ...keyParts(key), kind }),
+    onStep: (key, step, ms) => timings.step(key, step, ms),
+    onFinish: (key, _kind, outcome) => {
+      gate.end(key);
+      const rec = timings.finish(key, outcome);
+      if (!rec) return;
+      // the arr's own history says which releases were tried, for how long and why each one failed
+      const { titleId, lane, episodeId } = keyParts(key);
+      const pid = parseTitleId(titleId);
+      const ep = parseTmdbEpisode(episodeId);
+      if (!pid || pid.src !== 'tmdb' || !arr.enabled) return;
+      void arr.snapshot(pid.kind === 'movie' ? 'movie' : 'tv', pid.tmdbId, lane, ep ? { season: ep.season, episode: ep.episode } : undefined)
+        .then((snap) => { if (snap) timings.setAttempts(rec, attemptsFromHistory(snap.history)); })
+        .catch(() => undefined);
+    },
+  };
+  catalog.onPrepareNote = (key, note) => timings.decision(key, note);
+  let readyProbe: ReadyProbe | undefined;
+  const track = (r: StatusResponse, titleId: string, lane: Lane, episodeId?: string): StatusResponse => {
+    const key = trackKey(titleId, lane, episodeId);
+    const readyBefore = tracker.recentReady(key);
+    const { replacingSince, ...event } = tracker.observe(key, episodeId || titleId.includes('tv') ? 'episode' : 'movie', r.event);
+    if (event.step === 'failed') gate.end(key);
+    // a Ready that was reported (or withdrawn by the probe) and is not Ready now: the item is being replaced, not gone
+    const since = replacingSince ?? (r.availability.state === 'preparing' && event.step !== 'ready' && event.step !== 'failed' ? readyBefore : undefined);
+    if (since !== undefined && event.step !== 'ready') {
+      timings.flag(key, 'replacing');
+      return { ...r, event, replacing: r.replacing ?? { since, reason: 'The source failed a health check; another one is being fetched' } };
+    }
+    return { ...r, event };
+  };
+  /** Ready is only said about a file that passes the cheap probe (ready-probe.ts); a file that fails is replaced, not announced */
+  const probed = async (r: StatusResponse, titleId: string, lane: Lane, episodeId?: string): Promise<StatusResponse> => {
+    if (!readyProbe?.enabled || r.event.step !== 'ready') return r;
+    const key = trackKey(titleId, lane, episodeId);
+    if (!tracker.pendingReady(key)) return r; // already there when asked: nothing was waited for
+    const pid = parseTitleId(titleId);
+    if (!pid || pid.src !== 'tmdb') return r;
+    const ep = parseTmdbEpisode(episodeId);
+    const v = await readyProbe.check({ kind: pid.kind === 'movie' ? 'movie' : 'tv', tmdbId: pid.tmdbId, season: ep?.season, episode: ep?.episode, lane });
+    if (v.verdict !== 'bad') return r;
+    timings.flag(key, 'ready-probe-failed');
+    return {
+      titleId: r.titleId,
+      availability: { state: 'preparing', progress: 0.1, note: 'Searching' },
+      event: { step: 'searching', progress: 0.18, message: 'Replacing a source that failed its check' },
+      replacing: { since: Date.now(), reason: `The imported file failed a read check (${v.reason ?? 'unreadable'}); fetching another` },
+    };
+  };
   const status = async (s: Session, titleId: string, lane: Lane, heal = false): Promise<StatusResponse> => {
-    const r = await overlay(await catalog.status(s, titleId, lane, heal), titleId, lane);
+    const r = await probed(await overlay(await catalog.status(s, titleId, lane, heal), titleId, lane), titleId, lane);
     observe(titleId, lane, r);
+    if (r.event.step === 'ready' || r.event.step === 'failed') catalog.forgetRequest(s.userId, titleId, lane);
     return track(r, titleId, lane);
   };
-  const episodeStatus = async (s: Session, titleId: string, episodeId: string, lane: Lane): Promise<StatusResponse> => track(await overlay(await catalog.episodeStatus(s, titleId, episodeId, lane), titleId, lane, episodeId), titleId, lane, episodeId);
+  const episodeStatus = async (s: Session, titleId: string, episodeId: string, lane: Lane): Promise<StatusResponse> => {
+    const r = await probed(await overlay(await catalog.episodeStatus(s, titleId, episodeId, lane), titleId, lane, episodeId), titleId, lane, episodeId);
+    if (r.event.step === 'ready' || r.event.step === 'failed') catalog.forgetRequest(s.userId, titleId, lane, episodeId);
+    return track(r, titleId, lane, episodeId);
+  };
 
   // ntfy mirror (same NTFY_* settings the watchdog uses): a phone push for "ready" / "failed" even when no browser is subscribed
   const ntfyUrl = (env.NTFY_URL || 'https://ntfy.sh').replace(/\/+$/, '');
@@ -304,6 +374,40 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     // the pipeline guards (blocklist retries, post-import verification, import/fast-fail counters; pipeline-stats.ts) ride along
     const guards = await ((app as unknown as { pipelineStats?: () => Promise<Record<string, unknown>> }).pipelineStats?.() ?? Promise.resolve({})).catch((e) => ({ error: String(e) }));
     return { count: done.length, medianSec: q(0.5), p90Sec: q(0.9), slowestSec: done.at(-1) ?? null, recent: finished.slice(-20).reverse(), ...guards };
+  });
+  // Event-driven readiness (ARR_WEBHOOK_TOKEN set): Radarr / Sonarr -> Settings -> Connect -> Webhook, URL
+  // http://<cinema>/api/hooks/arr?token=<ARR_WEBHOOK_TOKEN>, trigger "On Import / On Upgrade". Without the token the route does not exist.
+  const hookToken = env.ARR_WEBHOOK_TOKEN ?? '';
+  if (hookToken) {
+    app.post<{ Querystring: { token?: string }; Body: { eventType?: string; movie?: { tmdbId?: number }; series?: { tmdbId?: number } } }>('/api/hooks/arr', async (req, reply) => {
+      const given = String(req.query.token ?? req.headers['x-evsiu-hook'] ?? '');
+      const a = Buffer.from(given);
+      const b = Buffer.from(hookToken);
+      if (a.length !== b.length || !timingSafeEqual(a, b)) return reply.code(401).send({ error: 'bad token' });
+      const body = req.body ?? {};
+      if (body.eventType === 'Download' || body.eventType === 'Upgrade') {
+        if (body.movie?.tmdbId) await catalog.onArrImported('movie', body.movie.tmdbId);
+        else if (body.series) await catalog.onArrImported('tv', body.series.tmdbId);
+      }
+      return { ok: true };
+    });
+  }
+  /** persisted stage timings of the last requests (30 days), the release decisions and attempts: why was that one slow? */
+  app.get<{ Querystring: { days?: string; limit?: string; titleId?: string } }>('/api/admin/prepare-timings', async (req) => {
+    const s = d.session(req);
+    if (!s.profile.isAdmin) throw new HttpError(403, 'Admins only');
+    const days = Math.min(30, Math.max(1, Number(req.query.days) || 30));
+    const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 100));
+    const pre = catalog.prefilter;
+    return {
+      summary: timings.summary(),
+      prefilter: { mode: pre.cfg.mode, counters: pre.counters, deadGroups: pre.memory.summary() },
+      ledger: { enabled: catalog.releaseLedger.enabled, ...catalog.releaseLedger.summary(), counters: catalog.releaseLedger.counters },
+      gate: { busy: gate.busy(), keys: gate.keys() },
+      readyProbe: readyProbe ? { enabled: readyProbe.enabled, counters: readyProbe.counters } : null,
+      index: catalog.indexStats,
+      records: timings.list({ days, limit, titleId: req.query.titleId }),
+    };
   });
   /** latest catalog audit (thin rows, repeats, empty collections); ?run=1 builds a fresh one now */
   app.get<{ Querystring: { run?: string } }>('/api/admin/catalog-audit', async (req) => {
@@ -430,8 +534,17 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     arr,
     status,
     episodeStatus,
-    trackStart: (titleId, lane, episodeId) => tracker.start(trackKey(titleId, lane, episodeId)),
+    timings,
+    setReadyProbe: (p) => { readyProbe = p; },
+    trackStart: (titleId, lane, episodeId) => {
+      const key = trackKey(titleId, lane, episodeId);
+      gate.begin(key); // background AltMount work (verifier, proven re-checks, blocklist probes, healer sweeps) yields until this one is Ready
+      tracker.start(key);
+    },
     trackForget: (profile, titleId, _lane, episodeId) => {
+      gate.end(trackKey(titleId, 'now', episodeId));
+      gate.end(trackKey(titleId, 'best', episodeId));
+      for (const l of ['now', 'best'] as const) { const k = trackKey(titleId, l, episodeId); if (timings.isOpen(k)) timings.finish(k, 'cancelled'); }
       tracker.forget(trackKey(titleId, 'now', episodeId));
       tracker.forget(trackKey(titleId, 'best', episodeId));
       store.removeWatch(profile, titleId);

@@ -155,6 +155,10 @@ export interface ProvenDeps {
   demote: (f: LibFile, reason: string) => Promise<void>;
   /** is anybody streaming right now */
   streaming: () => boolean;
+  /** a file was just confirmed working (the release ledger remembers its release) */
+  onProven?: (f: LibFile) => void;
+  /** true while a person waits on a Preparing screen (prepare-gate.ts): AltMount imports serially, so this job yields and runs on its next tick */
+  busy?: () => boolean;
   /** the set of titles ("movie:1", "tv:2") whose availability changed */
   onChange?: (keys: string[]) => void;
   audit?: { add(e: { actor?: string; actorName?: string; action: string; target?: string; ok?: boolean; detail?: Record<string, unknown> }): void };
@@ -420,7 +424,10 @@ export class ProvenStore {
     };
     this.put(r);
     this.counters.recorded++;
-    if (!same || prev!.status !== 'proven') this.audit('proven.record', r, { how, decodeOk: r.decodeOk, size: r.size });
+    if (!same || prev!.status !== 'proven') {
+      this.audit('proven.record', r, { how, decodeOk: r.decodeOk, size: r.size });
+      try { this.d.onProven?.(f); } catch { /* the ledger is best effort */ }
+    }
     return r;
   }
 
@@ -602,6 +609,7 @@ export class ProvenStore {
     if (!this.enabled || this.cfg.reverify === 'off') return { ran: false, skipped: 'off' };
     if (this.reverifyRunning) return { ran: false, skipped: 'busy' };
     if (this.d.streaming()) return { ran: false, skipped: 'streaming' };
+    if (this.d.busy?.()) return { ran: false, skipped: 'user-prepare-active' };
     if (this.reverifyBudgetLeft() <= 0) return { ran: false, skipped: 'daily-cap' };
     const rec = this.nextDue();
     if (!rec) return { ran: false, skipped: 'nothing-due' };

@@ -61,6 +61,9 @@ import { NntpArticleProber, probePolicyFromEnv } from './nntp-prober';
 import { Verifier, verifyConfigFromEnv } from './verify';
 import { ProvenStore, provenConfigFromEnv } from './proven';
 import { pipelineStats } from './pipeline-stats';
+import { prepareGate } from './prepare-gate';
+import { itemKeyOf } from './release-ledger';
+import { ReadyProbe, readyProbeConfigFromEnv } from './ready-probe';
 import { Janitor, janitorConfigFromEnv, registerJanitorRoutes, type ArrInstance } from './janitor';
 import { arrStatusConfigFromEnv } from './arrstatus';
 import { parseRange } from './headstore';
@@ -948,6 +951,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       degraded: new AltMountDetector(altMountConfigFromEnv(), fetchImpl, Date.now, undefined, (msg, detail) => app.log.info(detail ?? {}, msg)),
       refreshLibrary: (kind) => cat.jf.refreshLibraries(kind),
       notes: healNotes,
+      busy: () => prepareGate().busy(),
       mount: mountGuard,
       afterHeal: (keys) => cat.afterLibraryRemoval(keys),
       audit: cat.state.audit,
@@ -970,6 +974,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       fetchImpl,
       notes: healNotes,
       prober: nntpProber,
+      busy: () => prepareGate().busy(),
+      holdRetry: (a, e) => cat.prefilter.holdsRetry(a.name, a.kind, e),
       store: kvRetryStore({ all: () => (st.kvPrune('blocklist-retry', Date.now() - 30 * 86_400_000), st.kvAll('blocklist-retry')), put: (k, v, at) => st.kvPut('blocklist-retry', k, v, at) }),
       research: { movie: (id) => cat.researcher.movie(id), episodes: (sid, ids) => cat.researcher.episodes(sid, ids) },
       audit: st.audit,
@@ -1007,8 +1013,27 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const vcfg = verifyConfigFromEnv();
     // proven sources (proven.ts) are built right after the verifier; the verifier reports its verdicts to them
     let proven: ProvenStore | undefined;
+    // the release ledger learns which release produced each confirmed (or failed) file: imported + verified = good, failed = bad
+    const noteLedger = async (f: Parameters<Healer['heal']>[0], ok: boolean, src: 'verify' | 'proven'): Promise<void> => {
+      try {
+        if (!f.tmdbId || !cat.releaseLedger.enabled) return;
+        const g = await healer.grabbedEntry(f);
+        if (!g?.sourceTitle) return;
+        const scope = `tmdb:${f.tmdbId}`;
+        const items = f.kind === 'radarr' ? ['movie'] : (f.episodes ?? []).map((e) => itemKeyOf(e.season, e.episode));
+        for (const item of items) {
+          if (ok) cat.releaseLedger.markGood(f.app, scope, item, g.sourceTitle, { verified: true, src });
+          else cat.releaseLedger.markBad(f.app, scope, item, g.sourceTitle, 'verify');
+        }
+      } catch { /* best effort */ }
+    };
     const verifier = new Verifier(vcfg, {
-      onResult: (f, r) => proven?.onVerified(f, r),
+      busy: () => prepareGate().busy(),
+      onResult: (f, r) => {
+        proven?.onVerified(f, r);
+        if (r.status === 'pass' && !(r.warnings ?? []).some((w) => /unverified after|timed out/.test(w))) void noteLedger(f, true, 'verify');
+        else if (r.status === 'fail' || r.status === 'malware') void noteLedger(f, false, 'verify');
+      },
       isProven: (f) => !!proven?.isProvenFile(f as Parameters<ProvenStore['isProvenFile']>[0]),
       listFiles: () => healer.files(),
       mountOk,
@@ -1051,10 +1076,14 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         : undefined,
       demote: healFile,
       streaming: () => cat.anyStreaming(),
+      onProven: (f) => void noteLedger(f, true, 'proven'),
+      busy: () => prepareGate().busy(),
       onChange: (keys) => cat.afterLibraryRemoval(keys),
       audit: st.audit,
       log: (msg, detail) => app.log.info(detail ?? {}, msg),
     });
+    // Ready is only said about a file that passes a short read check (ready-probe.ts); a failing file is healed (next release), not announced
+    r8?.setReadyProbe(new ReadyProbe(readyProbeConfigFromEnv(), { instances: arrs, fetchImpl, probe: (p, n, t) => healer.probe(p, n, t), heal: healFile, audit: st.audit, log: (msg, detail) => app.log.info(detail ?? {}, msg) }));
     cat.proven = proven;
     app.decorate('proven', proven);
     if (process.env.NODE_ENV !== 'test') app.addHook('onReady', async () => proven!.start());

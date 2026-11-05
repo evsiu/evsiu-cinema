@@ -273,6 +273,10 @@ export interface BlocklistSweep {
 }
 
 export interface BlocklistAuditDeps {
+  /** true while a person waits on a Preparing screen (prepare-gate.ts): AltMount imports serially, so this job yields and runs on its next tick */
+  busy?: () => boolean;
+  /** why this blocklisted release must stay blocklisted for now (its release group is known dead: release-prefilter.ts); undefined = no objection */
+  holdRetry?: (a: BlocklistArr, e: BlocklistEntry) => string | undefined;
   instances: BlocklistArr[];
   store: RetryStore;
   fetchImpl?: typeof fetch;
@@ -299,7 +303,7 @@ export class BlocklistAuditor {
   private lastNudge = 0;
   last: BlocklistSweep | null = null;
   /** lifetime counters (this process) */
-  counters = { sweeps: 0, retried: 0, dead: 0, alive: 0, unknown: 0, notWanted: 0, errors: 0, unimportable: 0 };
+  counters = { sweeps: 0, retried: 0, dead: 0, alive: 0, unknown: 0, notWanted: 0, errors: 0, unimportable: 0, held: 0, yielded: 0 };
   private now: () => number;
   private fetchImpl: typeof fetch;
 
@@ -413,6 +417,7 @@ export class BlocklistAuditor {
         const t = Date.parse(e.date ?? '');
         if (!Number.isFinite(t) || t0 - t < this.cfg.cooldownMs) return false;
         if (!classifyEntry(e, this.cfg, this.d.notes).verify) return false;
+        if (this.d.holdRetry?.(a, e)) { this.counters.held++; return false; }
         const rec = this.d.store.get(this.verifyKey(e));
         return !(rec?.unimportable || (rec?.until && rec.until > t0));
       })
@@ -498,6 +503,12 @@ export class BlocklistAuditor {
         res.skipped = 'off';
         return (this.last = res);
       }
+      if (this.d.busy?.()) {
+        // a person is waiting on a Preparing screen: no probes, no un-blocklisting, no searches until they are done (next tick)
+        this.counters.yielded++;
+        res.skipped = 'user-prepare-active';
+        return (this.last = res);
+      }
       this.counters.sweeps++;
       this.probesThisSweep = 0;
       let budget = this.cfg.perSweep;
@@ -522,7 +533,7 @@ export class BlocklistAuditor {
             const t = Date.parse(e.date ?? '');
             if (!Number.isFinite(t)) return false;
             const age = this.now() - t;
-            return age >= this.cfg.cooldownMs && age <= this.cfg.maxAgeMs && this.transientMessage(e.message);
+            return age >= this.cfg.cooldownMs && age <= this.cfg.maxAgeMs && this.transientMessage(e.message) && !(this.d.holdRetry?.(a, e) && ++this.counters.held);
           })
           .sort((x, y) => Date.parse(x.date ?? '') - Date.parse(y.date ?? ''));
         for (const e of eligible) {

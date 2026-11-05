@@ -177,6 +177,11 @@ export interface StatusResponse {
   availability: Availability;
   event: PrepareEvent;
   jellyfinId?: string;
+  /**
+   * Optional, backwards compatible. Present while a source that was (or was about to be) Ready is being replaced: its file failed the
+   * Ready check or AltMount's health check removed it. `since` is epoch ms; the item is NOT Ready until the replacement imports.
+   */
+  replacing?: { since: number; reason: string };
 }
 
 export interface FaultBody {
