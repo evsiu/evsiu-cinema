@@ -1,7 +1,7 @@
 // Loader colours that pick up the title art without disappearing into it.
 // Pure: sample a tiny RGBA grid (24x24 drawn from the art) -> dominant hue + average brightness -> a 4-colour palette
 // that is the art's own hue family pushed lighter (on dark art) or darker (on light art) than the backdrop, then nudged
-// until the main colour clears 3:1 contrast against the art's average colour. Greyscale art gets a faint tint, not a hue.
+// until the main colour clears 3:1 contrast against the art's average colour. Greyscale art gets a cool blue tint.
 export interface ArtAnalysis {
   /** dominant hue, degrees 0..360 (centre of the strongest 30-degree bin) */
   hue: number;
@@ -79,15 +79,15 @@ function lift(h: number, s: number, l: number, bg: string, min: number): string 
 export function loaderPalette(a: ArtAnalysis, min = 3): string[] {
   const dark = a.avgL < 0.3;
   const base = dark ? 78 : a.avgL > 0.6 ? 30 : a.avgL < 0.45 ? 74 : 34;
-  const s = a.gray ? 8 : 78;
-  const h = a.hue;
+  const s = a.gray ? 40 : 78; // no hue of its own: a cool tint, so it never reads as a grey smear
+  const h = a.gray ? 210 : a.hue;
   return [
     lift(h, s, base, a.avgHex, min),
     lift(h + 25, s, base + (dark ? 6 : -4), a.avgHex, min),
     lift(h - 25, s, base + (dark ? -4 : 4), a.avgHex, min),
-    lift(h, Math.max(8, s - 20), base + (dark ? 12 : -8), a.avgHex, min),
+    lift(h, Math.max(12, s - 20), base + (dark ? 12 : -8), a.avgHex, min),
   ];
 }
 
 /** the neutral palette used when there is no art yet */
-export const DEFAULT_PALETTE = ['#6aa7ff', '#7bdcff', '#a98bff', '#ffffff'];
+export const DEFAULT_PALETTE = ['#6aa7ff', '#7bdcff', '#a98bff', '#d6e2ff'];

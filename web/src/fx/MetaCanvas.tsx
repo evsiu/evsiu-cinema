@@ -32,9 +32,9 @@ export default function MetaCanvas({ frame, size }: { frame: LoaderFrame; size: 
       const balls: Array<{ x: number; y: number; r: number; c: [number, number, number] }> = [];
       for (let i = 0; i < n; i++) {
         const a = t * (0.8 + (i % 3) * 0.25) + i * 2.399;
-        const rad = (0.16 + 0.1 * Math.sin(t * 0.7 + i)) * FIELD * (1.15 - fr.size * 0.5);
+        const rad = (0.2 + 0.07 * Math.sin(t * 0.7 + i)) * FIELD * (1.2 - fr.size * 0.55);
         const frac = i === n - 1 ? Math.min(1, fr.count - (n - 1)) : 1;
-        balls.push({ x: FIELD / 2 + Math.cos(a) * rad * 1.5, y: FIELD / 2 + Math.sin(a * 1.13) * rad * 1.5, r: (3.2 + fr.size * 5) * Math.max(0.3, frac), c: cols[i % cols.length]! });
+        balls.push({ x: FIELD / 2 + Math.cos(a) * rad * 1.5, y: FIELD / 2 + Math.sin(a * 1.13) * rad * 1.5, r: (2.3 + fr.size * 3.6) * Math.max(0.3, frac), c: cols[i % cols.length]! });
       }
       for (let y = 0; y < FIELD; y++) {
         for (let x = 0; x < FIELD; x++) {

@@ -4,7 +4,8 @@ import { isNoRelease, isNotReleased } from '../../../shared/prepare-stage';
 import { fmtBytes, fmtElapsed, fmtEta, fmtSpeed, measure, type Measure } from '../../../shared/prepare-eta';
 import type { PrepareEvent, PrepareStep, TitleDetail } from '../../../shared/types';
 import { Icon } from '../components/Icon';
-import { Art } from '../components/ui';
+import { Art, GlassLoader } from '../components/ui';
+import { artRaw, sizedUrl } from '../components/art';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { clearPrepareStart, prepareStartedAt } from '../data/store';
 
@@ -115,6 +116,12 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
             <h1 className="prepare-title">{title.title}</h1>
             {episodeLabel && <span className="prepare-ep">{episodeLabel}</span>}
           </div>
+          {!noRelease && !failed && !cancelling && (
+            <div className="prepare-loader" data-testid="prepare-loader" aria-hidden="true">
+              {/* real progress only: measured share if known, else the furthest real step (plus a little inside it); the colours come from this title's art */}
+              <GlassLoader size={64} label="Preparing" progress={last?.step === 'ready' ? 1 : m.measured ? m.fraction : Math.min(0.97, (activeIdx + 0.4) / (steps.length - 1))} art={artRaw(title.backdrop) ? sizedUrl(artRaw(title.backdrop)!, 96) : undefined} />
+            </div>
+          )}
         </div>
 
         <div className="prepare-meter" data-testid="prepare-meter">
