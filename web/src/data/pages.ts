@@ -5,6 +5,8 @@
 // (the page only re-renders if the answer changed). A focus dwell on a sidebar / tab item fills the entry before Enter
 // (prefetchPage). Keys are scoped to the profile, and a `bump()` (My List, playback, ratings…) marks every entry stale.
 import type { CinemaSource, TitleKind, TitleSummary } from '../../../shared/types';
+import { load } from './store';
+import { noteFromCache } from '../app/perfmetrics';
 
 /** marks an answer the BFF flagged `x-evsiu-partial: 1` (built within its budget, not complete yet) */
 export const PARTIAL = '__evsiuPartial';
@@ -25,6 +27,80 @@ interface Entry {
 
 const cache = new Map<string, Entry>();
 let scope = '';
+
+// ---- batch 9: the last good answer of the big landing pages survives a restart of the app ----
+// A cold launch used to show skeletons until the BFF answered (Home: 0.2 s warm LAN, 1.4-2.4 s cold, several seconds on a Fire Stick's CPU
+// parsing 230 KB of JSON). Now the previous Home / Movies / Shows renders at once from localStorage and is revalidated behind it (the page
+// only re-renders what changed). Scoped per profile (a Kids profile never sees another profile's rows), never partial, never huge.
+const PERSIST_KEYS = /^(home|kind:movie|kind:show)$/;
+const PERSIST_PREFIX = 'pg.';
+const PERSIST_MAX_CHARS = 900_000;
+const PERSIST_MAX_ENTRIES = 8;
+const persistedRead = (key: string): unknown => {
+  if (!scope || !PERSIST_KEYS.test(key)) return undefined;
+  const raw = load<{ at: number; data: unknown } | null>(PERSIST_PREFIX + scope + '|' + key, null);
+  // a week old is older than the library's rows are worth showing as the first frame
+  return raw && Date.now() - raw.at < 7 * 24 * 3600_000 ? raw.data : undefined;
+};
+let persistTimer: ReturnType<typeof setTimeout> | undefined;
+const persistQueue = new Map<string, { key: string; data: unknown }>();
+function persistLater(key: string, data: unknown): void {
+  if (!scope || !PERSIST_KEYS.test(key) || isPartial(data)) return;
+  persistQueue.set(PERSIST_PREFIX + scope + '|' + key, { key, data });
+  clearTimeout(persistTimer);
+  // JSON.stringify of a 230 KB page is ~5 ms on a desktop and ~30 ms on a Fire Stick: do it when the page is idle, never in the render
+  persistTimer = setTimeout(() => {
+    const ric = (globalThis as unknown as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => void }).requestIdleCallback;
+    const run = () => {
+      for (const [k, v] of persistQueue) {
+        try {
+          const text = JSON.stringify({ at: Date.now(), data: v.data });
+          if (text.length <= PERSIST_MAX_CHARS) globalThis.localStorage?.setItem('evsiu.cinema.' + k, text);
+        } catch {
+          /* quota or no storage: the in-memory cache still works */
+        }
+      }
+      persistQueue.clear();
+      prunePersisted();
+    };
+    if (ric) ric(run, { timeout: 5000 });
+    else run();
+  }, 1500);
+}
+function prunePersisted(): void {
+  try {
+    const ls = globalThis.localStorage;
+    if (!ls) return;
+    const keys: { k: string; at: number }[] = [];
+    for (let i = 0; i < ls.length; i++) {
+      const k = ls.key(i) ?? '';
+      if (!k.startsWith('evsiu.cinema.' + PERSIST_PREFIX)) continue;
+      let at = 0;
+      try {
+        at = (JSON.parse(ls.getItem(k) ?? '{}') as { at?: number }).at ?? 0;
+      } catch {
+        /* unreadable: oldest */
+      }
+      keys.push({ k, at });
+    }
+    keys.sort((a, b) => b.at - a.at);
+    for (const x of keys.slice(PERSIST_MAX_ENTRIES)) ls.removeItem(x.k);
+  } catch {
+    /* ignore */
+  }
+}
+/** sign-out: nothing of this device's pages stays behind */
+export function clearPersistedPages(): void {
+  try {
+    const ls = globalThis.localStorage;
+    if (!ls) return;
+    const drop: string[] = [];
+    for (let i = 0; i < ls.length; i++) if (/^evsiu\.cinema\.(pg\.|hero\.)/.test(ls.key(i) ?? '')) drop.push(ls.key(i)!);
+    drop.forEach((k) => ls.removeItem(k));
+  } catch {
+    /* ignore */
+  }
+}
 let version = 0;
 
 /** AppProvider keeps the scope (profile) and the app's data version here */
@@ -37,7 +113,18 @@ const full = (key: string) => `${scope}|${key}`;
 
 export function peekPage<T>(key: string): { data: T; fresh: boolean } | undefined {
   const e = cache.get(full(key));
-  if (!e || e.data === undefined) return undefined;
+  if (!e || e.data === undefined) {
+    // first look since launch: the last good answer from the previous run (never "fresh": it is revalidated at once)
+    if (!e) {
+      const old = persistedRead(key);
+      if (old !== undefined) {
+        cache.set(full(key), { data: old, at: 0, v: -1 });
+        noteFromCache();
+        return { data: old as T, fresh: false };
+      }
+    }
+    return undefined;
+  }
   return { data: e.data as T, fresh: e.v === version && Date.now() - e.at < FRESH_MS && !isPartial(e.data) };
 }
 
@@ -59,6 +146,7 @@ export function loadPage<T>(key: string, fn: () => Promise<T>): Promise<T> {
       entry.at = Date.now();
       entry.v = v;
       if (entry.inflight === p) entry.inflight = undefined;
+      persistLater(key, data);
       return data;
     },
     (err) => {

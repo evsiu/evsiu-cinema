@@ -62,6 +62,8 @@ export function preloadHints(): Plugin {
           const f = files.find((x) => re.test(x));
           if (f) tags.push({ tag: 'link', attrs: { rel: 'preload', as: 'font', type: 'font/woff2', href: base + f, crossorigin: '' }, injectTo: 'head' as const });
         }
+        // the Home hero picture of the last visit, asked for before the bundle parses (public/boot-hints.js)
+        tags.push({ tag: 'script', attrs: { src: base + 'boot-hints.js', async: true }, injectTo: 'head' as const });
         return tags;
       },
     },

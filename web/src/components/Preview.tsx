@@ -22,6 +22,7 @@
 //     outside the box), pointer-events none, and is shown only after ≥ 1.5 s of continuous PLAYING.
 // Sound (Settings → Preview sound, on by default): after the reveal, ramped over 400 ms, when the page has had a user
 // activation (TVs: always); refused → muted, and the toggle stays so one click enables it (saved as the setting).
+import { constrainedNetwork } from '../app/netinfo';
 import { previewLevel, TV_VOLUME_SCALE } from './previewGain';
 import { detectBars, fillTransform } from '../../../shared/letterbox';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -81,7 +82,8 @@ const debug = (msg: string, detail?: Record<string, unknown>) => {
 };
 
 export function previewsAllowed(enabled: boolean): boolean {
-  return enabled && !reduceMotion();
+  // batch 9: no autoplay trailers on Save-Data / cellular / 2G-3G links (a hero trailer is ~700 KB the art and data would have to share the link with)
+  return enabled && !reduceMotion() && !constrainedNetwork();
 }
 function youtubeAllowed(): boolean {
   // Fire TV / Android TV WebView: the YouTube iframe plays sound but shows no picture there; only the server-cut clip (a plain <video>) is used

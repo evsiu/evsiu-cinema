@@ -80,6 +80,17 @@ export function sizedUrl(url: string, w?: number): string {
 
 export { measureWidth };
 
+/** batch 9: the first Home hero picture's exact URL is kept for the next launch (public/boot-hints.js preloads it before the bundle has parsed). Only within 6 s of the launch: that is the first slide, before the hero rotates */
+function rememberHero(img: HTMLImageElement | null, url: string): void {
+  try {
+    if (!img || performance.now() > 6000 || location.pathname !== '/' || !img.classList.contains('in') || !img.closest('.hero-art') || !url.startsWith('/api/img?')) return;
+    const p = JSON.parse(localStorage.getItem('evsiu.cinema.live.profile') || 'null') as { id?: string } | null;
+    if (p?.id) localStorage.setItem('evsiu.cinema.hero.' + p.id, url);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 /** what each remote picture last showed on screen (its sized URL, so the browser has it): a page that replaces this art by a sharper copy keeps it underneath until the copy has loaded */
 export const shownArt = new Map<string, string>();
 export const artRaw = (image?: ImageRef): string | undefined => imageUrl(image);
@@ -157,7 +168,9 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
     attempt.current = 0;
     setFailed(false);
     setLoaded(false);
-    start(sizedUrl(raw, measureWidth(el.current, w)));
+    const first = sizedUrl(raw, measureWidth(el.current, w));
+    rememberHero(el.current, first);
+    start(first);
   }, [raw, epoch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const token = useRef({ near: false });

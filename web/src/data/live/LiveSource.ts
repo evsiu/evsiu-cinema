@@ -1,4 +1,5 @@
 // LiveSource: the same CinemaSource interface backed by the BFF (server/), which talks to Jellyfin + Seerr.
+import { clearPersistedPages } from '../pages';
 import type { DownloadView } from '../../../../shared/downloads';
 import { API, SESSION_HEADER, type LoginResponse, type PrepareCancelResult, type StatusResponse } from '../../../../shared/api';
 import {
@@ -277,6 +278,7 @@ export class LiveSource implements CinemaSource {
     this.profile = null;
     remove('live.session');
     remove('live.profile');
+    clearPersistedPages(); // batch 9: the last-good page cache (data/pages.ts) is this person's, not the next one's
   }
 
   /** BFF returns same-origin paths (/api/img, /api/stream); packaged apps need them absolute. */

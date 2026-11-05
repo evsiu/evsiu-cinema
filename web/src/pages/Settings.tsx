@@ -1,4 +1,5 @@
 // Settings (code-split: not needed for first paint).
+import { perfLine } from '../app/perfmetrics';
 import { LANGUAGES, ORIGINAL_AUDIO } from '../../../shared/title-prefs';
 import { Fragment, lazy, Suspense, useEffect, useState } from 'react';
 import { ATTRIBUTION } from '../../../shared/catalog/services';
@@ -336,6 +337,7 @@ export default function SettingsPage() {
           {caps.networkCapMbps ? ` · Ethernet cap ${caps.networkCapMbps} Mbps` : ''} · glass {document.documentElement.dataset.glass ?? 'full'} · effects {document.documentElement.dataset.fx ?? 'full'}
         </p>
         <p data-testid="weather-diag">Weather backdrop: {weatherDiag()}</p>
+        <p data-testid="perf-diag">Launch speed (last page opened at launch): {perfLine()}</p>
         <p>Build {__BUILD_TIME__}</p>
       </section>
     </div>
