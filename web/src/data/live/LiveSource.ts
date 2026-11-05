@@ -306,7 +306,7 @@ export class LiveSource implements CinemaSource {
     return this.call<BrandArt>('/api/brands');
   }
   async getSeasonalFilled(o: { date?: string } = {}): Promise<string[]> {
-    return (await this.call<{ ids: string[] }>('/api/seasonal-filled', { query: o.date ? { date: o.date } : {} })).ids;
+    return (await this.call<{ ids: string[] }>('/api/seasonal-filled', { query: { date: o.date } })).ids;
   }
   getCuratedCollection(id: string, o: { kind?: TitleKind; date?: string; limit?: number } = {}): Promise<{ id: string; row: Row | null; partial?: boolean }> {
     return this.call(`/api/collections/${encodeURIComponent(id)}`, { query: { ...(o.kind ? { kind: o.kind } : {}), ...(o.date ? { date: o.date } : {}), ...(o.limit ? { limit: o.limit } : {}) } });
@@ -383,7 +383,7 @@ export class LiveSource implements CinemaSource {
     return this.call(API.sportsNews, { query: { league } });
   }
   getLiveGuide(opts: { hours?: number; sports?: boolean } = {}): Promise<LiveChannel[]> {
-    return this.call(API.live, { query: { hours: opts.hours, ...(opts.sports ? { sports: 1 } : {}) } });
+    return this.call(API.live, { query: { hours: opts.hours, sports: opts.sports ? 1 : undefined } });
   }
   async getProgramOverview(programId: string): Promise<string> {
     return (await this.call<{ overview: string }>(API.liveProgram(programId))).overview;
