@@ -10,6 +10,9 @@ import '../styles/sports-b4.css';
 
 const fmtDate = (iso: string) => { const t = Date.parse(iso); return Number.isFinite(t) ? new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : iso; };
 const NON_STAT = /^(gp|gs|min|g|games|season|yr|year)$/i;
+/** the column a chart opens on: the headline number of the sport when the table has it, else the first plain-number column */
+const PREFER = /^(pts|pass yds|yds|rush yds|rec yds|td)$/i;
+const pick = (cols: string[], cand: number[]): number | undefined => cand.find((i) => PREFER.test(cols[i]!)) ?? cand[0];
 
 /** columns that can be charted: every row has a plain number in it */
 function chartable(columns: string[], rows: string[][]): number[] {
@@ -29,7 +32,7 @@ export function CareerTab({ league, id }: { league: string; id: string }) {
   const seasons = useMemo(() => (t ? t.rows.filter((r) => r.season !== undefined) : []), [t]);
   const cand = useMemo(() => (t ? chartable(t.columns, seasons.map((r) => r.values)).filter((i) => !NON_STAT.test(t.columns[i]!)) : []), [t, seasons]);
   if (!t) return null;
-  const col = ci !== undefined && cand.includes(ci) ? ci : cand[cand.length > 3 ? 3 : 0];
+  const col = ci !== undefined && cand.includes(ci) ? ci : pick(t.columns, cand);
   const vals = col === undefined ? [] : seasons.map((r) => num(r.values[col]));
   const max = Math.max(1, ...vals);
   return (
@@ -104,7 +107,7 @@ export function SeasonLog({ league, id, fallback }: { league: string; id: string
   const ty0 = types[Math.min(ty, types.length - 1)];
   const cand = useMemo(() => (data && ty0 ? chartable(data.columns, ty0.games.map((g) => g.values)).filter((i) => !NON_STAT.test(data.columns[i]!)) : []), [data, ty0]);
   if (!data || !ty0) return <>{fallback}</>;
-  const col = ci !== undefined && cand.includes(ci) ? ci : cand[0];
+  const col = ci !== undefined && cand.includes(ci) ? ci : pick(data.columns, cand);
   const games = [...ty0.games].reverse(); // oldest to newest, left to right
   const vals = col === undefined ? [] : games.map((g) => num(g.values[col]));
   const max = Math.max(1, ...vals);

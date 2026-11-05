@@ -11,6 +11,7 @@ import '../styles/sports-b4.css';
 const ord = (n: number) => `${n}${[, 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] ?? 'th'}`;
 
 // ---------- depth chart ----------
+const injShort = (s: string): string => (/questionable/i.test(s) ? 'Q' : /doubtful/i.test(s) ? 'D' : /injured reserve/i.test(s) ? 'IR' : /day/i.test(s) ? 'DTD' : /out/i.test(s) ? 'OUT' : s.slice(0, 3).toUpperCase());
 export function DepthChart({ league, depth }: { league: string; depth: TeamDepth }) {
   const nav = useNavigate();
   const forms = depth.formations.filter((f) => f.positions.some((p) => p.athletes.length));
@@ -35,7 +36,7 @@ export function DepthChart({ league, depth }: { league: string; depth: TeamDepth
                 <Focusable key={a.id} as="li" className={`b4-dp-a${i === 0 ? ' first' : ''}${a.injury ? ' hurt' : ''}`} onEnter={() => nav(playerPath(league, a.id))} testId={`depth-player-${a.id}`} label={`${p.label}, ${place(i)}: ${a.name}${a.jersey ? `, number ${a.jersey}` : ''}${a.injury ? `, ${a.injury}` : ''}. Player page`}>
                   <span className="b4-dp-n">{place(i)}</span>
                   <span className="b4-dp-name">{a.name}{a.jersey && <small>#{a.jersey}</small>}</span>
-                  {a.injury && <em className="b4-inj-chip">{a.injury}</em>}
+                  {a.injury && <em className="b4-inj-chip" title={a.injury} aria-hidden="true">{injShort(a.injury)}</em>}
                 </Focusable>
               ))}
             </ol>
@@ -77,12 +78,12 @@ export function InjuryList({ league, items, limit, onMore }: { league: string; i
 // ---------- league rank strips ----------
 const n = (v: string | undefined): number => parseFloat((v ?? '').replace(/,/g, ''));
 
-export function RankBoard({ stats, teamId, nTeams }: { stats: LeagueTeamStats; teamId: string; nTeams?: number }) {
+export function RankBoard({ stats, teamId }: { stats: LeagueTeamStats; teamId: string }) {
   const me = stats.teams.find((t) => t.id === teamId);
   const cols = useMemo(() => stats.columns.filter((c) => stats.teams.some((t) => Number.isFinite(n(t.values[c.key]?.v)))).slice(0, 16), [stats]);
   const cats = useMemo(() => [...new Set(cols.map((c) => c.cat))], [cols]);
   if (!me || !cols.length) return null;
-  const total = nTeams ?? stats.teams.length;
+  const total = stats.teams.length;
   return (
     <section className="gp-panel tm-wide b4-rank" data-testid="tp-rank">
       <h3>Among the league<span className="pp-h3r">{stats.season} · each dot is a team, yours is lit</span></h3>

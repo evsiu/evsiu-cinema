@@ -3,7 +3,7 @@
 import { clockPlan, periodClock } from '../../../../shared/score-track';
 import { leagueById, type BoxGroup, type GameState, type ScoreStep, type ScoreTrack, type TimelineItem } from '../../../../shared/sports';
 import type { DepthFormation, EloTable, InjuryItem, LeagueTeamStats, PlayerCareer, PlayerGameLog, PlayerSplits, TeamDepth, TeamInjuries, TeamStatGroup } from '../../../../shared/sports-data';
-import { hash, mockPlayerId, rng, teamsFor } from './sportsHub';
+import { hash, mockPlayerId, rng, teamsFor, teamsPadded } from './sportsHub';
 
 const SURN = ['Okafor', 'Lind', 'Halvorsen', 'Ferrante', 'Moreau', 'Tanaka', 'Castellan', 'Novak', 'Duarte', 'Whitfield', 'Brandt', 'Alvarez', 'Kessler', 'Sato', 'Oyelaran', 'Lindqvist', 'Marsh', 'Quill'];
 const INIT = 'ABCDEFGHJKLMNPRSTW';
@@ -213,7 +213,7 @@ const TEAM_STATS: Record<string, { cat: string; label: string; key: string; lowe
 export function mockLeagueTeamStats(leagueId: string): LeagueTeamStats {
   const l = leagueById(leagueId) ?? leagueById('nba')!;
   const defs = TEAM_STATS[l.sport] ?? [];
-  const pool = teamsFor(l.id);
+  const pool = teamsPadded(l.id);
   const values = pool.map((t) => { const r = rng(`lts:${l.id}:${t[1]}`); return Object.fromEntries(defs.map((d) => [d.key, d.base + (r() - 0.5) * 2 * d.spread])); });
   const teams = pool.map((t, ti) => ({
     id: t[1], name: t[0], short: t[1],

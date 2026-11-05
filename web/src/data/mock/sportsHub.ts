@@ -28,6 +28,8 @@ const POOLS: Record<string, T[]> = {
   nhl: [['Boston Bruisers', 'BBR', 'fcb514'], ['Colorado Avalanche', 'COL', '6f263d'], ['Dallas Stars', 'DAL', '006847'], ['Edmonton Forge', 'EDM', 'fc4c02'], ['Montreal Voyageurs', 'MTL', 'af1e2d'], ['New Jersey Pines', 'NJP', 'ce1126'], ['Toronto Maples', 'TML', '00205b'], ['Vegas Aces', 'VGA', 'b4975a']],
   'eng.1': [['Arsenal Gunners', 'ARS', 'ef0107'], ['Chelsea Blues', 'CHE', '034694'], ['Liverpool Reds', 'LIV', 'c8102e'], ['Manchester Sky', 'MCI', '6cabdd'], ['Newcastle Magpies', 'NEW', '241f20'], ['Spurs', 'TOT', '132257'], ['Villa', 'AVL', '670e36'], ['Brighton Seagulls', 'BHA', '0057b8']],
 };
+/** the NFL and NBA pools padded with the generic clubs to 24 (two 12-team conferences) for the tables that need a whole league: standings and the league team statistics */
+export const teamsPadded = (league: string): T[] => { const base = teamsFor(league); return league === 'nfl' || league === 'nba' ? [...base, ...GENERIC.filter((g) => !base.some((b) => b[1] === g[1]))].slice(0, 24) : base; };
 export const teamsFor = (league: string): T[] => POOLS[league] ?? POOLS[league === 'usa.1' || league.endsWith('.1') ? 'eng.1' : ''] ?? GENERIC;
 /** a crest picture as an inline SVG for most clubs; every third has no logo URL at all (the feed does not always have one), so the badge fallback is exercised too */
 const crest = (t: T) => (hash(t[1]) % 3 === 0 ? undefined : `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><circle cx="20" cy="20" r="19" fill="#${t[2]}"/><path d="M8 24l12-14 12 14z" fill="#fff" opacity=".85"/></svg>`)}`);
@@ -128,7 +130,8 @@ export function mockStandings(leagueId: string): Standings {
   if (!l.standings) return { league: l.id, columns: [], groups: [] };
   const columns = standingColumns(l.sport);
   const r = rng(`st:${l.id}`);
-  const pool = teamsFor(l.id);
+  // the NFL and NBA tables are padded to two 12-team conferences (the playoff picture needs seven / ten seeds a side); other leagues keep their small pool
+  const pool = teamsPadded(l.id);
   const half = Math.ceil(pool.length / 2);
   const pct = (x: { w: number; lo: number }) => x.w / Math.max(1, x.w + x.lo);
   const mk = (ts: T[]) => {

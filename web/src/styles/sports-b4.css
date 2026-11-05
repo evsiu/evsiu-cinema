@@ -63,9 +63,9 @@
 .b4-qb-row .b4-qb-l { justify-self: start; }
 
 /* ---------- shot zones ---------- */
-.b4-zones { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 1.2rem; align-items: start; }
+.b4-zones { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; } /* always stacked: the module is about 750px wide on a 1920 page, too narrow for map and rows side by side */
 .b4-zmap-box .gm-seg { margin-bottom: .6rem; }
-.b4-zmap { display: block; width: 100%; max-width: 22rem; margin: 0 auto; border-radius: 10px; background: rgba(0, 0, 0, .28); }
+.b4-zmap { display: block; width: 100%; max-width: 20rem; margin: 0; border-radius: 10px; background: rgba(0, 0, 0, .28); }
 .b4-zrows { display: grid; gap: .35rem; }
 .b4-zrow { display: grid; grid-template-columns: minmax(6.5rem, 1.1fr) minmax(0, 1fr) minmax(0, 1fr); gap: .3rem .7rem; align-items: center; padding: .3rem .4rem; border-radius: 10px; min-height: 44px; }
 .b4-zrow .b4-zl.mid { display: none; }
@@ -144,6 +144,7 @@
   .b4-zrow > .b4-zl:first-child { grid-column: 1 / -1; }
   .b4-ld-pair { grid-template-columns: minmax(0, 1fr); }
   .b4-bx-row em.opt, .b4-bx-row b.opt { display: none; }
+  .b4-bx-row.head > span:first-child { letter-spacing: 0; text-overflow: clip; }
   .game-page.sx2 .b4-bx-row { grid-template-columns: minmax(6rem, 1.6fr) repeat(var(--cm), minmax(0, 1fr)); }
   .b4-sc { grid-template-columns: 2.8rem minmax(0, 1fr); }
   .b4-sc-s { grid-column: 2; }
@@ -205,8 +206,8 @@ html.layout-tv .sx2 .b4-zrow { grid-template-columns: minmax(10rem, 1.1fr) minma
 
 /* ---------- injuries ---------- */
 .b4-inj-list { list-style: none; margin: .4rem 0 0; padding: 0; display: grid; gap: .3rem; }
-.b4-inj-row { display: grid; grid-template-columns: 6.2rem minmax(0, 1fr) minmax(0, 1.3fr); align-items: center; gap: .3rem .8rem; min-height: 48px; padding: .3rem .6rem; border-radius: 12px; background: var(--sx-g0, rgba(255, 255, 255, .04)); }
-.b4-inj-chip { font-style: normal; display: inline-block; text-align: center; padding: .1rem .5rem; border-radius: 999px; font-weight: 800; font-size: max(14px, .8rem); background: rgba(255, 209, 102, .18); color: var(--b4-warn); white-space: nowrap; }
+.b4-inj-row { display: grid; grid-template-columns: 8.4rem minmax(0, 1fr) minmax(0, 1.3fr); align-items: center; gap: .3rem .8rem; min-height: 48px; padding: .3rem .6rem; border-radius: 12px; background: var(--sx-g0, rgba(255, 255, 255, .04)); }
+.b4-inj-chip { font-style: normal; display: inline-block; text-align: center; padding: .1rem .5rem; border-radius: 999px; font-weight: 800; font-size: max(14px, .8rem); background: rgba(255, 209, 102, .18); color: var(--b4-warn); white-space: nowrap; max-width: 100%; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
 .b4-inj-row.s0 .b4-inj-chip { background: rgba(255, 138, 138, .18); color: var(--b4-neg); }
 .b4-inj-row.s3 .b4-inj-chip { background: rgba(255, 255, 255, .1); color: var(--b4-mute); }
 .b4-inj-who { display: flex; align-items: baseline; gap: .5rem; min-width: 0; font-size: max(14px, 1rem); }
@@ -252,7 +253,7 @@ html.layout-tv .sx2 .b4-zrow { grid-template-columns: minmax(10rem, 1.1fr) minma
   .b4-pp-row { grid-template-columns: 1.8rem minmax(0, 1fr) auto; }
   .b4-pp-gb { display: none; }
   .b4-dp-grid { grid-template-columns: minmax(0, 1fr); }
-  .b4-inj-row { grid-template-columns: 5rem minmax(0, 1fr); }
+  .b4-inj-row { grid-template-columns: 7.8rem minmax(0, 1fr); }
   .b4-inj-what, .b4-inj-note { grid-column: 2; }
   .b4-rk-row { grid-template-columns: minmax(0, 1fr) 4rem 4.8rem; }
   .b4-rk-strip { grid-column: 1 / -1; grid-row: 2; }
@@ -265,7 +266,7 @@ html.layout-tv .sx2 .b4-elo-n strong { font-size: max(2.6rem, var(--tv-dat)); }
 html.layout-tv .sx2 .b4-pp-row { min-height: 3.6rem; grid-template-columns: 3rem minmax(0, 1fr) auto 7rem; }
 html.layout-tv .sx2 .b4-dp-grid { grid-template-columns: repeat(auto-fill, minmax(26rem, 1fr)); }
 html.layout-tv .sx2 .b4-dp-a { min-height: 3.4rem; grid-template-columns: 7rem minmax(0, 1fr) auto; }
-html.layout-tv .sx2 .b4-inj-row { grid-template-columns: 9rem minmax(0, 1fr) minmax(0, 1.3fr); min-height: 3.4rem; }
+html.layout-tv .sx2 .b4-inj-row { grid-template-columns: 12rem minmax(0, 1fr) minmax(0, 1.3fr); min-height: 3.4rem; }
 html.layout-tv .sx2 .b4-rk-row { grid-template-columns: minmax(14rem, 1.2fr) minmax(0, 2fr) 7rem 9rem; min-height: 3.4rem; }
 html.layout-tv .sx2 .b4-cb-list, html.layout-tv .sx2 .b4-gl-bars { height: 12rem; }
 html.layout-tv .sx2 .b4-cb, html.layout-tv .sx2 .b4-gl-b { flex-basis: 48px; max-width: 80px; }
