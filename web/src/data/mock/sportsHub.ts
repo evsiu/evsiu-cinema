@@ -3,7 +3,7 @@
 import { fromMoneylines } from '../../../../shared/odds';
 import { mockBasketBox, mockFootballBox, mockScoringPlays, mockTeamInjuries, mockTeamStatGroups, mockTrack } from './sportsB4';
 import { mockQuiet } from './quiet';
-import { leagueById, rankingColumns, rankingKind, type RankingKind, type League, leaderDefs, type PlayerPage, type RosterPlayer, standingColumns, type LeagueLeaders, type FieldEntry, type GameState, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type TeamPage } from '../../../../shared/sports';
+import { teamKey as keyOf, leagueById, rankingColumns, rankingKind, type RankingKind, type League, leaderDefs, type PlayerPage, type RosterPlayer, standingColumns, type LeagueLeaders, type FieldEntry, type GameState, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type TeamPage } from '../../../../shared/sports';
 
 export const hash = (s: string) => {
   let h = 2166136261;
@@ -121,6 +121,17 @@ function mockRankings(l: League, kind: RankingKind): Standings {
   if (kind === 'golf') return { league: l.id, columns, groups: [{ name: 'FedExCup 2026', rows: mkRows(16, (i) => ({ cupPoints: String(4900 - i * 230 - Math.floor(r() * 40)), wins: String(Math.max(0, 3 - (i >> 2))), topTen: String(12 - (i >> 1)), events: String(20 + (i % 5)) })) }] };
   if (kind === 'tennis') return { league: l.id, columns, groups: [{ name: `${l.short} Rankings`, rows: mkRows(20, (i) => ({ points: (9550 - i * 410).toLocaleString('en-US'), trend: i % 4 === 1 ? '+1' : '–' })) }] };
   return { league: l.id, columns, groups: ['Pound for Pound', 'Heavyweight', 'Lightweight'].map((name) => ({ name, rows: mkRows(10, (i) => ({ record: `${24 - i}-${3 + (i >> 1)}-0`, defenses: String(Math.max(0, 3 - i)) })) })) };
+}
+
+/** the teams a `?mockFollow=1` viewer follows: the home side of the first game today in four leagues (keys as the app stores them, `league:teamId`) */
+export function mockFollowedTeams(now = Date.now()): string[] {
+  const out: string[] = [];
+  for (const id of ['nba', 'nhl', 'mlb', 'nfl']) {
+    const g = mockScoreboard(id, undefined, now).games.find((x) => x.sides);
+    const k = keyOf(id, g?.sides?.[1]?.teamId);
+    if (k) out.push(k);
+  }
+  return out;
 }
 
 export function mockStandings(leagueId: string): Standings {

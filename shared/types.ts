@@ -702,6 +702,8 @@ export interface LiveChannel {
   favorite?: boolean;
   /** ids of the same channel listed again by another tuner / playlist (merged into this one; playback resolves by name, so their streams stay failover candidates) */
   altIds?: string[];
+  /** the BFF found the channel off air (playback failed twice in a row, or every stream was down): the guide greys it and puts it last; it lapses by itself */
+  dead?: boolean;
   hd?: boolean;
   /** a category (News, Sports, Movies …): from the iptv-org playlist's group, when the channel comes from it */
   group?: string;

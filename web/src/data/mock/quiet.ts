@@ -15,3 +15,21 @@ export function mockQuiet(): boolean {
   }
   return load<boolean>('mockQuiet', false) === true;
 }
+
+/**
+ * Mock-only switch for a day on which the viewer follows teams: `?mockFollow=1` makes the mock profile follow one team in each of four leagues that
+ * plays today (the home side of each league's first game), so Sports -> Home's "My teams" row has real cards to lay out (live, upcoming and
+ * finished). `?mockFollow=0` turns it off. Remembered; only applies while the profile has not followed anything itself.
+ */
+export function mockFollow(): boolean {
+  try {
+    const q = new URLSearchParams(globalThis.location?.search ?? '').get('mockFollow');
+    if (q === '1' || q === '0') {
+      save('mockFollow', q === '1');
+      return q === '1';
+    }
+  } catch {
+    /* no location */
+  }
+  return load<boolean>('mockFollow', false) === true;
+}

@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
-import { Focusable, FocusSection } from '../nav/spatial';
+import { Focusable, FocusSection, setFocus, useBackHandler } from '../nav/spatial';
 import { buildTimeline, type TlItem } from '../../../shared/sports-timeline';
 import type { LiveChannel, RecordingsData } from '../../../shared/types';
 import { Icon } from './Icon';
@@ -27,21 +27,49 @@ export default function LiveDock() {
   return host ? createPortal(<Dock />, host) : null;
 }
 
-function Dock() {
+/** the dock's three lists, from the same guide + DVR reads as the Timeline row (shared cache keys: no extra requests) */
+export function useDockItems(): { items: Record<Seg, TlItem[]>; loaded: boolean } {
   const { source, version } = useApp();
-  const nav = useNavigate();
   const guide = useData(() => source.getLiveGuide({ hours: 36, sports: true }).catch(() => [] as LiveChannel[]), [version], 'live:guide:sports');
   const rec = useData(() => source.getRecordings().catch(() => ({ recordings: [], scheduled: [], series: [] }) as RecordingsData), [version], 'live:recordings');
   const [now, setNow] = useState(() => Date.now());
-  const [open, setOpen] = useState<Seg | null>(null);
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 60_000);
     return () => clearInterval(t);
   }, []);
-  const tl = useMemo(() => buildTimeline(guide.data, rec.data, undefined, { now }), [guide.data, rec.data, now]);
-  const loaded = guide.data !== undefined || rec.data !== undefined;
-  const items: Record<Seg, TlItem[]> = { live: tl.live, rec: tl.past, soon: tl.future };
-  const count = (s: Seg) => (loaded ? String(items[s].length) : '–');
+  const tl = useMemo(() => buildTimeline(guide.data?.filter((c) => !c.dead), rec.data, undefined, { now }), [guide.data, rec.data, now]);
+  return { items: { live: tl.live, rec: tl.past, soon: tl.future }, loaded: guide.data !== undefined || rec.data !== undefined };
+}
+
+/** Home's Live band: the dock's three counts as a line under the heading (same numbers as the capsule in the top bar) */
+export function DockCounts() {
+  const { items, loaded } = useDockItems();
+  const n = (s: Seg) => (loaded ? String(items[s].length) : '-');
+  return (
+    <p className="b3-counts" data-testid="band-counts" aria-label={`${n('live')} live, ${n('rec')} recorded, ${n('soon')} coming up`}>
+      {(['live', 'rec', 'soon'] as const).map((s) => (
+        <span key={s} className={`b3-ct b3-ct-${s}`} data-testid={`band-count-${s}`}>
+          {s === 'live' ? <i className="b3-dk-dot live" /> : s === 'rec' ? <i className="b3-dk-dot rec" /> : <Icon name="clock" size={16} />}
+          <b>{n(s)}</b> {LABEL[s].toLowerCase()}
+        </span>
+      ))}
+    </p>
+  );
+}
+
+function Dock() {
+  const nav = useNavigate();
+  const { items, loaded } = useDockItems();
+  const [open, setOpen] = useState<Seg | null>(null);
+  // the TV remote's Back (and Escape) closes the open list first and puts focus back on its segment; the page behind is left alone
+  useBackHandler(() => {
+    if (!open) return false;
+    const was = open;
+    setOpen(null);
+    setFocus(`DOCK-${was}`);
+    return true;
+  }, !!open);
+  const count = (s: Seg) => (loaded ? String(items[s].length) : '-');
   const toWatch = () => {
     try { sessionStorage.setItem('evsiu.sports.view', 'watch'); } catch { /* private mode */ }
     setOpen(null);

@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { SlideRow } from '../components/SlideRow';
+import { DockCounts } from '../components/LiveDock';
 import { leagueById, teamKey, type SportGame, type SportSide } from '../../../shared/sports';
 import { leagueMark, pickHeroes, tickerOrder, type AroundGame } from '../../../shared/sports-live';
 import { Badge, StateText } from './sportsHub';
@@ -34,7 +35,7 @@ function BandCard({ a, i, hide, mine }: { a: AroundGame; i: number; hide: boolea
   return (
     <Focusable as="div" focusKey={`HB-${i}`} className={`b3-card k-${g.state}${mine ? ' mine' : ''}`} onEnter={() => nav(gameHref(a))} testId={`band-${g.id}`} label={`${g.sides[0].name} versus ${g.sides[1].name}`}>
       <div className="b3-card-h">
-        <span className="b3-k">{lg ? leagueMark(lg.short) : a.league}{mine ? ' · yours' : ''}</span>
+        <span className="b3-k" title={mine ? 'One of your teams' : undefined}>{lg ? leagueMark(lg.short) : a.league}{mine ? <i className="b3-yours" aria-label="your team">★</i> : null}</span>
         <span className={`b3-st${g.state === 'in' ? ' live' : ''}`}>{g.state === 'in' && <i className="b3-livedot" />}{g.state === 'pre' ? clock(g.start) : <StateText g={g} hide={hide} />}</span>
       </div>
       <Row s={g.sides[0]} g={g} hide={hide} dim={lead >= 0 && Number(g.sides[0].score) < lead} />
@@ -68,7 +69,8 @@ export function SportsHome({ around, hide, onWatch, onLeagues }: { around: Aroun
     <div className="b3-home" data-testid="sports-home">
       <section className="b3-band" data-testid="sports-band" aria-label={liveCount ? 'What is on now' : coming.length ? 'Up next' : 'Today’s results'}>
         <div className="b3-sec-h">
-          <h2 className="b3-h">{liveCount > 0 ? <><i className="b3-livedot" />What’s on now <small>{liveCount} live</small></> : coming.length ? 'Up next' : finals.length ? 'Today’s results' : 'Up next'}</h2>
+          <h2 className="b3-h">{liveCount > 0 ? <><i className="b3-livedot" />What’s on now</> : coming.length ? 'Up next' : finals.length ? 'Today’s results' : 'Up next'}</h2>
+          <DockCounts />
           <FocusSection focusKey="HB-links" className="b3-links" row>
             <Focusable className="b3-link" onEnter={onWatch} testId="band-watch-all" label="Watch all live games">Watch all ›</Focusable>
           </FocusSection>
