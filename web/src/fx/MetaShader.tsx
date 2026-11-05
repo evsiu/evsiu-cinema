@@ -8,14 +8,14 @@ export default function MetaShader({ frame, size }: { frame: LoaderFrame; size: 
   const px = Math.round(size);
   return (
     <Metaballs
-      style={{ width: px, height: px, borderRadius: '50%' }}
+      style={{ width: px, height: px }}
       colorBack="#00000000"
       colors={frame.colors}
       count={Math.max(1, frame.count)}
       size={Math.min(1, frame.size)}
       speed={frame.speed}
-      minPixelRatio={1}
-      maxPixelCount={px * px * 2}
+      minPixelRatio={Math.min(2, Math.max(1, typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1))}
+      maxPixelCount={px * px * 4}
     />
   );
 }

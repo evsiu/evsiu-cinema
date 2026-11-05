@@ -101,6 +101,12 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
         <div className="prepare-veil" />
         <div className="prepare-beam" />
       </div>
+      {!noRelease && !failed && !cancelling && (
+            <div className="prepare-loader" data-testid="prepare-loader" aria-hidden="true">
+              {/* real progress only: measured share if known, else the furthest real step (plus a little inside it); the colours come from this title's art */}
+              <GlassLoader size={150} label="Preparing" progress={last?.step === 'ready' ? 1 : m.measured ? m.fraction : Math.min(0.97, (activeIdx + 0.4) / (steps.length - 1))} art={artRaw(title.backdrop) ? sizedUrl(artRaw(title.backdrop)!, 96) : undefined} />
+            </div>
+      )}
       <div className="prepare-card glass">
         <div className="prepare-hero" aria-hidden="true">
           <div className="prepare-halo" />
@@ -116,12 +122,6 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
             <h1 className="prepare-title">{title.title}</h1>
             {episodeLabel && <span className="prepare-ep">{episodeLabel}</span>}
           </div>
-          {!noRelease && !failed && !cancelling && (
-            <div className="prepare-loader" data-testid="prepare-loader" aria-hidden="true">
-              {/* real progress only: measured share if known, else the furthest real step (plus a little inside it); the colours come from this title's art */}
-              <GlassLoader size={64} label="Preparing" progress={last?.step === 'ready' ? 1 : m.measured ? m.fraction : Math.min(0.97, (activeIdx + 0.4) / (steps.length - 1))} art={artRaw(title.backdrop) ? sizedUrl(artRaw(title.backdrop)!, 96) : undefined} />
-            </div>
-          )}
         </div>
 
         <div className="prepare-meter" data-testid="prepare-meter">

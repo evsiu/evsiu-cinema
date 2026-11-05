@@ -118,7 +118,6 @@
 .prepare-poster { flex: none; width: 5.6rem; aspect-ratio: 2 / 3; border-radius: 12px; overflow: hidden; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
 .prepare-poster .art, .prepare-poster img { width: 100%; height: 100%; object-fit: cover; }
 .prepare-headtext { min-width: 0; }
-.prepare-loader { margin-left: auto; flex: none; width: 80px; height: 80px; display: grid; place-items: center; }
 .prepare-title { font-size: clamp(1.7rem, 3.4vw, 2.6rem); margin: 0.2rem 0 0; line-height: 1.1; }
 .prepare-ep { display: block; margin-top: 0.3rem; color: var(--ink2, #cfc9ba); font-size: 1.05rem; }
 .prepare-meter { display: flex; flex-direction: column; gap: 0.6rem; }

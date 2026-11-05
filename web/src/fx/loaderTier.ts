@@ -2,7 +2,7 @@
 // from our own small canvas where WebGL is missing or slow; a plain ring + arc when motion is off.
 //   shader  Effects = full, WebGL2 works, and (on a TV) the short GPU probe passed
 //   canvas  Effects = lite, or a TV/low-end device until its probe passes, or WebGL2 missing
-//   ring    Effects = off (reduced motion) or the loader's own frame check failed twice
+//   ring    Effects = off (reduced motion) only. A slow device gets a smaller, calmer canvas, never a plain ring
 import type { FxTier } from '../app/fx';
 
 export type LoaderTier = 'shader' | 'canvas' | 'ring';
@@ -13,13 +13,10 @@ export interface LoaderEnv {
   tv: boolean;
   /** result of the one-time GPU probe on this device: true passes, false fails, null not run yet */
   probe: boolean | null;
-  /** the loader dropped itself a tier after slow frames (sticky for the session) */
-  demoted?: boolean;
 }
 
 export function resolveLoaderTier(env: LoaderEnv): LoaderTier {
   if (env.fx === 'off') return 'ring';
-  if (env.demoted) return 'ring';
   if (env.fx === 'lite') return 'canvas';
   if (!env.webgl2) return 'canvas';
   if (env.tv && env.probe !== true) return 'canvas'; // TVs earn the shader: untested or failed -> canvas

@@ -67,18 +67,17 @@ describe('progress cues', () => {
 });
 
 describe('loader tier', () => {
-  const base = { fx: 'full' as const, webgl2: true, tv: false, probe: null, demoted: false };
+  const base = { fx: 'full' as const, webgl2: true, tv: false, probe: null };
   it('desktop/phone with Full gets the shader', () => expect(resolveLoaderTier(base)).toBe('shader'));
   it('a TV earns the shader only after the probe passes', () => {
     expect(resolveLoaderTier({ ...base, tv: true })).toBe('canvas');
     expect(resolveLoaderTier({ ...base, tv: true, probe: false })).toBe('canvas');
     expect(resolveLoaderTier({ ...base, tv: true, probe: true })).toBe('shader');
   });
-  it('Lite and missing WebGL2 get the canvas version; Off and demoted get the ring', () => {
+  it('Lite and missing WebGL2 get the canvas version; only Off gets the ring', () => {
     expect(resolveLoaderTier({ ...base, fx: 'lite' })).toBe('canvas');
     expect(resolveLoaderTier({ ...base, webgl2: false })).toBe('canvas');
     expect(resolveLoaderTier({ ...base, fx: 'off' })).toBe('ring');
-    expect(resolveLoaderTier({ ...base, demoted: true })).toBe('ring');
   });
   it('flags slow frames only with enough samples', () => {
     expect(tooSlow(Array(10).fill(80))).toBe(false);

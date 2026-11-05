@@ -13,7 +13,6 @@ const MetaShader = lazy(() => import('./MetaShader'));
 const MetaCanvas = lazy(() => import('./MetaCanvas'));
 
 const PROBE_KEY = 'evsiu-gpu-probe';
-let demoted = false; // the shader/canvas failed its frame check this session: rings from here on
 let probe: boolean | null = null;
 
 function readProbe(): boolean | null {
@@ -40,7 +39,7 @@ function currentTier(): LoaderTier {
   const html = document.documentElement;
   const fx = (html.dataset.fx as FxTier | undefined) ?? 'full';
   const tv = html.classList.contains('layout-tv') || html.classList.contains('native-tv');
-  return resolveLoaderTier({ fx, webgl2: hasWebgl2(), tv, probe: readProbe(), demoted });
+  return resolveLoaderTier({ fx, webgl2: hasWebgl2(), tv, probe: readProbe() });
 }
 
 /** median frame interval watcher: after ~1.5 s of frames, report whether this device can afford what is on screen */
@@ -70,6 +69,7 @@ function useFrameWatch(active: boolean, onVerdict: (slow: boolean) => void) {
 
 export function MetaLoader({ size = 64, label = 'Loading', progress, art }: { size?: number; label?: string; progress?: number; art?: string }) {
   const [tier, setTier] = useState<LoaderTier>(currentTier);
+  const [lowCost, setLowCost] = useState(false);
   const [colors, setColors] = useState<string[]>(() => cachedPalette(art) ?? DEFAULT_PALETTE);
   const frame = progress == null ? indeterminateFrame(colors) : loaderFrame(progress, colors);
   const arc = useRef(0);
@@ -96,9 +96,8 @@ export function MetaLoader({ size = 64, label = 'Loading', progress, art }: { si
         writeProbe(false);
         setTier('canvas');
       } else if (readProbe() !== true) writeProbe(true);
-    } else if (tier === 'canvas' && slow) {
-      demoted = true;
-      setTier('ring');
+    } else if (tier === 'canvas' && slow && !lowCost) {
+      setLowCost(true); // a smaller, calmer canvas; still the metaballs (a plain ring is only for Effects Off / no canvas)
     }
   });
 
@@ -114,7 +113,7 @@ export function MetaLoader({ size = 64, label = 'Loading', progress, art }: { si
         </svg>
       ) : (
         <Suspense fallback={<span style={{ width: size, height: size, display: 'block' }} />}>
-          {tier === 'shader' ? <MetaShader frame={frame} size={size} /> : <MetaCanvas frame={frame} size={size} />}
+          {tier === 'shader' ? <MetaShader frame={frame} size={size} /> : <MetaCanvas frame={frame} size={size} lowCost={lowCost} />}
         </Suspense>
       )}
     </span>
