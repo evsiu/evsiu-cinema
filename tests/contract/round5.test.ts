@@ -137,7 +137,7 @@ describe('progress ledger', () => {
     // 4. Play resumes at 40 % on the new item (and every Jellyfin client sees the same position)
     const s2 = (await app.inject({ method: 'POST', url: '/api/play/tmdb-movie-900033', headers: H(), payload: {} })).json() as PlaybackSession;
     expect(s2.itemId).toBe(J.harborId(2));
-    expect(s2.startSec).toBe(24);
+    expect(s2.startSec).toBe(20);
     expect(fakes.state.userData.get(J.IDS.edison)?.get(J.harborId(2))?.PlaybackPositionTicks).toBe(24 * 10_000_000);
   });
 

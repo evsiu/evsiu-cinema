@@ -37,7 +37,7 @@ export function upNextRow(i: UpNextInput): Row | null {
     for (const k of keys) { seen.add(k); at.set(k, it); }
     out.push(it);
   };
-  for (const e of [...i.inProgress].filter((x) => playCta({ progress: x.progress, runtimeSec: (x.episode?.runtimeMin ?? x.title.runtimeMin ?? 0) * 60 }).kind === 'resume').sort((a, b) => b.lastPlayed.localeCompare(a.lastPlayed)))
+  for (const e of [...i.inProgress].filter((x) => playCta({ progress: x.progress }).kind === 'resume' /* the ledger already applied its own length rule: a short item it holds is listed */).sort((a, b) => b.lastPlayed.localeCompare(a.lastPlayed)))
     // audit fix: in-progress items can be removed ("Remove from Up Next" had no way in on a live install)
     push({ title: { ...e.title, user: { ...e.title.user, progress: e.progress } }, episode: e.episode, caption: e.episode ? `Resume S${e.episode.season} · E${e.episode.number}` : 'Resume', removable: true });
   // a new episode (aired in the last three weeks) after the one you finished: tagged "New" and listed first among the next ones
