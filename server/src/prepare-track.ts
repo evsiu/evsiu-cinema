@@ -35,6 +35,8 @@ interface Rec {
   regress?: number;
   replacingSince?: number;
   learned?: boolean;
+  /** start() ran for this record (a request really went out). A record made by a status poll alone has no true start. */
+  began: boolean;
 }
 
 export interface TrackStore {
@@ -92,8 +94,10 @@ export class PrepareTracker {
     const t = this.now();
     const r = this.recs.get(key);
     this.readyAt.delete(key);
-    if (r && !r.doneAt && t - r.seen < STALE_MS) return;
-    this.recs.set(key, { startedAt: t, furthest: 0, progress: 0, message: '', reached: { requested: 0 }, seen: t });
+    // only a request that really began keeps its clock: a record a status poll made earlier (the title page asking, a screen opened before the
+    // request went out) used to win here, and the screen then showed minutes "elapsed" for a request that had just started (stale 184 s)
+    if (r && r.began && !r.doneAt && t - r.seen < STALE_MS) return;
+    this.recs.set(key, { startedAt: t, furthest: 0, progress: 0, message: '', reached: { requested: 0 }, seen: t, began: true });
     this.listener?.onStart?.(key, key.split('|')[2] || key.includes('tmdb-tv') ? 'episode' : 'movie');
   }
 
@@ -115,7 +119,7 @@ export class PrepareTracker {
     if (r && (t - r.seen > STALE_MS || (r.doneAt !== undefined && t - r.doneAt > DONE_MS))) r = undefined;
     if (!r) {
       // already there when first asked about: nothing was waited for
-      r = { startedAt: t, furthest: 0, progress: 0, message: '', reached: {}, seen: t };
+      r = { startedAt: t, furthest: 0, progress: 0, message: '', reached: {}, seen: t, began: false };
       this.recs.set(key, r);
     }
     r.seen = t;

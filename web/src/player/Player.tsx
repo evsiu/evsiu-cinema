@@ -17,7 +17,7 @@ import { isPlayable } from '../../../shared/availability';
 import { audioEffectsAvailable } from '../../../shared/quality/caps';
 
 import { activeSegment, formatClock, progressReportDue, trickplayTile } from '../../../shared/resume';
-import type { AdInfo, Lane, LiveChannel, MediaSegment, PlaybackSession, PrepareEvent, RemoteDevice, Settings, TitleDetail, WarmInfo, WatchGroup } from '../../../shared/types';
+import type { AdInfo, Lane, LiveChannel, MediaSegment, PlaybackSession, PrepareEvent, RemoteDevice, Settings, TitleDetail, TitleSummary, WarmInfo, WatchGroup } from '../../../shared/types';
 import { attachAss, attachPgs, attachVttOverlay, type Dispose } from './subs';
 import { useApp } from '../app/context';
 import { Icon } from '../components/Icon';
@@ -46,6 +46,7 @@ import { playerGain } from '../components/previewGain';
 import { load, save } from '../data/store';
 import { reauth } from '../app/reauth';
 import { crumb, sendClientLog } from '../app/crumbs';
+import { creditsStart, endOfPlay, inCredits } from '../../../shared/up-next-rules';
 import { liveResumeTarget, pauseNote, pauseTimeLeft } from './liveTimeshift';
 import { QualityGovernor, levelLabel } from './qualityGovernor';
 import { nextPrewarmDue } from '../../../shared/prewarm';
@@ -79,6 +80,11 @@ export default function PlayerPage() {
   const restart = qs.get('restart') === '1';
   /** arrived by Next episode / autoplay: carries on by itself (from where that episode was left, if it was), no "Resume?" question */
   const flow = qs.get('flow') === '1';
+  // a play that did not arrive by Next / autoplay starts the "Still watching?" count afresh (the counter outlives the player, and a
+  // streak left over from last night used to ask after one episode today)
+  useEffect(() => {
+    if (!flow) autoplayStreak = 0;
+  }, [id, episodeId, flow]);
   const extra = qs.get('extra') ?? (qs.get('event') ? 'event' : qs.get('channel') ? 'live' : undefined);
   const { source, settings, toast } = useApp();
   const lane: Lane = (qs.get('lane') as Lane | null) ?? settings.defaultLane ?? 'now';
@@ -683,6 +689,16 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const [rate, setRate] = useState(1);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [stillWatching, setStillWatching] = useState(false);
+  /** the last episode (or the last aired one) ended: a card says so and offers something else, instead of the player just closing */
+  const [finale, setFinale] = useState(false);
+  const isEpisode = !session.live && !session.preview && /^S\d+ · E\d+/.test(session.subtitle ?? '');
+  const [suggest, setSuggest] = useState<TitleSummary | null>(null);
+  useEffect(() => {
+    if (!finale || !title) return;
+    let on = true;
+    void source.getMoreLikeThis(title.kind, title.id).then((l) => on && setSuggest(l.find((x) => x.id !== title.id) ?? null)).catch(() => undefined);
+    return () => void (on = false);
+  }, [finale]); // eslint-disable-line react-hooks/exhaustive-deps
   const [why, setWhy] = useState(false);
   const [fx, setFx] = useState({ dialogue: false, night: false });
   const [sleep, setSleep] = useState<Sleep>(null);
@@ -1429,10 +1445,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     return () => clearTimeout(id);
   }, [segType]);
   const outro = session.segments.find((s) => s.type === 'Outro');
-  // the card opens when the credits start: the Outro marker, else a chapter named credits / end, else the last 40 s
-  // (at most 10 % of a short episode)
-  const creditsAt = outro?.startSec ?? session.chapters.find((c) => /credit|outro|end\b/i.test(c.name) && c.startSec > dur * 0.8)?.startSec;
-  const nearEnd = session.next && dur > 0 && (creditsAt !== undefined ? t >= creditsAt : dur - t < Math.min(40, dur * 0.1));
+  // the card opens when the credits start (shared/up-next-rules.ts): a trustworthy Outro marker, else a credits chapter, else the last 40 s
+  const creditsAt = creditsStart({ dur, outroStartSec: outro?.startSec, chapters: session.chapters });
+  const nearEnd = !!session.next && inCredits(t, dur, creditsAt);
 
   // ---- prepare the next episode in the background ----
   // Once the viewer has settled in (90 s, or half of a very short episode) the next episode is made ready on the NAS:
@@ -1517,10 +1532,11 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     return () => clearTimeout(id);
   }, [sleep, toast]);
 
-  // ---- next episode autoplay countdown ----
+  // ---- next episode card / autoplay countdown ----
+  // countdown: null = card closed; n >= 0 = counting down to autoplay; -1 = autoplay is off: the card stays up with "Play now" and no clock
   useEffect(() => {
-    if (!nearEnd || !settings.autoplayNext || dismissedNext.current || countdown !== null || sleep?.kind === 'episode') return;
-    setCountdown(10);
+    if (!nearEnd || dismissedNext.current || countdown !== null || sleep?.kind === 'episode') return;
+    setCountdown(settings.autoplayNext ? 10 : -1);
   }, [nearEnd, settings.autoplayNext, countdown, sleep]);
   // seeking back out of the credits closes the card (and re-arms it for the next time the credits start)
   useEffect(() => {
@@ -1529,16 +1545,19 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       dismissedNext.current = false;
     }
   }, [nearEnd, countdown]);
+  // the clock runs on its own interval (not re-armed by the player's many re-renders) and holds while a person has paused:
+  // pausing on the credits used to leave the clock running, and the next episode started under a paused picture
+  const counting = countdown !== null && countdown >= 0;
   useEffect(() => {
-    if (countdown === null) return;
-    if (countdown <= 0) {
-      playNext(true);
-      return;
-    }
-    // keyed on the number itself: the player re-renders many times a second (time updates), and a timer that was torn down and
-    // re-armed by every render never reached its second
-    const id = setTimeout(() => setCountdown((c) => (c === null ? null : c - 1)), 1000);
-    return () => clearTimeout(id);
+    if (!counting) return;
+    const id = setInterval(() => {
+      if (!wantPlay.current) return;
+      setCountdown((c) => (c === null || c < 0 ? c : c - 1));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [counting]);
+  useEffect(() => {
+    if (countdown === 0) playNext(true);
   }, [countdown]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- Watch Together (SyncPlay) ----
@@ -1620,24 +1639,30 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     toast('You left the watch party', 'info');
   };
 
-  const playNext = (auto: boolean) => {
-    if (!session.next) return;
+  /** returns true when it moved on (or asked "Still watching?"); false when nothing was started (the caller leaves the player) */
+  const playNext = (auto: boolean): boolean => {
+    if (!session.next) return false;
+    const blocked = !!nextNotOut && !nextReady;
     // the next episode has not aired: never leave this one for the Prepare screen. Autoplay just ends the countdown, a press says why
-    if (nextNotOut && !nextReady) {
+    if (blocked) {
       setCountdown(null);
       if (!auto) toast(nextNotOut, 'info');
-      return;
+      return false;
     }
-    if (auto) autoplayStreak++;
-    else autoplayStreak = 0;
-    if (auto && autoplayStreak >= settings.stillWatchingAfter) {
+    const act = endOfPlay({ hasNext: true, nextBlocked: false, auto, autoplayNext: settings.autoplayNext, streak: autoplayStreak, stillAfter: settings.stillWatchingAfter, episodic: true, sleepEpisode: false });
+    if (act === 'leave') return false;
+    if (act === 'still-watching') {
+      autoplayStreak++;
       pauseNow();
       setCountdown(null);
       setStillWatching(true);
-      return;
+      return true;
     }
+    if (auto) autoplayStreak++;
+    else autoplayStreak = 0;
     report('stop');
     nav(`/play/${encodeURIComponent(session.next.titleId)}?episode=${encodeURIComponent(session.next.episodeId)}&flow=1${session.lane ? `&lane=${session.lane}` : ''}`, { replace: true });
+    return true;
   };
 
   const playPrev = () => {
@@ -2250,8 +2275,11 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         setSleep(null);
         return onExit();
       }
-      if (session.next && settings.autoplayNext) playNext(true);
-      else onExit();
+      // autoplay on: the next episode (or "Still watching?"). Nothing started (autoplay off, next not out, no next): the series is over
+      // for now -- a finished series gets its own card instead of a silent exit
+      if (session.next && settings.autoplayNext && playNext(true)) return;
+      if (!session.next && isEpisode && !session.preview) return setFinale(true);
+      onExit();
     },
   };
 
@@ -2358,7 +2386,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           <Art image={session.next.still} className="vp-next-art" w={640} />
           <div className="vp-next-shade" />
           <div className="vp-next-meta">
-            <span className="kicker">Next episode in {countdown}s</span>
+            <span className="kicker">{countdown >= 0 ? `Next episode in ${countdown}s` : 'Up next'}</span>
             <span className="vp-next-title">{session.next.label}</span>
             {nextNotOut && !nextReady && <span className="muted small" data-testid="next-not-released">{nextNotOut}</span>}
             {nextNoRelease && !nextReady && (
@@ -2380,6 +2408,27 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
             </div>
           </div>
           <NextFocus />
+        </FocusSection>
+      )}
+
+      {finale && (
+        <FocusSection focusKey="FINALE" className="vp-next vp-finale" testId="finale-card">
+          <div className="vp-next-meta">
+            <span className="kicker">You’re all caught up</span>
+            <span className="vp-next-title">{title?.title ?? session.title}</span>
+            {suggest && <span className="muted small" data-testid="finale-suggest-label">More like this: {suggest.title}</span>}
+            <div className="vp-next-actions">
+              {suggest && (
+                <Focusable className="btn btn-primary" focusKey="FINALE-more" onEnter={() => nav(`/title/${suggest.kind}/${encodeURIComponent(suggest.id)}`, { replace: true })} testId="finale-more">
+                  Watch {suggest.title}
+                </Focusable>
+              )}
+              <Focusable className={suggest ? 'btn' : 'btn btn-primary'} focusKey="FINALE-done" onEnter={() => onExit()} testId="finale-done">
+                Done
+              </Focusable>
+            </div>
+          </div>
+          <FinaleFocus />
         </FocusSection>
       )}
 
@@ -3027,6 +3076,10 @@ function PanelFocus({ fallback }: { fallback?: string }) {
     const id = setTimeout(() => (doesFocusableExist('PANEL-first') ? setFocus('PANEL-first') : undefined), 250);
     return () => clearTimeout(id);
   }, [fallback]);
+  return null;
+}
+function FinaleFocus() {
+  useInitialFocus('FINALE-done', []);
   return null;
 }
 function NextFocus() {
