@@ -318,16 +318,21 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen }: { channel
           </div>
         </div>
       </div>
-      {focused && active && (
-        <div className="guide2-detail glass glass-dark" aria-live="polite">
-          <span className="gd-title">{focused.title}</span>
-          <span className="muted mono">
-            {channels[focus.row].number} {channels[focus.row].name} · {hhmm(focused.start)} – {hhmm(focused.end)}
-            {focused.episode ? ` · ${focused.episode}` : ''}
-          </span>
-          {focusedOv && <span className="gd-ov">{focusedOv}</span>}
-        </div>
-      )}
+      {/* the programme details sit in their own strip under the guide (always there, so nothing shifts): never over a row, never clipped */}
+      <div className="guide2-detail" aria-live="polite" data-testid="guide-detail">
+        {focused && active ? (
+          <>
+            <span className="gd-title">{focused.title}</span>
+            <span className="muted mono">
+              {channels[focus.row].number} {channels[focus.row].name} · {hhmm(focused.start)} – {hhmm(focused.end)}
+              {focused.episode ? ` · ${focused.episode}` : ''}
+            </span>
+            {focusedOv && <span className="gd-ov">{focusedOv}</span>}
+          </>
+        ) : (
+          <span className="muted">Select a programme for its details</span>
+        )}
+      </div>
     </Focusable>
   );
 });

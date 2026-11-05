@@ -364,6 +364,25 @@ function Scene({ theme }: { theme: SeasonTheme }) {
           <g transform="translate(154 112)"><circle cy="14" r="16" fill="#fff" /><circle cy="-6" r="11" fill="#fff" /><circle cx="-4" cy="-8" r="1.6" fill="#222" /><circle cx="4" cy="-8" r="1.6" fill="#222" /><path d="M0 -5l9 2-9 2Z" fill="#ff8a1a" /></g>
         </>
       );
+    case 'blackfriday':
+      // Stay Home: the couch, a lit screen, a blanket and popcorn; a price tag crossed out in the corner (the crowds are elsewhere)
+      return (
+        <>
+          <rect width="320" height="180" fill="url(#ss-blackfriday)" />
+          <Stars pts={[[34, 28, 4], [92, 18, 3], [262, 24, 4], [298, 60, 3]]} fill="#ffd9a0" />
+          <rect x="96" y="30" width="128" height="74" rx="6" fill="#0c0b12" stroke="#5b4a63" strokeWidth="3" />
+          <rect x="104" y="38" width="112" height="58" rx="3" fill="#ffb066" opacity="0.9" />
+          <path d="M146 54l30 13-30 13Z" fill="#fff6e6" />
+          <rect x="148" y="104" width="24" height="6" fill="#3a3046" />
+          <path d="M40 150v-34q0-14 14-14h212q14 0 14 14v34Z" fill="#7a3a2a" />
+          <rect x="28" y="124" width="30" height="40" rx="10" fill="#a8523a" /><rect x="262" y="124" width="30" height="40" rx="10" fill="#a8523a" />
+          <rect x="62" y="118" width="196" height="34" rx="10" fill="#c2674a" />
+          <path d="M96 118q30-10 64 0t64 0v22q-32 8-64 0t-64 0Z" fill="#3b2f5e" opacity="0.95" />
+          <g transform="translate(236 112)"><path d="M0 0h22l-3 28h-16Z" fill="#fff" /><path d="M2 0h4l-1 28H4ZM12 0h4l-1 28h-4Z" fill="#e0262a" /><circle cx="6" cy="-3" r="4" fill="#ffe9a8" /><circle cx="14" cy="-5" r="4.5" fill="#fff6d0" /><circle cx="20" cy="-2" r="3.5" fill="#ffe9a8" /></g>
+          <g transform="translate(268 22) rotate(12)"><path d="M0 0h30l10 10-10 10H0Z" fill="#f5c518" /><circle cx="8" cy="10" r="2.5" fill="#15121f" /><path d="M-4 24L44 -4" stroke="#e0262a" strokeWidth="3" strokeLinecap="round" /></g>
+          <rect y="156" width="320" height="24" fill="#0b0912" />
+        </>
+      );
     case 'family':
       return (
         <>
@@ -432,6 +451,7 @@ const GRADIENTS: Record<SeasonTheme, [string, string]> = {
   autumn: ['#5a2a12', '#f0a53a'],
   blossom: ['#ffe3ef', '#cdeaff'],
   ocean: ['#0a3a6a', '#2fa8c8'],
+  blackfriday: ['#15121f', '#4a2a1a'],
 };
 
 /** the season's scene, sized by its container (slice: it always fills the tile) */

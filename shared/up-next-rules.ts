@@ -44,7 +44,7 @@ export function creditsStart(i: { dur: number; outroStartSec?: number; chapters:
 }
 export function inCredits(t: number, dur: number, creditsAt: number | undefined): boolean {
   if (!(dur > 0)) return false;
-  return creditsAt !== undefined ? t >= creditsAt : dur - t < Math.min(40, dur * 0.1);
+  return creditsAt !== undefined ? t >= creditsAt : dur - t < Math.min(20, dur * 0.1);
 }
 
 export type EndAction = 'next' | 'still-watching' | 'finale' | 'leave';

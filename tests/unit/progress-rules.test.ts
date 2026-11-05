@@ -150,3 +150,19 @@ describe('device queue', () => {
     expect(newest(undefined, { at: 1, p: 1 })?.p).toBe(1);
   });
 });
+
+describe('next up uses the most recent play, a stale stop is ignored (Fire TV)', () => {
+  it('finishing E12 after E13 was played earlier queues E13, not E14', () => {
+    svc.begin('a', 'u', 'i', ep(1, 13, 300)); clock += 1000; svc.report('u', 'a', 2300, 'stop'); // E13 played first
+    svc.begin('b', 'u', 'j', ep(1, 12, 300)); clock += 60_000; svc.report('u', 'b', 2300, 'stop'); // E12 finished later
+    const n = svc.nextUpRows('u').find((x) => x.last.tmdb === 300);
+    expect([n?.season, n?.episode]).toEqual([1, 13]);
+  });
+  it('a stop at ~0 s within a minute of a later position is dropped', () => {
+    svc.begin('a', 'u', 'i', ep(1, 2, 400)); clock += 1000; svc.report('u', 'a', 900, 'progress');
+    svc.begin('b', 'u', 'i', ep(1, 2, 400)); clock += 20_000; svc.report('u', 'b', 3, 'progress'); // real >=1 s: accepted as a seek...
+    expect(acceptReport({ updatedAt: clock, positionSec: 900 }, 2, clock + 5000, true, 'stop')).toBe(false);
+    expect(acceptReport({ updatedAt: clock, positionSec: 900 }, 2, clock + 5000, true, 'progress')).toBe(true);
+    expect(acceptReport({ updatedAt: clock, positionSec: 900 }, 2, clock + 120_000, true, 'stop')).toBe(true);
+  });
+});

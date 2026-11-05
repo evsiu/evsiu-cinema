@@ -824,6 +824,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   });
   app.post<{ Body: ReportBody }>(API.report, async (req) => {
     const body = typeof req.body === 'string' ? (JSON.parse(req.body) as ReportBody) : req.body;
+    req.log.info({ ev: body.event, pos: Math.round(body.positionSec), at: body.at, queued: body.queued }, 'playback report'); // positionSec + event: what the device really sent (Fire TV bunching)
     await catalog.report(session(req), body);
     return { ok: true };
   });

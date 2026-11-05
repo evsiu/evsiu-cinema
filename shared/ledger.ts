@@ -230,7 +230,9 @@ export function keepEntries(rows: LedgerRow[], next: { last: LedgerRow; season: 
 }
 
 /** a report that arrives late (queued while offline, or after the app was killed) never moves the position backwards in time and never zeroes it */
-export function acceptReport(prev: Pick<LedgerRow, 'updatedAt' | 'positionSec'> | undefined, positionSec: number, at: number, hasPlayedBefore: boolean): boolean {
+export function acceptReport(prev: Pick<LedgerRow, 'updatedAt' | 'positionSec'> | undefined, positionSec: number, at: number, hasPlayedBefore: boolean, event?: string): boolean {
+  // a 'stop' near 0 s within a minute of a later position is a shell that paused its timers and flushed a stale state (Fire TV): not the person going back to the start
+  if (event === 'stop' && prev && positionSec < 5 && prev.positionSec > 60 && at - prev.updatedAt < 60_000) return false;
   if (positionSec < 1 && !hasPlayedBefore) return false; // a player that has not started yet reports 0: that is not "back to the start"
   if (prev && at <= prev.updatedAt) return false;         // an older (or duplicate) report: the stored one is newer
   return true;

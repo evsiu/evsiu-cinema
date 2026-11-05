@@ -29,7 +29,7 @@ export const GROUPS: { id: CollectionGroup; title: string; blurb: string }[] = [
 /** Decoration themes (row-header ornament + accent colour); see web/src/styles/seasonal.css. */
 export type SeasonTheme =
   | 'halloween' | 'harvest' | 'christmas' | 'newyear' | 'valentine' | 'heritage' | 'awards' | 'spring' | 'pride' | 'summer' | 'school'
-  | 'patriotic' | 'lunar' | 'lights' | 'diya' | 'seder' | 'crescent' | 'sports' | 'winter' | 'family' | 'earth' | 'autumn' | 'blossom' | 'ocean';
+  | 'patriotic' | 'lunar' | 'lights' | 'diya' | 'seder' | 'crescent' | 'sports' | 'winter' | 'family' | 'earth' | 'autumn' | 'blossom' | 'ocean' | 'blackfriday';
 
 /** One media kind's part of a discover recipe. */
 export interface KindQuery {
@@ -354,7 +354,7 @@ export const COLLECTIONS: readonly CollectionDef[] = [
     source: { movie: M(), tv: M(), keywords: ['american football'], votes: { movie: 150, tv: 20 } } },
   { id: 'thanksgiving-family', title: 'Thanksgiving, Kids Edition', subtitle: 'Turkeys, pilgrims and the whole family on the sofa', group: 'seasonal', theme: 'harvest', label: 'Thanksgiving', kids: true, priority: 45, window: { event: 'thanksgiving', before: 14, after: 1 },
     source: { movie: M(), tv: M(), titles: T_THANKS_FAMILY } },
-  { id: 'black-friday-stay-home', title: 'Stay Home', subtitle: 'Skip the crowds: four days of couch, comfort and easy binges', group: 'seasonal', theme: 'winter', label: 'Black Friday', window: { event: 'black-friday', before: 0, after: 0 },
+  { id: 'black-friday-stay-home', title: 'Stay Home', subtitle: 'Skip the crowds: four days of couch, comfort and easy binges', group: 'seasonal', theme: 'blackfriday', label: 'Black Friday', window: { event: 'black-friday', before: 0, after: 0 },
     source: { movie: M(), tv: M(), titles: T_BLACK_FRIDAY_HOME } },
   { id: 'diwali-classics', title: 'Bollywood Classics', subtitle: 'The best-loved Hindi films of all time', group: 'seasonal', theme: 'diya', label: 'Diwali', window: { event: 'diwali', before: 7, after: 3 },
     source: { movie: M(), languages: ['hi'], votes: { movie: 800 }, voteAverageGte: 7.2, sortBy: 'vote_average.desc' } },

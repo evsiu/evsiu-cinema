@@ -56,7 +56,7 @@ export function useSeasonalOn(): boolean {
   return settings.seasonalDecor !== false;
 }
 
-const THEME_ICON: Record<SeasonTheme, string> = { halloween: 'moon', harvest: 'leaf', christmas: 'snowflake', newyear: 'sparkle', valentine: 'heart', heritage: 'flag', awards: 'trophy', spring: 'flower', pride: 'rainbow', summer: 'sun', school: 'cap', patriotic: 'flag', lunar: 'sparkle', lights: 'sparkle', diya: 'sparkle', seder: 'people', crescent: 'moon', sports: 'sports', winter: 'snowflake', family: 'people', earth: 'leaf', autumn: 'leaf', blossom: 'flower', ocean: 'sun' };
+const THEME_ICON: Record<SeasonTheme, string> = { halloween: 'moon', harvest: 'leaf', christmas: 'snowflake', newyear: 'sparkle', valentine: 'heart', heritage: 'flag', awards: 'trophy', spring: 'flower', pride: 'rainbow', summer: 'sun', school: 'cap', patriotic: 'flag', lunar: 'sparkle', lights: 'sparkle', diya: 'sparkle', seder: 'people', crescent: 'moon', sports: 'sports', winter: 'snowflake', family: 'people', earth: 'leaf', autumn: 'leaf', blossom: 'flower', ocean: 'sun', blackfriday: 'people' };
 
 /** a season's mark: one round-stroke icon in the season's colour (the same family as every other icon in the app) */
 export function SeasonOrnament({ theme, size = 30, className = '' }: { theme: SeasonTheme; size?: number; className?: string }) {

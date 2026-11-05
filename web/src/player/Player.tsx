@@ -1307,11 +1307,13 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       report('stop');
     };
     // the app is hidden (Home button, another app, screen off): the position is saved NOW, not at the next 10 s tick that may never come
-    const hide = () => { if (document.visibilityState === 'hidden' && started.current && stopped.current !== session) report('progress'); };
+    const hide = (e?: Event) => { if ((e?.type === 'freeze' || document.visibilityState === 'hidden') && started.current && stopped.current !== session) report('progress'); };
     document.addEventListener('visibilitychange', hide);
+    document.addEventListener('freeze', hide); // the Page Lifecycle API: a webview about to be frozen (no more timers)
     window.addEventListener('pagehide', stop);
     return () => {
       document.removeEventListener('visibilitychange', hide);
+      document.removeEventListener('freeze', hide);
       window.removeEventListener('pagehide', stop);
       stop();
     };
@@ -2398,7 +2400,15 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
             )}
             <div className="vp-next-actions">
               <Focusable className="btn btn-primary" focusKey="NEXT-play" onEnter={() => playNext(false)} {...(nextNotOut && !nextReady ? { unavailable: nextNotOut, onBlocked: () => toast(nextNotOut, 'info') } : {})} testId="next-play">
-                <Icon name="play" size={18} /> Play now
+                {countdown !== null && countdown >= 0 ? (
+                  <svg className="vp-ring" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" data-testid="next-ring" data-left={countdown}>
+                    <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeOpacity=".25" strokeWidth="3" />
+                    <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" pathLength={100} strokeDasharray={`${Math.max(0, Math.min(100, (countdown / 10) * 100))} 100`} transform="rotate(-90 12 12)" />
+                  </svg>
+                ) : (
+                  <Icon name="play" size={18} />
+                )}{' '}
+                Play now
               </Focusable>
               <Focusable
                 className="btn"

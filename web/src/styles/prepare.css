@@ -61,3 +61,7 @@
 .prepare-steps li.halted { opacity: 1; }
 .prepare-steps li.halted .step-mark { background: rgba(255,255,255,.28); box-shadow: none; animation: none; }
 .prepare-steps li.halted .step-time { opacity: .75; }
+
+/* approved states: Cancelling (the button is spent, the line says what is happening) and Could not finish (the arr gave up: Retry) */
+.prepare[data-cancelling="1"] [data-testid="prepare-cancel"] { opacity: 0.5; }
+.prepare[data-failed="1"] .kicker { color: #ff6b81; }
