@@ -46,6 +46,7 @@ import './styles/play-dock.css';
 import './styles/phone-touch.css';
 import './styles/fx.css';
 import './styles/resume-ring.css';
+import './styles/layout-floors.css';
 import './glass/boot'; // Liquid Glass: per-element lens + rim (Chromium), frost + rim elsewhere; inert on glass-lite
 
 startDiagnostics();
