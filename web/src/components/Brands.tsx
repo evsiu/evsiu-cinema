@@ -13,7 +13,7 @@ import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { Art, sizedUrl } from './art';
 import { SeasonOrnament, useCollectionsDate, useSeasonalFilled, useSeasonalOn } from './SeasonalDecor';
-import { SeasonScene } from './SeasonScene';
+import { SeasonScene } from './SeasonSceneLazy';
 import { BrandScene } from './BrandScene';
 
 // ---------- artwork (one fetch per session; absent in sources without it → wordmarks and plain glass) ----------
