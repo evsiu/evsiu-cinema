@@ -38,7 +38,9 @@
 /* the active node's pulse is a ring (transform + opacity); it used to animate box-shadow */
 .prepare-steps li.active .step-mark::after { content: ''; position: absolute; left: 0; top: 0; width: 100%; height: 100%; border-radius: 50%; background: rgba(255,150,100,.55); opacity: 0; z-index: -1; --ping: 1.8; animation: fx-ping 1.6s var(--fx-ease-out, ease-out) infinite; }
 .prepare-steps li.halted .step-mark::after { display: none; }
-.prepare-steps li .step-label { flex: none; font-size: .82rem; line-height: 1.2; max-width: 7.2em; }
+.prepare-steps li .step-label { flex: none; font-size: .82rem; line-height: 1.2; max-width: min(7.2em, 100%); padding: 0 .25rem; box-sizing: border-box; overflow-wrap: break-word; } /* a six-column cell is narrower than 7.2em at the TV text floor: the labels used to touch */
+/* a TV has the room: the card takes more of the screen (inside the 96 px safe zone) so the six step labels each get a column of their own */
+html.layout-tv .prepare-card { width: min(84rem, calc(100% - 12rem)); }
 .prepare-steps li .step-time { font-size: .75rem; }
 
 @media (max-width: 860px) {

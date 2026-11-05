@@ -130,7 +130,8 @@ html.layout-tv .dl-empty p, html.layout-tv .search-none .state-body, html.layout
 
 /* ---- phone: the fixed Back arrow (and the top bar) own the first 3.6rem; headings start to its right, cards below it ---- */
 @media (max-width: 760px) {
-  html:not(.layout-tv) .settings-page .page-title, html:not(.layout-tv) .remote-page .page-title,
+  /* Settings is not here any more: layout-floors.css puts its heading below the Back button, so it keeps the page gutter like everything under it */
+  html:not(.layout-tv) .remote-page .page-title,
   html:not(.layout-tv) .collections-hub .page-title { padding-left: 3.8rem; }
   html:not(.layout-tv) .error-note.compact { margin-top: 3.8rem; }
   html:not(.layout-tv) .f1h { padding-top: calc(env(safe-area-inset-top, 0px) + 4.2rem); }

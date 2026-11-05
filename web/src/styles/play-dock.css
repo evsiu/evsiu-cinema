@@ -29,7 +29,7 @@
 .play-host.mini .pd-end { justify-self: end; display: flex; }
 .play-host.mini .pd-main { width: 42px; height: 42px; background: rgba(255, 255, 255, 0.2); }
 .play-host.mini .pd-name {
-  position: absolute; left: 0; right: 0; top: 0; padding: 10px 12px 18px; font-size: 12.5px; font-weight: 600; color: #fff; opacity: 0; transition: opacity 0.2s ease; pointer-events: none;
+  position: absolute; left: 0; right: 0; top: 0; padding: 10px 12px 18px; font-size: 12.5px; font-weight: 500; color: #fff; opacity: 0; transition: opacity 0.2s ease; pointer-events: none;
   background: linear-gradient(rgba(0, 0, 0, 0.6), transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .play-host.mini:hover .pd-name, .play-host.mini:focus-within .pd-name { opacity: 1; }

@@ -25,7 +25,7 @@ export function PitchScene({ points, fresh = [] }: { points: PitchPoint[]; fresh
           <g key={p.id} data-testid="pitch-dot" className={isFresh.has(p.id) ? 'vn-new' : undefined}>
             {isFresh.has(p.id) && <circle className="vn-ping" cx={p.x} cy={p.y} r={8} fill="none" stroke={COLOR[p.result]} strokeWidth={1.5} />}
             <circle cx={p.x} cy={p.y} r={8} fill={COLOR[p.result]} fillOpacity={p.result === 'ball' ? 0.35 : 0.9} stroke={COLOR[p.result]} strokeWidth={1.5} />
-            <text x={p.x} y={p.y + 3.2} textAnchor="middle" className="pz-n" fontWeight={700} fill={p.result === 'inplay' ? '#111' : '#fff'}>{p.n}</text>
+            <text x={p.x} y={p.y + 3.2} textAnchor="middle" className="pz-n" fontWeight={500} fill={p.result === 'inplay' ? '#111' : '#fff'}>{p.n}</text>
           </g>
         ))}
       </svg>

@@ -60,7 +60,7 @@
 .playback-prefs .quality-chips .pref-label {
   flex: 0 0 6.5rem;
   min-width: 0;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--ink2);
 }
 .playback-prefs .pref-note {
@@ -179,6 +179,22 @@ button,
 input {
   font-family: var(--font-ui);
 }
+/* Type weights: the thin Apple TV look is Regular body + Medium headings, nothing heavier. The Fire TV WebView has Roboto at 400 / 500 / 700 only, so a
+   600+ declaration (or a <b> / <strong> / <th> default of bolder) lands on the 700 face and reads as shouting. No face is ever synthesised either. */
+html {
+  font-synthesis: none;
+}
+b,
+strong,
+th,
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-weight: 500;
+}
 h1,
 h2,
 h3,
@@ -187,14 +203,14 @@ h3,
 .title-h1,
 .hero-title {
   font-family: var(--font-display);
-  font-weight: 700;
+  font-weight: 500;
   letter-spacing: -0.01em;
 }
 :root:not([data-theme='day']) .btn-capsule:not(.btn-circle),
 :root:not([data-theme='day']) .btn-primary {
   background: rgba(255, 255, 255, 0.94);
   color: #000;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 /* ---------- brand pages: the logo sits top-left, no overlay, no motif, no chips ---------- */
@@ -234,7 +250,7 @@ h3,
 .bs-badge .brand-word,
 .bs-word {
   font-size: 1.7rem;
-  font-weight: 700;
+  font-weight: 500;
 }
 .bs-tag {
   font-size: 0.95rem;
@@ -258,7 +274,7 @@ h3,
 .hero-title,
 .title-hero h1,
 .title-name {
-  font-weight: 700;
+  font-weight: 500;
   letter-spacing: -0.02em;
 }
 
@@ -271,7 +287,7 @@ h3,
   filter: drop-shadow(0 2px 8px rgba(161, 41, 21, 0.5));
 }
 .brand-word {
-  font-weight: 700;
+  font-weight: 500;
   letter-spacing: -0.01em;
 }
 .brand-sub {
@@ -321,7 +337,7 @@ html.kbd .setting.is-focused,
 
 /* ---------- round 20: TMDB facts on the title page ---------- */
 .tm-score {
-  font-weight: 600;
+  font-weight: 500;
   color: var(--ink);
 }
 .title-coming {
@@ -459,13 +475,13 @@ html[data-theme='light'] .amb, html.theme-day .amb { opacity: 0.22; }
 .playback-prefs .chip.on {
   background: #fff;
   color: #0b0b0f;
-  font-weight: 650;
+  font-weight: 500;
   box-shadow: 0 0 0 2px var(--seal), 0 6px 18px rgba(0, 0, 0, 0.35);
 }
 .playback-prefs .chip.on::before {
   content: '✓';
   margin-right: 0.4rem;
-  font-weight: 800;
+  font-weight: 500;
   color: var(--seal);
 }
 

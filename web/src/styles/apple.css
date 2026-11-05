@@ -422,7 +422,7 @@ html.glass-lite .hero-img.kenburns {
   margin-bottom: 1.1rem;
   border-radius: 999px;
   font-size: 0.82rem;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0.04em;
   color: var(--ink);
   background: rgba(255, 255, 255, 0.12);
@@ -445,9 +445,9 @@ html.glass-lite .hero-img.kenburns {
 }
 .hero .hero-title {
   font-size: 5rem;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 0.98;
-  letter-spacing: 0.005em;
+  letter-spacing: -0.022em;
   margin-bottom: 1.1rem;
   max-width: 36rem;
 }
@@ -481,7 +481,7 @@ html.glass-lite .hero-img.kenburns {
   min-width: 14rem;
   padding: 0 2.2rem;
   font-size: 1.2rem;
-  font-weight: 600;
+  font-weight: 500;
   background: rgba(255, 255, 255, 0.16);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.3);
 }
@@ -533,8 +533,8 @@ html.kbd .btn-circle.is-focused {
 .row-title {
   font-family: var(--font-display);
   font-weight: 500;
-  font-size: 2rem; /* Jost Medium 32 */
-  letter-spacing: 0.005em;
+  font-size: 2rem; /* display Medium 32 */
+  letter-spacing: -0.012em;
   line-height: 1.2;
 }
 .row-title-link {
@@ -545,7 +545,7 @@ html.kbd .btn-circle.is-focused {
   color: inherit;
 }
 .row-chev {
-  font-weight: 600;
+  font-weight: 500;
   color: var(--ink2);
   transform: translateY(0.02em);
 }
@@ -672,7 +672,7 @@ html.kbd .fx.is-focused .fx-logo,
   padding-top: 0.75rem;
   border-top: 1px solid rgba(245, 241, 234, 0.35);
   font-family: var(--font-display);
-  font-weight: 600;
+  font-weight: 500;
   font-size: 1.32rem;
   line-height: 1.12;
   letter-spacing: 0.08em;
@@ -819,7 +819,7 @@ html:not(.kbd) .poster-card .card-meta {
   align-items: center;
   border-radius: 5px;
   font-size: 0.66rem;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0.08em;
   color: #f5f1ea;
   background: rgba(14, 15, 20, 0.78); /* no backdrop blur: one blur per poster would be a render surface per card */
@@ -892,6 +892,18 @@ html:not(.kbd) .poster-card .card-meta {
 }
 .land-card .progress.on-art {
   z-index: 3;
+}
+/* a part-watched tile carries the progress wheel in its bottom-left corner: the title / logo start after it instead of running underneath */
+.land-card.is-resuming .land-title,
+.land-card.is-resuming .land-logo {
+  left: 3.5rem;
+}
+.land-card.is-resuming .land-logo {
+  width: 40%;
+}
+html.layout-tv .land-card.is-resuming .land-title,
+html.layout-tv .land-card.is-resuming .land-logo {
+  left: 4.1rem;
 }
 .land-card .land-play {
   display: none;
@@ -1064,7 +1076,7 @@ html.glass-lite .title-page .title-backdrop .art {
 }
 .title-page .title-name {
   font-size: 5.2rem;
-  font-weight: 600;
+  font-weight: 500;
   margin-bottom: 1rem;
   max-width: 44rem;
 }
@@ -1151,7 +1163,7 @@ html.glass-lite .title-page .title-backdrop .art {
 }
 .btn-text {
   flex: none;
-  font-weight: 600;
+  font-weight: 500;
   font-size: 1rem;
   color: var(--ink);
   padding: 0.2rem 0.7rem;
@@ -1203,7 +1215,7 @@ html.kbd .btn-text.is-focused,
 }
 .season-single {
   font-size: 1.05rem;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--ink);
 }
 .season-btn {
@@ -1244,7 +1256,7 @@ html.kbd .btn-text.is-focused,
 }
 .season-opt.on {
   color: var(--ink);
-  font-weight: 600;
+  font-weight: 500;
 }
 .season-opt:hover,
 .season-opt.is-focused {
@@ -1317,7 +1329,7 @@ html.kbd .popon-chip.is-focused,
   flex-direction: column;
 }
 .popon-label {
-  font-weight: 600;
+  font-weight: 500;
   color: var(--ink);
 }
 .popon-rank {
@@ -1343,7 +1355,7 @@ html.kbd .popon-chip.is-focused,
 }
 .info-grid h3 {
   font-size: 0.8rem;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ink3);
@@ -1419,7 +1431,7 @@ html.layout-web .search-page {
 .search-top .search-box input {
   flex: 1;
   font-family: var(--font-display);
-  font-weight: 600;
+  font-weight: 500;
   font-size: 2.6rem;
   color: var(--ink);
   background: transparent;
@@ -1948,7 +1960,7 @@ html.kbd .profile.is-focused .profile-avatar,
 .live-inline .live-pill { grid-area: pill; position: static; padding: 0.18rem 0.5rem; border-radius: 4px; font-size: 0.68rem; line-height: 1.2; }
 .live-inline .live-name { grid-area: name; font-size: 1.5rem; line-height: 1.15; font-weight: 500; color: var(--ink); white-space: nowrap; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; }
 .live-inline .live-now { grid-column: 2; grid-row: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.9rem; min-width: 0; }
-.live-inline .live-title { font-family: var(--font-ui); font-weight: 600; font-size: 1.15rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-inline .live-title { font-family: var(--font-ui); font-weight: 500; font-size: 1.15rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .live-inline .live-time { font-size: 0.85rem; white-space: nowrap; }
 .live-inline .live-progress { flex: 1 0 100%; margin-top: 0.4rem; max-width: 26rem; }
 .live-inline .live-next { grid-column: 2; grid-row: 2; font-size: 0.88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 0.15rem; }

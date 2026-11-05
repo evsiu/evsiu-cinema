@@ -416,8 +416,8 @@ function Scene({ theme }: { theme: SeasonTheme }) {
             <path d="M40 120q10-16 20 0t20 0 20 0" />
             <path d="M230 120l8-14 8 14 8-14" />
           </g>
-          <text x="104" y="86" fontFamily="'Jost', sans-serif" fontWeight="700" fontSize="34" fill="#f4f4ea" opacity="0.92">A B C</text>
-          <text x="200" y="110" fontFamily="'Jost', sans-serif" fontWeight="700" fontSize="24" fill="#ffd34d" opacity="0.95">1 2 3</text>
+          <text x="104" y="86" fontFamily="'Jost', sans-serif" fontWeight="500" fontSize="34" fill="#f4f4ea" opacity="0.92">A B C</text>
+          <text x="200" y="110" fontFamily="'Jost', sans-serif" fontWeight="500" fontSize="24" fill="#ffd34d" opacity="0.95">1 2 3</text>
           <rect x="226" y="138" width="70" height="8" rx="2" fill="#ffd34d" transform="rotate(-12 226 138)" /><path d="M296 128l8-2-2 10Z" fill="#f4c28a" transform="rotate(-12 226 138)" />
           <circle cx="60" cy="148" r="14" fill="#e0262a" /><path d="M60 134c-1-6 2-9 6-10" stroke="#2f8a3a" strokeWidth="3" fill="none" strokeLinecap="round" />
           <path d="M66 136c6-2 10 0 12 4-6 2-10 0-12-4Z" fill="#3aa84a" />

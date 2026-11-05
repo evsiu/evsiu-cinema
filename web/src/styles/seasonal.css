@@ -221,7 +221,7 @@ html.layout-tv .hub-head .page-title { margin-top: calc(var(--tab-h) + 3rem); }
 .collection-tile .cc-glyph { display: block; }
 .collection-tile .collection-glyph { width: 2.6rem; height: 2.6rem; border-radius: 12px; backdrop-filter: blur(4px); }
 .collection-tile .tile-text { gap: 0.25rem; }
-.collection-tile .tile-title { font-size: 1.1rem; font-weight: 600; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6); }
+.collection-tile .tile-title { font-size: 1.1rem; font-weight: 500; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6); }
 .collection-tile.feature .tile-title { font-size: 1.7rem; }
 .collection-tile .tile-sub { color: rgba(255, 255, 255, 0.82); -webkit-line-clamp: 3; }
 .collection-tile.is-focused, .collection-tile:hover { transform: translateY(-4px) scale(1.04); box-shadow: 0 14px 34px hsl(var(--ch, 200) 80% 40% / 0.45), 0 0 0 3px hsl(var(--ch, 200) 90% 75%); border-radius: 14px; }
@@ -235,7 +235,7 @@ html.layout-tv .hub-head .page-title { margin-top: calc(var(--tab-h) + 3rem); }
 .hub-grid .collection-tile.feature { width: auto; }
 .hub-grid { grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr)); gap: 1.1rem; }
 .hub-chapter { display: flex; align-items: flex-end; gap: 1rem; padding: 0 var(--gutter); margin-top: 0.6rem; }
-.hub-num { font-family: var(--font-display); font-weight: 700; font-size: 3.4rem; line-height: 0.85; color: transparent; -webkit-text-stroke: 1.5px var(--ink2); opacity: 0.55; letter-spacing: -0.03em; }
+.hub-num { font-family: var(--font-display); font-weight: 500; font-size: 3.4rem; line-height: 0.85; color: transparent; -webkit-text-stroke: 1.5px var(--ink2); opacity: 0.55; letter-spacing: -0.03em; }
 .hub-chapter .row-title { margin: 0; }
 .hub-chapter .row-note { display: block; margin-top: 0.15rem; }
 .hub-group { margin-bottom: 1.4rem; }
@@ -252,7 +252,7 @@ html.layout-tv .hub-head .page-title { margin-top: calc(var(--tab-h) + 3rem); }
 .cp-tag { display: inline-block; padding: 0.1rem 0.55rem; margin-right: 0.4rem; border-radius: 999px; background: hsl(var(--ch, 200) 70% 55% / 0.85); color: #fff; letter-spacing: 0.1em; }
 .cp-section { margin-bottom: 1.8rem; }
 .cp-sec-head { display: flex; align-items: baseline; gap: 0.9rem; padding: 0 var(--gutter); margin: 0.4rem 0 0.2rem; border-top: 1px solid var(--line); padding-top: 1rem; }
-.cp-sec-no { font-family: var(--font-display); font-weight: 700; font-size: 1.8rem; color: transparent; -webkit-text-stroke: 1px hsl(var(--ch, 200) 70% 65%); }
+.cp-sec-no { font-family: var(--font-display); font-weight: 500; font-size: 1.8rem; color: transparent; -webkit-text-stroke: 1px hsl(var(--ch, 200) 70% 65%); }
 .cp-sec-head .row-title { margin: 0; }
 
 /* each kind of collection has its own personality */

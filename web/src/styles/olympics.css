@@ -1,6 +1,6 @@
 /* Olympics page (round 44): same masthead and cards as the league pages (sports4.css). Chromium 85: no color-mix, inset, :is/:has. */
 .oly .lm-tools { display: flex; flex-wrap: wrap; gap: .6rem; }
-.oly .lg-pill { background: rgba(255, 255, 255, .14); -webkit-backdrop-filter: none; backdrop-filter: none; border: 0; color: inherit; font: inherit; font-size: .92rem; font-weight: 650; padding: .45rem 1rem; border-radius: 999px; }
+.oly .lg-pill { background: rgba(255, 255, 255, .14); -webkit-backdrop-filter: none; backdrop-filter: none; border: 0; color: inherit; font: inherit; font-size: .92rem; font-weight: 500; padding: .45rem 1rem; border-radius: 999px; }
 .oly .lg-pill.live { background: var(--s4-live, #ff3b30); color: #fff; }
 .oly .lg-back { position: static; flex: none; }
 .oly .lg-back[data-focused="true"], .oly .chip[data-focused="true"] { outline: 3px solid var(--focus, #fff); outline-offset: 2px; }

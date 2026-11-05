@@ -193,7 +193,7 @@ function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused, testPr
       <Focusable
         as="div"
         focusKey={focusKey}
-        className="card land-card fx"
+        className={`card land-card fx${resuming ? ' is-resuming' : ''}`}
         onEnter={play}
         {...gate}
         onKeyDown={(e) => {

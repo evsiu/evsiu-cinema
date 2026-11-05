@@ -238,7 +238,7 @@ html.kbd .fx.is-focused .fx-breathe {
   display: flex;
   align-items: flex-end;
   font-family: var(--font-display);
-  font-weight: 600;
+  font-weight: 500;
   font-size: 3.4rem;
   line-height: 1;
   color: var(--ink);
@@ -298,7 +298,7 @@ html.glass-lite .profiles-page::after {
   }
 }
 .profiles-title {
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0.01em;
 }
 .profiles-grid {

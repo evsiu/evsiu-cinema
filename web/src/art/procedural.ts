@@ -132,15 +132,15 @@ export function svgFor(ref: Extract<ImageRef, { kind: 'proc' }>, t: ArtTheme = t
   void mirror;
   if (ref.variant === 'person') {
     const initial = (ref.label.trim()[0] || '?').toUpperCase();
-    body += `<text x="200" y="240" font-family="${font}" font-weight="600" font-size="160" text-anchor="middle" fill="${ink}" fill-opacity="0.8">${esc(initial)}</text>`;
+    body += `<text x="200" y="240" font-family="${font}" font-weight="500" font-size="160" text-anchor="middle" fill="${ink}" fill-opacity="0.8">${esc(initial)}</text>`;
   } else if (ref.variant === 'logo') {
-    body = `<text x="150" y="165" font-family="${font}" font-size="34" font-weight="700" text-anchor="middle" fill="${ink}">${esc(ref.label.slice(0, 14))}</text>`;
+    body = `<text x="150" y="165" font-family="${font}" font-size="34" font-weight="500" text-anchor="middle" fill="${ink}">${esc(ref.label.slice(0, 14))}</text>`;
   } else if (ref.variant === 'poster' || ref.variant === 'cover') {
     const lines = wrapTitle(ref.label, 13);
     const fs = lines.some((l) => l.length > 10) ? 38 : 46;
     const y0 = H / 2 - ((lines.length - 1) * (fs + 8)) / 2;
     lines.forEach((l, i) => {
-      body += `<text x="${W / 2}" y="${y0 + i * (fs + 8)}" font-family="${font}" font-weight="700" font-size="${fs}" text-anchor="middle" fill="${ink}" fill-opacity="0.92">${esc(l)}</text>`;
+      body += `<text x="${W / 2}" y="${y0 + i * (fs + 8)}" font-family="${font}" font-weight="500" font-size="${fs}" text-anchor="middle" fill="${ink}" fill-opacity="0.92">${esc(l)}</text>`;
     });
   }
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice">${defs}${body}</svg>`;
