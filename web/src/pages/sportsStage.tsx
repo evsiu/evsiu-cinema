@@ -13,6 +13,7 @@ import { leagueById } from '../../../shared/sports';
 import { leagueMark, type StageItem } from '../../../shared/sports-live';
 import { Badge } from './sportsHub';
 import '../styles/sports4.css';
+import '../styles/sports-b3.css';
 
 const playPath = (id: string) => `/play/${encodeURIComponent(id)}?channel=1`;
 
@@ -50,11 +51,56 @@ export function LiveStage({ items, hide }: { items: StageItem[]; hide: boolean }
   const session = curId ? sessions[curId] : undefined;
   const logo = cur.channel ? (cur.channel.logo ?? proc(cur.channel.logoSeed, cur.channel.name, 'logo')) : undefined;
   const openGame = () => cur.game && nav(`/sports/game/${encodeURIComponent(cur.game.league)}/${encodeURIComponent(cur.game.game.id)}`);
+  const MAXR = 5;
+  const shownItems = items.slice(0, MAXR);
+  // keep the selected one in the list even when it is past the cut
+  const listed = sel >= MAXR && items[sel] ? [...shownItems.slice(0, MAXR - 1), items[sel]!] : shownItems;
   return (
-    <section className="s4-stage" ref={box} data-testid="sports-stage" data-preview={policy.mode === 'stream' ? 'stream' : `still:${policy.reason}`} data-engine={policy.engine} data-device={policy.device} aria-label="Live now">
+    <section className="s4-stage b3-stage" ref={box} data-testid="sports-stage" data-preview={policy.mode === 'stream' ? 'stream' : `still:${policy.reason}`} data-engine={policy.engine} data-device={policy.device} aria-label="Live now">
+      <div className="s4-stage-pic" data-testid="stage-pic">
+        {logo && <ChannelLogo image={logo} seed={cur.channel!.id} meta={cur.channel ? logoMetaOf(cur.channel) : undefined} className="s4-stage-logo" />}
+        {session && <PreviewVideo key={session.url} session={session} onFail={() => curId && fail(curId)} />}
+        <span className="tl-badge live s4-stage-live"><i />LIVE</span>
+        {g?.sides && (
+          <span className="b3-bug">
+            {g.sides.map((s) => (s.short || s.name)).join(' · ')}{!hide && g.state === 'in' ? ` · ${g.detail}` : ''}
+          </span>
+        )}
+        {!cur.channel && <span className="s4-stage-nofeed">None of your channels carries this game</span>}
+      </div>
+      <div className="s4-stage-info b3-card">
+        <span className="s4-kick"><i className="b3-livedot" />{lg ? lg.name : 'On a sports channel'}{g ? ` · ${hide ? 'Live' : g.detail}` : ''}</span>
+        {g?.sides ? (
+          <div className="s4-stage-board">
+            {g.sides.map((s) => (
+              <div key={s.name} className={`s4-stage-side${s.winner ? ' win' : ''}`}>
+                <Badge s={s} size={56} />
+                <b>{s.name}</b>
+                <strong>{hide ? '·' : s.score ?? ''}</strong>
+              </div>
+            ))}
+            {g.venue && <small>{g.venue}</small>}
+          </div>
+        ) : (
+          <h3 className="s4-stage-title">{cur.title}</h3>
+        )}
+        <FocusSection focusKey="STG-actions" className="s4-stage-actions" row>
+          {cur.channel && (
+            <Focusable className="btn btn-primary" onEnter={() => nav(playPath(cur.channel!.id))} testId="stage-watch" label={`Watch ${cur.title}`}>
+              <Icon name="play" size={18} /> Watch full screen
+            </Focusable>
+          )}
+          {cur.game && (
+            <Focusable className="btn" onEnter={openGame} testId="stage-details" label="Game details">
+              Game details
+            </Focusable>
+          )}
+        </FocusSection>
+      </div>
       <FocusSection focusKey="STG-rail" className="s4-stage-rail" testId="stage-rail">
         <h2 className="s4-stage-h"><i className="tl-dot" />Live now <small>{items.length}</small></h2>
-        {items.map((it, i) => {
+        {listed.map((it) => {
+          const i = items.indexOf(it);
           const gg = it.game?.game;
           const l = it.game ? leagueById(it.game.league) : undefined;
           return (
@@ -76,44 +122,8 @@ export function LiveStage({ items, hide }: { items: StageItem[]; hide: boolean }
             </Focusable>
           );
         })}
+        {items.length > listed.length && <p className="b3-more">+ {items.length - listed.length} more live in the Timeline below</p>}
       </FocusSection>
-      <div className="s4-stage-view">
-        <div className="s4-stage-pic" data-testid="stage-pic">
-          {logo && <ChannelLogo image={logo} seed={cur.channel!.id} meta={cur.channel ? logoMetaOf(cur.channel) : undefined} className="s4-stage-logo" />}
-          {session && <PreviewVideo key={session.url} session={session} onFail={() => curId && fail(curId)} />}
-          <span className="tl-badge live s4-stage-live"><i />LIVE</span>
-          {!cur.channel && <span className="s4-stage-nofeed">None of your channels carries this game</span>}
-        </div>
-        <div className="s4-stage-info">
-          <span className="s4-kick">{lg ? lg.name : 'On a sports channel'}</span>
-          {g?.sides ? (
-            <div className="s4-stage-board">
-              {g.sides.map((s) => (
-                <div key={s.name} className={`s4-stage-side${s.winner ? ' win' : ''}`}>
-                  <Badge s={s} size={56} />
-                  <b>{s.name}</b>
-                  <strong>{hide ? '·' : s.score ?? ''}</strong>
-                </div>
-              ))}
-              <small>{hide ? 'Scores hidden' : g.detail}{g.venue ? ` · ${g.venue}` : ''}</small>
-            </div>
-          ) : (
-            <h3 className="s4-stage-title">{cur.title}</h3>
-          )}
-          <FocusSection focusKey="STG-actions" className="s4-stage-actions" row>
-            {cur.channel && (
-              <Focusable className="btn btn-primary" onEnter={() => nav(playPath(cur.channel!.id))} testId="stage-watch" label={`Watch ${cur.title}`}>
-                <Icon name="play" size={18} /> Watch full screen
-              </Focusable>
-            )}
-            {cur.game && (
-              <Focusable className="btn" onEnter={openGame} testId="stage-details" label="Game details">
-                Game details
-              </Focusable>
-            )}
-          </FocusSection>
-        </div>
-      </div>
     </section>
   );
 }

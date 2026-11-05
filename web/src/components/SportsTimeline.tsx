@@ -17,6 +17,7 @@ import { Icon } from './Icon';
 import { isTvLayout, PreviewVideo, useLivePreviews, usePreviewBudget } from './livePreviews';
 import { usePreviewFailures } from './previewBudget';
 import '../styles/sports-timeline.css';
+import '../styles/sports-b3.css';
 import { hasRemembered } from '../nav/restore';
 
 type Seg = 'past' | 'live' | 'future';
@@ -257,9 +258,8 @@ export function SportsTimeline({ channels, rec, scope, liveGames = 0, title = 'L
           {jump('live', 'Live', tl.live.length, () => goLive(true))}
           {jump('future', 'Coming up', tl.future.length, goFuture)}
         </FocusSection>
-      </div>
-      {chips && base.sports.length > 1 && (
-        <FocusSection focusKey={k('CHIPS')} className="tl-chips" row testId="tl-chips">
+        {chips && base.sports.length > 1 && (
+          <FocusSection focusKey={k('CHIPS')} className="tl-chips" row testId="tl-chips">
           {(['all', ...base.sports] as const).map((s) => (
             <Focusable key={s} focusKey={k(`C-${s}`)} className={`chip sm${sport === s ? ' on' : ''}`} selected={sport === s} onEnter={() => setSport(s)} testId={`tl-chip-${s}`}>
               {s === 'all' ? 'All sports' : s}
@@ -267,6 +267,7 @@ export function SportsTimeline({ channels, rec, scope, liveGames = 0, title = 'L
           ))}
         </FocusSection>
       )}
+      </div>
       {total === 0 ? (
         <p className="empty tl-empty" data-testid="tl-empty">
           {liveGames > 0

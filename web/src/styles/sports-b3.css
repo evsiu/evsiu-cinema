@@ -1,0 +1,62 @@
+/* Batch 3 (Round 3 "Watch Marquee", "Leagues Ledger", live dock, "Band + teams" hub). Loaded after sports-fit.css so it has the last word.
+   Chromium-85 safe: no inset, :is() only where sports-fit already uses it, no :has(), no container queries; motion is transform + opacity only.
+   ONE column grid for the Watch page: every block shares the page gutter on both edges, and every tile (Timeline, Replays) shares --b3-w / --b3-gap. */
+.sx2 { --b3-w: 17rem; --b3-gap: 1rem; --b3-line: rgba(255, 255, 255, .12); }
+html.layout-tv .sx2 { --b3-w: 21rem; --b3-gap: 1.25rem; }
+@media (max-width: 760px) { .sx2 { --b3-w: 13.5rem; --b3-gap: .75rem; } }
+
+/* ---------- Watch: stage = preview left, title card + live list right ---------- */
+.sx2 .b3-stage { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 1.1rem 1.6rem; align-items: stretch; padding: 1.2rem var(--gutter) 0; margin-bottom: 1.6rem; }
+.sx2 .b3-stage .s4-stage-pic { grid-column: 1; grid-row: 1 / span 2; height: auto; padding-top: 0; align-self: stretch; border-radius: 24px; }
+.sx2 .b3-stage .s4-stage-pic::before { content: ''; display: block; padding-top: 56.25%; }
+.sx2 .b3-stage .s4-stage-info { grid-column: 2; grid-row: 1; align-content: start; gap: .9rem; padding: 1.1rem 1.3rem 1.2rem; border-radius: 24px; background: var(--sx-g2); border: 1px solid var(--sx-line); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1), 0 14px 34px rgba(0, 0, 0, .35); }
+.sx2 .b3-stage .s4-stage-info .s4-kick { display: flex; align-items: center; gap: .55rem; letter-spacing: .08em; text-transform: uppercase; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.b3-livedot { flex: none; width: .6rem; height: .6rem; border-radius: 50%; background: var(--sx-live); }
+.sx2 .b3-stage .s4-stage-title { font-size: 1.9rem; }
+.sx2 .b3-stage .s4-stage-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+.sx2 .b3-stage .s4-stage-actions .btn { flex: 1 1 auto; justify-content: center; white-space: nowrap; }
+.sx2 .b3-stage .s4-stage-rail { grid-column: 2; grid-row: 2; align-content: start; gap: .35rem; min-width: 0; }
+.sx2 .b3-stage .s4-stage-h { margin: .1rem 0 .15rem; padding: 0 .2rem; }
+.sx2 .b3-stage .s4-stage-item { min-height: 3.6rem; padding: .35rem .8rem .35rem .5rem; border-radius: 16px; }
+.sx2 .b3-stage .s4-stage-item.on { background: rgba(255, 255, 255, .14); border-color: rgba(255, 255, 255, .55); }
+.b3-more { margin: .2rem .2rem 0; font-size: max(14px, .9rem); opacity: .7; }
+html.layout-tv .sx2 .b3-more { font-size: max(1.4rem, var(--tv-lab)); }
+/* the broadcast bug on the preview (names + clock; no scores, so hide-scores needs no special case) */
+.b3-bug { position: absolute; left: 14px; bottom: 16px; z-index: 3; padding: .25rem .7rem; border-radius: 8px; background: rgba(8, 11, 16, .78); font-weight: 750; font-size: max(14px, .95rem); letter-spacing: .02em; max-width: calc(100% - 28px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.layout-tv .sx2 .b3-bug { font-size: max(1.4rem, var(--tv-lab)); }
+@media (max-width: 900px) {
+  .sx2 .b3-stage { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; padding-inline: var(--gutter); gap: .9rem; }
+  .sx2 .b3-stage .s4-stage-pic, .sx2 .b3-stage .s4-stage-info, .sx2 .b3-stage .s4-stage-rail { grid-column: 1; grid-row: auto; }
+}
+
+
+/* ---------- Watch: the single Timeline row, on the same grid ---------- */
+.sx2 .tl { margin-bottom: 1.6rem; }
+.sx2 .tl-head { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem 1.1rem; padding: 0 var(--gutter); margin: 0 0 .9rem; min-height: 3rem; }
+.sx2 .tl-h { line-height: 1; }
+.sx2 .tl-sum { white-space: nowrap; }
+.sx2 .tl-jumps { margin-left: 0; }
+.sx2 .tl-chips { margin: 0 0 0 auto; padding: 0; overflow-x: auto; flex: 0 1 auto; min-width: 0; align-items: center; }
+.sx2 .tl-rail { --tl-gap: var(--b3-gap); gap: var(--tl-gap); padding-left: var(--gutter); padding-right: var(--gutter); }
+/* the Recorded / Live / Coming-up marks take no room: the first tile of a section sits exactly on the gutter, the Timeline jump buttons name the sections */
+.sx2 .tl-mark { width: 0; margin-right: calc(-1 * var(--tl-gap)); overflow: visible; }
+.sx2 .tl-mark span { display: none; }
+.sx2 .tl-tile, .sx2 .tl-tile.k-live { width: var(--b3-w); }
+.sx2 .tl-quiet { width: var(--b3-w); box-sizing: border-box; }
+.sx2 .tl-quiet.end { width: var(--b3-w); }
+.sx2 .tl-meta { min-height: 2.9rem; }
+html.layout-tv .sx2 .tl-tile, html.layout-tv .sx2 .tl-tile.k-live { width: var(--b3-w); }
+@media (max-width: 760px) { .sx2 .tl-tile, .sx2 .tl-tile.k-live { width: var(--b3-w); } .sx2 .tl-chips { margin-left: 0; width: 100%; } }
+
+/* Replays & fixtures use the same tile width and gap, so the two rows share their columns */
+.sx2 .sw .row-track { gap: var(--b3-gap); }
+.sx2 .sw-card { width: var(--b3-w); }
+.sx2 .sw .row-head { padding-inline: var(--gutter); min-height: 3rem; }
+.sx2 .sw .row-title { line-height: 1; margin: 0; }
+
+.sx2 .sw-card { background: none; border: 0; box-shadow: none; }
+.sx2 .sw-card .card-art.land { border-radius: 14px; overflow: hidden; }
+.sx2 .sw-card .card-meta { padding: .55rem .25rem 0; }
+html.layout-tv .sx2 .b3-stage { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 1.4rem 2rem; }
+@media (max-width: 900px) { html.layout-tv .sx2 .b3-stage { grid-template-columns: minmax(0, 1fr); } }
+.sx2 .tl-jump { white-space: nowrap; }
