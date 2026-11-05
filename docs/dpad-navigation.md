@@ -64,3 +64,27 @@ and flags, against the page geometry at that moment:
 * Use `onArrow` only for behaviour the geometry cannot express (value controls, custom grids); return `false` when you handled it.
 * Put sheets, menus and panels in a `FocusSection boundary`.
 * A control that must not be a target in some layout takes `focusable={false}` (it gets `data-nofocus`), not `display: none` tricks.
+
+## Batch 7: unbuilt rows, the key governor, the scroll animator (Fire TV smoothness)
+
+What was wrong (reproduced with a held Down at 45 ms on Home, `scripts`-free: `e2e/b7-nav.spec.ts`):
+
+* **Skipped rows / jump to the bottom or the top bar.** `RowView` builds a row's cards only within one screen of the viewport; a row further away is
+  a placeholder with no focusable in it. Geometry only knows mounted focusables, so a press that arrived before the next row had mounted passed
+  over it: Down from `ROW-leaving-0` landed on the last button of the page, Up on the top bar. Now every placeholder carries `data-ph` and registers
+  with `registerPlaceholder()`; Up / Down count it as a candidate row, and when it is the pick the press builds it synchronously (`flushSync`) and
+  works the move out again (at most 8 rounds). A page that lazily builds rows should do the same.
+* **Top bar.** Up skips the top bar's controls (`.tabbar-wrap`) while any other row lies above, so the bar is entered from the first row only.
+* **Column drift.** A run of Up / Down keeps the x it started at (`runX`, re-anchored when the landed row has nothing under it) and orders the next
+  row's cards by distance to it; the tiles passed through are kept as a trail, so N Downs then N Ups retrace the same tiles.
+* **Held keys.** One move per painted frame (two rAFs) and at least ~70 ms apart (shorter when frames are quick); auto-repeats that arrive meanwhile
+  are dropped, distinct presses wait in a queue of three. The old rule (wait for the focus to change, up to 280 ms, drop repeats within 55 ms)
+  could not tell "not caught up" from "no target".
+* **Scroll.** `nav/scrollAnim.ts`: one rAF loop, exponential ease-out (~200 ms), time based, retargeted in place by the next press, cancelled by
+  wheel / touch; `data-fx="off"` and reduced motion jump. A shelf row rests on the 30 % line of the screen (one row of scroll per Down); other
+  things move the least that brings them back into the band. Rails scroll the least that clears the edge plus a peek of the next card (was: the
+  card to the left gutter, i.e. a screen at a time).
+* **Held-key hush.** `html.nav-hold` is on while a key repeats and for 250 ms after: decorative transitions (backdrop crossfade, ambient glow, tab
+  bar tint) wait (tv.css).
+* **Probe.** `nav/perfProbe.ts` records frame durations and long tasks while arrow keys are used; Settings > About shows the line
+  (`window.__evsiuPerf.snapshot()` for scripts).

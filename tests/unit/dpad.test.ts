@@ -184,3 +184,21 @@ describe('symmetry on a mixed page', () => {
     }
   });
 });
+
+describe('column anchor for a run of Up / Down', () => {
+  // posters 200 wide, then landscape cards 400 wide, then posters again: stepping by the focused card's own centre drifts the column
+  const rows = [...rail('P', 100, 8, 100, 200, 300), ...rail('L', 500, 4, 100, 400, 225), ...rail('Q', 900, 8, 100, 200, 300)];
+  it('with the anchor of the first press, Down Down lands on the card under the starting column and Up Up returns to it', () => {
+    const p3 = rows.find((x) => x.key === 'P-3')!;
+    const ax = (p3.box.l + p3.box.r) / 2;
+    const pick = (from: string, dir: Dir) => {
+      const f = rows.find((x) => x.key === from)!;
+      return pickNext(f.box, dir, rows.filter((x) => x !== f), { viewportW: 1920, anchor: ax });
+    };
+    const l = pick('P-3', 'down')!;
+    const q = pick(l, 'down')!;
+    expect(q).toBe('Q-3');
+    expect(pick(q, 'up')).toBe(l);
+    expect(pick(l, 'up')).toBe('P-3');
+  });
+});
