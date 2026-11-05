@@ -39,6 +39,8 @@ export const ENCODE = { avif: { quality: 62, effort: 2 }, webp: { quality: 85, e
  * q85, and a hero's first view shouldn't wait for that. Wider art goes out as WebP when the client takes WebP.
  */
 const AVIF_MAX_W = Number(process.env.IMAGE_AVIF_MAX_W ?? 1280);
+/** pictures this wide are never waited for on a cold miss (see ImageCache.load) */
+const WIDE_PX = 1280;
 const IMAGE_CACHE_VERSION = 'v4'; // v4: channel logos: faint glow / shadow no longer widens the trim box, and a small raster is brought to >= 256 px (lanczos3) so every mark can be sized by optical weight. v3: trimmed of their empty border
 
 /** the kind of picture a source is: its recent display widths are learned per kind (posters 240-480 px, backdrops 1280-1920 px, logos ...) */
@@ -380,10 +382,13 @@ export class ImageCache {
     // upstream original right away (TMDB / Jellyfin already sized it ≥ the asked width) while the encode finishes in
     // the background — the next request (and every one after) gets that. A busy cold page never queues on encodes.
     // (only when the encode pool has room: on a busy cold page every miss goes out as the original at once)
-    const busy = this.encodesActive >= this.encodeSlots || this.encodeWaitMs <= 0;
+    // batch 9: a wide picture (a hero / title backdrop, >= 1280 px) takes 0.3-1.3 s to encode, so waiting 400 ms for it only delayed the
+    // original that was going out anyway (measured: every cold backdrop paid the full wait): it goes out at once, the variant follows
+    const waitMs = (w ?? 0) >= WIDE_PX ? 0 : this.encodeWaitMs;
+    const busy = this.encodesActive >= this.encodeSlots || waitMs <= 0;
     this.originals.set(key, original);
     const enc = this.encoding.run(key, () => this.encode(src, key, file, original, w, fmt, false).finally(() => this.originals.delete(key)));
-    const done = busy ? null : await withTimeout(enc.catch(() => null), this.encodeWaitMs, null);
+    const done = busy ? null : await withTimeout(enc.catch(() => null), waitMs, null);
     if (done) return done;
     this.stats.passthrough++;
     return { ...original, passthrough: true };
