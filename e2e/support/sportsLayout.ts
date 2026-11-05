@@ -58,7 +58,7 @@ export async function go(page: Page, url: string, vp?: Vp) {
 
 const tomorrow = () => new Date(Date.now() - 5 * 3600_000 + 86400_000).toISOString().slice(0, 10);
 const yesterday = () => new Date(Date.now() - 5 * 3600_000 - 86400_000).toISOString().slice(0, 10);
-export interface PageDef { name: string; url: string; tab?: string; click?: string; /** testids clicked, in order, after `click` (a tab on the page that opened) */ then?: string[]; bracket?: boolean; hubView?: 'home' | 'watch' | 'scores' }
+export interface PageDef { name: string; url: string; tab?: string; click?: string; /** testids clicked, in order, after `click` (a tab on the page that opened) */ then?: string[]; bracket?: boolean; hubView?: 'home' | 'watch' | 'scores'; /** the odds + win-probability switches are turned ON before the page opens (they stay on for the pages after it: keep these last) */ odds?: boolean }
 export function pageDefs(): PageDef[] {
   const y = yesterday(), tm = tomorrow();
   const tabs = (id: string, name: string, which = ['scores', 'standings', 'leaders', 'news']): PageDef[] => which.map((t) => ({ name: `${name}-${t}`, url: `/sports/league/${id}`, tab: t }));
@@ -87,10 +87,33 @@ export function pageDefs(): PageDef[] {
     { name: 'nfl-playoff', url: '/sports/league/nfl', tab: 'standings', then: ['st-pic-picture'] }, { name: 'nba-playoff', url: '/sports/league/nba', tab: 'standings', then: ['st-pic-picture'] },
     { name: 'event-atp', url: '/sports/league/atp', tab: 'scores', click: '.sg-card' }, { name: 'event-pga', url: '/sports/league/pga', tab: 'scores', click: '.sg-card' }, { name: 'event-ufc', url: '/sports/league/ufc', tab: 'scores', click: '.sg-card' },
     { name: 'event-f1', url: '/sports/league/f1', tab: 'scores', click: '.sg-card' },
+    // batch 13: every sport's own game page in progress (baseball diamond, hockey rink, soccer rail), rugby, cricket, a team and a player page of every team sport, the events with large cutouts
+    { name: 'game-mlb-live', url: `/sports/game/mlb/mlb-${y}-0~in` }, { name: 'game-nhl-live', url: `/sports/game/nhl/nhl-${y}-0~in` }, { name: 'game-epl-live', url: `/sports/game/eng.1/eng.1-${y}-0~in` },
+    { name: 'rugby-scores', url: '/sports/league/180659', tab: 'scores' }, { name: 'rugby-standings', url: '/sports/league/180659', tab: 'standings' }, { name: 'game-rugby', url: `/sports/game/180659/180659-${y}-0` },
+    { name: 'cricket', url: '/sports/cricket' },
+    ...(['mlb', 'nhl', 'eng.1', 'usa.1', '180659'] as const).flatMap((id) => [
+      { name: `team-${id}`, url: `/sports/league/${id}`, tab: 'standings', click: '[data-testid^="st-"]:not([data-testid^="st-pic"]):not([data-testid^="st-group"])' },
+      { name: `player-${id}`, url: `/sports/league/${id}`, tab: 'leaders', click: '[data-testid^="leader-row-"]' },
+    ] as PageDef[]),
+    { name: 'team-mlb-roster', url: '/sports/league/mlb', tab: 'standings', click: '[data-testid^="st-"]:not([data-testid^="st-pic"]):not([data-testid^="st-group"])', then: ['tp-tab-roster'] },
+    { name: 'player-mlb-log', url: '/sports/league/mlb', tab: 'leaders', click: '[data-testid^="leader-row-"]', then: ['pp-tab-log'] },
+    // odds line movement, last: the switches stay on for what follows
+    { name: 'game-epl-odds', url: `/sports/game/eng.1/eng.1-${y}-0`, odds: true }, { name: 'game-nba-pre-odds', url: `/sports/game/nba/nba-${tm}-0`, odds: true }, { name: 'game-nfl-odds', url: `/sports/game/nfl/nfl-${y}-0`, odds: true },
   ];
 }
 
+/** turn the two market switches on (Settings → Sports data), then come back to the page the caller opens next */
+export async function setMarketOn(page: Page) {
+  for (const key of ['sportsOdds', 'sportsWinProb']) {
+    await page.goto('/settings');
+    const b = page.getByTestId(`setting-${key}`);
+    await b.waitFor({ timeout: 8000 });
+    for (let i = 0; i < 3 && !(await b.innerText()).includes('On'); i++) await b.click();
+  }
+}
+const marketOn = new WeakSet<Page>();
 export async function openPage(page: Page, d: PageDef, vp: Vp) {
+  if (d.odds && !marketOn.has(page)) { await setMarketOn(page); marketOn.add(page); await go(page, '/sports', vp); }
   await go(page, d.url, vp);
   if (d.hubView) { await page.getByTestId(`sports-view-${d.hubView}`).click({ timeout: 2500 }).catch(() => undefined); await page.waitForTimeout(700); }
   if (d.tab) { await page.getByTestId(`league-tab-${d.tab}`).click({ timeout: 2500 }).catch(() => undefined); await page.waitForTimeout(500); }
