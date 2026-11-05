@@ -58,7 +58,12 @@ html[data-lite] .amb, html[data-lite] .fx-shadow { display: none; }
 html[data-lite] * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 
 /* ---- the TMDB score is a rating box like the age rating and quality tags (same rim, radius and height as .badge) ---- */
-.title-meta .tm-score { display: inline-flex; align-items: center; height: 1.5rem; padding: 0 0.5rem; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--ink2); }
+/* approved rating box (variant A): the same outlined box as the other badges, amber rim and star, white figure */
+.badge.tm-score { box-shadow: inset 0 0 0 1.5px #f5c518 !important; gap: 0.3rem; color: var(--ink); }
+.badge.tm-score i { color: #f5c518; font-style: normal; }
+/* availability ("Leaves the NAS in 4 days") sits on its own line under the facts */
+.leaving-line { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; margin: 0.5rem 0 0; padding: 0 var(--gutter); }
+.title-hero .leaving-line { padding: 0; }
 
 /* ---- a card's title and caption never grow wider than the card (they ellipsize inside it) ---- */
 .card-meta .card-title, .card-meta .card-caption { max-width: 100%; min-width: 0; }
@@ -78,7 +83,7 @@ html.layout-tv :is(
   .hero-meta > span, .hero-overview, .bt-title, .land-title, .card-title, .card-caption, .title-overview, .btn-text, .title-credits, .link, .ch-name, .ch-star, .genre-name, .tile-title, .settings-profile-name, .setting, .setting > span, .setting-label, .share-profile > span, .tile-preview-meta, .tile-preview-title, .guide2-corner, .guide2-slot, .guide2-nowchip, .gp-sub, .ch-num, .vp-chapter-name, .vp-lang-label, .vp-times > span, .path
 ) { font-size: max(var(--tv-lab), 1em) !important; }
 html.layout-tv :is(.lk-key, .ch-num, .setting-val, .prepare-pct, .tm-bit, .tm-score, .info-pair p, .step-time, .vp-times > span, .time-current) { font-size: max(var(--tv-dat), 1em) !important; }
-html.layout-tv .title-meta .tm-score, html.layout-tv .badge { height: auto; min-height: 1.5rem; padding-top: 0.1rem; padding-bottom: 0.1rem; }
+html.layout-tv .badge { height: auto; min-height: 1.5rem; padding-top: 0.1rem; padding-bottom: 0.1rem; }
 
 /* ---- Live guide on a TV: inside the 96 / 54 px safe zone like every other page (it ran edge to edge, its channel column at 14 px) ---- */
 html.layout-tv .guide2 { margin-left: var(--gutter); margin-right: var(--gutter); }

@@ -35,6 +35,13 @@ import { pageKeys, peekTitle } from '../data/pages';
 import { usePageState } from '../nav/restore';
 
 
+const LANG_CODE: Record<string, string> = { english: 'EN', spanish: 'ES', french: 'FR', german: 'DE', italian: 'IT', japanese: 'JA', korean: 'KO', mandarin: 'ZH', chinese: 'ZH', cantonese: 'ZH', portuguese: 'PT', russian: 'RU', hindi: 'HI', arabic: 'AR', dutch: 'NL', swedish: 'SV', danish: 'DA', norwegian: 'NO', finnish: 'FI', polish: 'PL', turkish: 'TR', thai: 'TH', hebrew: 'HE', greek: 'EL', czech: 'CS', ukrainian: 'UK' };
+/** "EN · ES": the spoken languages as two-letter badges (first three) */
+export function langBadge(names?: string[]): string {
+  const codes = [...new Set((names ?? []).map((n) => LANG_CODE[n.trim().toLowerCase()] ?? (/^[A-Za-z]{2}$/.test(n.trim()) ? n.trim().toUpperCase() : n.trim().slice(0, 2).toUpperCase())).filter(Boolean))];
+  return codes.slice(0, 3).join(' · ');
+}
+
 export function TitlePage() {
   const { type, id } = useParams();
   const kind = (type === 'show' ? 'show' : 'movie') as TitleKind;
@@ -311,20 +318,27 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
           ))}
           {t.cert && <Badge>{t.cert}</Badge>}
           {t.facts?.score ? (
-            <span className="tm-score" data-testid="title-score" title={`TMDB · ${t.facts.votes?.toLocaleString('en-US') ?? ''} votes`}>
-              ★ {t.facts.score.toFixed(1)}
+            <span className="badge outline tm-score" data-testid="title-score" title={`TMDB · ${t.facts.votes?.toLocaleString('en-US') ?? ''} votes`}>
+              <i aria-hidden="true">★</i>
+              {t.facts.score.toFixed(1)}
             </span>
           ) : null}
           {badges.map((b) => (
             <Badge key={b}>{b}</Badge>
           ))}
-          {t.nasLeaves && (
-            <span className="leaving" data-testid="title-nas-leaves" title={t.nasLeaves.why}>
-              {t.nasLeaves.episode ? `${t.nasLeaves.episode} leaves` : 'Leaves'} the NAS {leavesPhrase(Date.parse(t.nasLeaves.at), Date.now())}
-            </span>
-          )}
-          {t.leavingOn && <span className="leaving">Leaving {new Date(t.leavingOn).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>}
+          {langBadge(t.facts?.spokenLanguages) && <span className="badge outline" data-testid="title-langs" title={t.facts?.spokenLanguages.join(', ')}>{langBadge(t.facts?.spokenLanguages)}</span>}
         </div>
+        {/* availability on its own line under the facts, never run on after the badges */}
+        {(t.nasLeaves || t.leavingOn) && (
+          <div className="leaving-line">
+            {t.nasLeaves && (
+              <span className="leaving" data-testid="title-nas-leaves" title={t.nasLeaves.why}>
+                {t.nasLeaves.episode ? `${t.nasLeaves.episode} leaves` : 'Leaves'} the NAS {leavesPhrase(Date.parse(t.nasLeaves.at), Date.now())}
+              </span>
+            )}
+            {t.leavingOn && <span className="leaving">Leaving {new Date(t.leavingOn).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>}
+          </div>
+        )}
         {coming && (
           <p className="title-coming" data-testid="title-coming">
             {coming}
