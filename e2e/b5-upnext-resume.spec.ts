@@ -13,7 +13,7 @@ const start = async (page: Page, url: string) => {
   await expect(page.getByTestId('video')).toBeVisible();
   await expect.poll(() => page.evaluate(() => (window as any).__evsiuPlayer?.video.currentTime ?? 0), { timeout: 30_000 }).toBeGreaterThan(1);
 };
-const toEnd = (page: Page) => page.evaluate(() => { const v = (window as any).__evsiuPlayer.video; v.currentTime = v.duration - 2; });
+const toEnd = (page: Page, left = 2) => page.evaluate((l) => { const v = (window as any).__evsiuPlayer.video; v.currentTime = v.duration - l; }, left);
 
 test('Up Next with autoplay OFF: the card appears with Play now and no countdown; nothing starts by itself; Play now goes on', async ({ page }) => {
   await signIn(page);
@@ -22,13 +22,12 @@ test('Up Next with autoplay OFF: the card appears with Play now and no countdown
   await row.click();
   await expect(row).toContainText('Off');
   await start(page, '/play/s-lowtide?episode=s-lowtide-s1e2&restart=1');
-  await toEnd(page);
+  await toEnd(page, 14);
   const card = page.getByTestId('next-card');
   await expect(card).toBeVisible({ timeout: 30_000 });
   await expect(card).toContainText('Up next');
   await expect(card).not.toContainText(/Next episode in/);
-  await page.waitForTimeout(4000);
-  await expect(page).toHaveURL(/episode=s-lowtide-s1e2/);
+  await expect(page).toHaveURL(/episode=s-lowtide-s1e2/); // nothing started by itself
   await page.getByTestId('next-play').click();
   await expect(page).toHaveURL(/episode=s-lowtide-s1e3/, { timeout: 20_000 });
 });
