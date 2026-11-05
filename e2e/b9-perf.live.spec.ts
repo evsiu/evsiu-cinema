@@ -90,8 +90,11 @@ test.describe('launch speed', () => {
       if (m && Number(m[1]) >= 1280) wide.push(r.url());
     });
     // a poster in the first rows takes focus (the keyboard class is set by the first arrow key, as on a TV remote)
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('ArrowDown');
+    for (let i = 0; i < 16; i++) {
+      await page.keyboard.press('ArrowDown');
+      await page.waitForTimeout(450);
+      if (await page.evaluate(() => !!document.activeElement?.closest('.poster-card'))) break;
+    }
     await page.keyboard.press('ArrowRight');
     await page.waitForTimeout(1500); // 300 ms dwell + the queue
     expect(wide.length).toBeGreaterThan(0);
