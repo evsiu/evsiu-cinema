@@ -5,10 +5,11 @@
 //   GET {v2}/sports/{sport}/{slug}/standings                       conference / division tables
 //   GET {site}/sports/{sport}/{slug}/news?limit=12                 headlines
 import { drawPrice, parseEspnOdds, parseEspnWinProb } from './odds';
-import { leagueById, hasTable, rankingColumns, rankingKind, probFromMoneylines, type Matchup, standingColumns, leaderDefs, type LeagueLeaders, type LeaderBoard, type LeaderRow, type BoxGroup, type GameDetail, type ShotMapData, type ShotPoint, type PitchMapData, type PitchPoint, type TeamPage, type LeagueCompare, type PlayerPage, type RosterPlayer, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup, type WinProbMark } from '../../shared/sports';
+import { leagueById, hasTable, rankingColumns, rankingKind, probFromMoneylines, type Matchup, standingColumns, leaderDefs, type LeagueLeaders, type LeaderBoard, type LeaderRow, type BoxGroup, type GameDetail, type ShotMapData, type ShotPoint, type PitchMapData, type PitchPoint, type TeamPage, type LeagueCompare, type PlayerPage, type RosterPlayer, type ScoreTrack, type GameState, type Performer, type StatPair, type TimelineItem, type League, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type StandingGroup, type WinProbMark } from '../../shared/sports';
 import type { StandingRow } from '../../shared/sports';
 import { SwrCache as SwrCacheCtor, type SwrCache } from '../../shared/swr';
 import { gameModels } from './models/game';
+import { buildTrack, type TrackPlay } from '../../shared/score-track';
 import { extraBoards } from './sportsextra';
 import { ballSpot, baseSituation, footballDrives, soccerShots } from './espn-modules';
 import { broadcastsOf, normalizeAthleteStats, normalizeByTeam, normalizeCoreTeamStats, normalizeDepth, normalizeGameLogs, normalizeSplits, runningMax, seasonYear, sliceInjuries, teamResults, venueInfoOf, withExtraColumns } from './espn-data';
@@ -154,8 +155,9 @@ export function normalizeStandings(j: J, league: League): Standings {
             const noteLabel = str(en.note?.description);
             const noteColor = hex(String(en.note?.color ?? '').replace(/^#/, ''));
             const l10 = /^\d+-\d+(-\d+)?$/.test(stats['Last Ten Games'] ?? '') ? stats['Last Ten Games'] : undefined;
+            const seed = Number(stats.playoffSeed);
             return {
-              rank, teamId: str(t.id), team: { name: t.displayName ?? '', short: t.abbreviation ?? '', logo: https(arr(t.logos)[0]?.href) ?? https(t.logo), flag: https(t.flag?.href), color: hex(t.color), teamId: str(t.id) } as SportSide,
+              rank, ...(Number.isInteger(seed) && seed > 0 && seed <= 16 ? { seed } : {}), teamId: str(t.id), team: { name: t.displayName ?? '', short: t.abbreviation ?? '', logo: https(arr(t.logos)[0]?.href) ?? https(t.logo), flag: https(t.flag?.href), color: hex(t.color), teamId: str(t.id) } as SportSide,
               values: Object.fromEntries(columns.map((c) => [c.key, stats[c.key] ?? '–'])),
               ...(noteLabel ? { note: { label: noteLabel, ...(noteColor ? { color: noteColor } : {}) } } : {}),
               ...(l10 ? { l10 } : {}),
@@ -862,6 +864,18 @@ export function liveSituation(sit: J | undefined): string[] {
 }
 
 /** pure: ESPN summary JSON → the game page's model (every panel optional: a sport or a game state without it simply omits it) */
+/** the lead tracker's data: every play that changed the score, on one clock (shared/score-track.ts); basketball reads the whole play list, football its scoring plays */
+export function scoreTrackOf(plays: J[], leagueId: string): ScoreTrack | undefined {
+  const rows: TrackPlay[] = [];
+  for (const p of plays) {
+    const away = p.awayScore == null ? NaN : Number(p.awayScore), home = p.homeScore == null ? NaN : Number(p.homeScore), period = Number(p.period?.number);
+    const clock = str(p.clock?.displayValue);
+    if (!Number.isFinite(away) || !Number.isFinite(home) || !clock || !Number.isFinite(period)) continue;
+    rows.push({ period, clock, away, home });
+  }
+  return buildTrack(rows, leagueId);
+}
+
 export function normalizeSummary(j: J, league: League): GameDetail {
   const comp = j.header?.competitions?.[0] ?? {};
   const cs = arr(comp.competitors);
@@ -910,8 +924,9 @@ export function normalizeSummary(j: J, league: League): GameDetail {
       const p = bp.find((x) => String(x.team?.id) === String(c.team?.id)) ?? bp[i];
       const groups: BoxGroup[] = arr(p?.statistics).map((g) => ({
         label: String(g.text ?? g.name ?? g.type ?? '').replace(/^./, (m) => m.toUpperCase()),
+        ...(str(g.name) ? { key: String(g.name) } : {}),
         columns: arr(g.labels ?? g.names).map(String),
-        rows: arr(g.athletes).slice(0, 24).map((a) => ({ athleteId: str(a.athlete?.id), name: a.athlete?.displayName ?? '', pos: a.athlete?.position?.abbreviation, headshot: https(a.athlete?.headshot?.href), values: arr(a.stats).map(String) })),
+        rows: arr(g.athletes).slice(0, 24).map((a) => ({ athleteId: str(a.athlete?.id), name: a.athlete?.displayName ?? '', pos: a.athlete?.position?.abbreviation, headshot: https(a.athlete?.headshot?.href), values: arr(a.stats).map(String), ...(a.starter === true ? { starter: true } : {}), ...(a.didNotPlay === true ? { dnp: str(a.reason) ?? 'Did not play' } : {}) })),
         totals: arr(g.totals).length ? arr(g.totals).map(String) : undefined,
       })).filter((g) => g.rows.length);
       return { team: sides[i]!, groups };
@@ -932,6 +947,10 @@ export function normalizeSummary(j: J, league: League): GameDetail {
   };
   const shots = shotMap(arr(j.plays), league, idToSide);
   if (shots) out.shots = shots;
+  if (state !== 'pre') {
+    const track = scoreTrackOf(league.sport === 'football' ? arr(j.scoringPlays) : arr(j.plays), league.id);
+    if (track) out.track = track;
+  }
   if (league.sport === 'baseball' && state === 'in') {
     const pm = pitchMap(arr(j.plays), idToSide, j.situation);
     if (pm) out.pitches = pm;
