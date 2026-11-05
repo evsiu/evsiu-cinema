@@ -13,6 +13,8 @@ import { noteTitle } from '../data/pages';
 import { Focusable, FocusSection, getCurrentFocusKey, setFocus } from '../nav/spatial';
 import { playPath, titlePath } from './cards';
 import { Icon } from './Icon';
+import { PlayWheel } from './PlayCta';
+import { playCta } from '../../../shared/resume';
 import { Art, AvailabilityMark } from './ui';
 import { gateLabel, gateProps } from './UnreleasedNote';
 import { HERO_DELAY_MS, HERO_RETURN_MS, prefetchPreview, previewsAllowed, TrailerPreview, usePreviewSound } from './Preview';
@@ -261,10 +263,10 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
 
   if (!n || !t) return null;
   const listed = inList[t.id] ?? !!t.user?.inMyList;
-  const resume = t.user?.progress && t.user.progress > 0.02;
+  const cta = playCta({ progress: t.user?.progress, played: t.user?.played, runtimeSec: (t.runtimeMin ?? 0) * 60 });
   const gateLabelNow = gateLabel(t);
   const gate = { label: gateLabelNow, props: gateProps(gateLabelNow, toast) };
-  const playLabel = isPlayable(t.availability) ? (resume ? 'Resume' : 'Play') : t.availability.state === 'ondemand' ? 'Play' : 'Play when ready';
+  const playLabel = isPlayable(t.availability) ? cta.label : t.availability.state === 'ondemand' ? 'Play' : 'Play when ready';
   const meta = [t.year || null, t.genres.slice(0, 2).join(' · ') || null, t.cert ?? null].filter(Boolean).join(' · ');
   // Up from the hero: with the top bar present the central router picks the nearest row above (rects are measured live
   // per press and rapid presses scroll instantly); the TV Search-capsule case stays special
@@ -316,7 +318,7 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
         {t.overview && <p className="hero-overview">{t.overview}</p>}
         <div className="hero-actions">
           <Focusable className="btn btn-capsule" focusKey={`${focusKey}-play`} onEnter={() => nav(playPath(t))} {...gate.props} onFocused={startPreviewTimer} onArrow={upToTabs} testId="hero-play">
-            {gate.label ? 'Not available' : (<><Icon name="play" size={22} /> {playLabel}</>)}
+            {gate.label ? 'Not available' : (<><PlayWheel cta={cta} size={26} /> {playLabel}</>)}
           </Focusable>
           <Focusable
             className="btn btn-circle"

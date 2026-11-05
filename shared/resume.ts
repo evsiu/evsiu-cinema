@@ -71,3 +71,28 @@ export function trickplayTile(positionSec: number, tp: { intervalSec: number; ti
   const within = idx % perSheet;
   return { sheet, col: within % tp.tileCols, row: Math.floor(within / tp.tileCols) };
 }
+
+// ---------- the Play / Resume / Watch again button ----------
+// One rule for every Play button, Up Next card and menu: the label, the ring and the "time left" all come from here, and the
+// thresholds are the ones the server uses to decide where Play starts (resumeDecision, Jellyfin's 5 % / 90 % / 300 s), so a
+// button that says Resume always resumes and one that says Play always starts at the beginning.
+export type PlayCtaKind = 'play' | 'resume' | 'again';
+export interface PlayCta {
+  kind: PlayCtaKind;
+  /** 0..1 of the ring that is lit: 0 for Play, the watched fraction for Resume, 1 for Watch again */
+  fraction: number;
+  /** "Play" | "Resume" | "Watch again" */
+  label: string;
+  /** "1h 12m left" while partly watched, else '' */
+  left: string;
+}
+export function playCta(i: { progress?: number; played?: boolean; runtimeSec?: number }): PlayCta {
+  const p = Number.isFinite(i.progress) ? Math.max(0, Math.min(1, i.progress!)) : 0;
+  const runtimeSec = i.runtimeSec && i.runtimeSec > 0 ? i.runtimeSec : 0;
+  // the server never resumes an item shorter than 5 minutes; a runtime that is not known does not block resuming
+  const resumable = runtimeSec === 0 || runtimeSec >= JELLYFIN_RESUME_DEFAULTS.minResumeDurationSec;
+  const pct = p * 100;
+  if (pct >= JELLYFIN_RESUME_DEFAULTS.maxResumePct || (i.played && !(resumable && pct >= JELLYFIN_RESUME_DEFAULTS.minResumePct))) return { kind: 'again', fraction: 1, label: 'Watch again', left: '' };
+  if (resumable && pct >= JELLYFIN_RESUME_DEFAULTS.minResumePct) return { kind: 'resume', fraction: p, label: 'Resume', left: runtimeSec ? remainingLabel(p * runtimeSec, runtimeSec) : '' };
+  return { kind: 'play', fraction: 0, label: 'Play', left: '' };
+}
