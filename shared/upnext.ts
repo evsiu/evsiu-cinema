@@ -1,6 +1,7 @@
 // Up Next (Apple TV app style): one queue mixing what you're watching, the next episodes, requests that just became
 // ready, and My List titles that are ready. Deduped by title, in-progress first.
 import type { Episode, Row, RowItem, TitleSummary } from './types';
+import { playCta } from './resume';
 
 export interface UpNextInput {
   inProgress: { title: TitleSummary; episode?: Episode; progress: number; lastPlayed: string }[];
@@ -36,7 +37,7 @@ export function upNextRow(i: UpNextInput): Row | null {
     for (const k of keys) { seen.add(k); at.set(k, it); }
     out.push(it);
   };
-  for (const e of [...i.inProgress].filter((x) => x.progress > 0.005 && x.progress < 0.95).sort((a, b) => b.lastPlayed.localeCompare(a.lastPlayed)))
+  for (const e of [...i.inProgress].filter((x) => playCta({ progress: x.progress, runtimeSec: (x.episode?.runtimeMin ?? x.title.runtimeMin ?? 0) * 60 }).kind === 'resume').sort((a, b) => b.lastPlayed.localeCompare(a.lastPlayed)))
     // audit fix: in-progress items can be removed ("Remove from Up Next" had no way in on a live install)
     push({ title: { ...e.title, user: { ...e.title.user, progress: e.progress } }, episode: e.episode, caption: e.episode ? `Resume S${e.episode.season} · E${e.episode.number}` : 'Resume', removable: true });
   // a new episode (aired in the last three weeks) after the one you finished: tagged "New" and listed first among the next ones

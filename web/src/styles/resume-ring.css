@@ -19,3 +19,7 @@ html.glass-lite .pw-resume, html.glass-lite .pw-again { animation: none; }
 .pw-chip .pw { width: 100%; height: 100%; }
 html.layout-tv .pw-chip { width: 2.6rem; height: 2.6rem; }
 @media (max-width: 760px) { .pw-chip { width: 1.9rem; height: 1.9rem; } }
+
+/* the "you're all caught up" card at the end of the last episode: the Up Next card without the picture */
+.vp-finale { aspect-ratio: auto; height: auto; min-height: 9rem; background: rgba(12, 14, 20, .92); }
+.vp-finale .vp-next-meta { position: static; padding: 1rem 1.1rem 1.1rem; }

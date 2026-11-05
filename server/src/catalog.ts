@@ -8,6 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { extraVideos, personFacts, titleFacts } from '../../shared/facts';
 import { SwrCache, TTL } from '../../shared/swr';
 import { resolveNext } from '../../shared/next-episode';
+import { decideNext, epRef } from '../../shared/up-next-rules';
 import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../shared/prewarm';
 import { audioLabel, codecLabel, rangeLabel, resLabel } from '../../shared/quality/path';
 import { ThroughputEstimator } from '../../shared/quality/smartstart';
@@ -1574,7 +1575,7 @@ export class LiveCatalog {
     let subtitle: string | undefined;
     let next: PlaybackSession['next'];
     let prev: PlaybackSession['prev'];
-    let nextCtx: { topId: string; tmdb: number; season: number; episode: number; jfNext?: { id: string; season: number; episode: number } } | undefined;
+    let nextCtx: { topId: string; tmdb: number; cur: { season: number; episode: number } | null; jfNext?: { id: string; season: number; episode: number } } | undefined;
     if (o.extra === 'trailer') {
       const trailers = await import('@jellyfin/sdk/lib/utils/api/library-api.js').then(({ getLibraryApi }) => getLibraryApi(this.jf.api(s.token)).getLocalTrailers({ itemId: itemId!, userId: s.userId })).then((r) => r.data).catch(() => []);
       if (!trailers[0]?.Id) throw new HttpError(404, 'No trailer on the NAS for this title');
@@ -1597,7 +1598,8 @@ export class LiveCatalog {
       subtitle = `S${ep.ParentIndexNumber ?? 1} · E${ep.IndexNumber ?? 0}  ${ep.Name ?? ''}`;
       const n = after.find((x) => x.Id !== epJf);
       // reconciled below with TMDB: Jellyfin only lists what is on the NAS, so its "next" can skip a missing episode or not exist at all
-      nextCtx = { topId: top.Id!, tmdb: Number(top.ProviderIds?.Tmdb ?? 0) || (pid?.src === 'tmdb' ? pid.tmdbId : 0), season: ep.ParentIndexNumber ?? 1, episode: ep.IndexNumber ?? 0, jfNext: n ? { id: n.Id!, season: n.ParentIndexNumber ?? 1, episode: n.IndexNumber ?? 0 } : undefined };
+      // an episode without season / episode numbers cannot be placed: it used to become "season 1, episode 0", whose TMDB "next" was episode 1 of that season (a replay)
+      nextCtx = { topId: top.Id!, tmdb: Number(top.ProviderIds?.Tmdb ?? 0) || (pid?.src === 'tmdb' ? pid.tmdbId : 0), cur: epRef(ep.ParentIndexNumber, ep.IndexNumber), jfNext: n ? { id: n.Id!, ...(epRef(n.ParentIndexNumber, n.IndexNumber) ?? { season: n.ParentIndexNumber ?? 1, episode: n.IndexNumber ?? 0 }) } : undefined };
       const here = around.findIndex((x) => x.Id === epJf);
       const pv = here > 0 ? around[here - 1] : undefined;
       if (pv) prev = { titleId, episodeId: `jfep-${pv.Id}`, label: `S${pv.ParentIndexNumber ?? 1} · E${pv.IndexNumber ?? 0}  ${pv.Name ?? ''}`, still: jfImg(pv.Id, 'Primary', pv.ImageTags?.Primary, 640) ?? { kind: 'proc', seed: pv.Id ?? '', label: pv.Name ?? '', variant: 'still' } };
@@ -2046,22 +2048,25 @@ export class LiveCatalog {
    * (a tmdbep id, fetched through Sonarr by the pre-warm). The finale, an unaired episode and specials offer nothing new
    * (shared/next-episode.ts has the rules); TMDB unreachable keeps Jellyfin's answer.
    */
-  private async reconcileNext(s: Session, titleId: string, c: { topId: string; tmdb: number; season: number; episode: number; jfNext?: { id: string; season: number; episode: number } }, jfNext: PlaybackSession['next']): Promise<PlaybackSession['next']> {
-    if (!this.cs || !c.tmdb) return jfNext;
+  private async reconcileNext(s: Session, titleId: string, c: { topId: string; tmdb: number; cur: { season: number; episode: number } | null; jfNext?: { id: string; season: number; episode: number } }, jfNext: PlaybackSession['next']): Promise<PlaybackSession['next']> {
+    // no TMDB id, or the playing episode has no numbers: only the library's own order is left (decideNext keeps it)
+    if (!this.cs || !c.tmdb || !c.cur) return jfNext;
     const cs = this.cs;
+    const cur = c.cur;
     const d = await cs.tv(c.tmdb, s.seerrUserId).catch(() => null);
-    if (!d) return jfNext;
-    const r = await resolveNext(
-      { season: c.season, episode: c.episode },
-      (d.seasons ?? []).map((x) => ({ seasonNumber: x.seasonNumber, episodeCount: (x as { episodeCount?: number }).episodeCount })),
-      (n) => cs.season(c.tmdb, n, s.seerrUserId).then((sd) => (sd.episodes ?? []).map((e) => ({ episodeNumber: e.episodeNumber, airDate: e.airDate, name: e.name, stillPath: e.stillPath }))).catch(() => null),
-      Date.now(),
-    );
-    if (!r || r.kind !== 'episode') {
-      // finale / unaired / special: when Jellyfin has a LATER real file (an extra), that stays; the pre-warm only ever fetches aired episodes
-      return jfNext;
-    }
-    if (c.jfNext && c.jfNext.season === r.season && c.jfNext.episode === r.episode) return jfNext;
+    const r = d
+      ? await resolveNext(
+          cur,
+          (d.seasons ?? []).map((x) => ({ seasonNumber: x.seasonNumber, episodeCount: (x as { episodeCount?: number }).episodeCount })),
+          (n) => cs.season(c.tmdb, n, s.seerrUserId).then((sd) => (sd.episodes ?? []).map((e) => ({ episodeNumber: e.episodeNumber, airDate: e.airDate, name: e.name, stillPath: e.stillPath }))).catch(() => null),
+          Date.now(),
+        )
+      : null;
+    // shared/up-next-rules.ts decides: TMDB's aired episode; the library's pick only when it is the same episode or a real later one;
+    // never a special after a regular episode, never an earlier episode
+    const pick = decideNext(cur, c.jfNext, r);
+    if (pick.use === 'none') return undefined;
+    if (pick.use === 'library' || !r || r.kind !== 'episode') return jfNext;
     const label = `S${r.season} · E${r.episode}  ${r.name}`;
     const onNas = await this.jf.episodeBySE(s.token, s.userId, c.topId, r.season, r.episode).catch(() => undefined);
     if (onNas?.Id) return { titleId, episodeId: `jfep-${onNas.Id}`, label, still: jfImg(onNas.Id, 'Primary', onNas.ImageTags?.Primary, 640) ?? tmdbImg('w500', r.stillPath) ?? { kind: 'proc', seed: onNas.Id, label, variant: 'still' } };
@@ -2432,40 +2437,21 @@ export class LiveCatalog {
       const x = nextDetails[i];
       // on the NAS too: Jellyfin's own Next Up only knows what Jellyfin saw played, a show watched through the stream was missing from Up Next (the title dedupe keeps Jellyfin's entry when both have it)
       if (!x) continue;
-      // roll over to the next season when this one is done (TMDB season data)
-      const counts = Object.fromEntries((x.seasons ?? []).map((q) => [q.seasonNumber, (q as { episodeCount?: number }).episodeCount ?? 0]));
-      let season = n.season;
-      let episode = n.episode;
-      if (counts[season] !== undefined && episode > counts[season]) {
-        const later = Object.keys(counts).map(Number).filter((k) => k > season && counts[k] > 0).sort((a, b) => a - b)[0];
-        if (later === undefined) continue; // finished the series
-        season = later;
-        episode = 1;
-      }
-      // Up Next never shows an episode that hasn't aired (or isn't announced yet): check the season's air dates. When the next
-      // one has just come out it carries "New" and is pre-loaded like the rest of Up Next
-      let airDate: string | undefined;
-      if (this.cs) {
-        const probe = async (sn: number, ep: number) => {
-          const sd = await this.cs!.season(n.last.tmdb!, sn, s.seerrUserId).catch(() => null);
-          return sd ? { found: sd.episodes?.find((e) => e.episodeNumber === ep) } : null;
-        };
-        let r = await probe(season, episode);
-        if (r && !r.found) {
-          // past this season's last episode: the next season's first
-          const later = Object.keys(counts).map(Number).filter((k) => k > season).sort((a, b) => a - b)[0];
-          if (later !== undefined) {
-            season = later;
-            episode = 1;
-            r = await probe(season, episode);
-          }
-        }
-        if (r) {
-          const ad = r.found?.airDate;
-          if (!r.found || !ad || Date.parse(ad) > Date.now()) continue; // not out yet
-          airDate = ad;
-        }
-      }
+      // the same rule the player uses for "Next" (shared/next-episode.ts): season rollover, a finished series, an episode that has not aired,
+      // a special (season 0) which never rolls into season 1. This used to be a second copy of the rule that disagreed with it
+      // (it rolled a finished special into S1E1 and showed an unprobed episode when TMDB's season call failed).
+      const cur = { season: n.last.season ?? n.season, episode: n.last.episode ?? n.episode - 1 };
+      const r = await resolveNext(
+        cur,
+        (x.seasons ?? []).map((q) => ({ seasonNumber: q.seasonNumber, episodeCount: (q as { episodeCount?: number }).episodeCount })),
+        (sn) => this.cs!.season(n.last.tmdb!, sn, s.seerrUserId).then((sd) => (sd.episodes ?? []).map((e) => ({ episodeNumber: e.episodeNumber, airDate: e.airDate, name: e.name, stillPath: e.stillPath }))).catch(() => null),
+        Date.now(),
+      );
+      // finale / not aired / special: nothing is Up Next. TMDB unreachable: nothing either (an unverified episode could be unaired)
+      if (!r || r.kind !== 'episode') continue;
+      const season = r.season;
+      const episode = r.episode;
+      const airDate: string | undefined = r.airDate;
       const fresh = !!airDate && Date.now() - Date.parse(airDate) < 21 * 86_400_000;
       next.push({ title: x.t, episode: { ...epStub(x.t, n.last.tmdb!, season, episode), ...(airDate ? { airDate } : {}) }, lastPlayed: new Date(n.last.updatedAt).toISOString(), ...(fresh ? { fresh: true } : {}) });
     }

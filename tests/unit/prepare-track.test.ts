@@ -77,3 +77,46 @@ describe('PrepareTracker', () => {
     expect(r.elapsedMs).toBe(0);
   });
 });
+
+describe('PrepareTracker: a request that has not started has no stale clock', () => {
+  it('a status poll before the request must not become the start: start() resets the clock', () => {
+    let t = 0;
+    const tr = new PrepareTracker(undefined, () => t);
+    tr.observe('a', 'movie', ev('requested', 0.05)); // the title page asked about it; nothing was requested
+    t += 184_000;
+    tr.start('a'); // now the request goes out
+    t += 2_000;
+    const r = tr.observe('a', 'movie', ev('searching'));
+    expect(r.elapsedMs).toBe(2_000);
+    expect(r.reachedMs.requested).toBe(0);
+  });
+  it('a second start() while the first is still going keeps the clock (a double press)', () => {
+    let t = 0;
+    const tr = new PrepareTracker(undefined, () => t);
+    tr.start('a');
+    t += 10_000;
+    tr.start('a');
+    t += 1_000;
+    expect(tr.observe('a', 'movie', ev('searching')).elapsedMs).toBe(11_000);
+  });
+  it('a finished one restarts from zero on the next request', () => {
+    let t = 0;
+    const tr = new PrepareTracker(undefined, () => t);
+    tr.start('a');
+    t += 30_000;
+    tr.observe('a', 'movie', ev('ready', 1));
+    t += 60_000;
+    tr.start('a');
+    t += 1_000;
+    expect(tr.observe('a', 'movie', ev('requested', 0.05)).elapsedMs).toBe(1_000);
+  });
+  it('cancel forgets the clock', () => {
+    let t = 0;
+    const tr = new PrepareTracker(undefined, () => t);
+    tr.start('a');
+    t += 50_000;
+    tr.forget('a');
+    t += 1_000;
+    expect(tr.observe('a', 'movie', ev('requested', 0.05)).elapsedMs).toBe(0);
+  });
+});
