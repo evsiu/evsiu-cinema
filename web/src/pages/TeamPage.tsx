@@ -5,6 +5,8 @@
 import { NewsPic } from '../components/NewsPic';
 import { imgUrl } from '../components/imgUrl';
 import { useMemo } from 'react';
+import { oddsVisible } from '../../../shared/odds';
+import { DepthChart, InjuryList, Later, PowerRating, RankBoard } from '../components/b4Lazy';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { Icon } from '../components/Icon';
@@ -23,7 +25,7 @@ import '../styles/sports-fit.css';
 import LiveDock from '../components/LiveDock';
 
 type Mine = (g: SportGame) => SportSide | undefined;
-type Tab = 'overview' | 'schedule' | 'roster' | 'stats' | 'news';
+type Tab = 'overview' | 'schedule' | 'roster' | 'depth' | 'injuries' | 'stats' | 'news';
 
 /** form (W/L dots, oldest to newest) and the point margin of each of the last games as bars */
 function FormPanel({ games, mine }: { games: SportGame[]; mine: Mine }) {
@@ -83,11 +85,23 @@ function RosterCard({ p, i, onOpen }: { p: RosterPlayer; i: number; onOpen: () =
 
 export function TeamPage() {
   const { league: lid = '', id = '' } = useParams();
-  const { source, settings, setSettings } = useApp();
+  const { source, settings, setSettings, profile } = useApp();
   const nav = useNavigate();
   const league = leagueById(lid);
   const { data, error, reload } = useData(() => source.getTeamPage(lid, id), [lid, id], `team:${lid}:${id}`);
   const key = teamKey(lid, id);
+  // batch 4: depth chart, injuries, league rank strips and the power rating (each optional; a feed without it simply has no panel)
+  const sp = leagueById(lid)?.sport;
+  const rich = sp === 'football' || sp === 'basketball';
+  const prob = oddsVisible({ probOn: settings.sportsWinProb, kids: profile?.isKids, hideScores: settings.spoilerFree }, 'prob');
+  const depthQ = useData(() => (rich && sp === 'football' ? source.sx('team/depth', { league: lid, id }) : Promise.resolve(undefined)), [lid, id, rich], `depth:${lid}:${id}`);
+  const injQ = useData(() => (rich ? source.sx('team/injuries', { league: lid, id }) : Promise.resolve(undefined)), [lid, id, rich], `inj:${lid}:${id}`);
+  const lstQ = useData(() => (rich ? source.sx('league/team-stats', { league: lid }) : Promise.resolve(undefined)), [lid, rich], `lst:${lid}`);
+  const eloQ = useData(() => (rich && prob ? source.sx('ratings', { league: lid }) : Promise.resolve(undefined)), [lid, rich, prob], `elo:${lid}:${prob}`);
+  const depth = depthQ.data && depthQ.data.formations.some((f) => f.positions.some((q) => q.athletes.length)) ? depthQ.data : undefined;
+  const injuries = injQ.data?.items.length ? injQ.data.items : undefined;
+  const leagueStats = lstQ.data?.teams.some((t) => t.id === id) ? lstQ.data : undefined;
+  const elo = eloQ.data?.shipped ? eloQ.data : undefined;
   const favs = useMemo(() => new Set(settings.favoriteTeams ?? []), [settings.favoriteTeams]);
   const on = !!key && favs.has(key);
   const hide = settings.spoilerFree !== false;
@@ -136,7 +150,9 @@ export function TeamPage() {
   const tabs: [Tab, string][] = [['overview', 'Overview']];
   if (data.games.length) tabs.push(['schedule', 'Schedule']);
   if (data.roster?.length) tabs.push(['roster', 'Roster']);
-  if (hasStats) tabs.push(['stats', 'Stats']);
+  if (depth) tabs.push(['depth', 'Depth chart']);
+  if (injuries) tabs.push(['injuries', 'Injuries']);
+  if (hasStats || leagueStats) tabs.push(['stats', 'Stats']);
   if (data.news?.length) tabs.push(['news', 'News']);
   const cur: Tab = tabs.some(([k]) => k === tab) ? tab : 'overview';
   const upNext = next.find((g) => g.state === 'in') ?? next[0];
@@ -209,6 +225,7 @@ export function TeamPage() {
                 ))}
               </section>
             )}
+            {injuries && <Later h={8}><InjuryList league={lid} items={injuries} limit={4} onMore={() => setTab('injuries')} /></Later>}
             {!hide && done.length > 1 && <FormPanel games={[...done].reverse().slice(-12)} mine={mine} />}
             {next.length > 0 && (
               <section className="gp-panel" data-testid="tp-up">
@@ -260,6 +277,10 @@ export function TeamPage() {
             ))}
           </section>
         )}
+        {cur === 'depth' && depth && <div className="tm-wide"><Later h={14}><DepthChart league={lid} depth={depth} /></Later></div>}
+        {cur === 'injuries' && injuries && <div className="tm-wide"><Later h={10}><InjuryList league={lid} items={injuries} /></Later></div>}
+        {cur === 'stats' && leagueStats && <Later h={16}><RankBoard stats={leagueStats} teamId={id} nTeams={nTeams} /></Later>}
+        {cur === 'stats' && elo && <Later h={8}><PowerRating table={elo} team={data.name} /></Later>}
         {cur === 'stats' && hasStats && (
           <section className="gp-panel tm-wide" data-testid="tp-stats">
             <h3>Season numbers{data.coach ? ` · Coach ${data.coach}` : ''}<span className="pp-h3r">{nTeams ? `bars from the league median · rank of ${nTeams}` : 'league rank'}</span></h3>
