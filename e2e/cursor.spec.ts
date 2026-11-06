@@ -20,6 +20,8 @@ async function tv(page: Page, lite: boolean, url: string) {
   }, lite);
   await page.evaluate((u) => { history.pushState({}, '', u); window.dispatchEvent(new PopStateEvent('popstate')); }, url);
   await expect.poll(() => page.evaluate(() => document.querySelector('video')?.currentTime ?? 0), { timeout: 30_000 }).toBeGreaterThan(0.5);
+  // (an episode: park between the intro and the credits, where no Skip button takes the cursor while the walk below runs)
+  if (url.includes('episode=')) await page.evaluate(() => { (document.querySelector('video') as HTMLVideoElement).currentTime = 30; });
   await page.waitForTimeout(600);
 }
 const focused = (page: Page) => page.evaluate(() => document.querySelector('[data-focused="true"]')?.getAttribute('data-testid') ?? null);
@@ -31,6 +33,8 @@ async function reach(page: Page, tid: string) {
     seed = (seed * 1103515245 + 12345) & 0x7fffffff;
     await page.keyboard.press(keys[(seed >> 8) % 4]!);
     await page.waitForTimeout(50);
+    // Up from the scrub bar (the bar's top edge) opens the tab strip, as designed; the walk wants the bar's own controls
+    if (await page.getByTestId('player-strip').count()) { await page.keyboard.press('Escape'); await page.waitForTimeout(250); }
   }
   expect(await focused(page)).toBe(tid);
   await page.waitForTimeout(300);

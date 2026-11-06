@@ -24,13 +24,15 @@ import { useApp } from '../app/context';
 import { Icon } from '../components/Icon';
 import { Art, CoonleyRing, GlassLoader, Modal } from '../components/ui';
 import { getTitleCached, invalidateTitles } from '../data/prefetch';
+import { classifyKey, decideKey } from './playerKeys';
+import { readKeyEnv } from './playerFocus';
 import { doesFocusableExist, Focusable, FocusSection, getCurrentFocusKey, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
 import { applyAudioFx } from './audioFx';
 import { PrepareView } from './PrepareView';
 import { FINISH_PLAIN_MS, FINISH_SAFETY_MS, swarmStill } from '../fx/prepareFx';
 import { isNoRelease, isNotReleased } from '../../../shared/prepare-stage';
 import type { Stamped } from '../../../shared/prepare-budget';
-import { isChannelKey, LiveBar, liveLineup, useZap } from './LiveBar';
+import { LiveBar, liveLineup, useZap } from './LiveBar';
 import { fastLoad, preloadHls } from './warmup';
 import { resolveEpisodeAhead, resolveItemAhead } from '../data/resolve';
 import { currentLinkMbps, liveHlsConfig } from './liveStart';
@@ -692,8 +694,6 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const [panel, setPanel] = useState<null | Panel>(null);
   const [strip, setStrip] = useState(false);
   const [more, setMore] = useState(false);
-  // TV layout: the bar is one clean row of primary controls; the volume (the remote already owns it) lives behind More
-  const tvBar = typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv');
   const rootEl = useRef<HTMLDivElement>(null);
   // the Skip / Next cards sit just above the control panel whatever its height (More row, phone wrap)
   useEffect(() => {
@@ -1381,7 +1381,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   showControlsRef.current = showControls;
 
   // one system for every extra tab (quality, audio, subtitles, speed, info, episodes, the strip, the overflow menu): it closes when
-  // the tab is hidden or the app leaves the foreground, on Escape, on a tap / click outside it, and on rotate / fullscreen
+  // the tab is hidden or the app leaves the foreground, on Back / Escape (the back handler below: one place, no second listener), on a tap / click outside it, and on rotate / fullscreen
   const closeMenus = useCallback(() => {
     setPanel(null);
     setStrip(false);
@@ -1389,14 +1389,12 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   }, []);
   useEffect(() => {
     const hidden = () => document.hidden && closeMenus();
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && closeMenus();   // (the docked player has no menus)
     document.addEventListener('visibilitychange', hidden);
     window.addEventListener('pagehide', closeMenus);
     window.addEventListener('blur', closeMenus);
     window.addEventListener('orientationchange', closeMenus);
     document.addEventListener('fullscreenchange', closeMenus);
     document.addEventListener('webkitfullscreenchange', closeMenus);
-    window.addEventListener('keydown', key);
     return () => {
       document.removeEventListener('visibilitychange', hidden);
       window.removeEventListener('pagehide', closeMenus);
@@ -1404,7 +1402,6 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       window.removeEventListener('orientationchange', closeMenus);
       document.removeEventListener('fullscreenchange', closeMenus);
       document.removeEventListener('webkitfullscreenchange', closeMenus);
-      window.removeEventListener('keydown', key);
     };
   }, [closeMenus]);
 
@@ -1430,54 +1427,77 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   miniRef.current = mini;
   useEffect(() => { dockCtx?.report(shown && !useAvPlay); return () => dockCtx?.report(false); }, [shown]); // eslint-disable-line react-hooks/exhaustive-deps
   const zap = useZap(session.live);
+  // ONE capture-phase listener owns every remote key the player cares about (playerKeys.ts documents the state machine). It runs before the
+  // app-wide D-pad engine and stops the key there when the player acts on it, so one press is never handled twice. Every key (also a held
+  // one) resets the auto-hide timer.
+  const keyApi = useRef<{ stepScrub: (dir: 'left' | 'right') => void; openStrip: () => void }>({ stepScrub: () => undefined, openStrip: () => undefined });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (miniRef.current) return;   // docked in the corner: the keyboard belongs to the page being browsed
       if (adBreakRef.current) return; // an ad is up: the keys wait (Back still leaves)
-      const wasHidden = !document.querySelector('.vp.show');
-      showControls();
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const root = rootEl.current;
+      const shown = !!root?.classList.contains('show');
+      const kind = classifyKey(e);
+      const env = readKeyEnv(root, kind, { shown, live: !!session.live, held: e.repeat });
+      // every key resets the auto-hide timer, except Back: it must not bring the bar back just before the back handler decides what to do
+      // with it (React flushes a keydown's state update in a microtask, i.e. before the app's Back listener runs); the back handler resets it itself
+      if (kind !== 'back') showControls();
       const v = video.current;
       if (!v) return;
-      // live TV: channel up / down
-      const z = session.live ? isChannelKey(e) : 0;
-      if (z) {
-        e.preventDefault();
-        zap(z);
-        return;
-      }
-      // the volume slider has focus: ↑ / ↓ are its keys
-      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && document.querySelector('.vp-buttons .vol-track-wrap[data-focused="true"]')) return;
-      if (e.key === 'ArrowDown' && !document.querySelector('.vp-panel, .vp-strip, .modal') && (wasHidden || document.querySelector('.vp-buttons [data-focused="true"]'))) {
-        e.preventDefault();
-        setStrip(true);
-        setTimeout(() => setFocus('STRIP-info'), 30);
-        return;
-      }
-      if (e.key === ' ' || e.key === 'MediaPlayPause' || e.keyCode === 10252) {
-        e.preventDefault();
-        (v.paused ? playNow() : pauseNow());
-      } else if (e.keyCode === 415) playNow();
-      else if (e.keyCode === 19) pauseNow();
-      else if (session.live) return; // fast-forward / rewind keys mean nothing on a live channel
-      else if (e.keyCode === 417) v.currentTime = Math.min(dur, v.currentTime + 30);
-      else if (e.keyCode === 412) v.currentTime = Math.max(0, v.currentTime - 30);
+      const act = decideKey(kind, env);
+      if (!act.consume) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (act.zap) return zap(act.zap);
+      if (act.closeMenus) closeMenus();
+      if (act.openStrip) keyApi.current.openStrip();
+      else if (act.focusPrimary) setFocus(session.live ? 'VP-play' : 'SCRUBBER');
+      if (act.step) keyApi.current.stepScrub(act.step);
+      if (act.skip && dur > 0) v.currentTime = Math.max(0, Math.min(dur, v.currentTime + act.skip));
+      else if (act.skip) v.currentTime = Math.max(0, v.currentTime + act.skip);
+      if (act.toggle === 'play') playNow();
+      else if (act.toggle === 'pause') pauseNow();
+      else if (act.toggle) (v.paused ? playNow() : pauseNow());
     };
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
     window.addEventListener('pointermove', showControls);
     return () => {
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('pointermove', showControls);
     };
-  }, [showControls, dur, session.live, zap]);
+  }, [showControls, dur, session.live, zap]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Back: menus first (More row, a panel, the tab strip), then a visible bar (while playing), then the player
   useBackHandler(() => {
     if (strip) {
       setStrip(false);
       setPanel(null);
+      showControls();
+      setTimeout(() => setFocus(session.live ? 'VP-play' : 'SCRUBBER'), 30);
+      return;
+    }
+    if (panel) {
+      const opener = panel;
+      setPanel(null);
+      showControls();
+      setTimeout(() => {
+        const k = document.querySelector(`.vp [data-testid="vp-${opener}"]`)?.getAttribute('data-fk');
+        setFocus(k && doesFocusableExist(k) ? k : session.live ? 'VP-play' : 'SCRUBBER');
+      }, 30);
+      return;
+    }
+    if (more) {
+      setMore(false);
+      showControls();
       setTimeout(() => setFocus('VP-play'), 30);
       return;
     }
-    if (panel) return setPanel(null);
+    if (rootEl.current?.classList.contains('show') && video.current && !video.current.paused && controls) {
+      clearTimeout(hideTimer.current);
+      setControls(false);
+      return;
+    }
     report('stop');
     onExit();
   }, !mini);
@@ -2230,6 +2250,27 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   // the bar spans the film, or (live) the window the relay can still rewind into
   const lo = session.live ? win?.a ?? 0 : 0;
   const span = session.live ? (win ? Math.max(1, win.b - win.a) : 0) : dur;
+  // remote: every quick press in a row steps further (10 s, 10, 20, 30, 60 …) and ONE seek lands when the presses stop
+  const stepScrub = (dir: 'left' | 'right') => {
+    const base = scrub ?? video.current?.currentTime ?? 0;
+    const wx = w as unknown as { __scrubN?: number };
+    const n = scrub === null ? 0 : (wx.__scrubN ?? 0);
+    wx.__scrubN = n + 1;
+    const step = n < 2 ? 10 : n < 4 ? 20 : n < 7 ? 30 : 60;
+    const next = Math.max(lo, Math.min(lo + span - 0.5, base + (dir === 'right' ? step : -step)));
+    setScrub(next);
+    clearTimeout(w.__scrubT as ReturnType<typeof setTimeout>);
+    w.__scrubT = setTimeout(() => {
+      seekTo(next);
+      setScrub(null);
+      wx.__scrubN = 0;
+    }, 600);
+  };
+  keyApi.current.stepScrub = stepScrub;
+  keyApi.current.openStrip = () => {
+    setStrip(true);
+    setTimeout(() => setFocus('STRIP-info'), 30);
+  };
   const frac = (x: number) => (span ? Math.max(0, Math.min(1, (x - lo) / span)) : 0);
   const pct = frac(scrubPos) * 100;
   const behindLive = session.live && win ? win.b - t : 0;
@@ -2342,7 +2383,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
 
   if (dockCtx) dockCtx.ctl.current = { toggle: () => (video.current?.paused ? playNow() : pauseNow()), seekBy: (d: number) => seekTo((video.current?.currentTime ?? 0) + d), pip: () => void togglePip() };   // the corner player's button goes through the same path as the real one
   return (
-    <div ref={rootEl} className={`vp${controls || !playing || panel || strip ? ' show' : ''}${strip ? ' strip-open' : ''}${session.live ? ' is-live' : ''}`} onClick={(e) => { const onUi = (e.target as HTMLElement).closest('button, a, input, .vp-panel, .vp-strip, .vp-buttons, .vp-more, .modal, .vp-skip-wrap, .vp-next, .vp-bottom'); if (onUi) return showControls(); /* a tap on the picture itself, like any media player: the controls (back, bar, menus) go away while it plays, and come back on the next tap */ closeMenus(); if (controls && playing) { clearTimeout(hideTimer.current); setControls(false); } else showControls(); }} data-testid="video-player">
+    <div ref={rootEl} data-boundary="" className={`vp${controls || !playing || panel || strip ? ' show' : ''}${strip ? ' strip-open' : ''}${session.live ? ' is-live' : ''}`} onClick={(e) => { const onUi = (e.target as HTMLElement).closest('button, a, input, .vp-panel, .vp-strip, .vp-buttons, .vp-more, .modal, .vp-skip-wrap, .vp-next, .vp-bottom'); if (onUi) return showControls(); /* a tap on the picture itself, like any media player: the controls (back, bar, menus) go away while it plays, and come back on the next tap */ closeMenus(); if (controls && playing) { clearTimeout(hideTimer.current); setControls(false); } else showControls(); }} data-testid="video-player">
       {useAvPlay ? (
         // Samsung AVPlay renders on the TV's video plane under the page; this element marks where (hole-punched)
         <object ref={avObject} type="application/avplayer" className="vp-video vp-avplay" data-testid="avplayer" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />
@@ -2526,20 +2567,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
             }}
             onArrow={(dir) => {
               if (dir === 'left' || dir === 'right') {
-                const base = scrub ?? video.current?.currentTime ?? 0;
-                // remote: every quick press in a row steps further (10 s, 10, 20, 30, 60 …) and ONE seek lands when the presses stop
-                const wx = w as unknown as { __scrubN?: number };
-                const n = scrub === null ? 0 : (wx.__scrubN ?? 0);
-                wx.__scrubN = n + 1;
-                const step = n < 2 ? 10 : n < 4 ? 20 : n < 7 ? 30 : 60;
-                const next = Math.max(lo, Math.min(lo + span - 0.5, base + (dir === 'right' ? step : -step)));
-                setScrub(next);
-                clearTimeout(w.__scrubT as ReturnType<typeof setTimeout>);
-                w.__scrubT = setTimeout(() => {
-                  seekTo(next);
-                  setScrub(null);
-                  wx.__scrubN = 0;
-                }, 600);
+                stepScrub(dir);
                 return false;
               }
               return true;
@@ -2648,7 +2676,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           <Focusable className="vp-btn" focusKey="VP-play" label={playing ? 'Pause' : 'Play'} onEnter={() => (video.current!.paused ? playNow() : pauseNow())} testId="vp-playpause">
             <Icon name={playing ? 'pause' : 'play'} size={24} />
           </Focusable>
-          {!useAvPlay && !tvBar && (
+          {!useAvPlay && (
             <VolumeControl
               testId="vp-volume"
               buttonTestId="vp-mute"
@@ -2683,19 +2711,6 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         </FocusSection>
         {more && (
           <FocusSection focusKey="VP-MORE" className="vp-buttons vp-more-row" row testId="vp-more-row">
-          {!useAvPlay && tvBar && (
-            <VolumeControl
-              testId="vp-volume"
-              buttonTestId="vp-mute"
-              buttonClass="vp-btn"
-              keys="upDown"
-              slider={volumeSliderAllowed()}
-              value={vol.v}
-              muted={vol.muted}
-              onToggleMute={() => changeVolume({ v: vol.muted && vol.v === 0 ? 50 : vol.v, muted: !vol.muted })}
-              onChange={(v) => changeVolume({ v, muted: v === 0 })}
-            />
-          )}
           {!session.live && startedAt.current > 5 && (
             <Focusable className="vp-btn" label="Start over from the beginning" onEnter={() => (seekTo(0), setMore(false))} testId="vp-startover" title="Start over">
               <Icon name="restart" size={24} />
