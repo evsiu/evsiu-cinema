@@ -11,6 +11,7 @@ import { Icon } from '../components/Icon';
 import { Spinner } from '../components/ui';
 import { VirtualGrid } from '../components/VirtualGrid';
 import { Focusable, FocusSection } from '../nav/spatial';
+import '../styles/search-more.css';
 
 export const PAGE_SIZE = 60;
 

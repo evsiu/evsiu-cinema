@@ -71,8 +71,9 @@ html:not(.layout-tv) .prepare-detail dt { font-size: max(14px, .82rem); }
 /* TV text floors: 22 / 28 px at 1080p, 15 / 19 at 720p (the --tv-lab / --tv-dat tokens, layout-floors.css) */
 html.layout-tv .prepare-ledger { max-width: 44rem; }
 html.layout-tv .prepare-ledger li { font-size: max(var(--tv-lab, 22px), 1em); padding: .3rem .7rem; }
+/* the per-row time is a data figure: 28 / 19 px floor */
 html.layout-tv .prepare-ledger .ledger-fig { font-size: max(var(--tv-dat, 28px), 1em); }
-html.layout-tv .prepare-ledger li .step-time { font-size: max(var(--tv-lab, 22px), 1em) !important; }
+html.layout-tv .prepare-ledger li .step-time { font-size: max(var(--tv-dat, 28px), 1em) !important; }
 html.layout-tv .prepare-ledger li .step-label { font-size: max(var(--tv-lab, 22px), 1em); }
 html.layout-tv .prepare-numbers, html.layout-tv .prepare-msg, html.layout-tv .prepare-source, html.layout-tv .prepare-stage, html.layout-tv .prepare-hint, html.layout-tv .prepare-body .small, html.layout-tv .prepare-ep { font-size: max(var(--tv-lab, 22px), 1em); }
 html.layout-tv .prepare-numbers .prepare-pct { font-size: max(var(--tv-dat, 28px), 1em); }

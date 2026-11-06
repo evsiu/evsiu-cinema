@@ -5,6 +5,7 @@ import { useApp } from '../app/context';
 import { Spinner, StateScene } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { FilterBar, NO_FILTERS, ResultsList, ThemeChips, toQuery, usePagedSearch, type Filters } from './SearchMore';
+import '../styles/search-more.css';
 
 export default function ThemePage() {
   const { id = '' } = useParams();
