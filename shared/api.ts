@@ -15,6 +15,7 @@ export const API = {
   title: (kind: string, id: string) => `/api/title/${kind}/${encodeURIComponent(id)}`,
   similar: (kind: string, id: string) => `/api/title/${kind}/${encodeURIComponent(id)}/similar`,
   person: (id: string) => `/api/person/${encodeURIComponent(id)}`,
+  personCollaborators: (id: string) => `/api/person/${encodeURIComponent(id)}/collaborators`,
   search: '/api/search',
   sports: '/api/sports',
   sportsScoreboard: '/api/sports/scoreboard',

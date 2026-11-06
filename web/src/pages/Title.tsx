@@ -14,6 +14,8 @@ import { isOut, outLabel } from '../../../shared/release';
 import { isUnreleased } from '../../../shared/release-gate';
 import { gateProps, UnreleasedNote, useGate } from '../components/UnreleasedNote';
 import { comingLine, money } from '../../../shared/facts';
+import { groupTitleCredits } from '../../../shared/people';
+import '../styles/people.css';
 import { useNavigate, useParams } from 'react-router-dom';
 import { isPlayable } from '../../../shared/availability';
 import { formatRuntime, playCta } from '../../../shared/resume';
@@ -577,7 +579,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
         )}
         {t.cast.length + t.crew.length > 0 && (
           <TitleSection title="Cast & Crew" id="cast">
-            <CastRow credits={[...t.cast, ...t.crew]} />
+            <CastRow cast={t.cast} crew={t.crew} kind={t.kind} />
           </TitleSection>
         )}
         <TitleSection title="You Might Also Like" id="more">
@@ -689,20 +691,33 @@ function Episodes({ t, season, setSeason }: { t: TitleDetail; season: number; se
   );
 }
 
-function CastRow({ credits }: { credits: Credit[] }) {
+/** Cast, Directed by, Written by, Music by ... one row each; a tap opens the person's page on the matching role chip (?role=directing) */
+function CastRow({ cast, crew, kind }: { cast: Credit[]; crew: Credit[]; kind: 'movie' | 'show' }) {
   const nav = useNavigate();
+  const groups = groupTitleCredits(cast, crew, kind);
+  let n = 0;
   return (
-    <FocusSection focusKey="CAST" className="row-track flat cast-track" row>
-      {credits.map((c, i) => (
-        <Focusable key={c.personId + c.role} as="div" focusKey={`CAST-${i}`} className="card person-card" onEnter={() => nav(`/person/${encodeURIComponent(c.personId)}`)} testId={`person-${c.personId}`} label={`${c.name}, ${c.role}`}>
-          <span className="person-photo">
-            <Art image={c.photo} alt={c.name} fb="person" />
-          </span>
-          <span className="card-title">{c.name}</span>
-          <span className="card-caption">{c.role}</span>
-        </Focusable>
+    <div className="cast-groups" data-testid="cast-groups">
+      {groups.map((g, gi) => (
+        <div key={g.key} className="cast-group" data-testid={`cast-group-${g.key}`}>
+          <h3 className="cast-group-h">{g.heading}</h3>
+          <FocusSection focusKey={gi === 0 ? 'CAST' : `CAST_${g.key}`} className="row-track flat cast-track" row>
+            {g.items.map((c) => {
+              const i = n++;
+              return (
+                <Focusable key={c.personId + c.role} as="div" focusKey={`CAST-${i}`} className="card person-card" onEnter={() => nav(`/person/${encodeURIComponent(c.personId)}${g.chip === 'acting' ? '' : `?role=${g.chip}`}`)} testId={`person-${c.personId}`} label={`${c.name}, ${c.role}`}>
+                  <span className="person-photo">
+                    <Art image={c.photo} alt={c.name} fb="person" />
+                  </span>
+                  <span className="card-title">{c.name}</span>
+                  <span className="card-caption">{c.role}</span>
+                </Focusable>
+              );
+            })}
+          </FocusSection>
+        </div>
       ))}
-    </FocusSection>
+    </div>
   );
 }
 
