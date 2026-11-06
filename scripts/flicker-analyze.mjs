@@ -5,7 +5,16 @@ import { readFileSync } from 'node:fs';
 
 for (const f of process.argv.slice(2)) {
   const { frames } = JSON.parse(readFileSync(f, 'utf8'));
-  const moving = frames.map((x, i) => ({ ...x, i })).filter((x) => x.diff > 0);
+  // the capture machine draws the page slowly (software GL), so consecutive CHANGED frames can be far apart in time: normalise each change to a
+  // 33 ms frame (rate = diff * 33 / ms since the previous changed frame), which is what a viewer at 30 fps would see
+  let lastT = frames[0]?.t ?? 0;
+  const moving = [];
+  frames.forEach((x, i) => {
+    if (x.diff > 0) {
+      moving.push({ ...x, i, diff: (x.diff * 33) / Math.max(33, x.t - lastT) });
+      lastT = x.t;
+    }
+  });
   const sorted = moving.map((x) => x.diff).sort((a, b) => a - b);
   const q = (p) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] ?? 0;
   const changes = frames.map((x, i) => (i && x.step !== frames[i - 1].step ? i : -1)).filter((i) => i > 0);

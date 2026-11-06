@@ -100,7 +100,6 @@ export function SwarmLoader({ size = 64, label = 'Loading', progress, art, faile
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const e0 = env();
     const lowAtMount = readProbe() === false;
     let r: SwarmRenderer | null = null;
     try {

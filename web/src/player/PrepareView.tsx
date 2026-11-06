@@ -5,7 +5,8 @@ import { fmtBytes, fmtElapsed, fmtEta, fmtSpeed, measure, type Measure } from '.
 import type { PrepareEvent, PrepareStep, TitleDetail } from '../../../shared/types';
 import { Icon } from '../components/Icon';
 import { Art, GlassLoader } from '../components/ui';
-import { prepareProgress, STAGES } from '../fx/swarm';
+import { STAGES, swarmProgressFrom } from '../fx/swarm';
+import { nextProgress, seedWeights, type PrepareKind, type ProgressState, type StageWeights } from '../../../shared/prepare-progress';
 import { artRaw, sizedUrl } from '../components/art';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { clearPrepareStart, prepareStartedAt } from '../data/store';
@@ -21,6 +22,22 @@ const STEPS: { step: PrepareStep; label: string; stage: string }[] = [
 ];
 
 /** loader size in css px for the viewport: the swarm is drawn at exactly this size x DPR device pixels (never scaled by CSS) */
+/** stage seconds for the progress model: this server's finished preparations when it has >= 3, else the built-in seed (GET /api/prepare/weights) */
+function useStageWeights(kind: PrepareKind): StageWeights {
+  const [w, setW] = useState<StageWeights>(() => seedWeights(kind));
+  useEffect(() => {
+    let live = true;
+    void fetch('/api/prepare/weights', { credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((b: Record<string, StageWeights> | null) => live && b?.[kind]?.sec && setW(b[kind]!))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [kind]);
+  return w;
+}
+
 function useLoaderSize(): number {
   const calc = () => {
     const w = window.innerWidth, h = window.innerHeight;
@@ -60,8 +77,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   const [cancelling, setCancelling] = useState(false);
   const loaderSize = useLoaderSize();
   // each time "that source didn't work" appears the swarm sheds droplets once (a retry is visible, nothing else changes)
-  const shedSeq = useRef(0);
-  const wasTry = useRef(false);
+  const modelState = useRef<ProgressState | undefined>(undefined);
   useInitialFocus('PREP-notify', []);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -118,13 +134,32 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   const notice = noRelease || failed || cancelling ? null : prepareNotice((live ?? last)?.stage);
   const kicker = cancelling ? 'Cancelling…' : failed ? 'Could not finish' : notOut ? 'Not released yet' : noRelease ? 'Not available right now' : notice === 'importing' ? 'Importing' : notice === 'try-another' ? 'That source didn’t work' : verdict.state === 'stuck' ? 'Waiting on your NAS' : verdict.state === 'slow' ? 'Taking longer than usual' : episodeLabel ? 'Getting your episode' : 'Getting it ready';
   // the swarm is the ONE progress indicator: real step (+ measured bytes while a source loads, + this step's time against what it usually takes)
-  const stepKey = steps[activeIdx]?.step ?? 'requested';
-  const stepElapsedSec = reachedAt.get(stepKey) !== undefined ? Math.max(0, (now - reachedAt.get(stepKey)!) / 1000) : undefined;
-  const progress = last?.step === 'ready' ? 1 : prepareProgress({ step: stepKey, measuredFraction: m.measured ? m.fraction : undefined, stepElapsedSec, typicalSec: typical });
-  if (notice === 'try-another' && !wasTry.current) shedSeq.current++;
-  wasTry.current = notice === 'try-another';
-  const stageName = cancelling ? 'Cancelling' : failed ? 'Could not finish' : notOut ? 'Not out yet' : noRelease ? 'No copy found' : last?.step === 'ready' ? 'Ready' : steps[activeIdx]!.stage;
-  const hint = cancelling || failed || noRelease ? null : verdict.state === 'stuck' ? 'Waiting on your NAS' : verdict.state === 'slow' ? 'Taking longer than usual' : null;
+  // the swarm is the ONE progress indicator, driven by the honest model (shared/prepare-progress.ts): monotonic, a retry is droplets (not a
+  // step back), a stall is a slower dimmer swarm, nothing known = an idle swarm. The model's fraction is mapped onto the swarm's four stage
+  // groups with the model's own stage weights, so the swarm's structure and the stage caption agree.
+  const kind = episodeLabel ? 'episode' : 'movie';
+  const weights = useStageWeights(kind);
+  const pe = live ?? last;
+  const model = nextProgress(modelState.current, { kind, now, event: pe, speedBps: m.speedBps }, weights);
+  modelState.current = model.state;
+  const view = model.view;
+  const progress = last?.step === 'ready' ? 1 : view.fraction === undefined || view.mode === 'unknown' ? null : swarmProgressFrom(view.fraction, weights.sec);
+  const stageGroup: Record<string, number> = { request: 0, adding: 0, searching: 1, chosen: 2, fetching: 2, importing: 3, library: 3, verifying: 3, ready: 4 };
+  const modelStage = view.stageId ? STAGES[stageGroup[view.stageId] ?? 0] : undefined;
+  const stageName = cancelling ? 'Cancelling' : failed ? 'Could not finish' : notOut ? 'Not out yet' : noRelease ? 'No copy found' : last?.step === 'ready' ? 'Ready' : view.retrying ? 'Trying another source' : modelStage ?? steps[activeIdx]!.stage;
+  const stalledNow = view.stalled || waiting || noRelease || cancelling;
+  const hint = cancelling || failed || noRelease ? null : view.stalled || verdict.state === 'stuck' ? 'Waiting on your NAS' : verdict.state === 'slow' || view.slow ? 'Taking longer than usual' : null;
+  // source line: only what the server sent; each part is shown only when present
+  const src = pe?.source;
+  const bits: string[] = [];
+  if (src?.indexer) bits.push(`from ${src.indexer}`);
+  if (src?.sizeBytes) bits.push(fmtBytes(src.sizeBytes));
+  if (src?.protocol) bits.push(src.protocol);
+  if (pe?.indexers) bits.push(`${pe.indexers} indexer${pe.indexers === 1 ? '' : 's'} searched`);
+  if (pe?.queue && pe.queue.ahead > 0) bits.push(`${pe.queue.ahead} ahead in the queue`);
+  if (pe?.items && pe.items.queued + pe.items.imported > 0) bits.push(`${pe.items.imported} of ${pe.items.queued + pe.items.imported} imported`);
+  if (view.retries > 0) bits.push(`${view.retries} ${view.retries === 1 ? 'retry' : 'retries'}`);
+  const sourceLine = bits.join(' · ');
   const art = artRaw(title.backdrop) ? sizedUrl(artRaw(title.backdrop)!, 96) : undefined;
   return (
     <div className="prepare" data-testid="prepare" data-step={last?.step ?? 'requested'} data-stage={last?.stage ?? ''} data-cancelling={cancelling ? '1' : '0'} data-failed={failed ? '1' : '0'} data-notice={notice ?? ''} data-verdict={notOut ? 'not-released' : noRelease ? 'no-release' : verdict.state} data-measured={m.measured ? '1' : '0'}>
@@ -135,8 +170,8 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
       </div>
       <div className="prepare-layout">
         {/* the one indicator: the swarm. Always mounted (never remounted between states), so every change is a glide */}
-        <div className="prepare-loader" data-testid="prepare-loader" data-progress={progress.toFixed(2)}>
-          <GlassLoader size={loaderSize / 1.25} label={`Preparing: ${stageName}`} progress={progress} art={art} failed={failed} ready={last?.step === 'ready'} stalled={waiting || noRelease || cancelling} shedSeq={shedSeq.current} taskKey={startKey} />
+        <div className="prepare-loader" data-testid="prepare-loader" data-progress={progress === null ? "" : progress.toFixed(2)}>
+          <GlassLoader size={loaderSize / 1.25} label={`Preparing: ${stageName}`} progress={progress} art={art} failed={failed} ready={last?.step === 'ready'} stalled={stalledNow} shedSeq={view.retries} taskKey={startKey} />
           <span className="prepare-stage" data-testid="prepare-stage" aria-live="polite">{stageName}</span>
           {hint && <span className="prepare-hint" data-testid="prepare-hint">{hint}</span>}
         </div>
@@ -185,6 +220,11 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
           <p className="prepare-msg" data-testid="prepare-msg" role="status" aria-live="polite">
             {cancelling ? 'Stopping and removing partial files. This takes a few seconds.' : last?.message ?? 'Getting started…'}
           </p>
+          {sourceLine && !cancelling && (
+            <p className="prepare-source muted" data-testid="prepare-source">
+              {sourceLine}
+            </p>
+          )}
           {notOut && (
             <p className="prepare-msg muted" data-testid="prepare-not-released">
               This isn’t out yet, so there is nothing to fetch. Nothing is wrong: it is kept on your list and fetched automatically once it can be found.

@@ -85,16 +85,16 @@ describe('swarm continuity (no flicker)', () => {
 
   it('a different task may start over, and it glides there (rate limited)', () => {
     const eng = new SwarmEngine();
-    for (let i = 0; i < 300; i++) eng.step(1 / FPS, { ...IDLE_INPUT, taskKey: 'a', progress: 0.9 });
-    let prev = 0.9;
+    let prev = 0;
+    for (let i = 0; i < 600; i++) prev = eng.step(1 / FPS, { ...IDLE_INPUT, taskKey: 'a', progress: 0.9 }).p;
     let worst = 0;
-    for (let i = 0; i < 200; i++) {
+    for (let i = 0; i < 400; i++) {
       const P = eng.step(1 / FPS, { ...IDLE_INPUT, taskKey: 'b', progress: 0.05 });
       worst = Math.max(worst, Math.abs(P.p - prev));
       prev = P.p;
     }
     expect(prev).toBeLessThan(0.2);
-    expect(worst).toBeLessThan((0.5 / FPS) * 1.02);
+    expect(worst).toBeLessThan((0.25 / FPS) * 1.02);
   });
 
   it('hand-off: an engine restored from a snapshot continues the same motion', () => {

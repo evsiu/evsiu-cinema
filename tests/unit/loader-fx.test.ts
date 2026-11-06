@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { analyseRgba, contrast, loaderPalette } from '../../web/src/fx/loaderPalette';
-import { IDLE_INPUT, STEP_PROGRESS, SwarmEngine, prepareProgress, stageOf, swarmDpr } from '../../web/src/fx/swarm';
+import { IDLE_INPUT, STEP_PROGRESS, SwarmEngine, prepareProgress, stageOf, swarmDpr, swarmProgressFrom } from '../../web/src/fx/swarm';
+import { seedWeights } from '../../shared/prepare-progress';
 import { tooSlowFor } from '../../web/src/fx/SwarmLoader';
 
 const solid = (r: number, g: number, b: number, n = 64) => Array.from({ length: n }, () => [r, g, b, 255]).flat();
@@ -67,6 +68,22 @@ describe('prepare progress (real steps only)', () => {
     expect(c).toBeGreaterThan(STEP_PROGRESS.searching!);
     expect(c).toBeLessThan(STEP_PROGRESS.found!);
     expect(prepareProgress({ step: 'ready' })).toBe(1);
+  });
+});
+
+describe('honest model -> swarm mapping', () => {
+  const sec = seedWeights('movie').sec;
+  it('is increasing, hits the swarm stage boundaries at the model stage boundaries, and ends at 1', () => {
+    let prev = -1;
+    for (let f = 0; f <= 1.0001; f += 0.01) {
+      const p = swarmProgressFrom(f, sec);
+      expect(p).toBeGreaterThanOrEqual(prev);
+      prev = p;
+    }
+    expect(swarmProgressFrom(0, sec)).toBe(0);
+    expect(swarmProgressFrom(1, sec)).toBeCloseTo(1, 6);
+    const total = Object.values(sec).reduce((a, b) => a + b, 0);
+    expect(swarmProgressFrom((sec.request + sec.adding) / total, sec)).toBeCloseTo(0.1, 6);
   });
 });
 

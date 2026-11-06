@@ -149,9 +149,9 @@ export class SwarmEngine {
     // progress: a target that only rises, eased, rate limited
     const want = inp.state === 'ready' ? 1 : inp.progress == null ? s.pTarget : clamp01(inp.progress);
     s.pTarget = allowDown ? want : Math.max(s.pTarget, want);
-    const tau = inp.state === 'ready' ? 0.3 : 0.9;
+    const tau = inp.state === 'ready' ? 0.3 : 1.2;
     let dp = (s.pTarget - s.p) * k1(tau);
-    dp = Math.max(-0.5 * dt, Math.min(0.5 * dt, dp));
+    dp = Math.max(-0.25 * dt, Math.min(0.25 * dt, dp));
     s.p += dp;
     s.known += ((inp.progress != null || inp.state === 'ready' ? 1 : 0) - s.known) * k1(0.8);
     // stage change -> a kick envelope for scenes that react
@@ -227,4 +227,21 @@ export function swarmDpr(o: { dpr: number; probe: boolean | null; tv: boolean; s
   if (o.low) return 1;
   const cap = o.tv && o.probe === true && o.screenPx >= 2500 ? 3 : 2;
   return Math.max(1, Math.min(cap, o.dpr || 1));
+}
+
+/**
+ * The honest pipeline model (shared/prepare-progress.ts) works in 8 work stages weighted by seconds; the swarm shows 4 stage groups
+ * (STAGE_AT). This maps the model's monotonic fraction onto the swarm so that the structure and the stage caption agree: the model's own
+ * boundaries (cumulative weights) land exactly on the swarm's stage boundaries. Piecewise linear and increasing, so it keeps the model's
+ * monotonic, never-backwards guarantee.
+ */
+export function swarmProgressFrom(fraction: number, sec: { request: number; adding: number; searching: number; chosen: number; fetching: number; importing: number; library: number; verifying: number }): number {
+  const total = sec.request + sec.adding + sec.searching + sec.chosen + sec.fetching + sec.importing + sec.library + sec.verifying || 1;
+  const b1 = (sec.request + sec.adding) / total;
+  const b2 = b1 + sec.searching / total;
+  const b3 = b2 + (sec.chosen + sec.fetching) / total;
+  const f = clamp01(fraction);
+  const edges = [0, b1, b2, b3, 1];
+  for (let g = 0; g < 4; g++) if (f <= edges[g + 1]! || g === 3) return STAGE_AT[g]! + (STAGE_AT[g + 1]! - STAGE_AT[g]!) * clamp01((f - edges[g]!) / Math.max(1e-6, edges[g + 1]! - edges[g]!));
+  return 1;
 }

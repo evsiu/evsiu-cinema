@@ -393,6 +393,7 @@ test('player: transport fades in/out (300 ms) and hides after 4 s; tab strip sli
   await expect(page.getByTestId('prepare')).toBeVisible({ timeout: 10_000 });
   await expect(page.locator('.prepare-loader canvas')).toHaveCount(1);
   await expect(page.locator('.prepare-bar, .prepare-steps')).toHaveCount(0);
+  await expect(page.locator('.meta-loader .ml-arc, .meta-loader .ml-track, .meta-loader .ml-rim, .meta-loader [class*="gl-"], .meta-loader svg')).toHaveCount(0);
   const step0 = await page.getByTestId('prepare').getAttribute('data-step');
   await expect.poll(() => page.getByTestId('prepare').getAttribute('data-step').catch(() => step0), { timeout: 20_000 }).not.toBe(step0);
 });
