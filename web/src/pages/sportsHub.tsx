@@ -36,17 +36,40 @@ const readableOn = (hex?: string) => {
   return (r! * 299 + g! * 587 + b! * 114) / 1000 > 150 ? '#14161b' : '#fff';
 };
 
-/** a team's mark: its logo, else a badge in the team colour with the abbreviation; an athlete gets the country flag */
+/** the smallest letter size the page allows (14 px; the TV layouts' own label floor, see layout-floors.css) */
+const letterFloor = (): number => {
+  if (typeof document === 'undefined' || !document.documentElement.classList.contains('layout-tv')) return 14;
+  return window.innerWidth <= 1500 ? 15 : 22;
+};
+/** how many letters fit a disc of `px` at the floor size (an average capital is ~0.7 em wide, and the disc keeps a margin): three in a big one, two in a middling one, one in a small one */
+export const lettersThatFit = (px: number, floor: number, want: number): number => {
+  const fs = Math.max(floor, px * 0.34);
+  return Math.max(1, Math.min(want, 3, Math.floor((px * 0.78) / (0.7 * fs))));
+};
+
+/** a team's mark: its logo, else a disc in the team colour with its letters; an athlete gets the country flag.
+ *  The disc is always exactly as big as the picture it stands in for (never a pill) and its letters are cut to what fits at the text floor. */
 export function Badge({ s, size = 40 }: { s: SportSide; size?: number }) {
   const [bad, setBad] = useState(false);
-  const img = (!bad && (imgUrl(s.logo) || imgUrl(s.flag))) || undefined;
+  const [px, setPx] = useState(size);
+  const ref = useRef<HTMLSpanElement>(null);
+  const url = imgUrl(s.logo) || imgUrl(s.flag);
+  useEffect(() => setBad(false), [url]);
+  const img = (!bad && url) || undefined;
+  // some pages resize their badges in CSS (phone, TV): the letters are fitted to the size that is on screen
+  useEffect(() => {
+    const w = ref.current?.offsetWidth;
+    if (w && Math.abs(w - px) > 0.5) setPx(w);
+  });
   if (img)
     return <img className={`tb${imgUrl(s.flag) && !imgUrl(s.logo) ? ' flag' : ''}`} src={img} width={size} height={size} alt="" loading="lazy" decoding="async" onError={() => setBad(true)} />;
-  const initials = (s.short || s.name).replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase();
+  const code = (s.short || s.name).replace(/[^A-Za-z0-9]/g, '').toUpperCase() || '?';
+  const floor = letterFloor();
+  const n = lettersThatFit(px, floor, code.length);
+  const fs = Math.max(floor, px * (n === 1 ? 0.46 : n === 2 ? 0.4 : 0.34));
   return (
-    // the letters follow the text floor (sports.css): the badge is a `size` circle that grows into a pill (min-width: max-content) when three letters need more room, never a smaller font
-    <span className="tb tb-fallback" aria-hidden="true" style={{ ['--bs' as string]: size, width: size, height: size, background: `#${s.color ?? '5a6270'}`, color: readableOn(s.color) }}>
-      {initials}
+    <span ref={ref} className="tb tb-fallback" aria-hidden="true" style={{ ['--bs' as string]: size, width: size, height: size, fontSize: fs, background: `#${s.color ?? '5a6270'}`, color: readableOn(s.color) }}>
+      {code.slice(0, n)}
     </span>
   );
 }

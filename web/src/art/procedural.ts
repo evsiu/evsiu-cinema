@@ -135,7 +135,8 @@ export function svgFor(ref: Extract<ImageRef, { kind: 'proc' }>, t: ArtTheme = t
     body += `<text x="200" y="240" font-family="${font}" font-weight="500" font-size="160" text-anchor="middle" fill="${ink}" fill-opacity="0.8">${esc(initial)}</text>`;
   } else if (ref.variant === 'logo') {
     body = `<text x="150" y="165" font-family="${font}" font-size="34" font-weight="500" text-anchor="middle" fill="${ink}">${esc(ref.label.slice(0, 14))}</text>`;
-  } else if (ref.variant === 'poster' || ref.variant === 'cover') {
+  } else if (ref.variant === 'poster') {
+    // 'cover' is the same gradient with no text: a card prints its title once, in its caption (cards.tsx), never again on the art
     const lines = wrapTitle(ref.label, 13);
     const fs = lines.some((l) => l.length > 10) ? 38 : 46;
     const y0 = H / 2 - ((lines.length - 1) * (fs + 8)) / 2;

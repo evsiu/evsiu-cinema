@@ -85,7 +85,6 @@ html .sx2 .chip.icon[data-testid="spoiler-toggle"], html .sx2 .chip.icon[data-te
 html .sx2 .chip.icon[data-testid="spoiler-toggle"] svg, html .sx2 .chip.icon[data-testid="customize-toggle"] svg { stroke: currentColor; opacity: 1; }
 
 /* ---- game hero on a phone: the fallback badge letters fit their 50px circle ---- */
-@media (max-width: 860px) { .sx2 .gm-teamlink .tb-fallback { font-size: 1.05rem !important; letter-spacing: 0; } }
 
 /* ---- event page bouts: a record never breaks across lines; on a phone the result drops under the fighters ---- */
 .sx2 .ev-bs small, .sx2 .ev-bs b { white-space: nowrap; }
@@ -131,8 +130,6 @@ html.layout-tv body .sx2 :is(.f1-name, .f1-slot > span) { font-size: max(1.4rem,
 @media (max-width: 380px) { html .f1p .f1-row { grid-template-columns: 1.6rem minmax(0, 1fr) 5.6rem 2.4rem; } .f1p .f1-row .f1-name { white-space: normal; } }
 
 /* ---- floors, round 2 (the audit now measures aria-hidden text, the hub's Leagues view, upcoming-game pages and the empty timeline) ---- */
-/* standings rows, ticker tiles and mini tables print the team's name or code right beside its badge, so a fallback badge there is a colour dot (no duplicate letters) */
-.sx2 :is(.st-team, .sx-t-row, .lg-mini-row, .gx-t, .bk-side, .gm-ls-team) .tb-fallback { font-size: 0 !important; padding: 0; min-width: 0; }
 @media (max-width: 760px) { .sx2 .st-team .tb-fallback { display: none; } }
 html:not(.layout-tv) body .sx2 :is(.tl-mark span, .sx-kicker, .sx-chip, .sx-t-head > b, .sx-t-head .sx-chip, .sx-meta, .ld-name, .ld-fav, .ld-live, .ld-short, .st-abbr, .sm-fb-q, .sm-fb-y, .sm-fb-res, .gm-clockline) { font-size: max(14px, .9rem); }
 html.layout-tv body .sx2 :is(.tl-mark span, .sx-kicker, .sx-chip, .sx-t-head > b, .sx-t-head .sx-chip, .sx-meta, .ld-name, .ld-fav, .ld-live, .gm-clockline, .sm-fb-q, .sm-fb-y, .sm-fb-res) { font-size: max(1.4rem, var(--tv-lab)); }

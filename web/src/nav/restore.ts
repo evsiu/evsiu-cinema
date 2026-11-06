@@ -30,6 +30,8 @@ interface Rec {
   snap?: PosSnapshot;
   /** the window scroll still waiting to be applied (kept in the snapshot meanwhile) */
   pendingY: number | null;
+  /** the page scroll last captured while the cursor was on page content (the top bar's own scroll-to-top must not become the position to restore) */
+  contentY?: number;
 }
 
 export interface RestoreDeps {
@@ -110,7 +112,11 @@ function capture(): PosSnapshot | null {
     if (l || t) rec.mem.set(id, [l, t]);
     else if (!run || run.rec !== rec || run.progress.scrollers.has(id) || !rec.mem.has(id)) rec.mem.delete(id); // not yet restored: keep what is waiting
   }
-  const y = run && run.rec === rec && rec.pendingY !== null ? rec.pendingY : Math.round(window.scrollY);
+  let y = run && run.rec === rec && rec.pendingY !== null ? rec.pendingY : Math.round(window.scrollY);
+  if (run && run.rec === rec) rec.contentY = undefined;
+  else if (deps && !isContentKey(deps.current())) {
+    if (rec.contentY !== undefined) y = rec.contentY;
+  } else rec.contentY = y;
   const scrollers: PosSnapshot['scrollers'] = {};
   for (const [id, v] of rec.mem) scrollers[id] = v;
   return { at: Date.now(), path: rec.path, y, scrollers, focus: rec.focus, ui: { ...rec.ui } };
@@ -247,15 +253,20 @@ export function commitRoute(locKey: string): boolean {
   const snap = rec.snap;
   run = { rec, t0: performance.now(), progress: { y: false, scrollers: new Set(), focus: false }, timer: 0, presses: input, focusKey: snap.focus, applied: null, appliedAt: 0, h: 0, hAt: performance.now() };
   if (snap.focus) deps.setRestoring(snap.focus);
+  document.documentElement.classList.add('restoring'); // no scroll anchoring meanwhile: lanes mounting above would drag the restored y with them
   step();
   return true;
 }
 
+let anchorTimer = 0;
 function endRun(clearBlock = true): void {
   if (!run) return;
   clearTimeout(run.timer);
   const r = run;
   run = null;
+  // keep anchoring off a while longer: lanes above the target keep mounting after the focus has landed
+  clearTimeout(anchorTimer);
+  anchorTimer = window.setTimeout(() => { if (!run) document.documentElement.classList.remove('restoring'); }, 2500);
   if (clearBlock && r.focusKey && deps) deps.setRestoring(null, r.applied);
 }
 
@@ -320,6 +331,12 @@ function step(): void {
   // done once the focus has actually landed (or after 400 ms): the page's own initial focus stands down until then
   const landing = r.applied !== null && deps.current() !== r.applied && performance.now() - r.appliedAt < 400;
   if (plan.done && !landing) {
+    // lanes above the target can still be growing / shrinking after the position was reached: hold the remembered y until the height has been quiet for 600 ms (max 4 s)
+    if (snap.y > 0 && r.progress.y && elapsed < 4000 && performance.now() - r.hAt < 600) {
+      if (Math.abs(window.scrollY - snap.y) > 1 && snap.y <= probe.maxY + 1) window.scrollTo(0, snap.y);
+      r.timer = window.setTimeout(step, 50);
+      return;
+    }
     r.rec.pendingY = null;
     if (plan.focusMissed) r.progress.focus = false;
     return endRun();
