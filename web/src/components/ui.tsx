@@ -81,7 +81,6 @@ export function GlassLoader({ size = 48, ...rest }: Omit<SwarmLoaderProps, 'size
 export function Spinner({ label = 'Loading', overlay = false }: { label?: string; /** batch 9: drawn over the page instead of in its flow, so the page that replaces it does not push anything (route-level Suspense) */ overlay?: boolean }) {
   return (
     <div className={overlay ? 'spinner spinner-overlay' : 'spinner'} role="status" aria-label={label}>
-      <span className="fx-sliver" aria-hidden="true" />
       <GlassLoader size={48} label={label} />
     </div>
   );

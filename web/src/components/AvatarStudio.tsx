@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AVATAR_STYLES, customAvatarId, loadAvatarStyle, renderAvatarSvg, type AvatarOptions, type LoadedStyle } from '../../../shared/avatars';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { Icon } from './Icon';
+import { GlassLoader } from './ui';
 
 const words = (k: string) => k.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
 const rnd = () => Math.random().toString(36).slice(2, 10);
@@ -71,7 +72,7 @@ export function AvatarStudio({ initialStyle, initialSeed, initialOptions, onSave
         <label className="studio-field">Seed
           <input value={seed} maxLength={40} onChange={(e) => setSeed(e.target.value.replace(/[^\p{L}\p{N} ._'-]/gu, ''))} data-testid="studio-seed" />
         </label>
-        {!loaded && <p className="muted">Loading…</p>}
+        {!loaded && <div role="status" aria-label="Loading"><GlassLoader size={32} label="Loading" /></div>}
         {has('backgroundColor') && (
           <Swatches label="Background" colors={palette('backgroundColor')} value={first('backgroundColor')} onChange={(c) => set('backgroundColor', c ? [c] : undefined)} />
         )}
