@@ -22,27 +22,28 @@ test('Up Next: tiles use the episode frame (landscape), Manage removes one title
   const shapes = await row.locator('.land-card img').evaluateAll((els) => els.filter((i) => (i as HTMLImageElement).complete && (i as HTMLImageElement).naturalWidth > 0).map((i) => (i as HTMLImageElement).naturalWidth >= (i as HTMLImageElement).naturalHeight));
   expect(shapes.every(Boolean)).toBe(true);
   await shot(page, 'upnext');
-  const before = await row.locator('.land-card').count();
+  // a row mounts only its first cards, so the first card's own test id is the thing to watch
+  const firstId = (await row.locator('.land-card').first().getAttribute('data-testid'))!;
   await page.getByTestId('manage-upnext').click();
   await expect(row.locator('.card-x').first()).toBeVisible();
   await shot(page, 'upnext-manage');
   await row.locator('.land-card').first().click();
-  await expect(row.locator('.land-card')).toHaveCount(before - 1);
+  await expect(row.locator(`[data-testid="${firstId}"]`)).toHaveCount(0);
   await expect(page.getByText(/Removed .* from Up Next/)).toBeVisible();
   await page.getByTestId('toast-action').click();
-  await expect(row.locator('.land-card')).toHaveCount(before);
+  await expect(row.locator(`[data-testid="${firstId}"]`)).toHaveCount(1);
 });
 
 test('Up Next: Clear all asks first, then empties the list and Undo restores it; the choice survives a reload', async ({ page }) => {
   await signIn(page);
   const row = page.getByTestId('row-upnext');
-  const before = await row.locator('.land-card').count();
+  const firstId = (await row.locator('.land-card').first().getAttribute('data-testid'))!;
   await page.getByTestId('manage-upnext').click();
   await page.getByTestId('manage-clear-upnext').click();
   await expect(page.getByTestId('clear-text-upnext')).toContainText('Nothing is deleted');
   await shot(page, 'upnext-confirm');
   await page.getByTestId('clear-keep-upnext').click();
-  await expect(row.locator('.land-card')).toHaveCount(before); // Keep changed nothing
+  await expect(row.locator(`[data-testid="${firstId}"]`)).toHaveCount(1); // Keep changed nothing
   await page.getByTestId('manage-clear-upnext').click();
   await page.getByTestId('clear-confirm-upnext').click();
   await expect(page.getByTestId('row-upnext')).toHaveCount(0);
@@ -55,14 +56,13 @@ test('Recently played: Manage removes one title, Clear all asks and empties the 
   await signIn(page);
   const row = page.getByTestId('row-recent');
   await expect(row).toBeVisible();
-  const before = await row.locator('.poster-card').count();
-  expect(before).toBeGreaterThan(1);
+  const firstId = (await row.locator('.poster-card').first().getAttribute('data-testid'))!;
   await shot(page, 'recent');
   await page.getByTestId('manage-recent').click();
   await row.locator('.poster-card').first().click();
-  await expect(row.locator('.poster-card')).toHaveCount(before - 1);
+  await expect(row.locator(`[data-testid="${firstId}"]`)).toHaveCount(0);
   await page.getByTestId('toast-action').click();
-  await expect(row.locator('.poster-card')).toHaveCount(before);
+  await expect(row.locator(`[data-testid="${firstId}"]`)).toHaveCount(1);
   await page.getByTestId('manage-clear-recent').click();
   await expect(page.getByTestId('clear-text-recent')).toContainText('Nothing is deleted');
   await page.getByTestId('clear-confirm-recent').click();

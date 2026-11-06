@@ -37,3 +37,7 @@ html.layout-tv .mg-h { font-size: max(var(--tv-lab), 1em) !important; }
   .mg-row { flex-wrap: wrap; }
   .mg-name { white-space: normal; }
 }
+.manage-modal .settings-list, .manage-modal .setting { width: 100%; box-sizing: border-box; }
+.manage-modal .setting { display: flex; justify-content: space-between; gap: 1rem; text-align: left; }
+.mg-act { margin-top: 0.6rem; }
+.modal .muted + .modal-actions, .modal .muted + .mg-plan { margin-top: 0.9rem; }
