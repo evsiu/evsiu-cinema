@@ -4,15 +4,14 @@
 :root { --lk-ring: rgba(142, 193, 255, 0.55); --lk-glow: 0 0 0 1px rgba(142, 193, 255, 0.28), 0 14px 38px -8px rgba(110, 160, 235, 0.45); }
 
 /* plates (G1 / G2 / settings rows / sports tables): frosted by default */
-body .sx-g2, body .sx2 .sx-g2, body .sx2 .ev-table, body .sx2 .ev-bout, body .sx2 .lg-mini, body .sx2 .lg-side .lg-mini, body .sx2 .ck-card, body .sx2 .oly-hero, body .sx2 .oly-medal-table,
-body .sx2 .gp-panel, body .sx2 .f1h-card, body .sx2 .tm-nextcard, body .sx2 .pp-tile, body .sx2 .ev-split .ev-pod-c, .setting, .setr, .sx2 .sg-card.g4 {
+body .sx-g2, .setting, .setr {
   background: linear-gradient(160deg, rgba(60, 72, 96, 0.5), rgba(18, 24, 34, 0.78) 62%), rgba(14, 18, 26, 0.7);
   border: 0;
   box-shadow: inset 0 1px 0 rgba(170, 200, 255, 0.14), inset 0 0 22px -12px rgba(170, 200, 255, 0.2), 0 14px 34px rgba(0, 0, 0, 0.4);
 }
 .setting-val, .setting .setting-val { box-shadow: none; }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  html:not(.layout-tv):not(.glass-lite):not([data-lite]) :is(.sx-g2, .ev-table, .ev-bout, .lg-mini, .ck-card, .oly-hero, .oly-medal-table, .gp-panel, .f1h-card, .tm-nextcard, .pp-tile, .setting, .sg-card.g4) {
+  html:not(.layout-tv):not(.glass-lite):not([data-lite]) :is(.sx-g2, .setting) {
     background: linear-gradient(160deg, rgba(120, 150, 200, 0.2), rgba(18, 24, 34, 0.34) 62%);
     -webkit-backdrop-filter: blur(16px) saturate(170%);
     backdrop-filter: blur(16px) saturate(170%);
@@ -21,8 +20,7 @@ body .sx2 .gp-panel, body .sx2 .f1h-card, body .sx2 .tm-nextcard, body .sx2 .pp-
 
 /* focus: lift + glow + a tinted ring, never white */
 html.kbd .is-focused, [data-focused="true"] { outline-color: var(--lk-ring); }
-html.kbd .btn-capsule.is-focused, html.kbd .btn-circle.is-focused, html.kbd .btn-pill.is-focused, html.kbd .chip.is-focused, html.kbd .icon-btn.is-focused, html.kbd .avatar-btn.is-focused,
-body .sx2 .ev-bout[data-focused="true"], body .sx2 .sg-card[data-focused="true"], body .sx2 .lg-mini-row[data-focused="true"], body .sx2 .ev-tr[data-focused="true"] {
+html.kbd .btn-capsule.is-focused, html.kbd .btn-circle.is-focused, html.kbd .btn-pill.is-focused, html.kbd .chip.is-focused, html.kbd .icon-btn.is-focused, html.kbd .avatar-btn.is-focused {
   outline: 2px solid var(--lk-ring); outline-offset: 2px; box-shadow: var(--lk-glow);
 }
 html.kbd .poster-card.is-focused .card-art, html.kbd .land-card.is-focused .card-art, html.kbd .top10-card.is-focused .card-art { outline: 2px solid var(--lk-ring); outline-offset: 2px; box-shadow: var(--lk-glow); }
@@ -44,8 +42,6 @@ html.layout-tv body .hero .hero-title { font-size: 6.6rem; }
 body .badge, body .title-meta .badge, :root[data-theme='day'] body .badge { box-shadow: none; background: rgba(150, 180, 230, 0.16); border-radius: 6px; }
 :root[data-theme='day'] body .badge { background: rgba(60, 80, 120, 0.12); }
 
-/* podium / result figures: thin, not bold */
-body .sx2 .ev-pod-c em, body .sx2 .ev-pod-c.p1 em { font-style: normal; font-weight: 300; font-family: var(--font-display); }
 /* focused settings row: a lifted tinted glass plate, not a solid white slab */
 html.kbd .setting.is-focused, html.kbd .setting:focus-visible, .setting[data-focused="true"] { background: linear-gradient(160deg, rgba(150, 185, 245, 0.34), rgba(70, 100, 170, 0.3)); color: var(--ink); transform: scale(1.015); box-shadow: var(--lk-glow); }
 html.kbd .setting.is-focused small, html.kbd .setting.is-focused .setting-val { color: var(--ink); }

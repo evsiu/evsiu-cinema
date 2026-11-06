@@ -28,6 +28,8 @@ import '../styles/sports-fit.css';
 import '../styles/sports-b5.css';
 import { usePageState, usePageStateOf } from '../nav/restore';
 import LiveDock from '../components/LiveDock';
+import '../styles/sports-studio-events.css';
+import '../styles/look-glass-sports.css';
 
 // four tabs at most (the TV rule): Scores carries what used to be the Overview (featured game, today, standings, Watch)
 type Tab = 'scores' | 'standings' | 'leaders' | 'news';

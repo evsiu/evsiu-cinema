@@ -23,6 +23,8 @@ import '../styles/sports-fit.css';
 import '../styles/sports-b5.css';
 import '../styles/sports-b17.css';
 import LiveDock from '../components/LiveDock';
+import '../styles/sports-studio-events.css';
+import '../styles/look-glass-sports.css';
 
 /** "KO/TKO (Elbows) · R3 1:28" for a finished bout, from the core status; "" when the feed gave no method */
 const resultLine = (b: MmaBoutState | undefined): string => {

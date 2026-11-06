@@ -23,6 +23,8 @@ import type { LiveChannel, RecordingsData } from '../../../shared/types';
 import { usePageState } from '../nav/restore';
 import LiveDock from '../components/LiveDock';
 import { SegGoo } from '../fx/Libs';
+import '../styles/sports-studio-events.css';
+import '../styles/look-glass-sports.css';
 
 export function GenrePage() {
   const { id } = useParams();

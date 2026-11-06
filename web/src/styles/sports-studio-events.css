@@ -20,7 +20,7 @@ body .sx2.ev.ev-tennis::before { background: radial-gradient(1100px 520px at 50%
 body .sx2.ev.ev-mma::before { background: radial-gradient(900px 560px at 22% 6%, rgba(216, 52, 74, 0.42), transparent 70%), radial-gradient(900px 560px at 78% 6%, rgba(59, 111, 224, 0.42), transparent 70%); }
 body .sx2.ev .lm-title h1 { font-size: 5.4rem; line-height: 0.95; }
 html.layout-tv body .sx2.ev .lm-title h1 { font-size: 5.6rem; }
-body .sx2.ev .lm-title .lg-kicker { font-size: max(14px, 1.2rem); }
+body .sx2.ev .lm-title .lg-kicker { font-size: max(var(--tv-lab, 14px), 1.2rem); } /* TV label floor via the token (22 / 15 px) */
 
 /* ---------- golf + F1: the table is the left plate, the podium becomes the right column (leader cutout, then the next two) ---------- */
 body .sx2.ev .ev-split > .ev-pod { grid-template-columns: minmax(0, 1fr); gap: 0.8rem; align-items: stretch; }
@@ -129,7 +129,7 @@ body .sx2 .ck-state { letter-spacing: 0.08em; }
 body .sx2 .ck-state.live { background: linear-gradient(180deg, #ff7377, #e0393e); color: #fff; padding: 0.15rem 0.8rem; border-radius: 999px; }
 body .sx2 .ck-state.live .sg-dot { background: #fff; }
 body .sx2 .ck-tn { display: inline-flex; align-items: center; gap: 0.8rem; min-width: 0; }
-body .sx2 .ck-crest { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 2.8rem; height: 2.8rem; border-radius: 50%; font-style: normal; font-family: var(--font-display); font-weight: 300; font-size: 1.2rem; color: #fff; background: linear-gradient(160deg, var(--la, #0c3b2e), var(--lb, #e8c547)); border: 1px solid rgba(255, 255, 255, 0.3); }
+body .sx2 .ck-crest { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 2.8rem; height: 2.8rem; border-radius: 50%; font-style: normal; font-family: var(--font-display); font-weight: 300; font-size: max(var(--tv-lab, 0px), 1.2rem); color: #fff; background: linear-gradient(160deg, var(--la, #0c3b2e), var(--lb, #e8c547)); border: 1px solid rgba(255, 255, 255, 0.3); }
 body .sx2 .ck-live-inn b.ck-live-score, body .sx2 .ck-inn b { font-family: var(--font-display) !important; font-weight: 300 !important; font-size: 3rem; line-height: 1; letter-spacing: 0.02em; }
 body .sx2 .ck-live-note { color: #fff; }
 body .sx2 .ck-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 1.6rem; align-items: start; }
@@ -159,3 +159,5 @@ body .sx2.f1p .f1-sess li.race { background: rgba(255, 90, 95, 0.16); }
 
 body .sx2 .ck-meta { align-items: center; }
 body .sx2.f1p .f1h-title p { margin-top: 0.7rem; }
+
+@media (max-width: 760px) { body .sx2 .ck-live-inn b.ck-live-score, body .sx2 .ck-inn b { font-size: 1.8rem; } body .sx2 .ck-live-inn { grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; } } /* a 3rem score ran into the team name at 390px */

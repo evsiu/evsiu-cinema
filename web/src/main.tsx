@@ -53,7 +53,6 @@ import './styles/studio.css';
 import './styles/sports-studio.css';
 import './styles/sports-studio-league.css';
 import './styles/sports-studio-pages.css';
-import './styles/sports-studio-events.css';
 import './styles/look-glass.css';
 import './styles/manage.css';
 import './styles/appletv.css';

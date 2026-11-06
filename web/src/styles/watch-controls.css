@@ -55,7 +55,7 @@
 /* TV: label text is the --tv-lab floor, figures the --tv-dat floor; larger hit areas */
 html.layout-tv .wc-badge, html.layout-tv .wc-alert, html.layout-tv .wc-bar, html.layout-tv .wc-ctl .wc-audio { font-size: var(--tv-lab, 22px); }
 html.layout-tv .wc-badge[data-state="on"] span { font-size: var(--tv-dat, 28px); }
-html.layout-tv .wc-live { font-size: var(--tv-lab, 22px); }
+html.layout-tv .wc-live { font-size: var(--tv-dat, 28px); }
 html.layout-tv .wc-bar { padding: 10px 16px; gap: 8px; }
 html.layout-tv .wc-ctl .btn-circle, html.layout-tv .wc-ctl .wc-btn { min-width: 56px; min-height: 56px; }
 html.layout-tv .wc-badge { min-height: 52px; }
@@ -65,3 +65,5 @@ html.layout-tv .wc-badge { -webkit-backdrop-filter: none; backdrop-filter: none;
 html.layout-tv .wc-badge.wc-tap { background: rgba(255, 255, 255, .94); }
 html.layout-tv .wc-badge.wc-silent { background: rgba(120, 30, 30, .9); }
 @media (prefers-reduced-motion: reduce) { .wc-bar { transition: none; } .wc-badge.wc-tap { animation: none; } }
+/* a touch target is 44px: the scrub bar keeps its thin track but takes a taller hit area on phones and touch screens */
+@media (max-width: 760px), (pointer: coarse) { .wc-scrub { height: 44px; } }

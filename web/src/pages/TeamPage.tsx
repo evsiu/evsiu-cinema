@@ -25,6 +25,8 @@ import { usePageState, usePageStateOf } from '../nav/restore';
 import '../styles/sports-fit.css';
 import '../styles/sports-b5.css';
 import LiveDock from '../components/LiveDock';
+import '../styles/sports-studio-events.css';
+import '../styles/look-glass-sports.css';
 
 type Mine = (g: SportGame) => SportSide | undefined;
 type Tab = 'overview' | 'schedule' | 'roster' | 'depth' | 'injuries' | 'stats' | 'news';

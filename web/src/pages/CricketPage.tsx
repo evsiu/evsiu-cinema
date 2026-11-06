@@ -17,6 +17,8 @@ import '../styles/sports-v2.css';
 import '../styles/sports-fit.css';
 import '../styles/sports-b5.css';
 import '../styles/sports-b17.css';
+import '../styles/sports-studio-events.css';
+import '../styles/look-glass-sports.css';
 
 const dayLabel = (iso: string): string => {
   const d = new Date(`${iso}T12:00:00`);
