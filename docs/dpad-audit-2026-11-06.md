@@ -100,7 +100,7 @@ Settings 69/69, Profiles 6/6, My List 14/14, Downloads 11/11.
 | S2 | **Back at Home does nothing** in the web code (by design: "only at Home prompt exit or no-op"). The Android shell quits on a quick double Back on a top-level page, but that is native code I could not run. | Needs the real shell. | Verify with the checklist, step 1. |
 | S2 | Pointer-only: the 43 flagged are (a) the row title "X, see all" links (now also reachable through the trailing See-all card), (b) plain text inputs (Search box, invite code, profile name, TMDB key): on a TV these are reached through the OSK / the system keyboard, (c) credit links in About (TMDB, Open-Meteo), (d) a few inline text buttons ("Part of the ... collection" on the Title page, a note link, "Clear search", poster-title buttons in Shows / Movies hubs). | None blocks a remote user; (b) and (c) are real but low value. | Make (d) focusable if anyone uses them. |
 | S3 | 22 pages have one auto-keyed (`sn:`) focusable: position restore after Back falls back to the nearest key instead of the exact chip. Mostly sports chips, Olympics `sn:32`, Live chips. | Many files owned by the sports agents; restore works for tiles (keyed). | Give each chip a `focusKey` when those files are next touched. |
-| S3 | 18 literal `#fff` / `white` outlines in sports CSS (focus / selected states). | CSS is being restyled by others. | Replace by `var(--focus)`. |
+| S3 | 18 literal `#fff` / `white` outlines in sports CSS (focus / selected states) that do not go through `var(--focus)`. | CSS is being restyled by others. | Replace by `var(--focus)`. |
 | S3 | Empty-state buttons sit at x = 0 / -1 (left edge), inside the 48 px safe margin. Only the "unknown league" and "downloads unsupported" corner cases. | Cosmetic. | Give `.state-actions` the page gutter. |
 | S3 | Shows: Up from a lazy rail took 810-1205 ms in two presses (builds the previous placeholder row). | Under load (17); p95 on Home 69 ms. | Re-measure on the device. |
 | info | `/browse` hung the first crawl for 7 min once (page.evaluate timed out) and passed in 16 s on the next three runs. Not reproduced; most likely machine load. | | Re-run if it reappears. |
@@ -108,7 +108,7 @@ Settings 69/69, Profiles 6/6, My List 14/14, Downloads 11/11.
 
 ## 6. TV-safety review
 
-* **Focus ring**: tinted glass now; sports CSS has 18 white outlines left (see 5). No hover-only controls found other than the pointer-only list above.
+* **Focus ring**: tinted glass now; `--focus` was never defined, so every sports/studio `var(--focus, #fff)` ring drew white: it is now tinted; 18 literal white outlines remain (see 5). No hover-only controls found other than the pointer-only list above.
 * **Text floors** (22/28 px at 1080p, 15/19 px at 720p): not changed here; the existing `b5-app-layout -g 'tv1080|tv720'` spec asserts them and is a gate below.
 * **Safe zone** (96 px design, crawler checks 48 px side / 32 px bottom as the hard floor): all routes clean except the two corner cases.
 * **Cursor / air mouse**: `html.kbd` set by keys, cleared by a real pointer move; the cursor.* specs are a gate below.
@@ -143,4 +143,18 @@ JSON per route: `test-results/dpad-crawl/<group>--<route>.json`. Env: `DPAD_MAX`
 
 `nav/keys.ts` (new, pure), `nav/toastKey.ts` (new), `nav/dpad.ts` +`pickFirst`, `nav/spatial.tsx` (enter keymap, repeat-Select swallow, `recoverFocus`,
 `hScroller`, tab-bar scroll-to-0, `__evsiuNav.recoverFocus/hasOwnArrow`), `nav/holdKeys.ts` (stands aside for toast Menu), `App.tsx` (Back ignores repeat,
-`/service` `/brand` use `nav(-1)`, recovery net), `components/ui.tsx` (toast key), `components/cards.tsx` (See-all stop). Gates: see section 10.
+`/service` `/brand` use `nav(-1)`, recovery net), `components/ui.tsx` (toast key), `components/cards.tsx` (See-all stop). 
+
+## 10. Gates (run on the final build, machine load 5-10)
+
+| Gate | Result |
+|---|---|
+| `npm run typecheck` (web, server, tests) | clean |
+| `npm run lint:compat` | clean |
+| `npx vitest run` | 279 files, 3826 tests pass (includes b9-budget) |
+| `e2e/dpad-keys.spec.ts` | 23 / 23 |
+| crawler, 42 routes | 0 hard defects (see 4c); `/browse` timed out once under load, passes in 16 s |
+| `e2e/cursor.spec.ts` | 2 pass, **1 fails**: "cursor on the TV layout (full glass): focused play button" expects >= 3 box-shadow layers on `vp-playpause`. Player glass CSS, which this branch does not touch (my only style change is the `--focus` token): not caused here, not fixed here. |
+| `e2e/r28-player.spec.ts` | 6 / 6 |
+| `e2e/b5-app-layout.spec.ts -g tv1080` | **fails**: Home `.bt-title` "Native American Herita..." clipped (53 > 49 px). The seasonal-tile text, other agent's area. |
+| same, `-g tv720` | passes |
