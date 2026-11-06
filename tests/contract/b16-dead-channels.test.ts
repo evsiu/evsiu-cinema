@@ -76,7 +76,7 @@ describe('dead channels (real BFF)', () => {
     expect((await desert())!.dead).toBeFalsy();
   });
 
-  it('a play that answers 5xx once is retried once; two plays that fail twice each mark the channel dead', async () => {
+  it('a play that answers 5xx once is retried once; a play that fails its retry marks the channel DOWN at once (503 "unavailable right now"), and a press while it is down answers at once', async () => {
     const real = (catalog as unknown as { playOnce: (...a: unknown[]) => Promise<unknown> }).playOnce;
     let calls = 0;
     let failFirst = 1;
@@ -97,16 +97,59 @@ describe('dead channels (real BFF)', () => {
       failFirst = 99;
       calls = 0;
       const bad = await app.inject({ method: 'POST', url: `/api/play/jf-${CHANNEL_IDS.desert3}`, headers: H(), payload: {} });
-      expect(bad.statusCode).toBe(500);
-      expect(calls).toBe(2);
-      expect(catalog.channelHealth.isDead('Desert 3')).toBe(false); // one failed play = one strike
-      const bad2 = await app.inject({ method: 'POST', url: `/api/play/jf-${CHANNEL_IDS.desert3}`, headers: H(), payload: {} });
-      expect(bad2.statusCode).toBe(500);
-      expect(catalog.channelHealth.isDead('Desert 3')).toBe(true);
+      expect(bad.statusCode).toBe(503);
+      expect(bad.json()).toMatchObject({ code: 'channel_unavailable', error: expect.stringMatching(/unavailable right now/) });
+      expect(calls).toBe(2); // tried, retried once, then stopped
+      expect(catalog.channelHealth.isDown('Desert 3')).toBe(true); // a retried failure is not a strike: it is down for a short while
       expect((await desert())!.dead).toBe(true);
+      // while it is down a press does not even try (no spinner): the same clear answer, no play attempt
+      calls = 0;
+      const again = await app.inject({ method: 'POST', url: `/api/play/jf-${CHANNEL_IDS.desert3}`, headers: H(), payload: {} });
+      expect(again.statusCode).toBe(503);
+      expect(again.json()).toMatchObject({ code: 'channel_unavailable' });
+      expect(calls).toBe(0);
+      // other channels are untouched
+      expect((await guide()).filter((c) => c.dead).map((c) => c.name)).toEqual(['Desert 3']);
     } finally {
       (catalog as unknown as { playOnce: unknown }).playOnce = real;
       catalog.channelHealth.ok('Desert 3');
     }
+    expect((await desert())!.dead).toBeFalsy();
+  });
+
+  it('the first segment 404 twice (retried once): the channel is down, the player gets 503 channel_unavailable (not an endless 404 retry), and a segment that arrives clears it', async () => {
+    origin.set('seg404', { mode: 'seg404', ladder: [1_500_000] });
+    origin.set('okch', { mode: 'ok', ladder: [1_500_000] });
+    const tune = async (name: string) => {
+      const urls = [`http://${name}.origin.test/master.m3u8`];
+      catalog.liveDirect = () => urls[0];
+      catalog.liveAlts = () => [];
+      catalog.liveAvc = async () => urls[0];
+      const play = await app.inject({ method: 'POST', url: `/api/play/jf-${CHANNEL_IDS.desert3}`, headers: H(), payload: {} });
+      expect(play.statusCode).toBe(200);
+      return play.json().url as string;
+    };
+    const links = (t: string) => t.split('\n').filter((l) => l && !l.startsWith('#'));
+    // a healthy feed first: the first segment arrives and the channel stays clean
+    const okUrl = await tune('okch');
+    const okMaster = await app.inject({ method: 'GET', url: okUrl, headers: H() });
+    expect(okMaster.statusCode).toBe(200);
+    const okVar = await app.inject({ method: 'GET', url: links(okMaster.body)[0]! });
+    const okSeg = await app.inject({ method: 'GET', url: links(okVar.body)[0]! });
+    expect(okSeg.statusCode).toBe(200);
+    expect(catalog.channelHealth.isDead('Desert 3')).toBe(false);
+    // a feed whose playlists answer and whose segments are gone
+    const url = await tune('seg404');
+    const master = await app.inject({ method: 'GET', url, headers: H() });
+    const variant = await app.inject({ method: 'GET', url: links(master.body)[0]! });
+    const segs = links(variant.body);
+    // (the relay may have the newest segments in memory from its start-up read; an older one goes to the origin)
+    const res = [];
+    for (const l of segs) { const r = await app.inject({ method: 'GET', url: l }); res.push(r.statusCode); if (r.statusCode === 503) { expect(r.json()).toMatchObject({ code: 'channel_unavailable' }); break; } }
+    expect(res).toContain(503);
+    expect(catalog.channelHealth.isDown('Desert 3')).toBe(true);
+    expect((await desert())!.dead).toBe(true);
+    catalog.channelHealth.ok('Desert 3');
+    expect((await desert())!.dead).toBeFalsy();
   });
 });

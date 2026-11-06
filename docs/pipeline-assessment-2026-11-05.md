@@ -276,3 +276,14 @@ const { state, view } = nextProgress(prevState, { kind, now: Date.now(), event, 
 * `tests/unit/prepare-payload.test.ts` (11): detail from the arr (no URL/guid/key leaks), tracker `stageId`/`idleMs`, AltMount queue (position, cache, delete only listed ids, dead AltMount)
 * `tests/contract/b14-cancel.test.ts` (13, 4 new): removeFromClient query, client clean-up for film / episode / show, AltMount absent
 * `tests/contract/c8-arr.test.ts`: payload through `/api/status`, `/api/prepare/weights`
+
+---
+
+## Update 2026-11-06 (branch `zk-backlog`, see `docs/backlog-zk-2026-11-06.md`)
+
+* Gap 7 (Ready probe silent for up to 8 s): done. The status now says `verifying` / "Checking it plays" (progress 0.97, never Ready) while the probe runs in the background.
+* Gap 8 (transient failures): done for *read errors* of Radarr / Sonarr / AltMount (last good state held, `degraded` + `stale`, backoff, bounded window, then a failure with a reason). A real `failed` from the arr-truth path is unchanged.
+* Gap 9 (long-poll signature): done, `statusSig()` in `shared/prepare-stage.ts` (sub as whole percent, queue, stage id, retries, degraded), used by server and client.
+* Seerr withdrawal on a season cancel: built behind `SEERR_WITHDRAW_ON_CANCEL` (off); rule decision open.
+* Gap 6 (first episode waits behind the rest): built behind `PRIORITISE_FIRST_EPISODE` (off); decide after reading `queue.ahead` on the NAS.
+* Plan item 1 (re-derive the seed weights): `scripts/derive-prepare-weights.ts` ready; needs the NAS export.

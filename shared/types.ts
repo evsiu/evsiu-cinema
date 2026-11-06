@@ -903,6 +903,24 @@ export interface PrepareEvent {
   items?: { queued: number; imported: number; failed: number };
   /** ms since anything visible last changed (stage, sub-progress, retries, queue position) by the server's clock: survives a re-opened screen */
   idleMs?: number;
+  /**
+   * Radarr / Sonarr (or AltMount's queue) did not answer on the last poll(s): everything else in this event is the LAST GOOD state held (never reset,
+   * never a failure by itself). `failsInSec` = how long until the server gives up and says so (arr only). Cleared by the next good read.
+   */
+  degraded?: PrepareDegraded;
+  /** the event is the last good state held while `degraded` (convenience: a client that ignores `degraded` can still grey the numbers) */
+  stale?: boolean;
+}
+
+export interface PrepareDegraded {
+  /** which service is not answering */
+  source: 'arr' | 'altmount';
+  /** ms epoch of the first failed read of this run of failures */
+  since: number;
+  /** a short plain-language reason ("Sonarr answered 503", "timed out") */
+  reason: string;
+  /** seconds until a held state turns into a failure with a reason (arr only; absent for the AltMount queue, which is a bonus signal) */
+  failsInSec?: number;
 }
 
 /** the pipeline's stages in order (shared/prepare-progress.ts holds their weights) */
@@ -924,7 +942,9 @@ export interface PrepareSource {
 /** the honest state of a request inside Radarr/Sonarr (queue + history + search command + health) */
 export type PrepareStage =
   | 'searching' | 'grabbed' | 'queued' | 'delayed' | 'downloading' | 'importing' | 'import-blocked'
-  | 'failed-download' | 'no-releases' | 'no-release' | 'not-released' | 'indexers-down' | 'downloader-down';
+  | 'failed-download' | 'no-releases' | 'no-release' | 'not-released' | 'indexers-down' | 'downloader-down'
+  /** the file is in the library and the Ready probe is checking it plays (never a Ready, never a 100 %) */
+  | 'verifying';
 
 /** one title's own choices (Round 16); anything missing follows the profile's Settings */
 export interface TitlePrefs {

@@ -45,9 +45,17 @@ const n = (v: unknown): number | undefined => {
   return Number.isFinite(x) ? x : undefined;
 };
 
+/** how long the last good queue is still used after AltMount stops answering (position and percentage are a bonus: a minute-old one is better than none) */
+export const ALT_STALE_MS = 60_000;
+const ALT_BACKOFF_MS = [1500, 3000, 6000, 12_000];
+
 export class AltMountQueue {
   private cache?: { at: number; slots: AltQueueSlot[] };
-  readonly counters = { reads: 0, errors: 0, removed: 0 };
+  /** the last good read, kept through failures */
+  private good?: { at: number; slots: AltQueueSlot[] };
+  /** a run of failed reads: when it began, how many, and when to ask again */
+  private run?: { since: number; fails: number; nextTryAt: number; reason: string };
+  readonly counters = { reads: 0, errors: 0, removed: 0, staleServed: 0 };
   constructor(readonly cfg: AltQueueConfig, private readonly fetchImpl: typeof fetch = fetch, private readonly now: () => number = Date.now, private readonly ttlMs = 1500) {}
 
   static fromEnv(env: NodeJS.ProcessEnv = process.env, fetchImpl: typeof fetch = fetch): AltMountQueue | undefined {
@@ -65,10 +73,21 @@ export class AltMountQueue {
     return r.json();
   }
 
-  /** the queue (cached 1.5 s so a poll every 2 s is one read); [] when AltMount does not answer */
+  /** AltMount is not answering (a run of failed reads): since when and why; undefined when the last read was good */
+  degraded(): { since: number; reason: string } | undefined {
+    return this.run ? { since: this.run.since, reason: this.run.reason } : undefined;
+  }
+
+  /**
+   * The queue (cached 1.5 s so a poll every 2 s is one read). When AltMount does not answer (timeout, 5xx, connection error) the LAST GOOD
+   * queue is served for up to ALT_STALE_MS and the next attempt waits a backoff (1.5 s, 3 s, 6 s, 12 s): the position and percentage on the
+   * screen do not vanish and come back on every blip, and a dead AltMount is not hammered. After the stale window: [] (nothing known).
+   * `fresh` (Cancel) ignores the cache and the backoff.
+   */
   async slots(fresh = false): Promise<AltQueueSlot[]> {
     const t = this.now();
     if (!fresh && this.cache && t - this.cache.at < this.ttlMs) return this.cache.slots;
+    if (!fresh && this.run && t < this.run.nextTryAt) return this.staleOrEmpty(t);
     try {
       this.counters.reads++;
       const j = (await this.call({ mode: 'queue' })) as { queue?: { slots?: Record<string, unknown>[] } };
@@ -78,13 +97,21 @@ export class AltMountQueue {
       }).filter((s) => s.nzoId);
       slots.sort((a, b) => a.index - b.index);
       this.cache = { at: t, slots };
+      this.good = { at: t, slots };
+      this.run = undefined;
       return slots;
-    } catch {
+    } catch (e) {
       this.counters.errors++;
-      // do not hammer a dead AltMount: remember the failure for the ttl
-      this.cache = { at: t, slots: [] };
-      return [];
+      const fails = (this.run?.fails ?? 0) + 1;
+      this.run = { since: this.run?.since ?? t, fails, nextTryAt: t + ALT_BACKOFF_MS[Math.min(fails, ALT_BACKOFF_MS.length) - 1]!, reason: /HTTP (\d{3})/.exec(String(e))?.[0].replace('HTTP ', 'answered ') ?? (/abort|timeout/i.test(String(e)) ? 'timed out' : 'not reachable') };
+      this.cache = undefined;
+      return this.staleOrEmpty(t);
     }
+  }
+
+  private staleOrEmpty(t: number): AltQueueSlot[] {
+    if (this.good && t - this.good.at < ALT_STALE_MS) { this.counters.staleServed++; return this.good.slots; }
+    return [];
   }
 
   /** where this download waits (undefined = not in AltMount's queue: finished, or unknown) */

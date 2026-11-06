@@ -4,10 +4,17 @@
 //   fail('play-500' | 'segment-404' | 'all-down')   one failure; a second one inside `windowMs` (or an 'all-down', which means every stream of the
 //                                                   channel was tried and none answered) marks the channel DEAD for `deadMs`, doubling on every
 //                                                   further death up to `maxDeadMs`
+//   down('play-500' | 'segment-404')               the request already retried once (the play, or the first segment) and failed again: the channel is
+//                                                   DOWN for a short `downMs` (default 3 min), at once, without the two-strike rule. A press during that time
+//                                                   answers "unavailable right now" immediately (no spinner); the guide greys it like a dead one. It lapses on
+//                                                   its own and never doubles
 //   ok()                                            a first segment arrived: the channel is healthy again (flag and strikes cleared)
 // A dead flag expires by itself, so the channel gets another chance (the guide un-greys it and a press is a fresh probe). Nothing is stored on
 // disk and a restart forgets everything: a flag is a hint about the last few minutes, never a verdict.
 import type { LiveChannel } from './types';
+
+/** what the player shows for a channel that is down (play answered 5xx twice, or its first segment was 404 twice) */
+export const CHANNEL_DOWN_MESSAGE = 'This channel is unavailable right now. Try another channel, or try again in a few minutes.';
 
 export type ChannelFault = 'play-500' | 'segment-404' | 'all-down';
 
@@ -20,11 +27,13 @@ export interface ChannelHealthOptions {
   maxDeadMs: number;
   /** how many keys are remembered */
   cap: number;
+  /** a retried-and-failed play / first segment keeps the channel down this long */
+  downMs: number;
 }
 
-export const DEFAULT_CHANNEL_HEALTH: ChannelHealthOptions = { windowMs: 10 * 60_000, deadMs: 10 * 60_000, maxDeadMs: 6 * 3600_000, cap: 2000 };
+export const DEFAULT_CHANNEL_HEALTH: ChannelHealthOptions = { windowMs: 10 * 60_000, deadMs: 10 * 60_000, maxDeadMs: 6 * 3600_000, cap: 2000, downMs: 3 * 60_000 };
 
-interface Entry { fails: { at: number; kind: ChannelFault }[]; deaths: number; deadUntil: number; last?: ChannelFault }
+interface Entry { fails: { at: number; kind: ChannelFault }[]; deaths: number; deadUntil: number; downUntil?: number; last?: ChannelFault }
 
 /** the key a channel is known by: playback resolves a channel by name, so the name (trimmed, lower case) is the one stable handle */
 export const channelKey = (name: string | undefined | null): string => (name ?? '').trim().toLowerCase();
@@ -45,7 +54,7 @@ export class ChannelHealth {
     e.fails.push({ at: t, kind });
     e.last = kind;
     let died = false;
-    if (t >= e.deadUntil && (kind === 'all-down' || e.fails.length >= 2)) {
+    if (t >= Math.max(e.deadUntil, 0) && (kind === 'all-down' || e.fails.length >= 2)) {
       e.deaths++;
       e.deadUntil = t + Math.min(this.opts.maxDeadMs, this.opts.deadMs * 2 ** (e.deaths - 1));
       e.fails = [];
@@ -58,32 +67,60 @@ export class ChannelHealth {
     return died;
   }
 
+  /**
+   * The request retried once already and failed again (a play that answered 5xx twice, a first segment that was 404 twice): down for `downMs`.
+   * Returns true when the channel was not already flagged (the guide's cache must be rebuilt).
+   */
+  down(name: string, kind: 'play-500' | 'segment-404'): boolean {
+    const key = channelKey(name);
+    if (!key) return false;
+    const t = this.now();
+    const e = this.m.get(key) ?? { fails: [], deaths: 0, deadUntil: 0 };
+    const was = this.isDead(name);
+    e.downUntil = Math.max(e.downUntil ?? 0, t + this.opts.downMs);
+    e.last = kind;
+    this.m.delete(key);
+    this.m.set(key, e);
+    if (this.m.size > this.opts.cap) this.m.delete(this.m.keys().next().value as string);
+    if (!was) this.version++;
+    return !was;
+  }
+
+  /** the short-lived flag only (a retried play / first segment failed): a press answers "unavailable right now" at once */
+  isDown(name: string): boolean {
+    const e = this.m.get(channelKey(name));
+    return !!e && (e.downUntil ?? 0) > this.now();
+  }
+
   /** a first segment arrived: healthy again */
   ok(name: string): void {
     const key = channelKey(name);
     const e = this.m.get(key);
     if (!e) return;
-    const wasDead = e.deadUntil > this.now();
+    const wasDead = e.deadUntil > this.now() || (e.downUntil ?? 0) > this.now();
     this.m.delete(key);
     if (wasDead) this.version++;
   }
 
   isDead(name: string): boolean {
     const e = this.m.get(channelKey(name));
-    return !!e && e.deadUntil > this.now();
+    return !!e && (e.deadUntil > this.now() || (e.downUntil ?? 0) > this.now());
   }
 
   /** why the channel is dead (the last fault), or undefined */
   why(name: string): ChannelFault | undefined {
     const e = this.m.get(channelKey(name));
-    return e && e.deadUntil > this.now() ? e.last : undefined;
+    return e && (e.deadUntil > this.now() || (e.downUntil ?? 0) > this.now()) ? e.last : undefined;
   }
 
   /** the dead channels now (keys), and when the flag lapses (ms epoch) */
   dead(): Map<string, number> {
     const t = this.now();
     const out = new Map<string, number>();
-    for (const [k, e] of this.m) if (e.deadUntil > t) out.set(k, e.deadUntil);
+    for (const [k, e] of this.m) {
+      const until = Math.max(e.deadUntil, e.downUntil ?? 0);
+      if (until > t) out.set(k, until);
+    }
     return out;
   }
 }

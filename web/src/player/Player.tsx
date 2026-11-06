@@ -200,7 +200,7 @@ export default function PlayerPage() {
         // nothing played yet: Try again starts over (with the resume prompt); else it carries on from `pos`
         setRetryAt(played ? pos : null);
         const off = /channel unavailable/i.test(reason);
-        const base = off ? 'This channel isn’t on air right now. Its stream is down at the source. Try another channel, or try again in a few minutes.' : 'Lost the connection to the NAS. Check the network, then try again.';
+        const base = off ? 'This channel is unavailable right now. Its stream is down at the source. Try another channel, or try again in a few minutes.' : 'Lost the connection to the NAS. Check the network, then try again.';
         setError(base);
         setPhase('error');
         // the <video> element never says why; ask the stream URL once and show the real reason under the message
@@ -881,7 +881,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           if (destroyed) return;
           const status = data.response?.code;
           // a live channel whose every stream is down: the relay answers 503 (channel_unavailable). Say so, don't retry for minutes
-          if (session.live && status === 503 && data.details === HlsCtor.ErrorDetails.MANIFEST_LOAD_ERROR) {
+          if (session.live && status === 503 && (data.details === HlsCtor.ErrorDetails.MANIFEST_LOAD_ERROR || data.details === HlsCtor.ErrorDetails.FRAG_LOAD_ERROR)) {
             breadcrumb('live-unavailable', { details: data.details });
             act.current({ step: 'give-up', delayMs: 0, reason: 'channel unavailable' });
             return;
