@@ -867,6 +867,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     req.log.warn({ clientLog: JSON.stringify(rest).slice(0, 3000), ...(trail ? { trail } : {}), ua: String(req.headers['user-agent'] ?? '').slice(0, 200), via: tunnel(req) ? 'tunnel' : 'lan', host: req.headers.host }, 'player breadcrumb');
     return { ok: true };
   });
+  app.get<{ Params: { id: string } }>('/api/playback/position/:id', async (req) => catalog.positionInfo(session(req), req.params.id));
   app.post<{ Body: ReportBody }>(API.report, async (req) => {
     const body = typeof req.body === 'string' ? (JSON.parse(req.body) as ReportBody) : req.body;
     req.log.info({ ev: body.event, pos: Math.round(body.positionSec), at: body.at, queued: body.queued }, 'playback report'); // positionSec + event: what the device really sent (Fire TV bunching)

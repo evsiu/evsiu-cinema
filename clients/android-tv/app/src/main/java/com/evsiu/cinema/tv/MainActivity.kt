@@ -260,7 +260,7 @@ class MainActivity : TvActivity() {
             // reported is the position it resumes from (a frozen WebView otherwise leaves the picture and the saved progress a few seconds apart)
             val path = web.url?.let { Uri.parse(it).path } ?: ""
             if (path.startsWith("/play") && !isFinishing) {
-                web.evaluateJavascript("(function(){var v=document.querySelector('video');if(v&&!v.paused){v.pause();}})()", null)
+                web.evaluateJavascript("(function(){var v=document.querySelector('video');if(v&&!v.paused){try{window.dispatchEvent(new Event('evsiu:app-pause'));}catch(e){}v.pause();}})()", null)
             }
             web.onPause()
         }
