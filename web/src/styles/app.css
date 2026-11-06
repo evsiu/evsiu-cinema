@@ -143,7 +143,7 @@ p {
   letter-spacing: 0.04em;
 }
 .brand-sub {
-  font-weight: 500;
+  font-weight: 400;
   font-size: 1.35rem;
   color: var(--ink2);
   letter-spacing: 0.04em;
@@ -569,7 +569,7 @@ html.kbd .chip.is-focused .muted {
 }
 .kicker {
   font-family: var(--font-display);
-  font-weight: 500;
+  font-weight: 400;
   font-size: 0.85rem;
   letter-spacing: 0.18em;
   text-transform: uppercase;
@@ -599,7 +599,7 @@ html.kbd .chip.is-focused .muted {
   color: var(--ink3);
 }
 .meta-line .cert {
-  font-weight: 500;
+  font-weight: 400;
 }
 .hero-badges {
   display: flex;
@@ -1137,6 +1137,16 @@ html.kbd .pin-key.is-focused,
   gap: 0.6rem;
   animation: rise 240ms var(--ease) backwards;
 }
+.toast-act {
+  margin-left: 0.4rem;
+  padding: 0.3rem 1rem;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-weight: 500;
+  pointer-events: auto;
+  cursor: pointer;
+}
 .error-note {
   padding: calc(var(--tab-h) + 4rem) var(--gutter);
   display: flex;
@@ -1178,7 +1188,7 @@ html.kbd .pin-key.is-focused,
 .tagline {
   font-family: var(--font-display);
   font-style: italic;
-  font-weight: 500;
+  font-weight: 400;
   color: var(--ink2);
   font-size: 1.15rem;
   margin: 0.2rem 0 0.4rem;
@@ -1565,7 +1575,7 @@ html.kbd .top-hit-card.is-focused {
 }
 .ch-name {
   font-family: var(--font-display);
-  font-weight: 500;
+  font-weight: 400;
   color: var(--ink);
 }
 .guide-progs {
@@ -1754,7 +1764,7 @@ html.kbd .setting.is-focused .setting-val {
 .prepare-pct {
   position: absolute;
   font-family: var(--font-display);
-  font-weight: 500;
+  font-weight: 400;
   font-size: 1.6rem;
   color: #0e0f14;
 }
@@ -2494,7 +2504,7 @@ html.kbd .lane.is-focused::after,
   gap: 1rem;
 }
 .lane-label {
-  font-weight: 500;
+  font-weight: 400;
 }
 .lane-spec {
   color: var(--ink2);
@@ -2690,7 +2700,7 @@ html.kbd .typeahead-item.is-focused,
   background: var(--surface);
 }
 .ta-label {
-  font-weight: 500;
+  font-weight: 400;
 }
 .ta-sub {
   color: var(--ink2);
@@ -2956,7 +2966,7 @@ html.kbd .remote-btn.is-focused {
 .ad-btn { font: inherit; font-weight: 500; font-size: 14px; padding: 8px 16px; border-radius: 999px; border: 0; color: #fff; cursor: pointer; }
 .ad-skip { background: rgba(255,255,255,.22); }
 .ad-btn:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
-.ad-foot { position: absolute; left: max(18px, env(safe-area-inset-left)); bottom: calc(max(18px, env(safe-area-inset-bottom)) + 8px); padding: 8px 16px; border-radius: 999px; font-size: 13px; font-weight: 500; color: rgba(255,255,255,.92); font-variant-numeric: tabular-nums; }
+.ad-foot { position: absolute; left: max(18px, env(safe-area-inset-left)); bottom: calc(max(18px, env(safe-area-inset-bottom)) + 8px); padding: 8px 16px; border-radius: 999px; font-size: 13px; font-weight: 400; color: rgba(255,255,255,.92); font-variant-numeric: tabular-nums; }
 .ad-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.18); }
 .ad-bar span { display: block; height: 100%; background: linear-gradient(90deg, #ffd27a, #ff9a5a); transition: width .25s linear; }
 @media (prefers-reduced-motion: reduce) { .ad-bar span { transition: none; } }
@@ -3003,7 +3013,7 @@ input[type='search']::-ms-clear { display: none; }
 .sa-bug { position: absolute; display: grid; place-items: center; border-radius: 22%; background: rgba(8,10,16,.62); color: #ffd27a; border: 1px solid rgba(255,210,122,.6); font: 500 11px/1 system-ui, sans-serif; letter-spacing: .08em; }
 .sa-lt { position: absolute; display: flex; flex-direction: column; justify-content: center; padding: 0 18px; color: #fff; background: linear-gradient(90deg, rgba(10,12,18,.9), rgba(10,12,18,.62)); border-left: 4px solid #ffd27a; transform: translateX(-110%); opacity: 0; transition: transform .35s cubic-bezier(.2,.8,.2,1), opacity .25s linear; }
 .sa-lt.on { transform: none; opacity: 1; }
-.sa-lt small { font-size: .62em; letter-spacing: .12em; text-transform: uppercase; color: #ffd27a; font-weight: 500; }
+.sa-lt small { font-size: .62em; letter-spacing: .12em; text-transform: uppercase; color: #ffd27a; font-weight: 400; }
 .sa-lt b { font-size: 1.1em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sa-banner { position: absolute; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 22px; color: #fff; background: linear-gradient(90deg, #1b2338, #0d1220); border-top: 2px solid #ffd27a; opacity: 0; transition: transform .4s cubic-bezier(.2,.8,.2,1), opacity .3s linear; }
 .sa-banner b { font-size: 1.15em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

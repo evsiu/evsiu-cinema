@@ -67,3 +67,13 @@ html.layout-tv .prepare-card { width: min(84rem, calc(100% - 12rem)); }
 /* approved states: Cancelling (the button is spent, the line says what is happening) and Could not finish (the arr gave up: Retry) */
 .prepare[data-cancelling="1"] [data-testid="prepare-cancel"] { opacity: 0.5; }
 .prepare[data-failed="1"] .kicker { color: #ff6b81; }
+
+/* source detail: a compact line of what the server really reported (who asked, quality lane, indexers searched, release size, the usual time) */
+.prepare-detail { display: flex; flex-wrap: wrap; gap: .35rem 1.6rem; margin: 0; padding: 0; }
+.prepare-detail > div { display: flex; gap: .5rem; align-items: baseline; min-width: 0; }
+.prepare-detail dt { font-size: .82rem; opacity: .62; font-weight: 400; text-transform: uppercase; letter-spacing: .08em; white-space: nowrap; }
+.prepare-detail dd { margin: 0; font-size: .95rem; font-weight: 400; font-variant-numeric: tabular-nums; }
+html.layout-tv .prepare-detail dt { font-size: max(var(--tv-lab, 22px), 1em); }
+html.layout-tv .prepare-detail dd { font-size: max(var(--tv-lab, 22px), 1em); }
+html:not(.layout-tv) .prepare-detail dt { font-size: max(14px, .82rem); }
+@media (max-width: 860px) { .prepare-detail { justify-content: center; } }

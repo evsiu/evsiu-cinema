@@ -252,7 +252,7 @@ html.layout-tv .hub-head .page-title { margin-top: calc(var(--tab-h) + 3rem); }
 .cp-tag { display: inline-block; padding: 0.1rem 0.55rem; margin-right: 0.4rem; border-radius: 999px; background: hsl(var(--ch, 200) 70% 55% / 0.85); color: #fff; letter-spacing: 0.1em; }
 .cp-section { margin-bottom: 1.8rem; }
 .cp-sec-head { display: flex; align-items: baseline; gap: 0.9rem; padding: 0 var(--gutter); margin: 0.4rem 0 0.2rem; border-top: 1px solid var(--line); padding-top: 1rem; }
-.cp-sec-no { font-family: var(--font-display); font-weight: 500; font-size: 1.8rem; color: transparent; -webkit-text-stroke: 1px hsl(var(--ch, 200) 70% 65%); }
+.cp-sec-no { font-family: var(--font-display); font-weight: 400; font-size: 1.8rem; color: transparent; -webkit-text-stroke: 1px hsl(var(--ch, 200) 70% 65%); }
 .cp-sec-head .row-title { margin: 0; }
 
 /* each kind of collection has its own personality */

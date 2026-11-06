@@ -32,9 +32,9 @@
 /* ---------- odds line movement ---------- */
 .b5-mv { list-style: none; margin: 0; padding: 0; display: grid; gap: .55rem; }
 .b5-mv-row { display: grid; grid-template-columns: minmax(5.5rem, .9fr) 3.6rem minmax(5rem, 2fr) 3.6rem 3.6rem; grid-template-areas: "l o t n d" "w w w w w"; align-items: center; gap: .15rem .7rem; padding: .55rem .9rem; border-radius: 14px; background: var(--sx-g0, rgba(255, 255, 255, .04)); border: 1px solid rgba(255, 255, 255, .08); min-height: 44px; }
-.b5-mv-l { grid-area: l; font-size: max(14px, .95rem); font-weight: 500; }
+.b5-mv-l { grid-area: l; font-size: max(14px, .95rem); font-weight: 400; }
 .b5-mv-open { grid-area: o; text-align: right; color: var(--b4-mute, #a3afc0); font-size: max(14px, 1.05rem); font-variant-numeric: tabular-nums; }
-.b5-mv-now { grid-area: n; font-size: 1.3rem; font-variant-numeric: tabular-nums; font-weight: 500; }
+.b5-mv-now { grid-area: n; font-size: 1.3rem; font-variant-numeric: tabular-nums; font-weight: 400; }
 .b5-mv-d { grid-area: d; text-align: right; color: var(--b4-warn, #ffd166); font-size: max(14px, 1rem); font-variant-numeric: tabular-nums; }
 .b5-mv-w { grid-area: w; color: var(--b4-mute, #a3afc0); font-size: max(14px, .9rem); }
 .b5-mv-track { grid-area: t; position: relative; display: block; height: 1.4rem; }

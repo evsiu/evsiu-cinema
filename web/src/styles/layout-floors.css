@@ -214,8 +214,12 @@ html.layout-tv .bt-title { -webkit-line-clamp: 2; }
 .guide2-detail,
 .live-page .guide2-detail { position: static; right: auto; bottom: auto; max-width: none; min-height: 5.6rem; margin: 0; border-radius: 0; background: rgba(255, 255, 255, 0.04); color: inherit; box-shadow: inset 0 1px 0 var(--line); -webkit-backdrop-filter: none; backdrop-filter: none; }
 @media (min-width: 761px) { .guide2 .guide2-scroll { height: calc(100vh - 25.5rem - 5.6rem); } }
-.guide2-nowchip, .live-page .guide2-nowchip { top: auto; bottom: -0.55rem; margin: 0 0 0 -2.2rem; z-index: 3; }
-.guide2-ch .ch-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 2.2rem; }
+/* batch 20: the time ruler keeps the top --slot-h of the header; the NOW pill has the row under it (never over a slot label); the channel number is a fixed tabular column so it can not touch the name */
+.guide2-slot { height: calc(var(--slot-h, 40px) - 6px); }
+.guide2-nowchip, .live-page .guide2-nowchip { top: calc(var(--slot-h, 40px) + 2px); bottom: auto; margin: 0 0 0 -2.2rem; line-height: 1.25; z-index: 3; }
+.guide2-ch .ch-num { flex: 0 0 auto; width: 4.2ch; min-width: 0; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.guide2-ch .ch-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 2.2rem; margin-left: 0.2rem; }
+.lv-bar .b3-counts { margin: 0; }
 
 /* ---- approved punch list (current look) ---- */
 /* streaming-service marks: one optical height (40 px at 1080p) so no wordmark reads bigger than its neighbour */
@@ -244,3 +248,5 @@ html.layout-tv .bt-title { -webkit-line-clamp: 2; }
 html.layout-tv { --chip-h: 1.7rem; }
 .poster-chip { height: var(--chip-h); box-sizing: border-box; }
 .poster-avail { height: var(--chip-h); display: flex; align-items: center; justify-content: flex-end; }
+
+.guide2-now { opacity: 0.6; }

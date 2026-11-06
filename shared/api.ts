@@ -139,10 +139,17 @@ export type ApiErrorCode = 'mfa_required' | 'mfa_enrol' | 'stream_limit' | 'rate
 
 export const SESSION_HEADER = 'x-evsiu-session';
 
+/** one build: package version, short commit ('unknown' when built without one) and the ISO time it was made */
+export interface BuildInfo { version: string; sha: string; time: string }
+/** the running server's build and the web bundle it serves (null: an older bundle without build.json) */
+export interface BuildReport { server: BuildInfo; web: BuildInfo | null }
+
 export interface ConfigResponse {
   mode: 'mock' | 'live';
   serverName: string;
   version: string;
+  /** which build runs on the server and which web bundle it serves (Settings > About, the "update available" check) */
+  build?: BuildReport;
   seerr: boolean;
   /** how this request reached the BFF: home network / Tailscale, or the Cloudflare tunnel */
   via?: 'lan' | 'tunnel';

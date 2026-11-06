@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { prepareVerdict, type Stamped } from '../../../shared/prepare-budget';
-import { isNoRelease, isNotReleased, prepareNotice } from '../../../shared/prepare-stage';
+import { activeIndexers, isNoRelease, isNotReleased, prepareNotice } from '../../../shared/prepare-stage';
 import { fmtBytes, fmtElapsed, fmtEta, fmtSpeed, measure, type Measure } from '../../../shared/prepare-eta';
-import type { PrepareEvent, PrepareStep, TitleDetail } from '../../../shared/types';
+import type { Lane, PrepareEvent, PrepareStep, TitleDetail } from '../../../shared/types';
+import { useApp } from '../app/context';
 import { Icon } from '../components/Icon';
 import { Art, GlassLoader } from '../components/ui';
 import { artRaw, sizedUrl } from '../components/art';
@@ -20,6 +21,8 @@ const STEPS: { step: PrepareStep; label: string }[] = [
 ];
 interface Props {
   title: TitleDetail;
+  /** which lane was asked for (Play now / Best quality) */
+  lane?: Lane;
   /** "S1 · E3  Name" when it is one episode that is being fetched */
   episodeLabel?: string;
   events: PrepareEvent[];
@@ -39,8 +42,9 @@ interface Props {
  * and — only while a release is actually loading — real bytes, speed and a time left worked out from that speed (shared/prepare-eta.ts).
  * Before and after that there is no measurable progress, so there is no percentage: a moving bar and the elapsed time instead.
  */
-export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNotify, onRetry, onCancel }: Props) {
+export function PrepareView({ title, lane, episodeLabel, events, stamps, onLeave, onNotify, onRetry, onCancel }: Props) {
   const [cancelling, setCancelling] = useState(false);
+  const { profile } = useApp();
   useInitialFocus('PREP-notify', []);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -85,6 +89,16 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   // only the written time left may use what this step usually takes here, and it says "about"
   const typical = live?.typicalSec ?? last?.typicalSec;
   const estimated = !m.measured && typical !== undefined;
+  // source detail: only what the server really reported (an indexer count from the arr's own search message, the release size from its queue,
+  // what this step usually takes from the finished ones); Usenet has no seeders or peers, so none are shown
+  const indexers = events.reduce<number | null>((n, e) => { const k = activeIndexers(e.message); return k === null ? n : Math.max(n ?? 0, k); }, null);
+  const sizeBytes = [...events].reverse().find((e) => e.sizeBytes !== undefined)?.sizeBytes;
+  const detail: { k: string; v: string; t: string }[] = [];
+  if (profile?.name) detail.push({ k: 'Requested by', v: profile.name, t: 'by' });
+  if (lane) detail.push({ k: 'Quality', v: lane === 'best' ? 'Best quality (4K server)' : 'Play now', t: 'lane' });
+  if (indexers !== null) detail.push({ k: 'Searched', v: `${indexers} ${indexers === 1 ? 'indexer' : 'indexers'}`, t: 'indexers' });
+  if (sizeBytes && !m.measured) detail.push({ k: 'Release', v: fmtBytes(sizeBytes), t: 'size' });
+  if (typical !== undefined) detail.push({ k: 'Usually', v: `about ${fmtEta(typical)}${(live ?? last)?.typicalFrom === 'history' ? ' here' : ''}`, t: 'typical' });
   const verdict = prepareVerdict(stampList, now);
   const waiting = verdict.state !== 'ok';
   // the arr has no acceptable release (every copy blocklisted / failed / rejected): terminal, honest, with a retry
@@ -171,6 +185,16 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
           </div>
         </div>
 
+        {detail.length > 0 && (
+          <dl className="prepare-detail" data-testid="prepare-detail">
+            {detail.map((d) => (
+              <div key={d.t} data-testid={`prepare-detail-${d.t}`}>
+                <dt>{d.k}</dt>
+                <dd>{d.v}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
         <p className="prepare-msg" data-testid="prepare-msg" role="status" aria-live="polite">
           {cancelling ? 'Stopping and removing partial files. This takes a few seconds.' : last?.message ?? 'Getting started…'}
         </p>

@@ -91,6 +91,7 @@ import { audioIdsOfInit, stripAudioInit, stripAudioSegment } from './fmp4';
 import { AudioSidecar, SEG_SEC, audioPlaylist, withAudioRenditions } from './audiohls';
 import { envNum } from './speed';
 import { AccessVerifier, accessConfigFromEnv, crossSiteWrite, hostAllowList, loggerOptions, securityHeaders, streamUpstreamUrl } from './hardening';
+import { buildReport, serverBuild } from './buildinfo';
 
 /**
  * Compressed API bodies by ETag (LRU): Home and page snapshots are identical for many requests, so brotli runs once
@@ -201,7 +202,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   await app.register(fastifyCompress, { global: true, threshold: 1024, encodings: ['br', 'gzip'], customTypes: /^(application\/json|text\/|application\/javascript)/ });
   app.get(API.config, async (req): Promise<ConfigResponse> => {
     const viaT = viaTunnel(req.headers, cfg.tunnelHosts);
-    return { mode: cfg.mode, serverName: cfg.serverName, version: cfg.version, seerr: !!cfg.seerrUrl, via: viaT ? 'tunnel' : 'lan', streaming: !viaT || cfg.tunnelStreaming === 'allow' };
+    return { mode: cfg.mode, serverName: cfg.serverName, version: cfg.version, build: buildReport(cfg.webDir), seerr: !!cfg.seerrUrl, via: viaT ? 'tunnel' : 'lan', streaming: !viaT || cfg.tunnelStreaming === 'allow' };
   });
   // round 8: memory status (warm/pinned bytes, controller budget, PSI) when the head store runs
   // round 9: the image pipeline (sharp on the alpine image) is checked once at startup and reported here
@@ -215,7 +216,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   let previews: PreviewService | null = null;
   let iptv: IptvOrg | null = null;
   // round 11: trailer previews (yt-dlp resolver, ffmpeg copy-mux, RAM clips) — counts and states, never keys or URLs
-  app.get('/healthz', async () => ({ ok: true, mode: cfg.mode, ...(openStatus.attempts ? { openProfiles: openStatus } : {}), images: images ?? (await imagesTest), ...(imageCache ? { imageCache: { ...imageCache.stats, prewarm: imageCache.prewarmStats, disk: imageCache.diskUsage } } : {}), ...(catalog?.heads ? { memory: catalog.heads.health() } : {}), ...(catalog ? { speed: catalog.speedStats() } : {}), ...(previews ? { previews: previews.health() } : {}), ...(iptv ? { iptv: iptv.status() } : {}), ...(catalog?.merged ? { netflix: catalog.merged.netflixStatus() } : {}) }));
+  app.get('/healthz', async () => ({ ok: true, mode: cfg.mode, version: serverBuild.sha, build: buildReport(cfg.webDir), ...(openStatus.attempts ? { openProfiles: openStatus } : {}), images: images ?? (await imagesTest), ...(imageCache ? { imageCache: { ...imageCache.stats, prewarm: imageCache.prewarmStats, disk: imageCache.diskUsage } } : {}), ...(catalog?.heads ? { memory: catalog.heads.health() } : {}), ...(catalog ? { speed: catalog.speedStats() } : {}), ...(previews ? { previews: previews.health() } : {}), ...(iptv ? { iptv: iptv.status() } : {}), ...(catalog?.merged ? { netflix: catalog.merged.netflixStatus() } : {}) }));
 
   let catalog: LiveCatalog | null = null;
   const openStatus: { attempts: number; cleared: number; remaining: number | null; lastError?: string } = { attempts: 0, cleared: 0, remaining: null };

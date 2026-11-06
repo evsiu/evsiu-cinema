@@ -13,6 +13,7 @@ import type { LiveChannel, LiveProgram, RecordingsData } from '../../../shared/t
 import { useApp, useData } from '../app/context';
 import { proc } from '../art/procedural';
 import { Icon } from '../components/Icon';
+import { DockCounts } from '../components/LiveDock';
 import { LivePreviewStrip } from '../components/LivePreviewStrip';
 import { matchesAll, PageFind } from '../components/PageFind';
 import { ChannelLogo, logoMetaOf } from '../components/ChannelLogo';
@@ -113,6 +114,7 @@ export function LivePage() {
               </Focusable>
             )}
           </FocusSection>
+          <DockCounts />
           {tab !== 'recordings' && <PageFind value={find} onChange={setFind} placeholder="Find a channel" focusKey="LIVE-FIND" testId="live-find" />}
         </div>
         {groups.length > 1 && tab !== 'recordings' && (
@@ -152,8 +154,10 @@ interface Geo {
   slotPx: number;
   chW: number;
   headH: number;
+  slotH: number;
 }
-const geo = (): Geo => (isPhone() ? { rowH: 64, slotPx: 168, chW: 100, headH: 36 } : isTv() ? { rowH: 86, slotPx: 300, chW: 260, headH: 44 } : { rowH: 76, slotPx: 260, chW: 230, headH: 42 });
+// headH = the time ruler (slotH) + a row of its own under it for the NOW pill, so the pill can never sit on a slot label
+const geo = (): Geo => (isPhone() ? { rowH: 64, slotPx: 168, chW: 112, headH: 62, slotH: 34 } : isTv() ? { rowH: 86, slotPx: 300, chW: 300, headH: 84, slotH: 48 } : { rowH: 76, slotPx: 260, chW: 230, headH: 74, slotH: 42 });
 
 export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: { channels: LiveChannel[]; onOpen: (ch: LiveChannel, p: LiveProgram) => void; /** the programme details sheet itself (a press on a programme that is on now plays it instead) */ onSheet?: (ch: LiveChannel, p: LiveProgram) => void }) {
   const g = useMemo(geo, []);
@@ -258,7 +262,7 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
         return false;
       }}
     >
-      <div className="guide2-scroll" data-rk="live-guide" ref={scroller} onScroll={measure} style={{ ['--row-h' as string]: `${g.rowH}px`, ['--ch-w' as string]: `${g.chW}px`, ['--head-h' as string]: `${g.headH}px` }}>
+      <div className="guide2-scroll" data-rk="live-guide" ref={scroller} onScroll={measure} style={{ ['--row-h' as string]: `${g.rowH}px`, ['--ch-w' as string]: `${g.chW}px`, ['--head-h' as string]: `${g.headH}px`, ['--slot-h' as string]: `${g.slotH}px` }}>
         <div className="guide2-canvas" style={{ width: width + g.chW, height: height + g.headH }}>
           <div className="guide2-times" style={{ width: width + g.chW }}>
             <span className="guide2-corner">{new Date(Math.max(win.start, tFrom)).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</span>

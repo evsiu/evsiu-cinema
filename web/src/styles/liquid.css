@@ -60,7 +60,7 @@
 .playback-prefs .quality-chips .pref-label {
   flex: 0 0 6.5rem;
   min-width: 0;
-  font-weight: 500;
+  font-weight: 400;
   color: var(--ink2);
 }
 .playback-prefs .pref-note {
@@ -291,7 +291,7 @@ h3,
   letter-spacing: -0.01em;
 }
 .brand-sub {
-  font-weight: 500;
+  font-weight: 400;
   letter-spacing: -0.01em;
 }
 svg rect {
@@ -312,13 +312,15 @@ html.layout-phone .osk-linear {
 
 /* ---------- settings: fill the width on a desktop, in two columns ---------- */
 @media (min-width: 1100px) {
-  html.layout-web .settings-list {
+  html.layout-web .settings-list,
+  html.layout-tv .settings-list { /* batch 20: a TV fills the width too (it used to stop at 870 px of 1920) */
     max-width: none;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.6rem 1rem;
   }
-  html.layout-web .settings-section {
+  html.layout-web .settings-section,
+  html.layout-tv .settings-section {
     max-width: none;
   }
 }
@@ -502,3 +504,7 @@ html[data-theme='light'] .amb, html.theme-day .amb { opacity: 0.22; }
 .vp-panel .vp-opt:not(.on) svg {
   opacity: 0.45;
 }
+
+/* ---- batch 20: the Apple TV weight. Body copy, captions, secondary labels, synopsis text and list rows are Regular (400) on purpose;
+   Medium (500) is for titles, headings and buttons only. (Roboto on a Fire TV ships 400 / 500 / 700: nothing here asks for 600+.) ---- */
+body, p, li, dd, td, small, .muted, .small, .page-sub, .card-caption, .title-overview, .overview, .tagline, .tile-sub, .smart-sub, .vp-sub, .vp-ttl-sub, .svc-sub, .ta-sub, .sg-sub, .sm-sub, .b4-sub, .f1h-sub, .tl-sub, .prepare-msg, .setting-label small, .setting, .setting-val, .notes li, .gp-sub, .gd-sub, .gd-ov, .lane-meta, .row-note, .ch-name, .ch-num, .step-label, .step-time, .prepare-numbers, .prepare-ep { font-weight: 400; }
