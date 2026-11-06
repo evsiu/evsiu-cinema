@@ -13,6 +13,7 @@ import { Icon } from '../components/Icon';
 import { LiveRail } from '../components/SportsTimeline';
 import { ErrorNote, Spinner } from '../components/ui';
 import { CountUp, Face, heroColors, heroVars, isCutout, num } from '../components/athlete';
+import { Cut, sideCode } from '../components/studioCards';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { LEAGUE_TEAMS, leagueById, rankFraction, rankNumber, streakOf, teamKey, type RosterPlayer, type SportGame, type SportSide } from '../../../shared/sports';
 import { Badge } from './sportsHub';
@@ -169,6 +170,7 @@ export function TeamPage() {
       <header className="tm-hero" style={heroVars(data.color, data.alt)}>
         <div className="pp-wash" aria-hidden="true" />
         {imgUrl(data.logo) && <img className="tm-ghost" src={imgUrl(data.logo)} alt="" aria-hidden="true" decoding="async" />}
+        <Cut color={data.color} text={sideCode({ short: data.short, name: data.name })} className="tm-cut" />
         <Focusable className="chip sm gp-back" focusKey="TEAM-back" onEnter={() => nav(-1)} testId="team-back">
           <Icon name="back" size={16} /> {league.short}
         </Focusable>

@@ -154,9 +154,12 @@ function LeagueBody({ league }: { league: League }) {
           <Focusable className="chip sm lg-back" onEnter={() => nav('/sports')} testId="league-back" label="All sports">
             <Icon name="back" size={16} /> All sports
           </Focusable>
-          <div className="lm-title">
-            <small className="lg-kicker">{league.group}{theme.tagline ? ` · ${theme.tagline}` : ''}</small>
-            <h1>{league.name}</h1>
+          <div className="lm-id">
+            <span className="lm-tile" aria-hidden="true">{leagueMark(league.short)}</span>
+            <div className="lm-title">
+              <small className="lg-kicker">{league.group}{theme.tagline ? ` · ${theme.tagline}` : ''}</small>
+              <h1>{league.name}</h1>
+            </div>
           </div>
           <FocusSection focusKey="LG-tools" className="lm-tools" row>
             {live.length > 0 && <Focusable className="lg-pill live" onEnter={() => setPill(pill === 'live' ? null : 'live')} testId="pill-live" selected={pill === 'live'} label={`${live.length} live now. Show which`}><i className="sg-dot" /> {live.length} live now</Focusable>}

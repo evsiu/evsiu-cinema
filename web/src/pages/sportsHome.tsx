@@ -10,6 +10,7 @@ import { DockCounts } from '../components/LiveDock';
 import { leagueById, teamKey, type SportGame, type SportSide } from '../../../shared/sports';
 import { leagueMark, pickHeroes, tickerOrder, type AroundGame } from '../../../shared/sports-live';
 import { Badge, StateText } from './sportsHub';
+import { Cut, StudioLiveCard, sideCode } from '../components/studioCards';
 import { HubHeadlines, SkeletonRows, useNow } from './sportsLive';
 import '../styles/sports-b3.css';
 
@@ -54,6 +55,9 @@ export function SportsHome({ around, hide, onWatch, onLeagues }: { around: Aroun
   const coming = useMemo(() => pickHeroes(items, favs, now, 6, 3), [items, favs, now]);
   const finals = useMemo(() => (coming.length ? [] : tickerOrder(items, favs).filter((a) => a.game.state === 'post').slice(0, 6)), [items, favs, coming]);
   const band = coming.length ? coming : finals;
+  // Studio: the live games (three at most) are the hero cards; everything else in the band is an "Up next" plate
+  const heroLive = useMemo(() => band.filter((a) => a.game.state === 'in').slice(0, 3), [band]);
+  const upNext = useMemo(() => band.filter((a) => !heroLive.includes(a)), [band, heroLive]);
   const liveCount = items.filter((a) => a.game.state === 'in').length;
   // my teams: the followed side of each of today's games (live first, then by start)
   const mine = useMemo(() => {
@@ -69,17 +73,26 @@ export function SportsHome({ around, hide, onWatch, onLeagues }: { around: Aroun
     <div className="b3-home" data-testid="sports-home">
       <section className="b3-band" data-testid="sports-band" aria-label={liveCount ? 'What is on now' : coming.length ? 'Up next' : 'Today’s results'}>
         <div className="b3-sec-h">
-          <h2 className="b3-h">{liveCount > 0 ? <><i className="b3-livedot" />What’s on now</> : coming.length ? 'Up next' : finals.length ? 'Today’s results' : 'Up next'}</h2>
+          <h2 className="b3-h">{liveCount > 0 ? <><i className="b3-livedot" />Live now</> : coming.length ? 'Up next' : finals.length ? 'Today’s results' : 'Up next'}</h2>
           <DockCounts />
           <FocusSection focusKey="HB-links" className="b3-links" row>
             <Focusable className="b3-link" onEnter={onWatch} testId="band-watch-all" label="Watch all live games">Watch all ›</Focusable>
           </FocusSection>
         </div>
-        {band.length > 0 ? (
-          <FocusSection focusKey="HB-band" className="b3-band-row" row testId="band-row">
-            {band.map((a, i) => <BandCard key={`${a.league}:${a.game.id}`} a={a} i={i} hide={hide} mine={!!a.game.sides?.some((s) => favs.has(teamKey(a.league, s.teamId) ?? '-'))} />)}
+        {heroLive.length > 0 && (
+          <FocusSection focusKey="HB-band" className="st-hero-row" row testId="band-row">
+            {heroLive.map((a, i) => <StudioLiveCard key={`${a.league}:${a.game.id}`} a={a} i={i} hide={hide} mine={!!a.game.sides?.some((s) => favs.has(teamKey(a.league, s.teamId) ?? '-'))} />)}
           </FocusSection>
-        ) : (
+        )}
+        {upNext.length > 0 && (
+          <>
+            {heroLive.length > 0 && <div className="b3-sec-h st-upnext-h"><h2 className="b3-h">{upNext.every((a) => a.game.state === 'in') ? 'More live games' : upNext.every((a) => a.game.state === 'post') ? 'Today’s results' : 'Up next'}</h2></div>}
+            <FocusSection focusKey="HB-next" className={`b3-band-row st-plates${heroLive.length ? '' : ' solo'}`} row testId={heroLive.length ? 'band-next-row' : 'band-row'}>
+              {upNext.map((a, i) => <BandCard key={`${a.league}:${a.game.id}`} a={a} i={heroLive.length + i} hide={hide} mine={!!a.game.sides?.some((s) => favs.has(teamKey(a.league, s.teamId) ?? '-'))} />)}
+            </FocusSection>
+          </>
+        )}
+        {band.length === 0 && (
           <p className="empty b3-none" data-testid="band-empty">No games on the leagues you follow right now. Open Leagues to browse every league.</p>
         )}
       </section>
@@ -96,7 +109,7 @@ export function SportsHome({ around, hide, onWatch, onLeagues }: { around: Aroun
                   const lg = leagueById(a.league);
                   return (
                     <Focusable key={`${a.league}:${g.id}`} as="div" focusKey={`HM-${i}`} className={`b3-team k-${g.state}`} onEnter={() => nav(gameHref(a))} testId={`mine-${g.id}`} label={`${me.name} against ${opp.name}`}>
-                      <Badge s={me} size={56} />
+                      <Cut color={me.color} text={sideCode(me)} className="st-mine-cut" />
                       <b className="b3-tn">{me.short || me.name}</b>
                       <span className="b3-tk">{lg ? leagueMark(lg.short) : a.league} · vs {opp.short || opp.name}</span>
                       <span className={`b3-ts${g.state === 'in' ? ' live' : ''}`}>

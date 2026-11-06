@@ -1,0 +1,61 @@
+/* Sports Studio: game, team, player and event pages (boards 65 to 68). The cutout is the hero; numerals are Barlow 700; labels are caps with tracking.
+   Selectors start with `body` (see sports-studio.css). Chromium 85 safe. */
+
+/* the bust slot used by Face when a player has no picture (large sizes) and by the team / game heroes */
+.st-cut.face { position: relative; bottom: auto; flex: none; display: block; }
+.st-cut.face i { top: 42%; }
+body .sx2 .pp-stage .st-cut.face { filter: drop-shadow(0 18px 24px rgba(0, 0, 0, 0.55)); }
+
+/* ---------- Team: the cutout breaks the hero edge in the team colour ---------- */
+body .sx2 .tm-hero { background: none; overflow: visible; min-height: 26rem; }
+body .sx2 .tm-hero .pp-wash { background: radial-gradient(ellipse 52% 120% at 70% 40%, rgba(var(--ar), 0.5), rgba(var(--ar), 0) 74%), radial-gradient(ellipse 60% 100% at 10% 0%, rgba(var(--hr), 0.35), rgba(var(--hr), 0) 70%); }
+body .sx2 .tm-hero .tm-cut { position: absolute; z-index: 1; right: 26rem; bottom: -3.2rem; width: 20rem; height: 29rem; }
+body .sx2 .tm-hero .tm-cut i { font-size: 5.4rem; }
+body .sx2 .tm-hero .tm-ghost { opacity: 0.06; }
+body .sx2 .tm-who h1 { font-size: 5.2rem; line-height: 0.95; }
+body .sx2 .pp-kicker { color: var(--st-accent); letter-spacing: 0.22em; opacity: 1; }
+body .sx2 .tm-main, body .sx2 .tm-nextcard { position: relative; z-index: 2; }
+body .sx2 .tm-nextcard, body .sx2 .pp-tile, body .sx2 .gp-panel { background: var(--sx-g2); border: 1px solid var(--sx-line); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 14px 34px rgba(0, 0, 0, 0.4); }
+body .sx2 .pp-tabs .chip, body .sx2 .gm-tabs .chip, body .sx2 .gp-tabs .chip { background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.04)); border: 1px solid rgba(255, 255, 255, 0.14); }
+body .sx2 .pp-tabs .chip.on, body .sx2 .gm-tabs .chip.on, body .sx2 .gp-tabs .chip.on { background: linear-gradient(180deg, #fff, #dfe5ee); color: #0b1017; }
+
+/* ---------- Game: two cutouts flank the score, the score is Barlow 700 ---------- */
+body .sx2 .gm-hero { background: none; overflow: visible; }
+body .sx2 .gm-hero .gm-cut { position: absolute; z-index: 0; bottom: -2.4rem; width: 19rem; height: 28rem; opacity: 0.92; }
+body .sx2 .gm-hero .gm-cut.l { left: 7%; right: auto; }
+body .sx2 .gm-hero .gm-cut.r { right: 7%; left: auto; }
+body .sx2 .gm-hero .gm-cut i { font-size: 5rem; }
+body .sx2 .gm-bar, body .sx2 .gm-board { position: relative; z-index: 2; }
+body .sx2 .gm-wm { opacity: 0.05; }
+body .sx2 .gm-score { font-size: 8.6rem; text-shadow: 0 6px 30px rgba(0, 0, 0, 0.6); }
+html.layout-tv body .sx2 .gm-score { font-size: 9rem; }
+body .sx2 .gm-clockline.big, body .sx2 .gm-count { text-transform: uppercase; letter-spacing: 0.06em; }
+body .sx2 .gm-state { font-weight: 700 !important; letter-spacing: 0.08em; }
+body .sx2 .gm-state.live { background: linear-gradient(180deg, #ff7377, #e0393e); color: #fff; }
+body .sx2 .gm-h, body .sx2 .gp-h, body .sx2 .gp-panel h3 { letter-spacing: 0.14em; text-transform: uppercase; color: var(--st-accent); }
+@media (max-width: 760px) {
+  body .sx2 .gm-hero .gm-cut { width: 9rem; height: 14rem; bottom: 0; opacity: 0.55; }
+  body .sx2 .gm-score { font-size: 4.2rem; }
+  body .sx2 .tm-hero .tm-cut { right: 0.5rem; bottom: -1rem; width: 9rem; height: 13rem; opacity: 0.8; }
+  body .sx2 .tm-hero .tm-cut i { font-size: 2.4rem; }
+  body .sx2 .tm-who h1 { font-size: 3rem; }
+}
+
+/* ---------- Player: huge cutout, jersey watermark, season tiles ---------- */
+body .sx2 .pp-hero { background: none; overflow: visible; }
+body .sx2 .pp-hero h1, body .sx2 .pp-who h1 { font-size: 6rem; line-height: 0.95; }
+body .sx2 .pp-num { opacity: 0.1; }
+
+/* ---------- Events: F1, golf, tennis, MMA, Olympics ---------- */
+body .sx2 .ev-pod-c, body .sx2 .ev-fo-side { background: none; }
+body .sx2 .ev-pod-name, body .sx2 .ev-fo-name { font-weight: 700 !important; }
+body .sx2 .f1p h1, body .sx2 .oly h1 { font-size: 5.4rem; line-height: 0.95; }
+body .sx2 .tbl th, body .sx2 table th { letter-spacing: 0.1em; text-transform: uppercase; color: var(--sx-mute, #a3afc0); }
+body .sx2 .bar, body .sx2 .b4-bar { border-radius: 6px; }
+
+/* review fixes: player name is Barlow 700 caps, team cutout stays clear of the next-game card and the bar */
+body .sx2 .pp-hero h1, body .sx2 .pp-who h1, body .sx2 .pp-hero h1 *, body .sx2 .pp-who h1 * { font-family: var(--font-display) !important; font-weight: 700 !important; text-transform: uppercase; }
+body .sx2 .tm-hero .tm-cut { right: 31rem; bottom: -1.2rem; height: 24rem; width: 17rem; }
+body .sx2.lm .lg-back { background: none !important; border: 0 !important; box-shadow: none !important; width: auto; }
+body .sx2 .lm-title h1 { white-space: normal; font-size: 4rem; }
+html.layout-tv body .sx2 .lm-title h1 { font-size: 4.4rem; }
