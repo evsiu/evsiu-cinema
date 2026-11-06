@@ -60,6 +60,7 @@ import { Researcher, researchConfigFromEnv } from './research';
 import { Coalescer } from './prepare-gate';
 import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv } from './release-prefilter';
 import { NotFoundBook, ladderConfigFromEnv } from './search-ladder';
+import { AltMountQueue } from './altmount-queue';
 import { AltMountWatcher, StageMachine, StatusWaiters, altMountWatchConfigFromEnv, arrEventsConfigFromEnv, restartGuard, type HookEvent } from './arr-events';
 import { ReleaseLedger, ledgerConfigFromEnv } from './release-ledger';
 import { arrCall } from './arrhttp';
@@ -260,6 +261,7 @@ export class LiveCatalog {
       const wc = altMountWatchConfigFromEnv();
       if (wc) this.watcher = new AltMountWatcher(wc, { fetchImpl, arrs: () => ({ sonarr: cfg.keepTag.sonarr, radarr: cfg.keepTag.radarr }), log: (m, d) => console.warn(`[${m}]`, JSON.stringify(d ?? {})), onKicked: (i) => { this.state.audit.add({ actor: 'altmount-watch', actorName: 'AltMount watcher', action: 'altmount.complete-kick', target: i.nzoId, ok: i.kicked.length > 0, detail: { category: i.category, kicked: i.kicked, pathMs: i.pathMs, visible: i.visible } }); this.waiters.notify(); } });
     }
+    this.altQueue = AltMountQueue.fromEnv(process.env, fetchImpl);
     // round 9: Preparing / Requested checked against what Radarr / Sonarr really do (≤ 30 s old)
     this.truth = new ArrTruth({ radarr: cfg.keepTag.radarr, sonarr: cfg.keepTag.sonarr }, fetchImpl, envNum(process.env, 'ARR_TRUTH_SEC', 30) * 1000);
     this.truth.onChange = (keys) => this.onTruthChange(keys);
@@ -321,6 +323,8 @@ export class LiveCatalog {
   readonly stages = new StageMachine();
   readonly waiters = new StatusWaiters();
   watcher?: AltMountWatcher;
+  /** AltMount's own queue (position + percentage for the Preparing screen; direct clean-up on Cancel). Unset without ALTMOUNT_URL / ALTMOUNT_API_KEY or with ALTMOUNT_QUEUE=off */
+  altQueue?: AltMountQueue;
   readonly hookCounters = { received: 0, handled: 0, duplicates: 0, ignored: 0, health: 0, attention: 0 };
   private recentHooks = new Map<string, number>();
   /** the newest playback report (any profile): the restart guard keeps our own jobs away from Jellyfin / the mount for 15 min after it */
@@ -1898,20 +1902,30 @@ export class LiveCatalog {
       const tvdb = await this.tvdbFor(s, pid.tmdbId);
       if (!tvdb || !this.episodes.enabled) return none;
       const abs = await this.absoluteFor(s, pid.tmdbId, ep.season, ep.episode);
-      const run = () => this.episodes.cancelEpisode(tvdb, ep.season, ep.episode, { lane, absolute: abs, deleteFile: true });
+      const run = () => this.episodes.cancelEpisode(tvdb, ep.season, ep.episode, { lane, absolute: abs, deleteFile: true }).then((x) => this.purgeClient(x));
       const r = await run();
       this.sweepCancel(`ep:${pid.tmdbId}:${ep.season}:${ep.episode}`, run);
       this.cache.invalidate(`sonarr:eps:${tvdb}`);
-      return { ok: true, queueRemoved: r.queueRemoved, fileDeleted: r.fileDeleted, unmonitored: r.unmonitored, searchesStopped: r.commandsCancelled };
+      return { ok: true, queueRemoved: r.queueRemoved, fileDeleted: r.fileDeleted, unmonitored: r.unmonitored, searchesStopped: r.commandsCancelled, ...(r.clientRemoved ? { clientRemoved: r.clientRemoved } : {}) };
     }
     if (jfId) return { ...none, kept: true };
-    const run = () => this.researcher.cancelMovie(pid.tmdbId, true);
+    const run = () => this.researcher.cancelMovie(pid.tmdbId, true).then((x) => this.purgeClient(x));
     const r = await run();
     this.sweepCancel(`movie:${pid.tmdbId}`, run);
     this.recentAsks.delete(`movie:${pid.tmdbId}`);
     const requestsWithdrawn = await this.withdrawRequests(s, 'movie', pid.tmdbId, lane);
     this.cache.invalidate('seerr:movie:');
-    return { ok: true, queueRemoved: r.queueRemoved, fileDeleted: r.fileDeleted, unmonitored: r.unmonitored, searchesStopped: r.commandsCancelled, requestsWithdrawn };
+    return { ok: true, queueRemoved: r.queueRemoved, fileDeleted: r.fileDeleted, unmonitored: r.unmonitored, searchesStopped: r.commandsCancelled, requestsWithdrawn, ...(r.clientRemoved ? { clientRemoved: r.clientRemoved } : {}) };
+  }
+
+  /**
+   * Cancel, belt and braces: the arr asked its download client to drop the queue rows (removeFromClient), but a grab the arr had not queued
+   * yet, or a client that ignored the delete, would leave the import running in AltMount. The ids the arr gave us (queue rows and the
+   * just-grabbed history of THIS item only) are deleted from AltMount's own queue. Best effort; no AltMount configured = nothing.
+   */
+  private async purgeClient<T extends { downloadIds?: string[] }>(r: T): Promise<T & { clientRemoved: number }> {
+    const clientRemoved = this.altQueue && r.downloadIds?.length ? await this.altQueue.remove(r.downloadIds).catch(() => 0) : 0;
+    return { ...r, clientRemoved };
   }
 
   /**
@@ -1924,9 +1938,9 @@ export class LiveCatalog {
     if (jfId) for (const e of await this.jf.episodes(s.token, s.userId, jfId).catch(() => [])) if (e.IndexNumber !== undefined && e.IndexNumber !== null) have.add(`${e.ParentIndexNumber ?? 1}:${e.IndexNumber}`);
     const keep = (sn: number, ep: number): boolean => have.has(`${sn}:${ep}`);
     const tvdb = await this.tvdbFor(s, tmdbId);
-    const r = tvdb && this.episodes.enabled ? await this.episodes.cancelSeries(tvdb, { lane, season, keep, deleteFiles: true }) : undefined;
+    const r = tvdb && this.episodes.enabled ? await this.episodes.cancelSeries(tvdb, { lane, season, keep, deleteFiles: true }).then((x) => this.purgeClient(x)) : undefined;
     if (r && tvdb) {
-      const run = () => this.episodes.cancelSeries(tvdb, { lane, season, keep, deleteFiles: true });
+      const run = () => this.episodes.cancelSeries(tvdb, { lane, season, keep, deleteFiles: true }).then((x) => this.purgeClient(x));
       this.sweepCancel(`series:${tmdbId}`, run);
       this.cache.invalidate(`sonarr:eps:${tvdb}`);
     }
@@ -1946,6 +1960,7 @@ export class LiveCatalog {
       keptInLibrary: have.size,
       searchesStopped: r?.commandsCancelled ?? 0,
       requestsWithdrawn,
+      ...(r?.clientRemoved ? { clientRemoved: r.clientRemoved } : {}),
     };
   }
 

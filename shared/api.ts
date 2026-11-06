@@ -67,6 +67,8 @@ export const API = {
   resolve: '/api/resolve',
   /** "Cancel" on the Preparing screen: stop the fetch, drop the queue row, un-monitor, delete what was imported for it */
   prepareCancel: '/api/prepare/cancel',
+  /** per-stage seconds from this server's finished preparations (shared/prepare-progress.ts weightsFromTimings) */
+  prepareWeights: '/api/prepare/weights',
   watched: '/api/watched',
   collection: (id: string) => `/api/collection/${encodeURIComponent(id)}`,
   index: '/api/index',
@@ -235,6 +237,8 @@ export interface PrepareCancelResult {
   searchesStopped?: number;
   /** Seerr requests of this profile that were withdrawn */
   requestsWithdrawn?: number;
+  /** items removed directly from the download client's (AltMount's) own queue, beyond what the arr's removeFromClient already did */
+  clientRemoved?: number;
 }
 
 export interface ReportBody {
