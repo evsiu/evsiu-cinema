@@ -1,6 +1,7 @@
 // Shared pieces of the player and team pages (sports redesign): team-colour helpers, the count-up number, the pop-out cutout,
 // the radar chart and the mirrored comparison bars. Everything is plain SVG / CSS (transform + opacity animations only, so it
 // stays cheap on the Fire TV WebView) and every animation is switched off for prefers-reduced-motion in athlete.css.
+import '../styles/sports-people.css';
 import { usePortrait } from './portrait';
 import { useEffect, useState } from 'react';
 import { initialsOf } from '../../../shared/sports-ui';
@@ -51,7 +52,7 @@ export const heroVars = (color?: string, alt?: string): React.CSSProperties => {
 };
 
 /** ESPN's "full" headshots are transparent PNGs of the player alone: those stand up out of the card instead of sitting in a circle */
-export const isCutout = (src?: string): boolean => !!src && (/espncdn\.com\/.*\/players\/full\//.test(src) || /\/silhouette\.png$/.test(src) || /\/api\/img\/portrait\/[^?]+\?[^#]*kind=cutout/.test(src));
+export const isCutout = (src?: string): boolean => !!src && (/espncdn\.com\/.*\/players\/full\//.test(src) || /\/silhouette\.png$/.test(src) || /^data:image\/svg\+xml.*viewBox%3D%220%200%20300%20400%22/.test(src) || /\/api\/img\/portrait\/[^?]+\?[^#]*kind=cutout/.test(src));
 export const initials = initialsOf;
 
 /** the player's picture: a pop-out cutout (transparent PNG), else a headshot in a circle, else initials */
@@ -60,9 +61,9 @@ export function Face({ src: raw, name, height, className = '' }: { src?: string;
   const src = usePortrait(raw, height * 0.8);
   if (src && !bad && isCutout(src)) return <img className={`ap-cutout ${className}`} src={src} width={Math.round(height * 0.8)} height={height} alt={name} loading="lazy" decoding="async" onError={() => setBad(true)} />;
   if (src && !bad) return <img className={`ap-circle ${className}`} src={src} width={height * 0.62} height={height * 0.62} alt={name} loading="lazy" decoding="async" onError={() => setBad(true)} />;
-  // no picture (or a miss, or a kids profile): a silhouette in the team colour with the initials, same size as a photo so nothing shifts
-  // Studio: a large slot with no picture shows the silhouette bust of the design (head and shoulders in the team colour, the initials on the chest)
-  if (height >= 200) return <span className={`st-cut face ${className}`} role="img" aria-label={name} style={{ width: Math.round(height * 0.7), height, ['--tc' as string]: 'var(--a, #3a4a6b)' }}><i style={{ fontSize: height * 0.16 }}>{initials(name)}</i></span>;
+  // no picture (or a miss, or a kids profile): initials in the team colour, same size as a photo so nothing shifts
+  // no photo is a neutral badge in the team colour with the initials: never a body figure (sports-people.css)
+  if (height >= 200) return <span className={`pe-ini face ${className}`} role="img" aria-label={name} style={{ width: Math.round(height * 0.56), height: Math.round(height * 0.56), fontSize: height * 0.2 }}><b>{initials(name)}</b></span>;
   return <span className={`ap-circle ph ap-silh ${className}`} role="img" aria-label={name} style={{ width: height * 0.62, height: height * 0.62, fontSize: height * 0.2 }}><b>{initials(name)}</b></span>;
 }
 

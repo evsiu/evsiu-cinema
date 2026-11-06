@@ -1,7 +1,6 @@
 // Sports Studio pieces (design canvas "evsiu Media: Sports Studio and refinements", boards 60 to 68): the pop-out cutout, the live hero card with the
 // jersey watermark, and the team-colour wash. Everything is CSS + plain elements (transform / opacity only, no filters on TV), styled in sports-studio.css.
-// The cutout is the silhouette slot of the design: an `Face` picture (ESPN alpha headshot) draws over it when the feed has one, otherwise the silhouette
-// in the team colour carries the team code (no jersey numbers exist in the feed, so none are invented).
+// The faceless silhouette cutout is gone (people art lives in components/sportsArt.tsx): the card is the team-colour wash, the abbreviation watermark and the score.
 import { useNavigate } from 'react-router-dom';
 import { Focusable } from '../nav/spatial';
 import { leagueById, type SportGame, type SportSide } from '../../../shared/sports';
@@ -10,16 +9,6 @@ import { heroColors } from './athlete';
 import { StateText } from '../pages/sportsHub';
 
 export const sideCode = (s: Pick<SportSide, 'short' | 'name'>) => (s.short || s.name).replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase();
-
-/** the silhouette cutout: head + shoulders in the team colour with a rim light, a code on the chest. Sizes come from the parent (CSS). */
-export function Cut({ side, color, text, className = '' }: { side?: 'l' | 'r'; color?: string; text: string; className?: string }) {
-  const c = heroColors(color);
-  return (
-    <span className={`st-cut${side ? ` ${side}` : ''} ${className}`} style={{ ['--tc' as string]: c.a }} aria-hidden="true" data-testid="st-cut">
-      <i data-c={text} aria-hidden="true" />
-    </span>
-  );
-}
 
 const gameHref = (a: AroundGame) => `/sports/game/${encodeURIComponent(a.league)}/${encodeURIComponent(a.game.id)}`;
 
@@ -43,8 +32,6 @@ export function BoardInner({ g, league, hide, mine }: { g: SportGame; league: st
         <i className="st-w1" /><i className="st-w2" />
         <i className="st-wmk l" data-c={sideCode(s0)} aria-hidden="true" /><i className="st-wmk r" data-c={sideCode(s1)} aria-hidden="true" />
       </span>
-      <Cut side="l" color={s0.color} text={sideCode(s0)} />
-      <Cut side="r" color={s1.color} text={sideCode(s1)} />
       <div className="st-hd">
         <span className={`st-bdg${live ? ' hot' : ''}`}>{live && <i className="b3-livedot" />}{live ? 'LIVE' : g.state === 'post' ? 'FINAL' : 'UP NEXT'} · {lg ? leagueMark(lg.short) : league}{mine ? ' ★' : ''}</span>
         <span className="st-clk"><StateText g={g} hide={hide} /></span>

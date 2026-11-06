@@ -4,6 +4,7 @@ import { clockPlan, periodClock } from '../../../../shared/score-track';
 import { leagueById, type BoxGroup, type GameState, type ScoreStep, type ScoreTrack, type TimelineItem } from '../../../../shared/sports';
 import type { CricketMatch, OpenAnswer } from '../../../../shared/sports-data';
 import type { DepthFormation, EloTable, InjuryItem, LeagueTeamStats, PlayerCareer, PlayerGameLog, PlayerSplits, TeamDepth, TeamInjuries, TeamStatGroup } from '../../../../shared/sports-data';
+import { mockCutout } from '../../components/sportsArtMock';
 import { hash, mockPlayerId, rng, teamsFor, teamsPadded } from './sportsHub';
 
 const SURN = ['Okafor', 'Lind', 'Halvorsen', 'Ferrante', 'Moreau', 'Tanaka', 'Castellan', 'Novak', 'Duarte', 'Whitfield', 'Brandt', 'Alvarez', 'Kessler', 'Sato', 'Oyelaran', 'Lindqvist', 'Marsh', 'Quill'];
@@ -188,7 +189,7 @@ const BB_DEPTH: [string, string, number][] = [['PG', 'Point guard', 3], ['SG', '
 
 export function mockTeamDepth(leagueId: string, teamId: string): TeamDepth {
   const l = leagueById(leagueId) ?? leagueById('nba')!;
-  const out = (name: string, pos: [string, string, number][], off: number): DepthFormation => ({ name, positions: pos.map(([k, label, n], pi) => ({ key: k, label, athletes: Array.from({ length: n }, (_, i) => { const nm = mockName(teamId, off + pi * 4 + i); return { id: mockPlayerId(nm), name: nm, jersey: String(1 + ((hash(nm) + i * 7) % 98)), pos: k, headshot: '/silhouette.png', ...(pi === 1 && i === 0 && off === 0 ? { injury: 'Questionable' } : {}) }; }) })) });
+  const out = (name: string, pos: [string, string, number][], off: number): DepthFormation => ({ name, positions: pos.map(([k, label, n], pi) => ({ key: k, label, athletes: Array.from({ length: n }, (_, i) => { const nm = mockName(teamId, off + pi * 4 + i); return { id: mockPlayerId(nm), name: nm, jersey: String(1 + ((hash(nm) + i * 7) % 98)), pos: k, headshot: mockCutout(nm), ...(pi === 1 && i === 0 && off === 0 ? { injury: 'Questionable' } : {}) }; }) })) });
   const formations = l.sport === 'football' ? FB_DEPTH.map((f, i) => out(f.name, f.pos, i * 30)) : l.sport === 'basketball' ? [out('Rotation', BB_DEPTH, 0)] : [];
   return { league: l.id, teamId, formations, asOf: Date.now(), source: 'espn' };
 }

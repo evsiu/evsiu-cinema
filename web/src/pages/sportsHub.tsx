@@ -23,6 +23,7 @@ import '../styles/sports-fit.css'; // the redesign layer: tokens, glass tiers, s
 import { Roll } from '../components/Roll';
 import { useSubtiles } from '../components/useSubtiles';
 import { Later, PlayoffPicture } from '../components/b4Lazy';
+import { logoUrl, teamLogoFor } from '../components/sportsArt';
 
 export const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const addDays = (n: number) => {
@@ -49,11 +50,12 @@ export const lettersThatFit = (px: number, floor: number, want: number): number 
 
 /** a team's mark: its logo, else a disc in the team colour with its letters; an athlete gets the country flag.
  *  The disc is always exactly as big as the picture it stands in for (never a pill) and its letters are cut to what fits at the text floor. */
-export function Badge({ s, size = 40 }: { s: SportSide; size?: number }) {
+export function Badge({ s, size = 40, league }: { s: SportSide; size?: number; league?: string }) {
   const [bad, setBad] = useState(false);
   const [px, setPx] = useState(size);
   const ref = useRef<HTMLSpanElement>(null);
-  const url = imgUrl(s.logo) || imgUrl(s.flag);
+  // logos go through the BFF's /api/img/logo proxy; a team the feed gave no logo gets ESPN's pattern for its league (BUF, MIN ...), else the letters
+  const url = logoUrl(imgUrl(s.logo), size * 1.5) || teamLogoFor(league, s, size * 1.5) || logoUrl(imgUrl(s.flag), size * 1.5);
   useEffect(() => setBad(false), [url]);
   const img = (!bad && url) || undefined;
   // some pages resize their badges in CSS (phone, TV): the letters are fitted to the size that is on screen

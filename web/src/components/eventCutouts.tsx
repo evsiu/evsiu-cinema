@@ -33,10 +33,10 @@ export function FaceOff({ a, b, mid, hide, done }: { a: SportSide; b: SportSide;
 
 /** the top three of a leaderboard or classification as cutout cards (position, name, to par / gap) */
 export function Podium({ field, golf }: { field: FieldEntry[]; golf: boolean }) {
-  const top = field.slice(0, 3);
+  const top = field.slice(0, field.length >= 5 ? 5 : 3); // the leaders: top five when the field has them
   if (top.length < 3) return null;
   return (
-    <div className="ev-pod" data-testid="event-podium">
+    <div className="ev-pod" data-testid="event-podium" style={{ ['--n' as string]: top.length }}>
       {top.map((f, i) => (
         <div key={f.pos + f.name} className={`ev-pod-c p${i + 1}`}>
           <b className="ev-pod-pos">{f.pos}</b>

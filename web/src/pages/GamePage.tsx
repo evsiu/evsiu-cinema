@@ -16,7 +16,7 @@ import { LivePitches } from '../components/PitchZone';
 import { BaseballModule, FootballModule, HockeyModule, SoccerModule } from '../components/sportModules';
 import { LiveRail } from '../components/SportsTimeline';
 import { ErrorNote, Spinner } from '../components/ui';
-import { Cut, sideCode } from '../components/studioCards';
+import { GameHeroArt, PlayerOfGameCard } from '../components/sportsArt';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { LiveBeam } from '../fx/Libs';
 import { oddsVisible } from '../../../shared/odds';
@@ -150,7 +150,7 @@ export function GamePage() {
     return (
       <div className={`gm-side ${align}${win ? ' win' : ''}${!hide && g.state === 'post' && !s.winner ? ' lose' : ''}`}>
         <Focusable as="div" className="gm-teamlink" onEnter={() => s.teamId && nav(`/sports/team/${encodeURIComponent(lid)}/${encodeURIComponent(s.teamId)}`)} testId={`team-link-${s.teamId}`} label={`${s.name} team page`}>
-          <Badge s={s} size={112} />
+          <Badge s={s} size={112} league={lid} />
           <b>{s.name}</b>
         </Focusable>
         {s.record && <small>{s.record}</small>}
@@ -195,8 +195,6 @@ export function GamePage() {
       <header className="gm-hero" style={{ ['--ca' as string]: `#${ca}`, ['--ch' as string]: `#${ch}`, ['--ca7' as string]: rgba(ca, 0.72), ['--ch7' as string]: rgba(ch, 0.72), ['--ca2' as string]: rgba(ca, 0.2), ['--ch2' as string]: rgba(ch, 0.2) }}>
         {imgUrl(away.logo) && <img className="gm-wm l" src={imgUrl(away.logo)} alt="" aria-hidden="true" />}
         {imgUrl(home.logo) && <img className="gm-wm r" src={imgUrl(home.logo)} alt="" aria-hidden="true" />}
-        <Cut side="l" color={away.color} text={sideCode(away)} className="gm-cut" />
-        <Cut side="r" color={home.color} text={sideCode(home)} className="gm-cut" />
         <div className="gm-bar">
           <Focusable className="chip sm gm-back" focusKey="GP-back" onEnter={() => nav(`/sports/league/${encodeURIComponent(league.id)}`)} testId="game-back"><Icon name="back" size={16} /> {league.short}</Focusable>
           <RecordGame g={g} away={away} home={home} />
@@ -211,14 +209,15 @@ export function GamePage() {
           </div>
           {side(home, 'r', ch)}
         </div>
+        <GameHeroArt d={data} away={away} home={home} sport={sport} hide={!!hide} />
       </header>
       <div className="gm-body">
         <LiveRail scope={{ label: `${away.short} @ ${home.short}`, words: [away.name, home.name, nick(away.name), nick(home.name)], broadcasts: g.state === 'in' ? [g.broadcast] : [] }} title="Watch this game" hideWhenEmpty idPrefix="GPT" />
         <div className="gm-tabs-wrap">
           <div className="gx-strip" data-testid="game-strip" aria-label={hide ? `${away.short} at ${home.short}` : `${away.short} ${away.score ?? ''}, ${home.short} ${home.score ?? ''}, ${clockLine}`}>
-            <span className={`gx-t${!hide && away.winner ? ' win' : ''}`} style={{ borderColor: `#${ca}` }}><Badge s={away} size={34} />{away.short}{g.state !== 'pre' && <b>{hide ? '\u00b7' : <Roll value={away.score ?? ''} />}</b>}</span>
+            <span className={`gx-t${!hide && away.winner ? ' win' : ''}`} style={{ borderColor: `#${ca}` }}><Badge s={away} size={34} league={lid} />{away.short}{g.state !== 'pre' && <b>{hide ? '\u00b7' : <Roll value={away.score ?? ''} />}</b>}</span>
             <span className={`gx-mid${g.state === 'in' ? ' live' : ''}`}>{g.state === 'in' ? <i className="gm-pulse" /> : null}{clockLine}</span>
-            <span className={`gx-t r${!hide && home.winner ? ' win' : ''}`} style={{ borderColor: `#${ch}` }}>{g.state !== 'pre' && <b>{hide ? '\u00b7' : <Roll value={home.score ?? ''} />}</b>}{home.short}<Badge s={home} size={34} /></span>
+            <span className={`gx-t r${!hide && home.winner ? ' win' : ''}`} style={{ borderColor: `#${ch}` }}>{g.state !== 'pre' && <b>{hide ? '\u00b7' : <Roll value={home.score ?? ''} />}</b>}{home.short}<Badge s={home} size={34} league={lid} /></span>
           </div>
           {tabs.length > 1 && (
             <FocusSection focusKey="GP-tabs" className="gm-tabs" row testId="gp-tabs">
@@ -236,6 +235,7 @@ export function GamePage() {
         )}
         {tab === 'overview' && (
           <div className="gm-ov">
+            <PlayerOfGameCard d={data} sport={sport} away={away} home={home} hide={!!hide} />
             {ov.recap && <p className="gm-recap"><b>{data.recap!.headline}</b>{data.recap!.summary ? ` ${data.recap!.summary}` : ''}</p>}
             <div className="gm-cols">
               <div className="gm-col main">

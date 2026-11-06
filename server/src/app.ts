@@ -25,6 +25,7 @@ import { NflverseStore } from './sync/nflverse';
 import { startNightlySync } from './sync';
 import { resolveVenue, wantsWeather } from './venues';
 import { Portraits, proxyHeadshots, registerPortraitRoute } from './portraits';
+import { Logos, registerLogoRoute } from './sports-logos';
 import { annotateBlurhash, ImageCache, imageSelfTest, imageSrcs, pickFormat, type ImageSelfTest } from './images';
 import { resolveClientClass, type ClientClass } from '../../shared/quality/caps';
 import { ThroughputEstimator } from '../../shared/quality/smartstart';
@@ -589,6 +590,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   const portraitsOn = () => process.env.SPORTS_PORTRAITS !== 'off';
   const portraits = new Portraits({ dir: join(cfg.cacheDir, 'portraits'), fetchImpl: egress, log: (l) => app.log.warn(l) });
   registerPortraitRoute(app, portraits, signer, portraitsOn);
+  // league / team logos: same idea, a closed list of ESPN logo folders (shared/sports-art.ts), WebP with alpha, immutable + ETag
+  registerLogoRoute(app, new Logos({ dir: join(cfg.cacheDir, 'logos'), fetchImpl: egress, log: (l) => app.log.warn(l) }), portraitsOn);
   const px = <T,>(league: string, data: T): T => (portraitsOn() ? proxyHeadshots(data, league, signer) : data);
   // which live game the playing channel is airing (play-location overlay): strict, unique matches only (shared/venue-link.ts)
   catalog.liveGameLink = (info) => linkLiveGame({ id: info.channelId, name: info.name, programs: [info.now].filter((p): p is NonNullable<typeof p> => !!p), now: info.now }, (l) => espn.scoreboard(l));

@@ -11,7 +11,8 @@ import { DockCounts } from '../components/LiveDock';
 import { leagueById, teamKey, type SportGame, type SportSide } from '../../../shared/sports';
 import { leagueMark, pickHeroes, tickerOrder, type AroundGame } from '../../../shared/sports-live';
 import { Badge, StateText } from './sportsHub';
-import { Cut, StudioLiveCard, sideCode } from '../components/studioCards';
+import { LeagueLogo } from '../components/sportsArt';
+import { StudioLiveCard } from '../components/studioCards';
 import { HubHeadlines, SkeletonRows, useNow } from './sportsLive';
 import '../styles/sports-b3.css';
 
@@ -38,7 +39,7 @@ function BandCard({ a, i, hide, mine }: { a: AroundGame; i: number; hide: boolea
   return (
     <Focusable as="div" focusKey={`HB-${i}`} extraProps={hold} className={`b3-card k-${g.state}${mine ? ' mine' : ''}`} onEnter={() => nav(gameHref(a))} testId={`band-${g.id}`} label={`${g.sides[0].name} versus ${g.sides[1].name}`}>
       <div className="b3-card-h">
-        <span className="b3-k" title={mine ? 'One of your teams' : undefined}>{lg ? leagueMark(lg.short) : a.league}{mine ? <i className="b3-yours" aria-label="your team">★</i> : null}</span>
+        <span className="b3-k" title={mine ? 'One of your teams' : undefined}>{lg ? <LeagueLogo league={a.league} size={34} /> : a.league}{mine ? <i className="b3-yours" aria-label="your team">★</i> : null}</span>
         <span className={`b3-st${g.state === 'in' ? ' live' : ''}`}>{g.state === 'in' && <i className="b3-livedot" />}{g.state === 'pre' ? clock(g.start) : <StateText g={g} hide={hide} />}</span>
       </div>
       <Row s={g.sides[0]} g={g} hide={hide} dim={lead >= 0 && Number(g.sides[0].score) < lead} />
@@ -58,7 +59,7 @@ function MineTile({ a, i, favs, hide }: { a: AroundGame; i: number; favs: Set<st
   const lg = leagueById(a.league);
   return (
     <Focusable as="div" focusKey={`HM-${i}`} extraProps={hold} className={`b3-team k-${g.state}`} onEnter={() => nav(gameHref(a))} testId={`mine-${g.id}`} label={`${me.name} against ${opp.name}`}>
-      <Cut color={me.color} text={sideCode(me)} className="st-mine-cut" />
+      <span className="pe-mine-logo"><Badge s={me} size={52} league={a.league} /></span>
       <b className="b3-tn">{me.short || me.name}</b>
       <span className="b3-tk">{lg ? leagueMark(lg.short) : a.league} · vs {opp.short || opp.name}</span>
       <span className={`b3-ts${g.state === 'in' ? ' live' : ''}`}>

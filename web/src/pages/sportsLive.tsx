@@ -1,6 +1,7 @@
 // Sports pulse: the hub's hero carousel + score ticker, shared helpers (the "around the leagues" fetch) and the skeletons that
 // give every sports page a first paint with no layout shift. Data: the same scoreboards the league pages read
 // (source.getScoreboard); nothing is stored. Kids profiles get no games from the source, so nothing shows for them.
+import { LeagueLogo } from '../components/sportsArt';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
@@ -10,7 +11,7 @@ import { SlideRow } from '../components/SlideRow';
 import { useSubtiles } from '../components/useSubtiles';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { channelForBroadcast, leagueById, leagueTheme, teamKey, type League, type SportGame, type SportNewsItem } from '../../../shared/sports';
-import { accent, leagueMark, pickHeroes, tickerOrder, type AroundGame } from '../../../shared/sports-live';
+import { accent, pickHeroes, tickerOrder, type AroundGame } from '../../../shared/sports-live';
 import type { LiveChannel } from '../../../shared/types';
 import { Badge, StateText, ymd } from './sportsHub';
 import { NewsBlock, useNearScreen } from './leagueParts';
@@ -78,7 +79,7 @@ function HeroSlide({ item, hide }: { item: AroundGame; hide: boolean }) {
   const showScore = g.state !== 'pre' && !hide;
   return (
     <div className={`s4-slide k-${g.state}`} style={{ ['--ha' as string]: a, ['--hb' as string]: b }} data-league={lid}>
-      <span className="s4-hero-mark" aria-hidden="true">{leagueMark(lg.short)}</span>
+      <span className="s4-hero-mark pe-ghost" aria-hidden="true"><LeagueLogo league={lid} size={220} className="pe-ghost-logo" /></span>
       <div className="s4-hero-top">
         <span className="sx-kicker">{g.state === 'in' ? 'Live now' : g.state === 'pre' ? 'Up next' : 'Final'} · {lg.short}</span>
         <StateChip g={g} hide={hide} />
@@ -167,7 +168,7 @@ function TickerChip({ a, i, hide, favs, pre = 'SX-T' }: { a: AroundGame; i: numb
       testId={`ticker-${g.id}`}
       label={`${g.sides[0].name} versus ${g.sides[1].name}`}
     >
-      <div className="sx-t-head"><b>{lg ? leagueMark(lg.short) : a.league}{mine ? ' · yours' : ''}</b><StateChip g={g} hide={hide} /></div>
+      <div className="sx-t-head"><b className="pe-head">{lg ? <LeagueLogo league={a.league} size={34} /> : a.league}{mine ? ' · yours' : ''}</b><StateChip g={g} hide={hide} /></div>
       {g.sides.map((s) => (
         <div key={s.name} className={`sx-t-row${s.winner ? ' win' : g.state === 'post' && s.winner === false ? ' lose' : ''}`}>
           <Badge s={s} size={32} />

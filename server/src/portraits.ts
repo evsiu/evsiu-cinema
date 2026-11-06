@@ -90,7 +90,7 @@ export class Portraits {
     for (let i = 0; i < tries; i++) {
       if (i) { this.stats.retries++; await new Promise((r) => setTimeout(r, 150 * i)); }
       try {
-        const res = await this.d.fetchImpl(url, { signal: AbortSignal.timeout(this.d.timeoutMs ?? 5000), headers: { accept: 'image/png,image/jpeg,image/webp' } });
+        const res = await this.d.fetchImpl(url, { signal: AbortSignal.timeout(this.d.timeoutMs ?? 5000), headers: { accept: 'image/png,image/jpeg,image/webp', 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36' } });
         if (res.status >= 500) { last = 'error'; continue; }
         if (!res.ok) return { miss: 'missing' };
         const body = Buffer.from(await res.arrayBuffer());
@@ -208,6 +208,8 @@ export function registerPortraitRoute(app: FastifyInstance, p: Portraits, signer
     const alt = q.alt && /^\d{1,12}$/.test(q.alt) ? q.alt : undefined;
     const r = await p.get(sport, id, kind, w, alt, q.native === '1');
     if ('miss' in r) return reply.code(404).header('Cache-Control', r.reason === 'missing' ? 'public, max-age=3600' : 'no-store').header('x-evsiu-fallback', 'silhouette').send({ error: 'no portrait', fallback: 'silhouette' });
-    return reply.header('Cache-Control', 'public, max-age=604800').header('X-Content-Type-Options', 'nosniff').header('Content-Security-Policy', "sandbox; default-src 'none'").type(r.contentType).send(r.body);
+    const etag = `"${createHash('sha1').update(r.body).digest('hex').slice(0, 20)}"`;
+    if (req.headers['if-none-match'] === etag) return reply.code(304).header('ETag', etag).header('Cache-Control', 'public, max-age=604800, immutable').send();
+    return reply.header('Cache-Control', 'public, max-age=604800, immutable').header('ETag', etag).header('X-Content-Type-Options', 'nosniff').header('Content-Security-Policy', "sandbox; default-src 'none'").type(r.contentType).send(r.body);
   });
 }
