@@ -7,7 +7,7 @@ import { composeBalls, MAX_BALLS, type Ball, type SwarmVariant } from './swarmSc
 import type { FxUniforms } from './swarmRender';
 
 type Lab = [number, number, number];
-export type ErrKind = 'source' | 'nofound' | 'offline' | 'disk' | 'timeout' | 'cancelled' | 'fatal';
+export type ErrKind = 'source' | 'nofound' | 'offline' | 'disk' | 'timeout' | 'cancelled' | 'fatal' | 'warn';
 export type FinishId = 'drop' | 'check' | 'checkin' | 'smile' | 'play' | 'splitplay' | 'iris' | 'ring' | 'ripple' | 'splash' | 'pulse';
 export type StageColor = 'fixed' | 'hybrid';
 
@@ -21,13 +21,19 @@ export interface FxInput {
   finish?: FinishId;
   /** 0..1 livelier gradient (flowing palette, rim light, inner glow) */
   lively?: number;
+  /** hue drift in OKLab, degrees (the whole palette slowly swings +- this much) */
+  hueDrift?: number;
+  /** 0..1 colour wave travelling along the orbit (per-blob palette position) */
+  wave?: number;
+  /** 0..1 anchor the gradient to progress (the swarm's tone moves along the palette as work advances) */
+  anchor?: number;
   /** spike count / 2 (default 6 = 12 spikes); fewer reads better at small sizes. Constant per instance. */
   spikes?: number;
 }
 export type SwarmInputFx = SwarmInput & FxInput;
 export interface FxParams {
   spike: number; sp1: number; sp2: number; live: number; ph: number; ring: number;
-  loose: number; flat: number; fin: number; hand: number; finish: FinishId; fxAlpha: number;
+  loose: number; flat: number; wave: number; bias: number; fin: number; hand: number; finish: FinishId; fxAlpha: number;
 }
 export type SwarmParamsFx = SwarmParams & FxParams;
 
@@ -77,6 +83,7 @@ const KIND: Record<ErrKind, number[]> = {
   disk: [0, 0, 0.8, 0, 0, 1, 0.1, 0.2],
   timeout: [0, 0, 0.55, 0.35, 0, 0.55, 0.25, 0.65],
   cancelled: [0, 0, 0, 0.65, 0.85, 0, 0.45, 0.4],
+  warn: [0, 0, 0.8, 0, 0, 0, 0, 0],
 };
 const NK = 8;
 
@@ -143,6 +150,7 @@ export function composeBallsFx(v: SwarmVariant, P: SwarmParamsFx, low = false): 
       return { x: b.x * sx, y: b.y * sy + dy, r: b.r * k * (1 - 0.1 * P.loose + 0.12 * P.flat), c: b.c, x2: b.x2 == null ? undefined : b.x2 * sx, y2: b.y2 == null ? undefined : b.y2! * sy + dy };
     });
   }
+  if (P.wave > 0.001) balls = balls.map((b, i) => (i < 12 && b.x2 == null ? { ...b, c: Math.max(0, Math.min(3, b.c + 1.1 * P.wave * Math.sin(Math.atan2(b.y, b.x) * 1 - P.ph * 1.6))) } : b));
   const F = P.fin;
   if (P.finish !== 'drop' && P.ready > 0.999 && (F > 0 || P.hand > 0)) {
     const id = P.finish;
@@ -222,6 +230,9 @@ export class SwarmEngineFx extends SwarmEngine {
   private sph1 = 0;
   private sph2 = 0;
   private live = 0;
+  private drift = 0;
+  private wv = 0;
+  private anc = 0;
   private spk = 0;
   private ring = 0;
   private lastStage = 0;
@@ -265,6 +276,9 @@ export class SwarmEngineFx extends SwarmEngine {
     const P = super.step(dt * (1 - 0.55 * slow), inp) as SwarmParamsFx;
     // gradient phases and spike phases are integrated (rates change, positions never jump)
     this.live += ((inp.lively ?? 0) - this.live) * k1(0.8);
+    this.drift += ((inp.hueDrift ?? 0) - this.drift) * k1(0.8);
+    this.wv += ((inp.wave ?? 0) - this.wv) * k1(0.8);
+    this.anc += ((inp.anchor ?? 0) - this.anc) * k1(0.8);
     const mo = still ? 0 : 1;
     this.ph += 0.55 * dt * mo;
     this.sph1 += (0.9 + 0.5 * this.fl) * dt * mo;
@@ -284,6 +298,10 @@ export class SwarmEngineFx extends SwarmEngine {
       mix(RED_HOT[i]!, hot);
       mix(AMBER[i]!, this.kv[2]! * 0.75);
       mix(GREY[i]!, this.kv[3]! * 0.8);
+      if (this.drift > 0.01) {
+        const th = ((this.drift * Math.PI) / 180) * Math.sin(this.ph * 0.45);
+        L = [L[0], L[1] * Math.cos(th) - L[2] * Math.sin(th), L[1] * Math.sin(th) + L[2] * Math.cos(th)];
+      }
       return labToRgb(L);
     });
     // finish
@@ -300,7 +318,7 @@ export class SwarmEngineFx extends SwarmEngine {
     this.lastStage = P.stage;
     return Object.assign(P, {
       colors, alpha: P.alpha * alphaDim, done,
-      spike: this.spk, sp1: this.sph1, sp2: this.sph2, live: this.live, ph: this.ph, ring: this.ring, loose: this.kv[4]!, flat: this.kv[5]!,
+      spike: this.spk, sp1: this.sph1, sp2: this.sph2, live: this.live, ph: this.ph, ring: this.ring, loose: this.kv[4]!, flat: this.kv[5]!, wave: this.wv * (1 - P.ready), bias: (clamp01(P.p) - 0.5) * 2 * this.anc,
       fin, hand: fid === 'iris' || fid === 'ring' ? handIris : hand, finish: fid, fxAlpha,
     });
   }
@@ -308,7 +326,7 @@ export class SwarmEngineFx extends SwarmEngine {
 
 /** shader uniforms for a frame */
 export function fxUniforms(P: SwarmParamsFx, spikes = 6): FxUniforms {
-  return { live: P.live, ph: P.ph, spike: P.spike, n: spikes, s1: P.sp1, s2: P.sp2, ring: P.ring };
+  return { live: P.live, ph: P.ph, spike: P.spike, n: spikes, s1: P.sp1, s2: P.sp2, ring: P.ring, bias: P.bias };
 }
 
 // ---- the fragment shader with the fx layers (WebGL1). The default shader in swarmRender.ts is NOT changed. ---------------------------------
@@ -325,6 +343,7 @@ uniform float uAlpha;
 uniform float uPx;
 uniform vec4 uL;
 uniform vec4 uS;
+uniform vec4 uM;
 varying vec2 vUv;
 vec3 pal(float c){return uP0*max(0.0,1.0-abs(c))+uP1*max(0.0,1.0-abs(c-1.0))+uP2*max(0.0,1.0-abs(c-2.0))+uP3*max(0.0,1.0-abs(c-3.0));}
 void main(){
@@ -366,9 +385,9 @@ void main(){
     vec2 n=-g/gl;
     vec3 irid=pal(1.5+1.5*sin(atan(n.y,n.x)+ph*0.5));
     float spec=pow(max(dot(n,vec2(-0.55,-0.83)),0.0),10.0);
-    oc=mix(base,pal(f),0.5*uL.x);
-    oc=mix(oc,irid,0.35*rim*uL.x);
-    oc+=uL.x*(0.12*depth*(vec3(1.0)-oc)+0.35*spec*rim);
+    oc=mix(base,pal(clamp(f+uS.w*1.5,0.0,3.0)),0.5*uL.x*uM.x);
+    oc=mix(oc,irid,0.35*rim*uL.x*uM.y);
+    oc+=uL.x*(0.12*depth*uM.z*(vec3(1.0)-oc)+0.35*spec*rim*uM.w);
   }
   float ra=0.0;
   if(uS.z>0.001){ra=clamp(1.5-abs((s-0.46)/gl)/uPx,0.0,1.0)*uS.z*0.8*uAlpha;}

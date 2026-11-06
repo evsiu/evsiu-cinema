@@ -9,7 +9,6 @@
 import type { Ball } from './swarmScenes';
 import { MAX_BALLS } from './swarmScenes';
 import type { RGB } from './swarm';
-import { FS_FX } from './swarmFx';
 
 /** uniforms of the opt-in fx shader (fx/swarmFx.ts); the default shader ignores them */
 export interface FxUniforms {
@@ -20,6 +19,10 @@ export interface FxUniforms {
   s1: number;
   s2: number;
   ring: number;
+  /** gradient anchor bias -1..1 (palette coordinate shift) */
+  bias?: number;
+  /** layer weights of the livelier gradient: flow, iridescent rim, inner glow, specular (default all 1; the lab turns them off one by one) */
+  layers?: [number, number, number, number];
 }
 
 export interface SwarmRenderer {
@@ -188,7 +191,7 @@ class GLRenderer implements SwarmRenderer {
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('swarm shader: link failed');
     this.prog = p;
     gl.useProgram(p);
-    for (const n of ['uA', 'uB', 'uP0', 'uP1', 'uP2', 'uP3', 'uAlpha', 'uPx', 'uL', 'uS']) this.loc[n] = gl.getUniformLocation(p, n);
+    for (const n of ['uA', 'uB', 'uP0', 'uP1', 'uP2', 'uP3', 'uAlpha', 'uPx', 'uL', 'uS', 'uM']) this.loc[n] = gl.getUniformLocation(p, n);
     this.buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
@@ -234,7 +237,9 @@ class GLRenderer implements SwarmRenderer {
     gl.uniform1f(this.loc.uPx!, 1 / this.size);
     if (fx) {
       gl.uniform4f(this.loc.uL!, fx.live, fx.ph, fx.spike, fx.n);
-      gl.uniform4f(this.loc.uS!, fx.s1, fx.s2, fx.ring, 0);
+      gl.uniform4f(this.loc.uS!, fx.s1, fx.s2, fx.ring, fx.bias ?? 0);
+      const m = fx.layers ?? [1, 1, 1, 1];
+      gl.uniform4f(this.loc.uM!, m[0], m[1], m[2], m[3]);
     }
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -351,12 +356,12 @@ class VecRenderer implements SwarmRenderer {
 }
 
 /** one renderer for one canvas, chosen once. `gl` needs WebGL1 and a shader that compiles; anything else gets the vector renderer on the same canvas. */
-export function createRenderer(canvas: HTMLCanvasElement, opts: { gl: boolean; grid?: number; fx?: boolean }): SwarmRenderer | null {
+export function createRenderer(canvas: HTMLCanvasElement, opts: { gl: boolean; grid?: number; /** fragment shader source for the opt-in fx (fx/swarmFx.ts FS_FX); default shader when omitted */ fs?: string }): SwarmRenderer | null {
   if (opts.gl) {
     try {
       const gl = (canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false, powerPreference: 'low-power' }) ??
         canvas.getContext('experimental-webgl')) as WebGLRenderingContext | null;
-      if (gl) return new GLRenderer(canvas, gl, opts.fx ? FS_FX : FS);
+      if (gl) return new GLRenderer(canvas, gl, opts.fs ?? FS);
     } catch {
       /* fall through to the vector renderer; a canvas that already holds a GL context cannot give a 2D one, so the caller retries on a fresh canvas */
       return null;
