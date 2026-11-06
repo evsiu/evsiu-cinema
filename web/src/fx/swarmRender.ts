@@ -9,13 +9,25 @@
 import type { Ball } from './swarmScenes';
 import { MAX_BALLS } from './swarmScenes';
 import type { RGB } from './swarm';
+import { FS_FX } from './swarmFx';
+
+/** uniforms of the opt-in fx shader (fx/swarmFx.ts); the default shader ignores them */
+export interface FxUniforms {
+  live: number;
+  ph: number;
+  spike: number;
+  n: number;
+  s1: number;
+  s2: number;
+  ring: number;
+}
 
 export interface SwarmRenderer {
   readonly kind: 'gl' | 'vec';
   /** set the drawing buffer to `cssPx * dpr` whole device pixels; returns that size. Safe to call every frame (a no-op when unchanged). */
   resize(cssPx: number, dpr: number): number;
   /** draw one frame (synchronous: call it right after resize in the same task and nothing blank is ever shown) */
-  draw(balls: Ball[], pal: RGB[], alpha: number): void;
+  draw(balls: Ball[], pal: RGB[], alpha: number, fx?: FxUniforms): void;
   destroy(): void;
 }
 
@@ -153,7 +165,7 @@ class GLRenderer implements SwarmRenderer {
     this.lost = false;
     this.build();
   };
-  constructor(private canvas: HTMLCanvasElement, gl: WebGLRenderingContext) {
+  constructor(private canvas: HTMLCanvasElement, gl: WebGLRenderingContext, private fs: string = FS) {
     this.gl = gl;
     canvas.addEventListener('webglcontextlost', this.onLost);
     canvas.addEventListener('webglcontextrestored', this.onRestored);
@@ -171,12 +183,12 @@ class GLRenderer implements SwarmRenderer {
     };
     const p = gl.createProgram()!;
     gl.attachShader(p, sh(gl.VERTEX_SHADER, VS));
-    gl.attachShader(p, sh(gl.FRAGMENT_SHADER, FS));
+    gl.attachShader(p, sh(gl.FRAGMENT_SHADER, this.fs));
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('swarm shader: link failed');
     this.prog = p;
     gl.useProgram(p);
-    for (const n of ['uA', 'uB', 'uP0', 'uP1', 'uP2', 'uP3', 'uAlpha', 'uPx']) this.loc[n] = gl.getUniformLocation(p, n);
+    for (const n of ['uA', 'uB', 'uP0', 'uP1', 'uP2', 'uP3', 'uAlpha', 'uPx', 'uL', 'uS']) this.loc[n] = gl.getUniformLocation(p, n);
     this.buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
@@ -197,7 +209,7 @@ class GLRenderer implements SwarmRenderer {
     }
     return px;
   }
-  draw(balls: Ball[], pal: RGB[], alpha: number) {
+  draw(balls: Ball[], pal: RGB[], alpha: number, fx?: FxUniforms) {
     if (this.lost || !this.prog) return;
     const gl = this.gl;
     this.A.fill(0);
@@ -220,6 +232,10 @@ class GLRenderer implements SwarmRenderer {
     }
     gl.uniform1f(this.loc.uAlpha!, alpha);
     gl.uniform1f(this.loc.uPx!, 1 / this.size);
+    if (fx) {
+      gl.uniform4f(this.loc.uL!, fx.live, fx.ph, fx.spike, fx.n);
+      gl.uniform4f(this.loc.uS!, fx.s1, fx.s2, fx.ring, 0);
+    }
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
@@ -249,7 +265,7 @@ class VecRenderer implements SwarmRenderer {
     }
     return px;
   }
-  draw(balls: Ball[], pal: RGB[], alpha: number) {
+  draw(balls: Ball[], pal: RGB[], alpha: number, _fx?: FxUniforms) {
     const ctx = this.ctx;
     const W = this.size;
     const G = this.grid;
@@ -335,12 +351,12 @@ class VecRenderer implements SwarmRenderer {
 }
 
 /** one renderer for one canvas, chosen once. `gl` needs WebGL1 and a shader that compiles; anything else gets the vector renderer on the same canvas. */
-export function createRenderer(canvas: HTMLCanvasElement, opts: { gl: boolean; grid?: number }): SwarmRenderer | null {
+export function createRenderer(canvas: HTMLCanvasElement, opts: { gl: boolean; grid?: number; fx?: boolean }): SwarmRenderer | null {
   if (opts.gl) {
     try {
       const gl = (canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false, powerPreference: 'low-power' }) ??
         canvas.getContext('experimental-webgl')) as WebGLRenderingContext | null;
-      if (gl) return new GLRenderer(canvas, gl);
+      if (gl) return new GLRenderer(canvas, gl, opts.fx ? FS_FX : FS);
     } catch {
       /* fall through to the vector renderer; a canvas that already holds a GL context cannot give a 2D one, so the caller retries on a fresh canvas */
       return null;
