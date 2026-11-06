@@ -15,7 +15,7 @@
 .sg-card.wide { grid-column: span 2; }
 .sg-card[data-focused="true"] { outline: 2px solid var(--focus, #fff); outline-offset: 2px; background: rgba(255,255,255,.1); }
 .sg-head { display: flex; justify-content: space-between; align-items: center; font-size: .78rem; opacity: .85; }
-.sg-state { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; letter-spacing: .02em; }
+.sg-state { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; letter-spacing: .02em; }
 .sg-state.live { color: #ff5a5f; opacity: 1; }
 .sg-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: sg-pulse 1.6s ease-in-out infinite; }
 @keyframes sg-pulse { 50% { opacity: .3; } }
@@ -33,16 +33,15 @@
 .sg-story { font-size: .8rem; opacity: .7; line-height: 1.35; }
 .tb { border-radius: 50%; object-fit: contain; flex: none; display: inline-block; }
 .tb.flag { object-fit: cover; box-shadow: 0 0 0 1px rgba(255,255,255,.15); }
-/* letters in a fallback badge: 14px floor (22px on the TV, 15px at 1280); the circle (--bs = its size) grows into a pill when three letters need more room */
-.tb-fallback { --tb-floor: 14px; display: inline-grid; place-items: center; font-weight: 500; letter-spacing: 0; font-size: max(var(--tb-floor), calc(var(--bs, 40) * .34px)); line-height: 1; padding: 0 .3em; box-sizing: border-box; min-width: max-content; border-radius: 999px; white-space: nowrap; overflow: visible; text-overflow: clip; }
-html.layout-tv .tb-fallback { --tb-floor: var(--tv-lab, 22px); }
+/* a missing crest: a disc in the team colour, exactly as big as the picture it replaces (never a pill), letters sized in Badge (pages/sportsHub.tsx) at no less than the text floor */
+html .tb.tb-fallback { display: inline-flex; align-items: center; justify-content: center; font-weight: 400; letter-spacing: 0; line-height: 1; padding: 0; min-width: 0; box-sizing: border-box; border-radius: 50%; white-space: nowrap; overflow: hidden; text-overflow: clip; font-synthesis: none; }
 .sg-field, .sg-bouts { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
 .sg-field li { display: flex; align-items: center; gap: 8px; font-size: .88rem; }
 .sg-field li b { width: 1.6em; opacity: .6; font-variant-numeric: tabular-nums; } .sg-field li span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sg-field li em, .sg-bouts li em { font-style: normal; opacity: .8; font-variant-numeric: tabular-nums; }
 .sg-bouts li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: .88rem; } .sg-bouts li i { opacity: .5; font-style: normal; font-size: .75rem; }
-.sg-bouts li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .sg-bouts li em { margin-left: auto; } .sg-bouts li em.live { color: #ff5a5f; font-weight: 500; }
-.sg-bouts li small { opacity: .55; width: 5.5em; flex: none; } .sg-bouts.full li span.win { font-weight: 500; }
+.sg-bouts li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .sg-bouts li em { margin-left: auto; } .sg-bouts li em.live { color: #ff5a5f; font-weight: 400; }
+.sg-bouts li small { opacity: .55; width: 5.5em; flex: none; } .sg-bouts.full li span.win { font-weight: 400; }
 .sg-more { font-size: .78rem; opacity: .6; }
 .sg-detail .sg-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: .85rem; opacity: .75; margin-bottom: 14px; }
 .sg-vs { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 14px; }
@@ -56,7 +55,7 @@ html.layout-tv .tb-fallback { --tb-floor: var(--tv-lab, 22px); }
 .st-row { border-radius: 12px; background: rgba(255,255,255,.04); margin-bottom: 4px; color: inherit; text-align: left; }
 .st-row[data-focused="true"] { outline: 2px solid var(--focus, #fff); outline-offset: 1px; background: rgba(255,255,255,.1); }
 .st-row.fav { background: color-mix(in srgb, var(--accent, #4aa3ff) 22%, transparent); }
-.st-team { display: flex; align-items: center; gap: 10px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
+.st-team { display: flex; align-items: center; gap: 10px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 400; }
 .st-rank { opacity: .55; } .strong { font-weight: 500; }
 .st-hint { font-size: .8rem; }
 @media (max-width: 640px) {
@@ -89,7 +88,7 @@ html.layout-tv .tb-fallback { --tb-floor: var(--tv-lab, 22px); }
 .gp-body > .gp-panel:nth-child(-n+3), .gp-body > .gp-panel[data-testid="timeline"], .gp-body > .gp-panel[data-testid="boxscore"] { grid-column: 1 / -1; }
 .gp-panel { padding: 16px 18px; border-radius: 22px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.07); min-width: 0; }
 .gp-panel h3 { margin: 0 0 10px; font-size: .78rem; text-transform: uppercase; letter-spacing: .09em; opacity: .65; } .gp-perf.empty { opacity: .4; } .gp-face.ph { display: grid; place-items: center; font-weight: 500; font-size: .9rem; }
-.gp-seg { display: inline-flex; gap: 2px; padding: 4px; border-radius: 999px; margin-bottom: 8px; } .gp-box-row.head { opacity: .6; font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; } .gp-box-row.tot { border-top: 1px solid rgba(255,255,255,.12); font-weight: 500; }
+.gp-seg { display: inline-flex; gap: 2px; padding: 4px; border-radius: 999px; margin-bottom: 8px; } .gp-box-row.head { opacity: .6; font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; } .gp-box-row.tot { border-top: 1px solid rgba(255,255,255,.12); font-weight: 400; }
 
 /* Live TV header: same segmented control + icon tools as Sports */
 .lv-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 10px var(--gutter) 0; }
@@ -119,8 +118,8 @@ html.layout-tv .tb-fallback { --tb-floor: var(--tv-lab, 22px); }
 .tp-game[data-focused="true"] { outline: 2px solid var(--focus, #fff); }
 .tp-date { opacity: .7; font-size: .85rem; }
 .tp-teams { display: grid; gap: 4px; }
-.tp-t { display: flex; align-items: center; gap: 8px; opacity: .75; } .tp-t.me { opacity: 1; font-weight: 500; } .tp-t b { margin-left: auto; font-variant-numeric: tabular-nums; }
-.tp-res { font-weight: 500; min-width: 3.2rem; text-align: right; font-size: .9rem; }
+.tp-t { display: flex; align-items: center; gap: 8px; opacity: .75; } .tp-t.me { opacity: 1; font-weight: 400; } .tp-t b { margin-left: auto; font-variant-numeric: tabular-nums; }
+.tp-res { font-weight: 400; min-width: 3.2rem; text-align: right; font-size: .9rem; }
 .tp-res.r-W { color: #52d17c; } .tp-res.r-L { color: #ff6b6b; }
 @media (max-width: 900px) { .tp-body { grid-template-columns: 1fr; padding: 0 16px; } .tp-head { flex-direction: column; text-align: center; } }
 .kind-actions.sg-seg { display: flex; width: max-content; max-width: calc(100% - 2 * var(--gutter)); margin-inline: var(--gutter); padding: 4px; }
@@ -152,7 +151,7 @@ html.layout-tv .tb-fallback { --tb-floor: var(--tv-lab, 22px); }
 .rec-dot { width: 9px; height: 9px; border-radius: 50%; background: #ff3b30; display: inline-block; }
 .sw-empty { padding: 3rem var(--gutter); max-width: 44rem; }
 .sg-watch { display: inline-flex; align-items: center; gap: 6px; margin: 2px 0 6px; padding: 4px 11px; border-radius: 999px; border: 0; font: inherit; font-size: .82rem; color: #fff; background: rgba(255,255,255,.12); cursor: pointer; }
-.sg-watch.live { background: #ff3b30; font-weight: 500; }
+.sg-watch.live { background: #ff3b30; font-weight: 400; }
 
 /* Watch tab: calmer — more air between shelves, "See all" on the right of each shelf title */
 .sw { display: flex; flex-direction: column; gap: clamp(28px, 4vw, 52px); }

@@ -886,6 +886,39 @@ export interface PrepareEvent {
   /** what this usually takes here, in seconds (median of finished ones, else a default) */
   typicalSec?: number;
   typicalFrom?: 'history' | 'default';
+  // ---- docs/pipeline-assessment-2026-11-05.md: honest-progress payload. Every field below is optional and additive (old clients ignore them) ----
+  /** the stage the pipeline is in right now (not clamped forward like `step`: a retry reports 'searching' again; use `retries`) */
+  stageId?: PrepareStageId;
+  /** real sub-progress inside the current stage, only when something measures it (the arr queue's size / sizeleft, AltMount's queue) */
+  sub?: PrepareSub;
+  /** where the chosen release waits in AltMount's queue (imports are serial): `ahead` = releases in front of it, `total` = queue length */
+  queue?: { ahead: number; total: number };
+  /** copies of this item that failed (taken down, import refused) since the search began; the pipeline tried or is trying another */
+  retries?: number;
+  /** the release being fetched: indexer name, size, release group, protocol (never a URL, guid or key) */
+  source?: PrepareSource;
+  /** how many indexers the running search covers */
+  indexers?: number;
+  /** a season / whole show: how many episodes are queued / imported / failed in this request so far */
+  items?: { queued: number; imported: number; failed: number };
+  /** ms since anything visible last changed (stage, sub-progress, retries, queue position) by the server's clock: survives a re-opened screen */
+  idleMs?: number;
+}
+
+/** the pipeline's stages in order (shared/prepare-progress.ts holds their weights) */
+export type PrepareStageId = 'request' | 'adding' | 'searching' | 'chosen' | 'fetching' | 'importing' | 'library' | 'verifying' | 'ready';
+
+export interface PrepareSub {
+  kind: 'bytes' | 'items';
+  done: number;
+  total: number;
+}
+
+export interface PrepareSource {
+  indexer?: string;
+  sizeBytes?: number;
+  group?: string;
+  protocol?: string;
 }
 
 /** the honest state of a request inside Radarr/Sonarr (queue + history + search command + health) */
@@ -938,6 +971,8 @@ export interface Settings {
   /** Liquid Glass with live blur, or the pre-blurred "lite" version for TVs/low-end devices */
   glass: 'auto' | 'full' | 'lite';
   spoilerFree: boolean;
+  /** Hold-Select speed in ms (350 / 450 / 600), kept per profile on the server; missing = 450 (shared/hold.ts) */
+  holdMs?: number;
   /** Sports: show betting lines and the market-implied chance on a game page. Off by default; never on a kids profile; hidden while scores are hidden. Informational only. */
   sportsOdds?: boolean;
   /** Sports: show win probability (the pre-game predictor and the live win-probability line). A separate switch from the odds. Off by default; same rules. */
@@ -1099,6 +1134,8 @@ export interface CinemaSource {
 
   startPlayback(titleId: string, opts?: { episodeId?: string; startSec?: number; audioIndex?: number; subtitleIndex?: number; burnInSubtitles?: boolean; extra?: string; lane?: Lane; maxBitrateMbps?: number; rClientMbps?: number; preview?: boolean; avc?: boolean }): Promise<PlaybackSession>;
   reportPlayback(session: PlaybackSession, positionSec: number, event: 'start' | 'progress' | 'pause' | 'stop'): Promise<void>;
+  /** what the server holds as the resume point of an item (Settings > About diagnostics); absent in sources without a server */
+  savedPosition?(itemId: string): Promise<import('./api').PositionInfo | undefined>;
   /** the player hit a fault (best effort; the server classifies it: only file faults ever count against a source) */
   reportFault?(session: PlaybackSession, fault: { kind: string; status?: number; detail?: string }, positionSec?: number): Promise<void>;
 
@@ -1192,6 +1229,7 @@ export const DEFAULT_SETTINGS: Settings = {
   prepareNext: true,
   glass: 'auto',
   spoilerFree: true,
+  holdMs: 450,
   sportsOdds: false,
   sportsWinProb: false,
   sportsView: DEFAULT_SPORTS_VIEW,

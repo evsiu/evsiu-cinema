@@ -548,7 +548,6 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
                 <Focusable key={x.id} as="div" focusKey={`EXTRAS-${i}`} className="card land-card fx" onEnter={() => nav(`/play/${encodeURIComponent(t.id)}?extra=${encodeURIComponent(x.kind.toLowerCase())}`)} onPointerMove={pointerTilt} onPointerLeave={pointerLeave}>
                   <FxArt image={proc(x.id, x.title, 'still')} title={x.title} variant="land" w={400}>
                     <div className="land-scrim" />
-                    <span className="land-title">{x.title}</span>
                   </FxArt>
                   <div className="card-meta">
                     <span className="card-title">{x.title}</span>

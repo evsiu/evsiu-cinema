@@ -36,6 +36,7 @@ import { protectedTitles } from '../../../../shared/protect';
 import { janitorPlan, type JanitorMovieInput, type JanitorPlan, type JanitorSeriesInput } from '../../../../shared/janitor-policy';
 import { episodeKey, exportRows, importEvents, movieKey, parseKey, type LedgerRow } from '../../../../shared/ledger';
 import { delay, load, save } from '../store';
+import { HOLD_DEFAULT_MS, normalizeHoldMs } from '../../../../shared/hold';
 import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../../../shared/prewarm';
 import type { IndexEntry } from '../../../../shared/search/local-index';
 import { describeQualityPath, planPlayback, audioLabel, codecLabel, rangeLabel, resLabel, type SourceInfo } from '../../../../shared/quality/path';
@@ -55,6 +56,7 @@ import { parseDateOverride } from '../../../../shared/catalog/collections';
 import { ATTRIBUTION, serviceById, type ServiceId } from '../../../../shared/catalog/services';
 import { TmdbClient } from '../tmdb/client';
 import { getTmdbKey, parseTmdbId, setTmdbKey, summaryFromTmdb, TmdbCatalog, type TmdbMedia } from '../tmdb/catalog';
+import { noteReport } from '../progress-queue';
 
 const DEMO = import.meta.env.VITE_DEMO === '1';
 /** browse page size (the live BFF returns three TMDB discover pages per media type: 60) */
@@ -101,6 +103,9 @@ interface Job {
   events: PrepareEvent[];
   listeners: Set<(e: PrepareEvent) => void>;
   done: boolean;
+  /** the stage timers (cancelPrepare clears them) and what the title was before it was requested */
+  timers: ReturnType<typeof setTimeout>[];
+  prev?: Availability;
 }
 
 function speedFactor(): number {
@@ -649,8 +654,9 @@ export class MockSource implements CinemaSource {
   private noKidsSports(): void {
     if (this.profile?.isKids) throw new CodedError('Not available on this profile', undefined, 403);
   }
-  async sx<K extends keyof SportsExtra>(kind: K, { league, id = '', season }: ExtraQuery): Promise<SportsExtra[K]> {
+  async sx<K extends keyof SportsExtra>(kind: K, { league, id = '', season, kind: open, date }: ExtraQuery): Promise<SportsExtra[K]> {
     await this.lat(); this.noKidsSports();
+    if (kind === 'open') { const { mockOpenKind } = await import('./sportsB17'); const o = mockOpenKind(open, { id: id || undefined, date }, mockQuiet()); if (o) return o as SportsExtra[K]; }
     const r = kind === 'player/career' ? mockPlayerCareer(league, id) : kind === 'player/splits' ? mockPlayerSplits(league, id) : kind === 'player/gamelog' ? mockPlayerGameLog(league, id, season)
       : kind === 'open' ? mockCricket() : kind === 'team/depth' ? mockTeamDepth(league, id) : kind === 'team/injuries' ? mockTeamInjuries(league, id) : kind === 'league/team-stats' ? mockLeagueTeamStats(league) : mockRatings(league);
     return r as SportsExtra[K];
@@ -811,7 +817,7 @@ export class MockSource implements CinemaSource {
   }
 
   private startJob(t: TitleDetail, from: number, lane: Lane = 'now'): Job {
-    const job: Job = { titleId: t.id, events: [], listeners: new Set(), done: false };
+    const job: Job = { titleId: t.id, events: [], listeners: new Set(), done: false, timers: [], prev: t.availability };
     const key = lane === 'best' ? `${t.id}#best` : t.id;
     this.jobs.set(key, job);
     // the Best-quality lane is the 4K server: bigger releases, same Usenet path
@@ -819,7 +825,7 @@ export class MockSource implements CinemaSource {
     type Stage = [number, PrepareEvent];
     const stages: Stage[] = [
       [0, { step: 'requested', progress: 0.05, message: 'Requested', etaSec: 20 }],
-      [2500, { step: 'searching', progress: 0.18, message: 'Finding a source', etaSec: 17 }],
+      [2500, { step: 'searching', progress: 0.18, message: `Searching indexers for ${t.title}. 6 active indexers`, etaSec: 17 }],
       [6500, { step: 'found', stage: 'downloading', progress: 0.38, message: `Loading · ${quality}`, etaSec: 12, sizeBytes: 2.4e9, leftBytes: 2.3e9 }],
       [8200, { step: 'found', stage: 'downloading', progress: 0.45, message: `Loading · ${quality}`, etaSec: 9, sizeBytes: 2.4e9, leftBytes: 1.7e9 }],
       [9800, { step: 'found', stage: 'downloading', progress: 0.55, message: `Loading · ${quality}`, etaSec: 6, sizeBytes: 2.4e9, leftBytes: 1.0e9 }],
@@ -836,7 +842,7 @@ export class MockSource implements CinemaSource {
       for (const l of job.listeners) l(e);
     };
     for (const [ms, e] of stages.slice(Math.max(0, startAt))) {
-      setTimeout(() => {
+      job.timers.push(setTimeout(() => {
         if (e.step === 'ready') {
           if (lane === 'best') {
             this.bestReadyIds.add(t.id);
@@ -850,9 +856,38 @@ export class MockSource implements CinemaSource {
           }
         }
         emit(e);
-      }, (ms - base) / this.speed);
+      }, (ms - base) / this.speed));
     }
     return job;
+  }
+
+  /** the titles being prepared right now (a test hook: after Cancel this is empty) */
+  pendingPrepares(): string[] {
+    return [...this.jobs.keys()];
+  }
+
+  /**
+   * "Cancel" on the Preparing screen, as the BFF does it (server/src/catalog.ts cancelPrepare): stop the fetch and keep nothing. A title (or
+   * episode) the library already holds is kept; for a show, the episodes already in the library stay and are counted.
+   */
+  async cancelPrepare(title: TitleSummary, opts: { lane?: Lane; episodeId?: string; season?: number } = {}): Promise<{ kept: boolean; fileDeleted: boolean; keptInLibrary?: number }> {
+    await this.lat(40, 100);
+    const t = this.get(title.id);
+    const ready = t.availability.state === 'ready';
+    const epReady = opts.episodeId ? t.seasons?.flatMap((x) => x.episodes).find((e) => e.id === opts.episodeId)?.availability.state === 'ready' : false;
+    const key = opts.lane === 'best' ? `${t.id}#best` : t.id;
+    const job = this.jobs.get(key);
+    if (job) {
+      for (const id of job.timers) clearTimeout(id);
+      job.listeners.clear();
+      this.jobs.delete(key);
+      if (opts.lane !== 'best' && job.prev) this.applyAvailability(t.id, job.prev, false);
+    }
+    if (t.kind === 'show' && !opts.episodeId) {
+      const have = (t.seasons ?? []).flatMap((x) => x.episodes).filter((e) => e.availability.state === 'ready').length;
+      return { kept: have > 0 && !job, fileDeleted: false, keptInLibrary: have };
+    }
+    return { kept: ready || epReady, fileDeleted: false };
   }
 
   // ---------- playback ----------
@@ -999,6 +1034,12 @@ export class MockSource implements CinemaSource {
     }
     this.persist();
     (globalThis as { __evsiuReports?: unknown[] }).__evsiuReports?.push({ event, positionSec, itemId: s.itemId });
+    try { noteReport(localStorage, { itemId: s.itemId, title: s.title, positionSec, event, at: Date.now() }); } catch { /* storage blocked */ }
+  }
+
+  async savedPosition(itemId: string): Promise<import('../../../../shared/api').PositionInfo | undefined> {
+    const r = this.st?.resume[itemId];
+    return { serverNow: Date.now(), ledger: r ? { positionSec: r.positionSec, durationSec: r.durationSec, played: false, updatedAt: Date.parse(r.lastPlayed) || Date.now(), source: 'mock' } : undefined };
   }
 
 
@@ -1217,6 +1258,8 @@ export class MockSource implements CinemaSource {
     const s = this.st?.settings ?? load<Settings>('settings.anon', DEFAULT_SETTINGS);
     // round 9: as LiveSource — pre-round-9 saved settings had background downloads on by default
     const out = s.prepareNext === undefined ? { ...DEFAULT_SETTINGS, ...s, prewarm: false, prepareNext: true } : { ...DEFAULT_SETTINGS, ...s };
+    // the hold speed was device-local before it became a profile setting: a profile without one adopts this device's
+    out.holdMs = normalizeHoldMs(s.holdMs ?? load<number>('holdMs', HOLD_DEFAULT_MS));
     // `?mockFollow=1`: a day with followed teams (until the profile follows one itself)
     return mockFollow() && !out.favoriteTeams?.length ? { ...out, favoriteTeams: mockFollowedTeams() } : out;
   }

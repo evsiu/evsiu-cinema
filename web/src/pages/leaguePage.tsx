@@ -2,7 +2,7 @@
 // Overview leads with the featured game and today's games beside a standings panel, then Watch, Leaders and Headlines;
 // Scores, Standings, Leaders and News give each its own room. Data: ESPN through the BFF (getScoreboard / getStandings /
 // getSportsLeaders / getSportsNews); nothing is stored. Design notes: docs/sports-hub-league-design.md.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { Icon } from '../components/Icon';
@@ -32,6 +32,42 @@ import LiveDock from '../components/LiveDock';
 type Tab = 'scores' | 'standings' | 'leaders' | 'news';
 const BRACKET_DAYS = 6; // a tournament view reads this many days either side of today
 const CARD_CAP = 24; // game cards mounted at once on Scores (a college Saturday has 60+)
+
+/** the masthead's kicker is ONE line: "Group · tagline" when that fits the column (measured with the real font), else the group alone */
+function LeagueKicker({ group, tagline }: { group: string; tagline?: string }) {
+  const ref = useRef<HTMLElement>(null);
+  const full = tagline ? `${group} \u00b7 ${tagline}` : group;
+  const [text, setText] = useState(group);
+  const blockedAt = useRef(0); // a width at which the full line was seen to overflow (the canvas measure can be a little off before a font arrives)
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      if (!tagline || el.clientWidth <= blockedAt.current) return setText(group);
+      const cs = getComputedStyle(el);
+      const ctx = document.createElement('canvas').getContext('2d');
+      if (!ctx || !el.clientWidth) return setText(group);
+      ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      const t = cs.textTransform === 'uppercase' ? full.toUpperCase() : full;
+      const w = ctx.measureText(t).width + (parseFloat(cs.letterSpacing) || 0) * t.length;
+      setText(w <= el.clientWidth - 2 ? full : group);
+    };
+    fit();
+    // the column's width settles after the pills beside it render, and again when the viewport changes: measure on every change of it
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(fit) : null;
+    ro?.observe(el);
+    window.addEventListener('resize', fit);
+    const fonts = (document as unknown as { fonts?: { ready?: Promise<unknown> } }).fonts;
+    void fonts?.ready?.then(fit);
+    return () => { ro?.disconnect(); window.removeEventListener('resize', fit); };
+  }, [group, tagline, full]);
+  // verify what was painted: if the full line does not fit after all, fall back to the group and remember the width
+  useEffect(() => {
+    const el = ref.current;
+    if (el && text !== group && el.scrollWidth > el.clientWidth + 1) { blockedAt.current = Math.max(blockedAt.current, el.clientWidth); setText(group); }
+  }, [text, group]);
+  return <small className="lg-kicker" ref={ref} title={full}>{text}</small>;
+}
 
 export function LeaguePage() {
   const { id = '' } = useParams();
@@ -157,7 +193,7 @@ function LeagueBody({ league }: { league: League }) {
           <div className="lm-id">
             <span className="lm-tile" aria-hidden="true">{leagueMark(league.short)}</span>
             <div className="lm-title">
-              <small className="lg-kicker">{league.group}{theme.tagline ? ` · ${theme.tagline}` : ''}</small>
+              <LeagueKicker group={league.group} tagline={theme.tagline} />
               <h1>{league.name}</h1>
             </div>
           </div>

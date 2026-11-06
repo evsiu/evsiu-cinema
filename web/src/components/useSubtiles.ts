@@ -11,7 +11,9 @@ let seq = 0;
 
 export function useSubtileEnv(): SubtileEnv {
   const nav = useNavigate();
-  const { source, toast, profile, settings, bump } = useApp();
+  const { source, toast, profile, settings, setSettings, bump } = useApp();
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
   return useMemo<SubtileEnv>(
     () => ({
       go: (p) => nav(p),
@@ -22,26 +24,33 @@ export function useSubtileEnv(): SubtileEnv {
       setMyList: (t, on) => source.setMyList(t, on),
       markWatched: (t, w, ep) => source.markWatched(t, w, ep),
       removeFromContinue: (id) => source.removeFromContinue(id),
+      setChannelFavorite: (id, on) => source.setChannelFavorite(id, on),
+      record: (id, series) => source.record(id, series),
+      cancelRecording: (id, series) => source.cancelRecording(id, series),
+      favoriteTeams: settings.favoriteTeams ?? [],
+      setFavoriteTeams: (next) => setSettings({ ...settingsRef.current, favoriteTeams: next }),
       changed: bump,
     }),
-    [nav, toast, profile?.isKids, settings.spoilerFree, source, bump],
+    [nav, toast, profile?.isKids, settings.spoilerFree, settings.favoriteTeams, setSettings, source, bump],
   );
 }
 
 /** `title`: what the layer calls the tile (aria-label of the menu) */
-export function useSubtiles<K extends SubtileKind>(kind: K, ctx: SubtileCtxMap[K], title: string): Record<string, string> {
+export function useSubtiles<K extends SubtileKind>(kind: K, ctx: SubtileCtxMap[K], title: string, opts?: { anchor?: string }): Record<string, string> {
   const env = useSubtileEnv();
   const id = useRef('');
   if (!id.current) id.current = `h${++seq}`;
-  const live = useRef({ kind, ctx, title, env });
-  live.current = { kind, ctx, title, env };
+  const live = useRef({ kind, ctx, title, env, anchor: opts?.anchor });
+  live.current = { kind, ctx, title, env, anchor: opts?.anchor };
   const open = useCallback((how: 'hold' | 'menu' | 'pointer'): boolean => {
     const el = document.querySelector<HTMLElement>(`[data-hold="${id.current}"]`);
     if (!el) return false;
-    const { kind: k, ctx: c, title: tt, env: e } = live.current;
+    const { kind: k, ctx: c, title: tt, env: e, anchor } = live.current;
     const items = buildSubtiles(k, c, e);
     if (!items.length) return false;
-    openLayer({ kind: k, origin: el, originKey: el.getAttribute('data-fk'), items, title: tt, how });
+    // a host that holds many cells (the guide) points at the one the layer is about; focus goes back to the host
+    const origin = (anchor ? el.querySelector<HTMLElement>(anchor) : null) ?? el;
+    openLayer({ kind: k, origin, originKey: el.getAttribute('data-fk'), items, title: tt, how });
     return true;
   }, []);
   useEffect(() => registerHold(id.current, open), [open]);

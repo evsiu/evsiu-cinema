@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>evsiu swarm loader lab</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: radial-gradient(120% 90% at 30% 0%, #1b2236, #090b12 70%); color: #dfe6f5; font: 14px/1.4 system-ui, sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px; background: #0b0d14ee; border-bottom: 1px solid #ffffff18; }
+  header h1 { font-size: 15px; margin: 0 10px 0 0; }
+  header .grp { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  button { background: #1f2a44; color: #dfe6f5; border: 1px solid #ffffff2a; border-radius: 8px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  button:hover { background: #2a3a60; }
+  #p { width: 200px; }
+  #pv { display: inline-block; min-width: 150px; }
+  #note { padding: 8px 16px 0; color: #8a96b3; font-size: 12px; max-width: 1100px; }
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; padding: 14px 16px 40px; }
+  .card { background: #ffffff08; border: 1px solid #ffffff14; border-radius: 14px; padding: 12px 14px 8px; }
+  .card h3 { margin: 0 0 4px; font-size: 15px; } small { color: #8a96b3; font-weight: 400; font-size: 11px; margin-left: 6px; }
+  .rk { color: #ffc857; }
+  .card p { margin: 0 0 6px; color: #9aa6c2; font-size: 12px; min-height: 52px; }
+  .reads { margin: 0 0 6px; padding: 0; list-style: none; font-size: 11.5px; color: #8a96b3; }
+  .reads b { color: #b9c4de; font-weight: 600; display: inline-block; min-width: 58px; }
+  .score { display: flex; gap: 4px; align-items: center; margin-bottom: 4px; }
+  .score i { font-style: normal; font-size: 11px; background: #ffffff10; border-radius: 6px; padding: 1px 6px; color: #b9c4de; }
+  .score span { margin-left: auto; font-weight: 600; color: #ffc857; }
+  .pair { display: flex; justify-content: center; padding: 26px 0 30px; }
+  .pair canvas { display: block; }
+  /* the same scrim as the app's .meta-loader::before; the canvas itself is NEVER scaled or masked */
+  .pair, .cell { background: radial-gradient(closest-side, #00000099, #00000055 55%, #0000 100%) center / 70% 70% no-repeat; }
+  body.strip { background: #1a2338; }
+  #strip { padding: 10px 14px; width: max-content; }
+  #strip h2 { margin: 0 0 6px; font-size: 16px; }
+  .srow { display: flex; align-items: flex-start; gap: 6px; margin: 2px 0 10px 0; }
+  .srow .lab { width: 96px; font-size: 11px; color: #9aa6c2; padding-top: 44px; flex: none; }
+  .cell { margin: 0; width: 112px; text-align: center; }
+  .cell canvas { display: block; margin: 0 auto; }
+  .cell figcaption { font-size: 10px; color: #8a96b3; margin-top: -4px; }
+</style>
+</head>
+<body>
+<header id="hdr">
+  <h1>Swarm loader lab</h1>
+  <div class="grp">
+    <label><input id="unk" type="checkbox" checked /> progress unknown</label>
+    <input id="p" type="range" min="0" max="100" value="20" />
+    <b id="pv">unknown</b>
+  </div>
+  <div class="grp">
+    <button data-step="requested">Resolving</button>
+    <button data-step="searching">Searching</button>
+    <button data-step="found">Grabbing</button>
+    <button data-step="mounted">Importing</button>
+    <button data-step="ready">Ready</button>
+    <button id="fail">Failed</button>
+    <button id="play">Play the Prepare timeline</button>
+    <button id="reset">Reset</button>
+  </div>
+  <div class="grp">
+    <label><input id="stall" type="checkbox" /> stalled</label>
+    <button id="retry">Retry (droplets)</button>
+    <label><input id="art" type="checkbox" /> art colours</label>
+    <label><input id="low" type="checkbox" /> low cost</label>
+    <label><input id="still" type="checkbox" /> reduced motion</label>
+    <label>speed <input id="rate" type="range" min="0.2" max="3" step="0.1" value="1" style="width:70px" /></label>
+  </div>
+</header>
+<div id="note">Every card runs the shipped engine and renderer. Change anything while it moves: nothing may pop, flash or teleport. <span id="kind"></span></div>
+<div id="root"></div>
+<script src="lab.js"></script>
+</body>
+</html>

@@ -6,12 +6,16 @@ import { ATTRIBUTION } from '../../../shared/catalog/services';
 import type { MockSource } from '../data/mock/MockSource';
 import { useNavigate } from 'react-router-dom';
 import { LINE_PROFILES, type LineProfile } from '../../../shared/quality/smartstart';
-import type { Settings } from '../../../shared/types';
+import type { CinemaSource, Settings } from '../../../shared/types';
+import { formatClock } from '../../../shared/resume';
+import { describeAge } from '../../../shared/resume-guard';
+import { lastReport, pending } from '../data/progress-queue';
 import { useApp } from '../app/context';
 import { applyGlassMode } from '../app/glass';
 import { FX_LABEL, FX_PREFS, currentFx, loadFxPref, setFxPref, type FxPref } from '../app/fx';
 import { HOLD_SPEEDS } from '../nav/hold';
-import { holdMs, setHoldMs } from '../nav/holdKeys';
+import { setHoldMs } from '../nav/holdKeys';
+import { normalizeHoldMs } from '../../../shared/hold';
 import { forgetServer, savedServer } from '../app/ServerSetup';
 import { Icon } from '../components/Icon';
 import '../styles/sports.css';
@@ -20,6 +24,8 @@ import { ProfileAvatar } from '../components/Avatar';
 import { notificationPath } from '../../../shared/links';
 import { VoiceSettings } from '../voice/VoiceSettings';
 import { perfLine, perfReset } from '../nav/perfProbe';
+import { buildDiffers, fetchServerBuild, loadedBuild } from '../app/updateCheck';
+import type { BuildReport } from '../../../shared/api';
 // the round-5 sections (sharing / invites, history, security) are their own chunk, loaded when Settings opens
 const Round5Sections = lazy(() =>
   import('./profiles5').then((m) => ({
@@ -180,9 +186,10 @@ function EffectsSetting() {
   );
 }
 
-/** Hold speed: how long OK is held on a tile before its options open (this device) */
+/** Hold speed: how long OK is held on a tile before its options open (saved with the profile, so every device follows it) */
 function HoldSpeedSetting() {
-  const [ms, setMs] = useState(holdMs);
+  const { settings, setSettings } = useApp();
+  const ms = normalizeHoldMs(settings.holdMs);
   const word = (v: number) => (v === 350 ? 'Quick' : v === 600 ? 'Slow' : 'Normal');
   return (
     <Focusable
@@ -190,21 +197,44 @@ function HoldSpeedSetting() {
       className="setting"
       onEnter={() => {
         const next = HOLD_SPEEDS[(HOLD_SPEEDS.indexOf(ms as never) + 1) % HOLD_SPEEDS.length]!;
-        setHoldMs(next);
-        setMs(next);
+        setHoldMs(next); // this device at once; the profile's copy goes to the server with the other settings
+        setSettings({ ...settings, holdMs: next });
       }}
       testId="setting-hold"
       label={`Hold speed: ${word(ms)}`}
     >
       <span className="setting-label">
         Hold speed
-        <small>How long to hold OK on a title for its options. Menu opens them at once</small>
+        <small>How long to hold OK on a tile for its options (kept with your profile). Menu opens them at once</small>
       </span>
       <span className="setting-val" data-hold-ms={ms}>
         {word(ms)} · {ms} ms <Icon name="chevronRight" size={16} />
       </span>
     </Focusable>
   );
+}
+
+/** "Resume: Low Tide S1E3 · this app sent 21:04 (progress) 12 s ago · server 21:04 from report, 12 s ago · queued 0": what the app thinks, so a wrong resume point can be told from a wrong server one */
+function ResumeDiag({ source }: { source: CinemaSource }) {
+  const [line, setLine] = useState('looking…');
+  useEffect(() => {
+    let live = true;
+    const kv = typeof localStorage !== 'undefined' ? localStorage : undefined;
+    const mine = lastReport(kv);
+    const queued = kv ? pending(kv).length : 0;
+    if (!mine) { setLine(`nothing played on this device yet · queued ${queued}`); return; }
+    const now = Date.now();
+    const me = `this app sent ${formatClock(mine.positionSec)} (${mine.event}) ${describeAge(now - mine.at)}`;
+    setLine(`${me} · asking the server…`);
+    void (source.savedPosition?.(mine.itemId) ?? Promise.resolve(undefined)).then((p) => {
+      if (!live) return;
+      const srv = p?.ledger ? `server holds ${p.ledger.played && !p.ledger.positionSec ? 'watched' : formatClock(p.ledger.positionSec)} (${p.ledger.source}, ${describeAge(p.serverNow - p.ledger.updatedAt)})` : source.savedPosition ? 'server holds nothing for it' : 'no server';
+      const jf = p?.jellyfin && p.jellyfin.positionSec > 0 ? ` · Jellyfin ${formatClock(p.jellyfin.positionSec)}` : '';
+      setLine(`${p?.title ?? mine.title ?? 'last title'}: ${me} · ${srv}${jf} · queued ${queued}`);
+    });
+    return () => { live = false; };
+  }, [source]);
+  return <p data-testid="resume-diag">Resume: {line}</p>;
 }
 
 export default function SettingsPage() {
@@ -339,6 +369,7 @@ export default function SettingsPage() {
       </section>
       <section className="settings-section about-credits" id="about" data-testid="licenses">
         <h2 className="row-title">About &amp; licenses</h2>
+        <BuildAbout />
         <p className="small muted" data-testid="avatar-credits">
           Posters, logos, previews and profile pictures come from TMDB. This product uses the TMDB API but is not endorsed or certified by{' '}
           <a href="https://www.themoviedb.org" target="_blank" rel="noreferrer">
@@ -369,6 +400,7 @@ export default function SettingsPage() {
           {caps.networkCapMbps ? ` · Ethernet cap ${caps.networkCapMbps} Mbps` : ''} · glass {document.documentElement.dataset.glass ?? 'full'} · effects {document.documentElement.dataset.fx ?? 'full'}
         </p>
         <p data-testid="nav-diag">Navigation: {perfLine()} <Focusable className="chip" onEnter={perfReset} testId="nav-diag-reset" label="Reset the navigation measurement">reset</Focusable></p>
+        <ResumeDiag source={source} />
         <p data-testid="weather-diag">Weather backdrop: {weatherDiag()}</p>
         <p data-testid="perf-diag">Launch speed (last page opened at launch): {launchPerfLine()}</p>
         <p>Build {__BUILD_TIME__}</p>
@@ -451,6 +483,45 @@ function ConnectTmdb() {
         {ATTRIBUTION.tmdb}. {ATTRIBUTION.justwatch}.
       </p>
     </section>
+  );
+}
+
+const fmtBuildTime = (iso: string) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+};
+/** Settings > About: exactly which build this device runs (commit, version, time) and which one the server has */
+function BuildAbout() {
+  const [server, setServer] = useState<BuildReport | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    void fetchServerBuild().then((b) => live && setServer(b));
+    return () => { live = false; };
+  }, []);
+  const stale = buildDiffers(loadedBuild, server?.web);
+  return (
+    <div className="build-about" data-testid="build-about">
+      <h3 className="row-title">Build</h3>
+      <dl className="build-grid">
+        <dt>This device</dt>
+        <dd data-testid="build-loaded"><b className="mono">{loadedBuild.sha}</b> · v{loadedBuild.version} · built {loadedBuild.time ? fmtBuildTime(loadedBuild.time) : 'time unknown'}</dd>
+        <dt>Server</dt>
+        <dd data-testid="build-server">
+          {server === undefined ? 'Checking…' : server ? <><b className="mono">{server.server.sha}</b> · v{server.server.version} · built {server.server.time ? fmtBuildTime(server.server.time) : 'time unknown'}</> : 'Not reachable from here'}
+        </dd>
+        {server?.web && (
+          <>
+            <dt>Web build served</dt>
+            <dd data-testid="build-served"><b className="mono">{server.web.sha}</b> · built {fmtBuildTime(server.web.time)}</dd>
+          </>
+        )}
+      </dl>
+      {server?.web && (
+        <p className={`build-state ${stale ? 'warn' : 'ok'}`} data-testid="build-state">
+          {stale ? 'The server has a newer build than this page. Reload to get it.' : 'This device runs the build the server is serving.'}
+        </p>
+      )}
+    </div>
   );
 }
 

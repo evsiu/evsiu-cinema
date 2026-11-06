@@ -2,25 +2,61 @@ import { useEffect, useRef, useState } from 'react';
 import { prepareVerdict, type Stamped } from '../../../shared/prepare-budget';
 import { isNoRelease, isNotReleased, prepareNotice } from '../../../shared/prepare-stage';
 import { fmtBytes, fmtElapsed, fmtEta, fmtSpeed, measure, type Measure } from '../../../shared/prepare-eta';
-import type { PrepareEvent, PrepareStep, TitleDetail } from '../../../shared/types';
+import type { Lane, PrepareEvent, PrepareStep, TitleDetail } from '../../../shared/types';
 import { Icon } from '../components/Icon';
 import { Art, GlassLoader } from '../components/ui';
+import { STAGES, swarmProgressFrom } from '../fx/swarm';
+import { nextProgress, seedWeights, type PrepareKind, type ProgressState, type StageWeights } from '../../../shared/prepare-progress';
 import { artRaw, sizedUrl } from '../components/art';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { clearPrepareStart, prepareStartedAt } from '../data/store';
 
 // evsiu Media streams from Usenet: nothing here says "download".
-const STEPS: { step: PrepareStep; label: string }[] = [
-  { step: 'requested', label: 'Requested' },
-  { step: 'searching', label: 'Finding a source' },
-  { step: 'found', label: 'Source found' },
-  { step: 'mounted', label: 'Connected' },
-  { step: 'library', label: 'Added to your library' },
-  { step: 'ready', label: 'Ready to play' },
+const STEPS: { step: PrepareStep; label: string; stage: string }[] = [
+  { step: 'requested', label: 'Requested', stage: STAGES[0] },
+  { step: 'searching', label: 'Finding a source', stage: STAGES[1] },
+  { step: 'found', label: 'Source found', stage: STAGES[2] },
+  { step: 'mounted', label: 'Connected', stage: STAGES[3] },
+  { step: 'library', label: 'Added to your library', stage: STAGES[3] },
+  { step: 'ready', label: 'Ready to play', stage: STAGES[4] },
 ];
+
+/** loader size in css px for the viewport: the swarm is drawn at exactly this size x DPR device pixels (never scaled by CSS) */
+/** stage seconds for the progress model: this server's finished preparations when it has >= 3, else the built-in seed (GET /api/prepare/weights) */
+function useStageWeights(kind: PrepareKind): StageWeights {
+  const [w, setW] = useState<StageWeights>(() => seedWeights(kind));
+  useEffect(() => {
+    let live = true;
+    void fetch('/api/prepare/weights', { credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((b: Record<string, StageWeights> | null) => live && b?.[kind]?.sec && setW(b[kind]!))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [kind]);
+  return w;
+}
+
+function useLoaderSize(): number {
+  const calc = () => {
+    const w = window.innerWidth, h = window.innerHeight;
+    const byW = w >= 1600 ? 300 : w >= 861 ? 232 : 184;
+    return Math.max(150, Math.min(byW, Math.round(h * 0.36)));
+  };
+  const [n, setN] = useState(calc);
+  useEffect(() => {
+    const on = () => setN(calc());
+    window.addEventListener('resize', on);
+    return () => window.removeEventListener('resize', on);
+  }, []);
+  return n;
+}
 interface Props {
   title: TitleDetail;
   /** "S1 · E3  Name" when it is one episode that is being fetched */
+  /** which lane was asked for (Play now / Best quality) */
+  lane?: Lane;
   episodeLabel?: string;
   events: PrepareEvent[];
   /** the same events with arrival times (time budget, shared/prepare-budget.ts) */
@@ -41,6 +77,9 @@ interface Props {
  */
 export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNotify, onRetry, onCancel }: Props) {
   const [cancelling, setCancelling] = useState(false);
+  const loaderSize = useLoaderSize();
+  // each time "that source didn't work" appears the swarm sheds droplets once (a retry is visible, nothing else changes)
+  const modelState = useRef<ProgressState | undefined>(undefined);
   useInitialFocus('PREP-notify', []);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -96,6 +135,34 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   // the file is here and being added to the library, or the source found did not work (another is being tried; the person may ask for one now)
   const notice = noRelease || failed || cancelling ? null : prepareNotice((live ?? last)?.stage);
   const kicker = cancelling ? 'Cancelling…' : failed ? 'Could not finish' : notOut ? 'Not released yet' : noRelease ? 'Not available right now' : notice === 'importing' ? 'Importing' : notice === 'try-another' ? 'That source didn’t work' : verdict.state === 'stuck' ? 'Waiting on your NAS' : verdict.state === 'slow' ? 'Taking longer than usual' : episodeLabel ? 'Getting your episode' : 'Getting it ready';
+  // the swarm is the ONE progress indicator: real step (+ measured bytes while a source loads, + this step's time against what it usually takes)
+  // the swarm is the ONE progress indicator, driven by the honest model (shared/prepare-progress.ts): monotonic, a retry is droplets (not a
+  // step back), a stall is a slower dimmer swarm, nothing known = an idle swarm. The model's fraction is mapped onto the swarm's four stage
+  // groups with the model's own stage weights, so the swarm's structure and the stage caption agree.
+  const kind = episodeLabel ? 'episode' : 'movie';
+  const weights = useStageWeights(kind);
+  const pe = live ?? last;
+  const model = nextProgress(modelState.current, { kind, now, event: pe, speedBps: m.speedBps }, weights);
+  modelState.current = model.state;
+  const view = model.view;
+  const progress = last?.step === 'ready' ? 1 : view.fraction === undefined || view.mode === 'unknown' ? null : swarmProgressFrom(view.fraction, weights.sec);
+  const stageGroup: Record<string, number> = { request: 0, adding: 0, searching: 1, chosen: 2, fetching: 2, importing: 3, library: 3, verifying: 3, ready: 4 };
+  const modelStage = view.stageId ? STAGES[stageGroup[view.stageId] ?? 0] : undefined;
+  const stageName = cancelling ? 'Cancelling' : failed ? 'Could not finish' : notOut ? 'Not out yet' : noRelease ? 'No copy found' : last?.step === 'ready' ? 'Ready' : view.retrying ? 'Trying another source' : modelStage ?? steps[activeIdx]!.stage;
+  const stalledNow = view.stalled || waiting || noRelease || cancelling;
+  const hint = cancelling || failed || noRelease ? null : view.stalled || verdict.state === 'stuck' ? 'Waiting on your NAS' : verdict.state === 'slow' || view.slow ? 'Taking longer than usual' : null;
+  // source line: only what the server sent; each part is shown only when present
+  const src = pe?.source;
+  const bits: string[] = [];
+  if (src?.indexer) bits.push(`from ${src.indexer}`);
+  if (src?.sizeBytes) bits.push(fmtBytes(src.sizeBytes));
+  if (src?.protocol) bits.push(src.protocol);
+  if (pe?.indexers) bits.push(`${pe.indexers} indexer${pe.indexers === 1 ? '' : 's'} searched`);
+  if (pe?.queue && pe.queue.ahead > 0) bits.push(`${pe.queue.ahead} ahead in the queue`);
+  if (pe?.items && pe.items.queued + pe.items.imported > 0) bits.push(`${pe.items.imported} of ${pe.items.queued + pe.items.imported} imported`);
+  if (view.retries > 0) bits.push(`${view.retries} ${view.retries === 1 ? 'retry' : 'retries'}`);
+  const sourceLine = bits.join(' · ');
+  const art = artRaw(title.backdrop) ? sizedUrl(artRaw(title.backdrop)!, 96) : undefined;
   return (
     <div className="prepare" data-testid="prepare" data-step={last?.step ?? 'requested'} data-stage={last?.stage ?? ''} data-cancelling={cancelling ? '1' : '0'} data-failed={failed ? '1' : '0'} data-notice={notice ?? ''} data-verdict={notOut ? 'not-released' : noRelease ? 'no-release' : verdict.state} data-measured={m.measured ? '1' : '0'}>
       <div className="prepare-bg" aria-hidden="true">
@@ -103,162 +170,146 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
         <div className="prepare-veil" />
         <div className="prepare-beam" />
       </div>
-      {!noRelease && !failed && !cancelling && (
-            <div className="prepare-loader" data-testid="prepare-loader" aria-hidden="true">
-              {/* real progress only: measured share if known, else the furthest real step (plus a little inside it); the colours come from this title's art */}
-              <GlassLoader size={150} label="Preparing" progress={last?.step === 'ready' ? 1 : m.measured ? m.fraction : Math.min(0.97, (activeIdx + 0.4) / (steps.length - 1))} art={artRaw(title.backdrop) ? sizedUrl(artRaw(title.backdrop)!, 96) : undefined} />
-            </div>
-      )}
-      <div className="prepare-card glass">
-        <div className="prepare-hero" aria-hidden="true">
-          <div className="prepare-halo" />
-          <div className="prepare-poster">
-            <Art image={title.poster} w={360} />
-            <i className="prepare-sheen" />
-          </div>
+      <div className="prepare-layout">
+        {/* the one indicator: the swarm. Always mounted (never remounted between states), so every change is a glide */}
+        <div className="prepare-loader" data-testid="prepare-loader" data-progress={progress === null ? "" : progress.toFixed(2)}>
+          <GlassLoader size={loaderSize / 1.25} label={`Preparing: ${stageName}`} progress={progress} art={art} failed={failed} ready={last?.step === 'ready'} stalled={stalledNow} shedSeq={view.retries} taskKey={startKey} />
+          <span className="prepare-stage" data-testid="prepare-stage" aria-live="polite">{stageName}</span>
+          {hint && <span className="prepare-hint" data-testid="prepare-hint">{hint}</span>}
         </div>
         <div className="prepare-body">
-        <div className="prepare-head">
           <div className="prepare-headtext">
             <span className="kicker">{kicker}</span>
             <h1 className="prepare-title">{title.title}</h1>
             {episodeLabel && <span className="prepare-ep">{episodeLabel}</span>}
           </div>
-        </div>
 
-        <div className="prepare-meter" data-testid="prepare-meter">
-          <div
-            className={`prepare-bar${noRelease ? ' halted' : m.measured ? '' : ' indeterminate'}`}
-            data-estimated="0"
-            role="progressbar"
-            aria-label={`Preparing ${title.title}`}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={!noRelease && m.measured ? Math.round(m.fraction * 100) : undefined}
-          >
-            <span style={noRelease ? { width: 0 } : m.measured ? { width: `${Math.max(2, m.fraction * 100)}%` } : undefined} />
+          <div className="prepare-meter" data-testid="prepare-meter" role="progressbar" aria-label={`Preparing ${title.title}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={!noRelease && m.measured ? Math.round(m.fraction * 100) : undefined}>
+            <div className="prepare-numbers">
+              {noRelease ? (
+                <>
+                  <span data-testid="prepare-halted">{notOut ? 'Waiting for its release' : `Stopped at “${steps[activeIdx]?.label ?? 'Finding a source'}”`}</span>
+                  <span data-testid="prepare-eta">{notOut ? 'Nothing to fetch yet' : 'Nothing to wait for right now'}</span>
+                </>
+              ) : m.measured ? (
+                <>
+                  <span className="prepare-pct" data-testid="prepare-pct">
+                    {Math.round(m.fraction * 100)}%
+                  </span>
+                  <span>
+                    {fmtBytes(m.doneBytes!)} of {fmtBytes(m.sizeBytes!)}
+                  </span>
+                  {m.speedBps ? <span>{fmtSpeed(m.speedBps)}</span> : null}
+                  <span data-testid="prepare-eta">{m.etaSec !== undefined ? `${fmtEta(m.etaSec)} left` : 'working out the time left…'}</span>
+                </>
+              ) : (
+                <>
+                  <span>
+                    Step {Math.min(activeIdx + 1, steps.length)} of {steps.length}
+                  </span>
+                  <span data-testid="prepare-eta">{last?.step === 'ready' ? 'Ready' : estimated ? ((live ?? last)?.etaSec !== undefined ? `about ${fmtEta((live ?? last)!.etaSec!)} left` : 'Taking a little longer than usual') : last?.step === 'mounted' || last?.step === 'library' ? 'Almost there' : last?.step === 'found' ? 'Waiting for the first data' : 'No time estimate until a source is found'}</span>
+                </>
+              )}
+              {!noRelease && (
+                <span className="prepare-elapsed" data-testid="prepare-elapsed">
+                  {fmtElapsed(now - startedAt)} elapsed
+                </span>
+              )}
+            </div>
           </div>
-          <div className="prepare-numbers">
-            {noRelease ? (
-              <>
-                <span data-testid="prepare-halted">{notOut ? 'Waiting for its release' : `Stopped at “${steps[activeIdx]?.label ?? 'Finding a source'}”`}</span>
-                <span data-testid="prepare-eta">{notOut ? 'Nothing to fetch yet' : 'Nothing to wait for right now'}</span>
-              </>
-            ) : m.measured ? (
-              <>
-                <span className="prepare-pct" data-testid="prepare-pct">
-                  {Math.round(m.fraction * 100)}%
-                </span>
-                <span>
-                  {fmtBytes(m.doneBytes!)} of {fmtBytes(m.sizeBytes!)}
-                </span>
-                {m.speedBps ? <span>{fmtSpeed(m.speedBps)}</span> : null}
-                <span data-testid="prepare-eta">{m.etaSec !== undefined ? `${fmtEta(m.etaSec)} left` : 'working out the time left…'}</span>
-              </>
-            ) : (
-              <>
-                <span>
-                  Step {Math.min(activeIdx + 1, steps.length)} of {steps.length}
-                </span>
-                <span data-testid="prepare-eta">{last?.step === 'ready' ? 'Ready' : estimated ? ((live ?? last)?.etaSec !== undefined ? `about ${fmtEta((live ?? last)!.etaSec!)} left` : 'Taking a little longer than usual') : last?.step === 'mounted' || last?.step === 'library' ? 'Almost there' : last?.step === 'found' ? 'Waiting for the first data' : 'No time estimate until a source is found'}</span>
-              </>
+
+          {/* source line: only what the server reported (its own message; the size once a release is being measured); nothing is invented */}
+          <p className="prepare-msg" data-testid="prepare-msg" role="status" aria-live="polite">
+            {cancelling ? 'Stopping and removing partial files. This takes a few seconds.' : last?.message ?? 'Getting started…'}
+          </p>
+          {sourceLine && !cancelling && (
+            <p className="prepare-source muted" data-testid="prepare-source">
+              {sourceLine}
+            </p>
+          )}
+          {notOut && (
+            <p className="prepare-msg muted" data-testid="prepare-not-released">
+              This isn’t out yet, so there is nothing to fetch. Nothing is wrong: it is kept on your list and fetched automatically once it can be found.
+            </p>
+          )}
+          {noRelease && !notOut && (
+            <p className="prepare-msg muted" data-testid="prepare-no-release">
+              No working copy of this is available on Usenet right now. Nothing is wrong on your side: we’ll keep checking for new uploads, and you can search again at any time.
+            </p>
+          )}
+          {notice === 'importing' && (
+            <p className="prepare-msg muted" data-testid="prepare-importing">
+              It is on the NAS and is being added to your library. This takes a few seconds, then it plays.
+            </p>
+          )}
+          {notice === 'try-another' && (
+            <p className="prepare-msg muted" data-testid="prepare-try-another-note">
+              The copy that was found can’t be used. Another one is already being tried; you can also ask for a different source right now.
+            </p>
+          )}
+          {verdict.state === 'slow' && !noRelease && (
+            <p className="prepare-msg muted" data-testid="prepare-verdict" data-state="slow">
+              {verdict.reason} You don’t have to wait here: we’ll tell you when it’s ready.
+            </p>
+          )}
+          {verdict.state === 'stuck' && !noRelease && (
+            <p className="prepare-msg muted" data-testid="prepare-verdict" data-state="stuck">
+              This won’t start on its own soon. Leave it with us: the NAS keeps trying and we’ll tell you the moment it’s ready.
+            </p>
+          )}
+
+          {/* where it has been, as plain text (the swarm's structure shows where it is) */}
+          <ol className="prepare-trail">
+            {steps.map((s, i) => {
+              const done = i < activeIdx || last?.step === 'ready';
+              const at = reachedAt.get(s.step);
+              if (!done && i !== activeIdx) return null;
+              return (
+                <li key={s.step} className={done ? 'done' : noRelease ? 'halted' : 'active'} data-testid={`step-${s.step}`}>
+                  <span className="step-label">{s.label}</span>
+                  {!noRelease && at !== undefined && <span className="step-time">{fmtElapsed(at - startedAt)}</span>}
+                </li>
+              );
+            })}
+          </ol>
+
+          <FocusSection focusKey="PREP" className="prepare-actions" row>
+            {notice === 'try-another' && onRetry && (
+              <Focusable className="btn btn-primary" focusKey="PREP-another" onEnter={onRetry} testId="prepare-try-another">
+                <Icon name="restart" size={18} /> Try another source
+              </Focusable>
             )}
-            {!noRelease && (
-              <span className="prepare-elapsed" data-testid="prepare-elapsed">
-                {fmtElapsed(now - startedAt)} elapsed
-              </span>
+            {(failed || (noRelease && !notOut)) && onRetry && (
+              <Focusable className="btn btn-primary" focusKey="PREP-retry" onEnter={onRetry} testId="prepare-retry">
+                <Icon name="restart" size={18} /> {failed ? 'Retry' : 'Search again'}
+              </Focusable>
             )}
-          </div>
-        </div>
-
-        <p className="prepare-msg" data-testid="prepare-msg" role="status" aria-live="polite">
-          {cancelling ? 'Stopping and removing partial files. This takes a few seconds.' : last?.message ?? 'Getting started…'}
-        </p>
-        {notOut && (
-          <p className="prepare-msg muted" data-testid="prepare-not-released">
-            This isn’t out yet, so there is nothing to fetch. Nothing is wrong: it is kept on your list and fetched automatically once it can be found.
-          </p>
-        )}
-        {noRelease && !notOut && (
-          <p className="prepare-msg muted" data-testid="prepare-no-release">
-            No working copy of this is available on Usenet right now. Nothing is wrong on your side: we’ll keep checking for new uploads, and you can search again at any time.
-          </p>
-        )}
-        {notice === 'importing' && (
-          <p className="prepare-msg muted" data-testid="prepare-importing">
-            It is on the NAS and is being added to your library. This takes a few seconds, then it plays.
-          </p>
-        )}
-        {notice === 'try-another' && (
-          <p className="prepare-msg muted" data-testid="prepare-try-another-note">
-            The copy that was found can’t be used. Another one is already being tried; you can also ask for a different source right now.
-          </p>
-        )}
-        {verdict.state === 'slow' && !noRelease && (
-          <p className="prepare-msg muted" data-testid="prepare-verdict" data-state="slow">
-            {verdict.reason} You don’t have to wait here: we’ll tell you when it’s ready.
-          </p>
-        )}
-        {verdict.state === 'stuck' && !noRelease && (
-          <p className="prepare-msg muted" data-testid="prepare-verdict" data-state="stuck">
-            This won’t start on its own soon. Leave it with us: the NAS keeps trying and we’ll tell you the moment it’s ready.
-          </p>
-        )}
-
-        <ol className="prepare-steps">
-          {steps.map((s, i) => {
-            const done = i < activeIdx || last?.step === 'ready';
-            const at = reachedAt.get(s.step);
-            return (
-              <li key={s.step} className={done ? 'done' : i === activeIdx ? (noRelease ? 'halted' : 'active') : ''} data-testid={`step-${s.step}`}>
-                <span className="step-mark" aria-hidden="true">
-                  {done ? <Icon name="check" size={14} /> : null}
-                </span>
-                <span className="step-label">{s.label}</span>
-                {noRelease && i === activeIdx && <span className="step-time">{notOut ? 'not out yet' : 'no copy found'}</span>}
-                {!noRelease && at !== undefined && (done || i === activeIdx) && <span className="step-time">{fmtElapsed(at - startedAt)}</span>}
-              </li>
-            );
-          })}
-        </ol>
-
-        <FocusSection focusKey="PREP" className="prepare-actions" row>
-          {notice === 'try-another' && onRetry && (
-            <Focusable className="btn btn-primary" focusKey="PREP-another" onEnter={onRetry} testId="prepare-try-another">
-              <Icon name="restart" size={18} /> Try another source
+            <Focusable className={`btn${waiting && !noRelease ? ' btn-primary' : ''}`} focusKey="PREP-notify" onEnter={onNotify ?? onLeave} testId={onNotify ? 'prepare-notify' : 'prepare-leave'}>
+              <Icon name="bell" size={18} /> Notify me when it’s ready
             </Focusable>
-          )}
-          {(failed || (noRelease && !notOut)) && onRetry && (
-            <Focusable className="btn btn-primary" focusKey="PREP-retry" onEnter={onRetry} testId="prepare-retry">
-              <Icon name="restart" size={18} /> {failed ? 'Retry' : 'Search again'}
-            </Focusable>
-          )}
-          <Focusable className={`btn${waiting && !noRelease ? ' btn-primary' : ''}`} focusKey="PREP-notify" onEnter={onNotify ?? onLeave} testId={onNotify ? 'prepare-notify' : 'prepare-leave'}>
-            <Icon name="bell" size={18} /> Notify me when it’s ready
-          </Focusable>
-          {onNotify && (
-            <Focusable className="btn" focusKey="PREP-leave" onEnter={onLeave} testId="prepare-leave">
-              Back
-            </Focusable>
-          )}
-          {onCancel && last?.step !== 'ready' && (
-            <Focusable
-              className="btn"
-              focusKey="PREP-cancel"
-              onEnter={() => {
-                if (cancelling) return;
-                setCancelling(true);
-                clearPrepareStart(startKey); // a later attempt at this title starts its own clock
-                void Promise.resolve(onCancel()).finally(() => setCancelling(false));
-              }}
-              testId="prepare-cancel"
-              {...(cancelling ? { unavailable: 'Cancelling…' } : {})}
-            >
-              <Icon name="close" size={18} /> {cancelling ? 'Cancelling…' : 'Cancel'}
-            </Focusable>
-          )}
-        </FocusSection>
-        <p className="muted small">{notOut ? 'You can leave; it is fetched automatically once it is out.' : noRelease ? 'You can leave; the NAS keeps checking for new uploads.' : waiting ? 'You can leave; it keeps preparing on the NAS.' : 'Playback starts automatically. You can leave; it keeps preparing.'}</p>
+            {onNotify && (
+              <Focusable className="btn" focusKey="PREP-leave" onEnter={onLeave} testId="prepare-leave">
+                Back
+              </Focusable>
+            )}
+            {onCancel && last?.step !== 'ready' && (
+              <Focusable
+                className="btn prepare-cancel"
+                focusKey="PREP-cancel"
+                onEnter={() => {
+                  if (cancelling) return;
+                  setCancelling(true);
+                  clearPrepareStart(startKey); // a later attempt at this title starts its own clock
+                  void Promise.resolve(onCancel()).finally(() => setCancelling(false));
+                }}
+                testId="prepare-cancel"
+                {...(cancelling ? { unavailable: 'Cancelling…' } : {})}
+              >
+                <Icon name="close" size={18} /> {cancelling ? 'Cancelling…' : 'Cancel'}
+              </Focusable>
+            )}
+          </FocusSection>
+          <p className="muted small">{notOut ? 'You can leave; it is fetched automatically once it is out.' : noRelease ? 'You can leave; the NAS keeps checking for new uploads.' : waiting ? 'You can leave; it keeps preparing on the NAS.' : 'Playback starts automatically. You can leave; it keeps preparing.'}</p>
         </div>
       </div>
     </div>

@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { SlideRow } from '../components/SlideRow';
+import { useSubtiles } from '../components/useSubtiles';
 import { DockCounts } from '../components/LiveDock';
 import { leagueById, teamKey, type SportGame, type SportSide } from '../../../shared/sports';
 import { leagueMark, pickHeroes, tickerOrder, type AroundGame } from '../../../shared/sports-live';
@@ -30,11 +31,12 @@ function Row({ s, g, hide, dim }: { s: SportSide; g: SportGame; hide: boolean; d
 function BandCard({ a, i, hide, mine }: { a: AroundGame; i: number; hide: boolean; mine: boolean }) {
   const nav = useNavigate();
   const g = a.game;
+  const hold = useSubtiles('sportGame', { league: a.league, g }, g.sides ? `${g.sides[0].name} versus ${g.sides[1].name}` : g.name);
   if (!g.sides) return null;
   const lg = leagueById(a.league);
   const lead = g.state === 'in' && !hide ? Math.max(Number(g.sides[0].score), Number(g.sides[1].score)) : -1;
   return (
-    <Focusable as="div" focusKey={`HB-${i}`} className={`b3-card k-${g.state}${mine ? ' mine' : ''}`} onEnter={() => nav(gameHref(a))} testId={`band-${g.id}`} label={`${g.sides[0].name} versus ${g.sides[1].name}`}>
+    <Focusable as="div" focusKey={`HB-${i}`} extraProps={hold} className={`b3-card k-${g.state}${mine ? ' mine' : ''}`} onEnter={() => nav(gameHref(a))} testId={`band-${g.id}`} label={`${g.sides[0].name} versus ${g.sides[1].name}`}>
       <div className="b3-card-h">
         <span className="b3-k" title={mine ? 'One of your teams' : undefined}>{lg ? leagueMark(lg.short) : a.league}{mine ? <i className="b3-yours" aria-label="your team">★</i> : null}</span>
         <span className={`b3-st${g.state === 'in' ? ' live' : ''}`}>{g.state === 'in' && <i className="b3-livedot" />}{g.state === 'pre' ? clock(g.start) : <StateText g={g} hide={hide} />}</span>
@@ -45,9 +47,43 @@ function BandCard({ a, i, hide, mine }: { a: AroundGame; i: number; hide: boolea
   );
 }
 
+
+/** one of your teams' games today (the followed side first) */
+function MineTile({ a, i, favs, hide }: { a: AroundGame; i: number; favs: Set<string>; hide: boolean }) {
+  const nav = useNavigate();
+  const g = a.game;
+  const hold = useSubtiles('sportGame', { league: a.league, g }, `${g.sides![0].name} versus ${g.sides![1].name}`);
+  const me = g.sides!.find((s) => favs.has(teamKey(a.league, s.teamId) ?? '-')) ?? g.sides![0];
+  const opp = g.sides!.find((s) => s !== me) ?? g.sides![1];
+  const lg = leagueById(a.league);
+  return (
+    <Focusable as="div" focusKey={`HM-${i}`} extraProps={hold} className={`b3-team k-${g.state}`} onEnter={() => nav(gameHref(a))} testId={`mine-${g.id}`} label={`${me.name} against ${opp.name}`}>
+      <Cut color={me.color} text={sideCode(me)} className="st-mine-cut" />
+      <b className="b3-tn">{me.short || me.name}</b>
+      <span className="b3-tk">{lg ? leagueMark(lg.short) : a.league} · vs {opp.short || opp.name}</span>
+      <span className={`b3-ts${g.state === 'in' ? ' live' : ''}`}>
+        {g.state === 'in' && <i className="b3-livedot" />}
+        {g.state === 'pre' ? `Today ${clock(g.start)}` : hide ? <StateText g={g} hide /> : <><StateText g={g} hide={false} /> · {me.score}–{opp.score}</>}
+      </span>
+    </Focusable>
+  );
+}
+
+/** a game that starts later today */
+function TonightRow({ a, i }: { a: AroundGame; i: number }) {
+  const nav = useNavigate();
+  const hold = useSubtiles('sportGame', { league: a.league, g: a.game }, `${a.game.sides![0].name} versus ${a.game.sides![1].name}`);
+  return (
+    <Focusable as="div" focusKey={`HT-${i}`} extraProps={hold} className="b3-trow" onEnter={() => nav(gameHref(a))} testId={`tonight-${a.game.id}`} label={`${a.game.sides![0].name} versus ${a.game.sides![1].name}`}>
+      <b className="b3-tt">{clock(a.game.start)}</b>
+      <span className="b3-tm">{a.game.sides![0].short || a.game.sides![0].name} v {a.game.sides![1].short || a.game.sides![1].name}</span>
+      <small>{leagueById(a.league)?.short ?? a.league}{a.game.broadcast ? ` · ${a.game.broadcast}` : ''}</small>
+    </Focusable>
+  );
+}
+
 export function SportsHome({ around, hide, onWatch, onLeagues }: { around: AroundGame[] | undefined; hide: boolean; onWatch: () => void; onLeagues: () => void }) {
   const { settings } = useApp();
-  const nav = useNavigate();
   const now = useNow();
   const favs = useMemo(() => new Set(settings.favoriteTeams ?? []), [settings.favoriteTeams]);
   const items = useMemo(() => around ?? [], [around]);
@@ -102,23 +138,7 @@ export function SportsHome({ around, hide, onWatch, onLeagues }: { around: Aroun
           {mine.length > 0 ? (
             <SlideRow>
               <FocusSection focusKey="HB-mine" className="b3-mine-row" row>
-                {mine.map((a, i) => {
-                  const g = a.game;
-                  const me = g.sides!.find((s) => favs.has(teamKey(a.league, s.teamId) ?? '-')) ?? g.sides![0];
-                  const opp = g.sides!.find((s) => s !== me) ?? g.sides![1];
-                  const lg = leagueById(a.league);
-                  return (
-                    <Focusable key={`${a.league}:${g.id}`} as="div" focusKey={`HM-${i}`} className={`b3-team k-${g.state}`} onEnter={() => nav(gameHref(a))} testId={`mine-${g.id}`} label={`${me.name} against ${opp.name}`}>
-                      <Cut color={me.color} text={sideCode(me)} className="st-mine-cut" />
-                      <b className="b3-tn">{me.short || me.name}</b>
-                      <span className="b3-tk">{lg ? leagueMark(lg.short) : a.league} · vs {opp.short || opp.name}</span>
-                      <span className={`b3-ts${g.state === 'in' ? ' live' : ''}`}>
-                        {g.state === 'in' && <i className="b3-livedot" />}
-                        {g.state === 'pre' ? `Today ${clock(g.start)}` : hide ? <StateText g={g} hide /> : <><StateText g={g} hide={false} /> · {me.score}–{opp.score}</>}
-                      </span>
-                    </Focusable>
-                  );
-                })}
+                {mine.map((a, i) => <MineTile key={`${a.league}:${a.game.id}`} a={a} i={i} favs={favs} hide={hide} />)}
               </FocusSection>
             </SlideRow>
           ) : (
@@ -127,13 +147,7 @@ export function SportsHome({ around, hide, onWatch, onLeagues }: { around: Aroun
           <div className="b3-sec-h b3-tonight-h"><h2 className="b3-h">Tonight</h2></div>
           {tonight.length > 0 ? (
             <FocusSection focusKey="HB-tonight" className="b3-tonight" testId="band-tonight">
-              {tonight.map((a, i) => (
-                <Focusable key={`${a.league}:${a.game.id}`} as="div" focusKey={`HT-${i}`} className="b3-trow" onEnter={() => nav(gameHref(a))} testId={`tonight-${a.game.id}`} label={`${a.game.sides![0].name} versus ${a.game.sides![1].name}`}>
-                  <b className="b3-tt">{clock(a.game.start)}</b>
-                  <span className="b3-tm">{a.game.sides![0].short || a.game.sides![0].name} v {a.game.sides![1].short || a.game.sides![1].name}</span>
-                  <small>{leagueById(a.league)?.short ?? a.league}{a.game.broadcast ? ` · ${a.game.broadcast}` : ''}</small>
-                </Focusable>
-              ))}
+              {tonight.map((a, i) => <TonightRow key={`${a.league}:${a.game.id}`} a={a} i={i} />)}
             </FocusSection>
           ) : (
             <p className="empty b3-none">Nothing else starts today.</p>

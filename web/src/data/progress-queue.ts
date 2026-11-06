@@ -59,3 +59,18 @@ export function newest<T extends { at: number }>(a: T | undefined, b: T | undefi
   if (!b) return a;
   return b.at > a.at ? b : a;
 }
+
+// ---- diagnostics (Settings > About): the last position this device sent, whatever the server did with it ----
+const DIAG_KEY = 'evsiu-resume-diag';
+export interface LastReport { itemId: string; title?: string; positionSec: number; event: string; at: number }
+export function noteReport(kv: KV | undefined, r: LastReport): void {
+  if (!kv) return;
+  try {
+    // a progress tick is the common case: keep one small record; a 0 before the playhead got going is not interesting
+    if (r.positionSec < 1 && r.event !== 'stop') return;
+    kv.setItem(DIAG_KEY, JSON.stringify(r));
+  } catch { /* storage blocked */ }
+}
+export function lastReport(kv: KV | undefined): LastReport | undefined {
+  try { const v = JSON.parse(kv?.getItem(DIAG_KEY) ?? 'null') as LastReport | null; return v && typeof v.itemId === 'string' ? v : undefined; } catch { return undefined; }
+}

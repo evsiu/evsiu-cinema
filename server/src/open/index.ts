@@ -3,6 +3,9 @@
 import { HttpError } from '../errors';
 import { NflverseStore } from '../sync/nflverse';
 import { cricketRecent } from './cricket';
+import { cricketLive } from './cricket-live';
+import { mmaCard } from './mma';
+import { gamesById, olympicsMedals, olympicsSchedule } from './olympics';
 import { OpenCtx, OpenUnavailable, answer, type OpenAnswer } from './ctx';
 import { f1Results, f1Standings, f1Stints } from './f1';
 import { mlbPlayer, statcast } from './mlb';
@@ -10,8 +13,10 @@ import { nhlPlayer, nhlXg } from './nhl';
 import { statsbombCompetitions, statsbombMatches } from './statsbomb';
 import { SOURCES } from '../source-health';
 
-export const OPEN_KINDS = ['mlb-player', 'statcast', 'nhl-player', 'nhl-xg', 'f1-results', 'f1-standings', 'f1-stints', 'cricket-recent', 'statsbomb-competitions', 'statsbomb-matches', 'nfl-games'] as const;
+export const OPEN_KINDS = ['mlb-player', 'statcast', 'nhl-player', 'nhl-xg', 'f1-results', 'f1-standings', 'f1-stints', 'cricket-recent', 'cricket-live', 'mma-card', 'olympics-medals', 'olympics-schedule', 'statsbomb-competitions', 'statsbomb-matches', 'nfl-games'] as const;
 export type OpenKind = (typeof OPEN_KINDS)[number];
+/** kinds that never throw to the client: any failure (upstream down, shape changed, nothing stored) is an `available:false` answer with a reason */
+export const SOFT_KINDS: readonly string[] = ['cricket-live', 'mma-card', 'olympics-medals', 'olympics-schedule'];
 const credit = (id: string): string => SOURCES.find((s) => s.id === id)?.credit ?? '';
 type Q = Record<string, string | undefined>;
 
@@ -40,6 +45,18 @@ export class OpenData {
         }
         case 'f1-standings': return answer(kind, 'jolpica', credit('jolpica'), await f1Standings(this.ctx, String(year(q.season, this.thisYear()))));
         case 'f1-stints': return answer(kind, 'openf1', credit('openf1'), await f1Stints(this.ctx, digits(q.session, 'session', 8)));
+        case 'cricket-live': return answer(kind, 'espn', credit('espn'), await cricketLive(this.ctx));
+        case 'mma-card': {
+          const date = q.date ?? '';
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new HttpError(400, 'Bad date');
+          return answer(kind, 'espn', credit('espn'), await mmaCard(this.ctx, date, q.id ? digits(q.id, 'id', 12) : undefined));
+        }
+        case 'olympics-medals': {
+          if (q.id !== undefined && q.id !== '' && !/^[a-z0-9-]{3,40}$/.test(q.id)) throw new HttpError(400, 'Bad games');
+          if (q.id && !gamesById(q.id)) throw new HttpError(400, 'Unknown games');
+          return answer(kind, 'wikipedia', credit('wikipedia'), await olympicsMedals(this.ctx, q.id || undefined));
+        }
+        case 'olympics-schedule': return answer(kind, 'wikipedia', credit('wikipedia'), await olympicsSchedule(this.ctx));
         case 'cricket-recent': return answer(kind, 'cricsheet', credit('cricsheet'), await cricketRecent(this.ctx));
         case 'statsbomb-competitions': return answer(kind, 'statsbomb', credit('statsbomb'), await statsbombCompetitions(this.ctx));
         case 'statsbomb-matches': return answer(kind, 'statsbomb', credit('statsbomb'), await statsbombMatches(this.ctx, digits(q.competition, 'competition', 4), digits(q.season, 'season', 4)));
@@ -56,6 +73,7 @@ export class OpenData {
       }
     } catch (e) {
       if (e instanceof OpenUnavailable) return { kind, available: false, reason: e.message };
+      if (SOFT_KINDS.includes(kind) && !(e instanceof HttpError)) return { kind, available: false, reason: 'upstream unavailable' };
       throw e;
     }
   }

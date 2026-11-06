@@ -34,7 +34,7 @@ describe('EpisodeGetter.cancelEpisode', () => {
   it('stops only this episode: un-monitors it, cancels its running search, drops its queue row (not blocklisted)', async () => {
     const w = world();
     const r = await w.g.cancelEpisode(99, 1, 13, { deleteFile: true });
-    expect(r).toEqual({ found: true, unmonitored: true, queueRemoved: 1, commandsCancelled: 1, fileDeleted: false });
+    expect(r).toEqual({ found: true, unmonitored: true, queueRemoved: 1, commandsCancelled: 1, fileDeleted: false, downloadIds: [] });
     expect(w.bodies['PUT /api/v3/episode/monitor']).toEqual({ episodeIds: [891], monitored: false });
     expect(w.calls).toContain('DELETE /api/v3/command/7');
     expect(w.calls).not.toContain('DELETE /api/v3/command/8'); // another episode's search

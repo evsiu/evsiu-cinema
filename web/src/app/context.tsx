@@ -8,6 +8,8 @@ import { invalidateTitles } from '../data/prefetch';
 import { isPartial, loadPage, PARTIAL_REFETCH_MS, peekPage, sameData, setPageScope } from '../data/pages';
 import { savedServer } from './ServerSetup';
 import { setArtTheme } from '../art/procedural';
+import { normalizeHoldMs } from '../../../shared/hold';
+import { setHoldMs } from '../nav/holdKeys';
 
 const systemTheme = (): 'day' | 'night' => (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'day' : 'night');
 
@@ -38,6 +40,8 @@ interface Toast {
   id: number;
   text: string;
   kind?: 'ok' | 'info' | 'err';
+  /** a button on the toast (a pointer or touch press; a TV remote has the automatic reload instead) */
+  action?: { label: string; run: () => void };
 }
 
 interface AppCtx {
@@ -46,7 +50,7 @@ interface AppCtx {
   setProfile: (p: Profile | null) => void;
   settings: Settings;
   setSettings: (s: Settings) => void;
-  toast: (text: string, kind?: Toast['kind']) => void;
+  toast: (text: string, kind?: Toast['kind'], action?: Toast['action']) => void;
   toasts: Toast[];
   /** bump to make pages refetch (e.g. after My List / playback changes) */
   version: number;
@@ -92,6 +96,8 @@ export function AppProvider({ source, children }: { source: CinemaSource; childr
     void s.syncSettings?.();
     return () => void (s.onSettingsChanged = null);
   }, [source, profile?.id]);
+  // the Hold-Select speed is a profile setting (server-side): the detector follows it
+  useEffect(() => setHoldMs(normalizeHoldMs(settings.holdMs)), [settings.holdMs]);
   // games asked to be recorded before the guide listed them: tried again now and every 30 minutes
   useEffect(() => {
     if (!profile?.id) return;
@@ -107,10 +113,10 @@ export function AppProvider({ source, children }: { source: CinemaSource; childr
     },
     [source],
   );
-  const toast = useCallback((text: string, kind?: Toast['kind']) => {
+  const toast = useCallback((text: string, kind?: Toast['kind'], action?: Toast['action']) => {
     const id = ++tid.current;
-    setToasts((t) => [...t, { id, text, kind }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === 'err' ? 6500 : 3200);
+    setToasts((t) => [...t, { id, text, kind, action }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), action ? 15000 : kind === 'err' ? 6500 : 3200);
   }, []);
   const bump = useCallback(() => {
     invalidateTitles();

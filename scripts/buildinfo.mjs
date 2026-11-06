@@ -1,0 +1,18 @@
+// What a build is: package version, git commit (short) and the time it was made. Shared by the web build (vite define +
+// dist/web/build.json) and the server bundle (esbuild define), so Settings > About and /healthz name the same thing.
+// BUILD_SHA / BUILD_TIME override (a Docker build has no .git: pass `--build-arg BUILD_SHA=$(git rev-parse --short HEAD)`).
+import { execSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+
+export function buildInfo(env = process.env) {
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  let sha = (env.BUILD_SHA ?? env.GIT_SHA ?? '').trim();
+  if (!sha) {
+    try {
+      sha = execSync('git rev-parse --short=7 HEAD', { cwd: new URL('..', import.meta.url).pathname, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+    } catch {
+      sha = '';
+    }
+  }
+  return { version: String(pkg.version), sha: sha || 'unknown', time: env.BUILD_TIME || new Date().toISOString() };
+}

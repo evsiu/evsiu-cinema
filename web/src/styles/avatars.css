@@ -11,7 +11,7 @@
   container-type: size;
 }
 .avatar-tile.avatar-poster > .avatar-initials {
-  font-weight: 500;
+  font-weight: 400;
   font-size: 36cqw;
   letter-spacing: 0.02em;
   text-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
@@ -193,7 +193,7 @@ html.kbd .avatar-search.is-focused,
   grid-column: 1 / -1;
   margin: 1.2rem 0 0;
   font-size: 1.15rem;
-  font-weight: 500;
+  font-weight: 400;
   letter-spacing: -0.01em;
 }
 .avatar-picker .avatar-series:first-child {

@@ -4,7 +4,8 @@ import { createHold, HOLD_WATCHDOG_MS, SHAKE_MS, type HoldClock, type HoldPhase 
 import { buildSubtiles, filterItems, registeredKinds, type SubtileEnv, type SubtileItem } from '../../web/src/components/subtileRegistry';
 import { liftedRect, placeStack } from '../../web/src/components/subtilePlace';
 import { T, title } from './fixtures';
-import type { Episode, Genre } from '../../shared/types';
+import type { Episode, Genre, LiveChannel, LiveProgram, Profile } from '../../shared/types';
+import type { SportGame } from '../../shared/sports';
 
 /** a fake clock: timers fire when `advance` passes them */
 function fakeClock() {
@@ -171,6 +172,11 @@ const env = (o: Partial<SubtileEnv> = {}): SubtileEnv => ({
   setMyList: async () => undefined,
   markWatched: async () => undefined,
   removeFromContinue: async () => undefined,
+  setChannelFavorite: async () => undefined,
+  record: async () => undefined,
+  cancelRecording: async () => undefined,
+  favoriteTeams: [],
+  setFavoriteTeams: () => undefined,
   changed: () => undefined,
   ...o,
 });
@@ -178,7 +184,7 @@ const ids = (xs: SubtileItem[]) => xs.map((x) => x.id);
 
 describe('subtileRegistry: what each real tile offers', () => {
   it('registers every tile type the layer is wired to', () => {
-    expect(registeredKinds().sort()).toEqual(['brand', 'collection', 'collectionGroup', 'continue', 'episode', 'genre', 'poster', 'season', 'top10']);
+    expect(registeredKinds().sort()).toEqual(['brand', 'channel', 'collection', 'collectionGroup', 'continue', 'episode', 'genre', 'guideCell', 'poster', 'profile', 'season', 'sportGame', 'top10']);
   });
 
   it('a ready film: Play, Go to movie, My List, Mark watched', () => {
@@ -260,6 +266,89 @@ describe('subtileRegistry: what each real tile offers', () => {
     items.forEach((i) => void i.run());
     expect(paths[0]).toBe('/brand/disney');
     expect(paths.some((p) => p.startsWith('/collections/'))).toBe(true);
+  });
+});
+
+describe('subtileRegistry: sports, profile and Live TV tiles', () => {
+  const game = { id: 'g1', name: 'A v B', state: 'in', start: '2026-11-05T20:00:00Z', sides: [{ name: 'Alpha', short: 'ALP', teamId: '1' }, { name: 'Bravo', short: 'BRV', teamId: '2' }] } as unknown as SportGame;
+  const leagueId = 'nba';
+
+  it('sport game: Watch (when a carrier exists), Open game, one Follow per side, More league', () => {
+    const items = buildSubtiles('sportGame', { league: leagueId, g: game, carrier: { id: 'ch1', name: 'Hoops' } }, env());
+    expect(ids(items)).toEqual(['watch', 'open', 'follow-1', 'follow-2', 'league']);
+    expect(ids(buildSubtiles('sportGame', { league: leagueId, g: { ...game, state: 'post' } as SportGame, carrier: { id: 'ch1', name: 'Hoops' } }, env()))).not.toContain('watch');
+  });
+
+  it('sport game: follow toggles the team key in the followed list and says so', () => {
+    const saved: string[][] = [];
+    const toasts: string[] = [];
+    const e = env({ favoriteTeams: ['nba:2'], setFavoriteTeams: (n) => void saved.push(n), toast: (t) => void toasts.push(t) });
+    const items = buildSubtiles('sportGame', { league: leagueId, g: game }, e);
+    expect(items.find((i) => i.id === 'follow-1')!.label).toBe('Follow ALP');
+    expect(items.find((i) => i.id === 'follow-2')!.label).toBe('Unfollow BRV');
+    void items.find((i) => i.id === 'follow-1')!.run();
+    void items.find((i) => i.id === 'follow-2')!.run();
+    expect(saved).toEqual([['nba:2', 'nba:1'], []]);
+    expect(toasts).toEqual(['Following Alpha', 'Unfollowed Bravo']);
+  });
+
+  it('sport game: an unknown league or a game without team ids offers only Open', () => {
+    expect(ids(buildSubtiles('sportGame', { league: 'zzz', g: game }, env()))).toEqual(['open']);
+    const noIds = { ...game, sides: [{ name: 'A', short: 'A' }, { name: 'B', short: 'B' }] } as unknown as SportGame;
+    expect(ids(buildSubtiles('sportGame', { league: leagueId, g: noIds }, env()))).toEqual(['open', 'league']);
+  });
+
+  const prof = { id: 'p1', name: 'Sam', hasPin: true } as Profile;
+  it('profile: Switch (names the PIN), Manage only when the page can', async () => {
+    const calls: string[] = [];
+    const items = buildSubtiles('profile', { p: prof, current: false, enter: () => void calls.push('enter'), manage: () => void calls.push('manage') }, env());
+    expect(items.map((i) => [i.id, i.label, i.hint])).toEqual([['switch', 'Switch to Sam', 'PIN'], ['manage', 'Manage profiles', 'Admin PIN']]);
+    items.forEach((i) => void i.run());
+    expect(calls).toEqual(['enter', 'manage']);
+    expect(ids(buildSubtiles('profile', { p: prof, current: true, enter: () => undefined }, env()))).toEqual(['switch']);
+    expect(buildSubtiles('profile', { p: prof, current: true, enter: () => undefined }, env())[0]!.label).toBe('Continue as Sam');
+  });
+
+  const now = Date.parse('2026-11-05T20:30:00Z');
+  const ch = { id: 'c1', name: 'Desert 3', number: '3.1', favorite: false, programs: [] } as unknown as LiveChannel;
+  const airing = { id: 'p1', title: 'News', start: '2026-11-05T20:00:00Z', end: '2026-11-05T21:00:00Z' } as LiveProgram;
+  const later = { id: 'p2', title: 'Film', start: '2026-11-05T22:00:00Z', end: '2026-11-05T23:30:00Z', seriesId: 's' } as LiveProgram;
+
+  it('guide cell: an airing programme can be watched; a later one cannot, but can be recorded (and as a series)', () => {
+    const open = () => undefined;
+    expect(ids(buildSubtiles('guideCell', { ch, p: airing, openSheet: open, now }, env()))).toEqual(['watch', 'details', 'record', 'fav']);
+    expect(ids(buildSubtiles('guideCell', { ch, p: later, openSheet: open, now }, env()))).toEqual(['details', 'record', 'series', 'fav']);
+  });
+
+  it('guide cell: a scheduled recording offers Cancel (danger); a kids profile gets no record items; a placeholder block is not recordable', async () => {
+    const cancelled: string[] = [];
+    const sched = { ...later, timerId: 't9' } as LiveProgram;
+    const items = buildSubtiles('guideCell', { ch, p: sched, openSheet: () => undefined, now }, env({ cancelRecording: async (id) => void cancelled.push(id) }));
+    expect(ids(items)).toEqual(['details', 'cancel', 'fav']);
+    expect(items[1]!.danger).toBe(true);
+    await items[1]!.run();
+    expect(cancelled).toEqual(['t9']);
+    expect(ids(buildSubtiles('guideCell', { ch, p: later, openSheet: () => undefined, now }, env({ isKids: true })))).toEqual(['details', 'fav']);
+    expect(ids(buildSubtiles('guideCell', { ch, p: { ...airing, id: 'c1:live' }, openSheet: () => undefined, now }, env()))).toEqual(['watch', 'details', 'fav']);
+    expect(buildSubtiles('guideCell', { ch: undefined as never, p: undefined as never, openSheet: () => undefined, now }, env())).toEqual([]);
+  });
+
+  it('guide cell / channel: Record calls record(programId) and Favorite flips the channel', async () => {
+    const rec: Array<[string, boolean | undefined]> = [];
+    const fav: Array<[string, boolean]> = [];
+    const e = env({ record: async (id, series) => void rec.push([id, series]), setChannelFavorite: async (id, on) => void fav.push([id, on]) });
+    const g = buildSubtiles('guideCell', { ch, p: later, openSheet: () => undefined, now }, e);
+    await g.find((i) => i.id === 'record')!.run();
+    await g.find((i) => i.id === 'series')!.run();
+    await g.find((i) => i.id === 'fav')!.run();
+    expect(rec).toEqual([['p2', undefined], ['p2', true]]);
+    expect(fav).toEqual([['c1', true]]);
+    const t = buildSubtiles('channel', { ch: { ...ch, favorite: true }, p: airing, now }, e);
+    expect(ids(t)).toEqual(['watch', 'fav', 'record']);
+    expect(t[1]!.label).toBe('Remove from favorites');
+    await t[1]!.run();
+    expect(fav[1]).toEqual(['c1', false]);
+    expect(ids(buildSubtiles('channel', { ch: { ...ch, dead: true }, p: airing, now }, e))).toEqual(['watch', 'fav']);
   });
 });
 

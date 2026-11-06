@@ -5,10 +5,10 @@ import type { SeasonTheme } from '../../../shared/catalog/collections';
 
 const Scene = lazy(() => import('./SeasonScene').then((m) => ({ default: m.SeasonScene })));
 
-export function SeasonScene({ theme, className = '' }: { theme: SeasonTheme; className?: string }) {
+export function SeasonScene({ theme, className = '', onReady }: { theme: SeasonTheme; className?: string; onReady?: (svg: SVGSVGElement) => void }) {
   return (
     <Suspense fallback={<svg className={`season-scene ${className}`} viewBox="0 0 320 180" aria-hidden="true" focusable="false" />}>
-      <Scene theme={theme} className={className} />
+      <Scene theme={theme} className={className} onReady={onReady} />
     </Suspense>
   );
 }

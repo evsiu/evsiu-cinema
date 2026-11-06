@@ -1,0 +1,1514 @@
+{
+ "sports": [
+  {
+   "id": "200",
+   "name": "Cricket",
+   "slug": "cricket",
+   "leagues": [
+    {
+     "id": "1561006",
+     "uid": "s:200~l:1561006",
+     "name": "Quaid-e-Azam Trophy Silver League 2026/27",
+     "abbreviation": "",
+     "shortName": "",
+     "slug": "",
+     "isTournament": false,
+     "shortAlternateName": "",
+     "smartdates": [
+      "2026-11-04T00:00:00Z",
+      "2026-11-05T00:00:00Z",
+      "2026-11-06T00:00:00Z"
+     ],
+     "events": [
+      {
+       "id": "1561212",
+       "uid": "s:200~e:1561212~c:1561212",
+       "date": "2026-11-03T05:00:00Z",
+       "endDate": "2026-11-07T23:59:00Z",
+       "timeValid": true,
+       "recent": true,
+       "name": "Dera Murad Jamali Region v Hyderabad Region",
+       "shortName": "DMJIR v HYD-R",
+       "notes": [
+        {
+         "text": "Dera Murad Jamali Region 0*, Hyderabad Region 0*",
+         "type": "points"
+        },
+        {
+         "text": "2026/27",
+         "type": "season",
+         "href": "https://www.cricinfo.com/ci/engine/series/index.html?season=2026/27"
+        },
+        {
+         "text": "3,4,5,6 November 2026 (4-day match)",
+         "type": "matchdays"
+        },
+        {
+         "text": "Dera Murad Jamali Region , elected to field first",
+         "type": "toss"
+        },
+        {
+         "date": "Tue, 3 Nov",
+         "text": "day 1 - Hyderabad Region 1st innings 333/3 (Saad Khan 68*, Daniyal Hussain 31*, 90 ov)",
+         "type": "closeofplay",
+         "dayNumber": "1",
+         "id": "219882"
+        },
+        {
+         "date": "Wed, 4 Nov",
+         "text": "day 2 - Dera Murad Jamali Region 1st innings 146/3 (Dawood Khan 70*, Mohammad Din 30*, 42 ov)",
+         "type": "closeofplay",
+         "dayNumber": "2",
+         "id": "219883"
+        },
+        {
+         "date": "Thu, 5 Nov",
+         "text": "day 3 - Dera Murad Jamali Region 2nd innings 134/5 (Shahbaz Ali 18*, Mohammad Shahid 21*, 46 ov)",
+         "type": "closeofplay",
+         "dayNumber": "3",
+         "id": "219884"
+        },
+        {
+         "date": "Fri, 6 Nov",
+         "text": "day 4",
+         "type": "closeofplay",
+         "dayNumber": "4",
+         "id": "219885"
+        }
+       ],
+       "gamecastAvailable": false,
+       "playByPlayAvailable": false,
+       "commentaryAvailable": false,
+       "onWatch": false,
+       "competitionId": "1561212",
+       "description": "Group B, Quaid-e-Azam Trophy Silver League at Rahim Yar Khan, Nov 3-6 2026",
+       "location": "Mehmood Stadium, Rahim Yar Khan",
+       "season": 2026,
+       "seasonStartDate": "2026-11-03T00:00:00Z",
+       "seasonEndDate": "2026-12-07T23:59:00Z",
+       "seasonType": "1",
+       "seasonTypeHasGroups": true,
+       "group": {
+        "groupId": "1",
+        "name": "Regular Season",
+        "abbreviation": "Quaid-e-Azam Trophy Silver League",
+        "shortName": "QUAID-E-AZAM TROPHY SILVER LEAGUE"
+       },
+       "link": "https://www.espn.in/cricket/series/1561006/game/1561212/dera-murad-jamali-region-vs-hyderabad-region-group-b-",
+       "status": "in",
+       "summary": "Live",
+       "period": 0,
+       "clock": "0'",
+       "addedClock": 0.0,
+       "fullStatus": {
+        "clock": 0.0,
+        "addedClock": 0.0,
+        "displayClock": "0'",
+        "period": 0,
+        "type": {
+         "id": "0",
+         "state": "in",
+         "description": "Live",
+         "detail": "Live",
+         "shortDetail": "Live"
+        },
+        "presentLocalTime": "05:11",
+        "session": "",
+        "longSummary": "Dera Murad Jamali Region won the toss",
+        "summary": "DM Jamali R won toss",
+        "battingTeamId": 0,
+        "dayNumber": 0
+       },
+       "competitors": [
+        {
+         "id": "919699",
+         "uid": "s:200~t:919699",
+         "type": "team",
+         "order": 2,
+         "homeAway": "home",
+         "winner": false,
+         "displayName": "Dera Murad Jamali Region",
+         "name": "DMJIR",
+         "abbreviation": "DMJIR",
+         "location": "Pakistan",
+         "color": "",
+         "score": "290 & 134/5 (46 ov) (f/o)",
+         "isNational": false,
+         "record": "",
+         "logo": "https://a.espncdn.com/i/teamlogos/cricket/500/919699.png",
+         "competitionIdPrevious": "1523763",
+         "competitionIdNext": "1561217",
+         "place": 1
+        },
+        {
+         "id": "2753",
+         "uid": "s:200~t:2753",
+         "type": "team",
+         "order": 1,
+         "homeAway": "away",
+         "winner": false,
+         "displayName": "Hyderabad Region",
+         "name": "HYD-R",
+         "abbreviation": "HYD-R",
+         "location": "Pakistan",
+         "color": "",
+         "score": "519/8d",
+         "isNational": false,
+         "record": "",
+         "logo": "https://a.espncdn.com/i/teamlogos/cricket/500/2753.png",
+         "competitionIdPrevious": "1523767",
+         "competitionIdNext": "1561219",
+         "place": 1
+        }
+       ],
+       "title": "Group B",
+       "locationAndDate": "at Rahim Yar Khan, Nov 3-6 2026",
+       "eventType": "Test",
+       "updatesOnly": false,
+       "preCommentaryAvailable": false,
+       "appLinks": [],
+       "class": {
+        "internationalClassId": "0",
+        "generalClassId": "4",
+        "generalClassCard": "First-class",
+        "name": "First-class matches",
+        "eventType": "Test"
+       }
+      }
+     ]
+    },
+    {
+     "id": "24707",
+     "uid": "s:200~l:24707",
+     "name": "Sri Lanka tour of Pakistan 2026/27",
+     "abbreviation": "Sri Lanka in Pakistan 2026-27",
+     "shortName": "Sri Lanka in Pakistan 2026/27",
+     "slug": "24707",
+     "isTournament": false,
+     "shortAlternateName": "PAK vs SL",
+     "smartdates": [
+      "2026-11-04T00:00:00Z",
+      "2026-11-05T00:00:00Z",
+      "2026-11-06T00:00:00Z"
+     ],
+     "events": [
+      {
+       "id": "1553591",
+       "uid": "s:200~e:1553591~c:1553591",
+       "date": "2026-11-04T04:30:00Z",
+       "endDate": "2026-11-07T23:59:00Z",
+       "timeValid": true,
+       "recent": true,
+       "name": "Pakistan Cricket Board Patron's XI v Sri Lanka",
+       "shortName": "PCBXI v SL",
+       "notes": [
+        {
+         "text": "2026/27",
+         "type": "season",
+         "href": "https://www.cricinfo.com/ci/engine/series/index.html?season=2026/27"
+        },
+        {
+         "text": "4,5,6 November 2026 (3-day match)",
+         "type": "matchdays"
+        },
+        {
+         "text": "09.30 start, Lunch 11.30-12.10, Tea 14.10-14.30, Close 16.30",
+         "type": "hoursofplay"
+        },
+        {
+         "text": "14(11batting, 11 fielding)",
+         "type": "playersperside"
+        },
+        {
+         "text": "Sri Lanka , elected to bat first",
+         "type": "toss"
+        },
+        {
+         "date": "Wed, 4 Nov",
+         "text": "day 1 - Pakistan Cricket Board Patron's XI 1st innings 43/2 (Azan Awais 19*, Mohammad Taha 16*, 15 ov)",
+         "type": "closeofplay",
+         "dayNumber": "1",
+         "id": "219944"
+        },
+        {
+         "date": "Thu, 5 Nov",
+         "text": "day 2 - Sri Lanka 2nd innings 121/6 (RMMP Rathnayaka 27*, K Nuwantha 0*, 38 ov)",
+         "type": "closeofplay",
+         "dayNumber": "2",
+         "id": "219945"
+        }
+       ],
+       "gamecastAvailable": false,
+       "playByPlayAvailable": false,
+       "commentaryAvailable": false,
+       "onWatch": false,
+       "competitionId": "1553591",
+       "description": "Tour Match, Sri Lanka tour of Pakistan at Islamabad, Nov 4-6 2026",
+       "location": "Islamabad Club Cricket Oval, Islamabad",
+       "season": 2026,
+       "seasonStartDate": "2026-10-09T00:00:00Z",
+       "seasonEndDate": "2026-11-21T23:59:00Z",
+       "seasonType": "1",
+       "seasonTypeHasGroups": false,
+       "group": {
+        "groupId": "1",
+        "name": "Regular Season",
+        "abbreviation": "Sri Lanka tour of Pakistan",
+        "shortName": "SRI LANKA TOUR OF PAKISTAN"
+       },
+       "link": "https://www.espn.in/cricket/series/24707/game/1553591/pakistan-cricket-board-patrons-xi-vs-sri-lanka-tour-match-24707",
+       "status": "in",
+       "summary": "Stumps",
+       "period": 3,
+       "clock": "0'",
+       "addedClock": 0.0,
+       "fullStatus": {
+        "clock": 0.0,
+        "addedClock": 0.0,
+        "displayClock": "0'",
+        "period": 3,
+        "type": {
+         "id": "112",
+         "state": "in",
+         "description": "Stumps",
+         "detail": "Live",
+         "shortDetail": "Live"
+        },
+        "presentLocalTime": "05:11",
+        "session": "Day 2",
+        "longSummary": "Sri Lanka lead by 193 runs with 4 wickets remaining",
+        "summary": "Sri Lanka lead by 193 runs",
+        "battingTeamId": 8,
+        "dayNumber": 2
+       },
+       "competitors": [
+        {
+         "id": "2984",
+         "uid": "s:200~t:2984",
+         "type": "team",
+         "order": 2,
+         "homeAway": "home",
+         "winner": false,
+         "displayName": "Pakistan Cricket Board Patron's XI",
+         "name": "PCBXI",
+         "abbreviation": "PCBXI",
+         "location": "Pakistan",
+         "color": "",
+         "score": "151/8d",
+         "isNational": false,
+         "record": "0-0",
+         "logo": "",
+         "competitionIdPrevious": "1050211",
+         "place": 1
+        },
+        {
+         "id": "8",
+         "uid": "s:200~t:8",
+         "type": "team",
+         "order": 1,
+         "homeAway": "away",
+         "winner": false,
+         "displayName": "Sri Lanka",
+         "name": "SL",
+         "abbreviation": "SL",
+         "location": "Sri Lanka",
+         "color": "#203d89",
+         "score": "223/7d & 121/6 (38 ov)",
+         "isNational": true,
+         "record": "0-0",
+         "logo": "https://a.espncdn.com/i/teamlogos/cricket/500/8.png",
+         "competitionIdPrevious": "1559212",
+         "competitionIdNext": "1550711",
+         "place": 1
+        }
+       ],
+       "title": "Tour Match",
+       "locationAndDate": "at Islamabad, Nov 4-6 2026",
+       "eventType": "Test",
+       "updatesOnly": false,
+       "preCommentaryAvailable": false,
+       "appLinks": [],
+       "class": {
+        "internationalClassId": "0",
+        "generalClassId": "4",
+        "generalClassCard": "First-class",
+        "name": "First-class matches",
+        "eventType": "Test"
+       }
+      }
+     ]
+    },
+    {
+     "id": "8838",
+     "uid": "s:200~l:8838",
+     "name": "Pro50 Championship",
+     "abbreviation": "Pro50 Championship",
+     "shortName": "Pro50 Championship",
+     "slug": "8838",
+     "isTournament": true,
+     "shortAlternateName": "Pro50 Championship",
+     "smartdates": [
+      "2026-11-01T00:00:00Z",
+      "2026-11-06T00:00:00Z",
+      "2026-11-08T00:00:00Z"
+     ],
+     "events": [
+      {
+       "id": "1559690",
+       "uid": "s:200~e:1559690~c:1559690",
+       "date": "2026-11-06T07:30:00Z",
+       "endDate": "2026-11-07T23:59:00Z",
+       "timeValid": true,
+       "recent": false,
+       "name": "Matabeleland Tuskers v Mid West Rhinos",
+       "shortName": "TUSK v RHINO",
+       "notes": [
+        {
+         "text": "2026/27",
+         "type": "season",
+         "href": "https://www.cricinfo.com/ci/engine/series/index.html?season=2026/27"
+        },
+        {
+         "text": "6 November 2026 (50-over match)",
+         "type": "matchdays"
+        }
+       ],
+       "gamecastAvailable": false,
+       "playByPlayAvailable": false,
+       "commentaryAvailable": false,
+       "onWatch": false,
+       "competitionId": "1559690",
+       "description": "10th Match, Pro50 Championship at Bulawayo, Nov 6 2026",
+       "location": "Bulawayo Athletic Club",
+       "season": 2026,
+       "seasonStartDate": "2026-10-23T00:00:00Z",
+       "seasonEndDate": "2026-11-29T23:59:00Z",
+       "seasonType": "1",
+       "seasonTypeHasGroups": true,
+       "group": {
+        "groupId": "1",
+        "name": "Regular Season",
+        "abbreviation": "Pro50 Championship",
+        "shortName": "PRO50 CHAMPIONSHIP"
+       },
+       "link": "https://www.espn.in/cricket/series/8838/game/1559690/matabeleland-tuskers-vs-mid-west-rhinos-10th-match-pro50-championship-2026-27",
+       "status": "pre",
+       "summary": "Scheduled",
+       "period": 0,
+       "clock": "0'",
+       "addedClock": 0.0,
+       "fullStatus": {
+        "clock": 0.0,
+        "addedClock": 0.0,
+        "displayClock": "0'",
+        "period": 0,
+        "type": {
+         "id": "0",
+         "state": "pre",
+         "description": "Scheduled",
+         "detail": "Scheduled",
+         "shortDetail": "Scheduled"
+        },
+        "presentLocalTime": "02:11",
+        "longSummary": "Match scheduled to begin at 09:30 local time (07:30 GMT)",
+        "summary": "Starts at 09:30 local time",
+        "dayNumber": 0
+       },
+       "competitors": [
+        {
+         "id": "424001",
+         "uid": "s:200~t:424001",
+         "type": "team",
+         "order": 1,
+         "homeAway": "home",
+         "winner": false,
+         "displayName": "Matabeleland Tuskers",
+         "name": "TUSK",
+         "abbreviation": "TUSK",
+         "location": "Zimbabwe",
+         "color": "",
+         "score": "",
+         "isNational": false,
+         "record": "",
+         "logo": "https://a.espncdn.com/i/teamlogos/cricket/500/424001.png",
+         "competitionIdPrevious": "1559688",
+         "competitionIdNext": "1559692",
+         "place": 1
+        },
+        {
+         "id": "424006",
+         "uid": "s:200~t:424006",
+         "type": "team",
+         "order": 2,
+         "homeAway": "away",
+         "winner": false,
+         "displayName": "Mid West Rhinos",
+         "name": "RHINO",
+         "abbreviation": "RHINO",
+         "location": "Zimbabwe",
+         "color": "",
+         "score": "",
+         "isNational": false,
+         "record": "",
+         "logo": "https://a.espncdn.com/i/teamlogos/cricket/500/424006.png",
+         "competitionIdPrevious": "1559687",
+         "competitionIdNext": "1559692",
+         "place": 1
+        }
+       ],
+       "title": "10th Match",
+       "locationAndDate": "at Bulawayo, Nov 6 2026",
+       "eventType": "ODI",
+       "updatesOnly": false,
+       "preCommentaryAvailable": false,
+       "appLinks": [],
+       "class": {
+        "internationalClassId": "0",
+        "generalClassId": "5",
+        "generalClassCard": "List A",
+        "name": "List A matches",
+        "eventType": "ODI"
+       }
+      },
+      {
+       "id": "1559689",
+       "uid": "s:200~e:1559689~c:1559689",
+       "date": "2026-11-06T07:30:00Z",
+       "endDate": "2026-11-07T23:59:00Z",
+       "timeValid": true,
+       "recent": false,
+       "name": "Mountaineers v Southern Rocks",
+       "shortName": "MOUNT v ROCKS",
+       "notes": [
+        {
+         "text": "2026/27",
+         "type": "season",
+         "href": "https://www.cricinfo.com/ci/engine/series/index.html?season=2026/27"
+        },
+        {
+         "text": "6 November 2026 (50-over match)",
+         "type": "matchdays"
+        }
+       ],
+       "gamecastAvailable": false,
+       "playByPlayAvailable": false,
+       "commentaryAvailable": false,
+       "onWatch": false,
+       "competitionId": "1559689",
+       "description": "9th Match, Pro50 Championship at Mutare, Nov 6 2026",
+       "location": "Mutare (Umtali) Sports Club",
+       "season": 2026,
+       "seasonStartDate": "2026-10-23T00:00:00Z",
+       "seasonEndDate": "2026-11-29T23:59:00Z",
+       "seasonType": "1",
+       "seasonTypeHasGroups": true,
+       "group": {
+        "groupId": "1",
+        "name": "Regular Season",
+        "abbreviation": "Pro50 Championship",
+        "shortName": "PRO50 CHAMPIONSHIP"
+       },
+       "link": "https://www.espn.in/cricket/series/8838/game/1559689/mountaineers-vs-southern-rocks-9th-match-pro50-championship-2026-27",
+       "status": "pre",
+       "summary": "Scheduled",
+       "period": 0,
+       "clock": "0'",
+       "addedClock": 0.0,
+       "fullStatus": {
+        "clock": 0.0,
+        "addedClock": 0.0,
+        "displayClock": "0'",
+        "period": 0,
+        "type": {
+         "id": "0",
+         "state": "pre",
+         "description": "Scheduled",
+         "detail": "Scheduled",
+         "shortDetail": "Scheduled"
+        },
+        "presentLocalTime": "02:11",
+        "longSummary": "Match scheduled to begin at 09:30 local time (07:30 GMT)",
+        "summary": "Starts at 09:30 local time",
+        "dayNumber": 0
+       },
+       "competitors": [
+        {
+         "id": "424008",
+         "uid": "s:200~t:424008",
+         "type": "team",
+         "order": 1,
+         "homeAway": "home",
+         "winner": false,
+         "displayName": "Mountaineers",
+         "name": "MOUNT",
+         "abbreviation": "MOUNT",
+         "location": "Zimbabwe",
+         "color": "",
+         "score": "",
+         "isNational": false,
+         "record": "",
+         "logo": "https://a.espncdn.com/i/teamlogos/cricket/500/424008.png",
+         "competitionIdPrevious": "1559687",
+         "competitionIdNext": "1559691",
+         "place": 1
+        },
+        {
+         "id": "424007",
+         "uid": "s:200~t:424007",
+         "type": "team",
+         "order": 2,
+         "homeAway": "away",
+         "winner": false,
+         "displayName": "Southern Rocks",
+         "name": "ROCKS",
+         "abbreviation": "ROCKS",
+         "location": "Zimbabwe",
+         "color": "",
+         "score": "",
+         "isNational": false,
+         "record": "",
+         "logo": "https://a.espncdn.com/i/teamlogos/cricket/500/424007.png",
+         "competitionIdPrevious": "1559684",
+         "competitionIdNext": "1559691",
+         "place": 1
+        }
+       ],
+       "title": "9th Match",
+       "locationAndDate": "at Mutare, Nov 6 2026",
+       "eventType": "ODI",
+       "updatesOnly": false,
+       "preCommentaryAvailable": false,
+       "appLinks": [],
+       "class": {
+        "internationalClassId": "0",
+        "generalClassId": "5",
+        "generalClassCard": "List A",
+        "name": "List A matches",
+        "eventType": "ODI"
+       }
+      }
+     ]
+    },
+    {
+     "id": "1561011",
+     "uid": "s:200~l:1561011",
+     "name": "Quaid-e-Azam Trophy Gold 2026/27",
+     "abbreviation": "",
+     "shortName": "",
+     "slug": "",
+     "isTournament": false,
+     "shortAlternateName": "",
+     "smartdates": [
+      "2026-11-04T00:00:00Z",
+      "2026-11-05T00:00:00Z",
+      "2026-11-06T00:00:00Z"
+     ],
+     "events": [
+      {
+       "id": "1561014",
+       "uid": "s:200~e:1561014~c:1561014",
+       "date": "2026-11-03T05:00:00Z",
+       "endDate": "2026-11-07T23:59:00Z",
+       "timeValid": true,
+       "recent": true,
+       "name": "Karachi Region Blues v Sialkot Region Blues",
+       "shortName": "KRBLS v SRB",
+       "notes": [
+        {
+         "text": "Karachi Region Blues 0*, Sialkot Region Blues 0*",
+         "type": "points"
+        },
+        {
+         "text": "2026/27",
+         "type": "season",
+         "href": "https://www.cricinfo.com/ci/engine/series/index.html?season=2026/27"
+        },
+        {
+         "text": "3,4,5,6 November 2026 (4-day match)",
+         "type": "matchdays"
+        },
+        {
+         "text": "Karachi Region Blues , elected to field first",
+         "type": "toss"
+        },
+        {
+         "date": "Tue, 3 Nov",
+         "text": "day 1 - Karachi Region Blues 1st innings 9/1 (Abdul Basit 3*, Mohammad Asghar 2*, 3.1 ov)",
+         "type": "closeofplay",
+         "dayNumber": "1",
+         "id": "219862"
+        },
+        {
+         "date": "Wed, 4 Nov",
+         "text": "day 2 - Sialkot Region Blues 2nd innings 13/0 (Muhammad Hurraira 3*, Hamza Sheraz 8*, 2.4 ov)",
+         "type": "closeofplay",
+         "dayNumber": "2",
+         "id": "219863"
+        },
+        {
+         "date": "Thu, 5 Nov",
+         "text": "day 3 - Karachi Region Blues 2nd innings 2/1 (Saifullah Bangash 1*, Mohammad Asghar 1*, 2 ov)",
+         "type": "closeofplay",
+         "dayNumber": "3",
+         "id": "219864"
+        },
+        {
+         "date": "Fri, 6 Nov",
+         "text": "day 4",
+         "type": "closeofplay",
+         "dayNumber": "4",
+         "id": "219865"
+        }
+       ],
+       "gamecastAvailable": false,
+       "playByPlayAvailable": false,
+       "commentaryAvailable": false,
+       "onWatch": false,
+       "competitionId": "1561014",
+       "description": "1st Match, Quaid-e-Azam Trophy Gold at Islamabad, Nov 3-6 2026",
+       "location": "National Ground, Islamabad",
+       "season": 2026,
+       "seasonStartDate": "2026-11-03T00:00:00Z",
+       "seasonEndDate": "2026-12-19T23:59:00Z",
+       "seasonType": "1",
+       "seasonTypeHasGroups": true,
+       "group": {
+        "groupId": "1",
+        "name": "Regular Season",
+        "abbreviation": "Quaid-e-Azam Trophy Gold",
+        "shortName": "QUAID-E-AZAM TROPHY GOLD"
+       },
+       "link": "https://www.espn.in/cricket/series/1561011/game/1561014/karachi-region-blues-vs-sialkot-region-blues-1st-match-",
+       "status": "in",
+       "summary": "Live",
+       "period": 0,
+       "clock": "0'",
+       "addedClock": 0.0,
+       "fullStatus": {
+        "clock": 0.0,
+        "addedClock": 0.0,
+        "displayClock": "0'",
+        "period": 0,
+        "type": {
+         "id": "0",
+         "state": "in",
+         "description": "Live",
+         "detail": "Live",
+         "shortDetail": "Live"
+        },
+        "presentLocalTime": "05:11",
+        "session": "",
+        "longSummary": "Karachi Region Blues won the toss",
+        "summary": "KR Blues won toss",
+        "battingTeamId": 0,
+        "dayNumber": 0
+       },
+       "competitors": [
+        {
+         "id": "2788",
+         "uid": "s:200~t:2788",
+         "type": "team",
+         "order": 2,
+         "homeAway": "home",
+         "winner": false,
+         "displayName": "Karachi Region Blues",
+         "name": "KRBLS",
+         "abbreviation": "KRBLS",
+         "location": "Pakistan",
+         "color": "",
+         "score": "280 & 2/1 (2 ov)",
+         "isNational": false,
+         "record": "",
+         "logo": "https://a.espncdn.com/i/teamlogos/cricket/500/2788.png",
+         "competitionIdPrevious": "1527138",
+         "competitionIdNext": "1561018",
+         "place": 1
+        },
+        {
+         "id": "1561012",
+         "uid": "s:200~t:1561012",
+         "type": "team",
+         "order": 1,
+         "homeAway": "away",
+         "winner": false,
+         "displayName": "Sialkot Region Blues",
+         "name": "SRB",
+         "abbreviation": "SRB",
+         "location": "Pakistan",
+         "color": "",
+         "score": "241 & 388/5d",
+         "isNational": false,
+         "record": "",
+         "logo": "https://a.espncdn.com/i/teamlogos/cricket/500/1561012.png",
+         "competitionIdNext": "1561019",
+         "place": 1
+        }
+       ],
+       "title": "1st Match",
+       "locationAndDate": "at Islamabad, Nov 3-6 2026",
+       "eventType": "Test",
+       "updatesOnly": false,
+       "preCommentaryAvailable": false,
+       "appLinks": [],
+       "class": {
+        "internationalClassId": "0",
+        "generalClassId": "4",
+        "generalClassCard": "First-class",
+        "name": "First-class matches",
+        "eventType": "Test"
+       }
+      },
+      {
+       "id": "1561015",
+       "uid": "s:200~e:1561015~c:1561015",
+       "date": "2026-11-03T05:00:00Z",
+       "endDate": "2026-11-07T23:59:00Z",
+       "timeValid": true,
+       "recent": true,
+       "name": "Faisalabad Region v Peshawar Region Blues",
+       "shortName": "FSLB v PRB",
+       "notes": [
+        {
+         "text": "Faisalabad Region 0*, Peshawar Region Blues 0*",
+         "type": "points"
+        },
+        {
+         "text": "2026/27",
+         "type": "season",
+         "href": "https://www.cricinfo.com/ci/engine/series/index.html?season=2026/27"
+        },
+        {
+         "text": "3,4,5,6 November 2026 (4-day match)",
+         "type": "matchdays"
+        },
+        {
+         "text": "Faisalabad Region , elected to field first",
+         "type": "toss"
+        },
+        {
+         "date": "Tue, 3 Nov",
+         "text": "day 1 - Peshawar Region Blues 1st innings 306/3 (Najab Khan 101*, Mohammad Rizwan 111*, 76 ov)",
+         "type": "closeofplay",
+         "dayNumber": "1",
+         "id": "219854"
+        },
+        {
+         "date": "Wed, 4 Nov",
+         "text": "day 2 - Faisalabad Region 1st innings 118/2 (Asim Ali 35*, Atiq-ur-Rehman 24*, 35.2 ov)",
+         "type": "closeofplay",
+         "dayNumber": "2",
+         "id": "219855"
+        },
+        {
+         "date": "Thu, 5 Nov",
+         "text": "day 3 - Faisalabad Region 2nd innings 54/1 (Faham-ul-Haq 29*, Asim Ali 17*, 26 ov)",
+         "type": "closeofplay",
+         "dayNumber": "3",
+         "id": "219856"
+        },
+        {
+         "date": "Fri, 6 Nov",
+         "text": "day 4",
+         "type": "closeofplay",
+         "dayNumber": "4",
+         "id": "219857"
+        }
+       ],
+       "gamecastAvailable": false,
+       "playByPlayAvailable": false,
+       "commentaryAvailable": false,
+       "onWatch": false,
+       "competitionId": "1561015",
+       "description": "2nd Match, Quaid-e-Azam Trophy Gold at Abbottabad, Nov 3-6 2026",
+       "location": "Abbottabad Cricket Stadium",
+       "season": 2026,
+       "seasonStartDate": "2026-11-03T00:00:00Z",
+       "seasonEndDate": "2026-12-19T23:59:00Z",
+       "seasonType": "1",
+       "seasonTypeHasGroups": true,
+       "group": {
+        "groupId": "1",
+        "name": "Regular Season",
+        "abbreviation": "Quaid-e-Azam Trophy Gold",
+        "shortName": "QUAID-E-AZAM TROPHY GOLD"
+       },
+       "link": "https://www.espn.in/cricket/series/1561011/game/1561015/faisalabad-region-vs-peshawar-region-blues-2nd-match-",
+       "status": "in",
+       "summary": "Live",
+       "period": 0,
+       "clock": "0'",
+       "addedClock": 0.0,
+       "fullStatus": {
+        "clock": 0.0,
+        "addedClock": 0.0,
+        "displayClock": "0'",
+        "period": 0,
+        "type": {
+         "id": "0",
+         "state": "in",
+         "description": "Live",
+         "detail": "Live",
+         "shortDetail": "Live"
+        },
+        "presentLocalTime": "05:11",
+        "session": "",
+        "longSummary": "Faisalabad Region won the toss",
+        "summary": "Faisalabad won toss",
+        "battingTeamId": 0,
+        "dayNumber": 0
+       },
+       "competitors": [
+        {
+         "id": "2706",
+         "uid": "s:200~t:2706",
+         "type": "team",
+         "order": 2,
+         "homeAway": "home",
+         "winner": false,
+         "displayName": "Faisalabad Region",
+         "name": "FSLB",
+         "abbreviation": "FSLB",
+         "location": "Pakistan",
+         "color": "",
+         "score": "259 & 54/1 (26 ov) (f/o)",
+         "isNational": false,
+         "record": "",
+         "logo": "https://a.espncdn.com/i/teamlogos/cricket/500/2706.png",
+         "competitionIdPrevious": "1527135",
+         "competitionIdNext": "1561019",
+         "place": 1
+        },
+        {
+         "id": "1561013",
+         "uid": "s:200~t:1561013",
+         "type": "team",
+         "order": 1,
+         "homeAway": "away",
+         "winner": false,
+         "displayName": "Peshawar Region Blues",
+         "name": "PRB",
+         "abbreviation": "PRB",
+         "location": "Pakistan",
+         "color": "",
+         "score": "503/4d",
+         "isNational": false,
+         "record": "",
+         "logo": "https://a.espncdn.com/i/teamlogos/cricket/500/1561013.png",
+         "competitionIdNext": "1561021",
+         "place": 1
+        }
+       ],
+       "title": "2nd Match",
+       "locationAndDate": "at Abbottabad, Nov 3-6 2026",
+       "eventType": "Test",
+       "updatesOnly": false,
+       "preCommentaryAvailable": false,
+       "appLinks": [],
+       "class": {
+        "internationalClassId": "0",
+        "generalClassId": "4",
+        "generalClassCard": "First-class",
+        "name": "First-class matches",
+        "eventType": "Test"
+       }
+      },
+      {
+       "id": "1561016",
+       "uid": "s:200~e:1561016~c:1561016",
+       "date": "2026-11-03T05:00:00Z",
+       "endDate": "2026-11-07T23:59:00Z",
+       "timeValid": true,
+       "recent": true,
+       "name": "Lahore Region Whites v Federally Administered Tribal Areas",
+       "shortName": "LAHW v FATA",
+       "notes": [
+        {
+         "text": "Lahore Region Whites 0*, Federally Administered Tribal Areas 0*",
+         "type": "points"
+        },
+        {
+         "text": "2026/27",
+         "type": "season",
+         "href": "https://www.cricinfo.com/ci/engine/series/index.html?season=2026/27"
+        },
+        {
+         "text": "3,4,5,6 November 2026 (4-day match)",
+         "type": "matchdays"
+        },
+        {
+         "text": "Lahore Region Whites , elected to field first",
+         "type": "toss"
+        },
+        {
+         "date": "Tue, 3 Nov",
+         "text": "day 1 - Federally Administered Tribal Areas 1st innings 311/6 (Fawad Arshad 91*, Shaheen Shah Afridi 6*, 73 ov)",
+         "type": "closeofplay",
+         "dayNumber": "1",
+         "id": "219858"
+        },
+        {
+         "date": "Wed, 4 Nov",
+         "text": "day 2 - Federally Administered Tribal Areas 2nd innings 22/1 (Mohammad Farooq 13*, Sirajuddin 0*, 8 ov)",
+         "type": "closeofplay",
+         "dayNumber": "2",
+         "id": "219859"
+        },
+        {
+         "date": "Thu, 5 Nov",
+         "text": "day 3 - Lahore Region Whites 2nd innings 40/4 (Babar Azam 20*, Mohammad Mohsin 1*, 17 ov)",
+         "type": "closeofplay",
+         "dayNumber": "3",
+         "id": "219860"
+        },
+        {
+         "date": "Fri, 6 Nov",
+         "text": "day 4",
+         "type": "closeofplay",
+         "dayNumber": "4",
+         "id": "219861"
+        }
+       ],
+       "gamecastAvailable": false,
+       "playByPlayAvailable": false,
+       "commentaryAvailable": false,
+       "onWatch": false,
+       "competitionId": "1561016",
+       "description": "3rd Match, Quaid-e-Azam Trophy Gold at Islamabad, Nov 3-6 2026",
+       "location": "Diamond Club Ground, Islamabad",
+       "season": 2026,
+       "seasonStartDate": "2026-11-03T00:00:00Z",
+       "seasonEndDate": "2026-12-19T23:59:00Z",
+       "seasonType": "1",
+       "seasonTypeHasGroups": true,
+       "group": {
+        "groupId": "1",
+        "name": "Regular Season",
+        "abbreviation": "Quaid-e-Azam Trophy Gold",
+        "shortName": "QUAID-E-AZAM TROPHY GOLD"
+       },
+       "link": "https://www.espn.in/cricket/series/1561011/game/1561016/lahore-region-whites-vs-federally-administered-tribal-areas-3rd-match-",
+       "status": "in",
+       "summary": "Live",
+       "period": 0,
+       "clock": "0'",
+       "addedClock": 0.0,
+       "fullStatus": {
+        "clock": 0.0,
+        "addedClock": 0.0,
+        "displayClock": "0'",
+        "period": 0,
+        "type": {
+         "id": "0",
+         "state": "in",
+         "description": "Live",
+         "detail": "Live",
+         "shortDetail": "Live"
+        },
+        "presentLocalTime": "05:11",
+        "session": "",
+        "longSummary": "Lahore Region Whites won the toss",
+        "summary": "Lahore W won toss",
+        "battingTeamId": 0,
+        "dayNumber": 0
+       },
+       "competitors": [
+        {
+         "id": "2858",
+         "uid": "s:200~t:2858",
+         "type": "team",
+         "order": 2,
+         "homeAway": "home",
+         "winner": false,
+         "displayName": "Lahore Region Whites",
+         "name": "LAHW",
+         "abbreviation": "LAHW",
+         "location": "Pakistan",
+         "color": "",
+         "score": "234 & 40/4 (17 ov, target 412)",
+         "isNational": false,
+         "record": "",
+         "logo": "https://a.espncdn.com/i/teamlogos/cricket/500/2858.png",
+         "competitionIdPrevious": "1527144",
+         "competitionIdNext": "1561020",
+         "place": 1
+        },
+        {
+         "id": "3001",
+         "uid": "s:200~t:3001",
+         "type": "team",
+         "order": 1,
+         "homeAway": "away",
+         "winner": false,
+         "displayName": "Federally Administered Tribal Areas",
+         "name": "FATA",
+         "abbreviation": "FATA",
+         "location": "Pakistan",
+         "color": "",
+         "score": "362 & 283",
+         "isNational": false,
+         "record": "",
+         "logo": "https://a.espncdn.com/i/teamlogos/cricket/500/3001.png",
+         "competitionIdPrevious": "1523766",
+         "competitionIdNext": "1561021",
+         "place": 1
+        }
+       ],
+       "title": "3rd Match",
+       "locationAndDate": "at Islamabad, Nov 3-6 2026",
+       "eventType": "Test",
+       "updatesOnly": false,
+       "preCommentaryAvailable": false,
+       "appLinks": [],
+       "class": {
+        "internationalClassId": "0",
+        "generalClassId": "4",
+        "generalClassCard": "First-class",
+        "name": "First-class matches",
+        "eventType": "Test"
+       }
+      },
+      {
+       "id": "1561017",
+       "uid": "s:200~e:1561017~c:1561017",
+       "date": "2026-11-03T05:00:00Z",
+       "endDate": "2026-11-07T23:59:00Z",
+       "timeValid": true,
+       "recent": true,
+       "name": "Islamabad Region v Multan Region",
+       "shortName": "ISB v MUL",
+       "notes": [
+        {
+         "text": "Islamabad Region 0*, Multan Region 0*",
+         "type": "points"
+        },
+        {
+         "text": "2026/27",
+         "type": "season",
+         "href": "https://www.cricinfo.com/ci/engine/series/index.html?season=2026/27"
+        },
+        {
+         "text": "3,4,5,6 November 2026 (4-day match)",
+         "type": "matchdays"
+        },
+        {
+         "text": "Multan Region , elected to field first",
+         "type": "toss"
+        },
+        {
+         "date": "Tue, 3 Nov",
+         "text": "day 1 - Islamabad Region 1st innings 215",
+         "type": "closeofplay",
+         "dayNumber": "1",
+         "id": "219866"
+        },
+        {
+         "date": "Wed, 4 Nov",
+         "text": "day 2 - Multan Region 1st innings 249/7 (Imran Rafiq 93*, Aamer Yamin 4*, 70 ov)",
+         "type": "closeofplay",
+         "dayNumber": "2",
+         "id": "219867"
+        },
+        {
+         "date": "Thu, 5 Nov",
+         "text": "day 3 - Islamabad Region 2nd innings 163/6 (Sarmad Bhatti 30*, Azan Tariq 5*, 51 ov)",
+         "type": "closeofplay",
+         "dayNumber": "3",
+         "id": "219868"
+        },
+        {
+         "date": "Fri, 6 Nov",
+         "text": "day 4",
+         "type": "closeofplay",
+         "dayNumber": "4",
+         "id": "219869"
+        }
+       ],
+       "gamecastAvailable": false,
+       "playByPlayAvailable": false,
+       "commentaryAvailable": false,
+       "onWatch": false,
+       "competitionId": "1561017",
+       "description": "4th Match, Quaid-e-Azam Trophy Gold at Rawalpindi, Nov 3-6 2026",
+       "location": "Shoaib Akhtar Cricket Stadium, Rawalpindi",
+       "season": 2026,
+       "seasonStartDate": "2026-11-03T00:00:00Z",
+       "seasonEndDate": "2026-12-19T23:59:00Z",
+       "seasonType": "1",
+       "seasonTypeHasGroups": true,
+       "group": {
+        "groupId": "1",
+        "name": "Regular Season",
+        "abbreviation": "Quaid-e-Azam Trophy Gold",
+        "shortName": "QUAID-E-AZAM TROPHY GOLD"
+       },
+       "link": "https://www.espn.in/cricket/series/1561011/game/1561017/islamabad-region-vs-multan-region-4th-match-",
+       "status": "in",
+       "summary": "Live",
+       "period": 0,
+       "clock": "0'",
+       "addedClock": 0.0,
+       "fullStatus": {
+        "clock": 0.0,
+        "addedClock": 0.0,
+        "displayClock": "0'",
+        "period": 0,
+        "type": {
+         "id": "0",
+         "state": "in",
+         "description": "Live",
+         "detail": "Live",
+         "shortDetail": "Live"
+        },
+        "presentLocalTime": "05:11",
+        "session": "",
+        "longSummary": "Multan Region won the toss",
+        "summary": "Multan won toss",
+        "battingTeamId": 0,
+        "dayNumber": 0
+       },
+       "competitors": [
+        {
+         "id": "382591",
+         "uid": "s:200~t:382591",
+         "type": "team",
+         "order": 1,
+         "homeAway": "home",
+         "winner": false,
+         "displayName": "Islamabad Region",
+         "name": "ISB",
+         "abbreviation": "ISB",
+         "location": "Pakistan",
+         "color": "",
+         "score": "215 & 163/6 (51 ov)",
+         "isNational": false,
+         "record": "",
+         "logo": "https://a.espncdn.com/i/teamlogos/cricket/500/382591.png",
+         "competitionIdPrevious": "1523764",
+         "competitionIdNext": "1561020",
+         "place": 1
+        },
+        {
+         "id": "2905",
+         "uid": "s:200~t:2905",
+         "type": "team",
+         "order": 2,
+         "homeAway": "away",
+         "winner": false,
+         "displayName": "Multan Region",
+         "name": "MUL",
+         "abbreviation": "MUL",
+         "location": "Pakistan",
+         "color": "",
+         "score": "327",
+         "isNational": false,
+         "record": "",
+         "logo": "https://a.espncdn.com/i/teamlogos/cricket/500/2905.png",
+         "competitionIdPrevious": "1527142",
+         "competitionIdNext": "1561018",
+         "place": 1
+        }
+       ],
+       "title": "4th Match",
+       "locationAndDate": "at Rawalpindi, Nov 3-6 2026",
+       "eventType": "Test",
+       "updatesOnly": false,
+       "preCommentaryAvailable": false,
+       "appLinks": [],
+       "class": {
+        "internationalClassId": "0",
+        "generalClassId": "4",
+        "generalClassCard": "First-class",
+        "name": "First-class matches",
+        "eventType": "Test"
+       }
+      }
+     ]
+    },
+    {
+     "id": "24799",
+     "uid": "s:200~l:24799",
+     "name": "Zimbabwe tour of United Arab Emirates 2026/27",
+     "abbreviation": "Afghanistan v Zimbabwe 2026-27",
+     "shortName": "Afghanistan v Zimbabwe 2026/27",
+     "slug": "24799",
+     "isTournament": false,
+     "shortAlternateName": "AFG vs ZIM",
+     "smartdates": [
+      "2026-11-01T00:00:00Z",
+      "2026-11-05T00:00:00Z",
+      "2026-11-06T00:00:00Z"
+     ],
+     "events": [
+      {
+       "id": "1555123",
+       "uid": "s:200~e:1555123~c:1555123",
+       "date": "2026-11-05T06:00:00Z",
+       "endDate": "2026-11-10T23:59:00Z",
+       "timeValid": true,
+       "recent": true,
+       "name": "Afghanistan v Zimbabwe",
+       "shortName": "AFG v ZIM",
+       "notes": [
+        {
+         "text": "Test no. 2642",
+         "type": "matchnumber",
+         "href": "https://www.cricinfo.com/ci/engine/records/index.html?class=1"
+        },
+        {
+         "text": "2026/27",
+         "type": "season",
+         "href": "https://www.cricinfo.com/ci/engine/series/index.html?season=2026/27"
+        },
+        {
+         "text": "5,6,7,8,9 November 2026 (5-day match)",
+         "type": "matchdays"
+        },
+        {
+         "text": "10.00 start, Lunch 12.00-12.40, Tea 14.40-15.00, Close 17.00",
+         "type": "hoursofplay"
+        },
+        {
+         "text": "Zimbabwe , elected to bat first",
+         "type": "toss"
+        },
+        {
+         "text": "Rashad Mahbub",
+         "type": "livecommentator"
+        },
+        {
+         "text": "K Vairavan",
+         "type": "livescorer"
+        },
+        {
+         "text": "Drinks: Zimbabwe - 45/0 in 12.0 overs (I Kaia 26, BJ Curran 18)",
+         "type": "matchnote",
+         "dayNumber": "1",
+         "id": "772394"
+        },
+        {
+         "text": "Zimbabwe: 50 runs in 12.6 overs (78 balls),  Extras 1",
+         "type": "matchnote",
+         "dayNumber": "1",
+         "id": "772396"
+        },
+        {
+         "text": "1st Wicket: 50 runs in 78 balls (I Kaia 30, BJ Curran 21, Ex 1)",
+         "type": "matchnote",
+         "dayNumber": "1",
+         "id": "772397"
+        },
+        {
+         "text": "Zimbabwe: 100 runs in 25.2 overs (152 balls),  Extras 6",
+         "type": "matchnote",
+         "dayNumber": "1",
+         "id": "772408"
+        },
+        {
+         "text": "Lunch: Zimbabwe - 104/1 in 28.0 overs (BJ Curran 39, BRM Taylor 25)",
+         "type": "matchnote",
+         "dayNumber": "1",
+         "id": "772410"
+        },
+        {
+         "text": "2nd Wicket: 50 runs in 76 balls (BJ Curran 14, BRM Taylor 32, Ex 5)",
+         "type": "matchnote",
+         "dayNumber": "1",
+         "id": "772417"
+        },
+        {
+         "text": "BRM Taylor: 50 off 67 balls (5 x 4, 2 x 6)",
+         "type": "matchnote",
+         "dayNumber": "1",
+         "id": "772433"
+        },
+        {
+         "text": "Zimbabwe: 150 runs in 41.4 overs (250 balls),  Extras 6",
+         "type": "matchnote",
+         "dayNumber": "1",
+         "id": "772434"
+        },
+        {
+         "text": "Drinks: Zimbabwe - 153/2 in 42.0 overs (BRM Taylor 56, BJ Bennett 15)",
+         "type": "matchnote",
+         "dayNumber": "1",
+         "id": "772436"
+        },
+        {
+         "text": "3rd Wicket: 50 runs in 86 balls (BRM Taylor 25, BJ Bennett 25, Ex 0)",
+         "type": "matchnote",
+         "dayNumber": "1",
+         "id": "772446"
+        },
+        {
+         "text": "Zimbabwe: 200 runs in 53.5 overs (323 balls),  Extras 6",
+         "type": "matchnote",
+         "dayNumber": "1",
+         "id": "772449"
+        },
+        {
+         "text": "Tea: Zimbabwe - 213/2 in 57.0 overs (BRM Taylor 95, BJ Bennett 36)",
+         "type": "matchnote",
+         "dayNumber": "1",
+         "id": "772451"
+        },
+        {
+         "text": "BRM Taylor: 100 off 135 balls (11 x 4, 4 x 6)",
+         "type": "matchnote",
+         "dayNumber": "1",
+         "id": "772454"
+        },
+        {
+         "text": "3rd Wicket: 100 runs in 145 balls (BRM Taylor 63, BJ Bennett 37, Ex 0)",
+         "type": "matchnote",
+         "dayNumber": "1",
+         "id": "772458"
+        },
+        {
+         "text": "Zimbabwe: 250 runs in 65.2 overs (392 balls),  Extras 6",
+         "type": "matchnote",
+         "dayNumber": "1",
+         "id": "772463"
+        },
+        {
+         "text": "BJ Bennett: 50 off 84 balls (3 x 4)",
+         "type": "matchnote",
+         "dayNumber": "1",
+         "id": "772465"
+        },
+        {
+         "text": "Drinks: Zimbabwe - 266/3 in 71.0 overs (BJ Bennett 51, CR Ervine 2)",
+         "type": "matchnote",
+         "dayNumber": "1",
+         "id": "772466"
+        },
+        {
+         "text": "Zimbabwe: 300 runs in 82.4 overs (496 balls),  Extras 6",
+         "type": "matchnote",
+         "dayNumber": "1",
+         "id": "772473"
+        },
+        {
+         "text": "New ball taken at 86.5 overs",
+         "type": "matchnote",
+         "dayNumber": "1",
+         "id": "772474"
+        },
+        {
+         "text": "End Of Day: Zimbabwe - 326/5 in 87.0 overs (BJ Bennett 71, W Madhevere 29)",
+         "type": "matchnote",
+         "dayNumber": "1",
+         "id": "772475"
+        },
+        {
+         "date": "",
+         "text": "day 1 - Zimbabwe 1st innings 326/5 (BJ Bennett 71*, W Madhevere 29*, 87 ov)",
+         "type": "closeofplay",
+         "dayNumber": "1",
+         "id": "219946"
+        }
+       ],
+       "gamecastAvailable": false,
+       "playByPlayAvailable": false,
+       "commentaryAvailable": false,
+       "onWatch": false,
+       "competitionId": "1555123",
+       "description": "1st Test, Zimbabwe tour of United Arab Emirates at Sharjah, Nov 5-9 2026",
+       "location": "Sharjah Cricket Stadium",
+       "season": 2026,
+       "seasonStartDate": "2026-10-17T00:00:00Z",
+       "seasonEndDate": "2026-11-17T23:59:00Z",
+       "seasonType": "1",
+       "seasonTypeHasGroups": false,
+       "group": {
+        "groupId": "1",
+        "name": "Regular Season",
+        "abbreviation": "Zimbabwe tour of United Arab Emirates",
+        "shortName": "ZIMBABWE TOUR OF UNITED ARAB EMIRATES"
+       },
+       "link": "https://www.espn.in/cricket/series/24799/game/1555123/afghanistan-vs-zimbabwe-1st-test-24799",
+       "status": "in",
+       "summary": "Stumps",
+       "period": 1,
+       "clock": "0'",
+       "addedClock": 0.0,
+       "fullStatus": {
+        "clock": 0.0,
+        "addedClock": 0.0,
+        "displayClock": "0'",
+        "period": 1,
+        "type": {
+         "id": "112",
+         "state": "in",
+         "description": "Stumps",
+         "detail": "Live",
+         "shortDetail": "Live"
+        },
+        "presentLocalTime": "04:11",
+        "session": "Day 1",
+        "longSummary": "Zimbabwe won the toss and elected to bat",
+        "summary": "Zimbabwe won toss & batted",
+        "battingTeamId": 9,
+        "dayNumber": 1
+       },
+       "competitors": [
+        {
+         "id": "40",
+         "uid": "s:200~t:40",
+         "type": "team",
+         "order": 2,
+         "homeAway": "home",
+         "winner": false,
+         "displayName": "Afghanistan",
+         "name": "AFG",
+         "abbreviation": "AFG",
+         "location": "Afghanistan",
+         "color": "#3f8108",
+         "score": "",
+         "isNational": true,
+         "record": "0-0",
+         "logo": "https://a.espncdn.com/i/teamlogos/cricket/500/40.png",
+         "competitionIdPrevious": "1555122",
+         "competitionIdNext": "1555124",
+         "place": 1
+        },
+        {
+         "id": "9",
+         "uid": "s:200~t:9",
+         "type": "team",
+         "order": 1,
+         "homeAway": "away",
+         "winner": false,
+         "displayName": "Zimbabwe",
+         "name": "ZIM",
+         "abbreviation": "ZIM",
+         "location": "Zimbabwe",
+         "color": "#d04037",
+         "score": "326/5 (87 ov)",
+         "isNational": true,
+         "record": "0-0",
+         "logo": "https://a.espncdn.com/i/teamlogos/cricket/500/9.png",
+         "competitionIdPrevious": "1555122",
+         "competitionIdNext": "1555124",
+         "place": 1
+        }
+       ],
+       "title": "1st Test",
+       "locationAndDate": "at Sharjah, Nov 5-9 2026",
+       "eventType": "Test",
+       "updatesOnly": false,
+       "preCommentaryAvailable": false,
+       "appLinks": [],
+       "class": {
+        "internationalClassId": "1",
+        "generalClassId": "4",
+        "generalClassCard": "Test",
+        "name": "Test matches",
+        "eventType": "Test"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

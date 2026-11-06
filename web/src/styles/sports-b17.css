@@ -1,0 +1,50 @@
+/* Batch 17: live cricket cards, UFC round state, Olympic medal table and the LA 2028 schedule. Chromium-85 safe: no aspect-ratio, :has, color-mix, inset; transform / opacity only for motion. */
+
+/* cricket: live section */
+.ck-sub { margin: 1rem 0 .5rem; font-size: max(14px, 1.05rem); font-weight: 500; color: var(--sx-mute, #a3afc0); letter-spacing: .06em; text-transform: uppercase; }
+.ck-state { font-weight: 500; color: var(--sx-ink, #fff); display: inline-flex; align-items: center; gap: .4rem; }
+.ck-state.live { color: var(--sx-live, #ff3b30); }
+.ck-live-card.k-in { border-color: var(--sx-live, #ff3b30); }
+.ck-live-inn b.ck-live-score { font-size: 1.5rem; text-align: right; min-width: 0; overflow-wrap: anywhere; }
+.ck-live-inn { grid-template-columns: minmax(0, 1fr) minmax(0, auto); }
+.ck-live-note { color: var(--sx-ink, #fff); }
+
+/* UFC: rounds and result on the card */
+.ev-rds { color: var(--sx-mute, #a3afc0); font-size: max(14px, .9rem); }
+
+/* Olympics: medal table */
+.oly-seg-wrap { flex-wrap: wrap; }
+.oly-medal-table { display: grid; border-radius: 22px; background: var(--s4-card, #1b1c23); border: 1px solid var(--s4-line, rgba(255, 255, 255, .09)); overflow: hidden; }
+.oly-mrow { min-height: 44px; display: grid; grid-template-columns: 2.4rem minmax(0, 1fr) 3.2rem 3.2rem 3.2rem 4.4rem; gap: .5rem; align-items: center; padding: .6rem 1.1rem; border-top: 1px solid rgba(255, 255, 255, .06); font-variant-numeric: tabular-nums; font-size: max(14px, 1.02rem); }
+.oly-mrow > span { min-width: 0; }
+.oly-mrow .nm { overflow-wrap: anywhere; }
+.oly-mrow .nm b { font-weight: 500; letter-spacing: .04em; margin-right: .4rem; color: var(--sx-mute, #a3afc0); }
+.oly-mrow .g, .oly-mrow .s, .oly-mrow .b, .oly-mrow .t { text-align: right; }
+.oly-mrow .t { font-weight: 500; }
+.oly-mrow.un { opacity: .6; }
+.oly-mhead { border-top: 0; color: var(--sx-mute, #a3afc0); font-size: max(14px, .85rem); letter-spacing: .08em; text-transform: uppercase; }
+.oly-mhead .g { color: #ffd166; } .oly-mhead .s { color: #cfd6e0; } .oly-mhead .b { color: #d9955b; }
+.oly-mrow[data-focused="true"] { outline: 3px solid var(--focus, #fff); outline-offset: -3px; background: rgba(255, 255, 255, .08); }
+.oly-mfoot { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.2rem; margin-top: .8rem; }
+
+/* Olympics: LA 2028 schedule */
+.oly-days { display: flex; gap: .45rem; overflow-x: auto; padding: .3rem .2rem .6rem; -webkit-overflow-scrolling: touch; }
+.oly-day-chip { flex: none; display: grid; justify-items: center; gap: .05rem; min-width: 3.6rem; min-height: 44px; padding: .45rem .5rem; border-radius: 16px; background: var(--s4-card, #1b1c23); border: 1px solid var(--s4-line, rgba(255, 255, 255, .09)); color: inherit; }
+.oly-day-chip small { font-size: max(14px, .78rem); color: var(--sx-mute, #a3afc0); }
+.oly-day-chip b { font-size: 1.3rem; font-weight: 500; }
+.oly-day-chip i { font-style: normal; font-size: max(14px, .85rem); color: #ffd166; font-variant-numeric: tabular-nums; }
+.oly-day-chip.on { background: #f5f1ea; color: #0e0f14; }
+.oly-day-chip.on small { color: #4a4d57; } .oly-day-chip.on i { color: #7a5800; }
+.oly-day-chip[data-focused="true"] { outline: 3px solid var(--focus, #fff); outline-offset: 2px; }
+.oly-sday { display: grid; gap: .4rem; margin-top: .4rem; }
+
+html.layout-tv .ck-sub, html.layout-tv .ck-state, html.layout-tv .ev-rds, html.layout-tv .oly-mrow .nm, html.layout-tv .oly-mhead, html.layout-tv .oly-day-chip small { font-size: var(--tv-lab, 22px); }
+/* figures (rank, medal counts, gold-event counts, scores) take the larger TV floor */
+html.layout-tv .ck-live-inn b.ck-live-score, html.layout-tv .oly-day-chip b, html.layout-tv .oly-day-chip i, html.layout-tv .oly-mrow:not(.oly-mhead) > span:not(.nm) { font-size: var(--tv-dat, 28px); }
+html.layout-tv .oly-mrow { grid-template-columns: 3rem minmax(0, 1fr) 4rem 4rem 4rem 5.4rem; }
+html.layout-tv .oly-day-chip { min-width: 5rem; }
+
+@media (max-width: 760px) {
+  .oly-mrow { grid-template-columns: 1.8rem minmax(0, 1fr) 2.2rem 2.2rem 2.2rem 3rem; gap: .3rem; padding: .55rem .7rem; }
+  .oly-mrow .nm b { display: block; margin: 0; }
+}

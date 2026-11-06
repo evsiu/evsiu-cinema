@@ -16,7 +16,8 @@ import { readdir } from 'node:fs/promises';
 import type { StatusResponse } from '../../shared/api';
 import { keepOptionsFromEnv, keepSet } from '../../shared/protect';
 import { linkSportsToGuide } from '../../shared/live/guide';
-import { stageFromArr, withStage } from '../../shared/prepare-stage';
+import { stageFromArr, topQueueItem, withStage } from '../../shared/prepare-stage';
+import { SEED_BASIS, weightsFromTimings } from '../../shared/prepare-progress';
 import type { AppNotification, HomeData, Lane, Rating, Row, SportsEvent, TitleDetail, TitleKind, TitleSummary } from '../../shared/types';
 import { ArrStatus, arrStatusConfigFromEnv } from './arrstatus';
 import { hookTokenOk, parseHook } from './arr-events';
@@ -193,7 +194,19 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     if (!arr.enabled || !pid || pid.src !== 'tmdb' || r.event.step === 'ready' || r.event.step === 'failed') return r;
     const ep = parseTmdbEpisode(episodeId);
     const snap = await arr.snapshot(pid.kind === 'movie' ? 'movie' : 'tv', pid.tmdbId, lane, ep ? { season: ep.season, episode: ep.episode } : undefined).catch(() => null);
-    return snap ? { ...r, event: withStage(r.event, stageFromArr(snap)) } : r;
+    if (!snap) return r;
+    const event = withStage(r.event, stageFromArr(snap));
+    return event === r.event ? r : { ...r, event: await withAltQueue(event, topQueueItem(snap)?.downloadId) };
+  };
+  /** where the chosen release waits in AltMount's own queue (imports are serial), and its percentage when the arr's row has none */
+  const withAltQueue = async (ev: StatusResponse['event'], downloadId: string | null | undefined): Promise<StatusResponse['event']> => {
+    if (!catalog.altQueue || !downloadId || (ev.stageId !== 'fetching' && ev.stageId !== 'chosen')) return ev;
+    const p = await catalog.altQueue.position(downloadId).catch(() => undefined);
+    if (!p) return ev;
+    const out = { ...ev, queue: { ahead: p.ahead, total: p.total } };
+    // the arr's queue row lags AltMount's: with no sizes of its own, AltMount's mb / mbleft give the real reading
+    if (!out.sub && p.slot.mb && p.slot.mbLeft !== undefined && p.slot.mb > 0) out.sub = { kind: 'bytes', done: Math.max(0, (p.slot.mb - p.slot.mbLeft) * 1048576), total: p.slot.mb * 1048576 };
+    return out;
   };
   // ---------- pipeline timer: how long each stage of request -> ready really takes (seen from the status polls, so ±1-3 s) ----------
   const timers = new Map<string, { t0: number; marks: Record<string, number> }>();
@@ -430,6 +443,20 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
       return catalog.restartAllowed();
     });
   }
+  /**
+   * Stage weights for the honest progress model (shared/prepare-progress.ts): per-stage seconds from the finished preparations of the last
+   * 30 days on THIS server, per kind. `from: 'seed'` means too few finished ones (< 3): the numbers are the built-in seed, not a measurement,
+   * and no time left should be derived from them. Cached 60 s. Any signed-in profile may read it (no titles, no ids).
+   */
+  let weightsMemo: { at: number; body: unknown } | undefined;
+  app.get('/api/prepare/weights', async (req) => {
+    d.session(req);
+    if (weightsMemo && Date.now() - weightsMemo.at < 60_000) return weightsMemo.body;
+    const recs = timings.list({ days: 30, limit: 500 });
+    const body = { movie: weightsFromTimings(recs, 'movie'), episode: weightsFromTimings(recs, 'episode'), season: weightsFromTimings(recs, 'season'), show: weightsFromTimings(recs, 'show'), seedBasis: SEED_BASIS };
+    weightsMemo = { at: Date.now(), body };
+    return body;
+  });
   /** persisted stage timings of the last requests (30 days), the release decisions and attempts: why was that one slow? */
   app.get<{ Querystring: { days?: string; limit?: string; titleId?: string } }>('/api/admin/prepare-timings', async (req) => {
     const s = d.session(req);
@@ -447,6 +474,7 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
       resolveAhead: catalog.resolver ? catalog.resolver.summary() : null,
       canary: catalog.canary ? catalog.canary.summary() : null,
       gate: { busy: gate.busy(), keys: gate.keys() },
+      altQueue: catalog.altQueue ? { ...catalog.altQueue.counters } : null,
       readyProbe: readyProbe ? { enabled: readyProbe.enabled, counters: readyProbe.counters } : null,
       index: catalog.indexStats,
       records: timings.list({ days, limit, titleId: req.query.titleId }),

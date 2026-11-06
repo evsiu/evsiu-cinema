@@ -69,7 +69,7 @@ html:not(.layout-tv) .fx-logo.poster-type > span { font-size: 14px !important; }
 .phone-search { align-items: center; justify-content: center; }
 
 /* ---- the seasonal tile's sub line wraps inside its plate instead of running 2 px past it ---- */
-.bt-sub { white-space: normal; overflow-wrap: anywhere; }
+.bt-sub { white-space: normal; overflow-wrap: anywhere; } /* two lines at most (brands.css clamps it), centred on the art */
 
 /* ---- My list / Browse: the soft poster shadow bleeds 4% past the card; on a phone it widened the page by 3 px ---- */
 @media (max-width: 760px) {
@@ -208,14 +208,18 @@ html.layout-tv .gp-title,
 html.layout-tv .gd-ov,
 html.layout-tv .gd-title,
 html.layout-tv .gd-sub { font-size: max(var(--tv-lab), 1em) !important; }
-html.layout-tv .bt-title { -webkit-line-clamp: 3; }
+html.layout-tv .bt-title { -webkit-line-clamp: 2; }
 
 /* ---- Live guide (approved punch list): the programme details are a strip under the guide, not an overlay on its last row; the NOW pill sits on the edge under the time ruler, not over the slot labels; channel names ellipsize before the star ---- */
 .guide2-detail,
 .live-page .guide2-detail { position: static; right: auto; bottom: auto; max-width: none; min-height: 5.6rem; margin: 0; border-radius: 0; background: rgba(255, 255, 255, 0.04); color: inherit; box-shadow: inset 0 1px 0 var(--line); -webkit-backdrop-filter: none; backdrop-filter: none; }
 @media (min-width: 761px) { .guide2 .guide2-scroll { height: calc(100vh - 25.5rem - 5.6rem); } }
-.guide2-nowchip, .live-page .guide2-nowchip { top: auto; bottom: -0.55rem; margin: 0 0 0 -2.2rem; z-index: 3; }
-.guide2-ch .ch-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 2.2rem; }
+/* batch 20: the time ruler keeps the top --slot-h of the header; the NOW pill has the row under it (never over a slot label); the channel number is a fixed tabular column so it can not touch the name */
+.guide2-slot { height: calc(var(--slot-h, 40px) - 6px); }
+.guide2-nowchip, .live-page .guide2-nowchip { top: calc(var(--slot-h, 40px) + 2px); bottom: auto; margin: 0 0 0 -2.2rem; line-height: 1.25; z-index: 3; }
+.guide2-ch .ch-num { flex: 0 0 auto; width: 4.2ch; min-width: 0; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.guide2-ch .ch-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 2.2rem; margin-left: 0.2rem; }
+.lv-bar .b3-counts { margin: 0; }
 
 /* ---- approved punch list (current look) ---- */
 /* streaming-service marks: one optical height (40 px at 1080p) so no wordmark reads bigger than its neighbour */
@@ -244,3 +248,33 @@ html.layout-tv .bt-title { -webkit-line-clamp: 3; }
 html.layout-tv { --chip-h: 1.7rem; }
 .poster-chip { height: var(--chip-h); box-sizing: border-box; }
 .poster-avail { height: var(--chip-h); display: flex; align-items: center; justify-content: flex-end; }
+
+.guide2-now { opacity: 0.6; }
+
+/* ---- the player's sheets (Info / InSight / Subtitles / Audio) and its time row: the same floors and sizes as every other page ----
+   They were 0.85 rem (11.9 px at 1280x720, 13.6 px at 1080p) on every layout, and on a TV the figures-and-labels row of the controls bar had its chapter
+   name at the figure size (28 px) next to a 22 px "Language" label, while the mono lines of the Info sheet were 1.375 rem and the text above them 12 px. */
+html:not(.layout-tv) .vp-panel h3,
+html:not(.layout-tv) .vp-panel p,
+html:not(.layout-tv) .vp-note,
+html:not(.layout-tv) .vp-cast-item small { font-size: max(14px, 0.85rem); }
+html.layout-tv .vp-panel h3,
+html.layout-tv .vp-panel p,
+html.layout-tv .vp-note,
+html.layout-tv .vp-cast-item b,
+html.layout-tv .vp-cast-item small,
+html.layout-tv .vp-opt,
+html.layout-tv .vp .vp-meta,
+html.layout-tv .vp .vp-why,
+html.layout-tv .vp .vp-why li,
+html.layout-tv .vp .vp-opt-time,
+html.layout-tv .vp .vp-state,
+html.layout-tv .vp .vp-status,
+html.layout-tv .vp .vp-times > span.vp-chapter-name { font-size: max(var(--tv-lab), 1rem) !important; }
+html.layout-tv .vp-panel h3 { letter-spacing: 0.1em; }
+
+/* a position restore owns the page's y: scroll anchoring would shift it when lanes above mount (r43 overshoot) */
+html.restoring, html.restoring #main { overflow-anchor: none; }
+
+/* the Resume pill fills the row on a tablet / phone: the 1.08 focus scale pushed its right edge 3 px past the screen (sideways scroll); the inverted colours carry the focus there */
+@media (max-width: 1000px) { html:not(.layout-tv).kbd .title-page .title-actions .btn-capsule.is-focused { transform: none; } }

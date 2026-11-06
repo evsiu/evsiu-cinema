@@ -53,7 +53,7 @@
   color: var(--ink);
   font: inherit;
   font-size: 1.1rem;
-  font-weight: 500;
+  font-weight: 400;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
@@ -74,7 +74,7 @@
   padding: 0 0.95rem 0 0.8rem;
   border-radius: 999px;
 }
-.vp-lang-label { font-size: 0.9rem; font-weight: 500; letter-spacing: 0.01em; }
+.vp-lang-label { font-size: 0.9rem; font-weight: 400; letter-spacing: 0.01em; }
 @media (max-width: 420px) { .vp-lang-label { display: none; } .vp-btn.vp-lang { padding: 0 0.7rem; } }
 .vp-more-row {
   display: grid;

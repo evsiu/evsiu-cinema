@@ -81,7 +81,7 @@ function lazyImpl<P>(load: () => Promise<{ default: ComponentType<P> }>) {
 }
 
 const gooeyFan = lazyImpl<{ children: ReactNode; pitch: number }>(() => import('./GooeyFanImpl'));
-const gooeyTabs = lazyImpl<{ x: number; w: number; h: number }>(() => import('./GooeyTabsImpl'));
+const gooeyTabs = lazyImpl<{ x: number; y?: number; w: number; h: number; seg?: boolean }>(() => import('./GooeyTabsImpl'));
 const metalPill = lazyImpl<{ children: ReactNode }>(() => import('./MetalPillImpl'));
 const focusBeam = lazyImpl<{ w: number; h: number; r: number }>(() => import('./FocusBeamImpl'));
 const liveBeam = lazyImpl<{ children: ReactNode; className?: string }>(() => import('./LiveBeamImpl'));
@@ -117,6 +117,49 @@ export function TabGoo({ path }: { path: string }) {
   }, [ok, path, Impl]);
   if (!ok || !Impl || !box) return null;
   return <Impl x={box.x} w={box.w} h={box.h} />;
+}
+
+/**
+ * the same liquid indicator behind the selected segment (`.seg.on`) of a segmented control: Live's tabs, Sports' Home / Watch / Leagues,
+ * a league's tabs. Place it as the first child of the `.sg-seg` section; it measures its parent. `sel` is whatever changes with the
+ * selection (re-measure). Capable devices only: on a TV / Lite / Off it renders nothing and the plain pill stays.
+ */
+export function SegGoo({ sel }: { sel: string }) {
+  const ok = useCanAfford();
+  const Impl = gooeyTabs.use(ok);
+  const probe = useRef<HTMLSpanElement>(null);
+  const [box, setBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  useEffect(() => {
+    const host = probe.current?.parentElement;
+    if (!ok || !host) return;
+    host.classList.add('seg-goo-host'); // positioned, so the tab offsets below are relative to it
+    const measure = () => {
+      const tab = host.querySelector<HTMLElement>('.seg.on');
+      if (!tab || !host.offsetWidth) return setBox(null);
+      setBox({ x: tab.offsetLeft, y: tab.offsetTop, w: tab.offsetWidth, h: tab.offsetHeight });
+    };
+    measure();
+    const t = setTimeout(measure, 120);
+    window.addEventListener('resize', measure);
+    return () => (clearTimeout(t), window.removeEventListener('resize', measure));
+  }, [ok, sel, Impl]);
+  useEffect(() => {
+    const host = probe.current?.parentElement;
+    return () => host?.classList.remove('seg-goo-host');
+  }, []);
+  // the pill under the selection is the blob's job once it is drawn (CSS: .sg-seg.has-seg-goo)
+  useEffect(() => {
+    const host = probe.current?.parentElement;
+    if (!host || !Impl || !box) return;
+    host.classList.add('has-seg-goo');
+    return () => host.classList.remove('has-seg-goo');
+  }, [Impl, box]);
+  return (
+    <>
+      <span ref={probe} className="seg-goo-probe" aria-hidden="true" />
+      {ok && Impl && box ? <Impl x={box.x} y={box.y} w={box.w} h={box.h} seg /> : null}
+    </>
+  );
 }
 
 /** a liquid-metal ring on the primary Play / Resume pill (capable devices only; the pill itself is untouched elsewhere) */

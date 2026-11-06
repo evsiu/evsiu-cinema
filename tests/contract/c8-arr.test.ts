@@ -224,6 +224,10 @@ describe('Preparing: Radarr/Sonarr states through /api/status', () => {
     scenario = 'searching';
     const s = await waitStage('searching');
     expect(s.event).toMatchObject({ step: 'searching', stage: 'searching', stalled: false, message: 'Searching 3 indexers' });
+    // honest-progress payload (additive): the stage id, the indexer count, the server's quiet-time clock
+    expect(s.event).toMatchObject({ stageId: 'searching', indexers: 3 });
+    expect(typeof s.event.idleMs).toBe('number');
+    expect(s.event.retries).toBeUndefined();
   });
 
   it('no releases: the search finished with 0 reports → stalled, honest message', async () => {
@@ -251,6 +255,9 @@ describe('Preparing: Radarr/Sonarr states through /api/status', () => {
     const s = await waitStage('downloading');
     expect(s.event).toMatchObject({ stage: 'downloading', etaSec: 250, stalled: false });
     expect(s.event.message).toContain('60%');
+    // honest-progress payload: real bytes as sub-progress, the source (indexer, size, protocol; never a URL or key)
+    expect(s.event).toMatchObject({ stageId: 'fetching', sub: { kind: 'bytes', done: 5_400_000_000, total: 9_000_000_000 }, source: { indexer: 'NZBgeek', sizeBytes: 9_000_000_000, protocol: 'usenet' } });
+    expect(JSON.stringify(s.event)).not.toMatch(/apikey|SABnzbd_nzo/i);
   });
 
   it('import blocked: the reason from statusMessages', async () => {
@@ -273,6 +280,14 @@ describe('Preparing: Radarr/Sonarr states through /api/status', () => {
     // the queue is filtered to this movie (movieIds, an array parameter)
     expect(reads.some((c) => c.path === '/api/v3/queue' && c.query.movieIds?.[0] === '31')).toBe(true);
     expect(responseErrors, responseErrors.join('\n')).toEqual([]);
+  });
+
+  it('GET /api/prepare/weights: seed weights (flagged) until this server has finished preparations; needs a session', async () => {
+    expect((await app.inject({ method: 'GET', url: '/api/prepare/weights' })).statusCode).toBe(401);
+    const w = (await app.inject({ method: 'GET', url: '/api/prepare/weights', headers: H() })).json() as Record<string, { from: string; samples: number; sec: Record<string, number> }>;
+    for (const k of ['movie', 'episode', 'season', 'show']) expect(w[k]).toMatchObject({ from: 'seed', samples: 0 });
+    expect(Object.keys(w.episode!.sec)).toEqual(['request', 'adding', 'searching', 'chosen', 'fetching', 'importing', 'library', 'verifying']);
+    expect((w as unknown as { seedBasis: string }).seedBasis).toMatch(/unmeasured/);
   });
 
   it('Sonarr: a series search that found nothing → no releases', async () => {

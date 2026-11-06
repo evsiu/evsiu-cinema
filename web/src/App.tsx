@@ -20,7 +20,7 @@ import { KindPage } from './pages/Kind';
 import { ServicePageView } from './pages/Service';
 import { BrandPageView } from './pages/Brand';
 import { registerChunk } from './data/pages';
-import { recoverFromStaleChunk } from './app/updateCheck';
+import { recoverFromStaleChunk, UPDATE_EVENT } from './app/updateCheck';
 
 // Code-split everything that isn't on the first-paint path (Home / Movies / TV / service pages and the profile
 // picker stay in the entry chunk). Round 9: every split route is a `route()` — once its chunk has loaded (idle prefetch
@@ -126,8 +126,14 @@ function useHashRouter(): boolean {
 const ADMIN_SCOPE_RE = /^\/profiles\/(new|edit\/|manage)/;
 
 function Shell() {
-  const { profile, toasts, source } = useApp();
+  const { profile, toasts, source, toast } = useApp();
   const loc = useLocation();
+  // a newer build is on the server (app/updateCheck.ts): say so, with a way to take it now
+  useEffect(() => {
+    const on = () => toast('Update available. Reload to get the new version.', 'info', { label: 'Reload', run: () => location.reload() });
+    window.addEventListener(UPDATE_EVENT, on);
+    return () => window.removeEventListener(UPDATE_EVENT, on);
+  }, [toast]);
   const nav = useNavigate();
   // any screen that has drawn two frames means this launch worked (the watchdog only wants launches that hang before painting)
   useEffect(() => {

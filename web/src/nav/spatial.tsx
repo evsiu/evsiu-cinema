@@ -318,7 +318,7 @@ function layoutRect(node: HTMLElement) {
  * All of it goes through nav/scrollAnim.ts: one rAF ease-out that a held key retargets in place. Reads first, writes after. */
 const gutters = new WeakMap<HTMLElement, number>();
 
-function revealFocused(el: HTMLElement | null, byArrow = false): void {
+function revealFocused(el: HTMLElement | null, byArrow = false, noPage = false): void {
   if (!el) return;
   const track = el.closest('.row-track') as HTMLElement | null;
   const sheet = el.closest('.modal') as HTMLElement | null;
@@ -341,7 +341,7 @@ function revealFocused(el: HTMLElement | null, byArrow = false): void {
     else if (r.bottom > box.bottom - pad) sheetTop = sheet.scrollTop + (r.bottom - (box.bottom - pad));
   }
   let pageTop: number | null = null;
-  if (!sheet && kbd) {
+  if (!sheet && kbd && !noPage) {
     const rect = anchor.getBoundingClientRect();
     const cur = scroller ? scroller.scrollTop : window.scrollY;
     if (anchor.hasAttribute('data-top')) pageTop = 0;
@@ -430,7 +430,8 @@ export function Focusable({ as = 'button', focusKey, className = '', style, chil
       if (currentKey !== realKey) {
         currentKey = realKey;
       }
-      revealFocused(ref.current as HTMLElement, !!lastMove && lastMove.to === realKey);
+      // while a position restore runs, it owns the page's y (it re-applies it as the rows above mount); a reveal here would re-centre the row on a transient layout
+      revealFocused(ref.current as HTMLElement, !!lastMove && lastMove.to === realKey, !!restoringKey);
       noteFocus(realKey, ref.current as HTMLElement);
       focusKick(ref.current as HTMLElement);
       focusDomAfterPaint(ref.current as HTMLElement);
