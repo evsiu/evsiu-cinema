@@ -24,6 +24,7 @@ import { ProfileAvatar } from '../components/Avatar';
 import { notificationPath } from '../../../shared/links';
 import { VoiceSettings } from '../voice/VoiceSettings';
 import { perfLine, perfReset } from '../nav/perfProbe';
+import { swarmBudgetLine } from '../fx/tvBudget';
 import { buildDiffers, fetchServerBuild, loadedBuild } from '../app/updateCheck';
 import type { BuildReport } from '../../../shared/api';
 // the round-5 sections (sharing / invites, history, security) are their own chunk, loaded when Settings opens
@@ -402,6 +403,7 @@ export default function SettingsPage() {
         <p data-testid="nav-diag">Navigation: {perfLine()} <Focusable className="chip" onEnter={perfReset} testId="nav-diag-reset" label="Reset the navigation measurement">reset</Focusable></p>
         <ResumeDiag source={source} />
         <p data-testid="weather-diag">Weather backdrop: {weatherDiag()}</p>
+        <p data-testid="swarm-diag">Loader (Preparing screen): {swarmBudgetLine()}</p>
         <p data-testid="perf-diag">Launch speed (last page opened at launch): {launchPerfLine()}</p>
         <p>Build {__BUILD_TIME__}</p>
       </section>

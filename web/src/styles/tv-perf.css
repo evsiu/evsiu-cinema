@@ -1,0 +1,21 @@
+/* TV performance floor (docs/firetv-perf-2026-11-06.md). Loaded after the other sheets; only ever LOWERS cost on a TV layout and keeps the look.
+   Chromium 85 safe. Settings > Effects still decides motion: this sheet only removes standing compositor layers and big ambient loops. */
+
+/* Live guide: ~75 programme cells, rows and channel rows were each a standing compositor layer (will-change: transform). They are only moved by
+   the virtual scroller's transforms, which a normal layer handles; measured at 4x CPU on the mock guide, dropping the promotion cut main-thread
+   task time by about a third and the 99th percentile frame gap by about half. The focused cell keeps its layer while it is focused. */
+html.layout-tv .gp,
+html.layout-tv .guide2-ch,
+html.layout-tv .guide2-row,
+html.layout-tv .guide2-hour { will-change: auto; }
+html.layout-tv .gp.focused,
+html.layout-tv .guide2-ch.row-on { will-change: transform; }
+
+/* Preparing screen on a TV: the swarm is the one moving thing. The 38 s art drift and the 7 s beam are screen-sized layers that repaint the
+   swarm's surroundings every frame; the picture still fades in and the swarm is unchanged. (Auto / Lite already do this; this holds it for a TV
+   that has Effects set to Full by hand.) */
+html.layout-tv .prepare-bg .art,
+html.layout-tv .prepare-beam,
+html.layout-tv .prepare-halo,
+html.layout-tv .prepare-poster,
+html.layout-tv .prepare-sheen { animation: none; will-change: auto; }

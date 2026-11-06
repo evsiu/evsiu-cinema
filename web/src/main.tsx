@@ -48,6 +48,7 @@ import './styles/phone-touch.css';
 import './styles/fx.css';
 import './styles/resume-ring.css';
 import './styles/layout-floors.css';
+import './styles/tv-perf.css';
 import './styles/subtile.css';
 import './styles/studio-fonts.css';
 import './styles/studio.css';

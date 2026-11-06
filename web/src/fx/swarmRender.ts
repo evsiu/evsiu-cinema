@@ -108,13 +108,15 @@ precision mediump float;
 #define N ${MAX_BALLS}
 uniform vec4 uA[N];
 uniform vec4 uB[N];
-uniform vec3 uP0;uniform vec3 uP1;uniform vec3 uP2;uniform vec3 uP3;
+uniform vec3 uC[N];
+uniform float uN;
 uniform float uAlpha;
 uniform float uPx;
 varying vec2 vUv;
 void main(){
   float s=0.0;vec3 col=vec3(0.0);vec2 g=vec2(0.0);
   for(int i=0;i<N;i++){
+    if(float(i)>=uN)break;
     vec4 a=uA[i];
     if(a.z<=0.0005)continue;
     vec2 p=vUv-a.xy;
@@ -125,9 +127,7 @@ void main(){
     float v=a.z*a.z/d2;
     s+=v;
     g+=(-2.0*v/d2)*p;
-    float c=a.w;
-    vec3 cc=uP0*max(0.0,1.0-abs(c))+uP1*max(0.0,1.0-abs(c-1.0))+uP2*max(0.0,1.0-abs(c-2.0))+uP3*max(0.0,1.0-abs(c-3.0));
-    col+=cc*v;
+    col+=uC[i]*v;
   }
   if(s<0.001){gl_FragColor=vec4(0.0);return;}
   float gl=length(g)+0.0001;
@@ -143,6 +143,7 @@ class GLRenderer implements SwarmRenderer {
   private buf: WebGLBuffer | null = null;
   private A = new Float32Array(MAX_BALLS * 4);
   private Bv = new Float32Array(MAX_BALLS * 4);
+  private Cv = new Float32Array(MAX_BALLS * 3);
   private size = 0;
   private lost = false;
   private onLost = (e: Event) => {
@@ -176,7 +177,7 @@ class GLRenderer implements SwarmRenderer {
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('swarm shader: link failed');
     this.prog = p;
     gl.useProgram(p);
-    for (const n of ['uA', 'uB', 'uP0', 'uP1', 'uP2', 'uP3', 'uAlpha', 'uPx']) this.loc[n] = gl.getUniformLocation(p, n);
+    for (const n of ['uA', 'uB', 'uC', 'uN', 'uAlpha', 'uPx']) this.loc[n] = gl.getUniformLocation(p, n);
     this.buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
@@ -202,6 +203,7 @@ class GLRenderer implements SwarmRenderer {
     const gl = this.gl;
     this.A.fill(0);
     this.Bv.fill(0);
+    this.Cv.fill(0);
     const n = Math.min(MAX_BALLS, balls.length);
     for (let i = 0; i < n; i++) {
       const b = balls[i]!;
@@ -211,13 +213,24 @@ class GLRenderer implements SwarmRenderer {
       this.A[i * 4 + 3] = b.c;
       this.Bv[i * 4] = b.x2 ?? b.x;
       this.Bv[i * 4 + 1] = b.y2 ?? b.y;
+      // the ball's colour (a blend of up to two neighbouring palette entries by its index b.c) is worked out here once per ball, not once per pixel
+      let r = 0, g = 0, bl = 0;
+      for (let k = 0; k < 4; k++) {
+        const w = Math.max(0, 1 - Math.abs(b.c - k));
+        if (w <= 0) continue;
+        const c = pal[k % pal.length]!;
+        r += c[0] * w;
+        g += c[1] * w;
+        bl += c[2] * w;
+      }
+      this.Cv[i * 3] = r / 255;
+      this.Cv[i * 3 + 1] = g / 255;
+      this.Cv[i * 3 + 2] = bl / 255;
     }
     gl.uniform4fv(this.loc.uA!, this.A);
     gl.uniform4fv(this.loc.uB!, this.Bv);
-    for (let k = 0; k < 4; k++) {
-      const c = pal[k % pal.length]!;
-      gl.uniform3f(this.loc[`uP${k}`]!, c[0] / 255, c[1] / 255, c[2] / 255);
-    }
+    gl.uniform3fv(this.loc.uC!, this.Cv);
+    gl.uniform1f(this.loc.uN!, n);
     gl.uniform1f(this.loc.uAlpha!, alpha);
     gl.uniform1f(this.loc.uPx!, 1 / this.size);
     gl.clear(gl.COLOR_BUFFER_BIT);
