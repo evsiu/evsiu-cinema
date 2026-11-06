@@ -42,25 +42,28 @@ function rho(P: SwarmParams, hi: number, lo: number, breath = 0.028): number {
   return lerp(idle, tight, P.known);
 }
 
-const VARIANTS_LIST: SwarmVariant[] = [
-  {
-    id: 'tight',
-    name: 'Tightening swarm',
-    blurb: 'Eight small blobs orbit a core. The orbit radius shrinks and the core grows with progress; blobs light up (take the main colour) as stages pass.',
-    reads: { progress: 'orbit radius + core size', stage: 'how many blobs have lit up (about 2 per stage)', idle: 'wide orbit, slow breath' },
-    scene: (P, low) => {
-      const n = low ? 6 : 8;
-      const R = rho(P, 0.29, 0.15);
-      const out: Ball[] = [B(0, 0, lerp(0.075 + 0.01 * S(P.b * 1.3), 0.04 + 0.075 * ez(P.p), P.known), 0)];
-      for (let i = 0; i < n; i++) {
-        const g = i % 3;
-        const lit = sm(P.stage * (n / 4) + 0.5 - i) * P.known;
-        const [x, y] = pol(P.a * (1 + g * 0.14) + (i * TAU) / n, R * (0.78 + 0.22 * (g / 2)));
-        out.push(B(x, y, 0.042 + 0.012 * lit, lerp(1 + g * 0.5, 0, lit)));
-      }
-      return out;
-    },
+/** the shipped variant, a standalone export so a bundle that only uses it can drop the other 13 (they stay for the lab and the tests) */
+export const TIGHT: SwarmVariant = {
+  id: 'tight',
+  name: 'Tightening swarm',
+  blurb: 'Eight small blobs orbit a core. The orbit radius shrinks and the core grows with progress; blobs light up (take the main colour) as stages pass.',
+  reads: { progress: 'orbit radius + core size', stage: 'how many blobs have lit up (about 2 per stage)', idle: 'wide orbit, slow breath' },
+  scene: (P, low) => {
+    const n = low ? 6 : 8;
+    const R = rho(P, 0.29, 0.15);
+    const out: Ball[] = [B(0, 0, lerp(0.075 + 0.01 * S(P.b * 1.3), 0.04 + 0.075 * ez(P.p), P.known), 0)];
+    for (let i = 0; i < n; i++) {
+      const g = i % 3;
+      const lit = sm(P.stage * (n / 4) + 0.5 - i) * P.known;
+      const [x, y] = pol(P.a * (1 + g * 0.14) + (i * TAU) / n, R * (0.78 + 0.22 * (g / 2)));
+      out.push(B(x, y, 0.042 + 0.012 * lit, lerp(1 + g * 0.5, 0, lit)));
+    }
+    return out;
   },
+};
+
+const VARIANTS_LIST: SwarmVariant[] = [
+  TIGHT,
   {
     id: 'stages',
     name: 'Stage swarm',

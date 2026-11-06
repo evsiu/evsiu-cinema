@@ -12,7 +12,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { cachedPalette, paletteFor } from './artPalette';
 import { DEFAULT_PALETTE, SwarmEngine, swarmDpr, type LoaderState, type SwarmInput, type SwarmSnapshot } from './swarm';
 import { createRenderer, type SwarmRenderer } from './swarmRender';
-import { composeBalls, DEFAULT_VARIANT, variantById } from './swarmScenes';
+import { composeBalls, TIGHT, type SwarmVariant } from './swarmScenes';
+import type { FxInput } from './swarmFx';
+
+type FxMod = typeof import('./swarmFx');
 
 const PROBE_KEY = 'evsiu-gpu-probe';
 let probe: boolean | null = null;
@@ -71,21 +74,38 @@ export interface SwarmLoaderProps {
   shedSeq?: number;
   /** a different task (another title) may restart progress */
   taskKey?: string;
-  variant?: string;
+  /** the shipped variant by default; the others live in swarmScenes.VARIANTS (lab and tests), pass one explicitly to use it */
+  variant?: SwarmVariant;
   className?: string;
+  /** OPT-IN effects (error suite, stage colour, finish effects, livelier gradient; fx/swarmFx.ts). Passing it (even `{}`) at mount switches this instance to the fx engine and shader; leave it out and nothing changes. Its fields may change freely afterwards. */
+  fx?: FxInput;
+  /** fx loaders with a `finish` form: called once when the form has formed, held and handed off (P.done); the caller may now unmount this loader */
+  onFinished?: () => void;
 }
 
-export function SwarmLoader({ size = 64, label = 'Loading', progress, art, failed = false, ready = false, stalled = false, shedSeq = 0, taskKey = '', variant = DEFAULT_VARIANT, className = '' }: SwarmLoaderProps) {
+export function SwarmLoader({ size = 64, label = 'Loading', progress, art, failed = false, ready = false, stalled = false, shedSeq = 0, taskKey = '', variant = TIGHT, className = '', fx, onFinished }: SwarmLoaderProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [gen, setGen] = useState(0); // only bumped when WebGL could not start (a fresh canvas for the vector renderer), before the first paint
   const [palette, setPalette] = useState<string[]>(() => cachedPalette(art) ?? DEFAULT_PALETTE);
   const state: LoaderState = failed ? 'failed' : ready ? 'ready' : 'run';
   const input = useRef<SwarmInput>({ progress: null, state: 'run', stalled: false, palette, shedSeq, taskKey, motion: 'full' });
   input.current = { ...input.current, progress: progress ?? null, state, stalled, palette, shedSeq, taskKey };
+  const state0 = useRef(state);
+  state0.current = state;
+  const fxAtMount = useRef(fx !== undefined);
+  // the fx code is its own chunk: loaders that never pass `fx` never download it. An fx loader draws nothing until the chunk is in (one request, first use only).
+  const [fxMod, setFxMod] = useState<FxMod | null>(null);
+  useEffect(() => {
+    if (fxAtMount.current) void import('./swarmFx').then(setFxMod);
+  }, []);
+  const fxRef = useRef<FxInput | undefined>(fx);
+  fxRef.current = fx;
+  const finishedRef = useRef(onFinished);
+  finishedRef.current = onFinished;
   const cssSize = useRef(size);
   cssSize.current = size;
-  const variantId = useRef(variant);
-  variantId.current = variant;
+  const variantRef = useRef(variant);
+  variantRef.current = variant;
 
   useEffect(() => {
     if (!art) return;
@@ -100,10 +120,11 @@ export function SwarmLoader({ size = 64, label = 'Loading', progress, art, faile
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    if (fxAtMount.current && !fxMod) return;
     const lowAtMount = readProbe() === false;
     let r: SwarmRenderer | null = null;
     try {
-      r = createRenderer(canvas, { gl: !forceVec.current, grid: lowAtMount ? 48 : 64 });
+      r = createRenderer(canvas, { gl: !forceVec.current, grid: lowAtMount ? 48 : 64, fs: fxMod?.FS_FX });
     } catch {
       r = null;
     }
@@ -113,7 +134,8 @@ export function SwarmLoader({ size = 64, label = 'Loading', progress, art, faile
       return;
     }
     const renderer = r;
-    const engine = new SwarmEngine(parked && performance.now() - parked.at < HANDOFF_MS ? parked.snap : undefined);
+    const snap0 = parked && performance.now() - parked.at < HANDOFF_MS ? parked.snap : undefined;
+    const engine = fxMod ? new fxMod.SwarmEngineFx(snap0) : new SwarmEngine(snap0);
     parked = null;
     let lowQ = lowAtMount;
     let raf = 0;
@@ -123,6 +145,7 @@ export function SwarmLoader({ size = 64, label = 'Loading', progress, art, faile
     const gaps: number[] = [];
     let lastSig = '';
     let lastPx = 0;
+    let finishSent = false;
 
     const frame = (now: number) => {
       const e = env();
@@ -130,17 +153,24 @@ export function SwarmLoader({ size = 64, label = 'Loading', progress, art, faile
       const dt = last ? (now - last) / 1000 : 1 / 30;
       last = now;
       const inp = { ...input.current, motion } as SwarmInput;
-      const P = engine.step(dt, inp);
+      const P = engine.step(dt, fxMod ? { ...inp, ...fxRef.current } : inp);
       const dpr = swarmDpr({ dpr: window.devicePixelRatio || 1, probe: readProbe(), tv: e.tv, screenPx: Math.max(screen.width, screen.height) * (window.devicePixelRatio || 1), low: lowQ });
       const px = renderer.resize(cssSize.current, dpr);
       if (px !== lastPx) {
         lastPx = px;
         canvas.style.width = canvas.style.height = `${px / dpr}px`; // exactly one css pixel per px/dpr: no browser resampling
       }
-      const sig = motion === 'still' ? `${P.p.toFixed(3)}|${P.known.toFixed(2)}|${P.ready.toFixed(2)}|${P.fail.toFixed(2)}|${P.stall.toFixed(2)}|${P.colors[0]!.join(',')}|${px}|${variantId.current}` : '';
+      const sig = motion === 'still' ? `${P.p.toFixed(3)}|${P.known.toFixed(2)}|${P.ready.toFixed(2)}|${P.fail.toFixed(2)}|${P.stall.toFixed(2)}|${P.colors[0]!.join(',')}|${px}|${variantRef.current.id}${fxMod ? `|${(P as import('./swarmFx').SwarmParamsFx).ring.toFixed(2)}|${(P as import('./swarmFx').SwarmParamsFx).gl.toFixed(2)}` : ''}` : '';
       if (motion === 'full' || sig !== lastSig) {
         lastSig = sig;
-        renderer.draw(composeBalls(variantById(variantId.current), P, lowAtMount), P.colors, P.alpha);
+        if (fxMod) {
+          const Pf = P as import('./swarmFx').SwarmParamsFx;
+          if (!finishSent && Pf.done && state0.current === 'ready' && Pf.finish !== 'drop') {
+            finishSent = true;
+            finishedRef.current?.();
+          }
+          renderer.draw(fxMod.composeBallsFx(variantRef.current, Pf, lowAtMount), P.colors, P.alpha * Pf.fxAlpha, fxMod.fxUniforms(Pf));
+        } else renderer.draw(composeBalls(variantRef.current, P, lowAtMount), P.colors, P.alpha);
       }
     };
 
@@ -173,7 +203,7 @@ export function SwarmLoader({ size = 64, label = 'Loading', progress, art, faile
       renderer.destroy();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the whole point: this runs once per canvas; every prop is read through refs
-  }, [gen]);
+  }, [gen, fxMod]);
 
   return (
     <span className={`meta-loader swarm-loader ml-${state}${className ? ` ${className}` : ''}`} role="status" aria-label={label} data-state={state} style={{ ['--ml' as string]: `${size}px` }}>
