@@ -2,6 +2,8 @@
 // (primary roles, "Actor-director"), and the pure filter / sort / group steps the page runs on a filmography.
 // No DOM, no network: the BFF, the mock source and the page all use the same functions, and tests/unit/people-roles.test.ts pins them.
 import type { TitleSummary } from './types';
+import { labelOfDepartment, personKicker } from './people-label';
+export { labelOfDepartment, personKicker };
 
 /** the filter chips on a person page ("All" is added by the page) */
 export type RoleChip = 'acting' | 'voice' | 'cameo' | 'guest' | 'directing' | 'writing' | 'producing' | 'music' | 'crew' | 'self';
@@ -101,23 +103,6 @@ export function classifyCredit(c: RawCredit): CreditClass {
     return mk('Actor', { regular: true });
   }
   return mk('Actor');
-}
-
-/** a TMDB known_for_department -> the label a person with no credits loaded yet (a search hit) is shown with */
-export function labelOfDepartment(dept: string | undefined): RoleLabel {
-  switch ((dept ?? '').toLowerCase()) {
-    case 'directing': return 'Director';
-    case 'writing': return 'Writer';
-    case 'production': return 'Producer';
-    case 'sound': return 'Composer';
-    case 'camera': return 'Cinematographer';
-    case 'editing': return 'Editor';
-    case 'visual effects': return 'Visual effects';
-    case 'costume & make-up': return 'Makeup & hair';
-    case 'art': return 'Production design';
-    case 'crew': return 'Crew';
-    default: return 'Actor';
-  }
 }
 
 /** the people-search role filter */
@@ -385,10 +370,4 @@ export function groupTitleCredits<T extends { role: string; department: string }
   }
   const order = ['directed', 'created', 'written', 'cast', 'voice', 'guest', 'self', 'cameo', 'produced', 'music', 'camera', 'edit', 'design', 'crew'];
   return [...g.values()].sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
-}
-
-/** "Actor, Director" (or "Composer") for a person card; `roles` when the server computed them, else TMDB's department */
-export function personKicker(p: { roles?: string[]; knownFor?: string }): string {
-  if (p.roles?.length) return p.roles.slice(0, 2).join(', ');
-  return labelOfDepartment(p.knownFor);
 }

@@ -56,6 +56,7 @@ import { liveResumeTarget, pauseNote, pauseTimeLeft } from './liveTimeshift';
 import { QualityGovernor, levelLabel } from './qualityGovernor';
 import { nextPrewarmDue } from '../../../shared/prewarm';
 import { PlayerVenue } from './PlayerVenue';
+import '../styles/player-browser.css';
 
 // consecutive autoplayed episodes, for "Still watching?"
 let autoplayStreak = 0;

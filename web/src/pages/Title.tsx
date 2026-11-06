@@ -27,6 +27,7 @@ import { FxArt, PosterCard, playPath } from '../components/cards';
 import { supportsDownloads } from '../downloads';
 import { canDownloadProfile } from '../downloads/plan';
 import { DlEpisodeButton, DlMovieButton, DlProvider, DlShowMenu } from '../downloads/TitleDownloads';
+import '../styles/download.css';
 import { serviceById } from '../../../shared/catalog/services';
 import { pointerLeave, pointerTilt } from '../nav/focusfx';
 import { Icon } from '../components/Icon';

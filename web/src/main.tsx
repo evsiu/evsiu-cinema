@@ -58,14 +58,8 @@ import './styles/look-glass.css';
 import './styles/manage.css';
 import './styles/appletv.css';
 import './styles/seasonal-tiles.css';
-import './styles/people.css';
-import './styles/search-more.css';
 import './styles/art-fit.css'; // focal points + letterboxing of art that does not fit its slot
-import './styles/download.css';
 import './styles/tv-perf.css';
-import './styles/watch-controls.css';
-import './styles/player-browser.css';
-import './styles/sports-people.css';
 import './glass/boot'; // Liquid Glass: per-element lens + rim (Chromium), frost + rim elsewhere; inert on glass-lite
 
 startDiagnostics();

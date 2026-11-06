@@ -1,7 +1,7 @@
 // Instant local typeahead (library titles + people + recent TMDB results) and a small cache for remote search.
 // The index is built once, at idle time after the home page settles, so the first keypress is answered locally
 // within a frame; the full remote search follows after a 150 ms debounce and is cached per query.
-import { personKicker } from '../../../shared/people';
+import { personKicker } from '../../../shared/people-label';
 import { LocalIndex, type IndexEntry } from '../../../shared/search/local-index';
 import type { CinemaSource, SearchResults } from '../../../shared/types';
 
