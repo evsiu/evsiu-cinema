@@ -7,8 +7,8 @@ import { crawl, openRoute, type DefectKind } from './support/dpadCrawl';
 export const GROUPS: Record<string, [string, string][]> = {
   home: [['Home', '/'], ['Movies', '/movies'], ['Shows', '/shows']],
   browse: [['Browse', '/browse'], ['Genre', '/genre/scifi'], ['Service', '/service/netflix'], ['Brand', '/brand/netflix'], ['Collections', '/collections'], ['Collection', '/collection/c-1']],
-  title: [['Title movie', '/title/movie/m-meridian'], ['Title show', '/title/show/s-lowtide'], ['Person', '/person/p-1']],
-  sports: [['Sports', '/sports'], ['League nba', '/sports/league/nba'], ['League nfl', '/sports/league/nfl'], ['Olympics', '/sports/olympics'], ['Cricket', '/sports/cricket'], ['Game', '/sports/game/nhl/nhl-2026-10-25-0'], ['Team', '/sports/team/nba/BOS'], ['Athlete', '/sports/player/nba/100001'], ['F1', '/sports/f1'], ['Event', '/sports/event/f1/f1-1']],
+  title: [['Title movie', '/title/movie/m-meridian'], ['Title show', '/title/show/s-lowtide'], ['Person', '/person/p-1'], ['Missing title', '/title/movie/zzz-missing'], ['Missing person', '/person/zzz-missing']],
+  sports: [['Sports', '/sports'], ['League nba', '/sports/league/nba'], ['League nfl', '/sports/league/nfl'], ['Olympics', '/sports/olympics'], ['Cricket', '/sports/cricket'], ['Game', '/sports/game/nhl/nhl-2026-10-25-0'], ['Team', '/sports/team/nba/BOS'], ['Athlete', '/sports/player/nba/100001'], ['F1', '/sports/f1'], ['Event', '/sports/event/f1/f1-1'], ['Missing game', '/sports/game/nba/zzz-missing'], ['Missing league', '/sports/league/zzz-missing']],
   live: [['Live guide', '/live'], ['Live channels', '/live/channels'], ['Live recordings', '/live/recordings']],
   search: [['Search', '/search'], ['Search q', '/search?q=meridian'], ['Voice', '/voice']],
   lists: [['My List', '/mylist'], ['Downloads', '/downloads']],

@@ -64,7 +64,17 @@ export async function openRoute(page: Page, path: string, opts: { q?: string } =
     await page.waitForFunction(() => document.querySelectorAll('[data-fk]').length > 0, null, { timeout: 20000 }).catch(() => undefined);
   }
   await page.evaluate(() => document.documentElement.classList.add('kbd'));
-  await settle(page, 700);
+  // wait until the page has stopped adding focusables (staged mounts): the count unchanged for 700 ms, at most 8 s
+  await page.evaluate(() => new Promise<void>((res) => {
+    let last = -1; let since = performance.now(); const t0 = since;
+    const tick = () => {
+      const n = document.querySelectorAll('[data-fk]').length;
+      if (n !== last) { last = n; since = performance.now(); }
+      if (performance.now() - since > 700 || performance.now() - t0 > 8000) res(); else setTimeout(tick, 120);
+    };
+    tick();
+  }));
+  await settle(page, 300);
 }
 
 export async function settle(page: Page, ms = 250): Promise<void> {
@@ -173,7 +183,7 @@ export async function crawl(page: Page, route: string, o: { maxNodes?: number; w
     const DIRS = ['left', 'right', 'up', 'down'] as const;
     while (queue.length) {
       if (full >= maxNodes || performance.now() - t0 > budgetMs) { truncated = true; break; }
-      const k = queue.shift() as string;
+      const k = queue.pop() as string; // newest first: the node just pointed to is still mounted (a windowed grid unmounts the rows it scrolled away from)
       (window as unknown as { __crawl?: unknown }).__crawl = { n: seen.size, k, q: queue.length, t: Math.round(performance.now() - t0) };
       if (seen.has(k)) continue;
       if (!nav.doesFocusableExist(k)) continue;
@@ -224,7 +234,12 @@ export async function crawl(page: Page, route: string, o: { maxNodes?: number; w
       }
       const rec: Record<string, string | null> = {};
       for (const d of DIRS) {
-        const to = nav.nextFocusKey(k, d, true);
+        let to = nav.nextFocusKey(k, d, true);
+        // the last mounted card of a rail grows the rail on an idle callback after focus lands: give it a moment before calling the end a dead end
+        if (!to && d === 'right' && document.querySelector(`[data-fk="${CSS.escape(k)}"]`)?.closest('.row-track')) {
+          await new Promise((r) => setTimeout(r, 350));
+          to = nav.nextFocusKey(k, d, true);
+        }
         rec[d] = to;
         if (to) pointed.add(to);
         if (to && !seen.has(to) && !queue.includes(to)) queue.push(to);
@@ -260,6 +275,14 @@ export async function crawl(page: Page, route: string, o: { maxNodes?: number; w
         }
       }
       seen.set(k, { dirs: rec });
+    }
+    // pages that mount in stages (Settings groups, lazy lanes) add rows after the first nodes were walked: every visited node is asked again, read-only
+    for (const k of seen.keys()) {
+      if (!nav.doesFocusableExist(k)) continue;
+      for (const d of DIRS) {
+        const to = nav.nextFocusKey(k, d, false);
+        if (to) pointed.add(to);
+      }
     }
     const all = live();
     return { pointed: [...pointed], seen: [...seen.entries()].map(([k, v]) => ({ k, ...v })), all, nodeDefects, truncated };

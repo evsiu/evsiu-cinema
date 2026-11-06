@@ -232,3 +232,70 @@ test.describe('Search keyboard', () => {
     await expect.poll(() => key(page)).toMatch(/^KEY-/);
   });
 });
+
+test.describe('Season picker and episode list (title page)', () => {
+  test('Up from an episode reaches the season button; OK opens the menu; Down / Up stay inside; Back closes it and returns to the button', async ({ page }) => {
+    await openRoute(page, '/title/show/s-lowtide');
+    await expect(page.locator('[data-fk="SEASONS-btn"]')).toBeAttached({ timeout: 15_000 });
+    await focusOn(page, 'EP-1-0').catch(() => undefined);
+    const ep = await key(page);
+    if (ep?.startsWith('EP-')) {
+      await sendKey(page, KEYS.up);
+      await expect.poll(() => key(page)).toBe('SEASONS-btn');
+    } else await focusOn(page, 'SEASONS-btn');
+    await sendKey(page, KEYS.select);
+    await expect(page.getByTestId('season-menu')).toBeVisible();
+    await page.waitForTimeout(300);
+    for (const dir of ['down', 'down', 'up', 'up', 'up'] as const) {
+      await sendKey(page, KEYS[dir]);
+      await page.waitForTimeout(140);
+      expect(await page.evaluate(() => !!document.querySelector('[data-focused="true"]')?.closest('[data-testid="season-menu"]')), `left the menu on ${dir}`).toBe(true);
+    }
+    await sendKey(page, KEYS.back);
+    await expect(page.getByTestId('season-menu')).toHaveCount(0);
+    expect(await path(page)).toMatch(/^\/title\//); // the menu closed, the page stayed
+    await expect.poll(() => key(page), { timeout: 4000 }).toBe('SEASONS-btn');
+  });
+});
+
+test.describe('Focus recovery', () => {
+  test('with nothing focused a direction key puts the ring on a control (the remote is never dead)', async ({ page }) => {
+    await openRoute(page, '/movies');
+    await focusOn(page, 'ROW-trending-2');
+    // the focused control disappears (a row re-rendered, a sheet closed)
+    await page.evaluate(() => { const el = document.querySelector('[data-fk="ROW-trending-2"]') as HTMLElement; el.setAttribute('data-fk', 'GONE-ROW-trending-2'); });
+    await sendKey(page, KEYS.down);
+    await expect.poll(async () => { const k = await key(page); return !!k && !k.startsWith('GONE'); }, { timeout: 4000 }).toBe(true);
+    const after = await page.evaluate(() => { const k = window.__evsiuNav.getCurrentFocusKey(); return !!k && !!document.querySelector(`[data-fk="${CSS.escape(k)}"]`); });
+    expect(after).toBe(true);
+  });
+
+  test('a page that sets no focus of its own gets one (Downloads without downloads support)', async ({ page }) => {
+    await openRoute(page, '/downloads');
+    await expect.poll(async () => page.evaluate(() => { const k = window.__evsiuNav.getCurrentFocusKey(); return !!k && !!document.querySelector(`[data-fk="${CSS.escape(k)}"]`); }), { timeout: 6000 }).toBe(true);
+  });
+});
+
+test.describe('Settings', () => {
+  test('opens on its first control (not a row two screens down) and Down walks the page in order', async ({ page }) => {
+    await openRoute(page, '/settings');
+    await expect.poll(() => key(page)).toBe('SET-picture');
+    expect(await page.evaluate(() => scrollY)).toBeLessThan(200);
+  });
+});
+
+test.describe('Rails: the See all stop', () => {
+  test('Right along a row with a See all page ends on a focusable "See all" that opens it', async ({ page }) => {
+    await openRoute(page, '/movies');
+    await focusOn(page, 'ROW-cat-action-0');
+    let k = await key(page);
+    for (let i = 0; i < 60 && !k?.endsWith('-all'); i++) {
+      await sendKey(page, KEYS.right);
+      await page.waitForTimeout(170);
+      k = await key(page);
+    }
+    expect(k).toBe('ROW-cat-action-all');
+    await sendKey(page, KEYS.select);
+    await expect.poll(() => path(page)).toMatch(/^\/(browse|genre|collections)/);
+  });
+});

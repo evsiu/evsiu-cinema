@@ -12,7 +12,7 @@ import { Spinner, Toasts } from './components/ui';
 import { ReauthSheet } from './components/ReauthSheet';
 import { SubtileHost } from './components/SubtileHost';
 import { FocusBeam } from './fx/Libs';
-import { doesFocusableExist, getCurrentFocusKey, isBackKey, runBackStack, setFocus, setRestoring } from './nav/spatial';
+import { doesFocusableExist, getCurrentFocusKey, isBackKey, recoverFocus, runBackStack, setFocus, setRestoring } from './nav/spatial';
 import { commitRoute, installPositionMemory, prepareRoute, resetPositions } from './nav/restore';
 import { ProfilesPage } from './pages/Profiles';
 import { HomePage } from './pages/Home';
@@ -201,6 +201,19 @@ function Shell() {
     returning.current = navType === 'POP' && prevPath.current.startsWith('/title/') && !loc.pathname.startsWith('/title/') && flipBack();
     prevPath.current = loc.pathname;
   }, [loc.pathname, navType]);
+
+  // a page that put no focus anywhere (an empty state, a page without its own initial focus): with a remote in use the ring goes to its first control
+  // after a moment, so the first press moves something and OK does something (the safety net under every page's useInitialFocus)
+  useEffect(() => {
+    if (loc.pathname.startsWith('/play')) return;
+    const t = setTimeout(() => {
+      if (!document.documentElement.classList.contains('kbd')) return;
+      const cur = getCurrentFocusKey();
+      if (cur && doesFocusableExist(cur) && document.querySelector(`[data-fk="${CSS.escape(cur)}"]`)) return;
+      recoverFocus();
+    }, 1800);
+    return () => clearTimeout(t);
+  }, [loc.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     // Back restores focus to the card (nav/flip.ts), which scrolls it into view; anything else starts at the top

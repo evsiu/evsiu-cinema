@@ -344,9 +344,28 @@ function layoutRect(node: HTMLElement) {
  * All of it goes through nav/scrollAnim.ts: one rAF ease-out that a held key retargets in place. Reads first, writes after. */
 const gutters = new WeakMap<HTMLElement, number>();
 
+/** the nearest ancestor that scrolls sideways (overflow-x auto / scroll and really wider than it is), or null */
+function hScroller(el: HTMLElement): HTMLElement | null {
+  let a = el.parentElement;
+  for (let i = 0; a && a !== document.body && i < 8; i++, a = a.parentElement) {
+    if (a.scrollWidth > a.clientWidth + 4) {
+      const ox = getComputedStyle(a).overflowX;
+      if (ox === 'auto' || ox === 'scroll') return a;
+    }
+  }
+  return null;
+}
+
 function revealFocused(el: HTMLElement | null, byArrow = false, noPage = false): void {
   if (!el) return;
-  const track = el.closest('.row-track') as HTMLElement | null;
+  // a shelf is `.row-track`; any other horizontally scrolling strip (the Collections hub shelves, a chip row, a sports strip) is found by its overflow,
+  // so a focus that moves along it brings the card into view like a rail (it used to run off the edge unseen)
+  let track = el.closest('.row-track') as HTMLElement | null;
+  let ownLeft = el.offsetLeft;
+  if (!track) {
+    track = hScroller(el);
+    if (track) ownLeft = el.getBoundingClientRect().left - track.getBoundingClientRect().left + track.scrollLeft;
+  }
   const sheet = el.closest('.modal') as HTMLElement | null;
   const kbd = document.documentElement.classList.contains('kbd');
   const scroller = (el.closest('[data-scroll]') as HTMLElement | null) ?? null;
@@ -356,7 +375,7 @@ function revealFocused(el: HTMLElement | null, byArrow = false, noPage = false):
   if (track) {
     let gutter = gutters.get(track);
     if (gutter === undefined) gutters.set(track, (gutter = parseFloat(getComputedStyle(track).paddingLeft) || 32));
-    railLeft = railRevealLeft({ offsetLeft: el.offsetLeft, offsetWidth: el.offsetWidth, scrollLeft: track.scrollLeft, clientWidth: track.clientWidth, gutter, byTouch: inputIsTouch() });
+    railLeft = railRevealLeft({ offsetLeft: ownLeft, offsetWidth: el.offsetWidth, scrollLeft: track.scrollLeft, clientWidth: track.clientWidth, gutter, byTouch: inputIsTouch() });
   }
   let sheetTop: number | null = null;
   if (sheet && sheet.scrollHeight > sheet.clientHeight + 2) {
