@@ -68,12 +68,13 @@ describe('Up Next and Recently played: remove one, clear all, undo (per profile;
     const before = catalog.state.ledger.all().length;
     expect((await post('/api/recent/remove', { titleId: 'tmdb-tv-970002' })).statusCode).toBe(200);
     expect(ids((await rows()).find((r) => r.id === 'recent'))).toEqual(['tmdb-tv-970003', 'tmdb-tv-970001']);
-    // it is in Up Next still (Recently played is only history), and no ledger row went
-    expect(ids((await rows()).find((r) => r.id === 'upnext'))).toContain('tmdb-tv-970002');
+    // removing from either list removes it from the other too, and no ledger row went
+    expect(ids((await rows()).find((r) => r.id === 'upnext'))).not.toContain('tmdb-tv-970002');
     expect(catalog.state.ledger.all().length).toBe(before);
     expect(audit('recent.remove')[0]).toMatchObject({ ok: true, target: 'tmdb-tv-970002' });
     // the marker is stored server side (every device of the profile), and not for anyone else
     expect([...catalog.state.ledger.dismissed('recent', edison).keys()]).toEqual(['tmdb:show:970002']);
+    expect([...catalog.state.ledger.dismissed('upnext', edison).keys()]).toEqual(['tmdb:show:970002']);
     expect(catalog.state.ledger.dismissed('recent', J.IDS.kids).size).toBe(0);
     // new watching re-adds it
     await new Promise((r) => setTimeout(r, 15));

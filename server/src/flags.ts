@@ -4,6 +4,11 @@
 //   PRIORITISE_FIRST_EPISODE   a show / season request first asks Sonarr for the episode that will be watched first, so it queues ahead of the rest
 export type FlagName = 'SEERR_WITHDRAW_ON_CANCEL' | 'PRIORITISE_FIRST_EPISODE';
 
+/** default ON; set to off / 0 / false / no to turn it off */
+export function flagOffSwitch(name: 'UPNEXT_REMOVE_DELETES_WARM', env: NodeJS.ProcessEnv = process.env): boolean {
+  return /^(off|0|false|no)$/i.test((env[name] ?? '').trim());
+}
+
 export function flagOn(name: FlagName, env: NodeJS.ProcessEnv = process.env): boolean {
   return /^(on|1|true|yes)$/i.test((env[name] ?? '').trim());
 }

@@ -40,6 +40,17 @@ export class PrewarmLedger {
     const at = this.st.seen[key];
     return at !== undefined && this.now() - at < PREWARM_TTL_MS;
   }
+  /** the live (not expired) pre-warm claims of one title: its key itself, or `<key>:<episode / season>` */
+  keysFor(titleId: string): string[] {
+    const t = this.now();
+    return Object.entries(this.st.seen).filter(([k, at]) => t - at < PREWARM_TTL_MS && (k === titleId || k.startsWith(`${titleId}:`))).map(([k]) => k);
+  }
+  /** forget a claim without giving its budget slot back (the fetch did happen) */
+  drop(key: string): void {
+    if (this.st.seen[key] === undefined) return;
+    delete this.st.seen[key];
+    this.save();
+  }
   release(key: string): void {
     if (this.st.seen[key] === undefined) return;
     delete this.st.seen[key];

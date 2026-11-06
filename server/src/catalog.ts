@@ -87,8 +87,8 @@ import type { PlaybackInfoResponse } from './jellyfin';
 import { multiAudioGate, retargetInfo, retargetTranscodeUrl, TranscodePrestarter } from './play-latency';
 import type { MediaCaps } from '../../shared/quality/caps';
 import { ProgressService, type PlayMeta, type ReportOutcome } from './progress';
-import { movieKey, resumable, rowActivity, rowProgress, type LedgerRow } from '../../shared/ledger';
-import { flagOn } from './flags';
+import { episodeKeys, keepEntriesHold, movieKey, resumable, rowActivity, rowProgress, type LedgerRow } from '../../shared/ledger';
+import { flagOffSwitch, flagOn } from './flags';
 import { CHANNEL_DOWN_MESSAGE, ChannelHealth, markDeadChannels } from '../../shared/channel-health';
 import type { IndexedItem } from './tmdbindex';
 
@@ -1648,20 +1648,89 @@ export class LiveCatalog {
   }
 
   /** take titles out of this profile's Up Next / Recently played (a marker; media, watched marks and resume points are untouched) */
-  async dismissFrom(s: Session, scope: 'upnext' | 'recent', titleIds: string[]): Promise<number> {
+  async dismissFrom(s: Session, _scope: 'upnext' | 'recent', titleIds: string[]): Promise<number> {
     let n = 0;
     for (const id of titleIds.slice(0, 200)) {
-      this.state.ledger.dismiss(scope, s.userId, await this.dismissKeyOf(id));
+      const key = await this.dismissKeyOf(id);
+      // removing from either list removes it from both, and reaps the app-fetched download
+      this.state.ledger.dismiss('upnext', s.userId, key);
+      this.state.ledger.dismiss('recent', s.userId, key);
+      void this.reapWarmed(s, id).catch(() => undefined);
       n++;
     }
     this.touchHome(s.userId, true);
     return n;
   }
-  async restoreTo(s: Session, scope: 'upnext' | 'recent', titleIds: string[]): Promise<void> {
+
+  /**
+   * Removing a title from Up Next also removes what the app fetched ahead FOR it (the next episode "Prepare the next episode" grabbed, a
+   * pre-warmed film): the pre-warm ledger is the record of what the app itself asked for, so nothing the person added by hand is ever touched.
+   * Kept when: anyone has started or finished that very episode / film, or another profile's keep list (in progress, or the episode queued
+   * after a finished one) holds it. In-flight searches and queue rows are stopped, the file is deleted from Sonarr / Radarr and the Jellyfin
+   * item removed. Never touches downloads on a device (the person chose those) or the watched / resume state. UPNEXT_REMOVE_DELETES_WARM=off
+   * turns it off. Best effort, audited as `upnext.reap`.
+   */
+  async reapWarmed(s: Session, titleId: string): Promise<{ episodes: number; movie: boolean; kept: number }> {
+    const out = { episodes: 0, movie: false, kept: 0 };
+    if (flagOffSwitch('UPNEXT_REMOVE_DELETES_WARM')) return out;
+    const m = /^tmdb:(movie|show):(\d+)$/.exec(await this.dismissKeyOf(titleId));
+    if (!m) return out;
+    const kind = m[1] === 'movie' ? 'movie' : 'tv';
+    const tmdbId = Number(m[2]);
+    const tid = tmdbTitleId(kind, tmdbId);
+    const ledger = (this.ledger ??= new PrewarmLedger(this.cfg.cacheDir, this.cfg.prewarmDailyBudget));
+    const claims = ledger.keysFor(tid);
+    if (!claims.length) return out;
+    const rows = this.progress.ledger.all();
+    const profiles = [...new Set(rows.map((r) => r.profile))];
+    // the person removing it has chosen to; only OTHER profiles' progress protects the file
+    const startedBy = (keys: string[]): boolean => profiles.filter((p) => p !== s.userId).some((p) => { const r = this.progress.positionOf(p, keys); return !!r && (r.played || r.positionSec > 0); });
+    const othersKeep = this.progress.keepSet().filter((e) => e.profile !== s.userId);
+    const audit = (action: string, ok: boolean, detail: Record<string, unknown>): void => this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action, target: tid, ok, detail });
+    if (kind === 'movie') {
+      if (startedBy([movieKey(tmdbId)]) || keepEntriesHold(othersKeep, { kind: 'movie', tmdbId })) { out.kept++; return out; }
+      const r = await this.researcher.cancelMovie(tmdbId, true).then((x) => this.purgeClient(x));
+      this.sweepCancel(`movie:${tmdbId}`, () => this.researcher.cancelMovie(tmdbId, true).then((x) => this.purgeClient(x)));
+      for (const k of claims) ledger.drop(k);
+      const jfId = (await this.tmdbIndex(true)).get(`movie:${tmdbId}`);
+      if (jfId && (r.fileDeleted || r.queueRemoved)) await this.jf.deleteItem(jfId).catch(() => undefined);
+      this.cache.invalidate('seerr:movie:');
+      out.movie = r.fileDeleted || r.queueRemoved > 0 || r.unmonitored;
+      audit('upnext.reap', true, { movie: true, fileDeleted: r.fileDeleted, queueRemoved: r.queueRemoved });
+      this.jf.invalidateUser(s.userId);
+      return out;
+    }
+    const tvdb = await this.tvdbFor(s, tmdbId);
+    if (!tvdb || !this.episodes.enabled) return out;
+    const jfId = (await this.tmdbIndex(true)).get(`tv:${tmdbId}`);
+    for (const k of claims) {
+      const ep = parseTmdbEpisode(k.slice(tid.length + 1));
+      if (!ep || ep.tmdb !== tmdbId) { ledger.drop(k); continue; }
+      if (startedBy(episodeKeys({ tmdb: tmdbId, tvdb }, ep.season, ep.episode)) || keepEntriesHold(othersKeep, { kind: 'episode', tmdbId, tvdbId: tvdb, season: ep.season, episodes: [ep.episode] })) { out.kept++; continue; }
+      const abs = await this.absoluteFor(s, tmdbId, ep.season, ep.episode);
+      const run = () => this.episodes.cancelEpisode(tvdb, ep.season, ep.episode, { lane: 'now', absolute: abs, deleteFile: true }).then((x) => this.purgeClient(x));
+      const r = await run();
+      this.sweepCancel(`ep:${tmdbId}:${ep.season}:${ep.episode}`, run);
+      ledger.drop(k);
+      if (jfId) {
+        const it = await this.jf.episodeBySE(s.token, s.userId, jfId, ep.season, ep.episode).catch(() => undefined);
+        if (it?.Id && (r.fileDeleted || r.queueRemoved || r.unmonitored)) await this.jf.deleteItem(it.Id).catch(() => undefined);
+      }
+      if (r.found) out.episodes++;
+      audit('upnext.reap', true, { season: ep.season, episode: ep.episode, fileDeleted: r.fileDeleted, queueRemoved: r.queueRemoved, unmonitored: r.unmonitored });
+    }
+    this.cache.invalidate(`sonarr:eps:${tvdb}`);
+    this.jf.invalidateUser(s.userId);
+    return out;
+  }
+
+  async restoreTo(s: Session, _scope: 'upnext' | 'recent', titleIds: string[]): Promise<void> {
     for (const id of titleIds.slice(0, 200)) {
-      this.state.ledger.undismiss(scope, s.userId, await this.dismissKeyOf(id));
+      const key = await this.dismissKeyOf(id);
+      this.state.ledger.undismiss('upnext', s.userId, key);
+      this.state.ledger.undismiss('recent', s.userId, key);
       const pid = parseTitleId(id);
-      if (scope === 'upnext' && pid?.src === 'tmdb') this.state.ledger.unhide(s.userId, pid.kind === 'movie' ? movieKey(pid.tmdbId) : `ep:tmdb:${pid.tmdbId}`);
+      if (pid?.src === 'tmdb') this.state.ledger.unhide(s.userId, pid.kind === 'movie' ? movieKey(pid.tmdbId) : `ep:tmdb:${pid.tmdbId}`);
     }
     this.touchHome(s.userId, true);
   }
@@ -1670,6 +1739,7 @@ export class LiveCatalog {
     const pid = parseTitleId(titleId);
     if (!pid) throw new HttpError(400, 'Bad title id');
     this.state.ledger.dismiss('upnext', s.userId, await this.dismissKeyOf(titleId));
+    void this.reapWarmed(s, titleId).catch(() => undefined);
     if (pid.src === 'tmdb') this.state.ledger.hide(s.userId, pid.kind === 'movie' ? movieKey(pid.tmdbId) : `ep:tmdb:${pid.tmdbId}`);
     this.touchHome(s.userId);
     const jfId = pid.src === 'jf' ? pid.itemId : (await this.tmdbIndex()).get(`${pid.kind}:${pid.tmdbId}`);
