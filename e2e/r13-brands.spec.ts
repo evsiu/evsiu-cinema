@@ -134,6 +134,7 @@ test('Kids: only the family houses on the shelf; a grown-up brand page says it i
 test('D-pad: Right walks the shelf, Enter opens the tile, Back returns to Home', async ({ page }) => {
   await signIn(page);
   await page.goto('/?date=2026-10-20');
+  await page.mouse.move(1, 1); // the season row is centred now: the pointer left over the profile picker would sit on one of its tiles and steal the focus (hover focuses)
   // the remote: Down from the hero's buttons lands on the shelf's first card (the season). Each press waits for focus to actually move
   // (event-driven) instead of sleeping a fixed time that a loaded machine can overrun.
   const focusedTile = () => page.locator('[data-testid^="brand-tile-"][data-focused="true"]').first().getAttribute('data-testid', { timeout: 500 }).catch(() => null);
@@ -161,12 +162,21 @@ test('D-pad: Right walks the shelf, Enter opens the tile, Back returns to Home',
   await page.waitForTimeout(250);
   expect(await focusedTile()).toBe(lastSeason);
   for (let i = seasonIds.length - 2; i >= 0; i--) await step('ArrowLeft', seasonIds[i]!);
+  // the season row is centred, so Down lands on the house nearest below it (spatial nav), not always the first one: the one whose centre is closest to the focused card's
+  const below = await page.evaluate((from) => {
+    const c = (e: Element) => { const r = e.getBoundingClientRect(); return r.left + r.width / 2; };
+    const x = c(document.querySelector(`[data-testid="${from}"]`)!);
+    const ids = [...document.querySelectorAll('[data-testid="brand-shelf"] [data-testid^="brand-tile-"]')].map((e) => ({ id: e.getAttribute('data-testid')!, d: Math.abs(c(e) - x) }));
+    ids.sort((a, b) => a.d - b.d);
+    return ids.map((i) => i.id);
+  }, seasonIds[0]!);
   await page.keyboard.press('ArrowDown');
-  await expect(page.locator('[data-testid^="brand-tile-"][data-focused="true"]')).toHaveAttribute('data-testid', 'brand-tile-disney');
+  await expect(page.locator('[data-testid^="brand-tile-"][data-focused="true"]')).toHaveAttribute('data-testid', below[0]!);
   await page.keyboard.press('ArrowRight');
-  await expect(page.locator('[data-testid^="brand-tile-"][data-focused="true"]')).toHaveAttribute('data-testid', 'brand-tile-netflix');
+  const shelfIds = await page.locator('[data-testid="brand-shelf"] [data-testid^="brand-tile-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')!));
+  await expect(page.locator('[data-testid^="brand-tile-"][data-focused="true"]')).toHaveAttribute('data-testid', shelfIds[shelfIds.indexOf(below[0]!) + 1]!);
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/brand\/netflix$/);
+  await expect(page).toHaveURL(new RegExp(`/brand/${shelfIds[shelfIds.indexOf(below[0]!) + 1]!.replace('brand-tile-', '')}$`));
   await page.goBack();
   await expect(page.getByTestId('brand-shelf')).toBeVisible();
 });
