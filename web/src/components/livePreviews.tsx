@@ -48,8 +48,24 @@ export function useLivePreviews(owner: string, wanted: string[], onScreen: boole
  * when playback stalls, and reports a failure (fatal error, no first frame inside the budget) so the tile stays on its logo.
  * It starts on a tile-sized rendition (livePreviewPlan.pickPreviewLevel, the one the server primes) and is capped there.
  */
-export function PreviewVideo({ session, onFail, onFrame }: { session: PlaybackSession; onFail?: () => void; onFrame?: (ms: number) => void }) {
+/**
+ * The Sports Watch stage plays WITH sound (every other tile stays muted). `level` is the stored volume to start at; if the browser refuses an
+ * audible play() the picture starts muted and `onBlocked` fires so the stage can ask for a tap. `onMedia` hands the element (and hls.js,
+ * when that is the engine) to the stage's control bar. `dvr` keeps a back buffer so the bar can scrub inside the live window.
+ */
+export type PreviewSound = {
+  level: { muted: boolean; volume: number };
+  dvr?: boolean;
+  onMedia?: (h: { el: HTMLVideoElement; hls: HlsLike | null } | null) => void;
+  onBlocked?: () => void;
+};
+export type HlsLike = { audioTrack: number; audioTracks: { name?: string; lang?: string; groupId?: string }[]; levels: { audioCodec?: string }[]; startLoad: (n?: number) => void };
+
+export function PreviewVideo({ session, onFail, onFrame, sound }: { session: PlaybackSession; onFail?: () => void; onFrame?: (ms: number) => void; sound?: PreviewSound }) {
   const ref = useRef<HTMLVideoElement>(null);
+  const soundRef = useRef(sound);
+  soundRef.current = sound;
+  const hlsRef = useRef<HlsLike | null>(null);
   const [live, setLive] = useState(false);
   const cb = useRef({ onFail, onFrame });
   cb.current = { onFail, onFrame };
@@ -63,10 +79,17 @@ export function PreviewVideo({ session, onFail, onFrame }: { session: PlaybackSe
     let deadTimer: ReturnType<typeof setTimeout> | undefined;
     let armed = false;
     // Safari / iOS / old WebViews read the muted + inline playback from the ATTRIBUTES (React sets only the property): without them autoplay is refused
-    v.defaultMuted = true;
-    v.muted = true;
-    v.volume = 0;
-    v.setAttribute('muted', '');
+    const snd = soundRef.current;
+    if (snd) {
+      v.defaultMuted = false;
+      v.muted = snd.level.muted;
+      v.volume = snd.level.volume;
+    } else {
+      v.defaultMuted = true;
+      v.muted = true;
+      v.volume = 0;
+      v.setAttribute('muted', '');
+    }
     v.setAttribute('playsinline', '');
     v.setAttribute('webkit-playsinline', '');
     v.setAttribute('x-webkit-airplay', 'deny');
@@ -131,8 +154,10 @@ export function PreviewVideo({ session, onFail, onFrame }: { session: PlaybackSe
     arm();
     // small muted tiles: one rendition that fits a tile (720p-class), a short buffer, the same start segment the server primed (sync 5)
     const detach = attachStream(v, session.url, session.protocol, {
-      config: { autoStartLoad: false, startLevel: 0, capLevelToPlayerSize: false, liveSyncDurationCount: 5, liveMaxLatencyDurationCount: 14, startFragPrefetch: true, maxBufferLength: 8, maxMaxBufferLength: 12, backBufferLength: 0, liveBackBufferLength: 0, abrEwmaDefaultEstimate: 4_000_000, manifestLoadingMaxRetry: 1, levelLoadingMaxRetry: 2, fragLoadingMaxRetry: 2, fragLoadingTimeOut: 12_000 },
+      config: { autoStartLoad: false, startLevel: 0, capLevelToPlayerSize: false, liveSyncDurationCount: 5, liveMaxLatencyDurationCount: 14, startFragPrefetch: true, maxBufferLength: 8, maxMaxBufferLength: 12, backBufferLength: snd?.dvr ? 60 : 0, liveBackBufferLength: snd?.dvr ? 60 : 0, abrEwmaDefaultEstimate: 4_000_000, manifestLoadingMaxRetry: 1, levelLoadingMaxRetry: 2, fragLoadingMaxRetry: 2, fragLoadingTimeOut: 12_000 },
       onHls: (h, C) => {
+        hlsRef.current = h as unknown as HlsLike;
+        snd?.onMedia?.({ el: v, hls: hlsRef.current });
         h.on(C.Events.MANIFEST_PARSED, () => {
           const i = pickPreviewLevel(h.levels.map((l) => ({ bitrate: l.bitrate, height: l.height, videoCodec: l.videoCodec })));
           if (i >= 0) {
@@ -146,14 +171,28 @@ export function PreviewVideo({ session, onFail, onFrame }: { session: PlaybackSe
       onLoadError: fail,
     });
     // a refused muted play (iOS Low Power Mode, a strict policy) is final for this device: every tile keeps its still instead of retrying
+    snd?.onMedia?.({ el: v, hls: hlsRef.current });
     void v.play().catch((e: unknown) => {
-      if ((e as { name?: string } | undefined)?.name === 'NotAllowedError' && !dead) {
-        noteAutoplayBlocked();
-        fail();
+      if ((e as { name?: string } | undefined)?.name !== 'NotAllowedError' || dead) return;
+      if (snd && !v.muted) {
+        // the browser will not start with sound (autoplay policy): start muted, tell the stage to ask for a tap
+        v.muted = true;
+        snd.onBlocked?.();
+        void v.play().catch((e2: unknown) => {
+          if ((e2 as { name?: string } | undefined)?.name === 'NotAllowedError' && !dead) {
+            noteAutoplayBlocked();
+            fail();
+          }
+        });
+        return;
       }
+      noteAutoplayBlocked();
+      fail();
     });
     return () => {
       dead = true;
+      hlsRef.current = null;
+      snd?.onMedia?.(null);
       document.removeEventListener('visibilitychange', onVis);
       clearTimeout(stallTimer);
       clearTimeout(deadTimer);
@@ -168,7 +207,7 @@ export function PreviewVideo({ session, onFail, onFrame }: { session: PlaybackSe
       v.load();
     };
   }, [session]);
-  return <video ref={ref} className={`lps-video${live ? ' on' : ''}`} muted autoPlay playsInline preload="auto" tabIndex={-1} aria-hidden="true" disablePictureInPicture data-testid="lps-video" />;
+  return <video ref={ref} className={`lps-video${live ? ' on' : ''}`} {...(sound ? {} : { muted: true })} autoPlay playsInline preload="auto" tabIndex={-1} aria-hidden="true" disablePictureInPicture data-testid="lps-video" data-sound={sound ? '1' : undefined} />;
 }
 
 /**

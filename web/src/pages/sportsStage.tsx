@@ -12,6 +12,7 @@ import { Focusable, FocusSection } from '../nav/spatial';
 import { leagueById } from '../../../shared/sports';
 import { leagueMark, type StageItem } from '../../../shared/sports-live';
 import { Badge } from './sportsHub';
+import { StageBar, useStageSound } from '../components/StageControls';
 import '../styles/sports4.css';
 import '../styles/sports-b3.css';
 
@@ -44,6 +45,8 @@ export function LiveStage({ items, hide }: { items: StageItem[]; hide: boolean }
   const wanted = useMemo(() => (dwell && dwell === curId && budget > 0 ? [dwell] : []), [dwell, curId, budget]);
   const failures = usePreviewFailures();
   const { sessions, bump, fail, policy } = useLivePreviews('stage', wanted.filter((id) => !failures.failed.has(id)), onScreen, failures);
+  // the stage plays with sound and its own controls (play / pause, live scrub, volume, audio track, full screen)
+  const snd = useStageSound(curId, onScreen && !!curId, () => curId && nav(playPath(curId)));
 
   if (!cur) return null;
   const g = cur.game?.game;
@@ -59,7 +62,8 @@ export function LiveStage({ items, hide }: { items: StageItem[]; hide: boolean }
     <section className="s4-stage b3-stage" ref={box} data-testid="sports-stage" data-preview={policy.mode === 'stream' ? 'stream' : `still:${policy.reason}`} data-engine={policy.engine} data-device={policy.device} aria-label="Live now">
       <div className="s4-stage-pic" data-testid="stage-pic">
         {logo && <ChannelLogo image={logo} seed={cur.channel!.id} meta={cur.channel ? logoMetaOf(cur.channel) : undefined} className="s4-stage-logo" />}
-        {session && <PreviewVideo key={session.url} session={session} onFail={() => curId && fail(curId)} />}
+        {session && <PreviewVideo key={`${session.url}#${snd.nonce}`} session={session} sound={snd.sound} onFail={() => curId && fail(curId)} />}
+        {session && <StageBar snd={snd} />}
         <span className="tl-badge live s4-stage-live"><i />LIVE</span>
         {g?.sides && (
           <span className="b3-bug">
