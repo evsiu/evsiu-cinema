@@ -1,0 +1,31 @@
+// The DOM side of the player's key state machine (playerKeys.ts is the pure half): where the cursor is, and whether the bar has a row
+// above / below it. Read once per key press, before the press is acted on.
+import { getCurrentFocusKey, nextFocusKey } from '../nav/spatial';
+import type { KeyEnv, Menu, PKey, Zone } from './playerKeys';
+
+/** the part of the player the cursor is in (the focused element, or none when it is gone / outside the player) */
+export function focusZone(root: HTMLElement | null): Zone {
+  if (document.querySelector('.modal')) return 'modal';
+  const el = document.querySelector<HTMLElement>('[data-focused="true"]');
+  if (!el || !root || !root.contains(el)) return 'none';
+  if (el.closest('.vol-track-wrap')) return 'vol';
+  if (el.closest('.vp-strip')) return 'strip';
+  if (el.closest('.vp-panel')) return 'panel';
+  if (el.closest('.vp-more-row')) return 'more';
+  if (el.closest('.vp-skip-wrap, .vp-next')) return 'card';
+  if (el.closest('.vp-scrub-row')) return 'scrub';
+  if (el.closest('.live-bar')) return 'live';
+  if (el.closest('.vp-buttons')) return 'btns';
+  return 'other';
+}
+
+export function readKeyEnv(root: HTMLElement | null, kind: PKey, base: { shown: boolean; live: boolean; held: boolean }): KeyEnv {
+  const menu: Menu = root?.querySelector('.vp-strip') ? 'strip' : root?.querySelector('.vp-panel') ? 'panel' : root?.querySelector('.vp-more-row') ? 'more' : 'none';
+  const zone = focusZone(root);
+  const cur = getCurrentFocusKey();
+  const vertical = kind === 'up' || kind === 'down';
+  // (a read-only question: nextFocusKey never builds a row)
+  const atTop = vertical && !!cur && zone !== 'none' ? nextFocusKey(cur, 'up') === null : false;
+  const atBottom = vertical && !!cur && zone !== 'none' ? nextFocusKey(cur, 'down') === null : false;
+  return { ...base, menu, zone, atTop, atBottom };
+}

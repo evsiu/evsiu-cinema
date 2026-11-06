@@ -27,7 +27,8 @@ export function initSpatialNav(): void {
   // Arrow keys are routed by nav/dpad.ts (flat geometry over every focusable in the nearest focus boundary) instead of the
   // engine's sibling-section scoring, which jumped rows / skipped in-line neighbours (docs/dpad-navigation.md). The engine keeps
   // Enter, focus keys, setFocus and the lastFocusedChild bookkeeping.
-  setKeyMap({ left: [], right: [], up: [], down: [] });
+  // (enter: 13 / 'Enter' as the engine's default, plus Android DPAD_CENTER 23 for a shell that forwards raw KeyEvent codes)
+  setKeyMap({ left: [], right: [], up: [], down: [], enter: [13, 'Enter', 23] });
   window.addEventListener('keydown', onArrowKey);
   // Show focus rings only once a remote/keyboard is used; pointer/touch hides them again.
   const html = document.documentElement;
@@ -72,6 +73,9 @@ export function setFocus(key: string, details?: Parameters<typeof engineSetFocus
 const arrowFns = new Map<string, (dir: Dir) => boolean | void>();
 const KEY_DIR: Record<number, Dir> = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' };
 const NAME_DIR: Record<string, Dir> = { ArrowLeft: 'left', ArrowUp: 'up', ArrowRight: 'right', ArrowDown: 'down' };
+/** raw Android DPAD_UP / DOWN / LEFT / RIGHT (19..22), only for an event with no key name (Tizen's keyCode 19 is Pause, and it has a name) */
+const ANDROID_DIR: Record<number, Dir> = { 19: 'up', 20: 'down', 21: 'left', 22: 'right' };
+const dirOf = (e: KeyboardEvent): Dir | undefined => KEY_DIR[e.keyCode] ?? NAME_DIR[e.key] ?? (!e.key || e.key === 'Unidentified' ? ANDROID_DIR[e.keyCode] : undefined);
 /** the last move, for "back the way you came" (the remembered column is only a tiebreak) */
 let lastArrowAt = -1e9;
 let lastMove: { from: string; to: string; dir: Dir } | null = null;
@@ -218,7 +222,7 @@ function noteHold(): void {
 }
 
 function onArrowKey(e: KeyboardEvent): void {
-  const dir = KEY_DIR[e.keyCode] ?? NAME_DIR[e.key];
+  const dir = dirOf(e);
   if (!dir) return;
   e.preventDefault();
   e.stopPropagation();
@@ -585,7 +589,8 @@ export function useBackHandler(fn: BackFn, active = true): void {
 }
 
 export function isBackKey(e: KeyboardEvent): boolean {
-  if (e.key === 'Escape' || e.key === 'GoBack' || e.keyCode === 10009 || e.keyCode === 461) return true;
+  if (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack' || e.keyCode === 10009 || e.keyCode === 461) return true;
+  if (e.keyCode === 4 && (!e.key || e.key === 'Unidentified')) return true; // raw Android KEYCODE_BACK
   if (e.key === 'Backspace') {
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return false;

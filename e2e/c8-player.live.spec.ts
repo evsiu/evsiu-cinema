@@ -192,7 +192,9 @@ test('Samsung AVPlay engine (mocked webapis.avplay): opted in, plays the BFF URL
   await page.getByTestId('scrubber').click({ position: { x: 200, y: 6 }, force: true });
   await expect.poll(async () => ((await page.evaluate(() => (window as unknown as W).__avlog)) as unknown[][]).some((x) => x[0] === 'seek')).toBe(true);
   // Back releases the video plane
+  // (Back: a visible bar hides first, the next Back leaves)
   await page.keyboard.press('Escape');
+  if (!(await page.getByTestId('title-page').waitFor({ timeout: 1500 }).then(() => true, () => false))) await page.keyboard.press('Escape');
   await expect(page.getByTestId('title-page')).toBeVisible();
   const end = (await page.evaluate(() => (window as unknown as W).__avlog)) as unknown[][];
   expect(end.some((x) => x[0] === 'close')).toBe(true);

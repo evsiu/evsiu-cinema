@@ -1,0 +1,55 @@
+/* The TV player bar IS the browser (desktop) player bar, scaled up for 10-foot viewing. Imported last among the player styles.
+   Nothing here changes the structure: the same title row, scrub bar, elapsed / chapter / remaining row and button row as the
+   desktop bar (apple.css / app.css / responsive.css / round10.css), the same icon set, the same glass-lite frost on TV (no
+   backdrop blur on Fire TV), the same pill scrub head (player-glass.css) and the same tinted-glass focus capsule.
+   Only SIZES change here: bigger type (22 / 28 px floors at 1080p, 15 / 19 px at 720p from --tv-lab / --tv-dat), bigger hit
+   targets, the 54 px bottom safe edge. The 96 px side safe zone is --gutter (tv.css) + 2rem of the bar's own inset.
+   Type: the app's own faces (no new family), weights <= 500. Chromium 85: plain selectors only (no :is / :where / :has / gap-on-flex
+   beyond what app.css already relies on). The 1280 x 720 TV gets the same rules at the smaller floors (no fixed px here). */
+/* one scale for the whole bar: 1 at a 1080p TV, 0.8 at 720p (the root font is the same 16 px at both, so rem alone would make the 720p bar a third of the screen) */
+html.layout-tv { --tvs: 1; }
+@media (max-width: 1500px) { html.layout-tv { --tvs: 0.8; } }
+html.layout-tv .vp-bottom {
+  bottom: calc(3.4rem * var(--tvs, 1));
+  padding: calc(1.5rem * var(--tvs, 1)) calc(2.4rem * var(--tvs, 1)) calc(1.2rem * var(--tvs, 1));
+  border-radius: 34px;
+}
+html.layout-tv .vp-ttl { gap: calc(1.2rem * var(--tvs, 1)); margin-bottom: calc(0.9rem * var(--tvs, 1)); }
+html.layout-tv .vp-ttl-title { font-size: calc(1.9rem * var(--tvs, 1)); font-weight: 500; }
+html.layout-tv .vp-ttl-sub { font-size: max(var(--tv-lab, 22px), calc(1.2rem * var(--tvs, 1))); font-weight: 400; }
+html.layout-tv .vp-scrubber { padding: calc(1rem * var(--tvs, 1)) 0; border-radius: 12px; }
+html.layout-tv .vp-track { height: 8px; border-radius: 4px; }
+html.layout-tv .vp-fill { border-radius: 4px; }
+html.layout-tv .vp-times { margin: calc(0.3rem * var(--tvs, 1)) 0 calc(0.9rem * var(--tvs, 1)); }
+html.layout-tv .vp-times > span { font-weight: 400; }
+html.layout-tv .vp-buttons { gap: calc(0.7rem * var(--tvs, 1)); }
+html.layout-tv .vp-btn { width: calc(3.9rem * var(--tvs, 1)); height: calc(3.9rem * var(--tvs, 1)); }
+html.layout-tv .vp-btn svg { width: calc(2rem * var(--tvs, 1)); height: calc(2rem * var(--tvs, 1)); }
+html.layout-tv .vp-btn[data-testid='vp-playpause'] svg { width: calc(2.4rem * var(--tvs, 1)); height: calc(2.4rem * var(--tvs, 1)); }
+html.layout-tv .vp-btn.vp-lang { width: auto; height: calc(3.9rem * var(--tvs, 1)); }
+/* the more row: the same labelled pills as the desktop, labels at the TV floor (or the desktop size, whichever is larger) */
+html.layout-tv .vp-more-row { margin-top: calc(0.7rem * var(--tvs, 1)); gap: calc(0.5rem * var(--tvs, 1)) calc(0.4rem * var(--tvs, 1)); }
+html.layout-tv .vp-more-row .vp-btn { width: auto; min-width: calc(3.9rem * var(--tvs, 1)); padding: 0 calc(1rem * var(--tvs, 1)); gap: calc(0.6rem * var(--tvs, 1)); }
+html.layout-tv .vp-more-row .vp-btn::after { font-size: max(var(--tv-lab, 22px), calc(1rem * var(--tvs, 1))); letter-spacing: 0.01em; }
+/* the scrub head and its time bubble: the same glass pill, one step larger */
+html.layout-tv .vp .vp-head { width: calc(12px * var(--tvs, 1)); height: calc(44px * var(--tvs, 1)); border-radius: 6px; }
+html.layout-tv .vp .vp-trick { bottom: calc(2.4rem * var(--tvs, 1)); }
+/* the tab strip (Info / InSight / Episodes / Subtitles / Audio) and its panel, same pill, bigger tabs, inside the top safe edge */
+html.layout-tv .vp-strip { top: calc(3.4rem * var(--tvs, 1)); padding: calc(0.5rem * var(--tvs, 1)); }
+html.layout-tv .vp-strip-tab { height: calc(3.6rem * var(--tvs, 1)); padding: 0 calc(1.8rem * var(--tvs, 1)); font-size: max(var(--tv-lab, 22px), calc(1.2rem * var(--tvs, 1))); font-weight: 400; }
+html.layout-tv .vp.strip-open .vp-panel { top: calc(8.6rem * var(--tvs, 1)); }
+/* the back chip (a pointer / touch target; the remote's Back key leaves the player) sits inside the safe corner */
+html.layout-tv .vp-top { padding-top: calc(3.4rem * var(--tvs, 1)); padding-left: var(--gutter); }
+html.layout-tv .vp-back { width: calc(3.6rem * var(--tvs, 1)); height: calc(3.6rem * var(--tvs, 1)); }
+/* Live: the desktop live bar, scaled (its small text sits at the floor) */
+html.layout-tv .vp.is-live .vp-bottom { padding: calc(1.4rem * var(--tvs, 1)) calc(2.4rem * var(--tvs, 1)) calc(1.1rem * var(--tvs, 1)); bottom: calc(3.4rem * var(--tvs, 1)); border-radius: 30px; }
+html.layout-tv .vp-bottom .live-bar.live-inline { padding: 0 0 calc(0.9rem * var(--tvs, 1)); margin: 0 0 calc(0.7rem * var(--tvs, 1)); column-gap: calc(2rem * var(--tvs, 1)); }
+html.layout-tv .live-inline .live-chan { padding-right: calc(2rem * var(--tvs, 1)); }
+html.layout-tv .live-inline .live-num { font-size: max(var(--tv-lab, 22px), calc(1.3rem * var(--tvs, 1))); }
+html.layout-tv .live-inline .live-pill { font-size: var(--tv-lab, 22px); }
+html.layout-tv .live-inline .live-name { font-size: calc(2rem * var(--tvs, 1)); font-weight: 500; max-width: calc(20rem * var(--tvs, 1)); }
+html.layout-tv .live-inline .live-title { font-size: max(var(--tv-lab, 22px), calc(1.5rem * var(--tvs, 1))); font-weight: 500; }
+html.layout-tv .live-inline .live-time,
+html.layout-tv .live-inline .live-next { font-size: max(var(--tv-lab, 22px), calc(1.1rem * var(--tvs, 1))); font-weight: 400; }
+html.layout-tv .live-inline .live-actions .vp-btn { width: calc(3.4rem * var(--tvs, 1)); height: calc(3.4rem * var(--tvs, 1)); }
+html.layout-tv .vp.is-live .vp-bottom .vp-btn { min-height: 0; }
