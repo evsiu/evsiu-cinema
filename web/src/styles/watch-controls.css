@@ -1,0 +1,67 @@
+/* Sports Watch stage: one thin glass control bar over the picture + an always-visible sound badge.
+   Same language as the Live player's bar (glass, thin type, lit capsule on focus). Roboto 400/500 only; no white borders (the lit edge is an inset shadow);
+   TV text sizes come from the --tv-lab / --tv-dat floors (22/28 px at 1080p, 15/19 at 720p). Chromium 85 safe: no :is / :where / :has / aspect-ratio. */
+.s4-stage-pic { --wc-pad: 14px; }
+.wc-badge {
+  position: absolute; top: var(--wc-pad); right: var(--wc-pad); z-index: 5;
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px 0 12px;
+  border: 0; border-radius: 999px; color: #fff; font: 400 14px/1 'Roboto', system-ui, sans-serif; letter-spacing: .02em;
+  background: rgba(14, 16, 22, .62); box-shadow: 0 4px 14px rgba(0, 0, 0, .35);
+  -webkit-backdrop-filter: blur(10px) saturate(160%); backdrop-filter: blur(10px) saturate(160%); cursor: pointer;
+}
+.wc-badge.wc-tap { background: rgba(255, 255, 255, .92); color: #10131a; font-weight: 500; animation: wc-pulse 1.6s ease-in-out infinite; }
+.wc-badge.wc-silent { background: rgba(120, 30, 30, .78); font-weight: 500; }
+@keyframes wc-pulse { 50% { transform: scale(1.04); } }
+.wc-alert {
+  position: absolute; left: 50%; top: 50%; z-index: 6; transform: translate(-50%, -50%); display: grid; gap: 10px; justify-items: center; text-align: center;
+  padding: 16px 22px; border-radius: 18px; background: rgba(10, 12, 18, .8); color: #fff; font: 400 16px/1.3 'Roboto', system-ui, sans-serif;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .5);
+}
+.wc-alert b { font-weight: 500; }
+.wc-alert-row { display: flex; gap: 10px; }
+
+.wc-bar {
+  position: absolute; left: var(--wc-pad); right: var(--wc-pad); bottom: var(--wc-pad); z-index: 5;
+  display: grid; gap: 6px; padding: 8px 12px 8px; border-radius: 22px; color: #fff;
+  background: rgba(14, 16, 22, .6); box-shadow: 0 8px 26px rgba(0, 0, 0, .4);
+  -webkit-backdrop-filter: blur(14px) saturate(170%); backdrop-filter: blur(14px) saturate(170%);
+  opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity .18s ease, transform .18s ease;
+  font: 400 14px/1 'Roboto', system-ui, sans-serif;
+}
+.s4-stage-pic:hover .wc-bar, .s4-stage-pic:focus-within .wc-bar, .wc-bar.wake, .wc-bar:focus-within { opacity: 1; transform: none; pointer-events: auto; }
+.wc-scrubrow { display: flex; align-items: center; gap: 12px; }
+.wc-scrub { flex: 1 1 auto; min-width: 0; height: 28px; display: flex; align-items: center; border-radius: 14px; outline: 0; }
+.wc-track { position: relative; display: block; width: 100%; height: 4px; border-radius: 4px; background: rgba(255, 255, 255, .26); cursor: pointer; }
+.wc-fill { position: absolute; inset: 0; border-radius: 4px; background: rgba(255, 255, 255, .92); transform-origin: left center; }
+.wc-knob { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .5); transition: transform .12s; }
+.wc-scrub.is-focused .wc-track { height: 6px; }
+.wc-scrub.is-focused .wc-knob { transform: scale(1.5); }
+.wc-live { flex: none; min-width: 3.4em; text-align: right; font-weight: 500; letter-spacing: .06em; color: rgba(255, 255, 255, .8); }
+.wc-live.at { color: #ff5d5d; }
+.wc-ctl { display: flex; align-items: center; gap: 8px; }
+.wc-spacer { flex: 1 1 auto; }
+.wc-ctl .btn-circle, .wc-ctl .wc-btn { min-width: 44px; min-height: 44px; }
+.wc-ctl .wc-audio { display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; border-radius: 999px; font-weight: 400; max-width: 11em; }
+.wc-ctl .wc-audio span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wc-vol { display: inline-flex; align-items: center; }
+
+/* phones: the bar is tighter; touch has no hover, so a tap on the picture raises it (wake) and the badge always shows the state */
+@media (max-width: 760px) {
+  .s4-stage-pic { --wc-pad: 8px; }
+  .wc-bar { padding: 6px 8px; gap: 2px; border-radius: 18px; }
+  .wc-badge { min-height: 44px; }
+}
+
+/* TV: label text is the --tv-lab floor, figures the --tv-dat floor; larger hit areas */
+html.layout-tv .wc-badge, html.layout-tv .wc-alert, html.layout-tv .wc-bar, html.layout-tv .wc-ctl .wc-audio { font-size: var(--tv-lab, 22px); }
+html.layout-tv .wc-badge[data-state="on"] span { font-size: var(--tv-dat, 28px); }
+html.layout-tv .wc-live { font-size: var(--tv-lab, 22px); }
+html.layout-tv .wc-bar { padding: 10px 16px; gap: 8px; }
+html.layout-tv .wc-ctl .btn-circle, html.layout-tv .wc-ctl .wc-btn { min-width: 56px; min-height: 56px; }
+html.layout-tv .wc-badge { min-height: 52px; }
+html.layout-tv .wc-track { height: 6px; }
+html.layout-tv .wc-bar { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(14, 16, 22, .82); }
+html.layout-tv .wc-badge { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(14, 16, 22, .82); }
+html.layout-tv .wc-badge.wc-tap { background: rgba(255, 255, 255, .94); }
+html.layout-tv .wc-badge.wc-silent { background: rgba(120, 30, 30, .9); }
+@media (prefers-reduced-motion: reduce) { .wc-bar { transition: none; } .wc-badge.wc-tap { animation: none; } }
