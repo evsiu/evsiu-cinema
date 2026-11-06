@@ -1,0 +1,65 @@
+/* People and logos on the sports pages. Plain dark glass, thin type (weights <= 500), no white borders: tinted edges only. Chromium 85 safe. */
+.pe-lt { flex: none; display: inline-grid; place-items: center; width: var(--pe-s, 56px); height: var(--pe-s, 56px); box-sizing: border-box; padding: calc(var(--pe-s, 56px) * .14); border-radius: calc(var(--pe-s, 56px) * .26); background: rgba(18, 20, 28, .72); border: 1px solid rgba(var(--ar, 120, 130, 150), .28); }
+.pe-lt img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.pe-lt b { font: 500 calc(var(--pe-s, 56px) * .34)/1 var(--font-display, 'Jost', system-ui, sans-serif); letter-spacing: .02em; color: rgba(255, 255, 255, .92); }
+
+.pe-ini { flex: none; display: inline-grid; place-items: center; border-radius: 50%; background: linear-gradient(160deg, rgba(var(--ar, 90, 100, 120), .8), rgba(var(--ar, 90, 100, 120), .35)); border: 1px solid rgba(var(--ar, 90, 100, 120), .5); color: rgba(255, 255, 255, .94); }
+.pe-ini b { font: 500 1em/1 var(--font-display, 'Jost', system-ui, sans-serif); letter-spacing: .02em; }
+
+/* hero: abbreviation watermarks */
+.pe-wm { position: absolute; top: 50%; transform: translateY(-50%); font: 500 clamp(8rem, 15vw, 18rem)/1 var(--font-display, 'Jost', system-ui, sans-serif); letter-spacing: -.02em; color: rgba(255, 255, 255, .05); pointer-events: none; user-select: none; z-index: 0; white-space: nowrap; }
+.pe-wm.l { left: 1.5%; } .pe-wm.r { right: 1.5%; }
+
+/* featured players under each team */
+.pe-faces { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; margin-top: 1.2rem; align-items: end; }
+.pe-fig { display: flex; align-items: flex-end; gap: 1.2rem; min-width: 0; max-width: 100%; color: inherit; }
+.pe-fig.r { flex-direction: row-reverse; text-align: right; justify-self: end; }
+.pe-fig.l { justify-self: start; }
+.pe-fig-pic { flex: none; display: inline-flex; align-items: flex-end; justify-content: center; }
+.pe-fig-pic img { height: 100%; width: auto; max-width: 100%; object-fit: contain; filter: drop-shadow(0 12px 18px rgba(0, 0, 0, .5)); }
+.pe-fig-cap { display: flex; flex-direction: column; gap: .25rem; min-width: 0; padding-bottom: .4rem; }
+.pe-fig-cap b { font: 500 1.9rem/1.1 var(--font-display, 'Jost', system-ui, sans-serif); overflow-wrap: anywhere; }
+.pe-fig-cap small { font: 400 1.5rem/1.2 var(--font-body, system-ui, sans-serif); color: rgba(255, 255, 255, .72); overflow-wrap: anywhere; }
+html.layout-tv .pe-fig-cap b { font-size: max(1.9rem, var(--tv-dat, 28px)); }
+html.layout-tv .pe-fig-cap small { font-size: max(1.5rem, var(--tv-lab, 22px)); }
+.pe-fig:focus-visible, .pe-fig.focused { outline: none; box-shadow: 0 0 0 3px rgba(var(--ar, 120, 130, 150), .65); border-radius: 14px; }
+
+.pe-pog { margin: 0 0 1.4rem; padding: 1.2rem 1.6rem; border-radius: 20px; background: rgba(18, 20, 28, .62); border: 1px solid rgba(255, 255, 255, .06); }
+.pe-pog-h { margin: 0 0 .6rem; font: 500 1.5rem/1.2 var(--font-display, 'Jost', system-ui, sans-serif); letter-spacing: .06em; text-transform: uppercase; color: rgba(255, 255, 255, .7); }
+html.layout-tv .pe-pog-h { font-size: var(--tv-lab, 22px); }
+
+/* team hero: the featured player stands where the silhouette stood */
+.pe-team-face { position: absolute; z-index: 1; right: 32rem; bottom: -3.2rem; width: 20rem; height: 29rem; pointer-events: none; display: block; }
+.pe-team-face img { position: absolute; left: 0; bottom: 0; width: 100%; height: 100%; object-fit: contain; object-position: bottom center; filter: drop-shadow(0 18px 24px rgba(0, 0, 0, .55)); }
+@media (max-width: 760px) { .pe-team-face { display: none; } }
+
+/* field sports strip */
+.pe-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem; margin: 1rem 0; }
+.pe-strip-i { position: relative; display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.pe-strip-i .pe-fig { flex-direction: column; align-items: center; text-align: center; justify-self: center; }
+.pe-strip-pos { position: absolute; left: .4rem; top: .2rem; font: 500 2.4rem/1 var(--font-display, 'Jost', system-ui, sans-serif); color: rgba(255, 255, 255, .5); z-index: 1; }
+
+@media (max-width: 760px) {
+  .pe-faces { gap: .5rem; margin-top: .8rem; }
+  .pe-fig, .pe-fig.r { gap: .4rem; flex-direction: column; align-items: center; text-align: center; justify-self: center; }
+  .pe-fig-cap b { font-size: 1.5rem; } .pe-fig-cap small { font-size: 1.15rem; }
+  .pe-wm { font-size: 9rem; }
+  .pe-fig-pic img { max-height: 11rem; }
+}
+
+/* "your team" tile on the Home tab: the crest in the space the silhouette used to take */
+body .sx2 .b3-team .pe-mine-logo { position: absolute; left: .9rem; top: 50%; transform: translateY(-50%); z-index: 1; pointer-events: none; display: inline-flex; }
+body .sx2 .b3-team .pe-mine-logo .tb { display: block; }
+
+/* league tile on a league page and in the league list: the logo on plain dark glass (replaces the letters on a gradient) */
+html body .sx2 .lm-tile.pe-lt { min-width: 0; padding: 14px; border-radius: 22px; background: rgba(18, 20, 28, .72); border: 1px solid rgba(255, 255, 255, .0); box-shadow: 0 14px 30px rgba(0, 0, 0, .45); }
+html body .sx2 .ld-row .ld-short.ld-logo { height: auto; min-width: 0; padding: 0; border: 0; border-radius: 0; background: none; display: inline-flex; }
+html.layout-tv body .sx2 .ld-row .ld-short.ld-logo { height: auto; }
+
+/* hub hero ghost mark and the small league heads: logo instead of letters */
+.s4-hero-mark.pe-ghost { opacity: .08; line-height: 0; }
+.pe-ghost-logo { background: none !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; }
+.sx-t-head > b.pe-head { display: inline-flex; align-items: center; gap: .5rem; opacity: 1; }
+
+/* leaders: up to five across on wide screens (the phone keeps one column) */
+@media (min-width: 761px) { html body .ev-pod { grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); } }

@@ -13,6 +13,7 @@ import { channelsForLeague, hasTable, leagueById, rankingKind, leagueTheme, team
 import type { LiveChannel, RecordingsData } from '../../../shared/types';
 import { DEFAULT_SPORTS_VIEW } from '../../../shared/types';
 import { leagueMark, margin } from '../../../shared/sports-live';
+import { LeagueLogo } from '../components/sportsArt';
 import { buildBracket, capSections, sectionGames } from '../../../shared/sports-ui';
 import { addDays, Detail, GameCard, StandingsView, ymd } from './sportsHub';
 import { ChannelChips, DayStrip, FeaturedGame, LeaderBoardPanel, MiniTable, NewsBlock } from './leagueParts';
@@ -191,7 +192,7 @@ function LeagueBody({ league }: { league: League }) {
             <Icon name="back" size={16} /> All sports
           </Focusable>
           <div className="lm-id">
-            <span className="lm-tile" aria-hidden="true">{leagueMark(league.short)}</span>
+            <LeagueLogo league={league.id} size={96} className="lm-tile" />
             <div className="lm-title">
               <LeagueKicker group={league.group} tagline={theme.tagline} />
               <h1>{league.name}</h1>

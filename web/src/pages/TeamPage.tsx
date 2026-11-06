@@ -13,7 +13,7 @@ import { Icon } from '../components/Icon';
 import { LiveRail } from '../components/SportsTimeline';
 import { ErrorNote, Spinner } from '../components/ui';
 import { CountUp, Face, heroColors, heroVars, isCutout, num } from '../components/athlete';
-import { Cut, sideCode } from '../components/studioCards';
+import { TeamFace } from '../components/sportsArt';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { LEAGUE_TEAMS, leagueById, rankFraction, rankNumber, streakOf, teamKey, type RosterPlayer, type SportGame, type SportSide } from '../../../shared/sports';
 import { Badge } from './sportsHub';
@@ -139,7 +139,7 @@ export function TeamPage() {
       <span className="tm-teams">
         {g.sides?.map((s, k) => (
           <span key={k} className={`tm-t${s === mine(g) ? ' me' : ''}`}>
-            <Badge s={s} size={28} />
+            <Badge s={s} size={28} league={lid} />
             {s.short}
             {g.state !== 'pre' && <b>{hide ? '·' : s.score}</b>}
           </span>
@@ -170,13 +170,13 @@ export function TeamPage() {
       <header className="tm-hero" style={heroVars(data.color, data.alt)}>
         <div className="pp-wash" aria-hidden="true" />
         {imgUrl(data.logo) && <img className="tm-ghost" src={imgUrl(data.logo)} alt="" aria-hidden="true" decoding="async" />}
-        <Cut color={data.color} text={sideCode({ short: data.short, name: data.name })} className="tm-cut" />
+        <TeamFace roster={data.roster} sport={league.sport} color={data.color} league={lid} />
         <Focusable className="chip sm gp-back" focusKey="TEAM-back" onEnter={() => nav(-1)} testId="team-back">
           <Icon name="back" size={16} /> {league.short}
         </Focusable>
         <div className="tm-main">
           <div className="tm-id">
-            <Badge s={{ name: data.name, short: data.short, logo: data.logo, color: data.color }} size={132} />
+            <Badge s={{ name: data.name, short: data.short, logo: data.logo, color: data.color, teamId: id }} size={132} league={lid} />
             <div className="tm-who">
               <p className="pp-kicker">{[league.short, data.location].filter(Boolean).join(' · ')}</p>
               <h1 data-testid="team-name">{data.name}</h1>
@@ -197,7 +197,7 @@ export function TeamPage() {
             <Focusable as="div" className={`tm-nextcard${upNext.state === 'in' ? ' live' : ''}`} onEnter={() => open(upNext)} testId="tm-next" label="Open the next game">
               <small>{upNext.state === 'in' ? 'Live now' : 'Next game'}</small>
               <span className="tm-nx-teams">
-                {upNext.sides.map((s, k) => <Badge key={k} s={s} size={54} />)}
+                {upNext.sides.map((s, k) => <Badge key={k} s={s} size={54} league={lid} />)}
               </span>
               <b>{isHome(upNext) ? 'vs' : '@'} {upNext.sides.find((s) => s !== mine(upNext))?.name ?? upNext.name}</b>
               <span className="tm-nx-when">{upNext.state === 'in' ? (hide ? 'In progress' : upNext.detail) : `${new Date(upNext.start).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} · ${new Date(upNext.start).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`}</span>

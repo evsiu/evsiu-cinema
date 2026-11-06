@@ -1,5 +1,6 @@
 // MockSource: the whole product running in the browser with no server.
 // Simulates latency, the request → index → NzbDav mount → library pipeline, playback reporting and persistence.
+import { artMode } from '../../components/artMode';
 import { gateMarket } from '../../../../shared/odds';
 import reelMp4 from '../../assets/media/reel.mp4?url';
 import reelWebm from '../../assets/media/reel.webm?url';
@@ -158,6 +159,8 @@ const SYNTH_HASHES = ['LEHV6nWB2yk8pyo0adR*.7kCMdnj', 'L6PZfSi_.AyE_3t7t7R**0o#D
 
 export class MockSource implements CinemaSource {
   readonly mode = 'mock' as const;
+  /** the sports art switches to synthetic logos / portraits (components/artMode.ts): nothing may leave the machine in the demo */
+  readonly artOn = (artMode.mock = true);
   private catalog = buildCatalog();
   private people: Person[] = buildPeople(this.catalog);
   private profile: Profile | null = null;

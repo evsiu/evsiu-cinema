@@ -3,6 +3,7 @@
 import { fromMoneylines } from '../../../../shared/odds';
 import { mockBasketBox, mockFootballBox, mockScoringPlays, mockTeamInjuries, mockTeamStatGroups, mockTrack } from './sportsB4';
 import { mockQuiet } from './quiet';
+import { mockCutout } from '../../components/sportsArtMock';
 import { teamKey as keyOf, leagueById, rankingColumns, rankingKind, type RankingKind, type League, leaderDefs, type PlayerPage, type RosterPlayer, standingColumns, type LeagueLeaders, type FieldEntry, type GameState, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type TeamPage } from '../../../../shared/sports';
 
 export const hash = (s: string) => {
@@ -90,7 +91,7 @@ export function mockScoreboard(leagueId: string, date: string | undefined, now =
     const st = d < today ? 'post' : d > today ? 'pre' : quiet ? 'pre' : 'in';
     const names = DRIVERS.map((n, i) => ({ n, f: FLAGS[(i * 5 + hash(l.id)) % FLAGS.length]! }));
     const order = names.sort(() => r() - 0.5);
-    const field: FieldEntry[] = order.map((o, i) => ({ pos: i + 1, name: o.n, flag: flagUrl(o.f), headshot: '/silhouette.png', value: st === 'pre' ? undefined : l.sport === 'golf' ? (i - 12 < 0 ? String(i - 12) : i === 12 ? 'E' : `+${i - 12}`) : i === 0 ? 'Leader' : `+${(i * 2.3 + r()).toFixed(1)}s` }));
+    const field: FieldEntry[] = order.map((o, i) => ({ pos: i + 1, name: o.n, flag: flagUrl(o.f), headshot: mockCutout(o.n), value: st === 'pre' ? undefined : l.sport === 'golf' ? (i - 12 < 0 ? String(i - 12) : i === 12 ? 'E' : `+${i - 12}`) : i === 0 ? 'Leader' : `+${(i * 2.3 + r()).toFixed(1)}s` }));
     games.push({ id: `${l.id}-${d}`, name: l.sport === 'golf' ? 'Harbor Classic · Round 3' : l.sport === 'racing' ? 'Grand Prix of the Prairie' : 'Championship', start: new Date(base).toISOString(), state: st, detail: st === 'in' ? (l.sport === 'golf' ? 'Round 3' : 'Lap 41/57') : st === 'post' ? 'Final' : 'Sun 2:00 PM', venue: 'Prairie Motorsport Park', broadcast: 'Apple TV', field: st === 'pre' ? order.map((o, i) => ({ pos: i + 1, name: o.n, flag: flagUrl(o.f) })) : field });
   } else {
     const names = [...DRIVERS];
@@ -99,7 +100,7 @@ export function mockScoreboard(leagueId: string, date: string | undefined, now =
       const b = names.splice(Math.floor(r() * names.length), 1)[0]!;
       const st: GameState = d < today ? 'post' : d > today ? 'pre' : i < 2 ? 'post' : i === 2 && !quiet ? 'in' : 'pre';
       const w = r() > 0.5;
-      const mk = (n: string, win: boolean): SportSide => ({ name: n, short: n, flag: flagUrl(FLAGS[hash(n) % FLAGS.length]!), headshot: '/silhouette.png', winner: st === 'post' ? win : undefined, record: l.sport === 'mma' ? `${10 + (hash(n) % 14)}-${hash(n) % 4}-0` : undefined, sets: l.sport === 'tennis' && st !== 'pre' ? ['6', '4', st === 'post' ? '7' : '2'] : undefined });
+      const mk = (n: string, win: boolean): SportSide => ({ name: n, short: n, flag: flagUrl(FLAGS[hash(n) % FLAGS.length]!), headshot: mockCutout(n), winner: st === 'post' ? win : undefined, record: l.sport === 'mma' ? `${10 + (hash(n) % 14)}-${hash(n) % 4}-0` : undefined, sets: l.sport === 'tennis' && st !== 'pre' ? ['6', '4', st === 'post' ? '7' : '2'] : undefined });
       return { id: `${l.id}-${d}-b${i}`, name: l.sport === 'mma' ? (i === 5 ? 'Main event' : i === 4 ? 'Co-main' : 'Prelim') : "Men's Singles", start: new Date(base + i * 3600_000).toISOString(), state: st, detail: st === 'post' ? (l.sport === 'mma' ? 'KO/TKO · R2' : 'Final') : st === 'in' ? 'Live now' : new Date(base + i * 3600_000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), sides: [mk(a, w), mk(b, !w)] };
     });
     const ordered = l.sport === 'mma' ? [...bouts].reverse() : bouts;
@@ -227,7 +228,7 @@ export function mockGameDetail(leagueId: string, id: string, now = Date.now()): 
     : l.sport === 'football' ? [stat('Total yards', 340), stat('Passing yards', 230), stat('Rushing yards', 110), stat('1st downs', 20), stat('Turnovers', 1), stat('Time of possession', 30)]
     : l.sport === 'hockey' ? [stat('Shots on goal', 30), stat('Power play %', 20, true), stat('Hits', 22), stat('Faceoff %', 50, true), stat('Takeaways', 6)]
     : [stat('Hits', 8), stat('Runs', 5), stat('Errors', 1), stat('Strikeouts', 8), stat('Walks', 3)];
-  const perf = (i: number, line: string): LeaderPair['away'] => ({ athleteId: mockPlayerId(NAMES[(i * 3 + hash(id)) % NAMES.length]!), name: NAMES[(i * 3 + hash(id)) % NAMES.length]!, pos: ['G', 'F', 'QB', 'WR', 'C', 'P'][i % 6], line });
+  const perf = (i: number, line: string): LeaderPair['away'] => ({ athleteId: mockPlayerId(NAMES[(i * 3 + hash(id)) % NAMES.length]!), name: NAMES[(i * 3 + hash(id)) % NAMES.length]!, pos: ['G', 'F', 'QB', 'WR', 'C', 'P'][i % 6], headshot: mockCutout(NAMES[(i * 3 + hash(id)) % NAMES.length]!), line });
   detail.leaders = (l.sport === 'basketball' ? ['Points', 'Rebounds', 'Assists'] : l.sport === 'football' ? ['Passing yards', 'Rushing yards', 'Receiving yards'] : l.sport === 'soccer' ? ['Goals', 'Shots', 'Saves'] : l.sport === 'hockey' ? ['Goals', 'Assists', 'Saves'] : ['Hits', 'Home runs', 'Strikeouts']).map((label, i) => ({ label, away: perf(i, `${10 + Math.floor(r() * 25)} ${label.toLowerCase()}`), home: perf(i + 5, `${10 + Math.floor(r() * 25)} ${label.toLowerCase()}`) }));
   if (game.state !== 'pre') {
     detail.boxscore = l.sport === 'basketball' ? sides.map((s, k) => ({ team: s, groups: [mockBasketBox(s.short, total[k]!, r)] }))
@@ -337,7 +338,7 @@ export function mockTeamPage(leagueId: string, id: string, now = Date.now()): Te
     const sides: [SportSide, SportSide] = home ? [oppSide, mineSide] : [mineSide, oppSide];
     games.push({ id: String(900000 + hash(`${me[1]}${i}`) % 90000), name: `${sides[0].name} at ${sides[1].name}`, start: new Date(start).toISOString(), state, detail: state === 'post' ? 'Final' : new Date(start).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }), sides });
   }
-  const roster: RosterPlayer[] = Array.from({ length: 12 }, (_, i) => ({ id: mockPlayerId(NAMES[i % NAMES.length]!), name: NAMES[i % NAMES.length]!.replace(/^(\w)\./, (_m, c: string) => `${c}.`), jersey: String(3 + i * 4), pos: (POS[l.sport]?.abbr ?? ['G', 'F', 'C'])[i % 3], ...(i % 5 === 4 ? {} : { headshot: '/silhouette.png' }), ...(i === 6 ? { status: 'Day-To-Day' } : {}), age: 20 + ((i * 3) % 14), height: `6' ${(i * 5) % 11}"`, weight: `${190 + i * 6} lbs` }));
+  const roster: RosterPlayer[] = Array.from({ length: 12 }, (_, i) => ({ id: mockPlayerId(NAMES[i % NAMES.length]!), name: NAMES[i % NAMES.length]!.replace(/^(\w)\./, (_m, c: string) => `${c}.`), jersey: String(3 + i * 4), pos: (POS[l.sport]?.abbr ?? ['G', 'F', 'C'])[i % 3], ...(i % 5 === 4 ? {} : { headshot: mockCutout(NAMES[i % NAMES.length]!, l.id === 'nfl' ? undefined : undefined) }), ...(i === 6 ? { status: 'Day-To-Day' } : {}), age: 20 + ((i * 3) % 14), height: `6' ${(i * 5) % 11}"`, weight: `${190 + i * 6} lbs` }));
   const TS: Record<string, string[][]> = {
     baseball: [['Runs', '4.8', '6th'], ['Home runs', '1.3', '9th'], ['Batting avg', '.254', '11th'], ['ERA', '3.92', '7th'], ['Strikeouts', '8.9', '4th'], ['OPS', '.741', '8th']],
     hockey: [['Goals', '3.1', '8th'], ['Goals against', '2.8', '5th'], ['Power play %', '22.4', '10th'], ['Penalty kill %', '81.3', '12th'], ['Shots', '31.2', '6th'], ['Save %', '.912', '9th']],
@@ -393,7 +394,7 @@ export function mockPlayerPage(leagueId: string, id: string, now = Date.now()): 
     return { id: String(800000 + i + (hash(id) % 1000)), date: new Date(now - (i + 1) * 2 * 86400_000).toISOString(), opp: opp[1], home: r() > 0.5, result: win ? 'W' : 'L', score: win ? '118-104' : '99-107', values: sp ? sp.gl.map((_c, k) => String(Math.floor(r() * (k === sp.chart ? 4 : 3)))) : [String(Math.floor(24 + r() * 14)), `${Math.floor(r() * 12)}-${Math.floor(12 + r() * 10)}`, '45.0', '33.3', '80.0', String(Math.floor(r() * 12)), String(Math.floor(r() * 10)), String(Math.floor(r() * 4)), String(pts)], n: sp ? Math.floor(r() * 4) : pts };
   });
   return {
-    league: l.id, id, name, headshot: '/silhouette.png', jersey: `#${3 + (hash(id) % 40)}`, pos: (POS[l.sport]?.names ?? ['Guard', 'Forward', 'Center'])[hash(id) % 3], posAbbr: (POS[l.sport]?.abbr ?? ['G', 'F', 'C'])[hash(id) % 3],
+    league: l.id, id, name, headshot: mockCutout(name), jersey: `#${3 + (hash(id) % 40)}`, pos: (POS[l.sport]?.names ?? ['Guard', 'Forward', 'Center'])[hash(id) % 3], posAbbr: (POS[l.sport]?.abbr ?? ['G', 'F', 'C'])[hash(id) % 3],
     team: { id: team[1], name: team[0], short: team[1], color: team[2] }, active: true,
     bio: [{ label: 'Height', value: `6' ${hash(id) % 11}"` }, { label: 'Weight', value: `${190 + (hash(id) % 50)} lbs` }, { label: 'Age', value: String(21 + (hash(id) % 12)) }, { label: 'Born', value: 'Lisbon, Portugal' }, { label: 'Experience', value: `${1 + (hash(id) % 10)}th Season` }, { label: 'Draft', value: '2019: Rd 1, Pk 7' }],
     headline: sp ? sp.head.map(([label, k], i) => ({ label: label!, value: season[Number(k)]!, rank: ['4th', '21st', '12th', '30th'][i]!, n: Number(season[Number(k)]) })) : [{ label: 'PPG', value: season[8]!, rank: '4th', n: Number(season[8]) }, { label: 'RPG', value: season[5]!, rank: '21st', n: Number(season[5]) }, { label: 'APG', value: season[6]!, rank: '12th', n: Number(season[6]) }, { label: 'FG%', value: season[2]!, rank: '30th', n: Number(season[2]) }],

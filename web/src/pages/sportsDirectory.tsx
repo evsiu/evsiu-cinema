@@ -6,6 +6,7 @@ import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { LEAGUES, type League, type SportGroup } from '../../../shared/sports';
 import { leagueMark } from '../../../shared/sports-live';
+import { LeagueLogo } from '../components/sportsArt';
 import type { AroundGame } from '../../../shared/sports-live';
 import { liveByLeague } from './sportsLive';
 import '../styles/league.css';
@@ -50,7 +51,7 @@ export function LeagueDirectory({ around }: { around: AroundGame[] | undefined }
     const nx = next[l.id];
     return (
       <Focusable key={pre + l.id} as="div" focusKey={`LD-${n++}`} className={`ld-row${live[l.id] ? ' is-live' : ''}`} extraProps={{ 'data-mark': leagueMark(l.short) }} onEnter={() => nav(path)} testId={`${pre || 'league-'}${l.id}`} label={l.name}>
-        <b className="ld-short">{ledgerMark(l.short)}</b>
+        <span className="ld-short ld-logo" aria-label={ledgerMark(l.short)}><LeagueLogo league={l.id} short={l.short} size={48} /></span>
         <span className="ld-name">{l.name}{favLeagues.has(l.id) && <i className="ld-fav">Following</i>}</span>
         <span className="ld-livecol">{live[l.id] ? <i className="ld-live"><i className="sg-dot" />{live[l.id]} LIVE</i> : null}</span>
         <span className="ld-next">{nx ? <><small>{nx.when}</small> <em>{nx.text}</em></> : <small className="ld-none">{l.id === 'olympics' ? 'Summer and Winter Games' : l.id === 'cricket' ? 'Results, once a day' : 'Open league'}</small>}</span>
