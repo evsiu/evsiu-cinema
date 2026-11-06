@@ -55,6 +55,7 @@ import './styles/sports-studio-league.css';
 import './styles/sports-studio-pages.css';
 import './styles/sports-studio-events.css';
 import './styles/look-glass.css';
+import './styles/appletv.css';
 import './glass/boot'; // Liquid Glass: per-element lens + rim (Chromium), frost + rim elsewhere; inert on glass-lite
 
 startDiagnostics();

@@ -20,9 +20,9 @@ describe.skipIf(!built)('first-load budget (dist/web)', () => {
     expect(js).toBeGreaterThan(50 * 1024);
     expect(js).toBeLessThanOrEqual(250 * 1024);
   });
-  it('initial CSS is at most 60 KB gzip', () => {
+  it('initial CSS is at most 64 KB gzip', () => {
     const css = refs.filter((r) => r.endsWith('.css')).reduce((n, r) => n + gzipSync(readFileSync(join(dist, r)), { level: 9 }).length, 0);
-    expect(css).toBeLessThanOrEqual(60 * 1024);
+    expect(css).toBeLessThanOrEqual(64 * 1024); // appletv.css (+~4 KB gz) is intentional: the Apple TV Liquid Glass pass
   });
   it('the Player and hls chunks are not on the first-load path (idle prefetch loads them)', () => {
     expect(refs.some((r) => /Player-|hls-/.test(r))).toBe(false);

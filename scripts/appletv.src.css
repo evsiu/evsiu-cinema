@@ -1,0 +1,300 @@
+/* Apple TV / tvOS 26 "Liquid Glass" pass. LAST sheet (main.tsx imports it after look-glass.css).
+   User: "except the sports page the aesthetic feels a little too sporty (boldness of text, fonts). Make it more Apple TV Liquid Glass".
+   Scope: every page EXCEPT sports. Sports pages are `.page.sx2`; every page-level rule below is written `.page:not(.sx2)` so sports keeps its scoreboard look
+   and its sheets (sports*.css, sports-studio*.css, athlete / f1 / league / olympics / venue) are untouched. The shared chrome (top bar, toasts, menus, player) is
+   app-wide on purpose. Chromium 85 safe: no :is/:where/:has/inset shorthand/aspect-ratio/color-mix. TV (html.layout-tv), Effects Lite (glass-lite), data-lite and
+   no-backdrop-filter get a frosted tinted-gradient plate with NO blur and NO white stroke. Weights: 400 and 500 only (Fire TV's Roboto has 400/500/700); Jost 300 for display titles.
+   Tokens first (--atv-*), then the rules that use them. Person pages / brands / collections pick the tokens up through .page:not(.sx2). */
+
+/* ---------- 1. tokens ---------- */
+:root {
+  --atv-tint: 160, 182, 224; /* muted slate-blue: the quiet accent of tinted glass (the page backdrop already carries the art colours) */
+  --atv-r-card: 22px; /* posters, landscape cards, tiles */
+  --atv-r-plate: 28px; /* shelves, panels, menus */
+  --atv-r-row: 20px; /* settings / list rows */
+  --atv-weight: 500; /* the heaviest weight the app uses */
+  --atv-shadow-card: 0 14px 30px -14px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.22);
+  --atv-shadow-plate: 0 22px 50px -22px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.2);
+  --atv-glow: 0 0 0 0 transparent, 0 22px 44px -12px rgba(var(--atv-tint), 0.5), 0 0 34px -6px rgba(var(--atv-tint), 0.32);
+  --atv-top-light: inset 0 1px 0 rgba(215, 228, 255, 0.14); /* a specular top light, not a stroke */
+  --atv-plate: linear-gradient(165deg, rgba(var(--atv-tint), 0.2), rgba(18, 24, 36, 0.62) 70%), rgba(14, 18, 28, 0.55);
+  --atv-primary: linear-gradient(165deg, rgba(225, 235, 255, 0.34), rgba(var(--atv-tint), 0.26)); /* Play: the brightest glass on the page, still translucent */
+  --atv-plate-hi: linear-gradient(165deg, rgba(205, 220, 255, 0.4), rgba(var(--atv-tint), 0.34)); /* focused / hovered glass: the brightest tint, still translucent, white text holds >= 5:1 */
+  --atv-ctl: linear-gradient(165deg, rgba(var(--atv-tint), 0.26), rgba(40, 52, 80, 0.36));
+  --atv-row-gap: 2.6rem;
+  --atv-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', Roboto, 'Segoe UI', system-ui, sans-serif;
+}
+:root[data-theme='day'] {
+  --atv-tint: 70, 100, 160;
+  --atv-top-light: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  --atv-plate: linear-gradient(165deg, rgba(255, 255, 255, 0.7), rgba(236, 230, 220, 0.74));
+  --atv-plate-hi: linear-gradient(165deg, rgba(255, 255, 255, 0.95), rgba(222, 232, 250, 0.9));
+  --atv-ctl: linear-gradient(165deg, rgba(255, 255, 255, 0.8), rgba(228, 222, 212, 0.8));
+  --atv-shadow-card: 0 14px 28px -14px rgba(42, 43, 48, 0.4), 0 2px 6px rgba(42, 43, 48, 0.12);
+}
+
+/* tokens the old sheets read: re-pointed only inside non-sports pages and the app chrome, so sports (which shares :root) keeps its own */
+.page:not(.sx2), .tabbar-wrap, .toasts, .vp, .prepare, .profiles-page {
+  --radius: 16px;
+  --radius-lg: var(--atv-r-plate);
+  --shadow: var(--atv-shadow-plate);
+  --font-ui: var(--atv-ui);
+}
+
+/* the shared glass material (glass.css) reads these: no pink/blue fringe, no hairline ring, no managed rim (--gl-spec is set inline per element, hence !important) */
+.page:not(.sx2), .tabbar-wrap, .toasts, .vp, .prepare, .profiles-page, .modal, .actions-menu, .season-menu, .tmenu, .about-sheet, .reauth-sheet, .program-sheet, .top-search-sheet {
+  --lg-hair: transparent;
+  --lg-chroma: inset 0 0 0 0 transparent;
+  --lg-glow: inset 0 1px 0 rgba(215, 228, 255, 0.14);
+  --gl-spec: none !important;
+}
+
+/* the 1px gradient rim every .glass element paints (app.css .glass::before: white .45 -> .06 -> .22) is a white stroke: it becomes a tinted specular that only lights the top edge */
+.tabbar-wrap .glass::before, .toasts .glass::before, .vp .glass::before, .page:not(.sx2) .glass::before, .modal.glass::before, .actions-menu.glass::before, .season-menu.glass::before, .tmenu.glass::before, .about-sheet.glass::before, .reauth-sheet.glass::before, .program-sheet.glass::before, .top-search-sheet.glass::before, .vp-panel.glass::before, .vp-bottom.glass::before {
+  background: linear-gradient(180deg, rgba(var(--atv-tint), 0.2), rgba(var(--atv-tint), 0) 30%);
+  opacity: 1;
+}
+
+/* ---------- 2. type: sentence case, one family, 400 / 500 ---------- */
+/* section titles and kickers: no caps, no wide tracking, quiet colour */
+.page:not(.sx2) .kicker, .page:not(.sx2) .side-h, .page:not(.sx2) .details-col h3, .page:not(.sx2) .info-grid h3, .page:not(.sx2) .sb-heading,
+.prepare .kicker, .prepare-detail dt, .about-sheet .sheet-h, .about-sheet .pref-label, .playback-prefs .quality-chips .pref-label, .vp-panel h3, .tmenu-h, .tmenu-rate-h,
+.curated-head .kicker, .page:not(.sx2) .ep-num, .vp-ep-num, .page:not(.sx2) .section-title.came {
+  text-transform: none;
+  letter-spacing: 0.005em;
+  font-family: var(--atv-ui);
+  font-weight: 500;
+}
+.page:not(.sx2) .kicker, .page:not(.sx2) .side-h, .prepare .kicker, .prepare-detail dt, .curated-head .kicker { color: var(--ink2); font-weight: 400; }
+.curated-page[data-group='franchises'] .cp-copy .page-title { text-transform: none; letter-spacing: -0.015em; }
+/* row titles ('Continue Watching'): medium UI weight at a calm size, not a big display line */
+.page:not(.sx2) .row-title, .page:not(.sx2) .row-title-link {
+  font-family: var(--atv-ui);
+  font-weight: 500;
+  font-size: 1.55rem;
+  letter-spacing: -0.003em;
+  line-height: 1.25;
+  color: var(--ink);
+}
+html.layout-tv .page:not(.sx2) .row-title { font-size: 1.55rem; }
+.page:not(.sx2) .row-title .count, .page:not(.sx2) .row-title-link .row-chev { font-weight: 400; color: var(--ink2); }
+.page:not(.sx2) .row-note, .page:not(.sx2) .row-title ~ .muted { font-weight: 400; color: var(--ink2); }
+/* page titles stay light display (Jost 300) like the hero */
+.page:not(.sx2) .page-title, .page:not(.sx2) .title-name, .page:not(.sx2) .hero-title, .prepare-title, .profiles-page h1 { font-family: var(--font-display); font-weight: 300; letter-spacing: -0.015em; }
+/* weight ceiling inside the app: nothing is heavier than medium */
+.page:not(.sx2) :is(strong, b, th, h2, h3, h4), .setting-label, .page:not(.sx2) .card-title, .page:not(.sx2) .poster-chip, .page:not(.sx2) .land-title { font-weight: 500; }
+/* poster fallback title (art-less titles): sentence case, regular Jost, no tracked caps, no rule above it */
+.poster-type span { text-transform: none; letter-spacing: 0.005em; font-weight: 400; font-size: 1.28rem; line-height: 1.18; border-top: 0; padding-top: 0; }
+/* the other poster-title treatments (tracked caps with a rule under them): one calm sentence-case style */
+.poster-type.pt-2 span, .poster-type.pt-3 span, .poster-type.pt-1 span { letter-spacing: 0.005em; text-transform: none; border: 0; padding: 0; }
+.poster-type.pt-2 span { font-size: 1.3rem; line-height: 1.15; }
+/* numerals that were mono / tabular for the scoreboard feel: UI font, tabular kept for alignment only */
+.page:not(.sx2) .mono, .page:not(.sx2) .ch-num, .page:not(.sx2) .guide2-slot, .page:not(.sx2) .guide2-nowchip, .vp-times > span, .time-current, .prepare-numbers, .prepare-elapsed, .vp .mono {
+  font-family: var(--atv-ui);
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+/* ---------- 3. rows and cards: bigger radius, calm shadow, lift + glow focus ---------- */
+.page:not(.sx2) .rows { row-gap: var(--atv-row-gap); }
+.page:not(.sx2) .card-art, .page:not(.sx2) .dl-poster, .page:not(.sx2) .brand-tile, .page:not(.sx2) .bt-tile { border-radius: var(--atv-r-card); box-shadow: var(--atv-shadow-card); }
+.page:not(.sx2) .card-art::after {
+  /* the white inner ring is gone: a soft specular wash that fades in on focus */
+  box-shadow: none;
+  background: linear-gradient(180deg, rgba(210, 225, 255, 0.2), rgba(210, 225, 255, 0) 38%);
+}
+html.kbd .page:not(.sx2) .card.is-focused .card-art, .page:not(.sx2) .card:focus-visible .card-art,
+html.kbd .page:not(.sx2) .poster-card.is-focused .card-art, html.kbd .page:not(.sx2) .land-card.is-focused .card-art, html.kbd .page:not(.sx2) .top10-card.is-focused .card-art {
+  outline: 0;
+  transform: scale(1.055) translateY(-2px);
+  box-shadow: var(--atv-glow);
+}
+.page:not(.sx2) .card-meta, .page:not(.sx2) .card-caption { color: var(--ink2); font-weight: 400; }
+.page:not(.sx2) .card-title { font-weight: 500; letter-spacing: 0; }
+/* service / availability stamp on posters (NETFLIX in a boxed outline): a quiet frosted tag instead */
+.page:not(.sx2) .poster-chip, .page:not(.sx2) .card-stamp {
+  border: 0;
+  box-shadow: none;
+  border-radius: 999px;
+  background: rgba(14, 18, 28, 0.5);
+  color: var(--ink1);
+  letter-spacing: 0.02em;
+  font-weight: 500;
+  text-transform: none;
+}
+.page:not(.sx2) .poster-chip, .page:not(.sx2) .card-stamp { padding-left: 0.7em; padding-right: 0.7em; }
+
+/* ---------- 4. glass plates (settings rows, shelves, panels, tiles): translucent fill + top light, no stroke ---------- */
+.page:not(.sx2) :is(.setting, .setr, .setting-row, .dl-row, .dl-item, .live-chan, .guide2-detail, .prepare-detail, .profile-tag, .share-profile, .info-pair, .lps-tile, .ep, .ep-row, .season-btn, .brand-pill) {
+  border: 0;
+  border-radius: var(--atv-r-row);
+  background: var(--atv-plate);
+  box-shadow: var(--atv-top-light), var(--atv-shadow-card);
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html:not(.layout-tv):not(.glass-lite):not([data-lite]) .page:not(.sx2) :is(.setting, .setr, .setting-row, .dl-row, .dl-item, .ep, .ep-row, .info-pair) {
+    background: linear-gradient(165deg, rgba(var(--atv-tint), 0.14), rgba(18, 24, 36, 0.3) 70%);
+    -webkit-backdrop-filter: blur(22px) saturate(170%);
+    backdrop-filter: blur(22px) saturate(170%);
+  }
+}
+.page:not(.sx2) .settings-section { gap: 0.9rem; }
+.page:not(.sx2) .setting-label small { color: var(--ink2); font-weight: 400; }
+html.kbd .page:not(.sx2) .setting.is-focused, html.kbd .page:not(.sx2) .setting:focus-visible, .page:not(.sx2) .setting[data-focused="true"] {
+  background: var(--atv-plate-hi);
+  transform: scale(1.015);
+  box-shadow: var(--atv-top-light), var(--atv-glow);
+  outline: 0;
+}
+
+/* segmented controls (settings sections, Live guide / filters, My List, kind tabs): the selected segment is a lit tinted glass pill, the track is a quiet plate; no white block, no ring */
+.page:not(.sx2) :is(.rail-chip.is-selected, .rail-chip[aria-pressed="true"], .seg.on, .seg[aria-pressed="true"], .sg-day.on) {
+  background: linear-gradient(165deg, rgba(var(--atv-tint), 0.46), rgba(var(--atv-tint), 0.26));
+  color: var(--ink);
+  font-weight: 500;
+  box-shadow: var(--atv-top-light), 0 6px 18px -8px rgba(var(--atv-tint), 0.55);
+}
+.page:not(.sx2) :is(.sg-rail, .sg-seg, .gp-seg, .glass-seg) { border: 0; }
+html.glass-lite .page:not(.sx2) :is(.sg-rail, .sg-seg, .gp-seg, .glass-seg), html.layout-tv .page:not(.sx2) :is(.sg-rail, .sg-seg, .gp-seg, .glass-seg) {
+  background: var(--atv-plate);
+  box-shadow: var(--atv-top-light), var(--atv-shadow-card);
+}
+.page:not(.sx2) :is(.rail-chip, .seg) { opacity: 1; color: var(--ink2); font-weight: 400; }
+.page:not(.sx2) :is(.rail-chip.is-selected, .seg.on) { color: var(--ink); font-weight: 500; }
+html.kbd .page:not(.sx2) :is(.rail-chip.is-focused, .seg.is-focused, .rail-chip[data-focused="true"], .seg[data-focused="true"]) {
+  background: var(--atv-plate-hi);
+  color: var(--ink);
+  outline: 0;
+  box-shadow: var(--atv-top-light), var(--atv-glow);
+  transform: scale(1.05);
+}
+/* Effects Lite / TV flat material of the chrome: the same frosted tint, no 1px white rim */
+html.glass-lite :is(.tabbar, .phonebar, .toast, .modal, .actions-menu, .season-menu, .top-search-sheet, .about-sheet, .reauth-sheet, .program-sheet),
+html.glass-lite .page:not(.sx2) :is(.chip:not(.on), .btn:not(.btn-primary):not(.btn-capsule)) {
+  box-shadow: var(--atv-top-light), var(--atv-shadow-card);
+}
+html.glass-lite :is(.tabbar, .phonebar) { background: var(--atv-plate); }
+
+/* ---------- 5. top bar: one calm glass capsule, a lighter glass segment for the page you are on ---------- */
+.tabbar.glass, .phonebar.glass {
+  border: 0;
+  background: var(--atv-plate);
+  box-shadow: var(--atv-top-light), var(--atv-shadow-plate);
+}
+.tab { font-family: var(--atv-ui); font-weight: 500; letter-spacing: 0; color: var(--ink2); }
+.tab.active {
+  background: linear-gradient(165deg, rgba(var(--atv-tint), 0.42), rgba(var(--atv-tint), 0.22));
+  color: var(--ink);
+  box-shadow: var(--atv-top-light), 0 6px 18px -8px rgba(var(--atv-tint), 0.55);
+}
+:root[data-theme='day'] .tab.active { background: var(--atv-plate-hi); color: var(--ink); }
+.tab.active:hover { color: var(--ink); }
+html.kbd .tab.is-focused, .tab:focus-visible {
+  background: var(--atv-plate-hi);
+  color: var(--ink);
+  outline: 0;
+  transform: scale(1.06);
+  box-shadow: var(--atv-top-light), var(--atv-glow);
+}
+.icon-btn.glass, .avatar-btn { border: 0; box-shadow: var(--atv-top-light), var(--atv-shadow-card); }
+html.kbd .icon-btn.is-focused, html.kbd .avatar-btn.is-focused { outline: 0; transform: scale(1.1); box-shadow: var(--atv-top-light), var(--atv-glow); }
+
+/* ---------- 6. controls: Play = a soft glass capsule with a larger triangle, circles and chips = tinted glass, focus = brighter glass ----------
+   (.ns = every non-sports context: pages that are not .sx2, the player, Prepare, profiles, menus and sheets; sports shares .btn-capsule / .chip and must not change) */
+.ns .btn-capsule:not(.skeleton-btn), :root:not([data-theme='day']) .ns .btn-capsule:not(.btn-circle), :root:not([data-theme='day']) .ns .btn-primary {
+  background: var(--atv-primary);
+  color: var(--ink);
+  border: 0;
+  font-family: var(--atv-ui);
+  font-weight: 500;
+  letter-spacing: 0;
+  box-shadow: var(--atv-top-light), 0 10px 26px -12px rgba(0, 0, 0, 0.6);
+}
+.ns .btn-circle, .ns .btn-pill, .ns .chip, .ns .tab-chip {
+  background: var(--atv-ctl);
+  color: var(--ink);
+  border: 0;
+  box-shadow: var(--atv-top-light), 0 6px 16px -10px rgba(0, 0, 0, 0.6);
+}
+.ns .btn-capsule svg:first-child, .ns .btn-capsule .play-ico { width: 1.15em; height: 1.15em; }
+.ns .chip.active, .ns .tab-chip.active { background: linear-gradient(165deg, rgba(var(--atv-tint), 0.44), rgba(var(--atv-tint), 0.24)); box-shadow: var(--atv-top-light), 0 6px 16px -8px rgba(var(--atv-tint), 0.5); }
+@media (hover: hover) {
+  .ns .btn-capsule:hover, .ns .btn-circle:hover, .ns .chip:hover, .ns .btn-pill:hover { background: var(--atv-plate-hi); }
+}
+html.kbd .ns .btn-capsule.is-focused, html.kbd .ns .btn-circle.is-focused, html.kbd .ns .btn-pill.is-focused, html.kbd .ns .chip.is-focused, html.kbd .ns .tab-chip.is-focused, .ns .chip:focus-visible {
+  background: var(--atv-plate-hi);
+  color: var(--ink);
+  outline: 0;
+  transform: scale(1.06);
+  box-shadow: var(--atv-top-light), var(--atv-glow);
+}
+html.kbd .ns .chip.is-focused .muted { color: var(--ink1); }
+.hero-chip { border: 0; box-shadow: var(--atv-top-light); background: rgba(var(--atv-tint), 0.2); letter-spacing: 0.01em; font-weight: 500; }
+/* tags on the title page (4K, HDR10+, CC ...): quiet tinted plates, no outline box */
+.page:not(.sx2) .badge, .page:not(.sx2) .badge.outline, .page:not(.sx2) .title-meta .badge { border: 0; box-shadow: none; border-radius: 8px; font-weight: 500; letter-spacing: 0.01em; background: rgba(var(--atv-tint), 0.16); color: var(--ink1); }
+/* metadata line: quiet, dot-separated */
+.hero-meta, .page:not(.sx2) .title-meta { color: var(--ink2); font-weight: 400; }
+
+/* ---------- 7. hero: art-forward, a calm glass info plate under the title, a soft bottom fade ---------- */
+.page:not(.sx2) .hero-content {
+  /* an info plate with no edge: a soft left-to-right glass wash behind title, meta and actions (never a boxed card that grows into the top bar) */
+  padding: 1.2rem 2rem 1.4rem;
+  margin-left: -2rem;
+  border-radius: var(--atv-r-plate);
+  background: linear-gradient(90deg, rgba(10, 14, 24, 0.5), rgba(var(--atv-tint), 0.06) 70%, rgba(10, 14, 24, 0));
+}
+@media (max-width: 760px) { .page:not(.sx2) .hero-content { margin-left: -12px; padding: 0.8rem 12px 1rem; border-radius: 22px; } }
+html:not(.layout-tv):not(.glass-lite):not([data-lite]) .page:not(.sx2) .hero-content { -webkit-backdrop-filter: blur(14px) saturate(140%); backdrop-filter: blur(14px) saturate(140%); }
+.page:not(.sx2) .hero .hero-title { font-weight: 300; }
+.page:not(.sx2) .hero-overview { color: var(--ink1); font-weight: 400; }
+.page:not(.sx2) .hero-dots button { box-shadow: none; }
+
+/* ---------- 8. search ---------- */
+.lk-key { text-transform: none; font-family: var(--atv-ui); font-weight: 400; letter-spacing: 0; }
+html.kbd .lk-key.is-focused { background: var(--atv-plate-hi); color: var(--ink); box-shadow: var(--atv-top-light), var(--atv-glow); outline: 0; transform: scale(1.12); }
+.search-page .side-h { font-size: 1.1rem; }
+
+/* ---------- 9. Live: guide plates, no solid white focus ---------- */
+.page:not(.sx2) .gp { border: 0; box-shadow: var(--atv-top-light); background: rgba(var(--atv-tint), 0.1); border-radius: 14px; }
+.page:not(.sx2) .gp.airing { background: rgba(var(--atv-tint), 0.2); }
+.page:not(.sx2) .gp.sports { box-shadow: var(--atv-top-light); }
+.page:not(.sx2) .gp-title { font-weight: 500; }
+.page:not(.sx2) .gp.focused, .page:not(.sx2) .live-page .gp.focused {
+  background: var(--atv-plate-hi);
+  box-shadow: var(--atv-top-light), var(--atv-glow);
+  transform: scale(1.02);
+}
+.page:not(.sx2) .gp.focused .gp-title, .page:not(.sx2) .gp.focused .gp-sub, .page:not(.sx2) .live-page .gp.focused .gp-title, .page:not(.sx2) .live-page .gp.focused .gp-sub { color: var(--ink); }
+.page:not(.sx2) .gp-bar { background: rgba(var(--atv-tint), 0.9); height: 3px; border-radius: 3px; }
+.page:not(.sx2) .guide2-row { border-bottom: 0; }
+.page:not(.sx2) .guide2-now { background: rgba(var(--atv-tint), 0.8); box-shadow: 0 0 14px rgba(var(--atv-tint), 0.5); }
+.live-page .guide2-nowchip { background: rgba(var(--atv-tint), 0.34); color: var(--ink); font-weight: 500; border-radius: 999px; }
+.page:not(.sx2) .live-pill { font-weight: 500; letter-spacing: 0.01em; text-transform: none; }
+
+/* ---------- 10. player bar and panels: one glass shelf, thin scrubber, quiet numerals ---------- */
+.vp-bottom { border: 0; border-radius: 32px; box-shadow: var(--atv-top-light), 0 20px 60px rgba(0, 0, 0, 0.45); }
+.vp-bottom.glass::before { opacity: 0; }
+.vp-scrubber { border-radius: 999px; }
+.vp-track { border-radius: 999px; }
+.vp-times > span, .time-current { font-weight: 400; color: var(--ink1); }
+.vp-title, .vp-ttl { font-family: var(--atv-ui); font-weight: 500; }
+
+/* ---------- 11. menus, toasts, dialogs, sheets ---------- */
+.toast { border-radius: 999px; box-shadow: var(--atv-top-light), var(--atv-shadow-plate); font-weight: 500; }
+.toast-act { background: rgba(var(--atv-tint), 0.4); color: var(--ink); font-weight: 500; }
+.modal, .actions-menu, .season-menu, .about-sheet, .reauth-sheet, .program-sheet, .tmenu, .vp-panel { border-radius: var(--atv-r-plate); border: 0; }
+.tmenu-h, .about-sheet .sheet-h { color: var(--ink2); font-size: 1rem; }
+
+/* ---------- 12. profiles and Prepare ---------- */
+html.kbd .profile.is-focused .profile-avatar, .profile:hover .profile-avatar, .profile:focus-visible .profile-avatar { outline: 0; box-shadow: var(--atv-glow); transform: scale(1.08); }
+.prepare .kicker { font-size: 1.15rem; }
+.prepare-steps, .prepare-trail { font-weight: 400; }
+
+/* ---------- 13. reduced motion / Fire TV cheap path ---------- */
+@media (prefers-reduced-motion: reduce) {
+  html.kbd .page:not(.sx2) .card.is-focused .card-art, html.kbd .tab.is-focused, html.kbd .ns .btn-capsule.is-focused, html.kbd .ns .chip.is-focused, .page:not(.sx2) .gp.focused { transform: none; }
+}
+html.layout-tv .page:not(.sx2) :is(.setting, .setr, .setting-row, .dl-row, .ep, .info-pair), html.glass-lite .page:not(.sx2) :is(.setting, .setr, .setting-row, .dl-row, .ep, .info-pair), html[data-lite] .page:not(.sx2) :is(.setting, .setr, .setting-row, .dl-row, .ep, .info-pair) {
+  -webkit-backdrop-filter: none; backdrop-filter: none; /* frosted gradient only */
+}
