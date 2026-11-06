@@ -40,9 +40,8 @@ export const logoPath = (r: LogoRef, w?: number): string => `/api/img/logo/${r.s
 const LEAGUE_LOGOS: Record<string, LogoRef> = {
   nfl: { scope: 'league', dir: 'leagues', id: 'nfl' }, nba: { scope: 'league', dir: 'leagues', id: 'nba' }, wnba: { scope: 'league', dir: 'leagues', id: 'wnba' },
   mlb: { scope: 'league', dir: 'leagues', id: 'mlb' }, nhl: { scope: 'league', dir: 'leagues', id: 'nhl' },
-  'college-football': { scope: 'league', dir: 'leagues', id: 'college-football' }, 'mens-college-basketball': { scope: 'league', dir: 'leagues', id: 'mens-college-basketball' }, 'womens-college-basketball': { scope: 'league', dir: 'leagues', id: 'womens-college-basketball' },
-  f1: { scope: 'league', dir: 'leagues', id: 'f1' }, pga: { scope: 'league', dir: 'leagues', id: 'pga' }, ufc: { scope: 'league', dir: 'leagues', id: 'ufc' },
-  atp: { scope: 'league', dir: 'leagues', id: 'atp' }, wta: { scope: 'league', dir: 'leagues', id: 'wta' }, 'nascar-premier': { scope: 'league', dir: 'leagues', id: 'nascar-premier' }, irl: { scope: 'league', dir: 'leagues', id: 'irl' },
+  // checked against ESPN 6 Nov 2026: college football / basketball, ATP, WTA, NASCAR and IndyCar have no league mark in ESPN's logo folders (404; only generic sport icons), so they draw the wordmark
+  f1: { scope: 'league', dir: 'leagues', id: 'f1' }, pga: { scope: 'league', dir: 'leagues', id: 'pgatour' }, ufc: { scope: 'league', dir: 'leagues', id: 'ufc' },
   'eng.1': { scope: 'league', dir: 'soccer', id: '23' }, 'usa.1': { scope: 'league', dir: 'soccer', id: '19' }, 'esp.1': { scope: 'league', dir: 'soccer', id: '15' },
   'ger.1': { scope: 'league', dir: 'soccer', id: '10' }, 'ita.1': { scope: 'league', dir: 'soccer', id: '12' }, 'fra.1': { scope: 'league', dir: 'soccer', id: '9' },
   'uefa.champions': { scope: 'league', dir: 'soccer', id: '2' }, 'uefa.europa': { scope: 'league', dir: 'soccer', id: '2310' }, 'mex.1': { scope: 'league', dir: 'soccer', id: '22' },

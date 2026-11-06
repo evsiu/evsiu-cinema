@@ -97,3 +97,14 @@ describe('logos for every slide', () => {
     for (const id of ids) expect(logos.peek(id), id).toMatchObject({ kind: 'url' });
   });
 });
+
+describe('league logo table (checked against ESPN, 6 Nov 2026)', () => {
+  it('PGA uses ESPN\'s pgatour mark (leagues/500/pga.png is a 404)', async () => {
+    const { leagueLogoRef, logoUpstream } = await import('../../shared/sports-art');
+    expect(logoUpstream(leagueLogoRef('pga')!)).toBe('https://a.espncdn.com/i/teamlogos/leagues/500/pgatour.png');
+  });
+  it('leagues ESPN has no logo for draw the wordmark instead of asking for a 404', async () => {
+    const { leagueLogoRef } = await import('../../shared/sports-art');
+    for (const id of ['college-football', 'mens-college-basketball', 'womens-college-basketball', 'atp', 'wta', 'nascar-premier', 'irl']) expect(leagueLogoRef(id)).toBeUndefined();
+  });
+});
