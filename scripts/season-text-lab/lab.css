@@ -1,0 +1,68 @@
+/* Season tile text: the candidate treatments, laid over the REAL app stylesheet (loaded first) so sizes, floors and fonts are the app's.
+   Every treatment shares one text block (centred, bottom-anchored) and differs in what makes it readable. */
+body { background: #0e0f14; margin: 0; padding: 14px; }
+.lab-grid { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; }
+.lab-cell { display: flex; flex-direction: column; gap: 3px; }
+.lab-cap { font: 10px/1 monospace; color: #8c93a8; max-width: 15rem; }
+.lab-grid .brand-tile { transition: none; }
+.lab-h { font: 13px/1.2 monospace; color: #cfd4e4; margin: 0 0 10px; }
+
+/* shared text block */
+.lab-new .bt-text { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 0.7rem 0.6rem; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 0.15rem; flex: none; }
+.lab-new .bt-title { -webkit-line-clamp: 2 !important; font-weight: 500; color: #fff; }
+.lab-new .bt-sub { color: rgba(255, 255, 255, 0.92); font-weight: 400; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.lab-new .bt-shade { background: none; }
+/* eased bottom scrim: black (or the tint) at --st-a, eased in over 8%..34% so there is no visible edge */
+.lab-new.ease .bt-shade {
+  --c: var(--st-rgb, 0, 0, 0);
+  background: linear-gradient(180deg,
+    rgba(var(--c), 0) 8%, rgba(var(--c), calc(var(--st-a) * 0.02)) 11%, rgba(var(--c), calc(var(--st-a) * 0.07)) 14%, rgba(var(--c), calc(var(--st-a) * 0.17)) 17%,
+    rgba(var(--c), calc(var(--st-a) * 0.33)) 20%, rgba(var(--c), calc(var(--st-a) * 0.52)) 23%, rgba(var(--c), calc(var(--st-a) * 0.72)) 26%,
+    rgba(var(--c), calc(var(--st-a) * 0.88)) 29%, rgba(var(--c), calc(var(--st-a) * 0.97)) 32%, rgba(var(--c), var(--st-a)) 34%);
+}
+.lab-new.ease.top .bt-shade { transform: scaleY(-1); }
+.lab-new.top .bt-text { bottom: auto; top: 0; padding: 0.6rem 0.7rem 0; }
+
+/* text-hugging scrim: the gradient belongs to the text block (full alpha under every line, eased out over 1.8rem above it), so a one-line tile keeps its art */
+.lab-new.hug .bt-text { isolation: isolate; }
+.lab-new.hug .bt-text::before {
+  content: ''; position: absolute; z-index: -1; left: 0; right: 0; bottom: 0; top: -1.9rem; --c: var(--st-rgb, 0, 0, 0);
+  background: linear-gradient(180deg, rgba(var(--c), 0) 0, rgba(var(--c), calc(var(--st-a) * 0.03)) 0.15rem, rgba(var(--c), calc(var(--st-a) * 0.12)) 0.35rem, rgba(var(--c), calc(var(--st-a) * 0.28)) 0.6rem,
+    rgba(var(--c), calc(var(--st-a) * 0.46)) 0.85rem, rgba(var(--c), calc(var(--st-a) * 0.66)) 1.1rem, rgba(var(--c), calc(var(--st-a) * 0.84)) 1.35rem, rgba(var(--c), calc(var(--st-a) * 0.96)) 1.6rem, rgba(var(--c), var(--st-a)) 1.9rem, rgba(var(--c), var(--st-a)) 100%);
+}
+.lt10 .bt-title, .lt10 .bt-sub, .lt11 .bt-title, .lt11 .bt-sub { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 0 10px rgba(0, 0, 0, 0.35); }
+.lt12 .bt-title, .lt12 .bt-sub { text-shadow: 0 0 1px rgba(0, 0, 0, 0.8), 0 1px 2px rgba(0, 0, 0, 0.85), 0 0 8px rgba(0, 0, 0, 0.7), 0 0 18px rgba(0, 0, 0, 0.5); }
+
+/* T1: fixed eased black scrim + a thin shadow */
+.lt1 .bt-title, .lt1 .bt-sub { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5); }
+/* T2: shadow stack only, no scrim */
+.lt2 .bt-title, .lt2 .bt-sub { text-shadow: 0 0 1px rgba(0, 0, 0, 0.9), 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 6px rgba(0, 0, 0, 0.85), 0 0 14px rgba(0, 0, 0, 0.75), 0 0 28px rgba(0, 0, 0, 0.6); }
+/* T3: adaptive black scrim (alpha solved from the art) + thin shadow */
+.lt3 .bt-title, .lt3 .bt-sub { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 0 10px rgba(0, 0, 0, 0.35); }
+/* T4: radial vignette behind the text, fixed */
+.lt4 .bt-shade { background: radial-gradient(ellipse 90% 62% at 50% 100%, rgba(0, 0, 0, 0.82) 0%, rgba(0, 0, 0, 0.6) 45%, rgba(0, 0, 0, 0) 100%), radial-gradient(ellipse 110% 110% at 50% 50%, rgba(0, 0, 0, 0) 60%, rgba(0, 0, 0, 0.35) 100%); }
+.lt4 .bt-title, .lt4 .bt-sub { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5); }
+/* T5: mix-blend difference, no scrim */
+.lt5 .bt-title, .lt5 .bt-sub { color: #fff; mix-blend-mode: difference; }
+/* T6: adaptive TINTED scrim (the art's own darkened colour) + thin shadow */
+.lt6 .bt-title, .lt6 .bt-sub { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45), 0 0 10px rgba(0, 0, 0, 0.3); }
+/* T7: progressive blur (masked backdrop blur) + light scrim */
+.lt7 .bt-shade { background: linear-gradient(180deg, rgba(0, 0, 0, 0) 20%, rgba(0, 0, 0, 0.34) 60%, rgba(0, 0, 0, 0.5) 100%); }
+.lt7 .bt-shade::before { content: ''; position: absolute; inset: 0; -webkit-backdrop-filter: blur(9px); backdrop-filter: blur(9px); -webkit-mask-image: linear-gradient(180deg, transparent 22%, #000 62%); mask-image: linear-gradient(180deg, transparent 22%, #000 62%); }
+.lt7 .bt-title, .lt7 .bt-sub { text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55); }
+/* T8: hard outline (8 directions) + soft shadow, no scrim */
+.lt8 .bt-title, .lt8 .bt-sub { text-shadow: 1px 0 0 #000, -1px 0 0 #000, 0 1px 0 #000, 0 -1px 0 #000, 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 0 2px 8px rgba(0, 0, 0, 0.7); }
+/* T9: text in the calmer half (top or bottom, per art), adaptive scrim on that half */
+.lt9 .bt-title, .lt9 .bt-sub { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 0 10px rgba(0, 0, 0, 0.35); }
+
+/* measurement passes */
+.pass-ghost .bt-title, .pass-ghost .bt-sub { color: transparent !important; mix-blend-mode: normal !important; }
+.pass-raw .bt-text, .pass-raw .bt-shade, .pass-raw .bt-plate { visibility: hidden !important; }
+.pass-mask .bt-photo, .pass-mask .bt-shade { visibility: hidden !important; }
+.pass-mask .bt-plate { background: none !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+.pass-mask .brand-tile { background: #fff !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+.pass-mask .brand-tile::after { display: none !important; }
+.pass-mask .bt-title, .pass-mask .bt-sub { color: #000 !important; text-shadow: none !important; mix-blend-mode: normal !important; }
+.pass-raw .brand-tile, .pass-ghost .brand-tile { box-shadow: none !important; }
+.pass-raw .brand-tile::after, .pass-ghost .brand-tile::after { display: none !important; }
+.pass-mask .bt-text::before { display: none !important; }

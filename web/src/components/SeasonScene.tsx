@@ -455,10 +455,10 @@ const GRADIENTS: Record<SeasonTheme, [string, string]> = {
 };
 
 /** the season's scene, sized by its container (slice: it always fills the tile) */
-export function SeasonScene({ theme, className = '' }: { theme: SeasonTheme; className?: string }) {
+export function SeasonScene({ theme, className = '', onReady }: { theme: SeasonTheme; className?: string; onReady?: (svg: SVGSVGElement) => void }) {
   const [a, b] = GRADIENTS[theme];
   return (
-    <svg className={`season-scene ${className}`} viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+    <svg ref={onReady ? (el) => el && onReady(el) : undefined} className={`season-scene ${className}`} viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
       <defs>
         <linearGradient id={`ss-${theme}`} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor={a} />
