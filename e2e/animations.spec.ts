@@ -388,12 +388,11 @@ test('player: transport fades in/out (300 ms) and hides after 4 s; tab strip sli
   const toast = page.locator('.toast').first();
   await expect(toast).toBeVisible();
   expect(await toast.evaluate((el) => [getComputedStyle(el).animationName, getComputedStyle(el).animationDuration])).toEqual(['rise', '0.3s']);
-  // Preparing screen: an On-demand title's pipeline steps advance the progress bar (width, 900 ms) and the step markers (400 ms).
-  // (The old Coonley ring on this screen was replaced by the bar; the assertion followed the removed `.prepare-ring`.)
+  // Preparing screen: the tightening swarm is the one indicator (no bar, no step dots): one canvas, sized to whole device pixels.
   await page.goto('/play/m-tangram?mockSpeed=2'); // On demand: Play goes straight to Preparing
   await expect(page.getByTestId('prepare')).toBeVisible({ timeout: 10_000 });
-  expect(await styleOf(page, '.prepare-bar > span', ['transition-duration', 'transition-property'])).toEqual({ 'transition-duration': '0.9s', 'transition-property': 'width' });
-  expect(await styleOf(page, '.prepare-steps li .step-mark', ['transition-duration'])).toEqual({ 'transition-duration': '0.4s' });
+  await expect(page.locator('.prepare-loader canvas')).toHaveCount(1);
+  await expect(page.locator('.prepare-bar, .prepare-steps')).toHaveCount(0);
   const step0 = await page.getByTestId('prepare').getAttribute('data-step');
   await expect.poll(() => page.getByTestId('prepare').getAttribute('data-step').catch(() => step0), { timeout: 20_000 }).not.toBe(step0);
 });

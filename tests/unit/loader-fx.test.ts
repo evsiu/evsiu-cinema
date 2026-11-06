@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { analyseRgba, contrast, loaderPalette } from '../../web/src/fx/loaderPalette';
-import { DONE_COLORS, indeterminateFrame, loaderFrame } from '../../web/src/fx/loaderProgress';
-import { resolveLoaderTier, tooSlow } from '../../web/src/fx/loaderTier';
+import { IDLE_INPUT, STEP_PROGRESS, SwarmEngine, prepareProgress, stageOf, swarmDpr } from '../../web/src/fx/swarm';
+import { tooSlowFor } from '../../web/src/fx/SwarmLoader';
 
 const solid = (r: number, g: number, b: number, n = 64) => Array.from({ length: n }, () => [r, g, b, 255]).flat();
 
@@ -43,45 +43,75 @@ describe('palette', () => {
   });
 });
 
-describe('progress cues', () => {
-  it('speeds up late and settles at the very end', () => {
-    expect(loaderFrame(0.2).speed).toBeLessThan(loaderFrame(0.8).speed);
-    expect(loaderFrame(0.8).speed).toBeLessThan(loaderFrame(0.94).speed);
-    expect(loaderFrame(1).speed).toBeLessThan(loaderFrame(0.94).speed);
+describe('prepare progress (real steps only)', () => {
+  it('maps each real step to a stage-aligned position, rising with the pipeline', () => {
+    const order = ['requested', 'searching', 'found', 'mounted', 'library', 'ready'];
+    for (let i = 1; i < order.length; i++) expect(STEP_PROGRESS[order[i]!]!).toBeGreaterThan(STEP_PROGRESS[order[i - 1]!]!);
+    expect(Math.floor(stageOf(STEP_PROGRESS.requested!))).toBe(0);
+    expect(Math.floor(stageOf(STEP_PROGRESS.searching!))).toBe(1);
+    expect(Math.floor(stageOf(STEP_PROGRESS.found!))).toBe(2);
+    expect(Math.floor(stageOf(STEP_PROGRESS.mounted!))).toBe(3);
+    expect(stageOf(1)).toBe(4);
   });
-  it('builds blobs, then gathers them', () => {
-    expect(loaderFrame(0.5).count).toBeGreaterThan(loaderFrame(0).count);
-    expect(loaderFrame(0.99).count).toBeLessThan(loaderFrame(0.8).count);
+  it('uses measured bytes only while a source loads, and stays inside the step window', () => {
+    const base = prepareProgress({ step: 'found' });
+    const half = prepareProgress({ step: 'found', measuredFraction: 0.5 });
+    const full = prepareProgress({ step: 'found', measuredFraction: 1 });
+    expect(half).toBeGreaterThan(base);
+    expect(full).toBeLessThan(STEP_PROGRESS.mounted!);
+    expect(prepareProgress({ step: 'searching', measuredFraction: 0.9 })).toBe(STEP_PROGRESS.searching);
   });
-  it('turns green and reports done only on Ready', () => {
-    expect(loaderFrame(0.99).done).toBe(false);
-    const f = loaderFrame(1);
-    expect(f.done).toBe(true);
-    expect(f.colors).toEqual(DONE_COLORS);
-  });
-  it('clamps nonsense and keeps indeterminate calm', () => {
-    expect(loaderFrame(-3).count).toBe(loaderFrame(0).count);
-    expect(loaderFrame(9).done).toBe(true);
-    expect(indeterminateFrame().done).toBe(false);
+  it('creeps with time-in-step against the usual time, capped, and invents nothing without it', () => {
+    expect(prepareProgress({ step: 'searching' })).toBe(STEP_PROGRESS.searching);
+    const c = prepareProgress({ step: 'searching', stepElapsedSec: 1000, typicalSec: 10 });
+    expect(c).toBeGreaterThan(STEP_PROGRESS.searching!);
+    expect(c).toBeLessThan(STEP_PROGRESS.found!);
+    expect(prepareProgress({ step: 'ready' })).toBe(1);
   });
 });
 
-describe('loader tier', () => {
-  const base = { fx: 'full' as const, webgl2: true, tv: false, probe: null };
-  it('desktop/phone with Full gets the shader', () => expect(resolveLoaderTier(base)).toBe('shader'));
-  it('a TV earns the shader only after the probe passes', () => {
-    expect(resolveLoaderTier({ ...base, tv: true })).toBe('canvas');
-    expect(resolveLoaderTier({ ...base, tv: true, probe: false })).toBe('canvas');
-    expect(resolveLoaderTier({ ...base, tv: true, probe: true })).toBe('shader');
+describe('swarm engine states', () => {
+  const run = (n: number, inp: Partial<typeof IDLE_INPUT>) => {
+    const e = new SwarmEngine();
+    let P = e.step(1 / 30, { ...IDLE_INPUT, ...inp });
+    for (let i = 0; i < n; i++) P = e.step(1 / 30, { ...IDLE_INPUT, ...inp });
+    return P;
+  };
+  it('idle (unknown progress) is not known and keeps moving', () => {
+    const a = run(60, {});
+    const b = run(90, {});
+    expect(a.known).toBeLessThan(0.05);
+    expect(b.a).toBeGreaterThan(a.a);
   });
-  it('Lite and missing WebGL2 get the canvas version; only Off gets the ring', () => {
-    expect(resolveLoaderTier({ ...base, fx: 'lite' })).toBe('canvas');
-    expect(resolveLoaderTier({ ...base, webgl2: false })).toBe('canvas');
-    expect(resolveLoaderTier({ ...base, fx: 'off' })).toBe('ring');
+  it('a stalled swarm slows and dims but is never frozen', () => {
+    const ok = run(200, { progress: 0.4 });
+    const st = run(200, { progress: 0.4, stalled: true });
+    expect(st.alpha).toBeLessThan(ok.alpha);
+    expect(st.a).toBeLessThan(ok.a);
+    expect(st.a).toBeGreaterThan(1);
   });
-  it('flags slow frames only with enough samples', () => {
-    expect(tooSlow(Array(10).fill(80))).toBe(false);
-    expect(tooSlow(Array(30).fill(40))).toBe(true);
-    expect(tooSlow(Array(30).fill(16.7))).toBe(false);
+  it('ready finishes (merge, then done) and failed dims', () => {
+    expect(run(20, { progress: 1, state: 'ready' }).done).toBe(false);
+    const r = run(120, { progress: 1, state: 'ready' });
+    expect(r.done).toBe(true);
+    expect(r.ready).toBe(1);
+    expect(run(60, { progress: 0.5, state: 'failed' }).alpha).toBeLessThan(0.7);
+  });
+});
+
+describe('crisp rendering size', () => {
+  it('uses full device resolution capped at 2; 3 only on a large TV once the probe passed', () => {
+    const o = { probe: null as boolean | null, tv: false, screenPx: 1920, low: false };
+    expect(swarmDpr({ ...o, dpr: 1 })).toBe(1);
+    expect(swarmDpr({ ...o, dpr: 1.5 })).toBe(1.5);
+    expect(swarmDpr({ ...o, dpr: 3 })).toBe(2);
+    expect(swarmDpr({ ...o, dpr: 3, tv: true, probe: true, screenPx: 3840 })).toBe(3);
+    expect(swarmDpr({ ...o, dpr: 3, tv: true, probe: null, screenPx: 3840 })).toBe(2);
+    expect(swarmDpr({ ...o, dpr: 3, low: true })).toBe(1);
+  });
+  it('flags slow frames only with enough samples (a lower frame rate and DPR, never another renderer)', () => {
+    expect(tooSlowFor(Array(10).fill(80), 33)).toBe(false);
+    expect(tooSlowFor(Array(40).fill(70), 33)).toBe(true);
+    expect(tooSlowFor(Array(40).fill(34), 33)).toBe(false);
   });
 });
