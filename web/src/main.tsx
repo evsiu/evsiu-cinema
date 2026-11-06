@@ -40,19 +40,14 @@ import './styles/responsive.css';
 import './styles/tv.css';
 import './styles/prepare.css';
 import './styles/downloads.css';
-import './styles/download.css';
 import './styles/about-sheet.css';
 import './styles/title-menu.css';
 import './styles/player-glass.css';
 import './styles/play-dock.css';
-import './styles/player-browser.css';
 import './styles/phone-touch.css';
 import './styles/fx.css';
 import './styles/resume-ring.css';
 import './styles/layout-floors.css';
-import './styles/tv-perf.css';
-import './styles/manage.css';
-import './styles/search-more.css';
 import './styles/subtile.css';
 import './styles/studio.css';
 import './styles/sports-studio.css';
@@ -60,9 +55,17 @@ import './styles/sports-studio-league.css';
 import './styles/sports-studio-pages.css';
 import './styles/sports-studio-events.css';
 import './styles/look-glass.css';
+import './styles/manage.css';
 import './styles/appletv.css';
-import './styles/art-fit.css'; // last of the look sheets: focal points + letterboxing of art that does not fit its slot
 import './styles/seasonal-tiles.css';
+import './styles/people.css';
+import './styles/search-more.css';
+import './styles/art-fit.css'; // focal points + letterboxing of art that does not fit its slot
+import './styles/download.css';
+import './styles/tv-perf.css';
+import './styles/watch-controls.css';
+import './styles/player-browser.css';
+import './styles/sports-people.css';
 import './glass/boot'; // Liquid Glass: per-element lens + rim (Chromium), frost + rim elsewhere; inert on glass-lite
 
 startDiagnostics();
