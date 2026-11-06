@@ -304,12 +304,12 @@ html.kbd .icon-btn.is-focused, html.kbd .avatar-btn.is-focused { outline: 0; tra
   color: var(--ink);
   border: 0;
   box-shadow: var(--atv-top-light), 0 6px 16px -10px rgba(0, 0, 0, 0.6);
-}.page:not(.sx2) .btn-capsule svg:first-child,
-.vp .btn-capsule svg:first-child,
-.prepare .btn-capsule svg:first-child,
-.profiles-page .btn-capsule svg:first-child,
-.modal .btn-capsule svg:first-child,
-.tmenu .btn-capsule svg:first-child,
+}.page:not(.sx2) .btn-capsule svg:first-child:not(.pw),
+.vp .btn-capsule svg:first-child:not(.pw),
+.prepare .btn-capsule svg:first-child:not(.pw),
+.profiles-page .btn-capsule svg:first-child:not(.pw),
+.modal .btn-capsule svg:first-child:not(.pw),
+.tmenu .btn-capsule svg:first-child:not(.pw),
 .page:not(.sx2) .btn-capsule .play-ico,
 .vp .btn-capsule .play-ico,
 .prepare .btn-capsule .play-ico,

@@ -163,15 +163,15 @@ FORMS.check = {
     return els;
   },
 };
-const TRI: [number, number][] = [[-0.1, -0.18], [-0.1, 0.18], [0.19, 0]];
+/** the slim outline triangle ('play-sharp' of the lab): three capsules, each shortened at both ends so the corners stay sharp */
+const TRI: [number, number][] = [[-0.12, -0.2], [-0.12, 0.2], [0.2, 0]];
 FORMS.play = {
   dur: 1.5, hold: 0.8, handT: 0.8, fade: 1, grow: 0.7,
-  fn: () => {
-    const els: El[] = TRI.map(([x, y], i) => ({ x, y, r: 0.062, u: i * 0.1 }));
-    for (let e = 0; e < 3; e++) for (const t of [1 / 3, 2 / 3]) els.push({ x: lerp(TRI[e]![0], TRI[(e + 1) % 3]![0], t), y: lerp(TRI[e]![1], TRI[(e + 1) % 3]![1], t), r: 0.06, u: 0.3 });
-    for (let k = 0; k < 3; k++) els.push({ x: lerp(-0.0, TRI[k]![0], 0.3), y: lerp(0, TRI[k]![1], 0.3), r: 0.06, u: 0.35 });
-    return els;
-  },
+  fn: () =>
+    TRI.map((a, i): El => {
+      const b = TRI[(i + 1) % 3]!, dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy), cut = 0.03;
+      return { x: a[0] + (dx / L) * cut, y: a[1] + (dy / L) * cut, x2: b[0] - (dx / L) * cut, y2: b[1] - (dy / L) * cut, r: 0.026, u: i * 0.1 };
+    }),
 };
 /** ring that opens to a window: 20 capsules on a rounded rectangle that grows past the frame (the reveal) */
 FORMS.window = {

@@ -208,7 +208,7 @@ html.layout-tv .gp-title,
 html.layout-tv .gd-ov,
 html.layout-tv .gd-title,
 html.layout-tv .gd-sub { font-size: max(var(--tv-lab), 1em) !important; }
-html.layout-tv .bt-title { -webkit-line-clamp: 3; line-height: 1.2; padding-bottom: 0.12em; } /* "Native American Heritage Month": two lines at the TV text floor overflowed their box by the glyphs' ascent/descent (53>49); a third line may show and the line box now holds the glyphs */
+html.layout-tv .bt-title { -webkit-line-clamp: 2; }
 
 /* ---- Live guide (approved punch list): the programme details are a strip under the guide, not an overlay on its last row; the NOW pill sits on the edge under the time ruler, not over the slot labels; channel names ellipsize before the star ---- */
 .guide2-detail,

@@ -217,7 +217,7 @@ html.kbd .icon-btn.is-focused, html.kbd .avatar-btn.is-focused { outline: 0; tra
   border: 0;
   box-shadow: var(--atv-top-light), 0 6px 16px -10px rgba(0, 0, 0, 0.6);
 }
-.ns .btn-capsule svg:first-child, .ns .btn-capsule .play-ico { width: 1.15em; height: 1.15em; }
+.ns .btn-capsule svg:first-child:not(.pw), .ns .btn-capsule .play-ico { width: 1.15em; height: 1.15em; }
 .ns .chip.active, .ns .tab-chip.active { background: linear-gradient(165deg, rgba(var(--atv-tint), 0.44), rgba(var(--atv-tint), 0.24)); box-shadow: var(--atv-top-light), 0 6px 16px -8px rgba(var(--atv-tint), 0.5); }
 @media (hover: hover) {
   .ns .btn-capsule:hover, .ns .btn-circle:hover, .ns .chip:hover, .ns .btn-pill:hover { background: var(--atv-plate-hi); }
