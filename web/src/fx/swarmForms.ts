@@ -193,21 +193,22 @@ const gly = (id: string, fn: Form['fn']) => reg('g:' + id, { fn });
 gly('exclaim', () => [cap(0, -0.2, 0, 0.06, 0.042, 0), dot(0, 0.2, 0.052, 0.3)]);
 gly('cross', () => [cap(-0.18, -0.18, 0.18, 0.18, 0.04, 0), cap(0.18, -0.18, -0.18, 0.18, 0.04, 0.2)]);
 gly('wifioff', () => {
-  const els: El[] = [dot(0, 0.2, 0.04, 0.1)];
-  for (const [R, u] of [[0.14, 0.2], [0.26, 0.3], [0.38, 0.4]] as [number, number][]) els.push(...arcCaps(0, 0.2, R, -2.35, -0.79, 2, 0.03, u));
-  els.push(cap(-0.27, -0.22, 0.27, 0.27, 0.026, 0.6, 3));
+  const els: El[] = [dot(0, 0.22, 0.036, 0.1)];
+  for (const [R, u] of [[0.13, 0.2], [0.25, 0.3], [0.37, 0.4]] as [number, number][]) els.push(...arcCaps(0, 0.22, R, -2.3, -0.84, 2, 0.02, u));
+  els.push(cap(-0.28, -0.2, 0.28, 0.28, 0.02, 0.6, 3));
   return els;
 });
-gly('disk', () => [cap(-0.17, -0.2, 0.17, -0.2, 0.05, 0), cap(-0.17, 0.0, 0.17, 0.0, 0.05, 0.2), cap(-0.17, 0.2, 0.17, 0.2, 0.05, 0.4), cap(-0.22, -0.2, -0.22, 0.2, 0.026, 0.1), cap(0.22, -0.2, 0.22, 0.2, 0.026, 0.1)]);
-gly('lock', () => [cap(-0.12, 0.1, 0.12, 0.1, 0.1, 0), cap(-0.1, -0.02, -0.1, -0.14, 0.03, 0.4), cap(-0.1, -0.14, 0, -0.22, 0.03, 0.5), cap(0, -0.22, 0.1, -0.14, 0.03, 0.5), cap(0.1, -0.14, 0.1, -0.02, 0.03, 0.4)]);
+// a drive: an outline box with a slot and an LED
+gly('disk', () => [cap(-0.24, -0.13, 0.24, -0.13, 0.026, 0), cap(0.24, -0.13, 0.24, 0.13, 0.026, 0.1), cap(0.24, 0.13, -0.24, 0.13, 0.026, 0.2), cap(-0.24, 0.13, -0.24, -0.13, 0.026, 0.3), cap(-0.15, 0, 0.03, 0, 0.02, 0.5), dot(0.15, 0, 0.032, 0.6, 2)]);
+gly('lock', () => [cap(-0.1, 0.17, 0.1, 0.17, 0.07, 0), cap(-0.11, 0.06, -0.11, -0.12, 0.024, 0.4), cap(-0.11, -0.12, 0, -0.24, 0.024, 0.5), cap(0, -0.24, 0.11, -0.12, 0.024, 0.5), cap(0.11, -0.12, 0.11, 0.06, 0.024, 0.4)]);
 gly('clock', (_F, _H, P) => {
   const els: El[] = [];
   for (let k = 0; k < 12; k++) {
     const a = (k / 12) * TAU - Math.PI / 2;
-    els.push(dot(Math.cos(a) * 0.24, Math.sin(a) * 0.24, 0.026, k / 12));
+    els.push(dot(Math.cos(a) * 0.27, Math.sin(a) * 0.27, 0.022, k / 12));
   }
-  const h = P.ph * 0.5;
-  els.push(cap(0, 0, Math.sin(h) * 0.17, -Math.cos(h) * 0.17, 0.03, 0.9, 3), cap(0, 0, Math.sin(h * 0.083) * 0.11, -Math.cos(h * 0.083) * 0.11, 0.034, 0.9, 3));
+  const m = P.ph * 0.5, h = 1.05 + P.ph * 0.04;
+  els.push(cap(0, 0, Math.sin(m) * 0.19, -Math.cos(m) * 0.19, 0.02, 0.9, 3), cap(0, 0, Math.sin(h) * 0.12, -Math.cos(h) * 0.12, 0.024, 0.9, 3));
   return els;
 });
 gly('pause', () => [cap(-0.1, -0.16, -0.1, 0.16, 0.052, 0), cap(0.1, -0.16, 0.1, 0.16, 0.052, 0.1)]);
@@ -220,8 +221,8 @@ gly('hourglass', () => [cap(-0.13, -0.21, 0.13, -0.21, 0.03, 0), cap(-0.13, 0.21
 gly('question', () => [...arcCaps(0, -0.08, 0.13, -Math.PI * 0.95, Math.PI * 0.35, 5, 0.034, 0), cap(0.09, 0.03, 0, 0.08, 0.034, 0.4), cap(0, 0.08, 0, 0.1, 0.034, 0.4), dot(0, 0.23, 0.046, 0.7)]);
 // a 7-segment font of capsules for codes ("404", "503", "E07"): up to 20 balls
 const SEG: Record<string, string> = { '0': 'abcdef', '1': 'bc', '2': 'abged', '3': 'abgcd', '4': 'fgbc', '5': 'afgcd', '6': 'afgedc', '7': 'abc', '8': 'abcdefg', '9': 'abcdfg', E: 'adefg', F: 'aefg', A: 'abcefg', H: 'bcefg', '-': 'g' };
-export const codeEls = (txt: string, h = 0.36, r = 0.03): El[] => {
-  const n = txt.length, w = Math.min(0.2, 0.62 / n - 0.06), gap = 0.07;
+export const codeEls = (txt: string, h = 0.42, r = 0.022): El[] => {
+  const n = txt.length, w = Math.min(0.19, 0.74 / n - 0.1), gap = 0.12;
   const tot = n * w + (n - 1) * gap;
   const els: El[] = [];
   const hh = h / 2;

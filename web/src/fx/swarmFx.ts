@@ -383,9 +383,9 @@ export class SwarmEngineFx extends SwarmEngine {
     this.lastStage = P.stage;
     return Object.assign(P, {
       colors, alpha: P.alpha * alphaDim, done,
-      spike: this.spk, sp1: this.sph1, sp2: this.sph2, live: this.live, ph: this.ph, ring: this.ring, loose: this.kv[4]!, flat: this.kv[5]!, wave: this.wv * (1 - P.ready), bias: (clamp01(P.p) - 0.5) * 2 * this.anc,
+      spike: this.spk * (1 - this.g2), sp1: this.sph1, sp2: this.sph2, live: this.live, ph: this.ph, ring: this.ring, loose: this.kv[4]!, flat: this.kv[5]!, wave: this.wv * (1 - P.ready), bias: (clamp01(P.p) - 0.5) * 2 * this.anc,
       fin, hand, finish: fid, fxAlpha, sw: W, pulse: 1 - this.pul * 0.45 * (0.5 - 0.5 * Math.sin(this.pph)), dir: Math.atan2(this.dy, this.dx),
-      gather: this.spk * (1 - 0.6 * W[6]!), fage: rAge, glyph: this.gId, gl: this.g2,
+      gather: this.spk * (1 - 0.6 * W[6]!) * (1 - this.g2), fage: rAge, glyph: this.gId, gl: this.g2,
     });
   }
 }
