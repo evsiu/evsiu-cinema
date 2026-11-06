@@ -47,6 +47,8 @@ export interface FxParams {
   sw: number[]; pulse: number; dir: number;
   /** gather: how far the blobs have pulled into one body (0..1) */
   gather: number;
+  /** the collective crown made of the swarm's own blobs: cone amount 0..1 (spinning, tapered) and the error symbol amount 0..1 */
+  cone: number; sym: number;
   /** seconds since ready began (the form timeline) */
   fage: number;
   glyph: string;
@@ -219,6 +221,49 @@ const padTo = (balls: Ball[], n: number): Ball[] => {
   return out;
 };
 
+
+// ---- the crown made of the swarm's own blobs (collective ferrofluid) -----------------------------------------------------------------------
+// TIGHT has a core (ball 0) and eight orbiters (1..8). Each orbiter becomes the BASE of a cone (a capsule from the ring outward), a spare slot
+// (12..19) becomes its TIP (a thinner capsule continuing outward): fat at the base, sharp at the tip, bases touching so the ring is one liquid body.
+// The cone ring turns with the orbit phase (P.a), so nothing pauses. The core becomes the stem of an exclamation mark and slot 9 its dot; the
+// other droplets (10, 11) fold away. 8 cones x 2 + 2 symbol capsules = 18 of the 20 balls.
+const CROWN_N = 8;
+const RB = 0.2, RM = 0.26, RT = 0.41;
+function crownBalls(balls: Ball[], P: SwarmParamsFx): Ball[] {
+  const e = P.cone, y = P.sym;
+  const out = balls.slice();
+  const at = (a: number, r: number): [number, number] => [Math.cos(a) * r, Math.sin(a) * r];
+  const mix = (from: Ball, x: number, yy: number, r: number, t: number, x2?: number, y2?: number): Ball => {
+    const o = from.r > 0.0005 ? from : { ...from, x: x * 0.5, y: yy * 0.5, r: 0 };
+    return { x: lerp(o.x, x, t), y: lerp(o.y, yy, t), r: lerp(o.r, r, t), c: o.c, x2: x2 === undefined ? undefined : lerp(o.x2 ?? o.x, x2, t), y2: y2 === undefined ? undefined : lerp(o.y2 ?? o.y, y2!, t) };
+  };
+  if (e > 0.0005) {
+    for (let k = 0; k < CROWN_N; k++) {
+      const th = P.a + (k * TAU) / CROWN_N;
+      const [x0, y0] = at(th, RB), [x1, y1] = at(th, RM), [x2, y2] = at(th, RT);
+      const base = balls[1 + k]!;
+      out[1 + k] = mix(base, x0, y0, 0.05, e, x1, y1);
+      out[12 + k] = mix(balls[12 + k]!, x1, y1, 0.02, e, x2, y2);
+      if (out[12 + k]!.r > 0.0005) out[12 + k]!.c = base.c;
+    }
+    for (const i of [10, 11]) out[i] = { ...out[i]!, r: out[i]!.r * (1 - e) };
+  }
+  if (y > 0.0005) {
+    // the orbiters keep clear of the symbol: pushed out to at least 0.27 (more where they are tighter), a smooth function of the symbol amount
+    for (let k = 1; k <= CROWN_N; k++) {
+      const b = out[k]!, d = Math.hypot(b.x, b.y);
+      if (d > 0.0005 && d < 0.27) {
+        const f = lerp(1, 0.27 / d, y * (1 - e));
+        out[k] = { ...b, x: b.x * f, y: b.y * f, x2: b.x2 == null ? undefined : b.x2 * f, y2: b.y2 == null ? undefined : b.y2 * f };
+      }
+    }
+    out[0] = mix(balls[0]!, 0, -0.085, 0.022, y, 0, -0.015);
+    out[9] = mix(balls[9]!, 0, 0.06, 0.026, y);
+    for (const i of [10, 11]) out[i] = { ...out[i]!, r: out[i]!.r * (1 - y) };
+  }
+  return out;
+}
+
 /** the balls for a variant plus the fx layers (gather into one body, loose / flat, forms). Always MAX_BALLS long. */
 export function composeBallsFx(v: SwarmVariant, P: SwarmParamsFx, low = false): Ball[] {
   const form = FORMS[P.finish];
@@ -233,6 +278,7 @@ export function composeBallsFx(v: SwarmVariant, P: SwarmParamsFx, low = false): 
       return { x: b.x * sx, y: b.y * sy + dy, r: b.r * (1 + 0.5 * P.gather) * (1 - 0.1 * P.loose + 0.12 * P.flat), c: b.c, x2: b.x2 == null ? undefined : b.x2 * sx, y2: b.y2 == null ? undefined : b.y2! * sy + dy };
     });
   }
+  if (v.id === 'tight' && !forming && (P.cone > 0.0005 || P.sym > 0.0005)) balls = crownBalls(balls, P);
   if (P.wave > 0.001) balls = balls.map((b, i) => (i < 12 && b.x2 == null ? { ...b, c: Math.max(0, Math.min(3, b.c + 1.1 * P.wave * Math.sin(Math.atan2(b.y, b.x) * 1 - P.ph * 1.6))) } : b));
   if (forming && (P.fin > 0 || P.hand > 0)) balls = assign(balls, form!.fn(P.fin, P.hand, P), P.fin, form!, P.hand);
   else if (!forming && P.glyph && P.gl > 0.0005 && FORMS[P.glyph]) balls = assign(balls, FORMS[P.glyph]!.fn(P.gl, 0, P), P.gl, FORMS[P.glyph]!, 0);
@@ -383,9 +429,9 @@ export class SwarmEngineFx extends SwarmEngine {
     this.lastStage = P.stage;
     return Object.assign(P, {
       colors, alpha: P.alpha * alphaDim, done,
-      spike: this.spk * (1 - this.g2), sp1: this.sph1, sp2: this.sph2, live: this.live, ph: this.ph, ring: this.ring, loose: this.kv[4]!, flat: this.kv[5]!, wave: this.wv * (1 - P.ready), bias: (clamp01(P.p) - 0.5) * 2 * this.anc,
+      spike: this.spk * (1 - W[0]!) * (1 - this.g2), sp1: this.sph1, sp2: this.sph2, live: this.live, ph: this.ph, ring: this.ring, loose: this.kv[4]!, flat: this.kv[5]!, wave: this.wv * (1 - P.ready), bias: (clamp01(P.p) - 0.5) * 2 * this.anc,
       fin, hand, finish: fid, fxAlpha, sw: W, pulse: 1 - this.pul * 0.45 * (0.5 - 0.5 * Math.sin(this.pph)), dir: Math.atan2(this.dy, this.dx),
-      gather: this.spk * (1 - 0.6 * W[6]!) * (1 - this.g2), fage: rAge, glyph: this.gId, gl: this.g2,
+      gather: this.spk * (1 - 0.6 * W[6]!) * (1 - this.g2) * (1 - W[0]!), cone: sm(clamp01(this.spk * 2.4)) * W[0]! * (1 - this.g2) * (1 - this.pul * 0.45 * (0.5 - 0.5 * Math.sin(this.pph))), sym: this.kv[0]! * (1 - this.g2), fage: rAge, glyph: this.gId, gl: this.g2,
     });
   }
 }
@@ -393,7 +439,7 @@ export class SwarmEngineFx extends SwarmEngine {
 /** shader uniforms for a frame */
 export function fxUniforms(P: SwarmParamsFx): FxUniforms {
   const w = P.sw;
-  return { live: P.live, ph: P.ph, spike: P.spike * P.pulse, s1: P.sp1, s2: P.sp2, ring: P.ring, bias: P.bias, k: [w[0]!, w[1]!, w[2]!, w[3]!], j: [w[4]!, w[5]!, w[6]!, P.dir] };
+  return { live: P.live, ph: P.ph, spike: P.spike * P.pulse, gloss: P.cone, s1: P.sp1, s2: P.sp2, ring: P.ring, bias: P.bias, k: [0, w[1]!, w[2]!, w[3]!], j: [w[4]!, w[5]!, w[6]!, P.dir] };
 }
 
 // ---- the fragment shader with the fx layers (WebGL1). The default shader in swarmRender.ts is NOT changed. ---------------------------------
@@ -448,6 +494,7 @@ void main(){
     s*=1.0+uL.z*2.6*hh*fall;
   }
   float gl=length(g)+0.0001;
+  vec2 G=g;
   float aa=clamp(((s-1.0)/gl)/uPx*0.9+0.5,0.0,1.0)*uAlpha;
   vec3 base=col/s0;
   vec3 oc=base;
@@ -457,15 +504,54 @@ void main(){
     float f=1.5+1.5*sin(dot(vUv,d1)*6.0+ph*0.9+0.7*sin(dot(vUv,vec2(-d1.y,d1.x))*5.0-ph*0.6));
     float depth=clamp(0.5*log(s0),0.0,1.0);
     float rim=exp(-max(s-1.0,0.0)*2.5);
-    vec2 n=-g/gl;
+    vec2 n=-G/gl;
     vec3 irid=pal(1.5+1.5*sin(atan(n.y,n.x)+ph*0.5));
     float spec=pow(max(dot(n,vec2(-0.55,-0.83)),0.0),10.0);
     oc=mix(base,pal(clamp(f+uS.w*1.5,0.0,3.0)),0.5*uL.x*uM.x);
     oc=mix(oc,irid,0.35*rim*uL.x*uM.y);
     oc+=uL.x*(0.12*depth*uM.z*(vec3(1.0)-oc)+0.35*spec*rim*uM.w);
   }
+  if(uL.w>0.001){
+    // glossy ferrofluid (the spikes are the swarm's own blobs, composeBallsFx): a bright specular streak on the lit flank of every cone, a darker core
+    float m0=max(log(s),0.0);float m=min(m0,1.4);
+    vec2 n2=-G/gl;
+    float cs=clamp(uL.w,0.0,1.0);
+    float hl=pow(max(dot(n2,normalize(vec2(-0.55,-0.83))),0.0),6.0)*exp(-m0*1.6);
+    float sp=pow(max(dot(n2,normalize(vec2(-0.35,-0.94))),0.0),28.0)*exp(-m0*3.0);
+    oc*=1.0-cs*0.4*smoothstep(0.15,1.3,m);
+    oc+=cs*(0.5*hl*(vec3(1.0)-oc*0.5)+0.9*sp);
+  }
   float ra=0.0;
   if(uS.z>0.001){ra=clamp(1.5-abs((s-0.46)/gl)/uPx,0.0,1.0)*uS.z*0.8*uAlpha;}
   float A=max(aa,ra);
   gl_FragColor=vec4(oc*A,A);
 }`;
+
+// ---- production forms and glyphs (the approved subset of the lab: docs/swarm-fx-integration-2026-11-06.md) -------------------------------------
+// check2 = the tick as two capsules; the glyph set is pause, hourglass, exclamation, question, cross (+ wifi-off and drive for >= 200 px with a caption).
+// No padlock (its body and shackle fuse into a bell) and no digit codes (support-style heroes only, not used by the app yet).
+const cap = (x: number, y: number, x2: number, y2: number, r: number, u = 0, c = 0): El => ({ x, y, x2, y2, r, u, c });
+const dot = (x: number, y: number, r: number, u = 0, c = 0): El => ({ x, y, r, u, c });
+const reg = (id: string, fn: Form['fn']) => {
+  FORMS[id] = { dur: 1.5, hold: 0.9, handT: 0.8, fade: 1, grow: 0.6, fn };
+};
+const arcCaps = (cx: number, cy: number, R: number, a0: number, a1: number, n: number, r: number, u: number, c = 0): El[] => {
+  const out: El[] = [];
+  for (let k = 0; k < n; k++) {
+    const t0 = lerp(a0, a1, k / n), t1 = lerp(a0, a1, (k + 1) / n);
+    out.push(cap(cx + Math.cos(t0) * R, cy + Math.sin(t0) * R, cx + Math.cos(t1) * R, cy + Math.sin(t1) * R, r, u + k * 0.04, c));
+  }
+  return out;
+};
+reg('check2', () => [cap(-0.2, 0.0, -0.07, 0.14, 0.042, 0), cap(-0.07, 0.14, 0.22, -0.17, 0.042, 0.5)]);
+reg('g:pause', () => [cap(-0.1, -0.16, -0.1, 0.16, 0.052, 0), cap(0.1, -0.16, 0.1, 0.16, 0.052, 0.1)]);
+reg('g:exclaim', () => [cap(0, -0.2, 0, 0.06, 0.042, 0), dot(0, 0.2, 0.052, 0.3)]);
+reg('g:cross', () => [cap(-0.18, -0.18, 0.18, 0.18, 0.04, 0), cap(0.18, -0.18, -0.18, 0.18, 0.04, 0.2)]);
+reg('g:hourglass', () => [cap(-0.13, -0.21, 0.13, -0.21, 0.03, 0), cap(-0.13, 0.21, 0.13, 0.21, 0.03, 0), cap(-0.11, -0.19, 0, 0, 0.026, 0.2), cap(0.11, -0.19, 0, 0, 0.026, 0.2), cap(0, 0, -0.11, 0.19, 0.026, 0.4), cap(0, 0, 0.11, 0.19, 0.026, 0.4)]);
+reg('g:question', () => [...arcCaps(0, -0.08, 0.13, -Math.PI * 0.95, Math.PI * 0.35, 5, 0.034, 0), cap(0.09, 0.03, 0, 0.08, 0.034, 0.4), cap(0, 0.08, 0, 0.1, 0.034, 0.4), dot(0, 0.23, 0.046, 0.7)]);
+reg('g:wifioff', () => {
+  const els: El[] = [dot(0, 0.22, 0.036, 0.1)];
+  for (const [R, u] of [[0.13, 0.2], [0.25, 0.3], [0.37, 0.4]] as [number, number][]) els.push(...arcCaps(0, 0.22, R, -2.3, -0.84, 2, 0.02, u));
+  els.push(cap(-0.28, -0.2, 0.28, 0.28, 0.02, 0.6, 3));
+  return els;
+});

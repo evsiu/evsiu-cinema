@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { prepareVerdict, type Stamped } from '../../../shared/prepare-budget';
 import { isNoRelease, isNotReleased, prepareNotice } from '../../../shared/prepare-stage';
 import { fmtBytes, fmtElapsed, fmtEta, fmtSpeed, measure, type Measure } from '../../../shared/prepare-eta';
@@ -6,6 +6,8 @@ import type { Lane, PrepareEvent, PrepareStep, TitleDetail } from '../../../shar
 import { Icon } from '../components/Icon';
 import { Art, GlassLoader } from '../components/ui';
 import { STAGES, swarmProgressFrom } from '../fx/swarm';
+import { prepareFx, swarmStill } from '../fx/prepareFx';
+import { paletteFor } from '../fx/artPalette';
 import { nextProgress, seedWeights, type PrepareKind, type ProgressState, type StageWeights } from '../../../shared/prepare-progress';
 import { artRaw, sizedUrl } from '../components/art';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
@@ -19,6 +21,16 @@ const STEPS: { step: PrepareStep; label: string; stage: string }[] = [
   { step: 'mounted', label: 'Connected', stage: STAGES[3] },
   { step: 'library', label: 'Added to your library', stage: STAGES[3] },
   { step: 'ready', label: 'Ready to play', stage: STAGES[4] },
+];
+
+/** The stage ledger: rows come from the progress model's own stage ids (shared/prepare-progress.ts WORK_STAGES + ready); names are the swarm's STAGES, "Checking it plays" is the model's `verifying` stage. `at` = the step whose arrival time stamps the row. */
+const LEDGER: { id: string; label: string; ids: string[]; at?: PrepareStep[] }[] = [
+  { id: 'resolve', label: STAGES[0], ids: ['request', 'adding'], at: ['requested'] },
+  { id: 'search', label: STAGES[1], ids: ['searching'], at: ['searching'] },
+  { id: 'grab', label: STAGES[2], ids: ['chosen', 'fetching'], at: ['found'] },
+  { id: 'import', label: STAGES[3], ids: ['importing', 'library'], at: ['mounted', 'library'] },
+  { id: 'verify', label: 'Checking it plays', ids: ['verifying'] },
+  { id: 'ready', label: STAGES[4], ids: ['ready'], at: ['ready'] },
 ];
 
 /** loader size in css px for the viewport: the swarm is drawn at exactly this size x DPR device pixels (never scaled by CSS) */
@@ -38,10 +50,27 @@ function useStageWeights(kind: PrepareKind): StageWeights {
   return w;
 }
 
+function useOffline(): boolean {
+  const [off, setOff] = useState(() => typeof navigator !== 'undefined' && navigator.onLine === false);
+  useEffect(() => {
+    const on = () => setOff(navigator.onLine === false);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', on);
+    return () => {
+      window.removeEventListener('online', on);
+      window.removeEventListener('offline', on);
+    };
+  }, []);
+  return off;
+}
+
 function useLoaderSize(): number {
   const calc = () => {
     const w = window.innerWidth, h = window.innerHeight;
     const byW = w >= 1600 ? 560 : w >= 861 ? 400 : 260;
+    const html = document.documentElement;
+    // a TV never draws the swarm under 440 px (the ledger sits beside it); elsewhere it may shrink with the height
+    if (html.classList.contains('layout-tv') || html.classList.contains('native-tv')) return Math.max(440, Math.min(byW, Math.round(h * 0.7)));
     return Math.max(200, Math.min(byW, Math.round(h * 0.56)));
   };
   const [n, setN] = useState(calc);
@@ -68,6 +97,8 @@ interface Props {
   onRetry?: () => void;
   /** "Cancel": stop the fetch and keep nothing (server/src/catalog.ts cancelPrepare); the parent leaves when it is done */
   onCancel?: () => Promise<void> | void;
+  /** the swarm finished forming its tick and handing off after "ready": the parent may start the player now */
+  onFinished?: () => void;
 }
 
 /**
@@ -75,9 +106,10 @@ interface Props {
  * and — only while a release is actually loading — real bytes, speed and a time left worked out from that speed (shared/prepare-eta.ts).
  * Before and after that there is no measurable progress, so there is no percentage: a moving bar and the elapsed time instead.
  */
-export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNotify, onRetry, onCancel }: Props) {
+export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNotify, onRetry, onCancel, onFinished }: Props) {
   const [cancelling, setCancelling] = useState(false);
   const loaderSize = useLoaderSize();
+  const offline = useOffline();
   // each time "that source didn't work" appears the swarm sheds droplets once (a retry is visible, nothing else changes)
   const modelState = useRef<ProgressState | undefined>(undefined);
   useInitialFocus('PREP-notify', []);
@@ -148,7 +180,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   const progress = last?.step === 'ready' ? 1 : view.fraction === undefined || view.mode === 'unknown' ? null : swarmProgressFrom(view.fraction, weights.sec);
   const stageGroup: Record<string, number> = { request: 0, adding: 0, searching: 1, chosen: 2, fetching: 2, importing: 3, library: 3, verifying: 3, ready: 4 };
   const modelStage = view.stageId ? STAGES[stageGroup[view.stageId] ?? 0] : undefined;
-  const stageName = cancelling ? 'Cancelling' : failed ? 'Could not finish' : notOut ? 'Not out yet' : noRelease ? 'No copy found' : last?.step === 'ready' ? 'Ready' : view.retrying ? 'Trying another source' : modelStage ?? steps[activeIdx]!.stage;
+  const stageName = offline && last?.step !== 'ready' ? 'You’re offline' : cancelling ? 'Cancelling' : failed ? 'Could not finish' : notOut ? 'Not out yet' : noRelease ? 'No copy found' : last?.step === 'ready' ? 'Ready' : view.retrying ? 'Trying another source' : modelStage ?? steps[activeIdx]!.stage;
   const stalledNow = view.stalled || waiting || noRelease || cancelling;
   const hint = cancelling || failed || noRelease ? null : view.stalled || verdict.state === 'stuck' ? 'Waiting on your NAS' : verdict.state === 'slow' || view.slow ? 'Taking longer than usual' : null;
   // source line: only what the server sent; each part is shown only when present
@@ -162,9 +194,36 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   if (pe?.items && pe.items.queued + pe.items.imported > 0) bits.push(`${pe.items.imported} of ${pe.items.queued + pe.items.imported} imported`);
   if (view.retries > 0) bits.push(`${view.retries} ${view.retries === 1 ? 'retry' : 'retries'}`);
   const sourceLine = bits.join(' · ');
-  const art = artRaw(title.backdrop) ? sizedUrl(artRaw(title.backdrop)!, 96) : undefined;
+  const ready = last?.step === 'ready';
+  const rankOfId = (id: string) => LEDGER.findIndex((r) => r.ids.includes(id));
+  // the active row: the model's stage when it has one, else the furthest step reached; everything before it is done
+  const activeRow = ready ? LEDGER.length - 1 : Math.max(view.stageId ? rankOfId(view.stageId) : -1, LEDGER.findIndex((r) => r.at?.some((st) => st === steps[activeIdx]?.step)), 0);
+  const rowTime = (r: (typeof LEDGER)[number]): number | undefined => {
+    for (const st of r.at ?? []) {
+      const t = reachedAt.get(st);
+      if (t !== undefined) return t - startedAt;
+    }
+    return undefined;
+  };
+  const liveFigure = m.measured && !noRelease ? `${Math.round(m.fraction * 100)}% · ${fmtBytes(m.doneBytes!)}` : '';
+  // nothing but "waiting" is known: the hero arrangement (swarm centred and large, title under it)
+  const tvLayout = typeof document !== 'undefined' && (document.documentElement.classList.contains('layout-tv') || document.documentElement.classList.contains('native-tv'));
+  // (on a TV under 900 px tall the 440 px swarm and a centred title would not fit: it keeps the side-by-side arrangement)
+  const hero = (!tvLayout || window.innerHeight >= 900) && !failed && !noRelease && !cancelling && !ready && (events.length === 0 || (last?.step === 'requested' && !src && !pe?.queue && !m.measured));
+  const [tint, setTint] = useState<string | undefined>(undefined);
+  const artUrl = artRaw(title.backdrop) ? sizedUrl(artRaw(title.backdrop)!, 96) : undefined;
+  useEffect(() => {
+    let live = true;
+    if (artUrl) void paletteFor(artUrl).then((p) => live && p && setTint(p[0]));
+    return () => {
+      live = false;
+    };
+  }, [artUrl]);
+  const paused = !!(view.stalled && /paused/i.test(pe?.message ?? ''));
+  const fx = prepareFx({ size: Math.round(loaderSize * 1.25), ready: last?.step === 'ready', failed, noRelease: noRelease && !notOut, notOut, cancelling, paused, offline, retries: view.retries, still: swarmStill() });
+  const art = artUrl;
   return (
-    <div className="prepare" data-testid="prepare" data-step={last?.step ?? 'requested'} data-stage={last?.stage ?? ''} data-cancelling={cancelling ? '1' : '0'} data-failed={failed ? '1' : '0'} data-notice={notice ?? ''} data-verdict={notOut ? 'not-released' : noRelease ? 'no-release' : verdict.state} data-measured={m.measured ? '1' : '0'}>
+    <div className="prepare" data-testid="prepare" data-step={last?.step ?? 'requested'} data-stage={last?.stage ?? ''} data-cancelling={cancelling ? '1' : '0'} data-failed={failed ? '1' : '0'} data-notice={notice ?? ''} data-verdict={notOut ? 'not-released' : noRelease ? 'no-release' : verdict.state} data-measured={m.measured ? '1' : '0'} data-layout={hero ? 'hero' : 'ledger'} style={tint ? ({ ['--prep-tint' as string]: tint } as CSSProperties) : undefined}>
       <div className="prepare-bg" aria-hidden="true">
         <Art image={title.backdrop} eager />
         <div className="prepare-veil" />
@@ -173,7 +232,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
       <div className="prepare-layout">
         {/* the one indicator: the swarm. Always mounted (never remounted between states), so every change is a glide */}
         <div className="prepare-loader" data-testid="prepare-loader" data-progress={progress === null ? "" : progress.toFixed(2)}>
-          <GlassLoader size={loaderSize} label={`Preparing: ${stageName}`} progress={progress} art={art} failed={failed} ready={last?.step === 'ready'} stalled={stalledNow} shedSeq={view.retries} taskKey={startKey} />
+          <GlassLoader size={loaderSize} label={`Preparing: ${stageName}`} progress={progress} art={art} failed={failed} ready={last?.step === 'ready'} stalled={stalledNow} shedSeq={view.retries} taskKey={startKey} fx={fx} onFinished={onFinished} />
           <span className="prepare-stage" data-testid="prepare-stage" aria-live="polite">{stageName}</span>
           {hint && <span className="prepare-hint" data-testid="prepare-hint">{hint}</span>}
         </div>
@@ -258,16 +317,18 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
             </p>
           )}
 
-          {/* where it has been, as plain text (the swarm's structure shows where it is) */}
-          <ol className="prepare-trail">
-            {steps.map((s, i) => {
-              const done = i < activeIdx || last?.step === 'ready';
-              const at = reachedAt.get(s.step);
-              if (!done && i !== activeIdx) return null;
+          {/* the stage ledger: a check when done, a dot (and the live figure) on the active row, the time each stage was reached; rows not reached are dimmed */}
+          <ol className="prepare-ledger" data-testid="prepare-ledger" aria-label="Stages">
+            {LEDGER.map((r, i) => {
+              const done = i < activeRow || ready;
+              const active = i === activeRow && !ready;
+              const t = rowTime(r);
               return (
-                <li key={s.step} className={done ? 'done' : noRelease ? 'halted' : 'active'} data-testid={`step-${s.step}`}>
-                  <span className="step-label">{s.label}</span>
-                  {!noRelease && at !== undefined && <span className="step-time">{fmtElapsed(at - startedAt)}</span>}
+                <li key={r.id} className={done ? 'done' : active ? (noRelease ? 'halted' : 'active') : 'todo'} data-testid={`step-${r.id}`} aria-current={active ? 'step' : undefined}>
+                  <span className="ledger-mark" aria-hidden="true">{done ? <Icon name="check" size={18} /> : active ? <i className="ledger-dot" /> : <i className="ledger-ring" />}</span>
+                  <span className="step-label">{r.label}</span>
+                  <span className="ledger-fig">{active ? liveFigure : ''}</span>
+                  <span className="step-time">{!noRelease && t !== undefined && (done || active) ? fmtElapsed(t) : ''}</span>
                 </li>
               );
             })}

@@ -27,6 +27,7 @@ import { getTitleCached, invalidateTitles } from '../data/prefetch';
 import { doesFocusableExist, Focusable, FocusSection, getCurrentFocusKey, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
 import { applyAudioFx } from './audioFx';
 import { PrepareView } from './PrepareView';
+import { FINISH_PLAIN_MS, FINISH_SAFETY_MS, swarmStill } from '../fx/prepareFx';
 import { isNoRelease, isNotReleased } from '../../../shared/prepare-stage';
 import type { Stamped } from '../../../shared/prepare-budget';
 import { isChannelKey, LiveBar, liveLineup, useZap } from './LiveBar';
@@ -112,6 +113,8 @@ export default function PlayerPage() {
   const [warm, setWarm] = useState<WarmInfo | null>(null);
   /** bumped by "Search again" on the not-available state: re-runs the prepare effect (a fresh EpisodeSearch) */
   const [retryN, setRetryN] = useState(0);
+  /** set when the preparing screen reached "ready": the swarm calls it once its tick has formed and handed off (PrepareView onFinished) */
+  const finishRef = useRef<(() => void) | null>(null);
   const [bufferLeft, setBufferLeft] = useState(0);
   const alive = useRef(true);
   useEffect(() => () => void (alive.current = false), []);
@@ -370,7 +373,19 @@ export default function PlayerPage() {
           });
           if (e.step === 'ready') {
             invalidateTitles();
-            setTimeout(() => alive && begin(), 400);
+            // the swarm forms its tick, holds, and hands off (P.done) before the player starts; without motion the old 0.4 s beat; a safety timer covers a swarm that never reports
+            let started = false;
+            const go = () => {
+              if (started || !alive) return;
+              started = true;
+              finishRef.current = null;
+              begin();
+            };
+            if (swarmStill()) setTimeout(go, FINISH_PLAIN_MS);
+            else {
+              finishRef.current = go;
+              setTimeout(go, FINISH_SAFETY_MS);
+            }
           }
           if (e.step === 'failed') {
             setError(e.message);
@@ -457,6 +472,7 @@ export default function PlayerPage() {
           events={events}
           stamps={stamps}
           onLeave={back}
+          onFinished={() => finishRef.current?.()}
           onRetry={() => setRetryN((n) => n + 1)}
           onCancel={
             'cancelPrepare' in source

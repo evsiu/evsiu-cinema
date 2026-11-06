@@ -1,5 +1,6 @@
 import { Icon } from './Icon';
 import { SwarmLoader, type SwarmLoaderProps } from '../fx/SwarmLoader';
+import { BASE_FX, FX_MIN_PX } from '../fx/prepareFx';
 import { createPortal } from 'react-dom';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -74,8 +75,10 @@ export function ProgressBar({ value, className = '' }: { value: number; classNam
 
 /** The site's ONE loader: the tightening swarm (fx/SwarmLoader). No frosted square; visible on any art. `progress` (0..1) is optional: leave it
  *  out and the swarm idles (breathes, never implies an end). See SwarmLoaderProps for ready / failed / stalled / art / taskKey. */
-export function GlassLoader({ size = 48, ...rest }: Omit<SwarmLoaderProps, 'size'> & { size?: number }) {
-  return <SwarmLoader size={Math.round(size * 1.25)} {...rest} />;
+export function GlassLoader({ size = 48, fx, ...rest }: Omit<SwarmLoaderProps, 'size'> & { size?: number }) {
+  const px = Math.round(size * 1.25);
+  // loaders of 80 px and up get the livelier gradient (the fx chunk loads once); the small ones stay solid and unadorned.
+  return <SwarmLoader size={px} fx={fx ?? (px >= FX_MIN_PX ? BASE_FX : undefined)} {...rest} />;
 }
 
 export function Spinner({ label = 'Loading', overlay = false }: { label?: string; /** batch 9: drawn over the page instead of in its flow, so the page that replaces it does not push anything (route-level Suspense) */ overlay?: boolean }) {

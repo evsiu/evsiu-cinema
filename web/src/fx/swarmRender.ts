@@ -15,6 +15,8 @@ export interface FxUniforms {
   live: number;
   ph: number;
   spike: number;
+  /** glossy-ferrofluid shading amount (the cone crown) */
+  gloss?: number;
   s1: number;
   s2: number;
   ring: number;
@@ -238,7 +240,7 @@ class GLRenderer implements SwarmRenderer {
     gl.uniform1f(this.loc.uAlpha!, alpha);
     gl.uniform1f(this.loc.uPx!, 1 / this.size);
     if (fx) {
-      gl.uniform4f(this.loc.uL!, fx.live, fx.ph, fx.spike, 0);
+      gl.uniform4f(this.loc.uL!, fx.live, fx.ph, fx.spike, fx.gloss ?? 0);
       gl.uniform4f(this.loc.uK!, fx.k[0], fx.k[1], fx.k[2], fx.k[3]);
       gl.uniform4f(this.loc.uJ!, fx.j[0], fx.j[1], fx.j[2], fx.j[3]);
       gl.uniform4f(this.loc.uS!, fx.s1, fx.s2, fx.ring, fx.bias ?? 0);
@@ -274,7 +276,7 @@ class VecRenderer implements SwarmRenderer {
     }
     return px;
   }
-  draw(balls: Ball[], pal: RGB[], alpha: number, _fx?: FxUniforms) {
+  draw(balls: Ball[], pal: RGB[], alpha: number, fx?: FxUniforms) {
     const ctx = this.ctx;
     const W = this.size;
     const G = this.grid;
@@ -351,6 +353,16 @@ class VecRenderer implements SwarmRenderer {
       }
     }
     ctx.restore();
+    // fx without WebGL: no spikes, but an error still reads: the body's outline is drawn as a ring (the same cue as reduced motion)
+    const rg = fx ? Math.min(1, fx.ring + fx.spike) : 0;
+    if (rg > 0.02) {
+      ctx.globalAlpha = alpha * rg * 0.85;
+      ctx.lineWidth = Math.max(1.5, 2.2) / W;
+      ctx.lineJoin = 'round';
+      const lt = (v: number) => Math.round(v + (255 - v) * 0.55);
+      ctx.strokeStyle = `rgb(${lt(base[0] / wsum)},${lt(base[1] / wsum)},${lt(base[2] / wsum)})`;
+      ctx.stroke();
+    }
     ctx.globalAlpha = 1;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }

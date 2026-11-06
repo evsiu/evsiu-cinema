@@ -48,3 +48,37 @@ html.layout-tv .prepare-detail dt { font-size: max(var(--tv-lab, 22px), 1em); }
 html.layout-tv .prepare-detail dd { font-size: max(var(--tv-lab, 22px), 1em); }
 html:not(.layout-tv) .prepare-detail dt { font-size: max(14px, .82rem); }
 @media (max-width: 860px) { .prepare-detail { justify-content: center; } }
+
+/* ---- Stage ledger (docs/swarm-fx-integration-2026-11-06.md) ---- */
+.prepare { --prep-tint: var(--accent, #9aa4ff); }
+.prepare-ledger { display: flex; flex-direction: column; margin: .2rem 0 0; padding: 0; list-style: none; max-width: 36rem; font-variant-numeric: tabular-nums; }
+.prepare-ledger li { display: grid; grid-template-columns: 1.6rem minmax(0, 1fr) auto 4.2rem; column-gap: .7rem; align-items: center; padding: .42rem .7rem; border-radius: .6rem; font-size: 1.02rem; color: var(--ink2, #cfc9ba); transition: background .4s, opacity .4s, color .4s; }
+.prepare-ledger li.todo { opacity: .38; }
+.prepare-ledger li.done { opacity: .85; }
+.prepare-ledger li.active, .prepare-ledger li.halted { opacity: 1; color: #f5f1ea; font-weight: 500; background: color-mix(in srgb, var(--prep-tint) 22%, transparent); box-shadow: inset 3px 0 0 var(--prep-tint); }
+.prepare-ledger li.halted { box-shadow: inset 3px 0 0 #d9a24a; background: rgba(217, 162, 74, .14); }
+.prepare-ledger .ledger-mark { display: inline-grid; place-items: center; width: 1.4rem; height: 1.4rem; }
+.prepare-ledger .ledger-dot { width: .7rem; height: .7rem; border-radius: 50%; background: var(--prep-tint); box-shadow: 0 0 0 .22rem color-mix(in srgb, var(--prep-tint) 30%, transparent); }
+.prepare-ledger .ledger-ring { width: .6rem; height: .6rem; border-radius: 50%; border: 1.5px solid currentColor; opacity: .6; }
+.prepare-ledger .ledger-fig { color: #f5f1ea; font-weight: 500; white-space: nowrap; }
+.prepare-ledger .step-time { text-align: right; font-size: .88rem; opacity: .75; }
+.prepare-ledger li.done .ledger-mark { color: #8fd9a8; }
+/* hero: nothing but "waiting" is known: the swarm centred and large, the title under it, no ledger yet */
+.prepare[data-layout="hero"] .prepare-layout { grid-template-columns: 1fr; row-gap: 1.4rem; justify-items: center; text-align: center; }
+.prepare[data-layout="hero"] .prepare-body { align-items: center; width: min(44rem, 100%); }
+.prepare[data-layout="hero"] .prepare-ledger, .prepare[data-layout="hero"] .prepare-meter { display: none; }
+.prepare[data-layout="hero"] .prepare-actions { justify-content: center; }
+/* TV text floors: 22 / 28 px at 1080p, 15 / 19 at 720p (the --tv-lab / --tv-dat tokens, layout-floors.css) */
+html.layout-tv .prepare-ledger { max-width: 44rem; }
+html.layout-tv .prepare-ledger li { font-size: max(var(--tv-lab, 22px), 1em); padding: .3rem .7rem; }
+html.layout-tv .prepare-ledger .ledger-fig { font-size: max(var(--tv-dat, 28px), 1em); }
+html.layout-tv .prepare-ledger li .step-time { font-size: max(var(--tv-lab, 22px), 1em) !important; }
+html.layout-tv .prepare-ledger li .step-label { font-size: max(var(--tv-lab, 22px), 1em); }
+html.layout-tv .prepare-numbers, html.layout-tv .prepare-msg, html.layout-tv .prepare-source, html.layout-tv .prepare-stage, html.layout-tv .prepare-hint, html.layout-tv .prepare-body .small, html.layout-tv .prepare-ep { font-size: max(var(--tv-lab, 22px), 1em); }
+html.layout-tv .prepare-numbers .prepare-pct { font-size: max(var(--tv-dat, 28px), 1em); }
+/* phone: swarm on top, title and facts below, a compact list, the actions pinned at the thumb */
+@media (max-width: 860px) {
+  .prepare-ledger { width: 100%; max-width: 26rem; text-align: left; }
+  .prepare-ledger li { padding: .28rem .6rem; font-size: .95rem; column-gap: .55rem; grid-template-columns: 1.4rem minmax(0, 1fr) auto 3.4rem; }
+  .prepare-title { font-size: clamp(1.5rem, 6vw, 2rem); }
+}

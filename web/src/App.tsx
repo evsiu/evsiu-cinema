@@ -48,7 +48,11 @@ function route<P extends object>(load: Loader, name: string): ComponentType<P> &
 }
 import { PlayDockHost } from './player/PlayDock';
 import { VoiceBridge, VoiceRoute } from './voice/VoiceBridge';
-const loadPlayer = () => import('./player/Player');
+// the swarm fx chunk (~5 KB gz) is fetched together with the player so its loaders never wait for it
+const loadPlayer = () => {
+  void import('./fx/swarmFx');
+  return import('./player/Player');
+};
 const loadSearch = () => import('./pages/Search');
 const loadSettings = () => import('./pages/Settings');
 const loadExtras = () => import('./pages/extras');
