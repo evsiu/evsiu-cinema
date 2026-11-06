@@ -192,7 +192,7 @@ export function pickHero(titles: TitleSummary[], n = 5, now: number = Date.now()
 }
 
 /** rows that are personal or ranked lists: never thinned by the balance rule */
-const KEEP_WHOLE = /^(upnext|continue|recent|nextup|mylist|my-list|top10|top-10|toptv|trending|new|requested|leaving|because|hero)/;
+const KEEP_WHOLE = /^(upnext|continue|recent|nextup|mylist|my-list|top10|top-10|toptv|trending|new|requested|leaving|because|hero|season-)/;
 
 /**
  * Page balance: the same title may sit in a few rows of one page (a film is a comedy AND an animation) but never in a dozen.

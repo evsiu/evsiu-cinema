@@ -1,0 +1,4274 @@
+{
+ "version": 1,
+ "themes": [
+  {
+   "id": "christmas",
+   "label": "Christmas",
+   "group": "holidays",
+   "aliases": [
+    "xmas",
+    "christmas movies",
+    "christmas films",
+    "christmas shows",
+    "holiday movies"
+   ],
+   "strong": [
+    "christmas",
+    "xmas",
+    "santa claus",
+    "nativity",
+    "yuletide",
+    "noel",
+    "saint nicholas",
+    "father christmas",
+    "christmas eve"
+   ],
+   "weak": [
+    "santa",
+    "elf",
+    "elves",
+    "reindeer",
+    "carol",
+    "carols",
+    "snow",
+    "mistletoe",
+    "sleigh",
+    "north pole",
+    "winter holiday",
+    "gingerbread",
+    "ornament",
+    "scrooge",
+    "grinch",
+    "rudolph"
+   ],
+   "genres": [
+    "Holiday"
+   ],
+   "keywords": [
+    "christmas",
+    "santa claus",
+    "christmas tree",
+    "christmas eve"
+   ],
+   "keywordIds": [
+    207317
+   ],
+   "season": {
+    "from": "11-15",
+    "to": "12-31"
+   },
+   "blurb": "Trees, snow, Santa and everything in between.",
+   "related": [
+    "holiday",
+    "winter",
+    "family-night",
+    "feel-good",
+    "romcom"
+   ],
+   "genreOnly": true
+  },
+  {
+   "id": "holiday",
+   "label": "Holiday season",
+   "group": "holidays",
+   "aliases": [
+    "holidays",
+    "holiday",
+    "festive",
+    "seasonal",
+    "holiday movies"
+   ],
+   "strong": [
+    "holiday",
+    "holidays",
+    "festive",
+    "seasonal"
+   ],
+   "weak": [
+    "christmas",
+    "hanukkah",
+    "thanksgiving",
+    "new year",
+    "winter"
+   ],
+   "genres": [
+    "Holiday"
+   ],
+   "keywords": [
+    "holiday"
+   ],
+   "season": {
+    "from": "11-10",
+    "to": "01-05"
+   },
+   "blurb": "Seasonal favourites for the holidays.",
+   "related": [
+    "christmas",
+    "hanukkah",
+    "new-year",
+    "thanksgiving"
+   ],
+   "genreOnly": true
+  },
+  {
+   "id": "halloween",
+   "label": "Halloween",
+   "group": "holidays",
+   "aliases": [
+    "spooky season",
+    "halloween movies",
+    "trick or treat"
+   ],
+   "strong": [
+    "halloween",
+    "trick or treat",
+    "all hallows",
+    "samhain",
+    "jack o lantern"
+   ],
+   "weak": [
+    "pumpkin",
+    "witch",
+    "witches",
+    "ghost",
+    "haunted",
+    "costume",
+    "haunting",
+    "spooky",
+    "monster"
+   ],
+   "keywords": [
+    "halloween",
+    "witch",
+    "haunted house",
+    "ghost"
+   ],
+   "season": {
+    "from": "10-01",
+    "to": "11-01"
+   },
+   "blurb": "Spooky season picks, from family-friendly to full fright.",
+   "related": [
+    "horror",
+    "slasher",
+    "zombie"
+   ]
+  },
+  {
+   "id": "thanksgiving",
+   "label": "Thanksgiving",
+   "group": "holidays",
+   "aliases": [
+    "thanksgiving movies",
+    "turkey day"
+   ],
+   "strong": [
+    "thanksgiving",
+    "turkey day",
+    "pilgrim",
+    "pilgrims"
+   ],
+   "weak": [
+    "turkey dinner",
+    "family dinner",
+    "harvest",
+    "pumpkin pie",
+    "dysfunctional family",
+    "family reunion"
+   ],
+   "keywords": [
+    "thanksgiving"
+   ],
+   "season": {
+    "from": "11-01",
+    "to": "11-30"
+   },
+   "blurb": "Family dinners, travel chaos and gratitude.",
+   "related": [
+    "family-night",
+    "feel-good",
+    "christmas"
+   ]
+  },
+  {
+   "id": "valentines",
+   "label": "Valentine's Day",
+   "group": "holidays",
+   "aliases": [
+    "valentines",
+    "valentine",
+    "valentines day",
+    "valentines movies"
+   ],
+   "strong": [
+    "valentine",
+    "valentines",
+    "valentine's day",
+    "cupid"
+   ],
+   "weak": [
+    "love",
+    "romance",
+    "romantic",
+    "date",
+    "wedding",
+    "crush",
+    "heart"
+   ],
+   "genres": [
+    "Romance"
+   ],
+   "keywords": [
+    "valentine's day"
+   ],
+   "season": {
+    "from": "02-01",
+    "to": "02-16"
+   },
+   "blurb": "Love stories for February.",
+   "related": [
+    "romcom",
+    "date-night"
+   ]
+  },
+  {
+   "id": "easter",
+   "label": "Easter",
+   "group": "holidays",
+   "aliases": [
+    "easter movies",
+    "passover and easter"
+   ],
+   "strong": [
+    "easter",
+    "easter bunny",
+    "resurrection",
+    "lent"
+   ],
+   "weak": [
+    "spring",
+    "bunny",
+    "egg hunt",
+    "passion"
+   ],
+   "keywords": [
+    "easter",
+    "easter bunny"
+   ],
+   "season": {
+    "from": "03-15",
+    "to": "04-25"
+   },
+   "blurb": "Spring, family and faith.",
+   "related": [
+    "family-night",
+    "spring"
+   ]
+  },
+  {
+   "id": "new-year",
+   "label": "New Year",
+   "group": "holidays",
+   "aliases": [
+    "new years",
+    "new year's eve",
+    "nye",
+    "new years eve",
+    "new year movies"
+   ],
+   "strong": [
+    "new year",
+    "new years",
+    "new year's eve",
+    "new year's day",
+    "nye",
+    "countdown",
+    "midnight kiss"
+   ],
+   "weak": [
+    "resolution",
+    "resolutions",
+    "fresh start",
+    "party"
+   ],
+   "keywords": [
+    "new year's eve",
+    "new year"
+   ],
+   "season": {
+    "from": "12-20",
+    "to": "01-07"
+   },
+   "blurb": "Countdowns, resolutions and fresh starts.",
+   "related": [
+    "christmas",
+    "date-night"
+   ]
+  },
+  {
+   "id": "hanukkah",
+   "label": "Hanukkah",
+   "group": "holidays",
+   "aliases": [
+    "chanukah",
+    "hannukah",
+    "hanukah",
+    "jewish holiday",
+    "festival of lights"
+   ],
+   "strong": [
+    "hanukkah",
+    "chanukah",
+    "menorah",
+    "dreidel",
+    "festival of lights"
+   ],
+   "weak": [
+    "jewish",
+    "latkes",
+    "maccabee",
+    "maccabees"
+   ],
+   "keywords": [
+    "hanukkah",
+    "jewish"
+   ],
+   "season": {
+    "from": "12-01",
+    "to": "12-31"
+   },
+   "blurb": "Eight nights of light.",
+   "related": [
+    "christmas",
+    "holiday"
+   ]
+  },
+  {
+   "id": "diwali",
+   "label": "Diwali",
+   "group": "holidays",
+   "aliases": [
+    "deepavali",
+    "festival of lights india",
+    "diwali movies"
+   ],
+   "strong": [
+    "diwali",
+    "deepavali",
+    "rangoli"
+   ],
+   "weak": [
+    "festival of lights",
+    "bollywood",
+    "indian family",
+    "hindu",
+    "lamps",
+    "fireworks"
+   ],
+   "keywords": [
+    "diwali",
+    "bollywood"
+   ],
+   "season": {
+    "from": "10-10",
+    "to": "11-20"
+   },
+   "blurb": "The festival of lights, on screen.",
+   "related": [
+    "foreign-language",
+    "family-night"
+   ]
+  },
+  {
+   "id": "lunar-new-year",
+   "label": "Lunar New Year",
+   "group": "holidays",
+   "aliases": [
+    "chinese new year",
+    "lunar new year movies",
+    "spring festival",
+    "tet"
+   ],
+   "strong": [
+    "lunar new year",
+    "chinese new year",
+    "spring festival",
+    "tet",
+    "red envelope",
+    "year of the"
+   ],
+   "weak": [
+    "dragon dance",
+    "dumplings",
+    "family reunion",
+    "lantern festival",
+    "mandarin",
+    "cantonese"
+   ],
+   "keywords": [
+    "chinese new year",
+    "lunar new year"
+   ],
+   "season": {
+    "from": "01-15",
+    "to": "02-28"
+   },
+   "blurb": "Reunion dinners, red envelopes and dragon dances.",
+   "related": [
+    "martial-arts",
+    "family-night"
+   ]
+  },
+  {
+   "id": "fourth-of-july",
+   "label": "Fourth of July",
+   "group": "holidays",
+   "aliases": [
+    "4th of july",
+    "independence day",
+    "july 4th",
+    "july fourth",
+    "fourth of july movies",
+    "american independence"
+   ],
+   "strong": [
+    "fourth of july",
+    "4th of july",
+    "july 4",
+    "july fourth",
+    "independence day",
+    "american revolution",
+    "declaration of independence"
+   ],
+   "weak": [
+    "fireworks",
+    "patriot",
+    "patriotic",
+    "founding fathers",
+    "revolutionary war",
+    "barbecue"
+   ],
+   "keywords": [
+    "independence day",
+    "american revolution"
+   ],
+   "season": {
+    "from": "06-25",
+    "to": "07-08"
+   },
+   "blurb": "Fireworks, flags and founding stories.",
+   "related": [
+    "war",
+    "history"
+   ]
+  },
+  {
+   "id": "mothers-day",
+   "label": "Mother's Day",
+   "group": "holidays",
+   "aliases": [
+    "mothers day",
+    "mother's day movies",
+    "moms",
+    "mom"
+   ],
+   "strong": [
+    "mother's day",
+    "mothers day"
+   ],
+   "weak": [
+    "mother",
+    "mothers",
+    "mom",
+    "motherhood",
+    "single mother"
+   ],
+   "keywords": [
+    "mother's day",
+    "motherhood"
+   ],
+   "season": {
+    "from": "05-01",
+    "to": "05-14"
+   },
+   "blurb": "For mums, grandmas and the mothers we choose.",
+   "related": [
+    "family-night",
+    "feel-good"
+   ]
+  },
+  {
+   "id": "fathers-day",
+   "label": "Father's Day",
+   "group": "holidays",
+   "aliases": [
+    "fathers day",
+    "father's day movies",
+    "dads",
+    "dad"
+   ],
+   "strong": [
+    "father's day",
+    "fathers day"
+   ],
+   "weak": [
+    "father",
+    "dad",
+    "daddy",
+    "fatherhood",
+    "father and son",
+    "father and daughter"
+   ],
+   "keywords": [
+    "father's day",
+    "fatherhood",
+    "father son relationship"
+   ],
+   "season": {
+    "from": "06-01",
+    "to": "06-21"
+   },
+   "blurb": "Dads on screen: tough, tender and terrible at directions.",
+   "related": [
+    "family-night",
+    "road-trip"
+   ]
+  },
+  {
+   "id": "st-patricks",
+   "label": "St. Patrick's Day",
+   "group": "holidays",
+   "aliases": [
+    "st patricks day",
+    "saint patricks day",
+    "irish",
+    "st patrick"
+   ],
+   "strong": [
+    "st. patrick",
+    "saint patrick",
+    "st patrick",
+    "leprechaun",
+    "shamrock"
+   ],
+   "weak": [
+    "ireland",
+    "irish",
+    "dublin",
+    "pub",
+    "celtic"
+   ],
+   "keywords": [
+    "st. patrick's day",
+    "ireland"
+   ],
+   "season": {
+    "from": "03-10",
+    "to": "03-18"
+   },
+   "blurb": "Ireland, leprechauns and pints.",
+   "related": [
+    "laugh-out-loud"
+   ]
+  },
+  {
+   "id": "black-friday",
+   "label": "Black Friday",
+   "group": "holidays",
+   "aliases": [
+    "shopping",
+    "holiday shopping"
+   ],
+   "strong": [
+    "black friday",
+    "shopping spree"
+   ],
+   "weak": [
+    "mall",
+    "shopping mall",
+    "department store",
+    "retail"
+   ],
+   "keywords": [
+    "black friday",
+    "shopping mall"
+   ],
+   "season": {
+    "from": "11-20",
+    "to": "12-02"
+   },
+   "blurb": "Retail chaos.",
+   "related": [
+    "thanksgiving",
+    "christmas"
+   ]
+  },
+  {
+   "id": "ramadan-eid",
+   "label": "Ramadan & Eid",
+   "group": "holidays",
+   "aliases": [
+    "ramadan",
+    "eid",
+    "eid al-fitr",
+    "muslim holiday"
+   ],
+   "strong": [
+    "ramadan",
+    "eid",
+    "eid al-fitr",
+    "eid al-adha",
+    "iftar"
+   ],
+   "weak": [
+    "muslim",
+    "mosque",
+    "islam",
+    "islamic"
+   ],
+   "keywords": [
+    "ramadan",
+    "islam"
+   ],
+   "blurb": "Stories of faith, family and festivity.",
+   "related": [
+    "family-night"
+   ]
+  },
+  {
+   "id": "summer-vacation",
+   "label": "Summer vacation",
+   "group": "styles",
+   "aliases": [
+    "summer",
+    "summer movies",
+    "summer holiday",
+    "summer break",
+    "beach",
+    "beach movies"
+   ],
+   "strong": [
+    "summer vacation",
+    "summer holiday",
+    "summer camp",
+    "summer break",
+    "summer"
+   ],
+   "weak": [
+    "beach",
+    "road trip",
+    "lake house",
+    "pool",
+    "camp",
+    "sunburn",
+    "island",
+    "resort",
+    "cruise"
+   ],
+   "keywords": [
+    "summer vacation",
+    "summer",
+    "summer camp",
+    "beach"
+   ],
+   "season": {
+    "from": "06-01",
+    "to": "08-31"
+   },
+   "blurb": "Sun, sand and long days.",
+   "related": [
+    "road-trip",
+    "coming-of-age",
+    "adventure"
+   ]
+  },
+  {
+   "id": "winter",
+   "label": "Winter",
+   "group": "styles",
+   "aliases": [
+    "snow",
+    "snowy",
+    "cold",
+    "winter movies",
+    "winter wonderland"
+   ],
+   "strong": [
+    "winter",
+    "snowstorm",
+    "blizzard",
+    "snowed in",
+    "ski",
+    "skiing"
+   ],
+   "weak": [
+    "snow",
+    "ice",
+    "frozen",
+    "arctic",
+    "cabin",
+    "sleigh"
+   ],
+   "keywords": [
+    "winter",
+    "snow"
+   ],
+   "season": {
+    "from": "12-01",
+    "to": "02-28"
+   },
+   "blurb": "Cosy up with something snowy.",
+   "related": [
+    "christmas",
+    "cozy"
+   ]
+  },
+  {
+   "id": "spring",
+   "label": "Spring",
+   "group": "styles",
+   "aliases": [
+    "spring movies",
+    "blossoms",
+    "fresh start spring"
+   ],
+   "strong": [
+    "spring",
+    "springtime",
+    "cherry blossom",
+    "blossom"
+   ],
+   "weak": [
+    "garden",
+    "bloom",
+    "rebirth",
+    "renewal"
+   ],
+   "keywords": [
+    "spring"
+   ],
+   "season": {
+    "from": "03-15",
+    "to": "05-15"
+   },
+   "blurb": "New growth and fresh starts.",
+   "related": [
+    "easter",
+    "romcom"
+   ]
+  },
+  {
+   "id": "autumn",
+   "label": "Autumn",
+   "group": "styles",
+   "aliases": [
+    "fall",
+    "fall movies",
+    "autumn movies",
+    "back to school"
+   ],
+   "strong": [
+    "autumn",
+    "fall season",
+    "harvest",
+    "back to school"
+   ],
+   "weak": [
+    "leaves",
+    "small town",
+    "pumpkin",
+    "campus",
+    "college"
+   ],
+   "keywords": [
+    "autumn",
+    "school"
+   ],
+   "season": {
+    "from": "09-15",
+    "to": "11-05"
+   },
+   "blurb": "Cosy small towns and falling leaves.",
+   "related": [
+    "cozy",
+    "halloween",
+    "thanksgiving"
+   ]
+  },
+  {
+   "id": "cozy",
+   "label": "Cozy",
+   "group": "moods",
+   "aliases": [
+    "cosy",
+    "comfort",
+    "comfort watch",
+    "comfort movies",
+    "cozy movies",
+    "warm",
+    "heartwarming",
+    "snuggle"
+   ],
+   "strong": [
+    "cozy",
+    "cosy",
+    "heartwarming",
+    "comfort",
+    "charming",
+    "wholesome"
+   ],
+   "weak": [
+    "small town",
+    "bakery",
+    "village",
+    "cottage",
+    "cabin",
+    "tea",
+    "knitting",
+    "cafe",
+    "bookshop"
+   ],
+   "genres": [
+    "Family",
+    "Comedy"
+   ],
+   "keywords": [
+    "small town"
+   ],
+   "blurb": "Soft light, warm blankets, nothing too stressful.",
+   "related": [
+    "feel-good",
+    "winter",
+    "romcom"
+   ]
+  },
+  {
+   "id": "feel-good",
+   "label": "Feel-good",
+   "group": "moods",
+   "aliases": [
+    "feel good",
+    "uplifting",
+    "heartwarming movies",
+    "happy",
+    "good vibes",
+    "inspiring",
+    "lighthearted",
+    "light-hearted"
+   ],
+   "strong": [
+    "feel-good",
+    "feel good",
+    "uplifting",
+    "inspiring",
+    "heartwarming",
+    "lighthearted",
+    "light-hearted",
+    "joyful"
+   ],
+   "weak": [
+    "friendship",
+    "hope",
+    "kindness",
+    "triumph",
+    "second chance",
+    "found family",
+    "happy ending"
+   ],
+   "genres": [
+    "Comedy",
+    "Family"
+   ],
+   "keywords": [
+    "feel good",
+    "friendship",
+    "happy ending"
+   ],
+   "blurb": "Leave the cares at the door.",
+   "related": [
+    "cozy",
+    "underdog",
+    "family-night"
+   ]
+  },
+  {
+   "id": "tearjerker",
+   "label": "Tearjerkers",
+   "group": "moods",
+   "aliases": [
+    "sad",
+    "sad movies",
+    "cry",
+    "cry movies",
+    "emotional",
+    "weepy",
+    "heartbreaking"
+   ],
+   "strong": [
+    "tearjerker",
+    "heartbreaking",
+    "weepy",
+    "tragic",
+    "bittersweet"
+   ],
+   "weak": [
+    "grief",
+    "loss",
+    "terminal illness",
+    "cancer",
+    "death of",
+    "farewell",
+    "dying",
+    "funeral",
+    "mourning"
+   ],
+   "genres": [
+    "Drama"
+   ],
+   "keywords": [
+    "grief",
+    "terminal illness"
+   ],
+   "blurb": "Have tissues ready.",
+   "related": [
+    "date-night"
+   ]
+  },
+  {
+   "id": "mind-bending",
+   "label": "Mind-bending",
+   "group": "moods",
+   "aliases": [
+    "mindbending",
+    "mind bending",
+    "twist",
+    "twists",
+    "plot twist",
+    "twist ending",
+    "head scratcher",
+    "cerebral",
+    "trippy",
+    "puzzle"
+   ],
+   "strong": [
+    "mind-bending",
+    "mind bending",
+    "twist ending",
+    "plot twist",
+    "unreliable narrator",
+    "mindbender"
+   ],
+   "weak": [
+    "twist",
+    "reality",
+    "dream within",
+    "simulation",
+    "paradox",
+    "psychological",
+    "labyrinth",
+    "nonlinear",
+    "non-linear",
+    "loop",
+    "puzzle"
+   ],
+   "genres": [
+    "Mystery",
+    "Sci-Fi",
+    "Thriller"
+   ],
+   "keywords": [
+    "twist ending",
+    "nonlinear timeline",
+    "dream",
+    "simulated reality"
+   ],
+   "blurb": "Films that rearrange your brain.",
+   "related": [
+    "time-travel",
+    "edge-of-seat",
+    "whodunit"
+   ]
+  },
+  {
+   "id": "dark-gritty",
+   "label": "Dark & gritty",
+   "group": "moods",
+   "aliases": [
+    "dark",
+    "gritty",
+    "grim",
+    "bleak",
+    "intense",
+    "edgy",
+    "neo noir"
+   ],
+   "strong": [
+    "gritty",
+    "grim",
+    "bleak",
+    "dark and gritty"
+   ],
+   "weak": [
+    "violent",
+    "brutal",
+    "underworld",
+    "corrupt",
+    "crime boss",
+    "revenge",
+    "vigilante",
+    "nihilistic"
+   ],
+   "genres": [
+    "Crime",
+    "Thriller"
+   ],
+   "keywords": [
+    "neo-noir",
+    "gritty"
+   ],
+   "kids": false,
+   "blurb": "Heavy and unflinching.",
+   "related": [
+    "noir",
+    "revenge",
+    "crime"
+   ]
+  },
+  {
+   "id": "slow-burn",
+   "label": "Slow burn",
+   "group": "moods",
+   "aliases": [
+    "slow burn",
+    "atmospheric",
+    "meditative",
+    "slow cinema"
+   ],
+   "strong": [
+    "slow burn",
+    "slow-burn",
+    "atmospheric"
+   ],
+   "weak": [
+    "tension",
+    "brooding",
+    "quiet",
+    "patient",
+    "dread"
+   ],
+   "genres": [
+    "Drama",
+    "Mystery"
+   ],
+   "keywords": [
+    "slow burn"
+   ],
+   "blurb": "Patience pays off.",
+   "related": [
+    "mind-bending",
+    "noir"
+   ]
+  },
+  {
+   "id": "laugh-out-loud",
+   "label": "Laugh-out-loud",
+   "group": "moods",
+   "aliases": [
+    "funny",
+    "hilarious",
+    "comedy",
+    "comedies",
+    "laugh",
+    "laughs",
+    "silly",
+    "spoof",
+    "parody",
+    "screwball",
+    "slapstick"
+   ],
+   "strong": [
+    "laugh out loud",
+    "hilarious",
+    "slapstick",
+    "screwball",
+    "spoof",
+    "parody"
+   ],
+   "weak": [
+    "comedy",
+    "funny",
+    "wacky",
+    "misadventures",
+    "hijinks",
+    "farce",
+    "mishap"
+   ],
+   "genres": [
+    "Comedy"
+   ],
+   "keywords": [
+    "slapstick",
+    "spoof"
+   ],
+   "blurb": "Comedies that earn the laughs.",
+   "related": [
+    "feel-good",
+    "buddy-comedy"
+   ]
+  },
+  {
+   "id": "edge-of-seat",
+   "label": "Edge of your seat",
+   "group": "moods",
+   "aliases": [
+    "suspense",
+    "suspenseful",
+    "tense",
+    "nail-biting",
+    "nail biting",
+    "thriller",
+    "thrillers",
+    "edge of your seat"
+   ],
+   "strong": [
+    "edge of your seat",
+    "nail-biting",
+    "suspense",
+    "suspenseful",
+    "white-knuckle"
+   ],
+   "weak": [
+    "tense",
+    "ticking clock",
+    "hostage",
+    "chase",
+    "manhunt",
+    "cat and mouse",
+    "stalker"
+   ],
+   "genres": [
+    "Thriller"
+   ],
+   "keywords": [
+    "suspense",
+    "hostage"
+   ],
+   "kids": false,
+   "blurb": "Hold your breath.",
+   "related": [
+    "heist",
+    "mind-bending",
+    "whodunit"
+   ]
+  },
+  {
+   "id": "adrenaline",
+   "label": "Action-packed",
+   "group": "moods",
+   "aliases": [
+    "action",
+    "action movies",
+    "explosive",
+    "adrenaline",
+    "blockbuster",
+    "fast and furious"
+   ],
+   "strong": [
+    "action-packed",
+    "action packed",
+    "adrenaline",
+    "explosive",
+    "blockbuster"
+   ],
+   "weak": [
+    "explosion",
+    "car chase",
+    "shootout",
+    "fight",
+    "chase",
+    "stunt",
+    "mercenary",
+    "special forces"
+   ],
+   "genres": [
+    "Action"
+   ],
+   "keywords": [
+    "car chase",
+    "shootout"
+   ],
+   "blurb": "Big set pieces and bigger stakes.",
+   "related": [
+    "superhero",
+    "revenge",
+    "heist"
+   ]
+  },
+  {
+   "id": "romcom",
+   "label": "Rom-com",
+   "group": "moods",
+   "aliases": [
+    "rom-com",
+    "rom com",
+    "romcom",
+    "romantic comedy",
+    "romantic comedies",
+    "love story",
+    "chick flick"
+   ],
+   "strong": [
+    "rom-com",
+    "rom com",
+    "romcom",
+    "romantic comedy",
+    "romantic comedies"
+   ],
+   "weak": [
+    "meet cute",
+    "love triangle",
+    "wedding",
+    "falling in love",
+    "fake dating",
+    "enemies to lovers",
+    "best friend",
+    "matchmaker",
+    "dating"
+   ],
+   "genres": [
+    "Romance",
+    "Comedy"
+   ],
+   "keywords": [
+    "romantic comedy",
+    "wedding",
+    "fake relationship"
+   ],
+   "blurb": "Meet-cutes, mix-ups and happily ever after.",
+   "related": [
+    "date-night",
+    "valentines",
+    "feel-good"
+   ]
+  },
+  {
+   "id": "date-night",
+   "label": "Date night",
+   "group": "occasions",
+   "aliases": [
+    "date night",
+    "date",
+    "date movies",
+    "romantic",
+    "romance night",
+    "couples"
+   ],
+   "strong": [
+    "date night",
+    "date-night"
+   ],
+   "weak": [
+    "romance",
+    "romantic",
+    "couple",
+    "love",
+    "flirt",
+    "wedding",
+    "passion",
+    "affair"
+   ],
+   "genres": [
+    "Romance"
+   ],
+   "keywords": [
+    "romance",
+    "love"
+   ],
+   "kids": false,
+   "blurb": "Two seats, one remote.",
+   "related": [
+    "romcom",
+    "valentines",
+    "tearjerker"
+   ]
+  },
+  {
+   "id": "family-night",
+   "label": "Family night",
+   "group": "occasions",
+   "aliases": [
+    "family movie night",
+    "family",
+    "family movies",
+    "movie night",
+    "all ages",
+    "all-ages",
+    "family friendly",
+    "family-friendly",
+    "wholesome"
+   ],
+   "strong": [
+    "family night",
+    "family movie night",
+    "family friendly",
+    "family-friendly",
+    "all ages"
+   ],
+   "weak": [
+    "family",
+    "kids",
+    "children",
+    "adventure",
+    "animated",
+    "pixar",
+    "disney",
+    "sing-along",
+    "heartwarming",
+    "siblings"
+   ],
+   "genres": [
+    "Family",
+    "Animation"
+   ],
+   "keywords": [
+    "family",
+    "children"
+   ],
+   "blurb": "Everyone on the couch.",
+   "related": [
+    "kids",
+    "animation",
+    "feel-good"
+   ]
+  },
+  {
+   "id": "kids",
+   "label": "Kids",
+   "group": "occasions",
+   "aliases": [
+    "children",
+    "childrens",
+    "kid",
+    "kids movies",
+    "kids shows",
+    "little kids",
+    "toddler",
+    "preschool",
+    "cartoons",
+    "cartoon"
+   ],
+   "strong": [
+    "kids",
+    "children",
+    "preschool",
+    "toddler",
+    "nursery"
+   ],
+   "weak": [
+    "cartoon",
+    "animated",
+    "puppet",
+    "talking animals",
+    "playground",
+    "storybook",
+    "fairy tale"
+   ],
+   "genres": [
+    "Animation",
+    "Family"
+   ],
+   "keywords": [
+    "children",
+    "talking animal"
+   ],
+   "blurb": "Safe, silly and made for small viewers.",
+   "related": [
+    "family-night",
+    "animation",
+    "fantasy-quest"
+   ]
+  },
+  {
+   "id": "sleepover",
+   "label": "Sleepover",
+   "group": "occasions",
+   "aliases": [
+    "slumber party",
+    "girls night",
+    "teen movie night",
+    "teen",
+    "teens",
+    "teenagers"
+   ],
+   "strong": [
+    "sleepover",
+    "slumber party",
+    "girls night"
+   ],
+   "weak": [
+    "teen",
+    "teenage",
+    "high school",
+    "prom",
+    "mean girls",
+    "best friends",
+    "crush",
+    "camp"
+   ],
+   "genres": [
+    "Comedy"
+   ],
+   "keywords": [
+    "high school",
+    "teenager"
+   ],
+   "kids": false,
+   "blurb": "Snacks, blankets and teen drama.",
+   "related": [
+    "coming-of-age",
+    "romcom"
+   ]
+  },
+  {
+   "id": "game-night",
+   "label": "Game night",
+   "group": "occasions",
+   "aliases": [
+    "party",
+    "party movies",
+    "group watch",
+    "with friends",
+    "friends night",
+    "movie marathon",
+    "marathon",
+    "binge"
+   ],
+   "strong": [
+    "game night",
+    "movie marathon",
+    "marathon"
+   ],
+   "weak": [
+    "party",
+    "friends",
+    "ensemble",
+    "group of friends",
+    "binge",
+    "franchise",
+    "saga"
+   ],
+   "keywords": [
+    "ensemble cast"
+   ],
+   "blurb": "Movies for a crowd.",
+   "related": [
+    "laugh-out-loud",
+    "heist"
+   ]
+  },
+  {
+   "id": "rainy-day",
+   "label": "Rainy day",
+   "group": "occasions",
+   "aliases": [
+    "rainy",
+    "rain",
+    "sick day",
+    "lazy sunday",
+    "sunday",
+    "lazy day",
+    "stay in"
+   ],
+   "strong": [
+    "rainy day",
+    "sick day",
+    "lazy sunday"
+   ],
+   "weak": [
+    "rain",
+    "storm",
+    "cozy",
+    "comfort",
+    "stay in",
+    "blanket"
+   ],
+   "genres": [
+    "Drama",
+    "Comedy"
+   ],
+   "blurb": "Nowhere to be.",
+   "related": [
+    "cozy",
+    "winter",
+    "feel-good"
+   ]
+  },
+  {
+   "id": "short-and-sweet",
+   "label": "Short & sweet",
+   "group": "occasions",
+   "aliases": [
+    "short",
+    "short movies",
+    "quick watch",
+    "under 90 minutes",
+    "short films",
+    "quick",
+    "bite sized",
+    "bite-sized"
+   ],
+   "strong": [
+    "short film",
+    "short films",
+    "quick watch"
+   ],
+   "weak": [
+    "short",
+    "anthology"
+   ],
+   "keywords": [
+    "short film"
+   ],
+   "blurb": "Quick watches under 90 minutes.",
+   "related": [
+    "laugh-out-loud"
+   ]
+  },
+  {
+   "id": "background-watch",
+   "label": "Background watch",
+   "group": "occasions",
+   "aliases": [
+    "background",
+    "chill",
+    "relaxing",
+    "calm",
+    "nature",
+    "ambient",
+    "sleep",
+    "bedtime",
+    "soothing"
+   ],
+   "strong": [
+    "relaxing",
+    "soothing",
+    "calming",
+    "bedtime"
+   ],
+   "weak": [
+    "nature",
+    "landscape",
+    "scenic",
+    "ocean",
+    "wildlife",
+    "planet",
+    "travelogue",
+    "cooking",
+    "baking"
+   ],
+   "genres": [
+    "Documentary"
+   ],
+   "keywords": [
+    "nature",
+    "wildlife"
+   ],
+   "blurb": "Easy company while you do something else.",
+   "related": [
+    "nature",
+    "travel"
+   ]
+  },
+  {
+   "id": "heist",
+   "label": "Heist",
+   "group": "plots",
+   "aliases": [
+    "heists",
+    "heist movies",
+    "caper",
+    "robbery",
+    "bank robbery",
+    "con",
+    "con artist",
+    "grift",
+    "thieves",
+    "casino"
+   ],
+   "strong": [
+    "heist",
+    "caper",
+    "bank robbery",
+    "con artist",
+    "master thief",
+    "grift"
+   ],
+   "weak": [
+    "vault",
+    "robbery",
+    "rob",
+    "casino",
+    "safecracker",
+    "thieves",
+    "swindle",
+    "scam",
+    "diamond",
+    "crew",
+    "con man"
+   ],
+   "genres": [
+    "Crime"
+   ],
+   "keywords": [
+    "heist",
+    "robbery",
+    "con artist"
+   ],
+   "kids": false,
+   "blurb": "Assemble the crew. Crack the vault.",
+   "related": [
+    "crime",
+    "edge-of-seat",
+    "game-night"
+   ]
+  },
+  {
+   "id": "time-travel",
+   "label": "Time travel",
+   "group": "plots",
+   "aliases": [
+    "timetravel",
+    "time loop",
+    "time machine",
+    "time-travel",
+    "back to the future",
+    "time traveler",
+    "time traveller",
+    "groundhog"
+   ],
+   "strong": [
+    "time travel",
+    "time traveler",
+    "time traveller",
+    "time machine",
+    "time loop",
+    "time-travel",
+    "timeline"
+   ],
+   "weak": [
+    "paradox",
+    "future",
+    "past",
+    "alternate timeline",
+    "temporal",
+    "déjà vu",
+    "groundhog day",
+    "butterfly effect"
+   ],
+   "genres": [
+    "Sci-Fi"
+   ],
+   "keywords": [
+    "time travel",
+    "time loop",
+    "time machine"
+   ],
+   "blurb": "Back, forward and sideways.",
+   "related": [
+    "mind-bending",
+    "space",
+    "sci-fi"
+   ]
+  },
+  {
+   "id": "space",
+   "label": "Space",
+   "group": "plots",
+   "aliases": [
+    "outer space",
+    "space movies",
+    "astronaut",
+    "astronauts",
+    "mars",
+    "moon",
+    "space travel",
+    "galaxy",
+    "sci-fi space",
+    "space opera",
+    "cosmos",
+    "nasa"
+   ],
+   "strong": [
+    "outer space",
+    "space travel",
+    "astronaut",
+    "space station",
+    "space opera",
+    "spaceship",
+    "nasa",
+    "galaxy",
+    "interstellar"
+   ],
+   "weak": [
+    "mars",
+    "moon",
+    "alien",
+    "planet",
+    "orbit",
+    "starship",
+    "cosmos",
+    "rocket",
+    "spacecraft",
+    "asteroid",
+    "mission control"
+   ],
+   "genres": [
+    "Sci-Fi"
+   ],
+   "keywords": [
+    "space",
+    "outer space",
+    "astronaut",
+    "space travel",
+    "space opera"
+   ],
+   "blurb": "Out past the atmosphere.",
+   "related": [
+    "sci-fi",
+    "time-travel",
+    "alien-invasion"
+   ]
+  },
+  {
+   "id": "sci-fi",
+   "label": "Science fiction",
+   "group": "plots",
+   "aliases": [
+    "sci fi",
+    "scifi",
+    "sci-fi",
+    "science fiction",
+    "futuristic",
+    "dystopia",
+    "dystopian",
+    "cyberpunk",
+    "robots",
+    "ai"
+   ],
+   "strong": [
+    "science fiction",
+    "sci-fi",
+    "scifi",
+    "dystopia",
+    "dystopian",
+    "cyberpunk",
+    "artificial intelligence"
+   ],
+   "weak": [
+    "robot",
+    "android",
+    "future",
+    "post-apocalyptic",
+    "clone",
+    "technology",
+    "virtual reality",
+    "simulation"
+   ],
+   "genres": [
+    "Sci-Fi"
+   ],
+   "keywords": [
+    "dystopia",
+    "artificial intelligence",
+    "cyberpunk"
+   ],
+   "blurb": "What if?",
+   "related": [
+    "space",
+    "time-travel",
+    "mind-bending"
+   ],
+   "genreOnly": true
+  },
+  {
+   "id": "alien-invasion",
+   "label": "Alien invasion",
+   "group": "plots",
+   "aliases": [
+    "aliens",
+    "alien",
+    "ufo",
+    "first contact",
+    "extraterrestrial",
+    "invasion"
+   ],
+   "strong": [
+    "alien invasion",
+    "first contact",
+    "extraterrestrial",
+    "ufo"
+   ],
+   "weak": [
+    "alien",
+    "aliens",
+    "invasion",
+    "mothership",
+    "flying saucer",
+    "abduction"
+   ],
+   "genres": [
+    "Sci-Fi"
+   ],
+   "keywords": [
+    "alien invasion",
+    "alien",
+    "ufo"
+   ],
+   "blurb": "They are here.",
+   "related": [
+    "space",
+    "sci-fi"
+   ]
+  },
+  {
+   "id": "zombie",
+   "label": "Zombies",
+   "group": "plots",
+   "aliases": [
+    "zombie",
+    "zombies",
+    "undead",
+    "walking dead",
+    "zombie apocalypse",
+    "outbreak",
+    "infected"
+   ],
+   "strong": [
+    "zombie",
+    "zombies",
+    "undead",
+    "zombie apocalypse",
+    "living dead"
+   ],
+   "weak": [
+    "outbreak",
+    "infected",
+    "plague",
+    "survivors",
+    "walker",
+    "walkers",
+    "apocalypse",
+    "virus"
+   ],
+   "genres": [
+    "Horror"
+   ],
+   "keywords": [
+    "zombie",
+    "zombie apocalypse"
+   ],
+   "kids": false,
+   "blurb": "Run, hide, repeat.",
+   "related": [
+    "horror",
+    "apocalypse",
+    "halloween"
+   ]
+  },
+  {
+   "id": "apocalypse",
+   "label": "Apocalypse",
+   "group": "plots",
+   "aliases": [
+    "post-apocalyptic",
+    "post apocalyptic",
+    "end of the world",
+    "survival",
+    "wasteland",
+    "doomsday"
+   ],
+   "strong": [
+    "apocalypse",
+    "post-apocalyptic",
+    "end of the world",
+    "doomsday",
+    "wasteland"
+   ],
+   "weak": [
+    "survival",
+    "survivors",
+    "pandemic",
+    "nuclear",
+    "collapse",
+    "last man"
+   ],
+   "genres": [
+    "Sci-Fi",
+    "Thriller"
+   ],
+   "keywords": [
+    "post-apocalyptic",
+    "end of the world"
+   ],
+   "kids": false,
+   "blurb": "After everything falls apart.",
+   "related": [
+    "zombie",
+    "disaster",
+    "sci-fi"
+   ]
+  },
+  {
+   "id": "disaster",
+   "label": "Disaster",
+   "group": "plots",
+   "aliases": [
+    "disaster movies",
+    "earthquake",
+    "tornado",
+    "volcano",
+    "tsunami",
+    "flood",
+    "natural disaster",
+    "catastrophe"
+   ],
+   "strong": [
+    "disaster",
+    "natural disaster",
+    "earthquake",
+    "tornado",
+    "volcano",
+    "tsunami",
+    "catastrophe"
+   ],
+   "weak": [
+    "flood",
+    "hurricane",
+    "avalanche",
+    "meteor",
+    "asteroid",
+    "survivors",
+    "storm",
+    "wildfire",
+    "sinking",
+    "skyscraper fire"
+   ],
+   "keywords": [
+    "natural disaster",
+    "earthquake",
+    "tornado",
+    "volcano"
+   ],
+   "blurb": "Mother Nature has notes.",
+   "related": [
+    "apocalypse",
+    "edge-of-seat",
+    "adrenaline"
+   ]
+  },
+  {
+   "id": "road-trip",
+   "label": "Road trip",
+   "group": "plots",
+   "aliases": [
+    "road movie",
+    "roadtrip",
+    "road trips",
+    "road movies",
+    "cross country",
+    "cross-country",
+    "buddy road"
+   ],
+   "strong": [
+    "road trip",
+    "road movie",
+    "cross-country",
+    "cross country",
+    "roadtrip"
+   ],
+   "weak": [
+    "highway",
+    "van",
+    "rv",
+    "motorhome",
+    "hitchhiker",
+    "journey",
+    "drive across",
+    "route 66"
+   ],
+   "keywords": [
+    "road trip"
+   ],
+   "blurb": "Windows down, plan optional.",
+   "related": [
+    "summer-vacation",
+    "buddy-comedy",
+    "adventure"
+   ]
+  },
+  {
+   "id": "buddy-comedy",
+   "label": "Buddy comedy",
+   "group": "plots",
+   "aliases": [
+    "buddy",
+    "buddy cop",
+    "buddies",
+    "odd couple",
+    "bromance",
+    "best friends"
+   ],
+   "strong": [
+    "buddy comedy",
+    "buddy cop",
+    "odd couple",
+    "bromance"
+   ],
+   "weak": [
+    "partners",
+    "unlikely friends",
+    "mismatched",
+    "duo",
+    "best friends"
+   ],
+   "genres": [
+    "Comedy"
+   ],
+   "keywords": [
+    "buddy cop",
+    "buddy comedy",
+    "odd couple"
+   ],
+   "kids": false,
+   "blurb": "Two misfits, one mess.",
+   "related": [
+    "laugh-out-loud",
+    "road-trip"
+   ]
+  },
+  {
+   "id": "revenge",
+   "label": "Revenge",
+   "group": "plots",
+   "aliases": [
+    "vengeance",
+    "payback",
+    "vigilante",
+    "revenge thriller",
+    "avenge",
+    "retribution"
+   ],
+   "strong": [
+    "revenge",
+    "vengeance",
+    "avenge",
+    "vigilante",
+    "retribution",
+    "payback"
+   ],
+   "weak": [
+    "betrayal",
+    "hit list",
+    "seek justice",
+    "wronged",
+    "hunt down",
+    "kill list"
+   ],
+   "genres": [
+    "Thriller",
+    "Action",
+    "Crime"
+   ],
+   "keywords": [
+    "revenge",
+    "vigilante"
+   ],
+   "kids": false,
+   "blurb": "Served cold.",
+   "related": [
+    "dark-gritty",
+    "adrenaline",
+    "western"
+   ]
+  },
+  {
+   "id": "underdog",
+   "label": "Underdog",
+   "group": "plots",
+   "aliases": [
+    "underdogs",
+    "against the odds",
+    "comeback",
+    "rags to riches",
+    "long shot",
+    "sleeper hit",
+    "scrappy"
+   ],
+   "strong": [
+    "underdog",
+    "against all odds",
+    "against the odds",
+    "comeback",
+    "rags to riches",
+    "long shot"
+   ],
+   "weak": [
+    "ragtag",
+    "misfit",
+    "misfits",
+    "scrappy",
+    "nobody",
+    "small town team",
+    "dream big",
+    "second chance"
+   ],
+   "genres": [
+    "Sports",
+    "Drama"
+   ],
+   "keywords": [
+    "underdog",
+    "comeback"
+   ],
+   "blurb": "Nobody believes in them. Except you.",
+   "related": [
+    "sports-movies",
+    "feel-good",
+    "coming-of-age"
+   ]
+  },
+  {
+   "id": "coming-of-age",
+   "label": "Coming of age",
+   "group": "plots",
+   "aliases": [
+    "coming of age",
+    "teen drama",
+    "growing up",
+    "teenage",
+    "adolescence",
+    "first love",
+    "high school",
+    "growing pains",
+    "rite of passage",
+    "youth"
+   ],
+   "strong": [
+    "coming of age",
+    "coming-of-age",
+    "growing up",
+    "first love",
+    "rite of passage",
+    "adolescence"
+   ],
+   "weak": [
+    "teenager",
+    "teen",
+    "high school",
+    "summer",
+    "awkward",
+    "prom",
+    "graduation",
+    "puberty",
+    "first kiss"
+   ],
+   "genres": [
+    "Drama"
+   ],
+   "keywords": [
+    "coming of age",
+    "teenager"
+   ],
+   "blurb": "The year everything changed.",
+   "related": [
+    "sleepover",
+    "summer-vacation"
+   ]
+  },
+  {
+   "id": "musicals",
+   "label": "Musicals",
+   "group": "plots",
+   "aliases": [
+    "musical",
+    "musical movies",
+    "singing",
+    "sing along",
+    "sing-along",
+    "broadway",
+    "songs",
+    "song and dance"
+   ],
+   "strong": [
+    "musical",
+    "musicals",
+    "broadway",
+    "sing-along",
+    "song and dance"
+   ],
+   "weak": [
+    "singing",
+    "songs",
+    "stage",
+    "choreography",
+    "opera",
+    "dance",
+    "choir",
+    "soundtrack",
+    "jukebox"
+   ],
+   "genres": [
+    "Musical"
+   ],
+   "keywords": [
+    "musical",
+    "broadway"
+   ],
+   "blurb": "Break into song.",
+   "related": [
+    "family-night",
+    "romcom"
+   ],
+   "genreOnly": true
+  },
+  {
+   "id": "war",
+   "label": "War",
+   "group": "plots",
+   "aliases": [
+    "war movies",
+    "wwii",
+    "world war 2",
+    "world war ii",
+    "ww2",
+    "world war one",
+    "ww1",
+    "military",
+    "battle",
+    "soldiers",
+    "vietnam"
+   ],
+   "strong": [
+    "war",
+    "world war ii",
+    "world war 2",
+    "world war i",
+    "wwii",
+    "ww2",
+    "vietnam war",
+    "battlefield"
+   ],
+   "weak": [
+    "soldier",
+    "soldiers",
+    "army",
+    "platoon",
+    "navy",
+    "combat",
+    "trench",
+    "resistance",
+    "battle",
+    "military",
+    "fighter pilot",
+    "d-day",
+    "veteran"
+   ],
+   "genres": [
+    "War"
+   ],
+   "keywords": [
+    "world war ii",
+    "war"
+   ],
+   "kids": false,
+   "blurb": "Courage, loss and the front line.",
+   "related": [
+    "history",
+    "true-story",
+    "fourth-of-july"
+   ],
+   "genreOnly": true
+  },
+  {
+   "id": "superhero",
+   "label": "Superhero",
+   "group": "plots",
+   "aliases": [
+    "superheroes",
+    "super hero",
+    "super heroes",
+    "marvel",
+    "dc",
+    "comic book",
+    "comic-book",
+    "caped",
+    "vigilante hero",
+    "heroes",
+    "mcu"
+   ],
+   "strong": [
+    "superhero",
+    "superheroes",
+    "super hero",
+    "comic book",
+    "comic-book",
+    "superpowers",
+    "super powers"
+   ],
+   "weak": [
+    "marvel",
+    "dc comics",
+    "mutant",
+    "masked",
+    "avenger",
+    "avengers",
+    "justice league",
+    "powers",
+    "hero",
+    "sidekick",
+    "villain"
+   ],
+   "genres": [
+    "Action",
+    "Sci-Fi",
+    "Fantasy"
+   ],
+   "keywords": [
+    "superhero",
+    "based on comic",
+    "super power"
+   ],
+   "blurb": "Capes, powers and big villains.",
+   "related": [
+    "adrenaline",
+    "sci-fi",
+    "family-night"
+   ]
+  },
+  {
+   "id": "noir",
+   "label": "Noir",
+   "group": "plots",
+   "aliases": [
+    "film noir",
+    "neo-noir",
+    "neo noir",
+    "hardboiled",
+    "hard-boiled",
+    "detective noir",
+    "private eye"
+   ],
+   "strong": [
+    "film noir",
+    "neo-noir",
+    "noir",
+    "hardboiled",
+    "hard-boiled",
+    "private eye"
+   ],
+   "weak": [
+    "femme fatale",
+    "detective",
+    "shadows",
+    "rain-soaked",
+    "trench coat",
+    "corrupt cop",
+    "smoky"
+   ],
+   "genres": [
+    "Noir",
+    "Crime",
+    "Mystery"
+   ],
+   "keywords": [
+    "film noir",
+    "neo-noir",
+    "femme fatale"
+   ],
+   "kids": false,
+   "blurb": "Shadows, smoke and bad decisions.",
+   "related": [
+    "whodunit",
+    "dark-gritty",
+    "crime"
+   ],
+   "genreOnly": true
+  },
+  {
+   "id": "slasher",
+   "label": "Slashers",
+   "group": "plots",
+   "aliases": [
+    "slasher",
+    "slasher movies",
+    "killer",
+    "serial killer",
+    "masked killer",
+    "final girl",
+    "stalk and slash",
+    "scream"
+   ],
+   "strong": [
+    "slasher",
+    "masked killer",
+    "final girl",
+    "serial killer",
+    "stalk and slash"
+   ],
+   "weak": [
+    "killer",
+    "knife",
+    "mask",
+    "murders",
+    "teenagers killed",
+    "camp counselors",
+    "massacre",
+    "butcher"
+   ],
+   "genres": [
+    "Horror"
+   ],
+   "keywords": [
+    "slasher",
+    "serial killer",
+    "masked killer"
+   ],
+   "kids": false,
+   "blurb": "Rule one: never say \"I'll be right back\".",
+   "related": [
+    "horror",
+    "halloween",
+    "zombie"
+   ]
+  },
+  {
+   "id": "horror",
+   "label": "Horror",
+   "group": "plots",
+   "aliases": [
+    "scary",
+    "scary movies",
+    "spooky",
+    "creepy",
+    "frightening",
+    "terrifying",
+    "fright",
+    "haunted",
+    "haunted house",
+    "supernatural",
+    "paranormal",
+    "possession",
+    "exorcism",
+    "ghost",
+    "ghosts"
+   ],
+   "strong": [
+    "horror",
+    "haunted house",
+    "supernatural",
+    "paranormal",
+    "possession",
+    "exorcism",
+    "ghost story"
+   ],
+   "weak": [
+    "ghost",
+    "haunted",
+    "demon",
+    "curse",
+    "cursed",
+    "evil",
+    "terror",
+    "creepy",
+    "poltergeist",
+    "occult",
+    "sinister",
+    "nightmare"
+   ],
+   "genres": [
+    "Horror"
+   ],
+   "keywords": [
+    "haunted house",
+    "possession",
+    "supernatural",
+    "ghost"
+   ],
+   "kids": false,
+   "blurb": "Lights off. Volume up.",
+   "related": [
+    "halloween",
+    "slasher",
+    "zombie"
+   ],
+   "genreOnly": true
+  },
+  {
+   "id": "whodunit",
+   "label": "Whodunit",
+   "group": "plots",
+   "aliases": [
+    "whodunnit",
+    "who done it",
+    "murder mystery",
+    "murder mysteries",
+    "detective",
+    "detectives",
+    "mystery",
+    "mysteries",
+    "cozy mystery",
+    "locked room",
+    "clue",
+    "sleuth"
+   ],
+   "strong": [
+    "whodunit",
+    "whodunnit",
+    "murder mystery",
+    "locked room",
+    "sleuth",
+    "amateur detective"
+   ],
+   "weak": [
+    "detective",
+    "murder",
+    "suspects",
+    "clues",
+    "inspector",
+    "investigation",
+    "poirot",
+    "sherlock",
+    "mansion",
+    "red herring",
+    "crime solving"
+   ],
+   "genres": [
+    "Mystery"
+   ],
+   "keywords": [
+    "whodunit",
+    "murder mystery",
+    "detective"
+   ],
+   "kids": false,
+   "blurb": "Everyone has a motive.",
+   "related": [
+    "noir",
+    "mind-bending",
+    "cozy"
+   ]
+  },
+  {
+   "id": "crime",
+   "label": "Crime & gangsters",
+   "group": "plots",
+   "aliases": [
+    "gangster",
+    "gangsters",
+    "mafia",
+    "mob",
+    "organized crime",
+    "cartel",
+    "crime movies",
+    "crime drama",
+    "drug lord",
+    "heist crime"
+   ],
+   "strong": [
+    "gangster",
+    "mafia",
+    "organized crime",
+    "crime boss",
+    "mob boss",
+    "cartel"
+   ],
+   "weak": [
+    "mob",
+    "mobster",
+    "hitman",
+    "drug dealer",
+    "underworld",
+    "criminal empire",
+    "godfather",
+    "prison",
+    "heist"
+   ],
+   "genres": [
+    "Crime"
+   ],
+   "keywords": [
+    "organized crime",
+    "mafia",
+    "gangster"
+   ],
+   "kids": false,
+   "blurb": "Families, empires and bad business.",
+   "related": [
+    "heist",
+    "dark-gritty",
+    "revenge"
+   ]
+  },
+  {
+   "id": "spy",
+   "label": "Spies",
+   "group": "plots",
+   "aliases": [
+    "spy",
+    "spy movies",
+    "espionage",
+    "secret agent",
+    "agents",
+    "cia",
+    "mi6",
+    "kgb",
+    "cold war",
+    "bond",
+    "assassin"
+   ],
+   "strong": [
+    "espionage",
+    "secret agent",
+    "spy",
+    "spies",
+    "cia",
+    "mi6",
+    "kgb",
+    "cold war"
+   ],
+   "weak": [
+    "undercover",
+    "agent",
+    "mole",
+    "double agent",
+    "assassin",
+    "intelligence",
+    "covert",
+    "mission",
+    "handler"
+   ],
+   "genres": [
+    "Thriller",
+    "Action"
+   ],
+   "keywords": [
+    "spy",
+    "espionage",
+    "secret agent"
+   ],
+   "kids": false,
+   "blurb": "Trust no one.",
+   "related": [
+    "edge-of-seat",
+    "adrenaline",
+    "heist"
+   ]
+  },
+  {
+   "id": "courtroom",
+   "label": "Courtroom",
+   "group": "plots",
+   "aliases": [
+    "legal",
+    "legal drama",
+    "lawyer",
+    "lawyers",
+    "trial",
+    "court",
+    "courtroom drama",
+    "law"
+   ],
+   "strong": [
+    "courtroom",
+    "legal drama",
+    "trial",
+    "lawyer",
+    "attorney",
+    "jury"
+   ],
+   "weak": [
+    "court",
+    "verdict",
+    "defense",
+    "prosecutor",
+    "judge",
+    "legal thriller",
+    "lawsuit",
+    "justice"
+   ],
+   "genres": [
+    "Drama",
+    "Crime"
+   ],
+   "keywords": [
+    "courtroom",
+    "trial",
+    "lawyer"
+   ],
+   "blurb": "Order in the court.",
+   "related": [
+    "true-story"
+   ]
+  },
+  {
+   "id": "martial-arts",
+   "label": "Martial arts",
+   "group": "plots",
+   "aliases": [
+    "kung fu",
+    "kungfu",
+    "karate",
+    "samurai",
+    "wuxia",
+    "ninja",
+    "kung-fu",
+    "dojo",
+    "fight movies"
+   ],
+   "strong": [
+    "martial arts",
+    "kung fu",
+    "kung-fu",
+    "karate",
+    "samurai",
+    "wuxia",
+    "ninja",
+    "dojo"
+   ],
+   "weak": [
+    "sensei",
+    "tournament",
+    "swordsman",
+    "master",
+    "shaolin",
+    "fighting",
+    "jiu-jitsu",
+    "taekwondo"
+   ],
+   "genres": [
+    "Action"
+   ],
+   "keywords": [
+    "martial arts",
+    "kung fu",
+    "samurai"
+   ],
+   "blurb": "Discipline and devastating kicks.",
+   "related": [
+    "adrenaline",
+    "lunar-new-year"
+   ]
+  },
+  {
+   "id": "western",
+   "label": "Westerns",
+   "group": "plots",
+   "aliases": [
+    "westerns",
+    "western",
+    "cowboy",
+    "cowboys",
+    "wild west",
+    "spaghetti western",
+    "outlaw",
+    "frontier",
+    "gunslinger"
+   ],
+   "strong": [
+    "western",
+    "wild west",
+    "spaghetti western",
+    "gunslinger",
+    "outlaw"
+   ],
+   "weak": [
+    "cowboy",
+    "sheriff",
+    "saloon",
+    "frontier",
+    "horse",
+    "ranch",
+    "duel",
+    "bounty hunter",
+    "stagecoach"
+   ],
+   "genres": [
+    "Western"
+   ],
+   "keywords": [
+    "western",
+    "cowboy",
+    "wild west"
+   ],
+   "blurb": "High noon on the frontier.",
+   "related": [
+    "revenge",
+    "adventure"
+   ],
+   "genreOnly": true
+  },
+  {
+   "id": "fantasy-quest",
+   "label": "Fantasy quest",
+   "group": "plots",
+   "aliases": [
+    "fantasy",
+    "epic fantasy",
+    "swords and sorcery",
+    "dragons",
+    "wizards",
+    "wizard",
+    "magic",
+    "magical",
+    "medieval",
+    "fairy tale",
+    "fairytale",
+    "sword and sorcery",
+    "tolkien"
+   ],
+   "strong": [
+    "fantasy",
+    "epic fantasy",
+    "swords and sorcery",
+    "dragon",
+    "dragons",
+    "wizard",
+    "wizards",
+    "fairy tale",
+    "fairytale"
+   ],
+   "weak": [
+    "quest",
+    "magic",
+    "magical",
+    "sorcerer",
+    "kingdom",
+    "elves",
+    "dwarves",
+    "prophecy",
+    "enchanted",
+    "witch",
+    "sword",
+    "realm"
+   ],
+   "genres": [
+    "Fantasy"
+   ],
+   "keywords": [
+    "wizard",
+    "dragon",
+    "sword and sorcery",
+    "magic"
+   ],
+   "blurb": "Maps, magic and monsters.",
+   "related": [
+    "kids",
+    "adventure",
+    "superhero"
+   ],
+   "genreOnly": true
+  },
+  {
+   "id": "animation",
+   "label": "Animation",
+   "group": "plots",
+   "aliases": [
+    "animated",
+    "animated movies",
+    "animation movies",
+    "cartoons",
+    "pixar",
+    "disney",
+    "anime",
+    "studio ghibli",
+    "ghibli",
+    "dreamworks",
+    "stop motion",
+    "stop-motion",
+    "claymation"
+   ],
+   "strong": [
+    "animated",
+    "animation",
+    "pixar",
+    "stop motion",
+    "stop-motion",
+    "claymation",
+    "anime"
+   ],
+   "weak": [
+    "cartoon",
+    "disney",
+    "dreamworks",
+    "ghibli",
+    "hand-drawn",
+    "computer animated",
+    "talking toys"
+   ],
+   "genres": [
+    "Animation"
+   ],
+   "keywords": [
+    "anime",
+    "stop motion",
+    "computer animation"
+   ],
+   "blurb": "Hand-drawn, computer-made, always colourful.",
+   "related": [
+    "family-night",
+    "kids"
+   ],
+   "genreOnly": true
+  },
+  {
+   "id": "sports-movies",
+   "label": "Sports",
+   "group": "real",
+   "aliases": [
+    "sports",
+    "sport",
+    "sports movies",
+    "sports films",
+    "football",
+    "basketball",
+    "baseball",
+    "boxing",
+    "racing",
+    "soccer",
+    "hockey",
+    "golf",
+    "tennis",
+    "athlete",
+    "coach",
+    "team"
+   ],
+   "strong": [
+    "sports",
+    "sport",
+    "football",
+    "basketball",
+    "baseball",
+    "boxing",
+    "soccer",
+    "hockey",
+    "coach",
+    "olympic",
+    "olympics",
+    "championship"
+   ],
+   "weak": [
+    "team",
+    "athlete",
+    "tournament",
+    "stadium",
+    "race",
+    "league",
+    "trainer",
+    "player",
+    "underdog",
+    "training montage",
+    "locker room",
+    "racing"
+   ],
+   "genres": [
+    "Sports"
+   ],
+   "keywords": [
+    "sport",
+    "football",
+    "basketball",
+    "boxing",
+    "baseball",
+    "coach"
+   ],
+   "blurb": "Game day, any day.",
+   "related": [
+    "underdog",
+    "true-story"
+   ],
+   "genreOnly": true
+  },
+  {
+   "id": "true-crime",
+   "label": "True crime",
+   "group": "real",
+   "aliases": [
+    "true-crime",
+    "real crime",
+    "real life crime",
+    "crime documentary",
+    "murder documentary",
+    "cold case",
+    "serial killers",
+    "forensic",
+    "investigation"
+   ],
+   "strong": [
+    "true crime",
+    "true-crime",
+    "cold case",
+    "murder trial",
+    "forensic"
+   ],
+   "weak": [
+    "investigation",
+    "detectives",
+    "missing person",
+    "unsolved",
+    "killer",
+    "case files",
+    "court",
+    "confession",
+    "podcast"
+   ],
+   "genres": [
+    "Documentary",
+    "Crime"
+   ],
+   "keywords": [
+    "true crime",
+    "murder",
+    "serial killer",
+    "investigation"
+   ],
+   "kids": false,
+   "blurb": "Real cases. Real consequences.",
+   "related": [
+    "whodunit",
+    "documentary",
+    "courtroom"
+   ]
+  },
+  {
+   "id": "true-story",
+   "label": "Based on a true story",
+   "group": "real",
+   "aliases": [
+    "based on a true story",
+    "true story",
+    "true stories",
+    "inspired by true events",
+    "based on true events",
+    "real life",
+    "real events",
+    "biopic",
+    "biopics",
+    "biography",
+    "biographical",
+    "based on real events",
+    "true events"
+   ],
+   "strong": [
+    "based on a true story",
+    "true story",
+    "based on true events",
+    "inspired by true events",
+    "based on real events",
+    "biopic",
+    "biography",
+    "biographical"
+   ],
+   "weak": [
+    "real life",
+    "real events",
+    "true events",
+    "actual events",
+    "memoir",
+    "historical figure",
+    "non-fiction",
+    "nonfiction"
+   ],
+   "genres": [
+    "History",
+    "Documentary",
+    "Drama"
+   ],
+   "keywords": [
+    "based on true story",
+    "biography",
+    "biopic"
+   ],
+   "blurb": "It really happened.",
+   "related": [
+    "history",
+    "courtroom",
+    "war"
+   ]
+  },
+  {
+   "id": "documentary",
+   "label": "Documentaries",
+   "group": "real",
+   "aliases": [
+    "documentary",
+    "documentaries",
+    "docs",
+    "doc",
+    "docuseries",
+    "nature documentary",
+    "non fiction",
+    "non-fiction"
+   ],
+   "strong": [
+    "documentary",
+    "documentaries",
+    "docuseries",
+    "docu-series",
+    "non-fiction",
+    "nonfiction"
+   ],
+   "weak": [
+    "interviews",
+    "archive footage",
+    "investigative",
+    "real people",
+    "exposé",
+    "expose"
+   ],
+   "genres": [
+    "Documentary"
+   ],
+   "keywords": [
+    "documentary",
+    "docuseries"
+   ],
+   "blurb": "Real people. Real places. Real stories.",
+   "related": [
+    "true-crime",
+    "nature",
+    "history"
+   ],
+   "genreOnly": true
+  },
+  {
+   "id": "nature",
+   "label": "Nature & wildlife",
+   "group": "real",
+   "aliases": [
+    "nature",
+    "wildlife",
+    "animals",
+    "planet earth",
+    "ocean",
+    "oceans",
+    "safari",
+    "natural world",
+    "earth",
+    "environment",
+    "climate"
+   ],
+   "strong": [
+    "nature documentary",
+    "wildlife",
+    "planet earth",
+    "natural world",
+    "safari"
+   ],
+   "weak": [
+    "animals",
+    "ocean",
+    "jungle",
+    "savannah",
+    "predator",
+    "migration",
+    "coral",
+    "whales",
+    "birds",
+    "forest"
+   ],
+   "genres": [
+    "Documentary"
+   ],
+   "keywords": [
+    "nature",
+    "wildlife",
+    "animal",
+    "ocean"
+   ],
+   "blurb": "The natural world in 4K.",
+   "related": [
+    "documentary",
+    "background-watch"
+   ]
+  },
+  {
+   "id": "history",
+   "label": "History",
+   "group": "real",
+   "aliases": [
+    "historical",
+    "history",
+    "period piece",
+    "period drama",
+    "costume drama",
+    "ancient",
+    "medieval",
+    "victorian",
+    "roman",
+    "rome",
+    "royal",
+    "royals",
+    "monarchy"
+   ],
+   "strong": [
+    "historical drama",
+    "period piece",
+    "period drama",
+    "costume drama",
+    "ancient rome",
+    "medieval",
+    "victorian",
+    "monarchy"
+   ],
+   "weak": [
+    "king",
+    "queen",
+    "emperor",
+    "empire",
+    "revolution",
+    "dynasty",
+    "royal court",
+    "regency",
+    "renaissance",
+    "crusade",
+    "viking",
+    "vikings"
+   ],
+   "genres": [
+    "History"
+   ],
+   "keywords": [
+    "historical",
+    "monarchy",
+    "ancient rome"
+   ],
+   "blurb": "Another time, another set of rules.",
+   "related": [
+    "war",
+    "true-story",
+    "fantasy-quest"
+   ]
+  },
+  {
+   "id": "travel",
+   "label": "Travel",
+   "group": "real",
+   "aliases": [
+    "travel",
+    "travelogue",
+    "journey",
+    "trip",
+    "world travel",
+    "abroad",
+    "vacation",
+    "getaway",
+    "wanderlust",
+    "food travel"
+   ],
+   "strong": [
+    "travel",
+    "travelogue",
+    "backpacking",
+    "wanderlust"
+   ],
+   "weak": [
+    "journey",
+    "abroad",
+    "tourist",
+    "globetrotting",
+    "exotic",
+    "paris",
+    "italy",
+    "tokyo",
+    "rome",
+    "venice",
+    "tuscany",
+    "bali"
+   ],
+   "keywords": [
+    "travel",
+    "backpacking"
+   ],
+   "blurb": "Pack a bag; leave the passport at home.",
+   "related": [
+    "summer-vacation",
+    "road-trip",
+    "documentary"
+   ]
+  },
+  {
+   "id": "food",
+   "label": "Food & cooking",
+   "group": "real",
+   "aliases": [
+    "cooking",
+    "cook",
+    "chef",
+    "chefs",
+    "baking",
+    "food",
+    "foodie",
+    "restaurant",
+    "culinary",
+    "kitchen",
+    "bake off"
+   ],
+   "strong": [
+    "chef",
+    "chefs",
+    "cooking",
+    "baking",
+    "culinary",
+    "restaurant",
+    "food"
+   ],
+   "weak": [
+    "kitchen",
+    "recipe",
+    "bakery",
+    "michelin",
+    "cuisine",
+    "dinner",
+    "pastry",
+    "menu"
+   ],
+   "keywords": [
+    "cooking",
+    "chef",
+    "restaurant",
+    "baking"
+   ],
+   "blurb": "Plates, passion and pressure.",
+   "related": [
+    "feel-good",
+    "travel"
+   ]
+  },
+  {
+   "id": "music-docs",
+   "label": "Music & concerts",
+   "group": "real",
+   "aliases": [
+    "concert",
+    "concerts",
+    "concert film",
+    "rockumentary",
+    "band",
+    "bands",
+    "rock",
+    "rock and roll",
+    "hip hop",
+    "jazz",
+    "musician",
+    "pop star",
+    "biopic music",
+    "music documentary"
+   ],
+   "strong": [
+    "concert film",
+    "rockumentary",
+    "music documentary",
+    "concert",
+    "band"
+   ],
+   "weak": [
+    "musician",
+    "rock star",
+    "album",
+    "tour",
+    "recording",
+    "singer",
+    "songwriter",
+    "guitar",
+    "jazz",
+    "hip hop",
+    "rapper",
+    "orchestra"
+   ],
+   "genres": [
+    "Music"
+   ],
+   "keywords": [
+    "concert",
+    "rock band",
+    "musician"
+   ],
+   "blurb": "Turn it up.",
+   "related": [
+    "musicals",
+    "documentary"
+   ]
+  },
+  {
+   "id": "lgbtq",
+   "label": "LGBTQ+",
+   "group": "real",
+   "aliases": [
+    "lgbt",
+    "lgbtq",
+    "lgbtq+",
+    "queer",
+    "gay",
+    "lesbian",
+    "pride",
+    "pride month",
+    "trans",
+    "transgender",
+    "coming out"
+   ],
+   "strong": [
+    "lgbtq",
+    "lgbt",
+    "queer",
+    "gay",
+    "lesbian",
+    "transgender",
+    "coming out",
+    "pride"
+   ],
+   "weak": [
+    "bisexual",
+    "drag",
+    "same-sex",
+    "non-binary",
+    "nonbinary"
+   ],
+   "keywords": [
+    "lgbt",
+    "gay",
+    "lesbian",
+    "transgender",
+    "queer"
+   ],
+   "kids": false,
+   "blurb": "Stories that celebrate every kind of love.",
+   "related": [
+    "date-night",
+    "coming-of-age"
+   ]
+  },
+  {
+   "id": "foreign-language",
+   "label": "International",
+   "group": "real",
+   "aliases": [
+    "foreign",
+    "foreign films",
+    "foreign language",
+    "subtitled",
+    "subtitles",
+    "world cinema",
+    "international",
+    "korean",
+    "k-drama",
+    "kdrama",
+    "japanese",
+    "french",
+    "spanish",
+    "german",
+    "italian",
+    "bollywood",
+    "hindi",
+    "chinese",
+    "turkish",
+    "scandinavian",
+    "nordic noir",
+    "anime"
+   ],
+   "strong": [
+    "foreign language",
+    "world cinema",
+    "international",
+    "k-drama",
+    "kdrama",
+    "bollywood",
+    "nordic noir"
+   ],
+   "weak": [
+    "korean",
+    "japanese",
+    "french",
+    "spanish",
+    "german",
+    "italian",
+    "hindi",
+    "mandarin",
+    "cantonese",
+    "turkish",
+    "swedish",
+    "danish",
+    "norwegian",
+    "subtitled"
+   ],
+   "keywords": [
+    "foreign language",
+    "korean",
+    "bollywood"
+   ],
+   "blurb": "Cinema from everywhere.",
+   "related": [
+    "diwali",
+    "lunar-new-year"
+   ]
+  },
+  {
+   "id": "cult-classics",
+   "label": "Cult classics",
+   "group": "styles",
+   "aliases": [
+    "cult",
+    "cult classic",
+    "cult films",
+    "cult movies",
+    "midnight movies",
+    "b movie",
+    "b-movie",
+    "camp",
+    "so bad its good",
+    "so bad it's good",
+    "grindhouse",
+    "underground"
+   ],
+   "strong": [
+    "cult classic",
+    "cult classics",
+    "cult film",
+    "cult movie",
+    "midnight movie",
+    "b movie",
+    "b-movie",
+    "grindhouse",
+    "so bad it's good"
+   ],
+   "weak": [
+    "camp",
+    "schlock",
+    "cult following",
+    "underground",
+    "low budget",
+    "exploitation",
+    "midnight",
+    "kitsch"
+   ],
+   "keywords": [
+    "cult film",
+    "b movie",
+    "grindhouse"
+   ],
+   "blurb": "Beloved by the few who found them first.",
+   "related": [
+    "horror",
+    "sci-fi",
+    "laugh-out-loud"
+   ]
+  },
+  {
+   "id": "hidden-gems",
+   "label": "Hidden gems",
+   "group": "styles",
+   "aliases": [
+    "hidden gem",
+    "underrated",
+    "overlooked",
+    "sleeper",
+    "under the radar",
+    "indie",
+    "independent",
+    "indie films",
+    "arthouse",
+    "art house",
+    "festival"
+   ],
+   "strong": [
+    "hidden gem",
+    "hidden gems",
+    "underrated",
+    "overlooked",
+    "sleeper hit",
+    "arthouse",
+    "art house"
+   ],
+   "weak": [
+    "indie",
+    "independent film",
+    "festival",
+    "sundance",
+    "cannes",
+    "low-budget",
+    "auteur"
+   ],
+   "keywords": [
+    "independent film",
+    "sundance"
+   ],
+   "blurb": "Underrated and undiscovered.",
+   "related": [
+    "cult-classics",
+    "foreign-language"
+   ]
+  },
+  {
+   "id": "classics",
+   "label": "Classics",
+   "group": "styles",
+   "aliases": [
+    "classic",
+    "classics",
+    "old movies",
+    "golden age",
+    "golden age of hollywood",
+    "black and white",
+    "old hollywood",
+    "silent",
+    "silent films",
+    "vintage",
+    "retro",
+    "oldies",
+    "80s",
+    "90s",
+    "70s",
+    "60s",
+    "50s"
+   ],
+   "strong": [
+    "classic",
+    "classics",
+    "golden age",
+    "old hollywood",
+    "black and white",
+    "silent film",
+    "vintage"
+   ],
+   "weak": [
+    "black-and-white",
+    "technicolor",
+    "studio era",
+    "screwball",
+    "hollywood"
+   ],
+   "keywords": [
+    "black and white",
+    "silent film"
+   ],
+   "blurb": "The ones that started it all.",
+   "related": [
+    "noir",
+    "western",
+    "musicals"
+   ]
+  },
+  {
+   "id": "feel-the-80s",
+   "label": "80s & 90s nostalgia",
+   "group": "styles",
+   "aliases": [
+    "80s",
+    "90s",
+    "nostalgia",
+    "nostalgic",
+    "retro",
+    "throwback",
+    "eighties",
+    "nineties",
+    "80s movies",
+    "90s movies",
+    "80s nostalgia",
+    "90s nostalgia"
+   ],
+   "strong": [
+    "nostalgia",
+    "nostalgic",
+    "throwback",
+    "eighties",
+    "nineties",
+    "80s",
+    "90s"
+   ],
+   "weak": [
+    "retro",
+    "vhs",
+    "mixtape",
+    "arcade",
+    "mall",
+    "synth",
+    "new wave",
+    "boombox"
+   ],
+   "keywords": [
+    "1980s",
+    "1990s",
+    "nostalgia"
+   ],
+   "blurb": "Mixtapes, malls and big hair.",
+   "related": [
+    "coming-of-age",
+    "cult-classics",
+    "classics"
+   ]
+  },
+  {
+   "id": "mockumentary",
+   "label": "Mockumentary",
+   "group": "styles",
+   "aliases": [
+    "mockumentary",
+    "mock documentary",
+    "mockumentaries",
+    "found footage",
+    "spoof documentary"
+   ],
+   "strong": [
+    "mockumentary",
+    "mock documentary",
+    "found footage"
+   ],
+   "weak": [
+    "documentary crew",
+    "faux documentary",
+    "talking head",
+    "cringe"
+   ],
+   "genres": [
+    "Comedy"
+   ],
+   "keywords": [
+    "mockumentary",
+    "found footage"
+   ],
+   "blurb": "Deadpan, on camera.",
+   "related": [
+    "laugh-out-loud",
+    "horror"
+   ]
+  },
+  {
+   "id": "anthology",
+   "label": "Anthology",
+   "group": "styles",
+   "aliases": [
+    "anthology",
+    "anthologies",
+    "short stories",
+    "episodic",
+    "twilight zone",
+    "black mirror",
+    "portmanteau"
+   ],
+   "strong": [
+    "anthology",
+    "portmanteau",
+    "twilight zone",
+    "black mirror"
+   ],
+   "weak": [
+    "segments",
+    "vignettes",
+    "short stories",
+    "episodes standalone"
+   ],
+   "keywords": [
+    "anthology"
+   ],
+   "blurb": "Short stories on screen.",
+   "related": [
+    "sci-fi",
+    "horror"
+   ]
+  },
+  {
+   "id": "miniseries",
+   "label": "Limited series",
+   "group": "styles",
+   "aliases": [
+    "miniseries",
+    "mini series",
+    "mini-series",
+    "limited series",
+    "event series",
+    "binge",
+    "bingeable",
+    "one season",
+    "prestige tv"
+   ],
+   "strong": [
+    "miniseries",
+    "mini-series",
+    "limited series",
+    "event series"
+   ],
+   "weak": [
+    "limited run",
+    "one season",
+    "prestige"
+   ],
+   "keywords": [
+    "miniseries"
+   ],
+   "blurb": "A complete story in one sitting (or a week).",
+   "related": [
+    "true-crime",
+    "whodunit",
+    "history"
+   ]
+  },
+  {
+   "id": "reality",
+   "label": "Reality & competition",
+   "group": "styles",
+   "aliases": [
+    "reality",
+    "reality tv",
+    "reality show",
+    "competition",
+    "game show",
+    "talent show",
+    "dating show",
+    "survivor",
+    "bake off",
+    "baking show",
+    "cooking show",
+    "contest"
+   ],
+   "strong": [
+    "reality tv",
+    "reality show",
+    "game show",
+    "talent show",
+    "competition series",
+    "contest"
+   ],
+   "weak": [
+    "contestants",
+    "elimination",
+    "judges",
+    "finale",
+    "challenge",
+    "dating show",
+    "host"
+   ],
+   "genres": [
+    "Reality"
+   ],
+   "keywords": [
+    "reality tv",
+    "competition"
+   ],
+   "kids": false,
+   "blurb": "Contestants, challenges and confessionals.",
+   "related": [
+    "food",
+    "game-night"
+   ],
+   "genreOnly": true
+  },
+  {
+   "id": "sitcom",
+   "label": "Sitcoms",
+   "group": "styles",
+   "aliases": [
+    "sitcom",
+    "sitcoms",
+    "situation comedy",
+    "multi-cam",
+    "workplace comedy",
+    "family sitcom",
+    "comfort tv",
+    "comfort show",
+    "laugh track"
+   ],
+   "strong": [
+    "sitcom",
+    "sitcoms",
+    "situation comedy",
+    "workplace comedy"
+   ],
+   "weak": [
+    "ensemble",
+    "roommates",
+    "coworkers",
+    "office",
+    "neighbors",
+    "family comedy",
+    "laugh track"
+   ],
+   "genres": [
+    "Comedy"
+   ],
+   "keywords": [
+    "sitcom",
+    "workplace comedy"
+   ],
+   "blurb": "Familiar faces, easy laughs.",
+   "related": [
+    "cozy",
+    "feel-good",
+    "laugh-out-loud"
+   ]
+  },
+  {
+   "id": "prison-escape",
+   "label": "Prison & escape",
+   "group": "plots",
+   "aliases": [
+    "prison",
+    "jailbreak",
+    "prison break",
+    "escape",
+    "prison movies",
+    "convict",
+    "inmate",
+    "gulag",
+    "alcatraz",
+    "breakout"
+   ],
+   "strong": [
+    "prison break",
+    "jailbreak",
+    "prison escape",
+    "prisoner",
+    "inmate",
+    "death row"
+   ],
+   "weak": [
+    "prison",
+    "convict",
+    "warden",
+    "escape",
+    "solitary",
+    "cell",
+    "breakout",
+    "chain gang"
+   ],
+   "genres": [
+    "Crime",
+    "Drama"
+   ],
+   "keywords": [
+    "prison",
+    "escape",
+    "jailbreak"
+   ],
+   "kids": false,
+   "blurb": "Getting out is the easy part.",
+   "related": [
+    "crime",
+    "heist",
+    "true-story"
+   ]
+  },
+  {
+   "id": "survival",
+   "label": "Survival",
+   "group": "plots",
+   "aliases": [
+    "survive",
+    "stranded",
+    "castaway",
+    "lost at sea",
+    "plane crash",
+    "wilderness",
+    "survival thriller",
+    "deserted island",
+    "shipwreck",
+    "mountain",
+    "climbing"
+   ],
+   "strong": [
+    "survival",
+    "castaway",
+    "stranded",
+    "shipwreck",
+    "plane crash",
+    "deserted island",
+    "wilderness survival"
+   ],
+   "weak": [
+    "wilderness",
+    "lost",
+    "snowbound",
+    "avalanche",
+    "climb",
+    "expedition",
+    "sole survivor",
+    "trapped",
+    "rescue",
+    "rescue mission"
+   ],
+   "genres": [
+    "Adventure",
+    "Thriller"
+   ],
+   "keywords": [
+    "survival",
+    "wilderness",
+    "stranded"
+   ],
+   "blurb": "One chance, no help.",
+   "related": [
+    "adventure",
+    "disaster",
+    "apocalypse"
+   ]
+  },
+  {
+   "id": "adventure",
+   "label": "Adventure",
+   "group": "plots",
+   "aliases": [
+    "adventure",
+    "adventures",
+    "quest",
+    "treasure",
+    "treasure hunt",
+    "expedition",
+    "explorers",
+    "jungle",
+    "indiana jones",
+    "pirates",
+    "pirate",
+    "swashbuckler",
+    "lost world"
+   ],
+   "strong": [
+    "adventure",
+    "treasure hunt",
+    "expedition",
+    "pirates",
+    "swashbuckler",
+    "lost world",
+    "explorer"
+   ],
+   "weak": [
+    "treasure",
+    "jungle",
+    "map",
+    "island",
+    "voyage",
+    "quest",
+    "archaeologist",
+    "lost city",
+    "pirate"
+   ],
+   "genres": [
+    "Adventure"
+   ],
+   "keywords": [
+    "treasure hunt",
+    "adventure",
+    "pirate"
+   ],
+   "blurb": "Maps, treasure and narrow escapes.",
+   "related": [
+    "fantasy-quest",
+    "survival",
+    "family-night"
+   ]
+  },
+  {
+   "id": "vampires-monsters",
+   "label": "Vampires & monsters",
+   "group": "plots",
+   "aliases": [
+    "vampire",
+    "vampires",
+    "werewolf",
+    "werewolves",
+    "monsters",
+    "monster",
+    "creature feature",
+    "creature",
+    "godzilla",
+    "kaiju",
+    "frankenstein",
+    "dracula",
+    "mummy",
+    "witches",
+    "witch"
+   ],
+   "strong": [
+    "vampire",
+    "vampires",
+    "werewolf",
+    "werewolves",
+    "creature feature",
+    "kaiju",
+    "dracula",
+    "frankenstein",
+    "monster movie"
+   ],
+   "weak": [
+    "monster",
+    "monsters",
+    "beast",
+    "creature",
+    "fangs",
+    "bite",
+    "undead",
+    "giant",
+    "mummy",
+    "witch"
+   ],
+   "genres": [
+    "Horror",
+    "Fantasy"
+   ],
+   "keywords": [
+    "vampire",
+    "werewolf",
+    "monster",
+    "kaiju"
+   ],
+   "kids": false,
+   "blurb": "Fangs, fur and things in the dark.",
+   "related": [
+    "horror",
+    "halloween",
+    "fantasy-quest"
+   ]
+  },
+  {
+   "id": "robots-ai",
+   "label": "Robots & AI",
+   "group": "plots",
+   "aliases": [
+    "robot",
+    "robots",
+    "ai",
+    "a.i.",
+    "artificial intelligence",
+    "android",
+    "androids",
+    "cyborg",
+    "machines",
+    "sentient machine",
+    "terminator",
+    "matrix"
+   ],
+   "strong": [
+    "robot",
+    "robots",
+    "artificial intelligence",
+    "android",
+    "cyborg",
+    "sentient machine"
+   ],
+   "weak": [
+    "machine",
+    "ai",
+    "automaton",
+    "drone",
+    "algorithm",
+    "singularity",
+    "uploaded mind",
+    "chatbot"
+   ],
+   "genres": [
+    "Sci-Fi"
+   ],
+   "keywords": [
+    "robot",
+    "artificial intelligence",
+    "android",
+    "cyborg"
+   ],
+   "blurb": "Man, machine and the space between.",
+   "related": [
+    "sci-fi",
+    "mind-bending"
+   ]
+  },
+  {
+   "id": "teen-comedy",
+   "label": "Teen comedies",
+   "group": "styles",
+   "aliases": [
+    "teen comedy",
+    "high school comedy",
+    "teen movies",
+    "teen films",
+    "school comedy",
+    "college comedy",
+    "frat",
+    "prom"
+   ],
+   "strong": [
+    "teen comedy",
+    "high school comedy",
+    "college comedy"
+   ],
+   "weak": [
+    "high school",
+    "prom",
+    "teenagers",
+    "college",
+    "campus",
+    "fraternity",
+    "sorority",
+    "graduation"
+   ],
+   "genres": [
+    "Comedy"
+   ],
+   "keywords": [
+    "high school",
+    "teen movie",
+    "college"
+   ],
+   "kids": false,
+   "blurb": "Lockers, crushes and bad decisions.",
+   "related": [
+    "coming-of-age",
+    "sleepover",
+    "laugh-out-loud"
+   ]
+  },
+  {
+   "id": "power-couples",
+   "label": "Weddings & marriage",
+   "group": "occasions",
+   "aliases": [
+    "wedding",
+    "weddings",
+    "wedding movies",
+    "marriage",
+    "bridesmaids",
+    "bride",
+    "wedding planner",
+    "engaged",
+    "engagement",
+    "proposal"
+   ],
+   "strong": [
+    "wedding",
+    "weddings",
+    "bride",
+    "groom",
+    "marriage",
+    "bridesmaids",
+    "wedding planner"
+   ],
+   "weak": [
+    "engaged",
+    "engagement",
+    "ceremony",
+    "proposal",
+    "honeymoon",
+    "vows",
+    "best man"
+   ],
+   "genres": [
+    "Romance",
+    "Comedy"
+   ],
+   "keywords": [
+    "wedding",
+    "marriage"
+   ],
+   "blurb": "Something borrowed, something chaotic.",
+   "related": [
+    "romcom",
+    "date-night"
+   ]
+  }
+ ]
+}

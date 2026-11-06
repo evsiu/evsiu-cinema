@@ -137,9 +137,9 @@ export function rankAndGroup(input: RankInput): SearchResults {
     interpretation: parsed.isNatural ? describeQuery(parsed) : undefined,
     corrected: input.corrected,
     top,
-    people: strip(people, top?.type === 'person' ? top.person.id : undefined).slice(0, 12),
-    movies: strip(movieList, top?.type === 'title' ? top.title.id : undefined).slice(0, 40),
-    shows: strip(showList, top?.type === 'title' ? top.title.id : undefined).slice(0, 40),
+    people: strip(people, top?.type === 'person' ? top.person.id : undefined).slice(0, 24),
+    movies: strip(movieList, top?.type === 'title' ? top.title.id : undefined),
+    shows: strip(showList, top?.type === 'title' ? top.title.id : undefined),
     genres,
     places: parsed.isNatural ? undefined : placesMatching(input.query, { kids: input.kids }),
   };

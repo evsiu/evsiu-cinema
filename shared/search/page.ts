@@ -1,0 +1,159 @@
+// Assembles one SearchPage from ranked hits: filters, facet counts, library-first ordering, sort, paging, the top hit, theme chips and suggestions.
+// Shared by the BFF (search-service.ts) and the demo (MockSource) so both behave the same and the same tests cover them.
+import { genreById, GENRES } from '../genres';
+import type { Genre, Person, SearchPage, SearchPlace, SearchQuery, SearchResults, ThemeChip, ThemeList, TitleSummary } from '../types';
+import { fuzzyScore } from './fuzzy';
+import { suggestThemes, type Hit, type SearchDoc } from './engine';
+import { isOnNas } from '../filters';
+import { GROUP_ORDER, GROUP_TITLES, THEMES, themeById, themesInSeason, type ThemeDef } from './themes';
+
+export function themeChip(t: ThemeDef, inSeason?: boolean): ThemeChip {
+  return { id: t.id, label: t.label, group: t.group, ...(t.blurb ? { blurb: t.blurb } : {}), ...(inSeason ? { inSeason: true } : {}) };
+}
+
+export function sortHits(xs: Hit[], sort: NonNullable<SearchQuery['sort']>): Hit[] {
+  if (sort === 'relevance') return xs;
+  const a = [...xs];
+  const t = (h: Hit) => h.doc.ref;
+  switch (sort) {
+    case 'popular': return a.sort((x, y) => (y.doc.popularity ?? 0) - (x.doc.popularity ?? 0));
+    case 'newest': return a.sort((x, y) => t(y).year - t(x).year || (y.doc.popularity ?? 0) - (x.doc.popularity ?? 0));
+    case 'score': return a.sort((x, y) => (t(y).score ?? 0) - (t(x).score ?? 0));
+    case 'az': return a.sort((x, y) => t(x).title.replace(/^the /i, '').localeCompare(t(y).title.replace(/^the /i, '')));
+    case 'added': return a.sort((x, y) => (t(y).addedOn ?? '').localeCompare(t(x).addedOn ?? ''));
+    default: return a;
+  }
+}
+
+export function rankPeople(q: string, people: Person[]): Person[] {
+  return people
+    .map((p) => ({ p, s: fuzzyScore(q, p.name) }))
+    .filter((x) => x.s > 0.5)
+    .sort((a, b) => b.s - a.s)
+    .slice(0, 12)
+    .map((x) => x.p);
+}
+
+export function genreMatches(q: string): Genre[] {
+  const out: Genre[] = [];
+  for (const g of GENRES) {
+    const s = Math.max(fuzzyScore(q, g.name), ...g.synonyms.map((x) => fuzzyScore(q, x)));
+    if (s >= 0.8) out.push({ id: g.id, name: g.name, seed: g.seed, tmdbMovieId: g.tmdbMovieId, tmdbTvId: g.tmdbTvId });
+  }
+  return out;
+}
+
+export interface PageInput {
+  query: SearchQuery;
+  text: string;
+  theme?: ThemeDef;
+  themes: ThemeDef[];
+  libHits: Hit[];
+  remoteHits: Hit[];
+  people?: Person[];
+  places?: SearchPlace[];
+  /** more obtainable titles exist upstream than were read */
+  upstreamMore: boolean;
+  didYouMean?: string | null;
+  kids?: boolean;
+  isNatural?: boolean;
+}
+
+export function buildSearchPage(i: PageInput): SearchPage {
+  const q = i.query;
+  const page = Math.max(1, Math.floor(q.page ?? 1));
+  const pageSize = Math.max(10, Math.min(120, Math.floor(q.pageSize ?? 60)));
+  const g = q.genre ? genreById(q.genre) : undefined;
+  const base = (h: Hit): boolean => {
+    const t = h.doc.ref;
+    if (g && !t.genres.some((x) => x.toLowerCase() === g.name.toLowerCase())) return false;
+    if (q.decade && (t.year < q.decade || t.year > q.decade + 9)) return false;
+    if (q.minScore && (t.score ?? 0) < q.minScore) return false;
+    return true;
+  };
+  const libF = i.libHits.filter(base);
+  const remF = i.remoteHits.filter(base);
+  const countable = [...libF, ...remF];
+  const counts = {
+    all: countable.length,
+    movies: countable.filter((h) => h.doc.kind === 'movie').length,
+    shows: countable.filter((h) => h.doc.kind === 'show').length,
+    library: libF.length,
+    available: remF.length,
+  };
+  const kindOk = (h: Hit) => !q.kind || q.kind === 'all' || h.doc.kind === q.kind;
+  const sorted = (xs: Hit[]) => sortHits(xs, q.sort ?? 'relevance');
+  const want = q.where ?? 'all';
+  const part1 = want === 'ondemand' ? [] : sorted(libF.filter(kindOk));
+  const part2 = want === 'nas' ? [] : sorted(remF.filter(kindOk));
+  const all = [...part1, ...part2];
+  const slice = all.slice((page - 1) * pageSize, page * pageSize);
+  const more = i.upstreamMore && want !== 'nas';
+  const out: SearchPage = {
+    query: i.text,
+    total: all.length,
+    page,
+    pageSize,
+    hasMore: page * pageSize < all.length || (more && page * pageSize >= all.length && all.length > 0),
+    counts,
+    items: slice.map((h) => h.doc.ref),
+    why: Object.fromEntries(slice.map((h) => [h.doc.id, h.fields.map((f) => (f === 'people' ? 'cast' : f))])),
+    sources: { library: i.libHits.length, obtainable: i.remoteHits.length, complete: !i.upstreamMore },
+  };
+  if (i.theme) out.theme = themeChip(i.theme);
+  if (page === 1) {
+    out.themes = i.themes.map((t) => themeChip(t));
+    const related = i.theme ? (i.theme.related ?? []).map((id) => themeById(id)).filter((t): t is ThemeDef => !!t) : suggestThemes(i.text, 10, i.themes);
+    out.related = related.filter((t) => !(i.kids && t.kids === false)).slice(0, 10).map((t) => themeChip(t));
+    if (!i.theme) {
+      out.people = rankPeople(i.text, i.people ?? []);
+      out.genres = genreMatches(i.text);
+      out.places = i.isNatural ? undefined : i.places;
+      if (all.length < 3 && i.didYouMean) out.didYouMean = i.didYouMean;
+      const top = all[0];
+      const best = out.people[0];
+      if (best && fuzzyScore(i.text, best.name) >= 0.85) out.top = { type: 'person', person: best };
+      else if (top && top.score >= 12) out.top = { type: 'title', title: top.doc.ref as TitleSummary };
+    }
+  }
+  return out;
+}
+
+/** a structured answer (person / decade / runtime / 4K phrases: discover filters) as a SearchPage, so it pages and filters like every other search */
+export function pageFromLegacy(res: SearchResults, q: SearchQuery): SearchPage {
+  const seen = new Set<string>();
+  const titles: TitleSummary[] = [];
+  const topTitle = res.top?.type === 'title' ? res.top.title : undefined;
+  for (const t of [...(topTitle ? [topTitle] : []), ...res.movies, ...res.shows]) if (!seen.has(t.id)) (seen.add(t.id), titles.push(t));
+  const hits: Hit[] = titles.map((t, n) => ({ doc: { id: t.id, kind: t.kind, title: t.title, genres: t.genres, year: t.year, library: t.availability.state === 'ready' || t.availability.state === 'partial', popularity: t.popularity, ref: t }, score: 100 - n * 0.01, fields: ['title'], themes: [] }));
+  const page = buildSearchPage({
+    query: { ...q, sort: q.sort ?? 'relevance' }, text: res.query, themes: [], libHits: hits.filter((h) => h.doc.library), remoteHits: hits.filter((h) => !h.doc.library),
+    people: res.people, upstreamMore: false, isNatural: true,
+  });
+  if (page.page === 1) {
+    page.people = res.people;
+    page.genres = res.genres;
+    if (res.top) page.top = res.top;
+    if (res.interpretation) page.interpretation = res.interpretation;
+    if (res.corrected) page.corrected = res.corrected;
+  }
+  return page;
+}
+
+export function docFromSummary(t: TitleSummary, themes?: string[]): SearchDoc {
+  return {
+    id: t.id, kind: t.kind, title: t.title, overview: t.overview, genres: t.genres, studios: t.studio ? [t.studio] : [], collection: t.collection, themes,
+    year: t.year, library: isOnNas(t), popularity: t.popularity, ref: t,
+  };
+}
+
+/** the taxonomy as groups of chips plus what is in season at `now` (kids profiles never see themes marked kids:false) */
+export function buildThemeList(now: Date, opts: { kids?: boolean } = {}): ThemeList {
+  const live = themesInSeason(now, { kids: opts.kids });
+  const liveIds = new Set(live.map((t) => t.id));
+  const ok = (t: ThemeDef) => !(opts.kids && t.kids === false);
+  return {
+    groups: GROUP_ORDER.map((g) => ({ id: g, title: GROUP_TITLES[g], themes: THEMES.filter((t) => t.group === g && ok(t)).map((t) => themeChip(t, liveIds.has(t.id))) })).filter((g) => g.themes.length),
+    inSeason: live.map((t) => themeChip(t, true)),
+  };
+}

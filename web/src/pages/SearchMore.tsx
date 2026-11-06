@@ -1,0 +1,342 @@
+// Search v2 building blocks: a paged, abortable search hook, the filter bar, the "N results" list that splits the library from what can be
+// got (and loads more on D-pad Down / scroll), theme chips and the themed shelves of the empty Search screen. Used by Search and Theme.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { isOnNas } from '../../../shared/filters';
+import { GENRES } from '../../../shared/genres';
+import type { CinemaSource, SearchPage, SearchQuery, ThemeChip, ThemeList, TitleSummary } from '../../../shared/types';
+import { useApp } from '../app/context';
+import { PosterCard } from '../components/cards';
+import { Icon } from '../components/Icon';
+import { Spinner } from '../components/ui';
+import { VirtualGrid } from '../components/VirtualGrid';
+import { Focusable, FocusSection } from '../nav/spatial';
+
+export const PAGE_SIZE = 60;
+
+export interface Filters {
+  kind: 'all' | 'movie' | 'show' | 'people';
+  where: 'all' | 'nas' | 'ondemand';
+  sort: NonNullable<SearchQuery['sort']>;
+  genre: string;
+  decade: number;
+  minScore: number;
+}
+export const NO_FILTERS: Filters = { kind: 'all', where: 'all', sort: 'relevance', genre: '', decade: 0, minScore: 0 };
+
+export const toQuery = (q: string, f: Filters, extra: Partial<SearchQuery> = {}): SearchQuery => ({
+  q,
+  kind: f.kind === 'people' ? 'all' : f.kind,
+  where: f.where,
+  sort: f.sort,
+  ...(f.genre ? { genre: f.genre } : {}),
+  ...(f.decade ? { decade: f.decade } : {}),
+  ...(f.minScore ? { minScore: f.minScore } : {}),
+  pageSize: PAGE_SIZE,
+  ...extra,
+});
+
+export interface PagedState {
+  pg: SearchPage | null;
+  items: TitleSummary[];
+  loading: boolean;
+  loadingMore: boolean;
+  failed: string | null;
+  moreFailed: boolean;
+  hasMore: boolean;
+  loadMore: () => void;
+  retry: () => void;
+}
+
+/** one page at a time: a new query aborts the one in flight (stale answers are ignored), "load more" appends the next page without duplicates */
+export function usePagedSearch(source: CinemaSource, query: SearchQuery | null, opts: { theme?: boolean; debounce?: number } = {}): PagedState {
+  const [pg, setPg] = useState<SearchPage | null>(null);
+  const [items, setItems] = useState<TitleSummary[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [moreFailed, setMoreFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const key = query ? JSON.stringify(query) : '';
+  const seq = useRef(0);
+  const ctl = useRef<AbortController | null>(null);
+  const busy = useRef(false);
+  const state = useRef({ page: 1, hasMore: false, query });
+  state.current.query = query;
+  const call = useCallback((q: SearchQuery, signal: AbortSignal) => (opts.theme ? source.getTheme(q, signal) : source.searchPage(q, signal)), [source, opts.theme]);
+
+  useEffect(() => {
+    ctl.current?.abort();
+    busy.current = false;
+    setLoadingMore(false);
+    setMoreFailed(false);
+    if (!query) {
+      setPg(null);
+      setItems([]);
+      setFailed(null);
+      setLoading(false);
+      return;
+    }
+    const n = ++seq.current;
+    const c = new AbortController();
+    ctl.current = c;
+    setLoading(true);
+    const t = setTimeout(async () => {
+      try {
+        const r = await call({ ...query, page: 1 }, c.signal);
+        if (n !== seq.current) return;
+        state.current = { page: 1, hasMore: r.hasMore, query };
+        setPg(r);
+        setItems(r.items);
+        setFailed(null);
+      } catch (e) {
+        if (n !== seq.current || c.signal.aborted) return;
+        setPg(null);
+        setItems([]);
+        setFailed((e as Error).message || 'The search didn’t answer');
+      } finally {
+        if (n === seq.current) setLoading(false);
+      }
+    }, attempt ? 0 : opts.debounce ?? 150);
+    return () => {
+      clearTimeout(t);
+      c.abort();
+    };
+  }, [key, attempt, call]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const loadMore = useCallback(() => {
+    const st = state.current;
+    if (!st.query || !st.hasMore || busy.current) return;
+    const n = seq.current;
+    const c = ctl.current ?? new AbortController();
+    busy.current = true;
+    setLoadingMore(true);
+    setMoreFailed(false);
+    void call({ ...st.query, page: st.page + 1 }, c.signal)
+      .then((r) => {
+        if (n !== seq.current) return;
+        state.current = { ...st, page: r.page, hasMore: r.hasMore && r.items.length > 0 };
+        setItems((cur) => {
+          const seen = new Set(cur.map((x) => x.id));
+          return [...cur, ...r.items.filter((x) => !seen.has(x.id))];
+        });
+        setPg((p) => (p ? { ...p, hasMore: state.current.hasMore, total: Math.max(p.total, r.total), sources: r.sources } : p));
+      })
+      .catch(() => n === seq.current && !c.signal.aborted && setMoreFailed(true))
+      .finally(() => {
+        busy.current = false;
+        if (n === seq.current) setLoadingMore(false);
+      });
+  }, [call]);
+
+  return { pg, items, loading, loadingMore, failed, moreFailed, hasMore: !!pg?.hasMore, loadMore, retry: () => setAttempt((x) => x + 1) };
+}
+
+const SORTS: { v: Filters['sort']; label: string }[] = [
+  { v: 'relevance', label: 'Best match' },
+  { v: 'popular', label: 'Popular' },
+  { v: 'newest', label: 'Newest' },
+  { v: 'score', label: 'Top rated' },
+  { v: 'az', label: 'A to Z' },
+];
+const DECADES = [2020, 2010, 2000, 1990, 1980, 1970, 1960];
+const RATINGS = [6, 7, 8];
+
+/** Type / place / sort chips, and a "Filters" chip that opens genre, decade and rating */
+export function FilterBar({ f, set, page, people, prefix = 'SRF' }: { f: Filters; set: (n: Filters) => void; page: SearchPage | null; people?: boolean; prefix?: string }) {
+  const [more, setMore] = useState(false);
+  const c = page?.counts;
+  const n = (v: number | undefined) => (v === undefined ? '' : ` ${v}`);
+  const hidden = (f.genre ? 1 : 0) + (f.decade ? 1 : 0) + (f.minScore ? 1 : 0);
+  const kinds: { v: Filters['kind']; label: string; count?: number }[] = [
+    { v: 'all', label: 'All', count: c?.all },
+    { v: 'movie', label: 'Movies', count: c?.movies },
+    { v: 'show', label: 'Shows', count: c?.shows },
+    ...(people ? [{ v: 'people' as const, label: 'People', count: page?.people?.length }] : []),
+  ];
+  const places: { v: Filters['where']; label: string; count?: number }[] = [
+    { v: 'all', label: 'Everything' },
+    { v: 'nas', label: 'In your library', count: c?.library },
+    { v: 'ondemand', label: 'Available to get', count: c?.available },
+  ];
+  const nextSort = () => set({ ...f, sort: SORTS[(SORTS.findIndex((s) => s.v === f.sort) + 1) % SORTS.length]!.v });
+  return (
+    <>
+      <FocusSection focusKey={`${prefix}-BAR`} className="filter-bar sm-filters" row testId="search-filters">
+        <div className="sg-seg glass-seg" role="group" aria-label="Type">
+          {kinds.map((o) => (
+            <Focusable key={o.v} focusKey={`${prefix}-kind-${o.v}`} className={`seg${f.kind === o.v ? ' on' : ''}`} selected={f.kind === o.v} onEnter={() => set({ ...f, kind: o.v })} testId={`sf-kind-${o.v}`}>
+              {o.label}{n(o.count)}
+            </Focusable>
+          ))}
+        </div>
+        <div className="sg-seg glass-seg" role="group" aria-label="Where">
+          {places.map((o) => (
+            <Focusable key={o.v} focusKey={`${prefix}-where-${o.v}`} className={`seg${f.where === o.v ? ' on' : ''}`} selected={f.where === o.v} onEnter={() => set({ ...f, where: o.v })} testId={`sf-where-${o.v}`}>
+              {o.label}{n(o.count)}
+            </Focusable>
+          ))}
+        </div>
+        <Focusable focusKey={`${prefix}-sort`} className="chip" onEnter={nextSort} testId="sf-sort" label={`Sort: ${SORTS.find((s) => s.v === f.sort)?.label}. Press to change`}>
+          Sort: {SORTS.find((s) => s.v === f.sort)?.label}
+        </Focusable>
+        <Focusable focusKey={`${prefix}-more`} className={`chip${hidden ? ' active' : ''}`} onEnter={() => setMore(!more)} testId="sf-more" label="More filters">
+          <Icon name="filter" size={16} /> Filters{hidden ? ` · ${hidden}` : ''} <Icon name="chevronDown" size={14} />
+        </Focusable>
+        {(hidden > 0 || f.kind !== 'all' || f.where !== 'all' || f.sort !== 'relevance') && (
+          <Focusable focusKey={`${prefix}-reset`} className="chip" onEnter={() => set(NO_FILTERS)} testId="sf-reset">
+            Reset
+          </Focusable>
+        )}
+      </FocusSection>
+      {more && (
+        <FocusSection focusKey={`${prefix}-BAR2`} className="filter-bar filter-more sm-filters" row testId="search-filters-more">
+          <span className="sm-flabel">Genre</span>
+          <Focusable focusKey={`${prefix}-g-any`} className={`chip${!f.genre ? ' active' : ''}`} onEnter={() => set({ ...f, genre: '' })} testId="sf-genre-any">Any</Focusable>
+          {GENRES.filter((g) => g.id !== 'sports').map((g) => (
+            <Focusable key={g.id} focusKey={`${prefix}-g-${g.id}`} className={`chip${f.genre === g.id ? ' active' : ''}`} onEnter={() => set({ ...f, genre: f.genre === g.id ? '' : g.id })} testId={`sf-genre-${g.id}`}>{g.name}</Focusable>
+          ))}
+          <span className="sm-flabel">Year</span>
+          {DECADES.map((d) => (
+            <Focusable key={d} focusKey={`${prefix}-d-${d}`} className={`chip${f.decade === d ? ' active' : ''}`} onEnter={() => set({ ...f, decade: f.decade === d ? 0 : d })} testId={`sf-decade-${d}`}>{d}s</Focusable>
+          ))}
+          <span className="sm-flabel">Rating</span>
+          {RATINGS.map((r) => (
+            <Focusable key={r} focusKey={`${prefix}-r-${r}`} className={`chip${f.minScore === r ? ' active' : ''}`} onEnter={() => set({ ...f, minScore: f.minScore === r ? 0 : r })} testId={`sf-rating-${r}`}>{r}+</Focusable>
+          ))}
+        </FocusSection>
+      )}
+    </>
+  );
+}
+
+/** "Christmas", "Halloween" ... chips: Enter opens the theme's landing page */
+export function ThemeChips({ title, themes, focusKey, testId }: { title: string; themes: ThemeChip[] | undefined; focusKey: string; testId?: string }) {
+  const nav = useNavigate();
+  if (!themes?.length) return null;
+  return (
+    <FocusSection focusKey={focusKey} className="result-group sm-themechips" row testId={testId}>
+      <h2 className="row-title">{title}</h2>
+      <div className="chips">
+        {themes.map((t) => (
+          <Focusable key={t.id} focusKey={`${focusKey}-${t.id}`} className={`chip sm-theme${t.inSeason ? ' season' : ''}`} onEnter={() => nav(`/theme/${t.id}`)} testId={`theme-chip-${t.id}`} label={`${t.label}${t.blurb ? `, ${t.blurb}` : ''}`}>
+            {t.label}
+          </Focusable>
+        ))}
+      </div>
+    </FocusSection>
+  );
+}
+
+export function summaryLine(pg: SearchPage, shown: number): { total: string; library: string; available: string } {
+  const plus = pg.sources.complete ? '' : '+';
+  return { total: `${pg.total}${plus} ${pg.total === 1 ? 'result' : 'results'}${shown < pg.total ? ` · showing ${shown}` : ''}`, library: `${pg.counts.library} in your library`, available: `${pg.counts.available}${plus} available to get` };
+}
+
+/** The titles of a search page: "N results", then In your library / Available to get, each a windowed grid; further pages load on scroll or when the button is focused */
+export function ResultsList({ st, prefix = 'SR', storeKey, emptyText }: { st: PagedState; prefix?: string; storeKey: string; emptyText?: string }) {
+  const { pg, items } = st;
+  const lib = useMemo(() => items.filter(isOnNas), [items]);
+  const rest = useMemo(() => items.filter((t) => !isOnNas(t)), [items]);
+  const sentinel = useRef<HTMLDivElement>(null);
+  const { loadMore, hasMore, moreFailed } = st;
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el || !hasMore || moreFailed || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && loadMore(), { rootMargin: '800px 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [hasMore, moreFailed, loadMore, items.length]);
+  if (!pg) return null;
+  const s = summaryLine(pg, items.length);
+  return (
+    <div className="sm-results" data-testid="search-results-list">
+      <p className="result-count sm-summary" data-testid="result-summary" role="status">
+        <strong data-testid="result-total">{s.total}</strong>
+        <span className="sm-sep"> · </span>
+        <span data-testid="result-library">{s.library}</span>
+        <span className="sm-sep"> · </span>
+        <span data-testid="result-available">{s.available}</span>
+      </p>
+      {lib.length > 0 && (
+        <section className="sm-split" data-testid="split-library">
+          <h2 className="row-title">In your library <span className="count">{pg.counts.library}</span></h2>
+          <VirtualGrid items={lib} focusPrefix={`${prefix}-LIB`} storeKey={`${storeKey}:lib`} onNearEnd={rest.length ? undefined : loadMore} />
+        </section>
+      )}
+      {rest.length > 0 && (
+        <section className="sm-split" data-testid="split-available">
+          <h2 className="row-title">Available to get <span className="count">{pg.counts.available}{pg.sources.complete ? '' : '+'}</span></h2>
+          <VirtualGrid items={rest} focusPrefix={`${prefix}-AV`} storeKey={`${storeKey}:av`} onNearEnd={loadMore} />
+        </section>
+      )}
+      {items.length === 0 && emptyText && <p className="empty">{emptyText}</p>}
+      {hasMore && (
+        <FocusSection focusKey={`${prefix}-more`} className="browse-more sm-more" row>
+          <div ref={sentinel} aria-hidden="true" />
+          <Focusable className="btn btn-pill" focusKey={`${prefix}-more-btn`} onEnter={loadMore} onFocused={loadMore} testId="search-load-more" label={moreFailed ? 'Couldn’t load more. Press to try again' : `Load more results (${items.length} of ${pg.total}${pg.sources.complete ? '' : '+'} shown)`}>
+            {st.loadingMore ? 'Loading…' : moreFailed ? 'Couldn’t load more — try again' : 'Load more'}
+          </Focusable>
+        </FocusSection>
+      )}
+    </div>
+  );
+}
+
+/** the empty Search screen: what is in season now, then every theme by group */
+export function ThemeShelves() {
+  const { source } = useApp();
+  const nav = useNavigate();
+  const [list, setList] = useState<ThemeList | null>(null);
+  const [season, setSeason] = useState<{ theme: ThemeChip; items: TitleSummary[] } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    source
+      .getThemes()
+      .then(async (l) => {
+        if (!alive) return;
+        setList(l);
+        for (const th of l.inSeason.slice(0, 4)) {
+          const r = await source.getTheme({ q: '', theme: th.id, pageSize: 18 }).catch(() => null);
+          if (!alive) return;
+          if (r && r.items.length >= 4) return setSeason({ theme: th, items: r.items });
+        }
+      })
+      .catch(() => undefined);
+    return () => void (alive = false);
+  }, [source]);
+  if (!list) return <Spinner />;
+  return (
+    <div className="sm-shelves" data-testid="theme-shelves">
+      {season && (
+        <FocusSection focusKey="TS-SEASON" className="row" row testId="theme-season">
+          <div className="row-head">
+            <h2 className="row-title">{season.theme.label} <span className="count">in season</span></h2>
+            <Focusable focusKey="TS-SEASON-all" className="link" onEnter={() => nav(`/theme/${season.theme.id}`)} testId="theme-season-all">See all</Focusable>
+          </div>
+          <div className="row-track">
+            {season.items.map((t, i) => (
+              <PosterCard key={t.id} t={t} focusKey={`TS-SEASON-${i}`} />
+            ))}
+          </div>
+        </FocusSection>
+      )}
+      <h2 className="row-title sm-browse-h">Browse by theme</h2>
+      {list.groups.map((g) => (
+        <FocusSection key={g.id} focusKey={`TS-${g.id}`} className="row sm-shelf" row testId={`theme-group-${g.id}`}>
+          <div className="row-head">
+            <h3 className="row-title sm-group-title">{g.title}</h3>
+          </div>
+          <div className="row-track sm-tiles">
+            {g.themes.map((t) => (
+              <Focusable key={t.id} focusKey={`TS-${g.id}-${t.id}`} className={`sm-tile${t.inSeason ? ' season' : ''}`} onEnter={() => nav(`/theme/${t.id}`)} testId={`theme-tile-${t.id}`} label={`${t.label}${t.blurb ? `. ${t.blurb}` : ''}`}>
+                <span className="sm-tile-name">{t.label}</span>
+                {t.blurb && <span className="sm-tile-blurb">{t.blurb}</span>}
+              </Focusable>
+            ))}
+          </div>
+        </FocusSection>
+      ))}
+    </div>
+  );
+}

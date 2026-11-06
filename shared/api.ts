@@ -16,6 +16,12 @@ export const API = {
   similar: (kind: string, id: string) => `/api/title/${kind}/${encodeURIComponent(id)}/similar`,
   person: (id: string) => `/api/person/${encodeURIComponent(id)}`,
   search: '/api/search',
+  /** paged search (library + obtainable): ?q=&kind=&where=&genre=&decade=&minScore=&sort=&page=&pageSize= */
+  searchPage: '/api/search/page',
+  themes: '/api/themes',
+  theme: (id: string) => `/api/themes/${encodeURIComponent(id)}`,
+  /** admin: per-rail coverage and library counts vs what Jellyfin reports */
+  coverage: '/api/diag/catalog-coverage',
   sports: '/api/sports',
   sportsScoreboard: '/api/sports/scoreboard',
   sportsStandings: '/api/sports/standings',

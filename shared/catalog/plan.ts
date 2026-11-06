@@ -86,6 +86,9 @@ export interface PageRow<D = unknown> {
   category?: string;
   /** shown under the row title, e.g. the chart week */
   note?: string;
+  /** coverage diagnostics: titles that qualified for the row before the row's size / page-diversity rules cut it, and that size */
+  eligible?: number;
+  cap?: number;
 }
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -290,7 +293,7 @@ export async function planHome<D>(b: CatalogBackend<D>, providers: ProviderMap, 
   const rows: PageRow<D>[] = [];
   const push = (r: Omit<PageRow<D>, 'items'>, items: Merged<D>[], limit: number, group?: string) => {
     const kept = page.take(items, limit, group);
-    if (kept) rows.push({ ...r, items: kept });
+    if (kept) rows.push({ ...r, items: kept, eligible: items.length, cap: limit });
   };
   p.prefetchHome(kinds);
   // kids: the official charts carry no certification, so they aren't even fetched
@@ -351,7 +354,7 @@ export async function planHome<D>(b: CatalogBackend<D>, providers: ProviderMap, 
     const lists = perService.filter((l) => l.service === s);
     const off = s === 'netflix' ? official : [];
     const kept = page.takeFresh(withProviders(fuse([...lists, ...off], opts(o, { filter: ofKind(o) })), idx), 20);
-    if (kept) rows.push({ id: `svc-${s}`, title: `Popular on ${SERVICES.find((x) => x.id === s)!.label}`, layout: 'poster', service: s, items: kept });
+    if (kept) rows.push({ id: `svc-${s}`, title: `Popular on ${SERVICES.find((x) => x.id === s)!.label}`, layout: 'poster', service: s, items: kept, eligible: lists.reduce((n, l) => n + l.items.length, 0), cap: 20 });
   }
   return rows;
 }
@@ -367,7 +370,7 @@ export async function planService<D>(b: CatalogBackend<D>, providers: ProviderMa
   const rows: PageRow<D>[] = [];
   const push = (r: Omit<PageRow<D>, 'items'>, items: Merged<D>[], limit: number, group?: string) => {
     const kept = page.take(items, limit, group);
-    if (kept) rows.push({ ...r, items: kept });
+    if (kept) rows.push({ ...r, items: kept, eligible: items.length, cap: limit });
   };
   p.prefetchService(service, kinds, CATEGORIES.filter((c) => !c.international && (!o.kids || KIDS_CATS.has(c.id))).map((cat) => ({ cat, ids })));
   // kids never see the official charts (titles there carry no certification)

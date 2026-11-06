@@ -26,7 +26,7 @@ import { filterRowsForProfile, myListRow, pickHero, readyRow, recentRow } from '
 import { upNextRow, withoutKnownShows } from '../../shared/upnext';
 import { correctQuery } from '../../shared/search/fuzzy';
 import { discoverParams, discoverParamsFromQuery } from '../../shared/search/discover';
-import { parseQuery } from '../../shared/search/parse';
+import { describeQuery, parseQuery } from '../../shared/search/parse';
 import { personScore, rankAndGroup } from '../../shared/search/rank';
 import type {
   BrowseFilters, BrowseResult, Credit, Episode, Genre, Lane, QualityLane, RemoteCommand, RemoteDevice, ServicePage, WatchGroup, HomeData, LiveChannel, LiveInfo, PlaybackSession, Person, PersonCredit, Profile, Rating, Row, RowItem, SearchResults, Season,
@@ -50,6 +50,10 @@ import {
 } from './map';
 import { CERT_BUDGET_MS, MergedCatalog, type PlanBounds, type SeerrMedia } from './merged';
 import { CollectionsService, ROW_SNAPSHOT_NS, type RowStore } from './collections';
+import { SearchService } from './search-service';
+import { pageFromLegacy } from '../../shared/search/page';
+import { THEMES, themesInSeason } from '../../shared/search/themes';
+import type { CatalogCoverage, SearchPage, SearchQuery, ThemeList } from '../../shared/types';
 import { TmdbLogos } from './logos';
 import { envNum, Snapshots, withTimeout, type SnapshotValue } from './speed';
 import { EpisodeGetter, episodeGetConfigFromEnv, parseTmdbEpisode, type EpisodeState } from './episodeget';
@@ -165,6 +169,34 @@ export interface PlayOptions {
 
 export { HttpError };
 
+/** per-rail coverage numbers the last build of a page recorded (GET /api/diag/catalog-coverage) */
+export interface RailStat { id: string; title: string; returned: number; planned: number; eligible: number; cap: number | null; dropped: { reason: string; count: number }[]; hidden: boolean; seeAll: string | null; sample: string[] }
+
+/** every rail that can hold more than it shows links to the full list ("See all"): the Browse page pages through all of it */
+export function seeAllFor(id: string, tag: string): string | undefined {
+  const kind = tag === 'kind:movie' ? '&kind=movie' : tag === 'kind:show' ? '&kind=show' : '';
+  if (id === 'trending') return `/browse?sort=popular${kind}`;
+  if (id === 'new') return `/browse?sort=newest${kind}`;
+  if (id === 'coming-soon') return `/browse?sort=newest${kind}&where=ondemand`;
+  if (id.endsWith('-new')) return `/browse?sort=newest${kind}`;
+  if (id.includes('-popular-')) return `/browse?sort=popular${id.endsWith('movie') ? '&kind=movie' : '&kind=show'}`;
+  return undefined; // a Top 10 is ten places by definition
+}
+
+/** today in the household's time zone (the same calendar day the seasonal collections use) */
+function phoenixNow(): Date {
+  const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Phoenix', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()).split('-').map(Number);
+  return new Date(p[0]!, p[1]! - 1, p[2]!);
+}
+
+/** how many of Jellyfin's latest additions the Ready to play rail carries before "See all" (Browse > On your NAS, newest first) */
+export const READY_ROW_MAX = 60;
+/** the legacy GET /api/search answers up to this many titles (it used to cut at 40); the paged /api/search/page has no ceiling */
+export const LEGACY_SEARCH_MAX = 120;
+
+/** a query with person / decade / year / runtime / 4K / sort parts: answered by discover filters (the structured path), not the text index */
+const isStructured = (p: ReturnType<typeof parseQuery>): boolean => !!p.person || !!p.decade || !!p.year || !!p.yearFrom || !!p.yearTo || !!p.maxRuntime || !!p.minRuntime || !!p.is4k || !!p.sort;
+
 const isMediaResult = (r: SeerrResult): r is SeerrMovieResult | SeerrTvResult => r.mediaType === 'movie' || r.mediaType === 'tv';
 
 /** TMDB pages (20 titles each) behind one Browse page */
@@ -204,10 +236,19 @@ export class LiveCatalog {
   /** the progress ledger ↔ Jellyfin user data */
   readonly progress: ProgressService;
 
+  /** search v2: the library index + obtainable titles + the theme layer (search-service.ts) */
+  readonly searchSvc: SearchService;
+  /** the last build of each page's rails: what was returned / eligible / dropped (diagnostics) */
+  private railStats = new Map<string, { at: number; rails: RailStat[] }>();
+
   private readonly fetchImpl: typeof fetch;
   constructor(private cfg: Config, readonly jf: JellyfinAdapter, readonly seerr: SeerrClient | null, warmer?: Warmer, fetchImpl: typeof fetch = fetch, state?: StateDb) {
     this.fetchImpl = fetchImpl;
     this.cs = seerr ? cachedSeerr(seerr, this.cache) : null;
+    this.searchSvc = new SearchService({
+      jf, cs: () => this.cs, tmdbIndex: () => this.tmdbIndex(), cacheDir: cfg.cacheDir,
+      mapSeerr: (r) => this.mapSeerr(r, undefined as unknown as Session), kidsSafe: (sess, ts) => this.kidsSafe(sess as unknown as Session, ts),
+    });
     this.merged = seerr ? new MergedCatalog(seerr, this.cache, cfg.catalog, fetchImpl) : null;
     this.warmer = warmer ?? new Warmer(warmConfigFromEnv());
     this.prestart = new TranscodePrestarter({ fetchImpl, baseUrl: cfg.jellyfinUrl, authHeader: (t) => this.jf.authHeader(t), log: (m, d) => console.warn(m, JSON.stringify(d ?? {})) });
@@ -448,6 +489,7 @@ export class LiveCatalog {
   /** forget the TMDB → Jellyfin index (next read rebuilds it; Maintainerr / imports changed the library) */
   invalidateIndex(): void {
     this.index = null;
+    this.searchSvc?.invalidateLibrary();
   }
 
   // ---------- TMDB ↔ Jellyfin ----------
@@ -690,7 +732,7 @@ export class LiveCatalog {
     const resumeP = bounded(this.jf.resume(s.token, s.userId), []);
     const nextP = bounded(this.jf.nextUp(s.token, s.userId), []);
     const favsP = bounded(this.jf.favorites(s.token, s.userId), []);
-    const latestP = bounded(this.jf.userCached(s.userId, 'latest-ready', () => this.jf.latest(s.token, s.userId, 20)), []);
+    const latestP = bounded(this.jf.userCached(s.userId, 'latest-ready', () => this.jf.latest(s.token, s.userId, READY_ROW_MAX)), []);
     const resumeEntriesP = resumeP.then((resume) =>
       Promise.all(
         resume.map(async (it) => {
@@ -705,7 +747,7 @@ export class LiveCatalog {
         }),
       ),
     );
-    const mergedP = this.mergedRows(s, (b) => this.merged!.home({ kids: s.profile.isKids, kidsMaxCert: s.profile.maxCert, ...b }), deadline);
+    const mergedP = this.mergedRows(s, (b) => this.merged!.home({ kids: s.profile.isKids, kidsMaxCert: s.profile.maxCert, ...b }), deadline, 'home');
     const ledgerP = resumeEntriesP.then((re) => bounded(this.ledgerUpNext(s, re.map((e) => e.title.id), deadline, late), { inProgress: [], next: [], recent: [] }));
     const bywP = resumeP.then((resume) => bounded(this.becauseYouWatched(s, resume.find((x) => x.Type === BaseItemKind.Movie && x.ProviderIds?.Tmdb), deadline, late), null));
     const reqP = bounded(this.requestedRow(s), null);
@@ -716,6 +758,11 @@ export class LiveCatalog {
       return { title: seriesTitle, episode: episodeFrom(ep, seriesTitle.id) };
     });
     const myList = favs.map(fromJellyfin);
+    // Ready to play = the library's newest additions (Jellyfin), with a "See all" to the whole library newest first; never silently capped
+    const readyBase = readyRow(latest.map(fromJellyfin));
+    const ready = readyBase ? { ...readyBase, seeAll: '/browse?where=nas&sort=added' } : null;
+    // in season (Christmas from mid-November, Halloween in October ...): a rail of the theme's library titles first, with a landing page behind "See all"
+    const seasonal = await withTimeout(this.seasonalRows(s).catch(() => [] as Row[]), 3500, [] as Row[]);
     // the ledger decides every show it knows (the most recently played episode: resumed if unfinished, else the one after it); Jellyfin's own
     // Next Up (it can pick another episode, e.g. after the highest one played) only fills in shows the ledger has never seen
     const known = new Set(fromLedger.knownShows ?? []);
@@ -724,7 +771,7 @@ export class LiveCatalog {
     const rows: (Row | null)[] = [
       upNext,
       recentRow([...fromLedger.recent, ...resumeEntries], { maxAgeDays: this.progress.recentDays, clearedAt: this.state.ledger.recentClearedAt(s.userId) }),
-      ...merged.rows.flatMap((r) => (r.id === 'trending' ? [r, readyRow(latest.map(fromJellyfin))] : [r])),
+      ...merged.rows.flatMap((r) => (r.id === 'trending' ? [r, ready, ...seasonal] : [r])),
       byw,
       myListRow(myList),
       requested,
@@ -789,7 +836,7 @@ export class LiveCatalog {
     const kids = { kids: s.profile.isKids, kidsMaxCert: s.profile.maxCert };
     if (page.startsWith('kind:')) {
       const kind = page.slice(5) as TitleKind;
-      const merged = await this.mergedRows(s, (b) => this.merged!.home({ ...kids, kind: kind === 'movie' ? 'movie' : 'tv', ...b }), deadline);
+      const merged = await this.mergedRows(s, (b) => this.merged!.home({ ...kids, kind: kind === 'movie' ? 'movie' : 'tv', ...b }), deadline, `kind:${kind}`);
       return { value: { hero: merged.hero, rows: filterRowsForProfile(merged.rows, s.profile.isKids ? s.profile : null), attribution: merged.attribution }, partial: merged.partial };
     }
     const svc = serviceById(page.slice(4))!;
@@ -801,7 +848,7 @@ export class LiveCatalog {
   }
 
   /** Plan rows with the merged engine and map them to the evsiu model (availability from the Jellyfin index). */
-  private async mergedRows(s: Session, plan: (b: PlanBounds) => Promise<PageRow<SeerrMedia>[]>, deadline?: number): Promise<{ rows: Row[]; hero: TitleSummary[]; attribution: string[]; partial: boolean }> {
+  private async mergedRows(s: Session, plan: (b: PlanBounds) => Promise<PageRow<SeerrMedia>[]>, deadline?: number, tag = 'page'): Promise<{ rows: Row[]; hero: TitleSummary[]; attribution: string[]; partial: boolean }> {
     if (!this.merged) return { rows: [], hero: [], attribution: [], partial: false };
     let partial = false;
     const late = () => (partial = true);
@@ -822,26 +869,44 @@ export class LiveCatalog {
     if (this.providerHints.size > 5000) this.providerHints.clear();
     // kids: certifications for every title on the page in one batch (shared cache, one time budget)
     const shown = new Map((await this.kidsSafe(s, pageRows.flatMap((r) => r.items.map(map).filter((t): t is TitleSummary => !!t)), deadline, late)).map((t) => [t.id, t]));
+    const stats: RailStat[] = [];
     for (const r of pageRows) {
       const official = r.layout === 'top10' && !!r.service && /top10-(movie|tv)$/.test(r.id);
       const items: RowItem[] = [];
+      const why = new Map<string, number>();
+      const drop = (reason: string) => why.set(reason, (why.get(reason) ?? 0) + 1);
       for (const m of r.items) {
         const t = map(m);
-        const kept = t && shown.get(t.id);
-        if (!kept) continue;
+        if (!t) {
+          drop('no TMDB data for the entry');
+          continue;
+        }
+        const kept = shown.get(t.id);
+        if (!kept) {
+          drop('kids profile: certification unknown or above the ceiling');
+          continue;
+        }
         // `shown` is keyed by title, so a title that sits in several rows would carry the last row's chart position; each row keeps its own
         const title = { ...kept, providers: t.providers, official: t.official };
         // a Top 10 always shows all ten places (a title not on the NAS yet just reads "Available" / request): no skipped numbers
-        if (okIds && r.id !== 'coming-soon' && r.layout !== 'top10' && !okIds.has(title.id)) continue; // streaming surfaces list only what can be had (on the NAS or on an indexer); search shows everything
+        if (okIds && r.id !== 'coming-soon' && r.layout !== 'top10' && !okIds.has(title.id)) {
+          drop('not findable on any indexer (STREAM_AVAILABLE_ONLY)');
+          continue; // streaming surfaces list only what can be had (on the NAS or on an indexer); search shows everything
+        }
         // an official chart keeps its published numbers even when an entry couldn't be matched or shown
         const rank = official ? m.official[r.service!] : undefined;
         items.push(rank ? { title, rank } : { title });
       }
       // ranks run 1..n with no gaps (an entry that couldn't be matched or shown doesn't leave a hole)
       if (r.layout === 'top10') items.forEach((it, n) => { if (it.rank) it.rank = n + 1; });
-      if (items.length < (onlyAvailable() ? 1 : 4)) continue;
-      rows.push({ id: r.id, title: r.title, layout: r.layout, items, note: r.note, service: r.service, seeAll: r.category && genreById(r.category) ? `/genre/${r.category}` : r.id.startsWith('svc-') ? `/service/${r.service}` : undefined });
+      const hidden = items.length < (onlyAvailable() ? 1 : 4);
+      stats.push({ id: r.id, title: r.title, returned: hidden ? 0 : items.length, planned: r.items.length, eligible: r.eligible ?? r.items.length, cap: r.cap ?? null, dropped: [...why].map(([reason, count]) => ({ reason, count })), hidden, seeAll: null, sample: items.slice(0, 3).map((i) => i.title.title) });
+      if (hidden) continue;
+      const seeAll = r.category && genreById(r.category) ? `/genre/${r.category}` : r.id.startsWith('svc-') ? `/service/${r.service}` : seeAllFor(r.id, tag);
+      stats[stats.length - 1]!.seeAll = seeAll ?? null;
+      rows.push({ id: r.id, title: r.title, layout: r.layout, items, note: r.note, service: r.service, seeAll });
     }
+    this.railStats.set(tag, { at: Date.now(), rails: stats });
     // the hero candidates: the chart rows first, then the first rows of the page (trending, new, popular), so the pick is scored over
     // a wide pool (popularity percentile, freshness, ready-to-play, rating, chart position) with variety, not just row one's order
     const chartRows = rows.filter((r) => r.layout === 'top10' || /^(trending|top|new|popular)/.test(r.id));
@@ -961,15 +1026,11 @@ export class LiveCatalog {
     let total = 0;
     let hasMore = false;
     if (f.where === 'nas' || !this.seerr) {
-      const g = f.genre ? genreById(f.genre) : undefined;
-      const local = page > 1 ? [] : await this.jf.items(s.token, s.userId, {
-        genres: g ? jellyfinGenreNames(g) : undefined,
-        years: f.decade ? Array.from({ length: 10 }, (_, i) => f.decade! + i) : undefined,
-        is4K: f.is4k || undefined,
-        kinds: kinds.map((k) => (k === 'movie' ? BaseItemKind.Movie : BaseItemKind.Series)),
-        limit: 200,
-      });
-      items = local.map(fromJellyfin);
+      // the whole library, newest / A-Z / rated ... a page at a time (it used to stop at 200 titles with no second page)
+      const lib = await this.searchSvc.library(s);
+      const per = BROWSE_UPSTREAM_PAGES * 20;
+      const all = applyFilters([...lib.titles.values()].filter((t) => kinds.includes(t.kind)), { ...f, language: undefined, where: 'all' });
+      return { items: all.slice((page - 1) * per, page * per), total: all.length, page, hasMore: page * per < all.length };
     } else {
       // one Browse page = BROWSE_UPSTREAM_PAGES TMDB pages (3 × 20 = 60 per media type): a TV client fetches few, big pages instead of many small
       // ones. Pages past TMDB's last one are skipped; the answers of one kind are merged without repeats (discover can repeat a title across pages).
@@ -999,7 +1060,7 @@ export class LiveCatalog {
       // both media types on one page: interleave by popularity so a page isn't all films then all shows
       if (kinds.length > 1 && (f.sort ?? 'popular') === 'popular') items.sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0));
     }
-    items = await this.kidsSafe(s, applyFilters(items, { ...f, sort: f.where === 'nas' ? f.sort : kinds.length > 1 ? f.sort : undefined, genre: f.where === 'nas' ? undefined : f.genre, decade: f.where === 'nas' ? undefined : f.decade }));
+    items = await this.kidsSafe(s, applyFilters(items, { ...f, sort: kinds.length > 1 ? f.sort : undefined }));
     return { items, total: Math.max(total, items.length), page, hasMore };
   }
 
@@ -1236,6 +1297,42 @@ export class LiveCatalog {
   // ---------- search ----------
   async search(s: Session, q: string): Promise<SearchResults> {
     const parsed = parseQuery(q);
+    if (!isStructured(parsed) && q.trim().length >= 1) {
+      // plain words, themes, genres, "horror movies" ...: the v2 pipeline (whole library, every field, obtainable titles, themes), as many as one answer carries
+      const text = parsed.isNatural && parsed.text ? parsed.text : q;
+      const pg = await this.searchPage(s, { q: text, kind: parsed.kind, where: parsed.where, pageSize: LEGACY_SEARCH_MAX });
+      const art = (xs: TitleSummary[]) => xs.map((t, i) => (i < 24 ? this.withLogo(t) : t));
+      const top = pg.top?.type === 'title' ? { ...pg.top, title: this.withLogo(pg.top.title) } : pg.top;
+      const topId = top?.type === 'title' ? top.title.id : '';
+      return {
+        query: q, interpretation: parsed.isNatural ? describeQuery(parsed) : undefined, corrected: pg.corrected, top, people: pg.people ?? [],
+        movies: art(pg.items.filter((t) => t.kind === 'movie' && t.id !== topId)), shows: art(pg.items.filter((t) => t.kind === 'show' && t.id !== topId)),
+        genres: pg.genres ?? [], places: pg.places, totals: { movies: pg.counts.movies, shows: pg.counts.shows, library: pg.counts.library, available: pg.counts.available },
+      };
+    }
+    return this.searchStructured(s, q);
+  }
+
+  // ---------- search v2 (paged, library + obtainable, themes) ----------
+  /** every match for a word / theme, a page at a time (see search-service.ts); `where=nas` is the library alone */
+  async searchPage(s: Session, q: SearchQuery): Promise<SearchPage> {
+    try {
+      const text = (q.q ?? '').trim();
+      if (!q.theme && text) {
+        const parsed = parseQuery(text);
+        if (isStructured(parsed)) return pageFromLegacy(await this.searchStructured(s, text), q);
+      }
+      return await this.searchSvc.search(s, q);
+    } catch (e) {
+      const sc = (e as { statusCode?: number }).statusCode;
+      if (sc) throw new HttpError(sc, (e as Error).message);
+      throw e;
+    }
+  }
+
+  /** person / decade / year / runtime / 4K / sort phrases: the discover-filter path (people's filmographies, "90s sci-fi") */
+  private async searchStructured(s: Session, q: string): Promise<SearchResults> {
+    const parsed = parseQuery(q);
     let titles: TitleSummary[] = [];
     let people: Person[] = [];
     let personTitles: TitleSummary[] | undefined;
@@ -1317,6 +1414,70 @@ export class LiveCatalog {
       if (r.shows) r.shows = r.shows.map((t, i) => (i < 24 ? this.withLogo(t) : t));
     } catch { /* art is a nicety: never fail a search over it */ }
     return res;
+  }
+
+
+  themeList(s: Session): ThemeList {
+    return this.searchSvc.themeList({ kids: s.profile.isKids, now: phoenixNow() });
+  }
+
+  /** the Home rail for whatever is in season today, from the theme taxonomy (null off-season or when nothing in the library/services matches) */
+  /** Home's in-season shelves (up to two: the live themes with at least four titles, shortest window first), each with See all to the theme page */
+  async seasonalRows(s: Session): Promise<Row[]> {
+    const live = themesInSeason(phoenixNow(), { kids: s.profile.isKids }).slice(0, 5);
+    const rows: Row[] = [];
+    for (const th of live) {
+      if (rows.length >= 2) break;
+      const q: SearchQuery = { q: '', theme: th.id, pageSize: 40, sort: 'relevance' };
+      const res = (await withTimeout(this.searchSvc.search(s, q), 1800, null as SearchPage | null).catch(() => null)) ?? (await this.searchSvc.search(s, { ...q, where: 'nas' }).catch(() => null));
+      if (!res || res.items.length < 4) continue;
+      rows.push({
+        id: `season-${th.id}`, title: th.label, layout: 'poster', items: res.items.map((title) => ({ title })), seeAll: `/theme/${th.id}`,
+        note: `${res.counts.library ? `${res.counts.library} in your library` : 'In season'}${res.counts.available ? ` · ${res.counts.available}${res.sources.complete ? '' : '+'} more to get` : ''}`,
+      });
+    }
+    return rows;
+  }
+
+  /**
+   * Catalog coverage (admin): what Jellyfin reports vs what the search index holds, and for every Home / Movies / Shows rail how many titles
+   * it returned, how many qualified before the size cap, and why the rest were left out. Run it on the NAS to prove nothing is missing.
+   */
+  async coverage(s: Session): Promise<CatalogCoverage> {
+    if (!s.profile.isAdmin) throw new HttpError(403, 'Admin only', undefined, 'forbidden');
+    const lib = await this.searchSvc.library(s, { fresh: true });
+    await Promise.allSettled([this.home(s), this.kindHome(s, 'movie'), this.kindHome(s, 'show')]);
+    const rails: CatalogCoverage['rails'] = [];
+    const add = (page: string, r: RailStat) => rails.push({ page, id: r.id, title: r.title, returned: r.returned, eligible: r.eligible, dropped: r.dropped, seeAll: r.seeAll, capped: r.cap !== null && r.eligible > r.returned && !r.seeAll, sample: r.sample });
+    for (const page of ['home', 'kind:movie', 'kind:show']) for (const r of this.railStats.get(page)?.rails ?? []) add(page, r);
+    // the rails Home builds from Jellyfin directly
+    const home = await this.home(s).catch(() => null);
+    for (const r of home?.rows ?? []) {
+      if (rails.some((x) => x.page === 'home' && x.id === r.id)) continue;
+      const eligible = r.id === 'ready' ? lib.fetched.total : r.items.length;
+      rails.push({ page: 'home', id: r.id, title: r.title, returned: r.items.length, eligible, dropped: r.id === 'ready' ? [{ reason: `older additions (the rail carries the newest ${READY_ROW_MAX}; See all lists the rest)`, count: Math.max(0, eligible - r.items.length) }] : [], seeAll: r.seeAll ?? null, capped: r.id === 'ready' ? !r.seeAll : false, sample: r.items.slice(0, 3).map((i) => i.title.title) });
+    }
+    const st = this.searchSvc.keywords.stats();
+    const dropped = [...lib.dropped].map(([reason, v]) => ({ reason, count: v.count, examples: v.examples }));
+    const notes: string[] = [];
+    if (lib.fetched.total !== lib.fetched.jellyfinTotal) notes.push(`Jellyfin reported ${lib.fetched.jellyfinTotal} titles but ${lib.fetched.total} were read: a library scan may have been running`);
+    const searchable = lib.searchable.movies + lib.searchable.series;
+    if (searchable + dropped.reduce((n, d) => n + d.count, 0) !== lib.fetched.total) notes.push('searchable + dropped does not add up to what was read');
+    const cap = rails.filter((r) => r.capped);
+    if (cap.length) notes.push(`rails capped with no See all: ${cap.map((r) => r.id).join(', ')}`);
+    const noOverview = lib.fieldCoverage.overview < lib.fetched.total * 0.8;
+    if (noOverview) notes.push('fewer than 80% of library titles have an overview: theme words matched in descriptions will miss those (refresh metadata in Jellyfin)');
+    return {
+      at: new Date().toISOString(),
+      library: {
+        jellyfinReports: { movies: lib.fetched.movies, series: lib.fetched.series, total: lib.fetched.jellyfinTotal },
+        searchable: { movies: lib.searchable.movies, series: lib.searchable.series, total: searchable },
+        dropped, indexedAt: new Date(lib.at).toISOString(), indexMs: lib.ms, fieldCoverage: lib.fieldCoverage,
+      },
+      rails,
+      themes: { total: THEMES.length, inSeason: themesInSeason(phoenixNow(), { kids: false }).map((t) => t.id), keywordsResolved: st.resolved, keywordsUnresolved: st.unresolved },
+      notes,
+    };
   }
 
   // ---------- sports & live ----------
@@ -3003,6 +3164,8 @@ export class LiveCatalog {
 
   /** a title's arr state changed (removed, unmonitored, queue item deleted, or fetching again): drop what showed it */
   private onTruthChange(keys: string[]): void {
+    // titles arrived on / left the NAS: the search index of the library is rebuilt on the next search
+    this.searchSvc?.invalidateLibrary();
     for (const k of keys) {
       const [kind, id] = k.split(':');
       this.cache.invalidate(`seerr:${kind}:[${id},`);

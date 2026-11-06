@@ -143,7 +143,8 @@ describe('search', () => {
     const r = (await app.inject({ method: 'GET', url: '/api/search?q=low%20tide', headers: H() })).json() as SearchResults;
     const calls = since(n);
     expect(find(calls, 'seerr', 'GET', '/api/v1/search')[0].query).toEqual({ query: 'low tide', page: '1' });
-    expect(find(calls, 'jellyfin', 'GET', '/Items').find((c) => c.query.searchTerm)!.query).toMatchObject({ searchTerm: 'low tide', recursive: 'true', limit: '30' });
+    // the library side is no longer a title-only Jellyfin searchTerm capped at 30: the whole library is read once (pages of 500, cached 5 min) into the search index
+    expect(find(calls, 'jellyfin', 'GET', '/Items').some((c) => c.query.searchTerm)).toBe(false);
     expect(r.top).toMatchObject({ type: 'title', title: { id: 'tmdb-tv-900101', availability: { state: 'ready' } } });
   });
   it('“movies with Hana Morikawa” → person search → combined credits filmography', async () => {
