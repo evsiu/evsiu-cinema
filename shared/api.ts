@@ -55,6 +55,8 @@ export const API = {
   status: (titleId: string) => `/api/status/${encodeURIComponent(titleId)}`,
   play: (titleId: string) => `/api/play/${encodeURIComponent(titleId)}`,
   report: '/api/playback/report',
+  /** what the server holds for an item of this profile: the ledger's position + Jellyfin's (Settings > About diagnostics) */
+  position: (itemId: string) => `/api/playback/position/${encodeURIComponent(itemId)}`,
   /** what retention must keep per profile (in-progress + queued next): admin profile only */
   keep: '/api/progress/keep',
   /** the player tells the server what went wrong (proven sources: server/src/proven.ts classifies it) */
@@ -237,6 +239,14 @@ export interface PrepareCancelResult {
   requestsWithdrawn?: number;
 }
 
+/** GET API.position: the saved resume point as the server sees it */
+export interface PositionInfo {
+  serverNow: number;
+  title?: string;
+  ledger?: { positionSec: number; durationSec?: number; played: boolean; updatedAt: number; source: string };
+  jellyfin?: { positionSec: number; played: boolean; lastPlayedAt?: number };
+}
+
 export interface ReportBody {
   itemId: string;
   mediaSourceId: string;
@@ -247,6 +257,8 @@ export interface ReportBody {
   subtitleIndex?: number;
   /** when the position was read on the device (ms epoch): a queued / retried report keeps its own time, so a late one cannot overwrite a newer one */
   at?: number;
+  /** the device's clock when this report left (ms epoch): the server derives the clock skew from it, so `at` is put on the server's clock (shared/resume-guard.ts serverStamp) */
+  sentAt?: number;
   /** where the credits start (the Outro marker), if the player has one: reaching it counts as finished */
   creditsAtSec?: number;
   /** this report was held on the device (offline / app killed) and is being delivered late: the server may not have the play session any more */

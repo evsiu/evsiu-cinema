@@ -1,7 +1,7 @@
 // LiveSource: the same CinemaSource interface backed by the BFF (server/), which talks to Jellyfin + Seerr.
 import { clearPersistedPages } from '../pages';
 import type { DownloadView } from '../../../../shared/downloads';
-import { API, SESSION_HEADER, type LoginResponse, type PrepareCancelResult, type StatusResponse } from '../../../../shared/api';
+import { API, SESSION_HEADER, type LoginResponse, type PositionInfo, type PrepareCancelResult, type StatusResponse } from '../../../../shared/api';
 import {
   DEFAULT_SETTINGS, type AppNotification, type BrandArt, type BrowseFilters, type CinemaSource, type Genre, type HomeData, type LiveChannel,
   type PlaybackSession, type Person, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults, type Settings, type SportsEvent,
@@ -28,7 +28,7 @@ import { continuePrewarmTargets } from '../../../../shared/prewarm';
 import { applyStreamingQuality } from '../../../../shared/quality/caps';
 import { categoryOf, effectivePrefs, ORIGINAL_AUDIO, rememberCategory } from '../../../../shared/title-prefs';
 import { LiveTogether } from './together';
-import { ackReport, pending, queueReport, type QueuedReport } from '../progress-queue';
+import { ackReport, noteReport, pending, queueReport, type QueuedReport } from '../progress-queue';
 import { adminScoped } from '../../../../shared/links';
 
 /** round 8 BFF routes (server/src/routes8.ts) */
@@ -727,10 +727,13 @@ export class LiveSource implements CinemaSource {
     const kv = typeof localStorage !== 'undefined' ? localStorage : undefined;
     // written first: if the app is killed before the answer, the next launch delivers it (with this time)
     if (kv && !s.ephemeral) queueReport(kv, q);
-    const body = JSON.stringify({ itemId: s.itemId, mediaSourceId: s.mediaSourceId, playSessionId: s.playSessionId, positionSec, event, at, durationSec: q.durationSec, creditsAtSec: q.creditsAtSec });
+    if (!s.ephemeral) noteReport(kv, { itemId: s.itemId, title: s.title, positionSec, event, at });
+    // sentAt: this device's clock as the report leaves, so the server can put `at` on its own clock (a TV with the wrong time cannot lose to an older report)
+    const body = JSON.stringify({ itemId: s.itemId, mediaSourceId: s.mediaSourceId, playSessionId: s.playSessionId, positionSec, event, at, sentAt: Date.now(), durationSec: q.durationSec, creditsAtSec: q.creditsAtSec });
     const done = () => { if (kv && !s.ephemeral) ackReport(kv, s.itemId, at); };
     const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
-    if ((event === 'stop' || hidden) && this.session) {
+    // a pause is the moment an app is about to be put away (Fire TV Home, a call, the screen): keepalive, so it leaves even if the page is frozen right after
+    if ((event === 'stop' || event === 'pause' || hidden) && this.session) {
       // the page may be unloading: keepalive fetch (unlike sendBeacon) can carry the session header, so no id in URLs
       // when the BFF has taken the stop (it rebuilds this profile's Up Next then), the app refetches its pages: a Home that was
       // asked for while the stop was still on its way would otherwise keep showing the old Up Next as if it were fresh
@@ -747,10 +750,16 @@ export class LiveSource implements CinemaSource {
     if (typeof localStorage === 'undefined' || !this.session) return;
     for (const r of pending(localStorage)) {
       try {
-        await this.call(API.report, { method: 'POST', body: JSON.stringify({ ...r, queued: true }), background: true });
+        await this.call(API.report, { method: 'POST', body: JSON.stringify({ ...r, queued: true, sentAt: Date.now() }), background: true });
         ackReport(localStorage, r.itemId, r.at);
       } catch { return; /* still offline: they stay queued */ }
     }
+  }
+
+  /** what the server holds as the resume point of an item (Settings > About) */
+  async savedPosition(itemId: string): Promise<PositionInfo | undefined> {
+    if (!this.session) return undefined;
+    return this.call<PositionInfo>(API.position(itemId), { background: true }).catch(() => undefined);
   }
 
   async reportFault(s: PlaybackSession, fault: { kind: string; status?: number; detail?: string }, positionSec?: number): Promise<void> {

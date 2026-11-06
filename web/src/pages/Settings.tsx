@@ -6,7 +6,10 @@ import { ATTRIBUTION } from '../../../shared/catalog/services';
 import type { MockSource } from '../data/mock/MockSource';
 import { useNavigate } from 'react-router-dom';
 import { LINE_PROFILES, type LineProfile } from '../../../shared/quality/smartstart';
-import type { Settings } from '../../../shared/types';
+import type { CinemaSource, Settings } from '../../../shared/types';
+import { formatClock } from '../../../shared/resume';
+import { describeAge } from '../../../shared/resume-guard';
+import { lastReport, pending } from '../data/progress-queue';
 import { useApp } from '../app/context';
 import { applyGlassMode } from '../app/glass';
 import { FX_LABEL, FX_PREFS, currentFx, loadFxPref, setFxPref, type FxPref } from '../app/fx';
@@ -207,6 +210,29 @@ function HoldSpeedSetting() {
   );
 }
 
+/** "Resume: Low Tide S1E3 · this app sent 21:04 (progress) 12 s ago · server 21:04 from report, 12 s ago · queued 0": what the app thinks, so a wrong resume point can be told from a wrong server one */
+function ResumeDiag({ source }: { source: CinemaSource }) {
+  const [line, setLine] = useState('looking…');
+  useEffect(() => {
+    let live = true;
+    const kv = typeof localStorage !== 'undefined' ? localStorage : undefined;
+    const mine = lastReport(kv);
+    const queued = kv ? pending(kv).length : 0;
+    if (!mine) { setLine(`nothing played on this device yet · queued ${queued}`); return; }
+    const now = Date.now();
+    const me = `this app sent ${formatClock(mine.positionSec)} (${mine.event}) ${describeAge(now - mine.at)}`;
+    setLine(`${me} · asking the server…`);
+    void (source.savedPosition?.(mine.itemId) ?? Promise.resolve(undefined)).then((p) => {
+      if (!live) return;
+      const srv = p?.ledger ? `server holds ${p.ledger.played && !p.ledger.positionSec ? 'watched' : formatClock(p.ledger.positionSec)} (${p.ledger.source}, ${describeAge(p.serverNow - p.ledger.updatedAt)})` : source.savedPosition ? 'server holds nothing for it' : 'no server';
+      const jf = p?.jellyfin && p.jellyfin.positionSec > 0 ? ` · Jellyfin ${formatClock(p.jellyfin.positionSec)}` : '';
+      setLine(`${p?.title ?? mine.title ?? 'last title'}: ${me} · ${srv}${jf} · queued ${queued}`);
+    });
+    return () => { live = false; };
+  }, [source]);
+  return <p data-testid="resume-diag">Resume: {line}</p>;
+}
+
 export default function SettingsPage() {
   const { settings, setSettings, profile, source, setProfile } = useApp();
   const nav = useNavigate();
@@ -369,6 +395,7 @@ export default function SettingsPage() {
           {caps.networkCapMbps ? ` · Ethernet cap ${caps.networkCapMbps} Mbps` : ''} · glass {document.documentElement.dataset.glass ?? 'full'} · effects {document.documentElement.dataset.fx ?? 'full'}
         </p>
         <p data-testid="nav-diag">Navigation: {perfLine()} <Focusable className="chip" onEnter={perfReset} testId="nav-diag-reset" label="Reset the navigation measurement">reset</Focusable></p>
+        <ResumeDiag source={source} />
         <p data-testid="weather-diag">Weather backdrop: {weatherDiag()}</p>
         <p data-testid="perf-diag">Launch speed (last page opened at launch): {launchPerfLine()}</p>
         <p>Build {__BUILD_TIME__}</p>

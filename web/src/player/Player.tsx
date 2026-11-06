@@ -17,6 +17,7 @@ import { isPlayable } from '../../../shared/availability';
 import { audioEffectsAvailable } from '../../../shared/quality/caps';
 
 import { activeSegment, formatClock, progressReportDue, trickplayTile } from '../../../shared/resume';
+import { positionTrusted } from '../../../shared/resume-guard';
 import type { AdInfo, Lane, LiveChannel, MediaSegment, PlaybackSession, PrepareEvent, RemoteDevice, Settings, TitleDetail, TitleSummary, WarmInfo, WatchGroup } from '../../../shared/types';
 import { attachAss, attachPgs, attachVttOverlay, type Dispose } from './subs';
 import { useApp } from '../app/context';
@@ -813,6 +814,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     const v = video.current!;
     let destroyed = false;
     noPicture.current = false;
+    reachedStart.current = false;
+    knownPos.current = session.startSec;
     let detachHls: (() => void) | undefined;
     const start = () => {
       if (session.startSec) v.currentTime = session.startSec;
@@ -1291,12 +1294,24 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   }, [fx, fxAvail.ok]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- progress reporting: start, every 10 s, pause, stop ----
+  // The last playhead this player saw. React detaches the <video> ref BEFORE it runs an unmounting effect's cleanup, so the final
+  // 'stop' (Back / route change) used to find `video.current` null and send nothing: everything since the last 10 s tick was lost.
+  const knownPos = useRef(session.startSec);
+  /** the playhead has been where this play was meant to start (or the person sought): from then on every position is trusted */
+  const reachedStart = useRef(false);
   const report = useCallback(
     (ev: 'start' | 'progress' | 'pause' | 'stop') => {
       const v = video.current;
-      if (!v) return;
+      let pos = v && Number.isFinite(v.currentTime) ? v.currentTime : knownPos.current;
+      if (!session.live && !positionTrusted(pos, { startSec: session.startSec, reached: reachedStart.current })) {
+        // hls.js / the element still reads 0.x s while the seek to the resume point is in flight: that is not "back at the start".
+        // Only a stop goes out (it closes the play), carrying the point this play began at.
+        if (ev !== 'stop') return;
+        pos = session.startSec;
+      } else if (!session.live) reachedStart.current = true;
+      if (pos > 0) knownPos.current = pos;
       lastReport.current = Date.now();
-      void source.reportPlayback(session, v.currentTime, ev).catch(() => {});
+      void source.reportPlayback(session, pos, ev).catch(() => {});
     },
     [source, session],
   );
@@ -1312,10 +1327,15 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     };
     // the app is hidden (Home button, another app, screen off): the position is saved NOW, not at the next 10 s tick that may never come
     const hide = (e?: Event) => { if ((e?.type === 'freeze' || document.visibilityState === 'hidden') && started.current && stopped.current !== session) report('progress'); };
+    // the Android shell is about to pause the WebView (Home, another app, the screen off): MainActivity.onPause dispatches this just before it
+    // pauses the <video>; the pause is reported now, with keepalive, because the page may not run another timer tick
+    const appPause = () => { if (started.current && stopped.current !== session) report('pause'); };
+    window.addEventListener('evsiu:app-pause', appPause);
     document.addEventListener('visibilitychange', hide);
     document.addEventListener('freeze', hide); // the Page Lifecycle API: a webview about to be frozen (no more timers)
     window.addEventListener('pagehide', stop);
     return () => {
+      window.removeEventListener('evsiu:app-pause', appPause);
       document.removeEventListener('visibilitychange', hide);
       document.removeEventListener('freeze', hide);
       window.removeEventListener('pagehide', stop);
@@ -1689,6 +1709,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const seekTo = (s: number) => {
     const v = video.current;
     if (!v) return;
+    reachedStart.current = true; // a seek by the person: the spot it lands on is theirs, report it as it is
     if (session.live) {
       // a live channel can be rewound within what the relay still holds
       if (!win) return;
@@ -2201,6 +2222,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   media.current = {
     timeupdate: (v) => {
       setT(v.currentTime);
+      if (v.currentTime > 0 && Number.isFinite(v.currentTime)) knownPos.current = v.currentTime;
       if (session.live && v.seekable.length) {
         const a = v.seekable.start(0);
         const b = v.seekable.end(v.seekable.length - 1);
@@ -2270,6 +2292,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         breadcrumb('unexpected-pause', { t: pv.currentTime, ready: pv.readyState, n, trace: trace.current.slice(-8).join(' | ') });
         clearTimeout(recoverTimer.current);
         recoverTimer.current = setTimeout(() => ensureRef.current('pause-event'), [0, 120, 350, 900, 1800, 3000][Math.min(n, 5)]);
+        // even a pause nobody asked for (the OS, an app being put away) saves the spot: the app may not get another timer tick
+        if (progressReportDue(lastReport.current, Date.now(), 3)) report('progress');
         return;
       }
       setPlaying(false);

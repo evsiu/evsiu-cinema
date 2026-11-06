@@ -115,6 +115,9 @@ function finished(positionSec: number, durationSec: number | undefined, rules = 
 /** Apply one event to the stored row (or create it). Pure. */
 export function mergeProgress(prev: LedgerRow | undefined, profile: string, ev: LedgerEvent, rules = LEDGER_RESUME): LedgerRow {
   const base: LedgerRow = prev ?? { profile, key: ev.key, kind: ev.kind, positionSec: 0, played: false, updatedAt: 0, source: ev.source, hidden: false };
+  // durationSec belongs to the stored position (it is the length of the file the position was measured in): an older event, or an import
+  // that only knows the CURRENT file, must not replace it, or a replaced file could no longer be told from the one the position is for
+  const durationFresh = !base.durationSec || (ev.positionSec !== undefined ? ev.at > base.updatedAt : ev.at >= base.updatedAt);
   const row: LedgerRow = {
     ...base,
     tmdb: base.tmdb ?? ev.tmdb,
@@ -123,7 +126,7 @@ export function mergeProgress(prev: LedgerRow | undefined, profile: string, ev: 
     episode: base.episode ?? ev.episode,
     title: ev.title ?? base.title,
     episodeTitle: ev.episodeTitle ?? base.episodeTitle,
-    durationSec: ev.durationSec && ev.durationSec > 0 ? ev.durationSec : base.durationSec,
+    durationSec: ev.durationSec && ev.durationSec > 0 && durationFresh ? ev.durationSec : base.durationSec,
     itemId: ev.itemId ?? base.itemId,
     creditsAtSec: ev.creditsAtSec && ev.creditsAtSec > 0 ? ev.creditsAtSec : base.creditsAtSec,
   };

@@ -55,6 +55,7 @@ import { parseDateOverride } from '../../../../shared/catalog/collections';
 import { ATTRIBUTION, serviceById, type ServiceId } from '../../../../shared/catalog/services';
 import { TmdbClient } from '../tmdb/client';
 import { getTmdbKey, parseTmdbId, setTmdbKey, summaryFromTmdb, TmdbCatalog, type TmdbMedia } from '../tmdb/catalog';
+import { noteReport } from '../progress-queue';
 
 const DEMO = import.meta.env.VITE_DEMO === '1';
 /** browse page size (the live BFF returns three TMDB discover pages per media type: 60) */
@@ -999,6 +1000,12 @@ export class MockSource implements CinemaSource {
     }
     this.persist();
     (globalThis as { __evsiuReports?: unknown[] }).__evsiuReports?.push({ event, positionSec, itemId: s.itemId });
+    try { noteReport(localStorage, { itemId: s.itemId, title: s.title, positionSec, event, at: Date.now() }); } catch { /* storage blocked */ }
+  }
+
+  async savedPosition(itemId: string): Promise<import('../../../../shared/api').PositionInfo | undefined> {
+    const r = this.st?.resume[itemId];
+    return { serverNow: Date.now(), ledger: r ? { positionSec: r.positionSec, durationSec: r.durationSec, played: false, updatedAt: Date.parse(r.lastPlayed) || Date.now(), source: 'mock' } : undefined };
   }
 
 

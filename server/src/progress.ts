@@ -7,6 +7,7 @@
 //   • Continue Watching / Up Next include titles that are NOT on the NAS any more ("On demand").
 import type { BaseItemDto } from './jellyfin';
 import { resumeStart } from '../../shared/resume';
+import { holdResumePoint, mapResumePosition, reachedResumePoint, serverStamp } from '../../shared/resume-guard';
 import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/index.js';
 import { acceptReport, episodeKey, episodeKeys, keepEntries, movieKey, needsWriteBack, parseKey, resumable, rowActivity, showPlace, titleKeyOf, userDataFor, type LedgerEvent, type LedgerRow, type ShowPlace } from '../../shared/ledger';
 import type { JellyfinAdapter } from './jellyfin';
@@ -31,6 +32,19 @@ interface ActivePlay extends PlayMeta {
   itemId: string;
   /** a real position (>= 1 s) has been reported in this session */
   reported?: boolean;
+  /** where this play began (the rewound resume start) and the saved point it resumed from: reports between the two keep the saved point */
+  startSec?: number;
+  from?: number;
+  /** the playhead has reached `from`: after that every position is the person's own */
+  passed?: boolean;
+}
+
+/** what a report did: the ledger row after it, whether it moved the ledger, and the position to hand to Jellyfin */
+export interface ReportOutcome {
+  row: LedgerRow | null;
+  accepted: boolean;
+  /** what Jellyfin should be told: the position that was recorded, or the ledger's own when the report was refused */
+  position: number;
 }
 
 const ticks = (sec: number) => Math.round(sec * 10_000_000);
@@ -89,6 +103,12 @@ export class ProgressService {
    */
   async beforePlay(profile: string, userToken: string, meta: PlayMeta, item: BaseItemDto): Promise<number | undefined> {
     let row = this.ledger.find(profile, meta.keys);
+    // the file behind this title was replaced by one of another length (healer / better release): the saved seconds belong to the old
+    // cut, so the position is mapped by fraction (the same seconds when the lengths agree within tolerance)
+    if (row && row.positionSec > 0 && row.durationSec && meta.durationSec) {
+      const mapped = mapResumePosition(row.positionSec, row.durationSec, meta.durationSec);
+      if (Math.abs(mapped - row.positionSec) >= 1) row = this.ledger.record(profile, { ...this.ev(meta, row.updatedAt + 1, 'report'), positionSec: mapped, itemId: item.Id ?? undefined });
+    }
     const ud = item.UserData;
     const jf = { positionSec: secs(ud?.PlaybackPositionTicks), played: !!ud?.Played };
     const jfAt = Date.parse(ud?.LastPlayedDate ?? '') || 0;
@@ -116,40 +136,63 @@ export class ProgressService {
     if (this.log.length > 500) this.log.shift();
   }
 
-  begin(playSessionId: string, profile: string, itemId: string, meta: PlayMeta): void {
-    this.active.set(playSessionId, { ...meta, profile, itemId });
+  /**
+   * `o.startSec`: where this play begins. `o.resumed`: it began from the ledger's saved point (not Start over, not a quality / audio switch
+   * at an explicit position), so reports before the playhead is back at that point keep it (shared/resume-guard.ts holdResumePoint).
+   */
+  begin(playSessionId: string, profile: string, itemId: string, meta: PlayMeta, o: { startSec?: number; resumed?: boolean } = {}): void {
+    const from = o.resumed && o.startSec ? this.ledger.get(profile, meta.key)?.positionSec || undefined : undefined;
+    this.active.set(playSessionId, { ...meta, profile, itemId, ...(from ? { startSec: o.startSec, from } : {}) });
     if (this.active.size > 2000) this.active.delete(this.active.keys().next().value as string);
   }
 
   /** the time a report happened: the device's own clock when it sent one (a queued report keeps its time), never in the future, never older than a week */
-  private stamp(at?: number): number {
-    const now = this.now();
-    if (!at || !Number.isFinite(at)) return now;
-    return Math.min(now, Math.max(at, now - 7 * 86_400_000));
+  private stamp(at?: number, sentAt?: number): number {
+    return serverStamp(this.now(), at, sentAt);
   }
 
   /** progress / pause / stop reports from our player */
-  report(profile: string, playSessionId: string, positionSec: number, event: 'start' | 'progress' | 'pause' | 'stop', o: { at?: number; creditsAtSec?: number } = {}): LedgerRow | null {
+  report(profile: string, playSessionId: string, positionSec: number, event: 'start' | 'progress' | 'pause' | 'stop', o: { at?: number; sentAt?: number; creditsAtSec?: number } = {}): LedgerRow | null {
+    const r = this.reportChecked(profile, playSessionId, positionSec, event, o);
+    return r.row;
+  }
+
+  /** like report(), and says whether the ledger took it (a refused report must not reach Jellyfin either: its copy would get a newer date and win the next resume) */
+  reportChecked(profile: string, playSessionId: string, positionSec: number, event: 'start' | 'progress' | 'pause' | 'stop', o: { at?: number; sentAt?: number; creditsAtSec?: number } = {}): ReportOutcome {
     const a = this.active.get(playSessionId);
-    if (!a || a.profile !== profile) return null;
+    if (!a || a.profile !== profile) return { row: null, accepted: false, position: positionSec };
     if (event === 'stop') this.active.delete(playSessionId);
-    if (event === 'start' && positionSec <= 0) return null;
-    const at = this.stamp(o.at);
+    if (event === 'start' && positionSec <= 0) return { row: null, accepted: false, position: positionSec };
+    const at = this.stamp(o.at, o.sentAt);
+    const prev = this.ledger.get(profile, a.key);
+    if (a.from && reachedResumePoint(positionSec, a.from)) a.passed = true;
+    const pos = holdResumePoint(positionSec, { startSec: a.startSec ?? 0, from: a.from, passed: a.passed });
     // a 0 from a player that has not got going yet, or a report older than what is stored, never moves the resume point
-    if (!acceptReport(this.ledger.get(profile, a.key), positionSec, at, !!a.reported, event)) return this.ledger.get(profile, a.key) ?? null;
-    if (positionSec >= 1) a.reported = true;
-    const row = this.ledger.record(profile, { ...this.ev(a, at, 'report'), positionSec, itemId: a.itemId, creditsAtSec: o.creditsAtSec });
+    if (!acceptReport(prev, pos, at, !!a.reported, event)) return { row: prev ?? null, accepted: false, position: prev && !prev.played ? prev.positionSec : pos };
+    if (pos >= 1) a.reported = true;
+    const row = this.ledger.record(profile, { ...this.ev(a, at, 'report'), positionSec: pos, itemId: a.itemId, creditsAtSec: o.creditsAtSec });
     // Jellyfin gets the same report from us, so its copy matches
     this.ledger.markSynced(profile, row.key, a.itemId, this.now());
-    return row;
+    return { row, accepted: true, position: pos };
   }
 
   /** a report delivered late (held on the device while offline, or sent after the app was killed): no play session any more, so the item gives the meta */
-  reportLate(profile: string, meta: PlayMeta, itemId: string, positionSec: number, at: number | undefined, o: { creditsAtSec?: number; durationSec?: number } = {}): LedgerRow | null {
-    const t = this.stamp(at);
+  reportLate(profile: string, meta: PlayMeta, itemId: string, positionSec: number, at: number | undefined, o: { creditsAtSec?: number; durationSec?: number; sentAt?: number; event?: string } = {}): LedgerRow | null {
+    return this.reportLateChecked(profile, meta, itemId, positionSec, at, o).row;
+  }
+
+  reportLateChecked(profile: string, meta: PlayMeta, itemId: string, positionSec: number, at: number | undefined, o: { creditsAtSec?: number; durationSec?: number; sentAt?: number; event?: string } = {}): ReportOutcome {
+    const t = this.stamp(at, o.sentAt);
     const prev = this.ledger.get(profile, meta.key);
-    if (!acceptReport(prev, positionSec, t, positionSec >= 1)) return prev ?? null;
-    return this.ledger.record(profile, { ...this.ev({ ...meta, durationSec: o.durationSec ?? meta.durationSec }, t, 'report'), positionSec, itemId, creditsAtSec: o.creditsAtSec });
+    if (!acceptReport(prev, positionSec, t, positionSec >= 1, o.event)) return { row: prev ?? null, accepted: false, position: prev && !prev.played ? prev.positionSec : positionSec };
+    const row = this.ledger.record(profile, { ...this.ev({ ...meta, durationSec: o.durationSec ?? meta.durationSec }, t, 'report'), positionSec, itemId, creditsAtSec: o.creditsAtSec });
+    return { row, accepted: true, position: positionSec };
+  }
+
+  /** where the ledger holds a title, for the diagnostics line (Settings > About) */
+  positionOf(profile: string, keys: string[]): { positionSec: number; durationSec?: number; played: boolean; updatedAt: number; source: string } | undefined {
+    const r = this.ledger.find(profile, keys);
+    return r ? { positionSec: r.positionSec, durationSec: r.durationSec, played: r.played, updatedAt: r.updatedAt, source: r.source } : undefined;
   }
 
   /** what retention must keep, per profile: everything in progress and the episode queued after a finished one */

@@ -18,7 +18,7 @@ import { vfsCacheConfigFromEnv, vfsCachedBytes } from './vfscache';
 import type { IndexEntry } from '../../shared/search/local-index';
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/index.js';
 import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/index.js';
-import { API, prepareEventFrom, type FaultBody, type PrepareCancelResult, type ReportBody, type StatusResponse } from '../../shared/api';
+import { API, prepareEventFrom, type FaultBody, type PrepareCancelResult, type PositionInfo, type ReportBody, type StatusResponse } from '../../shared/api';
 import { availabilityFromSeerr } from '../../shared/availability';
 import { allowedForProfile, applyFilters, certLevel } from '../../shared/filters';
 import { GENRES, genreById, jellyfinGenreNames } from '../../shared/genres';
@@ -80,7 +80,7 @@ import { LiveTvService } from './livetv';
 import type { PlaybackInfoResponse } from './jellyfin';
 import { multiAudioGate, retargetInfo, retargetTranscodeUrl, TranscodePrestarter } from './play-latency';
 import type { MediaCaps } from '../../shared/quality/caps';
-import { ProgressService, type PlayMeta } from './progress';
+import { ProgressService, type PlayMeta, type ReportOutcome } from './progress';
 import { movieKey, resumable, rowActivity, rowProgress, type LedgerRow } from '../../shared/ledger';
 import { ChannelHealth, markDeadChannels } from '../../shared/channel-health';
 import type { IndexedItem } from './tmdbindex';
@@ -2197,7 +2197,7 @@ export class LiveCatalog {
     // the RAM head store: a direct play from its head/tail is spliced by the stream proxy
     const head = direct && src.Path && src.Size && !isLive ? this.heads?.lookup(src.Path, src.Size) : undefined;
     const token = this.playTokens.issue({ sid: s.id, itemId, playSessionId: info.PlaySessionId, est: new ThroughputEstimator(), head: head?.id, liveUrl: liveUp, liveName: liveUp ? item.Name ?? undefined : undefined, ...(liveUp && isLive && o.preview ? { livePreview: true } : {}) });
-    if (meta) this.progress.begin(info.PlaySessionId, s.userId, itemId, meta);
+    if (meta) this.progress.begin(info.PlaySessionId, s.userId, itemId, meta, { startSec, resumed: o.startSec === undefined && startSec > 0 });
     if (!preview) this.streamStarted(s, info.PlaySessionId);
     else this.notePreviewPlay(info.PlaySessionId);
     if (isLive && src.LiveStreamId) this.liveStreams.set(info.PlaySessionId, src.LiveStreamId);
@@ -3438,17 +3438,39 @@ export class LiveCatalog {
     return false;
   }
 
+  /** what the server holds for one film / episode of this profile (Settings > About: "saved position / source / age") */
+  async positionInfo(s: Session, itemId: string): Promise<PositionInfo> {
+    const it = await this.jf.itemCached(s.token, s.userId, itemId).catch(() => undefined);
+    const meta = it && (it.Type === BaseItemKind.Movie || it.Type === BaseItemKind.Episode) ? await this.metaForItem(s, it).catch(() => null) : null;
+    const ledger = meta ? this.progress.positionOf(s.userId, meta.keys) : undefined;
+    // Jellyfin's copy is read fresh (the cached item can be minutes old)
+    const ud = it ? await this.jf.userData(s.token, s.userId, itemId).catch(() => it.UserData) : undefined;
+    const lastPlayed = Date.parse(ud?.LastPlayedDate ?? '') || 0;
+    return {
+      serverNow: Date.now(),
+      title: meta ? [meta.title, meta.kind === 'episode' ? `S${meta.season}E${meta.episode}` : undefined].filter(Boolean).join(' ') : undefined,
+      ledger: ledger && { positionSec: ledger.positionSec, durationSec: ledger.durationSec, played: ledger.played, updatedAt: ledger.updatedAt, source: ledger.source },
+      jellyfin: ud ? { positionSec: (ud.PlaybackPositionTicks ?? 0) / 10_000_000, played: !!ud.Played, ...(lastPlayed ? { lastPlayedAt: lastPlayed } : {}) } : undefined,
+    };
+  }
+
   async report(s: Session, b: ReportBody): Promise<void> {
     this.lastPlaybackReport = Date.now();
-    const held = this.progress.report(s.userId, b.playSessionId, b.positionSec, b.event, { at: b.at, creditsAtSec: b.creditsAtSec });
-    if (!held && b.itemId && !this.previewPlays.has(b.playSessionId) && (b.queued || b.event !== 'start')) {
+    const out = this.progress.reportChecked(s.userId, b.playSessionId, b.positionSec, b.event, { at: b.at, sentAt: b.sentAt, creditsAtSec: b.creditsAtSec });
+    let outcome: ReportOutcome | undefined = out.row ? out : undefined;
+    if (!out.row && b.itemId && !this.previewPlays.has(b.playSessionId) && (b.queued || b.event !== 'start')) {
       // no live play session (the server restarted, or the report was held on the device and arrives late): the item says what it is
       try {
         const it = await this.jf.itemCached(s.token, s.userId, b.itemId);
         const meta = it && (it.Type === BaseItemKind.Movie || it.Type === BaseItemKind.Episode) ? await this.metaForItem(s, it) : null;
-        if (meta) this.progress.reportLate(s.userId, meta, b.itemId, b.positionSec, b.at, { creditsAtSec: b.creditsAtSec, durationSec: b.durationSec });
+        if (meta) outcome = this.progress.reportLateChecked(s.userId, meta, b.itemId, b.positionSec, b.at, { creditsAtSec: b.creditsAtSec, durationSec: b.durationSec, sentAt: b.sentAt, event: b.event });
       } catch { /* the position is best effort: Jellyfin still gets the report below */ }
     }
+    // The ledger is the truth for the resume point. A report it refused (a 0 from a player that had not got going, a late report older than
+    // the stored one, a stale stop) must not reach Jellyfin either: Jellyfin would store it with a NEWER date and the next Play would
+    // adopt it as "the other client's latest position". A refused stop still closes the stream, carrying the ledger's position.
+    const refused = !!outcome && !outcome.accepted;
+    const jfReport: ReportBody = outcome && (outcome.accepted || b.event === 'stop') ? { ...b, positionSec: outcome.position } : b;
     if (this.proven && !this.previewPlays.has(b.playSessionId)) void this.proven.report(b.playSessionId, b.positionSec, b.event).catch(() => undefined);
     if (b.event === 'pause') this.jf.invalidateUser(s.userId);
     const plays = this.activeStreams.get(s.userId);
@@ -3473,7 +3495,7 @@ export class LiveCatalog {
       } else this.warmer.position(b.playSessionId, b.positionSec);
     }
     try {
-      await this.jf.report(s.token, b.event, b);
+      if (!(refused && b.event !== 'stop')) await this.jf.report(s.token, b.event, jfReport);
     } finally {
       // a play that stopped moved Up Next: rebuild this profile's Home now (after Jellyfin has the stop), so going back
       // to Home shows the new place
