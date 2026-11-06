@@ -3,6 +3,8 @@
 // constructor tables with movement arrows, the latest race (gap, fastest lap, places gained) and its starting grid, and the calendar.
 // Data: source.getF1Season (Jolpica through the BFF). Results are spoilers: with "Hide scores" on, the schedule, countdown and circuit
 // still show but every standing and result waits behind one question. Pure helpers: shared/f1-ui.ts. Design notes: docs/sports-f1-olympics-design.md.
+import '../styles/sports-studio-events.css';
+import '../styles/look-glass-sports.css';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
@@ -23,8 +25,6 @@ import '../styles/sports-v2.css';
 import '../styles/sports-fit.css';
 import '../styles/sports-b5.css';
 import LiveDock from '../components/LiveDock';
-import '../styles/sports-studio-events.css';
-import '../styles/look-glass-sports.css';
 
 const W = 760;
 const H = 300;

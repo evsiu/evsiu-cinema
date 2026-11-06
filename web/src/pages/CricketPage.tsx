@@ -2,6 +2,8 @@
 // stumps, scheduled and just finished, refreshed every 30 s while any is live) and Cricsheet's ball-by-ball files (kind=cricket-recent: results of recently
 // added matches, daily). Each section has its own unavailable note, so one source being down never blanks the page. Scores and results are hidden with
 // hide-scores; the state of a match (live, stumps, when it starts) is not a spoiler. Absent for kids profiles (the route answers 403).
+import '../styles/sports-studio-events.css';
+import '../styles/look-glass-sports.css';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
@@ -17,8 +19,6 @@ import '../styles/sports-v2.css';
 import '../styles/sports-fit.css';
 import '../styles/sports-b5.css';
 import '../styles/sports-b17.css';
-import '../styles/sports-studio-events.css';
-import '../styles/look-glass-sports.css';
 
 const dayLabel = (iso: string): string => {
   const d = new Date(`${iso}T12:00:00`);

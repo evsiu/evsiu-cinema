@@ -3,6 +3,8 @@
 // tabs: Overview (form chart, next game, latest, honours, headlines) / Game log / Splits (season rows, home-away and win-loss
 // mirrored bars) / vs League (radar + mirrored bars from ESPN's qualified-player table) / Bio. A tab with no data is not shown.
 // Data: source.getPlayerPage (ESPN through the BFF).
+import '../styles/sports-studio-events.css';
+import '../styles/look-glass-sports.css';
 import { NewsPic } from '../components/NewsPic';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -24,8 +26,6 @@ import { usePageStateOf } from '../nav/restore';
 import '../styles/sports-fit.css';
 import '../styles/sports-b5.css';
 import LiveDock from '../components/LiveDock';
-import '../styles/sports-studio-events.css';
-import '../styles/look-glass-sports.css';
 
 export const playerPath = (league: string, id: string) => `/sports/player/${encodeURIComponent(league)}/${encodeURIComponent(id)}`;
 export { CountUp };

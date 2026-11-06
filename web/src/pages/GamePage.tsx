@@ -3,6 +3,8 @@
 // win-probability chart with scoring markers you can scrub, line score; final: recap, win probability, top performers as cutout
 // cards). Every panel exists only if the data does. Spoiler-free keeps its exact rules: with scores hidden no score, play, box score,
 // win probability, line score or performer line is rendered for a game that has started.
+import '../styles/sports-studio-events.css';
+import '../styles/look-glass-sports.css';
 import { gameState } from '../../../shared/game-state';
 import { addIntent, hasIntent, matchProgram, removeIntent } from '../app/pendingRec';
 import { imgUrl } from '../components/imgUrl';
@@ -33,8 +35,6 @@ import { Roll } from '../components/Roll';
 import { VenueWeather } from '../components/weather/VenueWeather';
 import LiveDock from '../components/LiveDock';
 import { BBBox, BBZones, FBDrives, FBField, FBLeaders, FBScoring, Later, LeadTracker, LineMovement, MatchRail, QuarterBars } from '../components/b4Lazy';
-import '../styles/sports-studio-events.css';
-import '../styles/look-glass-sports.css';
 
 /**
  * Record a game that has not been played yet: finds the airing in the guide (a programme starting within 45 min of the game whose

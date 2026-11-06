@@ -2,6 +2,8 @@
 // Overview leads with the featured game and today's games beside a standings panel, then Watch, Leaders and Headlines;
 // Scores, Standings, Leaders and News give each its own room. Data: ESPN through the BFF (getScoreboard / getStandings /
 // getSportsLeaders / getSportsNews); nothing is stored. Design notes: docs/sports-hub-league-design.md.
+import '../styles/sports-studio-events.css';
+import '../styles/look-glass-sports.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
@@ -28,8 +30,6 @@ import '../styles/sports-fit.css';
 import '../styles/sports-b5.css';
 import { usePageState, usePageStateOf } from '../nav/restore';
 import LiveDock from '../components/LiveDock';
-import '../styles/sports-studio-events.css';
-import '../styles/look-glass-sports.css';
 
 // four tabs at most (the TV rule): Scores carries what used to be the Overview (featured game, today, standings, Watch)
 type Tab = 'scores' | 'standings' | 'leaders' | 'news';

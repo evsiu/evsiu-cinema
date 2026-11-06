@@ -291,3 +291,4 @@ html.layout-tv .build-state { font-size: max(var(--tv-lab, 22px), 1em); }
 html.layout-tv body .sx2 .gm-clockline.big,
 html.layout-tv body .sx2 .gx-mid.live { font-size: max(var(--tv-dat, 28px), 1.3rem) !important; }
 html:not(.layout-tv) body .sx2 .lm-title .lg-kicker { letter-spacing: 0.14em; white-space: normal; overflow-wrap: anywhere; }
+html.layout-tv body .sx2 .lm-title .lg-kicker { white-space: normal; overflow-wrap: anywhere; } /* the 720p TV label floor (15px) with the wide tracking no longer fits one line */

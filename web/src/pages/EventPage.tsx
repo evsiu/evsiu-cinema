@@ -2,6 +2,8 @@
 // an MMA fight card (main event as a red / blue corner head-to-head, then main card, prelims), a tennis tournament's matches.
 // Everything comes from the scoreboard game the league page already has (fields, bouts, sides); no figure is invented. With scores
 // hidden, results, positions of a started event and winners are not shown. Styles: styles/sports-v2.css (.ev-*).
+import '../styles/sports-studio-events.css';
+import '../styles/look-glass-sports.css';
 import { useEffect, useMemo } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
@@ -23,8 +25,6 @@ import '../styles/sports-fit.css';
 import '../styles/sports-b5.css';
 import '../styles/sports-b17.css';
 import LiveDock from '../components/LiveDock';
-import '../styles/sports-studio-events.css';
-import '../styles/look-glass-sports.css';
 
 /** "KO/TKO (Elbows) · R3 1:28" for a finished bout, from the core status; "" when the feed gave no method */
 const resultLine = (b: MmaBoutState | undefined): string => {

@@ -2,6 +2,8 @@
 // the next game as a card), then tabs: Overview (top numbers, form, next and last games, headlines) / Schedule / Roster (cutout
 // cards by position group) / Stats (every season number as a bar from the league median, from its rank) / News. A tab with no
 // data is not shown. Data: source.getTeamPage (ESPN through the BFF; nothing stored). Results stay hidden while spoilers are off.
+import '../styles/sports-studio-events.css';
+import '../styles/look-glass-sports.css';
 import { NewsPic } from '../components/NewsPic';
 import { imgUrl } from '../components/imgUrl';
 import { useMemo } from 'react';
@@ -25,8 +27,6 @@ import { usePageState, usePageStateOf } from '../nav/restore';
 import '../styles/sports-fit.css';
 import '../styles/sports-b5.css';
 import LiveDock from '../components/LiveDock';
-import '../styles/sports-studio-events.css';
-import '../styles/look-glass-sports.css';
 
 type Mine = (g: SportGame) => SportSide | undefined;
 type Tab = 'overview' | 'schedule' | 'roster' | 'depth' | 'injuries' | 'stats' | 'news';

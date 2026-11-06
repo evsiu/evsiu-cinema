@@ -1,4 +1,6 @@
 // Smaller pages: Genre, My List, Sports, Live guide.
+import '../styles/sports-studio-events.css';
+import '../styles/look-glass-sports.css';
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
@@ -23,8 +25,6 @@ import type { LiveChannel, RecordingsData } from '../../../shared/types';
 import { usePageState } from '../nav/restore';
 import LiveDock from '../components/LiveDock';
 import { SegGoo } from '../fx/Libs';
-import '../styles/sports-studio-events.css';
-import '../styles/look-glass-sports.css';
 
 export function GenrePage() {
   const { id } = useParams();
