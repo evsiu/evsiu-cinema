@@ -1,5 +1,5 @@
 import { Icon } from './Icon';
-import { MetaLoader } from '../fx/MetaLoader';
+import { SwarmLoader, type SwarmLoaderProps } from '../fx/SwarmLoader';
 import { createPortal } from 'react-dom';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -72,10 +72,10 @@ export function ProgressBar({ value, className = '' }: { value: number; classNam
   );
 }
 
-/** The site's loader. Was a frosted square holding a ring of flaps; now the metaball loader (fx/MetaLoader): no square, visible on any art,
- *  GPU shader / small canvas / plain ring by device. `progress` (0..1) and `art` (same-origin image URL) are optional. */
-export function GlassLoader({ size = 48, label = 'Loading', progress, art }: { size?: number; label?: string; progress?: number; art?: string }) {
-  return <MetaLoader size={Math.round(size * 1.25)} label={label} progress={progress} art={art} />;
+/** The site's ONE loader: the tightening swarm (fx/SwarmLoader). No frosted square; visible on any art. `progress` (0..1) is optional: leave it
+ *  out and the swarm idles (breathes, never implies an end). See SwarmLoaderProps for ready / failed / stalled / art / taskKey. */
+export function GlassLoader({ size = 48, ...rest }: Omit<SwarmLoaderProps, 'size'> & { size?: number }) {
+  return <SwarmLoader size={Math.round(size * 1.25)} {...rest} />;
 }
 
 export function Spinner({ label = 'Loading', overlay = false }: { label?: string; /** batch 9: drawn over the page instead of in its flow, so the page that replaces it does not push anything (route-level Suspense) */ overlay?: boolean }) {
