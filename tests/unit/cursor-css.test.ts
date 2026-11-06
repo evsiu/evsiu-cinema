@@ -66,12 +66,12 @@ describe('player focus CSS (lit glass capsule; only the scrub head keeps ring + 
     expect(rules.some((r) => r.file === 'player-glass.css' && /\.vp-head::before$/.test(r.selector) && r.decls.has('position'))).toBe(true);
   });
 
-  it('TV layouts: the scrub head is one slim pill (taller than wide), no inner dot, no accent colour', () => {
-    const tvHead = rules.filter((r) => r.file === 'player-glass.css' && /^html\.layout-tv \.vp \.vp-head$/.test(r.selector)).pop();
+  it('all layouts: the scrub head is one slim pill (taller than wide), no inner dot, no accent colour', () => {
+    const tvHead = rules.filter((r) => r.file === 'player-glass.css' && /^(html\.layout-tv )?\.vp \.vp-head$/.test(r.selector)).pop();
     expect(tvHead).toBeTruthy();
     expect(parseFloat(tvHead!.decls.get('height')!.value)).toBeGreaterThan(parseFloat(tvHead!.decls.get('width')!.value));
     expect(tvHead!.decls.get('border-radius')!.value).toMatch(/\dpx/);
-    const dot = rules.filter((r) => r.file === 'player-glass.css' && /layout-tv.*\.vp-head::before$/.test(r.selector));
+    const dot = rules.filter((r) => r.file === 'player-glass.css' && /\.vp-head::before$/.test(r.selector));
     expect(dot.some((r) => r.decls.get('display')?.value === 'none')).toBe(true);
   });
 

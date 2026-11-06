@@ -138,7 +138,7 @@ body .sx2 .b3-card .b3-st { font-family: var(--font-ui); font-weight: 500 !impor
 body .sx2 .b3-card .b3-cr b { font-weight: 500 !important; }
 @media (max-width: 1100px) { body .sx2 .st-plates { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 900px) {
-  body .sx2 .st-hero-row { display: flex; gap: 1rem; overflow-x: auto; scroll-snap-type: x mandatory; padding: 3.4rem 2.2rem 0.6rem; scrollbar-width: none; }
+  body .sx2 .st-hero-row { display: flex; gap: 1rem; overflow-x: auto; scroll-snap-type: x proximity; padding: 3.4rem 2.2rem 0.6rem; scrollbar-width: none; }
   body .sx2 .st-hero-row::-webkit-scrollbar { display: none; }
   .st-card { flex: none; width: 82%; scroll-snap-align: center; }
   .st-sc b { font-size: 4.2rem !important; }
