@@ -38,6 +38,14 @@ export interface FxInput {
   errDir?: number;
   /** id of a glyph from FORMS the whole swarm flows into (an icon, a code): the orbit speeds up, the blobs stream into it, and back out when it is cleared */
   glyph?: string;
+  /** speed of the glyph flow: 1 = the loader pace (about 1.3 s), 0.5 = the player pace (half formed in about 0.3 s) */
+  glyphTau?: number;
+  /** a number a glyph may use (a countdown 0..1) */
+  glyphArg?: number;
+  /** 0..1: the whole swarm condenses out of nothing (1, the default) or dissolves back into nothing (0) */
+  appear?: number;
+  /** where it dissolves to: 1.5 = spreads outward, 0 = collapses to a point */
+  appearSpread?: number;
 }
 export type SwarmInputFx = SwarmInput & FxInput;
 export interface FxParams {
@@ -51,6 +59,9 @@ export interface FxParams {
   fage: number;
   glyph: string;
   gl: number;
+  ap: number;
+  aps: number;
+  garg: number;
 }
 export type SwarmParamsFx = SwarmParams & FxParams;
 
@@ -236,6 +247,10 @@ export function composeBallsFx(v: SwarmVariant, P: SwarmParamsFx, low = false): 
   if (P.wave > 0.001) balls = balls.map((b, i) => (i < 12 && b.x2 == null ? { ...b, c: Math.max(0, Math.min(3, b.c + 1.1 * P.wave * Math.sin(Math.atan2(b.y, b.x) * 1 - P.ph * 1.6))) } : b));
   if (forming && (P.fin > 0 || P.hand > 0)) balls = assign(balls, form!.fn(P.fin, P.hand, P), P.fin, form!, P.hand);
   else if (!forming && P.glyph && P.gl > 0.0005 && FORMS[P.glyph]) balls = assign(balls, FORMS[P.glyph]!.fn(P.gl, 0, P), P.gl, FORMS[P.glyph]!, 0);
+  if (P.ap < 0.9999) {
+    const a = sm(P.ap), f = lerp(P.aps, 1, a);
+    balls = balls.map((b) => ({ x: b.x * f, y: b.y * f, r: b.r * a, c: b.c, x2: b.x2 == null ? undefined : b.x2 * f, y2: b.y2 == null ? undefined : b.y2! * f }));
+  }
   return balls;
 }
 
@@ -270,6 +285,9 @@ export class SwarmEngineFx extends SwarmEngine {
   private spk = 0;
   private ring = 0;
   private ax = 0;
+  private ap = 1;
+  private aps = 1.5;
+  private apInit = false;
   private g1 = 0;
   private g2 = 0;
   private gId = '';
@@ -359,8 +377,16 @@ export class SwarmEngineFx extends SwarmEngine {
     const gw = inp.glyph && FORMS[inp.glyph] ? inp.glyph : '';
     if (gw !== this.gId && this.g2 < 0.002 && this.g1 < 0.004) this.gId = gw;
     const gt = gw && gw === this.gId ? 1 : 0;
-    this.g1 += (gt - this.g1) * k1(0.4);
-    this.g2 += (this.g1 - this.g2) * k1(0.3);
+    const gk = inp.glyphTau ?? 1;
+    this.g1 += (gt - this.g1) * k1(0.4 * gk);
+    this.g2 += (this.g1 - this.g2) * k1(0.3 * gk);
+    if (!this.apInit) {
+      this.ap = inp.appear ?? 1;
+      this.aps = inp.appearSpread ?? 1.5;
+      this.apInit = true;
+    }
+    this.ap += ((inp.appear ?? 1) - this.ap) * k1(0.22);
+    this.aps += ((inp.appearSpread ?? 1.5) - this.aps) * k1(0.3);
     // finish: a form. The orbit SPEEDS UP while the work completes (an extra integrated rate on top of the engine's own), then the blobs stream into the shape
     const fid: FinishId = inp.finish ?? 'drop';
     const form = FORMS[fid];
@@ -385,7 +411,7 @@ export class SwarmEngineFx extends SwarmEngine {
       colors, alpha: P.alpha * alphaDim, done,
       spike: this.spk * (1 - this.g2), sp1: this.sph1, sp2: this.sph2, live: this.live, ph: this.ph, ring: this.ring, loose: this.kv[4]!, flat: this.kv[5]!, wave: this.wv * (1 - P.ready), bias: (clamp01(P.p) - 0.5) * 2 * this.anc,
       fin, hand, finish: fid, fxAlpha, sw: W, pulse: 1 - this.pul * 0.45 * (0.5 - 0.5 * Math.sin(this.pph)), dir: Math.atan2(this.dy, this.dx),
-      gather: this.spk * (1 - 0.6 * W[6]!) * (1 - this.g2), fage: rAge, glyph: this.gId, gl: this.g2,
+      gather: this.spk * (1 - 0.6 * W[6]!) * (1 - this.g2), fage: rAge, glyph: this.gId, gl: this.g2, ap: this.ap, aps: this.aps, garg: inp.glyphArg ?? 0,
     });
   }
 }

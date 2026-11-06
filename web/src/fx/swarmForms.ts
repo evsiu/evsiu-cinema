@@ -237,3 +237,39 @@ export const codeEls = (txt: string, h = 0.42, r = 0.022): El[] => {
   return els.slice(0, 20);
 };
 for (const code of ['404', '500', '503', '408', 'E07', 'E-07']) gly(code, () => codeEls(code));
+
+// ---- player symbols (lab): what the swarm forms over a playing video ----
+const mv = (els: El[], dx: number, dy: number, s = 1, flip = 1): El[] =>
+  els.map((e) => ({ ...e, x: e.x * s * flip + dx, y: e.y * s + dy, r: e.r * s, x2: e.x2 == null ? undefined : e.x2 * s * flip + dx, y2: e.y2 == null ? undefined : e.y2 * s + dy }));
+gly('play', (F, H, P) => FORMS.play!.fn(F, H, P));
+gly('tick', (F, H, P) => FORMS.check2!.fn(F, H, P));
+const skip = (flip: number): Form['fn'] => () => [
+  cap(0.24 * -flip + 0.13 * flip, -0.12, 0.27 * -flip, 0, 0.034, 0), cap(0.27 * -flip, 0, 0.24 * -flip + 0.13 * flip, 0.12, 0.034, 0),
+  ...mv(codeEls('10', 0.3, 0.02), 0.09 * flip, 0, 1),
+];
+gly('rew10', skip(1));
+gly('ff10', skip(-1));
+const speaker = (): El[] => [cap(-0.22, -0.06, -0.17, 0.06, 0.05, 0), cap(-0.1, -0.17, -0.1, 0.17, 0.045, 0.1), cap(-0.17, 0, -0.1, -0.1, 0.03, 0.05), cap(-0.17, 0, -0.1, 0.1, 0.03, 0.05)];
+gly('vol', () => [...speaker(), ...arcCaps(-0.04, 0, 0.12, -0.8, 0.8, 2, 0.02, 0.4), ...arcCaps(-0.04, 0, 0.25, -0.8, 0.8, 2, 0.02, 0.5)]);
+gly('mute', () => [...speaker(), cap(0.04, -0.12, 0.26, 0.12, 0.026, 0.4, 3), cap(0.26, -0.12, 0.04, 0.12, 0.026, 0.4, 3)]);
+gly('next', (F, H, P) => [...mv(FORMS.play!.fn(F, H, P).slice(0, 12), -0.1, 0, 0.7), cap(0.22, -0.17, 0.22, 0.17, 0.03, 0.8)]);
+gly('cc', () => [cap(-0.25, -0.15, 0.25, -0.15, 0.022, 0), cap(0.25, -0.15, 0.25, 0.15, 0.022, 0.1), cap(0.25, 0.15, -0.25, 0.15, 0.022, 0.2), cap(-0.25, 0.15, -0.25, -0.15, 0.022, 0.3), ...arcCaps(-0.09, 0, 0.06, 0.8, 5.5, 3, 0.018, 0.5), ...arcCaps(0.1, 0, 0.06, 0.8, 5.5, 3, 0.018, 0.6)]);
+gly('cast', () => [cap(-0.27, -0.17, 0.27, -0.17, 0.024, 0), cap(0.27, -0.17, 0.27, 0.17, 0.024, 0.1), cap(0.27, 0.17, 0.02, 0.17, 0.024, 0.2), cap(-0.27, -0.17, -0.27, -0.06, 0.024, 0.1), dot(-0.27, 0.17, 0.034, 0.5), ...arcCaps(-0.27, 0.17, 0.11, -Math.PI / 2, 0, 2, 0.02, 0.6), ...arcCaps(-0.27, 0.17, 0.22, -Math.PI / 2, 0, 2, 0.02, 0.7)]);
+// up-next countdown: a ring of 12 beads that shrink away one by one as glyphArg runs 0 to 1, and a small triangle inside
+gly('ring', (_F, _H, P) => {
+  const els: El[] = [];
+  for (let k = 0; k < 12; k++) {
+    const a = (k / 12) * TAU - Math.PI / 2;
+    const left = 1 - Math.max(0, Math.min(1, P.garg * 12 - k));
+    els.push(dot(Math.cos(a) * 0.26, Math.sin(a) * 0.26, 0.03 * left + 0.0005, k / 12));
+  }
+  els.push(cap(-0.05, -0.08, -0.05, 0.08, 0.024, 0.8), cap(-0.05, -0.08, 0.08, 0, 0.024, 0.8), cap(-0.05, 0.08, 0.08, 0, 0.024, 0.8));
+  return els;
+});
+// remote focus: a pulsing ring of beads around the focused control
+gly('focus', (_F, _H, P) => Array.from({ length: 14 }, (_, k) => dot(Math.cos((k / 14) * TAU) * (0.24 + 0.02 * Math.sin(P.ph * 4)), Math.sin((k / 14) * TAU) * (0.24 + 0.02 * Math.sin(P.ph * 4)), 0.022, k / 14)));
+for (const ch of ['7', '12', '24', '105']) gly('ch' + ch, () => codeEls(ch, 0.4, 0.024));
+// double chevrons for seek with a count shown as text (digits cannot count without a glyph switch)
+const chev = (x: number, flip: number): El[] => [cap(x + 0.1 * flip, -0.13, x - 0.05 * flip, 0, 0.034, 0), cap(x - 0.05 * flip, 0, x + 0.1 * flip, 0.13, 0.034, 0)];
+gly('ff', () => [...chev(-0.02, -1), ...chev(0.16, -1)].map((e) => ({ ...e, x: e.x - 0.08, x2: e.x2 == null ? undefined : e.x2 - 0.08 })));
+gly('rew', () => [...chev(0.02, 1), ...chev(-0.16, 1)].map((e) => ({ ...e, x: e.x + 0.08, x2: e.x2 == null ? undefined : e.x2 + 0.08 })));

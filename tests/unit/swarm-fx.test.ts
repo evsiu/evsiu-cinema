@@ -126,6 +126,18 @@ describe('swarm fx: continuity', () => {
       for (let i = 1; i < f.length; i++) expect(f[i]!.P.a).toBeGreaterThanOrEqual(f[i - 1]!.P.a);
     });
   }
+  it('summon and dismiss (appear, collapse or spread) never jump and the player glyph pace is fast', () => {
+    for (const spread of [1.5, 0]) {
+      const f = run((t) => ({ glyph: t > 3 && t < 9 ? 'g:play' : '', glyphTau: 0.5, appear: t > 3 && t < 9 ? 1 : 0, appearSpread: spread }), 14);
+      const w = worst(f);
+      expect(w.pos, 'position').toBeLessThan(POS_STEP * 2);
+      expect(w.rad, 'radius').toBeLessThan(RAD_STEP * 2.5);
+    }
+    const g = run((t) => ({ glyph: t > 1 ? 'g:pause' : '', glyphTau: 0.5 }), 4);
+    const at = g.findIndex((x) => x.P.gl > 0.5);
+    expect(at).toBeGreaterThan(0);
+    expect(at / FPS - 1).toBeLessThan(0.5);
+  });
   it('switching glyphs while one is shown glides out first, then in', () => {
     const w = worst(run((t) => ({ glyph: t < 15 ? 'g:exclaim' : t < 30 ? 'g:404' : 'g:pause' }), 45));
     expect(w.pos).toBeLessThan(POS_STEP);
