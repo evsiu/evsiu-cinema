@@ -72,7 +72,8 @@ export function runCatalogAudit(catalog: LiveCatalog, s: Session): Promise<Audit
     }
     const thinSeasonal = seasonal.filter((c) => c.titles < 8).map((c) => `${c.id} (${c.titles})`);
     const fixedSize = new Set(COLLECTIONS.filter((c) => c.group === 'franchises' && c.source.seeds?.length).map((c) => c.id)); // a film series is as long as it is (Middle-earth is six films)
-    const thinCollections = collections.filter((c) => c.titles < 12 && !fixedSize.has(c.id)).map((c) => `${c.id} (${c.titles})`);
+    const curated = new Set(COLLECTIONS.filter((c) => (c.source as { titles?: readonly unknown[] }).titles?.length).map((c) => c.id)); // a hand-made list is as long as it is; only an empty one is a problem
+    const thinCollections = collections.filter((c) => (curated.has(c.id) ? c.titles < 3 : c.titles < 12) && !fixedSize.has(c.id)).map((c) => `${c.id} (${c.titles})`);
     const bad = pages.filter((p) => p.error || p.problems.length).length;
     last = {
       at: new Date().toISOString(), ms: Date.now() - t0, pages, collections, thinCollections, seasonal, thinSeasonal,

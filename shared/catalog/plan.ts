@@ -333,7 +333,7 @@ export async function planHome<D>(b: CatalogBackend<D>, providers: ProviderMap, 
     if (cat.international) {
       for (const l of perService) lists.push({ ...l, source: `${l.source}:intl`, items: l.items.filter(inCategory(cat)) });
       if (nf?.nonEnglish?.length && (!o.kind || nf.nonEnglish.some((c) => c.kind === o.kind)))
-        lists.push({ source: 'netflix-global-non-english', weight: WEIGHTS.official, service: 'netflix', items: nf.nonEnglish.filter(ofKind(o)) });
+        lists.push({ source: 'netflix-global-non-english', weight: WEIGHTS.official, service: 'netflix', items: nf.nonEnglish.filter(ofKind(o)).filter(inCategory(cat)) });
     } else {
       for (const k of kinds) {
         const items = await p.category(cat, k, undefined, 2);
