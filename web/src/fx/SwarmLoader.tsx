@@ -13,6 +13,7 @@ import { cachedPalette, paletteFor } from './artPalette';
 import { DEFAULT_PALETTE, SwarmEngine, swarmDpr, type LoaderState, type SwarmInput, type SwarmSnapshot } from './swarm';
 import { createRenderer, type SwarmRenderer } from './swarmRender';
 import { composeBalls, TIGHT, type SwarmVariant } from './swarmScenes';
+import { createTvGovernor, watchOnScreen } from './tvBudget';
 import type { FxInput } from './swarmFx';
 
 type FxMod = typeof import('./swarmFx');
@@ -146,6 +147,8 @@ export function SwarmLoader({ size = 64, label = 'Loading', progress, art, faile
     let lastSig = '';
     let lastPx = 0;
     let finishSent = false;
+    const gov = createTvGovernor(readProbe, () => Math.max(screen.width, screen.height) * (window.devicePixelRatio || 1)); // TV cost cap (fx/tvBudget.ts)
+    const vis = watchOnScreen(canvas); // no drawing while hidden / off-screen
 
     const frame = (now: number) => {
       const e = env();
@@ -154,7 +157,7 @@ export function SwarmLoader({ size = 64, label = 'Loading', progress, art, faile
       last = now;
       const inp = { ...input.current, motion } as SwarmInput;
       const P = engine.step(dt, fxMod ? { ...inp, ...fxRef.current } : inp);
-      const dpr = swarmDpr({ dpr: window.devicePixelRatio || 1, probe: readProbe(), tv: e.tv, screenPx: Math.max(screen.width, screen.height) * (window.devicePixelRatio || 1), low: lowQ });
+      const dpr = gov.cap(swarmDpr({ dpr: window.devicePixelRatio || 1, probe: readProbe(), tv: e.tv, screenPx: Math.max(screen.width, screen.height) * (window.devicePixelRatio || 1), low: lowQ }), e.tv);
       const px = renderer.resize(cssSize.current, dpr);
       if (px !== lastPx) {
         lastPx = px;
@@ -182,6 +185,10 @@ export function SwarmLoader({ size = 64, label = 'Loading', progress, art, faile
       const e = env();
       const fps = lowQ ? 20 : e.tv || e.fx === 'lite' ? 30 : 60;
       const gapMs = 1000 / fps;
+      if (!vis.on()) {
+        last = 0; // resume with a normal first step, not one long one
+        return;
+      }
       if (now - last < gapMs - 3) return;
       if (!slowChecked && last) {
         gaps.push(now - last);
@@ -193,12 +200,14 @@ export function SwarmLoader({ size = 64, label = 'Loading', progress, art, faile
           } else if (readProbe() !== true) writeProbe(true);
         }
       }
+      if (last) gov.sample(now - last, gapMs, e.tv);
       frame(now);
     };
     raf = requestAnimationFrame(tick);
     return () => {
       stop = true;
       cancelAnimationFrame(raf);
+      vis.stop();
       parked = { snap: engine.snapshot(), at: performance.now() };
       renderer.destroy();
     };

@@ -274,9 +274,16 @@ export function startGlass(): () => void {
   flush();
 
   // glass-lite, layout-tv, the forced mode and the theme live on <html>
+  // the <html> class list also flips on every held D-pad key (nav-hold), sidebar toggles and page restores; the tier only depends on these three
+  // inputs, so the (matchMedia x3, CSS.supports x3, userAgentData) detection runs only when one of them changed
+  const tierInputs = () => { const h = document.documentElement; return `${h.classList.contains('glass-lite')}|${h.classList.contains('layout-tv')}|${h.dataset.glassForce ?? ''}`; };
+  let seen = tierInputs();
   const reread = new MutationObserver((ms) => {
     // a theme change re-draws every rim (its brightness depends on the theme); a tier change (glass-lite, layout-tv, forced mode) rebuilds everything
-    if (detectTier() !== tier) return retier();
+    const now = tierInputs();
+    const inputsChanged = now !== seen;
+    seen = now;
+    if (inputsChanged && detectTier() !== tier) return retier();
     if (ms.some((m) => m.attributeName === 'data-theme')) for (const r of recs.values()) { r.key = ''; if (tier !== 'flat') schedule(r, true); }
   });
   reread.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-glass-force', 'data-theme'] });
