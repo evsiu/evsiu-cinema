@@ -728,9 +728,45 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   // "Clear Recently played": this profile's row starts empty (a cut-off time); watched marks, resume points and Up Next are not touched
   app.post(API.recentClear, async (req) => {
     const s = session(req);
+    const prevClearedAt = catalog.state.ledger.recentClearedAt(s.userId);
     catalog.progress.clearRecent(s.userId);
     catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'recent.clear', target: s.userId, ip: req.ip, ok: true });
     catalog.touchHome(s.userId, true);
+    return { ok: true, prevClearedAt };
+  });
+  // zk-manage: list clean-up, per profile. None of these deletes media, watched marks or resume points; each is a marker that new watching overrides.
+  const titleIdsOf = (b: unknown): string[] => {
+    const a = (b as { titleIds?: unknown } | undefined)?.titleIds;
+    return Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length < 200).slice(0, 200) : [];
+  };
+  app.post<{ Body: { titleId?: string } }>(API.recentRemove, async (req) => {
+    const s = session(req);
+    const id = String(req.body?.titleId ?? '');
+    if (!id) throw new HttpError(400, 'Pick a title');
+    await catalog.dismissFrom(s, 'recent', [id]);
+    catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'recent.remove', target: id, ip: req.ip, ok: true });
+    return { ok: true };
+  });
+  app.post(API.recentRestore, async (req) => {
+    const s = session(req);
+    const b = (req.body ?? {}) as { clearedAt?: unknown };
+    if (typeof b.clearedAt === 'number' && b.clearedAt >= 0 && b.clearedAt <= Date.now()) catalog.state.ledger.clearRecent(s.userId, b.clearedAt);
+    await catalog.restoreTo(s, 'recent', titleIdsOf(req.body));
+    catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'recent.restore', target: s.userId, ip: req.ip, ok: true });
+    return { ok: true };
+  });
+  app.post(API.continueClear, async (req) => {
+    const s = session(req);
+    const home = await catalog.home(s);
+    const ids = (home.rows.find((r) => r.id === 'upnext' || r.id === 'continue')?.items ?? []).map((i) => i.title.id);
+    for (const id of ids) await catalog.clearContinue(s, id);
+    catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'continue.clear', target: s.userId, ip: req.ip, ok: true, detail: { count: ids.length } });
+    return { ok: true, titleIds: ids };
+  });
+  app.post(API.continueRestore, async (req) => {
+    const s = session(req);
+    await catalog.restoreTo(s, 'upnext', titleIdsOf(req.body));
+    catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'continue.restore', target: s.userId, ip: req.ip, ok: true });
     return { ok: true };
   });
   app.post<{ Body: RequestBody }>(API.request, async (req) => {
@@ -928,6 +964,26 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       seerr: cat.seerr,
       ledgerRows: () => cat.state.ledger.all(),
       keepEntries: (sinceDays, now) => cat.progress.keepSet(sinceDays, now),
+      // zk-manage: read-only size of the app's own cache folders (shown in Manage storage; pictures are never deleted from there)
+      cacheSizes: async () => {
+        const { readdir, stat } = await import('node:fs/promises');
+        const out: { label: string; bytes: number; note: string }[] = [];
+        let seen = 0;
+        const size = async (dir: string, depth: number): Promise<number> => {
+          let n = 0;
+          for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+            if (++seen > 20_000) return n;
+            const p = `${dir}/${e.name}`;
+            if (e.isDirectory()) n += depth < 4 ? await size(p, depth + 1) : 0;
+            else n += (await stat(p).catch(() => null))?.size ?? 0;
+          }
+          return n;
+        };
+        for (const e of await readdir(cfg.cacheDir, { withFileTypes: true }).catch(() => [])) {
+          if (e.isDirectory()) out.push({ label: e.name, bytes: await size(`${cfg.cacheDir}/${e.name}`, 0), note: 'cache: pictures and lookups; rebuilt when needed, not deleted here' });
+        }
+        return out.sort((a, b) => b.bytes - a.bytes).slice(0, 8);
+      },
       // Played / positions from Jellyfin's own apps (Swiftfin, Infuse, TV apps) count too: imported for every profile
       syncJellyfin: cfg.jellyfinApiKey
         ? async () => {

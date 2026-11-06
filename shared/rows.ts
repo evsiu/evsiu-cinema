@@ -288,3 +288,23 @@ export function groupFranchises(rows: Row[]): Row[] {
     return { ...r, items: out };
   });
 }
+
+/**
+ * zk-manage: the key a title is dismissed under (Up Next / Recently played). TMDB identity when known, else the id.
+ * The same key the server derives from a ledger row: `tmdb:movie:<id>` / `tmdb:show:<id>`.
+ */
+export const dismissKey = (t: Pick<TitleSummary, 'id' | 'kind' | 'tmdbId'>): string => (t.tmdbId ? `tmdb:${t.kind}:${t.tmdbId}` : `id:${t.id}`);
+
+/**
+ * Drop what the profile removed from a list. An item stays hidden while its newest activity (ledger) is at or before the removal time;
+ * playing it again later brings it back. An item with no activity at all (a My List suggestion, a "just arrived" request) stays hidden
+ * until restored. Returns null when nothing is left. Pure; never deletes anything.
+ */
+export function dropDismissed(row: Row | null, dismissed: Map<string, number>, activity: Map<string, number>): Row | null {
+  if (!row || !dismissed.size) return row;
+  const items = row.items.filter((it) => {
+    const at = dismissed.get(dismissKey(it.title));
+    return at === undefined || (activity.get(dismissKey(it.title)) ?? 0) > at;
+  });
+  return items.length ? { ...row, items } : null;
+}

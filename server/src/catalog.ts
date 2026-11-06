@@ -22,7 +22,7 @@ import { API, prepareEventFrom, type FaultBody, type PrepareCancelResult, type P
 import { availabilityFromSeerr } from '../../shared/availability';
 import { allowedForProfile, applyFilters, certLevel } from '../../shared/filters';
 import { GENRES, genreById, jellyfinGenreNames } from '../../shared/genres';
-import { filterRowsForProfile, myListRow, pickHero, readyRow, recentRow } from '../../shared/rows';
+import { dropDismissed, filterRowsForProfile, myListRow, pickHero, readyRow, recentRow } from '../../shared/rows';
 import { upNextRow, withoutKnownShows } from '../../shared/upnext';
 import { correctQuery } from '../../shared/search/fuzzy';
 import { discoverParams, discoverParamsFromQuery } from '../../shared/search/discover';
@@ -721,9 +721,13 @@ export class LiveCatalog {
     const known = new Set(fromLedger.knownShows ?? []);
     const jfNext = withoutKnownShows(nextItems, known);
     const upNext = upNextRow({ inProgress: [...resumeEntries, ...fromLedger.inProgress], nextEpisodes: [...jfNext, ...fromLedger.next], nextMovies: fromLedger.nextMovies ?? [], readyRequests: [], myList, limit: 40 });
+    // zk-manage: what this profile removed from Up Next / Recently played stays out until it is played again (nothing is deleted)
+    const dUp = this.state.ledger.dismissed('upnext', s.userId);
+    const dRecent = this.state.ledger.dismissed('recent', s.userId);
+    const act = dUp.size || dRecent.size ? this.state.ledger.activityByTitle(s.userId) : new Map<string, number>();
     const rows: (Row | null)[] = [
-      upNext,
-      recentRow([...fromLedger.recent, ...resumeEntries], { maxAgeDays: this.progress.recentDays, clearedAt: this.state.ledger.recentClearedAt(s.userId) }),
+      dropDismissed(upNext, dUp, act),
+      dropDismissed(recentRow([...fromLedger.recent, ...resumeEntries], { maxAgeDays: this.progress.recentDays, clearedAt: this.state.ledger.recentClearedAt(s.userId) }), dRecent, act),
       ...merged.rows.flatMap((r) => (r.id === 'trending' ? [r, readyRow(latest.map(fromJellyfin))] : [r])),
       byw,
       myListRow(myList),
@@ -1425,9 +1429,41 @@ export class LiveCatalog {
     else this.localRatings.delete(`${s.userId}:${titleId}`);
   }
 
+  /** the dismissal key of a title id (shared/rows dismissKey): TMDB identity, found through the Jellyfin index for a Jellyfin id */
+  async dismissKeyOf(titleId: string): Promise<string> {
+    const pid = parseTitleId(titleId);
+    if (!pid) throw new HttpError(400, 'Bad title id');
+    const kindOf = (k: string) => (k === 'movie' ? 'movie' : 'show');
+    if (pid.src === 'tmdb') return `tmdb:${kindOf(pid.kind)}:${pid.tmdbId}`;
+    try {
+      for (const [k, v] of (await this.tmdbIndex()).map) if (v.some((x) => x.id === pid.itemId)) { const [kind, id] = k.split(':'); return `tmdb:${kindOf(kind!)}:${id}`; }
+    } catch { /* no index: fall back to the id */ }
+    return `id:${titleId}`;
+  }
+
+  /** take titles out of this profile's Up Next / Recently played (a marker; media, watched marks and resume points are untouched) */
+  async dismissFrom(s: Session, scope: 'upnext' | 'recent', titleIds: string[]): Promise<number> {
+    let n = 0;
+    for (const id of titleIds.slice(0, 200)) {
+      this.state.ledger.dismiss(scope, s.userId, await this.dismissKeyOf(id));
+      n++;
+    }
+    this.touchHome(s.userId, true);
+    return n;
+  }
+  async restoreTo(s: Session, scope: 'upnext' | 'recent', titleIds: string[]): Promise<void> {
+    for (const id of titleIds.slice(0, 200)) {
+      this.state.ledger.undismiss(scope, s.userId, await this.dismissKeyOf(id));
+      const pid = parseTitleId(id);
+      if (scope === 'upnext' && pid?.src === 'tmdb') this.state.ledger.unhide(s.userId, pid.kind === 'movie' ? movieKey(pid.tmdbId) : `ep:tmdb:${pid.tmdbId}`);
+    }
+    this.touchHome(s.userId, true);
+  }
+
   async clearContinue(s: Session, titleId: string): Promise<void> {
     const pid = parseTitleId(titleId);
     if (!pid) throw new HttpError(400, 'Bad title id');
+    this.state.ledger.dismiss('upnext', s.userId, await this.dismissKeyOf(titleId));
     if (pid.src === 'tmdb') this.state.ledger.hide(s.userId, pid.kind === 'movie' ? movieKey(pid.tmdbId) : `ep:tmdb:${pid.tmdbId}`);
     this.touchHome(s.userId);
     const jfId = pid.src === 'jf' ? pid.itemId : (await this.tmdbIndex()).get(`${pid.kind}:${pid.tmdbId}`);
@@ -2950,6 +2986,24 @@ export class LiveCatalog {
         nextMovies.push({ title: fromSeerr({ ...(nxt as object), mediaType: 'movie' } as SeerrMovieResult, idx.get(`movie:${nxt.id}`)), collection: col.name.replace(/\s*(Collection|Saga)$/i, '') });
       } catch { /* no sequel info: nothing added */ }
     }));
+    // Up Next tiles show the EPISODE's own frame (TMDB still), never the series art: epStub starts from the backdrop, and each episode is patched
+    // with its still when the season is known (a season is read once per call; failure keeps the backdrop, the landscape fallback, never the poster)
+    const seasonStills = new Map<string, Promise<Map<number, string | null>>>();
+    const stillsOf = (tmdb: number, season: number): Promise<Map<number, string | null>> => {
+      const k = `${tmdb}:${season}`;
+      if (!seasonStills.has(k)) seasonStills.set(k, this.cs!.season(tmdb, season, s.seerrUserId).then((sd) => new Map((sd.episodes ?? []).map((e) => [e.episodeNumber, e.stillPath ?? null] as [number, string | null]))).catch(() => new Map<number, string | null>()));
+      return seasonStills.get(k)!;
+    };
+    const withStill = async <T extends { episode?: Episode }>(x: T): Promise<T> => {
+      const ep = x.episode;
+      const m = ep && /^tmdbep-(\d+)-(\d+)-(\d+)$/.exec(ep.id);
+      if (!ep || !m) return x;
+      const path = (await stillsOf(Number(m[1]), Number(m[2]))).get(Number(m[3]));
+      const img = path ? tmdbImg('w500', path) : undefined;
+      if (img) x.episode = { ...ep, still: img };
+      return x;
+    };
+    await Promise.all([...inProgress, ...next, ...recent].map(withStill));
     return { inProgress, next, recent, nextMovies, knownShows: this.progress.knownShows(s.userId) };
   }
 

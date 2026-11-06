@@ -669,7 +669,7 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     const sid = Number(req.params.id);
     if (sid >= 970000 && sid < 970120) {
       const sn = Number(req.params.n);
-      return { id: 8000 + sn, seasonNumber: sn, name: `Season ${sn}`, airDate: '2024-01-01', episodes: Array.from({ length: 4 }, (_, i) => ({ id: sid * 10 + sn * 100 + i + 1, seasonNumber: sn, episodeNumber: i + 1, name: `Chapter ${sn}.${i + 1}`, overview: 'Fixture episode.', airDate: '2024-01-0' + (i + 1), stillPath: null })) };
+      return { id: 8000 + sn, seasonNumber: sn, name: `Season ${sn}`, airDate: '2024-01-01', episodes: Array.from({ length: 4 }, (_, i) => ({ id: sid * 10 + sn * 100 + i + 1, seasonNumber: sn, episodeNumber: i + 1, name: `Chapter ${sn}.${i + 1}`, overview: 'Fixture episode.', airDate: '2024-01-0' + (i + 1), stillPath: `/s${sid}e${sn}x${i + 1}.jpg` })) };
     }
     if (req.params.id !== '900101') return reply.code(404).send({ message: 'Unable to retrieve season.' });
     const n = Number(req.params.n);
@@ -823,6 +823,9 @@ export interface FakeArrState {
   radarrQueue: { id: number; movieId: number }[];
   sonarrQueue: { id: number; seriesId: number }[];
   radarrRoots: string[];
+  /** zk-manage: the arrs' Recycle Bin folder ('' = none: a delete is permanent) and its clean-up days */
+  recycleBin?: string;
+  recycleDays?: number;
   sonarrRoots: string[];
 }
 export interface ArrCall {
@@ -856,6 +859,8 @@ export async function startFakeArrs(o: { onMovieDeleted?: (m: FakeArrMovie) => v
     if (req.headers['x-api-key'] !== (which === 'radarr' ? 'rk' : 'sk')) return reply.code(401).send({ message: 'Unauthorized' });
   });
   const page = <T>(records: T[]) => ({ page: 1, pageSize: 1000, totalRecords: records.length, records });
+  app.get('/radarr/api/v3/config/mediamanagement', async () => ({ recycleBin: state.recycleBin ?? '', recycleBinCleanupDays: state.recycleDays ?? 7 }));
+  app.get('/sonarr/api/v3/config/mediamanagement', async () => ({ recycleBin: state.recycleBin ?? '', recycleBinCleanupDays: state.recycleDays ?? 7 }));
   // Radarr
   app.get('/radarr/api/v3/rootfolder', async () => state.radarrRoots.map((path, i) => ({ id: i + 1, path, accessible: true, freeSpace: 1e12 })));
   app.get('/radarr/api/v3/queue', async () => page(state.radarrQueue));

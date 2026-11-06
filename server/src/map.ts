@@ -180,7 +180,7 @@ export function episodeFrom(ep: BaseItemDto, showId: string): Episode {
     title: name,
     overview: ep.Overview ?? '',
     runtimeMin: ep.RunTimeTicks ? Math.round(ticksToSec(ep.RunTimeTicks) / 60) : 0,
-    still: jfImg(ep.Id, 'Primary', ep.ImageTags?.Primary, 640) ?? fallback(ep.Id ?? name, name, 'still'),
+    still: jfImg(ep.Id, 'Primary', ep.ImageTags?.Primary, 640) ?? jfImg(ep.Id, 'Thumb', ep.ImageTags?.Thumb, 640) ?? fallback(ep.Id ?? name, name, 'still'),
     availability: { state: ep.LocationType === 'Virtual' ? 'ondemand' : 'ready' },
     user: { progress: ep.UserData?.PlayedPercentage ? ep.UserData.PlayedPercentage / 100 : undefined, positionSec: ticksToSec(ep.UserData?.PlaybackPositionTicks), played: ep.UserData?.Played ?? false },
     airDate: ep.PremiereDate ?? undefined,

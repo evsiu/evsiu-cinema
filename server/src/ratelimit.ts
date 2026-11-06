@@ -21,6 +21,8 @@ const RATE_CLASSES = {
   janitor: { perMinute: 2, burst: 3 },
   /** the full clear's read-only preview (it reads Radarr / Sonarr), per admin profile; the confirmed delete uses 'janitor' */
   clearpreview: { perMinute: 10, burst: 10 },
+  /** zk-manage: confirmed deletes from "Manage storage" (a few titles at a time, so a little roomier than a full clean-up), per admin profile */
+  manage: { perMinute: 6, burst: 6 },
   /** stream start (play), per profile */
   play: { perMinute: 30, burst: 15 },
 } satisfies Record<string, BucketSpec>;

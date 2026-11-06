@@ -34,13 +34,15 @@ export interface SubtileItem {
 /** what the builders may call: the app's navigation and services, handed in by the hook (the builders stay pure) */
 export interface SubtileEnv {
   go: (path: string) => void;
-  toast: (text: string, kind?: 'ok' | 'info' | 'err') => void;
+  toast: (text: string, kind?: 'ok' | 'info' | 'err', action?: { label: string; run: () => void; ms?: number }) => void;
   isKids: boolean;
   hideScores: boolean;
   online: boolean;
   setMyList: (t: TitleSummary, on: boolean) => Promise<void>;
   markWatched: (t: TitleSummary, watched: boolean, episodeId?: string) => Promise<void>;
   removeFromContinue: (titleId: string) => Promise<void>;
+  /** zk-manage: undo of a removal from Up Next (absent in sources without it) */
+  restoreContinue?: (titleIds: string[]) => Promise<void>;
   /** Live TV: favourite a channel, record / cancel a programme (the same calls the guide's sheet makes) */
   setChannelFavorite: (channelId: string, on: boolean) => Promise<void>;
   record: (programId: string, series?: boolean) => Promise<unknown>;
@@ -53,7 +55,7 @@ export interface SubtileEnv {
 }
 
 export interface SubtileCtxMap {
-  poster: { t: TitleSummary };
+  poster: { t: TitleSummary; /** Recently played: take this title out of the list */ onRemove?: () => void; removeLabel?: string };
   top10: { t: TitleSummary; rank: number };
   continue: { t: TitleSummary; ep?: Episode; removable?: boolean; onRemoved?: () => void };
   episode: { t: TitleSummary; ep: Episode };
@@ -136,7 +138,11 @@ function titleItems(t: TitleSummary, env: SubtileEnv): SubtileItem[] {
   return out;
 }
 
-registerSubtiles('poster', ({ t }, env) => titleItems(t, env));
+registerSubtiles('poster', ({ t, onRemove, removeLabel }, env) => {
+  const out = titleItems(t, env);
+  if (onRemove) out.push({ id: 'remove', testId: 'remove-recent', label: removeLabel ?? 'Remove', icon: 'close', danger: true, run: () => onRemove() });
+  return out;
+});
 registerSubtiles('top10', ({ t }, env) => titleItems(t, env));
 
 registerSubtiles('continue', ({ t, ep, removable, onRemoved }, env) => {
@@ -175,7 +181,7 @@ registerSubtiles('continue', ({ t, ep, removable, onRemoved }, env) => {
           env.toast(`Couldn’t remove ${t.title} from Up Next — ${(e as Error).message || 'try again'}`, 'err');
           return;
         }
-        env.toast(`Removed ${t.title} from Up Next`, 'info');
+        env.toast(`Removed ${t.title} from Up Next`, 'info', env.restoreContinue ? { label: 'Undo', ms: 6000, run: () => void env.restoreContinue!([t.id]).then(() => env.changed(), () => env.toast('Couldn’t undo', 'err')) } : undefined);
         onRemoved?.();
       },
     });

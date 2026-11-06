@@ -3,6 +3,8 @@
 // sharing, security and watch history.
 import { AvatarStudio } from "../components/AvatarStudio";
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -1866,6 +1868,9 @@ export function ChangePicturePage() {
   );
 }
 
+// zk-manage: the Manage storage panel is its own chunk, loaded when it opens
+const ManageStorage = lazy(() => import("./ManageStorage"));
+
 // ---------- ephemeral library: Storage on the NAS (admin) ----------
 const fmtBytes = (n: number) =>
   n >= 1e12 ? `${(n / 1e12).toFixed(1)} TB` : n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(0, Math.round(n / 1e6))} MB`;
@@ -1883,6 +1888,7 @@ export function StorageSection() {
   const [busy, setBusy] = useState(false);
   const [drop, setDrop] = useState<{ titleId: string; title: string; sizeBytes: number } | null>(null);
   const [clr, setClr] = useState<ClearMediaView | null>(null);
+  const [manage, setManage] = useState(false);
   if (!profile?.isAdmin || !source.janitor) return null;
   // "Clear all downloaded media": step 1 is a dry run (counts + a one-time token), step 2 the confirmed clear
   const previewClear = async () => {
@@ -1968,6 +1974,14 @@ export function StorageSection() {
             {st ? fmtBytes(st.totalBytes) : "Show"} <Icon name="chevronRight" size={16} />
           </span>
         </Focusable>
+        {source.manageList && (
+          <Focusable className="setting" testId="storage-manage" onEnter={() => setManage(true)}>
+            <span>Manage storage</span>
+            <span className="setting-val">
+              See, sort and delete <Icon name="chevronRight" size={16} />
+            </span>
+          </Focusable>
+        )}
         {st && (
           <Focusable className="setting" testId="storage-cleanup" onEnter={() => setConfirm(true)}>
             <span>Clean up now</span>
@@ -2011,6 +2025,17 @@ export function StorageSection() {
             ))}
           </ul>
         </>
+      )}
+      {manage && (
+        <Suspense fallback={null}>
+          <ManageStorage
+            onClose={() => setManage(false)}
+            onClearAll={() => {
+              setManage(false);
+              void previewClear();
+            }}
+          />
+        </Suspense>
       )}
       <Modal open={!!drop} onClose={() => setDrop(null)} title={`Remove ${drop?.title ?? ""} from the NAS?`} focusKey="REMOVE-ONE">
         <p className="muted">

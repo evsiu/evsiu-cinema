@@ -23,6 +23,7 @@ import { Art, AvailabilityMark, EmptyState, ProgressBar } from './ui';
 import { useApp } from '../app/context';
 import { comingBadge, isUnreleased } from '../../../shared/release-gate';
 import { ComingBadge, gateProps, UnreleasedNote } from './UnreleasedNote';
+import { useListManage } from './listManage';
 
 export const titlePath = (t: Pick<TitleSummary, 'kind' | 'id'>) => `/title/${t.kind}/${encodeURIComponent(t.id)}`;
 /** a tile opens straight into playback when the title is on the NAS (the player offers Resume / Start over itself); anything else opens its page */
@@ -81,21 +82,21 @@ export function FxArt({ image, title, logo, variant, w, children }: { image: Ima
   );
 }
 
-export function PosterCard({ t, focusKey, caption, onOpen, onFocused }: { t: TitleSummary; focusKey?: string; caption?: string; onOpen?: () => void; onFocused?: () => void }) {
+export function PosterCard({ t, focusKey, caption, onOpen, onFocused, managing, onManageRemove }: { t: TitleSummary; focusKey?: string; caption?: string; onOpen?: () => void; onFocused?: () => void; /** zk-manage: the row is in remove mode (OK removes the title from the list) */ managing?: boolean; onManageRemove?: (t: TitleSummary) => void }) {
   const nav = useNavigate();
   const { source } = useApp();
   const ref = useRef<HTMLDivElement>(null);
   const chip = serviceChip(t);
   const posterCta = playCta({ progress: t.user?.progress, played: t.user?.played, runtimeSec: (t.runtimeMin ?? 0) * 60 });
-  const hold = useSubtiles('poster', { t }, t.title);
+  const hold = useSubtiles('poster', { t, onRemove: onManageRemove ? () => onManageRemove(t) : undefined, removeLabel: 'Remove from Recently played' }, t.title);
   return (
     <Focusable
       as="div"
       focusKey={focusKey}
       extraProps={hold}
-      className={`card poster-card fx${posterCta.kind === 'resume' ? ' poster-resuming' : ''}`}
+      className={`card poster-card fx${posterCta.kind === 'resume' ? ' poster-resuming' : ''}${managing ? ' is-managing' : ''}`}
       onEnter={
-        onOpen ??
+        managing && onManageRemove ? () => onManageRemove(t) : onOpen ??
         (() => {
           noteTitle(t);
           flipFrom(ref.current?.parentElement ?? null);
@@ -111,10 +112,11 @@ export function PosterCard({ t, focusKey, caption, onOpen, onFocused }: { t: Tit
       }}
       onPointerMove={(e) => (pointerTilt(e), tileDwell(ref.current?.parentElement ?? null, t))}
       onPointerLeave={(e) => (pointerLeave(e), tilePointerLeave())}
-      label={`${t.title}${t.year ? `, ${t.year}` : ''}`}
+      label={managing ? `Remove ${t.title} from Recently played` : `${t.title}${t.year ? `, ${t.year}` : ''}`}
       testId={`card-${t.id}`}
     >
       <FxArt image={t.poster} title={t.title} variant="poster" w={220}>
+        {managing && <span className="card-x" aria-hidden="true" data-testid="card-x">{'\u2715'} Remove</span>}
         {chip && <span className="poster-chip">{chip}</span>}
         <span className="poster-avail">
           <AvailabilityMark a={t.availability} compact unreleased={t.unreleased} />
@@ -176,7 +178,7 @@ function Top10Card({ t, rank, focusKey, onFocused }: { t: TitleSummary; rank: nu
   );
 }
 
-function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused, testPrefix = 'continue' }: { item: RowItem; focusKey?: string; removable?: boolean; onRemoved?: () => void; onFocused?: () => void; testPrefix?: string }) {
+function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused, testPrefix = 'continue', managing, onManageRemove }: { item: RowItem; focusKey?: string; removable?: boolean; onRemoved?: () => void; onFocused?: () => void; testPrefix?: string; managing?: boolean; onManageRemove?: (t: TitleSummary) => void }) {
   const nav = useNavigate();
   const { source, toast } = useApp();
   const metaRef = useRef<HTMLDivElement>(null);
@@ -201,10 +203,10 @@ function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused, testPr
       as="div"
       focusKey={focusKey}
       extraProps={hold}
-      className={`card land-card fx${resuming ? ' is-resuming' : ''}`}
-      onEnter={play}
-      {...gate}
-      label={`${t.title}${ep ? `, ${item.caption}` : ''}${resuming ? `, ${Math.round(progress * 100)}% watched` : ''}`}
+      className={`card land-card fx${resuming ? ' is-resuming' : ''}${managing ? ' is-managing' : ''}`}
+      onEnter={managing && onManageRemove ? () => onManageRemove(t) : play}
+      {...(managing ? {} : gate)}
+      label={managing ? `Remove ${t.title} from Up Next` : `${t.title}${ep ? `, ${item.caption}` : ''}${resuming ? `, ${Math.round(progress * 100)}% watched` : ''}`}
       testId={`${testPrefix}-${t.id}`}
       onFocused={() => (focusBackdrop(t.backdrop), dwellPrefetch(source, t.kind, t.id, 300, ep?.id), tileDwell(metaRef.current?.parentElement ?? null, t, true), onFocused?.())}
       onPointerMove={(e) => (pointerTilt(e), tileDwell(metaRef.current?.parentElement ?? null, t))}
@@ -224,7 +226,8 @@ function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused, testPr
         <span className="card-title">{ep ? `S${ep.season}, E${ep.number} · ${ep.title}` : t.title}</span>
         <span className="card-caption">{gatedBy ? gatedBy.unreleased!.label : caption}</span>
       </div>
-      {removable && (
+      {managing && <span className="card-x" aria-hidden="true" data-testid="card-x">{'\u2715'} Remove</span>}
+      {removable && !managing && (
         <button
           className="card-more"
           aria-label={`Options for ${t.title}`}
@@ -311,6 +314,7 @@ export function RowView({ row, index, onChanged }: { row: Row; index: number; on
   const nav = useNavigate();
   const key = `ROW-${row.id}`;
   const ref = useRef<HTMLDivElement>(null);
+  const lm = useListManage(row, onChanged);
   const [near, setNear] = useState(index < 3);
   // the number of mounted cards is remembered with the page: Back must find the card the cursor was on (and the scroll offset it needs)
   const [limit, setLimit] = usePageState(`lim:${key}`, CARD_MIN, true);
@@ -405,6 +409,7 @@ export function RowView({ row, index, onChanged }: { row: Row; index: number; on
               )}
             </h2>
             {row.note && <span className="row-note">{row.note}</span>}
+            {lm.controls}
           </div>
           <div ref={applyRemembered} className="row-track" onScroll={total > limit ? onScroll : undefined} style={{ ['--rise-delay' as string]: `${Math.min(index, 6) * 40}ms` }}>
             {row.layout === 'genre' && row.genres?.slice(0, limit).map((g, i) => <MGenre key={g.id} g={g} focusKey={`${key}-${i}`} onFocused={onFocusAt(i)} />)}
@@ -413,13 +418,13 @@ export function RowView({ row, index, onChanged }: { row: Row; index: number; on
               const f = onFocusAt(i);
               switch (row.layout) {
                 case 'landscape':
-                  return <MLandscape key={it.title.id + (it.episode?.id ?? '')} item={it} focusKey={fk} removable={row.removable || it.removable} onRemoved={onChanged} onFocused={f} testPrefix={row.id === 'continue' || row.id === 'upnext' ? 'continue' : row.id} />;
+                  return <MLandscape key={it.title.id + (it.episode?.id ?? '')} item={it} focusKey={fk} removable={row.removable || it.removable} onRemoved={onChanged} onFocused={f} managing={lm.managing} onManageRemove={lm.removeItem} testPrefix={row.id === 'continue' || row.id === 'upnext' ? 'continue' : row.id} />;
                 case 'episode':
                   return <MEpisode key={it.episode!.id} t={it.title} ep={it.episode!} focusKey={fk} onFocused={f} />;
                 case 'top10':
                   return <MTop10 key={it.title.id} t={it.title} rank={it.rank ?? i + 1} focusKey={fk} onFocused={f} />;
                 default:
-                  return <MPoster key={it.title.id} t={it.title} focusKey={fk} caption={it.caption} onFocused={f} />;
+                  return <MPoster key={it.title.id} t={it.title} focusKey={fk} caption={it.caption} onFocused={f} managing={lm.managing} onManageRemove={row.id === 'recent' ? lm.removeItem : undefined} />;
               }
             })}
             {total > limit && <span className="row-more" aria-hidden="true" />}

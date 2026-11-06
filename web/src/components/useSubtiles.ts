@@ -24,6 +24,7 @@ export function useSubtileEnv(): SubtileEnv {
       setMyList: (t, on) => source.setMyList(t, on),
       markWatched: (t, w, ep) => source.markWatched(t, w, ep),
       removeFromContinue: (id) => source.removeFromContinue(id),
+      restoreContinue: source.restoreUpNext ? (ids) => source.restoreUpNext!(ids) : undefined,
       setChannelFavorite: (id, on) => source.setChannelFavorite(id, on),
       record: (id, series) => source.record(id, series),
       cancelRecording: (id, series) => source.cancelRecording(id, series),

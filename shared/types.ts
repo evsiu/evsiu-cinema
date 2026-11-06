@@ -524,6 +524,62 @@ export interface ClearMediaView {
   kept: string[];
 }
 
+/** zk-manage: one thing the media app manages on the NAS (a film, or a series with its downloaded episodes) */
+export interface ManageItem {
+  /** stable selection id: "<arr>:<kind>:<arrId>" */
+  id: string;
+  titleId?: string;
+  kind: 'movie' | 'series';
+  title: string;
+  app: string;
+  sizeBytes: number;
+  files: number;
+  /** ISO of the (first) import; null = unknown */
+  addedAt: string | null;
+  /** ISO, any profile's last play of it; null = never played */
+  lastWatchedAt: string | null;
+  /** profiles part-way through it */
+  watching: number;
+  /** ISO; null = the janitor will not remove it while someone needs it */
+  leavesAt: string | null;
+  /** deletable here? false = kept (someone is watching it, still downloading) */
+  protectedWhy?: string;
+}
+
+/** GET /api/admin/manage */
+export interface ManageView {
+  enabled: boolean;
+  mode: 'on' | 'dry' | 'off';
+  items: ManageItem[];
+  totalBytes: number;
+  /** files outside the NAS media folders (personal media): never listed, never touched */
+  outsideRoots: number;
+  /** can a delete be undone from the arr's recycle bin? */
+  recycle: { known: boolean; recoverable: boolean; days?: number; where: string[] };
+  /** read-only: caches the app keeps (pictures are never deleted here) */
+  caches: { label: string; bytes: number; note: string }[];
+  /** the full-clear's keys, for the disabled "Clear all downloaded media" row */
+  gates: ClearMediaView['gates'];
+  /** most titles one delete request may carry */
+  deleteMax: number;
+  /** the days the arrs keep deleted files (0/unknown: permanent) */
+  retentionNote: string;
+}
+
+/** POST /api/admin/manage/delete (preview first: dryRun or no confirm token) */
+export interface ManageDeleteView {
+  dryRun: boolean;
+  items: { id: string; title: string; kind: 'movie' | 'series'; sizeBytes: number; files: number }[];
+  skipped: { title: string; why: string }[];
+  totalBytes: number;
+  recycle: ManageView['recycle'];
+  confirm?: string;
+  done?: number;
+  freedBytes?: number;
+  errors?: string[];
+  held?: string;
+}
+
 /** GET /api/admin/janitor */
 export interface JanitorStatus {
   mode: 'on' | 'dry' | 'off';
@@ -1101,7 +1157,15 @@ export interface CinemaSource {
   /** remove one title (all copies, files included) from the NAS now */
   clearAllMedia?(o: { dryRun?: boolean; confirm?: string; includeWatching?: boolean }): Promise<ClearMediaView>;
   /** "Clear Recently played" for this profile: only the row; watched, resume and Up Next stay */
-  clearRecentlyPlayed?(): Promise<void>;
+  clearRecentlyPlayed?(): Promise<{ prevClearedAt?: number } | void>;
+  /** zk-manage: remove one title from this profile's Recently played; clear the whole Up Next list; undo either (media is never touched) */
+  removeFromRecent?(titleId: string): Promise<void>;
+  clearUpNext?(): Promise<{ titleIds: string[] }>;
+  restoreUpNext?(titleIds: string[]): Promise<void>;
+  restoreRecent?(o: { titleIds?: string[]; clearedAt?: number }): Promise<void>;
+  /** zk-manage: admin "Manage storage" */
+  manageList?(): Promise<ManageView>;
+  manageDelete?(o: { ids: string[]; dryRun?: boolean; confirm?: string; includeWatching?: boolean }): Promise<ManageDeleteView>;
   removeFromNas?(titleId: string): Promise<{ title: string; removed: number; freedBytes: number; errors: string[] }>;
   /** break-detector audit trail (admin, live BFF only): spans with their pictures, good / false-positive labels, per-feed switch */
   breakSpans?(o?: { label?: 'unlabelled' | 'good' | 'fp'; limit?: number }): Promise<BreakSpanView[]>;
