@@ -24,8 +24,8 @@
   --scrim: 8, 11, 16;
   --glass-bg: rgba(255, 255, 255, 0.08);
   --glass-dark: rgba(8, 11, 16, 0.5);
-  --font-display: 'Barlow Condensed', 'Roboto Condensed', 'Arial Narrow', sans-serif;
-  --font-ui: 'Inter', system-ui, Roboto, 'Segoe UI', sans-serif;
+  --font-display: 'Jost', 'Futura', 'Avenir Next', -apple-system, 'Segoe UI', system-ui, sans-serif;
+  --font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, Roboto, sans-serif;
   --st-plate: rgba(18, 24, 34, 0.86);
   --st-line: rgba(255, 255, 255, 0.13);
   --st-accent: #8ec1ff;
@@ -41,11 +41,11 @@ body { font-family: var(--font-ui); }
 /* ---- 1 · type: titles in Barlow Condensed 700, caps ---- */
 .hero-title, .title-name, .page-title, .row-title, .sh-title, .lg-title, .b3-h, .sx-h {
   font-family: var(--font-display);
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
+  font-weight: 300; /* thin, like before: the user dislikes the bold condensed cut */
+  text-transform: none;
+  letter-spacing: -0.01em;
 }
-.hero-title, .title-name { font-size: 6.2rem; line-height: 0.92; letter-spacing: 0.01em; }
+.hero-title, .title-name { font-size: 5.4rem; line-height: 0.98; letter-spacing: -0.015em; }
 .page-title { font-size: 4.2rem; line-height: 1; }
 .row-title { font-size: 2.2rem; line-height: 1.05; }
 .row-title .count { font-family: var(--font-ui); font-weight: 500; text-transform: none; letter-spacing: 0; }
@@ -57,7 +57,7 @@ html.layout-tv .hero-title { font-size: 6.6rem; }
   .row-title { font-size: 1.8rem; }
 }
 /* poster / landscape card titles, and the numerals of the app (episode numbers, ranks) */
-.land-title, .card-title.display, .top10-rank, .ep-num { font-family: var(--font-display); font-weight: 500; }
+.land-title, .card-title.display, .top10-rank, .ep-num { font-family: var(--font-display); font-weight: 400; }
 
 /* ---- 3 · the top bar: a glass pill, the active tab a solid ink pill ---- */
 .tabbar.glass, .phonebar.glass {
