@@ -46,3 +46,6 @@ body .badge, body .title-meta .badge, :root[data-theme='day'] body .badge { box-
 html.kbd .setting.is-focused, html.kbd .setting:focus-visible, .setting[data-focused="true"] { background: linear-gradient(160deg, rgba(150, 185, 245, 0.34), rgba(70, 100, 170, 0.3)); color: var(--ink); transform: scale(1.015); box-shadow: var(--lk-glow); }
 html.kbd .setting.is-focused small, html.kbd .setting.is-focused .setting-val { color: var(--ink); }
 @media (hover: hover) { body .setting:hover { background: linear-gradient(160deg, rgba(150, 185, 245, 0.34), rgba(70, 100, 170, 0.3)); color: var(--ink); transform: scale(1.015); box-shadow: var(--lk-glow); } body .setting:hover small, body .setting:hover .setting-val { color: var(--ink); } }
+
+/* the Settings section rail clears the 1080p top bar (it overlapped it by ~20px once scrolled) and stays readable over the content scrolling under it */
+html.layout-tv .set-rail { top: calc(var(--tab-h) + 1.8rem); background: rgba(20, 22, 30, 0.86); }

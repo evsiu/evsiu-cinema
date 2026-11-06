@@ -51,6 +51,6 @@ html.layout-tv .sm-tile { max-width: 19rem; }
   .sm-filters .sg-seg > * { flex: 0 0 auto; white-space: nowrap; }
   .sm-tile { min-width: 9rem; }
 }
-.sm-shelf .row-head { height: auto; min-height: 0; overflow: visible; margin: 0 0 0.5rem; padding: 0 var(--gutter); }
+.sm-shelf .row-head { height: auto; min-height: 0; overflow: visible; margin: 0 0 1.1rem; padding: 0 var(--gutter); }
 .sm-shelf .sm-group-title { line-height: 1.35; margin: 0; padding: 0; }
 .sm-shelf { margin-bottom: 0.6rem; }
