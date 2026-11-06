@@ -1,15 +1,15 @@
-// The same metaball look from a 2D canvas (no WebGL): a field sized to the loader's real pixels (so it is sharp, not an upscaled
-// 48 px smear), thresholded with a soft anti-aliased edge. Everything is kept inside the canvas: nothing is cut off at the edges.
-// `lowCost` (a slow device): a smaller field, 20 fps and fewer balls; it keeps the loader a loader (never a plain ring).
+// The loader's metaball look from a 2D canvas (no WebGL): a field sized to the loader's real pixels (sharp, not an upscaled smear),
+// thresholded with a soft anti-aliased edge. Everything stays inside the canvas: nothing is cut off at the edges.
+// What it draws is the "Bead ring" scene (fx/loaderScenes.ts, chosen in docs/loader-options-2026-11-05.md): twelve beads on a ring,
+// the lit ones bridge into a liquid arc that grows with progress, the leading bead is the biggest. Unknown progress: a short lit
+// run chases round the ring. Ready: the ring merges into one blob, pops and settles green. Failed: the beads separate and dim.
+// `lowCost` (a slow device): a smaller field, 20 fps and fewer beads; it keeps the loader a loader (never a plain ring).
 import { useEffect, useRef } from 'react';
 import type { LoaderFrame } from './loaderProgress';
+import { conceptById, fieldSize, moodAlpha, moodColors, renderField, rgb, sceneBalls } from './loaderScenes';
 
-const rgb = (h: string): [number, number, number] => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-
-export function fieldSize(cssPx: number, dpr: number, lowCost: boolean): number {
-  const want = Math.round(cssPx * Math.min(2, Math.max(1, dpr)) * 0.5); // half the device pixels: sharp once smoothed, a quarter of the work
-  return Math.max(40, Math.min(lowCost ? 56 : 104, want));
-}
+export { fieldSize };
+export const LOADER_CONCEPT = 'beads';
 
 export default function MetaCanvas({ frame, size, lowCost = false }: { frame: LoaderFrame; size: number; lowCost?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -23,41 +23,32 @@ export default function MetaCanvas({ frame, size, lowCost = false }: { frame: Lo
     c.width = F;
     c.height = F;
     const img = ctx.createImageData(F, F);
-    const d = img.data;
+    const con = conceptById(LOADER_CONCEPT);
     const t0 = performance.now();
     const gap = lowCost ? 50 : 33;
     let last = 0;
     let raf = 0;
+    let shown: number | null = f.current.progress; // eased, so a jump between real steps is a glide
+    let st = f.current.state;
+    let since = 0;
+    let base = f.current.colors.map(rgb);
     const draw = (now: number) => {
       raf = requestAnimationFrame(draw);
       if (now - last < gap) return;
+      const dt = Math.min(0.2, (now - last) / 1000);
       last = now;
       const fr = f.current;
-      const t = ((now - t0) / 1000) * fr.speed * 1.6;
-      const n = Math.max(1, Math.min(lowCost ? 6 : 10, Math.ceil(fr.count)));
-      const cols = fr.colors.map(rgb);
-      const balls: Array<{ x: number; y: number; r2: number; c: [number, number, number] }> = [];
-      // unit space 0..1: orbit <= .2 and blob radius <= .145, so the furthest edge stays under .35 (a .1 margin all round)
-      const orbit = (0.235 + 0.05 * Math.sin(t * 0.7)) * (1.1 - fr.size * 0.3);
-      for (let i = 0; i < n; i++) {
-        const a = t * (0.8 + (i % 3) * 0.25) + i * 2.399;
-        const o = orbit * (0.6 + 0.4 * ((i % 4) / 3));
-        const frac = i === n - 1 ? Math.min(1, fr.count - (n - 1)) : 1;
-        const r = (0.062 + fr.size * 0.05) * Math.max(0.35, frac) * F;
-        balls.push({ x: F / 2 + Math.cos(a) * o * F, y: F / 2 + Math.sin(a * 1.13) * o * F, r2: r * r, c: cols[i % cols.length]! });
+      const t = (now - t0) / 1000;
+      if (fr.state !== st) {
+        st = fr.state;
+        since = t;
       }
-      for (let y = 0; y < F; y++) {
-        for (let x = 0; x < F; x++) {
-          let s = 0, cr = 0, cg = 0, cb = 0;
-          for (const b of balls) {
-            const dx = x - b.x, dy = y - b.y, v = b.r2 / (dx * dx + dy * dy + 0.01);
-            s += v; cr += b.c[0] * v; cg += b.c[1] * v; cb += b.c[2] * v;
-          }
-          const k = (y * F + x) * 4;
-          d[k] = cr / s; d[k + 1] = cg / s; d[k + 2] = cb / s;
-          d[k + 3] = Math.min(1, Math.max(0, (s - 1.0) * 3.2)) * 255; // wider edge ramp = anti-aliased, not stair-stepped
-        }
-      }
+      if (st === 'run') base = fr.colors.map(rgb);
+      const target = fr.progress;
+      shown = target == null ? null : shown == null ? target : shown + (target - shown) * Math.min(1, dt * 3.5);
+      const ts = st === 'run' ? 0 : t - since;
+      const balls = sceneBalls(con, { t, p: shown, low: lowCost, st, ts });
+      renderField(img.data, F, balls, moodColors(base, st, ts), moodAlpha(st, ts));
       ctx.putImageData(img, 0, 0);
     };
     raf = requestAnimationFrame(draw);

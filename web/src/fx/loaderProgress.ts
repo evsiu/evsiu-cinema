@@ -13,6 +13,10 @@ export interface LoaderFrame {
   speed: number;
   colors: string[];
   done: boolean;
+  /** 0..1 real progress, or null when unknown (the canvas scene loops calmly) */
+  progress: number | null;
+  /** run = loading, ready = merge + pop + settle, failed = separate and dim */
+  state: 'run' | 'ready' | 'failed';
 }
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -32,7 +36,7 @@ const WARM = ['#ffb02e', '#ff7a59', '#ff4fa3', '#fff1c9'];
 
 /** indeterminate (no progress known): a steady, calm loop — no cues that would imply an end */
 export function indeterminateFrame(colors: string[] = DEFAULT_PALETTE): LoaderFrame {
-  return { count: 6, size: 0.62, speed: 0.7, colors, done: false };
+  return { count: 6, size: 0.62, speed: 0.7, colors, done: false, progress: null, state: 'run' };
 }
 
 export function loaderFrame(progress: number, colors: string[] = DEFAULT_PALETTE): LoaderFrame {
@@ -46,5 +50,12 @@ export function loaderFrame(progress: number, colors: string[] = DEFAULT_PALETTE
     speed: Math.max(0.15, 0.5 + 1.6 * Math.pow(p, 3) - 0.8 * smooth((p - 0.95) / 0.05)),
     colors: done ? DONE_COLORS : colors.map((c, i) => mix(c, WARM[i % WARM.length]!, warmT * 0.55)),
     done,
+    progress: p,
+    state: done ? 'ready' : 'run',
   };
+}
+
+/** the work failed: the canvas separates the blobs and dims them (kept at the progress it reached) */
+export function failedFrame(progress: number | null, colors: string[] = DEFAULT_PALETTE): LoaderFrame {
+  return { ...(progress == null ? indeterminateFrame(colors) : loaderFrame(Math.min(progress, 0.99), colors)), done: false, state: 'failed', speed: 0.2 };
 }

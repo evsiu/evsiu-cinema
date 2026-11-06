@@ -1,15 +1,14 @@
-// The loader. Three tiers (fx/loaderTier.ts): the real GPU shader, our small canvas version, or a plain ring with an arc.
+// The loader (the bead-ring scene, docs/loader-options-2026-11-05.md). Three tiers (fx/loaderTier.ts): the real GPU shader, our small canvas version, or a plain ring with an arc.
 // No frosted square: it stays visible on any art with a static soft dark scrim behind it (no blur, no backdrop-filter).
 // `progress` (0..1, the share of real steps done) drives the "almost there" cues; leave it out for a calm indeterminate loop.
 // `art` is a same-origin image URL whose colours the palette is built from.
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { cachedPalette, paletteFor } from './artPalette';
 import { DEFAULT_PALETTE } from './loaderPalette';
-import { indeterminateFrame, loaderFrame } from './loaderProgress';
+import { failedFrame, indeterminateFrame, loaderFrame } from './loaderProgress';
 import { hasWebgl2, resolveLoaderTier, SLOW_FRAME_MS, tooSlow, type LoaderTier } from './loaderTier';
 import type { FxTier } from '../app/fx';
 
-const MetaShader = lazy(() => import('./MetaShader'));
 const MetaCanvas = lazy(() => import('./MetaCanvas'));
 
 const PROBE_KEY = 'evsiu-gpu-probe';
@@ -67,11 +66,11 @@ function useFrameWatch(active: boolean, onVerdict: (slow: boolean) => void) {
   }, [active, onVerdict]);
 }
 
-export function MetaLoader({ size = 64, label = 'Loading', progress, art }: { size?: number; label?: string; progress?: number; art?: string }) {
+export function MetaLoader({ size = 64, label = 'Loading', progress, art, failed = false }: { size?: number; label?: string; progress?: number; art?: string; failed?: boolean }) {
   const [tier, setTier] = useState<LoaderTier>(currentTier);
   const [lowCost, setLowCost] = useState(false);
   const [colors, setColors] = useState<string[]>(() => cachedPalette(art) ?? DEFAULT_PALETTE);
-  const frame = progress == null ? indeterminateFrame(colors) : loaderFrame(progress, colors);
+  const frame = failed ? failedFrame(progress ?? null, colors) : progress == null ? indeterminateFrame(colors) : loaderFrame(progress, colors);
   const arc = useRef(0);
   arc.current = progress == null ? 0.28 : Math.max(0.04, Math.min(1, progress));
 
@@ -104,7 +103,7 @@ export function MetaLoader({ size = 64, label = 'Loading', progress, art }: { si
   const r = size / 2 - 4;
   const circ = 2 * Math.PI * r;
   return (
-    <span className={`meta-loader ml-${tier}${frame.done ? ' ml-done' : ''}`} role="status" aria-label={label} style={{ ['--ml' as string]: `${size}px` }}>
+    <span className={`meta-loader ml-${tier}${frame.done ? ' ml-done' : ''}${failed ? ' ml-failed' : ''}`} role="status" aria-label={label} style={{ ['--ml' as string]: `${size}px` }}>
       {tier === 'ring' ? (
         <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
           <circle cx={size / 2} cy={size / 2} r={r} className="ml-rim" />
@@ -113,7 +112,8 @@ export function MetaLoader({ size = 64, label = 'Loading', progress, art }: { si
         </svg>
       ) : (
         <Suspense fallback={<span style={{ width: size, height: size, display: 'block' }} />}>
-          {tier === 'shader' ? <MetaShader frame={frame} size={size} /> : <MetaCanvas frame={frame} size={size} lowCost={lowCost} />}
+          {/* the shader and canvas tiers draw the same bead-ring scene: the Paper shader cannot draw a progress arc (fx/MetaShader.tsx is now unused) */}
+          <MetaCanvas frame={frame} size={size} lowCost={lowCost} />
         </Suspense>
       )}
     </span>

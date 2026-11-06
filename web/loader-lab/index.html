@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>evsiu loader lab</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: radial-gradient(120% 90% at 30% 0%, #1b2236, #090b12 70%); color: #dfe6f5; font: 14px/1.4 system-ui, sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; padding: 10px 18px; background: #0b0d14ee; border-bottom: 1px solid #ffffff18; }
+  header h1 { font-size: 15px; margin: 0 12px 0 0; }
+  button { background: #1f2a44; color: #dfe6f5; border: 1px solid #ffffff2a; border-radius: 8px; padding: 6px 14px; font: inherit; cursor: pointer; }
+  button:hover { background: #2a3a60; }
+  #p { width: 260px; }
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 16px; padding: 18px; }
+  .card { background: #ffffff08; border: 1px solid #ffffff14; border-radius: 14px; padding: 12px 14px 16px; }
+  .card h3 { margin: 0 0 4px; font-size: 15px; } small { color: #8a96b3; font-weight: 400; font-size: 11px; margin-left: 6px; }
+  .card p { margin: 0 0 8px; color: #9aa6c2; font-size: 12px; min-height: 34px; }
+  .pair { display: flex; justify-content: space-around; padding: 40px 0; }
+  /* the same loader styling as web/src/styles/app.css .meta-loader */
+  .meta-loader { position: relative; display: inline-grid; place-items: center; width: 150px; height: 150px; isolation: isolate; }
+  .meta-loader::before { content: ''; position: absolute; z-index: -1; inset: -55%; border-radius: 50%; background: radial-gradient(closest-side, rgba(0,0,0,.6), rgba(0,0,0,.34) 55%, rgba(0,0,0,0)); pointer-events: none; }
+  .meta-loader canvas { display: block; -webkit-mask-image: radial-gradient(closest-side, #000 86%, transparent 100%); mask-image: radial-gradient(closest-side, #000 86%, transparent 100%); }
+  body.strip { background: #1a2338; }
+  #strip { padding: 10px 14px; width: 1100px; }
+  #strip h2 { margin: 0 0 6px; font-size: 16px; }
+  .srow { display: flex; align-items: center; gap: 22px; margin: 4px 0 22px 0; padding-left: 8px; }
+  .srow .lab { width: 120px; font-size: 11px; color: #9aa6c2; }
+</style>
+</head>
+<body>
+<header id="hdr">
+  <h1>Loader lab</h1>
+  <label>progress <input id="p" type="range" min="0" max="100" value="40" /> <b id="pv">40%</b></label>
+  <button id="play">Run 0 to 100 and Ready</button>
+  <button id="ready">Ready</button>
+  <button id="fail">Error</button>
+  <button id="reset">Reset</button>
+  <label><input id="low" type="checkbox" /> lowCost (56px field, 20 fps)</label>
+  <span style="color:#8a96b3">left of each pair: no progress known &middot; right: slider / Ready / Error</span>
+</header>
+<div id="root"></div>
+<script src="lab.js"></script>
+<script>if (location.search.indexOf('strip') >= 0) document.getElementById('hdr').remove();</script>
+</body>
+</html>
