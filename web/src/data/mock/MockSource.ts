@@ -16,7 +16,7 @@ import type { ExtraQuery, SportsExtra } from '../../../../shared/sports-data';
 import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, Standings, LeagueLeaders } from '../../../../shared/sports';
 import { GENRES, genreById } from '../../../../shared/genres';
 import { resumeDecision } from '../../../../shared/resume';
-import { becauseYouWatchedRow, collectionRows, filterRowsForProfile, leavingSoonRow, myListRow, pickHero, preparingRow, similarTitles, type ContinueEntry } from '../../../../shared/rows';
+import { becauseYouWatchedRow, collectionRows, filterRowsForProfile, leavingSoonRow, myListRow, pickHero, preparingRow, recentRow, similarTitles, type ContinueEntry } from '../../../../shared/rows';
 import { correctQuery } from '../../../../shared/search/fuzzy';
 import { parseQuery } from '../../../../shared/search/parse';
 import { rankAndGroup } from '../../../../shared/search/rank';
@@ -25,7 +25,7 @@ import {
   type BrowseResult, type HomeData, type LiveChannel, type PlaybackSession, type Person, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults,
   type ServicePage, type Settings, type SportsEvent, type Season, type TitleDetail, type TitleKind, type TitleSummary, type Lane, type QualityLane, type RemoteCommand, type RemoteDevice, type WatchTogether, type WarmInfo,
   type AdminProfile, type AuditEntry, type CreatedInvite, type Invite, type InvitePublic, type LedgerExportFile, type NewProfileInput, type ProfileLimits, type ProfilePatch, type ProtectedTitleView,
-  type ClearMediaView, type JanitorRunView, type JanitorStatus,
+  type ClearMediaView, type JanitorRunView, type JanitorStatus, type ManageDeleteView, type ManageView,
   type RecordingsData, type RedeemInput, type SeriesTimer, type Timer, type TwoFactorSetup, type TwoFactorStatus, type LiveInfo,
 } from '../../../../shared/types';
 import { MockAdmin, CodedError } from './admin';
@@ -93,6 +93,9 @@ interface ProfileState {
   myList: string[];
   ratings: Record<string, Rating>;
   hiddenContinue: string[];
+  /** zk-manage: titles taken out of Up Next / Recently played (per profile; new watching puts a title back) */
+  hiddenUp?: string[];
+  recentHidden?: string[];
   recent: string[];
   notifications: AppNotification[];
   settings: Settings;
@@ -442,8 +445,12 @@ export class MockSource implements CinemaSource {
     const myList = this.st.myList.map((id) => this.catalog.get(id)).filter((t): t is TitleDetail => !!t).map((t) => this.withUser(t));
     const disc = await this.discovery({});
     const nas = library.filter(isOnNas);
+    const hiddenUp = new Set(this.st.hiddenUp ?? []);
+    const upRow = withRemovable(upNextRow({ inProgress: entries, nextEpisodes: next, readyRequests: recentReady, myList, limit: 16 }));
+    const upShown = upRow ? { ...upRow, items: upRow.items.filter((i) => !hiddenUp.has(i.title.id)) } : null;
     const rows: (Row | null)[] = [
-      withRemovable(upNextRow({ inProgress: entries, nextEpisodes: next, readyRequests: recentReady, myList, limit: 16 })),
+      upShown && upShown.items.length ? upShown : null,
+      this.recentPlayedRow(),
       ...disc.rows,
       nas.length >= 4 ? { id: 'nas', title: 'On Your NAS', layout: 'poster', items: nas.map((title) => ({ title })), seeAll: '/browse?where=nas', note: `Plays instantly · ${LIBRARY_NOTE}` } : null,
       becauseYouWatchedRow(lastWatched, library),
@@ -769,8 +776,54 @@ export class MockSource implements CinemaSource {
     this.persist();
   }
 
+  /** zk-manage: the demo's Recently played (resume points and watched episodes), minus what this profile removed */
+  private recentPlayedRow(): Row | null {
+    const hidden = new Set(this.st.recentHidden ?? []);
+    const seen = new Set<string>();
+    const entries: ContinueEntry[] = [];
+    const add = (id: string, lastPlayed: string, progress: number, epId?: string) => {
+      const t = this.catalog.get(id);
+      if (!t || !this.allowed(t) || seen.has(t.id)) return;
+      seen.add(t.id);
+      entries.push({ title: this.withUser(t), episode: epId ? this.findEpisode(epId)?.ep : undefined, progress, lastPlayed });
+    };
+    for (const r of Object.values(this.st.resume).sort((a, b) => b.lastPlayed.localeCompare(a.lastPlayed))) add(r.titleId, r.lastPlayed, r.positionSec / r.durationSec, r.episodeId);
+    this.st.played.forEach((id, i) => {
+      const f = this.findEpisode(id);
+      add(f ? f.show.id : id, new Date(NOW.getTime() - (96 + i) * 3600_000).toISOString(), 1);
+    });
+    const row = recentRow(entries.filter((e) => !hidden.has(e.title.id)), { now: NOW.getTime() });
+    return row;
+  }
+
+  async removeFromRecent(titleId: string): Promise<void> {
+    await this.lat(40, 100);
+    this.st.recentHidden = [...new Set([...(this.st.recentHidden ?? []), titleId])];
+    this.persist();
+  }
+  async clearUpNext(): Promise<{ titleIds: string[] }> {
+    await this.lat(40, 100);
+    const home = await this.getHome();
+    const ids = (home.rows.find((r) => r.id === 'upnext')?.items ?? []).map((i) => i.title.id);
+    this.st.hiddenUp = [...new Set([...(this.st.hiddenUp ?? []), ...ids])];
+    this.persist();
+    return { titleIds: ids };
+  }
+  async restoreUpNext(titleIds: string[]): Promise<void> {
+    await this.lat(40, 100);
+    this.st.hiddenUp = (this.st.hiddenUp ?? []).filter((x) => !titleIds.includes(x));
+    this.st.hiddenContinue = this.st.hiddenContinue.filter((x) => !titleIds.includes(x));
+    this.persist();
+  }
+  async restoreRecent(o: { titleIds?: string[]; clearedAt?: number }): Promise<void> {
+    await this.lat(40, 100);
+    this.st.recentHidden = o.titleIds ? (this.st.recentHidden ?? []).filter((x) => !o.titleIds!.includes(x)) : this.st.recentHidden;
+    this.persist();
+  }
+
   async removeFromContinue(titleId: string): Promise<void> {
     await this.lat(40, 100);
+    this.st.hiddenUp = [...new Set([...(this.st.hiddenUp ?? []), titleId])];
     this.st.hiddenContinue.push(titleId);
     for (const [k, r] of Object.entries(this.st.resume)) if (r.titleId === titleId) delete this.st.resume[k];
     this.persist();
@@ -1031,6 +1084,9 @@ export class MockSource implements CinemaSource {
     } else if (positionSec > 1) {
       this.st.resume[s.itemId] = { titleId: s.titleId, episodeId: ep, positionSec, durationSec: s.durationSec, lastPlayed: new Date().toISOString() };
       this.st.hiddenContinue = this.st.hiddenContinue.filter((x) => x !== s.titleId);
+      // new watching puts a title back in Up Next / Recently played
+      this.st.hiddenUp = (this.st.hiddenUp ?? []).filter((x) => x !== s.titleId);
+      this.st.recentHidden = (this.st.recentHidden ?? []).filter((x) => x !== s.titleId);
     }
     this.persist();
     (globalThis as { __evsiuReports?: unknown[] }).__evsiuReports?.push({ event, positionSec, itemId: s.itemId });
@@ -1575,9 +1631,67 @@ export class MockSource implements CinemaSource {
     return view({ dryRun: false, done: items.length, freedBytes: items.reduce((n, i) => n + i.sizeBytes, 0), errors: [] });
   }
 
-  /** "Clear Recently played": the demo has no such row, so there is nothing to empty (watched / resume state stays) */
-  async clearRecentlyPlayed(): Promise<void> {
+  /** "Clear Recently played": the demo hides every title now in the row (watched / resume state stays) */
+  async clearRecentlyPlayed(): Promise<{ prevClearedAt?: number }> {
     await this.lat();
+    this.st.recentHidden = [...new Set([...(this.st.recentHidden ?? []), ...(this.recentPlayedRow()?.items ?? []).map((i) => i.title.id)])];
+    this.persist();
+    return { prevClearedAt: 0 };
+  }
+
+  // ---------- zk-manage: Manage storage (demo): the mock library as the arrs would report it ----------
+  private manageToken: string | null = null;
+  async manageList(): Promise<ManageView> {
+    await this.lat();
+    this.admin.requireAdmin(this.adminActor);
+    const { movies, series } = this.janitorInputs();
+    const { plan } = this.janitorPlanNow();
+    const leaves = new Map(plan.onNas.map((x) => [x.key, x.leavesAt]));
+    const iso = (t: number | null | undefined) => (t ? new Date(t).toISOString() : null);
+    const watchedAt = (tmdb: number | undefined): string | null => {
+      const t = [...this.catalog.values()].find((x) => x.tmdbId === tmdb);
+      const r = t ? Object.values(this.st.resume).filter((x) => x.titleId === t.id).map((x) => Date.parse(x.lastPlayed)) : [];
+      return r.length ? iso(Math.max(...r)) : null;
+    };
+    const items = [
+      ...movies.map((m) => ({ id: `${m.app}:movie:${m.arrId}`, titleId: `tmdb-movie-${m.tmdbId}`, kind: 'movie' as const, title: m.title, app: m.app, sizeBytes: m.sizeBytes, files: 1, addedAt: iso(m.importedAt), lastWatchedAt: watchedAt(m.tmdbId), watching: watchedAt(m.tmdbId) ? 1 : 0, leavesAt: iso(leaves.get(`movie:tmdb:${m.tmdbId}`)) })),
+      ...series.filter((x) => x.files.length).map((x) => ({ id: `${x.app}:series:${x.arrId}`, titleId: `tmdb-tv-${x.tmdbId}`, kind: 'series' as const, title: x.title, app: x.app, sizeBytes: x.files.reduce((n, f) => n + f.sizeBytes, 0), files: x.files.length, addedAt: iso(x.addedAt), lastWatchedAt: watchedAt(x.tmdbId), watching: watchedAt(x.tmdbId) ? 1 : 0, leavesAt: iso(leaves.get(`ep:tmdb:${x.tmdbId}`)) })),
+    ].map((i) => (i.watching ? { ...i, protectedWhy: 'someone is watching it' } : i)).sort((a, b) => b.sizeBytes - a.sizeBytes);
+    return {
+      enabled: true, mode: 'on', items, totalBytes: items.reduce((n, i) => n + i.sizeBytes, 0), outsideRoots: 2,
+      recycle: { known: true, recoverable: false, where: [] },
+      caches: [{ label: 'images', bytes: 412e6, note: 'cache: pictures and lookups; rebuilt when needed, not deleted here' }, { label: 'prepared', bytes: 1.8e9, note: 'cache: pictures and lookups; rebuilt when needed, not deleted here' }],
+      gates: { janitor: 'on', fullClearDelete: false, canDelete: false, missing: ['FULL_CLEAR_DELETE=on'] },
+      deleteMax: 25,
+      retentionNote: 'No Recycle Bin is set in Radarr / Sonarr: a delete is permanent (the title can be requested again).',
+    };
+  }
+  async manageDelete(o: { ids: string[]; dryRun?: boolean; confirm?: string; includeWatching?: boolean }): Promise<ManageDeleteView> {
+    await this.lat();
+    const me = this.admin.requireAdmin(this.adminActor);
+    const list = await this.manageList();
+    const picked = list.items.filter((i) => o.ids.includes(i.id));
+    const go = picked.filter((i) => !i.protectedWhy || o.includeWatching);
+    const skipped = picked.filter((i) => i.protectedWhy && !o.includeWatching).map((i) => ({ title: i.title, why: i.protectedWhy! }));
+    const view = (extra: Partial<ManageDeleteView> = {}): ManageDeleteView => ({
+      dryRun: true, items: go.map((i) => ({ id: i.id, title: i.title, kind: i.kind, sizeBytes: i.sizeBytes, files: i.files })), skipped, totalBytes: go.reduce((n, i) => n + i.sizeBytes, 0), recycle: list.recycle, ...extra,
+    });
+    if (o.dryRun || !o.confirm) {
+      this.manageToken = `mock-manage-${Date.now()}`;
+      this.admin.log(me, 'janitor.manage.preview', undefined, true, { titles: go.length });
+      return view({ confirm: this.manageToken });
+    }
+    if (o.confirm !== this.manageToken) throw new Error('The confirmation expired. Look at the list again.');
+    this.manageToken = null;
+    const { byTmdb } = this.janitorPlanNow();
+    for (const i of go) {
+      const t = i.titleId ? byTmdb.get(`${i.kind === 'movie' ? 'movie' : 'tv'}:${i.titleId.split('-').pop()}`) : undefined;
+      if (!t) continue;
+      this.catalog.set(t.id, { ...t, availability: { state: 'ondemand' }, seasons: t.seasons?.map((q) => ({ ...q, availability: { state: 'ondemand' as const }, episodes: q.episodes.map((e) => ({ ...e, availability: { state: 'ondemand' as const } })) })) });
+      this.admin.log(me, `janitor.manage.delete-${i.kind === 'movie' ? 'movie' : 'series'}`, t.id, true, { sizeBytes: i.sizeBytes });
+    }
+    this.admin.log(me, 'janitor.manage.delete', undefined, true, { titles: go.length, done: go.length });
+    return view({ dryRun: false, done: go.length, freedBytes: go.reduce((n, i) => n + i.sizeBytes, 0), errors: [] });
   }
 
   async removeFromNas(titleId: string): Promise<{ title: string; removed: number; freedBytes: number; errors: string[] }> {

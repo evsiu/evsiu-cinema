@@ -123,6 +123,15 @@ export const API = {
   adminClearMedia: '/api/admin/clear-media',
   /** "Clear Recently played" for the signed-in profile (the row only: watched, resume and Up Next are untouched) */
   recentClear: '/api/recent/clear',
+  /** zk-manage: per-profile list clean-up. Remove one title from Recently played: body { titleId }; undo (restore) the cut-offs */
+  recentRemove: '/api/recent/remove',
+  recentRestore: '/api/recent/restore',
+  /** clear every item of the signed-in profile's Up Next (the list only; media is never deleted) / bring dismissed titles back */
+  continueClear: '/api/continue/clear',
+  continueRestore: '/api/continue/restore',
+  /** zk-manage: "Manage storage" (admin): GET the list, POST preview/delete (two steps, one-time token) */
+  adminManage: '/api/admin/manage',
+  adminManageDelete: '/api/admin/manage/delete',
   /** break-detector audit trail (server/src/breakroutes.ts): spans with their pictures, labels, per-feed switch */
   adminBreaks: '/api/admin/breaks',
   adminBreaksSummary: '/api/admin/breaks/summary',

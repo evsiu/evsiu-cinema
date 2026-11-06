@@ -337,6 +337,12 @@ export class ProgressLedger {
     return Number(r.changes);
   }
 
+  /** undo of hide(): the title's rows count for Up Next again (zk-manage "Undo") */
+  unhide(profile: string, keyPrefix: string): number {
+    const r = this.db.prepare("UPDATE progress SET hidden = 0 WHERE profile = ? AND (key = ? OR key LIKE ? || ':%')").run(profile, keyPrefix, keyPrefix);
+    return Number(r.changes);
+  }
+
   list(profile: string, o: { since?: number; limit?: number } = {}): LedgerRow[] {
     return (this.db.prepare('SELECT * FROM progress WHERE profile = ? AND updated_at >= ? ORDER BY MAX(updated_at, COALESCE(played_at, 0)) DESC LIMIT ?').all(profile, o.since ?? 0, o.limit ?? 10_000) as Rec[]).map(rowFrom);
   }
@@ -351,6 +357,38 @@ export class ProgressLedger {
   }
   clearRecent(profile: string, at = Date.now()): void {
     this.db.prepare("INSERT INTO kv_cache (ns, key, value, at) VALUES ('recent-cleared', ?, ?, ?) ON CONFLICT(ns, key) DO UPDATE SET value = excluded.value, at = excluded.at").run(profile, String(at), at);
+  }
+
+  /**
+   * zk-manage: per-profile "dismissed" markers for the Up Next ('upnext') and Recently played ('recent') lists. A marker is the time a title was
+   * removed from that list; the title shows again as soon as the profile plays something of it AFTER that time. Nothing is deleted (watched,
+   * resume points and files are untouched). Kept in kv_cache (ns 'dismiss-<scope>', key '<profile>|<titleKey>'), so it survives a restart and is
+   * the same on every device of the profile.
+   */
+  dismiss(scope: 'upnext' | 'recent', profile: string, titleKey: string, at = Date.now()): void {
+    this.db.prepare('INSERT INTO kv_cache (ns, key, value, at) VALUES (?, ?, ?, ?) ON CONFLICT(ns, key) DO UPDATE SET value = excluded.value, at = excluded.at').run(`dismiss-${scope}`, `${profile}|${titleKey}`, String(at), at);
+  }
+  undismiss(scope: 'upnext' | 'recent', profile: string, titleKey: string): void {
+    this.db.prepare('DELETE FROM kv_cache WHERE ns = ? AND key = ?').run(`dismiss-${scope}`, `${profile}|${titleKey}`);
+  }
+  dismissed(scope: 'upnext' | 'recent', profile: string): Map<string, number> {
+    const out = new Map<string, number>();
+    const pre = `${profile}|`;
+    for (const r of this.db.prepare('SELECT key, value FROM kv_cache WHERE ns = ? AND key LIKE ?').all(`dismiss-${scope}`, `${profile.replace(/[%_\\]/g, '')}%`) as Rec[]) {
+      const k = String(r.key);
+      if (k.startsWith(pre)) out.set(k.slice(pre.length), Number(r.value) || 0);
+    }
+    return out;
+  }
+  /** newest activity per title key ('tmdb:movie:1', 'tmdb:show:2') for a profile: what "played again after the dismissal" is measured against */
+  activityByTitle(profile: string): Map<string, number> {
+    const out = new Map<string, number>();
+    for (const r of this.list(profile, { limit: 5000 })) {
+      if (!r.tmdb) continue;
+      const k = `tmdb:${r.kind === 'movie' ? 'movie' : 'show'}:${r.tmdb}`;
+      out.set(k, Math.max(out.get(k) ?? 0, r.updatedAt, r.playedAt ?? 0));
+    }
+    return out;
   }
 
   /** every profile's row for a key (write-back when the item reappears) */

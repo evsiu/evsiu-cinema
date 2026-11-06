@@ -26,8 +26,8 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { API } from '../../shared/api';
 import { keepSet, keptBy } from '../../shared/protect';
 import { insideRoots, janitorPlan, type JanitorMode, type JanitorMovieInput, type JanitorPlan, type JanitorSeriesInput, type PlanItem } from '../../shared/janitor-policy';
-import { keepEntriesHold, type KeepEntry, type LedgerRow } from '../../shared/ledger';
-import type { ClearMediaView, JanitorOnNasView, JanitorPlanView, JanitorRunView, JanitorStatus, TitleDetail } from '../../shared/types';
+import { keepEntriesHold, rowActivity, type KeepEntry, type LedgerRow } from '../../shared/ledger';
+import type { ClearMediaView, JanitorOnNasView, ManageDeleteView, ManageItem, ManageView, JanitorPlanView, JanitorRunView, JanitorStatus, TitleDetail } from '../../shared/types';
 import type { ArrEndpoint } from './arrstatus';
 import { HttpError } from './errors';
 import { parseTitleId, tmdbTitleId } from './map';
@@ -103,6 +103,8 @@ export interface JanitorDeps {
   /** drop the BFF's cached pages / index for these titles ("movie:123", "tv:456") */
   afterRemoval: (keys: string[]) => void;
   audit: AuditLike;
+  /** zk-manage: read-only sizes of the caches the app keeps (shown in Manage storage; never deleted from there) */
+  cacheSizes?: () => Promise<{ label: string; bytes: number; note: string }[]>;
   fetchImpl?: typeof fetch;
   log?: (msg: string, detail?: Record<string, unknown>) => void;
 }
@@ -608,6 +610,170 @@ export class Janitor {
     return view({ dryRun: false, done: out.done, freedBytes: out.freedBytes, errors: out.errors });
   }
 
+  // ---------- zk-manage: "Manage storage" (admin) ----------
+  /** most titles one Manage delete may carry (MANAGE_DELETE_MAX, 25): more than that is what "Clear all downloaded media" is for */
+  get deleteMax(): number {
+    return Math.max(1, Math.min(100, Math.floor(Number(process.env.MANAGE_DELETE_MAX) || 25)));
+  }
+
+  private gates(): ClearMediaView['gates'] {
+    const missing: string[] = [];
+    if (this.cfg.mode !== 'on') missing.push(this.cfg.mode === 'dry' ? 'JANITOR=on (it is dry: deletes nothing)' : 'JANITOR=on (it is off)');
+    if (!this.cfg.fullClearDelete) missing.push('FULL_CLEAR_DELETE=on');
+    return { janitor: this.cfg.mode, fullClearDelete: this.cfg.fullClearDelete, canDelete: missing.length === 0, missing };
+  }
+
+  /**
+   * Can a delete be undone? Radarr / Sonarr move deleted files to their Recycle Bin (Settings > Media Management) when one is set; the
+   * media app has no trash of its own. Reads each arr's config; any failure = unknown (shown as permanent, the safe reading).
+   */
+  async recycleInfo(): Promise<ManageView['recycle']> {
+    const where: string[] = [];
+    let known = this.d.instances.length > 0;
+    let days: number | undefined;
+    for (const inst of this.d.instances) {
+      try {
+        const c = await this.call<{ recycleBin?: string; recycleBinCleanupDays?: number }>(inst.e, 'GET', '/api/v3/config/mediamanagement');
+        if (c?.recycleBin) {
+          where.push(`${inst.name}: ${c.recycleBin}`);
+          days = Math.max(days ?? 0, Number(c.recycleBinCleanupDays) || 0);
+        }
+      } catch {
+        known = false;
+      }
+    }
+    const recoverable = known && where.length === this.d.instances.length && where.length > 0;
+    return { known, recoverable, ...(recoverable ? { days } : {}), where };
+  }
+
+  /** who has played what: last play of a title by anyone, and how many profiles are part-way */
+  private playInfo(t: { kind: 'movie' | 'series'; tmdbId?: number; tvdbId?: number }): { last: number | null; watching: number } {
+    let last = 0;
+    const part = new Set<string>();
+    for (const r of this.d.ledgerRows()) {
+      const same = t.kind === 'movie' ? r.kind === 'movie' && !!t.tmdbId && r.tmdb === t.tmdbId : r.kind === 'episode' && ((!!t.tmdbId && r.tmdb === t.tmdbId) || (!!t.tvdbId && r.tvdb === t.tvdbId));
+      if (!same || !(r.positionSec > 0 || r.played)) continue;
+      last = Math.max(last, rowActivity(r));
+      if (!r.played && r.positionSec > 0 && !r.hidden) part.add(r.profile);
+    }
+    return { last: last || null, watching: part.size };
+  }
+
+  /** one entry per film / series the arrs hold, inside the NAS media folders (the same rules as the full clear) */
+  private async manageCandidates(): Promise<{ cands: { item: ManageItem; plan: PlanItem; kept: boolean }[]; outside: number }> {
+    const { movies, series } = await this.inputs();
+    const now = this.clock();
+    const plan = janitorPlan(this.d.ledgerRows(), movies, series, { now, finishedGraceH: this.cfg.finishedGraceH, unstartedDays: this.cfg.unstartedDays, idleDays: this.cfg.idleDays, nextEpisodes: this.cfg.nextEpisodes, roots: this.cfg.roots });
+    this.cached = { at: now, plan };
+    const leaves = new Map(plan.onNas.map((x) => [x.key, x.leavesAt]));
+    const allowed = (path: string | undefined, arrRoots?: string[]) => insideRoots(path, this.cfg.roots) && (!arrRoots || insideRoots(path, arrRoots));
+    const iso = (t: number | null | undefined) => (t ? new Date(t).toISOString() : null);
+    const keptNow = keepSet(this.d.ledgerRows(), { now, activeDays: 0, abandonDays: this.cfg.idleDays, nextEpisodes: this.cfg.nextEpisodes });
+    const cands: { item: ManageItem; plan: PlanItem; kept: boolean }[] = [];
+    let outside = 0;
+    for (const m of movies) {
+      if (!allowed(m.path, m.arrRoots) || (m.filePath && !allowed(m.filePath, m.arrRoots))) { outside++; continue; }
+      const pi = this.playInfo({ kind: 'movie', tmdbId: m.tmdbId });
+      const key = `movie:tmdb:${m.tmdbId}`;
+      const keptBecause = m.downloading ? 'still downloading' : (keptBy(keptNow, { kind: 'movie', tmdbId: m.tmdbId }) ?? this.ledgerKeeps({ kind: 'movie', tmdbId: m.tmdbId })) ? 'someone is watching it' : undefined;
+      cands.push({
+        kept: !!keptBecause,
+        plan: { key, kind: 'movie', action: 'delete-movie', reason: 'finished', why: 'Manage storage', at: now, app: m.app, arrId: m.arrId, tmdbId: m.tmdbId, title: m.title, sizeBytes: m.sizeBytes },
+        item: { id: `${m.app}:movie:${m.arrId}`, titleId: this.titleIdOf({ kind: 'movie', tmdbId: m.tmdbId }), kind: 'movie', title: m.title, app: m.app, sizeBytes: m.sizeBytes, files: 1, addedAt: iso(m.importedAt), lastWatchedAt: iso(pi.last), watching: pi.watching, leavesAt: iso(leaves.get(key)), ...(keptBecause ? { protectedWhy: keptBecause } : {}) },
+      });
+    }
+    for (const x of series) {
+      if (!x.files.length) continue;
+      if (!allowed(x.path, x.arrRoots) || x.files.some((f) => !allowed(f.path, x.arrRoots))) { outside++; continue; }
+      const pi = this.playInfo({ kind: 'series', tmdbId: x.tmdbId, tvdbId: x.tvdbId });
+      const t = { kind: 'series' as const, tmdbId: x.tmdbId, tvdbId: x.tvdbId };
+      const keptBecause = x.downloading ? 'still downloading' : (keptBy(keptNow, t) ?? this.ledgerKeeps(t)) ? 'someone is watching it' : undefined;
+      const key = x.tmdbId ? `ep:tmdb:${x.tmdbId}` : `ep:tvdb:${x.tvdbId}`;
+      const size = x.files.reduce((n, f) => n + f.sizeBytes, 0);
+      const imported = x.files.map((f) => f.importedAt).filter((v): v is number => typeof v === 'number');
+      cands.push({
+        kept: !!keptBecause,
+        plan: { key, kind: 'series', action: 'delete-series', reason: 'series-done', why: 'Manage storage', at: now, app: x.app, arrId: x.arrId, tmdbId: x.tmdbId, tvdbId: x.tvdbId, title: x.title, sizeBytes: size },
+        item: { id: `${x.app}:series:${x.arrId}`, titleId: this.titleIdOf({ kind: 'series', tmdbId: x.tmdbId }), kind: 'series', title: x.title, app: x.app, sizeBytes: size, files: x.files.reduce((n, f) => n + f.episodes.length, 0), addedAt: iso(imported.length ? Math.min(...imported) : x.addedAt), lastWatchedAt: iso(pi.last), watching: pi.watching, leavesAt: iso(leaves.get(key)), ...(keptBecause ? { protectedWhy: keptBecause } : {}) },
+      });
+    }
+    return { cands, outside };
+  }
+
+  /** GET /api/admin/manage: what is on the NAS that the app manages, with size / age / last watched and what is kept */
+  async manageList(): Promise<ManageView> {
+    const base = { enabled: this.enabled, mode: this.cfg.mode, gates: this.gates(), deleteMax: this.deleteMax };
+    const retention = (r: ManageView['recycle']) => (r.recoverable ? `Deleted files go to the arr Recycle Bin (${r.where.join('; ')})${r.days ? `, emptied after ${r.days} days` : ', until it is emptied by hand'}.` : 'No Recycle Bin is set in Radarr / Sonarr: a delete is permanent (the title can be requested again).');
+    if (!this.enabled) return { ...base, items: [], totalBytes: 0, outsideRoots: 0, recycle: { known: false, recoverable: false, where: [] }, caches: [], retentionNote: retention({ known: false, recoverable: false, where: [] }) };
+    const [{ cands, outside }, recycle, caches] = await Promise.all([this.manageCandidates(), this.recycleInfo(), this.d.cacheSizes?.().catch(() => []) ?? Promise.resolve([])]);
+    const items = cands.map((c) => c.item).sort((a, b) => b.sizeBytes - a.sizeBytes);
+    return { ...base, items, totalBytes: items.reduce((n, i) => n + i.sizeBytes, 0), outsideRoots: outside, recycle, caches, retentionNote: retention(recycle) };
+  }
+
+  private manageTokens = new Map<string, { sig: string; exp: number; who: string }>();
+
+  /**
+   * Delete the chosen titles from the NAS (admin). Two steps, like the full clear: a PREVIEW (dryRun, or no token) returns exactly what would go,
+   * how much space, what is skipped and whether it is recoverable, plus a one-time token (10 minutes, bound to this exact list); the confirmed
+   * run needs the token, saves Jellyfin's watch state first, and uses the same executor as the janitor (arr delete with files, un-monitor, Jellyfin
+   * item removal, Seerr reset, scan, audit). Titles someone is watching are skipped unless `includeWatching`. Works in any JANITOR mode; the
+   * full-clear key (FULL_CLEAR_DELETE) gates only "Clear all downloaded media". Every step is audited (janitor.manage.*).
+   */
+  async manageDelete(o: { ids: string[]; dryRun?: boolean; confirm?: string; includeWatching?: boolean; actor: { id: string; name: string; ip?: string } }): Promise<ManageDeleteView> {
+    if (!this.enabled) throw new HttpError(409, 'Radarr / Sonarr are not configured');
+    const ids = [...new Set(o.ids)];
+    if (!ids.length) throw new HttpError(400, 'Pick at least one title');
+    if (ids.length > this.deleteMax) throw new HttpError(400, `Pick at most ${this.deleteMax} titles at a time`);
+    const who = { actor: o.actor.id, actorName: o.actor.name, ip: o.actor.ip };
+    const now = this.clock();
+    const { cands } = await this.manageCandidates();
+    const byId = new Map(cands.map((c) => [c.item.id, c]));
+    const go: { item: ManageItem; plan: PlanItem }[] = [];
+    const skipped: { title: string; why: string }[] = [];
+    for (const id of ids) {
+      const c = byId.get(id);
+      if (!c) skipped.push({ title: id, why: 'not on the NAS any more, or outside the NAS media folders' });
+      else if (c.item.protectedWhy === 'still downloading') skipped.push({ title: c.item.title, why: 'still downloading' });
+      else if (c.kept && !o.includeWatching) skipped.push({ title: c.item.title, why: 'someone is watching it' });
+      else go.push(c);
+    }
+    const recycle = await this.recycleInfo();
+    const view = (extra: Partial<ManageDeleteView> = {}): ManageDeleteView => ({
+      dryRun: true,
+      items: go.map((g) => ({ id: g.item.id, title: g.item.title, kind: g.item.kind, sizeBytes: g.item.sizeBytes, files: g.item.files })),
+      skipped, totalBytes: go.reduce((n, g) => n + g.item.sizeBytes, 0), recycle, ...extra,
+    });
+    const sig = createHash('sha256').update(JSON.stringify([go.map((g) => g.item.id).sort(), !!o.includeWatching])).digest('hex');
+    if (o.dryRun || !o.confirm) {
+      for (const [t, v] of this.manageTokens) if (v.exp < now) this.manageTokens.delete(t);
+      const token = randomBytes(16).toString('hex');
+      this.manageTokens.set(token, { sig, exp: now + 10 * 60_000, who: o.actor.id });
+      this.d.audit.add({ ...who, action: 'janitor.manage.preview', ok: true, detail: { titles: go.length, totalBytes: view().totalBytes, skipped: skipped.length, recoverable: recycle.recoverable } });
+      return view({ confirm: token });
+    }
+    const tok = this.manageTokens.get(o.confirm);
+    this.manageTokens.delete(o.confirm);
+    if (!tok || tok.exp < now || tok.who !== o.actor.id) throw new HttpError(409, 'The confirmation expired. Look at the list again.');
+    if (tok.sig !== sig) throw new HttpError(409, 'The library changed since you looked. Look at the list again.');
+    const out: JanitorRunView = { at: new Date(now).toISOString(), trigger: 'manual', mode: this.cfg.mode, done: 0, freedBytes: 0, errors: [], actions: [] };
+    if (this.d.syncJellyfin) {
+      try {
+        await this.d.syncJellyfin();
+      } catch (e) {
+        out.held = `Jellyfin's watch state couldn't be saved first (${(e as Error).message}) — nothing removed`;
+      }
+    }
+    if (out.held) {
+      this.d.audit.add({ ...who, action: 'janitor.manage.delete', ok: false, detail: { held: out.held } });
+      return view({ held: out.held, done: 0, freedBytes: 0, errors: [] });
+    }
+    await this.execute(go.map((g) => g.plan), false, out, who, 'manual', { prefix: 'janitor.manage', guard: !o.includeWatching });
+    this.lastRun = out;
+    this.d.audit.add({ ...who, action: 'janitor.manage.delete', ok: !out.errors.length, detail: { titles: go.length, done: out.done, freedBytes: out.freedBytes, errors: out.errors.length, includeWatching: !!o.includeWatching, recoverable: recycle.recoverable } });
+    this.cached = null;
+    return view({ dryRun: false, done: out.done, freedBytes: out.freedBytes, errors: out.errors });
+  }
+
   /** the schedule: first run after JANITOR_FIRST_MIN, then every JANITOR_EVERY_MIN */
   start(): void {
     if (this.started || this.cfg.mode === 'off' || !this.enabled) return;
@@ -662,6 +828,21 @@ export function registerJanitorRoutes(app: FastifyInstance, jan: Janitor, d: Jan
     // the preview only reads; the confirmed delete shares the strict "Clean up now" budget
     d.limit(b.dryRun !== true && typeof b.confirm === 'string' ? 'janitor' : 'clearpreview', s.userId);
     return jan.clearAll({ dryRun: b.dryRun === true, confirm: typeof b.confirm === 'string' ? b.confirm : undefined, includeWatching: b.includeWatching === true, actor: { id: s.userId, name: s.profile.name, ip: d.ip(req) } });
+  });
+  app.get(API.adminManage, async (req) => {
+    d.adminSession(req);
+    try {
+      return await jan.manageList();
+    } catch (e) {
+      throw new HttpError(502, `Radarr / Sonarr couldn’t be read (${(e as Error).message.slice(0, 120)})`);
+    }
+  });
+  app.post(API.adminManageDelete, async (req) => {
+    const s = d.adminSession(req);
+    const b = (req.body ?? {}) as { ids?: unknown; dryRun?: unknown; confirm?: unknown; includeWatching?: unknown };
+    d.limit(b.dryRun !== true && typeof b.confirm === 'string' ? 'manage' : 'clearpreview', s.userId);
+    const ids = Array.isArray(b.ids) ? b.ids.filter((x): x is string => typeof x === 'string' && x.length < 120) : [];
+    return jan.manageDelete({ ids, dryRun: b.dryRun === true, confirm: typeof b.confirm === 'string' ? b.confirm : undefined, includeWatching: b.includeWatching === true, actor: { id: s.userId, name: s.profile.name, ip: d.ip(req) } });
   });
   app.post(API.adminJanitorRemove, async (req) => {
     const s = d.adminSession(req);

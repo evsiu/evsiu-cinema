@@ -41,7 +41,7 @@ interface Toast {
   text: string;
   kind?: 'ok' | 'info' | 'err';
   /** a button on the toast (a pointer or touch press; a TV remote has the automatic reload instead) */
-  action?: { label: string; run: () => void };
+  action?: { label: string; run: () => void; /** how long it stays (default 15 s) */ ms?: number };
 }
 
 interface AppCtx {
@@ -116,7 +116,7 @@ export function AppProvider({ source, children }: { source: CinemaSource; childr
   const toast = useCallback((text: string, kind?: Toast['kind'], action?: Toast['action']) => {
     const id = ++tid.current;
     setToasts((t) => [...t, { id, text, kind, action }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), action ? 15000 : kind === 'err' ? 6500 : 3200);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), action ? (action.ms ?? 15000) : kind === 'err' ? 6500 : 3200);
   }, []);
   const bump = useCallback(() => {
     invalidateTitles();
