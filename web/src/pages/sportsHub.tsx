@@ -21,6 +21,7 @@ import '../styles/sports4.css';
 import '../styles/sports-v2.css';
 import '../styles/sports-fit.css'; // the redesign layer: tokens, glass tiers, safe zone, score card B
 import { Roll } from '../components/Roll';
+import { useSubtiles } from '../components/useSubtiles';
 import { Later, PlayoffPicture } from '../components/b4Lazy';
 
 export const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -86,6 +87,7 @@ export const GameCard = memo(function GameCard({ g, i, league, hide, favs, open,
   const nav = useNavigate();
   const carrier = g.state === 'post' ? undefined : channelForBroadcast(g.broadcast, channels ?? []);
   const isFav = (s: SportSide) => !!favs.has(teamKey(league.id, s.teamId) ?? '-');
+  const hold = useSubtiles('sportGame', { league: league.id, g, carrier: carrier ? { id: carrier.id, name: carrier.name } : undefined }, g.sides ? `${g.sides[0].name} versus ${g.sides[1].name}` : g.name);
   // a live score that changed since the last poll pulses the card for a few seconds (never when scores are hidden)
   const sig = g.state === 'in' && g.sides ? g.sides.map((x) => x.score).join('-') : '';
   const prevSig = useRef(sig);
@@ -104,6 +106,7 @@ export const GameCard = memo(function GameCard({ g, i, league, hide, favs, open,
     <Focusable
       as="div"
       focusKey={`SB-${i}`}
+      extraProps={hold}
       className={`sg-card g4 k-${g.state}${flash ? ' flash' : ''}${g.field || g.bouts ? ' wide' : ''}${g.sides ? ' has-sides' : ''}`}
       style={g.sides ? { ['--ta' as string]: accent(g.sides[0], '#5b6475'), ['--tb' as string]: accent(g.sides[1], '#5b6475') } : undefined}
       onEnter={() => open(g)}

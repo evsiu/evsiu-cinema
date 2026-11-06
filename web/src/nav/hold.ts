@@ -19,8 +19,8 @@ export interface HoldHandlers {
   onPhase?(p: HoldPhase): void;
 }
 
-export const HOLD_SPEEDS = [350, 450, 600] as const;
-export const HOLD_DEFAULT_MS = 450;
+import { HOLD_DEFAULT_MS } from '../../../shared/hold';
+export { HOLD_SPEEDS, HOLD_DEFAULT_MS } from '../../../shared/hold';
 export const SHAKE_MS = 360;
 export const HOLD_WATCHDOG_MS = 3000;
 

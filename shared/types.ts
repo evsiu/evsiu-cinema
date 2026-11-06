@@ -938,6 +938,8 @@ export interface Settings {
   /** Liquid Glass with live blur, or the pre-blurred "lite" version for TVs/low-end devices */
   glass: 'auto' | 'full' | 'lite';
   spoilerFree: boolean;
+  /** Hold-Select speed in ms (350 / 450 / 600), kept per profile on the server; missing = 450 (shared/hold.ts) */
+  holdMs?: number;
   /** Sports: show betting lines and the market-implied chance on a game page. Off by default; never on a kids profile; hidden while scores are hidden. Informational only. */
   sportsOdds?: boolean;
   /** Sports: show win probability (the pre-game predictor and the live win-probability line). A separate switch from the odds. Off by default; same rules. */
@@ -1192,6 +1194,7 @@ export const DEFAULT_SETTINGS: Settings = {
   prepareNext: true,
   glass: 'auto',
   spoilerFree: true,
+  holdMs: 450,
   sportsOdds: false,
   sportsWinProb: false,
   sportsView: DEFAULT_SPORTS_VIEW,

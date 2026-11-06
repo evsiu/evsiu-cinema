@@ -27,6 +27,7 @@ import '../styles/sports-fit.css';
 import '../styles/sports-b5.css';
 import { usePageState, usePageStateOf } from '../nav/restore';
 import LiveDock from '../components/LiveDock';
+import { SegGoo } from '../fx/Libs';
 
 // four tabs at most (the TV rule): Scores carries what used to be the Overview (featured game, today, standings, Watch)
 type Tab = 'scores' | 'standings' | 'leaders' | 'news';
@@ -199,6 +200,7 @@ function LeagueBody({ league }: { league: League }) {
       )}
       <div className="s4-nav">
         <FocusSection focusKey="LG-tabs" className="sg-seg glass-seg s4-tabs" row>
+          <SegGoo sel={tab} />
           {tabs.map((t) => (
             <Focusable key={t} focusKey={`LG-tab-${t}`} className={`seg${t === tab ? ' on' : ''}`} onEnter={() => pick(t)} testId={`league-tab-${t}`} selected={t === tab}>
               {label[t]}

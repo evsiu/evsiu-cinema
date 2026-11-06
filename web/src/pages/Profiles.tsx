@@ -6,6 +6,27 @@ import { ProfileAvatar } from '../components/Avatar';
 import { Icon } from '../components/Icon';
 import { ErrorNote, Modal, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
+import { useSubtiles } from '../components/useSubtiles';
+
+
+/** one "Who's watching?" tile; holding OK offers Switch / Manage (PIN and admin steps stay in the page's handlers) */
+function ProfileTile({ p, current, busy, enter, manage }: { p: Profile; current: boolean; busy: boolean; enter: () => void; manage?: () => void }) {
+  const hold = useSubtiles('profile', { p, current, enter, manage }, p.name);
+  return (
+    <Focusable focusKey={`PROFILE-${p.id}`} extraProps={hold} className="profile" onEnter={enter} label={`${p.name}${p.hasPin ? ', PIN protected' : ''}`} testId={`profile-${p.name.toLowerCase()}`}>
+      <span className="profile-avatar">
+        <ProfileAvatar p={p} />
+        {busy && <span className="profile-busy" />}
+      </span>
+      <span className="profile-name">
+        {p.name}
+        {p.hasPin && <Icon name="lock" size={16} />}
+      </span>
+      {p.isKids && <span className="profile-tag">Kids · up to {p.maxCert}</span>}
+      {p.isAdmin && <span className="profile-tag">Admin</span>}
+    </Focusable>
+  );
+}
 
 export function ProfilesPage() {
   const { source, setProfile, profile: current, bump } = useApp();
@@ -78,18 +99,7 @@ export function ProfilesPage() {
       {data && (
         <FocusSection focusKey="PROFILES" className="profiles-grid">
           {data.map((p) => (
-            <Focusable key={p.id} focusKey={`PROFILE-${p.id}`} className="profile" onEnter={() => enter(p)} label={`${p.name}${p.hasPin ? ', PIN protected' : ''}`} testId={`profile-${p.name.toLowerCase()}`}>
-              <span className="profile-avatar">
-                <ProfileAvatar p={p} />
-                {busy === p.id && <span className="profile-busy" />}
-              </span>
-              <span className="profile-name">
-                {p.name}
-                {p.hasPin && <Icon name="lock" size={16} />}
-              </span>
-              {p.isKids && <span className="profile-tag">Kids · up to {p.maxCert}</span>}
-              {p.isAdmin && <span className="profile-tag">Admin</span>}
-            </Focusable>
+            <ProfileTile key={p.id} p={p} current={current?.id === p.id} busy={busy === p.id} enter={() => void enter(p)} manage={data.some((x) => x.isAdmin) ? () => asAdmin('/profiles/manage') : undefined} />
           ))}
           {data.some((p) => p.isAdmin) && (
             <Focusable focusKey="PROFILE-add" className="profile add" onEnter={() => asAdmin('/profiles/new')} label="Add profile" testId="profile-add">

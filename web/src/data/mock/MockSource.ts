@@ -36,6 +36,7 @@ import { protectedTitles } from '../../../../shared/protect';
 import { janitorPlan, type JanitorMovieInput, type JanitorPlan, type JanitorSeriesInput } from '../../../../shared/janitor-policy';
 import { episodeKey, exportRows, importEvents, movieKey, parseKey, type LedgerRow } from '../../../../shared/ledger';
 import { delay, load, save } from '../store';
+import { HOLD_DEFAULT_MS, normalizeHoldMs } from '../../../../shared/hold';
 import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../../../shared/prewarm';
 import type { IndexEntry } from '../../../../shared/search/local-index';
 import { describeQualityPath, planPlayback, audioLabel, codecLabel, rangeLabel, resLabel, type SourceInfo } from '../../../../shared/quality/path';
@@ -1217,6 +1218,8 @@ export class MockSource implements CinemaSource {
     const s = this.st?.settings ?? load<Settings>('settings.anon', DEFAULT_SETTINGS);
     // round 9: as LiveSource — pre-round-9 saved settings had background downloads on by default
     const out = s.prepareNext === undefined ? { ...DEFAULT_SETTINGS, ...s, prewarm: false, prepareNext: true } : { ...DEFAULT_SETTINGS, ...s };
+    // the hold speed was device-local before it became a profile setting: a profile without one adopts this device's
+    out.holdMs = normalizeHoldMs(s.holdMs ?? load<number>('holdMs', HOLD_DEFAULT_MS));
     // `?mockFollow=1`: a day with followed teams (until the profile follows one itself)
     return mockFollow() && !out.favoriteTeams?.length ? { ...out, favoriteTeams: mockFollowedTeams() } : out;
   }
