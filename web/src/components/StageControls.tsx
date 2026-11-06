@@ -254,7 +254,7 @@ export function StageBar({ snd }: { snd: StageSoundApi }) {
           </FocusSection>
         </div>
       )}
-      <div className={`wc-bar glass glass-dark${wake || needs ? ' wake' : ''}`} data-testid="stage-bar" role="group" aria-label="Stream controls">
+      <div className={`wc-bar${wake || needs ? ' wake' : ''}`} data-testid="stage-bar" role="group" aria-label="Stream controls">
         <FocusSection focusKey="STG-scrub" className="wc-scrubrow" row>
           <Focusable
             as="div"

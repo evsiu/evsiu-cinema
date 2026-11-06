@@ -45,3 +45,9 @@ Everything below was run only in headless Chromium with the mock reel; none of i
 - Samsung Tizen (and LG webOS): same, plus whether 447-449 reach the page; the tile path uses hls.js or the native engine, not AVPlay.
 - iPad / iPhone Safari: native HLS (`audioTracks`), muted-first policy, `touchstart` unmute, the hardware volume still wins on iOS (the app level multiplies it).
 - A real sports channel with multiple audio renditions (switch button) and one with none (the detection path, never exercised against a real silent feed).
+
+## Tests run (mock / headless Chromium)
+- Unit: `tests/unit/zk-watch-controls.test.ts` (16). Full `npx vitest run`: 279 files / 3830 tests pass. `npm run typecheck`, `npm run lint:compat` clean. `b9-budget` passes.
+- E2E `e2e/zk-watch-controls.spec.ts` (6): bar + slider + mute + play/pause + scrub present; `muted=false`, `volume=0.512` for a saved 64 %; decoded audio bytes > 0 on the stage; other tiles stay `muted, volume 0`; mute / slider write `evsiu.cinema.player.volume`; refused autoplay gives the `tap` badge and any key unmutes; a person-set mute stays; Fire TV UA: media keys, volume key step, arrow-key walk play -> mute -> slider (Up raises 5) -> full screen -> scrub.
+- Regression: r28-player 6/6, r35-mini-player 1/1, r42-live-previews 9/12 (see below).
+- Failing both on this branch and on a clean `rel-zj` build (not caused by this change): r42 phone / iPhone / refused-muted (the Live page star step times out), b5-app-layout tv1080 (`home .bt-title` clipped), c8-player.live (a click times out). cursor.spec TV tests flip between runs on both builds (the full Player's skip-segment button gets the cursor); b5 tv720 passes.
