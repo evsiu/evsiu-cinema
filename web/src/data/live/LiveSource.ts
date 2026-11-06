@@ -4,7 +4,7 @@ import type { DownloadView } from '../../../../shared/downloads';
 import { API, SESSION_HEADER, type LoginResponse, type PositionInfo, type PrepareCancelResult, type StatusResponse } from '../../../../shared/api';
 import {
   DEFAULT_SETTINGS, type AppNotification, type BrandArt, type BrowseFilters, type CinemaSource, type Genre, type HomeData, type LiveChannel,
-  type PlaybackSession, type Person, type PersonCollaborator, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults, type Settings, type SportsEvent,
+  type PlaybackSession, type Person, type PersonCollaborator, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults, type SearchPage, type SearchQuery, type ThemeList, type CatalogCoverage, type Settings, type SportsEvent,
   type TitleDetail, type TitleKind, type TitleSummary,
 } from '../../../../shared/types';
 import { load, remove, save } from '../store';
@@ -356,6 +356,19 @@ export class LiveSource implements CinemaSource {
   }
   search(q: string): Promise<SearchResults> {
     return this.call(API.search, { query: { q } });
+  }
+  searchPage(q: SearchQuery, signal?: AbortSignal): Promise<SearchPage> {
+    return this.call(API.searchPage, { query: { ...q }, signal });
+  }
+  getThemes(): Promise<ThemeList> {
+    return this.call(API.themes);
+  }
+  getTheme(q: SearchQuery, signal?: AbortSignal): Promise<SearchPage> {
+    const { theme, ...rest } = q;
+    return this.call(API.theme(theme ?? ''), { query: { ...rest }, signal });
+  }
+  getCoverage(): Promise<CatalogCoverage> {
+    return this.call(API.coverage);
   }
   getSports(): Promise<SportsEvent[]> {
     return this.call(API.sports);

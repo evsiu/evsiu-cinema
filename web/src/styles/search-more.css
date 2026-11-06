@@ -1,0 +1,56 @@
+/* Search v2: filters, library / available split, theme tiles and the theme landing page. Thin type (weights <= 500), hairline rings from
+   the theme's own line tokens (never white), Roboto 400/500 on Fire TV comes from the shared font stack. */
+.sm-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem 0.9rem; padding: 0 var(--gutter); margin: 0 0 1.1rem; }
+.sm-filters .sg-seg { flex: 0 0 auto; }
+.sm-filters .seg, .sm-filters .chip { font-weight: 400; }
+.sm-filters .seg.on { font-weight: 500; }
+.sm-flabel { color: var(--ink2); font-weight: 400; font-size: 0.9rem; margin-left: 0.6rem; flex-basis: auto; }
+.sm-summary { display: flex; flex-wrap: wrap; gap: 0.2rem 0.1rem; margin-bottom: 0.9rem; font-weight: 400; }
+.sm-summary strong { font-weight: 500; color: var(--ink); }
+.sm-sep { opacity: 0.5; margin: 0 0.55rem; }
+.sm-split { margin-bottom: 1.6rem; }
+.sm-split > .row-title { padding: 0 var(--gutter); margin-bottom: 0.7rem; }
+.sm-split .row-title .count { font-weight: 400; color: var(--ink2); margin-left: 0.4rem; font-size: 0.8em; }
+.sm-more { display: flex; justify-content: center; padding: 1.5rem var(--gutter) 3rem; }
+.sm-themechips { margin-bottom: 1rem; }
+.sm-theme.season { background: var(--well); box-shadow: inset 0 0 0 1px var(--line2); }
+.sm-dym .empty { display: flex; align-items: center; gap: 0.7rem; padding: 0 var(--gutter); }
+
+.sm-shelves { display: block; }
+.sm-browse-h { padding: 0 var(--gutter); margin: 1.2rem 0 0.4rem; font-weight: 500; }
+.sm-group-title { font-weight: 400; color: var(--ink2); font-size: 1.15rem; margin-top: 0.2rem; }
+.sm-tiles { display: flex; gap: 0.9rem; padding: 0.4rem var(--gutter) 0.8rem; overflow-x: auto; scrollbar-width: none; }
+.sm-tile {
+  flex: 0 0 auto; display: flex; flex-direction: column; gap: 0.3rem; justify-content: center; text-align: left;
+  min-width: 11rem; max-width: 15rem; min-height: 5rem; padding: 0.9rem 1.2rem; border-radius: 1rem;
+  background: var(--surface); color: var(--ink1); box-shadow: inset 0 0 0 1px var(--line);
+  transition: transform var(--t-focus) var(--ease), background var(--t-focus), color var(--t-focus);
+}
+.sm-tile.season { box-shadow: inset 0 0 0 1px var(--line2); background: var(--well); }
+.sm-tile-name { font-weight: 500; font-size: 1.05rem; }
+.sm-tile-blurb { font-weight: 400; font-size: 0.82rem; color: var(--ink2); }
+html.kbd .sm-tile.is-focused, .sm-tile:focus-visible { background: var(--ink); color: var(--on-ink); transform: scale(1.05); outline: none; }
+html.kbd .sm-tile.is-focused .sm-tile-blurb, .sm-tile:focus-visible .sm-tile-blurb { color: inherit; opacity: 0.8; }
+
+.sm-head { margin-top: calc(var(--tab-h) + 5.4rem); }
+html.layout-tv .sm-head { margin-top: calc(var(--tab-h) + 3rem); }
+.sm-head { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; padding: 0 var(--gutter); margin-bottom: 1.2rem; }
+.sm-head .page-title { margin: 0; padding: 0; text-align: left; }
+.sm-blurb { margin: 0; color: var(--ink2); font-weight: 400; }
+.sm-results { padding-bottom: 1rem; }
+html.layout-tv .sm-tile-name,
+html.layout-tv .sm-tile-blurb,
+html.layout-tv .sm-flabel { font-size: max(var(--tv-lab), 1em) !important; }
+html.layout-tv .sm-tile { max-width: 19rem; }
+@media (max-width: 760px) {
+  .sm-head { margin-top: 7rem; } /* clear of the floating Back control */
+}
+@media (max-width: 640px) {
+  .sm-filters { gap: 0.5rem; }
+  .sm-filters .sg-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .sm-filters .sg-seg > * { flex: 0 0 auto; white-space: nowrap; }
+  .sm-tile { min-width: 9rem; }
+}
+.sm-shelf .row-head { height: auto; min-height: 0; overflow: visible; margin: 0 0 0.5rem; padding: 0 var(--gutter); }
+.sm-shelf .sm-group-title { line-height: 1.35; margin: 0; padding: 0; }
+.sm-shelf { margin-bottom: 0.6rem; }

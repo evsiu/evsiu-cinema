@@ -80,7 +80,7 @@ test('errors say so: Live TV unavailable, Search with Retry, Remove from Up Next
 
   // Search: an inline error with Retry instead of an empty page
   let failSearch = true;
-  await page.route('**/api/search?*', (r) => (failSearch ? r.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'Seerr is down' }) }) : r.continue()));
+  await page.route('**/api/search/page?*', (r) => (failSearch ? r.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'Seerr is down' }) }) : r.continue()));
   await page.goto('/search?q=meridian');
   await expect(page.getByTestId('search-error')).toContainText('Seerr is down');
   failSearch = false;

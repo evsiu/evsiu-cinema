@@ -188,6 +188,31 @@ export class JellyfinAdapter {
   }
 
   /**
+   * The whole library a user can see (every movie and series, no cap): paged 500 at a time until the server's own TotalRecordCount is
+   * reached, with the fields search needs (overview, genres, tags, studios, cast, tagline). Used to build the search index and by the coverage readout.
+   */
+  async libraryAll(token: string, userId: string, o: { pageSize?: number; maxItems?: number } = {}): Promise<{ items: BaseItemDto[]; total: number; pages: number }> {
+    const lib = getLibraryApi(this.api(token));
+    const page = o.pageSize ?? 500;
+    const items: BaseItemDto[] = [];
+    let total = 0;
+    let pages = 0;
+    for (let start = 0; ; start += page) {
+      const r = await lib.getItems({
+        userId, recursive: true, includeItemTypes: [BaseItemKind.Movie, BaseItemKind.Series], startIndex: start, limit: page, enableTotalRecordCount: true,
+        fields: [ItemFields.Overview, ItemFields.Genres, ItemFields.ProviderIds, ItemFields.DateCreated, ItemFields.Tags, ItemFields.Studios, ItemFields.People, ItemFields.Taglines, ItemFields.OriginalTitle],
+        enableUserData: true, imageTypeLimit: 1, sortBy: [ItemSortBy.SortName], sortOrder: [SortOrder.Ascending],
+      });
+      pages++;
+      const got = r.data.Items ?? [];
+      total = r.data.TotalRecordCount ?? Math.max(total, start + got.length);
+      items.push(...got);
+      if (!got.length || start + got.length >= total || (o.maxItems && items.length >= o.maxItems)) break;
+    }
+    return { items, total, pages };
+  }
+
+  /**
    * TMDB → Jellyfin index. 10.11's /Items has no AnyProviderIdEquals filter (it was removed), so we page through
    * everything with HasTmdbId=true + Fields=ProviderIds once and keep a map. Cheap: no images, no user data.
    */

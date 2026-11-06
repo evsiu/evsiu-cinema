@@ -138,6 +138,14 @@ export interface FakeOptions {
   localTrailers?: string[];
   /** test hook: a gate every Seerr request waits on (timeouts / slow-Seerr tests) */
   seerrGate?: (path: string) => Promise<unknown> | void;
+  /** search coverage tests: extra library items (Movies / Series) next to the built-in fixtures */
+  extraJellyfinItems?: import('@jellyfin/sdk/lib/generated-client/models/index.js').BaseItemDto[];
+  /** search coverage tests: Jellyfin /Items behaves like the real one (startIndex / limit honoured, TotalRecordCount is the full count, searchTerm matches names only) */
+  jellyfinPaging?: boolean;
+  /** search coverage tests: GET /search (query, page) and /discover/{movies,tv} (with keywords) answered by the test */
+  seerrSearch?: (query: string, page: number) => unknown;
+  seerrKeywords?: Record<string, number>;
+  seerrDiscover?: (kind: 'movie' | 'tv', q: Record<string, string>) => unknown;
 }
 
 /** TMDB videos for The Long Meridian as Seerr maps them: a featurette, a teaser, an unofficial and an official trailer */
@@ -313,7 +321,7 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     if (c) c.body = req.body;
   });
   const harbor = () => (stateRef.harbor.state === 'present' ? [J.harborItem(stateRef.harbor.generation, opts.harborFile?.path, opts.harborFile?.size)] : []);
-  const all = () => [J.meridian, ...(opts.no4kItem ? [] : [J.meridian4k]), J.lowtide, ...(J.episodes), ...(stateRef.ashfallInLibrary ? [J.ashfallItem] : []), ...harbor(), ...J.channels];
+  const all = () => [J.meridian, ...(opts.no4kItem ? [] : [J.meridian4k]), J.lowtide, ...(J.episodes), ...(stateRef.ashfallInLibrary ? [J.ashfallItem] : []), ...harbor(), ...J.channels, ...(opts.extraJellyfinItems ?? [])];
   const stateRef = state;
   /** an item with the requesting user's stored user data on top */
   const withUd = (it: import('@jellyfin/sdk/lib/generated-client/models/index.js').BaseItemDto, userId?: string | null) => {
@@ -359,6 +367,18 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     if (q.get('hasTmdbId') === 'true') items = items.filter((i) => i.ProviderIds?.Tmdb);
     const term = q.get('searchTerm');
     if (term) items = items.filter((i) => i.Name?.toLowerCase().includes(term.toLowerCase()));
+    if (opts.jellyfinPaging) {
+      const gen = q.getAll('genres').flatMap((x) => x.split('|'));
+      if (gen.length) items = items.filter((i) => gen.some((g) => (i.Genres ?? []).includes(g)));
+      const kinds = q.getAll('includeItemTypes').flatMap((x) => x.split(','));
+      if (kinds.length) items = items.filter((i) => kinds.includes(i.Type ?? ''));
+      const sort = q.get('sortBy') ?? '';
+      if (sort.startsWith('DateCreated')) items = [...items].sort((a, b) => String(b.DateCreated ?? '').localeCompare(String(a.DateCreated ?? '')));
+      else items = [...items].sort((a, b) => String(a.SortName ?? a.Name ?? '').localeCompare(String(b.SortName ?? b.Name ?? '')));
+      const start = Number(q.get('startIndex') ?? 0);
+      const limit = q.get('limit') ? Number(q.get('limit')) : items.length;
+      return { Items: items.slice(start, start + limit), TotalRecordCount: items.length, StartIndex: start };
+    }
     return { Items: items, TotalRecordCount: items.length, StartIndex: Number(q.get('startIndex') ?? 0) };
   });
   // round 11: an item's local trailers (the item's own file stands in for its trailer)
@@ -651,15 +671,19 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
   });
   // merged-catalog queries (watchProviders) and paged / genre Browse queries get the deterministic 5-page pool
   const pooled = (q: Record<string, string>) => !!(q.watchProviders || q.genre || q.page);
-  se.get<{ Querystring: Record<string, string> }>('/api/v1/discover/movies', async (req) => (pooled(req.query) ? fakeDiscover('movie', req.query) : f('discover-movies')));
-  se.get<{ Querystring: Record<string, string> }>('/api/v1/discover/tv', async (req) => (pooled(req.query) ? fakeDiscover('tv', req.query) : f('discover-tv')));
+  se.get<{ Querystring: Record<string, string> }>('/api/v1/discover/movies', async (req) => (opts.seerrDiscover && req.query.keywords ? opts.seerrDiscover('movie', req.query) : pooled(req.query) ? fakeDiscover('movie', req.query) : f('discover-movies')));
+  se.get<{ Querystring: Record<string, string> }>('/api/v1/discover/tv', async (req) => (opts.seerrDiscover && req.query.keywords ? opts.seerrDiscover('tv', req.query) : pooled(req.query) ? fakeDiscover('tv', req.query) : f('discover-tv')));
   se.get('/api/v1/watchproviders/movies', async () => FAKE_PROVIDERS);
   se.get('/api/v1/watchproviders/tv', async () => FAKE_PROVIDERS.filter((p) => p.id !== 77));
   // Netflix's Tudum TSVs (another host in reality; any URL works since the BFF takes them from config)
   se.get('/tudum/top10/data/all-weeks-countries.tsv', async (_req, reply) => (state.netflixDown ? reply.code(503).send('down') : reply.type('text/tab-separated-values').send(readFileSync(new URL('all-weeks-countries.tsv', NF_DIR)))));
   se.get('/tudum/top10/data/all-weeks-global.tsv', async (_req, reply) => (state.netflixDown ? reply.code(503).send('down') : reply.type('text/tab-separated-values').send(readFileSync(new URL('all-weeks-global.tsv', NF_DIR)))));
   se.get('/api/v1/discover/movies/upcoming', async () => f('upcoming'));
-  se.get<{ Querystring: { query: string } }>('/api/v1/search', async (req) => fakeChartSearch(req.query.query) ?? (/hana/i.test(req.query.query) ? f('search-person') : f('search')));
+  se.get<{ Querystring: { query: string; page?: string } }>('/api/v1/search', async (req) => (opts.seerrSearch ? opts.seerrSearch(req.query.query, Number(req.query.page ?? 1)) : fakeChartSearch(req.query.query) ?? (/hana/i.test(req.query.query) ? f('search-person') : f('search'))));
+  se.get<{ Querystring: { query: string } }>('/api/v1/search/keyword', async (req) => {
+    const id = opts.seerrKeywords?.[req.query.query.toLowerCase()];
+    return { page: 1, totalPages: 1, totalResults: id ? 1 : 0, results: id ? [{ id, name: req.query.query.toLowerCase() }] : [] };
+  });
   if (opts.seerrOverrides) se.addHook('preHandler', async (req, reply) => {
     const o = opts.seerrOverrides![req.url.split('?')[0]];
     if (o !== undefined && req.method === 'GET') return reply.send(typeof o === 'function' ? (o as () => unknown)() : o);

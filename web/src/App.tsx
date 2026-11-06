@@ -54,6 +54,7 @@ const loadPlayer = () => {
   return import('./player/Player');
 };
 const loadSearch = () => import('./pages/Search');
+const loadTheme = () => import('./pages/Theme');
 const loadSettings = () => import('./pages/Settings');
 const loadExtras = () => import('./pages/extras');
 const loadTitle = () => import('./pages/Title');
@@ -62,6 +63,7 @@ const loadPerson = () => import('./pages/Person');
 const loadMisc = () => import('./pages/misc');
 const PlayerPage = route(loadPlayer, 'default');
 const SearchPage = route(loadSearch, 'default');
+const ThemePage = route(loadTheme, 'default');
 const SettingsPage = route(loadSettings, 'default');
 const MultiviewPage = route(loadExtras, 'MultiviewPage');
 const RemotePage = route(loadExtras, 'RemotePage');
@@ -95,6 +97,7 @@ const LivePage = route(loadLive, 'LivePage');
 
 // focus / hover dwell on a sidebar item or tab (data/pages.ts prefetchPage) also warms the route's chunk
 registerChunk('/search', SearchPage.preload);
+registerChunk('/theme', ThemePage.preload);
 registerChunk('/settings', SettingsPage.preload);
 registerChunk('/live', LivePage.preload);
 registerChunk('/mylist', MyListPage.preload);
@@ -239,6 +242,7 @@ function Shell() {
             <Route path="/mylist" element={<MyListPage />} />
             <Route path="/downloads" element={<DownloadsPage />} />
             <Route path="/search" element={<SearchPage />} />
+            <Route path="/theme/:id" element={<ThemePage />} />
             <Route path="/voice" element={<VoiceRoute />} />
             <Route path="/browse" element={<BrowsePage />} />
             <Route path="/genre/:id" element={<GenrePage />} />

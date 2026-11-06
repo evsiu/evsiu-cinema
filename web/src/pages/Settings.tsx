@@ -6,7 +6,7 @@ import { ATTRIBUTION } from '../../../shared/catalog/services';
 import type { MockSource } from '../data/mock/MockSource';
 import { useNavigate } from 'react-router-dom';
 import { LINE_PROFILES, type LineProfile } from '../../../shared/quality/smartstart';
-import type { CinemaSource, Settings } from '../../../shared/types';
+import type { CatalogCoverage, CinemaSource, Settings } from '../../../shared/types';
 import { formatClock } from '../../../shared/resume';
 import { describeAge } from '../../../shared/resume-guard';
 import { lastReport, pending } from '../data/progress-queue';
@@ -372,6 +372,7 @@ export default function SettingsPage() {
       <section className="settings-section about-credits" id="about" data-testid="licenses">
         <h2 className="row-title">About &amp; licenses</h2>
         <BuildAbout />
+        {profile?.isAdmin && <CoverageAbout source={source} />}
         <p className="small muted" data-testid="avatar-credits">
           Posters, logos, previews and profile pictures come from TMDB. This product uses the TMDB API but is not endorsed or certified by{' '}
           <a href="https://www.themoviedb.org" target="_blank" rel="noreferrer">
@@ -493,6 +494,56 @@ const fmtBuildTime = (iso: string) => {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 };
+/** Settings > About (admin only): what the library holds vs what search and the rails can reach, so a missing title can be told apart from a capped rail */
+function CoverageAbout({ source }: { source: CinemaSource }) {
+  const [c, setC] = useState<CatalogCoverage | null | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const load = () => {
+    setBusy(true);
+    source.getCoverage().then(setC, () => setC(null)).finally(() => setBusy(false));
+  };
+  const n = (x: number) => x.toLocaleString('en-US');
+  return (
+    <div className="build-about coverage-about" data-testid="catalog-coverage">
+      <h3 className="row-title">Catalog coverage</h3>
+      {c === undefined && (
+        <Focusable className="btn btn-pill" focusKey="ABOUT-coverage" onEnter={load} testId="coverage-load">{busy ? 'Reading…' : 'Check catalog coverage'}</Focusable>
+      )}
+      {c === null && <p className="muted" data-testid="coverage-error">Couldn’t read the coverage just now.</p>}
+      {c && (
+        <>
+          <dl className="build-grid">
+            <dt>Jellyfin reports</dt>
+            <dd data-testid="coverage-jellyfin">{n(c.library.jellyfinReports.movies)} movies · {n(c.library.jellyfinReports.series)} shows</dd>
+            <dt>Searchable</dt>
+            <dd data-testid="coverage-searchable">{n(c.library.searchable.movies)} movies · {n(c.library.searchable.series)} shows</dd>
+            {c.library.dropped.map((d) => (
+              <Fragment key={d.reason}>
+                <dt>Left out: {d.reason}</dt>
+                <dd>{n(d.count)}{d.examples.length ? ` · ${d.examples.slice(0, 3).join(', ')}` : ''}</dd>
+              </Fragment>
+            ))}
+            <dt>With overview / tags</dt>
+            <dd>{n(c.library.fieldCoverage.overview)} / {n(c.library.fieldCoverage.tags)}</dd>
+            <dt>Themes</dt>
+            <dd>{c.themes.total} · in season: {c.themes.inSeason.join(', ') || 'none'}</dd>
+          </dl>
+          {c.rails.length > 0 && (
+            <ul className="coverage-rails" data-testid="coverage-rails">
+              {c.rails.map((r) => (
+                <li key={`${r.page}:${r.id}`} className={r.capped ? 'bad' : 'ok'}>
+                  <b>{r.page} · {r.title}</b> <span>{r.returned} of {r.eligible}{r.capped ? ' (capped, no See all)' : r.seeAll ? ' (See all)' : ''}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {c.notes.map((t) => <p key={t} className="small muted">{t}</p>)}
+        </>
+      )}
+    </div>
+  );
+}
+
 /** Settings > About: exactly which build this device runs (commit, version, time) and which one the server has */
 function BuildAbout() {
   const [server, setServer] = useState<BuildReport | null | undefined>(undefined);

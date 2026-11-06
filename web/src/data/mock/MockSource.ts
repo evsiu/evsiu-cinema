@@ -23,7 +23,7 @@ import { parseQuery } from '../../../../shared/search/parse';
 import { rankAndGroup } from '../../../../shared/search/rank';
 import {
   DEFAULT_SETTINGS, type AppNotification, type Availability, type BrowseFilters, type CinemaSource, type Episode, type Genre,
-  type BrowseResult, type HomeData, type LiveChannel, type PlaybackSession, type Person, type PersonCollaborator, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults,
+  type BrowseResult, type CatalogCoverage, type SearchPage, type SearchQuery, type ThemeList, type HomeData, type LiveChannel, type PlaybackSession, type Person, type PersonCollaborator, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults,
   type ServicePage, type Settings, type SportsEvent, type Season, type TitleDetail, type TitleKind, type TitleSummary, type Lane, type QualityLane, type RemoteCommand, type RemoteDevice, type WatchTogether, type WarmInfo,
   type AdminProfile, type AuditEntry, type CreatedInvite, type Invite, type InvitePublic, type LedgerExportFile, type NewProfileInput, type ProfileLimits, type ProfilePatch, type ProtectedTitleView,
   type ClearMediaView, type JanitorRunView, type JanitorStatus, type ManageDeleteView, type ManageView,
@@ -159,6 +159,9 @@ function hashSeed(s: string): number {
 }
 
 const SYNTH_HASHES = ['LEHV6nWB2yk8pyo0adR*.7kCMdnj', 'L6PZfSi_.AyE_3t7t7R**0o#DgR4', 'LKN]Rv%2Tw=w]~RBVZRi};RPxuwH', 'L9AS}j^-0000~qIU4n%M00xu~qoe'].map((h) => h);
+
+/** the query string the page was loaded with: `?synthSearch=N` and `?seasonDate=YYYY-MM-DD` (e2e) survive in-app navigation */
+const LOAD_QS = typeof location === 'undefined' ? '' : location.search;
 
 export class MockSource implements CinemaSource {
   readonly mode = 'mock' as const;
@@ -449,11 +452,13 @@ export class MockSource implements CinemaSource {
     const hiddenUp = new Set(this.st.hiddenUp ?? []);
     const upRow = withRemovable(upNextRow({ inProgress: entries, nextEpisodes: next, readyRequests: recentReady, myList, limit: 16 }));
     const upShown = upRow ? { ...upRow, items: upRow.items.filter((i) => !hiddenUp.has(i.title.id)) } : null;
+    const seasonal = (await this.sm()).seasonalRows();
     const rows: (Row | null)[] = [
       upShown && upShown.items.length ? upShown : null,
       this.recentPlayedRow(),
       ...disc.rows,
       nas.length >= 4 ? { id: 'nas', title: 'On Your NAS', layout: 'poster', items: nas.map((title) => ({ title })), seeAll: '/browse?where=nas', note: `Plays instantly · ${LIBRARY_NOTE}` } : null,
+      ...seasonal,
       becauseYouWatchedRow(lastWatched, library),
       myListRow(myList),
       preparingRow(this.summaries()),
@@ -667,6 +672,37 @@ export class MockSource implements CinemaSource {
       }
     }
     return res;
+  }
+
+  private searchMockP: Promise<import('./searchMock').SearchMock> | null = null;
+  /** the shared search engine over the demo catalog (lazy: it and the taxonomy are not in the first chunk) */
+  private sm(): Promise<import('./searchMock').SearchMock> {
+    this.searchMockP ??= import('./searchMock').then((m) => {
+      const qs = new URLSearchParams(LOAD_QS);
+      const season = qs.get('seasonDate');
+      return new m.SearchMock({
+        titles: () => this.summaries(), people: () => this.people, kids: () => !!this.profile?.isKids, synth: Math.min(600, Number(qs.get('synthSearch')) || 0),
+        now: () => (season && !Number.isNaN(Date.parse(season)) ? new Date(season) : new Date()),
+      });
+    });
+    return this.searchMockP;
+  }
+  async searchPage(q: SearchQuery, signal?: AbortSignal): Promise<SearchPage> {
+    await this.lat(60, 140);
+    signal?.throwIfAborted();
+    return (await this.sm()).search(q);
+  }
+  async getThemes(): Promise<ThemeList> {
+    await this.lat(20, 60);
+    return (await this.sm()).themes();
+  }
+  async getTheme(q: SearchQuery, signal?: AbortSignal): Promise<SearchPage> {
+    return this.searchPage(q, signal);
+  }
+  async getCoverage(): Promise<CatalogCoverage> {
+    await this.lat(40, 100);
+    if (!this.profile?.isAdmin) throw new CodedError('Admin only', undefined, 403);
+    return (await this.sm()).coverage();
   }
 
   async getScoreboard(league: string, date?: string): Promise<Scoreboard> {

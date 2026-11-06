@@ -11,7 +11,7 @@ import { Readable } from 'node:stream';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { API, SESSION_HEADER, type ConfigResponse, type LoginRequest, type MyListRequest, type FaultBody, type ReportBody, type RequestBody } from '../../shared/api';
-import type { BrowseFilters, Rating, TitleKind } from '../../shared/types';
+import type { BrowseFilters, Rating, SearchQuery, TitleKind } from '../../shared/types';
 import { HttpError, LiveCatalog, type PlayOptions, type Session } from './catalog';
 import { LoginGuard, Signer, TokenStore, loadSecret, signImageUrls, viaTunnel } from './security';
 import type { Config } from './config';
@@ -553,6 +553,22 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.get<{ Params: { id: string } }>('/api/person/:id', async (req) => catalog.person(session(req), req.params.id));
   app.get<{ Params: { id: string } }>('/api/person/:id/collaborators', async (req) => catalog.personCollaborators(session(req), req.params.id));
   app.get<{ Querystring: { q?: string } }>(API.search, async (req) => catalog.search(session(req), (req.query.q ?? '').slice(0, 200)));
+  // search v2: every match, a page at a time (library first, then what can be got), themes and holidays; GET /api/themes lists the taxonomy
+  const searchQuery = (qs: Record<string, string | undefined>, theme?: string): SearchQuery => {
+    const num = (v: string | undefined, lo: number, hi: number) => (v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Math.max(lo, Math.min(hi, Math.floor(Number(v)))) : undefined);
+    const pick = <T extends string>(v: string | undefined, ok: readonly T[]): T | undefined => (ok as readonly string[]).includes(v ?? '') ? (v as T) : undefined;
+    return {
+      q: (qs.q ?? '').slice(0, 200), theme,
+      kind: pick(qs.kind, ['all', 'movie', 'show'] as const), where: pick(qs.where, ['all', 'nas', 'ondemand'] as const), genre: qs.genre ? qs.genre.slice(0, 40) : undefined,
+      decade: num(qs.decade, 1900, 2030), minScore: num(qs.minScore, 0, 10), sort: pick(qs.sort, ['relevance', 'popular', 'newest', 'score', 'az', 'added'] as const),
+      page: num(qs.page, 1, 500), pageSize: num(qs.pageSize, 10, 120),
+    };
+  };
+  app.get<{ Querystring: Record<string, string> }>(API.searchPage, async (req) => catalog.searchPage(session(req), searchQuery(req.query)));
+  app.get(API.themes, async (req) => catalog.themeList(session(req)));
+  app.get<{ Params: { id: string }; Querystring: Record<string, string> }>('/api/themes/:id', async (req) => catalog.searchPage(session(req), searchQuery(req.query, req.params.id)));
+  // admin: per-rail coverage (returned / eligible / dropped and why) and the library counts vs what Jellyfin reports
+  app.get(API.coverage, async (req) => catalog.coverage(session(req)));
   app.get(API.sports, async (req) => {
     const s = session(req);
     const ev = await catalog.sports(s);

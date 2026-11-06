@@ -712,6 +712,85 @@ export interface SearchResults {
   genres: Genre[];
   /** brands, services and collections whose name matches ("ghibli" → the Studio Ghibli page) */
   places?: SearchPlace[];
+  /** every match there is (the lists above carry at most one answer's worth; the paged search has the rest) */
+  totals?: { movies: number; shows: number; library: number; available: number };
+}
+
+/** a theme / holiday / mood chip (shared/search/themes.json) */
+export interface ThemeChip {
+  id: string;
+  label: string;
+  group: 'holidays' | 'moods' | 'occasions' | 'plots' | 'real' | 'styles';
+  blurb?: string;
+  /** inside its seasonal window right now */
+  inSeason?: boolean;
+}
+
+export interface SearchQuery {
+  q: string;
+  /** a theme landing page: the theme's id instead of (or beside) a query */
+  theme?: string;
+  kind?: TitleKind | 'all';
+  where?: 'all' | 'nas' | 'ondemand';
+  /** genre id (shared/genres.ts) */
+  genre?: string;
+  decade?: number;
+  minScore?: number;
+  sort?: 'relevance' | 'popular' | 'newest' | 'score' | 'az' | 'added';
+  page?: number;
+  pageSize?: number;
+}
+
+/**
+ * One page of search results, nothing silently cut: `total` is every match (library + obtainable), `counts` the facet numbers for the chips,
+ * `items` the page (in-library titles first, then the ones that can be got). Page 1 also carries people, categories, themes and suggestions.
+ */
+export interface SearchPage {
+  query: string;
+  theme?: ThemeChip;
+  total: number;
+  page: number;
+  pageSize: number;
+  hasMore: boolean;
+  counts: { all: number; movies: number; shows: number; library: number; available: number };
+  items: TitleSummary[];
+  /** item id → the fields that matched ("title", "overview", "tags", "keywords", "cast" ...) */
+  why?: Record<string, string[]>;
+  top?: SearchHit;
+  people?: Person[];
+  genres?: Genre[];
+  places?: SearchPlace[];
+  /** themes the query matched (shown as chips above the results) */
+  themes?: ThemeChip[];
+  /** related themes to try next (also offered when little was found) */
+  related?: ThemeChip[];
+  didYouMean?: string;
+  corrected?: string;
+  interpretation?: string;
+  sources: { library: number; obtainable: number; /** every obtainable match was read (false: more exist upstream, "Load more" fetches them) */ complete: boolean };
+}
+
+export interface ThemeList {
+  groups: { id: ThemeChip['group']; title: string; themes: ThemeChip[] }[];
+  /** in season today (Home highlights these), most specific first */
+  inSeason: ThemeChip[];
+}
+
+/** GET /api/diag/catalog-coverage (admin): what each rail returned, what was eligible and why items were dropped */
+export interface CatalogCoverage {
+  at: string;
+  library: {
+    jellyfinReports: { movies: number; series: number; total: number };
+    searchable: { movies: number; series: number; total: number };
+    dropped: { reason: string; count: number; examples: string[] }[];
+    indexedAt: string | null;
+    indexMs: number | null;
+    /** items per field the search can match (so a library with no overviews / tags is visible) */
+    fieldCoverage: { overview: number; tags: number; genres: number; people: number; studios: number; tagline: number; originalTitle: number; tmdbId: number };
+  };
+  rails: { page: string; id: string; title: string; returned: number; eligible: number; dropped: { reason: string; count: number }[]; seeAll: string | null; capped: boolean; sample: string[] }[];
+  themes: { total: number; inSeason: string[]; keywordsResolved: number; keywordsUnresolved: string[] };
+  notes: string[];
 }
 
 export interface SearchPlace {
@@ -1147,6 +1226,14 @@ export interface CinemaSource {
   /** who they work with most among the titles on the NAS (lazy: the page asks after it has painted) */
   getPersonCollaborators(id: string): Promise<PersonCollaborator[]>;
   search(query: string): Promise<SearchResults>;
+  /** paged search over the library AND what can be got: every match with a total, library first (see SearchPage) */
+  searchPage(q: SearchQuery, signal?: AbortSignal): Promise<SearchPage>;
+  /** the theme / holiday / mood taxonomy for the Search shelves and Home */
+  getThemes(): Promise<ThemeList>;
+  /** a theme landing page: everything in the library plus obtainable titles, filterable and pageable */
+  getTheme(q: SearchQuery, signal?: AbortSignal): Promise<SearchPage>;
+  /** admin only: the catalog coverage readout (Settings > About) */
+  getCoverage(): Promise<CatalogCoverage>;
   getSports(): Promise<SportsEvent[]>;
   /** Sports hub (round 21): a league's games / race / card on a day (YYYY-MM-DD, default today), its table, its headlines */
   getScoreboard(league: string, date?: string): Promise<Scoreboard>;
