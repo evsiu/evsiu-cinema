@@ -10,6 +10,7 @@ import { useApp } from '../app/context';
 import { friendlyError } from '../app/errors';
 
 export { friendlyError };
+import { setToastAction, toastActionKey } from '../nav/toastKey';
 import { Focusable, FocusSection, getCurrentFocusKey, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
 
 export { Art } from './art';
@@ -213,14 +214,30 @@ export function Modal({ open, onClose, children, title, className = '', focusKey
   );
 }
 
+/** a toast's action is a button a pointer can press; a remote has no pointer, so Menu runs the newest toast that has one (the toast says so on a TV).
+ * It never takes the D-pad focus: a toast that grabbed focus would pull it off the page. */
 export function Toasts({ toasts }: { toasts: { id: number; text: string; kind?: string; action?: { label: string; run: () => void } }[] }) {
+  const withAction = [...toasts].reverse().find((t) => t.action);
+  const run = withAction?.action?.run;
+  useEffect(() => {
+    if (!run) return;
+    setToastAction(run);
+    const onKey = (e: KeyboardEvent) => {
+      if (!toastActionKey(e) || e.repeat || e.defaultPrevented) return;
+      e.preventDefault();
+      run();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => (setToastAction(null), window.removeEventListener('keydown', onKey));
+  }, [run]);
+  const tv = typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv');
   return (
     <div className="toasts" aria-live="polite">
       {toasts.map((t) => (
         <div key={t.id} className={`toast glass glass-dark ${t.kind ?? ''}`}>
           {t.kind && <span className={`avail-mark mark-${t.kind}`} aria-hidden="true" />}
           {t.text}
-          {t.action && <button type="button" className="toast-act" onClick={t.action.run} data-testid="toast-action">{t.action.label}</button>}
+          {t.action && <button type="button" tabIndex={-1} className="toast-act" onClick={t.action.run} data-testid="toast-action">{t.action.label}{tv ? ' (Menu)' : ''}</button>}
         </div>
       ))}
     </div>

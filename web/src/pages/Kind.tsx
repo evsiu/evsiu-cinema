@@ -56,10 +56,10 @@ export function KindPage({ kind }: { kind: TitleKind }) {
   return (
     <CatalogView data={shown ?? data} kicker={label} heroKey={`HERO-${kind}`} testId={`page-${kind}`} enter={!skel} tail={q ? undefined : <CollectionLanes page={kind} pageRows={data.rows} />}>
       <FocusSection focusKey={`KIND-${kind}-actions`} className="kind-actions sg-seg glass-seg" row>
-        <Focusable className="seg" onEnter={() => nav(`/browse?kind=${kind}`)} testId="browse-all" label={`Browse all ${label.toLowerCase()}`}>
+        <Focusable className="seg" focusKey={`KIND-${kind}-browse`} onEnter={() => nav(`/browse?kind=${kind}`)} testId="browse-all" label={`Browse all ${label.toLowerCase()}`}>
           <Icon name="grid" size={18} /> <span className="seg-label">Browse all {label.toLowerCase()}</span>
         </Focusable>
-        <Focusable className="seg" onEnter={() => nav(`/browse?kind=${kind}&pick=language`)} testId={`kind-${kind}-language`} label="Filter by language">
+        <Focusable className="seg" focusKey={`KIND-${kind}-lang`} onEnter={() => nav(`/browse?kind=${kind}&pick=language`)} testId={`kind-${kind}-language`} label="Filter by language">
           <Icon name="filter" size={18} /> <span className="seg-label">Language</span>
         </Focusable>
         <PageFind value={find} onChange={setFind} placeholder={kind === 'movie' ? 'Search movies' : 'Search TV shows'} focusKey={`KIND-${kind}-find`} testId={`kind-${kind}-find`} scope={noMatches ? (kind === 'movie' ? 'movie' : 'show') : undefined} />

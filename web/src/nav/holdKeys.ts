@@ -9,6 +9,7 @@
 import { createHold, HOLD_DEFAULT_MS, HOLD_SPEEDS, type Hold } from './hold';
 import { closeLayer, layerOpen, onLayerClosed, openFor, shakeTile } from '../components/subtileStore';
 import { load, save } from '../data/store';
+import { toastActionPending } from './toastKey';
 
 const ARROW_GUARD_MS = 250;
 const MOVE_SLOP = 10;
@@ -101,6 +102,8 @@ export function initHold(): void {
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey || layerOpen() || inField(e.target)) return;
+      // a toast with an action (Update available → Reload) owns Menu while it is up: the key runs it (components/ui.tsx Toasts)
+      if (isMenuKey(e) && toastActionPending() && e.key !== 'i') return;
       const menu = isMenuKey(e);
       const pp = isPlayPause(e);
       if (!menu && !pp && !sel) return;

@@ -150,6 +150,8 @@ function Shell() {
     const onKey = (e: KeyboardEvent) => {
       if (!isBackKey(e)) return;
       e.preventDefault();
+      // a held Back (key repeat) is one Back: it must not walk the whole history
+      if (e.repeat) return;
       if (runBackStack()) return;
       if (sidebar.isOpen()) return sidebar.close();
       if (loc.pathname === '/profiles') return;
@@ -159,7 +161,12 @@ function Shell() {
         return;
       }
       // top-level pages: Back opens the sidebar (tvOS TV app); deeper pages go back
-      const top = TOP_LEVEL.includes(loc.pathname) || loc.pathname.startsWith('/service/') || loc.pathname.startsWith('/brand/');
+      // a service / brand page is a top-level destination only when it was opened from the shelf of tiles on Home / a tab; reached from a title or a
+      // search it is a page like any other and Back returns to where it came from (it used to jump to Home from there)
+      const inApp = (window.history.state as { idx?: number } | null)?.idx;
+      const brandPage = loc.pathname.startsWith('/service/') || loc.pathname.startsWith('/brand/');
+      if (brandPage && typeof inApp === 'number' && inApp > 0) return nav(-1);
+      const top = TOP_LEVEL.includes(loc.pathname) || brandPage;
       const phone = typeof matchMedia !== 'undefined' && matchMedia('(max-width: 760px)').matches;
       if (top) {
         // TV: the top bar is the navigation; Back on a top-level page returns to Home (Home itself lets the app handle Back)
