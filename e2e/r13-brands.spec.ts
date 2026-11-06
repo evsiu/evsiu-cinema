@@ -37,6 +37,21 @@ test('the shelf: the season is the first card, then every house, in order', asyn
   await expect(page.getByTestId('brand-tile-season')).toContainText('Fall');
   await expect(page.getByTestId('brand-tile-season-halloween')).toContainText('Halloween');
   await expect(page.getByTestId('season-line').first()).toHaveText('This season');
+  // the label sits straight on the art: no glass plate, a scrim strength set for the picture, white lettering
+  const st = page.getByTestId('brand-tile-season');
+  expect(await st.locator('.bt-plate').count()).toBe(0);
+  const lab = await st.evaluate((el) => {
+    const t = el.querySelector('.bt-title') as HTMLElement;
+    const x = el.querySelector('.bt-text') as HTMLElement;
+    const a = el.getBoundingClientRect();
+    const b = x.getBoundingClientRect();
+    return { color: getComputedStyle(t).color, bf: getComputedStyle(x).backdropFilter, a: parseFloat(getComputedStyle(el).getPropertyValue('--st-a')), inside: b.left >= a.left - 1 && b.right <= a.right + 1 && b.top >= a.top - 1 && b.bottom <= a.bottom + 1 };
+  });
+  expect(lab.color).toBe('rgb(255, 255, 255)');
+  expect(['none', undefined, '']).toContain(lab.bf);
+  expect(lab.a).toBeGreaterThanOrEqual(0.3);
+  expect(lab.a).toBeLessThanOrEqual(0.9);
+  expect(lab.inside).toBe(true);
   // under the hero, above the first row
   const order = await page.locator('[data-testid="season-shelf"], [data-testid="brand-shelf"], [data-row-id]').evaluateAll((els) => els.map((e) => e.getAttribute('data-row-id') ?? (e.getAttribute('data-testid') === 'season-shelf' ? 'SEASONS' : 'SHELF')));
   expect(order.slice(0, 2)).toEqual(['SEASONS', 'SHELF']);

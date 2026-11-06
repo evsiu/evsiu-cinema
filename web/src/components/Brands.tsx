@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { imgUrl } from './imgUrl';
 import { useNavigate } from 'react-router-dom';
+import { readSceneTone, toneVars } from './seasonTone';
 import { brandById, seasonTiles, shelfBrands, type BrandDef, type SeasonTile } from '../../../shared/catalog/brands';
 import type { BrandArt, ImageRef } from '../../../shared/types';
 import { useApp } from '../app/context';
@@ -126,6 +127,13 @@ function SeasonTileView({ tile, focusKey }: { tile: SeasonTile; focusKey: string
   const nav = useNavigate();
   const decor = useSeasonalOn();
   const hold = useSubtiles('season', { key: tile.key, label: tile.label }, tile.label);
+  /** the picture is read once (per theme) and the label's scrim set to what THIS art needs; until then the scrim is the one that is safe on anything */
+  const readTone = (svg: SVGSVGElement) => {
+    void readSceneTone(svg, tile.theme).then((t) => {
+      const host = svg.closest('.brand-tile') as HTMLElement | null;
+      if (t && host) for (const [k, v] of Object.entries(toneVars(t))) host.style.setProperty(k, v);
+    });
+  };
   return (
     <Focusable
       as="div"
@@ -136,14 +144,11 @@ function SeasonTileView({ tile, focusKey }: { tile: SeasonTile; focusKey: string
       label={`${tile.label} — ${tile.line}`}
       testId={tile.key === 'season' ? 'brand-tile-season' : `brand-tile-${tile.key}`}
     >
-      <SeasonScene theme={tile.theme} className="bt-photo" />
-      <span className="bt-shade" aria-hidden="true" />
-      <span className="bt-plate">
-        {decor && <SeasonOrnament theme={tile.theme} size={26} className="bt-orn" />}
-        <span className="bt-text">
-          <span className="bt-title">{tile.label}</span>
-          <span className="bt-sub" data-testid="season-line">{tile.line}</span>
-        </span>
+      <SeasonScene theme={tile.theme} className="bt-photo" onReady={readTone} />
+      {decor && <SeasonOrnament theme={tile.theme} size={22} className="bt-orn" />}
+      <span className="bt-text">
+        <span className="bt-title">{tile.label}</span>
+        <span className="bt-sub" data-testid="season-line">{tile.line}</span>
       </span>
     </Focusable>
   );

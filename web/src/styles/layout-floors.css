@@ -69,7 +69,7 @@ html:not(.layout-tv) .fx-logo.poster-type > span { font-size: 14px !important; }
 .phone-search { align-items: center; justify-content: center; }
 
 /* ---- the seasonal tile's sub line wraps inside its plate instead of running 2 px past it ---- */
-.bt-sub { white-space: normal; overflow-wrap: anywhere; }
+.bt-sub { white-space: normal; overflow-wrap: anywhere; } /* two lines at most (brands.css clamps it), centred on the art */
 
 /* ---- My list / Browse: the soft poster shadow bleeds 4% past the card; on a phone it widened the page by 3 px ---- */
 @media (max-width: 760px) {
@@ -208,7 +208,7 @@ html.layout-tv .gp-title,
 html.layout-tv .gd-ov,
 html.layout-tv .gd-title,
 html.layout-tv .gd-sub { font-size: max(var(--tv-lab), 1em) !important; }
-html.layout-tv .bt-title { -webkit-line-clamp: 3; }
+html.layout-tv .bt-title { -webkit-line-clamp: 2; }
 
 /* ---- Live guide (approved punch list): the programme details are a strip under the guide, not an overlay on its last row; the NOW pill sits on the edge under the time ruler, not over the slot labels; channel names ellipsize before the star ---- */
 .guide2-detail,
