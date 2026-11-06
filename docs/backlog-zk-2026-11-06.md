@@ -146,3 +146,10 @@ Tests in `b14-cancel.test.ts`: off by default (no episode call, one Seerr post),
 * The real DreamWorks Latin feed: the segment-404 path is tested with a fake origin.
 * `PRIORITISE_FIRST_EPISODE` against a live Sonarr+Seerr (a series Seerr adds right after Sonarr already has it; the single-episode path adds a series with monitor "none", then Seerr sets monitoring).
 * Seerr's `mediaInfo.requests[].seasons` shape for the withdrawal rule comes from the Seerr API as I know it and the fixture; not seen live.
+
+## Tests run (6 Nov, on the shared machine at load 13 to 50)
+
+* `npm run typecheck` clean; `npm run lint:compat` clean.
+* `npx vitest run`: **280 files, 3847 passed, 5 skipped, 0 failed** (includes `tests/unit/b9-budget.test.ts`, the initial-JS budget).
+* New: `tests/unit/zk-backlog.test.ts` (24), `tests/contract/zk-arr-faults.test.ts` (7, fault-injecting fake Radarr + fake AltMount through the real BFF), extended `tests/contract/b14-cancel.test.ts` (+6: both switches) and `tests/contract/b16-dead-channels.test.ts` (play 5xx twice, first segment 404 twice).
+* Playwright (ports 5483/5484, one spec at a time, servers restarted after the rebuild): `c8-recovery` 3/3 passed; `r33-autoplay` 5/6 passed, the failing one ("Preparing screen: no invented percentage...") **fails identically on the unchanged base build 4fa31ef** under this load (it expects to catch the first 'requested' state, and the machine is slow enough that it is already at 'found'); `b20-cancel` did **not** pass: Chromium crashed ("Target crashed") or timed out on mock-queue predicates in 4 attempts at load average 30 to 50 with about 1.5 GB RAM free. Those specs run in the browser-side mock and do not touch the code changed here beyond two lines of `PrepareView.tsx`, but I cannot claim they pass. Re-run on a quiet machine.
