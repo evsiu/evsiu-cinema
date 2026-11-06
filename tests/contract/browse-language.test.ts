@@ -54,7 +54,7 @@ describe('Browse: language filter', () => {
     n = fakes.calls.length;
     const any = await get('/api/browse?kind=movie&language=any');
     expect(discover(n, 'movies').every((c) => c.query.language === undefined)).toBe(true);
-    expect(new Set(any.items.map((t) => t.language))).toEqual(new Set(['en', 'ko']));
+    expect(new Set(any.items.map((t) => t.language))).toEqual(new Set(['en', 'ko', 'ja']));
     n = fakes.calls.length;
     const both = await get('/api/browse?language=ko&sort=newest');
     expect(discover(n, 'movies').length).toBe(3);
