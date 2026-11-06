@@ -30,7 +30,7 @@ body .sx2 .gm-wm { opacity: 0.05; }
 body .sx2 .gm-score { font-size: 8.6rem; text-shadow: 0 6px 30px rgba(0, 0, 0, 0.6); }
 html.layout-tv body .sx2 .gm-score { font-size: 9rem; }
 body .sx2 .gm-clockline.big, body .sx2 .gm-count { text-transform: uppercase; letter-spacing: 0.06em; }
-body .sx2 .gm-state { font-weight: 700 !important; letter-spacing: 0.08em; }
+body .sx2 .gm-state { font-weight: 500 !important; letter-spacing: 0.08em; }
 body .sx2 .gm-state.live { background: linear-gradient(180deg, #ff7377, #e0393e); color: #fff; }
 body .sx2 .gm-h, body .sx2 .gp-h, body .sx2 .gp-panel h3 { letter-spacing: 0.14em; text-transform: uppercase; color: var(--st-accent); }
 @media (max-width: 760px) {
@@ -48,14 +48,23 @@ body .sx2 .pp-num { opacity: 0.1; }
 
 /* ---------- Events: F1, golf, tennis, MMA, Olympics ---------- */
 body .sx2 .ev-pod-c, body .sx2 .ev-fo-side { background: none; }
-body .sx2 .ev-pod-name, body .sx2 .ev-fo-name { font-weight: 700 !important; }
+body .sx2 .ev-pod-name, body .sx2 .ev-fo-name { font-weight: 500 !important; }
 body .sx2 .f1p h1, body .sx2 .oly h1 { font-size: 5.4rem; line-height: 0.95; }
 body .sx2 .tbl th, body .sx2 table th { letter-spacing: 0.1em; text-transform: uppercase; color: var(--sx-mute, #a3afc0); }
 body .sx2 .bar, body .sx2 .b4-bar { border-radius: 6px; }
 
 /* review fixes: player name is Barlow 700 caps, team cutout stays clear of the next-game card and the bar */
-body .sx2 .pp-hero h1, body .sx2 .pp-who h1, body .sx2 .pp-hero h1 *, body .sx2 .pp-who h1 * { font-family: var(--font-display) !important; font-weight: 700 !important; text-transform: uppercase; }
+body .sx2 .pp-hero h1, body .sx2 .pp-who h1, body .sx2 .pp-hero h1 *, body .sx2 .pp-who h1 * { font-family: var(--font-display) !important; font-weight: 500 !important; text-transform: uppercase; }
 body .sx2 .tm-hero .tm-cut { right: 31rem; bottom: -1.2rem; height: 24rem; width: 17rem; }
 body .sx2.lm .lg-back { background: none !important; border: 0 !important; box-shadow: none !important; width: auto; }
 body .sx2 .lm-title h1 { white-space: normal; font-size: 4rem; }
 html.layout-tv body .sx2 .lm-title h1 { font-size: 4.4rem; }
+
+/* gate: digit-only band counts and live states hold the TV data floor; the stage kicker keeps its own tracking and never clips */
+html.layout-tv body .sx2 .b3-ct b, html.layout-tv body .sx2 .b3-st.live { font-size: max(1.4rem, var(--tv-dat)); }
+body .sx2 .s4-kick { letter-spacing: 0.06em; }
+html.layout-tv body .sx2 .s4-days .sg-day b { font-size: max(1.4rem, var(--tv-dat)); }
+body .sx2.lm .lg-back { min-height: 44px; }
+body .sx2 .gm-wm.l { left: 0; } body .sx2 .gm-wm.r { right: 0; }
+body .sx2 .lm-title { min-width: 0; padding-right: 1rem; box-sizing: border-box; }
+body .sx2 .lm-title h1 { overflow-wrap: anywhere; }

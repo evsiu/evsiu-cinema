@@ -16,7 +16,7 @@ export function Cut({ side, color, text, className = '' }: { side?: 'l' | 'r'; c
   const c = heroColors(color);
   return (
     <span className={`st-cut${side ? ` ${side}` : ''} ${className}`} style={{ ['--tc' as string]: c.a }} aria-hidden="true" data-testid="st-cut">
-      <i>{text}</i>
+      <i data-c={text} aria-hidden="true" />
     </span>
   );
 }
@@ -41,7 +41,7 @@ export function BoardInner({ g, league, hide, mine }: { g: SportGame; league: st
     <>
       <span className="st-bgp" aria-hidden="true">
         <i className="st-w1" /><i className="st-w2" />
-        <span className="st-wmk l">{sideCode(s0)}</span><span className="st-wmk r">{sideCode(s1)}</span>
+        <i className="st-wmk l" data-c={sideCode(s0)} aria-hidden="true" /><i className="st-wmk r" data-c={sideCode(s1)} aria-hidden="true" />
       </span>
       <Cut side="l" color={s0.color} text={sideCode(s0)} />
       <Cut side="r" color={s1.color} text={sideCode(s1)} />
