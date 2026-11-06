@@ -23,6 +23,7 @@ usable on Fire TV (D-pad, 10-foot sizes) and at phone width. No new APIs.
   programme (Summer / Winter toggle), plus the guide's Olympic coverage when any airs.
 - In season: "Day N of M" replaces the countdown, coverage is "Today's coverage".
 - If the calendar runs out the page says so instead of rendering empty.
+- Batch 17: two sections between the coverage and the programme. **Medal tables** of completed Games (chips switch Milano Cortina 2026, Paris 2024, Beijing 2022, Tokyo 2020 and the Paralympics; top 10 with "Show all"; hidden with hide-scores). **Los Angeles 2028 schedule**: a strip of July 10 to 30 with the gold-medal events per day, the selected day lists the sports competing (Pacific time). Both read `/api/sports/open` (Wikipedia, see `docs/sports-data.md`) and have an inline "unavailable" note; there is still no live results feed during a Games.
 
 ## Constraints kept
 No aspect-ratio, :has, :is/:where, container queries, dvh, Array.at; no color-mix or inset in new CSS; transform/opacity only.

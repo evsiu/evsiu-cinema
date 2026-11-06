@@ -2,7 +2,7 @@
 // an MMA fight card (main event as a red / blue corner head-to-head, then main card, prelims), a tennis tournament's matches.
 // Everything comes from the scoreboard game the league page already has (fields, bouts, sides); no figure is invented. With scores
 // hidden, results, positions of a started event and winners are not shown. Styles: styles/sports-v2.css (.ev-*).
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { Icon } from '../components/Icon';
@@ -12,6 +12,7 @@ import { ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { channelForBroadcast, leagueById, leagueTheme, type SportGame, type SportSide } from '../../../shared/sports';
 import type { LiveChannel } from '../../../shared/types';
+import type { MmaBoutState, MmaCard } from '../../../shared/sports-data';
 import { cardSegments } from '../../../shared/sports-ui';
 import { Badge, StateText, addDays, ymd } from './sportsHub';
 import '../styles/sports.css';
@@ -20,7 +21,15 @@ import '../styles/sports4.css';
 import '../styles/sports-v2.css';
 import '../styles/sports-fit.css';
 import '../styles/sports-b5.css';
+import '../styles/sports-b17.css';
 import LiveDock from '../components/LiveDock';
+
+/** "KO/TKO (Elbows) · R3 1:28" for a finished bout, from the core status; "" when the feed gave no method */
+const resultLine = (b: MmaBoutState | undefined): string => {
+  const r = b?.result;
+  if (!r) return '';
+  return `${r.method}${r.detail ? ` (${r.detail})` : ''}${r.round ? ` · R${r.round}${r.time ? ` ${r.time}` : ''}` : ''}`;
+};
 
 const when = (g: SportGame) => new Date(g.start).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
@@ -46,6 +55,18 @@ export function EventPage() {
   const board = useData(() => source.getScoreboard(lid, date), [lid, date], `sb:${lid}:${date}`);
   const guide = useData(() => source.getLiveGuide({ hours: 36, sports: true }).catch(() => [] as LiveChannel[]), [], 'live:guide:sports');
   const g = useMemo(() => board.data?.games.find((x) => x.id === id), [board.data, id]);
+  // UFC round state (batch 17): live round and clock, scheduled rounds, how a finished fight ended. Its own request, so an ESPN hiccup there only drops this overlay.
+  const isMma = league?.sport === 'mma';
+  const mmaReq = useData(() => (isMma ? source.sx('open', { league: lid, kind: 'mma-card', id, date }).catch(() => undefined) : Promise.resolve(undefined)), [lid, id, date, isMma], isMma ? `mma:${id}:${date}` : undefined);
+  const mmaAns = mmaReq.data as { available: boolean; data?: MmaCard } | undefined;
+  const cardState = mmaAns?.available ? mmaAns.data : undefined;
+  const live = g?.state === 'in' || (cardState?.live ?? 0) > 0;
+  useEffect(() => {
+    if (!isMma || !live) return undefined;
+    const tm = setInterval(() => mmaReq.reload(), 20_000);
+    return () => clearInterval(tm);
+  }, [isMma, live, mmaReq.reload]);
+  const boutById = useMemo(() => new Map((cardState?.bouts ?? []).map((b) => [b.id, b])), [cardState]);
   useInitialFocus(g ? 'EV-back' : null, [!!g]);
   if (!league) return <ErrorNote error={new Error('Unknown league')} retry={() => nav('/sports')} />;
   if (board.error && !board.data) return <ErrorNote error={board.error} retry={board.reload} />;
@@ -92,7 +113,7 @@ export function EventPage() {
               <span className="ev-vsmark">VS</span>
               <Corner s={main.sides[1]} red={false} hide={hide} done={main.state === 'post'} />
             </div>
-            <p className="ev-sub">{main.state === 'post' ? (hide ? 'Final' : main.detail) : main.state === 'in' ? 'Live now' : main.detail}</p>
+            <p className="ev-sub">{main.state === 'post' ? (hide ? 'Final' : resultLine(boutById.get(main.id)) || main.detail) : main.state === 'in' ? boutById.get(main.id)?.live ?? 'Live now' : main.detail}{boutById.get(main.id)?.rounds ? <small className="ev-rds" data-testid="event-main-rounds"> · {boutById.get(main.id)!.rounds} rounds</small> : null}</p>
           </section>
         )}
         {tennis && feat?.sides && (
@@ -125,17 +146,18 @@ export function EventPage() {
               {seg.bouts.map((b, bi) => (
                 <Focusable key={b.id} as="div" focusKey={`EV-b${si}-${bi}`} className={`ev-bout sx-g2 k-${b.state}`} testId={`event-bout-${b.id}`} onEnter={() => undefined}
                   label={`${b.sides![0].name} versus ${b.sides![1].name}`}>
-                  <small className="ev-bw">{b.name}</small>
+                  <small className="ev-bw">{b.name}{mma && boutById.get(b.id)?.rounds ? ` · ${boutById.get(b.id)!.rounds} rounds` : ''}</small>
                   {[b.sides![0], b.sides![1]].map((s, k) => (
                     <span key={k} className={`ev-bs${!hide && b.state === 'post' && s.winner ? ' w' : ''}`}><Badge s={s} size={34} /><b>{s.name}</b>{s.record && <small>{s.record}</small>}</span>
                   ))}
-                  <em className={b.state === 'in' ? 'live' : ''}>{b.state === 'in' ? 'Live' : b.state === 'post' ? (hide ? 'Final' : tennis ? 'Final' : b.detail) : b.detail}</em>
+                  <em className={b.state === 'in' ? 'live' : ''} data-testid={mma ? `event-bout-state-${b.id}` : undefined}>{b.state === 'in' ? (mma ? boutById.get(b.id)?.live ?? 'Live' : 'Live') : b.state === 'post' ? (hide ? 'Final' : tennis ? 'Final' : (mma && resultLine(boutById.get(b.id))) || b.detail) : b.detail}</em>
                   {tennis && !hide && b.state !== 'pre' && b.sides && <SetBars away={b.sides[0]} home={b.sides[1]} />}
                 </Focusable>
               ))}
             </FocusSection>
           </section>
         ))}
+        {mma && live && !cardState && !mmaReq.loading && <p className="ck-credit" data-testid="event-mma-note">Round-by-round state is unavailable right now. Bout results still update on the card.</p>}
         {!g.field && !bouts.length && <p className="empty lg-empty">No field or card has been published for this event yet.</p>}
       </div>
     </div>

@@ -654,8 +654,9 @@ export class MockSource implements CinemaSource {
   private noKidsSports(): void {
     if (this.profile?.isKids) throw new CodedError('Not available on this profile', undefined, 403);
   }
-  async sx<K extends keyof SportsExtra>(kind: K, { league, id = '', season }: ExtraQuery): Promise<SportsExtra[K]> {
+  async sx<K extends keyof SportsExtra>(kind: K, { league, id = '', season, kind: open, date }: ExtraQuery): Promise<SportsExtra[K]> {
     await this.lat(); this.noKidsSports();
+    if (kind === 'open') { const { mockOpenKind } = await import('./sportsB17'); const o = mockOpenKind(open, { id: id || undefined, date }, mockQuiet()); if (o) return o as SportsExtra[K]; }
     const r = kind === 'player/career' ? mockPlayerCareer(league, id) : kind === 'player/splits' ? mockPlayerSplits(league, id) : kind === 'player/gamelog' ? mockPlayerGameLog(league, id, season)
       : kind === 'open' ? mockCricket() : kind === 'team/depth' ? mockTeamDepth(league, id) : kind === 'team/injuries' ? mockTeamInjuries(league, id) : kind === 'league/team-stats' ? mockLeagueTeamStats(league) : mockRatings(league);
     return r as SportsExtra[K];

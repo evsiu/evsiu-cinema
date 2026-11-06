@@ -33,3 +33,17 @@ export function mockFollow(): boolean {
   }
   return load<boolean>('mockFollow', false) === true;
 }
+
+/** Mock-only switch: the batch 17 open-data kinds (live cricket, UFC rounds, Olympic tables) answer `available:false`, as the BFF does when the source is down. `?mockOpenDown=1` turns it on (remembered), `=0` off. */
+export function mockOpenDown(): boolean {
+  try {
+    const q = new URLSearchParams(globalThis.location?.search ?? '').get('mockOpenDown');
+    if (q === '1' || q === '0') {
+      save('mockOpenDown', q === '1');
+      return q === '1';
+    }
+  } catch {
+    /* no location */
+  }
+  return load<boolean>('mockOpenDown', false) === true;
+}

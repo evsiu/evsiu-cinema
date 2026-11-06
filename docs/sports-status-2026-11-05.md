@@ -21,15 +21,15 @@ Legend: **built** / **partial** / **not built**.
 | Tennis (ATP, WTA) | built | built (rankings) | built (face-off cutouts) | not built, tennis has no teams | built | built | set scores |
 | Golf (PGA) | built | built (FedExCup) | built (podium cutouts) | not built, golf has no teams | built | built | leaderboard |
 | MMA (UFC) | built | built (by weight class) | built (corner cutouts) | not built, no teams | built | built | bout card |
-| Cricket | partial (Cricsheet recent results, no live feed) | not built | built (innings summary) | not built | not built | not built | not built |
-| Olympics | partial (medal table, schedule) | partial | partial | not built | not built | not built | not built |
+| Cricket | partial (live scores from ESPN header feed since batch 17, plus Cricsheet recent results) | not built | built (innings summary) | not built | not built | not built | not built |
+| Olympics | partial (past medal tables, LA 2028 schedule, no live results) | partial | partial | not built | not built | not built | not built |
 
 ## Why the gaps
 
 | Gap | Reason | What it would take |
 |---|---|---|
-| Cricket live scores, standings, teams, players | ESPN has no usable cricket feed. Only Cricsheet open data (completed matches) is wired, at `/api/sports/open?kind=cricket-recent`. | A licensed live cricket API |
-| Olympics live results, athletes | ESPN has no Olympics feed outside the games window. | A feed from the games organiser |
+| Cricket standings, teams, players | Live scores are now wired (batch 17, `kind=cricket-live`, ESPN scoreboard header feed). Standings, teams and players are still not in any free feed we found. | A licensed cricket API |
+| Olympics live results, athletes | Past medal tables and the LA 2028 schedule are wired from Wikipedia (batch 17). Live results during a Games and athletes have no free keyless feed. | A feed from the games organiser |
 | F1, tennis, golf, MMA team pages | These sports have no team entity in the feed. Constructors are shown in standings. | Nothing, by design |
 
 ## Cross-cutting features
@@ -52,3 +52,7 @@ Legend: **built** / **partial** / **not built**.
 1. Pick a cricket data source if live cricket matters.
 2. Decide whether Olympics needs a games-window feed.
 3. Deploy: the new design is on this branch (`batch13`), not on the NAS yet.
+
+## Batch 17 update (free keyless sources only)
+
+Live cricket, UFC round state, Olympic medal tables and the LA 2028 schedule are wired. Details, cache, kill switches and what was live-verified versus not: `docs/sports-data.md`, section "Batch 17". The UFC in-progress round state is the one path not yet seen against a live card.

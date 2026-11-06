@@ -85,8 +85,31 @@ Answer shape: `{kind, available, source, credit, stale?, asOf, data}`. `availabl
 | `f1-standings` | `season?` | Jolpica | driver standings |
 | `f1-stints` | `session` | OpenF1 | tyre strategy per driver |
 | `cricket-recent` | none | Cricsheet | match summaries from the daily "recently added" zip (innings totals computed from the ball-by-ball) |
+| `cricket-live` | none | ESPN scoreboard header feed | live, stumps, scheduled and just-finished cricket across every series in the window (batch 17, see below) |
+| `mma-card` | `date` (YYYY-MM-DD, required), `id?` (ESPN event id) | ESPN scoreboard + core status | UFC round state per bout: scheduled rounds, live round and clock, how a finished fight ended (batch 17) |
+| `olympics-medals` | `id?` (a Games id from `data.options`) | Wikipedia (wikitext) | final medal table of a past Games, IOC ordering (batch 17) |
+| `olympics-schedule` | none | Wikipedia (wikitext) | LA 2028 competition calendar: gold-medal events per sport per day, Pacific time (batch 17) |
 | `statsbomb-competitions`, `statsbomb-matches` | `competition`, `season` | StatsBomb open data | historical only |
 | `nfl-games` | `season?`, `team?`, `week?` | nflverse, synced nightly to SQLite | scores, roof, surface, temperature, wind, spread, total |
+
+### Batch 17: the three source gaps (cricket live, UFC rounds, Olympics)
+
+The four kinds `cricket-live`, `mma-card`, `olympics-medals`, `olympics-schedule` are **soft**: whatever goes wrong (source off, hidden, backing off, timeout, HTTP error, changed shape, nothing stored) the answer is `{kind, available:false, reason}` with HTTP 200, never an error. Bad input (`date`, `id`) is still a 400 before any request. Each page shows its own "unavailable" note and keeps working with the sections that are available. Fault-injection contract tests: `tests/unit/sports-gaps.test.ts` (500, 429, bad JSON, wrong shape, rejected fetch, hang, kill switch, stale copy).
+
+| Module | Source and URL | Cache | Verified |
+|---|---|---|---|
+| `cricket-live` | ESPN `site.api.espn.com/apis/personalized/v2/scoreboard/header?sport=cricket` (keyless; the earlier note "ESPN has no cricket feed" was only true of `/sports/cricket/scoreboard`, which 404s). Shape: `sports[0].leagues[].events[]` with `status` pre/in/post, `summary` ("Live", "Stumps", "Scheduled"), `competitors[].score` (ESPN's own line, "290 & 134/5 (46 ov) (f/o)"), `fullStatus.longSummary`, `notes[]` (toss, matchdays, close of play). | 20 s (live class), disk, stale copy on failure | **Live-verified 2026-11-05**: 19 matches, 9 in play, parsed from the real feed; the fixture `tests/fixtures/open/espn_cricket_header.json` is a trimmed real answer |
+| `mma-card` | ESPN `site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard?dates=YYYYMMDD` (rounds from `format.regulation.periods`, round and clock from `status.period` / `displayClock`) and, per FINISHED bout only, core `.../mma/leagues/ufc/events/{event}/competitions/{bout}/status` (`result.displayName` "KO/TKO", `result.displayDescription` "Elbows"). The core status is kept 6 h per bout; a failed status only costs that bout its method. | scoreboard 20 s (today and future) or 30 min (more than 2 days old); status 6 h | **Live-verified** for pre cards and final cards (12 bouts, methods read). **NOT verified: a bout in progress.** No card was live when this was written; the in-progress path (`Round 2 of 3 · 3:41`) is built from the same `status` object and covered by a SYNTHETIC fixture in the tests only. Check it on the next UFC night (a card on Sat 2026-11-07, Meta APEX). |
+| `olympics-medals` | Wikipedia `index.php?action=raw&title=<whitelisted article>` (CC BY-SA 4.0). The `{{Medals table}}` template is parsed (`gold_USA = 40 \| silver_USA = 44 ...`, `skip_AIN = yes` = listed but unranked). Games: Milano Cortina 2026 (and Paralympics), Paris 2024 (and Paralympics), Beijing 2022, Tokyo 2020. Only these titles are ever requested. | 7 days (past-season class), disk | **Live-verified**: Paris 2024 (92 NOCs, USA 40-44-42 first), Milano Cortina 2026 (Norway 18-12-11), counts match the articles |
+| `olympics-schedule` | Wikipedia `2028_Summer_Olympics` article, the calendar table between `<section begin="Calendar" />` markers, one `<!--day-->` comment per cell. | 12 h, disk | **Live-verified**: 351 gold-medal events, 21 days (July 10 to 30, Pacific time), per-sport totals agree with the table's own events column. The organising committee may still move sessions |
+
+Notes:
+
+- **Why Wikipedia for the Olympics:** ESPN has no Olympics feed; olympics.com / the official data endpoints answer with redirects or HTTP/2 errors to a plain client; third-party medal APIs found were hobby projects for one Games. Wikipedia's raw wikitext is free, keyless and licensed; it is an article, so a layout change is possible: the parser counts the template rows (fewer than 5 NOCs, or fewer than 20 sports in the calendar) as a shape error, and two in a row hide the module (the nightly canary also reads the 2024 table). Wikimedia asks for a descriptive User-Agent: the shared polite one is used and the request rate is one article per week per table.
+- **During a Games there is still no live results feed** here: the medal tables are of completed Games. A live Games would need the organiser's feed (not free and keyless), so the page says so instead of showing a stale table as if it were live.
+- Rejected sources: Cricinfo `hs-consumer-api` (403), CricAPI / Cricbuzz via RapidAPI (need keys), SofaScore (403), ESPN `site/v2/sports/olympics` (404). `static.espncricinfo.com/rss/livescores.xml` answers (score lines, `ttl` 2 min) and is a possible second source for `cricket-live`; it is Cricinfo-copyrighted text, so it is not used.
+- Hide-scores: cricket scores / results, UFC results and medal tables are hidden; the state of a match or round (live, stumps, "Round 2 of 3", when it starts) is not a spoiler and stays. Kids profiles get none of this (the route answers 403 and the pages show "unavailable").
+- Live check from a shell with network: `npx tsx scripts/live-verify-sports-gaps.ts`.
 
 Nightly sync (`server/src/sync/`): nflverse `games.csv` at about 03:40 server time and 90 s after boot when the table is empty or older than a day; a failed sync leaves the previous table. Never runs under tests.
 
@@ -97,7 +120,7 @@ States `ok` / `stale` / `hidden`, kept across restarts (kv `srchealth`), logged 
 - Canary probes 60 s after boot and nightly at about 03:10: status, JSON shape, and for file sources the `Last-Modified` age.
 - 2 consecutive failures -> `stale` (the stored copy is served, flagged); 3 failures, or 2 shape changes -> `hidden` (the module is left out). A good probe moves `hidden` -> `stale` -> `ok`.
 - **429 is a back-off, not a failure:** 15 minutes, doubling up to 6 hours per consecutive 429; it never counts towards `hidden`.
-- Kill switches (`SRC_<NAME>=off`): `ESPN, ESPN_CORE, MLB, SAVANT, NHL, MONEYPUCK, NFLVERSE, OPENF1, JOLPICA, F1DB, CRICSHEET, STATSBOMB, OPEN_METEO`.
+- Kill switches (`SRC_<NAME>=off`): `ESPN, ESPN_CORE, MLB, SAVANT, NHL, MONEYPUCK, NFLVERSE, OPENF1, JOLPICA, F1DB, CRICSHEET, STATSBOMB, WIKIPEDIA, OPEN_METEO` (cricket live and UFC rounds ride on `ESPN` / `ESPN_CORE`; the Olympics modules on `WIKIPEDIA`).
 
 ### Cache TTL classes (server/src/sports-infra.ts)
 
@@ -105,7 +128,7 @@ live 20 s, near-live 60 s, odds 5 min, standings and team stats 30 min, player 1
 
 ## Credits to show
 
-Weather data by Open-Meteo.com; Scores and stats from ESPN; MLB data from statsapi.mlb.com; Statcast data from Baseball Savant (non-commercial, per-player); Hockey xG data from MoneyPuck.com; NHL data from api-web.nhle.com; NFL data from nflverse (CC BY 4.0); F1 timing from OpenF1; F1 results from Jolpica-F1; Ball-by-ball cricket data from Cricsheet (ODC-By); Historical soccer data by StatsBomb. Each source's `credit` is in the source-health report. The weather scene's SDF helper formulas follow Inigo Quilez (iquilezles.org): credit in the About sheet.
+Weather data by Open-Meteo.com; Scores and stats from ESPN; MLB data from statsapi.mlb.com; Statcast data from Baseball Savant (non-commercial, per-player); Hockey xG data from MoneyPuck.com; NHL data from api-web.nhle.com; NFL data from nflverse (CC BY 4.0); F1 timing from OpenF1; F1 results from Jolpica-F1; Ball-by-ball cricket data from Cricsheet (ODC-By); Olympic medal tables and schedule from Wikipedia (CC BY-SA 4.0); Historical soccer data by StatsBomb. Each source's `credit` is in the source-health report. The weather scene's SDF helper formulas follow Inigo Quilez (iquilezles.org): credit in the About sheet.
 
 ## Weather scene (web/src/components/weather/)
 

@@ -179,11 +179,63 @@ export interface EloTable {
   ratings: { team: string; rating: number; rank: number }[];
 }
 
-export type ExtraQuery = { league: string; id?: string; season?: number; /** /api/sports/open only: which open-data module */ kind?: string };
+export type ExtraQuery = { league: string; id?: string; season?: number; /** /api/sports/open only: which open-data module */ kind?: string; /** /api/sports/open only: YYYY-MM-DD (mma-card: the day of the card) */ date?: string };
 /** one finished cricket match from Cricsheet's ball-by-ball files (server/src/open/cricket.ts) */
 export interface CricketInnings { team: string; runs: number; wickets: number; balls: number; overs: string }
 export interface CricketMatch { id: string; date: string; type: string; teams: string[]; venue?: string; event?: string; winner?: string; margin?: string; playerOfMatch?: string; innings: CricketInnings[] }
-export interface OpenAnswer<T> { kind: string; available: boolean; source?: string; credit?: string; stale?: boolean; asOf?: number; data?: T }
+export interface OpenAnswer<T> { kind: string; available: boolean; /** why a module is unavailable (switched off, hidden, backing off, upstream failed) */ reason?: string; source?: string; credit?: string; stale?: boolean; asOf?: number; data?: T }
+
+/** live and upcoming cricket from ESPN's scoreboard header feed (server/src/open/cricket-live.ts, kind=cricket-live) */
+export interface CricketLiveTeam { name: string; short: string; /** "290 & 134/5 (46 ov) (f/o)", ESPN's own score line; empty before the team bats */ score: string; winner?: boolean; logo?: string }
+export interface CricketLiveMatch {
+  id: string;
+  leagueId: string;
+  /** series or competition, "Sri Lanka tour of Pakistan 2026/27" */
+  league: string;
+  name: string;
+  state: 'pre' | 'in' | 'post';
+  /** ESPN's short status: "Live", "Stumps", "Scheduled", "Result" ... */
+  status: string;
+  /** one line of state: "Sri Lanka lead by 193 runs with 4 wickets remaining", or the start time before the toss */
+  note: string;
+  start: string;
+  venue?: string;
+  /** "Group B, Quaid-e-Azam Trophy Silver League at Rahim Yar Khan, Nov 3-6 2026" */
+  description?: string;
+  /** "3,4,5,6 November 2026 (4-day match)" */
+  matchDays?: string;
+  /** last close-of-play line, multi-day matches */
+  closeOfPlay?: string;
+  teams: CricketLiveTeam[];
+  link?: string;
+}
+export interface CricketLive { matches: CricketLiveMatch[]; live: number }
+
+/** MMA round state for one UFC card (server/src/open/mma.ts, kind=mma-card) */
+export interface MmaBoutState {
+  /** ESPN competition id: the same id as the bout on the scoreboard */
+  id: string;
+  state: 'pre' | 'in' | 'post';
+  weightClass?: string;
+  /** scheduled rounds, 3 or 5 */
+  rounds?: number;
+  /** current round (live) or the round the fight ended in (final) */
+  round?: number;
+  clock?: string;
+  /** "Round 2 of 3 · 3:41" while live */
+  live?: string;
+  /** how a finished fight ended */
+  result?: { method: string; detail?: string; round?: number; time?: string };
+}
+export interface MmaCard { event: { id: string; name: string; state: 'pre' | 'in' | 'post' }; bouts: MmaBoutState[]; live: number }
+
+/** Olympic and Paralympic medal tables of past Games (server/src/open/olympics.ts, kind=olympics-medals) */
+export interface OlympicsGamesOption { id: string; label: string; kind: 'summer' | 'winter'; para: boolean; year: number }
+export interface MedalRow { code: string; name: string; gold: number; silver: number; bronze: number; total: number; /** IOC ordering; absent for an NOC the IOC leaves out of its table (listed for comparison) */ rank?: number; unofficial?: boolean }
+export interface MedalTable { games: OlympicsGamesOption; options: OlympicsGamesOption[]; rows: MedalRow[]; totals: { gold: number; silver: number; bronze: number; nocs: number } }
+/** the LA 2028 competition schedule (kind=olympics-schedule): gold-medal events per sport per day, Pacific time */
+export interface OlympicsDay { date: string; gold: number; sports: { name: string; gold: number }[] }
+export interface OlympicsSchedule { games: string; zone: string; days: OlympicsDay[]; sports: { name: string; events: number; days: number }[]; totalEvents: number }
 /** the batch 4 endpoints by route name (/api/sports/<kind>): what source.sx(kind, league, id?, season?) answers */
 export interface SportsExtra {
   'player/career': PlayerCareer;
@@ -193,6 +245,6 @@ export interface SportsExtra {
   'team/injuries': TeamInjuries;
   'league/team-stats': LeagueTeamStats;
   ratings: EloTable;
-  /** the open-data modules (kind in the query); the cricket page reads kind=cricket-recent */
-  open: OpenAnswer<CricketMatch[]>;
+  /** the open-data modules (kind in the query): cricket-recent, cricket-live, mma-card, olympics-medals, olympics-schedule. The data type depends on `kind`, so each page names it */
+  open: OpenAnswer<any>;
 }
