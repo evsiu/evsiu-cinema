@@ -51,6 +51,11 @@ export class ArrTruth {
   /** titles whose verdict changed in the last rebuild ("movie:123") */
   onChange?: (keys: string[]) => void;
   rebuilds = 0;
+  /** rebuilds where an app's read failed (timeout, 5xx): its previous verdicts were kept, so a blip never turns "active" into "Get again" */
+  failedReads = 0;
+  /** consecutive rebuilds with a failed read, and since when */
+  private failRun = 0;
+  private failSince?: number;
 
   constructor(private cfg: { radarr?: ArrEndpoint; sonarr?: ArrEndpoint }, private fetchImpl: typeof fetch = fetch, private ttlMs = 30_000, private now: () => number = Date.now) {}
 
@@ -104,6 +109,11 @@ export class ArrTruth {
     return { at: this.now(), movies: mv, shows: sh, movieFiles: mv ? movieFiles : null, movieGates: mv ? movieGates : null, showFiles: sh ? showFiles : null };
   }
 
+  /** the last rebuild had a failed read (the verdicts are the previous good ones); since when */
+  degraded(): { since: number; failedReads: number } | undefined {
+    return this.failSince === undefined ? undefined : { since: this.failSince, failedReads: this.failRun };
+  }
+
   /** the index (rebuilt when older than the TTL; concurrent readers share one rebuild) */
   async index(force = false): Promise<TruthIndex | null> {
     if (!this.enabled) return null;
@@ -112,9 +122,20 @@ export class ArrTruth {
       .then((next) => {
         this.rebuilds++;
         const prev = this.idx;
-        // a failed read keeps the previous answer for that app
-        if (!next.movies && prev?.movies) next.movies = prev.movies;
-        if (!next.shows && prev?.shows) next.shows = prev.shows;
+        // a failed read keeps the previous answer for that app (and its files / gates), and the next attempt comes sooner than the full TTL, with a
+        // backoff (2 s, 4 s, 8 s ... up to the TTL), instead of waiting 30 s with a stale answer or retrying on every poll
+        const failed = (this.cfg.radarr && !next.movies) || (this.cfg.sonarr && !next.shows);
+        if (!next.movies && prev?.movies) { next.movies = prev.movies; next.movieFiles = prev.movieFiles ?? null; next.movieGates = prev.movieGates ?? null; }
+        if (!next.shows && prev?.shows) { next.shows = prev.shows; next.showFiles = prev.showFiles ?? null; }
+        if (failed) {
+          this.failedReads++;
+          this.failRun++;
+          this.failSince ??= this.now();
+          next.at = this.now() - Math.max(0, this.ttlMs - Math.min(this.ttlMs, 2000 * 2 ** (this.failRun - 1)));
+        } else {
+          this.failRun = 0;
+          this.failSince = undefined;
+        }
         this.idx = next;
         if (prev) {
           const changed: string[] = [];

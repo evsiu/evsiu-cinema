@@ -279,7 +279,7 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
             {channels.slice(rows.first, rows.last + 1).map((c, i) => {
               const r = rows.first + i;
               return (
-                <div key={c.id} className={`guide2-ch${r === focus.row && active ? ' row-on' : ''}${c.dead ? ' dead' : ''}`} title={c.dead ? 'Off air right now' : undefined} style={{ transform: `translateY(${r * g.rowH}px)` }} data-testid={`guide-ch-${c.id}`}>
+                <div key={c.id} className={`guide2-ch${r === focus.row && active ? ' row-on' : ''}${c.dead ? ' dead' : ''}`} title={c.dead ? 'Unavailable right now' : undefined} style={{ transform: `translateY(${r * g.rowH}px)` }} data-testid={`guide-ch-${c.id}`}>
                   <span className={`src-mark ${c.source ?? 'streaming'}`} title={c.source === 'antenna' ? 'Antenna (HDHomeRun)' : 'Free streaming (M3U)'} />
                   <span className="ch-num mono">{c.number}</span>
                   <span className="ch-name">{c.name}</span>
@@ -455,7 +455,7 @@ function ChannelTile({ c, i, now, p, n, warm }: { c: LiveChannel; i: number; now
   const nav = useNavigate();
   const hold = useSubtiles('channel', { ch: c, p, now }, `${c.number} ${c.name}`);
   return (
-    <Focusable as="div" focusKey={`CHT-${i}`} extraProps={hold} className={`channel-tile${c.dead ? ' dead' : ''}`} onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} onFocused={() => warm.rest(c.name)} label={`${c.number} ${c.name}${c.dead ? ', off air right now' : p ? `, now ${p.title}` : ''}`} testId={`chtile-${c.id}`}>
+    <Focusable as="div" focusKey={`CHT-${i}`} extraProps={hold} className={`channel-tile${c.dead ? ' dead' : ''}`} onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} onFocused={() => warm.rest(c.name)} label={`${c.number} ${c.name}${c.dead ? ', unavailable right now' : p ? `, now ${p.title}` : ''}`} testId={`chtile-${c.id}`}>
       <div className="ct-art">
         <ChannelLogo image={c.logo ?? proc(c.logoSeed, c.name, 'logo')} seed={c.id} meta={logoMetaOf(c)} />
         <span className="ct-num mono">{c.number}</span>
@@ -465,7 +465,7 @@ function ChannelTile({ c, i, now, p, n, warm }: { c: LiveChannel; i: number; now
         <span className="ct-name">
           <span className={`src-mark ${c.source ?? 'streaming'}`} /> {c.name}
         </span>
-        {c.dead && <span className="ct-off" data-testid={`ct-off-${c.id}`}>Off air right now</span>}
+        {c.dead && <span className="ct-off" data-testid={`ct-off-${c.id}`}>Unavailable right now</span>}
         {p && !c.dead && (
           <>
             <span className="ct-now">{p.title}</span>

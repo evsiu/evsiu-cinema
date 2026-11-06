@@ -19,7 +19,7 @@ import { linkSportsToGuide } from '../../shared/live/guide';
 import { stageFromArr, topQueueItem, withStage } from '../../shared/prepare-stage';
 import { SEED_BASIS, weightsFromTimings } from '../../shared/prepare-progress';
 import type { AppNotification, HomeData, Lane, Rating, Row, SportsEvent, TitleDetail, TitleKind, TitleSummary } from '../../shared/types';
-import { ArrStatus, arrStatusConfigFromEnv } from './arrstatus';
+import { ArrReadError, ArrStatus, arrStatusConfigFromEnv } from './arrstatus';
 import { hookTokenOk, parseHook } from './arr-events';
 import { parseTmdbEpisode } from './episodeget';
 import type { LiveCatalog, Session } from './catalog';
@@ -32,6 +32,8 @@ import { PrepareTracker } from './prepare-track';
 import { PrepareTimings, attemptsFromHistory } from './prepare-timings';
 import { prepareGate, type PrepareGate } from './prepare-gate';
 import type { ReadyProbe } from './ready-probe';
+import { ReadyGate, verifyingStatus } from './ready-gate';
+import { ArrDegraded, degradedOptionsFromEnv } from './arr-degraded';
 import { SportarrClient, mergeSports, sportsFromSportarr } from './sportarr';
 import { allowedPushEndpoint, loadVapid, sendPush, type PushSubscriptionJson, type VapidKeys } from './webpush';
 
@@ -189,14 +191,26 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
   const subject = env.VAPID_SUBJECT || 'mailto:admin@evsiu.invalid';
   const pushHosts = (env.WEB_PUSH_HOSTS ?? '').split(',').map((x) => x.trim()).filter(Boolean);
 
+  // transient arr failures hold the last good state instead of resetting or failing (arr-degraded.ts)
+  const degraded = new ArrDegraded(degradedOptionsFromEnv(env));
   const overlay = async (r: StatusResponse, titleId: string, lane: Lane, episodeId?: string): Promise<StatusResponse> => {
     const pid = parseTitleId(titleId);
     if (!arr.enabled || !pid || pid.src !== 'tmdb' || r.event.step === 'ready' || r.event.step === 'failed') return r;
     const ep = parseTmdbEpisode(episodeId);
-    const snap = await arr.snapshot(pid.kind === 'movie' ? 'movie' : 'tv', pid.tmdbId, lane, ep ? { season: ep.season, episode: ep.episode } : undefined).catch(() => null);
+    const key = trackKey(titleId, lane, episodeId);
+    if (!degraded.due(key)) return degraded.hold(key, r);
+    let snap: Awaited<ReturnType<typeof arr.snapshot>>;
+    try {
+      snap = await arr.snapshot(pid.kind === 'movie' ? 'movie' : 'tv', pid.tmdbId, lane, ep ? { season: ep.season, episode: ep.episode } : undefined);
+    } catch (e) {
+      degraded.fail(key, e instanceof ArrReadError ? e.app : pid.kind === 'movie' ? 'Radarr' : 'Sonarr', e instanceof ArrReadError ? e.reason : 'it did not answer');
+      return degraded.hold(key, r);
+    }
     if (!snap) return r;
     const event = withStage(r.event, stageFromArr(snap));
-    return event === r.event ? r : { ...r, event: await withAltQueue(event, topQueueItem(snap)?.downloadId) };
+    const out = event === r.event ? r : { ...r, event: await withAltQueue(event, topQueueItem(snap)?.downloadId) };
+    degraded.ok(key, out.event);
+    return out;
   };
   /** where the chosen release waits in AltMount's own queue (imports are serial), and its percentage when the arr's row has none */
   const withAltQueue = async (ev: StatusResponse['event'], downloadId: string | null | undefined): Promise<StatusResponse['event']> => {
@@ -204,6 +218,9 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     const p = await catalog.altQueue.position(downloadId).catch(() => undefined);
     if (!p) return ev;
     const out = { ...ev, queue: { ahead: p.ahead, total: p.total } };
+    // AltMount's queue did not answer just now: the position above is the last good one, said so (a bonus signal: it never fails a preparation)
+    const dg = catalog.altQueue.degraded();
+    if (dg) { out.degraded = ev.degraded ?? { source: 'altmount', since: dg.since, reason: dg.reason }; out.stale = true; }
     // the arr's queue row lags AltMount's: with no sizes of its own, AltMount's mb / mbleft give the real reading
     if (!out.sub && p.slot.mb && p.slot.mbLeft !== undefined && p.slot.mb > 0) out.sub = { kind: 'bytes', done: Math.max(0, (p.slot.mb - p.slot.mbLeft) * 1048576), total: p.slot.mb * 1048576 };
     return out;
@@ -277,15 +294,17 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     }
     return { ...r, event };
   };
-  /** Ready is only said about a file that passes the cheap probe (ready-probe.ts); a file that fails is replaced, not announced */
+  /** Ready is only said about a file that passes the cheap probe (ready-probe.ts); a file that fails is replaced, not announced; while it runs the status says 'verifying' */
+  let readyGate: ReadyGate | undefined;
   const probed = async (r: StatusResponse, titleId: string, lane: Lane, episodeId?: string): Promise<StatusResponse> => {
-    if (!readyProbe?.enabled || r.event.step !== 'ready') return r;
+    if (!readyProbe?.enabled || !readyGate || r.event.step !== 'ready') return r;
     const key = trackKey(titleId, lane, episodeId);
     if (!tracker.pendingReady(key)) return r; // already there when asked: nothing was waited for
     const pid = parseTitleId(titleId);
     if (!pid || pid.src !== 'tmdb') return r;
     const ep = parseTmdbEpisode(episodeId);
-    const v = await readyProbe.check({ kind: pid.kind === 'movie' ? 'movie' : 'tv', tmdbId: pid.tmdbId, season: ep?.season, episode: ep?.episode, lane });
+    const v = await readyGate.verdict(key, { kind: pid.kind === 'movie' ? 'movie' : 'tv', tmdbId: pid.tmdbId, season: ep?.season, episode: ep?.episode, lane });
+    if (!v) { readyGate.verifyingServed++; return verifyingStatus(r); }
     if (v.verdict !== 'bad') return r;
     timings.flag(key, 'ready-probe-failed');
     return {
@@ -474,8 +493,9 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
       resolveAhead: catalog.resolver ? catalog.resolver.summary() : null,
       canary: catalog.canary ? catalog.canary.summary() : null,
       gate: { busy: gate.busy(), keys: gate.keys() },
-      altQueue: catalog.altQueue ? { ...catalog.altQueue.counters } : null,
-      readyProbe: readyProbe ? { enabled: readyProbe.enabled, counters: readyProbe.counters } : null,
+      altQueue: catalog.altQueue ? { ...catalog.altQueue.counters, degraded: catalog.altQueue.degraded() ?? null } : null,
+      arrDegraded: { ...degraded.counters, readErrors: arr.counters },
+      readyProbe: readyProbe ? { enabled: readyProbe.enabled, counters: readyProbe.counters, verifying: readyGate ? { served: readyGate.verifyingServed, inFlight: readyGate.inFlight() } : null } : null,
       index: catalog.indexStats,
       records: timings.list({ days, limit, titleId: req.query.titleId }),
     };
@@ -606,7 +626,7 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     status,
     episodeStatus,
     timings,
-    setReadyProbe: (p) => { readyProbe = p; },
+    setReadyProbe: (p) => { readyProbe = p; readyGate = p ? new ReadyGate(p, Number(env.READY_VERIFY_WAIT_MS ?? 1200)) : undefined; },
     trackStart: (titleId, lane, episodeId) => {
       const key = trackKey(titleId, lane, episodeId);
       gate.begin(key); // background AltMount work (verifier, proven re-checks, blocklist probes, healer sweeps) yields until this one is Ready

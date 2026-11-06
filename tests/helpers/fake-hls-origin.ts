@@ -3,6 +3,7 @@
 //   latencyMs     added before every response header (a slow origin's first byte)
 //   bandwidthBps  cap on segment body speed (bytes/s); 0 = unthrottled
 //   mode          'ok' | 'dead404' (every URL 404) | 'hang' (never answers) | 'segHang' (playlists answer, segments never do) | 'badBody' (200 with HTML)
+//                 | 'seg404' (playlists answer, every segment is 404: a window that rolled / a dead feed)
 // The live window slides with the clock: `windowSegs` segments of `segDur` seconds, the newest one is the one being written.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -10,7 +11,7 @@ import type { AddressInfo } from 'node:net';
 export interface FakeChannel {
   latencyMs?: number;
   bandwidthBps?: number;
-  mode?: 'ok' | 'dead404' | 'hang' | 'segHang' | 'badBody';
+  mode?: 'ok' | 'dead404' | 'hang' | 'segHang' | 'badBody' | 'seg404';
   /** master playlist with these renditions (bits/s, best last); omitted = a media playlist at index.m3u8 only */
   ladder?: number[];
   segDur?: number;
@@ -46,7 +47,7 @@ export async function startFakeHlsOrigin(channels: Record<string, FakeChannel> =
     const mode = c.mode ?? 'ok';
     if (mode === 'hang' || (mode === 'segHang' && isSeg)) return; // never answers (the socket is closed with the origin)
     const send = () => {
-      if (mode === 'dead404') return void res.writeHead(404).end();
+      if (mode === 'dead404' || (mode === 'seg404' && isSeg)) return void res.writeHead(404).end();
       if (mode === 'badBody') return void res.writeHead(200, { 'content-type': 'application/vnd.apple.mpegurl' }).end('<html>error</html>');
       const segDur = c.segDur ?? 4;
       const win = c.windowSegs ?? 6;

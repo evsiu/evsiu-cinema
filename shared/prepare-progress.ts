@@ -20,6 +20,25 @@ export type WorkStage = Exclude<PrepareStageId, 'ready'>;
 export const WORK_STAGES: readonly WorkStage[] = ['request', 'adding', 'searching', 'chosen', 'fetching', 'importing', 'library', 'verifying'];
 export const STAGE_ORDER: readonly PrepareStageId[] = [...WORK_STAGES, 'ready'];
 
+/**
+ * The caption of each stage on the Preparing screen. `verifying` is its own honest stage: the file is in the library and the Ready probe is
+ * checking that it really plays (3 ranged reads through the mount, <= 8 s). It is never "Ready" and never 100 %: the held fraction is capped
+ * below 1 until the probe has passed and the server says `ready` (nextProgress caps every non-ready stage at 0.99).
+ */
+export const STAGE_CAPTION: Record<PrepareStageId, string> = {
+  request: 'Requested',
+  adding: 'Adding it',
+  searching: 'Finding a source',
+  chosen: 'Source found',
+  fetching: 'Loading',
+  importing: 'Importing',
+  library: 'Adding to your library',
+  verifying: 'Checking it plays',
+  ready: 'Ready',
+};
+/** the message the server sends while the Ready probe runs (PrepareEvent.message, stage 'verifying') */
+export const VERIFYING_MESSAGE = STAGE_CAPTION.verifying;
+
 export type StageSeconds = Record<WorkStage, number>;
 export interface StageWeights {
   sec: StageSeconds;

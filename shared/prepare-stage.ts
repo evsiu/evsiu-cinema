@@ -236,6 +236,7 @@ export const STAGE_ID: Record<PrepareStage, PrepareStageId> = {
   'not-released': 'searching',
   'indexers-down': 'searching',
   'downloader-down': 'fetching',
+  verifying: 'verifying',
 };
 
 const num = (v: unknown): number | undefined => {
@@ -323,6 +324,7 @@ const STEP: Record<PrepareStage, PrepareStep | null> = {
   'not-released': 'searching',
   'indexers-down': 'searching',
   'downloader-down': null,
+  verifying: 'library',
 };
 
 /** Overlay the arr stage on the event Seerr + Jellyfin produced (never downgrades a ready/failed/requested event). */
@@ -334,4 +336,17 @@ export function withStage(ev: PrepareEvent, st: StageResult | null): PrepareEven
   // never step backwards: Seerr already saw a download / the library scan (Radarr's queue can lag or be cleared)
   if (RANK_STEP[step] < RANK_STEP[ev.step]) return ev;
   return { ...ev, ...(st.detail ?? {}), step, stage: st.stage, stalled: st.stalled, message: st.message, progress: Math.max(ev.progress, st.progress ?? 0), etaSec: st.etaSec ?? ev.etaSec, sizeBytes: st.sizeBytes, leftBytes: st.leftBytes };
+}
+
+/**
+ * The long-poll change signature of GET /api/status/:id?wait&sig= (server and client compute it with THIS function, so they always agree).
+ * A held request is released as soon as it differs from what the client last saw. It covers the old `step|progress|message` and now also the
+ * stage id, the sub-progress in whole percent of its total (`sub`, bytes), the queue position (`queue`), the retry count and the degraded flag:
+ * a bytes or queue change wakes the poll instead of waiting for the hold to lapse. (Percent buckets, not raw bytes: a transfer moving every
+ * second must not turn every held poll into an immediate answer.)
+ */
+export function statusSig(ev: Pick<PrepareEvent, 'step' | 'progress' | 'message'> & Partial<Pick<PrepareEvent, 'stageId' | 'sub' | 'queue' | 'retries' | 'degraded'>>): string {
+  const sub = ev.sub && ev.sub.total > 0 ? Math.round((ev.sub.done / ev.sub.total) * 100) : '';
+  const queue = ev.queue ? `${ev.queue.ahead}/${ev.queue.total}` : '';
+  return `${ev.step}|${Math.round(ev.progress * 100)}|${ev.message}|${ev.stageId ?? ''}|${sub}|${queue}|${ev.retries ?? ''}|${ev.degraded ? 1 : ''}`;
 }

@@ -9,6 +9,7 @@ import {
 } from '../../../../shared/types';
 import { load, remove, save } from '../store';
 import { HOLD_DEFAULT_MS, normalizeHoldMs } from '../../../../shared/hold';
+import { statusSig } from '../../../../shared/prepare-stage';
 import { reauth } from '../../app/reauth';
 import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../../../shared/prewarm';
 import type { IndexEntry } from '../../../../shared/search/local-index';
@@ -588,7 +589,7 @@ export class LiveSource implements CinemaSource {
         // round 9: an episode Get is polled per episode (searching → library → ready)
         // long-poll: the server holds the answer up to 3 s until an arr event / import wakes it (an old server just answers at once)
         const t0 = Date.now();
-        const s = await this.call<StatusResponse>(API.status(title.id), { query: { lane: opts.lane, heal: 1, episode: opts.episodeId?.startsWith('tmdbep-') ? opts.episodeId : undefined, wait: 3, sig: last ? `${last.step}|${Math.round(last.progress * 100)}|${last.message}` : undefined } });
+        const s = await this.call<StatusResponse>(API.status(title.id), { query: { lane: opts.lane, heal: 1, episode: opts.episodeId?.startsWith('tmdbep-') ? opts.episodeId : undefined, wait: 3, sig: last ? statusSig(last) : undefined } });
         if (stopped) return;
         errors = 0;
         emit(s.event);

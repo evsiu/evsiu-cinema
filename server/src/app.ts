@@ -1,4 +1,6 @@
 // Fastify BFF: serves the built SPA and /api/*. Secrets (Jellyfin API key, Seerr API key, user tokens) never leave here.
+import { CHANNEL_DOWN_MESSAGE } from '../../shared/channel-health';
+import { statusSig } from '../../shared/prepare-stage';
 import { configureResume } from '../../shared/ledger';
 import { registerBrandRoutes, registerCollectionRoutes } from './collections';
 import { createHash, randomBytes } from 'node:crypto';
@@ -752,7 +754,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const wait = Math.min(3, Math.max(0, Number(req.query.wait) || 0));
     if (!wait || !catalog.arrEventsCfg.statusWait) return read();
     const first = await read();
-    const sigOf = (r: StatusResponse) => `${r.event.step}|${Math.round(r.event.progress * 100)}|${r.event.message}`;
+    const sigOf = (r: StatusResponse) => statusSig(r.event);
     if (first.event.step === 'ready' || first.event.step === 'failed' || sigOf(first) !== (req.query.sig ?? '')) return first;
     const pid = parseTitleId(req.params.id);
     if (!pid || pid.src !== 'tmdb') return first;
@@ -1722,7 +1724,13 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
               segOk.add(req.params.tok);
               if (segOk.size > 2000) segOk.delete(segOk.values().next().value as string);
               catalog.channelHealth.ok(pt.liveName ?? '');
-            } else if (up.status === 404 || up.status === 410) catalog.channelHealth.fail(pt.liveName ?? '', 'segment-404');
+            } else if (up.status === 404 || up.status === 410) {
+              // retried once already: the channel is down for a short while, and the player is told so (503 channel_unavailable) instead of
+              // retrying a segment that is not there
+              catalog.channelHealth.down(pt.liveName ?? '', 'segment-404');
+              catalog.liveBad?.(pt.liveName ?? '');
+              return reply.code(503).header('retry-after', '30').send({ error: CHANNEL_DOWN_MESSAGE, code: 'channel_unavailable' });
+            }
           }
         }
       } catch {

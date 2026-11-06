@@ -6,7 +6,7 @@ import type { Lane, PrepareEvent, PrepareStep, TitleDetail } from '../../../shar
 import { Icon } from '../components/Icon';
 import { Art, GlassLoader } from '../components/ui';
 import { STAGES, swarmProgressFrom } from '../fx/swarm';
-import { nextProgress, seedWeights, type PrepareKind, type ProgressState, type StageWeights } from '../../../shared/prepare-progress';
+import { STAGE_CAPTION, nextProgress, seedWeights, type PrepareKind, type ProgressState, type StageWeights } from '../../../shared/prepare-progress';
 import { artRaw, sizedUrl } from '../components/art';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { clearPrepareStart, prepareStartedAt } from '../data/store';
@@ -148,9 +148,9 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   const progress = last?.step === 'ready' ? 1 : view.fraction === undefined || view.mode === 'unknown' ? null : swarmProgressFrom(view.fraction, weights.sec);
   const stageGroup: Record<string, number> = { request: 0, adding: 0, searching: 1, chosen: 2, fetching: 2, importing: 3, library: 3, verifying: 3, ready: 4 };
   const modelStage = view.stageId ? STAGES[stageGroup[view.stageId] ?? 0] : undefined;
-  const stageName = cancelling ? 'Cancelling' : failed ? 'Could not finish' : notOut ? 'Not out yet' : noRelease ? 'No copy found' : last?.step === 'ready' ? 'Ready' : view.retrying ? 'Trying another source' : modelStage ?? steps[activeIdx]!.stage;
+  const stageName = cancelling ? 'Cancelling' : failed ? 'Could not finish' : notOut ? 'Not out yet' : noRelease ? 'No copy found' : last?.step === 'ready' ? 'Ready' : view.stageId === 'verifying' ? STAGE_CAPTION.verifying : view.retrying ? 'Trying another source' : modelStage ?? steps[activeIdx]!.stage;
   const stalledNow = view.stalled || waiting || noRelease || cancelling;
-  const hint = cancelling || failed || noRelease ? null : view.stalled || verdict.state === 'stuck' ? 'Waiting on your NAS' : verdict.state === 'slow' || view.slow ? 'Taking longer than usual' : null;
+  const hint = cancelling || failed || noRelease ? null : pe?.degraded ? 'Reconnecting to your NAS services' : view.stalled || verdict.state === 'stuck' ? 'Waiting on your NAS' : verdict.state === 'slow' || view.slow ? 'Taking longer than usual' : null;
   // source line: only what the server sent; each part is shown only when present
   const src = pe?.source;
   const bits: string[] = [];

@@ -336,6 +336,15 @@ export function episodeGetConfigFromEnv(env: NodeJS.ProcessEnv, now?: ArrEndpoin
 }
 
 /** tmdbep-<tmdb>-<season>-<episode> → numbers */
+/**
+ * The episode a show request will be watched from first: episode 1 of the lowest season asked for (season 1 for "all"; specials, season 0, are
+ * not a first episode). Used by PRIORITISE_FIRST_EPISODE (catalog.requestNow).
+ */
+export function firstEpisodeIdFor(tmdb: number, seasons?: number[] | 'all'): string {
+  const asked = Array.isArray(seasons) ? seasons.filter((n) => Number.isInteger(n) && n > 0) : [];
+  return `tmdbep-${tmdb}-${asked.length ? Math.min(...asked) : 1}-1`;
+}
+
 export function parseTmdbEpisode(id: string | undefined): { tmdb: number; season: number; episode: number } | null {
   const m = id?.match(/^tmdbep-(\d+)-(\d+)-(\d+)$/);
   return m ? { tmdb: Number(m[1]), season: Number(m[2]), episode: Number(m[3]) } : null;

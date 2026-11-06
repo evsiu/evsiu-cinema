@@ -52,7 +52,7 @@ import { CERT_BUDGET_MS, MergedCatalog, type PlanBounds, type SeerrMedia } from 
 import { CollectionsService, ROW_SNAPSHOT_NS, type RowStore } from './collections';
 import { TmdbLogos } from './logos';
 import { envNum, Snapshots, withTimeout, type SnapshotValue } from './speed';
-import { EpisodeGetter, episodeGetConfigFromEnv, parseTmdbEpisode, type EpisodeState } from './episodeget';
+import { EpisodeGetter, episodeGetConfigFromEnv, firstEpisodeIdFor, parseTmdbEpisode, type EpisodeState } from './episodeget';
 import { arrStatusConfigFromEnv } from './arrstatus';
 import { ArrTruth, type TruthIndex } from './arrtruth';
 import { tmdbUnreleased, unreleasedFrom } from '../../shared/release-gate';
@@ -83,7 +83,8 @@ import { multiAudioGate, retargetInfo, retargetTranscodeUrl, TranscodePrestarter
 import type { MediaCaps } from '../../shared/quality/caps';
 import { ProgressService, type PlayMeta, type ReportOutcome } from './progress';
 import { movieKey, resumable, rowActivity, rowProgress, type LedgerRow } from '../../shared/ledger';
-import { ChannelHealth, markDeadChannels } from '../../shared/channel-health';
+import { flagOn } from './flags';
+import { CHANNEL_DOWN_MESSAGE, ChannelHealth, markDeadChannels } from '../../shared/channel-health';
 import type { IndexedItem } from './tmdbindex';
 
 export interface Session {
@@ -1467,6 +1468,9 @@ export class LiveCatalog {
     if (!this.seerr) throw new HttpError(503, 'Seerr is not configured');
     await this.assertKidsRequestable(s, pid.kind, pid.tmdbId);
     const actor = await this.seerrActor(s);
+    // PRIORITISE_FIRST_EPISODE=on (default OFF): the episode that will be watched first is asked of Sonarr BEFORE the rest of the request, so it is
+    // searched, grabbed and queued in AltMount's serial queue ahead of the episodes Seerr hands over a moment later. Best effort and bounded.
+    if (pid.kind === 'tv' && lane === 'now' && flagOn('PRIORITISE_FIRST_EPISODE') && this.episodes.enabled) await this.prioritiseFirstEpisode(s, titleId, pid.tmdbId, seasons);
     try {
       // "Best quality" goes to Seerr's 4K server (radarr4k/sonarr4k: remux + lossless audio); "Play now" to the standard one
       await this.seerr.createRequest({ mediaType: pid.kind, mediaId: pid.tmdbId, ...(pid.kind === 'tv' ? { seasons: seasons?.length ? seasons : 'all' } : {}), is4k: lane === 'best' }, actor);
@@ -1488,6 +1492,17 @@ export class LiveCatalog {
       this.recentAsks.set(`${pid.kind}:${pid.tmdbId}`, Date.now());
     }
     return this.status(s, titleId, lane);
+  }
+
+  private async prioritiseFirstEpisode(s: Session, titleId: string, tmdbId: number, seasons?: number[]): Promise<void> {
+    const episodeId = firstEpisodeIdFor(tmdbId, seasons);
+    try {
+      await Promise.race([this.getEpisode(s, titleId, episodeId, 'now', 'first-episode'), new Promise<void>((r) => setTimeout(r, Number(process.env.FIRST_EPISODE_WAIT_MS ?? 8000)).unref())]);
+      this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'request.first-episode', target: episodeId, ok: true, detail: { seasons: seasons ?? 'all' } });
+    } catch (e) {
+      // the whole-show request still goes out; the first episode just does not jump the queue
+      this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'request.first-episode', target: episodeId, ok: false, detail: { error: String(e instanceof Error ? e.message : e).slice(0, 120) } });
+    }
   }
 
   /** `heal`: the person pressed Play / Get on it (the Preparing screen polls with it) — a stale Seerr record may be reset and asked for again */
@@ -1946,7 +1961,12 @@ export class LiveCatalog {
     }
     this.recentAsks.delete(`tv:${tmdbId}`);
     // nothing of the show is in the library: the open Seerr request goes too (else Seerr keeps handing it to Sonarr)
-    const requestsWithdrawn = have.size === 0 && season === undefined ? await this.withdrawRequests(s, 'tv', tmdbId, lane) : 0;
+    let requestsWithdrawn = have.size === 0 && season === undefined ? await this.withdrawRequests(s, 'tv', tmdbId, lane) : 0;
+    // SEERR_WITHDRAW_ON_CANCEL=on (default OFF, docs/backlog-zk-2026-11-06.md): cancelling ONE season also withdraws this profile's open Seerr request
+    // when that request is for exactly that season and the library holds none of it. A request that also covers other seasons is left alone.
+    if (season !== undefined && flagOn('SEERR_WITHDRAW_ON_CANCEL') && ![...have].some((k) => k.startsWith(`${season}:`))) {
+      requestsWithdrawn = await this.withdrawRequests(s, 'tv', tmdbId, lane, (r) => !!r.seasons?.length && r.seasons.every((x) => x.seasonNumber === season));
+    }
     this.cache.invalidate('seerr:tv:');
     const stopped = (r?.episodes ?? 0) + (r?.queueRemoved ?? 0) + (r?.commandsCancelled ?? 0);
     return {
@@ -1965,12 +1985,12 @@ export class LiveCatalog {
   }
 
   /** this profile's open (pending / approved) Seerr request(s) for a title that is not in the library: withdrawn, so nothing re-queues it; best effort */
-  private async withdrawRequests(s: Session, kind: 'movie' | 'tv', tmdbId: number, lane: Lane): Promise<number> {
+  private async withdrawRequests(s: Session, kind: 'movie' | 'tv', tmdbId: number, lane: Lane, only?: (r: { seasons?: { seasonNumber: number }[] }) => boolean): Promise<number> {
     if (!this.seerr || !s.seerrUserId) return 0;
     let n = 0;
     try {
       const d = await this.seerr.call<SeerrMovieDetails | SeerrTvDetails>({ method: 'GET', path: `/${kind}/${tmdbId}`, userId: s.seerrUserId });
-      const reqs = ((d.mediaInfo?.requests ?? []) as { id?: number; status: number; is4k?: boolean; requestedBy?: { id?: number } }[]).filter((r) => typeof r.id === 'number' && (r.status === 1 || r.status === 2) && !!r.is4k === (lane === 'best') && r.requestedBy?.id === s.seerrUserId);
+      const reqs = ((d.mediaInfo?.requests ?? []) as { id?: number; status: number; is4k?: boolean; requestedBy?: { id?: number }; seasons?: { seasonNumber: number }[] }[]).filter((r) => typeof r.id === 'number' && (r.status === 1 || r.status === 2) && !!r.is4k === (lane === 'best') && r.requestedBy?.id === s.seerrUserId && (!only || only(r)));
       for (const r of reqs) await this.seerr.deleteRequest(r.id!).then(() => n++, () => undefined);
       if (n) {
         this.seerrMemo.clear();
@@ -2029,6 +2049,8 @@ export class LiveCatalog {
     if (!ch || o.preview) return this.playOnce(s, titleId, o);
     const name = ch.Name ?? '';
     const status = (e: unknown): number => (e as { status?: number; response?: { status?: number } }).status ?? (e as { response?: { status?: number } }).response?.status ?? 500;
+    // a channel that already failed its retry a moment ago is down for a few minutes: say so at once instead of another spinner
+    if (this.channelHealth.isDown(name)) throw new HttpError(503, CHANNEL_DOWN_MESSAGE, undefined, 'channel_unavailable');
     try {
       return await this.playOnce(s, titleId, o);
     } catch (e1) {
@@ -2037,7 +2059,11 @@ export class LiveCatalog {
       try {
         return await this.playOnce(s, titleId, o);
       } catch (e2) {
-        if (status(e2) >= 500) this.channelHealth.fail(name, 'play-500');
+        if (status(e2) >= 500) {
+          // retried once, failed again: down for a short while (shared/channel-health.ts), and a clear answer for the player
+          this.channelHealth.down(name, 'play-500');
+          throw new HttpError(503, CHANNEL_DOWN_MESSAGE, undefined, 'channel_unavailable');
+        }
         throw e2;
       }
     }

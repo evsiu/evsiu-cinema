@@ -193,6 +193,8 @@ beforeAll(async () => {
   fakes = await startFakes({
     seerrOverrides: {
       '/api/v1/tv/900303': () => tvNone(900303),
+      // a show with two open requests of this profile: one for season 2 only, one for seasons 1 and 2 (SEERR_WITHDRAW_ON_CANCEL)
+      '/api/v1/tv/900304': () => ({ ...(tvNone(900304) as object), mediaInfo: { id: 6, tmdbId: 900304, status: 3, mediaType: 'tv', requests: [{ id: 556, status: 2, is4k: false, requestedBy: { id: seerrUser }, seasons: [{ seasonNumber: 2 }] }, { id: 557, status: 2, is4k: false, requestedBy: { id: seerrUser }, seasons: [{ seasonNumber: 1 }, { seasonNumber: 2 }] }] } }),
       '/api/v1/movie/900002': () => ({ ...(seerrFixture('movie-ashfall-processing') as object), mediaInfo: { id: 12, tmdbId: 900002, status: 3, mediaType: 'movie', requests: [...requests(777), ...requests(778, false)] } }),
     },
   });
@@ -357,5 +359,98 @@ describe('Cancel one episode and a film (unchanged behaviour, now with the Seerr
     expect(catalog.state.ledger.all().length).toBe(before);
     expect(sonarr().every((c) => !c.path.includes('/progress'))).toBe(true);
     expect(problems).toEqual([]);
+  });
+});
+
+describe('SEERR_WITHDRAW_ON_CANCEL (default OFF): cancelling one season also withdraws the profile\'s request for exactly that season', () => {
+  it('off by default: the season is cancelled in Sonarr and the Seerr requests are left alone', async () => {
+    reset();
+    delete process.env.SEERR_WITHDRAW_ON_CANCEL;
+    const before = fakes.state.seerrDeleted.requests.length;
+    const r = await cancel({ titleId: 'tmdb-tv-900304', season: 2 });
+    expect(r.ok).toBe(true);
+    expect(r.requestsWithdrawn).toBe(0);
+    expect(fakes.state.seerrDeleted.requests.length).toBe(before);
+  });
+  it('on: only the request that is for exactly that season is withdrawn; a request that also covers season 1 stays', async () => {
+    reset();
+    process.env.SEERR_WITHDRAW_ON_CANCEL = 'on';
+    try {
+      const before = fakes.state.seerrDeleted.requests.length;
+      const r = await cancel({ titleId: 'tmdb-tv-900304', season: 2 });
+      expect(r.requestsWithdrawn).toBe(1);
+      expect(fakes.state.seerrDeleted.requests.slice(before)).toEqual([556]);
+    } finally {
+      delete process.env.SEERR_WITHDRAW_ON_CANCEL;
+    }
+  });
+  it('on, but the library already holds episodes of that season: nothing is withdrawn (the season is not only a request)', async () => {
+    reset();
+    process.env.SEERR_WITHDRAW_ON_CANCEL = 'on';
+    try {
+      const before = fakes.state.seerrDeleted.requests.length;
+      const r = await cancel({ titleId: 'tmdb-tv-900101', season: 1 }); // Jellyfin lists S1E1-3
+      expect(r.requestsWithdrawn).toBe(0);
+      expect(fakes.state.seerrDeleted.requests.length).toBe(before);
+    } finally {
+      delete process.env.SEERR_WITHDRAW_ON_CANCEL;
+    }
+  });
+});
+
+describe('PRIORITISE_FIRST_EPISODE (default OFF): a show request asks Sonarr for the first episode before the rest', () => {
+  const run = async (body: Record<string, unknown>) => {
+    const order: string[] = [];
+    const real = catalog.getEpisode.bind(catalog);
+    const seerrPosts = () => fakes.calls.filter((c) => c.server === 'seerr' && c.method === 'POST' && c.path === '/api/v1/request').length;
+    const base = seerrPosts();
+    (catalog as unknown as { getEpisode: unknown }).getEpisode = async (...a: Parameters<typeof catalog.getEpisode>) => {
+      order.push(`episode ${a[2]} (${a[4]}) seerr-posts-so-far=${seerrPosts() - base}`);
+      return real(...a);
+    };
+    try {
+      const res = await app.inject({ method: 'POST', url: '/api/request', headers: H(), payload: body });
+      expect(res.statusCode, res.body).toBe(200);
+    } finally {
+      (catalog as unknown as { getEpisode: unknown }).getEpisode = real;
+    }
+    return { order, seerr: seerrPosts() - base };
+  };
+  it('off by default: only the Seerr request goes out', async () => {
+    reset();
+    delete process.env.PRIORITISE_FIRST_EPISODE;
+    const r = await run({ titleId: 'tmdb-tv-900101', seasons: [2] });
+    expect(r.order).toEqual([]);
+    expect(r.seerr).toBe(1);
+  });
+  it('on: episode 1 of the lowest season asked for goes to Sonarr FIRST (before the Seerr request), then the request goes out as before', async () => {
+    reset();
+    process.env.PRIORITISE_FIRST_EPISODE = 'on';
+    try {
+      const r = await run({ titleId: 'tmdb-tv-900101', seasons: [3, 2] });
+      expect(r.order).toEqual(['episode tmdbep-900101-2-1 (first-episode) seerr-posts-so-far=0']);
+      expect(r.seerr).toBe(1);
+      const all = await run({ titleId: 'tmdb-tv-900101' });
+      expect(all.order).toEqual(['episode tmdbep-900101-1-1 (first-episode) seerr-posts-so-far=0']);
+      expect(catalog.state.audit.list({ limit: 20 }).find((x) => x.action === 'request.first-episode')).toMatchObject({ target: expect.stringMatching(/^tmdbep-900101-/), ok: true });
+    } finally {
+      delete process.env.PRIORITISE_FIRST_EPISODE;
+    }
+  });
+  it('on, but Sonarr refuses the episode: the whole-show request still goes out (best effort)', async () => {
+    reset();
+    process.env.PRIORITISE_FIRST_EPISODE = 'on';
+    const real = catalog.getEpisode.bind(catalog);
+    (catalog as unknown as { getEpisode: unknown }).getEpisode = async () => { throw new Error('Sonarr says no'); };
+    try {
+      const before = fakes.calls.filter((c) => c.server === 'seerr' && c.method === 'POST' && c.path === '/api/v1/request').length;
+      const res = await app.inject({ method: 'POST', url: '/api/request', headers: H(), payload: { titleId: 'tmdb-tv-900101', seasons: [5] } }); // (a different key: identical requests inside 15 s are coalesced)
+      expect(res.statusCode).toBe(200);
+      expect(fakes.calls.filter((c) => c.server === 'seerr' && c.method === 'POST' && c.path === '/api/v1/request').length - before).toBe(1);
+      expect(catalog.state.audit.list({ limit: 20 }).find((x) => x.action === 'request.first-episode' && !x.ok)).toBeTruthy();
+    } finally {
+      (catalog as unknown as { getEpisode: unknown }).getEpisode = real;
+      delete process.env.PRIORITISE_FIRST_EPISODE;
+    }
   });
 });
