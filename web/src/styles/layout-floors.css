@@ -286,3 +286,8 @@ html.layout-tv .build-grid dt,
 html.layout-tv .build-grid dd,
 html.layout-tv .build-grid .mono,
 html.layout-tv .build-state { font-size: max(var(--tv-lab, 22px), 1em); }
+
+/* Studio merge gate (r47): live clocks are figures (28 px on the TV, 19 at 1280); a league kicker with Studio's wide tracking wraps instead of running off a phone */
+html.layout-tv body .sx2 .gm-clockline.big,
+html.layout-tv body .sx2 .gx-mid.live { font-size: max(var(--tv-dat, 28px), 1.3rem); }
+html:not(.layout-tv) body .sx2 .lm-title .lg-kicker { letter-spacing: 0.14em; white-space: normal; overflow-wrap: anywhere; }
