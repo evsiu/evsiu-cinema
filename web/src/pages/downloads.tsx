@@ -35,7 +35,7 @@ export function DownloadsPage() {
   useEffect(() => {
     void (navigator as unknown as { storage?: { estimate?: () => Promise<{ usage?: number; quota?: number }> } }).storage?.estimate?.().then((e) => setUsage({ used: e.usage ?? 0, quota: e.quota ?? 0 })).catch(() => undefined);
   }, [items.length]);
-  useInitialFocus(items.length ? 'DL-0' : ready && supported ? 'DL-EMPTY-movies' : null, [items.length, ready, supported]);
+  useInitialFocus(items.length ? 'DL-0' : ready && supported ? 'DL-EMPTY-movies' : !supported ? 'DL-UNSUPPORTED-home' : null, [items.length, ready, supported]);
   const total = items.reduce((n, d) => n + (d.bytesDone || 0), 0);
   const del = async (d: LocalDownload | 'all') => {
     const e = getEngine(source);
@@ -50,7 +50,12 @@ export function DownloadsPage() {
       <p className="muted page-sub">Saved on this device so you can watch without Wi-Fi. Each copy stops working on its own — 14 days after you save it, or 48 hours after you start watching — and nothing stays on the NAS.</p>
       {!online && <div className="dl-offline-banner" data-testid="offline-banner">You’re offline. Your downloads still play.</div>}
       {!supported ? (
-        <p className="muted">Downloads need a browser or app that can store files. Install the app from your browser’s menu, or use the Fire TV / phone app.</p>
+        <>
+          <p className="muted">Downloads need a browser or app that can store files. Install the app from your browser’s menu, or use the Fire TV / phone app.</p>
+          <FocusSection focusKey="DL-UNSUPPORTED" className="state-actions" row>
+            <Focusable className="btn btn-pill" focusKey="DL-UNSUPPORTED-home" onEnter={() => nav('/')} testId="downloads-home">Back to Home</Focusable>
+          </FocusSection>
+        </>
       ) : !ready ? (
         <Spinner />
       ) : items.length === 0 ? (

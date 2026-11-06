@@ -428,6 +428,12 @@ export function RowView({ row, index, onChanged }: { row: Row; index: number; on
               }
             })}
             {total > limit && <span className="row-more" aria-hidden="true" />}
+            {/* the row's "see all" (the title is a pointer-only button): a remote reaches it as the row's last stop */}
+            {row.seeAll && total <= limit && total > 0 && (
+              <Focusable className="btn btn-pill row-seeall" focusKey={`${key}-all`} onEnter={() => nav(row.seeAll!)} testId={`seeall-${row.id}`} label={`${row.title}, see all`} style={{ flex: '0 0 auto', alignSelf: 'center', marginInline: '0.5rem 2rem' }}>
+                See all <span aria-hidden="true">›</span>
+              </Focusable>
+            )}
           </div>
         </FocusSection>
       )}

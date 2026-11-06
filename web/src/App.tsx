@@ -12,7 +12,7 @@ import { Spinner, Toasts } from './components/ui';
 import { ReauthSheet } from './components/ReauthSheet';
 import { SubtileHost } from './components/SubtileHost';
 import { FocusBeam } from './fx/Libs';
-import { doesFocusableExist, getCurrentFocusKey, isBackKey, runBackStack, setFocus, setRestoring } from './nav/spatial';
+import { doesFocusableExist, getCurrentFocusKey, isBackKey, recoverFocus, runBackStack, setFocus, setRestoring } from './nav/spatial';
 import { commitRoute, installPositionMemory, prepareRoute, resetPositions } from './nav/restore';
 import { ProfilesPage } from './pages/Profiles';
 import { HomePage } from './pages/Home';
@@ -157,6 +157,8 @@ function Shell() {
     const onKey = (e: KeyboardEvent) => {
       if (!isBackKey(e)) return;
       e.preventDefault();
+      // a held Back (key repeat) is one Back: it must not walk the whole history
+      if (e.repeat) return;
       if (runBackStack()) return;
       if (sidebar.isOpen()) return sidebar.close();
       if (loc.pathname === '/profiles') return;
@@ -166,7 +168,12 @@ function Shell() {
         return;
       }
       // top-level pages: Back opens the sidebar (tvOS TV app); deeper pages go back
-      const top = TOP_LEVEL.includes(loc.pathname) || loc.pathname.startsWith('/service/') || loc.pathname.startsWith('/brand/');
+      // a service / brand page is a top-level destination only when it was opened from the shelf of tiles on Home / a tab; reached from a title or a
+      // search it is a page like any other and Back returns to where it came from (it used to jump to Home from there)
+      const inApp = (window.history.state as { idx?: number } | null)?.idx;
+      const brandPage = loc.pathname.startsWith('/service/') || loc.pathname.startsWith('/brand/');
+      if (brandPage && typeof inApp === 'number' && inApp > 0) return nav(-1);
+      const top = TOP_LEVEL.includes(loc.pathname) || brandPage;
       const phone = typeof matchMedia !== 'undefined' && matchMedia('(max-width: 760px)').matches;
       if (top) {
         // TV: the top bar is the navigation; Back on a top-level page returns to Home (Home itself lets the app handle Back)
@@ -201,6 +208,19 @@ function Shell() {
     returning.current = navType === 'POP' && prevPath.current.startsWith('/title/') && !loc.pathname.startsWith('/title/') && flipBack();
     prevPath.current = loc.pathname;
   }, [loc.pathname, navType]);
+
+  // a page that put no focus anywhere (an empty state, a page without its own initial focus): with a remote in use the ring goes to its first control
+  // after a moment, so the first press moves something and OK does something (the safety net under every page's useInitialFocus)
+  useEffect(() => {
+    if (loc.pathname.startsWith('/play')) return;
+    const t = setTimeout(() => {
+      if (!document.documentElement.classList.contains('kbd')) return;
+      const cur = getCurrentFocusKey();
+      if (cur && doesFocusableExist(cur) && document.querySelector(`[data-fk="${CSS.escape(cur)}"]`)) return;
+      recoverFocus();
+    }, 1800);
+    return () => clearTimeout(t);
+  }, [loc.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     // Back restores focus to the card (nav/flip.ts), which scrolls it into view; anything else starts at the top

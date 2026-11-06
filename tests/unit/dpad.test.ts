@@ -202,3 +202,20 @@ describe('column anchor for a run of Up / Down', () => {
     expect(pick(l, 'up')).toBe('P-3');
   });
 });
+
+import { pickFirst } from '../../web/src/nav/dpad';
+describe('pickFirst (focus recovery)', () => {
+  const vp = { w: 1920, h: 1080 };
+  it('takes the top-left control on screen', () => {
+    const cands = [c('b', 400, 200, 100, 50), c('a', 100, 205, 100, 50), c('low', 50, 700, 100, 50)];
+    expect(pickFirst(cands, vp)).toBe('a');
+  });
+  it('skips controls whose centre is off screen and returns null when nothing is on screen', () => {
+    expect(pickFirst([c('off', 2500, 100, 100, 50), c('below', 100, 1500, 100, 50)], vp)).toBeNull();
+    expect(pickFirst([c('off', 2500, 100, 100, 50), c('in', 900, 600, 100, 50)], vp)).toBe('in');
+  });
+  it('rows are bands: a control 10 px lower but further left is the same row', () => {
+    expect(pickFirst([c('r', 500, 100, 100, 50), c('l', 100, 110, 100, 50)], vp)).toBe('l');
+    expect(pickFirst([c('top', 500, 100, 100, 50), c('belowleft', 100, 200, 100, 50)], vp)).toBe('top');
+  });
+});

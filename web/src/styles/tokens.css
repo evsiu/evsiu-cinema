@@ -27,6 +27,8 @@
   --glass-line-c: rgba(255, 255, 255, 0.22);
   --shadow: 0 12px 40px rgba(0, 0, 0, 0.28);
   --shadow-deep: 0 24px 60px rgba(0, 0, 0, 0.6);
+  /* the D-pad focus outline used by the sports / studio pages (`var(--focus, #fff)`: it was never defined, so every one of them drew a plain white ring): tinted glass */
+  --focus: rgba(132, 208, 222, 0.92);
   color-scheme: dark;
 }
 
@@ -57,6 +59,7 @@
   --glass-line-c: rgba(255, 255, 255, 0.6);
   --shadow: 0 12px 40px rgba(42, 43, 48, 0.16);
   --shadow-deep: 0 24px 60px rgba(42, 43, 48, 0.28);
+  --focus: rgba(15, 111, 128, 0.92);
   color-scheme: light;
 }
 

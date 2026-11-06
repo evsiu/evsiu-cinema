@@ -142,6 +142,7 @@ function SectionRail({ groups }: { groups: string[] }) {
       {items.map((i) => (
         <Focusable
           key={i.id}
+          focusKey={`SET-jump-${i.id}`}
           className={`rail-chip${on === i.id ? ' is-selected' : ''}`}
           selected={on === i.id}
           onEnter={() => document.getElementById(i.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
@@ -242,7 +243,9 @@ function ResumeDiag({ source }: { source: CinemaSource }) {
 export default function SettingsPage() {
   const { settings, setSettings, profile, source, setProfile } = useApp();
   const nav = useNavigate();
-  useInitialFocus('SET-theme', []);
+  // the first control on the page (Change picture), not a row from the middle of it: Appearance is the fifth group, so focusing its row on arrival
+  // scrolled the page two screens down before the person had pressed anything
+  useInitialFocus(profile ? 'SET-picture' : 'SET-jump-profile', []);
   const notes = source.notifications();
   const caps = source.caps();
   useEffect(() => () => source.markNotificationsRead(), [source]);

@@ -6,7 +6,7 @@ import { RowView } from '../components/cards';
 import { Hero } from '../components/Hero';
 import { focusBackdrop } from '../components/PageBackdrop';
 import { ErrorNote } from '../components/ui';
-import { useInitialFocus } from '../nav/spatial';
+import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { pageKeys } from '../data/pages';
 import { CollectionLanes, SeasonalAmbient } from '../components/SeasonalRows';
 import { BrandShelf } from '../components/Brands';
@@ -102,6 +102,21 @@ function Staged({ stage, h, id, children }: { stage: number; h: string; id?: str
   return on ? <>{children}</> : <div id={id} aria-hidden="true" style={{ minHeight: h }} />;
 }
 
+/** the "taking longer than usual" state: its two actions are D-pad targets (they were plain buttons, so on a Fire Stick, the device most likely to
+ * get here, a remote could not press them) and the first takes focus when they appear */
+function SlowActions({ lite, reload }: { lite: boolean; reload: () => void }) {
+  useInitialFocus('HOME-slow-retry', []);
+  return (
+    <div className="boot-slow" role="status" data-testid="home-slow">
+      <p>Taking longer than usual…</p>
+      <FocusSection focusKey="HOME-slow" row style={{ display: 'contents' }}>
+        <Focusable className="btn btn-capsule" focusKey="HOME-slow-retry" onEnter={reload} testId="home-slow-retry">Try again</Focusable>
+        {!lite && <Focusable className="btn btn-capsule" focusKey="HOME-slow-lite" onEnter={() => { setLite(true); location.reload(); }} testId="home-slow-lite">Lighter animations (keeps every tile)</Focusable>}
+      </FocusSection>
+    </div>
+  );
+}
+
 export function HomePage() {
   const { source, profile, bump } = useApp();
   const { data, error, reload } = useData(() => source.getHome(), [profile?.id], pageKeys.home());
@@ -133,13 +148,7 @@ export function HomePage() {
     return (
       <>
         <CatalogSkeleton />
-        {slow && (
-          <div className="boot-slow" role="status" data-testid="home-slow">
-            <p>Taking longer than usual…</p>
-            <button className="btn btn-capsule" onClick={reload}>Try again</button>
-            {!lite && <button className="btn btn-capsule" onClick={() => { setLite(true); location.reload(); }}>Lighter animations (keeps every tile)</button>}
-          </div>
-        )}
+        {slow && <SlowActions lite={lite} reload={reload} />}
       </>
     );
   }

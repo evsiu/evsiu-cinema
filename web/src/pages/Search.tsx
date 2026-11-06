@@ -170,13 +170,13 @@ export default function SearchPage() {
               <div className="search-chips-group">
                 <h3 className="side-h">
                   Recent searches
-                  <button className="link" onClick={() => (source.clearRecentSearches(), setRecent([]))}>
+                  <Focusable as="button" className="link" focusKey="S-recent-clear" onEnter={() => (source.clearRecentSearches(), setRecent([]))} testId="recent-clear">
                     Clear
-                  </button>
+                  </Focusable>
                 </h3>
                 <div className="chips">
-                  {recent.map((r) => (
-                    <Focusable key={r} className="chip" onEnter={() => setQ(r)} testId={`recent-${r}`}>
+                  {recent.map((r, i) => (
+                    <Focusable key={r} className="chip" focusKey={`S-recent-${i}`} onEnter={() => setQ(r)} testId={`recent-${r}`}>
                       {r}
                     </Focusable>
                   ))}
@@ -186,8 +186,8 @@ export default function SearchPage() {
             <div className="search-chips-group">
               <h3 className="side-h">Try</h3>
               <div className="chips">
-                {SUGGESTIONS.map((s) => (
-                  <Focusable key={s} className="chip" onEnter={() => setQ(s)}>
+                {SUGGESTIONS.map((s, i) => (
+                  <Focusable key={s} className="chip" focusKey={`S-try-${i}`} onEnter={() => setQ(s)}>
                     {s}
                   </Focusable>
                 ))}
@@ -387,7 +387,7 @@ export default function SearchPage() {
 const LinearKeyboard = memo(function LinearKeyboard({ setQ, voice, listening }: { setQ: (f: (x: string) => string) => void; voice?: () => void; listening: boolean }) {
   // round 10 (TV audit): Left / Right step key by key in order. Geometry alone skipped narrow keys (the focused key's
   // scale overlapped its neighbour, so "H" could never be reached from "I" or "G")
-  const order = [...KEYS.map((k) => `KEY-${k}`), 'KEY-space', 'KEY-del', ...(voice ? ['KEY-mic'] : [])];
+  const order = [...KEYS.map((k) => `KEY-${k}`), 'KEY-space', 'KEY-del', 'KEY-clear', ...(voice ? ['KEY-mic'] : [])];
   const step = (key: string) => (dir: string) => {
     if (dir !== 'left' && dir !== 'right') return true;
     const i = order.indexOf(key) + (dir === 'right' ? 1 : -1);
@@ -407,6 +407,10 @@ const LinearKeyboard = memo(function LinearKeyboard({ setQ, voice, listening }: 
       </Focusable>
       <Focusable className="lk-key wide" focusKey="KEY-del" onEnter={() => setQ((x) => x.slice(0, -1))} onArrow={step('KEY-del')} label="Delete" testId="kb-delete">
         <Icon name="backspace" size={22} />
+      </Focusable>
+      {/* the page's own "clear" (an ✕ inside the field) is a pointer-only button: a remote clears the whole query from here */}
+      <Focusable className="lk-key wide" focusKey="KEY-clear" onEnter={() => setQ(() => '')} onArrow={step('KEY-clear')} label="Clear all" testId="kb-clear">
+        <Icon name="close" size={22} />
       </Focusable>
       {voice && (
         <Focusable className={`lk-key wide${listening ? ' listening' : ''}`} focusKey="KEY-mic" onEnter={voice} onArrow={step('KEY-mic')} label="Voice search" testId="kb-mic">

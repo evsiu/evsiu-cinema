@@ -120,3 +120,18 @@ export function pickNext(from: Box, dir: Dir, cands: Cand[], opts: PickOpts = {}
   const best = pool[0];
   return best.key;
 }
+
+/** The control a press lands on when nothing is focused: the first one in reading order (top row, then left to right) that lies on screen.
+ * "On screen" = its centre is inside the viewport; rows are bands of the same top (within 24 px). Null when nothing is on screen. */
+export function pickFirst(cands: Cand[], vp: { w: number; h: number }): string | null {
+  let best: Cand | null = null;
+  for (const c of cands) {
+    const cx = (c.box.l + c.box.r) / 2;
+    const cy = (c.box.t + c.box.b) / 2;
+    if (cx < 0 || cx > vp.w || cy < 0 || cy > vp.h) continue;
+    if (!best) { best = c; continue; }
+    const dt = c.box.t - best.box.t;
+    if (dt < -24 || (Math.abs(dt) <= 24 && c.box.l < best.box.l)) best = c;
+  }
+  return best ? best.key : null;
+}

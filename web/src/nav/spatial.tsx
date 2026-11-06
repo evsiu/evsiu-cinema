@@ -5,7 +5,8 @@ import {
 import React, { createElement, useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { scrollTo as animateScroll } from './scrollAnim';
 import { focusKick } from './focusfx';
-import { OPPOSITE, pickNext, type Box, type Cand, type Dir } from './dpad';
+import { OPPOSITE, pickFirst, pickNext, type Box, type Cand, type Dir } from './dpad';
+import { dirOfKey, isBackKey, isSelectKey } from './keys';
 import { inputIsTouch, railRevealLeft } from './railReveal';
 import { noteFocus } from './restore';
 import './perfProbe';
@@ -27,9 +28,19 @@ export function initSpatialNav(): void {
   // Arrow keys are routed by nav/dpad.ts (flat geometry over every focusable in the nearest focus boundary) instead of the
   // engine's sibling-section scoring, which jumped rows / skipped in-line neighbours (docs/dpad-navigation.md). The engine keeps
   // Enter, focus keys, setFocus and the lastFocusedChild bookkeeping.
-  // (enter: 13 / 'Enter' as the engine's default, plus Android DPAD_CENTER 23 for a shell that forwards raw KeyEvent codes)
+  // Enter: 13 / 'Enter', plus Android's DPAD_CENTER (23) for a shell that forwards the raw code
   setKeyMap({ left: [], right: [], up: [], down: [], enter: [13, 'Enter', 23] });
   window.addEventListener('keydown', onArrowKey);
+  // OK held down: Android repeats the key (~every 50 ms after ~0.5 s) and the engine presses the focused control on every keydown, so a held OK
+  // toggled a setting back and forth, added a title to My List and removed it, pushed the player route twice. Only the first keydown of a press
+  // counts. (The player owns its own keys and may use a held OK; it keeps every repeat. Text fields keep theirs too.)
+  window.addEventListener('keydown', (e) => {
+    if (!e.repeat || !isSelectKey(e) || /^\/play\b/.test(location.pathname)) return;
+    const t = e.target as HTMLElement | null;
+    if (t && (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t.isContentEditable)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
   // Show focus rings only once a remote/keyboard is used; pointer/touch hides them again.
   const html = document.documentElement;
   const isTV = /Tizen|Web0S|SMART-TV|SmartTV|AFT|BRAVIA|evsiuCinemaTV/i.test(navigator.userAgent);
@@ -70,12 +81,7 @@ export function setFocus(key: string, details?: Parameters<typeof engineSetFocus
 }
 
 // ---- arrow routing (nav/dpad.ts picks the target; this is the DOM side) ----
-const arrowFns = new Map<string, (dir: Dir) => boolean | void>();
-const KEY_DIR: Record<number, Dir> = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' };
-const NAME_DIR: Record<string, Dir> = { ArrowLeft: 'left', ArrowUp: 'up', ArrowRight: 'right', ArrowDown: 'down' };
-/** raw Android DPAD_UP / DOWN / LEFT / RIGHT (19..22), only for an event with no key name (Tizen's keyCode 19 is Pause, and it has a name) */
-const ANDROID_DIR: Record<number, Dir> = { 19: 'up', 20: 'down', 21: 'left', 22: 'right' };
-const dirOf = (e: KeyboardEvent): Dir | undefined => KEY_DIR[e.keyCode] ?? NAME_DIR[e.key] ?? (!e.key || e.key === 'Unidentified' ? ANDROID_DIR[e.keyCode] : undefined);
+const arrowFns = new Map<string, ((dir: Dir) => boolean | void) & { own?: () => boolean }>();
 /** the last move, for "back the way you came" (the remembered column is only a tiebreak) */
 let lastArrowAt = -1e9;
 let lastMove: { from: string; to: string; dir: Dir } | null = null;
@@ -115,6 +121,18 @@ function collect(scope: ParentNode, skip: HTMLElement, rows = false): Collected 
     cands.push({ key, box: { l: r.left, t: r.top, r: r.left + r.width, b: r.top + r.height } });
   }
   return { cands, chrome, ph };
+}
+
+/** Where focus goes when none is: the first live control in reading order that is on screen, inside the topmost focus boundary (sheet / menu) when
+ * one is open, otherwise page content before the top bar. Pure geometry is in nav/dpad.ts (pickFirst). */
+export function recoverFocus(): string | null {
+  const bounds = document.querySelectorAll<HTMLElement>('[data-boundary]');
+  const scope: ParentNode = bounds.length ? bounds[bounds.length - 1] : document;
+  const c = collect(scope, document.body);
+  const body = c.cands.filter((x) => !c.chrome.has(x.key));
+  const to = pickFirst(body.length ? body : c.cands, { w: window.innerWidth, h: window.innerHeight });
+  if (to) engineSetFocus(to);
+  return to;
 }
 
 interface Step { from: string; to: string; dir: Dir }
@@ -222,7 +240,7 @@ function noteHold(): void {
 }
 
 function onArrowKey(e: KeyboardEvent): void {
-  const dir = dirOf(e);
+  const dir = dirOfKey(e);
   if (!dir) return;
   e.preventDefault();
   e.stopPropagation();
@@ -234,8 +252,12 @@ function onArrowKey(e: KeyboardEvent): void {
   }
   lastArrowAt = performance.now();
   const cur = getCurrentFocusKey();
-  if (!cur) {
+  if (!cur || !elementOf(cur)) {
+    // nothing is focused (the focused control unmounted: a sheet closed, a row re-rendered, a restore removed it): the remote must never be dead.
+    // The press lands on a sensible control instead of vanishing; the next one moves from there.
     pending.length = 0;
+    recoverFocus();
+    lock(lastArrowAt);
     return;
   }
   // the focused control's own handler first: false = it dealt with the key (a slider, a seek bar, a custom jump)
@@ -292,7 +314,7 @@ function onArrowKey(e: KeyboardEvent): void {
 }
 
 // read-only hook for the D-pad audit (scripts/dpad-audit.mjs) and the e2e specs: set / read the focus without a key press
-if (typeof window !== 'undefined') (window as unknown as { __evsiuNav?: unknown }).__evsiuNav = { setFocus, getCurrentFocusKey, doesFocusableExist, nextFocusKey };
+if (typeof window !== 'undefined') (window as unknown as { __evsiuNav?: unknown }).__evsiuNav = { setFocus, getCurrentFocusKey, doesFocusableExist, nextFocusKey, recoverFocus, hasOwnArrow: (k: string) => !!arrowFns.get(k)?.own?.() };
 
 /** the element's untransformed size, centred where it is drawn (scale / lift on focus don't change what is beside it) */
 function layoutRect(node: HTMLElement) {
@@ -322,9 +344,28 @@ function layoutRect(node: HTMLElement) {
  * All of it goes through nav/scrollAnim.ts: one rAF ease-out that a held key retargets in place. Reads first, writes after. */
 const gutters = new WeakMap<HTMLElement, number>();
 
+/** the nearest ancestor that scrolls sideways (overflow-x auto / scroll and really wider than it is), or null */
+function hScroller(el: HTMLElement): HTMLElement | null {
+  let a = el.parentElement;
+  for (let i = 0; a && a !== document.body && i < 8; i++, a = a.parentElement) {
+    if (a.scrollWidth > a.clientWidth + 4) {
+      const ox = getComputedStyle(a).overflowX;
+      if (ox === 'auto' || ox === 'scroll') return a;
+    }
+  }
+  return null;
+}
+
 function revealFocused(el: HTMLElement | null, byArrow = false, noPage = false): void {
   if (!el) return;
-  const track = el.closest('.row-track') as HTMLElement | null;
+  // a shelf is `.row-track`; any other horizontally scrolling strip (the Collections hub shelves, a chip row, a sports strip) is found by its overflow,
+  // so a focus that moves along it brings the card into view like a rail (it used to run off the edge unseen)
+  let track = el.closest('.row-track') as HTMLElement | null;
+  let ownLeft = el.offsetLeft;
+  if (!track) {
+    track = hScroller(el);
+    if (track) ownLeft = el.getBoundingClientRect().left - track.getBoundingClientRect().left + track.scrollLeft;
+  }
   const sheet = el.closest('.modal') as HTMLElement | null;
   const kbd = document.documentElement.classList.contains('kbd');
   const scroller = (el.closest('[data-scroll]') as HTMLElement | null) ?? null;
@@ -334,7 +375,7 @@ function revealFocused(el: HTMLElement | null, byArrow = false, noPage = false):
   if (track) {
     let gutter = gutters.get(track);
     if (gutter === undefined) gutters.set(track, (gutter = parseFloat(getComputedStyle(track).paddingLeft) || 32));
-    railLeft = railRevealLeft({ offsetLeft: el.offsetLeft, offsetWidth: el.offsetWidth, scrollLeft: track.scrollLeft, clientWidth: track.clientWidth, gutter, byTouch: inputIsTouch() });
+    railLeft = railRevealLeft({ offsetLeft: ownLeft, offsetWidth: el.offsetWidth, scrollLeft: track.scrollLeft, clientWidth: track.clientWidth, gutter, byTouch: inputIsTouch() });
   }
   let sheetTop: number | null = null;
   if (sheet && sheet.scrollHeight > sheet.clientHeight + 2) {
@@ -348,7 +389,9 @@ function revealFocused(el: HTMLElement | null, byArrow = false, noPage = false):
   if (!sheet && kbd && !noPage) {
     const rect = anchor.getBoundingClientRect();
     const cur = scroller ? scroller.scrollTop : window.scrollY;
-    if (anchor.hasAttribute('data-top')) pageTop = 0;
+    // the top bar (fixed) and any `data-top` block: the page goes back to its top. (Focus on a tab while the page was scrolled left the page where
+    // it was, so the bar overlapped a rail's cards and Left / Right / Up / Down from a tab measured against them.)
+    if (anchor.hasAttribute('data-top') || el.closest('.tabbar-wrap')) pageTop = 0;
     else {
       const vh = window.innerHeight;
       const line = vh * 0.3;
@@ -447,7 +490,7 @@ export function Focusable({ as = 'button', focusKey, className = '', style, chil
   const arrowRef = useRef(onArrow);
   arrowRef.current = onArrow;
   useEffect(() => {
-    const fn = (dir: Dir) => arrowRef.current?.(dir, { pressedKeys: {} } as never, {} as never);
+    const fn = Object.assign((dir: Dir) => arrowRef.current?.(dir, { pressedKeys: {} } as never, {} as never), { own: () => !!arrowRef.current });
     arrowFns.set(realKey, fn);
     return () => {
       if (arrowFns.get(realKey) === fn) arrowFns.delete(realKey);
@@ -588,16 +631,7 @@ export function useBackHandler(fn: BackFn, active = true): void {
   }, [active]);
 }
 
-export function isBackKey(e: KeyboardEvent): boolean {
-  if (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack' || e.keyCode === 10009 || e.keyCode === 461) return true;
-  if (e.keyCode === 4 && (!e.key || e.key === 'Unidentified')) return true; // raw Android KEYCODE_BACK
-  if (e.key === 'Backspace') {
-    const t = e.target as HTMLElement | null;
-    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return false;
-    return true;
-  }
-  return false;
-}
+export { isBackKey, dirOfKey };
 
 /** Runs the top back handler; returns true when one consumed the event. */
 export function runBackStack(): boolean {
