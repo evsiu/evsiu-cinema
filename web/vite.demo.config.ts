@@ -27,6 +27,8 @@ export default defineConfig({
     'import.meta.env.VITE_DEMO': JSON.stringify('1'),
     'import.meta.env.VITE_SOURCE': JSON.stringify('mock'),
     __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
+    __BUILD_SHA__: JSON.stringify('packaged'),
+    __APP_VERSION__: JSON.stringify('packaged'),
   },
   publicDir: false,
   resolve: { alias: resolveAliases },

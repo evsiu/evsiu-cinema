@@ -21,7 +21,8 @@
 /* Live guide on a phone: the channel column (a number and a star) is 100 px: the number must not run under the star */
 @media (max-width: 760px) {
   .guide2-ch { gap: 0.3rem; padding: 0 0.2rem 0 0.35rem; }
-  .guide2-ch .ch-num { min-width: 0; font-size: 0.8rem; }
+  .guide2-ch .ch-num { min-width: 0; font-size: 0.8rem; width: 3.7ch; }
+  .guide2-ch .src-mark { display: none; }
   .guide2-ch .ch-star { right: 4px; }
 }
 

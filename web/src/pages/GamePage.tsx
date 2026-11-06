@@ -3,6 +3,7 @@
 // win-probability chart with scoring markers you can scrub, line score; final: recap, win probability, top performers as cutout
 // cards). Every panel exists only if the data does. Spoiler-free keeps its exact rules: with scores hidden no score, play, box score,
 // win probability, line score or performer line is rendered for a game that has started.
+import { gameState } from '../../../shared/game-state';
 import { addIntent, hasIntent, matchProgram, removeIntent } from '../app/pendingRec';
 import { imgUrl } from '../components/imgUrl';
 import { useEffect, useMemo, useState } from 'react';
@@ -105,7 +106,7 @@ export function GamePage() {
   type GTab = 'overview' | 'plays' | 'box' | 'shots';
   const [tabSel, setTab] = usePageStateOf<GTab>('tab', 'overview', true);
   const [more, setMore] = useState(false);
-  const state = data?.game.state;
+  const state = data ? gameState(data.game) : undefined;
   // when the current data arrived: the venue overlay's accuracy gate refuses a feed that has gone stale
   const [fetchedAt, setFetchedAt] = useState(0);
   useEffect(() => { if (data) setFetchedAt(Date.now()); }, [data]);
@@ -120,7 +121,8 @@ export function GamePage() {
   if (!league) return <ErrorNote error={new Error('Unknown league')} retry={() => nav('/sports')} />;
   if (error && !data) return <ErrorNote error={error} retry={reload} />;
   if (!data) return <Spinner />;
-  const g = data.game;
+  // one state for the whole page: a game whose own status line says Final is finished, whatever else the feed claims (LIVE and Final together)
+  const g = state === data.game.state ? data.game : { ...data.game, state: state! };
   const [away, home] = g.sides ?? [];
   if (!away || !home) return <ErrorNote error={new Error('No details for this game')} retry={() => nav('/sports')} />;
   const [ca, ch] = pairColors(away, home);

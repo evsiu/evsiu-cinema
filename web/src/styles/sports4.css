@@ -4,7 +4,7 @@
    Sizes: base = desktop, html.layout-tv = 10-foot (1080p, names 1.5rem, scores 2.5rem), max-width 760px = phone. */
 
 :root { --s4-card: var(--surface, #1b1c23); --s4-line: rgba(255, 255, 255, .09); --s4-live: #ff3b30; --s4-r: 22px; }
-.s4-kick { text-transform: uppercase; letter-spacing: .14em; font-size: .78rem; font-weight: 500; opacity: .8; }
+.s4-kick { text-transform: uppercase; letter-spacing: .14em; font-size: .78rem; font-weight: 400; opacity: .8; }
 
 /* ---------- league masthead ---------- */
 .lm-head { position: relative; overflow: hidden; padding: calc(var(--tab-h) + 1.5rem) var(--gutter) 1.6rem;
@@ -16,7 +16,7 @@
 .lm .lg-back { position: static; flex: none; }
 .lm-title { display: grid; gap: .15rem; min-width: 0; flex: 1 1 18rem; }
 .lm-title h1 { margin: 0; font-size: clamp(1.9rem, 3.4vw, 3rem); line-height: 1.05; letter-spacing: -.02em; text-shadow: none; }
-.lm .lg-kicker { text-transform: uppercase; letter-spacing: .14em; font-size: .78rem; font-weight: 500; opacity: .78; }
+.lm .lg-kicker { text-transform: uppercase; letter-spacing: .14em; font-size: .78rem; font-weight: 400; opacity: .78; display: block; min-width: 0; white-space: nowrap; overflow: hidden; }
 .lm-tools { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
 .lm .lg-pill { background: rgba(255, 255, 255, .14); -webkit-backdrop-filter: none; backdrop-filter: none; border: 0; color: inherit; font: inherit; font-size: .92rem; font-weight: 500; padding: .45rem 1rem; border-radius: 999px; }
 .lm .lg-pill.live { background: var(--s4-live); color: #fff; }
@@ -36,7 +36,7 @@
 .s4-days .sg-day { flex: none; min-width: 3.9rem; padding: .35rem .6rem; border-radius: 16px; gap: 0; background: rgba(255, 255, 255, .07); }
 .s4-days .sg-day small { font-size: .78rem; opacity: .75; letter-spacing: .04em; }
 .s4-days .sg-day b { font-size: 1.45rem; line-height: 1.15; font-variant-numeric: tabular-nums; }
-.s4-days .sg-day.today small { color: #ff8a82; opacity: 1; font-weight: 500; }
+.s4-days .sg-day.today small { color: #ff8a82; opacity: 1; font-weight: 400; }
 .s4-days .sg-day.on { background: #f5f1ea; color: #0e0f14; }
 .s4-days .sg-day.on small { color: #0e0f14; opacity: .7; }
 .s4-days .sg-day[data-focused="true"] { outline: 3px solid var(--focus, #fff); outline-offset: 2px; }
@@ -49,7 +49,7 @@
 .s4-bleed { margin-left: calc(var(--gutter) * -1); margin-right: calc(var(--gutter) * -1); }
 .s4-bleed .tl { margin-bottom: 0; }
 .lm .lg-h { font-size: 1.3rem; display: flex; align-items: center; gap: .7rem; }
-.lm .lg-h small { font-size: .95rem; opacity: .6; font-weight: 500; }
+.lm .lg-h small { font-size: .95rem; opacity: .6; font-weight: 400; }
 .lg-h-more { margin-left: .4rem; }
 .lm .lg-more { justify-self: start; }
 .lm .lg-more[data-focused="true"], .lm .chip[data-focused="true"] { outline: 3px solid var(--focus, #fff); outline-offset: 2px; }
@@ -67,7 +67,7 @@
 .sg-card.g4[data-focused="true"] { outline: 3px solid var(--focus, #fff); outline-offset: 3px; transform: translateY(-3px); background: var(--s4-card); }
 .sg-card.g4:hover { transform: translateY(-2px); }
 .sg-card.g4 .sg-head { min-height: 1.9rem; font-size: .88rem; opacity: 1; gap: .6rem; }
-.sg-card.g4 .sg-state { font-size: .92rem; font-weight: 500; letter-spacing: .01em; }
+.sg-card.g4 .sg-state { font-size: .92rem; font-weight: 400; letter-spacing: .01em; }
 .sg-card.g4 .sg-cast { font-size: .88rem; opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sg-card.g4 .sg-watch { margin: 0; padding: .28rem .8rem; font-size: .85rem; flex: none; max-width: 62%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sg-card.g4 .sg-sides { position: relative; display: grid; gap: .5rem; }
@@ -82,8 +82,8 @@
 .sg-card.g4 .sg-side.lose { opacity: .5; }
 .sg-card.g4 .sg-side.lose .sg-score { font-weight: 500; }
 .g4-when { position: absolute; right: 0; top: 50%; transform: translateY(-50%); display: flex; align-items: baseline; gap: .3rem; font-variant-numeric: tabular-nums; }
-.g4-when b { font-size: 2rem; font-weight: 500; letter-spacing: -.02em; }
-.g4-when small { font-size: .95rem; font-weight: 500; opacity: .7; }
+.g4-when b { font-size: 2rem; font-weight: 400; letter-spacing: -.02em; }
+.g4-when small { font-size: .95rem; font-weight: 400; opacity: .7; }
 .sg-card.g4 .sg-story { font-size: 1rem; opacity: .75; }
 .sg-card.g4 .sg-title { font-size: 1.15rem; }
 .sg-card.g4 .sg-field li, .sg-card.g4 .sg-bouts li { font-size: 1.02rem; }
@@ -115,7 +115,7 @@
 .s4-feat-info small { font-size: .9rem; opacity: .72; line-height: 1.35; }
 .s4-feat-hidden { display: inline-flex; align-items: center; gap: .35rem; }
 .s4-feat-watch { flex-direction: column; align-self: stretch; height: auto; min-width: 9.5rem; padding: 1rem 1.2rem; gap: .35rem; text-align: center; border-radius: 22px; }
-.s4-feat-watch small { font-size: .85rem; opacity: .85; font-weight: 500; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s4-feat-watch small { font-size: .85rem; opacity: .85; font-weight: 400; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .s4-feat-watch[data-focused="true"] { outline: 3px solid var(--focus, #fff); outline-offset: 3px; }
 
 /* ---------- standings: the panel on the overview ---------- */
@@ -123,7 +123,7 @@
 .lg-mini-head { padding: 0 .6rem .5rem; font-size: .85rem; }
 .lg-mini-row { position: relative; grid-template-columns: 1.6rem 30px minmax(0, 1fr) auto; gap: .7rem; padding: .55rem .6rem .7rem; border-radius: 14px; font-size: 1.02rem; box-shadow: inset 4px 0 0 var(--edge, transparent); }
 .lg-mini-row[data-focused="true"] { outline: 3px solid var(--focus, #fff); outline-offset: 1px; background: rgba(255, 255, 255, .1); }
-.lg-mini-row span { font-weight: 500; }
+.lg-mini-row span { font-weight: 400; }
 .lg-mini-bar { display: block; position: absolute; left: 3.6rem; right: .8rem; bottom: .3rem; height: 3px; border-radius: 3px; background: var(--lb); opacity: .85; transform-origin: 0 50%; text-decoration: none; }
 
 /* ---------- standings: the full table ---------- */
@@ -143,15 +143,15 @@
 .league-page .st-row.band { background: var(--s4-card); }
 .league-page .st-row.fav { background: rgba(77, 166, 181, .24); }
 .league-page .st-row[data-focused="true"] { outline: 3px solid var(--focus, #fff); outline-offset: 1px; background: rgba(255, 255, 255, .12); }
-.st-rank { display: inline-flex; align-items: baseline; gap: .2rem; font-size: 1.1rem; font-weight: 500; opacity: .85; }
-.st-move { font-style: normal; font-size: .7rem; font-weight: 500; }
+.st-rank { display: inline-flex; align-items: baseline; gap: .2rem; font-size: 1.1rem; font-weight: 400; opacity: .85; }
+.st-move { font-style: normal; font-size: .7rem; font-weight: 400; }
 .st-move.up { color: #34c759; } .st-move.down { color: #ff6b61; }
 .st-team { position: relative; align-self: stretch; display: flex; align-items: center; gap: .8rem; }
 .st-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.12rem; }
 .st-bar { position: absolute; left: 0; right: 0; bottom: .35rem; height: 3px; border-radius: 3px; background: var(--lb, #4aa3ff); opacity: .8; transform-origin: 0 50%; }
 .st-grid > span { font-size: 1.08rem; }
 .st-head > span { font-size: .8rem; }
-.st-streak { font-style: normal; font-weight: 500; font-size: .88rem; padding: .12rem .55rem; border-radius: 999px; background: rgba(255, 255, 255, .1); }
+.st-streak { font-style: normal; font-weight: 400; font-size: .88rem; padding: .12rem .55rem; border-radius: 999px; background: rgba(255, 255, 255, .1); }
 .st-streak.w { background: rgba(52, 199, 89, .22); color: #6fe08f; } .st-streak.l { background: rgba(255, 90, 77, .22); color: #ff8a80; }
 .st-l10 { display: inline-flex; gap: 3px; justify-content: flex-end; align-items: center; }
 .st-l10 i { width: .4rem; height: .9rem; border-radius: 2px; background: rgba(255, 255, 255, .16); }
@@ -183,17 +183,17 @@
 .s4-ld-cut .lg-face { width: auto; height: 21rem; max-width: 24rem; border-radius: 0; background: none; object-fit: contain; object-position: bottom right; }
 .s4-ld-cut .lg-face.ph { width: 14rem; height: 14rem; margin: 0 2rem 2rem 0; border-radius: 50%; font-size: 4rem !important; background: rgba(255, 255, 255, .12); }
 .s4-ld-who { display: grid; gap: .3rem; max-width: 60%; }
-.s4-ld-who small { text-transform: uppercase; letter-spacing: .14em; font-weight: 500; font-size: .85rem; opacity: .85; }
+.s4-ld-who small { text-transform: uppercase; letter-spacing: .14em; font-weight: 400; font-size: .85rem; opacity: .85; }
 .s4-ld-who b { font-size: 1.9rem; line-height: 1.1; }
 .s4-ld-who span { display: inline-flex; align-items: center; gap: .5rem; opacity: .8; font-size: 1.05rem; }
 .s4-ld-val { font-size: 5.2rem; line-height: 1; letter-spacing: -.04em; font-variant-numeric: tabular-nums; margin-top: .3rem; }
 .s4-ld-rest { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; align-content: start; border: 0; }
 .s4-ld-rest li { display: grid; grid-template-columns: 2rem 44px minmax(0, 1fr) auto; align-items: center; gap: .9rem; min-height: 3.6rem; padding: 0 1rem; border-radius: 16px; background: var(--s4-card); font-size: 1.1rem; }
 .s4-ld-rest li[data-focused="true"] { outline: 3px solid var(--focus, #fff); outline-offset: 1px; background: rgba(255, 255, 255, .12); }
-.s4-ld-rest li i { font-style: normal; opacity: .55; font-weight: 500; font-variant-numeric: tabular-nums; }
-.s4-ld-rest li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-.s4-ld-rest li span small { display: block; opacity: .55; font-weight: 500; font-size: .85rem; }
-.s4-ld-rest li em { font-style: normal; font-weight: 500; font-size: 1.3rem; font-variant-numeric: tabular-nums; }
+.s4-ld-rest li i { font-style: normal; opacity: .55; font-weight: 400; font-variant-numeric: tabular-nums; }
+.s4-ld-rest li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+.s4-ld-rest li span small { display: block; opacity: .55; font-weight: 400; font-size: .85rem; }
+.s4-ld-rest li em { font-style: normal; font-weight: 400; font-size: 1.3rem; font-variant-numeric: tabular-nums; }
 .s4-lts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
 .s4-lt { position: relative; overflow: hidden; isolation: isolate; display: flex; align-items: flex-end; min-height: 11rem; padding: 1.1rem 1.2rem; border-radius: 26px; background: #101218; border: 1px solid var(--s4-line); color: inherit; text-align: left; }
 .s4-lt::before { content: ''; position: absolute; left: 0; top: 0; right: 0; bottom: 0; z-index: -2; background: linear-gradient(135deg, var(--la), transparent 80%); opacity: .7; }
@@ -202,7 +202,7 @@
 .s4-lt-cut .lg-face { width: auto; height: 10.5rem; max-width: 12rem; border-radius: 0; background: none; object-fit: contain; object-position: bottom right; }
 .s4-lt-cut .lg-face.ph { width: 7rem; height: 7rem; margin: 0 1rem 1rem 0; border-radius: 50%; background: rgba(255, 255, 255, .12); font-size: 2.2rem !important; }
 .s4-lt-txt { display: grid; gap: .1rem; max-width: 62%; }
-.s4-lt-txt small { text-transform: uppercase; letter-spacing: .12em; font-weight: 500; font-size: .78rem; opacity: .8; }
+.s4-lt-txt small { text-transform: uppercase; letter-spacing: .12em; font-weight: 400; font-size: .78rem; opacity: .8; }
 .s4-lt-txt b { font-size: 1.1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .s4-lt-txt span { font-size: .9rem; opacity: .7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .s4-lt-txt strong { font-size: 2.6rem; line-height: 1.05; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
@@ -269,16 +269,16 @@
 .s4-stage { display: grid; grid-template-columns: 22rem minmax(0, 1fr); gap: 1.6rem; align-items: start; padding: 1.2rem var(--gutter) 0; margin-bottom: 2rem; }
 .s4-stage-rail { display: grid; gap: .5rem; align-content: start; }
 .s4-stage-h { margin: 0 0 .2rem; display: flex; align-items: center; gap: .6rem; font-size: 1.2rem; }
-.s4-stage-h small { opacity: .6; font-size: .95rem; font-weight: 500; }
+.s4-stage-h small { opacity: .6; font-size: .95rem; font-weight: 400; }
 .s4-stage-item { position: relative; display: grid; grid-template-columns: 3.4rem minmax(0, 1fr) auto; align-items: center; gap: .7rem; min-height: 4.2rem; padding: .5rem .9rem .5rem .6rem; border-radius: 18px; background: var(--s4-card); border: 1px solid var(--s4-line); color: inherit; text-align: left; }
 .s4-stage-item.on { border-color: rgba(255, 255, 255, .38); background: rgba(255, 255, 255, .1); }
 .s4-stage-item[data-focused="true"] { outline: 3px solid var(--focus, #fff); outline-offset: 2px; }
 .s4-stage-item.nofeed { opacity: .72; }
-.s4-stage-lg { display: grid; place-items: center; height: 2.4rem; border-radius: 10px; background: rgba(255, 255, 255, .1); font-size: .8rem; font-weight: 500; letter-spacing: .04em; overflow: hidden; }
+.s4-stage-lg { display: grid; place-items: center; height: 2.4rem; border-radius: 10px; background: rgba(255, 255, 255, .1); font-size: .8rem; font-weight: 400; letter-spacing: .04em; overflow: hidden; }
 .s4-stage-t { display: grid; gap: .05rem; min-width: 0; }
 .s4-stage-t b { font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .s4-stage-t small { font-size: .85rem; opacity: .65; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.s4-stage-item em { font-style: normal; font-weight: 500; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.s4-stage-item em { font-style: normal; font-weight: 400; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
 .s4-stage-view { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 1.4rem; align-items: stretch; min-width: 0; }
 .s4-stage-pic { position: relative; width: 100%; height: 0; padding-top: 56.25%; border-radius: 26px; overflow: hidden; background: #0b0c10; box-shadow: 0 10px 40px rgba(0, 0, 0, .4); }
 .s4-stage-pic .lps-video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .4s; background: #000; }
@@ -300,7 +300,7 @@
 /* ---------- hub: league directory ---------- */
 .sports-page .ld-tile { border-radius: 26px; }
 .sports-page .ld-tile[data-focused="true"] { outline: 3px solid var(--focus, #fff); }
-.ld-quick .lg-h small { font-size: .95rem; opacity: .6; font-weight: 500; }
+.ld-quick .lg-h small { font-size: .95rem; opacity: .6; font-weight: 400; }
 
 /* ---------- 10-foot ---------- */
 html.layout-tv .s4-kick { font-size: 1.05rem; }

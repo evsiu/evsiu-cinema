@@ -448,6 +448,7 @@ export default function PlayerPage() {
       {phase === 'preparing' && title && (
         <PrepareView
           title={title}
+          lane={lane}
           episodeLabel={(() => {
             const ep = episodeId ? title.seasons?.flatMap((x) => x.episodes).find((e) => e.id === episodeId) : undefined;
             return ep ? `S${ep.season} · E${ep.number}${ep.title ? `  ${ep.title}` : ''}` : undefined;

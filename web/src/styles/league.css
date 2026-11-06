@@ -6,7 +6,7 @@
 .lg-mark { position: absolute; right: var(--gutter); top: 50%; transform: translateY(-46%); font-size: clamp(5rem, 16vw, 13rem); font-weight: 500; letter-spacing: -.04em; line-height: 1; color: rgba(255,255,255,.07); white-space: nowrap; pointer-events: none; user-select: none; }
 .lg-back { position: absolute; top: calc(var(--tab-h) + .6rem); left: var(--gutter); z-index: 2; }
 .lg-hero-body { position: relative; z-index: 1; display: grid; gap: .55rem; max-width: 46rem; }
-.lg-kicker { text-transform: uppercase; letter-spacing: .16em; font-size: .75rem; font-weight: 500; opacity: .75; }
+.lg-kicker { text-transform: uppercase; letter-spacing: .16em; font-size: .75rem; font-weight: 400; opacity: .75; }
 .lg-hero h1 { margin: 0; font-size: clamp(2rem, 5vw, 3.6rem); line-height: 1.05; letter-spacing: -.02em; }
 .lg-hero p { margin: 0; font-size: 1.1rem; opacity: .8; }
 .lg-chips { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .5rem; }
@@ -18,7 +18,7 @@
 .lg-body { display: grid; gap: 2.4rem; padding: 1.8rem var(--gutter) 0; }
 .lg-block { display: grid; gap: 1rem; align-content: start; min-width: 0; }
 .lg-h { margin: 0; font-size: 1.25rem; letter-spacing: -.01em; display: flex; align-items: baseline; gap: .7rem; }
-.lg-h small { font-size: .82rem; font-weight: 500; opacity: .6; }
+.lg-h small { font-size: .82rem; font-weight: 400; opacity: .6; }
 .lg-cols { display: grid; grid-template-columns: minmax(0, 1fr) 21rem; gap: 2rem; align-items: start; }
 .lg-games { grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: 1rem; }
 .lg-games .sg-card { padding: 1rem 1.15rem; gap: .7rem; border-radius: 20px; }
@@ -38,8 +38,8 @@
 .lg-mini-row { display: grid; grid-template-columns: 1.4rem minmax(24px, auto) minmax(0, 1fr) auto; align-items: center; gap: .7rem; padding: .5rem; border-radius: 12px; font-size: .92rem; }
 .lg-mini-row[data-focused="true"] { outline: 2px solid var(--focus, #fff); background: rgba(255,255,255,.08); }
 .lg-mini-row i { opacity: .5; font-style: normal; font-variant-numeric: tabular-nums; }
-.lg-mini-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-.lg-mini-row em { font-style: normal; font-weight: 500; font-variant-numeric: tabular-nums; margin-left: .5rem; } /* a full-width team name never touches the figure */
+.lg-mini-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+.lg-mini-row em { font-style: normal; font-weight: 400; font-variant-numeric: tabular-nums; margin-left: .5rem; } /* a full-width team name never touches the figure */
 .lg-side { position: sticky; top: calc(var(--tab-h) + 1rem); }
 
 /* leaders */
@@ -57,7 +57,7 @@
 .lg-leader-rest li i { opacity: .45; font-style: normal; font-variant-numeric: tabular-nums; }
 .lg-leader-rest li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lg-leader-rest li small { opacity: .5; }
-.lg-leader-rest li em { font-style: normal; font-weight: 500; font-variant-numeric: tabular-nums; }
+.lg-leader-rest li em { font-style: normal; font-weight: 400; font-variant-numeric: tabular-nums; }
 .lg-face { border-radius: 50%; object-fit: cover; background: rgba(255,255,255,.1); flex: none; }
 .lg-face.ph { --tb-floor: 14px; display: inline-grid; place-items: center; font-weight: 500; font-size: max(var(--tb-floor), calc(var(--bs, 40) * .34px)); padding: 0 .3em; box-sizing: border-box; min-width: max-content; white-space: nowrap; overflow: visible; text-overflow: clip; }
 html.layout-tv .lg-face.ph { --tb-floor: var(--tv-lab, 22px); }
@@ -71,7 +71,7 @@ html.layout-tv .lg-face.ph { --tb-floor: var(--tv-lab, 22px); }
 .ld-tile[data-focused="true"], .ld-tile:hover { transform: translateY(-2px) scale(1.01); outline: 2px solid var(--focus, #fff); outline-offset: 2px; }
 .ld-short { font-size: 1.55rem; letter-spacing: -.02em; line-height: 1.1; }
 .ld-name { font-size: .82rem; opacity: .75; }
-.ld-fav { position: absolute; top: .8rem; right: .9rem; font-style: normal; font-size: .7rem; font-weight: 500; padding: .15rem .6rem; border-radius: 999px; background: rgba(255,255,255,.2); }
+.ld-fav { position: absolute; top: .8rem; right: .9rem; font-style: normal; font-size: .7rem; font-weight: 400; padding: .15rem .6rem; border-radius: 999px; background: rgba(255,255,255,.2); }
 
 /* olympics */
 .oly-count { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.4rem; }
@@ -84,7 +84,7 @@ html.layout-tv .lg-face.ph { --tb-floor: var(--tv-lab, 22px); }
 .oly-row[data-focused="true"] { outline: 2px solid var(--focus, #fff); background: rgba(255,255,255,.1); }
 .oly-row b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .oly-row em { font-style: normal; opacity: .65; font-size: .85rem; }
-.oly-when { font-size: .82rem; opacity: .7; } .oly-when.live { color: #ff5a5f; font-weight: 500; opacity: 1; }
+.oly-when { font-size: .82rem; opacity: .7; } .oly-when.live { color: #ff5a5f; font-weight: 400; opacity: 1; }
 .oly-tags { display: flex; flex-wrap: wrap; gap: .5rem; margin: .2rem 0 1rem; }
 .oly-tags span { padding: .35rem .85rem; border-radius: 999px; background: rgba(255,255,255,.07); font-size: .85rem; }
 
@@ -107,13 +107,13 @@ html.layout-tv .lg-face.ph { --tb-floor: var(--tv-lab, 22px); }
 .lg-chan-meta { display: grid; gap: .15rem; min-width: 0; }
 .lg-chan-meta b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .95rem; }
 .lg-chan-meta small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .65; }
-.lg-chan-live { position: absolute; top: .55rem; right: .7rem; font-style: normal; font-size: .62rem; font-weight: 500; letter-spacing: .06em; padding: .1rem .45rem; border-radius: 999px; background: #ff3b30; color: #fff; }
+.lg-chan-live { position: absolute; top: .55rem; right: .7rem; font-style: normal; font-size: .62rem; font-weight: 400; letter-spacing: .06em; padding: .1rem .45rem; border-radius: 999px; background: #ff3b30; color: #fff; }
 @media (max-width: 640px) { .lg-chan-row { grid-template-columns: 1fr; } }
 
 /* the "N live now" / "N games today" chips open the list of which ones */
 button.lg-pill, .lg-pill[role], .lg-chips .lg-pill { cursor: pointer; }
 .lg-pill-list { list-style: none; margin: .7rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem; max-width: 60rem; }
-.lg-pl-row { display: flex; align-items: center; gap: .8rem; padding: .5rem .95rem; border-radius: 14px; background: rgba(255,255,255,.1); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); font-size: .9rem; font-weight: 500; cursor: pointer; }
+.lg-pl-row { display: flex; align-items: center; gap: .8rem; padding: .5rem .95rem; border-radius: 14px; background: rgba(255,255,255,.1); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); font-size: .9rem; font-weight: 400; cursor: pointer; }
 .lg-pl-s { font-variant-numeric: tabular-nums; opacity: .8; }
 .lg-pl-s.live { color: #ff6b61; opacity: 1; }
 
@@ -123,6 +123,6 @@ button.lg-pill, .lg-pill[role], .lg-chips .lg-pill { cursor: pointer; }
 .lg-custom-panel .chip.on { background: rgba(255,255,255,.18); }
 /* standings movement on the overview's mini table: a tiny arrow under the rank (colour + shape, never colour alone) */
 .lg-mini-row i { line-height: 1.05; }
-.lg-mini-mv { display: block; font-size: .5rem; font-style: normal; font-weight: 500; opacity: 1; line-height: 1; }
+.lg-mini-mv { display: block; font-size: .5rem; font-style: normal; font-weight: 400; opacity: 1; line-height: 1; }
 .lg-mini-mv.up { color: #46d27a; } .lg-mini-mv.down { color: #ff6b6b; }
 html.layout-tv .lg-mini-mv { font-size: .65rem; }

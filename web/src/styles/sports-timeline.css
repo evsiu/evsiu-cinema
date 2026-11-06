@@ -44,7 +44,7 @@
 .tl-badge.rec { background: #c0392b; }
 .tl-badge.done { background: rgba(20, 22, 28, 0.78); backdrop-filter: blur(6px); }
 .tl-when { position: absolute; left: 0; right: 0; bottom: 0; padding: 1.4rem 0.8rem 0.55rem; background: linear-gradient(0deg, rgba(0, 0, 0, 0.78), transparent); display: flex; align-items: baseline; gap: 0.6rem; z-index: 2; }
-.tl-when b { font-size: 1.35rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+.tl-when b { font-size: 1.35rem; font-weight: 400; font-variant-numeric: tabular-nums; }
 .tl-when small { font-size: 0.74rem; opacity: 0.8; }
 .tl-act { position: absolute; right: 8px; top: 8px; z-index: 3; display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.72rem; font-weight: 500; padding: 4px 9px; border-radius: 999px; background: rgba(15, 17, 22, 0.78); backdrop-filter: blur(6px); color: #fff; }
 .tl-act.on { background: rgba(229, 72, 59, 0.9); }
@@ -61,7 +61,7 @@
 .tl-quiet.end { aspect-ratio: auto; width: 12rem; border-style: solid; border-color: transparent; }
 .tl-empty { padding: 0 var(--gutter); }
 
-.tl-snap { position: absolute; bottom: -1.5rem; z-index: 5; border: 0; border-radius: 999px; padding: 0.32rem 0.8rem; background: #e5483b; color: #fff; font-weight: 500; font-size: 0.76rem; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4); cursor: pointer; }
+.tl-snap { position: absolute; bottom: -1.5rem; z-index: 5; border: 0; border-radius: 999px; padding: 0.32rem 0.8rem; background: #e5483b; color: #fff; font-weight: 400; font-size: 0.76rem; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4); cursor: pointer; }
 .tl[data-seg='past'] .tl-snap { right: var(--gutter); }
 .tl[data-seg='future'] .tl-snap { left: var(--gutter); }
 
@@ -98,7 +98,7 @@ html.layout-tv .sports-page .ld-grid > .ld-tile { width: 19rem; }
 .slide-row { min-width: 0; max-width: 100%; }
 .sports-page .ld-group { grid-template-columns: minmax(0, 1fr); }
 
-.tl-stop { position: absolute; right: 8px; top: 8px; z-index: 4; display: inline-flex; align-items: center; gap: .35rem; font: inherit; font-size: .72rem; font-weight: 500; padding: 4px 10px; border-radius: 999px; border: 0; background: rgba(229, 72, 59, .92); color: #fff; cursor: pointer; }
+.tl-stop { position: absolute; right: 8px; top: 8px; z-index: 4; display: inline-flex; align-items: center; gap: .35rem; font: inherit; font-size: .72rem; font-weight: 400; padding: 4px 10px; border-radius: 999px; border: 0; background: rgba(229, 72, 59, .92); color: #fff; cursor: pointer; }
 .tl-stop:hover { background: #ff5a4d; }
 
 /* a channel's mark on its own ground (ChannelLogo): the whole logo, centred, on a fill sampled from the logo's edge — never cropped, never a blank tile */

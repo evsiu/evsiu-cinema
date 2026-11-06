@@ -213,13 +213,14 @@ export function Modal({ open, onClose, children, title, className = '', focusKey
   );
 }
 
-export function Toasts({ toasts }: { toasts: { id: number; text: string; kind?: string }[] }) {
+export function Toasts({ toasts }: { toasts: { id: number; text: string; kind?: string; action?: { label: string; run: () => void } }[] }) {
   return (
     <div className="toasts" aria-live="polite">
       {toasts.map((t) => (
         <div key={t.id} className={`toast glass glass-dark ${t.kind ?? ''}`}>
           {t.kind && <span className={`avail-mark mark-${t.kind}`} aria-hidden="true" />}
           {t.text}
+          {t.action && <button type="button" className="toast-act" onClick={t.action.run} data-testid="toast-action">{t.action.label}</button>}
         </div>
       ))}
     </div>

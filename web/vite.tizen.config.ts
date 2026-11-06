@@ -30,6 +30,8 @@ export default defineConfig({
   css: { postcss: { plugins: [compat()] } },
   define: {
     __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
+    __BUILD_SHA__: JSON.stringify('packaged'),
+    __APP_VERSION__: JSON.stringify('packaged'),
     'import.meta.env.VITE_ROUTER': JSON.stringify('hash'),
     'import.meta.env.VITE_SOURCE': JSON.stringify('live'),
     'import.meta.env.VITE_SERVER_SETUP': JSON.stringify('1'),

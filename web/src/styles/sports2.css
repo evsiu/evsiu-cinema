@@ -18,7 +18,7 @@
 .f1-veil { max-width: 640px; margin: 24px auto; text-align: center; } .f1-veil [data-focus-section], .f1-veil .focus-section { display: flex; gap: 10px; justify-content: center; margin-top: 14px; }
 .f1-chart { width: 100%; height: auto; overflow: visible; } .f1-grid { stroke: rgba(255,255,255,.09); stroke-width: 1; } .f1-axis { font-size: 10.5px; fill: rgba(255,255,255,.55); }
 .f1-line polyline { fill: none; stroke: var(--c); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: f1-draw 1.4s calc(var(--i) * 90ms) cubic-bezier(.3,.7,.2,1) forwards; transition: opacity .25s, stroke-width .25s; }
-.f1-line circle { fill: var(--c); opacity: 0; animation: sp-pop .4s calc(var(--i) * 90ms + 1.2s) forwards; } .f1-code { font-size: 11px; font-weight: 500; fill: var(--c); opacity: 0; animation: sp-pop .4s calc(var(--i) * 90ms + 1.2s) forwards; }
+.f1-line circle { fill: var(--c); opacity: 0; animation: sp-pop .4s calc(var(--i) * 90ms + 1.2s) forwards; } .f1-code { font-size: 11px; font-weight: 400; fill: var(--c); opacity: 0; animation: sp-pop .4s calc(var(--i) * 90ms + 1.2s) forwards; }
 .f1-line.alt polyline { stroke-width: 1.7; filter: brightness(1.35) saturate(.8); } .f1-line.dim { opacity: .18; } .f1-line.on polyline { stroke-width: 4.2; }
 @keyframes f1-draw { to { stroke-dashoffset: 0; } }
 .f1-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
@@ -26,7 +26,7 @@
 .f1-chip i { width: 10px; height: 10px; border-radius: 50%; background: var(--c); } .f1-chip b { opacity: .7; font-variant-numeric: tabular-nums; }
 .f1-chip.on, .f1-chip[data-focused="true"] { background: rgba(255,255,255,.18); transform: translateY(-2px); } .f1-chip[data-focused="true"] { outline: 2px solid var(--focus, #fff); }
 .f1-podium { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; align-items: end; text-align: center; }
-.f1-step strong { display: block; font-size: 1.7rem; font-variant-numeric: tabular-nums; } .f1-step span { display: block; font-weight: 500; margin-top: 2px; } .f1-step small { display: block; opacity: .65; font-size: .72rem; min-height: 1.8em; }
+.f1-step strong { display: block; font-size: 1.7rem; font-variant-numeric: tabular-nums; } .f1-step span { display: block; font-weight: 400; margin-top: 2px; } .f1-step small { display: block; opacity: .65; font-size: .72rem; min-height: 1.8em; }
 .f1-block { margin-top: 8px; border-radius: 12px 12px 0 0; background: linear-gradient(var(--c), color-mix(in srgb, var(--c) 30%, #000)); display: grid; place-items: center; transform-origin: bottom; animation: tp-grow .8s .2s both cubic-bezier(.2,.8,.2,1); color: #0b0b10; font-size: 1.6rem; }
 .f1-step.s1 .f1-block { height: 120px; } .f1-step.s2 .f1-block { height: 86px; } .f1-step.s3 .f1-block { height: 62px; }
 .f1-teams { display: grid; gap: 9px; } .f1-team { display: grid; grid-template-columns: 110px 1fr 44px; align-items: center; gap: 10px; animation: sp-rise .4s calc(var(--i) * 40ms) both; }
@@ -44,7 +44,7 @@
 /* the hidden-results card: air between the text and its two buttons */
 .f1-veil p { margin: .5rem 0 1.3rem; line-height: 1.45; }
 .f1-veil .f1-veil-actions { display: flex; gap: 12px; justify-content: center; margin-top: 0; }
-.st-move { display: block; font-style: normal; font-size: .62rem; font-weight: 500; line-height: 1; margin-top: 2px; letter-spacing: .02em; }
+.st-move { display: block; font-style: normal; font-size: .62rem; font-weight: 400; line-height: 1; margin-top: 2px; letter-spacing: .02em; }
 .st-move.up { color: #46d27a; }
 .st-move.down { color: #ff6b6b; }
 .tp-wide { grid-column: 1 / -1; }

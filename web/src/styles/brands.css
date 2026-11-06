@@ -625,6 +625,11 @@ html.glass-lite .brand-tile.has-art {
 /* the badge / tagline start RIGHT of the Back button (they used to sit under it, so the page's name was unreadable) */
 .brand-page .brand-stage:not(.season-stage) { left: calc(var(--gutter) + 8.6rem); top: 5.2rem; }
 .brand-page .brand-stage.season-stage { left: calc(var(--gutter) + 8.6rem); top: 5.2rem; }
+/* batch 20: the badge sat under the top bar's pill (and, on a TV, over the logo): it starts below the bar; a TV has no Back button, so it starts at the gutter */
+@media (min-width: 761px) {
+  .brand-page .brand-stage, .brand-page .brand-stage.season-stage { top: 9rem; }
+}
+html.layout-tv .brand-page .brand-stage, html.layout-tv .brand-page .brand-stage.season-stage { left: var(--gutter); }
 @media (max-width: 760px) {
   .brand-page .brand-stage, .brand-page .brand-stage.season-stage { left: calc(16px + 4.8rem); top: 4.4rem; }
 }

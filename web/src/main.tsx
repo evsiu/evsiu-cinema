@@ -73,7 +73,7 @@ if (tizen?.tvinputdevice) {
 
 function start(source: CinemaSource) {
   applyGlassMode(glassOverride() ?? source.getSettings().glass);
-  (window as unknown as { __evsiu: unknown }).__evsiu = { mode: source.mode, build: __BUILD_TIME__, perf: perfSnapshot };
+  (window as unknown as { __evsiu: unknown }).__evsiu = { mode: source.mode, build: __BUILD_TIME__, perf: perfSnapshot, queue: () => (source as unknown as { pendingPrepares?: () => string[] }).pendingPrepares?.() ?? [] };
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <AppProvider source={source}>

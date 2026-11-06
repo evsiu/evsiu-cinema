@@ -5,6 +5,9 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
+# a Docker build has no repo metadata: the commit is passed in (docker build --build-arg BUILD_SHA=<short sha>); Settings > About and /healthz show it
+ARG BUILD_SHA=
+ENV BUILD_SHA=$BUILD_SHA
 # media for MockSource is committed (scripts/gen-media.sh regenerates it with ffmpeg)
 # VITE_SOURCE=live: this SPA is always served by its BFF, so it never guesses "demo" from a slow or failing
 # /api/config — it retries ("Reconnecting to evsiu…") and the BFF's MODE decides (web/src/app/boot.ts)

@@ -4,6 +4,13 @@ import { fileURLToPath } from 'node:url';
 import { readdirSync, readFileSync } from 'node:fs';
 import type { AliasOptions, Plugin } from 'vite';
 import compat from './postcss-compat.mjs';
+import { buildInfo } from '../scripts/buildinfo.mjs';
+
+const BUILD = buildInfo();
+// dist/web/build.json: which build this bundle is (the server reports it on /api/config and /healthz; Settings > About shows it)
+function buildJson(): Plugin {
+  return { name: 'evsiu-build-json', generateBundle() { this.emitFile({ type: 'asset', fileName: 'build.json', source: JSON.stringify(BUILD) }); } };
+}
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 
@@ -74,11 +81,11 @@ export function preloadHints(): Plugin {
 export default defineConfig({
   root,
   base: process.env.BASE ?? '/',
-  plugins: [react(), libassAssets(), preloadHints()],
+  plugins: [react(), libassAssets(), preloadHints(), buildJson()],
   resolve: { alias: resolveAliases },
   // Tizen 6.5 ≈ Chromium 85 is the oldest engine we ship to (see postcss-compat.mjs and tests/unit/compat.test.ts)
   css: { postcss: { plugins: [compat()] } },
-  define: { __BUILD_TIME__: JSON.stringify(new Date().toISOString()) },
+  define: { __BUILD_TIME__: JSON.stringify(BUILD.time), __BUILD_SHA__: JSON.stringify(BUILD.sha), __APP_VERSION__: JSON.stringify(BUILD.version) },
   build: {
     outDir: fileURLToPath(new URL('../dist/web', import.meta.url)),
     emptyOutDir: true,
