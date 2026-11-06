@@ -99,7 +99,8 @@ export interface Availability {
 
 export type ImageRef =
   | { kind: 'proc'; seed: string; label: string; variant: 'poster' | 'cover' | 'backdrop' | 'person' | 'still' | 'logo' }
-  | { kind: 'url'; url: string; blurhash?: string };
+  /** focal: where the subject sits (0..1 from the left / top) when the source knows it; the art is cropped around it. Neither Jellyfin nor TMDB supplies one today (art-fit.css defaults to the upper middle) */
+  | { kind: 'url'; url: string; blurhash?: string; focal?: { x: number; y: number } };
 
 export interface UserState {
   /** 0..1 */
@@ -1019,6 +1020,8 @@ export interface Settings {
   previewSound: boolean;
   /** preview volume 0–100 (web / desktop slider next to the sound toggle) */
   previewVolume: number;
+  /** 'match' (default): previews play at the volume the player is set to; 'custom': previewVolume (never above the player's) */
+  previewVolumeMode: 'match' | 'custom';
   /** player volume 0–100 and mute (web / desktop; also kept in localStorage for the next session) */
   playerVolume: number;
   playerMuted: boolean;
@@ -1298,6 +1301,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoplayPreviews: true,
   previewSound: true,
   previewVolume: 60,
+  previewVolumeMode: 'match',
   playerVolume: 100,
   playerMuted: false,
   stillWatchingAfter: 3,

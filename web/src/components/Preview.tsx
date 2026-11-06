@@ -28,6 +28,8 @@ import { detectBars, fillTransform } from '../../../shared/letterbox';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CinemaSource, PreviewStatus, TitleSummary, TrailerRef } from '../../../shared/types';
 import { useApp } from '../app/context';
+import { load } from '../data/store';
+import { PLAYER_VOLUME_KEY, playbackVolume, resolvePreviewVolume } from '../../../shared/previewVolume';
 import { Art } from './art';
 import { attachStream, needsHlsJs } from '../player/hls';
 import { inputIsTouch } from '../nav/railReveal';
@@ -67,6 +69,8 @@ const BUFFER_GIVEUP_MS = 1200;
 const YT_POLL_MS = 250;
 /** preview sound is ramped in / out over 400 ms (to Settings → Preview volume, default 60) */
 const SOUND_RAMP_MS = 400;
+/** a gentle fade IN (never a pop at the person's playback level): 900 ms; out stays at 400 ms */
+export const SOUND_FADE_IN_MS = 900;
 
 const reduceMotion = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const lite = () => document.documentElement.classList.contains('glass-lite');
@@ -435,7 +439,7 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
         // a refused unmuted play pauses the element (onPause below) or rejects here
         if (el.paused) void el.play().catch(blocked);
       }
-      stopRamp.current = ramp(0, targetRef.current, SOUND_RAMP_MS, setVol);
+      stopRamp.current = ramp(0, targetRef.current, SOUND_FADE_IN_MS, setVol);
       // YouTube may keep the player muted without saying so: check once the ramp has run
       const k = setTimeout(() => {
         try {
@@ -443,7 +447,7 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
         } catch {
           /* gone */
         }
-      }, SOUND_RAMP_MS + 300);
+      }, SOUND_FADE_IN_MS + 300);
       return () => clearTimeout(k);
     }
     if (!want && audible.current) {
@@ -780,11 +784,21 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
  * The sound toggle's state: on when Settings → Preview sound is on and the browser hasn't refused it for this preview.
  * A click on the toggle is saved as the setting (and is itself the user activation that lets sound through).
  */
+/**
+ * The slider position previews play at (0-100): by default the player's own saved volume (the same persisted value, shared/previewVolume.ts),
+ * or the custom Settings level (never above it). Re-read on every render: the player may have changed it since.
+ */
+export function usePreviewVolume(): number {
+  const { settings } = useApp();
+  return resolvePreviewVolume(settings.previewVolumeMode, settings.previewVolume, playbackVolume(load(PLAYER_VOLUME_KEY, null), settings));
+}
+
 export function usePreviewSound(resetKey: unknown): { sound: boolean; toggle: () => void; onBlocked: () => void; volume: number; setVolume: (v: number) => void } {
   const { settings, setSettings } = useApp();
   const [refused, setRefused] = useState(false);
   useEffect(() => setRefused(false), [resetKey]);
   const sound = settings.previewSound && !refused;
+  const volume = usePreviewVolume();
   return {
     sound,
     toggle: () => {
@@ -792,11 +806,11 @@ export function usePreviewSound(resetKey: unknown): { sound: boolean; toggle: ()
       setSettings({ ...settings, previewSound: !sound });
     },
     onBlocked: () => setRefused(true),
-    volume: settings.previewVolume ?? 60,
+    volume,
     // moving the slider is a choice for sound: it turns Preview sound on (and is the activation that allows it)
     setVolume: (v: number) => {
       setRefused(false);
-      setSettings({ ...settings, previewVolume: v, previewSound: v > 0 ? true : settings.previewSound });
+      setSettings({ ...settings, previewVolume: v, previewVolumeMode: 'custom', previewSound: v > 0 ? true : settings.previewSound });
     },
   };
 }
@@ -974,6 +988,7 @@ export function TilePreviewLayer() {
   const [tile, setTile] = useState<Tile | null>(tileNow);
   // sound only after 2 s of focus on the card; any key / pointer ends the panel (and ramps the sound out)
   const [tileSound, setTileSound] = useState(false);
+  const tileVolume = usePreviewVolume();
   useEffect(() => {
     setTileSound(false);
     if (!tile || !settings.previewSound) return;
@@ -1025,7 +1040,7 @@ export function TilePreviewLayer() {
     <div className={`tile-preview${tile ? ' in' : ' out'}`} style={{ left, top, width: w, transformOrigin: origin, ['--s0' as string]: String(s0) }} aria-hidden="true" data-testid="tile-preview">
       <div className="tile-preview-media">
         <Art image={t.backdrop} eager className="tile-still" />
-        <TrailerPreview key={t.id} t={t} active={!!tile} sound={tileSound && !!tile} volume={settings.previewVolume} className="tile-trailer" testId="tile-trailer" />
+        <TrailerPreview key={t.id} t={t} active={!!tile} sound={tileSound && !!tile} volume={tileVolume} className="tile-trailer" testId="tile-trailer" />
       </div>
       <div className="tile-preview-text">
         <span className="tile-preview-title">{t.title}</span>

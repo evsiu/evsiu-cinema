@@ -1,0 +1,94 @@
+/* Art fitting (see docs/art-fit-and-preview-volume-2026-11-06.md). Rules:
+   1. a backdrop is cropped around a focal point: the picture's own (Art sets object-position from ImageRef.focal), else the upper middle,
+      so a head near the top edge is not cut off. The hero is a little wider than 16:9 art on a TV, so the slack is taken from the bottom
+      (under the title scrim), not from the top.
+   2. a picture that does not belong in its slot is never cropped to a sliver or stretched: Art stamps data-ar (portrait / square / land /
+      wide) and --art-src when it has loaded; a poster in a landscape slot (or a banner in a poster slot) is shown whole (object-fit: contain)
+      over a dimmed fill of itself, no filter (a blur layer costs a Fire Stick a full-screen pass).
+   Faces: the hero / title preview video follows the same focal point as the still beneath it. */
+:root {
+  --focal-x: 50%;
+  --focal-y: 22%;
+}
+html.layout-tv {
+  --focal-y: 12%;
+}
+
+/* 1. backdrops: the still, the Ken Burns layer, the trailer on top of it */
+.hero-img,
+.hero-preview,
+.title-backdrop .art,
+.title-preview,
+.tile-still,
+.tile-trailer,
+.genre-bg,
+.card-art .art {
+  object-position: var(--focal-x) var(--focal-y);
+}
+/* a picture with its own focal point sets it inline (Art); the custom properties keep the video in step with it */
+
+/* 2. a slot's shape vs the picture's shape. The dimmed fill is the picture itself, zoomed to cover and darkened */
+.hero-img[data-ar='portrait'],
+.hero-img[data-ar='square'],
+.title-backdrop .art[data-ar='portrait'],
+.title-backdrop .art[data-ar='square'],
+.card-art.land .art[data-ar='portrait'],
+.card-art.land .art[data-ar='square'],
+.tile-still[data-ar='portrait'],
+.tile-still[data-ar='square'],
+.card-art.poster .art[data-ar='land'],
+.card-art.poster .art[data-ar='wide'],
+.top10-card .card-art .art[data-ar='land'],
+.top10-card .card-art .art[data-ar='wide'] {
+  object-fit: contain;
+  object-position: 50% 50%;
+  background-image: linear-gradient(rgba(0, 0, 0, 0.62), rgba(0, 0, 0, 0.62)), var(--art-src, none);
+  background-size: cover;
+  background-position: center;
+}
+/* a portrait picture in a poster slot only loses height when it is taller than 2:3: keep the top (heads) */
+.card-art.poster .art[data-ar='portrait'] {
+  object-position: 50% 8%;
+}
+/* hero / title page: the text sits on the left, so the whole picture goes to the right, and below the nav bar (padding = the nav's height, so a face at the top of a poster is not under it) */
+.hero-img[data-ar='portrait'],
+.hero-img[data-ar='square'],
+.title-backdrop .art[data-ar='portrait'],
+.title-backdrop .art[data-ar='square'] {
+  object-position: 78% 50%;
+  box-sizing: border-box;
+  padding-top: 6.5rem;
+}
+/* on a phone the hero is portrait: a portrait poster fills it as it is */
+@media (max-width: 760px) {
+  .hero-img[data-ar='portrait'],
+  .title-backdrop .art[data-ar='portrait'] {
+    object-fit: cover;
+    object-position: 50% 18%;
+    background-image: none;
+    padding-top: 0;
+  }
+}
+/* a 16:9 hero on a TV: 1920x1080 art in the 1920x1000 hero loses 80 px; take it from the bottom */
+html.layout-tv .hero {
+  --focal-y: 8%;
+}
+
+/* 3. the parallax overscan: every poster / tile picture is 10 px larger than its card on each side so the tilt can move it, and the card clips it —
+   that cut 3 % off a poster's top (a head near the top edge) and 4 % off its sides. Where there is no tilt (TVs / glass-lite / reduced motion) the
+   picture is exactly the card. */
+html.glass-lite .fx-art,
+html.layout-tv .fx-art {
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-art {
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+  }
+}

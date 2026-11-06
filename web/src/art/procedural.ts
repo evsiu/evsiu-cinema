@@ -155,6 +155,9 @@ export function imageUrl(ref: ImageRef | undefined): string | undefined {
   return ref.kind === 'url' ? ref.url : svgFor(ref);
 }
 
+/** e2e / art-fit sweep only (`?artTest=1` on the mock build): poster / backdrop / still art comes from the image proxy as `art:<variant>:<seed>`, which the sweep answers with synthetic tall / wide / square / tiny pictures */
+const ART_TEST = typeof location !== 'undefined' && /[?&]artTest=1\b/.test(location.search);
 export function proc(seed: string, label: string, variant: Extract<ImageRef, { kind: 'proc' }>['variant']): ImageRef {
+  if (ART_TEST && (variant === 'poster' || variant === 'backdrop' || variant === 'still')) return { kind: 'url', url: `/api/img?src=${encodeURIComponent(`art:${variant}:${seed}`)}&sig=x` };
   return { kind: 'proc', seed, label, variant };
 }

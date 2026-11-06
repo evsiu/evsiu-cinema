@@ -50,7 +50,8 @@ const SETTING_OPTS: { key: keyof Settings; label: string; opts: { v: Settings[ke
   { key: 'askResume', label: 'Ask before resuming', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
   { key: 'autoplayPreviews', label: 'Autoplay previews', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'previewSound', label: 'Preview sound', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
-  { key: 'previewVolume', label: 'Preview volume', opts: [20, 40, 60, 80, 100].map((v) => ({ v, label: `${v} %` })) },
+  { key: 'previewVolumeMode', label: 'Preview volume', opts: [{ v: 'match', label: 'Match playback' }, { v: 'custom', label: 'Custom' }] },
+  { key: 'previewVolume', label: 'Custom preview volume', opts: [20, 40, 60, 80, 100].map((v) => ({ v, label: `${v} %` })) },
   { key: 'stillWatchingAfter', label: '“Still watching?” after', opts: [{ v: 2, label: '2 episodes' }, { v: 3, label: '3 episodes' }, { v: 5, label: '5 episodes' }, { v: 99, label: 'Never' }] },
   // per profile; any title's page can override them for that title (shared/title-prefs.ts)
   { key: 'defaultAudioLang', label: 'Audio language', opts: [...LANGUAGES.map((l) => ({ v: l.code, label: l.label })), { v: ORIGINAL_AUDIO, label: 'Original (the file’s own)' }] },
@@ -101,15 +102,15 @@ const GROUPS: { title: string; keys: string[] }[] = [
   { title: 'Playback', keys: ['quality', 'defaultLane', 'autoplayNext', 'askResume', 'stillWatchingAfter', 'prepareNext', 'prewarm'] },
   { title: 'Language & subtitles', keys: ['defaultAudioLang', 'defaultSubtitleLang', 'animeAudioLang', 'animeSubtitleLang', 'foreignFilms', 'subtitleSize', 'subtitleStyle'] },
   { title: 'Ads', keys: ['ads', 'adsOverLive', 'adsPre', 'adsEvery'] },
-  { title: 'Previews', keys: ['autoplayPreviews', 'previewSound', 'previewVolume'] },
+  { title: 'Previews', keys: ['autoplayPreviews', 'previewSound', 'previewVolumeMode', 'previewVolume'] },
   { title: 'Appearance', keys: ['theme', 'glass', 'seasonalDecor', 'spoilerFree'] },
   { title: 'Sports data', keys: ['sportsOdds', 'sportsWinProb'] },
 ];
 /** the options in titled groups; anything not named above lands in a last group so a new setting is never hidden */
-function groupedOpts(mock: boolean, kids = false) {
+function groupedOpts(mock: boolean, kids = false, customVolume = true) {
   const all = [...SETTING_OPTS, ...(mock ? MOCK_OPTS : [])];
   const used = new Set(GROUPS.flatMap((g) => g.keys));
-  const groups = GROUPS.map((g) => ({ title: g.title, items: g.keys.map((k) => all.find((o) => o.key === k)).filter((o): o is (typeof all)[number] => !!o) }));
+  const groups = GROUPS.map((g) => ({ title: g.title, items: g.keys.filter((k) => customVolume || k !== 'previewVolume').map((k) => all.find((o) => o.key === k)).filter((o): o is (typeof all)[number] => !!o) }));
   const rest = all.filter((o) => !used.has(o.key));
   if (rest.length) groups.push({ title: mock ? 'Demo' : 'Other', items: rest });
   // market data is never offered on a kids profile
@@ -248,7 +249,7 @@ export default function SettingsPage() {
   return (
     <div className="page settings-page" data-testid="settings-page">
       <h1 className="page-title">Settings</h1>
-      <SectionRail groups={groupedOpts(source.mode === 'mock', !!profile?.isKids).map((g) => g.title)} />
+      <SectionRail groups={groupedOpts(source.mode === 'mock', !!profile?.isKids, settings.previewVolumeMode === 'custom').map((g) => g.title)} />
       {profile && (
         <section className="settings-section settings-profile-section" id="profile">
           <h2 className="row-title">Profile</h2>
@@ -270,7 +271,7 @@ export default function SettingsPage() {
           {profile.isAdmin && <StackHealth source={source} />}
         </section>
       )}
-      {groupedOpts(source.mode === 'mock', !!profile?.isKids).map((g) => (
+      {groupedOpts(source.mode === 'mock', !!profile?.isKids, settings.previewVolumeMode === 'custom').map((g) => (
         <section key={g.title} className="settings-section" id={`group-${g.title.toLowerCase().replace(/[^a-z]+/g, '-')}`}>
           <h2 className="row-title">{g.title}</h2>
           <FocusSection focusKey={`SETTINGS-${g.title}`} className="settings-list">
