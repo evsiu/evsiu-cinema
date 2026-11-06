@@ -56,19 +56,27 @@ const STAGE_LAB = STAGE_PALETTES.map(L4);
 /** swarm stage float (0..4) of each palette: ready comes at 4, verify between import and ready */
 const STAGE_POS = [0, 1, 2, 3, 3.7, 4];
 
+/** OKLab <-> polar (L, C, hue radians). Stage colours are mixed in polar form: a straight OKLab mix between complementary hues (blue -> amber) passes through grey, polar mixing keeps the chroma. */
+const toLch = (c: Lab): Lab => [c[0], Math.hypot(c[1], c[2]), Math.atan2(c[2], c[1])];
+const fromLch = (c: Lab): Lab => [c[0], c[1] * Math.cos(c[2]), c[1] * Math.sin(c[2])];
+const wrap = (d: number) => Math.atan2(Math.sin(d), Math.cos(d)); // (-pi, pi]
+
 function stagePal(stage: number, art: Lab[], mode: StageColor): string[] {
   let i = 0;
   while (i < 4 && stage > STAGE_POS[i + 1]!) i++;
   const q = sm((stage - STAGE_POS[i]!) / (STAGE_POS[i + 1]! - STAGE_POS[i]!));
   const out: string[] = [];
   for (let k = 0; k < 4; k++) {
-    const a = STAGE_LAB[i]![k]!, b = STAGE_LAB[i + 1]![k]!;
-    let c: Lab = [lerp(a[0], b[0], q), lerp(a[1], b[1], q), lerp(a[2], b[2], q)];
+    // between two fixed stage colours: constant pair inside a segment, so the hue arc has a fixed direction (continuous)
+    const a = toLch(STAGE_LAB[i]![k]!), b = toLch(STAGE_LAB[i + 1]![k]!);
+    let c: Lab = [lerp(a[0], b[0], q), lerp(a[1], b[1], q), a[2] + wrap(b[2] - a[2]) * q];
     if (mode === 'hybrid') {
-      const w = k < 2 ? 0.5 : 0.25; // art keeps the base; the stage tints the two main colours
-      c = [lerp(art[k]![0], c[0], w), lerp(art[k]![1], c[1], w), lerp(art[k]![2], c[2], w)];
+      // the art keeps its lightness and most of its chroma; its hue leans toward the stage hue by up to ~60 degrees (sin(delta): no cut when the two are opposite, where nothing shifts)
+      const w = k < 2 ? 1 : 0.5;
+      const A = toLch(art[k]!);
+      c = [lerp(A[0], c[0], 0.3 * w), lerp(A[1], c[1], 0.25 * w), A[2] + ((Math.PI / 3) * Math.sin(c[2] - A[2])) * w];
     }
-    const rgb = labToRgb(c);
+    const rgb = labToRgb(fromLch(c));
     out.push('#' + rgb.map((v) => v.toString(16).padStart(2, '0')).join(''));
   }
   return out;
@@ -284,7 +292,7 @@ export class SwarmEngineFx extends SwarmEngine {
     this.sph1 += (0.9 + 0.5 * this.fl) * dt * mo;
     this.sph2 -= 0.6 * dt * mo;
     // spikes: persistent + flash, none under reduced motion (a static outline ring takes over)
-    const want = clamp01(this.kv[0]! + this.fl * (0.55 + 0.35 * this.wear));
+    const want = clamp01(this.kv[0]! + this.fl * (0.9 + 0.1 * this.wear));
     this.spk += ((still ? 0 : want) - this.spk) * k1(0.2);
     this.ring += ((still ? clamp01(this.kv[0]! + this.fl * 0.8) : 0) - this.ring) * k1(0.4);
     // colour: flush toward red (hot for a flash, muted when it persists), amber, grey
