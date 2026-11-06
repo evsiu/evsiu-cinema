@@ -217,13 +217,13 @@ describe('title page credits', () => {
     expect(out.filter((j) => j === 'Producer')).toHaveLength(4);
     expect(out).not.toContain('Gaffer');
   });
-  it('groups cast and crew: Directed by, Cast, Voice cast, Guest stars, Music by', () => {
+  it('groups cast and crew: Cast first, then Voice cast, Directed by, Written by, Guest stars, Music by', () => {
     const g = groupTitleCredits(
       [{ role: 'Hero', department: 'Acting' }, { role: 'Bolt (voice)', department: 'Acting' }, { role: 'Mayor (guest)', department: 'Acting' }],
       [{ role: 'Director', department: 'Directing' }, { role: 'Screenplay', department: 'Writing' }, { role: 'Original Music Composer', department: 'Production' }],
       'show',
     );
-    expect(g.map((x) => x.heading)).toEqual(['Directed by', 'Written by', 'Cast', 'Voice cast', 'Guest stars', 'Music by']);
-    expect(g[0]!.chip).toBe('directing');
+    expect(g.map((x) => x.heading)).toEqual(['Cast', 'Voice cast', 'Directed by', 'Written by', 'Guest stars', 'Music by']);
+    expect(g[0]!.chip).toBe('acting');
   });
 });

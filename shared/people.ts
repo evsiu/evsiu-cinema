@@ -368,6 +368,6 @@ export function groupTitleCredits<T extends { role: string; department: string }
     const e = m[l];
     add(e ? e[0] : 'crew', e ? e[1] : 'Crew', e ? e[2] : 'crew', c);
   }
-  const order = ['directed', 'created', 'written', 'cast', 'voice', 'guest', 'self', 'cameo', 'produced', 'music', 'camera', 'edit', 'design', 'crew'];
+  const order = ['cast', 'voice', 'directed', 'created', 'written', 'guest', 'self', 'cameo', 'produced', 'music', 'camera', 'edit', 'design', 'crew'];
   return [...g.values()].sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
 }
